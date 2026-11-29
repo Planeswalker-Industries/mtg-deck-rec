@@ -7,7 +7,7 @@ import type { CardSearchSort, CardSummary, CardTypeFilter, OwnershipInput } from
 import { canAdd, CURVE_TOP_MANA_VALUE } from "@mtg/core/journey";
 import { MAX_SEARCH_QUERY_CHARS } from "@mtg/core/schemas";
 import { cn } from "cn";
-import { CardImage } from "@/components/cards/card-image";
+import { DealtCard } from "@/components/cards/dealt-card";
 import { ZoomableCard } from "@/components/cards/card-zoom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -436,7 +436,7 @@ export function CardSearchPanel({
                 <li key={card.id} className="flex min-w-0 flex-col gap-1">
                   {/* Click or tap only: this panel scrolls, and a hover-opened card got stuck open (see `hover`). */}
                   <ZoomableCard card={card} hover={false}>
-                    <CardImage card={card} variant="normal" alt="" sizes="(min-width: 1024px) 120px, 30vw" className={cn(!addable && "opacity-50")} />
+                    <DealtCard card={card} variant="normal" alt="" sizes="(min-width: 1024px) 120px, 30vw" className={cn(!addable && "opacity-50")} />
                   </ZoomableCard>
                   {/* Two lines whatever the name, so the Add buttons line up across the row. */}
                   <span className="line-clamp-2 min-h-[2lh] text-sm leading-tight font-semibold">{displayName(card)}</span>

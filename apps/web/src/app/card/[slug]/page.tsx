@@ -1,4 +1,4 @@
-import type { CommanderLegality } from "@mtg/core/contract";
+import type { CardSummary, CommanderLegality } from "@mtg/core/contract";
 import { swapMatchLabel } from "@mtg/core/scoring";
 import { Ban, Check, X } from "lucide-react";
 import { cn } from "cn";
@@ -7,15 +7,18 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { FlippableCardImage } from "@/components/cards/flippable-card-image";
-import { PocketGrid, type PocketItem } from "@/components/cards/pocket-grid";
+import { PocketGrid, PocketGridLoading, type PocketItem } from "@/components/cards/pocket-grid";
 import { RulesText } from "@/components/cards/rules-text";
 import { GameChangerBadge } from "@/components/deck/card-label";
 import { ArtHeader } from "@/components/ui/art-header";
+import { ErrorText } from "@/components/ui/error-text";
 import { buttonVariants } from "@/components/ui/button";
 import { displayName } from "@/lib/cards";
 import { asOfSuffix, formatPercent, fromPrice } from "@/lib/format";
 import { emptySwapMessage } from "@/lib/labels";
-import { getCardPage } from "@/lib/server/recs-cache";
+import { CARD_PAGE_ALTERNATIVES } from "@/lib/server/card-page";
+import { logError } from "@/lib/server/error-log";
+import { getCardAlternatives, getCardPage } from "@/lib/server/recs-cache";
 import { shareMetadata } from "@/lib/share-metadata";
 import { AFFILIATE_DISCLOSURE, SEAL_BUTTON, TEXT_LINK } from "@/lib/constants";
 import { affiliateOn, cardBuyLink, OUTBOUND } from "@/lib/affiliate";
@@ -28,6 +31,9 @@ const LEGALITY: Record<CommanderLegality, { label: string; icon: typeof Check; g
   restricted: { label: "Restricted", icon: Ban, good: false },
   not_legal: { label: "Illegal", icon: X, good: false },
 };
+
+/** Similar cards' one line when every try failed: the rest of the page is fine, so a reload is all it takes. */
+const SIMILAR_CARDS_FAILED = "Similar cards didn't load. Reload to try again.";
 
 export async function generateMetadata({ params }: PageProps<"/card/[slug]">): Promise<Metadata> {
   const { slug } = await params;
@@ -83,7 +89,7 @@ async function CardDetails({ params }: Pick<PageProps<"/card/[slug]">, "params">
   const page = await getCardPage(slug);
   if (!page) notFound();
 
-  const { card, alternatives, playedWith, commanderSlug, artist, tcgplayerProductIds } = page;
+  const { card, identityMask, playedWith, commanderSlug, artist, tcgplayerProductIds } = page;
   const name = displayName(card);
   const faces = card.faces ?? [{ name: card.name, manaCost: "", typeLine: card.typeLine, oracleText: card.oracleText ?? "" }];
 
@@ -200,33 +206,9 @@ async function CardDetails({ params }: Pick<PageProps<"/card/[slug]">, "params">
         <h2 id="alternatives-heading" className="font-heading text-xl font-semibold tracking-tight">
           Similar cards
         </h2>
-        {alternatives.suggestions.length === 0 ? (
-          <p className="text-sm">{emptySwapMessage[alternatives.emptyReason ?? "NO_CANDIDATES"]}</p>
-        ) : (
-          <PocketGrid
-            zoomable
-            label={`Cards similar to ${name}`}
-            items={alternatives.suggestions.map((s) => {
-              // A looser rung of the swap ladder says which one it is (T088).
-              const rungLabel = swapMatchLabel(s, card);
-              return {
-                card: s.card,
-                href: `/card/${s.card.slug}`,
-                ...(s.card.gameChanger || rungLabel
-                  ? {
-                      caption: (
-                        <span className="flex flex-col items-start gap-0.5">
-                          {s.card.gameChanger && <GameChangerBadge />}
-                          {rungLabel && <span className="text-muted-foreground">{rungLabel}</span>}
-                        </span>
-                      ),
-                    }
-                  : {}),
-                footer: <PriceLink name={s.card.name} price={s.card.price} productId={tcgplayerProductIds[s.card.id]} />,
-              };
-            })}
-          />
-        )}
+        <Suspense fallback={<PocketGridLoading count={CARD_PAGE_ALTERNATIVES} label={`Loading cards similar to ${name}`} />}>
+          <SimilarCards card={card} identityMask={identityMask} name={name} />
+        </Suspense>
       </section>
 
       {commanderItems.length > 0 && (
@@ -249,5 +231,48 @@ async function CardDetails({ params }: Pick<PageProps<"/card/[slug]">, "params">
         </p>
       </footer>
     </article>
+  );
+}
+
+/**
+ * The card page's Similar cards, streamed apart from the card: card backs hold their place while the read runs, which
+ * a cold database can make slow. The read makes its own tries; when every one fails the section says so in a line and
+ * a ticket opens, and the rest of the page stands.
+ */
+async function SimilarCards({ card, identityMask, name }: { card: CardSummary; identityMask: number; name: string }) {
+  let loaded;
+  try {
+    loaded = await getCardAlternatives(card, identityMask);
+  } catch (error) {
+    logError({ area: "card.alternatives", error, shown: SIMILAR_CARDS_FAILED, context: { cardId: card.id } });
+    return <ErrorText>{SIMILAR_CARDS_FAILED}</ErrorText>;
+  }
+  const { alternatives, tcgplayerProductIds } = loaded;
+  return alternatives.suggestions.length === 0 ? (
+    <p className="text-sm">{emptySwapMessage[alternatives.emptyReason ?? "NO_CANDIDATES"]}</p>
+  ) : (
+    <PocketGrid
+      zoomable
+      label={`Cards similar to ${name}`}
+      items={alternatives.suggestions.map((s) => {
+        // A looser rung of the swap ladder says which one it is (T088).
+        const rungLabel = swapMatchLabel(s, card);
+        return {
+          card: s.card,
+          href: `/card/${s.card.slug}`,
+          ...(s.card.gameChanger || rungLabel
+            ? {
+                caption: (
+                  <span className="flex flex-col items-start gap-0.5">
+                    {s.card.gameChanger && <GameChangerBadge />}
+                    {rungLabel && <span className="text-muted-foreground">{rungLabel}</span>}
+                  </span>
+                ),
+              }
+            : {}),
+          footer: <PriceLink name={s.card.name} price={s.card.price} productId={tcgplayerProductIds[s.card.id]} />,
+        };
+      })}
+    />
   );
 }

@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import { X, ZoomIn } from "lucide-react";
 import type { CardSummary } from "@mtg/core/contract";
 import { cn } from "cn";
-import { CardImage } from "@/components/cards/card-image";
+import { DealtCard } from "./dealt-card";
 import { displayName } from "@/lib/cards";
 import { useCloseOnBack } from "@/lib/close-on-back";
 
@@ -251,7 +251,7 @@ export function CardZoomLayer({
     >
       <div className="flex min-h-full flex-col items-center justify-center gap-3 p-4">
         <div className="max-h-[78dvh] w-[min(90vw,24rem)] [&_img]:mx-auto [&_img]:max-h-[78dvh] [&_img]:w-auto">
-          <CardImage card={card} face={face} variant="large" alt={`${name}, enlarged`} sizes="(max-width: 480px) 90vw, 384px" eager />
+          <DealtCard card={card} face={face} variant="large" alt={`${name}, enlarged`} sizes="(max-width: 480px) 90vw, 384px" eager />
         </div>
         {footer !== undefined ? (
           <div className="w-[min(90vw,24rem)]" onClick={(e) => e.stopPropagation()}>

@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import { Minus, Plus, Search, Trash2 } from "lucide-react";
 import type { CardSummary } from "@mtg/core/contract";
 import { MAX_SEARCH_QUERY_CHARS } from "@mtg/core/schemas";
-import { CardImage } from "@/components/cards/card-image";
+import { DealtCard } from "@/components/cards/dealt-card";
 import { ZoomableCard } from "@/components/cards/card-zoom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -51,7 +51,7 @@ export function EditableCards({ label, items, editor }: { label: string; items: 
       {items.map((item) => (
         <li key={item.card.id} className="flex min-w-0 flex-col gap-1">
           <ZoomableCard card={item.card}>
-            <CardImage card={item.card} variant="normal" alt="" sizes="(min-width: 1024px) 160px, 30vw" />
+            <DealtCard card={item.card} variant="normal" alt="" sizes="(min-width: 1024px) 160px, 30vw" />
           </ZoomableCard>
           <span className="line-clamp-2 text-sm leading-tight font-semibold">{displayName(item.card)}</span>
           <CopyStepper card={item.card} quantity={item.quantity} editor={editor} />
@@ -119,7 +119,7 @@ export function AddToCollection({ editor }: { editor: CollectionEditor }) {
             return (
               <li key={card.id} className="flex min-w-0 flex-col gap-1">
                 <ZoomableCard card={card}>
-                  <CardImage card={card} variant="normal" alt="" sizes="(min-width: 1024px) 160px, 30vw" />
+                  <DealtCard card={card} variant="normal" alt="" sizes="(min-width: 1024px) 160px, 30vw" />
                 </ZoomableCard>
                 <span className="line-clamp-2 text-sm leading-tight font-semibold">{displayName(card)}</span>
                 {owned === 0 ? (
