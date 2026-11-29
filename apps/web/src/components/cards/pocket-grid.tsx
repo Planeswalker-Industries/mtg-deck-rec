@@ -5,7 +5,8 @@ import { cn } from "cn";
 import type { Route } from "next";
 import Link from "next/link";
 import { displayName } from "@/lib/cards";
-import { CardImage } from "./card-image";
+import { CardBack } from "@/components/deck/card-back";
+import { DealtCard } from "./dealt-card";
 import { ZoomableCard } from "./card-zoom";
 import { OwnedCorner } from "./owned-corner";
 
@@ -53,11 +54,11 @@ function MarkedImage({
   owned: boolean;
   belowZoom: boolean;
 }) {
-  if (!mark && !owned) return <CardImage card={card} variant={GRID_VARIANT} alt="" sizes={GRID_SIZES} />;
+  if (!mark && !owned) return <DealtCard card={card} variant={GRID_VARIANT} alt="" sizes={GRID_SIZES} />;
   const Icon = mark === "cut" ? X : Check;
   return (
     <span className="relative block">
-      <CardImage
+      <DealtCard
         card={card}
         variant={GRID_VARIANT}
         alt=""
@@ -69,12 +70,36 @@ function MarkedImage({
       {mark && (
         <span aria-hidden className="pointer-events-none absolute inset-x-0 top-0 flex h-3/5 items-center justify-center">
           <Icon
-            className={cn("size-3/5 drop-shadow-[0_2px_4px_color-mix(in_oklch,var(--wood-bar),transparent_20%)]", mark === "cut" ? "text-cut" : "text-add")}
+            className={cn(
+              "size-3/5 drop-shadow-[0_2px_4px_color-mix(in_oklch,var(--wood-bar),transparent_20%)]",
+              mark === "cut" ? "text-cut" : "text-add",
+            )}
             strokeWidth={3}
           />
         </span>
       )}
     </span>
+  );
+}
+
+/** The grid's columns, shared with its loading state so the backs sit where the cards will land. */
+const GRID_COLUMNS = "grid grid-cols-3 gap-x-2 gap-y-4 @md:grid-cols-4 @xl:grid-cols-5 @3xl:grid-cols-6";
+
+/**
+ * A pocket grid still loading: card backs in the pockets the cards will fill. Each card then arrives face down too
+ * (`DealtCard`) and turns over once its image has loaded.
+ */
+export function PocketGridLoading({ count, label }: { count: number; label: string }) {
+  return (
+    <div className="@container" role="status" aria-label={label}>
+      <ul aria-hidden className={GRID_COLUMNS}>
+        {Array.from({ length: count }, (_, i) => (
+          <li key={i} className="p-1">
+            <CardBack sizes={GRID_SIZES} eager />
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -101,7 +126,7 @@ export function PocketGrid({
 }) {
   return (
     <div className="@container">
-      <ul aria-label={label} className="grid grid-cols-3 gap-x-2 gap-y-4 @md:grid-cols-4 @xl:grid-cols-5 @3xl:grid-cols-6">
+      <ul aria-label={label} className={GRID_COLUMNS}>
         {items.map((item) => {
           const content = (
             <>

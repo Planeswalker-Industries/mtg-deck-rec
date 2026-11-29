@@ -7,8 +7,10 @@ import { loadSwapPool } from "./recs";
 import { loadScoringConfig } from "./scoring-config";
 import type { PublicClient } from "./supabase";
 import { loadTcgplayerProductIds } from "./tcgplayer-products";
+import { RECS_ATTEMPTS, RECS_RETRY_DELAYS_MS } from "@/lib/constants";
 
-const ALTERNATIVES = 12;
+/** Similar cards a card page shows: two rows of six on a wide screen. The page's loading grid shows as many backs. */
+export const CARD_PAGE_ALTERNATIVES = 12;
 const ALTERNATIVE_POOL = 120;
 const PLAYED_WITH = 12;
 
@@ -32,8 +34,8 @@ export interface CardPageCommander {
 
 export interface CardPageData {
   card: CardDetail;
-  /** Cards that do the same job in the card's own colors. */
-  alternatives: SwapResult;
+  /** The card's color identity as a bit mask, for its alternatives (`loadCardAlternatives`). */
+  identityMask: number;
   /** Commanders whose decks run the card most, as a share of their decks that could have. */
   playedWith: CardPageCommander[];
   /** The card's own commander page, when it leads decks in the corpus. */
@@ -41,9 +43,17 @@ export interface CardPageData {
   /** Artist of the printing the images come from, for crediting art shown as a backdrop. */
   artist: string | null;
   /**
-   * TCGplayer product of the cheapest printing (its etched product when the etched finish is cheapest), by card id: the
-   * card's own and its alternatives'. A card missing here links a TCGplayer search instead.
+   * TCGplayer product of the cheapest printing (its etched product when the etched finish is cheapest), by card id. A
+   * card missing here links a TCGplayer search instead.
    */
+  tcgplayerProductIds: Record<number, number>;
+}
+
+/** A card page's Similar cards, read apart from the rest of the page so a slow read never holds up the card. */
+export interface CardAlternatives {
+  /** Cards that do the same job in the card's own colors. */
+  alternatives: SwapResult;
+  /** As `CardPageData.tcgplayerProductIds`, for the alternatives. */
   tcgplayerProductIds: Record<number, number>;
 }
 
@@ -58,11 +68,10 @@ export async function loadCardPage(db: PublicClient, slug: string): Promise<Card
   if (error) throw new Error(`Loading card failed: ${error.message}`);
   if (!found) return null;
 
-  const [rows, tagsResult, corpusConfig, scoring, keyResult] = await Promise.all([
+  const [rows, tagsResult, corpusConfig, keyResult] = await Promise.all([
     fetchCardsById(db, [found.id]),
     db.rpc("card_functional_tags", { p_card_id: found.id }),
     loadCorpusConfig(db),
-    loadScoringConfig(),
     db.from("commander_keys").select("id").eq("slug", slug).is("commander_2", null).maybeSingle(),
   ]);
   if (tagsResult.error) throw new Error(`Loading card tags failed: ${tagsResult.error.message}`);
@@ -71,16 +80,7 @@ export async function loadCardPage(db: PublicClient, slug: string): Promise<Card
   if (!row) return null;
 
   const { minDecks } = corpusConfig.settings;
-  const [pool, topResult, keyStats] = await Promise.all([
-    loadSwapPool(db, {
-      targetCardId: row.id,
-      commanderIds: [],
-      includeGameChangers: true,
-      excludeIds: [],
-      ownedIds: null,
-      poolSize: ALTERNATIVE_POOL,
-      identityMask: row.color_identity,
-    }),
+  const [topResult, keyStats] = await Promise.all([
     db.rpc("card_top_commanders", { p_card_id: row.id, p_min_decks: minDecks, p_limit: PLAYED_WITH }),
     keyResult.data
       ? db.from("commander_stats").select("deck_count").eq("commander_key_id", keyResult.data.id).maybeSingle()
@@ -126,17 +126,55 @@ export async function loadCardPage(db: PublicClient, slug: string): Promise<Card
     scryfallUri: found.scryfall_uri,
   };
 
-  const alternatives: SwapResult = pool
-    ? rankSwaps(pool, { context: NO_DECK, limit: ALTERNATIVES, ownedBoost: 0, scoring })
-    : { mode: "collection_less", target: summary, confidence: "none", suggestions: [], emptyReason: "NO_CANDIDATES" };
-  const productIds = await loadTcgplayerProductIds(db, [found.id, ...alternatives.suggestions.map((s) => s.card.id)]);
+  const productIds = await loadTcgplayerProductIds(db, [found.id]);
 
   return {
     card,
-    alternatives,
+    identityMask: row.color_identity,
     playedWith,
     commanderSlug: (keyStats.data?.deck_count ?? 0) > 0 ? slug : null,
     artist: row.artist,
     tcgplayerProductIds: Object.fromEntries(productIds),
   };
+}
+
+const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/**
+ * The swap candidates for a card page, tried up to `RECS_ATTEMPTS` times. A crawler opening cards nobody has viewed
+ * lately meets a cold database, whose first read can pass anonymous visitors' 3 s statement limit (ticket 50); the
+ * next try finds the data in memory. Throws once every try has failed.
+ */
+async function loadAlternativePool(db: PublicClient, target: CardSummary, identityMask: number) {
+  const read = () =>
+    loadSwapPool(db, {
+      targetCardId: target.id,
+      commanderIds: [],
+      includeGameChangers: true,
+      excludeIds: [],
+      ownedIds: null,
+      poolSize: ALTERNATIVE_POOL,
+      identityMask,
+    });
+  for (const delay of RECS_RETRY_DELAYS_MS.slice(0, RECS_ATTEMPTS - 1)) {
+    try {
+      return await read();
+    } catch {
+      await pause(delay);
+    }
+  }
+  return read();
+}
+
+/** A card page's Similar cards: the cards that do its job in its colors, ranked as a swap with no deck. */
+export async function loadCardAlternatives(db: PublicClient, target: CardSummary, identityMask: number): Promise<CardAlternatives> {
+  const [pool, scoring] = await Promise.all([loadAlternativePool(db, target, identityMask), loadScoringConfig()]);
+  const alternatives: SwapResult = pool
+    ? rankSwaps(pool, { context: NO_DECK, limit: CARD_PAGE_ALTERNATIVES, ownedBoost: 0, scoring })
+    : { mode: "collection_less", target, confidence: "none", suggestions: [], emptyReason: "NO_CANDIDATES" };
+  const productIds = await loadTcgplayerProductIds(
+    db,
+    alternatives.suggestions.map((s) => s.card.id),
+  );
+  return { alternatives, tcgplayerProductIds: Object.fromEntries(productIds) };
 }

@@ -16,6 +16,14 @@ const FACE_DOWN_DEG = 180;
 
 type CardImageProps = Omit<ComponentProps<typeof CardImage>, "ref" | "onLoad" | "onError">;
 
+type DealtCardProps = CardImageProps & {
+  /**
+   * Classes for the card's frame, which holds the face and the back: its size and its place in a row (`w-12
+   * shrink-0`). `className` styles the face alone (a glow, a faded look).
+   */
+  frameClassName?: string;
+};
+
 /** The image URL a `CardImage` with these props loads, or null where it shows its dashed placeholder. */
 function imageSrc({ card, face = "front", variant = "normal" }: Pick<CardImageProps, "card" | "face" | "variant">): string | null {
   const set = face === "back" ? card.images?.back : card.images?.front;
@@ -43,20 +51,20 @@ export function usePreloadCardImages(cards: readonly (CardSummary | null | undef
 }
 
 /**
- * A journey card (Add, Cut, Fix, Swap) dealt face down: the card back shows in place of the image while it loads,
- * then turns over to the face. An image already in the cache shows its face at once, and with reduced motion the
+ * A card dealt face down, wherever cards are shown: the card back shows in place of the image while it loads, then
+ * turns over to the face. An image already in the cache shows its face at once, and with reduced motion the
  * face replaces the back with no turn. A card with no image shows `CardImage`'s placeholder, never the back.
  *
  * The back stands in place of the face, never over it, so the artist and copyright line shows once it has turned.
  */
-export function DealtCard(props: CardImageProps) {
+export function DealtCard({ frameClassName, ...props }: DealtCardProps) {
   const src = imageSrc(props);
-  if (!src) return <CardImage {...props} />;
+  if (!src) return <CardImage {...props} className={cn(frameClassName, props.className)} />;
   // A new card is dealt afresh: keyed by its image, so a browse to the next card lays it face down again.
-  return <FaceDown key={src} {...props} />;
+  return <FaceDown key={src} frameClassName={frameClassName} {...props} />;
 }
 
-function FaceDown({ className, sizes, ...props }: CardImageProps) {
+function FaceDown({ className, frameClassName, sizes, ...props }: DealtCardProps) {
   const image = useRef<HTMLImageElement>(null);
   /** down: the back shows; turning: the face has loaded and turns over; up: the face showed at once. */
   const [state, setState] = useState<"down" | "turning" | "up">("down");
@@ -74,7 +82,7 @@ function FaceDown({ className, sizes, ...props }: CardImageProps) {
   return (
     <motion.div
       data-dealt={state === "down" ? "down" : "up"}
-      className="grid"
+      className={cn("grid", frameClassName)}
       style={{ transformStyle: "preserve-3d", transformPerspective: DEAL_PERSPECTIVE_PX }}
       initial={false}
       animate={{ rotateY: state === "down" ? FACE_DOWN_DEG : 0 }}

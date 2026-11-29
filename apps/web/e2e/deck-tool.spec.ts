@@ -289,6 +289,28 @@ test("commander page builds its commander", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Build deck" })).toBeEnabled();
 });
 
+test("a build the server can't answer at first says Warming up and tries again", async ({ page }) => {
+  test.skip(!process.env.E2E_LOCAL_DATA, "the mock recommendations never reach /api/recs (E2E_LOCAL_DATA)");
+  // The server's answer to a cold database's timeout, for the first two tries; the third goes through.
+  const unavailable = { ok: false, error: { code: "UPSTREAM_UNAVAILABLE", message: "Couldn't build the deck. Try again in a moment." } };
+  const attempts: string[] = [];
+  await page.route("**/api/recs/build", async (route) => {
+    attempts.push(route.request().headers()["x-recs-attempt"] ?? "none");
+    if (attempts.length < 3) await route.fulfill({ status: 503, json: unavailable });
+    else await route.continue();
+  });
+  await page.goto("/deck?start=build");
+  await page.getByRole("combobox", { name: "Commander", exact: true }).fill("Chulane");
+  await page.getByRole("option", { name: /Chulane/ }).first().click({ timeout: 30_000 });
+  await clearBuildBudget(page);
+  await page.getByRole("button", { name: "Build deck" }).click();
+
+  await expect(page.getByRole("status", { name: "Warming up" })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole("region", { name: "Your built deck" })).toBeVisible({ timeout: 90_000 });
+  expect(attempts).toEqual(["1", "2", "3"]);
+  await expect(page.getByText("Couldn't build the deck.")).toHaveCount(0);
+});
+
 test("an unknown commander slug leaves the picker empty", async ({ page }) => {
   await page.goto("/deck?start=build&commander=not-a-commander");
   await expect(page.getByRole("combobox", { name: "Commander", exact: true })).toBeVisible({ timeout: 30_000 });

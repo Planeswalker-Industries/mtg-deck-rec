@@ -7,7 +7,7 @@ import { ChevronDown, Library } from "lucide-react";
 import { COMMANDER_DECK_SIZE } from "@mtg/core/commander";
 import type { CardId, ComboSuggestion } from "@mtg/core/contract";
 import { cn } from "cn";
-import { CardImage } from "@/components/cards/card-image";
+import { DealtCard } from "@/components/cards/dealt-card";
 import { ZoomableCard } from "@/components/cards/card-zoom";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { PHONE_HIT_AREA, TEXT_LINK } from "@/lib/constants";
@@ -45,7 +45,7 @@ function ComboEntry({
   return (
     <li className="flex min-w-0 flex-col gap-1.5">
       <ZoomableCard card={combo.card}>
-        <CardImage card={combo.card} variant="normal" alt={combo.card.name} sizes={GRID_SIZES} />
+        <DealtCard card={combo.card} variant="normal" alt={combo.card.name} sizes={GRID_SIZES} />
       </ZoomableCard>
       <span className="text-sm leading-tight font-semibold">{result}</span>
       <a href={combo.url} target="_blank" rel="noreferrer" className={cn(TEXT_LINK, PHONE_HIT_AREA, "w-fit text-xs leading-snug")}>

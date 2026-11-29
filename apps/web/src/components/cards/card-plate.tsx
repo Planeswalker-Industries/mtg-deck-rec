@@ -6,7 +6,7 @@ import Image from "next/image";
 import { Crown, Minus, Plus, Repeat2, Trash2 } from "lucide-react";
 import type { CardSummary } from "@mtg/core/contract";
 import { cn } from "cn";
-import { CardImage } from "@/components/cards/card-image";
+import { DealtCard } from "./dealt-card";
 import { ZoomableCard } from "@/components/cards/card-zoom";
 import { ManaCost } from "@/components/cards/mana-cost";
 import { displayName } from "@/lib/cards";
@@ -275,7 +275,7 @@ export function CardPlate({
             className="pointer-events-none fixed z-60 rounded-[4.75%/3.5%] shadow-lift"
             style={{ top: preview.top, left: preview.left, width: PREVIEW_WIDTH_PX }}
           >
-            <CardImage card={card} variant="normal" alt="" sizes={`${PREVIEW_WIDTH_PX}px`} eager />
+            <DealtCard card={card} variant="normal" alt="" sizes={`${PREVIEW_WIDTH_PX}px`} eager />
           </div>,
           document.body,
         )}
