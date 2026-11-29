@@ -14,7 +14,7 @@ import {
 } from "@mtg/core/journey";
 import { ArrowRight, Check, ChevronDown, CircleHelp, X } from "lucide-react";
 import { cn } from "cn";
-import { CardImage } from "@/components/cards/card-image";
+import { DealtCard } from "@/components/cards/dealt-card";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { PHONE_HIT_AREA, TEXT_LINK } from "@/lib/constants";
@@ -274,7 +274,7 @@ function HardToCastList({
           const card = cards.get(h.cardId)!;
           return (
             <li key={h.cardId} className="flex items-center gap-2 text-sm">
-              <CardImage card={card} variant="small" alt="" sizes={THUMB_SIZES} className="w-10 shrink-0" />
+              <DealtCard card={card} variant="small" alt="" sizes={THUMB_SIZES} frameClassName="w-10 shrink-0" />
               <span className="min-w-0 flex-1 truncate">
                 {card.name}
                 {h.commander && <span className="text-xs text-muted-foreground"> · Commander</span>}

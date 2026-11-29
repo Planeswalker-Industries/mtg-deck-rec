@@ -1,8 +1,8 @@
 import type { CollectionCopies } from "@mtg/core/collection";
-import type { RecContext, SwapResult } from "@mtg/core/contract";
+import type { CardSummary, RecContext, SwapResult } from "@mtg/core/contract";
 import { bracketExclusions, mainDeckIds, ownedOnly, rankSwaps, type SwapPool } from "@mtg/core/scoring";
 import { cacheLife, cacheTag } from "next/cache";
-import { loadCardPage, type CardPageData } from "./card-page";
+import { loadCardAlternatives, loadCardPage, type CardAlternatives, type CardPageData } from "./card-page";
 import { loadCommanderPage, type CommanderPage } from "./commander-page";
 import { type HomeShowcase, loadHomeShowcase } from "./home-showcase";
 import { sharedCollection } from "./account-collection";
@@ -37,6 +37,17 @@ export async function getCardPage(slug: string): Promise<CardPageData | null> {
   cacheLife("days");
   cacheTag("catalog", "corpus", `card:${slug}`);
   return loadCardPage(createPublicClient(), slug);
+}
+
+/**
+ * A card page's Similar cards, cached apart from the page: a failed read throws (after its tries), so nothing is cached
+ * and the next view reads again. It changes with the catalog, the corpus or the swap pools (tag "recs").
+ */
+export async function getCardAlternatives(target: CardSummary, identityMask: number): Promise<CardAlternatives> {
+  "use cache";
+  cacheLife("days");
+  cacheTag("catalog", "corpus", "recs", `card-alternatives:${target.id}`);
+  return loadCardAlternatives(createPublicClient(), target, identityMask);
 }
 
 /** Every card and commander page slug, for the sitemap. */

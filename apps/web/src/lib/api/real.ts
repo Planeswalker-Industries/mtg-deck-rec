@@ -1,5 +1,7 @@
 import type { ActionsApi, CardSummary, CatalogApi, RecsApi, Result } from "@mtg/core/contract";
 import { callAction, offline } from "./call-action";
+import { startWarmUp } from "./warm-up";
+import { RECS_ATTEMPT_HEADER, RECS_ATTEMPTS, RECS_RETRY_DELAYS_MS } from "@/lib/constants";
 import {
   deleteCollectionAction,
   getMyCollectionEntriesAction,
@@ -36,17 +38,43 @@ import {
   setDeckVisibilityAction,
 } from "@/app/decks/actions";
 
-async function post<T>(path: string, body: unknown): Promise<Result<T>> {
+async function postOnce<T>(path: string, body: string, attempt: number): Promise<Result<T>> {
   try {
     const res = await fetch(path, {
       method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
+      headers: { "content-type": "application/json", [RECS_ATTEMPT_HEADER]: String(attempt) },
+      body,
     });
     return (await res.json()) as Result<T>;
   } catch {
     return { ok: false, error: offline };
   }
+}
+
+const unavailable = <T>(result: Result<T>) => !result.ok && result.error.code === "UPSTREAM_UNAVAILABLE";
+const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/**
+ * A recommendation request, tried up to `RECS_ATTEMPTS` times while the answer is UPSTREAM_UNAVAILABLE (a cold
+ * database's timeout, a dropped connection). The shuffling deck says "Warming up" during the retries (`warm-up.ts`),
+ * and the route opens an error ticket only for the last try, so the visitor sees an error only when every try failed.
+ */
+async function post<T>(path: string, input: unknown): Promise<Result<T>> {
+  const body = JSON.stringify(input);
+  let result = await postOnce<T>(path, body, 1);
+  if (!unavailable(result)) return result;
+  const done = startWarmUp();
+  try {
+    for (const [i, delay] of RECS_RETRY_DELAYS_MS.slice(0, RECS_ATTEMPTS - 1).entries()) {
+      await pause(delay);
+      // Try 1 already ran: this is try i + 2.
+      result = await postOnce<T>(path, body, i + 2);
+      if (!unavailable(result)) break;
+    }
+  } finally {
+    done();
+  }
+  return result;
 }
 
 const notYet = async (): Promise<Result<never>> => ({

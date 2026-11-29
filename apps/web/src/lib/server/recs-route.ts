@@ -8,6 +8,7 @@ import { NotFoundError } from "./recs";
 import { createPublicClient, type PublicClient } from "./supabase";
 import { visitorKey } from "./visitor";
 import { logError } from "./error-log";
+import { RECS_ATTEMPT_HEADER, RECS_ATTEMPTS } from "@/lib/constants";
 
 const STATUS: Partial<Record<ApiError["code"], number>> = {
   VALIDATION: 400,
@@ -24,6 +25,17 @@ export function errorResponse(error: ApiError): Response {
     status: STATUS[error.code] ?? 500,
     headers: error.retryAfterSec ? { "Retry-After": String(error.retryAfterSec) } : undefined,
   });
+}
+
+/**
+ * The request's try number from `RECS_ATTEMPT_HEADER`, read strictly: one digit from 1 to `RECS_ATTEMPTS`. Anything
+ * else (no header, another caller) counts as the last try, so its failure is always logged; the header can only keep
+ * a failure off the error log, which a visitor gains nothing by doing.
+ */
+function attemptOf(request: Request): number {
+  const raw = request.headers.get(RECS_ATTEMPT_HEADER) ?? "";
+  const n = /^[1-9]$/.test(raw) ? Number(raw) : RECS_ATTEMPTS;
+  return Math.min(n, RECS_ATTEMPTS);
 }
 
 /** Requested limits are capped rather than rejected. */
@@ -84,12 +96,20 @@ export async function handleRecsRequest<I extends { context: RecContext }, T>(
       return Response.json({ ok: true, data: await run(db, input.data, collection) } satisfies Result<T>);
     } catch (err) {
       if (err instanceof NotFoundError) return errorResponse({ code: "NOT_FOUND", message: err.message });
+      // The browser tries again (`post` in lib/api/real.ts): only a last try that fails opens a ticket.
+      const attempt = attemptOf(request);
+      if (attempt < RECS_ATTEMPTS) return errorResponse({ code: "UPSTREAM_UNAVAILABLE", message: unavailableMessage });
       logError({
         area: `recs.${new URL(request.url).pathname.split("/").pop() ?? "unknown"}`,
         error: err,
         code: "UPSTREAM_UNAVAILABLE",
         shown: unavailableMessage,
-        context: { ownership: input.data.context.ownership?.kind ?? "none", commanders: input.data.context.deck.commanders.length, deckCards: input.data.context.deck.cards.length },
+        context: {
+          ownership: input.data.context.ownership?.kind ?? "none",
+          commanders: input.data.context.deck.commanders.length,
+          deckCards: input.data.context.deck.cards.length,
+          attempts: attempt,
+        },
       });
       return errorResponse({ code: "UPSTREAM_UNAVAILABLE", message: unavailableMessage });
     }

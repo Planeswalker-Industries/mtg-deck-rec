@@ -6,7 +6,7 @@ import type { CardSummary, SwapSuggestion, TagMatch } from "@mtg/core/contract";
 import { swapMatchLabel } from "@mtg/core/scoring";
 import { cn } from "cn";
 import { Button } from "@/components/ui/button";
-import { CardImage } from "@/components/cards/card-image";
+import { DealtCard } from "@/components/cards/dealt-card";
 import { isCardZoomEvent, ZoomableCard } from "@/components/cards/card-zoom";
 import { FlippableCardImage } from "@/components/cards/flippable-card-image";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -200,7 +200,7 @@ function Alternatives({
                   i === selectedIndex ? "bg-background ring-2 ring-primary" : "hover:bg-background",
                 )}
               >
-                <CardImage card={s.card} variant="normal" alt="" sizes="88px" />
+                <DealtCard card={s.card} variant="normal" alt="" sizes="88px" />
                 <span className="mt-1 line-clamp-2 text-xs leading-tight font-semibold">{displayName(s.card)}</span>
               </button>
             </ZoomableCard>

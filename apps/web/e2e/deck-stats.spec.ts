@@ -121,7 +121,8 @@ test.describe("deck stats on a phone", () => {
     await expect(hardToggle).toHaveAttribute("aria-expanded", "true");
     const hard = colours.getByRole("list", { name: "Hard to cast on curve" }).getByRole("listitem");
     await expect(hard.first()).toBeVisible();
-    await expect(hard.first().locator("img")).toBeVisible();
+    // Each thumbnail is dealt face down until its image loads (`DealtCard`): the face and the back are both images.
+    await expect(hard.first().locator("[data-dealt]")).toBeVisible();
     await colours.getByRole("button", { name: "About the colour estimate" }).click();
     await expect(page.getByRole("link", { name: "Karsten's article" })).toBeVisible();
   });

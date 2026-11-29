@@ -161,3 +161,18 @@ export const CARD_IMAGES_AHEAD = 2;
 export const TOURS_ENABLED_KEY = "spellchasm:tours:enabled";
 /** The tours this browser has finished or skipped, a JSON array of tour ids. Turning tutorials on empties it. */
 export const TOURS_SEEN_KEY = "spellchasm:tours:seen";
+
+/**
+ * Tries a recommendation request gets before the visitor sees an error. A cold database (data not yet in memory, often
+ * while the worker or the crawl is busy) times out the first read and answers the next (tickets 50 and 59, 2026-11-29).
+ */
+export const RECS_ATTEMPTS = 3;
+
+/**
+ * The header carrying a recommendation request's try number (1 to `RECS_ATTEMPTS`). The route opens an error ticket
+ * only when the last try fails; a request without it is treated as a last try, so other callers are always logged.
+ */
+export const RECS_ATTEMPT_HEADER = "x-recs-attempt";
+
+/** Pauses before the second and third tries: long enough for the first try's reads to finish warming the cache. */
+export const RECS_RETRY_DELAYS_MS = [1000, 2000] as const;

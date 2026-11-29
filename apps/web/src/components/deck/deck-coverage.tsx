@@ -1,7 +1,7 @@
 "use client";
 
 import type { DeckCoverageResult } from "@mtg/core/contract";
-import { CardImage } from "@/components/cards/card-image";
+import { DealtCard } from "@/components/cards/dealt-card";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { PHONE_HIT_AREA } from "@/lib/constants";
 import type { useDeckCoverage } from "./use-deck-coverage";
@@ -67,7 +67,7 @@ export function DeckCoverage({ status, retry }: { status: CoverageStatus; retry:
                       if (!card) return null;
                       return (
                         <li key={`${entry.cardId}-${i}`} className="flex items-center gap-3 rounded-lg border border-seam p-2">
-                          <CardImage card={card} variant="small" alt="" className="w-12 shrink-0" />
+                          <DealtCard card={card} variant="small" alt="" frameClassName="w-12 shrink-0" />
                           <div className="min-w-0 text-sm">
                             <p className="font-semibold">{allocation.quantity}× {card.name}</p>
                             <p className="text-muted-foreground">{allocationLabel(allocation, entry.cardId, byId)}</p>

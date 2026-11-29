@@ -2,7 +2,7 @@
 
 import { CircleCheck, LoaderCircle } from "lucide-react";
 import type { CardSummary, CommanderRequest } from "@mtg/core/contract";
-import { CardImage } from "@/components/cards/card-image";
+import { DealtCard } from "@/components/cards/dealt-card";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { ProgressBar } from "@/components/ui/progress-bar";
@@ -100,7 +100,7 @@ export function CommanderLookupSheet({ lookup }: { lookup: CommanderLookup }) {
       >
         {commander && (
           <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-x-4 px-4 pt-5 pb-6 sm:grid-cols-[8rem_minmax(0,1fr)]">
-            <CardImage card={commander} sizes="(min-width: 640px) 128px, 104px" eager className="row-span-2" />
+            <DealtCard card={commander} sizes="(min-width: 640px) 128px, 104px" eager frameClassName="row-span-2" />
             <SheetBody lookup={lookup} commander={commander} />
           </div>
         )}

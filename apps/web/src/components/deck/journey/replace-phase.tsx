@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { CardId, CardSummary, CommanderKeyId, CutReason } from "@mtg/core/contract";
-import { CardImage } from "@/components/cards/card-image";
+import { DealtCard } from "@/components/cards/dealt-card";
 import { PocketGrid } from "@/components/cards/pocket-grid";
 import { PageTour } from "@/components/tour/page-tour";
 import { Button } from "@/components/ui/button";
@@ -145,12 +145,12 @@ export function ReplacePhase({
                 onClick={() => takeBack(s)}
                 className="grid w-full grid-cols-[3.5rem_1fr_3.5rem] items-center gap-3 p-3 text-left transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
               >
-                <CardImage card={s.target} variant="small" alt="" sizes="56px" className="opacity-80 saturate-50" />
+                <DealtCard card={s.target} variant="small" alt="" sizes="56px" className="opacity-80 saturate-50" />
                 <span className="text-sm leading-snug">
                   <span className="block text-muted-foreground">Out: {displayName(s.target)}</span>
                   <span className="block font-semibold">In: {displayName(s.replacement)}</span>
                 </span>
-                <CardImage card={s.replacement} variant="small" alt="" sizes="56px" />
+                <DealtCard card={s.replacement} variant="small" alt="" sizes="56px" />
               </button>
             </li>
           ))}

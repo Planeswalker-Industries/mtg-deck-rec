@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { motion, useReducedMotion } from "motion/react";
 import type { CardSummary } from "@mtg/core/contract";
-import { CardImage } from "@/components/cards/card-image";
+import { DealtCard } from "@/components/cards/dealt-card";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { displayName } from "@/lib/cards";
@@ -52,7 +52,7 @@ export function SlotTray({ slots, adds, onTakeOut }: { slots: number; adds: read
               onClick={() => onTakeOut(card)}
               className="block w-full rounded-[4.75%/3.4%] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
             >
-              <CardImage card={card} variant="small" alt="" sizes="48px" className="shadow-[0_0_0_1.5px_var(--add),0_0_10px_color-mix(in_oklch,var(--add),transparent_50%)]" />
+              <DealtCard card={card} variant="small" alt="" sizes="48px" className="shadow-[0_0_0_1.5px_var(--add),0_0_10px_color-mix(in_oklch,var(--add),transparent_50%)]" />
             </button>
           </motion.li>
         ))}
@@ -101,7 +101,7 @@ export function AddsCounter({ count, adds, onTakeOut }: { count: string; adds: r
         <ul className="flex flex-col gap-2">
           {adds.map((card, i) => (
             <li key={keys[i]} className="flex items-center gap-3">
-              <CardImage card={card} variant="small" alt="" sizes="48px" className="w-12 shrink-0" />
+              <DealtCard card={card} variant="small" alt="" sizes="48px" frameClassName="w-12 shrink-0" />
               <span className="min-w-0 flex-1 truncate text-sm">{displayName(card)}</span>
               <Button
                 type="button"
