@@ -24,6 +24,8 @@ export interface PocketItem {
   href?: string;
   /** Marks the card as owned (`OwnedCorner`); set only where owned and unowned cards mix. */
   owned?: boolean;
+  /** Found on Assemble: the image dims and a green check sits over its upper part; the name says "Found". */
+  found?: boolean;
   /** Under the caption, outside the pressable pocket, so it may hold its own link (a price to buy at). */
   footer?: ReactNode;
 }
@@ -47,14 +49,16 @@ function MarkedImage({
   card,
   mark,
   owned,
+  found,
   belowZoom,
 }: {
   card: CardSummary;
   mark: "cut" | "add" | undefined;
   owned: boolean;
+  found: boolean;
   belowZoom: boolean;
 }) {
-  if (!mark && !owned) return <DealtCard card={card} variant={GRID_VARIANT} alt="" sizes={GRID_SIZES} />;
+  if (!mark && !owned && !found) return <DealtCard card={card} variant={GRID_VARIANT} alt="" sizes={GRID_SIZES} />;
   const Icon = mark === "cut" ? X : Check;
   return (
     <span className="relative block">
@@ -63,7 +67,7 @@ function MarkedImage({
         variant={GRID_VARIANT}
         alt=""
         sizes={GRID_SIZES}
-        className={mark ? cn(MARK_GLOW[mark], mark === "cut" && "saturate-50") : undefined}
+        className={cn(mark && MARK_GLOW[mark], mark === "cut" && "saturate-50", found && FOUND_IMAGE)}
       />
       {owned && <OwnedCorner belowZoom={belowZoom} />}
       {/* Upper 60% only: Scryfall's artist and copyright line along the bottom must stay visible. */}
@@ -78,9 +82,19 @@ function MarkedImage({
           />
         </span>
       )}
+      {found && !mark && (
+        <span aria-hidden className="pointer-events-none absolute inset-x-0 top-0 flex h-3/5 items-center justify-center">
+          <span className="flex size-12 items-center justify-center rounded-full bg-add text-(--paper) shadow-lift">
+            <Check className="size-7" strokeWidth={3} />
+          </span>
+        </span>
+      )}
     </span>
   );
 }
+
+/** A found card's image (Assemble): faded and grey, its artist line still readable. */
+const FOUND_IMAGE = "opacity-50 grayscale";
 
 /** The grid's columns, shared with its loading state so the backs sit where the cards will land. */
 const GRID_COLUMNS = "grid grid-cols-3 gap-x-2 gap-y-4 @md:grid-cols-4 @xl:grid-cols-5 @3xl:grid-cols-6";
@@ -134,10 +148,14 @@ export function PocketGrid({
                 card={item.card}
                 mark={item.mark}
                 owned={item.owned ?? false}
+                found={item.found ?? false}
                 // Pressable zoomable pockets put the magnifier in the image's top-left corner.
                 belowZoom={zoomable && (onSelect !== undefined || item.href !== undefined)}
               />
-              <span className="mt-1.5 line-clamp-2 text-sm leading-tight font-semibold">{displayName(item.card)}</span>
+              <span className={cn("mt-1.5 line-clamp-2 text-sm leading-tight font-semibold", item.found && "text-muted-foreground")}>
+                {item.found && <span className="sr-only">Found: </span>}
+                {displayName(item.card)}
+              </span>
               {item.caption && <span className="mt-0.5 block text-xs leading-snug">{item.caption}</span>}
             </>
           );
@@ -145,7 +163,7 @@ export function PocketGrid({
             <button
               type="button"
               onClick={() => onSelect(item.card)}
-              aria-pressed={(item.selected ?? false) || item.mark !== undefined}
+              aria-pressed={(item.selected ?? false) || item.mark !== undefined || (item.found ?? false)}
               className={cn(
                 "block w-full rounded-lg p-1 text-left transition-colors hover:bg-sleeve/70",
                 "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",

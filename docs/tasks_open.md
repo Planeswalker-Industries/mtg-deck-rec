@@ -16,7 +16,7 @@ Anyone viewing a saved deck can assemble it from a real box of cards: the whole 
 - [x] Built marks, builders count, copies and the copy family
 - [x] Contract v43 and the server actions
 - [x] Shared CardFilters, on the Collection page
-- [ ] Found state and dimmed cards
+- [x] Found state and dimmed cards
 - [ ] The Assemble page
 - [ ] All found → Mark as built
 - [ ] Deck page buttons: Assemble, Upload collection pill, Edit for everyone

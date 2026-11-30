@@ -13,3 +13,4 @@ export * from './round-spend';
 export * from './card-sort';
 export * from './stat-ring';
 export * from './my-decks';
+export * from './assemble';
