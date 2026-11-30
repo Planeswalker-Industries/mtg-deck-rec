@@ -158,8 +158,21 @@ export interface ActionsApi {
   duplicateDeck(input: { deckId: DeckId; name?: string }): Promise<Result<{ deckId: DeckId }>>;
   /** Shows or hides the deck page. Never changes whether the deck feeds play rates. */
   setDeckVisibility(input: { deckId: DeckId; isPublic: boolean }): Promise<Result<null>>;
-  /** Marks the deck put together (its cards are taken) or not. Changes nothing about the deck itself. */
+  /**
+   * Marks the deck put together (its cards are taken) or not. Changes nothing about the deck itself. On another
+   * player's deck the caller can see (v43), it sets the caller's own mark: the deck then lists among their decks as
+   * `shared`, and its owner's switch is untouched.
+   */
   setDeckBuilt(input: { deckId: DeckId; isBuilt: boolean }): Promise<Result<null>>;
+  /**
+   * Copies another player's deck the caller can see into the caller's decks (v43), public like every new deck, with the
+   * source's cards as its original. Signed in only; the same per-account cap as a new deck. Owners use duplicateDeck.
+   */
+  copyDeck(input: { deckId: DeckId }): Promise<Result<{ deckId: DeckId; code: string; commanderSlug: string }>>;
+  /**
+   * Hides one of the caller's decks (v43: no longer removes it). It leaves their list and every public view; players
+   * who marked it built still see it, and only an admin removes it.
+   */
   deleteDeck(input: { deckId: DeckId }): Promise<Result<null>>;
   exportDeck(input: { deckId: DeckId; format: ExportFormat }): Promise<Result<{ filename: string; content: string }>>;
 

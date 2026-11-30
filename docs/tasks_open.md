@@ -14,7 +14,7 @@ Anyone viewing a saved deck can assemble it from a real box of cards: the whole 
 
 - [x] Soft delete and ownerless decks
 - [x] Built marks, builders count, copies and the copy family
-- [ ] Contract v43 and the server actions
+- [x] Contract v43 and the server actions
 - [ ] Shared CardFilters, on the Collection page
 - [ ] Found state and dimmed cards
 - [ ] The Assemble page

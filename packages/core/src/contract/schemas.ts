@@ -517,6 +517,8 @@ export const duplicateDeckInputSchema = z.object(
   request,
 );
 
+export const copyDeckInputSchema = z.object({ deckId: deckId('That deck is not valid.') }, request);
+
 export const deckVisibilityInputSchema = z.object(
   { deckId: deckId('That deck is not valid.'), isPublic: z.boolean({ error: 'Choose whether the deck is public.' }) },
   request,

@@ -49,6 +49,7 @@ import { effectiveCapUsd, withinBudget } from '../../scoring/budget';
 import { cardTypes } from '../../scoring/add';
 import { canBeCommander } from '../../formats/commander/eligibility';
 import { CURVE_TOP_MANA_VALUE } from '../../journey/deck-stats';
+import { myDeckList } from '../../journey/my-decks';
 import { cardQuantity, setCardQuantity } from '../../collection/edit';
 import { deckCoverage, sessionCopies, type CollectionCopies } from '../../collection';
 import { deckCoverageInputSchema, parseInput } from '../schemas';
@@ -390,10 +391,28 @@ function mockCombos(
 /** In-memory implementations of the contract for frontend work (NEXT_PUBLIC_USE_MOCKS=1). */
 export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {}): MockApis {
   const delay = <T>(value: T, ms = latencyMs) => wait(value, ms);
+  /**
+   * Saved decks. `ownedByOther` marks another player's deck the caller can see (v43): its `isBuilt` is the caller's
+   * mark, it lists as `shared` once marked, and only copyDeck and setDeckBuilt act on it.
+   */
   const decks = new Map<
     string,
-    { name: string; deck: DeckInput; isPublic: boolean; isBuilt: boolean; bracket?: Bracket; statChoices: StatChoices; updatedAt: string }
+    {
+      name: string;
+      deck: DeckInput;
+      isPublic: boolean;
+      isBuilt: boolean;
+      bracket?: Bracket;
+      statChoices: StatChoices;
+      updatedAt: string;
+      ownedByOther?: true;
+    }
   >();
+  /** The caller's own deck by id, as the owner-only writes see it: another player's deck is missing to them. */
+  const ownDeck = (id: string) => {
+    const saved = decks.get(id);
+    return saved && !saved.ownedByOther ? saved : undefined;
+  };
   /** Mock codes stand in for the database's random ones, and match the shape openSavedDeckInputSchema accepts. */
   const deckCode = (id: string) => `mockdeck${id.replace(/\D/g, '') || '1'}`;
   const favorites = new Set<string>();
@@ -927,7 +946,7 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
     },
 
     async openSavedDeck({ code }) {
-      const found = [...decks].find(([id]) => deckCode(id) === code);
+      const found = [...decks].find(([id, saved]) => deckCode(id) === code && !saved.ownedByOther);
       if (!found) return delay(fail('NOT_FOUND', 'That deck no longer exists.'));
       const [id, saved] = found;
       const line = (cardId: number, qty: number) => `${qty} ${getCard(cardId).name}`;
@@ -951,14 +970,14 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
     },
 
     async renameDeck({ deckId, name }) {
-      const saved = decks.get(deckId);
+      const saved = ownDeck(deckId);
       if (!saved) return delay(fail('NOT_FOUND', 'Deck not found.'));
       decks.set(deckId, { ...saved, name, updatedAt: new Date().toISOString() });
       return delay(ok(null));
     },
 
     async duplicateDeck({ deckId, name }) {
-      const saved = decks.get(deckId);
+      const saved = ownDeck(deckId);
       if (!saved) return delay(fail('NOT_FOUND', 'Deck not found.'));
       const id = `mock-deck-${nextDeckId++}` as DeckId;
       decks.set(id, { ...saved, name: name ?? `${saved.name} (copy)`, isBuilt: false, updatedAt: new Date().toISOString() });
@@ -966,7 +985,7 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
     },
 
     async setDeckVisibility({ deckId, isPublic }) {
-      const saved = decks.get(deckId);
+      const saved = ownDeck(deckId);
       if (!saved) return delay(fail('NOT_FOUND', 'Deck not found.'));
       decks.set(deckId, { ...saved, isPublic, updatedAt: new Date().toISOString() });
       return delay(ok(null));
@@ -979,8 +998,27 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
       return delay(ok(null));
     },
 
+    async copyDeck({ deckId }) {
+      const saved = decks.get(deckId);
+      if (!saved?.ownedByOther) return delay(fail('NOT_FOUND', 'Deck not found.'));
+      const id = `mock-deck-${nextDeckId++}` as DeckId;
+      // The owner's Deck stats choices stay with the owner, as copy_deck leaves them.
+      decks.set(id, {
+        name: `${saved.name} (copy)`,
+        deck: saved.deck,
+        isPublic: true,
+        isBuilt: false,
+        ...(saved.bracket === undefined ? {} : { bracket: saved.bracket }),
+        statChoices: {},
+        updatedAt: new Date().toISOString(),
+      });
+      const lead = saved.deck.commanders[0];
+      return delay(ok({ deckId: id, code: deckCode(id), commanderSlug: lead === undefined ? 'deck' : getCard(lead).slug }));
+    },
+
     async deleteDeck({ deckId }) {
-      if (!decks.delete(deckId)) return delay(fail('NOT_FOUND', 'Deck not found.'));
+      if (!ownDeck(deckId)) return delay(fail('NOT_FOUND', 'Deck not found.'));
+      decks.delete(deckId);
       return delay(ok(null));
     },
 
@@ -1202,7 +1240,7 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
     },
 
     async getMySavedDecks() {
-      const list: SavedDeckSummary[] = [...decks].map(([id, d]) => ({
+      const list: SavedDeckSummary[] = [...decks].filter(([, d]) => !d.ownedByOther || d.isBuilt).map(([id, d]) => ({
         id: id as DeckId,
         code: deckCode(id),
         name: d.name,
@@ -1213,7 +1251,8 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
         ...(d.bracket === undefined ? {} : { bracket: d.bracket }),
         updatedAt: d.updatedAt,
       }));
-      return delay(list);
+      const marked = new Set([...decks].filter(([, d]) => d.ownedByOther).map(([id]) => id));
+      return delay(myDeckList(list.filter((d) => !marked.has(d.id)), list.filter((d) => marked.has(d.id))));
     },
 
     async getMyCollectionTotals() {

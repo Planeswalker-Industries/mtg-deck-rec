@@ -1,5 +1,5 @@
 import type { Bracket, CardId, CardSummary, DeckBudget, DeckId, DeckInput, SavedDeckContents, SavedDeckSummary, StatChoices } from "@mtg/core/contract";
-import { deckSaveRows } from "@mtg/core/journey";
+import { deckSaveRows, myDeckList } from "@mtg/core/journey";
 import { deckBudgetSchema, statChoicesSchema } from "@mtg/core/schemas";
 import { decklistText } from "@mtg/core/parse";
 import { fetchCardsById, toCardSummary } from "./cards";
@@ -10,7 +10,7 @@ import { logError } from "./error-log";
 type AuthClient = Awaited<ReturnType<typeof createAuthClient>>;
 
 /** Why the database refused a deck write. The messages the user sees are chosen by the action. */
-export type DeckRefusal = "NOT_SIGNED_IN" | "DECK_NOT_FOUND" | "DECK_NAME_REQUIRED" | "DECK_TOO_LARGE" | "TOO_MANY_DECKS";
+export type DeckRefusal = "NOT_SIGNED_IN" | "DECK_NOT_FOUND" | "DECK_NAME_REQUIRED" | "DECK_TOO_LARGE" | "TOO_MANY_DECKS" | "PUBLIC_LOCKED";
 
 const REFUSALS: readonly DeckRefusal[] = [
   "NOT_SIGNED_IN",
@@ -18,6 +18,7 @@ const REFUSALS: readonly DeckRefusal[] = [
   "DECK_NAME_REQUIRED",
   "DECK_TOO_LARGE",
   "TOO_MANY_DECKS",
+  "PUBLIC_LOCKED",
 ];
 
 export class DeckRefused extends Error {
@@ -53,24 +54,28 @@ interface DeckRow {
 const DECK_COLUMNS = "id, code, name, is_public, is_built, commander_1, commander_2, card_count, bracket, updated_at" as const;
 
 /**
- * The caller's decks, newest change first.
+ * The caller's decks and the other players' decks they marked built, newest change first.
  *
- * Filtered by user_id on purpose, and NOT left to row-level security: the public_decks_read policy lets anyone read
- * a public deck, and new decks are public, so relying on RLS alone would list every public deck on the site here.
+ * Both reads filter by user_id on purpose, and are NOT left to row-level security: the public_decks_read policy lets
+ * anyone read a public deck, and new decks are public, so relying on RLS alone would list every public deck on the site
+ * here. Own decks the caller deleted are left out explicitly too; a marked deck stays listed after its owner deletes it.
  */
 export async function listMyDecks(db: AuthClient, userId: string): Promise<SavedDeckSummary[]> {
-  const { data, error } = await db
-    .from("decks")
-    .select(DECK_COLUMNS)
-    .eq("user_id", userId)
-    .order("updated_at", { ascending: false });
+  const [{ data: own, error }, { data: marks, error: marksError }] = await Promise.all([
+    db.from("decks").select(DECK_COLUMNS).eq("user_id", userId).is("deleted_at", null),
+    db.from("deck_built_marks").select(`deck_id, decks (${DECK_COLUMNS})`).eq("user_id", userId),
+  ]);
   if (error) throw new Error(`Loading decks failed: ${error.message}`);
-  const rows = (data ?? []) as DeckRow[];
+  if (marksError) throw new Error(`Loading built decks failed: ${marksError.message}`);
+  const ownRows = (own ?? []) as DeckRow[];
+  // A mark on a deck the caller can no longer read comes back without its deck.
+  const markedRows = (marks ?? []).flatMap((mark) => (mark.decks ? [mark.decks as DeckRow] : []));
+  const rows = [...ownRows, ...markedRows];
 
   const commanderIds = [...new Set(rows.flatMap((r) => [r.commander_1, r.commander_2].filter((id): id is number => id !== null)))];
   const cards = await fetchCardsById(db, commanderIds);
 
-  return rows.map((row) => {
+  const summary = (row: DeckRow): SavedDeckSummary => {
     const commanders = [row.commander_1, row.commander_2]
       .filter((id): id is number => id !== null)
       .flatMap((id) => {
@@ -89,7 +94,8 @@ export async function listMyDecks(db: AuthClient, userId: string): Promise<Saved
       ...(row.bracket === null ? {} : { bracket: row.bracket as Bracket }),
       updatedAt: row.updated_at,
     };
-  });
+  };
+  return myDeckList(ownRows.map(summary), markedRows.map(summary));
 }
 
 /**
@@ -222,12 +228,33 @@ export async function duplicateDeck(db: AuthClient, deckId: DeckId, name?: strin
   return data as DeckId;
 }
 
+/**
+ * Copies another player's deck the caller can see into the caller's decks, through copy_deck. Returns the copy's
+ * commander slug too, so the caller can link straight to it.
+ */
+export async function copyDeck(db: AuthClient, deckId: DeckId): Promise<{ deckId: DeckId; code: string; commanderSlug: string }> {
+  const { data, error } = await db.rpc("copy_deck", { p_deck_id: deckId });
+  if (error) rethrow(error.message);
+  const copy = data[0];
+  if (!copy) throw new Error("copy_deck returned no deck");
+
+  const { data: row, error: rowError } = await db.from("decks").select("commander_1").eq("id", copy.id).maybeSingle();
+  if (rowError) throw new Error(`Reading the copied deck failed: ${rowError.message}`);
+  const lead = row?.commander_1 ?? null;
+  // The commander segment is decoration beside the code, "deck" without a commander, as on the deck page.
+  const slug = lead === null ? undefined : (await fetchCardsById(db, [lead])).get(lead)?.slug;
+  return { deckId: copy.id as DeckId, code: copy.code, commanderSlug: slug ?? "deck" };
+}
+
 export async function setDeckVisibility(db: AuthClient, deckId: DeckId, isPublic: boolean): Promise<void> {
   const { error } = await db.rpc("set_deck_visibility", { p_deck_id: deckId, p_is_public: isPublic });
   if (error) rethrow(error.message);
 }
 
-/** Marks one of the caller's decks put together (its cards are taken) or not, through set_deck_built. */
+/**
+ * Marks a deck put together (its cards are taken) or not, through set_deck_built: the owner's switch on their own deck,
+ * the caller's own mark on anyone else's deck they can see.
+ */
 export async function setDeckBuilt(db: AuthClient, deckId: DeckId, isBuilt: boolean): Promise<void> {
   const { error } = await db.rpc("set_deck_built", { p_deck_id: deckId, p_is_built: isBuilt });
   if (error) rethrow(error.message);

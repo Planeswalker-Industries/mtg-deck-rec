@@ -4,6 +4,7 @@ import { headers } from "next/headers";
 import { revalidatePath } from "next/cache";
 import type { ActionsApi, ApiError, Result } from "@mtg/core/contract";
 import {
+  copyDeckInputSchema,
   deckBuiltInputSchema,
   deckVisibilityInputSchema,
   deleteDeckInputSchema,
@@ -16,6 +17,7 @@ import {
 import { createAuthClient, getCurrentUser } from "@/lib/server/auth";
 import { checkRateLimit } from "@/lib/server/rate-limit";
 import {
+  copyDeck,
   DeckRefused,
   deleteDeck,
   duplicateDeck,
@@ -38,6 +40,7 @@ const refusals: Record<DeckRefusal, Result<never>> = {
   DECK_NAME_REQUIRED: failure("VALIDATION", "Give the deck a name."),
   DECK_TOO_LARGE: failure("PAYLOAD_TOO_LARGE", "That deck has more cards than we can save."),
   TOO_MANY_DECKS: failure("VALIDATION", "You've reached the limit on saved decks. Delete one to make room."),
+  PUBLIC_LOCKED: failure("VALIDATION", "Others built or copied this deck, so it stays public."),
 };
 
 /** The answer for a failed deck write, and its error ticket. A refusal (not the owner, over a limit) isn't a failure. */
@@ -123,6 +126,21 @@ export async function duplicateDeckAction(
     return { ok: true, data: { deckId } };
   } catch (err) {
     return failed("decks.duplicateDeck", err, "Couldn't copy that deck. Try again in a moment.");
+  }
+}
+
+/** Copies another player's deck into the caller's decks, so Edit on a deck they don't own opens their own copy. */
+export async function copyDeckAction(input: Parameters<ActionsApi["copyDeck"]>[0]): ReturnType<ActionsApi["copyDeck"]> {
+  const parsed = parseInput(copyDeckInputSchema, input);
+  if (!parsed.ok) return parsed;
+  const blocked = await limited();
+  if (blocked) return blocked;
+  try {
+    const copy = await copyDeck(await createAuthClient(), parsed.data.deckId);
+    refreshList();
+    return { ok: true, data: copy };
+  } catch (err) {
+    return failed("decks.copyDeck", err, "Couldn't copy that deck. Try again in a moment.");
   }
 }
 

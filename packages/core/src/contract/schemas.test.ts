@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  copyDeckInputSchema,
   MAX_ADD_EXCLUDE,
   MAX_BUDGET_USD,
   MAX_COLLECTION_ROWS_PER_CALL,
@@ -135,6 +136,14 @@ describe('action and route inputs', () => {
     expect(parseInput(addInputSchema, { context: context(), excludeCardIds: [0] }).ok).toBe(false);
     const tooMany = Array.from({ length: MAX_ADD_EXCLUDE + 1 }, (_, i) => i + 1);
     expect(parseInput(addInputSchema, { context: context(), excludeCardIds: tooMany }).ok).toBe(false);
+  });
+
+  it('takes one deck id to copy (v43)', () => {
+    const id = '00000000-0000-4000-8000-000000000001';
+    expect(parseInput(copyDeckInputSchema, { deckId: id }).ok).toBe(true);
+    const bad = parseInput(copyDeckInputSchema, { deckId: 'not-a-deck' });
+    expect(!bad.ok && bad.error.message).toBe('That deck is not valid.');
+    expect(parseInput(copyDeckInputSchema, {}).ok).toBe(false);
   });
 
   it('accepts only numeric lookup ids', () => {
