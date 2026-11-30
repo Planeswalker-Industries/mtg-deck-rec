@@ -4,6 +4,7 @@ import {
   collectionGroup,
   majorSetsNewestFirst,
   matchesColors,
+  matchesManaValue,
   matchesSearch,
   matchesSet,
   type ColorFilter,
@@ -121,5 +122,26 @@ describe('majorSetsNewestFirst', () => {
       { code: 'MH3', name: 'Modern Horizons 3', setType: 'draft_innovation', releasedAt: '2024-06-14' },
     ];
     expect(majorSetsNewestFirst(sets).map((s) => s.code)).toEqual(['MH3', 'C21']);
+  });
+});
+
+describe('matchesManaValue', () => {
+  const TOP = 7;
+  it('shows every card with nothing picked', () => {
+    expect(matchesManaValue(12, new Set(), TOP)).toBe(true);
+  });
+  it('widens with each pick', () => {
+    const picked = new Set([1, 3]);
+    expect(matchesManaValue(1, picked, TOP)).toBe(true);
+    expect(matchesManaValue(3, picked, TOP)).toBe(true);
+    expect(matchesManaValue(2, picked, TOP)).toBe(false);
+  });
+  it('puts the top mana value and above on the last pip', () => {
+    expect(matchesManaValue(7, new Set([TOP]), TOP)).toBe(true);
+    expect(matchesManaValue(15, new Set([TOP]), TOP)).toBe(true);
+    expect(matchesManaValue(6, new Set([TOP]), TOP)).toBe(false);
+  });
+  it('rounds fractional mana values down', () => {
+    expect(matchesManaValue(0.5, new Set([0]), TOP)).toBe(true);
   });
 });
