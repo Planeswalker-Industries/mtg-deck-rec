@@ -166,6 +166,9 @@ select deck('deckShort001', :cc, null, '10 minutes', true, 99);
 select deck('deckNoCmdr01', null, null, '5 minutes');
 select deck('deckPairRev1', :phi, :plo, '3 hours');
 select deck('deckD0000001', :cd, null, '4 hours');
+-- Newest of all, but its owner deleted it.
+select deck('deckGone0001', :cb, null, '1 minute');
+update public.decks set deleted_at = now() where code = 'deckGone0001';
 select call_as_anon('latest');
 select chk('newest per commander, newest first, at most three',
   (select array_agg(x ->> 'code' order by o) from res, jsonb_array_elements(v -> 'latest') with ordinality e(x, o)

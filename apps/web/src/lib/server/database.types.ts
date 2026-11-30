@@ -1152,7 +1152,9 @@ export type Database = {
           color_identity: number
           commander_1: number | null
           commander_2: number | null
+          copied_from: string | null
           created_at: string
+          deleted_at: string | null
           id: string
           include_in_corpus: boolean
           is_built: boolean
@@ -1160,7 +1162,7 @@ export type Database = {
           name: string
           stat_choices: Json
           updated_at: string
-          user_id: string
+          user_id: string | null
         }
         Insert: {
           bracket?: number | null
@@ -1169,7 +1171,9 @@ export type Database = {
           color_identity?: number
           commander_1?: number | null
           commander_2?: number | null
+          copied_from?: string | null
           created_at?: string
+          deleted_at?: string | null
           id?: string
           include_in_corpus?: boolean
           is_built?: boolean
@@ -1177,7 +1181,7 @@ export type Database = {
           name: string
           stat_choices?: Json
           updated_at?: string
-          user_id: string
+          user_id?: string | null
         }
         Update: {
           bracket?: number | null
@@ -1186,7 +1190,9 @@ export type Database = {
           color_identity?: number
           commander_1?: number | null
           commander_2?: number | null
+          copied_from?: string | null
           created_at?: string
+          deleted_at?: string | null
           id?: string
           include_in_corpus?: boolean
           is_built?: boolean
@@ -1194,7 +1200,7 @@ export type Database = {
           name?: string
           stat_choices?: Json
           updated_at?: string
-          user_id?: string
+          user_id?: string | null
         }
         Relationships: [
           {
@@ -1209,6 +1215,13 @@ export type Database = {
             columns: ["commander_2"]
             isOneToOne: false
             referencedRelation: "cards"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "decks_copied_from_fkey"
+            columns: ["copied_from"]
+            isOneToOne: false
+            referencedRelation: "decks"
             referencedColumns: ["id"]
           },
         ]
@@ -2573,6 +2586,7 @@ export type Database = {
         Returns: Json
       }
       crawl_used_today: { Args: { p_source: string }; Returns: number }
+      delete_deck: { Args: { p_deck_id: string }; Returns: undefined }
       delete_my_account: { Args: never; Returns: undefined }
       duplicate_deck: {
         Args: { p_deck_id: string; p_name?: string }
@@ -2629,6 +2643,7 @@ export type Database = {
       my_deck_budget: { Args: { p_deck_id: string }; Returns: Json }
       my_owned_card_ids: { Args: never; Returns: number[] }
       new_deck_code: { Args: never; Returns: string }
+      orphan_shared_decks: { Args: { p_user: string }; Returns: number }
       precompute_substitutes: {
         Args: { p_depth: number; p_target: number }
         Returns: {

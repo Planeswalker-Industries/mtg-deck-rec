@@ -233,11 +233,13 @@ export async function setDeckBuilt(db: AuthClient, deckId: DeckId, isBuilt: bool
   if (error) rethrow(error.message);
 }
 
-/** Deletes through row-level security, which already limits it to the caller's own decks. */
+/**
+ * Hides one of the caller's decks through delete_deck: it leaves their list and every public view, but the row stays
+ * until an admin removes it, so players who copied it keep their link to it.
+ */
 export async function deleteDeck(db: AuthClient, deckId: DeckId): Promise<void> {
-  const { error, count } = await db.from("decks").delete({ count: "exact" }).eq("id", deckId);
-  if (error) throw new Error(`Deleting the deck failed: ${error.message}`);
-  if (count === 0) throw new DeckRefused("DECK_NOT_FOUND");
+  const { error } = await db.rpc("delete_deck", { p_deck_id: deckId });
+  if (error) rethrow(error.message);
 }
 
 export interface DeckForEdit {

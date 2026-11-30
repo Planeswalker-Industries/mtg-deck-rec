@@ -78,12 +78,14 @@ exception when others then
   insert into t values ('anon cannot write an original', true, sqlerrm);
 end $$;
 
--- Deleting the deck takes its original.
+-- An owner's delete hides the original with the deck; removing the row (an admin's delete) takes it.
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"11111111-1111-1111-1111-111111111111"}';
-delete from public.decks where id = :'deck_a';
+select public.delete_deck(:'deck_a');
+select chk('a deleted deck''s original is hidden from its owner', (select count(*) = 0 from public.deck_snapshots where deck_id = :'deck_a'));
 reset role;
-select chk('deleting the deck deletes its original', (select count(*) = 0 from public.deck_snapshots where deck_id = :'deck_a'));
+delete from public.decks where id = :'deck_a';
+select chk('removing the deck deletes its original', (select count(*) = 0 from public.deck_snapshots where deck_id = :'deck_a'));
 
 select name, case when ok then 'PASS' else 'FAIL' end as result, detail from t order by ctid;
 select count(*) filter (where not ok) as failures, count(*) as total from t;

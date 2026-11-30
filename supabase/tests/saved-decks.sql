@@ -185,9 +185,12 @@ begin
   exception when others then insert into t values ('B cannot overwrite A''s deck', sqlerrm like '%DECK_NOT_FOUND%', sqlerrm); end;
 end $$;
 
-delete from public.decks where id = :'deck_a';
+do $$ begin
+  perform public.delete_deck((select ids.a from ids));
+  insert into t values ('B cannot delete A''s deck', false, 'no error raised');
+exception when others then insert into t values ('B cannot delete A''s deck', sqlerrm like '%DECK_NOT_FOUND%', sqlerrm); end $$;
 set local role postgres;
-select chk('B''s delete removed nothing', (select count(*) = 1 from public.decks where id = :'deck_a'));
+select chk('B''s delete removed nothing', (select count(*) = 1 from public.decks where id = :'deck_a' and deleted_at is null));
 set local role authenticated;
 
 -- A public deck of A's IS visible to B and to anon.

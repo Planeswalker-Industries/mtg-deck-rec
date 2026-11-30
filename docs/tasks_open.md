@@ -1,12 +1,29 @@
 # Open tasks
 
-Open work in priority order, most important first. Each ticket holds what it takes to finish it; history is in git, and closed tickets are one line each in [`tasks_closed.md`](tasks_closed.md). Ids are never reused. The next new id is T110.
+Open work in priority order, most important first. Each ticket holds what it takes to finish it; history is in git, and closed tickets are one line each in [`tasks_closed.md`](tasks_closed.md). Ids are never reused. The next new id is T112.
 
 Everything above T033 comes before the soft launch to a playgroup (owner, 2026-10-23); the rest comes after.
 
 State on **2026-10-23**: `main` at PR #164, contract v29, hosted migrations at `20261022000100` (current). Hosted `corpus.decks` 212,606, last collated and precomputed by hand 2026-10-21.
 
 ---
+
+## T110: Deck Assemble checklist and shared built decks
+
+Anyone viewing a saved deck can assemble it from a real box of cards: the whole deck as a checklist under one shared filter, tap a card to mark it found, Mark as built when every card is found. A built mark on another player's deck points at the original; Edit on it makes a linked copy; an owner's delete only hides a deck; a deck others built or copied stays public and outlives its owner's account; a built deck never holds cards against its own copy family. Plan: `docs/plan_files/2026-11-30-deck-assemble.md` (local), design beside it.
+
+- [x] Soft delete and ownerless decks
+- [ ] Built marks, builders count, copies and the copy family
+- [ ] Contract v43 and the server actions
+- [ ] Shared CardFilters, on the Collection page
+- [ ] Found state and dimmed cards
+- [ ] The Assemble page
+- [ ] All found → Mark as built
+- [ ] Deck page buttons: Assemble, Upload collection pill, Edit for everyone
+- [ ] Deck page settings, lock, count, deleted note, Changelog link
+- [ ] My Decks shared tiles, delete wording, /privacy
+- [ ] Assemble tour
+- [ ] Sprint end
 
 ## T068: Recommendation latency (PR #139 review)
 
@@ -261,6 +278,7 @@ Since T077 the Report link on deck pages opens the signed-in `/feedback` form. D
 
 One line each; write a full ticket when one starts.
 
+- **T111** Admin hard delete of a deck (T110): a red, confirmed, audit-logged "Delete for good" on the admin user-decks view; owners only hide decks since T110.
 - **T078** Steer Add with the mana shortfall (T046): favour sources of the short colours, at weight 0 until `eval:holdout` passes (owner, 2026-10-23).
 - **T079** Zero-deck label (owner, 2026-10-20): when every deck behind the targets is borrowed (own count 0), `stat-targets.ts` reads "First Tymna & Thrasios deck we've seen", with a (?) saying "Targets come from each partner's other decks. Be the first to build it!" "Estimated" stays on the bracket row.
 - **T013** k6 load tests for swap, add and cut: p95 uncached swap under 800 ms, add and cut under 1 s at 50 rps.
