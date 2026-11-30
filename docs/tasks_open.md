@@ -13,7 +13,7 @@ State on **2026-10-23**: `main` at PR #164, contract v29, hosted migrations at `
 Anyone viewing a saved deck can assemble it from a real box of cards: the whole deck as a checklist under one shared filter, tap a card to mark it found, Mark as built when every card is found. A built mark on another player's deck points at the original; Edit on it makes a linked copy; an owner's delete only hides a deck; a deck others built or copied stays public and outlives its owner's account; a built deck never holds cards against its own copy family. Plan: `docs/plan_files/2026-11-30-deck-assemble.md` (local), design beside it.
 
 - [x] Soft delete and ownerless decks
-- [ ] Built marks, builders count, copies and the copy family
+- [x] Built marks, builders count, copies and the copy family
 - [ ] Contract v43 and the server actions
 - [ ] Shared CardFilters, on the Collection page
 - [ ] Found state and dimmed cards

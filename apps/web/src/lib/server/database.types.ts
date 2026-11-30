@@ -1079,6 +1079,58 @@ export type Database = {
           },
         ]
       }
+      deck_builders: {
+        Row: {
+          deck_id: string
+          first_at: string
+          user_id: string
+        }
+        Insert: {
+          deck_id: string
+          first_at?: string
+          user_id: string
+        }
+        Update: {
+          deck_id?: string
+          first_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "deck_builders_deck_id_fkey"
+            columns: ["deck_id"]
+            isOneToOne: false
+            referencedRelation: "decks"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      deck_built_marks: {
+        Row: {
+          created_at: string
+          deck_id: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          deck_id: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          deck_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "deck_built_marks_deck_id_fkey"
+            columns: ["deck_id"]
+            isOneToOne: false
+            referencedRelation: "decks"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       deck_cards: {
         Row: {
           card_id: number
@@ -1147,6 +1199,7 @@ export type Database = {
       decks: {
         Row: {
           bracket: number | null
+          built_count: number
           card_count: number
           code: string
           color_identity: number
@@ -1166,6 +1219,7 @@ export type Database = {
         }
         Insert: {
           bracket?: number | null
+          built_count?: number
           card_count?: number
           code?: string
           color_identity?: number
@@ -1185,6 +1239,7 @@ export type Database = {
         }
         Update: {
           bracket?: number | null
+          built_count?: number
           card_count?: number
           code?: string
           color_identity?: number
@@ -2527,6 +2582,13 @@ export type Database = {
         }
       }
       commit_collection_import: { Args: { p_import_id: number }; Returns: Json }
+      copy_deck: {
+        Args: { p_deck_id: string }
+        Returns: {
+          code: string
+          id: string
+        }[]
+      }
       crawl_claim: {
         Args: {
           p_client_id: string
@@ -2586,6 +2648,12 @@ export type Database = {
         Returns: Json
       }
       crawl_used_today: { Args: { p_source: string }; Returns: number }
+      deck_build_info: { Args: { p_deck_id: string }; Returns: Json }
+      deck_public_locked: { Args: { p_deck_id: string }; Returns: boolean }
+      deck_readable_by: {
+        Args: { p_deck_id: string; p_user: string }
+        Returns: boolean
+      }
       delete_deck: { Args: { p_deck_id: string }; Returns: undefined }
       delete_my_account: { Args: never; Returns: undefined }
       duplicate_deck: {
@@ -2713,6 +2781,10 @@ export type Database = {
           staple_score: number
           tag_similarity: number
         }[]
+      }
+      record_deck_builder: {
+        Args: { p_deck_id: string; p_user: string }
+        Returns: undefined
       }
       record_journey_start: {
         Args: { p_kind: string; p_user_id?: string }
