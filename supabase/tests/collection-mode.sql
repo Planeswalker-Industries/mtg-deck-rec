@@ -65,20 +65,16 @@ select chk('a deck still being brewed holds nothing',
 select chk('the deck being improved is left out: its copies are its own',
   (select jsonb_array_length(public.my_card_availability(:'built_deck') -> 'built') = 0));
 
--- Another player may mark a public deck built (deck-builds.sql), never a private one.
-select public.set_deck_visibility(:'brew_deck', false);
-select set_config('test.brew_deck', :'brew_deck', true);
-
 -- === user B ===
 set local request.jwt.claims = '{"sub":"22222222-2222-2222-2222-222222222222"}';
 select chk('another user sees only their own copies and no one else''s decks',
   (select public.my_card_availability() = jsonb_build_object('owned', jsonb_build_array(jsonb_build_array(:c1, 5)), 'built', '[]'::jsonb)));
 do $$
 begin
-  perform public.set_deck_built(current_setting('test.brew_deck')::uuid, true);
-  insert into t values ('another user cannot mark a private deck built', false, 'no error');
+  perform public.set_deck_built((select id from public.decks where name = 'Brewing Liesa'), true);
+  insert into t values ('another user cannot mark a deck built', false, 'no error');
 exception when others then
-  insert into t values ('another user cannot mark a private deck built', sqlerrm = 'DECK_NOT_FOUND', sqlerrm);
+  insert into t values ('another user cannot mark a deck built', sqlerrm = 'DECK_NOT_FOUND', sqlerrm);
 end $$;
 
 -- === signed out ===
