@@ -130,15 +130,6 @@ async function DeckDetails({ params, searchParams }: PageProps<"/decks/[commande
         </header>
       </ArtPortraitHeader>
 
-      {/* Only a player who marked it built still sees a deck its owner deleted. */}
-      {deck.build.deleted && (
-        <div className="sheet flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 sm:px-6">
-          <p className="text-sm">Its owner removed this deck. Make a copy to keep your own version.</p>
-          {/* The header's Edit takes the sign-in return; this one only copies. */}
-          <CopyDeckButton deckId={deck.id} deckPath={deckPath} signedIn={user !== null} resumeEdit={false} />
-        </div>
-      )}
-
       {/* Buying sits in the first viewport (owner, 2026-11-16): the lines fold away under it. */}
       <SavedDeckShopping
         deckId={deck.id}
@@ -155,8 +146,7 @@ async function DeckDetails({ params, searchParams }: PageProps<"/decks/[commande
         // A stranger sees the comparison only while there is one, or when it names the deck this was copied from; the
         // owner also sees that a restored deck matches.
         original={
-          deck.original &&
-          (deck.isOwner || deck.build.copiedFrom !== null || deck.original.out.length + deck.original.in.length > 0)
+          deck.original && (deck.isOwner || deck.build.copiedFrom !== null || deck.original.out.length + deck.original.in.length > 0)
             ? deck.original
             : null
         }
@@ -177,13 +167,8 @@ async function DeckDetails({ params, searchParams }: PageProps<"/decks/[commande
               )}
             </>
           ) : (
-            // Signed in: the player's own Built mark; Public is the owner's, shown locked.
-            user !== null && (
-              <>
-                <DeckVisibility deckId={deck.id} isPublic={deck.isPublic} lock="other" />
-                <DeckBuilt deckId={deck.id} isBuilt={deck.build.viewerBuilt} isOwner={false} />
-              </>
-            )
+            // Signed in: Public is the owner's, shown locked. Building it is Assemble's BUILT!, which makes a copy.
+            user !== null && <DeckVisibility deckId={deck.id} isPublic={deck.isPublic} lock="other" />
           )
         }
       />

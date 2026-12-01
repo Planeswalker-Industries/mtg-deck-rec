@@ -179,9 +179,8 @@
  * the deck tool counts each journey it starts, from a pasted deck or a commander's build, for the admin home. Works
  * signed out, rate-limited per visitor. Additive.
  *
- * v43 (2026-11-30): deck assemble (T110; owner approved 2026-11-30). SavedDeckSummary gains optional `shared`: another
- * player's deck the caller marked built, listed by reference. ActionsApi.setDeckBuilt also takes a deck the caller
- * doesn't own (their own mark). ActionsApi gains `copyDeck` ({ deckId, code, commanderSlug }), signed in only.
- * ActionsApi.deleteDeck keeps its shape but now hides the deck instead of removing it. Additive.
+ * v43 (2026-11-30, revised 2026-12-01): deck assemble (T110; owner approved). ActionsApi gains `copyDeck({ deckId,
+ * built? })` → { deckId, code, commanderSlug }: signed in only, another player's public deck; `built` makes a built
+ * copy. setDeckBuilt stays owner-only and deleteDeck still removes the deck, as in v42. Additive.
  */
 export const CONTRACT_VERSION = 43;

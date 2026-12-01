@@ -49,7 +49,6 @@ import { effectiveCapUsd, withinBudget } from '../../scoring/budget';
 import { cardTypes } from '../../scoring/add';
 import { canBeCommander } from '../../formats/commander/eligibility';
 import { CURVE_TOP_MANA_VALUE } from '../../journey/deck-stats';
-import { myDeckList } from '../../journey/my-decks';
 import { cardQuantity, setCardQuantity } from '../../collection/edit';
 import { deckCoverage, sessionCopies, type CollectionCopies } from '../../collection';
 import { deckCoverageInputSchema, parseInput } from '../schemas';
@@ -136,17 +135,29 @@ const MOCK_BUILD_LANDS = 36;
  */
 const MOCK_COMBOS = [
   { id: 'mock-combo-1', pieces: ['Sol Ring', 'Guardian Project'], results: ['Draw cards'], minBracket: 2 as Bracket },
-  { id: 'mock-combo-2', pieces: ['Counterspell', 'Swan Song'], results: ['Win the game', 'Infinite colorless mana'], minBracket: 2 as Bracket },
+  {
+    id: 'mock-combo-2',
+    pieces: ['Counterspell', 'Swan Song'],
+    results: ['Win the game', 'Infinite colorless mana'],
+    minBracket: 2 as Bracket,
+  },
 ];
-const WEIGHTS: Record<ScoreComponent, number> = { tag: 0.4, manaValue: 0.1, staple: 0.2, corpus: 0.2, votes: 0.1, role: 0, curve: 0, deck: 0, mana: 0 };
+const WEIGHTS: Record<ScoreComponent, number> = {
+  tag: 0.4,
+  manaValue: 0.1,
+  staple: 0.2,
+  corpus: 0.2,
+  votes: 0.1,
+  role: 0,
+  curve: 0,
+  deck: 0,
+  mana: 0,
+};
 const COMPONENTS: ScoreComponent[] = ['tag', 'manaValue', 'staple', 'corpus', 'votes', 'role', 'curve', 'deck', 'mana'];
 
 const byId = new Map<number, CardSummary>(mockCards.map((c) => [c.id, c]));
 const byName = new Map<string, CardSummary>(
-  mockCards.flatMap((c) => [
-    [c.name.toLowerCase(), c] as const,
-    [frontFaceName(c.name).toLowerCase(), c] as const,
-  ]),
+  mockCards.flatMap((c) => [[c.name.toLowerCase(), c] as const, [frontFaceName(c.name).toLowerCase(), c] as const]),
 );
 
 class MockNotFound extends Error {}
@@ -163,11 +174,9 @@ const getCard = (id: number): CardSummary => {
   return card;
 };
 
-const withinIdentity = (card: CardSummary, identity: string) =>
-  [...card.colorIdentity].every((color) => identity.includes(color));
+const withinIdentity = (card: CardSummary, identity: string) => [...card.colorIdentity].every((color) => identity.includes(color));
 
-const unionIdentity = (cards: CardSummary[]) =>
-  [...'WUBRG'].filter((color) => cards.some((c) => c.colorIdentity.includes(color))).join('');
+const unionIdentity = (cards: CardSummary[]) => [...'WUBRG'].filter((color) => cards.some((c) => c.colorIdentity.includes(color))).join('');
 
 const isBasicLand = (card: CardSummary) => card.typeLine.startsWith('Basic Land');
 // Mock cards carry no rules text or power and toughness, so only the type line decides here.
@@ -392,8 +401,8 @@ function mockCombos(
 export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {}): MockApis {
   const delay = <T>(value: T, ms = latencyMs) => wait(value, ms);
   /**
-   * Saved decks. `ownedByOther` marks another player's deck the caller can see (v43): its `isBuilt` is the caller's
-   * mark, it lists as `shared` once marked, and only copyDeck and setDeckBuilt act on it.
+   * Saved decks. `ownedByOther` marks another player's public deck (v43): it never lists among the caller's decks,
+   * and only copyDeck acts on it.
    */
   const decks = new Map<
     string,
@@ -512,7 +521,11 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
         const result: SwapResult = { mode: modeOf(context), target, confidence: confidenceOf(context), suggestions };
         if (only) {
           const best = listed.reduce((max, s) => Math.max(max, s.score.total), 0);
-          result.buyList = buyList(scored.filter((s) => !only.has(s.card.id)), () => best, MOCK_BUY_LIST);
+          result.buyList = buyList(
+            scored.filter((s) => !only.has(s.card.id)),
+            () => best,
+            MOCK_BUY_LIST,
+          );
         }
         if (suggestions.length === 0) {
           result.emptyReason = only ? 'NOTHING_OWNED_FITS' : 'NO_CANDIDATES';
@@ -582,7 +595,9 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
         const commanders = context.deck.commanders.map(getCard);
         const identity = unionIdentity(commanders);
         const slots = 100 - commanders.length;
-        const kept = [...new Set(context.deck.cards.filter((e) => e.section === 'main').map((e) => e.cardId))].map(getCard).filter((c) => !isBasicLand(c));
+        const kept = [...new Set(context.deck.cards.filter((e) => e.section === 'main').map((e) => e.cardId))]
+          .map(getCard)
+          .filter((c) => !isBasicLand(c));
         const taken = new Set<number>([...context.deck.commanders, ...kept.map((c) => c.id)]);
         const scored = (c: CardSummary, origin: BuildCard['origin']): BuildCard => {
           const corpus = corpusFor(c.id);
@@ -739,7 +754,11 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
           .filter((c) => !only || owned.has(c.id))
           .map((c) => fixCard(c, corpusScore(corpusFor(c.id))))
           // Best first; in 'first' mode an owned card moves up, as the mock adds do.
-          .sort((a, b) => rankKey(b.score, b.owned !== null, boost) - rankKey(a.score, a.owned !== null, boost) || a.card.name.localeCompare(b.card.name));
+          .sort(
+            (a, b) =>
+              rankKey(b.score, b.owned !== null, boost) - rankKey(a.score, a.owned !== null, boost) ||
+              a.card.name.localeCompare(b.card.name),
+          );
         const basics = mockCards.filter((c) => isBasicLand(c) && withinIdentity(c, identity)).map((c) => fixCard(c, 0));
         const result: FixResult = {
           mode: modeOf(context),
@@ -763,7 +782,12 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
       const cuts = await recs.cut({ context: only, limit: MOCK_UPGRADE_TARGET_SCAN });
       if (!cuts.ok) return cuts;
       const swaps = await Promise.all(cuts.data.suggestions.map((s) => recs.swap({ context: only, targetCardId: s.card.id })));
-      return ok({ suggestions: pickUpgrades(swaps.flatMap((r) => (r.ok ? [r.data] : [])), limit) });
+      return ok({
+        suggestions: pickUpgrades(
+          swaps.flatMap((r) => (r.ok ? [r.data] : [])),
+          limit,
+        ),
+      });
     },
   };
 
@@ -801,23 +825,31 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
       const parsed = parseInput(deckCoverageInputSchema, input);
       if (!parsed.ok) return delay(parsed);
       const { deck, ownership } = parsed.data;
-      const collection: CollectionCopies = ownership.kind === 'session'
-        ? sessionCopies(ownership)!
-        : {
-            // The same editable rows getMyCollectionEntries reads; account coverage must reflect quantity edits.
-            owned: collectionRows.reduce((owned, row) => owned.set(row.cardId, (owned.get(row.cardId) ?? 0) + row.quantity), new Map<number, number>()),
-            builtDecks: [...decks].filter(([id, saved]) => saved.isBuilt && id !== ownership.deckId).map(([id, saved]) => {
-              const copies = new Map<number, number>();
-              const commanderIds = new Set(saved.deck.commanders);
-              for (const cardId of commanderIds) copies.set(cardId, 1);
-              for (const entry of saved.deck.cards) {
-                if (entry.section === 'commander' && commanderIds.has(entry.cardId)) continue;
-                copies.set(entry.cardId, (copies.get(entry.cardId) ?? 0) + entry.quantity);
-              }
-              return { deck: { deckId: id as DeckId, code: deckCode(id), name: saved.name }, copies };
-            }),
-          };
-      const targets = [...new Set([...deck.commanders, ...deck.cards.filter((entry) => entry.section === 'main').map((entry) => entry.cardId)])];
+      const collection: CollectionCopies =
+        ownership.kind === 'session'
+          ? sessionCopies(ownership)!
+          : {
+              // The same editable rows getMyCollectionEntries reads; account coverage must reflect quantity edits.
+              owned: collectionRows.reduce(
+                (owned, row) => owned.set(row.cardId, (owned.get(row.cardId) ?? 0) + row.quantity),
+                new Map<number, number>(),
+              ),
+              builtDecks: [...decks]
+                .filter(([id, saved]) => saved.isBuilt && id !== ownership.deckId)
+                .map(([id, saved]) => {
+                  const copies = new Map<number, number>();
+                  const commanderIds = new Set(saved.deck.commanders);
+                  for (const cardId of commanderIds) copies.set(cardId, 1);
+                  for (const entry of saved.deck.cards) {
+                    if (entry.section === 'commander' && commanderIds.has(entry.cardId)) continue;
+                    copies.set(entry.cardId, (copies.get(entry.cardId) ?? 0) + entry.quantity);
+                  }
+                  return { deck: { deckId: id as DeckId, code: deckCode(id), name: saved.name }, copies };
+                }),
+            };
+      const targets = [
+        ...new Set([...deck.commanders, ...deck.cards.filter((entry) => entry.section === 'main').map((entry) => entry.cardId)]),
+      ];
       if (targets.some((id) => !byId.has(id))) return delay(fail('NOT_FOUND', "One of those cards isn't in the catalog anymore."));
       // The fixture catalog has no rules-identical twins; use its basic-land classification, not caller input.
       const basics = new Set(targets.filter((id) => isBasicLand(getCard(id))));
@@ -941,7 +973,15 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
       const isBuilt = before?.isBuilt ?? false;
       // Choices left out keep the stored ones, as save_deck does.
       const choices = statChoices ?? before?.statChoices ?? {};
-      decks.set(id, { name, deck, isPublic, isBuilt, ...(bracket === undefined ? {} : { bracket }), statChoices: choices, updatedAt: new Date().toISOString() });
+      decks.set(id, {
+        name,
+        deck,
+        isPublic,
+        isBuilt,
+        ...(bracket === undefined ? {} : { bracket }),
+        statChoices: choices,
+        updatedAt: new Date().toISOString(),
+      });
       return delay(ok({ deckId: id, code: deckCode(id) }));
     },
 
@@ -992,22 +1032,22 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
     },
 
     async setDeckBuilt({ deckId, isBuilt }) {
-      const saved = decks.get(deckId);
+      const saved = ownDeck(deckId);
       if (!saved) return delay(fail('NOT_FOUND', 'Deck not found.'));
       decks.set(deckId, { ...saved, isBuilt });
       return delay(ok(null));
     },
 
-    async copyDeck({ deckId }) {
+    async copyDeck({ deckId, built }) {
       const saved = decks.get(deckId);
-      if (!saved?.ownedByOther) return delay(fail('NOT_FOUND', 'Deck not found.'));
+      if (!saved?.ownedByOther || !saved.isPublic) return delay(fail('NOT_FOUND', 'Deck not found.'));
       const id = `mock-deck-${nextDeckId++}` as DeckId;
       // The owner's Deck stats choices stay with the owner, as copy_deck leaves them.
       decks.set(id, {
         name: `${saved.name} (copy)`,
         deck: saved.deck,
         isPublic: true,
-        isBuilt: false,
+        isBuilt: built === true,
         ...(saved.bracket === undefined ? {} : { bracket: saved.bracket }),
         statChoices: {},
         updatedAt: new Date().toISOString(),
@@ -1106,7 +1146,17 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
   };
 
   const catalog: CatalogApi = {
-    async searchCards({ q, commanderEligible, limit = 8, colorIdentity, cardTypes: types = [], manaValues = [], offset = 0, sort, ownedOnly }) {
+    async searchCards({
+      q,
+      commanderEligible,
+      limit = 8,
+      colorIdentity,
+      cardTypes: types = [],
+      manaValues = [],
+      offset = 0,
+      sort,
+      ownedOnly,
+    }) {
       const needle = q.trim().toLowerCase();
       const filtered = colorIdentity !== undefined || types.length > 0 || manaValues.length > 0;
       const inBar = (mv: number, bar: number) => (bar >= CURVE_TOP_MANA_VALUE ? mv >= bar : Math.floor(mv) === bar);
@@ -1137,9 +1187,7 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
     },
 
     async cardTags({ cardIds }) {
-      const rows = cardIds
-        .map((id) => ({ cardId: id, tags: mockCardTags[id] ?? [] }))
-        .filter((row) => row.tags.length > 0);
+      const rows = cardIds.map((id) => ({ cardId: id, tags: mockCardTags[id] ?? [] })).filter((row) => row.tags.length > 0);
       return delay(ok(rows), 40);
     },
 
@@ -1240,19 +1288,20 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
     },
 
     async getMySavedDecks() {
-      const list: SavedDeckSummary[] = [...decks].filter(([, d]) => !d.ownedByOther || d.isBuilt).map(([id, d]) => ({
-        id: id as DeckId,
-        code: deckCode(id),
-        name: d.name,
-        commanderKey: commanderKeyRef(d.deck.commanders),
-        isPublic: d.isPublic,
-        isBuilt: d.isBuilt,
-        cardCount: d.deck.commanders.length + d.deck.cards.reduce((n, c) => n + c.quantity, 0),
-        ...(d.bracket === undefined ? {} : { bracket: d.bracket }),
-        updatedAt: d.updatedAt,
-      }));
-      const marked = new Set([...decks].filter(([, d]) => d.ownedByOther).map(([id]) => id));
-      return delay(myDeckList(list.filter((d) => !marked.has(d.id)), list.filter((d) => marked.has(d.id))));
+      const list: SavedDeckSummary[] = [...decks]
+        .filter(([, d]) => !d.ownedByOther)
+        .map(([id, d]) => ({
+          id: id as DeckId,
+          code: deckCode(id),
+          name: d.name,
+          commanderKey: commanderKeyRef(d.deck.commanders),
+          isPublic: d.isPublic,
+          isBuilt: d.isBuilt,
+          cardCount: d.deck.commanders.length + d.deck.cards.reduce((n, c) => n + c.quantity, 0),
+          ...(d.bracket === undefined ? {} : { bracket: d.bracket }),
+          updatedAt: d.updatedAt,
+        }));
+      return delay(list);
     },
 
     async getMyCollectionTotals() {

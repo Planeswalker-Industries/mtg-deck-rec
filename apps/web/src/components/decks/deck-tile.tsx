@@ -4,20 +4,7 @@ import { useRef } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import type { Route } from "next";
-import {
-  BookOpen,
-  CircleAlert,
-  CircleMinus,
-  Copy,
-  Ellipsis,
-  Hammer,
-  Lock,
-  SquarePen,
-  Trash2,
-  TriangleAlert,
-  WandSparkles,
-  type LucideIcon,
-} from "lucide-react";
+import { BookOpen, CircleAlert, Copy, Ellipsis, Lock, SquarePen, Trash2, TriangleAlert, WandSparkles, type LucideIcon } from "lucide-react";
 import { COMMANDER_DECK_SIZE } from "@mtg/core/commander";
 import type { SavedDeckSummary } from "@mtg/core/contract";
 import { cn } from "cn";
@@ -147,7 +134,6 @@ export function DeckTile({
   onDeactivate,
   onDuplicate,
   onDelete,
-  onRemove,
 }: {
   deck: SavedDeckSummary;
   active: boolean;
@@ -157,8 +143,6 @@ export function DeckTile({
   onDeactivate: () => void;
   onDuplicate: () => void;
   onDelete: () => void;
-  /** A shared deck only: drops the player's Built mark, which takes it off their list. */
-  onRemove: () => void;
 }) {
   const href = deckHref(deck);
   const commander = deck.commanderKey.commanders[0];
@@ -167,31 +151,19 @@ export function DeckTile({
   const pointerRef = useRef<string>("");
   const ids = { description: `deck-tile-${deck.id}`, sheet: `deck-sheet-${deck.id}`, popover: `deck-popover-${deck.id}` };
 
-  // Another player's deck the player marked built: theirs to open, not to rename, copy or delete here.
-  const items: MenuItem[] = deck.shared
-    ? [
-        {
-          key: "remove",
-          label: "Remove",
-          aria: `Remove ${deck.name} from your decks`,
-          icon: CircleMinus,
-          onClick: onRemove,
-          destructive: true,
-        },
-      ]
-    : [
-        {
-          key: "upgrade",
-          label: "Upgrade",
-          aria: `Upgrade ${deck.name} in the deck tool`,
-          icon: WandSparkles,
-          href: `/deck?deck=${deck.code}` as Route,
-        },
-        { key: "open", label: "Open", aria: `Open ${deck.name}`, icon: BookOpen, href },
-        { key: "edit", label: "Edit", aria: `Edit ${deck.name}`, icon: SquarePen, href: `${href}/edit` as Route },
-        { key: "copy", label: "Copy", aria: `Copy ${deck.name}`, icon: Copy, onClick: onDuplicate },
-        { key: "delete", label: "Delete", aria: `Delete ${deck.name}`, icon: Trash2, onClick: onDelete, destructive: true },
-      ];
+  const items: MenuItem[] = [
+    {
+      key: "upgrade",
+      label: "Upgrade",
+      aria: `Upgrade ${deck.name} in the deck tool`,
+      icon: WandSparkles,
+      href: `/deck?deck=${deck.code}` as Route,
+    },
+    { key: "open", label: "Open", aria: `Open ${deck.name}`, icon: BookOpen, href },
+    { key: "edit", label: "Edit", aria: `Edit ${deck.name}`, icon: SquarePen, href: `${href}/edit` as Route },
+    { key: "copy", label: "Copy", aria: `Copy ${deck.name}`, icon: Copy, onClick: onDuplicate },
+    { key: "delete", label: "Delete", aria: `Delete ${deck.name}`, icon: Trash2, onClick: onDelete, destructive: true },
+  ];
 
   return (
     <li
@@ -267,12 +239,6 @@ export function DeckTile({
               {deck.name}
             </span>
             <ColorIdentity identity={identityOf(deck)} size="lg" />
-            {deck.shared && (
-              <span aria-hidden className="inline-flex items-center gap-1 text-sm font-semibold">
-                <Hammer className="size-4" />
-                Built · shared deck
-              </span>
-            )}
             <span aria-hidden suppressHydrationWarning className="text-sm text-muted-foreground">
               {updatedAgo(deck.updatedAt, now)}
             </span>
@@ -405,7 +371,6 @@ function describe(deck: SavedDeckSummary): string {
     [...(identityOf(deck) || "C")].map((c) => COLOR_NAMES[c] ?? c).join(", "),
   ];
   if (deck.cardCount !== COMMANDER_DECK_SIZE) parts.push(`${deck.cardCount} of ${COMMANDER_DECK_SIZE} cards`);
-  if (deck.shared) parts.push("Built, shared deck");
   if (!deck.isPublic) parts.push("Private");
   return `${parts.join(". ")}.`;
 }

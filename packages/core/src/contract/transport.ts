@@ -30,7 +30,20 @@ import type {
 } from './decks';
 import type { Result } from './errors';
 import type { Bracket, CardId, CommanderKeyId, DeckId, IsoDateTime, TagId } from './ids';
-import type { AddResult, BuildFill, BuildResult, CutResult, FixResult, RecEvent, RaterDeal, RecContext, SwapResult, UpgradesResult, VoteContext, VoteSummary } from './recs';
+import type {
+  AddResult,
+  BuildFill,
+  BuildResult,
+  CutResult,
+  FixResult,
+  RecEvent,
+  RaterDeal,
+  RecContext,
+  SwapResult,
+  UpgradesResult,
+  VoteContext,
+  VoteSummary,
+} from './recs';
 import type { OwnershipInput } from './recs';
 
 /**
@@ -158,21 +171,14 @@ export interface ActionsApi {
   duplicateDeck(input: { deckId: DeckId; name?: string }): Promise<Result<{ deckId: DeckId }>>;
   /** Shows or hides the deck page. Never changes whether the deck feeds play rates. */
   setDeckVisibility(input: { deckId: DeckId; isPublic: boolean }): Promise<Result<null>>;
-  /**
-   * Marks the deck put together (its cards are taken) or not. Changes nothing about the deck itself. On another
-   * player's deck the caller can see (v43), it sets the caller's own mark: the deck then lists among their decks as
-   * `shared`, and its owner's switch is untouched.
-   */
+  /** Marks the deck put together (its cards are taken) or not. Changes nothing about the deck itself. */
   setDeckBuilt(input: { deckId: DeckId; isBuilt: boolean }): Promise<Result<null>>;
   /**
-   * Copies another player's deck the caller can see into the caller's decks (v43), public like every new deck, with the
-   * source's cards as its original. Signed in only; the same per-account cap as a new deck. Owners use duplicateDeck.
+   * Copies another player's public deck into the caller's decks (v43), linked to it, public like every new deck, with
+   * the source's cards as its original. `built` marks the copy built (Assemble's BUILT!); Edit makes a plain copy.
+   * Signed in only; the same per-account cap as a new deck. Owners use duplicateDeck.
    */
-  copyDeck(input: { deckId: DeckId }): Promise<Result<{ deckId: DeckId; code: string; commanderSlug: string }>>;
-  /**
-   * Hides one of the caller's decks (v43: no longer removes it). It leaves their list and every public view; players
-   * who marked it built still see it, and only an admin removes it.
-   */
+  copyDeck(input: { deckId: DeckId; built?: boolean }): Promise<Result<{ deckId: DeckId; code: string; commanderSlug: string }>>;
   deleteDeck(input: { deckId: DeckId }): Promise<Result<null>>;
   exportDeck(input: { deckId: DeckId; format: ExportFormat }): Promise<Result<{ filename: string; content: string }>>;
 

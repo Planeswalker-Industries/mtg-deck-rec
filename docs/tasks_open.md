@@ -24,7 +24,7 @@ Anyone viewing a saved deck can assemble it from a real box of cards: the whole 
 - [x] My Decks shared tiles, delete wording, /privacy
 - [x] Assemble tour
 - [x] Copies instead of marks, real delete (database)
-- [ ] Contract v43 and server for copies
+- [x] Contract v43 and server for copies
 - [ ] UI for built copies
 - [ ] Sprint end
 

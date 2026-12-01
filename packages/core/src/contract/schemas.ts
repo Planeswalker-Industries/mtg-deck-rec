@@ -58,7 +58,7 @@ const deckId = (message: string) =>
 
 export const deckInputSchema: InputSchema<DeckInput> = z.object(
   {
-    commanders: z.array(cardId("Invalid commander.")).max(2, 'A deck has at most two commanders.'),
+    commanders: z.array(cardId('Invalid commander.')).max(2, 'A deck has at most two commanders.'),
     cards: z
       .array(
         z.object({
@@ -80,10 +80,7 @@ const ownershipSchema: InputSchema<OwnershipInput> = z.discriminatedUnion(
         kind: z.literal('session'),
         catalogEpoch: z.string().max(100),
         ownedCardIds: z.array(cardId('Invalid card in the collection.')).max(MAX_OWNED_CARDS, 'That collection is too large.'),
-        quantities: z
-          .array(z.int().min(1).max(MAX_CARD_COPIES))
-          .max(MAX_OWNED_CARDS, 'That collection is too large.')
-          .optional(),
+        quantities: z.array(z.int().min(1).max(MAX_CARD_COPIES)).max(MAX_OWNED_CARDS, 'That collection is too large.').optional(),
       })
       .refine((o) => o.quantities === undefined || o.quantities.length === o.ownedCardIds.length, {
         error: 'Invalid collection.',
@@ -94,11 +91,16 @@ const ownershipSchema: InputSchema<OwnershipInput> = z.discriminatedUnion(
   { error: 'Invalid collection.' },
 );
 
-const statLineKey = z.string({ error: 'Invalid Deck stats line.' }).min(1, 'Invalid Deck stats line.').max(MAX_STAT_LINE_KEY_CHARS, 'Invalid Deck stats line.');
+const statLineKey = z
+  .string({ error: 'Invalid Deck stats line.' })
+  .min(1, 'Invalid Deck stats line.')
+  .max(MAX_STAT_LINE_KEY_CHARS, 'Invalid Deck stats line.');
 
 /** The player's choices per Deck stats line (v35). */
 export const statChoicesSchema: InputSchema<StatChoices> = z
-  .record(statLineKey, z.enum(['ignore', 'buy'], { error: 'A Deck stats choice is ignore or buy.' }), { error: 'Invalid Deck stats choices.' })
+  .record(statLineKey, z.enum(['ignore', 'buy'], { error: 'A Deck stats choice is ignore or buy.' }), {
+    error: 'Invalid Deck stats choices.',
+  })
   .refine((choices) => Object.keys(choices).length <= MAX_STAT_CHOICES, { error: `At most ${MAX_STAT_CHOICES} Deck stats choices.` });
 
 /**
@@ -129,7 +131,9 @@ const deckBudgetFields: InputSchema<DeckBudget> = z.object(
 );
 
 /** A budget as the player sets it and a saved deck keeps it (v37). An empty one parses to none. */
-export const deckBudgetSchema: InputSchema<DeckBudget | undefined> = deckBudgetFields.transform((budget) => (isEmpty(budget) ? undefined : budget));
+export const deckBudgetSchema: InputSchema<DeckBudget | undefined> = deckBudgetFields.transform((budget) =>
+  isEmpty(budget) ? undefined : budget,
+);
 
 export const recContextSchema: InputSchema<RecContext> = z.object(
   {
@@ -149,18 +153,12 @@ export const recContextSchema: InputSchema<RecContext> = z.object(
 const limit = z.int().min(1).optional();
 const request = { error: 'Invalid request.' };
 
-export const swapInputSchema = z.object(
-  { context: recContextSchema, targetCardId: cardId('Pick a card to replace.'), limit },
-  request,
-);
+export const swapInputSchema = z.object({ context: recContextSchema, targetCardId: cardId('Pick a card to replace.'), limit }, request);
 export const addInputSchema = z.object(
   {
     context: recContextSchema,
     limitPerCategory: limit,
-    excludeCardIds: z
-      .array(cardId('Invalid card to leave out.'))
-      .max(MAX_ADD_EXCLUDE, 'Too many cards to leave out.')
-      .optional(),
+    excludeCardIds: z.array(cardId('Invalid card to leave out.')).max(MAX_ADD_EXCLUDE, 'Too many cards to leave out.').optional(),
   },
   request,
 );
@@ -209,7 +207,10 @@ const voteContextSchema: InputSchema<VoteContext> = z.object(
     source: z.enum(['deck', 'rater'], { error: 'Invalid vote source.' }),
     sessionId: z.guid('Invalid vote session.'),
     commanderIds: z.array(cardId('Invalid commander.')).max(2, 'A deck has at most two commanders.'),
-    position: z.int().min(0).max(MAX_VOTE_CANDIDATES_SHOWN - 1),
+    position: z
+      .int()
+      .min(0)
+      .max(MAX_VOTE_CANDIDATES_SHOWN - 1),
     shownCardIds: z
       .array(cardId('Invalid card shown.'))
       .max(MAX_VOTE_CANDIDATES_SHOWN, `At most ${MAX_VOTE_CANDIDATES_SHOWN} candidates can be shown for a card.`),
@@ -222,7 +223,17 @@ const voteContextSchema: InputSchema<VoteContext> = z.object(
 
 /** The most cards one recorded list holds: a build's 99 and then some. */
 export const MAX_REC_EVENT_CARDS = 120;
-const SCORE_COMPONENTS = ['tag', 'manaValue', 'staple', 'corpus', 'votes', 'role', 'curve', 'deck', 'mana'] as const satisfies readonly ScoreComponent[];
+const SCORE_COMPONENTS = [
+  'tag',
+  'manaValue',
+  'staple',
+  'corpus',
+  'votes',
+  'role',
+  'curve',
+  'deck',
+  'mana',
+] as const satisfies readonly ScoreComponent[];
 
 export const recEventInputSchema: InputSchema<RecEvent> = z
   .object(
@@ -234,7 +245,11 @@ export const recEventInputSchema: InputSchema<RecEvent> = z
         .array(cardId('Invalid card.'))
         .min(1, 'An event names at least one card.')
         .max(MAX_REC_EVENT_CARDS, `An event names at most ${MAX_REC_EVENT_CARDS} cards.`),
-      position: z.int().min(0).max(MAX_REC_EVENT_CARDS - 1).optional(),
+      position: z
+        .int()
+        .min(0)
+        .max(MAX_REC_EVENT_CARDS - 1)
+        .optional(),
       targetCardId: cardId('Invalid card being replaced.').optional(),
       commanderIds: z.array(cardId('Invalid commander.')).max(2, 'A deck has at most two commanders.'),
       bracket: z.literal([1, 2, 3, 4, 5], { error: 'Pick a bracket from 1 to 5.' }),
@@ -254,7 +269,10 @@ export const MAX_REC_EVENTS_PER_CALL = 120;
 /** Matching journey_starts_hourly.kind's check. */
 export const JOURNEY_START_KINDS = ['paste', 'build'] as const satisfies readonly JourneyStartKind[];
 
-export const recordJourneyStartInputSchema: InputSchema<{ kind: JourneyStartKind }> = z.object({ kind: z.enum(JOURNEY_START_KINDS) }, request);
+export const recordJourneyStartInputSchema: InputSchema<{ kind: JourneyStartKind }> = z.object(
+  { kind: z.enum(JOURNEY_START_KINDS) },
+  request,
+);
 
 export const recEventsInputSchema: InputSchema<{ events: RecEvent[] }> = z
   .object(
@@ -314,9 +332,9 @@ export const MAX_CARD_TAG_IDS = 400;
 export const cardTagsInputSchema = z.object(
   {
     cardIds: z
-      .array(cardId("That card is not valid."))
-      .min(1, "Ask for at least one card.")
-      .max(MAX_CARD_TAG_IDS, "Too many cards in one request."),
+      .array(cardId('That card is not valid.'))
+      .min(1, 'Ask for at least one card.')
+      .max(MAX_CARD_TAG_IDS, 'Too many cards in one request.'),
   },
   request,
 );
@@ -327,9 +345,9 @@ export const MAX_CARD_RULES_IDS = 120;
 export const cardRulesInputSchema = z.object(
   {
     cardIds: z
-      .array(cardId("That card is not valid."))
-      .min(1, "Ask for at least one card.")
-      .max(MAX_CARD_RULES_IDS, "Too many cards in one request."),
+      .array(cardId('That card is not valid.'))
+      .min(1, 'Ask for at least one card.')
+      .max(MAX_CARD_RULES_IDS, 'Too many cards in one request.'),
   },
   request,
 );
@@ -341,12 +359,8 @@ const MAX_SET_CODE_CHARS = 8;
 
 export const collectionCardsInputSchema = z.object(
   {
-    cardIds: z
-      .array(cardId("That card is not valid."))
-      .max(MAX_COLLECTION_CARD_IDS, "Too many cards in one request."),
-    setCodes: z
-      .array(z.string().trim().min(1).max(MAX_SET_CODE_CHARS))
-      .max(MAX_COLLECTION_SET_CODES, "Too many sets in one request."),
+    cardIds: z.array(cardId('That card is not valid.')).max(MAX_COLLECTION_CARD_IDS, 'Too many cards in one request.'),
+    setCodes: z.array(z.string().trim().min(1).max(MAX_SET_CODE_CHARS)).max(MAX_COLLECTION_SET_CODES, 'Too many sets in one request.'),
   },
   request,
 );
@@ -360,7 +374,10 @@ export const searchCardsInputSchema = z
         .max(MAX_SEARCH_QUERY_CHARS, `Searches can be at most ${MAX_SEARCH_QUERY_CHARS} characters.`),
       commanderEligible: z.boolean().optional(),
       limit: z.int().min(1).max(MAX_SEARCH_LIMIT).optional(),
-      colorIdentity: z.string().regex(/^[WUBRG]{0,5}$/, 'Invalid colours.').optional(),
+      colorIdentity: z
+        .string()
+        .regex(/^[WUBRG]{0,5}$/, 'Invalid colours.')
+        .optional(),
       // One entry per type or cost at most, so the lists are bounded by the closed sets they draw from.
       cardTypes: z
         .array(z.enum(CARD_TYPE_FILTERS, { error: 'Invalid card type.' }))
@@ -377,10 +394,17 @@ export const searchCardsInputSchema = z
     request,
   )
   // A name of 2+ letters, or a filter to browse by: an empty search with nothing to narrow it would be the whole catalog.
-  .refine((v) => v.q.length >= 2 || (v.cardTypes?.length ?? 0) > 0 || (v.manaValues?.length ?? 0) > 0 || (v.q.length === 0 && v.colorIdentity !== undefined), {
-    message: 'Type at least 2 letters.',
-    path: ['q'],
-  });
+  .refine(
+    (v) =>
+      v.q.length >= 2 ||
+      (v.cardTypes?.length ?? 0) > 0 ||
+      (v.manaValues?.length ?? 0) > 0 ||
+      (v.q.length === 0 && v.colorIdentity !== undefined),
+    {
+      message: 'Type at least 2 letters.',
+      path: ['q'],
+    },
+  );
 
 export const dealRaterCardsInputSchema = z
   .object(
@@ -448,7 +472,10 @@ const resolvedCollectionRow = z.object({
 
 export const saveCollectionBatchInputSchema = z.object(
   {
-    importId: z.string().regex(/^\d{1,15}$/, "That import isn't valid.").nullable(),
+    importId: z
+      .string()
+      .regex(/^\d{1,15}$/, "That import isn't valid.")
+      .nullable(),
     sourceApp: z.enum(['manabox', 'moxfield', 'tcgplayer', 'generic_csv', 'generic_json', 'text']),
     mode: z.enum(['replace', 'merge']),
     rows: z.array(resolvedCollectionRow).max(MAX_COLLECTION_ROWS_PER_CALL, rowsPerCall),
@@ -488,7 +515,10 @@ export const saveDeckInputSchema = z.object(
 export const setCollectionCardQuantityInputSchema = z.object(
   {
     cardId: cardId('Pick a card.'),
-    quantity: z.int({ error: 'Enter a number of copies.' }).min(0, 'Copies can\'t be negative.').max(MAX_CARD_COPIES, 'That is more copies than a collection can hold.'),
+    quantity: z
+      .int({ error: 'Enter a number of copies.' })
+      .min(0, "Copies can't be negative.")
+      .max(MAX_CARD_COPIES, 'That is more copies than a collection can hold.'),
   },
   request,
 );
@@ -512,12 +542,12 @@ export const openSavedDeckInputSchema = z.object(
 
 export const renameDeckInputSchema = z.object({ deckId: deckId('That deck is not valid.'), name: deckName }, request);
 
-export const duplicateDeckInputSchema = z.object(
-  { deckId: deckId('That deck is not valid.'), name: deckName.optional() },
+export const duplicateDeckInputSchema = z.object({ deckId: deckId('That deck is not valid.'), name: deckName.optional() }, request);
+
+export const copyDeckInputSchema = z.object(
+  { deckId: deckId('That deck is not valid.'), built: z.boolean({ error: 'Choose whether the copy is built.' }).optional() },
   request,
 );
-
-export const copyDeckInputSchema = z.object({ deckId: deckId('That deck is not valid.') }, request);
 
 export const deckVisibilityInputSchema = z.object(
   { deckId: deckId('That deck is not valid.'), isPublic: z.boolean({ error: 'Choose whether the deck is public.' }) },
@@ -559,7 +589,10 @@ export const reportClientErrorInputSchema: InputSchema<ClientErrorReport> = z.ob
       .trim()
       .min(1)
       .transform((m) => m.slice(0, MAX_ERROR_MESSAGE_CHARS)),
-    pagePath: z.string().max(MAX_ERROR_PATH_CHARS).regex(/^\/[^?#\s]*$/),
+    pagePath: z
+      .string()
+      .max(MAX_ERROR_PATH_CHARS)
+      .regex(/^\/[^?#\s]*$/),
     name: z.string().max(MAX_ERROR_NAME_CHARS).optional(),
     stack: z
       .string()

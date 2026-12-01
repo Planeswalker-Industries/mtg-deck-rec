@@ -58,12 +58,11 @@ export default function DecksPage() {
 }
 
 async function DeckCount() {
-  // The player's own decks: shared decks they built are listed, labelled, but aren't theirs.
-  const own = (await loadMyDecks())?.filter((d) => !d.shared).length ?? 0;
-  if (own === 0) return null;
+  const decks = await loadMyDecks();
+  if (!decks || decks.length === 0) return null;
   return (
     <p className="text-muted-foreground">
-      <span className="font-mono">{own}</span> {own === 1 ? "deck" : "decks"}
+      <span className="font-mono">{decks.length}</span> {decks.length === 1 ? "deck" : "decks"}
     </p>
   );
 }

@@ -89,7 +89,9 @@ describe('deckCoverageInputSchema', () => {
   it('requires ownership and accepts aligned session quantities or an account deck id', () => {
     const session = parseInput(deckCoverageInputSchema, { deck, ownership });
     expect(session.ok && session.data.ownership).toEqual(ownership);
-    expect(parseInput(deckCoverageInputSchema, { deck, ownership: { kind: 'account', deckId: '6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b' } }).ok).toBe(true);
+    expect(
+      parseInput(deckCoverageInputSchema, { deck, ownership: { kind: 'account', deckId: '6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b' } }).ok,
+    ).toBe(true);
     for (const missing of [undefined, null]) {
       const result = parseInput(deckCoverageInputSchema, { deck, ownership: missing });
       expect(!result.ok && result.error.code).toBe('VALIDATION');
@@ -101,7 +103,9 @@ describe('deckCoverageInputSchema', () => {
       const result = parseInput(deckCoverageInputSchema, { deck, ownership: { ...ownership, quantities } });
       expect(!result.ok && result.error.code).toBe('VALIDATION');
     }
-    expect(parseInput(deckCoverageInputSchema, { deck: { ...deck, cards: [{ cardId: 2, quantity: 0, section: 'main' }] }, ownership }).ok).toBe(false);
+    expect(
+      parseInput(deckCoverageInputSchema, { deck: { ...deck, cards: [{ cardId: 2, quantity: 0, section: 'main' }] }, ownership }).ok,
+    ).toBe(false);
     expect(parseInput(deckCoverageInputSchema, { deck, ownership: { kind: 'account', deckId: 'not-a-uuid' } }).ok).toBe(false);
   });
 
@@ -138,9 +142,11 @@ describe('action and route inputs', () => {
     expect(parseInput(addInputSchema, { context: context(), excludeCardIds: tooMany }).ok).toBe(false);
   });
 
-  it('takes one deck id to copy (v43)', () => {
+  it('takes one deck id to copy, built or not (v43)', () => {
     const id = '00000000-0000-4000-8000-000000000001';
     expect(parseInput(copyDeckInputSchema, { deckId: id }).ok).toBe(true);
+    expect(parseInput(copyDeckInputSchema, { deckId: id, built: true }).ok).toBe(true);
+    expect(parseInput(copyDeckInputSchema, { deckId: id, built: 'yes' }).ok).toBe(false);
     const bad = parseInput(copyDeckInputSchema, { deckId: 'not-a-deck' });
     expect(!bad.ok && bad.error.message).toBe('That deck is not valid.');
     expect(parseInput(copyDeckInputSchema, {}).ok).toBe(false);
@@ -172,7 +178,7 @@ describe('castVoteInputSchema', () => {
     expect(r.ok && r.data.context?.source).toBe('rater');
   });
 
-  it("rejects a card replacing itself, other vote values and bad sittings or tags", () => {
+  it('rejects a card replacing itself, other vote values and bad sittings or tags', () => {
     const self = parseInput(castVoteInputSchema, vote({ replacementCardId: 10 }));
     expect(!self.ok && self.error.message).toBe("A card can't replace itself.");
     expect(parseInput(castVoteInputSchema, vote({ value: 2 })).ok).toBe(false);
@@ -212,7 +218,9 @@ describe('saveCollectionBatchInputSchema', () => {
 
   it('accepts a first batch and a follow-up with an import id', () => {
     expect(parseInput(saveCollectionBatchInputSchema, batch()).ok).toBe(true);
-    expect(parseInput(saveCollectionBatchInputSchema, batch({ importId: '42', rows: [row({ printingId: null, via: 'name_only' })] })).ok).toBe(true);
+    expect(
+      parseInput(saveCollectionBatchInputSchema, batch({ importId: '42', rows: [row({ printingId: null, via: 'name_only' })] })).ok,
+    ).toBe(true);
   });
 
   it('rejects bad import ids, printings, finishes and quantities', () => {
@@ -244,14 +252,18 @@ const event = (overrides: Record<string, unknown> = {}) => ({
 describe('recEventInputSchema (T065)', () => {
   it('accepts a list shown and a decision on one of its cards', () => {
     expect(parseInput(recEventInputSchema, event()).ok).toBe(true);
-    expect(parseInput(recEventInputSchema, event({ kind: 'accepted', cardIds: [12], position: 1, components: { corpus: 0.8, deck: null } })).ok).toBe(true);
+    expect(
+      parseInput(recEventInputSchema, event({ kind: 'accepted', cardIds: [12], position: 1, components: { corpus: 0.8, deck: null } })).ok,
+    ).toBe(true);
   });
 
   it('refuses a decision without a position or with several cards, and a list with one', () => {
     expect(parseInput(recEventInputSchema, event({ kind: 'declined', cardIds: [12] })).ok).toBe(false);
     expect(parseInput(recEventInputSchema, event({ kind: 'accepted', position: 0 })).ok).toBe(false);
     expect(parseInput(recEventInputSchema, event({ position: 0 })).ok).toBe(false);
-    expect(parseInput(recEventInputSchema, event({ components: { made_up: 1 }, kind: 'accepted', cardIds: [11], position: 0 })).ok).toBe(false);
+    expect(parseInput(recEventInputSchema, event({ components: { made_up: 1 }, kind: 'accepted', cardIds: [11], position: 0 })).ok).toBe(
+      false,
+    );
   });
 });
 
@@ -315,7 +327,9 @@ describe('fix, buyFor and stat choices (v35)', () => {
     const chosen = parseInput(saveDeckInputSchema, { ...deck, statChoices: { curve: 'ignore', 'sources:B': 'buy' } });
     expect(chosen.ok && chosen.data.statChoices).toEqual({ curve: 'ignore', 'sources:B': 'buy' });
     expect(parseInput(saveDeckInputSchema, { ...deck, statChoices: { curve: 'skip' } }).ok).toBe(false);
-    expect(parseInput(saveDeckInputSchema, { ...deck, statChoices: Object.fromEntries(manyLines.map((l) => [l, 'ignore'])) }).ok).toBe(false);
+    expect(parseInput(saveDeckInputSchema, { ...deck, statChoices: Object.fromEntries(manyLines.map((l) => [l, 'ignore'])) }).ok).toBe(
+      false,
+    );
   });
 });
 
@@ -378,7 +392,11 @@ describe('reportClientErrorInputSchema', () => {
   const report = { area: 'window.error', message: 'x is not a function', pagePath: '/deck' };
 
   it('takes a report and cuts a long message short instead of refusing it', () => {
-    const parsed = parseInput(reportClientErrorInputSchema, { ...report, message: `  ${'y'.repeat(5_000)}  `, context: { rows: 3, ok: true } });
+    const parsed = parseInput(reportClientErrorInputSchema, {
+      ...report,
+      message: `  ${'y'.repeat(5_000)}  `,
+      context: { rows: 3, ok: true },
+    });
     expect(parsed.ok && parsed.data.message.length).toBe(2_000);
   });
 

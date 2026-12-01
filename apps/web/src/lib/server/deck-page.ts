@@ -20,9 +20,8 @@ export interface DeckPageData {
   name: string;
   isPublic: boolean;
   isBuilt: boolean;
-  /** False for an ownerless deck (its owner deleted their account) as for anyone else's. */
   isOwner: boolean;
-  /** Who else built or copied it, the viewer's own mark, and where it was copied from (deck_build_info). */
+  /** How many other players copied it, its Public lock and where it was copied from (deck_build_info). */
   build: DeckBuildInfo;
   commanders: CardSummary[];
   /** Who painted each commander's art, by card id: the hero plate's credit. Null when Scryfall names nobody. */
@@ -37,27 +36,24 @@ export interface DeckPageData {
 }
 
 export interface DeckBuildInfo {
-  /** Other players who ever marked the deck built or copied it, once each. Never goes down. */
+  /** Other players who ever copied the deck (Edit or BUILT!), once each. Never goes down. */
   builtCount: number;
-  /** The owner's Built switch for the owner, the viewer's own mark for anyone else signed in, false signed out. */
-  viewerBuilt: boolean;
-  /** Another player's mark or live copy keeps the deck public: its owner can't make it private. */
+  /** Another player's copy keeps the deck public: its owner can't make it private. */
   publicLocked: boolean;
-  /** The deck this one was copied from, while the viewer can see it. */
+  /** The other player's deck this one was copied from, while the viewer can see it. */
   copiedFrom: { code: string; slug: string; name: string } | null;
-  /** Its owner deleted it; only a player who marked it built still sees it. */
-  deleted: boolean;
+  /** It was copied from another player's deck that has since been deleted. */
+  clonedFromDeleted: boolean;
 }
 
 /** What the deck page shows when deck_build_info can't be read (a preview on main's schema): nothing extra. */
-const NO_BUILD_INFO: DeckBuildInfo = { builtCount: 0, viewerBuilt: false, publicLocked: false, copiedFrom: null, deleted: false };
+const NO_BUILD_INFO: DeckBuildInfo = { builtCount: 0, publicLocked: false, copiedFrom: null, clonedFromDeleted: false };
 
 const buildInfoSchema = z.object({
   builtCount: z.number().int().nonnegative(),
-  viewerBuilt: z.boolean(),
   publicLocked: z.boolean(),
   copiedFrom: z.object({ code: z.string(), slug: z.string(), name: z.string() }).nullable(),
-  deleted: z.boolean(),
+  clonedFromDeleted: z.boolean(),
 });
 
 export interface DeckOriginal {
@@ -101,7 +97,6 @@ export async function loadDeckPage(db: PublicClient, code: string, viewerId: str
   if (error) throw new Error(`Loading the deck failed: ${error.message}`);
   if (!deck) return null;
 
-  // An ownerless deck's user_id is null, which must never match a signed-out viewer's null.
   const isOwner = viewerId !== null && deck.user_id === viewerId;
   if (!isOwner && !deck.is_public) return null;
 
@@ -114,9 +109,7 @@ export async function loadDeckPage(db: PublicClient, code: string, viewerId: str
   if (snapshotError) throw new Error(`Loading the deck's original failed: ${snapshotError.message}`);
   const originalRows = (snapshot?.cards ?? []) as unknown as SnapshotRow[];
 
-  const cards = await fetchCardsById(db, [
-    ...new Set([...(rows ?? []).map((r) => r.card_id), ...originalRows.map((r) => r.cardId)]),
-  ]);
+  const cards = await fetchCardsById(db, [...new Set([...(rows ?? []).map((r) => r.card_id), ...originalRows.map((r) => r.cardId)])]);
 
   const commanders: CardSummary[] = [];
   const artists: Record<number, string | null> = {};
@@ -142,7 +135,11 @@ export async function loadDeckPage(db: PublicClient, code: string, viewerId: str
 
   const toDeck = (list: { cardId: number; quantity: number; section: string }[]): DeckInput => ({
     commanders: list.filter((r) => r.section === "commander").map((r) => r.cardId as CardId),
-    cards: list.map((r) => ({ cardId: r.cardId as CardId, quantity: r.quantity, section: r.section === "commander" ? "commander" : "main" })),
+    cards: list.map((r) => ({
+      cardId: r.cardId as CardId,
+      quantity: r.quantity,
+      section: r.section === "commander" ? "commander" : "main",
+    })),
   });
   const pageCards = (changes: { cardId: CardId; quantity: number }[]): DeckPageCard[] =>
     changes.flatMap(({ cardId, quantity }) => {
@@ -189,5 +186,9 @@ async function loadBuildInfo(db: PublicClient, deckId: string): Promise<DeckBuil
     return NO_BUILD_INFO;
   }
   const parsed = buildInfoSchema.safeParse(data);
-  return parsed.success ? parsed.data : NO_BUILD_INFO;
+  if (!parsed.success) {
+    logError({ area: "decks.buildInfo", error: parsed.error, level: "warning", shown: "The deck opened without its build details." });
+    return NO_BUILD_INFO;
+  }
+  return parsed.data;
 }

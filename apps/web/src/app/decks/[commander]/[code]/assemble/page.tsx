@@ -55,7 +55,7 @@ async function Assemble({ params, searchParams }: PageProps<"/decks/[commander]/
       groups={deck.groups}
       deckId={deck.id}
       isOwner={deck.isOwner}
-      alreadyBuilt={deck.isOwner ? deck.isBuilt : deck.build.viewerBuilt}
+      alreadyBuilt={deck.isOwner && deck.isBuilt}
       signedIn={user !== null}
       resumeBuilt={query[ASSEMBLE_BUILT_PARAM] === ASSEMBLE_BUILT_VALUE}
     />

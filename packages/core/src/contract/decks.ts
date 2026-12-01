@@ -217,11 +217,6 @@ export interface SavedDeckSummary {
    * here as a conflict. A list still being brewed holds nothing.
    */
   isBuilt: boolean;
-  /**
-   * Another player's deck the caller marked built (v43). It lists among their decks by reference, never as a copy:
-   * `isBuilt` is the caller's mark, `isPublic` the owner's setting, and only the owner can rename or delete it.
-   */
-  shared?: true;
   cardCount: number;
   /** The stored bracket, estimated or overridden, when one is known. */
   bracket?: Bracket;
