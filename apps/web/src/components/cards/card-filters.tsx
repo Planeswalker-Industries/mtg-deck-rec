@@ -103,6 +103,7 @@ export function CardFilters({
   slot,
   leading,
   pips = ALL_PIPS,
+  pipsTourTarget,
 }: {
   /** The search region's name, e.g. "Filter your collection". */
   label: string;
@@ -127,6 +128,8 @@ export function CardFilters({
   leading?: ReactNode;
   /** The colour pips to show; every one by default. */
   pips?: CardFilterPips;
+  /** The `data-tour` id of the colour and mana value pip rows together, for the tours (Assemble). */
+  pipsTourTarget?: string;
 }) {
   const pipCount = pips.colors.length + (pips.colorless ? 1 : 0) + (pips.multicolor ? 1 : 0);
   const { colors } = value;
@@ -167,100 +170,103 @@ export function CardFilters({
         The colour pips, and the chevron when there is a search box to fold; the search box and the mana value pips open
         and close under them. Each row spreads its pips across the whole sheet in equal cells.
       */}
-      <div className="grid" style={rowOf(pipCount + (foldable ? 1 : 0))}>
-        <div role="group" aria-label="Colors" className="grid" style={{ ...rowOf(pipCount), gridColumn: `span ${pipCount}` }}>
-          {pips.colors.map((color) => (
-            <PipToggle
-              key={color}
-              label={COLOR_NAMES[color] ?? color}
-              on={colors.colors.has(color)}
-              dim={colorsPicked}
-              onToggle={() => toggleColor(color)}
-            >
-              <Image src={MANA_SYMBOL_URL(color)} alt="" width={SYMBOL_PX} height={SYMBOL_PX} unoptimized className="size-7" />
-            </PipToggle>
-          ))}
-          {pips.colorless && (
-            <PipToggle
-              label="Colorless"
-              on={colors.colorless}
-              dim={colorsPicked}
-              onToggle={() => setColors({ ...colors, colorless: !colors.colorless })}
-            >
-              <Image src={MANA_SYMBOL_URL("C")} alt="" width={SYMBOL_PX} height={SYMBOL_PX} unoptimized className="size-7" />
-            </PipToggle>
-          )}
-          {pips.multicolor && (
-            <PipToggle
-              label="Multicolor: only cards with every selected color"
-              on={colors.multicolor}
-              dim={colorsPicked}
-              onToggle={() => setColors({ ...colors, multicolor: !colors.multicolor })}
-            >
-              <span aria-hidden className="size-7 rounded-full ring-1 ring-foreground/40" style={{ background: MULTICOLOR_WEDGES }} />
-            </PipToggle>
-          )}
-        </div>
-        {/* The chevron alone, as on the card groups' headings: espresso, so it reads as pressable. */}
-        {foldable && (
-          <button
-            type="button"
-            aria-expanded={open}
-            aria-controls={foldId}
-            aria-label={`Search and mana value${hiddenFilters ? " (filtering)" : ""}`}
-            onClick={() => setOpen(!open)}
-            className={cn(CELL, "text-primary hover:bg-(--paper-raised)/40")}
-          >
-            <ChevronDown
-              aria-hidden
-              className={cn("size-5 transition-transform duration-200 motion-reduce:transition-none", open && "rotate-180")}
-            />
-            {hiddenFilters && <span aria-hidden className="absolute top-1.5 right-1.5 size-2 rounded-full bg-primary" />}
-          </button>
-        )}
-      </div>
-      {/* -mt-3 cancels the sheet's gap: the gap lives inside the fold, so it closes with it. */}
-      <Fold open={open} id={foldId} className="-mt-3">
-        <div className="flex flex-col gap-3 pt-3">
-          {searchLabel !== undefined && (
-            <div className="relative">
-              <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                type="search"
-                value={value.query}
-                onChange={(e) => onChange({ ...value, query: e.target.value })}
-                maxLength={MAX_SEARCH_QUERY_CHARS}
-                placeholder={placeholder}
-                aria-label={searchLabel}
-                className="pl-9"
-              />
-            </div>
-          )}
-          <div role="group" aria-label="Mana value" className="grid" style={rowOf(MANA_VALUES.length)}>
-            {MANA_VALUES.map((mv) => {
-              const top = mv === CURVE_TOP_MANA_VALUE;
-              return (
-                <PipToggle
-                  key={mv}
-                  label={top ? `Mana value ${mv} or more` : `Mana value ${mv}`}
-                  on={value.manaValues.has(mv)}
-                  dim={manaPicked}
-                  onToggle={() => toggleManaValue(mv)}
-                >
-                  <Image src={MANA_SYMBOL_URL(String(mv))} alt="" width={SYMBOL_PX} height={SYMBOL_PX} unoptimized className="size-7" />
-                  {top && (
-                    <span aria-hidden className="absolute -top-1 -right-1.5 font-mono text-sm leading-none font-normal">
-                      +
-                    </span>
-                  )}
-                </PipToggle>
-              );
-            })}
+      {/* The pip rows as one tour target; the fold's -mt-3 still cancels this gap. */}
+      <div data-tour={pipsTourTarget} className="flex flex-col gap-3">
+        <div className="grid" style={rowOf(pipCount + (foldable ? 1 : 0))}>
+          <div role="group" aria-label="Colors" className="grid" style={{ ...rowOf(pipCount), gridColumn: `span ${pipCount}` }}>
+            {pips.colors.map((color) => (
+              <PipToggle
+                key={color}
+                label={COLOR_NAMES[color] ?? color}
+                on={colors.colors.has(color)}
+                dim={colorsPicked}
+                onToggle={() => toggleColor(color)}
+              >
+                <Image src={MANA_SYMBOL_URL(color)} alt="" width={SYMBOL_PX} height={SYMBOL_PX} unoptimized className="size-7" />
+              </PipToggle>
+            ))}
+            {pips.colorless && (
+              <PipToggle
+                label="Colorless"
+                on={colors.colorless}
+                dim={colorsPicked}
+                onToggle={() => setColors({ ...colors, colorless: !colors.colorless })}
+              >
+                <Image src={MANA_SYMBOL_URL("C")} alt="" width={SYMBOL_PX} height={SYMBOL_PX} unoptimized className="size-7" />
+              </PipToggle>
+            )}
+            {pips.multicolor && (
+              <PipToggle
+                label="Multicolor: only cards with every selected color"
+                on={colors.multicolor}
+                dim={colorsPicked}
+                onToggle={() => setColors({ ...colors, multicolor: !colors.multicolor })}
+              >
+                <span aria-hidden className="size-7 rounded-full ring-1 ring-foreground/40" style={{ background: MULTICOLOR_WEDGES }} />
+              </PipToggle>
+            )}
           </div>
-          {/* The collection's Set picker opens and closes with the search box. */}
-          {slot}
+          {/* The chevron alone, as on the card groups' headings: espresso, so it reads as pressable. */}
+          {foldable && (
+            <button
+              type="button"
+              aria-expanded={open}
+              aria-controls={foldId}
+              aria-label={`Search and mana value${hiddenFilters ? " (filtering)" : ""}`}
+              onClick={() => setOpen(!open)}
+              className={cn(CELL, "text-primary hover:bg-(--paper-raised)/40")}
+            >
+              <ChevronDown
+                aria-hidden
+                className={cn("size-5 transition-transform duration-200 motion-reduce:transition-none", open && "rotate-180")}
+              />
+              {hiddenFilters && <span aria-hidden className="absolute top-1.5 right-1.5 size-2 rounded-full bg-primary" />}
+            </button>
+          )}
         </div>
-      </Fold>
+        {/* -mt-3 cancels the sheet's gap: the gap lives inside the fold, so it closes with it. */}
+        <Fold open={open} id={foldId} className="-mt-3">
+          <div className="flex flex-col gap-3 pt-3">
+            {searchLabel !== undefined && (
+              <div className="relative">
+                <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  type="search"
+                  value={value.query}
+                  onChange={(e) => onChange({ ...value, query: e.target.value })}
+                  maxLength={MAX_SEARCH_QUERY_CHARS}
+                  placeholder={placeholder}
+                  aria-label={searchLabel}
+                  className="pl-9"
+                />
+              </div>
+            )}
+            <div role="group" aria-label="Mana value" className="grid" style={rowOf(MANA_VALUES.length)}>
+              {MANA_VALUES.map((mv) => {
+                const top = mv === CURVE_TOP_MANA_VALUE;
+                return (
+                  <PipToggle
+                    key={mv}
+                    label={top ? `Mana value ${mv} or more` : `Mana value ${mv}`}
+                    on={value.manaValues.has(mv)}
+                    dim={manaPicked}
+                    onToggle={() => toggleManaValue(mv)}
+                  >
+                    <Image src={MANA_SYMBOL_URL(String(mv))} alt="" width={SYMBOL_PX} height={SYMBOL_PX} unoptimized className="size-7" />
+                    {top && (
+                      <span aria-hidden className="absolute -top-1 -right-1.5 font-mono text-sm leading-none font-normal">
+                        +
+                      </span>
+                    )}
+                  </PipToggle>
+                );
+              })}
+            </div>
+            {/* The collection's Set picker opens and closes with the search box. */}
+            {slot}
+          </div>
+        </Fold>
+      </div>
       {/* What to show above the rule, how to show it below. */}
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t border-seam pt-3">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1">

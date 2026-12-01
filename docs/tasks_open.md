@@ -22,7 +22,7 @@ Anyone viewing a saved deck can assemble it from a real box of cards: the whole 
 - [x] Deck page buttons: Assemble, Upload collection pill, Edit for everyone
 - [x] Deck page settings, lock, count, deleted note, Changelog link
 - [x] My Decks shared tiles, delete wording, /privacy
-- [ ] Assemble tour
+- [x] Assemble tour
 - [ ] Sprint end
 
 ## T068: Recommendation latency (PR #139 review)

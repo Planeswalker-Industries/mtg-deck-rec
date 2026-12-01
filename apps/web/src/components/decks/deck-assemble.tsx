@@ -21,6 +21,7 @@ import { CardPlate } from "@/components/cards/card-plate";
 import { CommanderPlate } from "@/components/cards/commander-plate";
 import { CollapsibleGroup } from "@/components/cards/collapsible-group";
 import { PocketGrid } from "@/components/cards/pocket-grid";
+import { PageTour } from "@/components/tour/page-tour";
 import { useCardSort, useDeckView } from "@/components/decks/deck-view";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -53,6 +54,9 @@ interface Group {
   label: string;
   entries: Entry[];
 }
+
+/** The tour's last step lights the first card shown, wherever the filters leave it. */
+const CARD_TOUR_TARGET = "assemble.card";
 
 /** A card needs at least this many colours for the Multicolor pip to find it. */
 const MULTICOLOR_MIN_COLORS = 2;
@@ -201,8 +205,12 @@ export function DeckAssemble({
 
   const percent = checklist.total === 0 ? 0 : Math.round((checklist.foundCount / checklist.total) * FULL_PERCENT);
 
+  // The first card on the page, for the tour's last step.
+  const firstCardId = shownGroups[0]?.entries[0]?.card.id;
+
   return (
-    <div className="flex flex-col gap-5">
+    <div data-tour="assemble.page" className="flex flex-col gap-5">
+      <PageTour id="assemble" />
       {/* The commander plate, as the deck tool opens on: the page's name and the deck's over the art, progress along its foot. */}
       <CommanderPlate commanders={commanders} priority className="max-sm:-mx-4">
         <div className="flex flex-col gap-3 p-4 sm:p-5">
@@ -276,6 +284,7 @@ export function DeckAssemble({
       <CardFilters
         label="Filter this deck"
         pips={pips}
+        pipsTourTarget="assemble.pips"
         value={filters}
         onChange={setFilters}
         sort={sort}
@@ -283,7 +292,7 @@ export function DeckAssemble({
         view={view}
         onViewChange={setView}
         leading={
-          <div className="flex items-center gap-3">
+          <div data-tour="assemble.hide-found" className="flex items-center gap-3">
             <Switch id="assemble-hide-found" className="after:-inset-y-3.5" checked={hideFound} onCheckedChange={setHideFound} />
             <Label htmlFor="assemble-hide-found" className="min-h-11 text-sm font-normal">
               Hide found
@@ -318,6 +327,7 @@ export function DeckAssemble({
                     commander={group.key === "commander"}
                     found={found.has(card.id)}
                     onSelect={() => toggleCard(card.id)}
+                    tourTarget={card.id === firstCardId ? CARD_TOUR_TARGET : undefined}
                   />
                 ))}
               </ul>
@@ -329,6 +339,7 @@ export function DeckAssemble({
                 items={group.entries.map(({ card, quantity }) => ({
                   card,
                   found: found.has(card.id),
+                  ...(card.id === firstCardId && { tourTarget: CARD_TOUR_TARGET }),
                   caption: quantity > 1 ? <span className="font-mono">×{quantity}</span> : undefined,
                 }))}
               />

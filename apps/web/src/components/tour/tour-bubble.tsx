@@ -26,9 +26,16 @@ const clamp = (value: number, min: number, max: number) => Math.min(Math.max(val
 /**
  * On the lit area's side nearer the screen's middle (above an element low on the screen, below one high on it), else
  * the other side; when neither fits (the element fills the screen), docked at the screen's foot over it. Centred on the
- * element across, kept inside the gutter.
+ * element across, kept inside the gutter. With no lit area (a centred step), in the middle of the screen.
  */
-function place(hole: CueRect, size: { width: number; height: number }, viewport: { width: number; height: number }): Placement {
+function place(hole: CueRect | null, size: { width: number; height: number }, viewport: { width: number; height: number }): Placement {
+  if (!hole) {
+    return {
+      top: Math.max(VIEWPORT_GUTTER_PX, (viewport.height - size.height) / 2),
+      left: Math.max(VIEWPORT_GUTTER_PX, (viewport.width - size.width) / 2),
+      arrow: null,
+    };
+  }
   const need = size.height + ARROW_PX;
   const below = hole.y + hole.height;
   const left = clamp(hole.x + hole.width / 2 - size.width / 2, VIEWPORT_GUTTER_PX, viewport.width - VIEWPORT_GUTTER_PX - size.width);
@@ -62,7 +69,8 @@ export function TourBubble({
   onPrevious,
   onEnd,
 }: {
-  hole: CueRect;
+  /** The lit area; null for a centred step, which puts the bubble in the middle of the screen. */
+  hole: CueRect | null;
   viewport: { width: number; height: number };
   text: string;
   /** The tour's chapter name ("Deck Journey"), quiet beside its count. */

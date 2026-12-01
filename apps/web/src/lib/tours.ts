@@ -23,6 +23,11 @@ export interface TourStep extends TourTarget {
   /** Which way a swipe step's arrow points. */
   swipe?: "horizontal" | "up";
   /**
+   * A page's opening line: the bubble sits in the middle of a fully dimmed screen, lighting nothing. Its target only
+   * says the page is there (the step waits for it); a centred step is always a read.
+   */
+  centred?: boolean;
+  /**
    * Stand-ins for a screen that shows something else in the target's place (a link where a toggle needs a
    * collection): the first one on the page lights instead, with its own text.
    */
@@ -382,6 +387,26 @@ const COLLECTION: readonly TourStep[] = [
   },
 ];
 
+/**
+ * Assemble, approved by the owner 2026-12-01: a centred opening, then the filter pips, Hide found, and a tap on the
+ * first card last (it marks the card found).
+ */
+const ASSEMBLE: readonly TourStep[] = [
+  {
+    target: "assemble.page",
+    prompt: "read",
+    centred: true,
+    text: "Time to ASSEMBLE this DECK! Grab your cards and get ready to use this interactive checklist to sift through your COLLECTION!",
+  },
+  { target: "assemble.pips", prompt: "read", text: "TAP a COLOR or COST pip to filter your list for only those values." },
+  {
+    target: "assemble.hide-found",
+    prompt: "read",
+    text: "HIDE FOUND tucks away every card you've marked, so you only see what's left to find.",
+  },
+  { target: "assemble.card", prompt: "tap", text: "Got this one? TAP it and it fades out. TAP it again to bring it back." },
+];
+
 export const TOURS: Record<TourId, readonly TourStep[]> = {
   "build-start": BUILD_START,
   "deck-start": DECK_START,
@@ -395,6 +420,7 @@ export const TOURS: Record<TourId, readonly TourStep[]> = {
   "deck-stats": DECK_STATS,
   finish: FINISH,
   collection: COLLECTION,
+  assemble: ASSEMBLE,
 };
 
 /** Each tour's chapter name, quiet in its bubble beside the step count. */
@@ -411,6 +437,7 @@ const TOUR_TITLES: Record<TourId, string> = {
   "deck-stats": "Deck Stats",
   finish: "Finish",
   collection: "Collection",
+  assemble: "Assemble",
 };
 
 /** A tour's chapter name; none for an id without one. */

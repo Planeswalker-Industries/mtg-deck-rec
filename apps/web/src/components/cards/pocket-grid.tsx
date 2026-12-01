@@ -28,6 +28,8 @@ export interface PocketItem {
   found?: boolean;
   /** Under the caption, outside the pressable pocket, so it may hold its own link (a price to buy at). */
   footer?: ReactNode;
+  /** The pocket's `data-tour` id, for the tours: on the part a tap selects or follows. */
+  tourTarget?: string;
 }
 
 const GRID_SIZES = "(min-width: 1024px) 160px, (min-width: 640px) 25vw, 33vw";
@@ -162,6 +164,7 @@ export function PocketGrid({
           const pocket = onSelect ? (
             <button
               type="button"
+              data-tour={item.tourTarget}
               onClick={() => onSelect(item.card)}
               aria-pressed={(item.selected ?? false) || item.mark !== undefined || (item.found ?? false)}
               className={cn(
@@ -175,6 +178,7 @@ export function PocketGrid({
           ) : item.href ? (
             <Link
               href={item.href as Route}
+              data-tour={item.tourTarget}
               className="block rounded-lg p-1 transition-[background-color,transform] duration-180 ease-table hover:-translate-y-0.5 hover:bg-sleeve/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
             >
               {content}

@@ -99,7 +99,7 @@ export function CardPlate({
   className,
   tourTarget,
 }: {
-  /** The plate's `data-tour` id, for the tours: on the part a tap enlarges, never the row's buttons. */
+  /** The plate's `data-tour` id, for the tours: on the part a tap selects or enlarges, never the row's buttons. */
   tourTarget?: string | undefined;
   /** Extra content at the end of the row, in the actions cell (a price and a remove button on the shopping list). */
   trailing?: ReactNode;
@@ -248,6 +248,7 @@ export function CardPlate({
       {onSelect ? (
         <button
           type="button"
+          data-tour={tourTarget}
           aria-pressed={selected || found}
           onClick={onSelect}
           className={cn(
