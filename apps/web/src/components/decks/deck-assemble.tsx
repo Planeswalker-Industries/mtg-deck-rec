@@ -31,7 +31,15 @@ import { ProgressBar } from "@/components/ui/progress-bar";
 import { Switch } from "@/components/ui/switch";
 import { getApis } from "@/lib/api/client";
 import { displayName } from "@/lib/cards";
-import { ASSEMBLE_BUILT_PARAM, ASSEMBLE_BUILT_VALUE, PAGE_SHEET, PHONE_HIT_AREA, SEAL_BUTTON, TEXT_LINK } from "@/lib/constants";
+import {
+  ASSEMBLE_BUILT_PARAM,
+  ASSEMBLE_BUILT_VALUE,
+  DECK_BUILT_COPY_PARAM,
+  DECK_BUILT_COPY_VALUE,
+  PAGE_SHEET,
+  PHONE_HIT_AREA,
+  SEAL_BUTTON,
+} from "@/lib/constants";
 import type { DeckPageData } from "@/lib/server/deck-page";
 import { cardCategoryLabel } from "@/lib/labels";
 import { useAssembleChecklist } from "./use-assemble-checklist";
@@ -92,12 +100,12 @@ export function DeckAssemble({
   commanders: CardSummary[];
   groups: DeckPageData["groups"];
   deckId: DeckId;
-  /** The owner's mark sets the deck's Built switch; anyone else's adds the deck to their own list. */
+  /** The owner's BUILT! turns the deck's Built switch on; anyone else's makes their own built copy and opens it. */
   isOwner: boolean;
-  /** The owner's Built switch, or the viewer's own mark. */
+  /** The owner's Built switch; always false for anyone else (their BUILT! makes a new copy each time). */
   alreadyBuilt: boolean;
   signedIn: boolean;
-  /** Back from sign-in with `?built=1`: mark the deck built once, then drop the param. */
+  /** Back from sign-in with `?built=1`: BUILT! once, then drop the param. */
   resumeBuilt: boolean;
 }) {
   const allGroups = useMemo<Group[]>(
@@ -126,26 +134,38 @@ export function DeckAssemble({
 
   const router = useRouter();
   const assemblePath = `/decks/${commanderSlug}/${code}/assemble`;
-  /** Back from sign-in to mark it built: the dialog opens on the outcome (saving at once unless it's built already). */
+  /** Back from sign-in to build it: the dialog opens on the outcome (saving at once unless it's built already). */
   const resuming = resumeBuilt && signedIn;
   const [built, setBuilt] = useState(alreadyBuilt);
   const [dialogOpen, setDialogOpen] = useState(resuming);
   const [mark, setMark] = useState<MarkState>(resuming && !alreadyBuilt ? { kind: "saving" } : { kind: "ask" });
 
-  const saveBuilt = () => getApis().actions.setDeckBuilt({ deckId, isBuilt: true });
-
-  function showSaved(result: Awaited<ReturnType<typeof saveBuilt>>) {
-    if (result.ok) {
-      setBuilt(true);
-      setMark({ kind: "done" });
-    } else {
-      setMark({ kind: "failed", message: result.error.message });
-    }
-  }
+  /**
+   * The owner's BUILT! turns the deck's Built switch on and says so. Anyone else's makes their own copy, already built
+   * and linked to this deck, and opens it: success keeps "Copying…" until the copy's page loads.
+   */
+  const saveBuilt = (): Promise<void> =>
+    isOwner
+      ? getApis()
+          .actions.setDeckBuilt({ deckId, isBuilt: true })
+          .then((result) => {
+            if (result.ok) {
+              setBuilt(true);
+              setMark({ kind: "done" });
+            } else setMark({ kind: "failed", message: result.error.message });
+          })
+      : getApis()
+          .actions.copyDeck({ deckId, built: true })
+          .then((result) => {
+            if (result.ok) {
+              const copyPath = `/decks/${result.data.commanderSlug}/${result.data.code}`;
+              router.push(`${copyPath}?${DECK_BUILT_COPY_PARAM}=${DECK_BUILT_COPY_VALUE}` as Route);
+            } else setMark({ kind: "failed", message: result.error.message });
+          });
 
   function markBuilt() {
     setMark({ kind: "saving" });
-    void saveBuilt().then(showSaved);
+    void saveBuilt();
   }
 
   function openDialog() {
@@ -153,21 +173,21 @@ export function DeckAssemble({
     setDialogOpen(true);
   }
 
-  /** Finding the last card asks once; a reload that restores a complete list doesn't (the header's button does). */
+  /** Finding the last card asks once; a reload that restores a complete list doesn't (owner, 2026-12-01: no header button). */
   function toggleCard(id: CardId) {
     const completes = !found.has(id) && checklist.foundCount + (quantities.get(id) ?? 0) === checklist.total;
     checklist.toggle(id);
     if (completes) openDialog();
   }
 
-  // Back from sign-in with ?built=1: mark once when signed in and not yet built, and clear the param either way.
+  // Back from sign-in with ?built=1: BUILT! once when signed in and not yet built, and clear the param either way.
   const resumed = useRef(false);
   useEffect(() => {
     if (!resumeBuilt || resumed.current) return;
     resumed.current = true;
     router.replace(assemblePath as Route, { scroll: false });
-    if (resuming && !alreadyBuilt) void saveBuilt().then((result) => showSaved(result));
-    // saveBuilt and showSaved read only props and state setters; the ref keeps this to one run per return from sign-in.
+    if (resuming && !alreadyBuilt) void saveBuilt();
+    // saveBuilt reads only props, the router and state setters; the ref keeps this to one run per return from sign-in.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resumeBuilt, resuming, alreadyBuilt, assemblePath, router]);
 
@@ -268,11 +288,6 @@ export function DeckAssemble({
                     Reset
                   </Button>
                 )}
-                {checklist.allFound && !built && (
-                  <Button type="button" size="sm" variant="outline" className={cn("bg-background/70", PHONE_HIT_AREA)} onClick={openDialog}>
-                    Mark as built
-                  </Button>
-                )}
               </div>
             )}
           </div>
@@ -353,25 +368,13 @@ export function DeckAssemble({
           <DialogHeader>
             <DialogTitle className="font-heading text-xl font-semibold">Nice Deck!</DialogTitle>
             <DialogDescription>
-              {mark.kind === "done" ? (
-                <>
-                  {name} is marked built.
-                  {!isOwner && (
-                    <>
-                      {" "}
-                      It&apos;s in{" "}
-                      <Link href="/decks" className={TEXT_LINK}>
-                        My Decks
-                      </Link>
-                      .
-                    </>
-                  )}
-                </>
-              ) : built ? (
-                "This deck is marked built."
-              ) : (
-                "Mark this deck BUILT and you won't see its cards recommended in the deck tool when you build from your collection unless you have duplicates available."
-              )}
+              {mark.kind === "done"
+                ? `${name} is marked built.`
+                : built
+                  ? "This deck is marked built."
+                  : isOwner
+                    ? "Mark this deck BUILT and you won't see its cards recommended in the deck tool when you build from your collection unless you have duplicates available."
+                    : "BUILT! adds a built copy of this deck to My Decks. You won't see its cards recommended in the deck tool when you build from your collection unless you have duplicates available."}
             </DialogDescription>
           </DialogHeader>
           {mark.kind === "failed" && <ErrorText>{mark.message}</ErrorText>}
@@ -392,7 +395,7 @@ export function DeckAssemble({
                     disabled={mark.kind === "saving"}
                     onClick={markBuilt}
                   >
-                    {mark.kind === "saving" ? "Marking…" : "BUILT!"}
+                    {mark.kind === "saving" ? (isOwner ? "Marking…" : "Copying…") : "BUILT!"}
                   </button>
                 ) : (
                   <Link

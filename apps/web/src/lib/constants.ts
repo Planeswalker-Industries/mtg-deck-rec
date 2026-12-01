@@ -184,3 +184,7 @@ export const ASSEMBLE_BUILT_VALUE = "1";
 /** `?edit=1` on a saved deck's page, back from sign-in: a visitor pressed Edit on someone else's deck (it copies). */
 export const DECK_EDIT_PARAM = "edit";
 export const DECK_EDIT_VALUE = "1";
+
+/** `?built=copy` on a saved deck's page: Assemble's BUILT! just made this copy, so the page says so once. */
+export const DECK_BUILT_COPY_PARAM = "built";
+export const DECK_BUILT_COPY_VALUE = "copy";

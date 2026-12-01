@@ -24,7 +24,8 @@ import { ErrorText } from "@/components/ui/error-text";
  * Restoring writes the original's cards over the deck through the same save every edit uses; the original itself
  * stays, so a restored deck can be run through the tool again and the comparison starts from the same place.
  * The heading folds the cards away. The out-and-in count is read out only; a deck that matches its original says so.
- * A copy of another deck links that deck under the heading while the viewer can still see it.
+ * A copy of another player's deck links that deck under the heading while the viewer can still see it, and says it
+ * was cloned from a deleted deck once that deck is gone.
  */
 export function DeckOriginal({
   deckId,
@@ -34,6 +35,7 @@ export function DeckOriginal({
   view,
   sort,
   copiedFrom,
+  clonedFromDeleted,
 }: {
   deckId: DeckId;
   name: string;
@@ -43,6 +45,7 @@ export function DeckOriginal({
   /** The page's sort, applied to Out and In alike. */
   sort: CardSort;
   copiedFrom: DeckBuildInfo["copiedFrom"];
+  clonedFromDeleted: boolean;
 }) {
   const router = useRouter();
   const bodyId = useId();
@@ -108,6 +111,8 @@ export function DeckOriginal({
             </Link>
           </p>
         )}
+        {/* Owner's wording (2026-12-01). */}
+        {clonedFromDeleted && <p className="mt-1 text-sm">Originally cloned from a deleted deck</p>}
         <p className={unchanged ? "mt-1 text-sm text-muted-foreground" : "sr-only"}>
           {unchanged
             ? `This deck matches the list it started from on ${formatAsOf(original.savedAt)}.`

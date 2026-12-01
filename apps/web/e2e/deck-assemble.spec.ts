@@ -103,3 +103,23 @@ test("another player's Edit makes a copy whose Changelog links the original", as
   await expect(changelog.getByText("Copied from")).toBeVisible({ timeout: STEP_WAIT_MS });
   await expect(changelog.getByRole("link", { name: deckName, exact: true })).toHaveAttribute("href", deckPath);
 });
+
+test("another player's BUILT! makes their own built copy and opens it", async ({ page, request }) => {
+  test.setTimeout(LONG_TEST_MS);
+  await signIn(page, request, `assemble-build-${Date.now()}@test.invalid`, deckPath);
+  await openAssemble(page);
+
+  while ((await missingCards(page).count()) > 0) await missingCards(page).first().click();
+  const dialog = page.getByRole("dialog", { name: "Nice Deck!" });
+  await expect(dialog.getByText(/adds a built copy of this deck/)).toBeVisible();
+  await dialog.getByRole("button", { name: "BUILT!" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "This copy is in My Decks" })).toBeVisible({ timeout: STEP_WAIT_MS });
+  // The toast's ?built=copy goes at once, so a reload won't repeat it.
+  await page.waitForURL(DECK_PAGE_URL, { timeout: STEP_WAIT_MS });
+
+  // The copy is this player's own deck: its Built switch is on and its Changelog links the original.
+  expect(new URL(page.url()).pathname).not.toBe(deckPath);
+  await expect(page.getByRole("switch", { name: "Built" })).toBeChecked({ timeout: STEP_WAIT_MS });
+  const changelog = page.getByRole("region", { name: "Changelog" });
+  await expect(changelog.getByRole("link", { name: deckName, exact: true })).toHaveAttribute("href", deckPath);
+});

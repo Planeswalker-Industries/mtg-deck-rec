@@ -7,9 +7,9 @@ import { DeckToggle } from "./deck-toggle";
 /** Why the owner can't make a deck private once another player built or copied it (T110). */
 const LOCKED_FOR_OWNER = "If another user builds your deck, it stays public. Make a copy to keep a private version for yourself.";
 
-/** Why a player who doesn't own the deck can't change who sees it. */
+/** Why a player who doesn't own the deck can't change who sees it (owner's wording, 2026-12-01). */
 const LOCKED_FOR_OTHERS =
-  "This is a copy of another user's deck. Make a copy to list a version of your own or build it yourself and add it to your collection!";
+  "This is another user's deck. Make a copy to list a version of your own or build it yourself and add it to your collection!";
 
 /**
  * Shows or hides the deck's page: a small "Public" switch, with the full explanation behind its label.
@@ -18,7 +18,7 @@ const LOCKED_FOR_OTHERS =
  * has to say so rather than let "private" imply more than it delivers. It also says which decks count at all: a
  * complete one (the collator's corpus rule: 100 cards, a legal commander, every card inside its colours).
  *
- * Locked (dimmed, disabled) for the owner while another player has built or copied the deck, and always for anyone
+ * Locked (dimmed, disabled) for the owner while another player has a copy of the deck, and always for anyone
  * else signed in.
  */
 export function DeckVisibility({
@@ -28,7 +28,7 @@ export function DeckVisibility({
 }: {
   deckId: DeckId;
   isPublic: boolean;
-  /** "owner": others built or copied it; "other": the viewer doesn't own it. */
+  /** "owner": another player has a copy of it; "other": the viewer doesn't own it. */
   lock?: "owner" | "other";
 }) {
   return (

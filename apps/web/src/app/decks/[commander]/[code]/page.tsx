@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { decklistText } from "@mtg/core/parse";
 import { cn } from "cn";
+import { BuiltCopyToast } from "@/components/decks/built-copy-toast";
 import { CopyDeckButton } from "@/components/decks/copy-deck-button";
 import { DeckCards } from "@/components/decks/deck-cards";
 import { UploadCollectionPill } from "@/components/decks/upload-collection-pill";
@@ -21,7 +22,7 @@ import { createPublicClient } from "@/lib/server/supabase";
 import { deckShareText } from "@/lib/deck-share";
 import { shareMetadata } from "@/lib/share-metadata";
 import { displayName } from "@/lib/cards";
-import { DECK_EDIT_PARAM, DECK_EDIT_VALUE, TEXT_LINK } from "@/lib/constants";
+import { DECK_BUILT_COPY_PARAM, DECK_BUILT_COPY_VALUE, DECK_EDIT_PARAM, DECK_EDIT_VALUE, TEXT_LINK } from "@/lib/constants";
 import { feedbackHref } from "@/lib/feedback";
 
 const WUBRG = "WUBRG";
@@ -143,32 +144,43 @@ async function DeckDetails({ params, searchParams }: PageProps<"/decks/[commande
         deckId={deck.id}
         name={deck.name}
         isOwner={deck.isOwner}
-        // A stranger sees the comparison only while there is one, or when it names the deck this was copied from; the
-        // owner also sees that a restored deck matches.
+        // A stranger sees the comparison only while there is one, or when it names the deck this was copied from (or
+        // that it was deleted); the owner also sees that a restored deck matches.
         original={
-          deck.original && (deck.isOwner || deck.build.copiedFrom !== null || deck.original.out.length + deck.original.in.length > 0)
+          deck.original &&
+          (deck.isOwner ||
+            deck.build.copiedFrom !== null ||
+            deck.build.clonedFromDeleted ||
+            deck.original.out.length + deck.original.in.length > 0)
             ? deck.original
             : null
         }
         copiedFrom={deck.build.copiedFrom}
+        clonedFromDeleted={deck.build.clonedFromDeleted}
         groups={deck.groups}
         exportActions={
-          <DeckExport text={decklistText(deckExportEntries(deck))} commanderSlug={deck.commanderSlug} code={deck.code} iconOnly />
+          <DeckExport
+            key="export"
+            text={decklistText(deckExportEntries(deck))}
+            commanderSlug={deck.commanderSlug}
+            code={deck.code}
+            iconOnly
+          />
         }
         settings={
           deck.isOwner ? (
             <>
-              <DeckVisibility deckId={deck.id} isPublic={deck.isPublic} lock={deck.build.publicLocked ? "owner" : undefined} />
-              <DeckBuilt deckId={deck.id} isBuilt={deck.isBuilt} isOwner />
+              <DeckVisibility key="public" deckId={deck.id} isPublic={deck.isPublic} lock={deck.build.publicLocked ? "owner" : undefined} />
+              <DeckBuilt key="built" deckId={deck.id} isBuilt={deck.isBuilt} />
               {builtCount > 0 && (
-                <span className="text-sm text-muted-foreground lining-nums">
+                <span key="built-count" className="text-sm text-muted-foreground lining-nums">
                   Built <span className="font-mono">{builtCount}</span> {builtCount === 1 ? "time" : "times"}
                 </span>
               )}
             </>
           ) : (
             // Signed in: Public is the owner's, shown locked. Building it is Assemble's BUILT!, which makes a copy.
-            user !== null && <DeckVisibility deckId={deck.id} isPublic={deck.isPublic} lock="other" />
+            user !== null && <DeckVisibility key="public" deckId={deck.id} isPublic={deck.isPublic} lock="other" />
           )
         }
       />
@@ -182,6 +194,9 @@ async function DeckDetails({ params, searchParams }: PageProps<"/decks/[commande
           if the name or contents are abusive.
         </p>
       )}
+
+      {/* Assemble's BUILT! opens the new copy with ?built=copy: only its new owner hears about it. */}
+      {deck.isOwner && <BuiltCopyToast show={query[DECK_BUILT_COPY_PARAM] === DECK_BUILT_COPY_VALUE} deckPath={deckPath} />}
     </article>
   );
 }

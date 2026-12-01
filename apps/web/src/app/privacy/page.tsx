@@ -46,9 +46,9 @@ export default function PrivacyPage() {
           </Item>
           <Item term="Decks you save">
             The deck&apos;s name and its cards. The text you pasted is not kept. New decks are public, so anyone with the link can see them;
-            you can make a deck private from its page. Deleting a deck hides it from you and from anyone with its link; it&apos;s kept until
-            an admin removes it, and its cards still count toward statistics. When other players mark your deck built or copy it, it stays
-            public while they have it, and its page shows you how many did (&quot;Built N times&quot;) as a count only, never who.
+            you can make a deck private from its page. Decklists are stored, deleted, and/or used as necessary for statistics, sharing,
+            and/or other purposes directly tied to the improvement of the platform. When other players copy your deck, it stays public while
+            their copy exists, and its page shows you how many did (&quot;Built N times&quot;) as a count only, never who.
           </Item>
           <Item term="Your collection">
             If you import a collection while signed in: each card, and the printing, finish, condition and language when your file includes
@@ -159,8 +159,8 @@ export default function PrivacyPage() {
           <Link href="/account" className={TEXT_LINK}>
             account page
           </Link>
-          . That removes your profile, your saved decks (their links stop working, unless other players built or copied them), your
-          collection and the feedback you sent. It can&apos;t be undone.
+          . That removes your profile, your saved decks (their links stop working), your collection and the feedback you sent. It can&apos;t
+          be undone.
         </p>
         <p>Some things are kept after deletion:</p>
         <ul className="list-disc space-y-1 pl-5">
@@ -171,7 +171,6 @@ export default function PrivacyPage() {
           <li>Your votes and the suggestions you took or passed on, with nothing left that links them to you.</li>
           <li>Records of errors you ran into, with nothing left that links them to you.</li>
           <li>Statistics your decks contributed to, which never contained your name.</li>
-          <li>Decks other players marked built or copied, which stay public for them with nothing left that links them to you.</li>
         </ul>
       </Section>
 
