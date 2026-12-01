@@ -8,8 +8,8 @@
 --    never touches updated_at: the deck's content didn't change, so the corpus has nothing to re-read.
 -- 3. The Public lock: while another player's copy of a deck exists, its owner can't make it private. Deleting that copy,
 --    or the deck itself, ends it.
--- 4. my_card_availability: a built deck in the copy family of the deck being improved holds nothing against it. A copy
---    is a draft of the same cardboard.
+-- 4. my_card_availability: a built deck in the copy family (decks.family_id, 20261130000100) of the deck being
+--    improved holds nothing against it. A copy is a draft of the same cardboard.
 -- 5. deck_build_info: the deck page's count, the lock and where a copy came from.
 
 -- === The builders count ===
@@ -89,13 +89,13 @@ begin
 
   insert into public.decks as d (
     user_id, name, commander_1, commander_2, color_identity, card_count, bracket, include_in_corpus,
-    is_built, copied_from, copied_from_player
+    is_built, copied_from, copied_from_player, family_id
   )
   values (
     uid,
     public.clean_deck_name(left(source.name, max_name - 7) || ' (copy)', max_name),
     source.commander_1, source.commander_2, source.color_identity, source.card_count, source.bracket,
-    source.include_in_corpus, coalesce(p_built, false), source.id, true
+    source.include_in_corpus, coalesce(p_built, false), source.id, true, coalesce(source.family_id, source.id)
   )
   returning d.id, d.code into new_id, new_code;
 
@@ -155,11 +155,9 @@ grant execute on function public.set_deck_visibility(uuid, boolean) to authentic
 
 -- === my_card_availability: the copy family holds nothing ===
 
--- Replaces 20261006000600_collection_mode.sql. Security definer now, keyed on auth.uid() in every read: the copy-family
--- walk has to pass through decks the caller can't read (another player's private copy) to reach their own relatives.
--- It returns only the caller's collection and their own built decks.
--- The family: every deck reachable from p_deck_id through copied_from, in either direction, at any depth. UNION (not
--- UNION ALL) drops decks already reached, so the walk ends even on a cycle.
+-- Replaces 20261006000600_collection_mode.sql. Security definer now, keyed on auth.uid() in every read: the deck being
+-- improved may be one the caller can't read (another player's), and only its family label is read from it. It returns
+-- only the caller's collection and their own built decks.
 create or replace function public.my_card_availability(p_deck_id uuid default null)
 returns jsonb
 language sql
@@ -167,16 +165,8 @@ stable
 security definer
 set search_path = ''
 as $$
-  with recursive family (id) as (
-    select p_deck_id where p_deck_id is not null
-    union
-    select n.id
-    from family f
-    cross join lateral (
-      select d.copied_from as id from public.decks d where d.id = f.id and d.copied_from is not null
-      union all
-      select c.id from public.decks c where c.copied_from = f.id
-    ) n
+  with target as (
+    select coalesce(d.family_id, d.id) as family from public.decks d where d.id = p_deck_id
   )
   select jsonb_build_object(
     'owned', coalesce((
@@ -210,7 +200,7 @@ as $$
       from public.decks d
       where d.user_id = auth.uid()
         and d.is_built
-        and not exists (select 1 from family f where f.id = d.id)
+        and not exists (select 1 from target t where t.family = coalesce(d.family_id, d.id))
     ), '[]'::jsonb)
   )
 $$;

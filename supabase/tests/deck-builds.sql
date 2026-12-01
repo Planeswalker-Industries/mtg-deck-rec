@@ -1,7 +1,8 @@
 -- Copies of other players' decks, the builders count and the copy family (T110, migration 20261130000200). A's decks
 -- are copied by B and C: the count rises once per other player and never for the owner, a copy can be made built,
 -- Public locks while another player's copy exists, a copy carries its source's cards and original, deleting a source
--- leaves "cloned from a deleted deck", and availability frees the copy family and keeps unrelated built decks.
+-- leaves "cloned from a deleted deck", and availability frees the copy family (even once its root is deleted) and keeps
+-- unrelated built decks.
 -- Runs in a transaction and rolls back, so it leaves nothing behind.
 \set ON_ERROR_STOP on
 begin;
@@ -214,13 +215,19 @@ select chk('A''s own built deck never shows in B''s availability',
   not built_ids(public.my_card_availability()) @> array[:'deck_p']::uuid[]);
 reset role;
 
--- === Cycles end ===
--- copied_from is only written on insert, so a cycle can't happen through the functions; forced here.
-update public.decks set copied_from = :'b4' where id = :'deck_r';
+-- === The family outlives a deleted deck ===
+-- A deletes R: B1 and B3 lose copied_from but keep R's family, so B's copies still don't hold cards against each other.
+select chk('every copy and copy of a copy carries the root''s family',
+  (select bool_and(family_id = :'deck_r'::uuid) from public.decks where id in (:'b1', :'b2', :'b3', :'b4')));
+select chk('the root itself has no family label', (select family_id is null from public.decks where id = :'deck_r'));
+delete from public.decks where id = :'deck_r';
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"22222222-2222-2222-2222-222222222222"}';
-select chk('the family walk ends on a cycle',
-  built_ids(public.my_card_availability(:'b1')) = sorted(array[:'deck_u']::uuid[] || :'p_built'::uuid[]));
+select chk('after the root is deleted, improving B3 still frees its sibling and their duplicates',
+  built_ids(public.my_card_availability(:'b3')) = sorted(array[:'deck_u']::uuid[] || :'p_built'::uuid[]),
+  public.my_card_availability(:'b3')::text);
+select chk('after the root is deleted, improving B4 still frees both copies',
+  built_ids(public.my_card_availability(:'b4')) = sorted(array[:'deck_u']::uuid[] || :'p_built'::uuid[]));
 reset role;
 
 -- === Grants ===

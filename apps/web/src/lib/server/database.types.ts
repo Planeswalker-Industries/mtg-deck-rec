@@ -1182,6 +1182,7 @@ export type Database = {
           copied_from: string | null
           copied_from_player: boolean
           created_at: string
+          family_id: string | null
           id: string
           include_in_corpus: boolean
           is_built: boolean
@@ -1202,6 +1203,7 @@ export type Database = {
           copied_from?: string | null
           copied_from_player?: boolean
           created_at?: string
+          family_id?: string | null
           id?: string
           include_in_corpus?: boolean
           is_built?: boolean
@@ -1222,6 +1224,7 @@ export type Database = {
           copied_from?: string | null
           copied_from_player?: boolean
           created_at?: string
+          family_id?: string | null
           id?: string
           include_in_corpus?: boolean
           is_built?: boolean
