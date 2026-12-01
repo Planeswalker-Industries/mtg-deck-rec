@@ -1,30 +1,45 @@
 "use client";
 
-import { useDeferredValue, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Route } from "next";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { ChevronLeft } from "lucide-react";
-import type { CardCategory, CardSummary } from "@mtg/core/contract";
+import type { CardCategory, CardId, CardSummary, DeckId } from "@mtg/core/contract";
 import { sortCards, type ChecklistLine } from "@mtg/core/journey";
 import { cn } from "cn";
-import { CardFilters, EMPTY_CARD_FILTERS, hasCardFilters, matchesCardFilters, type CardFilterValue } from "@/components/cards/card-filters";
+import { MANA_COLORS } from "@mtg/core/collection";
+import {
+  CardFilters,
+  EMPTY_CARD_FILTERS,
+  hasCardFilters,
+  matchesCardFilters,
+  type CardFilterPips,
+  type CardFilterValue,
+} from "@/components/cards/card-filters";
 import { CardPlate } from "@/components/cards/card-plate";
 import { CommanderPlate } from "@/components/cards/commander-plate";
 import { CollapsibleGroup } from "@/components/cards/collapsible-group";
 import { PocketGrid } from "@/components/cards/pocket-grid";
 import { useCardSort, useDeckView } from "@/components/decks/deck-view";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { ErrorText } from "@/components/ui/error-text";
 import { Label } from "@/components/ui/label";
 import { ProgressBar } from "@/components/ui/progress-bar";
 import { Switch } from "@/components/ui/switch";
+import { getApis } from "@/lib/api/client";
 import { displayName } from "@/lib/cards";
-import { PAGE_SHEET, PHONE_HIT_AREA } from "@/lib/constants";
+import { ASSEMBLE_BUILT_PARAM, ASSEMBLE_BUILT_VALUE, PAGE_SHEET, PHONE_HIT_AREA, SEAL_BUTTON, TEXT_LINK } from "@/lib/constants";
 import type { DeckPageData } from "@/lib/server/deck-page";
 import { cardCategoryLabel } from "@/lib/labels";
 import { useAssembleChecklist } from "./use-assemble-checklist";
 
 /** Percent of the progress bar a fully found deck fills. */
 const FULL_PERCENT = 100;
+
+/** Mark as built once every card is found: the ask, saving, then the outcome. */
+type MarkState = { kind: "ask" } | { kind: "saving" } | { kind: "done" } | { kind: "failed"; message: string };
 
 type GroupKey = "commander" | CardCategory;
 
@@ -39,11 +54,17 @@ interface Group {
   entries: Entry[];
 }
 
-/**
- * What the search box reads besides the name: the type line and the rules keywords. The deck page has no Tagger tags,
- * so "what it does" is as far as its keywords go.
- */
-const searchTerms = (card: CardSummary) => [card.typeLine, ...card.keywords];
+/** A card needs at least this many colours for the Multicolor pip to find it. */
+const MULTICOLOR_MIN_COLORS = 2;
+
+/** Only the colour pips this deck's cards use: its colours, Colorless if it has colourless cards, Multicolor if any. */
+function deckPips(cards: readonly CardSummary[]): CardFilterPips {
+  return {
+    colors: MANA_COLORS.filter((color) => cards.some((card) => card.colorIdentity.includes(color))),
+    colorless: cards.some((card) => card.colorIdentity === ""),
+    multicolor: cards.some((card) => card.colorIdentity.length >= MULTICOLOR_MIN_COLORS),
+  };
+}
 
 /**
  * A saved deck as a checklist: the commander and the 99 by type, each group its own collapsible sheet under the shared
@@ -55,12 +76,25 @@ export function DeckAssemble({
   name,
   commanders,
   groups: deckGroups,
+  deckId,
+  isOwner,
+  alreadyBuilt,
+  signedIn,
+  resumeBuilt,
 }: {
   code: string;
   commanderSlug: string;
   name: string;
   commanders: CardSummary[];
   groups: DeckPageData["groups"];
+  deckId: DeckId;
+  /** The owner's mark sets the deck's Built switch; anyone else's adds the deck to their own list. */
+  isOwner: boolean;
+  /** The owner's Built switch, or the viewer's own mark. */
+  alreadyBuilt: boolean;
+  signedIn: boolean;
+  /** Back from sign-in with `?built=1`: mark the deck built once, then drop the param. */
+  resumeBuilt: boolean;
 }) {
   const allGroups = useMemo<Group[]>(
     () => [
@@ -83,24 +117,73 @@ export function DeckAssemble({
   );
   const checklist = useAssembleChecklist(code, lines);
   const { found } = checklist;
+  const pips = useMemo(() => deckPips(allGroups.flatMap((g) => g.entries.map((e) => e.card))), [allGroups]);
+  const quantities = useMemo(() => new Map(lines.map((line) => [line.id, line.quantity])), [lines]);
+
+  const router = useRouter();
+  const assemblePath = `/decks/${commanderSlug}/${code}/assemble`;
+  /** Back from sign-in to mark it built: the dialog opens on the outcome (saving at once unless it's built already). */
+  const resuming = resumeBuilt && signedIn;
+  const [built, setBuilt] = useState(alreadyBuilt);
+  const [dialogOpen, setDialogOpen] = useState(resuming);
+  const [mark, setMark] = useState<MarkState>(resuming && !alreadyBuilt ? { kind: "saving" } : { kind: "ask" });
+
+  const saveBuilt = () => getApis().actions.setDeckBuilt({ deckId, isBuilt: true });
+
+  function showSaved(result: Awaited<ReturnType<typeof saveBuilt>>) {
+    if (result.ok) {
+      setBuilt(true);
+      setMark({ kind: "done" });
+    } else {
+      setMark({ kind: "failed", message: result.error.message });
+    }
+  }
+
+  function markBuilt() {
+    setMark({ kind: "saving" });
+    void saveBuilt().then(showSaved);
+  }
+
+  function openDialog() {
+    if (mark.kind !== "saving") setMark({ kind: "ask" });
+    setDialogOpen(true);
+  }
+
+  /** Finding the last card asks once; a reload that restores a complete list doesn't (the header's button does). */
+  function toggleCard(id: CardId) {
+    const completes = !found.has(id) && checklist.foundCount + (quantities.get(id) ?? 0) === checklist.total;
+    checklist.toggle(id);
+    if (completes) openDialog();
+  }
+
+  // Back from sign-in with ?built=1: mark once when signed in and not yet built, and clear the param either way.
+  const resumed = useRef(false);
+  useEffect(() => {
+    if (!resumeBuilt || resumed.current) return;
+    resumed.current = true;
+    router.replace(assemblePath as Route, { scroll: false });
+    if (resuming && !alreadyBuilt) void saveBuilt().then((result) => showSaved(result));
+    // saveBuilt and showSaved read only props and state setters; the ref keeps this to one run per return from sign-in.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resumeBuilt, resuming, alreadyBuilt, assemblePath, router]);
 
   const [filters, setFilters] = useState<CardFilterValue>(EMPTY_CARD_FILTERS);
-  const deferredQuery = useDeferredValue(filters.query);
   const [hideFound, setHideFound] = useState(false);
   const [collapsed, setCollapsed] = useState<ReadonlySet<GroupKey>>(new Set());
   const [view, setView] = useDeckView("assemble");
   const [sort, setSort] = useCardSort("assemble");
   const [confirmingReset, setConfirmingReset] = useState(false);
 
-  const shownGroups = useMemo(() => {
-    const matching = { ...filters, query: deferredQuery };
-    return allGroups.flatMap((group) => {
-      const entries = group.entries.filter(
-        (e) => !(hideFound && found.has(e.card.id)) && matchesCardFilters(e.card, displayName(e.card), searchTerms(e.card), matching),
-      );
-      return entries.length > 0 ? [{ ...group, entries: sortCards(entries, sort, (e) => e.card) }] : [];
-    });
-  }, [allGroups, filters, deferredQuery, hideFound, found, sort]);
+  const shownGroups = useMemo(
+    () =>
+      allGroups.flatMap((group) => {
+        const entries = group.entries.filter(
+          (e) => !(hideFound && found.has(e.card.id)) && matchesCardFilters(e.card, displayName(e.card), [], filters),
+        );
+        return entries.length > 0 ? [{ ...group, entries: sortCards(entries, sort, (e) => e.card) }] : [];
+      }),
+    [allGroups, filters, hideFound, found, sort],
+  );
 
   function clearFilters() {
     setFilters(EMPTY_CARD_FILTERS);
@@ -120,13 +203,11 @@ export function DeckAssemble({
 
   return (
     <div className="flex flex-col gap-5">
-      {/* The commander plate, as the deck tool opens on: the page's name, the deck's, and the count over the art. */}
+      {/* The commander plate, as the deck tool opens on: the page's name and the deck's over the art, progress along its foot. */}
       <CommanderPlate commanders={commanders} priority className="max-sm:-mx-4">
         <div className="flex flex-col gap-3 p-4 sm:p-5">
           <div className="min-w-0">
-            <h1 className="font-heading text-2xl leading-tight font-semibold tracking-tight text-(--wood-ink) text-on-art">
-              Assemble Deck
-            </h1>
+            <h1 className="font-heading text-2xl leading-tight font-semibold tracking-tight text-(--wood-ink) text-on-art">Assemble</h1>
             <p className="max-w-xl truncate font-semibold text-(--wood-ink)/85 text-on-art">{name}</p>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
@@ -163,9 +244,10 @@ export function DeckAssemble({
                 </Button>
               </div>
             ) : (
-              <div className="flex items-center gap-3">
-                <p className="text-sm text-(--wood-ink) tabular-nums text-on-art" aria-live="polite">
-                  <span className="font-mono">{checklist.foundCount}</span> of <span className="font-mono">{checklist.total}</span> found
+              <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-2">
+                {/* No count on the plate (the bar shows progress); screen readers still hear it. */}
+                <p className="sr-only" aria-live="polite">
+                  {checklist.foundCount} of {checklist.total} found
                 </p>
                 {checklist.foundCount > 0 && (
                   <Button
@@ -178,6 +260,11 @@ export function DeckAssemble({
                     Reset
                   </Button>
                 )}
+                {checklist.allFound && !built && (
+                  <Button type="button" size="sm" variant="outline" className={cn("bg-background/70", PHONE_HIT_AREA)} onClick={openDialog}>
+                    Mark as built
+                  </Button>
+                )}
               </div>
             )}
           </div>
@@ -188,8 +275,7 @@ export function DeckAssemble({
 
       <CardFilters
         label="Filter this deck"
-        searchLabel="Search this deck by card name, type or keyword"
-        placeholder="Search by name, type or keyword"
+        pips={pips}
         value={filters}
         onChange={setFilters}
         sort={sort}
@@ -231,7 +317,7 @@ export function DeckAssemble({
                     quantity={quantity}
                     commander={group.key === "commander"}
                     found={found.has(card.id)}
-                    onSelect={() => checklist.toggle(card.id)}
+                    onSelect={() => toggleCard(card.id)}
                   />
                 ))}
               </ul>
@@ -239,7 +325,7 @@ export function DeckAssemble({
               <PocketGrid
                 zoomable
                 label={group.label}
-                onSelect={(card) => checklist.toggle(card.id)}
+                onSelect={(card) => toggleCard(card.id)}
                 items={group.entries.map(({ card, quantity }) => ({
                   card,
                   found: found.has(card.id),
@@ -250,6 +336,66 @@ export function DeckAssemble({
           </CollapsibleGroup>
         ))
       )}
+
+      <Dialog open={dialogOpen} onOpenChange={(open) => mark.kind !== "saving" && setDialogOpen(open)}>
+        <DialogContent showCloseButton={false}>
+          <DialogHeader>
+            <DialogTitle className="font-heading text-xl font-semibold">Nice Deck!</DialogTitle>
+            <DialogDescription>
+              {mark.kind === "done" ? (
+                <>
+                  {name} is marked built.
+                  {!isOwner && (
+                    <>
+                      {" "}
+                      It&apos;s in{" "}
+                      <Link href="/decks" className={TEXT_LINK}>
+                        My Decks
+                      </Link>
+                      .
+                    </>
+                  )}
+                </>
+              ) : built ? (
+                "This deck is marked built."
+              ) : (
+                "Mark this deck BUILT and you won't see its cards recommended in the deck tool when you build from your collection unless you have duplicates available."
+              )}
+            </DialogDescription>
+          </DialogHeader>
+          {mark.kind === "failed" && <ErrorText>{mark.message}</ErrorText>}
+          <DialogFooter>
+            {built ? (
+              <Button type="button" variant="outline" onClick={() => setDialogOpen(false)}>
+                Done
+              </Button>
+            ) : (
+              <>
+                <Button type="button" variant="outline" disabled={mark.kind === "saving"} onClick={() => setDialogOpen(false)}>
+                  Not now
+                </Button>
+                {signedIn ? (
+                  <button
+                    type="button"
+                    className={cn(SEAL_BUTTON, "disabled:pointer-events-none disabled:opacity-50")}
+                    disabled={mark.kind === "saving"}
+                    onClick={markBuilt}
+                  >
+                    {mark.kind === "saving" ? "Marking…" : "BUILT!"}
+                  </button>
+                ) : (
+                  <Link
+                    href={`/sign-in?next=${encodeURIComponent(`${assemblePath}?${ASSEMBLE_BUILT_PARAM}=${ASSEMBLE_BUILT_VALUE}`)}` as Route}
+                    className={SEAL_BUTTON}
+                  >
+                    BUILT!
+                  </Link>
+                )}
+              </>
+            )}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

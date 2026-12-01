@@ -176,3 +176,7 @@ export const RECS_ATTEMPT_HEADER = "x-recs-attempt";
 
 /** Pauses before the second and third tries: long enough for the first try's reads to finish warming the cache. */
 export const RECS_RETRY_DELAYS_MS = [1000, 2000] as const;
+
+/** `?built=1` on the Assemble page, back from sign-in: the player asked to mark the deck built before signing in. */
+export const ASSEMBLE_BUILT_PARAM = "built";
+export const ASSEMBLE_BUILT_VALUE = "1";

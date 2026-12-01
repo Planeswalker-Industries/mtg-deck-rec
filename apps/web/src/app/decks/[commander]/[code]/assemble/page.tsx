@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { DeckAssemble } from "@/components/decks/deck-assemble";
+import { ASSEMBLE_BUILT_PARAM, ASSEMBLE_BUILT_VALUE } from "@/lib/constants";
 import { createAuthClient, getCurrentUser } from "@/lib/server/auth";
 import { loadDeckPage } from "@/lib/server/deck-page";
 import { createPublicClient } from "@/lib/server/supabase";
@@ -25,7 +26,7 @@ export async function generateMetadata({ params }: PageProps<"/decks/[commander]
  * deck 404s for a stranger as the deck page does: signed out, proxy.ts answers a real 404; signed in, the page renders
  * the not-found body.
  */
-export default function AssemblePage({ params }: PageProps<"/decks/[commander]/[code]/assemble">) {
+export default function AssemblePage({ params, searchParams }: PageProps<"/decks/[commander]/[code]/assemble">) {
   return (
     <Suspense
       fallback={
@@ -34,13 +35,13 @@ export default function AssemblePage({ params }: PageProps<"/decks/[commander]/[
         </p>
       }
     >
-      <Assemble params={params} />
+      <Assemble params={params} searchParams={searchParams} />
     </Suspense>
   );
 }
 
-async function Assemble({ params }: Pick<PageProps<"/decks/[commander]/[code]/assemble">, "params">) {
-  const { code } = await params;
+async function Assemble({ params, searchParams }: PageProps<"/decks/[commander]/[code]/assemble">) {
+  const [{ code }, query] = await Promise.all([params, searchParams]);
   const user = await getCurrentUser();
   const deck = await loadDeckPage(await createAuthClient(), code, user?.id ?? null);
   if (!deck) notFound();
@@ -52,6 +53,11 @@ async function Assemble({ params }: Pick<PageProps<"/decks/[commander]/[code]/as
       name={deck.name}
       commanders={deck.commanders}
       groups={deck.groups}
+      deckId={deck.id}
+      isOwner={deck.isOwner}
+      alreadyBuilt={deck.isOwner ? deck.isBuilt : deck.build.viewerBuilt}
+      signedIn={user !== null}
+      resumeBuilt={query[ASSEMBLE_BUILT_PARAM] === ASSEMBLE_BUILT_VALUE}
     />
   );
 }
