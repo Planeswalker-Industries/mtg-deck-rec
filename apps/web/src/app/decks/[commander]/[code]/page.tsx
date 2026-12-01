@@ -5,7 +5,7 @@ import { Suspense } from "react";
 import { decklistText } from "@mtg/core/parse";
 import { cn } from "cn";
 import { BuiltCopyToast } from "@/components/decks/built-copy-toast";
-import { CopyDeckButton } from "@/components/decks/copy-deck-button";
+import { CopyDeckButton, OwnerEditResume } from "@/components/decks/copy-deck-button";
 import { DeckCards } from "@/components/decks/deck-cards";
 import { UploadCollectionPill } from "@/components/decks/upload-collection-pill";
 import { DeckExport } from "@/components/decks/deck-export";
@@ -117,6 +117,7 @@ async function DeckDetails({ params, searchParams }: PageProps<"/decks/[commande
                 >
                   Upgrade
                 </Link>
+                {query[DECK_EDIT_PARAM] === DECK_EDIT_VALUE && <OwnerEditResume deckId={deck.id} deckPath={deckPath} />}
               </>
             ) : (
               <CopyDeckButton

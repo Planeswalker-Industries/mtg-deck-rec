@@ -42,6 +42,7 @@ import {
 } from "@/lib/constants";
 import type { DeckPageData } from "@/lib/server/deck-page";
 import { cardCategoryLabel } from "@/lib/labels";
+import { stashPendingCopy, takePendingCopy } from "@/lib/pending-copy";
 import { useAssembleChecklist } from "./use-assemble-checklist";
 
 /** Percent of the progress bar a fully found deck fills. */
@@ -105,7 +106,7 @@ export function DeckAssemble({
   /** The owner's Built switch; always false for anyone else (their BUILT! makes a new copy each time). */
   alreadyBuilt: boolean;
   signedIn: boolean;
-  /** Back from sign-in with `?built=1`: BUILT! once, then drop the param. */
+  /** Back from sign-in with `?built=1`: BUILT! once if this browser asked for it, then drop the param. */
   resumeBuilt: boolean;
 }) {
   const allGroups = useMemo<Group[]>(
@@ -134,11 +135,9 @@ export function DeckAssemble({
 
   const router = useRouter();
   const assemblePath = `/decks/${commanderSlug}/${code}/assemble`;
-  /** Back from sign-in to build it: the dialog opens on the outcome (saving at once unless it's built already). */
-  const resuming = resumeBuilt && signedIn;
   const [built, setBuilt] = useState(alreadyBuilt);
-  const [dialogOpen, setDialogOpen] = useState(resuming);
-  const [mark, setMark] = useState<MarkState>(resuming && !alreadyBuilt ? { kind: "saving" } : { kind: "ask" });
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [mark, setMark] = useState<MarkState>({ kind: "ask" });
 
   /**
    * The owner's BUILT! turns the deck's Built switch on and says so. Anyone else's makes their own copy, already built
@@ -168,6 +167,11 @@ export function DeckAssemble({
     void saveBuilt();
   }
 
+  function resumeBuild() {
+    setDialogOpen(true);
+    if (!alreadyBuilt) markBuilt();
+  }
+
   function openDialog() {
     if (mark.kind !== "saving") setMark({ kind: "ask" });
     setDialogOpen(true);
@@ -180,16 +184,20 @@ export function DeckAssemble({
     if (completes) openDialog();
   }
 
-  // Back from sign-in with ?built=1: BUILT! once when signed in and not yet built, and clear the param either way.
+  // Back from sign-in with ?built=1: clear the param, and only when this browser pressed BUILT! before signing in, open
+  // the dialog on the outcome (saving at once unless it's built already). A shared link with the param does nothing.
   const resumed = useRef(false);
   useEffect(() => {
     if (!resumeBuilt || resumed.current) return;
     resumed.current = true;
     router.replace(assemblePath as Route, { scroll: false });
-    if (resuming && !alreadyBuilt) void saveBuilt();
-    // saveBuilt reads only props, the router and state setters; the ref keeps this to one run per return from sign-in.
+    if (!signedIn || !takePendingCopy(deckId, "built")) return;
+    // The request lives in localStorage, readable only after hydration, so the dialog opens from here.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    resumeBuild();
+    // resumeBuild reads only props, the router and state setters; the ref keeps this to one run per return from sign-in.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [resumeBuilt, resuming, alreadyBuilt, assemblePath, router]);
+  }, [resumeBuilt, signedIn, deckId, alreadyBuilt, assemblePath, router]);
 
   const [filters, setFilters] = useState<CardFilterValue>(EMPTY_CARD_FILTERS);
   const [hideFound, setHideFound] = useState(false);
@@ -319,7 +327,7 @@ export function DeckAssemble({
       {shownGroups.length === 0 ? (
         <div className={cn(PAGE_SHEET, "items-start gap-2")}>
           <p>{hideFound && checklist.allFound && !hasCardFilters(filters) ? "Every card is found." : "No cards match those filters."}</p>
-          <Button type="button" variant="outline" onClick={clearFilters}>
+          <Button type="button" variant="outline" className={PHONE_HIT_AREA} onClick={clearFilters}>
             {hideFound && !hasCardFilters(filters) ? "Show found cards" : "Clear filters"}
           </Button>
         </div>
@@ -380,12 +388,18 @@ export function DeckAssemble({
           {mark.kind === "failed" && <ErrorText>{mark.message}</ErrorText>}
           <DialogFooter>
             {built ? (
-              <Button type="button" variant="outline" onClick={() => setDialogOpen(false)}>
+              <Button type="button" variant="outline" className={PHONE_HIT_AREA} onClick={() => setDialogOpen(false)}>
                 Done
               </Button>
             ) : (
               <>
-                <Button type="button" variant="outline" disabled={mark.kind === "saving"} onClick={() => setDialogOpen(false)}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className={PHONE_HIT_AREA}
+                  disabled={mark.kind === "saving"}
+                  onClick={() => setDialogOpen(false)}
+                >
                   Not now
                 </Button>
                 {signedIn ? (
@@ -401,6 +415,7 @@ export function DeckAssemble({
                   <Link
                     href={`/sign-in?next=${encodeURIComponent(`${assemblePath}?${ASSEMBLE_BUILT_PARAM}=${ASSEMBLE_BUILT_VALUE}`)}` as Route}
                     className={SEAL_BUTTON}
+                    onClick={() => stashPendingCopy(deckId, "built")}
                   >
                     BUILT!
                   </Link>

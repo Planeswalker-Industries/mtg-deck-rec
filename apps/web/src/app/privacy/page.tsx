@@ -171,6 +171,7 @@ export default function PrivacyPage() {
           <li>Your votes and the suggestions you took or passed on, with nothing left that links them to you.</li>
           <li>Records of errors you ran into, with nothing left that links them to you.</li>
           <li>Statistics your decks contributed to, which never contained your name.</li>
+          <li>Copies other players made of your decks. A copy is theirs, with its cards and name, and nothing that links it to you.</li>
         </ul>
       </Section>
 

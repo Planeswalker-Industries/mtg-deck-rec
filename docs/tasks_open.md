@@ -8,26 +8,6 @@ State on **2026-10-23**: `main` at PR #164, contract v29, hosted migrations at `
 
 ---
 
-## T110: Deck Assemble checklist and built copies
-
-Anyone viewing a saved deck can assemble it from a real box of cards: the whole deck as a checklist under one shared filter, tap a card to mark it found, Mark as built when every card is found. Building another player's deck makes your own built copy, and Edit makes a plain one, each linked to the original; a deck others copied stays public; delete is a real delete; a built deck never holds cards against its own copy family. Plan: `docs/plan_files/2026-11-30-deck-assemble.md` (local), design beside it.
-
-- [x] Soft delete and ownerless decks
-- [x] Built marks, builders count, copies and the copy family
-- [x] Contract v43 and the server actions
-- [x] Shared CardFilters, on the Collection page
-- [x] Found state and dimmed cards
-- [x] The Assemble page
-- [x] All found → Mark as built
-- [x] Deck page buttons: Assemble, Upload collection pill, Edit for everyone
-- [x] Deck page settings, lock, count, deleted note, Changelog link
-- [x] My Decks shared tiles, delete wording, /privacy
-- [x] Assemble tour
-- [x] Copies instead of marks, real delete (database)
-- [x] Contract v43 and server for copies
-- [x] UI for built copies
-- [ ] Sprint end
-
 ## T068: Recommendation latency (PR #139 review)
 
 **MEDIUM** · Backend / Performance

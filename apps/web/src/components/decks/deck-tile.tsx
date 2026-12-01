@@ -336,8 +336,8 @@ function MenuEntry({ item, className }: { item: MenuItem; className: string }) {
 }
 
 /**
- * A deck short of 100 cards (red) or over it (amber): its icon over the dimmed stack, opening to the count against 100
- * on hover or while the tile is selected. At 100 there's nothing to say.
+ * A deck short of 100 cards (amber) or over it (red, as every over-target count): its icon over the dimmed stack,
+ * opening to the count against 100 on hover or while the tile is selected. At 100 there's nothing to say.
  */
 function CountAlert({ count, expanded }: { count: number; expanded: boolean }) {
   if (count === COMMANDER_DECK_SIZE) return null;
@@ -345,8 +345,8 @@ function CountAlert({ count, expanded }: { count: number; expanded: boolean }) {
   return (
     <span className="pointer-events-none absolute inset-0 flex items-center justify-center">
       <ExpandIcon
-        icon={over ? TriangleAlert : CircleAlert}
-        tone={over ? "warning" : "destructive"}
+        icon={over ? CircleAlert : TriangleAlert}
+        tone={over ? "destructive" : "warning"}
         expanded={expanded}
         className="pointer-events-auto"
         label={

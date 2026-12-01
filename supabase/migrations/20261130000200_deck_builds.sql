@@ -75,10 +75,11 @@ begin
   if uid is null then
     raise exception 'NOT_SIGNED_IN';
   end if;
-  -- Key share conflicts with set_deck_visibility's for update, so the owner going private waits for this copy (and
-  -- then finds it locked), or this waits and sees the deck private. Unlike for share it doesn't conflict with the
-  -- built_count update below, so two players copying at once can't deadlock.
-  select * into source from public.decks d where d.id = p_deck_id for key share;
+  -- No key update conflicts with set_deck_visibility's for update, so the owner going private waits for this copy
+  -- (and then finds it locked), or this waits and sees the deck private. It also conflicts with save_deck's update of
+  -- the row, so an owner's save can't land between the reads below (the copy gets one version of the deck). Two
+  -- players copying at once take turns rather than deadlock on the built_count update below.
+  select * into source from public.decks d where d.id = p_deck_id for no key update;
   if source.id is null or source.user_id = uid or not source.is_public then
     raise exception 'DECK_NOT_FOUND';
   end if;
