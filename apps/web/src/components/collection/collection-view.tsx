@@ -300,8 +300,7 @@ function CollectionBrowser({
         searchLabel={`Search ${whose} collection by card name or what it does`}
         value={filters}
         onChange={setFilters}
-        shown={shown}
-        total={items.length}
+        count={{ shown, total: items.length }}
         filtering={filtering}
         onClear={clearFilters}
         sort={sort}

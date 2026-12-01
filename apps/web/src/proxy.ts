@@ -22,7 +22,8 @@ export async function proxy(request: NextRequest) {
   // A deck page a signed-out visitor cannot see should be a real 404, not a 200 with an empty shell, so its id
   // cannot be probed. Only for signed-out visitors: the anon client cannot tell a private deck from a missing one,
   // and an owner has every right to their own hidden deck. A signed-in visitor falls through to the page, which
-  // renders the not-found body without leaking anything.
+  // renders the not-found body without leaking anything. The code is the third segment, so the deck's own pages
+  // (/assemble, /export) get the same answer.
   const code = request.nextUrl.pathname.split("/")[3];
 
   // The deckbuilder is its owner's alone. Signed out, sign in first: like /admin, a redirect from inside the page's

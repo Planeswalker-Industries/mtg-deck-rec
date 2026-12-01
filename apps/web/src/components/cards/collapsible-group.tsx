@@ -20,7 +20,7 @@ export function CollapsibleGroup({
   /** Unique on the page; the heading and the body take ids from it. */
   id: string;
   label: string;
-  count: ReactNode;
+  count?: ReactNode;
   open: boolean;
   onToggle: () => void;
   children: ReactNode;
@@ -37,7 +37,7 @@ export function CollapsibleGroup({
         >
           <ChevronDown aria-hidden className={cn("size-5 self-center transition-transform", !open && "-rotate-90")} />
           {label}
-          <span className="font-mono text-base font-normal text-muted-foreground">{count}</span>
+          {count !== undefined && <span className="font-mono text-base font-normal text-muted-foreground">{count}</span>}
         </button>
       </h2>
       {open && <div id={id}>{children}</div>}
