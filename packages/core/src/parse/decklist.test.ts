@@ -18,7 +18,7 @@ describe('parseDecklist: single lines', () => {
     ['1 Fire // Ice', 1, 'Fire // Ice'],
     ['1 Delver of Secrets // Insectile Aberration', 1, 'Delver of Secrets // Insectile Aberration'],
   ])('%s', (text, quantity, name) => {
-    expect(only(text)).toMatchObject({ quantity, name, section: 'main', flags: [] });
+    expect(only(text)).toMatchObject({ quantity, name, flags: [] });
   });
 
   it('reads set, collector number and finish', () => {
@@ -73,9 +73,26 @@ describe('parseDecklist: sections', () => {
     expect(lines.map((l) => l.section)).toEqual(['main', 'main', 'commander']);
   });
 
-  it('does not guess a commander when headers were used', () => {
+  it('makes the first card the commander when headers name none (no trailing-block guess)', () => {
     const { lines } = parseDecklist('Deck\n1 Sol Ring\n\n1 Cultivate');
-    expect(lines.every((l) => l.section === 'main')).toBe(true);
+    expect(lines.map((l) => l.section)).toEqual(['commander', 'main']);
+  });
+
+  it('makes the first card the commander when nothing names one (Archidekt/ManaBox text export)', () => {
+    const { lines } = parseDecklist(
+      '1 Captain America, Team Leader (MSC) 879 *F*\n1 Arcane Signet (MSC) 191 *F*\n5 Island (MSH) 279 *F*',
+    );
+    expect(lines.map((l) => l.section)).toEqual(['commander', 'main', 'main']);
+  });
+
+  it('skips sideboard lines when picking the first card as commander', () => {
+    const { lines } = parseDecklist('SB: 1 Counterspell\n1 Chulane, Teller of Tales\n1 Sol Ring');
+    expect(lines.map((l) => l.section)).toEqual(['sideboard', 'commander', 'main']);
+  });
+
+  it('keeps a named commander and does not also take the first card', () => {
+    const { lines } = parseDecklist('1 Sol Ring\n1 Cultivate\n\n1 Chulane, Teller of Tales');
+    expect(lines.filter((l) => l.section === 'commander').map((l) => l.name)).toEqual(['Chulane, Teller of Tales']);
   });
 
   it('records 1-based line numbers', () => {
