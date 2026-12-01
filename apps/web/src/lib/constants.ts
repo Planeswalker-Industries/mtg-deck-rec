@@ -180,3 +180,7 @@ export const RECS_RETRY_DELAYS_MS = [1000, 2000] as const;
 /** `?built=1` on the Assemble page, back from sign-in: the player asked to mark the deck built before signing in. */
 export const ASSEMBLE_BUILT_PARAM = "built";
 export const ASSEMBLE_BUILT_VALUE = "1";
+
+/** `?edit=1` on a saved deck's page, back from sign-in: a visitor pressed Edit on someone else's deck (it copies). */
+export const DECK_EDIT_PARAM = "edit";
+export const DECK_EDIT_VALUE = "1";

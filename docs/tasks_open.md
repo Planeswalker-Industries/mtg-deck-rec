@@ -19,7 +19,7 @@ Anyone viewing a saved deck can assemble it from a real box of cards: the whole 
 - [x] Found state and dimmed cards
 - [x] The Assemble page
 - [x] All found → Mark as built
-- [ ] Deck page buttons: Assemble, Upload collection pill, Edit for everyone
+- [x] Deck page buttons: Assemble, Upload collection pill, Edit for everyone
 - [ ] Deck page settings, lock, count, deleted note, Changelog link
 - [ ] My Decks shared tiles, delete wording, /privacy
 - [ ] Assemble tour
