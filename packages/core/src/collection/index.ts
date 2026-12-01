@@ -74,6 +74,15 @@ export function matchesColors(identity: ColorIdentity, filter: ColorFilter): boo
 }
 
 /**
+ * Whether a card's mana value passes the mana value pips: nothing picked shows every card, picks widen (any one).
+ * `top` is the last pip, which takes that mana value and above; fractional values (Little Girl) round down.
+ */
+export function matchesManaValue(manaValue: number, picked: ReadonlySet<number>, top: number): boolean {
+  if (picked.size === 0) return true;
+  return picked.has(Math.min(top, Math.max(0, Math.floor(manaValue))));
+}
+
+/**
  * Whether a card matches the search box: every word must appear in the card's name or in one of its tags, so
  * "draw instant" finds instants that draw. Case-insensitive; an empty query matches everything.
  */

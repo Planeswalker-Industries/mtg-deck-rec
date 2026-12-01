@@ -19,12 +19,14 @@ export type DeckView = "images" | "plates";
 
 /**
  * Where each page remembers its view in this browser, and what it shows first: a saved deck and a collection open on
- * images; a built deck opens on plates, since the player reads it as a list before going through it card by card.
+ * images; a built deck and the assemble checklist open on plates, since the player reads them as a list before going
+ * through them card by card.
  */
 const VIEW_SETTINGS = {
   deck: { key: "mtg-deck-rec:deck-view", fallback: "images" },
   build: { key: "mtg-deck-rec:build-view", fallback: "plates" },
   collection: { key: "mtg-deck-rec:collection-view", fallback: "images" },
+  assemble: { key: "mtg-deck-rec:assemble-view", fallback: "plates" },
 } as const satisfies Record<string, { key: string; fallback: DeckView }>;
 export type DeckViewPage = keyof typeof VIEW_SETTINGS;
 const VIEWS: { view: DeckView; label: string; icon: typeof LayoutGrid }[] = [
@@ -83,17 +85,22 @@ export function useDeckView(page: DeckViewPage = "deck"): [DeckView, (view: Deck
   return useViewChoice(page);
 }
 
-/** Where each page remembers its sort; both open sorted by mana value. */
+/**
+ * Where each page remembers its sort. Deck pages open sorted by mana value; a collection opens by name, as it always
+ * has, since it's browsed like a binder rather than read as a curve.
+ */
 const SORT_SETTINGS = {
   deck: { key: "mtg-deck-rec:deck-sort", fallback: DEFAULT_CARD_SORT },
   build: { key: "mtg-deck-rec:build-sort", fallback: DEFAULT_CARD_SORT },
+  assemble: { key: "mtg-deck-rec:assemble-sort", fallback: DEFAULT_CARD_SORT },
+  collection: { key: "mtg-deck-rec:collection-sort", fallback: "name" },
 } as const satisfies Record<string, { key: string; fallback: CardSort }>;
-type CardSortPage = keyof typeof SORT_SETTINGS;
+export type CardSortPage = keyof typeof SORT_SETTINGS;
 const SORT_LABELS: Record<CardSort, string> = { name: "Name", cost: "Cost", color: "Color", price: "Price" };
 
 const useSortChoice = rememberedChoice<CardSort, CardSortPage>(SORT_SETTINGS, CARD_SORTS);
 
-/** The sort in use on a page, remembered apart from the other page's. */
+/** The sort in use on a page, remembered apart from the other pages'. */
 export function useCardSort(page: CardSortPage): [CardSort, (sort: CardSort) => void] {
   return useSortChoice(page);
 }

@@ -29,6 +29,7 @@ import {
   resolveCollectionRowsAction,
 } from "@/app/deck/actions";
 import {
+  copyDeckAction,
   deleteDeckAction,
   duplicateDeckAction,
   openSavedDeckAction,
@@ -114,6 +115,7 @@ export const realActions: ActionsApi = {
   duplicateDeck: (input) => callAction(() => duplicateDeckAction(input)),
   setDeckVisibility: (input) => callAction(() => setDeckVisibilityAction(input)),
   setDeckBuilt: (input) => callAction(() => setDeckBuiltAction(input)),
+  copyDeck: (input) => callAction(() => copyDeckAction(input)),
   deleteDeck: (input) => callAction(() => deleteDeckAction(input)),
   exportDeck: notYet,
   castVote: (input) => callAction(() => castVoteAction(input)),

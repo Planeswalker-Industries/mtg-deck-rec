@@ -52,11 +52,12 @@ function measure(element: HTMLElement, radius: number): Frame {
   };
 }
 
-/** The screen as one rect, minus the hole: drawn even-odd, so the hole is empty and takes no taps. */
-function scrimPath({ hole, viewport }: Frame): string {
+/** The screen as one rect, minus the hole (none for a centred step): drawn even-odd, so the hole is empty and takes no taps. */
+function scrimPath({ hole, viewport }: Frame, centred: boolean): string {
   const { x, y, width: w, height: h } = hole;
   const r = Math.min(hole.radius, w / 2, h / 2);
   const screen = `M0 0H${viewport.width}V${viewport.height}H0Z`;
+  if (centred) return screen;
   const cut =
     `M${x + r} ${y}H${x + w - r}A${r} ${r} 0 0 1 ${x + w} ${y + r}V${y + h - r}A${r} ${r} 0 0 1 ${x + w - r} ${y + h}` +
     `H${x + r}A${r} ${r} 0 0 1 ${x} ${y + h - r}V${y + r}A${r} ${r} 0 0 1 ${x + r} ${y}Z`;
@@ -69,7 +70,8 @@ const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)"
  * Draws a tour's step: the page dimmed except for its element, a ring echoing out from it, the step's cue (a tap pulse
  * or a swipe arrow) and the bubble. The dimmed area takes taps and drops them; the lit element works as usual. Every
  * measure is the element's live rect, read each frame, so the hole follows scrolling, resizing and the page reflowing.
- * An element that leaves the page is looked for once more (or a stand-in); gone, the step is skipped.
+ * An element that leaves the page is looked for once more (or a stand-in); gone, the step is skipped. A centred step
+ * dims the whole screen and lights nothing, its bubble in the middle.
  */
 export function TourOverlay({
   step,
@@ -111,15 +113,18 @@ export function TourOverlay({
   // A new step: bring its element into view; none on the page, and the step is skipped.
   const stepElement = resolved.live?.element;
   const stepFound = resolved.step === step;
+  const centred = step.centred === true;
   useLayoutEffect(() => {
     if (!stepFound) return;
     if (!stepElement) {
       handlers.current.onNext();
       return;
     }
+    // A centred step's element is the page itself: the page stays where the player left it.
+    if (centred) return;
     const tall = stepElement.getBoundingClientRect().height > window.innerHeight * TALL_TARGET_SHARE;
     stepElement.scrollIntoView({ block: tall ? "start" : "center", behavior: reducedMotion() ? "auto" : "smooth" });
-  }, [step, stepFound, stepElement]);
+  }, [step, stepFound, stepElement, centred]);
 
   // Follow the element every frame; when it leaves, look once more (it may have been replaced), else skip the step.
   // The first measure runs before paint, so a new step's text never shows for a frame where the last step's bubble was.
@@ -190,24 +195,26 @@ export function TourOverlay({
   return createPortal(
     <div data-tour-overlay="">
       <svg aria-hidden className="pointer-events-none fixed inset-0 z-60 size-full">
-        <path d={scrimPath(frame)} fillRule="evenodd" className="pointer-events-auto fill-(--tour-scrim)" />
+        <path d={scrimPath(frame, centred)} fillRule="evenodd" className="pointer-events-auto fill-(--tour-scrim)" />
       </svg>
       {/* The lit area's brass ring, with its echo rippling out. */}
-      <span
-        aria-hidden
-        data-tour-ring=""
-        className="pointer-events-none fixed z-60 border-2 border-(--brass-light)"
-        style={{ left: hole.x, top: hole.y, width: hole.width, height: hole.height, borderRadius: hole.radius }}
-      >
+      {!centred && (
         <span
-          className="absolute -inset-0.5 animate-tour-echo outline-2 outline-(--brass-light) motion-reduce:animate-none motion-reduce:opacity-0"
-          style={{ borderRadius: hole.radius }}
-        />
-      </span>
-      {prompt === "tap" && <TapPulse rect={frame.rect} />}
-      {prompt === "swipe" && <SwipeArrow rect={frame.rect} direction={step.swipe ?? "horizontal"} />}
+          aria-hidden
+          data-tour-ring=""
+          className="pointer-events-none fixed z-60 border-2 border-(--brass-light)"
+          style={{ left: hole.x, top: hole.y, width: hole.width, height: hole.height, borderRadius: hole.radius }}
+        >
+          <span
+            className="absolute -inset-0.5 animate-tour-echo outline-2 outline-(--brass-light) motion-reduce:animate-none motion-reduce:opacity-0"
+            style={{ borderRadius: hole.radius }}
+          />
+        </span>
+      )}
+      {!centred && prompt === "tap" && <TapPulse rect={frame.rect} />}
+      {!centred && prompt === "swipe" && <SwipeArrow rect={frame.rect} direction={step.swipe ?? "horizontal"} />}
       <TourBubble
-        hole={hole}
+        hole={centred ? null : hole}
         viewport={frame.viewport}
         text={live.text}
         title={title}

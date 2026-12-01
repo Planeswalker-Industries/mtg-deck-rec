@@ -387,15 +387,21 @@ test("a saved deck page offers its missing cards to buy", async ({ page, request
   await expect(missing).toBeVisible({ timeout: 30_000 });
   await expect(missing.getByText(/^\d+ cards? missing from your collection\.$/)).toBeVisible();
   await expect(missing.getByRole("link", { name: /^\$[\d,.]+ on TCGplayer$/ })).toHaveAttribute("rel", /sponsored/);
+  // Assemble partners Buy; the owner has a collection, so the header offers no upload.
+  await expect(missing.getByRole("link", { name: "Assemble", exact: true })).toHaveAttribute("href", /\/assemble$/);
+  await expect(page.getByRole("link", { name: "Upload collection" })).toHaveCount(0);
   await missing.getByRole("button", { name: /^Show the \d+ cards?$/ }).click();
   await expect(missing.getByText("Sol Ring", { exact: true })).toBeHidden();
 
-  // A stranger with no collection is offered the whole deck.
+  // A stranger with no collection is offered the whole deck, the upload as the header's pill, and Edit through sign-in.
   const stranger = await browser.newContext();
   const strangerPage = await stranger.newPage();
   await strangerPage.goto(url);
   const whole = strangerPage.getByRole("region", { name: "Build this Deck!" });
   await expect(whole).toBeVisible({ timeout: 30_000 });
+  await expect(whole.getByRole("link", { name: "Assemble", exact: true })).toBeVisible();
+  await expect(strangerPage.getByRole("link", { name: "Upload collection" })).toHaveAttribute("href", /collection\/import/);
+  await expect(strangerPage.getByRole("link", { name: "Edit", exact: true })).toHaveAttribute("href", /sign-in\?next=.*edit%3D1/);
   await whole.getByRole("button", { name: /^Show the \d+ cards?$/ }).click();
   await expect(whole.getByText("Sol Ring", { exact: true })).toBeVisible();
   await stranger.close();

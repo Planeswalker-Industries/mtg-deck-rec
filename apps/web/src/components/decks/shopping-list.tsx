@@ -109,7 +109,7 @@ export function ShoppingList({
   folded = false,
   summary,
   buyLabel,
-  extraAction,
+  partnerAction,
   onBuy,
   saved,
   buy = true,
@@ -129,8 +129,11 @@ export function ShoppingList({
   summary?: (count: number) => string;
   /** Folded: the Buy button's words, from the total (else "Buy on TCGplayer"). */
   buyLabel?: (totalUsd: number) => string;
-  /** Folded: a second action before Buy (the saved deck page's collection upload). */
-  extraAction?: ReactNode;
+  /**
+   * Folded: the partner action beside Buy (the saved deck page's Assemble), drawn by the caller. `alone` while there
+   * is nothing to buy: it is then the sheet's only action and takes the seal.
+   */
+  partnerAction?: (alone: boolean) => ReactNode;
   /** Called as a cart opens: Finish saves the deck to My Decks for a signed-in player, as every Buy does. */
   onBuy?: () => void;
   /** What became of that save. */
@@ -278,7 +281,8 @@ export function ShoppingList({
     );
 
   const buyText = buyLabel ? buyLabel(list.totalUsd) : "Buy on TCGplayer";
-  const showBuy = (folded && extraAction) || (buy && carts.length > 0 && list.count > 0);
+  const partner = folded ? partnerAction : undefined;
+  const showBuy = partner || (buy && carts.length > 0 && list.count > 0);
   // With no Buy and no note (Finish, everything priced) there is nothing to keep in view: no empty sticky band.
   const actions = (showBuy || list.unpriced > 0 || (folded && buyLabel && list.asOf)) && (
     // In Finish's aside (a scroll box from xl) Buy stays in view at its top while the lines scroll under it.
@@ -289,8 +293,8 @@ export function ShoppingList({
       */}
       {showBuy ? (
         <div className="flex flex-wrap items-start gap-2">
-          {folded && extraAction}
           {buy && list.count > 0 && <BuyButtons carts={carts} onBuy={onBuy} saved={saved} seal={folded} label={buyText} />}
+          {partner?.(false)}
         </div>
       ) : null}
 
@@ -317,7 +321,8 @@ export function ShoppingList({
                 : `${list.count} ${cardsWord}, about ${formatUsd(list.totalUsd)}${asOf}`}
           </p>
         </div>
-        {/* Nothing to buy: no Buy button at all, so nothing reads as broken. */}
+        {/* Nothing to buy: no Buy button at all, so nothing reads as broken; the partner action takes the seal. */}
+        {list.count === 0 && partnerAction && <div className="flex flex-wrap items-start gap-2">{partnerAction(true)}</div>}
         {list.count > 0 && (
           <>
             {actions}

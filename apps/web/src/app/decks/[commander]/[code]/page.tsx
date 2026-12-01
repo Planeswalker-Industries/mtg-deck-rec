@@ -4,7 +4,10 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { decklistText } from "@mtg/core/parse";
 import { cn } from "cn";
+import { BuiltCopyToast } from "@/components/decks/built-copy-toast";
+import { CopyDeckButton, OwnerEditResume } from "@/components/decks/copy-deck-button";
 import { DeckCards } from "@/components/decks/deck-cards";
+import { UploadCollectionPill } from "@/components/decks/upload-collection-pill";
 import { DeckExport } from "@/components/decks/deck-export";
 import { DeckBuilt } from "@/components/decks/deck-built";
 import { DeckVisibility } from "@/components/decks/deck-visibility";
@@ -19,7 +22,7 @@ import { createPublicClient } from "@/lib/server/supabase";
 import { deckShareText } from "@/lib/deck-share";
 import { shareMetadata } from "@/lib/share-metadata";
 import { displayName } from "@/lib/cards";
-import { TEXT_LINK } from "@/lib/constants";
+import { DECK_BUILT_COPY_PARAM, DECK_BUILT_COPY_VALUE, DECK_EDIT_PARAM, DECK_EDIT_VALUE, TEXT_LINK } from "@/lib/constants";
 import { feedbackHref } from "@/lib/feedback";
 
 const WUBRG = "WUBRG";
@@ -48,7 +51,7 @@ export async function generateMetadata({ params }: PageProps<"/decks/[commander]
   };
 }
 
-export default function DeckPage({ params }: PageProps<"/decks/[commander]/[code]">) {
+export default function DeckPage({ params, searchParams }: PageProps<"/decks/[commander]/[code]">) {
   return (
     <Suspense
       fallback={
@@ -57,13 +60,13 @@ export default function DeckPage({ params }: PageProps<"/decks/[commander]/[code
         </p>
       }
     >
-      <DeckDetails params={params} />
+      <DeckDetails params={params} searchParams={searchParams} />
     </Suspense>
   );
 }
 
-async function DeckDetails({ params }: Pick<PageProps<"/decks/[commander]/[code]">, "params">) {
-  const { code } = await params;
+async function DeckDetails({ params, searchParams }: PageProps<"/decks/[commander]/[code]">) {
+  const [{ code }, query] = await Promise.all([params, searchParams]);
   const user = await getCurrentUser();
   const deck = await loadDeckPage(await createAuthClient(), code, user?.id ?? null);
   if (!deck) notFound();
@@ -77,6 +80,8 @@ async function DeckDetails({ params }: Pick<PageProps<"/decks/[commander]/[code]
   const lead = deck.commanders[0];
   const art = lead?.images?.front.artCrop;
   const artist = lead ? deck.artists[lead.id] : null;
+  const deckPath = `/decks/${deck.commanderSlug}/${deck.code}`;
+  const { builtCount } = deck.build;
 
   return (
     <article className="flex flex-col gap-5 md:gap-8">
@@ -99,19 +104,31 @@ async function DeckDetails({ params }: Pick<PageProps<"/decks/[commander]/[code]
             </p>
           </div>
 
-          {deck.isOwner && (
-            <div className="flex flex-wrap gap-2">
-              <Link href={`/decks/${deck.commanderSlug}/${deck.code}/edit` as Route} className={cn(buttonVariants({ size: "sm" }), "lit")}>
-                Edit
-              </Link>
-              <Link
-                href={{ pathname: "/deck", query: { deck: deck.code } }}
-                className={cn(buttonVariants({ size: "sm", variant: "outline" }), "bg-background/70")}
-              >
-                Upgrade
-              </Link>
-            </div>
-          )}
+          {/* Edit for everyone (anyone else's copies the deck); Upgrade is the owner's. The pill sits bottom right. */}
+          <div className="flex flex-wrap items-center gap-2">
+            {deck.isOwner ? (
+              <>
+                <Link href={`${deckPath}/edit` as Route} className={cn(buttonVariants({ size: "sm" }), "lit")}>
+                  Edit
+                </Link>
+                <Link
+                  href={{ pathname: "/deck", query: { deck: deck.code } }}
+                  className={cn(buttonVariants({ size: "sm", variant: "outline" }), "bg-background/70")}
+                >
+                  Upgrade
+                </Link>
+                {query[DECK_EDIT_PARAM] === DECK_EDIT_VALUE && <OwnerEditResume deckId={deck.id} deckPath={deckPath} />}
+              </>
+            ) : (
+              <CopyDeckButton
+                deckId={deck.id}
+                deckPath={deckPath}
+                signedIn={user !== null}
+                resumeEdit={query[DECK_EDIT_PARAM] === DECK_EDIT_VALUE}
+              />
+            )}
+            <UploadCollectionPill className="ml-auto" />
+          </div>
         </header>
       </ArtPortraitHeader>
 
@@ -119,6 +136,7 @@ async function DeckDetails({ params }: Pick<PageProps<"/decks/[commander]/[code]
       <SavedDeckShopping
         deckId={deck.id}
         isOwner={deck.isOwner}
+        assembleHref={`${deckPath}/assemble` as Route}
         commanders={deck.commanders}
         cards={deck.groups.flatMap((g) => g.cards.map(({ card, quantity }) => ({ card, quantity })))}
       />
@@ -127,18 +145,43 @@ async function DeckDetails({ params }: Pick<PageProps<"/decks/[commander]/[code]
         deckId={deck.id}
         name={deck.name}
         isOwner={deck.isOwner}
-        // A stranger sees the comparison only while there is one; the owner also sees that a restored deck matches.
-        original={deck.original && (deck.isOwner || deck.original.out.length + deck.original.in.length > 0) ? deck.original : null}
+        // A stranger sees the comparison only while there is one, or when it names the deck this was copied from (or
+        // that it was deleted); the owner also sees that a restored deck matches.
+        original={
+          deck.original &&
+          (deck.isOwner ||
+            deck.build.copiedFrom !== null ||
+            deck.build.clonedFromDeleted ||
+            deck.original.out.length + deck.original.in.length > 0)
+            ? deck.original
+            : null
+        }
+        copiedFrom={deck.build.copiedFrom}
+        clonedFromDeleted={deck.build.clonedFromDeleted}
         groups={deck.groups}
         exportActions={
-          <DeckExport text={decklistText(deckExportEntries(deck))} commanderSlug={deck.commanderSlug} code={deck.code} iconOnly />
+          <DeckExport
+            key="export"
+            text={decklistText(deckExportEntries(deck))}
+            commanderSlug={deck.commanderSlug}
+            code={deck.code}
+            iconOnly
+          />
         }
         settings={
-          deck.isOwner && (
+          deck.isOwner ? (
             <>
-              <DeckVisibility deckId={deck.id} isPublic={deck.isPublic} />
-              <DeckBuilt deckId={deck.id} isBuilt={deck.isBuilt} />
+              <DeckVisibility key="public" deckId={deck.id} isPublic={deck.isPublic} lock={deck.build.publicLocked ? "owner" : undefined} />
+              <DeckBuilt key="built" deckId={deck.id} isBuilt={deck.isBuilt} />
+              {builtCount > 0 && (
+                <span key="built-count" className="text-sm text-muted-foreground lining-nums">
+                  Built <span className="font-mono">{builtCount}</span> {builtCount === 1 ? "time" : "times"}
+                </span>
+              )}
             </>
+          ) : (
+            // Signed in: Public is the owner's, shown locked. Building it is Assemble's BUILT!, which makes a copy.
+            user !== null && <DeckVisibility key="public" deckId={deck.id} isPublic={deck.isPublic} lock="other" />
           )
         }
       />
@@ -146,12 +189,15 @@ async function DeckDetails({ params }: Pick<PageProps<"/decks/[commander]/[code]
       {!deck.isOwner && (
         <p className="sheet px-4 py-3 text-sm text-muted-foreground sm:px-6">
           This deck was shared by someone using Spell Chasm.{" "}
-          <Link href={feedbackHref(`/decks/${deck.commanderSlug}/${deck.code}`)} className={TEXT_LINK}>
+          <Link href={feedbackHref(deckPath)} className={TEXT_LINK}>
             Report it
           </Link>{" "}
           if the name or contents are abusive.
         </p>
       )}
+
+      {/* Assemble's BUILT! opens the new copy with ?built=copy: only its new owner hears about it. */}
+      {deck.isOwner && <BuiltCopyToast show={query[DECK_BUILT_COPY_PARAM] === DECK_BUILT_COPY_VALUE} deckPath={deckPath} />}
     </article>
   );
 }

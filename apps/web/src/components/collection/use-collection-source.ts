@@ -53,6 +53,19 @@ async function loadSource(): Promise<CollectionSource> {
   return { kind: "none", signedIn };
 }
 
+/** The load in flight, which a view mounting meanwhile shares (the saved deck page reads the source twice). */
+let inFlight: Promise<CollectionSource> | null = null;
+
+/** A fresh load, or with `share` the one already in flight. Server actions run one at a time, so a second costs a turn. */
+function startLoad(share: boolean): Promise<CollectionSource> {
+  if (share && inFlight) return inFlight;
+  const load = loadSource().finally(() => {
+    if (inFlight === load) inFlight = null;
+  });
+  inFlight = load;
+  return load;
+}
+
 /** The visitor's collection, loaded on mount and again whenever it changes elsewhere on the page. */
 export function useCollectionSource() {
   const [source, setSource] = useState<CollectionSource>({ kind: "loading" });
@@ -60,22 +73,24 @@ export function useCollectionSource() {
   const mounted = useRef(true);
   const generation = useRef(0);
 
-  /** Re-read the owner of inventory without temporarily changing the collection used by recommendations. */
-  const refresh = useCallback(async () => {
+  const load = useCallback(async (share: boolean) => {
     if (!mounted.current) return;
     const id = ++generation.current;
     setRefreshing(true);
     try {
-      const next = await loadSource();
+      const next = await startLoad(share);
       if (mounted.current && id === generation.current) setSource(next);
     } finally {
       if (mounted.current && id === generation.current) setRefreshing(false);
     }
   }, []);
 
+  /** Re-read the owner of inventory without temporarily changing the collection used by recommendations. */
+  const refresh = useCallback(() => load(false), [load]);
+
   useEffect(() => {
     mounted.current = true;
-    void refresh();
+    void load(true);
     const onChange = () => { void refresh(); };
     window.addEventListener(CHANGED_EVENT, onChange);
     return () => {
@@ -84,7 +99,7 @@ export function useCollectionSource() {
       // A page hidden behind another route reads the collection again when it shows; until then it may be stale.
       setRefreshing(true);
     };
-  }, [refresh]);
+  }, [load, refresh]);
 
   return { source, setSource, refresh, refreshing };
 }

@@ -20,6 +20,8 @@ export function DeckCards({
   name,
   isOwner,
   original,
+  copiedFrom,
+  clonedFromDeleted,
   groups,
   exportActions,
   settings,
@@ -29,10 +31,14 @@ export function DeckCards({
   isOwner: boolean;
   /** Null when the comparison isn't shown. */
   original: DeckPageData["original"];
+  /** The deck this one was copied from, linked in the Changelog. */
+  copiedFrom: DeckPageData["build"]["copiedFrom"];
+  /** A copy of another player's deck that has since been deleted, noted in the Changelog. */
+  clonedFromDeleted: boolean;
   groups: DeckPageData["groups"];
   /** Copy and Download, icon only. */
   exportActions: ReactNode;
-  /** The owner's switches (Public, Built); nothing for anyone else. */
+  /** The deck switches: the owner's Public and Built; a signed-in non-owner's locked Public; nothing signed out. */
   settings?: ReactNode;
 }) {
   const [view, setView] = useDeckView();
@@ -91,7 +97,18 @@ export function DeckCards({
         ))
       )}
 
-      {original && <DeckOriginal deckId={deckId} name={name} isOwner={isOwner} original={original} view={view} sort={sort} />}
+      {original && (
+        <DeckOriginal
+          deckId={deckId}
+          name={name}
+          isOwner={isOwner}
+          original={original}
+          view={view}
+          sort={sort}
+          copiedFrom={copiedFrom}
+          clonedFromDeleted={clonedFromDeleted}
+        />
+      )}
     </>
   );
 }
