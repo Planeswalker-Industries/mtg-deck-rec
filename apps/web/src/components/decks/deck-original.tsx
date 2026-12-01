@@ -1,6 +1,8 @@
 "use client";
 
 import { useId, useMemo, useState } from "react";
+import type { Route } from "next";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ChevronDown } from "lucide-react";
 import type { DeckId, DeckInput } from "@mtg/core/contract";
@@ -12,7 +14,8 @@ import type { DeckView } from "@/components/decks/deck-view";
 import { Button } from "@/components/ui/button";
 import { getApis } from "@/lib/api/client";
 import { formatAsOf } from "@/lib/format";
-import type { DeckOriginal as DeckOriginalData } from "@/lib/server/deck-page";
+import { TEXT_LINK } from "@/lib/constants";
+import type { DeckBuildInfo, DeckOriginal as DeckOriginalData } from "@/lib/server/deck-page";
 import { ErrorText } from "@/components/ui/error-text";
 
 /**
@@ -21,6 +24,7 @@ import { ErrorText } from "@/components/ui/error-text";
  * Restoring writes the original's cards over the deck through the same save every edit uses; the original itself
  * stays, so a restored deck can be run through the tool again and the comparison starts from the same place.
  * The heading folds the cards away. The out-and-in count is read out only; a deck that matches its original says so.
+ * A copy of another deck links that deck under the heading while the viewer can still see it.
  */
 export function DeckOriginal({
   deckId,
@@ -29,6 +33,7 @@ export function DeckOriginal({
   original,
   view,
   sort,
+  copiedFrom,
 }: {
   deckId: DeckId;
   name: string;
@@ -37,6 +42,7 @@ export function DeckOriginal({
   view: DeckView;
   /** The page's sort, applied to Out and In alike. */
   sort: CardSort;
+  copiedFrom: DeckBuildInfo["copiedFrom"];
 }) {
   const router = useRouter();
   const bodyId = useId();
@@ -94,6 +100,14 @@ export function DeckOriginal({
             Changelog
           </button>
         </h2>
+        {copiedFrom && (
+          <p className="mt-1 text-sm">
+            Copied from{" "}
+            <Link href={`/decks/${copiedFrom.slug}/${copiedFrom.code}` as Route} className={TEXT_LINK}>
+              {copiedFrom.name}
+            </Link>
+          </p>
+        )}
         <p className={unchanged ? "mt-1 text-sm text-muted-foreground" : "sr-only"}>
           {unchanged
             ? `This deck matches the list it started from on ${formatAsOf(original.savedAt)}.`

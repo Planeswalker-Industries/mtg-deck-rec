@@ -80,6 +80,7 @@ async function DeckDetails({ params, searchParams }: PageProps<"/decks/[commande
   const art = lead?.images?.front.artCrop;
   const artist = lead ? deck.artists[lead.id] : null;
   const deckPath = `/decks/${deck.commanderSlug}/${deck.code}`;
+  const { builtCount } = deck.build;
 
   return (
     <article className="flex flex-col gap-5 md:gap-8">
@@ -129,6 +130,15 @@ async function DeckDetails({ params, searchParams }: PageProps<"/decks/[commande
         </header>
       </ArtPortraitHeader>
 
+      {/* Only a player who marked it built still sees a deck its owner deleted. */}
+      {deck.build.deleted && (
+        <div className="sheet flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 sm:px-6">
+          <p className="text-sm">Its owner removed this deck. Make a copy to keep your own version.</p>
+          {/* The header's Edit takes the sign-in return; this one only copies. */}
+          <CopyDeckButton deckId={deck.id} deckPath={deckPath} signedIn={user !== null} resumeEdit={false} />
+        </div>
+      )}
+
       {/* Buying sits in the first viewport (owner, 2026-11-16): the lines fold away under it. */}
       <SavedDeckShopping
         deckId={deck.id}
@@ -142,18 +152,38 @@ async function DeckDetails({ params, searchParams }: PageProps<"/decks/[commande
         deckId={deck.id}
         name={deck.name}
         isOwner={deck.isOwner}
-        // A stranger sees the comparison only while there is one; the owner also sees that a restored deck matches.
-        original={deck.original && (deck.isOwner || deck.original.out.length + deck.original.in.length > 0) ? deck.original : null}
+        // A stranger sees the comparison only while there is one, or when it names the deck this was copied from; the
+        // owner also sees that a restored deck matches.
+        original={
+          deck.original &&
+          (deck.isOwner || deck.build.copiedFrom !== null || deck.original.out.length + deck.original.in.length > 0)
+            ? deck.original
+            : null
+        }
+        copiedFrom={deck.build.copiedFrom}
         groups={deck.groups}
         exportActions={
           <DeckExport text={decklistText(deckExportEntries(deck))} commanderSlug={deck.commanderSlug} code={deck.code} iconOnly />
         }
         settings={
-          deck.isOwner && (
+          deck.isOwner ? (
             <>
-              <DeckVisibility deckId={deck.id} isPublic={deck.isPublic} />
-              <DeckBuilt deckId={deck.id} isBuilt={deck.isBuilt} />
+              <DeckVisibility deckId={deck.id} isPublic={deck.isPublic} lock={deck.build.publicLocked ? "owner" : undefined} />
+              <DeckBuilt deckId={deck.id} isBuilt={deck.isBuilt} isOwner />
+              {builtCount > 0 && (
+                <span className="text-sm text-muted-foreground lining-nums">
+                  Built <span className="font-mono">{builtCount}</span> {builtCount === 1 ? "time" : "times"}
+                </span>
+              )}
             </>
+          ) : (
+            // Signed in: the player's own Built mark; Public is the owner's, shown locked.
+            user !== null && (
+              <>
+                <DeckVisibility deckId={deck.id} isPublic={deck.isPublic} lock="other" />
+                <DeckBuilt deckId={deck.id} isBuilt={deck.build.viewerBuilt} isOwner={false} />
+              </>
+            )
           )
         }
       />
