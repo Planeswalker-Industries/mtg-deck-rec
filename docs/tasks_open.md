@@ -21,7 +21,7 @@ Anyone viewing a saved deck can assemble it from a real box of cards: the whole 
 - [x] All found → Mark as built
 - [x] Deck page buttons: Assemble, Upload collection pill, Edit for everyone
 - [x] Deck page settings, lock, count, deleted note, Changelog link
-- [ ] My Decks shared tiles, delete wording, /privacy
+- [x] My Decks shared tiles, delete wording, /privacy
 - [ ] Assemble tour
 - [ ] Sprint end
 

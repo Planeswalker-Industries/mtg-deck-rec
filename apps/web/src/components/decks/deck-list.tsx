@@ -171,9 +171,14 @@ export function DeckList({ decks }: { decks: SavedDeckSummary[] }) {
                 onDeactivate={() => setActive((current) => (current === deck.id ? null : current))}
                 onDuplicate={() => run(() => getApis().actions.duplicateDeck({ deckId: deck.id }))}
                 onDelete={() => {
-                  // Deleting is not undoable and the deck may already be shared, so confirm first.
-                  if (!window.confirm(`Delete “${deck.name}”? This can't be undone.`)) return;
+                  // Deleting only hides the deck, but the player can't bring it back, so confirm first.
+                  if (!window.confirm(`Delete “${deck.name}”? It's removed from your decks.`)) return;
                   run(() => getApis().actions.deleteDeck({ deckId: deck.id }));
+                }}
+                onRemove={() => {
+                  // Once its owner deleted it, dropping the mark is the player's last way back to it, so confirm first.
+                  if (!window.confirm(`Remove “${deck.name}” from your decks?`)) return;
+                  run(() => getApis().actions.setDeckBuilt({ deckId: deck.id, isBuilt: false }));
                 }}
               />
             );

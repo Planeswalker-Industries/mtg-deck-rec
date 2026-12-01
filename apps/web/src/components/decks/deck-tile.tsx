@@ -4,11 +4,25 @@ import { useRef } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import type { Route } from "next";
-import { BookOpen, CircleAlert, Copy, Ellipsis, Lock, SquarePen, Trash2, TriangleAlert, WandSparkles, type LucideIcon } from "lucide-react";
+import {
+  BookOpen,
+  CircleAlert,
+  CircleMinus,
+  Copy,
+  Ellipsis,
+  Hammer,
+  Lock,
+  SquarePen,
+  Trash2,
+  TriangleAlert,
+  WandSparkles,
+  type LucideIcon,
+} from "lucide-react";
 import { COMMANDER_DECK_SIZE } from "@mtg/core/commander";
 import type { SavedDeckSummary } from "@mtg/core/contract";
 import { cn } from "cn";
 import { COLOR_NAMES, ColorIdentity } from "@/components/deck/color-identity";
+import { ExpandIcon } from "@/components/ui/expand-icon";
 import { displayName } from "@/lib/cards";
 
 /** The deck stack photo (public/decks/deck-stack.webp, resized from the owner's deck_preview.png) at its pixel size. */
@@ -84,6 +98,8 @@ const MENU_ITEM_FOCUS = "focus-visible:outline-2 focus-visible:outline-offset-2 
  */
 const STACK_SHADOW = "drop-shadow-[0_3px_3px_rgb(19_17_17/0.35)] drop-shadow-[0_14px_14px_rgb(19_17_17/0.3)]";
 const STACK_SHADOW_LIFTED = "drop-shadow-[0_5px_5px_rgb(19_17_17/0.35)] drop-shadow-[0_24px_22px_rgb(19_17_17/0.35)]";
+/** A deck that isn't at 100 cards sits in shadow, so its alert icon is what the eye lands on. */
+const OFF_COUNT_DIM = "brightness-40";
 /** The commander leaning on the stack casts its own shadow back onto it, to the left and down. */
 const LEAN_SHADOW = "shadow-[-6px_6px_12px_rgb(19_17_17/0.45)]";
 
@@ -131,6 +147,7 @@ export function DeckTile({
   onDeactivate,
   onDuplicate,
   onDelete,
+  onRemove,
 }: {
   deck: SavedDeckSummary;
   active: boolean;
@@ -140,6 +157,8 @@ export function DeckTile({
   onDeactivate: () => void;
   onDuplicate: () => void;
   onDelete: () => void;
+  /** A shared deck only: drops the player's Built mark, which takes it off their list. */
+  onRemove: () => void;
 }) {
   const href = deckHref(deck);
   const commander = deck.commanderKey.commanders[0];
@@ -148,19 +167,31 @@ export function DeckTile({
   const pointerRef = useRef<string>("");
   const ids = { description: `deck-tile-${deck.id}`, sheet: `deck-sheet-${deck.id}`, popover: `deck-popover-${deck.id}` };
 
-  const items: MenuItem[] = [
-    {
-      key: "upgrade",
-      label: "Upgrade",
-      aria: `Upgrade ${deck.name} in the deck tool`,
-      icon: WandSparkles,
-      href: `/deck?deck=${deck.code}` as Route,
-    },
-    { key: "open", label: "Open", aria: `Open ${deck.name}`, icon: BookOpen, href },
-    { key: "edit", label: "Edit", aria: `Edit ${deck.name}`, icon: SquarePen, href: `${href}/edit` as Route },
-    { key: "copy", label: "Copy", aria: `Copy ${deck.name}`, icon: Copy, onClick: onDuplicate },
-    { key: "delete", label: "Delete", aria: `Delete ${deck.name}`, icon: Trash2, onClick: onDelete, destructive: true },
-  ];
+  // Another player's deck the player marked built: theirs to open, not to rename, copy or delete here.
+  const items: MenuItem[] = deck.shared
+    ? [
+        {
+          key: "remove",
+          label: "Remove",
+          aria: `Remove ${deck.name} from your decks`,
+          icon: CircleMinus,
+          onClick: onRemove,
+          destructive: true,
+        },
+      ]
+    : [
+        {
+          key: "upgrade",
+          label: "Upgrade",
+          aria: `Upgrade ${deck.name} in the deck tool`,
+          icon: WandSparkles,
+          href: `/deck?deck=${deck.code}` as Route,
+        },
+        { key: "open", label: "Open", aria: `Open ${deck.name}`, icon: BookOpen, href },
+        { key: "edit", label: "Edit", aria: `Edit ${deck.name}`, icon: SquarePen, href: `${href}/edit` as Route },
+        { key: "copy", label: "Copy", aria: `Copy ${deck.name}`, icon: Copy, onClick: onDuplicate },
+        { key: "delete", label: "Delete", aria: `Delete ${deck.name}`, icon: Trash2, onClick: onDelete, destructive: true },
+      ];
 
   return (
     <li
@@ -211,8 +242,13 @@ export function DeckTile({
           <span className="relative mx-auto block w-full max-w-56">
             <DeckStack
               cardSrc={commander?.images?.front.normal ?? CARD_BACK_SRC}
-              className={cn("transition-[filter] duration-200", active && STACK_SHADOW_LIFTED)}
+              className={cn(
+                "transition-[filter] duration-200",
+                active && STACK_SHADOW_LIFTED,
+                deck.cardCount !== COMMANDER_DECK_SIZE && OFF_COUNT_DIM,
+              )}
             />
+            <CountAlert count={deck.cardCount} expanded={active} />
             {!deck.isPublic && (
               // The photo's top left corner is empty table, so the badge covers no card.
               <span
@@ -231,9 +267,14 @@ export function DeckTile({
               {deck.name}
             </span>
             <ColorIdentity identity={identityOf(deck)} size="lg" />
-            <span aria-hidden className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
-              <span suppressHydrationWarning>{updatedAgo(deck.updatedAt, now)}</span>
-              <CountChip count={deck.cardCount} />
+            {deck.shared && (
+              <span aria-hidden className="inline-flex items-center gap-1 text-sm font-semibold">
+                <Hammer className="size-4" />
+                Built · shared deck
+              </span>
+            )}
+            <span aria-hidden suppressHydrationWarning className="text-sm text-muted-foreground">
+              {updatedAgo(deck.updatedAt, now)}
             </span>
           </span>
         </Link>
@@ -328,22 +369,30 @@ function MenuEntry({ item, className }: { item: MenuItem; className: string }) {
   );
 }
 
-/** A deck short of 100 cards (amber) or over it (red): the count against 100. At 100 there's nothing to say. */
-function CountChip({ count }: { count: number }) {
+/**
+ * A deck short of 100 cards (red) or over it (amber): its icon over the dimmed stack, opening to the count against 100
+ * on hover or while the tile is selected. At 100 there's nothing to say.
+ */
+function CountAlert({ count, expanded }: { count: number; expanded: boolean }) {
   if (count === COMMANDER_DECK_SIZE) return null;
   const over = count > COMMANDER_DECK_SIZE;
-  const Icon = over ? CircleAlert : TriangleAlert;
   return (
-    <span
-      className={cn(
-        "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-sm",
-        over ? "border-destructive/40 bg-destructive/10 text-destructive" : "border-warning/40 bg-warning/10 text-warning",
-      )}
-    >
-      <Icon aria-hidden className="size-3.5" />
-      <span className="font-mono">
-        {count} / {COMMANDER_DECK_SIZE}
-      </span>
+    <span className="pointer-events-none absolute inset-0 flex items-center justify-center">
+      <ExpandIcon
+        icon={over ? TriangleAlert : CircleAlert}
+        tone={over ? "warning" : "destructive"}
+        expanded={expanded}
+        className="pointer-events-auto"
+        label={
+          <>
+            <span className="font-mono">
+              {count} / {COMMANDER_DECK_SIZE}
+            </span>
+            {/* A margin, so the word sits clear of the mono numbers. */}
+            <span className="ml-1">cards</span>
+          </>
+        }
+      />
     </span>
   );
 }
@@ -356,6 +405,7 @@ function describe(deck: SavedDeckSummary): string {
     [...(identityOf(deck) || "C")].map((c) => COLOR_NAMES[c] ?? c).join(", "),
   ];
   if (deck.cardCount !== COMMANDER_DECK_SIZE) parts.push(`${deck.cardCount} of ${COMMANDER_DECK_SIZE} cards`);
+  if (deck.shared) parts.push("Built, shared deck");
   if (!deck.isPublic) parts.push("Private");
   return `${parts.join(". ")}.`;
 }
