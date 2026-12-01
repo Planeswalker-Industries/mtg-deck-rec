@@ -36,7 +36,8 @@ export interface ParseDecklistResult {
 
 /**
  * Parses pasted decklist text from Arena, MTGO, Moxfield, Archidekt and hand-written lists into lines.
- * Name resolution happens later, against the card catalog.
+ * Name resolution happens later, against the card catalog. A list that names no commander (no header, no trailing
+ * block) gets its first main-deck card as the commander: headerless exports lead with it.
  */
 export function parseDecklist(text: string): ParseDecklistResult {
   const rawLines = text.replace(/^﻿/, '').split(/\r?\n/);
@@ -103,6 +104,12 @@ export function parseDecklist(text: string): ParseDecklistResult {
   const last = filledBlocks.at(-1);
   if (!usedHeaders && filledBlocks.length >= 2 && last && last.length <= 2 && last.every((l) => l.quantity === 1)) {
     for (const line of last) line.section = 'commander';
+  }
+
+  // Still no commander: the first card is it (owner rule, 2026-12-01).
+  if (!lines.some((l) => l.section === 'commander')) {
+    const first = lines.find((l) => l.section === 'main');
+    if (first) first.section = 'commander';
   }
 
   return { lines, usedHeaders };
