@@ -9,7 +9,8 @@ import { finishRun, heartbeat, startRun, type SyncMetrics } from '../lib/sync-ru
  * The collator (T054): every raw source → corpus, with one set of rules.
  *
  * - Decks (Archidekt, Moxfield and TopDeck raw, players' saved decks) → corpus.decks, when they pass the corpus rule
- *   (`checkCorpusDeck`), with the bracket their source gives them. Cards are looked up in SQL; the rule runs here.
+ *   (`checkCorpusDeck`), with the bracket their author or player declared (never scored; it checks the estimator).
+ *   Cards are looked up in SQL; the rule runs here.
  * - EDHREC's raw pages → corpus.edhrec_commanders and corpus.edhrec_commander_cards.
  * - Commander Spellbook's raw combos → corpus.spellbook_combos.
  *
@@ -37,8 +38,6 @@ const HEARTBEAT_EVERY = 5000; // decks between heartbeats
 const MIN_REMOVALS_GATED = 25;
 /** The gate's share when app_config.corpus doesn't set collateMaxRemovedShare. */
 const DEFAULT_MAX_REMOVED_SHARE = 0.1;
-/** TopDeck's decks come from competitive EDH tournaments: the top bracket, whatever the list declares. */
-const TOPDECK_BRACKET = 5;
 /** EDHREC and Spellbook fetch runs, as sync_runs names their jobs. */
 const FETCH_JOB = { edhrec: 'edhrec_pages', spellbook: 'spellbook_combos' } as const;
 
@@ -85,7 +84,7 @@ interface DeckFacts {
   unresolved_cards: number;
   cards_identity: number;
   /** The bracket the deck declares: an author's on Archidekt or Moxfield, a player's on a saved deck. */
-  bracket: number | null;
+  declared_bracket: number | null;
 }
 
 interface StagedDeck {
@@ -98,7 +97,7 @@ interface StagedDeck {
   basic_lands: number | null;
   updated_month: string | null;
   content_hash: Buffer | null;
-  bracket: number | null;
+  declared_bracket: number | null;
 }
 
 /** Over commanders, cards and basic land copies: the same deck posted on two sites hashes the same. */
@@ -123,7 +122,7 @@ function deckFacts(sql: ReservedSql, source: DeckSource, since: Date | null, ret
              to_char(d.updated_at, 'YYYY-MM') as month, cmd.ids as commander_ids,
              coalesce(rest.card_ids, '{}') as card_ids, coalesce(rest.basic_lands, 0)::int as basic_lands,
              coalesce(rest.unresolved, 0)::int as unresolved_cards, coalesce(rest.identity, 0)::int as cards_identity,
-             d.bracket
+             d.bracket as declared_bracket
       from public.decks d
       cross join lateral (
         select array_agg(c.id order by dc.card_id) as ids
@@ -151,7 +150,7 @@ function deckFacts(sql: ReservedSql, source: DeckSource, since: Date | null, ret
            cmd.ids as commander_ids,
            coalesce(rest.card_ids, '{}') as card_ids, coalesce(rest.basic_lands, 0)::int as basic_lands,
            coalesce(rest.unresolved, 0)::int as unresolved_cards, coalesce(rest.identity, 0)::int as cards_identity,
-           d.declared_bracket as bracket
+           d.declared_bracket
     from crawl.decks d
     cross join lateral (
       select array_agg(c.id order by o.ord) as ids
@@ -200,7 +199,7 @@ async function collateDecks(ctx: Context, runId: number, source: DeckSource, cat
         basic_lands smallint,
         updated_month date,
         content_hash bytea,
-        bracket smallint
+        declared_bracket smallint
       )
     `;
     for await (const rows of deckFacts(reader, source, since, retry)) {
@@ -226,7 +225,7 @@ async function collateDecks(ctx: Context, runId: number, source: DeckSource, cat
             basic_lands: null,
             updated_month: null,
             content_hash: null,
-            bracket: null,
+            declared_bracket: null,
           };
         }
         included++;
@@ -239,7 +238,7 @@ async function collateDecks(ctx: Context, runId: number, source: DeckSource, cat
           basic_lands: row.basic_lands,
           updated_month: `${row.month}-01`,
           content_hash: deckHash(check.commanderIds, row.card_ids, row.basic_lands),
-          bracket: source === 'topdeck' ? TOPDECK_BRACKET : row.bracket,
+          declared_bracket: row.declared_bracket,
         };
       });
       for (let i = 0; i < staged.length; i += STAGE_BATCH) {
@@ -255,7 +254,7 @@ async function collateDecks(ctx: Context, runId: number, source: DeckSource, cat
             'basic_lands',
             'updated_month',
             'content_hash',
-            'bracket',
+            'declared_bracket',
           )}
         `;
       }
@@ -295,10 +294,10 @@ async function collateDecks(ctx: Context, runId: number, source: DeckSource, cat
         with written as (
           insert into corpus.decks as c (
             source, source_deck_id, user_deck_id, commander_card_ids, color_identity, card_ids, basic_lands, updated_month,
-            content_hash, bracket
+            content_hash, declared_bracket
           )
           select ${source}, source_deck_id, user_deck_id, commander_card_ids, color_identity, card_ids, basic_lands, updated_month,
-                 content_hash, bracket
+                 content_hash, declared_bracket
           from stg_decks where included
           on conflict (source, source_deck_id) do update set
             user_deck_id = excluded.user_deck_id,
@@ -308,10 +307,10 @@ async function collateDecks(ctx: Context, runId: number, source: DeckSource, cat
             basic_lands = excluded.basic_lands,
             updated_month = excluded.updated_month,
             content_hash = excluded.content_hash,
-            bracket = excluded.bracket,
+            declared_bracket = excluded.declared_bracket,
             collated_at = now()
-          where (c.content_hash, c.updated_month, c.user_deck_id, c.bracket)
-            is distinct from (excluded.content_hash, excluded.updated_month, excluded.user_deck_id, excluded.bracket)
+          where (c.content_hash, c.updated_month, c.user_deck_id, c.declared_bracket)
+            is distinct from (excluded.content_hash, excluded.updated_month, excluded.user_deck_id, excluded.declared_bracket)
           returning 1
         )
         select count(*)::int as n from written

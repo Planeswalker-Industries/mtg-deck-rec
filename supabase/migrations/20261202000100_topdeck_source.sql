@@ -6,8 +6,9 @@
 -- * topdeck.tournaments and topdeck.decks: the raw layer, as `sync:topdeck` fetched it. One row per tournament entry,
 --   the deck on the entry, with its standing and record. No player names or ids are requested or kept.
 -- * crawl.decks gains a TopDeck branch, so the collator reads it like every other deck source.
--- * corpus.decks.bracket: the bracket each source gives a deck (an Archidekt author's declared bracket, a player's
---   saved bracket, 5 for TopDeck), so readers need not go back to one source's raw table.
+-- * corpus.decks.declared_bracket: the bracket a deck's author or player declared, from any source, to check our
+--   estimator against. It never scores: brackets in scoring are only our own rulings (owner 2026-10-05, reaffirmed
+--   2026-12-02), and TopDeck's bracket 5 is one of those, a rule on the source, not a stored value.
 -- * app_config.topdeck: the fetch settings; app_config.corpus.countTopdeckDecks: the switch, false; sync_job
 --   'topdeck_entries' for its runs.
 
@@ -51,7 +52,7 @@ alter table topdeck.decks
 comment on table topdeck.decks is
   'One TopDeck tournament entry with a full decklist, in oracle ids, and its result. Removed with its tournament, or when TopDeck stops returning it within the re-fetched window (a player''s deletion).';
 comment on column topdeck.decks.source_deck_id is '<tid>:<standing>: TopDeck gives entries no id of their own that we keep.';
-comment on column topdeck.decks.declared_bracket is 'Always null: TopDeck decks declare none. The collator gives them bracket 5.';
+comment on column topdeck.decks.declared_bracket is 'Always null: TopDeck decks declare none. Our ruling for them (bracket 5) is a rule on the source.';
 comment on column topdeck.decks.listed_updated_at is 'The tournament''s start: a tournament list is as of the event.';
 comment on column topdeck.decks.last_updated_at is 'The tournament''s start, so the deck counts from the event''s month.';
 comment on column topdeck.decks.standing is 'Final standing, 1 first, in the order TopDeck lists the standings.';
@@ -81,32 +82,32 @@ alter table corpus.collate_state drop constraint collate_state_source_check;
 alter table corpus.collate_state
   add constraint collate_state_source_check check (source in ('archidekt', 'moxfield', 'topdeck', 'user', 'edhrec', 'spellbook'));
 
-alter table corpus.decks add column bracket smallint check (bracket between 1 and 5);
+alter table corpus.decks add column declared_bracket smallint check (declared_bracket between 1 and 5);
 
-comment on column corpus.decks.bracket is
-  'The bracket the deck''s source gives it: an Archidekt (or Moxfield) author''s declared bracket, a player''s saved bracket, 5 for a TopDeck tournament deck. Null when the source gives none.';
+comment on column corpus.decks.declared_bracket is
+  'The bracket the deck''s author (Archidekt, Moxfield) or player (a saved deck) declared; null when none did. Never scores: it checks our estimator only (owner 2026-10-05, reaffirmed 2026-12-02).';
 
--- The decks already collated get their bracket here; the collator keeps it from now on. A bracket is no input to the
--- stats or the serving tables, so these writes queue no commander for the precompute worker.
+-- The decks already collated get it here; the collator keeps it from now on. It is no input to the stats or the
+-- serving tables, so these writes queue no commander for the precompute worker.
 alter table corpus.decks disable trigger decks_dirty_on_update;
 
 update corpus.decks c
-   set bracket = r.declared_bracket
+   set declared_bracket = r.declared_bracket
   from archidekt.decks r
  where c.source = 'archidekt' and c.source_deck_id = r.source_deck_id
-   and c.bracket is distinct from r.declared_bracket;
+   and c.declared_bracket is distinct from r.declared_bracket;
 
 update corpus.decks c
-   set bracket = r.declared_bracket
+   set declared_bracket = r.declared_bracket
   from moxfield.decks r
  where c.source = 'moxfield' and c.source_deck_id = r.source_deck_id
-   and c.bracket is distinct from r.declared_bracket;
+   and c.declared_bracket is distinct from r.declared_bracket;
 
 update corpus.decks c
-   set bracket = d.bracket
+   set declared_bracket = d.bracket
   from public.decks d
  where c.source = 'user' and c.user_deck_id = d.id
-   and c.bracket is distinct from d.bracket;
+   and c.declared_bracket is distinct from d.bracket;
 
 alter table corpus.decks enable trigger decks_dirty_on_update;
 

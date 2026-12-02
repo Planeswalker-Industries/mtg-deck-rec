@@ -12,15 +12,14 @@ State on **2026-10-23**: `main` at PR #164, contract v29, hosted migrations at `
 
 **HIGH** · Data pipeline · Owner approved 2026-12-02; the deckbuilding session owns the evaluation
 
-TopDeck.gg's competitive EDH tournament decks as more top-bracket decks for the corpus (`sync:topdeck` → `topdeck.tournaments`, `topdeck.decks` → collate, bracket 5), standings kept for a later win-rate study and never shown. `corpus.decks.bracket` carries each source's bracket. `app_config.corpus.countTopdeckDecks` is false, so production counts nothing from TopDeck until the evaluation passes it (checked 2026-12-02: commander stats, scores and every card pair came out identical with and without TopDeck decks in the corpus).
+TopDeck.gg's competitive EDH tournament decks as more top-bracket decks for the corpus (`sync:topdeck` → `topdeck.tournaments`, `topdeck.decks` → collate; our ruling for them is bracket 5), standings kept for a later win-rate study and never shown. `corpus.decks.declared_bracket` carries what authors and players declared, to check the estimator only. `app_config.corpus.countTopdeckDecks` is false, so production counts nothing from TopDeck until the evaluation passes it (checked 2026-12-02: commander stats, scores and every card pair came out identical with and without TopDeck decks in the corpus).
 
-- [ ] Backfill locally from `app_config.topdeck.backfillFrom` (2025-06-01; earlier entries are links). Trial 2026-12-02: two recent weeks gave 255 tournaments, 6,871 entries, about half with a hosted list, 99% of those resolved; collate took 2,306 at bracket 5 and the commanders pass left stats unchanged
+- [ ] Backfill locally from `app_config.topdeck.backfillFrom` (2025-06-01; earlier entries are links). Trial 2026-12-02: two recent weeks gave 255 tournaments, 6,871 entries, about half with a hosted list, 99% of those resolved; collate took 2,306 and the commanders pass left stats unchanged
 - [ ] Hosted: migration `20261202000100` reached `schema_migrations`; the read-only role can read schema `topdeck`; run the sync and `collate --only topdeck`
 - [ ] Evaluation (deckbuilding session): tune the switch on a fresh snapshot and measure the bracket-4/5 lift with `eval:ranker --bracket-test`
 - [ ] If it passes: the owner turns on **Count in recommendations** in the admin home's TopDeck panel (it queues TopDeck's commanders; the worker's next collation applies it, the nightly baseline completes it), and the TopDeck.gg credit goes beside Archidekt's on card and commander pages
 - [ ] Schedule `sync:topdeck` in `cli serve` (daily is plenty) once the backfill has run cleanly
 - [ ] Rules (TopDeck Developer Terms): no player names or ids, entries TopDeck removed leave within `resyncDays`, the key stays server-side, credit with a link wherever its data shows
-- [ ] Owner decision: whether declared or player brackets may score (the 2026-10-05 note on `archidekt.decks.declared_bracket` says they never do); the planned bracket play rates depend on it
 
 ## T068: Recommendation latency (PR #139 review)
 
