@@ -36,13 +36,15 @@ Commands:
                             commanders whose decks changed), baseline (the nightly baseline, then every score),
                             scores, substitutes, roles, combos. Default: every part, each only if its inputs moved
                             (--full: rebuild every substitute list and score; --force: past the sanity gates)
-  eval:holdout [--candidate file.json] [--time-split [--snapshot-month YYYY-MM]] [--full | --only sections]
+  eval:holdout [--candidate file.json] [--time-split [--snapshot-month YYYY-MM]] [--full | --only sections] [--from file]
                             The offline evaluation (T058): grades adds, cuts and collection mode on held-out decks;
                             with a candidate ({"scoring": ..., "corpus": ...} over today's settings), runs both and
                             applies the gate; --time-split holds out the decks newer than the EDHREC snapshot
                             (for anything EDHREC touches; --snapshot-month pins that month, since every EDHREC
                             fetch moves it). --full adds the slow report-only sections (simulate, builds, repair,
                             neighbours); --only builds,repair picks sections (adds always run; also cuts, collection).
+                            --from reads an eval:ranker snapshot instead of the database. A candidate's
+                            scoring.learned is the learned add score (app_config.learned_ranker).
                             Exits 1 when the gate fails. Report in MTG_DATA_DIR/reports; reads only
   eval:ranker --snapshot file | --from file [--held-after YYYY-MM] [--fit-decks N] [--eval-decks N] [--guard J]
               [--dump dir] [--final] [--bracket-test]
@@ -109,7 +111,9 @@ async function main(): Promise<void> {
       const candidatePath = flagValue(args, '--candidate');
       const snapshotMonth = flagValue(args, '--snapshot-month');
       const only = flagValue(args, '--only');
+      const holdoutFrom = flagValue(args, '--from');
       await evalHoldout({
+        ...(holdoutFrom ? { snapshotIn: holdoutFrom } : {}),
         ...(candidatePath ? { candidatePath } : {}),
         ...(snapshotMonth ? { snapshotMonth } : {}),
         ...(only ? { only: only.split(',') } : {}),

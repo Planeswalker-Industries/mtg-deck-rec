@@ -55,7 +55,9 @@ describe('evaluation helpers', () => {
         const count = Math.floor(random() * (size + 3));
         const seed = Math.floor(random() * 1e9);
         const left = items.filter((i) => !excluded.has(i));
-        expect(sampler.draw([...excluded, -1, ...excluded], count, seededRandom(seed))).toEqual(weightedSample(left, weight, count, seededRandom(seed)));
+        expect(sampler.draw([...excluded, -1, ...excluded], count, seededRandom(seed))).toEqual(
+          weightedSample(left, weight, count, seededRandom(seed)),
+        );
       }
     }
   });
@@ -85,7 +87,7 @@ describe('evaluation helpers', () => {
     expect(m.low).toBeLessThanOrEqual(m.high);
   });
 
-  it('passes a gain that keeps every bucket and the staple rate, and fails one that raises staples too far', () => {
+  it('passes a gain that keeps every bucket and non-staple recall, and fails one that loses non-staple cards', () => {
     const baseline = Array.from({ length: 100 }, (_, i) => (i % 5) / 10);
     const candidate = baseline.map((b) => b + 0.04);
     const interval = bootstrapMean(baseline, 500, 3);
@@ -93,15 +95,15 @@ describe('evaluation helpers', () => {
       baselineRecall: baseline,
       candidateRecall: candidate,
       buckets: [{ bucket: '50+', baseline: interval, candidateMean: interval.mean + 0.04 }],
-      baselineStapleRate: 0.3,
-      candidateStapleRate: 0.31,
-      solRingTolerance: 0.02,
+      baselineDeepRecall: baseline,
+      candidateDeepRecall: baseline.map((b) => b + 0.01),
       resamples: 500,
       seed: 4,
       minCommanders: 50,
     };
     expect(evaluateGate(input).pass).toBe(true);
-    expect(evaluateGate({ ...input, candidateStapleRate: 0.4 }).pass).toBe(false);
+    // More staples among the hits is fine; fewer of the other cards is not, even when recall overall rises.
+    expect(evaluateGate({ ...input, candidateDeepRecall: baseline.map((b) => b - 0.03) }).pass).toBe(false);
     // Too few commanders to judge, however clear the gain looks.
     expect(evaluateGate({ ...input, baselineRecall: baseline.slice(0, 5), candidateRecall: candidate.slice(0, 5) }).pass).toBe(false);
   });

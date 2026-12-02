@@ -98,6 +98,7 @@ import {
 import { DATA_DIR } from '../lib/config';
 import { loadCatalog, loadCorpusConfig, loadCorpusDecks, resolveDeck, type CatalogCard, type CorpusConfig } from '../lib/corpus';
 import { connect, type Sql } from '../lib/db';
+import { readSnapshot } from '../lib/eval-snapshot';
 import { globalStatRows, identityMonths, tallyShape, type KeyAggregate } from '../lib/key-stats';
 import { edhrecProfiles, loadEdhrecPages, loadPairPoolDepth, type PageRows } from '../lib/serving';
 
@@ -248,8 +249,20 @@ const bracketCardsInline = (sql: Sql) => sql<{ value: { massLandDenial: number[]
 export async function loadBracketData(sql: Sql, { inlineCards = false }: { inlineCards?: boolean } = {}): Promise<BracketData> {
   const [[rulesRow], [cardsRow], combos] = await Promise.all([
     sql<{ value: unknown }[]>`select value from public.app_config where key = 'brackets'`,
-    inlineCards ? bracketCardsInline(sql) : sql<{ value: { massLandDenial: number[]; extraTurns: number[] } }[]>`select public.bracket_cards() as value`,
-    sql<{ variant_id: string; card_ids: number[]; commander_card_ids: number[]; template_names: string[]; results: string[]; contextual_results: string[]; min_bracket: number }[]>`
+    inlineCards
+      ? bracketCardsInline(sql)
+      : sql<{ value: { massLandDenial: number[]; extraTurns: number[] } }[]>`select public.bracket_cards() as value`,
+    sql<
+      {
+        variant_id: string;
+        card_ids: number[];
+        commander_card_ids: number[];
+        template_names: string[];
+        results: string[];
+        contextual_results: string[];
+        min_bracket: number;
+      }[]
+    >`
       select variant_id, card_ids, commander_card_ids, template_names, results, contextual_results, min_bracket
       from corpus.spellbook_combos
     `,
@@ -476,7 +489,22 @@ export async function loadData(sql: Sql, config: CorpusConfig): Promise<Data> {
       basicLands: deck.basicLands,
     });
   }
-  return { catalog, cards, nonland, gameChangers, facts, roles, roleTargets, decks, pages, edhrecMonth: snapshot[0]?.month ?? null, declaredBrackets, basics, staples, mana };
+  return {
+    catalog,
+    cards,
+    nonland,
+    gameChangers,
+    facts,
+    roles,
+    roleTargets,
+    decks,
+    pages,
+    edhrecMonth: snapshot[0]?.month ?? null,
+    declaredBrackets,
+    basics,
+    staples,
+    mana,
+  };
 }
 
 /** Per-key counts from these decks, as `tallyDecks` makes them. */
@@ -635,7 +663,8 @@ export function setModel(commanderIds: readonly number[], training: Training, se
   }
 
   if (pageRows) for (const cardId of pageRows.listings.keys()) if (!sums.has(cardId)) sums.set(cardId, { decksWith: 0, tooEarly: 0 });
-  const priorFor = (cardId: number, baselineRate: number) => cardPrior(page, pageRows?.listings.get(cardId) ?? null, baselineRate, settings.corpus);
+  const priorFor = (cardId: number, baselineRate: number) =>
+    cardPrior(page, pageRows?.listings.get(cardId) ?? null, baselineRate, settings.corpus);
 
   const totalsMemo = new Map<string, SourceDeckTotals>();
   const countsFor = (cardId: number) => {
@@ -690,7 +719,9 @@ export function setModel(commanderIds: readonly number[], training: Training, se
     Object.fromEntries(Object.entries(totals).map(([k, total]) => [k, total / Math.max(picked.effectiveDeckCount, 1)]));
   // EDHREC's profiles for the set's page (T062), whenever it has one; the scoring decides whether they count.
   const profilePage = data.pages.get(setKeyOf(ids));
-  const profiles = profilePage ? scaledPrior(edhrecProfiles(profilePage, data.roles, data.catalog), settings.scoring.skeleton.typicalNonlandCards) : null;
+  const profiles = profilePage
+    ? scaledPrior(edhrecProfiles(profilePage, data.roles, data.catalog), settings.scoring.skeleton.typicalNonlandCards)
+    : null;
   return {
     corpus: {
       settings: settings.corpus,
@@ -729,7 +760,12 @@ const EMPTY_PMI: PmiIndex = new Map();
 const pmiOf = (rows: readonly PairRow[]) => pmiIndex(rows.map((r) => [r.cardA, r.cardB, r.lift] as const));
 
 /** Card pairs counted from training decks, as the precompute worker counts them from all of them. */
-export function trainingPairs(train: readonly EvalDeck[], trainingDecks: Map<string, EvalDeck[]>, data: Data, settings: PairSettings): NonNullable<Training['pairs']> {
+export function trainingPairs(
+  train: readonly EvalDeck[],
+  trainingDecks: Map<string, EvalDeck[]>,
+  data: Data,
+  settings: PairSettings,
+): NonNullable<Training['pairs']> {
   const global = pmiOf(
     globalPairs(
       train.map((d) => ({ cardIds: d.cardIds, identity: d.identity })),
@@ -751,7 +787,10 @@ export function trainingPairs(train: readonly EvalDeck[], trainingDecks: Map<str
 }
 
 const contextFor = (deck: EvalDeck, cards: readonly number[], owned?: readonly number[]): RecContext => ({
-  deck: { commanders: deck.commanderIds as CardId[], cards: cards.map((cardId) => ({ cardId: cardId as CardId, quantity: 1, section: 'main' as const })) },
+  deck: {
+    commanders: deck.commanderIds as CardId[],
+    cards: cards.map((cardId) => ({ cardId: cardId as CardId, quantity: 1, section: 'main' as const })),
+  },
   bracket: EVAL_BRACKET,
   bracketSource: 'inferred',
   includeGameChangers: true,
@@ -760,17 +799,34 @@ const contextFor = (deck: EvalDeck, cards: readonly number[], owned?: readonly n
 });
 
 /** The adds for a deck as one list of card ids, best first, every category together. */
-const rankedAdds = (deck: EvalDeck, visible: readonly number[], model: SetModel, settings: Settings, data: Data, owned?: ReadonlySet<number>): number[] =>
-  suggestedAdds(deck, visible, model, settings, data, owned).map((s) => s.card.id as number);
+const rankedAdds = (
+  deck: EvalDeck,
+  visible: readonly number[],
+  model: SetModel,
+  settings: Settings,
+  data: Data,
+  owned?: ReadonlySet<number>,
+): number[] => suggestedAdds(deck, visible, model, settings, data, owned).map((s) => s.card.id as number);
 
 /** The adds for a deck as one list, best first, every category together. */
-export function suggestedAdds(deck: EvalDeck, visible: readonly number[], model: SetModel, settings: Settings, data: Data, owned?: ReadonlySet<number>): AddSuggestion[] {
+export function suggestedAdds(
+  deck: EvalDeck,
+  visible: readonly number[],
+  model: SetModel,
+  settings: Settings,
+  data: Data,
+  owned?: ReadonlySet<number>,
+): AddSuggestion[] {
   const taken = new Set([...deck.commanderIds, ...visible]);
   const pick = (order: readonly number[]) => order.filter((id) => !taken.has(id) && (!owned || owned.has(id))).slice(0, ADD_POOL_SIZE);
   // A collection's pool is the commander's cards it holds and then the colours' cards it holds, as serving_add_pool
   // returns them with p_owned.
   const poolIds = owned ? [...new Set([...pick(model.ordered), ...pick(model.colours)])] : pick(model.ordered);
-  const affinity = model.affinityFor(visible, settings.scoring.affinity.neighbours, (id) => !taken.has(id) && eligibleCandidate(data.cards.get(id), model.mask));
+  const affinity = model.affinityFor(
+    visible,
+    settings.scoring.affinity.neighbours,
+    (id) => !taken.has(id) && eligibleCandidate(data.cards.get(id), model.mask),
+  );
   const scoredIds = [...poolIds, ...(affinity?.neighbours ?? [])];
   const cards = new Map(scoredIds.flatMap((id) => (data.cards.has(id) ? [[id, data.cards.get(id) as RankCard] as const] : [])));
   const rates = new Map(scoredIds.map((id) => [id, model.rates(id)]));
@@ -792,10 +848,12 @@ export function suggestedAdds(deck: EvalDeck, visible: readonly number[], model:
     staples: data.staples,
     limitPerCategory: ALL_CATEGORIES,
   });
-  return groups
-    .flatMap((g) => g.suggestions)
-    // As the journey deals them: equal scores, the wider staple first (T083).
-    .sort((a, b) => b.score.total - a.score.total || byStaple(a.score, b.score));
+  return (
+    groups
+      .flatMap((g) => g.suggestions)
+      // As the journey deals them: equal scores, the wider staple first (T083).
+      .sort((a, b) => b.score.total - a.score.total || byStaple(a.score, b.score))
+  );
 }
 
 /** One ranking's grade on a deck, in the neighbours section. */
@@ -808,6 +866,8 @@ interface ArmGrade {
 interface DeckResult {
   commanderKey: string;
   addRecall: number;
+  /** Recall over the hidden cards that aren't staples; null when every hidden card is one. */
+  deepRecall: number | null;
   addHits: number;
   stapleHits: number;
   cutPrecision: number;
@@ -874,6 +934,8 @@ function gradeDeck(
   const isStaple = (id: number) => (training.baseline.get(id)?.rate ?? 0) >= e.stapleBaselineRate;
   const stapleHits = hits.filter(isStaple).length;
   const addRecall = recallAt(adds, hiddenSet, e.recallAt);
+  const deepHidden = new Set(hidden.filter((id) => !isStaple(id)));
+  const deepRecall = deepHidden.size > 0 ? recallAt(adds, deepHidden, e.recallAt) : null;
   const grade = (ranked: readonly number[]): ArmGrade => {
     const armHits = ranked.slice(0, e.recallAt).filter((id) => hiddenSet.has(id));
     return { recall: recallAt(ranked, hiddenSet, e.recallAt), hits: armHits.length, stapleHits: armHits.filter(isStaple).length };
@@ -930,6 +992,7 @@ function gradeDeck(
     cutPrecision,
     collectionRecall,
     arms,
+    deepRecall,
   };
 }
 
@@ -954,7 +1017,14 @@ interface Built {
  * A deck built for a commander set and a bracket under one training, every card available, as the app builds one: the
  * pool in pool order, the combos among its cards, the pairs and weights for them.
  */
-function buildFor(commanderIds: readonly number[], bracket: Bracket, model: SetModel, settings: Settings, data: Data, brackets: BracketData): Built {
+function buildFor(
+  commanderIds: readonly number[],
+  bracket: Bracket,
+  model: SetModel,
+  settings: Settings,
+  data: Data,
+  brackets: BracketData,
+): Built {
   const commanders = new Set(commanderIds);
   const poolIds = model.ordered.filter((id) => !commanders.has(id)).slice(0, ADD_POOL_SIZE);
   const reachable = new Set([...poolIds, ...commanderIds]);
@@ -1044,7 +1114,11 @@ function repairTargets(model: SetModel, settings: Settings, data: Data, brackets
     label: 'Training decks',
     lands,
     basicLands: basics,
-    roles: roleTargetsFor(data.roleTargets, model.corpus, settings.scoring.skeleton.edhrecPrior).map((t) => ({ roleId: t.roleId, label: t.label, target: t.target })),
+    roles: roleTargetsFor(data.roleTargets, model.corpus, settings.scoring.skeleton.edhrecPrior).map((t) => ({
+      roleId: t.roleId,
+      label: t.label,
+      target: t.target,
+    })),
     curve: curve ? Array.from({ length: CURVE_TOP_MANA_VALUE + 1 }, (_, bar) => curve[String(bar)] ?? 0) : [],
     types: [],
     colourSourceCap: settings.scoring.build.colourSourceCaps[maskToIdentity(model.mask).length] ?? null,
@@ -1171,6 +1245,8 @@ function repairDeck(deck: EvalDeck, model: SetModel, settings: Settings, data: D
 interface CommanderResult {
   bucket: string;
   addRecall: number;
+  /** Mean non-staple recall over the decks that hid a card that isn't a staple; null when none did. */
+  deepRecall: number | null;
   cutPrecision: number;
   collectionRecall: number;
   decks: number;
@@ -1284,6 +1360,10 @@ function run(
     commanders.set(key, {
       bucket: sizeBucket(training.aggregates.get(key)?.decks ?? 0, e.bucketMinDecks),
       addRecall: mean(results.map((r) => r.addRecall)),
+      deepRecall: (() => {
+        const deep = results.flatMap((r) => (r.deepRecall === null ? [] : [r.deepRecall]));
+        return deep.length === 0 ? null : mean(deep);
+      })(),
       cutPrecision: mean(results.map((r) => r.cutPrecision)),
       collectionRecall: mean(results.map((r) => r.collectionRecall)),
       decks: results.length,
@@ -1359,7 +1439,29 @@ function run(
     if (top.length > 0) buildEdhrecOverlap.push(top.filter((id) => b.nonbasic.has(id)).length / top.length);
   }
 
-  return { commanders, decksGraded, addHits, stapleHits, simulated, edhrecOverlap, builds, buildEdhrecOverlap, repairs, armHits, ms: clock.ms };
+  return {
+    commanders,
+    decksGraded,
+    addHits,
+    stapleHits,
+    simulated,
+    edhrecOverlap,
+    builds,
+    buildEdhrecOverlap,
+    repairs,
+    armHits,
+    ms: clock.ms,
+  };
+}
+
+/** Non-staple recall per commander, for the commanders both runs graded on a card that isn't a staple, in one order. */
+function deepPairs(baseline: RunResult, candidate: RunResult, keys: readonly string[]) {
+  const pairs = keys.flatMap((k) => {
+    const b = baseline.commanders.get(k)?.deepRecall;
+    const c = candidate.commanders.get(k)?.deepRecall;
+    return b === null || b === undefined || c === null || c === undefined ? [] : [{ b, c }];
+  });
+  return { baselineDeepRecall: pairs.map((p) => p.b), candidateDeepRecall: pairs.map((p) => p.c) };
 }
 
 export function groupBy<T>(items: readonly T[], keyOf: (item: T) => string): Map<string, T[]> {
@@ -1384,7 +1486,8 @@ function sectionsFor(full: boolean, only: readonly string[] | undefined): Set<Ev
 
 /** Deep merge of plain objects; arrays and values in `over` replace. */
 function merge<T>(base: T, over: unknown): T {
-  if (over === null || typeof over !== 'object' || Array.isArray(over) || base === null || typeof base !== 'object') return (over ?? base) as T;
+  if (over === null || typeof over !== 'object' || Array.isArray(over) || base === null || typeof base !== 'object')
+    return (over ?? base) as T;
   const out: Record<string, unknown> = { ...(base as Record<string, unknown>) };
   for (const [k, v] of Object.entries(over)) out[k] = merge(out[k], v);
   return out as T;
@@ -1395,6 +1498,8 @@ interface Summary {
   commanders: number;
   decksGraded: number;
   addRecall: Interval;
+  /** Recall over the hidden cards that aren't staples, over the commanders that hid one. */
+  deepRecall: Interval;
   cutPrecision: Interval;
   collectionRecall: Interval;
   stapleRate: number;
@@ -1403,7 +1508,16 @@ interface Summary {
   edhrecOverlap: { commanders: number; mean: number };
   build: { commanders: number; overlap: Interval; landError: number; basicError: number; roleError: number; edhrecOverlap: number };
   /** The repair check (T085): shares of its decks, and means over them. */
-  repair: { decks: number; inLine: number; restored: number; offBefore: number; offDamaged: number; offAfter: number; moves: number; cameBack: number };
+  repair: {
+    decks: number;
+    inLine: number;
+    restored: number;
+    offBefore: number;
+    offDamaged: number;
+    offAfter: number;
+    moves: number;
+    cameBack: number;
+  };
   /**
    * The neighbours section, one row per ranking (today's first): mean recall, its difference from today's per commander
    * (a paired interval), the Sol Ring rate, and mean recall per size bucket.
@@ -1432,6 +1546,11 @@ function summarize(label: string, result: RunResult, order: readonly string[], e
     decksGraded: result.decksGraded,
     addRecall: bootstrapMean(
       rows.map((r) => r.addRecall),
+      e.bootstrapResamples,
+      e.seed,
+    ),
+    deepRecall: bootstrapMean(
+      rows.flatMap((r) => (r.deepRecall === null ? [] : [r.deepRecall])),
       e.bootstrapResamples,
       e.seed,
     ),
@@ -1481,7 +1600,11 @@ function summarizeNeighbours(result: RunResult, rows: readonly CommanderResult[]
         e.seed,
       ),
       stapleRate: hits.hits === 0 ? 0 : hits.stapleHits / hits.hits,
-      buckets: Object.fromEntries([...groupBy(graded, (r) => r.bucket)].sort(([a], [b]) => a.localeCompare(b)).map(([bucket, rs]) => [bucket, mean(rs.map(recallOf))])),
+      buckets: Object.fromEntries(
+        [...groupBy(graded, (r) => r.bucket)]
+          .sort(([a], [b]) => a.localeCompare(b))
+          .map(([bucket, rs]) => [bucket, mean(rs.map(recallOf))]),
+      ),
     };
   });
 }
@@ -1512,6 +1635,7 @@ function markdown(summaries: readonly Summary[], extras: string[]): string {
     lines.push('| Test | Mean (95% interval) |', '|---|---|');
     const ran = (section: EvalSection) => s.sections.includes(section);
     lines.push(`| Adds recall@k | ${interval(s.addRecall)} |`);
+    lines.push(`| Non-staple recall@k (hidden cards that aren't staples) | ${interval(s.deepRecall)} |`);
     if (ran('cuts')) lines.push(`| Cuts precision@k | ${interval(s.cutPrecision)} |`);
     if (ran('collection')) lines.push(`| Collection-mode recall@k | ${interval(s.collectionRecall)} |`);
     lines.push(`| Sol Ring rate (hits that are staples) | ${pct(s.stapleRate)} |`, '');
@@ -1527,7 +1651,8 @@ function markdown(summaries: readonly Summary[], extras: string[]): string {
     }
     if (ran('neighbours') && s.neighbours.length > 0) {
       const bucketNames = Object.keys(s.neighbours[0]?.buckets ?? {});
-      const signed = (i: Interval) => `${i.mean >= 0 ? '+' : ''}${(i.mean * 100).toFixed(1)} (${(i.low * 100).toFixed(1)} to ${(i.high * 100).toFixed(1)})`;
+      const signed = (i: Interval) =>
+        `${i.mean >= 0 ? '+' : ''}${(i.mean * 100).toFixed(1)} (${(i.low * 100).toFixed(1)} to ${(i.high * 100).toFixed(1)})`;
       lines.push(
         '',
         `Neighbours (report only): the commander's N training decks most like the visible cards (cosine) vote, each by its ` +
@@ -1539,10 +1664,16 @@ function markdown(summaries: readonly Summary[], extras: string[]): string {
         `|---|---|---|---|${bucketNames.map(() => '---|').join('')}`,
       );
       for (const n of s.neighbours) {
-        lines.push(`| ${n.arm} | ${interval(n.addRecall)} | ${n.arm === TODAY_ARM ? '' : signed(n.vsToday)} | ${pct(n.stapleRate)} | ${bucketNames.map((b) => pct(n.buckets[b] ?? 0)).join(' | ')} |`);
+        lines.push(
+          `| ${n.arm} | ${interval(n.addRecall)} | ${n.arm === TODAY_ARM ? '' : signed(n.vsToday)} | ${pct(n.stapleRate)} | ${bucketNames.map((b) => pct(n.buckets[b] ?? 0)).join(' | ')} |`,
+        );
       }
     }
-    lines.push('', `EDHREC agreement: ${pct(s.edhrecOverlap.mean)} of EDHREC's top cards in our pool's top, over ${s.edhrecOverlap.commanders} commanders with a page.`, '');
+    lines.push(
+      '',
+      `EDHREC agreement: ${pct(s.edhrecOverlap.mean)} of EDHREC's top cards in our pool's top, over ${s.edhrecOverlap.commanders} commanders with a page.`,
+      '',
+    );
     const b = s.build;
     if (ran('builds')) {
       lines.push(
@@ -1575,31 +1706,36 @@ export async function evalHoldout({
   snapshotMonth,
   full = false,
   only,
-}: { candidatePath?: string; timeSplit?: boolean; snapshotMonth?: string; full?: boolean; only?: readonly string[] } = {}): Promise<void> {
+  snapshotIn,
+}: {
+  candidatePath?: string;
+  timeSplit?: boolean;
+  snapshotMonth?: string;
+  full?: boolean;
+  only?: readonly string[];
+  /** Read decks, cards and settings from an `eval:ranker` snapshot instead of the database. */
+  snapshotIn?: string;
+} = {}): Promise<void> {
   const sections = sectionsFor(full, only);
   const setup = startClock();
-  const sql = connect();
+  const sql = snapshotIn ? null : connect();
   const started = Date.now();
   try {
-    const config = await loadCorpusConfig(sql);
-    const [[scoringRow], [pairsRow], pairPoolDepth] = await Promise.all([
-      sql<{ value: Record<string, unknown> }[]>`select value from public.app_config where key = 'scoring'`,
-      sql<{ value: unknown }[]>`select value from public.app_config where key = 'pairs'`,
-      loadPairPoolDepth(sql),
-    ]);
+    const loadFrom = performance.now();
+    const source = snapshotIn ? fromSnapshot(snapshotIn) : await fromDatabase(sql as Sql);
+    const { config, scoringValue, pairsValue, pairPoolDepth, data } = source;
+    setup.ms.load = performance.now() - loadFrom;
     const baseSettings: Settings = {
-      pairs: parsePairSettings(pairsRow?.value),
+      pairs: parsePairSettings(pairsValue),
       corpus: config,
       config,
-      scoring: parseScoringConfig(scoringRow?.value),
-      eval: parseEvalConfig(scoringRow?.value.eval),
+      scoring: parseScoringConfig(scoringValue),
+      eval: parseEvalConfig(scoringValue?.eval),
       pairPoolDepth,
       sections,
     };
     const e = baseSettings.eval;
-    const loadFrom = performance.now();
-    const data = await loadData(sql, config);
-    setup.ms.load = performance.now() - loadFrom;
+    if (snapshotIn) console.log(`eval:holdout: from the snapshot ${snapshotIn} (${source.takenAt}).`);
     // The time split holds out every deck updated after the EDHREC snapshot; otherwise a seeded share. The snapshot's
     // month is pinned with --snapshot-month: the live one moves with every EDHREC fetch, and after a fetch this month
     // nothing is newer, so recorded runs couldn't be repeated.
@@ -1616,10 +1752,10 @@ export async function evalHoldout({
     training.pairs = setup.time('corpus pairs', () => trainingPairs(train, trainingDecks, data, baseSettings.pairs));
     console.log(`eval:holdout: ${data.decks.length} decks, ${train.length} training, ${heldOut.length} held out.`);
 
-    const brackets = await loadBracketData(sql);
+    const brackets = source.brackets ?? (await loadBracketData(sql as Sql));
     const baseline = run(baseSettings, data, training, trainingDecks, heldOut, brackets);
     const order = [...baseline.commanders.keys()].sort();
-    const summaries = [summarize('Today\'s settings', baseline, order, e, sections)];
+    const summaries = [summarize("Today's settings", baseline, order, e, sections)];
     const extras: string[] = [
       `Run ${new Date().toISOString()}: seed ${e.seed}, ${timeSplit ? `every deck updated after the EDHREC snapshot (${snapshot}) held out` : `${pct(e.holdoutShare)} held out`}, ${e.hiddenCards} cards hidden, recall@${e.recallAt}, ` +
         `${e.injectedCuts} planted, precision@${e.cutPrecisionAt}, ${e.bootstrapResamples} resamples.`,
@@ -1644,7 +1780,10 @@ export async function evalHoldout({
       agreement.size === 0
         ? 'Bracket estimator: no held-out deck has a declared bracket yet (the crawl records them from T056 on).'
         : `Bracket estimator: ${pct(exact / declaredDecks)} of ${declaredDecks} declared brackets matched (1 and 5 read as 2 and 4); ` +
-            `declared→estimated: ${[...agreement].sort(([a], [b]) => a.localeCompare(b)).map(([cell, n]) => `${cell} ${n}`).join(', ')}.`,
+            `declared→estimated: ${[...agreement]
+              .sort(([a], [b]) => a.localeCompare(b))
+              .map(([cell, n]) => `${cell} ${n}`)
+              .join(', ')}.`,
     );
 
     let gateLines: string[] = [];
@@ -1667,9 +1806,7 @@ export async function evalHoldout({
           baseline: b.addRecall,
           candidateMean: candidateSummary.buckets.find((c) => c.bucket === b.bucket)?.addRecall.mean ?? 0,
         })),
-        baselineStapleRate: summaries[0]!.stapleRate,
-        candidateStapleRate: candidateSummary.stapleRate,
-        solRingTolerance: e.solRingTolerance,
+        ...deepPairs(baseline, candidate, keys),
         resamples: e.bootstrapResamples,
         seed: e.seed,
         minCommanders: e.minCommanders,
@@ -1693,6 +1830,50 @@ export async function evalHoldout({
     console.log(report);
     console.log(`eval:holdout: report in ${dir} (${Math.round((Date.now() - started) / MS_PER_SECOND)} s).`);
   } finally {
-    await sql.end({ timeout: 5 });
+    await sql?.end({ timeout: 5 });
   }
+}
+
+/** What a run reads: the corpus settings, the scoring and pair rows, the pool depth, the decks and cards, the bracket data. */
+interface Source {
+  config: CorpusConfig;
+  scoringValue: Record<string, unknown> | undefined;
+  pairsValue: unknown;
+  pairPoolDepth: number;
+  data: Data;
+  /** Read up front from a snapshot; from the database, read where the run first needs it. */
+  brackets: BracketData | null;
+  takenAt: string;
+}
+
+async function fromDatabase(sql: Sql): Promise<Source> {
+  const config = await loadCorpusConfig(sql);
+  const [[scoringRow], [pairsRow], pairPoolDepth] = await Promise.all([
+    sql<{ value: Record<string, unknown> }[]>`select value from public.app_config where key = 'scoring'`,
+    sql<{ value: unknown }[]>`select value from public.app_config where key = 'pairs'`,
+    loadPairPoolDepth(sql),
+  ]);
+  const data = await loadData(sql, config);
+  return {
+    config,
+    scoringValue: scoringRow?.value,
+    pairsValue: pairsRow?.value,
+    pairPoolDepth,
+    data,
+    brackets: null,
+    takenAt: new Date().toISOString(),
+  };
+}
+
+function fromSnapshot(file: string): Source {
+  const s = readSnapshot(file);
+  return {
+    config: s.config,
+    scoringValue: s.scoring,
+    pairsValue: s.pairs,
+    pairPoolDepth: s.pairPoolDepth,
+    data: s.data,
+    brackets: s.brackets,
+    takenAt: s.takenAt,
+  };
 }

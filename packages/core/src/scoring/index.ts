@@ -19,3 +19,4 @@ export * from './fix-pool';
 export * from './budget';
 export * from './neighbours';
 export * from './learned';
+export * from './learned-adds';
