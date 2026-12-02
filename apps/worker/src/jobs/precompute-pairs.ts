@@ -1,4 +1,5 @@
 import { globalPairs, keyPairs, parsePairSettings, type PairRow, type PairSettings } from '@mtg/core/scoring';
+import { loadUncountedSources } from '../lib/corpus';
 import { reserve, type ReservedSql, type Sql } from '../lib/db';
 import { canonicalJson, copyRows, loadCardFacts } from '../lib/serving';
 import { finishRun, heartbeat, startRun } from '../lib/sync-runs';
@@ -31,12 +32,17 @@ interface Key {
   commander2: number;
 }
 
-/** A key's decks: card ids and month, a deck posted on two sites counted once (its first copy by id). */
-async function keyDecks(db: ReservedSql, keys: readonly Key[]): Promise<Map<string, { cardIds: number[]; month: string }[]>> {
+/** A key's decks: card ids and month, a deck posted on two sites counted once (its first copy by id), none from `excludeSources`. */
+async function keyDecks(
+  db: ReservedSql,
+  keys: readonly Key[],
+  excludeSources: readonly string[],
+): Promise<Map<string, { cardIds: number[]; month: string }[]>> {
   const rows = await db<{ c1: number; c2: number; card_ids: number[]; month: string; content_hash: string; source: string }[]>`
     select k.c1, k.c2, d.card_ids, to_char(d.updated_month, 'YYYY-MM') as month, encode(d.content_hash, 'hex') as content_hash, d.source
     from unnest(${keys.map((k) => k.commander1)}::int[], ${keys.map((k) => k.commander2)}::int[]) as k (c1, c2)
     join corpus.decks d on d.commander_card_ids = (case when k.c2 = 0 then array[k.c1] else array[k.c1, k.c2] end)
+    where d.source <> all (${excludeSources as string[]}::text[])
     order by d.id
   `;
   const decks = new Map<string, { cardIds: number[]; month: string }[]>();
@@ -126,7 +132,7 @@ export async function precomputePairs(sql: Sql, { full = false, force = false }:
 
   const start = await startRun(sql, 'precompute_pairs', { uri: PAIRS_URI, updatedAt: statsAt.toISOString() }, true);
   if (start.kind === 'skipped') return 0;
-  const facts = await loadCardFacts(sql);
+  const [facts, excludeSources] = await Promise.all([loadCardFacts(sql), loadUncountedSources(sql)]);
   const releaseMonth = (id: number) => facts.get(id)?.releaseMonth ?? null;
   const db = await reserve(sql);
   let rows = 0;
@@ -135,7 +141,7 @@ export async function precomputePairs(sql: Sql, { full = false, force = false }:
   try {
     for (let i = 0; i < keys.length; i += KEYS_PER_CHUNK) {
       const chunk = keys.slice(i, i + KEYS_PER_CHUNK);
-      const decks = await keyDecks(db, chunk);
+      const decks = await keyDecks(db, chunk, excludeSources);
       await db`begin`;
       try {
         await stageTable(db);
@@ -199,7 +205,10 @@ export async function precomputeGlobalPairs(
   sql: Sql,
   { force = false, rerun = false }: { force?: boolean; rerun?: boolean } = {},
 ): Promise<'succeeded' | 'failed_sanity' | 'skipped'> {
-  const [version] = await sql<{ at: Date | null; decks: number }[]>`select max(collated_at) as at, count(*)::int as decks from corpus.decks`;
+  const excludeSources = await loadUncountedSources(sql);
+  const [version] = await sql<{ at: Date | null; decks: number }[]>`
+    select max(collated_at) as at, count(*)::int as decks from corpus.decks where source <> all (${excludeSources}::text[])
+  `;
   const start = await startRun(sql, 'precompute_global_pairs', { uri: PAIRS_URI, updatedAt: (version?.at ?? new Date(0)).toISOString() }, force || rerun);
   if (start.kind === 'skipped') return 'skipped';
   try {
@@ -207,7 +216,9 @@ export async function precomputeGlobalPairs(
       loadPairSettings(sql),
       loadCardFacts(sql),
       sql<{ card_ids: number[]; color_identity: number; content_hash: string; source: string }[]>`
-        select card_ids, color_identity, encode(content_hash, 'hex') as content_hash, source from corpus.decks order by id
+        select card_ids, color_identity, encode(content_hash, 'hex') as content_hash, source from corpus.decks
+        where source <> all (${excludeSources}::text[])
+        order by id
       `,
     ]);
     const firstSource = new Map<string, string>();

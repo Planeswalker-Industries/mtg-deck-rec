@@ -5,6 +5,7 @@ import {
   loadCorpusConfig,
   loadCorpusDecks,
   loadRoleCards,
+  uncountedSources,
 } from '../lib/corpus';
 import { connect, reserve } from '../lib/db';
 import { cardStatRows, globalStatRows, identityMonths, keyStatRows, mergeBaseline, mergeKeyStats, tallyDecks } from '../lib/key-stats';
@@ -38,7 +39,11 @@ export async function aggregateCorpus({ force = false }: { force?: boolean } = {
 
   try {
     // corpus.decks changes by writes (collated_at moves) and by deletions (the count moves); either means a rebuild.
-    const version = await corpusVersion(sql);
+    // Only the sources the stats count: decks the switch leaves out (TopDeck's, until the evaluation passes them) move
+    // nothing here.
+    const config = await loadCorpusConfig(sql);
+    const excludeSources = uncountedSources(config);
+    const version = await corpusVersion(sql, excludeSources);
     const [last] = await sql<{ decks: string | null }[]>`
       select metrics->>'decksRead' as decks from public.sync_runs
       where job = 'corpus_aggregate' and status = 'succeeded'
@@ -53,13 +58,12 @@ export async function aggregateCorpus({ force = false }: { force?: boolean } = {
     const id = start.runId;
     runId = id;
 
-    const config = await loadCorpusConfig(sql);
     const catalog = await loadCatalog(sql);
     const rolesByCard = await loadRoleCards(sql);
     // Every key is rebuilt, so every commander queued as dirty before this read is covered by it.
     const [queued] = await sql<{ seq: string | null }[]>`select max(seq)::text as seq from corpus.dirty_commanders`;
 
-    const tally = await tallyDecks(loadCorpusDecks(sql), catalog, config, rolesByCard, async (n) => {
+    const tally = await tallyDecks(loadCorpusDecks(sql, { excludeSources }), catalog, config, rolesByCard, async (n) => {
       decksRead = n;
       if (n % HEARTBEAT_EVERY === 0) await heartbeat(sql, id, n);
     });
