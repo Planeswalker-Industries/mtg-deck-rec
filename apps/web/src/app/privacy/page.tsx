@@ -205,6 +205,17 @@ export default function PrivacyPage() {
           price.
         </p>
         <p>
+          Deck statistics come from decks shared publicly on{" "}
+          <a href="https://archidekt.com" className={TEXT_LINK}>
+            Archidekt
+          </a>
+          . Tournament data provided by{" "}
+          <a href="https://topdeck.gg" className={TEXT_LINK}>
+            TopDeck.gg
+          </a>{" "}
+          is used for statistics only: no player names are kept, and no tournament list is shown.
+        </p>
+        <p>
           Spell Chasm is unofficial Fan Content permitted under the{" "}
           <a href="https://company.wizards.com/en/legal/fancontentpolicy" className={TEXT_LINK}>
             Fan Content Policy

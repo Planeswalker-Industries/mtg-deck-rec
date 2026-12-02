@@ -2444,6 +2444,7 @@ export type Database = {
         Args: { p_disabled: boolean; p_reason?: string; p_tag_id: string }
         Returns: undefined
       }
+      admin_set_topdeck_counted: { Args: { p_counted: boolean }; Returns: Json }
       admin_set_user_banned: {
         Args: { p_banned: boolean; p_user_id: string }
         Returns: undefined
@@ -2458,6 +2459,7 @@ export type Database = {
           report_page_path: string
         }[]
       }
+      admin_topdeck_overview: { Args: never; Returns: Json }
       admin_user_collection: { Args: { p_user_id: string }; Returns: Json }
       admin_user_collection_items: {
         Args: {
@@ -3036,6 +3038,7 @@ export type Database = {
         | "precompute_combos"
         | "precompute_pairs"
         | "precompute_global_pairs"
+        | "topdeck_entries"
       sync_status:
         | "running"
         | "succeeded"
@@ -3246,6 +3249,7 @@ export const Constants = {
         "precompute_combos",
         "precompute_pairs",
         "precompute_global_pairs",
+        "topdeck_entries",
       ],
       sync_status: [
         "running",

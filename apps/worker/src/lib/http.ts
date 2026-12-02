@@ -51,6 +51,10 @@ export interface FetchPolicy {
    * means (a static bucket's 403 for a missing file, say, against a 403 that is a block).
    */
   passStatuses?: ReadonlySet<number>;
+  /** For an API that takes a POST: its method, body and extra headers (an API key, a content type). */
+  method?: 'GET' | 'POST';
+  body?: string;
+  headers?: Readonly<Record<string, string>>;
 }
 
 const RETRYABLE = new Set([429, 500, 502, 503, 504]);
@@ -61,11 +65,22 @@ const RETRYABLE = new Set([429, 500, 502, 503, 504]);
  */
 export async function politeFetch(
   url: string,
-  { limiter, accept = 'application/json;q=0.9,*/*;q=0.8', maxRetries = 5, retryStatuses = RETRYABLE, onRetry, passStatuses }: FetchPolicy = {},
+  {
+    limiter,
+    accept = 'application/json;q=0.9,*/*;q=0.8',
+    maxRetries = 5,
+    retryStatuses = RETRYABLE,
+    onRetry,
+    passStatuses,
+    method = 'GET',
+    body,
+    headers,
+  }: FetchPolicy = {},
 ): Promise<Response> {
   for (let attempt = 0; ; attempt++) {
     await limiter?.wait();
-    const res = await fetch(url, { headers: { 'User-Agent': USER_AGENT, Accept: accept } });
+    // The User-Agent and Accept come last, so no caller can replace them.
+    const res = await fetch(url, { method, body, headers: { ...headers, 'User-Agent': USER_AGENT, Accept: accept } });
     if (res.ok || passStatuses?.has(res.status)) return res;
     await res.body?.cancel();
     if (!retryStatuses.has(res.status) || attempt >= maxRetries) throw new HttpError(res.status, url);

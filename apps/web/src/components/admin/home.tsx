@@ -5,9 +5,9 @@ import { useEffect, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Title, useDataProvider } from "react-admin";
 import { Link as RouterLink } from "react-router-dom";
-import { Activity, Ban, ChevronRight } from "lucide-react";
+import { Activity, Ban, CircleCheck, ChevronRight } from "lucide-react";
 import { crawlDuty, crawlDutySource, nextWorkerRuns, type NextRun, type WorkerDuty } from "@mtg/core/worker";
-import type { AdminCrawlSource, AdminSiteStats, AdminWindowedCount, AdminWorkerSchedule } from "@/lib/admin/types";
+import type { AdminCrawlSource, AdminSiteStats, AdminTopdeckOverview, AdminWindowedCount, AdminWorkerSchedule } from "@/lib/admin/types";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ErrorText } from "@/components/ui/error-text";
@@ -62,6 +62,9 @@ const ITEM_LINK =
 const CRAWL_ROW_LINK =
   "group col-span-2 grid min-h-11 grid-cols-subgrid gap-y-0.5 rounded-md py-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary";
 const SECTION = "flex min-w-0 flex-col gap-3 border-t border-seam pt-4";
+const TOPDECK_QUERY = ["admin", "topdeck"] as const;
+/** Placeholder lines while the TopDeck panel loads: the state, the counts and the last fetch. */
+const TOPDECK_LINE_COUNT = 3;
 const SECTION_HEADING = "font-heading text-lg leading-none font-semibold";
 
 /**
@@ -82,6 +85,7 @@ export function AdminHome() {
         <WorkerSchedule />
       </section>
       <CrawlerSection />
+      <TopdeckSection />
     </div>
   );
 }
@@ -390,4 +394,123 @@ function RunNow({ duty, label, next, waitingSince }: { duty: string; label: stri
       </Dialog>
     </div>
   );
+}
+
+/**
+ * TopDeck's tournament decks (T113): what the fetch holds and the switch that lets them reach recommendations. Off,
+ * every stats job skips them, so they change nothing a visitor sees; on, the commanders they lead are recounted at the
+ * worker's next collation pass. The switch asks for a confirmation either way.
+ */
+function TopdeckSection() {
+  const dataProvider = useDataProvider<AdminDataProvider>();
+  const queryClient = useQueryClient();
+  const overview = useQuery({ queryKey: TOPDECK_QUERY, queryFn: () => dataProvider.getTopdeckOverview() });
+  const [confirming, setConfirming] = useState(false);
+  const toggle = useMutation({
+    mutationFn: (counted: boolean) => dataProvider.setTopdeckCounted(counted),
+    onSuccess: (next) => queryClient.setQueryData(TOPDECK_QUERY, next),
+  });
+
+  const data = overview.data;
+  const turningOn = data ? !data.counted : false;
+
+  return (
+    <section aria-labelledby="home-topdeck" className={SECTION}>
+      <h2 id="home-topdeck" className={SECTION_HEADING}>
+        TopDeck
+      </h2>
+      {overview.isError && <ErrorText>{overview.error.message}</ErrorText>}
+      {overview.isPending && (
+        <div className="flex flex-col gap-2" role="status" aria-label="Loading TopDeck">
+          {Array.from({ length: TOPDECK_LINE_COUNT }, (_, i) => (
+            <Skeleton key={i} className="h-6 w-full" />
+          ))}
+        </div>
+      )}
+      {data && (
+        <div className="flex min-w-0 flex-col gap-2">
+          <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-2">
+            <span className="flex items-center gap-2">
+              <span className="text-sm font-semibold">Recommendations</span>
+              <TopdeckState overview={data} />
+            </span>
+            <Button
+              type="button"
+              variant="outline"
+              className="h-11 px-4 sm:h-9"
+              disabled={toggle.isPending}
+              onClick={() => setConfirming(true)}
+            >
+              {data.counted ? "Stop counting" : "Count in recommendations"}
+            </Button>
+          </div>
+          <p className="text-sm text-foreground">
+            {data.rawDecks.toLocaleString()} decks from {data.tournaments.toLocaleString()} tournaments ·{" "}
+            {data.corpusDecks.toLocaleString()} in the corpus, {data.commanders.toLocaleString()} commanders
+            {data.newestTournamentAt && ` · newest event ${ago(data.newestTournamentAt)}`}
+          </p>
+          <p className="text-sm text-muted-foreground">
+            {data.lastRun
+              ? `Last fetch ${data.lastRun.status.replace("_", " ")} · ${data.lastRun.finishedAt ? `finished ${ago(data.lastRun.finishedAt)}` : `started ${ago(data.lastRun.startedAt)}`} · ${data.lastRun.decksWritten.toLocaleString()} decks written`
+              : "Never fetched"}
+          </p>
+          {data.unresolved > 0 && (
+            <p className="text-sm text-muted-foreground">
+              {data.unresolved.toLocaleString()} lists name a card the catalog doesn&apos;t know yet: kept as stored, read again after the next
+              catalog update
+            </p>
+          )}
+          {data.lastRun?.error && <p className="text-xs break-words text-muted-foreground">{data.lastRun.error}</p>}
+          {data.disabledReason && (
+            <p className="flex items-center gap-1 text-xs break-words text-muted-foreground">
+              <Ban aria-hidden size={12} className="shrink-0 text-cut" />
+              Fetch off: {data.disabledReason}
+            </p>
+          )}
+          {toggle.isError && <ErrorText className="text-xs">{toggle.error.message}</ErrorText>}
+          <Dialog open={confirming} onOpenChange={setConfirming}>
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>{turningOn ? "Count TopDeck decks?" : "Stop counting TopDeck decks?"}</DialogTitle>
+                <DialogDescription>
+                  {turningOn
+                    ? `Recommendations for ${data.commanders.toLocaleString()} commanders will count ${data.corpusDecks.toLocaleString()} tournament decks in play rates and card pairs, from the worker's next collation (Run now under Corpus collation applies it sooner). Only after the evaluation passes them.`
+                    : "Recommendations stop counting TopDeck decks from the worker's next collation. The decks stay stored."}
+                </DialogDescription>
+              </DialogHeader>
+              <DialogFooter>
+                <DialogClose asChild>
+                  <Button type="button" variant="outline">
+                    Cancel
+                  </Button>
+                </DialogClose>
+                <Button
+                  type="button"
+                  disabled={toggle.isPending}
+                  onClick={() => {
+                    setConfirming(false);
+                    toggle.mutate(turningOn);
+                  }}
+                >
+                  {turningOn ? "Count them" : "Stop counting"}
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function TopdeckState({ overview }: { overview: AdminTopdeckOverview }) {
+  if (overview.counted) {
+    return (
+      <Pill tone="add">
+        <CircleCheck aria-hidden size={12} />
+        Counted
+      </Pill>
+    );
+  }
+  return <Pill tone="muted">Not counted</Pill>;
 }

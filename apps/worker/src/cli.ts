@@ -10,6 +10,7 @@ import { syncSearchIndex } from './jobs/sync-search-index';
 import { syncSpellbook } from './jobs/sync-spellbook';
 import { syncPrintings } from './jobs/sync-printings';
 import { syncTags } from './jobs/sync-tags';
+import { syncTopdeck } from './jobs/sync-topdeck';
 import { downloadBulk, getBulkIndex, type BulkType } from './lib/bulk';
 
 const USAGE = `Usage: yarn workspace @mtg/worker cli <command>
@@ -22,8 +23,10 @@ Commands:
   sync:spellbook [--force]  Commander Spellbook's combo export → spellbook.combos, spellbook.features, as published (skips if the export is unchanged)
   sync:edhrec [--limit N]   EDHREC's commander pages → edhrec.commanders, edhrec.commander_cards, as published (about 3.5 h;
                             --limit fetches only the first N pages, recorded as a trial run the collator ignores)
+  sync:topdeck [--limit N]  TopDeck's competitive EDH tournaments → topdeck.tournaments, topdeck.decks, as published
+                            (needs TOPDECK_API_KEY; paced and windowed by app_config.topdeck; --limit reads only the first N windows)
   collate [--force] [--only source,...]
-                            Raw sources → corpus: decks (archidekt, moxfield, user), edhrec, spellbook; only what changed
+                            Raw sources → corpus: decks (archidekt, moxfield, topdeck, user), edhrec, spellbook; only what changed
                             (--force: every source, and the removal gate lets a big drop through)
   sync:typesense [--rebuild]
                             Drain public.search_index_queue into the search index (--rebuild: build every
@@ -91,6 +94,13 @@ async function main(): Promise<void> {
       const limit = limitArg === undefined ? undefined : Number(limitArg);
       if (limit !== undefined && !(Number.isInteger(limit) && limit > 0)) throw new Error('--limit needs a whole number of pages');
       await syncEdhrec(limit === undefined ? {} : { limit });
+      return;
+    }
+    case 'sync:topdeck': {
+      const limitArg = flagValue(args, '--limit');
+      const limit = limitArg === undefined ? undefined : Number(limitArg);
+      if (limit !== undefined && !(Number.isInteger(limit) && limit > 0)) throw new Error('--limit needs a whole number of windows');
+      await syncTopdeck(limit === undefined ? {} : { limit });
       return;
     }
     case 'collate': {

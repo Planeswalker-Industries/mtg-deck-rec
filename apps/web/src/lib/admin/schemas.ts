@@ -64,7 +64,11 @@ export interface UpdateAdminUserInput {
  */
 export const updateAdminUserInputSchema: InputSchema<UpdateAdminUserInput> = z
   .object({
-    displayName: z.string().max(MAX_DISPLAY_NAME_CHARS, `A display name is at most ${MAX_DISPLAY_NAME_CHARS} characters.`).nullable().optional(),
+    displayName: z
+      .string()
+      .max(MAX_DISPLAY_NAME_CHARS, `A display name is at most ${MAX_DISPLAY_NAME_CHARS} characters.`)
+      .nullable()
+      .optional(),
     isAdmin: z.boolean().optional(),
     adminNote: z.string().max(MAX_ADMIN_NOTE_CHARS, `A note is at most ${MAX_ADMIN_NOTE_CHARS} characters.`).nullable().optional(),
     banned: z.boolean().optional(),
@@ -238,4 +242,12 @@ export interface RequestWorkerRunInput {
 /** A worker duty or `crawl:<source>`, as worker_requests.duty's check takes it. */
 export const requestWorkerRunInputSchema: InputSchema<RequestWorkerRunInput> = z.object({
   duty: z.string({ error: "Say which duty to run." }).regex(WORKER_REQUEST_DUTY, "That isn't a duty the worker runs."),
+});
+
+export interface SetTopdeckCountedInput {
+  counted: boolean;
+}
+
+export const setTopdeckCountedInputSchema: InputSchema<SetTopdeckCountedInput> = z.object({
+  counted: z.boolean({ error: "Say whether TopDeck decks are counted." }),
 });

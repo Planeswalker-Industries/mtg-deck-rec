@@ -19,7 +19,8 @@ export type SyncJob =
   | 'precompute_roles'
   | 'precompute_combos'
   | 'precompute_pairs'
-  | 'precompute_global_pairs';
+  | 'precompute_global_pairs'
+  | 'topdeck_entries';
 export type SyncMetrics = Record<string, number>;
 
 export const WORKER_ID = `${os.hostname()}:${process.pid}`;

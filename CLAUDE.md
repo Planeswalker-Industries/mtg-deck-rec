@@ -30,7 +30,7 @@ yarn workspace @mtg/web smoke                    # read-only Playwright check of
 yarn workspace @mtg/web regress [dir]            # recommendation fixtures (default $MTG_DATA_DIR/regression; never in the repo)
 yarn workspace @mtg/web tsx --env-file=.env.local scripts/dev-sign-in.ts anon   # from apps/web: sign-in link for a local account
 
-yarn workspace @mtg/worker cli <job>             # bulk:download, sync:catalog, sync:printings, sync:tags, sync:spellbook, sync:edhrec, sync:typesense [--rebuild], collate, aggregate:corpus, precompute, eval:holdout, eval:ranker, serve
+yarn workspace @mtg/worker cli <job>             # bulk:download, sync:catalog, sync:printings, sync:tags, sync:spellbook, sync:edhrec, sync:topdeck, sync:typesense [--rebuild], collate, aggregate:corpus, precompute, eval:holdout, eval:ranker, serve
 yarn workspace @mtg/worker cli:hosted <job>      # the same against hosted (apps/worker/.env.hosted); plain `cli` is always local
 update public.substitute_targets set tags_hash = '';   # SQL, after a set release: the worker rebuilds every substitute list (otherwise every 60 days)
 
@@ -47,7 +47,7 @@ psql isn't installed locally; use the `docker exec` form above. CI (`.github/wor
 - `apps/web`: Next.js 16.3 on Vercel (functions in `cle1`, next to the database in `us-east-2`).
 - `apps/worker`: tsx CLI for syncs, collation and the precompute worker; `cli serve` runs on the VPS on the `app_config.worker` schedule.
 - `services/search-api`: Go (Fiber) on the VPS. The only client of Typesense and the host of the daily deck crawl.
-- **Data layers:** raw private schema per source (`archidekt`, `moxfield`, `edhrec`, `spellbook`) → `corpus` (written only by `cli collate`) → `public` serving tables (written only by the precompute worker or `aggregate:corpus`). Each layer reads only the one before it; none of the private schemas is exposed to PostgREST.
+- **Data layers:** raw private schema per source (`archidekt`, `moxfield`, `topdeck`, `edhrec`, `spellbook`) → `corpus` (written only by `cli collate`) → `public` serving tables (written only by the precompute worker or `aggregate:corpus`). Each layer reads only the one before it; none of the private schemas is exposed to PostgREST.
 - **Requests score nothing in SQL.** Recommendations read the serving tables through the `serving_*` functions in one round, then rank in TypeScript (`@mtg/core/scoring` `rank.ts`). A new input goes into those functions or the cached settings, never into a read ahead of them.
 - **The search index is an optimisation, never a dependency.** `fromIndex` falls back to Postgres when the index is unset, slow or broken. A new index field needs `sync:typesense --rebuild`. Recommendations, collection matching and anything a user owns stay in Postgres.
 
@@ -120,9 +120,10 @@ APIs differ from older versions. Read `node_modules/next/dist/docs/` before writ
   - **Archidekt:** active, through the Go crawl's adapter only. Archidekt gave written permission by email (2026-11-14) for the crawl and for commercial use of its aggregates.
   - **EDHREC:** commander pages as JSON (`sync:edhrec`). Individual decklists (`/deckpreview/`) are never fetched.
   - **Commander Spellbook:** only the daily export on `json.commanderspellbook.com`. Never call `backend.commanderspellbook.com`.
+  - **TopDeck.gg:** active, through its documented API only (`sync:topdeck`, tournament search, the owner's key in `TOPDECK_API_KEY`, never in a browser or the repo). The owner has TopDeck's written permission (confirmed 2026-12-02) for aggregate use in Spell Chasm. Its Developer Terms still apply: a visible "TopDeck.gg" credit and link wherever its data shows, no player names or ids kept, entries TopDeck removes are removed here (`resyncDays`), and its data is never sold or handed on.
   - **Moxfield:** off (Cloudflare block). **MTGGoldfish:** allowed, not started; its deck downloads are disallowed.
 - **Share-link imports:** a deck or collection link a user pastes may be fetched, one request per user action (a large Archidekt collection's paged export excepted: up to 20 requests a second apart, four per server call). On a block, show the paste-text fallback.
-- **Third-party decklists are used for aggregates only and never shown to visitors.** The one exception is `/admin/crawls`, for platform admins, `noindex` and `no-store`, read through `admin_*` security-definer functions. EDHREC's numbers and Spellbook's popularity are never displayed. Credit Archidekt and Commander Spellbook with a link wherever their data shows.
+- **Third-party decklists are used for aggregates only and never shown to visitors.** The one exception is `/admin/crawls`, for platform admins, `noindex` and `no-store`, read through `admin_*` security-definer functions. EDHREC's numbers and Spellbook's popularity are never displayed. Credit Archidekt, TopDeck.gg and Commander Spellbook with a link wherever their data shows.
 - **Affiliate links pay for the servers, nothing more.** TCGplayer approved the app for its affiliate program (through Impact) on 2026-11-14. Affiliate links never influence which cards are suggested, how they rank or which show a price, and `/privacy` says so. No ads. A new affiliate partner or tracking script means an edit to `/privacy`.
 
 ## Local data

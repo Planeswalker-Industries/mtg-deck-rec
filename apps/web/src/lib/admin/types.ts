@@ -229,6 +229,7 @@ export const ADMIN_SYNC_JOBS = [
   "precompute_combos",
   "precompute_pairs",
   "precompute_global_pairs",
+  "topdeck_entries",
 ] as const;
 
 export const ADMIN_SYNC_STATUSES = ["running", "succeeded", "skipped_unchanged", "failed", "failed_sanity", "abandoned"] as const;
@@ -405,4 +406,30 @@ export interface AdminErrorEvent {
 export interface AdminWorkerSchedule extends WorkerScheduleFacts {
   /** Run-now asks the worker hasn't taken yet: a duty, or `crawl:<source>`. */
   waiting: { duty: string; requestedAt: string }[];
+}
+
+/**
+ * The admin home's TopDeck panel (`admin_topdeck_overview`, T113): what the fetch holds, and whether recommendations
+ * count its decks (`app_config.corpus.countTopdeckDecks`).
+ */
+export interface AdminTopdeckOverview {
+  counted: boolean;
+  /** Set when a refusal switched the fetch off; a person clears it. */
+  disabledReason: string | null;
+  tournaments: number;
+  rawDecks: number;
+  /** TopDeck decks that passed the corpus rule, and the commanders (or pairs) that lead them. */
+  corpusDecks: number;
+  commanders: number;
+  /** Entries whose hosted list names a card the catalog can't place: kept as stored, read again after a catalog update. */
+  unresolved: number;
+  newestTournamentAt: string | null;
+  lastRun: {
+    id: number;
+    status: string;
+    startedAt: string;
+    finishedAt: string | null;
+    decksWritten: number;
+    error: string | null;
+  } | null;
 }

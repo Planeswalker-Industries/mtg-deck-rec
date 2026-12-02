@@ -12,6 +12,20 @@ const CORPUS_CURSOR_ROWS = 1000;
 /** app_config.corpus: the scoring settings, plus how many cards that left the catalog a counted deck may hold. */
 export interface CorpusConfig extends CorpusSettings {
   maxUnresolvedCards: number;
+  /** Whether the stats count TopDeck's tournament decks (T113); off until the evaluation passes them. */
+  countTopdeckDecks: boolean;
+}
+
+/** The deck sources the stats leave out under this config: what every production reader of corpus.decks skips. */
+export const uncountedSources = (config: Pick<CorpusConfig, 'countTopdeckDecks'>): string[] =>
+  config.countTopdeckDecks ? [] : ['topdeck'];
+
+/** `uncountedSources` for a job that needs nothing else from app_config.corpus. */
+export async function loadUncountedSources(sql: Sql): Promise<string[]> {
+  const [row] = await sql<{ count_topdeck: boolean | null }[]>`
+    select (value->'countTopdeckDecks')::boolean as count_topdeck from public.app_config where key = 'corpus'
+  `;
+  return uncountedSources({ countTopdeckDecks: row?.count_topdeck === true });
 }
 
 export interface CatalogCard {
@@ -91,7 +105,9 @@ export async function loadCorpusConfig(sql: Sql): Promise<CorpusConfig> {
   if (typeof maxUnresolved !== 'number' || !Number.isInteger(maxUnresolved) || maxUnresolved < 0) {
     throw new Error('app_config.corpus.maxUnresolvedCards is missing or malformed');
   }
-  return { ...settings, maxUnresolvedCards: maxUnresolved };
+  // Only an explicit true counts TopDeck: a missing switch (a worker ahead of its migration) leaves the stats as before.
+  const countTopdeckDecks = (row?.value as Record<string, unknown> | undefined)?.countTopdeckDecks === true;
+  return { ...settings, maxUnresolvedCards: maxUnresolved, countTopdeckDecks };
 }
 
 /** Live catalog cards by card id. */
@@ -166,15 +182,20 @@ export async function loadRoleCards(sql: Sql): Promise<Map<number, string[]>> {
 
 /**
  * The collated decks the corpus jobs count, streamed so the whole corpus is never in memory at once. corpus.decks is
- * written only by the collator (T054); until it runs, the table is empty.
+ * written only by the collator (T054); until it runs, the table is empty. `excludeSources` leaves sources out
+ * (`uncountedSources` for what production counts); by default every source is read.
  */
-export async function* loadCorpusDecks(sql: Sql): AsyncGenerator<CorpusDeck> {
+export async function* loadCorpusDecks(
+  sql: Sql,
+  { excludeSources = [] }: { excludeSources?: readonly string[] } = {},
+): AsyncGenerator<CorpusDeck> {
   const cursor = sql<
     { source: string; source_deck_id: string; commander_card_ids: number[]; card_ids: number[]; month: string; content_hash: string; basic_lands: number }[]
   >`
     select source, source_deck_id, commander_card_ids, card_ids, to_char(updated_month, 'YYYY-MM') as month,
            encode(content_hash, 'hex') as content_hash, basic_lands
     from corpus.decks
+    where source <> all (${excludeSources as string[]}::text[])
     order by id
   `.cursor(CORPUS_CURSOR_ROWS);
   for await (const rows of cursor) {
@@ -192,10 +213,11 @@ export async function* loadCorpusDecks(sql: Sql): AsyncGenerator<CorpusDeck> {
   }
 }
 
-/** When corpus.decks last changed and how many decks it holds. */
-export async function corpusVersion(sql: Sql): Promise<{ updatedAt: string; decks: number }> {
+/** When corpus.decks last changed and how many decks it holds, leaving out `excludeSources`. */
+export async function corpusVersion(sql: Sql, excludeSources: readonly string[] = []): Promise<{ updatedAt: string; decks: number }> {
   const [row] = await sql<{ updated_at: Date | null; decks: number }[]>`
     select max(collated_at) as updated_at, count(*)::int as decks from corpus.decks
+    where source <> all (${excludeSources as string[]}::text[])
   `;
   return { updatedAt: (row?.updated_at ?? new Date(0)).toISOString(), decks: row?.decks ?? 0 };
 }

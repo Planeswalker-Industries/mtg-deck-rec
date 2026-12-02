@@ -48,6 +48,7 @@ const JOB_LABEL: Record<AdminSyncJob, string> = {
   precompute_combos: "Combo pieces",
   precompute_pairs: "Card pairs",
   precompute_global_pairs: "Card pairs (all decks)",
+  topdeck_entries: "TopDeck tournaments",
 };
 
 const STATUS_LABEL: Record<AdminSyncStatus, string> = {
