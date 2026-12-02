@@ -73,9 +73,9 @@ const BUILD_START: readonly TourStep[] = [
   {
     target: "build-start.budget",
     prompt: "read",
-    text: "Don't want a $10,000 DECK? No problem. Set a MAX PER CARD and a MAX TO SPEND. No card costs more than the first, and what you pay, COLLECTION or not, never tops the second.",
+    text: "Don't want a $10,000 DECK? No problem. Just set your MAX PER CARD and MAX TO SPEND. Every card stays under your per-card limit. Your budget is your max out of pocket you'd be willing to spend to improve or build your deck.",
   },
-  { target: "build-start.build", prompt: "tap", text: "Once you're ready, TAP this and we're off to the races!" },
+  { target: "build-start.build", prompt: "tap", text: "Once you're ready, TAP this BUILD button and we're off to the races!" },
 ];
 
 /** The paste screen (Upgrade a deck), approved by the owner 2026-11-24. */
@@ -119,7 +119,7 @@ const DECK_START: readonly TourStep[] = [
 /** The built deck, top to bottom with TUNE IT last (it ends the tour), approved by the owner 2026-11-25. */
 const BUILD_RESULT: readonly TourStep[] = [
   { target: "build-result.list", prompt: "read", text: "Here's your new DECK, sorted by type. TAP any CARD to see it up close." },
-  { target: "build-result.buy", prompt: "read", text: "Missing a few cards? TAP BUY to get them on TCGplayer." },
+  { target: "build-result.buy", prompt: "read", text: "If your deck is missing a few cards, you can TAP this button to help support the site. We've got all your favorite singles sellers available :)" },
   { target: "build-result.save", prompt: "read", text: "Not ready yet? TAP SAVE FOR LATER and come BACK to it anytime." },
   {
     target: "build-result.tune",
