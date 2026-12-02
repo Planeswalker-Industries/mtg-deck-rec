@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { z } from 'zod';
-import { normalizeName, topdeckDeck, topdeckTournaments, type TopdeckCardLine, type TopdeckTournament } from '@mtg/core/parse';
+import { nameResolver, topdeckDeck, topdeckTournaments, type TopdeckCardLine, type TopdeckTournament } from '@mtg/core/parse';
 import { connect, type Sql } from '../lib/db';
 import { politeFetch, RateLimiter } from '../lib/http';
 import { finishRun, heartbeat, startRun, type SyncMetrics } from '../lib/sync-runs';
@@ -68,36 +68,14 @@ async function disable(sql: Sql, reason: string): Promise<never> {
   throw new BlockedError(`${reason}: switched TopDeck off (app_config.topdeck.disabledReason). Tell the owner rather than work around it.`);
 }
 
-/**
- * How a name can name a card, strongest first: a card's full name beats a face's (Demonic Tutor the card, not the back
- * of Emeritus of Woe // Demonic Tutor), which beats a flavor or Alchemy name.
- */
-const NAME_KINDS = ['full', 'face', 'flavor', 'alchemy'] as const;
-
-/** Card names to oracle ids: at the strongest kind that matches, a name counts only when it names one live card. */
+/** Card names to oracle ids, by the shared rule (`nameResolver`): a full name beats a face, flavor or Alchemy name. */
 async function loadOracleResolver(sql: Sql): Promise<(name: string) => string | null> {
   const rows = await sql<{ name_normalized: string; kind: string; oracle_id: string }[]>`
     select n.name_normalized, n.kind, c.oracle_id::text as oracle_id
     from public.card_names n join public.cards c on c.id = n.card_id
     where c.deleted_at is null
   `;
-  const byName = new Map<string, Map<string, Set<string>>>();
-  for (const r of rows) {
-    let kinds = byName.get(r.name_normalized);
-    if (!kinds) byName.set(r.name_normalized, (kinds = new Map()));
-    let ids = kinds.get(r.kind);
-    if (!ids) kinds.set(r.kind, (ids = new Set()));
-    ids.add(r.oracle_id);
-  }
-  return (name) => {
-    const kinds = byName.get(normalizeName(name));
-    if (!kinds) return null;
-    for (const kind of NAME_KINDS) {
-      const ids = kinds.get(kind);
-      if (ids) return ids.size === 1 ? ([...ids][0] ?? null) : null;
-    }
-    return null;
-  };
+  return nameResolver(rows.map((r) => ({ name: r.name_normalized, kind: r.kind, id: r.oracle_id })));
 }
 
 type DeckRow = {

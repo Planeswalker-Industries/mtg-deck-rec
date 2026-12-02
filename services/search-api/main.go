@@ -50,6 +50,9 @@ func main() {
 	var crawls map[string]*crawl.Runner
 	if cfg.CrawlConfigured() {
 		db := supabase.New(cfg.SupabaseURL, cfg.SupabaseServiceKey, cfg.SupabaseTimeout)
+		// A call that times out and passes on its retry opens a warning ticket: the database getting slow, before it
+		// fails a run.
+		db.OnTimeoutRecovered(crawl.SlowCallHook(db, log))
 		crawls = map[string]*crawl.Runner{
 			moxfield.Name:  moxfield.NewRunner(db, log, hostname()),
 			archidekt.Name: archidekt.NewRunner(db, log, hostname()),

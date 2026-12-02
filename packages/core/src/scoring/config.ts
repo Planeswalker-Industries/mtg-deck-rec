@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { learnedRankerSchema } from './learned-adds';
 
 /**
  * Every scoring weight and threshold, read from the database (T057). The repo is public, so none of these live in code:
@@ -146,6 +147,11 @@ export const scoringConfigSchema = z.object({
     /** How many combos the group lists. */
     maxSuggestions: z.int().min(0),
   }),
+  /**
+   * The learned add score's weights (`learned-adds.ts`). Not part of `app_config.scoring`: they live in their own row,
+   * `app_config.learned_ranker`, which the loaders fold in here. Absent, adds and builds use `weights.add`.
+   */
+  learned: learnedRankerSchema.nullable().optional(),
 });
 
 export type ScoringConfig = z.infer<typeof scoringConfigSchema>;
@@ -171,10 +177,8 @@ export const evalConfigSchema = z.object({
   bootstrapResamples: z.number().int().positive(),
   /** The gate refuses a verdict on fewer held-out commanders than this: a handful can pass on noise. */
   minCommanders: z.number().int().positive(),
-  /** A hit whose baseline rate is at least this is a generic staple (the "Sol Ring rate"). */
+  /** A hit whose baseline rate is at least this is a generic staple (the "Sol Ring rate", and non-staple recall). */
   stapleBaselineRate: share,
-  /** The most the Sol Ring rate may rise before a change fails the gate. */
-  solRingTolerance: share,
   /** Commanders are bucketed by their own training decks: at least the first, at least the second, fewer. */
   bucketMinDecks: z.tuple([z.number().int().positive(), z.number().int().positive()]),
   /** Simulated small commanders keep only this many of their training decks… */

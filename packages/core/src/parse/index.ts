@@ -1,4 +1,5 @@
 export * from './normalize';
+export * from './name-resolver';
 export * from './decklist';
 export * from './archidekt';
 export * from './csv';

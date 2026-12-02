@@ -49,6 +49,7 @@ import {
 } from './curve';
 import { effectiveCapUsd, withinBudget } from './budget';
 import { ownedOnly, rankKey } from './owned';
+import { learnedAddBreakdown, learnedAddFeatures, neutralRateLogits, rateLogits, type LearnedRanker } from './learned-adds';
 import { blendScore, manaValueProximity } from './swap';
 
 /**
@@ -111,7 +112,16 @@ export interface AffinityInput {
 export const ADD_POOL_SIZE = 400;
 
 /** Card-to-add groups in display order. */
-export const ADD_CATEGORIES: readonly CardCategory[] = ['creature', 'instant', 'sorcery', 'artifact', 'enchantment', 'planeswalker', 'battle', 'land'];
+export const ADD_CATEGORIES: readonly CardCategory[] = [
+  'creature',
+  'instant',
+  'sorcery',
+  'artifact',
+  'enchantment',
+  'planeswalker',
+  'battle',
+  'land',
+];
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 const round3 = (n: number) => Math.round(n * 1000) / 1000;
@@ -155,12 +165,56 @@ export function roleTargetsFor(generic: readonly RoleTarget[], corpus: RankCorpu
 export const curveTargetsFor = (corpus: RankCorpus, scoring: ScoringConfig): Profile | null =>
   curveTargets(corpus.curveProfile, corpus.effectiveDeckCount, scoring.skeleton.edhrecPrior ? corpus.prior : null, corpus.settings);
 
+/**
+ * The learned add score for a deck's candidates (`scoring.learned`, `learned-adds.ts`): a scorer that returns a
+ * nonland card's breakdown from its play rates, its deck affinity (passed in: it moves as a build grows) and its card
+ * facts, and null for a land or without a learned ranker, where the blend scores instead. An unknown card's rates are
+ * the median of the candidates' known ones.
+ */
+export function learnedScorer(
+  ranker: LearnedRanker | null,
+  candidates: readonly { cardId: number; rates: CardPlayRates | null }[],
+  cards: ReadonlyMap<number, RankCard>,
+  corpus: Pick<RankCorpus, 'effectiveDeckCount'>,
+  staples: ReadonlyMap<number, number> | null | undefined,
+): ((cardId: number, affinity: number | null) => ScoreBreakdown | null) | null {
+  if (!ranker) return null;
+  const scored = (cardId: number) => {
+    const card = cards.get(cardId);
+    return card && !isFrontLand(card.summary.typeLine) ? card : null;
+  };
+  const rates = new Map(candidates.map((c) => [c.cardId, c.rates]));
+  const neutral = neutralRateLogits(
+    candidates.flatMap((c) => {
+      const known = scored(c.cardId) && c.rates ? rateLogits(c.rates) : null;
+      return known ? [known] : [];
+    }),
+  );
+  return (cardId, affinity) => {
+    const card = scored(cardId);
+    if (!card) return null;
+    const r = rates.get(cardId) ?? null;
+    const x = learnedAddFeatures({
+      rates: r ? rateLogits(r) : null,
+      neutral,
+      effectiveDeckCount: corpus.effectiveDeckCount,
+      affinity,
+      staple: staples?.get(cardId) ?? 0,
+      manaValue: card.summary.manaValue,
+      typeLine: card.summary.typeLine,
+    });
+    return learnedAddBreakdown(x, ranker);
+  };
+}
+
 /** A deck's nonland cards per curve bucket, from the cards the caller loaded. */
 const deckCurveOf = (ids: readonly number[], cards: ReadonlyMap<number, RankCard>) =>
-  deckCurve(ids.flatMap((id) => {
-    const card = cards.get(id);
-    return card ? [{ manaValue: card.summary.manaValue, isLand: isFrontLand(card.summary.typeLine) }] : [];
-  }));
+  deckCurve(
+    ids.flatMap((id) => {
+      const card = cards.get(id);
+      return card ? [{ manaValue: card.summary.manaValue, isLand: isFrontLand(card.summary.typeLine) }] : [];
+    }),
+  );
 
 /** What a collection makes of a card in a suggestion. */
 export interface Owning {
@@ -222,8 +276,7 @@ export function buyList<T extends { card: CardSummary; score: ScoreBreakdown }>(
 }
 
 /** Whether the collection holds the card (available, a conflict or a basic land); false without a collection. */
-const ownsWith = (availability: Availability | null) => (cardId: number) =>
-  availability !== null && isOwnedStatus(availability.of(cardId));
+const ownsWith = (availability: Availability | null) => (cardId: number) => availability !== null && isOwnedStatus(availability.of(cardId));
 
 export function costDelta(target: CardSummary, replacement: CardSummary, owns: (cardId: number) => boolean): CostDelta {
   const targetUsd = target.price?.usd;
@@ -480,7 +533,8 @@ export function rankAdds({
   const only = availability !== null && ownedOnly(context);
   const excluded = bracketExclusions(bracketFacts, context.bracket);
   const deckRoleCounts = new Map<string, number>();
-  for (const id of mainDeckIds(context)) for (const role of roles.get(id) ?? []) deckRoleCounts.set(role, (deckRoleCounts.get(role) ?? 0) + 1);
+  for (const id of mainDeckIds(context))
+    for (const role of roles.get(id) ?? []) deckRoleCounts.set(role, (deckRoleCounts.get(role) ?? 0) + 1);
   const shortfalls = roleShortfalls(deckRoleCounts, roleTargetsFor(roleTargets, corpus, scoring.skeleton.edhrecPrior));
   const curve = curveTargetsFor(corpus, scoring);
   const deckBuckets = curve ? deckCurveOf(mainDeckIds(context), deckCards) : null;
@@ -511,7 +565,8 @@ export function rankAdds({
   const scoredPool = poolWithNeighbours.filter((id) => !excluded.has(id)).map(corpusOf);
   const mainIds = mainDeckIds(context);
   const deckIds = new Set<number>([...context.deck.commanders, ...mainIds]);
-  const affinityOf =(cardId: number) => (affinity ? deckAffinity(cardId, mainIds, affinity.lifts, affinity.weights, scoring.affinity) : null);
+  const affinityOf = (cardId: number) =>
+    affinity ? deckAffinity(cardId, mainIds, affinity.lifts, affinity.weights, scoring.affinity) : null;
   // Cards too new for play data score like a typical candidate: not buried for being new, not promoted either.
   const neutralCorpus = neutralCorpusValue(
     scoredPool.flatMap((p) => (p.corpusScore ? [p.corpusScore.value] : [])),
@@ -528,6 +583,13 @@ export function rankAdds({
   const cap = effectiveCapUsd(context.budget);
   /** The unowned cards the budget left out for having no price, for the Deck stats sheet. */
   const unpriced = new Set<number>();
+  const learned = learnedScorer(
+    scoring.learned ?? null,
+    scoredPool.map((p) => ({ cardId: p.cardId, rates: p.rates ?? null })),
+    cards,
+    corpus,
+    staples,
+  );
   const scoreOne = ({ cardId, rates: r, corpusScore }: ReturnType<typeof corpusOf>) => {
     const card = cards.get(cardId);
     if (!card) return [];
@@ -544,20 +606,22 @@ export function rankAdds({
     const suggestion: AddSuggestion = {
       card: owning.summary,
       category: cardCategory(card.summary.typeLine),
-      score: blendScore(
-        {
-          tag: null,
-          manaValue: null,
-          staple: stapleOf(staples, cardId),
-          corpus: round2(corpusScore?.value ?? neutralCorpus),
-          votes: null,
-          role: round2(gap),
-          curve: curveFor(card),
-          deck: deck ? round2(deck.value) : null,
-          mana: manaFixFor(card),
-        },
-        scoring.weights.add,
-      ),
+      score:
+        learned?.(cardId, deck ? deck.value : null) ??
+        blendScore(
+          {
+            tag: null,
+            manaValue: null,
+            staple: stapleOf(staples, cardId),
+            corpus: round2(corpusScore?.value ?? neutralCorpus),
+            votes: null,
+            role: round2(gap),
+            curve: curveFor(card),
+            deck: deck ? round2(deck.value) : null,
+            mana: manaFixFor(card),
+          },
+          scoring.weights.add,
+        ),
       corpus: r?.evidence ?? null,
       fillsRoles: roleIds.flatMap((id): TagRef[] => {
         const tag = roleTags.get(id);
@@ -573,7 +637,9 @@ export function rankAdds({
   };
   const scored = scoredPool.flatMap(scoreOne);
   const listed = (only ? scored.filter((s) => s.supplied || s.bought) : scored).map((s) => s.suggestion);
-  const combos = bracketFacts ? completeACombo(bracketFacts, context.bracket, excluded, (id) => scoreOne(corpusOf(id))[0], only, scoring) : undefined;
+  const combos = bracketFacts
+    ? completeACombo(bracketFacts, context.bracket, excluded, (id) => scoreOne(corpusOf(id))[0], only, scoring)
+    : undefined;
 
   const groups = ADD_CATEGORIES.map((category) => ({
     category,
@@ -581,7 +647,9 @@ export function rankAdds({
       listed
         .filter((s) => s.category === category)
         .sort(
-          (a, b) => rankKey(b.score.total, b.owned !== null, ownedBoost) - rankKey(a.score.total, a.owned !== null, ownedBoost) || byStaple(a.score, b.score),
+          (a, b) =>
+            rankKey(b.score.total, b.owned !== null, ownedBoost) - rankKey(a.score.total, a.owned !== null, ownedBoost) ||
+            byStaple(a.score, b.score),
         ),
     ).slice(0, limitPerCategory),
   })).filter((g) => g.suggestions.length > 0);
@@ -592,7 +660,12 @@ export function rankAdds({
   const best = new Map<CardCategory, number>();
   for (const { suggestion: s, supplied } of scored) if (supplied) best.set(s.category, Math.max(best.get(s.category) ?? 0, s.score.total));
   const candidates = scored.filter((s) => !s.supplied && !s.bought).map((s) => s.suggestion);
-  return { groups, buyList: buyList(candidates, (c) => best.get(c.category) ?? 0, scoring.collection), ...(combos ? { combos } : {}), ...skipped };
+  return {
+    groups,
+    buyList: buyList(candidates, (c) => best.get(c.category) ?? 0, scoring.collection),
+    ...(combos ? { combos } : {}),
+    ...skipped,
+  };
 }
 
 /**
@@ -614,7 +687,8 @@ export function completeACombo(
     if (c.missing === null || excluded.has(c.missing) || overBracket(c, bracket, facts.rules)) continue;
     const weight = comboResultWeight(c, scoring.combos);
     const held = best.get(c.missing);
-    if (!held || weight > held.weight || (weight === held.weight && c.pieces.length < held.combo.pieces.length)) best.set(c.missing, { combo: c, weight });
+    if (!held || weight > held.weight || (weight === held.weight && c.pieces.length < held.combo.pieces.length))
+      best.set(c.missing, { combo: c, weight });
   }
   const ranked = [...best]
     .flatMap(([missing, { combo, weight }]) => {
@@ -779,17 +853,17 @@ export function rankSwaps(
       ...(owning.conflicts ? { conflicts: owning.conflicts } : {}),
       ...(deck && deck.pairedWith.length > 0 ? { pairedWith: deck.pairedWith.map((id) => id as CardId) } : {}),
       score: blendScore(
-          {
-            tag: rungOf(c) === 'tags' ? round2(c.tagSimilarity) : null,
-            manaValue: round2(manaValueProximity(card.manaValue, target.manaValue, scoring.swap.manaValueFalloff)),
-            staple: round2(c.stapleScore),
-            corpus: corpusScore ? round2(corpusScore.value) : null,
-            votes: null,
-            role: null,
-            deck: deck ? round2(deck.value) : null,
-          },
-          corpusScore ? { ...baseWeights, corpus: baseWeights.corpus * corpusScore.weightScale } : baseWeights,
-        ),
+        {
+          tag: rungOf(c) === 'tags' ? round2(c.tagSimilarity) : null,
+          manaValue: round2(manaValueProximity(card.manaValue, target.manaValue, scoring.swap.manaValueFalloff)),
+          staple: round2(c.stapleScore),
+          corpus: corpusScore ? round2(corpusScore.value) : null,
+          votes: null,
+          role: null,
+          deck: deck ? round2(deck.value) : null,
+        },
+        corpusScore ? { ...baseWeights, corpus: baseWeights.corpus * corpusScore.weightScale } : baseWeights,
+      ),
     };
     return [{ suggestion, supplied: owning.supplied }];
   });

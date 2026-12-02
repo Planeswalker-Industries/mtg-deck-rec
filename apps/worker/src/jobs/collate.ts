@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { checkCorpusDeck, CORPUS_EXCLUSIONS, type CorpusExclusion } from '@mtg/core/commander';
-import { normalizeName, SPELLBOOK_BRACKET_TAGS } from '@mtg/core/parse';
+import { nameResolver, SPELLBOOK_BRACKET_TAGS } from '@mtg/core/parse';
 import { commanderFacts, loadCatalog, type CatalogCard } from '../lib/corpus';
 import { connect, reserve, type ReservedSql, type Sql } from '../lib/db';
 import { finishRun, heartbeat, startRun, type SyncMetrics } from '../lib/sync-runs';
@@ -102,7 +102,9 @@ interface StagedDeck {
 
 /** Over commanders, cards and basic land copies: the same deck posted on two sites hashes the same. */
 const deckHash = (commanderIds: number[], cardIds: number[], basicLands: number) =>
-  createHash('md5').update(`${commanderIds.join(',')}|${cardIds.join(',')}|${basicLands}`).digest();
+  createHash('md5')
+    .update(`${commanderIds.join(',')}|${cardIds.join(',')}|${basicLands}`)
+    .digest();
 
 /**
  * The decks of one source to look at, with their cards looked up in the catalog: those written since `since` (all of
@@ -170,7 +172,13 @@ function deckFacts(sql: ReservedSql, source: DeckSource, since: Date | null, ret
 }
 
 /** One deck source → corpus.decks. */
-async function collateDecks(ctx: Context, runId: number, source: DeckSource, catalog: Map<number, CatalogCard>, state: CollateState | undefined) {
+async function collateDecks(
+  ctx: Context,
+  runId: number,
+  source: DeckSource,
+  catalog: Map<number, CatalogCard>,
+  state: CollateState | undefined,
+) {
   const { sql } = ctx;
   // Forced, every deck is read again; otherwise those written since the last collation, and on a newer catalog every
   // deck the corpus lacks.
@@ -339,25 +347,25 @@ async function collateDecks(ctx: Context, runId: number, source: DeckSource, cat
 }
 
 const prefixed = (prefix: string, values: Record<string, number>) =>
-  Object.fromEntries(Object.entries(values).filter(([, v]) => v > 0).map(([k, v]) => [`${prefix}.${k}`, v]));
+  Object.fromEntries(
+    Object.entries(values)
+      .filter(([, v]) => v > 0)
+      .map(([k, v]) => [`${prefix}.${k}`, v]),
+  );
 
 // === EDHREC ===
 
-/** normalized name → the one live card it names, or nothing when it names none or several. */
+/**
+ * A name → the one live card it names (`nameResolver`: at the strongest kind present, so "Demonic Tutor" is the card
+ * and not the back face of Emeritus of Woe // Demonic Tutor), or nothing when it names none or several.
+ */
 async function loadNameResolver(sql: Sql): Promise<(name: string) => number | null> {
-  const rows = await sql<{ name_normalized: string; card_id: number }[]>`
-    select n.name_normalized, n.card_id from public.card_names n join public.cards c on c.id = n.card_id where c.deleted_at is null
+  const rows = await sql<{ name_normalized: string; kind: string; card_id: number }[]>`
+    select n.name_normalized, n.kind::text as kind, n.card_id
+    from public.card_names n join public.cards c on c.id = n.card_id
+    where c.deleted_at is null
   `;
-  const byName = new Map<string, Set<number>>();
-  for (const r of rows) {
-    let ids = byName.get(r.name_normalized);
-    if (!ids) byName.set(r.name_normalized, (ids = new Set()));
-    ids.add(r.card_id);
-  }
-  return (name) => {
-    const ids = byName.get(normalizeName(name));
-    return ids?.size === 1 ? ([...ids][0] ?? null) : null;
-  };
+  return nameResolver(rows.map((r) => ({ name: r.name_normalized, kind: r.kind, id: r.card_id })));
 }
 
 interface RawPage {
@@ -421,7 +429,13 @@ async function collateEdhrec(ctx: Context, fetchRunId: number) {
       counts.duplicatePair++;
       if (seen.deck_count >= page.deck_count) continue;
     }
-    byPair.set(pair, { slug: page.slug, commander_1: ids[0] as number, commander_2: ids[1] ?? null, deck_count: page.deck_count, fetched_at: page.fetched_at });
+    byPair.set(pair, {
+      slug: page.slug,
+      commander_1: ids[0] as number,
+      commander_2: ids[1] ?? null,
+      deck_count: page.deck_count,
+      fetched_at: page.fetched_at,
+    });
   }
 
   const names = await sql<{ name: string }[]>`select distinct name from edhrec.commander_cards`;
@@ -768,7 +782,13 @@ export async function collate({ force = false, only }: { force?: boolean; only?:
     const [configRow] = await sql<{ share: number | null }[]>`
       select (value ->> 'collateMaxRemovedShare')::real as share from public.app_config where key = 'corpus'
     `;
-    const ctx: Context = { sql, force, epoch, maxRemovedShare: configRow?.share ?? DEFAULT_MAX_REMOVED_SHARE, metrics: { catalogEpoch: epoch } };
+    const ctx: Context = {
+      sql,
+      force,
+      epoch,
+      maxRemovedShare: configRow?.share ?? DEFAULT_MAX_REMOVED_SHARE,
+      metrics: { catalogEpoch: epoch },
+    };
     const catalog = await loadCatalog(sql);
 
     let rowsRead = 0;
@@ -787,12 +807,19 @@ export async function collate({ force = false, only }: { force?: boolean; only?:
       } catch (err) {
         if (!(err instanceof SanityError)) throw err;
         refused.push(err.message);
-        console.error(`corpus_collate: sanity gate: ${err.message}. Its corpus rows are unchanged; re-run with --force if this is expected.`);
+        console.error(
+          `corpus_collate: sanity gate: ${err.message}. Its corpus rows are unchanged; re-run with --force if this is expected.`,
+        );
       }
     }
 
     if (refused.length > 0) {
-      await finishRun(sql, runId, 'failed_sanity', { rowsRead, rowsChanged, metrics: ctx.metrics, error: `sanity gate: ${refused.join('; ')}` });
+      await finishRun(sql, runId, 'failed_sanity', {
+        rowsRead,
+        rowsChanged,
+        metrics: ctx.metrics,
+        error: `sanity gate: ${refused.join('; ')}`,
+      });
       process.exitCode = 1;
       return 'failed_sanity';
     }
