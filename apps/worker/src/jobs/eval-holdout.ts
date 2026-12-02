@@ -866,6 +866,8 @@ interface ArmGrade {
 interface DeckResult {
   commanderKey: string;
   addRecall: number;
+  /** Recall over the hidden cards that aren't staples; null when every hidden card is one. */
+  deepRecall: number | null;
   addHits: number;
   stapleHits: number;
   cutPrecision: number;
@@ -932,6 +934,8 @@ function gradeDeck(
   const isStaple = (id: number) => (training.baseline.get(id)?.rate ?? 0) >= e.stapleBaselineRate;
   const stapleHits = hits.filter(isStaple).length;
   const addRecall = recallAt(adds, hiddenSet, e.recallAt);
+  const deepHidden = new Set(hidden.filter((id) => !isStaple(id)));
+  const deepRecall = deepHidden.size > 0 ? recallAt(adds, deepHidden, e.recallAt) : null;
   const grade = (ranked: readonly number[]): ArmGrade => {
     const armHits = ranked.slice(0, e.recallAt).filter((id) => hiddenSet.has(id));
     return { recall: recallAt(ranked, hiddenSet, e.recallAt), hits: armHits.length, stapleHits: armHits.filter(isStaple).length };
@@ -988,6 +992,7 @@ function gradeDeck(
     cutPrecision,
     collectionRecall,
     arms,
+    deepRecall,
   };
 }
 
@@ -1240,6 +1245,8 @@ function repairDeck(deck: EvalDeck, model: SetModel, settings: Settings, data: D
 interface CommanderResult {
   bucket: string;
   addRecall: number;
+  /** Mean non-staple recall over the decks that hid a card that isn't a staple; null when none did. */
+  deepRecall: number | null;
   cutPrecision: number;
   collectionRecall: number;
   decks: number;
@@ -1353,6 +1360,10 @@ function run(
     commanders.set(key, {
       bucket: sizeBucket(training.aggregates.get(key)?.decks ?? 0, e.bucketMinDecks),
       addRecall: mean(results.map((r) => r.addRecall)),
+      deepRecall: (() => {
+        const deep = results.flatMap((r) => (r.deepRecall === null ? [] : [r.deepRecall]));
+        return deep.length === 0 ? null : mean(deep);
+      })(),
       cutPrecision: mean(results.map((r) => r.cutPrecision)),
       collectionRecall: mean(results.map((r) => r.collectionRecall)),
       decks: results.length,
@@ -1443,6 +1454,16 @@ function run(
   };
 }
 
+/** Non-staple recall per commander, for the commanders both runs graded on a card that isn't a staple, in one order. */
+function deepPairs(baseline: RunResult, candidate: RunResult, keys: readonly string[]) {
+  const pairs = keys.flatMap((k) => {
+    const b = baseline.commanders.get(k)?.deepRecall;
+    const c = candidate.commanders.get(k)?.deepRecall;
+    return b === null || b === undefined || c === null || c === undefined ? [] : [{ b, c }];
+  });
+  return { baselineDeepRecall: pairs.map((p) => p.b), candidateDeepRecall: pairs.map((p) => p.c) };
+}
+
 export function groupBy<T>(items: readonly T[], keyOf: (item: T) => string): Map<string, T[]> {
   const out = new Map<string, T[]>();
   for (const item of items) {
@@ -1477,6 +1498,8 @@ interface Summary {
   commanders: number;
   decksGraded: number;
   addRecall: Interval;
+  /** Recall over the hidden cards that aren't staples, over the commanders that hid one. */
+  deepRecall: Interval;
   cutPrecision: Interval;
   collectionRecall: Interval;
   stapleRate: number;
@@ -1523,6 +1546,11 @@ function summarize(label: string, result: RunResult, order: readonly string[], e
     decksGraded: result.decksGraded,
     addRecall: bootstrapMean(
       rows.map((r) => r.addRecall),
+      e.bootstrapResamples,
+      e.seed,
+    ),
+    deepRecall: bootstrapMean(
+      rows.flatMap((r) => (r.deepRecall === null ? [] : [r.deepRecall])),
       e.bootstrapResamples,
       e.seed,
     ),
@@ -1607,6 +1635,7 @@ function markdown(summaries: readonly Summary[], extras: string[]): string {
     lines.push('| Test | Mean (95% interval) |', '|---|---|');
     const ran = (section: EvalSection) => s.sections.includes(section);
     lines.push(`| Adds recall@k | ${interval(s.addRecall)} |`);
+    lines.push(`| Non-staple recall@k (hidden cards that aren't staples) | ${interval(s.deepRecall)} |`);
     if (ran('cuts')) lines.push(`| Cuts precision@k | ${interval(s.cutPrecision)} |`);
     if (ran('collection')) lines.push(`| Collection-mode recall@k | ${interval(s.collectionRecall)} |`);
     lines.push(`| Sol Ring rate (hits that are staples) | ${pct(s.stapleRate)} |`, '');
@@ -1777,9 +1806,7 @@ export async function evalHoldout({
           baseline: b.addRecall,
           candidateMean: candidateSummary.buckets.find((c) => c.bucket === b.bucket)?.addRecall.mean ?? 0,
         })),
-        baselineStapleRate: summaries[0]!.stapleRate,
-        candidateStapleRate: candidateSummary.stapleRate,
-        solRingTolerance: e.solRingTolerance,
+        ...deepPairs(baseline, candidate, keys),
         resamples: e.bootstrapResamples,
         seed: e.seed,
         minCommanders: e.minCommanders,
