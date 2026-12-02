@@ -12,6 +12,13 @@ import {
   deckAffinity,
   deckCurve,
   fitConditionalLogit,
+  LEARNED_ADD_FEATURES,
+  learnedAddFeatures,
+  learnedLinearScore,
+  logitOf,
+  neutralRateLogits,
+  rateLogits,
+  type LearnedRanker,
   linearScores,
   nearestDecks,
   neighbourIndex,
@@ -34,6 +41,7 @@ import {
   type RankGroup,
 } from '@mtg/core/scoring';
 import { DATA_DIR } from '../lib/config';
+import { readSnapshot, SNAPSHOT_VERSION, type Snapshot, type SnapshotContent } from '../lib/eval-snapshot';
 import { loadCorpusConfig, type CorpusConfig } from '../lib/corpus';
 import { connect, DATABASE_URL, reserve, type Sql } from '../lib/db';
 import { loadPairPoolDepth } from '../lib/serving';
@@ -83,7 +91,6 @@ import {
  * `--dump <dir>` also writes the fit and held-out feature matrices, for comparing other learners offline. Reads only.
  */
 
-const SNAPSHOT_VERSION = 1;
 /** The month after which decks are held out: two months of decks before today's data, many thousands of them. */
 const DEFAULT_HELD_AFTER = '2026-09';
 /** Fit-set decks: about 2 million candidate rows, plenty for ~35 weights, and within memory. */
@@ -156,32 +163,9 @@ const CONSTANT_IN_DECK = new Set<string>(['commander decks (log)']);
 // ---------------------------------------------------------------------------------------------------------------------
 // Snapshot
 
-interface Content {
-  /** Functional tag ids (uuid), by index. */
-  tagIds: string[];
-  /** card id → functional tag indices, parents through the hierarchy included. */
-  cardTags: Map<number, number[]>;
-  /** card id → oracle text of every face, lower case. */
-  text: Map<number, string>;
-  /** card id → Scryfall keywords, lower case. */
-  keywords: Map<number, string[]>;
-}
 
-interface Snapshot {
-  version: number;
-  takenAt: string;
-  /** Whether it came from a database other than local Supabase. Never the address itself. */
-  remote: boolean;
-  config: CorpusConfig;
-  scoring: Record<string, unknown>;
-  pairs: unknown;
-  pairPoolDepth: number;
-  data: Data;
-  brackets: BracketData;
-  content: Content;
-}
 
-async function loadContent(sql: Sql): Promise<Content> {
+async function loadContent(sql: Sql): Promise<SnapshotContent> {
   const [tagRows, textRows] = await Promise.all([
     sql<{ card_id: number; tags: string[] }[]>`
       select x.card_id, array_agg(distinct x.tag_id::text) as tags
@@ -348,6 +332,12 @@ const MODELS: { name: string; families: readonly Family[] }[] = [
 ];
 /** The play-rates model re-ranking today's own list only: what re-weighting alone does, with no new candidates. */
 const TODAYS_LIST_ARM = "learned: play rates, today's list only";
+/** The app's learned-score features (`@mtg/core/scoring` `learned-adds.ts`): what the exported weights apply to. */
+const APP_DIMS = LEARNED_ADD_FEATURES.length;
+/** The arm that ranks today's list by the exported weights, through the app's own feature function. */
+const APP_ARM = "app v1: exported weights on today's list";
+/** Today's totals are taken as logits above this, as the rates are: a 0 or 1 total would be infinite. */
+const TOTAL_FLOOR = 1e-4;
 /** The models the bracket test asks at every bracket. */
 const BRACKET_MODELS = ['learned: + bracket', 'learned: + bracket play rates'];
 /** The full model, whose scores the dump carries for other learners to compare against. */
@@ -404,7 +394,7 @@ function typePattern(types: readonly string[]): RegExp | null {
 /** Everything about the base decks the features read beyond the play rates. */
 interface World {
   data: Data;
-  content: Content;
+  content: SnapshotContent;
   brackets: BracketData;
   training: Training;
   trainingDecks: Map<string, EvalDeck[]>;
@@ -448,7 +438,7 @@ const bandOf = (bracket: number): Band => (bracket <= LOW_BRACKET_MAX ? 'low' : 
 function buildWorld(
   useDeclared: boolean,
   data: Data,
-  content: Content,
+  content: SnapshotContent,
   brackets: BracketData,
   base: readonly EvalDeck[],
   settings: Settings,
@@ -757,6 +747,11 @@ interface DeckCase {
   estimated: number;
   /** Each candidate's commander rate (a share; NaN where the rate is unknown), for the bracket columns. */
   inclusion: Float64Array;
+  /**
+   * Today's nonland list with the app's own learned-score features (`learnedAddFeatures`, as `rankAdds` computes them)
+   * and today's scores: what the exported weights are fitted, calibrated and graded on.
+   */
+  app: { ids: number[]; features: Float32Array; todayTotals: Float64Array };
 }
 
 function deckCase(world: World, ctx: KeyContext, deck: EvalDeck): DeckCase | null {
@@ -771,7 +766,9 @@ function deckCase(world: World, ctx: KeyContext, deck: EvalDeck): DeckCase | nul
   const held = (id: number) => taken.has(id);
   const model = ctx.model;
 
-  const todayAll = suggestedAdds(deck, visible, model, settings, data).map((s) => s.card.id as number);
+  const todaySuggestions = suggestedAdds(deck, visible, model, settings, data);
+  const todayAll = todaySuggestions.map((s) => s.card.id as number);
+  const todayTotal = new Map(todaySuggestions.map((s) => [s.card.id as number, s.score.total]));
   const today = todayAll.filter((id) => data.nonland.has(id));
 
   // Candidates: today's pool, then the other sources.
@@ -842,13 +839,13 @@ function deckCase(world: World, ctx: KeyContext, deck: EvalDeck): DeckCase | nul
   // A card too few decks anywhere could have run (usually a new one) has no usable rate. The app scores it at the median
   // of the other candidates, neither buried nor promoted, and so do the rate columns here; a flag marks it as well.
   const inclusion = new Float64Array(candidates.length).fill(Number.NaN);
-  const rateLogits = candidates.map((id, row) => {
+  const candidateRates = candidates.map((id, row) => {
     const r = model.rates(id);
     if (r.evidence.limited) return null;
     inclusion[row] = r.commanderRate?.inclusion ?? r.baseline;
     return { pop: logit(r.commanderRate?.inclusion ?? r.baseline), base: logit(r.baseline) };
   });
-  const known = rateLogits.filter((x) => x !== null);
+  const known = candidateRates.filter((x) => x !== null);
   const neutral = { pop: median(known.map((x) => x.pop)), base: median(known.map((x) => x.base)) };
 
   candidates.forEach((id, row) => {
@@ -856,7 +853,7 @@ function deckCase(world: World, ctx: KeyContext, deck: EvalDeck): DeckCase | nul
       features[row * DIMS + i] = Number.isFinite(v) ? v : 0;
     };
     const card = data.cards.get(id)!;
-    const rate = rateLogits[row] ?? null;
+    const rate = candidateRates[row] ?? null;
     const { pop, base } = rate ?? neutral;
     f(IX['play rate unknown'], rate === null ? 1 : 0);
     f(IX['commander rate (logit)'], pop);
@@ -915,7 +912,32 @@ function deckCase(world: World, ctx: KeyContext, deck: EvalDeck): DeckCase | nul
     f(IX['game changer'], card.summary.gameChanger ? 1 : 0);
   });
   writeBracketColumns(world, ctx, candidates, features, inclusion, bracket);
-  return { deck, hidden, today, todayAll, candidates, features, declared, estimated, inclusion };
+  // The app's features over today's nonland list, exactly as rankAdds builds them: unknown rates at the list's median.
+  const appNeutral = neutralRateLogits(
+    today.flatMap((id) => {
+      const known = rateLogits(model.rates(id));
+      return known ? [known] : [];
+    }),
+  );
+  const appFeatures = new Float32Array(today.length * APP_DIMS);
+  today.forEach((id, row) => {
+    const card = data.cards.get(id)!;
+    const pull = affinity ? deckAffinity(id, visible, affinity.lifts, affinity.weights, settings.scoring.affinity) : null;
+    appFeatures.set(
+      learnedAddFeatures({
+        rates: rateLogits(model.rates(id)),
+        neutral: appNeutral,
+        effectiveDeckCount: model.corpus.effectiveDeckCount,
+        affinity: pull ? pull.value : null,
+        staple: data.staples.get(id) ?? 0,
+        manaValue: card.summary.manaValue,
+        typeLine: card.summary.typeLine,
+      }),
+      row * APP_DIMS,
+    );
+  });
+  const app = { ids: today, features: appFeatures, todayTotals: Float64Array.from(today, (id) => todayTotal.get(id) ?? Number.NaN) };
+  return { deck, hidden, today, todayAll, candidates, features, declared, estimated, inclusion, app };
 }
 
 /**
@@ -1010,6 +1032,7 @@ interface Checkpoint {
   signature: string;
   fitGraded: number;
   models: FittedModel[];
+  appRanker: LearnedRanker;
   doneKeys: Set<string>;
   evalGraded: number;
   grader: Grader;
@@ -1240,6 +1263,75 @@ function bracketReport(grades: BracketGrades, e: EvalConfig): string[] {
 }
 
 /**
+ * The weights the app reads (`app_config.learned_ranker`): a conditional logit over the app's own features on today's
+ * list, and a calibration onto today's 0–1 scale that matches the mean and spread of the logit of today's totals over
+ * the same rows, so the owned boost, the buy list's margin and the build's floors keep their meaning, and learned cards
+ * span the same range as the lands the blend still scores. Not a least-squares line: that pulls every score toward the
+ * mean, and the best learned cards would land under lands they should outrank.
+ */
+function exportedRanker(groups: readonly (RankGroup & { totals: Float64Array })[], takenAt: string, heldAfter: string): LearnedRanker {
+  const fit = fitConditionalLogit(groups, APP_DIMS, LOGIT_OPTIONS);
+  const draft: LearnedRanker = {
+    version: 1,
+    features: [...LEARNED_ADD_FEATURES],
+    weights: Array.from(fit.weights),
+    mean: Array.from(fit.scaler.mean),
+    scale: Array.from(fit.scaler.scale),
+    calibration: { slope: 1, intercept: 0 },
+    fittedOn: `eval:ranker, snapshot ${takenAt}, decks updated up to ${heldAfter}, ${groups.length} decks`,
+  };
+  let n = 0;
+  let sx = 0;
+  let sy = 0;
+  let sxx = 0;
+  let sxy = 0;
+  let syy = 0;
+  for (const g of groups) {
+    for (let row = 0; row < g.rows; row++) {
+      const total = g.totals[row] ?? Number.NaN;
+      if (!Number.isFinite(total)) continue;
+      const x = learnedLinearScore(Float64Array.from(g.features.subarray(row * APP_DIMS, (row + 1) * APP_DIMS)), draft);
+      const y = Math.log(Math.max(TOTAL_FLOOR, total) / Math.max(TOTAL_FLOOR, 1 - total));
+      n++;
+      sx += x;
+      sy += y;
+      sxx += x * x;
+      sxy += x * y;
+      syy += y * y;
+    }
+  }
+  const meanX = sx / n;
+  const meanY = sy / n;
+  const varX = sxx / n - meanX * meanX;
+  const varY = syy / n - meanY * meanY;
+  const covariance = sxy / n - meanX * meanY;
+  if (!(covariance > 0 && varX > 0)) throw new Error(`eval:ranker: the learned score runs against today's (covariance ${covariance}).`);
+  const slope = Math.sqrt(varY / varX);
+  return { ...draft, calibration: { slope, intercept: meanY - slope * meanX } };
+}
+
+/** Writes the exported weights as JSON and as the SQL that puts them in `app_config.learned_ranker` (owner runs it). */
+function writeExport(ranker: LearnedRanker, stamp: string): { json: string; sql: string } {
+  const json = path.join(DATA_DIR, 'reports', `learned-ranker-${stamp}.json`);
+  const sql = path.join(DATA_DIR, 'hosted-sync', `learned-ranker-${stamp}.sql`);
+  mkdirSync(path.dirname(json), { recursive: true });
+  mkdirSync(path.dirname(sql), { recursive: true });
+  const value = JSON.stringify(ranker);
+  writeFileSync(json, JSON.stringify(ranker, null, 2));
+  writeFileSync(
+    sql,
+    [
+      '-- The learned add score (app_config.learned_ranker), from cli eval:ranker. Code before it ignores this row; code',
+      '-- that reads it ranks nonland adds and build picks by these weights. Delete the row to go back to weights.add.',
+      `insert into public.app_config (key, value) values ('learned_ranker', '${value.replace(/'/g, "''")}'::jsonb)`,
+      'on conflict (key) do update set value = excluded.value, updated_at = now();',
+      '',
+    ].join('\n'),
+  );
+  return { json, sql };
+}
+
+/**
  * The split: held-out decks (updated after `heldAfter`, in the development or the final half), a fit set drawn from the
  * older decks, and the base (the other older decks) every statistic comes from.
  */
@@ -1311,9 +1403,7 @@ export async function evalRanker({
   if (!/^\d{4}-\d{2}$/.test(heldAfter)) throw new Error('--held-after takes YYYY-MM.');
   const clock = startClock();
   const started = Date.now();
-  const snapshot = clock.time('load', () => v8.deserialize(readFileSync(snapshotIn)) as Snapshot);
-  if (snapshot.version !== SNAPSHOT_VERSION)
-    throw new Error(`snapshot version ${snapshot.version}; this run reads ${SNAPSHOT_VERSION}. Take a new one.`);
+  const snapshot = clock.time('load', () => readSnapshot(snapshotIn));
   const { data, brackets, content } = snapshot;
   const scoring = parseScoringConfig(snapshot.scoring);
   const settings: Settings = {
@@ -1350,6 +1440,7 @@ export async function evalRanker({
     bracketTest,
     features: FEATURES,
     models: MODELS,
+    appFeatures: LEARNED_ADD_FEATURES,
   });
   const checkpointFile = dumpDir
     ? null
@@ -1371,18 +1462,25 @@ export async function evalRanker({
 
   let fitGraded = checkpoint?.fitGraded ?? 0;
   let models: FittedModel[] = checkpoint?.models ?? [];
+  let appRanker: LearnedRanker | null = checkpoint?.appRanker ?? null;
   if (!checkpoint) {
     // Fit set: candidates and features, kept for fitting, then let go.
     const fitGroups: RankGroup[] = [];
+    const appGroups: (RankGroup & { totals: Float64Array })[] = [];
     const fitDump = dumpDir ? new Dump(dumpDir, 'fit') : null;
     fitGraded = clock.time('fit features', () =>
       forEachCase(world, fit, (c, ctx) => {
         const hidden = new Set(c.hidden);
         const positives = c.candidates.flatMap((id, row) => (hidden.has(id) ? [row] : []));
         if (positives.length > 0) fitGroups.push({ features: c.features, rows: c.candidates.length, positives });
+        const appPositives = c.app.ids.flatMap((id, row) => (hidden.has(id) ? [row] : []));
+        if (appPositives.length > 0)
+          appGroups.push({ features: c.app.features, rows: c.app.ids.length, positives: appPositives, totals: c.app.todayTotals });
         fitDump?.write(c, ctx, {}, isStaple, isNewFor(c.deck));
       }),
     );
+    appRanker = clock.time('fitting', () => exportedRanker(appGroups, snapshot.takenAt, heldAfter));
+    appGroups.length = 0;
     fitDump?.close();
     console.log(`eval:ranker: ${fitGraded} fit decks, ${fitGroups.reduce((s, g) => s + g.rows, 0)} candidate rows.`);
     models = clock.time('fitting', () =>
@@ -1400,9 +1498,20 @@ export async function evalRanker({
   const doneKeys = checkpoint?.doneKeys ?? new Set<string>();
   let gradedBefore = checkpoint?.evalGraded ?? 0;
   const bracketGrades: BracketGrades = checkpoint?.bracketGrades ?? { cells: new Map(), overlap: new Map() };
+  if (!appRanker) throw new Error('eval:ranker: no exported ranker was fitted.');
+  const ranker: LearnedRanker = appRanker;
   const save = () => {
     if (checkpointFile)
-      saveCheckpoint(checkpointFile, { signature, fitGraded, models, doneKeys, evalGraded: gradedBefore, grader, bracketGrades });
+      saveCheckpoint(checkpointFile, {
+        signature,
+        fitGraded,
+        models,
+        appRanker: ranker,
+        doneKeys,
+        evalGraded: gradedBefore,
+        grader,
+        bracketGrades,
+      });
   };
   save();
   const evalDump = dumpDir ? new Dump(dumpDir, 'eval') : null;
@@ -1447,6 +1556,16 @@ export async function evalRanker({
                   (row) => at(row, popIndex),
                 ),
               ),
+        );
+        const appScores = c.app.ids.map((_, row) =>
+          learnedLinearScore(Float64Array.from(c.app.features.subarray(row * APP_DIMS, (row + 1) * APP_DIMS)), ranker),
+        );
+        rankings.set(
+          APP_ARM,
+          c.app.ids
+            .map((id, row) => ({ id, s: appScores[row] ?? 0 }))
+            .sort((a, b) => b.s - a.s || a.id - b.id)
+            .map((x) => x.id),
         );
         grade(grader, world, c, ctx, rankings);
         if (bracketTest && c.declared !== null) {
@@ -1546,6 +1665,8 @@ export async function evalRanker({
     `Time: ${timings(clock.ms)}.`,
     '',
   );
+  const exported = writeExport(ranker, new Date().toISOString().replace(/[:.]/g, '-'));
+  lines.push(`Exported weights: ${exported.json}; SQL for app_config.learned_ranker: ${exported.sql}.`, '');
   const report = lines.join('\n');
   const dir = path.join(DATA_DIR, 'reports');
   mkdirSync(dir, { recursive: true });

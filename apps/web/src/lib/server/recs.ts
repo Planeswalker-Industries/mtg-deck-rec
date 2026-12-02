@@ -14,7 +14,16 @@ import type {
   TagId,
   TagRef,
 } from "@mtg/core/contract";
-import { buildTally, buyLines, manaLetters, openBuyLines, toTallyCard, type BuyLines, type DeckTally, type TallyEntry } from "@mtg/core/journey";
+import {
+  buildTally,
+  buyLines,
+  manaLetters,
+  openBuyLines,
+  toTallyCard,
+  type BuyLines,
+  type DeckTally,
+  type TallyEntry,
+} from "@mtg/core/journey";
 import {
   ADD_POOL_SIZE,
   BASIC_LAND_NAMES,
@@ -98,9 +107,7 @@ function parseRoleTargets(value: unknown): RoleTarget[] {
   if (!Array.isArray(roles)) return [];
   return roles.flatMap((r): RoleTarget[] => {
     const { tagId, label, target } = (r ?? {}) as Record<string, unknown>;
-    return typeof tagId === "string" && typeof label === "string" && typeof target === "number"
-      ? [{ roleId: tagId, label, target }]
-      : [];
+    return typeof tagId === "string" && typeof label === "string" && typeof target === "number" ? [{ roleId: tagId, label, target }] : [];
   });
 }
 
@@ -137,7 +144,8 @@ export function swapWithRoles(result: SwapResult, ...pools: readonly (SwapPool |
   };
 }
 
-const rankCards = (rows: ReadonlyMap<number, CardRow>): Map<number, RankCard> => new Map([...rows].map(([id, row]) => [id, rankCardOf(row)]));
+const rankCards = (rows: ReadonlyMap<number, CardRow>): Map<number, RankCard> =>
+  new Map([...rows].map(([id, row]) => [id, rankCardOf(row)]));
 
 /** The commanders' combined colour identity, as a bitmask. */
 const identityMask = (commanderRows: Iterable<CardRow>): number => [...commanderRows].reduce((mask, row) => mask | row.color_identity, 0);
@@ -409,7 +417,11 @@ export async function getAddSuggestions(
  */
 export async function getBuild(
   db: PublicClient,
-  { context, collection = null, fill = "none" }: { context: RecContext; collection?: CollectionCopies | null; fill?: BuildFill | undefined },
+  {
+    context,
+    collection = null,
+    fill = "none",
+  }: { context: RecContext; collection?: CollectionCopies | null; fill?: BuildFill | undefined },
 ): Promise<BuildResult> {
   const available = await availabilityFor(db, collection);
   const [served, standIns, roleTargets, roleTags, scoring, bracket, statInputs] = await Promise.all([
@@ -502,7 +514,9 @@ export async function getFix(
     loadStandIns(db, available),
     loadRoleTargets(db),
     loadRoleTags(db),
-    loadScoringConfig(),
+    // Fix weighs an add's score against a deck card's play score, a balance struck with the blend's scale. The learned
+    // add score (`scoring.learned`) hasn't been checked against it, so Fix keeps the blend until it has.
+    loadScoringConfig().then((loaded) => ({ ...loaded, learned: null })),
     loadBracketBasics(db),
     // In 'first' mode Fix brings an owned card in ahead of an unowned one that scores a little higher, as Add does.
     loadOwnedBoost(db, context),
@@ -563,7 +577,8 @@ export async function getFix(
   const pool = fixPool({
     adds: ranked.groups.flatMap((g) => g.suggestions),
     // A twin standing in fills the roles of the card it stands in for.
-    rolesOf: (add: AddSuggestion) => roles.get(add.card.id) ?? (add.owned?.standsInFor ? roles.get(add.owned.standsInFor.id) : undefined) ?? [],
+    rolesOf: (add: AddSuggestion) =>
+      roles.get(add.card.id) ?? (add.owned?.standsInFor ? roles.get(add.owned.standsInFor.id) : undefined) ?? [],
     basics: basicColours.flatMap((colour) => {
       const card = basicLands.get(colour);
       return card ? [{ card, owned: owned(card) }] : [];
@@ -588,6 +603,8 @@ export async function getFix(
     mode: modeOf(context),
     confidence: corpus.confidence,
     pool,
-    illegalIds: cut.suggestions.filter((s) => s.reasons.includes("NOT_LEGAL") || s.reasons.includes("OUTSIDE_COLOR_IDENTITY")).map((s) => s.card.id),
+    illegalIds: cut.suggestions
+      .filter((s) => s.reasons.includes("NOT_LEGAL") || s.reasons.includes("OUTSIDE_COLOR_IDENTITY"))
+      .map((s) => s.card.id),
   };
 }

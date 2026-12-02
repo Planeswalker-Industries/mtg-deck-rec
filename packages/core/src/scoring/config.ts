@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { learnedRankerSchema } from './learned-adds';
 
 /**
  * Every scoring weight and threshold, read from the database (T057). The repo is public, so none of these live in code:
@@ -146,6 +147,11 @@ export const scoringConfigSchema = z.object({
     /** How many combos the group lists. */
     maxSuggestions: z.int().min(0),
   }),
+  /**
+   * The learned add score's weights (`learned-adds.ts`). Not part of `app_config.scoring`: they live in their own row,
+   * `app_config.learned_ranker`, which the loaders fold in here. Absent, adds and builds use `weights.add`.
+   */
+  learned: learnedRankerSchema.nullable().optional(),
 });
 
 export type ScoringConfig = z.infer<typeof scoringConfigSchema>;

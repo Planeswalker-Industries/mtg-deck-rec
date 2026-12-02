@@ -18,7 +18,14 @@ import type {
 } from '../contract';
 import type { Availability } from '../collection/availability';
 import { COLOR_ORDER } from '../formats/commander/color-identity';
-import { bracketSignals, estimateBracket, extraTurnLimit, gameChangerLimit, isCheckedComplete, type ComboFacts } from '../formats/commander/bracket';
+import {
+  bracketSignals,
+  estimateBracket,
+  extraTurnLimit,
+  gameChangerLimit,
+  isCheckedComplete,
+  type ComboFacts,
+} from '../formats/commander/bracket';
 import { COMMANDER_DECK_SIZE } from '../formats/commander/validate';
 import { cardCategory, roleGap, roleShortfalls } from './add';
 import { affinityTracker, deckAffinity, type DeckCardWeight, type PairLifts } from './affinity';
@@ -45,6 +52,7 @@ import {
   completeACombo,
   curveTargetsFor,
   identityMaskOf,
+  learnedScorer,
   mainDeckIds,
   owningOf,
   byStaple,
@@ -299,11 +307,27 @@ export function buildDeck(input: BuildInput): BuildRanking {
     scoring.corpus,
   );
 
+  // The learned add score (`scoring.learned`) for nonland cards, when a ranker is set; the blend otherwise.
+  const learned = learnedScorer(
+    scoring.learned ?? null,
+    [...new Set([...input.poolIds, ...(input.fillIds ?? [])])].map((cardId) => ({ cardId, rates: rates.get(cardId) ?? null })),
+    cards,
+    corpus,
+    input.staples,
+  );
+
   /** m(c | deck): the add score against a deck's role shortfalls, curve and affinity. */
-  const marginal = (id: number, affinity: ReturnType<typeof deckAffinity>, shortfalls: ReadonlyMap<string, number>, buckets: ReadonlyMap<string, number>) => {
+  const marginal = (
+    id: number,
+    affinity: ReturnType<typeof deckAffinity>,
+    shortfalls: ReadonlyMap<string, number>,
+    buckets: ReadonlyMap<string, number>,
+  ) => {
     const card = cards.get(id) as RankCard;
     const { gap, roleIds } = roleGap([...(roles.get(id) ?? [])], shortfalls);
     const land = isFrontLand(card.summary.typeLine);
+    const fitted = learned?.(id, affinity ? affinity.value : null);
+    if (fitted) return { score: fitted, roleIds, pairedWith: affinity?.pairedWith ?? [] };
     const score: ScoreBreakdown = blendScore(
       {
         tag: null,
@@ -394,7 +418,10 @@ export function buildDeck(input: BuildInput): BuildRanking {
   const affordable = (id: number, free?: boolean) => {
     if (!budgeted) return true;
     const card = cards.get(id);
-    return card !== undefined && withinBudget(card.summary, free ?? !bought(id), card.isBasicLand, effectiveCapUsd({ cardCapUsd: cardCap, spendLeftUsd: spendLeft }));
+    return (
+      card !== undefined &&
+      withinBudget(card.summary, free ?? !bought(id), card.isBasicLand, effectiveCapUsd({ cardCapUsd: cardCap, spendLeftUsd: spendLeft }))
+    );
   };
 
   /**
@@ -634,7 +661,9 @@ export function buildDeck(input: BuildInput): BuildRanking {
     const others = deck.filter((other) => other !== id);
     const counts = new Map(finalCounts);
     for (const role of roles.get(id) ?? []) counts.set(role, (counts.get(role) ?? 1) - 1);
-    const buckets = deckCurve(others.flatMap((o) => (cards.has(o) ? [{ manaValue: cards.get(o)!.summary.manaValue, isLand: isLand(o) }] : [])));
+    const buckets = deckCurve(
+      others.flatMap((o) => (cards.has(o) ? [{ manaValue: cards.get(o)!.summary.manaValue, isLand: isLand(o) }] : [])),
+    );
     const affinity = input.affinity ? deckAffinity(id, others, input.affinity.lifts, input.affinity.weights, scoring.affinity) : null;
     pickScores.set(id, suggestionOf(id, marginal(id, affinity, roleShortfalls(counts, targets), buckets)));
   }
