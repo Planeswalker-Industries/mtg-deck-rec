@@ -340,3 +340,148 @@ func TestAppConfigReadsTheValueColumn(t *testing.T) {
 		t.Fatalf("got %s", got)
 	}
 }
+
+// answerStatementTimeout is PostgREST's answer when the database's statement timeout stopped the call.
+func answerStatementTimeout(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusInternalServerError)
+	fmt.Fprint(w, `{"code":"57014","details":null,"hint":null,"message":"canceling statement due to statement timeout"}`)
+}
+
+// newTimeoutScripted is newScripted with the statement-timeout wait shortened and a hook that records the calls it
+// was told about.
+func newTimeoutScripted(t *testing.T, answer func(n int, w http.ResponseWriter)) (*Client, *int, *[]string) {
+	t.Helper()
+	c, calls := newScripted(t, answer)
+	c.timeoutWait = retryTestWait
+	var recovered []string
+	c.OnTimeoutRecovered(func(_ context.Context, call string) { recovered = append(recovered, call) })
+	return c, calls, &recovered
+}
+
+func timeoutThenOK(n int, w http.ResponseWriter) {
+	if n == 1 {
+		answerStatementTimeout(w)
+		return
+	}
+	answerOK(w)
+}
+
+// Postgres rolled the cancelled statement back, so one more try is safe; the hook hears of the call that passed.
+func TestRPCRetriesAStatementTimeoutOnce(t *testing.T) {
+	c, calls, recovered := newTimeoutScripted(t, timeoutThenOK)
+	var out struct {
+		N int `json:"n"`
+	}
+	if err := c.RPCInto(context.Background(), "crawl_seed_commanders", nil, &out); err != nil {
+		t.Fatalf("a statement timeout should be retried: %v", err)
+	}
+	if *calls != 2 || out.N != 1 {
+		t.Fatalf("got %d calls and %+v, want 2 calls and the second answer", *calls, out)
+	}
+	if len(*recovered) != 1 || (*recovered)[0] != "crawl_seed_commanders" {
+		t.Fatalf("hook got %v, want one call for crawl_seed_commanders", *recovered)
+	}
+}
+
+// A second timeout is the database really being slow: the caller gets the error, and nothing passed to report.
+func TestRPCFailsAfterASecondStatementTimeout(t *testing.T) {
+	c, calls, recovered := newTimeoutScripted(t, func(_ int, w http.ResponseWriter) { answerStatementTimeout(w) })
+	_, err := c.RPC(context.Background(), "crawl_upsert_decks", nil)
+	var restErr *Error
+	if !errors.As(err, &restErr) || restErr.Status != http.StatusInternalServerError {
+		t.Fatalf("want the 500, got %v", err)
+	}
+	if *calls != 2 {
+		t.Fatalf("got %d calls, want 2 (one try and one retry)", *calls)
+	}
+	if len(*recovered) != 0 {
+		t.Fatalf("hook should not fire for a call that failed: %v", *recovered)
+	}
+}
+
+// Any other 500 is the function raising: running it again raises again.
+func TestRPCNeverRetriesAnotherServerError(t *testing.T) {
+	c, calls, _ := newTimeoutScripted(t, func(_ int, w http.ResponseWriter) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusInternalServerError)
+		fmt.Fprint(w, `{"code":"P0001","message":"unknown source"}`)
+	})
+	if _, err := c.RPC(context.Background(), "crawl_state", nil); err == nil {
+		t.Fatal("want the 500")
+	}
+	if *calls != 1 {
+		t.Fatalf("got %d calls, want 1", *calls)
+	}
+}
+
+// A call that must not repeat may still repeat a timed-out attempt: that attempt was rolled back, so nothing landed.
+func TestRPCOnceRetriesAStatementTimeout(t *testing.T) {
+	c, calls, recovered := newTimeoutScripted(t, timeoutThenOK)
+	if _, err := c.RPCOnce(context.Background(), "crawl_create_run", nil); err != nil {
+		t.Fatalf("a statement timeout should be retried: %v", err)
+	}
+	if *calls != 2 {
+		t.Fatalf("got %d calls, want 2", *calls)
+	}
+	if len(*recovered) != 1 {
+		t.Fatalf("hook got %v, want one call", *recovered)
+	}
+}
+
+// The hook writes a ticket through log_error_event: hearing of that call would loop.
+func TestTimeoutHookSkipsTheErrorLog(t *testing.T) {
+	c, calls, recovered := newTimeoutScripted(t, timeoutThenOK)
+	if _, err := c.RPCOnce(context.Background(), "log_error_event", nil); err != nil {
+		t.Fatal(err)
+	}
+	if *calls != 2 {
+		t.Fatalf("got %d calls, want 2", *calls)
+	}
+	if len(*recovered) != 0 {
+		t.Fatalf("hook should not fire for log_error_event: %v", *recovered)
+	}
+}
+
+// Table reads retry too, and name the table.
+func TestAppConfigRetriesAStatementTimeout(t *testing.T) {
+	c, calls, recovered := newTimeoutScripted(t, func(n int, w http.ResponseWriter) {
+		if n == 1 {
+			answerStatementTimeout(w)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `[{"value":{"maxDecksPerRun":500}}]`)
+	})
+	got, err := c.AppConfig(context.Background(), "archidekt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(got), "maxDecksPerRun") || *calls != 2 {
+		t.Fatalf("got %s after %d calls", got, *calls)
+	}
+	if len(*recovered) != 1 || (*recovered)[0] != "app_config" {
+		t.Fatalf("hook got %v, want app_config", *recovered)
+	}
+}
+
+// The timeout retry does not use up the gateway retries, nor they it.
+func TestStatementTimeoutRetryIsSeparateFromGatewayRetries(t *testing.T) {
+	c, calls, recovered := newTimeoutScripted(t, func(n int, w http.ResponseWriter) {
+		switch n {
+		case 1, 3:
+			w.WriteHeader(http.StatusBadGateway)
+		case 2:
+			answerStatementTimeout(w)
+		default:
+			answerOK(w)
+		}
+	})
+	c.waits = []time.Duration{retryTestWait, retryTestWait}
+	if _, err := c.RPC(context.Background(), "crawl_state", nil); err != nil {
+		t.Fatalf("two gateway errors and one timeout fit the retries: %v", err)
+	}
+	if *calls != 4 || len(*recovered) != 1 {
+		t.Fatalf("got %d calls and hook %v, want 4 calls and one hook call", *calls, *recovered)
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -73,7 +74,7 @@ type LogEntry struct {
 	// Fingerprint groups repeats into one ticket: sha256 hex of a string that is stable for the same failure.
 	Fingerprint string
 	Level       string // "error" or "warning"
-	Area        string // dotted, under crawl.<source>.
+	Area        string // dotted, under crawl.<source>. (crawl.db. for the shared database client)
 	Code        string
 	Message     string
 	Detail      map[string]any
@@ -432,6 +433,38 @@ func (s *SupabaseStore) LogError(ctx context.Context, entry LogEntry) error {
 		"p_detail":      detail,
 	})
 	return err
+}
+
+// slowCallArea is the ticket area for database calls that hit the statement timeout and passed on the retry. Not
+// under a source: the Supabase client is shared, and the call's name says which crawl step it was.
+const slowCallArea = "crawl.db.slowCall"
+
+// slowCallCode is the ticket code for those calls.
+const slowCallCode = "statement_timeout"
+
+// SlowCallEntry is the warning ticket for a call that timed out and passed on its retry: one ticket per function (or
+// table), so a call that keeps getting slow adds up in one place before it starts failing runs.
+func SlowCallEntry(call string) LogEntry {
+	return LogEntry{
+		Fingerprint: Fingerprint(slowCallArea, call),
+		Level:       "warning",
+		Area:        slowCallArea,
+		Code:        slowCallCode,
+		Message:     call + " timed out and passed on a retry",
+		Detail:      map[string]any{"rpc": call},
+	}
+}
+
+// SlowCallHook is what main installs on the Supabase client (OnTimeoutRecovered): it writes SlowCallEntry for the
+// call. A ticket that does not land is logged, and the call it reports has already passed.
+func SlowCallHook(client *supabase.Client, log *slog.Logger) func(ctx context.Context, call string) {
+	// LogError reads only the client, so this store needs no source.
+	store := &SupabaseStore{client: client}
+	return func(ctx context.Context, call string) {
+		if err := store.LogError(ctx, SlowCallEntry(call)); err != nil {
+			log.Error("writing the slow-call ticket", "call", call, "err", err)
+		}
+	}
 }
 
 func assertState(state string) string {
