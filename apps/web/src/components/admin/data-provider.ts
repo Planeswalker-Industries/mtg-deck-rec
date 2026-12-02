@@ -10,6 +10,7 @@ import {
   type AdminDeckCard,
   type AdminSiteStats,
   AdminWorkerSchedule,
+  type AdminTopdeckOverview,
   type AdminSyncRun,
   type AdminSyncRunPage,
   type AdminTag,
@@ -41,6 +42,7 @@ const DECKS = "/api/admin/decks";
 const HOME = "/api/admin/home";
 const CRAWLS = "/api/admin/crawls";
 const WORKER = "/api/admin/worker";
+const TOPDECK = "/api/admin/topdeck";
 
 /** React Admin's default page size, used when a list asks without saying. */
 const DEFAULT_PER_PAGE = 25;
@@ -121,11 +123,9 @@ interface ResourceApi {
   remove(id: unknown): Promise<RaRecord>;
 }
 
-const refuse =
-  (message: string) =>
-  async (): Promise<never> => {
-    throw new HttpError(message, 400);
-  };
+const refuse = (message: string) => async (): Promise<never> => {
+  throw new HttpError(message, 400);
+};
 
 const users: ResourceApi = {
   async list(resource, params) {
@@ -267,6 +267,8 @@ const provider = {
   getWorkerSchedule: () => call<AdminWorkerSchedule>(WORKER),
   requestWorkerRun: (duty: string) =>
     call<{ duty: string; requestedAt: string }>(`${WORKER}/run`, { method: "POST", body: JSON.stringify({ duty }) }),
+  getTopdeckOverview: () => call<AdminTopdeckOverview>(TOPDECK),
+  setTopdeckCounted: (counted: boolean) => call<AdminTopdeckOverview>(TOPDECK, { method: "POST", body: JSON.stringify({ counted }) }),
 };
 
 /** The provider's own methods beside React Admin's, for `useDataProvider<AdminDataProvider>()`. */
@@ -281,6 +283,8 @@ export type AdminDataProvider = DataProvider &
     | "getCrawlSources"
     | "getWorkerSchedule"
     | "requestWorkerRun"
+    | "getTopdeckOverview"
+    | "setTopdeckCounted"
   >;
 
 /**
