@@ -178,5 +178,9 @@
  * v42 (2026-11-25): usage numbers (owner asked 2026-11-25). ActionsApi gains `recordJourneyStart` (JourneyStartKind):
  * the deck tool counts each journey it starts, from a pasted deck or a commander's build, for the admin home. Works
  * signed out, rate-limited per visitor. Additive.
+ *
+ * v43 (2026-11-30, revised 2026-12-01): deck assemble (T110; owner approved). ActionsApi gains `copyDeck({ deckId,
+ * built? })` → { deckId, code, commanderSlug }: signed in only, another player's public deck; `built` makes a built
+ * copy. setDeckBuilt stays owner-only and deleteDeck still removes the deck, as in v42. Additive.
  */
-export const CONTRACT_VERSION = 42;
+export const CONTRACT_VERSION = 43;

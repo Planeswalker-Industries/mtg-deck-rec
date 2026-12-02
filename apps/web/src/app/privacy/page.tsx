@@ -9,7 +9,7 @@ export const metadata: Metadata = {
   description: "What Spell Chasm collects, why, who else handles it, and how to delete your account.",
 };
 
-const UPDATED = "25 November 2026";
+const UPDATED = "1 December 2026";
 
 // Boilerplate drafted 2026-09-21 from how the app actually stores data; the owner's decisions are the retention of a
 // deleted account's email (abuse prevention) and the use of submitted data (recommendations only, never sold). The
@@ -24,8 +24,8 @@ export default function PrivacyPage() {
       </header>
 
       <p>
-        Spell Chasm is a hobby project that suggests cards for Commander decks. This page explains what we collect when
-        you use it, what we do with it, how the site pays for itself, and what you can do about it.
+        Spell Chasm is a hobby project that suggests cards for Commander decks. This page explains what we collect when you use it, what we
+        do with it, how the site pays for itself, and what you can do about it.
       </p>
 
       <Section title="The short version">
@@ -33,9 +33,7 @@ export default function PrivacyPage() {
           <li>You can use the deck tool without an account. Nothing you paste is stored on our servers unless you save it.</li>
           <li>What you submit — decks, collections, votes — is used to run the site and improve its recommendations.</li>
           <li>We never sell your data, and never use it for anything else. No ads and no analytics.</li>
-          <li>
-            Links to TCGplayer are affiliate links. They help pay for the servers and never change which cards we suggest.
-          </li>
+          <li>Links to TCGplayer are affiliate links. They help pay for the servers and never change which cards we suggest.</li>
           <li>You can delete your account at any time from your account page.</li>
         </ul>
       </Section>
@@ -43,55 +41,55 @@ export default function PrivacyPage() {
       <Section title="What we collect">
         <dl className="flex flex-col gap-3">
           <Item term="Your account">
-            Your email address. If you sign in with Google, Google also shares your name and profile picture address,
-            which our sign-in provider stores with the account. We also keep the display name you choose, and when you
-            signed up and last signed in.
+            Your email address. If you sign in with Google, Google also shares your name and profile picture address, which our sign-in
+            provider stores with the account. We also keep the display name you choose, and when you signed up and last signed in.
           </Item>
           <Item term="Decks you save">
-            The deck&apos;s name and its cards. The text you pasted is not kept. New decks are public, so anyone with the
-            link can see them; you can make a deck private from its page.
+            The deck&apos;s name and its cards. The text you pasted is not kept. New decks are public, so anyone with the link can see them;
+            you can make a deck private from its page. Decklists are stored, deleted, and/or used as necessary for statistics, sharing,
+            and/or other purposes directly tied to the improvement of the platform. When other players copy your deck, it stays public while
+            their copy exists, and its page shows you how many did (&quot;Built N times&quot;) as a count only, never who.
           </Item>
           <Item term="Your collection">
-            If you import a collection while signed in: each card, and the printing, finish, condition and language when
-            your file includes them. A collection is private until you turn on its share link; then anyone with the link
-            can see its cards and how many copies you have. Turning the link off stops it working.
+            If you import a collection while signed in: each card, and the printing, finish, condition and language when your file includes
+            them. A collection is private until you turn on its share link; then anyone with the link can see its cards and how many copies
+            you have. Turning the link off stops it working.
           </Item>
           <Item term="Votes">
-            When you rate a suggested replacement, we keep the vote along with what was on screen at the time (the other
-            suggestions shown and their order), so we can tell which suggestions work.
+            When you rate a suggested replacement, we keep the vote along with what was on screen at the time (the other suggestions shown
+            and their order), so we can tell which suggestions work.
           </Item>
           <Item term="Suggestions you see">
-            When the deck tool shows you cards to add, cut or swap, we record which cards it showed and in what order, and
-            which ones you took or passed on, with the deck&apos;s commander and bracket. It tells us how good our
-            suggestions are. It is kept like votes: with your account if you are signed in, otherwise with the salted hash
-            below, and there is no setting to turn it off. The homepage shows how many visitors built or tuned a deck with
-            each popular commander, as a count only.
+            When the deck tool shows you cards to add, cut or swap, we record which cards it showed and in what order, and which ones you
+            took or passed on, with the deck&apos;s commander and bracket. It tells us how good our suggestions are. It is kept like votes:
+            with your account if you are signed in, otherwise with the salted hash below, and there is no setting to turn it off. The
+            homepage shows how many visitors built or tuned a deck with each popular commander, as a count only.
           </Item>
           <Item term="How often you use the deck tool">
-            Each time you start a round from a pasted deck or a commander&apos;s build, we add one to a count: a site-wide
-            count per hour, and, if you are signed in, a running count on your account. Nothing about the deck goes with
-            it. The site&apos;s admins see these counts.
+            Each time you start a round from a pasted deck or a commander&apos;s build, we add one to a count: a site-wide count per hour,
+            and, if you are signed in, a running count on your account. Nothing about the deck goes with it. The site&apos;s admins see
+            these counts.
           </Item>
           <Item term="A salted hash of your IP address">
-            To stop abuse we count requests per visitor. We never store your IP address itself, only a one-way hash of
-            it mixed with a secret value. People sharing one network share one hash.
+            To stop abuse we count requests per visitor. We never store your IP address itself, only a one-way hash of it mixed with a
+            secret value. People sharing one network share one hash.
           </Item>
           <Item term="Feedback you send">
-            When you send feedback or report a deck, we keep your message, the page you sent it from, your account and the
-            time. Only the site&apos;s admins read it, to fix what it&apos;s about, and they don&apos;t see your email
-            address with it. An admin may answer: the site emails the reply to the address on your account, with your
-            message quoted, and keeps a copy of the reply. The admin writing it still doesn&apos;t see your address.
+            When you send feedback or report a deck, we keep your message, the page you sent it from, your account and the time. Only the
+            site&apos;s admins read it, to fix what it&apos;s about, and they don&apos;t see your email address with it. An admin may
+            answer: the site emails the reply to the address on your account, with your message quoted, and keeps a copy of the reply. The
+            admin writing it still doesn&apos;t see your address.
           </Item>
           <Item term="When an admin looks at your account">
-            To fix a problem or answer a report, the site&apos;s admins can open your account&apos;s saved decks and
-            collection, private ones included. Each look is recorded: which admin, which account and when.
+            To fix a problem or answer a report, the site&apos;s admins can open your account&apos;s saved decks and collection, private
+            ones included. Each look is recorded: which admin, which account and when.
           </Item>
           <Item term="Errors the site runs into">
-            When something fails, on our servers or in your browser, we keep a record so we can fix it: what went wrong,
-            the page it happened on (without anything after a ? in the address), the time, your browser&apos;s name and
-            version, and your account id if you were signed in. Email addresses are taken out of it. We don&apos;t record
-            what you typed or pasted, only facts like how many cards an import had, though an error&apos;s own message can
-            quote a piece of it. Only the site&apos;s admins read it, by account id, to look at what failed for you.
+            When something fails, on our servers or in your browser, we keep a record so we can fix it: what went wrong, the page it
+            happened on (without anything after a ? in the address), the time, your browser&apos;s name and version, and your account id if
+            you were signed in. Email addresses are taken out of it. We don&apos;t record what you typed or pasted, only facts like how many
+            cards an import had, though an error&apos;s own message can quote a piece of it. Only the site&apos;s admins read it, by account
+            id, to look at what failed for you.
           </Item>
           <Item term="Commander deck lookups">
             When you ask us to gather decks for a commander, we keep the request and that salted hash, to apply limits.
@@ -101,41 +99,40 @@ export default function PrivacyPage() {
 
       <Section title="What stays in your browser">
         <p>
-          Signed out, your last deck is kept in your browser for 30 days and an imported collection for 7 days, so you
-          can pick up where you left off. A few settings (like &quot;only cards I own&quot;) are remembered the same way.
-          None of it is sent to us until you use it. Clear it with your browser&apos;s site data settings, or the
-          Clear button in the deck tool.
+          Signed out, your last deck is kept in your browser for 30 days and an imported collection for 7 days, so you can pick up where you
+          left off. A few settings (like &quot;only cards I own&quot;) are remembered the same way. None of it is sent to us until you use
+          it. Clear it with your browser&apos;s site data settings, or the Clear button in the deck tool.
         </p>
         <p>
-          The only cookies we set keep you signed in. We use no advertising or analytics cookies, and no third-party
-          script runs on our pages. Our TCGplayer links pass through the tracking link of Impact, the affiliate network
-          TCGplayer uses, which credits the purchase to us. Once you follow one, Impact and TCGplayer handle that visit
-          under their own privacy policies. We don&apos;t send them your decks, your collection or your account details.
+          The only cookies we set keep you signed in. We use no advertising or analytics cookies, and no third-party script runs on our
+          pages. Our TCGplayer links pass through the tracking link of Impact, the affiliate network TCGplayer uses, which credits the
+          purchase to us. Once you follow one, Impact and TCGplayer handle that visit under their own privacy policies. We don&apos;t send
+          them your decks, your collection or your account details.
         </p>
       </Section>
 
       <Section title="How the site pays for itself">
         <p>
-          The site costs money to run: the database, the hosting and the server that gathers deck statistics. To cover
-          those costs, links to TCGplayer are affiliate links. If you follow one and buy cards, TCGplayer pays us a small
-          commission. You pay the same price either way. The money goes to running the site.
+          The site costs money to run: the database, the hosting and the server that gathers deck statistics. To cover those costs, links to
+          TCGplayer are affiliate links. If you follow one and buy cards, TCGplayer pays us a small commission. You pay the same price
+          either way. The money goes to running the site.
         </p>
         <p>
-          Affiliate links never decide which cards we suggest, how they rank or which ones show a price. Buying is always
-          optional: you can copy your decklist and shop anywhere you like.
+          Affiliate links never decide which cards we suggest, how they rank or which ones show a price. Buying is always optional: you can
+          copy your decklist and shop anywhere you like.
         </p>
       </Section>
 
       <Section title="How we use it">
         <p>
-          Anything you submit — decks, collections, votes and lookups — becomes part of how the site works and is used to
-          improve its recommendations. For example, complete saved decks feed the play rates shown on card and commander
-          pages, and votes tell us which replacements are good ones. Private decks are hidden from other people but still
-          count toward those statistics, which are totals with no names attached.
+          Anything you submit — decks, collections, votes and lookups — becomes part of how the site works and is used to improve its
+          recommendations. For example, complete saved decks feed the play rates shown on card and commander pages, and votes tell us which
+          replacements are good ones. Private decks are hidden from other people but still count toward those statistics, which are totals
+          with no names attached.
         </p>
         <p>
-          That is the only thing we use it for. We do not sell your data, rent it, share it with advertisers, or use it
-          for any other purpose — ever.
+          That is the only thing we use it for. We do not sell your data, rent it, share it with advertisers, or use it for any other
+          purpose — ever.
         </p>
       </Section>
 
@@ -147,35 +144,34 @@ export default function PrivacyPage() {
           <li>Resend sends the site&apos;s own email, such as a reply to your feedback.</li>
           <li>Google, if you choose to sign in with it.</li>
           <li>An email provider, to send your sign-in codes.</li>
+          <li>Card images load directly from Scryfall, so your browser contacts Scryfall&apos;s servers when showing them.</li>
+          <li>When you import a deck or collection by pasting a link, our server fetches that link from the site it points to.</li>
           <li>
-            Card images load directly from Scryfall, so your browser contacts Scryfall&apos;s servers when showing them.
-          </li>
-          <li>
-            When you import a deck or collection by pasting a link, our server fetches that link from the site it points
-            to.
-          </li>
-          <li>
-            Impact, TCGplayer&apos;s affiliate network, to credit purchases made through our TCGplayer links. When you
-            follow one, TCGplayer and Impact handle that visit under their own privacy policies.
+            Impact, TCGplayer&apos;s affiliate network, to credit purchases made through our TCGplayer links. When you follow one, TCGplayer
+            and Impact handle that visit under their own privacy policies.
           </li>
         </ul>
       </Section>
 
       <Section title="Deleting your account">
         <p>
-          You can delete your account from your <Link href="/account" className={TEXT_LINK}>account page</Link>.
-          That removes your profile, your saved decks (their links stop working), your collection and the feedback you sent. It can&apos;t be
-          undone.
+          You can delete your account from your{" "}
+          <Link href="/account" className={TEXT_LINK}>
+            account page
+          </Link>
+          . That removes your profile, your saved decks (their links stop working), your collection and the feedback you sent. It can&apos;t
+          be undone.
         </p>
         <p>Some things are kept after deletion:</p>
         <ul className="list-disc space-y-1 pl-5">
           <li>
-            Your email address and account id, in our internal records. We keep these to prevent abuse, such as banned
-            users signing up again or one person running many accounts. They are not used for anything else.
+            Your email address and account id, in our internal records. We keep these to prevent abuse, such as banned users signing up
+            again or one person running many accounts. They are not used for anything else.
           </li>
           <li>Your votes and the suggestions you took or passed on, with nothing left that links them to you.</li>
           <li>Records of errors you ran into, with nothing left that links them to you.</li>
           <li>Statistics your decks contributed to, which never contained your name.</li>
+          <li>Copies other players made of your decks. A copy is theirs, with its cards and name, and nothing that links it to you.</li>
         </ul>
       </Section>
 
@@ -204,17 +200,28 @@ export default function PrivacyPage() {
           <a href="https://scryfall.com" className={TEXT_LINK}>
             Scryfall
           </a>
-          . Card roles come from the Scryfall Tagger project. Prices are Scryfall&apos;s estimates for each card&apos;s
-          lowest-priced printing, as of the date shown with them, and may be out of date: every price shown is that
-          estimate. TCGplayer shows the final price.
+          . Card roles come from the Scryfall Tagger project. Prices are Scryfall&apos;s estimates for each card&apos;s lowest-priced
+          printing, as of the date shown with them, and may be out of date: every price shown is that estimate. TCGplayer shows the final
+          price.
+        </p>
+        <p>
+          Deck statistics come from decks shared publicly on{" "}
+          <a href="https://archidekt.com" className={TEXT_LINK}>
+            Archidekt
+          </a>
+          . Tournament data provided by{" "}
+          <a href="https://topdeck.gg" className={TEXT_LINK}>
+            TopDeck.gg
+          </a>{" "}
+          is used for statistics only: no player names are kept, and no tournament list is shown.
         </p>
         <p>
           Spell Chasm is unofficial Fan Content permitted under the{" "}
           <a href="https://company.wizards.com/en/legal/fancontentpolicy" className={TEXT_LINK}>
             Fan Content Policy
           </a>
-          . Not approved/endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast.
-          ©Wizards of the Coast LLC.
+          . Not approved/endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast. ©Wizards of the Coast
+          LLC.
         </p>
       </Section>
     </article>

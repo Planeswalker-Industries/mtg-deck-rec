@@ -1,4 +1,4 @@
-import { loadCorpusConfig } from '../lib/corpus';
+import { loadCorpusConfig, uncountedSources } from '../lib/corpus';
 import type { Sql } from '../lib/db';
 import { startCrawl } from '../lib/search-api';
 import { collate } from './collate';
@@ -143,10 +143,13 @@ export async function serveLookups(sql: Sql): Promise<void> {
   await collate({ only: [LOOKUP_SOURCE] });
   await precomputeCommanders(sql);
   // Enough decks of its own for play rates, the same bar the recommendations use.
-  const { minDecks } = await loadCorpusConfig(sql);
+  const corpusConfig = await loadCorpusConfig(sql);
+  const { minDecks } = corpusConfig;
+  const excludeSources = uncountedSources(corpusConfig);
   for (const r of ready) {
     const [held] = await sql<{ n: number }[]>`
-      select count(*)::int as n from corpus.decks where ${r.commander_card_id}::integer = any (commander_card_ids)
+      select count(*)::int as n from corpus.decks
+      where ${r.commander_card_id}::integer = any (commander_card_ids) and source <> all (${excludeSources}::text[])
     `;
     const collected = held?.n ?? 0;
     await finish(sql, r.id, collected >= minDecks ? 'done' : 'not_enough_decks', { listed: r.listed, collected });

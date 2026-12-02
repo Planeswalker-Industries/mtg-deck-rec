@@ -1,7 +1,9 @@
 import type { Bracket, CardCategory, CardId, CardSummary, DeckId, DeckInput } from "@mtg/core/contract";
 import { deckDiff } from "@mtg/core/journey";
 import { cardCategory } from "@mtg/core/scoring";
+import { z } from "zod";
 import { fetchCardsById, toCardSummary } from "./cards";
+import { logError } from "./error-log";
 import type { PublicClient } from "./supabase";
 
 export interface DeckPageCard {
@@ -19,6 +21,8 @@ export interface DeckPageData {
   isPublic: boolean;
   isBuilt: boolean;
   isOwner: boolean;
+  /** How many other players copied it, its Public lock and where it was copied from (deck_build_info). */
+  build: DeckBuildInfo;
   commanders: CardSummary[];
   /** Who painted each commander's art, by card id: the hero plate's credit. Null when Scryfall names nobody. */
   artists: Record<number, string | null>;
@@ -30,6 +34,27 @@ export interface DeckPageData {
   /** The deck as the player first brought it, when the tool changed it before saving. Null when there is none. */
   original: DeckOriginal | null;
 }
+
+export interface DeckBuildInfo {
+  /** Other players who ever copied the deck (Edit or BUILT!), once each. Never goes down. */
+  builtCount: number;
+  /** Another player's copy keeps the deck public: its owner can't make it private. */
+  publicLocked: boolean;
+  /** The other player's deck this one was copied from, while the viewer can see it. */
+  copiedFrom: { code: string; slug: string; name: string } | null;
+  /** It was copied from another player's deck that has since been deleted. */
+  clonedFromDeleted: boolean;
+}
+
+/** What the deck page shows when deck_build_info can't be read (a preview on main's schema): nothing extra. */
+const NO_BUILD_INFO: DeckBuildInfo = { builtCount: 0, publicLocked: false, copiedFrom: null, clonedFromDeleted: false };
+
+const buildInfoSchema = z.object({
+  builtCount: z.number().int().nonnegative(),
+  publicLocked: z.boolean(),
+  copiedFrom: z.object({ code: z.string(), slug: z.string(), name: z.string() }).nullable(),
+  clonedFromDeleted: z.boolean(),
+});
 
 export interface DeckOriginal {
   deck: DeckInput;
@@ -75,17 +100,16 @@ export async function loadDeckPage(db: PublicClient, code: string, viewerId: str
   const isOwner = viewerId !== null && deck.user_id === viewerId;
   if (!isOwner && !deck.is_public) return null;
 
-  const [{ data: rows, error: cardsError }, { data: snapshot, error: snapshotError }] = await Promise.all([
+  const [{ data: rows, error: cardsError }, { data: snapshot, error: snapshotError }, build] = await Promise.all([
     db.from("deck_cards").select("card_id, section, quantity").eq("deck_id", deck.id),
     db.from("deck_snapshots").select("cards, created_at").eq("deck_id", deck.id).eq("kind", "original").maybeSingle(),
+    loadBuildInfo(db, deck.id),
   ]);
   if (cardsError) throw new Error(`Loading the deck's cards failed: ${cardsError.message}`);
   if (snapshotError) throw new Error(`Loading the deck's original failed: ${snapshotError.message}`);
   const originalRows = (snapshot?.cards ?? []) as unknown as SnapshotRow[];
 
-  const cards = await fetchCardsById(db, [
-    ...new Set([...(rows ?? []).map((r) => r.card_id), ...originalRows.map((r) => r.cardId)]),
-  ]);
+  const cards = await fetchCardsById(db, [...new Set([...(rows ?? []).map((r) => r.card_id), ...originalRows.map((r) => r.cardId)])]);
 
   const commanders: CardSummary[] = [];
   const artists: Record<number, string | null> = {};
@@ -111,7 +135,11 @@ export async function loadDeckPage(db: PublicClient, code: string, viewerId: str
 
   const toDeck = (list: { cardId: number; quantity: number; section: string }[]): DeckInput => ({
     commanders: list.filter((r) => r.section === "commander").map((r) => r.cardId as CardId),
-    cards: list.map((r) => ({ cardId: r.cardId as CardId, quantity: r.quantity, section: r.section === "commander" ? "commander" : "main" })),
+    cards: list.map((r) => ({
+      cardId: r.cardId as CardId,
+      quantity: r.quantity,
+      section: r.section === "commander" ? "commander" : "main",
+    })),
   });
   const pageCards = (changes: { cardId: CardId; quantity: number }[]): DeckPageCard[] =>
     changes.flatMap(({ cardId, quantity }) => {
@@ -136,6 +164,7 @@ export async function loadDeckPage(db: PublicClient, code: string, viewerId: str
     isPublic: deck.is_public,
     isBuilt: deck.is_built,
     isOwner,
+    build,
     commanders: [...commanders].sort((a, b) => a.name.localeCompare(b.name)),
     artists,
     groups,
@@ -144,4 +173,22 @@ export async function loadDeckPage(db: PublicClient, code: string, viewerId: str
     updatedAt: deck.updated_at,
     original,
   };
+}
+
+/**
+ * The deck's build facts through deck_build_info, one call. Read apart and empty on failure: a develop preview runs
+ * against main's schema, where the function may not exist yet, and the deck page must still open.
+ */
+async function loadBuildInfo(db: PublicClient, deckId: string): Promise<DeckBuildInfo> {
+  const { data, error } = await db.rpc("deck_build_info", { p_deck_id: deckId });
+  if (error) {
+    logError({ area: "decks.buildInfo", error, level: "warning", shown: "The deck opened without its build details." });
+    return NO_BUILD_INFO;
+  }
+  const parsed = buildInfoSchema.safeParse(data);
+  if (!parsed.success) {
+    logError({ area: "decks.buildInfo", error: parsed.error, level: "warning", shown: "The deck opened without its build details." });
+    return NO_BUILD_INFO;
+  }
+  return parsed.data;
 }

@@ -4,6 +4,7 @@ import { headers } from "next/headers";
 import { revalidatePath } from "next/cache";
 import type { ActionsApi, ApiError, Result } from "@mtg/core/contract";
 import {
+  copyDeckInputSchema,
   deckBuiltInputSchema,
   deckVisibilityInputSchema,
   deleteDeckInputSchema,
@@ -16,6 +17,7 @@ import {
 import { createAuthClient, getCurrentUser } from "@/lib/server/auth";
 import { checkRateLimit } from "@/lib/server/rate-limit";
 import {
+  copyDeck,
   DeckRefused,
   deleteDeck,
   duplicateDeck,
@@ -38,6 +40,7 @@ const refusals: Record<DeckRefusal, Result<never>> = {
   DECK_NAME_REQUIRED: failure("VALIDATION", "Give the deck a name."),
   DECK_TOO_LARGE: failure("PAYLOAD_TOO_LARGE", "That deck has more cards than we can save."),
   TOO_MANY_DECKS: failure("VALIDATION", "You've reached the limit on saved decks. Delete one to make room."),
+  PUBLIC_LOCKED: failure("VALIDATION", "Others built or copied this deck, so it stays public."),
 };
 
 /** The answer for a failed deck write, and its error ticket. A refusal (not the owner, over a limit) isn't a failure. */
@@ -58,9 +61,7 @@ function refreshList(): void {
   revalidatePath("/decks");
 }
 
-export async function saveDeckAction(
-  input: Parameters<ActionsApi["saveDeck"]>[0],
-): ReturnType<ActionsApi["saveDeck"]> {
+export async function saveDeckAction(input: Parameters<ActionsApi["saveDeck"]>[0]): ReturnType<ActionsApi["saveDeck"]> {
   const parsed = parseInput(saveDeckInputSchema, input);
   if (!parsed.ok) return parsed;
   const blocked = await limited();
@@ -78,9 +79,7 @@ export async function saveDeckAction(
  * Reopens one of the caller's decks in the tool. A read, but a Server Action rather than a page read: the tool is a
  * client component that decides what to open after it mounts, and /deck stays a static shell.
  */
-export async function openSavedDeckAction(
-  input: Parameters<ActionsApi["openSavedDeck"]>[0],
-): ReturnType<ActionsApi["openSavedDeck"]> {
+export async function openSavedDeckAction(input: Parameters<ActionsApi["openSavedDeck"]>[0]): ReturnType<ActionsApi["openSavedDeck"]> {
   const parsed = parseInput(openSavedDeckInputSchema, input);
   if (!parsed.ok) return parsed;
   const blocked = await limited();
@@ -94,9 +93,7 @@ export async function openSavedDeckAction(
   }
 }
 
-export async function renameDeckAction(
-  input: Parameters<ActionsApi["renameDeck"]>[0],
-): ReturnType<ActionsApi["renameDeck"]> {
+export async function renameDeckAction(input: Parameters<ActionsApi["renameDeck"]>[0]): ReturnType<ActionsApi["renameDeck"]> {
   const parsed = parseInput(renameDeckInputSchema, input);
   if (!parsed.ok) return parsed;
   const blocked = await limited();
@@ -110,9 +107,7 @@ export async function renameDeckAction(
   }
 }
 
-export async function duplicateDeckAction(
-  input: Parameters<ActionsApi["duplicateDeck"]>[0],
-): ReturnType<ActionsApi["duplicateDeck"]> {
+export async function duplicateDeckAction(input: Parameters<ActionsApi["duplicateDeck"]>[0]): ReturnType<ActionsApi["duplicateDeck"]> {
   const parsed = parseInput(duplicateDeckInputSchema, input);
   if (!parsed.ok) return parsed;
   const blocked = await limited();
@@ -123,6 +118,24 @@ export async function duplicateDeckAction(
     return { ok: true, data: { deckId } };
   } catch (err) {
     return failed("decks.duplicateDeck", err, "Couldn't copy that deck. Try again in a moment.");
+  }
+}
+
+/**
+ * Copies another player's deck into the caller's decks: Edit on a deck they don't own opens their own copy, and
+ * Assemble's BUILT! makes a built one.
+ */
+export async function copyDeckAction(input: Parameters<ActionsApi["copyDeck"]>[0]): ReturnType<ActionsApi["copyDeck"]> {
+  const parsed = parseInput(copyDeckInputSchema, input);
+  if (!parsed.ok) return parsed;
+  const blocked = await limited();
+  if (blocked) return blocked;
+  try {
+    const copy = await copyDeck(await createAuthClient(), parsed.data.deckId, parsed.data.built === true);
+    refreshList();
+    return { ok: true, data: copy };
+  } catch (err) {
+    return failed("decks.copyDeck", err, "Couldn't copy that deck. Try again in a moment.");
   }
 }
 
@@ -142,9 +155,7 @@ export async function setDeckVisibilityAction(
   }
 }
 
-export async function setDeckBuiltAction(
-  input: Parameters<ActionsApi["setDeckBuilt"]>[0],
-): ReturnType<ActionsApi["setDeckBuilt"]> {
+export async function setDeckBuiltAction(input: Parameters<ActionsApi["setDeckBuilt"]>[0]): ReturnType<ActionsApi["setDeckBuilt"]> {
   const parsed = parseInput(deckBuiltInputSchema, input);
   if (!parsed.ok) return parsed;
   const blocked = await limited();
@@ -158,9 +169,7 @@ export async function setDeckBuiltAction(
   }
 }
 
-export async function deleteDeckAction(
-  input: Parameters<ActionsApi["deleteDeck"]>[0],
-): ReturnType<ActionsApi["deleteDeck"]> {
+export async function deleteDeckAction(input: Parameters<ActionsApi["deleteDeck"]>[0]): ReturnType<ActionsApi["deleteDeck"]> {
   const parsed = parseInput(deleteDeckInputSchema, input);
   if (!parsed.ok) return parsed;
   const blocked = await limited();

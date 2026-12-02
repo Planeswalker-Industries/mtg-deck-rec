@@ -1,4 +1,4 @@
-import { IDENTITIES, loadCatalog, loadCorpusConfig, loadRoleCards, type CorpusDeck } from '../lib/corpus';
+import { IDENTITIES, loadCatalog, loadCorpusConfig, loadRoleCards, uncountedSources, type CorpusDeck } from '../lib/corpus';
 import { reserve, type ReservedSql, type Sql } from '../lib/db';
 import { cardStatRows, globalStatRows, keyStatRows, mergeBaseline, mergeKeyStats, tallyDecks } from '../lib/key-stats';
 import { finishRun, heartbeat, startRun, type SyncMetrics } from '../lib/sync-runs';
@@ -45,8 +45,11 @@ async function dequeue(db: Sql | ReservedSql, rows: readonly Dirty[]): Promise<v
   `;
 }
 
-/** The decks of these commanders (or pairs), in id order, so the first copy of a cross-posted deck is the one counted. */
-async function* decksOf(sql: Sql, batch: readonly Dirty[]): AsyncGenerator<CorpusDeck> {
+/**
+ * The decks of these commanders (or pairs), in id order, so the first copy of a cross-posted deck is the one counted;
+ * none from `excludeSources`.
+ */
+async function* decksOf(sql: Sql, batch: readonly Dirty[], excludeSources: readonly string[]): AsyncGenerator<CorpusDeck> {
   const rows = await sql<
     { source: string; source_deck_id: string; commander_card_ids: number[]; card_ids: number[]; month: string; content_hash: string; basic_lands: number }[]
   >`
@@ -54,6 +57,7 @@ async function* decksOf(sql: Sql, batch: readonly Dirty[]): AsyncGenerator<Corpu
            encode(d.content_hash, 'hex') as content_hash, d.basic_lands
     from unnest(${batch.map((b) => b.commander_1)}::int[], ${batch.map((b) => b.commander_2)}::int[]) as k (c1, c2)
     join corpus.decks d on d.commander_card_ids = (case when k.c2 = 0 then array[k.c1] else array[k.c1, k.c2] end)
+    where d.source <> all (${excludeSources as string[]}::text[])
     order by d.id
   `;
   for (const r of rows) {
@@ -108,7 +112,7 @@ async function rebuildStats(sql: Sql, dirty: readonly Dirty[]): Promise<void> {
 
     for (let i = 0; i < dirty.length; i += COMMANDERS_PER_BATCH) {
       const batch = dirty.slice(i, i + COMMANDERS_PER_BATCH);
-      const tally = await tallyDecks(decksOf(sql, batch), catalog, config, rolesByCard);
+      const tally = await tallyDecks(decksOf(sql, batch, uncountedSources(config)), catalog, config, rolesByCard);
       const counted = new Set([...tally.keys.values()].map((a) => `${a.commanders[0]?.id ?? 0}:${a.commanders[1]?.id ?? 0}`));
       const emptied = batch.filter((b) => !counted.has(`${b.commander_1}:${b.commander_2}`)).map((b) => [b.commander_1, b.commander_2] as const);
       const keyRows = keyStatRows(tally.keys);

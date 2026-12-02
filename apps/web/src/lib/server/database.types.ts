@@ -1079,6 +1079,32 @@ export type Database = {
           },
         ]
       }
+      deck_builders: {
+        Row: {
+          deck_id: string
+          first_at: string
+          user_id: string
+        }
+        Insert: {
+          deck_id: string
+          first_at?: string
+          user_id: string
+        }
+        Update: {
+          deck_id?: string
+          first_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "deck_builders_deck_id_fkey"
+            columns: ["deck_id"]
+            isOneToOne: false
+            referencedRelation: "decks"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       deck_cards: {
         Row: {
           card_id: number
@@ -1147,12 +1173,16 @@ export type Database = {
       decks: {
         Row: {
           bracket: number | null
+          built_count: number
           card_count: number
           code: string
           color_identity: number
           commander_1: number | null
           commander_2: number | null
+          copied_from: string | null
+          copied_from_player: boolean
           created_at: string
+          family_id: string | null
           id: string
           include_in_corpus: boolean
           is_built: boolean
@@ -1164,12 +1194,16 @@ export type Database = {
         }
         Insert: {
           bracket?: number | null
+          built_count?: number
           card_count?: number
           code?: string
           color_identity?: number
           commander_1?: number | null
           commander_2?: number | null
+          copied_from?: string | null
+          copied_from_player?: boolean
           created_at?: string
+          family_id?: string | null
           id?: string
           include_in_corpus?: boolean
           is_built?: boolean
@@ -1181,12 +1215,16 @@ export type Database = {
         }
         Update: {
           bracket?: number | null
+          built_count?: number
           card_count?: number
           code?: string
           color_identity?: number
           commander_1?: number | null
           commander_2?: number | null
+          copied_from?: string | null
+          copied_from_player?: boolean
           created_at?: string
+          family_id?: string | null
           id?: string
           include_in_corpus?: boolean
           is_built?: boolean
@@ -1209,6 +1247,13 @@ export type Database = {
             columns: ["commander_2"]
             isOneToOne: false
             referencedRelation: "cards"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "decks_copied_from_fkey"
+            columns: ["copied_from"]
+            isOneToOne: false
+            referencedRelation: "decks"
             referencedColumns: ["id"]
           },
         ]
@@ -2399,6 +2444,7 @@ export type Database = {
         Args: { p_disabled: boolean; p_reason?: string; p_tag_id: string }
         Returns: undefined
       }
+      admin_set_topdeck_counted: { Args: { p_counted: boolean }; Returns: Json }
       admin_set_user_banned: {
         Args: { p_banned: boolean; p_user_id: string }
         Returns: undefined
@@ -2413,6 +2459,7 @@ export type Database = {
           report_page_path: string
         }[]
       }
+      admin_topdeck_overview: { Args: never; Returns: Json }
       admin_user_collection: { Args: { p_user_id: string }; Returns: Json }
       admin_user_collection_items: {
         Args: {
@@ -2514,6 +2561,13 @@ export type Database = {
         }
       }
       commit_collection_import: { Args: { p_import_id: number }; Returns: Json }
+      copy_deck: {
+        Args: { p_built?: boolean; p_deck_id: string }
+        Returns: {
+          code: string
+          id: string
+        }[]
+      }
       crawl_claim: {
         Args: {
           p_client_id: string
@@ -2573,6 +2627,8 @@ export type Database = {
         Returns: Json
       }
       crawl_used_today: { Args: { p_source: string }; Returns: number }
+      deck_build_info: { Args: { p_deck_id: string }; Returns: Json }
+      deck_public_locked: { Args: { p_deck_id: string }; Returns: boolean }
       delete_my_account: { Args: never; Returns: undefined }
       duplicate_deck: {
         Args: { p_deck_id: string; p_name?: string }
@@ -2982,6 +3038,7 @@ export type Database = {
         | "precompute_combos"
         | "precompute_pairs"
         | "precompute_global_pairs"
+        | "topdeck_entries"
       sync_status:
         | "running"
         | "succeeded"
@@ -3192,6 +3249,7 @@ export const Constants = {
         "precompute_combos",
         "precompute_pairs",
         "precompute_global_pairs",
+        "topdeck_entries",
       ],
       sync_status: [
         "running",

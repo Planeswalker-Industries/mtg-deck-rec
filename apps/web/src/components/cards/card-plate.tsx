@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import Image from "next/image";
-import { Crown, Minus, Plus, Repeat2, Trash2 } from "lucide-react";
+import { Check, Crown, Minus, Plus, Repeat2, Trash2 } from "lucide-react";
 import type { CardSummary } from "@mtg/core/contract";
 import { cn } from "cn";
 import { DealtCard } from "./dealt-card";
@@ -22,6 +22,13 @@ const PREVIEW_GAP_PX = 12;
  * the painting and where it fades out alike. The actions cell beside it stays paper.
  */
 const PLATE_AREA = "relative flex h-full min-w-0 items-center gap-2 bg-(--wood-bar) pr-2 pl-3";
+/** A found card's art (Assemble): faded and grey, so what is still to find stands out. */
+const FOUND_ART = "opacity-30 grayscale";
+/**
+ * A found card's name: light ink at 70% over onyx still reads well above AA (about 8:1). The ink fades, not the row:
+ * the Game Changer chip keeps its own colours and its contrast.
+ */
+const FOUND_INK = "text-(--wood-ink)/70";
 
 /** A pointer passing over the list shouldn't flicker a card up for every row it crosses. */
 const PREVIEW_DELAY_MS = 120;
@@ -33,7 +40,10 @@ const SWIPE_AWAY_PX = 96;
  * side), or to its right when there is no room, and never past the top or bottom of the window.
  */
 function previewPosition(row: DOMRect): { top: number; left: number } {
-  const left = row.left - PREVIEW_WIDTH_PX - PREVIEW_GAP_PX >= PREVIEW_GAP_PX ? row.left - PREVIEW_WIDTH_PX - PREVIEW_GAP_PX : row.right + PREVIEW_GAP_PX;
+  const left =
+    row.left - PREVIEW_WIDTH_PX - PREVIEW_GAP_PX >= PREVIEW_GAP_PX
+      ? row.left - PREVIEW_WIDTH_PX - PREVIEW_GAP_PX
+      : row.right + PREVIEW_GAP_PX;
   const centred = row.top + row.height / 2 - PREVIEW_HEIGHT_PX / 2;
   const top = Math.min(Math.max(centred, PREVIEW_GAP_PX), window.innerHeight - PREVIEW_HEIGHT_PX - PREVIEW_GAP_PX);
   return { top, left };
@@ -81,6 +91,7 @@ export function CardPlate({
   struck = mark === "cut",
   onSelect,
   selected = false,
+  found = false,
   showCost = true,
   slim = false,
   trailing,
@@ -88,7 +99,7 @@ export function CardPlate({
   className,
   tourTarget,
 }: {
-  /** The plate's `data-tour` id, for the tours: on the part a tap enlarges, never the row's buttons. */
+  /** The plate's `data-tour` id, for the tours: on the part a tap selects or enlarges, never the row's buttons. */
   tourTarget?: string | undefined;
   /** Extra content at the end of the row, in the actions cell (a price and a remove button on the shopping list). */
   trailing?: ReactNode;
@@ -109,6 +120,8 @@ export function CardPlate({
   struck?: boolean;
   onSelect?: (() => void) | undefined;
   selected?: boolean;
+  /** Found on Assemble: the plate dims and a green check (labelled "Found") leads the name. */
+  found?: boolean;
   /** Placement from the list it sits in, e.g. a grid column. */
   className?: string | undefined;
 }) {
@@ -179,11 +192,23 @@ export function CardPlate({
   const plate = (
     <>
       {art && (
-        <span aria-hidden className="pointer-events-none absolute inset-y-0 right-0 w-3/5 [mask-image:linear-gradient(to_right,transparent,black_55%)]">
+        <span
+          aria-hidden
+          className={cn(
+            "pointer-events-none absolute inset-y-0 right-0 w-3/5 [mask-image:linear-gradient(to_right,transparent,black_55%)]",
+            found && FOUND_ART,
+          )}
+        >
           <Image src={art} alt="" fill unoptimized sizes="240px" className="object-cover object-[center_30%]" />
         </span>
       )}
-      <span className="relative flex min-w-0 items-center gap-2 text-(--wood-ink) text-on-art">
+      {found && (
+        <span className="relative flex size-5 shrink-0 items-center justify-center rounded-full bg-add text-(--paper)">
+          <Check aria-hidden className="size-3.5" strokeWidth={3} />
+          <span className="sr-only">Found:</span>
+        </span>
+      )}
+      <span className={cn("relative flex min-w-0 items-center gap-2 text-on-art", found ? FOUND_INK : "text-(--wood-ink)")}>
         {quantity > 1 && <span className="shrink-0 font-mono text-sm tabular-nums">{quantity}×</span>}
         <span className={cn("truncate text-sm font-semibold", struck && "line-through decoration-cut decoration-2")}>{name}</span>
         {commander && <Crown aria-label="Commander" className="size-4 shrink-0 text-(--wood-ink)/80" />}
@@ -223,9 +248,13 @@ export function CardPlate({
       {onSelect ? (
         <button
           type="button"
-          aria-pressed={selected}
+          data-tour={tourTarget}
+          aria-pressed={selected || found}
           onClick={onSelect}
-          className={cn(PLATE_AREA, "text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--wood-link)")}
+          className={cn(
+            PLATE_AREA,
+            "text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--wood-link)",
+          )}
         >
           {plate}
         </button>

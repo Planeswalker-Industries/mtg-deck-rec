@@ -204,12 +204,7 @@ export function bootstrapMean(values: readonly number[], resamples: number, seed
  * The mean paired difference (candidate − baseline) over commanders and its 95% bootstrap interval: the same commanders
  * resampled together, so the interval reflects the change rather than which commanders happened to be drawn.
  */
-export function bootstrapDifference(
-  baseline: readonly number[],
-  candidate: readonly number[],
-  resamples: number,
-  seed: number,
-): Interval {
+export function bootstrapDifference(baseline: readonly number[], candidate: readonly number[], resamples: number, seed: number): Interval {
   if (baseline.length !== candidate.length) throw new Error('paired samples need the same commanders');
   return bootstrapMean(
     baseline.map((b, i) => (candidate[i] ?? 0) - b),
@@ -224,9 +219,12 @@ export interface GateInput {
   candidateRecall: readonly number[];
   /** Per bucket: the baseline's mean and interval, and the candidate's mean. */
   buckets: readonly { bucket: string; baseline: Interval; candidateMean: number }[];
-  baselineStapleRate: number;
-  candidateStapleRate: number;
-  solRingTolerance: number;
+  /**
+   * Per commander with a hidden card that isn't a staple, its recall over those cards alone; the same commanders in the
+   * same order in both.
+   */
+  baselineDeepRecall: readonly number[];
+  candidateDeepRecall: readonly number[];
   resamples: number;
   seed: number;
   /** Fewer commanders than this fail the gate: too few to judge. */
@@ -243,11 +241,14 @@ const pct = (n: number) => `${(n * 100).toFixed(2)}%`;
 
 /**
  * The evaluation's gate: overall recall@k rises with a 95% interval above zero, no bucket falls by more than its own
- * interval's half-width, and the Sol Ring rate rises by no more than the tolerance. The regression fixtures are the
- * fourth check, run separately (`yarn workspace @mtg/web regress`).
+ * interval's half-width, and recall over the hidden cards that aren't staples doesn't fall (its paired difference's
+ * interval reaches zero or above). Staples are fair suggestions when a deck lacks them, so more of them among the hits
+ * fails nothing; finding fewer of the rest does (owner, 2026-12-02). The regression fixtures are the fourth check, run
+ * separately (`yarn workspace @mtg/web regress`).
  */
 export function evaluateGate(input: GateInput): GateResult {
   const difference = bootstrapDifference(input.baselineRecall, input.candidateRecall, input.resamples, input.seed);
+  const deep = bootstrapDifference(input.baselineDeepRecall, input.candidateDeepRecall, input.resamples, input.seed);
   const checks: GateResult['checks'] = [
     {
       name: 'enough commanders',
@@ -265,9 +266,9 @@ export function evaluateGate(input: GateInput): GateResult {
       detail: `${pct(b.baseline.mean)} → ${pct(b.candidateMean)} (allowed down to ${pct(b.baseline.mean - b.baseline.halfWidth)})`,
     })),
     {
-      name: 'Sol Ring rate',
-      pass: input.candidateStapleRate - input.baselineStapleRate <= input.solRingTolerance,
-      detail: `${pct(input.baselineStapleRate)} → ${pct(input.candidateStapleRate)} (tolerance ${pct(input.solRingTolerance)})`,
+      name: 'non-staple recall holds',
+      pass: deep.high >= 0,
+      detail: `${pct(deep.mean)} (95% interval ${pct(deep.low)} to ${pct(deep.high)}) over ${input.baselineDeepRecall.length} commanders`,
     },
   ];
   return { pass: checks.every((c) => c.pass), difference, checks };

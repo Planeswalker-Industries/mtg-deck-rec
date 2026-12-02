@@ -103,17 +103,19 @@ update crawl.queue set outcome = null, last_run_id = null where source = 'moxfie
 select (value->>'targetDecks')::int as target from public.app_config where key = 'moxfield' \gset
 
 -- Decks the source's raw table already holds, keyed by the commander that leads them (as oracle ids, the way the
--- crawl stores them). They go on c2, which an earlier check made the *most played* of the two (900 against 550): need
--- has to beat popularity, and loading the less played commander instead would let this pass for the wrong reason.
-insert into moxfield.decks (source_deck_id, commanders, card_oracle_ids, quantities, deck_size, content_hash, listed_updated_at, last_updated_at)
-select 'zz-held-' || g, array[:'oc2'::uuid], array[:'oc1'::uuid], array[1]::smallint[], 100, 'h-' || g, now(), now()
-  from generate_series(1, :target + 5) g;
+-- crawl stores them), written the way the crawl writes them so the queue's count follows. They go on c2, which an
+-- earlier check made the *most played* of the two (900 against 550): need has to beat popularity, and loading the less
+-- played commander instead would let this pass for the wrong reason.
+select public.crawl_upsert_decks('moxfield', jsonb_agg(jsonb_build_object(
+  'source_deck_id', 'zz-held-' || g, 'commanders', jsonb_build_array(:'oc2'), 'cards', jsonb_build_object(:'oc1', 1),
+  'deck_size', 100, 'content_hash', 'h-' || g, 'listed_updated_at', now(), 'last_updated_at', now())))
+  from generate_series(1, :target + 5) g \gset
 
 -- Its own statement, deliberately: a mutating call and a read of what it wrote cannot share a SELECT, because every
 -- subquery in one statement sees the snapshot taken before it ran. Asserting in the same select read 0 and looked like
--- a broken count.
+-- a broken count. The seed in between must leave the count alone.
 select public.crawl_seed_commanders('moxfield') as seeded \gset
-select chk('the seed counts what the raw table already holds',
+select chk('writing decks counts them for their commander, and the seed keeps that count',
   (select held_decks = :target + 5 from crawl.queue
     where source = 'moxfield' and commander_card_id = :c2),
   (select held_decks::text from crawl.queue where source = 'moxfield' and commander_card_id = :c2));
@@ -128,9 +130,8 @@ select chk('the queue reports what it holds, so a log line can say why it chose'
   ours(:run4)::text);
 
 -- With nothing held they are equally needy and most-played wins again, which is why the first pass is unchanged by any
--- of this: it starts with an empty raw table.
-delete from moxfield.decks where source_deck_id like 'zz-held-%';
-select public.crawl_seed_commanders('moxfield') as reseeded \gset
+-- of this: it starts with an empty raw table. Nothing deletes decks in production, so the count is set directly.
+update crawl.queue set held_decks = 0 where source = 'moxfield' and commander_card_id = :c2;
 select chk('with nothing held, most played leads again',
   (select ours(:run4) -> 0 ->> 'cardId')::int = :c2,
   ours(:run4)::text);

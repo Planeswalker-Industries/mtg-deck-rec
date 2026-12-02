@@ -44,11 +44,12 @@ function deckUrl(source: string, id: string): string | null {
 export function ago(iso: string | null): string {
   if (!iso) return "never";
   const seconds = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
+  // Each step: how many of the current unit make the next one, and that next unit's letter.
   const steps: [number, string][] = [
-    [60, "s"],
     [60, "m"],
-    [24, "h"],
-    [365, "d"],
+    [60, "h"],
+    [24, "d"],
+    [365, "y"],
   ];
   let value = seconds;
   let unit = "s";

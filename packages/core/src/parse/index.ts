@@ -1,4 +1,5 @@
 export * from './normalize';
+export * from './name-resolver';
 export * from './decklist';
 export * from './archidekt';
 export * from './csv';
@@ -12,3 +13,4 @@ export * from './collection-link';
 export * from './edhrec';
 export * from './json-root-stream';
 export * from './commander-spellbook';
+export * from './topdeck';

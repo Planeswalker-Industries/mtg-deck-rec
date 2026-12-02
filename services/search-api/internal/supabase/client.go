@@ -44,12 +44,28 @@ const (
 	cloudflareLastOriginStatus  = 524
 )
 
+// statementTimeoutCode is the SQLSTATE (query_canceled) PostgREST sends, under HTTP 500, when the database's statement
+// timeout stopped a call. Postgres rolled the call back, so one more try is safe even for a call that must not repeat.
+const statementTimeoutCode = "57014"
+
+// timeoutRetryWait is the pause before repeating a timed-out call: long enough for a passing lock or a cold cache to
+// clear, short next to the timeout the first attempt already waited out.
+const timeoutRetryWait = 1 * time.Second
+
+// errorLogRPC is the function the timeout hook writes its ticket through. The hook never hears of it, so a ticket
+// write that times out and passes cannot open another ticket write.
+const errorLogRPC = "log_error_event"
+
 type Client struct {
 	baseURL string // e.g. https://<ref>.supabase.co
 	key     string // service_role
 	http    *http.Client
 	// waits holds the wait before each retry; its length is the number of retries. A field so tests can shorten it.
 	waits []time.Duration
+	// timeoutWait is the wait before the one retry of a statement timeout. A field so tests can shorten it.
+	timeoutWait time.Duration
+	// onTimeoutRecovered hears of each call that passed on its statement-timeout retry (see OnTimeoutRecovered).
+	onTimeoutRecovered func(ctx context.Context, call string)
 }
 
 // New builds a client. baseURL is the Supabase project URL; the REST path is appended here, so callers never think
@@ -60,7 +76,17 @@ func New(baseURL, serviceKey string, timeout time.Duration) *Client {
 		key:     serviceKey,
 		http:    &http.Client{Timeout: timeout},
 		waits:   []time.Duration{firstRetryWait, secondRetryWait, thirdRetryWait},
+
+		timeoutWait: timeoutRetryWait,
 	}
+}
+
+// OnTimeoutRecovered installs hook, called with the function's name (or the table's) each time a call passes on the
+// retry after a statement timeout, so a database that is getting slow shows up before it fails a call. It is never
+// called for log_error_event. The hook runs before the call returns and cannot fail it: it reports its own errors.
+// Install it before the client is shared.
+func (c *Client) OnTimeoutRecovered(hook func(ctx context.Context, call string)) {
+	c.onTimeoutRecovered = hook
 }
 
 // Error carries the REST status so callers can tell "row missing" from "database down", the difference between a
@@ -99,7 +125,11 @@ func transientStatus(status int) bool {
 // do sends one request and, with retry set, sends it again after each transient failure, waiting c.waits between
 // tries and giving up early when ctx ends. Only a call that is safe to repeat may retry: a lost reply does not mean
 // the first attempt never landed.
-func (c *Client) do(ctx context.Context, method, path string, body any, prefer string, retry bool) ([]byte, error) {
+//
+// Apart from those retries, every call is sent once more after a statement timeout (whatever retry says: the
+// database rolled that attempt back), and the hook hears of it when the repeat passes. call names the function or
+// table, for the hook.
+func (c *Client) do(ctx context.Context, call, method, path string, body any, prefer string, retry bool) ([]byte, error) {
 	var encoded []byte
 	if body != nil {
 		var err error
@@ -107,23 +137,60 @@ func (c *Client) do(ctx context.Context, method, path string, body any, prefer s
 			return nil, err
 		}
 	}
-	for attempt := 0; ; attempt++ {
+	retries := 0
+	timedOut := false
+	for {
 		payload, err := c.send(ctx, method, path, encoded, body != nil, prefer)
+		if err == nil {
+			if timedOut {
+				c.timeoutRecovered(ctx, call)
+			}
+			return payload, nil
+		}
+		var wait time.Duration
 		var transient *transientError
-		if !errors.As(err, &transient) {
-			return payload, err
+		switch {
+		case !timedOut && statementTimeout(err):
+			timedOut = true
+			wait = c.timeoutWait
+		case errors.As(err, &transient):
+			if !retry || retries >= len(c.waits) {
+				return nil, transient.err
+			}
+			err = transient.err
+			wait = c.waits[retries]
+			retries++
+		default:
+			return nil, err
 		}
-		if !retry || attempt >= len(c.waits) {
-			return nil, transient.err
-		}
-		timer := time.NewTimer(c.waits[attempt])
+		timer := time.NewTimer(wait)
 		select {
 		case <-ctx.Done():
 			timer.Stop()
-			return nil, fmt.Errorf("%w (while retrying after: %v)", ctx.Err(), transient.err)
+			return nil, fmt.Errorf("%w (while retrying after: %v)", ctx.Err(), err)
 		case <-timer.C:
 		}
 	}
+}
+
+// statementTimeout says err is PostgREST reporting that the statement timeout stopped the call.
+func statementTimeout(err error) bool {
+	var restErr *Error
+	if !errors.As(err, &restErr) || restErr.Status != http.StatusInternalServerError {
+		return false
+	}
+	var body struct {
+		Code string `json:"code"`
+	}
+	return json.Unmarshal([]byte(restErr.Body), &body) == nil && body.Code == statementTimeoutCode
+}
+
+// timeoutRecovered tells the hook, if any, that call passed on its statement-timeout retry.
+func (c *Client) timeoutRecovered(ctx context.Context, call string) {
+	if c.onTimeoutRecovered == nil || call == errorLogRPC {
+		return
+	}
+	c.onTimeoutRecovered(ctx, call)
 }
 
 // send makes one attempt. hasBody says encoded is a JSON body to send.
@@ -174,13 +241,15 @@ func (c *Client) send(ctx context.Context, method, path string, encoded []byte, 
 // function's named arguments, so the call site reads like the SQL signature.
 //
 // A transient failure (a dropped connection, a gateway 502/503/504) is retried, so the function must be safe to run
-// twice: an upsert, a read, a write keyed on the run. A function that is not uses RPCOnce.
+// twice: an upsert, a read, a write keyed on the run. A function that is not uses RPCOnce. A statement timeout is
+// retried once either way (see do).
 func (c *Client) RPC(ctx context.Context, name string, args any) ([]byte, error) {
 	return c.rpc(ctx, name, args, true)
 }
 
-// RPCOnce is RPC without the retry, for a function that must not run twice: one that creates a row each call, say,
-// where a reply lost after the insert would make a retry insert a second.
+// RPCOnce is RPC without the transient retries, for a function that must not run twice: one that creates a row each
+// call, say, where a reply lost after the insert would make a retry insert a second. A statement timeout is still
+// retried once: Postgres rolled that attempt back, so nothing landed.
 func (c *Client) RPCOnce(ctx context.Context, name string, args any) ([]byte, error) {
 	return c.rpc(ctx, name, args, false)
 }
@@ -189,7 +258,7 @@ func (c *Client) rpc(ctx context.Context, name string, args any, retry bool) ([]
 	if args == nil {
 		args = map[string]any{}
 	}
-	return c.do(ctx, http.MethodPost, "/rpc/"+url.PathEscape(name), args, "", retry)
+	return c.do(ctx, name, http.MethodPost, "/rpc/"+url.PathEscape(name), args, "", retry)
 }
 
 // RPCInto calls a function and decodes its result into out. It retries as RPC does.
@@ -244,7 +313,7 @@ func (c *Client) SelectAll(ctx context.Context, table, columns, filter string) (
 		q.Set("limit", strconv.Itoa(MaxRowsPerRequest))
 		q.Set("offset", strconv.Itoa(offset))
 		// A read: safe to repeat.
-		payload, err := c.do(ctx, http.MethodGet, "/"+table+"?"+q.Encode(), nil, "", true)
+		payload, err := c.do(ctx, table, http.MethodGet, "/"+table+"?"+q.Encode(), nil, "", true)
 		if err != nil {
 			return nil, err
 		}

@@ -28,6 +28,7 @@ import type {
   AdminRecMode,
   AdminSiteStats,
   AdminWorkerSchedule,
+  AdminTopdeckOverview,
   AdminSyncJob,
   AdminSyncRun,
   AdminSyncRunPage,
@@ -333,8 +334,7 @@ function toAdminSyncRun(row: Database["public"]["Functions"]["admin_list_sync_ru
   };
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 
 /**
  * The admin home's site numbers: accounts, decks, collections, recent imports and what is open in the inboxes. Live
@@ -358,6 +358,23 @@ export async function requestAdminWorkerRun(db: AuthedClient, duty: string): Pro
   const { data, error } = await db.rpc("admin_request_worker_run", { p_duty: duty });
   if (error) throw asAdminError(error);
   return data as unknown as { duty: string; requestedAt: string };
+}
+
+/** The TopDeck panel's numbers and whether recommendations count TopDeck's decks. */
+export async function getAdminTopdeckOverview(db: AuthedClient): Promise<AdminTopdeckOverview> {
+  const { data, error } = await db.rpc("admin_topdeck_overview");
+  if (error) throw asAdminError(error);
+  return data as unknown as AdminTopdeckOverview;
+}
+
+/**
+ * Throws the switch that lets TopDeck's decks reach recommendations. The function queues their commanders for the
+ * worker, so the change lands at its next collation pass; answers with the panel's numbers after it.
+ */
+export async function setAdminTopdeckCounted(db: AuthedClient, counted: boolean): Promise<AdminTopdeckOverview> {
+  const { data, error } = await db.rpc("admin_set_topdeck_counted", { p_counted: counted });
+  if (error) throw asAdminError(error);
+  return data as unknown as AdminTopdeckOverview;
 }
 
 /**
@@ -525,10 +542,7 @@ export async function searchAdminUserCollection(
   return data as unknown as AdminCollectionItemPage;
 }
 
-export async function listAdminFeedbackReports(
-  db: AuthedClient,
-  input: ListAdminFeedbackReportsInput,
-): Promise<AdminFeedbackReportPage> {
+export async function listAdminFeedbackReports(db: AuthedClient, input: ListAdminFeedbackReportsInput): Promise<AdminFeedbackReportPage> {
   const { data, error } = await db.rpc("admin_list_feedback_reports", {
     p_open_only: input.openOnly,
     p_offset: input.offset,
@@ -623,7 +637,8 @@ export async function getAdminErrorTicketEvents(db: AuthedClient, ticketId: numb
     userId: row.user_id,
     pagePath: row.page_path,
     message: row.message,
-    detail: typeof row.detail === "object" && row.detail !== null && !Array.isArray(row.detail) ? (row.detail as Record<string, unknown>) : {},
+    detail:
+      typeof row.detail === "object" && row.detail !== null && !Array.isArray(row.detail) ? (row.detail as Record<string, unknown>) : {},
   }));
 }
 
