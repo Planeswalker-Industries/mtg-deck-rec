@@ -1,0 +1,1574 @@
+import { createHash } from 'node:crypto';
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync, writeSync } from 'node:fs';
+import path from 'node:path';
+import v8 from 'node:v8';
+import { bracketSignals, estimateBracket } from '@mtg/core/commander';
+import {
+  ADD_POOL_SIZE,
+  bootstrapMean,
+  cardCategory,
+  curveShortfall,
+  curveTargetsFor,
+  deckAffinity,
+  deckCurve,
+  fitConditionalLogit,
+  linearScores,
+  nearestDecks,
+  neighbourIndex,
+  neighbourVotes,
+  parseEvalConfig,
+  parsePairSettings,
+  parseScoringConfig,
+  recallAt,
+  roleGap,
+  roleShortfalls,
+  roleTargetsFor,
+  sample,
+  seededRandom,
+  sizeBucket,
+  stableUnit,
+  type EvalConfig,
+  type Interval,
+  type LogitFit,
+  type NeighbourIndex,
+  type RankGroup,
+} from '@mtg/core/scoring';
+import { DATA_DIR } from '../lib/config';
+import { loadCorpusConfig, type CorpusConfig } from '../lib/corpus';
+import { connect, DATABASE_URL, reserve, type Sql } from '../lib/db';
+import { loadPairPoolDepth } from '../lib/serving';
+import {
+  aggregate,
+  buildTraining,
+  eligibleCandidate,
+  estimateDeck,
+  groupBy,
+  HIDE_SALT,
+  loadBracketData,
+  loadData,
+  mean,
+  pct,
+  seedFor,
+  setModel,
+  startClock,
+  suggestedAdds,
+  timings,
+  trainingPairs,
+  type BracketData,
+  type Data,
+  type EvalDeck,
+  type SetModel,
+  type Settings,
+  type Training,
+} from './eval-holdout';
+
+/**
+ * `cli eval:ranker`: can a ranker whose weights are fitted from data, over signals beyond play rates (Tagger tags,
+ * tribes, keywords, Commander Spellbook combos, similar commanders, the deck's own cards, authors' brackets), beat
+ * today's hand-weighted add ranking?
+ *
+ * `--snapshot <file>` reads everything once from DATABASE_URL (hosted, through the read-only role) into a local file;
+ * `--from <file>` runs the experiment on it, as often as needed, without touching the database.
+ *
+ * The experiment, on held-out decks (a time split: decks updated after `--held-after`):
+ *
+ * - Training decks split into a fit set (`--fit-decks` of them) and the base: every rate, pair, tag profile and
+ *   neighbour comes from the base alone, so no deck is scored with statistics that include itself.
+ * - Each deck hides 10 nonland cards (the same draw as `eval:holdout`). Candidates are today's pool plus the colours'
+ *   most played cards, the pair neighbours, the neighbours' votes and similar commanders' cards, nonland only.
+ * - Every signal ranks the candidates alone (no weights at all); then conditional logits fitted on the fit set rank
+ *   them with learned weights, feature family by family, against today's ranking on the same decks.
+ * - EDHREC stays out of every arm: its pages were fetched after most held-out decks were posted and include them.
+ *
+ * `--dump <dir>` also writes the fit and held-out feature matrices, for comparing other learners offline. Reads only.
+ */
+
+const SNAPSHOT_VERSION = 1;
+/** The month after which decks are held out: two months of decks before today's data, many thousands of them. */
+const DEFAULT_HELD_AFTER = '2026-09';
+/** Fit-set decks: about 2 million candidate rows, plenty for ~35 weights, and within memory. */
+const DEFAULT_FIT_DECKS = 2000;
+/** Held-out decks graded: a ±0.5-point interval on recall at the deck-to-deck spread seen in eval:holdout. */
+const DEFAULT_EVAL_DECKS = 10000;
+/** Per-deck draws (fit set, graded sample, final half) come from the seed and the deck's id, so every run sees the same. */
+const FIT_SALT = 'ranker-fit';
+const EVAL_SALT = 'ranker-eval';
+const FINAL_SALT = 'ranker-final';
+/**
+ * The share of held-out decks set aside as the final test: development runs grade the other half, and `--final` grades
+ * this one, once, after every choice is made, so no constant is tuned on the decks that judge it.
+ */
+const FINAL_SHARE = 0.5;
+
+/** Rates below one deck in ten thousand are below what the corpus can resolve; logits are taken above it. */
+const PROB_FLOOR = 1e-4;
+/** Most similar decks that vote: the best count in eval:holdout's neighbours section (25 beat 50, 100 and 200). */
+const VOTE_NEIGHBOURS = 25;
+/**
+ * A training deck this close to the deck graded (Jaccard over full decks) is a copy of it, and never votes. `--guard`
+ * lowers it to test how much an author's own variants of a deck flatter the vote (decks carry no author).
+ */
+const DEFAULT_NEAR_DUPLICATE_JACCARD = 0.9;
+/** Similar commanders whose decks lend their play rates: a vote broad enough to be stable, narrow enough to stay similar. */
+const SIMILAR_COMMANDERS = 20;
+/** Fewest base decks for a commander to lend its rates: below this its own rates are noise. */
+const SIMILAR_MIN_DECKS = 20;
+/** Candidates each extra source adds beyond today's pool. */
+const COLOUR_CANDIDATES = 300;
+const VOTE_CANDIDATES = 300;
+const SIMILAR_CANDIDATES = 300;
+/** Nonland slots of prior toward the corpus-wide tag shares: about two decks' worth, so one deck can't swing a profile. */
+const TAG_PRIOR_SLOTS = 130;
+/** Decks of prior toward a card's overall rate when tilting it by bracket. */
+const BRACKET_PRIOR_DECKS = 100;
+/** A card this many months old or younger is new: the corpus has barely caught up with it. */
+const NEW_CARD_MONTHS = 6;
+const MONTHS_PER_YEAR = 12;
+const MS_PER_SECOND = 1000;
+/** The middle bracket, around which a Game Changer's bracket term is centred. */
+const MIDDLE_BRACKET = 3;
+/** Commanders graded between checkpoints: a stopped run loses at most this much grading, a few seconds' worth. */
+const CHECKPOINT_EVERY_KEYS = 200;
+/**
+ * The brackets the bracket test asks for, one per band (low, middle, high): a deck is ranked as if its player had asked
+ * for each, and the bracket its author declared should recover the most of its hidden cards.
+ */
+const ASKED_BRACKETS = [2, 3, 4] as const;
+/** Brackets up to this one share the low band of the bracket tilt (1 and 2 have few decks apart). */
+const LOW_BRACKET_MAX = 2;
+/** Newton's method for the conditional logit. */
+const LOGIT_OPTIONS = {
+  /** A light ridge on standardised weights: keeps collinear features (rate and rate × decks) solvable, barely shrinks. */
+  ridge: 1,
+  /** Newton converges in under ten steps here; 30 only guards against a stalled fit. */
+  maxIterations: 30,
+  /** Stop once a step gains less than a billionth of the log-likelihood. */
+  tolerance: 1e-9,
+};
+/**
+ * Creature types of more than one word. Type lines separate subtypes with spaces, so these are read whole first: split
+ * apart, "Time Lord" would make "time" a type that nearly every commander's text names.
+ */
+const MULTI_WORD_CREATURE_TYPES = ['Time Lord'];
+/** Features that are the same for every candidate of a deck: they rank nothing alone, so they get no "alone" row. */
+const CONSTANT_IN_DECK = new Set<string>(['commander decks (log)']);
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Snapshot
+
+interface Content {
+  /** Functional tag ids (uuid), by index. */
+  tagIds: string[];
+  /** card id → functional tag indices, parents through the hierarchy included. */
+  cardTags: Map<number, number[]>;
+  /** card id → oracle text of every face, lower case. */
+  text: Map<number, string>;
+  /** card id → Scryfall keywords, lower case. */
+  keywords: Map<number, string[]>;
+}
+
+interface Snapshot {
+  version: number;
+  takenAt: string;
+  /** Whether it came from a database other than local Supabase. Never the address itself. */
+  remote: boolean;
+  config: CorpusConfig;
+  scoring: Record<string, unknown>;
+  pairs: unknown;
+  pairPoolDepth: number;
+  data: Data;
+  brackets: BracketData;
+  content: Content;
+}
+
+async function loadContent(sql: Sql): Promise<Content> {
+  const [tagRows, textRows] = await Promise.all([
+    sql<{ card_id: number; tags: string[] }[]>`
+      select x.card_id, array_agg(distinct x.tag_id::text) as tags
+      from (
+        select ct.card_id, tc.ancestor_id as tag_id
+        from public.card_tags ct
+        join public.tag_closure tc on tc.descendant_id = ct.tag_id
+        union all
+        select ct.card_id, ct.tag_id from public.card_tags ct
+      ) x
+      join public.functional_tags f on f.tag_id = x.tag_id
+      group by x.card_id
+    `,
+    sql<{ id: number; text: string; keywords: string[] }[]>`
+      select c.id,
+             lower(concat_ws(' ', c.oracle_text, (
+               select string_agg(f ->> 'oracle_text', ' ')
+               from jsonb_array_elements(case when jsonb_typeof(c.card_faces) = 'array' then c.card_faces else '[]'::jsonb end) f
+             ))) as text,
+             coalesce(c.keywords, '{}') as keywords
+      from public.cards c
+      where c.deleted_at is null
+    `,
+  ]);
+  const tagIndex = new Map<string, number>();
+  const cardTags = new Map<number, number[]>();
+  for (const r of tagRows) {
+    cardTags.set(
+      r.card_id,
+      r.tags.map((t) => {
+        let i = tagIndex.get(t);
+        if (i === undefined) tagIndex.set(t, (i = tagIndex.size));
+        return i;
+      }),
+    );
+  }
+  return {
+    tagIds: [...tagIndex.keys()],
+    cardTags,
+    text: new Map(textRows.map((r) => [r.id, r.text])),
+    keywords: new Map(textRows.map((r) => [r.id, r.keywords.map((k) => k.toLowerCase())])),
+  };
+}
+
+async function takeSnapshot(file: string): Promise<void> {
+  const pool = connect();
+  // One reserved session with the worker's statement timeout: the pooler drops a timeout sent when connecting, and the
+  // corpus reads run past the database's default.
+  const sql = await reserve(pool);
+  try {
+    const config = await loadCorpusConfig(sql);
+    const [[scoringRow], [pairsRow], pairPoolDepth] = await Promise.all([
+      sql<{ value: Record<string, unknown> }[]>`select value from public.app_config where key = 'scoring'`,
+      sql<{ value: unknown }[]>`select value from public.app_config where key = 'pairs'`,
+      loadPairPoolDepth(sql),
+    ]);
+    // The small reads first, so a refused one stops the run before the long deck read.
+    const [brackets, content] = await Promise.all([loadBracketData(sql, { inlineCards: true }), loadContent(sql)]);
+    console.log('eval:ranker: loading decks and cards…');
+    const data = await loadData(sql, config);
+    const snapshot: Snapshot = {
+      version: SNAPSHOT_VERSION,
+      takenAt: new Date().toISOString(),
+      remote: !/@(127\.0\.0\.1|localhost)[:/]/.test(DATABASE_URL),
+      config,
+      scoring: scoringRow?.value ?? {},
+      pairs: pairsRow?.value,
+      pairPoolDepth,
+      data,
+      brackets,
+      content,
+    };
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, v8.serialize(snapshot));
+    console.log(
+      `eval:ranker: snapshot of ${data.decks.length} decks, ${content.cardTags.size} tagged cards (${snapshot.remote ? 'remote' : 'local'} database) in ${file}.`,
+    );
+  } finally {
+    sql.release();
+    await pool.end({ timeout: 5 });
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Features
+
+/**
+ * The features, in matrix order, and the family each belongs to. Families make the ablation ladder: each learned model
+ * adds one family to the one before.
+ */
+const FEATURES = [
+  // Play rates: today's evidence.
+  { name: 'commander rate (logit)', family: 'corpus' },
+  { name: 'colour baseline (logit)', family: 'corpus' },
+  { name: 'commander decks (log)', family: 'corpus' },
+  { name: 'commander rate × decks', family: 'corpus' },
+  { name: 'baseline × decks', family: 'corpus' },
+  { name: 'play rate unknown', family: 'corpus' },
+  { name: 'pair affinity', family: 'corpus' },
+  { name: 'neighbour vote', family: 'vote' },
+  // Deck state.
+  { name: 'role gap', family: 'state' },
+  { name: 'curve gap', family: 'state' },
+  // The card itself.
+  { name: 'card age (log months)', family: 'card' },
+  { name: 'new card', family: 'card' },
+  { name: 'mana value', family: 'card' },
+  { name: 'staple score', family: 'card' },
+  { name: 'instant', family: 'card' },
+  { name: 'sorcery', family: 'card' },
+  { name: 'artifact', family: 'card' },
+  { name: 'enchantment', family: 'card' },
+  { name: 'planeswalker', family: 'card' },
+  { name: 'battle', family: 'card' },
+  // Commanders like this one.
+  { name: 'similar commanders rate (logit)', family: 'similar' },
+  { name: 'similar commanders tags', family: 'similar' },
+  // What the card does, against the commander and the deck.
+  { name: 'commander tag profile', family: 'content' },
+  { name: 'deck tag profile', family: 'content' },
+  { name: 'commander tags cosine', family: 'content' },
+  { name: 'untagged', family: 'content' },
+  { name: 'commander tribe', family: 'content' },
+  { name: 'names commander tribe', family: 'content' },
+  { name: 'deck tribe', family: 'content' },
+  { name: 'commander keywords', family: 'content' },
+  { name: 'completes combos', family: 'content' },
+  // Power for the bracket.
+  { name: 'bracket tilt', family: 'bracket' },
+  { name: 'game changer', family: 'bracket' },
+  { name: 'game changer × bracket', family: 'bracket' },
+  // The commander's own decks at the bracket asked for, against all its decks.
+  { name: 'commander bracket lift', family: 'bracketRates' },
+] as const;
+type Family = (typeof FEATURES)[number]['family'];
+type FeatureName = (typeof FEATURES)[number]['name'];
+const DIMS = FEATURES.length;
+/** Each feature's column. */
+const IX = Object.fromEntries(FEATURES.map((f, i) => [f.name, i])) as Record<FeatureName, number>;
+const CATEGORY_FEATURES: Record<string, number> = {
+  instant: IX.instant,
+  sorcery: IX.sorcery,
+  artifact: IX.artifact,
+  enchantment: IX.enchantment,
+  planeswalker: IX.planeswalker,
+  battle: IX.battle,
+};
+
+/**
+ * The learned models, each one family more than the one before; the last leaves the commander's own play rates out (a
+ * new commander: similar commanders' rates and content only).
+ */
+const MODELS: { name: string; families: readonly Family[] }[] = [
+  { name: 'learned: play rates', families: ['corpus', 'state', 'card'] },
+  { name: 'learned: + neighbour vote', families: ['corpus', 'state', 'card', 'vote'] },
+  { name: 'learned: + similar commanders', families: ['corpus', 'state', 'card', 'vote', 'similar'] },
+  { name: 'learned: + tags, tribes, combos', families: ['corpus', 'state', 'card', 'vote', 'similar', 'content'] },
+  { name: 'learned: + bracket', families: ['corpus', 'state', 'card', 'vote', 'similar', 'content', 'bracket'] },
+  {
+    name: 'learned: + bracket play rates',
+    families: ['corpus', 'state', 'card', 'vote', 'similar', 'content', 'bracket', 'bracketRates'],
+  },
+  { name: 'learned: no own play rates', families: ['state', 'card', 'similar', 'content', 'bracket'] },
+];
+/** The play-rates model re-ranking today's own list only: what re-weighting alone does, with no new candidates. */
+const TODAYS_LIST_ARM = "learned: play rates, today's list only";
+/** The models the bracket test asks at every bracket. */
+const BRACKET_MODELS = ['learned: + bracket', 'learned: + bracket play rates'];
+/** The full model, whose scores the dump carries for other learners to compare against. */
+const FULL_MODEL = 'learned: + bracket';
+
+const median = (xs: readonly number[]) => {
+  if (xs.length === 0) return 0;
+  const sorted = [...xs].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1 ? (sorted[mid] ?? 0) : ((sorted[mid - 1] ?? 0) + (sorted[mid] ?? 0)) / 2;
+};
+
+const logit = (p: number) => {
+  const q = Math.min(1 - PROB_FLOOR, Math.max(PROB_FLOOR, p));
+  return Math.log(q / (1 - q));
+};
+
+const monthIndex = (month: string) => Number(month.slice(0, 4)) * MONTHS_PER_YEAR + Number(month.slice(5, 7)) - 1;
+
+const CREATURE_TYPES = /\b(Creature|Kindred|Tribal)\b/;
+
+/** Creature subtypes on any face, lower case. */
+function creatureSubtypes(typeLine: string): string[] {
+  const out = new Set<string>();
+  for (const face of typeLine.split(' // ')) {
+    const [types, subtypes] = face.split('—');
+    if (!subtypes || !CREATURE_TYPES.test(types ?? '')) continue;
+    let rest = subtypes;
+    for (const t of MULTI_WORD_CREATURE_TYPES) {
+      const whole = new RegExp(`\\b${t}\\b`, 'g');
+      if (whole.test(rest)) out.add(t.toLowerCase());
+      rest = rest.replace(whole, ' ');
+    }
+    for (const s of rest.trim().split(/\s+/)) if (s) out.add(s.toLowerCase());
+  }
+  return [...out];
+}
+
+const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** A pattern for a creature type in oracle text, plural forms included (Elf, Elves; Fox, Foxes; Faerie, Faeries). */
+function typePattern(types: readonly string[]): RegExp | null {
+  if (types.length === 0) return null;
+  const forms = types.flatMap((t) => {
+    const e = escape(t);
+    const out = [e, `${e}s`, `${e}es`];
+    if (t.endsWith('f')) out.push(`${escape(t.slice(0, -1))}ves`);
+    if (t.endsWith('y')) out.push(`${escape(t.slice(0, -1))}ies`);
+    return out;
+  });
+  return new RegExp(`\\b(${forms.join('|')})\\b`);
+}
+
+/** Everything about the base decks the features read beyond the play rates. */
+interface World {
+  data: Data;
+  content: Content;
+  brackets: BracketData;
+  training: Training;
+  trainingDecks: Map<string, EvalDeck[]>;
+  settings: Settings;
+  /** Training decks at least this close to a graded deck never vote for it. */
+  nearDuplicate: number;
+  /**
+   * A card's colour baseline where enough decks could have run it to say (`minDecks`), else 0: a card one deck ran
+   * reads 100% on the raw rate.
+   */
+  safeBaseline: (cardId: number) => number;
+  /** Inverse document frequency of each tag over tagged cards. */
+  tagIdf: Float64Array;
+  /** Each tag's share of nonland slots over every base deck. */
+  tagShare: Float64Array;
+  /** Per commander key, nonland slots per tag and in all. */
+  keyTags: Map<string, { slots: number; counts: Float32Array }>;
+  subtypes: Map<number, string[]>;
+  /** Creature subtype → inverse frequency over creature cards. */
+  subtypeIdf: Map<string, number>;
+  /** Creature subtype → share of creature slots over the base decks. */
+  subtypeShare: Map<string, number>;
+  typePatternAll: RegExp | null;
+  /** Bracket band → card → decks, and decks per band, over base decks with an author's bracket. */
+  bandCards: Map<string, Map<number, number>>;
+  bandDecks: Map<string, number>;
+  /** Whether a deck's bracket is its author's declared one where it has one (the bracket test), else always estimated. */
+  useDeclared: boolean;
+  /** Each base deck's band: its author's bracket, else a quick estimate (Game Changers, land denial, extra turns). */
+  baseBands: Map<EvalDeck, Band>;
+  declaredDecks: number;
+  declaredCards: Map<number, number>;
+  /** Content vectors of commander keys, for similar commanders. */
+  keyVectors: Map<string, Map<string, number>>;
+}
+
+type Band = 'low' | 'mid' | 'high';
+const BAND_INDEX: Record<Band, number> = { low: 0, mid: 1, high: 2 };
+const bandOf = (bracket: number): Band => (bracket <= LOW_BRACKET_MAX ? 'low' : bracket === MIDDLE_BRACKET ? 'mid' : 'high');
+
+function buildWorld(
+  useDeclared: boolean,
+  data: Data,
+  content: Content,
+  brackets: BracketData,
+  base: readonly EvalDeck[],
+  settings: Settings,
+  nearDuplicate: number,
+): World {
+  const training = buildTraining(aggregate(base, data), data);
+  const trainingDecks = groupBy(base, (d) => d.key);
+  training.pairs = trainingPairs(base, trainingDecks, data, settings.pairs);
+
+  const tags = content.tagIds.length;
+  const cardsWithTag = new Float64Array(tags);
+  for (const list of content.cardTags.values()) for (const t of list) cardsWithTag[t] = (cardsWithTag[t] ?? 0) + 1;
+  const tagIdf = new Float64Array(tags);
+  for (let t = 0; t < tags; t++) tagIdf[t] = Math.log(content.cardTags.size / Math.max(1, cardsWithTag[t] ?? 0));
+
+  const subtypes = new Map<number, string[]>();
+  const subtypeCards = new Map<string, number>();
+  let creatureCards = 0;
+  for (const [id, card] of data.cards) {
+    const s = creatureSubtypes(card.summary.typeLine);
+    if (s.length === 0) continue;
+    subtypes.set(id, s);
+    creatureCards++;
+    for (const t of s) subtypeCards.set(t, (subtypeCards.get(t) ?? 0) + 1);
+  }
+  const subtypeIdf = new Map([...subtypeCards].map(([t, n]) => [t, Math.log(creatureCards / n)]));
+
+  const keyTags = new Map<string, { slots: number; counts: Float32Array }>();
+  const globalTags = new Float64Array(tags);
+  let globalSlots = 0;
+  const subtypeSlots = new Map<string, number>();
+  let creatureSlots = 0;
+  const bandCards = new Map<string, Map<number, number>>();
+  const bandDecks = new Map<string, number>();
+  const declaredCards = new Map<number, number>();
+  let declaredDecks = 0;
+  const baseBands = new Map<EvalDeck, Band>();
+  // Without the combo check, which is too slow across every base deck: combos lift few decks, mostly into 4 and 5.
+  const quickBracket = (deck: EvalDeck) =>
+    estimateBracket(
+      bracketSignals([...deck.commanderIds, ...deck.cardIds], (id) => data.gameChangers.has(id), brackets.cards, [], brackets.rules),
+      brackets.rules,
+    );
+  for (const deck of base) {
+    baseBands.set(deck, bandOf(data.declaredBrackets.get(deck.id) ?? quickBracket(deck)));
+    let profile = keyTags.get(deck.key);
+    if (!profile) keyTags.set(deck.key, (profile = { slots: 0, counts: new Float32Array(tags) }));
+    for (const id of deck.cardIds) {
+      if (!data.nonland.has(id)) continue;
+      profile.slots++;
+      globalSlots++;
+      for (const t of content.cardTags.get(id) ?? []) {
+        profile.counts[t] = (profile.counts[t] ?? 0) + 1;
+        globalTags[t] = (globalTags[t] ?? 0) + 1;
+      }
+      const s = subtypes.get(id);
+      if (s) {
+        creatureSlots++;
+        for (const t of s) subtypeSlots.set(t, (subtypeSlots.get(t) ?? 0) + 1);
+      }
+    }
+    const declared = data.declaredBrackets.get(deck.id);
+    if (declared !== undefined) {
+      const band = bandOf(declared);
+      bandDecks.set(band, (bandDecks.get(band) ?? 0) + 1);
+      declaredDecks++;
+      let cards = bandCards.get(band);
+      if (!cards) bandCards.set(band, (cards = new Map()));
+      for (const id of deck.cardIds) {
+        cards.set(id, (cards.get(id) ?? 0) + 1);
+        declaredCards.set(id, (declaredCards.get(id) ?? 0) + 1);
+      }
+    }
+  }
+  const tagShare = new Float64Array(tags);
+  for (let t = 0; t < tags; t++) tagShare[t] = (globalTags[t] ?? 0) / Math.max(1, globalSlots);
+  const subtypeShare = new Map([...subtypeSlots].map(([t, n]) => [t, n / Math.max(1, creatureSlots)]));
+
+  const world: World = {
+    data,
+    content,
+    brackets,
+    training,
+    trainingDecks,
+    settings,
+    nearDuplicate,
+    safeBaseline: (cardId) => {
+      const b = training.baseline.get(cardId);
+      return b && b.eligibleDecks >= settings.corpus.minDecks ? b.rate : 0;
+    },
+    tagIdf,
+    tagShare,
+    keyTags,
+    subtypes,
+    subtypeIdf,
+    subtypeShare,
+    typePatternAll: typePattern([...subtypeCards.keys()]),
+    bandCards,
+    bandDecks,
+    useDeclared,
+    baseBands,
+    declaredDecks,
+    declaredCards,
+    keyVectors: new Map(),
+  };
+  for (const [key, a] of training.aggregates)
+    if (a.decks >= SIMILAR_MIN_DECKS)
+      world.keyVectors.set(
+        key,
+        commanderVector(
+          world,
+          a.commanders.map((c) => c.id),
+        ),
+      );
+  return world;
+}
+
+/** Creature types the commanders are, and those their text names. */
+function commanderTribes(world: World, commanderIds: readonly number[]): { own: Set<string>; named: Set<string> } {
+  const own = new Set(commanderIds.flatMap((id) => world.subtypes.get(id) ?? []));
+  const named = new Set<string>();
+  const pattern = world.typePatternAll;
+  if (pattern) {
+    const global = new RegExp(pattern.source, 'g');
+    for (const id of commanderIds) for (const m of (world.content.text.get(id) ?? '').matchAll(global)) named.add(singular(m[0], world));
+  }
+  return { own, named };
+}
+
+/** The creature type a plural form in oracle text stands for. */
+function singular(word: string, world: World): string {
+  if (world.subtypeIdf.has(word)) return word;
+  for (const [suffix, replace] of [
+    ['ves', 'f'],
+    ['ies', 'y'],
+    ['es', ''],
+    ['s', ''],
+  ] as const) {
+    if (word.endsWith(suffix)) {
+      const s = word.slice(0, -suffix.length) + replace;
+      if (world.subtypeIdf.has(s)) return s;
+    }
+  }
+  return word;
+}
+
+/** A commander set's content: its tags, creature types and the types its text names, each by inverse frequency. */
+function commanderVector(world: World, commanderIds: readonly number[]): Map<string, number> {
+  const v = new Map<string, number>();
+  for (const id of commanderIds) for (const t of world.content.cardTags.get(id) ?? []) v.set(`t${t}`, world.tagIdf[t] ?? 0);
+  const { own, named } = commanderTribes(world, commanderIds);
+  for (const s of own) v.set(`s${s}`, world.subtypeIdf.get(s) ?? 0);
+  for (const s of named) v.set(`n${s}`, world.subtypeIdf.get(s) ?? 0);
+  return v;
+}
+
+function cosine(a: ReadonlyMap<string, number>, b: ReadonlyMap<string, number>): number {
+  let dot = 0;
+  let na = 0;
+  let nb = 0;
+  for (const [k, x] of a) {
+    na += x * x;
+    const y = b.get(k);
+    if (y !== undefined) dot += x * y;
+  }
+  for (const y of b.values()) nb += y * y;
+  return na > 0 && nb > 0 ? dot / Math.sqrt(na * nb) : 0;
+}
+
+/**
+ * A tag profile's lift for a card: the idf-weighted mean over the card's tags of ln(share here / share everywhere), the
+ * profile's shares smoothed toward the corpus-wide ones by `TAG_PRIOR_SLOTS`. 0 for an untagged card.
+ */
+function tagLift(world: World, tags: readonly number[], counts: ArrayLike<number>, slots: number): number {
+  let weighted = 0;
+  let total = 0;
+  for (const t of tags) {
+    const g = world.tagShare[t] ?? 0;
+    if (g <= 0) continue;
+    const share = ((counts[t] ?? 0) + TAG_PRIOR_SLOTS * g) / (slots + TAG_PRIOR_SLOTS);
+    const idf = world.tagIdf[t] ?? 0;
+    weighted += idf * Math.log(share / g);
+    total += idf;
+  }
+  return total > 0 ? weighted / total : 0;
+}
+
+/** What every deck of one commander key shares: its play rates, neighbours, similar commanders and content. */
+interface KeyContext {
+  key: string;
+  commanderIds: number[];
+  commanderSet: Set<number>;
+  model: SetModel;
+  neighbours: NeighbourIndex;
+  /** card → similar commanders' rate (smoothed, not yet a logit), for cards any of them could run. */
+  similarRate: (cardId: number) => number;
+  similarCandidates: number[];
+  similarTags: { slots: number; counts: Float64Array };
+  ownTags: { slots: number; counts: ArrayLike<number> };
+  commanderTagVector: Map<number, number>;
+  tribes: { own: Set<string>; named: Set<string> };
+  namedPattern: RegExp | null;
+  commanderText: string;
+  /** Whether the commanders' text names a keyword, on word boundaries ("flash" is not "flashback"). */
+  namesKeyword: (keyword: string) => boolean;
+  roleTargets: ReturnType<typeof roleTargetsFor>;
+  curve: ReturnType<typeof curveTargetsFor>;
+  bucket: string;
+  /** Per card, the commander's base decks running it in each band (low, middle, high), and its decks per band. */
+  bandCounts: Map<number, number[]>;
+  bandDecks: number[];
+}
+
+function keyContext(world: World, key: string, commanderIds: number[]): KeyContext {
+  const { data, training, settings, content } = world;
+  const model = setModel(commanderIds, training, settings, data);
+  const vector = world.keyVectors.get(key) ?? commanderVector(world, commanderIds);
+  const similar = [...world.keyVectors]
+    .filter(([k]) => k !== key)
+    .map(([k, v]) => ({ key: k, w: cosine(vector, v) }))
+    .filter((s) => s.w > 0)
+    .sort((a, b) => b.w - a.w || a.key.localeCompare(b.key))
+    .slice(0, SIMILAR_COMMANDERS)
+    .map((s) => ({ ...s, a: training.aggregates.get(s.key)! }));
+  const alpha = settings.corpus.shrinkAlpha;
+  const similarRate = (cardId: number) => {
+    const identity = data.catalog.get(cardId)?.colorIdentity ?? 0;
+    const p = world.safeBaseline(cardId);
+    let num = 0;
+    let den = 0;
+    for (const s of similar) {
+      if ((identity & ~s.a.identity) !== 0) continue;
+      num += (s.w * ((s.a.cards.get(cardId) ?? 0) + alpha * p)) / (s.a.decks + alpha);
+      den += s.w;
+    }
+    return den > 0 ? num / den : p;
+  };
+  const votes = new Map<number, number>();
+  for (const s of similar) for (const [id, n] of s.a.cards) votes.set(id, (votes.get(id) ?? 0) + (s.w * n) / s.a.decks);
+  const similarCandidates = [...votes]
+    .filter(([id]) => data.nonland.has(id) && eligibleCandidate(data.cards.get(id), model.mask))
+    .sort((a, b) => b[1] - a[1] || a[0] - b[0])
+    .slice(0, SIMILAR_CANDIDATES)
+    .map(([id]) => id);
+  const similarTags = { slots: 0, counts: new Float64Array(content.tagIds.length) };
+  for (const s of similar) {
+    const p = world.keyTags.get(s.key);
+    if (!p) continue;
+    similarTags.slots += s.w * p.slots;
+    for (let t = 0; t < p.counts.length; t++) similarTags.counts[t] = (similarTags.counts[t] ?? 0) + s.w * (p.counts[t] ?? 0);
+  }
+  const ownTags = world.keyTags.get(key) ?? { slots: 0, counts: new Float32Array(content.tagIds.length) };
+  const commanderTagVector = new Map<number, number>();
+  for (const id of commanderIds) for (const t of content.cardTags.get(id) ?? []) commanderTagVector.set(t, world.tagIdf[t] ?? 0);
+  const tribes = commanderTribes(world, commanderIds);
+  const commanderText = commanderIds.map((id) => content.text.get(id) ?? '').join(' ');
+  const keywordMemo = new Map<string, boolean>();
+  const bandCounts = new Map<number, number[]>();
+  const bandDecks = [0, 0, 0];
+  for (const d of world.trainingDecks.get(key) ?? []) {
+    const b = BAND_INDEX[world.baseBands.get(d) ?? 'mid'];
+    bandDecks[b] = (bandDecks[b] ?? 0) + 1;
+    for (const id of d.cardIds) {
+      let counts = bandCounts.get(id);
+      if (!counts) bandCounts.set(id, (counts = [0, 0, 0]));
+      counts[b] = (counts[b] ?? 0) + 1;
+    }
+  }
+  return {
+    bandCounts,
+    bandDecks,
+    key,
+    commanderIds,
+    commanderSet: new Set(commanderIds),
+    model,
+    neighbours: neighbourIndex((world.trainingDecks.get(key) ?? []).map((d) => d.cardIds)),
+    similarRate,
+    similarCandidates,
+    similarTags,
+    ownTags,
+    commanderTagVector,
+    tribes,
+    namedPattern: typePattern([...tribes.own, ...tribes.named]),
+    commanderText,
+    namesKeyword: (keyword) => {
+      let named = keywordMemo.get(keyword);
+      if (named === undefined) keywordMemo.set(keyword, (named = new RegExp(`\\b${escape(keyword)}\\b`).test(commanderText)));
+      return named;
+    },
+    roleTargets: roleTargetsFor(data.roleTargets, model.corpus, settings.scoring.skeleton.edhrecPrior),
+    curve: curveTargetsFor(model.corpus, settings.scoring),
+    bucket: sizeBucket(training.aggregates.get(key)?.decks ?? 0, settings.eval.bucketMinDecks),
+  };
+}
+
+/** One graded deck: its hidden cards, today's ranking, the candidates and their features. */
+interface DeckCase {
+  deck: EvalDeck;
+  hidden: number[];
+  today: number[];
+  todayAll: number[];
+  candidates: number[];
+  features: Float32Array;
+  /** The author's declared bracket, if any, and the one estimated from the visible cards. */
+  declared: number | null;
+  estimated: number;
+  /** Each candidate's commander rate (a share; NaN where the rate is unknown), for the bracket columns. */
+  inclusion: Float64Array;
+}
+
+function deckCase(world: World, ctx: KeyContext, deck: EvalDeck): DeckCase | null {
+  const { data, settings, content, brackets } = world;
+  const e = settings.eval;
+  const nonland = deck.cardIds.filter((id) => data.nonland.has(id));
+  if (nonland.length < e.hiddenCards) return null;
+  const hidden = sample(nonland, e.hiddenCards, seededRandom(seedFor(e.seed, HIDE_SALT, deck.id)));
+  const hiddenSet = new Set(hidden);
+  const visible = deck.cardIds.filter((id) => !hiddenSet.has(id));
+  const taken = new Set([...deck.commanderIds, ...visible]);
+  const held = (id: number) => taken.has(id);
+  const model = ctx.model;
+
+  const todayAll = suggestedAdds(deck, visible, model, settings, data).map((s) => s.card.id as number);
+  const today = todayAll.filter((id) => data.nonland.has(id));
+
+  // Candidates: today's pool, then the other sources.
+  const candidates: number[] = [];
+  const seen = new Set<number>();
+  const push = (id: number) => {
+    if (seen.has(id) || taken.has(id) || !data.nonland.has(id) || !eligibleCandidate(data.cards.get(id), model.mask)) return;
+    seen.add(id);
+    candidates.push(id);
+  };
+  let pooled = 0;
+  for (const id of model.ordered) {
+    if (pooled >= ADD_POOL_SIZE) break;
+    if (taken.has(id)) continue;
+    pooled++;
+    push(id);
+  }
+  for (const id of model.colours.slice(0, COLOUR_CANDIDATES)) push(id);
+  const affinity = model.affinityFor(
+    visible,
+    settings.scoring.affinity.neighbours,
+    (id) => !taken.has(id) && eligibleCandidate(data.cards.get(id), model.mask),
+  );
+  for (const id of affinity?.neighbours ?? []) push(id);
+  const near = nearestDecks(ctx.neighbours, visible, VOTE_NEIGHBOURS, { cards: deck.cardIds, jaccard: world.nearDuplicate });
+  const voted = neighbourVotes(ctx.neighbours, near, taken);
+  for (const id of voted.slice(0, VOTE_CANDIDATES)) push(id);
+  for (const id of ctx.similarCandidates) push(id);
+
+  // Deck-wide inputs.
+  const voteTotal = near.reduce((s, n) => s + n.similarity, 0);
+  const voteShare = new Map<number, number>();
+  for (const n of near)
+    for (const id of ctx.neighbours.decks[n.deck] ?? []) voteShare.set(id, (voteShare.get(id) ?? 0) + n.similarity / voteTotal);
+  const deckTags = new Float64Array(content.tagIds.length);
+  let deckSlots = 0;
+  const deckSubtypes = new Map<string, number>();
+  let deckCreatures = 0;
+  const roleCounts = new Map<string, number>();
+  for (const id of visible) {
+    for (const role of data.roles.get(id) ?? []) roleCounts.set(role, (roleCounts.get(role) ?? 0) + 1);
+    if (!data.nonland.has(id)) continue;
+    deckSlots++;
+    for (const t of content.cardTags.get(id) ?? []) deckTags[t] = (deckTags[t] ?? 0) + 1;
+    const s = world.subtypes.get(id);
+    if (s) {
+      deckCreatures++;
+      for (const t of s) deckSubtypes.set(t, (deckSubtypes.get(t) ?? 0) + 1);
+    }
+  }
+  const shortfalls = roleShortfalls(roleCounts, ctx.roleTargets);
+  const buckets = deckCurve(
+    visible.flatMap((id) =>
+      data.cards.has(id) ? [{ manaValue: data.cards.get(id)!.summary.manaValue, isLand: !data.nonland.has(id) }] : [],
+    ),
+  );
+  // The bracket from the visible cards, except in the bracket test, where the author's declared bracket stands for the
+  // one a player asks for (it was set with the hidden cards in the deck, as a player's target is set with the cards
+  // still to add).
+  const estimated = estimateDeck({ ...deck, cardIds: visible }, data, brackets);
+  const declared = data.declaredBrackets.get(deck.id) ?? null;
+  const bracket = world.useDeclared && declared !== null ? declared : estimated;
+  const commanderNorm = Math.sqrt([...ctx.commanderTagVector.values()].reduce((s, x) => s + x * x, 0));
+  const confidence = Math.log1p(model.corpus.effectiveDeckCount);
+  const deckMonth = monthIndex(deck.month);
+
+  const features = new Float32Array(candidates.length * DIMS);
+  // A card too few decks anywhere could have run (usually a new one) has no usable rate. The app scores it at the median
+  // of the other candidates, neither buried nor promoted, and so do the rate columns here; a flag marks it as well.
+  const inclusion = new Float64Array(candidates.length).fill(Number.NaN);
+  const rateLogits = candidates.map((id, row) => {
+    const r = model.rates(id);
+    if (r.evidence.limited) return null;
+    inclusion[row] = r.commanderRate?.inclusion ?? r.baseline;
+    return { pop: logit(r.commanderRate?.inclusion ?? r.baseline), base: logit(r.baseline) };
+  });
+  const known = rateLogits.filter((x) => x !== null);
+  const neutral = { pop: median(known.map((x) => x.pop)), base: median(known.map((x) => x.base)) };
+
+  candidates.forEach((id, row) => {
+    const f = (i: number, v: number) => {
+      features[row * DIMS + i] = Number.isFinite(v) ? v : 0;
+    };
+    const card = data.cards.get(id)!;
+    const rate = rateLogits[row] ?? null;
+    const { pop, base } = rate ?? neutral;
+    f(IX['play rate unknown'], rate === null ? 1 : 0);
+    f(IX['commander rate (logit)'], pop);
+    f(IX['colour baseline (logit)'], base);
+    f(IX['commander decks (log)'], confidence);
+    f(IX['commander rate × decks'], pop * confidence);
+    f(IX['baseline × decks'], base * confidence);
+    const aff = affinity ? deckAffinity(id, visible, affinity.lifts, affinity.weights, settings.scoring.affinity) : null;
+    f(IX['pair affinity'], aff ? -Math.log(1 - Math.min(aff.value, 1 - PROB_FLOOR)) : 0);
+    f(IX['neighbour vote'], voteShare.get(id) ?? 0);
+    f(IX['role gap'], roleGap(data.roles.get(id) ?? [], shortfalls).gap);
+    f(IX['curve gap'], ctx.curve ? curveShortfall(ctx.curve, buckets, card.summary.manaValue) : 0);
+    const release = data.facts.get(id)?.releaseMonth;
+    const age = release ? Math.max(0, deckMonth - monthIndex(release)) : 0;
+    f(IX['card age (log months)'], Math.log1p(age));
+    f(IX['new card'], release && age <= NEW_CARD_MONTHS ? 1 : 0);
+    f(IX['mana value'], card.summary.manaValue);
+    f(IX['staple score'], data.staples.get(id) ?? 0);
+    const category = CATEGORY_FEATURES[cardCategory(card.summary.typeLine)];
+    if (category !== undefined) f(category, 1);
+    f(IX['similar commanders rate (logit)'], logit(ctx.similarRate(id)));
+    const tags = content.cardTags.get(id) ?? [];
+    f(IX['similar commanders tags'], tagLift(world, tags, ctx.similarTags.counts, ctx.similarTags.slots));
+    f(IX['commander tag profile'], tagLift(world, tags, ctx.ownTags.counts, ctx.ownTags.slots));
+    f(IX['deck tag profile'], tagLift(world, tags, deckTags, deckSlots));
+    let dot = 0;
+    let norm = 0;
+    for (const t of tags) {
+      const idf = world.tagIdf[t] ?? 0;
+      norm += idf * idf;
+      dot += idf * (ctx.commanderTagVector.get(t) ?? 0);
+    }
+    f(IX['commander tags cosine'], norm > 0 && commanderNorm > 0 ? dot / Math.sqrt(norm) / commanderNorm : 0);
+    f(IX.untagged, tags.length === 0 ? 1 : 0);
+    const subtypes = world.subtypes.get(id) ?? [];
+    // The rarest creature type the card shares with the commanders' own or named types: Human says little, Spider a lot.
+    let shared = 0;
+    for (const s of subtypes) if (ctx.tribes.own.has(s) || ctx.tribes.named.has(s)) shared = Math.max(shared, world.subtypeIdf.get(s) ?? 0);
+    f(IX['commander tribe'], shared);
+    f(IX['names commander tribe'], ctx.namedPattern && ctx.namedPattern.test(content.text.get(id) ?? '') ? 1 : 0);
+    let tribe = 0;
+    for (const s of subtypes)
+      tribe = Math.max(tribe, (deckCreatures > 0 ? (deckSubtypes.get(s) ?? 0) / deckCreatures : 0) - (world.subtypeShare.get(s) ?? 0));
+    f(IX['deck tribe'], tribe);
+    f(IX['commander keywords'], Math.log1p((content.keywords.get(id) ?? []).filter(ctx.namesKeyword).length));
+    let combos = 0;
+    for (const c of brackets.combosByCard.get(id) ?? []) {
+      if (
+        c.templateNames.length === 0 &&
+        c.pieces.every((p) => p === id || held(p)) &&
+        c.commanderPieces.every((p) => ctx.commanderSet.has(p))
+      )
+        combos++;
+    }
+    f(IX['completes combos'], Math.log1p(combos));
+    f(IX['game changer'], card.summary.gameChanger ? 1 : 0);
+  });
+  writeBracketColumns(world, ctx, candidates, features, inclusion, bracket);
+  return { deck, hidden, today, todayAll, candidates, features, declared, estimated, inclusion };
+}
+
+/**
+ * The columns that depend on the bracket asked for: the corpus-wide tilt of a card toward that band, Game Changers
+ * around the middle bracket, and the commander's own decks in that band against all its decks (shrunk toward the
+ * commander's rate, so a band with few decks says little). The bracket test rewrites them for each bracket it asks.
+ */
+function writeBracketColumns(
+  world: World,
+  ctx: KeyContext,
+  candidates: readonly number[],
+  features: Float32Array,
+  inclusion: Float64Array,
+  bracket: number,
+): void {
+  const band = bandOf(bracket);
+  const bandCards = world.bandCards.get(band);
+  const bandDecks = world.bandDecks.get(band) ?? 0;
+  const b = BAND_INDEX[band];
+  const keyDecks = ctx.bandDecks[b] ?? 0;
+  const alpha = world.settings.corpus.shrinkAlpha;
+  candidates.forEach((id, row) => {
+    const at = row * DIMS;
+    const p = (world.declaredCards.get(id) ?? 0) / Math.max(1, world.declaredDecks);
+    features[at + IX['bracket tilt']] =
+      p > 0 && bandCards ? Math.log(((bandCards.get(id) ?? 0) + BRACKET_PRIOR_DECKS * p) / (bandDecks + BRACKET_PRIOR_DECKS) / p) : 0;
+    const gc = world.data.cards.get(id)?.summary.gameChanger ? 1 : 0;
+    features[at + IX['game changer × bracket']] = gc * (bracket - MIDDLE_BRACKET);
+    const inc = inclusion[row] ?? Number.NaN;
+    features[at + IX['commander bracket lift']] =
+      Number.isFinite(inc) && keyDecks > 0
+        ? logit(((ctx.bandCounts.get(id)?.[b] ?? 0) + alpha * inc) / (keyDecks + alpha)) - logit(inc)
+        : 0;
+  });
+}
+
+/** Recall of a ranking against a deck's hidden cards, over all of them and over those that aren't staples. */
+function deckRecall(world: World, c: DeckCase, ranked: readonly number[]): { recall: number; deep: number | null } {
+  const e = world.settings.eval;
+  const hidden = new Set(c.hidden);
+  const deep = new Set(c.hidden.filter((id) => world.safeBaseline(id) < e.stapleBaselineRate));
+  return { recall: recallAt(ranked, hidden, e.recallAt), deep: deep.size > 0 ? recallAt(ranked, deep, e.recallAt) : null };
+}
+
+/** The bracket test's grades: per deck, by model, declared band and asked bracket; and how far the top changes. */
+interface BracketGrades {
+  /** `${model}|${declared band}|${asked bracket}` → each deck's recall and deep recall ('today' asks nothing). */
+  cells: Map<string, { recall: number[]; deep: number[] }>;
+  /** Per model, each deck's overlap (Jaccard) between its top at the lowest and at the highest bracket asked. */
+  overlap: Map<string, number[]>;
+}
+
+function recordCell(grades: BracketGrades, cell: string, r: { recall: number; deep: number | null }): void {
+  let entry = grades.cells.get(cell);
+  if (!entry) grades.cells.set(cell, (entry = { recall: [], deep: [] }));
+  entry.recall.push(r.recall);
+  if (r.deep !== null) entry.deep.push(r.deep);
+}
+
+/** Runs `visit` over every deck that can be graded, commander key by commander key. */
+/**
+ * Runs `visit` over every deck that can be graded, commander key by commander key, skipping the keys `skip` names
+ * (graded before a checkpoint) and calling `afterKey` with each key done and the decks it graded.
+ */
+function forEachCase(
+  world: World,
+  decks: readonly EvalDeck[],
+  visit: (c: DeckCase, ctx: KeyContext) => void,
+  hooks: { skip?: ReadonlySet<string>; afterKey?: (key: string, graded: number) => void } = {},
+): number {
+  let graded = 0;
+  for (const [key, group] of groupBy(decks, (d) => d.key)) {
+    if (hooks.skip?.has(key)) continue;
+    const ctx = keyContext(world, key, group[0]?.commanderIds ?? []);
+    let here = 0;
+    for (const deck of group) {
+      const c = deckCase(world, ctx, deck);
+      if (!c) continue;
+      here++;
+      visit(c, ctx);
+    }
+    graded += here;
+    hooks.afterKey?.(key, here);
+  }
+  return graded;
+}
+
+type FittedModel = (typeof MODELS)[number] & { columns: number[]; fit: LogitFit };
+
+/** A run's progress: its fitted models, then the commander keys graded so far and their grades. */
+interface Checkpoint {
+  signature: string;
+  fitGraded: number;
+  models: FittedModel[];
+  doneKeys: Set<string>;
+  evalGraded: number;
+  grader: Grader;
+  bracketGrades: BracketGrades;
+}
+
+/** Writes a checkpoint whole or not at all: to a temporary file, then renamed over the last one. */
+function saveCheckpoint(file: string, checkpoint: Checkpoint): void {
+  writeFileSync(`${file}.tmp`, v8.serialize(checkpoint));
+  renameSync(`${file}.tmp`, file);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Grading
+
+/** Columns of the full matrix a model reads. */
+const columnsOf = (families: readonly Family[]) => FEATURES.flatMap((f, i) => (families.includes(f.family) ? [i] : []));
+
+const rankBy = (ids: readonly number[], score: (row: number) => number, tieBreak: (row: number) => number) =>
+  ids
+    .map((id, row) => ({ id, row, s: score(row), t: tieBreak(row) }))
+    .sort((a, b) => b.s - a.s || b.t - a.t || a.id - b.id)
+    .map((x) => x.id);
+
+interface ArmTotals {
+  /** Per commander key: recall of each deck, recall over its non-staple hidden cards, over its new hidden cards. */
+  byKey: Map<string, { recall: number[]; deep: number[]; fresh: number[] }>;
+  hits: number;
+  stapleHits: number;
+}
+
+interface Grader {
+  arms: Map<string, ArmTotals>;
+  buckets: Map<string, string>;
+  coverage: { candidates: number[]; today: number[] };
+}
+
+function grade(grader: Grader, world: World, c: DeckCase, ctx: KeyContext, rankings: ReadonlyMap<string, readonly number[]>): void {
+  const e = world.settings.eval;
+  const isStaple = (id: number) => world.safeBaseline(id) >= e.stapleBaselineRate;
+  const deckMonth = monthIndex(c.deck.month);
+  const isNew = (id: number) => {
+    const release = world.data.facts.get(id)?.releaseMonth;
+    return release !== null && release !== undefined && deckMonth - monthIndex(release) <= NEW_CARD_MONTHS;
+  };
+  const hidden = new Set(c.hidden);
+  const deep = new Set(c.hidden.filter((id) => !isStaple(id)));
+  const fresh = new Set(c.hidden.filter(isNew));
+  grader.buckets.set(ctx.key, ctx.bucket);
+  const candidateSet = new Set(c.candidates);
+  grader.coverage.candidates.push(c.hidden.filter((id) => candidateSet.has(id)).length / c.hidden.length);
+  const todaySet = new Set(c.todayAll);
+  grader.coverage.today.push(c.hidden.filter((id) => todaySet.has(id)).length / c.hidden.length);
+  for (const [arm, ranked] of rankings) {
+    let totals = grader.arms.get(arm);
+    if (!totals) grader.arms.set(arm, (totals = { byKey: new Map(), hits: 0, stapleHits: 0 }));
+    let perKey = totals.byKey.get(ctx.key);
+    if (!perKey) totals.byKey.set(ctx.key, (perKey = { recall: [], deep: [], fresh: [] }));
+    const top = ranked.slice(0, e.recallAt);
+    const hits = top.filter((id) => hidden.has(id));
+    totals.hits += hits.length;
+    totals.stapleHits += hits.filter(isStaple).length;
+    perKey.recall.push(recallAt(ranked, hidden, e.recallAt));
+    if (deep.size > 0) perKey.deep.push(recallAt(ranked, deep, e.recallAt));
+    if (fresh.size > 0) perKey.fresh.push(recallAt(ranked, fresh, e.recallAt));
+  }
+}
+
+interface ArmSummary {
+  arm: string;
+  recall: Interval;
+  vsToday: Interval;
+  deep: Interval;
+  deepVsToday: Interval;
+  fresh: number;
+  stapleRate: number;
+  buckets: Record<string, number>;
+}
+
+const TODAY = 'today';
+const TODAY_ALL = 'today, lands included';
+
+function summarizeArms(grader: Grader, e: EvalConfig): ArmSummary[] {
+  const today = grader.arms.get(TODAY);
+  if (!today) return [];
+  const keys = [...today.byKey.keys()].sort();
+  const keyMean = (t: ArmTotals, k: string, field: 'recall' | 'deep' | 'fresh') => {
+    const xs = t.byKey.get(k)?.[field] ?? [];
+    return xs.length === 0 ? null : mean(xs);
+  };
+  const paired = (t: ArmTotals, field: 'recall' | 'deep') =>
+    keys.flatMap((k) => {
+      const a = keyMean(t, k, field);
+      const b = keyMean(today, k, field);
+      return a === null || b === null ? [] : [{ a, b }];
+    });
+  return [...grader.arms].map(([arm, t]) => {
+    const recall = paired(t, 'recall');
+    const deep = paired(t, 'deep');
+    const fresh = keys.flatMap((k) => {
+      const v = keyMean(t, k, 'fresh');
+      return v === null ? [] : [v];
+    });
+    const buckets: Record<string, number> = {};
+    for (const [bucket, ks] of groupBy(keys, (k) => grader.buckets.get(k) ?? '')) {
+      buckets[bucket] = mean(ks.flatMap((k) => (keyMean(t, k, 'recall') === null ? [] : [keyMean(t, k, 'recall') as number])));
+    }
+    return {
+      arm,
+      recall: bootstrapMean(
+        recall.map((x) => x.a),
+        e.bootstrapResamples,
+        e.seed,
+      ),
+      vsToday: bootstrapMean(
+        recall.map((x) => x.a - x.b),
+        e.bootstrapResamples,
+        e.seed,
+      ),
+      deep: bootstrapMean(
+        deep.map((x) => x.a),
+        e.bootstrapResamples,
+        e.seed,
+      ),
+      deepVsToday: bootstrapMean(
+        deep.map((x) => x.a - x.b),
+        e.bootstrapResamples,
+        e.seed,
+      ),
+      fresh: mean(fresh),
+      stapleRate: t.hits === 0 ? 0 : t.stapleHits / t.hits,
+      buckets,
+    };
+  });
+}
+
+const signed = (i: Interval) =>
+  `${i.mean >= 0 ? '+' : ''}${(i.mean * 100).toFixed(1)} (${(i.low * 100).toFixed(1)} to ${(i.high * 100).toFixed(1)})`;
+const interval = (i: Interval) => `${pct(i.mean)} (${pct(i.low)}–${pct(i.high)})`;
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The run
+
+/** Binary matrices for other learners: features (float32), labels (uint8), and one JSON line per deck. */
+class Dump {
+  private readonly fds: { features: number; labels: number; meta: number };
+  constructor(dir: string, name: string) {
+    mkdirSync(dir, { recursive: true });
+    this.fds = {
+      features: openSync(path.join(dir, `${name}.features.f32`), 'w'),
+      labels: openSync(path.join(dir, `${name}.labels.u8`), 'w'),
+      meta: openSync(path.join(dir, `${name}.decks.jsonl`), 'w'),
+    };
+  }
+  write(
+    c: DeckCase,
+    ctx: KeyContext,
+    extra: Record<string, unknown>,
+    isStaple: (id: number) => boolean,
+    isNew: (id: number) => boolean,
+  ): void {
+    const hidden = new Set(c.hidden);
+    writeSync(this.fds.features, new Uint8Array(c.features.buffer, c.features.byteOffset, c.features.byteLength));
+    writeSync(
+      this.fds.labels,
+      Uint8Array.from(c.candidates, (id) => (hidden.has(id) ? 1 : 0)),
+    );
+    const meta = {
+      key: ctx.key,
+      bucket: ctx.bucket,
+      rows: c.candidates.length,
+      hidden: c.hidden.length,
+      deepHidden: c.hidden.filter((id) => !isStaple(id)).length,
+      freshHidden: c.hidden.filter(isNew).length,
+      staple: c.candidates.flatMap((id, row) => (isStaple(id) ? [row] : [])),
+      fresh: c.candidates.flatMap((id, row) => (isNew(id) ? [row] : [])),
+      ...extra,
+    };
+    writeSync(this.fds.meta, `${JSON.stringify(meta)}\n`);
+  }
+  close(): void {
+    for (const fd of Object.values(this.fds)) closeSync(fd);
+  }
+}
+
+/** The bracket test's section of the report: recall by declared band and asked bracket, the right-bracket gain, overlap. */
+function bracketReport(grades: BracketGrades, e: EvalConfig): string[] {
+  const bands: Band[] = ['low', 'mid', 'high'];
+  const representative: Record<Band, number> = { low: ASKED_BRACKETS[0], mid: ASKED_BRACKETS[1], high: ASKED_BRACKETS[2] };
+  const meanOf = (xs: readonly number[]) => bootstrapMean(xs, e.bootstrapResamples, e.seed);
+  const lines = [
+    '',
+    '## Bracket test',
+    '',
+    `Each graded deck is ranked as if its player had asked for bracket ${ASKED_BRACKETS.join(', ')}. A ranker that understands brackets ` +
+      `recovers the most hidden cards at the bracket the deck's author declared (low: 1–2, mid: 3, high: 4–5). Today's ranking ` +
+      `takes no bracket, so it shows once per band. Means over decks, 95% intervals.`,
+    '',
+  ];
+  for (const name of BRACKET_MODELS) {
+    lines.push(
+      `### ${name}`,
+      '',
+      `| Declared band | Decks | Today | ${ASKED_BRACKETS.map((b) => `Asked ${b}`).join(' | ')} | Right bracket vs others, points |`,
+    );
+    lines.push(`|---|---|---|${ASKED_BRACKETS.map(() => '---|').join('')}---|`);
+    for (const band of bands) {
+      const today = grades.cells.get(`${TODAY}|${band}|-`)?.recall ?? [];
+      if (today.length === 0) continue;
+      const asked = ASKED_BRACKETS.map((b) => grades.cells.get(`${name}|${band}|${b}`)?.recall ?? []);
+      const right = ASKED_BRACKETS.indexOf(representative[band] as (typeof ASKED_BRACKETS)[number]);
+      const gain = (asked[right] ?? []).map((r, i) => {
+        const others = asked.filter((_, j) => j !== right).map((xs) => xs[i] ?? 0);
+        return r - mean(others);
+      });
+      lines.push(
+        `| ${band} | ${today.length} | ${interval(meanOf(today))} | ${asked.map((xs) => interval(meanOf(xs))).join(' | ')} | ${signed(meanOf(gain))} |`,
+      );
+    }
+    const overlap = grades.overlap.get(name) ?? [];
+    lines.push(
+      '',
+      `Top ${e.recallAt} at bracket ${ASKED_BRACKETS[0]} against bracket ${ASKED_BRACKETS[ASKED_BRACKETS.length - 1]}: ${pct(mean(overlap))} the same cards (Jaccard) on average; today's: 100%.`,
+      '',
+    );
+  }
+  return lines;
+}
+
+/**
+ * The split: held-out decks (updated after `heldAfter`, in the development or the final half), a fit set drawn from the
+ * older decks, and the base (the other older decks) every statistic comes from.
+ */
+function splitDecks(
+  data: Data,
+  heldAfter: string,
+  final: boolean,
+  fitDecks: number,
+  evalDecks: number,
+  seed: number,
+  declaredOnly: boolean,
+) {
+  const inFinal = (d: EvalDeck) => stableUnit(`${seed}:${FINAL_SALT}:${d.id}`) < FINAL_SHARE;
+  const heldOut = data.decks.filter(
+    (d) => d.month > heldAfter && inFinal(d) === final && (!declaredOnly || data.declaredBrackets.has(d.id)),
+  );
+  const train = data.decks.filter((d) => d.month <= heldAfter);
+  const fitShare = Math.min(1, fitDecks / Math.max(1, train.length));
+  const evalShare = Math.min(1, evalDecks / Math.max(1, heldOut.length));
+  const fit = train.filter((d) => stableUnit(`${seed}:${FIT_SALT}:${d.id}`) < fitShare);
+  const fitIds = new Set(fit.map((d) => d.id));
+  // The base is what was known at the cutoff: a card released after it (a preview some decks already ran) has no
+  // decks that could have run it yet, so its rates would read as the share of its own preview decks, 100%. Both today's
+  // ranking and the learned ones then see it as unknown, as the app sees a card with no data.
+  const releasedBy = (id: number) => {
+    const month = data.facts.get(id)?.releaseMonth;
+    return month === null || month === undefined || month <= heldAfter;
+  };
+  return {
+    fit,
+    base: train.filter((d) => !fitIds.has(d.id)).map((d) => ({ ...d, cardIds: d.cardIds.filter(releasedBy) })),
+    graded: heldOut.filter((d) => stableUnit(`${seed}:${EVAL_SALT}:${d.id}`) < evalShare),
+    heldOutCount: heldOut.length,
+    deckCount: data.decks.length,
+  };
+}
+
+export async function evalRanker({
+  snapshotOut,
+  snapshotIn,
+  heldAfter = DEFAULT_HELD_AFTER,
+  fitDecks = DEFAULT_FIT_DECKS,
+  evalDecks = DEFAULT_EVAL_DECKS,
+  dumpDir,
+  nearDuplicate = DEFAULT_NEAR_DUPLICATE_JACCARD,
+  final = false,
+  bracketTest = false,
+}: {
+  nearDuplicate?: number;
+  final?: boolean;
+  bracketTest?: boolean;
+  snapshotOut?: string;
+  snapshotIn?: string;
+  heldAfter?: string;
+  fitDecks?: number;
+  evalDecks?: number;
+  dumpDir?: string;
+}): Promise<void> {
+  if (snapshotOut) {
+    // The snapshot holds third-party decklists: it lives under MTG_DATA_DIR, never in the repo.
+    const inside = path
+      .resolve(snapshotOut)
+      .toLowerCase()
+      .startsWith(path.resolve(DATA_DIR).toLowerCase() + path.sep);
+    if (!inside) throw new Error(`--snapshot must write under MTG_DATA_DIR (${DATA_DIR}): it holds third-party decklists.`);
+    return takeSnapshot(snapshotOut);
+  }
+  if (!snapshotIn) throw new Error('eval:ranker takes --snapshot <file> (read the database) or --from <file> (run on a snapshot).');
+  if (!/^\d{4}-\d{2}$/.test(heldAfter)) throw new Error('--held-after takes YYYY-MM.');
+  const clock = startClock();
+  const started = Date.now();
+  const snapshot = clock.time('load', () => v8.deserialize(readFileSync(snapshotIn)) as Snapshot);
+  if (snapshot.version !== SNAPSHOT_VERSION)
+    throw new Error(`snapshot version ${snapshot.version}; this run reads ${SNAPSHOT_VERSION}. Take a new one.`);
+  const { data, brackets, content } = snapshot;
+  const scoring = parseScoringConfig(snapshot.scoring);
+  const settings: Settings = {
+    pairs: parsePairSettings(snapshot.pairs),
+    // EDHREC off in every arm: its pages postdate most held-out decks and include them.
+    corpus: { ...snapshot.config, edhrecPriorCap: 0 },
+    config: snapshot.config,
+    scoring,
+    eval: parseEvalConfig(snapshot.scoring.eval),
+    pairPoolDepth: snapshot.pairPoolDepth,
+    sections: new Set(),
+  };
+  const e = settings.eval;
+
+  const { fit, base, graded, heldOutCount, deckCount } = splitDecks(data, heldAfter, final, fitDecks, evalDecks, e.seed, bracketTest);
+  // Memory: the run never reads the full deck list again (the base holds its own filtered copies), nor EDHREC's pages
+  // (off in every arm) or the mana fields (the repair check's). Dropping them frees about a gigabyte of heap.
+  data.decks = [];
+  data.pages = new Map();
+  data.mana = new Map();
+  console.log(
+    `eval:ranker: snapshot ${snapshot.takenAt} (${snapshot.remote ? 'remote' : 'local'}), ${deckCount} decks: ${base.length} base, ${fit.length} fit, ` +
+      `${heldOutCount} held out after ${heldAfter} in the ${final ? 'final' : 'development'} half (${graded.length} graded).`,
+  );
+  // A checkpoint per run setting: the snapshot, the split, the guard, the features and the models. A dump isn't
+  // resumable, so a dumping run keeps none.
+  const signature = JSON.stringify({
+    takenAt: snapshot.takenAt,
+    heldAfter,
+    fitDecks,
+    evalDecks,
+    nearDuplicate,
+    final,
+    bracketTest,
+    features: FEATURES,
+    models: MODELS,
+  });
+  const checkpointFile = dumpDir
+    ? null
+    : path.join(DATA_DIR, 'eval-cache', `ranker-${createHash('sha1').update(signature).digest('hex').slice(0, 12)}.ckpt`);
+  let checkpoint: Checkpoint | null = null;
+  if (checkpointFile && existsSync(checkpointFile)) {
+    const saved = v8.deserialize(readFileSync(checkpointFile)) as Checkpoint;
+    if (saved.signature === signature) {
+      checkpoint = saved;
+      console.log(`eval:ranker: resuming from ${checkpointFile}: models fitted, ${saved.doneKeys.size} commanders graded.`);
+    }
+  }
+  const world = clock.time('world', () => buildWorld(bracketTest, data, content, brackets, base, settings, nearDuplicate));
+  const isStaple = (id: number) => world.safeBaseline(id) >= e.stapleBaselineRate;
+  const isNewFor = (deck: EvalDeck) => (id: number) => {
+    const release = data.facts.get(id)?.releaseMonth;
+    return release !== null && release !== undefined && monthIndex(deck.month) - monthIndex(release) <= NEW_CARD_MONTHS;
+  };
+
+  let fitGraded = checkpoint?.fitGraded ?? 0;
+  let models: FittedModel[] = checkpoint?.models ?? [];
+  if (!checkpoint) {
+    // Fit set: candidates and features, kept for fitting, then let go.
+    const fitGroups: RankGroup[] = [];
+    const fitDump = dumpDir ? new Dump(dumpDir, 'fit') : null;
+    fitGraded = clock.time('fit features', () =>
+      forEachCase(world, fit, (c, ctx) => {
+        const hidden = new Set(c.hidden);
+        const positives = c.candidates.flatMap((id, row) => (hidden.has(id) ? [row] : []));
+        if (positives.length > 0) fitGroups.push({ features: c.features, rows: c.candidates.length, positives });
+        fitDump?.write(c, ctx, {}, isStaple, isNewFor(c.deck));
+      }),
+    );
+    fitDump?.close();
+    console.log(`eval:ranker: ${fitGraded} fit decks, ${fitGroups.reduce((s, g) => s + g.rows, 0)} candidate rows.`);
+    models = clock.time('fitting', () =>
+      MODELS.map((m) => {
+        const columns = columnsOf(m.families);
+        return { ...m, columns, fit: fitConditionalLogit(fitGroups, DIMS, LOGIT_OPTIONS, columns) };
+      }),
+    );
+    fitGroups.length = 0;
+  }
+
+  // Held-out decks: every arm on the same decks and hidden cards. Today ranks its own list; the learned arms rank the
+  // wider candidate set, except the one that re-ranks today's list alone.
+  const grader: Grader = checkpoint?.grader ?? { arms: new Map(), buckets: new Map(), coverage: { candidates: [], today: [] } };
+  const doneKeys = checkpoint?.doneKeys ?? new Set<string>();
+  let gradedBefore = checkpoint?.evalGraded ?? 0;
+  const bracketGrades: BracketGrades = checkpoint?.bracketGrades ?? { cells: new Map(), overlap: new Map() };
+  const save = () => {
+    if (checkpointFile)
+      saveCheckpoint(checkpointFile, { signature, fitGraded, models, doneKeys, evalGraded: gradedBefore, grader, bracketGrades });
+  };
+  save();
+  const evalDump = dumpDir ? new Dump(dumpDir, 'eval') : null;
+  const popIndex = IX['commander rate (logit)'];
+  const gradedNow = clock.time('grading', () =>
+    forEachCase(
+      world,
+      graded,
+      (c, ctx) => {
+        const rows = c.candidates.length;
+        const at = (row: number, i: number) => c.features[row * DIMS + i] ?? 0;
+        const rankings = new Map<string, readonly number[]>([
+          [TODAY, c.today],
+          [TODAY_ALL, c.todayAll],
+        ]);
+        const learnedScores: Record<string, number[]> = {};
+        for (const m of models) {
+          const scores = linearScores(c.features, rows, DIMS, m.fit);
+          rankings.set(
+            m.name,
+            rankBy(
+              c.candidates,
+              (row) => scores[row] ?? 0,
+              (row) => at(row, popIndex),
+            ),
+          );
+          if (evalDump && m.name === FULL_MODEL) learnedScores[m.name] = Array.from(scores);
+        }
+        const todays = new Set(c.today);
+        rankings.set(
+          TODAYS_LIST_ARM,
+          (rankings.get(MODELS[0]!.name) ?? []).filter((id) => todays.has(id)),
+        );
+        FEATURES.forEach((f, i) =>
+          CONSTANT_IN_DECK.has(f.name)
+            ? undefined
+            : rankings.set(
+                `alone: ${f.name}`,
+                rankBy(
+                  c.candidates,
+                  (row) => at(row, i),
+                  (row) => at(row, popIndex),
+                ),
+              ),
+        );
+        grade(grader, world, c, ctx, rankings);
+        if (bracketTest && c.declared !== null) {
+          const band = bandOf(c.declared);
+          recordCell(bracketGrades, `${TODAY}|${band}|-`, deckRecall(world, c, c.today));
+          for (const name of BRACKET_MODELS) {
+            const m = models.find((x) => x.name === name);
+            if (!m) continue;
+            const tops = new Map<number, Set<number>>();
+            for (const asked of ASKED_BRACKETS) {
+              const asking = c.features.slice();
+              writeBracketColumns(world, ctx, c.candidates, asking, c.inclusion, asked);
+              const scores = linearScores(asking, rows, DIMS, m.fit);
+              const ranked = rankBy(
+                c.candidates,
+                (row) => scores[row] ?? 0,
+                (row) => at(row, popIndex),
+              );
+              recordCell(bracketGrades, `${name}|${band}|${asked}`, deckRecall(world, c, ranked));
+              tops.set(asked, new Set(ranked.slice(0, e.recallAt)));
+            }
+            const low = tops.get(ASKED_BRACKETS[0]) ?? new Set<number>();
+            const high = tops.get(ASKED_BRACKETS[ASKED_BRACKETS.length - 1]!) ?? new Set<number>();
+            const both = [...low].filter((id) => high.has(id)).length;
+            const overlap = bracketGrades.overlap.get(name) ?? [];
+            overlap.push(both / Math.max(1, low.size + high.size - both));
+            bracketGrades.overlap.set(name, overlap);
+          }
+        }
+        evalDump?.write(c, ctx, { learned: learnedScores[FULL_MODEL] }, isStaple, isNewFor(c.deck));
+      },
+      {
+        skip: doneKeys,
+        afterKey: (key, here) => {
+          doneKeys.add(key);
+          gradedBefore += here;
+          if (doneKeys.size % CHECKPOINT_EVERY_KEYS === 0) save();
+        },
+      },
+    ),
+  );
+  evalDump?.close();
+  const evalGraded = gradedBefore;
+  console.log(`eval:ranker: graded ${gradedNow} decks this run, ${evalGraded} in all.`);
+
+  const summaries = summarizeArms(grader, e);
+  const bucketNames = Object.keys(summaries[0]?.buckets ?? {}).sort();
+  const lines = [
+    '# Learned ranker experiment',
+    '',
+    `Run ${new Date().toISOString()} on the ${snapshot.remote ? 'hosted' : 'local'} snapshot of ${snapshot.takenAt}: ${deckCount} decks; ` +
+      `held out every deck updated after ${heldAfter}, ${final ? 'final' : 'development'} half (${evalGraded} graded of ${heldOutCount}); weights fitted on ${fitGraded} older decks; ` +
+      `every rate, pair, tag profile and neighbour from the other ${base.length}. ${e.hiddenCards} nonland cards hidden per deck, recall@${e.recallAt}, ` +
+      `${e.bootstrapResamples} resamples over commanders. EDHREC off in every arm. Training decks within Jaccard ${nearDuplicate} of a graded deck never vote for it. ` +
+      `Every recall is a mean over commanders (each commander's decks averaged first). ` +
+      (bracketTest
+        ? `Bracket test: only decks whose author declared a bracket are graded, and that bracket stands for the one the player asks for. `
+        : `The bracket is estimated from the visible cards. `) +
+      `Staple score is reprint breadth as of the snapshot, slightly after the cutoff.`,
+    '',
+    `Coverage: ${pct(mean(grader.coverage.candidates))} of hidden cards are among the learned arms' candidates; ${pct(mean(grader.coverage.today))} anywhere in today's list ` +
+      `(and so in "${TODAYS_LIST_ARM}"). "Alone" rows rank by one feature's value, highest first (backwards for a feature where lower is better), ties by commander rate.`,
+    '',
+    `"Deep" recall counts only hidden cards that aren't staples (colour baseline under ${pct(e.stapleBaselineRate)}); "new" only cards ${NEW_CARD_MONTHS} months old or younger at the deck's update.`,
+    '',
+    `| Ranking | Recall@${e.recallAt} | vs today, points | Deep recall | Deep vs today | New-card recall | Sol Ring rate | ${bucketNames.join(' | ')} |`,
+    `|---|---|---|---|---|---|---|${bucketNames.map(() => '---|').join('')}`,
+  ];
+  const row = (s: ArmSummary) =>
+    `| ${s.arm} | ${interval(s.recall)} | ${s.arm === TODAY ? '' : signed(s.vsToday)} | ${interval(s.deep)} | ${s.arm === TODAY ? '' : signed(s.deepVsToday)} | ${pct(s.fresh)} | ${pct(s.stapleRate)} | ${bucketNames.map((b) => pct(s.buckets[b] ?? 0)).join(' | ')} |`;
+  const order = (s: ArmSummary) => (s.arm === TODAY ? 0 : s.arm === TODAY_ALL ? 1 : s.arm.startsWith('learned') ? 2 : 3);
+  const sorted = [...summaries].sort((a, b) => order(a) - order(b) || (order(a) === 3 ? b.recall.mean - a.recall.mean : 0));
+  for (const s of sorted) lines.push(row(s));
+  if (bracketTest) lines.push(...bracketReport(bracketGrades, e));
+  lines.push(
+    '',
+    '## Learned weights',
+    '',
+    'Per standardised feature (one standard deviation over the fit set), so sizes compare across features.',
+    '',
+  );
+  lines.push(
+    `| Feature | ${models.map((m) => m.name.replace('learned: ', '')).join(' | ')} |`,
+    `|---|${models.map(() => '---|').join('')}`,
+  );
+  FEATURES.forEach((f, i) => {
+    const cells = models.map((m) => {
+      const j = m.columns.indexOf(i);
+      return j === -1 ? '' : (m.fit.weights[j] ?? 0).toFixed(3);
+    });
+    lines.push(`| ${f.name} (${f.family}) | ${cells.join(' | ')} |`);
+  });
+  lines.push(
+    '',
+    `Newton steps: ${models.map((m) => `${m.name.replace('learned: ', '')} ${m.fit.logLikelihood.length}`).join(', ')}.`,
+    '',
+    `Time: ${timings(clock.ms)}.`,
+    '',
+  );
+  const report = lines.join('\n');
+  const dir = path.join(DATA_DIR, 'reports');
+  mkdirSync(dir, { recursive: true });
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  writeFileSync(path.join(dir, `ranker-${stamp}.md`), report);
+  writeFileSync(
+    path.join(dir, `ranker-${stamp}.json`),
+    JSON.stringify(
+      {
+        summaries,
+        models: models.map((m) => ({
+          name: m.name,
+          features: m.columns.map((i) => FEATURES[i]?.name),
+          weights: Array.from(m.fit.weights),
+          mean: Array.from(m.fit.scaler.mean),
+          scale: Array.from(m.fit.scaler.scale),
+        })),
+      },
+      null,
+      2,
+    ),
+  );
+  if (checkpointFile) rmSync(checkpointFile, { force: true });
+  console.log(report);
+  console.log(`eval:ranker: report in ${dir} (${Math.round((Date.now() - started) / MS_PER_SECOND)} s).`);
+}

@@ -30,7 +30,7 @@ yarn workspace @mtg/web smoke                    # read-only Playwright check of
 yarn workspace @mtg/web regress [dir]            # recommendation fixtures (default $MTG_DATA_DIR/regression; never in the repo)
 yarn workspace @mtg/web tsx --env-file=.env.local scripts/dev-sign-in.ts anon   # from apps/web: sign-in link for a local account
 
-yarn workspace @mtg/worker cli <job>             # bulk:download, sync:catalog, sync:printings, sync:tags, sync:spellbook, sync:edhrec, sync:typesense [--rebuild], collate, aggregate:corpus, precompute, eval:holdout, serve
+yarn workspace @mtg/worker cli <job>             # bulk:download, sync:catalog, sync:printings, sync:tags, sync:spellbook, sync:edhrec, sync:typesense [--rebuild], collate, aggregate:corpus, precompute, eval:holdout, eval:ranker, serve
 yarn workspace @mtg/worker cli:hosted <job>      # the same against hosted (apps/worker/.env.hosted); plain `cli` is always local
 update public.substitute_targets set tags_hash = '';   # SQL, after a set release: the worker rebuilds every substitute list (otherwise every 60 days)
 
