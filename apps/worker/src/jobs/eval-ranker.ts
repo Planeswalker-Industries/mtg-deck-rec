@@ -2,7 +2,6 @@ import { createHash } from 'node:crypto';
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync, writeSync } from 'node:fs';
 import path from 'node:path';
 import v8 from 'node:v8';
-import { bracketSignals, estimateBracket } from '@mtg/core/commander';
 import {
   ADD_POOL_SIZE,
   bootstrapMean,
@@ -418,15 +417,16 @@ interface World {
   /** Creature subtype → share of creature slots over the base decks. */
   subtypeShare: Map<string, number>;
   typePatternAll: RegExp | null;
-  /** Bracket band → card → decks, and decks per band, over base decks with an author's bracket. */
+  /** Bracket band → card → decks, and decks per band, over every base deck by its estimated bracket. */
   bandCards: Map<string, Map<number, number>>;
   bandDecks: Map<string, number>;
   /** Whether a deck's bracket is its author's declared one where it has one (the bracket test), else always estimated. */
   useDeclared: boolean;
-  /** Each base deck's band: its author's bracket, else a quick estimate (Game Changers, land denial, extra turns). */
+  /** Each base deck's band, from our own estimate of its bracket (`estimateDeck`), never a declared one. */
   baseBands: Map<EvalDeck, Band>;
-  declaredDecks: number;
-  declaredCards: Map<number, number>;
+  /** Base decks, and each card's base decks, over which the bracket tilt is taken (every base deck, by its estimate). */
+  tiltDecks: number;
+  tiltCards: Map<number, number>;
   /** Content vectors of commander keys, for similar commanders. */
   keyVectors: Map<string, Map<string, number>>;
 }
@@ -473,17 +473,14 @@ function buildWorld(
   let creatureSlots = 0;
   const bandCards = new Map<string, Map<number, number>>();
   const bandDecks = new Map<string, number>();
-  const declaredCards = new Map<number, number>();
-  let declaredDecks = 0;
+  const tiltCards = new Map<number, number>();
+  let tiltDecks = 0;
   const baseBands = new Map<EvalDeck, Band>();
-  // Without the combo check, which is too slow across every base deck: combos lift few decks, mostly into 4 and 5.
-  const quickBracket = (deck: EvalDeck) =>
-    estimateBracket(
-      bracketSignals([...deck.commanderIds, ...deck.cardIds], (id) => data.gameChangers.has(id), brackets.cards, [], brackets.rules),
-      brackets.rules,
-    );
+  // Every base deck by our own estimate from its cards (owner, 2026-12-02: our rulings, never a declared bracket).
+  const estimateFrom = performance.now();
+  for (const deck of base) baseBands.set(deck, bandOf(estimateDeck(deck, data, brackets)));
+  console.log(`eval:ranker: estimated the bracket of ${base.length} base decks in ${Math.round(performance.now() - estimateFrom)} ms.`);
   for (const deck of base) {
-    baseBands.set(deck, bandOf(data.declaredBrackets.get(deck.id) ?? quickBracket(deck)));
     let profile = keyTags.get(deck.key);
     if (!profile) keyTags.set(deck.key, (profile = { slots: 0, counts: new Float32Array(tags) }));
     for (const id of deck.cardIds) {
@@ -500,17 +497,14 @@ function buildWorld(
         for (const t of s) subtypeSlots.set(t, (subtypeSlots.get(t) ?? 0) + 1);
       }
     }
-    const declared = data.declaredBrackets.get(deck.id);
-    if (declared !== undefined) {
-      const band = bandOf(declared);
-      bandDecks.set(band, (bandDecks.get(band) ?? 0) + 1);
-      declaredDecks++;
-      let cards = bandCards.get(band);
-      if (!cards) bandCards.set(band, (cards = new Map()));
-      for (const id of deck.cardIds) {
-        cards.set(id, (cards.get(id) ?? 0) + 1);
-        declaredCards.set(id, (declaredCards.get(id) ?? 0) + 1);
-      }
+    const band = baseBands.get(deck) ?? 'mid';
+    bandDecks.set(band, (bandDecks.get(band) ?? 0) + 1);
+    tiltDecks++;
+    let cards = bandCards.get(band);
+    if (!cards) bandCards.set(band, (cards = new Map()));
+    for (const id of deck.cardIds) {
+      cards.set(id, (cards.get(id) ?? 0) + 1);
+      tiltCards.set(id, (tiltCards.get(id) ?? 0) + 1);
     }
   }
   const tagShare = new Float64Array(tags);
@@ -540,8 +534,8 @@ function buildWorld(
     bandDecks,
     useDeclared,
     baseBands,
-    declaredDecks,
-    declaredCards,
+    tiltDecks,
+    tiltCards,
     keyVectors: new Map(),
   };
   for (const [key, a] of training.aggregates)
@@ -961,7 +955,7 @@ function writeBracketColumns(
   const alpha = world.settings.corpus.shrinkAlpha;
   candidates.forEach((id, row) => {
     const at = row * DIMS;
-    const p = (world.declaredCards.get(id) ?? 0) / Math.max(1, world.declaredDecks);
+    const p = (world.tiltCards.get(id) ?? 0) / Math.max(1, world.tiltDecks);
     features[at + IX['bracket tilt']] =
       p > 0 && bandCards ? Math.log(((bandCards.get(id) ?? 0) + BRACKET_PRIOR_DECKS * p) / (bandDecks + BRACKET_PRIOR_DECKS) / p) : 0;
     const gc = world.data.cards.get(id)?.summary.gameChanger ? 1 : 0;
