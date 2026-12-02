@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync, writeSync } from 'node:fs';
 import path from 'node:path';
 import v8 from 'node:v8';
+import { bandOf, BRACKET_BANDS, type BracketBand } from '@mtg/core/commander';
 import {
   ADD_POOL_SIZE,
   bootstrapMean,
@@ -140,8 +141,6 @@ const CHECKPOINT_EVERY_KEYS = 200;
  * for each, and the bracket its author declared should recover the most of its hidden cards.
  */
 const ASKED_BRACKETS = [2, 3, 4] as const;
-/** Brackets up to this one share the low band of the bracket tilt (1 and 2 have few decks apart). */
-const LOW_BRACKET_MAX = 2;
 /** Newton's method for the conditional logit. */
 const LOGIT_OPTIONS = {
   /** A light ridge on standardised weights: keeps collinear features (rate and rate × decks) solvable, barely shrinks. */
@@ -161,8 +160,6 @@ const CONSTANT_IN_DECK = new Set<string>(['commander decks (log)']);
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Snapshot
-
-
 
 async function loadContent(sql: Sql): Promise<SnapshotContent> {
   const [tagRows, textRows] = await Promise.all([
@@ -431,9 +428,8 @@ interface World {
   keyVectors: Map<string, Map<string, number>>;
 }
 
-type Band = 'low' | 'mid' | 'high';
-const BAND_INDEX: Record<Band, number> = { low: 0, mid: 1, high: 2 };
-const bandOf = (bracket: number): Band => (bracket <= LOW_BRACKET_MAX ? 'low' : bracket === MIDDLE_BRACKET ? 'mid' : 'high');
+type Band = BracketBand;
+const BAND_INDEX = Object.fromEntries(BRACKET_BANDS.map((band, i) => [band, i])) as Record<Band, number>;
 
 function buildWorld(
   useDeclared: boolean,
@@ -1214,7 +1210,7 @@ class Dump {
 
 /** The bracket test's section of the report: recall by declared band and asked bracket, the right-bracket gain, overlap. */
 function bracketReport(grades: BracketGrades, e: EvalConfig): string[] {
-  const bands: Band[] = ['low', 'mid', 'high'];
+  const bands = BRACKET_BANDS;
   const representative: Record<Band, number> = { low: ASKED_BRACKETS[0], mid: ASKED_BRACKETS[1], high: ASKED_BRACKETS[2] };
   const meanOf = (xs: readonly number[]) => bootstrapMean(xs, e.bootstrapResamples, e.seed);
   const lines = [

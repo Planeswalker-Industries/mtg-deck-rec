@@ -2,15 +2,16 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { availability } from '@mtg/core/collection';
 import {
-  bracketSignals,
+  comboIndex,
+  deckBracket,
   defaultIncludeGameChangers,
-  estimateBracket,
   COMMANDER_DECK_SIZE,
   maskToIdentity,
   parseBracketRules,
   type BracketCards,
   type BracketRules,
   type ComboFacts,
+  type ComboIndex,
 } from '@mtg/core/commander';
 import type { AddSuggestion, Bracket, CardId, CardSummary, OracleId, RecContext, StatTargets } from '@mtg/core/contract';
 import {
@@ -218,7 +219,7 @@ type ManaFields = Pick<CardSummary, 'producedMana' | 'findsMana' | 'findsBasicOn
 export interface BracketData {
   rules: BracketRules;
   cards: BracketCards;
-  combosByCard: Map<number, (ComboFacts & { commanderPieces: number[] })[]>;
+  combosByCard: ComboIndex;
 }
 
 /**
@@ -267,9 +268,8 @@ export async function loadBracketData(sql: Sql, { inlineCards = false }: { inlin
       from corpus.spellbook_combos
     `,
   ]);
-  const combosByCard = new Map<number, (ComboFacts & { commanderPieces: number[] })[]>();
-  for (const c of combos) {
-    const combo = {
+  const combosByCard = comboIndex(
+    combos.map((c) => ({
       variantId: c.variant_id,
       pieces: c.card_ids,
       commanderPieces: c.commander_card_ids,
@@ -277,10 +277,8 @@ export async function loadBracketData(sql: Sql, { inlineCards = false }: { inlin
       results: c.results,
       contextualResults: c.contextual_results,
       templateNames: c.template_names,
-      missing: null,
-    };
-    for (const id of c.card_ids) combosByCard.set(id, [...(combosByCard.get(id) ?? []), combo]);
-  }
+    })),
+  );
   return {
     rules: parseBracketRules(rulesRow?.value),
     cards: { massLandDenial: new Set(cardsRow?.value.massLandDenial ?? []), extraTurns: new Set(cardsRow?.value.extraTurns ?? []) },
@@ -290,16 +288,14 @@ export async function loadBracketData(sql: Sql, { inlineCards = false }: { inlin
 
 /** Our estimate for a deck, from every signal: Game Changers, mass land denial, extra turns and its complete combos. */
 export function estimateDeck(deck: EvalDeck, data: Data, brackets: BracketData) {
-  const ids = new Set([...deck.commanderIds, ...deck.cardIds]);
-  const commanders = new Set(deck.commanderIds);
-  const combos = new Map<string, ComboFacts>();
-  for (const id of ids) {
-    for (const c of brackets.combosByCard.get(id) ?? []) {
-      if (c.pieces.every((p) => ids.has(p)) && c.commanderPieces.every((p) => commanders.has(p))) combos.set(c.variantId, c);
-    }
-  }
-  const signals = bracketSignals([...ids], (id) => data.gameChangers.has(id), brackets.cards, [...combos.values()], brackets.rules);
-  return estimateBracket(signals, brackets.rules);
+  return deckBracket(
+    deck.cardIds,
+    deck.commanderIds,
+    brackets.combosByCard,
+    (id) => data.gameChangers.has(id),
+    brackets.cards,
+    brackets.rules,
+  );
 }
 
 export interface Settings {

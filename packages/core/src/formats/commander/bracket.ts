@@ -141,3 +141,63 @@ export function fitsBracket(signals: BracketSignals, bracket: Bracket, rules: Br
 export function estimateBracket(signals: BracketSignals, rules: BracketRules): Bracket {
   return ESTIMATED_BRACKETS.find((b) => fitsBracket(signals, b, rules)) ?? HIGHEST_ESTIMATE;
 }
+
+/** A collated combo (`corpus.spellbook_combos`): its named pieces and the ones that must be a commander. */
+export interface CorpusCombo extends Omit<ComboFacts, 'missing'> {
+  commanderPieces: readonly number[];
+}
+
+/** A collated combo as a whole deck holds it: every named piece present, none missing. */
+export type IndexedCombo = ComboFacts & { commanderPieces: readonly number[] };
+
+/** Every collated combo under each of its named pieces. */
+export type ComboIndex = ReadonlyMap<number, readonly IndexedCombo[]>;
+
+export function comboIndex(combos: Iterable<CorpusCombo>): ComboIndex {
+  const index = new Map<number, IndexedCombo[]>();
+  for (const c of combos) {
+    const combo: IndexedCombo = { ...c, missing: null };
+    for (const id of new Set(c.pieces)) {
+      const list = index.get(id);
+      if (list) list.push(combo);
+      else index.set(id, [combo]);
+    }
+  }
+  return index;
+}
+
+/**
+ * Our estimate of a whole deck's bracket from every signal: Game Changers, mass land denial, extra turns and the combos
+ * it completes (every named piece in the deck, the commander pieces among its commanders). The precompute tally and the
+ * evaluations share it, so a band means the same deck everywhere.
+ */
+export function deckBracket(
+  cardIds: readonly number[],
+  commanderIds: readonly number[],
+  index: ComboIndex,
+  isGameChanger: (cardId: number) => boolean,
+  cards: BracketCards,
+  rules: BracketRules,
+): Bracket {
+  const ids = new Set([...commanderIds, ...cardIds]);
+  const commanders = new Set(commanderIds);
+  const combos = new Map<string, ComboFacts>();
+  for (const id of ids) {
+    for (const c of index.get(id) ?? []) {
+      if (!combos.has(c.variantId) && c.pieces.every((p) => ids.has(p)) && c.commanderPieces.every((p) => commanders.has(p)))
+        combos.set(c.variantId, c);
+    }
+  }
+  return estimateBracket(bracketSignals([...ids], isGameChanger, cards, [...combos.values()], rules), rules);
+}
+
+/** The bracket bands the band counts are kept in, lowest first: 1–2, 3 and 4–5. */
+export const BRACKET_BANDS = ['low', 'mid', 'high'] as const;
+export type BracketBand = (typeof BRACKET_BANDS)[number];
+/** Brackets up to this one share the low band (1 and 2 have few decks apart). */
+const LOW_BAND_MAX_BRACKET = 2;
+/** The one bracket of the middle band. */
+const MID_BAND_BRACKET = 3;
+
+export const bandOf = (bracket: number): BracketBand =>
+  bracket <= LOW_BAND_MAX_BRACKET ? 'low' : bracket === MID_BAND_BRACKET ? 'mid' : 'high';

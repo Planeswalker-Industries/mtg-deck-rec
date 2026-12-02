@@ -1,6 +1,6 @@
 # Open tasks
 
-Open work in priority order, most important first. Each ticket holds what it takes to finish it; history is in git, and closed tickets are one line each in [`tasks_closed.md`](tasks_closed.md). Ids are never reused. The next new id is T114.
+Open work in priority order, most important first. Each ticket holds what it takes to finish it; history is in git, and closed tickets are one line each in [`tasks_closed.md`](tasks_closed.md). Ids are never reused. The next new id is T118.
 
 Everything above T033 comes before the soft launch to a playgroup (owner, 2026-10-23); the rest comes after.
 
@@ -20,6 +20,38 @@ TopDeck.gg's competitive EDH tournament decks as more top-bracket decks for the 
 - [ ] If it passes: the owner turns on **Count in recommendations** in the admin home's TopDeck panel (it queues TopDeck's commanders; the worker's next collation applies it, the nightly baseline completes it), and the TopDeck.gg credit goes beside Archidekt's on card and commander pages
 - [ ] Schedule `sync:topdeck` in `cli serve` (daily is plenty) once the backfill has run cleanly
 - [ ] Rules (TopDeck Developer Terms): no player names or ids, entries TopDeck removed (or whose hosted list was taken down) leave within `resyncDays`, the key stays server-side, credit with a link wherever its data shows. An entry whose list names a card the catalog can't place is not a removal: its stored deck stays, it is listed in `topdeck.unresolved_entries`, and its window is read again after the next catalog update
+
+## T114: Bracket bands and learned ranker v2
+
+**HIGH** · Recommendations · Plan: `docs/plan_files/2026-12-02-bracket-bands.md` (owner-approved 2026-12-02)
+
+The bracket a player asks for should change their adds and builds. Band counts (low 1–2, mid 3, high 4–5) come from our own bracket estimate at precompute, never a declared bracket. They're served per commander and globally, and the learned ranker v2 reads them with card age. The preview-card baseline is fixed in the same tally.
+
+- [x] Task 1: Ticket and a shared deck-bracket estimator
+- [ ] Task 2: Migration and serving_cards
+- [ ] Task 3: Tally bands and the preview fix
+- [ ] Task 4: Band counts in commander_card_scores
+- [ ] Task 5: Web serving mapping
+- [ ] Task 6: Learned ranker v2
+- [ ] Task 7: Evaluate and export v2
+- [ ] Task 8: Sprint end
+
+## T116: TopDeck evaluation
+
+**MEDIUM** · Recommendations · After #280 is released and hosted's TopDeck backfill has run
+
+- [ ] The eval readers honour `countTopdeckDecks` through `excludeSources`, read `corpus.decks.declared_bracket` only as a yardstick, and grade TopDeck decks as their own slice
+- [ ] A fresh hosted snapshot; the switch tuned (the gate with it off and on) and the bracket-4/5 lift measured, for the owner's switch decision
+- [ ] The TopDeck weight re-evaluated after a few weeks of syncs
+
+## T117: Fix on learned scores
+
+**LOW** · Recommendations
+
+Fix keeps `weights.add` while `app_config.learned_ranker` is set, because its balance of add scores against deck cards' play scores hasn't been checked with learned scores. With them, Fix proposed cutting Sol Ring for Charcoal Diamond.
+
+- [ ] Check Fix with learned scores through `eval:holdout`'s repair section and the regression fixtures, and recalibrate the balance if needed
+- [ ] Then let Fix read `scoring.learned` (`apps/web/src/lib/server/recs.ts`, `getFix`)
 
 ## T068: Recommendation latency (PR #139 review)
 
