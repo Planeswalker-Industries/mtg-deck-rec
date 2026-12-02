@@ -454,6 +454,12 @@ function TopdeckSection() {
               ? `Last fetch ${data.lastRun.status.replace("_", " ")} · ${data.lastRun.finishedAt ? `finished ${ago(data.lastRun.finishedAt)}` : `started ${ago(data.lastRun.startedAt)}`} · ${data.lastRun.decksWritten.toLocaleString()} decks written`
               : "Never fetched"}
           </p>
+          {data.unresolved > 0 && (
+            <p className="text-sm text-muted-foreground">
+              {data.unresolved.toLocaleString()} lists name a card the catalog doesn&apos;t know yet: kept as stored, read again after the next
+              catalog update
+            </p>
+          )}
           {data.lastRun?.error && <p className="text-xs break-words text-muted-foreground">{data.lastRun.error}</p>}
           {data.disabledReason && (
             <p className="flex items-center gap-1 text-xs break-words text-muted-foreground">

@@ -421,6 +421,8 @@ export interface AdminTopdeckOverview {
   /** TopDeck decks that passed the corpus rule, and the commanders (or pairs) that lead them. */
   corpusDecks: number;
   commanders: number;
+  /** Entries whose hosted list names a card the catalog can't place: kept as stored, read again after a catalog update. */
+  unresolved: number;
   newestTournamentAt: string | null;
   lastRun: {
     id: number;

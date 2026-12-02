@@ -5,6 +5,8 @@
 --
 -- * topdeck.tournaments and topdeck.decks: the raw layer, as `sync:topdeck` fetched it. One row per tournament entry,
 --   the deck on the entry, with its standing and record. No player names or ids are requested or kept.
+-- * topdeck.unresolved_entries: entries whose hosted list names a card the catalog can't place. Their stored deck is
+--   kept, and the sync reads their tournaments again after the next catalog update.
 -- * crawl.decks gains a TopDeck branch, so the collator reads it like every other deck source.
 -- * corpus.decks.declared_bracket: the bracket a deck's author or player declared, from any source, to check our
 --   estimator against. It never scores: brackets in scoring are only our own rulings (owner 2026-10-05, reaffirmed
@@ -59,8 +61,24 @@ comment on column topdeck.decks.standing is 'Final standing, 1 first, in the ord
 
 create index decks_tid on topdeck.decks (tid);
 
+-- An entry still on TopDeck with a hosted list that names a card the catalog can't place (newer than the catalog, or
+-- a name it holds twice). Not a removal: the entry's stored deck, if any, stays. The names are card names only.
+create table topdeck.unresolved_entries (
+  tid           text not null references topdeck.tournaments (tid) on delete cascade,
+  standing      smallint not null check (standing >= 1),
+  unknown_names text[] not null check (cardinality(unknown_names) >= 1),
+  catalog_epoch bigint not null,
+  seen_at       timestamptz not null default now(),
+  primary key (tid, standing)
+);
+
+comment on table topdeck.unresolved_entries is
+  'TopDeck entries whose list didn''t resolve, to retry: sync:topdeck reads their tournaments again once public.catalog_epoch() passes catalog_epoch.';
+comment on column topdeck.unresolved_entries.catalog_epoch is 'public.catalog_epoch() at the last attempt.';
+
 alter table topdeck.tournaments enable row level security;
 alter table topdeck.decks enable row level security;
+alter table topdeck.unresolved_entries enable row level security;
 
 -- A new deck source adds its branch. The result columns stay in topdeck.decks.
 create or replace view crawl.decks as

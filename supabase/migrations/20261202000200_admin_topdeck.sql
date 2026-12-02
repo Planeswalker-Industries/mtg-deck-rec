@@ -23,6 +23,7 @@ begin
     'rawDecks', (select count(*) from topdeck.decks),
     'corpusDecks', (select count(*) from corpus.decks where source = 'topdeck'),
     'commanders', (select count(distinct commander_card_ids) from corpus.decks where source = 'topdeck'),
+    'unresolved', (select count(*) from topdeck.unresolved_entries),
     'newestTournamentAt', (select max(started_at) from topdeck.tournaments),
     'lastRun', (
       select jsonb_build_object(

@@ -116,24 +116,24 @@ type DeckRow = {
   losses: number;
 };
 
-/** Oracle ids and copies, merged by card and sorted, or null when a name doesn't resolve (counted in `unknown`). */
-function resolveLines(
-  lines: TopdeckCardLine[],
-  resolve: (name: string) => string | null,
-  unknown: Map<string, number>,
-): Map<string, number> | null {
+/** Oracle ids and copies, merged by card and sorted; the names that don't resolve go into `missing`. */
+function resolveLines(lines: TopdeckCardLine[], resolve: (name: string) => string | null, missing: string[]): Map<string, number> {
   const byOracle = new Map<string, number>();
-  let missing = false;
   for (const line of lines) {
     const oracleId = resolve(line.name);
-    if (oracleId === null) {
-      missing = true;
-      unknown.set(line.name, (unknown.get(line.name) ?? 0) + 1);
-      continue;
-    }
-    byOracle.set(oracleId, (byOracle.get(oracleId) ?? 0) + line.quantity);
+    if (oracleId === null) missing.push(line.name);
+    else byOracle.set(oracleId, (byOracle.get(oracleId) ?? 0) + line.quantity);
   }
-  return missing ? null : new Map([...byOracle].sort(([a], [b]) => a.localeCompare(b)));
+  return new Map([...byOracle].sort(([a], [b]) => a.localeCompare(b)));
+}
+
+/** An entry still on TopDeck whose list names a card the catalog can't place: kept, and retried after a catalog update. */
+type UnresolvedRow = { tid: string; standing: number; unknown_names: string[] };
+
+/** A window's entries: those with a resolved list, and those whose list didn't resolve. */
+interface WindowEntries {
+  decks: DeckRow[];
+  unresolved: UnresolvedRow[];
 }
 
 /** Over sorted commanders and card/quantity pairs: a reshuffled list doesn't rewrite the row. */
@@ -151,14 +151,17 @@ interface WindowCounts {
   unresolved: number;
 }
 
-/** A tournament's entries with a full, resolved list, as raw rows. */
-function deckRows(
+/**
+ * A tournament's entries: a raw row for each with a full, resolved list, and an unresolved row for each whose hosted
+ * list names a card the catalog can't place. An entry with no hosted list (none, or a link) is neither: it has no deck.
+ */
+function windowEntries(
   t: TopdeckTournament,
   resolve: (name: string) => string | null,
   counts: WindowCounts,
   unknown: Map<string, number>,
-): DeckRow[] {
-  const rows: DeckRow[] = [];
+  into: WindowEntries,
+): void {
   const started = t.startedAt.toISOString();
   for (const entry of t.entries) {
     counts.entries++;
@@ -167,15 +170,18 @@ function deckRows(
       counts.noDeck++;
       continue;
     }
-    const commanders = resolveLines(deck.commanders, resolve, unknown);
-    const cards = resolveLines(deck.cards, resolve, unknown);
-    if (!commanders || !cards) {
+    const missing: string[] = [];
+    const commanders = resolveLines(deck.commanders, resolve, missing);
+    const cards = resolveLines(deck.cards, resolve, missing);
+    if (missing.length > 0) {
       counts.unresolved++;
+      for (const name of missing) unknown.set(name, (unknown.get(name) ?? 0) + 1);
+      into.unresolved.push({ tid: t.tid, standing: entry.standing, unknown_names: [...new Set(missing)].sort() });
       continue;
     }
     const commanderIds = [...commanders.keys()];
     const size = [...commanders.values(), ...cards.values()].reduce((sum, n) => sum + n, 0);
-    rows.push({
+    into.decks.push({
       source_deck_id: `${t.tid}:${entry.standing}`,
       commanders: commanderIds,
       card_oracle_ids: [...cards.keys()],
@@ -191,8 +197,9 @@ function deckRows(
       losses: entry.losses,
     });
   }
-  return rows;
 }
+
+const entryKey = (tid: string, standing: number) => `${tid}:${standing}`;
 
 /** One search: the tournaments that started in [from, to). */
 async function search(sql: Sql, key: string, settings: TopdeckSettings, limiter: RateLimiter, from: number, to: number): Promise<unknown> {
@@ -238,8 +245,18 @@ async function search(sql: Sql, key: string, settings: TopdeckSettings, limiter:
   }
 }
 
-/** Writes one window's tournaments and decks, only what changed, and removes what TopDeck no longer returns. */
-async function writeWindow(sql: Sql, from: number, to: number, tournaments: TopdeckTournament[], decks: DeckRow[]) {
+/**
+ * Writes one window's tournaments and decks, only what changed, and removes what TopDeck no longer returns. An entry
+ * whose list didn't resolve is not a removal: its stored deck stays, and it is recorded to retry after a catalog update.
+ */
+async function writeWindow(
+  sql: Sql,
+  from: number,
+  to: number,
+  tournaments: TopdeckTournament[],
+  { decks, unresolved }: WindowEntries,
+  catalogEpoch: number,
+) {
   const tournamentRows = tournaments.map((t) => ({
     tid: t.tid,
     format: t.format,
@@ -283,14 +300,37 @@ async function writeWindow(sql: Sql, from: number, to: number, tournaments: Topd
       )
       select count(*)::int as n from written
     `;
-    // An entry TopDeck no longer lists with a full list (a player's deletion, a removed list) leaves here.
+    // An entry TopDeck no longer lists with a hosted list (a player's deletion, a removed list) leaves here. One whose
+    // list is still there but didn't resolve keeps its stored deck.
+    const kept = [...decks.map((d) => d.source_deck_id), ...unresolved.map((u) => entryKey(u.tid, u.standing))];
     const [decksRemoved] = await tx<{ n: number }[]>`
       with removed as (
         delete from topdeck.decks
-        where tid = any (${tids}::text[]) and not (source_deck_id = any (${decks.map((d) => d.source_deck_id)}::text[]))
+        where tid = any (${tids}::text[]) and not (source_deck_id = any (${kept}::text[]))
         returning 1
       )
       select count(*)::int as n from removed
+    `;
+    // The retry list: these tournaments' entries that resolve now, or are gone, leave it; the rest are recorded with
+    // this attempt's catalog.
+    await tx`
+      delete from topdeck.unresolved_entries
+      where tid = any (${tids}::text[])
+        and not ((tid || ':' || standing) = any (${unresolved.map((u) => entryKey(u.tid, u.standing))}::text[]))
+    `;
+    const [unresolvedWritten] = await tx<{ n: number }[]>`
+      with incoming as (
+        select * from jsonb_to_recordset(${tx.json(unresolved)}::jsonb) as r (tid text, standing smallint, unknown_names text[])
+      ),
+      written as (
+        insert into topdeck.unresolved_entries as u (tid, standing, unknown_names, catalog_epoch)
+        select tid, standing, unknown_names, ${catalogEpoch} from incoming
+        on conflict (tid, standing) do update set
+          unknown_names = excluded.unknown_names, catalog_epoch = excluded.catalog_epoch, seen_at = now()
+        where (u.unknown_names, u.catalog_epoch) is distinct from (excluded.unknown_names, excluded.catalog_epoch)
+        returning 1
+      )
+      select count(*)::int as n from written
     `;
     const [decksWritten] = await tx<{ n: number }[]>`
       with incoming as (
@@ -323,14 +363,17 @@ async function writeWindow(sql: Sql, from: number, to: number, tournaments: Topd
       tournamentsRemoved: tournamentsRemoved?.n ?? 0,
       decksWritten: decksWritten?.n ?? 0,
       decksRemoved: decksRemoved?.n ?? 0,
+      unresolvedWritten: unresolvedWritten?.n ?? 0,
       pruneSkipped: pruneTournaments ? 0 : 1,
     };
   });
 }
 
+const backfillSecond = (settings: TopdeckSettings) => Date.parse(`${settings.backfillFrom}T00:00:00Z`) / MS_PER_S;
+
 /** The first second to read: the backfill start on a first run, else the resync span back from the newest held event. */
 async function firstSecond(sql: Sql, settings: TopdeckSettings, now: number): Promise<number> {
-  const backfill = Date.parse(`${settings.backfillFrom}T00:00:00Z`) / MS_PER_S;
+  const backfill = backfillSecond(settings);
   const [newest] = await sql<{ at: Date | null }[]>`select max(started_at) as at from topdeck.tournaments`;
   if (!newest?.at) return backfill;
   const resync = now - settings.resyncDays * S_PER_DAY;
@@ -338,11 +381,41 @@ async function firstSecond(sql: Sql, settings: TopdeckSettings, now: number): Pr
 }
 
 /**
+ * The windows to read this run, as [from, to) seconds: first those before `first` holding an unresolved entry last
+ * tried on an older catalog (so a list naming a new card resolves once the catalog has it, and a misspelt name costs
+ * one search per catalog update, not one per run), then every window from `first` to now.
+ */
+async function windowsToRead(
+  sql: Sql,
+  settings: TopdeckSettings,
+  first: number,
+  now: number,
+  catalogEpoch: number,
+): Promise<[number, number][]> {
+  const backfill = backfillSecond(settings);
+  const windowS = settings.windowDays * S_PER_DAY;
+  const stale = await sql<{ k: string }[]>`
+    select distinct floor((extract(epoch from t.started_at) - ${backfill}) / ${windowS})::bigint::text as k
+    from topdeck.unresolved_entries u
+    join topdeck.tournaments t using (tid)
+    where u.catalog_epoch < ${catalogEpoch} and t.started_at < to_timestamp(${first})
+  `;
+  const windows: [number, number][] = stale
+    .map((r) => backfill + Number(r.k) * windowS)
+    .sort((a, b) => a - b)
+    .map((from) => [from, Math.min(from + windowS, first)]);
+  for (let from = first; from < now; from += windowS) windows.push([from, Math.min(from + windowS, now)]);
+  return windows;
+}
+
+/**
  * TopDeck's competitive EDH tournaments → topdeck.tournaments, topdeck.decks (T113), with the owner's written
  * permission. Searches a window of start dates at a time (app_config.topdeck), one search every requestIntervalMs,
  * from the backfill date on a first run and from `resyncDays` back on later ones, so an entry a player deleted leaves
- * within a run. Each window is written as it arrives, only where it changed. Decklists that are links to another site,
- * or name a card the catalog doesn't know, are counted and skipped.
+ * within a run. Each window is written as it arrives, only where it changed. An entry without a hosted list (none, or
+ * a link to another site) has no deck, and a stored one leaves. An entry whose list names a card the catalog can't
+ * place keeps its stored deck and goes on topdeck.unresolved_entries; its window is read again after the next catalog
+ * update.
  *
  * A 401 or 403, or an answer that isn't JSON, switches TopDeck off. A spent daily budget stops the run; the next
  * starts again where the held tournaments end. `--limit N` reads only the first N windows.
@@ -370,14 +443,29 @@ export async function syncTopdeck({ limit }: { limit?: number } = {}): Promise<'
     const limiter = new RateLimiter(settings.requestIntervalMs);
     const resolve = await loadOracleResolver(sql);
     const now = Math.floor(Date.now() / MS_PER_S);
-    const windowS = settings.windowDays * S_PER_DAY;
+    const [epochRow] = await sql<{ epoch: string }[]>`select public.catalog_epoch() as epoch`;
+    const catalogEpoch = Number(epochRow?.epoch ?? 0);
+    const first = await firstSecond(sql, settings, now);
+    const windows = await windowsToRead(sql, settings, first, now, catalogEpoch);
     const unknown = new Map<string, number>();
     const counts: WindowCounts = { tournaments: 0, otherFormat: 0, entries: 0, noDeck: 0, unresolved: 0, malformed: 0 };
-    const written = { tournamentsWritten: 0, tournamentsRemoved: 0, decksWritten: 0, decksRemoved: 0, pruneSkipped: 0 };
+    const written = {
+      tournamentsWritten: 0,
+      tournamentsRemoved: 0,
+      decksWritten: 0,
+      decksRemoved: 0,
+      unresolvedWritten: 0,
+      pruneSkipped: 0,
+    };
+    const retryWindows = windows.filter(([from]) => from < first).length;
+    if (retryWindows > 0) {
+      console.log(
+        `topdeck_entries: ${retryWindows} earlier windows to read again (lists that didn't resolve; the catalog has moved since)`,
+      );
+    }
 
-    for (let from = await firstSecond(sql, settings, now); from < now; from += windowS) {
+    for (const [from, to] of windows) {
       if (limit !== undefined && windowsRead >= limit) break;
-      const to = Math.min(from + windowS, now);
       const parsed = topdeckTournaments(await search(sql, key, settings, limiter, from, to));
       if (!parsed) throw new Error('TopDeck answered a tournament search with something other than a list: its API changed.');
       counts.malformed += parsed.malformed;
@@ -388,18 +476,20 @@ export async function syncTopdeck({ limit }: { limit?: number } = {}): Promise<'
         return ok;
       });
       counts.tournaments += tournaments.length;
-      const decks = tournaments.flatMap((t) => deckRows(t, resolve, counts, unknown));
-      const result = await writeWindow(sql, from, to, tournaments, decks);
+      const entries: WindowEntries = { decks: [], unresolved: [] };
+      for (const t of tournaments) windowEntries(t, resolve, counts, unknown, entries);
+      const result = await writeWindow(sql, from, to, tournaments, entries, catalogEpoch);
       for (const [name, n] of Object.entries(result)) written[name as keyof typeof written] += n;
       windowsRead++;
       await heartbeat(sql, runId, windowsRead);
       console.log(
         `topdeck_entries: ${new Date(from * MS_PER_S).toISOString().slice(0, 10)}: ${tournaments.length} tournaments, ` +
-          `${decks.length} decks (${result.decksWritten} written, ${result.decksRemoved} removed)`,
+          `${entries.decks.length} decks (${result.decksWritten} written, ${result.decksRemoved} removed), ` +
+          `${entries.unresolved.length} unresolved`,
       );
     }
 
-    const metrics: SyncMetrics = { windows: windowsRead, ...counts, ...written, limited: limit === undefined ? 0 : 1 };
+    const metrics: SyncMetrics = { windows: windowsRead, retryWindows, ...counts, ...written, limited: limit === undefined ? 0 : 1 };
     const rowsChanged = written.tournamentsWritten + written.tournamentsRemoved + written.decksWritten + written.decksRemoved;
     await finishRun(sql, runId, 'succeeded', { rowsRead: counts.entries, rowsChanged, metrics });
     console.log(

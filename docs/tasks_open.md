@@ -19,7 +19,7 @@ TopDeck.gg's competitive EDH tournament decks as more top-bracket decks for the 
 - [ ] Evaluation (deckbuilding session): tune the switch on a fresh snapshot and measure the bracket-4/5 lift with `eval:ranker --bracket-test`
 - [ ] If it passes: the owner turns on **Count in recommendations** in the admin home's TopDeck panel (it queues TopDeck's commanders; the worker's next collation applies it, the nightly baseline completes it), and the TopDeck.gg credit goes beside Archidekt's on card and commander pages
 - [ ] Schedule `sync:topdeck` in `cli serve` (daily is plenty) once the backfill has run cleanly
-- [ ] Rules (TopDeck Developer Terms): no player names or ids, entries TopDeck removed leave within `resyncDays`, the key stays server-side, credit with a link wherever its data shows
+- [ ] Rules (TopDeck Developer Terms): no player names or ids, entries TopDeck removed (or whose hosted list was taken down) leave within `resyncDays`, the key stays server-side, credit with a link wherever its data shows. An entry whose list names a card the catalog can't place is not a removal: its stored deck stays, it is listed in `topdeck.unresolved_entries`, and its window is read again after the next catalog update
 
 ## T068: Recommendation latency (PR #139 review)
 
