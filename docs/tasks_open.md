@@ -1,12 +1,22 @@
 # Open tasks
 
-Open work in priority order, most important first. Each ticket holds what it takes to finish it; history is in git, and closed tickets are one line each in [`tasks_closed.md`](tasks_closed.md). Ids are never reused. The next new id is T112.
+Open work in priority order, most important first. Each ticket holds what it takes to finish it; history is in git, and closed tickets are one line each in [`tasks_closed.md`](tasks_closed.md). Ids are never reused. The next new id is T113.
 
 Everything above T033 comes before the soft launch to a playgroup (owner, 2026-10-23); the rest comes after.
 
 State on **2026-10-23**: `main` at PR #164, contract v29, hosted migrations at `20261022000100` (current). Hosted `corpus.decks` 212,606, last collated and precomputed by hand 2026-10-21.
 
 ---
+
+## T112: Crawl calls that count the whole corpus
+
+**HIGH** · Crawl / Database · From error ticket 72 (hosted crawl run 70 failed on its seed, 2026-12-01)
+
+`crawl_seed_commanders`, `crawl_state` and `admin_crawl_overview` each count every deck in the raw table (353,527 on hosted, 8.9 s bare on 2026-12-01), past PostgREST's 8 s statement timeout on a cold cache, and the cost grows with the corpus. The counts move to write time (`crawl_upsert_decks` keeps `crawl.queue.held_decks` and a new `crawl.state.deck_count`), and the Go client retries a statement timeout once. Plan: `docs/plan_files/2026-12-01-crawl-corpus-counts.md` (local).
+
+- [x] Counts kept at write time: migration `20261201000100_crawl_corpus_counts.sql` and the crawl SQL tests
+- [ ] The Go Supabase client retries a statement timeout once; a recovered call opens a warning ticket
+- [ ] Sprint end: review, tests, PR to `develop`; release outside 08:00–14:00 UTC, then resolve error ticket 72
 
 ## T068: Recommendation latency (PR #139 review)
 
