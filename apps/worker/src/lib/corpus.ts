@@ -1,7 +1,7 @@
 import { corpusCommanders, type CorpusCommanderFacts, type CorpusExclusion } from '@mtg/core/commander';
 import type { Bracket, CardId } from '@mtg/core/contract';
 import { isFrontLand, parseCorpusSettings, statCardType, type CorpusSettings, type StatCardType } from '@mtg/core/scoring';
-import type { Sql } from './db';
+import type { ReservedSql, Sql } from './db';
 
 /** Shared by the corpus jobs, so every job counts the same decks. */
 
@@ -194,7 +194,7 @@ export async function loadRoleCards(sql: Sql): Promise<Map<number, string[]>> {
  * (`uncountedSources` for what production counts); by default every source is read.
  */
 export async function* loadCorpusDecks(
-  sql: Sql,
+  sql: Sql | ReservedSql,
   { excludeSources = [] }: { excludeSources?: readonly string[] } = {},
 ): AsyncGenerator<CorpusDeck> {
   const cursor = sql<
