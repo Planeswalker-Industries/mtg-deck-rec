@@ -10,12 +10,13 @@ import { GameChangerBadge } from "@/components/deck/card-label";
 import { ColorIdentity } from "@/components/deck/color-identity";
 import { displayName } from "@/lib/cards";
 import { formatAsOf, formatPercent } from "@/lib/format";
-import { cardCategoryLabel, fewDecksPhrase, formatDeckCount } from "@/lib/labels";
-import { getCommanderPage } from "@/lib/server/recs-cache";
+import { cardCategoryLabel, fewDecksPhrase } from "@/lib/labels";
+import { getCommanderPage, getCorpusCredits } from "@/lib/server/recs-cache";
 import { shareMetadata } from "@/lib/share-metadata";
-import { AFFILIATE_DISCLOSURE, SEAL_BUTTON, TEXT_LINK, buildCommanderHref } from "@/lib/constants";
+import { AFFILIATE_DISCLOSURE, SEAL_BUTTON, buildCommanderHref } from "@/lib/constants";
 import { affiliateOn } from "@/lib/affiliate";
 import { PriceLink } from "@/components/cards/price-link";
+import { DeckSources } from "@/components/cards/deck-sources";
 
 const WUBRG = "WUBRG";
 
@@ -51,7 +52,7 @@ export default function CommanderPage({ params }: PageProps<"/commander/[slug]">
 
 async function CommanderDetails({ params }: Pick<PageProps<"/commander/[slug]">, "params">) {
   const { slug } = await params;
-  const page = await getCommanderPage(slug);
+  const [page, credits] = await Promise.all([getCommanderPage(slug), getCorpusCredits()]);
   if (!page) notFound();
 
   const { key, top, roleProfile, computedAt, artists, tcgplayerProductIds } = page;
@@ -142,11 +143,7 @@ async function CommanderDetails({ params }: Pick<PageProps<"/commander/[slug]">,
       <footer className="sheet flex flex-col gap-1 px-4 py-3 text-xs text-muted-foreground sm:px-6">
         {affiliateOn() && <p>{AFFILIATE_DISCLOSURE}</p>}
         <p>
-          Based on {formatDeckCount(key.deckCount + (key.borrowedDeckCount ?? 0))} shared publicly on{" "}
-          <a href="https://archidekt.com" className={TEXT_LINK}>
-            Archidekt
-          </a>
-          , counted only since each card came out. Updated {formatAsOf(computedAt)}
+          <DeckSources topdeck={credits.topdeck} /> Updated {formatAsOf(computedAt)}
           {priceAsOf && `, prices ${formatAsOf(priceAsOf)}`}.
         </p>
       </footer>

@@ -18,11 +18,12 @@ import { asOfSuffix, formatPercent, fromPrice } from "@/lib/format";
 import { emptySwapMessage } from "@/lib/labels";
 import { CARD_PAGE_ALTERNATIVES } from "@/lib/server/card-page";
 import { logError } from "@/lib/server/error-log";
-import { getCardAlternatives, getCardPage } from "@/lib/server/recs-cache";
+import { getCardAlternatives, getCardPage, getCorpusCredits } from "@/lib/server/recs-cache";
 import { shareMetadata } from "@/lib/share-metadata";
 import { AFFILIATE_DISCLOSURE, SEAL_BUTTON, TEXT_LINK } from "@/lib/constants";
 import { affiliateOn, cardBuyLink, OUTBOUND } from "@/lib/affiliate";
 import { PriceLink } from "@/components/cards/price-link";
+import { DeckSources } from "@/components/cards/deck-sources";
 
 /** The pip beside the card's name: a status colour, so always an icon and a word ("in Commander" for screen readers). */
 const LEGALITY: Record<CommanderLegality, { label: string; icon: typeof Check; good: boolean }> = {
@@ -86,7 +87,7 @@ export default function CardPage({ params }: PageProps<"/card/[slug]">) {
 
 async function CardDetails({ params }: Pick<PageProps<"/card/[slug]">, "params">) {
   const { slug } = await params;
-  const page = await getCardPage(slug);
+  const [page, credits] = await Promise.all([getCardPage(slug), getCorpusCredits()]);
   if (!page) notFound();
 
   const { card, identityMask, playedWith, commanderSlug, artist, tcgplayerProductIds } = page;
@@ -223,11 +224,7 @@ async function CardDetails({ params }: Pick<PageProps<"/card/[slug]">, "params">
       <footer className="sheet flex flex-col gap-1 px-4 py-3 text-xs text-muted-foreground sm:px-6">
         {affiliateOn() && <p>{AFFILIATE_DISCLOSURE}</p>}
         <p>
-          Deck counts come from decks shared publicly on{" "}
-          <a href="https://archidekt.com" className={TEXT_LINK}>
-            Archidekt
-          </a>
-          , counted only since the card came out.
+          <DeckSources topdeck={credits.topdeck} />
         </p>
       </footer>
     </article>

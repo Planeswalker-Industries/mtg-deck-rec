@@ -17,7 +17,7 @@ TopDeck.gg's competitive EDH tournament decks as more top-bracket decks for the 
 Sprint "TopDeck follow-through" (plan `docs/plan_files/2026-12-02-topdeck-followthrough.md`):
 
 - [x] Task 1: TopDeck in the worker schedule, with Run now (weekly, `topdeckEveryDays: 7`)
-- [ ] Task 2: TopDeck.gg credit while its decks are counted
+- [x] Task 2: TopDeck.gg credit while its decks are counted
 - [ ] Task 3: Hosted release check, then hand the data to the eval lane
 - [ ] Task 4: Sprint end
 
