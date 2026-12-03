@@ -4,11 +4,20 @@ import { bracketExclusions, mainDeckIds, ownedOnly, rankSwaps, type SwapPool } f
 import { cacheLife, cacheTag } from "next/cache";
 import { loadCardAlternatives, loadCardPage, type CardAlternatives, type CardPageData } from "./card-page";
 import { loadCommanderPage, type CommanderPage } from "./commander-page";
+import { loadTopdeckCounted } from "./corpus";
 import { type HomeShowcase, loadHomeShowcase } from "./home-showcase";
 import { sharedCollection } from "./account-collection";
 import { loadBracketBasics } from "./brackets";
 import { availabilityFor, loadStandIns } from "./collection-availability";
-import { DEFAULT_SWAP_LIMIT, getSwapSuggestions, loadOwnedBoost, loadSwapPool, NotFoundError, SHARED_SWAP_POOL, swapWithRoles } from "./recs";
+import {
+  DEFAULT_SWAP_LIMIT,
+  getSwapSuggestions,
+  loadOwnedBoost,
+  loadSwapPool,
+  NotFoundError,
+  SHARED_SWAP_POOL,
+  swapWithRoles,
+} from "./recs";
 import { loadScoringConfig } from "./scoring-config";
 import { loadDeckAffinity } from "./serving";
 import { createPublicClient, type PublicClient } from "./supabase";
@@ -50,6 +59,23 @@ export async function getCardAlternatives(target: CardSummary, identityMask: num
   return loadCardAlternatives(createPublicClient(), target, identityMask);
 }
 
+/** The deck sources card and commander pages credit beside Archidekt. */
+export interface CorpusCredits {
+  /** TopDeck.gg's tournament decks count in the corpus. */
+  topdeck: boolean;
+}
+
+/**
+ * Which sources the corpus counts, for the pages' credit lines. Tagged "corpus": flipping the TopDeck switch queues a
+ * precompute, whose revalidation brings the credit in or out with the numbers it credits.
+ */
+export async function getCorpusCredits(): Promise<CorpusCredits> {
+  "use cache";
+  cacheLife("days");
+  cacheTag("corpus");
+  return { topdeck: await loadTopdeckCounted(createPublicClient()) };
+}
+
 /** Every card and commander page slug, for the sitemap. */
 export async function getSitemapSlugs(): Promise<{ cards: string[]; commanders: string[] }> {
   "use cache";
@@ -71,7 +97,11 @@ export async function getCommanderPage(slug: string): Promise<CommanderPage | nu
 }
 
 const cachedOpenPool = (_db: PublicClient, targetCardId: number, commanderIds: readonly number[], includeGameChangers: boolean) =>
-  sharedSwapPool(targetCardId, [...new Set<number>(commanderIds)].sort((a, b) => a - b), includeGameChangers);
+  sharedSwapPool(
+    targetCardId,
+    [...new Set<number>(commanderIds)].sort((a, b) => a - b),
+    includeGameChangers,
+  );
 
 /**
  * Swap suggestions for the swap route. Collection-less requests share the cached pool and only rank it for this deck.
@@ -80,11 +110,22 @@ const cachedOpenPool = (_db: PublicClient, targetCardId: number, commanderIds: r
  */
 export async function getCachedSwapSuggestions(
   db: PublicClient,
-  { context, collection, targetCardId, limit }: { context: RecContext; collection: CollectionCopies | null; targetCardId: number; limit?: number },
+  {
+    context,
+    collection,
+    targetCardId,
+    limit,
+  }: { context: RecContext; collection: CollectionCopies | null; targetCardId: number; limit?: number },
 ): Promise<SwapResult> {
   // 'only' mode narrows the pool to the user's cards; 'first' ranks the same pool everyone gets, so it shares the cache.
   if (collection && ownedOnly(context)) {
-    return getSwapSuggestions(db, { context, collection, targetCardId, ...(limit === undefined ? {} : { limit }), buyPool: cachedOpenPool });
+    return getSwapSuggestions(db, {
+      context,
+      collection,
+      targetCardId,
+      ...(limit === undefined ? {} : { limit }),
+      buyPool: cachedOpenPool,
+    });
   }
   // The twin groups behind availability are cached per instance, so this rarely costs a read; the stand-ins' rows go out
   // with the rest, as on the uncached path, so an owned twin counts as owned here too.
@@ -100,7 +141,16 @@ export async function getCachedSwapSuggestions(
   if (!pool) throw new NotFoundError(`Card ${targetCardId} is not in the catalog.`);
   const excluded = bracketExclusions({ ...bracket, combos: [] }, context.bracket);
   return swapWithRoles(
-    rankSwaps(pool, { context, limit: limit ?? DEFAULT_SWAP_LIMIT, ownedBoost, scoring, availability: available, standIns, excluded, affinity }),
+    rankSwaps(pool, {
+      context,
+      limit: limit ?? DEFAULT_SWAP_LIMIT,
+      ownedBoost,
+      scoring,
+      availability: available,
+      standIns,
+      excluded,
+      affinity,
+    }),
     pool,
   );
 }
