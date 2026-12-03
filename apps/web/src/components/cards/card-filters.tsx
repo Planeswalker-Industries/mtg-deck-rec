@@ -1,7 +1,6 @@
 "use client";
 
 import { useId, useState, type ReactNode } from "react";
-import Image from "next/image";
 import { ChevronDown, Search } from "lucide-react";
 import { CURVE_TOP_MANA_VALUE, type CardSort } from "@mtg/core/journey";
 import {
@@ -16,20 +15,19 @@ import {
 import type { ColorIdentity } from "@mtg/core/contract";
 import { MAX_SEARCH_QUERY_CHARS } from "@mtg/core/schemas";
 import { cn } from "cn";
-import { COLOR_NAMES, MANA_SYMBOL_URL } from "@/components/deck/color-identity";
+import { ManaPipToggle, ManaSymbol } from "@/components/cards/mana-pip-toggle";
+import { COLOR_NAMES } from "@/components/deck/color-identity";
 import { DeckViewToggle, SortMenu, type DeckView } from "@/components/decks/deck-view";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
 /** The five colour wedges of the multicolour toggle, in WUBRG order, as Scryfall's own pips colour them. */
 const MULTICOLOR_WEDGES = "conic-gradient(#f8f6d8 0 20%, #0e68ab 0 40%, #3a3531 0 60%, #d3202a 0 80%, #00733e 0)";
-/** Size of a mana symbol inside its toggle, in px (the toggle's `size-7`). */
-const SYMBOL_PX = 28;
 /** One pip per mana value from 0 to the curve's top, which also takes everything above it. */
 const MANA_VALUES = Array.from({ length: CURVE_TOP_MANA_VALUE + 1 }, (_, mv) => mv);
 /**
- * One cell of a pip row: a pip or the chevron. 44 px tall, and an eighth of a 390 px phone's sheet is wider than that,
- * so every cell is a full touch target. The focus ring sits inside the cell, as on the home page's tabs.
+ * The chevron's cell at the end of the colour row. 44 px tall, and an eighth of a 390 px phone's sheet is wider than
+ * that, so it is a full touch target. Its focus ring sits inside the cell, as on the home page's tabs.
  */
 const CELL =
   "relative flex h-11 min-w-0 items-center justify-center transition-colors focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-primary";
@@ -141,9 +139,6 @@ export function CardFilters({
   const foldId = useId();
   // Folded away, a search or a mana value still filters: the chevron says so, or the list would shrink for no reason.
   const hiddenFilters = !open && (value.query.trim() !== "" || value.manaValues.size > 0);
-  // A row dims its unpicked pips only once something in it is picked: at rest every pip is at full strength.
-  const colorsPicked = colors.colors.size > 0 || colors.colorless || colors.multicolor;
-  const manaPicked = value.manaValues.size > 0;
 
   function toggleColor(color: ManaColor) {
     const next = new Set(colors.colors);
@@ -175,35 +170,33 @@ export function CardFilters({
         <div className="grid" style={rowOf(pipCount + (foldable ? 1 : 0))}>
           <div role="group" aria-label="Colors" className="grid" style={{ ...rowOf(pipCount), gridColumn: `span ${pipCount}` }}>
             {pips.colors.map((color) => (
-              <PipToggle
-                key={color}
-                label={COLOR_NAMES[color] ?? color}
-                on={colors.colors.has(color)}
-                dim={colorsPicked}
-                onToggle={() => toggleColor(color)}
-              >
-                <Image src={MANA_SYMBOL_URL(color)} alt="" width={SYMBOL_PX} height={SYMBOL_PX} unoptimized className="size-7" />
-              </PipToggle>
+              <PipCell key={color}>
+                <ManaPipToggle label={COLOR_NAMES[color] ?? color} on={colors.colors.has(color)} onToggle={() => toggleColor(color)}>
+                  <ManaSymbol symbol={color} />
+                </ManaPipToggle>
+              </PipCell>
             ))}
             {pips.colorless && (
-              <PipToggle
-                label="Colorless"
-                on={colors.colorless}
-                dim={colorsPicked}
-                onToggle={() => setColors({ ...colors, colorless: !colors.colorless })}
-              >
-                <Image src={MANA_SYMBOL_URL("C")} alt="" width={SYMBOL_PX} height={SYMBOL_PX} unoptimized className="size-7" />
-              </PipToggle>
+              <PipCell>
+                <ManaPipToggle
+                  label="Colorless"
+                  on={colors.colorless}
+                  onToggle={() => setColors({ ...colors, colorless: !colors.colorless })}
+                >
+                  <ManaSymbol symbol="C" />
+                </ManaPipToggle>
+              </PipCell>
             )}
             {pips.multicolor && (
-              <PipToggle
-                label="Multicolor: only cards with every selected color"
-                on={colors.multicolor}
-                dim={colorsPicked}
-                onToggle={() => setColors({ ...colors, multicolor: !colors.multicolor })}
-              >
-                <span aria-hidden className="size-7 rounded-full ring-1 ring-foreground/40" style={{ background: MULTICOLOR_WEDGES }} />
-              </PipToggle>
+              <PipCell>
+                <ManaPipToggle
+                  label="Multicolor: only cards with every selected color"
+                  on={colors.multicolor}
+                  onToggle={() => setColors({ ...colors, multicolor: !colors.multicolor })}
+                >
+                  <span aria-hidden className="size-6 rounded-full ring-1 ring-foreground/40" style={{ background: MULTICOLOR_WEDGES }} />
+                </ManaPipToggle>
+              </PipCell>
             )}
           </div>
           {/* The chevron alone, as on the card groups' headings: espresso, so it reads as pressable. */}
@@ -245,20 +238,21 @@ export function CardFilters({
               {MANA_VALUES.map((mv) => {
                 const top = mv === CURVE_TOP_MANA_VALUE;
                 return (
-                  <PipToggle
-                    key={mv}
-                    label={top ? `Mana value ${mv} or more` : `Mana value ${mv}`}
-                    on={value.manaValues.has(mv)}
-                    dim={manaPicked}
-                    onToggle={() => toggleManaValue(mv)}
-                  >
-                    <Image src={MANA_SYMBOL_URL(String(mv))} alt="" width={SYMBOL_PX} height={SYMBOL_PX} unoptimized className="size-7" />
-                    {top && (
-                      <span aria-hidden className="absolute -top-1 -right-1.5 font-mono text-sm leading-none font-normal">
-                        +
-                      </span>
-                    )}
-                  </PipToggle>
+                  <PipCell key={mv}>
+                    <ManaPipToggle
+                      label={top ? `Mana value ${mv} or more` : `Mana value ${mv}`}
+                      on={value.manaValues.has(mv)}
+                      onToggle={() => toggleManaValue(mv)}
+                    >
+                      <ManaSymbol symbol={String(mv)} />
+                      {/* In the gap the round pill leaves at its bounding box's top right corner, clear of the rim. */}
+                      {top && (
+                        <span aria-hidden className="absolute -top-2 -right-2.5 font-mono text-sm leading-none font-normal">
+                          +
+                        </span>
+                      )}
+                    </ManaPipToggle>
+                  </PipCell>
                 );
               })}
             </div>
@@ -311,42 +305,7 @@ function Fold({ open, id, className, children }: { open: boolean; id: string; cl
   );
 }
 
-/**
- * A filter pip, one cell of its row. On, it is marked as the home page's selected tab is: a lighter patch of paper and
- * a thick espresso bar along its foot. Off, it is at full strength until its row has a pick (`dim`), then dimmed (still
- * legible, so it reads as a choice rather than disabled).
- */
-function PipToggle({
-  label,
-  on,
-  dim,
-  onToggle,
-  children,
-}: {
-  label: string;
-  on: boolean;
-  dim: boolean;
-  onToggle: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      aria-pressed={on}
-      aria-label={label}
-      title={label}
-      onClick={onToggle}
-      className={cn(
-        CELL,
-        "group",
-        on
-          ? "bg-(--paper-raised)/70 after:absolute after:inset-x-0 after:-bottom-px after:h-1 after:bg-primary"
-          : "hover:bg-(--paper-raised)/40",
-      )}
-    >
-      <span className={cn("relative flex transition-opacity", on || !dim ? "opacity-100" : "opacity-60 group-hover:opacity-85")}>
-        {children}
-      </span>
-    </button>
-  );
+/** One cell of a pip row, the pip's round pill centred in it. */
+function PipCell({ children }: { children: ReactNode }) {
+  return <div className="flex h-11 min-w-0 items-center justify-center">{children}</div>;
 }

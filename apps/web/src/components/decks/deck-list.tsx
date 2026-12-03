@@ -1,16 +1,16 @@
 "use client";
 
 import { useEffect, useMemo, useState, useTransition } from "react";
-import Image from "next/image";
 import type { DeckId, SavedDeckSummary } from "@mtg/core/contract";
 import { MAX_DECK_NAME_CHARS } from "@mtg/core/schemas";
 import { cn } from "cn";
-import { COLOR_NAMES, MANA_SYMBOL_URL, PIP_LG_PX } from "@/components/deck/color-identity";
+import { ManaPipToggle, ManaSymbol } from "@/components/cards/mana-pip-toggle";
+import { COLOR_NAMES } from "@/components/deck/color-identity";
 import { ErrorText } from "@/components/ui/error-text";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { getApis } from "@/lib/api/client";
-import { PHONE_HIT_AREA, PILL_OFF, PILL_ON, TEXT_LINK } from "@/lib/constants";
+import { TEXT_LINK } from "@/lib/constants";
 import { DeckTile, WUBRG, identityOf } from "./deck-tile";
 
 /** Below this many decks the filter and sort tools are clutter; the cap is 100, so they earn their place well before then. */
@@ -108,21 +108,9 @@ export function DeckList({ decks }: { decks: SavedDeckSummary[] }) {
           />
           <div role="group" aria-label="Filter by colour" className="flex flex-wrap gap-2">
             {COLOR_FILTERS.map((color) => (
-              <button
-                key={color}
-                type="button"
-                aria-pressed={colors.has(color)}
-                aria-label={COLOR_NAMES[color]}
-                title={COLOR_NAMES[color]}
-                onClick={() => toggleColor(color)}
-                className={cn(
-                  PHONE_HIT_AREA,
-                  "rounded-full border p-1 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
-                  colors.has(color) ? PILL_ON : PILL_OFF,
-                )}
-              >
-                <Image src={MANA_SYMBOL_URL(color)} alt="" width={PIP_LG_PX} height={PIP_LG_PX} unoptimized className="size-6" />
-              </button>
+              <ManaPipToggle key={color} label={COLOR_NAMES[color] ?? color} on={colors.has(color)} onToggle={() => toggleColor(color)}>
+                <ManaSymbol symbol={color} />
+              </ManaPipToggle>
             ))}
           </div>
           <Select value={sort} onValueChange={(value) => setSort(value as Sort)}>
