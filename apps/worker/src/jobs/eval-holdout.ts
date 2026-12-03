@@ -622,10 +622,10 @@ export function setModel(commanderIds: readonly number[], training: Training, se
   // A derived pair's stored pool stops at pairPoolDepth eligible cards (T070): what a collection holds below that isn't seen.
   const derived = isDerivedPair(ids.length, picked, settings.pairPoolDepth);
   const depth = derived ? settings.pairPoolDepth : undefined;
-  // The set's band counts as serving_cards returns them: none for a derived pair (it has no score rows) or a card with no
-  // score row; a card only the EDHREC page lists has a row with no decks.
+  // The set's band counts as serving_cards returns them: none for a derived pair or a pair no key knows (neither has
+  // score rows) or a card with no score row; a card only the EDHREC page lists has a row with no decks.
   const setBands = (cardId: number): BracketBandCounts | null =>
-    derived || !sums.has(cardId) ? null : (bandSums.get(cardId) ?? [0, 0, 0]);
+    derived || !scored || !sums.has(cardId) ? null : (bandSums.get(cardId) ?? [0, 0, 0]);
   const ratesMemo = new Map<number, CardPlayRates>();
   const rates = (cardId: number): CardPlayRates => {
     let r = ratesMemo.get(cardId);
