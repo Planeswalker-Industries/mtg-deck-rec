@@ -1,7 +1,15 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { availability } from '@mtg/core/collection';
-import { defaultIncludeGameChangers, COMMANDER_DECK_SIZE, maskToIdentity, type ComboFacts } from '@mtg/core/commander';
+import {
+  bandOf,
+  BRACKET_BANDS,
+  defaultIncludeGameChangers,
+  COMMANDER_DECK_SIZE,
+  maskToIdentity,
+  type BracketBand,
+  type ComboFacts,
+} from '@mtg/core/commander';
 import type { AddSuggestion, Bracket, CardId, CardSummary, OracleId, RecContext, StatTargets } from '@mtg/core/contract';
 import {
   applyCard,
@@ -38,6 +46,7 @@ import {
   landTargets,
   manaSymbols,
   nearestDecks,
+  pairedSliceLift,
   neighbourIndex,
   neighbourVotes,
   pageEvidence,
@@ -59,6 +68,7 @@ import {
   seededRandom,
   servedCardRates,
   sizeBucket,
+  sliceMean,
   splitBasics,
   sourceDeckTotals,
   sourcesBandCounts,
@@ -74,6 +84,9 @@ import {
   type CardPlayRates,
   type CorpusKey,
   type CorpusSettings,
+  type DeckScores,
+  type SliceLift,
+  type SliceMean,
   type EvalConfig,
   type Interval,
   type NeighbourIndex,
@@ -326,6 +339,9 @@ const setKeyOf = (commanderIds: readonly number[]) => {
 
 export const seedFor = (seed: number, salt: string, id: string) => Math.floor(stableUnit(`${seed}:${salt}:${id}`) * UINT32_RANGE);
 export const frontIsLand = (typeLine: string) => /\bLand\b/.test(typeLine.split(' // ')[0] ?? typeLine);
+/** Decks players built: every source but TopDeck's tournament lists. The gate and v2's fit read only these (T116). */
+export const isPlayerSource = (source: string) => source !== TOPDECK_SOURCE;
+export const isPlayerDeck = (deck: Pick<EvalDeck, 'source'>) => isPlayerSource(deck.source);
 export const mean = (xs: readonly number[]) => (xs.length === 0 ? 0 : xs.reduce((a, b) => a + b, 0) / xs.length);
 
 export async function loadData(sql: Sql, config: CorpusConfig): Promise<Data> {
@@ -900,6 +916,8 @@ interface ArmGrade {
 
 interface DeckResult {
   commanderKey: string;
+  /** The bracket the deck asks for, estimated from its visible cards: the same in every arm. */
+  bracket: Bracket;
   addRecall: number;
   /** Recall over the hidden cards that aren't staples; null when every hidden card is one. */
   deepRecall: number | null;
@@ -1023,6 +1041,7 @@ function gradeDeck(
 
   return {
     commanderKey: deck.key,
+    bracket: asked.bracket,
     addRecall,
     addHits: hits.length,
     stapleHits,
@@ -1295,8 +1314,19 @@ interface CommanderResult {
   arms: Map<string, number>;
 }
 
+/** One graded deck's add grades, kept per deck for the slice tables (T116). */
+interface DeckGrade {
+  addRecall: number;
+  deepRecall: number | null;
+  bracket: Bracket;
+}
+
 interface RunResult {
+  /** Per commander key, from its graded player decks: what the summary and the gate read. */
   commanders: Map<string, CommanderResult>;
+  /** Every graded deck by id, TopDeck's included: what the slice tables read. */
+  perDeck: Map<string, DeckGrade>;
+  /** Player decks graded. */
   decksGraded: number;
   addHits: number;
   stapleHits: number;
@@ -1332,6 +1362,7 @@ function run(
   // once ran a 212k-deck corpus out of heap (T083). Every deck is still graded with its commander's model, so the
   // results don't change.
   const byCommander = new Map<string, DeckResult[]>();
+  const perDeck = new Map<string, DeckGrade>();
   /** Our pool's top cards per graded commander, for the EDHREC agreement below. */
   const oursTop = new Map<string, number[]>();
   // Builds (T063): one per commander and estimated bracket, graded against each held-out deck asking for it.
@@ -1341,16 +1372,24 @@ function run(
   let decksGraded = 0;
   let addHits = 0;
   let stapleHits = 0;
-  for (const [key, decks] of heldByKey) {
-    const model = clock.time('models', () => setModel(decks[0]?.commanderIds ?? [], training, settings, data));
+  for (const [key, held] of heldByKey) {
+    const model = clock.time('models', () => setModel(held[0]?.commanderIds ?? [], training, settings, data));
     // The commander's own pairs are counted on first use: here, so their time shows apart from the rankings'.
     if (training.pairs && training.aggregates.has(key)) clock.time('own pairs', () => training.pairs?.ownFor(key));
     const neighbours = settings.sections.has('neighbours')
       ? clock.time('neighbours', () => neighbourIndex((trainingDecks.get(key) ?? []).map((d) => d.cardIds)))
       : null;
+    // TopDeck decks are graded on adds for their own slice only; every other test, and the gate, read player decks.
+    for (const deck of held) {
+      if (isPlayerDeck(deck)) continue;
+      const result = gradeDeck(deck, model, training, settings, data, brackets, true, clock);
+      if (result) perDeck.set(deck.id, { addRecall: result.addRecall, deepRecall: result.deepRecall, bracket: result.bracket });
+    }
+    const decks = held.filter(isPlayerDeck);
     for (const deck of decks) {
       const result = gradeDeck(deck, model, training, settings, data, brackets, false, clock, neighbours);
       if (!result) continue;
+      perDeck.set(deck.id, { addRecall: result.addRecall, deepRecall: result.deepRecall, bracket: result.bracket });
       decksGraded++;
       addHits += result.addHits;
       stapleHits += result.stapleHits;
@@ -1421,8 +1460,9 @@ function run(
     clock.time('simulate', () => {
       for (const [key, held] of heldByKey) {
         const own = trainingDecks.get(key) ?? [];
-        if (own.length < e.simulateFromDecks) continue;
-        const graded = sample(held, SIMULATED_DECKS_PER_COMMANDER, seededRandom(seedFor(e.seed, SIMULATE_SALT, `${key}:held`)));
+        const players = held.filter(isPlayerDeck);
+        if (own.length < e.simulateFromDecks || players.length === 0) continue;
+        const graded = sample(players, SIMULATED_DECKS_PER_COMMANDER, seededRandom(seedFor(e.seed, SIMULATE_SALT, `${key}:held`)));
         for (const n of e.simulatedDecks) {
           const kept = sample(own, n, seededRandom(seedFor(e.seed, SIMULATE_SALT, `${key}:${n}`)));
           const aggregates = new Map(training.aggregates);
@@ -1484,6 +1524,7 @@ function run(
 
   return {
     commanders,
+    perDeck,
     decksGraded,
     addHits,
     stapleHits,
@@ -1670,11 +1711,19 @@ function summarizeBuilds(result: RunResult, order: readonly string[], e: EvalCon
 
 export const pct = (n: number) => `${(n * 100).toFixed(1)}%`;
 const interval = (i: Interval) => `${pct(i.mean)} (${pct(i.low)}–${pct(i.high)})`;
+/** A difference in percentage points with its interval: "+1.2 (0.4 to 2.0)". */
+const signedPoints = (i: Interval) =>
+  `${i.mean >= 0 ? '+' : ''}${(i.mean * 100).toFixed(1)} (${(i.low * 100).toFixed(1)} to ${(i.high * 100).toFixed(1)})`;
 
 function markdown(summaries: readonly Summary[], extras: string[]): string {
   const lines = ['# Offline evaluation', '', ...extras, ''];
   for (const s of summaries) {
-    lines.push(`## ${s.label}`, '', `${s.commanders} commanders, ${s.decksGraded} held-out decks graded.`, '');
+    lines.push(
+      `## ${s.label}`,
+      '',
+      `${s.commanders} commanders, ${s.decksGraded} held-out player decks graded (TopDeck's are in the slice tables).`,
+      '',
+    );
     lines.push('| Test | Mean (95% interval) |', '|---|---|');
     const ran = (section: EvalSection) => s.sections.includes(section);
     lines.push(`| Adds recall@k | ${interval(s.addRecall)} |`);
@@ -1694,8 +1743,6 @@ function markdown(summaries: readonly Summary[], extras: string[]): string {
     }
     if (ran('neighbours') && s.neighbours.length > 0) {
       const bucketNames = Object.keys(s.neighbours[0]?.buckets ?? {});
-      const signed = (i: Interval) =>
-        `${i.mean >= 0 ? '+' : ''}${(i.mean * 100).toFixed(1)} (${(i.low * 100).toFixed(1)} to ${(i.high * 100).toFixed(1)})`;
       lines.push(
         '',
         `Neighbours (report only): the commander's N training decks most like the visible cards (cosine) vote, each by its ` +
@@ -1708,7 +1755,7 @@ function markdown(summaries: readonly Summary[], extras: string[]): string {
       );
       for (const n of s.neighbours) {
         lines.push(
-          `| ${n.arm} | ${interval(n.addRecall)} | ${n.arm === TODAY_ARM ? '' : signed(n.vsToday)} | ${pct(n.stapleRate)} | ${bucketNames.map((b) => pct(n.buckets[b] ?? 0)).join(' | ')} |`,
+          `| ${n.arm} | ${interval(n.addRecall)} | ${n.arm === TODAY_ARM ? '' : signedPoints(n.vsToday)} | ${pct(n.stapleRate)} | ${bucketNames.map((b) => pct(n.buckets[b] ?? 0)).join(' | ')} |`,
         );
       }
     }
@@ -1741,6 +1788,112 @@ function markdown(summaries: readonly Summary[], extras: string[]): string {
     lines.push(`Time: ${timings(s.ms)}.`, '');
   }
   return lines.join('\n');
+}
+
+/** Declared brackets from this one up are the yardstick row of the band table: authors who call their deck 4 or 5. */
+const DECLARED_HIGH_BRACKET = 4;
+/** The band table's rows, lowest first, as `bandOf` splits our estimate. */
+const BAND_LABELS: Record<BracketBand, string> = {
+  low: 'low (brackets 1–2)',
+  mid: 'middle (bracket 3)',
+  high: 'high (brackets 4–5): the bracket-4/5 lift',
+};
+
+/** One slice's row: today's mean, and with a candidate its mean and the paired lift. */
+interface SliceRow {
+  slice: string;
+  today: SliceMean;
+  candidate: SliceMean | null;
+  lift: SliceLift | null;
+}
+
+/** The slice tables (T116), reported beside the gate and never read by it. */
+interface Slices {
+  topdeck: { recall: SliceRow; deepRecall: SliceRow; commanders: { today: number; candidate: number | null } };
+  bands: SliceRow[];
+}
+
+const scoresOf = (result: RunResult, pick: (g: DeckGrade) => number | null): DeckScores =>
+  new Map([...result.perDeck].map(([id, g]) => [id, pick(g)]));
+
+function sliceRow(slice: string, ids: readonly string[], baseline: DeckScores, candidate: DeckScores | null, e: EvalConfig): SliceRow {
+  return {
+    slice,
+    today: sliceMean(baseline, ids, e.bootstrapResamples, e.seed),
+    candidate: candidate ? sliceMean(candidate, ids, e.bootstrapResamples, e.seed) : null,
+    lift: candidate ? pairedSliceLift(baseline, candidate, ids, e.bootstrapResamples, e.seed) : null,
+  };
+}
+
+/**
+ * The TopDeck slice (its held-out decks, graded on adds) and the player decks split by our bracket band, estimated from
+ * the visible cards as the deck asks for it (the same in both arms), plus a yardstick row of decks declared 4–5.
+ */
+function sliceTables(heldOut: readonly EvalDeck[], data: Data, baseline: RunResult, candidate: RunResult | null, e: EvalConfig): Slices {
+  const recall = (r: RunResult) => scoresOf(r, (g) => g.addRecall);
+  const deep = (r: RunResult) => scoresOf(r, (g) => g.deepRecall);
+  const topdeckIds = heldOut.filter((d) => !isPlayerDeck(d)).map((d) => d.id);
+  const keyOf = new Map(heldOut.map((d) => [d.id, d.key]));
+  const commandersIn = (r: RunResult) => new Set(topdeckIds.filter((id) => r.perDeck.has(id)).map((id) => keyOf.get(id))).size;
+
+  const players = heldOut.filter(isPlayerDeck).map((d) => d.id);
+  const byBand = groupBy(
+    players.filter((id) => baseline.perDeck.has(id)),
+    (id) => bandOf(baseline.perDeck.get(id)?.bracket ?? 0),
+  );
+  const declaredHigh = players.filter((id) => (data.declaredBrackets.get(id) ?? 0) >= DECLARED_HIGH_BRACKET);
+  const baseRecall = recall(baseline);
+  const candRecall = candidate ? recall(candidate) : null;
+  return {
+    topdeck: {
+      recall: sliceRow('Adds recall@k', topdeckIds, baseRecall, candRecall, e),
+      deepRecall: sliceRow('Non-staple recall@k', topdeckIds, deep(baseline), candidate ? deep(candidate) : null, e),
+      commanders: { today: commandersIn(baseline), candidate: candidate ? commandersIn(candidate) : null },
+    },
+    bands: [
+      ...BRACKET_BANDS.map((band) => sliceRow(BAND_LABELS[band], byBand.get(band) ?? [], baseRecall, candRecall, e)),
+      sliceRow(`declared ${DECLARED_HIGH_BRACKET}–5 (the authors' own, a yardstick only)`, declaredHigh, baseRecall, candRecall, e),
+    ],
+  };
+}
+
+function sliceMarkdown(s: Slices): string[] {
+  const withCandidate = s.topdeck.recall.lift !== null;
+  const t = s.topdeck;
+  const lines = [
+    '## Slices (reported beside the gate, never gated)',
+    '',
+    'Means over decks with 95% bootstrap intervals; decks are resampled one by one, so where many share a commander the ' +
+      "interval is narrower than the gate's per-commander one. Lifts pair each deck with itself across the arms.",
+    '',
+    `TopDeck slice: held-out TopDeck decks, graded on adds only. Commanders graded: today's settings ${t.commanders.today}` +
+      (t.commanders.candidate !== null ? `, candidate ${t.commanders.candidate}.` : '.'),
+    '',
+  ];
+  if (t.recall.today.decks === 0) lines.push('No held-out TopDeck deck was graded.', '');
+  else {
+    lines.push(
+      `| Test | Decks | Today's settings |${withCandidate ? ' Candidate | Lift, points (95% interval) |' : ''}`,
+      `|---|---|---|${withCandidate ? '---|---|' : ''}`,
+    );
+    for (const row of [t.recall, t.deepRecall]) lines.push(sliceLine(row));
+    lines.push('');
+  }
+  lines.push(
+    "Player decks by our bracket band, estimated from the cards the deck shows (the bracket it asks for). The declared row reads authors' brackets: a yardstick, never a score or a check.",
+    '',
+    `| Band | Decks | Today's settings |${withCandidate ? ' Candidate | Lift, points (95% interval) |' : ''}`,
+    `|---|---|---|${withCandidate ? '---|---|' : ''}`,
+    ...s.bands.map(sliceLine),
+    '',
+  );
+  return lines;
+}
+
+/** A slice row: with a candidate, both arms' paired means and the lift; without, today's mean and interval. */
+function sliceLine(row: SliceRow): string {
+  if (!row.lift || !row.candidate) return `| ${row.slice} | ${row.today.decks} | ${interval(row.today.mean)} |`;
+  return `| ${row.slice} | ${row.lift.decks} | ${pct(row.lift.baseline)} | ${pct(row.lift.candidate)} | ${signedPoints(row.lift.lift)} |`;
 }
 
 /** One arm's training: the play rates and pairs from the decks its settings count. */
@@ -1881,6 +2034,7 @@ export async function evalHoldout({
     );
 
     let gateLines: string[] = [];
+    let candidate: RunResult | null = null;
     if (candidateSettings) {
       if (sourcesKey(candidateSettings.config) !== sourcesKey(baseSettings.config)) {
         // Released before the candidate's is built: two trainings over the whole corpus don't fit in memory at once.
@@ -1890,25 +2044,27 @@ export async function evalHoldout({
       }
       trainingLines.push(`candidate ${arm.decks.toLocaleString('en-US')} (${arm.bySource})`);
       rankers.push(`candidate ${rankerOf(candidateSettings.scoring)}`);
-      const candidate = run(candidateSettings, data, arm.training, arm.trainingDecks, heldOut, brackets);
-      const candidateSummary = summarize('Candidate', candidate, order, e, sections);
+      const graded = run(candidateSettings, data, arm.training, arm.trainingDecks, heldOut, brackets);
+      candidate = graded;
+      const candidateSummary = summarize('Candidate', graded, order, e, sections);
       summaries.push(candidateSummary);
-      const keys = order.filter((k) => candidate.commanders.has(k));
+      // Player decks only: `commanders` holds no TopDeck deck, which the slice tables report apart.
+      const keys = order.filter((k) => graded.commanders.has(k));
       const gate = evaluateGate({
         baselineRecall: keys.map((k) => baseline.commanders.get(k)?.addRecall ?? 0),
-        candidateRecall: keys.map((k) => candidate.commanders.get(k)?.addRecall ?? 0),
+        candidateRecall: keys.map((k) => graded.commanders.get(k)?.addRecall ?? 0),
         buckets: summaries[0]!.buckets.map((b) => ({
           bucket: b.bucket,
           baseline: b.addRecall,
           candidateMean: candidateSummary.buckets.find((c) => c.bucket === b.bucket)?.addRecall.mean ?? 0,
         })),
-        ...deepPairs(baseline, candidate, keys),
+        ...deepPairs(baseline, graded, keys),
         resamples: e.bootstrapResamples,
         seed: e.seed,
         minCommanders: e.minCommanders,
       });
       gateLines = [
-        `## Gate (${split}; the regression fixtures are the fourth check, run separately): ${gate.pass ? 'PASS' : 'FAIL'}`,
+        `## Gate (held-out player decks, ${split}; the regression fixtures are the fourth check, run separately): ${gate.pass ? 'PASS' : 'FAIL'}`,
         '',
         ...gate.checks.map((c) => `- ${c.pass ? 'pass' : 'FAIL'}: ${c.name}: ${c.detail}`),
         '- not run here: the regression fixtures (`yarn workspace @mtg/web regress`); the gate passes only with them',
@@ -1922,12 +2078,14 @@ export async function evalHoldout({
       `Add ranker: ${rankers.join('; ')}.`,
       `Setup time: ${timings(setup.ms)}.`,
     );
-    const report = markdown(summaries, extras) + (gateLines.length > 0 ? `\n${gateLines.join('\n')}` : '');
+    const slices = sliceTables(heldOut, data, baseline, candidate, e);
+    const report =
+      markdown(summaries, extras) + `\n${sliceMarkdown(slices).join('\n')}` + (gateLines.length > 0 ? `\n${gateLines.join('\n')}` : '');
     const dir = path.join(DATA_DIR, 'reports');
     mkdirSync(dir, { recursive: true });
     const stamp = new Date().toISOString().replace(/[:.]/g, '-');
     writeFileSync(path.join(dir, `eval-${stamp}.md`), report);
-    writeFileSync(path.join(dir, `eval-${stamp}.json`), JSON.stringify({ summaries, extras, gate: gateLines }, null, 2));
+    writeFileSync(path.join(dir, `eval-${stamp}.json`), JSON.stringify({ summaries, slices, extras, gate: gateLines }, null, 2));
     console.log(report);
     console.log(`eval:holdout: report in ${dir} (${Math.round((Date.now() - started) / MS_PER_SECOND)} s).`);
   } finally {

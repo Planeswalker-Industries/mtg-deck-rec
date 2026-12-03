@@ -49,7 +49,7 @@ A against B and A against C on a fresh hosted snapshot: A is today (learned v2, 
 Sprint "TopDeck evaluation" (plan `docs/plan_files/2026-12-03-topdeck-evaluation.md`):
 
 - [x] Task 1: The eval readers honour the switch, and the baseline is what hosted serves
-- [ ] Task 2: Player-deck gate, TopDeck slice and bracket bands
+- [x] Task 2: Player-deck gate, TopDeck slice and bracket bands
 - [ ] Task 3: Hosted snapshot, then A against B and A against C
 - [ ] Task 4: Regression fixtures for the winner, and the owner's SQL
 - [ ] Task 5: Sprint end

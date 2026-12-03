@@ -48,7 +48,7 @@ import {
 import { DATA_DIR } from '../lib/config';
 import { loadScoringRows, readSnapshot, SNAPSHOT_VERSION, type Snapshot, type SnapshotContent } from '../lib/eval-snapshot';
 import { loadBracketData, type BracketData } from '../lib/bracket-data';
-import { loadCorpusConfig, TOPDECK_SOURCE, type CorpusConfig } from '../lib/corpus';
+import { loadCorpusConfig, type CorpusConfig } from '../lib/corpus';
 import { connect, DATABASE_URL, reserve, type Sql } from '../lib/db';
 import { decksWithOf } from '../lib/key-stats';
 import { loadPairPoolDepth } from '../lib/serving';
@@ -62,6 +62,8 @@ import {
   estimateDeck,
   groupBy,
   HIDE_SALT,
+  isPlayerDeck,
+  isPlayerSource,
   loadData,
   mean,
   pct,
@@ -1307,10 +1309,6 @@ function writeExport(ranker: LearnedRanker, stamp: string): { json: string; sql:
   );
   return { json, sql };
 }
-
-/** Decks players built (Archidekt, the app's own), not TopDeck's tournament lists: what the ranker learns and is graded on. */
-const isPlayerSource = (source: string) => source !== TOPDECK_SOURCE;
-const isPlayerDeck = (d: EvalDeck) => isPlayerSource(d.source);
 
 /**
  * The split: held-out decks (updated after `heldAfter`, in the development or the final half), a fit set drawn from the
