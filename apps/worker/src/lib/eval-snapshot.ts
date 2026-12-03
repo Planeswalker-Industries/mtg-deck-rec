@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import v8 from 'node:v8';
-import type { BracketData, Data } from '../jobs/eval-holdout';
+import type { Data } from '../jobs/eval-holdout';
+import type { BracketData } from './bracket-data';
 import type { CorpusConfig } from './corpus';
 
 /**

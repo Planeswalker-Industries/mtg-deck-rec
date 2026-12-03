@@ -33,7 +33,14 @@ import { colourFix, manaLetters, shortColours, type ManaCard, type ManaEntry } f
 import { comboRef, type ComboFacts } from '../formats/commander/bracket';
 import { cardCategory, roleGap, roleShortfalls } from './add';
 import type { CorpusSettings, ScoringConfig } from './config';
-import { commanderCorpusScore, commanderShare, corpusComponent, neutralCorpusValue, type CommanderCardRate } from './corpus';
+import {
+  commanderCorpusScore,
+  commanderShare,
+  corpusComponent,
+  neutralCorpusValue,
+  type BracketBandCounts,
+  type CommanderCardRate,
+} from './corpus';
 import { deckAffinity, type DeckCardWeight, type PairLifts } from './affinity';
 import { bracketExclusions, comboResultWeight, cutBracketMarks, overBracket, resultWeigher, type DeckBracketFacts } from './combos';
 import { scoreCuts, type RoleTarget } from './cut';
@@ -49,7 +56,14 @@ import {
 } from './curve';
 import { effectiveCapUsd, withinBudget } from './budget';
 import { ownedOnly, rankKey } from './owned';
-import { learnedAddBreakdown, learnedAddFeatures, neutralRateLogits, rateLogits, type LearnedRanker } from './learned-adds';
+import {
+  learnedAddBreakdown,
+  learnedAddFeatures,
+  neutralRateLogits,
+  rateLogits,
+  type LearnedRanker,
+  type LearnedV2Input,
+} from './learned-adds';
 import { blendScore, manaValueProximity } from './swap';
 
 /**
@@ -80,6 +94,15 @@ export interface CardPlayRates {
   hasExternalPrior: boolean;
   /** Marked limited when too few decks, anywhere, could have run the card. */
   evidence: CorpusEvidence;
+  /**
+   * The commander's decks running the card per bracket band [low, mid, high], at their weights (T114); absent or null
+   * for a derived pair and before the precompute fills the bands.
+   */
+  bandDecksWith?: BracketBandCounts | null;
+  /** Corpus decks running the card per bracket band; absent or null before the precompute fills them. */
+  globalBandDecksWith?: BracketBandCounts | null;
+  /** The card's first-printing month ('YYYY-MM'), for its age; absent or null when unknown. */
+  releaseMonth?: string | null;
 }
 
 /** What ranking needs to know about the deck's commanders' corpus. */
@@ -98,6 +121,10 @@ export interface RankCorpus {
   landCount?: number | null;
   /** Basic lands per deck, the same way. */
   basicLandCount?: number | null;
+  /** The commanders' decks per bracket band [low, mid, high] at their weights (T114); absent or null while unfilled. */
+  bandDeckCounts?: BracketBandCounts | null;
+  /** Corpus decks per bracket band, every colour identity summed; absent or null while unfilled. */
+  globalBandDeckCounts?: BracketBandCounts | null;
 }
 
 /** What deck affinity needs for one deck (T064): the pairs touching its cards and its cards' weights. */
@@ -166,19 +193,45 @@ export const curveTargetsFor = (corpus: RankCorpus, scoring: ScoringConfig): Pro
   curveTargets(corpus.curveProfile, corpus.effectiveDeckCount, scoring.skeleton.edhrecPrior ? corpus.prior : null, corpus.settings);
 
 /**
+ * A card's v2 learned-score inputs as served: its band counts and first printing, the commanders' and the corpus's band
+ * totals, the bracket asked for and the month its age is taken against. The evaluation builds them through here too.
+ */
+export function learnedV2Input(
+  card: RankCard,
+  rates: CardPlayRates | null,
+  corpus: Pick<RankCorpus, 'bandDeckCounts' | 'globalBandDeckCounts'>,
+  asked: { bracket: number; month: string },
+): LearnedV2Input {
+  return {
+    bracket: asked.bracket,
+    gameChanger: card.summary.gameChanger,
+    bandDecksWith: rates?.bandDecksWith ?? null,
+    bandDeckCounts: corpus.bandDeckCounts ?? null,
+    globalBandDecksWith: rates?.globalBandDecksWith ?? null,
+    globalBandDeckCounts: corpus.globalBandDeckCounts ?? null,
+    releaseMonth: rates?.releaseMonth ?? null,
+    month: asked.month,
+  };
+}
+
+/**
  * The learned add score for a deck's candidates (`scoring.learned`, `learned-adds.ts`): a scorer that returns a
  * nonland card's breakdown from its play rates, its deck affinity (passed in: it moves as a build grows) and its card
  * facts, and null for a land or without a learned ranker, where the blend scores instead. An unknown card's rates are
- * the median of the candidates' known ones.
+ * the median of the candidates' known ones. A v2 ranker also reads the bracket asked for, the band counts and the
+ * card's age against `asked.month`, which it requires.
  */
 export function learnedScorer(
   ranker: LearnedRanker | null,
   candidates: readonly { cardId: number; rates: CardPlayRates | null }[],
   cards: ReadonlyMap<number, RankCard>,
-  corpus: Pick<RankCorpus, 'effectiveDeckCount'>,
+  corpus: Pick<RankCorpus, 'effectiveDeckCount' | 'bandDeckCounts' | 'globalBandDeckCounts'>,
   staples: ReadonlyMap<number, number> | null | undefined,
+  asked: { bracket: number; month?: string | null },
 ): ((cardId: number, affinity: number | null) => ScoreBreakdown | null) | null {
   if (!ranker) return null;
+  const month = asked.month ?? null;
+  if (ranker.version === 2 && month === null) throw new Error('learned ranker v2 needs the current month');
   const scored = (cardId: number) => {
     const card = cards.get(cardId);
     return card && !isFrontLand(card.summary.typeLine) ? card : null;
@@ -194,15 +247,19 @@ export function learnedScorer(
     const card = scored(cardId);
     if (!card) return null;
     const r = rates.get(cardId) ?? null;
-    const x = learnedAddFeatures({
-      rates: r ? rateLogits(r) : null,
-      neutral,
-      effectiveDeckCount: corpus.effectiveDeckCount,
-      affinity,
-      staple: staples?.get(cardId) ?? 0,
-      manaValue: card.summary.manaValue,
-      typeLine: card.summary.typeLine,
-    });
+    const x = learnedAddFeatures(
+      {
+        rates: r ? rateLogits(r) : null,
+        neutral,
+        effectiveDeckCount: corpus.effectiveDeckCount,
+        affinity,
+        staple: staples?.get(cardId) ?? 0,
+        manaValue: card.summary.manaValue,
+        typeLine: card.summary.typeLine,
+        v2: month === null ? undefined : learnedV2Input(card, r, corpus, { bracket: asked.bracket, month }),
+      },
+      ranker,
+    );
     return learnedAddBreakdown(x, ranker);
   };
 }
@@ -492,6 +549,7 @@ export function rankAdds({
   affinity = null,
   staples = null,
   buyLines = null,
+  month = null,
   limitPerCategory,
 }: {
   context: RecContext;
@@ -528,6 +586,8 @@ export function rankAdds({
    * doesn't supply that helps one is listed with the collection's cards, not owned, and stays off the buy list.
    */
   buyLines?: BuyLines | null;
+  /** The current month, 'YYYY-MM' (`monthOf`): cards' ages for a v2 learned ranker, which requires it. */
+  month?: string | null;
   limitPerCategory: number;
 }): AddRanking {
   const only = availability !== null && ownedOnly(context);
@@ -589,6 +649,7 @@ export function rankAdds({
     cards,
     corpus,
     staples,
+    { bracket: context.bracket, month },
   );
   const scoreOne = ({ cardId, rates: r, corpusScore }: ReturnType<typeof corpusOf>) => {
     const card = cards.get(cardId);

@@ -1,17 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { availability } from '@mtg/core/collection';
-import {
-  bracketSignals,
-  defaultIncludeGameChangers,
-  estimateBracket,
-  COMMANDER_DECK_SIZE,
-  maskToIdentity,
-  parseBracketRules,
-  type BracketCards,
-  type BracketRules,
-  type ComboFacts,
-} from '@mtg/core/commander';
+import { defaultIncludeGameChangers, COMMANDER_DECK_SIZE, maskToIdentity, type ComboFacts } from '@mtg/core/commander';
 import type { AddSuggestion, Bracket, CardId, CardSummary, OracleId, RecContext, StatTargets } from '@mtg/core/contract';
 import {
   applyCard,
@@ -71,12 +61,15 @@ import {
   sizeBucket,
   splitBasics,
   sourceDeckTotals,
+  sourcesBandCounts,
+  sumBracketBands,
   sourcesConfidence,
   stableUnit,
   weightedSampler,
   type AffinityInput,
   type BaselineCounts,
   type BasicColour,
+  type BracketBandCounts,
   type CardFacts,
   type CardPlayRates,
   type CorpusKey,
@@ -97,9 +90,21 @@ import {
 } from '@mtg/core/scoring';
 import { DATA_DIR } from '../lib/config';
 import { loadCatalog, loadCorpusConfig, loadCorpusDecks, resolveDeck, type CatalogCard, type CorpusConfig } from '../lib/corpus';
+import { loadBracketData, type BracketData } from '../lib/bracket-data';
 import { connect, type Sql } from '../lib/db';
 import { readSnapshot } from '../lib/eval-snapshot';
-import { globalStatRows, identityMonths, tallyShape, type KeyAggregate } from '../lib/key-stats';
+import {
+  countDeck,
+  decksWithOf,
+  deckBracketOf,
+  emptyAggregate,
+  globalCardCounts,
+  globalStatRows,
+  identityBands,
+  identityMonths,
+  unpackBands,
+  type KeyAggregate,
+} from '../lib/key-stats';
 import { edhrecProfiles, loadEdhrecPages, loadPairPoolDepth, type PageRows } from '../lib/serving';
 
 /**
@@ -161,8 +166,6 @@ const REPAIR_BRACKET: Bracket = 5;
 const ALL_CATEGORIES = ADD_POOL_SIZE;
 const UINT32_RANGE = 2 ** 32;
 const MS_PER_SECOND = 1000;
-/** The bracket every graded deck is asked for: the middle one, Game Changers allowed, as the parity checks used. */
-export const EVAL_BRACKET = 3;
 /** Neighbour counts the neighbours section tries: from a tight vote to a broad one (session kNN's usual range). */
 const NEIGHBOUR_COUNTS = [25, 50, 100, 200] as const;
 /**
@@ -214,92 +217,12 @@ export interface Data {
 
 type ManaFields = Pick<CardSummary, 'producedMana' | 'findsMana' | 'findsBasicOnly' | 'layout'>;
 
-/** The bracket rules, the cards they watch and every collated combo by card, for the estimator check (T060). */
-export interface BracketData {
-  rules: BracketRules;
-  cards: BracketCards;
-  combosByCard: Map<number, (ComboFacts & { commanderPieces: number[] })[]>;
-}
-
 /**
- * The cards `bracket_cards()` returns, read from the tables with the same SQL: for a role that may read them but not run
- * the function (the hosted read-only role).
+ * Our bracket for a deck, as the precompute's tally rules it (`deckBracketOf`): from every signal (Game Changers, mass
+ * land denial, extra turns and its complete combos), or 5 for a TopDeck deck. Never an author's declared bracket.
  */
-const bracketCardsInline = (sql: Sql) => sql<{ value: { massLandDenial: number[]; extraTurns: number[] } }[]>`
-  with cfg as (select value from public.app_config where key = 'brackets'),
-  watched as (
-    select 'massLandDenial'::text as kind, t::uuid as tag_id from cfg, jsonb_array_elements_text(cfg.value -> 'massLandDenialTagIds') as t
-    union all
-    select 'extraTurns', t::uuid from cfg, jsonb_array_elements_text(cfg.value -> 'extraTurnTagIds') as t
-  ),
-  tagged as (
-    select distinct w.kind, ct.card_id
-    from watched w
-    join public.tag_closure tc on tc.ancestor_id = w.tag_id
-    join public.card_tags ct on ct.tag_id = tc.descendant_id
-    join public.cards c on c.id = ct.card_id
-    where c.deleted_at is null and c.type_line not ilike '%Planeswalker%'
-  )
-  select jsonb_build_object(
-    'massLandDenial', coalesce((select jsonb_agg(card_id order by card_id) from tagged where kind = 'massLandDenial'), '[]'::jsonb),
-    'extraTurns', coalesce((select jsonb_agg(card_id order by card_id) from tagged where kind = 'extraTurns'), '[]'::jsonb)
-  ) as value
-`;
-
-export async function loadBracketData(sql: Sql, { inlineCards = false }: { inlineCards?: boolean } = {}): Promise<BracketData> {
-  const [[rulesRow], [cardsRow], combos] = await Promise.all([
-    sql<{ value: unknown }[]>`select value from public.app_config where key = 'brackets'`,
-    inlineCards
-      ? bracketCardsInline(sql)
-      : sql<{ value: { massLandDenial: number[]; extraTurns: number[] } }[]>`select public.bracket_cards() as value`,
-    sql<
-      {
-        variant_id: string;
-        card_ids: number[];
-        commander_card_ids: number[];
-        template_names: string[];
-        results: string[];
-        contextual_results: string[];
-        min_bracket: number;
-      }[]
-    >`
-      select variant_id, card_ids, commander_card_ids, template_names, results, contextual_results, min_bracket
-      from corpus.spellbook_combos
-    `,
-  ]);
-  const combosByCard = new Map<number, (ComboFacts & { commanderPieces: number[] })[]>();
-  for (const c of combos) {
-    const combo = {
-      variantId: c.variant_id,
-      pieces: c.card_ids,
-      commanderPieces: c.commander_card_ids,
-      minBracket: c.min_bracket,
-      results: c.results,
-      contextualResults: c.contextual_results,
-      templateNames: c.template_names,
-      missing: null,
-    };
-    for (const id of c.card_ids) combosByCard.set(id, [...(combosByCard.get(id) ?? []), combo]);
-  }
-  return {
-    rules: parseBracketRules(rulesRow?.value),
-    cards: { massLandDenial: new Set(cardsRow?.value.massLandDenial ?? []), extraTurns: new Set(cardsRow?.value.extraTurns ?? []) },
-    combosByCard,
-  };
-}
-
-/** Our estimate for a deck, from every signal: Game Changers, mass land denial, extra turns and its complete combos. */
-export function estimateDeck(deck: EvalDeck, data: Data, brackets: BracketData) {
-  const ids = new Set([...deck.commanderIds, ...deck.cardIds]);
-  const commanders = new Set(deck.commanderIds);
-  const combos = new Map<string, ComboFacts>();
-  for (const id of ids) {
-    for (const c of brackets.combosByCard.get(id) ?? []) {
-      if (c.pieces.every((p) => ids.has(p)) && c.commanderPieces.every((p) => commanders.has(p))) combos.set(c.variantId, c);
-    }
-  }
-  const signals = bracketSignals([...ids], (id) => data.gameChangers.has(id), brackets.cards, [...combos.values()], brackets.rules);
-  return estimateBracket(signals, brackets.rules);
+export function estimateDeck(deck: EvalDeck, data: Data, brackets: BracketData): Bracket {
+  return deckBracketOf(deck.source, deck.cardIds, deck.commanderIds, brackets, (id) => data.gameChangers.has(id));
 }
 
 export interface Settings {
@@ -346,12 +269,16 @@ export const timings = (ms: Record<string, number>) =>
 
 /** Play rates rebuilt from a set of training decks: per key, and the baseline over all of them. */
 export interface Training {
-  aggregates: Map<string, KeyAggregate>;
+  aggregates: Map<string, EvalAggregate>;
   keys: CorpusKey[];
   keyByIndex: Map<number, string>;
   keysByCommander: Map<number, CorpusKey[]>;
   baseline: Map<number, BaselineCounts>;
   identityMonths: Map<number, Record<string, number>>;
+  /** Each card's decks per bracket band over every key, as card_global_stats.band_decks_with holds them. */
+  bandsWith: Map<number, BracketBandCounts>;
+  /** Decks per bracket band over every colour identity, as summed from corpus_identity_stats. */
+  globalBandDecks: BracketBandCounts | null;
   /** Baseline candidates per colour identity, best first, built on first use. */
   baselineOrder: Map<number, number[]>;
   /** The cards the cut and collection tests draw from per colour identity, by popularity, built on first use. */
@@ -507,37 +434,26 @@ export async function loadData(sql: Sql, config: CorpusConfig): Promise<Data> {
   };
 }
 
-/** Per-key counts from these decks, as `tallyDecks` makes them. */
-export function aggregate(decks: readonly EvalDeck[], data: Data): Map<string, KeyAggregate> {
-  const out = new Map<string, KeyAggregate>();
+/**
+ * Per-key counts as the evaluation makes them: the precompute's own (`KeyAggregate`), cards packed per bracket band and
+ * counted only from their first-printing month.
+ */
+export type EvalAggregate = KeyAggregate;
+
+/** Per-key counts from these decks, counted as `tallyDecks` counts them (`countDeck`), each deck in its bracket's band. */
+export function aggregate(decks: readonly EvalDeck[], data: Data, brackets: BracketData): Map<string, EvalAggregate> {
+  const out = new Map<string, EvalAggregate>();
   for (const d of decks) {
     let a = out.get(d.key);
-    if (!a) {
-      a = {
-        commanders: d.commanderIds.map((id) => data.catalog.get(id) as CatalogCard),
-        identity: d.identity,
-        decks: 0,
-        sources: {},
-        months: {},
-        roleCounts: {},
-        curveCounts: {},
-        typeCounts: {},
-        lands: 0,
-        basicLands: 0,
-        cards: new Map(),
-      };
-      out.set(d.key, a);
-    }
-    a.decks++;
-    a.sources[d.source] = (a.sources[d.source] ?? 0) + 1;
-    a.months[d.month] = (a.months[d.month] ?? 0) + 1;
-    for (const id of d.cardIds) {
-      a.cards.set(id, (a.cards.get(id) ?? 0) + 1);
-      for (const role of data.roles.get(id) ?? []) a.roleCounts[role] = (a.roleCounts[role] ?? 0) + 1;
-      tallyShape(a, data.catalog.get(id));
-    }
-    a.lands += d.basicLands;
-    a.basicLands += d.basicLands;
+    if (!a)
+      out.set(
+        d.key,
+        (a = emptyAggregate(
+          d.commanderIds.map((id) => data.catalog.get(id) as CatalogCard),
+          d.identity,
+        )),
+      );
+    countDeck(a, d.key, d, estimateDeck(d, data, brackets), data.catalog, data.roles);
   }
   return out;
 }
@@ -547,14 +463,13 @@ export function aggregate(decks: readonly EvalDeck[], data: Data): Map<string, K
  * baseline (one commander's decks barely move it) and what was sorted from it, which skips the costly part.
  */
 export function buildTraining(
-  aggregates: Map<string, KeyAggregate>,
+  aggregates: Map<string, EvalAggregate>,
   data: Data,
-  reuse?: Pick<Training, 'baseline' | 'identityMonths' | 'baselineOrder' | 'plantable'>,
+  reuse?: Pick<Training, 'baseline' | 'identityMonths' | 'bandsWith' | 'globalBandDecks' | 'baselineOrder' | 'plantable'>,
 ): Training {
   const keys: CorpusKey[] = [];
   const keyByIndex = new Map<number, string>();
   const keysByCommander = new Map<number, CorpusKey[]>();
-  const decksWith = new Map<number, number>();
   for (const [key, a] of aggregates) {
     const k: CorpusKey = {
       id: keys.length,
@@ -567,12 +482,24 @@ export function buildTraining(
     keyByIndex.set(k.id, key);
     keys.push(k);
     for (const id of a.commanders.map((c) => c.id)) keysByCommander.set(id, [...(keysByCommander.get(id) ?? []), k]);
-    if (!reuse) for (const [card, n] of a.cards) decksWith.set(card, (decksWith.get(card) ?? 0) + n);
   }
   if (reuse) {
-    const { baseline, identityMonths: months, baselineOrder: order, plantable } = reuse;
-    return { aggregates, keys, keyByIndex, keysByCommander, baseline, identityMonths: months, baselineOrder: order, plantable };
+    const { baseline, identityMonths: months, bandsWith, globalBandDecks, baselineOrder: order, plantable } = reuse;
+    return {
+      aggregates,
+      keys,
+      keyByIndex,
+      keysByCommander,
+      baseline,
+      identityMonths: months,
+      bandsWith,
+      globalBandDecks,
+      baselineOrder: order,
+      plantable,
+    };
   }
+  // The baseline and the global band counts as the precompute writes them (card_global_stats, corpus_identity_stats).
+  const { decksWith, bandsWith } = globalCardCounts(aggregates);
   const monthsList = identityMonths(aggregates);
   const baseline = new Map(
     globalStatRows(decksWith, monthsList, data.catalog).map((r) => [
@@ -587,6 +514,8 @@ export function buildTraining(
     keysByCommander,
     baseline,
     identityMonths: new Map(monthsList.map((m, identity) => [identity, m])),
+    bandsWith,
+    globalBandDecks: sumBracketBands(identityBands(aggregates)),
     baselineOrder: new Map(),
     plantable: new Map(),
   };
@@ -642,6 +571,8 @@ export function setModel(commanderIds: readonly number[], training: Training, se
   const page = pageRows?.page ?? null;
 
   const sums = new Map<number, RowSums>();
+  // Band counts at the sources' weights, as precompute-scores sums them into commander_card_scores.band_decks_with.
+  const bandSums = new Map<number, BracketBandCounts>();
   const roleTotals: Record<string, number> = {};
   const curveTotals: Record<string, number> = {};
   let landTotal = 0;
@@ -653,12 +584,17 @@ export function setModel(commanderIds: readonly number[], training: Training, se
     basicTotal += a.basicLands * source.weight;
     for (const [role, n] of Object.entries(a.roleCounts)) roleTotals[role] = (roleTotals[role] ?? 0) + n * source.weight;
     for (const [bucket, n] of Object.entries(a.curveCounts)) curveTotals[bucket] = (curveTotals[bucket] ?? 0) + n * source.weight;
-    for (const [card, dw] of a.cards) {
+    for (const [card, packed] of a.cards) {
+      const bands = unpackBands(packed);
+      const dw = bands[0] + bands[1] + bands[2];
       const eligible = Math.max(decksSinceRelease(a.months, data.facts.get(card)?.releaseMonth ?? null), dw);
       const sum = sums.get(card) ?? { decksWith: 0, tooEarly: 0 };
       sum.decksWith += source.weight * dw;
       sum.tooEarly += source.weight * (source.deckCount - eligible);
       sums.set(card, sum);
+      const bandSum = bandSums.get(card) ?? [0, 0, 0];
+      for (let b = 0; b < bands.length; b++) bandSum[b as 0 | 1 | 2] += source.weight * bands[b as 0 | 1 | 2];
+      bandSums.set(card, bandSum);
     }
   }
 
@@ -683,20 +619,30 @@ export function setModel(commanderIds: readonly number[], training: Training, se
       decksWith: 0,
       eligibleDecks: identityBaselineDecks(training.identityMonths, data.facts.get(cardId) ?? { identity: 0, releaseMonth: null }),
     };
+  // A derived pair's stored pool stops at pairPoolDepth eligible cards (T070): what a collection holds below that isn't seen.
+  const derived = isDerivedPair(ids.length, picked, settings.pairPoolDepth);
+  const depth = derived ? settings.pairPoolDepth : undefined;
+  // The set's band counts as serving_cards returns them: none for a derived pair or a pair no key knows (neither has
+  // score rows) or a card with no score row; a card only the EDHREC page lists has a row with no decks.
+  const setBands = (cardId: number): BracketBandCounts | null =>
+    derived || !scored || !sums.has(cardId) ? null : (bandSums.get(cardId) ?? [0, 0, 0]);
   const ratesMemo = new Map<number, CardPlayRates>();
   const rates = (cardId: number): CardPlayRates => {
     let r = ratesMemo.get(cardId);
     if (!r) {
       const baseline = baselineFor(cardId);
-      r = servedCardRates(countsFor(cardId), baseline, settings.corpus, pooled, priorFor(cardId, baseline.rate));
+      r = {
+        ...servedCardRates(countsFor(cardId), baseline, settings.corpus, pooled, priorFor(cardId, baseline.rate)),
+        bandDecksWith: setBands(cardId),
+        globalBandDecksWith: training.bandsWith.get(cardId) ?? null,
+        releaseMonth: data.facts.get(cardId)?.releaseMonth ?? null,
+      };
       ratesMemo.set(cardId, r);
     }
     return r;
   };
 
   const useCommander = commanderShare(picked.effectiveDeckCount + pageEvidence(page, settings.corpus), settings.corpus) > 0;
-  // A derived pair's stored pool stops at pairPoolDepth eligible cards (T070): what a collection holds below that isn't seen.
-  const depth = isDerivedPair(ids.length, picked, settings.pairPoolDepth) ? settings.pairPoolDepth : undefined;
   const ordered = useCommander
     ? [...sums.keys()]
         .filter((id) => eligibleCandidate(data.cards.get(id), mask))
@@ -731,6 +677,12 @@ export function setModel(commanderIds: readonly number[], training: Training, se
       curveProfile: perDeck(curveTotals),
       landCount: picked.effectiveDeckCount > 0 ? landTotal / picked.effectiveDeckCount : null,
       basicLandCount: picked.effectiveDeckCount > 0 ? basicTotal / picked.effectiveDeckCount : null,
+      // As the request sums commander_stats.bracket_counts over the sources, and corpus_identity_stats over identities.
+      bandDeckCounts: sourcesBandCounts(
+        picked.sources,
+        (keyId) => training.aggregates.get(training.keyByIndex.get(keyId) ?? '')?.bands ?? null,
+      ),
+      globalBandDeckCounts: training.globalBandDecks,
       prior:
         profiles && profilePage
           ? { roles: profiles.roles, curve: profiles.curve, evidence: pageEvidence(profilePage.page, settings.corpus) }
@@ -748,7 +700,7 @@ export function setModel(commanderIds: readonly number[], training: Training, se
       const weights = new Map(
         deckIds.map((id) => {
           const r = rates(id);
-          return [id, { rate: r.commanderRate?.inclusion ?? r.baseline, keyDecks: keyCards?.get(id) ?? 0 }] as const;
+          return [id, { rate: r.commanderRate?.inclusion ?? r.baseline, keyDecks: decksWithOf(keyCards?.get(id) ?? 0) }] as const;
         }),
       );
       return { lifts, weights, neighbours: neighbours > 0 ? pairNeighbours(deckIds, lifts, neighbours, eligible) : [] };
@@ -786,12 +738,27 @@ export function trainingPairs(
   };
 }
 
-const contextFor = (deck: EvalDeck, cards: readonly number[], owned?: readonly number[]): RecContext => ({
+/**
+ * What a graded deck's player asks for: the bracket estimated from the cards the deck shows (our ruling, never a
+ * declared one; T114), and the month a card's age is taken against, the deck's own (the app's is the current month).
+ */
+export interface Asked {
+  bracket: Bracket;
+  month: string;
+}
+
+/** A held-out deck asks for the bracket of its visible cards, in the month it was last updated. */
+export const askedFor = (deck: EvalDeck, visible: readonly number[], data: Data, brackets: BracketData): Asked => ({
+  bracket: estimateDeck({ ...deck, cardIds: [...visible] }, data, brackets),
+  month: deck.month,
+});
+
+const contextFor = (deck: EvalDeck, cards: readonly number[], bracket: Bracket, owned?: readonly number[]): RecContext => ({
   deck: {
     commanders: deck.commanderIds as CardId[],
     cards: cards.map((cardId) => ({ cardId: cardId as CardId, quantity: 1, section: 'main' as const })),
   },
-  bracket: EVAL_BRACKET,
+  bracket,
   bracketSource: 'inferred',
   includeGameChangers: true,
   ownership: owned ? { kind: 'session', catalogEpoch: 'eval', ownedCardIds: owned as CardId[] } : null,
@@ -805,8 +772,9 @@ const rankedAdds = (
   model: SetModel,
   settings: Settings,
   data: Data,
+  asked: Asked,
   owned?: ReadonlySet<number>,
-): number[] => suggestedAdds(deck, visible, model, settings, data, owned).map((s) => s.card.id as number);
+): number[] => suggestedAdds(deck, visible, model, settings, data, asked, owned).map((s) => s.card.id as number);
 
 /** The adds for a deck as one list, best first, every category together. */
 export function suggestedAdds(
@@ -815,6 +783,7 @@ export function suggestedAdds(
   model: SetModel,
   settings: Settings,
   data: Data,
+  asked: Asked,
   owned?: ReadonlySet<number>,
 ): AddSuggestion[] {
   const taken = new Set([...deck.commanderIds, ...visible]);
@@ -832,7 +801,7 @@ export function suggestedAdds(
   const rates = new Map(scoredIds.map((id) => [id, model.rates(id)]));
   const roles = new Map([...scoredIds, ...visible].map((id) => [id, data.roles.get(id) ?? []]));
   const { groups } = rankAdds({
-    context: contextFor(deck, visible, owned ? [...owned] : undefined),
+    context: contextFor(deck, visible, asked.bracket, owned ? [...owned] : undefined),
     poolIds,
     cards,
     rates,
@@ -847,6 +816,7 @@ export function suggestedAdds(
     availability: owned ? availability({ owned: new Map([...owned].map((id) => [id, 1])), builtDecks: [] }, new Map()) : null,
     staples: data.staples,
     limitPerCategory: ALL_CATEGORIES,
+    month: asked.month,
   });
   return (
     groups
@@ -916,6 +886,7 @@ function gradeDeck(
   training: Training,
   settings: Settings,
   data: Data,
+  brackets: BracketData,
   addsOnly = false,
   clock: Clock = NO_CLOCK,
   /** The commander's training decks, for the neighbours section; null leaves it out. */
@@ -928,7 +899,8 @@ function gradeDeck(
   const hiddenSet = new Set(hidden);
   const visible = deck.cardIds.filter((id) => !hiddenSet.has(id));
 
-  const adds = clock.time('adds', () => rankedAdds(deck, visible, model, settings, data));
+  const asked = askedFor(deck, visible, data, brackets);
+  const adds = clock.time('adds', () => rankedAdds(deck, visible, model, settings, data, asked));
   const top = adds.slice(0, e.recallAt);
   const hits = top.filter((id) => hiddenSet.has(id));
   const isStaple = (id: number) => (training.baseline.get(id)?.rate ?? 0) >= e.stapleBaselineRate;
@@ -958,7 +930,7 @@ function gradeDeck(
         const cutCards = new Map(cutDeck.flatMap((id) => (data.cards.has(id) ? [[id, data.cards.get(id) as RankCard] as const] : [])));
         for (const id of deck.commanderIds) if (data.cards.has(id)) cutCards.set(id, data.cards.get(id) as RankCard);
         const cuts = rankCuts({
-          context: contextFor(deck, cutDeck),
+          context: contextFor(deck, cutDeck, asked.bracket),
           cards: cutCards,
           rates: new Map(cutDeck.map((id) => [id, model.rates(id)])),
           roles: new Map(cutDeck.map((id) => [id, data.roles.get(id) ?? []])),
@@ -981,7 +953,7 @@ function gradeDeck(
     ? 0
     : clock.time('collection', () => {
         const owned = new Set([...hidden, ...drawPopular(e.collectionExtraCards, OWN_SALT)]);
-        return recallAt(rankedAdds(deck, visible, model, settings, data, owned), hiddenSet, e.recallAt);
+        return recallAt(rankedAdds(deck, visible, model, settings, data, asked, owned), hiddenSet, e.recallAt);
       });
 
   return {
@@ -1024,6 +996,8 @@ function buildFor(
   settings: Settings,
   data: Data,
   brackets: BracketData,
+  /** The month cards' ages are taken against (a v2 learned ranker reads it). */
+  month: string,
 ): Built {
   const commanders = new Set(commanderIds);
   const poolIds = model.ordered.filter((id) => !commanders.has(id)).slice(0, ADD_POOL_SIZE);
@@ -1062,6 +1036,7 @@ function buildFor(
     affinity: affinity ? { lifts: affinity.lifts, weights: affinity.weights } : null,
     basics: data.basics,
     staples: data.staples,
+    month,
   });
   const nonbasic = built.groups.flatMap((g) => g.cards.map((c) => c.card.id as number));
   const basics = built.basics.reduce((n, b) => n + b.quantity, 0);
@@ -1185,7 +1160,9 @@ function repairDeck(deck: EvalDeck, model: SetModel, settings: Settings, data: D
   // The pool as the app reads it for Fix: the adds for the damaged deck and the basic lands of its colours to bring in,
   // and every card of the deck to take out, by cut score (a card with no reason to cut fits best).
   const ins: FixCard[] = [
-    ...suggestedAdds(deck, kept, model, settings, data).map((s) => fixCard(s.card.id, s.score.total)),
+    ...suggestedAdds(deck, kept, model, settings, data, { bracket: REPAIR_BRACKET, month: deck.month }).map((s) =>
+      fixCard(s.card.id, s.score.total),
+    ),
     ...[...data.basics.values()]
       .filter((b) => (model.mask === 0 ? b.colorIdentity === 0 : b.colorIdentity !== 0 && (b.colorIdentity & ~model.mask) === 0))
       .map((b) => fixCard(b.summary.id, 0)),
@@ -1195,8 +1172,7 @@ function repairDeck(deck: EvalDeck, model: SetModel, settings: Settings, data: D
   for (const id of [...deck.commanderIds, ...kept]) cutCards.set(id, data.cards.get(id) as RankCard);
   const cuts = rankCuts({
     context: {
-      ...contextFor(deck, kept),
-      bracket: REPAIR_BRACKET,
+      ...contextFor(deck, kept, REPAIR_BRACKET),
       deck: {
         commanders: deck.commanderIds as CardId[],
         cards: [
@@ -1285,6 +1261,8 @@ function run(
   const e = settings.eval;
   const clock = startClock();
   const heldByKey = groupBy(heldOut, (d) => d.key);
+  // Builds are asked for in the newest held-out month: the run's "now".
+  const latestMonth = heldOut.reduce((m, d) => (d.month > m ? d.month : m), '');
   // Commander by commander, each model dropped once its decks are graded and built: holding a model per commander at
   // once ran a 212k-deck corpus out of heap (T083). Every deck is still graded with its commander's model, so the
   // results don't change.
@@ -1306,7 +1284,7 @@ function run(
       ? clock.time('neighbours', () => neighbourIndex((trainingDecks.get(key) ?? []).map((d) => d.cardIds)))
       : null;
     for (const deck of decks) {
-      const result = gradeDeck(deck, model, training, settings, data, false, clock, neighbours);
+      const result = gradeDeck(deck, model, training, settings, data, brackets, false, clock, neighbours);
       if (!result) continue;
       decksGraded++;
       addHits += result.addHits;
@@ -1335,7 +1313,7 @@ function run(
           const bracket = estimateDeck(deck, data, brackets);
           let b = built.get(String(bracket));
           if (!b) {
-            b = buildFor(deck.commanderIds, bracket, model, settings, data, brackets);
+            b = buildFor(deck.commanderIds, bracket, model, settings, data, brackets, latestMonth);
             built.set(String(bracket), b);
           }
           if (!firstBuild.has(key)) firstBuild.set(key, b);
@@ -1384,7 +1362,7 @@ function run(
           const kept = sample(own, n, seededRandom(seedFor(e.seed, SIMULATE_SALT, `${key}:${n}`)));
           const aggregates = new Map(training.aggregates);
           if (kept.length === 0) aggregates.delete(key);
-          else aggregates.set(key, aggregate(kept, data).get(key) as KeyAggregate);
+          else aggregates.set(key, aggregate(kept, data, brackets).get(key) as EvalAggregate);
           const reduced = buildTraining(aggregates, data, training);
           if (training.pairs) {
             const keptPairs = pmiOf(keyPairs(kept, (id) => data.facts.get(id)?.releaseMonth ?? null, settings.pairs));
@@ -1394,7 +1372,7 @@ function run(
           const commanderIds = held[0]?.commanderIds ?? [];
           const model = setModel(commanderIds, reduced, settings, data);
           const recalls = graded.flatMap((deck) => {
-            const r = gradeDeck(deck, model, reduced, settings, data, true);
+            const r = gradeDeck(deck, model, reduced, settings, data, brackets, true);
             return r ? [r.addRecall] : [];
           });
           if (recalls.length > 0) simulated.get(n)?.push(mean(recalls));
@@ -1747,12 +1725,13 @@ export async function evalHoldout({
     const held = (d: EvalDeck) => (timeSplit ? d.month > (snapshot ?? '') : isHeldOut(d.id, e.seed, e.holdoutShare));
     const heldOut = data.decks.filter(held);
     const train = data.decks.filter((d) => !held(d));
-    const training = setup.time('training', () => buildTraining(aggregate(train, data), data));
+    // Brackets first: the training counts each deck in its bracket's band, as the precompute does.
+    const brackets = source.brackets ?? (await loadBracketData(sql as Sql));
+    const training = setup.time('training', () => buildTraining(aggregate(train, data, brackets), data));
     const trainingDecks = groupBy(train, (d) => d.key);
     training.pairs = setup.time('corpus pairs', () => trainingPairs(train, trainingDecks, data, baseSettings.pairs));
     console.log(`eval:holdout: ${data.decks.length} decks, ${train.length} training, ${heldOut.length} held out.`);
 
-    const brackets = source.brackets ?? (await loadBracketData(sql as Sql));
     const baseline = run(baseSettings, data, training, trainingDecks, heldOut, brackets);
     const order = [...baseline.commanders.keys()].sort();
     const summaries = [summarize("Today's settings", baseline, order, e, sections)];

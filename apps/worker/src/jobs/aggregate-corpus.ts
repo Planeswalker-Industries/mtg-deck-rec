@@ -1,14 +1,17 @@
-import {
-  corpusVersion,
-  EXCLUSIONS,
-  loadCatalog,
-  loadCorpusConfig,
-  loadCorpusDecks,
-  loadRoleCards,
-  uncountedSources,
-} from '../lib/corpus';
+import { corpusVersion, EXCLUSIONS, loadCatalog, loadCorpusConfig, loadCorpusDecks, loadRoleCards, uncountedSources } from '../lib/corpus';
+import { loadBracketData } from '../lib/bracket-data';
 import { connect, reserve } from '../lib/db';
-import { cardStatRows, globalStatRows, identityMonths, keyStatRows, mergeBaseline, mergeKeyStats, tallyDecks } from '../lib/key-stats';
+import {
+  cardStatRows,
+  globalCardCounts,
+  globalStatRows,
+  identityBands,
+  identityMonths,
+  keyStatRows,
+  mergeBaseline,
+  mergeKeyStats,
+  tallyDecks,
+} from '../lib/key-stats';
 import { finishRun, heartbeat, startRun, type SyncMetrics } from '../lib/sync-runs';
 import { precomputeScores } from './precompute-scores';
 
@@ -26,8 +29,8 @@ const CORPUS_URI = 'postgres:corpus.decks';
  *
  * corpus.decks is written by the collator (T054) from every deck source; until the collator runs, it is empty and this
  * job refuses to write. Decks are checked again by `resolveDeck` for what changed since collation. Basic lands are left
- * out of the stats. A card's play rates count only decks updated in or after its release month. Same failure model as
- * the other syncs: stage, sanity-check, merge in one transaction.
+ * out of the stats. A card's play rates count only decks updated in or after its release month. Every deck is counted in
+ * its bracket band (`tallyDecks`). Same failure model as the other syncs: stage, sanity-check, merge in one transaction.
  *
  * `force` re-runs an unchanged corpus and lets a much smaller corpus through the share check. It never lets an empty
  * corpus through: that would delete every stat.
@@ -58,22 +61,21 @@ export async function aggregateCorpus({ force = false }: { force?: boolean } = {
     const id = start.runId;
     runId = id;
 
-    const catalog = await loadCatalog(sql);
-    const rolesByCard = await loadRoleCards(sql);
+    const [catalog, rolesByCard, brackets] = await Promise.all([loadCatalog(sql), loadRoleCards(sql), loadBracketData(sql)]);
     // Every key is rebuilt, so every commander queued as dirty before this read is covered by it.
     const [queued] = await sql<{ seq: string | null }[]>`select max(seq)::text as seq from corpus.dirty_commanders`;
 
-    const tally = await tallyDecks(loadCorpusDecks(sql, { excludeSources }), catalog, config, rolesByCard, async (n) => {
+    const tally = await tallyDecks(loadCorpusDecks(sql, { excludeSources }), catalog, config, rolesByCard, brackets, async (n) => {
       decksRead = n;
       if (n % HEARTBEAT_EVERY === 0) await heartbeat(sql, id, n);
     });
     const { keys, excluded, eligibleDecks } = tally;
     decksRead = tally.decksRead;
 
-    const globalWith = new Map<number, number>();
-    for (const a of keys.values()) for (const [cardId, n] of a.cards) globalWith.set(cardId, (globalWith.get(cardId) ?? 0) + n);
+    const { decksWith, bandsWith } = globalCardCounts(keys);
     const monthsByIdentity = identityMonths(keys);
-    const globalRows = globalStatRows(globalWith, monthsByIdentity, catalog);
+    const bandsByIdentity = identityBands(keys);
+    const globalRows = globalStatRows(decksWith, monthsByIdentity, catalog, bandsWith);
     const baseline = new Map(globalRows.map((r) => [r.card_id, r.rate]));
 
     const keyRows = keyStatRows(keys);
@@ -107,7 +109,7 @@ export async function aggregateCorpus({ force = false }: { force?: boolean } = {
       await db`begin`;
       try {
         const merged = await mergeKeyStats(db, keyRows, cardRows, { everyKey: true });
-        await mergeBaseline(db, globalRows, monthsByIdentity);
+        await mergeBaseline(db, globalRows, monthsByIdentity, bandsByIdentity);
         // Every commander queued before the decks were read has just been rebuilt.
         if (queued?.seq) await db`delete from corpus.dirty_commanders where seq <= ${queued.seq}::bigint`;
         console.log(
@@ -125,7 +127,10 @@ export async function aggregateCorpus({ force = false }: { force?: boolean } = {
     await finishRun(sql, runId, 'succeeded', { rowsRead: decksRead, rowsChanged: cardRows.length, metrics });
     // The run is recorded; a failure from here on is the scores' own.
     runId = null;
-    const exclusions = EXCLUSIONS.filter((e) => excluded[e] > 0).map((e) => `${e} ${excluded[e]}`).join(', ') || 'none';
+    const exclusions =
+      EXCLUSIONS.filter((e) => excluded[e] > 0)
+        .map((e) => `${e} ${excluded[e]}`)
+        .join(', ') || 'none';
     console.log(
       `corpus_aggregate: ${eligibleDecks} of ${decksRead} decks counted (excluded: ${exclusions}); ` +
         `${keyRows.length} commander keys, ${cardRows.length} commander-card rows, baselines for ${globalRows.length} cards`,

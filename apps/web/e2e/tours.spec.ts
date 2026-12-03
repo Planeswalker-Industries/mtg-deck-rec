@@ -228,7 +228,7 @@ test("build start tour walks the form; tapping Build deck builds and ends it", a
   expect(await seen(page)).toContain("build-start");
   await expect(page.getByRole("region", { name: "Your built deck" })).toBeVisible({ timeout: BUILD_WAIT_MS });
 
-  // The built deck's own tour: the list, Buy, Save for Later, then Tune it, whose tap ends it.
+  // The built deck's own tour: the list, Buy, then Tune it, whose tap ends it.
   await expect(tour(page)).toContainText("Here's your new DECK", { timeout: PAGE_WAIT_MS });
   await expectRingOn(page, "build-result.list");
   await nextUntil(page, "fine tune this DECK");
@@ -320,11 +320,11 @@ test("deck start tour: tapping the tiles, Bracket and Analyze deck moves on", as
   await expect.poll(() => seen(page)).toContain("deck-start");
 });
 
-// The journey page's tours on the mock sample (under 100, so the round opens on Add): `journey` (the deck bar and the
+// The journey page's tours on the mock sample (under 100, so the round opens on Add): `journey` (the opening, the deck bar and the
 // steps), then `add` (role pills, the card, its chips, Skip and Add).
 const JOURNEY_TARGETS = ["journey.bar", "journey.step.add"] as const;
 const ADD_TARGETS = ["add.roles", "add.all", "add.card", "add.chips", "add.decide"] as const;
-const JOURNEY_FIRST = "Welcome to the DECK Journey!";
+const JOURNEY_FIRST = "Time to level this deck up!";
 
 async function openJourneyTour(page: Page) {
   await openDeckStartTour(page);
@@ -450,8 +450,8 @@ test.describe("cut tour by touch", () => {
 });
 
 // The Save Deck page's tour (`save-deck`): the round's Save opens the Deckbuilder with the name form up.
-const SAVE_DECK_FIRST = "This is your COMMANDER PANEL.";
-const SAVE_DECK_TARGETS = ["save-deck.bar", "save-deck.list", "save-deck.card", "save-deck.name", "save-deck.save"] as const;
+const SAVE_DECK_FIRST = "Great job on this DECK.";
+const SAVE_DECK_TARGETS = ["save-deck.name", "save-deck.save"] as const;
 
 async function openSaveDeckTour(page: Page) {
   await openJourneyTour(page);
@@ -469,17 +469,8 @@ test("save deck tour elements are on the page", async ({ page }) => {
   for (const target of SAVE_DECK_TARGETS) await expect(page.locator(`[data-tour="${target}"]`)).toBeVisible();
 });
 
-test("save deck tour: the card plate opens the full card, then name and Save", async ({ page }) => {
+test("save deck tour: name, then Save", async ({ page }) => {
   await openSaveDeckTour(page);
-  await nextUntil(page, "TAP a CARD PLATE");
-  await expectRingOn(page, "save-deck.card");
-  await page.locator('[data-tour="save-deck.card"]').click();
-  // The tour waits behind the enlarged card, and goes on once it closes.
-  const zoom = page.locator("[data-card-zoom]");
-  await expect(zoom).toBeVisible();
-  await zoom.click();
-  await expect(zoom).toBeHidden();
-  await expect(tour(page)).toContainText("Great job on this DECK.");
   await expectRingOn(page, "save-deck.name");
   await nextUntil(page, "TAP SAVE");
   await expectRingOn(page, "save-deck.save");
@@ -714,7 +705,7 @@ test.describe("swap tour by touch", () => {
 // Its first words follow the score's level; the mock deck's is urgent.
 const FINISH_FIRST = /YOU (DID|MADE) IT!/;
 // Changes, Buy and the shopping list depend on the round; these are on every Finish.
-const FINISH_TARGETS = ["finish.score.urgent", "finish.decklist", "finish.export", "finish.start-over", "finish.save"] as const;
+const FINISH_TARGETS = ["finish.score.urgent", "finish.export", "finish.start-over", "finish.save"] as const;
 
 /** On to Finish past Fix's and Swap's tours (on a phone no Deck stats' tour follows), to Finish's tour. */
 async function openFinishTour(page: Page) {

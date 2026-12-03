@@ -1,5 +1,6 @@
 import type { CorpusConfidence } from '../contract';
 import type { CorpusScoring } from './config';
+import { BRACKET_BANDS } from '../formats/commander/bracket';
 
 /**
  * Deck counts where a commander's evidence starts to count (minDecks) and gets full weight (fullDecks). Evidence is the
@@ -105,7 +106,8 @@ export interface PoolSettings {
   partnerPoolWeight: number;
 }
 
-const involves = (key: CorpusKey, ids: readonly number[]) => ids.includes(key.commander1) || (key.commander2 !== null && ids.includes(key.commander2));
+const involves = (key: CorpusKey, ids: readonly number[]) =>
+  ids.includes(key.commander1) || (key.commander2 !== null && ids.includes(key.commander2));
 
 /**
  * Which commander keys' decks describe a deck with these commanders. Their own key stands alone once it has minDecks.
@@ -205,4 +207,46 @@ export function neutralCorpusValue(knownValues: readonly number[], { neutralValu
   const sorted = [...knownValues].sort((a, b) => a - b);
   const mid = Math.floor(sorted.length / 2);
   return sorted.length % 2 === 1 ? (sorted[mid] ?? 0) : ((sorted[mid - 1] ?? 0) + (sorted[mid] ?? 0)) / 2;
+}
+
+/** Decks per bracket band, in `BRACKET_BANDS` order: [low, mid, high] (T114). */
+export type BracketBandCounts = [number, number, number];
+
+/** Band counts stored as jsonb, `{"low": n, "mid": n, "high": n}`; null while unfilled (`{}`) or malformed. */
+export function parseBracketCounts(value: unknown): BracketBandCounts | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const record = value as Readonly<Record<string, unknown>>;
+  const bands = BRACKET_BANDS.map((band) => record[band]);
+  return bands.every((n): n is number => typeof n === 'number') ? (bands as BracketBandCounts) : null;
+}
+
+/** Band counts stored as an array, [low, mid, high]; null while unfilled or the wrong length. */
+export function bracketBandArray(value: readonly number[] | null | undefined): BracketBandCounts | null {
+  return value && value.length === BRACKET_BANDS.length ? ([...value] as BracketBandCounts) : null;
+}
+
+/**
+ * Band counts summed over a corpus's source keys at their weights, as deck counts are; null when there are no sources
+ * or any source's counts are unfilled, so a part-filled total never reads as a lean one.
+ */
+export function sourcesBandCounts(
+  sources: readonly Pick<CorpusSource, 'id' | 'weight'>[],
+  bandsOf: (keyId: number) => BracketBandCounts | null,
+): BracketBandCounts | null {
+  if (sources.length === 0) return null;
+  let total: BracketBandCounts = [0, 0, 0];
+  for (const source of sources) {
+    const bands = bandsOf(source.id);
+    if (!bands) return null;
+    total = [total[0] + source.weight * bands[0], total[1] + source.weight * bands[1], total[2] + source.weight * bands[2]];
+  }
+  return total;
+}
+
+/** Band counts summed over parts (the colour identities' totals); null when there are none or any part is unfilled. */
+export function sumBracketBands(parts: readonly (BracketBandCounts | null)[]): BracketBandCounts | null {
+  return sourcesBandCounts(
+    parts.map((_, id) => ({ id, weight: 1 })),
+    (id) => parts[id] ?? null,
+  );
 }

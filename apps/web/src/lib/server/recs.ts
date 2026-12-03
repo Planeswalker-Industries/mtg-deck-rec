@@ -34,6 +34,7 @@ import {
   fixPool,
   mainDeckIds,
   modeOf,
+  monthOf,
   ownCopies,
   ownedFirst,
   ownedOnly,
@@ -397,6 +398,8 @@ export async function getAddSuggestions(
     affinity: served.affinity,
     staples: served.pool.staples,
     buyLines: lines,
+    // Cards' ages for the learned ranker v2: the server's clock, not the visitor's.
+    month: monthOf(new Date()),
     limitPerCategory,
   });
   return {
@@ -470,6 +473,7 @@ export async function getBuild(
     fill,
     staples: served.cards.staples,
     statTargets,
+    month: monthOf(new Date()),
   });
   return {
     mode: modeOf(context),

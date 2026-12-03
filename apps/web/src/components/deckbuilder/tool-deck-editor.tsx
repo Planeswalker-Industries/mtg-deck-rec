@@ -106,6 +106,6 @@ export function ToolDeckEditor({
   }, []);
 
   return (
-    <DeckBuilder builder={builder} analysis={analysis} swapContext={tool.context} showIssues={false} collection={collection} tour="save-deck" />
+    <DeckBuilder builder={builder} analysis={analysis} swapContext={tool.context} showIssues={false} collection={collection} />
   );
 }
