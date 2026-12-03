@@ -33,7 +33,14 @@ import { colourFix, manaLetters, shortColours, type ManaCard, type ManaEntry } f
 import { comboRef, type ComboFacts } from '../formats/commander/bracket';
 import { cardCategory, roleGap, roleShortfalls } from './add';
 import type { CorpusSettings, ScoringConfig } from './config';
-import { commanderCorpusScore, commanderShare, corpusComponent, neutralCorpusValue, type CommanderCardRate } from './corpus';
+import {
+  commanderCorpusScore,
+  commanderShare,
+  corpusComponent,
+  neutralCorpusValue,
+  type BracketBandCounts,
+  type CommanderCardRate,
+} from './corpus';
 import { deckAffinity, type DeckCardWeight, type PairLifts } from './affinity';
 import { bracketExclusions, comboResultWeight, cutBracketMarks, overBracket, resultWeigher, type DeckBracketFacts } from './combos';
 import { scoreCuts, type RoleTarget } from './cut';
@@ -80,6 +87,15 @@ export interface CardPlayRates {
   hasExternalPrior: boolean;
   /** Marked limited when too few decks, anywhere, could have run the card. */
   evidence: CorpusEvidence;
+  /**
+   * The commander's decks running the card per bracket band [low, mid, high], at their weights (T114); absent or null
+   * for a derived pair and before the precompute fills the bands.
+   */
+  bandDecksWith?: BracketBandCounts | null;
+  /** Corpus decks running the card per bracket band; absent or null before the precompute fills them. */
+  globalBandDecksWith?: BracketBandCounts | null;
+  /** The card's first-printing month ('YYYY-MM'), for its age; absent or null when unknown. */
+  releaseMonth?: string | null;
 }
 
 /** What ranking needs to know about the deck's commanders' corpus. */
@@ -98,6 +114,10 @@ export interface RankCorpus {
   landCount?: number | null;
   /** Basic lands per deck, the same way. */
   basicLandCount?: number | null;
+  /** The commanders' decks per bracket band [low, mid, high] at their weights (T114); absent or null while unfilled. */
+  bandDeckCounts?: BracketBandCounts | null;
+  /** Corpus decks per bracket band, every colour identity summed; absent or null while unfilled. */
+  globalBandDeckCounts?: BracketBandCounts | null;
 }
 
 /** What deck affinity needs for one deck (T064): the pairs touching its cards and its cards' weights. */

@@ -14,7 +14,7 @@ import {
   type Exclusion,
 } from './corpus';
 import { bandOf, BRACKET_BANDS, deckBracket } from '@mtg/core/commander';
-import { curveBucket } from '@mtg/core/scoring';
+import { curveBucket, type BracketBandCounts } from '@mtg/core/scoring';
 import { copyRows } from './serving';
 
 /**
@@ -24,7 +24,7 @@ import { copyRows } from './serving';
  */
 
 /** Decks per bracket band, in `BRACKET_BANDS` order: [low, mid, high]. */
-export type BandCounts = [number, number, number];
+export type BandCounts = BracketBandCounts;
 
 /**
  * A card's band counts packed into one number, so a key's card map holds a number per card as before (5M entries in a
@@ -54,12 +54,6 @@ export function addBands(total: BandCounts, bands: BandCounts): void {
 /** Band counts as commander_stats.bracket_counts and corpus_identity_stats.bracket_counts hold them; {} when unknown. */
 export const bracketCountsJson = (bands: readonly number[] | null): string =>
   JSON.stringify(bands ? Object.fromEntries(BRACKET_BANDS.map((band, i) => [band, bands[i] ?? 0])) : {});
-
-/** A stored bracket_counts back to [low, mid, high]; null when a band is missing (a row the precompute hasn't filled). */
-export function parseBracketCounts(value: Readonly<Record<string, unknown>> | null): BandCounts | null {
-  const bands = BRACKET_BANDS.map((band) => value?.[band]);
-  return bands.every((n): n is number => typeof n === 'number') ? (bands as BandCounts) : null;
-}
 
 export interface KeyAggregate {
   commanders: CatalogCard[];

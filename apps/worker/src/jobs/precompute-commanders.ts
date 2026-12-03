@@ -1,3 +1,4 @@
+import { parseBracketCounts } from '@mtg/core/scoring';
 import { IDENTITIES, loadCatalog, loadCorpusConfig, loadRoleCards, uncountedSources, type CorpusDeck } from '../lib/corpus';
 import { loadBracketData } from '../lib/bracket-data';
 import { reserve, type ReservedSql, type Sql } from '../lib/db';
@@ -8,7 +9,6 @@ import {
   keyStatRows,
   mergeBaseline,
   mergeKeyStats,
-  parseBracketCounts,
   tallyDecks,
   type BandCounts,
 } from '../lib/key-stats';

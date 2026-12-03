@@ -1,9 +1,13 @@
 import type { CommanderKeyRef, CorpusConfidence } from "@mtg/core/contract";
 import {
   pageEvidence,
+  parseBracketCounts,
   parseCorpusSettings,
   pickCorpusSources,
+  sourcesBandCounts,
   sourcesConfidence,
+  sumBracketBands,
+  type BracketBandCounts,
   type CardPlayRates,
   type CorpusKey,
   type CorpusSettings,
@@ -50,6 +54,10 @@ export interface CommanderCorpus {
   landCount: number | null;
   /** Basic lands per deck, the same way. */
   basicLandCount: number | null;
+  /** The source keys' decks per bracket band [low, mid, high] at their weights (T114); null while any is unfilled. */
+  bandDeckCounts: BracketBandCounts | null;
+  /** Corpus decks per bracket band over every colour identity; null while any identity is unfilled. */
+  globalBandDeckCounts: BracketBandCounts | null;
   confidence: CorpusConfidence;
 }
 
@@ -62,7 +70,9 @@ function parseNumberRecord(value: unknown): DeckMonths {
 }
 
 /** The deck counts and confidence a CommanderKeyRef reports for this corpus. */
-export function commanderKeyCounts(corpus: CommanderCorpus | null): Pick<CommanderKeyRef, "deckCount" | "borrowedDeckCount" | "confidence"> {
+export function commanderKeyCounts(
+  corpus: CommanderCorpus | null,
+): Pick<CommanderKeyRef, "deckCount" | "borrowedDeckCount" | "confidence"> {
   if (!corpus) return { deckCount: 0, confidence: "none" };
   return {
     deckCount: corpus.ownDeckCount,
@@ -90,13 +100,27 @@ export function loadCorpusConfig(db: PublicClient): Promise<CorpusConfig> {
   });
 }
 
-/** Decks per month for each colour identity (corpus_identity_stats), for cards no deck runs. Cached like the settings. */
-export function loadIdentityMonths(db: PublicClient): Promise<Map<number, DeckMonths>> {
-  return cachedConfig("corpus-identity-months", async () => {
-    const { data, error } = await db.from("corpus_identity_stats").select("color_identity, deck_months");
+/** Each colour identity's corpus decks (corpus_identity_stats): per month, and per bracket band summed over them all. */
+interface IdentityStats {
+  months: Map<number, DeckMonths>;
+  globalBands: BracketBandCounts | null;
+}
+
+/** corpus_identity_stats in one read, cached like the settings; the months and band readers below share it. */
+function loadIdentityStats(db: PublicClient): Promise<IdentityStats> {
+  return cachedConfig("corpus-identity-stats", async () => {
+    const { data, error } = await db.from("corpus_identity_stats").select("color_identity, deck_months, bracket_counts");
     if (error) throw new Error(`Loading corpus deck counts failed: ${error.message}`);
-    return new Map(data.map((r) => [r.color_identity, parseNumberRecord(r.deck_months)]));
+    return {
+      months: new Map(data.map((r) => [r.color_identity, parseNumberRecord(r.deck_months)])),
+      globalBands: data.length > 0 ? sumBracketBands(data.map((r) => parseBracketCounts(r.bracket_counts))) : null,
+    };
   });
+}
+
+/** Decks per month for each colour identity, for cards no deck runs. */
+export async function loadIdentityMonths(db: PublicClient): Promise<Map<number, DeckMonths>> {
+  return (await loadIdentityStats(db)).months;
 }
 
 /** A commander key involving the deck's commanders, with its stats (none once its decks are gone). */
@@ -113,6 +137,7 @@ export interface CommanderKeyRow {
     curve_profile: unknown;
     land_count: number | null;
     basic_land_count: number | null;
+    bracket_counts: unknown;
   } | null;
 }
 
@@ -125,7 +150,9 @@ async function readCommanderKeys(db: PublicClient, ids: readonly number[]): Prom
   const idList = ids.join(",");
   const { data, error } = await db
     .from("commander_keys")
-    .select("id, slug, commander_1, commander_2, color_identity, commander_stats(deck_count, deck_months, role_profile, curve_profile, land_count, basic_land_count)")
+    .select(
+      "id, slug, commander_1, commander_2, color_identity, commander_stats(deck_count, deck_months, role_profile, curve_profile, land_count, basic_land_count, bracket_counts)",
+    )
     .or(`commander_1.in.(${idList}),commander_2.in.(${idList})`)
     .order("id");
   if (error) throw new Error(`Loading commander keys failed: ${error.message}`);
@@ -136,7 +163,12 @@ async function readCommanderKeys(db: PublicClient, ids: readonly number[]): Prom
  * The corpus decks that describe these commanders, from their keys: their own key, borrowing from other pairings when
  * it has too few (pickCorpusSources). Pure, so both read paths and the tests build it the same way.
  */
-export function commanderCorpusFrom(commanderIds: readonly number[], keys: readonly CommanderKeyRow[], config: CorpusConfig): CommanderCorpus {
+export function commanderCorpusFrom(
+  commanderIds: readonly number[],
+  keys: readonly CommanderKeyRow[],
+  config: CorpusConfig,
+  globalBandDeckCounts: BracketBandCounts | null = null,
+): CommanderCorpus {
   const ids = [...new Set(commanderIds)].sort((a, b) => a - b);
   const { settings, available } = config;
   const exactKey = keys.some((k) => k.commander_1 === ids[0] && k.commander_2 === (ids[1] ?? null));
@@ -156,21 +188,21 @@ export function commanderCorpusFrom(commanderIds: readonly number[], keys: reado
     prior: null,
     landCount: null,
     basicLandCount: null,
+    bandDeckCounts: null,
+    globalBandDeckCounts,
     confidence: "none",
   };
   if (!available || keys.length === 0) return none;
 
   const statsByKey = new Map(keys.map((k) => [k.id, k.commander_stats]));
-  const corpusKeys = keys.map(
-    (k): CorpusKey => ({
-      id: k.id,
-      commander1: k.commander_1,
-      commander2: k.commander_2,
-      identity: k.color_identity,
-      deckCount: k.commander_stats?.deck_count ?? 0,
-      deckMonths: parseNumberRecord(k.commander_stats?.deck_months),
-    }),
-  );
+  const corpusKeys = keys.map((k): CorpusKey => ({
+    id: k.id,
+    commander1: k.commander_1,
+    commander2: k.commander_2,
+    identity: k.color_identity,
+    deckCount: k.commander_stats?.deck_count ?? 0,
+    deckMonths: parseNumberRecord(k.commander_stats?.deck_months),
+  }));
   const picked = pickCorpusSources(ids, corpusKeys, settings);
   if (picked.sources.length === 0) return none;
 
@@ -206,6 +238,8 @@ export function commanderCorpusFrom(commanderIds: readonly number[], keys: reado
     prior: null,
     landCount: average((s) => s.land_count),
     basicLandCount: average((s) => s.basic_land_count),
+    bandDeckCounts: sourcesBandCounts(picked.sources, (keyId) => parseBracketCounts(statsByKey.get(keyId)?.bracket_counts)),
+    globalBandDeckCounts,
     confidence: sourcesConfidence(picked, settings),
   };
 }
@@ -229,7 +263,11 @@ export function sourcesProfile(
 }
 
 /** EDHREC's profiles for exactly these commanders (`serving_commander_profile`), with the decks they rest on. */
-async function readCommanderProfile(db: PublicClient, ids: readonly number[], settings: Promise<CorpusConfig>): Promise<ProfilePrior | null> {
+async function readCommanderProfile(
+  db: PublicClient,
+  ids: readonly number[],
+  settings: Promise<CorpusConfig>,
+): Promise<ProfilePrior | null> {
   if (ids.length === 0 || ids.length > MAX_COMMANDERS) return null;
   const { data, error } = await db.rpc("serving_commander_profile", { p_commander_ids: [...ids] });
   if (error) throw new Error(`Loading the commander's profile failed: ${error.message}`);
@@ -246,6 +284,11 @@ async function readCommanderProfile(db: PublicClient, ids: readonly number[], se
 export async function loadCommanderCorpus(db: PublicClient, commanderIds: readonly number[]): Promise<CommanderCorpus> {
   const ids = [...new Set(commanderIds)].sort((a, b) => a - b);
   const config = loadCorpusConfig(db);
-  const [settings, keys, prior] = await Promise.all([config, readCommanderKeys(db, ids), readCommanderProfile(db, ids, config)]);
-  return { ...commanderCorpusFrom(ids, keys, settings), prior };
+  const [settings, keys, prior, identity] = await Promise.all([
+    config,
+    readCommanderKeys(db, ids),
+    readCommanderProfile(db, ids, config),
+    loadIdentityStats(db),
+  ]);
+  return { ...commanderCorpusFrom(ids, keys, settings, identity.globalBands), prior };
 }
