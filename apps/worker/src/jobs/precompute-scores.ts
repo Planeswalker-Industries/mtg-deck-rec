@@ -19,6 +19,7 @@ import {
   type CorpusSettings,
   type SourceDeckTotals,
 } from '@mtg/core/scoring';
+import { BRACKET_BANDS } from '@mtg/core/commander';
 import { loadRoleCards } from '../lib/corpus';
 import { connect, reserve, type ReservedSql, type Sql } from '../lib/db';
 import {
@@ -37,6 +38,7 @@ import {
   loadPoolCards,
   loadScoringConfig,
   loadServingSettings,
+  NO_BAND_COUNT,
   type KeyRow,
   type KeyRows,
   type PageRows,
@@ -61,13 +63,34 @@ interface CommanderSet {
   commander2: number;
 }
 
-type ScoreRow = [number, number, number, number, number, number, number | null, number | null, number | null, number | null];
+/** The last field is band_decks_with as a Postgres array literal, or null while a source's row has no bands. */
+type ScoreRow = [number, number, number, number, number, number, number | null, number | null, number | null, number | null, string | null];
 
 const SCORE_COLUMNS = [
-  'commander_1', 'commander_2', 'card_id', 'decks_with', 'commander_decks', 'pool_score', 'corpus_value', 'weight_scale', 'prior_rate', 'prior_decks',
+  'commander_1',
+  'commander_2',
+  'card_id',
+  'decks_with',
+  'commander_decks',
+  'pool_score',
+  'corpus_value',
+  'weight_scale',
+  'prior_rate',
+  'prior_decks',
+  'band_decks_with',
 ];
+/** A card no source deck ran: no deck of any band. */
+const NO_BAND_DECKS = `{${BRACKET_BANDS.map(() => 0).join(',')}}`;
 const SET_COLUMNS = [
-  'commander_1', 'commander_2', 'use_commander', 'has_sources', 'derived', 'edhrec_floor', 'edhrec_decks', 'edhrec_role_profile', 'edhrec_curve_profile',
+  'commander_1',
+  'commander_2',
+  'use_commander',
+  'has_sources',
+  'derived',
+  'edhrec_floor',
+  'edhrec_decks',
+  'edhrec_role_profile',
+  'edhrec_curve_profile',
 ];
 const POOL_COLUMNS = ['commander_1', 'commander_2', 'card_id', 'pool_score'];
 const PRIOR_COLUMNS = ['commander_1', 'commander_2', 'card_id', 'prior_rate', 'prior_decks'];
@@ -184,6 +207,8 @@ function* scoreRows(set: CommanderSet, picked: CorpusSources, inputs: Inputs): G
   const pooled = picked.borrowedDeckCount > 0;
 
   const sums = new Map<number, RowSums>();
+  // Band counts summed at the sources' weights, like decks_with; null once any source's row for the card has none.
+  const bandSums = new Map<number, number[] | null>();
   for (const source of picked.sources) {
     const rows = inputs.rowsByKey.get(source.id);
     if (!rows) continue;
@@ -197,6 +222,16 @@ function* scoreRows(set: CommanderSet, picked: CorpusSources, inputs: Inputs): G
       // keyRowSums, inlined: a million and a half rows per full run.
       sum.decksWith += source.weight * (rows.decksWith[i] ?? 0);
       sum.tooEarly += source.weight * (source.deckCount - (eligibleAt(rows, i) ?? source.deckCount));
+      const at = i * BRACKET_BANDS.length;
+      const bandSum = bandSums.get(cardId);
+      if (rows.bands[at] === NO_BAND_COUNT) bandSums.set(cardId, null);
+      else if (bandSum === undefined)
+        bandSums.set(
+          cardId,
+          BRACKET_BANDS.map((_, b) => source.weight * (rows.bands[at + b] ?? 0)),
+        );
+      else if (bandSum !== null)
+        for (let b = 0; b < bandSum.length; b++) bandSum[b] = (bandSum[b] ?? 0) + source.weight * (rows.bands[at + b] ?? 0);
     }
   }
 
@@ -236,9 +271,14 @@ function* scoreRows(set: CommanderSet, picked: CorpusSources, inputs: Inputs): G
       score?.weightScale ?? null,
       listing ? Math.fround(listing.rate) : null,
       listing ? listing.potentialDecks : null,
+      bandsLiteral(bandSums.get(cardId)),
     ];
   }
 }
+
+/** A card's summed band counts as a Postgres array literal for COPY: absent means no source deck ran it. */
+const bandsLiteral = (bands: readonly number[] | null | undefined): string | null =>
+  bands === undefined ? NO_BAND_DECKS : bands === null ? null : `{${bands.join(',')}}`;
 
 type PoolRow = [number, number, number, number];
 type PriorRow = [number, number, number, number, number];
@@ -288,21 +328,31 @@ async function mergeChunk(
     const p = pickSet(set, inputs);
     return { set, picked: p, derived: isDerived(set, p, inputs) };
   });
-  await copyRows(db, 'stg_sets', SET_COLUMNS, picked.map(({ set, picked: p }) => setFlags(set, p, inputs)));
+  await copyRows(
+    db,
+    'stg_sets',
+    SET_COLUMNS,
+    picked.map(({ set, picked: p }) => setFlags(set, p, inputs)),
+  );
   // A derived pair stages its pool and listings instead of score rows (T070).
   const pool: PoolRow[] = [];
   const priors: PriorRow[] = [];
-  const staged = await copyRows(db, 'stg_scores', SCORE_COLUMNS, (function* () {
-    for (const { set, picked: p, derived } of picked) {
-      if (!derived) {
-        yield* scoreRows(set, p, inputs);
-        continue;
+  const staged = await copyRows(
+    db,
+    'stg_scores',
+    SCORE_COLUMNS,
+    (function* () {
+      for (const { set, picked: p, derived } of picked) {
+        if (!derived) {
+          yield* scoreRows(set, p, inputs);
+          continue;
+        }
+        const rows = derivedRows(set, p, inputs);
+        pool.push(...rows.pool);
+        priors.push(...rows.priors);
       }
-      const rows = derivedRows(set, p, inputs);
-      pool.push(...rows.pool);
-      priors.push(...rows.priors);
-    }
-  })());
+    })(),
+  );
   await copyRows(db, 'stg_pool', POOL_COLUMNS, pool);
   await copyRows(db, 'stg_priors', PRIOR_COLUMNS, priors);
   await db`begin`;
@@ -349,7 +399,8 @@ async function mergeChunk(
           corpus_value = n.corpus_value,
           weight_scale = n.weight_scale,
           prior_rate = n.prior_rate,
-          prior_decks = n.prior_decks
+          prior_decks = n.prior_decks,
+          band_decks_with = n.band_decks_with
         from stg_scores n
         where s.commander_1 = n.commander_1 and s.commander_2 = n.commander_2 and s.card_id = n.card_id
           and ((s.prior_rate, s.prior_decks) is distinct from (n.prior_rate, n.prior_decks)
@@ -359,7 +410,12 @@ async function mergeChunk(
             or (s.corpus_value is null) <> (n.corpus_value is null)
             or abs(s.corpus_value - n.corpus_value) >= ${SCORE_TOLERANCE}
             or (s.weight_scale is null) <> (n.weight_scale is null)
-            or abs(s.weight_scale - n.weight_scale) >= ${SCORE_TOLERANCE})
+            or abs(s.weight_scale - n.weight_scale) >= ${SCORE_TOLERANCE}
+            -- Both sides are real[], so an unchanged sum rounds the same way; null on both sides compares as no change.
+            or (s.band_decks_with is null) <> (n.band_decks_with is null)
+            or abs(s.band_decks_with[1] - n.band_decks_with[1]) > ${COUNT_TOLERANCE}
+            or abs(s.band_decks_with[2] - n.band_decks_with[2]) > ${COUNT_TOLERANCE}
+            or abs(s.band_decks_with[3] - n.band_decks_with[3]) > ${COUNT_TOLERANCE})
         returning 1
       )
       select count(*)::int as n from changed
@@ -367,8 +423,10 @@ async function mergeChunk(
     const [inserted] = await db<{ n: number }[]>`
       with added as (
         insert into public.commander_card_scores
-          (commander_1, commander_2, card_id, decks_with, commander_decks, pool_score, corpus_value, weight_scale, prior_rate, prior_decks)
-        select commander_1, commander_2, card_id, decks_with, commander_decks, pool_score, corpus_value, weight_scale, prior_rate, prior_decks
+          (commander_1, commander_2, card_id, decks_with, commander_decks, pool_score, corpus_value, weight_scale, prior_rate, prior_decks,
+           band_decks_with)
+        select commander_1, commander_2, card_id, decks_with, commander_decks, pool_score, corpus_value, weight_scale, prior_rate, prior_decks,
+               band_decks_with
         from stg_scores
         on conflict (commander_1, commander_2, card_id) do nothing
         returning 1
@@ -476,24 +534,34 @@ async function mergePartnerTotals(
   await db`create temp table if not exists stg_totals (commander_id integer not null, card_id integer not null, decks_with integer not null, too_early integer not null)`;
   await db`create temp table if not exists stg_commanders (commander_id integer primary key)`;
   await db`truncate stg_totals, stg_commanders`;
-  await copyRows(db, 'stg_commanders', ['commander_id'], commanders.map((id) => [id]));
-  const staged = await copyRows(db, 'stg_totals', ['commander_id', 'card_id', 'decks_with', 'too_early'], (function* () {
-    for (const commander of commanders) {
-      const totals = new Map<number, RowSums>();
-      for (const key of inputs.keysByCommander.get(commander) ?? []) {
-        const rows = inputs.rowsByKey.get(key.id);
-        if (!rows) continue;
-        for (let i = 0; i < rows.cardIds.length; i++) {
-          const cardId = rows.cardIds[i] ?? 0;
-          const t = totals.get(cardId) ?? { decksWith: 0, tooEarly: 0 };
-          t.decksWith += rows.decksWith[i] ?? 0;
-          t.tooEarly += key.deckCount - (eligibleAt(rows, i) ?? key.deckCount);
-          totals.set(cardId, t);
+  await copyRows(
+    db,
+    'stg_commanders',
+    ['commander_id'],
+    commanders.map((id) => [id]),
+  );
+  const staged = await copyRows(
+    db,
+    'stg_totals',
+    ['commander_id', 'card_id', 'decks_with', 'too_early'],
+    (function* () {
+      for (const commander of commanders) {
+        const totals = new Map<number, RowSums>();
+        for (const key of inputs.keysByCommander.get(commander) ?? []) {
+          const rows = inputs.rowsByKey.get(key.id);
+          if (!rows) continue;
+          for (let i = 0; i < rows.cardIds.length; i++) {
+            const cardId = rows.cardIds[i] ?? 0;
+            const t = totals.get(cardId) ?? { decksWith: 0, tooEarly: 0 };
+            t.decksWith += rows.decksWith[i] ?? 0;
+            t.tooEarly += key.deckCount - (eligibleAt(rows, i) ?? key.deckCount);
+            totals.set(cardId, t);
+          }
         }
+        for (const [cardId, t] of totals) yield [commander, cardId, t.decksWith, t.tooEarly];
       }
-      for (const [cardId, t] of totals) yield [commander, cardId, t.decksWith, t.tooEarly];
-    }
-  })());
+    })(),
+  );
   await db`begin`;
   try {
     const [removed] = await db<{ n: number }[]>`
@@ -554,7 +622,12 @@ export async function precomputeScores({
   let runId: number | null = null;
   try {
     const [version] = await sql<{ at: Date | null }[]>`select max(computed_at) as at from public.commander_stats`;
-    const start = await startRun(sql, 'precompute_scores', { uri: SCORES_URI, updatedAt: (version?.at ?? new Date(0)).toISOString() }, true);
+    const start = await startRun(
+      sql,
+      'precompute_scores',
+      { uri: SCORES_URI, updatedAt: (version?.at ?? new Date(0)).toISOString() },
+      true,
+    );
     if (start.kind === 'skipped') return { status: 'succeeded', rows: 0 };
     runId = start.runId;
 
@@ -570,7 +643,8 @@ export async function precomputeScores({
       loadPoolCards(sql),
     ]);
     // EDHREC's role and curve profiles for every page that counts (T062).
-    const [rolesByCard, shapes] = settings.edhrecPriorCap > 0 ? await Promise.all([loadRoleCards(sql), loadCardShapes(sql)]) : [new Map(), new Map()];
+    const [rolesByCard, shapes] =
+      settings.edhrecPriorCap > 0 ? await Promise.all([loadRoleCards(sql), loadCardShapes(sql)]) : [new Map(), new Map()];
     // The prior off (cap 0) means no page counts: the scores are our decks' alone, as before T061.
     const pages = settings.edhrecPriorCap > 0 ? allPages : new Map<string, PageRows>();
     const keysByCommander = new Map<number, KeyRow[]>();
@@ -584,7 +658,13 @@ export async function precomputeScores({
     // Only the keys these commanders' sets can draw on, when the run is for a few commanders.
     const neededKeys = full
       ? undefined
-      : [...new Set([...sets.flatMap((s) => [s.commander1, s.commander2]), ...partners].flatMap((id) => (keysByCommander.get(id) ?? []).map((k) => k.id)))];
+      : [
+          ...new Set(
+            [...sets.flatMap((s) => [s.commander1, s.commander2]), ...partners].flatMap((id) =>
+              (keysByCommander.get(id) ?? []).map((k) => k.id),
+            ),
+          ),
+        ];
     const rowsByKey = await loadKeyRows(sql, neededKeys);
     const scoring = scoringConfig.corpus;
     const profiles = new Map(
@@ -594,7 +674,17 @@ export async function precomputeScores({
       }),
     );
     const inputs: Inputs = {
-      settings, pairPoolDepth, poolCards, pages, profiles, scoring, keysByCommander, rowsByKey, baselines, facts, identityMonths,
+      settings,
+      pairPoolDepth,
+      poolCards,
+      pages,
+      profiles,
+      scoring,
+      keysByCommander,
+      rowsByKey,
+      baselines,
+      facts,
+      identityMonths,
     };
 
     const rows = sets.reduce((sum, s) => sum + setSize(s, inputs), 0);
@@ -625,7 +715,7 @@ export async function precomputeScores({
         create temp table if not exists stg_scores (
           commander_1 integer not null, commander_2 integer not null, card_id integer not null,
           decks_with double precision not null, commander_decks double precision not null, pool_score double precision not null,
-          corpus_value real, weight_scale real, prior_rate real, prior_decks integer
+          corpus_value real, weight_scale real, prior_rate real, prior_decks integer, band_decks_with real[]
         )
       `;
       await db`
@@ -663,7 +753,12 @@ export async function precomputeScores({
       if (full) {
         // Commanders with no decks left anywhere have no set any more: their rows go.
         await db`truncate stg_sets`;
-        await copyRows(db, 'stg_sets', ['commander_1', 'commander_2'], sets.map((s) => [s.commander1, s.commander2]));
+        await copyRows(
+          db,
+          'stg_sets',
+          ['commander_1', 'commander_2'],
+          sets.map((s) => [s.commander1, s.commander2]),
+        );
         const [gone] = await db<{ n: number }[]>`
           with gone as (
             delete from public.commander_card_scores s
@@ -730,7 +825,6 @@ export async function precomputeScores({
     if (!given) await sql.end({ timeout: 5 });
   }
 }
-
 
 /**
  * Whether app_config.corpus or the corpus score's shape (app_config.scoring.corpus) changed since the last full scores
