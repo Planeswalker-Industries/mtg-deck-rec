@@ -13,6 +13,7 @@ export interface WorkerSchedule {
   collateEveryMinutes: number;
   baselineHourUtc: number;
   edhrecEveryDays: number;
+  topdeckEveryDays: number;
   globalPairsEveryDays: number;
   retryHours: number;
   /** After a failed crawl run, wait this long before starting another with what is left of the day. */
@@ -29,6 +30,8 @@ export const DEFAULT_WORKER_SCHEDULE: WorkerSchedule = {
   collateEveryMinutes: 30,
   baselineHourUtc: 4,
   edhrecEveryDays: 7,
+  // Weekly (owner, 2026-12-02): each run re-reads TopDeck's last `resyncDays`, and Run now covers an urgent event.
+  topdeckEveryDays: 7,
   globalPairsEveryDays: 7,
   retryHours: 6,
   crawlResumeMinutes: DEFAULT_CRAWL_RESUME_MINUTES,
@@ -36,12 +39,12 @@ export const DEFAULT_WORKER_SCHEDULE: WorkerSchedule = {
 };
 
 /** The worker's own duties an admin can ask for; a crawl source's run is `crawl:<source>` (crawlDuty). */
-export const WORKER_DUTIES = ['collate', 'baseline', 'scores', 'global_pairs', 'edhrec'] as const;
+export const WORKER_DUTIES = ['collate', 'baseline', 'scores', 'global_pairs', 'edhrec', 'topdeck'] as const;
 export type WorkerDuty = (typeof WORKER_DUTIES)[number];
 
 const CRAWL_DUTY_PREFIX = 'crawl:';
 /** Matching worker_requests.duty's check. */
-export const WORKER_REQUEST_DUTY = /^(collate|baseline|scores|global_pairs|edhrec|crawl:[a-z]+)$/;
+export const WORKER_REQUEST_DUTY = /^(collate|baseline|scores|global_pairs|edhrec|topdeck|crawl:[a-z]+)$/;
 
 export const crawlDuty = (source: string): string => `${CRAWL_DUTY_PREFIX}${source}`;
 
@@ -63,6 +66,8 @@ export interface WorkerScheduleFacts {
   /** By sync job: the newest run's start and the newest successful run's start. */
   jobs: Partial<Record<string, { lastStartedAt: string | null; lastSucceededAt: string | null }>>;
   crawls: Partial<Record<string, { disabled: boolean; lastStartedAt: string | null }>>;
+  /** TopDeck is switched off while `app_config.topdeck.disabledReason` is set; absent reads as on. */
+  topdeck?: { disabled: boolean };
 }
 
 const MS_PER_HOUR = 3_600_000;
@@ -85,7 +90,7 @@ export function nextDailyRun(hourUtc: number, lastStartedAt: string | null, now:
 }
 
 /**
- * A duty every few days (EDHREC, the corpus's card pairs): due once none succeeded within `everyDays` and none started
+ * A duty every few days (EDHREC, TopDeck, the corpus's card pairs): due once none succeeded within `everyDays` and none started
  * within `retryHours`, so a failed run is tried again after the retry window.
  */
 export function nextIntervalRun(
@@ -136,6 +141,15 @@ export function nextWorkerRuns(
         job('edhrec_pages').lastStartedAt,
         now,
       ),
+      topdeck: facts.topdeck?.disabled
+        ? { kind: 'off' }
+        : nextIntervalRun(
+            schedule.topdeckEveryDays,
+            schedule.retryHours,
+            job('topdeck_entries').lastSucceededAt,
+            job('topdeck_entries').lastStartedAt,
+            now,
+          ),
     },
     crawls,
   };

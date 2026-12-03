@@ -6,7 +6,13 @@ import {
   type CrawlDay,
   type CrawlRunState,
 } from '@mtg/core/crawl';
-import { crawlDutySource, DEFAULT_WORKER_SCHEDULE, WORKER_DUTIES, type WorkerDuty, type WorkerSchedule as Schedule } from '@mtg/core/worker';
+import {
+  crawlDutySource,
+  DEFAULT_WORKER_SCHEDULE,
+  WORKER_DUTIES,
+  type WorkerDuty,
+  type WorkerSchedule as Schedule,
+} from '@mtg/core/worker';
 import { connect, type Sql } from '../lib/db';
 import { abandonOpenRuns } from '../lib/sync-runs';
 import { collate } from './collate';
@@ -17,6 +23,7 @@ import { precomputeScores, scoreSettingsChanged } from './precompute-scores';
 import { precomputeSubstitutes } from './precompute-substitutes';
 import { precomputeCombos, precomputeRoles } from './precompute-tables';
 import { syncEdhrec } from './sync-edhrec';
+import { syncTopdeck } from './sync-topdeck';
 
 const MS_PER_SECOND = 1000;
 const SECONDS_PER_MINUTE = 60;
@@ -51,6 +58,8 @@ const STUCK_AFTER_MS = 30 * MS_PER_MINUTE;
  * keep it alive. Added to SHUTDOWN_DEADLINE_MS it stays inside Docker's 60 s stop grace period.
  */
 const CLOSE_RUNS_TIMEOUT_MS = 10_000;
+/** The worker's environment variable holding the owner's TopDeck key (as sync:topdeck reads it). */
+const TOPDECK_KEY_ENV = 'TOPDECK_API_KEY';
 
 /** The duty the loop is waiting on, and since when; null between duties. */
 let inHand: { name: string; since: number } | null = null;
@@ -196,6 +205,26 @@ async function edhrecDue(sql: Sql, schedule: Schedule): Promise<boolean> {
   return row?.due ?? false;
 }
 
+/**
+ * Whether TopDeck is due a sync: it isn't switched off (`app_config.topdeck.disabledReason`, which a block sets and a
+ * person clears), none succeeded within `topdeckEveryDays`, and none started within `retryHours`. A switched-off sync
+ * records no run, so without the first check it would be due on every pass.
+ */
+async function topdeckDue(sql: Sql, schedule: Schedule): Promise<boolean> {
+  const [row] = await sql<{ due: boolean }[]>`
+    select coalesce((select nullif(value ->> 'disabledReason', '') is null from public.app_config where key = 'topdeck'), false)
+       and not exists (
+             select 1 from public.sync_runs
+             where job = 'topdeck_entries' and status = 'succeeded' and started_at > now() - make_interval(days => ${schedule.topdeckEveryDays})
+           )
+       and not exists (
+             select 1 from public.sync_runs
+             where job = 'topdeck_entries' and started_at > now() - make_interval(hours => ${schedule.retryHours})
+           ) as due
+  `;
+  return row?.due ?? false;
+}
+
 /** Whether the corpus's card pairs are due: none succeeded within `globalPairsEveryDays`, none started within `retryHours`. */
 async function globalPairsDue(sql: Sql, schedule: Schedule): Promise<boolean> {
   const [row] = await sql<{ due: boolean }[]>`
@@ -266,11 +295,13 @@ async function due(name: string, check: () => Promise<boolean>): Promise<boolean
  * - every score again whenever app_config.corpus changes;
  * - the card pairs (T064) of keys whose stats moved, after each collation, and the corpus's every `globalPairsEveryDays`;
  * - an EDHREC fetch every `edhrecEveryDays`, in the background, since it takes hours and lookups must not wait on it;
- *   the corpus's card pairs run in the background too, since the count holds the loop for minutes.
+ *   the corpus's card pairs run in the background too, since the count holds the loop for minutes;
+ * - a TopDeck sync every `topdeckEveryDays` (T113), in the background like EDHREC (paced by app_config.topdeck), skipped
+ *   while the worker has no TopDeck key. Its decks reach the corpus at the next collation.
  *
  * When something last ran is read from sync_runs and crawl.runs, so a restart neither repeats nor skips work. A stop
- * signal ends the loop after the duty in hand; an EDHREC fetch stopped halfway keeps the pages it wrote and is retried
- * after `retryHours`. A duty in hand past STUCK_AFTER_MS ends the process the same way, so Docker restarts it.
+ * signal ends the loop after the duty in hand; an EDHREC fetch or TopDeck sync stopped halfway keeps what it wrote and is
+ * retried after `retryHours`. A duty in hand past STUCK_AFTER_MS ends the process the same way, so Docker restarts it.
  */
 export async function serve({ once = false }: { once?: boolean } = {}): Promise<void> {
   const sql = connect();
@@ -301,6 +332,8 @@ export async function serve({ once = false }: { once?: boolean } = {}): Promise<
     void checkIn(sql).catch(() => {});
   }, HEARTBEAT_MS);
   let edhrec: Promise<void> | null = null;
+  let topdeck: Promise<void> | null = null;
+  let topdeckKeyMissingLogged = false;
   let globalPairs: Promise<void> | null = null;
   let lastCollate = 0;
   let substitutesPending = false;
@@ -321,8 +354,10 @@ export async function serve({ once = false }: { once?: boolean } = {}): Promise<
         await duty('collation', () => collate(), { announce: true });
         await duty('commander stats', () => precomputeCommanders(sql), { announce: true });
       }
-      if (asked.duties.has('baseline') || (await due('the nightly baseline', () => baselineDue(sql, schedule)))) await duty('nightly baseline', () => precomputeBaseline(sql), { announce: true });
-      if (asked.duties.has('scores') || (await due('scores', () => scoreSettingsChanged(sql)))) await duty('scores', () => precomputeScores({ sql }), { announce: true });
+      if (asked.duties.has('baseline') || (await due('the nightly baseline', () => baselineDue(sql, schedule))))
+        await duty('nightly baseline', () => precomputeBaseline(sql), { announce: true });
+      if (asked.duties.has('scores') || (await due('scores', () => scoreSettingsChanged(sql))))
+        await duty('scores', () => precomputeScores({ sql }), { announce: true });
       if (collating || substitutesPending) {
         await duty(
           'substitutes',
@@ -338,7 +373,10 @@ export async function serve({ once = false }: { once?: boolean } = {}): Promise<
         await duty('card pairs', () => precomputePairs(sql), { announce: true });
       }
       if (!globalPairs && (asked.duties.has('global_pairs') || (await due('corpus card pairs', () => globalPairsDue(sql, schedule))))) {
-        globalPairs = duty('corpus card pairs', () => precomputeGlobalPairs(sql, { rerun: true }), { announce: true, background: true }).finally(() => {
+        globalPairs = duty('corpus card pairs', () => precomputeGlobalPairs(sql, { rerun: true }), {
+          announce: true,
+          background: true,
+        }).finally(() => {
           globalPairs = null;
         });
         if (once) await globalPairs;
@@ -348,13 +386,24 @@ export async function serve({ once = false }: { once?: boolean } = {}): Promise<
           edhrec = null;
         });
       }
+      if (!topdeck && (asked.duties.has('topdeck') || (await due('the TopDeck sync', () => topdeckDue(sql, schedule))))) {
+        if (process.env[TOPDECK_KEY_ENV]) {
+          topdeck = duty('TopDeck sync', () => syncTopdeck(), { announce: true, background: true }).finally(() => {
+            topdeck = null;
+          });
+          if (once) await topdeck;
+        } else if (!topdeckKeyMissingLogged || asked.duties.has('topdeck')) {
+          topdeckKeyMissingLogged = true;
+          console.log(`worker: TopDeck sync skipped: ${TOPDECK_KEY_ENV} is not set in the worker's environment`);
+        }
+      }
       if (once) break;
       await sleep(schedule.pollSeconds * MS_PER_SECOND);
     }
   } finally {
     // The corpus's pair count finishes its transaction well inside the stop grace period; an EDHREC fetch keeps its pages.
     if (globalPairs) await globalPairs;
-    // An EDHREC fetch still under way keeps the pages it wrote; its run is closed here and retried after retryHours.
+    // An EDHREC fetch or TopDeck sync still under way keeps what it wrote; its run is closed here and retried after retryHours.
     await abandonOpenRuns(sql, SHUTDOWN_REASON).catch((err: unknown) => console.error('worker: closing the open runs failed:', err));
     clearInterval(heartbeat);
     await sql.end({ timeout: 5 });

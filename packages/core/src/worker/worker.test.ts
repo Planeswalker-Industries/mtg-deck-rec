@@ -50,6 +50,19 @@ describe('nextWorkerRuns', () => {
     expect(runs.duties.collate).toEqual({ kind: 'every', minutes: 30 });
     expect(runs.duties.scores).toEqual({ kind: 'onChange' });
     expect(runs.duties.edhrec).toEqual({ kind: 'due' });
+    expect(runs.duties.topdeck).toEqual({ kind: 'due' });
+  });
+  it('runs the TopDeck sync every topdeckEveryDays after its last success', () => {
+    const jobs = { topdeck_entries: { lastStartedAt: '2026-11-22T09:00:00Z', lastSucceededAt: '2026-11-22T09:00:00Z' } };
+    expect(nextWorkerRuns({ schedule: {}, jobs, crawls: {} }, NOW).duties.topdeck).toEqual({
+      kind: 'at',
+      at: '2026-11-29T09:00:00.000Z',
+    });
+    expect(nextWorkerRuns({ schedule: { topdeckEveryDays: 2 }, jobs, crawls: {} }, NOW).duties.topdeck).toEqual({ kind: 'due' });
+  });
+  it('never schedules the TopDeck sync while TopDeck is switched off', () => {
+    const runs = nextWorkerRuns({ schedule: {}, jobs: {}, crawls: {}, topdeck: { disabled: true } }, NOW);
+    expect(runs.duties.topdeck).toEqual({ kind: 'off' });
   });
   it('switches off a disabled source', () => {
     const runs = nextWorkerRuns({ schedule: {}, jobs: {}, crawls: { archidekt: { disabled: true, lastStartedAt: null } } }, NOW);
@@ -65,7 +78,8 @@ describe('duties', () => {
   });
   it('accepts every duty and refuses anything else, as the table does', () => {
     for (const duty of [...WORKER_DUTIES, crawlDuty('archidekt')]) expect(WORKER_REQUEST_DUTY.test(duty), duty).toBe(true);
-    for (const duty of ['', 'crawl:', 'Collate', 'collate; drop table', 'crawl:Archidekt'])
+    expect(WORKER_DUTIES).toContain('topdeck');
+    for (const duty of ['', 'crawl:', 'Collate', 'topdecks', 'collate; drop table', 'crawl:Archidekt'])
       expect(WORKER_REQUEST_DUTY.test(duty), duty).toBe(false);
   });
 });

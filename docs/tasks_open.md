@@ -1,6 +1,6 @@
 # Open tasks
 
-Open work in priority order, most important first. Each ticket holds what it takes to finish it; history is in git, and closed tickets are one line each in [`tasks_closed.md`](tasks_closed.md). Ids are never reused. The next new id is T118.
+Open work in priority order, most important first. Each ticket holds what it takes to finish it; history is in git, and closed tickets are one line each in [`tasks_closed.md`](tasks_closed.md). Ids are never reused. The next new id is T119.
 
 Everything above T033 comes before the soft launch to a playgroup (owner, 2026-10-23); the rest comes after.
 
@@ -10,16 +10,35 @@ State on **2026-10-23**: `main` at PR #164, contract v29, hosted migrations at `
 
 ## T113: TopDeck tournament decks in the corpus
 
-**HIGH** · Data pipeline · Owner approved 2026-12-02; the deckbuilding session owns the evaluation
+**HIGH** · Data pipeline · Owner approved 2026-12-02; the deckbuilding session owns the evaluation (T116)
 
-TopDeck.gg's competitive EDH tournament decks as more top-bracket decks for the corpus (`sync:topdeck` → `topdeck.tournaments`, `topdeck.decks` → collate; our ruling for them is bracket 5), standings kept for a later win-rate study and never shown. `corpus.decks.declared_bracket` carries what authors and players declared, to check the estimator only. `app_config.corpus.countTopdeckDecks` is false, so production counts nothing from TopDeck until the evaluation passes it (checked 2026-12-02: commander stats, scores and every card pair came out identical with and without TopDeck decks in the corpus).
+TopDeck.gg's competitive EDH tournament decks as more top-bracket decks for the corpus (`sync:topdeck` → `topdeck.tournaments`, `topdeck.decks` → collate; our ruling for them is bracket 5), standings kept for a later win-rate study and never shown. Shipped in #280: the source, `corpus.decks.declared_bracket` (checks the estimator only, never scores), the admin home's TopDeck panel and the `countTopdeckDecks` switch (off: production counts nothing from TopDeck; checked 2026-12-02, commander stats, scores and every card pair came out identical with and without TopDeck decks), and the unresolved-list retry. Rules (TopDeck Developer Terms): no player names or ids; entries TopDeck removed, or whose hosted list was taken down, leave within `resyncDays`; the key stays server-side; credit with a link wherever its data shows.
 
-- [ ] Backfill locally from `app_config.topdeck.backfillFrom` (2025-06-01; earlier entries are links). Trial 2026-12-02: two recent weeks gave 255 tournaments, 6,871 entries, about half with a hosted list, 99% of those resolved; collate took 2,306 and the commanders pass left stats unchanged
-- [ ] Hosted: migration `20261202000100` reached `schema_migrations`; the read-only role can read schema `topdeck`; run the sync and `collate --only topdeck`
-- [ ] Evaluation (deckbuilding session): tune the switch on a fresh snapshot and measure the bracket-4/5 lift with `eval:ranker --bracket-test`
-- [ ] If it passes: the owner turns on **Count in recommendations** in the admin home's TopDeck panel (it queues TopDeck's commanders; the worker's next collation applies it, the nightly baseline completes it), and the TopDeck.gg credit goes beside Archidekt's on card and commander pages
-- [ ] Schedule `sync:topdeck` in `cli serve` (daily is plenty) once the backfill has run cleanly
-- [ ] Rules (TopDeck Developer Terms): no player names or ids, entries TopDeck removed (or whose hosted list was taken down) leave within `resyncDays`, the key stays server-side, credit with a link wherever its data shows. An entry whose list names a card the catalog can't place is not a removal: its stored deck stays, it is listed in `topdeck.unresolved_entries`, and its window is read again after the next catalog update
+Sprint "TopDeck follow-through" (plan `docs/plan_files/2026-12-02-topdeck-followthrough.md`):
+
+- [x] Task 1: TopDeck in the worker schedule, with Run now (weekly, `topdeckEveryDays: 7`)
+- [ ] Task 2: TopDeck.gg credit while its decks are counted
+- [ ] Task 3: Hosted release check, then hand the data to the eval lane
+- [ ] Task 4: Sprint end
+
+After the sprint: the owner turns on **Count in recommendations** if T116's measurement passes it.
+
+## T115: Worker settings editable from the admin panel
+
+**LOW** · Admin · Owner request 2026-12-02
+
+Every worker's settings (`app_config.worker`, `app_config.topdeck`, `app_config.edhrec`, the crawl's pace) editable from the admin home instead of SQL, validated by the same zod schemas the worker reads, audited, platform admins only.
+
+## T118: Card names that decklists use but the catalog misses
+
+**MEDIUM** · Data pipeline · Owner request 2026-12-03
+
+The first hosted `sync:topdeck` (2026-12-03) left 2,508 entries unresolved, nearly all on cards the catalog holds under another name. The same names reach Archidekt collation and pasted decklists through the shared resolver (`packages/core/src/parse/name-resolver.ts`, `card_names`). Counts are TopDeck entries.
+
+- [ ] **Spelling:** `________ Goblin` (2,003) is `_____ Goblin`; `With Great Power...` (26) is `With Great Power . . .`. Treat a run of underscores as one blank and `...` as `. . .` when normalising.
+- [ ] **One name, two cards:** `Pick Your Poison` (325) names both the Karlov Manor sorcery and the Mystery Booster playtest card, so the resolver refuses it. Prefer the one card that is legal in Commander when exactly one is.
+- [ ] **Alternate names:** `Rick, Steadfast Leader` (26) is Greymond, Avacyn's Stalwart; `Will the Wise` (12) is Wernog, Rider's Chaplain; `Lucas, the Sharpshooter` (12, Stranger Things SLD 344); the Through the Omenpaths (OM1) names `Bayo, Irritable Instructor` (34, Electro, Assaulting Battery), `Makdee and Itla, Skysnarers` (14, Spider-Woman, Stunning Savior), `The Terminus of Return` (8, The Soul Stone) and probably `Phenomena Recorder` (27, not found). `card_names` holds 606 flavor names from `sync:printings`, but none of these: find where Scryfall's bulk data keeps them (`flavor_name`, `printed_name`, or a printing the sync skips, such as digital OM1) and store them as `flavor` or `printed` names.
+- [ ] After the next catalog sync, TopDeck's unresolved windows are read again (`topdeck.unresolved_entries`); check the count falls.
 
 ## T116: TopDeck evaluation
 
