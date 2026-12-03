@@ -1,6 +1,17 @@
+import { parseBracketCounts } from '@mtg/core/scoring';
 import { IDENTITIES, loadCatalog, loadCorpusConfig, loadRoleCards, uncountedSources, type CorpusDeck } from '../lib/corpus';
+import { loadBracketData } from '../lib/bracket-data';
 import { reserve, type ReservedSql, type Sql } from '../lib/db';
-import { cardStatRows, globalStatRows, keyStatRows, mergeBaseline, mergeKeyStats, tallyDecks } from '../lib/key-stats';
+import {
+  addBands,
+  cardStatRows,
+  globalStatRows,
+  keyStatRows,
+  mergeBaseline,
+  mergeKeyStats,
+  tallyDecks,
+  type BandCounts,
+} from '../lib/key-stats';
 import { finishRun, heartbeat, startRun, type SyncMetrics } from '../lib/sync-runs';
 import { precomputeScores } from './precompute-scores';
 
@@ -51,7 +62,15 @@ async function dequeue(db: Sql | ReservedSql, rows: readonly Dirty[]): Promise<v
  */
 async function* decksOf(sql: Sql, batch: readonly Dirty[], excludeSources: readonly string[]): AsyncGenerator<CorpusDeck> {
   const rows = await sql<
-    { source: string; source_deck_id: string; commander_card_ids: number[]; card_ids: number[]; month: string; content_hash: string; basic_lands: number }[]
+    {
+      source: string;
+      source_deck_id: string;
+      commander_card_ids: number[];
+      card_ids: number[];
+      month: string;
+      content_hash: string;
+      basic_lands: number;
+    }[]
   >`
     select d.source, d.source_deck_id, d.commander_card_ids, d.card_ids, to_char(d.updated_month, 'YYYY-MM') as month,
            encode(d.content_hash, 'hex') as content_hash, d.basic_lands
@@ -86,10 +105,16 @@ export async function precomputeCommanders(sql: Sql): Promise<{ commanders: numb
   if (dirty.length === 0) return { commanders: 0 };
   const stale = dirty.filter((d) => d.needs_stats);
   await rebuildStats(sql, stale);
-  await dequeue(sql, dirty.filter((d) => !d.needs_stats));
+  await dequeue(
+    sql,
+    dirty.filter((d) => !d.needs_stats),
+  );
 
   // Their scores, and those of every pair and partner they lend decks to.
-  await precomputeScores({ sql, commanderIds: [...new Set(dirty.flatMap((d) => (d.commander_2 === 0 ? [d.commander_1] : [d.commander_1, d.commander_2])))] });
+  await precomputeScores({
+    sql,
+    commanderIds: [...new Set(dirty.flatMap((d) => (d.commander_2 === 0 ? [d.commander_1] : [d.commander_1, d.commander_2])))],
+  });
   return { commanders: dirty.length };
 }
 
@@ -102,19 +127,22 @@ async function rebuildStats(sql: Sql, dirty: readonly Dirty[]): Promise<void> {
   const runId = start.runId;
   const metrics: SyncMetrics = { commanders: 0, emptied: 0, decksRead: 0, cardRowsWritten: 0, cardRowsRemoved: 0 };
   try {
-    const [config, catalog, rolesByCard, baselineRows] = await Promise.all([
+    const [config, catalog, rolesByCard, brackets, baselineRows] = await Promise.all([
       loadCorpusConfig(sql),
       loadCatalog(sql),
       loadRoleCards(sql),
+      loadBracketData(sql),
       sql<{ card_id: number; rate: number }[]>`select card_id, rate from public.card_global_stats`,
     ]);
     const baseline = new Map(baselineRows.map((r) => [r.card_id, r.rate]));
 
     for (let i = 0; i < dirty.length; i += COMMANDERS_PER_BATCH) {
       const batch = dirty.slice(i, i + COMMANDERS_PER_BATCH);
-      const tally = await tallyDecks(decksOf(sql, batch, uncountedSources(config)), catalog, config, rolesByCard);
+      const tally = await tallyDecks(decksOf(sql, batch, uncountedSources(config)), catalog, config, rolesByCard, brackets);
       const counted = new Set([...tally.keys.values()].map((a) => `${a.commanders[0]?.id ?? 0}:${a.commanders[1]?.id ?? 0}`));
-      const emptied = batch.filter((b) => !counted.has(`${b.commander_1}:${b.commander_2}`)).map((b) => [b.commander_1, b.commander_2] as const);
+      const emptied = batch
+        .filter((b) => !counted.has(`${b.commander_1}:${b.commander_2}`))
+        .map((b) => [b.commander_1, b.commander_2] as const);
       const keyRows = keyStatRows(tally.keys);
       const cardRows = cardStatRows(tally.keys, catalog, baseline, config.shrinkAlpha);
 
@@ -156,7 +184,8 @@ async function rebuildStats(sql: Sql, dirty: readonly Dirty[]): Promise<void> {
 /**
  * The nightly baseline: card_global_stats and corpus_identity_stats summed from the per-commander stats (every counted
  * deck belongs to exactly one commander key, so the sums are what a full rebuild counts), every commander's shrunk
- * inclusion against the new baseline, then every score. Refuses a corpus that shrank by more than a fifth.
+ * inclusion against the new baseline, then every score. Refuses a corpus that shrank by more than a fifth. Band counts
+ * are summed the same way; a card or identity with any key row the precompute hasn't filled yet gets none.
  */
 export async function precomputeBaseline(sql: Sql, { force = false }: { force?: boolean } = {}): Promise<'succeeded' | 'failed_sanity'> {
   const start = await startRun(sql, 'precompute_baseline', { uri: BASELINE_URI, updatedAt: new Date().toISOString() }, true);
@@ -166,24 +195,38 @@ export async function precomputeBaseline(sql: Sql, { force = false }: { force?: 
     const [config, catalog, keys, sums] = await Promise.all([
       loadCorpusConfig(sql),
       loadCatalog(sql),
-      sql<{ color_identity: number; deck_count: number; deck_months: Record<string, number> }[]>`
-        select k.color_identity, s.deck_count, s.deck_months
+      sql<{ color_identity: number; deck_count: number; deck_months: Record<string, number>; bracket_counts: Record<string, unknown> }[]>`
+        select k.color_identity, s.deck_count, s.deck_months, s.bracket_counts
         from public.commander_stats s
         join public.commander_keys k on k.id = s.commander_key_id
       `,
-      sql<{ card_id: number; decks_with: number }[]>`
-        select card_id, sum(decks_with)::int as decks_with from public.commander_card_stats group by card_id
+      sql<{ card_id: number; decks_with: number; band_decks_with: BandCounts | null }[]>`
+        select card_id, sum(decks_with)::int as decks_with,
+               case when bool_and(band_decks_with is not null)
+                 then array[sum(band_decks_with[1]), sum(band_decks_with[2]), sum(band_decks_with[3])]::int[]
+               end as band_decks_with
+        from public.commander_card_stats group by card_id
       `,
     ]);
     const monthsByIdentity = Array.from({ length: IDENTITIES }, (): Record<string, number> => ({}));
+    const bandsByIdentity = Array.from({ length: IDENTITIES }, (): BandCounts | null => [0, 0, 0]);
     let eligibleDecks = 0;
     for (const k of keys) {
       eligibleDecks += k.deck_count;
       const target = monthsByIdentity[k.color_identity];
       if (!target) continue;
       for (const [month, n] of Object.entries(k.deck_months)) target[month] = (target[month] ?? 0) + n;
+      const bands = parseBracketCounts(k.bracket_counts);
+      const sum = bandsByIdentity[k.color_identity];
+      if (!bands) bandsByIdentity[k.color_identity] = null;
+      else if (sum) addBands(sum, bands);
     }
-    const globalRows = globalStatRows(new Map(sums.map((r) => [r.card_id, r.decks_with])), monthsByIdentity, catalog);
+    const globalRows = globalStatRows(
+      new Map(sums.map((r) => [r.card_id, r.decks_with])),
+      monthsByIdentity,
+      catalog,
+      new Map(sums.map((r) => [r.card_id, r.band_decks_with])),
+    );
     const metrics: SyncMetrics = { eligibleDecks, cardsWithStats: globalRows.length };
 
     const previousDecks = start.previousMetrics?.eligibleDecks;
@@ -200,7 +243,7 @@ export async function precomputeBaseline(sql: Sql, { force = false }: { force?: 
     try {
       await db`begin`;
       try {
-        await mergeBaseline(db, globalRows, monthsByIdentity);
+        await mergeBaseline(db, globalRows, monthsByIdentity, bandsByIdentity);
         const [reshrunk] = await db<{ n: number }[]>`
           with fresh as (
             select cc.commander_key_id, cc.card_id, g.rate::double precision as p0,

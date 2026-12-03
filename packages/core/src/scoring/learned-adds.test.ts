@@ -1,14 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import {
   LEARNED_ADD_FEATURES,
+  LEARNED_ADD_FEATURES_V2,
   learnedAddBreakdown,
   learnedAddFeatures,
   learnedLinearScore,
   neutralRateLogits,
   parseLearnedRanker,
   rateLogits,
+  monthOf,
   type LearnedAddInput,
   type LearnedRanker,
+  type LearnedV2Input,
+  type LearnedV2Params,
 } from './learned-adds';
 import { parseScoringConfig } from './config';
 import { TEST_SCORING } from './test-config';
@@ -16,8 +20,10 @@ import { TEST_SCORING } from './test-config';
 const n = LEARNED_ADD_FEATURES.length;
 const at = (name: (typeof LEARNED_ADD_FEATURES)[number]) => LEARNED_ADD_FEATURES.indexOf(name);
 
+type LearnedV1 = Extract<LearnedRanker, { version: 1 }>;
+
 /** Weights on the commander rate and pair affinity only, standardised around 0 with spread 1. */
-const ranker = (over: Partial<LearnedRanker> = {}): LearnedRanker => {
+const ranker = (over: Partial<LearnedV1> = {}): LearnedV1 => {
   const weights = new Array<number>(n).fill(0);
   weights[at('commander rate (logit)')] = 1;
   weights[at('pair affinity')] = 0.5;
@@ -124,6 +130,136 @@ describe('learnedAddBreakdown', () => {
   it('gives no breakdown to a card nothing pushed above average', () => {
     const b = learnedAddBreakdown(learnedAddFeatures(input({ rates: { pop: -2, base: 0 } })), ranker());
     expect(Object.values(b.effectiveWeights).every((w) => w === 0)).toBe(true);
+  });
+});
+
+const n2 = LEARNED_ADD_FEATURES_V2.length;
+const at2 = (name: (typeof LEARNED_ADD_FEATURES_V2)[number]) => LEARNED_ADD_FEATURES_V2.indexOf(name);
+const PARAMS: LearnedV2Params = { tiltPriorDecks: 100, commanderBandPriorDecks: 20, newCardMonths: 6 };
+
+/** A v2 row weighing the commander rate, the bracket tilt and Game Changers at the asked bracket. */
+const rankerV2 = (over: Record<string, unknown> = {}): LearnedRanker => {
+  const weights = new Array<number>(n2).fill(0);
+  weights[at2('commander rate (logit)')] = 1;
+  weights[at2('bracket tilt')] = 1;
+  weights[at2('game changer × bracket')] = 1;
+  return {
+    version: 2,
+    features: [...LEARNED_ADD_FEATURES_V2],
+    weights,
+    mean: new Array<number>(n2).fill(0),
+    scale: new Array<number>(n2).fill(1),
+    calibration: { slope: 1, intercept: 0 },
+    params: PARAMS,
+    fittedOn: 'test',
+    ...over,
+  } as LearnedRanker;
+};
+
+/** Even bands everywhere: 1,000 decks a band, the card in 10% of each; no tilt, no lift. */
+const v2 = (over: Partial<LearnedV2Input> = {}): LearnedV2Input => ({
+  bracket: 3,
+  gameChanger: false,
+  bandDecksWith: [10, 10, 10],
+  bandDeckCounts: [100, 100, 100],
+  globalBandDecksWith: [100, 100, 100],
+  globalBandDeckCounts: [1000, 1000, 1000],
+  releaseMonth: '2020-01',
+  month: '2026-12',
+  ...over,
+});
+const features2 = (over: Partial<LearnedV2Input> = {}, base: Partial<LearnedAddInput> = {}) =>
+  learnedAddFeatures(input({ ...base, v2: v2(over) }), { version: 2, params: PARAMS });
+
+describe('learned ranker v2', () => {
+  it('keeps the v1 features as its first columns', () => {
+    expect(LEARNED_ADD_FEATURES_V2.slice(0, n)).toEqual([...LEARNED_ADD_FEATURES]);
+    const one = learnedAddFeatures(input({ affinity: 0.4 }));
+    const two = features2({}, { affinity: 0.4 });
+    expect(one).toHaveLength(n);
+    expect(two).toHaveLength(n2);
+    expect([...two.slice(0, n)]).toEqual([...one]);
+  });
+
+  it('parses a v2 row with its params, and refuses one without them or on the v1 list', () => {
+    expect(parseLearnedRanker(rankerV2())?.version).toBe(2);
+    const { params: _params, ...bare } = rankerV2() as LearnedRanker & { params: unknown };
+    expect(() => parseLearnedRanker(bare)).toThrow();
+    expect(() => parseLearnedRanker(rankerV2({ features: [...LEARNED_ADD_FEATURES] }))).toThrow(/feature list/);
+    expect(() => parseLearnedRanker({ ...ranker(), version: 3 })).toThrow();
+  });
+
+  it('refuses to compute v2 features without the bracket inputs', () => {
+    expect(() => learnedAddFeatures(input(), { version: 2, params: PARAMS })).toThrow(/v2/);
+  });
+
+  it('tilts a card toward the band its decks lean to, shrunk toward its overall rate', () => {
+    // The card runs in 30% of high decks and 5% of the others: overall 40/300.
+    const leaning = { globalBandDecksWith: [50, 50, 300] as [number, number, number] };
+    const high = features2({ ...leaning, bracket: 5 })[at2('bracket tilt')] ?? 0;
+    const low = features2({ ...leaning, bracket: 1 })[at2('bracket tilt')] ?? 0;
+    const p = 400 / 3000;
+    expect(high).toBeCloseTo(Math.log((300 + 100 * p) / (1000 + 100) / p));
+    expect(high).toBeGreaterThan(0);
+    expect(low).toBeLessThan(0);
+    expect(features2()[at2('bracket tilt')]).toBeCloseTo(0);
+  });
+
+  it('lifts a card the commander runs more at the asked band, relative to its own rate there', () => {
+    const lift = (bracket: number) => features2({ bracket, bandDecksWith: [2, 10, 48] })[at2('commander bracket lift')] ?? 0;
+    expect(lift(4)).toBeGreaterThan(0);
+    expect(lift(2)).toBeLessThan(0);
+    const q = 60 / 300;
+    const logit = (v: number) => Math.log(v / (1 - v));
+    expect(lift(4)).toBeCloseTo(logit((48 + 20 * q) / (100 + 20)) - logit(q));
+  });
+
+  it('reads unknown bands as no tilt and no lift', () => {
+    const x = features2({ bandDecksWith: null, bandDeckCounts: null, globalBandDecksWith: null, globalBandDeckCounts: null, bracket: 5 });
+    expect(x[at2('bracket tilt')]).toBe(0);
+    expect(x[at2('commander bracket lift')]).toBe(0);
+    const empty = features2({ bandDeckCounts: [0, 0, 0], globalBandDeckCounts: [0, 0, 0], bracket: 5 });
+    expect(empty[at2('bracket tilt')]).toBe(0);
+    expect(empty[at2('commander bracket lift')]).toBe(0);
+  });
+
+  it('centres Game Changers on the middle bracket', () => {
+    const gc = (bracket: number) => features2({ gameChanger: true, bracket });
+    expect(gc(3)[at2('game changer')]).toBe(1);
+    expect(gc(3)[at2('game changer × bracket')]).toBe(0);
+    expect(gc(5)[at2('game changer × bracket')]).toBe(2);
+    expect(gc(1)[at2('game changer × bracket')]).toBe(-2);
+    expect(features2({ bracket: 5 })[at2('game changer × bracket')]).toBe(0);
+  });
+
+  it('ages a card from its first printing to the month passed in, and flags new ones', () => {
+    const old = features2({ releaseMonth: '2024-12', month: '2026-12' });
+    expect(old[at2('card age (log months)')]).toBeCloseTo(Math.log1p(24));
+    expect(old[at2('new card')]).toBe(0);
+    const fresh = features2({ releaseMonth: '2026-07', month: '2026-12' });
+    expect(fresh[at2('card age (log months)')]).toBeCloseTo(Math.log1p(5));
+    expect(fresh[at2('new card')]).toBe(1);
+    // A preview (printed after the month asked) is new at age 0; an unknown printing is neither.
+    const preview = features2({ releaseMonth: '2027-02' });
+    expect(preview[at2('card age (log months)')]).toBe(0);
+    expect(preview[at2('new card')]).toBe(1);
+    const unknown = features2({ releaseMonth: null });
+    expect(unknown[at2('card age (log months)')]).toBe(0);
+    expect(unknown[at2('new card')]).toBe(0);
+  });
+
+  it('scores a Game Changer higher at bracket 5 than at bracket 2', () => {
+    const r = rankerV2();
+    const at = (bracket: number) => learnedLinearScore(features2({ gameChanger: true, bracket }), r);
+    expect(at(5)).toBeGreaterThan(at(2));
+    const b = learnedAddBreakdown(features2({ bracket: 5, globalBandDecksWith: [50, 50, 300] }), r);
+    const sum = Object.entries(b.effectiveWeights).reduce((s, [k, w]) => s + w * (b.components[k as keyof typeof b.components] ?? 0), 0);
+    expect(sum).toBeCloseTo(b.total);
+  });
+
+  it('writes the month as YYYY-MM in UTC', () => {
+    expect(monthOf(new Date('2026-12-31T23:59:00Z'))).toBe('2026-12');
+    expect(monthOf(new Date('2027-01-01T00:00:00Z'))).toBe('2027-01');
   });
 });
 

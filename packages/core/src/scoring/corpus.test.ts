@@ -1,6 +1,24 @@
 import { describe, expect, it } from 'vitest';
 import { TEST_SCORING } from './test-config';
-import { commanderCorpusScore, commanderShare, baselineCorpusScore, corpusComponent, corpusConfidence, decksSinceRelease, neutralCorpusValue, pickCorpusSources, shrunkInclusion, sourceDecksSinceRelease, sourcesConfidence, type CorpusKey } from './corpus';
+import {
+  bracketBandArray,
+  commanderCorpusScore,
+  commanderShare,
+  baselineCorpusScore,
+  corpusComponent,
+  corpusConfidence,
+  decksSinceRelease,
+  neutralCorpusValue,
+  parseBracketCounts,
+  pickCorpusSources,
+  shrunkInclusion,
+  sourceDecksSinceRelease,
+  sourcesBandCounts,
+  sourcesConfidence,
+  sumBracketBands,
+  type BracketBandCounts,
+  type CorpusKey,
+} from './corpus';
 import { blendScore } from './swap';
 
 const thresholds = { minDecks: 50, fullDecks: 100 };
@@ -122,13 +140,21 @@ describe('corpusComponent', () => {
   const rate = { inclusion: 0.5, synergy: 0.4 };
 
   it('uses the baseline at half weight without enough commander decks', () => {
-    const c = corpusComponent({ commanderRate: rate, commanderDeckCount: 10, baseline: 0.25, baselineDeckCount: 5000 }, thresholds, TEST_SCORING.corpus);
+    const c = corpusComponent(
+      { commanderRate: rate, commanderDeckCount: 10, baseline: 0.25, baselineDeckCount: 5000 },
+      thresholds,
+      TEST_SCORING.corpus,
+    );
     expect(c?.value).toBeCloseTo(0.5);
     expect(c?.weightScale).toBe(TEST_SCORING.corpus.baselineWeight);
   });
 
   it('uses the commander score at full weight with enough decks', () => {
-    const c = corpusComponent({ commanderRate: rate, commanderDeckCount: 100, baseline: 0.25, baselineDeckCount: 5000 }, thresholds, TEST_SCORING.corpus);
+    const c = corpusComponent(
+      { commanderRate: rate, commanderDeckCount: 100, baseline: 0.25, baselineDeckCount: 5000 },
+      thresholds,
+      TEST_SCORING.corpus,
+    );
     expect(c?.value).toBeCloseTo(commanderCorpusScore(rate, TEST_SCORING.corpus));
     expect(c?.weightScale).toBe(1);
   });
@@ -148,9 +174,16 @@ describe('corpusComponent', () => {
 
   // Real baselines from the Archidekt spike: Lightning Bolt 8.7% of red decks, Viridian Longbow 0.1% of all decks.
   it('lets play rates separate a staple from a rarely played card with the same tags', () => {
-    const weightsFor = (scale: number) => ({ ...TEST_SCORING.weights.swap.collection_less, corpus: TEST_SCORING.weights.swap.collection_less.corpus * scale });
+    const weightsFor = (scale: number) => ({
+      ...TEST_SCORING.weights.swap.collection_less,
+      corpus: TEST_SCORING.weights.swap.collection_less.corpus * scale,
+    });
     const score = (baseline: number) => {
-      const corpus = corpusComponent({ commanderRate: null, commanderDeckCount: 0, baseline, baselineDeckCount: 9000 }, thresholds, TEST_SCORING.corpus);
+      const corpus = corpusComponent(
+        { commanderRate: null, commanderDeckCount: 0, baseline, baselineDeckCount: 9000 },
+        thresholds,
+        TEST_SCORING.corpus,
+      );
       if (!corpus) throw new Error('expected a corpus score');
       return blendScore(
         { tag: 0.6, manaValue: 0.5, staple: 0.5, corpus: corpus.value, votes: null, role: null },
@@ -169,5 +202,56 @@ describe('neutralCorpusValue', () => {
 
   it('falls back to the middle of the scale when nothing else is known', () => {
     expect(neutralCorpusValue([], TEST_SCORING.corpus)).toBe(0.5);
+  });
+});
+
+describe('bracket band counts', () => {
+  it('parses stored jsonb band counts and treats an unfilled or malformed row as unknown', () => {
+    expect(parseBracketCounts({ low: 4, mid: 2, high: 1 })).toEqual([4, 2, 1]);
+    expect(parseBracketCounts({})).toBeNull();
+    expect(parseBracketCounts({ low: 4, mid: '2', high: 1 })).toBeNull();
+    expect(parseBracketCounts(null)).toBeNull();
+  });
+
+  it('reads stored band arrays only at three counts', () => {
+    expect(bracketBandArray([3, 0, 1.5])).toEqual([3, 0, 1.5]);
+    expect(bracketBandArray([3, 0])).toBeNull();
+    expect(bracketBandArray(null)).toBeNull();
+  });
+
+  it("sums a corpus's source keys at their weights, as deck counts are", () => {
+    const bands = new Map<number, BracketBandCounts>([
+      [1, [10, 20, 30]],
+      [2, [4, 8, 0]],
+    ]);
+    const sources = [
+      { id: 1, weight: 1 },
+      { id: 2, weight: 0.25 },
+    ];
+    expect(sourcesBandCounts(sources, (id) => bands.get(id) ?? null)).toEqual([11, 22, 30]);
+  });
+
+  it('gives no total when there are no sources or any source is unfilled', () => {
+    expect(sourcesBandCounts([], () => [1, 1, 1])).toBeNull();
+    expect(
+      sourcesBandCounts(
+        [
+          { id: 1, weight: 1 },
+          { id: 2, weight: 1 },
+        ],
+        (id) => (id === 1 ? [1, 1, 1] : null),
+      ),
+    ).toBeNull();
+  });
+
+  it("sums the colour identities' totals, unknown while any identity is unfilled", () => {
+    expect(
+      sumBracketBands([
+        [1, 2, 3],
+        [0, 0, 0],
+        [4, 5, 6],
+      ]),
+    ).toEqual([5, 7, 9]);
+    expect(sumBracketBands([[1, 2, 3], null])).toBeNull();
   });
 });

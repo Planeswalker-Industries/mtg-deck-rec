@@ -2,6 +2,7 @@ import type { ComboFacts } from "@mtg/core/commander";
 import type { SwapMatch, TagId, TagRef } from "@mtg/core/contract";
 import {
   BASIC_LAND_NAMES,
+  bracketBandArray,
   cardPrior,
   commanderCardCounts,
   commanderShare,
@@ -100,7 +101,8 @@ function unstoredRowSums(card: ServingCard, weight: number): RowSums {
  * A card's play rates under these commanders: its stored counts where a source deck ran it; for a derived pair its own
  * key's counts and its partners' totals, or for a pair no key knows its partners' totals at their weight; counts from
  * the commander's deck months where nothing ran it. Shrunk toward the commander's EDHREC page when it has one (T061)
- * and the live baseline otherwise.
+ * and the live baseline otherwise. With them, the card's band counts (T114: the set's, null for a derived pair, and
+ * the corpus's) and its first-printing month, for learned ranker v2.
  */
 function cardCorpusOf(card: ServingCard, corpus: CommanderCorpus, identityMonths: ReadonlyMap<number, Record<string, number>>): CardCorpus {
   const facts = { identity: card.color_identity ?? 0, releaseMonth: card.release_month };
@@ -115,9 +117,15 @@ function cardCorpusOf(card: ServingCard, corpus: CommanderCorpus, identityMonths
       ? { decksWith: card.decks_with, commanderDecks: card.commander_decks }
       : commanderCardCounts(corpus.sources, facts, unstoredRowSums(card, corpus.settings.partnerPoolWeight));
   const page = card.edhrec_decks !== null && card.edhrec_floor !== null ? { deckCount: card.edhrec_decks, floor: card.edhrec_floor } : null;
-  const listing = card.prior_rate !== null && card.prior_decks !== null ? { rate: card.prior_rate, potentialDecks: card.prior_decks } : null;
+  const listing =
+    card.prior_rate !== null && card.prior_decks !== null ? { rate: card.prior_rate, potentialDecks: card.prior_decks } : null;
   const prior = cardPrior(page, listing, baseline.rate, corpus.settings);
-  return servedCardRates(counts, baseline, corpus.settings, corpus.borrowedDeckCount > 0, prior);
+  return {
+    ...servedCardRates(counts, baseline, corpus.settings, corpus.borrowedDeckCount > 0, prior),
+    bandDecksWith: bracketBandArray(card.band_decks_with),
+    globalBandDecksWith: bracketBandArray(card.global_band_decks_with),
+    releaseMonth: card.release_month,
+  };
 }
 
 /** Card rows, play rates (none until the corpus exists) and roles for a set of serving_card rows. */
@@ -179,7 +187,13 @@ function combosOf(rows: readonly ComboRow[]): { combos: ComboFacts[]; missingCar
 /** The deck's combos from Commander Spellbook (T060): complete ones, and with `near` those one named card short. */
 function deckCombosRead(
   db: PublicClient,
-  input: { cardIds: readonly number[]; commanderIds: readonly number[]; exclude?: readonly number[]; allowGameChangers?: boolean; near: boolean },
+  input: {
+    cardIds: readonly number[];
+    commanderIds: readonly number[];
+    exclude?: readonly number[];
+    allowGameChangers?: boolean;
+    near: boolean;
+  },
 ) {
   return db.rpc("serving_deck_combos", {
     p_card_ids: [...input.cardIds],
@@ -205,7 +219,13 @@ interface AffinityValue {
  */
 function deckAffinityRead(
   db: PublicClient,
-  input: { cardIds: readonly number[]; commanderIds: readonly number[]; exclude?: readonly number[]; allowGameChangers?: boolean; neighbours: number | null },
+  input: {
+    cardIds: readonly number[];
+    commanderIds: readonly number[];
+    exclude?: readonly number[];
+    allowGameChangers?: boolean;
+    neighbours: number | null;
+  },
 ) {
   return db.rpc("serving_deck_affinity", {
     p_commander_ids: [...input.commanderIds],
@@ -230,7 +250,11 @@ function affinityOf(data: unknown): { affinity: AffinityInput; neighbourCards: S
 }
 
 /** Card pairs for a swap's deck (no neighbours: a swap's pool is the target's substitutes). */
-export async function loadDeckAffinity(db: PublicClient, cardIds: readonly number[], commanderIds: readonly number[]): Promise<AffinityInput> {
+export async function loadDeckAffinity(
+  db: PublicClient,
+  cardIds: readonly number[],
+  commanderIds: readonly number[],
+): Promise<AffinityInput> {
   const { data, error } = await deckAffinityRead(db, { cardIds, commanderIds, neighbours: 0 });
   if (error) throw new Error(`Loading card pairs failed: ${error.message}`);
   return affinityOf(data).affinity;
@@ -292,7 +316,18 @@ export async function loadServedAdds(
       p_mode: "adds",
       ...(owned ? { p_owned: [...owned] } : {}),
     });
-  const [poolResult, openResult, combosResult, affinityResult, corpus, deckRolesResult, deckRows, commandersResult, identityMonths, checkedAt] = await Promise.all([
+  const [
+    poolResult,
+    openResult,
+    combosResult,
+    affinityResult,
+    corpus,
+    deckRolesResult,
+    deckRows,
+    commandersResult,
+    identityMonths,
+    checkedAt,
+  ] = await Promise.all([
     pool(input.owned),
     input.owned ? pool(null) : Promise.resolve(null),
     deckCombosRead(db, {
@@ -311,10 +346,16 @@ export async function loadServedAdds(
     }),
     loadCommanderCorpus(db, commanderIds),
     input.mainIds.length > 0
-      ? db.from("card_roles").select("card_id, role_id").in("card_id", [...input.mainIds])
+      ? db
+          .from("card_roles")
+          .select("card_id, role_id")
+          .in("card_id", [...input.mainIds])
       : Promise.resolve({ data: [] as { card_id: number; role_id: string }[], error: null }),
     fetchCardsById(db, input.mainIds),
-    db.rpc("serving_cards", { p_commander_ids: commanderIds, p_card_ids: input.deckRates ? [...commanderIds, ...input.mainIds] : commanderIds }),
+    db.rpc("serving_cards", {
+      p_commander_ids: commanderIds,
+      p_card_ids: input.deckRates ? [...commanderIds, ...input.mainIds] : commanderIds,
+    }),
     loadIdentityMonths(db),
     pricesCheckedAt(db),
   ]);
@@ -455,7 +496,12 @@ export async function loadServedBuild(
   }
   return {
     corpus,
-    commanderRows: servedCards(asCards(keptResult.data).filter((c) => commanderIds.includes(c.card_id ?? 0)), corpus, identityMonths, checkedAt).rows,
+    commanderRows: servedCards(
+      asCards(keptResult.data).filter((c) => commanderIds.includes(c.card_id ?? 0)),
+      corpus,
+      identityMonths,
+      checkedAt,
+    ).rows,
     poolIds: idsOf(ownCards),
     fillIds: idsOf(openCards),
     cards,
@@ -601,7 +647,11 @@ export async function loadServedDeckPool(
   const rows = poolResult.data ?? [];
   const kinds = new Set(rows.map((r) => r.pool as PoolKind));
   // A pair no key knows draws on its partners' decks whenever there are any.
-  const chosen: PoolKind = kinds.has("commander") ? "commander" : kinds.has("partners") && corpus.sources.length > 0 ? "partners" : "baseline";
+  const chosen: PoolKind = kinds.has("commander")
+    ? "commander"
+    : kinds.has("partners") && corpus.sources.length > 0
+      ? "partners"
+      : "baseline";
   const poolCards = rows
     .filter((r) => r.pool === chosen)
     .sort((a, b) => a.position - b.position)

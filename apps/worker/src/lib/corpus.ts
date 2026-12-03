@@ -1,11 +1,15 @@
 import { corpusCommanders, type CorpusCommanderFacts, type CorpusExclusion } from '@mtg/core/commander';
-import type { CardId } from '@mtg/core/contract';
+import type { Bracket, CardId } from '@mtg/core/contract';
 import { isFrontLand, parseCorpusSettings, statCardType, type CorpusSettings, type StatCardType } from '@mtg/core/scoring';
 import type { Sql } from './db';
 
 /** Shared by the corpus jobs, so every job counts the same decks. */
 
 export const IDENTITIES = 32;
+/** TopDeck.gg's tournament decks in corpus.decks (T113). */
+export const TOPDECK_SOURCE = 'topdeck';
+/** A TopDeck deck's bracket, by source rather than estimate: tournament play is bracket 5 (owner decision 2026-12-02). */
+export const TOPDECK_BRACKET: Bracket = 5;
 /** Decks read from corpus.decks per round trip. */
 const CORPUS_CURSOR_ROWS = 1000;
 
@@ -18,7 +22,7 @@ export interface CorpusConfig extends CorpusSettings {
 
 /** The deck sources the stats leave out under this config: what every production reader of corpus.decks skips. */
 export const uncountedSources = (config: Pick<CorpusConfig, 'countTopdeckDecks'>): string[] =>
-  config.countTopdeckDecks ? [] : ['topdeck'];
+  config.countTopdeckDecks ? [] : [TOPDECK_SOURCE];
 
 /** `uncountedSources` for a job that needs nothing else from app_config.corpus. */
 export async function loadUncountedSources(sql: Sql): Promise<string[]> {
@@ -45,6 +49,8 @@ export interface CatalogCard {
   isLand: boolean;
   /** The type Deck stats counts the card as (`statCardType`), null for lands and uncounted types (T071). */
   statType: StatCardType | null;
+  /** On the Game Changers list, which the bracket estimate counts. */
+  gameChanger: boolean;
 }
 
 /**
@@ -126,12 +132,13 @@ export async function loadCatalog(sql: Sql): Promise<Map<number, CatalogCard>> {
       release_month: string | null;
       mana_value: number;
       type_line: string;
+      game_changer: boolean;
     }[]
   >`
     -- First printing, not cards.released_at: Oracle Cards dates a card by its representative (often latest) printing.
     select c.id, c.name, c.color_identity, c.can_be_commander, c.legal_commander, c.is_basic_land, c.slug,
            c.partner_kind, c.partner_qualifier, to_char(coalesce(st.first_printed_at, c.released_at), 'YYYY-MM') as release_month,
-           c.mana_value::double precision as mana_value, c.type_line
+           c.mana_value::double precision as mana_value, c.type_line, c.game_changer
     from public.cards c
     left join public.card_stats st on st.card_id = c.id
     where c.deleted_at is null
@@ -152,6 +159,7 @@ export async function loadCatalog(sql: Sql): Promise<Map<number, CatalogCard>> {
       manaValue: r.mana_value,
       isLand: isFrontLand(r.type_line),
       statType: statCardType(r.type_line),
+      gameChanger: r.game_changer,
     });
   }
   if (catalog.size === 0) throw new Error('The card catalog is empty. Run sync:catalog first.');
@@ -190,7 +198,15 @@ export async function* loadCorpusDecks(
   { excludeSources = [] }: { excludeSources?: readonly string[] } = {},
 ): AsyncGenerator<CorpusDeck> {
   const cursor = sql<
-    { source: string; source_deck_id: string; commander_card_ids: number[]; card_ids: number[]; month: string; content_hash: string; basic_lands: number }[]
+    {
+      source: string;
+      source_deck_id: string;
+      commander_card_ids: number[];
+      card_ids: number[];
+      month: string;
+      content_hash: string;
+      basic_lands: number;
+    }[]
   >`
     select source, source_deck_id, commander_card_ids, card_ids, to_char(updated_month, 'YYYY-MM') as month,
            encode(content_hash, 'hex') as content_hash, basic_lands
@@ -244,10 +260,12 @@ export function resolveDeck(
   catalog: ReadonlyMap<number, CatalogCard>,
   config: CorpusConfig,
 ): { ok: true; deck: ResolvedDeck } | { ok: false; reason: Exclusion } {
-  const checked = corpusCommanders(deck.commanderIds.map((id) => {
-    const card = catalog.get(id);
-    return card && commanderFacts(card);
-  }));
+  const checked = corpusCommanders(
+    deck.commanderIds.map((id) => {
+      const card = catalog.get(id);
+      return card && commanderFacts(card);
+    }),
+  );
   if (!checked.ok) return checked;
   const commanders = checked.commanders.map((c) => catalog.get(c.id) as CatalogCard);
   const { identity } = checked;

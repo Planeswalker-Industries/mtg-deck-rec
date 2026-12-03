@@ -13,6 +13,7 @@ import {
   type EdhrecPage,
   type ScoringConfig,
 } from '@mtg/core/scoring';
+import { BRACKET_BANDS } from '@mtg/core/commander';
 import type { ReservedSql, Sql } from './db';
 
 /** What the precompute worker reads to build the serving tables (T055). */
@@ -21,6 +22,8 @@ import type { ReservedSql, Sql } from './db';
 const STATS_CURSOR_ROWS = 20_000;
 /** commander_card_stats.eligible_decks is null on rows from before release-aware counting. */
 const NO_ELIGIBLE_COUNT = -1;
+/** commander_card_stats.band_decks_with is null on rows the precompute hasn't filled since T114. */
+export const NO_BAND_COUNT = -1;
 /** COPY rows are sent in chunks of about this many characters. */
 const COPY_CHUNK_CHARS = 1 << 16;
 
@@ -41,6 +44,8 @@ export interface KeyRows {
   decksWith: Int32Array;
   /** NO_ELIGIBLE_COUNT where the row has none. */
   eligible: Int32Array;
+  /** Band counts, BRACKET_BANDS.length per row in its order ([low, mid, high]); NO_BAND_COUNT where the row has none. */
+  bands: Int32Array;
 }
 
 export const eligibleAt = (rows: KeyRows, i: number): number | null => {
@@ -65,7 +70,17 @@ export interface PageRows {
  * listed_floor, or its lowest listed rate where the collator hasn't filled that in yet.
  */
 export async function loadEdhrecPages(sql: Sql): Promise<Map<string, PageRows>> {
-  const rows = await sql<{ commander_1: number; commander_2: number; deck_count: number; listed_floor: number | null; card_id: number; decks_with: number; potential_decks: number }[]>`
+  const rows = await sql<
+    {
+      commander_1: number;
+      commander_2: number;
+      deck_count: number;
+      listed_floor: number | null;
+      card_id: number;
+      decks_with: number;
+      potential_decks: number;
+    }[]
+  >`
     select e.commander_1, coalesce(e.commander_2, 0) as commander_2, e.deck_count, e.listed_floor,
            c.card_id, c.decks_with, c.potential_decks
     from corpus.edhrec_commanders e
@@ -123,7 +138,11 @@ export function edhrecProfiles(
     }
   }
   const rounded = (profile: Record<string, number>) =>
-    Object.fromEntries(Object.entries(profile).sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => [k, round2(v)]));
+    Object.fromEntries(
+      Object.entries(profile)
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([k, v]) => [k, round2(v)]),
+    );
   return { roles: rounded(roles), curve: rounded(curve) };
 }
 
@@ -141,7 +160,15 @@ export interface KeyRow extends CorpusKey {
 
 export async function loadKeys(sql: Sql): Promise<KeyRow[]> {
   const rows = await sql<
-    { id: number; commander_1: number; commander_2: number | null; color_identity: number; deck_count: number | null; deck_months: Record<string, number> | null; partners: boolean }[]
+    {
+      id: number;
+      commander_1: number;
+      commander_2: number | null;
+      color_identity: number;
+      deck_count: number | null;
+      deck_months: Record<string, number> | null;
+      partners: boolean;
+    }[]
   >`
     select k.id, k.commander_1, k.commander_2, k.color_identity, s.deck_count, s.deck_months,
            (c1.partner_kind is not null or c2.partner_kind is not null) as partners
@@ -164,31 +191,47 @@ export async function loadKeys(sql: Sql): Promise<KeyRow[]> {
 
 /** commander_card_stats, grouped by key. */
 export async function loadKeyRows(sql: Sql, keyIds?: readonly number[]): Promise<Map<number, KeyRows>> {
-  const grouped = new Map<number, { cardIds: number[]; decksWith: number[]; eligible: number[] }>();
+  type StatsRow = {
+    commander_key_id: number;
+    card_id: number;
+    decks_with: number;
+    eligible_decks: number | null;
+    band_decks_with: number[] | null;
+  };
+  const grouped = new Map<number, { cardIds: number[]; decksWith: number[]; eligible: number[]; bands: number[] }>();
   const cursor = (
     keyIds
-      ? sql<{ commander_key_id: number; card_id: number; decks_with: number; eligible_decks: number | null }[]>`
-          select commander_key_id, card_id, decks_with, eligible_decks from public.commander_card_stats
+      ? sql<StatsRow[]>`
+          select commander_key_id, card_id, decks_with, eligible_decks, band_decks_with from public.commander_card_stats
           where commander_key_id = any (${keyIds as number[]}::int[])
         `
-      : sql<{ commander_key_id: number; card_id: number; decks_with: number; eligible_decks: number | null }[]>`
-          select commander_key_id, card_id, decks_with, eligible_decks from public.commander_card_stats
+      : sql<StatsRow[]>`
+          select commander_key_id, card_id, decks_with, eligible_decks, band_decks_with from public.commander_card_stats
         `
   ).cursor(STATS_CURSOR_ROWS);
   for await (const rows of cursor) {
     for (const r of rows) {
       let key = grouped.get(r.commander_key_id);
       if (!key) {
-        key = { cardIds: [], decksWith: [], eligible: [] };
+        key = { cardIds: [], decksWith: [], eligible: [], bands: [] };
         grouped.set(r.commander_key_id, key);
       }
       key.cardIds.push(r.card_id);
       key.decksWith.push(r.decks_with);
       key.eligible.push(r.eligible_decks ?? NO_ELIGIBLE_COUNT);
+      for (let b = 0; b < BRACKET_BANDS.length; b++) key.bands.push(r.band_decks_with?.[b] ?? NO_BAND_COUNT);
     }
   }
   return new Map(
-    [...grouped].map(([id, k]) => [id, { cardIds: Int32Array.from(k.cardIds), decksWith: Int32Array.from(k.decksWith), eligible: Int32Array.from(k.eligible) }]),
+    [...grouped].map(([id, k]) => [
+      id,
+      {
+        cardIds: Int32Array.from(k.cardIds),
+        decksWith: Int32Array.from(k.decksWith),
+        eligible: Int32Array.from(k.eligible),
+        bands: Int32Array.from(k.bands),
+      },
+    ]),
   );
 }
 

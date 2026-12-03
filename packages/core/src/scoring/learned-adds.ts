@@ -1,9 +1,11 @@
 import { z } from 'zod';
 import type { ScoreBreakdown, ScoreComponent } from '../contract';
+import { BRACKET_BANDS, bandOf, MID_BAND_BRACKET } from '../formats/commander/bracket';
 import { cardCategory } from './add';
+import type { BracketBandCounts } from './corpus';
 
 /**
- * The learned add score (v1): a conditional logit fitted on held-out decks (`cli eval:ranker`) over what the app
+ * The learned add score: a conditional logit fitted on held-out decks (`cli eval:ranker`) over what the app
  * already serves for every candidate, in place of `weights.add`'s hand-set blend, for nonland cards. Lands keep the
  * blend: the fit never saw them.
  *
@@ -11,12 +13,15 @@ import { cardCategory } from './add';
  * `scoring.learned`. Without the row, adds and builds rank as before. The feature list is fixed here and repeated in the
  * row; a row fitted on another list is refused, so code and weights can't drift apart.
  *
+ * Version 2 (T114) adds the bracket the player asked for and the card's age (`LEARNED_ADD_FEATURES_V2`); its row carries
+ * the shrink priors it was fitted with (`params`). A version 1 row keeps scoring on the v1 features alone.
+ *
  * Left out on purpose: the role and curve gaps (their fitted weights are negative, since a deck short of ramp is
  * usually one that runs little ramp, and the score would steer players away from filling gaps; builds fill roles
- * through their quotas), and a card's age (not served).
+ * through their quotas).
  */
 
-/** The features, in the order the weights apply. */
+/** The v1 features, in the order the weights apply. */
 export const LEARNED_ADD_FEATURES = [
   'commander rate (logit)',
   'colour baseline (logit)',
@@ -33,8 +38,20 @@ export const LEARNED_ADD_FEATURES = [
   'planeswalker',
   'battle',
 ] as const;
-export type LearnedAddFeature = (typeof LEARNED_ADD_FEATURES)[number];
-const FEATURE_INDEX = Object.fromEntries(LEARNED_ADD_FEATURES.map((f, i) => [f, i])) as Record<LearnedAddFeature, number>;
+/** The v2 features: v1's, in the same columns, then the bracket asked for and the card's age. */
+export const LEARNED_ADD_FEATURES_V2 = [
+  ...LEARNED_ADD_FEATURES,
+  'bracket tilt',
+  'game changer',
+  'game changer × bracket',
+  'commander bracket lift',
+  'card age (log months)',
+  'new card',
+] as const;
+export type LearnedAddFeature = (typeof LEARNED_ADD_FEATURES_V2)[number];
+const FEATURE_INDEX = Object.fromEntries(LEARNED_ADD_FEATURES_V2.map((f, i) => [f, i])) as Record<LearnedAddFeature, number>;
+/** The feature list of each row version. */
+const FEATURES_BY_VERSION = { 1: LEARNED_ADD_FEATURES, 2: LEARNED_ADD_FEATURES_V2 } as const;
 
 /** The score component each feature counts toward in a suggestion's breakdown; null for those it doesn't explain. */
 const FEATURE_COMPONENT: Record<LearnedAddFeature, ScoreComponent | null> = {
@@ -52,6 +69,12 @@ const FEATURE_COMPONENT: Record<LearnedAddFeature, ScoreComponent | null> = {
   enchantment: null,
   planeswalker: null,
   battle: null,
+  'bracket tilt': 'corpus',
+  'game changer': null,
+  'game changer × bracket': null,
+  'commander bracket lift': 'corpus',
+  'card age (log months)': null,
+  'new card': null,
 };
 
 /** The card types that get a column; creatures are the reference (no column), lands are never scored here. */
@@ -66,34 +89,72 @@ const CATEGORY_FEATURES: Partial<Record<string, LearnedAddFeature>> = {
 
 /** Rates below one deck in ten thousand are below what the corpus can resolve; logits are taken above it. */
 const PROB_FLOOR = 1e-4;
+/** 'YYYY-MM': four year digits, a dash, two month digits. */
+const YEAR_LENGTH = 4;
+const MONTH_LENGTH = 7;
+const MONTHS_PER_YEAR = 12;
 
 const finite = z.number().refine(Number.isFinite, 'must be finite');
+const positive = finite.refine((n) => n > 0, 'must be positive');
 
-/** `app_config.learned_ranker`: the fitted weights, the fit set's feature means and spreads, and the calibration. */
-export const learnedRankerSchema = z
-  .object({
-    version: z.literal(1),
-    features: z.array(z.string()),
-    weights: z.array(finite),
-    mean: z.array(finite),
-    scale: z.array(finite.refine((n) => n > 0, 'must be positive')),
-    /**
-     * Maps the linear score onto the blend's 0–1 scale, total = σ(slope · score + intercept), fitted so the owned
-     * boost, the buy list's margin and the build's floors keep their meaning. Monotone: the order is the model's.
-     */
-    calibration: z.object({ slope: finite.refine((n) => n > 0, 'must be positive'), intercept: finite }),
-    /** Where and when it was fitted, for the record. */
-    fittedOn: z.string(),
-  })
-  .refine(
-    (c) =>
-      c.features.length === LEARNED_ADD_FEATURES.length &&
-      c.features.every((f, i) => f === LEARNED_ADD_FEATURES[i]) &&
-      [c.weights, c.mean, c.scale].every((xs) => xs.length === LEARNED_ADD_FEATURES.length),
-    `the feature list must be exactly: ${LEARNED_ADD_FEATURES.join(', ')}`,
-  );
+/** The v2 features' fitted constants, kept in the row so the app computes them as the fit did. */
+const learnedV2ParamsSchema = z.object({
+  /** Corpus decks of prior toward the card's overall rate when tilting it toward a band. */
+  tiltPriorDecks: positive,
+  /** The commanders' decks of prior toward the card's rate under them when lifting it toward a band. */
+  commanderBandPriorDecks: positive,
+  /** A card this many months old or younger is new: the corpus has barely caught up with it. */
+  newCardMonths: z.number().int().nonnegative(),
+});
+export type LearnedV2Params = z.infer<typeof learnedV2ParamsSchema>;
+
+/** What every row version holds. */
+const rowShape = {
+  features: z.array(z.string()),
+  weights: z.array(finite),
+  mean: z.array(finite),
+  scale: z.array(finite.refine((n) => n > 0, 'must be positive')),
+  /**
+   * Maps the linear score onto the blend's 0–1 scale, total = σ(slope · score + intercept), fitted so the owned
+   * boost, the buy list's margin and the build's floors keep their meaning. Monotone: the order is the model's.
+   */
+  calibration: z.object({ slope: positive, intercept: finite }),
+  /** Where and when it was fitted, for the record. */
+  fittedOn: z.string(),
+};
+
+/** A row's lists match its version's features exactly, so code and weights can't drift apart. */
+const matchesFeatures = (list: readonly string[]) => (c: { features: string[]; weights: number[]; mean: number[]; scale: number[] }) =>
+  c.features.length === list.length &&
+  c.features.every((f, i) => f === list[i]) &&
+  [c.weights, c.mean, c.scale].every((xs) => xs.length === list.length);
+
+/**
+ * `app_config.learned_ranker`: the fitted weights, the fit set's feature means and spreads, and the calibration; v2 adds
+ * its params.
+ */
+export const learnedRankerSchema = z.discriminatedUnion('version', [
+  z
+    .object({ version: z.literal(1), ...rowShape })
+    .refine(matchesFeatures(LEARNED_ADD_FEATURES), `the feature list must be exactly: ${LEARNED_ADD_FEATURES.join(', ')}`),
+  z
+    .object({ version: z.literal(2), ...rowShape, params: learnedV2ParamsSchema })
+    .refine(matchesFeatures(LEARNED_ADD_FEATURES_V2), `the feature list must be exactly: ${LEARNED_ADD_FEATURES_V2.join(', ')}`),
+]);
 
 export type LearnedRanker = z.infer<typeof learnedRankerSchema>;
+/** How to compute a row's features: its version, and for v2 its params. */
+export type LearnedFeatureSpec = { version: 1 } | { version: 2; params: LearnedV2Params };
+
+/** The feature list a row version's weights apply to. */
+export const learnedFeatureList = (version: LearnedRanker['version']): readonly LearnedAddFeature[] => FEATURES_BY_VERSION[version];
+
+/** A date's month as 'YYYY-MM', in UTC: the month a card's age is taken against. */
+export const monthOf = (date: Date): string => date.toISOString().slice(0, MONTH_LENGTH);
+
+/** Months since year 0 for a 'YYYY-MM' month, so two months subtract. */
+export const monthIndex = (month: string): number =>
+  Number(month.slice(0, YEAR_LENGTH)) * MONTHS_PER_YEAR + Number(month.slice(YEAR_LENGTH + 1, MONTH_LENGTH)) - 1;
 
 /** `app_config.learned_ranker`, validated; null for a missing row. Throws on a malformed one. */
 export function parseLearnedRanker(value: unknown): LearnedRanker | null {
@@ -145,11 +206,62 @@ export interface LearnedAddInput {
   staple: number;
   manaValue: number;
   typeLine: string;
+  /** The bracket and age inputs; required for v2 features. */
+  v2?: LearnedV2Input;
 }
 
-/** The feature vector, in `LEARNED_ADD_FEATURES` order. */
-export function learnedAddFeatures(input: LearnedAddInput): Float64Array {
-  const x = new Float64Array(LEARNED_ADD_FEATURES.length);
+/**
+ * The v2 inputs, as served. Band counts are [low, mid, high] (`BRACKET_BANDS`); null where unknown (a derived pair, rows
+ * the precompute hasn't filled), which reads as no tilt and no lift.
+ */
+export interface LearnedV2Input {
+  /** The bracket the player asked for (`RecContext.bracket`). */
+  bracket: number;
+  gameChanger: boolean;
+  /** The commanders' decks running the card per band, at their weights (`CardPlayRates.bandDecksWith`). */
+  bandDecksWith: BracketBandCounts | null;
+  /** The commanders' decks per band, at their weights (`RankCorpus.bandDeckCounts`). */
+  bandDeckCounts: BracketBandCounts | null;
+  /** Corpus decks running the card per band (`CardPlayRates.globalBandDecksWith`). */
+  globalBandDecksWith: BracketBandCounts | null;
+  /** Corpus decks per band (`RankCorpus.globalBandDeckCounts`). */
+  globalBandDeckCounts: BracketBandCounts | null;
+  /** The card's first-printing month, 'YYYY-MM'; null when unknown. */
+  releaseMonth: string | null;
+  /** The month the card's age is taken against, 'YYYY-MM': the server's current month (the deck's, in the evaluation). */
+  month: string;
+}
+
+const sum = (xs: readonly number[]) => xs.reduce((s, v) => s + v, 0);
+
+/**
+ * How much more of the band's decks run the card than of all decks: ln(band rate / overall rate), the band rate shrunk
+ * toward the overall rate by `priorDecks`. Both rates come from the same counts, so a card counted only since its
+ * printing compares like with like. 0 when unknown or never run.
+ */
+function bandTilt(decksWith: BracketBandCounts | null, decks: BracketBandCounts | null, band: number, priorDecks: number): number {
+  if (!decksWith || !decks) return 0;
+  const total = sum(decks);
+  const p = total > 0 ? sum(decksWith) / total : 0;
+  if (p <= 0) return 0;
+  return Math.log(((decksWith[band] ?? 0) + priorDecks * p) / ((decks[band] ?? 0) + priorDecks) / p);
+}
+
+/**
+ * The commanders' own lean: logit of the card's rate in their decks of the asked band, shrunk toward its rate in all
+ * their decks by `priorDecks`, less the logit of that overall rate. 0 when unknown (a derived pair) or empty.
+ */
+function commanderLift(decksWith: BracketBandCounts | null, decks: BracketBandCounts | null, band: number, priorDecks: number): number {
+  if (!decksWith || !decks) return 0;
+  const total = sum(decks);
+  if (total <= 0) return 0;
+  const q = sum(decksWith) / total;
+  return logitOf(((decksWith[band] ?? 0) + priorDecks * q) / ((decks[band] ?? 0) + priorDecks)) - logitOf(q);
+}
+
+/** The feature vector, in the order of the spec's version (`learnedFeatureList`); v1 without a spec. */
+export function learnedAddFeatures(input: LearnedAddInput, spec: LearnedFeatureSpec = { version: 1 }): Float64Array {
+  const x = new Float64Array(learnedFeatureList(spec.version).length);
   const { pop, base } = input.rates ?? input.neutral;
   const decks = Math.log1p(input.effectiveDeckCount);
   x[FEATURE_INDEX['commander rate (logit)']] = pop;
@@ -163,6 +275,21 @@ export function learnedAddFeatures(input: LearnedAddInput): Float64Array {
   x[FEATURE_INDEX['mana value']] = input.manaValue;
   const category = CATEGORY_FEATURES[cardCategory(input.typeLine)];
   if (category) x[FEATURE_INDEX[category]] = 1;
+  if (spec.version === 1) return x;
+
+  const v2 = input.v2;
+  if (!v2) throw new Error('learned ranker v2 features need the bracket and age inputs');
+  const { params } = spec;
+  const band = BRACKET_BANDS.indexOf(bandOf(v2.bracket));
+  const gc = v2.gameChanger ? 1 : 0;
+  x[FEATURE_INDEX['bracket tilt']] = bandTilt(v2.globalBandDecksWith, v2.globalBandDeckCounts, band, params.tiltPriorDecks);
+  x[FEATURE_INDEX['game changer']] = gc;
+  x[FEATURE_INDEX['game changer × bracket']] = gc * (v2.bracket - MID_BAND_BRACKET);
+  x[FEATURE_INDEX['commander bracket lift']] = commanderLift(v2.bandDecksWith, v2.bandDeckCounts, band, params.commanderBandPriorDecks);
+  // A card printed after the month asked (a preview) is age 0; an unknown printing is age 0 and not new.
+  const age = v2.releaseMonth === null ? 0 : Math.max(0, monthIndex(v2.month) - monthIndex(v2.releaseMonth));
+  x[FEATURE_INDEX['card age (log months)']] = Math.log1p(age);
+  x[FEATURE_INDEX['new card']] = v2.releaseMonth !== null && age <= params.newCardMonths ? 1 : 0;
   return x;
 }
 
@@ -191,7 +318,7 @@ export function learnedAddBreakdown(x: Float64Array, ranker: LearnedRanker): Sco
   const linear = c.reduce((s, v) => s + v, 0);
   const total = 1 / (1 + Math.exp(-(ranker.calibration.slope * linear + ranker.calibration.intercept)));
   const pushed = new Map<ScoreComponent, number>();
-  LEARNED_ADD_FEATURES.forEach((f, j) => {
+  learnedFeatureList(ranker.version).forEach((f, j) => {
     const component = FEATURE_COMPONENT[f];
     if (component) pushed.set(component, (pushed.get(component) ?? 0) + (c[j] ?? 0));
   });
