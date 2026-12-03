@@ -4,7 +4,19 @@ import { useRef } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import type { Route } from "next";
-import { BookOpen, CircleAlert, Copy, Ellipsis, Lock, SquarePen, Trash2, TriangleAlert, WandSparkles, type LucideIcon } from "lucide-react";
+import {
+  BookOpen,
+  CircleAlert,
+  Copy,
+  Ellipsis,
+  ListChecks,
+  Lock,
+  SquarePen,
+  Trash2,
+  TriangleAlert,
+  WandSparkles,
+  type LucideIcon,
+} from "lucide-react";
 import { COMMANDER_DECK_SIZE } from "@mtg/core/commander";
 import type { SavedDeckSummary } from "@mtg/core/contract";
 import { cn } from "cn";
@@ -163,6 +175,7 @@ export function DeckTile({
     },
     { key: "open", label: "Open", aria: `Open ${deck.name}`, icon: BookOpen, href },
     { key: "edit", label: "Edit", aria: `Edit ${deck.name}`, icon: SquarePen, href: `${href}/edit` as Route },
+    { key: "assemble", label: "Assemble", aria: `Assemble ${deck.name}`, icon: ListChecks, href: `${href}/assemble` as Route },
     { key: "copy", label: "Copy", aria: `Copy ${deck.name}`, icon: Copy, onClick: onDuplicate },
     { key: "delete", label: "Delete", aria: `Delete ${deck.name}`, icon: Trash2, onClick: onDelete, destructive: true },
   ];
