@@ -102,6 +102,7 @@ export type Database = {
       }
       card_global_stats: {
         Row: {
+          band_decks_with: number[] | null
           card_id: number
           computed_at: string
           decks_with: number
@@ -109,6 +110,7 @@ export type Database = {
           rate: number
         }
         Insert: {
+          band_decks_with?: number[] | null
           card_id: number
           computed_at?: string
           decks_with: number
@@ -116,6 +118,7 @@ export type Database = {
           rate: number
         }
         Update: {
+          band_decks_with?: number[] | null
           card_id?: number
           computed_at?: string
           decks_with?: number
@@ -724,6 +727,7 @@ export type Database = {
       }
       commander_card_scores: {
         Row: {
+          band_decks_with: number[] | null
           card_id: number
           commander_1: number
           commander_2: number
@@ -736,6 +740,7 @@ export type Database = {
           weight_scale: number | null
         }
         Insert: {
+          band_decks_with?: number[] | null
           card_id: number
           commander_1: number
           commander_2?: number
@@ -748,6 +753,7 @@ export type Database = {
           weight_scale?: number | null
         }
         Update: {
+          band_decks_with?: number[] | null
           card_id?: number
           commander_1?: number
           commander_2?: number
@@ -771,6 +777,7 @@ export type Database = {
       }
       commander_card_stats: {
         Row: {
+          band_decks_with: number[] | null
           card_id: number
           commander_key_id: number
           decks_with: number
@@ -779,6 +786,7 @@ export type Database = {
           synergy: number
         }
         Insert: {
+          band_decks_with?: number[] | null
           card_id: number
           commander_key_id: number
           decks_with: number
@@ -787,6 +795,7 @@ export type Database = {
           synergy: number
         }
         Update: {
+          band_decks_with?: number[] | null
           card_id?: number
           commander_key_id?: number
           decks_with?: number
@@ -1034,16 +1043,19 @@ export type Database = {
       }
       corpus_identity_stats: {
         Row: {
+          bracket_counts: Json
           color_identity: number
           computed_at: string
           deck_months: Json
         }
         Insert: {
+          bracket_counts?: Json
           color_identity: number
           computed_at?: string
           deck_months: Json
         }
         Update: {
+          bracket_counts?: Json
           color_identity?: number
           computed_at?: string
           deck_months?: Json
@@ -3091,6 +3103,8 @@ export type Database = {
         fetchable_basic_only: boolean | null
         layout: string | null
         staple_score: number | null
+        band_decks_with: number[] | null
+        global_band_decks_with: number[] | null
       }
     }
   }

@@ -28,7 +28,7 @@ TopDeck.gg's competitive EDH tournament decks as more top-bracket decks for the 
 The bracket a player asks for should change their adds and builds. Band counts (low 1–2, mid 3, high 4–5) come from our own bracket estimate at precompute, never a declared bracket. They're served per commander and globally, and the learned ranker v2 reads them with card age. The preview-card baseline is fixed in the same tally.
 
 - [x] Task 1: Ticket and a shared deck-bracket estimator
-- [ ] Task 2: Migration and serving_cards
+- [x] Task 2: Migration and serving_cards
 - [ ] Task 3: Tally bands and the preview fix
 - [ ] Task 4: Band counts in commander_card_scores
 - [ ] Task 5: Web serving mapping
