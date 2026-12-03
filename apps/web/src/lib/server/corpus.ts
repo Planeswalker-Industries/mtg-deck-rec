@@ -100,6 +100,21 @@ export function loadCorpusConfig(db: PublicClient): Promise<CorpusConfig> {
   });
 }
 
+/**
+ * Whether TopDeck.gg's tournament decks count in the corpus (`app_config.corpus.countTopdeckDecks`), so the pages that
+ * show corpus numbers credit it. Read beside `parseCorpusSettings`, whose schema strips the key; anything but `true` is off.
+ */
+export function topdeckCounted(value: unknown): boolean {
+  return typeof value === "object" && value !== null && (value as Record<string, unknown>).countTopdeckDecks === true;
+}
+
+/** The TopDeck switch from `app_config.corpus`, uncached: callers cache it (`getCorpusCredits`). */
+export async function loadTopdeckCounted(db: PublicClient): Promise<boolean> {
+  const { data, error } = await db.rpc("get_public_config", { p_key: "corpus" });
+  if (error) throw new Error(`Loading corpus settings failed: ${error.message}`);
+  return topdeckCounted(data);
+}
+
 /** Each colour identity's corpus decks (corpus_identity_stats): per month, and per bracket band summed over them all. */
 interface IdentityStats {
   months: Map<number, DeckMonths>;

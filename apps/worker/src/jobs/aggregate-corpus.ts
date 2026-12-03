@@ -65,10 +65,18 @@ export async function aggregateCorpus({ force = false }: { force?: boolean } = {
     // Every key is rebuilt, so every commander queued as dirty before this read is covered by it.
     const [queued] = await sql<{ seq: string | null }[]>`select max(seq)::text as seq from corpus.dirty_commanders`;
 
-    const tally = await tallyDecks(loadCorpusDecks(sql, { excludeSources }), catalog, config, rolesByCard, brackets, async (n) => {
-      decksRead = n;
-      if (n % HEARTBEAT_EVERY === 0) await heartbeat(sql, id, n);
-    });
+    // The cursor is one statement until it ends, so it needs the worker's timeout: hosted stops plain statements after
+    // 2 minutes, and reading every collated deck takes longer.
+    const reader = await reserve(sql);
+    let tally: Awaited<ReturnType<typeof tallyDecks>>;
+    try {
+      tally = await tallyDecks(loadCorpusDecks(reader, { excludeSources }), catalog, config, rolesByCard, brackets, async (n) => {
+        decksRead = n;
+        if (n % HEARTBEAT_EVERY === 0) await heartbeat(sql, id, n);
+      });
+    } finally {
+      reader.release();
+    }
     const { keys, excluded, eligibleDecks } = tally;
     decksRead = tally.decksRead;
 

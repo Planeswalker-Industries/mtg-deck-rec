@@ -665,7 +665,15 @@ export async function precomputeScores({
             ),
           ),
         ];
-    const rowsByKey = await loadKeyRows(sql, neededKeys);
+    // The cursor is one statement until it ends, so it needs the worker's timeout: hosted stops plain statements after
+    // 2 minutes, and a full run reads every commander-card row.
+    const reader = await reserve(sql);
+    let rowsByKey: Awaited<ReturnType<typeof loadKeyRows>>;
+    try {
+      rowsByKey = await loadKeyRows(reader, neededKeys);
+    } finally {
+      reader.release();
+    }
     const scoring = scoringConfig.corpus;
     const profiles = new Map(
       [...pages].map(([key, page]) => {

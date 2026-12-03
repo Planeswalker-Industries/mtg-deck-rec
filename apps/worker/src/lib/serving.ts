@@ -190,7 +190,7 @@ export async function loadKeys(sql: Sql): Promise<KeyRow[]> {
 }
 
 /** commander_card_stats, grouped by key. */
-export async function loadKeyRows(sql: Sql, keyIds?: readonly number[]): Promise<Map<number, KeyRows>> {
+export async function loadKeyRows(sql: Sql | ReservedSql, keyIds?: readonly number[]): Promise<Map<number, KeyRows>> {
   type StatsRow = {
     commander_key_id: number;
     card_id: number;

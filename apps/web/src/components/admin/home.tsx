@@ -20,7 +20,7 @@ import { LatestRuns } from "./sync-runs";
 /** Placeholder tiles while the site numbers load: one per stat. */
 const SITE_STAT_COUNT = 6;
 /** Placeholder rows while the worker's schedule loads: one per duty with a Run now. */
-const WORKER_DUTY_COUNT = 5;
+const WORKER_DUTY_COUNT = 6;
 
 /** The worker's duties an admin can run now, named as the job list above them names their runs. */
 const DUTY_LABEL: Record<WorkerDuty, string> = {
@@ -29,8 +29,9 @@ const DUTY_LABEL: Record<WorkerDuty, string> = {
   scores: "Commander scores",
   global_pairs: "Card pairs (all decks)",
   edhrec: "EDHREC import",
+  topdeck: "TopDeck sync",
 };
-const DUTY_ORDER: readonly WorkerDuty[] = ["collate", "baseline", "scores", "global_pairs", "edhrec"];
+const DUTY_ORDER: readonly WorkerDuty[] = ["collate", "baseline", "scores", "global_pairs", "edhrec", "topdeck"];
 
 /**
  * How long Run now stays off after an ask. The worker takes an ask within seconds and its run then shows above; a
@@ -46,6 +47,8 @@ const DUTY_COST: Record<WorkerDuty, string> = {
   scores: "Re-scores every commander with the current settings. Several minutes.",
   global_pairs: "Recounts the card pairs over every deck in the corpus. Runs beside the other duties, for a while.",
   edhrec: "Fetches every commander page from EDHREC again, at one request a second. Hours.",
+  topdeck:
+    "Fetches recent TopDeck.gg tournaments again, paced inside TopDeck's API limit. Runs beside the other duties, for minutes; new decks join the corpus at the next collation.",
 };
 const CRAWL_COST =
   "Starts a crawl run now, at one request a second, for up to six hours. A deploy to main stops it, and the day's scheduled run counts this one as the day's.";
@@ -312,7 +315,12 @@ function WorkerSchedule() {
           {DUTY_ORDER.map((duty) => (
             <li key={duty} className="flex min-w-0 flex-col gap-1 py-2">
               <span className="text-sm font-semibold">{DUTY_LABEL[duty]}</span>
-              <RunNow duty={duty} label={DUTY_LABEL[duty]} next={next[duty]} waitingSince={waitingSince(schedule.data, duty)} />
+              {/* As a switched-off crawl source: nothing to start until a person clears the block. */}
+              {duty === "topdeck" && schedule.data.topdeck?.disabled ? (
+                <span className="text-sm text-muted-foreground">Not scheduled: TopDeck is switched off</span>
+              ) : (
+                <RunNow duty={duty} label={DUTY_LABEL[duty]} next={next[duty]} waitingSince={waitingSince(schedule.data, duty)} />
+              )}
             </li>
           ))}
         </ul>
@@ -456,8 +464,8 @@ function TopdeckSection() {
           </p>
           {data.unresolved > 0 && (
             <p className="text-sm text-muted-foreground">
-              {data.unresolved.toLocaleString()} lists name a card the catalog doesn&apos;t know yet: kept as stored, read again after the next
-              catalog update
+              {data.unresolved.toLocaleString()} lists name a card the catalog doesn&apos;t know yet: kept as stored, read again after the
+              next catalog update
             </p>
           )}
           {data.lastRun?.error && <p className="text-xs break-words text-muted-foreground">{data.lastRun.error}</p>}
