@@ -19,7 +19,7 @@ Sprint "TopDeck follow-through" (plan `docs/plan_files/2026-12-02-topdeck-follow
 - [x] Task 1: TopDeck in the worker schedule, with Run now (weekly, `topdeckEveryDays: 7`)
 - [x] Task 2: TopDeck.gg credit while its decks are counted
 - [x] Task 3: Hosted release check, then hand the data to the eval lane. Hosted on 2026-12-03 (read-only role): migrations at `20261203000200`; `topdeck.tournaments` 7,580, `topdeck.decks` 110,407, `topdeck.unresolved_entries` 2,508; `corpus.decks` with `source = 'topdeck'` 110,274 (collated 12:46 UTC); backfill `sync_runs` 1473 (`topdeck_entries`, succeeded 11:53 UTC, 208,104 read, 117,987 changed); `countTopdeckDecks` false; `corpus.edhrec_commander_cards` 1,841,420 listings over 6,989 commanders (Demonic Tutor 2,047, Lightning Bolt 1,556, Swords to Plowshares 2,691).
-- [ ] Task 4: Sprint end
+- [x] Task 4: Sprint end (review fixed in #290; mock build and admin e2e passed 2026-12-03)
 
 After the sprint: the owner turns on **Count in recommendations** if T116's measurement passes it.
 
