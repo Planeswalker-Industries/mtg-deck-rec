@@ -189,16 +189,20 @@ export const curveTargetsFor = (corpus: RankCorpus, scoring: ScoringConfig): Pro
  * The learned add score for a deck's candidates (`scoring.learned`, `learned-adds.ts`): a scorer that returns a
  * nonland card's breakdown from its play rates, its deck affinity (passed in: it moves as a build grows) and its card
  * facts, and null for a land or without a learned ranker, where the blend scores instead. An unknown card's rates are
- * the median of the candidates' known ones.
+ * the median of the candidates' known ones. A v2 ranker also reads the bracket asked for, the band counts and the
+ * card's age against `asked.month`, which it requires.
  */
 export function learnedScorer(
   ranker: LearnedRanker | null,
   candidates: readonly { cardId: number; rates: CardPlayRates | null }[],
   cards: ReadonlyMap<number, RankCard>,
-  corpus: Pick<RankCorpus, 'effectiveDeckCount'>,
+  corpus: Pick<RankCorpus, 'effectiveDeckCount' | 'bandDeckCounts' | 'globalBandDeckCounts'>,
   staples: ReadonlyMap<number, number> | null | undefined,
+  asked: { bracket: number; month?: string | null },
 ): ((cardId: number, affinity: number | null) => ScoreBreakdown | null) | null {
   if (!ranker) return null;
+  const month = asked.month ?? null;
+  if (ranker.version === 2 && month === null) throw new Error('learned ranker v2 needs the current month');
   const scored = (cardId: number) => {
     const card = cards.get(cardId);
     return card && !isFrontLand(card.summary.typeLine) ? card : null;
@@ -214,15 +218,31 @@ export function learnedScorer(
     const card = scored(cardId);
     if (!card) return null;
     const r = rates.get(cardId) ?? null;
-    const x = learnedAddFeatures({
-      rates: r ? rateLogits(r) : null,
-      neutral,
-      effectiveDeckCount: corpus.effectiveDeckCount,
-      affinity,
-      staple: staples?.get(cardId) ?? 0,
-      manaValue: card.summary.manaValue,
-      typeLine: card.summary.typeLine,
-    });
+    const x = learnedAddFeatures(
+      {
+        rates: r ? rateLogits(r) : null,
+        neutral,
+        effectiveDeckCount: corpus.effectiveDeckCount,
+        affinity,
+        staple: staples?.get(cardId) ?? 0,
+        manaValue: card.summary.manaValue,
+        typeLine: card.summary.typeLine,
+        v2:
+          month === null
+            ? undefined
+            : {
+                bracket: asked.bracket,
+                gameChanger: card.summary.gameChanger,
+                bandDecksWith: r?.bandDecksWith ?? null,
+                bandDeckCounts: corpus.bandDeckCounts ?? null,
+                globalBandDecksWith: r?.globalBandDecksWith ?? null,
+                globalBandDeckCounts: corpus.globalBandDeckCounts ?? null,
+                releaseMonth: r?.releaseMonth ?? null,
+                month,
+              },
+      },
+      ranker,
+    );
     return learnedAddBreakdown(x, ranker);
   };
 }
@@ -512,6 +532,7 @@ export function rankAdds({
   affinity = null,
   staples = null,
   buyLines = null,
+  month = null,
   limitPerCategory,
 }: {
   context: RecContext;
@@ -548,6 +569,8 @@ export function rankAdds({
    * doesn't supply that helps one is listed with the collection's cards, not owned, and stays off the buy list.
    */
   buyLines?: BuyLines | null;
+  /** The current month, 'YYYY-MM' (`monthOf`): cards' ages for a v2 learned ranker, which requires it. */
+  month?: string | null;
   limitPerCategory: number;
 }): AddRanking {
   const only = availability !== null && ownedOnly(context);
@@ -609,6 +632,7 @@ export function rankAdds({
     cards,
     corpus,
     staples,
+    { bracket: context.bracket, month },
   );
   const scoreOne = ({ cardId, rates: r, corpusScore }: ReturnType<typeof corpusOf>) => {
     const card = cards.get(cardId);

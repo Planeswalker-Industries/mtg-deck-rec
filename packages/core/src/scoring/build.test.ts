@@ -5,6 +5,7 @@ import { buildTally, gradeDeck, STAT_TOLERANCE_SHARE, toTallyCard } from '../jou
 import { planFixes, type FixCard } from '../journey/fix';
 import { affinityTracker, deckAffinity, pmiIndex } from './affinity';
 import { buildDeck, landTargets, manaSymbols, splitBasics, type BasicColour, type BuildInput } from './build';
+import { LEARNED_ADD_FEATURES_V2, type LearnedRanker } from './learned-adds';
 import type { CardPlayRates, RankCard, RankCorpus } from './rank';
 import { TEST_CORPUS_SETTINGS, TEST_SCORING } from './test-config';
 
@@ -39,7 +40,14 @@ const rates = (inclusion: number): CardPlayRates => ({
   commanderDeckCount: 500,
   commanderRate: { inclusion, synergy: inclusion - 0.05 },
   hasExternalPrior: false,
-  evidence: { scope: 'commander', decksWith: Math.round(inclusion * 500), commanderDeckCount: 500, inclusionRate: inclusion, synergy: inclusion - 0.05, limited: false },
+  evidence: {
+    scope: 'commander',
+    decksWith: Math.round(inclusion * 500),
+    commanderDeckCount: 500,
+    inclusionRate: inclusion,
+    synergy: inclusion - 0.05,
+    limited: false,
+  },
 });
 
 const corpus: RankCorpus = {
@@ -71,7 +79,9 @@ const spells = Array.from({ length: 80 }, (_, i) =>
     identity: i % 2 === 0 ? 1 : 2,
   }),
 );
-const lands = Array.from({ length: 30 }, (_, i) => card(200 + i, `Land ${String(i + 1).padStart(2, '0')}`, 'Land', { manaCost: '', identity: WU }));
+const lands = Array.from({ length: 30 }, (_, i) =>
+  card(200 + i, `Land ${String(i + 1).padStart(2, '0')}`, 'Land', { manaCost: '', identity: WU }),
+);
 const plains = card(300, 'Plains', 'Basic Land — Plains', { manaCost: '', producedMana: 'W' });
 const island = card(301, 'Island', 'Basic Land — Island', { manaCost: '', identity: 2, producedMana: 'U' });
 const all = [commander, ...spells, ...lands, plains, island];
@@ -123,7 +133,12 @@ const statTargets = (types: Record<string, number>, curve: number[] = []): StatT
   curve,
   types: Object.entries(types).map(([cardType, target]) => ({ cardType, label: cardType, target })),
   colourSourceCap: null,
-  bracketLimits: { massLandDenialFromBracket: 4, maxExtraTurnCards: { '1': 0, '2': 2, '3': 2 }, extraTurnLoopResults: [], extraTurnLoopFromBracket: 4 },
+  bracketLimits: {
+    massLandDenialFromBracket: 4,
+    maxExtraTurnCards: { '1': 0, '2': 2, '3': 2 },
+    extraTurnLoopResults: [],
+    extraTurnLoopFromBracket: 4,
+  },
 });
 
 const deckIds = (result: ReturnType<typeof buildDeck>) => result.groups.flatMap((g) => g.cards.map((c) => c.card.id as number));
@@ -137,9 +152,31 @@ describe('manaSymbols and splitBasics', () => {
   });
 
   it('splits basics by symbol share, none for a colour no spell asks for', () => {
-    expect(Object.fromEntries(splitBasics(20, WU, new Map([['W', 3], ['U', 1]])))).toEqual({ W: 15, U: 5 });
+    expect(
+      Object.fromEntries(
+        splitBasics(
+          20,
+          WU,
+          new Map([
+            ['W', 3],
+            ['U', 1],
+          ]),
+        ),
+      ),
+    ).toEqual({ W: 15, U: 5 });
     expect(Object.fromEntries(splitBasics(10, WU, new Map([['W', 4]])))).toEqual({ W: 10 });
-    expect(Object.fromEntries(splitBasics(7, WU, new Map([['W', 1], ['U', 1]])))).toEqual({ W: 4, U: 3 });
+    expect(
+      Object.fromEntries(
+        splitBasics(
+          7,
+          WU,
+          new Map([
+            ['W', 1],
+            ['U', 1],
+          ]),
+        ),
+      ),
+    ).toEqual({ W: 4, U: 3 });
   });
 
   it('splits evenly without symbols, and gives a colourless deck Wastes', () => {
@@ -180,7 +217,8 @@ describe('affinityTracker', () => {
     for (const next of [1, 3]) {
       tracker.add(next);
       deck.push(next);
-      for (const candidate of [2, 4, 9]) expect(tracker.of(candidate)).toEqual(deckAffinity(candidate, deck, lifts, weights, TEST_SCORING.affinity));
+      for (const candidate of [2, 4, 9])
+        expect(tracker.of(candidate)).toEqual(deckAffinity(candidate, deck, lifts, weights, TEST_SCORING.affinity));
     }
   });
 });
@@ -196,6 +234,25 @@ describe('buildDeck', () => {
     expect(result.feasibility).toMatchObject({ slots: 99, filled: 99, filledByValue: 0, open: 0, collectionGaps: [] });
     expect(new Set(ids).size).toBe(ids.length);
     expect(buildDeck(input())).toEqual(result);
+  });
+
+  it('scores with a learned ranker v2 against the month passed in (T114)', () => {
+    const dims = LEARNED_ADD_FEATURES_V2.length;
+    const weights = new Array<number>(dims).fill(0);
+    weights[LEARNED_ADD_FEATURES_V2.indexOf('commander rate (logit)')] = 1;
+    const learned: LearnedRanker = {
+      version: 2,
+      features: [...LEARNED_ADD_FEATURES_V2],
+      weights,
+      mean: new Array<number>(dims).fill(0),
+      scale: new Array<number>(dims).fill(1),
+      calibration: { slope: 1, intercept: 0 },
+      params: { tiltPriorDecks: 100, commanderBandPriorDecks: 20, newCardMonths: 6 },
+      fittedOn: 'test',
+    };
+    const scoring = { ...TEST_SCORING, learned };
+    expect(() => buildDeck(input({ scoring }))).toThrow(/month/);
+    expect(buildDeck(input({ scoring, month: '2026-12' })).feasibility.filled).toBe(99);
   });
 
   it('breaks ties between equal scores on the wider staple, then the name (T083)', () => {
@@ -229,7 +286,9 @@ describe('buildDeck', () => {
   it("keeps each card type inside Deck stats' band, and brings a short one up to it", () => {
     // Creatures are the even spells, which score higher: by play rate the build would run 32 creatures and 31 instants.
     const result = buildDeck(input({ statTargets: statTargets({ creature: 20, instant: 40 }) }));
-    const types = deckIds(result).filter((id) => id < 200).map((id) => cards.get(id)!.summary.typeLine);
+    const types = deckIds(result)
+      .filter((id) => id < 200)
+      .map((id) => cards.get(id)!.summary.typeLine);
     const creatures = types.filter((t) => t.startsWith('Creature')).length;
     expect(creatures).toBeLessThanOrEqual(24);
     expect(types.length - creatures).toBeGreaterThanOrEqual(32);
@@ -256,7 +315,12 @@ describe('buildDeck', () => {
     // A blue 1-drop needing {U}{U}{U} sets a blue target far above white's; symbols alone would favour white.
     const hungry = card(150, 'Blue Hunger', 'Sorcery', { manaCost: '{U}{U}{U}', manaValue: 3, identity: 2 });
     const withHungry = new Map(cards).set(150, hungry);
-    const result = buildDeck(input({ cards: withHungry, context: context({ deck: { commanders: [COMMANDER as CardId], cards: [{ cardId: 150 as CardId, quantity: 1, section: 'main' }] } }) }));
+    const result = buildDeck(
+      input({
+        cards: withHungry,
+        context: context({ deck: { commanders: [COMMANDER as CardId], cards: [{ cardId: 150 as CardId, quantity: 1, section: 'main' }] } }),
+      }),
+    );
     const plainsCount = result.basics.find((b) => b.card.name === 'Plains')?.quantity ?? 0;
     const islandCount = result.basics.find((b) => b.card.name === 'Island')?.quantity ?? 0;
     expect(islandCount).toBeGreaterThan(plainsCount);
@@ -279,7 +343,9 @@ describe('buildDeck', () => {
 
   it('keeps the cards it is given and scores them against the rest', () => {
     const kept = spells[79]!.summary.id;
-    const result = buildDeck(input({ context: context({ deck: { commanders: [COMMANDER as CardId], cards: [{ cardId: kept, quantity: 1, section: 'main' }] } }) }));
+    const result = buildDeck(
+      input({ context: context({ deck: { commanders: [COMMANDER as CardId], cards: [{ cardId: kept, quantity: 1, section: 'main' }] } }) }),
+    );
     const keptCard = result.groups.flatMap((g) => g.cards).find((c) => c.card.id === kept);
     expect(keptCard?.origin).toBe('kept');
     expect(deckIds(result).length + basicCount(result)).toBe(99);
@@ -296,8 +362,24 @@ describe('buildDeck', () => {
       rules,
       cards: { massLandDenial: new Set([2]), extraTurns: new Set([4, 6, 8]) },
       combos: [
-        { variantId: 'c1', pieces: [10, 11], minBracket: 4, results: ['Win the game'], contextualResults: [], templateNames: [], missing: null },
-        { variantId: 'c2', pieces: [12, 13], minBracket: 3, results: ['Win the game'], contextualResults: [], templateNames: [], missing: null },
+        {
+          variantId: 'c1',
+          pieces: [10, 11],
+          minBracket: 4,
+          results: ['Win the game'],
+          contextualResults: [],
+          templateNames: [],
+          missing: null,
+        },
+        {
+          variantId: 'c2',
+          pieces: [12, 13],
+          minBracket: 3,
+          results: ['Win the game'],
+          contextualResults: [],
+          templateNames: [],
+          missing: null,
+        },
       ],
     };
     const result = buildDeck(input({ cards: gcCards, bracketFacts: facts }));
@@ -319,7 +401,12 @@ describe('buildDeck', () => {
     const red = card(400, 'Red Card', 'Instant', { identity: 4, colorIdentity: 'R' });
     const banned = { ...card(401, 'Banned Card', 'Instant', { identity: WU }), legal: false };
     const keptCards = new Map([...cards, [400, red], [401, banned]]);
-    const kept = context({ deck: { commanders: [COMMANDER as CardId], cards: [400, 401, 1].map((id) => ({ cardId: id as CardId, quantity: 1, section: 'main' as const })) } });
+    const kept = context({
+      deck: {
+        commanders: [COMMANDER as CardId],
+        cards: [400, 401, 1].map((id) => ({ cardId: id as CardId, quantity: 1, section: 'main' as const })),
+      },
+    });
     const ids = deckIds(buildDeck(input({ cards: keptCards, context: kept })));
     expect(ids).toContain(1);
     expect(ids).not.toContain(400);
@@ -330,7 +417,17 @@ describe('buildDeck', () => {
     const facts = {
       rules,
       cards: { massLandDenial: new Set<number>(), extraTurns: new Set<number>() },
-      combos: [{ variantId: 'near', pieces: [1, 79], minBracket: 2, results: ['Win the game'], contextualResults: [], templateNames: [], missing: 79 }],
+      combos: [
+        {
+          variantId: 'near',
+          pieces: [1, 79],
+          minBracket: 2,
+          results: ['Win the game'],
+          contextualResults: [],
+          templateNames: [],
+          missing: 79,
+        },
+      ],
     };
     const result = buildDeck(input({ bracketFacts: facts }));
     expect(result.combos.map((c) => [c.id, c.card.id])).toEqual([['near', 79]]);
@@ -339,7 +436,11 @@ describe('buildDeck', () => {
   it('passes Deck stats on roles, card types and colours when every card is available', () => {
     // Half the lands make both colours, as a real pool's duals do; card types and the curve asked for as Deck stats would.
     const duals = new Map(cards);
-    for (const l of lands.slice(0, 15)) duals.set(l.summary.id as number, card(l.summary.id as number, l.summary.name, 'Land', { manaCost: '', identity: WU, producedMana: 'WU' }));
+    for (const l of lands.slice(0, 15))
+      duals.set(
+        l.summary.id as number,
+        card(l.summary.id as number, l.summary.name, 'Land', { manaCost: '', identity: WU, producedMana: 'WU' }),
+      );
     const targets = statTargets({ creature: 30, instant: 30 }, [0, 11, 11, 11, 10, 10, 10, 0]);
     const result = buildDeck(input({ cards: duals, statTargets: targets }));
     const main = [
@@ -358,11 +459,20 @@ describe('buildDeck', () => {
 
   it('leaves Fix nothing to do: a fresh build is in line on every line Fix counts', () => {
     const duals = new Map(cards);
-    for (const l of lands.slice(0, 15)) duals.set(l.summary.id as number, card(l.summary.id as number, l.summary.name, 'Land', { manaCost: '', identity: WU, producedMana: 'WU' }));
+    for (const l of lands.slice(0, 15))
+      duals.set(
+        l.summary.id as number,
+        card(l.summary.id as number, l.summary.name, 'Land', { manaCost: '', identity: WU, producedMana: 'WU' }),
+      );
     const targets = statTargets({ creature: 30, instant: 30 }, [0, 11, 11, 11, 10, 10, 10, 0]);
     const result = buildDeck(input({ cards: duals, statTargets: targets }));
     const picked = result.groups.flatMap((g) => g.cards);
-    const fixCard = (summary: CardSummary, score: number): FixCard => ({ card: summary, roles: roles.get(summary.id) ?? [], score, owned: null });
+    const fixCard = (summary: CardSummary, score: number): FixCard => ({
+      card: summary,
+      roles: roles.get(summary.id) ?? [],
+      score,
+      owned: null,
+    });
     const deck = [...picked.map((c) => fixCard(c.card, c.score.total)), ...result.basics.map((b) => fixCard(b.card, 0))];
     const inDeck = new Set(deck.map((c) => c.card.id as number));
     const main = [
@@ -371,7 +481,9 @@ describe('buildDeck', () => {
     ];
     // Every card the build passed over may come in, and so may the basic lands.
     const ins = [
-      ...[...spells, ...lands].filter((c) => !inDeck.has(c.summary.id)).map((c) => fixCard(duals.get(c.summary.id)!.summary, playRates.get(c.summary.id)?.commanderRate?.inclusion ?? 0)),
+      ...[...spells, ...lands]
+        .filter((c) => !inDeck.has(c.summary.id))
+        .map((c) => fixCard(duals.get(c.summary.id)!.summary, playRates.get(c.summary.id)?.commanderRate?.inclusion ?? 0)),
       ...[plains, island].map((c) => fixCard(c.summary, 0)),
     ];
     const moves = planFixes({
@@ -393,9 +505,20 @@ describe('buildDeck', () => {
     const DRAW = 'draw-role';
     const drawSpells = spells.filter((_, i) => i % 5 === 1).map((c) => c.summary.id as number);
     const landIds = lands.map((c) => c.summary.id as number);
-    const withDraw = new Map<number, readonly string[]>([...roles, ...[...drawSpells, ...landIds].map((id): [number, string[]] => [id, [DRAW]])]);
+    const withDraw = new Map<number, readonly string[]>([
+      ...roles,
+      ...[...drawSpells, ...landIds].map((id): [number, string[]] => [id, [DRAW]]),
+    ]);
     const target = 7;
-    const result = buildDeck(input({ roles: withDraw, roleTargets: [{ roleId: RAMP, label: 'Ramp', target: 10 }, { roleId: DRAW, label: 'Draw', target }] }));
+    const result = buildDeck(
+      input({
+        roles: withDraw,
+        roleTargets: [
+          { roleId: RAMP, label: 'Ramp', target: 10 },
+          { roleId: DRAW, label: 'Draw', target },
+        ],
+      }),
+    );
     const drawing = deckIds(result).filter((id) => withDraw.get(id)?.includes(DRAW)).length;
     expect(drawing).toBeLessThanOrEqual(target * (1 + STAT_TOLERANCE_SHARE));
   });
@@ -421,7 +544,13 @@ describe('buildDeck', () => {
 
     it('never shows one owned copy twice through a twin standing in', () => {
       // Lands 200 and 201 are twins and the player owns one copy of 200: it can fill one slot, for either card.
-      const twinned = availability({ owned, builtDecks: [] }, new Map([[200, 200], [201, 200]]));
+      const twinned = availability(
+        { owned, builtDecks: [] },
+        new Map([
+          [200, 200],
+          [201, 200],
+        ]),
+      );
       const result = buildDeck(input({ context: collection, availability: twinned, standIns: cards, poolIds: [...ownedPool, 201] }));
       expect(deckIds(result).filter((id) => id === 200)).toHaveLength(1);
     });
@@ -429,7 +558,9 @@ describe('buildDeck', () => {
     it('fills spell slots past the quality floor, but leaves weak nonbasic lands to basics while basics stay in their band', () => {
       const scoring = { ...TEST_SCORING, build: { ...TEST_SCORING.build, qualityFloor: 1 } };
       // These decks run 34 basics: 36 of them is inside the band.
-      const result = buildDeck(input({ context: collection, availability: available, poolIds: ownedPool, scoring, corpus: { ...corpus, basicLandCount: 34 } }));
+      const result = buildDeck(
+        input({ context: collection, availability: available, poolIds: ownedPool, scoring, corpus: { ...corpus, basicLandCount: 34 } }),
+      );
       const ids = deckIds(result);
       expect(ids.filter((id) => id < 200)).toHaveLength(30);
       expect(ids.filter((id) => id >= 200)).toHaveLength(0);
@@ -452,7 +583,14 @@ describe('buildDeck', () => {
       const duals = lands.slice(0, 5).map((c) => ({ ...c, summary: { ...c.summary, producedMana: 'WU' } }));
       const withDuals = new Map([...cards, ...duals.map((c) => [c.summary.id as number, c] as const)]);
       const result = buildDeck(
-        input({ context: collection, availability: available, poolIds: ownedPool, scoring, cards: withDuals, corpus: { ...corpus, basicLandCount: 34 } }),
+        input({
+          context: collection,
+          availability: available,
+          poolIds: ownedPool,
+          scoring,
+          cards: withDuals,
+          corpus: { ...corpus, basicLandCount: 34 },
+        }),
       );
       expect(deckIds(result).filter((id) => id >= 200).length).toBeGreaterThan(0);
     });
@@ -471,20 +609,32 @@ describe('buildDeck', () => {
 
     it('buys nothing for a line the collection fills, or without the open pool', () => {
       const buying = context({ ownership: { kind: 'account' }, ownershipMode: 'only', buyFor: [RAMP] });
-      const filled = buildDeck(input({ context: buying, availability: available, poolIds: ownedPool, fillIds: openPool, corpus: { ...corpus, roleProfile: { [RAMP]: 3 } } }));
+      const filled = buildDeck(
+        input({
+          context: buying,
+          availability: available,
+          poolIds: ownedPool,
+          fillIds: openPool,
+          corpus: { ...corpus, roleProfile: { [RAMP]: 3 } },
+        }),
+      );
       expect(filled.feasibility.filledByValue).toBe(0);
       expect(buildDeck(input({ context: buying, availability: available, poolIds: ownedPool })).feasibility.filledByValue).toBe(0);
     });
 
     it('does not call a line over its band a gap: more cards would not help', () => {
       // A target of one ramp card; the collection's spells all go in, three ramp cards among them.
-      const result = buildDeck(input({ context: collection, availability: available, poolIds: ownedPool, corpus: { ...corpus, roleProfile: { [RAMP]: 1 } } }));
+      const result = buildDeck(
+        input({ context: collection, availability: available, poolIds: ownedPool, corpus: { ...corpus, roleProfile: { [RAMP]: 1 } } }),
+      );
       expect(deckIds(result).filter((id) => (roles.get(id) ?? []).includes(RAMP))).toHaveLength(3);
       expect(result.feasibility.collectionGaps).not.toContain(RAMP);
     });
 
     it('fills the open slots with unowned cards by value, with a running total', () => {
-      const result = buildDeck(input({ context: collection, availability: available, poolIds: ownedPool, fillIds: openPool, fill: 'value' }));
+      const result = buildDeck(
+        input({ context: collection, availability: available, poolIds: ownedPool, fillIds: openPool, fill: 'value' }),
+      );
       const fills = result.groups.flatMap((g) => g.cards).filter((c) => c.origin === 'fill');
       expect(fills.length).toBe(result.feasibility.filledByValue);
       expect(fills.every((c) => !owned.has(c.card.id))).toBe(true);
@@ -511,7 +661,9 @@ describe('buildDeck with a budget (T091)', () => {
     expect(spent(result)).toBe(10);
     expect(result.feasibility.open).toBeGreaterThan(0);
     // From a collection, owned cards cost nothing and $3 buys three more.
-    const fromCollection = buildDeck(input({ context: collection({ spendLeftUsd: 3 }), availability: available, poolIds: ownedPool, fillIds: openPool }));
+    const fromCollection = buildDeck(
+      input({ context: collection({ spendLeftUsd: 3 }), availability: available, poolIds: ownedPool, fillIds: openPool }),
+    );
     expect(fromCollection.feasibility.filledByValue).toBe(3);
     expect(fromCollection.fillCost).toEqual({ usd: 3, cards: 3, asOf: '2026-10-06T00:00:00Z' });
   });
@@ -519,7 +671,13 @@ describe('buildDeck with a budget (T091)', () => {
   it('build owned over-cap cards stay', () => {
     const pricey = { ...spells[0]!, summary: { ...spells[0]!.summary, price: { ...spells[0]!.summary.price!, usd: 50 } } };
     const result = buildDeck(
-      input({ context: collection({ cardCapUsd: 0 }), availability: available, poolIds: ownedPool, fillIds: openPool, cards: new Map([...cards, [1, pricey]]) }),
+      input({
+        context: collection({ cardCapUsd: 0 }),
+        availability: available,
+        poolIds: ownedPool,
+        fillIds: openPool,
+        cards: new Map([...cards, [1, pricey]]),
+      }),
     );
     expect(deckIds(result)).toContain(1);
     expect(deckIds(result).every((id) => owned.has(id))).toBe(true);
@@ -527,7 +685,14 @@ describe('buildDeck with a budget (T091)', () => {
 
   it('build with spend 0 places no unowned card', () => {
     // The budget stands in for the lines opened to buying: with $0, Ramp stays a gap.
-    const result = buildDeck(input({ context: collection({ spendLeftUsd: 0 }, { buyFor: [RAMP] }), availability: available, poolIds: ownedPool, fillIds: openPool }));
+    const result = buildDeck(
+      input({
+        context: collection({ spendLeftUsd: 0 }, { buyFor: [RAMP] }),
+        availability: available,
+        poolIds: ownedPool,
+        fillIds: openPool,
+      }),
+    );
     expect(result.feasibility.filledByValue).toBe(0);
     expect(result.feasibility.collectionGaps).toContain(RAMP);
     const none = buildDeck(input({ context: context({ budget: { spendLeftUsd: 0 } }) }));
@@ -536,10 +701,14 @@ describe('buildDeck with a budget (T091)', () => {
   });
 
   it('fills the gaps from unowned cards within a card cap', () => {
-    const result = buildDeck(input({ context: collection({ cardCapUsd: 1 }), availability: available, poolIds: ownedPool, fillIds: openPool }));
+    const result = buildDeck(
+      input({ context: collection({ cardCapUsd: 1 }), availability: available, poolIds: ownedPool, fillIds: openPool }),
+    );
     expect(result.feasibility.collectionGaps).not.toContain(RAMP);
     expect(result.feasibility.filledByValue).toBeGreaterThan(0);
-    const over = buildDeck(input({ context: collection({ cardCapUsd: 0.5 }), availability: available, poolIds: ownedPool, fillIds: openPool }));
+    const over = buildDeck(
+      input({ context: collection({ cardCapUsd: 0.5 }), availability: available, poolIds: ownedPool, fillIds: openPool }),
+    );
     expect(over.feasibility.filledByValue).toBe(0);
   });
 
@@ -547,7 +716,17 @@ describe('buildDeck with a budget (T091)', () => {
     const facts = {
       rules,
       cards: { massLandDenial: new Set<number>(), extraTurns: new Set<number>() },
-      combos: [{ variantId: 'near', pieces: [1, 79], minBracket: 2, results: ['Win the game'], contextualResults: [], templateNames: [], missing: 79 }],
+      combos: [
+        {
+          variantId: 'near',
+          pieces: [1, 79],
+          minBracket: 2,
+          results: ['Win the game'],
+          contextualResults: [],
+          templateNames: [],
+          missing: 79,
+        },
+      ],
     };
     const offered = (budget: RecContext['budget']) => buildDeck(input({ context: context(budget ? { budget } : {}), bracketFacts: facts }));
     expect(offered({ cardCapUsd: 1 }).combos.map((c) => c.card.id)).toEqual([79]);

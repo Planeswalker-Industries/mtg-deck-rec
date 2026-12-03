@@ -210,6 +210,8 @@ export interface BuildInput {
    * absent (the offline evaluation): roles only.
    */
   statTargets?: StatTargets | null;
+  /** The current month, 'YYYY-MM' (`monthOf`): cards' ages for a v2 learned ranker, which requires it. */
+  month?: string | null;
 }
 
 export interface BuildRanking {
@@ -314,6 +316,7 @@ export function buildDeck(input: BuildInput): BuildRanking {
     cards,
     corpus,
     input.staples,
+    { bracket, month: input.month },
   );
 
   /** m(c | deck): the add score against a deck's role shortfalls, curve and affinity. */

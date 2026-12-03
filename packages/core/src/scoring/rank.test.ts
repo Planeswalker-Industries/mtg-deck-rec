@@ -2,8 +2,18 @@ import { describe, expect, it } from 'vitest';
 import { availability, type BuiltDeck } from '../collection/availability';
 import type { CardId, CardSummary, DeckId, IsoDateTime, OracleId, RecContext } from '../contract';
 import { buyLines, type BuyLines } from '../journey/buy-for';
-import { rankAdds, rankCuts, rankSwaps, type CardPlayRates, type RankCard, type RankCorpus, type SwapPool, type SwapPoolCandidate } from './rank';
+import {
+  rankAdds,
+  rankCuts,
+  rankSwaps,
+  type CardPlayRates,
+  type RankCard,
+  type RankCorpus,
+  type SwapPool,
+  type SwapPoolCandidate,
+} from './rank';
 import { comboResultWeight } from './combos';
+import { LEARNED_ADD_FEATURES_V2, type LearnedRanker } from './learned-adds';
 import { TEST_CORPUS_SETTINGS, TEST_SCORING } from './test-config';
 
 const WHITE = 1;
@@ -35,10 +45,24 @@ const rates = (inclusion: number): CardPlayRates => ({
   commanderDeckCount: 500,
   commanderRate: { inclusion, synergy: inclusion - 0.05 },
   hasExternalPrior: false,
-  evidence: { scope: 'commander', decksWith: Math.round(inclusion * 500), commanderDeckCount: 500, inclusionRate: inclusion, synergy: inclusion - 0.05, limited: false },
+  evidence: {
+    scope: 'commander',
+    decksWith: Math.round(inclusion * 500),
+    commanderDeckCount: 500,
+    inclusionRate: inclusion,
+    synergy: inclusion - 0.05,
+    limited: false,
+  },
 });
 
-const corpus: RankCorpus = { settings: TEST_CORPUS_SETTINGS, confidence: 'full', effectiveDeckCount: 500, roleProfile: {}, curveProfile: {}, prior: null };
+const corpus: RankCorpus = {
+  settings: TEST_CORPUS_SETTINGS,
+  confidence: 'full',
+  effectiveDeckCount: 500,
+  roleProfile: {},
+  curveProfile: {},
+  prior: null,
+};
 
 const context = (ownershipMode: 'only' | 'first' = 'only', deckCards: number[] = []): RecContext => ({
   deck: {
@@ -114,7 +138,7 @@ describe('rankAdds with a collection (T059)', () => {
     expect(talismanEntry?.valueScore).toBeNull();
   });
 
-  it("suggests a card held by a built deck, tagged with that deck", () => {
+  it('suggests a card held by a built deck, tagged with that deck', () => {
     const { groups, buyList } = addsWith([[1, 1]], [otherDeck]);
     const ring = groups.flatMap((g) => g.suggestions).find((s) => s.card.name === 'Sol Ring');
     expect(ring?.conflicts).toEqual([otherDeck.deck]);
@@ -193,6 +217,55 @@ describe('rankAdds staple tiebreak (T083)', () => {
 
   it('keeps the pool order without staple scores', () => {
     expect(adds(false).map((s) => s.card.name)).toEqual(['Orzhov Signet', 'Thought Vessel']);
+  });
+});
+
+describe('rankAdds with a learned ranker v2 (T114)', () => {
+  const dims = LEARNED_ADD_FEATURES_V2.length;
+  const weights = new Array<number>(dims).fill(0);
+  weights[LEARNED_ADD_FEATURES_V2.indexOf('commander rate (logit)')] = 1;
+  weights[LEARNED_ADD_FEATURES_V2.indexOf('game changer × bracket')] = 1;
+  const learned: LearnedRanker = {
+    version: 2,
+    features: [...LEARNED_ADD_FEATURES_V2],
+    weights,
+    mean: new Array<number>(dims).fill(0),
+    scale: new Array<number>(dims).fill(1),
+    calibration: { slope: 1, intercept: 0 },
+    params: { tiltPriorDecks: 100, commanderBandPriorDecks: 20, newCardMonths: 6 },
+    fittedOn: 'test',
+  };
+  // The Signet is a Game Changer here, played a little less than the Vessel.
+  const gcSignet: RankCard = { ...signet, summary: { ...signet.summary, gameChanger: true } };
+  const v2Cards = new Map([...cards, [2, gcSignet]]);
+  const v2Rates = new Map<number, CardPlayRates>([
+    [2, rates(0.4)],
+    [3, rates(0.45)],
+  ]);
+  const adds = (bracket: RecContext['bracket'], month: string | null = '2026-12') =>
+    rankAdds({
+      context: { ...context('first'), bracket, ownership: null },
+      poolIds: [2, 3],
+      cards: v2Cards,
+      rates: v2Rates,
+      roles: new Map(),
+      corpus,
+      roleTargets: [],
+      roleTags: new Map(),
+      ownedBoost: 0,
+      scoring: { ...TEST_SCORING, learned },
+      availability: null,
+      month,
+      limitPerCategory: 10,
+    }).groups.flatMap((g) => g.suggestions.map((s) => s.card.name));
+
+  it('ranks by the bracket asked for', () => {
+    expect(adds(2)).toEqual(['Thought Vessel', 'Orzhov Signet']);
+    expect(adds(5)).toEqual(['Orzhov Signet', 'Thought Vessel']);
+  });
+
+  it('needs the current month', () => {
+    expect(() => adds(3, null)).toThrow(/month/);
   });
 });
 
@@ -291,7 +364,11 @@ describe('rankSwaps ladder (T088)', () => {
   const target = card(30, 'Mind Stone', 'Artifact');
   const fellwar = card(5, 'Fellwar Stone', 'Artifact');
   const marble = card(6, 'Marble Diamond', 'Artifact');
-  const candidate = (c: RankCard, match?: 'tags' | 'role' | 'slot', tagSimilarity = match === 'role' || match === 'slot' ? 0 : 0.6): SwapPoolCandidate => ({
+  const candidate = (
+    c: RankCard,
+    match?: 'tags' | 'role' | 'slot',
+    tagSimilarity = match === 'role' || match === 'slot' ? 0 : 0.6,
+  ): SwapPoolCandidate => ({
     cardId: c.summary.id,
     card: c,
     tagSimilarity,
@@ -302,19 +379,32 @@ describe('rankSwaps ladder (T088)', () => {
     ...(match ? { match } : {}),
   });
   const run = (candidates: SwapPoolCandidate[]) =>
-    rankSwaps({ target, corpus, candidates }, { context: { ...context('only', [30]), ownership: null }, limit: 20, ownedBoost: 0, scoring: TEST_SCORING });
+    rankSwaps(
+      { target, corpus, candidates },
+      { context: { ...context('only', [30]), ownership: null }, limit: 20, ownedBoost: 0, scoring: TEST_SCORING },
+    );
   const rungs = (candidates: SwapPoolCandidate[]) => run(candidates).suggestions.map((s) => s.match);
 
   it('leaves the lower rungs out when the tags rung has enough', () => {
     const tagsOnly = run([candidate(ring, 'tags'), candidate(signet, 'tags'), candidate(vessel, 'tags')]);
-    const withLower = run([candidate(ring, 'tags'), candidate(signet, 'tags'), candidate(vessel, 'tags'), candidate(talisman, 'role'), candidate(fellwar, 'slot')]);
+    const withLower = run([
+      candidate(ring, 'tags'),
+      candidate(signet, 'tags'),
+      candidate(vessel, 'tags'),
+      candidate(talisman, 'role'),
+      candidate(fellwar, 'slot'),
+    ]);
     expect(withLower.suggestions.map((s) => s.match)).toEqual(['tags', 'tags', 'tags']);
     // Same cards, same order, same scores as a pool with no lower rung at all.
     expect(withLower.suggestions).toEqual(tagsOnly.suggestions);
   });
 
   it('adds the role rung after a short tags rung, and the slot rung only if still short', () => {
-    expect(rungs([candidate(ring, 'tags'), candidate(talisman, 'role'), candidate(fellwar, 'role'), candidate(marble, 'slot')])).toEqual(['tags', 'role', 'role']);
+    expect(rungs([candidate(ring, 'tags'), candidate(talisman, 'role'), candidate(fellwar, 'role'), candidate(marble, 'slot')])).toEqual([
+      'tags',
+      'role',
+      'role',
+    ]);
     expect(rungs([candidate(ring, 'tags'), candidate(talisman, 'role'), candidate(marble, 'slot')])).toEqual(['tags', 'role', 'slot']);
     expect(rungs([candidate(marble, 'slot')])).toEqual(['slot']);
   });
@@ -486,7 +576,8 @@ describe('bracket rules and combos (T060)', () => {
 
 describe('comboResultWeight', () => {
   it('ranks winning over infinite mana over other results over contextual ones', () => {
-    const weight = (results: string[], contextualResults: string[] = []) => comboResultWeight({ results, contextualResults }, TEST_SCORING.combos);
+    const weight = (results: string[], contextualResults: string[] = []) =>
+      comboResultWeight({ results, contextualResults }, TEST_SCORING.combos);
     expect(weight(['Infinite colored mana', 'Win the game'])).toBe(1);
     expect(weight(['Infinite colorless mana'])).toBe(0.8);
     expect(weight(['Infinite lifegain'])).toBe(0.5);
@@ -603,7 +694,9 @@ describe('budgets (T091)', () => {
   });
 
   it('owned over-cap cards stay', () => {
-    const owned = budgetAdds([[1, 1]], { cardCapUsd: 0 }).groups.flatMap((g) => g.suggestions).find((s) => s.card.name === 'Sol Ring');
+    const owned = budgetAdds([[1, 1]], { cardCapUsd: 0 })
+      .groups.flatMap((g) => g.suggestions)
+      .find((s) => s.card.name === 'Sol Ring');
     expect(owned?.owned).toEqual({ quantity: 1 });
   });
 
@@ -627,7 +720,8 @@ describe('budgets (T091)', () => {
 
   it('next same-role card fills', () => {
     // Talisman (unpriced) leads the artifacts, then Sol Ring ($2), then Orzhov Signet ($0.50).
-    const lead = (budget: RecContext['budget']) => budgetAdds(null, budget).groups.find((g) => g.category === 'artifact')?.suggestions[0]?.card.name;
+    const lead = (budget: RecContext['budget']) =>
+      budgetAdds(null, budget).groups.find((g) => g.category === 'artifact')?.suggestions[0]?.card.name;
     expect(lead(undefined)).toBe('Talisman of Hierarchy');
     expect(lead({ cardCapUsd: 2 })).toBe('Sol Ring');
     expect(lead({ cardCapUsd: 1 })).toBe('Orzhov Signet');
@@ -666,7 +760,17 @@ describe('budgets (T091)', () => {
             extraTurnLoopFromBracket: 4,
           },
           cards: { massLandDenial: new Set(), extraTurns: new Set() },
-          combos: [{ variantId: '52-53', pieces: [52, 53], minBracket: 3, results: ['Win the game'], contextualResults: [], templateNames: [], missing: 53 }],
+          combos: [
+            {
+              variantId: '52-53',
+              pieces: [52, 53],
+              minBracket: 3,
+              results: ['Win the game'],
+              contextualResults: [],
+              templateNames: [],
+              missing: 53,
+            },
+          ],
         },
         limitPerCategory: 10,
       }).combos?.map((c) => c.card.name);
@@ -706,10 +810,18 @@ describe('budgets (T091)', () => {
       matchedTags: [],
       rates: playRates.get(c.summary.id) ?? null,
     });
-    const pool: SwapPool = { target, corpus, candidates: [candidate(ring, 0.9), candidate(signet, 0.6), candidate(vessel, 0.5), candidate(talisman, 0.6)] };
+    const pool: SwapPool = {
+      target,
+      corpus,
+      candidates: [candidate(ring, 0.9), candidate(signet, 0.6), candidate(vessel, 0.5), candidate(talisman, 0.6)],
+    };
     const swaps = (budget: RecContext['budget'], owned: [number, number][] | null = null) =>
       rankSwaps(pool, {
-        context: { ...context(owned ? 'first' : 'only', [30]), ...(owned ? {} : { ownership: null }), ...(budget === undefined ? {} : { budget }) },
+        context: {
+          ...context(owned ? 'first' : 'only', [30]),
+          ...(owned ? {} : { ownership: null }),
+          ...(budget === undefined ? {} : { budget }),
+        },
         limit: 10,
         ownedBoost: 0,
         scoring: TEST_SCORING,
@@ -744,7 +856,12 @@ describe('budgets (T091)', () => {
     });
 
     it('no budget is identical', () => {
-      const explicit = rankSwaps(pool, { context: { ...context('only', [30]), ownership: null, budget: undefined }, limit: 10, ownedBoost: 0, scoring: TEST_SCORING });
+      const explicit = rankSwaps(pool, {
+        context: { ...context('only', [30]), ownership: null, budget: undefined },
+        limit: 10,
+        ownedBoost: 0,
+        scoring: TEST_SCORING,
+      });
       expect(explicit).toStrictEqual(swaps(undefined));
     });
   });

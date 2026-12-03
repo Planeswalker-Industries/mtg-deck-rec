@@ -197,7 +197,7 @@ export type BracketBand = (typeof BRACKET_BANDS)[number];
 /** Brackets up to this one share the low band (1 and 2 have few decks apart). */
 const LOW_BAND_MAX_BRACKET = 2;
 /** The one bracket of the middle band. */
-const MID_BAND_BRACKET = 3;
+export const MID_BAND_BRACKET = 3;
 
 export const bandOf = (bracket: number): BracketBand =>
   bracket <= LOW_BAND_MAX_BRACKET ? 'low' : bracket === MID_BAND_BRACKET ? 'mid' : 'high';
