@@ -1,4 +1,5 @@
 import type { ReservedSql } from './db';
+import type { Bracket } from '@mtg/core/contract';
 import type { BracketData } from './bracket-data';
 import {
   decksSinceRelease,
@@ -131,47 +132,77 @@ export async function tallyDecks(
 
     const { key, commanders, identity, month, cardIds } = resolved.deck;
     let aggregate = keys.get(key);
-    if (!aggregate) {
-      aggregate = {
-        commanders,
-        identity,
-        decks: 0,
-        sources: {},
-        months: {},
-        roleCounts: {},
-        curveCounts: {},
-        typeCounts: {},
-        lands: 0,
-        basicLands: 0,
-        bands: [0, 0, 0],
-        cards: new Map(),
-      };
-      keys.set(key, aggregate);
-    }
-    // A key's band count must fit its packed field; no commander comes near 131,072 decks.
-    if (aggregate.decks + 1 >= BAND_PACK_BASE) throw new Error(`commander key ${key} has more decks than the band packing holds`);
-    const bracket =
-      deck.source === TOPDECK_SOURCE
-        ? TOPDECK_BRACKET
-        : deckBracket([...cardIds], deck.commanderIds, brackets.combosByCard, isGameChanger, brackets.cards, brackets.rules);
-    const band = BRACKET_BANDS.indexOf(bandOf(bracket));
-    const unit = BAND_UNITS[band] ?? 0;
-    aggregate.decks++;
-    aggregate.bands[band as 0 | 1 | 2]++;
-    bump(aggregate.sources, deck.source);
-    bump(aggregate.months, month);
-    for (const id of cardIds) {
-      const releaseMonth = catalog.get(id)?.releaseMonth ?? null;
-      if (releaseMonth === null || month >= releaseMonth) aggregate.cards.set(id, (aggregate.cards.get(id) ?? 0) + unit);
-      for (const role of rolesByCard.get(id) ?? []) bump(aggregate.roleCounts, role);
-      tallyShape(aggregate, catalog.get(id));
-    }
-    aggregate.lands += deck.basicLands;
-    aggregate.basicLands += deck.basicLands;
+    if (!aggregate) keys.set(key, (aggregate = emptyAggregate(commanders, identity)));
+    const bracket = deckBracketOf(deck.source, cardIds, deck.commanderIds, brackets, isGameChanger);
+    countDeck(aggregate, key, { month, cardIds, basicLands: deck.basicLands, source: deck.source }, bracket, catalog, rolesByCard);
     eligibleDecks++;
   }
   return { keys, excluded, decksRead, eligibleDecks };
 }
+
+/** A key's counts before its first deck. */
+export function emptyAggregate(commanders: CatalogCard[], identity: number): KeyAggregate {
+  return {
+    commanders,
+    identity,
+    decks: 0,
+    sources: {},
+    months: {},
+    roleCounts: {},
+    curveCounts: {},
+    typeCounts: {},
+    lands: 0,
+    basicLands: 0,
+    bands: [0, 0, 0],
+    cards: new Map(),
+  };
+}
+
+/** Our bracket for a counted deck: bracket 5 for a TopDeck deck (tournament play), else our estimate from its cards. */
+export function deckBracketOf(
+  source: string,
+  cardIds: Iterable<number>,
+  commanderIds: readonly number[],
+  brackets: BracketData,
+  isGameChanger: (cardId: number) => boolean,
+): Bracket {
+  return source === TOPDECK_SOURCE
+    ? TOPDECK_BRACKET
+    : deckBracket([...cardIds], commanderIds, brackets.combosByCard, isGameChanger, brackets.cards, brackets.rules);
+}
+
+/**
+ * Adds one deck to its key's counts, in its bracket's band. A card counts only when the deck was updated in or after
+ * the card's first-printing month. The tally and the evaluation both count through here, so they agree.
+ */
+export function countDeck(
+  aggregate: KeyAggregate,
+  key: string,
+  deck: { source: string; month: string; cardIds: Iterable<number>; basicLands: number },
+  bracket: Bracket,
+  catalog: ReadonlyMap<number, CatalogCard>,
+  rolesByCard: ReadonlyMap<number, readonly string[]>,
+): void {
+  // A key's band count must fit its packed field; no commander comes near 131,072 decks.
+  if (aggregate.decks + 1 >= BAND_PACK_BASE) throw new Error(`commander key ${key} has more decks than the band packing holds`);
+  const band = BRACKET_BANDS.indexOf(bandOf(bracket));
+  const unit = BAND_UNITS[band] ?? 0;
+  aggregate.decks++;
+  aggregate.bands[band as 0 | 1 | 2]++;
+  bump(aggregate.sources, deck.source);
+  bump(aggregate.months, deck.month);
+  for (const id of deck.cardIds) {
+    const releaseMonth = catalog.get(id)?.releaseMonth ?? null;
+    if (releaseMonth === null || deck.month >= releaseMonth) aggregate.cards.set(id, (aggregate.cards.get(id) ?? 0) + unit);
+    for (const role of rolesByCard.get(id) ?? []) bump(aggregate.roleCounts, role);
+    tallyShape(aggregate, catalog.get(id));
+  }
+  aggregate.lands += deck.basicLands;
+  aggregate.basicLands += deck.basicLands;
+}
+
+/** Decks running a card, from its packed band counts. */
+export const decksWithOf = (packed: number): number => sumBands(unpackBands(packed));
 
 /** One card's place in a deck's shape: a land, or a nonland card at its mana value and of its counted type. */
 export function tallyShape(

@@ -3,6 +3,7 @@ import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, r
 import path from 'node:path';
 import v8 from 'node:v8';
 import { bandOf, BRACKET_BANDS, type BracketBand } from '@mtg/core/commander';
+import type { Bracket } from '@mtg/core/contract';
 import {
   ADD_POOL_SIZE,
   bootstrapMean,
@@ -13,12 +14,16 @@ import {
   deckCurve,
   fitConditionalLogit,
   LEARNED_ADD_FEATURES,
+  LEARNED_ADD_FEATURES_V2,
   learnedAddFeatures,
   learnedLinearScore,
-  logitOf,
+  learnedV2Input,
+  monthIndex,
   neutralRateLogits,
   rateLogits,
+  type LearnedAddInput,
   type LearnedRanker,
+  type LearnedV2Params,
   linearScores,
   nearestDecks,
   neighbourIndex,
@@ -45,6 +50,7 @@ import { readSnapshot, SNAPSHOT_VERSION, type Snapshot, type SnapshotContent } f
 import { loadBracketData, type BracketData } from '../lib/bracket-data';
 import { loadCorpusConfig, type CorpusConfig } from '../lib/corpus';
 import { connect, DATABASE_URL, reserve, type Sql } from '../lib/db';
+import { decksWithOf } from '../lib/key-stats';
 import { loadPairPoolDepth } from '../lib/serving';
 import {
   aggregate,
@@ -125,14 +131,11 @@ const VOTE_CANDIDATES = 300;
 const SIMILAR_CANDIDATES = 300;
 /** Nonland slots of prior toward the corpus-wide tag shares: about two decks' worth, so one deck can't swing a profile. */
 const TAG_PRIOR_SLOTS = 130;
-/** Decks of prior toward a card's overall rate when tilting it by bracket. */
+/** Decks of prior toward a card's overall rate when tilting it by bracket (the v2 row's `tiltPriorDecks`). */
 const BRACKET_PRIOR_DECKS = 100;
 /** A card this many months old or younger is new: the corpus has barely caught up with it. */
 const NEW_CARD_MONTHS = 6;
-const MONTHS_PER_YEAR = 12;
 const MS_PER_SECOND = 1000;
-/** The middle bracket, around which a Game Changer's bracket term is centred. */
-const MIDDLE_BRACKET = 3;
 /** Commanders graded between checkpoints: a stopped run loses at most this much grading, a few seconds' worth. */
 const CHECKPOINT_EVERY_KEYS = 200;
 /**
@@ -327,14 +330,25 @@ const MODELS: { name: string; families: readonly Family[] }[] = [
 ];
 /** The play-rates model re-ranking today's own list only: what re-weighting alone does, with no new candidates. */
 const TODAYS_LIST_ARM = "learned: play rates, today's list only";
-/** The app's learned-score features (`@mtg/core/scoring` `learned-adds.ts`): what the exported weights apply to. */
-const APP_DIMS = LEARNED_ADD_FEATURES.length;
+/** The app's learned-score features, v2 (`@mtg/core/scoring` `learned-adds.ts`): what the exported weights apply to. */
+const APP_DIMS = LEARNED_ADD_FEATURES_V2.length;
+/**
+ * The v2 columns past v1's, which this experiment's matrix takes from the app's own function under the same names: each
+ * one's place in the app's vector and in the matrix.
+ */
+const V2_COLUMNS = LEARNED_ADD_FEATURES_V2.slice(LEARNED_ADD_FEATURES.length).map((name) => {
+  const matrix = (IX as Record<string, number | undefined>)[name];
+  if (matrix === undefined) throw new Error(`eval:ranker: the v2 feature "${name}" has no column in the experiment's matrix.`);
+  return { app: LEARNED_ADD_FEATURES_V2.indexOf(name), matrix };
+});
 /** The arm that ranks today's list by the exported weights, through the app's own feature function. */
-const APP_ARM = "app v1: exported weights on today's list";
+const APP_ARM = "app v2: exported weights on today's list";
 /** Today's totals are taken as logits above this, as the rates are: a 0 or 1 total would be infinite. */
 const TOTAL_FLOOR = 1e-4;
 /** The models the bracket test asks at every bracket. */
 const BRACKET_MODELS = ['learned: + bracket', 'learned: + bracket play rates'];
+/** The bracket test's rankings: those models and the exported v2 weights. */
+const BRACKET_ARMS = [...BRACKET_MODELS, APP_ARM];
 /** The full model, whose scores the dump carries for other learners to compare against. */
 const FULL_MODEL = 'learned: + bracket';
 
@@ -349,8 +363,6 @@ const logit = (p: number) => {
   const q = Math.min(1 - PROB_FLOOR, Math.max(PROB_FLOOR, p));
   return Math.log(q / (1 - q));
 };
-
-const monthIndex = (month: string) => Number(month.slice(0, 4)) * MONTHS_PER_YEAR + Number(month.slice(5, 7)) - 1;
 
 const CREATURE_TYPES = /\b(Creature|Kindred|Tribal)\b/;
 
@@ -413,25 +425,18 @@ interface World {
   /** Creature subtype → share of creature slots over the base decks. */
   subtypeShare: Map<string, number>;
   typePatternAll: RegExp | null;
-  /** Bracket band → card → decks, and decks per band, over every base deck by its estimated bracket. */
-  bandCards: Map<string, Map<number, number>>;
-  bandDecks: Map<string, number>;
-  /** Whether a deck's bracket is its author's declared one where it has one (the bracket test), else always estimated. */
-  useDeclared: boolean;
-  /** Each base deck's band, from our own estimate of its bracket (`estimateDeck`), never a declared one. */
-  baseBands: Map<EvalDeck, Band>;
-  /** Base decks, and each card's base decks, over which the bracket tilt is taken (every base deck, by its estimate). */
-  tiltDecks: number;
-  tiltCards: Map<number, number>;
+  /**
+   * How the v2 features are computed (the exported row's params). Every band count comes from the training's own
+   * tally (`aggregate`), each base deck in the band of our estimate of its bracket, never a declared one.
+   */
+  spec: { version: 2; params: LearnedV2Params };
   /** Content vectors of commander keys, for similar commanders. */
   keyVectors: Map<string, Map<string, number>>;
 }
 
 type Band = BracketBand;
-const BAND_INDEX = Object.fromEntries(BRACKET_BANDS.map((band, i) => [band, i])) as Record<Band, number>;
 
 function buildWorld(
-  useDeclared: boolean,
   data: Data,
   content: SnapshotContent,
   brackets: BracketData,
@@ -439,7 +444,7 @@ function buildWorld(
   settings: Settings,
   nearDuplicate: number,
 ): World {
-  const training = buildTraining(aggregate(base, data), data);
+  const training = buildTraining(aggregate(base, data, brackets), data);
   const trainingDecks = groupBy(base, (d) => d.key);
   training.pairs = trainingPairs(base, trainingDecks, data, settings.pairs);
 
@@ -466,15 +471,6 @@ function buildWorld(
   let globalSlots = 0;
   const subtypeSlots = new Map<string, number>();
   let creatureSlots = 0;
-  const bandCards = new Map<string, Map<number, number>>();
-  const bandDecks = new Map<string, number>();
-  const tiltCards = new Map<number, number>();
-  let tiltDecks = 0;
-  const baseBands = new Map<EvalDeck, Band>();
-  // Every base deck by our own estimate from its cards (owner, 2026-12-02: our rulings, never a declared bracket).
-  const estimateFrom = performance.now();
-  for (const deck of base) baseBands.set(deck, bandOf(estimateDeck(deck, data, brackets)));
-  console.log(`eval:ranker: estimated the bracket of ${base.length} base decks in ${Math.round(performance.now() - estimateFrom)} ms.`);
   for (const deck of base) {
     let profile = keyTags.get(deck.key);
     if (!profile) keyTags.set(deck.key, (profile = { slots: 0, counts: new Float32Array(tags) }));
@@ -491,15 +487,6 @@ function buildWorld(
         creatureSlots++;
         for (const t of s) subtypeSlots.set(t, (subtypeSlots.get(t) ?? 0) + 1);
       }
-    }
-    const band = baseBands.get(deck) ?? 'mid';
-    bandDecks.set(band, (bandDecks.get(band) ?? 0) + 1);
-    tiltDecks++;
-    let cards = bandCards.get(band);
-    if (!cards) bandCards.set(band, (cards = new Map()));
-    for (const id of deck.cardIds) {
-      cards.set(id, (cards.get(id) ?? 0) + 1);
-      tiltCards.set(id, (tiltCards.get(id) ?? 0) + 1);
     }
   }
   const tagShare = new Float64Array(tags);
@@ -525,12 +512,14 @@ function buildWorld(
     subtypeIdf,
     subtypeShare,
     typePatternAll: typePattern([...subtypeCards.keys()]),
-    bandCards,
-    bandDecks,
-    useDeclared,
-    baseBands,
-    tiltDecks,
-    tiltCards,
+    spec: {
+      version: 2,
+      params: {
+        tiltPriorDecks: BRACKET_PRIOR_DECKS,
+        commanderBandPriorDecks: settings.corpus.shrinkAlpha,
+        newCardMonths: NEW_CARD_MONTHS,
+      },
+    },
     keyVectors: new Map(),
   };
   for (const [key, a] of training.aggregates)
@@ -636,9 +625,6 @@ interface KeyContext {
   roleTargets: ReturnType<typeof roleTargetsFor>;
   curve: ReturnType<typeof curveTargetsFor>;
   bucket: string;
-  /** Per card, the commander's base decks running it in each band (low, middle, high), and its decks per band. */
-  bandCounts: Map<number, number[]>;
-  bandDecks: number[];
 }
 
 function keyContext(world: World, key: string, commanderIds: number[]): KeyContext {
@@ -660,13 +646,14 @@ function keyContext(world: World, key: string, commanderIds: number[]): KeyConte
     let den = 0;
     for (const s of similar) {
       if ((identity & ~s.a.identity) !== 0) continue;
-      num += (s.w * ((s.a.cards.get(cardId) ?? 0) + alpha * p)) / (s.a.decks + alpha);
+      num += (s.w * (decksWithOf(s.a.cards.get(cardId) ?? 0) + alpha * p)) / (s.a.decks + alpha);
       den += s.w;
     }
     return den > 0 ? num / den : p;
   };
   const votes = new Map<number, number>();
-  for (const s of similar) for (const [id, n] of s.a.cards) votes.set(id, (votes.get(id) ?? 0) + (s.w * n) / s.a.decks);
+  for (const s of similar)
+    for (const [id, packed] of s.a.cards) votes.set(id, (votes.get(id) ?? 0) + (s.w * decksWithOf(packed)) / s.a.decks);
   const similarCandidates = [...votes]
     .filter(([id]) => data.nonland.has(id) && eligibleCandidate(data.cards.get(id), model.mask))
     .sort((a, b) => b[1] - a[1] || a[0] - b[0])
@@ -685,20 +672,7 @@ function keyContext(world: World, key: string, commanderIds: number[]): KeyConte
   const tribes = commanderTribes(world, commanderIds);
   const commanderText = commanderIds.map((id) => content.text.get(id) ?? '').join(' ');
   const keywordMemo = new Map<string, boolean>();
-  const bandCounts = new Map<number, number[]>();
-  const bandDecks = [0, 0, 0];
-  for (const d of world.trainingDecks.get(key) ?? []) {
-    const b = BAND_INDEX[world.baseBands.get(d) ?? 'mid'];
-    bandDecks[b] = (bandDecks[b] ?? 0) + 1;
-    for (const id of d.cardIds) {
-      let counts = bandCounts.get(id);
-      if (!counts) bandCounts.set(id, (counts = [0, 0, 0]));
-      counts[b] = (counts[b] ?? 0) + 1;
-    }
-  }
   return {
-    bandCounts,
-    bandDecks,
     key,
     commanderIds,
     commanderSet: new Set(commanderIds),
@@ -734,16 +708,22 @@ interface DeckCase {
   /** The author's declared bracket, if any, and the one estimated from the visible cards. */
   declared: number | null;
   estimated: number;
-  /** Each candidate's commander rate (a share; NaN where the rate is unknown), for the bracket columns. */
-  inclusion: Float64Array;
+  /** Each candidate's app inputs (`LearnedAddInput`), from which the bracket and age columns are taken at any bracket. */
+  inputs: LearnedAddInput[];
   /**
-   * Today's nonland list with the app's own learned-score features (`learnedAddFeatures`, as `rankAdds` computes them)
-   * and today's scores: what the exported weights are fitted, calibrated and graded on.
+   * Today's nonland list with the app's own learned-score features (`learnedAddFeatures`, as `rankAdds` computes them),
+   * their inputs and today's scores: what the exported weights are fitted, calibrated and graded on.
    */
-  app: { ids: number[]; features: Float32Array; todayTotals: Float64Array };
+  app: { ids: number[]; inputs: LearnedAddInput[]; features: Float32Array; todayTotals: Float64Array };
 }
 
-function deckCase(world: World, ctx: KeyContext, deck: EvalDeck): DeckCase | null {
+/**
+ * One deck's candidates and features. The bracket asked is the one estimated from the visible cards, except for a graded
+ * deck in the bracket test (`askDeclared`), where the author's declared bracket stands for the one a player asks for (it
+ * was set with the hidden cards in the deck, as a player's target is set with the cards still to add). The fit set always
+ * asks the estimate, so the exported weights are fitted as the gate grades them.
+ */
+function deckCase(world: World, ctx: KeyContext, deck: EvalDeck, askDeclared: boolean): DeckCase | null {
   const { data, settings, content, brackets } = world;
   const e = settings.eval;
   const nonland = deck.cardIds.filter((id) => data.nonland.has(id));
@@ -755,7 +735,11 @@ function deckCase(world: World, ctx: KeyContext, deck: EvalDeck): DeckCase | nul
   const held = (id: number) => taken.has(id);
   const model = ctx.model;
 
-  const todaySuggestions = suggestedAdds(deck, visible, model, settings, data);
+  const estimated = estimateDeck({ ...deck, cardIds: visible }, data, brackets);
+  const declared = data.declaredBrackets.get(deck.id) ?? null;
+  const bracket = (askDeclared && declared !== null ? declared : estimated) as Bracket;
+  const asked = { bracket, month: deck.month };
+  const todaySuggestions = suggestedAdds(deck, visible, model, settings, data, asked);
   const todayAll = todaySuggestions.map((s) => s.card.id as number);
   const todayTotal = new Map(todaySuggestions.map((s) => [s.card.id as number, s.score.total]));
   const today = todayAll.filter((id) => data.nonland.has(id));
@@ -814,26 +798,18 @@ function deckCase(world: World, ctx: KeyContext, deck: EvalDeck): DeckCase | nul
       data.cards.has(id) ? [{ manaValue: data.cards.get(id)!.summary.manaValue, isLand: !data.nonland.has(id) }] : [],
     ),
   );
-  // The bracket from the visible cards, except in the bracket test, where the author's declared bracket stands for the
-  // one a player asks for (it was set with the hidden cards in the deck, as a player's target is set with the cards
-  // still to add).
-  const estimated = estimateDeck({ ...deck, cardIds: visible }, data, brackets);
-  const declared = data.declaredBrackets.get(deck.id) ?? null;
-  const bracket = world.useDeclared && declared !== null ? declared : estimated;
   const commanderNorm = Math.sqrt([...ctx.commanderTagVector.values()].reduce((s, x) => s + x * x, 0));
   const confidence = Math.log1p(model.corpus.effectiveDeckCount);
-  const deckMonth = monthIndex(deck.month);
 
   const features = new Float32Array(candidates.length * DIMS);
   // A card too few decks anywhere could have run (usually a new one) has no usable rate. The app scores it at the median
   // of the other candidates, neither buried nor promoted, and so do the rate columns here; a flag marks it as well.
-  const inclusion = new Float64Array(candidates.length).fill(Number.NaN);
-  const candidateRates = candidates.map((id, row) => {
+  const candidateRates = candidates.map((id) => {
     const r = model.rates(id);
     if (r.evidence.limited) return null;
-    inclusion[row] = r.commanderRate?.inclusion ?? r.baseline;
     return { pop: logit(r.commanderRate?.inclusion ?? r.baseline), base: logit(r.baseline) };
   });
+  const inputs: LearnedAddInput[] = [];
   const known = candidateRates.filter((x) => x !== null);
   const neutral = { pop: median(known.map((x) => x.pop)), base: median(known.map((x) => x.base)) };
 
@@ -852,13 +828,19 @@ function deckCase(world: World, ctx: KeyContext, deck: EvalDeck): DeckCase | nul
     f(IX['baseline × decks'], base * confidence);
     const aff = affinity ? deckAffinity(id, visible, affinity.lifts, affinity.weights, settings.scoring.affinity) : null;
     f(IX['pair affinity'], aff ? -Math.log(1 - Math.min(aff.value, 1 - PROB_FLOOR)) : 0);
+    inputs.push({
+      rates: rate,
+      neutral,
+      effectiveDeckCount: model.corpus.effectiveDeckCount,
+      affinity: aff ? aff.value : null,
+      staple: data.staples.get(id) ?? 0,
+      manaValue: card.summary.manaValue,
+      typeLine: card.summary.typeLine,
+      v2: learnedV2Input(card, model.rates(id), model.corpus, asked),
+    });
     f(IX['neighbour vote'], voteShare.get(id) ?? 0);
     f(IX['role gap'], roleGap(data.roles.get(id) ?? [], shortfalls).gap);
     f(IX['curve gap'], ctx.curve ? curveShortfall(ctx.curve, buckets, card.summary.manaValue) : 0);
-    const release = data.facts.get(id)?.releaseMonth;
-    const age = release ? Math.max(0, deckMonth - monthIndex(release)) : 0;
-    f(IX['card age (log months)'], Math.log1p(age));
-    f(IX['new card'], release && age <= NEW_CARD_MONTHS ? 1 : 0);
     f(IX['mana value'], card.summary.manaValue);
     f(IX['staple score'], data.staples.get(id) ?? 0);
     const category = CATEGORY_FEATURES[cardCategory(card.summary.typeLine)];
@@ -898,9 +880,8 @@ function deckCase(world: World, ctx: KeyContext, deck: EvalDeck): DeckCase | nul
         combos++;
     }
     f(IX['completes combos'], Math.log1p(combos));
-    f(IX['game changer'], card.summary.gameChanger ? 1 : 0);
   });
-  writeBracketColumns(world, ctx, candidates, features, inclusion, bracket);
+  writeBracketColumns(world, inputs, features, bracket);
   // The app's features over today's nonland list, exactly as rankAdds builds them: unknown rates at the list's median.
   const appNeutral = neutralRateLogits(
     today.flatMap((id) => {
@@ -908,58 +889,52 @@ function deckCase(world: World, ctx: KeyContext, deck: EvalDeck): DeckCase | nul
       return known ? [known] : [];
     }),
   );
-  const appFeatures = new Float32Array(today.length * APP_DIMS);
-  today.forEach((id, row) => {
+  const appInputs = today.map((id): LearnedAddInput => {
     const card = data.cards.get(id)!;
     const pull = affinity ? deckAffinity(id, visible, affinity.lifts, affinity.weights, settings.scoring.affinity) : null;
-    appFeatures.set(
-      learnedAddFeatures({
-        rates: rateLogits(model.rates(id)),
-        neutral: appNeutral,
-        effectiveDeckCount: model.corpus.effectiveDeckCount,
-        affinity: pull ? pull.value : null,
-        staple: data.staples.get(id) ?? 0,
-        manaValue: card.summary.manaValue,
-        typeLine: card.summary.typeLine,
-      }),
-      row * APP_DIMS,
-    );
+    return {
+      rates: rateLogits(model.rates(id)),
+      neutral: appNeutral,
+      effectiveDeckCount: model.corpus.effectiveDeckCount,
+      affinity: pull ? pull.value : null,
+      staple: data.staples.get(id) ?? 0,
+      manaValue: card.summary.manaValue,
+      typeLine: card.summary.typeLine,
+      v2: learnedV2Input(card, model.rates(id), model.corpus, asked),
+    };
   });
-  const app = { ids: today, features: appFeatures, todayTotals: Float64Array.from(today, (id) => todayTotal.get(id) ?? Number.NaN) };
-  return { deck, hidden, today, todayAll, candidates, features, declared, estimated, inclusion, app };
+  const appFeatures = new Float32Array(today.length * APP_DIMS);
+  writeAppFeatures(world, appInputs, appFeatures, bracket);
+  const app = {
+    ids: today,
+    inputs: appInputs,
+    features: appFeatures,
+    todayTotals: Float64Array.from(today, (id) => todayTotal.get(id) ?? Number.NaN),
+  };
+  return { deck, hidden, today, todayAll, candidates, features, declared, estimated, inputs, app };
+}
+
+/** A card's app features (`learnedAddFeatures`, the exported row's spec) with the bracket asked for set to `bracket`. */
+const appFeaturesAt = (world: World, input: LearnedAddInput, bracket: number) =>
+  learnedAddFeatures(input.v2 ? { ...input, v2: { ...input.v2, bracket } } : input, world.spec);
+
+/** The app's features for today's list at `bracket`, row by row, as `rankAdds` computes them. */
+function writeAppFeatures(world: World, inputs: readonly LearnedAddInput[], features: Float32Array, bracket: number): void {
+  inputs.forEach((input, row) => features.set(appFeaturesAt(world, input, bracket), row * APP_DIMS));
 }
 
 /**
- * The columns that depend on the bracket asked for: the corpus-wide tilt of a card toward that band, Game Changers
- * around the middle bracket, and the commander's own decks in that band against all its decks (shrunk toward the
- * commander's rate, so a band with few decks says little). The bracket test rewrites them for each bracket it asks.
+ * The v2 columns (the bracket tilt, Game Changers around the middle bracket, the commanders' own lean toward the band,
+ * the card's age), taken from the app's own function at the bracket asked for, so the experiment and the export compute
+ * them as the app serves them. The bracket test rewrites them for each bracket it asks.
  */
-function writeBracketColumns(
-  world: World,
-  ctx: KeyContext,
-  candidates: readonly number[],
-  features: Float32Array,
-  inclusion: Float64Array,
-  bracket: number,
-): void {
-  const band = bandOf(bracket);
-  const bandCards = world.bandCards.get(band);
-  const bandDecks = world.bandDecks.get(band) ?? 0;
-  const b = BAND_INDEX[band];
-  const keyDecks = ctx.bandDecks[b] ?? 0;
-  const alpha = world.settings.corpus.shrinkAlpha;
-  candidates.forEach((id, row) => {
-    const at = row * DIMS;
-    const p = (world.tiltCards.get(id) ?? 0) / Math.max(1, world.tiltDecks);
-    features[at + IX['bracket tilt']] =
-      p > 0 && bandCards ? Math.log(((bandCards.get(id) ?? 0) + BRACKET_PRIOR_DECKS * p) / (bandDecks + BRACKET_PRIOR_DECKS) / p) : 0;
-    const gc = world.data.cards.get(id)?.summary.gameChanger ? 1 : 0;
-    features[at + IX['game changer × bracket']] = gc * (bracket - MIDDLE_BRACKET);
-    const inc = inclusion[row] ?? Number.NaN;
-    features[at + IX['commander bracket lift']] =
-      Number.isFinite(inc) && keyDecks > 0
-        ? logit(((ctx.bandCounts.get(id)?.[b] ?? 0) + alpha * inc) / (keyDecks + alpha)) - logit(inc)
-        : 0;
+function writeBracketColumns(world: World, inputs: readonly LearnedAddInput[], features: Float32Array, bracket: number): void {
+  inputs.forEach((input, row) => {
+    const x = appFeaturesAt(world, input, bracket);
+    for (const column of V2_COLUMNS) {
+      const v = x[column.app] ?? 0;
+      features[row * DIMS + column.matrix] = Number.isFinite(v) ? v : 0;
+    }
   });
 }
 
@@ -995,7 +970,7 @@ function forEachCase(
   world: World,
   decks: readonly EvalDeck[],
   visit: (c: DeckCase, ctx: KeyContext) => void,
-  hooks: { skip?: ReadonlySet<string>; afterKey?: (key: string, graded: number) => void } = {},
+  hooks: { skip?: ReadonlySet<string>; afterKey?: (key: string, graded: number) => void; askDeclared?: boolean } = {},
 ): number {
   let graded = 0;
   for (const [key, group] of groupBy(decks, (d) => d.key)) {
@@ -1003,7 +978,7 @@ function forEachCase(
     const ctx = keyContext(world, key, group[0]?.commanderIds ?? []);
     let here = 0;
     for (const deck of group) {
-      const c = deckCase(world, ctx, deck);
+      const c = deckCase(world, ctx, deck, hooks.askDeclared ?? false);
       if (!c) continue;
       here++;
       visit(c, ctx);
@@ -1221,7 +1196,7 @@ function bracketReport(grades: BracketGrades, e: EvalConfig): string[] {
       `takes no bracket, so it shows once per band. Means over decks, 95% intervals.`,
     '',
   ];
-  for (const name of BRACKET_MODELS) {
+  for (const name of BRACKET_ARMS) {
     lines.push(
       `### ${name}`,
       '',
@@ -1258,11 +1233,17 @@ function bracketReport(grades: BracketGrades, e: EvalConfig): string[] {
  * span the same range as the lands the blend still scores. Not a least-squares line: that pulls every score toward the
  * mean, and the best learned cards would land under lands they should outrank.
  */
-function exportedRanker(groups: readonly (RankGroup & { totals: Float64Array })[], takenAt: string, heldAfter: string): LearnedRanker {
+function exportedRanker(
+  groups: readonly (RankGroup & { totals: Float64Array })[],
+  takenAt: string,
+  heldAfter: string,
+  params: LearnedV2Params,
+): LearnedRanker {
   const fit = fitConditionalLogit(groups, APP_DIMS, LOGIT_OPTIONS);
   const draft: LearnedRanker = {
-    version: 1,
-    features: [...LEARNED_ADD_FEATURES],
+    version: 2,
+    params,
+    features: [...LEARNED_ADD_FEATURES_V2],
     weights: Array.from(fit.weights),
     mean: Array.from(fit.scaler.mean),
     scale: Array.from(fit.scaler.scale),
@@ -1429,7 +1410,9 @@ export async function evalRanker({
     bracketTest,
     features: FEATURES,
     models: MODELS,
-    appFeatures: LEARNED_ADD_FEATURES,
+    appFeatures: LEARNED_ADD_FEATURES_V2,
+    // The v2 inputs: band counts from the tally's own rule and each deck's asked bracket (T114).
+    counting: 'bands-v2',
   });
   const checkpointFile = dumpDir
     ? null
@@ -1442,7 +1425,7 @@ export async function evalRanker({
       console.log(`eval:ranker: resuming from ${checkpointFile}: models fitted, ${saved.doneKeys.size} commanders graded.`);
     }
   }
-  const world = clock.time('world', () => buildWorld(bracketTest, data, content, brackets, base, settings, nearDuplicate));
+  const world = clock.time('world', () => buildWorld(data, content, brackets, base, settings, nearDuplicate));
   const isStaple = (id: number) => world.safeBaseline(id) >= e.stapleBaselineRate;
   const isNewFor = (deck: EvalDeck) => (id: number) => {
     const release = data.facts.get(id)?.releaseMonth;
@@ -1468,7 +1451,7 @@ export async function evalRanker({
         fitDump?.write(c, ctx, {}, isStaple, isNewFor(c.deck));
       }),
     );
-    appRanker = clock.time('fitting', () => exportedRanker(appGroups, snapshot.takenAt, heldAfter));
+    appRanker = clock.time('fitting', () => exportedRanker(appGroups, snapshot.takenAt, heldAfter, world.spec.params));
     appGroups.length = 0;
     fitDump?.close();
     console.log(`eval:ranker: ${fitGraded} fit decks, ${fitGroups.reduce((s, g) => s + g.rows, 0)} candidate rows.`);
@@ -1560,19 +1543,35 @@ export async function evalRanker({
         if (bracketTest && c.declared !== null) {
           const band = bandOf(c.declared);
           recordCell(bracketGrades, `${TODAY}|${band}|-`, deckRecall(world, c, c.today));
-          for (const name of BRACKET_MODELS) {
+          // A model's ranking of the wider candidates, or the exported weights' of today's list, at the bracket asked.
+          const rankAsked = (name: string, asked: number): number[] | null => {
+            if (name === APP_ARM) {
+              const asking = new Float32Array(c.app.features.length);
+              writeAppFeatures(world, c.app.inputs, asking, asked);
+              const scores = c.app.ids.map((_, row) =>
+                learnedLinearScore(Float64Array.from(asking.subarray(row * APP_DIMS, (row + 1) * APP_DIMS)), ranker),
+              );
+              return c.app.ids
+                .map((id, row) => ({ id, s: scores[row] ?? 0 }))
+                .sort((a, b) => b.s - a.s || a.id - b.id)
+                .map((x) => x.id);
+            }
             const m = models.find((x) => x.name === name);
-            if (!m) continue;
+            if (!m) return null;
+            const asking = c.features.slice();
+            writeBracketColumns(world, c.inputs, asking, asked);
+            const scores = linearScores(asking, rows, DIMS, m.fit);
+            return rankBy(
+              c.candidates,
+              (row) => scores[row] ?? 0,
+              (row) => at(row, popIndex),
+            );
+          };
+          for (const name of BRACKET_ARMS) {
             const tops = new Map<number, Set<number>>();
             for (const asked of ASKED_BRACKETS) {
-              const asking = c.features.slice();
-              writeBracketColumns(world, ctx, c.candidates, asking, c.inclusion, asked);
-              const scores = linearScores(asking, rows, DIMS, m.fit);
-              const ranked = rankBy(
-                c.candidates,
-                (row) => scores[row] ?? 0,
-                (row) => at(row, popIndex),
-              );
+              const ranked = rankAsked(name, asked);
+              if (!ranked) continue;
               recordCell(bracketGrades, `${name}|${band}|${asked}`, deckRecall(world, c, ranked));
               tops.set(asked, new Set(ranked.slice(0, e.recallAt)));
             }
@@ -1588,6 +1587,7 @@ export async function evalRanker({
       },
       {
         skip: doneKeys,
+        askDeclared: bracketTest,
         afterKey: (key, here) => {
           doneKeys.add(key);
           gradedBefore += here;
@@ -1611,7 +1611,7 @@ export async function evalRanker({
       `${e.bootstrapResamples} resamples over commanders. EDHREC off in every arm. Training decks within Jaccard ${nearDuplicate} of a graded deck never vote for it. ` +
       `Every recall is a mean over commanders (each commander's decks averaged first). ` +
       (bracketTest
-        ? `Bracket test: only decks whose author declared a bracket are graded, and that bracket stands for the one the player asks for. `
+        ? `Bracket test: only decks whose author declared a bracket are graded, and that bracket stands for the one the player asks for; the fit set asks its estimated bracket. `
         : `The bracket is estimated from the visible cards. `) +
       `Staple score is reprint breadth as of the snapshot, slightly after the cutoff.`,
     '',

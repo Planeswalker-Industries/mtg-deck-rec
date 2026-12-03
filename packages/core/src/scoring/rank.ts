@@ -56,7 +56,14 @@ import {
 } from './curve';
 import { effectiveCapUsd, withinBudget } from './budget';
 import { ownedOnly, rankKey } from './owned';
-import { learnedAddBreakdown, learnedAddFeatures, neutralRateLogits, rateLogits, type LearnedRanker } from './learned-adds';
+import {
+  learnedAddBreakdown,
+  learnedAddFeatures,
+  neutralRateLogits,
+  rateLogits,
+  type LearnedRanker,
+  type LearnedV2Input,
+} from './learned-adds';
 import { blendScore, manaValueProximity } from './swap';
 
 /**
@@ -186,6 +193,28 @@ export const curveTargetsFor = (corpus: RankCorpus, scoring: ScoringConfig): Pro
   curveTargets(corpus.curveProfile, corpus.effectiveDeckCount, scoring.skeleton.edhrecPrior ? corpus.prior : null, corpus.settings);
 
 /**
+ * A card's v2 learned-score inputs as served: its band counts and first printing, the commanders' and the corpus's band
+ * totals, the bracket asked for and the month its age is taken against. The evaluation builds them through here too.
+ */
+export function learnedV2Input(
+  card: RankCard,
+  rates: CardPlayRates | null,
+  corpus: Pick<RankCorpus, 'bandDeckCounts' | 'globalBandDeckCounts'>,
+  asked: { bracket: number; month: string },
+): LearnedV2Input {
+  return {
+    bracket: asked.bracket,
+    gameChanger: card.summary.gameChanger,
+    bandDecksWith: rates?.bandDecksWith ?? null,
+    bandDeckCounts: corpus.bandDeckCounts ?? null,
+    globalBandDecksWith: rates?.globalBandDecksWith ?? null,
+    globalBandDeckCounts: corpus.globalBandDeckCounts ?? null,
+    releaseMonth: rates?.releaseMonth ?? null,
+    month: asked.month,
+  };
+}
+
+/**
  * The learned add score for a deck's candidates (`scoring.learned`, `learned-adds.ts`): a scorer that returns a
  * nonland card's breakdown from its play rates, its deck affinity (passed in: it moves as a build grows) and its card
  * facts, and null for a land or without a learned ranker, where the blend scores instead. An unknown card's rates are
@@ -227,19 +256,7 @@ export function learnedScorer(
         staple: staples?.get(cardId) ?? 0,
         manaValue: card.summary.manaValue,
         typeLine: card.summary.typeLine,
-        v2:
-          month === null
-            ? undefined
-            : {
-                bracket: asked.bracket,
-                gameChanger: card.summary.gameChanger,
-                bandDecksWith: r?.bandDecksWith ?? null,
-                bandDeckCounts: corpus.bandDeckCounts ?? null,
-                globalBandDecksWith: r?.globalBandDecksWith ?? null,
-                globalBandDeckCounts: corpus.globalBandDeckCounts ?? null,
-                releaseMonth: r?.releaseMonth ?? null,
-                month,
-              },
+        v2: month === null ? undefined : learnedV2Input(card, r, corpus, { bracket: asked.bracket, month }),
       },
       ranker,
     );

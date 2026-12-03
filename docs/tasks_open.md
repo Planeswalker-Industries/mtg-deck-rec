@@ -33,7 +33,7 @@ The bracket a player asks for should change their adds and builds. Band counts (
 - [x] Task 4: Band counts in commander_card_scores
 - [x] Task 5: Web serving mapping
 - [x] Task 6: Learned ranker v2
-- [ ] Task 7: Evaluate and export v2
+- [x] Task 7: Evaluate and export v2
 - [ ] Task 8: Sprint end
 
 ## T116: TopDeck evaluation
