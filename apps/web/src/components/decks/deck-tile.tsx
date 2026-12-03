@@ -82,9 +82,11 @@ const MENU_ITEM_FOCUS = "focus-visible:outline-2 focus-visible:outline-offset-2 
 /**
  * Depth for the stack photo, which is otherwise a flat cut-out on the paper: a soft contact shadow under it and a wider
  * one further out. The selected tile's is deeper, as if lifted. Shadow colour is the onyx of the wood bar.
+ * Both layers in one class, comma-separated (Tailwind emits a drop-shadow() per layer): two drop-shadow classes are
+ * one utility, so `cn` would keep only the last.
  */
-const STACK_SHADOW = "drop-shadow-[0_3px_3px_rgb(19_17_17/0.35)] drop-shadow-[0_14px_14px_rgb(19_17_17/0.3)]";
-const STACK_SHADOW_LIFTED = "drop-shadow-[0_5px_5px_rgb(19_17_17/0.35)] drop-shadow-[0_24px_22px_rgb(19_17_17/0.35)]";
+const STACK_SHADOW = "drop-shadow-[0_3px_3px_rgb(19_17_17/0.35),0_14px_14px_rgb(19_17_17/0.3)]";
+const STACK_SHADOW_LIFTED = "drop-shadow-[0_5px_5px_rgb(19_17_17/0.35),0_24px_22px_rgb(19_17_17/0.35)]";
 /** A deck that isn't at 100 cards sits in shadow, so its alert icon is what the eye lands on. */
 const OFF_COUNT_DIM = "brightness-40";
 /** The commander leaning on the stack casts its own shadow back onto it, to the left and down. */
