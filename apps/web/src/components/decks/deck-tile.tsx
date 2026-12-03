@@ -9,7 +9,7 @@ import {
   CircleAlert,
   Copy,
   Ellipsis,
-  ListChecks,
+  Hammer,
   Lock,
   SquarePen,
   Trash2,
@@ -175,7 +175,7 @@ export function DeckTile({
     },
     { key: "open", label: "Open", aria: `Open ${deck.name}`, icon: BookOpen, href },
     { key: "edit", label: "Edit", aria: `Edit ${deck.name}`, icon: SquarePen, href: `${href}/edit` as Route },
-    { key: "assemble", label: "Assemble", aria: `Assemble ${deck.name}`, icon: ListChecks, href: `${href}/assemble` as Route },
+    { key: "assemble", label: "Assemble", aria: `Assemble ${deck.name}`, icon: Hammer, href: `${href}/assemble` as Route },
     { key: "copy", label: "Copy", aria: `Copy ${deck.name}`, icon: Copy, onClick: onDuplicate },
     { key: "delete", label: "Delete", aria: `Delete ${deck.name}`, icon: Trash2, onClick: onDelete, destructive: true },
   ];
