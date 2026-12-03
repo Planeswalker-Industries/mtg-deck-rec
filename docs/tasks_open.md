@@ -42,11 +42,19 @@ The first hosted `sync:topdeck` (2026-12-03) left 2,508 entries unresolved, near
 
 ## T116: TopDeck evaluation
 
-**MEDIUM** · Recommendations · After #280 is released and hosted's TopDeck backfill has run
+**MEDIUM** · Recommendations · Measures `countTopdeckDecks` for the owner's switch decision
 
-- [ ] The eval readers honour `countTopdeckDecks` through `excludeSources`, read `corpus.decks.declared_bracket` only as a yardstick, and grade TopDeck decks as their own slice
-- [ ] A fresh hosted snapshot; the switch tuned (the gate with it off and on) and the bracket-4/5 lift measured, for the owner's switch decision
-- [ ] The TopDeck weight re-evaluated after a few weeks of syncs
+A against B and A against C on a fresh hosted snapshot: A is today (learned v2, TopDeck off), B counts TopDeck with the same v2 weights, C counts TopDeck with v2 refit on it. The gate reads held-out player decks; TopDeck decks are their own slice; player decks are split by our estimated band (the high band is the bracket-4/5 lift). Declared brackets are a yardstick only.
+
+Sprint "TopDeck evaluation" (plan `docs/plan_files/2026-12-03-topdeck-evaluation.md`):
+
+- [x] Task 1: The eval readers honour the switch, and the baseline is what hosted serves
+- [ ] Task 2: Player-deck gate, TopDeck slice and bracket bands
+- [ ] Task 3: Hosted snapshot, then A against B and A against C
+- [ ] Task 4: Regression fixtures for the winner, and the owner's SQL
+- [ ] Task 5: Sprint end
+
+- [ ] Re-measure (refit C and the gate) after a few weeks of TopDeck syncs
 
 ## T117: Fix on learned scores
 

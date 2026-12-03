@@ -71,6 +71,11 @@ export interface CorpusDeck {
   contentHash: string;
   /** Basic land copies, which `cardIds` leaves out. */
   basicLands: number;
+  /**
+   * The bracket the deck's author or player declared, null when none (`loadCorpusDecks` reads it; other readers leave it
+   * out): a yardstick for our estimate, never a score.
+   */
+  declaredBracket?: number | null;
 }
 
 /**
@@ -206,10 +211,11 @@ export async function* loadCorpusDecks(
       month: string;
       content_hash: string;
       basic_lands: number;
+      declared_bracket: number | null;
     }[]
   >`
     select source, source_deck_id, commander_card_ids, card_ids, to_char(updated_month, 'YYYY-MM') as month,
-           encode(content_hash, 'hex') as content_hash, basic_lands
+           encode(content_hash, 'hex') as content_hash, basic_lands, declared_bracket
     from corpus.decks
     where source <> all (${excludeSources as string[]}::text[])
     order by id
@@ -224,6 +230,7 @@ export async function* loadCorpusDecks(
         month: r.month,
         contentHash: r.content_hash,
         basicLands: r.basic_lands,
+        declaredBracket: r.declared_bracket,
       };
     }
   }

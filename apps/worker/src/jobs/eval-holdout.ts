@@ -89,10 +89,19 @@ import {
   type WeightedSampler,
 } from '@mtg/core/scoring';
 import { DATA_DIR } from '../lib/config';
-import { loadCatalog, loadCorpusConfig, loadCorpusDecks, resolveDeck, type CatalogCard, type CorpusConfig } from '../lib/corpus';
+import {
+  loadCatalog,
+  loadCorpusConfig,
+  loadCorpusDecks,
+  resolveDeck,
+  TOPDECK_SOURCE,
+  uncountedSources,
+  type CatalogCard,
+  type CorpusConfig,
+} from '../lib/corpus';
 import { loadBracketData, type BracketData } from '../lib/bracket-data';
 import { connect, type Sql } from '../lib/db';
-import { readSnapshot } from '../lib/eval-snapshot';
+import { loadScoringRows, readSnapshot, withLearned } from '../lib/eval-snapshot';
 import {
   countDeck,
   decksWithOf,
@@ -188,6 +197,8 @@ export interface EvalDeck {
   /** Non-basic cards in the 99. */
   cardIds: number[];
   basicLands: number;
+  /** Over commanders and cards (hex): the same deck posted on two sites has the same hash. */
+  contentHash: string;
 }
 
 export interface Data {
@@ -198,11 +209,19 @@ export interface Data {
   facts: Map<number, CardFacts>;
   roles: Map<number, string[]>;
   roleTargets: RoleTarget[];
+  /**
+   * Every source's resolved decks, in corpus.decks id order, cross-posted copies included: an arm picks the ones it
+   * trains on (`countedDecks`), and a split keeps a deck's copies on one side (`splitDeckOf`).
+   */
   decks: EvalDeck[];
   /** EDHREC pages by commander set ('c1:c2', c2 0 for one). */
   pages: Map<string, PageRows>;
   /** 'YYYY-MM' of the EDHREC snapshot: decks updated after it can't be in EDHREC's numbers. */
   edhrecMonth: string | null;
+  /**
+   * The brackets authors and players declared (corpus.decks.declared_bracket), by deck id (`source:sourceDeckId`): a
+   * yardstick for our estimate only, never a score or a feature.
+   */
   declaredBrackets: Map<string, number>;
   /** Each basic land's row by colour, for builds. */
   basics: Map<BasicColour, RankCard>;
@@ -311,7 +330,7 @@ export const mean = (xs: readonly number[]) => (xs.length === 0 ? 0 : xs.reduce(
 
 export async function loadData(sql: Sql, config: CorpusConfig): Promise<Data> {
   const catalog = await loadCatalog(sql);
-  const [details, roleRows, targetsRow, pages, snapshot, declaredRows, stapleRows] = await Promise.all([
+  const [details, roleRows, targetsRow, pages, snapshot, stapleRows] = await Promise.all([
     sql<
       {
         id: number;
@@ -335,9 +354,6 @@ export async function loadData(sql: Sql, config: CorpusConfig): Promise<Data> {
     `,
     loadEdhrecPages(sql),
     sql<{ month: string | null }[]>`select to_char(max(fetched_at), 'YYYY-MM') as month from corpus.edhrec_commanders`,
-    sql<{ source_deck_id: string; declared_bracket: number }[]>`
-      select source_deck_id, declared_bracket from archidekt.decks where declared_bracket is not null
-    `,
     sql<{ card_id: number; staple_score: number }[]>`select card_id, staple_score from public.card_stats`,
   ]);
   const staples = new Map(stapleRows.map((r) => [r.card_id, r.staple_score]));
@@ -387,7 +403,6 @@ export async function loadData(sql: Sql, config: CorpusConfig): Promise<Data> {
       : [],
   );
 
-  const declaredBrackets = new Map(declaredRows.map((r) => [`archidekt:${r.source_deck_id}`, r.declared_bracket]));
   const basicByName = new Map(Object.entries(BASIC_LAND_NAMES).map(([colour, name]) => [name, colour as BasicColour]));
   const basics = new Map<BasicColour, RankCard>();
   for (const c of cards.values()) {
@@ -395,17 +410,17 @@ export async function loadData(sql: Sql, config: CorpusConfig): Promise<Data> {
     if (colour) basics.set(colour, c);
   }
 
+  // Every source and every copy: which decks an arm counts, and which copy of a cross-posted deck, depends on the
+  // sources its settings count (`countedDecks`).
   const decks: EvalDeck[] = [];
-  const firstSource = new Map<string, string>();
+  const declaredBrackets = new Map<string, number>();
   for await (const deck of loadCorpusDecks(sql)) {
     const resolved = resolveDeck(deck, catalog, config);
     if (!resolved.ok) continue;
-    // A deck posted on two sites counts once, as the aggregate counts it.
-    const seen = firstSource.get(deck.contentHash);
-    if (seen === undefined) firstSource.set(deck.contentHash, deck.source);
-    else if (seen !== deck.source) continue;
+    const id = `${deck.source}:${deck.sourceDeckId}`;
+    if (deck.declaredBracket !== null && deck.declaredBracket !== undefined) declaredBrackets.set(id, deck.declaredBracket);
     decks.push({
-      id: `${deck.source}:${deck.sourceDeckId}`,
+      id,
       source: deck.source,
       sourceDeckId: deck.sourceDeckId,
       key: resolved.deck.key,
@@ -414,6 +429,7 @@ export async function loadData(sql: Sql, config: CorpusConfig): Promise<Data> {
       month: resolved.deck.month,
       cardIds: [...resolved.deck.cardIds],
       basicLands: deck.basicLands,
+      contentHash: deck.contentHash,
     });
   }
   return {
@@ -432,6 +448,55 @@ export async function loadData(sql: Sql, config: CorpusConfig): Promise<Data> {
     staples,
     mana,
   };
+}
+
+/**
+ * The decks from the sources `counts` takes, a deck posted on two of them once: the first copy by id order keeps its
+ * source, as `tallyDecks` counts them. Copies on one site are different players' decks (an unchanged precon), and each
+ * counts.
+ */
+export function acrossSources(decks: readonly EvalDeck[], counts: (source: string) => boolean): EvalDeck[] {
+  const firstSource = new Map<string, string>();
+  return decks.filter((d) => {
+    if (!counts(d.source)) return false;
+    const seen = firstSource.get(d.contentHash);
+    if (seen === undefined) firstSource.set(d.contentHash, d.source);
+    return seen === undefined || seen === d.source;
+  });
+}
+
+/**
+ * The decks an arm under this config trains on, as the precompute would count them: the sources it counts
+ * (`uncountedSources`), then each cross-posted deck once among those. With TopDeck off, an Archidekt copy of a TopDeck
+ * deck counts.
+ */
+export function countedDecks(decks: readonly EvalDeck[], config: Pick<CorpusConfig, 'countTopdeckDecks'>): EvalDeck[] {
+  const skipped = new Set(uncountedSources(config));
+  return acrossSources(decks, (source) => !skipped.has(source));
+}
+
+/**
+ * The deck that decides a deck's side of a split: for a copy of a deck posted first on another site, that first copy
+ * (by id order); otherwise the deck itself. A cross-posted deck then lands on one side whichever sources an arm counts,
+ * so no arm trains on a copy of a deck it is graded on. Copies on one site split on their own, as different decks.
+ */
+export function splitDeckOf(decks: readonly EvalDeck[]): (deck: EvalDeck) => EvalDeck {
+  const first = new Map<string, EvalDeck>();
+  for (const d of decks) if (!first.has(d.contentHash)) first.set(d.contentHash, d);
+  return (deck) => {
+    const f = first.get(deck.contentHash);
+    return f && f.source !== deck.source ? f : deck;
+  };
+}
+
+/** Decks per source, largest first, as "archidekt 1,234, user 5". */
+export function decksBySource(decks: readonly EvalDeck[]): string {
+  const counts = new Map<string, number>();
+  for (const d of decks) counts.set(d.source, (counts.get(d.source) ?? 0) + 1);
+  return [...counts]
+    .sort(([, a], [, b]) => b - a)
+    .map(([source, n]) => `${source} ${n.toLocaleString('en-US')}`)
+    .join(', ');
 }
 
 /**
@@ -1678,6 +1743,40 @@ function markdown(summaries: readonly Summary[], extras: string[]): string {
   return lines.join('\n');
 }
 
+/** One arm's training: the play rates and pairs from the decks its settings count. */
+interface Arm {
+  training: Training;
+  trainingDecks: Map<string, EvalDeck[]>;
+  decks: number;
+  /** Its training decks per source, for the report. */
+  bySource: string;
+}
+
+/** The sources a config leaves out, as one comparable string. */
+const sourcesKey = (config: CorpusConfig) => [...uncountedSources(config)].sort().join(',');
+
+/** Which add ranker scoring settings use, for the report. */
+const rankerOf = (scoring: ScoringConfig) =>
+  scoring.learned ? `learned v${scoring.learned.version} (${scoring.learned.fittedOn})` : 'weights.add (no learned ranker)';
+
+/**
+ * A candidate file (`{ "scoring": {...}, "corpus": {...} }`) merged over today's settings. Its corpus part reaches the
+ * corpus config too, so `"countTopdeckDecks": true` makes the candidate train on TopDeck's decks.
+ */
+function readCandidate(file: string, base: Settings): Settings {
+  const overrides = JSON.parse(readFileSync(file, 'utf8')) as { scoring?: unknown; corpus?: unknown };
+  const corpus = merge(base.config, overrides.corpus);
+  const switchValue = (corpus as Partial<CorpusConfig>).countTopdeckDecks;
+  if (typeof switchValue !== 'boolean') throw new Error(`${file}: corpus.countTopdeckDecks must be true or false.`);
+  const settings = parseCorpusSettings(corpus);
+  return {
+    ...base,
+    corpus: settings,
+    config: { ...base.config, ...settings, countTopdeckDecks: switchValue },
+    scoring: parseScoringConfig(merge(base.scoring, overrides.scoring)),
+  };
+}
+
 export async function evalHoldout({
   candidatePath,
   timeSplit = false,
@@ -1722,31 +1821,47 @@ export async function evalHoldout({
     if (timeSplit && !snapshot) throw new Error('--time-split needs an EDHREC snapshot (corpus.edhrec_commanders is empty).');
     const split = timeSplit ? `time split: decks updated after ${snapshot}` : `seeded ${e.holdoutShare * 100}% split (seed ${e.seed})`;
     console.log(`eval:holdout: ${split}; sections: ${[ALWAYS_SECTION, ...sections].join(', ')}`);
-    const held = (d: EvalDeck) => (timeSplit ? d.month > (snapshot ?? '') : isHeldOut(d.id, e.seed, e.holdoutShare));
-    const heldOut = data.decks.filter(held);
-    const train = data.decks.filter((d) => !held(d));
+    const heldBy = (d: EvalDeck) => (timeSplit ? d.month > (snapshot ?? '') : isHeldOut(d.id, e.seed, e.holdoutShare));
+    // A cross-posted deck's copies share a side, so an arm that counts another source never trains on a graded deck.
+    const splitDeck = splitDeckOf(data.decks);
+    const held = (d: EvalDeck) => heldBy(splitDeck(d));
+    // Graded: held-out decks from every source, a cross-posted one once, so both arms grade the same decks.
+    const heldOut = acrossSources(data.decks, () => true).filter(held);
+    const trainable = data.decks.filter((d) => !held(d));
+
+    // The candidate is read first, so a malformed file stops the run before the long part.
+    const candidateSettings = candidatePath ? readCandidate(candidatePath, baseSettings) : null;
     // Brackets first: the training counts each deck in its bracket's band, as the precompute does.
     const brackets = source.brackets ?? (await loadBracketData(sql as Sql));
-    const training = setup.time('training', () => buildTraining(aggregate(train, data, brackets), data));
-    const trainingDecks = groupBy(train, (d) => d.key);
-    training.pairs = setup.time('corpus pairs', () => trainingPairs(train, trainingDecks, data, baseSettings.pairs));
-    console.log(`eval:holdout: ${data.decks.length} decks, ${train.length} training, ${heldOut.length} held out.`);
+    // Each arm trains on the sources its settings count; an arm that counts the same ones shares the training.
+    const trainFor = (settings: Settings): Arm => {
+      const train = countedDecks(trainable, settings.config);
+      const training = setup.time('training', () => buildTraining(aggregate(train, data, brackets), data));
+      const trainingDecks = groupBy(train, (d) => d.key);
+      training.pairs = setup.time('corpus pairs', () => trainingPairs(train, trainingDecks, data, settings.pairs));
+      return { training, trainingDecks, decks: train.length, bySource: decksBySource(train) };
+    };
+    let arm: Arm | null = trainFor(baseSettings);
+    console.log(`eval:holdout: ${data.decks.length} decks, ${arm.decks} training (${arm.bySource}), ${heldOut.length} held out.`);
 
-    const baseline = run(baseSettings, data, training, trainingDecks, heldOut, brackets);
+    const baseline = run(baseSettings, data, arm.training, arm.trainingDecks, heldOut, brackets);
     const order = [...baseline.commanders.keys()].sort();
     const summaries = [summarize("Today's settings", baseline, order, e, sections)];
     const extras: string[] = [
       `Run ${new Date().toISOString()}: seed ${e.seed}, ${timeSplit ? `every deck updated after the EDHREC snapshot (${snapshot}) held out` : `${pct(e.holdoutShare)} held out`}, ${e.hiddenCards} cards hidden, recall@${e.recallAt}, ` +
         `${e.injectedCuts} planted, precision@${e.cutPrecisionAt}, ${e.bootstrapResamples} resamples.`,
-      `Setup time: ${timings(setup.ms)}.`,
     ];
+    const rankers = [`today's settings ${rankerOf(baseSettings.scoring)}`];
+    const trainingLines = [`today's settings ${arm.decks.toLocaleString('en-US')} (${arm.bySource})`];
 
     // Authors' declared brackets against our estimate: a check on the estimator only, never a score. Declared 1 and 5
-    // can't match: the estimate stays within 2–4.
+    // can't match: the estimate stays within 2–4. Player decks only: a TopDeck deck's bracket is 5 by source, not
+    // estimated from its cards.
     const agreement = new Map<string, number>();
     let declaredDecks = 0;
     let exact = 0;
     for (const deck of heldOut) {
+      if (deck.source === TOPDECK_SOURCE) continue;
       const declared = data.declaredBrackets.get(deck.id);
       if (declared === undefined) continue;
       const estimated = estimateDeck(deck, data, brackets);
@@ -1757,8 +1872,8 @@ export async function evalHoldout({
     }
     extras.push(
       agreement.size === 0
-        ? 'Bracket estimator: no held-out deck has a declared bracket yet (the crawl records them from T056 on).'
-        : `Bracket estimator: ${pct(exact / declaredDecks)} of ${declaredDecks} declared brackets matched (1 and 5 read as 2 and 4); ` +
+        ? 'Bracket estimator: no held-out player deck has a declared bracket yet (the crawl records them from T056 on).'
+        : `Bracket estimator: ${pct(exact / declaredDecks)} of ${declaredDecks} player decks' declared brackets matched (1 and 5 read as 2 and 4); ` +
             `declared→estimated: ${[...agreement]
               .sort(([a], [b]) => a.localeCompare(b))
               .map(([cell, n]) => `${cell} ${n}`)
@@ -1766,14 +1881,16 @@ export async function evalHoldout({
     );
 
     let gateLines: string[] = [];
-    if (candidatePath) {
-      const overrides = JSON.parse(readFileSync(candidatePath, 'utf8')) as { scoring?: unknown; corpus?: unknown };
-      const candidateSettings: Settings = {
-        ...baseSettings,
-        corpus: parseCorpusSettings(merge(baseSettings.corpus, overrides.corpus)),
-        scoring: parseScoringConfig(merge(baseSettings.scoring, overrides.scoring)),
-      };
-      const candidate = run(candidateSettings, data, training, trainingDecks, heldOut, brackets);
+    if (candidateSettings) {
+      if (sourcesKey(candidateSettings.config) !== sourcesKey(baseSettings.config)) {
+        // Released before the candidate's is built: two trainings over the whole corpus don't fit in memory at once.
+        arm = null;
+        arm = trainFor(candidateSettings);
+        console.log(`eval:holdout: the candidate counts other sources: ${arm.decks} training (${arm.bySource}).`);
+      }
+      trainingLines.push(`candidate ${arm.decks.toLocaleString('en-US')} (${arm.bySource})`);
+      rankers.push(`candidate ${rankerOf(candidateSettings.scoring)}`);
+      const candidate = run(candidateSettings, data, arm.training, arm.trainingDecks, heldOut, brackets);
       const candidateSummary = summarize('Candidate', candidate, order, e, sections);
       summaries.push(candidateSummary);
       const keys = order.filter((k) => candidate.commanders.has(k));
@@ -1800,6 +1917,11 @@ export async function evalHoldout({
       if (!gate.pass) process.exitCode = 1;
     }
 
+    extras.push(
+      `Training decks by source: ${trainingLines.join('; ')}.`,
+      `Add ranker: ${rankers.join('; ')}.`,
+      `Setup time: ${timings(setup.ms)}.`,
+    );
     const report = markdown(summaries, extras) + (gateLines.length > 0 ? `\n${gateLines.join('\n')}` : '');
     const dir = path.join(DATA_DIR, 'reports');
     mkdirSync(dir, { recursive: true });
@@ -1827,15 +1949,16 @@ interface Source {
 
 async function fromDatabase(sql: Sql): Promise<Source> {
   const config = await loadCorpusConfig(sql);
-  const [[scoringRow], [pairsRow], pairPoolDepth] = await Promise.all([
-    sql<{ value: Record<string, unknown> }[]>`select value from public.app_config where key = 'scoring'`,
+  const [rows, [pairsRow], pairPoolDepth] = await Promise.all([
+    loadScoringRows(sql),
     sql<{ value: unknown }[]>`select value from public.app_config where key = 'pairs'`,
     loadPairPoolDepth(sql),
   ]);
   const data = await loadData(sql, config);
   return {
     config,
-    scoringValue: scoringRow?.value,
+    // What the app serves: the learned row folded in, when there is one.
+    scoringValue: withLearned(rows.scoring, rows.learnedRanker),
     pairsValue: pairsRow?.value,
     pairPoolDepth,
     data,
@@ -1848,7 +1971,7 @@ function fromSnapshot(file: string): Source {
   const s = readSnapshot(file);
   return {
     config: s.config,
-    scoringValue: s.scoring,
+    scoringValue: withLearned(s.scoring, s.learnedRanker),
     pairsValue: s.pairs,
     pairPoolDepth: s.pairPoolDepth,
     data: s.data,

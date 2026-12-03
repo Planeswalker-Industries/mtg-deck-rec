@@ -46,15 +46,18 @@ import {
   type RankGroup,
 } from '@mtg/core/scoring';
 import { DATA_DIR } from '../lib/config';
-import { readSnapshot, SNAPSHOT_VERSION, type Snapshot, type SnapshotContent } from '../lib/eval-snapshot';
+import { loadScoringRows, readSnapshot, SNAPSHOT_VERSION, type Snapshot, type SnapshotContent } from '../lib/eval-snapshot';
 import { loadBracketData, type BracketData } from '../lib/bracket-data';
-import { loadCorpusConfig, type CorpusConfig } from '../lib/corpus';
+import { loadCorpusConfig, TOPDECK_SOURCE, type CorpusConfig } from '../lib/corpus';
 import { connect, DATABASE_URL, reserve, type Sql } from '../lib/db';
 import { decksWithOf } from '../lib/key-stats';
 import { loadPairPoolDepth } from '../lib/serving';
 import {
   aggregate,
+  acrossSources,
   buildTraining,
+  countedDecks,
+  decksBySource,
   eligibleCandidate,
   estimateDeck,
   groupBy,
@@ -64,6 +67,7 @@ import {
   pct,
   seedFor,
   setModel,
+  splitDeckOf,
   startClock,
   suggestedAdds,
   timings,
@@ -215,8 +219,8 @@ async function takeSnapshot(file: string): Promise<void> {
   const sql = await reserve(pool);
   try {
     const config = await loadCorpusConfig(sql);
-    const [[scoringRow], [pairsRow], pairPoolDepth] = await Promise.all([
-      sql<{ value: Record<string, unknown> }[]>`select value from public.app_config where key = 'scoring'`,
+    const [rows, [pairsRow], pairPoolDepth] = await Promise.all([
+      loadScoringRows(sql),
       sql<{ value: unknown }[]>`select value from public.app_config where key = 'pairs'`,
       loadPairPoolDepth(sql),
     ]);
@@ -229,7 +233,8 @@ async function takeSnapshot(file: string): Promise<void> {
       takenAt: new Date().toISOString(),
       remote: !/@(127\.0\.0\.1|localhost)[:/]/.test(DATABASE_URL),
       config,
-      scoring: scoringRow?.value ?? {},
+      scoring: rows.scoring ?? {},
+      learnedRanker: rows.learnedRanker,
       pairs: pairsRow?.value,
       pairPoolDepth,
       data,
@@ -239,7 +244,8 @@ async function takeSnapshot(file: string): Promise<void> {
     mkdirSync(path.dirname(file), { recursive: true });
     writeFileSync(file, v8.serialize(snapshot));
     console.log(
-      `eval:ranker: snapshot of ${data.decks.length} decks, ${content.cardTags.size} tagged cards (${snapshot.remote ? 'remote' : 'local'} database) in ${file}.`,
+      `eval:ranker: snapshot of ${data.decks.length} decks (${decksBySource(data.decks)}), ${content.cardTags.size} tagged cards, ` +
+        `${rows.learnedRanker ? 'a' : 'no'} learned_ranker row (${snapshot.remote ? 'remote' : 'local'} database) in ${file}.`,
     );
   } finally {
     sql.release();
@@ -1238,6 +1244,7 @@ function exportedRanker(
   takenAt: string,
   heldAfter: string,
   params: LearnedV2Params,
+  countsTopdeck: boolean,
 ): LearnedRanker {
   const fit = fitConditionalLogit(groups, APP_DIMS, LOGIT_OPTIONS);
   const draft: LearnedRanker = {
@@ -1248,7 +1255,7 @@ function exportedRanker(
     mean: Array.from(fit.scaler.mean),
     scale: Array.from(fit.scaler.scale),
     calibration: { slope: 1, intercept: 0 },
-    fittedOn: `eval:ranker, snapshot ${takenAt}, decks updated up to ${heldAfter}, ${groups.length} decks`,
+    fittedOn: `eval:ranker, snapshot ${takenAt}, decks updated up to ${heldAfter}, ${groups.length} decks, ${countsTopdeck ? 'TopDeck counted' : 'TopDeck not counted'}`,
   };
   let n = 0;
   let sx = 0;
@@ -1301,12 +1308,20 @@ function writeExport(ranker: LearnedRanker, stamp: string): { json: string; sql:
   return { json, sql };
 }
 
+/** Decks players built (Archidekt, the app's own), not TopDeck's tournament lists: what the ranker learns and is graded on. */
+const isPlayerSource = (source: string) => source !== TOPDECK_SOURCE;
+const isPlayerDeck = (d: EvalDeck) => isPlayerSource(d.source);
+
 /**
  * The split: held-out decks (updated after `heldAfter`, in the development or the final half), a fit set drawn from the
- * older decks, and the base (the other older decks) every statistic comes from.
+ * older decks, and the base (the other older decks) every statistic comes from. The base counts the sources `config`
+ * counts, each cross-posted deck once; the fit set and the graded decks are player decks only, so TopDeck's decks feed
+ * the rates but never teach the ranker what a deck is. A cross-posted deck's copies share the side of its first copy,
+ * and a copy updated after `heldAfter` never reaches the base.
  */
 function splitDecks(
   data: Data,
+  config: Pick<CorpusConfig, 'countTopdeckDecks'>,
   heldAfter: string,
   final: boolean,
   fitDecks: number,
@@ -1315,13 +1330,19 @@ function splitDecks(
   declaredOnly: boolean,
 ) {
   const inFinal = (d: EvalDeck) => stableUnit(`${seed}:${FINAL_SALT}:${d.id}`) < FINAL_SHARE;
-  const heldOut = data.decks.filter(
-    (d) => d.month > heldAfter && inFinal(d) === final && (!declaredOnly || data.declaredBrackets.has(d.id)),
+  const splitDeck = splitDeckOf(data.decks);
+  const later = (d: EvalDeck) => splitDeck(d).month > heldAfter;
+  const heldOut = acrossSources(data.decks, isPlayerSource).filter(
+    (d) => later(d) && inFinal(d) === final && (!declaredOnly || data.declaredBrackets.has(d.id)),
   );
-  const train = data.decks.filter((d) => d.month <= heldAfter);
-  const fitShare = Math.min(1, fitDecks / Math.max(1, train.length));
+  const train = countedDecks(
+    data.decks.filter((d) => d.month <= heldAfter && !later(d)),
+    config,
+  );
+  const players = train.filter(isPlayerDeck);
+  const fitShare = Math.min(1, fitDecks / Math.max(1, players.length));
   const evalShare = Math.min(1, evalDecks / Math.max(1, heldOut.length));
-  const fit = train.filter((d) => stableUnit(`${seed}:${FIT_SALT}:${d.id}`) < fitShare);
+  const fit = players.filter((d) => stableUnit(`${seed}:${FIT_SALT}:${d.id}`) < fitShare);
   const fitIds = new Set(fit.map((d) => d.id));
   // The base is what was known at the cutoff: a card released after it (a preview some decks already ran) has no
   // decks that could have run it yet, so its rates would read as the share of its own preview decks, 100%. Both today's
@@ -1330,12 +1351,14 @@ function splitDecks(
     const month = data.facts.get(id)?.releaseMonth;
     return month === null || month === undefined || month <= heldAfter;
   };
+  const base = train.filter((d) => !fitIds.has(d.id)).map((d) => ({ ...d, cardIds: d.cardIds.filter(releasedBy) }));
   return {
     fit,
-    base: train.filter((d) => !fitIds.has(d.id)).map((d) => ({ ...d, cardIds: d.cardIds.filter(releasedBy) })),
+    base,
     graded: heldOut.filter((d) => stableUnit(`${seed}:${EVAL_SALT}:${d.id}`) < evalShare),
     heldOutCount: heldOut.length,
     deckCount: data.decks.length,
+    baseBySource: decksBySource(base),
   };
 }
 
@@ -1349,10 +1372,13 @@ export async function evalRanker({
   nearDuplicate = DEFAULT_NEAR_DUPLICATE_JACCARD,
   final = false,
   bracketTest = false,
+  countTopdeck = false,
 }: {
   nearDuplicate?: number;
   final?: boolean;
   bracketTest?: boolean;
+  /** Count TopDeck's decks in the base even where the snapshot's settings leave them out (T116's setup C). */
+  countTopdeck?: boolean;
   snapshotOut?: string;
   snapshotIn?: string;
   heldAfter?: string;
@@ -1375,12 +1401,16 @@ export async function evalRanker({
   const started = Date.now();
   const snapshot = clock.time('load', () => readSnapshot(snapshotIn));
   const { data, brackets, content } = snapshot;
+  // Today's arm is the hand-weighted blend (app_config.scoring without the learned row): the exported weights are
+  // calibrated onto its totals, as every learned row has been, so their scale stays the one the owned boost, the buy
+  // list's margin and the build's floors were set on.
   const scoring = parseScoringConfig(snapshot.scoring);
+  const config: CorpusConfig = { ...snapshot.config, countTopdeckDecks: countTopdeck || snapshot.config.countTopdeckDecks };
   const settings: Settings = {
     pairs: parsePairSettings(snapshot.pairs),
     // EDHREC off in every arm: its pages postdate most held-out decks and include them.
-    corpus: { ...snapshot.config, edhrecPriorCap: 0 },
-    config: snapshot.config,
+    corpus: { ...config, edhrecPriorCap: 0 },
+    config,
     scoring,
     eval: parseEvalConfig(snapshot.scoring.eval),
     pairPoolDepth: snapshot.pairPoolDepth,
@@ -1388,14 +1418,23 @@ export async function evalRanker({
   };
   const e = settings.eval;
 
-  const { fit, base, graded, heldOutCount, deckCount } = splitDecks(data, heldAfter, final, fitDecks, evalDecks, e.seed, bracketTest);
+  const { fit, base, graded, heldOutCount, deckCount, baseBySource } = splitDecks(
+    data,
+    config,
+    heldAfter,
+    final,
+    fitDecks,
+    evalDecks,
+    e.seed,
+    bracketTest,
+  );
   // Memory: the run never reads the full deck list again (the base holds its own filtered copies), nor EDHREC's pages
   // (off in every arm) or the mana fields (the repair check's). Dropping them frees about a gigabyte of heap.
   data.decks = [];
   data.pages = new Map();
   data.mana = new Map();
   console.log(
-    `eval:ranker: snapshot ${snapshot.takenAt} (${snapshot.remote ? 'remote' : 'local'}), ${deckCount} decks: ${base.length} base, ${fit.length} fit, ` +
+    `eval:ranker: snapshot ${snapshot.takenAt} (${snapshot.remote ? 'remote' : 'local'}), ${deckCount} decks: ${base.length} base (${baseBySource}), ${fit.length} fit, ` +
       `${heldOutCount} held out after ${heldAfter} in the ${final ? 'final' : 'development'} half (${graded.length} graded).`,
   );
   // A checkpoint per run setting: the snapshot, the split, the guard, the features and the models. A dump isn't
@@ -1408,6 +1447,7 @@ export async function evalRanker({
     nearDuplicate,
     final,
     bracketTest,
+    countsTopdeck: config.countTopdeckDecks,
     features: FEATURES,
     models: MODELS,
     appFeatures: LEARNED_ADD_FEATURES_V2,
@@ -1451,7 +1491,9 @@ export async function evalRanker({
         fitDump?.write(c, ctx, {}, isStaple, isNewFor(c.deck));
       }),
     );
-    appRanker = clock.time('fitting', () => exportedRanker(appGroups, snapshot.takenAt, heldAfter, world.spec.params));
+    appRanker = clock.time('fitting', () =>
+      exportedRanker(appGroups, snapshot.takenAt, heldAfter, world.spec.params, config.countTopdeckDecks),
+    );
     appGroups.length = 0;
     fitDump?.close();
     console.log(`eval:ranker: ${fitGraded} fit decks, ${fitGroups.reduce((s, g) => s + g.rows, 0)} candidate rows.`);
@@ -1607,7 +1649,8 @@ export async function evalRanker({
     '',
     `Run ${new Date().toISOString()} on the ${snapshot.remote ? 'hosted' : 'local'} snapshot of ${snapshot.takenAt}: ${deckCount} decks; ` +
       `held out every deck updated after ${heldAfter}, ${final ? 'final' : 'development'} half (${evalGraded} graded of ${heldOutCount}); weights fitted on ${fitGraded} older decks; ` +
-      `every rate, pair, tag profile and neighbour from the other ${base.length}. ${e.hiddenCards} nonland cards hidden per deck, recall@${e.recallAt}, ` +
+      `every rate, pair, tag profile and neighbour from the other ${base.length} (${baseBySource}; TopDeck ${config.countTopdeckDecks ? 'counted' : 'not counted'}). ` +
+      `The fit set and the graded decks are player decks only. ${e.hiddenCards} nonland cards hidden per deck, recall@${e.recallAt}, ` +
       `${e.bootstrapResamples} resamples over commanders. EDHREC off in every arm. Training decks within Jaccard ${nearDuplicate} of a graded deck never vote for it. ` +
       `Every recall is a mean over commanders (each commander's decks averaged first). ` +
       (bracketTest
