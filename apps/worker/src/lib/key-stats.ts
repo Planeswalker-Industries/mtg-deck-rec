@@ -1,15 +1,19 @@
 import type { ReservedSql } from './db';
+import type { BracketData } from './bracket-data';
 import {
   decksSinceRelease,
   EXCLUSIONS,
   IDENTITIES,
   resolveDeck,
   shrunkInclusion,
+  TOPDECK_BRACKET,
+  TOPDECK_SOURCE,
   type CatalogCard,
   type CorpusConfig,
   type CorpusDeck,
   type Exclusion,
 } from './corpus';
+import { bandOf, BRACKET_BANDS, deckBracket } from '@mtg/core/commander';
 import { curveBucket } from '@mtg/core/scoring';
 import { copyRows } from './serving';
 
@@ -18,6 +22,44 @@ import { copyRows } from './serving';
  * rebuild (`aggregate:corpus`) and the precompute worker's per-commander pass (T055), so a commander's stats are the
  * same whichever wrote them.
  */
+
+/** Decks per bracket band, in `BRACKET_BANDS` order: [low, mid, high]. */
+export type BandCounts = [number, number, number];
+
+/**
+ * A card's band counts packed into one number, so a key's card map holds a number per card as before (5M entries in a
+ * full rebuild): count in band i × BAND_PACK_BASE^i. Three 17-bit fields fill 51 bits, inside a double's 53 exact ones.
+ */
+const BAND_PACK_BASE = 2 ** 17;
+/** What one deck adds to a card's packed counts, per band. */
+const BAND_UNITS = BRACKET_BANDS.map((_, i) => BAND_PACK_BASE ** i);
+
+/** A card's packed band counts (`KeyAggregate.cards`) as [low, mid, high]. */
+export function unpackBands(packed: number): BandCounts {
+  const low = packed % BAND_PACK_BASE;
+  const rest = (packed - low) / BAND_PACK_BASE;
+  const mid = rest % BAND_PACK_BASE;
+  return [low, mid, (rest - mid) / BAND_PACK_BASE];
+}
+
+const sumBands = (bands: BandCounts) => bands[0] + bands[1] + bands[2];
+
+/** Adds `bands` into `total`, in place. */
+export function addBands(total: BandCounts, bands: BandCounts): void {
+  total[0] += bands[0];
+  total[1] += bands[1];
+  total[2] += bands[2];
+}
+
+/** Band counts as commander_stats.bracket_counts and corpus_identity_stats.bracket_counts hold them; {} when unknown. */
+export const bracketCountsJson = (bands: readonly number[] | null): string =>
+  JSON.stringify(bands ? Object.fromEntries(BRACKET_BANDS.map((band, i) => [band, bands[i] ?? 0])) : {});
+
+/** A stored bracket_counts back to [low, mid, high]; null when a band is missing (a row the precompute hasn't filled). */
+export function parseBracketCounts(value: Readonly<Record<string, unknown>> | null): BandCounts | null {
+  const bands = BRACKET_BANDS.map((band) => value?.[band]);
+  return bands.every((n): n is number => typeof n === 'number') ? (bands as BandCounts) : null;
+}
 
 export interface KeyAggregate {
   commanders: CatalogCard[];
@@ -36,7 +78,12 @@ export interface KeyAggregate {
   /** Lands and basic lands, summed over the decks (T062). */
   lands: number;
   basicLands: number;
-  /** card id → decks running it */
+  /** Decks per bracket band (our estimate; a TopDeck deck is high by source). */
+  bands: BandCounts;
+  /**
+   * card id → decks running it, packed per band (`unpackBands`). A card counts only in decks updated in or after its
+   * first-printing month, so a preview some decks ran early can't read past 100% of the decks it could have been in.
+   */
   cards: Map<number, number>;
 }
 
@@ -48,7 +95,6 @@ export interface DeckTally {
   eligibleDecks: number;
 }
 
-const increment = <K>(map: Map<K, number>, key: K) => map.set(key, (map.get(key) ?? 0) + 1);
 const bump = (record: Record<string, number>, key: string) => {
   record[key] = (record[key] ?? 0) + 1;
 };
@@ -56,15 +102,18 @@ const bump = (record: Record<string, number>, key: string) => {
 /**
  * Counts collated decks per commander key. A deck the corpus rule now refuses is skipped and counted by reason, and a
  * deck posted on two sites counts once: the same content hash from a second source is skipped. Identical decks on one
- * site are different players' decks (an unchanged precon, say), and each counts.
+ * site are different players' decks (an unchanged precon, say), and each counts. Every counted deck gets our bracket
+ * estimate (`deckBracket`, from `brackets`), or bracket 5 for a TopDeck deck, and counts in that band.
  */
 export async function tallyDecks(
   decks: AsyncIterable<CorpusDeck>,
   catalog: ReadonlyMap<number, CatalogCard>,
   config: CorpusConfig,
   rolesByCard: ReadonlyMap<number, readonly string[]>,
+  brackets: BracketData,
   onDeck?: (decksRead: number) => Promise<void>,
 ): Promise<DeckTally> {
+  const isGameChanger = (id: number) => catalog.get(id)?.gameChanger === true;
   const keys = new Map<string, KeyAggregate>();
   const excluded = Object.fromEntries(EXCLUSIONS.map((e) => [e, 0])) as Record<Exclusion, number>;
   const sourceByContent = new Map<string, string>();
@@ -89,14 +138,37 @@ export async function tallyDecks(
     const { key, commanders, identity, month, cardIds } = resolved.deck;
     let aggregate = keys.get(key);
     if (!aggregate) {
-      aggregate = { commanders, identity, decks: 0, sources: {}, months: {}, roleCounts: {}, curveCounts: {}, typeCounts: {}, lands: 0, basicLands: 0, cards: new Map() };
+      aggregate = {
+        commanders,
+        identity,
+        decks: 0,
+        sources: {},
+        months: {},
+        roleCounts: {},
+        curveCounts: {},
+        typeCounts: {},
+        lands: 0,
+        basicLands: 0,
+        bands: [0, 0, 0],
+        cards: new Map(),
+      };
       keys.set(key, aggregate);
     }
+    // A key's band count must fit its packed field; no commander comes near 131,072 decks.
+    if (aggregate.decks + 1 >= BAND_PACK_BASE) throw new Error(`commander key ${key} has more decks than the band packing holds`);
+    const bracket =
+      deck.source === TOPDECK_SOURCE
+        ? TOPDECK_BRACKET
+        : deckBracket([...cardIds], deck.commanderIds, brackets.combosByCard, isGameChanger, brackets.cards, brackets.rules);
+    const band = BRACKET_BANDS.indexOf(bandOf(bracket));
+    const unit = BAND_UNITS[band] ?? 0;
     aggregate.decks++;
+    aggregate.bands[band as 0 | 1 | 2]++;
     bump(aggregate.sources, deck.source);
     bump(aggregate.months, month);
     for (const id of cardIds) {
-      increment(aggregate.cards, id);
+      const releaseMonth = catalog.get(id)?.releaseMonth ?? null;
+      if (releaseMonth === null || month >= releaseMonth) aggregate.cards.set(id, (aggregate.cards.get(id) ?? 0) + unit);
       for (const role of rolesByCard.get(id) ?? []) bump(aggregate.roleCounts, role);
       tallyShape(aggregate, catalog.get(id));
     }
@@ -125,7 +197,7 @@ export function tallyShape(
 const perDeck = (total: number, decks: number) => Math.round((total / Math.max(decks, 1)) * 100) / 100;
 
 /** Decks per month for each colour identity, from the keys' own months. */
-export function identityMonths(keys: ReadonlyMap<string, KeyAggregate>): Record<string, number>[] {
+export function identityMonths(keys: ReadonlyMap<string, Pick<KeyAggregate, 'identity' | 'months'>>): Record<string, number>[] {
   const months = Array.from({ length: IDENTITIES }, (): Record<string, number> => ({}));
   for (const a of keys.values()) {
     const target = months[a.identity];
@@ -133,6 +205,33 @@ export function identityMonths(keys: ReadonlyMap<string, KeyAggregate>): Record<
     for (const [month, n] of Object.entries(a.months)) target[month] = (target[month] ?? 0) + n;
   }
   return months;
+}
+
+/** Decks per bracket band for each colour identity, from the keys' own bands. */
+export function identityBands(keys: ReadonlyMap<string, Pick<KeyAggregate, 'identity' | 'bands'>>): (BandCounts | null)[] {
+  const bands = Array.from({ length: IDENTITIES }, (): BandCounts => [0, 0, 0]);
+  for (const a of keys.values()) {
+    const target = bands[a.identity];
+    if (target) addBands(target, a.bands);
+  }
+  return bands;
+}
+
+/** Each card's decks and band counts over every key. */
+export function globalCardCounts(keys: ReadonlyMap<string, KeyAggregate>): {
+  decksWith: Map<number, number>;
+  bandsWith: Map<number, BandCounts>;
+} {
+  const bandsWith = new Map<number, BandCounts>();
+  for (const a of keys.values()) {
+    for (const [cardId, packed] of a.cards) {
+      const bands = unpackBands(packed);
+      const sum = bandsWith.get(cardId);
+      if (sum) addBands(sum, bands);
+      else bandsWith.set(cardId, bands);
+    }
+  }
+  return { decksWith: new Map([...bandsWith].map(([id, bands]) => [id, sumBands(bands)])), bandsWith };
 }
 
 export interface KeyStatRow {
@@ -149,6 +248,7 @@ export interface KeyStatRow {
   type_profile: string;
   land_count: number;
   basic_land_count: number;
+  bracket_counts: string;
 }
 
 export interface CardStatRow {
@@ -158,6 +258,9 @@ export interface CardStatRow {
   eligible_decks: number;
   inclusion_shrunk: number;
   synergy: number;
+  band_low: number;
+  band_mid: number;
+  band_high: number;
 }
 
 export function keyStatRows(keys: ReadonlyMap<string, KeyAggregate>): KeyStatRow[] {
@@ -174,11 +277,16 @@ export function keyStatRows(keys: ReadonlyMap<string, KeyAggregate>): KeyStatRow
       Object.fromEntries(Object.entries(a.roleCounts).map(([role, cards]) => [role, Math.round((cards / a.decks) * 100) / 100])),
     ),
     curve_profile: JSON.stringify(
-      Object.fromEntries(Object.entries(a.curveCounts).sort(([x], [y]) => Number(x) - Number(y)).map(([bucket, cards]) => [bucket, perDeck(cards, a.decks)])),
+      Object.fromEntries(
+        Object.entries(a.curveCounts)
+          .sort(([x], [y]) => Number(x) - Number(y))
+          .map(([bucket, cards]) => [bucket, perDeck(cards, a.decks)]),
+      ),
     ),
     type_profile: JSON.stringify(Object.fromEntries(Object.entries(a.typeCounts).map(([type, cards]) => [type, perDeck(cards, a.decks)]))),
     land_count: perDeck(a.lands, a.decks),
     basic_land_count: perDeck(a.basicLands, a.decks),
+    bracket_counts: bracketCountsJson(a.bands),
   }));
 }
 
@@ -191,17 +299,21 @@ export function cardStatRows(
 ): CardStatRow[] {
   return [...keys].flatMap(([key, a]) => {
     const sinceRelease = new Map<string | null, number>();
-    return [...a.cards].map(([card_id, decks_with]) => {
+    return [...a.cards].map(([card_id, packed]) => {
+      const [band_low, band_mid, band_high] = unpackBands(packed);
+      const decks_with = band_low + band_mid + band_high;
       const releaseMonth = catalog.get(card_id)?.releaseMonth ?? null;
       let since = sinceRelease.get(releaseMonth);
       if (since === undefined) {
         since = decksSinceRelease(a.months, releaseMonth);
         sinceRelease.set(releaseMonth, since);
       }
+      // The tally counts a card only from its release month, so decks_with never passes `since`; the max stays as a
+      // guard for a card whose release month the catalog moved between the tally and here.
       const eligible_decks = Math.max(since, decks_with);
       const p0 = baseline.get(card_id) ?? 0;
       const inclusion_shrunk = shrunkInclusion(decks_with, eligible_decks, p0, shrinkAlpha);
-      return { key, card_id, decks_with, eligible_decks, inclusion_shrunk, synergy: inclusion_shrunk - p0 };
+      return { key, card_id, decks_with, eligible_decks, inclusion_shrunk, synergy: inclusion_shrunk - p0, band_low, band_mid, band_high };
     });
   });
 }
@@ -211,16 +323,20 @@ export interface GlobalStatRow {
   decks_with: number;
   eligible_decks: number;
   rate: number;
+  /** [low, mid, high], or null when unknown (the evaluation, or a stat row the precompute hasn't filled). */
+  band_decks_with: BandCounts | null;
 }
 
 /**
  * Each card's baseline: the decks running it over the decks its colours allow that were updated since its release.
- * `decksWith` is per card over every counted deck; `monthsByIdentity` is decks per month for each colour identity.
+ * `decksWith` is per card over every counted deck; `monthsByIdentity` is decks per month for each colour identity;
+ * `bandsWith`, the same decks per bracket band.
  */
 export function globalStatRows(
   decksWith: ReadonlyMap<number, number>,
   monthsByIdentity: readonly Record<string, number>[],
   catalog: ReadonlyMap<number, CatalogCard>,
+  bandsWith?: ReadonlyMap<number, BandCounts | null>,
 ): GlobalStatRow[] {
   const eligibleMemo = new Map<string, number>();
   const baselineDecksFor = (cardIdentity: number, releaseMonth: string | null) => {
@@ -237,8 +353,15 @@ export function globalStatRows(
   };
   return [...decksWith].map(([card_id, decks_with]) => {
     const card = catalog.get(card_id);
+    // decks_with counts only decks since the card's release (see `tallyDecks`); the max guards older stat rows.
     const eligible_decks = Math.max(baselineDecksFor(card?.colorIdentity ?? 0, card?.releaseMonth ?? null), decks_with);
-    return { card_id, decks_with, eligible_decks, rate: decks_with / Math.max(eligible_decks, 1) };
+    return {
+      card_id,
+      decks_with,
+      eligible_decks,
+      rate: decks_with / Math.max(eligible_decks, 1),
+      band_decks_with: bandsWith?.get(card_id) ?? null,
+    };
   });
 }
 
@@ -246,39 +369,75 @@ export function globalStatRows(
  * Writes card_global_stats and corpus_identity_stats where they changed, and drops baselines of cards no deck runs any
  * more. Call inside a transaction.
  */
-export async function mergeBaseline(db: ReservedSql, globalRows: readonly GlobalStatRow[], monthsByIdentity: readonly Record<string, number>[]): Promise<void> {
-  await db`create temp table if not exists stg_global (card_id integer primary key, decks_with integer not null, eligible_decks integer not null, rate real not null)`;
-  await db`create temp table if not exists stg_identity (color_identity smallint primary key, deck_months text not null)`;
+export async function mergeBaseline(
+  db: ReservedSql,
+  globalRows: readonly GlobalStatRow[],
+  monthsByIdentity: readonly Record<string, number>[],
+  bandsByIdentity: readonly (BandCounts | null)[],
+): Promise<void> {
+  await db`
+    create temp table if not exists stg_global (
+      card_id integer primary key, decks_with integer not null, eligible_decks integer not null, rate real not null,
+      band_low integer, band_mid integer, band_high integer
+    )
+  `;
+  await db`create temp table if not exists stg_identity (color_identity smallint primary key, deck_months text not null, bracket_counts text not null)`;
   await db`truncate stg_global, stg_identity`;
-  await copyRows(db, 'stg_global', ['card_id', 'decks_with', 'eligible_decks', 'rate'], globalRows.map((r) => [r.card_id, r.decks_with, r.eligible_decks, r.rate]));
-  await copyRows(db, 'stg_identity', ['color_identity', 'deck_months'], monthsByIdentity.map((months, identity) => [identity, JSON.stringify(months)]));
+  await copyRows(
+    db,
+    'stg_global',
+    ['card_id', 'decks_with', 'eligible_decks', 'rate', 'band_low', 'band_mid', 'band_high'],
+    globalRows.map((r) => [r.card_id, r.decks_with, r.eligible_decks, r.rate, ...(r.band_decks_with ?? [null, null, null])]),
+  );
+  await copyRows(
+    db,
+    'stg_identity',
+    ['color_identity', 'deck_months', 'bracket_counts'],
+    monthsByIdentity.map((months, identity) => [identity, JSON.stringify(months), bracketCountsJson(bandsByIdentity[identity] ?? null)]),
+  );
   await db`
     delete from public.card_global_stats g
     where not exists (select 1 from stg_global s where s.card_id = g.card_id)
   `;
   await db`
-    insert into public.card_global_stats as g (card_id, decks_with, eligible_decks, rate)
-    select card_id, decks_with, eligible_decks, least(rate, 1) from stg_global
+    insert into public.card_global_stats as g (card_id, decks_with, eligible_decks, rate, band_decks_with)
+    select card_id, decks_with, eligible_decks, least(rate, 1),
+           case when band_low is not null then array[band_low, band_mid, band_high] end
+    from stg_global
     on conflict (card_id) do update set
       decks_with = excluded.decks_with,
       eligible_decks = excluded.eligible_decks,
       rate = excluded.rate,
+      band_decks_with = excluded.band_decks_with,
       computed_at = now()
-    where g.decks_with is distinct from excluded.decks_with or g.eligible_decks is distinct from excluded.eligible_decks
+    where (g.decks_with, g.eligible_decks, g.band_decks_with)
+      is distinct from (excluded.decks_with, excluded.eligible_decks, excluded.band_decks_with)
   `;
   await db`
-    insert into public.corpus_identity_stats as ci (color_identity, deck_months)
-    select color_identity, deck_months::jsonb from stg_identity
-    on conflict (color_identity) do update set deck_months = excluded.deck_months, computed_at = now()
-    where ci.deck_months is distinct from excluded.deck_months
+    insert into public.corpus_identity_stats as ci (color_identity, deck_months, bracket_counts)
+    select color_identity, deck_months::jsonb, bracket_counts::jsonb from stg_identity
+    on conflict (color_identity) do update set deck_months = excluded.deck_months, bracket_counts = excluded.bracket_counts, computed_at = now()
+    where (ci.deck_months, ci.bracket_counts) is distinct from (excluded.deck_months, excluded.bracket_counts)
   `;
 }
 
 const KEY_COLUMNS = [
-  'key', 'commander_1', 'commander_2', 'color_identity', 'slug', 'deck_count', 'source_counts', 'deck_months', 'role_profile',
-  'curve_profile', 'type_profile', 'land_count', 'basic_land_count',
+  'key',
+  'commander_1',
+  'commander_2',
+  'color_identity',
+  'slug',
+  'deck_count',
+  'source_counts',
+  'deck_months',
+  'role_profile',
+  'curve_profile',
+  'type_profile',
+  'land_count',
+  'basic_land_count',
+  'bracket_counts',
 ];
-const CARD_COLUMNS = ['key', 'card_id', 'decks_with', 'eligible_decks', 'inclusion_shrunk', 'synergy'];
+const CARD_COLUMNS = ['key', 'card_id', 'decks_with', 'eligible_decks', 'inclusion_shrunk', 'synergy', 'band_low', 'band_mid', 'band_high'];
 
 /**
  * Writes staged key stats: new keys get their commander_keys row, then each staged key's commander_stats and
@@ -306,7 +465,8 @@ export async function mergeKeyStats(
       curve_profile text not null,
       type_profile text not null,
       land_count real not null,
-      basic_land_count real not null
+      basic_land_count real not null,
+      bracket_counts text not null
     )
   `;
   await db`
@@ -316,14 +476,32 @@ export async function mergeKeyStats(
       decks_with integer not null,
       eligible_decks integer not null,
       inclusion_shrunk real not null,
-      synergy real not null
+      synergy real not null,
+      band_low integer not null,
+      band_mid integer not null,
+      band_high integer not null
     )
   `;
   await db`create temp table if not exists stg_emptied (commander_1 integer not null, commander_2 integer not null)`;
   await db`truncate stg_keys, stg_card_stats, stg_emptied`;
-  await copyRows(db, 'stg_keys', KEY_COLUMNS, keyRows.map((r) => KEY_COLUMNS.map((c) => r[c as keyof KeyStatRow])));
-  await copyRows(db, 'stg_card_stats', CARD_COLUMNS, cardRows.map((r) => CARD_COLUMNS.map((c) => r[c as keyof CardStatRow])));
-  await copyRows(db, 'stg_emptied', ['commander_1', 'commander_2'], emptied.map(([a, b]) => [a, b]));
+  await copyRows(
+    db,
+    'stg_keys',
+    KEY_COLUMNS,
+    keyRows.map((r) => KEY_COLUMNS.map((c) => r[c as keyof KeyStatRow])),
+  );
+  await copyRows(
+    db,
+    'stg_card_stats',
+    CARD_COLUMNS,
+    cardRows.map((r) => CARD_COLUMNS.map((c) => r[c as keyof CardStatRow])),
+  );
+  await copyRows(
+    db,
+    'stg_emptied',
+    ['commander_1', 'commander_2'],
+    emptied.map(([a, b]) => [a, b]),
+  );
 
   await db`
     insert into public.commander_keys as k (commander_1, commander_2, color_identity, slug)
@@ -353,13 +531,12 @@ export async function mergeKeyStats(
     where (${everyKey} or exists (select 1 from stg_scope s where s.id = cs.commander_key_id))
       and not exists (select 1 from stg_key_ids i where i.id = cs.commander_key_id)
   `;
-  // bracket_counts stays empty: the bracket a deck's author declares is not used (owner decision 2026-10-05), and
-  // brackets our estimator assigns come with the bracket rules (T060).
+  // bracket_counts holds the key's decks per band of our own estimate (T114); a declared bracket never counts.
   await db`
     insert into public.commander_stats as cs
       (commander_key_id, deck_count, source_counts, bracket_counts, deck_months, role_profile, curve_profile, type_profile, land_count,
        basic_land_count)
-    select i.id, s.deck_count, s.source_counts::jsonb, '{}'::jsonb, s.deck_months::jsonb, s.role_profile::jsonb,
+    select i.id, s.deck_count, s.source_counts::jsonb, s.bracket_counts::jsonb, s.deck_months::jsonb, s.role_profile::jsonb,
            s.curve_profile::jsonb, s.type_profile::jsonb, s.land_count, s.basic_land_count
     from stg_keys s
     join stg_key_ids i on i.key = s.key
@@ -389,12 +566,13 @@ export async function mergeKeyStats(
       eligible_decks integer not null,
       inclusion_shrunk real not null,
       synergy real not null,
+      band_decks_with integer[] not null,
       primary key (commander_key_id, card_id)
     )
   `;
   await db`
     insert into stg_commander_card_rows
-    select i.id, s.card_id, s.decks_with, s.eligible_decks, s.inclusion_shrunk, s.synergy
+    select i.id, s.card_id, s.decks_with, s.eligible_decks, s.inclusion_shrunk, s.synergy, array[s.band_low, s.band_mid, s.band_high]
     from stg_card_stats s
     join stg_key_ids i on i.key = s.key
   `;
@@ -411,18 +589,22 @@ export async function mergeKeyStats(
   `;
   // Only rows that change are written; every rewritten row leaves a dead version behind. Rates are floats rebuilt
   // from scratch, and a few new decks nudge every card's baseline, so shrunk inclusion and synergy moving by less
-  // than 0.001 don't count as changes (0.3% of the synergy scale).
+  // than 0.001 don't count as changes (0.3% of the synergy scale). Band counts are exact, and a row without them yet
+  // (null) is written once.
   const [written] = await db<{ n: number }[]>`
     with written as (
-      insert into public.commander_card_stats as cc (commander_key_id, card_id, decks_with, eligible_decks, inclusion_shrunk, synergy)
-      select commander_key_id, card_id, decks_with, eligible_decks, inclusion_shrunk, synergy from stg_commander_card_rows
+      insert into public.commander_card_stats as cc
+        (commander_key_id, card_id, decks_with, eligible_decks, inclusion_shrunk, synergy, band_decks_with)
+      select commander_key_id, card_id, decks_with, eligible_decks, inclusion_shrunk, synergy, band_decks_with from stg_commander_card_rows
       on conflict (commander_key_id, card_id) do update set
         decks_with = excluded.decks_with,
         eligible_decks = excluded.eligible_decks,
         inclusion_shrunk = excluded.inclusion_shrunk,
-        synergy = excluded.synergy
+        synergy = excluded.synergy,
+        band_decks_with = excluded.band_decks_with
       where cc.decks_with is distinct from excluded.decks_with
          or cc.eligible_decks is distinct from excluded.eligible_decks
+         or cc.band_decks_with is distinct from excluded.band_decks_with
          or abs(cc.inclusion_shrunk - excluded.inclusion_shrunk) >= 0.001
          or abs(cc.synergy - excluded.synergy) >= 0.001
       returning 1

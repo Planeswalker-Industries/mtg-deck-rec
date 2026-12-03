@@ -42,6 +42,7 @@ import {
 } from '@mtg/core/scoring';
 import { DATA_DIR } from '../lib/config';
 import { readSnapshot, SNAPSHOT_VERSION, type Snapshot, type SnapshotContent } from '../lib/eval-snapshot';
+import { loadBracketData, type BracketData } from '../lib/bracket-data';
 import { loadCorpusConfig, type CorpusConfig } from '../lib/corpus';
 import { connect, DATABASE_URL, reserve, type Sql } from '../lib/db';
 import { loadPairPoolDepth } from '../lib/serving';
@@ -52,7 +53,6 @@ import {
   estimateDeck,
   groupBy,
   HIDE_SALT,
-  loadBracketData,
   loadData,
   mean,
   pct,
@@ -62,7 +62,6 @@ import {
   suggestedAdds,
   timings,
   trainingPairs,
-  type BracketData,
   type Data,
   type EvalDeck,
   type SetModel,

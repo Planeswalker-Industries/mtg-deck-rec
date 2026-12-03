@@ -29,7 +29,7 @@ The bracket a player asks for should change their adds and builds. Band counts (
 
 - [x] Task 1: Ticket and a shared deck-bracket estimator
 - [x] Task 2: Migration and serving_cards
-- [ ] Task 3: Tally bands and the preview fix
+- [x] Task 3: Tally bands and the preview fix
 - [ ] Task 4: Band counts in commander_card_scores
 - [ ] Task 5: Web serving mapping
 - [ ] Task 6: Learned ranker v2

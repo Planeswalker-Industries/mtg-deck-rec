@@ -1,18 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { availability } from '@mtg/core/collection';
-import {
-  comboIndex,
-  deckBracket,
-  defaultIncludeGameChangers,
-  COMMANDER_DECK_SIZE,
-  maskToIdentity,
-  parseBracketRules,
-  type BracketCards,
-  type BracketRules,
-  type ComboFacts,
-  type ComboIndex,
-} from '@mtg/core/commander';
+import { deckBracket, defaultIncludeGameChangers, COMMANDER_DECK_SIZE, maskToIdentity, type ComboFacts } from '@mtg/core/commander';
 import type { AddSuggestion, Bracket, CardId, CardSummary, OracleId, RecContext, StatTargets } from '@mtg/core/contract';
 import {
   applyCard,
@@ -98,6 +87,7 @@ import {
 } from '@mtg/core/scoring';
 import { DATA_DIR } from '../lib/config';
 import { loadCatalog, loadCorpusConfig, loadCorpusDecks, resolveDeck, type CatalogCard, type CorpusConfig } from '../lib/corpus';
+import { loadBracketData, type BracketData } from '../lib/bracket-data';
 import { connect, type Sql } from '../lib/db';
 import { readSnapshot } from '../lib/eval-snapshot';
 import { globalStatRows, identityMonths, tallyShape, type KeyAggregate } from '../lib/key-stats';
@@ -215,77 +205,6 @@ export interface Data {
 
 type ManaFields = Pick<CardSummary, 'producedMana' | 'findsMana' | 'findsBasicOnly' | 'layout'>;
 
-/** The bracket rules, the cards they watch and every collated combo by card, for the estimator check (T060). */
-export interface BracketData {
-  rules: BracketRules;
-  cards: BracketCards;
-  combosByCard: ComboIndex;
-}
-
-/**
- * The cards `bracket_cards()` returns, read from the tables with the same SQL: for a role that may read them but not run
- * the function (the hosted read-only role).
- */
-const bracketCardsInline = (sql: Sql) => sql<{ value: { massLandDenial: number[]; extraTurns: number[] } }[]>`
-  with cfg as (select value from public.app_config where key = 'brackets'),
-  watched as (
-    select 'massLandDenial'::text as kind, t::uuid as tag_id from cfg, jsonb_array_elements_text(cfg.value -> 'massLandDenialTagIds') as t
-    union all
-    select 'extraTurns', t::uuid from cfg, jsonb_array_elements_text(cfg.value -> 'extraTurnTagIds') as t
-  ),
-  tagged as (
-    select distinct w.kind, ct.card_id
-    from watched w
-    join public.tag_closure tc on tc.ancestor_id = w.tag_id
-    join public.card_tags ct on ct.tag_id = tc.descendant_id
-    join public.cards c on c.id = ct.card_id
-    where c.deleted_at is null and c.type_line not ilike '%Planeswalker%'
-  )
-  select jsonb_build_object(
-    'massLandDenial', coalesce((select jsonb_agg(card_id order by card_id) from tagged where kind = 'massLandDenial'), '[]'::jsonb),
-    'extraTurns', coalesce((select jsonb_agg(card_id order by card_id) from tagged where kind = 'extraTurns'), '[]'::jsonb)
-  ) as value
-`;
-
-export async function loadBracketData(sql: Sql, { inlineCards = false }: { inlineCards?: boolean } = {}): Promise<BracketData> {
-  const [[rulesRow], [cardsRow], combos] = await Promise.all([
-    sql<{ value: unknown }[]>`select value from public.app_config where key = 'brackets'`,
-    inlineCards
-      ? bracketCardsInline(sql)
-      : sql<{ value: { massLandDenial: number[]; extraTurns: number[] } }[]>`select public.bracket_cards() as value`,
-    sql<
-      {
-        variant_id: string;
-        card_ids: number[];
-        commander_card_ids: number[];
-        template_names: string[];
-        results: string[];
-        contextual_results: string[];
-        min_bracket: number;
-      }[]
-    >`
-      select variant_id, card_ids, commander_card_ids, template_names, results, contextual_results, min_bracket
-      from corpus.spellbook_combos
-    `,
-  ]);
-  const combosByCard = comboIndex(
-    combos.map((c) => ({
-      variantId: c.variant_id,
-      pieces: c.card_ids,
-      commanderPieces: c.commander_card_ids,
-      minBracket: c.min_bracket,
-      results: c.results,
-      contextualResults: c.contextual_results,
-      templateNames: c.template_names,
-    })),
-  );
-  return {
-    rules: parseBracketRules(rulesRow?.value),
-    cards: { massLandDenial: new Set(cardsRow?.value.massLandDenial ?? []), extraTurns: new Set(cardsRow?.value.extraTurns ?? []) },
-    combosByCard,
-  };
-}
-
 /** Our estimate for a deck, from every signal: Game Changers, mass land denial, extra turns and its complete combos. */
 export function estimateDeck(deck: EvalDeck, data: Data, brackets: BracketData) {
   return deckBracket(
@@ -342,7 +261,7 @@ export const timings = (ms: Record<string, number>) =>
 
 /** Play rates rebuilt from a set of training decks: per key, and the baseline over all of them. */
 export interface Training {
-  aggregates: Map<string, KeyAggregate>;
+  aggregates: Map<string, EvalAggregate>;
   keys: CorpusKey[];
   keyByIndex: Map<number, string>;
   keysByCommander: Map<number, CorpusKey[]>;
@@ -503,9 +422,18 @@ export async function loadData(sql: Sql, config: CorpusConfig): Promise<Data> {
   };
 }
 
-/** Per-key counts from these decks, as `tallyDecks` makes them. */
-export function aggregate(decks: readonly EvalDeck[], data: Data): Map<string, KeyAggregate> {
-  const out = new Map<string, KeyAggregate>();
+/**
+ * Per-key counts as the evaluation makes them: `KeyAggregate` with plain decks-per-card counts and no bracket bands (the
+ * evaluation does not tally bands yet).
+ */
+export type EvalAggregate = Omit<KeyAggregate, 'cards' | 'bands'> & {
+  /** card id → decks running it */
+  cards: Map<number, number>;
+};
+
+/** Per-key counts from these decks, as `tallyDecks` makes them (without bands). */
+export function aggregate(decks: readonly EvalDeck[], data: Data): Map<string, EvalAggregate> {
+  const out = new Map<string, EvalAggregate>();
   for (const d of decks) {
     let a = out.get(d.key);
     if (!a) {
@@ -543,7 +471,7 @@ export function aggregate(decks: readonly EvalDeck[], data: Data): Map<string, K
  * baseline (one commander's decks barely move it) and what was sorted from it, which skips the costly part.
  */
 export function buildTraining(
-  aggregates: Map<string, KeyAggregate>,
+  aggregates: Map<string, EvalAggregate>,
   data: Data,
   reuse?: Pick<Training, 'baseline' | 'identityMonths' | 'baselineOrder' | 'plantable'>,
 ): Training {
@@ -1380,7 +1308,7 @@ function run(
           const kept = sample(own, n, seededRandom(seedFor(e.seed, SIMULATE_SALT, `${key}:${n}`)));
           const aggregates = new Map(training.aggregates);
           if (kept.length === 0) aggregates.delete(key);
-          else aggregates.set(key, aggregate(kept, data).get(key) as KeyAggregate);
+          else aggregates.set(key, aggregate(kept, data).get(key) as EvalAggregate);
           const reduced = buildTraining(aggregates, data, training);
           if (training.pairs) {
             const keptPairs = pmiOf(keyPairs(kept, (id) => data.facts.get(id)?.releaseMonth ?? null, settings.pairs));
