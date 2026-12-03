@@ -395,7 +395,6 @@ export function ReviewPhase({
             saved={buySaved}
             seal
             className="max-sm:items-stretch max-sm:[&_a]:flex-1"
-            tour={TOUR}
           />
           {/* Symbols, not words (owner, 2026-11-23): each names itself to screen readers and on hover. */}
           <div data-tour={`${TOUR}.export`} className="flex flex-wrap gap-2 sm:py-1">
@@ -557,7 +556,7 @@ export function ReviewPhase({
       )}
 
       <section aria-labelledby="review-decklist" className={cn(SECTION_SHEET, "flex flex-col gap-3 xl:col-start-1")}>
-        <h3 id="review-decklist" data-tour={`${TOUR}.decklist`} className="w-fit font-heading text-xl leading-none font-semibold">
+        <h3 id="review-decklist" className="w-fit font-heading text-xl leading-none font-semibold">
           Decklist <span className="font-mono text-base font-normal text-muted-foreground">{after.cards}</span>
         </h3>
         {/* Columns like a decklist site: each type stays whole, and the plates flow into as many columns as fit. */}

@@ -185,7 +185,7 @@ export function DeckBar({
     <div
       ref={bar}
       data-deck-bar=""
-      data-tour={building ? "save-deck.bar" : "journey.bar"}
+      data-tour={building ? undefined : "journey.bar"}
       className="wood sticky top-0 isolate z-30 -mx-4 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 overflow-hidden border-b border-(--wood-bar-rule) bg-(--wood-bar)/95 px-4 py-1.5 backdrop-blur-sm"
     >
       {/* The journey's tour opens on this bar; the Deckbuilder's bar is no journey. */}

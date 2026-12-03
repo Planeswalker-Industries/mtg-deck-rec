@@ -567,7 +567,6 @@ export function BuildView({
               size="lg"
               variant="outline"
               className="h-auto px-2"
-              data-tour="build-result.save"
               disabled={opening !== null}
               aria-busy={opening === "save"}
               onClick={() => void openDeck("save", onSave, decklist)}

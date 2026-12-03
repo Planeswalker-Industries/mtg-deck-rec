@@ -73,9 +73,9 @@ const BUILD_START: readonly TourStep[] = [
   {
     target: "build-start.budget",
     prompt: "read",
-    text: "Don't want a $10,000 DECK? No problem. Set a MAX PER CARD and a MAX TO SPEND. No card costs more than the first, and what you pay, COLLECTION or not, never tops the second.",
+    text: "Don't want a $10,000 DECK? No problem. Just set your MAX PER CARD and MAX TO SPEND. Every card stays under your per-card limit. Your budget is your max out of pocket you'd be willing to spend to improve or build your deck.",
   },
-  { target: "build-start.build", prompt: "tap", text: "Once you're ready, TAP this and we're off to the races!" },
+  { target: "build-start.build", prompt: "tap", text: "Once you're ready, TAP this BUILD button and we're off to the races!" },
 ];
 
 /** The paste screen (Upgrade a deck), approved by the owner 2026-11-24. */
@@ -119,12 +119,11 @@ const DECK_START: readonly TourStep[] = [
 /** The built deck, top to bottom with TUNE IT last (it ends the tour), approved by the owner 2026-11-25. */
 const BUILD_RESULT: readonly TourStep[] = [
   { target: "build-result.list", prompt: "read", text: "Here's your new DECK, sorted by type. TAP any CARD to see it up close." },
-  { target: "build-result.buy", prompt: "read", text: "Missing a few cards? TAP BUY to get them on TCGplayer." },
-  { target: "build-result.save", prompt: "read", text: "Not ready yet? TAP SAVE FOR LATER and come BACK to it anytime." },
+  { target: "build-result.buy", prompt: "read", text: "If your deck is missing a few cards, you can TAP this button to help support the site. We've got all your favorite singles sellers available :)" },
   {
     target: "build-result.tune",
     prompt: "tap",
-    text: "When you're ready, TAP here and we'll fine tune this DECK into a masterpiece!",
+    text: "This is just a starting point. Let's take it to the next level! TAP here and we'll fine tune this DECK into a monster for the pod!",
   },
 ];
 
@@ -132,14 +131,15 @@ const BUILD_RESULT: readonly TourStep[] = [
 const JOURNEY_STEPS = "Your DECK Journey runs left to right, one step at a time.";
 
 /**
- * The journey page's opening, approved by the owner 2026-11-24: the deck bar, then the step the round starts on, lit
+ * The journey page's opening (centred line and deck bar reworded by the owner 2026-12-02): the opening line, the deck bar, then the step the round starts on, lit
  * alone in the stepper (the current tab carries `journey.step.<phase>`). Tapping it hands over to that step's tour.
  */
 const JOURNEY: readonly TourStep[] = [
+  { target: "journey.bar", prompt: "read", centred: true, text: "Time to level this deck up!" },
   {
     target: "journey.bar",
     prompt: "read",
-    text: "Welcome to the DECK Journey! Up here you can rename your DECK, EDIT your decklist and adjust your BRACKET!",
+    text: "Up here you'll see a little pencil icon you can tap to swap out for a different commander.",
   },
   {
     target: "journey.step.add",
@@ -210,13 +210,10 @@ const CUT: readonly TourStep[] = [
 ];
 
 /**
- * The Save Deck page (the round's Save: the deck name form up in the bar, the decklist below), approved by the owner
- * 2026-11-24. Top to bottom, then the page's own finish: name it and SAVE. Names only what earlier screens didn't show.
+ * The Save Deck page (the round's Save: the deck name form up in the bar, the decklist below): name it and SAVE. Cut to
+ * those two by the owner 2026-12-02; the rest of the page explains itself.
  */
 const SAVE_DECK: readonly TourStep[] = [
-  { target: "save-deck.bar", prompt: "read", text: "This is your COMMANDER PANEL. RENAME and SAVE your DECK up here." },
-  { target: "save-deck.list", prompt: "read", text: "Here's your DECKLIST, sorted into categories." },
-  { target: "save-deck.card", prompt: "tap", text: "TAP a CARD PLATE to see the full card!" },
   {
     target: "save-deck.name",
     prompt: "read",
@@ -331,7 +328,7 @@ const SWAP: readonly TourStep[] = [
 /**
  * Finish, approved by the owner 2026-11-24. The one tour out of screen order: the score first (its words by the score's
  * level), then the round's
- * changes and decklist, what is left to buy, the other ways to take the deck away, Start over, and Save last.
+ * changes, what is left to buy, the other ways to take the deck away, Start over, and Save last.
  */
 const FINISH: readonly TourStep[] = [
   {
@@ -352,22 +349,16 @@ const FINISH: readonly TourStep[] = [
     prompt: "read",
     text: "Here's every card that went OUT and came IN this round, side by side.",
   },
-  { target: "finish.decklist", prompt: "read", text: "And this DECKLIST is actually looking pretty good!" },
   {
-    target: "finish.buy",
+    // Only when the collection supplies the whole deck: Finish then offers upgrades in place of a buy list.
+    target: "finish.upgrades",
     prompt: "read",
-    text: "Not bad! These are the cards you still need to snag. TAP BUY and we'll get you set on TCGplayer.",
-    otherwise: [
-      {
-        target: "finish.upgrades",
-        text: "Not bad! But it could be even better... Consider these UPGRADES to take this thing to the next level!",
-      },
-    ],
+    text: "Not bad! But it could be even better... Consider these UPGRADES to take this thing to the next level!",
   },
   {
     target: "finish.list",
     prompt: "read",
-    text: "If you wanted to look over each missing card, check your BUY LIST here.",
+    text: "If you want to see each of the cards you still need to buy, you can find them here. We exclude basic lands by default because, well, they're lands. And this deck is definitely NOT basic!",
   },
   { target: "finish.export", prompt: "read", text: "Oh! I almost forgot, you can also COPY or DOWNLOAD your DECK!" },
   { target: "finish.start-over", prompt: "read", text: "Or completely START OVER and run it again!" },
