@@ -143,7 +143,7 @@ Traefik under Swarm. [`deploy/dokploy/`](dokploy/) holds a file per app, shaped 
 |---|---|---|---|
 | Typesense | `deploy/dokploy/typesense.yml` | `TYPESENSE_ADMIN_KEY` | none |
 | search API | `deploy/dokploy/search-api.yml` | `TYPESENSE_ADMIN_KEY` (same value), `SEARCH_API_TOKEN`, `SEARCH_API_ADMIN_TOKEN`, and for the deck crawls `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SEARCH_API_CRON_TOKEN` | yes, container port **8080** |
-| worker | `deploy/dokploy/worker.yml` | `DATABASE_URL` (Supabase's session pooler), `SEARCH_API_CRON_TOKEN`, `SEARCH_API_ADMIN_TOKEN`, `WEB_APP_URL`, `REVALIDATE_SECRET` | none |
+| worker | `deploy/dokploy/worker.yml` | `DATABASE_URL` (Supabase's session pooler), `SEARCH_API_CRON_TOKEN`, `SEARCH_API_ADMIN_TOKEN`, `WEB_APP_URL`, `REVALIDATE_SECRET`, `TOPDECK_API_KEY` | none |
 
 They differ from the generic files above in three ways, each answering something a panel got wrong:
 
