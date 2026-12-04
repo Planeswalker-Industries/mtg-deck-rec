@@ -2228,6 +2228,25 @@ export type Database = {
       }
     }
     Functions: {
+      admin_alerts_claim_digest: {
+        Args: never
+        Returns: boolean
+      }
+      admin_alerts_collect: {
+        Args: never
+        Returns: {
+          detail: Json
+          happened_at: string
+          kind: string
+          ref: string
+          title: string
+        }[]
+      }
+      admin_alerts_digest: { Args: never; Returns: Json }
+      admin_alerts_recipients: {
+        Args: never
+        Returns: string[]
+      }
       admin_crawl_overview: {
         Args: never
         Returns: {

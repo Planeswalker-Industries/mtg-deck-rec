@@ -69,6 +69,33 @@ select chk('paging by email returns the next row, not the same one',
 
 reset role;
 
+-- === Alerts: each thing alerts once, the digest once a day, and no API role reaches them ===
+update public.app_config set value = value || '{"enabled": true, "digestHourUtc": 0}'::jsonb where key = 'admin_alerts';
+delete from public.admin_alerts_sent;
+insert into public.sync_runs (job, status, worker_id, started_at, heartbeat_at, finished_at, error)
+values ('precompute_roles', 'failed', 'test', now() - interval '5 minutes', now() - interval '5 minutes', now(), 'boom');
+insert into public.sync_runs (job, status, worker_id, started_at, heartbeat_at)
+values ('precompute_combos', 'running', 'test', now() - interval '3 hours', now() - interval '2 hours');
+insert into public.feedback_reports (user_id, message, page_path) values ('bbbbbbbb-0000-4000-8000-0000000000d1', 'help', '/decks');
+
+create temp table first_alerts as select * from public.admin_alerts_collect();
+select chk('a failed run alerts', exists (select 1 from first_alerts where kind = 'sync_run' and detail->>'error' = 'boom'));
+select chk('a run with no heartbeat alerts as stuck', exists (select 1 from first_alerts where kind = 'sync_stuck'));
+select chk('a new report alerts, without its sender',
+  exists (select 1 from first_alerts where kind = 'feedback_report' and detail->>'message' = 'help' and not (detail ? 'userId')));
+select chk('a second collection alerts nothing again', (select count(*) = 0 from public.admin_alerts_collect()));
+select chk('the digest is claimed once a day', public.admin_alerts_claim_digest() and not public.admin_alerts_claim_digest());
+select chk('the digest counts the open report', ((public.admin_alerts_digest())->>'openReports')::int >= 1);
+update public.app_config set value = value || '{"enabled": false}'::jsonb where key = 'admin_alerts';
+insert into public.feedback_reports (user_id, message, page_path) values ('bbbbbbbb-0000-4000-8000-0000000000d1', 'again', '/decks');
+select chk('switched off, nothing is collected', (select count(*) = 0 from public.admin_alerts_collect()));
+
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"aaaaaaaa-0000-4000-8000-0000000000d1"}';
+select refused('even an admin cannot collect alerts through the API', 'select * from public.admin_alerts_collect()');
+select refused('nor read the recipients', 'select * from public.admin_alerts_recipients()');
+reset role;
+
 select name, case when ok then 'PASS' else 'FAIL' end as result, detail from t order by ctid;
 select count(*) filter (where not ok) as failures, count(*) as total from t;
 
