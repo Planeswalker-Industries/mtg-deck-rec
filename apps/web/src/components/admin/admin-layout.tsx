@@ -14,7 +14,20 @@ import {
   useSidebarState,
   type LayoutProps,
 } from "react-admin";
-import { CircleAlert, House, Inbox, Layers, Percent, RefreshCw, ScrollText, ShieldCheck, Tags, Users, type LucideIcon } from "lucide-react";
+import {
+  CircleAlert,
+  House,
+  Inbox,
+  Layers,
+  Library,
+  Percent,
+  RefreshCw,
+  ScrollText,
+  ShieldCheck,
+  Tags,
+  Users,
+  type LucideIcon,
+} from "lucide-react";
 import { MenuIcon } from "./menu-icon";
 import { useOpenCounts } from "./open-counts";
 
@@ -119,6 +132,7 @@ function AdminMenu() {
       <MenuGroup label="People">
         <Item to="/users" label="Users" icon={Users} />
         <Item to="/platform-admins" label="Platform admins" icon={ShieldCheck} />
+        <Item to="/public-decks" label="Public decks" icon={Library} />
         <Item to="/audit-log" label="Audit log" icon={ScrollText} />
       </MenuGroup>
       <MenuGroup label="Recommendations">

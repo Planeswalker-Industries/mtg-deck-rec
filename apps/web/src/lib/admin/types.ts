@@ -464,6 +464,7 @@ export const ADMIN_AUDIT_ACTIONS = [
   "admin.error_ticket_",
   "admin.request_worker_run",
   "admin.topdeck_",
+  "admin.deck_",
   "admin.",
   "account.",
   "crawl.",
@@ -488,4 +489,30 @@ export interface AdminAuditEntry {
 export interface AdminAuditPage {
   entries: AdminAuditEntry[];
   nextBefore: number | null;
+}
+
+/** Public decks per "More" on the Decks screen, the same as the inboxes'. */
+export const ADMIN_DECK_PAGE = 25;
+
+/** One public deck on the Decks screen, with its owner. */
+export interface AdminDeck {
+  id: string;
+  code: string;
+  name: string;
+  userId: string;
+  ownerEmail: string | null;
+  ownerName: string | null;
+  commanderNames: string[];
+  cardCount: number;
+  isBuilt: boolean;
+  createdAt: string;
+  updatedAt: string;
+  /** The deck's public page. */
+  path: string;
+}
+
+/** A page of public decks, newest edit first; `nextBefore` asks for the page after it, null at the end. */
+export interface AdminDeckPage {
+  decks: AdminDeck[];
+  nextBefore: { updatedAt: string; id: string } | null;
 }

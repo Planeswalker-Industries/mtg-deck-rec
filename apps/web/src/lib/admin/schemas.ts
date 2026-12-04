@@ -1,10 +1,11 @@
-import type { InputSchema } from "@mtg/core/schemas";
+import { MAX_DECK_NAME_CHARS, type InputSchema } from "@mtg/core/schemas";
 import { WORKER_REQUEST_DUTY } from "@mtg/core/worker";
 import { z } from "zod";
 import {
   ADMIN_ACCEPT_RATE_DAYS,
   ADMIN_AUDIT_PAGE,
   ADMIN_COLLECTION_PAGE,
+  ADMIN_DECK_PAGE,
   ADMIN_PER_PAGE_MAX,
   ADMIN_REC_MODES,
   ADMIN_SYNC_JOBS,
@@ -270,3 +271,38 @@ export const listAdminAuditLogInputSchema: InputSchema<ListAdminAuditLogInput> =
   before: z.int().min(1).optional(),
   limit: z.int().min(1).max(ADMIN_PER_PAGE_MAX).default(ADMIN_AUDIT_PAGE),
 });
+
+export interface ListAdminDecksInput {
+  search?: string;
+  /** The last deck of the page before: its `updatedAt` and `id`, both or neither. */
+  beforeUpdated?: string;
+  beforeId?: string;
+  limit: number;
+}
+
+export const listAdminDecksInputSchema: InputSchema<ListAdminDecksInput> = z
+  .object({
+    search: z.string().max(MAX_SEARCH_CHARS, "That search is too long.").optional(),
+    beforeUpdated: z.iso.datetime({ offset: true, error: "That isn't a time." }).optional(),
+    beforeId: z.uuid({ error: "That isn't a deck id." }).optional(),
+    limit: z.int().min(1).max(ADMIN_PER_PAGE_MAX).default(ADMIN_DECK_PAGE),
+  })
+  .refine((input) => (input.beforeUpdated === undefined) === (input.beforeId === undefined), {
+    error: "Page from a deck's time and id together.",
+  });
+
+/** Make a public deck private, or rename it: one change per request. */
+export type UpdateAdminDeckInput = { hide: true } | { name: string };
+
+export const updateAdminDeckInputSchema: InputSchema<UpdateAdminDeckInput> = z.union([
+  z.object({ hide: z.literal(true) }).strict(),
+  z
+    .object({
+      name: z
+        .string()
+        .trim()
+        .min(1, "A deck needs a name.")
+        .max(MAX_DECK_NAME_CHARS, `A deck name is at most ${MAX_DECK_NAME_CHARS} characters.`),
+    })
+    .strict(),
+]);

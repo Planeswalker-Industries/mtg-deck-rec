@@ -4,6 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type {
   ListAdminAcceptRatesInput,
   ListAdminAuditLogInput,
+  ListAdminDecksInput,
   ListAdminCrawledDecksInput,
   ListAdminErrorTicketsInput,
   ListAdminFeedbackReportsInput,
@@ -17,6 +18,7 @@ import type {
 import type {
   AdminAcceptRate,
   AdminAuditPage,
+  AdminDeckPage,
   AdminCollectionItemPage,
   AdminCrawledDeckCard,
   AdminCrawledDeckPage,
@@ -490,13 +492,7 @@ export async function getAdminUserDecks(db: AuthedClient, userId: string): Promi
   if (error) throw asAdminError(error);
   const rows = (Array.isArray(data) ? data : []) as unknown as UserDeckRow[];
 
-  const ids = [...new Set(rows.flatMap((row) => row.commanderIds))];
-  const commanders = new Map<number, { name: string; slug: string }>();
-  if (ids.length > 0) {
-    const { data: cards, error: cardsError } = await db.from("cards").select("id, name, slug").in("id", ids);
-    if (cardsError) throw asAdminError(cardsError);
-    for (const card of cards ?? []) commanders.set(card.id, { name: card.name, slug: card.slug });
-  }
+  const commanders = await commanderCards(db, rows.flatMap((row) => row.commanderIds));
 
   return rows.map((row) => {
     const lead = commanders.get(row.commanderIds[0] ?? -1);
@@ -511,10 +507,25 @@ export async function getAdminUserDecks(db: AuthedClient, userId: string): Promi
       bracket: row.bracket,
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
-      path: row.isPublic ? `/decks/${encodeURIComponent(lead?.slug ?? "deck")}/${encodeURIComponent(row.code)}` : null,
+      path: row.isPublic ? deckPath(lead?.slug, row.code) : null,
     };
   });
 }
+
+/** The names and slugs of the commanders a list of decks names, by card id. */
+async function commanderCards(db: AuthedClient, ids: number[]): Promise<Map<number, { name: string; slug: string }>> {
+  const commanders = new Map<number, { name: string; slug: string }>();
+  const unique = [...new Set(ids)];
+  if (unique.length === 0) return commanders;
+  const { data, error } = await db.from("cards").select("id, name, slug").in("id", unique);
+  if (error) throw asAdminError(error);
+  for (const card of data ?? []) commanders.set(card.id, { name: card.name, slug: card.slug });
+  return commanders;
+}
+
+/** A public deck's page, under its lead commander's slug. */
+const deckPath = (commanderSlug: string | undefined, code: string) =>
+  `/decks/${encodeURIComponent(commanderSlug ?? "deck")}/${encodeURIComponent(code)}`;
 
 /** One saved deck's cards, commanders first. One audit row per call, naming the deck and its owner. */
 export async function getAdminDeckCards(db: AuthedClient, deckId: string): Promise<AdminDeckCard[]> {
@@ -681,4 +692,53 @@ export async function listAdminAuditLog(db: AuthedClient, input: ListAdminAuditL
     })),
     nextBefore: rows.length === input.limit ? Number(rows[rows.length - 1]!.id) : null,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Public decks: moderation
+// ---------------------------------------------------------------------------
+
+/** A page of public decks, newest edit first, keyed on (updated_at, id) so "More" never repeats or skips one. */
+export async function listAdminDecks(db: AuthedClient, input: ListAdminDecksInput): Promise<AdminDeckPage> {
+  const { data, error } = await db.rpc("admin_list_decks", {
+    ...(input.search ? { p_search: input.search } : {}),
+    ...(input.beforeUpdated && input.beforeId ? { p_before_updated: input.beforeUpdated, p_before_id: input.beforeId } : {}),
+    p_limit: input.limit,
+  });
+  if (error) throw asAdminError(error);
+  const rows = data ?? [];
+  const ids = rows.flatMap((row) => [row.commander_1, row.commander_2]).filter((id): id is number => id !== null);
+  const commanders = await commanderCards(db, ids);
+  const decks = rows.map((row) => {
+    const commanderIds = [row.commander_1, row.commander_2].filter((id): id is number => id !== null);
+    return {
+      id: row.id,
+      code: row.code,
+      name: row.name,
+      userId: row.user_id,
+      ownerEmail: row.owner_email,
+      ownerName: row.owner_name,
+      commanderNames: commanderIds.map((id) => commanders.get(id)?.name ?? `Card ${id}`),
+      cardCount: row.card_count,
+      isBuilt: row.is_built,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+      path: deckPath(commanders.get(commanderIds[0] ?? -1)?.slug, row.code),
+    };
+  });
+  const last = decks.at(-1);
+  return { decks, nextBefore: rows.length === input.limit && last ? { updatedAt: last.updatedAt, id: last.id } : null };
+}
+
+/** Makes a deck private (`admin.deck_hide`). Already private, nothing changes. */
+export async function hideAdminDeck(db: AuthedClient, deckId: string): Promise<void> {
+  const { error } = await db.rpc("admin_hide_deck", { p_deck_id: deckId });
+  if (error) throw asAdminError(error);
+}
+
+/** Renames a deck (`admin.deck_rename`, with the old name). Returns the name as stored. */
+export async function renameAdminDeck(db: AuthedClient, deckId: string, name: string): Promise<string> {
+  const { data, error } = await db.rpc("admin_rename_deck", { p_deck_id: deckId, p_name: name });
+  if (error) throw asAdminError(error);
+  return data;
 }

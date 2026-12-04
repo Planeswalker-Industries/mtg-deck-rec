@@ -155,6 +155,70 @@ select chk('paging repeats no row', (select count(*) = count(distinct id) from a
 select chk('paging skips no row', (select count(*) from audit_walk) = (select count(*) from public.audit_log));
 select chk('paging is newest first', (select bool_and(id < prev) from (select id, lag(id) over (order by n, id desc) as prev from audit_walk) s where prev is not null));
 
+-- === Public decks: listed, hidden and renamed by an admin only, each audited ===
+insert into public.decks (id, user_id, name, is_public, card_count, updated_at)
+values
+  ('dddddddd-0000-4000-8000-0000000000e1', 'bbbbbbbb-0000-4000-8000-0000000000d1', 'Mod 100% Rude', true, 1, now() - interval '1 minute'),
+  ('dddddddd-0000-4000-8000-0000000000e2', 'bbbbbbbb-0000-4000-8000-0000000000d1', 'Mod Fine', true, 1, now() - interval '2 minutes'),
+  ('dddddddd-0000-4000-8000-0000000000e3', 'bbbbbbbb-0000-4000-8000-0000000000d1', 'Mod Fine', true, 1, now() - interval '2 minutes'),
+  ('dddddddd-0000-4000-8000-0000000000e4', 'bbbbbbbb-0000-4000-8000-0000000000d1', 'Mod Private', false, 1, now());
+create temp table deck_before as select id, updated_at from public.decks where name like 'Mod %';
+grant all on deck_before to authenticated;
+
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"bbbbbbbb-0000-4000-8000-0000000000d1"}';
+select refused('non-admin cannot list decks', 'select * from public.admin_list_decks()');
+select refused('non-admin cannot hide a deck', $q$select public.admin_hide_deck('dddddddd-0000-4000-8000-0000000000e2')$q$);
+select refused('non-admin cannot rename a deck', $q$select public.admin_rename_deck('dddddddd-0000-4000-8000-0000000000e2', 'x')$q$);
+
+set local request.jwt.claims = '{"sub":"aaaaaaaa-0000-4000-8000-0000000000d1"}';
+select chk('the list holds public decks only',
+  (select count(*) = 3 from public.admin_list_decks(p_search => 'Mod ', p_limit => 200)));
+select chk('a search''s % is a character, not a wildcard',
+  (select array_agg(name) = array['Mod 100% Rude'] from public.admin_list_decks(p_search => '100%')));
+select chk('a search matches the owner''s address',
+  (select count(*) >= 3 from public.admin_list_decks(p_search => 'dash-player@', p_limit => 200)));
+select chk('a row names its owner',
+  (select bool_and(owner_email = 'dash-player@test.invalid') from public.admin_list_decks(p_search => 'Mod ', p_limit => 200)));
+select chk('paging walks equal times by id, none twice',
+  (select count(distinct id) = 2 from (
+     select id from public.admin_list_decks(p_search => 'Mod Fine', p_limit => 1)
+     union all
+     select n.id from public.admin_list_decks(p_search => 'Mod Fine', p_limit => 1) f,
+       lateral public.admin_list_decks(p_search => 'Mod Fine', p_before_updated => f.updated_at, p_before_id => f.id, p_limit => 1) n
+   ) s));
+
+select public.admin_hide_deck('dddddddd-0000-4000-8000-0000000000e1');
+select public.admin_hide_deck('dddddddd-0000-4000-8000-0000000000e1');
+select public.admin_rename_deck('dddddddd-0000-4000-8000-0000000000e2', E'  Mod Better\n  ');
+select chk('a rename that changes nothing returns the name',
+  public.admin_rename_deck('dddddddd-0000-4000-8000-0000000000e3', 'Mod Fine') = 'Mod Fine');
+-- refused() passes only on 42501; these two expect other codes.
+do $$ begin
+  perform public.admin_rename_deck('dddddddd-0000-4000-8000-0000000000e2', '   ');
+  insert into t values ('an empty name is refused', false, 'no error');
+exception when others then insert into t values ('an empty name is refused', sqlstate = '23514', sqlstate || ' ' || sqlerrm);
+end $$;
+do $$ begin
+  perform public.admin_hide_deck('dddddddd-0000-4000-8000-0000000000ff');
+  insert into t values ('an unknown deck is not found', false, 'no error');
+exception when others then insert into t values ('an unknown deck is not found', sqlstate = 'P0002', sqlstate || ' ' || sqlerrm);
+end $$;
+reset role;
+
+select chk('hiding makes the deck private', not (select is_public from public.decks where id = 'dddddddd-0000-4000-8000-0000000000e1'));
+select chk('hiding twice records once',
+  (select count(*) = 1 from public.audit_log where action = 'admin.deck_hide' and payload->>'deck_id' = 'dddddddd-0000-4000-8000-0000000000e1'
+     and payload->>'user_id' = 'bbbbbbbb-0000-4000-8000-0000000000d1' and actor = 'aaaaaaaa-0000-4000-8000-0000000000d1'));
+select chk('a rename is cleaned as the owner''s would be',
+  (select name = 'Mod Better' from public.decks where id = 'dddddddd-0000-4000-8000-0000000000e2'));
+select chk('a rename records the old name and the new',
+  exists (select 1 from public.audit_log where action = 'admin.deck_rename' and payload->>'from' = 'Mod Fine' and payload->>'to' = 'Mod Better'));
+select chk('a rename that changes nothing records nothing',
+  not exists (select 1 from public.audit_log where action = 'admin.deck_rename' and payload->>'deck_id' = 'dddddddd-0000-4000-8000-0000000000e3'));
+select chk('moderation leaves the owner''s updated_at alone',
+  (select bool_and(d.updated_at = b.updated_at) from public.decks d join deck_before b using (id)));
+
 select name, case when ok then 'PASS' else 'FAIL' end as result, detail from t order by ctid;
 select count(*) filter (where not ok) as failures, count(*) as total from t;
 

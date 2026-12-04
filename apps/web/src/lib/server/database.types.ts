@@ -2312,6 +2312,7 @@ export type Database = {
         }
         Returns: undefined
       }
+      admin_hide_deck: { Args: { p_deck_id: string }; Returns: undefined }
       admin_latest_sync_runs: {
         Args: never
         Returns: {
@@ -2367,6 +2368,28 @@ export type Database = {
           source: string
           source_deck_id: string
           total_count: number
+        }[]
+      }
+      admin_list_decks: {
+        Args: {
+          p_before_id?: string
+          p_before_updated?: string
+          p_limit?: number
+          p_search?: string
+        }
+        Returns: {
+          card_count: number
+          code: string
+          commander_1: number
+          commander_2: number
+          created_at: string
+          id: string
+          is_built: boolean
+          name: string
+          owner_email: string
+          owner_name: string
+          updated_at: string
+          user_id: string
         }[]
       }
       admin_list_error_tickets: {
@@ -2489,6 +2512,10 @@ export type Database = {
           position: number
           shown: number
         }[]
+      }
+      admin_rename_deck: {
+        Args: { p_deck_id: string; p_name: string }
+        Returns: string
       }
       admin_request_worker_run: { Args: { p_duty: string }; Returns: Json }
       admin_set_display_name: {

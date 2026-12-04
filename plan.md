@@ -1,6 +1,6 @@
 # Admin dashboard plan
 
-Status on 2026-12-04, branch `ccr-f1d5b610-6hrqc0`. Items 1–8 are committed.
+Status on 2026-12-04, branch `ccr-f1d5b610-6hrqc0`. Items 1–9 are committed.
 
 ## Done (committed)
 
@@ -13,13 +13,8 @@ Status on 2026-12-04, branch `ccr-f1d5b610-6hrqc0`. Items 1–8 are committed.
 7. **Email alerts and a daily digest:** `admin_alerts_*`, `dispatchAdminAlerts`, a worker call on each pass and a Vercel cron fallback.
    - **Production needs:** `WEB_APP_URL` and `REVALIDATE_SECRET` on the VPS worker, and Vercel crons switched back on.
 8. **Audit log screen** under People, filtered by kind of action (a family ends in `.` or `_`, matched by prefix) and by account (actor or target), linked from each user page.
-
-## 9. Public deck moderation
-
-- [ ] `admin_list_decks(search, public_only, before)`.
-- [ ] `admin_hide_deck(id)` makes a deck private; `admin_rename_deck(id, name)`. Both are security definer and audited (`admin.deck_hide`, `admin.deck_rename`).
-- [ ] A Decks screen: search, a public filter, and hide and rename with a confirm. Link each deck to its owner's user page.
-- [ ] State in the UI that hiding a deck does not remove it from the aggregates.
+9. **Public deck moderation:** a Public decks screen (public decks only; search by name, code or owner) with Rename and Make private, each audited (`admin.deck_rename` keeps the old name). `/privacy` says so.
+   - **Open:** the owner can make a hidden deck public again. A hide that sticks needs a flag the owner can't clear.
 
 ## 10. Trends
 

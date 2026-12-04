@@ -4,6 +4,7 @@ import type { DataProvider, GetListParams, GetManyReferenceParams, RaRecord } fr
 import { HttpError } from "react-admin";
 import {
   ADMIN_AUDIT_PAGE,
+  ADMIN_DECK_PAGE,
   ADMIN_USER_SORTS,
   type AdminAcceptRate,
   type AdminAuditPage,
@@ -27,6 +28,7 @@ import {
   type AdminUser,
   type AdminUserCollection,
   type AdminUserDeck,
+  type AdminDeckPage,
   type AdminUserPage,
 } from "@/lib/admin/types";
 
@@ -312,6 +314,19 @@ const provider = {
     if (before !== null) query.set("before", String(before));
     return call<AdminAuditPage>(`/api/admin/audit-log?${query}`);
   },
+  getPublicDecks: (search: string, before: AdminDeckPage["nextBefore"]) => {
+    const query = new URLSearchParams({ limit: String(ADMIN_DECK_PAGE) });
+    if (search) query.set("search", search);
+    if (before) {
+      query.set("beforeUpdated", before.updatedAt);
+      query.set("beforeId", before.id);
+    }
+    return call<AdminDeckPage>(`${DECKS}?${query}`);
+  },
+  hideDeck: (deckId: string) =>
+    call<{ id: string; isPublic: boolean }>(recordUrl(DECKS, deckId), { method: "PATCH", body: JSON.stringify({ hide: true }) }),
+  renameDeck: (deckId: string, name: string) =>
+    call<{ id: string; name: string }>(recordUrl(DECKS, deckId), { method: "PATCH", body: JSON.stringify({ name }) }),
   getCrawledDeckCards: (deckId: number) => call<AdminCrawledDeckCard[]>(`${CRAWLS}/decks?deckId=${deckId}`),
   setTopdeckCounted: (counted: boolean) => call<AdminTopdeckOverview>(TOPDECK, { method: "POST", body: JSON.stringify({ counted }) }),
 };
@@ -341,6 +356,9 @@ export type AdminDataProvider = DataProvider &
     | "getCrawledDecks"
     | "getCrawledDeckCards"
     | "getAuditLog"
+    | "getPublicDecks"
+    | "hideDeck"
+    | "renameDeck"
   >;
 
 /**
