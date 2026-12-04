@@ -165,6 +165,9 @@ const ErrorPreview = () => {
   return <>{run.error.length > ERROR_PREVIEW_CHARS ? `${run.error.slice(0, ERROR_PREVIEW_CHARS)}…` : run.error}</>;
 };
 
+/** How often the latest runs are read again while one of them is running. */
+const RUNNING_POLL_MS = 10_000;
+
 /** The query key of the latest-runs read, so a Run now or a poll can refresh it. */
 export const LATEST_RUNS_QUERY = ["admin", "latest-sync-runs"] as const;
 
@@ -194,7 +197,8 @@ export function LatestRuns({ refetchInterval }: { refetchInterval?: number | fal
   const latest = useQuery({
     queryKey: LATEST_RUNS_QUERY,
     queryFn: () => dataProvider.getLatestSyncRuns(),
-    ...(refetchInterval === undefined ? {} : { refetchInterval }),
+    // Told by the home, which watches more than runs; on its own, it polls while one of them is running.
+    refetchInterval: refetchInterval ?? ((query) => (query.state.data?.some((run) => run.status === "running") ? RUNNING_POLL_MS : false)),
   });
   if (latest.isError) return <ErrorText>{latest.error.message}</ErrorText>;
   if (!latest.data) return <Skeleton className="h-24 w-full" />;

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Title, useDataProvider } from "react-admin";
 import { Link as RouterLink } from "react-router-dom";
@@ -15,7 +15,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { ago, crawlProgressLine } from "./crawls-view";
 import type { AdminDataProvider } from "./data-provider";
 import { Pill } from "./pill";
-import { LatestRuns } from "./sync-runs";
+import { LATEST_RUNS_QUERY, LatestRuns } from "./sync-runs";
 
 /** Placeholder tiles while the site numbers load: one per stat. */
 const SITE_STAT_COUNT = 6;
@@ -53,6 +53,14 @@ const DUTY_COST: Record<WorkerDuty, string> = {
 const CRAWL_COST =
   "Starts a crawl run now, at one request a second, for up to six hours. A deploy to main stops it, and the day's scheduled run counts this one as the day's.";
 
+/**
+ * How often the home reads its worker and crawler panels again while something is in flight: a Run now waiting for the
+ * worker, a job or crawl running. Quiet otherwise, and paused while the tab is hidden.
+ */
+const LIVE_POLL_MS = 10_000;
+const CRAWL_SOURCES_QUERY = ["admin", "crawl-sources"] as const;
+const SITE_STATS_QUERY = ["admin", "site-stats"] as const;
+
 const NEXT_AT = new Intl.DateTimeFormat(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" });
 const SCHEDULE_QUERY = ["admin", "worker-schedule"] as const;
 /** Placeholder rows while the crawl sources load: archidekt and moxfield. */
@@ -75,6 +83,7 @@ const SECTION_HEADING = "font-heading text-lg leading-none font-semibold";
  * with the detail. Everything is read live on every visit; the app bar's refresh button reads it all again.
  */
 export function AdminHome() {
+  const poll = useLivePoll();
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <Title title="Home" />
@@ -84,20 +93,53 @@ export function AdminHome() {
         <h2 id="home-worker" className={SECTION_HEADING}>
           Worker
         </h2>
-        <LatestRuns />
-        <WorkerSchedule />
+        <LatestRuns refetchInterval={poll} />
+        <WorkerSchedule poll={poll} />
       </section>
-      <CrawlerSection />
-      <TopdeckSection />
+      <CrawlerSection poll={poll} />
+      <TopdeckSection poll={poll} />
     </div>
   );
+}
+
+/**
+ * Whether anything on the home is in flight, as a polling interval for its panels: LIVE_POLL_MS while a Run now waits
+ * or a job, crawl or TopDeck fetch runs, false when all is quiet. Reads the same cached queries the panels show, so it
+ * adds no request of its own. When the last thing in flight settles, every panel is read once more so the finished
+ * run shows at once rather than at the next manual refresh.
+ */
+function useLivePoll(): number | false {
+  const dataProvider = useDataProvider<AdminDataProvider>();
+  const queryClient = useQueryClient();
+  const schedule = useQuery({ queryKey: SCHEDULE_QUERY, queryFn: () => dataProvider.getWorkerSchedule() });
+  const sources = useQuery({ queryKey: CRAWL_SOURCES_QUERY, queryFn: () => dataProvider.getCrawlSources() });
+  const latest = useQuery({ queryKey: LATEST_RUNS_QUERY, queryFn: () => dataProvider.getLatestSyncRuns() });
+  const topdeck = useQuery({ queryKey: TOPDECK_QUERY, queryFn: () => dataProvider.getTopdeckOverview() });
+
+  const live =
+    (schedule.data?.waiting.length ?? 0) > 0 ||
+    (sources.data ?? []).some((source) => source.runningRunId !== null) ||
+    (latest.data ?? []).some((run) => run.status === "running") ||
+    topdeck.data?.lastRun?.status === "running";
+
+  const wasLive = useRef(live);
+  useEffect(() => {
+    if (wasLive.current && !live) {
+      // Only the home's own reads: an account's decks or collection are audited looks and must not be read again.
+      for (const queryKey of [SCHEDULE_QUERY, CRAWL_SOURCES_QUERY, LATEST_RUNS_QUERY, TOPDECK_QUERY, SITE_STATS_QUERY]) {
+        void queryClient.invalidateQueries({ queryKey });
+      }
+    }
+    wasLive.current = live;
+  }, [live, queryClient]);
+  return live ? LIVE_POLL_MS : false;
 }
 
 const plusLine = (count: AdminWindowedCount) => `+${count.last24h.toLocaleString()} today · +${count.last7d.toLocaleString()} this week`;
 
 function SiteSection() {
   const dataProvider = useDataProvider<AdminDataProvider>();
-  const stats = useQuery({ queryKey: ["admin", "site-stats"], queryFn: () => dataProvider.getSiteStats() });
+  const stats = useQuery({ queryKey: SITE_STATS_QUERY, queryFn: () => dataProvider.getSiteStats() });
 
   return (
     <section aria-labelledby="home-site" className="flex min-w-0 flex-col gap-3">
@@ -171,10 +213,10 @@ function Stat({ label, value, detail, to }: { label: string; value: number; deta
   );
 }
 
-function CrawlerSection() {
+function CrawlerSection({ poll }: { poll: number | false }) {
   const dataProvider = useDataProvider<AdminDataProvider>();
-  const sources = useQuery({ queryKey: ["admin", "crawl-sources"], queryFn: () => dataProvider.getCrawlSources() });
-  const schedule = useQuery({ queryKey: SCHEDULE_QUERY, queryFn: () => dataProvider.getWorkerSchedule() });
+  const sources = useQuery({ queryKey: CRAWL_SOURCES_QUERY, queryFn: () => dataProvider.getCrawlSources(), refetchInterval: poll });
+  const schedule = useQuery({ queryKey: SCHEDULE_QUERY, queryFn: () => dataProvider.getWorkerSchedule(), refetchInterval: poll });
   // As of the read, not the render: the app bar's refresh reads the schedule again and moves "now" with it.
   const next = schedule.data ? nextWorkerRuns(schedule.data, schedule.dataUpdatedAt).crawls : null;
 
@@ -293,9 +335,9 @@ function nextRunText(next: NextRun): string {
  * The worker's own duties: when each runs next on its own, and a button to run it now. The worker takes an ask on its
  * next pass, a few seconds away; the run then shows in the job list above.
  */
-function WorkerSchedule() {
+function WorkerSchedule({ poll }: { poll: number | false }) {
   const dataProvider = useDataProvider<AdminDataProvider>();
-  const schedule = useQuery({ queryKey: SCHEDULE_QUERY, queryFn: () => dataProvider.getWorkerSchedule() });
+  const schedule = useQuery({ queryKey: SCHEDULE_QUERY, queryFn: () => dataProvider.getWorkerSchedule(), refetchInterval: poll });
   // As of the read, not the render: the app bar's refresh reads the schedule again and moves "now" with it.
   const next = schedule.data ? nextWorkerRuns(schedule.data, schedule.dataUpdatedAt).duties : null;
 
@@ -409,10 +451,10 @@ function RunNow({ duty, label, next, waitingSince }: { duty: string; label: stri
  * every stats job skips them, so they change nothing a visitor sees; on, the commanders they lead are recounted at the
  * worker's next collation pass. The switch asks for a confirmation either way.
  */
-function TopdeckSection() {
+function TopdeckSection({ poll }: { poll: number | false }) {
   const dataProvider = useDataProvider<AdminDataProvider>();
   const queryClient = useQueryClient();
-  const overview = useQuery({ queryKey: TOPDECK_QUERY, queryFn: () => dataProvider.getTopdeckOverview() });
+  const overview = useQuery({ queryKey: TOPDECK_QUERY, queryFn: () => dataProvider.getTopdeckOverview(), refetchInterval: poll });
   const [confirming, setConfirming] = useState(false);
   const toggle = useMutation({
     mutationFn: (counted: boolean) => dataProvider.setTopdeckCounted(counted),
