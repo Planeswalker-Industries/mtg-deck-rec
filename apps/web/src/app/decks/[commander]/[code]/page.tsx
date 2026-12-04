@@ -3,19 +3,18 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { decklistText } from "@mtg/core/parse";
-import { cn } from "cn";
 import { BuiltCopyToast } from "@/components/decks/built-copy-toast";
 import { CopyDeckButton, OwnerEditResume } from "@/components/decks/copy-deck-button";
 import { DeckCards } from "@/components/decks/deck-cards";
 import { DeckCountStatus } from "@/components/decks/deck-count-status";
 import { DeckHeaderActions } from "@/components/decks/deck-header-actions";
+import { HEADER_SECONDARY } from "@/components/decks/deck-header-buttons";
 import { DeckExport } from "@/components/decks/deck-export";
 import { DeckBuilt } from "@/components/decks/deck-built";
 import { DeckVisibility } from "@/components/decks/deck-visibility";
 import { SavedDeckOwnershipProvider } from "@/components/decks/saved-deck-ownership";
 import { SavedDeckShopping } from "@/components/decks/saved-deck-shopping";
 import { ArtPortraitHeader } from "@/components/ui/art-portrait-header";
-import { buttonVariants } from "@/components/ui/button";
 import { ColorIdentity } from "@/components/deck/color-identity";
 import { createAuthClient, getCurrentUser } from "@/lib/server/auth";
 import { deckExportEntries } from "@/lib/server/deck-export";
@@ -115,18 +114,15 @@ async function DeckDetails({ params, searchParams }: PageProps<"/decks/[commande
               </p>
             </div>
 
-            {/* Edit for everyone (anyone else's copies the deck); Upgrade is the owner's. Assemble joins them as the seal
-              when the viewer owns every card; otherwise the Upload collection pill may sit bottom right. */}
+            {/* Edit for everyone (anyone else's copies the deck); Upgrade is the owner's. Both quiet: Assemble leads them as
+              the seal when the viewer owns every card, otherwise Build/Buy below does. */}
             <DeckHeaderActions assembleHref={assembleHref}>
               {deck.isOwner ? (
                 <>
-                  <Link href={`${deckPath}/edit` as Route} className={cn(buttonVariants({ size: "sm" }), "lit")}>
+                  <Link href={`${deckPath}/edit` as Route} className={HEADER_SECONDARY}>
                     Edit
                   </Link>
-                  <Link
-                    href={{ pathname: "/deck", query: { deck: deck.code } }}
-                    className={cn(buttonVariants({ size: "sm", variant: "outline" }), "bg-background/70")}
-                  >
+                  <Link href={{ pathname: "/deck", query: { deck: deck.code } }} className={HEADER_SECONDARY}>
                     Upgrade
                   </Link>
                   {query[DECK_EDIT_PARAM] === DECK_EDIT_VALUE && <OwnerEditResume deckId={deck.id} deckPath={deckPath} />}
