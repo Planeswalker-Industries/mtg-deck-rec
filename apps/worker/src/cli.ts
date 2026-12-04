@@ -42,20 +42,24 @@ Commands:
   eval:holdout [--candidate file.json] [--time-split [--snapshot-month YYYY-MM]] [--full | --only sections] [--from file]
                             The offline evaluation (T058): grades adds, cuts and collection mode on held-out decks;
                             with a candidate ({"scoring": ..., "corpus": ...} over today's settings), runs both and
-                            applies the gate; --time-split holds out the decks newer than the EDHREC snapshot
+                            applies the gate (its corpus.countTopdeckDecks trains it on the sources it counts);
+                            --time-split holds out the decks newer than the EDHREC snapshot
                             (for anything EDHREC touches; --snapshot-month pins that month, since every EDHREC
                             fetch moves it). --full adds the slow report-only sections (simulate, builds, repair,
                             neighbours); --only builds,repair picks sections (adds always run; also cuts, collection).
-                            --from reads an eval:ranker snapshot instead of the database. A candidate's
-                            scoring.learned is the learned add score (app_config.learned_ranker).
+                            --from reads an eval:ranker snapshot instead of the database. Today's settings
+                            fold in app_config.learned_ranker as the app does; a candidate's scoring.learned
+                            replaces it.
                             Exits 1 when the gate fails. Report in MTG_DATA_DIR/reports; reads only
   eval:ranker --snapshot file | --from file [--held-after YYYY-MM] [--fit-decks N] [--eval-decks N] [--guard J]
-              [--dump dir] [--final] [--bracket-test]
+              [--dump dir] [--final] [--bracket-test] [--count-topdeck]
                             The learned-ranker experiment: --snapshot reads the database once into a file; --from
                             grades every signal alone and conditional logits fitted on older decks against today's
                             ranking, on decks updated after --held-after (half of them; --final grades the other
                             half, once). --bracket-test grades decks with an author's bracket at brackets 2, 3
-                            and 4. The snapshot must be under MTG_DATA_DIR. Report in MTG_DATA_DIR/reports
+                            and 4. --count-topdeck counts TopDeck's decks in the rates (the fit set and graded
+                            decks stay player decks). The snapshot must be under MTG_DATA_DIR. Report in
+                            MTG_DATA_DIR/reports
   serve [--once]            The VPS worker: deck lookups, then the daily crawl, collation, stats rebuilds and EDHREC
                             fetches as app_config.worker schedules them (--once: one pass, no EDHREC fetch)`;
 
@@ -151,6 +155,7 @@ async function main(): Promise<void> {
         ...(nearDuplicate ? { nearDuplicate } : {}),
         final: args.includes('--final'),
         bracketTest: args.includes('--bracket-test'),
+        countTopdeck: args.includes('--count-topdeck'),
         ...(snapshotOut ? { snapshotOut } : {}),
         ...(snapshotIn ? { snapshotIn } : {}),
         ...(heldAfter ? { heldAfter } : {}),

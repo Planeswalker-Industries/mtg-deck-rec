@@ -1,8 +1,10 @@
 import { readFileSync } from 'node:fs';
 import v8 from 'node:v8';
+import { parseLearnedRanker } from '@mtg/core/scoring';
 import type { Data } from '../jobs/eval-holdout';
 import type { BracketData } from './bracket-data';
 import type { CorpusConfig } from './corpus';
+import type { Sql } from './db';
 
 /**
  * A snapshot of what the offline evaluations read (`cli eval:ranker --snapshot`): the decks, cards and settings, read
@@ -11,7 +13,8 @@ import type { CorpusConfig } from './corpus';
  * decklists: it never leaves MTG_DATA_DIR.
  */
 
-export const SNAPSHOT_VERSION = 1;
+/** 2: every source's decks and copies, declared brackets from corpus.decks, the learned_ranker row (T116). */
+export const SNAPSHOT_VERSION = 2;
 
 export interface SnapshotContent {
   /** Functional tag ids (uuid), by index. */
@@ -29,8 +32,12 @@ export interface Snapshot {
   takenAt: string;
   /** Whether it came from a database other than local Supabase. Never the address itself. */
   remote: boolean;
+  /** app_config.corpus, the TopDeck switch included. */
   config: CorpusConfig;
+  /** app_config.scoring as stored, without the learned row. */
   scoring: Record<string, unknown>;
+  /** app_config.learned_ranker as stored, null without one: what `withLearned` folds into the scoring. */
+  learnedRanker: unknown;
   pairs: unknown;
   pairPoolDepth: number;
   data: Data;
@@ -44,4 +51,23 @@ export function readSnapshot(file: string): Snapshot {
   if (snapshot.version !== SNAPSHOT_VERSION)
     throw new Error(`snapshot version ${snapshot.version}; this run reads ${SNAPSHOT_VERSION}. Take a new one.`);
   return snapshot;
+}
+
+/** app_config.scoring and app_config.learned_ranker as stored. */
+export async function loadScoringRows(sql: Sql): Promise<{ scoring: Record<string, unknown> | undefined; learnedRanker: unknown }> {
+  const rows = await sql<{ key: string; value: Record<string, unknown> }[]>`
+    select key, value from public.app_config where key in ('scoring', 'learned_ranker')
+  `;
+  const value = (key: string) => rows.find((r) => r.key === key)?.value;
+  return { scoring: value('scoring'), learnedRanker: value('learned_ranker') ?? null };
+}
+
+/**
+ * The scoring the app serves: app_config.scoring with app_config.learned_ranker folded in as `learned`, as the web's
+ * loader does (`apps/web/src/lib/server/scoring-config.ts`). Without the row, adds and builds use `weights.add`. A
+ * malformed row is an error.
+ */
+export function withLearned(scoring: Record<string, unknown> | undefined, learnedRanker: unknown): Record<string, unknown> | undefined {
+  const learned = parseLearnedRanker(learnedRanker);
+  return scoring && learned ? { ...scoring, learned } : scoring;
 }
