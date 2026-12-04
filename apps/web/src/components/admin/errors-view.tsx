@@ -3,7 +3,9 @@
 import type { Route } from "next";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Title, useDataProvider } from "react-admin";
 import {
   Check,
   ChevronDown,
@@ -16,17 +18,16 @@ import {
   Server,
   TriangleAlert,
 } from "lucide-react";
-import type { Result } from "@mtg/core/contract";
 import { cn } from "cn";
 import type { AdminErrorEvent, AdminErrorTicket, AdminErrorTicketPage } from "@/lib/admin/types";
 import { Button } from "@/components/ui/button";
 import { ErrorText } from "@/components/ui/error-text";
 import { Skeleton } from "@/components/ui/skeleton";
-import { PAGE_SHEET, TEXT_LINK, TOGGLE_OFF, TOGGLE_ON } from "@/lib/constants";
-import { AdminBackLink } from "./back-link";
+import { TEXT_LINK, TOGGLE_OFF, TOGGLE_ON } from "@/lib/constants";
+import type { AdminDataProvider } from "./data-provider";
+import { OPEN_COUNTS_QUERY } from "./open-counts";
+import { useEditPages, useOffsetPages } from "./paged";
 
-/** Tickets per page. "More tickets" asks for the next one. */
-const PAGE_SIZE = 25;
 /** Rows drawn while the first page loads: enough to fill a phone screen. */
 const SKELETON_ROWS = 3;
 
@@ -44,30 +45,7 @@ const FILTERS: readonly { value: Filter; label: string }[] = [
 
 const WHEN = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "medium" });
 
-const offline = { ok: false, error: { code: "UPSTREAM_UNAVAILABLE", message: "Couldn't reach the server." } } as const;
-
-async function getJson<T>(url: string, init?: RequestInit): Promise<Result<T>> {
-  try {
-    const res = await fetch(url, init);
-    return (await res.json()) as Result<T>;
-  } catch {
-    return offline;
-  }
-}
-
-const fetchTickets = (filter: Filter, offset: number) =>
-  getJson<AdminErrorTicketPage>(
-    `/api/admin/errors?${new URLSearchParams({ open: filter === "open" ? "1" : "0", offset: String(offset), limit: String(PAGE_SIZE) })}`,
-  );
-
-const fetchEvents = (id: number) => getJson<AdminErrorEvent[]>(`/api/admin/errors/${id}`);
-
-const patchTicket = (id: number, resolved: boolean) =>
-  getJson<null>(`/api/admin/errors/${id}`, {
-    method: "PATCH",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ resolved }),
-  });
+const ticketsKey = (filter: Filter) => ["admin", "error-tickets", filter] as const;
 
 /**
  * Error tickets for platform admins, most recently seen first. A ticket is one kind of failure; Details opens every
@@ -76,106 +54,81 @@ const patchTicket = (id: number, resolved: boolean) =>
  */
 export function ErrorsView() {
   const router = useRouter();
-  const [page, setPage] = useState<AdminErrorTicketPage | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
+  const dataProvider = useDataProvider<AdminDataProvider>();
+  const queryClient = useQueryClient();
   const [filter, setFilter] = useState<Filter>("open");
-  const [offset, setOffset] = useState(0);
-  // True from the start: the mount effect fetches straight away (see CrawlsView).
-  const [busy, setBusy] = useState(true);
+  const key = ticketsKey(filter);
+  const {
+    query,
+    rows: tickets,
+    total,
+  } = useOffsetPages(
+    key,
+    (offset) => dataProvider.getErrorTickets(filter === "open", offset),
+    (page: AdminErrorTicketPage) => page.tickets,
+  );
+  const edit = useEditPages<AdminErrorTicketPage>(key);
   const [saving, setSaving] = useState<number | null>(null);
-  const request = useRef(0);
-
-  const run = useCallback((nextFilter: Filter, nextOffset: number, append: boolean) => {
-    const id = ++request.current;
-    // A counter, not an abort: a slower earlier answer must never overwrite a newer one.
-    void fetchTickets(nextFilter, nextOffset).then((body) => {
-      if (id !== request.current) return;
-      setBusy(false);
-      if (!body.ok) {
-        setProblem(body.error.message);
-        return;
-      }
-      setProblem(null);
-      setPage((prev) => (append && prev ? { tickets: [...prev.tickets, ...body.data.tickets], total: body.data.total } : body.data));
-    });
-  }, []);
-
-  useEffect(() => {
-    run("open", 0, false);
-  }, [run]);
-
-  function changeFilter(next: Filter) {
-    setFilter(next);
-    setOffset(0);
-    setBusy(true);
-    run(next, 0, false);
-  }
+  const [problem, setProblem] = useState<string | null>(null);
 
   async function setResolved(ticket: AdminErrorTicket, resolved: boolean) {
     setSaving(ticket.id);
-    const body = await patchTicket(ticket.id, resolved);
-    setSaving(null);
-    if (!body.ok) {
-      setProblem(body.error.message);
-      return;
+    try {
+      await dataProvider.setErrorResolved(ticket.id, resolved);
+      setProblem(null);
+      const resolvedAt = resolved ? new Date().toISOString() : null;
+      edit((page) => ({
+        tickets: page.tickets.map((t) => (t.id === ticket.id ? { ...t, resolvedAt } : t)),
+        // The Open count follows the change at once; All counts every ticket either way.
+        total: filter === "open" ? page.total + (resolved ? -1 : 1) : page.total,
+      }));
+      void queryClient.invalidateQueries({ queryKey: OPEN_COUNTS_QUERY });
+      router.refresh();
+    } catch (error) {
+      setProblem(error instanceof Error ? error.message : "That didn't work.");
+    } finally {
+      setSaving(null);
     }
-    setProblem(null);
-    const resolvedAt = resolved ? new Date().toISOString() : null;
-    setPage((prev) =>
-      prev
-        ? {
-            tickets: prev.tickets.map((t) => (t.id === ticket.id ? { ...t, resolvedAt } : t)),
-            // The Open count follows the change at once; All counts every ticket either way.
-            total: filter === "open" ? prev.total + (resolved ? -1 : 1) : prev.total,
-          }
-        : prev,
-    );
-    router.refresh();
   }
 
-  const tickets = page?.tickets ?? [];
-  const more = page !== null && tickets.length < page.total;
+  const shownProblem = problem ?? (query.isError ? query.error.message : null);
 
   return (
-    <>
-      {/* One sheet for the heading and filters, one for the tickets: wood between them, no tiles on the paper. */}
-      <div className={PAGE_SHEET}>
-        <AdminBackLink />
-        <h1 className="font-heading text-2xl leading-none font-semibold tracking-tight sm:text-3xl">Error tickets</h1>
-        <p className="mt-2 max-w-prose text-sm text-muted-foreground">
-          Every failure the site hit, on the server or in a visitor&apos;s browser, one ticket per kind. Accounts show by id, never by
-          email. A browser&apos;s report says what that browser claimed: treat it as a lead, not proof.
-        </p>
+    <div className="flex min-w-0 flex-col gap-4">
+      <Title title="Error tickets" />
+      <p className="max-w-prose text-sm text-muted-foreground">
+        Every failure the site hit, on the server or in a visitor&apos;s browser, one ticket per kind. Accounts show by id, never by email.
+        A browser&apos;s report says what that browser claimed: treat it as a lead, not proof.
+      </p>
 
-        <div className="flex flex-wrap items-center gap-3 border-t border-seam pt-4">
-          <div role="group" aria-label="Show" className="flex gap-1">
-            {FILTERS.map((f) => (
-              <button
-                key={f.value}
-                type="button"
-                aria-pressed={filter === f.value}
-                onClick={() => changeFilter(f.value)}
-                className={cn(
-                  "min-h-11 rounded-md px-4 text-sm font-normal transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
-                  filter === f.value ? TOGGLE_ON : TOGGLE_OFF,
-                )}
-              >
-                {f.label}
-              </button>
-            ))}
-          </div>
-          {page !== null && (
-            <p aria-live="polite" className="text-xs text-muted-foreground tabular-nums">
-              {page.total.toLocaleString()} {filter === "open" ? "open" : "in all"}
-            </p>
-          )}
+      <div className="flex flex-wrap items-center gap-3">
+        <div role="group" aria-label="Show" className="flex gap-1">
+          {FILTERS.map((f) => (
+            <button
+              key={f.value}
+              type="button"
+              aria-pressed={filter === f.value}
+              onClick={() => setFilter(f.value)}
+              className={cn(
+                "min-h-11 rounded-md px-4 text-sm font-normal transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
+                filter === f.value ? TOGGLE_ON : TOGGLE_OFF,
+              )}
+            >
+              {f.label}
+            </button>
+          ))}
         </div>
-
-        {problem && <ErrorText>{problem}</ErrorText>}
+        {total !== null && (
+          <p aria-live="polite" className="text-xs text-muted-foreground tabular-nums">
+            {total.toLocaleString()} {filter === "open" ? "open" : "in all"}
+          </p>
+        )}
       </div>
 
-      <div className={PAGE_SHEET}>
-        {page === null && !problem && (
+      {shownProblem && <ErrorText>{shownProblem}</ErrorText>}
+
+      <div className="flex min-w-0 flex-col gap-4 border-t border-seam pt-4">
+        {tickets === null && !query.isError && (
           <ul className="flex flex-col gap-4">
             {Array.from({ length: SKELETON_ROWS }, (_, i) => (
               <li key={i}>
@@ -185,15 +138,18 @@ export function ErrorsView() {
           </ul>
         )}
 
-        {page !== null && tickets.length === 0 && (
+        {tickets !== null && tickets.length === 0 && (
           <p className="flex items-center gap-2 py-2 text-sm text-muted-foreground">
             <Inbox aria-hidden className="size-4" />
             {filter === "open" ? "No open tickets." : "No tickets yet."}
           </p>
         )}
 
-        {tickets.length > 0 && (
-          <ul aria-label="Tickets" className={cn("flex flex-col divide-y divide-seam transition-opacity", busy && "opacity-60")}>
+        {tickets !== null && tickets.length > 0 && (
+          <ul
+            aria-label="Tickets"
+            className={cn("flex flex-col divide-y divide-seam transition-opacity", query.isFetching && "opacity-60")}
+          >
             {tickets.map((ticket) => (
               <TicketRow
                 key={ticket.id}
@@ -205,24 +161,19 @@ export function ErrorsView() {
           </ul>
         )}
 
-        {more && (
+        {query.hasNextPage && (
           <Button
             type="button"
             variant="outline"
-            disabled={busy}
+            disabled={query.isFetchingNextPage}
             className="self-start"
-            onClick={() => {
-              const next = offset + PAGE_SIZE;
-              setOffset(next);
-              setBusy(true);
-              run(filter, next, true);
-            }}
+            onClick={() => void query.fetchNextPage()}
           >
             More tickets
           </Button>
         )}
       </div>
-    </>
+    </div>
   );
 }
 
@@ -299,28 +250,36 @@ function SourceLabel({ source }: { source: AdminErrorTicket["source"] }) {
 }
 
 function TicketRow({ ticket, saving, onResolve }: { ticket: AdminErrorTicket; saving: boolean; onResolve: (resolved: boolean) => void }) {
+  const dataProvider = useDataProvider<AdminDataProvider>();
+  const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
-  const [events, setEvents] = useState<AdminErrorEvent[] | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
   const detailsId = `ticket-${ticket.id}-events`;
+  const eventsKey = ["admin", "error-events", ticket.id] as const;
+  // Fetched on the first open (or Copy) and kept: shared by Details and Copy.
+  const eventsQuery = useQuery({
+    queryKey: eventsKey,
+    queryFn: () => dataProvider.getErrorEvents(ticket.id),
+    enabled: open,
+    staleTime: Infinity,
+  });
+  const events = eventsQuery.data ?? null;
+  const problem = eventsQuery.isError ? eventsQuery.error.message : null;
 
-  /** The kept events, fetched once and shared by Details and Copy. */
+  /** The kept events for Copy, fetched now when Details hasn't been opened. */
   async function loadEvents(): Promise<AdminErrorEvent[] | null> {
-    if (events !== null) return events;
-    const body = await fetchEvents(ticket.id);
-    if (body.ok) {
-      setEvents(body.data);
-      setProblem(null);
-      return body.data;
+    try {
+      return await queryClient.fetchQuery({
+        queryKey: eventsKey,
+        queryFn: () => dataProvider.getErrorEvents(ticket.id),
+        staleTime: Infinity,
+      });
+    } catch {
+      return null;
     }
-    setProblem(body.error.message);
-    return null;
   }
 
-  async function toggle() {
-    const next = !open;
-    setOpen(next);
-    if (next) await loadEvents();
+  function toggle() {
+    setOpen((was) => !was);
   }
 
   return (
@@ -383,14 +342,7 @@ function TicketRow({ ticket, saving, onResolve }: { ticket: AdminErrorTicket; sa
 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1">
-          <Button
-            type="button"
-            variant="ghost"
-            className="h-11 px-3"
-            aria-expanded={open}
-            aria-controls={detailsId}
-            onClick={() => void toggle()}
-          >
+          <Button type="button" variant="ghost" className="h-11 px-3" aria-expanded={open} aria-controls={detailsId} onClick={toggle}>
             <ChevronDown aria-hidden className={cn("size-4 transition-transform", open && "rotate-180")} />
             Details
           </Button>

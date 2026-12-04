@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Title, useDataProvider } from "react-admin";
@@ -162,7 +161,7 @@ function SiteSection() {
 function SiteStats({ stats }: { stats: AdminSiteStats }) {
   return (
     <ul className="grid grid-cols-2 gap-x-6 gap-y-1 sm:grid-cols-3">
-      <Stat label="Users" value={stats.users.total} detail={plusLine(stats.users)} to={{ app: "/users" }} />
+      <Stat label="Users" value={stats.users.total} detail={plusLine(stats.users)} to="/users" />
       <Stat
         label="Decks saved"
         value={stats.decks.total}
@@ -174,17 +173,14 @@ function SiteStats({ stats }: { stats: AdminSiteStats }) {
         detail={`${stats.journeys.paste.toLocaleString()} pasted · ${stats.journeys.build.toLocaleString()} built · ${plusLine(stats.journeys)}`}
       />
       <Stat label="Collections" value={stats.collections} detail={`${stats.importsLast7d.toLocaleString()} imports this week`} />
-      <Stat label="Open reports" value={stats.openReports} to={{ site: "/admin/reports" }} />
-      <Stat label="Open errors" value={stats.openErrors} to={{ site: "/admin/errors" }} />
+      <Stat label="Open reports" value={stats.openReports} to="/reports" />
+      <Stat label="Open errors" value={stats.openErrors} to="/errors" />
     </ul>
   );
 }
 
-/**
- * Where a stat leads: a screen of the React Admin app (a react-router path under its /admin basename) or one of the
- * site's own admin pages, which Next routes.
- */
-type StatTarget = { app: "/users" } | { site: "/admin/reports" | "/admin/errors" };
+/** Where a stat leads: a screen of the admin app (a react-router path under its /admin basename). */
+type StatTarget = "/users" | "/reports" | "/errors";
 
 function Stat({ label, value, detail, to }: { label: string; value: number; detail?: string; to?: StatTarget }) {
   const body = (
@@ -200,15 +196,9 @@ function Stat({ label, value, detail, to }: { label: string; value: number; deta
   if (!to) return <li className="flex min-w-0 flex-col gap-0.5 py-2">{body}</li>;
   return (
     <li className="min-w-0">
-      {"app" in to ? (
-        <RouterLink to={to.app} className={ITEM_LINK}>
-          {body}
-        </RouterLink>
-      ) : (
-        <Link href={to.site} className={ITEM_LINK}>
-          {body}
-        </Link>
-      )}
+      <RouterLink to={to} className={ITEM_LINK}>
+        {body}
+      </RouterLink>
     </li>
   );
 }
@@ -279,7 +269,7 @@ function CrawlSourceRow({ source, next, waitingSince }: { source: AdminCrawlSour
 
   return (
     <li className="col-span-2 grid grid-cols-subgrid border-t border-seam first:border-t-0">
-      <Link href="/admin/crawls" className={CRAWL_ROW_LINK}>
+      <RouterLink to="/crawls" className={CRAWL_ROW_LINK}>
         <span className="flex items-center gap-0.5 self-center text-sm font-semibold text-primary capitalize">
           {source.source}
           <ChevronRight aria-hidden className="size-4 transition-transform group-hover:translate-x-0.5" />
@@ -300,7 +290,7 @@ function CrawlSourceRow({ source, next, waitingSince }: { source: AdminCrawlSour
           <span className="col-start-2 text-xs break-words text-muted-foreground">{source.disabledReason}</span>
         )}
         {!live && last?.error && <span className="col-start-2 text-xs break-words text-muted-foreground">{last.error}</span>}
-      </Link>
+      </RouterLink>
       {/* Outside the row's link: a button can't sit inside one. A running or switched-off source has nothing to start. */}
       {!source.disabled && !running && next && (
         <div className="col-start-2 pb-2">

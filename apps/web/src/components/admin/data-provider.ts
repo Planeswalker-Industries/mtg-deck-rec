@@ -7,6 +7,12 @@ import {
   type AdminAcceptRate,
   type AdminCollectionItemPage,
   type AdminCrawlSource,
+  type AdminCrawledDeckCard,
+  type AdminCrawledDeckPage,
+  type AdminErrorEvent,
+  type AdminErrorTicketPage,
+  type AdminFeedbackReply,
+  type AdminFeedbackReportPage,
   type AdminDeckCard,
   type AdminSiteStats,
   AdminWorkerSchedule,
@@ -43,6 +49,11 @@ const HOME = "/api/admin/home";
 const CRAWLS = "/api/admin/crawls";
 const WORKER = "/api/admin/worker";
 const TOPDECK = "/api/admin/topdeck";
+const REPORTS = "/api/admin/reports";
+const ERRORS = "/api/admin/errors";
+
+/** Rows per "More" on the reports, error tickets and crawled decks screens. */
+export const INBOX_PAGE = 25;
 
 /** React Admin's default page size, used when a list asks without saying. */
 const DEFAULT_PER_PAGE = 25;
@@ -262,6 +273,7 @@ const provider = {
 
   // The admin home's reads: counts and status, no player's data, so no audit row and free to refresh.
   getSiteStats: () => call<AdminSiteStats>(HOME),
+  getOpenCounts: () => call<{ reports: number; errors: number }>("/api/admin/open-counts"),
   // The crawl page's endpoint answers with a page of decks beside the sources; one deck is the least it will send.
   getCrawlSources: async () => (await call<{ sources: AdminCrawlSource[] }>(`${CRAWLS}/sources`)).sources,
   getWorkerSchedule: () => call<AdminWorkerSchedule>(WORKER),
@@ -269,6 +281,30 @@ const provider = {
   requestWorkerRun: (duty: string) =>
     call<{ duty: string; requestedAt: string }>(`${WORKER}/run`, { method: "POST", body: JSON.stringify({ duty }) }),
   getTopdeckOverview: () => call<AdminTopdeckOverview>(TOPDECK),
+
+  // The inboxes and the crawl corpus: screens of their own, paged by "More" rather than by React Admin's list.
+  getReports: (openOnly: boolean, offset: number) =>
+    call<AdminFeedbackReportPage>(
+      `${REPORTS}?${new URLSearchParams({ open: openOnly ? "1" : "0", offset: String(offset), limit: String(INBOX_PAGE) })}`,
+    ),
+  setReportResolved: (id: number, resolved: boolean) =>
+    call<null>(`${REPORTS}/${id}`, { method: "PATCH", body: JSON.stringify({ resolved }) }),
+  replyToReport: (id: number, message: string, resolve: boolean) =>
+    call<AdminFeedbackReply>(`${REPORTS}/${id}/replies`, { method: "POST", body: JSON.stringify({ message, resolve }) }),
+  getErrorTickets: (openOnly: boolean, offset: number) =>
+    call<AdminErrorTicketPage>(
+      `${ERRORS}?${new URLSearchParams({ open: openOnly ? "1" : "0", offset: String(offset), limit: String(INBOX_PAGE) })}`,
+    ),
+  getErrorEvents: (id: number) => call<AdminErrorEvent[]>(`${ERRORS}/${id}`),
+  setErrorResolved: (id: number, resolved: boolean) =>
+    call<null>(`${ERRORS}/${id}`, { method: "PATCH", body: JSON.stringify({ resolved }) }),
+  getCrawledDecks: async (source: string | null, search: string, offset: number) => {
+    const query = new URLSearchParams({ offset: String(offset), limit: String(INBOX_PAGE) });
+    if (source) query.set("source", source);
+    if (search) query.set("search", search);
+    return (await call<{ page: AdminCrawledDeckPage }>(`${CRAWLS}?${query}`)).page;
+  },
+  getCrawledDeckCards: (deckId: number) => call<AdminCrawledDeckCard[]>(`${CRAWLS}/decks?deckId=${deckId}`),
   setTopdeckCounted: (counted: boolean) => call<AdminTopdeckOverview>(TOPDECK, { method: "POST", body: JSON.stringify({ counted }) }),
 };
 
@@ -281,12 +317,21 @@ export type AdminDataProvider = DataProvider &
     | "getUserCollection"
     | "searchUserCollection"
     | "getSiteStats"
+    | "getOpenCounts"
     | "getCrawlSources"
     | "getWorkerSchedule"
     | "getLatestSyncRuns"
     | "requestWorkerRun"
     | "getTopdeckOverview"
     | "setTopdeckCounted"
+    | "getReports"
+    | "setReportResolved"
+    | "replyToReport"
+    | "getErrorTickets"
+    | "getErrorEvents"
+    | "setErrorResolved"
+    | "getCrawledDecks"
+    | "getCrawledDeckCards"
   >;
 
 /**

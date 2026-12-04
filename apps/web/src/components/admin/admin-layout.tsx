@@ -1,11 +1,22 @@
 "use client";
 
-import { Box } from "@mui/material";
-import { useRouter } from "next/navigation";
-import { Suspense, type MouseEvent, type ReactElement } from "react";
-import { AppBar, Inspector, Loading, Menu, MenuItemLink, Sidebar, SkipNavigationButton, TitlePortal, type LayoutProps } from "react-admin";
-import { CircleAlert, House, Inbox, Layers } from "lucide-react";
+import { Box, ListSubheader } from "@mui/material";
+import { Suspense, type ReactNode } from "react";
+import {
+  AppBar,
+  Inspector,
+  Loading,
+  Menu,
+  MenuItemLink,
+  Sidebar,
+  SkipNavigationButton,
+  TitlePortal,
+  useSidebarState,
+  type LayoutProps,
+} from "react-admin";
+import { CircleAlert, House, Inbox, Layers, Percent, RefreshCw, ShieldCheck, Tags, Users, type LucideIcon } from "lucide-react";
 import { MenuIcon } from "./menu-icon";
+import { useOpenCounts } from "./open-counts";
 
 /**
  * React Admin's own <Layout>, rebuilt so the admin area sits inside the site rather than on top of it.
@@ -28,25 +39,98 @@ import { MenuIcon } from "./menu-icon";
  */
 
 /**
- * A link out of the single-page admin app to one of the site's own admin pages (/admin/crawls, /admin/reports, /admin/errors), which
- * are ordinary Next routes rather than React Admin resources. MenuItemLink renders a react-router link, and
- * react-router knows nothing about those pages, so the click is handed to Next's router instead — a client
- * navigation, not a reload, since both live under /admin.
+ * The menu, in groups by what an admin comes to do: the inboxes first (they are what needs a person), then people,
+ * then what shapes recommendations, then the data pipeline. Every screen is a route of the one admin app, so moving
+ * between them keeps the menu, the cache and the scroll of the frame.
  */
-const SitePageMenuItem = ({ page, label, icon }: { page: "crawls" | "reports" | "errors"; label: string; icon: ReactElement }) => {
-  const router = useRouter();
+function MenuGroup({ label, children }: { label: string; children: ReactNode }) {
+  const [open] = useSidebarState();
+  return (
+    <>
+      {/* A collapsed menu is icons only: the group names would be cut to a letter, so they leave with the labels. */}
+      {open && (
+        <ListSubheader
+          disableSticky
+          sx={{
+            backgroundColor: "transparent",
+            color: "var(--wood-muted)",
+            fontSize: "0.75rem",
+            fontWeight: 700,
+            letterSpacing: "0.06em",
+            lineHeight: 1,
+            textTransform: "uppercase",
+            pt: 2,
+            pb: 0.75,
+            px: 2.5,
+          }}
+        >
+          {label}
+        </ListSubheader>
+      )}
+      {children}
+    </>
+  );
+}
+
+/** A count beside an inbox's name, in the bar's ink; nothing at all when the inbox is empty. */
+function CountBadge({ count, label }: { count: number | undefined; label: string }) {
+  if (!count) return null;
+  return (
+    <Box
+      component="span"
+      aria-label={`${count} ${label}`}
+      sx={{
+        ml: "auto",
+        pl: 1,
+        fontFamily: "var(--font-mono)",
+        fontSize: "0.8125rem",
+        color: "var(--wood-ink)",
+      }}
+    >
+      {count.toLocaleString()}
+    </Box>
+  );
+}
+
+function Item({ to, label, icon, badge }: { to: string; label: string; icon: LucideIcon; badge?: ReactNode }) {
   return (
     <MenuItemLink
-      to={`/${page}`}
-      primaryText={label}
-      leftIcon={icon}
-      onClick={(e: MouseEvent<HTMLAnchorElement>) => {
-        e.preventDefault();
-        router.push(`/admin/${page}`);
-      }}
+      to={to}
+      primaryText={
+        <Box component="span" sx={{ display: "flex", alignItems: "center", width: "100%" }}>
+          {label}
+          {badge}
+        </Box>
+      }
+      leftIcon={<MenuIcon icon={icon} />}
     />
   );
-};
+}
+
+function AdminMenu() {
+  const counts = useOpenCounts();
+  return (
+    <Menu>
+      <Menu.DashboardItem primaryText="Home" leftIcon={<MenuIcon icon={House} />} />
+      <MenuGroup label="Inbox">
+        <Item to="/reports" label="Feedback reports" icon={Inbox} badge={<CountBadge count={counts.data?.reports} label="open" />} />
+        <Item to="/errors" label="Error tickets" icon={CircleAlert} badge={<CountBadge count={counts.data?.errors} label="open" />} />
+      </MenuGroup>
+      <MenuGroup label="People">
+        <Item to="/users" label="Users" icon={Users} />
+        <Item to="/platform-admins" label="Platform admins" icon={ShieldCheck} />
+      </MenuGroup>
+      <MenuGroup label="Recommendations">
+        <Item to="/tags" label="Tags" icon={Tags} />
+        <Item to="/accept-rates" label="Accept rate" icon={Percent} />
+      </MenuGroup>
+      <MenuGroup label="Data">
+        <Item to="/sync-runs" label="Sync runs" icon={RefreshCw} />
+        <Item to="/crawls" label="Deck crawls" icon={Layers} />
+      </MenuGroup>
+    </Menu>
+  );
+}
 
 /** The title and the reload control, and nothing that the site header already provides. */
 const AdminAppBar = () => (
@@ -75,19 +159,7 @@ export const AdminLayout = ({ children }: LayoutProps) => (
       <AdminAppBar />
       <Box className="RaLayout-contentWithSidebar" sx={{ display: "flex", flexGrow: 1, minWidth: 0, transition: "none" }}>
         <Sidebar>
-          {/*
-            The crawls and reports pages are not React Admin resources — they are the site's own pages under /admin,
-            because they are read rather than administered. They still belong in this menu, which is where someone goes
-            looking for the admin area's parts, so they are added by hand. `to` is an absolute path: the router's
-            basename is /admin, and a relative one would resolve to /admin/admin/crawls.
-          */}
-          <Menu>
-            <Menu.DashboardItem primaryText="Home" leftIcon={<MenuIcon icon={House} />} />
-            <Menu.ResourceItems />
-            <SitePageMenuItem page="crawls" label="Deck crawls" icon={<MenuIcon icon={Layers} />} />
-            <SitePageMenuItem page="reports" label="Feedback reports" icon={<MenuIcon icon={Inbox} />} />
-            <SitePageMenuItem page="errors" label="Error tickets" icon={<MenuIcon icon={CircleAlert} />} />
-          </Menu>
+          <AdminMenu />
         </Sidebar>
         <Box
           id="main-content"

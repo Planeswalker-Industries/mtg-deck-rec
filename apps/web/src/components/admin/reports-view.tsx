@@ -3,9 +3,10 @@
 import type { Route } from "next";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { Title, useDataProvider } from "react-admin";
 import { CircleAlert, CircleCheck, Clock, Inbox, MailCheck, Reply } from "lucide-react";
-import type { Result } from "@mtg/core/contract";
 import { cn } from "cn";
 import { MAX_FEEDBACK_REPLY_CHARS } from "@/lib/admin/schemas";
 import type { AdminFeedbackReply, AdminFeedbackReport, AdminFeedbackReportPage } from "@/lib/admin/types";
@@ -15,11 +16,11 @@ import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import { PAGE_SHEET, TEXT_LINK, TOGGLE_OFF, TOGGLE_ON } from "@/lib/constants";
-import { AdminBackLink } from "./back-link";
+import { TEXT_LINK, TOGGLE_OFF, TOGGLE_ON } from "@/lib/constants";
+import type { AdminDataProvider } from "./data-provider";
+import { OPEN_COUNTS_QUERY } from "./open-counts";
+import { useEditPages, useOffsetPages } from "./paged";
 
-/** Reports per page. "More reports" asks for the next one. */
-const PAGE_SIZE = 25;
 /** Rows drawn while the first page loads: enough to fill a phone screen. */
 const SKELETON_ROWS = 3;
 
@@ -32,150 +33,99 @@ const FILTERS: readonly { value: Filter; label: string }[] = [
 
 const WHEN = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short" });
 
-const offline = { ok: false, error: { code: "UPSTREAM_UNAVAILABLE", message: "Couldn't reach the server." } } as const;
-
-async function fetchReports(filter: Filter, offset: number): Promise<Result<AdminFeedbackReportPage>> {
-  const params = new URLSearchParams({ open: filter === "open" ? "1" : "0", offset: String(offset), limit: String(PAGE_SIZE) });
-  try {
-    const res = await fetch(`/api/admin/reports?${params}`);
-    return (await res.json()) as Result<AdminFeedbackReportPage>;
-  } catch {
-    return offline;
-  }
-}
-
-async function postReply(id: number, message: string, resolve: boolean): Promise<Result<AdminFeedbackReply>> {
-  try {
-    const res = await fetch(`/api/admin/reports/${id}/replies`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ message, resolve }),
-    });
-    return (await res.json()) as Result<AdminFeedbackReply>;
-  } catch {
-    return offline;
-  }
-}
-
-async function patchReport(id: number, resolved: boolean): Promise<Result<null>> {
-  try {
-    const res = await fetch(`/api/admin/reports/${id}`, {
-      method: "PATCH",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ resolved }),
-    });
-    return (await res.json()) as Result<null>;
-  } catch {
-    return offline;
-  }
-}
+/** The inbox's cache key, one per filter; the header's badge counts open reports, so a change refreshes it too. */
+const reportsKey = (filter: Filter) => ["admin", "reports", filter] as const;
 
 /**
  * Feedback reports for platform admins (T077), newest first. Resolving a report keeps it in place, marked, until the
- * list reloads, so a slip can be undone where it happened; the header's count refreshes with it.
+ * list reloads, so a slip can be undone where it happened; the header's count and the menu's badge refresh with it.
  */
 export function ReportsView() {
   const router = useRouter();
-  const [page, setPage] = useState<AdminFeedbackReportPage | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
+  const dataProvider = useDataProvider<AdminDataProvider>();
+  const queryClient = useQueryClient();
   const [filter, setFilter] = useState<Filter>("open");
-  const [offset, setOffset] = useState(0);
-  // True from the start: the mount effect fetches straight away (see CrawlsView).
-  const [busy, setBusy] = useState(true);
+  const key = reportsKey(filter);
+  const {
+    query,
+    rows: reports,
+    total,
+    first,
+  } = useOffsetPages(
+    key,
+    (offset) => dataProvider.getReports(filter === "open", offset),
+    (page: AdminFeedbackReportPage) => page.reports,
+  );
+  const edit = useEditPages<AdminFeedbackReportPage>(key);
   const [saving, setSaving] = useState<number | null>(null);
-  const request = useRef(0);
+  const [problem, setProblem] = useState<string | null>(null);
 
-  const run = useCallback((nextFilter: Filter, nextOffset: number, append: boolean) => {
-    const id = ++request.current;
-    // A counter, not an abort: a slower earlier answer must never overwrite a newer one.
-    void fetchReports(nextFilter, nextOffset).then((body) => {
-      if (id !== request.current) return;
-      setBusy(false);
-      if (!body.ok) {
-        setProblem(body.error.message);
-        return;
-      }
-      setProblem(null);
-      setPage((prev) => (append && prev ? { ...body.data, reports: [...prev.reports, ...body.data.reports] } : body.data));
-    });
-  }, []);
+  /** The badges in the menu and the site header count open reports: both follow a change. */
+  function countsChanged() {
+    void queryClient.invalidateQueries({ queryKey: OPEN_COUNTS_QUERY });
+    router.refresh();
+  }
 
-  useEffect(() => {
-    run("open", 0, false);
-  }, [run]);
-
-  function changeFilter(next: Filter) {
-    setFilter(next);
-    setOffset(0);
-    setBusy(true);
-    run(next, 0, false);
+  function mark(report: AdminFeedbackReport, change: Partial<AdminFeedbackReport>, closes: boolean, reopens: boolean) {
+    edit((page) => ({
+      ...page,
+      reports: page.reports.map((r) => (r.id === report.id ? { ...r, ...change } : r)),
+      // The Open count follows the change at once; All counts every report either way.
+      total: filter === "open" ? page.total - (closes ? 1 : 0) + (reopens ? 1 : 0) : page.total,
+    }));
   }
 
   async function setResolved(report: AdminFeedbackReport, resolved: boolean) {
     setSaving(report.id);
-    const body = await patchReport(report.id, resolved);
-    setSaving(null);
-    if (!body.ok) {
-      setProblem(body.error.message);
-      return;
+    try {
+      await dataProvider.setReportResolved(report.id, resolved);
+      setProblem(null);
+      mark(report, { resolvedAt: resolved ? new Date().toISOString() : null }, resolved, !resolved);
+      countsChanged();
+    } catch (error) {
+      setProblem(error instanceof Error ? error.message : "That didn't work.");
+    } finally {
+      setSaving(null);
     }
-    setProblem(null);
-    const resolvedAt = resolved ? new Date().toISOString() : null;
-    setPage((prev) =>
-      prev
-        ? {
-            ...prev,
-            reports: prev.reports.map((r) => (r.id === report.id ? { ...r, resolvedAt } : r)),
-            // The Open count follows the change at once; All counts every report either way.
-            total: filter === "open" ? prev.total + (resolved ? -1 : 1) : prev.total,
-          }
-        : prev,
-    );
-    router.refresh();
   }
 
-  const reports = page?.reports ?? [];
-  const more = page !== null && reports.length < page.total;
+  const shownProblem = problem ?? (query.isError ? query.error.message : null);
 
   return (
-    <>
-      {/* One sheet for the heading and filters, one for the reports: wood between them, no tiles on the paper. */}
-      <div className={PAGE_SHEET}>
-        <AdminBackLink />
-        <h1 className="font-heading text-2xl leading-none font-semibold tracking-tight sm:text-3xl">Feedback reports</h1>
-        <p className="mt-2 max-w-prose text-sm text-muted-foreground">
-          What signed-in players sent from Send feedback and deck pages&apos; Report links. Senders stay anonymous here.
-        </p>
+    <div className="flex min-w-0 flex-col gap-4">
+      <Title title="Feedback reports" />
+      <p className="max-w-prose text-sm text-muted-foreground">
+        What signed-in players sent from Send feedback and deck pages&apos; Report links. Senders stay anonymous here.
+      </p>
 
-        <div className="flex flex-wrap items-center gap-3 border-t border-seam pt-4">
-          <div role="group" aria-label="Show" className="flex gap-1">
-            {FILTERS.map((f) => (
-              <button
-                key={f.value}
-                type="button"
-                aria-pressed={filter === f.value}
-                onClick={() => changeFilter(f.value)}
-                className={cn(
-                  "min-h-11 rounded-md px-4 text-sm font-normal transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
-                  filter === f.value ? TOGGLE_ON : TOGGLE_OFF,
-                )}
-              >
-                {f.label}
-              </button>
-            ))}
-          </div>
-          {page !== null && (
-            <p aria-live="polite" className="text-xs text-muted-foreground tabular-nums">
-              {page.total.toLocaleString()} {filter === "open" ? "open" : "in all"}
-            </p>
-          )}
+      <div className="flex flex-wrap items-center gap-3">
+        <div role="group" aria-label="Show" className="flex gap-1">
+          {FILTERS.map((f) => (
+            <button
+              key={f.value}
+              type="button"
+              aria-pressed={filter === f.value}
+              onClick={() => setFilter(f.value)}
+              className={cn(
+                "min-h-11 rounded-md px-4 text-sm font-normal transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
+                filter === f.value ? TOGGLE_ON : TOGGLE_OFF,
+              )}
+            >
+              {f.label}
+            </button>
+          ))}
         </div>
-
-        {problem && <ErrorText>{problem}</ErrorText>}
+        {total !== null && (
+          <p aria-live="polite" className="text-xs text-muted-foreground tabular-nums">
+            {total.toLocaleString()} {filter === "open" ? "open" : "in all"}
+          </p>
+        )}
       </div>
 
-      <div className={PAGE_SHEET}>
-        {page === null && !problem && (
+      {shownProblem && <ErrorText>{shownProblem}</ErrorText>}
+
+      <div className="flex min-w-0 flex-col gap-4 border-t border-seam pt-4">
+        {reports === null && !query.isError && (
           <ul className="flex flex-col gap-4">
             {Array.from({ length: SKELETON_ROWS }, (_, i) => (
               <li key={i}>
@@ -185,19 +135,25 @@ export function ReportsView() {
           </ul>
         )}
 
-        {page !== null && reports.length === 0 && (
+        {reports !== null && reports.length === 0 && (
           <p className="flex items-center gap-2 py-2 text-sm text-muted-foreground">
             <Inbox aria-hidden className="size-4" />
             {filter === "open" ? "No open reports." : "No reports yet."}
           </p>
         )}
 
-        {reports.length > 0 && (
-          <ul aria-label="Reports" className={cn("flex flex-col divide-y divide-seam transition-opacity", busy && "opacity-60")}>
+        {reports !== null && reports.length > 0 && (
+          <ul
+            aria-label="Reports"
+            className={cn("flex flex-col divide-y divide-seam transition-opacity", query.isFetching && "opacity-60")}
+          >
             {reports.map((report) => (
               <li key={report.id} className="flex flex-col gap-3 py-4 first:pt-0 last:pb-0">
                 <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                  <time dateTime={report.createdAt}>{WHEN.format(new Date(report.createdAt))}</time>
+                  <span className="flex flex-wrap items-baseline gap-x-3">
+                    <span className="font-mono">#{report.id}</span>
+                    <time dateTime={report.createdAt}>{WHEN.format(new Date(report.createdAt))}</time>
+                  </span>
                   {report.resolvedAt && (
                     <span className="flex items-center gap-1 font-semibold text-success">
                       <CircleCheck aria-hidden className="size-3.5" />
@@ -208,22 +164,20 @@ export function ReportsView() {
                 <p className="text-sm break-words whitespace-pre-wrap">{report.message}</p>
                 <ReplyThread
                   report={report}
-                  enabled={page?.replyEnabled ?? false}
+                  enabled={first?.replyEnabled ?? false}
+                  send={(message, resolve) => dataProvider.replyToReport(report.id, message, resolve)}
                   onSent={(reply, resolved) => {
-                    setPage((prev) =>
-                      prev
-                        ? {
-                            ...prev,
-                            reports: prev.reports.map((r) =>
-                              r.id === report.id
-                                ? { ...r, replies: [...r.replies, reply], resolvedAt: resolved ? new Date().toISOString() : r.resolvedAt }
-                                : r,
-                            ),
-                            total: resolved && report.resolvedAt === null && filter === "open" ? prev.total - 1 : prev.total,
-                          }
-                        : prev,
+                    const closes = resolved && report.resolvedAt === null;
+                    mark(
+                      report,
+                      {
+                        replies: [...report.replies, reply],
+                        resolvedAt: resolved ? (report.resolvedAt ?? new Date().toISOString()) : report.resolvedAt,
+                      },
+                      closes,
+                      false,
                     );
-                    if (resolved) router.refresh();
+                    if (closes) countsChanged();
                   }}
                 />
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -245,24 +199,19 @@ export function ReportsView() {
           </ul>
         )}
 
-        {more && (
+        {query.hasNextPage && (
           <Button
             type="button"
             variant="outline"
-            disabled={busy}
+            disabled={query.isFetchingNextPage}
             className="self-start"
-            onClick={() => {
-              const next = offset + PAGE_SIZE;
-              setOffset(next);
-              setBusy(true);
-              run(filter, next, true);
-            }}
+            onClick={() => void query.fetchNextPage()}
           >
             More reports
           </Button>
         )}
       </div>
-    </>
+    </div>
   );
 }
 
@@ -279,10 +228,12 @@ const REPLY_STATUS = {
 function ReplyThread({
   report,
   enabled,
+  send: sendReply,
   onSent,
 }: {
   report: AdminFeedbackReport;
   enabled: boolean;
+  send: (message: string, resolve: boolean) => Promise<AdminFeedbackReply>;
   onSent: (reply: AdminFeedbackReply, resolved: boolean) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -295,15 +246,15 @@ function ReplyThread({
   async function send() {
     setSending(true);
     setProblem(null);
-    const body = await postReply(report.id, message, resolve);
-    setSending(false);
-    if (!body.ok) {
-      setProblem(body.error.message);
-      return;
+    try {
+      onSent(await sendReply(message, resolve), resolve);
+      setMessage("");
+      setOpen(false);
+    } catch (error) {
+      setProblem(error instanceof Error ? error.message : "That didn't work.");
+    } finally {
+      setSending(false);
     }
-    onSent(body.data, resolve);
-    setMessage("");
-    setOpen(false);
   }
 
   return (
