@@ -29,6 +29,8 @@ import {
   type AdminUserCollection,
   type AdminUserDeck,
   type AdminDeckPage,
+  type AdminRecMode,
+  type AdminTrends,
   type AdminUserPage,
 } from "@/lib/admin/types";
 
@@ -323,6 +325,11 @@ const provider = {
     }
     return call<AdminDeckPage>(`${DECKS}?${query}`);
   },
+  getTrends: (days: number, mode: AdminRecMode | null) => {
+    const query = new URLSearchParams({ days: String(days) });
+    if (mode) query.set("mode", mode);
+    return call<AdminTrends>(`/api/admin/trends?${query}`);
+  },
   hideDeck: (deckId: string) =>
     call<{ id: string; isPublic: boolean }>(recordUrl(DECKS, deckId), { method: "PATCH", body: JSON.stringify({ hide: true }) }),
   renameDeck: (deckId: string, name: string) =>
@@ -357,6 +364,7 @@ export type AdminDataProvider = DataProvider &
     | "getCrawledDeckCards"
     | "getAuditLog"
     | "getPublicDecks"
+    | "getTrends"
     | "hideDeck"
     | "renameDeck"
   >;

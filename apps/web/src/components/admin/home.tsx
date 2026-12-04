@@ -6,7 +6,18 @@ import { Title, useDataProvider } from "react-admin";
 import { Link as RouterLink } from "react-router-dom";
 import { Activity, Ban, CircleCheck, ChevronRight } from "lucide-react";
 import { crawlDuty, crawlDutySource, nextWorkerRuns, type NextRun, type WorkerDuty } from "@mtg/core/worker";
-import type { AdminCrawlSource, AdminSiteStats, AdminTopdeckOverview, AdminWindowedCount, AdminWorkerSchedule } from "@/lib/admin/types";
+import {
+  ADMIN_TREND_DAYS,
+  type AdminCrawlSource,
+  type AdminSiteStats,
+  type AdminTopdeckOverview,
+  type AdminTrendDay,
+  type AdminTrends,
+  type AdminWindowedCount,
+  type AdminWorkerSchedule,
+} from "@/lib/admin/types";
+import { TOGGLE_OFF, TOGGLE_ON } from "@/lib/constants";
+import { cn } from "cn";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ErrorText } from "@/components/ui/error-text";
@@ -15,6 +26,7 @@ import { ago, crawlProgressLine } from "./crawls-view";
 import type { AdminDataProvider } from "./data-provider";
 import { Pill } from "./pill";
 import { LATEST_RUNS_QUERY, LatestRuns } from "./sync-runs";
+import { Funnel, Sparkline } from "./trend-charts";
 
 /** Placeholder tiles while the site numbers load: one per stat. */
 const SITE_STAT_COUNT = 6;
@@ -59,6 +71,9 @@ const CRAWL_COST =
 const LIVE_POLL_MS = 10_000;
 const CRAWL_SOURCES_QUERY = ["admin", "crawl-sources"] as const;
 const SITE_STATS_QUERY = ["admin", "site-stats"] as const;
+const TRENDS_QUERY = ["admin", "trends"] as const;
+/** The day-by-day series move once a day at most: kept for a few minutes rather than read on every visit. */
+const TRENDS_STALE_MS = 5 * 60_000;
 
 const NEXT_AT = new Intl.DateTimeFormat(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" });
 const SCHEDULE_QUERY = ["admin", "worker-schedule"] as const;
@@ -125,7 +140,7 @@ function useLivePoll(): number | false {
   useEffect(() => {
     if (wasLive.current && !live) {
       // Only the home's own reads: an account's decks or collection are audited looks and must not be read again.
-      for (const queryKey of [SCHEDULE_QUERY, CRAWL_SOURCES_QUERY, LATEST_RUNS_QUERY, TOPDECK_QUERY, SITE_STATS_QUERY]) {
+      for (const queryKey of [SCHEDULE_QUERY, CRAWL_SOURCES_QUERY, LATEST_RUNS_QUERY, TOPDECK_QUERY, SITE_STATS_QUERY, TRENDS_QUERY]) {
         void queryClient.invalidateQueries({ queryKey });
       }
     }
@@ -139,13 +154,40 @@ const plusLine = (count: AdminWindowedCount) => `+${count.last24h.toLocaleString
 function SiteSection() {
   const dataProvider = useDataProvider<AdminDataProvider>();
   const stats = useQuery({ queryKey: SITE_STATS_QUERY, queryFn: () => dataProvider.getSiteStats() });
+  const [days, setDays] = useState<(typeof ADMIN_TREND_DAYS)[number]>(ADMIN_TREND_DAYS[0]);
+  const trends = useQuery({
+    queryKey: [...TRENDS_QUERY, days],
+    queryFn: () => dataProvider.getTrends(days, null),
+    staleTime: TRENDS_STALE_MS,
+    placeholderData: (previous) => previous,
+  });
 
   return (
     <section aria-labelledby="home-site" className="flex min-w-0 flex-col gap-3">
-      <h2 id="home-site" className={SECTION_HEADING}>
-        Site
-      </h2>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 id="home-site" className={SECTION_HEADING}>
+          Site
+        </h2>
+        <div role="group" aria-label="Trend window" className="flex items-center gap-1 text-sm">
+          <span className="mr-1 text-muted-foreground">Trends over</span>
+          {ADMIN_TREND_DAYS.map((d) => (
+            <button
+              key={d}
+              type="button"
+              aria-pressed={days === d}
+              onClick={() => setDays(d)}
+              className={cn(
+                "min-h-11 rounded-md px-3 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:min-h-9",
+                days === d ? TOGGLE_ON : TOGGLE_OFF,
+              )}
+            >
+              {d} days
+            </button>
+          ))}
+        </div>
+      </div>
       {stats.isError && <ErrorText>{stats.error.message}</ErrorText>}
+      {trends.isError && <ErrorText>{trends.error.message}</ErrorText>}
       {stats.isPending && (
         <div className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-3" role="status" aria-label="Loading the site numbers">
           {Array.from({ length: SITE_STAT_COUNT }, (_, i) => (
@@ -153,36 +195,96 @@ function SiteSection() {
           ))}
         </div>
       )}
-      {stats.data && <SiteStats stats={stats.data} />}
+      {stats.data && <SiteStats stats={stats.data} series={trends.data?.series ?? null} />}
+      {trends.data && <FunnelSection trends={trends.data} />}
     </section>
   );
 }
 
-function SiteStats({ stats }: { stats: AdminSiteStats }) {
+/** One series of the trends, with the day labels it pairs with. */
+function seriesOf(series: AdminTrendDay[] | null, key: keyof Omit<AdminTrendDay, "day">) {
+  return series ? { days: series.map((d) => d.day), values: series.map((d) => d[key]) } : null;
+}
+
+function SiteStats({ stats, series }: { stats: AdminSiteStats; series: AdminTrendDay[] | null }) {
   return (
     <ul className="grid grid-cols-2 gap-x-6 gap-y-1 sm:grid-cols-3">
-      <Stat label="Users" value={stats.users.total} detail={plusLine(stats.users)} to="/users" />
+      <Stat
+        label="Users"
+        value={stats.users.total}
+        detail={plusLine(stats.users)}
+        to="/users"
+        trend={seriesOf(series, "signups")}
+        trendLabel="New accounts per day"
+      />
       <Stat
         label="Decks saved"
         value={stats.decks.total}
         detail={`${stats.decks.public.toLocaleString()} public · ${plusLine(stats.decks)}`}
+        trend={seriesOf(series, "decksSaved")}
+        trendLabel="Decks saved per day"
       />
       <Stat
         label="Journeys started"
         value={stats.journeys.total}
         detail={`${stats.journeys.paste.toLocaleString()} pasted · ${stats.journeys.build.toLocaleString()} built · ${plusLine(stats.journeys)}`}
+        trend={seriesOf(series, "journeys")}
+        trendLabel="Journeys started per day"
       />
       <Stat label="Collections" value={stats.collections} detail={`${stats.importsLast7d.toLocaleString()} imports this week`} />
       <Stat label="Open reports" value={stats.openReports} to="/reports" />
-      <Stat label="Open errors" value={stats.openErrors} to="/errors" />
+      <Stat
+        label="Open errors"
+        value={stats.openErrors}
+        to="/errors"
+        detail="Line: new kinds of error per day"
+        trend={seriesOf(series, "newErrors")}
+        trendLabel="New kinds of error per day"
+      />
     </ul>
+  );
+}
+
+/**
+ * Journey → suggestion taken → deck saved over the trend window. Each step is its own count (journeys are hourly
+ * totals with nobody attached), so a share is a ratio of totals, and the note says so.
+ */
+function FunnelSection({ trends }: { trends: AdminTrends }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-2 border-t border-seam pt-3">
+      <h3 className="text-sm font-semibold">Last {trends.days} days, start to save</h3>
+      <Funnel
+        steps={[
+          { label: "Journeys started", value: trends.funnel.journeys },
+          { label: "Visitors who took a suggestion", value: trends.funnel.takers },
+          { label: "Decks saved", value: trends.funnel.saves },
+        ]}
+      />
+      <p className="text-xs text-muted-foreground">
+        Each step is counted on its own, not followed per visitor: a share is one total over another. Days are UTC.
+      </p>
+    </div>
   );
 }
 
 /** Where a stat leads: a screen of the admin app (a react-router path under its /admin basename). */
 type StatTarget = "/users" | "/reports" | "/errors";
 
-function Stat({ label, value, detail, to }: { label: string; value: number; detail?: string; to?: StatTarget }) {
+function Stat({
+  label,
+  value,
+  detail,
+  to,
+  trend,
+  trendLabel,
+}: {
+  label: string;
+  value: number;
+  detail?: string;
+  to?: StatTarget;
+  trend?: { days: string[]; values: number[] } | null;
+  trendLabel?: string;
+}) {
   const body = (
     <>
       <span className={to ? "flex items-center gap-0.5 text-sm font-semibold text-primary" : "text-sm text-muted-foreground"}>
@@ -190,6 +292,7 @@ function Stat({ label, value, detail, to }: { label: string; value: number; deta
         {to && <ChevronRight aria-hidden className="size-4 transition-transform group-hover:translate-x-0.5" />}
       </span>
       <span className="font-mono text-2xl leading-tight text-foreground">{value.toLocaleString()}</span>
+      {trend && trendLabel && <Sparkline label={trendLabel} days={trend.days} values={trend.values} />}
       {detail && <span className="text-xs text-muted-foreground">{detail}</span>}
     </>
   );

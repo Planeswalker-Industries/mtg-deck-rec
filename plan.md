@@ -1,6 +1,6 @@
 # Admin dashboard plan
 
-Status on 2026-12-04, branch `ccr-f1d5b610-6hrqc0`. Items 1–9 are committed.
+Status on 2026-12-04, branch `ccr-f1d5b610-6hrqc0`. Items 1–10 are committed.
 
 ## Done (committed)
 
@@ -15,13 +15,9 @@ Status on 2026-12-04, branch `ccr-f1d5b610-6hrqc0`. Items 1–9 are committed.
 8. **Audit log screen** under People, filtered by kind of action (a family ends in `.` or `_`, matched by prefix) and by account (actor or target), linked from each user page.
 9. **Public deck moderation:** a Public decks screen (public decks only; search by name, code or owner) with Rename and Make private, each audited (`admin.deck_rename` keeps the old name). `/privacy` says so.
    - **Open:** the owner can make a hidden deck public again. A hide that sticks needs a flag the owner can't clear.
-
-## 10. Trends
-
-- [ ] A daily series function covering signups, journeys started, accepts, saves and errors over the last 30 or 90 days.
-- [ ] Home: sparklines beside each stat, and a journey → accept → save funnel.
-- [ ] Accept rate over time on the Accept rate screen.
-- [ ] Consider a two-column home on desktop.
+10. **Trends:** `admin_daily_trends(days, mode)` (UTC days, at most 90). Home: sparklines on users, decks, journeys and new error kinds, a 30/90-day toggle, and a journey → took a suggestion → saved funnel (each step counted on its own). Accept rate screen: the rate per day with a crosshair and a table.
+    - Errors are counted as new tickets per day: events are capped per ticket, so an event count undercounts.
+    - Two-column home: not done. The sections are lists that read better full width, and the stats grid already has three columns.
 
 ## 11. Error triage
 

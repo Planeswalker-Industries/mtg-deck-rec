@@ -2279,6 +2279,10 @@ export type Database = {
           type_line: string
         }[]
       }
+      admin_daily_trends: {
+        Args: { p_days?: number; p_mode?: string }
+        Returns: Json
+      }
       admin_deck_cards: { Args: { p_deck_id: string }; Returns: Json }
       admin_delete_user: { Args: { p_user_id: string }; Returns: undefined }
       admin_error_ticket_events: {

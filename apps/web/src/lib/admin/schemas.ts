@@ -11,6 +11,8 @@ import {
   ADMIN_SYNC_JOBS,
   ADMIN_SYNC_STATUSES,
   ADMIN_TAG_SORTS,
+  ADMIN_TREND_DAYS,
+  ADMIN_TREND_MAX_DAYS,
   ADMIN_USER_SORTS,
   MAX_ADMIN_NOTE_CHARS,
   MAX_ADMIN_SEARCH_CHARS,
@@ -306,3 +308,13 @@ export const updateAdminDeckInputSchema: InputSchema<UpdateAdminDeckInput> = z.u
     })
     .strict(),
 ]);
+
+export interface GetAdminTrendsInput {
+  days: number;
+  mode?: AdminRecMode;
+}
+
+export const getAdminTrendsInputSchema: InputSchema<GetAdminTrendsInput> = z.object({
+  days: z.int().min(1).max(ADMIN_TREND_MAX_DAYS).default(ADMIN_TREND_DAYS[0]),
+  mode: z.enum(ADMIN_REC_MODES).optional(),
+});

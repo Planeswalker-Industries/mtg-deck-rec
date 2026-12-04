@@ -5,6 +5,7 @@ import type {
   ListAdminAcceptRatesInput,
   ListAdminAuditLogInput,
   ListAdminDecksInput,
+  GetAdminTrendsInput,
   ListAdminCrawledDecksInput,
   ListAdminErrorTicketsInput,
   ListAdminFeedbackReportsInput,
@@ -19,6 +20,7 @@ import type {
   AdminAcceptRate,
   AdminAuditPage,
   AdminDeckPage,
+  AdminTrends,
   AdminCollectionItemPage,
   AdminCrawledDeckCard,
   AdminCrawledDeckPage,
@@ -741,4 +743,15 @@ export async function renameAdminDeck(db: AuthedClient, deckId: string, name: st
   const { data, error } = await db.rpc("admin_rename_deck", { p_deck_id: deckId, p_name: name });
   if (error) throw asAdminError(error);
   return data;
+}
+
+// ---------------------------------------------------------------------------
+// Trends
+// ---------------------------------------------------------------------------
+
+/** The site's numbers day by day over the window, and its funnel. `mode` narrows the suggestion counts to one list. */
+export async function getAdminTrends(db: AuthedClient, input: GetAdminTrendsInput): Promise<AdminTrends> {
+  const { data, error } = await db.rpc("admin_daily_trends", { p_days: input.days, ...(input.mode ? { p_mode: input.mode } : {}) });
+  if (error) throw asAdminError(error);
+  return data as unknown as AdminTrends;
 }

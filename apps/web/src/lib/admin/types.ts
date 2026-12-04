@@ -516,3 +516,29 @@ export interface AdminDeckPage {
   decks: AdminDeck[];
   nextBefore: { updatedAt: string; id: string } | null;
 }
+
+/** The trend windows the admin home offers, in days; the accept-rate page uses its own windows. */
+export const ADMIN_TREND_DAYS = [30, 90] as const;
+/** The longest trend window the server returns. */
+export const ADMIN_TREND_MAX_DAYS = 90;
+
+/** One UTC day of the site's numbers (`admin_daily_trends`). */
+export interface AdminTrendDay {
+  /** The UTC date, YYYY-MM-DD. */
+  day: string;
+  signups: number;
+  journeys: number;
+  listsShown: number;
+  accepted: number;
+  declined: number;
+  decksSaved: number;
+  /** Error tickets first seen that day: new kinds of failure, not every occurrence. */
+  newErrors: number;
+}
+
+/** The daily series over a window, oldest first, and a funnel over the same window (each step counted on its own). */
+export interface AdminTrends {
+  days: number;
+  series: AdminTrendDay[];
+  funnel: { journeys: number; takers: number; saves: number };
+}

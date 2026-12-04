@@ -219,6 +219,39 @@ select chk('a rename that changes nothing records nothing',
 select chk('moderation leaves the owner''s updated_at alone',
   (select bool_and(d.updated_at = b.updated_at) from public.decks d join deck_before b using (id)));
 
+-- === Trends: one row per UTC day, counts on the right day, the funnel's visitors counted once ===
+insert into public.rec_events (voter_key, batch_id, kind, mode, card_ids, position, collection, created_at)
+values
+  ('v:trend-a', gen_random_uuid(), 'accepted', 'add', array[1], 0, 'none', now() - interval '2 days'),
+  ('v:trend-a', gen_random_uuid(), 'accepted', 'add', array[1], 0, 'none', now() - interval '2 days'),
+  ('v:trend-b', gen_random_uuid(), 'declined', 'cut', array[1], 0, 'none', now() - interval '2 days'),
+  ('v:trend-c', gen_random_uuid(), 'accepted', 'swap', array[1], 0, 'none', now() - interval '200 days');
+-- What the funnel should say, counted directly (the API role can't read rec_events).
+create temp table trend_expect as
+  select count(distinct voter_key)::int as takers from public.rec_events
+  where mode = 'add' and kind = 'accepted' and created_at >= ((now() at time zone 'utc')::date - 6)::timestamp at time zone 'utc';
+grant all on trend_expect to authenticated;
+
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"bbbbbbbb-0000-4000-8000-0000000000d1"}';
+select refused('non-admin cannot read the trends', 'select public.admin_daily_trends()');
+
+set local request.jwt.claims = '{"sub":"aaaaaaaa-0000-4000-8000-0000000000d1"}';
+select chk('one entry per day, today last',
+  (select jsonb_array_length(r->'series') = 7 and r->'series'->-1->>'day' = ((now() at time zone 'utc')::date)::text
+   from (select public.admin_daily_trends(7) r) s));
+select chk('the window is clamped to 90 days',
+  (select jsonb_array_length(public.admin_daily_trends(1000)->'series') = 90));
+select chk('decisions land on their UTC day',
+  (select (x->>'accepted')::int >= 2 and (x->>'declined')::int >= 1
+   from jsonb_array_elements(public.admin_daily_trends(7)->'series') x
+   where x->>'day' = (((now() - interval '2 days') at time zone 'utc')::date)::text));
+select chk('a mode narrows the suggestion counts',
+  (select coalesce(sum((x->>'declined')::int), 0) = 0 from jsonb_array_elements(public.admin_daily_trends(7, 'add')->'series') x));
+select chk('a visitor who took two suggestions counts once in the funnel',
+  (select (public.admin_daily_trends(7, 'add')->'funnel'->>'takers')::int = takers and takers >= 1 from trend_expect));
+reset role;
+
 select name, case when ok then 'PASS' else 'FAIL' end as result, detail from t order by ctid;
 select count(*) filter (where not ok) as failures, count(*) as total from t;
 
