@@ -1,3 +1,4 @@
+import { Analytics } from "@vercel/analytics/next";
 import type { Metadata, Viewport } from "next";
 import { AdSlot } from "@/components/layout/ad-slot";
 import { ClientErrorListener } from "@/components/layout/client-error-listener";
@@ -44,6 +45,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           <PasteLimitBubble />
           <ClientErrorListener />
         </TourProvider>
+        <Analytics />
       </body>
     </html>
   );

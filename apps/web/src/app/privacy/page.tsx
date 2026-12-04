@@ -9,7 +9,7 @@ export const metadata: Metadata = {
   description: "What Spell Chasm collects, why, who else handles it, and how to delete your account.",
 };
 
-const UPDATED = "1 December 2026";
+const UPDATED = "4 December 2026";
 
 // Boilerplate drafted 2026-09-21 from how the app actually stores data; the owner's decisions are the retention of a
 // deleted account's email (abuse prevention) and the use of submitted data (recommendations only, never sold). The
@@ -32,7 +32,9 @@ export default function PrivacyPage() {
         <ul className="list-disc space-y-1 pl-5">
           <li>You can use the deck tool without an account. Nothing you paste is stored on our servers unless you save it.</li>
           <li>What you submit — decks, collections, votes — is used to run the site and improve its recommendations.</li>
-          <li>We never sell your data, and never use it for anything else. No ads and no analytics.</li>
+          <li>
+            We never sell your data, and never use it for anything else. No ads, and the only analytics are cookieless page-view counts.
+          </li>
           <li>Links to TCGplayer are affiliate links. They help pay for the servers and never change which cards we suggest.</li>
           <li>You can delete your account at any time from your account page.</li>
         </ul>
@@ -104,10 +106,12 @@ export default function PrivacyPage() {
           it. Clear it with your browser&apos;s site data settings, or the Clear button in the deck tool.
         </p>
         <p>
-          The only cookies we set keep you signed in. We use no advertising or analytics cookies, and no third-party script runs on our
-          pages. Our TCGplayer links pass through the tracking link of Impact, the affiliate network TCGplayer uses, which credits the
-          purchase to us. Once you follow one, Impact and TCGplayer handle that visit under their own privacy policies. We don&apos;t send
-          them your decks, your collection or your account details.
+          The only cookies we set keep you signed in. We use no advertising or analytics cookies. Vercel Web Analytics, served from our own
+          domain, counts page views without cookies: it records the page, the referring site, your browser, operating system, device type
+          and country, and tells visits apart by a hash of the request that resets every day, so it can&apos;t follow you across days or
+          sites. No other third-party script runs on our pages. Our TCGplayer links pass through the tracking link of Impact, the affiliate
+          network TCGplayer uses, which credits the purchase to us. Once you follow one, Impact and TCGplayer handle that visit under their
+          own privacy policies. We don&apos;t send them your decks, your collection or your account details.
         </p>
       </Section>
 
@@ -140,7 +144,7 @@ export default function PrivacyPage() {
         <p>We use a small number of services to run the site. Each only handles data as needed to provide its service:</p>
         <ul className="list-disc space-y-1 pl-5">
           <li>Supabase stores the database and handles sign-in.</li>
-          <li>Vercel hosts the site and keeps short-lived request logs.</li>
+          <li>Vercel hosts the site, keeps short-lived request logs and counts page views (Vercel Web Analytics, no cookies).</li>
           <li>Resend sends the site&apos;s own email, such as a reply to your feedback.</li>
           <li>Google, if you choose to sign in with it.</li>
           <li>An email provider, to send your sign-in codes.</li>
