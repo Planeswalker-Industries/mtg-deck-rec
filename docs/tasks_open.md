@@ -1,12 +1,34 @@
 # Open tasks
 
-Open work in priority order, most important first. Each ticket holds what it takes to finish it; history is in git, and closed tickets are one line each in [`tasks_closed.md`](tasks_closed.md). Ids are never reused. The next new id is T119.
+Open work in priority order, most important first. Each ticket holds what it takes to finish it; history is in git, and closed tickets are one line each in [`tasks_closed.md`](tasks_closed.md). Ids are never reused. The next new id is T120.
 
 Everything above T033 comes before the soft launch to a playgroup (owner, 2026-10-23); the rest comes after.
 
 State on **2026-10-23**: `main` at PR #164, contract v29, hosted migrations at `20261022000100` (current). Hosted `corpus.decks` 212,606, last collated and precomputed by hand 2026-10-21.
 
 ---
+
+## T119: Plan value: deck needs and content prior (ranker v3, step 1)
+
+**HIGH** · Recommendations · A card's value depends on the deck it joins
+
+Learned v2 knows nothing about what a card or commander does: new cards stay invisible (new-card recall 5.3%) and strategies the crowd hasn't built never surface. Step 1 measures, without serving anything, whether two new inputs beat v2. The first is each deck's needs, predicted from Tagger's "does" and "cares about" tags by a ridge model trained on decks with cards hidden. The second is a content prior for new cards, shrunk in two levels. If the needs model passes, the fitted model gets its storage for step 2.
+
+Sprint "Plan Value" (plan `docs/plan_files/2026-12-03-plan-value.md`, design `docs/plan_files/2026-12-04-plan-value-design.md`):
+
+- [x] Task 1: Tag-needs maths in core
+- [ ] Task 2: Snapshot v3, the needs fit and the timed dry run
+- [ ] Task 3: Needs features and arms in eval:ranker
+- [ ] Task 4: Development half: settle λ, top k and the arms
+- [ ] Task 5: Final half: the deck-conditioning test
+- [ ] Task 6: Content prior and release slices in core
+- [ ] Task 7: Release slices in eval:ranker
+- [ ] Task 8: Data-drafted fixtures and serving-cost timing
+- [ ] Task 9: Step 1b runs and the recommendation
+- [ ] Task 10: Storage for the fitted model
+- [ ] Task 11: Sprint end
+
+- [ ] Step 2 (serve v3 at weight 0, gated): own `/prep` after the results
 
 ## T113: TopDeck tournament decks in the corpus
 

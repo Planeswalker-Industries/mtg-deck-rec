@@ -91,8 +91,11 @@ export function linearScores(
   return out;
 }
 
-/** Solves A·x = b for a symmetric positive definite A (d × d, row-major) by Cholesky. */
-export function solveSymmetric(a: Float64Array, b: Float64Array, d: number): Float64Array {
+/**
+ * The Cholesky factor L of a symmetric positive definite A (d × d, row-major; only its lower triangle is read), with
+ * A = L·Lᵀ. Factor once, then solve as many right-hand sides as needed with `choleskySolve`.
+ */
+export function choleskyFactor(a: ArrayLike<number>, d: number): Float64Array {
   const l = new Float64Array(d * d);
   for (let i = 0; i < d; i++) {
     for (let j = 0; j <= i; j++) {
@@ -106,6 +109,16 @@ export function solveSymmetric(a: Float64Array, b: Float64Array, d: number): Flo
       }
     }
   }
+  return l;
+}
+
+/** Solves A·x = b for a symmetric positive definite A (d × d, row-major) by Cholesky. */
+export function solveSymmetric(a: ArrayLike<number>, b: ArrayLike<number>, d: number): Float64Array {
+  return choleskySolve(choleskyFactor(a, d), b, d);
+}
+
+/** Solves L·Lᵀ·x = b, with L from `choleskyFactor`. */
+export function choleskySolve(l: Float64Array, b: ArrayLike<number>, d: number): Float64Array {
   const y = new Float64Array(d);
   for (let i = 0; i < d; i++) {
     let sum = b[i] ?? 0;
