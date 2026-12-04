@@ -17,7 +17,7 @@ Learned v2 knows nothing about what a card or commander does: new cards stay inv
 Sprint "Plan Value" (plan `docs/plan_files/2026-12-03-plan-value.md`, design `docs/plan_files/2026-12-04-plan-value-design.md`):
 
 - [x] Task 1: Tag-needs maths in core
-- [ ] Task 2: Snapshot v3, the needs fit and the timed dry run
+- [x] Task 2: Snapshot v3, the needs fit and the timed dry run. Snapshot `hosted-2026-12-04.v3` (469,398 decks). Columns: 810 tags on 20+ legal nonland cards (568 does, 242 cares); 1,643 inputs. Dry run (`needs-dry-run-2026-12-04T16-01-14-223Z.md`): XᵀX and XᵀY over 322,289 player decks in 114 s (+0.11 GB RSS), the constrained fit in 7 s, σ on 36,324 held-out decks in 16 s; moves cost 45 µs per add and 67 µs per swap (about 18 ms for a 400-card pool); peak RSS 1.70 GB. Projected: stored model about 11 MB as jsonb, production fit about 125 MB of matrices: well inside 12 GB and 16 GB. σ̂ has a median of 0.45 cards, so the 1-card floor holds 698 of 810 tags (for Task 4).
 - [ ] Task 3: Needs features and arms in eval:ranker
 - [ ] Task 4: Development half: settle λ, top k and the arms
 - [ ] Task 5: Final half: the deck-conditioning test

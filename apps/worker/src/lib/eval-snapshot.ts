@@ -13,13 +13,23 @@ import type { Sql } from './db';
  * decklists: it never leaves MTG_DATA_DIR.
  */
 
-/** 2: every source's decks and copies, declared brackets from corpus.decks, the learned_ranker row (T116). */
-export const SNAPSHOT_VERSION = 2;
+/**
+ * 2: every source's decks and copies, declared brackets from corpus.decks, the learned_ranker row (T116).
+ * 3: the "cares" tags beside the functional ("does") ones, each tag's kind, slug and family in the hierarchy (T119).
+ */
+export const SNAPSHOT_VERSION = 3;
+
+/** What a tag is about: what a card does (`public.functional_tags`) or what it cares about (Tagger's payoff tags). */
+export type TagKind = 'does' | 'cares';
 
 export interface SnapshotContent {
-  /** Functional tag ids (uuid), by index. */
+  /** Tag ids (uuid), by index: every "does" tag first, then every "cares" tag, each by slug. */
   tagIds: string[];
-  /** card id → functional tag indices, parents through the hierarchy included. */
+  tagSlugs: string[];
+  tagKind: TagKind[];
+  /** Per tag, its ancestors and descendants among the snapshot's tags (never itself), by index. */
+  tagFamily: number[][];
+  /** card id → tag indices of both kinds, parents through the hierarchy included. */
   cardTags: Map<number, number[]>;
   /** card id → oracle text of every face, lower case. */
   text: Map<number, string>;
@@ -43,6 +53,27 @@ export interface Snapshot {
   data: Data;
   brackets: BracketData;
   content: SnapshotContent;
+}
+
+/**
+ * The "does" tags alone, as every snapshot before version 3 held them: what the learned ranker's content features
+ * (tag profiles, cosine, untagged) read, so adding the "cares" tags changes none of them.
+ */
+export function doesContent(content: SnapshotContent): SnapshotContent {
+  const does = content.tagKind.filter((k) => k === 'does').length;
+  const cardTags = new Map<number, number[]>();
+  for (const [id, tags] of content.cardTags) {
+    const kept = tags.filter((t) => t < does);
+    if (kept.length > 0) cardTags.set(id, kept);
+  }
+  return {
+    ...content,
+    tagIds: content.tagIds.slice(0, does),
+    tagSlugs: content.tagSlugs.slice(0, does),
+    tagKind: content.tagKind.slice(0, does),
+    tagFamily: content.tagFamily.slice(0, does).map((f) => f.filter((t) => t < does)),
+    cardTags,
+  };
 }
 
 /** Reads a snapshot, refusing one written by another version of the format. */

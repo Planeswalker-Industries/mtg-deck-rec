@@ -22,3 +22,4 @@ export * from './neighbours';
 export * from './learned';
 export * from './learned-adds';
 export * from './tag-needs';
+export * from './trigger-families';

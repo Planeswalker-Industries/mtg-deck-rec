@@ -8,6 +8,10 @@ import {
   ADD_POOL_SIZE,
   bootstrapMean,
   cardCategory,
+  floorSigma,
+  moveFeatures,
+  needsState,
+  TRIGGER_COLUMNS,
   curveShortfall,
   curveTargetsFor,
   deckAffinity,
@@ -46,7 +50,20 @@ import {
   type RankGroup,
 } from '@mtg/core/scoring';
 import { DATA_DIR } from '../lib/config';
-import { loadScoringRows, readSnapshot, SNAPSHOT_VERSION, type Snapshot, type SnapshotContent } from '../lib/eval-snapshot';
+import { doesContent, loadScoringRows, readSnapshot, SNAPSHOT_VERSION, type Snapshot, type SnapshotContent } from '../lib/eval-snapshot';
+import {
+  DEFAULT_NEEDS_LAMBDA_PER_ROW,
+  deckView,
+  denseFixed,
+  fitNeeds,
+  fixedInputs,
+  FULL_NEEDS,
+  MIN_TAG_CARDS,
+  needsColumns,
+  NEEDS_TOP_K_GRID,
+  SIGMA_SHARE,
+  type NeedsWorld,
+} from '../lib/tag-needs-fit';
 import { loadBracketData, type BracketData } from '../lib/bracket-data';
 import { loadCorpusConfig, type CorpusConfig } from '../lib/corpus';
 import { connect, DATABASE_URL, reserve, type Sql } from '../lib/db';
@@ -163,14 +180,122 @@ const LOGIT_OPTIONS = {
  * apart, "Time Lord" would make "time" a type that nearly every commander's text names.
  */
 const MULTI_WORD_CREATURE_TYPES = ['Time Lord'];
+/** The needs dry run's graded decks: the plan's 500, enough for a stable per-candidate time. */
+const DRY_RUN_DECKS = 500;
+/** Candidates timed per deck: about the learned arms' candidate set (today's pool plus three sources of 300). */
+const DRY_RUN_CANDIDATES = 1000;
+/** The dry run's draw of candidates per deck. */
+const DRY_RUN_SALT = 'needs-dry-run';
+/** Owner, 2026-12-04: check in before Task 3 only if the stored model would pass this size. */
+const MAX_STORED_MODEL_GB = 12;
+/** Owner, 2026-12-04: check in before Task 3 only if computing the model on production would need more RAM than this. */
+const MAX_PRODUCTION_RAM_GB = 16;
+const BYTES_PER_GB = 1024 ** 3;
+const BYTES_PER_MB = 1024 ** 2;
+const BYTES_PER_KB = 1024;
+const BYTES_PER_DOUBLE = 8;
+/** A sparse weight stored in binary: a 4-byte column index beside its 8-byte value. */
+const BYTES_PER_SPARSE_ENTRY = 12;
+/** A sparse weight in jsonb text: an index, a value printed to full precision and the separators. */
+const JSON_BYTES_PER_ENTRY = 26;
+/** A tag's uuid as jsonb text, quotes and comma included. */
+const JSON_BYTES_PER_UUID = 39;
+const MICROSECONDS_PER_MS = 1000;
 /** Features that are the same for every candidate of a deck: they rank nothing alone, so they get no "alone" row. */
 const CONSTANT_IN_DECK = new Set<string>(['commander decks (log)']);
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Snapshot
 
+/**
+ * The "cares" tags (T119, owner 2026-12-03): Tagger's payoff tags outside `public.functional_tags`, chosen here for step
+ * 1: the subtrees of these roots, slugs matching `CARES_SLUG_PATTERN`, and the ability words. The deny list applies to
+ * them as it does to the functional tags; `EXCLUDED_SLUG_PATTERN` to both. The 20-card floor is the fit's.
+ */
+const CARES_ROOT_SLUGS = ['triggered-ability'];
+/** `*-matters` (and `pp-counters-matter`), `*fall`, `*-doubler`, `*-increaser`, `synergy-*` and `typal-*`. */
+const CARES_SLUG_PATTERN = '(-matters?|fall|-doubler|-increaser)$|^(synergy|typal)-';
+/** Ability words (Comprehensive Rules 207.2c) as Tagger slugs. They have no common parent, so they're listed. */
+const ABILITY_WORD_SLUGS = [
+  'adamant',
+  'addendum',
+  'alliance',
+  'battalion',
+  'bloodrush',
+  'celebration',
+  'channel',
+  'chroma',
+  'cohort',
+  'constellation',
+  'converge',
+  'coven',
+  'delirium',
+  'descend',
+  'domain',
+  'eerie',
+  'eminence',
+  'enrage',
+  'fateful-hour',
+  'fathomless-descent',
+  'ferocious',
+  'flurry',
+  'formidable',
+  'grandeur',
+  'hellbent',
+  'heroic',
+  'imprint',
+  'inspired',
+  'kinship',
+  'landfall',
+  'lieutenant',
+  'magecraft',
+  'metalcraft',
+  'morbid',
+  'pack-tactics',
+  'paradox',
+  'parley',
+  'radiance',
+  'raid',
+  'rally',
+  'revolt',
+  'spell-mastery',
+  'strive',
+  'survival',
+  'sweep',
+  'threshold',
+  'undergrowth',
+  'valiant',
+  'void',
+];
+/** Tags that name a printing cycle or an errata, not what a card does or cares about. */
+const EXCLUDED_SLUG_PATTERN = '^(cycle-|type-errata)';
+
 async function loadContent(sql: Sql): Promise<SnapshotContent> {
-  const [tagRows, textRows] = await Promise.all([
+  const kept = await sql<{ id: string; slug: string; does: boolean }[]>`
+    with denied as (
+      select distinct tc.descendant_id as tag_id
+      from public.app_config cfg
+      cross join lateral jsonb_array_elements_text(cfg.value -> 'tagIds') r(id)
+      join public.tag_closure tc on tc.ancestor_id = r.id::uuid
+      where cfg.key = 'functional_tag_denied_roots'
+    ), roots as (
+      select tc.descendant_id as tag_id
+      from public.tag_closure tc
+      join public.tags r on r.id = tc.ancestor_id
+      where r.slug = any(${CARES_ROOT_SLUGS})
+    ), does as (select tag_id from public.functional_tags)
+    select t.id::text as id, t.slug, t.id in (select tag_id from does) as does
+    from public.tags t
+    where not t.disabled and t.deleted_at is null and t.slug !~ ${EXCLUDED_SLUG_PATTERN}
+      and (
+        t.id in (select tag_id from does)
+        or (t.id not in (select tag_id from denied)
+            and (t.id in (select tag_id from roots) or t.slug ~ ${CARES_SLUG_PATTERN} or t.slug = any(${ABILITY_WORD_SLUGS})))
+      )
+    order by (t.id in (select tag_id from does)) desc, t.slug
+  `;
+  const ids = kept.map((t) => t.id);
+  const [tagRows, closureRows, textRows] = await Promise.all([
     sql<{ card_id: number; tags: string[] }[]>`
       select x.card_id, array_agg(distinct x.tag_id::text) as tags
       from (
@@ -180,8 +305,13 @@ async function loadContent(sql: Sql): Promise<SnapshotContent> {
         union all
         select ct.card_id, ct.tag_id from public.card_tags ct
       ) x
-      join public.functional_tags f on f.tag_id = x.tag_id
+      where x.tag_id = any(${ids}::uuid[])
       group by x.card_id
+    `,
+    sql<{ ancestor: string; descendant: string }[]>`
+      select tc.ancestor_id::text as ancestor, tc.descendant_id::text as descendant
+      from public.tag_closure tc
+      where tc.ancestor_id <> tc.descendant_id and tc.ancestor_id = any(${ids}::uuid[]) and tc.descendant_id = any(${ids}::uuid[])
     `,
     sql<{ id: number; text: string; keywords: string[] }[]>`
       select c.id,
@@ -194,20 +324,26 @@ async function loadContent(sql: Sql): Promise<SnapshotContent> {
       where c.deleted_at is null
     `,
   ]);
-  const tagIndex = new Map<string, number>();
+  const tagIndex = new Map(ids.map((id, i) => [id, i]));
   const cardTags = new Map<number, number[]>();
-  for (const r of tagRows) {
+  for (const r of tagRows)
     cardTags.set(
       r.card_id,
-      r.tags.map((t) => {
-        let i = tagIndex.get(t);
-        if (i === undefined) tagIndex.set(t, (i = tagIndex.size));
-        return i;
-      }),
+      r.tags.flatMap((t) => tagIndex.get(t) ?? []).sort((a, b) => a - b),
     );
+  const family = ids.map(() => new Set<number>());
+  for (const r of closureRows) {
+    const a = tagIndex.get(r.ancestor);
+    const d = tagIndex.get(r.descendant);
+    if (a === undefined || d === undefined) continue;
+    family[a]?.add(d);
+    family[d]?.add(a);
   }
   return {
-    tagIds: [...tagIndex.keys()],
+    tagIds: ids,
+    tagSlugs: kept.map((t) => t.slug),
+    tagKind: kept.map((t) => (t.does ? 'does' : 'cares')),
+    tagFamily: family.map((f) => [...f].sort((a, b) => a - b)),
     cardTags,
     text: new Map(textRows.map((r) => [r.id, r.text])),
     keywords: new Map(textRows.map((r) => [r.id, r.keywords.map((k) => k.toLowerCase())])),
@@ -1360,6 +1496,148 @@ function splitDecks(
   };
 }
 
+/**
+ * `--needs-dry-run`: does the needs model fit the memory and time budget at full width? Builds XᵀX and XᵀY over every
+ * player deck (the fit itself only ever sees base decks; this is a timing), fits B, measures σ, then times the move
+ * features on graded decks, and projects the stored model's size and production's RAM. Reads nothing back; changes
+ * nothing.
+ */
+function needsDryRun(snapshot: Snapshot, settings: Settings, config: CorpusConfig, heldAfter: string, fitDecks: number): string {
+  const { data, brackets, content } = snapshot;
+  const e = settings.eval;
+  const memory = () => process.memoryUsage();
+  const gb = (bytes: number) => `${(bytes / BYTES_PER_GB).toFixed(2)} GB`;
+  const mb = (bytes: number) => `${(bytes / BYTES_PER_MB).toFixed(1)} MB`;
+  const s = (ms: number) => `${(ms / MS_PER_SECOND).toFixed(1)} s`;
+  const loaded = memory();
+
+  const players = acrossSources(data.decks, isPlayerSource);
+  const columns = needsColumns(content, data, FULL_NEEDS);
+  const world: NeedsWorld = { data, content, brackets, columns, hiddenCards: e.hiddenCards, seed: e.seed };
+  const t = columns.tags.length;
+  const d = columns.inputs;
+  let afterGram = loaded;
+  const fit = fitNeeds(world, players, DEFAULT_NEEDS_LAMBDA_PER_ROW, () => {
+    afterGram = memory();
+  });
+
+  // Move features on graded decks, as Task 3 will compute them: the hold-out's hiding, then each candidate's add and a
+  // swap against one visible card.
+  const { graded } = splitDecks(data, config, heldAfter, false, fitDecks, DRY_RUN_DECKS, e.seed, false);
+  const pool = [...data.cards].flatMap(([id, card]) =>
+    data.nonland.has(id) && card.legal && !card.isBasicLand ? [{ id, identity: card.colorIdentity }] : [],
+  );
+  const sigma = floorSigma(fit.sigma);
+  let stateMs = 0;
+  let addMs = 0;
+  let swapMs = 0;
+  let moves = 0;
+  let decks = 0;
+  for (const deck of graded.slice(0, DRY_RUN_DECKS)) {
+    const nonland = deck.cardIds.filter((id) => data.nonland.has(id));
+    if (nonland.length < e.hiddenCards) continue;
+    const hidden = new Set(sample(nonland, e.hiddenCards, seededRandom(seedFor(e.seed, HIDE_SALT, deck.id))));
+    const visible = deck.cardIds.filter((id) => !hidden.has(id));
+    const inDeck = new Set([...deck.cardIds, ...deck.commanderIds]);
+    const random = seededRandom(seedFor(e.seed, DRY_RUN_SALT, deck.id));
+    const candidates = sample(
+      pool.filter((c) => (c.identity & ~deck.identity) === 0 && !inDeck.has(c.id)).map((c) => c.id),
+      DRY_RUN_CANDIDATES,
+      random,
+    );
+    const visibleNonland = visible.filter((id) => data.nonland.has(id));
+    const columnsOf = (id: number) => columns.cardColumns.get(id) ?? [];
+    let started = performance.now();
+    const view = deckView(world, visible);
+    const z = denseFixed(world, fixedInputs(world, deck, visible));
+    const state = needsState(view, fit.model, z, fit.slots.byKey.get(deck.key) ?? fit.slots.overall, sigma);
+    stateMs += performance.now() - started;
+    started = performance.now();
+    for (const id of candidates) moveFeatures(state, { kind: 'add', card: columnsOf(id) });
+    addMs += performance.now() - started;
+    started = performance.now();
+    candidates.forEach((id, i) => {
+      const out = visibleNonland[i % Math.max(1, visibleNonland.length)];
+      if (out !== undefined) moveFeatures(state, { kind: 'swap', cardOut: columnsOf(out), cardIn: columnsOf(id) });
+    });
+    swapMs += performance.now() - started;
+    moves += candidates.length;
+    decks++;
+  }
+  const peakRss = process.resourceUsage().maxRSS * BYTES_PER_KB;
+
+  // Projections. Stored: B sparsified at the grid's widest k, kept per input row (the larger of row and column, so an
+  // upper bound), σ, the column list, per-commander N and trigger families, per-card rate since release.
+  const widestK = Math.max(...NEEDS_TOP_K_GRID);
+  const sparseEntries = widestK * Math.max(d, t);
+  const keys = fit.slots.byKey.size;
+  const storedBinary =
+    sparseEntries * BYTES_PER_SPARSE_ENTRY +
+    t * BYTES_PER_DOUBLE +
+    keys * (BYTES_PER_DOUBLE + TRIGGER_COLUMNS.length) +
+    pool.length * BYTES_PER_DOUBLE;
+  const storedJson = sparseEntries * JSON_BYTES_PER_ENTRY + t * (JSON_BYTES_PER_ENTRY + JSON_BYTES_PER_UUID);
+  const denseB = d * t * BYTES_PER_DOUBLE;
+  // Compute: the Gram's triangle, its full copy, the ridged copy, the Cholesky factor and the inverse (d × d each), and
+  // XᵀY and P·XᵀY (d × T each). The decks stream past; the dry run's own peak holds the whole snapshot besides.
+  const fitMatrices = (5 * d * d + 2 * d * t) * BYTES_PER_DOUBLE;
+  // Serve: B dense, cached per process; per request ŷ, x, σ and the fixed part (T each) plus a candidate's ŷ(D′).
+  const serving = denseB + 6 * t * BYTES_PER_DOUBLE;
+  const storedOver = storedJson / BYTES_PER_GB > MAX_STORED_MODEL_GB;
+  const ramOver = Math.max(fitMatrices, peakRss) / BYTES_PER_GB > MAX_PRODUCTION_RAM_GB;
+
+  const cares = columns.tags.filter((tag) => content.tagKind[tag] === 'cares').map((tag) => content.tagSlugs[tag] ?? '?');
+  return [
+    '# Needs model dry run',
+    '',
+    `Run ${new Date().toISOString()} on the ${snapshot.remote ? 'hosted' : 'local'} snapshot of ${snapshot.takenAt} (version ${snapshot.version}).`,
+    '',
+    '## Columns',
+    '',
+    `Tags on at least ${MIN_TAG_CARDS} legal nonland cards: ${t} deck columns (${columns.perKind.does} does, ${columns.perKind.cares} cares), ` +
+      `of ${content.tagIds.length} tags in the snapshot. Inputs: ${d} (${t} deck tags, ${t} commander tags, ${columns.offsets.trigger - columns.offsets.band} bracket bands, ` +
+      `${d - columns.offsets.trigger} trigger families).`,
+    '',
+    `Cares columns: ${cares.join(', ')}.`,
+    '',
+    '## Fit',
+    '',
+    `| Step | Rows | Time | Memory |`,
+    `|---|---|---|---|`,
+    `| XᵀX and XᵀY over ${players.length} player decks, less the σ share (${SIGMA_SHARE * 100}%) | ${fit.rows.fit} | ${s(fit.ms.gram)} | RSS ${gb(loaded.rss)} → ${gb(afterGram.rss)}; heap ${gb(loaded.heapUsed)} → ${gb(afterGram.heapUsed)}; arrays ${mb(afterGram.arrayBuffers - loaded.arrayBuffers)} |`,
+    `| Constrained fit, λ = ${DEFAULT_NEEDS_LAMBDA_PER_ROW} × rows = ${fit.lambda.toFixed(1)} | ${d} × ${t} | ${s(fit.ms.fit)} | |`,
+    `| σ on the held-out share | ${fit.rows.sigma} | ${s(fit.ms.sigma)} | |`,
+    '',
+    `σ̂ before the floor: median ${median([...fit.sigma]).toFixed(2)} cards, max ${Math.max(...fit.sigma).toFixed(2)}; ` +
+      `${[...fit.sigma].filter((x) => x < 1).length} of ${t} tags floored at 1 card. N: ${keys} commander keys, overall mean ${fit.slots.overall.toFixed(1)} nonland cards.`,
+    '',
+    '## Move features',
+    '',
+    `${decks} graded decks (development half, held out after ${heldAfter}), ${DRY_RUN_CANDIDATES} candidates each, ${moves} moves of each kind:`,
+    '',
+    `- deck state (needs, gaps): ${((stateMs / Math.max(1, decks)) * MICROSECONDS_PER_MS).toFixed(0)} µs per deck;`,
+    `- add: ${((addMs / Math.max(1, moves)) * MICROSECONDS_PER_MS).toFixed(1)} µs per candidate (${(addMs / Math.max(1, decks)).toFixed(1)} ms per deck);`,
+    `- swap: ${((swapMs / Math.max(1, moves)) * MICROSECONDS_PER_MS).toFixed(1)} µs per candidate (${(swapMs / Math.max(1, decks)).toFixed(1)} ms per deck).`,
+    '',
+    `Peak RSS of this run: ${gb(peakRss)}.`,
+    '',
+    '## Projections',
+    '',
+    `- Stored model: B at k = ${widestK} per input row (${sparseEntries} weights, an upper bound over row and column cuts), σ, ` +
+      `the column list, ${keys} commanders' N and trigger families, ${pool.length} cards' rate since release: ` +
+      `${mb(storedBinary)} binary, about ${mb(storedJson + keys * JSON_BYTES_PER_ENTRY + pool.length * JSON_BYTES_PER_ENTRY)} as jsonb. Dense B alone: ${mb(denseB)}.`,
+    `- Production RAM to compute it (the precompute worker's fit): ${mb(fitMatrices)} of matrices with the decks streamed; ` +
+      `${gb(peakRss)} if it held every deck as this run does.`,
+    `- Production RAM to serve it: ${mb(serving)} cached per process (dense B), and about ${(((addMs / Math.max(1, decks)) * ADD_POOL_SIZE) / DRY_RUN_CANDIDATES).toFixed(1)} ms of features for one ${ADD_POOL_SIZE}-card pool.`,
+    '',
+    `Limits (owner, 2026-12-04): stored model ${MAX_STORED_MODEL_GB} GB, production RAM ${MAX_PRODUCTION_RAM_GB} GB. ` +
+      (storedOver || ramOver
+        ? `**Over: ${[storedOver ? 'stored size' : '', ramOver ? 'production RAM' : ''].filter(Boolean).join(' and ')}. Check in with the owner before Task 3.**`
+        : 'Both within: no check-in needed.'),
+    '',
+  ].join('\n');
+}
+
 export async function evalRanker({
   snapshotOut,
   snapshotIn,
@@ -1371,7 +1649,10 @@ export async function evalRanker({
   final = false,
   bracketTest = false,
   countTopdeck = false,
+  needsDryRun: dryRun = false,
 }: {
+  /** Time and size the needs model's fit instead of running the experiment (T119, Task 2). */
+  needsDryRun?: boolean;
   nearDuplicate?: number;
   final?: boolean;
   bracketTest?: boolean;
@@ -1398,7 +1679,9 @@ export async function evalRanker({
   const clock = startClock();
   const started = Date.now();
   const snapshot = clock.time('load', () => readSnapshot(snapshotIn));
-  const { data, brackets, content } = snapshot;
+  const { data, brackets } = snapshot;
+  // The learned arms' content features read the "does" tags only, as before the snapshot held "cares" tags.
+  const content = doesContent(snapshot.content);
   // Today's arm is the hand-weighted blend (app_config.scoring without the learned row): the exported weights are
   // calibrated onto its totals, as every learned row has been, so their scale stays the one the owned boost, the buy
   // list's margin and the build's floors were set on.
@@ -1415,6 +1698,15 @@ export async function evalRanker({
     sections: new Set(),
   };
   const e = settings.eval;
+  if (dryRun) {
+    const report = needsDryRun(snapshot, settings, config, heldAfter, fitDecks);
+    const file = path.join(DATA_DIR, 'reports', `needs-dry-run-${new Date().toISOString().replace(/[:.]/g, '-')}.md`);
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, report);
+    console.log(report);
+    console.log(`eval:ranker: dry run report in ${file} (${Math.round((Date.now() - started) / MS_PER_SECOND)} s).`);
+    return;
+  }
 
   const { fit, base, graded, heldOutCount, deckCount, baseBySource } = splitDecks(
     data,
