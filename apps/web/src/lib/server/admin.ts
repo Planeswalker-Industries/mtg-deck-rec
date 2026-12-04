@@ -3,6 +3,7 @@ import { normalizeName } from "@mtg/core/parse";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type {
   ListAdminAcceptRatesInput,
+  ListAdminAuditLogInput,
   ListAdminCrawledDecksInput,
   ListAdminErrorTicketsInput,
   ListAdminFeedbackReportsInput,
@@ -15,6 +16,7 @@ import type {
 } from "@/lib/admin/schemas";
 import type {
   AdminAcceptRate,
+  AdminAuditPage,
   AdminCollectionItemPage,
   AdminCrawledDeckCard,
   AdminCrawledDeckPage,
@@ -654,4 +656,29 @@ export async function getAdminErrorTicketEvents(db: AuthedClient, ticketId: numb
 export async function setAdminErrorTicketResolved(db: AuthedClient, id: number, resolved: boolean): Promise<void> {
   const { error } = await db.rpc("admin_set_error_ticket_resolved", { p_id: id, p_resolved: resolved });
   if (error) throw asAdminError(error);
+}
+
+/** A page of the audit log, newest first, keyed by id so "More" never repeats or skips a row. */
+export async function listAdminAuditLog(db: AuthedClient, input: ListAdminAuditLogInput): Promise<AdminAuditPage> {
+  const { data, error } = await db.rpc("admin_list_audit_log", {
+    ...(input.action ? { p_action: input.action } : {}),
+    ...(input.userId ? { p_user_id: input.userId } : {}),
+    ...(input.before ? { p_before_id: input.before } : {}),
+    p_limit: input.limit,
+  });
+  if (error) throw asAdminError(error);
+  const rows = data ?? [];
+  return {
+    entries: rows.map((row) => ({
+      id: Number(row.id),
+      createdAt: row.created_at,
+      action: row.action,
+      actor: row.actor,
+      actorEmail: row.actor_email,
+      targetUser: row.target_user,
+      targetEmail: row.target_email,
+      payload: isRecord(row.payload) ? row.payload : {},
+    })),
+    nextBefore: rows.length === input.limit ? Number(rows[rows.length - 1]!.id) : null,
+  };
 }

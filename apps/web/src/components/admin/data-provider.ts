@@ -5,6 +5,7 @@ import { HttpError } from "react-admin";
 import {
   ADMIN_USER_SORTS,
   type AdminAcceptRate,
+  type AdminAuditPage,
   type AdminCollectionItemPage,
   type AdminCrawlSource,
   type AdminCrawledDeckCard,
@@ -54,6 +55,8 @@ const ERRORS = "/api/admin/errors";
 
 /** Rows per "More" on the reports, error tickets and crawled decks screens. */
 export const INBOX_PAGE = 25;
+/** Audit rows per "More": short lines, so a longer page than the inboxes'. */
+const AUDIT_PAGE = 50;
 
 /** React Admin's default page size, used when a list asks without saying. */
 const DEFAULT_PER_PAGE = 25;
@@ -303,6 +306,13 @@ const provider = {
     if (search) query.set("search", search);
     return call<AdminCrawledDeckPage>(`${CRAWLS}?${query}`);
   },
+  getAuditLog: (filter: { action: string | null; userId: string | null }, before: number | null) => {
+    const query = new URLSearchParams({ limit: String(AUDIT_PAGE) });
+    if (filter.action) query.set("action", filter.action);
+    if (filter.userId) query.set("userId", filter.userId);
+    if (before !== null) query.set("before", String(before));
+    return call<AdminAuditPage>(`/api/admin/audit-log?${query}`);
+  },
   getCrawledDeckCards: (deckId: number) => call<AdminCrawledDeckCard[]>(`${CRAWLS}/decks?deckId=${deckId}`),
   setTopdeckCounted: (counted: boolean) => call<AdminTopdeckOverview>(TOPDECK, { method: "POST", body: JSON.stringify({ counted }) }),
 };
@@ -331,6 +341,7 @@ export type AdminDataProvider = DataProvider &
     | "setErrorResolved"
     | "getCrawledDecks"
     | "getCrawledDeckCards"
+    | "getAuditLog"
   >;
 
 /**

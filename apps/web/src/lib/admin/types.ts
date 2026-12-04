@@ -445,3 +445,43 @@ export interface AdminTopdeckOverview {
     error: string | null;
   } | null;
 }
+
+/** The audit log's kinds of action, by family: the filter on the Audit log screen. A trailing dot is a whole family. */
+export const ADMIN_AUDIT_ACTIONS = [
+  "admin.view_",
+  "admin.search_user_collection",
+  "admin.grant",
+  "admin.revoke",
+  "admin.ban",
+  "admin.unban",
+  "admin.display_name",
+  "admin.delete_user",
+  "admin.tag_",
+  "admin.report_",
+  "admin.error_ticket_",
+  "admin.request_worker_run",
+  "admin.topdeck_",
+  "admin.",
+  "account.",
+  "crawl.",
+  "topdeck.",
+  "edhrec.",
+] as const;
+
+/** One row of the audit log, with the accounts it names resolved to their addresses. */
+export interface AdminAuditEntry {
+  id: number;
+  createdAt: string;
+  action: string;
+  actor: string | null;
+  actorEmail: string | null;
+  targetUser: string | null;
+  targetEmail: string | null;
+  payload: Record<string, unknown>;
+}
+
+/** A page of the log, newest first; `nextBefore` asks for the page after it, null at the end. */
+export interface AdminAuditPage {
+  entries: AdminAuditEntry[];
+  nextBefore: number | null;
+}

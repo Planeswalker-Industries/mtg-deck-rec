@@ -251,3 +251,21 @@ export interface SetTopdeckCountedInput {
 export const setTopdeckCountedInputSchema: InputSchema<SetTopdeckCountedInput> = z.object({
   counted: z.boolean({ error: "Say whether TopDeck decks are counted." }),
 });
+
+export interface ListAdminAuditLogInput {
+  action?: string;
+  userId?: string;
+  before?: number;
+  limit: number;
+}
+
+export const listAdminAuditLogInputSchema: InputSchema<ListAdminAuditLogInput> = z.object({
+  // An action or a family of them ("admin."): letters, digits, dots and underscores only.
+  action: z
+    .string()
+    .regex(/^[a-z_.]{1,64}$/, { error: "That isn't an action." })
+    .optional(),
+  userId: uuid.optional(),
+  before: z.int().min(1).optional(),
+  limit: z.int().min(1).max(ADMIN_PER_PAGE_MAX).default(50),
+});

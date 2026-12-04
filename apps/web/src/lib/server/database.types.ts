@@ -2330,6 +2330,24 @@ export type Database = {
           worker_id: string
         }[]
       }
+      admin_list_audit_log: {
+        Args: {
+          p_action?: string
+          p_before_id?: number
+          p_limit?: number
+          p_user_id?: string
+        }
+        Returns: {
+          action: string
+          actor: string
+          actor_email: string
+          created_at: string
+          id: number
+          payload: Json
+          target_email: string
+          target_user: string
+        }[]
+      }
       admin_list_crawled_decks: {
         Args: {
           p_limit?: number
