@@ -1,6 +1,6 @@
 # Admin dashboard plan
 
-Status on 2026-12-04, branch `ccr-f1d5b610-6hrqc0`. Items 1–7 are committed. Item 8 is half built and uncommitted in the working tree.
+Status on 2026-12-04, branch `ccr-f1d5b610-6hrqc0`. Items 1–8 are committed.
 
 ## Done (committed)
 
@@ -12,30 +12,7 @@ Status on 2026-12-04, branch `ccr-f1d5b610-6hrqc0`. Items 1–7 are committed. I
 6. **Rate limit and admin check run in parallel** (`beginAdminRequest`).
 7. **Email alerts and a daily digest:** `admin_alerts_*`, `dispatchAdminAlerts`, a worker call on each pass and a Vercel cron fallback.
    - **Production needs:** `WEB_APP_URL` and `REVALIDATE_SECRET` on the VPS worker, and Vercel crons switched back on.
-
-## 8. Audit log screen (in progress, uncommitted)
-
-Already written:
-- Migration `20261204000400_admin_audit_log.sql`, applied locally: three indexes and `admin_list_audit_log(p_action, p_user_id, p_before_id, p_limit)`.
-  - A trailing dot in `p_action` selects a family of actions.
-  - `p_user_id` matches the actor or `payload.user_id`.
-  - Paging is keyset on `id`.
-- Types, schema, `listAdminAuditLog`, `GET /api/admin/audit-log`, `getAuditLog` in the data provider.
-- `components/admin/audit-log.tsx` (`AuditLogView`): an action filter and a `?user=` filter, both in the URL, plus a "More" button.
-
-Still to do:
-- [ ] `<Route path="/audit-log" element={<AuditLogView />} />` in `admin-app.tsx` `CustomRoutes`.
-- [ ] A menu item under People in `admin-layout.tsx` (`ScrollText` icon).
-- [ ] An "Audit log" link on `UserShow` to `/audit-log?user=<id>`.
-- [ ] The user-filter chip shows the email only when the user is the actor; also look it up from `targetEmail`.
-- [ ] Remove the `ACTION_LABEL` entries for actions that don't exist yet (`deck_hide`, `deck_rename`, `settings`); add them back with items 9 and 13. Check every label against the actions the code actually writes.
-- [ ] SQL checks in `supabase/tests/admin-dashboard.sql`:
-  - a non-admin is refused;
-  - the family filter works;
-  - the user filter matches the actor and the target;
-  - keyset paging neither repeats nor skips a row.
-- [ ] Add `/api/admin/audit-log` to `ADMIN_API` in `e2e/admin.spec.ts`.
-- [ ] Run typecheck, lint, prettier on the new files, and the e2e admin spec; then commit.
+8. **Audit log screen** under People, filtered by kind of action (a family ends in `.` or `_`, matched by prefix) and by account (actor or target), linked from each user page.
 
 ## 9. Public deck moderation
 

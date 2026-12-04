@@ -32,8 +32,9 @@ set search_path = ''
 as $$
 declare
   v_limit integer := least(greatest(coalesce(p_limit, 50), 1), 200);
-  -- An action ending in a dot is a family ("admin.") rather than one action.
-  v_family boolean := p_action like '%.';
+  -- An action ending in a dot or an underscore is a family ("admin.", "admin.tag_") rather than one action. Matched
+  -- by prefix rather than LIKE, so the underscore in a family's name is a character and not a wildcard.
+  v_family boolean := right(p_action, 1) in ('.', '_');
 begin
   perform public.require_platform_admin();
 
@@ -44,7 +45,7 @@ begin
   left join auth.users au on au.id = l.actor
   left join auth.users t on t.id = case when l.payload->>'user_id' ~ '^[0-9a-f-]{36}$' then (l.payload->>'user_id')::uuid end
   where (p_before_id is null or l.id < p_before_id)
-    and (p_action is null or (v_family and l.action like p_action || '%') or (not v_family and l.action = p_action))
+    and (p_action is null or (v_family and starts_with(l.action, p_action)) or (not v_family and l.action = p_action))
     and (p_user_id is null or l.actor = p_user_id or (l.payload ? 'user_id' and l.payload->>'user_id' = p_user_id::text))
   order by l.id desc
   limit v_limit;

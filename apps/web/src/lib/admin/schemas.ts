@@ -3,6 +3,7 @@ import { WORKER_REQUEST_DUTY } from "@mtg/core/worker";
 import { z } from "zod";
 import {
   ADMIN_ACCEPT_RATE_DAYS,
+  ADMIN_AUDIT_PAGE,
   ADMIN_COLLECTION_PAGE,
   ADMIN_PER_PAGE_MAX,
   ADMIN_REC_MODES,
@@ -267,5 +268,5 @@ export const listAdminAuditLogInputSchema: InputSchema<ListAdminAuditLogInput> =
     .optional(),
   userId: uuid.optional(),
   before: z.int().min(1).optional(),
-  limit: z.int().min(1).max(ADMIN_PER_PAGE_MAX).default(50),
+  limit: z.int().min(1).max(ADMIN_PER_PAGE_MAX).default(ADMIN_AUDIT_PAGE),
 });

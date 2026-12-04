@@ -446,6 +446,9 @@ export interface AdminTopdeckOverview {
   } | null;
 }
 
+/** Audit rows per "More": short lines, so a longer page than the inboxes'. */
+export const ADMIN_AUDIT_PAGE = 50;
+
 /** The audit log's kinds of action, by family: the filter on the Audit log screen. A trailing dot is a whole family. */
 export const ADMIN_AUDIT_ACTIONS = [
   "admin.view_",
@@ -466,6 +469,7 @@ export const ADMIN_AUDIT_ACTIONS = [
   "crawl.",
   "topdeck.",
   "edhrec.",
+  "share_import_source_disabled",
 ] as const;
 
 /** One row of the audit log, with the accounts it names resolved to their addresses. */

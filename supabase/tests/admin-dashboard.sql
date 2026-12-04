@@ -96,6 +96,65 @@ select refused('even an admin cannot collect alerts through the API', 'select * 
 select refused('nor read the recipients', 'select * from public.admin_alerts_recipients()');
 reset role;
 
+-- === Audit log: families, accounts as actor or target, and keyset paging ===
+-- Rows of our own, distinguishable from anything the seed or earlier checks wrote by their payload marker.
+insert into public.audit_log (actor, action, payload)
+values
+  ('aaaaaaaa-0000-4000-8000-0000000000d1', 'admin.view_user_decks', '{"user_id": "bbbbbbbb-0000-4000-8000-0000000000d1", "t": "audit"}'),
+  ('aaaaaaaa-0000-4000-8000-0000000000d1', 'admin.view_deck', '{"user_id": "bbbbbbbb-0000-4000-8000-0000000000d1", "t": "audit"}'),
+  ('aaaaaaaa-0000-4000-8000-0000000000d1', 'admin.tag_disable', '{"t": "audit"}'),
+  ('aaaaaaaa-0000-4000-8000-0000000000d1', 'admin.tagx', '{"t": "audit"}'),
+  ('bbbbbbbb-0000-4000-8000-0000000000d1', 'account.delete_self', '{"t": "audit"}'),
+  (null, 'crawl.disabled', '{"t": "audit"}');
+
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"bbbbbbbb-0000-4000-8000-0000000000d1"}';
+select refused('non-admin cannot read the audit log', 'select * from public.admin_list_audit_log()');
+
+set local request.jwt.claims = '{"sub":"aaaaaaaa-0000-4000-8000-0000000000d1"}';
+select chk('a dot family matches every action in it',
+  (select count(*) = 3 from public.admin_list_audit_log(p_action => 'admin.', p_limit => 200) where payload->>'t' = 'audit'
+     and action in ('admin.view_user_decks', 'admin.view_deck', 'admin.tag_disable')));
+select chk('an underscore family matches by prefix',
+  (select array_agg(action order by action) = array['admin.view_deck', 'admin.view_user_decks']
+   from public.admin_list_audit_log(p_action => 'admin.view_', p_limit => 200) where payload->>'t' = 'audit'));
+select chk('the underscore in a family is not a wildcard',
+  (select array_agg(action) = array['admin.tag_disable']
+   from public.admin_list_audit_log(p_action => 'admin.tag_', p_limit => 200) where payload->>'t' = 'audit'));
+select chk('one action matches only itself',
+  (select bool_and(action = 'admin.view_deck') from public.admin_list_audit_log(p_action => 'admin.view_deck', p_limit => 200)));
+select chk('an account matches as the actor',
+  exists (select 1 from public.admin_list_audit_log(p_user_id => 'bbbbbbbb-0000-4000-8000-0000000000d1', p_limit => 200)
+          where action = 'account.delete_self' and payload->>'t' = 'audit'));
+select chk('an account matches as the one acted on, with its address',
+  (select count(*) = 2 and bool_and(target_email = 'dash-player@test.invalid')
+   from public.admin_list_audit_log(p_user_id => 'bbbbbbbb-0000-4000-8000-0000000000d1', p_limit => 200)
+   where action like 'admin.view%' and payload->>'t' = 'audit'));
+select chk('an account filter leaves out rows that do not name it',
+  not exists (select 1 from public.admin_list_audit_log(p_user_id => 'bbbbbbbb-0000-4000-8000-0000000000d1', p_limit => 200)
+              where action in ('admin.tag_disable', 'crawl.disabled')));
+-- Walk the whole log two rows at a time: every row once, in order, none skipped.
+create temp table audit_walk (n integer, id bigint);
+grant all on audit_walk to authenticated;
+do $$
+declare
+  v_before bigint := null;
+  v_n integer := 0;
+  v_got integer;
+begin
+  loop
+    v_n := v_n + 1;
+    insert into audit_walk select v_n, id from public.admin_list_audit_log(p_before_id => v_before, p_limit => 2);
+    get diagnostics v_got = row_count;
+    exit when v_got < 2;
+    select min(id) into v_before from audit_walk where n = v_n;
+  end loop;
+end $$;
+reset role;
+select chk('paging repeats no row', (select count(*) = count(distinct id) from audit_walk));
+select chk('paging skips no row', (select count(*) from audit_walk) = (select count(*) from public.audit_log));
+select chk('paging is newest first', (select bool_and(id < prev) from (select id, lag(id) over (order by n, id desc) as prev from audit_walk) s where prev is not null));
+
 select name, case when ok then 'PASS' else 'FAIL' end as result, detail from t order by ctid;
 select count(*) filter (where not ok) as failures, count(*) as total from t;
 

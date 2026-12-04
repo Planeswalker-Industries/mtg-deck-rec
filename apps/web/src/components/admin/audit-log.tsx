@@ -1,11 +1,11 @@
 "use client";
 
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { Title, useDataProvider } from "react-admin";
+import { Title, useDataProvider, useGetOne } from "react-admin";
 import { Link as RouterLink, useSearchParams } from "react-router-dom";
 import { ScrollText, X } from "lucide-react";
 import { cn } from "cn";
-import { ADMIN_AUDIT_ACTIONS, type AdminAuditEntry, type AdminAuditPage } from "@/lib/admin/types";
+import { ADMIN_AUDIT_ACTIONS, type AdminAuditEntry, type AdminAuditPage, type AdminUser } from "@/lib/admin/types";
 import { Button } from "@/components/ui/button";
 import { ErrorText } from "@/components/ui/error-text";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -39,13 +39,11 @@ const ACTION_LABEL: Record<string, string> = {
   "admin.request_worker_run": "Asked the worker for a run",
   "admin.topdeck_counted": "Counted TopDeck in recommendations",
   "admin.topdeck_uncounted": "Stopped counting TopDeck",
-  "admin.deck_hide": "Made a deck private",
-  "admin.deck_rename": "Renamed a deck",
-  "admin.settings": "Changed a setting",
   "account.delete_self": "Deleted their own account",
   "crawl.disabled": "A crawl source switched itself off",
   "topdeck.disabled": "TopDeck switched itself off",
   "edhrec.disabled": "EDHREC switched itself off",
+  share_import_source_disabled: "A share-link import source switched itself off",
 };
 
 /** The filter's choices: one action, or a family of them (a trailing dot). */
@@ -68,6 +66,7 @@ const FILTER_LABEL: Record<(typeof ADMIN_AUDIT_ACTIONS)[number], string> = {
   "crawl.": "Crawl sources",
   "topdeck.": "TopDeck fetch",
   "edhrec.": "EDHREC fetch",
+  share_import_source_disabled: "Share-link imports",
 };
 
 /**
@@ -87,6 +86,8 @@ export function AuditLogView() {
     getNextPageParam: (last: AdminAuditPage) => last.nextBefore,
   });
   const entries = query.data?.pages.flatMap((page) => page.entries) ?? null;
+  // The filtered account's address even when no row on the page names it; a deleted account is found in the rows.
+  const user = useGetOne<AdminUser>("users", { id: userId ?? "" }, { enabled: userId !== null, retry: false });
 
   function setFilter(key: "action" | "user", value: string | null) {
     const next = new URLSearchParams(params);
@@ -121,7 +122,7 @@ export function AuditLogView() {
         </label>
         {userId && (
           <Button type="button" variant="outline" className="h-11 gap-1.5 px-3 sm:h-9" onClick={() => setFilter("user", null)}>
-            <span className="font-mono text-xs">{entries?.find((e) => e.actor === userId)?.actorEmail ?? userId}</span>
+            <span className="font-mono text-xs">{user.data?.email ?? emailOf(entries, userId) ?? userId}</span>
             <X aria-hidden className="size-4" />
             <span className="sr-only">Show every account</span>
           </Button>
@@ -165,6 +166,15 @@ export function AuditLogView() {
       </div>
     </div>
   );
+}
+
+/** The filtered account's address, from any row that names it, as the actor or as the one acted on. */
+function emailOf(entries: AdminAuditEntry[] | null, userId: string): string | null {
+  for (const e of entries ?? []) {
+    if (e.actor === userId && e.actorEmail) return e.actorEmail;
+    if (e.targetUser === userId && e.targetEmail) return e.targetEmail;
+  }
+  return null;
 }
 
 /** Payload facts worth a glance; ids already shown as accounts are left out. */

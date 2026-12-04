@@ -3,8 +3,10 @@
 import {
   BooleanInput,
   Datagrid,
+  Button,
   DateField,
   Edit,
+  EditButton,
   EmailField,
   FunctionField,
   List,
@@ -18,6 +20,8 @@ import {
   TopToolbar,
   useRecordContext,
 } from "react-admin";
+import { Link as RouterLink } from "react-router-dom";
+import { ScrollText } from "lucide-react";
 import { MAX_ADMIN_NOTE_CHARS, MAX_DISPLAY_NAME_CHARS, type AdminUser } from "@/lib/admin/types";
 import { Pill, Pills } from "./pill";
 import { UserCollection } from "./user-collection";
@@ -107,8 +111,23 @@ export const PlatformAdminList = () => (
  * follow the URL, so React Admin mounts only the one shown: an admin who never opens Decks or Collection causes no
  * read of either.
  */
+/** Edit, and the audit log filtered to this account: what it did and what was done to it or looked at. */
+const UserShowActions = () => {
+  const record = useRecordContext<AdminUser>();
+  return (
+    <TopToolbar>
+      {record && (
+        <Button component={RouterLink} to={`/audit-log?user=${record.id}`} label="Audit log">
+          <ScrollText aria-hidden />
+        </Button>
+      )}
+      <EditButton />
+    </TopToolbar>
+  );
+};
+
 export const UserShow = () => (
-  <Show title={<UserTitle />}>
+  <Show title={<UserTitle />} actions={<UserShowActions />}>
     <TabbedShowLayout>
       <TabbedShowLayout.Tab label="Account">
         <EmailField source="email" label="Email" />
