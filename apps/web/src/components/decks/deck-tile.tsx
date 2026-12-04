@@ -4,7 +4,19 @@ import { useRef } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import type { Route } from "next";
-import { BookOpen, CircleAlert, Copy, Ellipsis, Lock, SquarePen, Trash2, TriangleAlert, WandSparkles, type LucideIcon } from "lucide-react";
+import {
+  BookOpen,
+  CircleAlert,
+  Copy,
+  Ellipsis,
+  Hammer,
+  Lock,
+  SquarePen,
+  Trash2,
+  TriangleAlert,
+  WandSparkles,
+  type LucideIcon,
+} from "lucide-react";
 import { COMMANDER_DECK_SIZE } from "@mtg/core/commander";
 import type { SavedDeckSummary } from "@mtg/core/contract";
 import { cn } from "cn";
@@ -82,9 +94,11 @@ const MENU_ITEM_FOCUS = "focus-visible:outline-2 focus-visible:outline-offset-2 
 /**
  * Depth for the stack photo, which is otherwise a flat cut-out on the paper: a soft contact shadow under it and a wider
  * one further out. The selected tile's is deeper, as if lifted. Shadow colour is the onyx of the wood bar.
+ * Both layers in one class, comma-separated (Tailwind emits a drop-shadow() per layer): two drop-shadow classes are
+ * one utility, so `cn` would keep only the last.
  */
-const STACK_SHADOW = "drop-shadow-[0_3px_3px_rgb(19_17_17/0.35)] drop-shadow-[0_14px_14px_rgb(19_17_17/0.3)]";
-const STACK_SHADOW_LIFTED = "drop-shadow-[0_5px_5px_rgb(19_17_17/0.35)] drop-shadow-[0_24px_22px_rgb(19_17_17/0.35)]";
+const STACK_SHADOW = "drop-shadow-[0_3px_3px_rgb(19_17_17/0.35),0_14px_14px_rgb(19_17_17/0.3)]";
+const STACK_SHADOW_LIFTED = "drop-shadow-[0_5px_5px_rgb(19_17_17/0.35),0_24px_22px_rgb(19_17_17/0.35)]";
 /** A deck that isn't at 100 cards sits in shadow, so its alert icon is what the eye lands on. */
 const OFF_COUNT_DIM = "brightness-40";
 /** The commander leaning on the stack casts its own shadow back onto it, to the left and down. */
@@ -161,6 +175,7 @@ export function DeckTile({
     },
     { key: "open", label: "Open", aria: `Open ${deck.name}`, icon: BookOpen, href },
     { key: "edit", label: "Edit", aria: `Edit ${deck.name}`, icon: SquarePen, href: `${href}/edit` as Route },
+    { key: "assemble", label: "Assemble", aria: `Assemble ${deck.name}`, icon: Hammer, href: `${href}/assemble` as Route },
     { key: "copy", label: "Copy", aria: `Copy ${deck.name}`, icon: Copy, onClick: onDuplicate },
     { key: "delete", label: "Delete", aria: `Delete ${deck.name}`, icon: Trash2, onClick: onDelete, destructive: true },
   ];

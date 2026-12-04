@@ -239,7 +239,7 @@ test("reopens a saved deck in the tool, and edits go back to it", async ({ page,
   await page.waitForURL(/\/decks\/[^/]+\/[A-Za-z0-9]{8,32}$/);
   // Scoped to the deck page itself: a client navigation keeps the tool it came from in the DOM for a moment.
   const deckPage = page.getByRole("article");
-  await expect(deckPage.getByText("99 cards", { exact: true })).toBeVisible({ timeout: 30_000 });
+  await expect(deckPage.getByRole("button", { name: "99/100 cards", exact: true })).toBeVisible({ timeout: 30_000 });
   await expect(deckPage.getByText("Sol Ring")).toHaveCount(0);
 });
 
