@@ -1,15 +1,15 @@
 import type { Result } from "@mtg/core/contract";
 import { parseInput } from "@mtg/core/schemas";
 import { listAdminCrawledDecksInputSchema } from "@/lib/admin/schemas";
-import type { AdminCrawledDeckPage, AdminCrawlSource } from "@/lib/admin/types";
-import { listAdminCrawledDecks, listAdminCrawlSources } from "@/lib/server/admin";
+import type { AdminCrawledDeckPage } from "@/lib/admin/types";
+import { listAdminCrawledDecks } from "@/lib/server/admin";
 import { adminErrorResponse, beginAdminRequest } from "@/lib/server/admin-route";
 
 /**
  * GET /api/admin/crawls?source=archidekt&search=liesa&offset=0&limit=25
  *
- * The state of each crawl source and a page of the decks it has written. Both in one answer because the page shows
- * both at once, and two requests would draw the header after the list.
+ * A page of the decks the crawlers have written. The sources' state is its own read (/api/admin/crawls/sources), made
+ * once per visit: a search or "More decks" asks for decks alone.
  *
  * `no-store`, like the rest of the admin surface: these are third-party decklists behind a platform-admin check, and
  * nothing about them belongs in a shared cache.
@@ -32,13 +32,8 @@ export async function GET(request: Request): Promise<Response> {
   if (!input.ok) return adminErrorResponse(input.error);
 
   try {
-    const [sources, page] = await Promise.all([
-      listAdminCrawlSources(session.db),
-      listAdminCrawledDecks(session.db, input.data),
-    ]);
-    return Response.json({ ok: true, data: { sources, page } } satisfies Result<{ sources: AdminCrawlSource[]; page: AdminCrawledDeckPage }>, {
-      headers: { "Cache-Control": "no-store" },
-    });
+    const page = await listAdminCrawledDecks(session.db, input.data);
+    return Response.json({ ok: true, data: page } satisfies Result<AdminCrawledDeckPage>, { headers: { "Cache-Control": "no-store" } });
   } catch (err) {
     return adminErrorResponse(err);
   }

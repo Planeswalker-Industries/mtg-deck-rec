@@ -274,7 +274,6 @@ const provider = {
   // The admin home's reads: counts and status, no player's data, so no audit row and free to refresh.
   getSiteStats: () => call<AdminSiteStats>(HOME),
   getOpenCounts: () => call<{ reports: number; errors: number }>("/api/admin/open-counts"),
-  // The crawl page's endpoint answers with a page of decks beside the sources; one deck is the least it will send.
   getCrawlSources: async () => (await call<{ sources: AdminCrawlSource[] }>(`${CRAWLS}/sources`)).sources,
   getWorkerSchedule: () => call<AdminWorkerSchedule>(WORKER),
   getLatestSyncRuns: () => call<AdminSyncRun[]>(`${SYNC_RUNS}/latest`),
@@ -298,11 +297,11 @@ const provider = {
   getErrorEvents: (id: number) => call<AdminErrorEvent[]>(`${ERRORS}/${id}`),
   setErrorResolved: (id: number, resolved: boolean) =>
     call<null>(`${ERRORS}/${id}`, { method: "PATCH", body: JSON.stringify({ resolved }) }),
-  getCrawledDecks: async (source: string | null, search: string, offset: number) => {
+  getCrawledDecks: (source: string | null, search: string, offset: number) => {
     const query = new URLSearchParams({ offset: String(offset), limit: String(INBOX_PAGE) });
     if (source) query.set("source", source);
     if (search) query.set("search", search);
-    return (await call<{ page: AdminCrawledDeckPage }>(`${CRAWLS}?${query}`)).page;
+    return call<AdminCrawledDeckPage>(`${CRAWLS}?${query}`);
   },
   getCrawledDeckCards: (deckId: number) => call<AdminCrawledDeckCard[]>(`${CRAWLS}/decks?deckId=${deckId}`),
   setTopdeckCounted: (counted: boolean) => call<AdminTopdeckOverview>(TOPDECK, { method: "POST", body: JSON.stringify({ counted }) }),
