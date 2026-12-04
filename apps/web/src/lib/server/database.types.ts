@@ -2293,6 +2293,24 @@ export type Database = {
         }
         Returns: undefined
       }
+      admin_latest_sync_runs: {
+        Args: never
+        Returns: {
+          error: string
+          finished_at: string
+          heartbeat_at: string
+          id: number
+          job: string
+          metrics: Json
+          rows_changed: number
+          rows_read: number
+          source_updated_at: string
+          source_uri: string
+          started_at: string
+          status: string
+          worker_id: string
+        }[]
+      }
       admin_list_crawled_decks: {
         Args: {
           p_limit?: number

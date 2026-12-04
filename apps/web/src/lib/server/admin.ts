@@ -311,12 +311,21 @@ export async function listAdminSyncRuns(db: AuthedClient, input: ListAdminSyncRu
   return { runs: rows.map(toAdminSyncRun), total: rows[0] ? Number(rows[0].total_count) : 0 };
 }
 
+/** The newest run of every job that has run, one round trip (`admin_latest_sync_runs`). */
+export async function listAdminLatestSyncRuns(db: AuthedClient): Promise<AdminSyncRun[]> {
+  const { data, error } = await db.rpc("admin_latest_sync_runs");
+  if (error) throw asAdminError(error);
+  return (data ?? []).map(toAdminSyncRun);
+}
+
 export async function getAdminSyncRun(db: AuthedClient, id: number): Promise<AdminSyncRun | null> {
   const { runs } = await listAdminSyncRuns(db, { runId: id, ascending: false, offset: 0, limit: 1 });
   return runs[0] ?? null;
 }
 
-function toAdminSyncRun(row: Database["public"]["Functions"]["admin_list_sync_runs"]["Returns"][number]): AdminSyncRun {
+type SyncRunRow = Omit<Database["public"]["Functions"]["admin_list_sync_runs"]["Returns"][number], "total_count">;
+
+function toAdminSyncRun(row: SyncRunRow): AdminSyncRun {
   return {
     id: Number(row.id),
     job: row.job as AdminSyncJob,

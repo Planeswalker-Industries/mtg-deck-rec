@@ -265,6 +265,7 @@ const provider = {
   // The crawl page's endpoint answers with a page of decks beside the sources; one deck is the least it will send.
   getCrawlSources: async () => (await call<{ sources: AdminCrawlSource[] }>(`${CRAWLS}/sources`)).sources,
   getWorkerSchedule: () => call<AdminWorkerSchedule>(WORKER),
+  getLatestSyncRuns: () => call<AdminSyncRun[]>(`${SYNC_RUNS}/latest`),
   requestWorkerRun: (duty: string) =>
     call<{ duty: string; requestedAt: string }>(`${WORKER}/run`, { method: "POST", body: JSON.stringify({ duty }) }),
   getTopdeckOverview: () => call<AdminTopdeckOverview>(TOPDECK),
@@ -282,6 +283,7 @@ export type AdminDataProvider = DataProvider &
     | "getSiteStats"
     | "getCrawlSources"
     | "getWorkerSchedule"
+    | "getLatestSyncRuns"
     | "requestWorkerRun"
     | "getTopdeckOverview"
     | "setTopdeckCounted"

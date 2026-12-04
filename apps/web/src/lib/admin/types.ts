@@ -232,6 +232,18 @@ export const ADMIN_SYNC_JOBS = [
   "topdeck_entries",
 ] as const;
 
+/**
+ * Jobs nothing runs any more: kept in the history filter, left out of the "latest run of each job" lines so a
+ * years-old run doesn't read as current. The crawl reports in its own table, precons and votes were never scheduled,
+ * and EDHREC moved to edhrec_pages.
+ */
+export const ADMIN_RETIRED_SYNC_JOBS: ReadonlySet<AdminSyncJob> = new Set([
+  "archidekt_crawl",
+  "precon_import",
+  "vote_aggregate",
+  "edhrec_stats",
+]);
+
 export const ADMIN_SYNC_STATUSES = ["running", "succeeded", "skipped_unchanged", "failed", "failed_sanity", "abandoned"] as const;
 
 export type AdminSyncJob = (typeof ADMIN_SYNC_JOBS)[number];
