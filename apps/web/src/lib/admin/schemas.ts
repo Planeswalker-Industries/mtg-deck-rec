@@ -415,3 +415,19 @@ export const revalidateAdminPathInputSchema: InputSchema<RevalidateAdminPathInpu
         .regex(/^\/(?!\/)[^\s]*$/, "A path starts with a single / and has no spaces, like /commanders/atraxa."),
     ),
 });
+
+/** The longest an email address can be (RFC 5321's path limit), so a confirmation never needs more. */
+const MAX_EMAIL_CHARS = 320;
+
+export interface DeleteAdminUserInput {
+  /** The account's email as the admin typed it, or its id when it has none. */
+  confirm: string;
+}
+
+export const deleteAdminUserInputSchema: InputSchema<DeleteAdminUserInput> = z.object({
+  confirm: z
+    .string({ error: "Type the account's email to confirm." })
+    .trim()
+    .min(1, "Type the account's email to confirm.")
+    .max(MAX_EMAIL_CHARS, "That is longer than any email address."),
+});

@@ -1,6 +1,6 @@
 # Admin dashboard plan
 
-Status on 2026-12-04, branch `ccr-f1d5b610-6hrqc0`. Items 1–14 are committed.
+Status on 2026-12-04, branch `ccr-f1d5b610-6hrqc0`. Items 1–15 are committed.
 
 ## Done (committed)
 
@@ -37,12 +37,12 @@ Status on 2026-12-04, branch `ccr-f1d5b610-6hrqc0`. Items 1–14 are committed.
     - Users has a Banned only switch (`admin_list_users(p_banned_only)`, sent only when on).
     - Each report has "Errors around this report" (`admin_report_error_tickets`): tickets with an event on its page or from its sender, from an hour before to five minutes after. Each links to Error tickets filtered by its area; that list now takes `?area=`, `open=all` and `muted=all`.
     - "Refresh this page's cache" on each report, and a path form on Health (`POST /api/admin/revalidate`, `revalidatePath`).
-
-## 15. Safer account delete
-
-- [ ] Move Delete away from Save, into its own danger section at the bottom of the user page.
-- [ ] Ask the admin to type the account's email to confirm.
-- [ ] Never test account deletion.
+15. **Safer account delete:**
+    - The Edit page's toolbar is Save alone. Deleting lives in a "Delete this account" section under the form.
+    - Its dialog wakes only once the account's email (its id when it has none) is typed out.
+    - `DELETE /api/admin/users/:id` checks that `confirm` against the stored account before it deletes.
+    - React Admin's own delete is refused.
+    - Checked without deleting: the check script aborted every DELETE and never pressed the button.
 
 ## 16. Crawl source filters from data
 

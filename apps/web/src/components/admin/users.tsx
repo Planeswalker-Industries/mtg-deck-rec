@@ -11,12 +11,14 @@ import {
   FunctionField,
   List,
   NumberField,
+  SaveButton,
   SearchInput,
   Show,
   SimpleForm,
   TabbedShowLayout,
   TextField,
   TextInput,
+  Toolbar,
   TopToolbar,
   useRecordContext,
 } from "react-admin";
@@ -25,6 +27,7 @@ import { ScrollText } from "lucide-react";
 import { MAX_ADMIN_NOTE_CHARS, MAX_DISPLAY_NAME_CHARS, type AdminUser } from "@/lib/admin/types";
 import { Pill, Pills } from "./pill";
 import { UserCollection } from "./user-collection";
+import { UserDangerZone } from "./user-delete";
 import { UserDecks } from "./user-decks";
 
 /**
@@ -155,9 +158,16 @@ export const UserShow = () => (
   </Show>
 );
 
+/** Save alone: Delete lives in the danger section under the form, not one slip away from Save. */
+const SaveOnlyToolbar = () => (
+  <Toolbar>
+    <SaveButton />
+  </Toolbar>
+);
+
 export const UserEdit = () => (
   <Edit title={<UserTitle />} mutationMode="pessimistic" redirect="show">
-    <SimpleForm sx={{ gap: 1.5, maxWidth: "48rem" }}>
+    <SimpleForm sx={{ gap: 1.5, maxWidth: "48rem" }} toolbar={<SaveOnlyToolbar />}>
       <TextInput
         source="displayName"
         label="Display name"
@@ -183,5 +193,6 @@ export const UserEdit = () => (
         helperText="Blocks sign-in and is reversible. Their decks and collection stay. Remove platform admin access first."
       />
     </SimpleForm>
+    <UserDangerZone />
   </Edit>
 );

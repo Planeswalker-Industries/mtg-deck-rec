@@ -170,7 +170,9 @@ const users: ResourceApi = {
       method: "PATCH",
       body: JSON.stringify(changedUserFields(data as Partial<AdminUser>, previous as Partial<AdminUser> | undefined)),
     }),
-  remove: (id) => call<AdminUser>(recordUrl(USERS, id), { method: "DELETE" }),
+  // Never through React Admin's own Delete: an account is deleted only from its page's danger section, which asks for
+  // its email (deleteUser below).
+  remove: refuse("Delete an account from the danger section at the bottom of its Edit page."),
 };
 
 const tags: ResourceApi = {
@@ -306,6 +308,9 @@ const provider = {
     call<null>(`${REPORTS}/${id}`, { method: "PATCH", body: JSON.stringify({ resolved }) }),
   replyToReport: (id: number, message: string, resolve: boolean) =>
     call<AdminFeedbackReply>(`${REPORTS}/${id}/replies`, { method: "POST", body: JSON.stringify({ message, resolve }) }),
+  /** Deletes an account for good; `confirm` is its email as the admin typed it (its id when it has none). */
+  deleteUser: (id: string, confirm: string) =>
+    call<AdminUser>(recordUrl(USERS, id), { method: "DELETE", body: JSON.stringify({ confirm }) }),
   getReportErrors: (id: number) => call<AdminReportErrorTicket[]>(`${REPORTS}/${id}/errors`),
   revalidatePage: (path: string) => call<{ path: string }>(REVALIDATE, { method: "POST", body: JSON.stringify({ path }) }),
   getErrorTickets: (filter: AdminErrorFilter, offset: number) => {
@@ -394,6 +399,7 @@ export type AdminDataProvider = DataProvider &
     | "setReportResolved"
     | "replyToReport"
     | "getReportErrors"
+    | "deleteUser"
     | "revalidatePage"
     | "getErrorTickets"
     | "getErrorEvents"
