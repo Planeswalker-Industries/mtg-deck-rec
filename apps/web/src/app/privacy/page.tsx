@@ -33,7 +33,8 @@ export default function PrivacyPage() {
           <li>You can use the deck tool without an account. Nothing you paste is stored on our servers unless you save it.</li>
           <li>What you submit — decks, collections, votes — is used to run the site and improve its recommendations.</li>
           <li>
-            We never sell your data, and never use it for anything else. No ads, and the only analytics are cookieless page-view counts.
+            We never sell your data, and never use it for anything else. No ads. The only analytics are cookieless page-view counts, and
+            they exist so the person who built this can watch people use it and get excited.
           </li>
           <li>Links to TCGplayer are affiliate links. They help pay for the servers and never change which cards we suggest.</li>
           <li>You can delete your account at any time from your account page.</li>
@@ -106,12 +107,23 @@ export default function PrivacyPage() {
           it. Clear it with your browser&apos;s site data settings, or the Clear button in the deck tool.
         </p>
         <p>
-          The only cookies we set keep you signed in. We use no advertising or analytics cookies. Vercel Web Analytics, served from our own
-          domain, counts page views without cookies: it records the page, the referring site, your browser, operating system, device type
-          and country, and tells visits apart by a hash of the request that resets every day, so it can&apos;t follow you across days or
-          sites. No other third-party script runs on our pages. Our TCGplayer links pass through the tracking link of Impact, the affiliate
-          network TCGplayer uses, which credits the purchase to us. Once you follow one, Impact and TCGplayer handle that visit under their
-          own privacy policies. We don&apos;t send them your decks, your collection or your account details.
+          The only cookies we set keep you signed in. We use no advertising or analytics cookies, and apart from the analytics below no
+          third-party script runs on our pages. Our TCGplayer links pass through the tracking link of Impact, the affiliate network
+          TCGplayer uses, which credits the purchase to us. Once you follow one, Impact and TCGplayer handle that visit under their own
+          privacy policies. We don&apos;t send them your decks, your collection or your account details.
+        </p>
+      </Section>
+
+      <Section title="Analytics, and why">
+        <p>
+          We count page views with Vercel Web Analytics, served from our own domain and without cookies. It records the page, the referring
+          site, your browser, operating system, device type and country, and tells visits apart by a hash of the request that resets every
+          day, so it can&apos;t follow you across days or sites.
+        </p>
+        <p>
+          Honestly, it&apos;s there for one reason: Spell Chasm is a hobby project, and its maker likes opening the dashboard and getting
+          excited that people are using it. The numbers don&apos;t feed recommendations, aren&apos;t shared with anyone and aren&apos;t used
+          for anything else.
         </p>
       </Section>
 
