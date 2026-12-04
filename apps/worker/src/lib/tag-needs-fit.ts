@@ -2,11 +2,13 @@ import { bandOf, BRACKET_BANDS } from '@mtg/core/commander';
 import {
   fitTagNeeds,
   GramAccumulator,
+  needsState,
   sample,
   seededRandom,
   stableUnit,
   TRIGGER_COLUMNS,
   triggerColumns,
+  type NeedsState,
   type SparseRow,
   type TagNeedsModel,
 } from '@mtg/core/scoring';
@@ -43,9 +45,23 @@ export interface NeedsOptions {
   kinds: readonly TagKind[];
   /** Whether the commander's trigger families are inputs (an ablation arm leaves them out). */
   triggers: boolean;
+  /**
+   * Whether each output is kept from its own tag, its ancestors and its descendants (the design's hierarchy block). The
+   * ablation that lifts it lets a tag's need read the deck's own count of it; scoring still removes self-feedback.
+   */
+  constrained: boolean;
 }
 
-export const FULL_NEEDS: NeedsOptions = { kinds: ['does', 'cares'], triggers: true };
+export const FULL_NEEDS: NeedsOptions = { kinds: ['does', 'cares'], triggers: true, constrained: true };
+
+/** The fits a graded run makes from the base: the model, and the two ablations that each need their own B. */
+export const NEEDS_FITS = {
+  full: FULL_NEEDS,
+  noTriggers: { kinds: ['does', 'cares'], triggers: false, constrained: true },
+  does: { kinds: ['does'], triggers: true, constrained: true },
+  unconstrained: { kinds: ['does', 'cares'], triggers: true, constrained: false },
+} as const satisfies Record<string, NeedsOptions>;
+export type NeedsFitName = keyof typeof NEEDS_FITS;
 
 /**
  * The model's columns. Deck-tag columns come first among the inputs and are the outputs, in the same order; then the
@@ -109,7 +125,7 @@ export function needsColumns(content: SnapshotContent, data: Data, options: Need
     inputs: offsets.trigger + (options.triggers ? TRIGGER_COLUMNS.length : 0),
     offsets,
     cardColumns,
-    family: (j) => families[j] ?? [j],
+    family: (j) => (options.constrained ? (families[j] ?? [j]) : []),
   };
 }
 
@@ -223,6 +239,46 @@ export function needsSlots(world: NeedsWorld, decks: readonly EvalDeck[]): { byK
     byKey: new Map([...sums].map(([k, s]) => [k, s.cards / s.decks])),
     overall: decks.length > 0 ? cards / decks.length : 0,
   };
+}
+
+/** A deck's needs state under one fit: its visible cards' tag counts against ŷ, N from its commander's base decks. */
+export function deckNeedsState(world: NeedsWorld, fit: NeedsFit, deck: EvalDeck, visible: readonly number[]): NeedsState {
+  return needsState(
+    deckView(world, visible),
+    fit.model,
+    denseFixed(world, fixedInputs(world, deck, visible)),
+    fit.slots.byKey.get(deck.key) ?? fit.slots.overall,
+    fit.sigma,
+  );
+}
+
+/** The pooled tag shares of some decks (per deck column, cards carrying it over nonland slots): a commander's mean profile. */
+export function meanProfile(world: NeedsWorld, decks: readonly EvalDeck[]): Float64Array {
+  const counts = new Float64Array(world.columns.tags.length);
+  let slots = 0;
+  for (const deck of decks) {
+    const view = deckView(world, deck.cardIds);
+    slots += view.cards;
+    for (let c = 0; c < counts.length; c++) counts[c] = (counts[c] ?? 0) + (view.counts[c] ?? 0);
+  }
+  if (slots > 0) for (let c = 0; c < counts.length; c++) counts[c] = (counts[c] ?? 0) / slots;
+  return counts;
+}
+
+/** How far a deck's tag shares sit from a profile: 1 − cosine similarity (0 the same shape, 1 nothing shared). */
+export function profileDistance(view: NeedsDeckView, profile: ArrayLike<number>): number {
+  if (view.cards === 0) return 1;
+  let dot = 0;
+  let a = 0;
+  let b = 0;
+  for (let c = 0; c < view.counts.length; c++) {
+    const x = (view.counts[c] ?? 0) / view.cards;
+    const y = profile[c] ?? 0;
+    dot += x * y;
+    a += x * x;
+    b += y * y;
+  }
+  return a > 0 && b > 0 ? 1 - dot / Math.sqrt(a * b) : 1;
 }
 
 export interface NeedsFit {

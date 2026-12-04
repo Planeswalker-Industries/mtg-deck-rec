@@ -52,15 +52,17 @@ Commands:
                             replaces it.
                             Exits 1 when the gate fails. Report in MTG_DATA_DIR/reports; reads only
   eval:ranker --snapshot file | --from file [--held-after YYYY-MM] [--fit-decks N] [--eval-decks N] [--guard J]
-              [--dump dir] [--final] [--bracket-test] [--count-topdeck] [--needs-dry-run]
+              [--dump dir] [--final] [--bracket-test] [--count-topdeck] [--needs-dry-run] [--needs-lambda L]
                             The learned-ranker experiment: --snapshot reads the database once into a file; --from
                             grades every signal alone and conditional logits fitted on older decks against today's
                             ranking, on decks updated after --held-after (half of them; --final grades the other
                             half, once). --bracket-test grades decks with an author's bracket at brackets 2, 3
                             and 4. --count-topdeck counts TopDeck's decks in the rates (the fit set and graded
-                            decks stay player decks). --needs-dry-run times the needs model instead (T119): its
-                            fit over every player deck, the move features on 500 graded decks, and the stored size
-                            and production RAM it projects. The snapshot must be under MTG_DATA_DIR. Report in
+                            decks stay player decks). Every run also grades T119's deck-conditioning test: the
+                            needs model (B, σ and N fitted on the base, ridge --needs-lambda per row) against v2 +
+                            deck tag profile + tag count, with its ablations, echo guard and partial decks.
+                            --needs-dry-run times the needs model instead: its fit over every player deck, the move
+                            features on 500 graded decks, and the stored size and production RAM it projects. The snapshot must be under MTG_DATA_DIR. Report in
                             MTG_DATA_DIR/reports
   serve [--once]            The VPS worker: deck lookups, then the daily crawl, collation, stats rebuilds and EDHREC
                             fetches as app_config.worker schedules them (--once: one pass, no EDHREC fetch)`;
@@ -153,8 +155,10 @@ async function main(): Promise<void> {
       const evalDecks = number('--eval-decks');
       const dumpDir = flagValue(args, '--dump');
       const nearDuplicate = number('--guard');
+      const needsLambda = number('--needs-lambda');
       await evalRanker({
         ...(nearDuplicate ? { nearDuplicate } : {}),
+        ...(needsLambda ? { needsLambda } : {}),
         final: args.includes('--final'),
         bracketTest: args.includes('--bracket-test'),
         countTopdeck: args.includes('--count-topdeck'),
