@@ -3,25 +3,33 @@
 import {
   BooleanInput,
   Datagrid,
+  Button,
   DateField,
   Edit,
+  EditButton,
   EmailField,
   FunctionField,
   List,
   NumberField,
+  SaveButton,
   SearchInput,
   Show,
   SimpleForm,
   TabbedShowLayout,
   TextField,
   TextInput,
+  Toolbar,
   TopToolbar,
   useRecordContext,
 } from "react-admin";
+import { Link as RouterLink } from "react-router-dom";
+import { ScrollText } from "lucide-react";
 import { MAX_ADMIN_NOTE_CHARS, MAX_DISPLAY_NAME_CHARS, type AdminUser } from "@/lib/admin/types";
 import { Pill, Pills } from "./pill";
 import { UserCollection } from "./user-collection";
+import { UserDangerZone } from "./user-delete";
 import { UserDecks } from "./user-decks";
+import { tabular } from "./format";
 
 /**
  * User management. The list is the whole account table; the editor exposes exactly the three things an admin can
@@ -30,6 +38,8 @@ import { UserDecks } from "./user-decks";
  */
 
 const userFilters = [<SearchInput key="q" source="q" alwaysOn placeholder="Email, name or id" />];
+/** The full list's filters: the search, and only accounts whose ban is still in force. */
+const userListFilters = [...userFilters, <BooleanInput key="bannedOnly" source="bannedOnly" label="Banned only" alwaysOn />];
 
 const UserTitle = () => {
   const record = useRecordContext<AdminUser>();
@@ -61,11 +71,8 @@ const StatusPills = () => {
   );
 };
 
-/** Counts line up when their figures are the same width, so a column of them can be read down rather than across. */
-const tabular = { sx: { fontVariantNumeric: "tabular-nums" } } as const;
-
 export const UserList = () => (
-  <List filters={userFilters} sort={{ field: "createdAt", order: "DESC" }} perPage={25} actions={<TopToolbar />} empty={false}>
+  <List filters={userListFilters} sort={{ field: "createdAt", order: "DESC" }} perPage={25} actions={<TopToolbar />} empty={false}>
     <Datagrid rowClick="show" bulkActionButtons={false}>
       {/* Plain text, not an EmailField: the whole row opens the record, and a mailto link inside it is a second
           target competing for the same click. The address is a mail link on the Show screen, where it is a choice. */}
@@ -107,8 +114,23 @@ export const PlatformAdminList = () => (
  * follow the URL, so React Admin mounts only the one shown: an admin who never opens Decks or Collection causes no
  * read of either.
  */
+/** Edit, and the audit log filtered to this account: what it did and what was done to it or looked at. */
+const UserShowActions = () => {
+  const record = useRecordContext<AdminUser>();
+  return (
+    <TopToolbar>
+      {record && (
+        <Button component={RouterLink} to={`/audit-log?user=${record.id}`} label="Audit log">
+          <ScrollText aria-hidden />
+        </Button>
+      )}
+      <EditButton />
+    </TopToolbar>
+  );
+};
+
 export const UserShow = () => (
-  <Show title={<UserTitle />}>
+  <Show title={<UserTitle />} actions={<UserShowActions />}>
     <TabbedShowLayout>
       <TabbedShowLayout.Tab label="Account">
         <EmailField source="email" label="Email" />
@@ -134,9 +156,16 @@ export const UserShow = () => (
   </Show>
 );
 
+/** Save alone: Delete lives in the danger section under the form, not one slip away from Save. */
+const SaveOnlyToolbar = () => (
+  <Toolbar>
+    <SaveButton />
+  </Toolbar>
+);
+
 export const UserEdit = () => (
   <Edit title={<UserTitle />} mutationMode="pessimistic" redirect="show">
-    <SimpleForm sx={{ gap: 1.5, maxWidth: "48rem" }}>
+    <SimpleForm sx={{ gap: 1.5, maxWidth: "48rem" }} toolbar={<SaveOnlyToolbar />}>
       <TextInput
         source="displayName"
         label="Display name"
@@ -162,5 +191,6 @@ export const UserEdit = () => (
         helperText="Blocks sign-in and is reversible. Their decks and collection stay. Remove platform admin access first."
       />
     </SimpleForm>
+    <UserDangerZone />
   </Edit>
 );

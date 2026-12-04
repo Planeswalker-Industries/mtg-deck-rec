@@ -1,0 +1,41 @@
+"use client";
+
+import { useInfiniteQuery, useQueryClient, type InfiniteData, type QueryKey } from "@tanstack/react-query";
+
+/**
+ * An offset-paged admin list as one cached query: each "More" asks for the next page from where the loaded rows end.
+ * Every list under /api/admin answers a page with its rows and the total that matches, so `rows` names where the rows
+ * are and the rest is the same for reports, tickets and crawled decks.
+ */
+export function useOffsetPages<Page extends { total: number }, Row>(
+  queryKey: QueryKey,
+  fetchPage: (offset: number) => Promise<Page>,
+  rows: (page: Page) => Row[],
+) {
+  const query = useInfiniteQuery({
+    queryKey,
+    queryFn: ({ pageParam }) => fetchPage(pageParam),
+    initialPageParam: 0,
+    getNextPageParam: (last, pages) => {
+      const loaded = pages.reduce((sum, page) => sum + rows(page).length, 0);
+      return loaded < last.total ? loaded : undefined;
+    },
+  });
+  const pages = query.data?.pages;
+  return {
+    query,
+    rows: pages ? pages.flatMap(rows) : null,
+    total: pages && pages.length > 0 ? pages[pages.length - 1]!.total : null,
+    first: pages?.[0] ?? null,
+  };
+}
+
+/**
+ * Changes loaded rows in place, without a reload: a resolved report stays where it was, marked, so a slip can be
+ * undone where it happened. `total` adjusts the count beside the filter.
+ */
+export function useEditPages<Page extends { total: number }>(queryKey: QueryKey) {
+  const queryClient = useQueryClient();
+  return (edit: (page: Page) => Page) =>
+    queryClient.setQueryData<InfiniteData<Page>>(queryKey, (data) => (data ? { ...data, pages: data.pages.map(edit) } : data));
+}

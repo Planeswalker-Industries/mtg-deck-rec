@@ -233,14 +233,32 @@ async function writeCollection(
  * simpler than streaming. `commander_cards` is the collection that grows with the corpus, so if it ever reaches
  * millions of rows, read it with a cursor (`sql.cursor(n)`) rather than raising the worker's memory.
  */
-async function reindexCollection(sql: ReservedSql, index: SearchClient, collection: CollectionName, target: string, now: number): Promise<Counts> {
+async function reindexCollection(
+  sql: ReservedSql,
+  index: SearchClient,
+  collection: CollectionName,
+  target: string,
+  now: number,
+): Promise<Counts> {
   const counts = empty();
   if (collection === CARDS_COLLECTION) {
-    counts.written = await importAll(index, target, (await readCardRows(sql, null)).map((r) => toCardDocument(r, now) as unknown as Record<string, unknown>));
+    counts.written = await importAll(
+      index,
+      target,
+      (await readCardRows(sql, null)).map((r) => toCardDocument(r, now) as unknown as Record<string, unknown>),
+    );
   } else if (collection === TAGS_COLLECTION) {
-    counts.written = await importAll(index, target, (await readTagRows(sql, null)).map((r) => toTagDocument(r, now) as unknown as Record<string, unknown>));
+    counts.written = await importAll(
+      index,
+      target,
+      (await readTagRows(sql, null)).map((r) => toTagDocument(r, now) as unknown as Record<string, unknown>),
+    );
   } else if (collection === COMMANDERS_COLLECTION) {
-    counts.written = await importAll(index, target, (await readCommanderRows(sql, null)).map((r) => toCommanderDocument(r, now) as unknown as Record<string, unknown>));
+    counts.written = await importAll(
+      index,
+      target,
+      (await readCommanderRows(sql, null)).map((r) => toCommanderDocument(r, now) as unknown as Record<string, unknown>),
+    );
   } else {
     counts.written = await importAll(
       index,
@@ -331,7 +349,9 @@ async function drainUntilEmpty(sql: ReservedSql, index: SearchClient, label?: st
     const pass = await drainOnce(sql, index);
     if (pass.read === 0) break;
     if (pass.cleared === 0) {
-      throw new Error(`${pass.read} queued documents were written but could not be cleared from the queue; stopping rather than repeating them.`);
+      throw new Error(
+        `${pass.read} queued documents were written but could not be cleared from the queue; stopping rather than repeating them.`,
+      );
     }
     cleared += pass.cleared;
     total = add(total, pass.counts);
@@ -380,11 +400,7 @@ async function ensureCollections(sql: ReservedSql, index: SearchClient): Promise
  * error ticket for a failed one; never throws, so one broken name doesn't stop the others or the drain. Returns
  * whether the alias was written, which is what the caller snapshots on.
  */
-async function repairAlias(
-  sql: ReservedSql,
-  index: SearchClient,
-  step: Extract<CollectionStep, { kind: 'alias' }>,
-): Promise<boolean> {
+async function repairAlias(sql: ReservedSql, index: SearchClient, step: Extract<CollectionStep, { kind: 'alias' }>): Promise<boolean> {
   const detail = {
     alias: step.name,
     target: step.target,
@@ -428,7 +444,9 @@ async function snapshotIndex(sql: ReservedSql, index: SearchClient, trigger: 're
   } catch (err) {
     const status = err instanceof SearchError ? err.status : null;
     const reason = err instanceof Error ? err.message : String(err);
-    console.warn(`sync:typesense: the snapshot after the ${trigger} failed, so a Typesense restart could lose the moved aliases: ${reason}`);
+    console.warn(
+      `sync:typesense: the snapshot after the ${trigger} failed, so a Typesense restart could lose the moved aliases: ${reason}`,
+    );
     await logWorkerError(sql, {
       level: 'warning',
       area: 'worker.search.snapshot_failed',
@@ -489,6 +507,45 @@ async function rebuild(sql: ReservedSql, index: SearchClient): Promise<Counts> {
   return counts;
 }
 
+/**
+ * Records, for the admin area's health panel, what this drain or rebuild wrote and how many documents each collection
+ * the app reads now holds (only this job holds the key that lists them). Never throws: a status that didn't get
+ * written leaves the last one, which the panel shows with its time.
+ */
+async function recordIndexStatus(
+  sql: ReservedSql,
+  index: SearchClient,
+  drain: { job: string; counts: Counts } | null,
+  rebuilt = false,
+): Promise<void> {
+  try {
+    const physical = new Map((await index.listCollections()).map((c) => [c.name, c.numDocuments]));
+    const collections: Record<string, { target: string; documents: number | null }> = {};
+    for (const name of Object.keys(SCHEMAS)) {
+      const target = (await index.resolveAlias(name)) ?? name;
+      collections[name] = { target, documents: physical.get(target) ?? null };
+    }
+    await sql`
+      insert into public.search_index_status as s (id, checked_at, collections, last_drain_at, last_drain_job, last_drain_written, last_drain_removed, last_rebuild_at)
+      values (
+        true, now(), ${sql.json(collections)},
+        ${drain ? sql`now()` : null}, ${drain?.job ?? null}, ${drain?.counts.written ?? null}, ${drain?.counts.removed ?? null},
+        ${rebuilt ? sql`now()` : null}
+      )
+      on conflict (id) do update set
+        checked_at = excluded.checked_at,
+        collections = excluded.collections,
+        last_drain_at = coalesce(excluded.last_drain_at, s.last_drain_at),
+        last_drain_job = coalesce(excluded.last_drain_job, s.last_drain_job),
+        last_drain_written = coalesce(excluded.last_drain_written, s.last_drain_written),
+        last_drain_removed = coalesce(excluded.last_drain_removed, s.last_drain_removed),
+        last_rebuild_at = coalesce(excluded.last_rebuild_at, s.last_rebuild_at)
+    `;
+  } catch (err) {
+    console.warn(`sync:typesense: recording the index status failed: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
 export async function syncSearchIndex({ rebuild: doRebuild = false }: { rebuild?: boolean } = {}): Promise<void> {
   const index = searchClient();
   if (!index) {
@@ -509,11 +566,13 @@ export async function syncSearchIndex({ rebuild: doRebuild = false }: { rebuild?
     if (doRebuild) {
       const counts = await rebuild(sql, index);
       console.log(`sync:typesense: rebuilt ${counts.written} documents.`);
+      await recordIndexStatus(sql, index, { job: 'sync:typesense --rebuild', counts }, true);
       return;
     }
 
     if (await ensureCollections(sql, index)) await snapshotIndex(sql, index, 'alias repair');
     const { cleared, counts } = await drainUntilEmpty(sql, index);
+    await recordIndexStatus(sql, index, cleared > 0 ? { job: 'sync:typesense', counts } : null);
     console.log(
       cleared === 0
         ? 'sync:typesense: nothing queued.'
@@ -538,9 +597,12 @@ export async function drainSearchIndexQuietly(pool: Sql, job: string): Promise<v
     await stageFunctionalTags(sql);
     if (await ensureCollections(sql, index)) await snapshotIndex(sql, index, 'alias repair');
     const { cleared, counts } = await drainUntilEmpty(sql, index, job);
+    await recordIndexStatus(sql, index, cleared > 0 ? { job, counts } : null);
     if (cleared > 0) console.log(`${job}: search index updated (${counts.written} written, ${counts.removed} removed).`);
   } catch (err) {
-    console.warn(`${job}: updating the search index failed, so it stays behind until the next drain: ${err instanceof Error ? err.message : String(err)}`);
+    console.warn(
+      `${job}: updating the search index failed, so it stays behind until the next drain: ${err instanceof Error ? err.message : String(err)}`,
+    );
   } finally {
     sql.release();
   }

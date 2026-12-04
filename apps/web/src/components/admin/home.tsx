@@ -1,21 +1,33 @@
 "use client";
 
-import Link from "next/link";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Title, useDataProvider } from "react-admin";
 import { Link as RouterLink } from "react-router-dom";
 import { Activity, Ban, CircleCheck, ChevronRight } from "lucide-react";
 import { crawlDuty, crawlDutySource, nextWorkerRuns, type NextRun, type WorkerDuty } from "@mtg/core/worker";
-import type { AdminCrawlSource, AdminSiteStats, AdminTopdeckOverview, AdminWindowedCount, AdminWorkerSchedule } from "@/lib/admin/types";
+import {
+  ADMIN_TREND_DAYS,
+  type AdminCrawlSource,
+  type AdminSiteStats,
+  type AdminTopdeckOverview,
+  type AdminTrendDay,
+  type AdminTrends,
+  type AdminWindowedCount,
+  type AdminWorkerSchedule,
+} from "@/lib/admin/types";
+import { TOGGLE_OFF, TOGGLE_ON } from "@/lib/constants";
+import { cn } from "cn";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ErrorText } from "@/components/ui/error-text";
 import { Skeleton } from "@/components/ui/skeleton";
-import { ago, crawlProgressLine } from "./crawls-view";
+import { crawlProgressLine } from "./crawls-view";
+import { ago } from "./format";
 import type { AdminDataProvider } from "./data-provider";
 import { Pill } from "./pill";
-import { LatestRuns } from "./sync-runs";
+import { LATEST_RUNS_QUERY, LatestRuns } from "./sync-runs";
+import { Funnel, Sparkline } from "./trend-charts";
 
 /** Placeholder tiles while the site numbers load: one per stat. */
 const SITE_STAT_COUNT = 6;
@@ -53,9 +65,20 @@ const DUTY_COST: Record<WorkerDuty, string> = {
 const CRAWL_COST =
   "Starts a crawl run now, at one request a second, for up to six hours. A deploy to main stops it, and the day's scheduled run counts this one as the day's.";
 
+/**
+ * How often the home reads its worker and crawler panels again while something is in flight: a Run now waiting for the
+ * worker, a job or crawl running. Quiet otherwise, and paused while the tab is hidden.
+ */
+const LIVE_POLL_MS = 10_000;
+const CRAWL_SOURCES_QUERY = ["admin", "crawl-sources"] as const;
+const SITE_STATS_QUERY = ["admin", "site-stats"] as const;
+const TRENDS_QUERY = ["admin", "trends"] as const;
+/** The day-by-day series move once a day at most: kept for a few minutes rather than read on every visit. */
+const TRENDS_STALE_MS = 5 * 60_000;
+
 const NEXT_AT = new Intl.DateTimeFormat(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" });
 const SCHEDULE_QUERY = ["admin", "worker-schedule"] as const;
-/** Placeholder rows while the crawl sources load: archidekt and moxfield. */
+/** Placeholder rows while the crawl sources load: as many as there are crawl sources today. */
 const CRAWL_SOURCE_COUNT = 2;
 
 /** Every stat and crawl row is a whole-item link, at least 44 px tall on a phone. */
@@ -75,6 +98,7 @@ const SECTION_HEADING = "font-heading text-lg leading-none font-semibold";
  * with the detail. Everything is read live on every visit; the app bar's refresh button reads it all again.
  */
 export function AdminHome() {
+  const poll = useLivePoll();
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <Title title="Home" />
@@ -84,27 +108,87 @@ export function AdminHome() {
         <h2 id="home-worker" className={SECTION_HEADING}>
           Worker
         </h2>
-        <LatestRuns />
-        <WorkerSchedule />
+        <LatestRuns refetchInterval={poll} />
+        <WorkerSchedule poll={poll} />
       </section>
-      <CrawlerSection />
-      <TopdeckSection />
+      <CrawlerSection poll={poll} />
+      <TopdeckSection poll={poll} />
     </div>
   );
+}
+
+/**
+ * Whether anything on the home is in flight, as a polling interval for its panels: LIVE_POLL_MS while a Run now waits
+ * or a job, crawl or TopDeck fetch runs, false when all is quiet. Reads the same cached queries the panels show, so it
+ * adds no request of its own. When the last thing in flight settles, every panel is read once more so the finished
+ * run shows at once rather than at the next manual refresh.
+ */
+function useLivePoll(): number | false {
+  const dataProvider = useDataProvider<AdminDataProvider>();
+  const queryClient = useQueryClient();
+  const schedule = useQuery({ queryKey: SCHEDULE_QUERY, queryFn: () => dataProvider.getWorkerSchedule() });
+  const sources = useQuery({ queryKey: CRAWL_SOURCES_QUERY, queryFn: () => dataProvider.getCrawlSources() });
+  const latest = useQuery({ queryKey: LATEST_RUNS_QUERY, queryFn: () => dataProvider.getLatestSyncRuns() });
+  const topdeck = useQuery({ queryKey: TOPDECK_QUERY, queryFn: () => dataProvider.getTopdeckOverview() });
+
+  const live =
+    (schedule.data?.waiting.length ?? 0) > 0 ||
+    (sources.data ?? []).some((source) => source.runningRunId !== null) ||
+    (latest.data ?? []).some((run) => run.status === "running") ||
+    topdeck.data?.lastRun?.status === "running";
+
+  const wasLive = useRef(live);
+  useEffect(() => {
+    if (wasLive.current && !live) {
+      // Only the home's own reads: an account's decks or collection are audited looks and must not be read again.
+      for (const queryKey of [SCHEDULE_QUERY, CRAWL_SOURCES_QUERY, LATEST_RUNS_QUERY, TOPDECK_QUERY, SITE_STATS_QUERY, TRENDS_QUERY]) {
+        void queryClient.invalidateQueries({ queryKey });
+      }
+    }
+    wasLive.current = live;
+  }, [live, queryClient]);
+  return live ? LIVE_POLL_MS : false;
 }
 
 const plusLine = (count: AdminWindowedCount) => `+${count.last24h.toLocaleString()} today · +${count.last7d.toLocaleString()} this week`;
 
 function SiteSection() {
   const dataProvider = useDataProvider<AdminDataProvider>();
-  const stats = useQuery({ queryKey: ["admin", "site-stats"], queryFn: () => dataProvider.getSiteStats() });
+  const stats = useQuery({ queryKey: SITE_STATS_QUERY, queryFn: () => dataProvider.getSiteStats() });
+  const [days, setDays] = useState<(typeof ADMIN_TREND_DAYS)[number]>(ADMIN_TREND_DAYS[0]);
+  const trends = useQuery({
+    queryKey: [...TRENDS_QUERY, days],
+    queryFn: () => dataProvider.getTrends(days, null),
+    staleTime: TRENDS_STALE_MS,
+    placeholderData: (previous) => previous,
+  });
 
   return (
     <section aria-labelledby="home-site" className="flex min-w-0 flex-col gap-3">
-      <h2 id="home-site" className={SECTION_HEADING}>
-        Site
-      </h2>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 id="home-site" className={SECTION_HEADING}>
+          Site
+        </h2>
+        <div role="group" aria-label="Trend window" className="flex items-center gap-1 text-sm">
+          <span className="mr-1 text-muted-foreground">Trends over</span>
+          {ADMIN_TREND_DAYS.map((d) => (
+            <button
+              key={d}
+              type="button"
+              aria-pressed={days === d}
+              onClick={() => setDays(d)}
+              className={cn(
+                "min-h-11 rounded-md px-3 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:min-h-9",
+                days === d ? TOGGLE_ON : TOGGLE_OFF,
+              )}
+            >
+              {d} days
+            </button>
+          ))}
+        </div>
+      </div>
       {stats.isError && <ErrorText>{stats.error.message}</ErrorText>}
+      {trends.isError && <ErrorText>{trends.error.message}</ErrorText>}
       {stats.isPending && (
         <div className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-3" role="status" aria-label="Loading the site numbers">
           {Array.from({ length: SITE_STAT_COUNT }, (_, i) => (
@@ -112,39 +196,96 @@ function SiteSection() {
           ))}
         </div>
       )}
-      {stats.data && <SiteStats stats={stats.data} />}
+      {stats.data && <SiteStats stats={stats.data} series={trends.data?.series ?? null} />}
+      {trends.data && <FunnelSection trends={trends.data} />}
     </section>
   );
 }
 
-function SiteStats({ stats }: { stats: AdminSiteStats }) {
+/** One series of the trends, with the day labels it pairs with. */
+function seriesOf(series: AdminTrendDay[] | null, key: keyof Omit<AdminTrendDay, "day">) {
+  return series ? { days: series.map((d) => d.day), values: series.map((d) => d[key]) } : null;
+}
+
+function SiteStats({ stats, series }: { stats: AdminSiteStats; series: AdminTrendDay[] | null }) {
   return (
     <ul className="grid grid-cols-2 gap-x-6 gap-y-1 sm:grid-cols-3">
-      <Stat label="Users" value={stats.users.total} detail={plusLine(stats.users)} to={{ app: "/users" }} />
+      <Stat
+        label="Users"
+        value={stats.users.total}
+        detail={plusLine(stats.users)}
+        to="/users"
+        trend={seriesOf(series, "signups")}
+        trendLabel="New accounts per day"
+      />
       <Stat
         label="Decks saved"
         value={stats.decks.total}
         detail={`${stats.decks.public.toLocaleString()} public · ${plusLine(stats.decks)}`}
+        trend={seriesOf(series, "decksSaved")}
+        trendLabel="Decks saved per day"
       />
       <Stat
         label="Journeys started"
         value={stats.journeys.total}
         detail={`${stats.journeys.paste.toLocaleString()} pasted · ${stats.journeys.build.toLocaleString()} built · ${plusLine(stats.journeys)}`}
+        trend={seriesOf(series, "journeys")}
+        trendLabel="Journeys started per day"
       />
       <Stat label="Collections" value={stats.collections} detail={`${stats.importsLast7d.toLocaleString()} imports this week`} />
-      <Stat label="Open reports" value={stats.openReports} to={{ site: "/admin/reports" }} />
-      <Stat label="Open errors" value={stats.openErrors} to={{ site: "/admin/errors" }} />
+      <Stat label="Open reports" value={stats.openReports} to="/reports" />
+      <Stat
+        label="Open errors"
+        value={stats.openErrors}
+        to="/errors"
+        detail="Line: new kinds of error per day"
+        trend={seriesOf(series, "newErrors")}
+        trendLabel="New kinds of error per day"
+      />
     </ul>
   );
 }
 
 /**
- * Where a stat leads: a screen of the React Admin app (a react-router path under its /admin basename) or one of the
- * site's own admin pages, which Next routes.
+ * Journey → suggestion taken → deck saved over the trend window. Each step is its own count (journeys are hourly
+ * totals with nobody attached), so a share is a ratio of totals, and the note says so.
  */
-type StatTarget = { app: "/users" } | { site: "/admin/reports" | "/admin/errors" };
+function FunnelSection({ trends }: { trends: AdminTrends }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-2 border-t border-seam pt-3">
+      <h3 className="text-sm font-semibold">Last {trends.days} days, start to save</h3>
+      <Funnel
+        steps={[
+          { label: "Journeys started", value: trends.funnel.journeys },
+          { label: "Visitors who took a suggestion", value: trends.funnel.takers },
+          { label: "Decks saved", value: trends.funnel.saves },
+        ]}
+      />
+      <p className="text-xs text-muted-foreground">
+        Each step is counted on its own, not followed per visitor: a share is one total over another. Days are UTC.
+      </p>
+    </div>
+  );
+}
 
-function Stat({ label, value, detail, to }: { label: string; value: number; detail?: string; to?: StatTarget }) {
+/** Where a stat leads: a screen of the admin app (a react-router path under its /admin basename). */
+type StatTarget = "/users" | "/reports" | "/errors";
+
+function Stat({
+  label,
+  value,
+  detail,
+  to,
+  trend,
+  trendLabel,
+}: {
+  label: string;
+  value: number;
+  detail?: string;
+  to?: StatTarget;
+  trend?: { days: string[]; values: number[] } | null;
+  trendLabel?: string;
+}) {
   const body = (
     <>
       <span className={to ? "flex items-center gap-0.5 text-sm font-semibold text-primary" : "text-sm text-muted-foreground"}>
@@ -152,29 +293,24 @@ function Stat({ label, value, detail, to }: { label: string; value: number; deta
         {to && <ChevronRight aria-hidden className="size-4 transition-transform group-hover:translate-x-0.5" />}
       </span>
       <span className="font-mono text-2xl leading-tight text-foreground">{value.toLocaleString()}</span>
+      {trend && trendLabel && <Sparkline label={trendLabel} days={trend.days} values={trend.values} />}
       {detail && <span className="text-xs text-muted-foreground">{detail}</span>}
     </>
   );
   if (!to) return <li className="flex min-w-0 flex-col gap-0.5 py-2">{body}</li>;
   return (
     <li className="min-w-0">
-      {"app" in to ? (
-        <RouterLink to={to.app} className={ITEM_LINK}>
-          {body}
-        </RouterLink>
-      ) : (
-        <Link href={to.site} className={ITEM_LINK}>
-          {body}
-        </Link>
-      )}
+      <RouterLink to={to} className={ITEM_LINK}>
+        {body}
+      </RouterLink>
     </li>
   );
 }
 
-function CrawlerSection() {
+function CrawlerSection({ poll }: { poll: number | false }) {
   const dataProvider = useDataProvider<AdminDataProvider>();
-  const sources = useQuery({ queryKey: ["admin", "crawl-sources"], queryFn: () => dataProvider.getCrawlSources() });
-  const schedule = useQuery({ queryKey: SCHEDULE_QUERY, queryFn: () => dataProvider.getWorkerSchedule() });
+  const sources = useQuery({ queryKey: CRAWL_SOURCES_QUERY, queryFn: () => dataProvider.getCrawlSources(), refetchInterval: poll });
+  const schedule = useQuery({ queryKey: SCHEDULE_QUERY, queryFn: () => dataProvider.getWorkerSchedule(), refetchInterval: poll });
   // As of the read, not the render: the app bar's refresh reads the schedule again and moves "now" with it.
   const next = schedule.data ? nextWorkerRuns(schedule.data, schedule.dataUpdatedAt).crawls : null;
 
@@ -237,7 +373,7 @@ function CrawlSourceRow({ source, next, waitingSince }: { source: AdminCrawlSour
 
   return (
     <li className="col-span-2 grid grid-cols-subgrid border-t border-seam first:border-t-0">
-      <Link href="/admin/crawls" className={CRAWL_ROW_LINK}>
+      <RouterLink to="/crawls" className={CRAWL_ROW_LINK}>
         <span className="flex items-center gap-0.5 self-center text-sm font-semibold text-primary capitalize">
           {source.source}
           <ChevronRight aria-hidden className="size-4 transition-transform group-hover:translate-x-0.5" />
@@ -258,7 +394,7 @@ function CrawlSourceRow({ source, next, waitingSince }: { source: AdminCrawlSour
           <span className="col-start-2 text-xs break-words text-muted-foreground">{source.disabledReason}</span>
         )}
         {!live && last?.error && <span className="col-start-2 text-xs break-words text-muted-foreground">{last.error}</span>}
-      </Link>
+      </RouterLink>
       {/* Outside the row's link: a button can't sit inside one. A running or switched-off source has nothing to start. */}
       {!source.disabled && !running && next && (
         <div className="col-start-2 pb-2">
@@ -293,9 +429,9 @@ function nextRunText(next: NextRun): string {
  * The worker's own duties: when each runs next on its own, and a button to run it now. The worker takes an ask on its
  * next pass, a few seconds away; the run then shows in the job list above.
  */
-function WorkerSchedule() {
+function WorkerSchedule({ poll }: { poll: number | false }) {
   const dataProvider = useDataProvider<AdminDataProvider>();
-  const schedule = useQuery({ queryKey: SCHEDULE_QUERY, queryFn: () => dataProvider.getWorkerSchedule() });
+  const schedule = useQuery({ queryKey: SCHEDULE_QUERY, queryFn: () => dataProvider.getWorkerSchedule(), refetchInterval: poll });
   // As of the read, not the render: the app bar's refresh reads the schedule again and moves "now" with it.
   const next = schedule.data ? nextWorkerRuns(schedule.data, schedule.dataUpdatedAt).duties : null;
 
@@ -409,10 +545,10 @@ function RunNow({ duty, label, next, waitingSince }: { duty: string; label: stri
  * every stats job skips them, so they change nothing a visitor sees; on, the commanders they lead are recounted at the
  * worker's next collation pass. The switch asks for a confirmation either way.
  */
-function TopdeckSection() {
+function TopdeckSection({ poll }: { poll: number | false }) {
   const dataProvider = useDataProvider<AdminDataProvider>();
   const queryClient = useQueryClient();
-  const overview = useQuery({ queryKey: TOPDECK_QUERY, queryFn: () => dataProvider.getTopdeckOverview() });
+  const overview = useQuery({ queryKey: TOPDECK_QUERY, queryFn: () => dataProvider.getTopdeckOverview(), refetchInterval: poll });
   const [confirming, setConfirming] = useState(false);
   const toggle = useMutation({
     mutationFn: (counted: boolean) => dataProvider.setTopdeckCounted(counted),
