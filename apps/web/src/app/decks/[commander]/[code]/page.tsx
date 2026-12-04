@@ -3,17 +3,18 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { decklistText } from "@mtg/core/parse";
-import { cn } from "cn";
 import { BuiltCopyToast } from "@/components/decks/built-copy-toast";
 import { CopyDeckButton, OwnerEditResume } from "@/components/decks/copy-deck-button";
 import { DeckCards } from "@/components/decks/deck-cards";
-import { UploadCollectionPill } from "@/components/decks/upload-collection-pill";
+import { DeckCountStatus } from "@/components/decks/deck-count-status";
+import { DeckHeaderActions } from "@/components/decks/deck-header-actions";
+import { HEADER_SECONDARY } from "@/components/decks/deck-header-buttons";
 import { DeckExport } from "@/components/decks/deck-export";
 import { DeckBuilt } from "@/components/decks/deck-built";
 import { DeckVisibility } from "@/components/decks/deck-visibility";
+import { SavedDeckOwnershipProvider } from "@/components/decks/saved-deck-ownership";
 import { SavedDeckShopping } from "@/components/decks/saved-deck-shopping";
 import { ArtPortraitHeader } from "@/components/ui/art-portrait-header";
-import { buttonVariants } from "@/components/ui/button";
 import { ColorIdentity } from "@/components/deck/color-identity";
 import { createAuthClient, getCurrentUser } from "@/lib/server/auth";
 import { deckExportEntries } from "@/lib/server/deck-export";
@@ -82,64 +83,65 @@ async function DeckDetails({ params, searchParams }: PageProps<"/decks/[commande
   const artist = lead ? deck.artists[lead.id] : null;
   const deckPath = `/decks/${deck.commanderSlug}/${deck.code}`;
   const { builtCount } = deck.build;
+  const assembleHref = `${deckPath}/assemble` as Route;
 
   return (
     <article className="flex flex-col gap-5 md:gap-8">
-      <ArtPortraitHeader
-        art={art}
-        credit={artist && lead ? { cardName: displayName(lead), cardSlug: lead.slug, artist } : null}
-        labelledBy="deck-heading"
-      >
-        <header className="flex min-w-0 flex-col gap-4">
-          <div>
-            <h1 id="deck-heading" className="font-heading text-2xl leading-tight font-semibold tracking-tight text-balance sm:text-3xl">
-              {deck.name}
-            </h1>
-            {/* Lining figures and a shared baseline: the body face's old-style "3" otherwise sits below the mono count. */}
-            <p className="mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm text-muted-foreground lining-nums">
-              <span>{deck.commanders.map(displayName).join(" and ") || "No commander"}</span>
-              <ColorIdentity identity={identity} className="self-center" />
-              <span className="font-mono">{deck.cardCount} cards</span>
-              {deck.bracket !== null && <span>Bracket {deck.bracket}</span>}
-            </p>
-          </div>
-
-          {/* Edit for everyone (anyone else's copies the deck); Upgrade is the owner's. The pill sits bottom right. */}
-          <div className="flex flex-wrap items-center gap-2">
-            {deck.isOwner ? (
-              <>
-                <Link href={`${deckPath}/edit` as Route} className={cn(buttonVariants({ size: "sm" }), "lit")}>
-                  Edit
-                </Link>
-                <Link
-                  href={{ pathname: "/deck", query: { deck: deck.code } }}
-                  className={cn(buttonVariants({ size: "sm", variant: "outline" }), "bg-background/70")}
-                >
-                  Upgrade
-                </Link>
-                {query[DECK_EDIT_PARAM] === DECK_EDIT_VALUE && <OwnerEditResume deckId={deck.id} deckPath={deckPath} />}
-              </>
-            ) : (
-              <CopyDeckButton
-                deckId={deck.id}
-                deckPath={deckPath}
-                signedIn={user !== null}
-                resumeEdit={query[DECK_EDIT_PARAM] === DECK_EDIT_VALUE}
-              />
-            )}
-            <UploadCollectionPill className="ml-auto" />
-          </div>
-        </header>
-      </ArtPortraitHeader>
-
-      {/* Buying sits in the first viewport (owner, 2026-11-16): the lines fold away under it. */}
-      <SavedDeckShopping
+      {/* The viewer's collection, read once: the header's Assemble seal and the shopping list both follow it. */}
+      <SavedDeckOwnershipProvider
         deckId={deck.id}
         isOwner={deck.isOwner}
-        assembleHref={`${deckPath}/assemble` as Route}
         commanders={deck.commanders}
         cards={deck.groups.flatMap((g) => g.cards.map(({ card, quantity }) => ({ card, quantity })))}
-      />
+      >
+        <ArtPortraitHeader
+          art={art}
+          credit={artist && lead ? { cardName: displayName(lead), cardSlug: lead.slug, artist } : null}
+          labelledBy="deck-heading"
+          fitCopy
+        >
+          <header className="flex min-w-0 flex-col gap-4">
+            <div>
+              <h1 id="deck-heading" className="font-heading text-2xl leading-tight font-semibold tracking-tight text-balance sm:text-3xl">
+                {deck.name}
+              </h1>
+              {/* Lining figures and a shared baseline: the body face's old-style figures otherwise dip below the line. */}
+              <p className="mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm text-muted-foreground lining-nums">
+                <span>{deck.commanders.map(displayName).join(" and ") || "No commander"}</span>
+                <ColorIdentity identity={identity} className="self-center" />
+                <DeckCountStatus count={deck.cardCount} />
+                {deck.bracket !== null && <span>Bracket {deck.bracket}</span>}
+              </p>
+            </div>
+
+            {/* Edit for everyone (anyone else's copies the deck); Upgrade is the owner's. Both quiet: Assemble leads them as
+              the seal when the viewer owns every card, otherwise Build/Buy below does. */}
+            <DeckHeaderActions assembleHref={assembleHref}>
+              {deck.isOwner ? (
+                <>
+                  <Link href={`${deckPath}/edit` as Route} className={HEADER_SECONDARY}>
+                    Edit
+                  </Link>
+                  <Link href={{ pathname: "/deck", query: { deck: deck.code } }} className={HEADER_SECONDARY}>
+                    Upgrade
+                  </Link>
+                  {query[DECK_EDIT_PARAM] === DECK_EDIT_VALUE && <OwnerEditResume deckId={deck.id} deckPath={deckPath} />}
+                </>
+              ) : (
+                <CopyDeckButton
+                  deckId={deck.id}
+                  deckPath={deckPath}
+                  signedIn={user !== null}
+                  resumeEdit={query[DECK_EDIT_PARAM] === DECK_EDIT_VALUE}
+                />
+              )}
+            </DeckHeaderActions>
+          </header>
+        </ArtPortraitHeader>
+
+        {/* Buying sits in the first viewport (owner, 2026-11-16): the lines fold away under it. */}
+        <SavedDeckShopping deckId={deck.id} assembleHref={assembleHref} />
+      </SavedDeckOwnershipProvider>
 
       <DeckCards
         deckId={deck.id}

@@ -5,15 +5,12 @@ import type { Route } from "next";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { DeckId } from "@mtg/core/contract";
-import { cn } from "cn";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { ErrorText } from "@/components/ui/error-text";
 import { getApis } from "@/lib/api/client";
 import { DECK_EDIT_PARAM, DECK_EDIT_VALUE } from "@/lib/constants";
 import { stashPendingCopy, takePendingCopy } from "@/lib/pending-copy";
-
-/** The owner's Edit look, so Edit reads the same to everyone. */
-const EDIT_BUTTON = cn(buttonVariants({ size: "sm" }), "lit");
+import { HEADER_SECONDARY } from "./deck-header-buttons";
 
 /**
  * Edit on a deck the viewer doesn't own (T110): it copies the deck into their decks and opens the copy's editor, so
@@ -71,14 +68,15 @@ export function CopyDeckButton({
 
   return (
     <>
+      {/* The owner's Edit look, so Edit reads the same to everyone. */}
       {signedIn ? (
-        <Button type="button" size="sm" className="lit" disabled={copying} onClick={copy}>
+        <Button type="button" className={HEADER_SECONDARY} disabled={copying} onClick={copy}>
           {copying ? "Copying…" : "Edit"}
         </Button>
       ) : (
         <Link
           href={`/sign-in?next=${encodeURIComponent(`${deckPath}?${DECK_EDIT_PARAM}=${DECK_EDIT_VALUE}`)}` as Route}
-          className={EDIT_BUTTON}
+          className={HEADER_SECONDARY}
           onClick={() => stashPendingCopy(deckId, "edit")}
         >
           Edit
