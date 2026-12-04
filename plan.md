@@ -1,6 +1,6 @@
 # Admin dashboard plan
 
-Status on 2026-12-04, branch `ccr-f1d5b610-6hrqc0`. Items 1–12 are committed.
+Status on 2026-12-04, branch `ccr-f1d5b610-6hrqc0`. Items 1–13 are committed.
 
 ## Done (committed)
 
@@ -27,17 +27,12 @@ Status on 2026-12-04, branch `ccr-f1d5b610-6hrqc0`. Items 1–12 are committed.
     - p50/p95 per recommendation route over 24 hours, 7 days or 30 days.
 
     The worker records the index state (`search_index_status`) after each drain or rebuild, because only it holds the admin key. Each `/api/recs/*` answer adds to an hourly histogram (`rec_latency_hourly`, kept 35 days), so a percentile reads as "at most" its bucket's bound.
-
-## 13. Settings editor
-
-- [ ] Edit, in `app_config`:
-  - the worker schedule (T115);
-  - scoring weights;
-  - `rate_limits`;
-  - `serving_limits`;
-  - `admin_alerts`.
-- [ ] Validate each with a zod schema per key; show a diff before saving.
-- [ ] Every save goes through an audited `admin_set_config(key, value)` (`admin.settings`).
+13. **Settings screen** under Data, for `worker`, `scoring.weights` (only the weights), `rate_limits`, `serving_limits` and `admin_alerts`.
+    - Each setting is a form built from its stored value: keys and value kinds are fixed, values are editable.
+    - A zod schema per setting (`lib/admin/settings.ts`) checks values as you type and again on the server.
+    - A review dialog lists each changed value before saving.
+    - `admin_set_config(key, value, expected)` refuses a save over a value that changed since it was read, and audits `admin.settings` with the values before and after.
+    - The scoring section warns that the `eval:holdout` gate isn't run here.
 
 ## 14. Small additions
 

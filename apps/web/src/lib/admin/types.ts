@@ -467,6 +467,7 @@ export const ADMIN_AUDIT_ACTIONS = [
   "admin.request_worker_run",
   "admin.topdeck_",
   "admin.deck_",
+  "admin.settings",
   "admin.",
   "account.",
   "crawl.",

@@ -25,6 +25,7 @@ import {
   RefreshCw,
   ScrollText,
   ShieldCheck,
+  SlidersHorizontal,
   Tags,
   Users,
   type LucideIcon,
@@ -144,6 +145,7 @@ function AdminMenu() {
         <Item to="/sync-runs" label="Sync runs" icon={RefreshCw} />
         <Item to="/crawls" label="Deck crawls" icon={Layers} />
         <Item to="/health" label="Health" icon={HeartPulse} />
+        <Item to="/settings" label="Settings" icon={SlidersHorizontal} />
       </MenuGroup>
     </Menu>
   );

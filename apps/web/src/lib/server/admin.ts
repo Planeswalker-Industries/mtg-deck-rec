@@ -15,7 +15,9 @@ import type {
   SearchAdminCollectionInput,
   UpdateAdminTagInput,
   UpdateAdminUserInput,
+  UpdateAdminSettingInput,
 } from "@/lib/admin/schemas";
+import type { AdminSetting } from "@/lib/admin/settings";
 import type {
   AdminAcceptRate,
   AdminAuditPage,
@@ -496,7 +498,10 @@ export async function getAdminUserDecks(db: AuthedClient, userId: string): Promi
   if (error) throw asAdminError(error);
   const rows = (Array.isArray(data) ? data : []) as unknown as UserDeckRow[];
 
-  const commanders = await commanderCards(db, rows.flatMap((row) => row.commanderIds));
+  const commanders = await commanderCards(
+    db,
+    rows.flatMap((row) => row.commanderIds),
+  );
 
   return rows.map((row) => {
     const lead = commanders.get(row.commanderIds[0] ?? -1);
@@ -810,4 +815,22 @@ export async function getAdminServiceHealth(db: AuthedClient, hours: number): Pr
   const { data, error } = await db.rpc("admin_service_health", { p_hours: hours });
   if (error) throw asAdminError(error);
   return data as unknown as Omit<AdminServiceHealth, "searchApi">;
+}
+
+// ---------------------------------------------------------------------------
+// Settings
+// ---------------------------------------------------------------------------
+
+/** Every setting the Settings screen edits, with its value and when its row last changed. */
+export async function getAdminSettings(db: AuthedClient): Promise<AdminSetting[]> {
+  const { data, error } = await db.rpc("admin_get_settings");
+  if (error) throw asAdminError(error);
+  return data as unknown as AdminSetting[];
+}
+
+/** Saves one setting, refused when it changed since `expected` was read. Returns its row's new updated_at. */
+export async function setAdminSetting(db: AuthedClient, input: UpdateAdminSettingInput): Promise<string> {
+  const { data, error } = await db.rpc("admin_set_config", { p_key: input.key, p_value: input.value, p_expected: input.expected });
+  if (error) throw asAdminError(error);
+  return data;
 }

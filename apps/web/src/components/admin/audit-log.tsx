@@ -6,6 +6,7 @@ import { Link as RouterLink, useSearchParams } from "react-router-dom";
 import { ScrollText, X } from "lucide-react";
 import { cn } from "cn";
 import { ADMIN_AUDIT_ACTIONS, type AdminAuditEntry, type AdminAuditPage, type AdminUser } from "@/lib/admin/types";
+import { settingChanges, type Json } from "@/lib/admin/settings";
 import { Button } from "@/components/ui/button";
 import { ErrorText } from "@/components/ui/error-text";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -43,6 +44,7 @@ const ACTION_LABEL: Record<string, string> = {
   "admin.topdeck_uncounted": "Stopped counting TopDeck",
   "admin.deck_hide": "Made a deck private",
   "admin.deck_rename": "Renamed a deck",
+  "admin.settings": "Changed a setting",
   "account.delete_self": "Deleted their own account",
   "crawl.disabled": "A crawl source switched itself off",
   "topdeck.disabled": "TopDeck switched itself off",
@@ -66,6 +68,7 @@ const FILTER_LABEL: Record<(typeof ADMIN_AUDIT_ACTIONS)[number], string> = {
   "admin.request_worker_run": "Run now asks",
   "admin.topdeck_": "TopDeck switch",
   "admin.deck_": "Deck moderation",
+  "admin.settings": "Settings changes",
   "admin.": "Everything an admin did",
   "account.": "Players' own account actions",
   "crawl.": "Crawl sources",
@@ -182,8 +185,15 @@ function emailOf(entries: AdminAuditEntry[] | null, userId: string): string | nu
   return null;
 }
 
-/** Payload facts worth a glance; ids already shown as accounts are left out. */
+/** Payload facts worth a glance; ids already shown as accounts are left out. A setting's change lists what moved. */
 function facts(entry: AdminAuditEntry): string {
+  if (entry.action === "admin.settings") {
+    const { key, from, to } = entry.payload as { key?: unknown; from?: Json; to?: Json };
+    const moved = settingChanges(from ?? null, to ?? null).map(
+      (c) => `${c.path.join(" › ")} ${JSON.stringify(c.from)} → ${JSON.stringify(c.to)}`,
+    );
+    return [String(key), ...moved].join(" · ");
+  }
   return Object.entries(entry.payload)
     .filter(([key]) => key !== "user_id" && key !== "email")
     .map(([key, value]) => `${key} ${typeof value === "string" ? value : JSON.stringify(value)}`)

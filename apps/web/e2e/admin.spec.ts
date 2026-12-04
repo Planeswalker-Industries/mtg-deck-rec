@@ -42,6 +42,7 @@ const ADMIN_API = [
   "/api/admin/trends",
   "/api/admin/errors/mutes",
   "/api/admin/health",
+  "/api/admin/settings",
 ] as const;
 
 test("signed out, the admin API refuses", async ({ request }) => {

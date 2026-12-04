@@ -354,6 +354,62 @@ select chk('the catalog, queue and buckets are there',
 select chk('the window is clamped to 30 days', (select (public.admin_service_health(100000)->>'hours')::int = 720));
 reset role;
 
+-- === Settings: read, save, stale saves refused, audited ===
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"bbbbbbbb-0000-4000-8000-0000000000d1"}';
+select refused('non-admin cannot read settings', 'select public.admin_get_settings()');
+select refused('non-admin cannot change a setting',
+  $q$select public.admin_set_config('serving_limits', '{"deckCards": 250, "poolCards": 400}', '{"deckCards": 250, "poolCards": 400}')$q$);
+
+set local request.jwt.claims = '{"sub":"aaaaaaaa-0000-4000-8000-0000000000d1"}';
+select chk('the screen gets each editable setting',
+  (select count(*) = 5 from jsonb_array_elements(public.admin_get_settings()) s
+    where s->>'key' in ('worker', 'scoring.weights', 'rate_limits', 'serving_limits', 'admin_alerts')));
+select chk('scoring is read as its weights alone',
+  (select s->'value' ? 'add' and not s->'value' ? 'cuts' from jsonb_array_elements(public.admin_get_settings()) s
+    where s->>'key' = 'scoring.weights'));
+create temp table settings_before on commit drop as
+  select s->>'key' as key, s->'value' as value from jsonb_array_elements(public.admin_get_settings()) s;
+grant all on settings_before to authenticated;
+select public.admin_set_config('rate_limits',
+  jsonb_set((select value from settings_before where key = 'rate_limits'), '{recs,limit}', '7'),
+  (select value from settings_before where key = 'rate_limits'));
+select public.admin_set_config('scoring.weights',
+  jsonb_set((select value from settings_before where key = 'scoring.weights'), '{add,deck}', '0.15'),
+  (select value from settings_before where key = 'scoring.weights'));
+do $$
+begin
+  perform public.admin_set_config('rate_limits',
+    (select value from settings_before where key = 'rate_limits'),
+    (select value from settings_before where key = 'rate_limits'));
+  insert into t values ('a save over a newer value is refused', false, 'no error raised');
+exception when others then
+  insert into t values ('a save over a newer value is refused', sqlstate = '23514', sqlstate || ' ' || sqlerrm);
+end $$;
+do $$
+begin
+  perform public.admin_set_config('corpus', '{}', '{}');
+  insert into t values ('a setting outside the list is refused', false, 'no error raised');
+exception when others then
+  insert into t values ('a setting outside the list is refused', sqlstate = '23514', sqlstate || ' ' || sqlerrm);
+end $$;
+reset role;
+select chk('the value is saved',
+  (select (value->'recs'->>'limit')::int = 7 from public.app_config where key = 'rate_limits'));
+select chk('a part is saved in place, the rest of its row kept',
+  (select (value->'weights'->'add'->>'deck')::numeric = 0.15 and value ? 'cuts' from public.app_config where key = 'scoring'));
+select chk('each save is audited with the value before and after',
+  (select count(*) = 2 from public.audit_log where action = 'admin.settings' and actor = 'aaaaaaaa-0000-4000-8000-0000000000d1'
+     and payload ? 'from' and payload ? 'to'));
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"aaaaaaaa-0000-4000-8000-0000000000d1"}';
+select public.admin_set_config('admin_alerts', (select value from settings_before where key = 'admin_alerts'),
+  (select value from settings_before where key = 'admin_alerts'));
+reset role;
+select chk('a save that changes nothing records nothing',
+  (select count(*) = 0 from public.audit_log where action = 'admin.settings' and payload->>'key' = 'admin_alerts'
+     and actor = 'aaaaaaaa-0000-4000-8000-0000000000d1'));
+
 select name, case when ok then 'PASS' else 'FAIL' end as result, detail from t order by ctid;
 select count(*) filter (where not ok) as failures, count(*) as total from t;
 

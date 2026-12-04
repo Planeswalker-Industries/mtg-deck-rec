@@ -2405,6 +2405,7 @@ export type Database = {
         }
         Returns: undefined
       }
+      admin_get_settings: { Args: never; Returns: Json }
       admin_hide_deck: { Args: { p_deck_id: string }; Returns: undefined }
       admin_latest_sync_runs: {
         Args: never
@@ -2641,6 +2642,10 @@ export type Database = {
         Returns: number
       }
       admin_service_health: { Args: { p_hours?: number }; Returns: Json }
+      admin_set_config: {
+        Args: { p_expected: Json; p_key: string; p_value: Json }
+        Returns: string
+      }
       admin_set_display_name: {
         Args: { p_display_name: string; p_user_id: string }
         Returns: undefined

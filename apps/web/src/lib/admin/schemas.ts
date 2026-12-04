@@ -1,6 +1,7 @@
 import { MAX_DECK_NAME_CHARS, type InputSchema } from "@mtg/core/schemas";
 import { WORKER_REQUEST_DUTY } from "@mtg/core/worker";
 import { z } from "zod";
+import { ADMIN_SETTING_KEYS, settingProblems, type AdminSettingKey, type Json } from "./settings";
 import {
   ADMIN_ACCEPT_RATE_DAYS,
   ADMIN_AUDIT_PAGE,
@@ -363,5 +364,30 @@ export interface GetAdminHealthInput {
 }
 
 export const getAdminHealthInputSchema: InputSchema<GetAdminHealthInput> = z.object({
-  hours: z.int().min(1).max(ADMIN_HEALTH_HOURS[ADMIN_HEALTH_HOURS.length - 1]!).default(ADMIN_HEALTH_HOURS[0]),
+  hours: z
+    .int()
+    .min(1)
+    .max(ADMIN_HEALTH_HOURS[ADMIN_HEALTH_HOURS.length - 1]!)
+    .default(ADMIN_HEALTH_HOURS[0]),
 });
+
+export interface UpdateAdminSettingInput {
+  key: AdminSettingKey;
+  /** The new value, checked against the setting's schema and against `expected`'s shape. */
+  value: { [key: string]: Json };
+  /** The value the editor showed: the save is refused when the stored value has changed since. */
+  expected: { [key: string]: Json };
+}
+
+const jsonObject = z.record(z.string(), z.json()) as z.ZodType<{ [key: string]: Json }>;
+
+export const updateAdminSettingInputSchema: InputSchema<UpdateAdminSettingInput> = z
+  .object({
+    key: z.enum(ADMIN_SETTING_KEYS as [AdminSettingKey, ...AdminSettingKey[]], { error: "That setting can't be changed here." }),
+    value: jsonObject,
+    expected: jsonObject,
+  })
+  .superRefine((input, ctx) => {
+    for (const message of settingProblems(input.key, input.expected, input.value))
+      ctx.addIssue({ code: "custom", path: ["value"], message });
+  });

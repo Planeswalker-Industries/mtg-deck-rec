@@ -37,6 +37,8 @@ import {
   type AdminServiceHealth,
   type AdminUserPage,
 } from "@/lib/admin/types";
+import type { UpdateAdminSettingInput } from "@/lib/admin/schemas";
+import type { AdminSetting } from "@/lib/admin/settings";
 
 /**
  * React Admin talks to our own /api/admin routes, not to Supabase directly.
@@ -55,6 +57,7 @@ const TAGS = "/api/admin/tags";
 const SYNC_RUNS = "/api/admin/sync-runs";
 const ACCEPT_RATES = "/api/admin/accept-rates";
 const DECKS = "/api/admin/decks";
+const SETTINGS = "/api/admin/settings";
 const HOME = "/api/admin/home";
 const CRAWLS = "/api/admin/crawls";
 const WORKER = "/api/admin/worker";
@@ -309,8 +312,7 @@ const provider = {
     if (filter.sort !== "last_seen") query.set("sort", filter.sort);
     return call<AdminErrorTicketPage>(`${ERRORS}?${query}`);
   },
-  resolveErrors: (ids: number[]) =>
-    call<{ resolved: number }>(`${ERRORS}/resolve`, { method: "POST", body: JSON.stringify({ ids }) }),
+  resolveErrors: (ids: number[]) => call<{ resolved: number }>(`${ERRORS}/resolve`, { method: "POST", body: JSON.stringify({ ids }) }),
   getErrorTriage: () => call<AdminErrorTriage>(`${ERRORS}/mutes`),
   muteErrors: (area: string, code: string | null) =>
     call<AdminErrorTriage>(`${ERRORS}/mutes`, { method: "POST", body: JSON.stringify(code ? { area, code } : { area }) }),
@@ -346,6 +348,9 @@ const provider = {
     return call<AdminTrends>(`/api/admin/trends?${query}`);
   },
   getServiceHealth: (hours: number) => call<AdminServiceHealth>(`/api/admin/health?hours=${hours}`),
+  getSettings: () => call<AdminSetting[]>(SETTINGS),
+  saveSetting: (input: UpdateAdminSettingInput) =>
+    call<{ key: string; updatedAt: string }>(SETTINGS, { method: "PUT", body: JSON.stringify(input) }),
   hideDeck: (deckId: string) =>
     call<{ id: string; isPublic: boolean }>(recordUrl(DECKS, deckId), { method: "PATCH", body: JSON.stringify({ hide: true }) }),
   renameDeck: (deckId: string, name: string) =>
@@ -396,6 +401,8 @@ export type AdminDataProvider = DataProvider &
     | "getPublicDecks"
     | "getTrends"
     | "getServiceHealth"
+    | "getSettings"
+    | "saveSetting"
     | "hideDeck"
     | "renameDeck"
   >;
