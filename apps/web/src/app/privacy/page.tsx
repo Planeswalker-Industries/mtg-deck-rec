@@ -34,7 +34,7 @@ export default function PrivacyPage() {
           <li>What you submit — decks, collections, votes — is used to run the site and improve its recommendations.</li>
           <li>
             We never sell your data, and never use it for anything else. No ads. The only analytics are cookieless page-view counts, and
-            they're there so I (Steve, who built this) can watch people use it and get excited.
+            they&apos;re there so I (Steve, who built this) can watch people use it and get excited.
           </li>
           <li>Links to TCGplayer are affiliate links. They help pay for the servers and never change which cards we suggest.</li>
           <li>You can delete your account at any time from your account page.</li>
