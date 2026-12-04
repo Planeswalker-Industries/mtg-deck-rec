@@ -34,7 +34,7 @@ export default function PrivacyPage() {
           <li>What you submit — decks, collections, votes — is used to run the site and improve its recommendations.</li>
           <li>
             We never sell your data, and never use it for anything else. No ads. The only analytics are cookieless page-view counts, and
-            they exist so the person who built this can watch people use it and get excited.
+            they're there so I (Steve, who built this) can watch people use it and get excited.
           </li>
           <li>Links to TCGplayer are affiliate links. They help pay for the servers and never change which cards we suggest.</li>
           <li>You can delete your account at any time from your account page.</li>
@@ -121,9 +121,9 @@ export default function PrivacyPage() {
           day, so it can&apos;t follow you across days or sites.
         </p>
         <p>
-          Honestly, it&apos;s there for one reason: Spell Chasm is a hobby project, and its maker likes opening the dashboard and getting
-          excited that people are using it. The numbers don&apos;t feed recommendations, aren&apos;t shared with anyone and aren&apos;t used
-          for anything else.
+          Honestly, it&apos;s there for one reason. I&apos;m Steve, a software engineer who likes making stuff and things, and Spell Chasm
+          is one of those things. I like opening the dashboard and getting excited when I see people using it. The numbers don&apos;t feed
+          recommendations, aren&apos;t shared with anyone and aren&apos;t used for anything else.
         </p>
       </Section>
 
