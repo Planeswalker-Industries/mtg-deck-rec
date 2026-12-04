@@ -58,4 +58,4 @@ Status on 2026-12-04, branch `ccr-f1d5b610-6hrqc0`. Items 1–17 are committed a
 ## Open
 
 - A deck an admin made private can be made public again by its owner (item 9).
-- Hosted needs migrations 20261204000800–001000 applied with the release, and the VPS worker redeployed so it records the search index state (item 12).
+- The release must apply every `20261204*` migration on hosted (000100–001000). The VPS worker must be redeployed so it records the search index state (item 12).
