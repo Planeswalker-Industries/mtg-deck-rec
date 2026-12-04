@@ -1852,7 +1852,7 @@ function sliceTables(heldOut: readonly EvalDeck[], data: Data, baseline: RunResu
     },
     bands: [
       ...BRACKET_BANDS.map((band) => sliceRow(BAND_LABELS[band], byBand.get(band) ?? [], baseRecall, candRecall, e)),
-      sliceRow(`declared ${DECLARED_HIGH_BRACKET}–5 (the authors' own, a yardstick only)`, declaredHigh, baseRecall, candRecall, e),
+      sliceRow(`declared ${DECLARED_HIGH_BRACKET}+ (the authors' own, a yardstick only)`, declaredHigh, baseRecall, candRecall, e),
     ],
   };
 }
@@ -2045,6 +2045,9 @@ export async function evalHoldout({
       trainingLines.push(`candidate ${arm.decks.toLocaleString('en-US')} (${arm.bySource})`);
       rankers.push(`candidate ${rankerOf(candidateSettings.scoring)}`);
       const graded = run(candidateSettings, data, arm.training, arm.trainingDecks, heldOut, brackets);
+      // A commander keeps the baseline's size bucket: an arm that counts more sources can move it up one, and the bucket
+      // check must compare the same commanders.
+      for (const [key, c] of graded.commanders) c.bucket = baseline.commanders.get(key)?.bucket ?? c.bucket;
       candidate = graded;
       const candidateSummary = summarize('Candidate', graded, order, e, sections);
       summaries.push(candidateSummary);

@@ -52,7 +52,7 @@ Sprint "TopDeck evaluation" (plan `docs/plan_files/2026-12-03-topdeck-evaluation
 - [x] Task 2: Player-deck gate, TopDeck slice and bracket bands
 - [x] Task 3: Hosted snapshot, then A against B and A against C
 - [x] Task 4: Regression fixtures for the winner, and the owner's SQL
-- [ ] Task 5: Sprint end
+- [x] Task 5: Sprint end
 
 Measured 2026-12-03 on hosted snapshot `hosted-2026-12-03.v8` (464,752 decks; seeded 10% split, 4,050 commanders, 35,303 held-out player decks, 10,688 TopDeck decks). Training: A 319,142 player decks; B and C 415,005 (TopDeck 95,863 after exact-copy dedupe). A's numbers are identical in both runs. Reports in `X:\mtg_proj\reports`: B `eval-2026-12-03T23-09-27-667Z.md`, C refit `ranker-2026-12-03T23-22-55-232Z.md` (weights `learned-ranker-2026-12-03T23-22-55-231Z.json`), C `eval-2026-12-03T23-54-26-466Z.md`.
 
@@ -71,6 +71,10 @@ Measured 2026-12-03 on hosted snapshot `hosted-2026-12-03.v8` (464,752 decks; se
 Winner: none. Hold-out grades recovery of what players built, not card quality, so it can under-credit TopDeck's stronger picks but not over-credit them. These are not narrow fails, and the high band loses most, so the measure gives no sign of a bracket-4/5 gain. Cuts precision rises 2.4 points in both.
 
 No winner, so Task 4 ran no regression fixtures and wrote no hosted SQL.
+
+Measured before a fix to the gate: B and C bucketed each commander by their own training count, so TopDeck could move a commander up a bucket and the bucket check compared different commanders. The buckets row is only approximate. The adds and non-staple lifts don't depend on buckets and fail on their own, so the verdict stands.
+
+Recommendation: keep `countTopdeckDecks` off. B and C mix tournament decks into the same per-commander play rates as player decks, which pulls a commander's rates toward its tournament shell. The next step is TopDeck as its own learned-ranker input (a tournament rate kept apart from player rates), refit and gated.
 
 - [ ] Re-measure (refit C and the gate) after a few weeks of TopDeck syncs
 
