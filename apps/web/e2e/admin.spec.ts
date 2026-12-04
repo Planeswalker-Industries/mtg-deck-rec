@@ -43,6 +43,13 @@ const ADMIN_API = [
   "/api/admin/errors/mutes",
   "/api/admin/health",
   "/api/admin/settings",
+  "/api/admin/reports/1/errors",
+] as const;
+
+/** Writes that change something beyond one record, refused signed out before their body is read. */
+const ADMIN_WRITES = [
+  { method: "PUT", path: "/api/admin/settings", data: { key: "serving_limits", value: {}, expected: {} } },
+  { method: "POST", path: "/api/admin/revalidate", data: { path: "/" } },
 ] as const;
 
 test("signed out, the admin API refuses", async ({ request }) => {
@@ -50,6 +57,10 @@ test("signed out, the admin API refuses", async ({ request }) => {
     const res = await request.get(path);
     expect(res.status(), path).toBe(401);
     expect((await res.json()).error.code, path).toBe("UNAUTHENTICATED");
+  }
+  for (const { method, path, data } of ADMIN_WRITES) {
+    const res = await request.fetch(path, { method, data });
+    expect(res.status(), `${method} ${path}`).toBe(401);
   }
 });
 

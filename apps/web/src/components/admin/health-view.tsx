@@ -11,6 +11,7 @@ import { ErrorText } from "@/components/ui/error-text";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TEXT_LINK, TOGGLE_OFF, TOGGLE_ON } from "@/lib/constants";
 import { ago } from "./crawls-view";
+import { RevalidateForm } from "./revalidate";
 import type { AdminDataProvider } from "./data-provider";
 
 const SECTION = "flex min-w-0 flex-col gap-2 border-t border-seam pt-4 first:border-t-0 first:pt-0";
@@ -60,6 +61,15 @@ export function HealthView() {
           <SearchSection data={data} />
           <FallbackSection data={data} />
           <LatencySection data={data} hours={hours} onHours={setHours} />
+          <section aria-labelledby="health-cache" className={SECTION}>
+            <h2 id="health-cache" className={SECTION_HEADING}>
+              Page cache
+            </h2>
+            <p className="max-w-prose text-sm text-muted-foreground">
+              Refresh one page that shows something old: its next visit renders it afresh. Data the worker writes renews itself.
+            </p>
+            <RevalidateForm />
+          </section>
         </div>
       )}
     </div>

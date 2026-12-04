@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Title, useDataProvider } from "react-admin";
-import { Link as RouterLink } from "react-router-dom";
+import { Link as RouterLink, useSearchParams } from "react-router-dom";
 import {
   BellOff,
   Check,
@@ -21,14 +21,15 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import { cn } from "cn";
-import type {
-  AdminErrorEvent,
-  AdminErrorMute,
-  AdminErrorMuted,
-  AdminErrorSort,
-  AdminErrorTicket,
-  AdminErrorTicketPage,
-  AdminErrorTriage,
+import {
+  MAX_ERROR_AREA_CHARS,
+  type AdminErrorEvent,
+  type AdminErrorMute,
+  type AdminErrorMuted,
+  type AdminErrorSort,
+  type AdminErrorTicket,
+  type AdminErrorTicketPage,
+  type AdminErrorTriage,
 } from "@/lib/admin/types";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -52,6 +53,20 @@ const WHEN = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: 
 /** The list as it opens: open tickets, muted ones left out, most recently seen first. */
 const DEFAULT_FILTER: AdminErrorFilter = { openOnly: true, level: null, source: null, area: null, muted: "hide", sort: "last_seen" };
 
+/**
+ * The filter a link opens the list with: `?area=` narrows to an area, `open=all` keeps resolved tickets and
+ * `muted=all` muted ones (a feedback report links to the tickets around it this way). Anything else is the default.
+ */
+function filterFromAddress(params: URLSearchParams): AdminErrorFilter {
+  const area = params.get("area");
+  return {
+    ...DEFAULT_FILTER,
+    ...(area && area.length <= MAX_ERROR_AREA_CHARS ? { area } : {}),
+    ...(params.get("open") === "all" ? { openOnly: false } : {}),
+    ...(params.get("muted") === "all" ? { muted: "all" as const } : {}),
+  };
+}
+
 const ticketsKey = (filter: AdminErrorFilter) => ["admin", "error-tickets", filter] as const;
 const TRIAGE_QUERY = ["admin", "error-triage"] as const;
 
@@ -72,7 +87,8 @@ export function ErrorsView() {
   const router = useRouter();
   const dataProvider = useDataProvider<AdminDataProvider>();
   const queryClient = useQueryClient();
-  const [filter, setFilter] = useState<AdminErrorFilter>(DEFAULT_FILTER);
+  const [params] = useSearchParams();
+  const [filter, setFilter] = useState<AdminErrorFilter>(() => filterFromAddress(params));
   const key = ticketsKey(filter);
   const {
     query,

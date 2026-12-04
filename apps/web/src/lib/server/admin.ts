@@ -24,6 +24,7 @@ import type {
   AdminDeckPage,
   AdminTrends,
   AdminErrorTriage,
+  AdminReportErrorTicket,
   AdminServiceHealth,
   AdminCollectionItemPage,
   AdminCrawledDeckCard,
@@ -100,6 +101,8 @@ export async function listAdminUsers(db: AuthedClient, input: ListAdminUsersInpu
     p_user_id: input.userId,
     p_search: input.search,
     p_admins_only: input.adminsOnly,
+    // Named only when set, so a deploy ahead of the migration that adds it still lists users.
+    ...(input.bannedOnly ? { p_banned_only: true } : {}),
     p_sort: input.sort,
     p_ascending: input.ascending,
     p_offset: input.offset,
@@ -833,4 +836,15 @@ export async function setAdminSetting(db: AuthedClient, input: UpdateAdminSettin
   const { data, error } = await db.rpc("admin_set_config", { p_key: input.key, p_value: input.value, p_expected: input.expected });
   if (error) throw asAdminError(error);
   return data;
+}
+
+// ---------------------------------------------------------------------------
+// Report → error tickets
+// ---------------------------------------------------------------------------
+
+/** The error tickets around one feedback report, newest event first. */
+export async function getAdminReportErrorTickets(db: AuthedClient, reportId: number): Promise<AdminReportErrorTicket[]> {
+  const { data, error } = await db.rpc("admin_report_error_tickets", { p_report_id: reportId });
+  if (error) throw asAdminError(error);
+  return data as unknown as AdminReportErrorTicket[];
 }

@@ -34,6 +34,7 @@ import {
   type AdminErrorMuted,
   type AdminErrorSort,
   type AdminErrorTriage,
+  type AdminReportErrorTicket,
   type AdminServiceHealth,
   type AdminUserPage,
 } from "@/lib/admin/types";
@@ -58,6 +59,7 @@ const SYNC_RUNS = "/api/admin/sync-runs";
 const ACCEPT_RATES = "/api/admin/accept-rates";
 const DECKS = "/api/admin/decks";
 const SETTINGS = "/api/admin/settings";
+const REVALIDATE = "/api/admin/revalidate";
 const HOME = "/api/admin/home";
 const CRAWLS = "/api/admin/crawls";
 const WORKER = "/api/admin/worker";
@@ -158,6 +160,7 @@ const users: ResourceApi = {
     const search = searchText(params);
     if (search) query.set("q", search);
     if (resource === "platform-admins" || params.filter?.adminsOnly === true) query.set("adminsOnly", "1");
+    if (params.filter?.bannedOnly === true) query.set("bannedOnly", "1");
     const page = await call<AdminUserPage>(`${USERS}?${query}`);
     return { data: page.users, total: page.total };
   },
@@ -303,6 +306,8 @@ const provider = {
     call<null>(`${REPORTS}/${id}`, { method: "PATCH", body: JSON.stringify({ resolved }) }),
   replyToReport: (id: number, message: string, resolve: boolean) =>
     call<AdminFeedbackReply>(`${REPORTS}/${id}/replies`, { method: "POST", body: JSON.stringify({ message, resolve }) }),
+  getReportErrors: (id: number) => call<AdminReportErrorTicket[]>(`${REPORTS}/${id}/errors`),
+  revalidatePage: (path: string) => call<{ path: string }>(REVALIDATE, { method: "POST", body: JSON.stringify({ path }) }),
   getErrorTickets: (filter: AdminErrorFilter, offset: number) => {
     const query = new URLSearchParams({ open: filter.openOnly ? "1" : "0", offset: String(offset), limit: String(INBOX_PAGE) });
     if (filter.level) query.set("level", filter.level);
@@ -388,6 +393,8 @@ export type AdminDataProvider = DataProvider &
     | "getReports"
     | "setReportResolved"
     | "replyToReport"
+    | "getReportErrors"
+    | "revalidatePage"
     | "getErrorTickets"
     | "getErrorEvents"
     | "resolveErrors"

@@ -2593,6 +2593,7 @@ export type Database = {
         Args: {
           p_admins_only?: boolean
           p_ascending?: boolean
+          p_banned_only?: boolean
           p_limit?: number
           p_offset?: number
           p_search?: string
@@ -2635,6 +2636,10 @@ export type Database = {
       admin_rename_deck: {
         Args: { p_deck_id: string; p_name: string }
         Returns: string
+      }
+      admin_report_error_tickets: {
+        Args: { p_report_id: number }
+        Returns: Json
       }
       admin_request_worker_run: { Args: { p_duty: string }; Returns: Json }
       admin_resolve_error_tickets: {

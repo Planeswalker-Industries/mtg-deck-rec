@@ -1,6 +1,6 @@
 # Admin dashboard plan
 
-Status on 2026-12-04, branch `ccr-f1d5b610-6hrqc0`. Items 1–13 are committed.
+Status on 2026-12-04, branch `ccr-f1d5b610-6hrqc0`. Items 1–14 are committed.
 
 ## Done (committed)
 
@@ -33,12 +33,10 @@ Status on 2026-12-04, branch `ccr-f1d5b610-6hrqc0`. Items 1–13 are committed.
     - A review dialog lists each changed value before saving.
     - `admin_set_config(key, value, expected)` refuses a save over a value that changed since it was read, and audits `admin.settings` with the values before and after.
     - The scoring section warns that the `eval:holdout` gate isn't run here.
-
-## 14. Small additions
-
-- [ ] A banned-only filter on Users.
-- [ ] A report links to the error tickets for its page and time.
-- [ ] A "Revalidate this page" button that calls the revalidate route for a path.
+14. **Small additions:**
+    - Users has a Banned only switch (`admin_list_users(p_banned_only)`, sent only when on).
+    - Each report has "Errors around this report" (`admin_report_error_tickets`): tickets with an event on its page or from its sender, from an hour before to five minutes after. Each links to Error tickets filtered by its area; that list now takes `?area=`, `open=all` and `muted=all`.
+    - "Refresh this page's cache" on each report, and a path form on Health (`POST /api/admin/revalidate`, `revalidatePath`).
 
 ## 15. Safer account delete
 

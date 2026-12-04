@@ -34,6 +34,8 @@ import { UserDecks } from "./user-decks";
  */
 
 const userFilters = [<SearchInput key="q" source="q" alwaysOn placeholder="Email, name or id" />];
+/** The full list's filters: the search, and only accounts whose ban is still in force. */
+const userListFilters = [...userFilters, <BooleanInput key="bannedOnly" source="bannedOnly" label="Banned only" alwaysOn />];
 
 const UserTitle = () => {
   const record = useRecordContext<AdminUser>();
@@ -69,7 +71,7 @@ const StatusPills = () => {
 const tabular = { sx: { fontVariantNumeric: "tabular-nums" } } as const;
 
 export const UserList = () => (
-  <List filters={userFilters} sort={{ field: "createdAt", order: "DESC" }} perPage={25} actions={<TopToolbar />} empty={false}>
+  <List filters={userListFilters} sort={{ field: "createdAt", order: "DESC" }} perPage={25} actions={<TopToolbar />} empty={false}>
     <Datagrid rowClick="show" bulkActionButtons={false}>
       {/* Plain text, not an EmailField: the whole row opens the record, and a mailto link inside it is a second
           target competing for the same click. The address is a mail link on the Show screen, where it is a choice. */}

@@ -410,6 +410,44 @@ select chk('a save that changes nothing records nothing',
   (select count(*) = 0 from public.audit_log where action = 'admin.settings' and payload->>'key' = 'admin_alerts'
      and actor = 'aaaaaaaa-0000-4000-8000-0000000000d1'));
 
+-- === Users: banned only; a report's nearby error tickets ===
+update auth.users set banned_until = now() + interval '1 day' where id = 'bbbbbbbb-0000-4000-8000-0000000000d1';
+insert into public.feedback_reports (id, user_id, message, page_path, created_at)
+overriding system value
+values (990001, 'bbbbbbbb-0000-4000-8000-0000000000d1', 'the page broke', '/decks/near', now() - interval '1 hour');
+insert into public.error_tickets (id, fingerprint, level, source, area, code, message, page_path, occurrences, first_seen_at, last_seen_at)
+overriding system value
+values
+  (990101, repeat('a', 64), 'error', 'server', 'report.near', 'X', 'near on the page', '/decks/near', 1, now() - interval '70 minutes', now() - interval '70 minutes'),
+  (990102, repeat('b', 64), 'error', 'client', 'report.account', 'Y', 'same account elsewhere', '/other', 1, now() - interval '62 minutes', now() - interval '62 minutes'),
+  (990103, repeat('c', 64), 'error', 'server', 'report.far', 'Z', 'too long before', '/decks/near', 1, now() - interval '3 hours', now() - interval '3 hours'),
+  (990104, repeat('d', 64), 'error', 'server', 'report.other', 'W', 'someone else elsewhere', '/elsewhere', 1, now() - interval '61 minutes', now() - interval '61 minutes');
+insert into public.error_events (ticket_id, occurred_at, user_id, page_path, message)
+values
+  (990101, now() - interval '70 minutes', null, '/decks/near', 'near on the page'),
+  (990102, now() - interval '62 minutes', 'bbbbbbbb-0000-4000-8000-0000000000d1', '/other', 'same account elsewhere'),
+  (990103, now() - interval '3 hours', null, '/decks/near', 'too long before'),
+  (990104, now() - interval '61 minutes', null, '/elsewhere', 'someone else elsewhere');
+
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"bbbbbbbb-0000-4000-8000-0000000000d1"}';
+select refused('non-admin cannot read a report''s errors', 'select public.admin_report_error_tickets(990001)');
+
+set local request.jwt.claims = '{"sub":"aaaaaaaa-0000-4000-8000-0000000000d1"}';
+select chk('banned only lists the banned account',
+  (select bool_and(banned_until > now()) and bool_or(id = 'bbbbbbbb-0000-4000-8000-0000000000d1')
+     from public.admin_list_users(p_banned_only => true)));
+select chk('without it the admin is listed too',
+  (select count(*) = 1 from public.admin_list_users(p_search => 'dash-admin@test.invalid')));
+select chk('a report finds the tickets on its page and from its sender, in its window',
+  (select array_agg((x->>'ticketId')::bigint order by (x->>'ticketId')::bigint) = array[990101, 990102]::bigint[]
+     from jsonb_array_elements(public.admin_report_error_tickets(990001)) x));
+select chk('each says why it matched',
+  (select bool_and(case (x->>'ticketId')::bigint when 990101 then (x->>'samePage')::boolean and not (x->>'sameAccount')::boolean
+                                                   else (x->>'sameAccount')::boolean and not (x->>'samePage')::boolean end)
+     from jsonb_array_elements(public.admin_report_error_tickets(990001)) x));
+reset role;
+
 select name, case when ok then 'PASS' else 'FAIL' end as result, detail from t order by ctid;
 select count(*) filter (where not ok) as failures, count(*) as total from t;
 

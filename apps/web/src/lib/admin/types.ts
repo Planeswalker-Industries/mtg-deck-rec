@@ -619,3 +619,18 @@ export interface AdminServiceHealth {
   /** The search API's readiness as this server saw it just now, and how long it took to answer. */
   searchApi: { configured: boolean; ok: boolean; ms: number | null };
 }
+
+/** An error ticket with an event near a feedback report: on its page, or from its sender. */
+export interface AdminReportErrorTicket {
+  ticketId: number;
+  level: "error" | "warning";
+  area: string;
+  code: string | null;
+  message: string;
+  resolved: boolean;
+  /** Its events in the report's window. */
+  events: number;
+  samePage: boolean;
+  sameAccount: boolean;
+  lastAt: string;
+}

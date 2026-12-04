@@ -48,6 +48,8 @@ export interface ListAdminUsersInput {
   userId?: string;
   search?: string;
   adminsOnly: boolean;
+  /** Only accounts whose ban is still in force. */
+  bannedOnly?: boolean;
   sort: (typeof ADMIN_USER_SORTS)[number];
   ascending: boolean;
   offset: number;
@@ -58,6 +60,7 @@ export const listAdminUsersInputSchema: InputSchema<ListAdminUsersInput> = z.obj
   userId: uuid.optional(),
   search: z.string().max(MAX_SEARCH_CHARS, "That search is too long.").optional(),
   adminsOnly: z.boolean().default(false),
+  bannedOnly: z.boolean().optional(),
   sort: z.enum(ADMIN_USER_SORTS).default("created_at"),
   ascending: z.boolean().default(false),
   offset: z.int().min(0).max(100_000).default(0),
@@ -391,3 +394,24 @@ export const updateAdminSettingInputSchema: InputSchema<UpdateAdminSettingInput>
     for (const message of settingProblems(input.key, input.expected, input.value))
       ctx.addIssue({ code: "custom", path: ["value"], message });
   });
+
+/** The longest path a page cache refresh takes: Next.js refuses paths over 1024 characters. */
+const MAX_REVALIDATE_PATH_CHARS = 1024;
+
+export interface RevalidateAdminPathInput {
+  path: string;
+}
+
+/** A site path: from the root, without the query or fragment (they don't name a separate page). */
+export const revalidateAdminPathInputSchema: InputSchema<RevalidateAdminPathInput> = z.object({
+  path: z
+    .string()
+    .trim()
+    .transform((path) => path.replace(/[?#].*$/, "").replace(/(.)\/+$/, "$1"))
+    .pipe(
+      z
+        .string()
+        .max(MAX_REVALIDATE_PATH_CHARS, "That path is too long.")
+        .regex(/^\/(?!\/)[^\s]*$/, "A path starts with a single / and has no spaces, like /commanders/atraxa."),
+    ),
+});

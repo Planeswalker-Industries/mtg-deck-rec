@@ -4,9 +4,10 @@ import type { Route } from "next";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Title, useDataProvider } from "react-admin";
-import { CircleAlert, CircleCheck, Clock, Inbox, MailCheck, Reply } from "lucide-react";
+import { Link as RouterLink } from "react-router-dom";
+import { CircleAlert, CircleCheck, Clock, Inbox, MailCheck, Reply, TriangleAlert } from "lucide-react";
 import { cn } from "cn";
 import { MAX_FEEDBACK_REPLY_CHARS } from "@/lib/admin/schemas";
 import type { AdminFeedbackReply, AdminFeedbackReport, AdminFeedbackReportPage } from "@/lib/admin/types";
@@ -20,6 +21,7 @@ import { TEXT_LINK, TOGGLE_OFF, TOGGLE_ON } from "@/lib/constants";
 import type { AdminDataProvider } from "./data-provider";
 import { OPEN_COUNTS_QUERY } from "./open-counts";
 import { useEditPages, useOffsetPages } from "./paged";
+import { RevalidateButton } from "./revalidate";
 
 /** Rows drawn while the first page loads: enough to fill a phone screen. */
 const SKELETON_ROWS = 3;
@@ -180,10 +182,14 @@ export function ReportsView() {
                     if (closes) countsChanged();
                   }}
                 />
+                <ReportErrors reportId={report.id} />
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <Link href={report.pagePath as Route} className={cn(TEXT_LINK, "min-w-0 text-sm break-all")}>
-                    {report.pagePath}
-                  </Link>
+                  <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+                    <Link href={report.pagePath as Route} className={cn(TEXT_LINK, "min-w-0 text-sm break-all")}>
+                      {report.pagePath}
+                    </Link>
+                    <RevalidateButton path={report.pagePath} />
+                  </span>
                   <Button
                     type="button"
                     variant="outline"
@@ -211,6 +217,78 @@ export function ReportsView() {
           </Button>
         )}
       </div>
+    </div>
+  );
+}
+
+const LEVEL = {
+  error: { Icon: CircleAlert, label: "Error", className: "text-destructive" },
+  warning: { Icon: TriangleAlert, label: "Warning", className: "text-warning" },
+} as const;
+
+/**
+ * The error tickets around a report (on its page, or from its sender, shortly before it), read when opened. Each links
+ * to the Error tickets list narrowed to its area, resolved and muted ones included, since the report's may be either.
+ */
+function ReportErrors({ reportId }: { reportId: number }) {
+  const dataProvider = useDataProvider<AdminDataProvider>();
+  const [open, setOpen] = useState(false);
+  const errors = useQuery({
+    queryKey: ["admin", "report-errors", reportId],
+    queryFn: () => dataProvider.getReportErrors(reportId),
+    enabled: open,
+  });
+  const listId = `report-${reportId}-errors`;
+
+  return (
+    <div className="flex flex-col gap-2">
+      <Button
+        type="button"
+        variant="ghost"
+        className="h-11 self-start px-0 sm:h-9"
+        aria-expanded={open}
+        aria-controls={listId}
+        onClick={() => setOpen((was) => !was)}
+      >
+        {open ? "Hide errors around this report" : "Errors around this report"}
+      </Button>
+      {open && (
+        <div id={listId} className="flex flex-col gap-2">
+          {errors.isPending && <Skeleton className="h-12 w-full" />}
+          {errors.isError && <ErrorText>{errors.error.message}</ErrorText>}
+          {errors.data?.length === 0 && (
+            <p className="text-sm text-muted-foreground">No errors on this page or from this account in the hour before it.</p>
+          )}
+          {errors.data && errors.data.length > 0 && (
+            <ul className="flex flex-col divide-y divide-seam">
+              {errors.data.map((t) => {
+                const level = LEVEL[t.level];
+                const where = [t.samePage && "on this page", t.sameAccount && "from this account"].filter(Boolean).join(", ");
+                const query = new URLSearchParams({ area: t.area, open: "all", muted: "all" });
+                return (
+                  <li key={t.ticketId} className="flex min-w-0 flex-col gap-0.5 py-2 text-sm first:pt-0">
+                    <span className="flex flex-wrap items-center gap-x-2">
+                      <span className={cn("flex items-center gap-1 font-semibold", level.className)}>
+                        <level.Icon aria-hidden className="size-4 shrink-0" />
+                        {level.label}
+                      </span>
+                      <RouterLink to={`/errors?${query}`} className={cn(TEXT_LINK, "font-mono break-all")}>
+                        {t.area}
+                        {t.code && ` · ${t.code}`}
+                      </RouterLink>
+                      {t.resolved && <span className="text-xs text-muted-foreground">resolved</span>}
+                    </span>
+                    <span className="line-clamp-2 break-words">{t.message}</span>
+                    <span className="text-xs text-muted-foreground">
+                      {`${t.events} ${t.events === 1 ? "time" : "times"} ${where}, last ${WHEN.format(new Date(t.lastAt))}`}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+      )}
     </div>
   );
 }
