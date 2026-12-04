@@ -77,7 +77,7 @@ const TRENDS_STALE_MS = 5 * 60_000;
 
 const NEXT_AT = new Intl.DateTimeFormat(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" });
 const SCHEDULE_QUERY = ["admin", "worker-schedule"] as const;
-/** Placeholder rows while the crawl sources load: archidekt and moxfield. */
+/** Placeholder rows while the crawl sources load: as many as there are crawl sources today. */
 const CRAWL_SOURCE_COUNT = 2;
 
 /** Every stat and crawl row is a whole-item link, at least 44 px tall on a phone. */

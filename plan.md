@@ -1,6 +1,6 @@
 # Admin dashboard plan
 
-Status on 2026-12-04, branch `ccr-f1d5b610-6hrqc0`. Items 1–15 are committed.
+Status on 2026-12-04, branch `ccr-f1d5b610-6hrqc0`. Items 1–16 are committed.
 
 ## Done (committed)
 
@@ -43,10 +43,10 @@ Status on 2026-12-04, branch `ccr-f1d5b610-6hrqc0`. Items 1–15 are committed.
     - `DELETE /api/admin/users/:id` checks that `confirm` against the stored account before it deletes.
     - React Admin's own delete is refused.
     - Checked without deleting: the check script aborted every DELETE and never pressed the button.
-
-## 16. Crawl source filters from data
-
-- [ ] Build the source filter on the crawls screen from the sources endpoint, not a hardcoded list: drop moxfield and add TopDeck.
+16. **Crawl source filters from data:**
+    - Deck crawls offers each crawl source that is on or has decks, and TopDeck on the same rule from its overview. Moxfield (off, no decks) drops out and TopDeck joins.
+    - The list route accepts `topdeck`, one of the `crawl.decks` view's sources.
+    - A TopDeck.gg credit shows whenever its decks are on screen.
 
 ## 17. Cleanup
 

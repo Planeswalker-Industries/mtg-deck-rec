@@ -6,13 +6,20 @@ import { Title, useDataProvider } from "react-admin";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { AlertTriangle, ChevronDown, ExternalLink, Layers, Search } from "lucide-react";
 import { cn } from "cn";
-import type { AdminCrawledDeck, AdminCrawledDeckCard, AdminCrawledDeckPage, AdminCrawlSource } from "@/lib/admin/types";
+import type {
+  AdminCrawledDeck,
+  AdminCrawledDeckCard,
+  AdminCrawledDeckPage,
+  AdminCrawledDeckSource,
+  AdminCrawlSource,
+  AdminTopdeckOverview,
+} from "@/lib/admin/types";
 import type { AdminDataProvider } from "./data-provider";
 import { useOffsetPages } from "./paged";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import { TOGGLE_OFF, TOGGLE_ON } from "@/lib/constants";
+import { TEXT_LINK, TOGGLE_OFF, TOGGLE_ON } from "@/lib/constants";
 import { ErrorText } from "@/components/ui/error-text";
 
 /** Typing waits this long before asking again, so a word is one request rather than one per letter. */
@@ -26,8 +33,22 @@ const SOURCE_COLUMN = "flex min-w-0 flex-col gap-3 py-3 sm:px-4 sm:first:pl-0 sm
 /** Rows past this one appear together: a stagger only says "these arrived" for the few the eye can follow. */
 const STAGGER_ROWS = 12;
 
-const SOURCES = ["archidekt", "moxfield"] as const;
-type SourceFilter = (typeof SOURCES)[number] | "all";
+/** Every source the crawled decks can come from (the `crawl.decks` view), each with its name as written. */
+const SOURCE_LABEL: Record<AdminCrawledDeckSource, string> = { archidekt: "Archidekt", moxfield: "Moxfield", topdeck: "TopDeck" };
+type SourceFilter = AdminCrawledDeckSource | "all";
+const TOPDECK_URL = "https://topdeck.gg";
+
+/**
+ * The sources worth a filter: each crawl source that is on or has decks, and TopDeck on the same rule. A source
+ * switched off with nothing crawled (Moxfield, behind Cloudflare) has nothing to filter to.
+ */
+function filterSources(crawl: AdminCrawlSource[] | undefined, topdeck: AdminTopdeckOverview | undefined): AdminCrawledDeckSource[] {
+  const shown = (crawl ?? [])
+    .filter((s) => (!s.disabled || s.decks > 0) && s.source in SOURCE_LABEL)
+    .map((s) => s.source as AdminCrawledDeckSource);
+  if (topdeck && (topdeck.disabledReason === null || topdeck.rawDecks > 0)) shown.push("topdeck");
+  return shown;
+}
 
 /** The deck's page on the site it came from, so a row can be checked against the original in one click. */
 function deckUrl(source: string, id: string): string | null {
@@ -276,6 +297,9 @@ export function CrawlsView() {
   const [text, setText] = useState("");
   const [search, setSearch] = useState("");
   const sources = useQuery({ queryKey: ["admin", "crawl-sources"], queryFn: () => dataProvider.getCrawlSources() });
+  // The same read as the admin home's TopDeck section, so the two share it.
+  const topdeck = useQuery({ queryKey: ["admin", "topdeck"], queryFn: () => dataProvider.getTopdeckOverview() });
+  const filters = filterSources(sources.data, topdeck.data);
   const {
     query,
     rows: decks,
@@ -329,18 +353,18 @@ export function CrawlsView() {
         <h2 className="font-heading text-lg leading-none font-semibold">Decks</h2>
         <div className="flex flex-wrap items-center gap-2">
           <div role="group" aria-label="Source" className="flex gap-1">
-            {(["all", ...SOURCES] as const).map((s) => (
+            {(["all", ...filters] as const).map((s) => (
               <button
                 key={s}
                 type="button"
                 aria-pressed={source === s}
                 onClick={() => setSource(s)}
                 className={cn(
-                  "min-h-11 rounded-md px-3 text-sm font-normal capitalize transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:min-h-9",
+                  "min-h-11 rounded-md px-3 text-sm font-normal transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:min-h-9",
                   source === s ? TOGGLE_ON : TOGGLE_OFF,
                 )}
               >
-                {s}
+                {s === "all" ? "All" : SOURCE_LABEL[s]}
               </button>
             ))}
           </div>
@@ -356,6 +380,16 @@ export function CrawlsView() {
             />
           </div>
         </div>
+
+        {(source === "topdeck" || decks?.some((d) => d.source === "topdeck")) && (
+          <p className="text-xs text-muted-foreground">
+            Tournament decklists from{" "}
+            <a href={TOPDECK_URL} target="_blank" rel="noopener noreferrer" className={TEXT_LINK}>
+              TopDeck.gg
+            </a>
+            , for aggregate play rates only.
+          </p>
+        )}
 
         {total !== null && (
           <p aria-live="polite" className="text-xs text-muted-foreground tabular-nums">

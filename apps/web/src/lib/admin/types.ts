@@ -426,6 +426,10 @@ export interface AdminWorkerSchedule extends WorkerScheduleFacts {
  * The admin home's TopDeck panel (`admin_topdeck_overview`, T113): what the fetch holds, and whether recommendations
  * count its decks (`app_config.corpus.countTopdeckDecks`).
  */
+/** The sources of the crawled decks (the `crawl.decks` view): the two crawlers and TopDeck's tournament decks. */
+export const ADMIN_CRAWLED_DECK_SOURCES = ["archidekt", "moxfield", "topdeck"] as const;
+export type AdminCrawledDeckSource = (typeof ADMIN_CRAWLED_DECK_SOURCES)[number];
+
 export interface AdminTopdeckOverview {
   counted: boolean;
   /** Set when a refusal switched the fetch off; a person clears it. */

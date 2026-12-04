@@ -6,6 +6,7 @@ import {
   ADMIN_ACCEPT_RATE_DAYS,
   ADMIN_AUDIT_PAGE,
   ADMIN_COLLECTION_PAGE,
+  ADMIN_CRAWLED_DECK_SOURCES,
   ADMIN_DECK_PAGE,
   ADMIN_HEALTH_HOURS,
   ADMIN_BULK_RESOLVE_MAX,
@@ -162,8 +163,8 @@ export interface ListAdminCrawledDecksInput {
 }
 
 export const listAdminCrawledDecksInputSchema: InputSchema<ListAdminCrawledDecksInput> = z.object({
-  // The two crawl sources. A closed set rather than free text: it reaches a filter on a schema nothing else can see.
-  source: z.enum(["archidekt", "moxfield"]).optional(),
+  // The crawled decks' sources. A closed set rather than free text: it reaches a filter on a schema nothing else can see.
+  source: z.enum(ADMIN_CRAWLED_DECK_SOURCES).optional(),
   search: z.string().max(MAX_ADMIN_SEARCH_CHARS).optional(),
   offset: z.int().min(0).max(100_000).default(0),
   limit: z.int().min(1).max(ADMIN_PER_PAGE_MAX).default(25),
