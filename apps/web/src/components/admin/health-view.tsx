@@ -10,7 +10,7 @@ import { ADMIN_HEALTH_HOURS, type AdminServiceHealth } from "@/lib/admin/types";
 import { ErrorText } from "@/components/ui/error-text";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TEXT_LINK, TOGGLE_OFF, TOGGLE_ON } from "@/lib/constants";
-import { ago } from "./crawls-view";
+import { ago } from "./format";
 import { RevalidateForm } from "./revalidate";
 import type { AdminDataProvider } from "./data-provider";
 

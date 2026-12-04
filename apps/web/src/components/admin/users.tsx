@@ -29,6 +29,7 @@ import { Pill, Pills } from "./pill";
 import { UserCollection } from "./user-collection";
 import { UserDangerZone } from "./user-delete";
 import { UserDecks } from "./user-decks";
+import { tabular } from "./format";
 
 /**
  * User management. The list is the whole account table; the editor exposes exactly the three things an admin can
@@ -69,9 +70,6 @@ const StatusPills = () => {
     </Pills>
   );
 };
-
-/** Counts line up when their figures are the same width, so a column of them can be read down rather than across. */
-const tabular = { sx: { fontVariantNumeric: "tabular-nums" } } as const;
 
 export const UserList = () => (
   <List filters={userListFilters} sort={{ field: "createdAt", order: "DESC" }} perPage={25} actions={<TopToolbar />} empty={false}>

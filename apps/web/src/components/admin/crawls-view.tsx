@@ -15,6 +15,7 @@ import type {
   AdminTopdeckOverview,
 } from "@/lib/admin/types";
 import type { AdminDataProvider } from "./data-provider";
+import { ago } from "./format";
 import { useOffsetPages } from "./paged";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -55,26 +56,6 @@ function deckUrl(source: string, id: string): string | null {
   if (source === "archidekt") return `https://archidekt.com/decks/${id}`;
   if (source === "moxfield") return `https://moxfield.com/decks/${id}`;
   return null;
-}
-
-export function ago(iso: string | null): string {
-  if (!iso) return "never";
-  const seconds = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
-  // Each step: how many of the current unit make the next one, and that next unit's letter.
-  const steps: [number, string][] = [
-    [60, "m"],
-    [60, "h"],
-    [24, "d"],
-    [365, "y"],
-  ];
-  let value = seconds;
-  let unit = "s";
-  for (const [size, next] of steps) {
-    if (value < size) break;
-    value /= size;
-    unit = next;
-  }
-  return `${Math.floor(value)}${unit} ago`;
 }
 
 const plural = (n: number, word: string) => `${n.toLocaleString()} ${word}${n === 1 ? "" : "s"}`;

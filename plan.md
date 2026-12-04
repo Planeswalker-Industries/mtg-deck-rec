@@ -1,6 +1,6 @@
 # Admin dashboard plan
 
-Status on 2026-12-04, branch `ccr-f1d5b610-6hrqc0`. Items 1–16 are committed.
+Status on 2026-12-04, branch `ccr-f1d5b610-6hrqc0`. Items 1–17 are committed and pushed; no PR.
 
 ## Done (committed)
 
@@ -47,12 +47,15 @@ Status on 2026-12-04, branch `ccr-f1d5b610-6hrqc0`. Items 1–16 are committed.
     - Deck crawls offers each crawl source that is on or has decks, and TopDeck on the same rule from its overview. Moxfield (off, no decks) drops out and TopDeck joins.
     - The list route accepts `topdeck`, one of the `crawl.decks` view's sources.
     - A TopDeck.gg credit shows whenever its decks are on screen.
-
-## 17. Cleanup
-
-- [ ] Share one `tabular` and one `ago()` helper among the admin components.
-- [ ] Fix the stale comment in `data-provider.ts`.
+17. **Cleanup:**
+    - `ago()` and `tabular` live once, in `components/admin/format.ts`.
+    - `data-provider.ts`'s header no longer says only tags and sync runs have their own endpoints: it names the React Admin resources and the screens that read their own routes. Its method groups are regrouped to match.
 
 ## Finish
 
-- [ ] `git push -u origin ccr-f1d5b610-6hrqc0`. No PR unless asked.
+- [x] Pushed to `ccr-f1d5b610-6hrqc0` after each item. No PR unless asked.
+
+## Open
+
+- A deck an admin made private can be made public again by its owner (item 9).
+- Hosted needs migrations 20261204000800–001000 applied with the release, and the VPS worker redeployed so it records the search index state (item 12).

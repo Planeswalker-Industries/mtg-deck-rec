@@ -7,6 +7,7 @@ import { ErrorText } from "@/components/ui/error-text";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { AdminDataProvider } from "./data-provider";
 import { RateLine } from "./trend-charts";
+import { tabular } from "./format";
 
 /**
  * The live accept rate (T065): for each kind of suggestion list and each place in it, how often a card there was shown,
@@ -33,8 +34,6 @@ const filters = [
   />,
 ];
 
-/** Counts line up when their figures are the same width, so a column of them can be read down rather than across. */
-const tabular = { sx: { fontVariantNumeric: "tabular-nums" } } as const;
 const PERCENT = 100;
 /** Every row fits one page: a few lists, each down to `ACCEPT_RATE_MAX_POSITION` places. */
 const ROWS_PER_PAGE = 100;

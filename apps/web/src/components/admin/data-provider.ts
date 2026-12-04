@@ -49,8 +49,10 @@ import type { AdminSetting } from "@/lib/admin/settings";
  * keeps all of that server-side, keeps the session in the same http-only cookies the rest of the site uses, and means
  * the admin bundle carries no Supabase credentials or query building at all.
  *
- * `platform-admins` is `users` with the admins-only filter pinned on, so the menu can offer "who has access" without
- * a second endpoint to keep in step. Tags and sync runs have endpoints of their own under /api/admin.
+ * The React Admin resources are `users`, `tags`, `sync-runs` and `accept-rates`. `platform-admins` is `users` with the
+ * admins-only filter pinned on, so the menu can offer "who has access" without a second endpoint to keep in step.
+ * Every other screen (the home, the inboxes, crawls, the audit log, public decks, health, settings) reads its own
+ * /api/admin routes through the named methods below, outside React Admin's resource model.
  */
 
 const USERS = "/api/admin/users";
@@ -288,8 +290,12 @@ const provider = {
     call<AdminCollectionItemPage>(
       `${recordUrl(USERS, userId)}/collection/items?${new URLSearchParams({ search, offset: String(offset) })}`,
     ),
+  /** Deletes an account for good, from its page's danger section; `confirm` is its email as typed (its id when it has none). */
+  deleteUser: (id: string, confirm: string) =>
+    call<AdminUser>(recordUrl(USERS, id), { method: "DELETE", body: JSON.stringify({ confirm }) }),
 
-  // The admin home's reads: counts and status, no player's data, so no audit row and free to refresh.
+  // The admin home: counts and status, no player's data, so no audit row and free to refresh; and its two switches,
+  // Run now and whether TopDeck counts.
   getSiteStats: () => call<AdminSiteStats>(HOME),
   getOpenCounts: () => call<{ reports: number; errors: number }>("/api/admin/open-counts"),
   getCrawlSources: async () => (await call<{ sources: AdminCrawlSource[] }>(`${CRAWLS}/sources`)).sources,
@@ -298,8 +304,10 @@ const provider = {
   requestWorkerRun: (duty: string) =>
     call<{ duty: string; requestedAt: string }>(`${WORKER}/run`, { method: "POST", body: JSON.stringify({ duty }) }),
   getTopdeckOverview: () => call<AdminTopdeckOverview>(TOPDECK),
+  setTopdeckCounted: (counted: boolean) => call<AdminTopdeckOverview>(TOPDECK, { method: "POST", body: JSON.stringify({ counted }) }),
 
   // The inboxes and the crawl corpus: screens of their own, paged by "More" rather than by React Admin's list.
+  // A report also reads the error tickets around it.
   getReports: (openOnly: boolean, offset: number) =>
     call<AdminFeedbackReportPage>(
       `${REPORTS}?${new URLSearchParams({ open: openOnly ? "1" : "0", offset: String(offset), limit: String(INBOX_PAGE) })}`,
@@ -308,11 +316,7 @@ const provider = {
     call<null>(`${REPORTS}/${id}`, { method: "PATCH", body: JSON.stringify({ resolved }) }),
   replyToReport: (id: number, message: string, resolve: boolean) =>
     call<AdminFeedbackReply>(`${REPORTS}/${id}/replies`, { method: "POST", body: JSON.stringify({ message, resolve }) }),
-  /** Deletes an account for good; `confirm` is its email as the admin typed it (its id when it has none). */
-  deleteUser: (id: string, confirm: string) =>
-    call<AdminUser>(recordUrl(USERS, id), { method: "DELETE", body: JSON.stringify({ confirm }) }),
   getReportErrors: (id: number) => call<AdminReportErrorTicket[]>(`${REPORTS}/${id}/errors`),
-  revalidatePage: (path: string) => call<{ path: string }>(REVALIDATE, { method: "POST", body: JSON.stringify({ path }) }),
   getErrorTickets: (filter: AdminErrorFilter, offset: number) => {
     const query = new URLSearchParams({ open: filter.openOnly ? "1" : "0", offset: String(offset), limit: String(INBOX_PAGE) });
     if (filter.level) query.set("level", filter.level);
@@ -336,6 +340,9 @@ const provider = {
     if (search) query.set("search", search);
     return call<AdminCrawledDeckPage>(`${CRAWLS}?${query}`);
   },
+  getCrawledDeckCards: (deckId: number) => call<AdminCrawledDeckCard[]>(`${CRAWLS}/decks?deckId=${deckId}`),
+
+  // The other screens of their own: the audit log, public decks, trends, health, settings and the page cache.
   getAuditLog: (filter: { action: string | null; userId: string | null }, before: number | null) => {
     const query = new URLSearchParams({ limit: String(ADMIN_AUDIT_PAGE) });
     if (filter.action) query.set("action", filter.action);
@@ -352,21 +359,20 @@ const provider = {
     }
     return call<AdminDeckPage>(`${DECKS}?${query}`);
   },
+  hideDeck: (deckId: string) =>
+    call<{ id: string; isPublic: boolean }>(recordUrl(DECKS, deckId), { method: "PATCH", body: JSON.stringify({ hide: true }) }),
+  renameDeck: (deckId: string, name: string) =>
+    call<{ id: string; name: string }>(recordUrl(DECKS, deckId), { method: "PATCH", body: JSON.stringify({ name }) }),
   getTrends: (days: number, mode: AdminRecMode | null) => {
     const query = new URLSearchParams({ days: String(days) });
     if (mode) query.set("mode", mode);
     return call<AdminTrends>(`/api/admin/trends?${query}`);
   },
   getServiceHealth: (hours: number) => call<AdminServiceHealth>(`/api/admin/health?hours=${hours}`),
+  revalidatePage: (path: string) => call<{ path: string }>(REVALIDATE, { method: "POST", body: JSON.stringify({ path }) }),
   getSettings: () => call<AdminSetting[]>(SETTINGS),
   saveSetting: (input: UpdateAdminSettingInput) =>
     call<{ key: string; updatedAt: string }>(SETTINGS, { method: "PUT", body: JSON.stringify(input) }),
-  hideDeck: (deckId: string) =>
-    call<{ id: string; isPublic: boolean }>(recordUrl(DECKS, deckId), { method: "PATCH", body: JSON.stringify({ hide: true }) }),
-  renameDeck: (deckId: string, name: string) =>
-    call<{ id: string; name: string }>(recordUrl(DECKS, deckId), { method: "PATCH", body: JSON.stringify({ name }) }),
-  getCrawledDeckCards: (deckId: number) => call<AdminCrawledDeckCard[]>(`${CRAWLS}/decks?deckId=${deckId}`),
-  setTopdeckCounted: (counted: boolean) => call<AdminTopdeckOverview>(TOPDECK, { method: "POST", body: JSON.stringify({ counted }) }),
 };
 
 /** The error list's filters, as the screen holds them. */

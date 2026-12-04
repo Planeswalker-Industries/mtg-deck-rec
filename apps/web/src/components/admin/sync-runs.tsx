@@ -32,6 +32,7 @@ import {
 } from "@/lib/admin/types";
 import { Pill, type PillTone } from "./pill";
 import { ADMIN_TOKENS } from "./theme";
+import { tabular } from "./format";
 
 /**
  * What the worker did and when: every Scryfall, Tagger and corpus run, newest first, with its row counts, the metrics
@@ -126,9 +127,6 @@ const syncRunFilters = [
     alwaysOn
   />,
 ];
-
-/** Counts line up when their figures are the same width, so a column of them can be read down rather than across. */
-const tabular = { sx: { fontVariantNumeric: "tabular-nums" } } as const;
 
 /** A run that still says running but has stopped heartbeating: its worker died without closing it. */
 const isStuck = (run: AdminSyncRun) => run.status === "running" && Date.now() - Date.parse(run.heartbeatAt) > STUCK_AFTER_MS;

@@ -23,7 +23,7 @@ import { ErrorText } from "@/components/ui/error-text";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TEXT_LINK } from "@/lib/constants";
-import { ago } from "./crawls-view";
+import { ago } from "./format";
 import type { AdminDataProvider } from "./data-provider";
 
 const SECTION = "flex min-w-0 flex-col gap-3 border-t border-seam pt-4 first:border-t-0 first:pt-0";
