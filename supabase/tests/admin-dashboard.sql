@@ -45,6 +45,30 @@ select chk('every job with a run is there',
 
 reset role;
 
+-- === Users list: counts on the page, and sorts by them ===
+insert into public.decks (id, user_id, name, is_public, card_count)
+values
+  ('dddddddd-0000-4000-8000-0000000000d1', 'bbbbbbbb-0000-4000-8000-0000000000d1', 'Deck one', false, 1),
+  ('dddddddd-0000-4000-8000-0000000000d2', 'bbbbbbbb-0000-4000-8000-0000000000d1', 'Deck two', false, 1);
+
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"aaaaaaaa-0000-4000-8000-0000000000d1"}';
+select chk('a page counts its own rows'' decks',
+  (select deck_count = 2 from public.admin_list_users(p_search => 'dash-player@test.invalid')));
+select chk('sorting by decks puts the player with the most first',
+  (select bool_and(deck_count >= coalesce(prev, deck_count)) from (
+     select deck_count, lag(deck_count) over (order by ord desc) as prev
+     from public.admin_list_users(p_sort => 'deck_count', p_ascending => false, p_limit => 200) with ordinality as x(id, email, display_name, is_admin, admin_note, admin_since, created_at, last_sign_in_at, email_confirmed_at, banned_until, deck_count, collection_count, journey_count, total_count, ord)
+   ) s));
+select chk('the total counts every match, not the page',
+  (select bool_and(total_count >= 2) from public.admin_list_users(p_search => 'dash-', p_limit => 1))
+  and (select count(*) = 1 from public.admin_list_users(p_search => 'dash-', p_limit => 1)));
+select chk('paging by email returns the next row, not the same one',
+  (select email from public.admin_list_users(p_search => 'dash-', p_sort => 'email', p_ascending => true, p_limit => 1))
+  <> (select email from public.admin_list_users(p_search => 'dash-', p_sort => 'email', p_ascending => true, p_offset => 1, p_limit => 1)));
+
+reset role;
+
 select name, case when ok then 'PASS' else 'FAIL' end as result, detail from t order by ctid;
 select count(*) filter (where not ok) as failures, count(*) as total from t;
 
