@@ -31,6 +31,9 @@ import {
   type AdminDeckPage,
   type AdminRecMode,
   type AdminTrends,
+  type AdminErrorMuted,
+  type AdminErrorSort,
+  type AdminErrorTriage,
   type AdminUserPage,
 } from "@/lib/admin/types";
 
@@ -296,10 +299,21 @@ const provider = {
     call<null>(`${REPORTS}/${id}`, { method: "PATCH", body: JSON.stringify({ resolved }) }),
   replyToReport: (id: number, message: string, resolve: boolean) =>
     call<AdminFeedbackReply>(`${REPORTS}/${id}/replies`, { method: "POST", body: JSON.stringify({ message, resolve }) }),
-  getErrorTickets: (openOnly: boolean, offset: number) =>
-    call<AdminErrorTicketPage>(
-      `${ERRORS}?${new URLSearchParams({ open: openOnly ? "1" : "0", offset: String(offset), limit: String(INBOX_PAGE) })}`,
-    ),
+  getErrorTickets: (filter: AdminErrorFilter, offset: number) => {
+    const query = new URLSearchParams({ open: filter.openOnly ? "1" : "0", offset: String(offset), limit: String(INBOX_PAGE) });
+    if (filter.level) query.set("level", filter.level);
+    if (filter.source) query.set("source", filter.source);
+    if (filter.area) query.set("area", filter.area);
+    if (filter.muted !== "hide") query.set("muted", filter.muted);
+    if (filter.sort !== "last_seen") query.set("sort", filter.sort);
+    return call<AdminErrorTicketPage>(`${ERRORS}?${query}`);
+  },
+  resolveErrors: (ids: number[]) =>
+    call<{ resolved: number }>(`${ERRORS}/resolve`, { method: "POST", body: JSON.stringify({ ids }) }),
+  getErrorTriage: () => call<AdminErrorTriage>(`${ERRORS}/mutes`),
+  muteErrors: (area: string, code: string | null) =>
+    call<AdminErrorTriage>(`${ERRORS}/mutes`, { method: "POST", body: JSON.stringify(code ? { area, code } : { area }) }),
+  unmuteErrors: (id: number) => call<AdminErrorTriage>(`${ERRORS}/mutes?id=${id}`, { method: "DELETE" }),
   getErrorEvents: (id: number) => call<AdminErrorEvent[]>(`${ERRORS}/${id}`),
   setErrorResolved: (id: number, resolved: boolean) =>
     call<null>(`${ERRORS}/${id}`, { method: "PATCH", body: JSON.stringify({ resolved }) }),
@@ -338,6 +352,16 @@ const provider = {
   setTopdeckCounted: (counted: boolean) => call<AdminTopdeckOverview>(TOPDECK, { method: "POST", body: JSON.stringify({ counted }) }),
 };
 
+/** The error list's filters, as the screen holds them. */
+export interface AdminErrorFilter {
+  openOnly: boolean;
+  level: "error" | "warning" | null;
+  source: "server" | "client" | null;
+  area: string | null;
+  muted: AdminErrorMuted;
+  sort: AdminErrorSort;
+}
+
 /** The provider's own methods beside React Admin's, for `useDataProvider<AdminDataProvider>()`. */
 export type AdminDataProvider = DataProvider &
   Pick<
@@ -359,6 +383,10 @@ export type AdminDataProvider = DataProvider &
     | "replyToReport"
     | "getErrorTickets"
     | "getErrorEvents"
+    | "resolveErrors"
+    | "getErrorTriage"
+    | "muteErrors"
+    | "unmuteErrors"
     | "setErrorResolved"
     | "getCrawledDecks"
     | "getCrawledDeckCards"

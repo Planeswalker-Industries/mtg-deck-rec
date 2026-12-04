@@ -21,6 +21,7 @@ import type {
   AdminAuditPage,
   AdminDeckPage,
   AdminTrends,
+  AdminErrorTriage,
   AdminCollectionItemPage,
   AdminCrawledDeckCard,
   AdminCrawledDeckPage,
@@ -627,6 +628,11 @@ export async function setAdminFeedbackReportResolved(db: AuthedClient, id: numbe
 export async function listAdminErrorTickets(db: AuthedClient, input: ListAdminErrorTicketsInput): Promise<AdminErrorTicketPage> {
   const { data, error } = await db.rpc("admin_list_error_tickets", {
     p_open_only: input.openOnly,
+    ...(input.level ? { p_level: input.level } : {}),
+    ...(input.source ? { p_source: input.source } : {}),
+    ...(input.area ? { p_area: input.area } : {}),
+    p_muted: input.muted,
+    p_sort: input.sort,
     p_offset: input.offset,
     p_limit: input.limit,
   });
@@ -647,6 +653,7 @@ export async function listAdminErrorTickets(db: AuthedClient, input: ListAdminEr
       lastSeenAt: row.last_seen_at,
       recurrenceOf: row.recurrence_of === null ? null : Number(row.recurrence_of),
       resolvedAt: row.resolved_at,
+      muted: row.muted,
     })),
     total: rows[0] ? Number(rows[0].total_count) : 0,
   };
@@ -668,6 +675,43 @@ export async function getAdminErrorTicketEvents(db: AuthedClient, ticketId: numb
 
 export async function setAdminErrorTicketResolved(db: AuthedClient, id: number, resolved: boolean): Promise<void> {
   const { error } = await db.rpc("admin_set_error_ticket_resolved", { p_id: id, p_resolved: resolved });
+  if (error) throw asAdminError(error);
+}
+
+/** Resolves the open tickets among `ids` at once, one audit row each. Returns how many it resolved. */
+export async function resolveAdminErrorTickets(db: AuthedClient, ids: number[]): Promise<number> {
+  const { data, error } = await db.rpc("admin_resolve_error_tickets", { p_ids: ids });
+  if (error) throw asAdminError(error);
+  return data;
+}
+
+/** The areas with open tickets and the mutes, for the error screen's filter and its Muted panel. */
+export async function getAdminErrorTriage(db: AuthedClient): Promise<AdminErrorTriage> {
+  const [areas, mutes] = await Promise.all([db.rpc("admin_error_areas"), db.rpc("admin_list_error_mutes")]);
+  if (areas.error) throw asAdminError(areas.error);
+  if (mutes.error) throw asAdminError(mutes.error);
+  return {
+    areas: (areas.data ?? []).map((row) => ({ area: row.area, openCount: row.open_count, muted: row.muted })),
+    mutes: (mutes.data ?? []).map((row) => ({
+      id: Number(row.id),
+      area: row.area,
+      code: row.code,
+      createdAt: row.created_at,
+      createdByEmail: row.created_by_email,
+      openCount: row.open_count,
+    })),
+  };
+}
+
+/** Mutes an area, or one code in it (`admin.error_mute`). Already muted, nothing changes. */
+export async function muteAdminErrors(db: AuthedClient, area: string, code: string | undefined): Promise<void> {
+  const { error } = await db.rpc("admin_mute_errors", { p_area: area, ...(code ? { p_code: code } : {}) });
+  if (error) throw asAdminError(error);
+}
+
+/** Lifts a mute (`admin.error_unmute`). */
+export async function unmuteAdminErrors(db: AuthedClient, id: number): Promise<void> {
+  const { error } = await db.rpc("admin_unmute_errors", { p_id: id });
   if (error) throw asAdminError(error);
 }
 

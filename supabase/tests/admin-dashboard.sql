@@ -252,6 +252,68 @@ select chk('a visitor who took two suggestions counts once in the funnel',
   (select (public.admin_daily_trends(7, 'add')->'funnel'->>'takers')::int = takers and takers >= 1 from trend_expect));
 reset role;
 
+-- === Error triage: filters, sort, mutes and bulk resolve ===
+delete from public.admin_alerts_sent where kind = 'error_ticket';
+update public.app_config set value = value || '{"enabled": true}'::jsonb where key = 'admin_alerts';
+insert into public.error_tickets (fingerprint, level, source, area, code, message, occurrences)
+values
+  (encode(sha256('triage-1'), 'hex'), 'error', 'server', 'triage.noisy', 'X1', 'noisy one', 50),
+  (encode(sha256('triage-2'), 'hex'), 'error', 'server', 'triage.noisy', 'X2', 'noisy two', 2),
+  (encode(sha256('triage-3'), 'hex'), 'warning', 'client', 'triage.quiet', null, 'quiet', 7);
+
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"bbbbbbbb-0000-4000-8000-0000000000d1"}';
+select refused('non-admin cannot mute', $q$select public.admin_mute_errors('triage.noisy')$q$);
+select refused('non-admin cannot bulk resolve', $q$select public.admin_resolve_error_tickets(array[1::bigint])$q$);
+select refused('non-admin cannot list mutes', 'select * from public.admin_list_error_mutes()');
+
+set local request.jwt.claims = '{"sub":"aaaaaaaa-0000-4000-8000-0000000000d1"}';
+select chk('the level filter keeps one level',
+  (select bool_and(level = 'warning') and count(*) >= 1 from public.admin_list_error_tickets(p_level => 'warning', p_limit => 200)));
+select chk('the source and area filters narrow together',
+  (select count(*) = 2 from public.admin_list_error_tickets(p_source => 'server', p_area => 'triage.noisy', p_limit => 200)));
+select chk('sorting by occurrences puts the most first',
+  (select array_agg(code order by ord) = array['X1', 'X2']
+   from public.admin_list_error_tickets(p_area => 'triage.noisy', p_sort => 'occurrences') with ordinality as x(id, level, source, area, code, message, page_path, occurrences, accounts, first_seen_at, last_seen_at, recurrence_of, resolved_at, muted, total_count, ord)));
+select public.admin_mute_errors('triage.noisy', 'X1');
+select chk('muting it again returns the same mute',
+  public.admin_mute_errors('triage.noisy', ' X1 ') = (select id from public.admin_list_error_mutes() where area = 'triage.noisy' and code = 'X1'));
+select chk('a muted ticket is hidden by default',
+  (select array_agg(code) = array['X2'] from public.admin_list_error_tickets(p_area => 'triage.noisy')));
+select chk('and listed when asked, marked muted',
+  (select bool_and(muted) and count(*) = 1 from public.admin_list_error_tickets(p_area => 'triage.noisy', p_muted => 'only')));
+-- Its own statement: a stable read in the same statement would see the snapshot from before the mute.
+select public.admin_mute_errors('triage.noisy');
+select chk('a whole area muted covers every code',
+  (select count(*) = 0 from public.admin_list_error_tickets(p_area => 'triage.noisy'))
+  and (select muted from public.admin_error_areas() where area = 'triage.noisy'));
+select chk('the mute list counts what each covers',
+  (select open_count = 2 from public.admin_list_error_mutes() where area = 'triage.noisy' and code is null));
+select chk('the badge leaves muted tickets out',
+  ((public.admin_open_counts())->>'errors')::int
+  = (select count(*) from public.admin_list_error_tickets(p_limit => 200)));
+reset role;
+
+select chk('a muted error does not alert',
+  not exists (select 1 from public.admin_alerts_collect() c join public.error_tickets t on t.id::text = c.ref
+              where c.kind = 'error_ticket' and t.area = 'triage.noisy'));
+select chk('muting is audited once',
+  (select count(*) = 2 from public.audit_log where action = 'admin.error_mute' and payload->>'area' = 'triage.noisy'));
+
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"aaaaaaaa-0000-4000-8000-0000000000d1"}';
+select public.admin_unmute_errors(id) from public.admin_list_error_mutes() where area = 'triage.noisy' and code is null;
+select chk('unmuting the area brings back what only it covered',
+  (select array_agg(code) = array['X2'] from public.admin_list_error_tickets(p_area => 'triage.noisy')));
+select chk('a bulk resolve resolves the open ones and counts them',
+  public.admin_resolve_error_tickets(array(select id from public.admin_list_error_tickets(p_area => 'triage.quiet', p_muted => 'all'))
+    || array(select id from public.admin_list_error_tickets(p_area => 'triage.noisy', p_muted => 'all'))) = 3);
+select chk('a second bulk resolve finds nothing open',
+  public.admin_resolve_error_tickets(array(select id from public.admin_list_error_tickets(p_open_only => false, p_area => 'triage.quiet'))) = 0);
+reset role;
+select chk('each bulk resolve is audited per ticket',
+  (select count(*) = 3 from public.audit_log where action = 'admin.error_ticket_resolve' and payload->>'bulk' = 'true'));
+
 select name, case when ok then 'PASS' else 'FAIL' end as result, detail from t order by ctid;
 select count(*) filter (where not ok) as failures, count(*) as total from t;
 

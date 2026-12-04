@@ -6,6 +6,13 @@ import {
   ADMIN_AUDIT_PAGE,
   ADMIN_COLLECTION_PAGE,
   ADMIN_DECK_PAGE,
+  ADMIN_BULK_RESOLVE_MAX,
+  ADMIN_ERROR_MUTED,
+  ADMIN_ERROR_SORTS,
+  MAX_ERROR_AREA_CHARS,
+  MAX_ERROR_CODE_CHARS,
+  type AdminErrorMuted,
+  type AdminErrorSort,
   ADMIN_PER_PAGE_MAX,
   ADMIN_REC_MODES,
   ADMIN_SYNC_JOBS,
@@ -221,14 +228,45 @@ export const replyAdminFeedbackReportInputSchema: InputSchema<ReplyAdminFeedback
 
 export interface ListAdminErrorTicketsInput {
   openOnly: boolean;
+  level?: "error" | "warning";
+  source?: "server" | "client";
+  area?: string;
+  muted: AdminErrorMuted;
+  sort: AdminErrorSort;
   offset: number;
   limit: number;
 }
 
 export const listAdminErrorTicketsInputSchema: InputSchema<ListAdminErrorTicketsInput> = z.object({
   openOnly: z.boolean().default(true),
+  level: z.enum(["error", "warning"]).optional(),
+  source: z.enum(["server", "client"]).optional(),
+  area: z.string().min(1).max(MAX_ERROR_AREA_CHARS).optional(),
+  muted: z.enum(ADMIN_ERROR_MUTED).default("hide"),
+  sort: z.enum(ADMIN_ERROR_SORTS).default("last_seen"),
   offset: z.int().min(0).max(100_000).default(0),
   limit: z.int().min(1).max(ADMIN_PER_PAGE_MAX).default(25),
+});
+
+export interface ResolveAdminErrorTicketsInput {
+  ids: number[];
+}
+
+export const resolveAdminErrorTicketsInputSchema: InputSchema<ResolveAdminErrorTicketsInput> = z.object({
+  ids: z
+    .array(z.int().min(1))
+    .min(1, "Pick a ticket.")
+    .max(ADMIN_BULK_RESOLVE_MAX, `Resolve at most ${ADMIN_BULK_RESOLVE_MAX} tickets at once.`),
+});
+
+export interface MuteAdminErrorsInput {
+  area: string;
+  code?: string;
+}
+
+export const muteAdminErrorsInputSchema: InputSchema<MuteAdminErrorsInput> = z.object({
+  area: z.string().trim().min(1, "Name the area to mute.").max(MAX_ERROR_AREA_CHARS),
+  code: z.string().trim().min(1).max(MAX_ERROR_CODE_CHARS).optional(),
 });
 
 export interface UpdateAdminErrorTicketInput {

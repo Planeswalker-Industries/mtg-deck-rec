@@ -2285,6 +2285,14 @@ export type Database = {
       }
       admin_deck_cards: { Args: { p_deck_id: string }; Returns: Json }
       admin_delete_user: { Args: { p_user_id: string }; Returns: undefined }
+      admin_error_areas: {
+        Args: never
+        Returns: {
+          area: string
+          muted: boolean
+          open_count: number
+        }[]
+      }
       admin_error_ticket_events: {
         Args: { p_ticket_id: number }
         Returns: {
@@ -2396,8 +2404,28 @@ export type Database = {
           user_id: string
         }[]
       }
+      admin_list_error_mutes: {
+        Args: never
+        Returns: {
+          area: string
+          code: string
+          created_at: string
+          created_by_email: string
+          id: number
+          open_count: number
+        }[]
+      }
       admin_list_error_tickets: {
-        Args: { p_limit?: number; p_offset?: number; p_open_only?: boolean }
+        Args: {
+          p_area?: string
+          p_level?: string
+          p_limit?: number
+          p_muted?: string
+          p_offset?: number
+          p_open_only?: boolean
+          p_sort?: string
+          p_source?: string
+        }
         Returns: {
           accounts: number
           area: string
@@ -2407,6 +2435,7 @@ export type Database = {
           last_seen_at: string
           level: string
           message: string
+          muted: boolean
           occurrences: number
           page_path: string
           recurrence_of: number
@@ -2505,6 +2534,10 @@ export type Database = {
           total_count: number
         }[]
       }
+      admin_mute_errors: {
+        Args: { p_area: string; p_code?: string }
+        Returns: number
+      }
       admin_open_counts: { Args: never; Returns: Json }
       admin_open_feedback_report_count: { Args: never; Returns: number }
       admin_rec_accept_rates: {
@@ -2522,6 +2555,10 @@ export type Database = {
         Returns: string
       }
       admin_request_worker_run: { Args: { p_duty: string }; Returns: Json }
+      admin_resolve_error_tickets: {
+        Args: { p_ids: number[] }
+        Returns: number
+      }
       admin_set_display_name: {
         Args: { p_display_name: string; p_user_id: string }
         Returns: undefined
@@ -2558,6 +2595,7 @@ export type Database = {
         }[]
       }
       admin_topdeck_overview: { Args: never; Returns: Json }
+      admin_unmute_errors: { Args: { p_id: number }; Returns: undefined }
       admin_user_collection: { Args: { p_user_id: string }; Returns: Json }
       admin_user_collection_items: {
         Args: {

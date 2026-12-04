@@ -1,6 +1,6 @@
 # Admin dashboard plan
 
-Status on 2026-12-04, branch `ccr-f1d5b610-6hrqc0`. Items 1–10 are committed.
+Status on 2026-12-04, branch `ccr-f1d5b610-6hrqc0`. Items 1–11 are committed.
 
 ## Done (committed)
 
@@ -18,13 +18,7 @@ Status on 2026-12-04, branch `ccr-f1d5b610-6hrqc0`. Items 1–10 are committed.
 10. **Trends:** `admin_daily_trends(days, mode)` (UTC days, at most 90). Home: sparklines on users, decks, journeys and new error kinds, a 30/90-day toggle, and a journey → took a suggestion → saved funnel (each step counted on its own). Accept rate screen: the rate per day with a crosshair and a table.
     - Errors are counted as new tickets per day: events are capped per ticket, so an event count undercounts.
     - Two-column home: not done. The sections are lists that read better full width, and the stats grid already has three columns.
-
-## 11. Error triage
-
-- [ ] Filters by level, source (server or client) and area; sort by last seen or by occurrences.
-- [ ] Bulk resolve with checkboxes.
-- [ ] Mute an area or code: it records events without alerting and hides them by default.
-- [ ] An event's `userId` links to `/users/<id>/show`.
+11. **Error triage:** filters by level, source and area, sort by last seen or occurrences, pick and resolve many (`admin_resolve_error_tickets`), and mutes (`error_mutes`: an area, or one code in it) that keep recording but leave the alerts, the badge, the digest and the default list. An event's account links to its user page.
 
 ## 12. Search index and recommendation health
 

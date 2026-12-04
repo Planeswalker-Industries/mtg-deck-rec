@@ -395,6 +395,8 @@ export interface AdminErrorTicket {
   recurrenceOf: number | null;
   /** Null while the ticket is open. */
   resolvedAt: string | null;
+  /** Its area, or its area and code, is muted: it records but doesn't alert or count in the badge. */
+  muted: boolean;
 }
 
 export interface AdminErrorTicketPage {
@@ -461,7 +463,7 @@ export const ADMIN_AUDIT_ACTIONS = [
   "admin.delete_user",
   "admin.tag_",
   "admin.report_",
-  "admin.error_ticket_",
+  "admin.error_",
   "admin.request_worker_run",
   "admin.topdeck_",
   "admin.deck_",
@@ -541,4 +543,41 @@ export interface AdminTrends {
   days: number;
   series: AdminTrendDay[];
   funnel: { journeys: number; takers: number; saves: number };
+}
+
+/** How the error list orders tickets: the most recently seen, or the most occurrences. */
+export const ADMIN_ERROR_SORTS = ["last_seen", "occurrences"] as const;
+export type AdminErrorSort = (typeof ADMIN_ERROR_SORTS)[number];
+/** Whether the list shows muted tickets: leaves them out (the default), shows only them, or both. */
+export const ADMIN_ERROR_MUTED = ["hide", "only", "all"] as const;
+export type AdminErrorMuted = (typeof ADMIN_ERROR_MUTED)[number];
+/** The most tickets one bulk resolve takes: the longest page the list returns. */
+export const ADMIN_BULK_RESOLVE_MAX = 200;
+/** An error area and a code as the error log writes them (`error_tickets` checks the same lengths). */
+export const MAX_ERROR_AREA_CHARS = 120;
+export const MAX_ERROR_CODE_CHARS = 60;
+
+/** A muted area, or one code in an area. */
+export interface AdminErrorMute {
+  id: number;
+  area: string;
+  /** Null mutes the whole area. */
+  code: string | null;
+  createdAt: string;
+  createdByEmail: string | null;
+  /** Open tickets it matches now. */
+  openCount: number;
+}
+
+/** An area with open tickets, for the filter: how many, and whether the whole area is muted. */
+export interface AdminErrorArea {
+  area: string;
+  openCount: number;
+  muted: boolean;
+}
+
+/** The error screen's filter choices and its mutes, in one read. */
+export interface AdminErrorTriage {
+  areas: AdminErrorArea[];
+  mutes: AdminErrorMute[];
 }
