@@ -51,7 +51,7 @@ Sprint "TopDeck evaluation" (plan `docs/plan_files/2026-12-03-topdeck-evaluation
 - [x] Task 1: The eval readers honour the switch, and the baseline is what hosted serves
 - [x] Task 2: Player-deck gate, TopDeck slice and bracket bands
 - [x] Task 3: Hosted snapshot, then A against B and A against C
-- [ ] Task 4: Regression fixtures for the winner, and the owner's SQL
+- [x] Task 4: Regression fixtures for the winner, and the owner's SQL
 - [ ] Task 5: Sprint end
 
 Measured 2026-12-03 on hosted snapshot `hosted-2026-12-03.v8` (464,752 decks; seeded 10% split, 4,050 commanders, 35,303 held-out player decks, 10,688 TopDeck decks). Training: A 319,142 player decks; B and C 415,005 (TopDeck 95,863 after exact-copy dedupe). A's numbers are identical in both runs. Reports in `X:\mtg_proj\reports`: B `eval-2026-12-03T23-09-27-667Z.md`, C refit `ranker-2026-12-03T23-22-55-232Z.md` (weights `learned-ranker-2026-12-03T23-22-55-231Z.json`), C `eval-2026-12-03T23-54-26-466Z.md`.
@@ -69,6 +69,8 @@ Measured 2026-12-03 on hosted snapshot `hosted-2026-12-03.v8` (464,752 decks; se
 | TopDeck slice, adds recall | 65.2% | +7.3 | +6.5 |
 
 Winner: none. Hold-out grades recovery of what players built, not card quality, so it can under-credit TopDeck's stronger picks but not over-credit them. These are not narrow fails, and the high band loses most, so the measure gives no sign of a bracket-4/5 gain. Cuts precision rises 2.4 points in both.
+
+No winner, so Task 4 ran no regression fixtures and wrote no hosted SQL.
 
 - [ ] Re-measure (refit C and the gate) after a few weeks of TopDeck syncs
 
