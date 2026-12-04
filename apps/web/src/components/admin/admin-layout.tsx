@@ -16,6 +16,7 @@ import {
 } from "react-admin";
 import {
   CircleAlert,
+  HeartPulse,
   House,
   Inbox,
   Layers,
@@ -142,6 +143,7 @@ function AdminMenu() {
       <MenuGroup label="Data">
         <Item to="/sync-runs" label="Sync runs" icon={RefreshCw} />
         <Item to="/crawls" label="Deck crawls" icon={Layers} />
+        <Item to="/health" label="Health" icon={HeartPulse} />
       </MenuGroup>
     </Menu>
   );

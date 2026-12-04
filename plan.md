@@ -1,6 +1,6 @@
 # Admin dashboard plan
 
-Status on 2026-12-04, branch `ccr-f1d5b610-6hrqc0`. Items 1–11 are committed.
+Status on 2026-12-04, branch `ccr-f1d5b610-6hrqc0`. Items 1–12 are committed.
 
 ## Done (committed)
 
@@ -19,12 +19,14 @@ Status on 2026-12-04, branch `ccr-f1d5b610-6hrqc0`. Items 1–11 are committed.
     - Errors are counted as new tickets per day: events are capped per ticket, so an event count undercounts.
     - Two-column home: not done. The sections are lists that read better full width, and the stats grid already has three columns.
 11. **Error triage:** filters by level, source and area, sort by last seen or occurrences, pick and resolve many (`admin_resolve_error_tickets`), and mutes (`error_mutes`: an area, or one code in it) that keep recording but leave the alerts, the badge, the digest and the default list. An event's account links to its user page.
+12. **Health screen** under Data:
+    - the search API's readiness;
+    - each index collection's documents against the catalog;
+    - the queue and its oldest item;
+    - the open `searchIndex.*` fallback tickets;
+    - p50/p95 per recommendation route over 24 hours, 7 days or 30 days.
 
-## 12. Search index and recommendation health
-
-- [ ] Typesense: last `sync:typesense` run, document count against the catalog, the search API's health.
-- [ ] How often `fromIndex` fell back to Postgres. Needs a counter or a warning ticket.
-- [ ] Recommendation latency, p50 and p95 per route. Needs timing to be recorded.
+    The worker records the index state (`search_index_status`) after each drain or rebuild, because only it holds the admin key. Each `/api/recs/*` answer adds to an hourly histogram (`rec_latency_hourly`, kept 35 days), so a percentile reads as "at most" its bucket's bound.
 
 ## 13. Settings editor
 

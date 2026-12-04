@@ -581,3 +581,40 @@ export interface AdminErrorTriage {
   areas: AdminErrorArea[];
   mutes: AdminErrorMute[];
 }
+
+/** The windows the Health screen offers for latency, in hours. */
+export const ADMIN_HEALTH_HOURS = [24, 168, 720] as const;
+
+/** One recommendation route's latency over the window, from the hourly histogram. */
+export interface AdminRouteLatency {
+  route: string;
+  requests: number;
+  failures: number;
+  /** The upper bound of the bucket the median falls in, in ms: "at most". The last bucket means "slower than that". */
+  p50Ms: number;
+  p95Ms: number;
+}
+
+/** The search index, the queue, the fallbacks to Postgres and recommendation latency (`admin_service_health`). */
+export interface AdminServiceHealth {
+  hours: number;
+  /** What the worker last recorded; null before its first drain with this release. */
+  index: {
+    checkedAt: string;
+    collections: Record<string, { target: string; documents: number | null }>;
+    lastDrainAt: string | null;
+    lastDrainJob: string | null;
+    lastDrainWritten: number | null;
+    lastDrainRemoved: number | null;
+    lastRebuildAt: string | null;
+  } | null;
+  /** The source rows each collection is built from, for cards, tags and commanders. */
+  catalog: { cards: number; tags: number; commanders: number };
+  queue: { pending: number; oldest: string | null };
+  /** Open `searchIndex.*` warning tickets: each is a read that fell back to Postgres. */
+  fallbacks: { ticketId: number; area: string; occurrences: number; lastSeenAt: string }[];
+  latencyBucketsMs: number[];
+  latency: AdminRouteLatency[];
+  /** The search API's readiness as this server saw it just now, and how long it took to answer. */
+  searchApi: { configured: boolean; ok: boolean; ms: number | null };
+}

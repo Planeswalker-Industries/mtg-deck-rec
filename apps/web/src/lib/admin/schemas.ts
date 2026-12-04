@@ -6,6 +6,7 @@ import {
   ADMIN_AUDIT_PAGE,
   ADMIN_COLLECTION_PAGE,
   ADMIN_DECK_PAGE,
+  ADMIN_HEALTH_HOURS,
   ADMIN_BULK_RESOLVE_MAX,
   ADMIN_ERROR_MUTED,
   ADMIN_ERROR_SORTS,
@@ -355,4 +356,12 @@ export interface GetAdminTrendsInput {
 export const getAdminTrendsInputSchema: InputSchema<GetAdminTrendsInput> = z.object({
   days: z.int().min(1).max(ADMIN_TREND_MAX_DAYS).default(ADMIN_TREND_DAYS[0]),
   mode: z.enum(ADMIN_REC_MODES).optional(),
+});
+
+export interface GetAdminHealthInput {
+  hours: number;
+}
+
+export const getAdminHealthInputSchema: InputSchema<GetAdminHealthInput> = z.object({
+  hours: z.int().min(1).max(ADMIN_HEALTH_HOURS[ADMIN_HEALTH_HOURS.length - 1]!).default(ADMIN_HEALTH_HOURS[0]),
 });

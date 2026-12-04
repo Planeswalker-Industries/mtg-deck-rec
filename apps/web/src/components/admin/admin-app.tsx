@@ -18,6 +18,7 @@ import { ErrorsView } from "./errors-view";
 import { ReportsView } from "./reports-view";
 import { AuditLogView } from "./audit-log";
 import { DecksView } from "./decks-view";
+import { HealthView } from "./health-view";
 
 /** Each screen's menu icon, made once so React Admin is handed the same component on every render. */
 const USERS_ICON = menuIcon(Users);
@@ -94,6 +95,7 @@ export default function AdminApp({ userId, email }: AdminAppProps) {
           <Route path="/crawls" element={<CrawlsView />} />
           <Route path="/audit-log" element={<AuditLogView />} />
           <Route path="/public-decks" element={<DecksView />} />
+          <Route path="/health" element={<HealthView />} />
         </CustomRoutes>
       </Admin>
     </BrowserRouter>

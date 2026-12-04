@@ -312,7 +312,47 @@ select chk('a second bulk resolve finds nothing open',
   public.admin_resolve_error_tickets(array(select id from public.admin_list_error_tickets(p_open_only => false, p_area => 'triage.quiet'))) = 0);
 reset role;
 select chk('each bulk resolve is audited per ticket',
-  (select count(*) = 3 from public.audit_log where action = 'admin.error_ticket_resolve' and payload->>'bulk' = 'true'));
+  (select count(*) = 3 from public.audit_log
+     where action = 'admin.error_ticket_resolve' and payload->>'bulk' = 'true' and actor = 'aaaaaaaa-0000-4000-8000-0000000000d1'));
+
+-- === Service health: latency histogram, percentiles, index status ===
+delete from public.rec_latency_hourly;
+-- 10 add requests: 8 under 100 ms, one at 400 ms, one failure past 10 s.
+select public.record_rec_latency('add', 50) from generate_series(1, 8);
+select public.record_rec_latency('add', 400);
+select public.record_rec_latency('add', 20000, false);
+select public.record_rec_latency('Bad/route', 50);
+select chk('a time lands in the first bucket that holds it',
+  (select requests = 1 from public.rec_latency_hourly where route = 'add' and le_ms = 500));
+select chk('repeat times count in one row',
+  (select requests = 8 from public.rec_latency_hourly where route = 'add' and le_ms = 100));
+select chk('a malformed route is dropped',
+  (select count(*) = 0 from public.rec_latency_hourly where route <> 'add'));
+insert into public.rec_latency_hourly (hour, route, le_ms, requests) values (date_trunc('hour', now()) - interval '40 days', 'cut', 100, 5);
+delete from public.rec_latency_hourly where route = 'add' and le_ms = 750;
+select public.record_rec_latency('add', 700);
+select chk('a new row prunes what has aged past 35 days',
+  (select count(*) = 0 from public.rec_latency_hourly where route = 'cut'));
+
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"bbbbbbbb-0000-4000-8000-0000000000d1"}';
+select refused('non-admin cannot read service health', 'select public.admin_service_health()');
+select refused('a player cannot record latency', $q$select public.record_rec_latency('add', 50)$q$);
+
+set local request.jwt.claims = '{"sub":"aaaaaaaa-0000-4000-8000-0000000000d1"}';
+select chk('requests and failures are summed per route',
+  (select (r->>'requests')::int = 11 and (r->>'failures')::int = 1
+     from jsonb_array_elements(public.admin_service_health()->'latency') r where r->>'route' = 'add'));
+select chk('the median is the bucket half the requests fall under',
+  (select (r->>'p50Ms')::int = 100 from jsonb_array_elements(public.admin_service_health()->'latency') r where r->>'route' = 'add'));
+select chk('the 95th percentile reaches the slowest bucket',
+  (select (r->>'p95Ms')::int = 2147483647 from jsonb_array_elements(public.admin_service_health()->'latency') r where r->>'route' = 'add'));
+select chk('the catalog, queue and buckets are there',
+  (select h ? 'catalog' and (h->'catalog'->>'cards') is not null and (h->'queue'->>'pending') is not null
+          and jsonb_array_length(h->'latencyBucketsMs') = array_length(public.rec_latency_buckets(), 1)
+     from public.admin_service_health() h));
+select chk('the window is clamped to 30 days', (select (public.admin_service_health(100000)->>'hours')::int = 720));
+reset role;
 
 select name, case when ok then 'PASS' else 'FAIL' end as result, detail from t order by ctid;
 select count(*) filter (where not ok) as failures, count(*) as total from t;

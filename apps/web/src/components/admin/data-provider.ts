@@ -34,6 +34,7 @@ import {
   type AdminErrorMuted,
   type AdminErrorSort,
   type AdminErrorTriage,
+  type AdminServiceHealth,
   type AdminUserPage,
 } from "@/lib/admin/types";
 
@@ -344,6 +345,7 @@ const provider = {
     if (mode) query.set("mode", mode);
     return call<AdminTrends>(`/api/admin/trends?${query}`);
   },
+  getServiceHealth: (hours: number) => call<AdminServiceHealth>(`/api/admin/health?hours=${hours}`),
   hideDeck: (deckId: string) =>
     call<{ id: string; isPublic: boolean }>(recordUrl(DECKS, deckId), { method: "PATCH", body: JSON.stringify({ hide: true }) }),
   renameDeck: (deckId: string, name: string) =>
@@ -393,6 +395,7 @@ export type AdminDataProvider = DataProvider &
     | "getAuditLog"
     | "getPublicDecks"
     | "getTrends"
+    | "getServiceHealth"
     | "hideDeck"
     | "renameDeck"
   >;

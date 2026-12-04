@@ -22,6 +22,7 @@ import type {
   AdminDeckPage,
   AdminTrends,
   AdminErrorTriage,
+  AdminServiceHealth,
   AdminCollectionItemPage,
   AdminCrawledDeckCard,
   AdminCrawledDeckPage,
@@ -798,4 +799,15 @@ export async function getAdminTrends(db: AuthedClient, input: GetAdminTrendsInpu
   const { data, error } = await db.rpc("admin_daily_trends", { p_days: input.days, ...(input.mode ? { p_mode: input.mode } : {}) });
   if (error) throw asAdminError(error);
   return data as unknown as AdminTrends;
+}
+
+// ---------------------------------------------------------------------------
+// Service health
+// ---------------------------------------------------------------------------
+
+/** The database's half of the Health screen: the index as the worker last saw it, the queue, fallbacks, latency. */
+export async function getAdminServiceHealth(db: AuthedClient, hours: number): Promise<Omit<AdminServiceHealth, "searchApi">> {
+  const { data, error } = await db.rpc("admin_service_health", { p_hours: hours });
+  if (error) throw asAdminError(error);
+  return data as unknown as Omit<AdminServiceHealth, "searchApi">;
 }
