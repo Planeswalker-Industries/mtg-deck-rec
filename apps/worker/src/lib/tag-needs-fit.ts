@@ -1,10 +1,15 @@
 import { bandOf, BRACKET_BANDS } from '@mtg/core/commander';
+import { CURVE_TOP_MANA_VALUE } from '@mtg/core/journey';
 import {
+  curveBucket,
   fitTagNeeds,
+  floorSigma,
   GramAccumulator,
   needsState,
   sample,
   seededRandom,
+  SIGMA_FLOOR_CARDS,
+  sparsifyTopK,
   stableUnit,
   TRIGGER_COLUMNS,
   triggerColumns,
@@ -27,16 +32,28 @@ export const MIN_TAG_CARDS = 20;
 /** The share of base decks held out of B's fit to estimate σ out of sample: tens of thousands of decks. */
 export const SIGMA_SHARE = 0.1;
 /**
- * The ridge, per row of X: λ = this × rows, so its strength doesn't move with the corpus size. Task 4 picks one on the
- * development half; the constrained closed form loses precision below about 1e-6 in absolute terms.
+ * The ridge, per row of X (λ = this × rows, so its strength doesn't move with the corpus size). Task 4's dev grids,
+ * "+ needs" recall lift: 1e-5 +0.0, 1e-4 +0.1, 1e-3 +0.2, 1e-2 +0.3, 1e-1 +0.2, 1 +0.1 points: the peak.
  */
-export const NEEDS_LAMBDA_PER_ROW_GRID = [1e-5, 1e-4, 1e-3, 1e-2] as const;
-/** The dry run's ridge until Task 4 settles one: the grid's second value, mild on share columns. */
-export const DEFAULT_NEEDS_LAMBDA_PER_ROW = 1e-4;
-/** Input weights kept per output when B is sparsified for serving; Task 4 picks the smallest that holds recall. */
-export const NEEDS_TOP_K_GRID = [16, 32, 64, 128, 256] as const;
+export const NEEDS_LAMBDA_PER_ROW = 1e-2;
+/**
+ * Input weights kept per output (`topKFit`): the smallest of Task 4's grid (16, 32, 64, 128, 256) within the best's dev
+ * interval. All five lifted recall +0.2 to +0.3 at the settled λ, and 16 was among the best.
+ */
+export const NEEDS_TOP_K = 16;
+/**
+ * The hiding mix's deeper levels: completeness shares a training row (and a fit-set deck) may be cut to after the
+ * hold-out's 10, each drawn as often as the hold-out's hiding alone. Real Adds run on decks 30–90% complete. In B and
+ * the fit set it lifts 50%-complete decks +0.3 points against +0.1 without it, at no cost on whole decks (Task 4).
+ */
+export const NEEDS_HIDING_MIX = [0.75, 0.5, 0.3] as const;
+/** Mana-value buckets as deck columns: 0 to `CURVE_TOP_MANA_VALUE`, the last for that and above (`curveBucket`). */
+export const CURVE_COLUMNS = CURVE_TOP_MANA_VALUE + 1;
 /** The hiding draw for B's training rows: its own salt, so it isn't the hold-out's draw on any deck. */
 const NEEDS_HIDE_SALT = 'needs-hide';
+/** Which level of a hiding mix a deck draws, and the draw of its extra hidden cards: their own salts. */
+const NEEDS_DEPTH_SALT = 'needs-depth';
+const NEEDS_EXTRA_SALT = 'needs-extra';
 /** Which base decks estimate σ: a stable draw by deck id. */
 const SIGMA_SALT = 'needs-sigma';
 
@@ -50,28 +67,71 @@ export interface NeedsOptions {
    * ablation that lifts it lets a tag's need read the deck's own count of it; scoring still removes self-feedback.
    */
   constrained: boolean;
+  /** Whether mana-value buckets join the deck columns (inputs and outputs). The hierarchy block never constrains them. */
+  curve: boolean;
+  /** Completeness shares mixed into the training rows besides the hold-out's hiding alone (`depthOf`); empty for none. */
+  hiding: readonly number[];
+  /**
+   * Whether TopDeck's tournament decks up to the cutoff join B's training rows beside the base (each in its estimated
+   * band, as every row is): does tournament play sharpen the relationships, or skew them for casual decks?
+   */
+  withTopdeck: boolean;
+  /** Input weights kept per output (`topKFit`), or null for the dense B. */
+  topK: number | null;
 }
 
-export const FULL_NEEDS: NeedsOptions = { kinds: ['does', 'cares'], triggers: true, constrained: true };
+/**
+ * The settled model (Task 4, dev half, recall lift over the baseline): "does" and "cares" tags (+0.3; does alone +0.2),
+ * the hierarchy block (+0.3; without it +0.2), the hiding mix (50%-complete decks +0.3; without it +0.2), top k (+0.3;
+ * dense +0.2). Out, by the owner's rule that an extra stays only if it adds dev recall: the commander trigger families
+ * and the curve buckets (+0.3 with each, as without).
+ */
+export const FULL_NEEDS: NeedsOptions = {
+  kinds: ['does', 'cares'],
+  triggers: false,
+  constrained: true,
+  curve: false,
+  hiding: NEEDS_HIDING_MIX,
+  withTopdeck: false,
+  topK: NEEDS_TOP_K,
+};
 
-/** The fits a graded run makes from the base: the model, and the two ablations that each need their own B. */
+/** The fits a graded run makes from the base: the settled model, and one ablation per choice, each its own B. */
 export const NEEDS_FITS = {
   full: FULL_NEEDS,
-  noTriggers: { kinds: ['does', 'cares'], triggers: false, constrained: true },
-  does: { kinds: ['does'], triggers: true, constrained: true },
-  unconstrained: { kinds: ['does', 'cares'], triggers: true, constrained: false },
+  withTriggers: { ...FULL_NEEDS, triggers: true },
+  does: { ...FULL_NEEDS, kinds: ['does'] },
+  unconstrained: { ...FULL_NEEDS, constrained: false },
+  withCurve: { ...FULL_NEEDS, curve: true },
+  noMix: { ...FULL_NEEDS, hiding: [] },
+  dense: { ...FULL_NEEDS, topK: null },
+  topdeck: { ...FULL_NEEDS, withTopdeck: true },
 } as const satisfies Record<string, NeedsOptions>;
 export type NeedsFitName = keyof typeof NEEDS_FITS;
 
 /**
- * The model's columns. Deck-tag columns come first among the inputs and are the outputs, in the same order; then the
- * commander's tags (the same tags), the estimated bracket band (one-hot, so it is also each output's intercept), and
- * the commander's trigger families.
+ * A deck's hiding level under a mix: undefined for the hold-out's hiding alone, else the completeness share it is cut to.
+ * Each level, the hold-out's included, is drawn equally often, by a stable draw on the deck's id.
+ */
+export function depthOf(seed: number, salt: string, deckId: string, mix: readonly number[]): number | undefined {
+  if (mix.length === 0) return undefined;
+  const pick = Math.min(mix.length, Math.floor(stableUnit(`${seed}:${salt}:${deckId}`) * (mix.length + 1)));
+  return pick === 0 ? undefined : mix[pick - 1];
+}
+
+/**
+ * The model's columns. Deck columns come first among the inputs and are the outputs, in the same order: the tags, then
+ * the mana-value buckets when the fit has them. Then the commander's deck columns (the same columns), the estimated
+ * bracket band (one-hot, so it is also each output's intercept), and the commander's trigger families.
  */
 export interface NeedsColumns {
   options: NeedsOptions;
-  /** Snapshot tag index of each deck column. */
+  /** Snapshot tag index of each tag column, the first deck columns. */
   tags: number[];
+  /** T: every deck column, the tags' and then the curve's. */
+  deckColumns: number;
+  /** Curve bucket columns, after the tags' (0 without the curve). */
+  curveColumns: number;
   /** Snapshot tag index → deck column, -1 for a tag that isn't one. */
   columnOf: Int32Array;
   /** Deck columns per kind. */
@@ -79,7 +139,7 @@ export interface NeedsColumns {
   /** Every input: deck tags, commander tags, bands, trigger families. */
   inputs: number;
   offsets: { commander: number; band: number; trigger: number };
-  /** Per card, its deck columns, ascending (parents included, as the snapshot holds them). */
+  /** Per card, its deck columns, ascending (parents included, as the snapshot holds them; then its curve bucket). */
   cardColumns: Map<number, number[]>;
   /** C_j for the fit: j, its ancestors and its descendants among the deck columns. */
   family: (output: number) => number[];
@@ -114,18 +174,30 @@ export function needsColumns(content: SnapshotContent, data: Data, options: Need
     const c = columnsOf(list);
     if (c.length > 0) cardColumns.set(id, c);
   }
+  const curveColumns = options.curve ? CURVE_COLUMNS : 0;
+  if (options.curve)
+    for (const id of data.nonland) {
+      const manaValue = data.cards.get(id)?.summary.manaValue;
+      if (manaValue === undefined) continue;
+      const c = cardColumns.get(id) ?? [];
+      c.push(tags.length + Number(curveBucket(manaValue)));
+      cardColumns.set(id, c);
+    }
   const families = tags.map((t, j) => [j, ...columnsOf(content.tagFamily[t] ?? [])]);
-  const t = tags.length;
+  const t = tags.length + curveColumns;
   const offsets = { commander: t, band: 2 * t, trigger: 2 * t + BRACKET_BANDS.length };
   return {
     options,
     tags,
+    deckColumns: t,
+    curveColumns,
     columnOf,
     perKind,
     inputs: offsets.trigger + (options.triggers ? TRIGGER_COLUMNS.length : 0),
     offsets,
     cardColumns,
-    family: (j) => (options.constrained ? (families[j] ?? [j]) : []),
+    // A curve column has no family: its output may read every input, its own bucket included.
+    family: (j) => (options.constrained && j < tags.length ? (families[j] ?? [j]) : []),
   };
 }
 
@@ -170,7 +242,7 @@ export interface NeedsDeckView {
 
 /** Tag counts of a list of cards, nonland only. */
 export function deckView(world: NeedsWorld, cardIds: readonly number[]): NeedsDeckView {
-  const counts = new Float64Array(world.columns.tags.length);
+  const counts = new Float64Array(world.columns.deckColumns);
   let cards = 0;
   for (const id of cardIds) {
     if (!world.data.nonland.has(id)) continue;
@@ -201,17 +273,26 @@ export function fixedInputs(world: NeedsWorld, deck: EvalDeck, visible: readonly
 
 /** z dense over the non-deck inputs, as `needsState` takes it. */
 export function denseFixed(world: NeedsWorld, fixed: readonly number[]): Float64Array {
-  const t = world.columns.tags.length;
+  const t = world.columns.deckColumns;
   const z = new Float64Array(world.columns.inputs - t);
   for (const i of fixed) z[i - t] = 1;
   return z;
 }
 
-/** The training row of a deck: X from the deck less one hiding draw, Y from the whole deck. Null below the hiding count. */
+/**
+ * The training row of a deck: X from the deck less one hiding draw (cut deeper by the fit's hiding mix, if any), Y from
+ * the whole deck. Null below the hiding count.
+ */
 export function trainingRow(world: NeedsWorld, deck: EvalDeck): { x: SparseRow; y: SparseRow; full: NeedsDeckView } | null {
   const nonland = deck.cardIds.filter((id) => world.data.nonland.has(id));
   if (nonland.length < world.hiddenCards) return null;
   const hidden = new Set(sample(nonland, world.hiddenCards, seededRandom(seedFor(world.seed, NEEDS_HIDE_SALT, deck.id))));
+  const completeness = depthOf(world.seed, NEEDS_DEPTH_SALT, deck.id, world.columns.options.hiding);
+  if (completeness !== undefined) {
+    const rest = nonland.filter((id) => !hidden.has(id));
+    const count = Math.max(0, rest.length - Math.round(completeness * nonland.length));
+    for (const id of sample(rest, count, seededRandom(seedFor(world.seed, NEEDS_EXTRA_SALT, deck.id)))) hidden.add(id);
+  }
   const visible = deck.cardIds.filter((id) => !hidden.has(id));
   const x = shares(deckView(world, visible));
   for (const i of fixedInputs(world, deck, visible)) {
@@ -242,19 +323,26 @@ export function needsSlots(world: NeedsWorld, decks: readonly EvalDeck[]): { byK
 }
 
 /** A deck's needs state under one fit: its visible cards' tag counts against ŷ, N from its commander's base decks. */
-export function deckNeedsState(world: NeedsWorld, fit: NeedsFit, deck: EvalDeck, visible: readonly number[]): NeedsState {
+export function deckNeedsState(
+  world: NeedsWorld,
+  fit: NeedsFit,
+  deck: EvalDeck,
+  visible: readonly number[],
+  sigmaFloor?: number,
+): NeedsState {
   return needsState(
     deckView(world, visible),
     fit.model,
     denseFixed(world, fixedInputs(world, deck, visible)),
     fit.slots.byKey.get(deck.key) ?? fit.slots.overall,
     fit.sigma,
+    sigmaFloor,
   );
 }
 
 /** The pooled tag shares of some decks (per deck column, cards carrying it over nonland slots): a commander's mean profile. */
 export function meanProfile(world: NeedsWorld, decks: readonly EvalDeck[]): Float64Array {
-  const counts = new Float64Array(world.columns.tags.length);
+  const counts = new Float64Array(world.columns.deckColumns);
   let slots = 0;
   for (const deck of decks) {
     const view = deckView(world, deck.cardIds);
@@ -285,6 +373,8 @@ export interface NeedsFit {
   model: TagNeedsModel;
   /** σ̂_t, the RMS residual in cards on the held-out share, before the floor (`needsState` floors it). */
   sigma: Float64Array;
+  /** Per input, its RMS over B's training rows: what the top-k cut scales each weight by. */
+  inputRms: Float64Array;
   slots: { byKey: Map<string, number>; overall: number };
   lambda: number;
   rows: { fit: number; sigma: number };
@@ -302,15 +392,14 @@ export function fitNeeds(
   onGram?: (acc: GramAccumulator) => void,
 ): NeedsFit {
   const { columns } = world;
-  const t = columns.tags.length;
+  const t = columns.deckColumns;
   const d = columns.inputs;
-  const inSigma = (deck: EvalDeck) => stableUnit(`${world.seed}:${SIGMA_SALT}:${deck.id}`) < SIGMA_SHARE;
   const slots = needsSlots(world, decks);
 
   let started = performance.now();
   const acc = new GramAccumulator(d, t);
   for (const deck of decks) {
-    if (inSigma(deck)) continue;
+    if (inSigma(world, deck)) continue;
     const row = trainingRow(world, deck);
     if (row) acc.add(row.x, row.y);
   }
@@ -319,35 +408,110 @@ export function fitNeeds(
 
   started = performance.now();
   const lambda = lambdaPerRow * acc.rows;
-  const weights = fitTagNeeds({ xtx: acc.gram(), xty: acc.xty, inputs: d, outputs: t, lambda, family: columns.family });
+  const xtx = acc.gram();
+  const inputRms = Float64Array.from({ length: d }, (_, i) => Math.sqrt((xtx[i * d + i] ?? 0) / Math.max(1, acc.rows)));
+  const weights = fitTagNeeds({ xtx, xty: acc.xty, inputs: d, outputs: t, lambda, family: columns.family });
   const model: TagNeedsModel = { tags: t, inputs: d, weights };
   const fitMs = performance.now() - started;
 
   started = performance.now();
+  const measured = measureSigma(world, decks, model, slots);
+  const sigmaMs = performance.now() - started;
+
+  const dense: NeedsFit = {
+    model,
+    sigma: measured.sigma,
+    inputRms,
+    slots,
+    lambda,
+    rows: { fit: acc.rows, sigma: measured.rows },
+    ms: { gram: gramMs, fit: fitMs, sigma: sigmaMs },
+  };
+  const k = columns.options.topK;
+  return k === null ? dense : topKFit(world, decks, dense, k);
+}
+
+/** Whether a base deck is among those that estimate σ (held out of B's fit). */
+const inSigma = (world: NeedsWorld, deck: EvalDeck) => stableUnit(`${world.seed}:${SIGMA_SALT}:${deck.id}`) < SIGMA_SHARE;
+
+/** x·B for one sparse row of X: the predicted shares of every deck column, written into `out`. */
+function predictShares(x: SparseRow, model: TagNeedsModel, out: Float64Array): void {
+  const t = model.tags;
+  const weights = model.weights;
+  out.fill(0);
+  for (let p = 0; p < x.indices.length; p++) {
+    const base = (x.indices[p] ?? 0) * t;
+    const v = x.values[p] ?? 0;
+    for (let o = 0; o < t; o++) out[o] = (out[o] ?? 0) + v * (weights[base + o] ?? 0);
+  }
+}
+
+/**
+ * How well B predicts one deck's own tag counts from the deck less B's hiding draw: the RMS residual in cards over the
+ * deck columns, and the mean squared standardised residual (σ floored at one card). N is the deck's own nonland count,
+ * so a deck that runs fewer lands than its commander's crowd isn't read as incoherent.
+ */
+export function deckResidual(world: NeedsWorld, fit: NeedsFit, deck: EvalDeck): { cards: number; z: number } | null {
+  const row = trainingRow(world, deck);
+  if (!row) return null;
+  const t = fit.model.tags;
+  const predicted = new Float64Array(t);
+  predictShares(row.x, fit.model, predicted);
+  const sigma = floorSigma(fit.sigma);
+  let squares = 0;
+  let z = 0;
+  for (let o = 0; o < t; o++) {
+    const r = row.full.cards * (predicted[o] ?? 0) - (row.full.counts[o] ?? 0);
+    squares += r * r;
+    z += (r / (sigma[o] ?? SIGMA_FLOOR_CARDS)) ** 2;
+  }
+  return { cards: Math.sqrt(squares / Math.max(1, t)), z: z / Math.max(1, t) };
+}
+
+/** σ̂: per tag, the RMS of N·(x̃B + zB)_t − x_t over the σ decks under B's own hiding, N their commander's slots. */
+function measureSigma(
+  world: NeedsWorld,
+  decks: readonly EvalDeck[],
+  model: TagNeedsModel,
+  slots: NeedsFit['slots'],
+): { sigma: Float64Array; rows: number } {
+  const t = model.tags;
   const squares = new Float64Array(t);
-  let sigmaRows = 0;
+  let rows = 0;
   const predicted = new Float64Array(t);
   for (const deck of decks) {
-    if (!inSigma(deck)) continue;
+    if (!inSigma(world, deck)) continue;
     const row = trainingRow(world, deck);
     if (!row) continue;
-    predicted.fill(0);
-    const xi = row.x.indices;
-    const xv = row.x.values;
-    for (let p = 0; p < xi.length; p++) {
-      const base = (xi[p] ?? 0) * t;
-      const v = xv[p] ?? 0;
-      for (let o = 0; o < t; o++) predicted[o] = (predicted[o] ?? 0) + v * (weights[base + o] ?? 0);
-    }
+    predictShares(row.x, model, predicted);
     const n = slots.byKey.get(deck.key) ?? slots.overall;
     for (let o = 0; o < t; o++) {
       const r = n * (predicted[o] ?? 0) - (row.full.counts[o] ?? 0);
       squares[o] = (squares[o] ?? 0) + r * r;
     }
-    sigmaRows++;
+    rows++;
   }
-  const sigma = Float64Array.from(squares, (s) => Math.sqrt(s / Math.max(1, sigmaRows)));
-  const sigmaMs = performance.now() - started;
+  return { sigma: Float64Array.from(squares, (x) => Math.sqrt(x / Math.max(1, rows))), rows };
+}
 
-  return { model, sigma, slots, lambda, rows: { fit: acc.rows, sigma: sigmaRows }, ms: { gram: gramMs, fit: fitMs, sigma: sigmaMs } };
+/**
+ * A fit's B cut to its top k inputs per output, ranked by |B[s,t]| × RMS(x_s) (each weight's typical contribution to ŷ),
+ * the band rows always kept (each output's intercept), and σ measured again for the cut B, as serving would store it.
+ */
+export function topKFit(world: NeedsWorld, decks: readonly EvalDeck[], fit: NeedsFit, k: number): NeedsFit {
+  const { band } = world.columns.offsets;
+  const weights = sparsifyTopK(fit.model.weights, fit.model.inputs, fit.model.tags, k, {
+    scale: fit.inputRms,
+    keep: (s) => s >= band && s < band + BRACKET_BANDS.length,
+  });
+  const model: TagNeedsModel = { ...fit.model, weights };
+  const started = performance.now();
+  const measured = measureSigma(world, decks, model, fit.slots);
+  return {
+    ...fit,
+    model,
+    sigma: measured.sigma,
+    rows: { fit: fit.rows.fit, sigma: measured.rows },
+    ms: { ...fit.ms, sigma: fit.ms.sigma + performance.now() - started },
+  };
 }

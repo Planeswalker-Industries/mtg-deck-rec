@@ -55,10 +55,11 @@ import {
 import { DATA_DIR } from '../lib/config';
 import { doesContent, loadScoringRows, readSnapshot, SNAPSHOT_VERSION, type Snapshot, type SnapshotContent } from '../lib/eval-snapshot';
 import {
-  DEFAULT_NEEDS_LAMBDA_PER_ROW,
   deckNeedsState,
+  deckResidual,
   deckView,
   denseFixed,
+  depthOf,
   fitNeeds,
   fixedInputs,
   FULL_NEEDS,
@@ -66,7 +67,9 @@ import {
   MIN_TAG_CARDS,
   needsColumns,
   NEEDS_FITS,
-  NEEDS_TOP_K_GRID,
+  NEEDS_HIDING_MIX,
+  NEEDS_LAMBDA_PER_ROW,
+  NEEDS_TOP_K,
   profileDistance,
   SIGMA_SHARE,
   type NeedsFit,
@@ -134,6 +137,12 @@ const DEFAULT_HELD_AFTER = '2026-09';
 const DEFAULT_FIT_DECKS = 2000;
 /** Held-out decks graded: a ±0.5-point interval on recall at the deck-to-deck spread seen in eval:holdout. */
 const DEFAULT_EVAL_DECKS = 10000;
+/**
+ * Held-out TopDeck decks graded as their own row (T119): tournament decks as a bracket-5 answer key, a side check beside
+ * the player decks, so fewer of them (about a ±0.25-point interval at the dev half's spread).
+ */
+const DEFAULT_TOPDECK_EVAL_DECKS = 2000;
+const TOPDECK_EVAL_SALT = 'ranker-eval-topdeck';
 /** Per-deck draws (fit set, graded sample, final half) come from the seed and the deck's id, so every run sees the same. */
 const FIT_SALT = 'ranker-fit';
 const EVAL_SALT = 'ranker-eval';
@@ -404,6 +413,29 @@ async function takeSnapshot(file: string): Promise<void> {
 // Features
 
 /**
+ * The settled model's ablations (T119, Task 4): each drops or changes one choice of `FULL_NEEDS`, with its own fit
+ * (`NEEDS_FITS`), its three needs columns and its arm, named by the label.
+ */
+const NEEDS_ABLATIONS = [
+  { fit: 'withTriggers', label: 'with trigger families' },
+  { fit: 'does', label: 'does tags only' },
+  { fit: 'unconstrained', label: 'unconstrained B' },
+  { fit: 'withCurve', label: 'with curve columns' },
+  { fit: 'noMix', label: 'B on the hold-out hiding alone' },
+  { fit: 'dense', label: 'dense B' },
+  { fit: 'topdeck', label: 'B with TopDeck decks' },
+] as const satisfies readonly { fit: NeedsFitName; label: string }[];
+/** An ablation's three needs columns, named by its label. */
+const ablationColumns = <const L extends string>(label: L) =>
+  [
+    { name: `Δshortfall, ${label}`, family: 'needsAblation' },
+    { name: `Δsurplus, ${label}`, family: 'needsAblation' },
+    { name: `need created, ${label}`, family: 'needsAblation' },
+  ] as const;
+/** The hand-made curve gap's fitted weight in learned v2's search (design, "Why"; `ranker-2026-12-03T23-22-55-232Z.md`). */
+const HAND_CURVE_GAP_WEIGHT = -0.187;
+
+/**
  * The features, in matrix order, and the family each belongs to. Families make the ablation ladder: each learned model
  * adds one family to the one before.
  */
@@ -463,20 +495,12 @@ const FEATURES = [
   { name: 'Δsurplus, fixed ŷ', family: 'needsFixed' },
   { name: 'Δshortfall, self-feedback', family: 'needsSelf' },
   { name: 'Δsurplus, self-feedback', family: 'needsSelf' },
-  { name: 'Δshortfall, no triggers', family: 'needsNoTriggers' },
-  { name: 'Δsurplus, no triggers', family: 'needsNoTriggers' },
-  { name: 'need created, no triggers', family: 'needsNoTriggers' },
-  { name: 'Δshortfall, does only', family: 'needsDoes' },
-  { name: 'Δsurplus, does only', family: 'needsDoes' },
-  { name: 'need created, does only', family: 'needsDoes' },
-  { name: 'Δshortfall, unconstrained', family: 'needsFree' },
-  { name: 'Δsurplus, unconstrained', family: 'needsFree' },
-  { name: 'need created, unconstrained', family: 'needsFree' },
+  ...NEEDS_ABLATIONS.flatMap((a) => ablationColumns(a.label)),
 ] as const;
 type Family = (typeof FEATURES)[number]['family'];
 type FeatureName = (typeof FEATURES)[number]['name'];
 /** T119's families: the needs columns and their control. */
-const NEEDS_FAMILIES = new Set<Family>(['tagCount', 'needs', 'needsFixed', 'needsSelf', 'needsNoTriggers', 'needsDoes', 'needsFree']);
+const NEEDS_FAMILIES = new Set<Family>(['tagCount', 'needs', 'needsFixed', 'needsSelf', 'needsAblation']);
 const DIMS = FEATURES.length;
 /** Each feature's column. */
 const IX = Object.fromEntries(FEATURES.map((f, i) => [f.name, i])) as Record<FeatureName, number>;
@@ -522,26 +546,45 @@ const NEEDS_BASELINE = 'needs: baseline (v2 + deck tag profile + tag count)';
 const NEEDS_ARM = 'needs: + needs';
 const NEEDS_VOTE_ARM = 'needs: + needs + neighbour vote (info, not servable)';
 const NEEDS_BASELINE_FEATURES: readonly FeatureName[] = [...LEARNED_ADD_FEATURES_V2, 'deck tag profile', 'tag count'];
+/** An ablation's arm: the baseline and its three needs columns. */
+const ablationArm = (label: string): ModelSpec => ({
+  name: `needs: + needs, ${label}`,
+  families: [],
+  features: [
+    ...NEEDS_BASELINE_FEATURES,
+    ...(['Δshortfall', 'Δsurplus', 'need created'] as const).map((c) => `${c}, ${label}` as FeatureName),
+  ],
+});
+const NEEDS_TOPDECK_ARM = 'needs: + needs, B with TopDeck decks';
+const NEEDS_NO_MIX_ARM = 'needs: + needs, B on the hold-out hiding alone';
+/**
+ * Every needs arm is fitted on the mixed fit set: the fit-set decks each cut to a level of `NEEDS_HIDING_MIX` (the
+ * hold-out's hiding alone included), the baseline too, so they compare fairly.
+ */
 const NEEDS_MODELS: ModelSpec[] = [
   { name: NEEDS_BASELINE, families: [], features: NEEDS_BASELINE_FEATURES },
   { name: NEEDS_ARM, families: ['needs'], features: NEEDS_BASELINE_FEATURES },
   { name: 'needs: + needs, fixed ŷ', families: ['needsFixed'], features: NEEDS_BASELINE_FEATURES },
   { name: 'needs: + needs, self-feedback on', families: ['needsSelf'], features: [...NEEDS_BASELINE_FEATURES, 'need created'] },
-  { name: 'needs: + needs, no trigger families', families: ['needsNoTriggers'], features: NEEDS_BASELINE_FEATURES },
-  { name: 'needs: + needs, does tags only', families: ['needsDoes'], features: NEEDS_BASELINE_FEATURES },
   // Which needs column carries the lift: without the surplus, and the shortfall alone.
   { name: 'needs: + needs, no Δsurplus', families: [], features: [...NEEDS_BASELINE_FEATURES, 'Δshortfall', 'need created'] },
   { name: 'needs: + Δshortfall only', families: [], features: [...NEEDS_BASELINE_FEATURES, 'Δshortfall'] },
-  // B without the hierarchy block: does a tag's need that may read the deck's own count of it turn the surplus around?
-  { name: 'needs: + needs, unconstrained B', families: ['needsFree'], features: NEEDS_BASELINE_FEATURES },
   { name: NEEDS_VOTE_ARM, families: ['needs', 'vote'], features: NEEDS_BASELINE_FEATURES },
+  ...NEEDS_ABLATIONS.map((a) => ablationArm(a.label)),
 ];
+/** The arms the partial-deck rows grade, as pairs against the baseline. */
+const PARTIAL_PAIRS = [
+  [NEEDS_BASELINE, NEEDS_ARM],
+  [NEEDS_BASELINE, NEEDS_NO_MIX_ARM],
+] as const;
+const PARTIAL_ARMS = new Set<string>(PARTIAL_PAIRS.flat());
+const NEEDS_MODEL_NAMES = new Set(NEEDS_MODELS.map((m) => m.name));
 /** Every fitted model: the learned ladder, then the needs arms. */
 const ALL_MODELS = [...MODELS, ...NEEDS_MODELS];
 
 /**
- * Each set of needs columns: the fit it reads, the move options and its columns. `partial` sets are also computed for
- * the partial-deck rows, which grade the baseline and "+ needs" only.
+ * Each set of needs columns: the fit it reads, the move options and its columns. Every set is computed for every case,
+ * the partial-deck rows and the mixed fit set's cut decks included, since every needs arm is fitted on that fit set.
  */
 const NEEDS_FEATURE_SETS: {
   fit: NeedsFitName;
@@ -549,56 +592,30 @@ const NEEDS_FEATURE_SETS: {
   shortfall: FeatureName;
   surplus: FeatureName;
   created: FeatureName | null;
-  partial: boolean;
 }[] = [
-  { fit: 'full', options: {}, shortfall: 'Δshortfall', surplus: 'Δsurplus', created: 'need created', partial: true },
-  {
-    fit: 'full',
-    options: { fixedNeeds: true },
-    shortfall: 'Δshortfall, fixed ŷ',
-    surplus: 'Δsurplus, fixed ŷ',
-    created: null,
-    partial: false,
-  },
+  { fit: 'full', options: {}, shortfall: 'Δshortfall', surplus: 'Δsurplus', created: 'need created' },
+  { fit: 'full', options: { fixedNeeds: true }, shortfall: 'Δshortfall, fixed ŷ', surplus: 'Δsurplus, fixed ŷ', created: null },
   {
     fit: 'full',
     options: { selfFeedback: true },
     shortfall: 'Δshortfall, self-feedback',
     surplus: 'Δsurplus, self-feedback',
     created: null,
-    partial: false,
   },
-  {
-    fit: 'noTriggers',
+  ...NEEDS_ABLATIONS.map((a) => ({
+    fit: a.fit,
     options: {},
-    shortfall: 'Δshortfall, no triggers',
-    surplus: 'Δsurplus, no triggers',
-    created: 'need created, no triggers',
-    partial: false,
-  },
-  {
-    fit: 'does',
-    options: {},
-    shortfall: 'Δshortfall, does only',
-    surplus: 'Δsurplus, does only',
-    created: 'need created, does only',
-    partial: false,
-  },
-  {
-    fit: 'unconstrained',
-    options: {},
-    shortfall: 'Δshortfall, unconstrained',
-    surplus: 'Δsurplus, unconstrained',
-    created: 'need created, unconstrained',
-    partial: false,
-  },
+    shortfall: `Δshortfall, ${a.label}` as const,
+    surplus: `Δsurplus, ${a.label}` as const,
+    created: `need created, ${a.label}` as const,
+  })),
 ];
 /**
  * The surplus diagnostic: per graded deck, the mean within-deck z of its hidden candidates on these columns, by quartile
  * of the deck's distance from its commander's profile. If the hierarchy block reads a deck's own lean as surplus, the
  * constrained Δsurplus rises with distance and the unconstrained one doesn't.
  */
-const SURPLUS_DIAGNOSTIC: readonly FeatureName[] = ['Δshortfall', 'Δsurplus', 'Δshortfall, unconstrained', 'Δsurplus, unconstrained'];
+const SURPLUS_DIAGNOSTIC: readonly FeatureName[] = ['Δshortfall', 'Δsurplus', 'Δshortfall, unconstrained B', 'Δsurplus, unconstrained B'];
 /** Distance quartiles for the surplus diagnostic. */
 const DISTANCE_QUARTILES = 4;
 /** Needs columns that get an "alone" row: the model's and the control; the ablations' would only repeat them. */
@@ -612,6 +629,8 @@ const LOWER_IS_BETTER = new Set<string>(['Δsurplus']);
 const PARTIAL_COMPLETENESS = [0.75, 0.5] as const;
 /** The draw of each partial deck's extra hidden cards: its own salt, apart from the hold-out's. */
 const PARTIAL_SALT = 'needs-partial';
+/** Which level of `NEEDS_HIDING_MIX` each fit-set deck is cut to for the mixed fit set: its own salt. */
+const FIT_DEPTH_SALT = 'needs-fit-depth';
 /** The echo guard grades decks at or above this quantile of distance from their commander's mean base tag profile. */
 const ECHO_GUARD_QUANTILE = 0.75;
 /** The play-rates model re-ranking today's own list only: what re-weighting alone does, with no new candidates. */
@@ -728,8 +747,11 @@ interface NeedsVariant {
   fit: NeedsFit;
 }
 
+type NeedsVariants = Record<NeedsFitName, NeedsVariant>;
+type NeedsFits = Record<NeedsFitName, NeedsFit>;
+
 interface NeedsContext {
-  variants: Record<NeedsFitName, NeedsVariant>;
+  variants: NeedsVariants;
   /** The base's pooled tag profile over the model's columns: the echo guard's profile for a commander with no base decks. */
   globalProfile: Float64Array;
 }
@@ -1205,7 +1227,7 @@ function deckCase(world: World, ctx: KeyContext, deck: EvalDeck, askDeclared: bo
     f(IX['completes combos'], Math.log1p(combos));
   });
   writeBracketColumns(world, inputs, features, bracket);
-  writeNeedsColumns(world, deck, visible, candidates, features, partial);
+  writeNeedsColumns(world, deck, visible, candidates, features);
   // The app's features over today's nonland list, exactly as rankAdds builds them: unknown rates at the list's median.
   const appNeutral = neutralRateLogits(
     today.flatMap((id) => {
@@ -1240,7 +1262,7 @@ function deckCase(world: World, ctx: KeyContext, deck: EvalDeck, askDeclared: bo
 
 /**
  * T119's columns: the tag count, and per needs feature set, adding each candidate to the visible deck against that fit's
- * needs (B, σ and N from the base). A partial deck gets the sets the partial rows read.
+ * needs (B, σ and N from the base).
  */
 function writeNeedsColumns(
   world: World,
@@ -1248,7 +1270,6 @@ function writeNeedsColumns(
   visible: readonly number[],
   candidates: readonly number[],
   features: Float32Array,
-  partial: boolean,
 ): void {
   const set = (row: number, name: FeatureName, v: number) => {
     features[row * DIMS + IX[name]] = Number.isFinite(v) ? v : 0;
@@ -1257,7 +1278,6 @@ function writeNeedsColumns(
   candidates.forEach((id, row) => set(row, 'tag count', kept.get(id)?.length ?? 0));
   const states = new Map<NeedsFitName, NeedsState>();
   for (const s of NEEDS_FEATURE_SETS) {
-    if (partial && !s.partial) continue;
     const variant = world.needs.variants[s.fit];
     const state = states.get(s.fit) ?? deckNeedsState(variant.world, variant.fit, deck, visible);
     states.set(s.fit, state);
@@ -1351,6 +1371,8 @@ type FittedModel = ModelSpec & { columns: number[]; fit: LogitFit };
 /** T119: per graded deck, what the deck-conditioning rows read. */
 interface NeedsDeckRecord {
   key: string;
+  /** The band of the deck's estimated bracket (visible cards). */
+  band: Band;
   /** How far the visible deck's tag shares sit from its commander's mean base profile (`profileDistance`). */
   distance: number;
   /** Per needs arm, and per needs arm at a partial completeness (`partialLabel`), the deck's recall and deep recall. */
@@ -1372,8 +1394,11 @@ interface Checkpoint {
   evalGraded: number;
   grader: Grader;
   bracketGrades: BracketGrades;
-  needsFits: Record<NeedsFitName, NeedsFit>;
+  needsFits: NeedsFits;
   needsRecords: NeedsDeckRecord[];
+  /** TopDeck's graded decks: its own pass after the player decks, with its own commander keys done. */
+  topdeckDoneKeys: Set<string>;
+  topdeckRecords: NeedsDeckRecord[];
 }
 
 /** Writes a checkpoint whole or not at all: to a temporary file, then renamed over the last one. */
@@ -1690,11 +1715,104 @@ function quantile(xs: readonly number[], q: number): number {
   return sorted[Math.floor(q * (sorted.length - 1))] ?? 0;
 }
 
+/** One held-out deck's tag coherence under two Bs (`deckResidual`). */
+interface ResidualRow {
+  source: 'player' | 'TopDeck';
+  band: Band;
+  crowd: { cards: number; z: number };
+  withTopdeck: { cards: number; z: number };
+}
+
+/**
+ * T119's TopDeck section: whether tournament decks' tags hang together more tightly (B's residuals on held-out decks,
+ * by source and band), whether training B on them helps or skews each band of player decks, and the needs arms on
+ * TopDeck's own held-out decks.
+ */
+function topdeckReport(
+  records: readonly NeedsDeckRecord[],
+  topdeckRecords: readonly NeedsDeckRecord[],
+  residuals: readonly ResidualRow[],
+  e: EvalConfig,
+): string[] {
+  const boot = (xs: readonly number[]) => bootstrapMean(xs, e.bootstrapResamples, e.seed);
+  const num = (i: Interval) => `${i.mean.toFixed(3)} (${i.low.toFixed(3)}–${i.high.toFixed(3)})`;
+  const lines = [
+    '',
+    '## TopDeck (T119)',
+    '',
+    'Tournament data from TopDeck.gg (https://topdeck.gg), used in aggregate only.',
+    '',
+    "**Tag coherence:** how well B predicts a held-out deck's own tag counts from the deck less 10 random nonland cards: " +
+      "the RMS residual in cards over the deck columns, and the mean squared residual in σ units (lower: B predicts the deck's tags better). " +
+      "N is the deck's own nonland count. Crowd B is the full fit on the Archidekt base; B with TopDeck adds TopDeck's decks up to the cutoff. Means over decks, 95% intervals.",
+    '',
+    '| Decks | Band | Decks graded | Crowd B: RMS, cards | Crowd B: mean z² | B with TopDeck: RMS, cards | B with TopDeck: mean z² |',
+    '|---|---|---|---|---|---|---|',
+  ];
+  for (const source of ['player', 'TopDeck'] as const)
+    for (const band of BRACKET_BANDS) {
+      const rows = residuals.filter((r) => r.source === source && r.band === band);
+      if (rows.length === 0) continue;
+      lines.push(
+        `| ${source} | ${band} | ${rows.length} | ${num(boot(rows.map((r) => r.crowd.cards)))} | ${num(boot(rows.map((r) => r.crowd.z)))} | ` +
+          `${num(boot(rows.map((r) => r.withTopdeck.cards)))} | ${num(boot(rows.map((r) => r.withTopdeck.z)))} |`,
+      );
+    }
+  lines.push(
+    '',
+    "**Player decks by band:** each arm's lift over the baseline on the player decks of one band (estimated bracket of the visible cards). " +
+      'B with TopDeck must not cost the low and middle bands.',
+    '',
+    '| Band | Decks | Baseline recall | + needs: lift | Non-staple lift | B with TopDeck: lift | Non-staple lift |',
+    '|---|---|---|---|---|---|---|',
+  );
+  for (const band of BRACKET_BANDS) {
+    const inBand = (r: NeedsDeckRecord) => r.band === band;
+    const plain = needsLift(records, inBand, NEEDS_BASELINE, NEEDS_ARM, e);
+    if (plain.decks === 0) continue;
+    const topdeck = needsLift(records, inBand, NEEDS_BASELINE, NEEDS_TOPDECK_ARM, e);
+    lines.push(
+      `| ${band} | ${plain.decks} | ${interval(needsMean(records.filter(inBand), NEEDS_BASELINE, 'recall', e))} | ${signed(plain.recall)} | ${signed(plain.deep)} | ` +
+        `${signed(topdeck.recall)} | ${signed(topdeck.deep)} |`,
+    );
+  }
+  const all = () => true;
+  lines.push(
+    '',
+    `**TopDeck's held-out decks:** ${topdeckRecords.length} tournament decks as the answer key, each arm against the baseline.`,
+    '',
+    '| Arm (against its baseline) | Decks | Baseline recall | Arm recall | Lift | Non-staple lift |',
+    '|---|---|---|---|---|---|',
+    ...(
+      [
+        [NEEDS_BASELINE, NEEDS_ARM],
+        [NEEDS_BASELINE, NEEDS_TOPDECK_ARM],
+      ] as const
+    ).map(([a, b]) => {
+      const lift = needsLift(topdeckRecords, all, a, b, e);
+      return `| ${b.replace('needs: ', '')} | ${lift.decks} | ${interval(needsMean(topdeckRecords, a, 'recall', e))} | ${interval(needsMean(topdeckRecords, b, 'recall', e))} | ${signed(lift.recall)} | ${signed(lift.deep)} |`;
+    }),
+    '',
+  );
+  return lines;
+}
+
+/** A fit's columns whose σ̂ sits under the 1-card floor. */
+const floorCount = (fit: NeedsFit) => [...fit.sigma].filter((x) => x < SIGMA_FLOOR_CARDS).length;
+
+/** The mean count of nonzero input weights per output of a fit's B. */
+function nonzeroPerOutput(fit: NeedsFit): number {
+  const { weights, tags } = fit.model;
+  let nonzero = 0;
+  for (const w of weights) if (w !== 0) nonzero++;
+  return nonzero / Math.max(1, tags);
+}
+
 /** T119's section of the report: the needs fits, the headline, the ablations, the echo guard, partial decks, cuts. */
 function needsReport(
   records: readonly NeedsDeckRecord[],
-  fits: Record<NeedsFitName, NeedsFit>,
-  variants: Record<NeedsFitName, NeedsVariant>,
+  fits: NeedsFits,
+  variants: NeedsVariants,
   lambdaPerRow: number,
   final: boolean,
   e: EvalConfig,
@@ -1708,26 +1826,32 @@ function needsReport(
     '## Deck conditioning (T119)',
     '',
     `B, σ and N from the base decks only (each base deck's training row hides ${e.hiddenCards} random nonland cards by its own draw; σ on a stable ${pct(SIGMA_SHARE)} of them held out of B's fit), ` +
-      `λ = ${lambdaPerRow} × rows. Fit and graded decks are scored against them, adding each candidate to the visible deck.`,
+      `λ = ${lambdaPerRow} × rows. Fit and graded decks are scored against them, adding each candidate to the visible deck. ` +
+      `The settled model ("full", Task 4): does and cares tags with the hierarchy block, no curve columns and no commander trigger families, each training row cut to one level of the hiding mix (the hold-out's ${e.hiddenCards} alone, or ${NEEDS_HIDING_MIX.map((x) => pct(x)).join(', ')} complete, each drawn equally often), ` +
+      `and B cut to its top ${NEEDS_TOP_K} inputs per output by |B[s,t]| × RMS(x_s), its ${BRACKET_BANDS.length} band rows always kept, σ measured for the cut B. ` +
+      `Every other fit changes one of those choices. Every needs arm, the baseline included, is fitted on the fit set cut the same way.`,
     '',
-    '| Fit | Columns | Inputs | Rows (B, σ) | λ | σ̂ median, cards | Tags at the 1-card floor | Time (Gram, fit, σ) |',
-    '|---|---|---|---|---|---|---|---|',
-    ...(Object.keys(fits) as NeedsFitName[]).map((name) => {
+    '| Fit | Deck columns | Inputs | Rows (B, σ) | λ | Weights per output (mean) | σ̂ median, cards | Columns at the 1-card floor | Time (Gram, fit, σ) |',
+    '|---|---|---|---|---|---|---|---|---|',
+    ...(Object.keys(NEEDS_FITS) as NeedsFitName[]).map((name) => {
       const fit = fits[name];
       const columns = variants[name].world.columns;
-      const floored = [...fit.sigma].filter((x) => x < SIGMA_FLOOR_CARDS).length;
+      const curve = columns.curveColumns > 0 ? ` + ${columns.curveColumns} curve` : '';
       return (
-        `| ${name} | ${columns.tags.length} (${columns.perKind.does} does, ${columns.perKind.cares} cares) | ${columns.inputs} | ${fit.rows.fit}, ${fit.rows.sigma} | ` +
-        `${fit.lambda.toFixed(1)} | ${median([...fit.sigma]).toFixed(2)} | ${floored} of ${columns.tags.length} | ${s(fit.ms.gram)}, ${s(fit.ms.fit)}, ${s(fit.ms.sigma)} |`
+        `| ${name} | ${columns.deckColumns} (${columns.perKind.does} does, ${columns.perKind.cares} cares${curve}) | ${columns.inputs} | ${fit.rows.fit}, ${fit.rows.sigma} | ` +
+        `${fit.lambda.toFixed(1)} | ${nonzeroPerOutput(fit).toFixed(0)} | ${median([...fit.sigma]).toFixed(2)} | ${floorCount(fit)} of ${columns.deckColumns} | ${s(fit.ms.gram)}, ${s(fit.ms.fit)}, ${s(fit.ms.sigma)} |`
       );
     }),
+    '',
+    `The arm with curve columns adds ${variants.withCurve.world.columns.curveColumns} mana-value buckets to the deck columns (never constrained), so B predicts the curve a deck like this runs, ` +
+      `against the hand-made curve gap, which fitted at ${HAND_CURVE_GAP_WEIGHT} in learned v2's search (design, "Why").`,
     '',
     `**Headline: "${NEEDS_ARM}" over "${NEEDS_BASELINE}"**, ${head.decks} decks over ${head.commanders} commanders: recall ${signed(head.recall)} points, ` +
       `non-staple recall ${signed(head.deep)} points (95% intervals over commanders). ` +
       `Both intervals ${clears(head.recall) && clears(head.deep) ? 'clear' : 'do not both clear'} zero` +
       (final ? '. This is the final half: the bar.' : ' on the development half, which is no test of the bar: only the final half is.'),
     '',
-    'Each needs arm against the baseline, on the same decks and candidates (points; the baseline row shows its own recall):',
+    'Each needs arm against the baseline, on the same decks and candidates (points; the baseline row shows its own recall).',
     '',
     '| Arm | Recall | Lift | Non-staple recall | Lift |',
     '|---|---|---|---|---|',
@@ -1750,15 +1874,17 @@ function needsReport(
     '',
     `**Partial decks:** the same graded decks with random other nonland cards hidden too, down to a share of their nonland cards; recall still over the hold-out's ${e.hiddenCards} hidden cards, which stay candidates while the extra ones don't.`,
     '',
-    '| Deck | Decks | Baseline recall | + needs recall | Lift | Non-staple lift |',
-    '|---|---|---|---|---|---|',
-    `| less the hold-out's ${e.hiddenCards} | ${head.decks} | ${interval(needsMean(records, NEEDS_BASELINE, 'recall', e))} | ${interval(needsMean(records, NEEDS_ARM, 'recall', e))} | ${signed(head.recall)} | ${signed(head.deep)} |`,
-    ...PARTIAL_COMPLETENESS.map((completeness) => {
-      const a = partialLabel(NEEDS_BASELINE, completeness);
-      const b = partialLabel(NEEDS_ARM, completeness);
-      const lift = needsLift(records, all, a, b, e);
-      return `| ${pct(completeness)} complete | ${lift.decks} | ${interval(needsMean(records, a, 'recall', e))} | ${interval(needsMean(records, b, 'recall', e))} | ${signed(lift.recall)} | ${signed(lift.deep)} |`;
-    }),
+    '| Deck | Arm (against its baseline) | Decks | Baseline recall | Arm recall | Lift | Non-staple lift |',
+    '|---|---|---|---|---|---|---|',
+    ...[undefined, ...PARTIAL_COMPLETENESS].flatMap((completeness) =>
+      PARTIAL_PAIRS.map(([baseline, arm]) => {
+        const a = completeness === undefined ? baseline : partialLabel(baseline, completeness);
+        const b = completeness === undefined ? arm : partialLabel(arm, completeness);
+        const lift = needsLift(records, all, a, b, e);
+        const deck = completeness === undefined ? `less the hold-out's ${e.hiddenCards}` : `${pct(completeness)} complete`;
+        return `| ${deck} | ${arm.replace('needs: ', '')} | ${lift.decks} | ${interval(needsMean(records, a, 'recall', e))} | ${interval(needsMean(records, b, 'recall', e))} | ${signed(lift.recall)} | ${signed(lift.deep)} |`;
+      }),
+    ),
     '',
     ...surplusDiagnostic(records, e),
     "**Cuts:** this report grades adds only. eval:holdout's planted-cut precision isn't run here, and real cuts stay ungraded until removals are logged.",
@@ -1862,6 +1988,7 @@ function splitDecks(
   evalDecks: number,
   seed: number,
   declaredOnly: boolean,
+  topdeckEvalDecks = 0,
 ) {
   const inFinal = (d: EvalDeck) => stableUnit(`${seed}:${FINAL_SALT}:${d.id}`) < FINAL_SHARE;
   const splitDeck = splitDeckOf(data.decks);
@@ -1886,9 +2013,19 @@ function splitDecks(
     return month === null || month === undefined || month <= heldAfter;
   };
   const base = train.filter((d) => !fitIds.has(d.id)).map((d) => ({ ...d, cardIds: d.cardIds.filter(releasedBy) }));
+  // TopDeck (T119): its decks up to the cutoff for the needs arm that trains B on them too, and its held-out decks in
+  // this half for their own graded row. Neither reaches the base, the fit set or the player decks' grades.
+  const topdeckHeldOut = data.decks.filter((d) => !isPlayerDeck(d) && later(d) && inFinal(d) === final);
+  const topdeckShare = Math.min(1, topdeckEvalDecks / Math.max(1, topdeckHeldOut.length));
+  const topdeckBase = data.decks
+    .filter((d) => !isPlayerDeck(d) && d.month <= heldAfter && !later(d))
+    .map((d) => ({ ...d, cardIds: d.cardIds.filter(releasedBy) }));
   return {
     fit,
     base,
+    topdeckBase,
+    topdeckGraded: topdeckHeldOut.filter((d) => stableUnit(`${seed}:${TOPDECK_EVAL_SALT}:${d.id}`) < topdeckShare),
+    topdeckHeldOutCount: topdeckHeldOut.length,
     graded: heldOut.filter((d) => stableUnit(`${seed}:${EVAL_SALT}:${d.id}`) < evalShare),
     heldOutCount: heldOut.length,
     deckCount: data.decks.length,
@@ -1917,7 +2054,7 @@ function needsDryRun(snapshot: Snapshot, settings: Settings, config: CorpusConfi
   const t = columns.tags.length;
   const d = columns.inputs;
   let afterGram = loaded;
-  const fit = fitNeeds(world, players, DEFAULT_NEEDS_LAMBDA_PER_ROW, () => {
+  const fit = fitNeeds(world, players, NEEDS_LAMBDA_PER_ROW, () => {
     afterGram = memory();
   });
 
@@ -1966,10 +2103,9 @@ function needsDryRun(snapshot: Snapshot, settings: Settings, config: CorpusConfi
   }
   const peakRss = process.resourceUsage().maxRSS * BYTES_PER_KB;
 
-  // Projections. Stored: B sparsified at the grid's widest k, kept per input row (the larger of row and column, so an
-  // upper bound), σ, the column list, per-commander N and trigger families, per-card rate since release.
-  const widestK = Math.max(...NEEDS_TOP_K_GRID);
-  const sparseEntries = widestK * Math.max(d, t);
+  // Projections. Stored: B sparsified at the settled k plus the band rows, kept per input row (the larger of row and
+  // column, so an upper bound), σ, the column list, per-commander N and trigger families, per-card rate since release.
+  const sparseEntries = (NEEDS_TOP_K + BRACKET_BANDS.length) * Math.max(d, t);
   const keys = fit.slots.byKey.size;
   const storedBinary =
     sparseEntries * BYTES_PER_SPARSE_ENTRY +
@@ -2005,7 +2141,7 @@ function needsDryRun(snapshot: Snapshot, settings: Settings, config: CorpusConfi
     `| Step | Rows | Time | Memory |`,
     `|---|---|---|---|`,
     `| XᵀX and XᵀY over ${players.length} player decks, less the σ share (${SIGMA_SHARE * 100}%) | ${fit.rows.fit} | ${s(fit.ms.gram)} | RSS ${gb(loaded.rss)} → ${gb(afterGram.rss)}; heap ${gb(loaded.heapUsed)} → ${gb(afterGram.heapUsed)}; arrays ${mb(afterGram.arrayBuffers - loaded.arrayBuffers)} |`,
-    `| Constrained fit, λ = ${DEFAULT_NEEDS_LAMBDA_PER_ROW} × rows = ${fit.lambda.toFixed(1)} | ${d} × ${t} | ${s(fit.ms.fit)} | |`,
+    `| Constrained fit, λ = ${NEEDS_LAMBDA_PER_ROW} × rows = ${fit.lambda.toFixed(1)} | ${d} × ${t} | ${s(fit.ms.fit)} | |`,
     `| σ on the held-out share | ${fit.rows.sigma} | ${s(fit.ms.sigma)} | |`,
     '',
     `σ̂ before the floor: median ${median([...fit.sigma]).toFixed(2)} cards, max ${Math.max(...fit.sigma).toFixed(2)}; ` +
@@ -2023,7 +2159,7 @@ function needsDryRun(snapshot: Snapshot, settings: Settings, config: CorpusConfi
     '',
     '## Projections',
     '',
-    `- Stored model: B at k = ${widestK} per input row (${sparseEntries} weights, an upper bound over row and column cuts), σ, ` +
+    `- Stored model: B at k = ${NEEDS_TOP_K} plus the band rows per input row (${sparseEntries} weights, an upper bound over row and column cuts), σ, ` +
       `the column list, ${keys} commanders' N and trigger families, ${pool.length} cards' rate since release: ` +
       `${mb(storedBinary)} binary, about ${mb(storedJson + keys * JSON_BYTES_PER_ENTRY + pool.length * JSON_BYTES_PER_ENTRY)} as jsonb. Dense B alone: ${mb(denseB)}.`,
     `- Production RAM to compute it (the precompute worker's fit): ${mb(fitMatrices)} of matrices with the decks streamed; ` +
@@ -2044,13 +2180,14 @@ export async function evalRanker({
   heldAfter = DEFAULT_HELD_AFTER,
   fitDecks = DEFAULT_FIT_DECKS,
   evalDecks = DEFAULT_EVAL_DECKS,
+  topdeckEvalDecks = DEFAULT_TOPDECK_EVAL_DECKS,
   dumpDir,
   nearDuplicate = DEFAULT_NEAR_DUPLICATE_JACCARD,
   final = false,
   bracketTest = false,
   countTopdeck = false,
   needsDryRun: dryRun = false,
-  needsLambda = DEFAULT_NEEDS_LAMBDA_PER_ROW,
+  needsLambda = NEEDS_LAMBDA_PER_ROW,
 }: {
   /** The needs model's ridge per row of X (T119; Task 4 settles it from `NEEDS_LAMBDA_PER_ROW_GRID`). */
   needsLambda?: number;
@@ -2066,6 +2203,8 @@ export async function evalRanker({
   heldAfter?: string;
   fitDecks?: number;
   evalDecks?: number;
+  /** Held-out TopDeck decks graded as their own row (T119). */
+  topdeckEvalDecks?: number;
   dumpDir?: string;
 }): Promise<void> {
   if (snapshotOut) {
@@ -2111,7 +2250,7 @@ export async function evalRanker({
     return;
   }
 
-  const { fit, base, graded, heldOutCount, deckCount, baseBySource } = splitDecks(
+  const { fit, base, graded, heldOutCount, deckCount, baseBySource, topdeckBase, topdeckGraded, topdeckHeldOutCount } = splitDecks(
     data,
     config,
     heldAfter,
@@ -2120,6 +2259,7 @@ export async function evalRanker({
     evalDecks,
     e.seed,
     bracketTest,
+    bracketTest ? 0 : topdeckEvalDecks,
   );
   // Memory: the run never reads the full deck list again (the base holds its own filtered copies), nor EDHREC's pages
   // (off in every arm) or the mana fields (the repair check's). Dropping them frees about a gigabyte of heap.
@@ -2128,7 +2268,8 @@ export async function evalRanker({
   data.mana = new Map();
   console.log(
     `eval:ranker: snapshot ${snapshot.takenAt} (${snapshot.remote ? 'remote' : 'local'}), ${deckCount} decks: ${base.length} base (${baseBySource}), ${fit.length} fit, ` +
-      `${heldOutCount} held out after ${heldAfter} in the ${final ? 'final' : 'development'} half (${graded.length} graded).`,
+      `${heldOutCount} held out after ${heldAfter} in the ${final ? 'final' : 'development'} half (${graded.length} graded); ` +
+      `TopDeck: ${topdeckBase.length} up to the cutoff for B's TopDeck arm, ${topdeckHeldOutCount} held out (${topdeckGraded.length} graded).`,
   );
   // T119's needs model: one world per fit (its columns), the fits themselves from the base once the checkpoint is read.
   const needsWorlds = Object.fromEntries(
@@ -2154,6 +2295,7 @@ export async function evalRanker({
     heldAfter,
     fitDecks,
     evalDecks,
+    topdeckEvalDecks,
     nearDuplicate,
     final,
     bracketTest,
@@ -2163,6 +2305,7 @@ export async function evalRanker({
     appFeatures: LEARNED_ADD_FEATURES_V2,
     needs: {
       lambdaPerRow: needsLambda,
+      hidingMix: NEEDS_HIDING_MIX,
       fits: NEEDS_FITS,
       sets: NEEDS_FEATURE_SETS,
       tags: needsTags,
@@ -2185,22 +2328,34 @@ export async function evalRanker({
       console.log(`eval:ranker: resuming from ${checkpointFile}: models fitted, ${saved.doneKeys.size} commanders graded.`);
     }
   }
-  const needsFits: Record<NeedsFitName, NeedsFit> =
+  const needsFits: NeedsFits =
     checkpoint?.needsFits ??
     clock.time('needs fits', () => {
-      const fits = {} as Record<NeedsFitName, NeedsFit>;
+      const fits = {} as NeedsFits;
       for (const name of Object.keys(NEEDS_FITS) as NeedsFitName[]) {
-        fits[name] = fitNeeds(needsWorlds[name], base, needsLambda);
-        console.log(`eval:ranker: needs fit "${name}": ${needsWorlds[name].columns.tags.length} tags, ${fits[name].rows.fit} rows.`);
+        fits[name] = fitNeeds(needsWorlds[name], NEEDS_FITS[name].withTopdeck ? [...base, ...topdeckBase] : base, needsLambda);
+        console.log(
+          `eval:ranker: needs fit "${name}": ${needsWorlds[name].columns.deckColumns} deck columns, ${fits[name].rows.fit} rows.`,
+        );
       }
       return fits;
     });
-  const needs: NeedsContext = {
-    variants: Object.fromEntries(
-      (Object.keys(NEEDS_FITS) as NeedsFitName[]).map((name) => [name, { world: needsWorlds[name], fit: needsFits[name] }]),
-    ) as Record<NeedsFitName, NeedsVariant>,
-    globalProfile: meanProfile(needsWorlds.full, base),
-  };
+  const variants = Object.fromEntries(
+    (Object.keys(NEEDS_FITS) as NeedsFitName[]).map((name) => [name, { world: needsWorlds[name], fit: needsFits[name] }]),
+  ) as NeedsVariants;
+  const needs: NeedsContext = { variants, globalProfile: meanProfile(needsWorlds.full, base) };
+  // Tag coherence (T119): how well each B predicts held-out player and TopDeck decks' own tag counts, by band.
+  const residuals = clock.time('residuals', () =>
+    [
+      ...graded.map((deck) => ({ deck, source: 'player' as const })),
+      ...topdeckGraded.map((deck) => ({ deck, source: 'TopDeck' as const })),
+    ].flatMap(({ deck, source }) => {
+      const crowd = deckResidual(needsWorlds.full, needsFits.full, deck);
+      const withTopdeck = deckResidual(needsWorlds.topdeck, needsFits.topdeck, deck);
+      if (!crowd || !withTopdeck) return [];
+      return [{ source, band: bandOf(estimateDeck(deck, data, brackets)), crowd, withTopdeck }];
+    }),
+  );
   const world = clock.time('world', () => buildWorld(data, content, brackets, base, settings, nearDuplicate, needs));
   const isStaple = (id: number) => world.safeBaseline(id) >= e.stapleBaselineRate;
   const isNewFor = (deck: EvalDeck) => (id: number) => {
@@ -2212,15 +2367,26 @@ export async function evalRanker({
   let models: FittedModel[] = checkpoint?.models ?? [];
   let appRanker: LearnedRanker | null = checkpoint?.appRanker ?? null;
   if (!checkpoint) {
-    // Fit set: candidates and features, kept for fitting, then let go.
+    // Fit set: candidates and features, kept for fitting, then let go. The mixed fit set holds the same decks, each cut
+    // to a level of the hiding mix (the hold-out's hiding alone reuses the deck's own rows).
     const fitGroups: RankGroup[] = [];
+    const mixedGroups: RankGroup[] = [];
     const appGroups: (RankGroup & { totals: Float64Array })[] = [];
     const fitDump = dumpDir ? new Dump(dumpDir, 'fit') : null;
     fitGraded = clock.time('fit features', () =>
       forEachCase(world, fit, (c, ctx) => {
         const hidden = new Set(c.hidden);
         const positives = c.candidates.flatMap((id, row) => (hidden.has(id) ? [row] : []));
-        if (positives.length > 0) fitGroups.push({ features: c.features, rows: c.candidates.length, positives });
+        const group = { features: c.features, rows: c.candidates.length, positives };
+        if (positives.length > 0) fitGroups.push(group);
+        const depth = depthOf(e.seed, FIT_DEPTH_SALT, c.deck.id, NEEDS_HIDING_MIX);
+        const cut = depth === undefined ? null : deckCase(world, ctx, c.deck, false, depth);
+        if (depth === undefined) {
+          if (positives.length > 0) mixedGroups.push(group);
+        } else if (cut) {
+          const cutPositives = cut.candidates.flatMap((id, row) => (hidden.has(id) ? [row] : []));
+          if (cutPositives.length > 0) mixedGroups.push({ features: cut.features, rows: cut.candidates.length, positives: cutPositives });
+        }
         const appPositives = c.app.ids.flatMap((id, row) => (hidden.has(id) ? [row] : []));
         if (appPositives.length > 0)
           appGroups.push({ features: c.app.features, rows: c.app.ids.length, positives: appPositives, totals: c.app.todayTotals });
@@ -2232,14 +2398,19 @@ export async function evalRanker({
     );
     appGroups.length = 0;
     fitDump?.close();
-    console.log(`eval:ranker: ${fitGraded} fit decks, ${fitGroups.reduce((s, g) => s + g.rows, 0)} candidate rows.`);
+    console.log(
+      `eval:ranker: ${fitGraded} fit decks, ${fitGroups.reduce((s, g) => s + g.rows, 0)} candidate rows; ` +
+        `mixed fit set ${mixedGroups.length} decks, ${mixedGroups.reduce((s, g) => s + g.rows, 0)} rows.`,
+    );
     models = clock.time('fitting', () =>
       ALL_MODELS.map((m) => {
         const columns = columnsOf(m);
-        return { ...m, columns, fit: fitConditionalLogit(fitGroups, DIMS, LOGIT_OPTIONS, columns) };
+        const groups = NEEDS_MODEL_NAMES.has(m.name) ? mixedGroups : fitGroups;
+        return { ...m, columns, fit: fitConditionalLogit(groups, DIMS, LOGIT_OPTIONS, columns) };
       }),
     );
     fitGroups.length = 0;
+    mixedGroups.length = 0;
   }
 
   // Held-out decks: every arm on the same decks and hidden cards. Today ranks its own list; the learned arms rank the
@@ -2249,6 +2420,8 @@ export async function evalRanker({
   let gradedBefore = checkpoint?.evalGraded ?? 0;
   const bracketGrades: BracketGrades = checkpoint?.bracketGrades ?? { cells: new Map(), overlap: new Map() };
   const needsRecords: NeedsDeckRecord[] = checkpoint?.needsRecords ?? [];
+  const topdeckDoneKeys = checkpoint?.topdeckDoneKeys ?? new Set<string>();
+  const topdeckRecords: NeedsDeckRecord[] = checkpoint?.topdeckRecords ?? [];
   if (!appRanker) throw new Error('eval:ranker: no exported ranker was fitted.');
   const ranker: LearnedRanker = appRanker;
   const save = () => {
@@ -2264,6 +2437,8 @@ export async function evalRanker({
         bracketGrades,
         needsFits,
         needsRecords,
+        topdeckDoneKeys,
+        topdeckRecords,
       });
   };
   save();
@@ -2324,6 +2499,7 @@ export async function evalRanker({
         // T119: the needs arms' recall per deck, for the headline, the echo guard and the partial decks.
         const record: NeedsDeckRecord = {
           key: ctx.key,
+          band: bandOf(c.estimated),
           distance: profileDistance(deckView(needs.variants.full.world, c.visible), ctx.needsProfile),
           recall: {},
           deep: {},
@@ -2351,7 +2527,7 @@ export async function evalRanker({
             record.hiddenZ[name] = sd > 0 ? mean(hiddenRows.map((row) => (at(row, i) - m) / sd)) : 0;
           }
         }
-        const partialArms = models.filter((m) => m.name === NEEDS_BASELINE || m.name === NEEDS_ARM);
+        const partialArms = models.filter((m) => PARTIAL_ARMS.has(m.name));
         for (const completeness of PARTIAL_COMPLETENESS) {
           const p = deckCase(world, ctx, c.deck, bracketTest, completeness);
           if (!p) continue;
@@ -2428,6 +2604,48 @@ export async function evalRanker({
   evalDump?.close();
   const evalGraded = gradedBefore;
   console.log(`eval:ranker: graded ${gradedNow} decks this run, ${evalGraded} in all.`);
+  save();
+
+  // TopDeck's held-out decks (T119): the needs arms only, recorded apart from the player decks' grades.
+  const needsModels = models.filter((m) => NEEDS_MODEL_NAMES.has(m.name));
+  const topdeckNow = clock.time('grading TopDeck', () =>
+    forEachCase(
+      world,
+      topdeckGraded,
+      (c, ctx) => {
+        const record: NeedsDeckRecord = {
+          key: ctx.key,
+          band: bandOf(c.estimated),
+          distance: profileDistance(deckView(needs.variants.full.world, c.visible), ctx.needsProfile),
+          recall: {},
+          deep: {},
+        };
+        for (const m of needsModels) {
+          const scores = linearScores(c.features, c.candidates.length, DIMS, m.fit);
+          const r = deckRecall(
+            world,
+            c,
+            rankBy(
+              c.candidates,
+              (row) => scores[row] ?? 0,
+              (row) => c.features[row * DIMS + popIndex] ?? 0,
+            ),
+          );
+          record.recall[m.name] = r.recall;
+          record.deep[m.name] = r.deep;
+        }
+        topdeckRecords.push(record);
+      },
+      {
+        skip: topdeckDoneKeys,
+        afterKey: (key) => {
+          topdeckDoneKeys.add(key);
+          if (topdeckDoneKeys.size % CHECKPOINT_EVERY_KEYS === 0) save();
+        },
+      },
+    ),
+  );
+  console.log(`eval:ranker: graded ${topdeckNow} TopDeck decks this run, ${topdeckRecords.length} in all.`);
 
   const summaries = summarizeArms(grader, e);
   const bucketNames = Object.keys(summaries[0]?.buckets ?? {}).sort();
@@ -2460,6 +2678,7 @@ export async function evalRanker({
   const sorted = [...summaries].sort((a, b) => order(a) - order(b) || (order(a) === 4 ? b.recall.mean - a.recall.mean : 0));
   for (const s of sorted) lines.push(row(s));
   lines.push(...needsReport(needsRecords, needsFits, needs.variants, needsLambda, final, e));
+  lines.push(...topdeckReport(needsRecords, topdeckRecords, residuals, e));
   if (bracketTest) lines.push(...bracketReport(bracketGrades, e));
   lines.push(
     '',

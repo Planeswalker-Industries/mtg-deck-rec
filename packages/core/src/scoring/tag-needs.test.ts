@@ -5,6 +5,7 @@ import {
   fitTagNeeds,
   GramAccumulator,
   moveFeatures,
+  floorSigma,
   needsState,
   SIGMA_FLOOR_CARDS,
   sparsifyTopK,
@@ -158,6 +159,19 @@ describe('sparsifyTopK', () => {
   it('breaks a tie toward the lower input', () => {
     const b = Float64Array.from([1, -1, 1]);
     expect(Array.from(sparsifyTopK(b, 3, 1, 1))).toEqual([1, 0, 0]);
+  });
+
+  it('ranks by magnitude times the input scale', () => {
+    // One output: input 0 has the largest weight but a rare input (scale 0.1); input 2's contribution is larger.
+    const b = Float64Array.from([5, 1, 2]);
+    expect(Array.from(sparsifyTopK(b, 3, 1, 1, { scale: [0.1, 1, 1] }))).toEqual([0, 0, 2]);
+  });
+
+  it('always keeps the inputs named, beyond k', () => {
+    const b = Float64Array.from([0.1, -5, -3, 0.2, 2, 0.3, 0.5, 4]);
+    // Input 3 is kept for both outputs; the k = 1 others are the largest of inputs 0–2.
+    const s = sparsifyTopK(b, 4, 2, 1, { keep: (input) => input === 3 });
+    expect(Array.from(s)).toEqual([0, -5, -3, 0, 0, 0, 0.5, 4]);
   });
 });
 
@@ -348,6 +362,7 @@ describe('needs and move features', () => {
 
   it('floors σ at one card', () => {
     expect(SIGMA_FLOOR_CARDS).toBe(1);
+    expect(Array.from(floorSigma([0.2, 1.5], 0.5))).toEqual([0.5, 1.5]);
     const state = needsState({ counts, cards }, randomModel(), z, SLOTS, sigmaHat);
     expect(Array.from(state.sigma)).toEqual(sigma);
   });

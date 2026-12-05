@@ -51,7 +51,7 @@ Commands:
                             fold in app_config.learned_ranker as the app does; a candidate's scoring.learned
                             replaces it.
                             Exits 1 when the gate fails. Report in MTG_DATA_DIR/reports; reads only
-  eval:ranker --snapshot file | --from file [--held-after YYYY-MM] [--fit-decks N] [--eval-decks N] [--guard J]
+  eval:ranker --snapshot file | --from file [--held-after YYYY-MM] [--fit-decks N] [--eval-decks N] [--topdeck-eval-decks N] [--guard J]
               [--dump dir] [--final] [--bracket-test] [--count-topdeck] [--needs-dry-run] [--needs-lambda L]
                             The learned-ranker experiment: --snapshot reads the database once into a file; --from
                             grades every signal alone and conditional logits fitted on older decks against today's
@@ -60,7 +60,9 @@ Commands:
                             and 4. --count-topdeck counts TopDeck's decks in the rates (the fit set and graded
                             decks stay player decks). Every run also grades T119's deck-conditioning test: the
                             needs model (B, σ and N fitted on the base, ridge --needs-lambda per row) against v2 +
-                            deck tag profile + tag count, with its ablations, echo guard and partial decks.
+                            deck tag profile + tag count, with its ablations, echo guard and partial decks, and
+                            TopDeck's section: tag coherence by source and band, B trained with TopDeck's decks,
+                            and --topdeck-eval-decks held-out TopDeck decks graded as their own row.
                             --needs-dry-run times the needs model instead: its fit over every player deck, the move
                             features on 500 graded decks, and the stored size and production RAM it projects. The snapshot must be under MTG_DATA_DIR. Report in
                             MTG_DATA_DIR/reports
@@ -153,6 +155,7 @@ async function main(): Promise<void> {
       const heldAfter = flagValue(args, '--held-after');
       const fitDecks = number('--fit-decks');
       const evalDecks = number('--eval-decks');
+      const topdeckEvalDecks = number('--topdeck-eval-decks');
       const dumpDir = flagValue(args, '--dump');
       const nearDuplicate = number('--guard');
       const needsLambda = number('--needs-lambda');
@@ -168,6 +171,7 @@ async function main(): Promise<void> {
         ...(heldAfter ? { heldAfter } : {}),
         ...(fitDecks ? { fitDecks } : {}),
         ...(evalDecks ? { evalDecks } : {}),
+        ...(topdeckEvalDecks ? { topdeckEvalDecks } : {}),
         ...(dumpDir ? { dumpDir } : {}),
       });
       return;

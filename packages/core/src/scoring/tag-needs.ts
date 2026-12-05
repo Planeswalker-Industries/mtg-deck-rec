@@ -167,17 +167,36 @@ export function fitTagNeeds({ xtx, xty, inputs: d, outputs: m, lambda, family }:
   return u;
 }
 
-/** A copy of B keeping, for each output, only its k largest-magnitude input weights (ties to the lower input). */
-export function sparsifyTopK(weights: ArrayLike<number>, inputs: number, outputs: number, k: number): Float64Array {
+/** How `sparsifyTopK` ranks and keeps input weights. */
+export interface SparsifyOptions {
+  /**
+   * Per input, its typical size (such as its RMS over training rows): an input weight's rank is |B[s,t]| × scale[s],
+   * its typical contribution to ŷ, so a large weight on a rare input doesn't crowd out a common one.
+   */
+  scale?: ArrayLike<number>;
+  /** Inputs every output keeps beyond its k (such as the band rows, each output's intercept). */
+  keep?: (input: number) => boolean;
+}
+
+/**
+ * A copy of B keeping, for each output, only its k largest input weights by magnitude (times `scale` when given), ties
+ * to the lower input, plus every input `keep` names.
+ */
+export function sparsifyTopK(
+  weights: ArrayLike<number>,
+  inputs: number,
+  outputs: number,
+  k: number,
+  options: SparsifyOptions = {},
+): Float64Array {
+  const { scale, keep } = options;
   const out = new Float64Array(inputs * outputs);
-  const order = Array.from({ length: inputs }, (_, s) => s);
+  const order = Array.from({ length: inputs }, (_, s) => s).filter((s) => !keep?.(s));
+  const kept = keep ? Array.from({ length: inputs }, (_, s) => s).filter(keep) : [];
   for (let j = 0; j < outputs; j++) {
-    const mag = (s: number) => Math.abs(weights[s * outputs + j] ?? 0);
+    const mag = (s: number) => Math.abs(weights[s * outputs + j] ?? 0) * (scale ? (scale[s] ?? 0) : 1);
     order.sort((x, y) => mag(y) - mag(x) || x - y);
-    for (let r = 0; r < Math.min(k, inputs); r++) {
-      const s = order[r] ?? 0;
-      out[s * outputs + j] = weights[s * outputs + j] ?? 0;
-    }
+    for (const s of [...order.slice(0, Math.min(k, order.length)), ...kept]) out[s * outputs + j] = weights[s * outputs + j] ?? 0;
   }
   return out;
 }
@@ -204,7 +223,7 @@ export interface NeedsState {
   model: TagNeedsModel;
   /** N: the nonland slots of a finished deck for this commander, from base decks. */
   slots: number;
-  /** σ_t, floored at `SIGMA_FLOOR_CARDS`. */
+  /** σ_t, floored (at `SIGMA_FLOOR_CARDS` unless asked otherwise). */
   sigma: Float64Array;
   cards: number;
   counts: Float64Array;
@@ -218,9 +237,9 @@ export interface NeedsState {
   surplus: number;
 }
 
-/** σ_t = max(σ̂_t, one card). */
-export function floorSigma(sigma: ArrayLike<number>): Float64Array {
-  return Float64Array.from(sigma, (s) => Math.max(s, SIGMA_FLOOR_CARDS));
+/** σ_t = max(σ̂_t, the floor): one card unless an experiment asks another. */
+export function floorSigma(sigma: ArrayLike<number>, floor = SIGMA_FLOOR_CARDS): Float64Array {
+  return Float64Array.from(sigma, (s) => Math.max(s, floor));
 }
 
 /** S and P for needs ŷ against counts x: r_t = (ŷ_t − x_t) / σ_t. */
@@ -237,7 +256,7 @@ function gaps(needs: ArrayLike<number>, counts: ArrayLike<number>, sigma: ArrayL
 
 /**
  * ŷ(D) = N · (x̃(D)·B_x + z·B_z), with x̃ = x / n (zero for a commander-only deck), and its shortfall and surplus.
- * `z` holds the d − T non-deck inputs.
+ * `z` holds the d − T non-deck inputs. σ is floored at `floor` (`SIGMA_FLOOR_CARDS` unless an experiment asks another).
  */
 export function needsState(
   deck: NeedsDeck,
@@ -245,6 +264,7 @@ export function needsState(
   z: ArrayLike<number>,
   slots: number,
   sigma: ArrayLike<number>,
+  floor = SIGMA_FLOOR_CARDS,
 ): NeedsState {
   const t = model.tags;
   const w = model.weights;
@@ -266,7 +286,7 @@ export function needsState(
       for (let o = 0; o < t; o++) needs[o] = (needs[o] ?? 0) + share * (w[row + o] ?? 0);
     }
   }
-  const floored = floorSigma(sigma);
+  const floored = floorSigma(sigma, floor);
   return { model, slots, sigma: floored, cards: deck.cards, counts, fixed, needs, ...gaps(needs, counts, floored) };
 }
 
