@@ -578,6 +578,18 @@ const PARTIAL_PAIRS = [
   [NEEDS_BASELINE, NEEDS_NO_MIX_ARM],
 ] as const;
 const PARTIAL_ARMS = new Set<string>(PARTIAL_PAIRS.flat());
+/**
+ * The blind side-by-side review (T119, Task 5): the owner compares the baseline's top list with the settled needs
+ * arm's, unlabelled, on decks drawn by a stable draw on the deck's id, an equal share per band. It rewards a different
+ * but better pick, which recall can't. Only decks whose two lists differ are drawn (owner, 2026-12-04): a tie can't
+ * favour either side, and the lists share about 19 of 20 cards.
+ */
+const REVIEW_ARMS = [NEEDS_BASELINE, NEEDS_ARM] as const;
+const REVIEW_SALT = 'ranker-review';
+/** Which list shows as A, per deck, by its own stable draw, so neither arm sits on one side. */
+const REVIEW_ORDER_SALT = 'ranker-review-order';
+/** A fair coin: half the decks show the baseline as A. */
+const REVIEW_FLIP_SHARE = 0.5;
 const NEEDS_MODEL_NAMES = new Set(NEEDS_MODELS.map((m) => m.name));
 /** Every fitted model: the learned ladder, then the needs arms. */
 const ALL_MODELS = [...MODELS, ...NEEDS_MODELS];
@@ -1378,6 +1390,8 @@ interface NeedsDeckRecord {
   /** Per needs arm, and per needs arm at a partial completeness (`partialLabel`), the deck's recall and deep recall. */
   recall: Record<string, number>;
   deep: Record<string, number | null>;
+  /** How many of the baseline's top `recallAt` cards the settled needs arm's top list lacks (the review's lists). */
+  topDiff?: number;
   /** Per `SURPLUS_DIAGNOSTIC` column, its hidden candidates' mean within-deck z; absent when none is a candidate. */
   hiddenZ?: Record<string, number>;
 }
@@ -1399,6 +1413,69 @@ interface Checkpoint {
   /** TopDeck's graded decks: its own pass after the player decks, with its own commander keys done. */
   topdeckDoneKeys: Set<string>;
   topdeckRecords: NeedsDeckRecord[];
+  /** The review's decks so far (`--review`), kept per band to its share. */
+  review: ReviewEntry[];
+}
+
+/** One deck of the blind review: what the page shows and, apart, which arm made which list. */
+interface ReviewEntry {
+  /** The stable draw that picked it: the lowest draws in each band are kept. */
+  draw: number;
+  deckId: string;
+  key: string;
+  band: Band;
+  commanderIds: number[];
+  visible: number[];
+  /** Each `REVIEW_ARMS` arm's top `recallAt` cards, in rank order. */
+  lists: Record<string, number[]>;
+}
+
+/** A band's share of the review's decks: an equal split, the remainder to the lower bands. */
+function reviewQuota(total: number, band: Band): number {
+  const i = BRACKET_BANDS.indexOf(band);
+  return Math.floor(total / BRACKET_BANDS.length) + (i < total % BRACKET_BANDS.length ? 1 : 0);
+}
+
+/** Keeps the entry if its draw is among the lowest of its band, dropping the band's highest draw past its share. */
+function keepForReview(review: ReviewEntry[], entry: ReviewEntry, total: number): void {
+  const quota = reviewQuota(total, entry.band);
+  if (quota === 0) return;
+  const band = review.filter((r) => r.band === entry.band);
+  if (band.length < quota) {
+    review.push(entry);
+    return;
+  }
+  const worst = band.reduce((a, b) => (b.draw > a.draw ? b : a));
+  if (worst.draw <= entry.draw) return;
+  review.splice(review.indexOf(worst), 1, entry);
+}
+
+/**
+ * Writes the review under MTG_DATA_DIR (it holds third-party decklists, never the repo): the page's JSON with the two
+ * lists as A and B, and the key apart, so the page can be built and read without knowing which arm is which.
+ */
+function writeReview(
+  review: readonly ReviewEntry[],
+  seed: number,
+  meta: { stamp: string; takenAt: string; final: boolean; top: number; hidden: number },
+) {
+  const decks = [...review].sort((a, b) => BRACKET_BANDS.indexOf(a.band) - BRACKET_BANDS.indexOf(b.band) || a.draw - b.draw);
+  const shown = decks.map((r, i) => {
+    const flip = stableUnit(`${seed}:${REVIEW_ORDER_SALT}:${r.deckId}`) < REVIEW_FLIP_SHARE;
+    const [a, b] = flip ? [REVIEW_ARMS[1], REVIEW_ARMS[0]] : [REVIEW_ARMS[0], REVIEW_ARMS[1]];
+    return {
+      page: { n: i + 1, band: r.band, commanders: r.commanderIds, visible: r.visible, A: r.lists[a] ?? [], B: r.lists[b] ?? [] },
+      key: { n: i + 1, deckId: r.deckId, key: r.key, A: a, B: b },
+    };
+  });
+  const dir = path.join(DATA_DIR, 'reviews');
+  mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, `review-${meta.stamp}.json`);
+  const keyFile = path.join(dir, `review-${meta.stamp}.key.json`);
+  const head = { run: meta.stamp, snapshot: meta.takenAt, half: meta.final ? 'final' : 'development', top: meta.top, hidden: meta.hidden };
+  writeFileSync(file, JSON.stringify({ ...head, decks: shown.map((d) => d.page) }));
+  writeFileSync(keyFile, JSON.stringify({ ...head, decks: shown.map((d) => d.key) }, null, 2));
+  return { file, keyFile, decks: decks.length };
 }
 
 /** Writes a checkpoint whole or not at all: to a temporary file, then renamed over the last one. */
@@ -2188,7 +2265,10 @@ export async function evalRanker({
   countTopdeck = false,
   needsDryRun: dryRun = false,
   needsLambda = NEEDS_LAMBDA_PER_ROW,
+  reviewDecks = 0,
 }: {
+  /** Decks drawn for the blind side-by-side review (T119, Task 5); 0 writes none. */
+  reviewDecks?: number;
   /** The needs model's ridge per row of X (T119; Task 4 settles it from `NEEDS_LAMBDA_PER_ROW_GRID`). */
   needsLambda?: number;
   /** Time and size the needs model's fit instead of running the experiment (T119, Task 2). */
@@ -2316,6 +2396,7 @@ export async function evalRanker({
     },
     // The v2 inputs: band counts from the tally's own rule and each deck's asked bracket (T114).
     counting: 'bands-v2',
+    review: { decks: reviewDecks, arms: REVIEW_ARMS, draw: 'lists-differ' },
   });
   const checkpointFile = dumpDir
     ? null
@@ -2422,6 +2503,7 @@ export async function evalRanker({
   const needsRecords: NeedsDeckRecord[] = checkpoint?.needsRecords ?? [];
   const topdeckDoneKeys = checkpoint?.topdeckDoneKeys ?? new Set<string>();
   const topdeckRecords: NeedsDeckRecord[] = checkpoint?.topdeckRecords ?? [];
+  const review: ReviewEntry[] = checkpoint?.review ?? [];
   if (!appRanker) throw new Error('eval:ranker: no exported ranker was fitted.');
   const ranker: LearnedRanker = appRanker;
   const save = () => {
@@ -2439,6 +2521,7 @@ export async function evalRanker({
         needsRecords,
         topdeckDoneKeys,
         topdeckRecords,
+        review,
       });
   };
   save();
@@ -2544,7 +2627,24 @@ export async function evalRanker({
             );
           }
         }
+        const [baseTop, needsTop] = REVIEW_ARMS.map((arm) => (rankings.get(arm) ?? []).slice(0, e.recallAt));
+        const needsTopSet = new Set(needsTop);
+        record.topDiff = (baseTop ?? []).filter((id) => !needsTopSet.has(id)).length;
         needsRecords.push(record);
+        if (reviewDecks > 0 && record.topDiff > 0)
+          keepForReview(
+            review,
+            {
+              draw: stableUnit(`${e.seed}:${REVIEW_SALT}:${c.deck.id}`),
+              deckId: c.deck.id,
+              key: ctx.key,
+              band: record.band,
+              commanderIds: c.deck.commanderIds,
+              visible: c.visible,
+              lists: Object.fromEntries(REVIEW_ARMS.map((arm) => [arm, (rankings.get(arm) ?? []).slice(0, e.recallAt)])),
+            },
+            reviewDecks,
+          );
         if (bracketTest && c.declared !== null) {
           const band = bandOf(c.declared);
           recordCell(bracketGrades, `${TODAY}|${band}|-`, deckRecall(world, c, c.today));
@@ -2678,6 +2778,13 @@ export async function evalRanker({
   const sorted = [...summaries].sort((a, b) => order(a) - order(b) || (order(a) === 4 ? b.recall.mean - a.recall.mean : 0));
   for (const s of sorted) lines.push(row(s));
   lines.push(...needsReport(needsRecords, needsFits, needs.variants, needsLambda, final, e));
+  const diffs = needsRecords.flatMap((r) => (r.topDiff === undefined ? [] : [r.topDiff]));
+  lines.push(
+    '',
+    `Top-${e.recallAt} lists, "${NEEDS_ARM}" against the baseline: ${mean(diffs).toFixed(2)} cards of ${e.recallAt} differ per deck on average; ` +
+      `${pct(diffs.filter((d) => d === 0).length / Math.max(1, diffs.length))} of ${diffs.length} decks have the same list. ` +
+      `The blind review draws only from decks whose lists differ.`,
+  );
   lines.push(...topdeckReport(needsRecords, topdeckRecords, residuals, e));
   if (bracketTest) lines.push(...bracketReport(bracketGrades, e));
   lines.push(
@@ -2734,6 +2841,13 @@ export async function evalRanker({
       2,
     ),
   );
+  if (reviewDecks > 0) {
+    const written = writeReview(review, e.seed, { stamp, takenAt: snapshot.takenAt, final, top: e.recallAt, hidden: e.hiddenCards });
+    console.log(
+      `eval:ranker: review of ${written.decks} decks in ${written.file} (key in ${written.keyFile}); ` +
+        `build its page with \`cli eval:review-page --from ${written.file}\` (the snapshot's database: \`--env-file=.env.hosted.readonly\` for a hosted one).`,
+    );
+  }
   if (checkpointFile) rmSync(checkpointFile, { force: true });
   console.log(report);
   console.log(`eval:ranker: report in ${dir} (${Math.round((Date.now() - started) / MS_PER_SECOND)} s).`);

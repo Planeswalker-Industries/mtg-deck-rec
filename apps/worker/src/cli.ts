@@ -2,6 +2,7 @@ import { aggregateCorpus } from './jobs/aggregate-corpus';
 import { collate, COLLATE_SOURCES, type CollateSource } from './jobs/collate';
 import { evalHoldout } from './jobs/eval-holdout';
 import { evalRanker } from './jobs/eval-ranker';
+import { reviewPage } from './jobs/review-page';
 import { precompute, PRECOMPUTE_PARTS, type PrecomputePart } from './jobs/precompute';
 import { serve } from './jobs/serve';
 import { syncCatalog } from './jobs/sync-catalog';
@@ -52,7 +53,7 @@ Commands:
                             replaces it.
                             Exits 1 when the gate fails. Report in MTG_DATA_DIR/reports; reads only
   eval:ranker --snapshot file | --from file [--held-after YYYY-MM] [--fit-decks N] [--eval-decks N] [--topdeck-eval-decks N] [--guard J]
-              [--dump dir] [--final] [--bracket-test] [--count-topdeck] [--needs-dry-run] [--needs-lambda L]
+              [--dump dir] [--final] [--bracket-test] [--count-topdeck] [--needs-dry-run] [--needs-lambda L] [--review N]
                             The learned-ranker experiment: --snapshot reads the database once into a file; --from
                             grades every signal alone and conditional logits fitted on older decks against today's
                             ranking, on decks updated after --held-after (half of them; --final grades the other
@@ -62,10 +63,15 @@ Commands:
                             needs model (B, σ and N fitted on the base, ridge --needs-lambda per row) against v2 +
                             deck tag profile + tag count, with its ablations, echo guard and partial decks, and
                             TopDeck's section: tag coherence by source and band, B trained with TopDeck's decks,
-                            and --topdeck-eval-decks held-out TopDeck decks graded as their own row.
+                            and --topdeck-eval-decks held-out TopDeck decks graded as their own row. --review N
+                            draws N graded decks across the bands for a blind side-by-side review of the baseline's
+                            and "+ needs"' top lists, in MTG_DATA_DIR/reviews (the key in its own file).
                             --needs-dry-run times the needs model instead: its fit over every player deck, the move
                             features on 500 graded decks, and the stored size and production RAM it projects. The snapshot must be under MTG_DATA_DIR. Report in
                             MTG_DATA_DIR/reports
+  eval:review-page --from file
+                            The blind review's page: one HTML file beside the review's JSON, with every card's image
+                            (URLs from the database's catalog, hotlinked from Scryfall's image CDN)
   serve [--once]            The VPS worker: deck lookups, then the daily crawl, collation, stats rebuilds and EDHREC
                             fetches as app_config.worker schedules them (--once: one pass, no EDHREC fetch)`;
 
@@ -159,7 +165,9 @@ async function main(): Promise<void> {
       const dumpDir = flagValue(args, '--dump');
       const nearDuplicate = number('--guard');
       const needsLambda = number('--needs-lambda');
+      const reviewDecks = number('--review');
       await evalRanker({
+        ...(reviewDecks ? { reviewDecks } : {}),
         ...(nearDuplicate ? { nearDuplicate } : {}),
         ...(needsLambda ? { needsLambda } : {}),
         final: args.includes('--final'),
@@ -174,6 +182,12 @@ async function main(): Promise<void> {
         ...(topdeckEvalDecks ? { topdeckEvalDecks } : {}),
         ...(dumpDir ? { dumpDir } : {}),
       });
+      return;
+    }
+    case 'eval:review-page': {
+      const from = flagValue(args, '--from');
+      if (!from) throw new Error('eval:review-page takes --from <review JSON>.');
+      await reviewPage(from);
       return;
     }
     case 'serve':
