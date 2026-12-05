@@ -1,6 +1,6 @@
 # Open tasks
 
-Open work in priority order, most important first. Each ticket holds what it takes to finish it; history is in git, and closed tickets are one line each in [`tasks_closed.md`](tasks_closed.md). Ids are never reused. The next new id is T119.
+Open work in priority order, most important first. Each ticket holds what it takes to finish it; history is in git, and closed tickets are one line each in [`tasks_closed.md`](tasks_closed.md). Ids are never reused. The next new id is T122.
 
 Everything above T033 comes before the soft launch to a playgroup (owner, 2026-10-23); the rest comes after.
 
@@ -86,6 +86,18 @@ Fix keeps `weights.add` while `app_config.learned_ranker` is set, because its ba
 
 - [ ] Check Fix with learned scores through `eval:holdout`'s repair section and the regression fixtures, and recalibrate the balance if needed
 - [ ] Then let Fix read `scoring.learned` (`apps/web/src/lib/server/recs.ts`, `getFix`)
+
+## T121: How we measure a better recommendation
+
+**HIGH** · Recommendations · Owner, 2026-12-05, after T119
+
+Hiding cards from a real deck and checking the ranker puts them back grades whether it re-finds what the player already had, not whether it suggests something better. Against that answer key every ranking idea lands within a point of v2 (T119's needs model: +0.3 recall, 1.3 of 20 cards changed). Before the next ranking sprint, decide what "better" means and how to measure it: swipe accept rates in the app (needs traffic), a larger blind review of top-20 lists by experienced players, the cards players add to a deck later (if the corpus keeps older versions of a deck), or tournament results. Then set the bar a drastic improvement has to clear.
+
+## T120: v2's penalty on new cards
+
+**MEDIUM** · Recommendations · Found in T119's release slices (2026-12-05)
+
+The learned ranker fits about −0.30 (per standard deviation) on "new card" (printed in the last 6 months) in every arm, so a card's first months count against it whatever its play rate says. Without the age inputs, the release-slice arm a month after release found 5.4% of a set's new cards against 1.1% with them. Try v2 without the "new card" input, or with it softened, through `cli eval:holdout` and its gate; a new score component ships at weight 0 until it passes. The release-slice mode (`eval:ranker --release-slices`) is on the unmerged `plan-value` branch if it's needed.
 
 ## T068: Recommendation latency (PR #139 review)
 
