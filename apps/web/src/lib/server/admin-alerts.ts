@@ -11,6 +11,7 @@ import { createAdminClient } from "./supabase-admin";
  * The worker asks for a dispatch on every pass (`/api/internal/admin-alerts`) and a daily cron asks as a fallback
  * (`/api/cron/admin-alerts`), so a dead worker is noticed too. The database decides what is new
  * (`admin_alerts_collect` records each alert as it returns it), so two callers at once never send the same alert twice.
+ * An email that reached no admin hands its alerts back (`admin_alerts_release`), so the next pass tries them again.
  * Settings live in `app_config.admin_alerts` (on or off, the digest's hour, how long counts as stuck or silent).
  */
 
@@ -24,6 +25,8 @@ const KIND: Record<string, { heading: string; path: string }> = {
   feedback_report: { heading: "New feedback reports", path: "/admin/reports" },
 };
 const KIND_ORDER = Object.keys(KIND);
+/** The digest's `admin_alerts_sent` kind; its ref is the UTC date it was claimed for. */
+const DIGEST_KIND = "digest";
 /** A long error or report is cut in the email; the admin area has the whole thing. */
 const MAX_DETAIL_CHARS = 300;
 
@@ -114,6 +117,16 @@ async function sendToAll(recipients: string[], email: { subject: string; text: s
   return sent;
 }
 
+/**
+ * Marks alerts as unsent again after their email reached nobody, so the next pass collects them again. A failure here
+ * only costs those alerts (as before the release existed), so it is logged rather than thrown.
+ */
+async function release(db: ReturnType<typeof createAdminClient>, items: { kind: string; ref: string }[]): Promise<void> {
+  const { error } = await db.rpc("admin_alerts_release", { p_kinds: items.map((i) => i.kind), p_refs: items.map((i) => i.ref) });
+  if (error)
+    logError({ area: "adminAlerts.release", error: new Error(error.message), code: error.code, context: { alerts: items.length } });
+}
+
 /** Collects what is new, emails it to every platform admin, and sends the day's digest when it is due. */
 export async function dispatchAdminAlerts(): Promise<DispatchResult> {
   if (!emailConfigured()) return { alerts: 0, digest: false, recipients: 0, skipped: "email isn't set up" };
@@ -128,15 +141,26 @@ export async function dispatchAdminAlerts(): Promise<DispatchResult> {
   const collected = await db.rpc("admin_alerts_collect");
   if (collected.error) throw new Error(`Collecting alerts failed: ${collected.error.message}`);
   const alerts = (collected.data ?? []) as unknown as Alert[];
-  if (alerts.length > 0) await sendToAll(to, alertsEmail(alerts));
+  let alertsSent = alerts.length;
+  if (alerts.length > 0 && (await sendToAll(to, alertsEmail(alerts))) === 0) {
+    await release(db, alerts);
+    alertsSent = 0;
+  }
 
   const claim = await db.rpc("admin_alerts_claim_digest");
   if (claim.error) throw new Error(`Claiming the digest failed: ${claim.error.message}`);
+  let digestSent = false;
   if (claim.data === true) {
+    // The claim's ref, as admin_alerts_claim_digest writes it: today's date in UTC.
+    const claimed = { kind: DIGEST_KIND, ref: new Date().toISOString().slice(0, "YYYY-MM-DD".length) };
     const digest = await db.rpc("admin_alerts_digest");
-    if (digest.error) throw new Error(`Reading the digest failed: ${digest.error.message}`);
-    await sendToAll(to, digestEmail(digest.data as unknown as Digest));
+    if (digest.error) {
+      await release(db, [claimed]);
+      throw new Error(`Reading the digest failed: ${digest.error.message}`);
+    }
+    digestSent = (await sendToAll(to, digestEmail(digest.data as unknown as Digest))) > 0;
+    if (!digestSent) await release(db, [claimed]);
   }
 
-  return { alerts: alerts.length, digest: claim.data === true, recipients: to.length };
+  return { alerts: alertsSent, digest: digestSent, recipients: to.length };
 }

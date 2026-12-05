@@ -98,6 +98,7 @@ export function ErrorsView() {
     key,
     (offset) => dataProvider.getErrorTickets(filter, offset),
     (page: AdminErrorTicketPage) => page.tickets,
+    filter.openOnly ? (t) => t.resolvedAt === null : undefined,
   );
   const triage = useQuery({ queryKey: TRIAGE_QUERY, queryFn: () => dataProvider.getErrorTriage() });
   const edit = useEditPages<AdminErrorTicketPage>(key);
@@ -125,6 +126,7 @@ export function ErrorsView() {
     try {
       await dataProvider.setErrorResolved(ticket.id, resolved);
       setProblem(null);
+      if (resolved) unpick([ticket.id]);
       const resolvedAt = resolved ? new Date().toISOString() : null;
       edit((page) => ({
         tickets: page.tickets.map((t) => (t.id === ticket.id ? { ...t, resolvedAt } : t)),
@@ -140,7 +142,7 @@ export function ErrorsView() {
   }
 
   async function resolvePicked() {
-    const ids = [...picked];
+    const ids = pickedOpen;
     setBulkSaving(true);
     try {
       const { resolved } = await dataProvider.resolveErrors(ids);
@@ -151,7 +153,7 @@ export function ErrorsView() {
         tickets: page.tickets.map((t) => (done.has(t.id) && t.resolvedAt === null ? { ...t, resolvedAt } : t)),
         total: filter.openOnly ? page.total - resolved : page.total,
       }));
-      setPicked(new Set());
+      unpick(ids);
       refreshAround();
     } catch (error) {
       setProblem(error instanceof Error ? error.message : "That didn't work.");
@@ -162,6 +164,11 @@ export function ErrorsView() {
 
   const pickable = (tickets ?? []).filter((t) => t.resolvedAt === null).map((t) => t.id);
   const allPicked = pickable.length > 0 && pickable.every((id) => picked.has(id));
+  // Only what can still be resolved here counts: a ticket resolved on its own or hidden by a mute keeps no tick.
+  const pickedOpen = pickable.filter((id) => picked.has(id));
+  function unpick(ids: readonly number[]) {
+    setPicked((was) => new Set([...was].filter((id) => !ids.includes(id))));
+  }
   function togglePick(id: number) {
     setPicked((was) => {
       const next = new Set(was);
@@ -290,7 +297,7 @@ export function ErrorsView() {
               />
               Pick every open ticket shown
             </label>
-            {picked.size > 0 && (
+            {pickedOpen.length > 0 && (
               <Button
                 type="button"
                 variant="outline"
@@ -298,7 +305,7 @@ export function ErrorsView() {
                 disabled={bulkSaving}
                 onClick={() => void resolvePicked()}
               >
-                Resolve {picked.size} {picked.size === 1 ? "ticket" : "tickets"}
+                Resolve {pickedOpen.length} {pickedOpen.length === 1 ? "ticket" : "tickets"}
               </Button>
             )}
           </div>

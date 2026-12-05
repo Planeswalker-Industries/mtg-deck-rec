@@ -5,7 +5,7 @@ import { revalidateAdminPathInputSchema } from "@/lib/admin/schemas";
 import { adminErrorResponse, beginAdminRequest } from "@/lib/server/admin-route";
 
 /**
- * POST /api/admin/revalidate with `{ "path": "/commanders/atraxa" }`
+ * POST /api/admin/revalidate with `{ "path": "/commander/atraxa-praetors-voice" }`
  *
  * Marks one page's cached render stale, for a page that shows something old (a report about it, say): the next visit
  * renders it afresh. Only that page: data cached under shared tags stays as it is for other pages, and the worker's
