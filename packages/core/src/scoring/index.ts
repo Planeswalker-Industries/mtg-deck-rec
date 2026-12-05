@@ -23,3 +23,5 @@ export * from './learned';
 export * from './learned-adds';
 export * from './tag-needs';
 export * from './trigger-families';
+export * from './content-prior';
+export * from './release-slices';
