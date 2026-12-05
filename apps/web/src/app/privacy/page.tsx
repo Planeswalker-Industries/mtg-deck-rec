@@ -85,7 +85,9 @@ export default function PrivacyPage() {
           </Item>
           <Item term="When an admin looks at your account">
             To fix a problem or answer a report, the site&apos;s admins can open your account&apos;s saved decks and collection, private
-            ones included. Each look is recorded: which admin, which account and when.
+            ones included. Each look is recorded: which admin, which account and when. An admin can also rename a public deck or make it
+            private when its name or contents shouldn&apos;t be on the site; that is recorded the same way, with the old name. A deck made
+            private still counts toward play rates, like any private deck, and you can make it public again.
           </Item>
           <Item term="Errors the site runs into">
             When something fails, on our servers or in your browser, we keep a record so we can fix it: what went wrong, the page it

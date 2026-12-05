@@ -3,10 +3,19 @@
 import type { DataProvider, GetListParams, GetManyReferenceParams, RaRecord } from "react-admin";
 import { HttpError } from "react-admin";
 import {
+  ADMIN_AUDIT_PAGE,
+  ADMIN_DECK_PAGE,
   ADMIN_USER_SORTS,
   type AdminAcceptRate,
+  type AdminAuditPage,
   type AdminCollectionItemPage,
   type AdminCrawlSource,
+  type AdminCrawledDeckCard,
+  type AdminCrawledDeckPage,
+  type AdminErrorEvent,
+  type AdminErrorTicketPage,
+  type AdminFeedbackReply,
+  type AdminFeedbackReportPage,
   type AdminDeckCard,
   type AdminSiteStats,
   AdminWorkerSchedule,
@@ -19,8 +28,18 @@ import {
   type AdminUser,
   type AdminUserCollection,
   type AdminUserDeck,
+  type AdminDeckPage,
+  type AdminRecMode,
+  type AdminTrends,
+  type AdminErrorMuted,
+  type AdminErrorSort,
+  type AdminErrorTriage,
+  type AdminReportErrorTicket,
+  type AdminServiceHealth,
   type AdminUserPage,
 } from "@/lib/admin/types";
+import type { UpdateAdminSettingInput } from "@/lib/admin/schemas";
+import type { AdminSetting } from "@/lib/admin/settings";
 
 /**
  * React Admin talks to our own /api/admin routes, not to Supabase directly.
@@ -30,8 +49,10 @@ import {
  * keeps all of that server-side, keeps the session in the same http-only cookies the rest of the site uses, and means
  * the admin bundle carries no Supabase credentials or query building at all.
  *
- * `platform-admins` is `users` with the admins-only filter pinned on, so the menu can offer "who has access" without
- * a second endpoint to keep in step. Tags and sync runs have endpoints of their own under /api/admin.
+ * The React Admin resources are `users`, `tags`, `sync-runs` and `accept-rates`. `platform-admins` is `users` with the
+ * admins-only filter pinned on, so the menu can offer "who has access" without a second endpoint to keep in step.
+ * Every other screen (the home, the inboxes, crawls, the audit log, public decks, health, settings) reads its own
+ * /api/admin routes through the named methods below, outside React Admin's resource model.
  */
 
 const USERS = "/api/admin/users";
@@ -39,10 +60,17 @@ const TAGS = "/api/admin/tags";
 const SYNC_RUNS = "/api/admin/sync-runs";
 const ACCEPT_RATES = "/api/admin/accept-rates";
 const DECKS = "/api/admin/decks";
+const SETTINGS = "/api/admin/settings";
+const REVALIDATE = "/api/admin/revalidate";
 const HOME = "/api/admin/home";
 const CRAWLS = "/api/admin/crawls";
 const WORKER = "/api/admin/worker";
 const TOPDECK = "/api/admin/topdeck";
+const REPORTS = "/api/admin/reports";
+const ERRORS = "/api/admin/errors";
+
+/** Rows per "More" on the reports, error tickets and crawled decks screens. */
+export const INBOX_PAGE = 25;
 
 /** React Admin's default page size, used when a list asks without saying. */
 const DEFAULT_PER_PAGE = 25;
@@ -134,6 +162,7 @@ const users: ResourceApi = {
     const search = searchText(params);
     if (search) query.set("q", search);
     if (resource === "platform-admins" || params.filter?.adminsOnly === true) query.set("adminsOnly", "1");
+    if (params.filter?.bannedOnly === true) query.set("bannedOnly", "1");
     const page = await call<AdminUserPage>(`${USERS}?${query}`);
     return { data: page.users, total: page.total };
   },
@@ -143,7 +172,9 @@ const users: ResourceApi = {
       method: "PATCH",
       body: JSON.stringify(changedUserFields(data as Partial<AdminUser>, previous as Partial<AdminUser> | undefined)),
     }),
-  remove: (id) => call<AdminUser>(recordUrl(USERS, id), { method: "DELETE" }),
+  // Never through React Admin's own Delete: an account is deleted only from its page's danger section, which asks for
+  // its email (deleteUser below).
+  remove: refuse("Delete an account from the danger section at the bottom of its Edit page."),
 };
 
 const tags: ResourceApi = {
@@ -259,17 +290,100 @@ const provider = {
     call<AdminCollectionItemPage>(
       `${recordUrl(USERS, userId)}/collection/items?${new URLSearchParams({ search, offset: String(offset) })}`,
     ),
+  /** Deletes an account for good, from its page's danger section; `confirm` is its email as typed (its id when it has none). */
+  deleteUser: (id: string, confirm: string) =>
+    call<AdminUser>(recordUrl(USERS, id), { method: "DELETE", body: JSON.stringify({ confirm }) }),
 
-  // The admin home's reads: counts and status, no player's data, so no audit row and free to refresh.
+  // The admin home: counts and status, no player's data, so no audit row and free to refresh; and its two switches,
+  // Run now and whether TopDeck counts.
   getSiteStats: () => call<AdminSiteStats>(HOME),
-  // The crawl page's endpoint answers with a page of decks beside the sources; one deck is the least it will send.
+  getOpenCounts: () => call<{ reports: number; errors: number }>("/api/admin/open-counts"),
   getCrawlSources: async () => (await call<{ sources: AdminCrawlSource[] }>(`${CRAWLS}/sources`)).sources,
   getWorkerSchedule: () => call<AdminWorkerSchedule>(WORKER),
+  getLatestSyncRuns: () => call<AdminSyncRun[]>(`${SYNC_RUNS}/latest`),
   requestWorkerRun: (duty: string) =>
     call<{ duty: string; requestedAt: string }>(`${WORKER}/run`, { method: "POST", body: JSON.stringify({ duty }) }),
   getTopdeckOverview: () => call<AdminTopdeckOverview>(TOPDECK),
   setTopdeckCounted: (counted: boolean) => call<AdminTopdeckOverview>(TOPDECK, { method: "POST", body: JSON.stringify({ counted }) }),
+
+  // The inboxes and the crawl corpus: screens of their own, paged by "More" rather than by React Admin's list.
+  // A report also reads the error tickets around it.
+  getReports: (openOnly: boolean, offset: number) =>
+    call<AdminFeedbackReportPage>(
+      `${REPORTS}?${new URLSearchParams({ open: openOnly ? "1" : "0", offset: String(offset), limit: String(INBOX_PAGE) })}`,
+    ),
+  setReportResolved: (id: number, resolved: boolean) =>
+    call<null>(`${REPORTS}/${id}`, { method: "PATCH", body: JSON.stringify({ resolved }) }),
+  replyToReport: (id: number, message: string, resolve: boolean) =>
+    call<AdminFeedbackReply>(`${REPORTS}/${id}/replies`, { method: "POST", body: JSON.stringify({ message, resolve }) }),
+  getReportErrors: (id: number) => call<AdminReportErrorTicket[]>(`${REPORTS}/${id}/errors`),
+  getErrorTickets: (filter: AdminErrorFilter, offset: number) => {
+    const query = new URLSearchParams({ open: filter.openOnly ? "1" : "0", offset: String(offset), limit: String(INBOX_PAGE) });
+    if (filter.level) query.set("level", filter.level);
+    if (filter.source) query.set("source", filter.source);
+    if (filter.area) query.set("area", filter.area);
+    if (filter.muted !== "hide") query.set("muted", filter.muted);
+    if (filter.sort !== "last_seen") query.set("sort", filter.sort);
+    return call<AdminErrorTicketPage>(`${ERRORS}?${query}`);
+  },
+  resolveErrors: (ids: number[]) => call<{ resolved: number }>(`${ERRORS}/resolve`, { method: "POST", body: JSON.stringify({ ids }) }),
+  getErrorTriage: () => call<AdminErrorTriage>(`${ERRORS}/mutes`),
+  muteErrors: (area: string, code: string | null) =>
+    call<AdminErrorTriage>(`${ERRORS}/mutes`, { method: "POST", body: JSON.stringify(code ? { area, code } : { area }) }),
+  unmuteErrors: (id: number) => call<AdminErrorTriage>(`${ERRORS}/mutes?id=${id}`, { method: "DELETE" }),
+  getErrorEvents: (id: number) => call<AdminErrorEvent[]>(`${ERRORS}/${id}`),
+  setErrorResolved: (id: number, resolved: boolean) =>
+    call<null>(`${ERRORS}/${id}`, { method: "PATCH", body: JSON.stringify({ resolved }) }),
+  getCrawledDecks: (source: string | null, search: string, offset: number) => {
+    const query = new URLSearchParams({ offset: String(offset), limit: String(INBOX_PAGE) });
+    if (source) query.set("source", source);
+    if (search) query.set("search", search);
+    return call<AdminCrawledDeckPage>(`${CRAWLS}?${query}`);
+  },
+  getCrawledDeckCards: (deckId: number) => call<AdminCrawledDeckCard[]>(`${CRAWLS}/decks?deckId=${deckId}`),
+
+  // The other screens of their own: the audit log, public decks, trends, health, settings and the page cache.
+  getAuditLog: (filter: { action: string | null; userId: string | null }, before: number | null) => {
+    const query = new URLSearchParams({ limit: String(ADMIN_AUDIT_PAGE) });
+    if (filter.action) query.set("action", filter.action);
+    if (filter.userId) query.set("userId", filter.userId);
+    if (before !== null) query.set("before", String(before));
+    return call<AdminAuditPage>(`/api/admin/audit-log?${query}`);
+  },
+  getPublicDecks: (search: string, before: AdminDeckPage["nextBefore"]) => {
+    const query = new URLSearchParams({ limit: String(ADMIN_DECK_PAGE) });
+    if (search) query.set("search", search);
+    if (before) {
+      query.set("beforeUpdated", before.updatedAt);
+      query.set("beforeId", before.id);
+    }
+    return call<AdminDeckPage>(`${DECKS}?${query}`);
+  },
+  hideDeck: (deckId: string) =>
+    call<{ id: string; isPublic: boolean }>(recordUrl(DECKS, deckId), { method: "PATCH", body: JSON.stringify({ hide: true }) }),
+  renameDeck: (deckId: string, name: string) =>
+    call<{ id: string; name: string }>(recordUrl(DECKS, deckId), { method: "PATCH", body: JSON.stringify({ name }) }),
+  getTrends: (days: number, mode: AdminRecMode | null) => {
+    const query = new URLSearchParams({ days: String(days) });
+    if (mode) query.set("mode", mode);
+    return call<AdminTrends>(`/api/admin/trends?${query}`);
+  },
+  getServiceHealth: (hours: number) => call<AdminServiceHealth>(`/api/admin/health?hours=${hours}`),
+  revalidatePage: (path: string) => call<{ path: string }>(REVALIDATE, { method: "POST", body: JSON.stringify({ path }) }),
+  getSettings: () => call<AdminSetting[]>(SETTINGS),
+  saveSetting: (input: UpdateAdminSettingInput) =>
+    call<{ key: string; updatedAt: string }>(SETTINGS, { method: "PUT", body: JSON.stringify(input) }),
 };
+
+/** The error list's filters, as the screen holds them. */
+export interface AdminErrorFilter {
+  openOnly: boolean;
+  level: "error" | "warning" | null;
+  source: "server" | "client" | null;
+  area: string | null;
+  muted: AdminErrorMuted;
+  sort: AdminErrorSort;
+}
 
 /** The provider's own methods beside React Admin's, for `useDataProvider<AdminDataProvider>()`. */
 export type AdminDataProvider = DataProvider &
@@ -280,11 +394,36 @@ export type AdminDataProvider = DataProvider &
     | "getUserCollection"
     | "searchUserCollection"
     | "getSiteStats"
+    | "getOpenCounts"
     | "getCrawlSources"
     | "getWorkerSchedule"
+    | "getLatestSyncRuns"
     | "requestWorkerRun"
     | "getTopdeckOverview"
     | "setTopdeckCounted"
+    | "getReports"
+    | "setReportResolved"
+    | "replyToReport"
+    | "getReportErrors"
+    | "deleteUser"
+    | "revalidatePage"
+    | "getErrorTickets"
+    | "getErrorEvents"
+    | "resolveErrors"
+    | "getErrorTriage"
+    | "muteErrors"
+    | "unmuteErrors"
+    | "setErrorResolved"
+    | "getCrawledDecks"
+    | "getCrawledDeckCards"
+    | "getAuditLog"
+    | "getPublicDecks"
+    | "getTrends"
+    | "getServiceHealth"
+    | "getSettings"
+    | "saveSetting"
+    | "hideDeck"
+    | "renameDeck"
   >;
 
 /**

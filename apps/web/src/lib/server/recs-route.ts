@@ -8,6 +8,7 @@ import { NotFoundError } from "./recs";
 import { createPublicClient, type PublicClient } from "./supabase";
 import { visitorKey } from "./visitor";
 import { logError } from "./error-log";
+import { recordRecLatency } from "./rec-latency";
 import { RECS_ATTEMPT_HEADER, RECS_ATTEMPTS } from "@/lib/constants";
 
 const STATUS: Partial<Record<ApiError["code"], number>> = {
@@ -74,6 +75,8 @@ export async function handleRecsRequest<I extends { context: RecContext }, T>(
   unavailableMessage: string,
   bucket: RateLimitBucket = "recs",
 ): Promise<Response> {
+  const started = performance.now();
+  const route = new URL(request.url).pathname.split("/").pop() ?? "unknown";
   const visitor = visitorKey(request.headers);
   const known = knownRateLimit(bucket, visitor);
   if (known) return errorResponse(known);
@@ -100,7 +103,7 @@ export async function handleRecsRequest<I extends { context: RecContext }, T>(
       const attempt = attemptOf(request);
       if (attempt < RECS_ATTEMPTS) return errorResponse({ code: "UPSTREAM_UNAVAILABLE", message: unavailableMessage });
       logError({
-        area: `recs.${new URL(request.url).pathname.split("/").pop() ?? "unknown"}`,
+        area: `recs.${route}`,
         error: err,
         code: "UPSTREAM_UNAVAILABLE",
         shown: unavailableMessage,
@@ -115,5 +118,8 @@ export async function handleRecsRequest<I extends { context: RecContext }, T>(
     }
   };
   const [limited, response] = await Promise.all([limit, answer()]);
-  return limited ? errorResponse(limited) : response;
+  if (limited) return errorResponse(limited);
+  // Answered requests only: a refusal over budget or a bad body says nothing about how fast recommendations are.
+  recordRecLatency(route, performance.now() - started, response.ok);
+  return response;
 }

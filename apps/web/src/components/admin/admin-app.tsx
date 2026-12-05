@@ -1,7 +1,7 @@
 "use client";
 
-import { Admin, Resource } from "react-admin";
-import { BrowserRouter } from "react-router-dom";
+import { Admin, CustomRoutes, Resource } from "react-admin";
+import { BrowserRouter, Route } from "react-router-dom";
 import { Percent, RefreshCw, ShieldCheck, Tags, Users } from "lucide-react";
 import { AdminLayout } from "./admin-layout";
 import { adminTheme } from "./theme";
@@ -13,6 +13,13 @@ import { SyncRunList, SyncRunShow } from "./sync-runs";
 import { TagEdit, TagList } from "./tags";
 import { PlatformAdminList, UserEdit, UserList, UserShow } from "./users";
 import { menuIcon } from "./menu-icon";
+import { CrawlsView } from "./crawls-view";
+import { ErrorsView } from "./errors-view";
+import { ReportsView } from "./reports-view";
+import { AuditLogView } from "./audit-log";
+import { DecksView } from "./decks-view";
+import { HealthView } from "./health-view";
+import { SettingsView } from "./settings-view";
 
 /** Each screen's menu icon, made once so React Admin is handed the same component on every render. */
 const USERS_ICON = menuIcon(Users);
@@ -81,6 +88,17 @@ export default function AdminApp({ userId, email }: AdminAppProps) {
         <Resource name="sync-runs" list={SyncRunList} show={SyncRunShow} icon={SYNC_RUNS_ICON} options={{ label: "Sync runs" }} />
         {/* How often suggestions shown in the deck tool are taken, per list and place (T065), read-only. */}
         <Resource name="accept-rates" list={AcceptRateList} icon={ACCEPT_RATES_ICON} options={{ label: "Accept rate" }} />
+        {/* Screens that are not resources: read and worked through rather than administered as tables. They are routes
+            of this app all the same, so the menu, the cache and the frame stay while moving between them. */}
+        <CustomRoutes>
+          <Route path="/reports" element={<ReportsView />} />
+          <Route path="/errors" element={<ErrorsView />} />
+          <Route path="/crawls" element={<CrawlsView />} />
+          <Route path="/audit-log" element={<AuditLogView />} />
+          <Route path="/public-decks" element={<DecksView />} />
+          <Route path="/health" element={<HealthView />} />
+          <Route path="/settings" element={<SettingsView />} />
+        </CustomRoutes>
       </Admin>
     </BrowserRouter>
   );

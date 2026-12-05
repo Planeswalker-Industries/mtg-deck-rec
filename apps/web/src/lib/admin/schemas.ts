@@ -1,14 +1,28 @@
-import type { InputSchema } from "@mtg/core/schemas";
+import { MAX_DECK_NAME_CHARS, type InputSchema } from "@mtg/core/schemas";
 import { WORKER_REQUEST_DUTY } from "@mtg/core/worker";
 import { z } from "zod";
+import { ADMIN_SETTING_KEYS, settingProblems, type AdminSettingKey, type Json } from "./settings";
 import {
   ADMIN_ACCEPT_RATE_DAYS,
+  ADMIN_AUDIT_PAGE,
   ADMIN_COLLECTION_PAGE,
+  ADMIN_CRAWLED_DECK_SOURCES,
+  ADMIN_DECK_PAGE,
+  ADMIN_HEALTH_HOURS,
+  ADMIN_BULK_RESOLVE_MAX,
+  ADMIN_ERROR_MUTED,
+  ADMIN_ERROR_SORTS,
+  MAX_ERROR_AREA_CHARS,
+  MAX_ERROR_CODE_CHARS,
+  type AdminErrorMuted,
+  type AdminErrorSort,
   ADMIN_PER_PAGE_MAX,
   ADMIN_REC_MODES,
   ADMIN_SYNC_JOBS,
   ADMIN_SYNC_STATUSES,
   ADMIN_TAG_SORTS,
+  ADMIN_TREND_DAYS,
+  ADMIN_TREND_MAX_DAYS,
   ADMIN_USER_SORTS,
   MAX_ADMIN_NOTE_CHARS,
   MAX_ADMIN_SEARCH_CHARS,
@@ -35,6 +49,8 @@ export interface ListAdminUsersInput {
   userId?: string;
   search?: string;
   adminsOnly: boolean;
+  /** Only accounts whose ban is still in force. */
+  bannedOnly?: boolean;
   sort: (typeof ADMIN_USER_SORTS)[number];
   ascending: boolean;
   offset: number;
@@ -45,6 +61,7 @@ export const listAdminUsersInputSchema: InputSchema<ListAdminUsersInput> = z.obj
   userId: uuid.optional(),
   search: z.string().max(MAX_SEARCH_CHARS, "That search is too long.").optional(),
   adminsOnly: z.boolean().default(false),
+  bannedOnly: z.boolean().optional(),
   sort: z.enum(ADMIN_USER_SORTS).default("created_at"),
   ascending: z.boolean().default(false),
   offset: z.int().min(0).max(100_000).default(0),
@@ -146,8 +163,8 @@ export interface ListAdminCrawledDecksInput {
 }
 
 export const listAdminCrawledDecksInputSchema: InputSchema<ListAdminCrawledDecksInput> = z.object({
-  // The two crawl sources. A closed set rather than free text: it reaches a filter on a schema nothing else can see.
-  source: z.enum(["archidekt", "moxfield"]).optional(),
+  // The crawled decks' sources. A closed set rather than free text: it reaches a filter on a schema nothing else can see.
+  source: z.enum(ADMIN_CRAWLED_DECK_SOURCES).optional(),
   search: z.string().max(MAX_ADMIN_SEARCH_CHARS).optional(),
   offset: z.int().min(0).max(100_000).default(0),
   limit: z.int().min(1).max(ADMIN_PER_PAGE_MAX).default(25),
@@ -217,14 +234,45 @@ export const replyAdminFeedbackReportInputSchema: InputSchema<ReplyAdminFeedback
 
 export interface ListAdminErrorTicketsInput {
   openOnly: boolean;
+  level?: "error" | "warning";
+  source?: "server" | "client";
+  area?: string;
+  muted: AdminErrorMuted;
+  sort: AdminErrorSort;
   offset: number;
   limit: number;
 }
 
 export const listAdminErrorTicketsInputSchema: InputSchema<ListAdminErrorTicketsInput> = z.object({
   openOnly: z.boolean().default(true),
+  level: z.enum(["error", "warning"]).optional(),
+  source: z.enum(["server", "client"]).optional(),
+  area: z.string().min(1).max(MAX_ERROR_AREA_CHARS).optional(),
+  muted: z.enum(ADMIN_ERROR_MUTED).default("hide"),
+  sort: z.enum(ADMIN_ERROR_SORTS).default("last_seen"),
   offset: z.int().min(0).max(100_000).default(0),
   limit: z.int().min(1).max(ADMIN_PER_PAGE_MAX).default(25),
+});
+
+export interface ResolveAdminErrorTicketsInput {
+  ids: number[];
+}
+
+export const resolveAdminErrorTicketsInputSchema: InputSchema<ResolveAdminErrorTicketsInput> = z.object({
+  ids: z
+    .array(z.int().min(1))
+    .min(1, "Pick a ticket.")
+    .max(ADMIN_BULK_RESOLVE_MAX, `Resolve at most ${ADMIN_BULK_RESOLVE_MAX} tickets at once.`),
+});
+
+export interface MuteAdminErrorsInput {
+  area: string;
+  code?: string;
+}
+
+export const muteAdminErrorsInputSchema: InputSchema<MuteAdminErrorsInput> = z.object({
+  area: z.string().trim().min(1, "Name the area to mute.").max(MAX_ERROR_AREA_CHARS),
+  code: z.string().trim().min(1).max(MAX_ERROR_CODE_CHARS).optional(),
 });
 
 export interface UpdateAdminErrorTicketInput {
@@ -250,4 +298,137 @@ export interface SetTopdeckCountedInput {
 
 export const setTopdeckCountedInputSchema: InputSchema<SetTopdeckCountedInput> = z.object({
   counted: z.boolean({ error: "Say whether TopDeck decks are counted." }),
+});
+
+export interface ListAdminAuditLogInput {
+  action?: string;
+  userId?: string;
+  before?: number;
+  limit: number;
+}
+
+export const listAdminAuditLogInputSchema: InputSchema<ListAdminAuditLogInput> = z.object({
+  // An action or a family of them ("admin."): letters, digits, dots and underscores only.
+  action: z
+    .string()
+    .regex(/^[a-z_.]{1,64}$/, { error: "That isn't an action." })
+    .optional(),
+  userId: uuid.optional(),
+  before: z.int().min(1).optional(),
+  limit: z.int().min(1).max(ADMIN_PER_PAGE_MAX).default(ADMIN_AUDIT_PAGE),
+});
+
+export interface ListAdminDecksInput {
+  search?: string;
+  /** The last deck of the page before: its `updatedAt` and `id`, both or neither. */
+  beforeUpdated?: string;
+  beforeId?: string;
+  limit: number;
+}
+
+export const listAdminDecksInputSchema: InputSchema<ListAdminDecksInput> = z
+  .object({
+    search: z.string().max(MAX_SEARCH_CHARS, "That search is too long.").optional(),
+    beforeUpdated: z.iso.datetime({ offset: true, error: "That isn't a time." }).optional(),
+    beforeId: z.uuid({ error: "That isn't a deck id." }).optional(),
+    limit: z.int().min(1).max(ADMIN_PER_PAGE_MAX).default(ADMIN_DECK_PAGE),
+  })
+  .refine((input) => (input.beforeUpdated === undefined) === (input.beforeId === undefined), {
+    error: "Page from a deck's time and id together.",
+  });
+
+/** Make a public deck private, or rename it: one change per request. */
+export type UpdateAdminDeckInput = { hide: true } | { name: string };
+
+export const updateAdminDeckInputSchema: InputSchema<UpdateAdminDeckInput> = z.union([
+  z.object({ hide: z.literal(true) }).strict(),
+  z
+    .object({
+      name: z
+        .string()
+        .trim()
+        .min(1, "A deck needs a name.")
+        .max(MAX_DECK_NAME_CHARS, `A deck name is at most ${MAX_DECK_NAME_CHARS} characters.`),
+    })
+    .strict(),
+]);
+
+export interface GetAdminTrendsInput {
+  days: number;
+  mode?: AdminRecMode;
+}
+
+export const getAdminTrendsInputSchema: InputSchema<GetAdminTrendsInput> = z.object({
+  days: z.int().min(1).max(ADMIN_TREND_MAX_DAYS).default(ADMIN_TREND_DAYS[0]),
+  mode: z.enum(ADMIN_REC_MODES).optional(),
+});
+
+export interface GetAdminHealthInput {
+  hours: number;
+}
+
+export const getAdminHealthInputSchema: InputSchema<GetAdminHealthInput> = z.object({
+  hours: z
+    .int()
+    .min(1)
+    .max(ADMIN_HEALTH_HOURS[ADMIN_HEALTH_HOURS.length - 1]!)
+    .default(ADMIN_HEALTH_HOURS[0]),
+});
+
+export interface UpdateAdminSettingInput {
+  key: AdminSettingKey;
+  /** The new value, checked against the setting's schema and against `expected`'s shape. */
+  value: { [key: string]: Json };
+  /** The value the editor showed: the save is refused when the stored value has changed since. */
+  expected: { [key: string]: Json };
+}
+
+const jsonObject = z.record(z.string(), z.json()) as z.ZodType<{ [key: string]: Json }>;
+
+export const updateAdminSettingInputSchema: InputSchema<UpdateAdminSettingInput> = z
+  .object({
+    key: z.enum(ADMIN_SETTING_KEYS as [AdminSettingKey, ...AdminSettingKey[]], { error: "That setting can't be changed here." }),
+    value: jsonObject,
+    expected: jsonObject,
+  })
+  .superRefine((input, ctx) => {
+    for (const message of settingProblems(input.key, input.expected, input.value))
+      ctx.addIssue({ code: "custom", path: ["value"], message });
+  });
+
+/** The longest path a page cache refresh takes: Next.js refuses paths over 1024 characters. */
+const MAX_REVALIDATE_PATH_CHARS = 1024;
+
+export interface RevalidateAdminPathInput {
+  path: string;
+}
+
+/** A site path: from the root, without the query or fragment (they don't name a separate page). */
+export const revalidateAdminPathInputSchema: InputSchema<RevalidateAdminPathInput> = z.object({
+  path: z
+    .string()
+    .trim()
+    .transform((path) => path.replace(/[?#].*$/, "").replace(/(.)\/+$/, "$1"))
+    .pipe(
+      z
+        .string()
+        .max(MAX_REVALIDATE_PATH_CHARS, "That path is too long.")
+        .regex(/^\/(?!\/)[^\s]*$/, "A path starts with a single / and has no spaces, like /commander/atraxa-praetors-voice."),
+    ),
+});
+
+/** The longest an email address can be (RFC 5321's path limit), so a confirmation never needs more. */
+const MAX_EMAIL_CHARS = 320;
+
+export interface DeleteAdminUserInput {
+  /** The account's email as the admin typed it, or its id when it has none. */
+  confirm: string;
+}
+
+export const deleteAdminUserInputSchema: InputSchema<DeleteAdminUserInput> = z.object({
+  confirm: z
+    .string({ error: "Type the account's email to confirm." })
+    .trim()
+    .min(1, "Type the account's email to confirm.")
+    .max(MAX_EMAIL_CHARS, "That is longer than any email address."),
 });

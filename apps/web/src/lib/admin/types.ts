@@ -232,6 +232,18 @@ export const ADMIN_SYNC_JOBS = [
   "topdeck_entries",
 ] as const;
 
+/**
+ * Jobs nothing runs any more: kept in the history filter, left out of the "latest run of each job" lines so a
+ * years-old run doesn't read as current. The crawl reports in its own table, precons and votes were never scheduled,
+ * and EDHREC moved to edhrec_pages.
+ */
+export const ADMIN_RETIRED_SYNC_JOBS: ReadonlySet<AdminSyncJob> = new Set([
+  "archidekt_crawl",
+  "precon_import",
+  "vote_aggregate",
+  "edhrec_stats",
+]);
+
 export const ADMIN_SYNC_STATUSES = ["running", "succeeded", "skipped_unchanged", "failed", "failed_sanity", "abandoned"] as const;
 
 export type AdminSyncJob = (typeof ADMIN_SYNC_JOBS)[number];
@@ -383,6 +395,8 @@ export interface AdminErrorTicket {
   recurrenceOf: number | null;
   /** Null while the ticket is open. */
   resolvedAt: string | null;
+  /** Its area, or its area and code, is muted: it records but doesn't alert or count in the badge. */
+  muted: boolean;
 }
 
 export interface AdminErrorTicketPage {
@@ -408,6 +422,10 @@ export interface AdminWorkerSchedule extends WorkerScheduleFacts {
   waiting: { duty: string; requestedAt: string }[];
 }
 
+/** The sources of the crawled decks (the `crawl.decks` view): the two crawlers and TopDeck's tournament decks. */
+export const ADMIN_CRAWLED_DECK_SOURCES = ["archidekt", "moxfield", "topdeck"] as const;
+export type AdminCrawledDeckSource = (typeof ADMIN_CRAWLED_DECK_SOURCES)[number];
+
 /**
  * The admin home's TopDeck panel (`admin_topdeck_overview`, T113): what the fetch holds, and whether recommendations
  * count its decks (`app_config.corpus.countTopdeckDecks`).
@@ -432,4 +450,191 @@ export interface AdminTopdeckOverview {
     decksWritten: number;
     error: string | null;
   } | null;
+}
+
+/** Audit rows per "More": short lines, so a longer page than the inboxes'. */
+export const ADMIN_AUDIT_PAGE = 50;
+
+/** The audit log's kinds of action, by family: the filter on the Audit log screen. A trailing dot is a whole family. */
+export const ADMIN_AUDIT_ACTIONS = [
+  "admin.view_",
+  "admin.search_user_collection",
+  "admin.grant",
+  "admin.revoke",
+  "admin.ban",
+  "admin.unban",
+  "admin.display_name",
+  "admin.delete_user",
+  "admin.tag_",
+  "admin.report_",
+  "admin.error_",
+  "admin.request_worker_run",
+  "admin.topdeck_",
+  "admin.deck_",
+  "admin.settings",
+  "admin.",
+  "account.",
+  "crawl.",
+  "topdeck.",
+  "edhrec.",
+  "share_import_source_disabled",
+] as const;
+
+/** One row of the audit log, with the accounts it names resolved to their addresses. */
+export interface AdminAuditEntry {
+  id: number;
+  createdAt: string;
+  action: string;
+  actor: string | null;
+  actorEmail: string | null;
+  targetUser: string | null;
+  targetEmail: string | null;
+  payload: Record<string, unknown>;
+}
+
+/** A page of the log, newest first; `nextBefore` asks for the page after it, null at the end. */
+export interface AdminAuditPage {
+  entries: AdminAuditEntry[];
+  nextBefore: number | null;
+}
+
+/** Public decks per "More" on the Decks screen, the same as the inboxes'. */
+export const ADMIN_DECK_PAGE = 25;
+
+/** One public deck on the Decks screen, with its owner. */
+export interface AdminDeck {
+  id: string;
+  code: string;
+  name: string;
+  userId: string;
+  ownerEmail: string | null;
+  ownerName: string | null;
+  commanderNames: string[];
+  cardCount: number;
+  isBuilt: boolean;
+  createdAt: string;
+  updatedAt: string;
+  /** The deck's public page. */
+  path: string;
+}
+
+/** A page of public decks, newest edit first; `nextBefore` asks for the page after it, null at the end. */
+export interface AdminDeckPage {
+  decks: AdminDeck[];
+  nextBefore: { updatedAt: string; id: string } | null;
+}
+
+/** The trend windows the admin home offers, in days; the accept-rate page uses its own windows. */
+export const ADMIN_TREND_DAYS = [30, 90] as const;
+/** The longest trend window the server returns. */
+export const ADMIN_TREND_MAX_DAYS = 90;
+
+/** One UTC day of the site's numbers (`admin_daily_trends`). */
+export interface AdminTrendDay {
+  /** The UTC date, YYYY-MM-DD. */
+  day: string;
+  signups: number;
+  journeys: number;
+  listsShown: number;
+  accepted: number;
+  declined: number;
+  decksSaved: number;
+  /** Error tickets first seen that day: new kinds of failure, not every occurrence. */
+  newErrors: number;
+}
+
+/** The daily series over a window, oldest first, and a funnel over the same window (each step counted on its own). */
+export interface AdminTrends {
+  days: number;
+  series: AdminTrendDay[];
+  funnel: { journeys: number; takers: number; saves: number };
+}
+
+/** How the error list orders tickets: the most recently seen, or the most occurrences. */
+export const ADMIN_ERROR_SORTS = ["last_seen", "occurrences"] as const;
+export type AdminErrorSort = (typeof ADMIN_ERROR_SORTS)[number];
+/** Whether the list shows muted tickets: leaves them out (the default), shows only them, or both. */
+export const ADMIN_ERROR_MUTED = ["hide", "only", "all"] as const;
+export type AdminErrorMuted = (typeof ADMIN_ERROR_MUTED)[number];
+/** The most tickets one bulk resolve takes: the longest page the list returns. */
+export const ADMIN_BULK_RESOLVE_MAX = 200;
+/** An error area and a code as the error log writes them (`error_tickets` checks the same lengths). */
+export const MAX_ERROR_AREA_CHARS = 120;
+export const MAX_ERROR_CODE_CHARS = 60;
+
+/** A muted area, or one code in an area. */
+export interface AdminErrorMute {
+  id: number;
+  area: string;
+  /** Null mutes the whole area. */
+  code: string | null;
+  createdAt: string;
+  createdByEmail: string | null;
+  /** Open tickets it matches now. */
+  openCount: number;
+}
+
+/** An area with open tickets, for the filter: how many, and whether the whole area is muted. */
+export interface AdminErrorArea {
+  area: string;
+  openCount: number;
+  muted: boolean;
+}
+
+/** The error screen's filter choices and its mutes, in one read. */
+export interface AdminErrorTriage {
+  areas: AdminErrorArea[];
+  mutes: AdminErrorMute[];
+}
+
+/** The windows the Health screen offers for latency, in hours. */
+export const ADMIN_HEALTH_HOURS = [24, 168, 720] as const;
+
+/** One recommendation route's latency over the window, from the hourly histogram. */
+export interface AdminRouteLatency {
+  route: string;
+  requests: number;
+  failures: number;
+  /** The upper bound of the bucket the median falls in, in ms: "at most". The last bucket means "slower than that". */
+  p50Ms: number;
+  p95Ms: number;
+}
+
+/** The search index, the queue, the fallbacks to Postgres and recommendation latency (`admin_service_health`). */
+export interface AdminServiceHealth {
+  hours: number;
+  /** What the worker last recorded; null before its first drain with this release. */
+  index: {
+    checkedAt: string;
+    collections: Record<string, { target: string; documents: number | null }>;
+    lastDrainAt: string | null;
+    lastDrainJob: string | null;
+    lastDrainWritten: number | null;
+    lastDrainRemoved: number | null;
+    lastRebuildAt: string | null;
+  } | null;
+  /** The source rows each collection is built from, for cards, tags and commanders. */
+  catalog: { cards: number; tags: number; commanders: number };
+  queue: { pending: number; oldest: string | null };
+  /** Open `searchIndex.*` warning tickets: each is a read that fell back to Postgres. */
+  fallbacks: { ticketId: number; area: string; occurrences: number; lastSeenAt: string }[];
+  latencyBucketsMs: number[];
+  latency: AdminRouteLatency[];
+  /** The search API's readiness as this server saw it just now, and how long it took to answer. */
+  searchApi: { configured: boolean; ok: boolean; ms: number | null };
+}
+
+/** An error ticket with an event near a feedback report: on its page, or from its sender. */
+export interface AdminReportErrorTicket {
+  ticketId: number;
+  level: "error" | "warning";
+  area: string;
+  code: string | null;
+  message: string;
+  resolved: boolean;
+  /** Its events in the report's window. */
+  events: number;
+  samePage: boolean;
+  sameAccount: boolean;
+  lastAt: string;
 }
