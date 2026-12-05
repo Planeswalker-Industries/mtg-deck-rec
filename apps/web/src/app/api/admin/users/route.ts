@@ -6,7 +6,7 @@ import { adminErrorResponse, beginAdminRequest } from "@/lib/server/admin-route"
 import { listAdminUsers } from "@/lib/server/admin";
 
 /**
- * GET /api/admin/users?q=&adminsOnly=1&sort=created_at&order=DESC&offset=0&limit=25
+ * GET /api/admin/users?q=&adminsOnly=1&bannedOnly=1&sort=created_at&order=DESC&offset=0&limit=25
  *
  * The user list behind /admin. Never cached and never served to the CDN: it is per-caller data about accounts.
  */
@@ -24,6 +24,7 @@ export async function GET(request: Request): Promise<Response> {
     ...(userId ? { userId } : {}),
     ...(search ? { search } : {}),
     adminsOnly: params.get("adminsOnly") === "1",
+    ...(params.get("bannedOnly") === "1" ? { bannedOnly: true } : {}),
     ...(sort ? { sort } : {}),
     ascending: params.get("order")?.toUpperCase() === "ASC",
     ...(offset ? { offset: Number(offset) } : {}),

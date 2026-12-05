@@ -14,13 +14,25 @@ import {
   SimpleShowLayout,
   TextField,
   TopToolbar,
-  useGetList,
+  useDataProvider,
   useRecordContext,
 } from "react-admin";
+import { useQuery } from "@tanstack/react-query";
 import { Ban, CircleCheck, CircleX, TriangleAlert, type LucideIcon } from "lucide-react";
-import { ADMIN_SYNC_JOBS, ADMIN_SYNC_STATUSES, type AdminSyncJob, type AdminSyncRun, type AdminSyncStatus } from "@/lib/admin/types";
+import { ErrorText } from "@/components/ui/error-text";
+import { Skeleton } from "@/components/ui/skeleton";
+import type { AdminDataProvider } from "./data-provider";
+import {
+  ADMIN_RETIRED_SYNC_JOBS,
+  ADMIN_SYNC_JOBS,
+  ADMIN_SYNC_STATUSES,
+  type AdminSyncJob,
+  type AdminSyncRun,
+  type AdminSyncStatus,
+} from "@/lib/admin/types";
 import { Pill, type PillTone } from "./pill";
 import { ADMIN_TOKENS } from "./theme";
+import { tabular } from "./format";
 
 /**
  * What the worker did and when: every Scryfall, Tagger and corpus run, newest first, with its row counts, the metrics
@@ -116,9 +128,6 @@ const syncRunFilters = [
   />,
 ];
 
-/** Counts line up when their figures are the same width, so a column of them can be read down rather than across. */
-const tabular = { sx: { fontVariantNumeric: "tabular-nums" } } as const;
-
 /** A run that still says running but has stopped heartbeating: its worker died without closing it. */
 const isStuck = (run: AdminSyncRun) => run.status === "running" && Date.now() - Date.parse(run.heartbeatAt) > STUCK_AFTER_MS;
 
@@ -154,20 +163,18 @@ const ErrorPreview = () => {
   return <>{run.error.length > ERROR_PREVIEW_CHARS ? `${run.error.slice(0, ERROR_PREVIEW_CHARS)}…` : run.error}</>;
 };
 
-/** The newest run of one job, or nothing when the job has never run. One small request per job. */
-function LatestRun({ job }: { job: AdminSyncJob }) {
-  const { data, isPending } = useGetList<AdminSyncRun>("sync-runs", {
-    pagination: { page: 1, perPage: 1 },
-    sort: { field: "startedAt", order: "DESC" },
-    filter: { job },
-  });
-  const run = data?.[0];
-  if (isPending || !run) return null;
-  // Its three parts are cells of the grid in LatestRuns, so every job's pill and date line up with the others'.
+/** How often the latest runs are read again while one of them is running. */
+const RUNNING_POLL_MS = 10_000;
+
+/** The query key of the latest-runs read, so a Run now or a poll can refresh it. */
+export const LATEST_RUNS_QUERY = ["admin", "latest-sync-runs"] as const;
+
+/** One job's newest run: three cells of the grid in LatestRuns, so every job's pill and date line up with the others'. */
+function LatestRun({ run }: { run: AdminSyncRun }) {
   return (
     <Box sx={{ display: "contents" }}>
       <Link to={`/sync-runs/${run.id}/show`} sx={{ fontWeight: 600, alignSelf: "center", minWidth: 0 }}>
-        {JOB_LABEL[job]}
+        {JOB_LABEL[run.job]}
       </Link>
       <Box sx={{ alignSelf: "center", justifySelf: "start" }}>
         <RunStatusPill run={run} />
@@ -179,8 +186,23 @@ function LatestRun({ job }: { job: AdminSyncJob }) {
   );
 }
 
-/** Each job's newest run, a line per job: on the Sync runs screen and on the admin home's Worker section. */
-export function LatestRuns() {
+/**
+ * Each job's newest run, a line per job: on the Sync runs screen and on the admin home's Worker section. One request
+ * for every job; retired jobs are left out. `refetchInterval` lets the home poll while something is running.
+ */
+export function LatestRuns({ refetchInterval }: { refetchInterval?: number | false }) {
+  const dataProvider = useDataProvider<AdminDataProvider>();
+  const latest = useQuery({
+    queryKey: LATEST_RUNS_QUERY,
+    queryFn: () => dataProvider.getLatestSyncRuns(),
+    // Told by the home, which watches more than runs; on its own, it polls while one of them is running.
+    refetchInterval: refetchInterval ?? ((query) => (query.state.data?.some((run) => run.status === "running") ? RUNNING_POLL_MS : false)),
+  });
+  if (latest.isError) return <ErrorText>{latest.error.message}</ErrorText>;
+  if (!latest.data) return <Skeleton className="h-24 w-full" />;
+  const byJob = new Map(latest.data.map((run) => [run.job, run]));
+  const runs = ADMIN_SYNC_JOBS.filter((job) => !ADMIN_RETIRED_SYNC_JOBS.has(job)).flatMap((job) => byJob.get(job) ?? []);
+  if (runs.length === 0) return <Typography variant="body2">No job has run yet.</Typography>;
   return (
     // Job, status and date as columns, twice across on a wide screen; the date column takes what is left.
     <Box
@@ -191,8 +213,8 @@ export function LatestRuns() {
         gridTemplateColumns: { xs: "auto auto 1fr", md: "auto auto 1fr auto auto 1fr" },
       }}
     >
-      {ADMIN_SYNC_JOBS.map((job) => (
-        <LatestRun key={job} job={job} />
+      {runs.map((run) => (
+        <LatestRun key={run.job} run={run} />
       ))}
     </Box>
   );

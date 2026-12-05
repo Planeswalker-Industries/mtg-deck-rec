@@ -52,3 +52,29 @@ export async function refreshWebCaches(job: SyncJob): Promise<void> {
     console.warn(`${job}: refreshing web caches failed: ${err instanceof Error ? err.message : String(err)}`);
   }
 }
+
+/**
+ * Asks the web app to email the platform admins anything new (a failed or stuck run, a source switched off, a new
+ * error or report) and the day's digest when due; the web app holds the email key and the database decides what is
+ * new. Same secret and same rules as the cache refresh: without WEB_APP_URL and REVALIDATE_SECRET it does nothing,
+ * and it never throws.
+ */
+export async function requestAdminAlerts(): Promise<void> {
+  const base = process.env.WEB_APP_URL;
+  const secret = process.env.REVALIDATE_SECRET;
+  if (!base || !secret) return;
+  try {
+    const res = await fetch(new URL('/api/internal/admin-alerts', base), {
+      method: 'POST',
+      headers: { authorization: `Bearer ${secret}` },
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`);
+    const body = (await res.json()) as { data?: { alerts?: number; digest?: boolean } };
+    if (body.data?.alerts || body.data?.digest) {
+      console.log(`worker: admin alerts sent (${body.data.alerts ?? 0} new${body.data.digest ? ', and the daily digest' : ''})`);
+    }
+  } catch (err) {
+    console.warn(`worker: asking for admin alerts failed: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}

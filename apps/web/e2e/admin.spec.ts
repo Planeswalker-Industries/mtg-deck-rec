@@ -18,13 +18,49 @@ test("signed out, /admin redirects to sign in", async ({ page }) => {
 const ZERO_UUID = "00000000-0000-0000-0000-000000000000";
 
 /** Every admin endpoint, so a new one can't ship without the same guard. */
-const ADMIN_API = ["/api/admin/users", "/api/admin/tags", "/api/admin/sync-runs", "/api/admin/accept-rates", "/api/admin/crawls", "/api/admin/crawls/decks?deckId=1", "/api/admin/crawls/sources", "/api/admin/worker", "/api/admin/reports", "/api/admin/errors", "/api/admin/errors/1", `/api/admin/users/${ZERO_UUID}/decks`, `/api/admin/decks/${ZERO_UUID}/cards`, `/api/admin/users/${ZERO_UUID}/collection`, `/api/admin/users/${ZERO_UUID}/collection/items?search=sol`, "/api/admin/home"] as const;
+const ADMIN_API = [
+  "/api/admin/users",
+  "/api/admin/tags",
+  "/api/admin/sync-runs",
+  "/api/admin/sync-runs/latest",
+  "/api/admin/accept-rates",
+  "/api/admin/crawls",
+  "/api/admin/crawls/decks?deckId=1",
+  "/api/admin/crawls/sources",
+  "/api/admin/worker",
+  "/api/admin/reports",
+  "/api/admin/errors",
+  "/api/admin/errors/1",
+  `/api/admin/users/${ZERO_UUID}/decks`,
+  `/api/admin/decks/${ZERO_UUID}/cards`,
+  `/api/admin/users/${ZERO_UUID}/collection`,
+  `/api/admin/users/${ZERO_UUID}/collection/items?search=sol`,
+  "/api/admin/home",
+  "/api/admin/open-counts",
+  "/api/admin/audit-log",
+  "/api/admin/decks",
+  "/api/admin/trends",
+  "/api/admin/errors/mutes",
+  "/api/admin/health",
+  "/api/admin/settings",
+  "/api/admin/reports/1/errors",
+] as const;
+
+/** Writes that change something beyond one record, refused signed out before their body is read. */
+const ADMIN_WRITES = [
+  { method: "PUT", path: "/api/admin/settings", data: { key: "serving_limits", value: {}, expected: {} } },
+  { method: "POST", path: "/api/admin/revalidate", data: { path: "/" } },
+] as const;
 
 test("signed out, the admin API refuses", async ({ request }) => {
   for (const path of ADMIN_API) {
     const res = await request.get(path);
     expect(res.status(), path).toBe(401);
     expect((await res.json()).error.code, path).toBe("UNAUTHENTICATED");
+  }
+  for (const { method, path, data } of ADMIN_WRITES) {
+    const res = await request.fetch(path, { method, data });
+    expect(res.status(), `${method} ${path}`).toBe(401);
   }
 });
 
@@ -37,7 +73,7 @@ test("a signed-in visitor who isn't an admin gets a real 404", async ({ page, re
   expect(res?.status()).toBe(404);
   await expect(page.getByRole("heading", { level: 1, name: "Page not found" })).toBeVisible();
 
-  // /admin/crawls is its own route rather than part of the React Admin app, so it needs its own proof: it shows
+  // The screens a link points at directly (the header's badges, a shared link) answer the same: /admin/crawls shows
   // third-party decklists, and a page that streams cannot refuse anyone by itself.
   const crawls = await page.goto("/admin/crawls");
   expect(crawls?.status()).toBe(404);

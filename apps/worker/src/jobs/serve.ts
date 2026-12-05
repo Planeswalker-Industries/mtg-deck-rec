@@ -15,6 +15,7 @@ import {
 } from '@mtg/core/worker';
 import { connect, type Sql } from '../lib/db';
 import { abandonOpenRuns } from '../lib/sync-runs';
+import { requestAdminAlerts } from '../lib/web-app';
 import { collate } from './collate';
 import { checkIn, serveLookups, triggerCrawl } from './lookups';
 import { precomputeBaseline, precomputeCommanders } from './precompute-commanders';
@@ -30,6 +31,8 @@ const SECONDS_PER_MINUTE = 60;
 const MS_PER_MINUTE = 60_000;
 /** The deck tool calls the collector offline after 30 s without a heartbeat; this keeps well inside that. */
 const HEARTBEAT_MS = 10_000;
+/** How often the loop asks the web app to email admins what is new: soon enough for a failure, rare enough to be free. */
+const ADMIN_ALERTS_EVERY_MS = 5 * 60_000;
 /** How often the daily crawl trigger may ask the search API again after it couldn't start a run. */
 const CRAWL_RETRY_MINUTES = 10;
 /**
@@ -336,6 +339,7 @@ export async function serve({ once = false }: { once?: boolean } = {}): Promise<
   let topdeckKeyMissingLogged = false;
   let globalPairs: Promise<void> | null = null;
   let lastCollate = 0;
+  let lastAlerts = 0;
   let substitutesPending = false;
   console.log(`worker: serving${once ? ' one pass' : ''}`);
 
@@ -396,6 +400,11 @@ export async function serve({ once = false }: { once?: boolean } = {}): Promise<
           topdeckKeyMissingLogged = true;
           console.log(`worker: TopDeck sync skipped: ${TOPDECK_KEY_ENV} is not set in the worker's environment`);
         }
+      }
+      // Last in the pass, so a run that just failed goes out in this pass's email rather than the next one's.
+      if (Date.now() - lastAlerts >= ADMIN_ALERTS_EVERY_MS) {
+        lastAlerts = Date.now();
+        await requestAdminAlerts();
       }
       if (once) break;
       await sleep(schedule.pollSeconds * MS_PER_SECOND);

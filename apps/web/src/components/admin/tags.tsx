@@ -21,6 +21,7 @@ import {
 import { MAX_TAG_REASON_CHARS, type AdminTag } from "@/lib/admin/types";
 import { Pill, Pills } from "./pill";
 import { ADMIN_TOKENS } from "./theme";
+import { tabular } from "./format";
 
 /**
  * The tag kill switch. Tagger tags drive "does the same job", and some of them are trivia or plain wrong; switching
@@ -36,9 +37,6 @@ const tagFilters = [
 
 /** idf is 0..1 and only its first two places mean anything to a person reading the list. */
 const IDF_FORMAT = { minimumFractionDigits: 2, maximumFractionDigits: 2 } as const;
-
-/** Counts line up when their figures are the same width, so a column of them can be read down rather than across. */
-const tabular = { sx: { fontVariantNumeric: "tabular-nums" } } as const;
 
 const TagTitle = () => {
   const record = useRecordContext<AdminTag>();

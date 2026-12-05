@@ -1308,6 +1308,30 @@ export type Database = {
           },
         ]
       }
+      error_mutes: {
+        Row: {
+          area: string
+          code: string | null
+          created_at: string
+          created_by: string | null
+          id: number
+        }
+        Insert: {
+          area: string
+          code?: string | null
+          created_at?: string
+          created_by?: string | null
+          id?: never
+        }
+        Update: {
+          area?: string
+          code?: string | null
+          created_at?: string
+          created_by?: string | null
+          id?: never
+        }
+        Relationships: []
+      }
       error_tickets: {
         Row: {
           area: string
@@ -1715,6 +1739,30 @@ export type Database = {
         }
         Relationships: []
       }
+      rec_latency_hourly: {
+        Row: {
+          failures: number
+          hour: string
+          le_ms: number
+          requests: number
+          route: string
+        }
+        Insert: {
+          failures?: number
+          hour: string
+          le_ms: number
+          requests?: number
+          route: string
+        }
+        Update: {
+          failures?: number
+          hour?: string
+          le_ms?: number
+          requests?: number
+          route?: string
+        }
+        Relationships: []
+      }
       rec_timeouts: {
         Row: {
           commander_ids: number[]
@@ -1777,6 +1825,39 @@ export type Database = {
           document_id?: string
           enqueued_at?: string
           seq?: number
+        }
+        Relationships: []
+      }
+      search_index_status: {
+        Row: {
+          checked_at: string
+          collections: Json
+          id: boolean
+          last_drain_at: string | null
+          last_drain_job: string | null
+          last_drain_removed: number | null
+          last_drain_written: number | null
+          last_rebuild_at: string | null
+        }
+        Insert: {
+          checked_at?: string
+          collections?: Json
+          id?: boolean
+          last_drain_at?: string | null
+          last_drain_job?: string | null
+          last_drain_removed?: number | null
+          last_drain_written?: number | null
+          last_rebuild_at?: string | null
+        }
+        Update: {
+          checked_at?: string
+          collections?: Json
+          id?: boolean
+          last_drain_at?: string | null
+          last_drain_job?: string | null
+          last_drain_removed?: number | null
+          last_drain_written?: number | null
+          last_rebuild_at?: string | null
         }
         Relationships: []
       }
@@ -2228,6 +2309,25 @@ export type Database = {
       }
     }
     Functions: {
+      admin_alerts_claim_digest: {
+        Args: never
+        Returns: boolean
+      }
+      admin_alerts_collect: {
+        Args: never
+        Returns: {
+          detail: Json
+          happened_at: string
+          kind: string
+          ref: string
+          title: string
+        }[]
+      }
+      admin_alerts_digest: { Args: never; Returns: Json }
+      admin_alerts_recipients: {
+        Args: never
+        Returns: string[]
+      }
       admin_crawl_overview: {
         Args: never
         Returns: {
@@ -2260,8 +2360,20 @@ export type Database = {
           type_line: string
         }[]
       }
+      admin_daily_trends: {
+        Args: { p_days?: number; p_mode?: string }
+        Returns: Json
+      }
       admin_deck_cards: { Args: { p_deck_id: string }; Returns: Json }
       admin_delete_user: { Args: { p_user_id: string }; Returns: undefined }
+      admin_error_areas: {
+        Args: never
+        Returns: {
+          area: string
+          muted: boolean
+          open_count: number
+        }[]
+      }
       admin_error_ticket_events: {
         Args: { p_ticket_id: number }
         Returns: {
@@ -2293,6 +2405,44 @@ export type Database = {
         }
         Returns: undefined
       }
+      admin_get_settings: { Args: never; Returns: Json }
+      admin_hide_deck: { Args: { p_deck_id: string }; Returns: undefined }
+      admin_latest_sync_runs: {
+        Args: never
+        Returns: {
+          error: string
+          finished_at: string
+          heartbeat_at: string
+          id: number
+          job: string
+          metrics: Json
+          rows_changed: number
+          rows_read: number
+          source_updated_at: string
+          source_uri: string
+          started_at: string
+          status: string
+          worker_id: string
+        }[]
+      }
+      admin_list_audit_log: {
+        Args: {
+          p_action?: string
+          p_before_id?: number
+          p_limit?: number
+          p_user_id?: string
+        }
+        Returns: {
+          action: string
+          actor: string
+          actor_email: string
+          created_at: string
+          id: number
+          payload: Json
+          target_email: string
+          target_user: string
+        }[]
+      }
       admin_list_crawled_decks: {
         Args: {
           p_limit?: number
@@ -2314,8 +2464,50 @@ export type Database = {
           total_count: number
         }[]
       }
+      admin_list_decks: {
+        Args: {
+          p_before_id?: string
+          p_before_updated?: string
+          p_limit?: number
+          p_search?: string
+        }
+        Returns: {
+          card_count: number
+          code: string
+          commander_1: number
+          commander_2: number
+          created_at: string
+          id: string
+          is_built: boolean
+          name: string
+          owner_email: string
+          owner_name: string
+          updated_at: string
+          user_id: string
+        }[]
+      }
+      admin_list_error_mutes: {
+        Args: never
+        Returns: {
+          area: string
+          code: string
+          created_at: string
+          created_by_email: string
+          id: number
+          open_count: number
+        }[]
+      }
       admin_list_error_tickets: {
-        Args: { p_limit?: number; p_offset?: number; p_open_only?: boolean }
+        Args: {
+          p_area?: string
+          p_level?: string
+          p_limit?: number
+          p_muted?: string
+          p_offset?: number
+          p_open_only?: boolean
+          p_sort?: string
+          p_source?: string
+        }
         Returns: {
           accounts: number
           area: string
@@ -2325,6 +2517,7 @@ export type Database = {
           last_seen_at: string
           level: string
           message: string
+          muted: boolean
           occurrences: number
           page_path: string
           recurrence_of: number
@@ -2400,6 +2593,7 @@ export type Database = {
         Args: {
           p_admins_only?: boolean
           p_ascending?: boolean
+          p_banned_only?: boolean
           p_limit?: number
           p_offset?: number
           p_search?: string
@@ -2423,6 +2617,10 @@ export type Database = {
           total_count: number
         }[]
       }
+      admin_mute_errors: {
+        Args: { p_area: string; p_code?: string }
+        Returns: number
+      }
       admin_open_counts: { Args: never; Returns: Json }
       admin_open_feedback_report_count: { Args: never; Returns: number }
       admin_rec_accept_rates: {
@@ -2435,7 +2633,24 @@ export type Database = {
           shown: number
         }[]
       }
+      admin_rename_deck: {
+        Args: { p_deck_id: string; p_name: string }
+        Returns: string
+      }
+      admin_report_error_tickets: {
+        Args: { p_report_id: number }
+        Returns: Json
+      }
       admin_request_worker_run: { Args: { p_duty: string }; Returns: Json }
+      admin_resolve_error_tickets: {
+        Args: { p_ids: number[] }
+        Returns: number
+      }
+      admin_service_health: { Args: { p_hours?: number }; Returns: Json }
+      admin_set_config: {
+        Args: { p_expected: Json; p_key: string; p_value: Json }
+        Returns: string
+      }
       admin_set_display_name: {
         Args: { p_display_name: string; p_user_id: string }
         Returns: undefined
@@ -2472,6 +2687,7 @@ export type Database = {
         }[]
       }
       admin_topdeck_overview: { Args: never; Returns: Json }
+      admin_unmute_errors: { Args: { p_id: number }; Returns: undefined }
       admin_user_collection: { Args: { p_user_id: string }; Returns: Json }
       admin_user_collection_items: {
         Args: {
@@ -2750,6 +2966,7 @@ export type Database = {
         }[]
       }
       rec_functional_tag_count: { Args: { p_card_id: number }; Returns: number }
+      rec_latency_buckets: { Args: never; Returns: number[] }
       rec_swap_candidates: {
         Args: {
           p_allow_game_changers: boolean
@@ -2786,6 +3003,10 @@ export type Database = {
           p_user_id?: string
           p_visitor_key: string
         }
+        Returns: undefined
+      }
+      record_rec_latency: {
+        Args: { p_ms: number; p_ok?: boolean; p_route: string }
         Returns: undefined
       }
       rename_deck: {
