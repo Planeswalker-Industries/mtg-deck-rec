@@ -63,7 +63,7 @@ export function RevalidateForm() {
       <div className="flex flex-wrap items-center gap-2">
         <Input
           aria-label="Page path"
-          placeholder="/commanders/atraxa-praetors-voice"
+          placeholder="/commander/atraxa-praetors-voice"
           value={path}
           maxLength={MAX_PATH_CHARS}
           onChange={(e) => {

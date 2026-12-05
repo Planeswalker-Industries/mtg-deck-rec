@@ -15,18 +15,14 @@ const STATUS: Partial<Record<ApiError["code"], number>> = {
 };
 
 /**
- * The opening of every /api/admin handler: count the request against the visitor's budget and establish that the
- * caller is a platform admin. Both run at once, so the second lock costs no extra round trip; the budget is counted
- * either way, so an attacker probing the admin routes pays for it whether or not they get in, and a request over
- * budget is refused before anything else is said.
+ * The opening of every /api/admin handler: count the request against the visitor's budget, then establish that the
+ * caller is a platform admin. The budget is counted first, so an attacker probing the admin routes pays for it
+ * whether or not they get in, and a request over budget is refused before it costs an auth or admin lookup.
  */
 export async function beginAdminRequest(request: Request): Promise<AdminSession | { error: ApiError }> {
-  const [limited, session] = await Promise.all([
-    checkRateLimit(createPublicClient(), "admin", visitorKey(request.headers)),
-    requirePlatformAdmin(),
-  ]);
+  const limited = await checkRateLimit(createPublicClient(), "admin", visitorKey(request.headers));
   if (limited) return { error: limited };
-  return session;
+  return requirePlatformAdmin();
 }
 
 /**

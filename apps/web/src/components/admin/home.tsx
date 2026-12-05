@@ -26,7 +26,7 @@ import { crawlProgressLine } from "./crawls-view";
 import { ago } from "./format";
 import type { AdminDataProvider } from "./data-provider";
 import { Pill } from "./pill";
-import { LATEST_RUNS_QUERY, LatestRuns } from "./sync-runs";
+import { LATEST_RUNS_QUERY, LatestRuns, isLive } from "./sync-runs";
 import { Funnel, Sparkline } from "./trend-charts";
 
 /** Placeholder tiles while the site numbers load: one per stat. */
@@ -70,6 +70,11 @@ const CRAWL_COST =
  * worker, a job or crawl running. Quiet otherwise, and paused while the tab is hidden.
  */
 const LIVE_POLL_MS = 10_000;
+/**
+ * A crawl claim older than this belongs to a crawler that died: the crawler's own stale-claim rule (fallbackStaleClaim
+ * in services/search-api's crawl policy), two hours past a full six-hour run.
+ */
+const CRAWL_STALE_CLAIM_MS = 8 * 60 * 60_000;
 const CRAWL_SOURCES_QUERY = ["admin", "crawl-sources"] as const;
 const SITE_STATS_QUERY = ["admin", "site-stats"] as const;
 const TRENDS_QUERY = ["admin", "trends"] as const;
@@ -119,7 +124,9 @@ export function AdminHome() {
 
 /**
  * Whether anything on the home is in flight, as a polling interval for its panels: LIVE_POLL_MS while a Run now waits
- * or a job, crawl or TopDeck fetch runs, false when all is quiet. Reads the same cached queries the panels show, so it
+ * or a job, crawl or TopDeck fetch runs, false when all is quiet. A run left "running" by a worker that died (no
+ * heartbeat for as long as the Sync runs screen calls stuck, a crawl claim the crawler itself would take for stale)
+ * isn't in flight and doesn't keep the polling going. Reads the same cached queries the panels show, so it
  * adds no request of its own. When the last thing in flight settles, every panel is read once more so the finished
  * run shows at once rather than at the next manual refresh.
  */
@@ -133,9 +140,14 @@ function useLivePoll(): number | false {
 
   const live =
     (schedule.data?.waiting.length ?? 0) > 0 ||
-    (sources.data ?? []).some((source) => source.runningRunId !== null) ||
-    (latest.data ?? []).some((run) => run.status === "running") ||
-    topdeck.data?.lastRun?.status === "running";
+    (sources.data ?? []).some(
+      (source) =>
+        source.runningRunId !== null &&
+        (source.claimedAt === null || sources.dataUpdatedAt - Date.parse(source.claimedAt) < CRAWL_STALE_CLAIM_MS),
+    ) ||
+    (latest.data ?? []).some((run) => isLive(run, latest.dataUpdatedAt)) ||
+    (topdeck.data?.lastRun?.status === "running" &&
+      !(latest.data ?? []).some((run) => run.id === topdeck.data?.lastRun?.id && !isLive(run, latest.dataUpdatedAt)));
 
   const wasLive = useRef(live);
   useEffect(() => {

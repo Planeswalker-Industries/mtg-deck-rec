@@ -57,6 +57,7 @@ export function ReportsView() {
     key,
     (offset) => dataProvider.getReports(filter === "open", offset),
     (page: AdminFeedbackReportPage) => page.reports,
+    filter === "open" ? (r) => r.resolvedAt === null : undefined,
   );
   const edit = useEditPages<AdminFeedbackReportPage>(key);
   const [saving, setSaving] = useState<number | null>(null);
