@@ -215,7 +215,7 @@ export interface NeedsWorld {
 /** Per commander key, its fixed inputs: the commander-tag and trigger columns (the band is per deck). */
 const commanderCache = new WeakMap<NeedsColumns, Map<string, number[]>>();
 
-function commanderInputs(world: NeedsWorld, deck: EvalDeck): number[] {
+function commanderInputs(world: NeedsWorld, deck: Pick<EvalDeck, 'key' | 'commanderIds'>): number[] {
   const { columns, content, data } = world;
   let cache = commanderCache.get(columns);
   if (!cache) commanderCache.set(columns, (cache = new Map()));
@@ -338,6 +338,43 @@ export function deckNeedsState(
     fit.sigma,
     sigmaFloor,
   );
+}
+
+/**
+ * A commander's mean base deck as the needs model reads it (T119 step 1b, Δshortfall_cmdr's deck): its decks' mean tag
+ * counts and mean nonland count, its commander columns, and its decks' band shares in place of one band. A commander
+ * with no base decks takes `fallback` (the base's mean deck), so its own columns still steer ŷ.
+ */
+export function commanderMeanState(
+  world: NeedsWorld,
+  fit: NeedsFit,
+  commander: Pick<EvalDeck, 'key' | 'commanderIds'>,
+  decks: readonly EvalDeck[],
+  bandShares: readonly number[],
+  fallback: NeedsDeckView,
+): NeedsState {
+  const view = decks.length > 0 ? meanDeckView(world, decks) : fallback;
+  const z = denseFixed(world, commanderInputs(world, commander));
+  const { band } = world.columns.offsets;
+  const t = world.columns.deckColumns;
+  bandShares.forEach((share, b) => {
+    z[band + b - t] = share;
+  });
+  return needsState(view, fit.model, z, fit.slots.byKey.get(commander.key) ?? fit.slots.overall, fit.sigma);
+}
+
+/** The mean deck of some decks: per deck column, its mean count, and the mean nonland count. */
+export function meanDeckView(world: NeedsWorld, decks: readonly EvalDeck[]): NeedsDeckView {
+  const counts = new Float64Array(world.columns.deckColumns);
+  let cards = 0;
+  for (const deck of decks) {
+    const v = deckView(world, deck.cardIds);
+    cards += v.cards;
+    for (let c = 0; c < counts.length; c++) counts[c] = (counts[c] ?? 0) + (v.counts[c] ?? 0);
+  }
+  const n = Math.max(1, decks.length);
+  for (let c = 0; c < counts.length; c++) counts[c] = (counts[c] ?? 0) / n;
+  return { cards: cards / n, counts };
 }
 
 /** The pooled tag shares of some decks (per deck column, cards carrying it over nonland slots): a commander's mean profile. */

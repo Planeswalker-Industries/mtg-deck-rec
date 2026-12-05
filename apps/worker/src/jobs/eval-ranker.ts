@@ -6,7 +6,29 @@ import { bandOf, BRACKET_BANDS, type BracketBand } from '@mtg/core/commander';
 import type { Bracket } from '@mtg/core/contract';
 import {
   ADD_POOL_SIZE,
+  addMonths,
   bootstrapMean,
+  colourBaseline,
+  contentPrior,
+  decksSinceRelease,
+  empiricalBayesAlpha,
+  fitContentPrior,
+  fitLevel2Slope,
+  identityBaselineDecks,
+  identityBaselines,
+  logit as priorLogit,
+  RELEASE_SLICE_ARMS,
+  RELEASE_SLICE_OLDER_HIDDEN,
+  releaseSlice,
+  shrunkInclusion,
+  sigmoid,
+  twoLevelPrior,
+  type ContentPriorFit,
+  type ContentPriorRow,
+  type IdentityBaselines,
+  type Level2Row,
+  type ReleaseSliceArm,
+  type SliceCardFacts,
   cardCategory,
   floorSigma,
   moveFeatures,
@@ -55,6 +77,7 @@ import {
 import { DATA_DIR } from '../lib/config';
 import { doesContent, loadScoringRows, readSnapshot, SNAPSHOT_VERSION, type Snapshot, type SnapshotContent } from '../lib/eval-snapshot';
 import {
+  commanderMeanState,
   deckNeedsState,
   deckResidual,
   deckView,
@@ -63,6 +86,7 @@ import {
   fitNeeds,
   fixedInputs,
   FULL_NEEDS,
+  meanDeckView,
   meanProfile,
   MIN_TAG_CARDS,
   needsColumns,
@@ -72,6 +96,7 @@ import {
   NEEDS_TOP_K,
   profileDistance,
   SIGMA_SHARE,
+  type NeedsDeckView,
   type NeedsFit,
   type NeedsFitName,
   type NeedsWorld,
@@ -221,6 +246,36 @@ const JSON_BYTES_PER_UUID = 39;
 const MICROSECONDS_PER_MS = 1000;
 /** Features that are the same for every candidate of a deck: they rank nothing alone, so they get no "alone" row. */
 const CONSTANT_IN_DECK = new Set<string>(['commander decks (log)']);
+/**
+ * `--release-slices` (T119 step 1b): the release months graded by default. July and September were minor products, too
+ * small; November is too recent for any graded decks (design, "Release slices").
+ */
+const DEFAULT_RELEASE_SLICE_MONTHS = ['2026-04', '2026-06', '2026-08', '2026-10'];
+/**
+ * Graded decks per slice and arm: about a ±1-point interval on new-card recall at the hold-out's deck-to-deck spread, and
+ * seven slice arms in about five hours. `--eval-decks` overrides it.
+ */
+const DEFAULT_SLICE_EVAL_DECKS = 3000;
+/** The draw of each slice's graded sample: its own salt, apart from the hold-out's. */
+const SLICE_EVAL_SALT = 'ranker-slice-eval';
+/**
+ * p_content's training cards: first printed in this many months before the slice's cutoff, so the content prior learns
+ * what a new card's rate looks like, not what decades of an old staple's popularity look like (plan, Claude's calls).
+ */
+const CONTENT_PRIOR_TRAIN_MONTHS = 12;
+/**
+ * Commanders whose rows train p_content and level 2's α and slope, and whose mean decks the mean need averages over:
+ * those with at least this many base decks. Below it a commander's rate is mostly noise and its mean deck unsteady.
+ */
+const PRIOR_KEY_MIN_DECKS = 50;
+/**
+ * A card's mean Δshortfall_cmdr is averaged over this many commanders drawn by base decks (with replacement), an unbiased
+ * estimate of the deck-weighted mean at a fraction of the cost of every commander (2,059 had 50+ base decks before
+ * 2026-08).
+ */
+const MEAN_SHORTFALL_KEYS = 300;
+/** The draw of those commanders: its own salt. */
+const MEAN_KEYS_SALT = 'prior-mean-keys';
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Snapshot
@@ -432,6 +487,27 @@ const ablationColumns = <const L extends string>(label: L) =>
     { name: `Δsurplus, ${label}`, family: 'needsAblation' },
     { name: `need created, ${label}`, family: 'needsAblation' },
   ] as const;
+/**
+ * The content prior's variants (T119 step 1b, release slices only): the commander rate it gives, per ablation. Each
+ * replaces v2's commander rate and its × decks in its arm. "p_content" shrinks the commander rate straight toward
+ * p_content (one level); the others are the two levels, level 2 moved by the need term (b reused from p_content), by
+ * nothing (the plain global rate) or by its own slope b₂; the last is the need term's two levels under the fit with the
+ * commander trigger families (settled out in Task 4, so this arm turns them on).
+ */
+const PRIOR_VARIANTS = [
+  { id: 'content', label: 'p_content', fit: 'full' },
+  { id: 'need', label: 'two levels', fit: 'full' },
+  { id: 'plain', label: 'two levels, plain global', fit: 'full' },
+  { id: 'free', label: 'two levels, free slope', fit: 'full' },
+  { id: 'triggers', label: 'two levels, with trigger families', fit: 'withTriggers' },
+] as const satisfies readonly { id: string; label: string; fit: NeedsFitName }[];
+type PriorVariant = (typeof PRIOR_VARIANTS)[number]['id'];
+/** A variant's two columns, named by its label. */
+const priorColumns = <const L extends string>(label: L) =>
+  [
+    { name: `plan rate (logit), ${label}`, family: 'prior' },
+    { name: `plan rate × decks, ${label}`, family: 'prior' },
+  ] as const;
 /** The hand-made curve gap's fitted weight in learned v2's search (design, "Why"; `ranker-2026-12-03T23-22-55-232Z.md`). */
 const HAND_CURVE_GAP_WEIGHT = -0.187;
 
@@ -496,6 +572,8 @@ const FEATURES = [
   { name: 'Δshortfall, self-feedback', family: 'needsSelf' },
   { name: 'Δsurplus, self-feedback', family: 'needsSelf' },
   ...NEEDS_ABLATIONS.flatMap((a) => ablationColumns(a.label)),
+  // T119 step 1b: the commander rate under the content prior, per variant. Written only in release slices, 0 elsewhere.
+  ...PRIOR_VARIANTS.flatMap((v) => priorColumns(v.label)),
 ] as const;
 type Family = (typeof FEATURES)[number]['family'];
 type FeatureName = (typeof FEATURES)[number]['name'];
@@ -598,13 +676,14 @@ const ALL_MODELS = [...MODELS, ...NEEDS_MODELS];
  * Each set of needs columns: the fit it reads, the move options and its columns. Every set is computed for every case,
  * the partial-deck rows and the mixed fit set's cut decks included, since every needs arm is fitted on that fit set.
  */
-const NEEDS_FEATURE_SETS: {
+interface NeedsFeatureSet {
   fit: NeedsFitName;
   options: MoveOptions;
   shortfall: FeatureName;
   surplus: FeatureName;
   created: FeatureName | null;
-}[] = [
+}
+const NEEDS_FEATURE_SETS: NeedsFeatureSet[] = [
   { fit: 'full', options: {}, shortfall: 'Δshortfall', surplus: 'Δsurplus', created: 'need created' },
   { fit: 'full', options: { fixedNeeds: true }, shortfall: 'Δshortfall, fixed ŷ', surplus: 'Δsurplus, fixed ŷ', created: null },
   {
@@ -751,6 +830,8 @@ interface World {
   keyVectors: Map<string, Map<string, number>>;
   /** T119's needs fits, from the base. */
   needs: NeedsContext;
+  /** A release slice's content prior (T119 step 1b), from its base; null elsewhere. */
+  prior: SlicePriors | null;
 }
 
 /** One needs fit and the columns it reads. */
@@ -763,7 +844,10 @@ type NeedsVariants = Record<NeedsFitName, NeedsVariant>;
 type NeedsFits = Record<NeedsFitName, NeedsFit>;
 
 interface NeedsContext {
-  variants: NeedsVariants;
+  /** The settled fit always; the others where a run grades them (a release slice fits only what its arms read). */
+  variants: { full: NeedsVariant } & Partial<NeedsVariants>;
+  /** The needs columns this run writes: every set, or a release slice's own. */
+  sets: readonly NeedsFeatureSet[];
   /** The base's pooled tag profile over the model's columns: the echo guard's profile for a commander with no base decks. */
   globalProfile: Float64Array;
 }
@@ -857,6 +941,7 @@ function buildWorld(
     },
     keyVectors: new Map(),
     needs,
+    prior: null,
   };
   for (const [key, a] of training.aggregates)
     if (a.decks >= SIMILAR_MIN_DECKS)
@@ -963,6 +1048,8 @@ interface KeyContext {
   bucket: string;
   /** The commander's mean base tag profile over the needs model's columns, for the echo guard. */
   needsProfile: Float64Array;
+  /** A release slice's commander mean deck per prior fit (Δshortfall_cmdr's deck); null outside the slices. */
+  priorStates: Map<NeedsFitName, NeedsState> | null;
 }
 
 function keyContext(world: World, key: string, commanderIds: number[]): KeyContext {
@@ -1036,7 +1123,22 @@ function keyContext(world: World, key: string, commanderIds: number[]): KeyConte
       const own = world.trainingDecks.get(key) ?? [];
       return own.length > 0 ? meanProfile(world.needs.variants.full.world, own) : world.needs.globalProfile;
     })(),
+    priorStates: world.prior ? new Map(world.prior.fits.map((fit) => [fit, commanderState(world, fit, key, commanderIds)])) : null,
   };
+}
+
+/**
+ * How one deck is cased beyond the hold-out's default:
+ * - `completeness` cuts a partial deck (T119);
+ * - `hidden` replaces the hold-out's draw (a release slice's new cards and older ones);
+ * - `alsoCandidates` joins the candidates (a slice's new cards, which no base deck ranks yet);
+ * - `lean` skips today's list and the app's features, which only the hold-out grades.
+ */
+interface CaseOptions {
+  completeness?: number;
+  hidden?: readonly number[];
+  alsoCandidates?: readonly number[];
+  lean?: boolean;
 }
 
 /** One graded deck: its hidden cards, today's ranking, the candidates and their features. */
@@ -1071,14 +1173,16 @@ interface DeckCase {
  * deck's nonland cards. They're never candidates, so recall stays over the hold-out's hidden cards, and today's list and
  * the app's features are skipped (the partial rows grade the needs arms only).
  */
-function deckCase(world: World, ctx: KeyContext, deck: EvalDeck, askDeclared: boolean, completeness?: number): DeckCase | null {
+function deckCase(world: World, ctx: KeyContext, deck: EvalDeck, askDeclared: boolean, options: CaseOptions = {}): DeckCase | null {
   const { data, settings, content, brackets } = world;
   const e = settings.eval;
+  const { completeness } = options;
   const nonland = deck.cardIds.filter((id) => data.nonland.has(id));
   if (nonland.length < e.hiddenCards) return null;
-  const hidden = sample(nonland, e.hiddenCards, seededRandom(seedFor(e.seed, HIDE_SALT, deck.id)));
+  const hidden = options.hidden ? [...options.hidden] : sample(nonland, e.hiddenCards, seededRandom(seedFor(e.seed, HIDE_SALT, deck.id)));
   const hiddenSet = new Set(hidden);
   const partial = completeness !== undefined;
+  const lean = partial || options.lean === true;
   const extra = new Set<number>();
   if (partial) {
     const rest = nonland.filter((id) => !hiddenSet.has(id));
@@ -1096,7 +1200,7 @@ function deckCase(world: World, ctx: KeyContext, deck: EvalDeck, askDeclared: bo
   const declared = data.declaredBrackets.get(deck.id) ?? null;
   const bracket = (askDeclared && declared !== null ? declared : estimated) as Bracket;
   const asked = { bracket, month: deck.month };
-  const todaySuggestions = partial ? [] : suggestedAdds(deck, visible, model, settings, data, asked);
+  const todaySuggestions = lean ? [] : suggestedAdds(deck, visible, model, settings, data, asked);
   const todayAll = todaySuggestions.map((s) => s.card.id as number);
   const todayTotal = new Map(todaySuggestions.map((s) => [s.card.id as number, s.score.total]));
   const today = todayAll.filter((id) => data.nonland.has(id));
@@ -1127,6 +1231,7 @@ function deckCase(world: World, ctx: KeyContext, deck: EvalDeck, askDeclared: bo
   const voted = neighbourVotes(ctx.neighbours, near, unavailable);
   for (const id of voted.slice(0, VOTE_CANDIDATES)) push(id);
   for (const id of ctx.similarCandidates) push(id);
+  for (const id of options.alsoCandidates ?? []) push(id);
 
   // Deck-wide inputs.
   const voteTotal = near.reduce((s, n) => s + n.similarity, 0);
@@ -1240,6 +1345,7 @@ function deckCase(world: World, ctx: KeyContext, deck: EvalDeck, askDeclared: bo
   });
   writeBracketColumns(world, inputs, features, bracket);
   writeNeedsColumns(world, deck, visible, candidates, features);
+  writePriorColumns(world, ctx, candidates, features, confidence);
   // The app's features over today's nonland list, exactly as rankAdds builds them: unknown rates at the list's median.
   const appNeutral = neutralRateLogits(
     today.flatMap((id) => {
@@ -1289,8 +1395,9 @@ function writeNeedsColumns(
   const kept = world.needs.variants.full.world.columns.cardColumns;
   candidates.forEach((id, row) => set(row, 'tag count', kept.get(id)?.length ?? 0));
   const states = new Map<NeedsFitName, NeedsState>();
-  for (const s of NEEDS_FEATURE_SETS) {
+  for (const s of world.needs.sets) {
     const variant = world.needs.variants[s.fit];
+    if (!variant) continue;
     const state = states.get(s.fit) ?? deckNeedsState(variant.world, variant.fit, deck, visible);
     states.set(s.fit, state);
     const cardColumns = variant.world.columns.cardColumns;
@@ -1301,6 +1408,265 @@ function writeNeedsColumns(
       if (s.created) set(row, s.created, m.needCreated);
     });
   }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The content prior (T119 step 1b, release slices)
+
+/** One needs fit's content prior for a release slice: every weight, α and slope from the slice's base. */
+interface PriorModel {
+  fit: NeedsFitName;
+  content: ContentPriorFit;
+  /** The colour baselines p_content reads: each identity's mean over the training cards. */
+  baselines: IdentityBaselines;
+  /** Level 1's α (the global rate toward p_content at the card's mean need). */
+  alpha1: number;
+  /** The "p_content" variant's one level: the commander rate straight toward p_content. */
+  alphaContent: number;
+  /** Level 2's α per slope: the need term (p_content's b), none (the plain global rate), the free slope b₂. */
+  alpha2: { need: number; plain: number; free: number };
+  slope2: number;
+  /** A card's mean Δshortfall_cmdr over the sampled commanders, memoised. */
+  meanShortfall: (cardId: number) => number;
+  /** For the report. */
+  facts: { trainingCards: number; trainedFrom: string; rows: number; keys: number; sampledKeys: number };
+}
+
+/** A release slice's content prior: the fits it reads, each one's model, and the commander mean decks it caches. */
+interface SlicePriors {
+  fits: readonly NeedsFitName[];
+  models: Map<NeedsFitName, PriorModel>;
+  /** Per fit, the mean-deck states of the commanders with `PRIOR_KEY_MIN_DECKS` base decks (the rest are built per key). */
+  states: Map<NeedsFitName, Map<string, NeedsState>>;
+  /** Per fit, the base's mean deck, for a commander with no base decks of its own. */
+  fallback: Map<NeedsFitName, NeedsDeckView>;
+}
+
+/** The share of a commander's base decks in each band, or the base's for a commander with none. */
+function bandShares(world: World, key: string): number[] {
+  const a = world.training.aggregates.get(key);
+  const counts: readonly number[] = a && a.decks > 0 ? a.bands : (world.training.globalBandDecks ?? BRACKET_BANDS.map(() => 1));
+  const total = counts.reduce((sum, n) => sum + n, 0);
+  return counts.map((n) => (total > 0 ? n / total : 1 / counts.length));
+}
+
+/** A commander's mean base deck under one fit: cached for the prior's commanders, built for any other. */
+function commanderState(world: World, fit: NeedsFitName, key: string, commanderIds: number[]): NeedsState {
+  const prior = world.prior;
+  const variant = world.needs.variants[fit];
+  if (!prior || !variant) throw new Error(`eval:ranker: no "${fit}" fit for the content prior.`);
+  const cached = prior.states.get(fit)?.get(key);
+  if (cached) return cached;
+  const fallback = prior.fallback.get(fit);
+  if (!fallback) throw new Error(`eval:ranker: no mean deck for the "${fit}" fit.`);
+  return commanderMeanState(
+    variant.world,
+    variant.fit,
+    { key, commanderIds },
+    world.trainingDecks.get(key) ?? [],
+    bandShares(world, key),
+    fallback,
+  );
+}
+
+/** Δshortfall of adding the card to a deck state, under one fit's columns. */
+function cardShortfall(world: World, fit: NeedsFitName, state: NeedsState, cardId: number): number {
+  const columns = world.needs.variants[fit]?.world.columns.cardColumns;
+  return moveFeatures(state, { kind: 'add', card: columns?.get(cardId) ?? [] }).shortfallDelta;
+}
+
+/** Level 1's counts: the card's base decks over the decks its colours allow, since its release. */
+function globalCounts(world: World, cardId: number): { decksWith: number; decks: number } {
+  const b = world.training.baseline.get(cardId);
+  if (b) return { decksWith: b.decksWith, decks: b.eligibleDecks };
+  const facts = world.data.facts.get(cardId) ?? { identity: 0, releaseMonth: null };
+  return { decksWith: 0, decks: identityBaselineDecks(world.training.identityMonths, facts) };
+}
+
+/** Level 2's counts: the card's base decks under this commander, over its decks since the card's release. */
+function commanderCounts(world: World, key: string, cardId: number): { decksWith: number; decks: number } {
+  const a = world.training.aggregates.get(key);
+  if (!a) return { decksWith: 0, decks: 0 };
+  const decksWith = decksWithOf(a.cards.get(cardId) ?? 0);
+  return { decksWith, decks: Math.max(decksSinceRelease(a.months, world.data.facts.get(cardId)?.releaseMonth ?? null), decksWith) };
+}
+
+/** A training row: a commander–card count, its need there, the card's mean need and baseline, and its shrunk global rate. */
+interface PriorRow extends ContentPriorRow, Level2Row {}
+
+/**
+ * One fit's content prior from the slice's base (`world` is built on it):
+ * - p_content on commander–card rows of the training cards (first printed in the `CONTENT_PRIOR_TRAIN_MONTHS` before the
+ *   cutoff, the month after `baseThrough`), under every commander with `PRIOR_KEY_MIN_DECKS` base decks;
+ * - α₁ on the training cards' global counts, toward p_content at each card's mean need;
+ * - b₂ and the αs of level 2 and of the "p_content" variant on the same commander–card rows.
+ */
+function buildPriorModel(world: World, fit: NeedsFitName, baseThrough: string, sliceId: string): PriorModel {
+  const { data, training } = world;
+  const prior = world.prior;
+  if (!prior) throw new Error('eval:ranker: the content prior needs a release slice.');
+  const identityOf = (id: number) => data.cards.get(id)?.colorIdentity ?? 0;
+  const allows = (identity: number, id: number) => (identityOf(id) & ~identity) === 0;
+
+  const cache = new Map<string, NeedsState>();
+  prior.states.set(fit, cache);
+  const keys = [...training.aggregates]
+    .filter(([, a]) => a.decks >= PRIOR_KEY_MIN_DECKS)
+    .map(([key, a], index) => {
+      const state = commanderState(
+        world,
+        fit,
+        key,
+        a.commanders.map((c) => c.id),
+      );
+      cache.set(key, state);
+      return { index, a, state };
+    });
+
+  // The commanders the mean need averages over: drawn by base decks, with replacement, each draw one unit of weight.
+  const random = seededRandom(seedFor(world.settings.eval.seed, MEAN_KEYS_SALT, `${sliceId}:${fit}`));
+  const totalDecks = keys.reduce((sum, k) => sum + k.a.decks, 0);
+  const draws = new Map<number, number>();
+  for (let i = 0; i < MEAN_SHORTFALL_KEYS && keys.length > 0; i++) {
+    let r = random() * totalDecks;
+    let j = 0;
+    while (j < keys.length - 1 && r >= (keys[j]?.a.decks ?? 0)) r -= keys[j++]?.a.decks ?? 0;
+    draws.set(j, (draws.get(j) ?? 0) + 1);
+  }
+  const sampled = [...draws].flatMap(([j, weight]) => {
+    const k = keys[j];
+    return k ? [{ ...k, weight }] : [];
+  });
+  const meanOf = (id: number, shortfall: (k: (typeof sampled)[number]) => number) => {
+    let num = 0;
+    let den = 0;
+    for (const k of sampled) {
+      if (!allows(k.a.identity, id)) continue;
+      num += k.weight * shortfall(k);
+      den += k.weight;
+    }
+    return den > 0 ? num / den : 0;
+  };
+  const means = new Map<number, number>();
+  const meanShortfall = (id: number) => {
+    let m = means.get(id);
+    if (m === undefined) means.set(id, (m = meanOf(id, (k) => cardShortfall(world, fit, k.state, id))));
+    return m;
+  };
+
+  const trainedFrom = addMonths(addMonths(baseThrough, 1), -CONTENT_PRIOR_TRAIN_MONTHS);
+  const trainingCards = [...data.cards].flatMap(([id, card]) => {
+    const month = data.facts.get(id)?.releaseMonth ?? null;
+    return card.legal && data.nonland.has(id) && month !== null && month >= trainedFrom && month <= baseThrough ? [id] : [];
+  });
+  const baselines = identityBaselines(
+    trainingCards.map((id) => ({ identity: identityOf(id), baseline: training.baseline.get(id)?.rate ?? 0 })),
+  );
+
+  const rows: PriorRow[] = [];
+  const level1: { decksWith: number; decks: number; mean: number; baseline: number; from: number; to: number }[] = [];
+  for (const id of trainingCards) {
+    const release = data.facts.get(id)?.releaseMonth ?? null;
+    const shortfalls = new Float64Array(keys.length);
+    for (const k of keys) if (allows(k.a.identity, id)) shortfalls[k.index] = cardShortfall(world, fit, k.state, id);
+    const mean = meanOf(id, (k) => shortfalls[k.index] ?? 0);
+    means.set(id, mean);
+    const baseline = colourBaseline(baselines, identityOf(id));
+    const from = rows.length;
+    for (const k of keys) {
+      if (!allows(k.a.identity, id)) continue;
+      const decksWith = decksWithOf(k.a.cards.get(id) ?? 0);
+      const decks = Math.max(decksSinceRelease(k.a.months, release), decksWith);
+      if (decks > 0) rows.push({ decksWith, decks, shortfall: shortfalls[k.index] ?? 0, baseline, meanShortfall: mean, global: 0 });
+    }
+    level1.push({ ...globalCounts(world, id), mean, baseline, from, to: rows.length });
+  }
+
+  const content = fitContentPrior(rows);
+  const alpha1 = empiricalBayesAlpha(level1, (r) => contentPrior(content, r.mean, r.baseline));
+  for (const r of level1) {
+    const global = shrunkInclusion(r.decksWith, r.decks, contentPrior(content, r.mean, r.baseline), alpha1);
+    for (let i = r.from; i < r.to; i++) {
+      const row = rows[i];
+      if (row) row.global = global;
+    }
+  }
+  const slope2 = fitLevel2Slope(rows);
+  const level2 = (slope: number) => (r: PriorRow) => sigmoid(priorLogit(r.global) + slope * (r.shortfall - r.meanShortfall));
+  return {
+    fit,
+    content,
+    baselines,
+    alpha1,
+    alphaContent: empiricalBayesAlpha(rows, (r) => contentPrior(content, r.shortfall, r.baseline)),
+    alpha2: {
+      need: empiricalBayesAlpha(rows, level2(content.b)),
+      plain: empiricalBayesAlpha(rows, level2(0)),
+      free: empiricalBayesAlpha(rows, level2(slope2)),
+    },
+    slope2,
+    meanShortfall,
+    facts: { trainingCards: trainingCards.length, trainedFrom, rows: rows.length, keys: keys.length, sampledKeys: sampled.length },
+  };
+}
+
+/** A candidate's commander rate under each prior variant, for the deck's commander. */
+function priorRates(world: World, ctx: KeyContext, cardId: number): Record<PriorVariant, number> {
+  const prior = world.prior;
+  if (!prior || !ctx.priorStates) throw new Error('eval:ranker: prior rates outside a release slice.');
+  const identity = world.data.cards.get(cardId)?.colorIdentity ?? 0;
+  const commander = commanderCounts(world, ctx.key, cardId);
+  const global = globalCounts(world, cardId);
+  const shortfalls = new Map<NeedsFitName, number>();
+  const out = {} as Record<PriorVariant, number>;
+  for (const v of PRIOR_VARIANTS) {
+    const model = prior.models.get(v.fit);
+    const state = ctx.priorStates.get(v.fit);
+    if (!model || !state) throw new Error(`eval:ranker: no "${v.fit}" prior.`);
+    let shortfall = shortfalls.get(v.fit);
+    if (shortfall === undefined) shortfalls.set(v.fit, (shortfall = cardShortfall(world, v.fit, state, cardId)));
+    const baseline = colourBaseline(model.baselines, identity);
+    if (v.id === 'content') {
+      out[v.id] = shrunkInclusion(
+        commander.decksWith,
+        commander.decks,
+        contentPrior(model.content, shortfall, baseline),
+        model.alphaContent,
+      );
+      continue;
+    }
+    const [slope, alpha2] =
+      v.id === 'plain'
+        ? [0, model.alpha2.plain]
+        : v.id === 'free'
+          ? [model.slope2, model.alpha2.free]
+          : [model.content.b, model.alpha2.need];
+    out[v.id] = twoLevelPrior({
+      content: model.content,
+      baseline,
+      shortfall,
+      meanShortfall: model.meanShortfall(cardId),
+      global,
+      commander,
+      alpha1: model.alpha1,
+      alpha2,
+      level2Slope: slope,
+    }).rate;
+  }
+  return out;
+}
+
+/** The prior columns (release slices only): each variant's commander rate as a logit, and that logit × decks, as v2's. */
+function writePriorColumns(world: World, ctx: KeyContext, candidates: readonly number[], features: Float32Array, confidence: number): void {
+  if (!world.prior || !ctx.priorStates) return;
+  candidates.forEach((id, row) => {
+    const rates = priorRates(world, ctx, id);
+    for (const v of PRIOR_VARIANTS) {
+      const l = logit(rates[v.id]);
+      features[row * DIMS + IX[`plan rate (logit), ${v.label}`]] = Number.isFinite(l) ? l : 0;
+      features[row * DIMS + IX[`plan rate × decks, ${v.label}`]] = Number.isFinite(l * confidence) ? l * confidence : 0;
+    }
+  });
 }
 
 /** A card's app features (`learnedAddFeatures`, the exported row's spec) with the bracket asked for set to `bracket`. */
@@ -1350,7 +1716,6 @@ function recordCell(grades: BracketGrades, cell: string, r: { recall: number; de
   if (r.deep !== null) entry.deep.push(r.deep);
 }
 
-/** Runs `visit` over every deck that can be graded, commander key by commander key. */
 /**
  * Runs `visit` over every deck that can be graded, commander key by commander key, skipping the keys `skip` names
  * (graded before a checkpoint) and calling `afterKey` with each key done and the decks it graded.
@@ -1359,7 +1724,12 @@ function forEachCase(
   world: World,
   decks: readonly EvalDeck[],
   visit: (c: DeckCase, ctx: KeyContext) => void,
-  hooks: { skip?: ReadonlySet<string>; afterKey?: (key: string, graded: number) => void; askDeclared?: boolean } = {},
+  hooks: {
+    skip?: ReadonlySet<string>;
+    afterKey?: (key: string, graded: number) => void;
+    askDeclared?: boolean;
+    optionsFor?: (deck: EvalDeck) => CaseOptions;
+  } = {},
 ): number {
   let graded = 0;
   for (const [key, group] of groupBy(decks, (d) => d.key)) {
@@ -1367,7 +1737,7 @@ function forEachCase(
     const ctx = keyContext(world, key, group[0]?.commanderIds ?? []);
     let here = 0;
     for (const deck of group) {
-      const c = deckCase(world, ctx, deck, hooks.askDeclared ?? false);
+      const c = deckCase(world, ctx, deck, hooks.askDeclared ?? false, hooks.optionsFor?.(deck));
       if (!c) continue;
       here++;
       visit(c, ctx);
@@ -2251,12 +2621,397 @@ function needsDryRun(snapshot: Snapshot, settings: Settings, config: CorpusConfi
   ].join('\n');
 }
 
+// ---------------------------------------------------------------------------------------------------------------------
+// Release slices (T119 step 1b)
+
+/**
+ * The release-slice arms, each one change from the one before, all fitted on the slice's own fit set:
+ * - v2, the bar;
+ * - base shrinkage alone: v2 with the needs columns (and the deck tag profile and tag count), rates shrunk as today;
+ * - one arm per content-prior variant, its commander rate in place of v2's (and, for the trigger families, its needs).
+ *   Every card has a rate under the prior, so these arms drop v2's "play rate unknown" flag: fitted on decks whose
+ *   hidden cards are nearly all known, it would sink every day-0 card whatever its prior says.
+ * - the bar arm without v2's age inputs (owner, 2026-12-05): the fit learns a penalty on new cards (their early rates run
+ *   high), which on day 0 lands on top of the prior's guess. This arm shows how much of the prior that penalty hides.
+ */
+const SLICE_V2 = 'v2 (the bar)';
+const SLICE_BASE = 'base shrinkage alone (v2 + needs)';
+const PLAN_FEATURES: readonly FeatureName[] = [...NEEDS_BASELINE_FEATURES, 'Δshortfall', 'Δsurplus', 'need created'];
+const TRIGGER_NEEDS: Partial<Record<FeatureName, FeatureName>> = {
+  Δshortfall: 'Δshortfall, with trigger families',
+  Δsurplus: 'Δsurplus, with trigger families',
+  'need created': 'need created, with trigger families',
+};
+const priorArm = (v: (typeof PRIOR_VARIANTS)[number]) => `+ ${v.label}`;
+const SLICE_MODELS: ModelSpec[] = [
+  { name: SLICE_V2, families: [], features: LEARNED_ADD_FEATURES_V2 },
+  { name: SLICE_BASE, families: [], features: PLAN_FEATURES },
+  ...PRIOR_VARIANTS.map((v) => ({
+    name: priorArm(v),
+    families: [],
+    features: PLAN_FEATURES.filter((f) => f !== 'play rate unknown').map((f): FeatureName => {
+      if (f === 'commander rate (logit)') return `plan rate (logit), ${v.label}`;
+      if (f === 'commander rate × decks') return `plan rate × decks, ${v.label}`;
+      return v.fit === 'withTriggers' ? (TRIGGER_NEEDS[f] ?? f) : f;
+    }),
+  })),
+];
+/** The arm the bars read: the design's model, two levels with the need term. */
+const SLICE_BAR_ARM = priorArm(PRIOR_VARIANTS[1]);
+/** v2's age inputs: the arm without them, and the weights the report shows for every arm. */
+const AGE_FEATURES: readonly FeatureName[] = ['new card', 'card age (log months)'];
+const SLICE_NO_AGE_ARM = `${SLICE_BAR_ARM}, no age inputs`;
+SLICE_MODELS.push({
+  name: SLICE_NO_AGE_ARM,
+  families: [],
+  features: (SLICE_MODELS.find((m) => m.name === SLICE_BAR_ARM)?.features ?? []).filter((f) => !AGE_FEATURES.includes(f)),
+});
+/** The needs fits a slice makes: those its prior variants read. */
+const SLICE_NEEDS_FITS: readonly NeedsFitName[] = [...new Set(PRIOR_VARIANTS.map((v) => v.fit))];
+/** The needs columns a slice writes: each of its fits' own, without the fixed-ŷ and self-feedback ablations. */
+const SLICE_NEEDS_SETS = NEEDS_FEATURE_SETS.filter((s) => Object.keys(s.options).length === 0 && SLICE_NEEDS_FITS.includes(s.fit));
+
+/** One graded slice deck: each arm's recall over its new cards and over its older hidden cards, and their coverage. */
+interface SliceDeckRecord {
+  key: string;
+  fresh: Record<string, number>;
+  older: Record<string, number>;
+  /** The shares of its new and older hidden cards among the candidates. */
+  coverage: { fresh: number; older: number };
+}
+
+/** A finished slice arm: its report section and its overview row (null when it had nothing to grade). */
+interface SliceResult {
+  id: string;
+  lines: string[];
+  overview: string | null;
+}
+
+interface SliceCheckpoint {
+  signature: string;
+  done: SliceResult[];
+}
+
+/** An arm's mean over commanders of a record field, or its paired difference from `against`, with its interval. */
+function sliceInterval(
+  records: readonly SliceDeckRecord[],
+  field: 'fresh' | 'older',
+  arm: string,
+  against: string | null,
+  e: EvalConfig,
+): Interval {
+  const perKey: number[] = [];
+  for (const [, group] of groupBy(records, (r) => r.key)) {
+    const xs = group.flatMap((r) => {
+      const x = r[field][arm];
+      if (x === undefined) return [];
+      if (against === null) return [x];
+      const y = r[field][against];
+      return y === undefined ? [] : [x - y];
+    });
+    if (xs.length > 0) perKey.push(mean(xs));
+  }
+  return bootstrapMean(perKey, e.bootstrapResamples, e.seed);
+}
+
+/** The prior's fitted values for the report. */
+function priorLine(model: PriorModel, baseThrough: string): string {
+  const { a, b, c } = model.content;
+  const f = model.facts;
+  const n = (x: number) => x.toPrecision(3);
+  return (
+    `Content prior, "${model.fit}" fit: p_content = σ(${a.toFixed(3)} + ${b.toFixed(3)}·Δshortfall_cmdr + ${c.toFixed(3)}·logit(colour baseline)), ` +
+    `on ${f.rows} commander–card rows: ${f.trainingCards} cards first printed ${f.trainedFrom} to ${baseThrough}, under ${f.keys} commanders with ${PRIOR_KEY_MIN_DECKS}+ base decks ` +
+    `(mean need over ${f.sampledKeys} of them drawn by decks). α₁ ${n(model.alpha1)}; "p_content" α ${n(model.alphaContent)}; ` +
+    `α₂ ${n(model.alpha2.need)} (need term), ${n(model.alpha2.plain)} (plain global), ${n(model.alpha2.free)} (free slope, b₂ ${model.slope2.toFixed(3)}).`
+  );
+}
+
+/** One release month's arm: its own base, fits and prior, then every slice arm graded on its sampled decks. */
+function gradeSlice(
+  run: {
+    data: Data;
+    content: SnapshotContent;
+    brackets: BracketData;
+    settings: Settings;
+    decks: readonly (EvalDeck & { player: boolean })[];
+    cards: ReadonlyMap<number, SliceCardFacts>;
+    needsWorlds: ReadonlyMap<NeedsFitName, NeedsWorld>;
+    fitDecks: number;
+    evalDecks: number;
+    nearDuplicate: number;
+    needsLambda: number;
+  },
+  month: string,
+  arm: ReleaseSliceArm,
+): SliceResult {
+  const { data, settings } = run;
+  const e = settings.eval;
+  const id = `${month} ${arm}`;
+  const label = `${month}, ${arm === 'day0' ? 'day 0' : 'lagged'}`;
+  const slice = releaseSlice(run.decks, run.cards, month, arm, { seed: e.seed });
+  const commanders = new Set(slice.graded.map((g) => g.deck.key)).size;
+  const runningSet = slice.base.filter((d) => d.month >= month && d.cardIds.some((c) => slice.newCards.has(c))).length;
+  const recount =
+    `Recount (the slice function): ${slice.newCards.size} new legal nonland cards first printed in ${month}. ` +
+    `Base: ${slice.base.length} player decks updated through ${slice.baseThrough}` +
+    (arm === 'lagged' ? `, ${runningSet} of them from ${month} on running the set. ` : '. ') +
+    `Graded: ${slice.graded.length} player decks updated from ${slice.gradedFrom} on, each running a new card under no commander first printed in ${month}, over ${commanders} commanders.`;
+  console.log(`eval:ranker: slice ${label}: ${recount}`);
+  if (slice.graded.length === 0)
+    return { id, lines: [`### ${label}`, '', recount, '', 'No graded decks: nothing to grade.', ''], overview: null };
+
+  // The fit set and the base the rates, pairs, B, σ, N and the prior come from: the slice's base, split by deck.
+  const fitShare = Math.min(1, run.fitDecks / Math.max(1, slice.base.length));
+  const inFit = (d: EvalDeck) => stableUnit(`${e.seed}:${FIT_SALT}:${d.id}`) < fitShare;
+  const fit = slice.base.filter(inFit);
+  const base = slice.base.filter((d) => !inFit(d));
+  const seconds = (from: number) => `${Math.round((performance.now() - from) / MS_PER_SECOND)} s`;
+  let step = performance.now();
+  const variants: Partial<NeedsVariants> = {};
+  for (const name of SLICE_NEEDS_FITS) {
+    const w = run.needsWorlds.get(name);
+    if (!w) throw new Error(`eval:ranker: no columns for the "${name}" fit.`);
+    variants[name] = { world: w, fit: fitNeeds(w, base, run.needsLambda) };
+  }
+  const full = variants.full;
+  if (!full) throw new Error('eval:ranker: a slice needs the settled fit.');
+  const needs: NeedsContext = { variants: { ...variants, full }, sets: SLICE_NEEDS_SETS, globalProfile: meanProfile(full.world, base) };
+  const fitsTime = seconds(step);
+  step = performance.now();
+  const world = buildWorld(data, run.content, run.brackets, base, settings, run.nearDuplicate, needs);
+  const worldTime = seconds(step);
+  step = performance.now();
+  const fallback = new Map<NeedsFitName, NeedsDeckView>();
+  for (const name of SLICE_NEEDS_FITS) {
+    const v = variants[name];
+    if (v) fallback.set(name, meanDeckView(v.world, base));
+  }
+  world.prior = { fits: SLICE_NEEDS_FITS, models: new Map(), states: new Map(), fallback };
+  for (const name of SLICE_NEEDS_FITS) world.prior.models.set(name, buildPriorModel(world, name, slice.baseThrough, id));
+  console.log(
+    `eval:ranker: slice ${label}: ${base.length} base decks, ${fit.length} in the fit set; needs fits ${fitsTime}, world ${worldTime}, prior ${seconds(step)}.`,
+  );
+  step = performance.now();
+
+  const groups: RankGroup[] = [];
+  const fitCount = forEachCase(
+    world,
+    fit,
+    (c) => {
+      const hidden = new Set(c.hidden);
+      const positives = c.candidates.flatMap((cid, row) => (hidden.has(cid) ? [row] : []));
+      if (positives.length > 0) groups.push({ features: c.features, rows: c.candidates.length, positives });
+    },
+    { optionsFor: () => ({ lean: true }) },
+  );
+  const models: FittedModel[] = SLICE_MODELS.map((m) => {
+    const columns = columnsOf(m);
+    return { ...m, columns, fit: fitConditionalLogit(groups, DIMS, LOGIT_OPTIONS, columns) };
+  });
+  groups.length = 0;
+  console.log(`eval:ranker: slice ${label}: fit set cased and ${models.length} arms fitted in ${seconds(step)}.`);
+  step = performance.now();
+
+  const share = Math.min(1, run.evalDecks / slice.graded.length);
+  const sampled = slice.graded.filter((g) => stableUnit(`${e.seed}:${SLICE_EVAL_SALT}:${g.deck.id}`) < share);
+  const byId = new Map(sampled.map((g) => [g.deck.id, g]));
+  const newCards = [...slice.newCards];
+  const popIndex = IX['commander rate (logit)'];
+  const records: SliceDeckRecord[] = [];
+  forEachCase(
+    world,
+    sampled.map((g) => g.deck),
+    (c, ctx) => {
+      const g = byId.get(c.deck.id);
+      if (!g) return;
+      const fresh = new Set(g.newCards);
+      const older = new Set(g.hidden.filter((h) => !fresh.has(h)));
+      const candidateSet = new Set(c.candidates);
+      const covered = (set: ReadonlySet<number>) => [...set].filter((h) => candidateSet.has(h)).length / Math.max(1, set.size);
+      const record: SliceDeckRecord = { key: ctx.key, fresh: {}, older: {}, coverage: { fresh: covered(fresh), older: covered(older) } };
+      for (const m of models) {
+        const scores = linearScores(c.features, c.candidates.length, DIMS, m.fit);
+        const ranked = rankBy(
+          c.candidates,
+          (row) => scores[row] ?? 0,
+          (row) => c.features[row * DIMS + popIndex] ?? 0,
+        );
+        record.fresh[m.name] = recallAt(ranked, fresh, e.recallAt);
+        record.older[m.name] = recallAt(ranked, older, e.recallAt);
+      }
+      records.push(record);
+    },
+    { optionsFor: (d) => ({ lean: true, hidden: byId.get(d.id)?.hidden ?? [], alsoCandidates: newCards }) },
+  );
+  const graded = new Set(records.map((r) => r.key)).size;
+  console.log(`eval:ranker: slice ${label}: graded ${records.length} decks in ${seconds(step)}.`);
+
+  const lines = [
+    `### ${label}`,
+    '',
+    recount,
+    '',
+    `Graded here: ${records.length} decks over ${graded} commanders (a stable draw of ${pct(share)}). Fit set: ${fitCount} base decks; ` +
+      `rates, pairs, B, σ, N and the prior from the other ${base.length}. Coverage: ${pct(mean(records.map((r) => r.coverage.fresh)))} of new hidden cards ` +
+      `and ${pct(mean(records.map((r) => r.coverage.older)))} of older ones are candidates.`,
+    '',
+    ...SLICE_NEEDS_FITS.flatMap((name) => {
+      const model = world.prior?.models.get(name);
+      return model ? [priorLine(model, slice.baseThrough), ''] : [];
+    }),
+    `Fitted weights on the age inputs (per standard deviation over the fit set): ` +
+      models
+        .filter((m) => m.columns.some((c) => AGE_FEATURES.includes(FEATURES[c]?.name as FeatureName)))
+        .map((m) => {
+          const weightOf = (name: FeatureName) => (m.fit.weights[m.columns.indexOf(IX[name])] ?? 0).toFixed(3);
+          return `${m.name}: new card ${weightOf('new card')}, card age ${weightOf('card age (log months)')}`;
+        })
+        .join('; ') +
+      '.',
+    '',
+    `| Arm | New-card recall@${e.recallAt} | vs v2, points | Older-card recall@${e.recallAt} | vs v2, points |`,
+    '|---|---|---|---|---|',
+    ...models.map((m) => {
+      const isBar = m.name === SLICE_V2;
+      return (
+        `| ${m.name} | ${interval(sliceInterval(records, 'fresh', m.name, null, e))} | ${isBar ? '' : signed(sliceInterval(records, 'fresh', m.name, SLICE_V2, e))} ` +
+        `| ${interval(sliceInterval(records, 'older', m.name, null, e))} | ${isBar ? '' : signed(sliceInterval(records, 'older', m.name, SLICE_V2, e))} |`
+      );
+    }),
+    '',
+  ];
+  const lift = sliceInterval(records, 'fresh', SLICE_BAR_ARM, SLICE_V2, e);
+  const olderLift = sliceInterval(records, 'older', SLICE_BAR_ARM, SLICE_V2, e);
+  const overview =
+    `| ${label} | ${slice.newCards.size} | ${slice.graded.length} / ${commanders} | ${records.length} | ` +
+    `${pct(sliceInterval(records, 'fresh', SLICE_V2, null, e).mean)} | ${pct(sliceInterval(records, 'fresh', SLICE_BAR_ARM, null, e).mean)} | ` +
+    `${signed(lift)} | ${signed(olderLift)} | ${lift.low > 0 ? 'yes' : 'no'} |`;
+  return { id, lines, overview };
+}
+
+/**
+ * `--release-slices`: the cold-start yardstick. Each release month's day-0 and lagged arms, one at a time, each from its
+ * own base (`releaseSlice`), graded on its new cards and 10 older ones. A finished slice arm is checkpointed, so a stopped
+ * run resumes at the next. Writes a report; exports nothing.
+ */
+function runReleaseSlices(
+  snapshot: Snapshot,
+  settings: Settings,
+  opts: { months: readonly string[]; fitDecks: number; evalDecks: number; nearDuplicate: number; needsLambda: number },
+): void {
+  const started = Date.now();
+  const clock = startClock();
+  const { data, brackets } = snapshot;
+  const e = settings.eval;
+  for (const m of opts.months) if (!/^\d{4}-\d{2}$/.test(m)) throw new Error(`--release-slices takes YYYY-MM months; got ${m}.`);
+  // EDHREC's pages (off in every arm) and the mana fields (the repair check's) are never read. The deck list is, by every
+  // slice, so it stays: one slice's base and fits are in memory at a time.
+  data.pages = new Map();
+  data.mana = new Map();
+  const decks = countedDecks(data.decks, settings.config).map((d) => ({ ...d, player: isPlayerDeck(d) }));
+  const cards = new Map<number, SliceCardFacts>(
+    [...data.cards].map(([id, card]) => [
+      id,
+      { releaseMonth: data.facts.get(id)?.releaseMonth ?? null, legal: card.legal, nonland: data.nonland.has(id) },
+    ]),
+  );
+  const needsWorlds = new Map<NeedsFitName, NeedsWorld>(
+    SLICE_NEEDS_FITS.map((name) => [
+      name,
+      {
+        data,
+        content: snapshot.content,
+        brackets,
+        columns: needsColumns(snapshot.content, data, NEEDS_FITS[name]),
+        hiddenCards: e.hiddenCards,
+        seed: e.seed,
+      },
+    ]),
+  );
+  const tags = createHash('sha1')
+    .update((needsWorlds.get('full')?.columns.tags ?? []).map((t) => snapshot.content.tagIds[t]).join(','))
+    .digest('hex');
+  const signature = JSON.stringify({
+    mode: 'release-slices',
+    takenAt: snapshot.takenAt,
+    ...opts,
+    seed: e.seed,
+    countsTopdeck: settings.config.countTopdeckDecks,
+    features: FEATURES,
+    models: SLICE_MODELS,
+    needs: { fits: SLICE_NEEDS_FITS.map((f) => NEEDS_FITS[f]), tags, minTagCards: MIN_TAG_CARDS, sigmaShare: SIGMA_SHARE },
+    prior: { trainMonths: CONTENT_PRIOR_TRAIN_MONTHS, keyMinDecks: PRIOR_KEY_MIN_DECKS, meanKeys: MEAN_SHORTFALL_KEYS },
+  });
+  const checkpointFile = path.join(
+    DATA_DIR,
+    'eval-cache',
+    `ranker-slices-${createHash('sha1').update(signature).digest('hex').slice(0, 12)}.ckpt`,
+  );
+  let done: SliceResult[] = [];
+  if (existsSync(checkpointFile)) {
+    const saved = v8.deserialize(readFileSync(checkpointFile)) as SliceCheckpoint;
+    if (saved.signature === signature) {
+      done = saved.done;
+      console.log(`eval:ranker: resuming from ${checkpointFile}: ${done.map((r) => r.id).join(', ')} done.`);
+    }
+  }
+  mkdirSync(path.dirname(checkpointFile), { recursive: true });
+  const run = { data, content: doesContent(snapshot.content), brackets, settings, decks, cards, needsWorlds, ...opts };
+  for (const month of opts.months)
+    for (const arm of RELEASE_SLICE_ARMS) {
+      const id = `${month} ${arm}`;
+      if (done.some((r) => r.id === id)) continue;
+      done.push(clock.time(id, () => gradeSlice(run, month, arm)));
+      writeFileSync(`${checkpointFile}.tmp`, v8.serialize({ signature, done } satisfies SliceCheckpoint));
+      renameSync(`${checkpointFile}.tmp`, checkpointFile);
+    }
+
+  const lines = [
+    '# Release slices (T119 step 1b)',
+    '',
+    `Run ${new Date().toISOString()} on the ${snapshot.remote ? 'hosted' : 'local'} snapshot of ${snapshot.takenAt}. Each slice arm is graded from its own base: ` +
+      `player decks updated before the release month (day 0) or through the month after it (lagged), each stripped of cards first printed after its last month. ` +
+      `Up to ${opts.fitDecks} of them fit the logit weights; every rate, pair, B, σ, N, p_content, α and slope comes from the rest. ` +
+      `Graded: up to ${opts.evalDecks} player decks per slice arm, each hiding its new cards and ${RELEASE_SLICE_OLDER_HIDDEN} older nonland cards (a seeded draw); ` +
+      `recall@${e.recallAt} over each set apart. Candidates are the learned arms' usual set plus every new card the deck's colours allow. ` +
+      `Every interval is over commanders (each commander's decks averaged first), 95%, ${e.bootstrapResamples} resamples; "vs v2" is paired. EDHREC off.`,
+    '',
+    "- The day-0 arm reads today's Tagger tags, which may be fuller than on release day (recent sets carry 7.0–8.0 direct tags per card against 7–8.4 for older ones, so tagging seems to catch up within weeks).",
+    "- Adds only: cut quality isn't graded here. `eval:holdout`'s planted-cut precision stays the only cut check, with its caveat, so a pass on adds isn't a pass on cuts.",
+    '- "Two levels, with trigger families" turns the commander trigger families on: Task 4 settled them out of the needs model.',
+    '',
+    `**Bar (set before any result):** the content prior ("${SLICE_BAR_ARM}") beats v2's new-card recall with its interval clear of zero on at least 3 of the 4 day-0 ` +
+      "slices and 2 of the 3 lagged ones (October has no lagged arm), and older-card recall doesn't fall.",
+    '',
+    '## Overview',
+    '',
+    `| Slice | New cards | Graded decks / commanders | Graded here | v2 new-card recall | Prior new-card recall | Prior vs v2, new cards | Prior vs v2, older cards | New-card interval clear of zero |`,
+    '|---|---|---|---|---|---|---|---|---|',
+    ...done.flatMap((r) => (r.overview ? [r.overview] : [])),
+    '',
+    '## Slices',
+    '',
+    ...done.flatMap((r) => r.lines),
+    `Time: ${timings(clock.ms)}.`,
+    '',
+  ];
+  const report = lines.join('\n');
+  const dir = path.join(DATA_DIR, 'reports');
+  mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, `ranker-slices-${new Date().toISOString().replace(/[:.]/g, '-')}.md`);
+  writeFileSync(file, report);
+  rmSync(checkpointFile, { force: true });
+  console.log(report);
+  console.log(`eval:ranker: release-slice report in ${file} (${Math.round((Date.now() - started) / MS_PER_SECOND)} s).`);
+}
+
 export async function evalRanker({
   snapshotOut,
   snapshotIn,
   heldAfter = DEFAULT_HELD_AFTER,
   fitDecks = DEFAULT_FIT_DECKS,
-  evalDecks = DEFAULT_EVAL_DECKS,
+  evalDecks: evalDecksAsked,
   topdeckEvalDecks = DEFAULT_TOPDECK_EVAL_DECKS,
   dumpDir,
   nearDuplicate = DEFAULT_NEAR_DUPLICATE_JACCARD,
@@ -2266,7 +3021,10 @@ export async function evalRanker({
   needsDryRun: dryRun = false,
   needsLambda = NEEDS_LAMBDA_PER_ROW,
   reviewDecks = 0,
+  releaseSlices,
 }: {
+  /** Grade these release months' slices instead of the hold-out (T119 step 1b); empty for the default months. */
+  releaseSlices?: readonly string[];
   /** Decks drawn for the blind side-by-side review (T119, Task 5); 0 writes none. */
   reviewDecks?: number;
   /** The needs model's ridge per row of X (T119; Task 4 settles it from `NEEDS_LAMBDA_PER_ROW_GRID`). */
@@ -2329,6 +3087,17 @@ export async function evalRanker({
     console.log(`eval:ranker: dry run report in ${file} (${Math.round((Date.now() - started) / MS_PER_SECOND)} s).`);
     return;
   }
+  if (releaseSlices) {
+    runReleaseSlices(snapshot, settings, {
+      months: releaseSlices.length > 0 ? releaseSlices : DEFAULT_RELEASE_SLICE_MONTHS,
+      fitDecks,
+      evalDecks: evalDecksAsked ?? DEFAULT_SLICE_EVAL_DECKS,
+      nearDuplicate,
+      needsLambda,
+    });
+    return;
+  }
+  const evalDecks = evalDecksAsked ?? DEFAULT_EVAL_DECKS;
 
   const { fit, base, graded, heldOutCount, deckCount, baseBySource, topdeckBase, topdeckGraded, topdeckHeldOutCount } = splitDecks(
     data,
@@ -2424,7 +3193,7 @@ export async function evalRanker({
   const variants = Object.fromEntries(
     (Object.keys(NEEDS_FITS) as NeedsFitName[]).map((name) => [name, { world: needsWorlds[name], fit: needsFits[name] }]),
   ) as NeedsVariants;
-  const needs: NeedsContext = { variants, globalProfile: meanProfile(needsWorlds.full, base) };
+  const needs: NeedsContext = { variants, sets: NEEDS_FEATURE_SETS, globalProfile: meanProfile(needsWorlds.full, base) };
   // Tag coherence (T119): how well each B predicts held-out player and TopDeck decks' own tag counts, by band.
   const residuals = clock.time('residuals', () =>
     [
@@ -2461,7 +3230,7 @@ export async function evalRanker({
         const group = { features: c.features, rows: c.candidates.length, positives };
         if (positives.length > 0) fitGroups.push(group);
         const depth = depthOf(e.seed, FIT_DEPTH_SALT, c.deck.id, NEEDS_HIDING_MIX);
-        const cut = depth === undefined ? null : deckCase(world, ctx, c.deck, false, depth);
+        const cut = depth === undefined ? null : deckCase(world, ctx, c.deck, false, { completeness: depth });
         if (depth === undefined) {
           if (positives.length > 0) mixedGroups.push(group);
         } else if (cut) {
@@ -2557,7 +3326,7 @@ export async function evalRanker({
           (rankings.get(MODELS[0]!.name) ?? []).filter((id) => todays.has(id)),
         );
         FEATURES.forEach((f, i) => {
-          if (CONSTANT_IN_DECK.has(f.name) || (NEEDS_FAMILIES.has(f.family) && !ALONE_NEEDS.has(f.name))) return;
+          if (CONSTANT_IN_DECK.has(f.name) || f.family === 'prior' || (NEEDS_FAMILIES.has(f.family) && !ALONE_NEEDS.has(f.name))) return;
           const sign = LOWER_IS_BETTER.has(f.name) ? -1 : 1;
           rankings.set(
             `alone: ${f.name}`,
@@ -2612,7 +3381,7 @@ export async function evalRanker({
         }
         const partialArms = models.filter((m) => PARTIAL_ARMS.has(m.name));
         for (const completeness of PARTIAL_COMPLETENESS) {
-          const p = deckCase(world, ctx, c.deck, bracketTest, completeness);
+          const p = deckCase(world, ctx, c.deck, bracketTest, { completeness });
           if (!p) continue;
           for (const m of partialArms) {
             const scores = linearScores(p.features, p.candidates.length, DIMS, m.fit);
@@ -2777,7 +3546,7 @@ export async function evalRanker({
     s.arm === TODAY ? 0 : s.arm === TODAY_ALL ? 1 : s.arm.startsWith('learned') ? 2 : s.arm.startsWith('needs:') ? 3 : 4;
   const sorted = [...summaries].sort((a, b) => order(a) - order(b) || (order(a) === 4 ? b.recall.mean - a.recall.mean : 0));
   for (const s of sorted) lines.push(row(s));
-  lines.push(...needsReport(needsRecords, needsFits, needs.variants, needsLambda, final, e));
+  lines.push(...needsReport(needsRecords, needsFits, variants, needsLambda, final, e));
   const diffs = needsRecords.flatMap((r) => (r.topDiff === undefined ? [] : [r.topDiff]));
   lines.push(
     '',

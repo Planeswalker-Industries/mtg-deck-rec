@@ -54,6 +54,7 @@ Commands:
                             Exits 1 when the gate fails. Report in MTG_DATA_DIR/reports; reads only
   eval:ranker --snapshot file | --from file [--held-after YYYY-MM] [--fit-decks N] [--eval-decks N] [--topdeck-eval-decks N] [--guard J]
               [--dump dir] [--final] [--bracket-test] [--count-topdeck] [--needs-dry-run] [--needs-lambda L] [--review N]
+              [--release-slices [YYYY-MM,...]]
                             The learned-ranker experiment: --snapshot reads the database once into a file; --from
                             grades every signal alone and conditional logits fitted on older decks against today's
                             ranking, on decks updated after --held-after (half of them; --final grades the other
@@ -67,8 +68,12 @@ Commands:
                             draws N graded decks across the bands for a blind side-by-side review of the baseline's
                             and "+ needs"' top lists, in MTG_DATA_DIR/reviews (the key in its own file).
                             --needs-dry-run times the needs model instead: its fit over every player deck, the move
-                            features on 500 graded decks, and the stored size and production RAM it projects. The snapshot must be under MTG_DATA_DIR. Report in
-                            MTG_DATA_DIR/reports
+                            features on 500 graded decks, and the stored size and production RAM it projects.
+                            --release-slices grades T119's release slices instead (default 2026-04,2026-06,
+                            2026-08,2026-10): per month a day-0 and a lagged arm, each with its own base, fit
+                            set, needs fits and content prior, v2 against the prior's ablation ladder on each
+                            deck's new cards and 10 older ones (--eval-decks per arm, default 3000); resumes per
+                            slice. The snapshot must be under MTG_DATA_DIR. Report in MTG_DATA_DIR/reports
   eval:review-page --from file
                             The blind review's page: one HTML file beside the review's JSON, with every card's image
                             (URLs from the database's catalog, hotlinked from Scryfall's image CDN)
@@ -166,7 +171,13 @@ async function main(): Promise<void> {
       const nearDuplicate = number('--guard');
       const needsLambda = number('--needs-lambda');
       const reviewDecks = number('--review');
+      // `--release-slices` alone takes the default months; a value after it that isn't a flag names them.
+      const slicesAt = args.indexOf('--release-slices');
+      const slicesValue = slicesAt === -1 ? undefined : args[slicesAt + 1];
+      const releaseSlices =
+        slicesAt === -1 ? undefined : slicesValue && !slicesValue.startsWith('--') ? slicesValue.split(',').map((m) => m.trim()) : [];
       await evalRanker({
+        ...(releaseSlices ? { releaseSlices } : {}),
         ...(reviewDecks ? { reviewDecks } : {}),
         ...(nearDuplicate ? { nearDuplicate } : {}),
         ...(needsLambda ? { needsLambda } : {}),
