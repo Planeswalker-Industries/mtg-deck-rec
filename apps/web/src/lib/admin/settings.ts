@@ -115,8 +115,9 @@ export const ADMIN_SETTING_HINTS: Partial<Record<AdminSettingKey, Record<string,
   },
   admin_alerts: {
     enabled: "Send alert emails and the digest at all.",
-    lookbackHours: "How far back the alerts look for something new.",
-    stuckAfterMinutes: "A sync run that has run this long without finishing counts as stuck.",
+    lookbackHours:
+      "How far back the alerts look for something new. Keep it above 24: a worker that is down is only noticed by the daily check.",
+    stuckAfterMinutes: "A running sync run counts as stuck after this many minutes without a heartbeat, however long it has run.",
     workerSilentMinutes: "The worker counts as silent after this long without a heartbeat.",
   },
 };

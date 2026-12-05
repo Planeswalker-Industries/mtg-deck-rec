@@ -2328,6 +2328,10 @@ export type Database = {
         Args: never
         Returns: string[]
       }
+      admin_alerts_release: {
+        Args: { p_kinds: string[]; p_refs: string[] }
+        Returns: number
+      }
       admin_crawl_overview: {
         Args: never
         Returns: {

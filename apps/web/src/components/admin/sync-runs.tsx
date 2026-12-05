@@ -131,6 +131,13 @@ const syncRunFilters = [
 /** A run that still says running but has stopped heartbeating: its worker died without closing it. */
 const isStuck = (run: AdminSyncRun) => run.status === "running" && Date.now() - Date.parse(run.heartbeatAt) > STUCK_AFTER_MS;
 
+/**
+ * A run that was really in flight when it was read (`readAt`, the query's dataUpdatedAt): running, and still
+ * heartbeating then. What the screens poll for.
+ */
+export const isLive = (run: AdminSyncRun, readAt: number) =>
+  run.status === "running" && readAt - Date.parse(run.heartbeatAt) <= STUCK_AFTER_MS;
+
 function RunStatusPill({ run }: { run: AdminSyncRun }) {
   if (isStuck(run)) {
     return (
@@ -195,8 +202,10 @@ export function LatestRuns({ refetchInterval }: { refetchInterval?: number | fal
   const latest = useQuery({
     queryKey: LATEST_RUNS_QUERY,
     queryFn: () => dataProvider.getLatestSyncRuns(),
-    // Told by the home, which watches more than runs; on its own, it polls while one of them is running.
-    refetchInterval: refetchInterval ?? ((query) => (query.state.data?.some((run) => run.status === "running") ? RUNNING_POLL_MS : false)),
+    // Told by the home, which watches more than runs; on its own, it polls while one of them is running (a stuck run
+    // will never finish, so it doesn't count).
+    refetchInterval:
+      refetchInterval ?? ((query) => (query.state.data?.some((run) => isLive(run, query.state.dataUpdatedAt)) ? RUNNING_POLL_MS : false)),
   });
   if (latest.isError) return <ErrorText>{latest.error.message}</ErrorText>;
   if (!latest.data) return <Skeleton className="h-24 w-full" />;

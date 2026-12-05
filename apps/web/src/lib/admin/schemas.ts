@@ -413,7 +413,7 @@ export const revalidateAdminPathInputSchema: InputSchema<RevalidateAdminPathInpu
       z
         .string()
         .max(MAX_REVALIDATE_PATH_CHARS, "That path is too long.")
-        .regex(/^\/(?!\/)[^\s]*$/, "A path starts with a single / and has no spaces, like /commanders/atraxa."),
+        .regex(/^\/(?!\/)[^\s]*$/, "A path starts with a single / and has no spaces, like /commander/atraxa-praetors-voice."),
     ),
 });
 
