@@ -77,7 +77,7 @@ async function SavedDecks() {
         {/* An empty stack, the card back where a commander would lean: what a saved deck will look like here. */}
         <DeckStack cardSrc={CARD_BACK_SRC} className="w-40 shrink-0 opacity-70 grayscale" />
         <div>
-          <h2 className="font-heading text-xl leading-tight font-semibold">No decks saved yet.</h2>
+          <h2 className="font-heading text-xl leading-tight font-semibold tracking-tight">No decks saved yet.</h2>
           <p className="mt-2 max-w-prose text-muted-foreground">
             Paste a decklist to see what to add, cut and swap, or build one from a commander. Save it and it shows up here.
           </p>

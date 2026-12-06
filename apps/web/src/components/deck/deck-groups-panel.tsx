@@ -76,7 +76,7 @@ export function DeckGroupsPanel({
       {groups.map((group) => (
         <section key={group.key} aria-labelledby={groupId(group)} className="flex flex-col gap-2">
           {/* scroll-mt clears the sticky deck bar when the sidebar's section nav jumps here. */}
-          <h3 id={groupId(group)} className="scroll-mt-24 font-heading text-xl leading-none font-semibold">
+          <h3 id={groupId(group)} className="scroll-mt-24 font-heading text-xl leading-none font-semibold tracking-tight">
             {groupHeading(group.label)}{" "}
             <span className="text-sm font-normal text-muted-foreground font-mono">{group.count}</span>
           </h3>

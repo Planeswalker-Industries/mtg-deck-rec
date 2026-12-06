@@ -374,7 +374,7 @@ export function DeckAssemble({
       <Dialog open={dialogOpen} onOpenChange={(open) => mark.kind !== "saving" && setDialogOpen(open)}>
         <DialogContent showCloseButton={false}>
           <DialogHeader>
-            <DialogTitle className="font-heading text-xl font-semibold">Nice Deck!</DialogTitle>
+            <DialogTitle className="font-heading text-xl font-semibold tracking-tight">Nice Deck!</DialogTitle>
             <DialogDescription>
               {mark.kind === "done"
                 ? `${name} is marked built.`

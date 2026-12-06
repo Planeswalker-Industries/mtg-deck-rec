@@ -230,7 +230,7 @@ export function SavedDeckEditor({
           </form>
         </>
       ) : (
-        <div className="group/name relative w-fit max-w-full font-heading text-2xl leading-tight sm:text-3xl">
+        <div className="group/name relative w-fit max-w-full font-heading tracking-tight text-2xl leading-tight sm:text-3xl">
           <h1 id="deck-name" className="font-semibold tracking-tight">
             {name}
           </h1>

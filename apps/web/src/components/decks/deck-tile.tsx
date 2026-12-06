@@ -103,6 +103,12 @@ const STACK_SHADOW_LIFTED = "drop-shadow-[0_5px_5px_rgb(19_17_17/0.35),0_24px_22
 const OFF_COUNT_DIM = "brightness-40";
 /** The commander leaning on the stack casts its own shadow back onto it, to the left and down. */
 const LEAN_SHADOW = "shadow-[-6px_6px_12px_rgb(19_17_17/0.45)]";
+/**
+ * The round chips on the stack photo (the Private lock, the actions button) and the count alert share one shape: a
+ * brass rim and no drop shadow, since only cards in hand cast one. The lock and the actions sit on onyx, like the
+ * other controls over pictures; the alert keeps its paper ground, as a red or amber chip over art does.
+ */
+const TILE_CHIP = "flex items-center justify-center rounded-full border border-brass";
 
 type MenuItem = { key: string; label: string; aria: string; icon: LucideIcon; destructive?: boolean } & (
   { href: Route } | { onClick: () => void }
@@ -238,11 +244,8 @@ export function DeckTile({
             <CountAlert count={deck.cardCount} expanded={active} />
             {!deck.isPublic && (
               // The photo's top left corner is empty table, so the badge covers no card.
-              <span
-                title="Private"
-                className="absolute top-0 left-0 flex size-8 items-center justify-center rounded-full bg-(--wood-bar) text-(--wood-ink) shadow-md"
-              >
-                <Lock aria-hidden className="size-4" />
+              <span title="Private" className={cn(TILE_CHIP, "absolute top-0 left-0 size-9 bg-(--wood-bar) text-(--wood-ink)")}>
+                <Lock aria-hidden className="size-4.5" />
               </span>
             )}
           </span>
@@ -250,7 +253,7 @@ export function DeckTile({
             {describe(deck)}
           </span>
           <span className="mt-2 flex flex-col items-center gap-1.5 text-center">
-            <span className="line-clamp-2 font-heading text-xl leading-tight font-semibold break-words text-primary group-hover:underline">
+            <span className="line-clamp-2 font-heading text-xl leading-tight font-semibold tracking-tight break-words text-primary group-hover:underline">
               {deck.name}
             </span>
             <ColorIdentity identity={identityOf(deck)} size="lg" />
@@ -275,9 +278,11 @@ export function DeckTile({
               else onActivate();
             }}
             className={cn(
-              "pointer-events-auto absolute -top-1 -right-1 flex size-11 [@media(hover:hover)]:hidden items-center justify-center rounded-full bg-popover text-primary shadow-md ring-1 ring-foreground/10 transition-colors hover:bg-primary/10 sm:size-9",
+              TILE_CHIP,
+              "pointer-events-auto absolute -top-1 -right-1 size-11 [@media(hover:hover)]:hidden bg-(--wood-bar) text-(--wood-link) transition-colors hover:bg-(--wood-recessed) hover:text-(--wood-accent-ink) sm:size-9",
               MENU_ITEM_FOCUS,
-              active && "ring-2 ring-primary",
+              // Selected: the thick edge, in the colour that is pressable on onyx.
+              active && "border-2 border-(--wood-link)",
             )}
           >
             <Ellipsis aria-hidden className="size-5" />
@@ -294,7 +299,7 @@ export function DeckTile({
             aria-label={`Actions for ${deck.name}`}
             className="fixed inset-x-0 bottom-0 z-50 rounded-t-xl bg-popover px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] text-popover-foreground shadow-lift ring-1 ring-foreground/10 duration-200 animate-in fade-in-0 slide-in-from-bottom-8 motion-reduce:animate-none sm:hidden"
           >
-            <p className="truncate border-b border-seam pb-2 font-heading text-xl font-semibold">{deck.name}</p>
+            <p className="truncate border-b border-seam pb-2 font-heading text-xl font-semibold tracking-tight">{deck.name}</p>
             <div className="flex flex-col pt-1">
               {items.map((item) => (
                 <MenuEntry key={item.key} item={item} className="min-h-12 gap-3 px-2 text-base" />

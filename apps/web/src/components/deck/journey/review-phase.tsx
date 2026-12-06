@@ -345,7 +345,7 @@ export function ReviewPhase({
             the <h2>, so the heading (and the section it names) keeps its plain name.
           */}
           <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1 leading-none">
-            <h2 id="review-ready" className="font-heading text-xl font-semibold sm:text-2xl">
+            <h2 id="review-ready" className="font-heading text-xl font-semibold tracking-tight sm:text-2xl">
               {overBy > 0 ? "Almost ready" : "Deck Complete!"}
             </h2>
             <span className="text-base font-normal">
@@ -421,7 +421,7 @@ export function ReviewPhase({
       </section>
       <section aria-labelledby="review-deck-stats" className={cn(SECTION_SHEET, "flex flex-col gap-4 xl:col-start-1")}>
         <h3 id="review-deck-stats" className="flex items-center justify-between gap-3">
-          <span className="font-heading text-xl leading-none font-semibold">Deck stats</span>
+          <span className="font-heading text-xl leading-none font-semibold tracking-tight">Deck stats</span>
           {report && (
             // The tour's first step speaks to the score's level: `finish.score.ok`, `.mild` or `.urgent`.
             <span data-tour={`${TOUR}.score.${report.level}`} className="inline-flex">
@@ -523,7 +523,7 @@ export function ReviewPhase({
 
       {changes.length > 0 && (
         <section aria-labelledby="review-changes" className={cn(SECTION_SHEET, "flex flex-col gap-3 xl:col-start-1")}>
-          <h3 id="review-changes" data-tour={`${TOUR}.changes`} className="w-fit font-heading text-xl leading-none font-semibold">
+          <h3 id="review-changes" data-tour={`${TOUR}.changes`} className="w-fit font-heading text-xl leading-none font-semibold tracking-tight">
             Changes <span className="font-mono text-base font-normal text-muted-foreground">{changes.length}</span>
           </h3>
           {/*
@@ -556,7 +556,7 @@ export function ReviewPhase({
       )}
 
       <section aria-labelledby="review-decklist" className={cn(SECTION_SHEET, "flex flex-col gap-3 xl:col-start-1")}>
-        <h3 id="review-decklist" className="w-fit font-heading text-xl leading-none font-semibold">
+        <h3 id="review-decklist" className="w-fit font-heading text-xl leading-none font-semibold tracking-tight">
           Decklist <span className="font-mono text-base font-normal text-muted-foreground">{after.cards}</span>
         </h3>
         {/* Columns like a decklist site: each type stays whole, and the plates flow into as many columns as fit. */}

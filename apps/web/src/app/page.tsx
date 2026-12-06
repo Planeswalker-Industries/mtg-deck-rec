@@ -15,16 +15,34 @@ import { BUILD_DECK_HREF, HOME_SHOWCASE_SIZE } from "@/lib/constants";
  * The homepage (2026-11-20): sheets of cream paper on a walnut table, in dark ink, espresso and muted brass.
  */
 
-/** The two ways in. The commander path is the wax seal; the decklist path its brass-edged partner. */
-const STARTS: { label: string; sub: string; href: Route; icon: typeof Compass; seal: boolean }[] = [
-  { label: "Choose a Commander", sub: "Build a deck around one", href: BUILD_DECK_HREF as Route, icon: Compass, seal: true },
-  { label: "Improve a Decklist", sub: "Paste one and tune it", href: "/deck", icon: ScrollText, seal: false },
+/**
+ * The two ways in. The commander path is the wax seal; the decklist path its brass-edged partner. `short` is the label
+ * in the hero's narrow two-up row (`lg` to `xl`), where the icon and the line under it give way so the label fits on
+ * one line.
+ */
+const STARTS: { label: string; short: string; sub: string; href: Route; icon: typeof Compass; seal: boolean }[] = [
+  {
+    label: "Choose a Commander",
+    short: "Choose Commander",
+    sub: "Build a deck around one",
+    href: BUILD_DECK_HREF as Route,
+    icon: Compass,
+    seal: true,
+  },
+  { label: "Improve a Decklist", short: "Paste Decklist", sub: "Paste one and tune it", href: "/deck", icon: ScrollText, seal: false },
 ];
 
-/** The two ways in, as a pair of buttons: in the hero and again under the closing line. */
-function StartButtons({ className }: { className?: string }) {
+/** Shown everywhere but the hero's narrow two-up row. */
+const FULL_ONLY = "lg:max-xl:hidden";
+
+/**
+ * The two ways in, as a pair of buttons: in the hero and again under the closing line. In the hero (`compact`) they sit
+ * in the text column beside the card pile: one under the other from `md`, too narrow there for two whole buttons; two
+ * up from `lg` with the short labels alone; whole again from `xl`.
+ */
+function StartButtons({ compact = false, className }: { compact?: boolean; className?: string }) {
   return (
-    <ul className={cn("grid gap-3 sm:grid-cols-2", className)}>
+    <ul className={cn("grid gap-3 sm:grid-cols-2", compact && "md:grid-cols-1 lg:grid-cols-2", className)}>
       {STARTS.map((start) => (
         <li key={start.label}>
           <Link
@@ -34,10 +52,15 @@ function StartButtons({ className }: { className?: string }) {
               start.seal ? "seal" : "seal-outline",
             )}
           >
-            <start.icon aria-hidden className="size-6 shrink-0" strokeWidth={1.5} />
+            <start.icon aria-hidden className={cn("size-6 shrink-0", compact && FULL_ONLY)} strokeWidth={1.5} />
             <span className="flex min-w-0 flex-1 flex-col leading-tight">
-              <span className="font-heading text-lg font-semibold">{start.label}</span>
-              <span className={cn("text-xs", start.seal ? "text-(--paper-recessed)" : "text-[var(--ink-soft)]")}>{start.sub}</span>
+              <span className={cn("font-heading text-lg font-semibold", compact && FULL_ONLY)}>{start.label}</span>
+              {compact && (
+                <span className="hidden font-heading text-lg font-semibold whitespace-nowrap lg:max-xl:inline">{start.short}</span>
+              )}
+              <span className={cn("text-xs", start.seal ? "text-(--paper-recessed)" : "text-[var(--ink-soft)]", compact && FULL_ONLY)}>
+                {start.sub}
+              </span>
             </span>
             <ArrowRight aria-hidden className="size-4 shrink-0 transition-transform group-hover:translate-x-0.5" />
           </Link>
@@ -78,7 +101,7 @@ function Hero() {
             Build around a commander, improve an existing list, and find swaps from cards already owned.
           </p>
 
-          <StartButtons className="mt-6" />
+          <StartButtons compact className="mt-6" />
         </div>
       </div>
     </SheetSection>
@@ -91,7 +114,7 @@ async function CommandersAndDecksSection() {
   return <CommandersAndDecks popular={popular} latest={latest} />;
 }
 
-/** Commanders & Decks while it loads: the same three columns, the Highlight's plate and the rows. */
+/** Commanders & Decks while it loads: the same columns, the Highlight's plate and the rows. */
 function CommandersAndDecksSkeleton() {
   const column = (
     <div className="flex flex-col gap-3">
@@ -102,14 +125,15 @@ function CommandersAndDecksSkeleton() {
     </div>
   );
   return (
-    <div aria-busy="true" className="grid gap-8 lg:grid-cols-[4fr_3fr_3fr] lg:gap-6">
+    <div aria-busy="true" className="grid gap-8 lg:grid-cols-2 lg:gap-6 xl:grid-cols-3 2xl:grid-cols-[4fr_3fr_3fr]">
       <div className="flex flex-col gap-3">
         <Skeleton className="h-8 w-1/2" />
         <Skeleton className="aspect-[16/9]" />
         <Skeleton className="h-11" />
       </div>
       {column}
-      {column}
+      {/* Below `xl` the lists share one tabbed column. */}
+      <div className="max-xl:hidden">{column}</div>
     </div>
   );
 }
@@ -118,7 +142,7 @@ function CommandersAndDecksSkeleton() {
 function Closing() {
   return (
     <SheetSection className="mx-auto w-full max-w-2xl px-6 py-8 text-center">
-      <h2 className="font-heading text-xl font-semibold sm:text-2xl">You already bought the cards.</h2>
+      <h2 className="font-heading text-xl font-semibold tracking-tight sm:text-2xl">You already bought the cards.</h2>
       <p className="mt-1 font-drama text-xl text-[var(--ink-soft)] italic">Let&apos;s build something awesome.</p>
       <StartButtons className="mt-6 text-left" />
     </SheetSection>

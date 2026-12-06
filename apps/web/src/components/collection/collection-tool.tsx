@@ -559,11 +559,11 @@ function CollectionSummary({
       <dl className="grid grid-cols-2 gap-3">
         <div>
           <dt className="text-sm text-muted-foreground">Different cards</dt>
-          <dd className="font-heading text-2xl font-mono">{count(totals.uniqueCards)}</dd>
+          <dd className="text-2xl font-mono">{count(totals.uniqueCards)}</dd>
         </div>
         <div>
           <dt className="text-sm text-muted-foreground">Copies</dt>
-          <dd className="font-heading text-2xl font-mono">{count(totals.totalQuantity)}</dd>
+          <dd className="text-2xl font-mono">{count(totals.totalQuantity)}</dd>
         </div>
       </dl>
       <p className="text-sm text-muted-foreground">{note}</p>

@@ -9,12 +9,12 @@ import { cn } from "cn";
 const EXPAND_S = 0.2;
 
 /**
- * Edge and ink per tone. The ink sits on an inner span: `.paper` sets `color` outside Tailwind's layers, so on the
- * chip itself it would win over a text utility.
+ * Ink per tone; the rim is brass for every tone, like the other chips on a deck tile. The ink sits on an inner span:
+ * `.paper` sets `color` outside Tailwind's layers, so on the chip itself it would win over a text utility.
  */
 const TONES = {
-  destructive: { edge: "border-destructive/40", ink: "text-destructive" },
-  warning: { edge: "border-warning/40", ink: "text-warning" },
+  destructive: { ink: "text-destructive" },
+  warning: { ink: "text-warning" },
 } as const;
 
 export type ExpandIconTone = keyof typeof TONES;
@@ -47,8 +47,8 @@ export function ExpandIcon({
       onHoverStart={() => setHovered(true)}
       onHoverEnd={() => setHovered(false)}
       className={cn(
-        "paper inline-flex h-9 items-center overflow-hidden rounded-full border bg-background px-2 text-sm font-semibold whitespace-nowrap shadow-md",
-        TONES[tone].edge,
+        // No drop shadow: only cards in hand cast one.
+        "paper inline-flex h-9 items-center overflow-hidden rounded-full border border-brass bg-background px-2 text-sm font-semibold whitespace-nowrap",
         className,
       )}
     >
