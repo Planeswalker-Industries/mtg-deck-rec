@@ -4,11 +4,15 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Title, useDataProvider } from "react-admin";
 import { Link as RouterLink } from "react-router-dom";
-import { Activity, Ban, CircleCheck, ChevronRight } from "lucide-react";
+import { Activity, Ban, ChevronRight, CircleAlert, CircleCheck, Inbox, TriangleAlert, type LucideIcon } from "lucide-react";
 import { crawlDuty, crawlDutySource, nextWorkerRuns, type NextRun, type WorkerDuty } from "@mtg/core/worker";
 import {
+  ADMIN_RETIRED_SYNC_JOBS,
+  ADMIN_SYNC_JOBS,
   ADMIN_TREND_DAYS,
   type AdminCrawlSource,
+  type AdminSyncJob,
+  type AdminSyncRun,
   type AdminSiteStats,
   type AdminTopdeckOverview,
   type AdminTrendDay,
@@ -23,10 +27,10 @@ import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, Di
 import { ErrorText } from "@/components/ui/error-text";
 import { Skeleton } from "@/components/ui/skeleton";
 import { crawlProgressLine } from "./crawls-view";
-import { ago } from "./format";
+import { ago, elapsed } from "./format";
 import type { AdminDataProvider } from "./data-provider";
 import { Pill } from "./pill";
-import { LATEST_RUNS_QUERY, LatestRuns, isLive } from "./sync-runs";
+import { JOB_LABEL, LATEST_RUNS_QUERY, RunStatusPill, isLive, isStuck } from "./sync-runs";
 import { Funnel, Sparkline } from "./trend-charts";
 
 /** Placeholder tiles while the site numbers load: one per stat. */
@@ -44,6 +48,25 @@ const DUTY_LABEL: Record<WorkerDuty, string> = {
   topdeck: "TopDeck sync",
 };
 const DUTY_ORDER: readonly WorkerDuty[] = ["collate", "baseline", "scores", "global_pairs", "edhrec", "topdeck"];
+/** The sync job each duty records its runs as, so a duty's row shows its last run beside its next one. */
+const DUTY_JOB: Record<WorkerDuty, AdminSyncJob> = {
+  collate: "corpus_collate",
+  baseline: "precompute_baseline",
+  scores: "precompute_scores",
+  global_pairs: "precompute_global_pairs",
+  edhrec: "edhrec_pages",
+  topdeck: "topdeck_entries",
+};
+/** The jobs with no Run now of their own (syncs, and the steps a collation runs), listed under the duties. */
+const OTHER_JOBS = ADMIN_SYNC_JOBS.filter((job) => !ADMIN_RETIRED_SYNC_JOBS.has(job) && !Object.values(DUTY_JOB).includes(job));
+/** A run that needs nobody: it did its work, or found nothing new to do. Every other run stays in view. */
+const runIsFine = (run: AdminSyncRun) => run.status === "succeeded" || run.status === "skipped_unchanged";
+/**
+ * How long a due duty may wait before it reads as late. The worker takes one duty at a time, and a collation or a
+ * baseline ahead of it takes minutes; an hour behind means the worker isn't reaching it.
+ */
+const OVERDUE_GRACE_MS = 60 * 60_000;
+const RUN_STARTED_AT = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
 /**
  * How long Run now stays off after an ask. The worker takes an ask within seconds and its run then shows above; a
@@ -93,29 +116,31 @@ const ITEM_LINK =
 const CRAWL_ROW_LINK =
   "group col-span-2 grid min-h-11 grid-cols-subgrid gap-y-0.5 rounded-md py-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary";
 const SECTION = "flex min-w-0 flex-col gap-3 border-t border-seam pt-4";
+/** A line of Needs attention: icon, words, and (for a link) the chevron; 44 px tall on a phone. */
+const ATTENTION_ROW =
+  "flex min-h-11 items-center gap-2 rounded-md text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:min-h-8";
+/** The worker's table: job, last run, next run, Run now. Rows stack on a phone and line up as columns past it. */
+const JOB_TABLE = "flex min-w-0 flex-col sm:grid sm:grid-cols-[minmax(0,14rem)_auto_1fr_auto] sm:gap-x-4";
+/** A job's name, linking to its newest run: a 44 px target on a phone. */
+const JOB_LINK =
+  "inline-flex min-h-11 items-center text-primary underline decoration-primary/40 underline-offset-2 hover:decoration-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:min-h-0";
 const TOPDECK_QUERY = ["admin", "topdeck"] as const;
 /** Placeholder lines while the TopDeck panel loads: the state, the counts and the last fetch. */
 const TOPDECK_LINE_COUNT = 3;
 const SECTION_HEADING = "font-heading text-lg leading-none font-semibold";
 
 /**
- * The admin area's front page: the site's numbers, the worker's jobs and the crawler, each linking on to the screen
- * with the detail. Everything is read live on every visit; the app bar's refresh button reads it all again.
+ * The admin area's front page: what needs a person first, then the site's numbers, the worker's jobs and the crawler,
+ * each linking on to the screen with the detail. Everything is read live on every visit; the app bar's refresh button reads it all again.
  */
 export function AdminHome() {
   const poll = useLivePoll();
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <Title title="Home" />
+      <NeedsAttention poll={poll} />
       <SiteSection />
-      {/* Each job's newest run, as the Sync runs screen shows it above the history. */}
-      <section aria-labelledby="home-worker" className={SECTION}>
-        <h2 id="home-worker" className={SECTION_HEADING}>
-          Worker
-        </h2>
-        <LatestRuns refetchInterval={poll} />
-        <WorkerSchedule poll={poll} />
-      </section>
+      <WorkerSection poll={poll} />
       <CrawlerSection poll={poll} />
       <TopdeckSection poll={poll} />
     </div>
@@ -162,6 +187,138 @@ function useLivePoll(): number | false {
   return live ? LIVE_POLL_MS : false;
 }
 
+/** One thing for a person to handle: how bad it is (with its icon), what it is, and the screen that handles it. */
+interface Attention {
+  key: string;
+  level: "bad" | "warn" | "inbox";
+  text: string;
+  to?: string;
+}
+
+const ATTENTION_LOOK: Record<Attention["level"], { Icon: LucideIcon; className: string; label: string }> = {
+  bad: { Icon: CircleAlert, className: "text-destructive", label: "Problem" },
+  warn: { Icon: TriangleAlert, className: "text-warning", label: "Warning" },
+  // An inbox isn't a status: its icon stays in ink.
+  inbox: { Icon: Inbox, className: "text-foreground", label: "Inbox" },
+};
+
+/** A crawl source's id as a name in a sentence ("archidekt" → "Archidekt"). */
+const sourceName = (source: string) => source.charAt(0).toUpperCase() + source.slice(1);
+
+const plural = (count: number, one: string, many = `${one}s`) => `${count.toLocaleString()} ${count === 1 ? one : many}`;
+
+/** What a job's newest run needs said, when it needs anything. */
+function runTrouble(run: AdminSyncRun): string | null {
+  if (isStuck(run)) return "stuck: its worker stopped reporting";
+  if (run.status === "failed") return `failed ${ago(run.startedAt)}`;
+  if (run.status === "failed_sanity") return `failed its sanity check ${ago(run.startedAt)}`;
+  if (run.status === "abandoned") return `was cut short ${ago(run.startedAt)}`;
+  return null;
+}
+
+/**
+ * The home's first section: everything that needs a person, from what the home reads anyway (the same cached
+ * queries, no request of its own): open reports and errors, a job whose last run failed or stuck, a duty the worker
+ * is late with, a crawl whose last run failed, TopDeck's fetch switched off. A line saying so when there is nothing.
+ */
+function NeedsAttention({ poll }: { poll: number | false }) {
+  const dataProvider = useDataProvider<AdminDataProvider>();
+  const stats = useQuery({ queryKey: SITE_STATS_QUERY, queryFn: () => dataProvider.getSiteStats() });
+  const latest = useQuery({ queryKey: LATEST_RUNS_QUERY, queryFn: () => dataProvider.getLatestSyncRuns(), refetchInterval: poll });
+  const schedule = useQuery({ queryKey: SCHEDULE_QUERY, queryFn: () => dataProvider.getWorkerSchedule(), refetchInterval: poll });
+  const sources = useQuery({ queryKey: CRAWL_SOURCES_QUERY, queryFn: () => dataProvider.getCrawlSources(), refetchInterval: poll });
+  const topdeck = useQuery({ queryKey: TOPDECK_QUERY, queryFn: () => dataProvider.getTopdeckOverview(), refetchInterval: poll });
+
+  const loading = stats.isPending || latest.isPending || schedule.isPending || sources.isPending || topdeck.isPending;
+  const items: Attention[] = [];
+  if (stats.data?.openReports) {
+    items.push({ key: "reports", level: "inbox", text: plural(stats.data.openReports, "open feedback report"), to: "/reports" });
+  }
+  if (stats.data?.openErrors) {
+    items.push({ key: "errors", level: "bad", text: plural(stats.data.openErrors, "open error ticket"), to: "/errors" });
+  }
+  for (const run of latest.data ?? []) {
+    if (ADMIN_RETIRED_SYNC_JOBS.has(run.job)) continue;
+    const trouble = runTrouble(run);
+    if (trouble)
+      items.push({ key: `run-${run.job}`, level: "bad", text: `${JOB_LABEL[run.job]} ${trouble}`, to: `/sync-runs/${run.id}/show` });
+  }
+  if (schedule.data) {
+    const next = nextWorkerRuns(schedule.data, schedule.dataUpdatedAt);
+    for (const duty of DUTY_ORDER) {
+      const late = overdueSince(next.duties[duty], schedule.dataUpdatedAt);
+      if (late !== null && waitingSince(schedule.data, duty) === null) {
+        items.push({ key: `late-${duty}`, level: "warn", text: `${DUTY_LABEL[duty]} is overdue by ${elapsed(late)}` });
+      }
+    }
+  }
+  for (const source of sources.data ?? []) {
+    if (
+      source.runningRunId !== null &&
+      source.claimedAt !== null &&
+      sources.dataUpdatedAt - Date.parse(source.claimedAt) > CRAWL_STALE_CLAIM_MS
+    ) {
+      items.push({
+        key: `crawl-stale-${source.source}`,
+        level: "warn",
+        text: `The ${sourceName(source.source)} crawl has said running for ${elapsed(source.claimedAt)}, longer than a run can take`,
+        to: "/crawls",
+      });
+    }
+    if (!source.disabled && source.runningRunId === null && source.lastRun?.state === "failed") {
+      items.push({
+        key: `crawl-${source.source}`,
+        level: "warn",
+        text: `The ${sourceName(source.source)} crawl failed ${ago(source.lastRun.startedAt)}`,
+        to: "/crawls",
+      });
+    }
+  }
+  if (topdeck.data?.disabledReason) {
+    items.push({ key: "topdeck", level: "bad", text: `TopDeck's fetch is off: ${topdeck.data.disabledReason}` });
+  }
+
+  return (
+    <section aria-labelledby="home-attention" className="flex min-w-0 flex-col gap-2">
+      <h2 id="home-attention" className={SECTION_HEADING}>
+        Needs attention
+      </h2>
+      {loading && items.length === 0 && <Skeleton className="h-6 w-full" role="status" aria-label="Loading what needs attention" />}
+      {!loading && items.length === 0 && (
+        <p className="flex items-center gap-1.5 text-sm">
+          <CircleCheck aria-hidden className="size-4 shrink-0 text-success" />
+          Nothing needs you right now
+        </p>
+      )}
+      {items.length > 0 && (
+        <ul className="flex flex-col">
+          {items.map((item) => {
+            const { Icon, className, label } = ATTENTION_LOOK[item.level];
+            const body = (
+              <>
+                <Icon aria-label={label} className={cn("size-4 shrink-0", className)} />
+                <span className="min-w-0 break-words">{item.text}</span>
+                {item.to && <ChevronRight aria-hidden className="size-4 shrink-0 transition-transform group-hover:translate-x-0.5" />}
+              </>
+            );
+            return (
+              <li key={item.key} className="min-w-0">
+                {item.to ? (
+                  <RouterLink to={item.to} className={cn(ATTENTION_ROW, "group font-semibold text-primary")}>
+                    {body}
+                  </RouterLink>
+                ) : (
+                  <span className={ATTENTION_ROW}>{body}</span>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 const plusLine = (count: AdminWindowedCount) => `+${count.last24h.toLocaleString()} today · +${count.last7d.toLocaleString()} this week`;
 
 function SiteSection() {
@@ -176,7 +333,7 @@ function SiteSection() {
   });
 
   return (
-    <section aria-labelledby="home-site" className="flex min-w-0 flex-col gap-3">
+    <section aria-labelledby="home-site" className={SECTION}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 id="home-site" className={SECTION_HEADING}>
           Site
@@ -219,7 +376,17 @@ function seriesOf(series: AdminTrendDay[] | null, key: keyof Omit<AdminTrendDay,
   return series ? { days: series.map((d) => d.day), values: series.map((d) => d[key]) } : null;
 }
 
+const sumOf = (series: AdminTrendDay[] | null, key: keyof Omit<AdminTrendDay, "day">) =>
+  series ? series.reduce((total, day) => total + day[key], 0) : null;
+
+/**
+ * Every tile with a line but Collections, which has no daily series. What needs handling (open reports and errors) is
+ * in Needs attention above; here errors are a trend, new kinds of failure per day.
+ */
 function SiteStats({ stats, series }: { stats: AdminSiteStats; series: AdminTrendDay[] | null }) {
+  const window = series ? `last ${series.length} days` : "";
+  const accepted = sumOf(series, "accepted");
+  const decided = accepted === null ? null : accepted + (sumOf(series, "declined") ?? 0);
   return (
     <ul className="grid grid-cols-2 gap-x-6 gap-y-1 sm:grid-cols-3">
       <Stat
@@ -244,16 +411,23 @@ function SiteStats({ stats, series }: { stats: AdminSiteStats; series: AdminTren
         trend={seriesOf(series, "journeys")}
         trendLabel="Journeys started per day"
       />
-      <Stat label="Collections" value={stats.collections} detail={`${stats.importsLast7d.toLocaleString()} imports this week`} />
-      <Stat label="Open reports" value={stats.openReports} to="/reports" />
       <Stat
-        label="Open errors"
-        value={stats.openErrors}
+        label="Suggested cards taken"
+        value={accepted}
+        to="/accept-rates"
+        detail={decided ? `of ${decided.toLocaleString()} swiped · ${window}` : window}
+        trend={seriesOf(series, "accepted")}
+        trendLabel="Suggested cards taken per day"
+      />
+      <Stat
+        label="New kinds of error"
+        value={sumOf(series, "newErrors")}
         to="/errors"
-        detail="Line: new kinds of error per day"
+        detail={`first seen · ${window}`}
         trend={seriesOf(series, "newErrors")}
         trendLabel="New kinds of error per day"
       />
+      <Stat label="Collections" value={stats.collections} detail={`${stats.importsLast7d.toLocaleString()} imports this week`} />
     </ul>
   );
 }
@@ -274,14 +448,15 @@ function FunnelSection({ trends }: { trends: AdminTrends }) {
         ]}
       />
       <p className="text-xs text-muted-foreground">
-        Each step is counted on its own, not followed per visitor: a share is one total over another. Days are UTC.
+        Each step is counted on its own, not followed per visitor, so a step can outnumber the one before it. Shares are of journeys
+        started. Days are UTC.
       </p>
     </div>
   );
 }
 
 /** Where a stat leads: a screen of the admin app (a react-router path under its /admin basename). */
-type StatTarget = "/users" | "/reports" | "/errors";
+type StatTarget = "/users" | "/accept-rates" | "/errors";
 
 function Stat({
   label,
@@ -292,7 +467,8 @@ function Stat({
   trendLabel,
 }: {
   label: string;
-  value: number;
+  /** Null while the trends it is summed from load. */
+  value: number | null;
   detail?: string;
   to?: StatTarget;
   trend?: { days: string[]; values: number[] } | null;
@@ -304,7 +480,7 @@ function Stat({
         {label}
         {to && <ChevronRight aria-hidden className="size-4 transition-transform group-hover:translate-x-0.5" />}
       </span>
-      <span className="font-mono text-2xl leading-tight text-foreground">{value.toLocaleString()}</span>
+      <span className="font-mono text-2xl leading-tight text-foreground">{value === null ? "–" : value.toLocaleString()}</span>
       {trend && trendLabel && <Sparkline label={trendLabel} days={trend.days} values={trend.values} />}
       {detail && <span className="text-xs text-muted-foreground">{detail}</span>}
     </>
@@ -348,6 +524,7 @@ function CrawlerSection({ poll }: { poll: number | false }) {
               source={source}
               next={next?.[source.source] ?? null}
               waitingSince={waitingSince(schedule.data, crawlDuty(source.source))}
+              now={schedule.dataUpdatedAt}
             />
           ))}
         </ul>
@@ -377,7 +554,17 @@ function CrawlState({ source, running }: { source: AdminCrawlSource; running: bo
 }
 
 /** One source: its state, and either the live run's progress or how its last run ended. */
-function CrawlSourceRow({ source, next, waitingSince }: { source: AdminCrawlSource; next: NextRun | null; waitingSince: string | null }) {
+function CrawlSourceRow({
+  source,
+  next,
+  waitingSince,
+  now,
+}: {
+  source: AdminCrawlSource;
+  next: NextRun | null;
+  waitingSince: string | null;
+  now: number;
+}) {
   const running = source.runningRunId !== null;
   const last = source.lastRun;
   // The overview's last run is the newest row; while a claim is held that is the run doing the work.
@@ -409,8 +596,11 @@ function CrawlSourceRow({ source, next, waitingSince }: { source: AdminCrawlSour
       </RouterLink>
       {/* Outside the row's link: a button can't sit inside one. A running or switched-off source has nothing to start. */}
       {!source.disabled && !running && next && (
-        <div className="col-start-2 pb-2">
-          <RunNow duty={crawlDuty(source.source)} label={`${source.source} crawl`} next={next} waitingSince={waitingSince} />
+        <div className="col-start-2 flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 pb-2">
+          <span className="text-sm text-muted-foreground">
+            <NextRunText next={next} waitingSince={waitingSince} now={now} />
+          </span>
+          <RunNowButton duty={crawlDuty(source.source)} label={`${source.source} crawl`} waiting={waitingSince !== null} />
         </div>
       )}
     </li>
@@ -422,66 +612,188 @@ function waitingSince(schedule: AdminWorkerSchedule | undefined, duty: string): 
   return schedule?.waiting.find((ask) => ask.duty === duty)?.requestedAt ?? null;
 }
 
-function nextRunText(next: NextRun): string {
-  switch (next.kind) {
-    case "at":
-      return `Next ${NEXT_AT.format(new Date(next.at))}`;
-    case "due":
-      return "Due now";
-    case "every":
-      return `Every ${next.minutes} min`;
-    case "onChange":
-      return "When the scoring settings change";
-    case "off":
-      return "Not scheduled";
-  }
+/** How far past its slot a due duty is, or null while it is within the grace (or has never run, so has no slot). */
+function overdueSince(next: NextRun, now: number): string | null {
+  if (next.kind !== "due" || next.since === null) return null;
+  return now - Date.parse(next.since) > OVERDUE_GRACE_MS ? next.since : null;
 }
 
 /**
- * The worker's own duties: when each runs next on its own, and a button to run it now. The worker takes an ask on its
- * next pass, a few seconds away; the run then shows in the job list above.
+ * A duty's next run in words, or the ask still waiting for the worker. A duty the worker hasn't reached within the
+ * grace says how late it is, in the warning's amber with its icon.
  */
-function WorkerSchedule({ poll }: { poll: number | false }) {
+function NextRunText({ next, waitingSince, now }: { next: NextRun; waitingSince: string | null; now: number }) {
+  if (waitingSince !== null) return <>Asked {ago(waitingSince)}, waiting for the worker</>;
+  const late = overdueSince(next, now);
+  if (late !== null) {
+    return (
+      <Pill tone="warning">
+        <TriangleAlert aria-hidden size={12} />
+        Overdue by {elapsed(late)}
+      </Pill>
+    );
+  }
+  switch (next.kind) {
+    case "at":
+      return <>Next {NEXT_AT.format(new Date(next.at))}</>;
+    case "due":
+      return <>{next.since === null ? "Due now · never run" : "Due now"}</>;
+    case "every":
+      return <>Every {next.minutes} min</>;
+    case "onChange":
+      return <>When the scoring settings change</>;
+    case "off":
+      return <>Not scheduled</>;
+  }
+}
+
+/** A job's newest run: its status and how long ago it started (the date and time in full on the run's page). */
+function LastRun({ run }: { run: AdminSyncRun | undefined }) {
+  if (!run) return <span className="text-sm text-muted-foreground">Never run</span>;
+  return (
+    <span className="flex items-center gap-2">
+      <RunStatusPill run={run} />
+      <time dateTime={run.startedAt} title={RUN_STARTED_AT.format(new Date(run.startedAt))} className="text-sm text-muted-foreground">
+        {ago(run.startedAt)}
+      </time>
+    </span>
+  );
+}
+
+/** One job as a row of the worker's table: name (to its newest run), last run, next run and the Run now, if any. */
+function JobRow({
+  job,
+  label = JOB_LABEL[job],
+  run,
+  next,
+  action,
+}: {
+  job: AdminSyncJob;
+  /** A duty's row goes by the duty's name, which Run now and its confirmation use too. */
+  label?: string;
+  run: AdminSyncRun | undefined;
+  next?: ReactNode;
+  action?: ReactNode;
+}) {
+  return (
+    <li className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 border-t border-seam py-2 first:border-t-0 sm:col-span-4 sm:grid sm:grid-cols-subgrid">
+      {/* On a phone: name and Run now on one line, last and next run under them. Past it, four columns. */}
+      <span className="min-w-0 flex-1 text-sm font-semibold sm:flex-none">
+        {run ? (
+          <RouterLink to={`/sync-runs/${run.id}/show`} className={JOB_LINK}>
+            {label}
+          </RouterLink>
+        ) : (
+          label
+        )}
+      </span>
+      <span className="order-2 sm:order-none">
+        <LastRun run={run} />
+      </span>
+      <span className="order-2 text-sm text-muted-foreground sm:order-none">{next}</span>
+      <span className="order-1 sm:order-none sm:justify-self-end">{action}</span>
+      <span aria-hidden className="order-1 basis-full sm:hidden" />
+    </li>
+  );
+}
+
+/**
+ * The worker in one table. The duties come first, each with its last run, its next and a Run now. Below them, the
+ * jobs that have no Run now (the syncs, and the steps a collation runs) are folded into one line while every one of
+ * them is fine; a failed, stuck, cut-short or running one stays in view.
+ */
+function WorkerSection({ poll }: { poll: number | false }) {
   const dataProvider = useDataProvider<AdminDataProvider>();
+  const latest = useQuery({ queryKey: LATEST_RUNS_QUERY, queryFn: () => dataProvider.getLatestSyncRuns(), refetchInterval: poll });
   const schedule = useQuery({ queryKey: SCHEDULE_QUERY, queryFn: () => dataProvider.getWorkerSchedule(), refetchInterval: poll });
+  const [showAll, setShowAll] = useState(false);
   // As of the read, not the render: the app bar's refresh reads the schedule again and moves "now" with it.
-  const next = schedule.data ? nextWorkerRuns(schedule.data, schedule.dataUpdatedAt).duties : null;
+  const now = schedule.dataUpdatedAt;
+  const next = schedule.data ? nextWorkerRuns(schedule.data, now).duties : null;
+  const byJob = new Map((latest.data ?? []).map((run) => [run.job, run]));
+  const others = OTHER_JOBS.flatMap((job) => byJob.get(job) ?? []);
+  const fine = others.filter((run) => runIsFine(run) && !isStuck(run));
+  const shown = showAll ? others : others.filter((run) => !fine.includes(run));
+  const newestFine = fine.reduce<string | null>(
+    (newest, run) => (newest === null || run.startedAt > newest ? run.startedAt : newest),
+    null,
+  );
 
   return (
-    <div className="flex min-w-0 flex-col gap-2 border-t border-seam pt-3">
-      <h3 className="text-sm font-semibold">Schedule</h3>
+    <section aria-labelledby="home-worker" className={SECTION}>
+      <h2 id="home-worker" className={SECTION_HEADING}>
+        Worker
+      </h2>
+      {latest.isError && <ErrorText>{latest.error.message}</ErrorText>}
       {schedule.isError && <ErrorText>{schedule.error.message}</ErrorText>}
-      {schedule.isPending && (
-        <div className="flex flex-col gap-2" role="status" aria-label="Loading the worker's schedule">
+      {(latest.isPending || schedule.isPending) && (
+        <div className="flex flex-col gap-2" role="status" aria-label="Loading the worker's jobs">
           {Array.from({ length: WORKER_DUTY_COUNT }, (_, i) => (
             <Skeleton key={i} className="h-11 w-full" />
           ))}
         </div>
       )}
-      {schedule.data && next && (
-        <ul className="flex flex-col divide-y divide-seam">
-          {DUTY_ORDER.map((duty) => (
-            <li key={duty} className="flex min-w-0 flex-col gap-1 py-2">
-              <span className="text-sm font-semibold">{DUTY_LABEL[duty]}</span>
-              {/* As a switched-off crawl source: nothing to start until a person clears the block. */}
-              {duty === "topdeck" && schedule.data.topdeck?.disabled ? (
-                <span className="text-sm text-muted-foreground">Not scheduled: TopDeck is switched off</span>
-              ) : (
-                <RunNow duty={duty} label={DUTY_LABEL[duty]} next={next[duty]} waitingSince={waitingSince(schedule.data, duty)} />
+      {latest.data && schedule.data && next && (
+        <>
+          <ul className={JOB_TABLE} aria-label="Scheduled duties">
+            {DUTY_ORDER.map((duty) => {
+              const switchedOff = duty === "topdeck" && schedule.data.topdeck?.disabled;
+              const waiting = waitingSince(schedule.data, duty);
+              return (
+                <JobRow
+                  key={duty}
+                  job={DUTY_JOB[duty]}
+                  label={DUTY_LABEL[duty]}
+                  run={byJob.get(DUTY_JOB[duty])}
+                  next={switchedOff ? "Off: TopDeck is switched off" : <NextRunText next={next[duty]} waitingSince={waiting} now={now} />}
+                  // As a switched-off crawl source: nothing to start until a person clears the block.
+                  action={switchedOff ? null : <RunNowButton duty={duty} label={DUTY_LABEL[duty]} waiting={waiting !== null} />}
+                />
+              );
+            })}
+          </ul>
+          <div className="flex min-w-0 flex-col gap-1 border-t border-seam pt-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold">Other jobs</h3>
+              {fine.length > 0 && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  className="h-11 px-3 sm:h-9"
+                  aria-expanded={showAll}
+                  aria-controls="home-other-jobs"
+                  onClick={() => setShowAll((open) => !open)}
+                >
+                  {showAll ? "Hide the fine ones" : `Show all ${others.length}`}
+                </Button>
               )}
-            </li>
-          ))}
-        </ul>
+            </div>
+            {!showAll && fine.length > 0 && (
+              <p className="flex items-center gap-1.5 text-sm">
+                <CircleCheck aria-hidden className="size-4 shrink-0 text-success" />
+                {fine.length === others.length ? "All" : `${fine.length} of`} {others.length} succeeded or had nothing new
+                {newestFine && <span className="text-muted-foreground"> · newest {ago(newestFine)}</span>}
+              </p>
+            )}
+            {shown.length > 0 && (
+              <ul id="home-other-jobs" className={JOB_TABLE}>
+                {shown.map((run) => (
+                  <JobRow key={run.job} job={run.job} run={run} />
+                ))}
+              </ul>
+            )}
+          </div>
+        </>
       )}
-    </div>
+    </section>
   );
 }
 
 /**
- * A duty's next run, or the ask still waiting for the worker, beside the button that asks for a run now. The button
- * asks for a confirmation first, then stays off while the ask waits and for a minute after it was sent.
+ * Run now: asks for a confirmation first, then stays off while the ask waits for the worker and for a minute after it
+ * was sent.
  */
-function RunNow({ duty, label, next, waitingSince }: { duty: string; label: string; next: NextRun; waitingSince: string | null }) {
+function RunNowButton({ duty, label, waiting }: { duty: string; label: string; waiting: boolean }) {
   const dataProvider = useDataProvider<AdminDataProvider>();
   const queryClient = useQueryClient();
   const [confirming, setConfirming] = useState(false);
@@ -500,28 +812,22 @@ function RunNow({ duty, label, next, waitingSince }: { duty: string; label: stri
     return () => clearTimeout(timer);
   }, [coolingDown]);
 
-  const waiting = waitingSince !== null;
   const off = waiting || coolingDown || ask.isPending;
   const crawlSource = crawlDutySource(duty);
   const cost = crawlSource === null ? DUTY_COST[duty as WorkerDuty] : CRAWL_COST;
 
   return (
-    <div className="flex min-w-0 flex-col gap-1">
-      <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1">
-        <span className="text-sm text-muted-foreground">
-          {waiting ? `Asked ${ago(waitingSince)}, waiting for the worker` : nextRunText(next)}
-        </span>
-        <Button
-          type="button"
-          variant="outline"
-          className="h-11 px-4 sm:h-9"
-          disabled={off}
-          onClick={() => setConfirming(true)}
-          aria-label={`Run ${label} now`}
-        >
-          {waiting || coolingDown ? "Asked" : "Run now"}
-        </Button>
-      </div>
+    <span className="flex flex-col items-end gap-1">
+      <Button
+        type="button"
+        variant="outline"
+        className="h-11 px-4 sm:h-9"
+        disabled={off}
+        onClick={() => setConfirming(true)}
+        aria-label={`Run ${label} now`}
+      >
+        {waiting || coolingDown ? "Asked" : "Run now"}
+      </Button>
       {ask.isError && <ErrorText className="text-xs">{ask.error.message}</ErrorText>}
       <Dialog open={confirming} onOpenChange={setConfirming}>
         <DialogContent>
@@ -548,7 +854,7 @@ function RunNow({ duty, label, next, waitingSince }: { duty: string; label: stri
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
+    </span>
   );
 }
 

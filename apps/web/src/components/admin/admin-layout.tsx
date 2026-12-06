@@ -1,6 +1,6 @@
 "use client";
 
-import { Box, ListSubheader } from "@mui/material";
+import { Box, ButtonBase, ListSubheader, useMediaQuery, type Theme } from "@mui/material";
 import { Suspense, type ReactNode } from "react";
 import {
   AppBar,
@@ -16,6 +16,7 @@ import {
 } from "react-admin";
 import {
   BookOpen,
+  ChevronDown,
   CircleAlert,
   HeartPulse,
   House,
@@ -153,10 +154,64 @@ function AdminMenu() {
   );
 }
 
+/** Off screen but read out: what the phone title button opens. */
+const VISUALLY_HIDDEN = {
+  position: "absolute",
+  width: 1,
+  height: 1,
+  overflow: "hidden",
+  clip: "rect(0 0 0 0)",
+  whiteSpace: "nowrap",
+} as const;
+/** A phone's minimum touch target. */
+const TOUCH_TARGET_PX = 44;
+const CHEVRON_PX = 20;
+
+/**
+ * The screen's title, which on a phone is also the button that opens the admin menu. The site header already has a
+ * ≡ for the site's menu there, so a second ≡ a bar lower read as the same control; the screen's name with a chevron
+ * says which menu this is. Past a phone the menu is docked and the ≡ beside the title folds it to icons.
+ */
+function AdminTitle() {
+  const phone = useMediaQuery<Theme>((theme) => theme.breakpoints.down("sm"));
+  const [open, setOpen] = useSidebarState();
+  if (!phone) return <TitlePortal variant="h6" />;
+  return (
+    <ButtonBase
+      onClick={() => setOpen(!open)}
+      aria-expanded={open}
+      sx={{
+        flex: 1,
+        minWidth: 0,
+        minHeight: TOUCH_TARGET_PX,
+        justifyContent: "flex-start",
+        gap: 0.5,
+        px: 1,
+        borderRadius: 1,
+        color: "var(--wood-link)",
+        "&.Mui-focusVisible": { outline: "2px solid var(--wood-link)", outlineOffset: 2 },
+      }}
+    >
+      {/* The title stays text the page writes into; the button's name is that title and the hidden words after it. */}
+      <TitlePortal variant="h6" component="span" sx={{ flex: "0 1 auto" }} />
+      <ChevronDown aria-hidden size={CHEVRON_PX} style={{ flexShrink: 0, transform: open ? "rotate(180deg)" : undefined }} />
+      <Box component="span" sx={VISUALLY_HIDDEN}>
+        , admin menu
+      </Box>
+    </ButtonBase>
+  );
+}
+
 /** The title and the reload control, and nothing that the site header already provides. */
 const AdminAppBar = () => (
-  <AppBar position="static" color="transparent" userMenu={false}>
-    <TitlePortal variant="h6" />
+  <AppBar
+    position="static"
+    color="transparent"
+    userMenu={false}
+    // On a phone the title is the menu's button, so React Admin's own ≡ goes.
+    sx={{ "& .RaAppBar-menuButton": { display: { xs: "none", sm: "inline-flex" } } }}
+  >
+    <AdminTitle />
   </AppBar>
 );
 

@@ -79,18 +79,19 @@ export function Sparkline({ label, days, values }: { label: string; days: string
 }
 
 /**
- * A funnel as a meter list: each step's name, a bar as long as its share of the first step, and its count with its
- * share of the step before. The steps are counted separately (the note under it says so), so a share is a ratio of
- * totals, not a conversion followed per visitor.
+ * A funnel as a meter list: each step's name, a bar as long as its share of the first step, and its count with that
+ * share. The steps are counted separately (the note under it says so), so a later step can outnumber the one before
+ * it (a deck can be saved without taking a suggestion): a share of the step before would read past 100%, and every
+ * share is of the first step instead.
  */
 export function Funnel({ steps }: { steps: { label: string; value: number }[] }) {
-  const first = steps[0]?.value ?? 0;
+  const first = steps[0];
+  const firstValue = first?.value ?? 0;
   return (
     <ol className="flex flex-col gap-2">
       {steps.map((step, i) => {
-        const prev = i > 0 ? steps[i - 1]!.value : null;
-        const share = first > 0 ? Math.min(step.value / first, 1) : 0;
-        const ofPrev = prev !== null && prev > 0 ? Math.round((step.value / prev) * PERCENT) : null;
+        const share = firstValue > 0 ? Math.min(step.value / firstValue, 1) : 0;
+        const ofFirst = i > 0 && firstValue > 0 ? Math.round((step.value / firstValue) * PERCENT) : null;
         return (
           <li key={step.label} className="grid grid-cols-1 gap-x-3 gap-y-1 sm:grid-cols-[12rem_1fr_auto] sm:items-center">
             <span className="text-sm">{step.label}</span>
@@ -99,7 +100,7 @@ export function Funnel({ steps }: { steps: { label: string; value: number }[] })
             </span>
             <span className="text-sm text-muted-foreground tabular-nums sm:text-right">
               <span className="font-mono text-foreground">{step.value.toLocaleString()}</span>
-              {ofPrev !== null && ` · ${ofPrev}% of the step before`}
+              {ofFirst !== null && first && ` · ${ofFirst}% of ${first.label.toLowerCase()}`}
             </span>
           </li>
         );

@@ -40,7 +40,7 @@ import { tabular } from "./format";
  * own record.
  */
 
-const JOB_LABEL: Record<AdminSyncJob, string> = {
+export const JOB_LABEL: Record<AdminSyncJob, string> = {
   scryfall_catalog: "Scryfall catalog",
   scryfall_printings: "Scryfall printings",
   oracle_tags: "Tagger tags",
@@ -129,7 +129,7 @@ const syncRunFilters = [
 ];
 
 /** A run that still says running but has stopped heartbeating: its worker died without closing it. */
-const isStuck = (run: AdminSyncRun) => run.status === "running" && Date.now() - Date.parse(run.heartbeatAt) > STUCK_AFTER_MS;
+export const isStuck = (run: AdminSyncRun) => run.status === "running" && Date.now() - Date.parse(run.heartbeatAt) > STUCK_AFTER_MS;
 
 /**
  * A run that was really in flight when it was read (`readAt`, the query's dataUpdatedAt): running, and still
@@ -138,7 +138,7 @@ const isStuck = (run: AdminSyncRun) => run.status === "running" && Date.now() - 
 export const isLive = (run: AdminSyncRun, readAt: number) =>
   run.status === "running" && readAt - Date.parse(run.heartbeatAt) <= STUCK_AFTER_MS;
 
-function RunStatusPill({ run }: { run: AdminSyncRun }) {
+export function RunStatusPill({ run }: { run: AdminSyncRun }) {
   if (isStuck(run)) {
     return (
       <Pill tone="cut">
