@@ -1,20 +1,11 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { maskToIdentity } from '@mtg/core/commander';
-import {
-  colourRate,
-  parsePlans,
-  sample,
-  seededRandom,
-  type CommanderMixes,
-  type PlanCache,
-  type PlanModel,
-  type PlanSplit,
-} from '@mtg/core/scoring';
+import { colourRate, sample, seededRandom, type CommanderMixes, type PlanCache, type PlanModel, type PlanSplit } from '@mtg/core/scoring';
 import { DATA_DIR } from '../lib/config';
 import { connect } from '../lib/db';
 import type { EvalDeck } from './eval-holdout';
-import { planCachePath, playDistribution, type PlanArm } from './eval-plans';
+import { armName, loadPlanCache, playDistribution, type PlanArm } from './eval-plans';
 
 /**
  * The plan gallery (T122, Task 3): a static page that shows a sample of fitted plans as cards, for the owner to judge
@@ -93,8 +84,9 @@ export function tagBaseline(overall: ReadonlyMap<number, number>, cardTags: Read
   return share;
 }
 
-/** A plan's label: the tags most over-represented among its top signature cards against their share of all plays. */
-export function planLabel(
+/** Every tag on at least 3 of a plan's top 50 signature cards, by its rate there over its baseline share, highest first:
+ * what the plan's label and the intrinsic tag-signature check both read. */
+export function tagRatios(
   signature: readonly number[],
   cardTags: ReadonlyMap<number, readonly number[]>,
   baseline: ReadonlyMap<number, number>,
@@ -105,8 +97,16 @@ export function planLabel(
   return [...counts]
     .filter(([, n]) => n >= LABEL_MIN_CARDS)
     .map(([tag, n]) => ({ tag, cards: n, ratio: n / top.length / Math.max(baseline.get(tag) ?? 0, Number.EPSILON) }))
-    .sort((a, b) => b.ratio - a.ratio || a.tag - b.tag)
-    .slice(0, LABEL_TAGS);
+    .sort((a, b) => b.ratio - a.ratio || a.tag - b.tag);
+}
+
+/** A plan's label: the tags most over-represented among its top signature cards against their baseline share. */
+export function planLabel(
+  signature: readonly number[],
+  cardTags: ReadonlyMap<number, readonly number[]>,
+  baseline: ReadonlyMap<number, number>,
+): { tag: number; ratio: number; cards: number }[] {
+  return tagRatios(signature, cardTags, baseline).slice(0, LABEL_TAGS);
 }
 
 /** A plan's share of all the base decks' plan mass, and its colour slices: identities by their share of the plan's mass. */
@@ -277,9 +277,7 @@ export async function runPlanGallery({
   /** Functional tag uuids by index, as the snapshot holds them. */
   tagIds: readonly string[];
 }): Promise<string> {
-  const cachePath = planCachePath(path.join(DATA_DIR, 'eval-cache'), split, arm);
-  if (!existsSync(cachePath)) throw new Error(`no plan cache at ${cachePath}: run --plans for it first.`);
-  const cache = parsePlans(readFileSync(cachePath), split);
+  const cache = loadPlanCache(split, arm);
   const overall = playDistribution(base.map((d) => ({ key: d.key, identity: d.identity, cards: d.cardIds.filter((c) => nonland.has(c)) })));
   const commanderNames = new Map<string, string>();
   for (const d of base)
@@ -295,7 +293,7 @@ export async function runPlanGallery({
     >`select id::text, label from public.tags where id = any(${tagIds as string[]}::uuid[])`;
     const labelById = new Map(labelRows.map((r) => [r.id, r.label]));
     const images = new Map(imageRows.flatMap((r) => (r.image ? [[r.id, r.image] as const] : [])));
-    const name = `k${arm.k}-${arm.background ? 'bg' : 'flat'}-s${arm.seed}`;
+    const name = armName(arm);
     const html = planGalleryHtml(
       cache,
       { names, images, tagLabels: tagIds.map((id) => labelById.get(id) ?? id), cardTags, commanderNames, overall, cardIdentity },

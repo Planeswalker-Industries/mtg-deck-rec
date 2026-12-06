@@ -162,6 +162,16 @@ export function playDistribution(decks: readonly PlanDeck[]): Map<number, number
   return new Map([...counts].map(([c, n]) => [c, n / total]));
 }
 
+/** A cached fit for this split, or an error naming the run that makes it. */
+export function loadPlanCache(split: PlanSplit, arm: PlanArm, dir = path.join(DATA_DIR, 'eval-cache')): PlanCache {
+  const cachePath = planCachePath(dir, split, arm);
+  if (!existsSync(cachePath)) throw new Error(`no plan cache at ${cachePath}: run --plans for it first.`);
+  return parsePlans(readFileSync(cachePath), split);
+}
+
+/** A plan arm's short name, as reports and pages are named: k100-bg-s1. */
+export const armName = (arm: PlanArm) => `k${arm.k}-${arm.background ? 'bg' : 'flat'}-s${arm.seed}`;
+
 const memoryLine = () => {
   const m = process.memoryUsage();
   return `heap ${(m.heapUsed / BYTES_PER_GB).toFixed(2)} GB, buffers ${(m.arrayBuffers / BYTES_PER_GB).toFixed(2)} GB, rss ${(m.rss / BYTES_PER_GB).toFixed(2)} GB`;
@@ -197,6 +207,7 @@ export function runPlanGrid({
   seeds = PLAN_SEEDS,
   iterations = PLAN_ITERATIONS,
   describe,
+  dirs = { cache: path.join(DATA_DIR, 'eval-cache'), reports: path.join(DATA_DIR, 'reports') },
 }: {
   base: readonly EvalDeck[];
   graded: readonly EvalDeck[];
@@ -209,9 +220,11 @@ export function runPlanGrid({
   seeds?: number;
   iterations?: number;
   describe: string;
+  /** Where caches and reports go: under MTG_DATA_DIR, or a temporary folder in tests. */
+  dirs?: { cache: string; reports: string };
 }): string {
-  const cacheDir = path.join(DATA_DIR, 'eval-cache');
-  const reportDir = path.join(DATA_DIR, 'reports');
+  const cacheDir = dirs.cache;
+  const reportDir = dirs.reports;
   mkdirSync(cacheDir, { recursive: true });
   mkdirSync(reportDir, { recursive: true });
   const file = path.join(reportDir, `plans-grid-${new Date().toISOString().replace(/[:.]/g, '-')}.md`);

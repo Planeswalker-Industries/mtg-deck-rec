@@ -402,8 +402,9 @@ function planNormsOf(
   }
 }
 
-/** The model from its stored parts, with the indexes fold-in reads: the fit and the cache both build it here. */
-function buildPlanModel(
+/** The model from its stored parts, with the indexes fold-in reads: the fit and the cache both build it here, and tests
+ * build hand-made models with it. */
+export function buildPlanModel(
   k: number,
   planStart: Int32Array,
   planCards: Int32Array,

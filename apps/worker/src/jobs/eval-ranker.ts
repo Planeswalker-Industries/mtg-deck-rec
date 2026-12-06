@@ -82,6 +82,7 @@ import {
 } from './eval-holdout';
 import { runPlanGrid } from './eval-plans';
 import { runPlanGallery } from './eval-plans-gallery';
+import { runPlanCheck } from './eval-plans-intrinsic';
 import { runRebuild } from './eval-rebuild';
 
 /**
@@ -1379,7 +1380,13 @@ export async function evalRanker({
   plans = null,
 }: {
   /** The plan grid (T122): fit plans on this split's base for every K, seed and background, graded by held-out perplexity. */
-  plans?: { ks?: number[]; seeds?: number; iterations?: number; gallery?: { k: number; background: boolean; seed: number } } | null;
+  plans?: {
+    ks?: number[];
+    seeds?: number;
+    iterations?: number;
+    gallery?: { k: number; background: boolean; seed: number };
+    check?: { k: number; background: boolean; seed: number }[];
+  } | null;
   /** The rebuild test (T122) on this split, in place of the ranker experiment. */
   rebuild?: boolean;
   nearDuplicate?: number;
@@ -1460,8 +1467,28 @@ export async function evalRanker({
     console.log(`eval:ranker --plans-gallery: ${file}`);
     return;
   }
+  if (plans?.check) {
+    for (const arm of plans.check) {
+      const file = await runPlanCheck({
+        arm,
+        split: { snapshot: path.basename(snapshotIn), heldAfter, seed: e.seed },
+        base,
+        graded,
+        nonland: data.nonland,
+        cardIdentity: new Map([...data.catalog].map(([id, c]) => [id, c.colorIdentity])),
+        cardTags: content.cardTags,
+        tagIds: content.tagIds,
+        names: new Map([...data.catalog].map(([id, c]) => [id, c.name])),
+        describe:
+          `Run ${new Date().toISOString()} on the ${snapshot.remote ? 'hosted' : 'local'} snapshot of ${snapshot.takenAt}: decks updated after ${heldAfter} held out; ` +
+          `plans fitted on ${base.length} base decks; ${graded.length} graded decks from the ${final ? 'final' : 'development'} half.`,
+      });
+      console.log(`eval:ranker --plans-check: ${file}`);
+    }
+    return;
+  }
   if (plans) {
-    const { gallery: _, ...grid } = plans;
+    const { gallery: _, check: __, ...grid } = plans;
     const file = runPlanGrid({
       base,
       graded,

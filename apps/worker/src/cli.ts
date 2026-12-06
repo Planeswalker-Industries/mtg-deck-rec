@@ -54,6 +54,7 @@ Commands:
   eval:ranker --snapshot file | --from file [--held-after YYYY-MM] [--fit-decks N] [--eval-decks N] [--guard J]
               [--dump dir] [--final] [--bracket-test] [--count-topdeck] [--rebuild]
               [--plans [k,k…] [--plans-seeds N] [--plans-iterations N]] [--plans-gallery K[:bg|flat][:seed]]
+              [--plans-check K[:bg|flat][:seed][,…]]
                             The learned-ranker experiment: --snapshot reads the database once into a file; --from
                             grades every signal alone and conditional logits fitted on older decks against today's
                             ranking, on decks updated after --held-after (half of them; --final grades the other
@@ -64,6 +65,8 @@ Commands:
                             --plans fits the plan model (T122) on the base for each K, seed and background,
                             caches each fit and grades it by held-out perplexity. --plans-gallery writes a page of
                             sampled plans from one cached fit, with images and tag names from the local database.
+                            --plans-check runs the plans' intrinsic checks (concentration, tag signature, shared
+                            across commanders) on cached fits and the graded decks, a report per fit.
                             The snapshot must be under MTG_DATA_DIR. Report in MTG_DATA_DIR/reports
   serve [--once]            The VPS worker: deck lookups, then the daily crawl, collation, stats rebuilds and EDHREC
                             fetches as app_config.worker schedules them (--once: one pass, no EDHREC fetch)`;
@@ -164,20 +167,28 @@ async function main(): Promise<void> {
         const iterations = number('--plans-iterations');
         return { ...(ks ? { ks } : {}), ...(seeds ? { seeds } : {}), ...(iterations ? { iterations } : {}) };
       };
-      const galleryFlag = () => {
-        const [k, background = 'bg', seed = '1'] = (flagValue(args, '--plans-gallery') ?? '').split(':');
+      const parseArm = (flag: string, text: string) => {
+        const [k, background = 'bg', seed = '1'] = text.split(':');
         const arm = { k: Number(k), background: background !== 'flat', seed: Number(seed) };
         if (!Number.isInteger(arm.k) || arm.k <= 0 || !Number.isInteger(arm.seed))
-          throw new Error('--plans-gallery takes K[:bg|flat][:seed], like 100:bg:1.');
+          throw new Error(`${flag} takes K[:bg|flat][:seed], like 100:bg:1.`);
         return arm;
       };
+      const armFlag = (flag: string) => parseArm(flag, flagValue(args, flag) ?? '');
+      const armsFlag = (flag: string) => (flagValue(args, flag) ?? '').split(',').map((text) => parseArm(flag, text));
       await evalRanker({
         ...(nearDuplicate ? { nearDuplicate } : {}),
         final: args.includes('--final'),
         bracketTest: args.includes('--bracket-test'),
         countTopdeck: args.includes('--count-topdeck'),
         rebuild: args.includes('--rebuild'),
-        plans: args.includes('--plans-gallery') ? { gallery: galleryFlag() } : args.includes('--plans') ? planFlags() : null,
+        plans: args.includes('--plans-gallery')
+          ? { gallery: armFlag('--plans-gallery') }
+          : args.includes('--plans-check')
+            ? { check: armsFlag('--plans-check') }
+            : args.includes('--plans')
+              ? planFlags()
+              : null,
         ...(snapshotOut ? { snapshotOut } : {}),
         ...(snapshotIn ? { snapshotIn } : {}),
         ...(heldAfter ? { heldAfter } : {}),
