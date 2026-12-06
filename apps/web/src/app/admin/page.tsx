@@ -23,8 +23,10 @@ export const metadata: Metadata = {
 
 export default function AdminPage() {
   return (
-    // Full-bleed: the admin app brings its own layout and shouldn't be squeezed into the site's reading column.
-    <div className="mx-[calc(50%-50vw)] w-[100vw]">
+    // Full-bleed: the admin app brings its own layout and shouldn't be squeezed into the site's reading column. The
+    // negative top margin cancels the column's `pt-4` (root layout), so the admin bar meets the site header with no
+    // strip of wood between the two bars.
+    <div className="mx-[calc(50%-50vw)] -mt-4 w-[100vw]">
       <Suspense
         fallback={
           <p role="status" className="p-6 text-sm text-(--wood-muted)">

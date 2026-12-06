@@ -355,6 +355,22 @@ export const adminTheme: RaThemeOptions = createTheme({
             borderRight: `1px solid ${CSS.barRule}`,
           },
           "& .MuiDrawer-paper.MuiPaper-elevation16": { backgroundColor: CSS.barSolid },
+          // The docked menu (tablet and up). React Admin pins it with `position: fixed`, 100vh less its own app bar,
+          // and pulls it up when its app bar scrolls away. Here the bar is static under the site header, so that left
+          // the menu's text floating over the page as it scrolled and its last items below the screen. Instead the
+          // drawer runs the full height of the sheet beside it and the menu sticks to the top of the window,
+          // scrolling inside itself when the window is shorter than it.
+          "&.MuiDrawer-docked": { height: "auto" },
+          "&.RaSidebar-appBarCollapsed": { marginTop: 0 },
+          // A scroll box between the menu and the window would make the menu stick to that box instead.
+          "&.MuiDrawer-docked .MuiDrawer-paper": { height: "100%", overflow: "visible" },
+          "&.MuiDrawer-docked .RaSidebar-fixed": {
+            position: "sticky",
+            top: 0,
+            height: "auto",
+            maxHeight: "100vh",
+            overflowY: "auto",
+          },
         },
       },
     },
