@@ -35,6 +35,7 @@ import {
   type AdminErrorSort,
   type AdminErrorTriage,
   type AdminReportErrorTicket,
+  type AdminBuildExplainer,
   type AdminServiceHealth,
   type AdminUserPage,
 } from "@/lib/admin/types";
@@ -371,6 +372,7 @@ const provider = {
   getServiceHealth: (hours: number) => call<AdminServiceHealth>(`/api/admin/health?hours=${hours}`),
   revalidatePage: (path: string) => call<{ path: string }>(REVALIDATE, { method: "POST", body: JSON.stringify({ path }) }),
   getSettings: () => call<AdminSetting[]>(SETTINGS),
+  getBuildExplainer: () => call<AdminBuildExplainer>("/api/admin/build-explainer"),
   saveSetting: (input: UpdateAdminSettingInput) =>
     call<{ key: string; updatedAt: string }>(SETTINGS, { method: "PUT", body: JSON.stringify(input) }),
 };
@@ -421,6 +423,7 @@ export type AdminDataProvider = DataProvider &
     | "getTrends"
     | "getServiceHealth"
     | "getSettings"
+    | "getBuildExplainer"
     | "saveSetting"
     | "hideDeck"
     | "renameDeck"
