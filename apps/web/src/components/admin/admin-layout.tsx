@@ -203,17 +203,22 @@ function AdminTitle() {
 }
 
 /** The title and the reload control, and nothing that the site header already provides. */
-const AdminAppBar = () => (
-  <AppBar
-    position="static"
-    color="transparent"
-    userMenu={false}
-    // On a phone the title is the menu's button, so React Admin's own ≡ goes.
-    sx={{ "& .RaAppBar-menuButton": { display: { xs: "none", sm: "inline-flex" } } }}
-  >
-    <AdminTitle />
-  </AppBar>
-);
+const AdminAppBar = () => {
+  // The menu's inbox counts, read here because the bar is always mounted. On a phone the menu itself mounts only when
+  // it opens, so reading them there left the counts missing for the first seconds of every open.
+  useOpenCounts();
+  return (
+    <AppBar
+      position="static"
+      color="transparent"
+      userMenu={false}
+      // On a phone the title is the menu's button, so React Admin's own ≡ goes.
+      sx={{ "& .RaAppBar-menuButton": { display: { xs: "none", sm: "inline-flex" } } }}
+    >
+      <AdminTitle />
+    </AppBar>
+  );
+};
 
 export const AdminLayout = ({ children }: LayoutProps) => (
   <Box

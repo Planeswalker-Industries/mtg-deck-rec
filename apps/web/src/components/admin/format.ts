@@ -31,3 +31,10 @@ export function ago(iso: string | null): string {
  * down rather than across.
  */
 export const tabular = { sx: { fontVariantNumeric: "tabular-nums" } } as const;
+
+/**
+ * Props for a React Admin date field in a list column: a short date ("3 Dec 2026", with the time when asked) kept on
+ * one line, so a column of dates reads down and doesn't double every row's height by wrapping.
+ */
+export const COMPACT_DATE = { options: { dateStyle: "medium" }, sx: { whiteSpace: "nowrap" } } as const;
+export const COMPACT_DATE_TIME = { options: { dateStyle: "medium", timeStyle: "short" }, sx: { whiteSpace: "nowrap" } } as const;

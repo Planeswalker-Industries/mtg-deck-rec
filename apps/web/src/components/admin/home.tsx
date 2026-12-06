@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Title, useDataProvider } from "react-admin";
 import { Link as RouterLink } from "react-router-dom";
-import { Activity, Ban, ChevronRight, CircleAlert, CircleCheck, Inbox, TriangleAlert, type LucideIcon } from "lucide-react";
+import { Activity, Ban, ChevronRight, CircleAlert, CircleCheck, CircleMinus, Inbox, TriangleAlert, type LucideIcon } from "lucide-react";
 import { crawlDuty, crawlDutySource, nextWorkerRuns, type NextRun, type WorkerDuty } from "@mtg/core/worker";
 import {
   ADMIN_RETIRED_SYNC_JOBS,
@@ -16,7 +16,6 @@ import {
   type AdminSiteStats,
   type AdminTopdeckOverview,
   type AdminTrendDay,
-  type AdminTrends,
   type AdminWindowedCount,
   type AdminWorkerSchedule,
 } from "@/lib/admin/types";
@@ -31,7 +30,7 @@ import { ago, elapsed } from "./format";
 import type { AdminDataProvider } from "./data-provider";
 import { Pill } from "./pill";
 import { JOB_LABEL, LATEST_RUNS_QUERY, RunStatusPill, isLive, isStuck } from "./sync-runs";
-import { Funnel, Sparkline } from "./trend-charts";
+import { Sparkline } from "./trend-charts";
 
 /** Placeholder tiles while the site numbers load: one per stat. */
 const SITE_STAT_COUNT = 6;
@@ -116,17 +115,16 @@ const ITEM_LINK =
 const CRAWL_ROW_LINK =
   "group col-span-2 grid min-h-11 grid-cols-subgrid gap-y-0.5 rounded-md py-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary";
 const SECTION = "flex min-w-0 flex-col gap-3 border-t border-seam pt-4";
-/** A line of Needs attention: icon, words, and (for a link) the chevron; 44 px tall on a phone. */
-const ATTENTION_ROW =
-  "flex min-h-11 items-center gap-2 rounded-md text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:min-h-8";
+/** A Needs attention badge: icon, a few words, and (for a link) the chevron; 44 px tall on a phone. */
+const BADGE = "inline-flex min-h-11 max-w-full items-center gap-1.5 rounded-full border px-3 text-sm font-semibold sm:min-h-8";
+const BADGE_LINK =
+  "group transition-colors hover:border-primary/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary";
 /** The worker's table: job, last run, next run, Run now. Rows stack on a phone and line up as columns past it. */
 const JOB_TABLE = "flex min-w-0 flex-col sm:grid sm:grid-cols-[minmax(0,14rem)_auto_1fr_auto] sm:gap-x-4";
 /** A job's name, linking to its newest run: a 44 px target on a phone. */
 const JOB_LINK =
   "inline-flex min-h-11 items-center text-primary underline decoration-primary/40 underline-offset-2 hover:decoration-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:min-h-0";
 const TOPDECK_QUERY = ["admin", "topdeck"] as const;
-/** Placeholder lines while the TopDeck panel loads: the state, the counts and the last fetch. */
-const TOPDECK_LINE_COUNT = 3;
 const SECTION_HEADING = "font-heading text-lg leading-none font-semibold";
 
 /**
@@ -141,8 +139,7 @@ export function AdminHome() {
       <NeedsAttention poll={poll} />
       <SiteSection />
       <WorkerSection poll={poll} />
-      <CrawlerSection poll={poll} />
-      <TopdeckSection poll={poll} />
+      <SourcesSection poll={poll} />
     </div>
   );
 }
@@ -195,11 +192,14 @@ interface Attention {
   to?: string;
 }
 
+/**
+ * Each level's badge: its icon (named for screen readers) and its tint. Problems are brick red and warnings amber, as
+ * every status on the site; an inbox isn't a status, so it stays in ink on the seam's rim.
+ */
 const ATTENTION_LOOK: Record<Attention["level"], { Icon: LucideIcon; className: string; label: string }> = {
-  bad: { Icon: CircleAlert, className: "text-destructive", label: "Problem" },
-  warn: { Icon: TriangleAlert, className: "text-warning", label: "Warning" },
-  // An inbox isn't a status: its icon stays in ink.
-  inbox: { Icon: Inbox, className: "text-foreground", label: "Inbox" },
+  bad: { Icon: CircleAlert, className: "border-destructive/45 bg-destructive/10 text-destructive", label: "Problem" },
+  warn: { Icon: TriangleAlert, className: "border-warning/45 bg-warning/10 text-warning", label: "Warning" },
+  inbox: { Icon: Inbox, className: "border-seam bg-transparent text-foreground", label: "Inbox" },
 };
 
 /** A crawl source's id as a name in a sentence ("archidekt" → "Archidekt"). */
@@ -209,10 +209,10 @@ const plural = (count: number, one: string, many = `${one}s`) => `${count.toLoca
 
 /** What a job's newest run needs said, when it needs anything. */
 function runTrouble(run: AdminSyncRun): string | null {
-  if (isStuck(run)) return "stuck: its worker stopped reporting";
+  if (isStuck(run)) return "stuck";
   if (run.status === "failed") return `failed ${ago(run.startedAt)}`;
-  if (run.status === "failed_sanity") return `failed its sanity check ${ago(run.startedAt)}`;
-  if (run.status === "abandoned") return `was cut short ${ago(run.startedAt)}`;
+  if (run.status === "failed_sanity") return `failed its check ${ago(run.startedAt)}`;
+  if (run.status === "abandoned") return `cut short ${ago(run.startedAt)}`;
   return null;
 }
 
@@ -232,10 +232,10 @@ function NeedsAttention({ poll }: { poll: number | false }) {
   const loading = stats.isPending || latest.isPending || schedule.isPending || sources.isPending || topdeck.isPending;
   const items: Attention[] = [];
   if (stats.data?.openReports) {
-    items.push({ key: "reports", level: "inbox", text: plural(stats.data.openReports, "open feedback report"), to: "/reports" });
+    items.push({ key: "reports", level: "inbox", text: plural(stats.data.openReports, "open report"), to: "/reports" });
   }
   if (stats.data?.openErrors) {
-    items.push({ key: "errors", level: "bad", text: plural(stats.data.openErrors, "open error ticket"), to: "/errors" });
+    items.push({ key: "errors", level: "bad", text: plural(stats.data.openErrors, "open error"), to: "/errors" });
   }
   for (const run of latest.data ?? []) {
     if (ADMIN_RETIRED_SYNC_JOBS.has(run.job)) continue;
@@ -248,7 +248,7 @@ function NeedsAttention({ poll }: { poll: number | false }) {
     for (const duty of DUTY_ORDER) {
       const late = overdueSince(next.duties[duty], schedule.dataUpdatedAt);
       if (late !== null && waitingSince(schedule.data, duty) === null) {
-        items.push({ key: `late-${duty}`, level: "warn", text: `${DUTY_LABEL[duty]} is overdue by ${elapsed(late)}` });
+        items.push({ key: `late-${duty}`, level: "warn", text: `${DUTY_LABEL[duty]} overdue ${elapsed(late)}` });
       }
     }
   }
@@ -261,7 +261,7 @@ function NeedsAttention({ poll }: { poll: number | false }) {
       items.push({
         key: `crawl-stale-${source.source}`,
         level: "warn",
-        text: `The ${sourceName(source.source)} crawl has said running for ${elapsed(source.claimedAt)}, longer than a run can take`,
+        text: `${sourceName(source.source)} crawl stuck ${elapsed(source.claimedAt)}`,
         to: "/crawls",
       });
     }
@@ -269,46 +269,55 @@ function NeedsAttention({ poll }: { poll: number | false }) {
       items.push({
         key: `crawl-${source.source}`,
         level: "warn",
-        text: `The ${sourceName(source.source)} crawl failed ${ago(source.lastRun.startedAt)}`,
+        text: `${sourceName(source.source)} crawl failed ${ago(source.lastRun.startedAt)}`,
         to: "/crawls",
       });
     }
   }
   if (topdeck.data?.disabledReason) {
-    items.push({ key: "topdeck", level: "bad", text: `TopDeck's fetch is off: ${topdeck.data.disabledReason}` });
+    // The reason is long; the TopDeck row under Deck sources carries it.
+    items.push({ key: "topdeck", level: "bad", text: "TopDeck fetch off" });
   }
 
   return (
-    <section aria-labelledby="home-attention" className="flex min-w-0 flex-col gap-2">
-      <h2 id="home-attention" className={SECTION_HEADING}>
+    // Badges, not a list of sentences: one glance says how many things want a person and how bad they are. The
+    // heading is for screen readers; the badges speak for themselves.
+    <section aria-labelledby="home-attention" className="min-w-0">
+      <h2 id="home-attention" className="sr-only">
         Needs attention
       </h2>
-      {loading && items.length === 0 && <Skeleton className="h-6 w-full" role="status" aria-label="Loading what needs attention" />}
-      {!loading && items.length === 0 && (
-        <p className="flex items-center gap-1.5 text-sm">
-          <CircleCheck aria-hidden className="size-4 shrink-0 text-success" />
-          Nothing needs you right now
-        </p>
-      )}
-      {items.length > 0 && (
-        <ul className="flex flex-col">
+      {loading && items.length === 0 && <Skeleton className="h-8 w-64" role="status" aria-label="Loading what needs attention" />}
+      {(!loading || items.length > 0) && (
+        <ul className="flex flex-wrap gap-2">
+          {items.length === 0 && (
+            <li className={cn(BADGE, "border-success/45 bg-success/10 text-success")}>
+              <CircleCheck aria-hidden className="size-4 shrink-0" />
+              All clear
+            </li>
+          )}
           {items.map((item) => {
             const { Icon, className, label } = ATTENTION_LOOK[item.level];
             const body = (
               <>
-                <Icon aria-label={label} className={cn("size-4 shrink-0", className)} />
-                <span className="min-w-0 break-words">{item.text}</span>
-                {item.to && <ChevronRight aria-hidden className="size-4 shrink-0 transition-transform group-hover:translate-x-0.5" />}
+                <Icon role="img" aria-label={label} className="size-4 shrink-0" />
+                <span className="min-w-0">{item.text}</span>
+                {/* Espresso marks the badges that open something. */}
+                {item.to && (
+                  <ChevronRight
+                    aria-hidden
+                    className="-mr-1 size-4 shrink-0 text-primary transition-transform group-hover:translate-x-0.5"
+                  />
+                )}
               </>
             );
             return (
               <li key={item.key} className="min-w-0">
                 {item.to ? (
-                  <RouterLink to={item.to} className={cn(ATTENTION_ROW, "group font-semibold text-primary")}>
+                  <RouterLink to={item.to} className={cn(BADGE, BADGE_LINK, className)}>
                     {body}
                   </RouterLink>
                 ) : (
-                  <span className={ATTENTION_ROW}>{body}</span>
+                  <span className={cn(BADGE, className)}>{body}</span>
                 )}
               </li>
             );
@@ -366,7 +375,6 @@ function SiteSection() {
         </div>
       )}
       {stats.data && <SiteStats stats={stats.data} series={trends.data?.series ?? null} />}
-      {trends.data && <FunnelSection trends={trends.data} />}
     </section>
   );
 }
@@ -432,29 +440,6 @@ function SiteStats({ stats, series }: { stats: AdminSiteStats; series: AdminTren
   );
 }
 
-/**
- * Journey → suggestion taken → deck saved over the trend window. Each step is its own count (journeys are hourly
- * totals with nobody attached), so a share is a ratio of totals, and the note says so.
- */
-function FunnelSection({ trends }: { trends: AdminTrends }) {
-  return (
-    <div className="flex min-w-0 flex-col gap-2 border-t border-seam pt-3">
-      <h3 className="text-sm font-semibold">Last {trends.days} days, start to save</h3>
-      <Funnel
-        steps={[
-          { label: "Journeys started", value: trends.funnel.journeys },
-          { label: "Visitors who took a suggestion", value: trends.funnel.takers },
-          { label: "Decks saved", value: trends.funnel.saves },
-        ]}
-      />
-      <p className="text-xs text-muted-foreground">
-        Each step is counted on its own, not followed per visitor, so a step can outnumber the one before it. Shares are of journeys
-        started. Days are UTC.
-      </p>
-    </div>
-  );
-}
-
 /** Where a stat leads: a screen of the admin app (a react-router path under its /admin basename). */
 type StatTarget = "/users" | "/accept-rates" | "/errors";
 
@@ -495,7 +480,11 @@ function Stat({
   );
 }
 
-function CrawlerSection({ poll }: { poll: number | false }) {
+/**
+ * Where the corpus's decks come from, one row each: the crawled sites, then TopDeck's tournaments. Each says its state,
+ * what its newest run did, and offers what can be done with it (a crawl's Run now, TopDeck's counting switch).
+ */
+function SourcesSection({ poll }: { poll: number | false }) {
   const dataProvider = useDataProvider<AdminDataProvider>();
   const sources = useQuery({ queryKey: CRAWL_SOURCES_QUERY, queryFn: () => dataProvider.getCrawlSources(), refetchInterval: poll });
   const schedule = useQuery({ queryKey: SCHEDULE_QUERY, queryFn: () => dataProvider.getWorkerSchedule(), refetchInterval: poll });
@@ -503,9 +492,9 @@ function CrawlerSection({ poll }: { poll: number | false }) {
   const next = schedule.data ? nextWorkerRuns(schedule.data, schedule.dataUpdatedAt).crawls : null;
 
   return (
-    <section aria-labelledby="home-crawler" className={SECTION}>
-      <h2 id="home-crawler" className={SECTION_HEADING}>
-        Crawler
+    <section aria-labelledby="home-sources" className={SECTION}>
+      <h2 id="home-sources" className={SECTION_HEADING}>
+        Deck sources
       </h2>
       {sources.isError && <ErrorText>{sources.error.message}</ErrorText>}
       {sources.isPending && (
@@ -527,6 +516,7 @@ function CrawlerSection({ poll }: { poll: number | false }) {
               now={schedule.dataUpdatedAt}
             />
           ))}
+          <TopdeckRow poll={poll} />
         </ul>
       )}
     </section>
@@ -588,9 +578,9 @@ function CrawlSourceRow({
             {` · ${last.decksWritten.toLocaleString()} decks written`}
           </span>
         )}
-        {!live && !last && <span className="col-start-2 text-sm text-muted-foreground">Never run</span>}
+        {!live && !last && !source.disabled && <span className="col-start-2 text-sm text-muted-foreground">Never run</span>}
         {source.disabled && source.disabledReason && (
-          <span className="col-start-2 text-xs break-words text-muted-foreground">{source.disabledReason}</span>
+          <span className="col-start-2 text-sm break-words text-muted-foreground">{source.disabledReason}</span>
         )}
         {!live && last?.error && <span className="col-start-2 text-xs break-words text-muted-foreground">{last.error}</span>}
       </RouterLink>
@@ -650,9 +640,21 @@ function NextRunText({ next, waitingSince, now }: { next: NextRun; waitingSince:
 /** A job's newest run: its status and how long ago it started (the date and time in full on the run's page). */
 function LastRun({ run }: { run: AdminSyncRun | undefined }) {
   if (!run) return <span className="text-sm text-muted-foreground">Never run</span>;
+  // A run that went fine says so quietly, in ink with its icon: a column of green Succeeded pills drowned the one row
+  // that wasn't. Anything else keeps its coloured pill.
+  const quiet = runIsFine(run) && !isStuck(run);
+  const QuietIcon = run.status === "succeeded" ? CircleCheck : CircleMinus;
   return (
-    <span className="flex items-center gap-2">
-      <RunStatusPill run={run} />
+    <span className="flex items-center gap-1.5">
+      {quiet ? (
+        <QuietIcon
+          role="img"
+          aria-label={run.status === "succeeded" ? "Succeeded" : "Nothing new"}
+          className="size-4 shrink-0 text-muted-foreground"
+        />
+      ) : (
+        <RunStatusPill run={run} />
+      )}
       <time dateTime={run.startedAt} title={RUN_STARTED_AT.format(new Date(run.startedAt))} className="text-sm text-muted-foreground">
         {ago(run.startedAt)}
       </time>
@@ -820,8 +822,8 @@ function RunNowButton({ duty, label, waiting }: { duty: string; label: string; w
     <span className="flex flex-col items-end gap-1">
       <Button
         type="button"
-        variant="outline"
-        className="h-11 px-4 sm:h-9"
+        variant="ghost"
+        className="h-11 px-3 sm:h-9"
         disabled={off}
         onClick={() => setConfirming(true)}
         aria-label={`Run ${label} now`}
@@ -859,11 +861,11 @@ function RunNowButton({ duty, label, waiting }: { duty: string; label: string; w
 }
 
 /**
- * TopDeck's tournament decks (T113): what the fetch holds and the switch that lets them reach recommendations. Off,
- * every stats job skips them, so they change nothing a visitor sees; on, the commanders they lead are recounted at the
- * worker's next collation pass. The switch asks for a confirmation either way.
+ * TopDeck's tournament decks (T113), as a row of Deck sources: what the fetch holds and the switch that lets them
+ * reach recommendations. Off, every stats job skips them, so they change nothing a visitor sees; on, the commanders
+ * they lead are recounted at the worker's next collation pass. The switch asks for a confirmation either way.
  */
-function TopdeckSection({ poll }: { poll: number | false }) {
+function TopdeckRow({ poll }: { poll: number | false }) {
   const dataProvider = useDataProvider<AdminDataProvider>();
   const queryClient = useQueryClient();
   const overview = useQuery({ queryKey: TOPDECK_QUERY, queryFn: () => dataProvider.getTopdeckOverview(), refetchInterval: poll });
@@ -875,61 +877,61 @@ function TopdeckSection({ poll }: { poll: number | false }) {
 
   const data = overview.data;
   const turningOn = data ? !data.counted : false;
+  const last = data?.lastRun;
 
   return (
-    <section aria-labelledby="home-topdeck" className={SECTION}>
-      <h2 id="home-topdeck" className={SECTION_HEADING}>
-        TopDeck
-      </h2>
-      {overview.isError && <ErrorText>{overview.error.message}</ErrorText>}
-      {overview.isPending && (
-        <div className="flex flex-col gap-2" role="status" aria-label="Loading TopDeck">
-          {Array.from({ length: TOPDECK_LINE_COUNT }, (_, i) => (
-            <Skeleton key={i} className="h-6 w-full" />
-          ))}
-        </div>
-      )}
-      {data && (
-        <div className="flex min-w-0 flex-col gap-2">
-          <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-2">
-            <span className="flex items-center gap-2">
-              <span className="text-sm font-semibold">Recommendations</span>
-              <TopdeckState overview={data} />
+    <li className="col-span-2 grid grid-cols-subgrid border-t border-seam">
+      <RouterLink to="/crawls" className={CRAWL_ROW_LINK}>
+        <span className="flex items-center gap-0.5 self-center text-sm font-semibold text-primary">
+          TopDeck
+          <ChevronRight aria-hidden className="size-4 transition-transform group-hover:translate-x-0.5" />
+        </span>
+        <span className="flex items-center gap-2 self-center justify-self-start">
+          {data && <TopdeckState overview={data} />}
+          {data?.disabledReason && (
+            <Pill tone="cut">
+              <Ban aria-hidden size={12} />
+              Fetch off
+            </Pill>
+          )}
+        </span>
+        {overview.isError && (
+          <span className="col-start-2">
+            <ErrorText>{overview.error.message}</ErrorText>
+          </span>
+        )}
+        {overview.isPending && <Skeleton className="col-start-2 h-5 w-full" role="status" aria-label="Loading TopDeck" />}
+        {data && (
+          <>
+            <span className="col-start-2 text-sm text-foreground">
+              {data.rawDecks.toLocaleString()} decks from {data.tournaments.toLocaleString()} tournaments ·{" "}
+              {data.corpusDecks.toLocaleString()} in the corpus
+              {data.newestTournamentAt && ` · newest event ${ago(data.newestTournamentAt)}`}
             </span>
-            <Button
-              type="button"
-              variant="outline"
-              className="h-11 px-4 sm:h-9"
-              disabled={toggle.isPending}
-              onClick={() => setConfirming(true)}
-            >
-              {data.counted ? "Stop counting" : "Count in recommendations"}
-            </Button>
-          </div>
-          <p className="text-sm text-foreground">
-            {data.rawDecks.toLocaleString()} decks from {data.tournaments.toLocaleString()} tournaments ·{" "}
-            {data.corpusDecks.toLocaleString()} in the corpus, {data.commanders.toLocaleString()} commanders
-            {data.newestTournamentAt && ` · newest event ${ago(data.newestTournamentAt)}`}
-          </p>
-          <p className="text-sm text-muted-foreground">
-            {data.lastRun
-              ? `Last fetch ${data.lastRun.status.replace("_", " ")} · ${data.lastRun.finishedAt ? `finished ${ago(data.lastRun.finishedAt)}` : `started ${ago(data.lastRun.startedAt)}`} · ${data.lastRun.decksWritten.toLocaleString()} decks written`
-              : "Never fetched"}
-          </p>
-          {data.unresolved > 0 && (
-            <p className="text-sm text-muted-foreground">
-              {data.unresolved.toLocaleString()} lists name a card the catalog doesn&apos;t know yet: kept as stored, read again after the
-              next catalog update
-            </p>
-          )}
-          {data.lastRun?.error && <p className="text-xs break-words text-muted-foreground">{data.lastRun.error}</p>}
-          {data.disabledReason && (
-            <p className="flex items-center gap-1 text-xs break-words text-muted-foreground">
-              <Ban aria-hidden size={12} className="shrink-0 text-cut" />
-              Fetch off: {data.disabledReason}
-            </p>
-          )}
+            <span className="col-start-2 text-sm text-muted-foreground">
+              {last
+                ? `Last fetch ${last.status.replace("_", " ")} ${ago(last.finishedAt ?? last.startedAt)} · ${last.decksWritten.toLocaleString()} decks written`
+                : "Never fetched"}
+              {data.unresolved > 0 && ` · ${data.unresolved.toLocaleString()} lists with cards the catalog doesn't know yet`}
+            </span>
+            {data.disabledReason && <span className="col-start-2 text-sm break-words text-muted-foreground">{data.disabledReason}</span>}
+            {last?.error && <span className="col-start-2 text-xs break-words text-muted-foreground">{last.error}</span>}
+          </>
+        )}
+      </RouterLink>
+      {data && (
+        // Under the lines it acts on, its words lined up with theirs.
+        <div className="col-start-2 -ml-3 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 pb-2">
           {toggle.isError && <ErrorText className="text-xs">{toggle.error.message}</ErrorText>}
+          <Button
+            type="button"
+            variant="ghost"
+            className="h-11 px-3 sm:h-9"
+            disabled={toggle.isPending}
+            onClick={() => setConfirming(true)}
+          >
+            {data.counted ? "Stop counting" : "Count in recommendations"}
+          </Button>
           <Dialog open={confirming} onOpenChange={setConfirming}>
             <DialogContent>
               <DialogHeader>
@@ -961,7 +963,7 @@ function TopdeckSection({ poll }: { poll: number | false }) {
           </Dialog>
         </div>
       )}
-    </section>
+    </li>
   );
 }
 
