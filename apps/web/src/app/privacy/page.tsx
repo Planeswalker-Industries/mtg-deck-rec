@@ -249,7 +249,7 @@ export default function PrivacyPage() {
 function Section({ title, id, children }: { title: string; id?: string; children: ReactNode }) {
   return (
     <section id={id} className="flex flex-col gap-2 scroll-mt-20">
-      <h2 className="font-heading text-xl font-semibold">{title}</h2>
+      <h2 className="font-heading text-xl font-semibold tracking-tight">{title}</h2>
       {children}
     </section>
   );

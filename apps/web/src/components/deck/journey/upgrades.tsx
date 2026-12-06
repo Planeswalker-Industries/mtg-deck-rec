@@ -57,7 +57,7 @@ export function Upgrades({
 
   return (
     <section aria-labelledby="review-upgrades" className={cn("flex flex-col gap-3", className)}>
-      <h3 id="review-upgrades" data-tour={tour && `${tour}.upgrades`} className="w-fit font-heading text-xl leading-none font-semibold">
+      <h3 id="review-upgrades" data-tour={tour && `${tour}.upgrades`} className="w-fit font-heading text-xl leading-none font-semibold tracking-tight">
         Upgrades worth buying
       </h3>
       {/* The total and Buy lead, as on the rest of Finish: on a phone the rows would push Buy under the docked bar. */}

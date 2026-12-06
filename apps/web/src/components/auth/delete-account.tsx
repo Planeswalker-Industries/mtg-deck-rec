@@ -37,7 +37,7 @@ export function DeleteAccount() {
 
   return (
     <section aria-labelledby={`${inputId}-heading`} className="flex flex-col gap-3 border-t border-destructive/50 pt-4">
-      <h2 id={`${inputId}-heading`} className="font-heading text-xl font-semibold">
+      <h2 id={`${inputId}-heading`} className="font-heading text-xl font-semibold tracking-tight">
         Delete your account
       </h2>
       <p className="text-sm">

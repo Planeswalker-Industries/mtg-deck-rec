@@ -287,7 +287,7 @@ function BuildSection({
     <section aria-labelledby={id} data-tour={tour}>
       <details open className="group/section">
         <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 marker:content-none [&::-webkit-details-marker]:hidden focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
-          <h2 id={id} className={cn("font-heading text-xl leading-none font-semibold", className)}>
+          <h2 id={id} className={cn("font-heading text-xl leading-none font-semibold tracking-tight", className)}>
             {title}
           </h2>
           <ChevronDown aria-hidden className="size-5 shrink-0 text-primary rotate-180 transition-transform group-open/section:rotate-0" />

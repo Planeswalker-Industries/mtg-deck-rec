@@ -172,7 +172,7 @@ export function ShoppingList({
   if (list === null) {
     return (
       <section aria-label={title} className="flex flex-col gap-2">
-        <Title data-tour={titleTour} className="w-fit font-heading text-xl leading-none font-semibold">{title}</Title>
+        <Title data-tour={titleTour} className="w-fit font-heading text-xl leading-none font-semibold tracking-tight">{title}</Title>
         <p role="status" className="text-sm text-muted-foreground">
           Checking your collection…
         </p>
@@ -310,7 +310,7 @@ export function ShoppingList({
     return (
       <section aria-labelledby={headingId} className="@container flex flex-col gap-3">
         <div className="flex flex-col gap-1">
-          <Title id={headingId} data-tour={titleTour} className="w-fit font-heading text-xl leading-none font-semibold">
+          <Title id={headingId} data-tour={titleTour} className="w-fit font-heading text-xl leading-none font-semibold tracking-tight">
             {title}
           </Title>
           <p className="text-sm text-muted-foreground">
@@ -352,7 +352,7 @@ export function ShoppingList({
   return (
     // A container: one column in Finish's aside, two where the list has the page's width.
     <section aria-labelledby={headingId} className="@container flex flex-col gap-3">
-      <Title id={headingId} data-tour={titleTour} className="w-fit font-heading text-xl leading-none font-semibold">
+      <Title id={headingId} data-tour={titleTour} className="w-fit font-heading text-xl leading-none font-semibold tracking-tight">
         {/* The count alone, as Decklist shows it: the total and its date lead the page this list sits on. */}
         {title} <span className="font-mono text-base font-normal text-muted-foreground">{list.count}</span>
       </Title>
