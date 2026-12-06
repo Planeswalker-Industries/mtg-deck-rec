@@ -669,35 +669,39 @@ function TicketRow({
         <p className="text-sm break-words whitespace-pre-wrap">{ticket.message}</p>
       </div>
 
-      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
-        <dt className="text-muted-foreground">Seen</dt>
-        <dd>
-          <span className="font-mono">{ticket.occurrences.toLocaleString()}</span> {ticket.occurrences === 1 ? "time" : "times"}
+      {/* One line of facts rather than a four-row table: how often, when first and last, and where. */}
+      <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-xs text-muted-foreground">
+        <span>
+          <span className="font-mono text-foreground">{ticket.occurrences.toLocaleString()}</span>{" "}
+          {ticket.occurrences === 1 ? "time" : "times"}
           {ticket.accounts > 0 && (
             <>
-              , by at least <span className="font-mono">{ticket.accounts}</span> signed-in {ticket.accounts === 1 ? "account" : "accounts"}
+              , by at least <span className="font-mono text-foreground">{ticket.accounts}</span> signed-in{" "}
+              {ticket.accounts === 1 ? "account" : "accounts"}
             </>
           )}
-        </dd>
-        <dt className="text-muted-foreground">First</dt>
-        <dd>
-          <time dateTime={ticket.firstSeenAt}>{WHEN.format(new Date(ticket.firstSeenAt))}</time>
-        </dd>
-        <dt className="text-muted-foreground">Last</dt>
-        <dd>
-          <time dateTime={ticket.lastSeenAt}>{WHEN.format(new Date(ticket.lastSeenAt))}</time>
-        </dd>
+        </span>
+        <span>
+          First{" "}
+          <time dateTime={ticket.firstSeenAt} className="text-foreground">
+            {WHEN.format(new Date(ticket.firstSeenAt))}
+          </time>
+        </span>
+        <span>
+          Last{" "}
+          <time dateTime={ticket.lastSeenAt} className="text-foreground">
+            {WHEN.format(new Date(ticket.lastSeenAt))}
+          </time>
+        </span>
         {ticket.pagePath && (
-          <>
-            <dt className="text-muted-foreground">Page</dt>
-            <dd className="min-w-0">
-              <Link href={ticket.pagePath as Route} className={cn(TEXT_LINK, "break-all")}>
-                {ticket.pagePath}
-              </Link>
-            </dd>
-          </>
+          <span className="min-w-0">
+            On{" "}
+            <Link href={ticket.pagePath as Route} className={cn(TEXT_LINK, "break-all")}>
+              {ticket.pagePath}
+            </Link>
+          </span>
         )}
-      </dl>
+      </p>
 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1">

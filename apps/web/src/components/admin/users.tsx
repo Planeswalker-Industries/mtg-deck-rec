@@ -29,7 +29,7 @@ import { Pill, Pills } from "./pill";
 import { UserCollection } from "./user-collection";
 import { UserDangerZone } from "./user-delete";
 import { UserDecks } from "./user-decks";
-import { tabular } from "./format";
+import { COMPACT_DATE, COMPACT_DATE_TIME, tabular } from "./format";
 
 /**
  * User management. The list is the whole account table; the editor exposes exactly the three things an admin can
@@ -82,8 +82,8 @@ export const UserList = () => (
       <NumberField source="deckCount" label="Decks" {...tabular} />
       <NumberField source="collectionCount" label="Collection" {...tabular} />
       <NumberField source="journeyCount" label="Journeys" {...tabular} />
-      <DateField source="lastSignInAt" label="Last sign-in" showTime emptyText="never" />
-      <DateField source="createdAt" label="Joined" />
+      <DateField source="lastSignInAt" label="Last sign-in" showTime emptyText="never" {...COMPACT_DATE_TIME} />
+      <DateField source="createdAt" label="Joined" {...COMPACT_DATE} />
     </Datagrid>
   </List>
 );

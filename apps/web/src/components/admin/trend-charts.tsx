@@ -78,36 +78,6 @@ export function Sparkline({ label, days, values }: { label: string; days: string
   );
 }
 
-/**
- * A funnel as a meter list: each step's name, a bar as long as its share of the first step, and its count with its
- * share of the step before. The steps are counted separately (the note under it says so), so a share is a ratio of
- * totals, not a conversion followed per visitor.
- */
-export function Funnel({ steps }: { steps: { label: string; value: number }[] }) {
-  const first = steps[0]?.value ?? 0;
-  return (
-    <ol className="flex flex-col gap-2">
-      {steps.map((step, i) => {
-        const prev = i > 0 ? steps[i - 1]!.value : null;
-        const share = first > 0 ? Math.min(step.value / first, 1) : 0;
-        const ofPrev = prev !== null && prev > 0 ? Math.round((step.value / prev) * PERCENT) : null;
-        return (
-          <li key={step.label} className="grid grid-cols-1 gap-x-3 gap-y-1 sm:grid-cols-[12rem_1fr_auto] sm:items-center">
-            <span className="text-sm">{step.label}</span>
-            <span className="h-2 rounded-full bg-muted" aria-hidden>
-              <span className="block h-2 rounded-full bg-foreground" style={{ width: `${share * PERCENT}%` }} />
-            </span>
-            <span className="text-sm text-muted-foreground tabular-nums sm:text-right">
-              <span className="font-mono text-foreground">{step.value.toLocaleString()}</span>
-              {ofPrev !== null && ` · ${ofPrev}% of the step before`}
-            </span>
-          </li>
-        );
-      })}
-    </ol>
-  );
-}
-
 /** One day of the accept rate: taken over decided, null on a day with no decisions. */
 export interface RateDay {
   day: string;
