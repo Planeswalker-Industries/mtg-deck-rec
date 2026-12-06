@@ -2,18 +2,23 @@ import { describe, expect, it } from 'vitest';
 import {
   LEARNED_ADD_FEATURES,
   LEARNED_ADD_FEATURES_V2,
+  LEARNED_ADD_FEATURES_V3,
   learnedAddBreakdown,
   learnedAddFeatures,
   learnedLinearScore,
   neutralRateLogits,
   parseLearnedRanker,
+  PLAN_LIFT_FLOOR,
   rateLogits,
   monthOf,
   type LearnedAddInput,
+  type LearnedPlanInput,
+  type LearnedPlanParams,
   type LearnedRanker,
   type LearnedV2Input,
   type LearnedV2Params,
 } from './learned-adds';
+import { buildPlanModel, colourRate, mixtureCards, mixtureLift } from './plans';
 import { parseScoringConfig } from './config';
 import { TEST_SCORING } from './test-config';
 
@@ -269,5 +274,109 @@ describe('scoring settings', () => {
     expect(base.learned).toBeUndefined();
     expect(parseScoringConfig({ ...structuredClone(TEST_SCORING), learned: ranker() }).learned?.version).toBe(1);
     expect(() => parseScoringConfig({ ...structuredClone(TEST_SCORING), learned: { ...ranker(), features: [] } })).toThrow();
+  });
+});
+
+const n3 = LEARNED_ADD_FEATURES_V3.length;
+const at3 = (name: (typeof LEARNED_ADD_FEATURES_V3)[number]) => LEARNED_ADD_FEATURES_V3.indexOf(name);
+const PLAN_PARAMS: LearnedPlanParams = { model: 'test plans', priorWeight: 0.5 };
+
+/** A v3 row weighing the plan lift alone. */
+const rankerV3 = (over: Record<string, unknown> = {}): LearnedRanker => {
+  const weights = new Array<number>(n3).fill(0);
+  weights[at3('plan lift (log)')] = 1;
+  return {
+    version: 3,
+    features: [...LEARNED_ADD_FEATURES_V3],
+    weights,
+    mean: new Array<number>(n3).fill(0),
+    scale: new Array<number>(n3).fill(1),
+    calibration: { slope: 1, intercept: 0 },
+    params: PARAMS,
+    plans: PLAN_PARAMS,
+    fittedOn: 'test',
+    ...over,
+  } as LearnedRanker;
+};
+
+// A hand-made plan model over one colour identity: plan 0 is a sacrifice plan (cards 11 and 12 at lift 8), plan 1 a
+// spellslinger plan (cards 21 and 22 at lift 8); both keep the staple, card 1, at lift 1. Colour rates: the staple 0.6,
+// the plan cards 0.05.
+const PLAN_IDENTITY = 3;
+const planModel = (() => {
+  const vocab = Int32Array.of(1, 11, 12, 21, 22);
+  const rates = Float32Array.of(0.6, 0.05, 0.05, 0.05, 0.05);
+  const planNorm = 0.6 * 1 + 2 * 0.05 * 8;
+  return buildPlanModel(
+    2,
+    Int32Array.of(0, 3, 6),
+    Int32Array.of(11, 12, 1, 21, 22, 1),
+    Float32Array.of(8, 8, 1, 8, 8, 1),
+    vocab,
+    Int32Array.of(PLAN_IDENTITY),
+    rates,
+    Float32Array.of(planNorm, planNorm),
+  );
+})();
+const planInput = (theta: Float32Array, cardId: number): LearnedPlanInput => ({
+  lift: mixtureLift(planModel, theta, cardId),
+  colourRate: colourRate(planModel, PLAN_IDENTITY, cardId),
+  expectedCards: mixtureCards(planModel, theta, PLAN_IDENTITY),
+});
+const features3 = (plan: LearnedPlanInput, base: Partial<LearnedAddInput> = {}) =>
+  learnedAddFeatures(input({ ...base, v2: v2(), plan }), { version: 3, params: PARAMS });
+const SACRIFICE = Float32Array.of(0.9, 0.1);
+
+describe('learned ranker v3', () => {
+  it('keeps the v2 features as its first columns, and a v2 row scores as before', () => {
+    expect(LEARNED_ADD_FEATURES_V3.slice(0, n2)).toEqual([...LEARNED_ADD_FEATURES_V2]);
+    const two = features2({}, { affinity: 0.4 });
+    const three = features3(planInput(SACRIFICE, 11), { affinity: 0.4 });
+    expect(three).toHaveLength(n3);
+    expect([...three.slice(0, n2)]).toEqual([...two]);
+    // The v2 row ignores the plan inputs entirely: same vector, same score, with or without them.
+    const withPlan = learnedAddFeatures(input({ affinity: 0.4, v2: v2(), plan: planInput(SACRIFICE, 11) }), { version: 2, params: PARAMS });
+    expect([...withPlan]).toEqual([...two]);
+    expect(learnedLinearScore(withPlan, rankerV2())).toBe(learnedLinearScore(two, rankerV2()));
+    expect(parseLearnedRanker(rankerV2())?.version).toBe(2);
+  });
+
+  it('parses a v3 row with its plan params, and refuses one without them or on the v2 list', () => {
+    expect(parseLearnedRanker(rankerV3())?.version).toBe(3);
+    const { plans: _plans, ...bare } = rankerV3() as LearnedRanker & { plans: unknown };
+    expect(() => parseLearnedRanker(bare)).toThrow();
+    expect(() => parseLearnedRanker(rankerV3({ features: [...LEARNED_ADD_FEATURES_V2] }))).toThrow(/feature list/);
+    expect(() => parseLearnedRanker(rankerV3({ plans: { model: 'x', priorWeight: 2 } }))).toThrow();
+  });
+
+  it('refuses to compute v3 features without the plan inputs or a mixture', () => {
+    expect(() => learnedAddFeatures(input({ v2: v2() }), { version: 3, params: PARAMS })).toThrow(/plan inputs/);
+    expect(() => features3({ lift: 1, colourRate: 0.1, expectedCards: 0 })).toThrow(/mixture/);
+  });
+
+  it("lifts the deck's plan cards above the other plan's, with the staple at lift 1", () => {
+    const lift = (cardId: number) => features3(planInput(SACRIFICE, cardId))[at3('plan lift (log)')] ?? 0;
+    expect(lift(11)).toBeCloseTo(Math.log(0.9 * 8 + 0.1 * 0));
+    expect(lift(21)).toBeCloseTo(Math.log(0.1 * 8));
+    expect(lift(1)).toBeCloseTo(0);
+    expect(lift(11)).toBeGreaterThan(lift(21));
+    const r = rankerV3();
+    const score = (cardId: number) => learnedLinearScore(features3(planInput(SACRIFICE, cardId)), r);
+    expect(score(11)).toBeGreaterThan(score(1));
+    expect(score(1)).toBeGreaterThan(score(21));
+  });
+
+  it("gives the card's probability under the mixture: colour rate × lift over the expected cards", () => {
+    const x = features3(planInput(SACRIFICE, 11));
+    const expected = mixtureCards(planModel, SACRIFICE, PLAN_IDENTITY);
+    expect(x[at3('plan probability (log)')]).toBeCloseTo(Math.log((0.05 * 7.2) / expected));
+    // The staple is more probable than the deck's own plan card though its lift is lower: the colours' rate counts.
+    expect(features3(planInput(SACRIFICE, 1))[at3('plan probability (log)')]).toBeGreaterThan(x[at3('plan probability (log)')] ?? 0);
+  });
+
+  it('floors a card no plan keeps', () => {
+    const x = features3(planInput(SACRIFICE, 999));
+    expect(x[at3('plan lift (log)')]).toBeCloseTo(Math.log(PLAN_LIFT_FLOOR));
+    expect(Number.isFinite(x[at3('plan probability (log)')])).toBe(true);
   });
 });

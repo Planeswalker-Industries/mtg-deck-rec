@@ -15,6 +15,12 @@ import {
   fitConditionalLogit,
   LEARNED_ADD_FEATURES,
   LEARNED_ADD_FEATURES_V2,
+  LEARNED_ADD_FEATURES_V3,
+  learnedFeatureList,
+  colourRate,
+  mixtureCards,
+  mixtureLift,
+  PLAN_LIFT_FLOOR,
   learnedAddFeatures,
   learnedLinearScore,
   learnedV2Input,
@@ -22,6 +28,7 @@ import {
   neutralRateLogits,
   rateLogits,
   type LearnedAddInput,
+  type LearnedPlanInput,
   type LearnedRanker,
   type LearnedV2Params,
   linearScores,
@@ -43,6 +50,7 @@ import {
   type Interval,
   type LogitFit,
   type NeighbourIndex,
+  type PlanCache,
   type RankGroup,
 } from '@mtg/core/scoring';
 import { DATA_DIR } from '../lib/config';
@@ -80,10 +88,10 @@ import {
   type Settings,
   type Training,
 } from './eval-holdout';
-import { runPlanGrid } from './eval-plans';
+import { armName, loadPlanCache, runPlanGrid } from './eval-plans';
 import { runPlanGallery } from './eval-plans-gallery';
-import { runPlanCheck } from './eval-plans-intrinsic';
-import { runRebuild } from './eval-rebuild';
+import { deckTheta, INTRINSIC_PRIOR_WEIGHT, runPlanCheck } from './eval-plans-intrinsic';
+import { commanderRateOf, minorityDecks, runRebuild, typicality } from './eval-rebuild';
 
 /**
  * `cli eval:ranker`: can a ranker whose weights are fitted from data, over signals beyond play rates (Tagger tags,
@@ -445,6 +453,11 @@ interface World {
   spec: { version: 2; params: LearnedV2Params };
   /** Content vectors of commander keys, for similar commanders. */
   keyVectors: Map<string, Map<string, number>>;
+  /** The plan fit behind the v3 arms (T122), its name, and the weight θ gives the commander's plan mix; null without it. */
+  plans: { cache: PlanCache; name: string; priorWeight: number } | null;
+  /** The app matrix's feature version, 3 with plans (v2's columns first), and its width. */
+  appVersion: 2 | 3;
+  appDims: number;
 }
 
 type Band = BracketBand;
@@ -456,6 +469,7 @@ function buildWorld(
   base: readonly EvalDeck[],
   settings: Settings,
   nearDuplicate: number,
+  plans: World['plans'],
 ): World {
   const training = buildTraining(aggregate(base, data, brackets), data);
   const trainingDecks = groupBy(base, (d) => d.key);
@@ -534,6 +548,9 @@ function buildWorld(
       },
     },
     keyVectors: new Map(),
+    plans,
+    appVersion: plans ? 3 : 2,
+    appDims: learnedFeatureList(plans ? 3 : 2).length,
   };
   for (const [key, a] of training.aggregates)
     if (a.decks >= SIMILAR_MIN_DECKS)
@@ -728,6 +745,13 @@ interface DeckCase {
    * their inputs and today's scores: what the exported weights are fitted, calibrated and graded on.
    */
   app: { ids: number[]; inputs: LearnedAddInput[]; features: Float32Array; todayTotals: Float64Array };
+  /** How typical the deck is: the mean base commander rate of its nonland cards (the rebuild test's measure). */
+  typicality: number;
+  /**
+   * With plans: today's rows whose plan lift sits under the floor (no plan in θ keeps the card), of all rows and of the
+   * hidden ones, and whether θ fell back to a uniform mixture (neither a fold-in nor a commander or colour mix).
+   */
+  planStats: { rows: number; floored: number; hiddenRows: number; hiddenFloored: number; fallback: boolean } | null;
 }
 
 /**
@@ -902,6 +926,23 @@ function deckCase(world: World, ctx: KeyContext, deck: EvalDeck, askDeclared: bo
       return known ? [known] : [];
     }),
   );
+  // The deck's plan (T122): θ from its visible nonland cards, folded in and mixed with its commander's plan mix, as the
+  // plans' held-out perplexity chose; uniform in the rare case the plan fit knows neither (counted in the report).
+  const plan = world.plans
+    ? deckPlan(
+        world,
+        deck,
+        visible.filter((id) => data.nonland.has(id)),
+      )
+    : null;
+  const planInput = (id: number): LearnedPlanInput | undefined =>
+    plan
+      ? {
+          lift: mixtureLift(plan.model, plan.theta, id),
+          colourRate: colourRate(plan.model, deck.identity, id),
+          expectedCards: plan.expectedCards,
+        }
+      : undefined;
   const appInputs = today.map((id): LearnedAddInput => {
     const card = data.cards.get(id)!;
     const pull = affinity ? deckAffinity(id, visible, affinity.lifts, affinity.weights, settings.scoring.affinity) : null;
@@ -914,9 +955,10 @@ function deckCase(world: World, ctx: KeyContext, deck: EvalDeck, askDeclared: bo
       manaValue: card.summary.manaValue,
       typeLine: card.summary.typeLine,
       v2: learnedV2Input(card, model.rates(id), model.corpus, asked),
+      plan: planInput(id),
     };
   });
-  const appFeatures = new Float32Array(today.length * APP_DIMS);
+  const appFeatures = new Float32Array(today.length * world.appDims);
   writeAppFeatures(world, appInputs, appFeatures, bracket);
   const app = {
     ids: today,
@@ -924,16 +966,46 @@ function deckCase(world: World, ctx: KeyContext, deck: EvalDeck, askDeclared: bo
     features: appFeatures,
     todayTotals: Float64Array.from(today, (id) => todayTotal.get(id) ?? Number.NaN),
   };
-  return { deck, hidden, today, todayAll, candidates, features, declared, estimated, inputs, app };
+  const isFloored = (input: LearnedAddInput) => (input.plan?.lift ?? 0) < PLAN_LIFT_FLOOR;
+  const hiddenInputs = appInputs.filter((_, row) => hiddenSet.has(today[row]!));
+  const planStats = plan
+    ? {
+        rows: appInputs.length,
+        floored: appInputs.filter(isFloored).length,
+        hiddenRows: hiddenInputs.length,
+        hiddenFloored: hiddenInputs.filter(isFloored).length,
+        fallback: plan.fallback,
+      }
+    : null;
+  const deckTypicality = typicality(nonland, (id) => commanderRateOf(model.rates(id)));
+  return { deck, hidden, today, todayAll, candidates, features, declared, estimated, inputs, app, typicality: deckTypicality, planStats };
 }
 
-/** A card's app features (`learnedAddFeatures`, the exported row's spec) with the bracket asked for set to `bracket`. */
+/** A deck's plan mixture θ from its visible nonland cards (`deckTheta`), the plan model, and its expected cards under θ. */
+function deckPlan(world: World, deck: EvalDeck, visibleNonland: readonly number[]) {
+  const { cache, priorWeight } = world.plans!;
+  const mixed = deckTheta(cache.model, cache.commanders, { key: deck.key, identity: deck.identity, cards: visibleNonland }, priorWeight);
+  let theta = mixed?.theta ?? new Float32Array(cache.model.k).fill(1 / cache.model.k);
+  let expectedCards = mixtureCards(cache.model, theta, deck.identity);
+  // Colours the plan fit never saw have no plan norms: no plan can say anything about the deck.
+  const fallback = mixed === null || !(expectedCards > 0);
+  if (!(expectedCards > 0)) {
+    theta = new Float32Array(cache.model.k).fill(1 / cache.model.k);
+    expectedCards = 1;
+  }
+  return { model: cache.model, theta, expectedCards, fallback };
+}
+
+/** A card's app features (`learnedAddFeatures`, at the app matrix's version) with the bracket asked for set to `bracket`. */
 const appFeaturesAt = (world: World, input: LearnedAddInput, bracket: number) =>
-  learnedAddFeatures(input.v2 ? { ...input, v2: { ...input.v2, bracket } } : input, world.spec);
+  learnedAddFeatures(input.v2 ? { ...input, v2: { ...input.v2, bracket } } : input, {
+    version: world.appVersion,
+    params: world.spec.params,
+  });
 
 /** The app's features for today's list at `bracket`, row by row, as `rankAdds` computes them. */
 function writeAppFeatures(world: World, inputs: readonly LearnedAddInput[], features: Float32Array, bracket: number): void {
-  inputs.forEach((input, row) => features.set(appFeaturesAt(world, input, bracket), row * APP_DIMS));
+  inputs.forEach((input, row) => features.set(appFeaturesAt(world, input, bracket), row * world.appDims));
 }
 
 /**
@@ -943,7 +1015,7 @@ function writeAppFeatures(world: World, inputs: readonly LearnedAddInput[], feat
  */
 function writeBracketColumns(world: World, inputs: readonly LearnedAddInput[], features: Float32Array, bracket: number): void {
   inputs.forEach((input, row) => {
-    const x = appFeaturesAt(world, input, bracket);
+    const x = learnedAddFeatures(input.v2 ? { ...input, v2: { ...input.v2, bracket } } : input, world.spec);
     for (const column of V2_COLUMNS) {
       const v = x[column.app] ?? 0;
       features[row * DIMS + column.matrix] = Number.isFinite(v) ? v : 0;
@@ -1014,6 +1086,22 @@ interface Checkpoint {
   evalGraded: number;
   grader: Grader;
   bracketGrades: BracketGrades;
+  plan: PlanRun | null;
+}
+
+/**
+ * The plan arms (T122, Task 4): v3 rows over today's list (v2's features plus the deck's plan) and two ablations, fitted
+ * on the same fit decks as v2; the graded decks' grades on them, kept per deck so the least typical quarter can be cut
+ * once every deck is graded; and how often the plan inputs hit their floor.
+ */
+interface PlanRun {
+  /** The full v3 row, and the same fitted on the fit set's minority decks only. */
+  rankers: { name: string; ranker: LearnedRanker }[];
+  /** The ablations: v2's columns plus one plan feature. */
+  fits: { name: string; fit: LogitFit }[];
+  fitMinorityDecks: number;
+  records: { key: string; id: string; typicality: number; metrics: Map<string, DeckMetrics> }[];
+  stats: { rows: number; floored: number; hiddenRows: number; hiddenFloored: number; fallbacks: number; decks: number };
 }
 
 /** Writes a checkpoint whole or not at all: to a temporary file, then renamed over the last one. */
@@ -1047,7 +1135,17 @@ interface Grader {
   coverage: { candidates: number[]; today: number[] };
 }
 
-function grade(grader: Grader, world: World, c: DeckCase, ctx: KeyContext, rankings: ReadonlyMap<string, readonly number[]>): void {
+/** One deck's grades for one ranking: recall, over non-staple and new hidden cards (null with none), and its top's hits. */
+interface DeckMetrics {
+  recall: number;
+  deep: number | null;
+  fresh: number | null;
+  hits: number;
+  stapleHits: number;
+}
+
+/** Grades each ranking of a deck against its hidden cards. */
+function deckMetrics(world: World, c: DeckCase, rankings: ReadonlyMap<string, readonly number[]>): Map<string, DeckMetrics> {
   const e = world.settings.eval;
   const isStaple = (id: number) => world.safeBaseline(id) >= e.stapleBaselineRate;
   const deckMonth = monthIndex(c.deck.month);
@@ -1058,24 +1156,54 @@ function grade(grader: Grader, world: World, c: DeckCase, ctx: KeyContext, ranki
   const hidden = new Set(c.hidden);
   const deep = new Set(c.hidden.filter((id) => !isStaple(id)));
   const fresh = new Set(c.hidden.filter(isNew));
+  return new Map(
+    [...rankings].map(([arm, ranked]) => {
+      const hits = ranked.slice(0, e.recallAt).filter((id) => hidden.has(id));
+      return [
+        arm,
+        {
+          recall: recallAt(ranked, hidden, e.recallAt),
+          deep: deep.size > 0 ? recallAt(ranked, deep, e.recallAt) : null,
+          fresh: fresh.size > 0 ? recallAt(ranked, fresh, e.recallAt) : null,
+          hits: hits.length,
+          stapleHits: hits.filter(isStaple).length,
+        },
+      ];
+    }),
+  );
+}
+
+/** Adds a deck's grades to the grader's totals under its commander key. */
+function addMetrics(grader: Grader, key: string, metrics: ReadonlyMap<string, DeckMetrics>): void {
+  for (const [arm, m] of metrics) {
+    let totals = grader.arms.get(arm);
+    if (!totals) grader.arms.set(arm, (totals = { byKey: new Map(), hits: 0, stapleHits: 0 }));
+    let perKey = totals.byKey.get(key);
+    if (!perKey) totals.byKey.set(key, (perKey = { recall: [], deep: [], fresh: [] }));
+    totals.hits += m.hits;
+    totals.stapleHits += m.stapleHits;
+    perKey.recall.push(m.recall);
+    if (m.deep !== null) perKey.deep.push(m.deep);
+    if (m.fresh !== null) perKey.fresh.push(m.fresh);
+  }
+}
+
+/** Grades a deck's rankings into the grader; returns its grades, for the plan section's minority decks. */
+function grade(
+  grader: Grader,
+  world: World,
+  c: DeckCase,
+  ctx: KeyContext,
+  rankings: ReadonlyMap<string, readonly number[]>,
+): Map<string, DeckMetrics> {
   grader.buckets.set(ctx.key, ctx.bucket);
   const candidateSet = new Set(c.candidates);
   grader.coverage.candidates.push(c.hidden.filter((id) => candidateSet.has(id)).length / c.hidden.length);
   const todaySet = new Set(c.todayAll);
   grader.coverage.today.push(c.hidden.filter((id) => todaySet.has(id)).length / c.hidden.length);
-  for (const [arm, ranked] of rankings) {
-    let totals = grader.arms.get(arm);
-    if (!totals) grader.arms.set(arm, (totals = { byKey: new Map(), hits: 0, stapleHits: 0 }));
-    let perKey = totals.byKey.get(ctx.key);
-    if (!perKey) totals.byKey.set(ctx.key, (perKey = { recall: [], deep: [], fresh: [] }));
-    const top = ranked.slice(0, e.recallAt);
-    const hits = top.filter((id) => hidden.has(id));
-    totals.hits += hits.length;
-    totals.stapleHits += hits.filter(isStaple).length;
-    perKey.recall.push(recallAt(ranked, hidden, e.recallAt));
-    if (deep.size > 0) perKey.deep.push(recallAt(ranked, deep, e.recallAt));
-    if (fresh.size > 0) perKey.fresh.push(recallAt(ranked, fresh, e.recallAt));
-  }
+  const metrics = deckMetrics(world, c, rankings);
+  addMetrics(grader, ctx.key, metrics);
+  return metrics;
 }
 
 interface ArmSummary {
@@ -1092,8 +1220,20 @@ interface ArmSummary {
 const TODAY = 'today';
 const TODAY_ALL = 'today, lands included';
 
-function summarizeArms(grader: Grader, e: EvalConfig): ArmSummary[] {
-  const today = grader.arms.get(TODAY);
+/** The plan arms (T122, Task 4), all on today's list as the app v2 arm is. */
+const PLAN_ARM = 'app v3: v2 + plans';
+const PLAN_MINORITY_ARM = 'app v3: v2 + plans, fitted on minority decks';
+const PLAN_LIFT_ARM = 'app v3 ablation: v2 + plan lift only';
+const PLAN_PROB_ARM = 'app v3 ablation: v2 + plan probability only';
+/** The rankings the plan section grades against v2, for all decks and for the least typical quarter. */
+const PLAN_SECTION_ARMS = [TODAY, APP_ARM, PLAN_ARM, PLAN_MINORITY_ARM, PLAN_LIFT_ARM, PLAN_PROB_ARM];
+/** The plan's harm guard: v2 + plans' paired interval lower bound against v2 stays at or above −0.5 points. */
+const PLAN_RECALL_MARGIN = -0.005;
+const PLAN_LIFT_COLUMN = LEARNED_ADD_FEATURES_V3.indexOf('plan lift (log)');
+const PLAN_PROB_COLUMN = LEARNED_ADD_FEATURES_V3.indexOf('plan probability (log)');
+
+function summarizeArms(grader: Grader, e: EvalConfig, reference = TODAY): ArmSummary[] {
+  const today = grader.arms.get(reference);
   if (!today) return [];
   const keys = [...today.byKey.keys()].sort();
   const keyMean = (t: ArmTotals, k: string, field: 'recall' | 'deep' | 'fresh') => {
@@ -1248,22 +1388,33 @@ function bracketReport(grades: BracketGrades, e: EvalConfig): string[] {
  */
 function exportedRanker(
   groups: readonly (RankGroup & { totals: Float64Array })[],
+  stride: number,
   takenAt: string,
   heldAfter: string,
   params: LearnedV2Params,
   countsTopdeck: boolean,
+  plans: Extract<LearnedRanker, { version: 3 }>['plans'] | null = null,
+  note = '',
 ): LearnedRanker {
-  const fit = fitConditionalLogit(groups, APP_DIMS, LOGIT_OPTIONS);
-  const draft: LearnedRanker = {
-    version: 2,
+  const features = plans ? LEARNED_ADD_FEATURES_V3 : LEARNED_ADD_FEATURES_V2;
+  const dims = features.length;
+  const fit = fitConditionalLogit(
+    groups,
+    stride,
+    LOGIT_OPTIONS,
+    Array.from({ length: dims }, (_, j) => j),
+  );
+  const shared = {
     params,
-    features: [...LEARNED_ADD_FEATURES_V2],
     weights: Array.from(fit.weights),
     mean: Array.from(fit.scaler.mean),
     scale: Array.from(fit.scaler.scale),
     calibration: { slope: 1, intercept: 0 },
-    fittedOn: `eval:ranker, snapshot ${takenAt}, decks updated up to ${heldAfter}, ${groups.length} decks, ${countsTopdeck ? 'TopDeck counted' : 'TopDeck not counted'}`,
+    fittedOn: `eval:ranker, snapshot ${takenAt}, decks updated up to ${heldAfter}, ${groups.length} decks${note}, ${countsTopdeck ? 'TopDeck counted' : 'TopDeck not counted'}`,
   };
+  const draft: LearnedRanker = plans
+    ? { version: 3, ...shared, features: [...LEARNED_ADD_FEATURES_V3], plans }
+    : { version: 2, ...shared, features: [...LEARNED_ADD_FEATURES_V2] };
   let n = 0;
   let sx = 0;
   let sy = 0;
@@ -1274,7 +1425,7 @@ function exportedRanker(
     for (let row = 0; row < g.rows; row++) {
       const total = g.totals[row] ?? Number.NaN;
       if (!Number.isFinite(total)) continue;
-      const x = learnedLinearScore(Float64Array.from(g.features.subarray(row * APP_DIMS, (row + 1) * APP_DIMS)), draft);
+      const x = learnedLinearScore(Float64Array.from(g.features.subarray(row * stride, row * stride + dims)), draft);
       const y = Math.log(Math.max(TOTAL_FLOOR, total) / Math.max(TOTAL_FLOOR, 1 - total));
       n++;
       sx += x;
@@ -1292,6 +1443,121 @@ function exportedRanker(
   if (!(covariance > 0 && varX > 0)) throw new Error(`eval:ranker: the learned score runs against today's (covariance ${covariance}).`);
   const slope = Math.sqrt(varY / varX);
   return { ...draft, calibration: { slope, intercept: meanY - slope * meanX } };
+}
+
+/** A fit deck's rows on today's list, with what the export's calibration and the minority cut need. */
+type AppGroup = RankGroup & { totals: Float64Array; id: string; typicality: number };
+
+/**
+ * The plan arms, fitted on the same fit decks and rows as v2: the full v3 row, the same on the fit set's least typical
+ * quarter (the rebuild test's minority cut), and v2's columns plus each plan feature alone, to show which one carries
+ * the weight.
+ */
+function fitPlanArms(groups: readonly AppGroup[], world: World, takenAt: string, heldAfter: string, countsTopdeck: boolean): PlanRun {
+  const plans = { model: world.plans!.name, priorWeight: world.plans!.priorWeight };
+  const cut = minorityDecks(groups);
+  const minority = groups.filter((g) => cut.has(g.id));
+  const params = world.spec.params;
+  const v2Columns = LEARNED_ADD_FEATURES_V2.map((_, j) => j);
+  return {
+    rankers: [
+      { name: PLAN_ARM, ranker: exportedRanker(groups, world.appDims, takenAt, heldAfter, params, countsTopdeck, plans) },
+      {
+        name: PLAN_MINORITY_ARM,
+        ranker: exportedRanker(minority, world.appDims, takenAt, heldAfter, params, countsTopdeck, plans, ' (the least typical quarter)'),
+      },
+    ],
+    fits: [
+      { name: PLAN_LIFT_ARM, fit: fitConditionalLogit(groups, world.appDims, LOGIT_OPTIONS, [...v2Columns, PLAN_LIFT_COLUMN]) },
+      { name: PLAN_PROB_ARM, fit: fitConditionalLogit(groups, world.appDims, LOGIT_OPTIONS, [...v2Columns, PLAN_PROB_COLUMN]) },
+    ],
+    fitMinorityDecks: minority.length,
+    records: [],
+    stats: { rows: 0, floored: 0, hiddenRows: 0, hiddenFloored: 0, fallbacks: 0, decks: 0 },
+  };
+}
+
+/** The plan section of the report: v3 against v2 on all graded decks and the least typical quarter, and the weights. */
+function planReport(run: PlanRun, world: World, grader: Grader, e: EvalConfig, fitDecks: number): string[] {
+  const plans = world.plans!;
+  const cut = minorityDecks(run.records);
+  const minorityGrader: Grader = { arms: new Map(), buckets: grader.buckets, coverage: { candidates: [], today: [] } };
+  for (const r of run.records) if (cut.has(r.id)) addMetrics(minorityGrader, r.key, r.metrics);
+  const typicalityCut = Math.max(...run.records.filter((r) => cut.has(r.id)).map((r) => r.typicality));
+  const t = run.stats;
+  const full = summarizeArms(grader, e, APP_ARM).find((s) => s.arm === PLAN_ARM);
+  const guard = full ? full.vsToday.low >= PLAN_RECALL_MARGIN : false;
+  const lines = [
+    '',
+    '## Plan features (T122, Task 4)',
+    '',
+    `Plans: ${plans.name}. A deck's θ = ${1 - plans.priorWeight} × the fold-in of its visible nonland cards + ${plans.priorWeight} × its ` +
+      `commander's plan mix (its colours' for a commander the base never saw). v3 = v2's features + plan lift (log of Σ θ_k H_kc, ` +
+      `floored at ${PLAN_LIFT_FLOOR}) + plan probability (log of the colours' rate × that lift over the deck's expected cards under θ). ` +
+      `Every arm here ranks today's list, as the app v2 row does, and is fitted on the same ${fitDecks} fit decks; the minority fit ` +
+      `uses the fit set's least typical quarter (${run.fitMinorityDecks} decks). "vs v2" is paired over commanders.`,
+    '',
+    `Plan inputs at the floor (no plan in θ keeps the card): ${pct(t.floored / Math.max(1, t.rows))} of today's rows, ` +
+      `${pct(t.hiddenFloored / Math.max(1, t.hiddenRows))} of the hidden cards among them. θ fell back to uniform for ${t.fallbacks} of ${t.decks} decks.`,
+    '',
+    full
+      ? `**Plain recall check: ${guard ? 'PASS' : 'FAIL'}.** v2 + plans against v2: ${signed(full.vsToday)} points; the bar is a lower bound of at least ` +
+        `${(PLAN_RECALL_MARGIN * 100).toFixed(1)}.`
+      : '**Plain recall check: no v3 grades.**',
+  ];
+  const section = (title: string, g: Grader) => {
+    const summaries = summarizeArms(g, e, APP_ARM).filter((s) => PLAN_SECTION_ARMS.includes(s.arm));
+    summaries.sort((a, b) => PLAN_SECTION_ARMS.indexOf(a.arm) - PLAN_SECTION_ARMS.indexOf(b.arm));
+    const buckets = Object.keys(summaries[0]?.buckets ?? {}).sort();
+    lines.push(
+      '',
+      `### ${title}`,
+      '',
+      `| Ranking | Recall@${e.recallAt} | vs v2, points | Deep recall | Deep vs v2 | New-card recall | Sol Ring rate | ${buckets.join(' | ')} |`,
+      `|---|---|---|---|---|---|---|${buckets.map(() => '---|').join('')}`,
+      ...summaries.map(
+        (s) =>
+          `| ${s.arm} | ${interval(s.recall)} | ${s.arm === APP_ARM ? '' : signed(s.vsToday)} | ${interval(s.deep)} | ` +
+          `${s.arm === APP_ARM ? '' : signed(s.deepVsToday)} | ${pct(s.fresh)} | ${pct(s.stapleRate)} | ${buckets.map((b) => pct(s.buckets[b] ?? 0)).join(' | ')} |`,
+      ),
+    );
+  };
+  section(`All graded decks (${run.records.length})`, grader);
+  section(`Minority decks: the least typical quarter (${cut.size}, typicality up to ${pct(typicalityCut)})`, minorityGrader);
+
+  // Weights per standardised feature: the two exported rows by name, the ablations by their columns.
+  const v3 = run.rankers.find((r) => r.name === PLAN_ARM)?.ranker;
+  const v3Minority = run.rankers.find((r) => r.name === PLAN_MINORITY_ARM)?.ranker;
+  const ablation = (name: string, column: number) => {
+    const f = run.fits.find((x) => x.name === name)?.fit;
+    const j = f ? f.columns.indexOf(column) : -1;
+    return f && j !== -1 ? (f.weights[j] ?? 0).toFixed(3) : '';
+  };
+  lines.push(
+    '',
+    '### v3 weights',
+    '',
+    'Per standardised feature (one standard deviation over the fit rows), so sizes compare across features and arms.',
+    '',
+    '| Feature | v3 | v3, minority fit | v2 + plan lift only | v2 + plan probability only |',
+    '|---|---|---|---|---|',
+    ...LEARNED_ADD_FEATURES_V3.map(
+      (f, j) =>
+        `| ${f} | ${(v3?.weights[j] ?? 0).toFixed(3)} | ${(v3Minority?.weights[j] ?? 0).toFixed(3)} | ${ablation(PLAN_LIFT_ARM, j)} | ${ablation(PLAN_PROB_ARM, j)} |`,
+    ),
+  );
+  if (v3) {
+    const lift = v3.weights[PLAN_LIFT_COLUMN] ?? 0;
+    const prob = v3.weights[PLAN_PROB_COLUMN] ?? 0;
+    const larger = Math.abs(lift) >= Math.abs(prob) ? 'plan lift' : 'plan probability';
+    lines.push(
+      '',
+      `In the full v3 row, plan lift weighs ${lift.toFixed(3)} and plan probability ${prob.toFixed(3)}: ${larger} carries more of it. ` +
+        `Plan probability is log(colours' rate) + plan lift less a per-deck constant, and v2 already holds the colour baseline, so ` +
+        `each can stand in for the other; the ablation rows above say how much recall each adds alone.`,
+    );
+  }
+  return lines;
 }
 
 /** Writes the exported weights as JSON and as the SQL that puts them in `app_config.learned_ranker` (owner runs it). */
@@ -1378,7 +1644,10 @@ export async function evalRanker({
   countTopdeck = false,
   rebuild = false,
   plans = null,
+  planFeatures = null,
 }: {
+  /** The plan fit whose features the v3 arms add (T122, Task 4): K, background and seed of a cached `--plans` fit. */
+  planFeatures?: { k: number; background: boolean; seed: number } | null;
   /** The plan grid (T122): fit plans on this split's base for every K, seed and background, graded by held-out perplexity. */
   plans?: {
     ks?: number[];
@@ -1526,6 +1795,20 @@ export async function evalRanker({
     console.log(`eval:ranker --rebuild: report in ${file} (${Math.round((Date.now() - started) / MS_PER_SECOND)} s).`);
     return;
   }
+  // The plan fit for the v3 arms: fitted on this very base, or the graded and fit decks could have shaped the plans.
+  let planWorld: World['plans'] = null;
+  if (planFeatures) {
+    const cache = loadPlanCache({ snapshot: path.basename(snapshotIn), heldAfter, seed: e.seed }, planFeatures);
+    if (cache.info.decks !== base.length)
+      throw new Error(
+        `eval:ranker: the plan fit ${armName(planFeatures)} saw ${cache.info.decks} base decks; this run's base has ${base.length}. Fit plans on this split first (--plans).`,
+      );
+    planWorld = {
+      cache,
+      name: `${armName(planFeatures)}, snapshot ${cache.split.snapshot}, held after ${heldAfter}`,
+      priorWeight: INTRINSIC_PRIOR_WEIGHT,
+    };
+  }
   // A checkpoint per run setting: the snapshot, the split, the guard, the features and the models. A dump isn't
   // resumable, so a dumping run keeps none.
   const signature = JSON.stringify({
@@ -1539,7 +1822,8 @@ export async function evalRanker({
     countsTopdeck: config.countTopdeckDecks,
     features: FEATURES,
     models: MODELS,
-    appFeatures: LEARNED_ADD_FEATURES_V2,
+    appFeatures: planWorld ? LEARNED_ADD_FEATURES_V3 : LEARNED_ADD_FEATURES_V2,
+    plans: planWorld ? { name: planWorld.name, priorWeight: planWorld.priorWeight } : null,
     // The v2 inputs: band counts from the tally's own rule and each deck's asked bracket (T114).
     counting: 'bands-v2',
   });
@@ -1554,7 +1838,7 @@ export async function evalRanker({
       console.log(`eval:ranker: resuming from ${checkpointFile}: models fitted, ${saved.doneKeys.size} commanders graded.`);
     }
   }
-  const world = clock.time('world', () => buildWorld(data, content, brackets, base, settings, nearDuplicate));
+  const world = clock.time('world', () => buildWorld(data, content, brackets, base, settings, nearDuplicate, planWorld));
   const isStaple = (id: number) => world.safeBaseline(id) >= e.stapleBaselineRate;
   const isNewFor = (deck: EvalDeck) => (id: number) => {
     const release = data.facts.get(id)?.releaseMonth;
@@ -1564,10 +1848,11 @@ export async function evalRanker({
   let fitGraded = checkpoint?.fitGraded ?? 0;
   let models: FittedModel[] = checkpoint?.models ?? [];
   let appRanker: LearnedRanker | null = checkpoint?.appRanker ?? null;
+  let planRun: PlanRun | null = checkpoint?.plan ?? null;
   if (!checkpoint) {
     // Fit set: candidates and features, kept for fitting, then let go.
     const fitGroups: RankGroup[] = [];
-    const appGroups: (RankGroup & { totals: Float64Array })[] = [];
+    const appGroups: AppGroup[] = [];
     const fitDump = dumpDir ? new Dump(dumpDir, 'fit') : null;
     fitGraded = clock.time('fit features', () =>
       forEachCase(world, fit, (c, ctx) => {
@@ -1576,13 +1861,22 @@ export async function evalRanker({
         if (positives.length > 0) fitGroups.push({ features: c.features, rows: c.candidates.length, positives });
         const appPositives = c.app.ids.flatMap((id, row) => (hidden.has(id) ? [row] : []));
         if (appPositives.length > 0)
-          appGroups.push({ features: c.app.features, rows: c.app.ids.length, positives: appPositives, totals: c.app.todayTotals });
+          appGroups.push({
+            features: c.app.features,
+            rows: c.app.ids.length,
+            positives: appPositives,
+            totals: c.app.todayTotals,
+            id: c.deck.id,
+            typicality: c.typicality,
+          });
         fitDump?.write(c, ctx, {}, isStaple, isNewFor(c.deck));
       }),
     );
     appRanker = clock.time('fitting', () =>
-      exportedRanker(appGroups, snapshot.takenAt, heldAfter, world.spec.params, config.countTopdeckDecks),
+      exportedRanker(appGroups, world.appDims, snapshot.takenAt, heldAfter, world.spec.params, config.countTopdeckDecks),
     );
+    if (world.plans)
+      planRun = clock.time('fitting', () => fitPlanArms(appGroups, world, snapshot.takenAt, heldAfter, config.countTopdeckDecks));
     appGroups.length = 0;
     fitDump?.close();
     console.log(`eval:ranker: ${fitGraded} fit decks, ${fitGroups.reduce((s, g) => s + g.rows, 0)} candidate rows.`);
@@ -1614,6 +1908,7 @@ export async function evalRanker({
         evalGraded: gradedBefore,
         grader,
         bracketGrades,
+        plan: planRun,
       });
   };
   save();
@@ -1661,7 +1956,7 @@ export async function evalRanker({
               ),
         );
         const appScores = c.app.ids.map((_, row) =>
-          learnedLinearScore(Float64Array.from(c.app.features.subarray(row * APP_DIMS, (row + 1) * APP_DIMS)), ranker),
+          learnedLinearScore(Float64Array.from(c.app.features.subarray(row * world.appDims, row * world.appDims + APP_DIMS)), ranker),
         );
         rankings.set(
           APP_ARM,
@@ -1670,7 +1965,42 @@ export async function evalRanker({
             .sort((a, b) => b.s - a.s || a.id - b.id)
             .map((x) => x.id),
         );
-        grade(grader, world, c, ctx, rankings);
+        if (planRun) {
+          const stride = world.appDims;
+          const byScore = (score: (row: number) => number) =>
+            c.app.ids
+              .map((id, row) => ({ id, s: score(row) }))
+              .sort((a, b) => b.s - a.s || a.id - b.id)
+              .map((x) => x.id);
+          for (const { name, ranker: row } of planRun.rankers)
+            rankings.set(
+              name,
+              byScore((r) => learnedLinearScore(Float64Array.from(c.app.features.subarray(r * stride, (r + 1) * stride)), row)),
+            );
+          for (const { name, fit: ablation } of planRun.fits) {
+            const scores = linearScores(c.app.features, c.app.ids.length, stride, ablation);
+            rankings.set(
+              name,
+              byScore((r) => scores[r] ?? 0),
+            );
+          }
+        }
+        const metrics = grade(grader, world, c, ctx, rankings);
+        if (planRun && c.planStats) {
+          planRun.records.push({
+            key: ctx.key,
+            id: c.deck.id,
+            typicality: c.typicality,
+            metrics: new Map(PLAN_SECTION_ARMS.flatMap((arm) => (metrics.has(arm) ? [[arm, metrics.get(arm)!]] : []))),
+          });
+          const t = planRun.stats;
+          t.decks++;
+          t.rows += c.planStats.rows;
+          t.floored += c.planStats.floored;
+          t.hiddenRows += c.planStats.hiddenRows;
+          t.hiddenFloored += c.planStats.hiddenFloored;
+          if (c.planStats.fallback) t.fallbacks++;
+        }
         if (bracketTest && c.declared !== null) {
           const band = bandOf(c.declared);
           recordCell(bracketGrades, `${TODAY}|${band}|-`, deckRecall(world, c, c.today));
@@ -1680,7 +2010,7 @@ export async function evalRanker({
               const asking = new Float32Array(c.app.features.length);
               writeAppFeatures(world, c.app.inputs, asking, asked);
               const scores = c.app.ids.map((_, row) =>
-                learnedLinearScore(Float64Array.from(asking.subarray(row * APP_DIMS, (row + 1) * APP_DIMS)), ranker),
+                learnedLinearScore(Float64Array.from(asking.subarray(row * world.appDims, row * world.appDims + APP_DIMS)), ranker),
               );
               return c.app.ids
                 .map((id, row) => ({ id, s: scores[row] ?? 0 }))
@@ -1761,6 +2091,7 @@ export async function evalRanker({
   const sorted = [...summaries].sort((a, b) => order(a) - order(b) || (order(a) === 3 ? b.recall.mean - a.recall.mean : 0));
   for (const s of sorted) lines.push(row(s));
   if (bracketTest) lines.push(...bracketReport(bracketGrades, e));
+  if (planRun && world.plans) lines.push(...planReport(planRun, world, grader, e, fitGraded));
   lines.push(
     '',
     '## Learned weights',
@@ -1788,6 +2119,12 @@ export async function evalRanker({
   );
   const exported = writeExport(ranker, new Date().toISOString().replace(/[:.]/g, '-'));
   lines.push(`Exported weights: ${exported.json}; SQL for app_config.learned_ranker: ${exported.sql}.`, '');
+  if (planRun) {
+    // The v3 rows for Task 5's builds: JSON only, never SQL (nothing serves plans).
+    const file = path.join(DATA_DIR, 'reports', `learned-ranker-v3-${new Date().toISOString().replace(/[:.]/g, '-')}.json`);
+    writeFileSync(file, JSON.stringify(Object.fromEntries(planRun.rankers.map((r) => [r.name, r.ranker])), null, 2));
+    lines.push(`v3 rows (evaluation only): ${file}.`, '');
+  }
   const report = lines.join('\n');
   const dir = path.join(DATA_DIR, 'reports');
   mkdirSync(dir, { recursive: true });

@@ -98,7 +98,7 @@ Sprint "Plans" (plan `docs/plan_files/2026-12-05-plans.md`):
 - [x] Task 1: The rebuild test and v2's baseline
 - [x] Task 2: The plan model in core
 - [x] Task 3: Fit plans on the base and check they're strategies
-- [ ] Task 4: Plan features in the learned ranker
+- [x] Task 4: Plan features in the learned ranker
 - [ ] Task 5: Plan-aware Build, each part measured separately
 - [ ] Task 6: Marginal plan value
 - [ ] Task 7: Final half, blind review and the decision report

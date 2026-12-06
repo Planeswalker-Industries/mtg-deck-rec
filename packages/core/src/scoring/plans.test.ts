@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { seededRandom } from './evaluate';
 import {
+  buildPlanModel,
   colourRate,
   commanderMixes,
   fitPlans,
   foldIn,
+  mixtureCards,
+  mixtureLift,
   parsePlans,
   planTagCounts,
   serializePlans,
@@ -172,6 +175,38 @@ describe('foldIn', () => {
   it('returns no mass for a deck with no known cards', () => {
     expect([...foldIn(fit.model, [123_456], IDENTITY)].every((v) => v === 0)).toBe(true);
     expect([...foldIn(fit.model, PLANS[0]!, 12_345)].every((v) => v === 0)).toBe(true);
+  });
+});
+
+describe('mixtureLift and mixtureCards', () => {
+  // Two plans over cards 1–3 in one colour identity: plan 0 keeps cards 1 (lift 4) and 2 (lift 1), plan 1 keeps card 2
+  // (lift 1) and card 3 (lift 6). Colour rates 0.5, 0.25, 0.1.
+  const rates = Float32Array.of(0.5, 0.25, 0.1);
+  const model = buildPlanModel(
+    2,
+    Int32Array.of(0, 2, 4),
+    Int32Array.of(1, 2, 2, 3),
+    Float32Array.of(4, 1, 1, 6),
+    Int32Array.of(1, 2, 3),
+    Int32Array.of(IDENTITY),
+    rates,
+    Float32Array.of(0.5 * 4 + 0.25 * 1, 0.25 * 1 + 0.1 * 6),
+  );
+  const theta = Float32Array.of(0.75, 0.25);
+
+  it('weighs each plan that keeps the card by the mixture', () => {
+    expect(mixtureLift(model, theta, 1)).toBeCloseTo(3);
+    expect(mixtureLift(model, theta, 2)).toBeCloseTo(1);
+    expect(mixtureLift(model, theta, 3)).toBeCloseTo(1.5);
+    expect(mixtureLift(model, theta, 99)).toBe(0);
+  });
+
+  it('gives the expected cards under the mixture, so card probabilities sum to 1', () => {
+    const cards = mixtureCards(model, theta, IDENTITY);
+    expect(cards).toBeCloseTo(0.75 * 2.25 + 0.25 * 0.85);
+    const total = [1, 2, 3].reduce((s, c) => s + (colourRate(model, IDENTITY, c) * mixtureLift(model, theta, c)) / cards, 0);
+    expect(total).toBeCloseTo(1);
+    expect(mixtureCards(model, theta, 12_345)).toBe(0);
   });
 });
 

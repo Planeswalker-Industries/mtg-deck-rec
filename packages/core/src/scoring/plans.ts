@@ -478,6 +478,25 @@ export function foldIn(
   return mixture;
 }
 
+/** Σ_k θ_k · H_kc: the card's lift over its colours' rate under a deck's mixture θ. 0 when no plan θ weighs keeps it. */
+export function mixtureLift(model: PlanModel, theta: Float32Array, cardId: number): number {
+  const entry = model.byCard.get(cardId);
+  if (!entry) return 0;
+  let lift = 0;
+  for (let i = 0; i < entry.plans.length; i++) lift += theta[entry.plans[i]!]! * entry.loadings[i]!;
+  return lift;
+}
+
+/** Σ_k θ_k · Σ_c B_gc · H_kc: the cards a deck of these colours plays under θ, the denominator of a card's probability
+ * under the mixture (B_gc · lift over this). 0 for colours the fit never saw. */
+export function mixtureCards(model: PlanModel, theta: Float32Array, identity: number): number {
+  const g = model.identityRow.get(identity);
+  if (g === undefined) return 0;
+  let cards = 0;
+  for (let p = 0; p < model.k; p++) cards += theta[p]! * model.planNorms[g * model.k + p]!;
+  return cards;
+}
+
 export interface CommanderMixes {
   k: number;
   /** Commander key → its colours, its decks with any plan mass, and its mean mixture shrunk toward its colours'. */

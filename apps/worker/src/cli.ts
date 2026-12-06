@@ -54,7 +54,7 @@ Commands:
   eval:ranker --snapshot file | --from file [--held-after YYYY-MM] [--fit-decks N] [--eval-decks N] [--guard J]
               [--dump dir] [--final] [--bracket-test] [--count-topdeck] [--rebuild]
               [--plans [k,k…] [--plans-seeds N] [--plans-iterations N]] [--plans-gallery K[:bg|flat][:seed]]
-              [--plans-check K[:bg|flat][:seed][,…]]
+              [--plans-check K[:bg|flat][:seed][,…]] [--plan-features K[:bg|flat][:seed]]
                             The learned-ranker experiment: --snapshot reads the database once into a file; --from
                             grades every signal alone and conditional logits fitted on older decks against today's
                             ranking, on decks updated after --held-after (half of them; --final grades the other
@@ -67,6 +67,8 @@ Commands:
                             sampled plans from one cached fit, with images and tag names from the local database.
                             --plans-check runs the plans' intrinsic checks (concentration, tag signature, shared
                             across commanders) on cached fits and the graded decks, a report per fit.
+                            --plan-features adds the v3 arms (v2 + the deck's plan from one cached fit) to the
+                            ranker experiment, graded against v2 on all decks and the least typical quarter.
                             The snapshot must be under MTG_DATA_DIR. Report in MTG_DATA_DIR/reports
   serve [--once]            The VPS worker: deck lookups, then the daily crawl, collation, stats rebuilds and EDHREC
                             fetches as app_config.worker schedules them (--once: one pass, no EDHREC fetch)`;
@@ -182,6 +184,7 @@ async function main(): Promise<void> {
         bracketTest: args.includes('--bracket-test'),
         countTopdeck: args.includes('--count-topdeck'),
         rebuild: args.includes('--rebuild'),
+        planFeatures: args.includes('--plan-features') ? armFlag('--plan-features') : null,
         plans: args.includes('--plans-gallery')
           ? { gallery: armFlag('--plans-gallery') }
           : args.includes('--plans-check')
