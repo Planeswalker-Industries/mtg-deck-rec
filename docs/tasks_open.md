@@ -96,7 +96,7 @@ v2 builds the crowd's deck out of a player's binder: about 80% of a card's score
 Sprint "Plans" (plan `docs/plan_files/2026-12-05-plans.md`):
 
 - [x] Task 1: The rebuild test and v2's baseline
-- [ ] Task 2: The plan model in core
+- [x] Task 2: The plan model in core
 - [ ] Task 3: Fit plans on the base and check they're strategies
 - [ ] Task 4: Plan features in the learned ranker
 - [ ] Task 5: Plan-aware Build, each part measured separately
