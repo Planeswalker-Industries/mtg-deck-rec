@@ -81,6 +81,7 @@ import {
   type Training,
 } from './eval-holdout';
 import { runPlanGrid } from './eval-plans';
+import { runPlanGallery } from './eval-plans-gallery';
 import { runRebuild } from './eval-rebuild';
 
 /**
@@ -1378,7 +1379,7 @@ export async function evalRanker({
   plans = null,
 }: {
   /** The plan grid (T122): fit plans on this split's base for every K, seed and background, graded by held-out perplexity. */
-  plans?: { ks?: number[]; seeds?: number; iterations?: number } | null;
+  plans?: { ks?: number[]; seeds?: number; iterations?: number; gallery?: { k: number; background: boolean; seed: number } } | null;
   /** The rebuild test (T122) on this split, in place of the ranker experiment. */
   rebuild?: boolean;
   nearDuplicate?: number;
@@ -1445,7 +1446,22 @@ export async function evalRanker({
     `eval:ranker: snapshot ${snapshot.takenAt} (${snapshot.remote ? 'remote' : 'local'}), ${deckCount} decks: ${base.length} base (${baseBySource}), ${fit.length} fit, ` +
       `${heldOutCount} held out after ${heldAfter} in the ${final ? 'final' : 'development'} half (${graded.length} graded).`,
   );
+  if (plans?.gallery) {
+    const file = await runPlanGallery({
+      arm: plans.gallery,
+      split: { snapshot: path.basename(snapshotIn), heldAfter, seed: e.seed },
+      base,
+      nonland: data.nonland,
+      names: new Map([...data.catalog].map(([id, c]) => [id, c.name])),
+      cardIdentity: new Map([...data.catalog].map(([id, c]) => [id, c.colorIdentity])),
+      cardTags: content.cardTags,
+      tagIds: content.tagIds,
+    });
+    console.log(`eval:ranker --plans-gallery: ${file}`);
+    return;
+  }
   if (plans) {
+    const { gallery: _, ...grid } = plans;
     const file = runPlanGrid({
       base,
       graded,
@@ -1454,7 +1470,7 @@ export async function evalRanker({
       cardTags: content.cardTags,
       rateSmoothing: settings.corpus.shrinkAlpha,
       split: { snapshot: path.basename(snapshotIn), heldAfter, seed: e.seed },
-      ...plans,
+      ...grid,
       describe:
         `Run ${new Date().toISOString()} on the ${snapshot.remote ? 'hosted' : 'local'} snapshot of ${snapshot.takenAt}: decks updated after ${heldAfter} held out; ` +
         `plans fitted on ${base.length} base decks (${baseBySource}; TopDeck ${config.countTopdeckDecks ? 'counted' : 'not counted'}), the ${fit.length} fit decks left out; ` +

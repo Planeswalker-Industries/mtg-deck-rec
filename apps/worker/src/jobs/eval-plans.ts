@@ -10,6 +10,7 @@ import {
   sample,
   seededRandom,
   serializePlans,
+  type CommanderMixes,
   type PlanCache,
   type PlanDeck,
   type PlanModel,
@@ -42,6 +43,10 @@ const HALF_SALT = 'plan-half';
 /** A predicted card's probability is mixed with this share of the card's overall play-rate distribution, the same in
  * every arm, so a card no kept plan loads still has a finite log; small enough not to drown the plans. */
 const PERPLEXITY_FLOOR_SHARE = 0.01;
+/** Weights of the commander's plan mix in a graded deck's θ, blended with its half-deck fold-in: fold-in alone overfits
+ * about 30 cards (at K = 300, 30% of predicted cards near zero), the commander's mix alone ignores the deck. The grid
+ * scores every weight and the report names the best, a development-half choice. */
+export const PERPLEXITY_PRIOR_WEIGHTS = [0, 0.25, 0.5, 0.75, 1];
 /** The last objectives the report shows per fit, to judge convergence. */
 const OBJECTIVE_TAIL = 3;
 /** A progress line every this many iterations: about every two minutes at K = 300 once pruning starts. */
@@ -78,7 +83,8 @@ export function deckHalves(deck: { id: string; cards: readonly number[] }, seed:
 }
 
 export interface Perplexity {
-  perplexity: number;
+  /** One per prior weight, in the order asked. */
+  perplexities: number[];
   /** Predicted cards that counted (in the fitted vocabulary). */
   cards: number;
   decks: number;
@@ -88,16 +94,20 @@ export interface Perplexity {
 
 /**
  * Held-out perplexity: for each graded deck, fold in one half and score the other half's cards under
- * p(c) = (1 − f) · B_gc · Σ_k θ_k H_kc / Σ_k θ_k · norm_gk + f · q(c), q the overall play-rate distribution.
+ * p(c) = (1 − f) · B_gc · Σ_k θ_k H_kc / Σ_k θ_k · norm_gk + f · q(c), q the overall play-rate distribution, with
+ * θ = (1 − w) · fold-in + w · the commander's mix (its colours' mix for a commander the base never saw), once per weight w.
  */
 export function heldOutPerplexity(
   model: PlanModel,
-  decks: readonly { id: string; identity: number; cards: readonly number[] }[],
+  commanders: CommanderMixes,
+  decks: readonly { id: string; key: string; identity: number; cards: readonly number[] }[],
   overall: ReadonlyMap<number, number>,
   seed: number,
+  weights: readonly number[] = PERPLEXITY_PRIOR_WEIGHTS,
 ): Perplexity {
   const { k } = model;
-  let logSum = 0;
+  const logSums = weights.map(() => 0);
+  const theta = new Float32Array(k);
   let cards = 0;
   let counted = 0;
   let emptyFoldIns = 0;
@@ -106,21 +116,37 @@ export function heldOutPerplexity(
     const [shown, hidden] = deckHalves({ id: deck.id, cards: known }, seed);
     if (hidden.length === 0) continue;
     counted++;
-    const theta = foldIn(model, shown, deck.identity);
+    const folded = foldIn(model, shown, deck.identity);
+    if (folded.every((v) => v === 0)) emptyFoldIns++;
+    const prior = commanders.byCommander.get(deck.key)?.mix ?? commanders.byIdentity.get(deck.identity) ?? null;
     const g = model.identityRow.get(deck.identity);
-    let norm = 0;
-    if (g !== undefined) for (let p = 0; p < k; p++) norm += theta[p]! * model.planNorms[g * k + p]!;
-    if (norm === 0) emptyFoldIns++;
-    for (const c of hidden) {
-      let lift = 0;
-      const entry = model.byCard.get(c);
-      if (entry && norm > 0) for (let i = 0; i < entry.plans.length; i++) lift += theta[entry.plans[i]!]! * entry.loadings[i]!;
-      const planP = norm > 0 ? (colourRate(model, deck.identity, c) * lift) / norm : 0;
-      logSum += Math.log((1 - PERPLEXITY_FLOOR_SHARE) * planP + PERPLEXITY_FLOOR_SHARE * (overall.get(c) ?? 0));
-      cards++;
-    }
+    weights.forEach((w, wi) => {
+      for (let p = 0; p < k; p++) theta[p] = (1 - w) * folded[p]! + w * (prior?.[p] ?? 0);
+      let norm = 0;
+      if (g !== undefined) for (let p = 0; p < k; p++) norm += theta[p]! * model.planNorms[g * k + p]!;
+      for (const c of hidden) {
+        let lift = 0;
+        const entry = model.byCard.get(c);
+        if (entry && norm > 0) for (let i = 0; i < entry.plans.length; i++) lift += theta[entry.plans[i]!]! * entry.loadings[i]!;
+        const planP = norm > 0 ? (colourRate(model, deck.identity, c) * lift) / norm : 0;
+        logSums[wi] = logSums[wi]! + Math.log((1 - PERPLEXITY_FLOOR_SHARE) * planP + PERPLEXITY_FLOOR_SHARE * (overall.get(c) ?? 0));
+      }
+    });
+    cards += hidden.length;
   }
-  return { perplexity: cards === 0 ? Number.NaN : Math.exp(-logSum / cards), cards, decks: counted, emptyFoldIns };
+  return {
+    perplexities: logSums.map((l) => (cards === 0 ? Number.NaN : Math.exp(-l / cards))),
+    cards,
+    decks: counted,
+    emptyFoldIns,
+  };
+}
+
+/** The lowest perplexity and the prior weight that gave it. */
+export function bestWeight(result: Perplexity, weights: readonly number[] = PERPLEXITY_PRIOR_WEIGHTS) {
+  let best = 0;
+  result.perplexities.forEach((v, i) => (v < result.perplexities[best]! ? (best = i) : undefined));
+  return { weight: weights[best]!, perplexity: result.perplexities[best]! };
 }
 
 /** Each card's share of all plays in the decks: the floor distribution of `heldOutPerplexity`. */
@@ -141,8 +167,13 @@ const memoryLine = () => {
   return `heap ${(m.heapUsed / BYTES_PER_GB).toFixed(2)} GB, buffers ${(m.arrayBuffers / BYTES_PER_GB).toFixed(2)} GB, rss ${(m.rss / BYTES_PER_GB).toFixed(2)} GB`;
 };
 
-/** Frees what a finished fit left, when the process runs with --expose-gc, so the memory lines show what's retained. */
-const collect = () => (globalThis as { gc?: () => void }).gc?.();
+/** Frees what a finished fit left, when the process runs with --expose-gc, so the memory lines show what's retained. Twice:
+ * after one collection, `arrayBuffers` still counts freed arrays not yet swept, and the reading climbs with no leak. */
+const collect = () => {
+  const gc = (globalThis as { gc?: () => void }).gc;
+  gc?.();
+  gc?.();
+};
 
 interface ArmResult extends PlanArm {
   seconds: number | null;
@@ -237,7 +268,7 @@ export function runPlanGrid({
       writeFileSync(cachePath, serializePlans(cache));
       // The fit's per-deck mixtures go out of scope here; only the cache's aggregates stay.
     }
-    const result = heldOutPerplexity(cache.model, gradedDecks, overall, split.seed);
+    const result = heldOutPerplexity(cache.model, cache.commanders, gradedDecks, overall, split.seed);
     collect();
     const memory = memoryLine();
     results.push({
@@ -250,7 +281,7 @@ export function runPlanGrid({
       memory,
     });
     console.log(
-      `eval:ranker --plans: k ${arm.k} ${arm.background ? 'background' : 'flat'} seed ${arm.seed}: perplexity ${result.perplexity.toFixed(1)}` +
+      `eval:ranker --plans: k ${arm.k} ${arm.background ? 'background' : 'flat'} seed ${arm.seed}: perplexity ${result.perplexities.map((v) => v.toFixed(0)).join(' / ')} by prior weight` +
         `${seconds === null ? ' (cached)' : ` in ${seconds.toFixed(0)} s`}; after: ${memory}`,
     );
     writeFileSync(file, gridReport(results, describe, (Date.now() - started) / MS_PER_SECOND, iterations));
@@ -259,30 +290,33 @@ export function runPlanGrid({
 }
 
 function gridReport(results: readonly ArmResult[], describe: string, seconds: number, iterations: number): string {
+  const weights = PERPLEXITY_PRIOR_WEIGHTS;
   const lines = [
     '# Plans: K, background and seed by held-out perplexity (T122, Task 3)',
     '',
     describe,
     '',
     `Each fit: ${iterations} iterations on the base decks. Graded: the development half's held-out player decks; half of each ` +
-      `deck's fitted cards (by seed) folded in, the other half predicted. Perplexity = exp(−mean log p) over predicted cards, ` +
-      `p mixed with ${PERPLEXITY_FLOOR_SHARE * 100}% of the overall play-rate distribution so every card scores. Lower is better.`,
+      `deck's fitted cards (by seed) folded in, the other half predicted. θ = (1 − w) · that fold-in + w · the commander's ` +
+      `plan mix, for each prior weight w. Perplexity = exp(−mean log p) over predicted cards, p mixed with ` +
+      `${PERPLEXITY_FLOOR_SHARE * 100}% of the overall play-rate distribution so every card scores. Lower is better.`,
     '',
     `Elapsed ${(seconds / 60).toFixed(0)} min over ${results.length} arms.`,
     '',
-    '| K | background | seed | perplexity | predicted cards | empty fold-ins | fit (s) | active plans (end) | last objectives | kept mass | memory after |',
-    '|---|---|---|---|---|---|---|---|---|---|---|',
+    `| K | background | seed | ${weights.map((w) => `w ${w}`).join(' | ')} | best w | predicted cards | empty fold-ins | fit (s) | active plans (end) | last objectives | kept mass | memory after |`,
+    `|---|---|---|${weights.map(() => '---|').join('')}---|---|---|---|---|---|---|---|`,
     ...results.map(
       (r) =>
-        `| ${r.k} | ${r.background ? 'on' : 'off'} | ${r.seed} | ${r.result.perplexity.toFixed(1)} | ${r.result.cards} | ${r.result.emptyFoldIns} | ` +
+        `| ${r.k} | ${r.background ? 'on' : 'off'} | ${r.seed} | ${r.result.perplexities.map((v) => v.toFixed(1)).join(' | ')} | ${bestWeight(r.result).weight} | ` +
+        `${r.result.cards} | ${r.result.emptyFoldIns} | ` +
         `${r.seconds === null ? 'cached' : r.seconds.toFixed(0)} | ${r.activePlans === null ? '' : r.activePlans.toFixed(1)} | ` +
         `${r.objectives.map((o) => o.toFixed(4)).join(', ')} | ${r.keptMass.toFixed(3)} | ${r.memory} |`,
     ),
     '',
-    '## Best seed per setting',
+    '## Best seed and prior weight per setting',
     '',
-    '| K | background | best seed | perplexity | seeds run |',
-    '|---|---|---|---|---|',
+    '| K | background | best seed | best w | perplexity | spread over seeds at that w | seeds run |',
+    '|---|---|---|---|---|---|---|',
   ];
   const settings = new Map<string, ArmResult[]>();
   for (const r of results) {
@@ -290,8 +324,13 @@ function gridReport(results: readonly ArmResult[], describe: string, seconds: nu
     settings.set(key, [...(settings.get(key) ?? []), r]);
   }
   for (const group of settings.values()) {
-    const best = group.reduce((a, b) => (b.result.perplexity < a.result.perplexity ? b : a));
-    lines.push(`| ${best.k} | ${best.background ? 'on' : 'off'} | ${best.seed} | ${best.result.perplexity.toFixed(1)} | ${group.length} |`);
+    const best = group.reduce((a, b) => (bestWeight(b.result).perplexity < bestWeight(a.result).perplexity ? b : a));
+    const { weight, perplexity } = bestWeight(best.result);
+    const atWeight = group.map((r) => r.result.perplexities[weights.indexOf(weight)]!);
+    lines.push(
+      `| ${best.k} | ${best.background ? 'on' : 'off'} | ${best.seed} | ${weight} | ${perplexity.toFixed(1)} | ` +
+        `${Math.min(...atWeight).toFixed(1)}–${Math.max(...atWeight).toFixed(1)} | ${group.length} |`,
+    );
   }
   return lines.join('\n') + '\n';
 }

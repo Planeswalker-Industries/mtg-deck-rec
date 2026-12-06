@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { fitPlans, seededRandom, type PlanDeck } from '@mtg/core/scoring';
-import { deckHalves, heldOutPerplexity, planArms, planCachePath, playDistribution } from './eval-plans';
+import { commanderMixes, fitPlans, seededRandom, type PlanDeck } from '@mtg/core/scoring';
+import { bestWeight, deckHalves, heldOutPerplexity, planArms, planCachePath, playDistribution } from './eval-plans';
 
 const split = { snapshot: 'hosted-2026-12-04.v3', heldAfter: '2026-09', seed: 7 };
 
@@ -55,18 +55,35 @@ describe('heldOutPerplexity', () => {
   const graded = Array.from({ length: 60 }, (_, i) => deck(i % 3, random, `g${i}`));
   const settings = { decks: base, background: true, iterations: 100, seed: 1, rateSmoothing: 20, minCardDecks: 5 };
 
+  const scored = (k: number, decks = graded, weights?: number[]) => {
+    const fit = fitPlans({ ...settings, k });
+    return heldOutPerplexity(fit.model, commanderMixes(base, fit.mixtures), decks, playDistribution(base), 7, weights);
+  };
+
   it('scores the planted plans better than a single plan', () => {
-    const three = heldOutPerplexity(fitPlans({ ...settings, k: 3 }).model, graded, playDistribution(base), 7);
-    const one = heldOutPerplexity(fitPlans({ ...settings, k: 1 }).model, graded, playDistribution(base), 7);
-    expect(three.perplexity).toBeLessThan(one.perplexity);
+    const three = scored(3, graded, [0]);
+    const one = scored(1, graded, [0]);
+    expect(three.perplexities[0]!).toBeLessThan(one.perplexities[0]!);
     expect(three.decks).toBe(graded.length);
     expect(three.emptyFoldIns).toBe(0);
   });
 
+  it('scores one perplexity per prior weight and names the best', () => {
+    const result = scored(3, graded, [0, 0.5, 1]);
+    expect(result.perplexities).toHaveLength(3);
+    const best = bestWeight(result, [0, 0.5, 1]);
+    expect(best.perplexity).toBe(Math.min(...result.perplexities));
+  });
+
+  it("falls back to the colours' mix for a commander the base never saw", () => {
+    const unseen = graded.map((d) => ({ ...d, key: 'unseen' }));
+    const result = scored(3, unseen, [1]);
+    expect(Number.isFinite(result.perplexities[0]!)).toBe(true);
+    expect(result.perplexities[0]!).toBeLessThan(scored(1, unseen, [0]).perplexities[0]! * 10);
+  });
+
   it('counts only cards the model fitted', () => {
-    const model = fitPlans({ ...settings, k: 3 }).model;
     const withUnknown = graded.map((d) => ({ ...d, cards: [...d.cards, 99_999] }));
-    const overall = playDistribution(base);
-    expect(heldOutPerplexity(model, withUnknown, overall, 7).cards).toBe(heldOutPerplexity(model, graded, overall, 7).cards);
+    expect(scored(3, withUnknown, [0]).cards).toBe(scored(3, graded, [0]).cards);
   });
 });
