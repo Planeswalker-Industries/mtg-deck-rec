@@ -80,6 +80,7 @@ import {
   type Settings,
   type Training,
 } from './eval-holdout';
+import { runPlanGrid } from './eval-plans';
 import { runRebuild } from './eval-rebuild';
 
 /**
@@ -1374,7 +1375,10 @@ export async function evalRanker({
   bracketTest = false,
   countTopdeck = false,
   rebuild = false,
+  plans = null,
 }: {
+  /** The plan grid (T122): fit plans on this split's base for every K, seed and background, graded by held-out perplexity. */
+  plans?: { ks?: number[]; seeds?: number; iterations?: number } | null;
   /** The rebuild test (T122) on this split, in place of the ranker experiment. */
   rebuild?: boolean;
   nearDuplicate?: number;
@@ -1441,6 +1445,24 @@ export async function evalRanker({
     `eval:ranker: snapshot ${snapshot.takenAt} (${snapshot.remote ? 'remote' : 'local'}), ${deckCount} decks: ${base.length} base (${baseBySource}), ${fit.length} fit, ` +
       `${heldOutCount} held out after ${heldAfter} in the ${final ? 'final' : 'development'} half (${graded.length} graded).`,
   );
+  if (plans) {
+    const file = runPlanGrid({
+      base,
+      graded,
+      nonland: data.nonland,
+      cardIdentity: (id) => data.catalog.get(id)?.colorIdentity ?? 0,
+      cardTags: content.cardTags,
+      rateSmoothing: settings.corpus.shrinkAlpha,
+      split: { snapshot: path.basename(snapshotIn), heldAfter, seed: e.seed },
+      ...plans,
+      describe:
+        `Run ${new Date().toISOString()} on the ${snapshot.remote ? 'hosted' : 'local'} snapshot of ${snapshot.takenAt}: decks updated after ${heldAfter} held out; ` +
+        `plans fitted on ${base.length} base decks (${baseBySource}; TopDeck ${config.countTopdeckDecks ? 'counted' : 'not counted'}), the ${fit.length} fit decks left out; ` +
+        `${graded.length} graded decks from the ${final ? 'final' : 'development'} half. Colour rates smoothed with ${settings.corpus.shrinkAlpha} decks of prior.`,
+    });
+    console.log(`eval:ranker --plans: report in ${file} (${Math.round((Date.now() - started) / MS_PER_SECOND)} s).`);
+    return;
+  }
   if (rebuild) {
     const learned = withLearned(snapshot.scoring, snapshot.learnedRanker);
     if (!learned?.learned) throw new Error('eval:ranker --rebuild: the snapshot has no learned_ranker row for the v2 arm.');

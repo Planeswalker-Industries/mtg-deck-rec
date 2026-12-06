@@ -304,6 +304,14 @@ describe('plan cache', () => {
     expect(Object.keys(parsePlans(bigger, split))).not.toContain('mixtures');
   });
 
+  it('reads a Node Buffer at an offset, as readFileSync gives it', () => {
+    const bytes = serializePlans(cache);
+    const padded = Buffer.concat([Buffer.alloc(3), Buffer.from(bytes)]).subarray(3);
+    const back = parsePlans(padded, split);
+    expect(back.model.planCards).toEqual(cache.model.planCards);
+    expect(back.commanders).toEqual(cache.commanders);
+  });
+
   it('refuses a cache fitted on other split parameters', () => {
     const bytes = serializePlans(cache);
     expect(() => parsePlans(bytes, { ...split, heldAfter: '2026-10' })).toThrow(/split/);

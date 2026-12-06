@@ -715,7 +715,8 @@ export function parsePlans(bytes: Uint8Array, expected: PlanSplit): PlanCache {
     const ref = header.blocks[name];
     if (!ref) throw new Error(`plan cache is missing ${name}.`);
     const start = bodyStart + ref.offset;
-    const copy = bytes.slice(start, start + ref.length * BLOCK_ALIGN_BYTES).buffer; // aligned, whatever the input's offset
+    // A copy, aligned whatever the input's offset: a Node Buffer's slice is a view of its shared pool, not a copy.
+    const copy = new Uint8Array(bytes.subarray(start, start + ref.length * BLOCK_ALIGN_BYTES)).buffer;
     return ref.type === 'i32' ? new Int32Array(copy) : new Float32Array(copy);
   };
   const ints = (name: string) => block(name) as Int32Array;

@@ -53,6 +53,7 @@ Commands:
                             Exits 1 when the gate fails. Report in MTG_DATA_DIR/reports; reads only
   eval:ranker --snapshot file | --from file [--held-after YYYY-MM] [--fit-decks N] [--eval-decks N] [--guard J]
               [--dump dir] [--final] [--bracket-test] [--count-topdeck] [--rebuild]
+              [--plans [k,k…] [--plans-seeds N] [--plans-iterations N]]
                             The learned-ranker experiment: --snapshot reads the database once into a file; --from
                             grades every signal alone and conditional logits fitted on older decks against today's
                             ranking, on decks updated after --held-after (half of them; --final grades the other
@@ -60,6 +61,8 @@ Commands:
                             and 4. --count-topdeck counts TopDeck's decks in the rates (the fit set and graded
                             decks stay player decks). --rebuild runs the rebuild test (T122) on the same split:
                             Build from each deck's own cards plus a binder, graded on what of the deck comes back.
+                            --plans fits the plan model (T122) on the base for each K, seed and background,
+                            caches each fit and grades it by held-out perplexity.
                             The snapshot must be under MTG_DATA_DIR. Report in MTG_DATA_DIR/reports
   serve [--once]            The VPS worker: deck lookups, then the daily crawl, collation, stats rebuilds and EDHREC
                             fetches as app_config.worker schedules them (--once: one pass, no EDHREC fetch)`;
@@ -152,12 +155,21 @@ async function main(): Promise<void> {
       const evalDecks = number('--eval-decks');
       const dumpDir = flagValue(args, '--dump');
       const nearDuplicate = number('--guard');
+      const planFlags = () => {
+        const list = flagValue(args, '--plans');
+        const ks = list && !list.startsWith('--') ? list.split(',').map(Number) : undefined;
+        if (ks?.some((k) => !Number.isInteger(k) || k <= 0)) throw new Error(`--plans takes K values like 100,200; got ${list}.`);
+        const seeds = number('--plans-seeds');
+        const iterations = number('--plans-iterations');
+        return { ...(ks ? { ks } : {}), ...(seeds ? { seeds } : {}), ...(iterations ? { iterations } : {}) };
+      };
       await evalRanker({
         ...(nearDuplicate ? { nearDuplicate } : {}),
         final: args.includes('--final'),
         bracketTest: args.includes('--bracket-test'),
         countTopdeck: args.includes('--count-topdeck'),
         rebuild: args.includes('--rebuild'),
+        plans: args.includes('--plans') ? planFlags() : null,
         ...(snapshotOut ? { snapshotOut } : {}),
         ...(snapshotIn ? { snapshotIn } : {}),
         ...(heldAfter ? { heldAfter } : {}),
