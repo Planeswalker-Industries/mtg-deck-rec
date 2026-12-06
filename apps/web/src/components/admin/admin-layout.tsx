@@ -15,6 +15,7 @@ import {
   type LayoutProps,
 } from "react-admin";
 import {
+  BookOpen,
   CircleAlert,
   HeartPulse,
   House,
@@ -140,6 +141,7 @@ function AdminMenu() {
       <MenuGroup label="Recommendations">
         <Item to="/tags" label="Tags" icon={Tags} />
         <Item to="/accept-rates" label="Accept rate" icon={Percent} />
+        <Item to="/how-build-works" label="How Build works" icon={BookOpen} />
       </MenuGroup>
       <MenuGroup label="Data">
         <Item to="/sync-runs" label="Sync runs" icon={RefreshCw} />
