@@ -1326,6 +1326,7 @@ __metadata:
     postgres: "npm:^3.4.9"
     tsx: "npm:4.23.13"
     typescript: "npm:~6.0.3"
+    vitest: "npm:^5.0.0"
   languageName: unknown
   linkType: soft
 

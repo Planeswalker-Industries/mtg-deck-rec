@@ -6,7 +6,8 @@
   "scripts": {
     "cli": "tsx src/cli.ts",
     "cli:hosted": "tsx --env-file=.env.hosted src/cli.ts",
-    "typecheck": "tsc -p tsconfig.json"
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
     "@mtg/core": "workspace:*",
@@ -15,6 +16,7 @@
   "devDependencies": {
     "@types/node": "^24",
     "tsx": "4.23.13",
-    "typescript": "~6.0.3"
+    "typescript": "~6.0.3",
+    "vitest": "^5.0.0"
   }
 }

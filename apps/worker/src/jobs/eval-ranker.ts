@@ -46,7 +46,7 @@ import {
   type RankGroup,
 } from '@mtg/core/scoring';
 import { DATA_DIR } from '../lib/config';
-import { loadScoringRows, readSnapshot, SNAPSHOT_VERSION, type Snapshot, type SnapshotContent } from '../lib/eval-snapshot';
+import { loadScoringRows, readSnapshot, SNAPSHOT_VERSION, withLearned, type Snapshot, type SnapshotContent } from '../lib/eval-snapshot';
 import { loadBracketData, type BracketData } from '../lib/bracket-data';
 import { loadCorpusConfig, type CorpusConfig } from '../lib/corpus';
 import { connect, DATABASE_URL, reserve, type Sql } from '../lib/db';
@@ -80,6 +80,7 @@ import {
   type Settings,
   type Training,
 } from './eval-holdout';
+import { runRebuild } from './eval-rebuild';
 
 /**
  * `cli eval:ranker`: can a ranker whose weights are fitted from data, over signals beyond play rates (Tagger tags,
@@ -99,7 +100,8 @@ import {
  *   them with learned weights, feature family by family, against today's ranking on the same decks.
  * - EDHREC stays out of every arm: its pages were fetched after most held-out decks were posted and include them.
  *
- * `--dump <dir>` also writes the fit and held-out feature matrices, for comparing other learners offline. Reads only.
+ * `--dump <dir>` also writes the fit and held-out feature matrices, for comparing other learners offline. `--rebuild` runs
+ * the rebuild test on the same split instead (`eval-rebuild.ts`). Reads only.
  */
 
 /** The month after which decks are held out: two months of decks before today's data, many thousands of them. */
@@ -1371,7 +1373,10 @@ export async function evalRanker({
   final = false,
   bracketTest = false,
   countTopdeck = false,
+  rebuild = false,
 }: {
+  /** The rebuild test (T122) on this split, in place of the ranker experiment. */
+  rebuild?: boolean;
   nearDuplicate?: number;
   final?: boolean;
   bracketTest?: boolean;
@@ -1422,7 +1427,8 @@ export async function evalRanker({
     heldAfter,
     final,
     fitDecks,
-    evalDecks,
+    // The rebuild test draws its own sample from every held-out deck of the half.
+    rebuild ? Number.POSITIVE_INFINITY : evalDecks,
     e.seed,
     bracketTest,
   );
@@ -1435,6 +1441,26 @@ export async function evalRanker({
     `eval:ranker: snapshot ${snapshot.takenAt} (${snapshot.remote ? 'remote' : 'local'}), ${deckCount} decks: ${base.length} base (${baseBySource}), ${fit.length} fit, ` +
       `${heldOutCount} held out after ${heldAfter} in the ${final ? 'final' : 'development'} half (${graded.length} graded).`,
   );
+  if (rebuild) {
+    const learned = withLearned(snapshot.scoring, snapshot.learnedRanker);
+    if (!learned?.learned) throw new Error('eval:ranker --rebuild: the snapshot has no learned_ranker row for the v2 arm.');
+    const learnedScoring = parseScoringConfig(learned);
+    const file = runRebuild({
+      data,
+      brackets,
+      base,
+      heldOut: graded,
+      settings,
+      learnedScoring,
+      final,
+      describe:
+        `Run ${new Date().toISOString()} on the ${snapshot.remote ? 'hosted' : 'local'} snapshot of ${snapshot.takenAt}: decks updated after ${heldAfter} held out; ` +
+        `every rate, pair and donor deck from ${base.length} base decks (${baseBySource}; TopDeck ${config.countTopdeckDecks ? 'counted' : 'not counted'}), ` +
+        `the ${fit.length} fit decks left out. v2 is the snapshot's learned row (${learnedScoring.learned?.fittedOn ?? 'no fit note'}).`,
+    });
+    console.log(`eval:ranker --rebuild: report in ${file} (${Math.round((Date.now() - started) / MS_PER_SECOND)} s).`);
+    return;
+  }
   // A checkpoint per run setting: the snapshot, the split, the guard, the features and the models. A dump isn't
   // resumable, so a dumping run keeps none.
   const signature = JSON.stringify({

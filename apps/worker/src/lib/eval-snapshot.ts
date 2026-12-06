@@ -45,9 +45,30 @@ export interface Snapshot {
   content: SnapshotContent;
 }
 
-/** Reads a snapshot, refusing one written by another version of the format. */
+/**
+ * Version 3 (written by the unmerged T119 branch) adds Tagger's "cares" tags after the functional ones, with each tag's
+ * kind in `tagKind`; everything else is version 2. Read with only its functional tags, it is a version 2 snapshot.
+ */
+const CARES_SNAPSHOT_VERSION = 3;
+
+/** A version 3 snapshot's content with its "cares" tags dropped: the functional tags alone, as version 2 holds them. */
+function functionalContent(content: SnapshotContent & { tagKind?: string[] }): SnapshotContent {
+  const kinds = content.tagKind ?? [];
+  const does = kinds.filter((k) => k === 'does').length;
+  if (kinds.slice(0, does).some((k) => k !== 'does')) throw new Error('snapshot version 3: the functional tags are not first.');
+  const cardTags = new Map<number, number[]>();
+  for (const [id, tags] of content.cardTags) {
+    const kept = tags.filter((t) => t < does);
+    if (kept.length > 0) cardTags.set(id, kept);
+  }
+  return { tagIds: content.tagIds.slice(0, does), cardTags, text: content.text, keywords: content.keywords };
+}
+
+/** Reads a snapshot, refusing one written by another version of the format (a version 3 one reads as version 2). */
 export function readSnapshot(file: string): Snapshot {
   const snapshot = v8.deserialize(readFileSync(file)) as Snapshot;
+  if (snapshot.version === CARES_SNAPSHOT_VERSION)
+    return { ...snapshot, version: SNAPSHOT_VERSION, content: functionalContent(snapshot.content) };
   if (snapshot.version !== SNAPSHOT_VERSION)
     throw new Error(`snapshot version ${snapshot.version}; this run reads ${SNAPSHOT_VERSION}. Take a new one.`);
   return snapshot;

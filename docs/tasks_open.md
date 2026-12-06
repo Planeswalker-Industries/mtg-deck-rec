@@ -1,6 +1,6 @@
 # Open tasks
 
-Open work in priority order, most important first. Each ticket holds what it takes to finish it; history is in git, and closed tickets are one line each in [`tasks_closed.md`](tasks_closed.md). Ids are never reused. The next new id is T122.
+Open work in priority order, most important first. Each ticket holds what it takes to finish it; history is in git, and closed tickets are one line each in [`tasks_closed.md`](tasks_closed.md). Ids are never reused. The next new id is T123.
 
 Everything above T033 comes before the soft launch to a playgroup (owner, 2026-10-23); the rest comes after.
 
@@ -86,6 +86,23 @@ Fix keeps `weights.add` while `app_config.learned_ranker` is set, because its ba
 
 - [ ] Check Fix with learned scores through `eval:holdout`'s repair section and the regression fixtures, and recalibrate the balance if needed
 - [ ] Then let Fix read `scoring.learned` (`apps/web/src/lib/server/recs.ts`, `getFix`)
+
+## T122: Plans: build from the strategy a collection supports
+
+**HIGH** · Recommendations · Owner, 2026-12-05
+
+v2 builds the crowd's deck out of a player's binder: about 80% of a card's score is how often this commander's decks play it, so a popular removal spell beats a sacrifice outlet, token maker and drain payoff that work better together. Offline only (no schema, nothing served): a rebuild test that measures how often Build drops a real deck's own plan for staples, plans learned from the corpus and checked to be strategies, then pool expansion, plan choice by collection and marginal plan value measured separately against bars set in the plan. Serving, the swap pass and substitute demand wait for the result. It answers T121 for collection builds only.
+
+Sprint "Plans" (plan `docs/plan_files/2026-12-05-plans.md`):
+
+- [x] Task 1: The rebuild test and v2's baseline
+- [ ] Task 2: The plan model in core
+- [ ] Task 3: Fit plans on the base and check they're strategies
+- [ ] Task 4: Plan features in the learned ranker
+- [ ] Task 5: Plan-aware Build, each part measured separately
+- [ ] Task 6: Marginal plan value
+- [ ] Task 7: Final half, blind review and the decision report
+- [ ] Task 8: Sprint end
 
 ## T121: How we measure a better recommendation
 
