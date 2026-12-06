@@ -245,7 +245,7 @@ export function DeckTile({
             {!deck.isPublic && (
               // The photo's top left corner is empty table, so the badge covers no card.
               <span title="Private" className={cn(TILE_CHIP, "absolute top-0 left-0 size-9 bg-(--wood-bar) text-(--wood-ink)")}>
-                <Lock aria-hidden className="size-4.5" />
+                <Lock aria-hidden className="size-5" />
               </span>
             )}
           </span>
@@ -277,15 +277,22 @@ export function DeckTile({
               if (active && !mouse) onDeactivate();
               else onActivate();
             }}
+            // A 44 px touch target around a chip the size of the lock and the alert.
             className={cn(
-              TILE_CHIP,
-              "pointer-events-auto absolute -top-1 -right-1 size-11 [@media(hover:hover)]:hidden bg-(--wood-bar) text-(--wood-link) transition-colors hover:bg-(--wood-recessed) hover:text-(--wood-accent-ink) sm:size-9",
+              "group/actions pointer-events-auto absolute -top-2 -right-2 flex size-11 items-center justify-center rounded-full [@media(hover:hover)]:hidden",
               MENU_ITEM_FOCUS,
-              // Selected: the thick edge, in the colour that is pressable on onyx.
-              active && "border-2 border-(--wood-link)",
             )}
           >
-            <Ellipsis aria-hidden className="size-5" />
+            <span
+              className={cn(
+                TILE_CHIP,
+                "size-9 bg-(--wood-bar) text-(--wood-link) transition-colors group-hover/actions:bg-(--wood-recessed) group-hover/actions:text-(--wood-accent-ink)",
+                // Selected: the thick edge, in the colour that is pressable on onyx.
+                active && "border-2 border-(--wood-link)",
+              )}
+            >
+              <Ellipsis aria-hidden className="size-5" />
+            </span>
           </button>
         </span>
       </div>

@@ -47,8 +47,8 @@ export function ExpandIcon({
       onHoverStart={() => setHovered(true)}
       onHoverEnd={() => setHovered(false)}
       className={cn(
-        // No drop shadow: only cards in hand cast one.
-        "paper inline-flex h-9 items-center overflow-hidden rounded-full border border-brass bg-background px-2 text-sm font-semibold whitespace-nowrap",
+        // A 36 px circle while closed, like the deck tile's other chips. No drop shadow: only cards in hand cast one.
+        "paper inline-flex h-9 min-w-9 items-center justify-center overflow-hidden rounded-full border border-brass bg-background px-1.5 text-sm font-semibold whitespace-nowrap",
         className,
       )}
     >
