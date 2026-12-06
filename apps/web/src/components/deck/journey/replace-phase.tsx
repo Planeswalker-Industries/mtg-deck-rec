@@ -133,7 +133,7 @@ export function ReplacePhase({
   const swapList =
     swaps.length > 0 ? (
       <section aria-labelledby="journey-swaps" className="flex flex-col gap-2">
-        <h3 id="journey-swaps" className="font-heading text-xl leading-none font-semibold">
+        <h3 id="journey-swaps" className="font-heading text-xl leading-none font-semibold tracking-tight">
           Swaps <span className="text-sm font-normal text-muted-foreground font-mono">{swaps.length}</span>
         </h3>
         <ul aria-label="Swaps picked" className="flex flex-col divide-y divide-seam overflow-hidden rounded-lg border border-seam">

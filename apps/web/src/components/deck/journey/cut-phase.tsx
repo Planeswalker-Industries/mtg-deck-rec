@@ -199,7 +199,7 @@ export function CutPhase({
         {statusLine}
         {basics.length > 0 && (
           <section aria-labelledby="cut-basic-lands" className="flex flex-col gap-2">
-            <h3 id="cut-basic-lands" className="font-heading text-xl leading-none font-semibold">
+            <h3 id="cut-basic-lands" className="font-heading text-xl leading-none font-semibold tracking-tight">
               Basic lands
             </h3>
             {landCuts(basics, "Basic lands")}
@@ -298,7 +298,7 @@ export function CutPhase({
       ) : owed > 0 && landStep ? (
         <section aria-labelledby="cut-lands" className="flex flex-col gap-3">
           <div>
-            <h3 id="cut-lands" className="font-heading text-xl font-semibold">
+            <h3 id="cut-lands" className="font-heading text-xl font-semibold tracking-tight">
               CUT Lands?
             </h3>
             <p className="mt-1 text-sm text-muted-foreground">

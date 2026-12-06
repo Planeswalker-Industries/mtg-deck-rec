@@ -152,7 +152,7 @@ function MenuLinks({ items }: { items: readonly NavItem[] }) {
                 {/* The dot from the logo marks the page you are on. */}
                 <span aria-hidden className={cn("size-2 shrink-0 rounded-full", current ? "bg-primary" : "bg-seam")} />
                 <span className="flex min-w-0 flex-col">
-                  <span className={cn("font-heading text-xl leading-tight font-semibold", current ? "text-foreground" : "text-primary")}>
+                  <span className={cn("font-heading text-xl leading-tight font-semibold tracking-tight", current ? "text-foreground" : "text-primary")}>
                     {item.label}
                   </span>
                   <span className="text-sm text-muted-foreground">{item.hint}</span>

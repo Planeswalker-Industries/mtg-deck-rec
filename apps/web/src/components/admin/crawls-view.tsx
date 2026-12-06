@@ -108,7 +108,7 @@ function SourceCard({ source, index }: { source: AdminCrawlSource; index: number
       </div>
 
       <div className="flex items-baseline gap-2">
-        <span className="font-heading text-2xl leading-none font-mono text-foreground">{source.decks.toLocaleString()}</span>
+        <span className="text-2xl leading-none font-mono text-foreground">{source.decks.toLocaleString()}</span>
         <span className="text-sm text-muted-foreground">decks</span>
       </div>
 
