@@ -1,6 +1,6 @@
 # Open tasks
 
-Open work, most important first: the order is the priority. A ticket holds only what is left to do. No checked boxes, state snapshots or history: git has those. A closed ticket becomes one sentence in [`tasks_closed.md`](tasks_closed.md). Ids are never reused; the next new id is T128. The admin panel's Tickets screen (`/admin/tickets`) reads both files, so keep the shapes below.
+Open work, most important first: the order is the priority. A ticket holds only what is left to do. No checked boxes, state snapshots or history: git has those. A closed ticket becomes one sentence in [`tasks_closed.md`](tasks_closed.md). Ids are never reused; the next new id is T129. The admin panel's Tickets screen (`/admin/tickets`) reads both files, so keep the shapes below.
 
 - **Now**: in progress or next up.
 - **Next**: ready, after Now.
@@ -88,6 +88,17 @@ Recommendations · Owner, 2026-12-07: T122's plan + gate ships for Build from a 
 - [ ] **Build only:** adds and swaps for a complete deck keep v2 until recall or EASE (T125) measures plans there
 - [ ] **Before release:** `regress`, a collection walk, and a commander without a plan mix still builds (falls back to its colours' mix)
 - [ ] **Follow-up:** plans drop 6.5 well-played cards per rebuild-test build (0.9 on real collections); find which and whether the build should keep them
+
+### T128: "Why this card" on learned scores
+
+Recommendations · Found 2026-12-07 reviewing zero-weight score inputs; display only, totals and ranking unchanged
+
+`learnedAddBreakdown` (`learned-adds.ts`) shows a component when its features pushed the card above the fit's average candidate, and stores the card's total in that component rather than the component's own value.
+
+- [ ] **Staple row reads backwards:** the fitted staple weight is negative (v2 −0.018, v3 −0.013), so "Widely printed: turns up in a lot of precons and reprints" shows on cards printed *less* than average (staple score under 0.243); checked with hosted's v2 row. Put the raw staple score in `components.staple` at weight 0 and give staple no row (`FEATURE_COMPONENT['staple score']` null)
+- [ ] **Staple tie-break reversed:** `byStaple` (`rank.ts`) reads `components.staple`, which on learned scores is the total or null, so exact ties put the less-printed card first in adds, builds and the journey (`use-deck-journey.ts`); the fix above fixes it
+- [ ] **v3 plan features as "Goes with your cards":** `plan lift (log)` and `plan probability (log)` map to `deck`, whose label means pair affinity, and plan probability is mostly the colours' rate. Give them their own component (a contract change: owner first) or no row, before T127 serves v3
+- [ ] Unit tests on the breakdown with a negative-weight feature: no row for it, the raw staple score kept, `byStaple` puts the wider staple first
 
 ### T125: EASE item-item model in the ranker
 
