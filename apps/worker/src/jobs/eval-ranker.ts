@@ -93,16 +93,7 @@ import { armName, loadPlanCache, runPlanGrid } from './eval-plans';
 import { runPlanGallery } from './eval-plans-gallery';
 import { deckTheta, INTRINSIC_PRIOR_WEIGHT, runPlanCheck } from './eval-plans-intrinsic';
 import { loadCollections } from './eval-collections';
-import {
-  commanderRateOf,
-  FALLBACK_EXPECTED_CARDS,
-  minorityDecks,
-  REVIEWS,
-  runRebuild,
-  typicality,
-  type RebuildPlans,
-} from './eval-rebuild';
-import { runReviewPage } from './eval-review';
+import { commanderRateOf, minorityDecks, runRebuild, typicality } from './eval-rebuild';
 
 /**
  * `cli eval:ranker`: can a ranker whose weights are fitted from data, over signals beyond play rates (Tagger tags,
@@ -166,6 +157,8 @@ const BRACKET_PRIOR_DECKS = 100;
 /** A card this many months old or younger is new: the corpus has barely caught up with it. */
 const NEW_CARD_MONTHS = 6;
 const MS_PER_SECOND = 1000;
+/** Plan contexts for colours the plan fit never saw still score: lift alone, a mixture of one expected card. */
+const FALLBACK_EXPECTED_CARDS = 1;
 /** Commanders graded between checkpoints: a stopped run loses at most this much grading, a few seconds' worth. */
 const CHECKPOINT_EVERY_KEYS = 200;
 /**
@@ -1655,16 +1648,13 @@ export async function evalRanker({
   countTopdeck = false,
   rebuild = false,
   rebuildDecks,
-  v3Row,
   collections,
   plans = null,
   planFeatures = null,
 }: {
   /** Graded decks for the rebuild test (`REBUILD_DECKS` by default): fewer for a quick look. */
   rebuildDecks?: number;
-  /** The rows file of a `--plan-features` run, whose full v3 row the rebuild test's plan arms score with (T122, Task 5). */
-  v3Row?: string;
-  /** A file from `cli eval:collections`: the rebuild test's collection pass on real collections (T122, Task 6). */
+  /** A file from `cli eval:collections`: the rebuild test's collection pass on real collections (T122, T127). */
   collections?: string;
   /** The plan fit whose features the v3 arms add (T122, Task 4): K, background and seed of a cached `--plans` fit. */
   planFeatures?: { k: number; background: boolean; seed: number } | null;
@@ -1676,7 +1666,7 @@ export async function evalRanker({
     gallery?: { k: number; background: boolean; seed: number };
     check?: { k: number; background: boolean; seed: number }[];
   } | null;
-  /** The rebuild test (T122) on this split, in place of the ranker experiment. */
+  /** The rebuild test (T122, T127) on this split, in place of the ranker experiment: Build's scorer per mode. */
   rebuild?: boolean;
   nearDuplicate?: number;
   final?: boolean;
@@ -1795,38 +1785,12 @@ export async function evalRanker({
     console.log(`eval:ranker --plans: report in ${file} (${Math.round((Date.now() - started) / MS_PER_SECOND)} s).`);
     return;
   }
-  // The plan fit for the v3 arms: fitted on this very base, or the graded and fit decks could have shaped the plans.
-  let planWorld: World['plans'] = null;
-  if (planFeatures) {
-    const cache = loadPlanCache({ snapshot: path.basename(snapshotIn), heldAfter, seed: e.seed }, planFeatures, base.length);
-    planWorld = {
-      cache,
-      name: `${armName(planFeatures)}, snapshot ${cache.split.snapshot}, held after ${heldAfter}`,
-      priorWeight: INTRINSIC_PRIOR_WEIGHT,
-    };
-  }
   if (rebuild) {
+    if (planFeatures) throw new Error('eval:ranker --rebuild runs without --plan-features: plans are not a Build arm.');
     const learned = withLearned(snapshot.scoring, snapshot.learnedRanker);
     if (!learned?.learned) throw new Error('eval:ranker --rebuild: the snapshot has no learned_ranker row for the v2 arm.');
     const learnedScoring = parseScoringConfig(learned);
-    // The plan arms (Tasks 5–6): the v3 row comes from a Task 4 run's rows file, fitted on this split and plan fit.
-    let rebuildPlans: RebuildPlans | null = null;
-    if (collections && !planWorld) throw new Error('eval:ranker --rebuild --collections needs --plan-features and --v3-row.');
-    if (planWorld) {
-      if (!v3Row)
-        throw new Error('eval:ranker --rebuild --plan-features takes --v3-row <learned-ranker-v3-….json> from a --plan-features run.');
-      const v3 = parseLearnedRanker((JSON.parse(readFileSync(v3Row, 'utf8')) as Record<string, unknown>)[PLAN_ARM]);
-      if (v3?.version !== 3) throw new Error(`eval:ranker --rebuild: ${v3Row} has no version 3 row "${PLAN_ARM}".`);
-      if (v3.plans.model !== planWorld.name)
-        throw new Error(`eval:ranker --rebuild: the v3 row was fitted on plans "${v3.plans.model}", not this run's "${planWorld.name}".`);
-      rebuildPlans = {
-        cache: planWorld.cache,
-        name: planWorld.name,
-        v3Scoring: parseScoringConfig({ ...snapshot.scoring, learned: v3 }),
-        v3Note: `"${PLAN_ARM}" from ${path.basename(v3Row)} (${v3.fittedOn})`,
-      };
-    }
-    const { file, reviewBuilds } = runRebuild({
+    const file = runRebuild({
       data,
       brackets,
       base,
@@ -1835,7 +1799,6 @@ export async function evalRanker({
       learnedScoring,
       cardTags: content.cardTags,
       tagIds: content.tagIds,
-      plans: rebuildPlans,
       ...(rebuildDecks ? { decks: rebuildDecks } : {}),
       ...(collections ? { collections: loadCollections(collections) } : {}),
       final,
@@ -1845,21 +1808,17 @@ export async function evalRanker({
         `the ${fit.length} fit decks left out. v2 is the snapshot's learned row (${learnedScoring.learned?.fittedOn ?? 'no fit note'}).`,
     });
     console.log(`eval:ranker --rebuild: report in ${file} (${Math.round((Date.now() - started) / MS_PER_SECOND)} s).`);
-    if (reviewBuilds.length > 0) {
-      const summary = (id: number) => {
-        const s = data.cards.get(id)?.summary;
-        return { name: s?.name ?? `card ${id}`, typeLine: s?.typeLine ?? '', manaValue: s?.manaValue ?? 0 };
-      };
-      const page = await runReviewPage({
-        builds: reviewBuilds,
-        reviews: REVIEWS,
-        seed: settings.eval.seed,
-        card: summary,
-        suffix: final ? '' : '-dev',
-      });
-      console.log(`eval:ranker --rebuild: blind review page in ${page}.`);
-    }
     return;
+  }
+  // The plan fit for the v3 arms: fitted on this very base, or the graded and fit decks could have shaped the plans.
+  let planWorld: World['plans'] = null;
+  if (planFeatures) {
+    const cache = loadPlanCache({ snapshot: path.basename(snapshotIn), heldAfter, seed: e.seed }, planFeatures, base.length);
+    planWorld = {
+      cache,
+      name: `${armName(planFeatures)}, snapshot ${cache.split.snapshot}, held after ${heldAfter}`,
+      priorWeight: INTRINSIC_PRIOR_WEIGHT,
+    };
   }
   // A checkpoint per run setting: the snapshot, the split, the guard, the features and the models. A dump isn't
   // resumable, so a dumping run keeps none.

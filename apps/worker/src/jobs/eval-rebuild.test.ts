@@ -1,29 +1,26 @@
 import { describe, expect, it } from 'vitest';
 import type { ScoreBreakdown, ScoreComponent } from '@mtg/core/contract';
-import { buildPlanModel, type CommanderMixes, type ScoringConfig } from '@mtg/core/scoring';
+import type { Interval, ScoringConfig } from '@mtg/core/scoring';
 import { chooseCommanders, jaccard } from './eval-collections';
 import { collectionPool, type EvalDeck } from './eval-holdout';
 import {
-  argmax,
   armScoring,
   binderFor,
-  blendTheta,
   contrarianPick,
   curveError,
   distinctiveCards,
   donorIndex,
   drawDonors,
   isPairingOnly,
+  LEVER_ARMS,
   minorityDecks,
-  onPlanCards,
-  packagePlans,
   PAIR_PLAYED_MIN,
-  planContextOf,
-  planSpread,
+  SHAPE_TOLERANCE,
   tagConcentration,
-  themeCandidates,
   typicality,
+  verdictFor,
   wellPlayedLost,
+  type ArmEvidence,
 } from './eval-rebuild';
 
 const WUB = 0b00111;
@@ -146,70 +143,6 @@ describe('contrarianPick', () => {
   });
 });
 
-// A hand-made plan model over one colour identity: plan 0 keeps cards 11 (lift 8) and 12 (lift 4), plan 1 keeps 21
-// (lift 6) and 22 (lift 0.5); every card's colour rate is 0.1.
-const ID = WUB;
-const planModel = buildPlanModel(
-  2,
-  Int32Array.of(0, 2, 4),
-  Int32Array.of(11, 12, 21, 22),
-  Float32Array.of(8, 4, 6, 0.5),
-  Int32Array.of(11, 12, 21, 22),
-  Int32Array.of(ID),
-  Float32Array.of(0.1, 0.1, 0.1, 0.1),
-  Float32Array.of(1.2, 0.65),
-);
-
-describe('packages and theme candidates', () => {
-  const mixes = (rows: [string, number, number[]][]): CommanderMixes => ({
-    k: 3,
-    byCommander: new Map(rows.map(([key, decks, mix]) => [key, { identity: ID, decks, mix: Float32Array.from(mix) }])),
-    byIdentity: new Map(),
-    priorDecks: null,
-  });
-  // Plan 2 rides along at 20% in every commander and leads none: a package. Plans 0 and 1 each lead their commanders.
-  const commanders = mixes([
-    ['a', 100, [0.7, 0.1, 0.2]],
-    ['b', 100, [0.6, 0.2, 0.2]],
-    ['c', 100, [0.1, 0.7, 0.2]],
-  ]);
-
-  it('tells a package from a theme by the share of its mass the commanders it leads hold', () => {
-    const { topShare, effectiveCommanders } = planSpread(commanders);
-    expect(topShare[0]).toBeCloseTo(130 / 140);
-    expect(topShare[2]).toBe(0);
-    expect(effectiveCommanders[2]).toBeCloseTo(3);
-    expect([...packagePlans(topShare)]).toEqual([2]);
-  });
-
-  it('offers themes the commander plays at least as much as its colours do, never a package, by its mix', () => {
-    const mix = Float32Array.of(0.3, 0.1, 0.5, 0.1);
-    const colours = Float32Array.of(0.2, 0.2, 0.2, 0.05);
-    expect(themeCandidates(mix, colours, new Set([2]), 3)).toEqual([0, 3]);
-    expect(themeCandidates(mix, null, new Set(), 2)).toEqual([2, 0]);
-  });
-
-  it("blends the chosen plan into the commander's mix", () => {
-    expect([...blendTheta(Float32Array.of(0.5, 0.5), 1, 0.25)]).toEqual([0.375, 0.625]);
-  });
-});
-
-describe('plan contexts', () => {
-  it("reads a card's lift, colour rate and the mixture's expected cards", () => {
-    const { plan } = planContextOf(planModel, Float32Array.of(0.5, 0.5), ID);
-    expect(plan(11)).toEqual({ lift: 4, colourRate: expect.closeTo(0.1), expectedCards: expect.closeTo(0.925) });
-  });
-
-  it('flags colours the fit never saw', () => {
-    expect(planContextOf(planModel, Float32Array.of(1, 0), RG).fallback).toBe(true);
-  });
-
-  it("lists a plan's cards at the lift or more", () => {
-    expect([...onPlanCards(planModel, 0, 2)]).toEqual([11, 12]);
-    expect([...onPlanCards(planModel, 1, 2)]).toEqual([21]);
-  });
-});
-
 describe('arm scoring', () => {
   // Only the parts armScoring touches or keeps: the core's test config isn't exported.
   const scoring = { weights: { add: {} }, build: { qualityFloor: 0.35 } } as unknown as ScoringConfig;
@@ -222,6 +155,54 @@ describe('arm scoring', () => {
       pairGatePlayedMin: PAIR_PLAYED_MIN,
     });
     expect(armScoring(scoring, 'learned', 'played').weights).toBe(scoring.weights);
+  });
+
+  it('freezes three arms: v2, v2 with the gate, the blend with the gate', () => {
+    expect(LEVER_ARMS.map((a) => [a.id, a.scorer, a.gate])).toEqual([
+      ['v2', 'learned', 'none'],
+      ['v2+gate', 'learned', 'played'],
+      ['blend+gate', 'blend', 'played'],
+    ]);
+  });
+});
+
+describe('the verdict rule', () => {
+  const at = (low: number, high: number): Interval => ({ mean: (low + high) / 2, low, high, halfWidth: (high - low) / 2 });
+  const flat = { land: 0, basic: 0, role: 0, curve: 0 };
+  const arm = (over: Partial<ArmEvidence> = {}): ArmEvidence => ({
+    recoveryVsV2: at(-0.002, 0.002),
+    distinctiveVsV2: at(-0.002, 0.002),
+    shapeVsV2: flat,
+    pairingOnlyVsV2: at(-0.5, 0.5),
+    ...over,
+  });
+  const blendWins = arm({ recoveryVsV2: at(0.01, 0.03), pairingOnlyVsV2: at(-12, -9) });
+  const gateWins = arm({ pairingOnlyVsV2: at(-12, -9) });
+
+  it('switches the blend in when recovery rises and nothing else gives', () => {
+    expect(verdictFor(blendWins, gateWins, true).pick).toBe('blend+gate');
+    expect(verdictFor(arm({ recoveryVsV2: at(0.01, 0.03), pairingOnlyVsV2: null }), gateWins, false).pick).toBe('blend+gate');
+  });
+
+  it('keeps the blend out when recovery only holds, distinctive recovery falls, the shape strays or pairing-only cards rise', () => {
+    expect(verdictFor({ ...blendWins, recoveryVsV2: at(0, 0.03) }, gateWins, true).pick).toBe('v2+gate');
+    expect(verdictFor({ ...blendWins, distinctiveVsV2: at(-0.006, 0.01) }, gateWins, true).pick).toBe('v2+gate');
+    expect(verdictFor({ ...blendWins, shapeVsV2: { ...flat, curve: SHAPE_TOLERANCE + 0.01 } }, gateWins, true).pick).toBe('v2+gate');
+    expect(verdictFor({ ...blendWins, shapeVsV2: { ...flat, curve: SHAPE_TOLERANCE } }, gateWins, true).pick).toBe('blend+gate');
+    expect(verdictFor({ ...blendWins, pairingOnlyVsV2: at(0.1, 1) }, gateWins, true).pick).toBe('v2+gate');
+  });
+
+  it('switches the gate in when recovery holds and, from a collection, pairing-only cards fall', () => {
+    const blendOut = arm();
+    expect(verdictFor(blendOut, gateWins, true).pick).toBe('v2+gate');
+    expect(verdictFor(blendOut, arm({ pairingOnlyVsV2: at(-1, 0.1) }), true).pick).toBe('v2');
+    expect(verdictFor(blendOut, arm({ pairingOnlyVsV2: null }), false).pick).toBe('v2+gate');
+    expect(verdictFor(blendOut, arm({ recoveryVsV2: at(-0.006, 0), pairingOnlyVsV2: at(-12, -9) }), true).pick).toBe('v2');
+  });
+
+  it('says why each arm failed', () => {
+    const { reasons } = verdictFor(arm(), arm({ recoveryVsV2: at(-0.01, 0) }), false);
+    expect(reasons).toEqual(['blend + gate: recovery does not rise', 'v2 + gate: recovery falls']);
   });
 });
 
@@ -240,13 +221,12 @@ describe('pairing-only cards and well-played cards lost', () => {
     return { total: TOTAL, components, effectiveWeights };
   };
 
-  it('is a rarely played card off the plan whose pair part outweighs its play-rate part', () => {
+  it('is a rarely played card whose pair part outweighs its play-rate part', () => {
     const pairLed = score({ deck: 0.7, corpus: 0.3 });
-    expect(isPairingOnly(pairLed, 0.001, false)).toBe(true);
-    expect(isPairingOnly(pairLed, PAIR_PLAYED_MIN, false)).toBe(false);
-    expect(isPairingOnly(pairLed, 0.001, true)).toBe(false);
-    expect(isPairingOnly(score({ deck: 0.3, corpus: 0.7 }), 0.001, false)).toBe(false);
-    expect(isPairingOnly(score({ corpus: 1 }), 0.001, false)).toBe(false);
+    expect(isPairingOnly(pairLed, 0.001)).toBe(true);
+    expect(isPairingOnly(pairLed, PAIR_PLAYED_MIN)).toBe(false);
+    expect(isPairingOnly(score({ deck: 0.3, corpus: 0.7 }), 0.001)).toBe(false);
+    expect(isPairingOnly(score({ corpus: 1 }), 0.001)).toBe(false);
   });
 
   it("counts the well-played cards of v2's build another build drops", () => {
@@ -302,10 +282,5 @@ describe('deck shape grades', () => {
     ]);
     expect(curveError([1, 2], [3, 4], (id) => mv.get(id) ?? 0)).toBe(1);
     expect(curveError([2], [3], (id) => mv.get(id) ?? 0)).toBe(0);
-  });
-
-  it('takes the first of equal highest values', () => {
-    expect(argmax([1, 3, 3])).toBe(1);
-    expect(argmax([])).toBeNull();
   });
 });
