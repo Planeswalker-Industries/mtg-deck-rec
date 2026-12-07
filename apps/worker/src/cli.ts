@@ -64,8 +64,7 @@ Commands:
                             decks stay player decks). --rebuild runs the rebuild test (T122) on the same split:
                             Build from each deck's own cards plus a binder, graded on what of the deck comes back;
                             with --plan-features and --v3-row (a --plan-features run's rows file), the plan-aware
-                            Build levers: pair gates, role quotas to the band's low edge, the blend and the v3 row's
-                            strongest-deck plan; --collections adds the collection pass on real collections (a file
+                            Build levers: v2 + the pair gate and plan + gate (the v3 row's strongest-deck plan); --collections adds the collection pass on real collections (a file
                             from eval:collections).
                             --plans fits the plan model (T122) on the base for each K, seed and background,
                             caches each fit and grades it by held-out perplexity. --plans-gallery writes a page of

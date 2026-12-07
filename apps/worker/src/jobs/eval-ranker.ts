@@ -93,7 +93,15 @@ import { armName, loadPlanCache, runPlanGrid } from './eval-plans';
 import { runPlanGallery } from './eval-plans-gallery';
 import { deckTheta, INTRINSIC_PRIOR_WEIGHT, runPlanCheck } from './eval-plans-intrinsic';
 import { loadCollections } from './eval-collections';
-import { commanderRateOf, minorityDecks, REVIEWS, runRebuild, typicality, type RebuildPlans } from './eval-rebuild';
+import {
+  commanderRateOf,
+  FALLBACK_EXPECTED_CARDS,
+  minorityDecks,
+  REVIEWS,
+  runRebuild,
+  typicality,
+  type RebuildPlans,
+} from './eval-rebuild';
 import { runReviewPage } from './eval-review';
 
 /**
@@ -994,7 +1002,7 @@ function deckPlan(world: World, deck: EvalDeck, visibleNonland: readonly number[
   const fallback = mixed === null || !(expectedCards > 0);
   if (!(expectedCards > 0)) {
     theta = new Float32Array(cache.model.k).fill(1 / cache.model.k);
-    expectedCards = 1;
+    expectedCards = FALLBACK_EXPECTED_CARDS;
   }
   return { model: cache.model, theta, expectedCards, fallback };
 }
@@ -1790,11 +1798,7 @@ export async function evalRanker({
   // The plan fit for the v3 arms: fitted on this very base, or the graded and fit decks could have shaped the plans.
   let planWorld: World['plans'] = null;
   if (planFeatures) {
-    const cache = loadPlanCache({ snapshot: path.basename(snapshotIn), heldAfter, seed: e.seed }, planFeatures);
-    if (cache.info.decks !== base.length)
-      throw new Error(
-        `eval:ranker: the plan fit ${armName(planFeatures)} saw ${cache.info.decks} base decks; this run's base has ${base.length}. Fit plans on this split first (--plans).`,
-      );
+    const cache = loadPlanCache({ snapshot: path.basename(snapshotIn), heldAfter, seed: e.seed }, planFeatures, base.length);
     planWorld = {
       cache,
       name: `${armName(planFeatures)}, snapshot ${cache.split.snapshot}, held after ${heldAfter}`,

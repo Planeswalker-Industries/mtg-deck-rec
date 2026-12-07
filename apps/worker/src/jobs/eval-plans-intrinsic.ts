@@ -392,7 +392,7 @@ export async function runPlanCheck({
   names: ReadonlyMap<number, string>;
   describe: string;
 }): Promise<string> {
-  const cache = loadPlanCache(split, arm);
+  const cache = loadPlanCache(split, arm, base.length);
   const toPlanDeck = (d: EvalDeck) => ({ key: d.key, identity: d.identity, cards: d.cardIds.filter((c) => nonland.has(c)) });
   const input = {
     model: cache.model,

@@ -163,10 +163,22 @@ export function playDistribution(decks: readonly PlanDeck[]): Map<number, number
 }
 
 /** A cached fit for this split, or an error naming the run that makes it. */
-export function loadPlanCache(split: PlanSplit, arm: PlanArm, dir = path.join(DATA_DIR, 'eval-cache')): PlanCache {
+export function loadPlanCache(split: PlanSplit, arm: PlanArm, baseDecks: number, dir = path.join(DATA_DIR, 'eval-cache')): PlanCache {
   const cachePath = planCachePath(dir, split, arm);
   if (!existsSync(cachePath)) throw new Error(`no plan cache at ${cachePath}: run --plans for it first.`);
-  return parsePlans(readFileSync(cachePath), split);
+  return checkPlanBase(parsePlans(readFileSync(cachePath), split), baseDecks, cachePath);
+}
+
+/**
+ * Refuses a cache fitted on another base than this run's: the split's snapshot, cutoff and seed match, but flags such as
+ * --fit-decks or --count-topdeck still change which decks the base holds.
+ */
+export function checkPlanBase(cache: PlanCache, baseDecks: number, cachePath: string): PlanCache {
+  if (cache.info.decks !== baseDecks)
+    throw new Error(
+      `${cachePath} was fitted on ${cache.info.decks} base decks; this run's base has ${baseDecks}. Refit (--plans) or move it aside.`,
+    );
+  return cache;
 }
 
 /** A plan arm's short name, as reports and pages are named: k100-bg-s1. */
@@ -244,7 +256,7 @@ export function runPlanGrid({
     let seconds: number | null = null;
     let activePlans: number | null = null;
     if (existsSync(cachePath)) {
-      cache = parsePlans(readFileSync(cachePath), split);
+      cache = checkPlanBase(parsePlans(readFileSync(cachePath), split), baseDecks.length, cachePath);
       if (cache.info.iterations !== iterations)
         throw new Error(`${cachePath} was fitted with ${cache.info.iterations} iterations; this run asks ${iterations}. Move it aside.`);
     } else {

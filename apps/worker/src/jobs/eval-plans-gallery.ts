@@ -277,7 +277,7 @@ export async function runPlanGallery({
   /** Functional tag uuids by index, as the snapshot holds them. */
   tagIds: readonly string[];
 }): Promise<string> {
-  const cache = loadPlanCache(split, arm);
+  const cache = loadPlanCache(split, arm, base.length);
   const overall = playDistribution(base.map((d) => ({ key: d.key, identity: d.identity, cards: d.cardIds.filter((c) => nonland.has(c)) })));
   const commanderNames = new Map<string, string>();
   for (const d of base)

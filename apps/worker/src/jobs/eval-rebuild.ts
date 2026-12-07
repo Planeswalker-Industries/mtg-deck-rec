@@ -128,7 +128,7 @@ export const COLLECTION_MIN_OWNED = 60;
 /** The bracket a collection build asks for: no deck says one, and 3 is the bracket most decks sit at. */
 const COLLECTION_BRACKET: Bracket = 3;
 /** Plan contexts for colours the fit never saw still score: lift alone, a mixture of one expected card. */
-const FALLBACK_EXPECTED_CARDS = 1;
+export const FALLBACK_EXPECTED_CARDS = 1;
 
 // ---------------------------------------------------------------------------------------------------------------------
 // The pieces (pure, tested)
@@ -762,15 +762,21 @@ export function runRebuild(input: RebuildInput): { file: string; reviewBuilds: R
         const land = landTargets(world.set.corpus, world.set.mask, settings.scoring);
         const results = new Map(LEVER_ARMS.map((arm) => [arm.id, buildArm(arm, world, owned, COLLECTION_BRACKET, month).built] as const));
         const v2 = results.get('v2')!;
+        const v2Nonland = [...v2.nonbasic].filter(isNonland);
         const grades: Record<string, CollectionGrade> = {};
         for (const arm of LEVER_ARMS) {
           const built = results.get(arm.id)!;
+          const builtNonland = [...built.nonbasic].filter(isNonland);
+          const tags = tagConcentration(builtNonland, v2Nonland, tagsOf);
           grades[arm.id] = {
             ...leverCounts(built, v2, world, isNonland),
             roleError: mean(targets.map((t) => Math.abs((built.roles.get(t.roleId) ?? 0) - Math.round(t.target)))),
             landError: Math.abs(built.lands - land.lands),
             basicError: Math.abs(built.basics - land.basics),
             open: built.open ?? 0,
+            curveVsV2: curveError(builtNonland, v2Nonland, (id) => data.cards.get(id)?.summary.manaValue ?? 0),
+            tagLargest: tags.largest,
+            tagExcessVsV2: tags.excess,
           };
         }
         builds.push({ collection: collection.name, ownsCommander: deck.commanderIds.every((id) => owned.has(id)), arms: grades });
@@ -881,7 +887,7 @@ const coverageLine = (s: Summary) =>
   `Pool coverage: ${pct(s.coverage)} of the decks' nonland cards and ${pct(s.distinctiveCoverage)} of their distinctive cards reach the build's pool at all.`;
 
 const LEVER_HEAD =
-  '| Arm | Recovery | vs v2, points | Floor | Distinctive recovery | vs v2, points | Plan cards | Pairing-only | Well-played lost | Land error | Basic error | Role error | Curve error | Largest tag (deck) | Tag excess |';
+  '| Arm | Recovery | vs v2, points | Floor | Distinctive recovery | vs v2, points | Plan cards | Pairing-only | Well-played lost | Staple intrusion | Donor cards | Land error | Basic error | Role error | Curve error | Largest tag (deck) | Tag excess |';
 const BASE_HEAD =
   '| Arm | Recovery | vs v2, points | Distinctive recovery | vs v2, points | Staple intrusion | Donor cards | Land error | Basic error | Role error | Curve error | Largest tag (deck) | Tag excess |';
 /** A markdown table's rule line for a header line. */
@@ -906,7 +912,8 @@ function armTable(s: Summary, arms: readonly ArmDef[], levers: boolean): string[
         `${a.tagLargest.toFixed(1)} (${a.tagDeckAtLargest.toFixed(1)}) | ${a.tagExcess.toFixed(1)} |`;
       return levers
         ? `| ${label} | ${interval(a.recovery)} | ${vs(a.recoveryVsV2)} | ${floor} | ${interval(a.distinctive)} | ${vs(a.distinctiveVsV2)} | ` +
-            `${a.planCards.toFixed(1)} | ${a.pairingOnly.toFixed(1)} | ${a.wellPlayedLost.toFixed(1)} | ${shape}`
+            `${a.planCards.toFixed(1)} | ${a.pairingOnly.toFixed(1)} | ${a.wellPlayedLost.toFixed(1)} | ` +
+            `${a.stapleIntrusion.toFixed(1)} | ${a.donorIntrusion.toFixed(1)} | ${shape}`
         : `| ${label} | ${interval(a.recovery)} | ${vs(a.recoveryVsV2)} | ${interval(a.distinctive)} | ${vs(a.distinctiveVsV2)} | ` +
             `${a.stapleIntrusion.toFixed(1)} | ${a.donorIntrusion.toFixed(1)} | ${shape}`;
     }),
@@ -922,6 +929,10 @@ interface CollectionGrade {
   landError: number;
   basicError: number;
   open: number;
+  /** No deck to compare with: the curve and the largest tag against the same collection's v2 build (`curveError`, `tagConcentration`). */
+  curveVsV2: number;
+  tagLargest: number;
+  tagExcessVsV2: number;
 }
 
 interface CollectionBuild {
@@ -931,7 +942,7 @@ interface CollectionBuild {
 }
 
 const COLLECTION_HEAD =
-  '| Arm | Plan cards | vs v2 | Pairing-only | vs v2 | Well-played lost | Role error | Land error | Basic error | Open slots |';
+  '| Arm | Plan cards | vs v2 | Pairing-only | vs v2 | Well-played lost | Role error | Land error | Basic error | Open slots | Curve vs v2 | Largest tag | Tag excess vs v2 |';
 
 function collectionLines(
   builds: readonly CollectionBuild[],
@@ -952,19 +963,24 @@ function collectionLines(
       `${builds.length} builds from ${new Set(builds.map((b) => b.collection)).size} collections; ${unsupported} collections support no commander. The ` +
       `collection owns the commander in ${builds.filter((b) => b.ownsCommander).length} of the builds.`,
     '',
-    `No answer key: means per build, with 95% intervals over builds (${e.bootstrapResamples} resamples) paired against v2. Role error is the mean distance of ` +
+    `No answer key: means per build, with 95% intervals over collections (each one's builds averaged first; ${e.bootstrapResamples} resamples) paired against ` +
+      `v2. Curve and tag columns compare with the same collection's v2 build. Role error is the mean distance of ` +
       `each role from its rounded target; land and basic errors are the distance from the commander's land targets; open slots are those the collection ` +
       `left empty.`,
     '',
   ];
   if (builds.length === 0) return [...lines, 'No collection supports a commander: nothing to grade.'];
   const avg = (id: string, pick: (g: CollectionGrade) => number) => mean(builds.map((b) => pick(b.arms[id]!)));
+  // A collection's builds share its cards, so the interval resamples collections: each one's builds averaged first.
+  const groups = new Map<string, CollectionBuild[]>();
+  for (const b of builds) groups.set(b.collection, [...(groups.get(b.collection) ?? []), b]);
+  const byCollection = [...groups.values()];
   const vsV2 = (id: string, pick: (g: CollectionGrade) => number) =>
     id === 'v2'
       ? ''
       : signedCount(
           bootstrapMean(
-            builds.map((b) => pick(b.arms[id]!) - pick(b.arms.v2!)),
+            byCollection.map((group) => mean(group.map((b) => pick(b.arms[id]!) - pick(b.arms.v2!)))),
             e.bootstrapResamples,
             e.seed,
           ),
@@ -976,7 +992,8 @@ function collectionLines(
       ({ id, label }) =>
         `| ${label} | ${avg(id, (g) => g.planCards).toFixed(1)} | ${vsV2(id, (g) => g.planCards)} | ${avg(id, (g) => g.pairingOnly).toFixed(1)} | ` +
         `${vsV2(id, (g) => g.pairingOnly)} | ${avg(id, (g) => g.wellPlayedLost).toFixed(1)} | ${avg(id, (g) => g.roleError).toFixed(2)} | ` +
-        `${avg(id, (g) => g.landError).toFixed(1)} | ${avg(id, (g) => g.basicError).toFixed(1)} | ${avg(id, (g) => g.open).toFixed(1)} |`,
+        `${avg(id, (g) => g.landError).toFixed(1)} | ${avg(id, (g) => g.basicError).toFixed(1)} | ${avg(id, (g) => g.open).toFixed(1)} | ` +
+        `${avg(id, (g) => g.curveVsV2).toFixed(1)} | ${avg(id, (g) => g.tagLargest).toFixed(1)} | ${avg(id, (g) => g.tagExcessVsV2).toFixed(1)} |`,
     ),
   );
   return lines;
