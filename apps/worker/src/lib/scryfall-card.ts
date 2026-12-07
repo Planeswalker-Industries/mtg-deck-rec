@@ -22,6 +22,7 @@ export interface ScryfallFace {
   defense?: string;
   color_indicator?: string[];
   flavor_name?: string;
+  artist?: string;
   image_uris?: ScryfallImageUris;
 }
 

@@ -1,17 +1,29 @@
 "use server";
 
 import { headers } from "next/headers";
-import type { ActionsApi, ApiError, CardId, CollectionEntry, CollectionSharing, CollectionTotals, Result } from "@mtg/core/contract";
+import type {
+  ActionsApi,
+  ApiError,
+  CardId,
+  CollectionArt,
+  CollectionEntry,
+  CollectionSharing,
+  CollectionTotals,
+  Result,
+} from "@mtg/core/contract";
 import { collectionLink, type CollectionLinkSource } from "@mtg/core/parse";
 import {
   parseInput,
   saveCollectionBatchInputSchema,
+  setCollectionArtInputSchema,
   setCollectionCardQuantityInputSchema,
+  setCollectionPrintingChoiceInputSchema,
   setCollectionSharingInputSchema,
   sharedCollectionInputSchema,
 } from "@mtg/core/schemas";
 import { z } from "zod";
 import {
+  accountCollectionArt,
   accountCollectionEntries,
   accountCollectionSharing,
   accountCollectionTotals,
@@ -22,6 +34,8 @@ import {
   requireUserId,
   saveRows,
   setAccountCardQuantity,
+  setAccountCollectionArt,
+  setAccountPrintingChoice,
   setAccountCollectionSharing,
   sharedCollection,
   startImport,
@@ -40,6 +54,8 @@ const refusals: Record<CollectionRefused["reason"] | "NOT_SIGNED_IN", Result<nev
   IMPORT_NOT_OPEN: failure("VALIDATION", "That upload expired or already finished. Import the collection again."),
   COLLECTION_TOO_LARGE: failure("PAYLOAD_TOO_LARGE", "That collection is larger than an account can hold for now."),
   CARD_NOT_FOUND: failure("NOT_FOUND", "That card isn't in the catalog any more."),
+  PRINTING_NOT_OWNED: failure("VALIDATION", "That printing isn't in your collection any more."),
+  CARD_NOT_OWNED: failure("VALIDATION", "That card isn't in your collection any more."),
 };
 
 /**
@@ -50,7 +66,15 @@ function failed(area: string, err: unknown, message: string, context?: Record<st
   if (err instanceof NotSignedInError) return refusals.NOT_SIGNED_IN;
   if (err instanceof CollectionRefused) {
     const refusal = refusals[err.reason];
-    if (!refusal.ok) logError({ area, error: err, level: "warning", code: refusal.error.code, shown: refusal.error.message, context: { ...context, reason: err.reason } });
+    if (!refusal.ok)
+      logError({
+        area,
+        error: err,
+        level: "warning",
+        code: refusal.error.code,
+        shown: refusal.error.message,
+        context: { ...context, reason: err.reason },
+      });
     return refusal;
   }
   logError({ area, error: err, code: "UPSTREAM_UNAVAILABLE", shown: message, context });
@@ -141,6 +165,50 @@ export async function setCollectionCardQuantityAction(input: unknown): Promise<R
   }
 }
 
+/** Shows a printing of a card on the signed-in user's collection page (the card zoom's choice); null for the default. */
+export async function setCollectionPrintingChoiceAction(input: unknown): Promise<Result<null>> {
+  try {
+    const parsed = parseInput(setCollectionPrintingChoiceInputSchema, input);
+    if (!parsed.ok) return parsed;
+    const blocked = await limited();
+    if (blocked) return blocked;
+    const db = await createAuthClient();
+    await requireUserId(db);
+    await setAccountPrintingChoice(db, parsed.data.cardId, parsed.data.choice);
+    return { ok: true, data: null };
+  } catch (err) {
+    return failed("collection.printingChoice", err, "Couldn't save that printing. Try again in a moment.");
+  }
+}
+
+/** The signed-in user's collection header art. */
+export async function getMyCollectionArtAction(): Promise<Result<CollectionArt | null>> {
+  try {
+    const blocked = await limited();
+    if (blocked) return blocked;
+    const db = await createAuthClient();
+    await requireUserId(db);
+    return { ok: true, data: await accountCollectionArt(db) };
+  } catch (err) {
+    return failed("collection.art", err, "Couldn't load your collection's art. Try again in a moment.");
+  }
+}
+
+/** Picks the signed-in user's collection header art; null goes back to the default. */
+export async function setCollectionArtAction(input: unknown): Promise<Result<CollectionArt | null>> {
+  try {
+    const parsed = parseInput(setCollectionArtInputSchema, input);
+    if (!parsed.ok) return parsed;
+    const blocked = await limited();
+    if (blocked) return blocked;
+    const db = await createAuthClient();
+    await requireUserId(db);
+    return { ok: true, data: await setAccountCollectionArt(db, parsed.data.art) };
+  } catch (err) {
+    return failed("collection.setArt", err, "Couldn't change your collection's art. Try again in a moment.");
+  }
+}
+
 /** Removes every card from the signed-in user's saved collection. */
 export async function deleteCollectionAction(): Promise<Result<null>> {
   try {
@@ -212,8 +280,10 @@ const importLinkInputSchema = z.object({
 
 /** What to do instead, for apps whose links can't be read. Each is the app's own export path. */
 const EXPORT_INSTEAD: Record<Exclude<CollectionLinkSource, "archidekt">, string> = {
-  manabox: "ManaBox links can't be imported yet. In ManaBox, open the menu at the top right of the Collection tab, export a CSV, and upload the file here.",
-  moxfield: "Moxfield links can't be imported, because Moxfield's API needs an account. In Moxfield, export the collection as CSV and upload the file here.",
+  manabox:
+    "ManaBox links can't be imported yet. In ManaBox, open the menu at the top right of the Collection tab, export a CSV, and upload the file here.",
+  moxfield:
+    "Moxfield links can't be imported, because Moxfield's API needs an account. In Moxfield, export the collection as CSV and upload the file here.",
   tcgplayer: "TCGplayer links can't be imported yet. Export the collection from the TCGplayer app and upload the file here.",
 };
 
@@ -232,7 +302,8 @@ export async function importCollectionFromLinkAction(input: { url: string; page:
   const { url, page } = parsed.data;
 
   const link = collectionLink(url);
-  if (!link) return failure("VALIDATION", "Paste a link to a public Archidekt collection, like https://archidekt.com/collection/v2/123456.");
+  if (!link)
+    return failure("VALIDATION", "Paste a link to a public Archidekt collection, like https://archidekt.com/collection/v2/123456.");
   if (link.source !== "archidekt") return failure("UPSTREAM_NOT_AUTHORIZED", EXPORT_INSTEAD[link.source]);
 
   try {
@@ -241,8 +312,14 @@ export async function importCollectionFromLinkAction(input: { url: string; page:
     if (error) return { ok: false, error };
     const result = await fetchArchidektCollection(db, link.collectionId, page);
     if (!result.ok) return result;
-    return { ok: true, data: { ...result.data, source: "archidekt", sourceUrl: `https://archidekt.com/collection/v2/${link.collectionId}` } };
+    return {
+      ok: true,
+      data: { ...result.data, source: "archidekt", sourceUrl: `https://archidekt.com/collection/v2/${link.collectionId}` },
+    };
   } catch (err) {
-    return failed("collection.importLink", err, "Couldn't load that Archidekt collection. Try again in a moment.", { source: link.source, page });
+    return failed("collection.importLink", err, "Couldn't load that Archidekt collection. Try again in a moment.", {
+      source: link.source,
+      page,
+    });
   }
 }

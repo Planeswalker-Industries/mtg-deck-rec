@@ -1,4 +1,4 @@
-import { FIX_MOVE, expect, fillDecklist, openFix, test, toDeckbuilder, type Page } from "./fixtures";
+import { FIX_MOVE, clearCollectionFromPage, expect, fillDecklist, openFix, test, toDeckbuilder, type Page } from "./fixtures";
 
 const DECK = [
   "Commander",
@@ -29,29 +29,35 @@ const DESKTOP_VIEWPORT_WIDTH_PX = 1440;
 const DESKTOP_VIEWPORT_HEIGHT_PX = 900;
 
 async function expectPersistedSolRingQuantity(page: Page) {
-  await expect.poll(() => page.evaluate(async (ringRowNo) => {
-    const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open("mtg-deck-rec", 1);
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error);
-    });
-    try {
-      return await new Promise<number | undefined>((resolve, reject) => {
-        const transaction = db.transaction("collection", "readonly");
-        const request = transaction.objectStore("collection").get("current");
-        let quantity: number | undefined;
-        request.onsuccess = () => {
-          const stored = request.result as { rows: { rowNo: number; quantity: number }[] } | undefined;
-          quantity = stored?.rows.find((row) => row.rowNo === ringRowNo)?.quantity;
-        };
-        transaction.oncomplete = () => resolve(quantity);
-        transaction.onerror = () => reject(transaction.error);
-        transaction.onabort = () => reject(transaction.error);
-      });
-    } finally {
-      db.close();
-    }
-  }, SOL_RING_ROW_NO), { timeout: COLLECTION_PERSIST_TIMEOUT_MS }).toBe(EDITED_SOL_RING_QUANTITY_COPIES);
+  await expect
+    .poll(
+      () =>
+        page.evaluate(async (ringRowNo) => {
+          const db = await new Promise<IDBDatabase>((resolve, reject) => {
+            const request = indexedDB.open("mtg-deck-rec", 1);
+            request.onsuccess = () => resolve(request.result);
+            request.onerror = () => reject(request.error);
+          });
+          try {
+            return await new Promise<number | undefined>((resolve, reject) => {
+              const transaction = db.transaction("collection", "readonly");
+              const request = transaction.objectStore("collection").get("current");
+              let quantity: number | undefined;
+              request.onsuccess = () => {
+                const stored = request.result as { rows: { rowNo: number; quantity: number }[] } | undefined;
+                quantity = stored?.rows.find((row) => row.rowNo === ringRowNo)?.quantity;
+              };
+              transaction.oncomplete = () => resolve(quantity);
+              transaction.onerror = () => reject(transaction.error);
+              transaction.onabort = () => reject(transaction.error);
+            });
+          } finally {
+            db.close();
+          }
+        }, SOL_RING_ROW_NO),
+      { timeout: COLLECTION_PERSIST_TIMEOUT_MS },
+    )
+    .toBe(EDITED_SOL_RING_QUANTITY_COPIES);
 }
 
 async function importCollection(page: Page) {
@@ -67,7 +73,11 @@ async function analyze(page: Page) {
   await page.getByRole("button", { name: "Analyze deck" }).click();
   const recs = page.getByRole("region", { name: "Recommendations" });
   await expect(recs).toBeVisible({ timeout: 60_000 });
-  await page.getByRole("dialog").getByRole("button", { name: "Not now" }).click({ timeout: OPTIONAL_LOOKUP_TIMEOUT_MS }).catch(() => undefined);
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Not now" })
+    .click({ timeout: OPTIONAL_LOOKUP_TIMEOUT_MS })
+    .catch(() => undefined);
   return recs;
 }
 
@@ -103,10 +113,16 @@ test("browser quantities and a live round update the two-line summary and the ke
   await expectPersistedSolRingQuantity(page);
   // Returning to the tool offers the remembered deck before its editor is accessible.
   await page.goto("/deck");
-  await page.getByRole("dialog", { name: "Continue with Chulane, Teller of Tales?" })
-    .getByRole("button", { name: "Yes", exact: true }).click();
+  await page
+    .getByRole("dialog", { name: "Continue with Chulane, Teller of Tales?" })
+    .getByRole("button", { name: "Yes", exact: true })
+    .click();
   await expect(recs).toBeVisible();
-  await page.getByRole("dialog").getByRole("button", { name: "Not now" }).click({ timeout: OPTIONAL_LOOKUP_TIMEOUT_MS }).catch(() => undefined);
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Not now" })
+    .click({ timeout: OPTIONAL_LOOKUP_TIMEOUT_MS })
+    .catch(() => undefined);
   await expect(trigger).toHaveText("3/9 available", { timeout: 60_000 });
   await expect(trigger).toHaveAttribute("aria-label", /3 owned, 0 stand-in, 0 basic lands, 0 conflicts, 6 missing/);
 
@@ -202,16 +218,16 @@ test("cross-tab edits and clearing the collection are read again on focus", asyn
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect(trigger).toHaveText("3/9 available", { timeout: 60_000 });
 
-  await other.goto("/collection/import");
-  await other.getByRole("button", { name: "Clear collection" }).click();
-  await expect(other.getByRole("region", { name: "Saved collection" })).toBeHidden();
+  await clearCollectionFromPage(other);
   await page.bringToFront();
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect(trigger).toHaveCount(0);
   await other.close();
 });
 
-test("a pasted deck whose missing cards cost more than Max to spend warns, and Raise starts the round on the new budget", async ({ page }) => {
+test("a pasted deck whose missing cards cost more than Max to spend warns, and Raise starts the round on the new budget", async ({
+  page,
+}) => {
   await importCollection(page);
   await page.goto("/deck");
   await fillDecklist(page, DECK);
@@ -227,7 +243,11 @@ test("a pasted deck whose missing cards cost more than Max to spend warns, and R
   await raise.click();
   await expect(warning).toBeHidden();
   await expect(page.getByRole("navigation", { name: "Deck upgrade steps" })).toBeVisible({ timeout: 60_000 });
-  await page.getByRole("dialog").getByRole("button", { name: "Not now" }).click({ timeout: OPTIONAL_LOOKUP_TIMEOUT_MS }).catch(() => undefined);
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Not now" })
+    .click({ timeout: OPTIONAL_LOOKUP_TIMEOUT_MS })
+    .catch(() => undefined);
 
   // The Deck stats sheet's Budget shows the raised amount, and the cart is within it.
   await page.getByRole("button", { name: /^Deck stats/ }).click();

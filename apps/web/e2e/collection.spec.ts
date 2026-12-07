@@ -1,4 +1,12 @@
-import { expect, test, toDeckbuilder } from "./fixtures";
+import {
+  clearCollectionFromPage,
+  closeCollectionFilters,
+  expect,
+  finishCollectionEdits,
+  openCollectionFilters,
+  test,
+  toDeckbuilder,
+} from "./fixtures";
 
 /** Collection parsing and catalog loading may take this long in the production mock build. */
 const COLLECTION_WAIT_MS = 30_000;
@@ -15,7 +23,7 @@ test("starts an empty browser collection by name without storing an empty collec
   await page.getByRole("searchbox", { name: "Card to add" }).fill("Sol Ring");
   await page.getByRole("button", { name: "Add Sol Ring", exact: true }).click({ timeout: COLLECTION_WAIT_MS });
   await expect(page.getByRole("list", { name: "Artifacts" }).getByText("Sol Ring")).toBeVisible({ timeout: COLLECTION_WAIT_MS });
-  await expect(page.getByText("1 different cards, 1 copies.", { exact: false })).toBeVisible();
+  await expect(page.getByText(/^1 different cards, 1 copies[,.]/)).toBeVisible();
   await page.reload();
   await expect(page.getByRole("list", { name: "Artifacts" }).getByText("Sol Ring")).toBeVisible({ timeout: COLLECTION_WAIT_MS });
   const lifetime = await page.evaluate(async () => {
@@ -30,7 +38,9 @@ test("starts an empty browser collection by name without storing an empty collec
         request.onsuccess = () => resolve(request.result.expiresAt - request.result.importedAt);
         request.onerror = () => reject(request.error);
       });
-    } finally { db.close(); }
+    } finally {
+      db.close();
+    }
   });
   expect(lifetime).toBe(COLLECTION_TTL_MS);
   await page.goto("/deck");
@@ -63,7 +73,9 @@ test("adds imports by default, preserves unmatched lines, and replaces only when
   await expect(summary.getByRole("link", { name: "Back to your deck" })).toHaveAttribute("href", "/deck?deck=known-code");
   await expect(summary.getByText(/didn't match a card/)).toBeHidden();
   await summary.getByRole("link", { name: "Browse your collection" }).click();
-  await expect(page.getByRole("list", { name: "Legendary creatures" }).getByText("Chulane, Teller of Tales")).toBeVisible({ timeout: COLLECTION_WAIT_MS });
+  await expect(page.getByRole("list", { name: "Legendary creatures" }).getByText("Chulane, Teller of Tales")).toBeVisible({
+    timeout: COLLECTION_WAIT_MS,
+  });
   await expect(page.getByRole("list", { name: "Artifacts" })).toBeHidden();
 });
 
@@ -106,14 +118,18 @@ test("imports a collection and limits suggestions to owned cards", async ({ page
   await expect(summary.getByText("Different cards")).toBeVisible();
   await expect(summary.getByText("1 line didn't match a card")).toBeVisible();
 
-  await summary.getByRole("link", { name: "Use it in the deck tool" }).click();
+  await summary.getByRole("link", { name: "Use in the deck tool" }).click();
   await page.getByRole("button", { name: "Use sample deck" }).click();
   await page.getByRole("button", { name: "Analyze deck" }).click();
 
   const recs = page.getByRole("region", { name: "Recommendations" });
   await expect(recs).toBeVisible({ timeout: 60_000 });
   // With real data the sample commander may prompt for a deck lookup; not needed here.
-  await page.getByRole("dialog").getByRole("button", { name: "Not now" }).click({ timeout: 3_000 }).catch(() => undefined);
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Not now" })
+    .click({ timeout: 3_000 })
+    .catch(() => undefined);
 
   // With a collection, suggestions put owned cards first until the player asks for owned cards only.
   const collectionMode = page.getByRole("combobox", { name: "My collection" });
@@ -124,13 +140,15 @@ test("imports a collection and limits suggestions to owned cards", async ({ page
 
   // The only owned card (Sol Ring) is already in the sample deck, so nothing owned can replace anything.
   await toDeckbuilder(page);
-  await recs.getByRole("region", { name: "Deck list" }).getByRole("button", { name: /^Replace / }).first().click({ timeout: 60_000 });
+  await recs
+    .getByRole("region", { name: "Deck list" })
+    .getByRole("button", { name: /^Replace / })
+    .first()
+    .click({ timeout: 60_000 });
   await expect(page.getByRole("dialog").getByText("No valid swaps right now.")).toBeVisible({ timeout: 60_000 });
   await page.keyboard.press("Escape");
 
-  await page.goto("/collection/import");
-  await page.getByRole("button", { name: "Clear collection" }).click();
-  await expect(page.getByRole("region", { name: "Saved collection" })).toBeHidden();
+  await clearCollectionFromPage(page);
 });
 
 // Only links the app can't read are exercised here: an Archidekt link would make a real request to Archidekt, which
@@ -192,6 +210,7 @@ test("browses a collection by name, color and type", async ({ page }) => {
   await expect(artifacts.getByText("Sol Ring")).toBeVisible();
   await expect(artifacts.getByText("×2")).toBeVisible();
 
+  await openCollectionFilters(page);
   const search = page.getByRole("searchbox", { name: /Search your collection/ });
   await search.fill("chulane");
   await expect(artifacts).toBeHidden();
@@ -211,19 +230,22 @@ test("browses a collection by name, color and type", async ({ page }) => {
   await expect(artifacts).toBeHidden();
 
   await page.getByRole("button", { name: "Clear filters" }).first().click();
+  await closeCollectionFilters(page);
   await page.getByRole("button", { name: /^Artifacts/ }).click();
   await expect(artifacts).toBeHidden();
   await expect(legends).toBeVisible();
 
-  await page.goto("/collection/import");
-  await page.getByRole("button", { name: "Clear collection" }).click();
+  await clearCollectionFromPage(page);
 });
 
 test("edits a browser collection by hand, and the edits stay", async ({ page }) => {
   await page.goto("/collection/import");
   await page.getByLabel("Collection import").fill("2 Sol Ring\n1 Chulane, Teller of Tales");
   await page.getByRole("button", { name: "Import collection" }).click();
-  await page.getByRole("region", { name: "Saved collection" }).getByRole("link", { name: "Browse your collection" }).click({ timeout: 30_000 });
+  await page
+    .getByRole("region", { name: "Saved collection" })
+    .getByRole("link", { name: "Browse your collection" })
+    .click({ timeout: 30_000 });
 
   await page.getByRole("button", { name: "Edit collection" }).click({ timeout: 30_000 });
   // One more Sol Ring, Chulane out, Arcane Signet in by name.
@@ -232,7 +254,7 @@ test("edits a browser collection by hand, and the edits stay", async ({ page }) 
   await page.getByRole("button", { name: "Remove Chulane, Teller of Tales" }).click();
   await page.getByRole("searchbox", { name: "Card to add" }).fill("Arcane Signet");
   await page.getByRole("list", { name: "Cards to add" }).getByRole("button", { name: "Add Arcane Signet" }).click({ timeout: 30_000 });
-  await expect(page.getByText("Changes save as you make them.")).toBeVisible({ timeout: 10_000 });
+  await finishCollectionEdits(page);
 
   // A fresh load reads the collection back from the browser.
   await page.reload();
@@ -241,6 +263,5 @@ test("edits a browser collection by hand, and the edits stay", async ({ page }) 
   await expect(artifacts.getByText("Arcane Signet")).toBeVisible();
   await expect(page.getByRole("list", { name: "Legendary creatures" })).toBeHidden();
 
-  await page.goto("/collection/import");
-  await page.getByRole("button", { name: "Clear collection" }).click();
+  await clearCollectionFromPage(page);
 });

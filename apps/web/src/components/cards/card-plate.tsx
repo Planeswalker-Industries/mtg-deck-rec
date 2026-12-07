@@ -7,7 +7,7 @@ import { Check, Crown, Minus, Plus, Repeat2, Trash2 } from "lucide-react";
 import type { CardSummary } from "@mtg/core/contract";
 import { cn } from "cn";
 import { DealtCard } from "./dealt-card";
-import { ZoomableCard } from "@/components/cards/card-zoom";
+import { ZoomableCard, type ZoomPrintings } from "@/components/cards/card-zoom";
 import { ManaCost } from "@/components/cards/mana-cost";
 import { displayName } from "@/lib/cards";
 
@@ -98,7 +98,10 @@ export function CardPlate({
   onSwipeAway,
   className,
   tourTarget,
+  printings,
 }: {
+  /** Printings the enlarged card flips through (the collection's owned printings). */
+  printings?: (() => ZoomPrintings | undefined) | undefined;
   /** The plate's `data-tour` id, for the tours: on the part a tap selects or enlarges, never the row's buttons. */
   tourTarget?: string | undefined;
   /** Extra content at the end of the row, in the actions cell (a price and a remove button on the shopping list). */
@@ -263,6 +266,7 @@ export function CardPlate({
           card={card}
           hover={false}
           tourTarget={tourTarget}
+          printings={printings}
           // A row doesn't lift under the pointer like a loose card: the floating preview is its hover.
           className={cn(PLATE_AREA, "[@media(hover:hover)]:hover:translate-y-0")}
         >

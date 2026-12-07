@@ -2,7 +2,7 @@
 
 import { useDeferredValue, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
-import type { CardSet } from "@mtg/core/contract";
+import type { CardSet, CollectionArt, PrintingChoice } from "@mtg/core/contract";
 import {
   COLLECTION_GROUP_LABELS,
   COLLECTION_GROUPS,
@@ -16,6 +16,7 @@ import { sortCards } from "@mtg/core/journey";
 import { cn } from "cn";
 import { CardFilters, EMPTY_CARD_FILTERS, hasCardFilters, matchesCardFilters, type CardFilterValue } from "@/components/cards/card-filters";
 import { CardPlate } from "@/components/cards/card-plate";
+import type { ZoomPrintings } from "@/components/cards/card-zoom";
 import { CollapsibleGroup } from "@/components/cards/collapsible-group";
 import { PocketGrid } from "@/components/cards/pocket-grid";
 import { useCardSort, useDeckView } from "@/components/decks/deck-view";
@@ -25,11 +26,14 @@ import { PageTour } from "@/components/tour/page-tour";
 import { COLLECTION_VISTA } from "@/lib/landing-art";
 import { ProgressBar } from "@/components/ui/progress-bar";
 import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { displayName } from "@/lib/cards";
+import { formatUsd } from "@/lib/format";
 import { AddToCollection, EditableCards } from "./collection-edit";
-import { CollectionSharingControl } from "./collection-sharing";
+import { CollectionHeader, CollectionOwnerActions, CollectionSettings, saveCollectionArt } from "./collection-header";
+import { printingLabel, withPrinting, zoomPrintings, type CollectionViewItem } from "./collection-item";
+import { useCollectionSharing } from "./collection-sharing";
+import { CollectionToast } from "./collection-toast";
 import { useCollectionEditor } from "./use-collection-editor";
-import { useCollectionView, useSharedCollectionView, type CollectionViewItem } from "./use-collection-view";
+import { useCollectionView, useSharedCollectionView } from "./use-collection-view";
 import { ErrorText } from "@/components/ui/error-text";
 
 /** Each part of the page is its own sheet on the wood, edge to edge on phones (no paper on paper). */
@@ -40,6 +44,9 @@ const OTHER_SETS = "other";
 const SET_PREFIX = "set:";
 
 const count = (n: number) => n.toLocaleString("en-US");
+
+/** The empty collection's cards: one list for every render, since the editor reloads when its list changes. */
+const NO_ITEMS: CollectionViewItem[] = [];
 
 function toSetFilter(value: string): SetFilter {
   if (value === OTHER_SETS) return { kind: "other" };
@@ -57,7 +64,9 @@ export function CollectionView() {
           <Heading />
           <div className="flex max-w-md flex-col gap-1.5" aria-live="polite">
             <p className="text-sm tabular-nums">
-              {view.total === 0 ? "Loading your collection…" : `Loading your collection: ${count(view.loaded)} of ${count(view.total)} cards`}
+              {view.total === 0
+                ? "Loading your collection…"
+                : `Loading your collection: ${count(view.loaded)} of ${count(view.total)} cards`}
             </p>
             <ProgressBar value={view.total === 0 ? 0 : Math.round((view.loaded / view.total) * 100)} label="Loading your collection" />
           </div>
@@ -69,17 +78,15 @@ export function CollectionView() {
           <ErrorText>{view.message}</ErrorText>
         </div>
       )}
-      {view.status === "none" && (
-        <EmptyView signedIn={view.signedIn} />
-      )}
-      {view.status === "ready" && <ReadyView items={view.items} sets={view.sets} where={view.where} />}
+      {view.status === "none" && <EmptyView signedIn={view.signedIn} />}
+      {view.status === "ready" && <ReadyView items={view.items} sets={view.sets} where={view.where} art={view.art} />}
     </div>
   );
 }
 
 function EmptyView({ signedIn }: { signedIn: boolean }) {
   const [adding, setAdding] = useState(false);
-  const editor = useCollectionEditor([], signedIn ? "account" : "browser", true);
+  const editor = useCollectionEditor(NO_ITEMS, signedIn ? "account" : "browser", true);
   return (
     <>
       <PageHero
@@ -89,8 +96,8 @@ function EmptyView({ signedIn }: { signedIn: boolean }) {
         vista={COLLECTION_VISTA}
         intro={
           <p>
-            With your cards here, the deck tool builds decks from them, fits lists you find online to them, and puts the
-            cards you own first. It stays in this browser until you sign in.
+            With your cards here, the deck tool builds decks from them, fits lists you find online to them, and puts the cards you own
+            first. It stays in this browser until you sign in.
           </p>
         }
       >
@@ -112,16 +119,11 @@ function EmptyView({ signedIn }: { signedIn: boolean }) {
       <PageTour id="collection" />
       {adding && (
         <div className={COLLECTION_SHEET}>
-          {editor.error ? (
-            <ErrorText>{editor.error}</ErrorText>
-          ) : (
-            <p role="status" className="text-sm text-muted-foreground">
-              {editor.saving ? "Saving…" : "Your collection starts when you add your first card."}
-            </p>
-          )}
+          <p className="text-sm text-muted-foreground">Your collection starts when you add your first card.</p>
           <AddToCollection editor={editor} />
         </div>
       )}
+      <CollectionToast notice={editor.notice} onDismiss={editor.dismissNotice} />
     </>
   );
 }
@@ -154,77 +156,142 @@ export function SharedCollectionView({ code }: { code: string }) {
           <ErrorText>{view.message}</ErrorText>
         </div>
       )}
-      {view.status === "ready" && (
-        <CollectionBrowser
-          items={view.items}
-          sets={view.sets}
-          owner={false}
-          header={
-            <div>
-              <Heading>{heading}</Heading>
-              <p className="mt-2 text-muted-foreground tabular-nums">
-                {count(view.items.length)} different cards, {count(view.items.reduce((n, i) => n + i.quantity, 0))} copies.
-              </p>
-            </div>
-          }
-        />
-      )}
+      {view.status === "ready" && <SharedReady items={view.items} sets={view.sets} art={view.art} heading={heading} />}
     </div>
   );
 }
 
-function ReadyView({ items: loaded, sets, where }: { items: CollectionViewItem[]; sets: CardSet[]; where: "browser" | "account" }) {
-  const editor = useCollectionEditor(loaded, where);
-  const items = editor.items;
-  const [editing, setEditing] = useState(false);
-  const copies = items.reduce((n, i) => n + i.quantity, 0);
-
+/** A visitor may flip a card's printings in the zoom; nothing is saved, and the owner's choices stay as they are. */
+function SharedReady({
+  items: loaded,
+  sets,
+  art,
+  heading,
+}: {
+  items: CollectionViewItem[];
+  sets: CardSet[];
+  art: CollectionArt | null;
+  heading: string;
+}) {
+  const [items, setItems] = useState(loaded);
   return (
     <CollectionBrowser
       items={items}
       sets={sets}
-      owner
-      header={
-        <>
-          <div className="flex flex-wrap items-end justify-between gap-3">
-            <div>
-              <Heading />
-              <p className="mt-2 text-muted-foreground tabular-nums">
-                {count(items.length)} different cards, {count(copies)} copies.{" "}
-                {where === "account" ? "Saved to your account." : "Saved in this browser."}
-              </p>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <Button type="button" variant={editing ? "default" : "outline"} aria-pressed={editing} onClick={() => setEditing(!editing)}>
-                {editing ? "Done editing" : "Edit collection"}
-              </Button>
-              <Link href="/collection/import" className={buttonVariants({ variant: "outline" })}>
-                Import
-              </Link>
-              <Link href="/deck" className={buttonVariants()}>
-                Use in the deck tool
-              </Link>
-            </div>
-          </div>
-          <CollectionSharingControl where={where} />
-
-          {editing && (
-            <div className="flex flex-col gap-3 border-t border-seam pt-4">
-              {editor.error ? (
-                <ErrorText>{editor.error}</ErrorText>
-              ) : (
-                <p role="status" className="text-sm text-muted-foreground">
-                  {editor.saving ? "Saving…" : "Changes save as you make them."}
-                </p>
-              )}
-              <AddToCollection editor={editor} />
-            </div>
-          )}
-        </>
-      }
-      editableCards={editing ? (label, groupItems) => <EditableCards label={label} items={groupItems} editor={editor} /> : undefined}
+      owner={false}
+      header={<CollectionHeader items={items} art={art} heading={heading} />}
+      onChoosePrinting={(item, choice) => setItems((list) => list.map((i) => (i === item ? withPrinting(i, choice) : i)))}
     />
   );
+}
+
+function ReadyView({
+  items: loaded,
+  sets,
+  where,
+  art: loadedArt,
+}: {
+  items: CollectionViewItem[];
+  sets: CardSet[];
+  where: "browser" | "account";
+  art: CollectionArt | null;
+}) {
+  const editor = useCollectionEditor(loaded, where);
+  const sharing = useCollectionSharing(where);
+  const [editing, setEditing] = useState(false);
+  const [art, setArt] = useState(loadedArt);
+  const [artFrom, setArtFrom] = useState(loadedArt);
+  // The saved art arrives after the cards: follow it until the player picks their own.
+  if (loadedArt !== artFrom) {
+    setArtFrom(loadedArt);
+    setArt(loadedArt);
+  }
+  // While editing, cards taken out stay on screen at 0; Done editing lets them go.
+  const items = editing ? editor.items : editor.visible;
+
+  async function changeArt(next: CollectionArt | null) {
+    const before = art;
+    setArt(next);
+    const problem = await saveCollectionArt(where, next);
+    if (problem) {
+      setArt(before);
+      editor.fail(problem);
+    }
+  }
+
+  return (
+    <>
+      <CollectionBrowser
+        items={items}
+        sets={sets}
+        owner
+        header={
+          <CollectionHeader
+            items={editor.visible}
+            art={art}
+            heading="My collection"
+            saved={where === "account" ? "Saved to your account." : "Saved in this browser."}
+            corner={
+              <CollectionSettings
+                items={editor.visible}
+                where={where}
+                art={art}
+                onArtChange={(next) => void changeArt(next)}
+                sharing={sharing}
+                onNotice={(message, failed) => (failed ? editor.fail(message) : editor.inform(message))}
+              />
+            }
+            actions={
+              <CollectionOwnerActions
+                editing={editing}
+                onToggleEditing={() => {
+                  if (editing) editor.flush();
+                  setEditing(!editing);
+                }}
+              />
+            }
+          >
+            {editing && (
+              <div className="flex flex-col gap-3 border-t border-seam pt-4">
+                <AddToCollection editor={editor} />
+              </div>
+            )}
+          </CollectionHeader>
+        }
+        editing={editing}
+        onDoneEditing={() => {
+          editor.flush();
+          setEditing(false);
+        }}
+        editableCards={editing ? (label, groupItems) => <EditableCards label={label} items={groupItems} editor={editor} /> : undefined}
+        onChoosePrinting={(item, choice) => void editor.choosePrinting(item, choice)}
+      />
+      <CollectionToast notice={editor.notice} onDismiss={editor.dismissNotice} />
+    </>
+  );
+}
+
+/** The zoom's printings for a card, flipping to (and remembering) the one showing when it closes. */
+function printingsFor(
+  item: CollectionViewItem,
+  onChoose: (item: CollectionViewItem, choice: PrintingChoice | null) => void,
+): ZoomPrintings | undefined {
+  const zoom = zoomPrintings(item);
+  if (!zoom) return undefined;
+  return {
+    options: zoom.cards.map((card, i) => ({ card, label: printingLabel(zoom.printings[i]!, formatUsd) })),
+    index: zoom.index,
+    onPick: (index) => {
+      const picked = zoom.printings[index];
+      if (picked?.printingId) onChoose(item, { printingId: picked.printingId, finish: picked.finish });
+    },
+  };
+}
+
+/** A card's price in the grid and the list: one copy of the printing it shows, no date (owner, 2026-12-07). */
+function Price({ item }: { item: CollectionViewItem }) {
+  const usd = item.shown?.price;
+  return usd === null || usd === undefined ? null : <span className="font-mono">{formatUsd(usd)}</span>;
 }
 
 /**
@@ -236,13 +303,19 @@ function CollectionBrowser({
   sets,
   owner,
   header,
+  editing = false,
+  onDoneEditing,
   editableCards,
+  onChoosePrinting,
 }: {
   items: CollectionViewItem[];
   sets: CardSet[];
   owner: boolean;
   header: ReactNode;
+  editing?: boolean;
+  onDoneEditing?: () => void;
   editableCards?: ((label: string, items: CollectionViewItem[]) => ReactNode) | undefined;
+  onChoosePrinting: (item: CollectionViewItem, choice: PrintingChoice | null) => void;
 }) {
   const whose = owner ? "your" : "this";
   const [filters, setFilters] = useState<CardFilterValue>(EMPTY_CARD_FILTERS);
@@ -262,7 +335,7 @@ function CollectionBrowser({
     const byGroup = new Map<CollectionGroup, CollectionViewItem[]>();
     for (const item of items) {
       if (!matchesSet(item.setCodes, setFilter, majorCodes)) continue;
-      if (!matchesCardFilters(item.card, displayName(item.card), item.tags, matching)) continue;
+      if (!matchesCardFilters(item.card, item.searchText, matching)) continue;
       const group = collectionGroup(item.card.typeLine);
       const inGroup = byGroup.get(group);
       if (inGroup) inGroup.push(item);
@@ -276,6 +349,7 @@ function CollectionBrowser({
 
   const shown = groups.reduce((n, g) => n + g.items.length, 0);
   const filtering = hasCardFilters(filters) || setValue !== ALL_SETS;
+  const allCollapsed = groups.length > 0 && groups.every((g) => collapsed.has(g.group));
 
   function clearFilters() {
     setFilters(EMPTY_CARD_FILTERS);
@@ -293,11 +367,12 @@ function CollectionBrowser({
 
   return (
     <>
-      <div className={COLLECTION_SHEET}>{header}</div>
+      {header}
 
       <CardFilters
         label={`Filter ${whose} collection`}
-        searchLabel={`Search ${whose} collection by card name or what it does`}
+        searchLabel={`Search ${whose} collection by name, type or what it does`}
+        placeholder="Search by name, type or what it does"
         value={filters}
         onChange={setFilters}
         count={{ shown, total: items.length }}
@@ -308,6 +383,30 @@ function CollectionBrowser({
         view={view}
         // Editing shows its own card tiles, so the choice waits until Done editing.
         onViewChange={editableCards ? undefined : setView}
+        compactWhenPinned
+        phoneButton
+        splitWide
+        leading={
+          <>
+            {/* While editing, Done stays in reach in the pinned sheet, wherever in the grid the edit was. */}
+            {editing && onDoneEditing && (
+              <Button type="button" size="lg" variant="outline" onClick={onDoneEditing}>
+                Done editing
+              </Button>
+            )}
+            {groups.length > 1 && (
+              <Button
+                type="button"
+                variant="link"
+                size="sm"
+                className="h-auto p-0 max-sm:min-h-11"
+                onClick={() => setCollapsed(allCollapsed ? new Set() : new Set(groups.map((g) => g.group)))}
+              >
+                {allCollapsed ? "Expand all" : "Collapse all"}
+              </Button>
+            )}
+          </>
+        }
         slot={
           <Select value={setValue} onValueChange={setSetValue}>
             <SelectTrigger aria-label="Set" className="w-full sm:w-64">
@@ -354,7 +453,13 @@ function CollectionBrowser({
             ) : view === "plates" ? (
               <ul aria-label={COLLECTION_GROUP_LABELS[group]} className="grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
                 {groupItems.map((item) => (
-                  <CardPlate key={item.card.id} card={item.card} quantity={item.quantity} />
+                  <CardPlate
+                    key={item.catalogCard.id}
+                    card={item.card}
+                    quantity={item.quantity}
+                    printings={() => printingsFor(item, onChoosePrinting)}
+                    trailing={<PlatePrinting item={item} />}
+                  />
                 ))}
               </ul>
             ) : (
@@ -363,8 +468,14 @@ function CollectionBrowser({
                 label={COLLECTION_GROUP_LABELS[group]}
                 items={groupItems.map((item) => ({
                   card: item.card,
-                  href: `/card/${item.card.slug}`,
-                  caption: item.quantity > 1 ? <span className="font-mono text-muted-foreground">×{item.quantity}</span> : undefined,
+                  href: `/card/${item.catalogCard.slug}`,
+                  printings: () => printingsFor(item, onChoosePrinting),
+                  caption: (
+                    <span className="flex flex-wrap gap-x-2 text-muted-foreground">
+                      {item.quantity > 1 && <span className="font-mono">×{item.quantity}</span>}
+                      <Price item={item} />
+                    </span>
+                  ),
                 }))}
               />
             )}
@@ -372,5 +483,18 @@ function CollectionBrowser({
         ))
       )}
     </>
+  );
+}
+
+/** A list row's end: the printing it shows (set and finish, from sm up) and one copy's price. */
+function PlatePrinting({ item }: { item: CollectionViewItem }) {
+  const p = item.shown;
+  const finish = p?.finish === "foil" ? "Foil" : p?.finish === "etched" ? "Etched" : null;
+  return (
+    <span className="flex items-center gap-2 px-2 text-sm whitespace-nowrap text-muted-foreground">
+      {p?.setCode && <span className="font-mono max-sm:hidden">{p.setCode}</span>}
+      {finish && <span className="max-sm:hidden">{finish}</span>}
+      <Price item={item} />
+    </span>
   );
 }
