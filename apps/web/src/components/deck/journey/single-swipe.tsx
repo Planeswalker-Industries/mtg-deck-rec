@@ -144,7 +144,7 @@ export function SingleSwipe({
 export function SwipeDone({ title, message, children }: { title?: ReactNode; message: string; children?: ReactNode }) {
   return (
     <div role="status" className="mx-auto flex w-full max-w-md flex-col items-center gap-3 px-5 py-8 text-center">
-      {title && <p className="font-heading text-xl leading-tight font-semibold text-balance">{title}</p>}
+      {title && <p className="font-heading text-xl leading-tight font-semibold tracking-tight text-balance">{title}</p>}
       <p className="max-w-prose text-sm text-muted-foreground text-pretty">{message}</p>
       {children && <div className="mt-1 flex flex-wrap justify-center gap-2">{children}</div>}
     </div>

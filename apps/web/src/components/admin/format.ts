@@ -9,9 +9,8 @@ const AGO_STEPS: readonly [number, string][] = [
 ];
 const MS_PER_SECOND = 1000;
 
-/** How long ago a moment was, in its largest whole unit ("3h ago"); "never" for none. */
-export function ago(iso: string | null): string {
-  if (!iso) return "never";
+/** How long since a moment, in its largest whole unit ("3h"). */
+export function elapsed(iso: string): string {
   let value = Math.max(0, (Date.now() - new Date(iso).getTime()) / MS_PER_SECOND);
   let unit = "s";
   for (const [size, next] of AGO_STEPS) {
@@ -19,7 +18,12 @@ export function ago(iso: string | null): string {
     value /= size;
     unit = next;
   }
-  return `${Math.floor(value)}${unit} ago`;
+  return `${Math.floor(value)}${unit}`;
+}
+
+/** How long ago a moment was, in its largest whole unit ("3h ago"); "never" for none. */
+export function ago(iso: string | null): string {
+  return iso ? `${elapsed(iso)} ago` : "never";
 }
 
 /**
@@ -27,3 +31,10 @@ export function ago(iso: string | null): string {
  * down rather than across.
  */
 export const tabular = { sx: { fontVariantNumeric: "tabular-nums" } } as const;
+
+/**
+ * Props for a React Admin date field in a list column: a short date ("3 Dec 2026", with the time when asked) kept on
+ * one line, so a column of dates reads down and doesn't double every row's height by wrapping.
+ */
+export const COMPACT_DATE = { options: { dateStyle: "medium" }, sx: { whiteSpace: "nowrap" } } as const;
+export const COMPACT_DATE_TIME = { options: { dateStyle: "medium", timeStyle: "short" }, sx: { whiteSpace: "nowrap" } } as const;

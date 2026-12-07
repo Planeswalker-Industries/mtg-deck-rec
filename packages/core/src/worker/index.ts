@@ -55,10 +55,16 @@ export function crawlDutySource(duty: string): string | null {
 
 /**
  * When a duty runs next on its own: at a time, already due (the worker takes it on its next pass), every few minutes,
- * whenever the scoring settings change, or never (a crawl source switched off or left out of the schedule).
+ * whenever the scoring settings change, or never (a crawl source switched off or left out of the schedule). A due
+ * duty says since when, so a duty the worker hasn't reached for days reads as late rather than as "now"; `since` is
+ * null for a duty that has never run.
  */
 export type NextRun =
-  { kind: 'at'; at: string } | { kind: 'due' } | { kind: 'every'; minutes: number } | { kind: 'onChange' } | { kind: 'off' };
+  | { kind: 'at'; at: string }
+  | { kind: 'due'; since: string | null }
+  | { kind: 'every'; minutes: number }
+  | { kind: 'onChange' }
+  | { kind: 'off' };
 
 /** The facts `admin_worker_schedule()` returns, which the next runs are worked out from. */
 export interface WorkerScheduleFacts {
@@ -74,19 +80,29 @@ const MS_PER_HOUR = 3_600_000;
 const MS_PER_DAY = 24 * MS_PER_HOUR;
 
 function at(ms: number, now: number): NextRun {
-  return ms <= now ? { kind: 'due' } : { kind: 'at', at: new Date(ms).toISOString() };
+  const iso = new Date(ms).toISOString();
+  return ms <= now ? { kind: 'due', since: iso } : { kind: 'at', at: iso };
 }
+
+const startOfUtcDay = (ms: number) => {
+  const day = new Date(ms);
+  return Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate());
+};
 
 /**
  * A once-a-day duty (the crawl, the baseline): it starts at `hourUtc` unless a run already started that UTC day. As
- * the worker decides it, so a run started by hand earlier in the day counts as the day's.
+ * the worker decides it, so a run started by hand earlier in the day counts as the day's. Once the hour has passed,
+ * missed days make it due since the first slot after the last start, not since today's.
  */
 export function nextDailyRun(hourUtc: number, lastStartedAt: string | null, now: number): NextRun {
-  const today = new Date(now);
-  const startOfDay = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate());
+  const startOfDay = startOfUtcDay(now);
   const todayAt = startOfDay + hourUtc * MS_PER_HOUR;
-  if (lastStartedAt !== null && Date.parse(lastStartedAt) >= startOfDay) return at(todayAt + MS_PER_DAY, now);
-  return at(todayAt, now);
+  if (lastStartedAt === null) return todayAt <= now ? { kind: 'due', since: null } : at(todayAt, now);
+  const lastStarted = Date.parse(lastStartedAt);
+  if (lastStarted >= startOfDay) return at(todayAt + MS_PER_DAY, now);
+  // The worker waits for the hour every day, so before it the duty is not yet due, however many days were missed.
+  if (todayAt > now) return at(todayAt, now);
+  return at(startOfUtcDay(lastStarted) + MS_PER_DAY + hourUtc * MS_PER_HOUR, now);
 }
 
 /**
@@ -100,8 +116,9 @@ export function nextIntervalRun(
   lastStartedAt: string | null,
   now: number,
 ): NextRun {
-  const afterSuccess = lastSucceededAt === null ? now : Date.parse(lastSucceededAt) + everyDays * MS_PER_DAY;
-  const afterStart = lastStartedAt === null ? now : Date.parse(lastStartedAt) + retryHours * MS_PER_HOUR;
+  if (lastSucceededAt === null && lastStartedAt === null) return { kind: 'due', since: null };
+  const afterSuccess = lastSucceededAt === null ? -Infinity : Date.parse(lastSucceededAt) + everyDays * MS_PER_DAY;
+  const afterStart = lastStartedAt === null ? -Infinity : Date.parse(lastStartedAt) + retryHours * MS_PER_HOUR;
   return at(Math.max(afterSuccess, afterStart), now);
 }
 
