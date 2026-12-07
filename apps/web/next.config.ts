@@ -9,6 +9,11 @@ const nextConfig: NextConfig = {
   typedRoutes: true,
   // `next dev` would otherwise write AGENTS.md and CLAUDE.md into apps/web; the repo keeps one CLAUDE.md at the root.
   agentRules: false,
+  // The admin Tickets screen reads the repo's ticket list at request time (`lib/server/tickets.ts`), from outside this
+  // app's folder, so the files are named for the route's trace.
+  outputFileTracingIncludes: {
+    "/api/admin/tickets": ["../../docs/tasks_open.md", "../../docs/tasks_closed.md"],
+  },
   images: {
     // Scryfall images are hotlinked `unoptimized` (browsers fetch them from Scryfall, so they cost no Vercel transfer).
     // The optimizer serves only the local files in `localPatterns`; a new optimized local image needs a pattern here
