@@ -157,6 +157,12 @@ describe('arm scoring', () => {
     expect(armScoring(scoring, 'learned', 'played').weights).toBe(scoring.weights);
   });
 
+  it('drops a live gate from an ungated arm, so a snapshot taken after go-live still measures v2 ungated', () => {
+    const live = { ...scoring, build: { ...scoring.build, pairGatePlayedMin: 0.005 } } as ScoringConfig;
+    expect(armScoring(live, 'learned', 'none').build).not.toHaveProperty('pairGatePlayedMin');
+    expect(armScoring(live, 'learned', 'played').build.pairGatePlayedMin).toBe(PAIR_PLAYED_MIN);
+  });
+
   it('freezes three arms: v2, v2 with the gate, the blend with the gate', () => {
     expect(LEVER_ARMS.map((a) => [a.id, a.scorer, a.gate])).toEqual([
       ['v2', 'learned', 'none'],

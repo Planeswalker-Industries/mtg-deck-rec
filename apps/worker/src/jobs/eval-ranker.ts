@@ -24,7 +24,6 @@ import {
   learnedAddFeatures,
   learnedLinearScore,
   learnedV2Input,
-  parseLearnedRanker,
   monthIndex,
   neutralRateLogits,
   rateLogits,

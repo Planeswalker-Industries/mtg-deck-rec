@@ -224,10 +224,12 @@ export type PairGate = 'none' | 'played';
  * runs through `buildDeck`'s own choice as the app does once `app_config.scoring.build` says so.
  */
 export function armScoring(scoring: ScoringConfig, scorer: 'learned' | 'blend', gate: PairGate): ScoringConfig {
+  // A snapshot taken after go-live carries the live gate: an ungated arm drops it, or v2 is measured gated.
+  const { pairGatePlayedMin: _liveGate, ...build } = scoring.build;
   return {
     ...scoring,
     build: {
-      ...scoring.build,
+      ...build,
       scorer: { collection: scorer, allCards: scorer },
       ...(gate === 'played' ? { pairGatePlayedMin: PAIR_PLAYED_MIN } : {}),
     },

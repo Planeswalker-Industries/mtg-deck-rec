@@ -20,12 +20,6 @@ Deck tool · Owner, 2026-12-06: the build start's partner field and headerless p
 - [ ] **Deck lookup:** looking up decks for a commander with no play data works for one commander only (`use-commander-lookup.ts`); support pairs
 - [ ] **Companions:** a pasted `Companion` section is kept apart from the 100, then dropped: validation, recommendations and saving ignore it, its deckbuilding condition is never checked, and Build and the Deckbuilder can't add one. Any commander can take a companion, so it is a deck slot, not a second commander
 
-### T127: Build's scorer per mode, and the pair gate
-
-Recommendations · Owner, 2026-12-07: v3 (plans) shelved; Build from a collection and from all cards each take the hand-weighted blend with the pair gate, the gate alone, or v2, by the rebuild test's numbers; adds keep v2 (plan `docs/plan_files/2026-12-07-build-scorer.md`)
-
-- [ ] Task 5: Sprint end and go-live
-
 ### T121: How we measure a better recommendation
 
 Recommendations · Owner, 2026-12-05, after T119; comes before the next ranking sprint
