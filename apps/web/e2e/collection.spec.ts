@@ -23,7 +23,8 @@ test("starts an empty browser collection by name without storing an empty collec
   await page.getByRole("searchbox", { name: "Card to add" }).fill("Sol Ring");
   await page.getByRole("button", { name: "Add Sol Ring", exact: true }).click({ timeout: COLLECTION_WAIT_MS });
   await expect(page.getByRole("list", { name: "Artifacts" }).getByText("Sol Ring")).toBeVisible({ timeout: COLLECTION_WAIT_MS });
-  await expect(page.getByText(/^1 different cards, 1 copies[,.]/)).toBeVisible();
+  // Phones show the counts beside the heading as unique / total; the label spells them out.
+  await expect(page.getByRole("button", { name: "1 unique cards of a total 1" })).toBeVisible();
   await page.reload();
   await expect(page.getByRole("list", { name: "Artifacts" }).getByText("Sol Ring")).toBeVisible({ timeout: COLLECTION_WAIT_MS });
   const lifetime = await page.evaluate(async () => {

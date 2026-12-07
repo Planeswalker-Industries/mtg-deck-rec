@@ -46,7 +46,7 @@ test("a shared collection is read-only to others, sends its owner home and 404s 
   const visitor = await stranger.newPage();
   await visitor.goto(path);
   await expect(visitor.getByRole("heading", { name: "Shared collection", level: 1 })).toBeVisible({ timeout: SYNC_WAIT_MS });
-  await expect(visitor.getByText(/^1 different cards, 3 copies[,.]/)).toBeVisible({ timeout: SYNC_WAIT_MS });
+  await expect(visitor.getByRole("button", { name: "1 unique cards of a total 3" })).toBeVisible({ timeout: SYNC_WAIT_MS });
   await expect(visitor.getByRole("button", { name: "Edit collection" })).toHaveCount(0);
   await expect(visitor.getByRole("button", { name: "Collection settings" })).toHaveCount(0);
   await expect(visitor.getByRole("link", { name: "Use in the deck tool" })).toHaveCount(0);
