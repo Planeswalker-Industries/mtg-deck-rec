@@ -5,8 +5,8 @@ import { buildTally, gradeDeck, STAT_TOLERANCE_SHARE, toTallyCard } from '../jou
 import { planFixes, type FixCard } from '../journey/fix';
 import { affinityTracker, deckAffinity, pmiIndex } from './affinity';
 import { buildDeck, landTargets, manaSymbols, splitBasics, type BasicColour, type BuildInput } from './build';
-import { LEARNED_ADD_FEATURES_V2, type LearnedRanker } from './learned-adds';
-import type { CardPlayRates, RankCard, RankCorpus } from './rank';
+import { LEARNED_ADD_FEATURES_V2, LEARNED_ADD_FEATURES_V3, type LearnedRanker } from './learned-adds';
+import type { CardPlayRates, PlanContext, RankCard, RankCorpus } from './rank';
 import { TEST_CORPUS_SETTINGS, TEST_SCORING } from './test-config';
 
 const WU = 3;
@@ -253,6 +253,70 @@ describe('buildDeck', () => {
     const scoring = { ...TEST_SCORING, learned };
     expect(() => buildDeck(input({ scoring }))).toThrow(/month/);
     expect(buildDeck(input({ scoring, month: '2026-12' })).feasibility.filled).toBe(99);
+  });
+
+  describe('with a plan (T122)', () => {
+    const V2_PARAMS = { tiltPriorDecks: 100, commanderBandPriorDecks: 20, newCardMonths: 6 };
+    const ranker = (version: 2 | 3): LearnedRanker => {
+      const features = version === 3 ? [...LEARNED_ADD_FEATURES_V3] : [...LEARNED_ADD_FEATURES_V2];
+      const weights = new Array<number>(features.length).fill(0);
+      if (version === 3) weights[features.indexOf('plan lift (log)')] = 1;
+      else weights[features.indexOf('commander rate (logit)')] = 1;
+      const shape = { weights, mean: weights.map(() => 0), scale: weights.map(() => 1), calibration: { slope: 1, intercept: 0 } };
+      return version === 3
+        ? { version, features, ...shape, params: V2_PARAMS, plans: { model: 'test plans', priorWeight: 0.5 }, fittedOn: 'test' }
+        : { version, features, ...shape, params: V2_PARAMS, fittedOn: 'test' };
+    };
+    /** A plan that lifts these spells eightfold over their colours' rate and leaves every other card at lift 1. */
+    const planLifting =
+      (ids: readonly number[]): PlanContext =>
+      (cardId) => ({ lift: ids.includes(cardId) ? 8 : 1, colourRate: 0.05, expectedCards: 60 });
+    const lateSpells = [71, 72, 73, 74, 75, 77, 78, 79, 80];
+    const month = '2026-12';
+
+    it('builds exactly as before without a plan, and rankers before v3 ignore one', () => {
+      const plan = planLifting(lateSpells);
+      expect(buildDeck(input({ plan: null }))).toEqual(buildDeck(input()));
+      expect(buildDeck(input({ plan }))).toEqual(buildDeck(input()));
+      const v2 = { ...TEST_SCORING, learned: ranker(2) };
+      expect(buildDeck(input({ scoring: v2, month, plan }))).toEqual(buildDeck(input({ scoring: v2, month })));
+    });
+
+    it("reorders the pool by the plan's lift under a v3 ranker", () => {
+      const v3 = { ...TEST_SCORING, learned: ranker(3) };
+      const onPlan = deckIds(buildDeck(input({ scoring: v3, month, plan: planLifting(lateSpells) })));
+      const offPlan = deckIds(buildDeck(input({ scoring: v3, month, plan: planLifting([]) })));
+      for (const id of lateSpells) expect(onPlan).toContain(id);
+      for (const id of [78, 79, 80]) expect(offPlan).not.toContain(id);
+    });
+
+    it('refuses a v3 ranker without the plan', () => {
+      expect(() => buildDeck(input({ scoring: { ...TEST_SCORING, learned: ranker(3) }, month }))).toThrow(/plan/);
+    });
+  });
+
+  describe('role quotas to the low edge (T122)', () => {
+    /** 100 spells: every fourth is ramp and rarely played, the rest well played, so only the quota takes ramp. */
+    const many = Array.from({ length: 100 }, (_, i) => card(400 + i, `Many ${String(i).padStart(3, '0')}`, 'Creature — Human'));
+    const isRamp = (i: number) => i % 4 === 0;
+    const manyInput = (over: Partial<BuildInput> = {}) =>
+      input({
+        poolIds: [...many, ...lands].map((c) => c.summary.id as number),
+        cards: new Map([...cards, ...many.map((c) => [c.summary.id as number, c] as const)]),
+        rates: new Map([...playRates, ...many.map((c, i) => [c.summary.id as number, rates(isRamp(i) ? 0.01 : 0.6)] as const)]),
+        roles: new Map(many.map((c, i) => [c.summary.id as number, isRamp(i) ? [RAMP] : []])),
+        roleTargets: [{ roleId: RAMP, label: 'Ramp', target: 20 }],
+        corpus: { ...corpus, roleProfile: { [RAMP]: 20 } },
+        ...over,
+      });
+    const rampIn = (result: ReturnType<typeof buildDeck>) => deckIds(result).filter((id) => id >= 400 && isRamp(id - 400)).length;
+
+    it("fills a role to its rounded target by default, and only to its band's low edge with 'lowEdge'", () => {
+      expect(buildDeck(manyInput({ roleFill: 'target' }))).toEqual(buildDeck(manyInput()));
+      expect(rampIn(buildDeck(manyInput()))).toBe(20);
+      // The band's low edge for a target of 20: 20 less a fifth.
+      expect(rampIn(buildDeck(manyInput({ roleFill: 'lowEdge' })))).toBe(16);
+    });
   });
 
   it('breaks ties between equal scores on the wider staple, then the name (T083)', () => {
