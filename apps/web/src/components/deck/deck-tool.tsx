@@ -84,6 +84,7 @@ import { useDeckGroups } from "./use-deck-groups";
 import { useDeckTool } from "./use-deck-tool";
 import { useDeckCoverage } from "./use-deck-coverage";
 import { CommanderPicker } from "@/components/rater/commander-picker";
+import { partnerFieldLabel } from "@/lib/labels";
 import { MAX_DECK_NAME_CHARS, MAX_DECKLIST_CHARS } from "@mtg/core/schemas";
 import {
   BUILD_DECK_HREF,
@@ -185,8 +186,7 @@ function ViewToggle({ view, onChange }: { view: ReviewView; onChange: (view: Rev
  * the swipe cards and the sticky Next bars sit above (T045), and none from lg, where the readout is a rail. A class
  * rather than an inline style, so the lg value can override it.
  */
-const DECK_STATS_DOCK =
-  "[--deck-stats-dock:calc(var(--deck-stats-dock-height)_+_env(safe-area-inset-bottom))] lg:[--deck-stats-dock:0px]";
+const DECK_STATS_DOCK = "[--deck-stats-dock:calc(var(--deck-stats-dock-height)_+_env(safe-area-inset-bottom))] lg:[--deck-stats-dock:0px]";
 /** From lg the round and the Deck stats rail sit side by side. */
 const WITH_STATS_RAIL = "lg:grid lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start lg:gap-6";
 /**
@@ -349,8 +349,7 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
   const buyDeck = useRef<{ deckId: DeckId; code: string; name: string; commanders: string } | null>(null);
   /** What became of the last Buy's save, for the commanders it saved: another deck's Buy shows nothing. */
   const [buySave, setBuySave] = useState<{ commanders: string; state: BuySaveState } | null>(null);
-  const buySaveFor = (commanders: string): BuySaveState =>
-    buySave?.commanders === commanders ? buySave.state : { status: "idle" };
+  const buySaveFor = (commanders: string): BuySaveState => (buySave?.commanders === commanders ? buySave.state : { status: "idle" });
   /** Buy was pressed with a deck open: its write shows as the open deck's auto-save status. */
   const [boughtOpen, setBoughtOpen] = useState(false);
   const [copyRound, setCopyRound] = useState(tool.round);
@@ -473,7 +472,9 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
   const hasWorkingDeck = journey.deck !== null;
   useEffect(() => {
     if (!coverageEnabled || !hasWorkingDeck) return;
-    const onFocus = () => { void refreshCollection(); };
+    const onFocus = () => {
+      void refreshCollection();
+    };
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
   }, [coverageEnabled, hasWorkingDeck, refreshCollection]);
@@ -534,7 +535,8 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
       : null;
   /** The card on screen in a swipe view, which Deck stats previews answering. */
   const [statPreview, setStatPreview] = useState<StatPreview | null>(null);
-  const tallyOf = (card: CardSummary | null) => (card && analysis ? toTallyCard(card, card.roles ?? analysis.cardRoles[card.id] ?? []) : null);
+  const tallyOf = (card: CardSummary | null) =>
+    card && analysis ? toTallyCard(card, card.roles ?? analysis.cardRoles[card.id] ?? []) : null;
   /** The deck graded again with the card on screen in and out: the score and the lines it would flip, for Deck stats. */
   const previewReport = useMemo(
     () => (statPreview ? fix.reportWith([{ in: statPreview.add, out: statPreview.remove }]) : null),
@@ -543,7 +545,8 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
     [statPreview, journey.tally, context?.bracket, tool.statChoices, journey.overBracketAdds],
   );
   /** The Deck stats lines a card in and a card out would move: the chips shown by the card on screen. */
-  const chipsFor = (add: CardSummary | null, remove: CardSummary | null) => (deckStats ? statChips(deckStats, tallyOf(add), tallyOf(remove)) : []);
+  const chipsFor = (add: CardSummary | null, remove: CardSummary | null) =>
+    deckStats ? statChips(deckStats, tallyOf(add), tallyOf(remove)) : [];
   /*
    * The round's cart (T102): Finish's shopping list, the docked Deck stats bar, the Budget line and Deck stats' Buy all
    * read it, so they show one total, the one Buy sends, and follow a line removed from the list. Requests keep the round
@@ -734,8 +737,7 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
   const textHidden = fileInBox !== null && !fileTextShown;
 
   /** A saved deck's deckbuilder has its own address; the commander segment is decoration, the code finds the deck. */
-  const editorUrl = (code: string, slug = analysis?.commanderKey.commanders[0]?.slug) =>
-    `/decks/${slug ?? "deck"}/${code}/edit` as Route;
+  const editorUrl = (code: string, slug = analysis?.commanderKey.commanders[0]?.slug) => `/decks/${slug ?? "deck"}/${code}/edit` as Route;
   /** A saved deck's own page, where a save lands (owner, 2026-11-25). */
   const deckUrl = (code: string, slug = analysis?.commanderKey.commanders[0]?.slug) => `/decks/${slug ?? "deck"}/${code}` as Route;
 
@@ -790,7 +792,10 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
    * What the copies a pasted deck lacks cost (T102), the shopping list's money at the round's start, with the newest
    * price date among them. Null until the collection's copies are in, and without a collection.
    */
-  function missingCostOf(analyzed: DeckAnalysis | null, read: readonly ResolvedLine[]): { costUsd: number; asOf: IsoDateTime | null } | null {
+  function missingCostOf(
+    analyzed: DeckAnalysis | null,
+    read: readonly ResolvedLine[],
+  ): { costUsd: number; asOf: IsoDateTime | null } | null {
     if (!analyzed || !copies) return null;
     const byId = new Map<CardId, CardSummary>();
     for (const { resolution } of read) if (resolution.status === "resolved") byId.set(resolution.card.id, resolution.card);
@@ -879,7 +884,10 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
     const { request, result } = deckBuild.state;
     const bracket = request.bracket;
     // Set before the analysis lands, so the round it starts already counts what the build spent.
-    setBuilt({ key: deckKey({ commanders: result.commanderKey.commanders.map((c) => c.id), cards: buildEntries(result) }), cards: builtBuys(result) });
+    setBuilt({
+      key: deckKey({ commanders: result.commanderKey.commanders.map((c) => c.id), cards: buildEntries(result) }),
+      cards: builtBuys(result),
+    });
     const outcome = await tool.submit({ text, bracketOverride: bracket, importedFrom: null, statChoices }, { recs: next === "upgrade" });
     if (!outcome.parsed) return false;
     deckBuild.reset();
@@ -1191,6 +1199,17 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
                 />
               </div>
             )}
+            {/* A commander that can share the command zone opens a second field; Change on the plate clears both. */}
+            {picked?.length === 1 && picked[0]?.partner && (
+              <CommanderPicker
+                key={picked[0].id}
+                partnerFor={picked[0]}
+                label={partnerFieldLabel[picked[0].partner].label}
+                placeholder={partnerFieldLabel[picked[0].partner].placeholder}
+                ownedOnly={pickFrom === "owned" ? (tool.ownedOnly ?? undefined) : undefined}
+                onPick={(card) => setPicked((current) => (current?.length === 1 && current[0] ? [current[0], card] : current))}
+              />
+            )}
             <StartSettings
               bracket={tool.startBracket}
               onBracket={tool.setStartBracket}
@@ -1225,13 +1244,12 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
             <>
               {/* Phones go straight to the choice and the box: the heading says enough there. */}
               <p className="max-sm:hidden">
-                Paste a Commander decklist or a link to a public Archidekt deck. We&apos;ll go through it a card at a
-                time: what to cut, what to add, and replacements that do the same job.
+                Paste a Commander decklist or a link to a public Archidekt deck. We&apos;ll go through it a card at a time: what to cut,
+                what to add, and replacements that do the same job.
               </p>
               {tool.showsRestoredDeck && (
                 <p className="text-sm text-muted-foreground">
-                  Your last decklist is back in the box. Analyze it to pick up where you left off, or clear it to start a
-                  new one.
+                  Your last decklist is back in the box. Analyze it to pick up where you left off, or clear it to start a new one.
                 </p>
               )}
             </>
@@ -1239,12 +1257,7 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
         >
           <div className="flex flex-col gap-4">
             <PageTour id="deck-start" />
-            <UpgradePathPicker
-              value={upgradePath}
-              onChange={choosePath}
-              hasCollection={tool.collectionMode !== null}
-              tour="deck-start"
-            />
+            <UpgradePathPicker value={upgradePath} onChange={choosePath} hasCollection={tool.collectionMode !== null} tour="deck-start" />
             <form
               className="flex flex-col gap-3"
               onSubmit={(e) => {
@@ -1387,11 +1400,7 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
           Saving your deck to your new account…
         </p>
       )}
-      {openError && (
-        <ErrorText>
-          {openError}
-        </ErrorText>
-      )}
+      {openError && <ErrorText>{openError}</ErrorText>}
 
       {tool.importedFrom && tool.parse.status === "ready" && (
         <p className="text-sm text-muted-foreground">
@@ -1403,11 +1412,7 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
         </p>
       )}
       {tool.parse.status === "error" && <PanelError message={tool.parse.message} />}
-      <ResolutionIssues
-        unresolved={tool.unresolvedLines}
-        issues={analysis?.issues ?? []}
-        hideIssues={Boolean(analysis && context)}
-      />
+      <ResolutionIssues unresolved={tool.unresolvedLines} issues={analysis?.issues ?? []} hideIssues={Boolean(analysis && context)} />
 
       {deckBarShown && analysis && context && (
         <section aria-label="Recommendations" className="flex flex-col gap-2">
@@ -1418,11 +1423,17 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
             deckName={tool.openDeck?.name ?? tool.deckName ?? suggestedDeckName(analysis)}
             openDeck={tool.openDeck ? { deck: tool.openDeck, onClose: tool.closeSavedDeck } : undefined}
             onRename={tool.renameDeck}
-            coverage={coverageEnabled && journey.deck && (source.kind === "browser" || source.kind === "account")
-              ? collectionRefreshing
-                ? <span role="status" className="whitespace-nowrap">Checking collection…</span>
-                : coverage ? <DeckCoverage status={coverage} retry={() => void refreshCollection()} /> : undefined
-              : undefined}
+            coverage={
+              coverageEnabled && journey.deck && (source.kind === "browser" || source.kind === "account") ? (
+                collectionRefreshing ? (
+                  <span role="status" className="whitespace-nowrap">
+                    Checking collection…
+                  </span>
+                ) : coverage ? (
+                  <DeckCoverage status={coverage} retry={() => void refreshCollection()} />
+                ) : undefined
+              ) : undefined
+            }
             onBracketChange={tool.changeBracket}
             collectionMode={tool.collectionMode}
             onCollectionModeChange={tool.changeCollectionMode}
@@ -1475,85 +1486,94 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
           {mode === "upgrade" ? (
             journey.state && (
               <StatPreviewProvider onChange={setStatPreview} chipsFor={chipsFor}>
-              <StepStatusSlot value={statusSlot}>
-              {/* Finish carries its own Deck stats sheet, so from lg the rail steps aside there and the result takes the width. */}
-              <div className={cn(statsPanel && [DECK_STATS_DOCK, journey.state.phase !== "review" && WITH_STATS_RAIL])}>
-                {/* scroll-mt clears the sticky deck bar when "Pick cuts" brings the steps back into view. */}
-                <div id={STEPS_ID} className={ROUND_COLUMN}>
-                  {/* Paper sheets on the wood, one per section: the steps, the step (with this round's controls), the collection offer. */}
-                  <Panel padding="sm" className="flex flex-col gap-3">
-                  <div className="flex items-center gap-2">
-                    <div className="min-w-0 flex-1">
-                      <JourneyStepper phases={journey.phases} phase={journey.state.phase} canOpen={journey.stepper.canOpen} onSelect={journey.stepper.select} />
+                <StepStatusSlot value={statusSlot}>
+                  {/* Finish carries its own Deck stats sheet, so from lg the rail steps aside there and the result takes the width. */}
+                  <div className={cn(statsPanel && [DECK_STATS_DOCK, journey.state.phase !== "review" && WITH_STATS_RAIL])}>
+                    {/* scroll-mt clears the sticky deck bar when "Pick cuts" brings the steps back into view. */}
+                    <div id={STEPS_ID} className={ROUND_COLUMN}>
+                      {/* Paper sheets on the wood, one per section: the steps, the step (with this round's controls), the collection offer. */}
+                      <Panel padding="sm" className="flex flex-col gap-3">
+                        <div className="flex items-center gap-2">
+                          <div className="min-w-0 flex-1">
+                            <JourneyStepper
+                              phases={journey.phases}
+                              phase={journey.state.phase}
+                              canOpen={journey.stepper.canOpen}
+                              onSelect={journey.stepper.select}
+                            />
+                          </div>
+                          {/* Fix and Finish have one view: the toggle's place stays (empty) so the steps don't reflow from step to step. */}
+                          {hasViews(journey.state.phase) ? (
+                            <ViewToggle view={view} onChange={changeView} />
+                          ) : (
+                            <span aria-hidden className="size-8 shrink-0 sm:hidden" />
+                          )}
+                        </div>
+                      </Panel>
+                      {journey.state.phase !== "review" && (
+                        <Panel padding="sm" className="flex flex-col gap-3">
+                          {roundBar}
+                          {journey.state.phase === "cut" && (
+                            <CutPhase
+                              journey={journey}
+                              cutState={tool.cut}
+                              view={view}
+                              deckGroups={deckGroups}
+                              trim={deckStats && analysis ? { stats: deckStats.stats, cardRoles: analysis.cardRoles } : undefined}
+                              onShowList={() => changeView("list")}
+                            />
+                          )}
+                          {journey.state.phase === "add" && (
+                            <AddPhase
+                              journey={journey}
+                              view={view}
+                              roles={deckStats?.stats.filter((stat) => stat.group === "roles") ?? []}
+                              onShowUnowned={() => tool.changeCollectionMode("first")}
+                              budgeted={tool.budget?.spendUsd !== undefined || tool.budget?.cardCapUsd !== undefined}
+                              uploadHref={
+                                (signedIn
+                                  ? `${collectionImportHref}&ifEmpty=1`
+                                  : `/sign-in?next=${encodeURIComponent(`${collectionImportHref}&ifEmpty=1`)}`) as Route
+                              }
+                            />
+                          )}
+                          {journey.state.phase === "fix" && (
+                            <FixPhase journey={journey} fix={fix} hasCollection={journey.add.hasCollection} />
+                          )}
+                          {journey.state.phase === "replace" && (
+                            <ReplacePhase journey={journey} view={view} commanderKeyId={analysis.commanderKey.id} />
+                          )}
+                        </Panel>
+                      )}
+                      {/* Players who came with only a list are offered their collection at every step but Finish, where the deck bar's Add collection is the one offer. */}
+                      {source.kind === "none" && journey.state.phase !== "review" && (
+                        <CollectionNudge href={collectionImportHref} step={journey.state.phase} />
+                      )}
+                      {journey.state.phase === "review" && (
+                        <ReviewPhase
+                          journey={journey}
+                          report={deckStats}
+                          busy={committing}
+                          stale={tool.stale}
+                          save={roundSave}
+                          fix={fix}
+                          choices={tool.statChoices}
+                          onChoice={tool.setStatChoice}
+                          collectionOnly={journey.add.collectionOnly}
+                          cart={cart}
+                          onBuy={() => void saveForBuy()}
+                          buySaved={buySaveState()}
+                        />
+                      )}
                     </div>
-                    {/* Fix and Finish have one view: the toggle's place stays (empty) so the steps don't reflow from step to step. */}
-                    {hasViews(journey.state.phase) ? (
-                      <ViewToggle view={view} onChange={changeView} />
-                    ) : (
-                      <span aria-hidden className="size-8 shrink-0 sm:hidden" />
+                    {statsPanel && (
+                      <>
+                        {journey.state.phase !== "review" && <DeckStatsRail className="hidden lg:flex" {...statsPanel} />}
+                        <DeckStatsFooter className="lg:hidden" dock="lg" {...statsPanel} />
+                      </>
                     )}
                   </div>
-                  </Panel>
-                  {journey.state.phase !== "review" && (
-                  <Panel padding="sm" className="flex flex-col gap-3">
-                  {roundBar}
-                  {journey.state.phase === "cut" && (
-                    <CutPhase
-                      journey={journey}
-                      cutState={tool.cut}
-                      view={view}
-                      deckGroups={deckGroups}
-                      trim={deckStats && analysis ? { stats: deckStats.stats, cardRoles: analysis.cardRoles } : undefined}
-                      onShowList={() => changeView("list")}
-                    />
-                  )}
-                  {journey.state.phase === "add" && (
-                    <AddPhase
-                      journey={journey}
-                      view={view}
-                      roles={deckStats?.stats.filter((stat) => stat.group === "roles") ?? []}
-                      onShowUnowned={() => tool.changeCollectionMode("first")}
-                      budgeted={tool.budget?.spendUsd !== undefined || tool.budget?.cardCapUsd !== undefined}
-                      uploadHref={
-                        (signedIn
-                          ? `${collectionImportHref}&ifEmpty=1`
-                          : `/sign-in?next=${encodeURIComponent(`${collectionImportHref}&ifEmpty=1`)}`) as Route
-                      }
-                    />
-                  )}
-                  {journey.state.phase === "fix" && <FixPhase journey={journey} fix={fix} hasCollection={journey.add.hasCollection} />}
-                  {journey.state.phase === "replace" && <ReplacePhase journey={journey} view={view} commanderKeyId={analysis.commanderKey.id} />}
-                  </Panel>
-                  )}
-                  {/* Players who came with only a list are offered their collection at every step but Finish, where the deck bar's Add collection is the one offer. */}
-                  {source.kind === "none" && journey.state.phase !== "review" && (
-                    <CollectionNudge href={collectionImportHref} step={journey.state.phase} />
-                  )}
-                  {journey.state.phase === "review" && (
-                    <ReviewPhase
-                      journey={journey}
-                      report={deckStats}
-                      busy={committing}
-                      stale={tool.stale}
-                      save={roundSave}
-                      fix={fix}
-                      choices={tool.statChoices}
-                      onChoice={tool.setStatChoice}
-                      collectionOnly={journey.add.collectionOnly}
-                      cart={cart}
-                      onBuy={() => void saveForBuy()}
-                      buySaved={buySaveState()}
-                    />
-                  )}
-                </div>
-                {statsPanel && (
-                  <>
-                    {journey.state.phase !== "review" && <DeckStatsRail className="hidden lg:flex" {...statsPanel} />}
-                    <DeckStatsFooter className="lg:hidden" dock="lg" {...statsPanel} />
-                  </>
-                )}
-              </div>
-              </StepStatusSlot>
+                </StepStatusSlot>
               </StatPreviewProvider>
             )
           ) : (

@@ -1,6 +1,6 @@
 # Open tasks
 
-Open work, most important first: the order is the priority. A ticket holds only what is left to do. No checked boxes, state snapshots or history: git has those. A closed ticket becomes one sentence in [`tasks_closed.md`](tasks_closed.md). Ids are never reused; the next new id is T125. The admin panel's Tickets screen (`/admin/tickets`) reads both files, so keep the shapes below.
+Open work, most important first: the order is the priority. A ticket holds only what is left to do. No checked boxes, state snapshots or history: git has those. A closed ticket becomes one sentence in [`tasks_closed.md`](tasks_closed.md). Ids are never reused; the next new id is T127. The admin panel's Tickets screen (`/admin/tickets`) reads both files, so keep the shapes below.
 
 - **Now**: in progress or next up.
 - **Next**: ready, after Now.
@@ -10,6 +10,15 @@ Open work, most important first: the order is the priority. A ticket holds only 
 A ticket is a `### Tnnn: Title` heading, one line `Area · note`, then what is left as `- [ ]` items or a short paragraph.
 
 ## Now
+
+### T126: Partners, Backgrounds and companions
+
+Deck tool · Owner, 2026-12-06: the build start's partner field and headerless partner pastes are done (contract v44); these gaps remain
+
+- [ ] **Lone Background:** a Background picked or pasted alone counts as a legal commander (`canBeCommander`); flag it until a Choose a Background commander joins it
+- [ ] **Deckbuilder:** the Partner button shows on every legendary card while the deck has one commander; offer it only on cards that pair with the current commander
+- [ ] **Deck lookup:** looking up decks for a commander with no play data works for one commander only (`use-commander-lookup.ts`); support pairs
+- [ ] **Companions:** a pasted `Companion` section is kept apart from the 100, then dropped: validation, recommendations and saving ignore it, its deckbuilding condition is never checked, and Build and the Deckbuilder can't add one. Any commander can take a companion, so it is a deck slot, not a second commander
 
 ### T121: How we measure a better recommendation
 

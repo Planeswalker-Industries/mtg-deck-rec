@@ -22,8 +22,7 @@ const SECTION_ALIASES: Record<string, DeckSection> = {
 const HEADER = /^(?:\/\/|#)?\s*([a-z][a-z ]*?)\s*(?:\(\d+\))?\s*:?\s*$/i;
 
 /** "1x Sol Ring (C21) 263 *F*" — quantity, name, optional set + collector number, optional finish. */
-const CARD_LINE =
-  /^(?:(\d+)\s*[xX]?\s+)?(.+?)(?:\s+\(([A-Za-z0-9]{2,6})\)(?:\s+([A-Za-z0-9★†-]+))?)?(?:\s+\*([FE])\*)?$/;
+const CARD_LINE = /^(?:(\d+)\s*[xX]?\s+)?(.+?)(?:\s+\(([A-Za-z0-9]{2,6})\)(?:\s+([A-Za-z0-9★†-]+))?)?(?:\s+\*([FE])\*)?$/;
 
 /** Export decorations that aren't part of the card: Archidekt [Category] / ^Label^, Moxfield #!tag / #tag. */
 const DECORATIONS = /\s+(?:\[[^\]]*\]|\^[^^]*\^|#!?\S+)/g;
@@ -32,6 +31,8 @@ export interface ParseDecklistResult {
   lines: ParsedLine[];
   /** True when the text used section headers; false for plain lists. */
   usedHeaders: boolean;
+  /** True when nothing named a commander and the first card was taken as it. */
+  commanderGuessed: boolean;
 }
 
 /**
@@ -107,10 +108,14 @@ export function parseDecklist(text: string): ParseDecklistResult {
   }
 
   // Still no commander: the first card is it (owner rule, 2026-12-01).
+  let commanderGuessed = false;
   if (!lines.some((l) => l.section === 'commander')) {
     const first = lines.find((l) => l.section === 'main');
-    if (first) first.section = 'commander';
+    if (first) {
+      first.section = 'commander';
+      commanderGuessed = true;
+    }
   }
 
-  return { lines, usedHeaders };
+  return { lines, usedHeaders, commanderGuessed };
 }

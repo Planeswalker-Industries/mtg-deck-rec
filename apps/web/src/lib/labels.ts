@@ -1,4 +1,4 @@
-import type { Bracket, CardCategory, CommanderKeyRef, CorpusConfidence, CutReason, SwapResult } from "@mtg/core/contract";
+import type { Bracket, CardCategory, CommanderKeyRef, CorpusConfidence, CutReason, PartnerKind, SwapResult } from "@mtg/core/contract";
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
@@ -17,6 +17,19 @@ export const cardCategoryLabel: Record<CardCategory, string> = {
   planeswalker: "Planeswalkers",
   battle: "Battles",
   land: "Lands",
+};
+
+/** The build start's second commander field, named for what joins a commander of each partner kind. */
+export const partnerFieldLabel: Record<PartnerKind, { label: string; placeholder: string }> = {
+  partner: { label: "Partner", placeholder: "Add a partner (optional)" },
+  partner_with: { label: "Partner", placeholder: "Add its partner (optional)" },
+  partner_qualified: { label: "Partner", placeholder: "Add a partner (optional)" },
+  friends_forever: { label: "Partner", placeholder: "Add a partner (optional)" },
+  choose_background: { label: "Background", placeholder: "Add a Background (optional)" },
+  // A Background can't lead alone, so this one isn't optional.
+  background: { label: "Commander", placeholder: "Pick who chooses this Background" },
+  doctor: { label: "Doctor's companion", placeholder: "Add a companion (optional)" },
+  doctors_companion: { label: "Doctor", placeholder: "Add a Doctor (optional)" },
 };
 
 export const cutReasonLabel: Record<CutReason, string> = {

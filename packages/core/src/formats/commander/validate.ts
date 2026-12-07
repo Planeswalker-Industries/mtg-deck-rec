@@ -27,7 +27,7 @@ export const COMMANDER_DECK_SIZE = 100;
 const frontName = (name: string) => name.split(' // ')[0] ?? name;
 
 /** The facts the partner rules read. */
-type PartnerFacts = Pick<CommanderCardFacts, 'name' | 'partnerKind' | 'partnerQualifier'>;
+export type PartnerFacts = Pick<CommanderCardFacts, 'name' | 'partnerKind' | 'partnerQualifier'>;
 
 /** Whether two commanders may share the command zone. */
 export function isValidPartnerPair(a: PartnerFacts, b: PartnerFacts): boolean {

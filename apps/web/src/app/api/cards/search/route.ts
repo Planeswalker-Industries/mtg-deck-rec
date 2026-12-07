@@ -13,6 +13,7 @@ const PUBLIC_CACHE = "public, s-maxage=3600, stale-while-revalidate=86400";
 /**
  * GET /api/cards/search?q=liesa&commander=1&limit=8: card names for pickers. The deckbuilder adds colors=WB,
  * type=legendary,creature (every type), mv=2,4 (any cost), sort=name_asc and offset, and may leave q empty to browse.
+ * The build start's second commander field sends partner=<card id>: only commanders that pair with it, q optional.
  * Results are the same for everyone, so the CDN keeps them.
  *
  * Every response carries `x-search-source`, naming which backend answered (see SearchSource). It is the only way to
@@ -33,6 +34,7 @@ export async function GET(request: Request): Promise<Response> {
   const colors = params.get("colors");
   const types = list("type");
   const manaValues = list("mv");
+  const partner = params.get("partner");
   return respond(
     request,
     {
@@ -44,6 +46,7 @@ export async function GET(request: Request): Promise<Response> {
       ...(manaValues.length > 0 ? { manaValues: manaValues.map(Number) } : {}),
       ...(offset ? { offset: Number(offset) } : {}),
       ...(sort ? { sort } : {}),
+      ...(partner ? { partnerFor: Number(partner) } : {}),
     },
     params.get("fresh") === "1" ? "no-store" : PUBLIC_CACHE,
   );

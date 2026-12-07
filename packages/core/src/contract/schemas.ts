@@ -390,13 +390,16 @@ export const searchCardsInputSchema = z
       offset: z.int().min(0).max(MAX_SEARCH_OFFSET).optional(),
       sort: z.enum(['name_asc', 'name_desc'], { error: 'Invalid sort.' }).optional(),
       ownedOnly: ownershipSchema.optional(),
+      partnerFor: cardId("That commander isn't valid.").optional(),
     },
     request,
   )
   // A name of 2+ letters, or a filter to browse by: an empty search with nothing to narrow it would be the whole catalog.
+  // A partner search is narrow by itself (a few dozen cards at most).
   .refine(
     (v) =>
       v.q.length >= 2 ||
+      v.partnerFor !== undefined ||
       (v.cardTypes?.length ?? 0) > 0 ||
       (v.manaValues?.length ?? 0) > 0 ||
       (v.q.length === 0 && v.colorIdentity !== undefined),

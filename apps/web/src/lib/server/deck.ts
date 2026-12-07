@@ -4,6 +4,7 @@ import {
   deckIdentityMask,
   estimateBracket,
   maskToIdentity,
+  pairGuessedPartner,
   validateCommanderDeck,
   type BracketCards,
   type BracketRules,
@@ -67,7 +68,7 @@ export function deckFromLines(lines: readonly ResolvedLine[]): DeckInput {
 
 /** Parses pasted text and resolves every line against the card catalog. Analysis runs only when every line matched. */
 export async function resolveDecklist(db: PublicClient, text: string): Promise<ParseDeckResult> {
-  const { lines } = parseDecklist(text);
+  const { lines, commanderGuessed } = parseDecklist(text);
   const inputs = [...new Set(lines.map((l) => normalizeName(l.name)))];
   if (inputs.length === 0) return { lines: [], analysis: null };
 
@@ -83,10 +84,8 @@ export async function resolveDecklist(db: PublicClient, text: string): Promise<P
   );
   const today = new Date().toISOString().slice(0, 10);
 
-  const resolved: ResolvedLine[] = lines.map((line) => {
-    const candidates = (byInput.get(normalizeName(line.name)) ?? [])
-      .filter((m) => cards.has(m.card_id))
-      .sort((a, b) => a.rank - b.rank);
+  const lineResolutions: ResolvedLine[] = lines.map((line) => {
+    const candidates = (byInput.get(normalizeName(line.name)) ?? []).filter((m) => cards.has(m.card_id)).sort((a, b) => a.rank - b.rank);
     const summaries = candidates.flatMap((m) => {
       const row = cards.get(m.card_id);
       return row ? [toCardSummary(row, today)] : [];
@@ -104,6 +103,11 @@ export async function resolveDecklist(db: PublicClient, text: string): Promise<P
     return { line: { ...line, flags: [...line.flags, "unresolved"] }, resolution: { status: "unresolved", suggestions: summaries } };
   });
 
+  // A headerless partner deck leads with both commanders: the second joins the first when the pair is legal.
+  const resolved = pairGuessedPartner(lineResolutions, commanderGuessed, (id) => {
+    const row = cards.get(id);
+    return row ? toCommanderFacts(row) : undefined;
+  });
   if (!resolved.every((l) => l.resolution.status === "resolved")) return { lines: resolved, analysis: null };
   const deck = deckFromLines(resolved);
   const [corpus, bracket, stats] = await Promise.all([

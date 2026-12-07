@@ -91,8 +91,14 @@ describe('parseDecklist: sections', () => {
   });
 
   it('keeps a named commander and does not also take the first card', () => {
-    const { lines } = parseDecklist('1 Sol Ring\n1 Cultivate\n\n1 Chulane, Teller of Tales');
+    const { lines, commanderGuessed } = parseDecklist('1 Sol Ring\n1 Cultivate\n\n1 Chulane, Teller of Tales');
     expect(lines.filter((l) => l.section === 'commander').map((l) => l.name)).toEqual(['Chulane, Teller of Tales']);
+    expect(commanderGuessed).toBe(false);
+  });
+
+  it('says when the commander was guessed from the first card', () => {
+    expect(parseDecklist('1 Thrasios, Triton Hero\n1 Tymna the Weaver\n1 Sol Ring').commanderGuessed).toBe(true);
+    expect(parseDecklist('Commander\n1 Thrasios, Triton Hero\nDeck\n1 Sol Ring').commanderGuessed).toBe(false);
   });
 
   it('records 1-based line numbers', () => {
