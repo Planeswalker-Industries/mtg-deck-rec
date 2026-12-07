@@ -93,7 +93,8 @@ import { armName, loadPlanCache, runPlanGrid } from './eval-plans';
 import { runPlanGallery } from './eval-plans-gallery';
 import { deckTheta, INTRINSIC_PRIOR_WEIGHT, runPlanCheck } from './eval-plans-intrinsic';
 import { loadCollections } from './eval-collections';
-import { commanderRateOf, minorityDecks, runRebuild, typicality, type RebuildPlans } from './eval-rebuild';
+import { commanderRateOf, minorityDecks, REVIEWS, runRebuild, typicality, type RebuildPlans } from './eval-rebuild';
+import { runReviewPage } from './eval-review';
 
 /**
  * `cli eval:ranker`: can a ranker whose weights are fitted from data, over signals beyond play rates (Tagger tags,
@@ -1821,7 +1822,7 @@ export async function evalRanker({
         v3Note: `"${PLAN_ARM}" from ${path.basename(v3Row)} (${v3.fittedOn})`,
       };
     }
-    const file = runRebuild({
+    const { file, reviewBuilds } = runRebuild({
       data,
       brackets,
       base,
@@ -1840,6 +1841,20 @@ export async function evalRanker({
         `the ${fit.length} fit decks left out. v2 is the snapshot's learned row (${learnedScoring.learned?.fittedOn ?? 'no fit note'}).`,
     });
     console.log(`eval:ranker --rebuild: report in ${file} (${Math.round((Date.now() - started) / MS_PER_SECOND)} s).`);
+    if (reviewBuilds.length > 0) {
+      const summary = (id: number) => {
+        const s = data.cards.get(id)?.summary;
+        return { name: s?.name ?? `card ${id}`, typeLine: s?.typeLine ?? '', manaValue: s?.manaValue ?? 0 };
+      };
+      const page = await runReviewPage({
+        builds: reviewBuilds,
+        reviews: REVIEWS,
+        seed: settings.eval.seed,
+        card: summary,
+        suffix: final ? '' : '-dev',
+      });
+      console.log(`eval:ranker --rebuild: blind review page in ${page}.`);
+    }
     return;
   }
   // A checkpoint per run setting: the snapshot, the split, the guard, the features and the models. A dump isn't

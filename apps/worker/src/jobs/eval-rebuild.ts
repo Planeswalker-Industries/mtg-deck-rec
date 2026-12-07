@@ -26,6 +26,7 @@ import {
 import type { BracketData } from '../lib/bracket-data';
 import { DATA_DIR } from '../lib/config';
 import { chooseCommanders, type CollectionsFile } from './eval-collections';
+import type { ReviewBuild } from './eval-review';
 import {
   aggregate,
   buildFor,
@@ -65,11 +66,11 @@ import {
  * "pick the least played card" would win. So the binder carries other decks' distinctive cards too, and a contrarian
  * control (the same pool, lowest commander rate first) must score below v2, or the test is invalid.
  *
- * With a plan fit (`--plan-features`, Task 6), the test grades the collection Build levers (`LEVER_ARMS`): pair gates
- * (an all-deck pair counts only when both cards are played under the commander, or played or on its plan), role quotas
- * to the band's low edge, the scorer (v2 or the hand-weighted blend), and the v3 row (v2 + a plan) under the
- * strongest-deck rule: a build per candidate theme, the theme blended into the commander's mix at a share in
- * `V3C_SHARES`, kept by its mean score. A theme is a plan some commanders lead with; a package (fast mana, counterspells,
+ * With a plan fit (`--plan-features`), the test grades the three arms frozen for the final half (`LEVER_ARMS`, Task 7):
+ * v2; v2 with the played-or-plan pair gate (an all-deck pair counts only when both cards are played under the commander,
+ * or on its plan); and the v3 row (v2 + a plan) under the strongest-deck rule with the same gate: a build per candidate
+ * theme, the theme blended into the commander's mix at `PLAN_SHARE`, kept by its mean score. (Task 6's report holds the
+ * levers dropped since: the played-only gate, low-edge role quotas, the hand-weighted blend, the theme alone.) A theme is a plan some commanders lead with; a package (fast mana, counterspells,
  * utility lands) rides along at a modest share in many commanders' mixes and leads almost none, and is never chosen as a
  * deck's plan (`packagePlans`). Recovery is a floor here (`RECOVERY_FLOOR`); beside it each arm reports plan cards,
  * pairing-only cards and well-played cards lost. With `--collections`, the same arms build from real collections for
@@ -103,9 +104,9 @@ const TOP_CARDS_SHOWN = 4;
 export const PLAN_CANDIDATES = 3;
 /**
  * The chosen theme's share of a strongest-deck build's mixture, the rest the commander's mix: Task 5's best (75%, at its
- * grid's edge) and the theme alone.
+ * grid's edge); the theme alone fell under the recovery floor in Task 6.
  */
-export const V3C_SHARES = [0.75, 1] as const;
+export const PLAN_SHARE = 0.75;
 /**
  * A plan is a package when the commanders it leads (their top plan) hold under this share of its mass over every
  * commander's mix: on the K 100 fit, utility lands, counterspells and wheels sit at 0–6%, and the plans the gallery rated
@@ -364,33 +365,22 @@ export interface LeverArm {
   roleFill: 'target' | 'lowEdge';
 }
 
-const shareName = (share: number) => `${Math.round(share * 100)}%`;
-const PLAIN = { gate: 'none', roleFill: 'target' } as const;
-const GATED_LOW = { gate: 'playedOrPlan', roleFill: 'lowEdge' } as const;
-/** Task 6's arms, plan pool off throughout, in report order; the contrarian control follows them on the rebuild test. */
+const V2_ARM: LeverArm = { id: 'v2', label: 'v2 (learned row)', scorer: 'v2', gate: 'none', roleFill: 'target' };
+const BLEND_ARM: LeverArm = { id: 'blend', label: 'hand-weighted blend', scorer: 'blend', gate: 'none', roleFill: 'target' };
+/**
+ * The three arms frozen for the final half (owner, 2026-12-07), in report order, role quotas as today and the plan pool
+ * off; the contrarian control follows them on the rebuild test.
+ */
 export const LEVER_ARMS: readonly LeverArm[] = [
-  { id: 'v2', label: 'v2 (learned row)', scorer: 'v2', ...PLAIN },
-  { id: 'blend', label: 'hand-weighted blend', scorer: 'blend', ...PLAIN },
-  { id: 'v2+played', label: 'v2 + played pairs', scorer: 'v2', gate: 'played', roleFill: 'target' },
-  { id: 'v2+pop', label: 'v2 + played-or-plan pairs', scorer: 'v2', gate: 'playedOrPlan', roleFill: 'target' },
-  { id: 'v2+low', label: 'v2 + low-edge quotas', scorer: 'v2', gate: 'none', roleFill: 'lowEdge' },
-  { id: 'v2+pop+low', label: 'v2 + played-or-plan + low-edge', scorer: 'v2', ...GATED_LOW },
-  { id: 'blend+pop+low', label: 'blend + played-or-plan + low-edge', scorer: 'blend', ...GATED_LOW },
-  ...V3C_SHARES.map((share): LeverArm => ({
-    id: `v3c@${shareName(share)}`,
-    label: `v3 (c) strongest deck at ${shareName(share)}`,
-    scorer: 'v3c',
-    share,
-    ...PLAIN,
-  })),
-  ...V3C_SHARES.map((share): LeverArm => ({
-    id: `v3c@${shareName(share)}+pop+low`,
-    label: `v3 (c) at ${shareName(share)} + played-or-plan + low-edge`,
-    scorer: 'v3c',
-    share,
-    ...GATED_LOW,
-  })),
+  V2_ARM,
+  { id: 'v2+gate', label: 'v2 + gate', scorer: 'v2', gate: 'playedOrPlan', roleFill: 'target' },
+  { id: 'plan+gate', label: 'plan + gate', scorer: 'v3c', share: PLAN_SHARE, gate: 'playedOrPlan', roleFill: 'target' },
 ];
+/** The blind reviews (Task 7): each pairs two arms' builds from the same collection and commander. */
+export const REVIEWS = [
+  { id: 'review1', left: 'v2', right: 'v2+gate' },
+  { id: 'review2', left: 'v2+gate', right: 'plan+gate' },
+] as const;
 
 interface ArmDef {
   id: string;
@@ -502,8 +492,11 @@ export interface RebuildInput {
   final: boolean;
 }
 
-/** Runs the rebuild test and writes `rebuild-<time>.md` under MTG_DATA_DIR/reports. Returns the report's path. */
-export function runRebuild(input: RebuildInput): string {
+/**
+ * Runs the rebuild test and writes `rebuild-<time>.md` under MTG_DATA_DIR/reports. Returns the report's path and the
+ * collection pass's builds, in memory only, for the blind review page.
+ */
+export function runRebuild(input: RebuildInput): { file: string; reviewBuilds: ReviewBuild[] } {
   const { data, brackets, base, heldOut, settings } = input;
   const e = settings.eval;
   const clock = startClock();
@@ -581,6 +574,7 @@ export function runRebuild(input: RebuildInput): string {
   };
 
   const rows: DeckRow[] = [];
+  const reviewBuilds: ReviewBuild[] = [];
   clock.time('builds', () => {
     for (const [key, group] of groupBy(graded, (d) => d.key)) {
       const world = worldOf(key, group[0]?.commanderIds ?? [], group[0]?.identity ?? 0);
@@ -619,7 +613,7 @@ export function runRebuild(input: RebuildInput): string {
 
         const grades: Record<string, ArmGrade> = {};
         const picks: Record<string, number | null> = {};
-        const levers = plans ? LEVER_ARMS : LEVER_ARMS.filter((a) => a.id === 'v2' || a.id === 'blend');
+        const levers = plans ? LEVER_ARMS : [V2_ARM, BLEND_ARM];
         const results = new Map(levers.map((arm) => [arm.id, buildArm(arm, world, binder.collection, bracket, deck.month)] as const));
         const v2 = results.get('v2')!.built;
         for (const arm of levers) {
@@ -727,7 +721,7 @@ export function runRebuild(input: RebuildInput): string {
   const file = path.join(dir, `rebuild-${new Date().toISOString().replace(/[:.]/g, '-')}.md`);
   writeFileSync(file, report);
   console.log(report);
-  return file;
+  return { file, reviewBuilds };
 
   /**
    * The collection pass: each real collection builds, owned cards only, for up to `COLLECTION_COMMANDERS` commanders it
@@ -780,6 +774,17 @@ export function runRebuild(input: RebuildInput): string {
           };
         }
         builds.push({ collection: collection.name, ownsCommander: deck.commanderIds.every((id) => owned.has(id)), arms: grades });
+        reviewBuilds.push({
+          collection: collection.name,
+          key,
+          commanderIds: [...deck.commanderIds],
+          arms: Object.fromEntries(
+            LEVER_ARMS.map(({ id }) => {
+              const built = results.get(id)!;
+              return [id, { nonbasic: [...built.nonbasic], basics: built.basics, open: built.open ?? 0 }];
+            }),
+          ),
+        });
       }
       console.log(`eval:ranker --rebuild: collection ${collection.name}, ${chosen.length} commanders built.`);
     }
@@ -1004,16 +1009,13 @@ function leverMethodLines(
     '',
     '## The levers',
     '',
-    `Plan fit ${plans.name}; v3 row ${plans.v3Note}. The plan pool is off in every arm.`,
+    `Plan fit ${plans.name}; v3 row ${plans.v3Note}. Three arms, frozen before the final half: v2 (the snapshot's learned row), v2 + gate, and ` +
+      `plan + gate. Role quotas fill to the rounded target and the plan pool is off in every arm.`,
     '',
-    `- **Pair gates.** An all-deck pair counts only when both its cards pass; the commander's own pairs always count. *Played*: smoothed commander rate ` +
-      `at least ${pct(PAIR_PLAYED_MIN)}. *Played or plan*: played, or at lift ${REFERENCE_ON_PLAN_LIFT} or more in the commander's top theme. Played-only is ` +
-      `the control for played-or-plan.`,
-    `- **Low-edge quotas.** Role quotas fill only to the low edge of the role's band (as card types and curve bars do in the app), not to the rounded ` +
-      `target; the greedy fill decides the rest.`,
-    `- **Scorer.** v2 (the snapshot's learned row) or the hand-weighted blend.`,
-    `- **v3 (c) strongest deck.** The v3 row scores each candidate with v2's features plus its plan lift and plan probability under the build's mixture θ: ` +
-      `the candidate theme at the share named, the rest the commander's mix (at 100% the theme alone). It builds once per candidate (the commander's top ` +
+    `- **The gate** (played or plan). An all-deck pair counts only when both its cards pass; the commander's own pairs always count. A card passes when ` +
+      `its smoothed commander rate is at least ${pct(PAIR_PLAYED_MIN)}, or it sits at lift ${REFERENCE_ON_PLAN_LIFT} or more in the commander's top theme.`,
+    `- **Plan** (the strongest-deck rule). The v3 row scores each candidate with v2's features plus its plan lift and plan probability under the build's ` +
+      `mixture θ: the candidate theme at ${pct(PLAN_SHARE)}, the rest the commander's mix. It builds once per candidate (the commander's top ` +
       `${PLAN_CANDIDATES} themes by its mix, among the plans its decks play at least as much as its colours' decks do) and keeps the build with the highest ` +
       `mean score over its picked nonland cards.`,
     '',
@@ -1036,7 +1038,9 @@ function leverMethodLines(
       `and build the v3 arms under the commander's mix. ${noMix} decks' commanders had no plan mix (uniform θ); ${fallbacks} mixtures had colours the fit never saw.`,
     '',
     `Diagnostic only (never an input): among ${several.length} decks with two or more candidates, the strongest-deck rule picks the candidate the deck's ` +
-      `own whole-deck fold-in weighs most in ${V3C_SHARES.map((s) => `${interval(agree(`v3c@${shareName(s)}`))} of decks at ${shareName(s)}`).join(' and ')}; ` +
+      `own whole-deck fold-in weighs most in ${LEVER_ARMS.filter((a) => a.scorer === 'v3c')
+        .map((a) => `${interval(agree(a.id))} of decks (${a.label})`)
+        .join(' and ')}; ` +
       `picking at random would agree about ${pct(mean(several.map((r) => 1 / r.candidates)))} of the time.`,
   ];
 }

@@ -1,6 +1,6 @@
 # Open tasks
 
-Open work, most important first: the order is the priority. A ticket holds only what is left to do. No checked boxes, state snapshots or history: git has those. A closed ticket becomes one sentence in [`tasks_closed.md`](tasks_closed.md). Ids are never reused; the next new id is T125. The admin panel's Tickets screen (`/admin/tickets`) reads both files, so keep the shapes below.
+Open work, most important first: the order is the priority. A ticket holds only what is left to do. No checked boxes, state snapshots or history: git has those. A closed ticket becomes one sentence in [`tasks_closed.md`](tasks_closed.md). Ids are never reused; the next new id is T127. The admin panel's Tickets screen (`/admin/tickets`) reads both files, so keep the shapes below.
 
 - **Now**: in progress or next up.
 - **Next**: ready, after Now.
@@ -27,7 +27,6 @@ Hiding cards from a real deck and checking the ranker puts them back grades whet
 
 Recommendations · The strongest deck a collection can make that fits the commander's plan, measured offline on the rebuild test and real collections; the owner's blind review decides (plan `docs/plan_files/2026-12-05-plans.md`)
 
-- [ ] Task 7: Final half, blind reviews and the decision report
 - [ ] Task 8: Sprint end
 
 ### T027: Large collection imports fail
