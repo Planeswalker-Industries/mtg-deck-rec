@@ -55,6 +55,24 @@ export type Database = {
         }
         Relationships: []
       }
+      admin_alerts_sent: {
+        Row: {
+          kind: string
+          ref: string
+          sent_at: string
+        }
+        Insert: {
+          kind: string
+          ref: string
+          sent_at?: string
+        }
+        Update: {
+          kind?: string
+          ref?: string
+          sent_at?: string
+        }
+        Relationships: []
+      }
       app_config: {
         Row: {
           is_public: boolean
@@ -2387,10 +2405,15 @@ export type Database = {
       }
     }
     Functions: {
-      admin_alerts_claim_digest: {
-        Args: never
-        Returns: boolean
+      account_last_seen_at: {
+        Args: {
+          p_last_journey_at: string
+          p_last_sign_in_at: string
+          p_user_id: string
+        }
+        Returns: string
       }
+      admin_alerts_claim_digest: { Args: never; Returns: boolean }
       admin_alerts_collect: {
         Args: never
         Returns: {
@@ -2402,10 +2425,7 @@ export type Database = {
         }[]
       }
       admin_alerts_digest: { Args: never; Returns: Json }
-      admin_alerts_recipients: {
-        Args: never
-        Returns: string[]
-      }
+      admin_alerts_recipients: { Args: never; Returns: string[] }
       admin_alerts_release: {
         Args: { p_kinds: string[]; p_refs: string[] }
         Returns: number
@@ -2695,7 +2715,7 @@ export type Database = {
           id: string
           is_admin: boolean
           journey_count: number
-          last_sign_in_at: string
+          last_seen_at: string
           total_count: number
         }[]
       }
@@ -2757,6 +2777,14 @@ export type Database = {
       admin_set_user_banned: {
         Args: { p_banned: boolean; p_user_id: string }
         Returns: undefined
+      }
+      admin_settings_paths: {
+        Args: never
+        Returns: {
+          path: string[]
+          row_key: string
+          setting: string
+        }[]
       }
       admin_site_stats: { Args: never; Returns: Json }
       admin_start_feedback_reply: {
@@ -2944,6 +2972,10 @@ export type Database = {
       duplicate_deck: {
         Args: { p_deck_id: string; p_name?: string }
         Returns: string
+      }
+      error_ticket_muted: {
+        Args: { p_area: string; p_code: string }
+        Returns: boolean
       }
       feedback_report_recipient: {
         Args: { p_report_id: number }
