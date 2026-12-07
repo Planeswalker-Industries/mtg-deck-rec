@@ -23,12 +23,11 @@ Hiding cards from a real deck and checking the ranker puts them back grades whet
 - [ ] Collection builds are gated on the rebuild test (`eval:ranker --rebuild`, T122); on it the hand-weighted blend beats v2 by 3–4 points of recovery, so decide which scorer Build uses
 - [ ] Pair affinity as two learned features, on-plan and off-plan pairs (T122 plans), refit and gated, in place of dropping off-plan pairs
 
-### T122: Plans: build from the strategy a collection supports
+### T122: Better collection builds
 
-Recommendations · Offline report on whether Build makes a better deck from a collection when it knows the deck's plan (plan `docs/plan_files/2026-12-05-plans.md`); nothing stored or served
+Recommendations · The strongest deck a collection can make that fits the commander's plan, measured offline on the rebuild test and real collections; the owner's blind review decides (plan `docs/plan_files/2026-12-05-plans.md`)
 
-- [ ] Task 6: Marginal plan value
-- [ ] Task 7: Final half, blind review and the decision report
+- [ ] Task 7: Final half, blind reviews and the decision report
 - [ ] Task 8: Sprint end
 
 ### T027: Large collection imports fail

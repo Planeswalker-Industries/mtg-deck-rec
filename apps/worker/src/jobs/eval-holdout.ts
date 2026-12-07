@@ -10,7 +10,7 @@ import {
   type BracketBand,
   type ComboFacts,
 } from '@mtg/core/commander';
-import type { AddSuggestion, Bracket, CardId, CardSummary, OracleId, RecContext, StatTargets } from '@mtg/core/contract';
+import type { AddSuggestion, Bracket, CardId, CardSummary, OracleId, RecContext, ScoreBreakdown, StatTargets } from '@mtg/core/contract';
 import {
   applyCard,
   buildTally,
@@ -1086,16 +1086,36 @@ export interface Built {
   roles: Map<string, number>;
   /** The mean score total of the nonland cards the build picked, as it scored them at the pick; 0 with none. */
   meanScore?: number;
+  /** Each picked nonland card's score at the pick (T122's pairing-only check). */
+  scores?: Map<number, ScoreBreakdown>;
+  /** Slots the collection left open. */
+  open?: number;
 }
 
-/** What a plan-aware build adds (T122, evaluation only). */
+/** What the collection Build levers add (T122, evaluation only). */
 export interface BuildOptions {
-  /** A third pool list after the commander's and the colours' (owned cards by plan lift), in its order. */
-  planPool?: readonly number[];
   /** The deck's plan, for a v3 learned ranker. */
   plan?: PlanContext | null;
   /** All-deck pairs in place of the training's (the plan-filtered pairs reference). */
   globalPairs?: PmiIndex;
+  /** A pair gate: an all-deck pair counts only when both its cards pass; the commander's own pairs always count. */
+  pairGate?: (cardId: number) => boolean;
+  /** How far role quotas fill (`BuildInput.roleFill`). */
+  roleFill?: 'target' | 'lowEdge';
+}
+
+/**
+ * The all-deck pairs among `ids` whose two cards both pass the gate. A build looks pairs up only between its pool's
+ * cards, so the gate keeps nothing outside them.
+ */
+export function gatePairs(global: PmiIndex, ids: readonly number[], pass: (cardId: number) => boolean): PmiIndex {
+  const kept = new Set(ids.filter(pass));
+  const out = new Map<number, Map<number, number>>();
+  for (const a of kept) {
+    const partners = new Map([...(global.get(a) ?? [])].filter(([b]) => kept.has(b)));
+    if (partners.size > 0) out.set(a, partners);
+  }
+  return out;
 }
 
 /**
@@ -1116,11 +1136,9 @@ export function buildFor(
   options: BuildOptions = {},
 ): Built {
   const commanders = new Set(commanderIds);
-  const basePool = owned
+  const poolIds = owned
     ? collectionPool(model.ordered, model.colours, owned, commanders, ADD_POOL_SIZE)
     : model.ordered.filter((id) => !commanders.has(id)).slice(0, ADD_POOL_SIZE);
-  const extra = (options.planPool ?? []).filter((id) => !commanders.has(id) && (!owned || owned.has(id)));
-  const poolIds = extra.length > 0 ? [...new Set([...basePool, ...extra])] : basePool;
   const reachable = new Set([...poolIds, ...commanderIds]);
   const combos = new Map<string, ComboFacts>();
   for (const id of reachable) {
@@ -1135,7 +1153,9 @@ export function buildFor(
   }
   for (const card of data.basics.values()) cards.set(card.summary.id as number, card);
   const found = model.affinityFor(poolIds, 0, () => false);
-  const affinity = found && options.globalPairs ? { ...found, lifts: { ...found.lifts, global: options.globalPairs } } : found;
+  const global = found ? (options.globalPairs ?? found.lifts.global) : null;
+  const gated = global && options.pairGate ? gatePairs(global, poolIds, options.pairGate) : global;
+  const affinity = found && gated !== found.lifts.global ? { ...found, lifts: { ...found.lifts, global: gated as PmiIndex } } : found;
   const built = buildDeck({
     context: {
       deck: { commanders: commanderIds as CardId[], cards: [] },
@@ -1160,6 +1180,7 @@ export function buildFor(
     staples: data.staples,
     month,
     plan: options.plan ?? null,
+    ...(options.roleFill ? { roleFill: options.roleFill } : {}),
   });
   const nonbasic = built.groups.flatMap((g) => g.cards.map((c) => c.card.id as number));
   const basics = built.basics.reduce((n, b) => n + b.quantity, 0);
@@ -1171,6 +1192,8 @@ export function buildFor(
     basics,
     roles: roleCounts(nonbasic, data),
     meanScore: picked.length === 0 ? 0 : mean(picked.map((c) => c.score.total)),
+    scores: new Map(picked.map((c) => [c.card.id as number, c.score])),
+    open: built.feasibility.open,
   };
 }
 

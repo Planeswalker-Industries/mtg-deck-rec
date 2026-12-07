@@ -1,5 +1,6 @@
 import { aggregateCorpus } from './jobs/aggregate-corpus';
 import { collate, COLLATE_SOURCES, type CollateSource } from './jobs/collate';
+import { readCollections } from './jobs/eval-collections';
 import { evalHoldout } from './jobs/eval-holdout';
 import { evalRanker } from './jobs/eval-ranker';
 import { precompute, PRECOMPUTE_PARTS, type PrecomputePart } from './jobs/precompute';
@@ -52,7 +53,7 @@ Commands:
                             replaces it.
                             Exits 1 when the gate fails. Report in MTG_DATA_DIR/reports; reads only
   eval:ranker --snapshot file | --from file [--held-after YYYY-MM] [--fit-decks N] [--eval-decks N] [--guard J]
-              [--dump dir] [--final] [--bracket-test] [--count-topdeck] [--rebuild [--rebuild-decks N] [--v3-row file]]
+              [--dump dir] [--final] [--bracket-test] [--count-topdeck] [--rebuild [--rebuild-decks N] [--v3-row file] [--collections file]]
               [--plans [k,k…] [--plans-seeds N] [--plans-iterations N]] [--plans-gallery K[:bg|flat][:seed]]
               [--plans-check K[:bg|flat][:seed][,…]] [--plan-features K[:bg|flat][:seed]]
                             The learned-ranker experiment: --snapshot reads the database once into a file; --from
@@ -63,7 +64,9 @@ Commands:
                             decks stay player decks). --rebuild runs the rebuild test (T122) on the same split:
                             Build from each deck's own cards plus a binder, graded on what of the deck comes back;
                             with --plan-features and --v3-row (a --plan-features run's rows file), the plan-aware
-                            Build factorial: plan pool on or off, crossed with v2 and the v3 row under each plan source.
+                            Build levers: pair gates, role quotas to the band's low edge, the blend and the v3 row's
+                            strongest-deck plan; --collections adds the collection pass on real collections (a file
+                            from eval:collections).
                             --plans fits the plan model (T122) on the base for each K, seed and background,
                             caches each fit and grades it by held-out perplexity. --plans-gallery writes a page of
                             sampled plans from one cached fit, with images and tag names from the local database.
@@ -72,6 +75,11 @@ Commands:
                             --plan-features adds the v3 arms (v2 + the deck's plan from one cached fit) to the
                             ranker experiment, graded against v2 on all decks and the least typical quarter.
                             The snapshot must be under MTG_DATA_DIR. Report in MTG_DATA_DIR/reports
+  eval:collections [--manabox file]
+                            Real collections as the rebuild test's collection pass's pools (T122): the hosted user
+                            collections and a ManaBox export, as card ids under neutral names, into
+                            MTG_DATA_DIR/eval-cache/collections-<date>.json. Run against hosted with the read-only role
+                            (tsx --env-file=.env.hosted.readonly src/cli.ts eval:collections …); reads only
   serve [--once]            The VPS worker: deck lookups, then the daily crawl, collation, stats rebuilds and EDHREC
                             fetches as app_config.worker schedules them (--once: one pass, no EDHREC fetch)`;
 
@@ -148,6 +156,11 @@ async function main(): Promise<void> {
       });
       return;
     }
+    case 'eval:collections': {
+      const manabox = flagValue(args, '--manabox');
+      await readCollections(manabox ? { manabox } : {});
+      return;
+    }
     case 'eval:ranker': {
       const number = (flag: string) => {
         const v = flagValue(args, flag);
@@ -188,6 +201,7 @@ async function main(): Promise<void> {
         rebuild: args.includes('--rebuild'),
         ...(number('--rebuild-decks') ? { rebuildDecks: number('--rebuild-decks') } : {}),
         ...(flagValue(args, '--v3-row') ? { v3Row: flagValue(args, '--v3-row') } : {}),
+        ...(flagValue(args, '--collections') ? { collections: flagValue(args, '--collections') } : {}),
         planFeatures: args.includes('--plan-features') ? armFlag('--plan-features') : null,
         plans: args.includes('--plans-gallery')
           ? { gallery: armFlag('--plans-gallery') }

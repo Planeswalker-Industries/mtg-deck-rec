@@ -92,6 +92,7 @@ import {
 import { armName, loadPlanCache, runPlanGrid } from './eval-plans';
 import { runPlanGallery } from './eval-plans-gallery';
 import { deckTheta, INTRINSIC_PRIOR_WEIGHT, runPlanCheck } from './eval-plans-intrinsic';
+import { loadCollections } from './eval-collections';
 import { commanderRateOf, minorityDecks, runRebuild, typicality, type RebuildPlans } from './eval-rebuild';
 
 /**
@@ -1646,6 +1647,7 @@ export async function evalRanker({
   rebuild = false,
   rebuildDecks,
   v3Row,
+  collections,
   plans = null,
   planFeatures = null,
 }: {
@@ -1653,6 +1655,8 @@ export async function evalRanker({
   rebuildDecks?: number;
   /** The rows file of a `--plan-features` run, whose full v3 row the rebuild test's plan arms score with (T122, Task 5). */
   v3Row?: string;
+  /** A file from `cli eval:collections`: the rebuild test's collection pass on real collections (T122, Task 6). */
+  collections?: string;
   /** The plan fit whose features the v3 arms add (T122, Task 4): K, background and seed of a cached `--plans` fit. */
   planFeatures?: { k: number; background: boolean; seed: number } | null;
   /** The plan grid (T122): fit plans on this split's base for every K, seed and background, graded by held-out perplexity. */
@@ -1800,8 +1804,9 @@ export async function evalRanker({
     const learned = withLearned(snapshot.scoring, snapshot.learnedRanker);
     if (!learned?.learned) throw new Error('eval:ranker --rebuild: the snapshot has no learned_ranker row for the v2 arm.');
     const learnedScoring = parseScoringConfig(learned);
-    // The plan factorial (Task 5): the v3 row comes from a Task 4 run's rows file, fitted on this split and plan fit.
+    // The plan arms (Tasks 5–6): the v3 row comes from a Task 4 run's rows file, fitted on this split and plan fit.
     let rebuildPlans: RebuildPlans | null = null;
+    if (collections && !planWorld) throw new Error('eval:ranker --rebuild --collections needs --plan-features and --v3-row.');
     if (planWorld) {
       if (!v3Row)
         throw new Error('eval:ranker --rebuild --plan-features takes --v3-row <learned-ranker-v3-….json> from a --plan-features run.');
@@ -1827,6 +1832,7 @@ export async function evalRanker({
       tagIds: content.tagIds,
       plans: rebuildPlans,
       ...(rebuildDecks ? { decks: rebuildDecks } : {}),
+      ...(collections ? { collections: loadCollections(collections) } : {}),
       final,
       describe:
         `Run ${new Date().toISOString()} on the ${snapshot.remote ? 'hosted' : 'local'} snapshot of ${snapshot.takenAt}: decks updated after ${heldAfter} held out; ` +

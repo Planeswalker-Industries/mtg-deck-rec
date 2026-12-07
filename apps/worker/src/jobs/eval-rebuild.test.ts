@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import type { ScoreBreakdown, ScoreComponent } from '@mtg/core/contract';
 import { buildPlanModel, pmiIndex, type CommanderMixes } from '@mtg/core/scoring';
-import { collectionPool, type EvalDeck } from './eval-holdout';
+import { chooseCommanders, jaccard } from './eval-collections';
+import { collectionPool, gatePairs, type EvalDeck } from './eval-holdout';
 import {
   argmax,
   binderFor,
@@ -10,17 +12,18 @@ import {
   distinctiveCards,
   donorIndex,
   drawDonors,
+  gateOf,
+  isPairingOnly,
   minorityDecks,
   onPlanCards,
-  onPlanPairs,
   packagePlans,
+  PAIR_PLAYED_MIN,
   planContextOf,
-  planCoverage,
-  planPoolList,
   planSpread,
   tagConcentration,
   themeCandidates,
   typicality,
+  wellPlayedLost,
 } from './eval-rebuild';
 
 const WUB = 0b00111;
@@ -191,53 +194,118 @@ describe('packages and theme candidates', () => {
   });
 });
 
-describe('plan pool and coverage', () => {
-  const owned = new Set([11, 12, 21, 22, 99]);
-
-  it('lists owned cards above lift 1, highest first, skipping what keep refuses, up to the size', () => {
+describe('plan contexts', () => {
+  it("reads a card's lift, colour rate and the mixture's expected cards", () => {
     const { plan } = planContextOf(planModel, Float32Array.of(0.5, 0.5), ID);
     expect(plan(11)).toEqual({ lift: 4, colourRate: expect.closeTo(0.1), expectedCards: expect.closeTo(0.925) });
-    expect(
-      planPoolList(
-        (id) => plan(id).lift,
-        owned,
-        () => true,
-        10,
-      ),
-    ).toEqual([11, 21, 12]);
-    expect(
-      planPoolList(
-        (id) => plan(id).lift,
-        owned,
-        (id) => id !== 21,
-        1,
-      ),
-    ).toEqual([11]);
-  });
-
-  it("counts the owned share of a plan's top cards by lift, among those that fit", () => {
-    expect(planCoverage(planModel, 0, new Set([12]), () => true)).toBe(0.5);
-    expect(planCoverage(planModel, 0, new Set([12]), () => true, 1)).toBe(0);
-    expect(planCoverage(planModel, 1, new Set([21]), (id) => id !== 22)).toBe(1);
   });
 
   it('flags colours the fit never saw', () => {
     expect(planContextOf(planModel, Float32Array.of(1, 0), RG).fallback).toBe(true);
   });
+
+  it("lists a plan's cards at the lift or more", () => {
+    expect([...onPlanCards(planModel, 0, 2)]).toEqual([11, 12]);
+    expect([...onPlanCards(planModel, 1, 2)]).toEqual([21]);
+  });
 });
 
-describe('plan-filtered pairs', () => {
-  it('keeps the all-deck pairs whose two cards are both on the plan', () => {
-    const global = pmiIndex([
-      [11, 12, 1.5],
-      [11, 21, 2],
+describe('pair gates', () => {
+  // Cards 1–3 are played under the commander, 4 and 5 rarely; 4 is on the plan.
+  const played = new Map([
+    [1, 0.3],
+    [2, 0.05],
+    [3, PAIR_PLAYED_MIN],
+    [4, 0.001],
+    [5, 0.001],
+  ]);
+  const rate = (id: number) => played.get(id) ?? 0;
+  const onPlan = new Set([4]);
+  const global = pmiIndex([
+    [1, 2, 1.5],
+    [1, 4, 2],
+    [2, 5, 3],
+    [3, 4, 1.2],
+    [1, 9, 2.5],
+  ]);
+  const pool = [1, 2, 3, 4, 5];
+
+  it('lets played cards through, and with played-or-plan the plan cards too; no gate is no gate', () => {
+    expect(gateOf('none', rate, onPlan)).toBeUndefined();
+    const playedOnly = gateOf('played', rate, onPlan)!;
+    expect(pool.filter(playedOnly)).toEqual([1, 2, 3]);
+    expect(pool.filter(gateOf('playedOrPlan', rate, onPlan)!)).toEqual([1, 2, 3, 4]);
+  });
+
+  it('drops a pair with a card under the floor; on-plan cards keep theirs under played-or-plan only', () => {
+    const playedPairs = gatePairs(global, pool, gateOf('played', rate, onPlan)!);
+    expect(playedPairs.get(1)?.get(2)).toBe(global.get(1)?.get(2));
+    expect(playedPairs.get(1)?.has(4)).toBe(false);
+    expect(playedPairs.has(5)).toBe(false);
+    const planPairs = gatePairs(global, pool, gateOf('playedOrPlan', rate, onPlan)!);
+    expect(planPairs.get(1)?.get(4)).toBe(global.get(1)?.get(4));
+    expect(planPairs.get(4)?.get(3)).toBe(global.get(4)?.get(3));
+    expect(planPairs.get(2)?.has(5)).toBe(false);
+  });
+
+  it("keeps only pairs between the pool's cards, so a gate passing every card changes no lookup a build makes", () => {
+    const open = gatePairs(global, pool, () => true);
+    for (const a of pool) for (const b of pool) expect(open.get(a)?.get(b)).toBe(global.get(a)?.get(b));
+    expect(open.get(1)?.has(9)).toBe(false);
+  });
+});
+
+describe('pairing-only cards and well-played cards lost', () => {
+  const TOTAL = 0.6;
+  const score = (parts: Partial<Record<ScoreComponent, number>>): ScoreBreakdown => {
+    const sum = Object.values(parts).reduce((a, b) => a + b, 0);
+    const none = { tag: 0, manaValue: 0, staple: 0, corpus: 0, votes: 0, role: 0, curve: 0, deck: 0, mana: 0 };
+    const components: Record<ScoreComponent, number | null> = { ...none };
+    const effectiveWeights: Record<ScoreComponent, number> = { ...none };
+    // As a learned score reads: every component that pushed holds the total, its share of the push as its weight.
+    for (const [k, v] of Object.entries(parts) as [ScoreComponent, number][]) {
+      components[k] = TOTAL;
+      effectiveWeights[k] = v / sum;
+    }
+    return { total: TOTAL, components, effectiveWeights };
+  };
+
+  it('is a rarely played card off the plan whose pair part outweighs its play-rate part', () => {
+    const pairLed = score({ deck: 0.7, corpus: 0.3 });
+    expect(isPairingOnly(pairLed, 0.001, false)).toBe(true);
+    expect(isPairingOnly(pairLed, PAIR_PLAYED_MIN, false)).toBe(false);
+    expect(isPairingOnly(pairLed, 0.001, true)).toBe(false);
+    expect(isPairingOnly(score({ deck: 0.3, corpus: 0.7 }), 0.001, false)).toBe(false);
+    expect(isPairingOnly(score({ corpus: 1 }), 0.001, false)).toBe(false);
+  });
+
+  it("counts the well-played cards of v2's build another build drops", () => {
+    const rates = new Map([
+      [1, 0.5],
+      [2, 0.08],
+      [3, 0.02],
     ]);
-    const onPlan = onPlanCards(planModel, 0, 2);
-    expect([...onPlan]).toEqual([11, 12]);
-    const kept = onPlanPairs(global, onPlan);
-    expect(kept.get(11)?.get(12)).toBe(global.get(11)?.get(12));
-    expect(kept.get(11)?.has(21)).toBe(false);
-    expect(kept.has(21)).toBe(false);
+    expect(wellPlayedLost([1, 2, 3], new Set([1]), (id) => rates.get(id) ?? 0)).toBe(1);
+    expect(wellPlayedLost([1, 2, 3], new Set([1, 2]), (id) => rates.get(id) ?? 0)).toBe(0);
+  });
+});
+
+describe('collections', () => {
+  const keys = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+
+  it('chooses up to the count among supported commanders, the same for the same seed and collection', () => {
+    const supported = new Set(['b', 'd', 'f', 'h']);
+    const chosen = chooseCommanders(keys, (k) => supported.has(k), 3, 7, 'hosted-1');
+    expect(chosen).toHaveLength(3);
+    for (const k of chosen) expect(supported.has(k)).toBe(true);
+    expect(chooseCommanders([...keys].reverse(), (k) => supported.has(k), 3, 7, 'hosted-1')).toEqual(chosen);
+    expect(chooseCommanders(keys, () => false, 3, 7, 'hosted-1')).toEqual([]);
+    expect(chooseCommanders(keys, () => true, 20, 7, 'hosted-1')).toHaveLength(keys.length);
+  });
+
+  it('measures how alike two collections are', () => {
+    expect(jaccard([1, 2, 3], [2, 3, 4])).toBe(0.5);
+    expect(jaccard([], [])).toBe(0);
   });
 });
 

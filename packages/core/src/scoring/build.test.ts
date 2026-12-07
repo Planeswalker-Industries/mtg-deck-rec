@@ -295,6 +295,30 @@ describe('buildDeck', () => {
     });
   });
 
+  describe('role quotas to the low edge (T122)', () => {
+    /** 100 spells: every fourth is ramp and rarely played, the rest well played, so only the quota takes ramp. */
+    const many = Array.from({ length: 100 }, (_, i) => card(400 + i, `Many ${String(i).padStart(3, '0')}`, 'Creature — Human'));
+    const isRamp = (i: number) => i % 4 === 0;
+    const manyInput = (over: Partial<BuildInput> = {}) =>
+      input({
+        poolIds: [...many, ...lands].map((c) => c.summary.id as number),
+        cards: new Map([...cards, ...many.map((c) => [c.summary.id as number, c] as const)]),
+        rates: new Map([...playRates, ...many.map((c, i) => [c.summary.id as number, rates(isRamp(i) ? 0.01 : 0.6)] as const)]),
+        roles: new Map(many.map((c, i) => [c.summary.id as number, isRamp(i) ? [RAMP] : []])),
+        roleTargets: [{ roleId: RAMP, label: 'Ramp', target: 20 }],
+        corpus: { ...corpus, roleProfile: { [RAMP]: 20 } },
+        ...over,
+      });
+    const rampIn = (result: ReturnType<typeof buildDeck>) => deckIds(result).filter((id) => id >= 400 && isRamp(id - 400)).length;
+
+    it("fills a role to its rounded target by default, and only to its band's low edge with 'lowEdge'", () => {
+      expect(buildDeck(manyInput({ roleFill: 'target' }))).toEqual(buildDeck(manyInput()));
+      expect(rampIn(buildDeck(manyInput()))).toBe(20);
+      // The band's low edge for a target of 20: 20 less a fifth.
+      expect(rampIn(buildDeck(manyInput({ roleFill: 'lowEdge' })))).toBe(16);
+    });
+  });
+
   it('breaks ties between equal scores on the wider staple, then the name (T083)', () => {
     // Every spell unplayed, so equal on play data: without staples the build takes them by name, with them by staple.
     const unplayed = new Map([...playRates].map(([id, r]) => [id, id <= spells.length ? rates(0) : r]));
