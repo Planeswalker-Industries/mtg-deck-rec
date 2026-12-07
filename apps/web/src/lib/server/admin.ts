@@ -198,7 +198,7 @@ function toAdminUser(row: Database["public"]["Functions"]["admin_list_users"]["R
     adminNote: row.admin_note,
     adminSince: row.admin_since,
     createdAt: row.created_at,
-    lastSignInAt: row.last_sign_in_at,
+    lastSeenAt: row.last_seen_at,
     emailConfirmedAt: row.email_confirmed_at,
     banned: row.banned_until != null && Date.parse(row.banned_until) > Date.now(),
     bannedUntil: row.banned_until,
