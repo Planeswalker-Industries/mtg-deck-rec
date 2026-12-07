@@ -92,6 +92,7 @@ import {
   type NeighbourIndex,
   type PairRow,
   type PairSettings,
+  type PlanContext,
   type PmiIndex,
   type RankCard,
   type RankCorpus,
@@ -1083,6 +1084,18 @@ export interface Built {
   lands: number;
   basics: number;
   roles: Map<string, number>;
+  /** The mean score total of the nonland cards the build picked, as it scored them at the pick; 0 with none. */
+  meanScore?: number;
+}
+
+/** What a plan-aware build adds (T122, evaluation only). */
+export interface BuildOptions {
+  /** A third pool list after the commander's and the colours' (owned cards by plan lift), in its order. */
+  planPool?: readonly number[];
+  /** The deck's plan, for a v3 learned ranker. */
+  plan?: PlanContext | null;
+  /** All-deck pairs in place of the training's (the plan-filtered pairs reference). */
+  globalPairs?: PmiIndex;
 }
 
 /**
@@ -1100,11 +1113,14 @@ export function buildFor(
   /** The month cards' ages are taken against (a v2 learned ranker reads it). */
   month: string,
   owned?: ReadonlySet<number>,
+  options: BuildOptions = {},
 ): Built {
   const commanders = new Set(commanderIds);
-  const poolIds = owned
+  const basePool = owned
     ? collectionPool(model.ordered, model.colours, owned, commanders, ADD_POOL_SIZE)
     : model.ordered.filter((id) => !commanders.has(id)).slice(0, ADD_POOL_SIZE);
+  const extra = (options.planPool ?? []).filter((id) => !commanders.has(id) && (!owned || owned.has(id)));
+  const poolIds = extra.length > 0 ? [...new Set([...basePool, ...extra])] : basePool;
   const reachable = new Set([...poolIds, ...commanderIds]);
   const combos = new Map<string, ComboFacts>();
   for (const id of reachable) {
@@ -1118,7 +1134,8 @@ export function buildFor(
     if (card) cards.set(id, card);
   }
   for (const card of data.basics.values()) cards.set(card.summary.id as number, card);
-  const affinity = model.affinityFor(poolIds, 0, () => false);
+  const found = model.affinityFor(poolIds, 0, () => false);
+  const affinity = found && options.globalPairs ? { ...found, lifts: { ...found.lifts, global: options.globalPairs } } : found;
   const built = buildDeck({
     context: {
       deck: { commanders: commanderIds as CardId[], cards: [] },
@@ -1142,15 +1159,18 @@ export function buildFor(
     basics: data.basics,
     staples: data.staples,
     month,
+    plan: options.plan ?? null,
   });
   const nonbasic = built.groups.flatMap((g) => g.cards.map((c) => c.card.id as number));
   const basics = built.basics.reduce((n, b) => n + b.quantity, 0);
+  const picked = built.groups.flatMap((g) => g.cards.filter((c) => c.origin !== 'kept' && data.nonland.has(c.card.id as number)));
   return {
     poolIds,
     nonbasic: new Set(nonbasic),
     lands: nonbasic.filter((id) => !data.nonland.has(id)).length + basics,
     basics,
     roles: roleCounts(nonbasic, data),
+    meanScore: picked.length === 0 ? 0 : mean(picked.map((c) => c.score.total)),
   };
 }
 

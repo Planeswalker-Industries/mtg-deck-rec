@@ -59,6 +59,7 @@ import {
   stapleOf,
   roleTargetsFor,
   type CardPlayRates,
+  type PlanContext,
   type RankCard,
   type RankCorpus,
 } from './rank';
@@ -212,6 +213,11 @@ export interface BuildInput {
   statTargets?: StatTargets | null;
   /** The current month, 'YYYY-MM' (`monthOf`): cards' ages for a v2 learned ranker, which requires it. */
   month?: string | null;
+  /**
+   * The deck's plan (T122, evaluation only): a v3 learned ranker's plan inputs, which it requires. It holds for the
+   * whole build; rankers before v3 and the blend ignore it.
+   */
+  plan?: PlanContext | null;
 }
 
 export interface BuildRanking {
@@ -316,7 +322,7 @@ export function buildDeck(input: BuildInput): BuildRanking {
     cards,
     corpus,
     input.staples,
-    { bracket, month: input.month },
+    { bracket, month: input.month, plan: input.plan },
   );
 
   /** m(c | deck): the add score against a deck's role shortfalls, curve and affinity. */
