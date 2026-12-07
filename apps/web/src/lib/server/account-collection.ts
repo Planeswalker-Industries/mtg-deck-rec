@@ -1,14 +1,19 @@
 import type { CollectionCopies } from "@mtg/core/collection";
 import type {
   CardId,
+  CollectionArt,
   CollectionEntry,
   CollectionSharing,
   CollectionTotals,
   DeckId,
+  Finish,
+  PrintingChoice,
+  PrintingId,
   ResolvedCollectionRow,
   SharedCollection,
   SourceApp,
 } from "@mtg/core/contract";
+import type { CollectionExportRow } from "@mtg/core/parse";
 import type { createAuthClient } from "./auth";
 import type { PublicClient } from "./supabase";
 
@@ -21,7 +26,14 @@ export class NotSignedInError extends Error {
   }
 }
 
-const REFUSALS = ["IMPORT_NOT_OPEN", "COLLECTION_TOO_LARGE", "CARD_NOT_FOUND", "NOT_SIGNED_IN"] as const;
+const REFUSALS = [
+  "IMPORT_NOT_OPEN",
+  "COLLECTION_TOO_LARGE",
+  "CARD_NOT_FOUND",
+  "PRINTING_NOT_OWNED",
+  "CARD_NOT_OWNED",
+  "NOT_SIGNED_IN",
+] as const;
 
 /** The database refused a collection write: the import already finished or expired, or the collection is too large. */
 export class CollectionRefused extends Error {
@@ -162,10 +174,78 @@ export async function setAccountCollectionSharing(db: AuthClient, shared: boolea
 export async function sharedCollection(db: PublicClient, code: string): Promise<SharedCollection | null> {
   const { data, error } = await db.rpc("shared_collection", { p_code: code });
   if (error) throw new Error(`Loading shared collection ${code} failed: ${error.message}`);
-  const v = data as { displayName?: unknown; entries?: unknown } | null;
+  const v = data as { displayName?: unknown; entries?: unknown; art?: unknown } | null;
   if (!v) return null;
   return {
     displayName: typeof v.displayName === "string" && v.displayName.trim() !== "" ? v.displayName : null,
     entries: (v.entries ?? []) as CollectionEntry[],
+    art: toArt(v.art),
   };
+}
+
+/** The database's header art value as the contract's, or null when none is set. */
+function toArt(value: unknown): CollectionArt | null {
+  const v = value as { cardId?: unknown; printingId?: unknown } | null;
+  if (!v || typeof v.cardId !== "number") return null;
+  return { cardId: v.cardId as CardId, printingId: typeof v.printingId === "string" ? (v.printingId as PrintingId) : null };
+}
+
+/** Shows this printing of a card on the signed-in user's collection page; null goes back to the default. */
+export async function setAccountPrintingChoice(db: AuthClient, cardId: CardId, choice: PrintingChoice | null): Promise<void> {
+  const { error } = await db.rpc("set_collection_printing_choice", {
+    p_card_id: cardId,
+    // The function's own null branch clears the choice; the generated types don't know it takes nulls.
+    p_printing_id: (choice?.printingId ?? null) as unknown as string,
+    p_finish: (choice?.finish ?? null) as unknown as string,
+  });
+  if (error) throw writeFailed("Choosing a printing", error);
+}
+
+/** The signed-in user's collection header art, or null for the default. */
+export async function accountCollectionArt(db: AuthClient): Promise<CollectionArt | null> {
+  const { data, error } = await db.rpc("my_collection_art");
+  if (error) throw new Error(`Loading the collection art failed: ${error.message}`);
+  return toArt(data);
+}
+
+/** Picks the signed-in user's collection header art; null goes back to the default. */
+export async function setAccountCollectionArt(db: AuthClient, art: CollectionArt | null): Promise<CollectionArt | null> {
+  const { error } = await db.rpc("set_my_collection_art", {
+    p_card_id: (art?.cardId ?? null) as unknown as number,
+    p_printing_id: (art?.printingId ?? null) as unknown as string,
+  });
+  if (error) throw writeFailed("Choosing the collection art", error);
+  return art;
+}
+
+/** Rows per read of the export: PostgREST answers at most a thousand rows a request. */
+const EXPORT_PAGE_ROWS = 1000;
+
+/**
+ * Every stored row of the signed-in user's collection, with its card name and printing, for the export. Read through
+ * the visitor's session, so row-level security limits it to their own rows; paged past PostgREST's row cap.
+ */
+export async function accountCollectionExportRows(db: AuthClient): Promise<CollectionExportRow[]> {
+  const rows: CollectionExportRow[] = [];
+  for (let from = 0; ; from += EXPORT_PAGE_ROWS) {
+    const { data, error } = await db
+      .from("collection_items")
+      .select("id, quantity, finish, condition, lang, printing_id, cards(name), printings(set_code, collector_number)")
+      .order("id")
+      .range(from, from + EXPORT_PAGE_ROWS - 1);
+    if (error) throw new Error(`Loading the collection for export failed: ${error.message}`);
+    for (const row of data) {
+      rows.push({
+        name: row.cards.name,
+        setCode: row.printings?.set_code ?? null,
+        collectorNumber: row.printings?.collector_number ?? null,
+        finish: row.finish as Finish,
+        quantity: row.quantity,
+        scryfallId: row.printing_id,
+        condition: row.condition,
+        lang: row.lang,
+      });
+    }
+    if (data.length < EXPORT_PAGE_ROWS) return rows;
+  }
 }

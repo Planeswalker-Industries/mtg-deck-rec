@@ -1,12 +1,26 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import type { CardId, CardSet, CardSummary, CollectionCardDetail, CollectionEntry, CollectionTotals } from "@mtg/core/contract";
-import { MAX_COLLECTION_CARD_IDS } from "@mtg/core/schemas";
+import type {
+  CardId,
+  CardSet,
+  CollectionArt,
+  CollectionCardDetail,
+  CollectionEntry,
+  CollectionPrintingCopies,
+  CollectionPrintingDetail,
+  CollectionTotals,
+  PrintingId,
+} from "@mtg/core/contract";
+import { MAX_COLLECTION_CARD_IDS, MAX_COLLECTION_PRINTING_IDS } from "@mtg/core/schemas";
 import { getApis } from "@/lib/api/client";
+import { browserCollectionArt, browserPrintingChoices } from "@/lib/collection-display-prefs";
 import type { StoredCollection } from "@/lib/collection-store";
 import { useCollectionSource, type CollectionSource } from "./use-collection-source";
+import { viewItem, type CollectionViewItem } from "./collection-item";
 import { reportClientError } from "@/lib/client-error-report";
+
+export type { CollectionViewItem } from "./collection-item";
 
 /** How many card chunks load at once: a large collection shouldn't spend its rate-limit budget in one burst. */
 const CONCURRENT_CHUNKS = 3;
@@ -14,10 +28,13 @@ const CONCURRENT_CHUNKS = 3;
 const VIEW_CACHE_TTL_MS = 30 * 60 * 1000;
 
 /**
- * Cards, sets and the account's entries already loaded in this tab. Card details are catalog data, the same for
- * every visitor; the entries are reused only while the account's totals (count, copies, last change) stay the same.
+ * Cards, printings, sets and the account's entries already loaded in this tab. Card and printing details are catalog
+ * data, the same for every visitor; the entries are reused only while the account's totals (count, copies, last
+ * change) stay the same.
  */
 const cardCache = new Map<number, { detail: CollectionCardDetail; at: number }>();
+/** null records a printing the catalog doesn't know, so it isn't asked for again. */
+const printingCache = new Map<string, { detail: CollectionPrintingDetail | null; at: number }>();
 /** null records a set the catalog doesn't know, so it isn't asked for again. */
 const setCache = new Map<string, { set: CardSet | null; at: number }>();
 let accountEntriesCache: { key: string; entries: CollectionEntry[]; at: number } | null = null;
@@ -25,35 +42,42 @@ let accountEntriesCache: { key: string; entries: CollectionEntry[]; at: number }
 const isFresh = (at: number) => Date.now() - at < VIEW_CACHE_TTL_MS;
 const totalsKey = (t: CollectionTotals) => `${t.uniqueCards}:${t.totalQuantity}:${t.updatedAt}`;
 
+/** Forgets the account's entries, so the next view reads them again: a printing choice changes them, not the totals. */
+export function forgetAccountEntries() {
+  accountEntriesCache = null;
+}
+
 function cachedAccountEntries(totals: CollectionTotals): CollectionEntry[] | null {
   const cached = accountEntriesCache;
   return cached && cached.key === totalsKey(totals) && isFresh(cached.at) ? cached.entries : null;
-}
-
-/** One card in the view: the card, what it does, how many copies and which sets they came from. */
-export interface CollectionViewItem {
-  card: CardSummary;
-  tags: string[];
-  quantity: number;
-  setCodes: string[];
 }
 
 export type CollectionViewState =
   | { status: "loading"; loaded: number; total: number }
   | { status: "none"; signedIn: boolean }
   | { status: "error"; message: string }
-  | { status: "ready"; where: "browser" | "account"; items: CollectionViewItem[]; sets: CardSet[] };
+  | { status: "ready"; where: "browser" | "account"; items: CollectionViewItem[]; sets: CardSet[]; art: CollectionArt | null };
 
 /** A browser collection's rows folded to one entry per card, like the account's `my_collection_entries`. */
 function browserEntries(collection: StoredCollection): CollectionEntry[] {
-  const byCard = new Map<number, { quantity: number; setCodes: Set<string> }>();
+  const choices = browserPrintingChoices();
+  const byCard = new Map<number, { quantity: number; setCodes: Set<string>; printings: Map<string, CollectionPrintingCopies> }>();
   for (const row of collection.rows) {
-    const entry = byCard.get(row.cardId) ?? { quantity: 0, setCodes: new Set<string>() };
+    const entry = byCard.get(row.cardId) ?? { quantity: 0, setCodes: new Set<string>(), printings: new Map() };
     entry.quantity += row.quantity;
     if (row.setCode) entry.setCodes.add(row.setCode);
+    const key = `${row.printingId ?? ""}:${row.finish}`;
+    const copies = entry.printings.get(key) ?? { printingId: row.printingId, finish: row.finish, quantity: 0 };
+    entry.printings.set(key, { ...copies, quantity: copies.quantity + row.quantity });
     byCard.set(row.cardId, entry);
   }
-  return [...byCard].map(([cardId, e]) => ({ cardId: cardId as CardId, quantity: e.quantity, setCodes: [...e.setCodes] }));
+  return [...byCard].map(([cardId, e]) => ({
+    cardId: cardId as CardId,
+    quantity: e.quantity,
+    setCodes: [...e.setCodes],
+    printings: [...e.printings.values()].toSorted((a, b) => b.quantity - a.quantity),
+    preferred: choices.get(cardId) ?? null,
+  }));
 }
 
 /** Runs `run` over `items` with at most `limit` in flight, keeping results in order. */
@@ -72,13 +96,23 @@ async function inBatches<T, R>(items: readonly T[], limit: number, run: (item: T
 
 type FilledView = { status: "ready"; items: CollectionViewItem[]; sets: CardSet[] };
 
-/** The view built from cached cards alone, or null when any card or set still has to load. */
+const printingIdsOf = (entries: CollectionEntry[]) => [
+  ...new Set(entries.flatMap((e) => (e.printings ?? []).flatMap((p) => (p.printingId === null ? [] : [p.printingId as string])))),
+];
+
+/** The view built from cached cards alone, or null when any card, printing or set still has to load. */
 function fromCache(entries: CollectionEntry[]): FilledView | null {
+  const printings = new Map<string, CollectionPrintingDetail>();
+  for (const id of printingIdsOf(entries)) {
+    const cached = printingCache.get(id);
+    if (!cached || !isFresh(cached.at)) return null;
+    if (cached.detail) printings.set(id, cached.detail);
+  }
   const items: CollectionViewItem[] = [];
   for (const e of entries) {
     const cached = cardCache.get(e.cardId);
     if (!cached || !isFresh(cached.at)) return null;
-    items.push({ card: cached.detail.card, tags: cached.detail.tags, quantity: e.quantity, setCodes: e.setCodes });
+    items.push(viewItem(cached.detail, e, printings));
   }
   const sets: CardSet[] = [];
   for (const code of new Set(entries.flatMap((e) => e.setCodes))) {
@@ -90,8 +124,8 @@ function fromCache(entries: CollectionEntry[]): FilledView | null {
 }
 
 /**
- * Card details for every entry, in chunks the route accepts, asking only for what this tab hasn't loaded yet.
- * `onProgress` hears how many have loaded so far.
+ * Card and printing details for every entry, in chunks the route accepts, asking only for what this tab hasn't
+ * loaded yet. `onProgress` hears how many cards have loaded so far.
  */
 async function fillEntries(
   entries: CollectionEntry[],
@@ -101,30 +135,39 @@ async function fillEntries(
     const cached = cardCache.get(id);
     return !cached || !isFresh(cached.at);
   });
+  const missingPrintings = printingIdsOf(entries).filter((id) => {
+    const cached = printingCache.get(id);
+    return !cached || !isFresh(cached.at);
+  });
   const missingSets = [...new Set(entries.flatMap((e) => e.setCodes))].filter((code) => {
     const cached = setCache.get(code);
     return !cached || !isFresh(cached.at);
   });
-  const chunks: CardId[][] = [];
-  for (let i = 0; i < missingCards.length; i += MAX_COLLECTION_CARD_IDS) {
-    chunks.push(missingCards.slice(i, i + MAX_COLLECTION_CARD_IDS));
-  }
-  // Only missing sets left: one request with no cards fetches them.
-  if (chunks.length === 0 && missingSets.length > 0) chunks.push([]);
+  // Each request carries a chunk of cards and a chunk of printings; set names ride along with the first.
+  const chunkCount = Math.max(
+    Math.ceil(missingCards.length / MAX_COLLECTION_CARD_IDS),
+    Math.ceil(missingPrintings.length / MAX_COLLECTION_PRINTING_IDS),
+    missingSets.length > 0 ? 1 : 0,
+  );
+  const chunks = Array.from({ length: chunkCount }, (_, i) => ({
+    cardIds: missingCards.slice(i * MAX_COLLECTION_CARD_IDS, (i + 1) * MAX_COLLECTION_CARD_IDS),
+    printingIds: missingPrintings.slice(i * MAX_COLLECTION_PRINTING_IDS, (i + 1) * MAX_COLLECTION_PRINTING_IDS) as PrintingId[],
+    setCodes: i === 0 ? missingSets : [],
+  }));
   let loaded = entries.length - missingCards.length;
   onProgress(loaded, entries.length);
 
-  // Set names ride along with the first chunk only: there are a few hundred sets at most.
-  const results = await inBatches(chunks, CONCURRENT_CHUNKS, async (cardIds) => {
-    const setCodes = cardIds === chunks[0] ? missingSets : [];
-    const result = await getApis().catalog.collectionCards({ cardIds, setCodes });
+  const results = await inBatches(chunks, CONCURRENT_CHUNKS, async (chunk) => {
+    const result = await getApis().catalog.collectionCards(chunk);
     if (result.ok) {
       const at = Date.now();
       for (const detail of result.data.cards) cardCache.set(detail.card.id, { detail, at });
-      const known = new Map(result.data.sets.map((s) => [s.code, s]));
-      for (const code of setCodes) setCache.set(code, { set: known.get(code) ?? null, at });
+      const knownSets = new Map(result.data.sets.map((s) => [s.code, s]));
+      for (const code of chunk.setCodes) setCache.set(code, { set: knownSets.get(code) ?? null, at });
+      const knownPrintings = new Map(result.data.printings.map((p) => [p.id as string, p]));
+      for (const id of chunk.printingIds) printingCache.set(id, { detail: knownPrintings.get(id) ?? null, at });
     }
-    loaded += cardIds.length;
+    loaded += chunk.cardIds.length;
     onProgress(loaded, entries.length);
     return result;
   });
@@ -140,19 +183,41 @@ async function fillEntries(
 
 /**
  * The visitor's collection with every card filled in, wherever it lives. The entries come from the browser or the
- * account; the cards, their tags and the set names come from the catalog, in chunks the route accepts.
+ * account; the cards, their tags and rules text, the printings and the set names come from the catalog, in chunks the
+ * route accepts. `art` is the header art the player chose, or null for the default.
  */
 export function useCollectionView(): CollectionViewState {
   const { source } = useCollectionSource();
   const [state, setState] = useState<CollectionViewState>({ status: "loading", loaded: 0, total: 0 });
+  const [art, setArt] = useState<CollectionArt | null>(null);
+
+  // The header art lives apart from the entries: the account's on the server, a browser collection's in the browser.
+  useEffect(() => {
+    if (source.kind === "browser") {
+      // localStorage is readable only after hydration, so it is read here rather than during render.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setArt(browserCollectionArt());
+      return;
+    }
+    if (source.kind !== "account") return;
+    let active = true;
+    void getApis()
+      .actions.getMyCollectionArt()
+      .then((result) => {
+        // The default art shows when the choice can't be read; nothing else depends on it.
+        if (active && result.ok) setArt(result.data);
+      });
+    return () => {
+      active = false;
+    };
+  }, [source.kind]);
 
   // A collection this tab has already loaded, unchanged since, shows at once without asking the server again.
-  const cached = useMemo((): CollectionViewState | null => {
+  const cached = useMemo((): FilledView | null => {
     if (source.kind !== "browser" && source.kind !== "account") return null;
     const entries = source.kind === "browser" ? browserEntries(source.collection) : cachedAccountEntries(source.totals);
     if (!entries || entries.length === 0) return null;
-    const filled = fromCache(entries);
-    return filled && { ...filled, where: source.kind };
+    return fromCache(entries);
   }, [source]);
 
   useEffect(() => {
@@ -173,7 +238,7 @@ export function useCollectionView(): CollectionViewState {
       const filled = await fillEntries(entries, (loaded, total) => {
         if (active) setState({ status: "loading", loaded, total });
       });
-      return filled.status === "ready" ? { ...filled, where: from.kind } : filled;
+      return filled.status === "ready" ? { ...filled, where: from.kind, art: null } : filled;
     }
 
     void load()
@@ -191,13 +256,14 @@ export function useCollectionView(): CollectionViewState {
 
   // Nothing to load: derived here rather than set from the effect.
   if (source.kind === "none") return { status: "none", signedIn: source.signedIn };
-  return cached ?? state;
+  if (cached && (source.kind === "browser" || source.kind === "account")) return { ...cached, where: source.kind, art };
+  return state.status === "ready" ? { ...state, art } : state;
 }
 
 export type SharedCollectionViewState =
   | { status: "loading"; loaded: number; total: number }
   | { status: "error"; message: string }
-  | { status: "ready"; displayName: string | null; items: CollectionViewItem[]; sets: CardSet[] };
+  | { status: "ready"; displayName: string | null; items: CollectionViewItem[]; sets: CardSet[]; art: CollectionArt | null };
 
 /** Someone's shared collection, by the code in its link, with every card filled in. */
 export function useSharedCollectionView(code: string): SharedCollectionViewState {
@@ -212,7 +278,7 @@ export function useSharedCollectionView(code: string): SharedCollectionViewState
       const filled = await fillEntries(result.data.entries, (loaded, total) => {
         if (active) setState({ status: "loading", loaded, total });
       });
-      return filled.status === "ready" ? { ...filled, displayName: result.data.displayName } : filled;
+      return filled.status === "ready" ? { ...filled, displayName: result.data.displayName, art: result.data.art ?? null } : filled;
     }
 
     void load()

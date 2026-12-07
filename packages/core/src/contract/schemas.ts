@@ -354,6 +354,11 @@ export const cardRulesInputSchema = z.object(
 
 export const MAX_COLLECTION_CARD_IDS = 1000;
 export const MAX_COLLECTION_SET_CODES = 1000;
+/** Printings per call, like the cards: a collection's printings come in chunks alongside them (v45). */
+export const MAX_COLLECTION_PRINTING_IDS = 1000;
+
+const printingId = (message: string) => z.guid(message).transform((id) => id as PrintingId);
+const finish = z.enum(['nonfoil', 'foil', 'etched'], { error: 'That finish is not valid.' });
 /** Scryfall set codes are 3–6 letters and digits; a little room either way. */
 const MAX_SET_CODE_CHARS = 8;
 
@@ -361,6 +366,10 @@ export const collectionCardsInputSchema = z.object(
   {
     cardIds: z.array(cardId('That card is not valid.')).max(MAX_COLLECTION_CARD_IDS, 'Too many cards in one request.'),
     setCodes: z.array(z.string().trim().min(1).max(MAX_SET_CODE_CHARS)).max(MAX_COLLECTION_SET_CODES, 'Too many sets in one request.'),
+    printingIds: z
+      .array(printingId('That printing is not valid.'))
+      .max(MAX_COLLECTION_PRINTING_IDS, 'Too many printings in one request.')
+      .optional(),
   },
   request,
 );
@@ -390,13 +399,16 @@ export const searchCardsInputSchema = z
       offset: z.int().min(0).max(MAX_SEARCH_OFFSET).optional(),
       sort: z.enum(['name_asc', 'name_desc'], { error: 'Invalid sort.' }).optional(),
       ownedOnly: ownershipSchema.optional(),
+      partnerFor: cardId("That commander isn't valid.").optional(),
     },
     request,
   )
   // A name of 2+ letters, or a filter to browse by: an empty search with nothing to narrow it would be the whole catalog.
+  // A partner search is narrow by itself (a few dozen cards at most).
   .refine(
     (v) =>
       v.q.length >= 2 ||
+      v.partnerFor !== undefined ||
       (v.cardTypes?.length ?? 0) > 0 ||
       (v.manaValues?.length ?? 0) > 0 ||
       (v.q.length === 0 && v.colorIdentity !== undefined),
@@ -531,6 +543,23 @@ export const setCollectionSharingInputSchema = z.object(
 /** Collection codes are generated like deck codes, so anything else is a bad request rather than a missing collection. */
 export const sharedCollectionInputSchema = z.object(
   { code: z.string({ error: 'That link is not valid.' }).regex(/^[A-Za-z0-9]{8,32}$/, 'That link is not valid.') },
+  request,
+);
+
+/** The printing a player shows for a card in their collection (v45); a null choice goes back to the default. */
+export const setCollectionPrintingChoiceInputSchema = z.object(
+  {
+    cardId: cardId('Pick a card.'),
+    choice: z.object({ printingId: printingId('That printing is not valid.'), finish }, request).nullable(),
+  },
+  request,
+);
+
+/** The collection's header art (v45); null goes back to the default. */
+export const setCollectionArtInputSchema = z.object(
+  {
+    art: z.object({ cardId: cardId('Pick a card.'), printingId: printingId('That printing is not valid.').nullable() }, request).nullable(),
+  },
   request,
 );
 

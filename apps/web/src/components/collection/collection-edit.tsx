@@ -8,6 +8,7 @@ import { DealtCard } from "@/components/cards/dealt-card";
 import { ZoomableCard } from "@/components/cards/card-zoom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { cn } from "cn";
 import { getApis } from "@/lib/api/client";
 import { displayName } from "@/lib/cards";
 import type { CollectionEditor } from "./use-collection-editor";
@@ -20,14 +21,29 @@ const MIN_NAME_CHARS = 2;
 /** Results shown for a name. */
 const RESULT_LIMIT = 12;
 
+/** 44 px on phones (the touch minimum), 32 px from sm up where a pointer is precise; espresso, so it reads as pressable. */
 const STEP_BUTTON =
-  "flex size-8 items-center justify-center rounded-md text-primary transition-colors hover:bg-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary";
+  "flex size-11 items-center justify-center rounded-md text-primary transition-colors hover:bg-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:size-8";
 
-/** Copies of a card, with − and + either side and a way to take the card out entirely. */
+/** Copies of a card, with − and + either side and a way to take the card out entirely. At 0 it offers Add back. */
 function CopyStepper({ card, quantity, editor }: { card: CardSummary; quantity: number; editor: CollectionEditor }) {
   const name = displayName(card);
+  if (quantity === 0) {
+    return (
+      <Button
+        type="button"
+        size="lg"
+        variant="outline"
+        className="h-11 sm:h-8"
+        aria-label={`Add ${name} back`}
+        onClick={() => editor.setQuantity(card, 1)}
+      >
+        <Plus aria-hidden className="size-4" /> Add back
+      </Button>
+    );
+  }
   return (
-    <div className="flex items-center gap-0.5">
+    <div className="flex items-center sm:gap-0.5">
       <button type="button" aria-label={`One fewer ${name}`} className={STEP_BUTTON} onClick={() => editor.setQuantity(card, quantity - 1)}>
         <Minus aria-hidden className="size-4" />
       </button>
@@ -37,7 +53,13 @@ function CopyStepper({ card, quantity, editor }: { card: CardSummary; quantity: 
       <button type="button" aria-label={`One more ${name}`} className={STEP_BUTTON} onClick={() => editor.setQuantity(card, quantity + 1)}>
         <Plus aria-hidden className="size-4" />
       </button>
-      <button type="button" aria-label={`Remove ${name}`} className={`${STEP_BUTTON} hover:text-cut`} onClick={() => editor.setQuantity(card, 0)}>
+      {/* Remove is red (destructive), at rest as well as on hover. */}
+      <button
+        type="button"
+        aria-label={`Remove ${name}`}
+        className={cn(STEP_BUTTON, "text-destructive hover:bg-destructive/10")}
+        onClick={() => editor.setQuantity(card, 0)}
+      >
         <Trash2 aria-hidden className="size-4" />
       </button>
     </div>
@@ -46,15 +68,20 @@ function CopyStepper({ card, quantity, editor }: { card: CardSummary; quantity: 
 
 /** The collection's cards while editing: each with its copies and the controls to change them. */
 export function EditableCards({ label, items, editor }: { label: string; items: CollectionViewItem[]; editor: CollectionEditor }) {
+  // Two across on phones: a card's −, count, + and remove are four 44 px targets, wider than a third of the screen.
   return (
-    <ul aria-label={label} className="grid grid-cols-3 gap-x-2 gap-y-4 sm:grid-cols-4 lg:grid-cols-6">
+    <ul aria-label={label} className="grid grid-cols-2 gap-x-2 gap-y-4 sm:grid-cols-4 lg:grid-cols-6">
       {items.map((item) => (
-        <li key={item.card.id} className="flex min-w-0 flex-col gap-1">
+        // A card taken out stays here, faded, until editing is done, so the grid never shifts under the finger.
+        <li key={item.catalogCard.id} className={cn("flex min-w-0 flex-col gap-1", item.quantity === 0 && "opacity-50")}>
           <ZoomableCard card={item.card}>
             <DealtCard card={item.card} variant="normal" alt="" sizes="(min-width: 1024px) 160px, 30vw" />
           </ZoomableCard>
-          <span className="line-clamp-2 text-sm leading-tight font-semibold">{displayName(item.card)}</span>
-          <CopyStepper card={item.card} quantity={item.quantity} editor={editor} />
+          <span className="line-clamp-2 text-sm leading-tight font-semibold">
+            {item.quantity === 0 && <span className="sr-only">Removed: </span>}
+            {displayName(item.card)}
+          </span>
+          <CopyStepper card={item.catalogCard} quantity={item.quantity} editor={editor} />
         </li>
       ))}
     </ul>
@@ -123,7 +150,14 @@ export function AddToCollection({ editor }: { editor: CollectionEditor }) {
                 </ZoomableCard>
                 <span className="line-clamp-2 text-sm leading-tight font-semibold">{displayName(card)}</span>
                 {owned === 0 ? (
-                  <Button type="button" size="sm" className="h-8" aria-label={`Add ${card.name}`} onClick={() => editor.add(card)}>
+                  <Button
+                    type="button"
+                    size="lg"
+                    variant="outline"
+                    className="h-11 sm:h-8"
+                    aria-label={`Add ${card.name}`}
+                    onClick={() => editor.add(card)}
+                  >
                     <Plus aria-hidden className="size-4" /> Add
                   </Button>
                 ) : (

@@ -6,6 +6,7 @@ import type { ClientErrorReport } from './client-errors';
 /** How a deck tool journey started (v42): a pasted or linked decklist, or a commander's build. */
 export type JourneyStartKind = 'paste' | 'build';
 import type {
+  CollectionArt,
   CollectionCardsResult,
   DeckCoverageResult,
   CollectionEntry,
@@ -14,6 +15,7 @@ import type {
   CollectionTotals,
   ResolveCollectionResult,
   ResolvedCollectionRow,
+  PrintingChoice,
   SharedCollection,
   SourceApp,
 } from './collection';
@@ -29,7 +31,7 @@ import type {
   DeckBudget,
 } from './decks';
 import type { Result } from './errors';
-import type { Bracket, CardId, CommanderKeyId, DeckId, IsoDateTime, TagId } from './ids';
+import type { Bracket, CardId, CommanderKeyId, DeckId, IsoDateTime, PrintingId, TagId } from './ids';
 import type {
   AddResult,
   BuildFill,
@@ -98,10 +100,11 @@ export interface CatalogApi {
   /** Rules text and printed stats per card, for the cards on screen. Cards the catalog no longer has are left out. */
   cardRules(input: { cardIds: CardId[] }): Promise<Result<CardRules[]>>;
   /**
-   * Cards with their functional tag labels, plus the named sets, for the collection view. ≤ 1,000 cards and 1,000 set
-   * codes per call; a larger collection asks in chunks. Cards the catalog no longer has are left out.
+   * Cards with their own functional tag labels and rules text, plus the named sets and printings, for the collection
+   * view. ≤ 1,000 cards, 1,000 set codes and 1,000 printings per call; a larger collection asks in chunks. Cards and
+   * printings the catalog no longer has are left out.
    */
-  collectionCards(input: { cardIds: CardId[]; setCodes: string[] }): Promise<Result<CollectionCardsResult>>;
+  collectionCards(input: { cardIds: CardId[]; setCodes: string[]; printingIds?: PrintingId[] }): Promise<Result<CollectionCardsResult>>;
 }
 
 /** Mutations and user-triggered operations. Transport: Server Actions. */
@@ -145,6 +148,15 @@ export interface ActionsApi {
   setCollectionSharing(input: { shared: boolean }): Promise<Result<CollectionSharing>>;
   /** Public. A shared collection by its code; NOT_FOUND when the code is unknown or its collection isn't shared. */
   getSharedCollection(input: { code: string }): Promise<Result<SharedCollection>>;
+  /**
+   * Authenticated (v45). Shows this printing and finish of a card on the signed-in user's collection page; null goes
+   * back to the default (the most valuable printing owned). The printing must be one they own in that finish.
+   */
+  setCollectionPrintingChoice(input: { cardId: CardId; choice: PrintingChoice | null }): Promise<Result<null>>;
+  /** Authenticated (v45). The signed-in user's collection header art, or null for the default. */
+  getMyCollectionArt(): Promise<Result<CollectionArt | null>>;
+  /** Authenticated (v45). Picks the header art: a card they own, optionally a printing of it; null for the default. */
+  setCollectionArt(input: { art: CollectionArt | null }): Promise<Result<CollectionArt | null>>;
 
   /** Returns the deck's code as well as its id, so a deck just saved can be linked to and gone on editing. */
   saveDeck(input: {

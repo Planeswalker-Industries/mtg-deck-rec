@@ -11,6 +11,15 @@ A ticket is a `### Tnnn: Title` heading, one line `Area · note`, then what is l
 
 ## Now
 
+### T126: Partners, Backgrounds and companions
+
+Deck tool · Owner, 2026-12-06: the build start's partner field and headerless partner pastes are done (contract v44); these gaps remain
+
+- [ ] **Lone Background:** a Background picked or pasted alone counts as a legal commander (`canBeCommander`); flag it until a Choose a Background commander joins it
+- [ ] **Deckbuilder:** the Partner button shows on every legendary card while the deck has one commander; offer it only on cards that pair with the current commander
+- [ ] **Deck lookup:** looking up decks for a commander with no play data works for one commander only (`use-commander-lookup.ts`); support pairs
+- [ ] **Companions:** a pasted `Companion` section is kept apart from the 100, then dropped: validation, recommendations and saving ignore it, its deckbuilding condition is never checked, and Build and the Deckbuilder can't add one. Any commander can take a companion, so it is a deck slot, not a second commander
+
 ### T121: How we measure a better recommendation
 
 Recommendations · Owner, 2026-12-05, after T119; comes before the next ranking sprint
@@ -72,6 +81,18 @@ Ops · Owner only: dashboards, superuser and the owner's own files · Absorbs T0
 - [ ] `EMAIL_FROM` and `MAILPIT_URL=http://127.0.0.1:56324` in `apps/web/.env.local`, so the reply test in `e2e/feedback.spec.ts` runs instead of skipping
 
 ## Next
+
+### T125: EASE item-item model in the ranker
+
+Recommendations · Proof of concept 2026-12-07 (unmerged branch `ease-poc`; report `ranker-2026-12-07T03-16-47-378Z.md` under `$MTG_DATA_DIR/reports`); after T121 sets the bar
+
+The 2026-12-02 ranking research ruled EASE (Steck 2019) out as global and needing tooling we lack. Fitted per commander instead (its training decks, its 1,000 most-played cards, ridge 0.25 × its deck count, near copies of a graded deck taken back out by a rank-1 downdate), it is a 60-line TypeScript inverse, about 0.4 s per commander. On `eval:ranker`'s development half (2,957 graded decks, 1,023 fit decks) it is the strongest single signal measured so far: alone 32.4% recall@20 against neighbour vote's 29.8% and app v2's 29.7%; added to the full learned model 34.7% against 32.7% (deep recall 31.9% against 29.9%, Sol Ring rate 13.6% against 14.3%). With EASE in, neighbour vote adds nothing. This is still the re-find measure on about 90 visible cards, so it speaks for complete-deck improvements (adds), not for collection builds.
+
+- [ ] Full-size run (2,000 fit decks, 10,000 graded), with a paired interval against `learned: + bracket`; sweep the ridge and the card cap; commanders under 20 decks get no model today, so try a colour-identity model for them
+- [ ] Complete-deck cuts: score each deck card from the rest of the deck (leave-one-out) through `eval:holdout`'s planted-cut test, against today's cuts
+- [ ] Collection builds: refit the exported learned row with an EASE column and run it through the T122 rebuild test (recovery, distinctive recovery, pairing-only, staple intrusion). EASE scores nothing on the first pick and then follows the build's own picks, so it can drift the way pair affinity does
+- [ ] Serving: 2,172 commanders × about 620² weights is too much to store whole. Measure what pruning the weights (top weights per card, or positive weights above a floor) costs in recall, and the storage left against the pair tables; precompute writes only changed rows
+- [ ] Schema and contract changes go to the owner first; the new score ships at weight 0 until `eval:holdout`'s gate passes
 
 ### T116: TopDeck evaluation and the switch
 

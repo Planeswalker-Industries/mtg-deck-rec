@@ -3,7 +3,15 @@ import { test as base, expect, type Locator, type Page } from "@playwright/test"
 export * from "@playwright/test";
 
 /** The cards every test deck runs beside its commander: one is off-colour (Lightning Bolt), so it breaks a rule. */
-export const SPELLS = ["1 Sol Ring", "1 Arcane Signet", "1 Cultivate", "1 Counterspell", "1 Swords to Plowshares", "1 Lightning Bolt", "1 Command Tower"];
+export const SPELLS = [
+  "1 Sol Ring",
+  "1 Arcane Signet",
+  "1 Cultivate",
+  "1 Counterspell",
+  "1 Swords to Plowshares",
+  "1 Lightning Bolt",
+  "1 Command Tower",
+];
 /** Forests that bring the deck (a commander and the seven cards above) to exactly 100, and to five over it. */
 export const FORESTS_TO_100 = 92;
 export const FORESTS_OVER_100 = 97;
@@ -162,3 +170,30 @@ export const test = base.extend({
     await provide(page);
   },
 });
+
+/** The collection's filters: on a phone they open from the floating search button; from sm up they are on the page. */
+export async function openCollectionFilters(page: Page) {
+  const button = page.getByRole("button", { name: /^Filter (your|this) collection/ });
+  if (await button.isVisible().catch(() => false)) await button.click();
+}
+
+/** Folds a phone's filter overlay back into its button, so it covers nothing; nothing to do from sm up. */
+export async function closeCollectionFilters(page: Page) {
+  const close = page.getByRole("button", { name: "Close search" });
+  if (await close.isVisible().catch(() => false)) await close.click();
+}
+
+/** Clears the visitor's collection from /collection: the settings wheel, then the confirmation. */
+export async function clearCollectionFromPage(page: Page) {
+  await page.goto("/collection");
+  await page.getByRole("button", { name: "Collection settings" }).click({ timeout: 30_000 });
+  await page.getByRole("menuitem", { name: /Clear collection/ }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Clear collection" }).click();
+  await expect(page.getByRole("heading", { name: "No collection yet" })).toBeVisible({ timeout: 30_000 });
+}
+
+/** Ends editing on /collection, which writes every waiting change, and waits for the toast to say they are saved. */
+export async function finishCollectionEdits(page: Page) {
+  await page.getByRole("button", { name: "Done editing" }).first().click();
+  await expect(page.getByRole("status").getByText("Saved", { exact: true })).toBeVisible({ timeout: 15_000 });
+}

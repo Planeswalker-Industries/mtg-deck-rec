@@ -82,15 +82,38 @@ export function matchesManaValue(manaValue: number, picked: ReadonlySet<number>,
   return picked.has(Math.min(top, Math.max(0, Math.floor(manaValue))));
 }
 
+/** What the search box reads of a card. */
+export interface SearchableCard {
+  name: string;
+  typeLine: string;
+  keywords?: readonly string[];
+  /** The card's own functional tag labels. */
+  tags?: readonly string[];
+  oracleText?: string;
+}
+
+/** Apostrophes join a word ("Cultivator's" reads as one); every other run of non-letters, digits aside, splits words. */
+const APOSTROPHES = /['’]/g;
+const WORD = /[\p{L}\p{N}]+/gu;
+
+const words = (text: string): string[] => text.toLowerCase().replace(APOSTROPHES, '').match(WORD) ?? [];
+
 /**
- * Whether a card matches the search box: every word must appear in the card's name or in one of its tags, so
- * "draw instant" finds instants that draw. Case-insensitive; an empty query matches everything.
+ * A card's searchable words in one string, each after a space, built once per card: a search then only asks whether
+ * " " + word occurs in it, which is a word-start match ("elf" finds "Elf Warrior", not "mill-self").
  */
-export function matchesSearch(name: string, tags: readonly string[], query: string): boolean {
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  if (words.length === 0) return true;
-  const haystacks = [name.toLowerCase(), ...tags.map((t) => t.toLowerCase())];
-  return words.every((word) => haystacks.some((h) => h.includes(word)));
+export function cardSearchText(card: SearchableCard): string {
+  const parts = [card.name, card.typeLine, ...(card.keywords ?? []), ...(card.tags ?? []), card.oracleText ?? ''];
+  return ` ${parts.flatMap(words).join(' ')}`;
+}
+
+/**
+ * Whether a card matches the search box: every word must start a word somewhere in the card (name, type line,
+ * keywords, its own tags or its rules text), so "draw instant" finds instants that draw and "vehicle" finds Vehicles.
+ * Case-insensitive; an empty query matches everything. `text` comes from cardSearchText.
+ */
+export function matchesSearchText(text: string, query: string): boolean {
+  return words(query).every((word) => text.includes(` ${word}`));
 }
 
 /** Scryfall set types that count as major releases; everything else (promos, Secret Lair, tokens) is "Other". */
@@ -119,3 +142,4 @@ export * from './edit';
 export * from './shortfall';
 export * from './availability';
 export * from './coverage';
+export * from './printings';

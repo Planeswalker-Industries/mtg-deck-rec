@@ -21,7 +21,7 @@ export async function POST(request: Request): Promise<Response> {
   if (!input.ok) return errorResponse(input.error);
 
   try {
-    const data = await loadCollectionCards(db, input.data.cardIds, input.data.setCodes);
+    const data = await loadCollectionCards(db, input.data.cardIds, input.data.setCodes, input.data.printingIds);
     return Response.json({ ok: true, data } satisfies Result<CollectionCardsResult>, {
       headers: { "Cache-Control": "public, s-maxage=3600, stale-while-revalidate=86400" },
     });

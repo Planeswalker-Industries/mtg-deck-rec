@@ -630,6 +630,81 @@ export type Database = {
           },
         ]
       }
+      collection_printing_choices: {
+        Row: {
+          card_id: number
+          finish: string
+          printing_id: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          card_id: number
+          finish: string
+          printing_id: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          card_id?: number
+          finish?: string
+          printing_id?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "collection_printing_choices_card_id_fkey"
+            columns: ["card_id"]
+            isOneToOne: false
+            referencedRelation: "cards"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "collection_printing_choices_printing_id_fkey"
+            columns: ["printing_id"]
+            isOneToOne: false
+            referencedRelation: "printings"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      collection_settings: {
+        Row: {
+          art_card_id: number | null
+          art_printing_id: string | null
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          art_card_id?: number | null
+          art_printing_id?: string | null
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          art_card_id?: number | null
+          art_printing_id?: string | null
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "collection_settings_art_card_id_fkey"
+            columns: ["art_card_id"]
+            isOneToOne: false
+            referencedRelation: "cards"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "collection_settings_art_printing_id_fkey"
+            columns: ["art_printing_id"]
+            isOneToOne: false
+            referencedRelation: "printings"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       collection_shares: {
         Row: {
           code: string
@@ -1586,6 +1661,7 @@ export type Database = {
       }
       printings: {
         Row: {
+          artist: string | null
           card_id: number
           collector_number: string
           content_hash: string
@@ -1604,6 +1680,7 @@ export type Database = {
           usd_foil: number | null
         }
         Insert: {
+          artist?: string | null
           card_id: number
           collector_number: string
           content_hash: string
@@ -1622,6 +1699,7 @@ export type Database = {
           usd_foil?: number | null
         }
         Update: {
+          artist?: string | null
           card_id?: number
           collector_number?: string
           content_hash?: string
@@ -2758,6 +2836,7 @@ export type Database = {
         Args: { p_max: number; p_name: string }
         Returns: string
       }
+      collection_entries_of: { Args: { p_user_id: string }; Returns: Json }
       collection_share_status: { Args: { p_code: string }; Returns: string }
       commander_collector_online: { Args: never; Returns: boolean }
       commander_request_config: { Args: never; Returns: Json }
@@ -2911,6 +2990,7 @@ export type Database = {
         Returns: undefined
       }
       my_card_availability: { Args: { p_deck_id?: string }; Returns: Json }
+      my_collection_art: { Args: never; Returns: Json }
       my_collection_entries: { Args: never; Returns: Json }
       my_collection_sharing: { Args: never; Returns: Json }
       my_collection_totals: { Args: never; Returns: Json }
@@ -3224,6 +3304,10 @@ export type Database = {
         Args: { p_card_id: number; p_quantity: number }
         Returns: number
       }
+      set_collection_printing_choice: {
+        Args: { p_card_id: number; p_finish: string; p_printing_id: string }
+        Returns: undefined
+      }
       set_collection_sharing: { Args: { p_shared: boolean }; Returns: Json }
       set_deck_built: {
         Args: { p_deck_id: string; p_is_built: boolean }
@@ -3231,6 +3315,10 @@ export type Database = {
       }
       set_deck_visibility: {
         Args: { p_deck_id: string; p_is_public: boolean }
+        Returns: undefined
+      }
+      set_my_collection_art: {
+        Args: { p_card_id: number; p_printing_id: string }
         Returns: undefined
       }
       shared_collection: { Args: { p_code: string }; Returns: Json }

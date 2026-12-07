@@ -5,7 +5,12 @@ import { mailpit, signIn } from "./mailpit";
 /** Real local catalog and account actions can take half a minute to finish. */
 const SYNC_WAIT_MS = 30_000;
 
-test("a shared collection is read-only to others, sends its owner home and 404s once unshared", async ({ page, request, browser, context }) => {
+test("a shared collection is read-only to others, sends its owner home and 404s once unshared", async ({
+  page,
+  request,
+  browser,
+  context,
+}) => {
   test.skip(!mailpit, "needs the local mail catcher (E2E_MAILPIT_URL)");
   test.setTimeout(120_000);
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
@@ -13,14 +18,21 @@ test("a shared collection is read-only to others, sends its owner home and 404s 
   await signIn(page, request, `e2e-share-collection-${Date.now()}@example.com`, "/collection/import");
   await page.getByLabel("Collection import").fill("3 Sol Ring");
   await page.getByRole("button", { name: /Import collection|Replace collection/ }).click();
-  await expect(page.getByRole("region", { name: "Saved collection" }).getByText(/Saved to your account/)).toBeVisible({ timeout: SYNC_WAIT_MS });
+  await expect(page.getByRole("region", { name: "Saved collection" }).getByText(/Saved to your account/)).toBeVisible({
+    timeout: SYNC_WAIT_MS,
+  });
 
+  // Public and the share link live in the collection's settings menu, which stays open while Public is toggled.
   await page.goto("/collection");
-  const share = page.getByRole("switch", { name: "Public" });
-  await expect(share).toBeEnabled({ timeout: SYNC_WAIT_MS });
+  const settings = page.getByRole("button", { name: "Collection settings" });
+  const share = page.getByRole("menuitemcheckbox", { name: /^Public link/ });
+  const copyLink = page.getByRole("menuitem", { name: "Copy share link" });
+  await settings.click({ timeout: SYNC_WAIT_MS });
+  await expect(share).not.toHaveAttribute("data-disabled", { timeout: SYNC_WAIT_MS });
   await share.click();
-  await page.getByRole("button", { name: "Copy link" }).click();
-  await expect(page.getByRole("button", { name: "Copied" })).toBeVisible();
+  await expect(share).toBeChecked();
+  await copyLink.click();
+  await expect(page.getByRole("status").getByText("Link copied")).toBeVisible();
   const link = await page.evaluate(() => navigator.clipboard.readText());
   expect(link).toMatch(/\/collection\/[A-Za-z0-9]{8,32}$/);
   const path = new URL(link).pathname;
@@ -34,11 +46,11 @@ test("a shared collection is read-only to others, sends its owner home and 404s 
   const visitor = await stranger.newPage();
   await visitor.goto(path);
   await expect(visitor.getByRole("heading", { name: "Shared collection", level: 1 })).toBeVisible({ timeout: SYNC_WAIT_MS });
-  await expect(visitor.getByText("1 different cards, 3 copies.")).toBeVisible({ timeout: SYNC_WAIT_MS });
+  await expect(visitor.getByRole("button", { name: "1 unique cards of a total 3" })).toBeVisible({ timeout: SYNC_WAIT_MS });
   await expect(visitor.getByRole("button", { name: "Edit collection" })).toHaveCount(0);
-  await expect(visitor.getByRole("link", { name: "Import" })).toHaveCount(0);
+  await expect(visitor.getByRole("button", { name: "Collection settings" })).toHaveCount(0);
   await expect(visitor.getByRole("link", { name: "Use in the deck tool" })).toHaveCount(0);
-  await expect(visitor.getByRole("switch", { name: "Public" })).toHaveCount(0);
+  await expect(visitor.getByRole("menuitemcheckbox", { name: /^Public link/ })).toHaveCount(0);
 
   // A link preview names the copy count. Only known crawlers get dynamic metadata in the head.
   const crawler = await browser.newContext({ userAgent: CRAWLER_UA });
@@ -49,17 +61,18 @@ test("a shared collection is read-only to others, sends its owner home and 404s 
 
   // Off, the link is a real 404; on again, the same link works.
   await page.goto("/collection");
+  await settings.click({ timeout: SYNC_WAIT_MS });
   await expect(share).toBeChecked({ timeout: SYNC_WAIT_MS });
   await share.click();
   await expect(share).not.toBeChecked();
-  // The switch moves at once and is disabled until the change is saved.
-  await expect(share).toBeEnabled();
-  await expect(page.getByRole("button", { name: "Copy link" })).toHaveCount(0);
+  // The check moves at once and is disabled until the change is saved.
+  await expect(share).not.toHaveAttribute("data-disabled");
+  await expect(copyLink).toHaveCount(0);
   expect((await stranger.request.get(path)).status()).toBe(404);
 
   await share.click();
-  await expect(share).toBeEnabled();
-  await expect(page.getByRole("button", { name: "Copy link" })).toBeVisible();
+  await expect(share).not.toHaveAttribute("data-disabled");
+  await expect(copyLink).toBeVisible();
   expect((await stranger.request.get(path)).status()).toBe(200);
   await stranger.close();
 });
