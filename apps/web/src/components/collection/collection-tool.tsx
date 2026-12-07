@@ -27,7 +27,7 @@ import { withCollectionWrite } from "@/lib/collection-lock";
 import { safeNextPath } from "@/lib/safe-path";
 import { COLLECTION_VISTA } from "@/lib/landing-art";
 import { PageHero } from "@/components/ui/page-hero";
-import { COLLECTION_MAX_IMPORT_ROWS, MAX_COLLECTION_PASTE_CHARS, TEXT_LINK } from "@/lib/constants";
+import { COLLECTION_MAX_IMPORT_ROWS, MAX_COLLECTION_PASTE_CHARS, SEAL_BUTTON, SEAL_OUTLINE_BUTTON, TEXT_LINK } from "@/lib/constants";
 import { ErrorText } from "@/components/ui/error-text";
 import { TextLimitCount, useTextLimit } from "@/components/ui/text-limit";
 import { clearCollection, collectionTotals, MAX_UNMATCHED_KEPT, saveCollection, type UnmatchedLine } from "@/lib/collection-store";
@@ -304,22 +304,6 @@ export function CollectionTool() {
     }
   }
 
-  async function clear() {
-    importRun.current++;
-    setProgress(null);
-    setProblem(null);
-    setAccountUnmatched(null);
-    setSuccess(null);
-    if (source.kind === "account") {
-      const result = await withCollectionWrite(() => getApis().actions.deleteCollection());
-      if (!result.ok) return setProblem({ title: "Couldn't clear the collection", message: result.error.message });
-      setSource({ kind: "none", signedIn: true });
-      return;
-    }
-    await clearCollection();
-    setSource({ kind: "none", signedIn });
-  }
-
   const importing = progress !== null;
   const textHidden = fileName !== null && !fileTextShown;
   // A large export is tens of thousands of lines, and the form re-renders on every progress tick.
@@ -362,7 +346,6 @@ export function CollectionTool() {
                     : "Moving it to your account…"
               }
               unmatched={{ lines: source.collection.unmatched, count: source.collection.unmatchedCount }}
-              onClear={() => void clear()}
               success={success}
               next={next}
             />
@@ -372,7 +355,6 @@ export function CollectionTool() {
               totals={source.totals}
               note={`Saved to your account. Updated ${day(Date.parse(source.totals.updatedAt))}.${source.pending ? ` ${pendingNote(source.pending)}` : ""}`}
               unmatched={accountUnmatched}
-              onClear={() => void clear()}
               success={success}
               next={next}
             />
@@ -406,7 +388,7 @@ export function CollectionTool() {
           />
         ) : (
           <FileDrop
-            note=".csv or .txt from ManaBox, Moxfield, Archidekt or TCGplayer. It stays in your browser."
+            note=".csv or .txt from ManaBox, Moxfield, Archidekt or TCGplayer."
             disabled={importing}
             onFile={(contents, name) => {
               setProblem(null);
@@ -535,14 +517,12 @@ function CollectionSummary({
   totals,
   note,
   unmatched,
-  onClear,
   success,
   next,
 }: {
   totals: Pick<CollectionTotals, "uniqueCards" | "totalQuantity">;
   note: string;
   unmatched: Unmatched | null;
-  onClear: () => void;
   success: string | null;
   next: string | null;
 }) {
@@ -582,21 +562,20 @@ function CollectionSummary({
           )}
         </details>
       )}
-      <div className="flex flex-wrap gap-2">
+      {/* Browse is the page's seal; back to a deck the player came from takes it after an import. Clearing lives in the
+          collection page's settings, behind a confirmation. */}
+      <div className="flex flex-wrap items-center gap-2">
         {success && next !== null && (
-          <Link href={safeNextPath(next, "/deck") as Route} className={buttonVariants({ size: "lg" })}>
+          <Link href={safeNextPath(next, "/deck") as Route} className={SEAL_BUTTON}>
             Back to your deck
           </Link>
         )}
-        <Link href="/collection" className={buttonVariants({ size: "lg", variant: success && next !== null ? "outline" : "default" })}>
+        <Link href="/collection" className={success && next !== null ? SEAL_OUTLINE_BUTTON : SEAL_BUTTON}>
           Browse your collection
         </Link>
         <Link href="/deck" className={buttonVariants({ size: "lg", variant: "outline" })}>
-          Use it in the deck tool
+          Use in the deck tool
         </Link>
-        <Button type="button" size="lg" variant="outline" onClick={onClear}>
-          Clear collection
-        </Button>
       </div>
     </section>
   );

@@ -56,12 +56,36 @@ export interface CollectionTotals {
   updatedAt: IsoDateTime;
 }
 
+/** Copies of a card in one printing and finish (v45). Conditions and languages are folded together. */
+export interface CollectionPrintingCopies {
+  /** null for copies matched by name alone. */
+  printingId: PrintingId | null;
+  finish: Finish;
+  quantity: number;
+}
+
+/** The printing (and finish) of a card a player chose to show (v45). */
+export interface PrintingChoice {
+  printingId: PrintingId;
+  finish: Finish;
+}
+
 /** One card in a collection, whatever the printings: total copies and the sets of the printings owned. */
 export interface CollectionEntry {
   cardId: CardId;
   quantity: number;
   /** Set codes of the owned printings; empty when every copy was matched by name alone. */
   setCodes: string[];
+  /** v45: the copies per printing and finish, most copies first. */
+  printings: CollectionPrintingCopies[];
+  /** v45: the printing the owner chose in the card zoom; null (or absent) shows the most valuable one owned. */
+  preferred?: PrintingChoice | null;
+}
+
+/** The card whose art heads a collection page (v45), and optionally the printing whose art to show. */
+export interface CollectionArt {
+  cardId: CardId;
+  printingId: PrintingId | null;
 }
 
 /** Whether the signed-in user's collection can be opened by anyone with its link, at /collection/<code>. */
@@ -76,6 +100,8 @@ export interface SharedCollection {
   /** The owner's display name; null when they haven't set one. */
   displayName: string | null;
   entries: CollectionEntry[];
+  /** v45: the owner's header art; null shows the default (their most valuable commander). */
+  art: CollectionArt | null;
 }
 
 /** A Magic set, for the collection view's set filter. */
@@ -92,14 +118,31 @@ export interface CardSet {
 /** A collection card with what the view filters on besides the card itself. */
 export interface CollectionCardDetail {
   card: CardSummary;
-  /** Functional tag labels, for matching the search box against what a card does. */
+  /** The card's own functional tag labels (not those it inherits), for matching the search box against what it does. */
   tags: string[];
+  /** v45: rules text, every face's joined by a blank line; empty when the card has none. Searched by the search box. */
+  oracleText: string;
+}
+
+/** One printing of a card, for showing the printings a collection owns (v45). */
+export interface CollectionPrintingDetail {
+  id: PrintingId;
+  cardId: CardId;
+  /** Upper case, as printings store it. */
+  setCode: string;
+  collectorNumber: string;
+  /** Who painted this printing's art; null until the catalog sync has recorded it. */
+  artist: string | null;
+  /** Scryfall's USD price of one copy per finish; null when it has none. */
+  prices: Record<Finish, number | null>;
 }
 
 export interface CollectionCardsResult {
   cards: CollectionCardDetail[];
   /** The sets asked for that the catalog knows. */
   sets: CardSet[];
+  /** v45: the printings asked for that the catalog knows. */
+  printings: CollectionPrintingDetail[];
 }
 
 /** Private, uncached inventory allocation for the deck and the cards actually used to fill it. */

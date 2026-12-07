@@ -1,6 +1,15 @@
 import type { FavoriteKind, TagAdminRow } from '../account';
 import type { CardDetail, CardRules, CardSummary, TagRef } from '../cards';
-import type { CollectionEntry, CollectionSharing, ResolvedCollectionRow, UnresolvedCollectionRow } from '../collection';
+import type {
+  CollectionArt,
+  CollectionEntry,
+  CollectionPrintingCopies,
+  CollectionPrintingDetail,
+  CollectionSharing,
+  PrintingChoice,
+  ResolvedCollectionRow,
+  UnresolvedCollectionRow,
+} from '../collection';
 import type {
   CommanderKeyRef,
   DeckAnalysis,
@@ -429,19 +438,32 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
   const disabledTags = new Map<string, { reason: string; at: string }>();
   let collectionRows: ResolvedCollectionRow[] = [];
   let collectionSharing: CollectionSharing | null = null;
+  /** Printings chosen in the card zoom, by card (v45). */
+  const printingChoices = new Map<number, PrintingChoice>();
+  let collectionArt: CollectionArt | null = null;
   /** Feedback reports sent in this session; the mock only counts them for an id. */
   let feedbackReports = 0;
 
   /** The mock collection folded to one entry per card, like `my_collection_entries`. */
   function collectionEntries(): CollectionEntry[] {
-    const byCard = new Map<number, { quantity: number; setCodes: Set<string> }>();
+    const byCard = new Map<number, { quantity: number; setCodes: Set<string>; printings: Map<string, CollectionPrintingCopies> }>();
     for (const row of collectionRows) {
-      const entry = byCard.get(row.cardId) ?? { quantity: 0, setCodes: new Set<string>() };
+      const entry = byCard.get(row.cardId) ?? { quantity: 0, setCodes: new Set<string>(), printings: new Map() };
       entry.quantity += row.quantity;
       if (row.setCode) entry.setCodes.add(row.setCode);
+      const key = `${row.printingId ?? ''}:${row.finish}`;
+      const copies = entry.printings.get(key) ?? { printingId: row.printingId, finish: row.finish, quantity: 0 };
+      copies.quantity += row.quantity;
+      entry.printings.set(key, copies);
       byCard.set(row.cardId, entry);
     }
-    return [...byCard].map(([cardId, e]) => ({ cardId: cardId as CardId, quantity: e.quantity, setCodes: [...e.setCodes] }));
+    return [...byCard].map(([cardId, e]) => ({
+      cardId: cardId as CardId,
+      quantity: e.quantity,
+      setCodes: [...e.setCodes],
+      printings: [...e.printings.values()].toSorted((a, b) => b.quantity - a.quantity),
+      preferred: printingChoices.get(cardId) ?? null,
+    }));
   }
   let nextDeckId = 1;
 
@@ -958,7 +980,26 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
 
     async getSharedCollection({ code }) {
       if (!collectionSharing?.shared || collectionSharing.code !== code) return delay(fail('NOT_FOUND', 'Collection not found.'));
-      return delay(ok({ displayName: null, entries: collectionEntries() }));
+      return delay(ok({ displayName: null, entries: collectionEntries(), art: collectionArt }));
+    },
+
+    async setCollectionPrintingChoice({ cardId, choice }) {
+      if (choice === null) printingChoices.delete(cardId);
+      else if (!collectionRows.some((r) => r.cardId === cardId && r.printingId === choice.printingId && r.finish === choice.finish)) {
+        return delay(fail('NOT_FOUND', "You don't own that printing."));
+      } else printingChoices.set(cardId, choice);
+      return delay(ok(null));
+    },
+
+    async getMyCollectionArt() {
+      return delay(ok(collectionArt));
+    },
+
+    async setCollectionArt({ art }) {
+      if (art && !collectionRows.some((r) => r.cardId === art.cardId))
+        return delay(fail('NOT_FOUND', "That card isn't in your collection."));
+      collectionArt = art;
+      return delay(ok(collectionArt));
     },
 
     async setCollectionCardQuantity({ cardId, quantity }) {
@@ -1185,13 +1226,30 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
       return delay(ok(hits), 50);
     },
 
-    async collectionCards({ cardIds, setCodes }) {
+    async collectionCards({ cardIds, setCodes, printingIds = [] }) {
       const cards = cardIds.flatMap((id) => {
         const card = byId.get(id);
-        return card ? [{ card, tags: (mockCardTags[id] ?? []).map((t) => t.label) }] : [];
+        const oracleText = `${card?.name ?? ''} does what its type line says.`;
+        return card ? [{ card, tags: (mockCardTags[id] ?? []).filter((t) => t.depth === 0).map((t) => t.label), oracleText }] : [];
       });
       const sets = setCodes.map((code) => ({ code, name: code, setType: 'expansion', releasedAt: null }));
-      return delay(ok({ cards, sets }), 40);
+      // The mock knows a printing only from the collection rows that name it.
+      const printings = printingIds.flatMap((id): CollectionPrintingDetail[] => {
+        const row = collectionRows.find((r) => r.printingId === id);
+        if (!row) return [];
+        const usd = byId.get(row.cardId)?.price?.usd ?? null;
+        return [
+          {
+            id,
+            cardId: row.cardId,
+            setCode: row.setCode ?? 'MOK',
+            collectorNumber: '1',
+            artist: null,
+            prices: { nonfoil: usd, foil: usd === null ? null : usd * 2, etched: null },
+          },
+        ];
+      });
+      return delay(ok({ cards, sets, printings }), 40);
     },
 
     async cardTags({ cardIds }) {

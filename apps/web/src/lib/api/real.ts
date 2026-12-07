@@ -4,11 +4,14 @@ import { startWarmUp } from "./warm-up";
 import { RECS_ATTEMPT_HEADER, RECS_ATTEMPTS, RECS_RETRY_DELAYS_MS } from "@/lib/constants";
 import {
   deleteCollectionAction,
+  getMyCollectionArtAction,
   getMyCollectionEntriesAction,
   getMyCollectionSharingAction,
   getSharedCollectionAction,
   saveCollectionBatchAction,
+  setCollectionArtAction,
   setCollectionCardQuantityAction,
+  setCollectionPrintingChoiceAction,
   setCollectionSharingAction,
 } from "@/app/collection/actions";
 import { reportClientErrorAction } from "@/app/errors/actions";
@@ -109,6 +112,9 @@ export const realActions: ActionsApi = {
   getMyCollectionSharing: () => callAction(() => getMyCollectionSharingAction()),
   setCollectionSharing: (input) => callAction(() => setCollectionSharingAction(input)),
   getSharedCollection: (input) => callAction(() => getSharedCollectionAction(input)),
+  setCollectionPrintingChoice: (input) => callAction(() => setCollectionPrintingChoiceAction(input)),
+  getMyCollectionArt: () => callAction(() => getMyCollectionArtAction()),
+  setCollectionArt: (input) => callAction(() => setCollectionArtAction(input)),
   saveDeck: (input) => callAction(() => saveDeckAction(input)),
   openSavedDeck: (input) => callAction(() => openSavedDeckAction(input)),
   renameDeck: (input) => callAction(() => renameDeckAction(input)),

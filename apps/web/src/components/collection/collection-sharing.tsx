@@ -1,118 +1,64 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
-import { Link2 } from "lucide-react";
 import type { CollectionSharing } from "@mtg/core/contract";
-import { DeckToggle } from "@/components/decks/deck-toggle";
-import { Button } from "@/components/ui/button";
-import { ErrorText } from "@/components/ui/error-text";
 import { getApis } from "@/lib/api/client";
-import { TEXT_LINK } from "@/lib/constants";
-
-/** How long "Copied" stays on the button before it reads "Copy link" again. */
-const COPIED_NOTICE_MS = 2000;
-
-type CopyState = "idle" | "copied" | "failed";
-
-const COPY_LABEL: Record<CopyState, string> = {
-  idle: "Copy link",
-  copied: "Copied",
-  failed: "Copy failed",
-};
 
 const shareUrl = (code: string) => `${window.location.origin}/collection/${code}`;
 
 /**
- * The owner's "Public" switch for their collection, the same one a saved deck has, and the link to copy while it is
- * on. A collection kept in this browser has no copy on the server to share, so signed out it only says to sign in.
+ * The owner's sharing state for their collection: whether its link works, turning it on or off, and copying it. The
+ * settings menu shows it. A collection kept in this browser has no copy on the server to share (`available` false).
+ * Turning it on or off moves at once and goes back if saving fails.
  */
-export function CollectionSharingControl({ where }: { where: "browser" | "account" }) {
-  if (where === "browser") {
-    return (
-      <Link href="/sign-in?next=/collection" className={`self-end text-sm ${TEXT_LINK}`}>
-        Sign in to share
-      </Link>
-    );
-  }
-  return <AccountSharing />;
-}
-
-function AccountSharing() {
+export function useCollectionSharing(where: "browser" | "account") {
   const [sharing, setSharing] = useState<CollectionSharing | null>(null);
   const [loaded, setLoaded] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [copy, setCopy] = useState<CopyState>("idle");
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
+    if (where !== "account") return;
     let active = true;
     void getApis()
       .actions.getMyCollectionSharing()
       .then((result) => {
         if (!active) return;
+        // Unreadable, the switch stays off and disabled: nothing claims the collection is shared when it may not be.
         if (result.ok) setSharing(result.data);
-        else setError(result.error.message);
-        setLoaded(true);
+        setLoaded(result.ok);
       });
     return () => {
       active = false;
     };
-  }, []);
+  }, [where]);
 
-  useEffect(() => {
-    if (copy === "idle") return;
-    const timer = setTimeout(() => setCopy("idle"), COPIED_NOTICE_MS);
-    return () => clearTimeout(timer);
-  }, [copy]);
+  /** Turns the link on or off; returns an error message, or null. */
+  async function setShared(next: boolean): Promise<string | null> {
+    const before = sharing;
+    setSharing({ code: sharing?.code ?? "", shared: next });
+    setSaving(true);
+    const result = await getApis().actions.setCollectionSharing({ shared: next });
+    setSaving(false);
+    if (result.ok) {
+      setSharing(result.data);
+      return null;
+    }
+    setSharing(before);
+    return result.error.message;
+  }
 
-  async function copyLink() {
-    if (!sharing) return;
+  /** Copies the link; false when the clipboard refused it (an insecure origin, a denied permission). */
+  async function copyLink(): Promise<boolean> {
+    if (!sharing?.code) return false;
     try {
       await navigator.clipboard.writeText(shareUrl(sharing.code));
-      setCopy("copied");
+      return true;
     } catch {
-      // Clipboard access can be refused (an insecure origin, a denied permission).
-      setCopy("failed");
+      return false;
     }
   }
 
-  // The toggle keeps its own state from its first render, so it waits for the saved one.
-  if (!loaded) return null;
-  if (error) return <ErrorText>{error}</ErrorText>;
-
-  return (
-    <div className="flex flex-wrap items-start justify-end gap-x-4">
-      {sharing?.shared && (
-        <div className="flex min-h-11 items-center">
-          <Button type="button" variant="outline" size="sm" onClick={copyLink}>
-            <Link2 aria-hidden />
-            {COPY_LABEL[copy]}
-          </Button>
-          <span role="status" aria-live="polite" className="sr-only">
-            {copy === "copied" ? "Link copied to the clipboard" : copy === "failed" ? "Couldn't copy the link" : ""}
-          </span>
-        </div>
-      )}
-      <DeckToggle
-        id="collection-public"
-        label="Public"
-        checked={sharing?.shared === true}
-        onSave={async (next) => {
-          const result = await getApis().actions.setCollectionSharing({ shared: next });
-          if (!result.ok) return result.error.message;
-          setSharing(result.data);
-          return null;
-        }}
-        helpLabel="Who can see this collection"
-        helpTitle={(on) => (on ? "Anyone with the link can see this collection" : "Only you can see this collection")}
-        help={
-          <>
-            Public gives your collection a link you can send to friends. They see your cards and how many copies you have,
-            but can&rsquo;t change anything. Turn it off and the link stops working; turn it back on and the same link
-            works again.
-          </>
-        }
-      />
-    </div>
-  );
+  return { available: where === "account", loaded, saving, shared: sharing?.shared === true, setShared, copyLink };
 }
+
+export type CollectionSharingState = ReturnType<typeof useCollectionSharing>;

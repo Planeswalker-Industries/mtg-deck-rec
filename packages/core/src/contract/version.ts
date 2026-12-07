@@ -186,5 +186,12 @@
  * v44 (2026-12-06): partner pairs on the build start (T126; owner asked 2026-12-06). CardSummary gains optional
  * `partner` (PartnerKind): how the card can share the command zone. CardSearchInput gains optional `partnerFor`: only
  * commanders that pair legally with that card, `q` optional. Additive.
+ *
+ * v45 (2026-12-07): owned printings on the collection page (owner approved 2026-12-07). CollectionEntry gains
+ * `printings` (copies per printing and finish) and optional `preferred` (the PrintingChoice made in the card zoom);
+ * SharedCollection gains `art` (CollectionArt). CatalogApi.collectionCards takes optional `printingIds` and returns
+ * `printings` (CollectionPrintingDetail: set, collector number, artist, price per finish); CollectionCardDetail gains
+ * `oracleText`, and its `tags` are now the card's own tags only, not those it inherits. ActionsApi gains
+ * setCollectionPrintingChoice, getMyCollectionArt and setCollectionArt. Additive apart from the narrower tags.
  */
-export const CONTRACT_VERSION = 44;
+export const CONTRACT_VERSION = 45;

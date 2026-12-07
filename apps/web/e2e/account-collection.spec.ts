@@ -1,4 +1,4 @@
-import { expect, test, toDeckbuilder, type Page, type Route } from "./fixtures";
+import { clearCollectionFromPage, expect, finishCollectionEdits, test, toDeckbuilder, type Page, type Route } from "./fixtures";
 import { mailpit, signIn } from "./mailpit";
 
 /** Real local catalog and account actions can take half a minute to finish. */
@@ -50,7 +50,11 @@ test("a collection imported before signing in moves to the account and drives ow
   await page.getByRole("button", { name: "Analyze deck" }).click();
   const recs = page.getByRole("region", { name: "Recommendations" });
   await expect(recs).toBeVisible({ timeout: 60_000 });
-  await page.getByRole("dialog").getByRole("button", { name: "Not now" }).click({ timeout: 3_000 }).catch(() => undefined);
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Not now" })
+    .click({ timeout: 3_000 })
+    .catch(() => undefined);
 
   // With a collection, suggestions put owned cards first until the player asks for owned cards only.
   const collectionMode = page.getByRole("combobox", { name: "My collection" });
@@ -60,7 +64,11 @@ test("a collection imported before signing in moves to the account and drives ow
   await expect(collectionMode).toHaveText("Owned only");
   // The only owned card (Sol Ring) is already in the sample deck, so nothing owned can replace anything.
   await toDeckbuilder(page);
-  await recs.getByRole("region", { name: "Deck list" }).getByRole("button", { name: /^Replace / }).first().click({ timeout: 60_000 });
+  await recs
+    .getByRole("region", { name: "Deck list" })
+    .getByRole("button", { name: /^Replace / })
+    .first()
+    .click({ timeout: 60_000 });
   await expect(page.getByRole("dialog").getByText("No valid swaps right now.")).toBeVisible({ timeout: 60_000 });
   await page.keyboard.press("Escape");
 
@@ -71,11 +79,9 @@ test("a collection imported before signing in moves to the account and drives ow
   await expect(summary.getByText("1 line didn't match a card")).toBeVisible({ timeout: 30_000 });
   await expect(copies).toHaveText("2");
 
-  await summary.getByRole("button", { name: "Clear collection" }).click();
-  await expect(summary).toBeHidden();
+  await clearCollectionFromPage(page);
   await page.reload();
-  await expect(page.getByLabel("Collection import")).toBeVisible({ timeout: 30_000 });
-  await expect(summary).toBeHidden();
+  await expect(page.getByRole("heading", { name: "No collection yet" })).toBeVisible({ timeout: 30_000 });
 });
 
 test("edits an account collection by hand, and the edits stay", async ({ page, request }) => {
@@ -91,7 +97,7 @@ test("edits an account collection by hand, and the edits stay", async ({ page, r
   await page.getByRole("button", { name: "One fewer Sol Ring" }).click();
   await page.getByRole("searchbox", { name: "Card to add" }).fill("Arcane Signet");
   await page.getByRole("list", { name: "Cards to add" }).getByRole("button", { name: "Add Arcane Signet" }).click({ timeout: 30_000 });
-  await expect(page.getByText("Changes save as you make them.")).toBeVisible({ timeout: 10_000 });
+  await finishCollectionEdits(page);
 
   await page.reload();
   const artifacts = page.getByRole("list", { name: "Artifacts" });
@@ -110,14 +116,23 @@ test("an old browser sync cannot restore rows after an explicit account replacem
 
   let releaseSync!: () => void;
   let markHeld!: () => void;
-  const release = new Promise<void>((resolve) => { releaseSync = resolve; });
-  const held = new Promise<void>((resolve) => { markHeld = resolve; });
+  const release = new Promise<void>((resolve) => {
+    releaseSync = resolve;
+  });
+  const held = new Promise<void>((resolve) => {
+    markHeld = resolve;
+  });
   let intercepted = false;
   // Hold the real merge before it reaches the local server, not a mocked successful write.
   await page.route("**/*", async (route) => {
     const actionRequest = route.request();
     const body = actionRequest.postData() ?? "";
-    if (!intercepted && actionRequest.headers()["next-action"] && body.includes('"mode":"merge"') && body.includes(`"quantity":${STALE_BROWSER_COPIES}`)) {
+    if (
+      !intercepted &&
+      actionRequest.headers()["next-action"] &&
+      body.includes('"mode":"merge"') &&
+      body.includes(`"quantity":${STALE_BROWSER_COPIES}`)
+    ) {
       intercepted = true;
       markHeld();
       await release;
@@ -144,7 +159,9 @@ test("an old browser sync cannot restore rows after an explicit account replacem
     await expect(replacementSummary.locator("dd").nth(1)).toHaveText(String(REPLACEMENT_COPIES));
     expect(await hasBrowserCopy(replacement)).toBe(false);
     await page.reload();
-    await expect(page.getByRole("region", { name: "Saved collection" }).getByText(/Saved to your account/)).toBeVisible({ timeout: SYNC_WAIT_MS });
+    await expect(page.getByRole("region", { name: "Saved collection" }).getByText(/Saved to your account/)).toBeVisible({
+      timeout: SYNC_WAIT_MS,
+    });
     await expect(page.getByRole("region", { name: "Saved collection" }).locator("dd").nth(1)).toHaveText(String(REPLACEMENT_COPIES));
     await replacement.reload();
     await expect(replacementSummary.locator("dd").nth(1)).toHaveText(String(REPLACEMENT_COPIES), { timeout: SYNC_WAIT_MS });
@@ -184,7 +201,10 @@ test("a failed move to the account says so, keeps the browser copy, and the next
   expect(await hasBrowserCopy(page)).toBe(false);
 });
 
-test("Upload a collection's return: an account with a collection goes straight back, an empty one stays to import", async ({ page, request }) => {
+test("Upload a collection's return: an account with a collection goes straight back, an empty one stays to import", async ({
+  page,
+  request,
+}) => {
   test.skip(!mailpit, "needs the local mail catcher (E2E_MAILPIT_URL)");
   test.setTimeout(SYNC_TEST_TIMEOUT_MS);
   const returnPath = `/collection/import?next=${encodeURIComponent("/deck")}&ifEmpty=1`;

@@ -30,7 +30,6 @@ import { Label } from "@/components/ui/label";
 import { ProgressBar } from "@/components/ui/progress-bar";
 import { Switch } from "@/components/ui/switch";
 import { getApis } from "@/lib/api/client";
-import { displayName } from "@/lib/cards";
 import {
   ASSEMBLE_BUILT_PARAM,
   ASSEMBLE_BUILT_VALUE,
@@ -210,7 +209,8 @@ export function DeckAssemble({
     () =>
       allGroups.flatMap((group) => {
         const entries = group.entries.filter(
-          (e) => !(hideFound && found.has(e.card.id)) && matchesCardFilters(e.card, displayName(e.card), [], filters),
+          // Assemble has no search box, so there is no search text to match.
+          (e) => !(hideFound && found.has(e.card.id)) && matchesCardFilters(e.card, "", filters),
         );
         return entries.length > 0 ? [{ ...group, entries: sortCards(entries, sort, (e) => e.card) }] : [];
       }),
