@@ -28,7 +28,7 @@ import {
 } from '../formats/commander/bracket';
 import { COMMANDER_DECK_SIZE } from '../formats/commander/validate';
 import { cardCategory, roleGap, roleShortfalls } from './add';
-import { affinityTracker, deckAffinity, type DeckCardWeight, type PairLifts } from './affinity';
+import { affinityTracker, deckAffinity, gatePairs, type DeckCardWeight, type PairLifts } from './affinity';
 import type { ScoringConfig } from './config';
 import { commanderShare, corpusComponent, neutralCorpusValue } from './corpus';
 import { effectiveCapUsd, withinBudget } from './budget';
@@ -79,7 +79,8 @@ import { blendScore } from './swap';
  *    (`weights.add`) against the deck so far, so role, curve and affinity needs move with every pick, among the cards
  *    that keep every role, card type and curve bar inside its band (any card when none does: a weak card beats an empty
  *    slot). A card that would break a bracket rule is skipped: here every rule is a limit, since the player asked for
- *    that bracket.
+ *    that bracket. The score is the learned row's or the blend's per mode (`build.scorer`, T127), with the pairs behind
+ *    the pair gate when one is set (`gatedLifts`).
  * 4. Nonbasic lands, those making a colour still short of its source target first (Karsten's number, capped by
  *    `colourSourceCaps`), leaving the basic land count; each basic goes to the colour furthest under its target, the
  *    rest split by the spells' mana symbols.
@@ -171,6 +172,23 @@ export function landTargets(corpus: RankCorpus, identityMask: number, scoring: S
     Math.round(ours === null || ours === undefined ? typical : share * ours + (1 - share) * typical);
   const lands = blend(corpus.landCount, scoring.build.landCounts[colours] ?? 0);
   return { lands, basics: Math.min(lands, blend(corpus.basicLandCount, scoring.build.basicLandCounts[colours] ?? 0)) };
+}
+
+/**
+ * The pairs a build reads behind the pair gate (`build.pairGatePlayedMin`, T127): an all-deck pair only when both its
+ * cards reach the threshold by their inclusion under the commander (none known reads as 0). The commander's own pairs
+ * always count. No gate when none is set, or for a commander under `minDecks` effective decks, whose own rates are too
+ * thin to say which cards it plays.
+ */
+export function gatedLifts(
+  lifts: PairLifts,
+  rates: ReadonlyMap<number, CardPlayRates>,
+  corpus: Pick<RankCorpus, 'effectiveDeckCount' | 'settings'>,
+  scoring: ScoringConfig,
+): PairLifts {
+  const min = scoring.build.pairGatePlayedMin;
+  if (min === undefined || corpus.effectiveDeckCount < corpus.settings.minDecks) return lifts;
+  return { own: lifts.own, global: gatePairs(lifts.global, (id) => (rates.get(id)?.commanderRate?.inclusion ?? 0) >= min) };
 }
 
 /** Pair data for a build: the pairs among its candidates and every candidate's weight. */
@@ -283,7 +301,11 @@ export function buildDeck(input: BuildInput): BuildRanking {
   const typeCounts = new Map<string, number>();
   let gameChangers = commanders.filter(isGameChanger).length;
   let extraTurns = commanders.filter((id) => bracketFacts.cards.extraTurns.has(id)).length;
-  const tracker = input.affinity ? affinityTracker(input.affinity.lifts, input.affinity.weights, scoring.affinity) : null;
+  // The pairs the build reads, behind the pair gate (`build.pairGatePlayedMin`) when one is set.
+  const pairs = input.affinity
+    ? { lifts: gatedLifts(input.affinity.lifts, rates, corpus, scoring), weights: input.affinity.weights }
+    : null;
+  const tracker = pairs ? affinityTracker(pairs.lifts, pairs.weights, scoring.affinity) : null;
 
   // Combos by piece, for the over-bracket check: only those the build could complete and the rules can check.
   const checkable = bracketFacts.combos.filter((c) => c.templateNames.length === 0 && c.missing === null);
@@ -321,9 +343,11 @@ export function buildDeck(input: BuildInput): BuildRanking {
     scoring.corpus,
   );
 
-  // The learned add score (`scoring.learned`) for nonland cards, when a ranker is set; the blend otherwise.
+  // The learned add score (`scoring.learned`) for nonland cards, when a ranker is set and the mode's scorer
+  // (`build.scorer`) doesn't ask for the blend; the blend otherwise.
+  const scorer = scoring.build.scorer?.[fromCollection ? 'collection' : 'allCards'] ?? 'learned';
   const learned = learnedScorer(
-    scoring.learned ?? null,
+    scorer === 'blend' ? null : (scoring.learned ?? null),
     [...new Set([...input.poolIds, ...(input.fillIds ?? [])])].map((cardId) => ({ cardId, rates: rates.get(cardId) ?? null })),
     cards,
     corpus,
@@ -680,7 +704,7 @@ export function buildDeck(input: BuildInput): BuildRanking {
     const buckets = deckCurve(
       others.flatMap((o) => (cards.has(o) ? [{ manaValue: cards.get(o)!.summary.manaValue, isLand: isLand(o) }] : [])),
     );
-    const affinity = input.affinity ? deckAffinity(id, others, input.affinity.lifts, input.affinity.weights, scoring.affinity) : null;
+    const affinity = pairs ? deckAffinity(id, others, pairs.lifts, pairs.weights, scoring.affinity) : null;
     pickScores.set(id, suggestionOf(id, marginal(id, affinity, roleShortfalls(counts, targets), buckets)));
   }
 
@@ -710,7 +734,7 @@ export function buildDeck(input: BuildInput): BuildRanking {
     (id) => {
       const card = cards.get(id);
       if (!card) return undefined;
-      const affinity = input.affinity ? deckAffinity(id, deck, input.affinity.lifts, input.affinity.weights, scoring.affinity) : null;
+      const affinity = pairs ? deckAffinity(id, deck, pairs.lifts, pairs.weights, scoring.affinity) : null;
       const owning = owningOf(card, availability, standIns);
       // A combo is offered only when the money left after the build pays for its missing card.
       if (!affordable(id, fromCollection && owning.owned !== null)) return undefined;

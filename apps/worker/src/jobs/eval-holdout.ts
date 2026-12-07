@@ -1096,26 +1096,8 @@ export interface Built {
 export interface BuildOptions {
   /** The deck's plan, for a v3 learned ranker. */
   plan?: PlanContext | null;
-  /** All-deck pairs in place of the training's (the plan-filtered pairs reference). */
-  globalPairs?: PmiIndex;
-  /** A pair gate: an all-deck pair counts only when both its cards pass; the commander's own pairs always count. */
-  pairGate?: (cardId: number) => boolean;
   /** How far role quotas fill (`BuildInput.roleFill`). */
   roleFill?: 'target' | 'lowEdge';
-}
-
-/**
- * The all-deck pairs among `ids` whose two cards both pass the gate. A build looks pairs up only between its pool's
- * cards, so the gate keeps nothing outside them.
- */
-export function gatePairs(global: PmiIndex, ids: readonly number[], pass: (cardId: number) => boolean): PmiIndex {
-  const kept = new Set(ids.filter(pass));
-  const out = new Map<number, Map<number, number>>();
-  for (const a of kept) {
-    const partners = new Map([...(global.get(a) ?? [])].filter(([b]) => kept.has(b)));
-    if (partners.size > 0) out.set(a, partners);
-  }
-  return out;
 }
 
 /**
@@ -1152,10 +1134,8 @@ export function buildFor(
     if (card) cards.set(id, card);
   }
   for (const card of data.basics.values()) cards.set(card.summary.id as number, card);
-  const found = model.affinityFor(poolIds, 0, () => false);
-  const global = found ? (options.globalPairs ?? found.lifts.global) : null;
-  const gated = global && options.pairGate ? gatePairs(global, poolIds, options.pairGate) : global;
-  const affinity = found && gated !== found.lifts.global ? { ...found, lifts: { ...found.lifts, global: gated as PmiIndex } } : found;
+  // The pair gate and the scorer per mode come from `settings.scoring.build`, as in the app.
+  const affinity = model.affinityFor(poolIds, 0, () => false);
   const built = buildDeck({
     context: {
       deck: { commanders: commanderIds as CardId[], cards: [] },

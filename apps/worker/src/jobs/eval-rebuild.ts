@@ -67,8 +67,8 @@ import {
  * control (the same pool, lowest commander rate first) must score below v2, or the test is invalid.
  *
  * With a plan fit (`--plan-features`), the test grades the three arms frozen for the final half (`LEVER_ARMS`, Task 7):
- * v2; v2 with the played-or-plan pair gate (an all-deck pair counts only when both cards are played under the commander,
- * or on its plan); and the v3 row (v2 + a plan) under the strongest-deck rule with the same gate: a build per candidate
+ * v2; v2 with the pair gate (`build.pairGatePlayedMin` at `PAIR_PLAYED_MIN`: an all-deck pair counts only when both cards
+ * are played under the commander); and the v3 row (v2 + a plan) under the strongest-deck rule with the same gate: a build per candidate
  * theme, the theme blended into the commander's mix at `PLAN_SHARE`, kept by its mean score. (Task 6's report holds the
  * levers dropped since: the played-only gate, low-edge role quotas, the hand-weighted blend, the theme alone.) A theme is a plan some commanders lead with; a package (fast mana, counterspells,
  * utility lands) rides along at a modest share in many commanders' mixes and leads almost none, and is never chosen as a
@@ -323,16 +323,22 @@ export function curveError(built: readonly number[], deck: readonly number[], ma
 /** A card's smoothed rate under the commander's decks, 0 without any: what the pair gates and diagnostics read. */
 export const playedRateOf = (rates: CardPlayRates) => rates.commanderRate?.inclusion ?? 0;
 
-export type PairGate = 'none' | 'played' | 'playedOrPlan';
+/** An arm's pair gate: none, or Build's own (`build.pairGatePlayedMin`) at `PAIR_PLAYED_MIN`. */
+export type PairGate = 'none' | 'played';
 
 /**
- * Which cards a pair gate lets through: *played* cards (smoothed commander rate at `PAIR_PLAYED_MIN` or more), or with
- * *played or plan* those and the cards on the commander's plan. Undefined for no gate.
+ * An arm's scoring: the row it builds with, its scorer named for both of Build's modes and its pair gate, so the arm
+ * runs through `buildDeck`'s own choice as the app does once `app_config.scoring.build` says so.
  */
-export function gateOf(gate: PairGate, played: (id: number) => number, onPlan: ReadonlySet<number>): ((id: number) => boolean) | undefined {
-  if (gate === 'none') return undefined;
-  const isPlayed = (id: number) => played(id) >= PAIR_PLAYED_MIN;
-  return gate === 'played' ? isPlayed : (id) => isPlayed(id) || onPlan.has(id);
+export function armScoring(scoring: ScoringConfig, scorer: 'learned' | 'blend', gate: PairGate): ScoringConfig {
+  return {
+    ...scoring,
+    build: {
+      ...scoring.build,
+      scorer: { collection: scorer, allCards: scorer },
+      ...(gate === 'played' ? { pairGatePlayedMin: PAIR_PLAYED_MIN } : {}),
+    },
+  };
 }
 
 /** The part of a score one component carries: its value at its effective weight. */
@@ -373,8 +379,8 @@ const BLEND_ARM: LeverArm = { id: 'blend', label: 'hand-weighted blend', scorer:
  */
 export const LEVER_ARMS: readonly LeverArm[] = [
   V2_ARM,
-  { id: 'v2+gate', label: 'v2 + gate', scorer: 'v2', gate: 'playedOrPlan', roleFill: 'target' },
-  { id: 'plan+gate', label: 'plan + gate', scorer: 'v3c', share: PLAN_SHARE, gate: 'playedOrPlan', roleFill: 'target' },
+  { id: 'v2+gate', label: 'v2 + gate', scorer: 'v2', gate: 'played', roleFill: 'target' },
+  { id: 'plan+gate', label: 'plan + gate', scorer: 'v3c', share: PLAN_SHARE, gate: 'played', roleFill: 'target' },
 ];
 /** The blind reviews (Task 7): each pairs two arms' builds from the same collection and commander. */
 export const REVIEWS = [
@@ -552,23 +558,19 @@ export function runRebuild(input: RebuildInput): { file: string; reviewBuilds: R
 
   /** One arm's build for a commander from a collection, and the strongest-deck rule's pick among the candidates. */
   const buildArm = (arm: LeverArm, world: CommanderWorld, owned: ReadonlySet<number>, bracket: Bracket, month: string) => {
-    const pairGate = gateOf(arm.gate, world.played, world.onPlan);
-    const options: BuildOptions = {
-      ...(pairGate ? { pairGate } : {}),
-      ...(arm.roleFill === 'lowEdge' ? { roleFill: 'lowEdge' as const } : {}),
-    };
+    const options: BuildOptions = arm.roleFill === 'lowEdge' ? { roleFill: 'lowEdge' } : {};
     const build = (s: Settings, extra: BuildOptions = {}) =>
       buildFor(world.commanderIds, bracket, world.set, s, data, brackets, month, owned, { ...options, ...extra });
-    if (arm.scorer === 'v2') return { built: build(learnedSettings), pick: null };
-    if (arm.scorer === 'blend') return { built: build(settings), pick: null };
+    const scored = (s: Settings, scorer: 'learned' | 'blend'): Settings => ({ ...s, scoring: armScoring(s.scoring, scorer, arm.gate) });
+    if (arm.scorer === 'v2') return { built: build(scored(learnedSettings, 'learned')), pick: null };
+    if (arm.scorer === 'blend') return { built: build(scored(learnedSettings, 'blend')), pick: null };
     if (!v3Settings || !world.mix) throw new Error(`eval:ranker --rebuild: arm ${arm.id} needs the plan fit and the v3 row.`);
     const mix = world.mix;
+    const v3 = scored(v3Settings, 'learned');
     // Without a theme candidate, the v3 row builds under the commander's mix.
-    if (world.candidates.length === 0) return { built: build(v3Settings, { plan: world.context('mix', () => mix) }), pick: null };
+    if (world.candidates.length === 0) return { built: build(v3, { plan: world.context('mix', () => mix) }), pick: null };
     const share = arm.share ?? 1;
-    const builds = world.candidates.map((p) =>
-      build(v3Settings, { plan: world.context(`${p}@${share}`, () => blendTheta(mix, p, share)) }),
-    );
+    const builds = world.candidates.map((p) => build(v3, { plan: world.context(`${p}@${share}`, () => blendTheta(mix, p, share)) }));
     const pick = argmax(builds.map((b) => b.meanScore ?? 0)) ?? 0;
     return { built: builds[pick]!, pick };
   };
@@ -1029,8 +1031,8 @@ function leverMethodLines(
     `Plan fit ${plans.name}; v3 row ${plans.v3Note}. Three arms, frozen before the final half: v2 (the snapshot's learned row), v2 + gate, and ` +
       `plan + gate. Role quotas fill to the rounded target and the plan pool is off in every arm.`,
     '',
-    `- **The gate** (played or plan). An all-deck pair counts only when both its cards pass; the commander's own pairs always count. A card passes when ` +
-      `its smoothed commander rate is at least ${pct(PAIR_PLAYED_MIN)}, or it sits at lift ${REFERENCE_ON_PLAN_LIFT} or more in the commander's top theme.`,
+    `- **The gate** (Build's own, \`build.pairGatePlayedMin\`). An all-deck pair counts only when both its cards pass; the commander's own pairs always ` +
+      `count, and a commander under minDecks effective decks is never gated. A card passes when its smoothed commander rate is at least ${pct(PAIR_PLAYED_MIN)}.`,
     `- **Plan** (the strongest-deck rule). The v3 row scores each candidate with v2's features plus its plan lift and plan probability under the build's ` +
       `mixture θ: the candidate theme at ${pct(PLAN_SHARE)}, the rest the commander's mix. It builds once per candidate (the commander's top ` +
       `${PLAN_CANDIDATES} themes by its mix, among the plans its decks play at least as much as its colours' decks do) and keeps the build with the highest ` +

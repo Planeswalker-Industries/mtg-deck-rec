@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { ScoreBreakdown, ScoreComponent } from '@mtg/core/contract';
-import { buildPlanModel, pmiIndex, type CommanderMixes } from '@mtg/core/scoring';
+import { buildPlanModel, type CommanderMixes, type ScoringConfig } from '@mtg/core/scoring';
 import { chooseCommanders, jaccard } from './eval-collections';
-import { collectionPool, gatePairs, type EvalDeck } from './eval-holdout';
+import { collectionPool, type EvalDeck } from './eval-holdout';
 import {
   argmax,
+  armScoring,
   binderFor,
   blendTheta,
   contrarianPick,
@@ -12,7 +13,6 @@ import {
   distinctiveCards,
   donorIndex,
   drawDonors,
-  gateOf,
   isPairingOnly,
   minorityDecks,
   onPlanCards,
@@ -210,48 +210,18 @@ describe('plan contexts', () => {
   });
 });
 
-describe('pair gates', () => {
-  // Cards 1–3 are played under the commander, 4 and 5 rarely; 4 is on the plan.
-  const played = new Map([
-    [1, 0.3],
-    [2, 0.05],
-    [3, PAIR_PLAYED_MIN],
-    [4, 0.001],
-    [5, 0.001],
-  ]);
-  const rate = (id: number) => played.get(id) ?? 0;
-  const onPlan = new Set([4]);
-  const global = pmiIndex([
-    [1, 2, 1.5],
-    [1, 4, 2],
-    [2, 5, 3],
-    [3, 4, 1.2],
-    [1, 9, 2.5],
-  ]);
-  const pool = [1, 2, 3, 4, 5];
+describe('arm scoring', () => {
+  // Only the parts armScoring touches or keeps: the core's test config isn't exported.
+  const scoring = { weights: { add: {} }, build: { qualityFloor: 0.35 } } as unknown as ScoringConfig;
 
-  it('lets played cards through, and with played-or-plan the plan cards too; no gate is no gate', () => {
-    expect(gateOf('none', rate, onPlan)).toBeUndefined();
-    const playedOnly = gateOf('played', rate, onPlan)!;
-    expect(pool.filter(playedOnly)).toEqual([1, 2, 3]);
-    expect(pool.filter(gateOf('playedOrPlan', rate, onPlan)!)).toEqual([1, 2, 3, 4]);
-  });
-
-  it('drops a pair with a card under the floor; on-plan cards keep theirs under played-or-plan only', () => {
-    const playedPairs = gatePairs(global, pool, gateOf('played', rate, onPlan)!);
-    expect(playedPairs.get(1)?.get(2)).toBe(global.get(1)?.get(2));
-    expect(playedPairs.get(1)?.has(4)).toBe(false);
-    expect(playedPairs.has(5)).toBe(false);
-    const planPairs = gatePairs(global, pool, gateOf('playedOrPlan', rate, onPlan)!);
-    expect(planPairs.get(1)?.get(4)).toBe(global.get(1)?.get(4));
-    expect(planPairs.get(4)?.get(3)).toBe(global.get(4)?.get(3));
-    expect(planPairs.get(2)?.has(5)).toBe(false);
-  });
-
-  it("keeps only pairs between the pool's cards, so a gate passing every card changes no lookup a build makes", () => {
-    const open = gatePairs(global, pool, () => true);
-    for (const a of pool) for (const b of pool) expect(open.get(a)?.get(b)).toBe(global.get(a)?.get(b));
-    expect(open.get(1)?.has(9)).toBe(false);
+  it("names the arm's scorer for both of Build's modes, and sets Build's own gate at the played threshold", () => {
+    expect(armScoring(scoring, 'blend', 'none').build).toMatchObject({ scorer: { collection: 'blend', allCards: 'blend' } });
+    expect(armScoring(scoring, 'blend', 'none').build).not.toHaveProperty('pairGatePlayedMin');
+    expect(armScoring(scoring, 'learned', 'played').build).toMatchObject({
+      scorer: { collection: 'learned', allCards: 'learned' },
+      pairGatePlayedMin: PAIR_PLAYED_MIN,
+    });
+    expect(armScoring(scoring, 'learned', 'played').weights).toBe(scoring.weights);
   });
 });
 
