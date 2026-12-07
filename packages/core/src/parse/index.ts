@@ -14,3 +14,4 @@ export * from './edhrec';
 export * from './json-root-stream';
 export * from './commander-spellbook';
 export * from './topdeck';
+export * from './collection-export';

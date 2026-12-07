@@ -4,11 +4,14 @@ import { startWarmUp } from "./warm-up";
 import { RECS_ATTEMPT_HEADER, RECS_ATTEMPTS, RECS_RETRY_DELAYS_MS } from "@/lib/constants";
 import {
   deleteCollectionAction,
+  getMyCollectionArtAction,
   getMyCollectionEntriesAction,
   getMyCollectionSharingAction,
   getSharedCollectionAction,
   saveCollectionBatchAction,
+  setCollectionArtAction,
   setCollectionCardQuantityAction,
+  setCollectionPrintingChoiceAction,
   setCollectionSharingAction,
 } from "@/app/collection/actions";
 import { reportClientErrorAction } from "@/app/errors/actions";
@@ -109,6 +112,9 @@ export const realActions: ActionsApi = {
   getMyCollectionSharing: () => callAction(() => getMyCollectionSharingAction()),
   setCollectionSharing: (input) => callAction(() => setCollectionSharingAction(input)),
   getSharedCollection: (input) => callAction(() => getSharedCollectionAction(input)),
+  setCollectionPrintingChoice: (input) => callAction(() => setCollectionPrintingChoiceAction(input)),
+  getMyCollectionArt: () => callAction(() => getMyCollectionArtAction()),
+  setCollectionArt: (input) => callAction(() => setCollectionArtAction(input)),
   saveDeck: (input) => callAction(() => saveDeckAction(input)),
   openSavedDeck: (input) => callAction(() => openSavedDeckAction(input)),
   renameDeck: (input) => callAction(() => renameDeckAction(input)),
@@ -132,7 +138,7 @@ export const realActions: ActionsApi = {
 /** Card lookups run as GET Route Handlers, so the CDN can keep results and searches don't queue behind actions. */
 export const realCatalog: CatalogApi = {
   async searchCards(input, options) {
-    const { q, commanderEligible, limit, colorIdentity, cardTypes, manaValues, offset, sort, ownedOnly } = input;
+    const { q, commanderEligible, limit, colorIdentity, cardTypes, manaValues, offset, sort, ownedOnly, partnerFor } = input;
     const params = new URLSearchParams({ q });
     if (commanderEligible) params.set("commander", "1");
     if (limit !== undefined) params.set("limit", String(limit));
@@ -142,6 +148,7 @@ export const realCatalog: CatalogApi = {
     if (manaValues?.length) params.set("mv", [...manaValues].sort((a, b) => a - b).join(","));
     if (offset !== undefined) params.set("offset", String(offset));
     if (sort !== undefined) params.set("sort", sort);
+    if (partnerFor !== undefined) params.set("partner", String(partnerFor));
     const signal = options?.signal ? { signal: options.signal } : {};
     try {
       // A search limited to a collection is private and can carry thousands of card ids, so it goes as a POST body.

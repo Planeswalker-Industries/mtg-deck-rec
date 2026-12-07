@@ -55,6 +55,24 @@ export type Database = {
         }
         Relationships: []
       }
+      admin_alerts_sent: {
+        Row: {
+          kind: string
+          ref: string
+          sent_at: string
+        }
+        Insert: {
+          kind: string
+          ref: string
+          sent_at?: string
+        }
+        Update: {
+          kind?: string
+          ref?: string
+          sent_at?: string
+        }
+        Relationships: []
+      }
       app_config: {
         Row: {
           is_public: boolean
@@ -624,6 +642,81 @@ export type Database = {
           {
             foreignKeyName: "collection_items_printing_id_fkey"
             columns: ["printing_id"]
+            isOneToOne: false
+            referencedRelation: "printings"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      collection_printing_choices: {
+        Row: {
+          card_id: number
+          finish: string
+          printing_id: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          card_id: number
+          finish: string
+          printing_id: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          card_id?: number
+          finish?: string
+          printing_id?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "collection_printing_choices_card_id_fkey"
+            columns: ["card_id"]
+            isOneToOne: false
+            referencedRelation: "cards"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "collection_printing_choices_printing_id_fkey"
+            columns: ["printing_id"]
+            isOneToOne: false
+            referencedRelation: "printings"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      collection_settings: {
+        Row: {
+          art_card_id: number | null
+          art_printing_id: string | null
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          art_card_id?: number | null
+          art_printing_id?: string | null
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          art_card_id?: number | null
+          art_printing_id?: string | null
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "collection_settings_art_card_id_fkey"
+            columns: ["art_card_id"]
+            isOneToOne: false
+            referencedRelation: "cards"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "collection_settings_art_printing_id_fkey"
+            columns: ["art_printing_id"]
             isOneToOne: false
             referencedRelation: "printings"
             referencedColumns: ["id"]
@@ -1586,6 +1679,7 @@ export type Database = {
       }
       printings: {
         Row: {
+          artist: string | null
           card_id: number
           collector_number: string
           content_hash: string
@@ -1604,6 +1698,7 @@ export type Database = {
           usd_foil: number | null
         }
         Insert: {
+          artist?: string | null
           card_id: number
           collector_number: string
           content_hash: string
@@ -1622,6 +1717,7 @@ export type Database = {
           usd_foil?: number | null
         }
         Update: {
+          artist?: string | null
           card_id?: number
           collector_number?: string
           content_hash?: string
@@ -2309,10 +2405,15 @@ export type Database = {
       }
     }
     Functions: {
-      admin_alerts_claim_digest: {
-        Args: never
-        Returns: boolean
+      account_last_seen_at: {
+        Args: {
+          p_last_journey_at: string
+          p_last_sign_in_at: string
+          p_user_id: string
+        }
+        Returns: string
       }
+      admin_alerts_claim_digest: { Args: never; Returns: boolean }
       admin_alerts_collect: {
         Args: never
         Returns: {
@@ -2324,10 +2425,7 @@ export type Database = {
         }[]
       }
       admin_alerts_digest: { Args: never; Returns: Json }
-      admin_alerts_recipients: {
-        Args: never
-        Returns: string[]
-      }
+      admin_alerts_recipients: { Args: never; Returns: string[] }
       admin_alerts_release: {
         Args: { p_kinds: string[]; p_refs: string[] }
         Returns: number
@@ -2617,7 +2715,7 @@ export type Database = {
           id: string
           is_admin: boolean
           journey_count: number
-          last_sign_in_at: string
+          last_seen_at: string
           total_count: number
         }[]
       }
@@ -2679,6 +2777,14 @@ export type Database = {
       admin_set_user_banned: {
         Args: { p_banned: boolean; p_user_id: string }
         Returns: undefined
+      }
+      admin_settings_paths: {
+        Args: never
+        Returns: {
+          path: string[]
+          row_key: string
+          setting: string
+        }[]
       }
       admin_site_stats: { Args: never; Returns: Json }
       admin_start_feedback_reply: {
@@ -2758,6 +2864,7 @@ export type Database = {
         Args: { p_max: number; p_name: string }
         Returns: string
       }
+      collection_entries_of: { Args: { p_user_id: string }; Returns: Json }
       collection_share_status: { Args: { p_code: string }; Returns: string }
       commander_collector_online: { Args: never; Returns: boolean }
       commander_request_config: { Args: never; Returns: Json }
@@ -2866,6 +2973,10 @@ export type Database = {
         Args: { p_deck_id: string; p_name?: string }
         Returns: string
       }
+      error_ticket_muted: {
+        Args: { p_area: string; p_code: string }
+        Returns: boolean
+      }
       feedback_report_recipient: {
         Args: { p_report_id: number }
         Returns: string
@@ -2911,6 +3022,7 @@ export type Database = {
         Returns: undefined
       }
       my_card_availability: { Args: { p_deck_id?: string }; Returns: Json }
+      my_collection_art: { Args: never; Returns: Json }
       my_collection_entries: { Args: never; Returns: Json }
       my_collection_sharing: { Args: never; Returns: Json }
       my_collection_totals: { Args: never; Returns: Json }
@@ -3224,6 +3336,10 @@ export type Database = {
         Args: { p_card_id: number; p_quantity: number }
         Returns: number
       }
+      set_collection_printing_choice: {
+        Args: { p_card_id: number; p_finish: string; p_printing_id: string }
+        Returns: undefined
+      }
       set_collection_sharing: { Args: { p_shared: boolean }; Returns: Json }
       set_deck_built: {
         Args: { p_deck_id: string; p_is_built: boolean }
@@ -3231,6 +3347,10 @@ export type Database = {
       }
       set_deck_visibility: {
         Args: { p_deck_id: string; p_is_public: boolean }
+        Returns: undefined
+      }
+      set_my_collection_art: {
+        Args: { p_card_id: number; p_printing_id: string }
         Returns: undefined
       }
       shared_collection: { Args: { p_code: string }; Returns: Json }

@@ -82,7 +82,7 @@ export const UserList = () => (
       <NumberField source="deckCount" label="Decks" {...tabular} />
       <NumberField source="collectionCount" label="Collection" {...tabular} />
       <NumberField source="journeyCount" label="Journeys" {...tabular} />
-      <DateField source="lastSignInAt" label="Last sign-in" showTime emptyText="never" {...COMPACT_DATE_TIME} />
+      <DateField source="lastSeenAt" label="Last Seen" showTime emptyText="never" {...COMPACT_DATE_TIME} />
       <DateField source="createdAt" label="Joined" {...COMPACT_DATE} />
     </Datagrid>
   </List>
@@ -103,7 +103,7 @@ export const PlatformAdminList = () => (
       <TextField source="displayName" label="Display name" emptyText="—" />
       <TextField source="adminNote" label="Why" emptyText="—" />
       <DateField source="adminSince" label="Admin since" showTime />
-      <DateField source="lastSignInAt" label="Last sign-in" showTime emptyText="never" />
+      <DateField source="lastSeenAt" label="Last Seen" showTime emptyText="never" />
     </Datagrid>
   </List>
 );
@@ -139,7 +139,7 @@ export const UserShow = () => (
         <TextField source="adminNote" label="Why they have it" emptyText="—" />
         <DateField source="adminSince" label="Admin since" showTime emptyText="—" />
         <DateField source="emailConfirmedAt" label="Email confirmed" showTime emptyText="not confirmed" />
-        <DateField source="lastSignInAt" label="Last sign-in" showTime emptyText="never" />
+        <DateField source="lastSeenAt" label="Last Seen" showTime emptyText="never" />
         <DateField source="createdAt" label="Joined" showTime />
         <NumberField source="deckCount" label="Saved decks" {...tabular} />
         <NumberField source="collectionCount" label="Collection entries" {...tabular} />

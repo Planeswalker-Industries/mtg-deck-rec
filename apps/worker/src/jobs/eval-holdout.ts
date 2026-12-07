@@ -10,7 +10,7 @@ import {
   type BracketBand,
   type ComboFacts,
 } from '@mtg/core/commander';
-import type { AddSuggestion, Bracket, CardId, CardSummary, OracleId, RecContext, StatTargets } from '@mtg/core/contract';
+import type { AddSuggestion, Bracket, CardId, CardSummary, OracleId, RecContext, ScoreBreakdown, StatTargets } from '@mtg/core/contract';
 import {
   applyCard,
   buildTally,
@@ -92,6 +92,7 @@ import {
   type NeighbourIndex,
   type PairRow,
   type PairSettings,
+  type PlanContext,
   type PmiIndex,
   type RankCard,
   type RankCorpus,
@@ -857,6 +858,21 @@ const rankedAdds = (
   owned?: ReadonlySet<number>,
 ): number[] => suggestedAdds(deck, visible, model, settings, data, asked, owned).map((s) => s.card.id as number);
 
+/**
+ * A collection's pool: the commander's cards it holds, then the colours' cards it holds, each list up to `limit`, as
+ * serving_add_pool returns them with p_owned.
+ */
+export function collectionPool(
+  ordered: readonly number[],
+  colours: readonly number[],
+  owned: ReadonlySet<number>,
+  exclude: ReadonlySet<number>,
+  limit: number,
+): number[] {
+  const pick = (order: readonly number[]) => order.filter((id) => !exclude.has(id) && owned.has(id)).slice(0, limit);
+  return [...new Set([...pick(ordered), ...pick(colours)])];
+}
+
 /** The adds for a deck as one list, best first, every category together. */
 export function suggestedAdds(
   deck: EvalDeck,
@@ -868,10 +884,9 @@ export function suggestedAdds(
   owned?: ReadonlySet<number>,
 ): AddSuggestion[] {
   const taken = new Set([...deck.commanderIds, ...visible]);
-  const pick = (order: readonly number[]) => order.filter((id) => !taken.has(id) && (!owned || owned.has(id))).slice(0, ADD_POOL_SIZE);
-  // A collection's pool is the commander's cards it holds and then the colours' cards it holds, as serving_add_pool
-  // returns them with p_owned.
-  const poolIds = owned ? [...new Set([...pick(model.ordered), ...pick(model.colours)])] : pick(model.ordered);
+  const poolIds = owned
+    ? collectionPool(model.ordered, model.colours, owned, taken, ADD_POOL_SIZE)
+    : model.ordered.filter((id) => !taken.has(id)).slice(0, ADD_POOL_SIZE);
   const affinity = model.affinityFor(
     visible,
     settings.scoring.affinity.neighbours,
@@ -1053,7 +1068,7 @@ function gradeDeck(
 }
 
 /** A build graded against one held-out deck (T063). */
-interface BuildGrade {
+export interface BuildGrade {
   /** Share of the deck's non-basic cards the build holds. */
   overlap: number;
   /** Lands (basics included), basic lands, and cards per tracked role: how far the build is off the deck. */
@@ -1062,18 +1077,53 @@ interface BuildGrade {
   roleError: number;
 }
 
-interface Built {
+export interface Built {
+  /** The candidates the build chose from, in pool order. */
+  poolIds: number[];
   nonbasic: Set<number>;
   lands: number;
   basics: number;
   roles: Map<string, number>;
+  /** The mean score total of the nonland cards the build picked, as it scored them at the pick; 0 with none. */
+  meanScore?: number;
+  /** Each picked nonland card's score at the pick (T122's pairing-only check). */
+  scores?: Map<number, ScoreBreakdown>;
+  /** Slots the collection left open. */
+  open?: number;
+}
+
+/** What the collection Build levers add (T122, evaluation only). */
+export interface BuildOptions {
+  /** The deck's plan, for a v3 learned ranker. */
+  plan?: PlanContext | null;
+  /** All-deck pairs in place of the training's (the plan-filtered pairs reference). */
+  globalPairs?: PmiIndex;
+  /** A pair gate: an all-deck pair counts only when both its cards pass; the commander's own pairs always count. */
+  pairGate?: (cardId: number) => boolean;
+  /** How far role quotas fill (`BuildInput.roleFill`). */
+  roleFill?: 'target' | 'lowEdge';
 }
 
 /**
- * A deck built for a commander set and a bracket under one training, every card available, as the app builds one: the
- * pool in pool order, the combos among its cards, the pairs and weights for them.
+ * The all-deck pairs among `ids` whose two cards both pass the gate. A build looks pairs up only between its pool's
+ * cards, so the gate keeps nothing outside them.
  */
-function buildFor(
+export function gatePairs(global: PmiIndex, ids: readonly number[], pass: (cardId: number) => boolean): PmiIndex {
+  const kept = new Set(ids.filter(pass));
+  const out = new Map<number, Map<number, number>>();
+  for (const a of kept) {
+    const partners = new Map([...(global.get(a) ?? [])].filter(([b]) => kept.has(b)));
+    if (partners.size > 0) out.set(a, partners);
+  }
+  return out;
+}
+
+/**
+ * A deck built for a commander set and a bracket under one training, as the app builds one: the pool in pool order, the
+ * combos among its cards, the pairs and weights for them. Every card is available, or with `owned` only the
+ * collection's (one copy each, basics free), from its pool (`collectionPool`) as `getBuild` reads it with no fill.
+ */
+export function buildFor(
   commanderIds: readonly number[],
   bracket: Bracket,
   model: SetModel,
@@ -1082,9 +1132,13 @@ function buildFor(
   brackets: BracketData,
   /** The month cards' ages are taken against (a v2 learned ranker reads it). */
   month: string,
+  owned?: ReadonlySet<number>,
+  options: BuildOptions = {},
 ): Built {
   const commanders = new Set(commanderIds);
-  const poolIds = model.ordered.filter((id) => !commanders.has(id)).slice(0, ADD_POOL_SIZE);
+  const poolIds = owned
+    ? collectionPool(model.ordered, model.colours, owned, commanders, ADD_POOL_SIZE)
+    : model.ordered.filter((id) => !commanders.has(id)).slice(0, ADD_POOL_SIZE);
   const reachable = new Set([...poolIds, ...commanderIds]);
   const combos = new Map<string, ComboFacts>();
   for (const id of reachable) {
@@ -1098,14 +1152,18 @@ function buildFor(
     if (card) cards.set(id, card);
   }
   for (const card of data.basics.values()) cards.set(card.summary.id as number, card);
-  const affinity = model.affinityFor(poolIds, 0, () => false);
+  const found = model.affinityFor(poolIds, 0, () => false);
+  const global = found ? (options.globalPairs ?? found.lifts.global) : null;
+  const gated = global && options.pairGate ? gatePairs(global, poolIds, options.pairGate) : global;
+  const affinity = found && gated !== found.lifts.global ? { ...found, lifts: { ...found.lifts, global: gated as PmiIndex } } : found;
   const built = buildDeck({
     context: {
       deck: { commanders: commanderIds as CardId[], cards: [] },
       bracket,
       bracketSource: 'inferred',
       includeGameChangers: defaultIncludeGameChangers(bracket),
-      ownership: null,
+      ownership: owned ? { kind: 'session', catalogEpoch: 'eval', ownedCardIds: [...owned] as CardId[] } : null,
+      ...(owned ? { ownershipMode: 'only' as const } : {}),
     },
     poolIds,
     cards,
@@ -1115,30 +1173,37 @@ function buildFor(
     roleTargets: data.roleTargets,
     roleTags: new Map(),
     scoring: settings.scoring,
-    availability: null,
+    availability: owned ? availability({ owned: new Map([...owned].map((id) => [id, 1])), builtDecks: [] }, new Map()) : null,
     bracketFacts: { rules: brackets.rules, cards: brackets.cards, combos: [...combos.values()] },
     affinity: affinity ? { lifts: affinity.lifts, weights: affinity.weights } : null,
     basics: data.basics,
     staples: data.staples,
     month,
+    plan: options.plan ?? null,
+    ...(options.roleFill ? { roleFill: options.roleFill } : {}),
   });
   const nonbasic = built.groups.flatMap((g) => g.cards.map((c) => c.card.id as number));
   const basics = built.basics.reduce((n, b) => n + b.quantity, 0);
+  const picked = built.groups.flatMap((g) => g.cards.filter((c) => c.origin !== 'kept' && data.nonland.has(c.card.id as number)));
   return {
+    poolIds,
     nonbasic: new Set(nonbasic),
     lands: nonbasic.filter((id) => !data.nonland.has(id)).length + basics,
     basics,
     roles: roleCounts(nonbasic, data),
+    meanScore: picked.length === 0 ? 0 : mean(picked.map((c) => c.score.total)),
+    scores: new Map(picked.map((c) => [c.card.id as number, c.score])),
+    open: built.feasibility.open,
   };
 }
 
-function roleCounts(cardIds: readonly number[], data: Data): Map<string, number> {
+export function roleCounts(cardIds: readonly number[], data: Data): Map<string, number> {
   const counts = new Map<string, number>();
   for (const id of cardIds) for (const role of data.roles.get(id) ?? []) counts.set(role, (counts.get(role) ?? 0) + 1);
   return counts;
 }
 
-function gradeBuild(built: Built, deck: EvalDeck, data: Data): BuildGrade {
+export function gradeBuild(built: Built, deck: EvalDeck, data: Data): BuildGrade {
   const deckRoles = roleCounts(deck.cardIds, data);
   const roles = data.roleTargets.map((t) => t.roleId);
   return {

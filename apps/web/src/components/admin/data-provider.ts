@@ -108,7 +108,7 @@ async function call<T>(url: string, init?: RequestInit): Promise<T> {
 /** React Admin sorts by the field names it shows; the database sorts by its own. Anything unmapped falls back. */
 const USER_SORT_FIELDS: Record<string, (typeof ADMIN_USER_SORTS)[number]> = {
   createdAt: "created_at",
-  lastSignInAt: "last_sign_in_at",
+  lastSeenAt: "last_seen_at",
   adminSince: "admin_since",
   email: "email",
   displayName: "display_name",

@@ -5,7 +5,8 @@ import {
   majorSetsNewestFirst,
   matchesColors,
   matchesManaValue,
-  matchesSearch,
+  cardSearchText,
+  matchesSearchText,
   matchesSet,
   type ColorFilter,
   type ManaColor,
@@ -80,18 +81,53 @@ describe('matchesColors', () => {
   });
 });
 
-describe('matchesSearch', () => {
-  it('matches the name or a tag, case-insensitively', () => {
-    expect(matchesSearch('Sol Ring', ['mana rock'], 'sol')).toBe(true);
-    expect(matchesSearch('Sol Ring', ['mana rock'], 'ROCK')).toBe(true);
-    expect(matchesSearch('Sol Ring', ['mana rock'], 'removal')).toBe(false);
+describe('card search', () => {
+  const chaosWarp = cardSearchText({
+    name: 'Chaos Warp',
+    typeLine: 'Instant',
+    tags: ['removal-permanent', 'spot removal'],
+    oracleText: 'The owner of target permanent shuffles it into their library.',
   });
-  it('needs every word, each in the name or any tag', () => {
-    expect(matchesSearch('Swords to Plowshares', ['removal', 'exile'], 'swords exile')).toBe(true);
-    expect(matchesSearch('Swords to Plowshares', ['removal', 'exile'], 'swords draw')).toBe(false);
+  const caravan = cardSearchText({ name: "Cultivator's Caravan", typeLine: 'Artifact — Vehicle', keywords: ['Crew'], tags: ['mana rock'] });
+  const ironShieldElf = cardSearchText({ name: 'Iron-Shield Elf', typeLine: 'Creature — Elf Warrior', tags: [] });
+  const fblthp = cardSearchText({ name: 'Fblthp, Impossibly Lost', typeLine: 'Legendary Creature — Homunculus', tags: ['mill-self'] });
+  const goblin = cardSearchText({
+    name: 'Ultimate Green Goblin',
+    typeLine: 'Legendary Creature — Goblin Villain',
+    oracleText: 'At the beginning of your upkeep, discard a card, then create a Treasure token.',
+  });
+  const solRing = cardSearchText({ name: 'Sol Ring', typeLine: 'Artifact', tags: ['mana rock'] });
+
+  it('finds a card by its type line', () => {
+    expect(matchesSearchText(caravan, 'vehicle')).toBe(true);
+    expect(matchesSearchText(ironShieldElf, 'elf')).toBe(true);
+  });
+  it('matches word starts, not letters inside a word', () => {
+    expect(matchesSearchText(fblthp, 'elf')).toBe(false);
+    expect(matchesSearchText(solRing, 'ring')).toBe(true);
+    expect(matchesSearchText(solRing, 'rin')).toBe(true);
+    expect(matchesSearchText(solRing, 'ing')).toBe(false);
+  });
+  it('reads keywords, tags and rules text', () => {
+    expect(matchesSearchText(caravan, 'crew')).toBe(true);
+    expect(matchesSearchText(solRing, 'rock')).toBe(true);
+    expect(matchesSearchText(goblin, 'treasure')).toBe(true);
+    expect(matchesSearchText(chaosWarp, 'vehicle')).toBe(false);
+  });
+  it('splits hyphenated tags and names into words', () => {
+    expect(matchesSearchText(chaosWarp, 'permanent')).toBe(true);
+    expect(matchesSearchText(ironShieldElf, 'shield')).toBe(true);
+  });
+  it('needs every word, each anywhere in the card, case-insensitively', () => {
+    expect(matchesSearchText(goblin, 'GOBLIN treasure')).toBe(true);
+    expect(matchesSearchText(goblin, 'goblin vehicle')).toBe(false);
+  });
+  it('ignores punctuation and apostrophes in the query', () => {
+    expect(matchesSearchText(caravan, "cultivator's")).toBe(true);
+    expect(matchesSearchText(fblthp, 'fblthp,')).toBe(true);
   });
   it('treats an empty query as no filter', () => {
-    expect(matchesSearch('Anything', [], '   ')).toBe(true);
+    expect(matchesSearchText(solRing, '   ')).toBe(true);
   });
 });
 

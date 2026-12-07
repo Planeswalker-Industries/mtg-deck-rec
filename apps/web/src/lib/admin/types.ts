@@ -13,7 +13,8 @@ export interface AdminUser {
   adminNote: string | null;
   adminSince: string | null;
   createdAt: string;
-  lastSignInAt: string | null;
+  /** Latest of sign-in, session activity, journey start and deck save (`account_last_seen_at`). */
+  lastSeenAt: string | null;
   emailConfirmedAt: string | null;
   /** Derived from banned_until, so the toggle in the UI is a plain boolean and the date stays for display. */
   banned: boolean;
@@ -32,7 +33,7 @@ export interface AdminUserPage {
 /** What `admin_list_users` will order by. Anything else falls back to the newest accounts first. */
 export const ADMIN_USER_SORTS = [
   "created_at",
-  "last_sign_in_at",
+  "last_seen_at",
   "admin_since",
   "email",
   "display_name",

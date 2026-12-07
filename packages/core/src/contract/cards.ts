@@ -27,6 +27,20 @@ export interface CardImages {
   back: CardImageSet | null;
 }
 
+/**
+ * How a card shares the command zone (Scryfall oracle text, read at catalog sync): Partner, Partner with a named card,
+ * Partner—a group (Survivors, Friends forever), Choose a Background, a Background, a Doctor and a Doctor's companion.
+ */
+export type PartnerKind =
+  | 'partner'
+  | 'partner_with'
+  | 'partner_qualified'
+  | 'friends_forever'
+  | 'choose_background'
+  | 'background'
+  | 'doctor'
+  | 'doctors_companion';
+
 export interface CardSummary {
   id: CardId;
   oracleId: OracleId;
@@ -64,6 +78,8 @@ export interface CardSummary {
   /** Who painted the front face's art (Scryfall), for the credit wherever its art crop shows. Absent: unknown. */
   artist?: string;
   price: PriceEstimate | null;
+  /** How it can share the command zone with a second commander; absent when it can't. Which cards pair is the server's call. */
+  partner?: PartnerKind;
   /**
    * The tracked role ids (`deck_role_targets`) the card fills, where the server had them (suggestions, T045). Absent
    * means unknown, not none: the deck's own cards' roles are on `DeckAnalysis.cardRoles`.
@@ -97,6 +113,11 @@ export interface CardSearchInput {
    * in a POST body rather than a URL; an account one is read on the server. Filtered searches only.
    */
   ownedOnly?: OwnershipInput;
+  /**
+   * Only commanders that can share the command zone with this one (a partner, its Background, its Doctor), name order.
+   * `q` may be empty here: the field lists every match. The other filters, `ownedOnly` aside, don't apply.
+   */
+  partnerFor?: CardId;
 }
 
 /** A card type a search can require: the eight card types, plus the legendary supertype. */

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { X, ZoomIn } from "lucide-react";
+import { ChevronLeft, ChevronRight, X, ZoomIn } from "lucide-react";
 import type { CardSummary } from "@mtg/core/contract";
 import { cn } from "cn";
 import { DealtCard } from "./dealt-card";
@@ -16,6 +16,25 @@ const TAP_MAX_MS = 350;
 
 /** How long after a dismissal a click is taken as the dismissing press's leftover, not a new request to open. */
 const DISMISS_CLICK_GRACE_MS = 400;
+
+/** A horizontal drag at least this long on the enlarged card flips to the next printing, not a tap that closes it. */
+const SWIPE_MIN_PX = 40;
+
+/** One printing the enlarged card can show: the card as that printing, and the line under it saying which it is. */
+export interface ZoomPrinting {
+  card: CardSummary;
+  label: string;
+}
+
+/**
+ * The printings an enlarged card can flip through with ‹ › (a click, a swipe or the arrow keys), starting at
+ * `index`. `onPick` hears the one showing when the card closes, if it isn't the one it opened on.
+ */
+export interface ZoomPrintings {
+  options: ZoomPrinting[];
+  index: number;
+  onPick: (index: number) => void;
+}
 
 /** When an enlarged card was last dismissed: the click a dismissing tap leaves behind must not open it again. */
 let dismissedAt = 0;
@@ -52,6 +71,7 @@ export function ZoomableCard({
   face = "front",
   hover = true,
   tourTarget,
+  printings,
 }: {
   card: CardSummary;
   children: ReactNode;
@@ -67,6 +87,11 @@ export function ZoomableCard({
    * until Escape. A click or tap still opens it.
    */
   hover?: boolean;
+  /**
+   * Printings to flip through once enlarged by a press (the collection's owned printings). A function, so a grid of a
+   * thousand cards builds them only for the card that opens.
+   */
+  printings?: (() => ZoomPrintings | undefined) | undefined;
 }) {
   /**
    * How it was opened decides how it closes. A hovered card follows the mouse away, so its enlarged copy lets the
@@ -176,7 +201,15 @@ export function ZoomableCard({
         </div>
       )}
 
-      {open && <CardZoomLayer card={card} face={face} passThrough={openBy === "hover"} onClose={(byPointer) => setOpen(null, byPointer)} />}
+      {open && (
+        <CardZoomLayer
+          card={card}
+          face={face}
+          passThrough={openBy === "hover"}
+          printings={openBy === "press" ? printings?.() : undefined}
+          onClose={(byPointer) => setOpen(null, byPointer)}
+        />
+      )}
     </>
   );
 }
@@ -191,26 +224,48 @@ export function CardZoomLayer({
   face = "front",
   passThrough = false,
   footer,
+  printings,
   onClose,
 }: {
   card: CardSummary;
   face?: "front" | "back";
   passThrough?: boolean;
   footer?: ReactNode;
+  printings?: ZoomPrintings | undefined;
   /** `byPointer`: closed by a press, whose leftover click must not reopen the card. */
   onClose: (byPointer: boolean) => void;
 }) {
+  const [index, setIndex] = useState(printings?.index ?? 0);
+  const options = printings?.options ?? [];
+  const flippable = options.length > 1;
+  const showing = flippable ? (options[index] ?? options[0]) : undefined;
+  const shownCard = showing?.card ?? card;
   const name = displayName(card);
+  // Closing hands the printing showing to onPick first, whichever way it closes (a press, Escape, Back).
   const close = useRef(onClose);
+  const latest = useRef({ index, printings });
   useEffect(() => {
-    close.current = onClose;
+    latest.current = { index, printings };
+    close.current = (byPointer: boolean) => {
+      if (printings && index !== printings.index) printings.onPick(index);
+      onClose(byPointer);
+    };
   });
+  const step = (by: number) => setIndex((i) => (i + by + options.length) % options.length);
+  const stepRef = useRef(step);
+  useEffect(() => {
+    stepRef.current = step;
+  });
+  /** Where a press on the layer started, to tell a swipe from a tap; `swiped` swallows the click a swipe leaves. */
+  const pressX = useRef<number | null>(null);
+  const swiped = useRef(false);
   useEffect(() => {
     // Capture, so the swipe view's arrow keys never fire while the enlarged card is up, and Escape closes the card
-    // rather than the sheet it was opened over.
+    // rather than the sheet it was opened over. With printings to flip, the arrow keys flip them.
     function onKey(e: KeyboardEvent) {
       if (e.key === "Escape") close.current(false);
       else if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+      else if ((latest.current.printings?.options.length ?? 0) > 1) stepRef.current(e.key === "ArrowLeft" ? -1 : 1);
       e.stopPropagation();
       e.preventDefault();
     }
@@ -226,6 +281,10 @@ export function CardZoomLayer({
   useCloseOnBack(!passThrough, () => close.current(false));
   const dismiss = (e: { stopPropagation: () => void }) => {
     e.stopPropagation();
+    if (swiped.current) {
+      swiped.current = false;
+      return;
+    }
     close.current(true);
   };
   // Into the body: the swipe view animates cards with transforms, and a transformed ancestor would make this "fixed"
@@ -238,7 +297,19 @@ export function CardZoomLayer({
       {...{ [ZOOM_LAYER_ATTRIBUTE]: "" }}
       // Closing waits for the click: unmounting on pointerdown would hand the click that follows to whatever the
       // layer was covering. The pointer events are swallowed so the card below never starts a drag.
-      onPointerDown={(e) => e.stopPropagation()}
+      onPointerDown={(e) => {
+        e.stopPropagation();
+        pressX.current = e.clientX;
+        // A touch swipe leaves no click to clear the flag; a new press starts fresh.
+        swiped.current = false;
+      }}
+      onPointerUp={(e) => {
+        const from = pressX.current;
+        pressX.current = null;
+        if (!flippable || from === null || Math.abs(e.clientX - from) < SWIPE_MIN_PX) return;
+        swiped.current = true;
+        step(e.clientX < from ? 1 : -1);
+      }}
       onTouchStart={(e) => e.stopPropagation()}
       onClick={dismiss}
       className={cn(
@@ -250,9 +321,36 @@ export function CardZoomLayer({
       )}
     >
       <div className="flex min-h-full flex-col items-center justify-center gap-3 p-4">
-        <div className="max-h-[78dvh] w-[min(90vw,24rem)] [&_img]:mx-auto [&_img]:max-h-[78dvh] [&_img]:w-auto">
-          <DealtCard card={card} face={face} variant="large" alt={`${name}, enlarged`} sizes="(max-width: 480px) 90vw, 384px" eager />
+        <div className="relative flex items-center gap-2">
+          {flippable && <FlipButton label="Previous printing" onFlip={() => step(-1)} icon={ChevronLeft} />}
+          <div
+            className={cn(
+              "max-h-[78dvh] [&_img]:mx-auto [&_img]:max-h-[78dvh] [&_img]:w-auto",
+              // The ‹ › take their room from the card's width on a phone.
+              flippable ? "w-[min(72vw,24rem)]" : "w-[min(90vw,24rem)]",
+            )}
+          >
+            <DealtCard
+              key={shownCard.images?.front.large ?? shownCard.id}
+              card={shownCard}
+              face={face}
+              variant="large"
+              alt={`${name}, enlarged`}
+              sizes="(max-width: 480px) 90vw, 384px"
+              eager
+            />
+          </div>
+          {flippable && <FlipButton label="Next printing" onFlip={() => step(1)} icon={ChevronRight} />}
         </div>
+        {showing && (
+          <p aria-live="polite" className="text-center text-sm text-(--wood-ink)">
+            {showing.label}
+            <span className="text-(--wood-ink)/70">
+              {" "}
+              · {index + 1} of {options.length}
+            </span>
+          </p>
+        )}
         {footer !== undefined ? (
           <div className="w-[min(90vw,24rem)]" onClick={(e) => e.stopPropagation()}>
             {footer}
@@ -272,5 +370,24 @@ export function CardZoomLayer({
       </div>
     </div>,
     document.body,
+  );
+}
+
+/** A ‹ or › beside the enlarged card: an onyx dot with a brass chevron, as the magnifier, a full touch target. */
+function FlipButton({ label, onFlip, icon: Icon }: { label: string; onFlip: () => void; icon: typeof ChevronLeft }) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      onPointerDown={(e) => e.stopPropagation()}
+      onPointerUp={(e) => e.stopPropagation()}
+      onClick={(e) => {
+        e.stopPropagation();
+        onFlip();
+      }}
+      className="flex size-11 shrink-0 items-center justify-center rounded-full bg-(--wood-bar)/80 text-(--wood-link) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--wood-link)"
+    >
+      <Icon aria-hidden className="size-6" />
+    </button>
   );
 }

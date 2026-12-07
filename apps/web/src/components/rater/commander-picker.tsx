@@ -13,20 +13,29 @@ import { displayName } from "@/lib/cards";
 
 /** Wait this long after the last keystroke before searching. */
 const SEARCH_DELAY_MS = 180;
+/** Results listed at once: enough to scan without scrolling past the box on a phone. */
+const SEARCH_LIMIT = 8;
 
 /**
  * Finds a commander by name as the player types: a combobox with arrow keys and Enter, each result shown with its art.
  * `autoFocus` puts the cursor in the box on mount, for a page where picking a commander is the only thing to do.
- * `ownedOnly` limits the results to commanders the collection holds.
+ * `ownedOnly` limits the results to commanders the collection holds. `partnerFor` makes it the second commander's
+ * field: only cards that pair legally with that one, all of them listed on focus before a letter is typed.
  */
 export function CommanderPicker({
   onPick,
   autoFocus = false,
   ownedOnly,
+  partnerFor,
+  label = "Commander",
+  placeholder = "Search commanders…",
 }: {
   onPick: (card: CardSummary) => void;
   autoFocus?: boolean;
   ownedOnly?: OwnershipInput | undefined;
+  partnerFor?: CardSummary | undefined;
+  label?: string;
+  placeholder?: string;
 }) {
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
@@ -39,6 +48,8 @@ export function CommanderPicker({
   const [error, setError] = useState<string | null>(null);
   const [active, setActive] = useState(0);
   const request = useRef(0);
+  /** Whether a search has answered yet, so a partner field doesn't say "none" before it has asked. */
+  const [searched, setSearched] = useState(false);
   const timer = useRef<number | undefined>(undefined);
 
   function search(value: string) {
@@ -46,7 +57,8 @@ export function CommanderPicker({
     window.clearTimeout(timer.current);
     const current = ++request.current;
     const q = value.trim();
-    if (q.length < 2) {
+    // A partner field lists its few matches with no name typed; a commander search needs two letters.
+    if (q.length < 2 && !partnerFor) {
       setResults([]);
       setStatus("idle");
       return;
@@ -54,9 +66,16 @@ export function CommanderPicker({
     setStatus("searching");
     timer.current = window.setTimeout(() => {
       void getApis()
-        .catalog.searchCards({ q, commanderEligible: true, limit: 8, ...(ownedOnly ? { ownedOnly } : {}) })
+        .catalog.searchCards({
+          q,
+          commanderEligible: true,
+          limit: SEARCH_LIMIT,
+          ...(ownedOnly ? { ownedOnly } : {}),
+          ...(partnerFor ? { partnerFor: partnerFor.id } : {}),
+        })
         .then((r) => {
           if (current !== request.current) return;
+          setSearched(true);
           if (r.ok) {
             setResults(r.data);
             setActive(0);
@@ -88,14 +107,16 @@ export function CommanderPicker({
       ? "Searching…"
       : status === "error"
         ? error
-        : query.trim().length >= 2 && results.length === 0
-          ? "No commanders match that name."
+        : status === "idle" && searched && results.length === 0 && (partnerFor || query.trim().length >= 2)
+          ? query.trim() === ""
+            ? "None to pick from."
+            : "No commanders match that name."
           : "";
 
   return (
     <div className="flex flex-col gap-2">
       <Label htmlFor={`${id}-input`} className="text-base font-semibold">
-        Commander
+        {label}
       </Label>
       <Input
         ref={input}
@@ -107,6 +128,9 @@ export function CommanderPicker({
         aria-activedescendant={open ? `${id}-option-${active}` : undefined}
         value={query}
         onChange={(e) => search(e.target.value)}
+        onFocus={() => {
+          if (partnerFor && query === "" && results.length === 0) search("");
+        }}
         maxLength={MAX_SEARCH_QUERY_CHARS}
         onKeyDown={(e) => {
           if (!open) return;
@@ -122,7 +146,7 @@ export function CommanderPicker({
             if (pick) onPick(pick);
           }
         }}
-        placeholder="Search commanders…"
+        placeholder={placeholder}
         autoComplete="off"
         autoCapitalize="off"
         autoCorrect="off"
@@ -134,7 +158,12 @@ export function CommanderPicker({
         {hint}
       </p>
       {open && (
-        <ul id={listId} role="listbox" aria-label="Commanders" className="flex flex-col divide-y divide-seam overflow-hidden rounded-lg border border-seam bg-sleeve">
+        <ul
+          id={listId}
+          role="listbox"
+          aria-label={partnerFor ? label : "Commanders"}
+          className="flex flex-col divide-y divide-seam overflow-hidden rounded-lg border border-seam bg-sleeve"
+        >
           {results.map((card, i) => {
             const art = card.images?.front.artCrop;
             return (
@@ -148,7 +177,14 @@ export function CommanderPicker({
                 className={cn("flex cursor-pointer items-center gap-3 px-3 py-2", i === active && "bg-primary/10")}
               >
                 {art ? (
-                  <Image src={art} alt="" width={64} height={46} unoptimized className="h-11 w-16 shrink-0 rounded-md object-cover ring-1 ring-seam" />
+                  <Image
+                    src={art}
+                    alt=""
+                    width={64}
+                    height={46}
+                    unoptimized
+                    className="h-11 w-16 shrink-0 rounded-md object-cover ring-1 ring-seam"
+                  />
                 ) : (
                   <span aria-hidden className="h-11 w-16 shrink-0 rounded-md bg-seam" />
                 )}

@@ -58,7 +58,7 @@ select chk('a page counts its own rows'' decks',
 select chk('sorting by decks puts the player with the most first',
   (select bool_and(deck_count >= coalesce(prev, deck_count)) from (
      select deck_count, lag(deck_count) over (order by ord desc) as prev
-     from public.admin_list_users(p_sort => 'deck_count', p_ascending => false, p_limit => 200) with ordinality as x(id, email, display_name, is_admin, admin_note, admin_since, created_at, last_sign_in_at, email_confirmed_at, banned_until, deck_count, collection_count, journey_count, total_count, ord)
+     from public.admin_list_users(p_sort => 'deck_count', p_ascending => false, p_limit => 200) with ordinality as x(id, email, display_name, is_admin, admin_note, admin_since, created_at, last_seen_at, email_confirmed_at, banned_until, deck_count, collection_count, journey_count, total_count, ord)
    ) s));
 select chk('the total counts every match, not the page',
   (select bool_and(total_count >= 2) from public.admin_list_users(p_search => 'dash-', p_limit => 1))
@@ -66,6 +66,29 @@ select chk('the total counts every match, not the page',
 select chk('paging by email returns the next row, not the same one',
   (select email from public.admin_list_users(p_search => 'dash-', p_sort => 'email', p_ascending => true, p_limit => 1))
   <> (select email from public.admin_list_users(p_search => 'dash-', p_sort => 'email', p_ascending => true, p_offset => 1, p_limit => 1)));
+
+reset role;
+
+-- === Users list: last seen is the latest of sign-in, session activity and the account's own saves ===
+update auth.users set last_sign_in_at = now() - interval '30 days' where id = 'bbbbbbbb-0000-4000-8000-0000000000d1';
+update public.decks set updated_at = now() - interval '10 days' where user_id = 'bbbbbbbb-0000-4000-8000-0000000000d1';
+insert into auth.sessions (id, user_id, created_at, updated_at, refreshed_at)
+values (gen_random_uuid(), 'bbbbbbbb-0000-4000-8000-0000000000d1', now() - interval '30 days', now() - interval '2 hours',
+        (now() - interval '2 hours') at time zone 'utc');
+
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"aaaaaaaa-0000-4000-8000-0000000000d1"}';
+select chk('last seen follows the session refresh, not the old sign-in',
+  (select last_seen_at between now() - interval '2 hours 1 minute' and now() - interval '1 hour 59 minutes'
+   from public.admin_list_users(p_search => 'dash-player@test.invalid')));
+select chk('sorting by last seen puts the most recent first',
+  (select bool_and(last_seen_at <= coalesce(prev, last_seen_at)) from (
+     select last_seen_at, lag(last_seen_at) over (order by ord) as prev
+     from public.admin_list_users(p_sort => 'last_seen_at', p_ascending => false, p_limit => 200) with ordinality as x(id, email, display_name, is_admin, admin_note, admin_since, created_at, last_seen_at, email_confirmed_at, banned_until, deck_count, collection_count, journey_count, total_count, ord)
+     where last_seen_at is not null
+   ) s));
+select refused('no API role calls the last-seen helper directly',
+  $q$select public.account_last_seen_at('bbbbbbbb-0000-4000-8000-0000000000d1', null, null)$q$);
 
 reset role;
 

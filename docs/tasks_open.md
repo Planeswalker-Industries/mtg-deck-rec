@@ -1,6 +1,6 @@
 # Open tasks
 
-Open work, most important first: the order is the priority. A ticket holds only what is left to do. No checked boxes, state snapshots or history: git has those. A closed ticket becomes one sentence in [`tasks_closed.md`](tasks_closed.md). Ids are never reused; the next new id is T125. The admin panel's Tickets screen (`/admin/tickets`) reads both files, so keep the shapes below.
+Open work, most important first: the order is the priority. A ticket holds only what is left to do. No checked boxes, state snapshots or history: git has those. A closed ticket becomes one sentence in [`tasks_closed.md`](tasks_closed.md). Ids are never reused; the next new id is T129. The admin panel's Tickets screen (`/admin/tickets`) reads both files, so keep the shapes below.
 
 - **Now**: in progress or next up.
 - **Next**: ready, after Now.
@@ -11,11 +11,26 @@ A ticket is a `### Tnnn: Title` heading, one line `Area · note`, then what is l
 
 ## Now
 
+### T126: Partners, Backgrounds and companions
+
+Deck tool · Owner, 2026-12-06: the build start's partner field and headerless partner pastes are done (contract v44); these gaps remain
+
+- [ ] **Lone Background:** a Background picked or pasted alone counts as a legal commander (`canBeCommander`); flag it until a Choose a Background commander joins it
+- [ ] **Deckbuilder:** the Partner button shows on every legendary card while the deck has one commander; offer it only on cards that pair with the current commander
+- [ ] **Deck lookup:** looking up decks for a commander with no play data works for one commander only (`use-commander-lookup.ts`); support pairs
+- [ ] **Companions:** a pasted `Companion` section is kept apart from the 100, then dropped: validation, recommendations and saving ignore it, its deckbuilding condition is never checked, and Build and the Deckbuilder can't add one. Any commander can take a companion, so it is a deck slot, not a second commander
+
 ### T121: How we measure a better recommendation
 
 Recommendations · Owner, 2026-12-05, after T119; comes before the next ranking sprint
 
 Hiding cards from a real deck and checking the ranker puts them back grades whether it re-finds what the player already had, not whether it suggests something better. Against that answer key every ranking idea lands within a point of v2 (T119's needs model: +0.3 recall, 1.3 of 20 cards changed). Before the next ranking sprint, decide what "better" means and how to measure it: swipe accept rates in the app (needs traffic), a larger blind review of top-20 lists by experienced players (the `/rate` rater, T014), the cards players add to a deck later (if the corpus keeps older versions of a deck), or tournament results. Then set the bar a drastic improvement has to clear.
+
+- [ ] Measure the two journeys players take, not the half-finished deck: a pasted complete deck to improve (cuts, swaps, adds after cuts) and a collection building a deck for a commander. Half-finished decks are rare, yet the hold-out test v1 and v2 were gated on grades that case; keep it as a guard against harm only
+- [ ] Keep deck revisions: the corpus overwrites a deck when the crawl sees an update, so no earlier version survives to show what players changed. Storing a deck's previous list on change (a schema change, owner approval) starts the answer key for complete-deck improvement
+- [ ] A revision test for complete decks: do our cuts and swaps predict what players took out and put in, with a blind review of the changes they didn't make
+- [ ] Rebuild test: keep near-duplicates of a graded deck (an earlier version or a copy under the same commander) out of the base, since their commander pairs point at the graded deck's own cards
+- [ ] Pair affinity as two learned features, on-plan and off-plan pairs (T122 plans), refit and gated, in place of the pair gate's dropping of off-plan pairs
 
 ### T027: Large collection imports fail
 
@@ -60,6 +75,42 @@ Ops · Owner only: dashboards, superuser and the owner's own files · Absorbs T0
 - [ ] `EMAIL_FROM` and `MAILPIT_URL=http://127.0.0.1:56324` in `apps/web/.env.local`, so the reply test in `e2e/feedback.spec.ts` runs instead of skipping
 
 ## Next
+
+### T127: Plan-aware Build with the pair gate
+
+Recommendations · Owner, 2026-12-07: T122's plan + gate ships for Build from a collection, served as reviewed (report `collection-builds-decision.md` under `$MTG_DATA_DIR/reports`, "What serving needs")
+
+- [ ] **Plan fit in serving:** the K 100 fit's plan × card lifts, each commander's plan mix and the package flags (20 of 100 plans are packages, never a theme) in tables a precompute step fills. A schema change: present it to the owner before building
+- [ ] **Refit job:** the worker refits plans from the corpus and the v3 row with them; a row that doesn't match the served fit is refused
+- [ ] **v3 row:** v2's features plus plan lift and plan probability in `app_config.learned_ranker`, fitted by `eval:ranker`, never hand-set
+- [ ] **Strongest-deck rule:** Build runs once per candidate theme (the commander's top 3, 75% theme share) and keeps the build with the highest mean score; three builds per request, so measure the latency first
+- [ ] **Pair gate:** an all-deck pair counts only when both cards are played with the commander (0.005 smoothed commander rate) or on its top theme (lift 2); the commander's own pairs always count. These thresholds and the 75% theme share (worker constants `PAIR_PLAYED_MIN`, `REFERENCE_ON_PLAN_LIFT`, `PLAN_SHARE` in `eval-rebuild.ts`) move to `app_config`
+- [ ] **Build only:** adds and swaps for a complete deck keep v2 until recall or EASE (T125) measures plans there
+- [ ] **Before release:** `regress`, a collection walk, and a commander without a plan mix still builds (falls back to its colours' mix)
+- [ ] **Follow-up:** plans drop 6.5 well-played cards per rebuild-test build (0.9 on real collections); find which and whether the build should keep them
+
+### T128: "Why this card" on learned scores
+
+Recommendations · Found 2026-12-07 reviewing zero-weight score inputs; display only, totals and ranking unchanged
+
+`learnedAddBreakdown` (`learned-adds.ts`) shows a component when its features pushed the card above the fit's average candidate, and stores the card's total in that component rather than the component's own value.
+
+- [ ] **Staple row reads backwards:** the fitted staple weight is negative (v2 −0.018, v3 −0.013), so "Widely printed: turns up in a lot of precons and reprints" shows on cards printed *less* than average (staple score under 0.243); checked with hosted's v2 row. Put the raw staple score in `components.staple` at weight 0 and give staple no row (`FEATURE_COMPONENT['staple score']` null)
+- [ ] **Staple tie-break reversed:** `byStaple` (`rank.ts`) reads `components.staple`, which on learned scores is the total or null, so exact ties put the less-printed card first in adds, builds and the journey (`use-deck-journey.ts`); the fix above fixes it
+- [ ] **v3 plan features as "Goes with your cards":** `plan lift (log)` and `plan probability (log)` map to `deck`, whose label means pair affinity, and plan probability is mostly the colours' rate. Give them their own component (a contract change: owner first) or no row, before T127 serves v3
+- [ ] Unit tests on the breakdown with a negative-weight feature: no row for it, the raw staple score kept, `byStaple` puts the wider staple first
+
+### T125: EASE item-item model in the ranker
+
+Recommendations · Proof of concept 2026-12-07 (unmerged branch `ease-poc`; report `ranker-2026-12-07T03-16-47-378Z.md` under `$MTG_DATA_DIR/reports`); after T121 sets the bar
+
+The 2026-12-02 ranking research ruled EASE (Steck 2019) out as global and needing tooling we lack. Fitted per commander instead (its training decks, its 1,000 most-played cards, ridge 0.25 × its deck count, near copies of a graded deck taken back out by a rank-1 downdate), it is a 60-line TypeScript inverse, about 0.4 s per commander. On `eval:ranker`'s development half (2,957 graded decks, 1,023 fit decks) it is the strongest single signal measured so far: alone 32.4% recall@20 against neighbour vote's 29.8% and app v2's 29.7%; added to the full learned model 34.7% against 32.7% (deep recall 31.9% against 29.9%, Sol Ring rate 13.6% against 14.3%). With EASE in, neighbour vote adds nothing. This is still the re-find measure on about 90 visible cards, so it speaks for complete-deck improvements (adds), not for collection builds.
+
+- [ ] Full-size run (2,000 fit decks, 10,000 graded), with a paired interval against `learned: + bracket`; sweep the ridge and the card cap; commanders under 20 decks get no model today, so try a colour-identity model for them
+- [ ] Complete-deck cuts: score each deck card from the rest of the deck (leave-one-out) through `eval:holdout`'s planted-cut test, against today's cuts
+- [ ] Collection builds: refit the exported learned row with an EASE column and run it through the T122 rebuild test (recovery, distinctive recovery, pairing-only, staple intrusion). EASE scores nothing on the first pick and then follows the build's own picks, so it can drift the way pair affinity does
+- [ ] Serving: 2,172 commanders × about 620² weights is too much to store whole. Measure what pruning the weights (top weights per card, or positive weights above a floor) costs in recall, and the storage left against the pair tables; precompute writes only changed rows
+- [ ] Schema and contract changes go to the owner first; the new score ships at weight 0 until `eval:holdout`'s gate passes
 
 ### T116: TopDeck evaluation and the switch
 

@@ -59,6 +59,7 @@ import {
   stapleOf,
   roleTargetsFor,
   type CardPlayRates,
+  type PlanContext,
   type RankCard,
   type RankCorpus,
 } from './rank';
@@ -71,7 +72,8 @@ import { blendScore } from './swap';
  * 1. Skeleton: the land and basic land counts the commander's decks run (a typical count for its colours until they
  *    count, `app_config.scoring.build`), the role targets and the curve, and with `statTargets` the card types and
  *    curve Deck stats grades the deck against, so a build passes the check the player sees next.
- * 2. Role quotas: while a role is under its target, the best card by m(c | picks) among those filling it. Then card
+ * 2. Role quotas: while a role is under its target (or its band's low edge, `roleFill`), the best card by m(c | picks)
+ *    among those filling it. Then card
  *    types and curve bars under the low edge of their band, the same way, without pushing another line over its own.
  * 3. Greedy fill of the remaining nonland slots: each step picks the card with the highest m(c | picks), the add score
  *    (`weights.add`) against the deck so far, so role, curve and affinity needs move with every pick, among the cards
@@ -212,6 +214,16 @@ export interface BuildInput {
   statTargets?: StatTargets | null;
   /** The current month, 'YYYY-MM' (`monthOf`): cards' ages for a v2 learned ranker, which requires it. */
   month?: string | null;
+  /**
+   * The deck's plan (T122, evaluation only): a v3 learned ranker's plan inputs, which it requires. It holds for the
+   * whole build; rankers before v3 and the blend ignore it.
+   */
+  plan?: PlanContext | null;
+  /**
+   * How far role quotas fill (T122, evaluation only): 'target' (the default) to the rounded target, 'lowEdge' only to the
+   * low edge of the role's band, as card types and curve bars fill; the greedy fill decides the rest.
+   */
+  roleFill?: 'target' | 'lowEdge';
 }
 
 export interface BuildRanking {
@@ -316,7 +328,7 @@ export function buildDeck(input: BuildInput): BuildRanking {
     cards,
     corpus,
     input.staples,
-    { bracket, month: input.month },
+    { bracket, month: input.month, plan: input.plan },
   );
 
   /** m(c | deck): the add score against a deck's role shortfalls, curve and affinity. */
@@ -506,11 +518,12 @@ export function buildDeck(input: BuildInput): BuildRanking {
   const openLands = openPool.filter(isLand);
 
   // Role quotas, the role furthest under its target first; a role nothing left can fill is done.
+  const quota = (t: RoleTarget) => (input.roleFill === 'lowEdge' ? Math.ceil(lowerEdge(t.target)) : Math.round(t.target));
   const done = new Set<string>();
   for (;;) {
     const filled = (t: RoleTarget) => (roleCounts.get(t.roleId) ?? 0) / t.target;
     const short = targets
-      .filter((t) => t.target > 0 && !done.has(t.roleId) && (roleCounts.get(t.roleId) ?? 0) < Math.round(t.target))
+      .filter((t) => t.target > 0 && !done.has(t.roleId) && (roleCounts.get(t.roleId) ?? 0) < quota(t))
       .sort((a, b) => filled(a) - filled(b) || a.roleId.localeCompare(b.roleId));
     const role = short[0];
     if (!role || !nonlandRoom()) break;

@@ -7,7 +7,7 @@ import Link from "next/link";
 import { displayName } from "@/lib/cards";
 import { CardBack } from "@/components/deck/card-back";
 import { DealtCard } from "./dealt-card";
-import { ZoomableCard } from "./card-zoom";
+import { ZoomableCard, type ZoomPrintings } from "./card-zoom";
 import { OwnedCorner } from "./owned-corner";
 
 export interface PocketItem {
@@ -30,6 +30,8 @@ export interface PocketItem {
   footer?: ReactNode;
   /** The pocket's `data-tour` id, for the tours: on the part a tap selects or follows. */
   tourTarget?: string;
+  /** Printings the enlarged card flips through (the collection's owned printings); needs `zoomable`. */
+  printings?: () => ZoomPrintings | undefined;
 }
 
 const GRID_SIZES = "(min-width: 1024px) 160px, (min-width: 640px) 25vw, 33vw";
@@ -189,7 +191,7 @@ export function PocketGrid({
           return (
             <li key={item.href ?? item.card.id} className="min-w-0">
               {zoomable ? (
-                <ZoomableCard card={item.card} trigger={onSelect || item.href ? "icon" : "tap"}>
+                <ZoomableCard card={item.card} trigger={onSelect || item.href ? "icon" : "tap"} printings={item.printings}>
                   {pocket}
                 </ZoomableCard>
               ) : (
