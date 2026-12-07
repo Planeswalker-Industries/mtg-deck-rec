@@ -82,17 +82,22 @@ Ops · Owner only: dashboards, superuser and the owner's own files · Absorbs T0
 
 ## Next
 
-### T128: A learned model trained to build
+### T129: A learned model trained to build
 
 Recommendations · Owner, 2026-12-07, after T127: v1 and v2 learned from finishing a deck that is 90% done, so they were never trained to build from a commander, where the hand-weighted blend rebuilds more of a real deck (rebuild test +3.4 points)
 
 - [ ] Fit the learned row on the build job (features read as a build from the commander alone sees them) and grade it on the rebuild test in both Build modes against T127's verdict; it replaces the blend in Build only if it wins there. Plan lift and probability (T122's shelved v3 features) may join as features if the fit keeps them
 
-### T129: "Why this card" labels under the learned ranker
+### T128: "Why this card" on learned scores
 
-Recommendations · Found 2026-12-07 reviewing live scoring: a learned row's component shows whenever its contribution is positive
+Recommendations · Found 2026-12-07 reviewing zero-weight score inputs; display only, totals and ranking unchanged
 
-- [ ] "Widely printed" shows on cards less printed than average: the staple weight is negative in v2 (`learnedAddBreakdown`, `learned-adds.ts`), so the label follows the sign, not the card. Show it only where the card is widely printed and the part adds to the score; tests on breakdown signs and labels
+`learnedAddBreakdown` (`learned-adds.ts`) shows a component when its features pushed the card above the fit's average candidate, and stores the card's total in that component rather than the component's own value.
+
+- [ ] **Staple row reads backwards:** the fitted staple weight is negative (v2 −0.018, v3 −0.013), so "Widely printed: turns up in a lot of precons and reprints" shows on cards printed *less* than average (staple score under 0.243); checked with hosted's v2 row. Put the raw staple score in `components.staple` at weight 0 and give staple no row (`FEATURE_COMPONENT['staple score']` null)
+- [ ] **Staple tie-break reversed:** `byStaple` (`rank.ts`) reads `components.staple`, which on learned scores is the total or null, so exact ties put the less-printed card first in adds, builds and the journey (`use-deck-journey.ts`); the fix above fixes it
+- [ ] **v3 plan features as "Goes with your cards":** `plan lift (log)` and `plan probability (log)` map to `deck`, whose label means pair affinity, and plan probability is mostly the colours' rate. Give them their own component (a contract change: owner first) or no row, before T127 serves v3
+- [ ] Unit tests on the breakdown with a negative-weight feature: no row for it, the raw staple score kept, `byStaple` puts the wider staple first
 
 ### T125: EASE item-item model in the ranker
 
