@@ -20,6 +20,7 @@ import {
   CircleAlert,
   HeartPulse,
   House,
+  ListTodo,
   Inbox,
   Layers,
   Library,
@@ -34,6 +35,7 @@ import {
 } from "lucide-react";
 import { MenuIcon } from "./menu-icon";
 import { useOpenCounts } from "./open-counts";
+import { useTicketBoard } from "./tickets-view";
 
 /**
  * React Admin's own <Layout>, rebuilt so the admin area sits inside the site rather than on top of it.
@@ -126,12 +128,16 @@ function Item({ to, label, icon, badge }: { to: string; label: string; icon: Luc
 
 function AdminMenu() {
   const counts = useOpenCounts();
+  const tickets = useTicketBoard();
   return (
     <Menu>
       <Menu.DashboardItem primaryText="Home" leftIcon={<MenuIcon icon={House} />} />
       <MenuGroup label="Inbox">
         <Item to="/reports" label="Feedback reports" icon={Inbox} badge={<CountBadge count={counts.data?.reports} label="open" />} />
         <Item to="/errors" label="Error tickets" icon={CircleAlert} badge={<CountBadge count={counts.data?.errors} label="open" />} />
+      </MenuGroup>
+      <MenuGroup label="Project">
+        <Item to="/tickets" label="Tickets" icon={ListTodo} badge={<CountBadge count={tickets.data?.openCount} label="open" />} />
       </MenuGroup>
       <MenuGroup label="People">
         <Item to="/users" label="Users" icon={Users} />

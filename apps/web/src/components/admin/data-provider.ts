@@ -39,6 +39,7 @@ import {
   type AdminServiceHealth,
   type AdminUserPage,
 } from "@/lib/admin/types";
+import type { TicketBoard } from "@mtg/core/tickets";
 import type { UpdateAdminSettingInput } from "@/lib/admin/schemas";
 import type { AdminSetting } from "@/lib/admin/settings";
 
@@ -373,6 +374,8 @@ const provider = {
   revalidatePage: (path: string) => call<{ path: string }>(REVALIDATE, { method: "POST", body: JSON.stringify({ path }) }),
   getSettings: () => call<AdminSetting[]>(SETTINGS),
   getBuildExplainer: () => call<AdminBuildExplainer>("/api/admin/build-explainer"),
+  /** The project's ticket list, read from docs/tasks_open.md and docs/tasks_closed.md as deployed. */
+  getTickets: () => call<TicketBoard>("/api/admin/tickets"),
   saveSetting: (input: UpdateAdminSettingInput) =>
     call<{ key: string; updatedAt: string }>(SETTINGS, { method: "PUT", body: JSON.stringify(input) }),
 };
@@ -424,6 +427,7 @@ export type AdminDataProvider = DataProvider &
     | "getServiceHealth"
     | "getSettings"
     | "getBuildExplainer"
+    | "getTickets"
     | "saveSetting"
     | "hideDeck"
     | "renameDeck"
