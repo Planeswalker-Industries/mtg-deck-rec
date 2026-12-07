@@ -18,6 +18,8 @@ const ROW = "flex min-h-11 cursor-pointer list-none items-baseline gap-3 py-2 [&
 const SKELETON_SECTIONS = 3;
 /** The ticket list changes only with a deploy, so the menu's count and the screen share one read for this long. */
 const TICKETS_STALE_MS = 300_000;
+/** Problems listed before the rest are summed up: a file in the wrong shape trips one per line. */
+const MAX_PROBLEMS_SHOWN = 10;
 /** Where the list lives, for the note under the title. */
 const OPEN_FILE_URL = "https://github.com/Planeswalker-Industries/mtg-deck-rec/blob/develop/docs/tasks_open.md";
 
@@ -30,7 +32,8 @@ export function useTicketBoard() {
 }
 
 /**
- * The project's ticket list as deployed, read from docs/tasks_open.md and docs/tasks_closed.md. Read-only: the files
+ * The project's ticket list, read from docs/tasks_open.md and docs/tasks_closed.md (live from `develop` on Vercel,
+ * this deploy's copy locally or when GitHub doesn't answer). Read-only: the files
  * are the record, and they change through commits, not here. Open tickets in priority order under Now, Next, Waiting
  * and Later; closed ones folded at the bottom, newest first.
  */
@@ -67,11 +70,12 @@ export function TicketsView() {
               </li>
             </ul>
             <p className="w-full text-sm text-muted-foreground">
-              The order is the priority. Read from the{" "}
+              The order is the priority. {data.source === "develop" ? "Live from the " : "From this deploy's copy of the "}
               <a href={OPEN_FILE_URL} className={TEXT_LINK} target="_blank" rel="noreferrer">
                 ticket files
-              </a>{" "}
-              as deployed; the next new id is <span className="font-mono">{data.nextId ?? "unknown"}</span>.
+              </a>
+              {data.source === "develop" ? " on develop" : ""}; the next new id is{" "}
+              <span className="font-mono">{data.nextId ?? "unknown"}</span>.
             </p>
           </section>
           {data.problems.length > 0 && <Problems problems={data.problems} />}
@@ -92,9 +96,10 @@ function Problems({ problems }: { problems: string[] }) {
         <TriangleAlert aria-hidden className="size-4" /> The files break their own format
       </h2>
       <ul className="list-disc pl-5">
-        {problems.map((p) => (
-          <li key={p}>{p}</li>
+        {problems.slice(0, MAX_PROBLEMS_SHOWN).map((p, i) => (
+          <li key={i}>{p}</li>
         ))}
+        {problems.length > MAX_PROBLEMS_SHOWN && <li>and {(problems.length - MAX_PROBLEMS_SHOWN).toLocaleString()} more</li>}
       </ul>
     </section>
   );

@@ -36,10 +36,10 @@ import {
   type AdminErrorTriage,
   type AdminReportErrorTicket,
   type AdminBuildExplainer,
+  type AdminTicketBoard,
   type AdminServiceHealth,
   type AdminUserPage,
 } from "@/lib/admin/types";
-import type { TicketBoard } from "@mtg/core/tickets";
 import type { UpdateAdminSettingInput } from "@/lib/admin/schemas";
 import type { AdminSetting } from "@/lib/admin/settings";
 
@@ -374,8 +374,8 @@ const provider = {
   revalidatePage: (path: string) => call<{ path: string }>(REVALIDATE, { method: "POST", body: JSON.stringify({ path }) }),
   getSettings: () => call<AdminSetting[]>(SETTINGS),
   getBuildExplainer: () => call<AdminBuildExplainer>("/api/admin/build-explainer"),
-  /** The project's ticket list, read from docs/tasks_open.md and docs/tasks_closed.md as deployed. */
-  getTickets: () => call<TicketBoard>("/api/admin/tickets"),
+  /** The project's ticket list (docs/tasks_open.md, docs/tasks_closed.md), live from `develop` on Vercel. */
+  getTickets: () => call<AdminTicketBoard>("/api/admin/tickets"),
   saveSetting: (input: UpdateAdminSettingInput) =>
     call<{ key: string; updatedAt: string }>(SETTINGS, { method: "PUT", body: JSON.stringify(input) }),
 };
