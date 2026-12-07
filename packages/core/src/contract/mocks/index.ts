@@ -1156,8 +1156,16 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
       offset = 0,
       sort,
       ownedOnly,
+      partnerFor,
     }) {
       const needle = q.trim().toLowerCase();
+      // The mock catalog pairs any two cards that can share the command zone; the server applies the pair rules.
+      if (partnerFor !== undefined) {
+        const partners = mockCards
+          .filter((c) => c.id !== partnerFor && c.partner !== undefined && c.name.toLowerCase().includes(needle))
+          .slice(0, limit);
+        return delay(ok(byId.get(partnerFor)?.partner ? partners : []), 50);
+      }
       const filtered = colorIdentity !== undefined || types.length > 0 || manaValues.length > 0;
       const inBar = (mv: number, bar: number) => (bar >= CURVE_TOP_MANA_VALUE ? mv >= bar : Math.floor(mv) === bar);
       if (needle.length < 2 && !filtered) return delay(fail('VALIDATION', 'Type at least 2 letters.'));

@@ -1,4 +1,5 @@
-import type { CardSearchSort, CardSummary, CardTypeFilter } from "@mtg/core/contract";
+import { isValidPartnerPair } from "@mtg/core/commander";
+import type { CardId, CardSearchSort, CardSummary, CardTypeFilter } from "@mtg/core/contract";
 import { CURVE_TOP_MANA_VALUE } from "@mtg/core/journey";
 import { normalizeName } from "@mtg/core/parse";
 import { cardRowFromDocument, colorsToMask } from "@mtg/core/search";
@@ -22,6 +23,7 @@ export type SearchSource =
   | "index-filtered" // the same, answering the deckbuilder's colour/type/mana search or its browse
   | "postgres-filtered" // the deckbuilder's search, fallen back to search_cards_filtered
   | "postgres-owned" // the deckbuilder's search limited to a collection, which only Postgres answers
+  | "postgres-partners" // a second commander for the build start, which only Postgres answers
   | "postgres-unconfigured" // no SEARCH_API_URL or SEARCH_API_TOKEN in this environment
   | "postgres-index-failed" // the index is configured but did not answer; the warning is in the server log
   | "empty"; // the query was too short to run
@@ -49,11 +51,16 @@ export interface CardSearchQuery {
   sort?: CardSearchSort | undefined;
   /** Only these cards: the collection the search is limited to. */
   ownedCardIds?: readonly number[] | undefined;
+  /** Only commanders that pair legally with this one. */
+  partnerFor?: CardId | undefined;
 }
 
 export async function searchCards(db: PublicClient, input: CardSearchQuery): Promise<SearchResult> {
   const { q, commanderEligible = false, limit = 8 } = input;
   const query = normalizeName(q);
+  if (input.partnerFor !== undefined) {
+    return { cards: await searchPartners(db, input.partnerFor, query, limit, input.ownedCardIds), source: "postgres-partners" };
+  }
   // The deckbuilder's search: narrowed by colours, type or mana value, or paged past the first screen. It browses by
   // play rate when there is no name, so unlike a plain search an empty query is a real question here.
   const filtered =
@@ -141,3 +148,50 @@ async function searchFiltered(db: PublicClient, input: Omit<CardSearchQuery, "q"
     return row ? [toCardSummary(row)] : [];
   });
 }
+
+/** The columns the pair rules read, for every card that can share the command zone. */
+interface PartnerRow {
+  id: number;
+  name: string;
+  partner_kind: string | null;
+  partner_qualifier: string | null;
+}
+
+/**
+ * Commanders that can share the command zone with `partnerFor`, in name order, whose names hold `query` (empty: all).
+ * Only Postgres answers: the index can't filter on partner kinds, and the cards that have one are a few hundred, so
+ * they are read whole and the pair rules (`isValidPartnerPair`) run here.
+ */
+async function searchPartners(
+  db: PublicClient,
+  partnerFor: CardId,
+  query: string,
+  limit: number,
+  ownedCardIds: readonly number[] | undefined,
+): Promise<CardSummary[]> {
+  const { data, error } = await db
+    .from("cards")
+    .select("id, name, partner_kind, partner_qualifier")
+    .not("partner_kind", "is", null)
+    .eq("can_be_commander", true)
+    .eq("legal_commander", "legal")
+    .is("deleted_at", null);
+  if (error) throw new Error(`Partner search failed: ${error.message}`);
+  const rows = data as PartnerRow[];
+  const first = rows.find((r) => r.id === partnerFor);
+  if (!first) return [];
+  const owned = ownedCardIds ? new Set(ownedCardIds) : null;
+  const ids = rows
+    .filter((r) => r.id !== first.id && isValidPartnerPair(toFacts(first), toFacts(r)))
+    .filter((r) => (query === "" || normalizeName(r.name).includes(query)) && (owned === null || owned.has(r.id)))
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .slice(0, limit)
+    .map((r) => r.id);
+  const cards = await fetchCardsById(db, ids);
+  return ids.flatMap((id) => {
+    const row = cards.get(id);
+    return row ? [toCardSummary(row)] : [];
+  });
+}
+
+const toFacts = (row: PartnerRow) => ({ name: row.name, partnerKind: row.partner_kind, partnerQualifier: row.partner_qualifier });

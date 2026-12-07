@@ -1,6 +1,6 @@
 import type { CommanderCardFacts } from "@mtg/core/commander";
 import { maskToIdentity } from "@mtg/core/commander";
-import type { CardId, CardImages, CardSummary, Finish, OracleId } from "@mtg/core/contract";
+import type { CardId, CardImages, CardSummary, Finish, OracleId, PartnerKind } from "@mtg/core/contract";
 import type { RankCard } from "@mtg/core/scoring";
 import { manaLetters } from "@mtg/core/journey";
 import { CARD_ROW_DOCUMENT_FIELDS, cardRowFromDocument } from "@mtg/core/search";
@@ -47,6 +47,19 @@ export interface CardRow {
   layout: string | null;
 }
 
+/** The partner kinds the catalog sync writes (`partnerOf` in the worker); anything else is left off a CardSummary. */
+const PARTNER_KINDS: ReadonlySet<string> = new Set<PartnerKind>([
+  "partner",
+  "partner_with",
+  "partner_qualified",
+  "friends_forever",
+  "choose_background",
+  "background",
+  "doctor",
+  "doctors_companion",
+]);
+const isPartnerKind = (kind: string | null): kind is PartnerKind => kind !== null && PARTNER_KINDS.has(kind);
+
 const todayIso = () => new Date().toISOString().slice(0, 10);
 
 const toFinish = (finish: string | null): Finish => (finish === "foil" || finish === "etched" ? finish : "nonfoil");
@@ -79,6 +92,7 @@ export function toCardSummary(row: CardRow, today = todayIso()): CardSummary {
     ...manaFields(row),
     ...(row.layout ? { layout: row.layout } : {}),
     ...(row.artist ? { artist: row.artist } : {}),
+    ...(isPartnerKind(row.partner_kind) ? { partner: row.partner_kind } : {}),
     price:
       row.reference_price_usd !== null && row.prices_as_of !== null
         ? { usd: Number(row.reference_price_usd), finish: toFinish(row.reference_price_finish), asOf: row.prices_as_of, source: "scryfall" }
