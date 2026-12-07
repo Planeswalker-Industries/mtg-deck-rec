@@ -66,7 +66,8 @@ const plural = (n: number, word: string) => `${n.toLocaleString()} ${word}${n ==
  */
 export function crawlProgressLine(run: NonNullable<AdminCrawlSource["lastRun"]>): string {
   const seen = run.progressAt ? `last progress ${ago(run.progressAt)}` : "no progress yet";
-  return `Running · ${plural(run.commandersVisited, "commander")} · ${plural(run.decksWritten, "deck")} written · ${seen}`;
+  // The counters only fill in as commanders finish, so for long stretches the start is what says the run is alive.
+  return `Running · started ${ago(run.startedAt)} · ${plural(run.commandersVisited, "commander")} · ${plural(run.decksWritten, "deck")} written · ${seen}`;
 }
 
 /** A source's state in the job colours: add for a healthy run, cut for a failed or stopped one. */
@@ -108,7 +109,7 @@ function SourceCard({ source, index }: { source: AdminCrawlSource; index: number
       </div>
 
       <div className="flex items-baseline gap-2">
-        <span className="font-heading text-2xl leading-none font-mono text-foreground">{source.decks.toLocaleString()}</span>
+        <span className="text-2xl leading-none font-mono text-foreground">{source.decks.toLocaleString()}</span>
         <span className="text-sm text-muted-foreground">decks</span>
       </div>
 

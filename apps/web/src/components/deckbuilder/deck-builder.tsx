@@ -141,7 +141,7 @@ export function DeckBuilder({
         <section aria-label="Deck list" data-tour={tour && `${tour}.list`} className={cn(HALF_SHEET, "min-w-0 scroll-mt-[var(--deck-bar-height,0px)]", tab === "add" && "max-lg:hidden")}>
           <div className={cn(HALF_SCROLL, "flex flex-col gap-5 pt-4")}>
             <section aria-labelledby="builder-commanders" className="flex flex-col gap-2">
-              <h2 id="builder-commanders" className="font-heading text-xl leading-none font-semibold">
+              <h2 id="builder-commanders" className="font-heading text-xl leading-none font-semibold tracking-tight">
                 Commander{builder.commanders.length > 1 ? "s" : ""}
               </h2>
               {builder.commanders.length === 0 ? (
@@ -165,7 +165,7 @@ export function DeckBuilder({
             </section>
             {builder.groups.map((group) => (
               <section key={group.key} aria-label={groupHeading(group.label)} className="flex flex-col gap-2">
-                <h2 className="font-heading text-xl leading-none font-semibold">
+                <h2 className="font-heading text-xl leading-none font-semibold tracking-tight">
                   {groupHeading(group.label)} <span className="font-mono text-sm font-normal text-muted-foreground">{group.count}</span>
                 </h2>
                 <ul aria-label={groupHeading(group.label)} className="flex flex-col gap-1.5">

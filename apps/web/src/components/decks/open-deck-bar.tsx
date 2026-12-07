@@ -43,7 +43,7 @@ export function OpenDeckBar({ deck, onClose }: { deck: OpenDeck; onClose: () => 
   return (
     <section aria-label="Saved deck" className="sheet flex flex-wrap items-center gap-x-3 gap-y-2 p-4 max-sm:-mx-4 sm:p-5">
       <div className="min-w-0">
-        <p className="truncate font-heading text-xl leading-none font-semibold">{deck.name}</p>
+        <p className="truncate font-heading text-xl leading-none font-semibold tracking-tight">{deck.name}</p>
         {deck.status === "error" ? (
           <ErrorText className="mt-1">{deck.message ?? STATUS.error}</ErrorText>
         ) : (

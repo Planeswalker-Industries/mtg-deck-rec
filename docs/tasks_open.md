@@ -1,37 +1,50 @@
 # Open tasks
 
-Open work in priority order, most important first. Each ticket holds what it takes to finish it; history is in git, and closed tickets are one line each in [`tasks_closed.md`](tasks_closed.md). Ids are never reused. The next new id is T123.
+Open work, most important first: the order is the priority. A ticket holds only what is left to do. No checked boxes, state snapshots or history: git has those. A closed ticket becomes one sentence in [`tasks_closed.md`](tasks_closed.md). Ids are never reused; the next new id is T125. The admin panel's Tickets screen (`/admin/tickets`) reads both files, so keep the shapes below.
 
-Everything above T033 comes before the soft launch to a playgroup (owner, 2026-10-23); the rest comes after.
+- **Now**: in progress or next up.
+- **Next**: ready, after Now.
+- **Waiting**: blocked on someone outside the project, or shelved by the owner; each says what unblocks it.
+- **Later**: one line each (`- **Tnnn** …`); write a full ticket when one starts.
 
-State on **2026-10-23**: `main` at PR #164, contract v29, hosted migrations at `20261022000100` (current). Hosted `corpus.decks` 212,606, last collated and precomputed by hand 2026-10-21.
+A ticket is a `### Tnnn: Title` heading, one line `Area · note`, then what is left as `- [ ]` items or a short paragraph.
 
----
+## Now
 
-## T113: TopDeck tournament decks in the corpus
+### T121: How we measure a better recommendation
 
-**HIGH** · Data pipeline · Owner approved 2026-12-02; the deckbuilding session owns the evaluation (T116)
+Recommendations · Owner, 2026-12-05, after T119; comes before the next ranking sprint
 
-TopDeck.gg's competitive EDH tournament decks as more top-bracket decks for the corpus (`sync:topdeck` → `topdeck.tournaments`, `topdeck.decks` → collate; our ruling for them is bracket 5), standings kept for a later win-rate study and never shown. Shipped in #280: the source, `corpus.decks.declared_bracket` (checks the estimator only, never scores), the admin home's TopDeck panel and the `countTopdeckDecks` switch (off: production counts nothing from TopDeck; checked 2026-12-02, commander stats, scores and every card pair came out identical with and without TopDeck decks), and the unresolved-list retry. Rules (TopDeck Developer Terms): no player names or ids; entries TopDeck removed, or whose hosted list was taken down, leave within `resyncDays`; the key stays server-side; credit with a link wherever its data shows.
+Hiding cards from a real deck and checking the ranker puts them back grades whether it re-finds what the player already had, not whether it suggests something better. Against that answer key every ranking idea lands within a point of v2 (T119's needs model: +0.3 recall, 1.3 of 20 cards changed). Before the next ranking sprint, decide what "better" means and how to measure it: swipe accept rates in the app (needs traffic), a larger blind review of top-20 lists by experienced players (the `/rate` rater, T014), the cards players add to a deck later (if the corpus keeps older versions of a deck), or tournament results. Then set the bar a drastic improvement has to clear.
 
-Sprint "TopDeck follow-through" (plan `docs/plan_files/2026-12-02-topdeck-followthrough.md`):
+- [ ] Measure the two journeys players take, not the half-finished deck: a pasted complete deck to improve (cuts, swaps, adds after cuts) and a collection building a deck for a commander. Half-finished decks are rare, yet the hold-out test v1 and v2 were gated on grades that case; keep it as a guard against harm only
+- [ ] Keep deck revisions: the corpus overwrites a deck when the crawl sees an update, so no earlier version survives to show what players changed. Storing a deck's previous list on change (a schema change, owner approval) starts the answer key for complete-deck improvement
+- [ ] A revision test for complete decks: do our cuts and swaps predict what players took out and put in, with a blind review of the changes they didn't make
+- [ ] Collection builds are gated on the rebuild test (`eval:ranker --rebuild`, T122); on it the hand-weighted blend beats v2 by 3–4 points of recovery, so decide which scorer Build uses
+- [ ] Pair affinity as two learned features, on-plan and off-plan pairs (T122 plans), refit and gated, in place of dropping off-plan pairs
 
-- [x] Task 1: TopDeck in the worker schedule, with Run now (weekly, `topdeckEveryDays: 7`)
-- [x] Task 2: TopDeck.gg credit while its decks are counted
-- [x] Task 3: Hosted release check, then hand the data to the eval lane. Hosted on 2026-12-03 (read-only role): migrations at `20261203000200`; `topdeck.tournaments` 7,580, `topdeck.decks` 110,407, `topdeck.unresolved_entries` 2,508; `corpus.decks` with `source = 'topdeck'` 110,274 (collated 12:46 UTC); backfill `sync_runs` 1473 (`topdeck_entries`, succeeded 11:53 UTC, 208,104 read, 117,987 changed); `countTopdeckDecks` false; `corpus.edhrec_commander_cards` 1,841,420 listings over 6,989 commanders (Demonic Tutor 2,047, Lightning Bolt 1,556, Swords to Plowshares 2,691).
-- [x] Task 4: Sprint end (review fixed in #290; mock build and admin e2e passed 2026-12-03)
+### T122: Plans: build from the strategy a collection supports
 
-After the sprint: the owner turns on **Count in recommendations** if T116's measurement passes it.
+Recommendations · Offline report on whether Build makes a better deck from a collection when it knows the deck's plan (plan `docs/plan_files/2026-12-05-plans.md`); nothing stored or served
 
-## T115: Worker settings editable from the admin panel
+- [ ] Task 6: Marginal plan value
+- [ ] Task 7: Final half, blind review and the decision report
+- [ ] Task 8: Sprint end
 
-**LOW** · Admin · Owner request 2026-12-02
+### T027: Large collection imports fail
 
-Every worker's settings (`app_config.worker`, `app_config.topdeck`, `app_config.edhrec`, the crawl's pace) editable from the admin home instead of SQL, validated by the same zod schemas the worker reads, audited, platform admins only.
+Collections / Performance · Feedback report 2 (2026-11-25): "my collection won't import"
 
-## T118: Card names that decklists use but the catalog misses
+Hosted `collection_imports` 52 and 53 each staged all 29,382 rows of a pasted text import (`replace`) and never committed; 54 committed in 7 s. Suspected: `commit_collection_import` running into the API roles' 8 s statement timeout on a cold cache. A failure here now opens a ticket at `/admin/errors` (`collection.saveBatch`, code `57014` for a timeout).
 
-**MEDIUM** · Data pipeline · Owner request 2026-12-03
+- [ ] Confirm the cause from the next `collection.saveBatch` ticket, or by timing a ~30,000-row replace import against a cold hosted cache
+- [ ] If it is the timeout: raise the statement timeout for `commit_collection_import` alone (`set statement_timeout` on the function), or commit in slices; keep the import all-or-nothing
+- [ ] Time a 10,000-row import end to end locally, extending `apps/web/scripts/collection-resolve-check.ts`: per-batch resolve and commit times, no statement timeout, a responsive browser; record the numbers beside `app_config.collections`
+- [ ] Re-run a 1,000-row import on hosted
+
+### T118: Card names that decklists use but the catalog misses
+
+Data pipeline · Owner request 2026-12-03
 
 The first hosted `sync:topdeck` (2026-12-03) left 2,508 entries unresolved, nearly all on cards the catalog holds under another name. The same names reach Archidekt collation and pasted decklists through the shared resolver (`packages/core/src/parse/name-resolver.ts`, `card_names`). Counts are TopDeck entries.
 
@@ -40,176 +53,55 @@ The first hosted `sync:topdeck` (2026-12-03) left 2,508 entries unresolved, near
 - [ ] **Alternate names:** `Rick, Steadfast Leader` (26) is Greymond, Avacyn's Stalwart; `Will the Wise` (12) is Wernog, Rider's Chaplain; `Lucas, the Sharpshooter` (12, Stranger Things SLD 344); the Through the Omenpaths (OM1) names `Bayo, Irritable Instructor` (34, Electro, Assaulting Battery), `Makdee and Itla, Skysnarers` (14, Spider-Woman, Stunning Savior), `The Terminus of Return` (8, The Soul Stone) and probably `Phenomena Recorder` (27, not found). `card_names` holds 606 flavor names from `sync:printings`, but none of these: find where Scryfall's bulk data keeps them (`flavor_name`, `printed_name`, or a printing the sync skips, such as digital OM1) and store them as `flavor` or `printed` names.
 - [ ] After the next catalog sync, TopDeck's unresolved windows are read again (`topdeck.unresolved_entries`); check the count falls.
 
-## T116: TopDeck evaluation
+### T124: Hosted checks
 
-**MEDIUM** · Recommendations · Measures `countTopdeckDecks` for the owner's switch decision
+Ops · Claude, with the read-only role and production · Absorbs the open checks of T032, T033 and the error-tickets build
 
-A against B and A against C on a fresh hosted snapshot: A is today (learned v2, TopDeck off), B counts TopDeck with the same v2 weights, C counts TopDeck with v2 refit on it. The gate reads held-out player decks; TopDeck decks are their own slice; player decks are split by our estimated band (the high band is the bracket-4/5 lift). Declared brackets are a yardstick only.
+- [ ] Error tickets: hosted `SUPABASE_SECRET_KEY` is set for Production (tickets are written with it; without it they reach the console only), then a triggered failure shows its ticket at `/admin/errors`
+- [ ] Error tickets: after a week of volume, decide whether noisy warnings (`searchIndex.*`, `timeout.*`, `rateLimit.*`) need their own filter or a higher bar, and how long resolved tickets are kept (none are deleted yet)
+- [ ] The share-link kill switch activates on 403/409 on hosted (`scripts/share-kill-switch-check.ts` covers it locally)
+- [ ] `apps/web/scripts/search-parity-check.ts` passes against hosted data (`commanders` and `commander_cards` have never run with real rows), and the search index's RAM after a build (`/metrics.json`) is recorded in `deploy/README.md`
 
-Sprint "TopDeck evaluation" (plan `docs/plan_files/2026-12-03-topdeck-evaluation.md`):
+### T123: Owner chores
 
-- [x] Task 1: The eval readers honour the switch, and the baseline is what hosted serves
-- [x] Task 2: Player-deck gate, TopDeck slice and bracket bands
-- [x] Task 3: Hosted snapshot, then A against B and A against C
-- [x] Task 4: Regression fixtures for the winner, and the owner's SQL
-- [x] Task 5: Sprint end
+Ops · Owner only: dashboards, superuser and the owner's own files · Absorbs T049, T103 and the open steps of T033, T041 and T105
 
-Measured 2026-12-03 on hosted snapshot `hosted-2026-12-03.v8` (464,752 decks; seeded 10% split, 4,050 commanders, 35,303 held-out player decks, 10,688 TopDeck decks). Training: A 319,142 player decks; B and C 415,005 (TopDeck 95,863 after exact-copy dedupe). A's numbers are identical in both runs. Reports in `X:\mtg_proj\reports`: B `eval-2026-12-03T23-09-27-667Z.md`, C refit `ranker-2026-12-03T23-22-55-232Z.md` (weights `learned-ranker-2026-12-03T23-22-55-231Z.json`), C `eval-2026-12-03T23-54-26-466Z.md`.
+- [ ] Google's account chooser says "Spell Chasm": verify `spellchasm.com` in Google Search Console as a Domain property (DNS TXT at Namecheap), then Google Auth Platform → Branding (name, logo, home page and privacy URLs on `https://www.spellchasm.com`, authorized domain `spellchasm.com`) and submit it for verification
+- [ ] Vercel usage since PR #245 (2026-11-24): `vercel usage --scope steve-briscoes-projects --from 2026-11-24 --to 2026-11-27 --breakdown daily` against 2026-11-23 (FDT $2.08, FOT $1.11; that baseline includes AhrefsBot, blocked since 2026-11-24); if FDT is still high, `vercel metrics vercel.request.fdt_total_bytes -a sum --group-by route`
+- [ ] Reply to feedback report 2 ("my collection won't import") from `/admin/reports` once T027 is fixed
+- [ ] `vacuum full` on hosted `printings` (166 MB against 56 MB locally) and `search_index_queue` (199 MB with no rows) at a quiet time, since it locks the table; note the sizes before and after (database 3,305 MB on 2026-10-20)
+- [ ] Re-export the How it works MP4s in `apps/web/public/home` with `-movflags +faststart -an` (each has its index at the end and an empty audio track, so Safari reads the end of the file first); `-an` on the WebMs too
+- [ ] `EMAIL_FROM` and `MAILPIT_URL=http://127.0.0.1:56324` in `apps/web/.env.local`, so the reply test in `e2e/feedback.spec.ts` runs instead of skipping
 
-| Player decks | A | B | C |
-|---|---|---|---|
-| Gate | | FAIL | FAIL |
-| Adds recall (gate lift) | 30.5% | 28.8% (−1.75) | 29.0% (−1.48) |
-| Non-staple recall (gate lift) | 27.5% | 26.1% (−1.45) | 26.5% (−1.08) |
-| Bracket-4/5 lift (high band) | 34.1% | −3.3 | −2.8 |
-| Middle band / low band lift | | −1.2 / −1.0 | −0.9 / −0.8 |
-| Buckets under 10 / 10–49 / 50+ | 28.1 / 30.0 / 31.1% | 24.3 / 27.3 / 29.9% (all fail) | 24.7 / 27.6 / 30.1% (all fail) |
-| Cuts precision | 30.1% | 32.5% | 32.5% |
-| Collection-mode recall | 50.9% | 48.1% | 49.2% |
-| TopDeck slice, adds recall | 65.2% | +7.3 | +6.5 |
+## Next
 
-Winner: none. Hold-out grades recovery of what players built, not card quality, so it can under-credit TopDeck's stronger picks but not over-credit them. These are not narrow fails, and the high band loses most, so the measure gives no sign of a bracket-4/5 gain. Cuts precision rises 2.4 points in both.
+### T116: TopDeck evaluation and the switch
 
-No winner, so Task 4 ran no regression fixtures and wrote no hosted SQL.
+Recommendations · Decides `countTopdeckDecks`, off today
 
-Measured before a fix to the gate: B and C bucketed each commander by their own training count, so TopDeck could move a commander up a bucket and the bucket check compared different commanders. The buckets row is only approximate. The adds and non-staple lifts don't depend on buckets and fail on their own, so the verdict stands.
+Measured 2026-12-03 on hosted snapshot `hosted-2026-12-03.v8` (reports in `X:\mtg_proj\reports`): counting TopDeck decks failed the gate both with v2's weights and with v2 refit on them (adds recall −1.75 and −1.48 points, the bracket-4/5 band losing most), while cuts precision rose 2.4 points. Mixing tournament decks into the same per-commander play rates pulls a commander toward its tournament shell; the next step is TopDeck as its own learned-ranker input (a tournament rate kept apart from player rates), refit and gated. The source itself shipped as T113.
 
-Recommendation: keep `countTopdeckDecks` off. B and C mix tournament decks into the same per-commander play rates as player decks, which pulls a commander's rates toward its tournament shell. The next step is TopDeck as its own learned-ranker input (a tournament rate kept apart from player rates), refit and gated.
+- [ ] Re-measure (refit and the gate) after a few weeks of TopDeck syncs, or with TopDeck as its own input
+- [ ] The owner turns on **Count in recommendations** (admin home) only if a measurement passes it
 
-- [ ] Re-measure (refit C and the gate) after a few weeks of TopDeck syncs
+### T120: v2's penalty on new cards
 
-## T117: Fix on learned scores
+Recommendations · Found in T119's release slices (2026-12-05)
 
-**LOW** · Recommendations
+The learned ranker fits about −0.30 (per standard deviation) on "new card" (printed in the last 6 months) in every arm, so a card's first months count against it whatever its play rate says. Without the age inputs, the release-slice arm a month after release found 5.4% of a set's new cards against 1.1% with them. Try v2 without the "new card" input, or with it softened, through `cli eval:holdout` and its gate; a new score component ships at weight 0 until it passes. The release-slice mode (`eval:ranker --release-slices`) is on the unmerged `plan-value` branch if it's needed.
+
+### T117: Fix on learned scores
+
+Recommendations
 
 Fix keeps `weights.add` while `app_config.learned_ranker` is set, because its balance of add scores against deck cards' play scores hasn't been checked with learned scores. With them, Fix proposed cutting Sol Ring for Charcoal Diamond.
 
 - [ ] Check Fix with learned scores through `eval:holdout`'s repair section and the regression fixtures, and recalibrate the balance if needed
 - [ ] Then let Fix read `scoring.learned` (`apps/web/src/lib/server/recs.ts`, `getFix`)
 
-## T122: Plans: build from the strategy a collection supports
+### T075: Evaluation gate fixes
 
-**HIGH** · Recommendations · Owner, 2026-12-05
-
-v2 builds the crowd's deck out of a player's binder: about 80% of a card's score is how often this commander's decks play it, so a popular removal spell beats a sacrifice outlet, token maker and drain payoff that work better together. Offline only (no schema, nothing served): a rebuild test that measures how often Build drops a real deck's own plan for staples, plans learned from the corpus and checked to be strategies, then pool expansion, plan choice by collection and marginal plan value measured separately against bars set in the plan. Serving, the swap pass and substitute demand wait for the result. It answers T121 for collection builds only.
-
-Sprint "Plans" (plan `docs/plan_files/2026-12-05-plans.md`):
-
-- [x] Task 1: The rebuild test and v2's baseline
-- [x] Task 2: The plan model in core
-- [x] Task 3: Fit plans on the base and check they're strategies
-- [x] Task 4: Plan features in the learned ranker
-- [ ] Task 5: Plan-aware Build, each part measured separately
-- [ ] Task 6: Marginal plan value
-- [ ] Task 7: Final half, blind review and the decision report
-- [ ] Task 8: Sprint end
-
-## T121: How we measure a better recommendation
-
-**HIGH** · Recommendations · Owner, 2026-12-05, after T119
-
-Hiding cards from a real deck and checking the ranker puts them back grades whether it re-finds what the player already had, not whether it suggests something better. Against that answer key every ranking idea lands within a point of v2 (T119's needs model: +0.3 recall, 1.3 of 20 cards changed). Before the next ranking sprint, decide what "better" means and how to measure it: swipe accept rates in the app (needs traffic), a larger blind review of top-20 lists by experienced players, the cards players add to a deck later (if the corpus keeps older versions of a deck), or tournament results. Then set the bar a drastic improvement has to clear.
-
-## T120: v2's penalty on new cards
-
-**MEDIUM** · Recommendations · Found in T119's release slices (2026-12-05)
-
-The learned ranker fits about −0.30 (per standard deviation) on "new card" (printed in the last 6 months) in every arm, so a card's first months count against it whatever its play rate says. Without the age inputs, the release-slice arm a month after release found 5.4% of a set's new cards against 1.1% with them. Try v2 without the "new card" input, or with it softened, through `cli eval:holdout` and its gate; a new score component ships at weight 0 until it passes. The release-slice mode (`eval:ranker --release-slices`) is on the unmerged `plan-value` branch if it's needed.
-
-## T068: Recommendation latency (PR #139 review)
-
-**MEDIUM** · Backend / Performance
-
-2026-10-07: adds 212/243 → 306/400 ms at p50/p95; card pairs cost most, `serving_deck_affinity` 174 ms and 253 KB for an add.
-
-- [ ] Skip the card-pairs read for cuts while `affinity.lowAffinityCuts` is off, and for swaps while their `deck` weight is 0
-- [ ] After T086 reaches `main`: compare Fix's hosted p95 with Add's. Locally Fix runs within about 10% of Add (64–69 ms against 59–61 ms) and sends about 30 KB gzipped
-- [ ] The deck tool still asks for cuts on every analysis; only a deck over 100 has a Cut step (T087), so a deck at or under 100 can skip that read
-- [ ] Skip `serving_commander_profile` while `skeleton.edhrecPrior` is off
-- [ ] The swap ladder's slot rung (T088) reads every legal card when there is no collection: about 300 ms locally for a card with no tags (Doc Ock, Sinister Scientist), cached for hours per card and commanders; Owned only takes about 36 ms. An index or a stored card category would bring it down
-- [ ] Send an add only the pairs that point at its pool and neighbours, each card's row once; or cache each card's corpus pairs for days
-
-## T067: Drop the retired rec functions
-
-**LOW** · Database · Unblocked: no rollback to the build before PR #140 is wanted (owner, 2026-10-23)
-
-A migration drops `rec_add_candidates` (both overloads), `rec_swap_candidates`, `rec_card_roles`, `log_rec_timeout`, `rec_timeouts` and the `app_config.recs` row, and `supabase/tests/serving.sql` checks they're gone.
-
-## T051: Local e2e failures with real data
-
-**LOW** · Testing
-
-- [ ] `analyzeDeck` in `deck-journey.spec.ts` waits for the recommendations or the lookup sheet before dismissing (Chulane has no local corpus, so the sheet opens late and blocks the page)
-- [ ] The specs pass with `E2E_LOCAL_DATA=1` and in CI
-
----
-
-## T033: Custom domain and SMTP
-
-**HIGH** · DevOps / Auth · Absorbs T002, whose dashboard steps are done · `spellchasm.com` bought at Namecheap (owner, 2026-11-16); the app is renamed Spell Chasm
-
-Moxfield's whitelist also wants a production domain (T044). `www.spellchasm.com` is canonical and the apex redirects to it (Vercel's default, kept by the owner on 2026-11-16).
-
-- [x] Vercel (`mtg-app` → Domains) serves `www.spellchasm.com`, the apex redirects to it, and Namecheap DNS holds Vercel's records
-- [x] Vercel `NEXT_PUBLIC_SITE_URL` = `https://www.spellchasm.com` (Production), then a redeploy: the value is baked in at build (on 2026-11-16 robots.txt still named `mtg-app-psi.vercel.app`)
-- [x] Supabase → Authentication → URL Configuration: Site URL `https://www.spellchasm.com`, and both `https://www.spellchasm.com/**` and `https://spellchasm.com/**` in the redirect list
-- [x] Google OAuth: consent screen name, home page, privacy link and authorized domain on `spellchasm.com` (owner, 2026-11-16)
-- [ ] Google's account chooser says "Spell Chasm", not the Supabase project domain. Verify `spellchasm.com` in Google Search Console as a Domain property (DNS TXT record at Namecheap), signed in with the Google account that owns the Cloud project
-- [ ] Google Cloud → Google Auth Platform → Branding: app name Spell Chasm, logo, home page and privacy policy URLs on `https://www.spellchasm.com`, authorized domain `spellchasm.com`; then submit the branding for verification
-- [ ] Once Google approves the branding, signing in on `www.spellchasm.com` shows "to continue to Spell Chasm" in the chooser
-- A Supabase custom domain (paid add-on) would also change the chooser's domain; considered and not chosen (owner, 2026-11-16)
-- [x] The VPS worker's `WEB_APP_URL` is `https://www.spellchasm.com`; Impact's property URL is the new domain; Archidekt is told the crawl's new User-Agent (`SpellChasm/0.1`) (owner, 2026-11-25)
-- [x] `yarn workspace @mtg/web smoke` passes against `https://www.spellchasm.com` (14/14, 2026-11-16)
-- [x] Resend (free tier) verifies `mail.spellchasm.com` (DNS at Namecheap, DMARC `p=none` on the apex, the `contact@` forwarder's MX kept), Supabase → Authentication → SMTP sends through it from `noreply@mail.spellchasm.com`, and Rate Limits → emails per hour is 30 (owner, 2026-11-25)
-- [x] Hosted Confirm signup template is `supabase/templates/confirm-signup.html` (owner, 2026-11-25)
-- [x] Hosted Magic link template is `supabase/templates/sign-in.html`, subject "Your Spell Chasm sign-in code" (owner, 2026-11-25)
-- [x] Mail to `contact@spellchasm.com` still arrives through the forwarder after the DNS change (owner, 2026-11-25)
-- [x] Sign-in emails arrive through Resend, and `/sign-in` offers the emailed code again below Continue with Google (2026-11-25; e2e signs in through the form)
-- [ ] The share-link kill switch activates on 403/409 on hosted (`scripts/share-kill-switch-check.ts` covers it locally)
-
-## T043: A crawl database role that is not `service_role`
-
-**MEDIUM** · Security
-
-The search API on the VPS holds `SUPABASE_SERVICE_ROLE_KEY`, which bypasses RLS everywhere (`auth` included), in the process that serves public endpoints.
-
-- [ ] A Postgres role with execute on the `crawl_*` functions only (`20260922000300_deck_crawl_corpus.sql`), and a JWT minted for it (Supabase's secret keys all map to `service_role`) replacing the key (`services/search-api/internal/config/config.go`)
-- [ ] `TestLiveStoreRoundTrip` passes with the role, and a direct table read with it is refused
-- [ ] The secrets table in `deploy/README.md` updated
-
-## T028: Index public deck pages
-
-**MEDIUM** · Product / SEO · Decided (owner, 2026-10-20): public decks are indexed, behind a name filter
-
-Deck pages are `noindex` today (`robots` in `apps/web/src/app/decks/[commander]/[code]/page.tsx`) because deck names are user-written. Only public decks can be indexed: `loadDeckPage` returns null for missing and not-permitted decks alike, and `proxy.ts` 404s both.
-
-- [ ] A name filter: a deck whose name fails it stays `noindex` and out of the sitemap
-- [ ] Other public decks drop `noindex` and join `apps/web/src/app/sitemap.ts`, at today's `/decks/[commander]/[code]` URLs (owner, 2026-10-20)
-- [ ] The sitemap's deck list stays off build-time queries that grow with the catalog
-
-## T032: Search index checks
-
-**MEDIUM** · Infrastructure · Live since 2026-09-23; runbook in `deploy/README.md`
-
-- [ ] `apps/web/scripts/search-parity-check.ts` passes against hosted data (`commanders` and `commander_cards` have never run with real rows)
-- [ ] RAM after the first build (`/metrics.json`) recorded in the runbook
-
-## T081: Pipeline storage and evaluation (PR #139 review)
-
-**MEDIUM** · Data / Ops · Split from T068
-
-Evaluation:
-- [ ] Once EDHREC is on hosted (a hand `sync:edhrec`), the evaluation on the time split with `--snapshot-month` set to it
-- [ ] Estimator agreement with declared brackets in `eval:holdout`'s report (4,449 declared on hosted)
-
-Storage (8 GB disk):
-- [ ] `card_substitutes` is 1.15 GB (15.7M rows): one row per card with id and similarity arrays is about a tenth, and the depth (220) no longer binds
-- [ ] `rec_events` retention: the owner picks a period, `/privacy` says it, a worker job purges
-- [ ] The global pair count peaks at about 1.1 GB locally and grows with the corpus: count in row blocks with a bounded top list per card, or raise `globalMinDecks`
-
-## T075: Evaluation gate fixes
-
-**LOW** · Scoring · From PR #139's review (2026-10-07). Every scoring change must pass the gate, so these come before the next one
+Scoring · Absorbs T081's evaluation items
 
 - [ ] The gate judges each bucket against the baseline's own interval, so a real drop in a small bucket can pass; judge it on the paired difference
 - [ ] Cuts rank by the hand-weighted cut score, not m(c | D − c): move them and gate it (cut precision@10), or record that cuts keep `scoreCuts`
@@ -217,158 +109,95 @@ Storage (8 GB disk):
 - [ ] The global pair lift barely shrinks rare cards (a third of kept pairs have under 10 decks) and isn't release-aware: fix it or record why
 - [ ] Owned twins: copies a built deck holds are matched per card, not pooled across the twin group (`availability.ts`)
 - [ ] The per-key pair pass picks keys by `commander_stats.computed_at`; drive it from the keys the commander pass merged
-- [ ] The evaluation builds decks from card rows without mana data (`produced_mana`, `fetchable_mana`), so the builder never sees a colour short of sources and its land picks go ungraded (found 2026-11-11; the repair check loads the mana fields for itself). Loading them moves the build numbers: do it as its own baseline change
+- [ ] The evaluation builds decks from card rows without mana data (`produced_mana`, `fetchable_mana`), so the builder never sees a colour short of sources and its land picks go ungraded. Loading them moves the build numbers: do it as its own baseline change
+- [ ] The evaluation on the time split with `--snapshot-month` set to hosted EDHREC's month
+- [ ] Estimator agreement with declared brackets in `eval:holdout`'s report
 
-## T014: Swap votes: blind eval, then scoring
+### T068: Recommendation latency
 
-**MEDIUM** · Quality / Scoring · Absorbs T006
+Backend / Performance · Absorbs T039
 
-The `/rate` rater deals a card's top 6 replacements shuffled, our ranking hidden; votes land in `swap_votes` with their `VoteContext`. Nothing reads them: `rankSwaps` (`packages/core/src/scoring/rank.ts`) passes `votes: null` and `voteCount: 0`, though `app_config.scoring.weights.swap` gives votes 0.1.
+2026-10-07: adds 212/243 → 306/400 ms at p50/p95; card pairs cost most, `serving_deck_affinity` 174 ms and 253 KB for an add.
 
-- [ ] Recruit 2 raters, run 50 cases × 5 commanders, and record precision@5 and MRR here
-- [ ] Then read vote counts per (target, replacement) into `rankSwaps` (`apps/web/src/lib/server/votes.ts` through `recs.ts`), check the ramp in `swap.ts` against the real votes, extend `scoring.test.ts`, and pass `eval:holdout`
+- [ ] Skip the card-pairs read for cuts while `affinity.lowAffinityCuts` is off, and for swaps while their `deck` weight is 0
+- [ ] Compare Fix's hosted p95 with Add's (locally Fix runs within about 10% of Add and sends about 30 KB gzipped)
+- [ ] The deck tool still asks for cuts on every analysis; only a deck over 100 has a Cut step, so a deck at or under 100 can skip that read
+- [ ] Skip `serving_commander_profile` while `skeleton.edhrecPrior` is off
+- [ ] The swap ladder's slot rung reads every legal card when there is no collection: about 300 ms locally for a card with no tags (Doc Ock, Sinister Scientist), cached for hours; an index or a stored card category would bring it down
+- [ ] Send an add only the pairs that point at its pool and neighbours, each card's row once; or cache each card's corpus pairs for days
+- [ ] Votes off the Server Action queue: every swipe's `castVote` and the 2 s `getCommanderRequest` poll delay Finish's Save. `POST /api/votes` with the `vote` rate-limit bucket and `castVoteInputSchema`, after `recs-route.ts` (the contract doesn't change); decide whether the poll moves too; measure Finish's Save after a fast Swap sitting, before and after
 
-## T049: How it works clips: faststart MP4s
+### T081: Database storage and hygiene
 
-**LOW** · Content · Owner
+Database · 8 GB disk · Absorbs T030 and T067
 
-The three tabs play the owner's clips from `apps/web/public/home` (WebM first, MP4 for Safari, a PNG still each; 2026-11-24), only while on screen, and stand still under reduced motion. Left:
+- [ ] `card_substitutes` is 1.15 GB (15.7M rows): one row per card with id and similarity arrays is about a tenth, and the depth (220) no longer binds
+- [ ] `rec_events` retention: the owner picks a period, `/privacy` says it, a worker job purges
+- [ ] The global pair count peaks at about 1.1 GB locally and grows with the corpus: count in row blocks with a bounded top list per card, or raise `globalMinDecks`
+- [ ] Drop the retired rec functions: a migration drops `rec_add_candidates` (both overloads), `rec_swap_candidates`, `rec_card_roles`, `log_rec_timeout`, `rec_timeouts` and the `app_config.recs` row, and `supabase/tests/serving.sql` checks they're gone (no rollback to before PR #140 is wanted)
+- [ ] Invalid commander-pair keys: `commander_keys` rows that aren't a legal pair and have no `commander_stats` row render empty commander pages; delete them or mark them missing for pages and `proxy.ts`, writing only those rows, and stop `aggregate:corpus` creating them
 
-- [ ] Re-export the MP4s with `-movflags +faststart -an`: each has its index at the end and an empty audio track, so Safari reads the end of the file before the first frame (the WebMs carry an empty audio track too; `-an` there as well)
+### T051: Test gaps
 
-## T039: Take votes off the Server Action queue
+Testing · Absorbs T015
 
-**LOW** · Frontend / Performance
+- [ ] `analyzeDeck` in `deck-journey.spec.ts` waits for the recommendations or the lookup sheet before dismissing (Chulane has no local corpus, so the sheet opens late and blocks the page); the specs pass with `E2E_LOCAL_DATA=1` and in CI
+- [ ] SQL tests for collection imports, after `supabase/tests/saved-decks.sql`: an owner reads and deletes only their own rows; `start_collection_import`, `save_collection_rows`, `commit_collection_import` (merge and replace); the limits `maxImportRows`, `maxEntries`, `maxOpenImports`
 
-Server Actions run one at a time per page, so every swipe's `castVote` and the 2 s `getCommanderRequest` poll delay Finish's Save.
+### T043: A crawl database role that is not `service_role`
 
-- [ ] `POST /api/votes` with the `vote` rate-limit bucket and `castVoteInputSchema`, after `apps/web/src/lib/server/recs-route.ts`; `realActions.castVote` calls it (the contract doesn't change)
-- [ ] Decide whether the lookup poll moves too
-- [ ] Measure Finish's Save after a fast Swap sitting, before and after
+Security
 
-## T034: Lazy rendering for large collections
+The search API on the VPS holds `SUPABASE_SERVICE_ROLE_KEY`, which bypasses RLS everywhere (`auth` included), in the process that serves public endpoints.
 
-**LOW** · Frontend / Performance · Tabled (owner, 2026-09-21) until real collections grow
+- [ ] A Postgres role with execute on the `crawl_*` functions only (`20260922000300_deck_crawl_corpus.sql`), and a JWT minted for it (Supabase's secret keys all map to `service_role`) replacing the key (`services/search-api/internal/config/config.go`)
+- [ ] `TestLiveStoreRoundTrip` passes with the role, and a direct table read with it is refused
+- [ ] The secrets table in `deploy/README.md` updated
+
+### T028: Index public deck pages
+
+Product / SEO · Decided (owner, 2026-10-20): public decks are indexed, behind a name filter
+
+Deck pages are `noindex` today (`robots` in `apps/web/src/app/decks/[commander]/[code]/page.tsx`) because deck names are user-written. Only public decks can be indexed: `loadDeckPage` returns null for missing and not-permitted decks alike, and `proxy.ts` 404s both.
+
+- [ ] A name filter: a deck whose name fails it stays `noindex` and out of the sitemap
+- [ ] Other public decks drop `noindex` and join `apps/web/src/app/sitemap.ts`, at today's `/decks/[commander]/[code]` URLs
+- [ ] The sitemap's deck list stays off build-time queries that grow with the catalog
+
+### T115: Worker settings editable from the admin panel
+
+Admin · Owner request 2026-12-02
+
+Every worker's settings (`app_config.worker`, `app_config.topdeck`, `app_config.edhrec`, the crawl's pace) editable from the admin home instead of SQL, validated by the same zod schemas the worker reads, audited, platform admins only.
+
+## Waiting
+
+### T044: Moxfield crawl access
+
+Data · Waiting on Moxfield to grant a path
+
+The adapter (`services/search-api/internal/moxfield/`) is built and seeded disabled after Cloudflare's 403 from the VPS (2026-09-22). A block is obeyed, not worked around.
+
+- [ ] Moxfield grants a path, a VPS probe returns 2xx, the parsers are pinned to live fixtures, and `disabled` is cleared
+
+### T034: Lazy rendering for large collections
+
+Frontend / Performance · Tabled (owner, 2026-09-21) until real collections grow
 
 `/collection` renders every card in every open group (`collection-view.tsx`, `pocket-grid.tsx`): 729 cards load in about 0.6 s.
 
 - [ ] Measure a synthetic 10,000-card collection: load, a search keystroke, a colour toggle
-- [ ] `content-visibility: auto` per group first; "Show N more" past about 100 cards a group if needed; virtualise only if that fails. Counts stay exact, collapsing works, `e2e/collection.spec.ts` passes
+- [ ] `content-visibility: auto` per group first; "Show N more" past about 100 cards a group if needed; virtualise only if that fails
 
-## T027: 10k-row collection import timing
+### T003: Deck report link destination
 
-**MEDIUM** · Performance · The 1,000-row path was fixed 2026-09-20 · Raised from LOW by feedback report 2 (2026-11-25)
+Product · Shelved until the public release (owner, 2026-10-19); don't raise it before then
 
-Report 2 (2026-11-25, 05:58 UTC): "my collection won't import". Hosted `collection_imports` 52 and 53 (06:03 and 06:07) each staged all 29,382 rows of a pasted text import (`replace`) and never committed; 54 (06:10) committed in 7 s. The import that prompted the report was dropped when 54 opened (`maxOpenImports` keeps two). Suspected: `commit_collection_import` running into the API roles' 8 s statement timeout on a cold cache. Unconfirmed, because the only trace was Vercel's console line, which had aged out: from T104 on, a failure here opens a ticket at `/admin/errors` with the database error and its code (`57014` for a timeout).
-
-- [ ] Confirm the cause from the next `collection.saveBatch` ticket, or by timing a ~30,000-row replace import against a cold hosted cache
-- [ ] If it is the timeout: raise the statement timeout for `commit_collection_import` alone (`set statement_timeout` on the function), or commit in slices; keep the import all-or-nothing
-
-- [ ] Re-run a 1,000-row import on hosted
-- [ ] Time a 10,000-row import end to end locally, extending `apps/web/scripts/collection-resolve-check.ts`: per-batch resolve and commit times, no statement timeout, a responsive browser. Record the numbers beside `app_config.collections`
-
-## T015: SQL tests for collection imports
-
-**LOW** · Testing · Model: `supabase/tests/saved-decks.sql`
-
-- [ ] An owner reads and deletes only their own collection rows
-- [ ] `start_collection_import`, `save_collection_rows`, `commit_collection_import` (merge and replace)
-- [ ] The limits `maxImportRows`, `maxEntries`, `maxOpenImports`
-
-## T030: Invalid commander-pair keys
-
-**LOW** · Data
-
-Some `commander_keys` rows pair cards that aren't legal partners (companions, misfiled cards). Collation drops their decks (`isValidPartnerPair`), so those keys render empty commander pages.
-
-- [ ] Find the keys that aren't a legal pair and have no `commander_stats` row; delete them, or mark them missing for pages and `proxy.ts`, writing only those rows
-- [ ] `aggregate:corpus` (`apps/worker/src/jobs/aggregate-corpus.ts`) stops creating them
-
-## T041: Reclaim dead space on hosted
-
-**LOW** · Database
-
-`vacuum full` on `printings` (166 MB against 56 MB locally) and `search_index_queue` (199 MB with no rows), run by the owner as superuser at a quiet time, since it locks the table. Record the sizes before and after here (database 3,305 MB on 2026-10-20).
-
-## T044: Moxfield crawl access
-
-**LOW** · Data · Blocked on Moxfield
-
-The adapter (`services/search-api/internal/moxfield/`) is built and seeded disabled after Cloudflare's 403 from the VPS (2026-09-22). A block is obeyed, not worked around; the whitelist wants a production domain (T033).
-
-- [ ] Moxfield grants a path, a VPS probe returns 2xx, the parsers are pinned to live fixtures, and `disabled` is cleared
-
-## T066: Background jobs on the VPS
-
-**HIGH** · Worker / Ops · Unshelved 2026-11-17; the worker runs on the owner's Contabo VPS since 2026-11-18 · Absorbs T009
-
-**Plan (owner, 2026-11-17):** the Node worker runs as it is on the owner's own Contabo VPS (12 GB RAM), through `deploy/worker/docker-compose.yml` (no Dokploy). The search API, Typesense and the Archidekt crawl stay on the friend's VPS; the worker reaches the search API over its public URL (`SEARCH_API_URL`) with `SEARCH_API_CRON_TOKEN` and `SEARCH_API_ADMIN_TOKEN` from the host. No Go port. Why now (hosted, 2026-11-17): `corpus.decks` was last collated 2026-10-20, and 85,451 of the 304,157 raw `archidekt.decks` rows were fetched after that, so a month of crawling has not reached recommendations. Watch the load on hosted: the incremental passes go first, the full passes stay monthly at a quiet hour (the reason hand runs moved local on 2026-11-03).
-
-Before the plan above, the Node worker (`apps/worker` `cli serve`, `deploy/dokploy/worker.yml`, memory limits from PR #166) is built and released but not deployed: the VPS host would rather run background jobs in the Go search API than host a second kind of service. Until the owner says otherwise, they run by hand every sync no deployed service runs: `collate`, the precompute passes, the global pair count and `sync:edhrec`. The daily GitHub Actions sync (catalog, printings, tags and, since 2026-10-23, Spellbook) and the Go API's daily crawl keep running. Deck lookups stay unserved meanwhile: 2 hosted `commander_requests` queued since 2026-09-19 and 2026-09-28, and the deck tool shows the collector offline.
-
-What a replacement has to cover, from `apps/worker/src/jobs/serve.ts`:
-
-- The `app_config.worker` schedule, read from the database so a restart neither repeats nor skips work, and the `worker_status` heartbeat (`commander-requests`) the deck tool reads (offline after 30 s).
-- Deck lookups (`lookups.ts`): a requested commander goes first in the crawl's queue, a crawl run starts when none is going, and after the visit the commander is collated, precomputed and its request closed.
-- Each source's daily crawl, started by the Vercel cron before the worker took it over.
-- Incremental collation (`collate.ts`) about every 30 minutes, then the per-commander precompute passes for the commanders whose decks changed.
-- The heavy full passes (owner, 2026-10-23: monthly, since big swings come with new sets): every substitute list (2 h 41 min on 2026-10-21), the global pair count and the baseline. EDHREC stays weekly.
-- Parity: the precompute's formulas live in `@mtg/core/scoring`, which the web app (`cardPrior`, `servedCardRates`, `commanderShare`, `pickCorpusSources`) and `eval:holdout` also run. A port to Go needs a check that its tables match the TypeScript jobs' on the same corpus.
-- Memory (2026-10-24): the global pair count over 212,606 decks needs about 1.3 GB of Node heap, plus a 1 GB count of card pairs (22,583 cards in 50 or more decks) that grows with the square of the card count.
-
-- [x] The design is picked: the Node worker on the owner's own VPS (2026-11-17)
-- [x] The Contabo VPS is provisioned and hardened (2026-11-18): Ubuntu 24.04, 12 GB RAM, New Jersey; SSH by key only, `ufw` 22/80/443, unattended-upgrades, fail2ban. Contabo's image ships Dokploy, so the worker runs as a Dokploy Compose app (`deploy/dokploy/worker.yml`, branch `main`, deployed by hand). TCP connect to the `us-east-2` session pooler: 38–55 ms
-- [x] The Dokploy panel gets a domain with TLS (`ops.spellchasm.com`), and port 3000 closes (Docker-published ports bypass `ufw`) (2026-11-19)
-- [x] The worker runs there with `DATABASE_URL` (session pooler), `SEARCH_API_URL` (PR #212), both search API tokens, `WEB_APP_URL` and `REVALIDATE_SECRET` (in single quotes: Compose expands `$` in an unquoted value); the first collation (86,754 decks) and precompute finished on 2026-11-18 without straining hosted
-- [x] Hosted `commander_requests` are consumed and the deck tool sees the heartbeat (both requests `done`, 2026-11-18)
-- [ ] The new jobs fill what hand runs do now, on the owner's cadence
-- [x] The Vercel cron (`/api/cron/*-scrape`) is off: the owner disabled it in the Vercel dashboard on 2026-11-18, and the worker starts the daily crawl at `crawlHourUtc` (08:00 UTC, 3 AM EST, since 2026-11-23; 10:00 before); its entries left `apps/web/vercel.json` on 2026-11-19
-- [x] The worker started the 2026-11-19 and 2026-11-20 crawls (`crawl.runs` 56 at 10:00:03 and 57 at 10:00:06 UTC; 57 succeeded at 16:00 UTC)
-- [x] Pushes to `main` redeploy the worker (2026-11-18): the Dokploy `worker` app has Auto Deploy on and Watch Paths empty, its Webhook URL is the `DOKPLOY_WORKER_WEBHOOK_URL` repository secret, and a manual run of `.github/workflows/worker-deploy.yml` got Dokploy's "Compose deployed successfully"
-
-## T103: Vercel usage after the CDN transfer release
-
-**MEDIUM** · Ops · Due 2026-11-27, three full days after PR #245 reached `main` (2026-11-24)
-
-PR #243 (released in #245) cut what crawlers download: share plates as JPEG (about 70–100 KB instead of 1.2–1.5 MB as PNG), cached 30 days at the CDN (saved-deck plates 1 day), `og/hero.jpg`, the image optimizer locked to local files, and `robots.txt` rules for SEO crawlers. A Vercel Firewall rule, "Deny AhrefsBot", has blocked AhrefsBot since 2026-11-24. On 2026-11-24 production served `/card/sol-ring/opengraph-image` as `image/jpeg`, 72,601 B, and a repeat fetch was a CDN HIT.
-
-- [ ] On or after 2026-11-27: `vercel usage --scope steve-briscoes-projects --from 2026-11-24 --to 2026-11-27 --breakdown daily`, and compare each day's Fast Data Transfer and Fast Origin Transfer with 2026-11-23 (FDT $2.08, FOT $1.11)
-- [ ] Record the numbers here or in the closing line. The 2026-11-23 baseline includes AhrefsBot (45,716 requests and 25.4 GB of FOT on 2026-11-22/23), so the drop comes from the bot block and the smaller images together
-- [ ] If FDT is still high: `vercel metrics vercel.request.fdt_total_bytes -a sum --group-by route` and `--group-by clientUserAgent` (`--scope steve-briscoes-projects -p mtg-app`) to find the next source
-
-## T104: Error tickets
-
-**MEDIUM** · Ops · Built 2026-11-25 (owner asked: every failure opens a ticket in the admin panel, like reports)
-
-Every failure opens or joins a ticket at `/admin/errors` (migration `20261125000100_error_tickets.sql`): server failures through `logError` (`apps/web/src/lib/server/error-log.ts`) and `instrumentation.ts`, browser failures through `reportClientError` (contract v41). One ticket per kind (fingerprint of source, area, code and the message's shape), the newest `app_config.error_tickets.eventsPerTicket` events kept, new kinds past `maxOpenTickets` folded into one overflow ticket.
-
-- [ ] After the release to `main`: confirm hosted `SUPABASE_SECRET_KEY` is set for Production (tickets are written with it; without it they reach the console only, with one line per instance saying so), then trigger a failure and see its ticket
-- [ ] Decide how long resolved tickets are kept (none are deleted yet), and whether a nightly job should drop them
-- [ ] Watch the first week's volume: noisy warnings (`searchIndex.*`, `timeout.*`, `rateLimit.*`) may need their own filter on the page or a higher bar
-
-## T105: Email replies to feedback reports
-
-**HIGH** · Ops · Built 2026-11-25 (owner asked for a reply button on reports); off until email is set up
-
-`/admin/reports` has Reply by email: the server reads the sender's account address with the service role (`feedback_report_recipient`) and sends through Resend, so the admin never sees it (migration `20261125000200_feedback_replies.sql`, `apps/web/src/lib/server/email.ts`). Until `EMAIL_FROM` and `RESEND_API_KEY` are set, the button is off and says why.
-
-- [x] Resend verifies the sending domain (`mail.spellchasm.com`, 2026-11-25); shared with T033's sign-in SMTP
-- [x] Vercel Production: `RESEND_API_KEY`, `EMAIL_FROM` (`Spell Chasm <hello@mail.spellchasm.com>`) and `EMAIL_REPLY_TO` (`contact@spellchasm.com`) set 2026-11-25; live once this branch reaches `main`
-- [ ] Reply to report 2 ("my collection won't import") once it works
-- [ ] Locally: `EMAIL_FROM` and `MAILPIT_URL=http://127.0.0.1:56324` in `apps/web/.env.local`, then the reply test in `e2e/feedback.spec.ts` runs instead of skipping
-
-## T003: Deck report link destination
-
-**LOW** · Shelved until the public release (owner, 2026-10-19); don't raise it before then
-
-Since T077 the Report link on deck pages opens the signed-in `/feedback` form. Decide whether signed-out visitors need another way to report a deck for the public release.
-
----
+The Report link on deck pages opens the signed-in `/feedback` form. Decide whether signed-out visitors need another way to report a deck for the public release.
 
 ## Later
 
-One line each; write a full ticket when one starts.
-
+- **T014** Swap votes into scoring: run the `/rate` blind eval (2 raters, 50 cases × 5 commanders, precision@5 and MRR), then read vote counts into `rankSwaps` and pass `eval:holdout`; one candidate measure for T121.
 - **T078** Steer Add with the mana shortfall (T046): favour sources of the short colours, at weight 0 until `eval:holdout` passes (owner, 2026-10-23).
 - **T079** Zero-deck label (owner, 2026-10-20): when every deck behind the targets is borrowed (own count 0), `stat-targets.ts` reads "First Tymna & Thrasios deck we've seen", with a (?) saying "Targets come from each partner's other decks. Be the first to build it!" "Estimated" stays on the bracket row.
 - **T013** k6 load tests for swap, add and cut: p95 uncached swap under 800 ms, add and cut under 1 s at 50 rps.

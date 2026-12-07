@@ -26,17 +26,17 @@ import type { ShowcaseCommander, ShowcaseDeck } from "@/lib/server/home-showcase
 /** How long each Popular commander stays highlighted before the next one comes in: long enough to read its stats. */
 const AUTO_ADVANCE_MS = 7_000;
 
-/** The Highlight's plate is about 40% of a 1280 px sheet from `lg`, the full width below it. */
-const HIGHLIGHT_ART_SIZES = "(min-width: 1024px) 40vw, 100vw";
-/** A row's thumbnail: 6 rem on phones, 5 rem in the narrow `lg` columns, 7 rem (112 px) from `2xl`. */
+/** The Highlight's plate: a third to 40% of the sheet from `xl`, half of it from `lg`, the full width below it. */
+const HIGHLIGHT_ART_SIZES = "(min-width: 1280px) 40vw, (min-width: 1024px) 50vw, 100vw";
+/** A row's thumbnail: 6 rem up to `xl`, 5 rem in the narrow `xl` columns, 7 rem (112 px) from `2xl`. */
 const THUMB_ART_SIZES = "112px";
 
 /** The keys that move between Popular rows (the column runs down, but either axis reads naturally). */
 const PREVIOUS_KEYS = new Set(["ArrowUp", "ArrowLeft"]);
 const NEXT_KEYS = new Set(["ArrowDown", "ArrowRight"]);
 
-/** Tailwind's `lg`, from which the lists are columns beside the Highlight instead of tabs under it. */
-const COLUMNS_QUERY = "(min-width: 64rem)";
+/** Tailwind's `xl`, from which the lists are columns of their own instead of tabs. */
+const COLUMNS_QUERY = "(min-width: 80rem)";
 
 const onColumnsChange = (change: () => void) => {
   const query = window.matchMedia(COLUMNS_QUERY);
@@ -51,9 +51,9 @@ const useColumns = () =>
     () => false,
   );
 
-/** The focus ring; inset below `lg`, where the swipe strip's scroll box would clip it at a pane's edge. */
+/** The focus ring; inset below `xl`, where the swipe strip's scroll box would clip it at a pane's edge. */
 const FOCUS_RING =
-  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary max-lg:focus-visible:-outline-offset-2";
+  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary max-xl:focus-visible:-outline-offset-2";
 /** A row's pressable area: ink text, the espresso wash on hover, the focus ring. */
 const ROW_PRESS = `flex min-h-11 min-w-0 flex-1 items-center gap-3 p-2 text-left transition-colors hover:bg-primary/10 ${FOCUS_RING}`;
 /** The row in the Highlight: `TOGGLE_ON`'s thick espresso edge, without its espresso text (the name stays ink). */
@@ -70,15 +70,17 @@ const LISTS = [
 
 /**
  * The homepage's Commanders & Decks: the Highlight (a Popular commander's art, stats and the seal that builds with it)
- * beside Popular Commanders and Latest Decks, at about 4 : 3 : 3 from `lg`, separated by seams on the one sheet.
+ * beside Popular Commanders and Latest Decks, in equal thirds from `xl` and about 4 : 3 : 3 from `2xl`, separated by
+ * seams on the one sheet.
  *
  * A Popular row loads its commander into the Highlight (the arrow keys move between them); its Build link goes
  * straight to the build page. A Latest row opens its deck's page. The Highlight cycles through the Popular commanders
  * every 7 s, paused on hover and focus and off with reduced motion; the first row chosen stops it for the visit.
  *
- * Below `lg` the two lists sit side by side on a scroll-snap strip under "Popular" and "Latest" tabs: a swipe moves the
- * selected tab, a tab scrolls its pane in. From `lg` the strip and its wrapper are `display: contents`, so the same two
- * columns are the grid's own items and nothing renders twice.
+ * Below `xl` the two lists sit side by side on a scroll-snap strip under "Popular" and "Latest" tabs: a swipe moves the
+ * selected tab, a tab scrolls its pane in. The strip is under the Highlight on phones and tablets, beside it from `lg`
+ * (three columns there would clip the names and deck counts under the Build buttons). From `xl` the strip and its
+ * wrapper are `display: contents`, so the same two columns are the grid's own items and nothing renders twice.
  */
 export function CommandersAndDecks({ popular, latest }: { popular: ShowcaseCommander[]; latest: ShowcaseDeck[] }) {
   const [index, setIndex] = useState(0);
@@ -156,12 +158,12 @@ export function CommandersAndDecks({ popular, latest }: { popular: ShowcaseComma
   const shown = popular[index];
   if (!shown) return null;
 
-  // Tab panels only while there are tabs: from `lg` the columns are plain columns under their own headings.
+  // Tab panels only while there are tabs: from `xl` the columns are plain columns under their own headings.
   const panelProps = (i: number) => (columns ? {} : { id: ids[i]!.panel, role: "tabpanel", "aria-labelledby": ids[i]!.tab });
 
   return (
     <div
-      className="grid gap-8 lg:grid-cols-[4fr_3fr_3fr] lg:gap-0 lg:divide-x lg:divide-seam"
+      className="grid gap-8 lg:grid-cols-2 lg:gap-0 lg:divide-x lg:divide-seam xl:grid-cols-3 2xl:grid-cols-[4fr_3fr_3fr]"
       onMouseEnter={() => {
         pausedRef.current = true;
       }}
@@ -181,12 +183,12 @@ export function CommandersAndDecks({ popular, latest }: { popular: ShowcaseComma
         {stopped ? `${shown.name} highlighted` : ""}
       </p>
 
-      <div className="flex min-w-0 flex-col gap-3 lg:contents">
+      <div className="flex min-w-0 flex-col gap-3 lg:pl-6 xl:contents">
         <div
           role="tablist"
           aria-label="Commanders & Decks"
           onKeyDown={onTabKeyDown}
-          className="grid grid-cols-2 border-b border-seam lg:hidden"
+          className="grid grid-cols-2 border-b border-seam xl:hidden"
         >
           {LISTS.map((list, i) => {
             const on = i === tab;
@@ -219,13 +221,13 @@ export function CommandersAndDecks({ popular, latest }: { popular: ShowcaseComma
           // A finger or a wheel on the strip takes over from a tap's scroll still running.
           onPointerDown={releaseTarget}
           onWheel={releaseTarget}
-          className="flex snap-x snap-mandatory overflow-x-auto overscroll-x-contain [scrollbar-width:none] lg:contents"
+          className="flex snap-x snap-mandatory overflow-x-auto overscroll-x-contain [scrollbar-width:none] xl:contents"
         >
-          <Column {...panelProps(0)} headingId={ids[0]!.heading} title={LISTS[0].title} icon={LISTS[0].icon} className="lg:px-6">
+          <Column {...panelProps(0)} headingId={ids[0]!.heading} title={LISTS[0].title} icon={LISTS[0].icon} className="xl:px-6">
             <PopularRows popular={popular} selected={index} onChoose={choose} headingId={ids[0]!.heading} />
           </Column>
 
-          <Column {...panelProps(1)} headingId={ids[1]!.heading} title={LISTS[1].title} icon={LISTS[1].icon} className="lg:pl-6">
+          <Column {...panelProps(1)} headingId={ids[1]!.heading} title={LISTS[1].title} icon={LISTS[1].icon} className="xl:pl-6">
             {latest.length === 0 ? (
               <p className="text-sm text-muted-foreground">No decks saved yet.</p>
             ) : (
@@ -258,7 +260,7 @@ function Highlight({ commander }: { commander: ShowcaseCommander }) {
   const artist = card?.artist;
   return (
     <div className="flex min-w-0 flex-col gap-3 lg:pr-6">
-      <h2 className="flex min-h-11 items-center font-heading text-xl font-semibold text-balance sm:text-2xl lg:text-xl xl:text-2xl">
+      <h2 className="flex min-h-11 items-center font-heading text-xl font-semibold tracking-tight text-balance sm:text-2xl">
         {commander.name}
       </h2>
 
@@ -306,7 +308,7 @@ function Builders({ count }: { count: number }) {
 }
 
 /**
- * A column's heading over its rows. Below `lg` it is one full-width pane of the swipe strip, and its heading is left
+ * A column's heading over its rows. Below `xl` it is one full-width pane of the swipe strip, and its heading is left
  * to the tab above (kept for screen readers, which name the list by it).
  */
 function Column({
@@ -325,7 +327,7 @@ function Column({
 } & ComponentPropsWithoutRef<"div">) {
   return (
     <div {...panel} className={cn("flex w-full min-w-0 shrink-0 snap-start flex-col gap-3", className)}>
-      <h2 id={headingId} className="flex min-h-11 items-center gap-2 font-heading text-xl font-semibold max-lg:sr-only">
+      <h2 id={headingId} className="flex min-h-11 items-center gap-2 font-heading text-xl font-semibold tracking-tight max-xl:sr-only">
         <Icon aria-hidden className="size-5 shrink-0 text-brass" strokeWidth={1.75} />
         {title}
       </h2>
@@ -406,7 +408,7 @@ function RowBody({ name, card, identity, detail }: { name: string; card: CardSum
   const art = card?.images?.front.artCrop;
   return (
     <>
-      <span className="relative aspect-[4/3] w-24 shrink-0 overflow-hidden border border-brass bg-muted lg:w-20 2xl:w-28">
+      <span className="relative aspect-[4/3] w-24 shrink-0 overflow-hidden border border-brass bg-muted xl:w-20 2xl:w-28">
         {art && <Image src={art} alt="" fill unoptimized sizes={THUMB_ART_SIZES} className="object-cover object-[center_25%]" />}
       </span>
       <span className="flex min-w-0 flex-1 flex-col gap-1.5">

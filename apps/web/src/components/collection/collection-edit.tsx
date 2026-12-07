@@ -98,7 +98,7 @@ export function AddToCollection({ editor }: { editor: CollectionEditor }) {
 
   return (
     <section aria-label="Add to your collection" className="flex flex-col gap-3">
-      <h2 className="font-heading text-xl leading-none font-semibold">Add cards</h2>
+      <h2 className="font-heading text-xl leading-none font-semibold tracking-tight">Add cards</h2>
       <div className="relative max-w-md">
         <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
         <Input

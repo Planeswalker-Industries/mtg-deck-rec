@@ -32,7 +32,7 @@ import {
 } from "@/lib/admin/types";
 import { Pill, type PillTone } from "./pill";
 import { ADMIN_TOKENS } from "./theme";
-import { tabular } from "./format";
+import { COMPACT_DATE_TIME, tabular } from "./format";
 
 /**
  * What the worker did and when: every Scryfall, Tagger and corpus run, newest first, with its row counts, the metrics
@@ -40,7 +40,7 @@ import { tabular } from "./format";
  * own record.
  */
 
-const JOB_LABEL: Record<AdminSyncJob, string> = {
+export const JOB_LABEL: Record<AdminSyncJob, string> = {
   scryfall_catalog: "Scryfall catalog",
   scryfall_printings: "Scryfall printings",
   oracle_tags: "Tagger tags",
@@ -129,7 +129,7 @@ const syncRunFilters = [
 ];
 
 /** A run that still says running but has stopped heartbeating: its worker died without closing it. */
-const isStuck = (run: AdminSyncRun) => run.status === "running" && Date.now() - Date.parse(run.heartbeatAt) > STUCK_AFTER_MS;
+export const isStuck = (run: AdminSyncRun) => run.status === "running" && Date.now() - Date.parse(run.heartbeatAt) > STUCK_AFTER_MS;
 
 /**
  * A run that was really in flight when it was read (`readAt`, the query's dataUpdatedAt): running, and still
@@ -138,7 +138,7 @@ const isStuck = (run: AdminSyncRun) => run.status === "running" && Date.now() - 
 export const isLive = (run: AdminSyncRun, readAt: number) =>
   run.status === "running" && readAt - Date.parse(run.heartbeatAt) <= STUCK_AFTER_MS;
 
-function RunStatusPill({ run }: { run: AdminSyncRun }) {
+export function RunStatusPill({ run }: { run: AdminSyncRun }) {
   if (isStuck(run)) {
     return (
       <Pill tone="cut">
@@ -158,7 +158,17 @@ function RunStatusPill({ run }: { run: AdminSyncRun }) {
 
 const StatusPill = () => {
   const run = useRecordContext<AdminSyncRun>();
-  return run ? <RunStatusPill run={run} /> : null;
+  if (!run) return null;
+  // A history of runs is mostly successes: those read quietly, in muted ink with their icon, so a failure stands out.
+  if (run.status === "succeeded" && !isStuck(run)) {
+    return (
+      <Box component="span" sx={{ display: "inline-flex", alignItems: "center", gap: 0.75, color: ADMIN_TOKENS.mutedForeground }}>
+        <CircleCheck aria-hidden size={14} />
+        {STATUS_LABEL.succeeded}
+      </Box>
+    );
+  }
+  return <RunStatusPill run={run} />;
 };
 
 /** How far an error is shown in the list before it's cut off; the whole message is on the run's page. */
@@ -183,8 +193,13 @@ function LatestRun({ run }: { run: AdminSyncRun }) {
       <Link to={`/sync-runs/${run.id}/show`} sx={{ fontWeight: 600, alignSelf: "center", minWidth: 0 }}>
         {JOB_LABEL[run.job]}
       </Link>
-      <Box sx={{ alignSelf: "center", justifySelf: "start" }}>
-        <RunStatusPill run={run} />
+      <Box sx={{ alignSelf: "center", justifySelf: "start", display: "flex" }}>
+        {/* As on the admin home: a run that went fine says so quietly, so the one that didn't stands out. */}
+        {run.status === "succeeded" && !isStuck(run) ? (
+          <CircleCheck role="img" aria-label="Succeeded" size={16} color={ADMIN_TOKENS.mutedForeground} />
+        ) : (
+          <RunStatusPill run={run} />
+        )}
       </Box>
       <Typography variant="body2" component="span" sx={{ color: ADMIN_TOKENS.mutedForeground, alignSelf: "center", whiteSpace: "nowrap" }}>
         {new Date(run.startedAt).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" })}
@@ -257,7 +272,7 @@ export const SyncRunList = () => (
       <Datagrid rowClick="show" bulkActionButtons={false}>
         <FunctionField label="Job" render={(run: AdminSyncRun) => JOB_LABEL[run.job]} sortable={false} />
         <FunctionField label="Status" render={() => <StatusPill />} sortable={false} />
-        <DateField source="startedAt" label="Started" showTime />
+        <DateField source="startedAt" label="Started" showTime {...COMPACT_DATE_TIME} />
         <FunctionField label="Took" render={runDuration} sortable={false} />
         <NumberField source="rowsRead" label="Read" sortable={false} {...tabular} />
         <NumberField source="rowsChanged" label="Changed" sortable={false} {...tabular} />

@@ -1,4 +1,5 @@
 import type { WorkerScheduleFacts } from "@mtg/core/worker";
+import type { TicketBoard } from "@mtg/core/tickets";
 /**
  * The admin area's own view model. It is deliberately not part of the frozen frontend/backend contract in
  * `@mtg/core/contract`: nothing public depends on these shapes, and the admin UI should be free to change without a
@@ -638,3 +639,30 @@ export interface AdminReportErrorTicket {
   sameAccount: boolean;
   lastAt: string;
 }
+
+/**
+ * The live settings the "How Build works" screen explains a collection build with. They hold the learned ranker's
+ * weights, which are private (the repo is public): platform admins only, never cached.
+ */
+export interface AdminBuildExplainer {
+  /** The learned add score that ranks nonland picks, or null when builds score every card on the hand-set blend. */
+  learned: { version: number; features: string[]; weights: number[]; newCardMonths: number | null } | null;
+  /** The hand-set blend (`weights.add`): what nonbasic lands are scored on, and spells too without a learned ranker. */
+  addWeights: Record<string, number>;
+  /** `scoring.build`, each list by colour count (0 to 5). */
+  build: { landCounts: number[]; basicLandCounts: number[]; qualityFloor: number; colourSourceCaps: (number | null)[] };
+  /** The price a value fill divides by for cards under it. */
+  priceFloorUsd: number;
+  corpus: { minDecks: number; fullDecks: number; shrinkAlpha: number; edhrecPriorCap: number };
+  roleTargets: { label: string; target: number }[];
+  /** The most cards each of the pool's two lists holds. */
+  poolCards: number;
+  /** Commander keys whose decks (with their EDHREC page) earn them their own pool, and all keys. */
+  commanderLists: { own: number; all: number };
+}
+
+/**
+ * The Tickets screen's board (`@mtg/core/tickets`) and where it was read from: `develop` on GitHub (live within
+ * GitHub's few-minute cache), or this deploy's copy (locally, and on Vercel when GitHub doesn't answer).
+ */
+export type AdminTicketBoard = TicketBoard & { source: "develop" | "deploy" };
