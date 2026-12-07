@@ -24,8 +24,6 @@ Deck tool · Owner, 2026-12-06: the build start's partner field and headerless p
 
 Recommendations · Owner, 2026-12-07: v3 (plans) shelved; Build from a collection and from all cards each take the hand-weighted blend with the pair gate, the gate alone, or v2, by the rebuild test's numbers; adds keep v2 (plan `docs/plan_files/2026-12-07-build-scorer.md`)
 
-- [ ] Task 3: Final half, once
-- [ ] Task 4: The app reads the switch
 - [ ] Task 5: Sprint end and go-live
 
 ### T121: How we measure a better recommendation
