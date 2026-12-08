@@ -155,6 +155,8 @@ export function CardFilters({
   leading,
   pips = ALL_PIPS,
   pipsTourTarget,
+  phoneTourTarget,
+  tools,
 }: {
   /** The filters' region name, e.g. "Filter your collection". */
   label: string;
@@ -183,6 +185,10 @@ export function CardFilters({
   pips?: CardFilterPips;
   /** The `data-tour` id of the Colors and Cost buttons together, for the tours (Assemble). */
   pipsTourTarget?: string;
+  /** The `data-tour` id of the phones' floating filter button (Assemble). */
+  phoneTourTarget?: string;
+  /** From sm up, at the start of the bar (a saved deck's export icons); the page shows them itself on phones. */
+  tools?: ReactNode;
 }) {
   const [overlay, setOverlay] = useState(false);
   const [wheelOpen, setWheelOpen] = useState(false);
@@ -221,19 +227,38 @@ export function CardFilters({
 
   return (
     <>
-      {/* From sm up: the bar, pinned to the top while the list scrolls under it. */}
-      <div role="search" aria-label={label} className="sheet sticky top-0 z-20 flex flex-col gap-3 p-4 max-sm:hidden">
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <p className="font-semibold">Filters</p>
-          {leading}
-          <div className="ml-auto">{viewControls}</div>
+      {/*
+        From sm up: the bar, pinned to the top while the list scrolls under it. With `tools` (a saved deck's export
+        icons) and no search box it is one row: the tools, Colors and Cost in the middle, Images/List and Sort.
+      */}
+      {tools !== undefined && searchLabel === undefined ? (
+        <div
+          role="search"
+          aria-label={label}
+          className="sheet sticky top-0 z-20 grid grid-cols-[1fr_auto_1fr] items-center gap-3 px-4 py-2 max-sm:hidden"
+        >
+          <div className="flex items-center gap-x-4">
+            {tools}
+            {leading}
+          </div>
+          <FilterWheels value={value} onChange={onChange} pips={pips} tourTarget={pipsTourTarget} className="w-88" />
+          <div className="justify-self-end">{viewControls}</div>
         </div>
-        <div className="flex flex-wrap items-center gap-2 lg:flex-nowrap">
-          {searchLabel !== undefined && <div className="w-full lg:min-w-0 lg:flex-1">{searchBox()}</div>}
-          <FilterWheels value={value} onChange={onChange} pips={pips} tourTarget={pipsTourTarget} className="w-88 shrink-0" />
-          {slot}
+      ) : (
+        <div role="search" aria-label={label} className="sheet sticky top-0 z-20 flex flex-col gap-3 p-4 max-sm:hidden">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            {tools}
+            <p className="font-semibold">Filters</p>
+            {leading}
+            <div className="ml-auto">{viewControls}</div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 lg:flex-nowrap">
+            {searchLabel !== undefined && <div className="w-full lg:min-w-0 lg:flex-1">{searchBox()}</div>}
+            <FilterWheels value={value} onChange={onChange} pips={pips} tourTarget={pipsTourTarget} className="w-88 shrink-0" />
+            {slot}
+          </div>
         </div>
-      </div>
+      )}
 
       {/*
         While anything is filtered, the count and Clear filters, on the page under the filters (on phones they live in
@@ -261,6 +286,7 @@ export function CardFilters({
         filtering={filtering}
         shrunk={wheelOpen}
         headerControls={viewControls}
+        tourTarget={phoneTourTarget}
       >
         <div className="flex flex-col gap-3">
           <FilterWheels value={value} onChange={onChange} pips={pips} tourTarget={pipsTourTarget} onOpenChange={setWheelOpen} />
@@ -439,9 +465,12 @@ function PhoneFilters({
   filtering,
   shrunk,
   headerControls,
+  tourTarget,
   children,
 }: {
   label: string;
+  /** The floating button's `data-tour` id: on phones the tours light it in the filters' place. */
+  tourTarget?: string | undefined;
   /** The magnifier where there is a search box, else the filter mark. */
   icon: typeof Search;
   open: boolean;
@@ -514,6 +543,7 @@ function PhoneFilters({
         <button
           ref={button}
           type="button"
+          data-tour={tourTarget}
           aria-label={`${label}${filtering ? " (filtering)" : ""}`}
           onClick={() => onOpenChange(true)}
           className={cn(

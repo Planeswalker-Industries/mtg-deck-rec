@@ -119,7 +119,11 @@ const DECK_START: readonly TourStep[] = [
 /** The built deck, top to bottom with TUNE IT last (it ends the tour), approved by the owner 2026-11-25. */
 const BUILD_RESULT: readonly TourStep[] = [
   { target: "build-result.list", prompt: "read", text: "Here's your new DECK, sorted by type. TAP any CARD to see it up close." },
-  { target: "build-result.buy", prompt: "read", text: "If your deck is missing a few cards, you can TAP this button to help support the site. We've got all your favorite singles sellers available :)" },
+  {
+    target: "build-result.buy",
+    prompt: "read",
+    text: "If your deck is missing a few cards, you can TAP this button to help support the site. We've got all your favorite singles sellers available :)",
+  },
   {
     target: "build-result.tune",
     prompt: "tap",
@@ -379,8 +383,10 @@ const COLLECTION: readonly TourStep[] = [
 ];
 
 /**
- * Assemble, approved by the owner 2026-12-01: a centred opening, then the filter pips, Hide found, and a tap on the
- * first card last (it marks the card found).
+ * Assemble, approved by the owner 2026-12-01: a centred opening, then the filters, Hide found, and a tap on the first
+ * card last (it marks the card found). The filters step reworded for the Colors and Cost wheels (owner, 2026-12-08); on
+ * phones the filters sit behind the floating button, so the step lights that instead, naming Hide found too (its own
+ * step finds nothing to light there and is skipped).
  */
 const ASSEMBLE: readonly TourStep[] = [
   {
@@ -389,7 +395,12 @@ const ASSEMBLE: readonly TourStep[] = [
     centred: true,
     text: "Time to ASSEMBLE this DECK! Grab your cards and get ready to use this interactive checklist to sift through your COLLECTION!",
   },
-  { target: "assemble.pips", prompt: "read", text: "TAP a COLOR or COST pip to filter your list for only those values." },
+  {
+    target: "assemble.pips",
+    prompt: "read",
+    text: "TAP COLORS or COST to open its wheel, then TAP the colors and costs you want to see.",
+    otherwise: [{ target: "assemble.filters", text: "TAP here for your FILTERS: COLORS, COST and HIDE FOUND sift your list." }],
+  },
   {
     target: "assemble.hide-found",
     prompt: "read",

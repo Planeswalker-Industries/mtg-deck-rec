@@ -657,7 +657,7 @@ export function BuildView({
           {!budgetShort && <p className="mt-1 text-sm text-muted-foreground max-sm:hidden">{OPEN_SLOTS_HELP}</p>}
         </aside>
       )}
-      <div className={cn(BUILD_SHEET, "flex flex-col gap-6")}>
+      <div className={cn(BUILD_SHEET, "flex flex-col gap-3")}>
         {/*
           One toolbar row: taking the list away on the left, Colors and Cost in the middle, how the cards show on the
           right. On phones the two filter buttons take a row of their own under it.

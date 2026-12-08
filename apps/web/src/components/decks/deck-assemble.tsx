@@ -295,6 +295,7 @@ export function DeckAssemble({
         label="Filter this deck"
         pips={pips}
         pipsTourTarget="assemble.pips"
+        phoneTourTarget="assemble.filters"
         value={filters}
         onChange={setFilters}
         sort={sort}

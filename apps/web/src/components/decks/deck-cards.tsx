@@ -2,6 +2,7 @@
 
 import { useMemo, useState, type ReactNode } from "react";
 import type { DeckId } from "@mtg/core/contract";
+import { cn } from "cn";
 import { sortCards } from "@mtg/core/journey";
 import {
   CardFilters,
@@ -68,11 +69,16 @@ export function DeckCards({
 
   return (
     <>
-      {/* The toolbar is a strip of paper of its own; each card type below gets a sheet, as on the commander page. */}
-      <div className="sheet flex flex-col px-4 py-1 sm:px-6">
-        {settings && <div className="flex flex-wrap items-center gap-x-4">{settings}</div>}
-        <div className="flex items-center gap-2">{exportActions}</div>
-      </div>
+      {/*
+        The deck switches (the owner's), and the export icons where the filter bar doesn't hold them: on phones, and on
+        a deck with no cards (no filters). With neither left to show from sm up, the strip goes there.
+      */}
+      {(settings || groups.length === 0 || exportActions) && (
+        <div className={cn("sheet flex flex-col px-4 py-1 sm:px-6", !settings && groups.length > 0 && "sm:hidden")}>
+          {settings && <div className="flex flex-wrap items-center gap-x-4">{settings}</div>}
+          <div className={cn("flex items-center gap-2", groups.length > 0 && "sm:hidden")}>{exportActions}</div>
+        </div>
+      )}
 
       {groups.length > 0 && (
         <CardFilters
@@ -85,6 +91,7 @@ export function DeckCards({
           onSortChange={setSort}
           view={view}
           onViewChange={setView}
+          tools={exportActions}
         />
       )}
 
@@ -101,7 +108,11 @@ export function DeckCards({
         </div>
       ) : (
         sorted.map((group) => (
-          <section key={group.category} aria-labelledby={`group-${group.category}`} className="sheet flex flex-col gap-3 p-4 sm:p-6 lg:p-8">
+          <section
+            key={group.category}
+            aria-labelledby={`group-${group.category}`}
+            className="sheet flex flex-col gap-3 px-4 pt-3 pb-4 sm:px-6 sm:pt-4 sm:pb-6 lg:px-8 lg:pb-8"
+          >
             <h2 id={`group-${group.category}`} className="font-heading text-xl font-semibold tracking-tight">
               {cardCategoryLabel[group.category]}{" "}
               <span className="text-base font-normal text-muted-foreground font-mono">
