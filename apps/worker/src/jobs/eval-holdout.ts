@@ -77,6 +77,7 @@ import {
   stableUnit,
   weightedSampler,
   type AffinityInput,
+  couldHaveRun,
   type BaselineCounts,
   type BasicColour,
   type BracketBandCounts,
@@ -873,7 +874,10 @@ export function collectionPool(
   return [...new Set([...pick(ordered), ...pick(colours)])];
 }
 
-/** The adds for a deck as one list, best first, every category together. */
+/**
+ * The adds for a deck as one list, best first, every category together, from the cards it could have run in the month
+ * asked (`couldHaveRun`).
+ */
 export function suggestedAdds(
   deck: EvalDeck,
   visible: readonly number[],
@@ -884,13 +888,15 @@ export function suggestedAdds(
   owned?: ReadonlySet<number>,
 ): AddSuggestion[] {
   const taken = new Set([...deck.commanderIds, ...visible]);
+  // Only cards the deck could have run in the month asked (T120): a card printed later was never passed over.
+  const printed = (id: number) => couldHaveRun(data.facts.get(id)?.releaseMonth ?? null, asked.month);
   const poolIds = owned
-    ? collectionPool(model.ordered, model.colours, owned, taken, ADD_POOL_SIZE)
-    : model.ordered.filter((id) => !taken.has(id)).slice(0, ADD_POOL_SIZE);
+    ? collectionPool(model.ordered, model.colours, new Set([...owned].filter(printed)), taken, ADD_POOL_SIZE)
+    : model.ordered.filter((id) => !taken.has(id) && printed(id)).slice(0, ADD_POOL_SIZE);
   const affinity = model.affinityFor(
     visible,
     settings.scoring.affinity.neighbours,
-    (id) => !taken.has(id) && eligibleCandidate(data.cards.get(id), model.mask),
+    (id) => !taken.has(id) && printed(id) && eligibleCandidate(data.cards.get(id), model.mask),
   );
   const scoredIds = [...poolIds, ...(affinity?.neighbours ?? [])];
   const cards = new Map(scoredIds.flatMap((id) => (data.cards.has(id) ? [[id, data.cards.get(id) as RankCard] as const] : [])));
@@ -1112,15 +1118,17 @@ export function buildFor(
   settings: Settings,
   data: Data,
   brackets: BracketData,
-  /** The month cards' ages are taken against (a v2 learned ranker reads it). */
+  /** The month cards' ages are taken against (a v2 learned ranker reads it), and the pool's cutoff (`couldHaveRun`). */
   month: string,
   owned?: ReadonlySet<number>,
   options: BuildOptions = {},
 ): Built {
   const commanders = new Set(commanderIds);
+  // Only cards printed by `month` (T120), as `suggestedAdds` deals them.
+  const printed = (id: number) => couldHaveRun(data.facts.get(id)?.releaseMonth ?? null, month);
   const poolIds = owned
-    ? collectionPool(model.ordered, model.colours, owned, commanders, ADD_POOL_SIZE)
-    : model.ordered.filter((id) => !commanders.has(id)).slice(0, ADD_POOL_SIZE);
+    ? collectionPool(model.ordered, model.colours, new Set([...owned].filter(printed)), commanders, ADD_POOL_SIZE)
+    : model.ordered.filter((id) => !commanders.has(id) && printed(id)).slice(0, ADD_POOL_SIZE);
   const reachable = new Set([...poolIds, ...commanderIds]);
   const combos = new Map<string, ComboFacts>();
   for (const id of reachable) {

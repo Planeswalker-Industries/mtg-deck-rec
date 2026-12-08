@@ -53,6 +53,7 @@ import {
   type NeighbourIndex,
   type PlanCache,
   type RankGroup,
+  couldHaveRun,
   easeScores,
   fitEase,
   type EaseModel,
@@ -843,15 +844,19 @@ function deckCase(world: World, ctx: KeyContext, deck: EvalDeck, askDeclared: bo
   // Candidates: today's pool, then the other sources.
   const candidates: number[] = [];
   const seen = new Set<number>();
+  // Only cards the deck could have run at its last edit (T120), as `suggestedAdds` deals today's list: a card printed
+  // later was never passed over, so fitting on it as a miss would teach a new-card penalty.
+  const printed = (id: number) => couldHaveRun(data.facts.get(id)?.releaseMonth ?? null, deck.month);
   const push = (id: number) => {
-    if (seen.has(id) || taken.has(id) || !data.nonland.has(id) || !eligibleCandidate(data.cards.get(id), model.mask)) return;
+    if (seen.has(id) || taken.has(id) || !printed(id) || !data.nonland.has(id) || !eligibleCandidate(data.cards.get(id), model.mask))
+      return;
     seen.add(id);
     candidates.push(id);
   };
   let pooled = 0;
   for (const id of model.ordered) {
     if (pooled >= ADD_POOL_SIZE) break;
-    if (taken.has(id)) continue;
+    if (taken.has(id) || !printed(id)) continue;
     pooled++;
     push(id);
   }
@@ -859,7 +864,7 @@ function deckCase(world: World, ctx: KeyContext, deck: EvalDeck, askDeclared: bo
   const affinity = model.affinityFor(
     visible,
     settings.scoring.affinity.neighbours,
-    (id) => !taken.has(id) && eligibleCandidate(data.cards.get(id), model.mask),
+    (id) => !taken.has(id) && printed(id) && eligibleCandidate(data.cards.get(id), model.mask),
   );
   for (const id of affinity?.neighbours ?? []) push(id);
   const near = nearestDecks(ctx.neighbours, visible, VOTE_NEIGHBOURS, { cards: deck.cardIds, jaccard: world.nearDuplicate });
