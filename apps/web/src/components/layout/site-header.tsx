@@ -11,19 +11,12 @@ export function SiteHeader() {
       <div className="page-column flex h-16 items-center sm:h-[4.5rem] gap-1 sm:gap-2">
         <Link
           href="/"
-          className="group order-0 mr-auto flex min-h-11 min-w-0 items-center gap-2 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary lg:mr-6"
+          className="group order-0 mr-auto flex min-h-11 min-w-0 items-center gap-2 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary xl:mr-6"
         >
           {/* Concept: the stacked wordmark (868×251) in place of the typed name. */}
-          <Image
-            src="/logo-stacked.png"
-            alt="Spell Chasm"
-            width={868}
-            height={251}
-            priority
-            className="h-10 w-auto sm:h-12"
-          />
+          <Image src="/logo-stacked.png" alt="Spell Chasm" width={868} height={251} priority className="h-10 w-auto sm:h-12" />
         </Link>
-        <div className="order-2 shrink-0 lg:ml-auto">
+        <div className="order-2 shrink-0 xl:ml-auto">
           <SiteSearch />
         </div>
         <Suspense fallback={<SignedOutNav />}>
