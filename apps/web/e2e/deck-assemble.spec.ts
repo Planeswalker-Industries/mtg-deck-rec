@@ -1,4 +1,4 @@
-import { expect, test, toDeckbuilder, type Page } from "./fixtures";
+import { closeCollectionFilters, expect, openCollectionFilters, test, toDeckbuilder, toggleInWheel, type Page } from "./fixtures";
 import { mailpit, signIn } from "./mailpit";
 
 /** A saved deck's own page, by its address. */
@@ -52,17 +52,20 @@ test("signed out, Assemble filters the deck, keeps found cards across a reload, 
   await openAssemble(page);
   const total = await cards(page).count();
 
-  // A colour pip and a mana value pip each narrow the list; tapped again, the whole deck is back.
-  const colour = page.getByRole("group", { name: "Colors" }).getByRole("button").first();
+  // A colour and a mana value on the wheels each narrow the list; tapped again, the whole deck is back.
+  await openCollectionFilters(page);
+  await page.getByRole("button", { name: "Colors", exact: true }).locator("visible=true").click();
+  const colour = page.getByRole("dialog", { name: "Colors", exact: true }).getByRole("button").first();
   await colour.click();
   await expect.poll(() => cards(page).count()).toBeLessThan(total);
   await colour.click();
   await expect(cards(page)).toHaveCount(total);
-  const twoDrops = page.getByRole("button", { name: "Mana value 2", exact: true });
-  await twoDrops.click();
+  await page.keyboard.press("Escape");
+  await toggleInWheel(page, "Cost", ["Mana value 2"]);
   await expect.poll(() => cards(page).count()).toBeLessThan(total);
-  await twoDrops.click();
+  await toggleInWheel(page, "Cost", ["Mana value 2"]);
   await expect(cards(page)).toHaveCount(total);
+  await closeCollectionFilters(page);
 
   // Two cards found; the marks live in this browser, so a reload keeps them.
   await cards(page).nth(0).click();
@@ -71,7 +74,8 @@ test("signed out, Assemble filters the deck, keeps found cards across a reload, 
   await page.reload();
   await expect(foundCards(page)).toHaveCount(2, { timeout: STEP_WAIT_MS });
 
-  await page.getByRole("switch", { name: "Hide found" }).click();
+  await openCollectionFilters(page);
+  await page.getByRole("switch", { name: "Hide found" }).locator("visible=true").click();
   await expect(foundCards(page)).toHaveCount(0);
   await expect(cards(page)).toHaveCount(total - 2);
 });

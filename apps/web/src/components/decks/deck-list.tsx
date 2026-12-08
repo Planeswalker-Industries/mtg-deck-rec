@@ -4,7 +4,17 @@ import { useEffect, useMemo, useState, useTransition } from "react";
 import type { DeckId, SavedDeckSummary } from "@mtg/core/contract";
 import { MAX_DECK_NAME_CHARS } from "@mtg/core/schemas";
 import { cn } from "cn";
-import { ManaPipToggle, ManaSymbol } from "@/components/cards/mana-pip-toggle";
+import {
+  BUTTON_PIP_PX,
+  FilterWheel,
+  PipRim,
+  useWheelState,
+  WHEEL_COLORS,
+  WHEEL_PIP_PX,
+  WheelButton,
+  WheelPip,
+  type WheelSegment,
+} from "@/components/cards/filter-wheel";
 import { COLOR_NAMES } from "@/components/deck/color-identity";
 import { ErrorText } from "@/components/ui/error-text";
 import { Input } from "@/components/ui/input";
@@ -17,7 +27,6 @@ import { DeckTile, WUBRG, identityOf } from "./deck-tile";
 const FILTER_FROM = 8;
 /** Colourless, as a filter: decks whose identity is empty. */
 const COLORLESS = "C";
-const COLOR_FILTERS = [...WUBRG, COLORLESS];
 
 type Sort = "recent" | "name" | "color";
 const SORT_LABELS: Record<Sort, string> = { recent: "Last updated", name: "Name", color: "Colours" };
@@ -37,6 +46,7 @@ export function DeckList({ decks }: { decks: SavedDeckSummary[] }) {
   // One clock for the whole list, so every tile's "Updated …" agrees.
   const [now] = useState(() => Date.now());
   const [pending, startTransition] = useTransition();
+  const { wheel, anchor, popover, openWheel, closeWheel } = useWheelState<"colors">();
 
   const shown = useMemo(() => {
     const needle = filter.trim().toLowerCase();
@@ -92,6 +102,15 @@ export function DeckList({ decks }: { decks: SavedDeckSummary[] }) {
   }
 
   const filtering = filter.trim() !== "" || colors.size > 0;
+  // The colour wheel's wedges, in its order; Colorless and the colours exclude each other (toggleColor).
+  const colorSegments: WheelSegment[] = WHEEL_COLORS.map(({ key, fill }) => ({
+    key,
+    label: COLOR_NAMES[key] ?? key,
+    on: colors.has(key),
+    onToggle: () => toggleColor(key),
+    fill,
+    icon: <WheelPip symbol={key} px={WHEEL_PIP_PX} />,
+  }));
 
   return (
     <div className="flex flex-col gap-6">
@@ -106,13 +125,23 @@ export function DeckList({ decks }: { decks: SavedDeckSummary[] }) {
             aria-label="Filter decks by name"
             className="h-11 bg-sleeve sm:h-10 sm:max-w-xs"
           />
-          <div role="group" aria-label="Filter by colour" className="flex flex-wrap gap-2">
-            {COLOR_FILTERS.map((color) => (
-              <ManaPipToggle key={color} label={COLOR_NAMES[color] ?? color} on={colors.has(color)} onToggle={() => toggleColor(color)}>
-                <ManaSymbol symbol={color} />
-              </ManaPipToggle>
-            ))}
-          </div>
+          <WheelButton label="Colors" empty={colors.size === 0} onOpen={(at, from) => openWheel("colors", at, from)} className="sm:w-44">
+            {colorSegments
+              .filter((segment) => segment.on)
+              .map((segment) => (
+                <PipRim key={segment.key}>
+                  <WheelPip symbol={segment.key} px={BUTTON_PIP_PX} />
+                </PipRim>
+              ))}
+          </WheelButton>
+          <FilterWheel
+            label="Colors"
+            open={wheel === "colors"}
+            onClose={closeWheel}
+            anchor={anchor}
+            popover={popover}
+            segments={colorSegments}
+          />
           <Select value={sort} onValueChange={(value) => setSort(value as Sort)}>
             <SelectTrigger aria-label="Sort decks" className="h-11 w-full bg-sleeve sm:ml-auto sm:h-10 sm:w-44">
               <SelectValue>Sort: {SORT_LABELS[sort]}</SelectValue>

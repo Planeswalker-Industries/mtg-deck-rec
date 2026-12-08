@@ -7,6 +7,14 @@ import { ChevronDown, CircleCheck, CircleHelp, Info, TriangleAlert } from "lucid
 import type { Bracket, BuildResult, CardId, CardSummary, StatChoice, StatChoices } from "@mtg/core/contract";
 import { CURVE_LINE, cardsShort, deckDiff, shortOfTarget, sortCards, type CardSort, type StatLine } from "@mtg/core/journey";
 import { PriceTag } from "@/components/cards/buy-price";
+import {
+  deckPips,
+  EMPTY_CARD_FILTERS,
+  FilterWheels,
+  hasCardFilters,
+  matchesCardFilters,
+  type CardFilterValue,
+} from "@/components/cards/card-filters";
 import { CardPlate } from "@/components/cards/card-plate";
 import { CardZoomLayer } from "@/components/cards/card-zoom";
 import { CommanderPlate } from "@/components/cards/commander-plate";
@@ -382,6 +390,7 @@ export function BuildView({
 }) {
   const [view, setView] = useDeckView("build");
   const [sort, setSort] = useCardSort("build");
+  const [filters, setFilters] = useState<CardFilterValue>(EMPTY_CARD_FILTERS);
   const [detail, setDetail] = useState<CardId | null>(null);
   const [opening, setOpening] = useState<"upgrade" | "save" | null>(null);
   /** Set at once, so a second tap before the re-render can't open the deck twice. */
@@ -390,7 +399,10 @@ export function BuildView({
   const ready = state.status === "ready" ? state : null;
   const builtList = useMemo(() => (ready ? buildDecklist(ready.result) : null), [ready]);
   const stats = useBuildStats(ready?.result ?? null, builtList, state.request.bracket);
-  const cartInput = useMemo(() => (ready ? buildCart(ready.result, ready.fromCollection ? ownedCopies : null) : NO_CART), [ready, ownedCopies]);
+  const cartInput = useMemo(
+    () => (ready ? buildCart(ready.result, ready.fromCollection ? ownedCopies : null) : NO_CART),
+    [ready, ownedCopies],
+  );
   const cart = useShoppingCart({ ...cartInput, roundIds: NO_ROUND, scopeToggle: false });
   // The budget left slots open with nothing but the player's money to fill them from.
   const budgetShort = ready !== null && !ready.fromCollection && ready.request.budget !== undefined && ready.result.feasibility.open > 0;
@@ -495,7 +507,14 @@ export function BuildView({
   const { result, fromCollection } = state;
   const decklist = builtList ?? buildDecklist(result);
   const { open } = result.feasibility;
-  const basicCount = result.basics.reduce((n, b) => n + b.quantity, 0);
+  // Colors and Cost narrow the list (not the fit changes above it); the colour wheel offers only the deck's colours.
+  const pips = deckPips([...result.groups.flatMap((group) => group.cards.map((c) => c.card)), ...result.basics.map((b) => b.card)]);
+  const matches = (card: CardSummary) => matchesCardFilters(card, "", filters);
+  const shownGroups = result.groups.flatMap((group) => {
+    const cards = group.cards.filter((c) => matches(c.card));
+    return cards.length > 0 ? [{ ...group, cards }] : [];
+  });
+  const shownBasics = result.basics.filter((b) => matches(b.card));
   const builtCards = new Map(result.groups.flatMap((g) => g.cards).map((c) => [c.card.id, c]));
   const detailCard = detail === null ? null : (builtCards.get(detail) ?? null);
   const fit = fitDiff(request, result);
@@ -638,16 +657,20 @@ export function BuildView({
           {!budgetShort && <p className="mt-1 text-sm text-muted-foreground max-sm:hidden">{OPEN_SLOTS_HELP}</p>}
         </aside>
       )}
-      <div className={cn(BUILD_SHEET, "flex flex-col gap-6")}>
-        {/* One toolbar row: taking the list away on the left, how the cards show on the right. */}
-        <div className="flex items-center justify-between gap-2">
+      <div className={cn(BUILD_SHEET, "flex flex-col gap-3")}>
+        {/*
+          One toolbar row: taking the list away on the left, Colors and Cost in the middle, how the cards show on the
+          right. On phones the two filter buttons take a row of their own under it.
+        */}
+        <div className="flex flex-wrap items-center justify-between gap-2 sm:grid sm:grid-cols-[1fr_auto_1fr]">
           <UnsavedDeckExport
             text={decklist}
             csv={buildDecklistCsv(result)}
             commanders={result.commanderKey.commanders.map((c) => c.name)}
             iconOnly
           />
-          <div className="flex items-center gap-1">
+          <FilterWheels value={filters} onChange={setFilters} pips={pips} className="order-last w-full sm:order-none sm:w-88" />
+          <div className="flex items-center gap-1 sm:justify-self-end">
             <DeckViewToggle view={view} onChange={setView} className="self-center" />
             <SortMenu sort={sort} onChange={setSort} />
           </div>
@@ -655,7 +678,15 @@ export function BuildView({
 
         <FitChanges request={request} result={result} view={view} sort={sort} />
 
-        {result.groups.map((group, i) => (
+        {shownGroups.length === 0 && shownBasics.length === 0 && hasCardFilters(filters) && (
+          <div className="flex flex-col items-start gap-2">
+            <p>No cards in this build match those filters.</p>
+            <Button type="button" variant="outline" onClick={() => setFilters(EMPTY_CARD_FILTERS)}>
+              Clear filters
+            </Button>
+          </div>
+        )}
+        {shownGroups.map((group, i) => (
           <BuildSection
             key={group.category}
             id={`build-${group.category}`}
@@ -677,12 +708,15 @@ export function BuildView({
             />
           </BuildSection>
         ))}
-        {result.basics.length > 0 && (
+        {shownBasics.length > 0 && (
           <BuildSection
             id="build-basics"
             title={
               <>
-                Basic Lands <span className="font-mono text-base font-normal text-muted-foreground">{basicCount}</span>
+                Basic Lands{" "}
+                <span className="font-mono text-base font-normal text-muted-foreground">
+                  {shownBasics.reduce((n, b) => n + b.quantity, 0)}
+                </span>
               </>
             }
           >
@@ -690,7 +724,7 @@ export function BuildView({
               view={view}
               sort={sort}
               label="Basic Lands"
-              entries={result.basics.map((b) => ({ card: b.card, quantity: b.quantity }))}
+              entries={shownBasics.map((b) => ({ card: b.card, quantity: b.quantity }))}
               alwaysCount
             />
           </BuildSection>

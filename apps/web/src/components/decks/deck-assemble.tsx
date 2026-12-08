@@ -8,13 +8,12 @@ import { ChevronLeft } from "lucide-react";
 import type { CardCategory, CardId, CardSummary, DeckId } from "@mtg/core/contract";
 import { sortCards, type ChecklistLine } from "@mtg/core/journey";
 import { cn } from "cn";
-import { MANA_COLORS } from "@mtg/core/collection";
 import {
   CardFilters,
+  deckPips,
   EMPTY_CARD_FILTERS,
   hasCardFilters,
   matchesCardFilters,
-  type CardFilterPips,
   type CardFilterValue,
 } from "@/components/cards/card-filters";
 import { CardPlate } from "@/components/cards/card-plate";
@@ -65,18 +64,6 @@ interface Group {
 
 /** The tour's last step lights the first card shown, wherever the filters leave it. */
 const CARD_TOUR_TARGET = "assemble.card";
-
-/** A card needs at least this many colours for the Multicolor pip to find it. */
-const MULTICOLOR_MIN_COLORS = 2;
-
-/** Only the colour pips this deck's cards use: its colours, Colorless if it has colourless cards, Multicolor if any. */
-function deckPips(cards: readonly CardSummary[]): CardFilterPips {
-  return {
-    colors: MANA_COLORS.filter((color) => cards.some((card) => card.colorIdentity.includes(color))),
-    colorless: cards.some((card) => card.colorIdentity === ""),
-    multicolor: cards.some((card) => card.colorIdentity.length >= MULTICOLOR_MIN_COLORS),
-  };
-}
 
 /**
  * A saved deck as a checklist: the commander and the 99 by type, each group its own collapsible sheet under the shared
@@ -308,6 +295,7 @@ export function DeckAssemble({
         label="Filter this deck"
         pips={pips}
         pipsTourTarget="assemble.pips"
+        phoneTourTarget="assemble.filters"
         value={filters}
         onChange={setFilters}
         sort={sort}
@@ -315,12 +303,11 @@ export function DeckAssemble({
         view={view}
         onViewChange={setView}
         leading={
-          <div data-tour="assemble.hide-found" className="flex items-center gap-3">
-            <Switch id="assemble-hide-found" className="after:-inset-y-3.5" checked={hideFound} onCheckedChange={setHideFound} />
-            <Label htmlFor="assemble-hide-found" className="min-h-11 text-sm font-normal">
-              Hide found
-            </Label>
-          </div>
+          // Wrapped, not tied by id: the filters render this twice (the bar from sm up, the phone overlay).
+          <Label data-tour="assemble.hide-found" className="flex min-h-11 items-center gap-3 text-sm font-normal">
+            <Switch className="after:-inset-y-3.5" checked={hideFound} onCheckedChange={setHideFound} />
+            Hide found
+          </Label>
         }
       />
 
