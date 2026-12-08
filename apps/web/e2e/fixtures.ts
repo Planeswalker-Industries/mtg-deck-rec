@@ -171,16 +171,28 @@ export const test = base.extend({
   },
 });
 
-/** The collection's filters: on a phone they open from the floating search button; from sm up they are on the page. */
+/** A card list's filters (the collection, Assemble): on a phone they open from the floating button; from sm up they are on the page. */
 export async function openCollectionFilters(page: Page) {
-  const button = page.getByRole("button", { name: /^Filter (your|this) collection/ });
+  const button = page.getByRole("button", { name: /^Filter (your|this) (collection|deck)/ });
   if (await button.isVisible().catch(() => false)) await button.click();
 }
 
 /** Folds a phone's filter overlay back into its button, so it covers nothing; nothing to do from sm up. */
 export async function closeCollectionFilters(page: Page) {
-  const close = page.getByRole("button", { name: "Close search" });
+  const close = page.getByRole("button", { name: "Close filters" });
   if (await close.isVisible().catch(() => false)) await close.click();
+}
+
+/**
+ * Opens a filter wheel ("Colors" or "Cost") from its button, taps each named toggle on it (a name, or a
+ * pattern for the Multicolor hub), and closes it again. The filters must be open (`openCollectionFilters`).
+ */
+export async function toggleInWheel(page: Page, wheel: "Colors" | "Cost", toggles: readonly (string | RegExp)[]) {
+  await page.getByRole("button", { name: wheel, exact: true }).locator("visible=true").click();
+  const dialog = page.getByRole("dialog", { name: wheel, exact: true });
+  for (const name of toggles) await dialog.getByRole("button", { name, exact: typeof name === "string" }).click();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
 }
 
 /** Clears the visitor's collection from /collection: the settings wheel, then the confirmation. */

@@ -4,6 +4,7 @@ import {
   expect,
   finishCollectionEdits,
   openCollectionFilters,
+  toggleInWheel,
   test,
   toDeckbuilder,
 } from "./fixtures";
@@ -219,14 +220,12 @@ test("browses a collection by name, color and type", async ({ page }) => {
   await search.fill("");
 
   // Colorless keeps Sol Ring; Chulane is green-white-blue.
-  await page.getByRole("button", { name: "Colorless" }).click();
+  await toggleInWheel(page, "Colors", ["Colorless"]);
   await expect(artifacts.getByText("Sol Ring")).toBeVisible();
   await expect(legends).toBeHidden();
 
   // Multicolor with green: Chulane has green among several colors; Sol Ring has none.
-  await page.getByRole("button", { name: "Colorless" }).click();
-  await page.getByRole("button", { name: "Green" }).click();
-  await page.getByRole("button", { name: /^Multicolor/ }).click();
+  await toggleInWheel(page, "Colors", ["Colorless", "Green", /^Multicolor/]);
   await expect(legends.getByText("Chulane, Teller of Tales")).toBeVisible();
   await expect(artifacts).toBeHidden();
 

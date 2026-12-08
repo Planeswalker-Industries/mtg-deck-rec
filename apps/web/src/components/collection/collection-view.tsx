@@ -383,33 +383,31 @@ function CollectionBrowser({
         view={view}
         // Editing shows its own card tiles, so the choice waits until Done editing.
         onViewChange={editableCards ? undefined : setView}
-        compactWhenPinned
-        phoneButton
-        splitWide
         leading={
-          <>
-            {/* While editing, Done stays in reach in the pinned sheet, wherever in the grid the edit was. */}
-            {editing && onDoneEditing && (
-              <Button type="button" size="lg" variant="outline" onClick={onDoneEditing}>
-                Done editing
-              </Button>
-            )}
-            {groups.length > 1 && (
-              <Button
-                type="button"
-                variant="link"
-                size="sm"
-                className="h-auto p-0 max-sm:min-h-11"
-                onClick={() => setCollapsed(allCollapsed ? new Set() : new Set(groups.map((g) => g.group)))}
-              >
-                {allCollapsed ? "Expand all" : "Collapse all"}
-              </Button>
-            )}
-          </>
+          // While editing, Done stays in reach in the pinned bar, wherever in the grid the edit was.
+          editing &&
+          onDoneEditing && (
+            <Button type="button" size="lg" variant="outline" onClick={onDoneEditing}>
+              Done editing
+            </Button>
+          )
+        }
+        countExtra={
+          groups.length > 1 && (
+            <Button
+              type="button"
+              variant="link"
+              size="sm"
+              className="h-auto p-0"
+              onClick={() => setCollapsed(allCollapsed ? new Set() : new Set(groups.map((g) => g.group)))}
+            >
+              {allCollapsed ? "Expand all" : "Collapse all"}
+            </Button>
+          )
         }
         slot={
           <Select value={setValue} onValueChange={setSetValue}>
-            <SelectTrigger aria-label="Set" className="w-full sm:w-64">
+            <SelectTrigger aria-label="Set" className="w-full sm:w-64 sm:data-[size=default]:h-11">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>

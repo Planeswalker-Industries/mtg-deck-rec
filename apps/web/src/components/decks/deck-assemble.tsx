@@ -315,12 +315,11 @@ export function DeckAssemble({
         view={view}
         onViewChange={setView}
         leading={
-          <div data-tour="assemble.hide-found" className="flex items-center gap-3">
-            <Switch id="assemble-hide-found" className="after:-inset-y-3.5" checked={hideFound} onCheckedChange={setHideFound} />
-            <Label htmlFor="assemble-hide-found" className="min-h-11 text-sm font-normal">
-              Hide found
-            </Label>
-          </div>
+          // Wrapped, not tied by id: the filters render this twice (the bar from sm up, the phone overlay).
+          <Label data-tour="assemble.hide-found" className="flex min-h-11 items-center gap-3 text-sm font-normal">
+            <Switch className="after:-inset-y-3.5" checked={hideFound} onCheckedChange={setHideFound} />
+            Hide found
+          </Label>
         }
       />
 
