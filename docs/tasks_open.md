@@ -15,8 +15,6 @@ A ticket is a `### Tnnn: Title` heading, one line `Area · note`, then what is l
 
 Recommendations · Sprint `new-cards-ease` (2026-12-08); found in T119's release slices: v2 fits about −0.28 on "new card" (printed in the last 6 months), so a card's first months count against it whatever its play rate says
 
-- [ ] **Refit without the penalty:** v2 refit with "new card" pinned at 0, through a no-harm gate (recall, buckets and non-staple recall hold) with new-card recall up; SQL and rollback for the owner
-
 ### T125: EASE item-item model in the ranker
 
 Recommendations · Sprint `new-cards-ease` (2026-12-08): measure only, ending in go/no-go and a serving design for the owner; shipping is the next sprint. Full EASE is about 1.3 billion weights locally (2.6 GB packed, double on hosted), so the verdict weighs pruned EASE and ELSA against it
