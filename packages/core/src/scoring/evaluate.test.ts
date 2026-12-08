@@ -107,4 +107,46 @@ describe('evaluation helpers', () => {
     // Too few commanders to judge, however clear the gain looks.
     expect(evaluateGate({ ...input, baselineRecall: baseline.slice(0, 5), candidateRecall: candidate.slice(0, 5) }).pass).toBe(false);
   });
+  describe('the no-harm bar', () => {
+    const baseline = Array.from({ length: 100 }, (_, i) => (i % 5) / 10);
+    const interval = bootstrapMean(baseline, 500, 3);
+    const input = {
+      baselineRecall: baseline,
+      candidateRecall: baseline,
+      buckets: [{ bucket: '50+', baseline: interval, candidateMean: interval.mean }],
+      baselineDeepRecall: baseline,
+      candidateDeepRecall: baseline,
+      resamples: 500,
+      seed: 4,
+      minCommanders: 50,
+    };
+    const noHarm = { ...input, bar: 'no-harm' as const };
+
+    it('passes an equal candidate, which the default bar fails for lack of a rise', () => {
+      expect(evaluateGate(noHarm).pass).toBe(true);
+      expect(evaluateGate(noHarm).checks.map((c) => c.name)).toContain('recall holds');
+      const rise = evaluateGate(input);
+      expect(rise.pass).toBe(false);
+      expect(rise.checks.find((c) => c.name === 'recall rises')?.pass).toBe(false);
+      expect(evaluateGate({ ...input, bar: 'rise' }).pass).toBe(false);
+    });
+
+    it('fails a candidate whose recall is clearly lower', () => {
+      const result = evaluateGate({ ...noHarm, candidateRecall: baseline.map((b) => b - 0.05) });
+      expect(result.pass).toBe(false);
+      expect(result.checks.find((c) => c.name === 'recall holds')?.pass).toBe(false);
+    });
+
+    it('fails a dropped bucket', () => {
+      const result = evaluateGate({ ...noHarm, buckets: [{ bucket: '50+', baseline: interval, candidateMean: interval.mean - 0.2 }] });
+      expect(result.pass).toBe(false);
+      expect(result.checks.find((c) => c.name === 'bucket 50+ holds')?.pass).toBe(false);
+    });
+
+    it('fails a non-staple drop', () => {
+      const result = evaluateGate({ ...noHarm, candidateDeepRecall: baseline.map((b) => b - 0.05) });
+      expect(result.pass).toBe(false);
+      expect(result.checks.find((c) => c.name === 'non-staple recall holds')?.pass).toBe(false);
+    });
+  });
 });

@@ -36,6 +36,7 @@ import {
   neighbourIndex,
   neighbourVotes,
   parseEvalConfig,
+  parseLearnedRanker,
   parsePairSettings,
   parseScoringConfig,
   recallAt,
@@ -52,9 +53,14 @@ import {
   type NeighbourIndex,
   type PlanCache,
   type RankGroup,
+  easeScores,
+  fitEase,
+  type EaseModel,
+  type EaseOptions,
 } from '@mtg/core/scoring';
 import { DATA_DIR } from '../lib/config';
 import { loadScoringRows, readSnapshot, SNAPSHOT_VERSION, withLearned, type Snapshot, type SnapshotContent } from '../lib/eval-snapshot';
+import { keptColumns, parsePinned, pinnedArmName, pinnedNames, pinnedSlug, widenFit } from '../lib/ranker-pins';
 import { loadBracketData, type BracketData } from '../lib/bracket-data';
 import { loadCorpusConfig, type CorpusConfig } from '../lib/corpus';
 import { connect, DATABASE_URL, reserve, type Sql } from '../lib/db';
@@ -156,6 +162,14 @@ const BRACKET_PRIOR_DECKS = 100;
 /** A card this many months old or younger is new: the corpus has barely caught up with it. */
 const NEW_CARD_MONTHS = 6;
 const MS_PER_SECOND = 1000;
+/** EASE's ridge as a share of the commander's training decks: the POC's best of its sweep (`--ease-ridge` overrides). */
+const EASE_RIDGE_SHARE = 0.25;
+/** Cards in fewer training decks than this stay out of EASE: two decks is the least that makes a pair. */
+const EASE_MIN_SUPPORT = 2;
+/** At most this many cards per EASE model, the most played first: the inverse costs the cube (`--ease-cards` overrides). */
+const EASE_MAX_ITEMS = 1500;
+/** Commanders with fewer training decks than this get no EASE model: too little to fit item-item weights on. */
+const EASE_MIN_DECKS = 20;
 /** Plan contexts for colours the plan fit never saw still score: lift alone, a mixture of one expected card. */
 const FALLBACK_EXPECTED_CARDS = 1;
 /** Commanders graded between checkpoints: a stopped run loses at most this much grading, a few seconds' worth. */
@@ -288,6 +302,7 @@ const FEATURES = [
   { name: 'play rate unknown', family: 'corpus' },
   { name: 'pair affinity', family: 'corpus' },
   { name: 'neighbour vote', family: 'vote' },
+  { name: 'ease', family: 'ease' },
   // Deck state.
   { name: 'role gap', family: 'state' },
   { name: 'curve gap', family: 'state' },
@@ -351,6 +366,9 @@ const MODELS: { name: string; families: readonly Family[] }[] = [
     families: ['corpus', 'state', 'card', 'vote', 'similar', 'content', 'bracket', 'bracketRates'],
   },
   { name: 'learned: no own play rates', families: ['state', 'card', 'similar', 'content', 'bracket'] },
+  { name: 'learned: play rates + EASE', families: ['corpus', 'state', 'card', 'ease'] },
+  { name: 'learned: + neighbour vote + EASE', families: ['corpus', 'state', 'card', 'vote', 'ease'] },
+  { name: 'learned: + bracket + EASE', families: ['corpus', 'state', 'card', 'vote', 'similar', 'content', 'bracket', 'ease'] },
 ];
 /** The play-rates model re-ranking today's own list only: what re-weighting alone does, with no new candidates. */
 const TODAYS_LIST_ARM = "learned: play rates, today's list only";
@@ -432,6 +450,8 @@ interface World {
   settings: Settings;
   /** Training decks at least this close to a graded deck never vote for it. */
   nearDuplicate: number;
+  /** The EASE fit's settings (ridge share, card cap and the constants beside them). */
+  easeOptions: EaseOptions;
   /**
    * A card's colour baseline where enough decks could have run it to say (`minDecks`), else 0: a card one deck ran
    * reads 100% on the raw rate.
@@ -472,6 +492,7 @@ function buildWorld(
   base: readonly EvalDeck[],
   settings: Settings,
   nearDuplicate: number,
+  easeOptions: EaseOptions,
   plans: World['plans'],
 ): World {
   const training = buildTraining(aggregate(base, data, brackets), data);
@@ -531,6 +552,7 @@ function buildWorld(
     trainingDecks,
     settings,
     nearDuplicate,
+    easeOptions,
     safeBaseline: (cardId) => {
       const b = training.baseline.get(cardId);
       return b && b.eligibleDecks >= settings.corpus.minDecks ? b.rate : 0;
@@ -644,6 +666,8 @@ interface KeyContext {
   commanderSet: Set<number>;
   model: SetModel;
   neighbours: NeighbourIndex;
+  /** EASE over this commander's training decks, null under EASE_MIN_DECKS. */
+  ease: EaseModel | null;
   /** card → similar commanders' rate (smoothed, not yet a logit), for cards any of them could run. */
   similarRate: (cardId: number) => number;
   similarCandidates: number[];
@@ -658,6 +682,37 @@ interface KeyContext {
   roleTargets: ReturnType<typeof roleTargetsFor>;
   curve: ReturnType<typeof curveTargetsFor>;
   bucket: string;
+}
+
+/** Time spent fitting EASE models, and how many and how big, for the report's log line. */
+const easeClock = { ms: 0, models: 0, items: 0 };
+
+function easeFor(decks: readonly EvalDeck[], options: EaseOptions): EaseModel | null {
+  if (decks.length < EASE_MIN_DECKS) return null;
+  const started = Date.now();
+  const model = fitEase(
+    decks.map((d) => d.cardIds),
+    options,
+  );
+  easeClock.ms += Date.now() - started;
+  if (model) {
+    easeClock.models++;
+    easeClock.items += model.n;
+  }
+  return model;
+}
+
+/** The training decks of the index at least `jaccard` like `cards`: near copies, taken out of EASE as from the vote. */
+function nearCopies(index: NeighbourIndex, cards: readonly number[], jaccard: number): number[][] {
+  const set = new Set(cards);
+  const shared = new Map<number, number>();
+  for (const card of set) for (const deck of index.postings.get(card) ?? []) shared.set(deck, (shared.get(deck) ?? 0) + 1);
+  const out: number[][] = [];
+  for (const [deck, both] of shared) {
+    const d = index.decks[deck] ?? [];
+    if (both / (set.size + d.length - both) >= jaccard) out.push([...d]);
+  }
+  return out;
 }
 
 function keyContext(world: World, key: string, commanderIds: number[]): KeyContext {
@@ -711,6 +766,7 @@ function keyContext(world: World, key: string, commanderIds: number[]): KeyConte
     commanderSet: new Set(commanderIds),
     model,
     neighbours: neighbourIndex((world.trainingDecks.get(key) ?? []).map((d) => d.cardIds)),
+    ease: easeFor(world.trainingDecks.get(key) ?? [], world.easeOptions),
     similarRate,
     similarCandidates,
     similarTags,
@@ -808,6 +864,7 @@ function deckCase(world: World, ctx: KeyContext, deck: EvalDeck, askDeclared: bo
   for (const id of affinity?.neighbours ?? []) push(id);
   const near = nearestDecks(ctx.neighbours, visible, VOTE_NEIGHBOURS, { cards: deck.cardIds, jaccard: world.nearDuplicate });
   const voted = neighbourVotes(ctx.neighbours, near, taken);
+  const ease = ctx.ease ? easeScores(ctx.ease, visible, nearCopies(ctx.neighbours, deck.cardIds, world.nearDuplicate)) : null;
   for (const id of voted.slice(0, VOTE_CANDIDATES)) push(id);
   for (const id of ctx.similarCandidates) push(id);
 
@@ -879,6 +936,7 @@ function deckCase(world: World, ctx: KeyContext, deck: EvalDeck, askDeclared: bo
       v2: learnedV2Input(card, model.rates(id), model.corpus, asked),
     });
     f(IX['neighbour vote'], voteShare.get(id) ?? 0);
+    f(IX.ease, ease?.get(id) ?? 0);
     f(IX['role gap'], roleGap(data.roles.get(id) ?? [], shortfalls).gap);
     f(IX['curve gap'], ctx.curve ? curveShortfall(ctx.curve, buckets, card.summary.manaValue) : 0);
     f(IX['mana value'], card.summary.manaValue);
@@ -1085,6 +1143,8 @@ interface Checkpoint {
   fitGraded: number;
   models: FittedModel[];
   appRanker: LearnedRanker;
+  /** The `--without` row (v2 refit with those features pinned at 0), when asked for. */
+  pinnedRanker?: LearnedRanker | null;
   doneKeys: Set<string>;
   evalGraded: number;
   grader: Grader;
@@ -1398,20 +1458,17 @@ function exportedRanker(
   countsTopdeck: boolean,
   plans: Extract<LearnedRanker, { version: 3 }>['plans'] | null = null,
   note = '',
+  pinned: readonly number[] = [],
 ): LearnedRanker {
   const features = plans ? LEARNED_ADD_FEATURES_V3 : LEARNED_ADD_FEATURES_V2;
   const dims = features.length;
-  const fit = fitConditionalLogit(
-    groups,
-    stride,
-    LOGIT_OPTIONS,
-    Array.from({ length: dims }, (_, j) => j),
-  );
+  // A pinned feature's column is left out of the solve, so the other weights re-fit without it; the row then holds it
+  // at weight 0 (`widenFit`).
+  const kept = keptColumns(dims, pinned);
+  const fit = fitConditionalLogit(groups, stride, LOGIT_OPTIONS, kept);
   const shared = {
     params,
-    weights: Array.from(fit.weights),
-    mean: Array.from(fit.scaler.mean),
-    scale: Array.from(fit.scaler.scale),
+    ...widenFit(dims, kept, { weights: fit.weights, mean: fit.scaler.mean, scale: fit.scaler.scale }),
     calibration: { slope: 1, intercept: 0 },
     fittedOn: `eval:ranker, snapshot ${takenAt}, decks updated up to ${heldAfter}, ${groups.length} decks${note}, ${countsTopdeck ? 'TopDeck counted' : 'TopDeck not counted'}`,
   };
@@ -1563,25 +1620,48 @@ function planReport(run: PlanRun, world: World, grader: Grader, e: EvalConfig, f
   return lines;
 }
 
-/** Writes the exported weights as JSON and as the SQL that puts them in `app_config.learned_ranker` (owner runs it). */
-function writeExport(ranker: LearnedRanker, stamp: string): { json: string; sql: string } {
-  const json = path.join(DATA_DIR, 'reports', `learned-ranker-${stamp}.json`);
-  const sql = path.join(DATA_DIR, 'hosted-sync', `learned-ranker-${stamp}.sql`);
+/** The SQL that puts a row in `app_config.learned_ranker`, after the comment lines `lead`. */
+function upsertSql(value: unknown, lead: readonly string[]): string {
+  return [
+    ...lead,
+    `insert into public.app_config (key, value) values ('learned_ranker', '${JSON.stringify(value).replace(/'/g, "''")}'::jsonb)`,
+    'on conflict (key) do update set value = excluded.value, updated_at = now();',
+    '',
+  ].join('\n');
+}
+
+/**
+ * Writes the exported weights as JSON and as the SQL that puts them in `app_config.learned_ranker` (owner runs it).
+ * `label` (like "without-new-card") goes in the file names, so a variant never overwrites the normal export.
+ */
+function writeExport(ranker: LearnedRanker, stamp: string, label = ''): { json: string; sql: string } {
+  const name = `learned-ranker-${label ? `${label}-` : ''}${stamp}`;
+  const json = path.join(DATA_DIR, 'reports', `${name}.json`);
+  const sql = path.join(DATA_DIR, 'hosted-sync', `${name}.sql`);
   mkdirSync(path.dirname(json), { recursive: true });
   mkdirSync(path.dirname(sql), { recursive: true });
-  const value = JSON.stringify(ranker);
   writeFileSync(json, JSON.stringify(ranker, null, 2));
   writeFileSync(
     sql,
-    [
+    upsertSql(ranker, [
       '-- The learned add score (app_config.learned_ranker), from cli eval:ranker. Code before it ignores this row; code',
       '-- that reads it ranks nonland adds and build picks by these weights. Delete the row to go back to weights.add.',
-      `insert into public.app_config (key, value) values ('learned_ranker', '${value.replace(/'/g, "''")}'::jsonb)`,
-      'on conflict (key) do update set value = excluded.value, updated_at = now();',
-      '',
-    ].join('\n'),
+    ]),
   );
   return { json, sql };
+}
+
+/**
+ * Writes the SQL that restores the live row (the snapshot's `learned_ranker`), or removes the row when the snapshot had
+ * none: the way back from a variant's SQL.
+ */
+function writeRollback(live: unknown, stamp: string): string {
+  const row = parseLearnedRanker(live);
+  const sql = path.join(DATA_DIR, 'hosted-sync', `learned-ranker-rollback-${stamp}.sql`);
+  mkdirSync(path.dirname(sql), { recursive: true });
+  const lead = ['-- Rollback: puts back the learned_ranker row that was live when the snapshot was taken (cli eval:ranker).'];
+  writeFileSync(sql, row ? upsertSql(row, lead) : [...lead, "delete from public.app_config where key = 'learned_ranker';", ''].join('\n'));
+  return sql;
 }
 
 /**
@@ -1650,7 +1730,22 @@ export async function evalRanker({
   collections,
   plans = null,
   planFeatures = null,
+  without,
+  rowFile,
+  easeRidge = EASE_RIDGE_SHARE,
+  easeCards = EASE_MAX_ITEMS,
 }: {
+  /**
+   * Features (names from the v2 list, comma-separated) held at 0 in an extra exported row: their columns are left out of
+   * the solve, so the other weights re-fit. Graded beside "app v2" and written as its own JSON and SQL, with a rollback.
+   */
+  without?: string;
+  /** EASE's ridge as a share of a commander's training decks (`EASE_RIDGE_SHARE` by default), for a sweep. */
+  easeRidge?: number;
+  /** EASE's card cap per commander (`EASE_MAX_ITEMS` by default), for a sweep. */
+  easeCards?: number;
+  /** A v2 row file the rebuild test grades as its v2 arm, in place of the snapshot's learned row. */
+  rowFile?: string;
   /** Graded decks for the rebuild test (`REBUILD_DECKS` by default): fewer for a quick look. */
   rebuildDecks?: number;
   /** A file from `cli eval:collections`: the rebuild test's collection pass on real collections (T122, T127). */
@@ -1690,6 +1785,10 @@ export async function evalRanker({
   }
   if (!snapshotIn) throw new Error('eval:ranker takes --snapshot <file> (read the database) or --from <file> (run on a snapshot).');
   if (!/^\d{4}-\d{2}$/.test(heldAfter)) throw new Error('--held-after takes YYYY-MM.');
+  const pinned = without === undefined ? [] : parsePinned(without, LEARNED_ADD_FEATURES_V2);
+  if (pinned.length > 0 && planFeatures)
+    throw new Error('eval:ranker --without runs without --plan-features: the v3 arms have their own fit.');
+  const pinnedArm = pinnedArmName(LEARNED_ADD_FEATURES_V2, pinned);
   const clock = startClock();
   const started = Date.now();
   const snapshot = clock.time('load', () => readSnapshot(snapshotIn));
@@ -1786,7 +1885,10 @@ export async function evalRanker({
   }
   if (rebuild) {
     if (planFeatures) throw new Error('eval:ranker --rebuild runs without --plan-features: plans are not a Build arm.');
-    const learned = withLearned(snapshot.scoring, snapshot.learnedRanker);
+    const candidateRow: unknown = rowFile ? JSON.parse(readFileSync(rowFile, 'utf8')) : null;
+    if (candidateRow && parseLearnedRanker(candidateRow)?.version !== 2)
+      throw new Error(`eval:ranker --row: ${rowFile} is not a version 2 learned row.`);
+    const learned = withLearned(snapshot.scoring, candidateRow ?? snapshot.learnedRanker);
     if (!learned?.learned) throw new Error('eval:ranker --rebuild: the snapshot has no learned_ranker row for the v2 arm.');
     const learnedScoring = parseScoringConfig(learned);
     const file = runRebuild({
@@ -1804,7 +1906,7 @@ export async function evalRanker({
       describe:
         `Run ${new Date().toISOString()} on the ${snapshot.remote ? 'hosted' : 'local'} snapshot of ${snapshot.takenAt}: decks updated after ${heldAfter} held out; ` +
         `every rate, pair and donor deck from ${base.length} base decks (${baseBySource}; TopDeck ${config.countTopdeckDecks ? 'counted' : 'not counted'}), ` +
-        `the ${fit.length} fit decks left out. v2 is the snapshot's learned row (${learnedScoring.learned?.fittedOn ?? 'no fit note'}).`,
+        `the ${fit.length} fit decks left out. v2 is ${rowFile ? `the row from ${rowFile}` : "the snapshot's learned row"} (${learnedScoring.learned?.fittedOn ?? 'no fit note'}).`,
     });
     console.log(`eval:ranker --rebuild: report in ${file} (${Math.round((Date.now() - started) / MS_PER_SECOND)} s).`);
     return;
@@ -1821,6 +1923,7 @@ export async function evalRanker({
   }
   // A checkpoint per run setting: the snapshot, the split, the guard, the features and the models. A dump isn't
   // resumable, so a dumping run keeps none.
+  const easeOptions: EaseOptions = { lambdaShare: easeRidge, minSupport: EASE_MIN_SUPPORT, maxItems: easeCards };
   const signature = JSON.stringify({
     takenAt: snapshot.takenAt,
     heldAfter,
@@ -1832,7 +1935,9 @@ export async function evalRanker({
     countsTopdeck: config.countTopdeckDecks,
     features: FEATURES,
     models: MODELS,
+    ease: [easeRidge, EASE_MIN_SUPPORT, easeCards, EASE_MIN_DECKS],
     appFeatures: planWorld ? LEARNED_ADD_FEATURES_V3 : LEARNED_ADD_FEATURES_V2,
+    without: pinned,
     plans: planWorld ? { name: planWorld.name, priorWeight: planWorld.priorWeight } : null,
     // The v2 inputs: band counts from the tally's own rule and each deck's asked bracket (T114).
     counting: 'bands-v2',
@@ -1848,7 +1953,7 @@ export async function evalRanker({
       console.log(`eval:ranker: resuming from ${checkpointFile}: models fitted, ${saved.doneKeys.size} commanders graded.`);
     }
   }
-  const world = clock.time('world', () => buildWorld(data, content, brackets, base, settings, nearDuplicate, planWorld));
+  const world = clock.time('world', () => buildWorld(data, content, brackets, base, settings, nearDuplicate, easeOptions, planWorld));
   const isStaple = (id: number) => world.safeBaseline(id) >= e.stapleBaselineRate;
   const isNewFor = (deck: EvalDeck) => (id: number) => {
     const release = data.facts.get(id)?.releaseMonth;
@@ -1858,6 +1963,7 @@ export async function evalRanker({
   let fitGraded = checkpoint?.fitGraded ?? 0;
   let models: FittedModel[] = checkpoint?.models ?? [];
   let appRanker: LearnedRanker | null = checkpoint?.appRanker ?? null;
+  let pinnedRanker: LearnedRanker | null = checkpoint?.pinnedRanker ?? null;
   let planRun: PlanRun | null = checkpoint?.plan ?? null;
   if (!checkpoint) {
     // Fit set: candidates and features, kept for fitting, then let go.
@@ -1885,6 +1991,20 @@ export async function evalRanker({
     appRanker = clock.time('fitting', () =>
       exportedRanker(appGroups, world.appDims, snapshot.takenAt, heldAfter, world.spec.params, config.countTopdeckDecks),
     );
+    if (pinned.length > 0)
+      pinnedRanker = clock.time('fitting', () =>
+        exportedRanker(
+          appGroups,
+          world.appDims,
+          snapshot.takenAt,
+          heldAfter,
+          world.spec.params,
+          config.countTopdeckDecks,
+          null,
+          ` (without ${pinnedNames(LEARNED_ADD_FEATURES_V2, pinned)})`,
+          pinned,
+        ),
+      );
     if (world.plans)
       planRun = clock.time('fitting', () => fitPlanArms(appGroups, world, snapshot.takenAt, heldAfter, config.countTopdeckDecks));
     appGroups.length = 0;
@@ -1914,6 +2034,7 @@ export async function evalRanker({
         fitGraded,
         models,
         appRanker: ranker,
+        pinnedRanker,
         doneKeys,
         evalGraded: gradedBefore,
         grader,
@@ -1975,6 +2096,19 @@ export async function evalRanker({
             .sort((a, b) => b.s - a.s || a.id - b.id)
             .map((x) => x.id),
         );
+        if (pinnedRanker) {
+          const pins = pinnedRanker;
+          const scores = c.app.ids.map((_, row) =>
+            learnedLinearScore(Float64Array.from(c.app.features.subarray(row * world.appDims, row * world.appDims + APP_DIMS)), pins),
+          );
+          rankings.set(
+            pinnedArm,
+            c.app.ids
+              .map((id, row) => ({ id, s: scores[row] ?? 0 }))
+              .sort((a, b) => b.s - a.s || a.id - b.id)
+              .map((x) => x.id),
+          );
+        }
         if (planRun) {
           const stride = world.appDims;
           const byScore = (score: (row: number) => number) =>
@@ -2126,9 +2260,18 @@ export async function evalRanker({
     '',
     `Time: ${timings(clock.ms)}.`,
     '',
+    `EASE: ridge ${easeRidge} of a commander's training decks, min support ${EASE_MIN_SUPPORT}, at most ${easeCards} cards, commanders with ${EASE_MIN_DECKS}+ training decks; ` +
+      `${easeClock.models} models, mean ${easeClock.models ? Math.round(easeClock.items / easeClock.models) : 0} cards, ${Math.round(easeClock.ms / MS_PER_SECOND)} s fitting.`,
+    '',
   );
-  const exported = writeExport(ranker, new Date().toISOString().replace(/[:.]/g, '-'));
+  const exportStamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const exported = writeExport(ranker, exportStamp);
   lines.push(`Exported weights: ${exported.json}; SQL for app_config.learned_ranker: ${exported.sql}.`, '');
+  if (pinnedRanker) {
+    const variant = writeExport(pinnedRanker, exportStamp, `without-${pinnedSlug(LEARNED_ADD_FEATURES_V2, pinned)}`);
+    const rollback = writeRollback(snapshot.learnedRanker, exportStamp);
+    lines.push(`"${pinnedArm}" row: ${variant.json}; SQL: ${variant.sql}; rollback to the snapshot's live row: ${rollback}.`, '');
+  }
   if (planRun) {
     // The v3 rows for Task 5's builds: JSON only, never SQL (nothing serves plans).
     const file = path.join(DATA_DIR, 'reports', `learned-ranker-v3-${new Date().toISOString().replace(/[:.]/g, '-')}.json`);

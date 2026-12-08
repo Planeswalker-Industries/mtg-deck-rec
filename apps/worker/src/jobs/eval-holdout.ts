@@ -1977,6 +1977,7 @@ function readCandidate(file: string, base: Settings): Settings {
 
 export async function evalHoldout({
   candidatePath,
+  noHarm = false,
   timeSplit = false,
   snapshotMonth,
   full = false,
@@ -1984,6 +1985,8 @@ export async function evalHoldout({
   snapshotIn,
 }: {
   candidatePath?: string;
+  /** Grade the candidate on the no-harm bar (recall holds) instead of the default one (recall rises). */
+  noHarm?: boolean;
   timeSplit?: boolean;
   snapshotMonth?: string;
   full?: boolean;
@@ -2110,9 +2113,10 @@ export async function evalHoldout({
         resamples: e.bootstrapResamples,
         seed: e.seed,
         minCommanders: e.minCommanders,
+        bar: noHarm ? 'no-harm' : 'rise',
       });
       gateLines = [
-        `## Gate (held-out player decks, ${split}; the regression fixtures are the fourth check, run separately): ${gate.pass ? 'PASS' : 'FAIL'}`,
+        `## Gate (held-out player decks, ${split}; the regression fixtures are the fourth check, run separately): ${gate.pass ? 'PASS' : 'FAIL'} (${noHarm ? 'no-harm bar: recall holds' : 'rise bar: recall rises'})`,
         '',
         ...gate.checks.map((c) => `- ${c.pass ? 'pass' : 'FAIL'}: ${c.name}: ${c.detail}`),
         '- not run here: the regression fixtures (`yarn workspace @mtg/web regress`); the gate passes only with them',

@@ -11,6 +11,22 @@ A ticket is a `### Tnnn: Title` heading, one line `Area · note`, then what is l
 
 ## Now
 
+### T120: v2's penalty on new cards
+
+Recommendations · Sprint `new-cards-ease` (2026-12-08); found in T119's release slices: v2 fits about −0.28 on "new card" (printed in the last 6 months), so a card's first months count against it whatever its play rate says
+
+- [ ] **Refit without the penalty:** v2 refit with "new card" pinned at 0, through a no-harm gate (recall, buckets and non-staple recall hold) with new-card recall up; SQL and rollback for the owner
+
+### T125: EASE item-item model in the ranker
+
+Recommendations · Sprint `new-cards-ease` (2026-12-08): measure only, ending in go/no-go and a serving design for the owner; shipping is the next sprint. Full EASE is about 1.3 billion weights locally (2.6 GB packed, double on hosted), so the verdict weighs pruned EASE and ELSA against it
+
+- [ ] **Port:** `ease.ts` and the `eval:ranker` EASE arms from the `ease-poc` proof of concept, with tests
+- [ ] **Adds at full size:** 2,000 fit decks and 10,000 graded; full, pruned (top 25 and 50 links per card) and ELSA arms; a fallback for commanders under 20 decks; go/no-go weighing each version's gain against its monthly cost
+- [ ] **Cuts:** leave-one-out EASE score against today's cuts on the planted-cut test
+- [ ] **Builds:** an EASE column through the rebuild test, collection and all-cards modes, against T127's live settings
+- [ ] **Storage and design:** bytes per option against `commander_card_pairs`; on go, the serving design (table, precompute, serving read, learned row, contract) for the owner
+
 ### T126: Partners, Backgrounds and companions
 
 Deck tool · Owner, 2026-12-06: the build start's partner field and headerless partner pastes are done (contract v44); these gaps remain
@@ -93,18 +109,6 @@ Recommendations · Found 2026-12-07 reviewing zero-weight score inputs; display 
 - [ ] **v3 plan features as "Goes with your cards":** `plan lift (log)` and `plan probability (log)` map to `deck`, whose label means pair affinity, and plan probability is mostly the colours' rate. Give them their own component (a contract change: owner first) or no row, before T127 serves v3
 - [ ] Unit tests on the breakdown with a negative-weight feature: no row for it, the raw staple score kept, `byStaple` puts the wider staple first
 
-### T125: EASE item-item model in the ranker
-
-Recommendations · Proof of concept 2026-12-07 (unmerged branch `ease-poc`; report `ranker-2026-12-07T03-16-47-378Z.md` under `$MTG_DATA_DIR/reports`); after T121 sets the bar
-
-The 2026-12-02 ranking research ruled EASE (Steck 2019) out as global and needing tooling we lack. Fitted per commander instead (its training decks, its 1,000 most-played cards, ridge 0.25 × its deck count, near copies of a graded deck taken back out by a rank-1 downdate), it is a 60-line TypeScript inverse, about 0.4 s per commander. On `eval:ranker`'s development half (2,957 graded decks, 1,023 fit decks) it is the strongest single signal measured so far: alone 32.4% recall@20 against neighbour vote's 29.8% and app v2's 29.7%; added to the full learned model 34.7% against 32.7% (deep recall 31.9% against 29.9%, Sol Ring rate 13.6% against 14.3%). With EASE in, neighbour vote adds nothing. This is still the re-find measure on about 90 visible cards, so it speaks for complete-deck improvements (adds), not for collection builds.
-
-- [ ] Full-size run (2,000 fit decks, 10,000 graded), with a paired interval against `learned: + bracket`; sweep the ridge and the card cap; commanders under 20 decks get no model today, so try a colour-identity model for them
-- [ ] Complete-deck cuts: score each deck card from the rest of the deck (leave-one-out) through `eval:holdout`'s planted-cut test, against today's cuts
-- [ ] Collection builds: refit the exported learned row with an EASE column and run it through the T122 rebuild test (recovery, distinctive recovery, pairing-only, staple intrusion). EASE scores nothing on the first pick and then follows the build's own picks, so it can drift the way pair affinity does
-- [ ] Serving: 2,172 commanders × about 620² weights is too much to store whole. Measure what pruning the weights (top weights per card, or positive weights above a floor) costs in recall, and the storage left against the pair tables; precompute writes only changed rows
-- [ ] Schema and contract changes go to the owner first; the new score ships at weight 0 until `eval:holdout`'s gate passes
-
 ### T116: TopDeck evaluation and the switch
 
 Recommendations · Decides `countTopdeckDecks`, off today
@@ -113,12 +117,6 @@ Measured 2026-12-03 on hosted snapshot `hosted-2026-12-03.v8` (reports in `X:\mt
 
 - [ ] Re-measure (refit and the gate) after a few weeks of TopDeck syncs, or with TopDeck as its own input
 - [ ] The owner turns on **Count in recommendations** (admin home) only if a measurement passes it
-
-### T120: v2's penalty on new cards
-
-Recommendations · Found in T119's release slices (2026-12-05)
-
-The learned ranker fits about −0.30 (per standard deviation) on "new card" (printed in the last 6 months) in every arm, so a card's first months count against it whatever its play rate says. Without the age inputs, the release-slice arm a month after release found 5.4% of a set's new cards against 1.1% with them. Try v2 without the "new card" input, or with it softened, through `cli eval:holdout` and its gate; a new score component ships at weight 0 until it passes. The release-slice mode (`eval:ranker --release-slices`) is on the unmerged `plan-value` branch if it's needed.
 
 ### T117: Fix on learned scores
 

@@ -40,7 +40,7 @@ Commands:
                             commanders whose decks changed), baseline (the nightly baseline, then every score),
                             scores, substitutes, roles, combos. Default: every part, each only if its inputs moved
                             (--full: rebuild every substitute list and score; --force: past the sanity gates)
-  eval:holdout [--candidate file.json] [--time-split [--snapshot-month YYYY-MM]] [--full | --only sections] [--from file]
+  eval:holdout [--candidate file.json] [--no-harm] [--time-split [--snapshot-month YYYY-MM]] [--full | --only sections] [--from file]
                             The offline evaluation (T058): grades adds, cuts and collection mode on held-out decks;
                             with a candidate ({"scoring": ..., "corpus": ...} over today's settings), runs both and
                             applies the gate (its corpus.countTopdeckDecks trains it on the sources it counts);
@@ -51,9 +51,12 @@ Commands:
                             --from reads an eval:ranker snapshot instead of the database. Today's settings
                             fold in app_config.learned_ranker as the app does; a candidate's scoring.learned
                             replaces it.
+                            --no-harm judges a candidate on "recall holds" (its interval reaches zero or above)
+                            instead of "recall rises"; buckets and non-staple recall are checked the same.
                             Exits 1 when the gate fails. Report in MTG_DATA_DIR/reports; reads only
   eval:ranker --snapshot file | --from file [--held-after YYYY-MM] [--fit-decks N] [--eval-decks N] [--guard J]
               [--dump dir] [--final] [--bracket-test] [--count-topdeck] [--rebuild [--rebuild-decks N] [--collections file]]
+              [--without "feature[,feature…]"] [--row file.json] [--ease-ridge share] [--ease-cards N]
               [--plans [k,k…] [--plans-seeds N] [--plans-iterations N]] [--plans-gallery K[:bg|flat][:seed]]
               [--plans-check K[:bg|flat][:seed][,…]] [--plan-features K[:bg|flat][:seed]]
                             The learned-ranker experiment: --snapshot reads the database once into a file; --from
@@ -73,6 +76,13 @@ Commands:
                             across commanders) on cached fits and the graded decks, a report per fit.
                             --plan-features adds the v3 arms (v2 + the deck's plan from one cached fit) to the
                             ranker experiment, graded against v2 on all decks and the least typical quarter.
+                            --without "new card" also fits the exported v2 row with those features (names from the v2
+                            list) held at 0: their columns leave the solve, so the other weights re-fit; graded as
+                            "app v2 refit without ..." beside "app v2"; writes learned-ranker-without-<name>-<stamp>.json
+                            (reports) and .sql (hosted-sync), and learned-ranker-rollback-<stamp>.sql restoring the
+                            snapshot's live row. --row file.json (with --rebuild) grades that v2 row as the v2 arm.
+                            --ease-ridge sets EASE's ridge as a share of a commander's training decks, --ease-cards its
+                            card cap per commander (sweeps; the report's EASE line shows them).
                             The snapshot must be under MTG_DATA_DIR. Report in MTG_DATA_DIR/reports
   eval:collections [--manabox file]
                             Real collections as the rebuild test's collection pass's pools (T122): the hosted user
@@ -148,6 +158,7 @@ async function main(): Promise<void> {
       await evalHoldout({
         ...(holdoutFrom ? { snapshotIn: holdoutFrom } : {}),
         ...(candidatePath ? { candidatePath } : {}),
+        noHarm: args.includes('--no-harm'),
         ...(snapshotMonth ? { snapshotMonth } : {}),
         ...(only ? { only: only.split(',') } : {}),
         timeSplit: args.includes('--time-split'),
@@ -175,6 +186,8 @@ async function main(): Promise<void> {
       const evalDecks = number('--eval-decks');
       const dumpDir = flagValue(args, '--dump');
       const nearDuplicate = number('--guard');
+      const easeRidge = number('--ease-ridge');
+      const easeCards = number('--ease-cards');
       const planFlags = () => {
         const list = flagValue(args, '--plans');
         const ks = list && !list.startsWith('--') ? list.split(',').map(Number) : undefined;
@@ -194,10 +207,14 @@ async function main(): Promise<void> {
       const armsFlag = (flag: string) => (flagValue(args, flag) ?? '').split(',').map((text) => parseArm(flag, text));
       await evalRanker({
         ...(nearDuplicate ? { nearDuplicate } : {}),
+        ...(easeRidge ? { easeRidge } : {}),
+        ...(easeCards ? { easeCards } : {}),
         final: args.includes('--final'),
         bracketTest: args.includes('--bracket-test'),
         countTopdeck: args.includes('--count-topdeck'),
         rebuild: args.includes('--rebuild'),
+        ...(flagValue(args, '--without') ? { without: flagValue(args, '--without') } : {}),
+        ...(flagValue(args, '--row') ? { rowFile: flagValue(args, '--row') } : {}),
         ...(number('--rebuild-decks') ? { rebuildDecks: number('--rebuild-decks') } : {}),
         ...(flagValue(args, '--collections') ? { collections: flagValue(args, '--collections') } : {}),
         planFeatures: args.includes('--plan-features') ? armFlag('--plan-features') : null,
