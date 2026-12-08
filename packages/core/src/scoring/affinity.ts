@@ -46,12 +46,28 @@ export function pmiIndex(rows: readonly (readonly [number, number, number])[]): 
   return index;
 }
 
+/** The pairs of an index whose two cards both pass (Build's pair gate, T127). */
+export function gatePairs(index: PmiIndex, pass: (cardId: number) => boolean): PmiIndex {
+  const out = new Map<number, Map<number, number>>();
+  for (const [a, partners] of index) {
+    if (!pass(a)) continue;
+    const kept = new Map([...partners].filter(([b]) => pass(b)));
+    if (kept.size > 0) out.set(a, kept);
+  }
+  return out;
+}
+
 /**
  * The cards outside the deck its pairs point to most, as `serving_deck_affinity` picks its neighbours: summed pmi over
  * the deck's links, from the key's pairs for a card they know and the corpus's otherwise. For the evaluation, which has
  * no database; the app reads them with its other rows.
  */
-export function pairNeighbours(deckIds: readonly number[], lifts: PairLifts, count: number, eligible: (cardId: number) => boolean): number[] {
+export function pairNeighbours(
+  deckIds: readonly number[],
+  lifts: PairLifts,
+  count: number,
+  eligible: (cardId: number) => boolean,
+): number[] {
   const deck = new Set(deckIds);
   const own = new Map<number, number>();
   const global = new Map<number, number>();
@@ -126,7 +142,11 @@ export interface AffinityTracker {
   of(cardId: number): Affinity | null;
 }
 
-export function affinityTracker(lifts: PairLifts, weights: ReadonlyMap<number, DeckCardWeight>, settings: AffinitySettings): AffinityTracker {
+export function affinityTracker(
+  lifts: PairLifts,
+  weights: ReadonlyMap<number, DeckCardWeight>,
+  settings: AffinitySettings,
+): AffinityTracker {
   const deck = new Set<number>();
   const weighted = new Map<number, number>();
   const links = new Map<number, [number, number][]>();

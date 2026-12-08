@@ -27,6 +27,9 @@ const componentWeightsSchema = z.object({
   mana: share,
 });
 
+/** Build's score per mode (`build.scorer`). */
+const buildScorerSchema = z.enum(['learned', 'blend']);
+
 /** Whether a result class compiles, so a typo fails when the config loads rather than on the first request. */
 function isRegExp(source: string): boolean {
   try {
@@ -135,6 +138,17 @@ export const scoringConfigSchema = z.object({
      * suit one and two colours; three or more can't reach them, so their rows cap at what typical decks reach.
      */
     colourSourceCaps: z.array(positive.nullable()).length(COLOUR_COUNTS),
+    /**
+     * Which score picks Build's nonland cards (T127), per mode: 'learned' the learned row (`learned`; the blend while
+     * none is set), 'blend' the hand-weighted `weights.add`. Absent: 'learned' in both. Adds never read it.
+     */
+    scorer: z.object({ collection: buildScorerSchema, allCards: buildScorerSchema }).optional(),
+    /**
+     * The pair gate (T127): an all-deck pair counts in a build only when both its cards reach this inclusion under the
+     * commander; the commander's own pairs always count, and a commander under `minDecks` effective decks is never
+     * gated. Absent: no gate.
+     */
+    pairGatePlayedMin: share.optional(),
   }),
   /** "Complete a combo" (T060): what a combo does decides its place, then the missing card's add score. */
   combos: z.object({
