@@ -57,6 +57,7 @@ Commands:
   eval:ranker --snapshot file | --from file [--held-after YYYY-MM] [--fit-decks N] [--eval-decks N] [--guard J]
               [--dump dir] [--final] [--bracket-test] [--count-topdeck] [--rebuild [--rebuild-decks N] [--collections file]]
               [--without "feature[,feature…]"] [--row file.json] [--ease-ridge share] [--ease-cards N]
+              [--elsa model.json] [--elsa-export decks.i32]
               [--plans [k,k…] [--plans-seeds N] [--plans-iterations N]] [--plans-gallery K[:bg|flat][:seed]]
               [--plans-check K[:bg|flat][:seed][,…]] [--plan-features K[:bg|flat][:seed]]
                             The learned-ranker experiment: --snapshot reads the database once into a file; --from
@@ -82,7 +83,9 @@ Commands:
                             (reports) and .sql (hosted-sync), and learned-ranker-rollback-<stamp>.sql restoring the
                             snapshot's live row. --row file.json (with --rebuild) grades that v2 row as the v2 arm.
                             --ease-ridge sets EASE's ridge as a share of a commander's training decks, --ease-cards its
-                            card cap per commander (sweeps; the report's EASE line shows them).
+                            card cap per commander (sweeps; the report's EASE line shows them). --elsa adds the ELSA
+                            arms from a model elsa_fit.py wrote; --elsa-export writes the base decks it may fit on (no
+                            near copy of a fit or held-out deck, either half) and stops.
                             The snapshot must be under MTG_DATA_DIR. Report in MTG_DATA_DIR/reports
   eval:collections [--manabox file]
                             Real collections as the rebuild test's collection pass's pools (T122): the hosted user
@@ -209,6 +212,8 @@ async function main(): Promise<void> {
         ...(nearDuplicate ? { nearDuplicate } : {}),
         ...(easeRidge ? { easeRidge } : {}),
         ...(easeCards ? { easeCards } : {}),
+        ...(flagValue(args, '--elsa') ? { elsa: flagValue(args, '--elsa') } : {}),
+        ...(flagValue(args, '--elsa-export') ? { elsaExport: flagValue(args, '--elsa-export') } : {}),
         final: args.includes('--final'),
         bracketTest: args.includes('--bracket-test'),
         countTopdeck: args.includes('--count-topdeck'),

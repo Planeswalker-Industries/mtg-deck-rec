@@ -24,3 +24,4 @@ export * from './learned';
 export * from './learned-adds';
 export * from './plans';
 export * from './ease';
+export * from './elsa';

@@ -4,7 +4,8 @@
  * to card j is B_ij = −P_ij / P_jj (B_jj = 0), and a deck's score for card j is Σ_{i in deck} B_ij. Unlike pair lift,
  * which adds each pair's association on its own, the regression discounts cards that say the same thing as each other.
  *
- * Measured in eval:ranker (T125); nothing serves it.
+ * Measured in eval:ranker (T125); nothing serves it. A commander with too few decks of its own borrows a model fitted on
+ * every deck of its colour identity.
  */
 
 export interface EaseOptions {
@@ -25,8 +26,18 @@ export interface EaseModel {
   p: Float64Array;
 }
 
-/** Fits the model on these decks' card sets, or null without at least two cards in the vocabulary. */
-export function fitEase(decks: readonly (readonly number[])[], options: EaseOptions): EaseModel | null {
+/** XᵀX + λI over the decks' card sets, before the inverse: what a worker inverts off the main thread. */
+export interface EaseGram {
+  /** Model index → card id. */
+  items: Int32Array;
+  index: Map<number, number>;
+  n: number;
+  /** XᵀX + λI, row-major n × n. */
+  g: Float64Array;
+}
+
+/** The Gram matrix of these decks' card sets with the ridge on its diagonal, or null under two cards of vocabulary. */
+export function easeGram(decks: readonly (readonly number[])[], options: EaseOptions): EaseGram | null {
   const support = new Map<number, number>();
   for (const deck of decks) for (const id of new Set(deck)) support.set(id, (support.get(id) ?? 0) + 1);
   const kept = [...support]
@@ -47,8 +58,23 @@ export function fitEase(decks: readonly (readonly number[])[], options: EaseOpti
   }
   const lambda = Math.max(1, options.lambdaShare * decks.length);
   for (let i = 0; i < n; i++) g[i * n + i]! += lambda;
-  invertSpdInPlace(g, n);
-  return { items: Int32Array.from(kept), index, n, p: g };
+  return { items: Int32Array.from(kept), index, n, g };
+}
+
+/** The model from a Gram matrix whose `g` now holds its inverse. */
+export const easeModelOf = (gram: EaseGram, inverse: Float64Array): EaseModel => ({
+  items: gram.items,
+  index: gram.index,
+  n: gram.n,
+  p: inverse,
+});
+
+/** Fits the model on these decks' card sets, or null without at least two cards in the vocabulary. */
+export function fitEase(decks: readonly (readonly number[])[], options: EaseOptions): EaseModel | null {
+  const gram = easeGram(decks, options);
+  if (!gram) return null;
+  invertSpdInPlace(gram.g, gram.n);
+  return easeModelOf(gram, gram.g);
 }
 
 /**
@@ -73,24 +99,27 @@ export function invertSpdInPlace(a: Float64Array, n: number): void {
   }
 }
 
+/** The query's column sums of P and P's diagonal under the downdates, and the downdates themselves. */
+interface Downdated {
+  query: number[];
+  colSum: Float64Array;
+  diag: Float64Array;
+  /** P' = P + Σ v vᵀ / c, one rank-1 term per removed deck. */
+  updates: { v: Float64Array; c: number }[];
+}
+
 /**
- * The deck's score for every card of the vocabulary, by card id. `removed` are training decks to take back out of the
- * model first (a near copy of the deck being graded), each by a Sherman-Morrison downdate applied only to the entries
- * the score reads: P' = P + v vᵀ / (1 − xᵀv) with v = P x, one after another.
+ * Takes `removed` training decks back out of the model (each by a Sherman-Morrison downdate applied only to the entries a
+ * score reads: P' = P + v vᵀ / (1 − xᵀv) with v = P x, one after another) and sums P' over the query's rows.
  */
-export function easeScores(
-  model: EaseModel,
-  visible: readonly number[],
-  removed: readonly (readonly number[])[] = [],
-): Map<number, number> {
-  const { n, p, index, items } = model;
+function downdate(model: EaseModel, visible: readonly number[], removed: readonly (readonly number[])[]): Downdated {
+  const { n, p, index } = model;
   const rowsOf = (cards: readonly number[]) =>
     [...new Set(cards)].flatMap((id) => {
       const i = index.get(id);
       return i === undefined ? [] : [i];
     });
   const query = rowsOf(visible);
-  // Σ_{i in query} P_ij and P_jj, then the downdates on top.
   const colSum = new Float64Array(n);
   for (const i of query) {
     const row = i * n;
@@ -126,8 +155,87 @@ export function easeScores(
       diag[j]! += (v[j]! * v[j]!) / c;
     }
   }
+  return { query, colSum, diag, updates };
+}
+
+/**
+ * The deck's score for every card of the vocabulary but its own, by card id: Σ_{i in deck} B_ij with B_ij = −P_ij / P_jj.
+ * `removed` are training decks to take back out of the model first (a near copy of the deck being graded).
+ */
+export function easeScores(
+  model: EaseModel,
+  visible: readonly number[],
+  removed: readonly (readonly number[])[] = [],
+): Map<number, number> {
+  const { query, colSum, diag } = downdate(model, visible, removed);
   const inQuery = new Set(query);
   const scores = new Map<number, number>();
-  for (let j = 0; j < n; j++) if (!inQuery.has(j)) scores.set(items[j]!, -colSum[j]! / diag[j]!);
+  for (let j = 0; j < model.n; j++) if (!inQuery.has(j)) scores.set(model.items[j]!, -colSum[j]! / diag[j]!);
   return scores;
+}
+
+/**
+ * The scores a stored, pruned model gives: each card of the deck keeps only its `k` strongest links (by |B_ij|, over every
+ * other card of the vocabulary, the deck's own included, as a table of each card's top links would hold them), and a
+ * card's score is the sum of the deck's kept links to it. One map per `k`; every vocabulary card outside the deck is in
+ * it, at 0 when no kept link reaches it. `removed` as in `easeScores`.
+ */
+export function prunedEaseScores(
+  model: EaseModel,
+  visible: readonly number[],
+  keep: readonly number[],
+  removed: readonly (readonly number[])[] = [],
+): Map<number, Map<number, number>> {
+  const { n, p, items } = model;
+  const { query, diag, updates } = downdate(model, visible, removed);
+  const inQuery = new Set(query);
+  const most = Math.min(n - 1, Math.max(0, ...keep));
+  const out = new Map(keep.map((k) => [k, new Float64Array(n)]));
+  const weights = new Float64Array(n);
+  const sizes = new Float64Array(n);
+  for (const i of query) {
+    // Row i of P' and so of B'.
+    const row = i * n;
+    for (let j = 0; j < n; j++) weights[j] = p[row + j]!;
+    for (const u of updates) {
+      const s = u.v[i]! / u.c;
+      for (let j = 0; j < n; j++) weights[j]! += s * u.v[j]!;
+    }
+    for (let j = 0; j < n; j++) {
+      weights[j] = j === i ? 0 : -weights[j]! / diag[j]!;
+      sizes[j] = j === i ? -1 : Math.abs(weights[j]!);
+    }
+    if (most === 0) continue;
+    const floor = Float64Array.from(sizes).sort()[n - most]!;
+    const strongest: number[] = [];
+    for (let j = 0; j < n; j++) if (sizes[j]! >= floor && j !== i) strongest.push(j);
+    strongest.sort((a, b) => sizes[b]! - sizes[a]! || a - b);
+    for (const [k, sums] of out) for (const j of strongest.slice(0, k)) sums[j]! += weights[j]!;
+  }
+  return new Map(
+    [...out].map(([k, sums]) => {
+      const scores = new Map<number, number>();
+      for (let j = 0; j < n; j++) if (!inQuery.has(j)) scores.set(items[j]!, sums[j]!);
+      return [k, scores];
+    }),
+  );
+}
+
+/**
+ * The input a card outside the model gets: the mean of the deck's scores over the model's cards, neither buried nor
+ * promoted. A new release missing from a commander's model would otherwise read as the strongest "no" (owner, 2026-12-08).
+ */
+export function neutralEaseScore(scores: ReadonlyMap<number, number>): number {
+  if (scores.size === 0) return 0;
+  let sum = 0;
+  for (const v of scores.values()) sum += v;
+  return sum / scores.size;
+}
+
+/**
+ * The decks a commander under the deck floor borrows its model from: every training deck whose commanders have exactly
+ * its colour identity (a bitmask), so the model only knows cards the commander can run, played the way those colours are.
+ */
+export function colourIdentityDecks<D extends { identity: number }>(decks: readonly D[], identity: number): D[] {
+  return decks.filter((d) => d.identity === identity);
 }

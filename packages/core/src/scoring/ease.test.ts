@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { easeScores, fitEase, invertSpdInPlace } from './ease';
+import {
+  colourIdentityDecks,
+  easeGram,
+  easeModelOf,
+  easeScores,
+  fitEase,
+  invertSpdInPlace,
+  neutralEaseScore,
+  prunedEaseScores,
+} from './ease';
 
 const OPTIONS = { lambdaShare: 0.5, minSupport: 1, maxItems: 100 };
 
@@ -124,5 +133,110 @@ describe('fitEase vocabulary', () => {
     const model = fitEase(decks, { lambdaShare: 0.5, minSupport: 2, maxItems: 100 })!;
     expect([...model.items].sort()).toEqual([1, 2, 3]);
     expect(model.index.has(9)).toBe(false);
+  });
+});
+
+describe('the colour-identity fallback', () => {
+  // Identity bitmasks: white 1, blue 2.
+  const WHITE = 1;
+  const AZORIUS = 3;
+  const decks = [
+    { identity: AZORIUS, cards: [1, 2, 3] },
+    { identity: AZORIUS, cards: [1, 2, 4] },
+    { identity: AZORIUS, cards: [2, 3, 4] },
+    { identity: WHITE, cards: [1, 7, 8] },
+    { identity: WHITE, cards: [7, 8, 9] },
+  ];
+
+  it('pools only the decks of exactly that identity', () => {
+    expect(colourIdentityDecks(decks, AZORIUS).map((d) => d.cards)).toEqual([
+      [1, 2, 3],
+      [1, 2, 4],
+      [2, 3, 4],
+    ]);
+  });
+
+  it('scores a thin commander from its colours, never from cards only other colours play', () => {
+    const model = fitEase(
+      colourIdentityDecks(decks, AZORIUS).map((d) => d.cards),
+      OPTIONS,
+    )!;
+    const scores = easeScores(model, [1, 2]);
+    expect([...scores.keys()].sort()).toEqual([3, 4]);
+    expect(scores.has(7)).toBe(false);
+  });
+});
+
+describe('easeGram', () => {
+  it('inverted, gives the model fitEase fits', () => {
+    const decks = [
+      [1, 2, 3],
+      [1, 2],
+      [2, 3, 4],
+      [1, 4],
+    ];
+    const gram = easeGram(decks, OPTIONS)!;
+    invertSpdInPlace(gram.g, gram.n);
+    const model = easeModelOf(gram, gram.g);
+    const fitted = fitEase(decks, OPTIONS)!;
+    expect([...model.items]).toEqual([...fitted.items]);
+    for (let i = 0; i < model.p.length; i++) expect(model.p[i]!).toBeCloseTo(fitted.p[i]!, 12);
+  });
+});
+
+describe('prunedEaseScores', () => {
+  const decks = [
+    [1, 2, 3, 4],
+    [1, 2, 3, 5],
+    [1, 2, 6],
+    [2, 3, 4, 6],
+    [1, 4, 5, 6],
+    [3, 4, 5],
+    [1, 3, 6],
+  ];
+  const options = { lambdaShare: 1.5, minSupport: 1, maxItems: 100 };
+
+  it('keeping every link gives the full scores, near copy removed or not', () => {
+    const model = fitEase(decks, options)!;
+    for (const removed of [[], [decks[2]!]]) {
+      const full = easeScores(model, [1, 6], removed);
+      const pruned = prunedEaseScores(model, [1, 6], [model.n - 1], removed).get(model.n - 1)!;
+      expect(pruned.size).toBe(full.size);
+      for (const [id, v] of full) expect(pruned.get(id)!).toBeCloseTo(v, 12);
+    }
+  });
+
+  it("keeps only each deck card's strongest links, the deck's own cards counted among them", () => {
+    const model = fitEase(decks, options)!;
+    const { n, p, index, items } = model;
+    const one = prunedEaseScores(model, [1], [1]).get(1)!;
+    // Card 1's single strongest link by |B_1j|, over every other card.
+    const i = index.get(1)!;
+    let best = -1;
+    for (let j = 0; j < n; j++)
+      if (j !== i && (best === -1 || Math.abs(p[i * n + j]! / p[j * n + j]!) > Math.abs(p[i * n + best]! / p[best * n + best]!))) best = j;
+    for (const [id, v] of one) expect(v).toBeCloseTo(id === items[best] ? -p[i * n + best]! / p[best * n + best]! : 0, 12);
+  });
+
+  it('gives one map per size, every card outside the deck in each', () => {
+    const model = fitEase(decks, options)!;
+    const both = prunedEaseScores(model, [1, 2], [1, 3]);
+    expect([...both.keys()]).toEqual([1, 3]);
+    for (const scores of both.values()) expect([...scores.keys()].sort()).toEqual([3, 4, 5, 6]);
+  });
+});
+
+describe('neutralEaseScore', () => {
+  it("is the mean of the deck's scores, 0 with none", () => {
+    expect(
+      neutralEaseScore(
+        new Map([
+          [1, 0.2],
+          [2, -0.4],
+          [3, 0.5],
+        ]),
+      ),
+    ).toBeCloseTo(0.1, 12);
+    expect(neutralEaseScore(new Map())).toBe(0);
   });
 });
