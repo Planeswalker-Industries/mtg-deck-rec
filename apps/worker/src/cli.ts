@@ -53,7 +53,7 @@ Commands:
                             replaces it.
                             Exits 1 when the gate fails. Report in MTG_DATA_DIR/reports; reads only
   eval:ranker --snapshot file | --from file [--held-after YYYY-MM] [--fit-decks N] [--eval-decks N] [--guard J]
-              [--dump dir] [--final] [--bracket-test] [--count-topdeck] [--rebuild [--rebuild-decks N] [--v3-row file] [--collections file]]
+              [--dump dir] [--final] [--bracket-test] [--count-topdeck] [--rebuild [--rebuild-decks N] [--collections file]]
               [--plans [k,k…] [--plans-seeds N] [--plans-iterations N]] [--plans-gallery K[:bg|flat][:seed]]
               [--plans-check K[:bg|flat][:seed][,…]] [--plan-features K[:bg|flat][:seed]]
                             The learned-ranker experiment: --snapshot reads the database once into a file; --from
@@ -61,11 +61,11 @@ Commands:
                             ranking, on decks updated after --held-after (half of them; --final grades the other
                             half, once). --bracket-test grades decks with an author's bracket at brackets 2, 3
                             and 4. --count-topdeck counts TopDeck's decks in the rates (the fit set and graded
-                            decks stay player decks). --rebuild runs the rebuild test (T122) on the same split:
-                            Build from each deck's own cards plus a binder, graded on what of the deck comes back;
-                            with --plan-features and --v3-row (a --plan-features run's rows file), the plan-aware
-                            Build levers: v2 + the pair gate and plan + gate (the v3 row's strongest-deck plan); --collections adds the collection pass on real collections (a file
-                            from eval:collections).
+                            decks stay player decks). --rebuild runs the rebuild test (T122, T127) on the same split:
+                            Build's scorer per mode (v2, v2 + the pair gate, the blend + the gate), each deck rebuilt
+                            from its own cards plus a binder and from all cards, graded on what of the deck comes
+                            back, with the verdict rule's pick per mode; --collections adds the real-collection pass
+                            (a file from eval:collections). Not with --plan-features.
                             --plans fits the plan model (T122) on the base for each K, seed and background,
                             caches each fit and grades it by held-out perplexity. --plans-gallery writes a page of
                             sampled plans from one cached fit, with images and tag names from the local database.
@@ -199,7 +199,6 @@ async function main(): Promise<void> {
         countTopdeck: args.includes('--count-topdeck'),
         rebuild: args.includes('--rebuild'),
         ...(number('--rebuild-decks') ? { rebuildDecks: number('--rebuild-decks') } : {}),
-        ...(flagValue(args, '--v3-row') ? { v3Row: flagValue(args, '--v3-row') } : {}),
         ...(flagValue(args, '--collections') ? { collections: flagValue(args, '--collections') } : {}),
         planFeatures: args.includes('--plan-features') ? armFlag('--plan-features') : null,
         plans: args.includes('--plans-gallery')

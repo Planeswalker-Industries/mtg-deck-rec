@@ -1,6 +1,6 @@
 # Open tasks
 
-Open work, most important first: the order is the priority. A ticket holds only what is left to do. No checked boxes, state snapshots or history: git has those. A closed ticket becomes one sentence in [`tasks_closed.md`](tasks_closed.md). Ids are never reused; the next new id is T129. The admin panel's Tickets screen (`/admin/tickets`) reads both files, so keep the shapes below.
+Open work, most important first: the order is the priority. A ticket holds only what is left to do. No checked boxes, state snapshots or history: git has those. A closed ticket becomes one sentence in [`tasks_closed.md`](tasks_closed.md). Ids are never reused; the next new id is T130. The admin panel's Tickets screen (`/admin/tickets`) reads both files, so keep the shapes below.
 
 - **Now**: in progress or next up.
 - **Next**: ready, after Now.
@@ -76,18 +76,11 @@ Ops · Owner only: dashboards, superuser and the owner's own files · Absorbs T0
 
 ## Next
 
-### T127: Plan-aware Build with the pair gate
+### T129: A learned model trained to build
 
-Recommendations · Owner, 2026-12-07: T122's plan + gate ships for Build from a collection, served as reviewed (report `collection-builds-decision.md` under `$MTG_DATA_DIR/reports`, "What serving needs")
+Recommendations · Owner, 2026-12-07, after T127: v1 and v2 learned from finishing a deck that is 90% done, so they were never trained to build from a commander, where the hand-weighted blend rebuilds more of a real deck (rebuild test +3.4 points)
 
-- [ ] **Plan fit in serving:** the K 100 fit's plan × card lifts, each commander's plan mix and the package flags (20 of 100 plans are packages, never a theme) in tables a precompute step fills. A schema change: present it to the owner before building
-- [ ] **Refit job:** the worker refits plans from the corpus and the v3 row with them; a row that doesn't match the served fit is refused
-- [ ] **v3 row:** v2's features plus plan lift and plan probability in `app_config.learned_ranker`, fitted by `eval:ranker`, never hand-set
-- [ ] **Strongest-deck rule:** Build runs once per candidate theme (the commander's top 3, 75% theme share) and keeps the build with the highest mean score; three builds per request, so measure the latency first
-- [ ] **Pair gate:** an all-deck pair counts only when both cards are played with the commander (0.005 smoothed commander rate) or on its top theme (lift 2); the commander's own pairs always count. These thresholds and the 75% theme share (worker constants `PAIR_PLAYED_MIN`, `REFERENCE_ON_PLAN_LIFT`, `PLAN_SHARE` in `eval-rebuild.ts`) move to `app_config`
-- [ ] **Build only:** adds and swaps for a complete deck keep v2 until recall or EASE (T125) measures plans there
-- [ ] **Before release:** `regress`, a collection walk, and a commander without a plan mix still builds (falls back to its colours' mix)
-- [ ] **Follow-up:** plans drop 6.5 well-played cards per rebuild-test build (0.9 on real collections); find which and whether the build should keep them
+- [ ] Fit the learned row on the build job (features read as a build from the commander alone sees them) and grade it on the rebuild test in both Build modes against T127's verdict; it replaces the blend in Build only if it wins there. Plan lift and probability (T122's shelved v3 features) may join as features if the fit keeps them
 
 ### T128: "Why this card" on learned scores
 

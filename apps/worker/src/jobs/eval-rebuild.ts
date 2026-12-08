@@ -4,35 +4,24 @@ import type { Bracket, ScoreBreakdown, ScoreComponent } from '@mtg/core/contract
 import {
   ADD_POOL_SIZE,
   bootstrapMean,
-  colourRate,
   curveBucket,
-  foldIn,
   landTargets,
-  mixtureCards,
-  mixtureLift,
   roleTargetsFor,
   sample,
   seededRandom,
   type CardPlayRates,
-  type CommanderMixes,
   type EvalConfig,
   type Interval,
-  type LearnedPlanInput,
-  type PlanCache,
-  type PlanContext,
-  type PlanModel,
   type ScoringConfig,
 } from '@mtg/core/scoring';
 import type { BracketData } from '../lib/bracket-data';
 import { DATA_DIR } from '../lib/config';
 import { chooseCommanders, type CollectionsFile } from './eval-collections';
-import type { ReviewBuild } from './eval-review';
 import {
   aggregate,
   buildFor,
   buildTraining,
   collectionPool,
-  eligibleCandidate,
   estimateDeck,
   gradeBuild,
   groupBy,
@@ -45,7 +34,6 @@ import {
   startClock,
   timings,
   trainingPairs,
-  type BuildOptions,
   type Built,
   type Data,
   type EvalDeck,
@@ -54,30 +42,29 @@ import {
 } from './eval-holdout';
 
 /**
- * The rebuild test (`cli eval:ranker --rebuild`, T122): does Build keep a real deck's own plan when the collection also
- * holds staples and other plans' cards?
+ * The rebuild test (`cli eval:ranker --rebuild`, T122, T127): which scorer builds the better deck, in each of Build's two
+ * modes?
  *
- * For held-out player decks (eval:ranker's split, development or final half), the collection is the deck's own cards
- * plus a binder: the nonland cards of a few base decks of the same colours under other commanders, and the colours'
- * most-played nonland cards. Build runs for the deck's commander from that collection, as the app builds one, and the
- * grade is how much of the deck comes back, above all its distinctive cards (those its commander's decks rarely play).
+ * Held-out player decks (eval:ranker's split, development or final half) are rebuilt for their commander twice:
  *
- * A binder of staples alone would make the test trivial: the deck's own cards would be the least popular ones owned, and
- * "pick the least played card" would win. So the binder carries other decks' distinctive cards too, and a contrarian
- * control (the same pool, lowest commander rate first) must score below v2, or the test is invalid.
+ * - **From a collection** (the binder pass): the collection is the deck's own cards plus a binder, the nonland cards of a
+ *   few base decks of the same colours under other commanders and the colours' most-played nonland cards. A binder of
+ *   staples alone would make the test trivial (the deck's own cards would be the least popular ones owned), so it
+ *   carries other decks' distinctive cards too, and a contrarian control (the same pool, lowest commander rate first)
+ *   must score below v2, or the test is invalid.
+ * - **From all cards** (the all-card pass): every card available, the app's every-card pool.
  *
- * With a plan fit (`--plan-features`), the test grades the three arms frozen for the final half (`LEVER_ARMS`, Task 7):
- * v2; v2 with the played-or-plan pair gate (an all-deck pair counts only when both cards are played under the commander,
- * or on its plan); and the v3 row (v2 + a plan) under the strongest-deck rule with the same gate: a build per candidate
- * theme, the theme blended into the commander's mix at `PLAN_SHARE`, kept by its mean score. (Task 6's report holds the
- * levers dropped since: the played-only gate, low-edge role quotas, the hand-weighted blend, the theme alone.) A theme is a plan some commanders lead with; a package (fast mana, counterspells,
- * utility lands) rides along at a modest share in many commanders' mixes and leads almost none, and is never chosen as a
- * deck's plan (`packagePlans`). Recovery is a floor here (`RECOVERY_FLOOR`); beside it each arm reports plan cards,
- * pairing-only cards and well-played cards lost. With `--collections`, the same arms build from real collections for
- * commanders each one supports (the collection pass), where there is no answer key, only those counts.
+ * Each pass builds under the three arms frozen for the final half (`LEVER_ARMS`): v2 (the learned row), v2 with the pair
+ * gate, and the hand-weighted blend with the pair gate. The arms run through `buildDeck`'s own scorer choice and gate
+ * (`app_config.scoring.build`), as the app will once the switch is set. The grade is how much of the deck comes back, above
+ * all its distinctive cards (those its commander's decks rarely play), and how far the deck's shape strays. With
+ * `--collections`, the same arms also build from real collections for commanders each one supports, where there is no
+ * answer key, only counts: the pairing-only cards the gate exists to stop.
  *
- * Every rate, pair, donor deck and plan comes from the base alone; the graded deck never feeds its own statistics. Reads
- * only; the report holds aggregates, never a decklist or a collection.
+ * The verdict rule (T127, frozen before the final half) picks per mode from these numbers: `verdictFor`.
+ *
+ * Every rate, pair and donor deck comes from the base alone; the graded deck never feeds its own statistics. Reads only;
+ * the report holds aggregates, never a decklist or a collection.
  */
 
 /** Fewest base decks for a graded deck's commander: a crowd large enough that a deck can deviate from it. */
@@ -97,38 +84,24 @@ const SAMPLE_SALT = 'rebuild-sample';
 const DONOR_SALT = 'rebuild-donor';
 /** Decks between progress lines. */
 const PROGRESS_EVERY_DECKS = 100;
-/** A package's first cards the report names: enough to recognise it. */
-const TOP_CARDS_SHOWN = 4;
 
-/** Theme candidates per commander for the strongest-deck rule: it builds once per candidate, so each one costs a build. */
-export const PLAN_CANDIDATES = 3;
-/**
- * The chosen theme's share of a strongest-deck build's mixture, the rest the commander's mix: Task 5's best (75%, at its
- * grid's edge); the theme alone fell under the recovery floor in Task 6.
- */
-export const PLAN_SHARE = 0.75;
-/**
- * A plan is a package when the commanders it leads (their top plan) hold under this share of its mass over every
- * commander's mix: on the K 100 fit, utility lands, counterspells and wheels sit at 0–6%, and the plans the gallery rated
- * strategies mostly above 15%.
- */
-export const PACKAGE_MAX_TOP_SHARE = 0.1;
-/** A card is on the commander's plan at this lift or more in its top theme (the Gwen session's cut). */
-export const REFERENCE_ON_PLAN_LIFT = 2;
 /** A card the commander's decks play at this smoothed rate or more is played (owner, 2026-12-06: 0.5%). */
 export const PAIR_PLAYED_MIN = 0.005;
 /** A card the commander's decks play at this smoothed rate or more is well played: losing it from v2's build costs the deck. */
 export const WELL_PLAYED_MIN = 0.08;
-/** An arm whose recovery interval's lower bound falls further than this under v2's is out (Owner decisions, 2026-12-07). */
+/**
+ * Recovery and distinctive recovery don't fall when their interval's lower bound against v2 is at most this far under 0:
+ * half a point (the verdict rule, owner 2026-12-07).
+ */
 export const RECOVERY_FLOOR = 0.005;
+/** A land, basic, role or curve error no worse than v2's by more than this (cards) keeps the deck's shape (the verdict rule). */
+export const SHAPE_TOLERANCE = 0.2;
 /** Commanders a real collection is built for: a few plans' worth without one collection outweighing the rest. */
 export const COLLECTION_COMMANDERS = 5;
 /** A collection supports a commander when its add pool holds this many owned nonland cards: most of a deck's 63 spells. */
 export const COLLECTION_MIN_OWNED = 60;
 /** The bracket a collection build asks for: no deck says one, and 3 is the bracket most decks sit at. */
 const COLLECTION_BRACKET: Bracket = 3;
-/** Plan contexts for colours the fit never saw still score: lift alone, a mixture of one expected card. */
-export const FALLBACK_EXPECTED_CARDS = 1;
 
 // ---------------------------------------------------------------------------------------------------------------------
 // The pieces (pure, tested)
@@ -207,83 +180,6 @@ export function contrarianPick(
     .map((x) => x.id);
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
-// The plan pieces (pure, tested)
-
-/**
- * Each plan's spread over commanders, from their plan mixes weighted by decks: the share of its mass in the commanders it
- * leads (their top plan), and the effective number of commanders carrying it (e to the entropy of its mass).
- */
-export function planSpread(commanders: CommanderMixes): { topShare: Float64Array; effectiveCommanders: Float64Array } {
-  const { k } = commanders;
-  const total = new Float64Array(k);
-  const led = new Float64Array(k);
-  for (const c of commanders.byCommander.values()) {
-    let top = 0;
-    for (let p = 0; p < k; p++) {
-      total[p] = total[p]! + c.decks * c.mix[p]!;
-      if (c.mix[p]! > c.mix[top]!) top = p;
-    }
-    led[top] = led[top]! + c.decks * c.mix[top]!;
-  }
-  const entropy = new Float64Array(k);
-  for (const c of commanders.byCommander.values()) {
-    for (let p = 0; p < k; p++) {
-      const q = total[p]! > 0 ? (c.decks * c.mix[p]!) / total[p]! : 0;
-      if (q > 0) entropy[p] = entropy[p]! - q * Math.log(q);
-    }
-  }
-  return { topShare: Float64Array.from(total, (t, p) => (t > 0 ? led[p]! / t : 0)), effectiveCommanders: entropy.map(Math.exp) };
-}
-
-/** The packages: plans the commanders they lead hold under `PACKAGE_MAX_TOP_SHARE` of. */
-export const packagePlans = (topShare: Float64Array): Set<number> =>
-  new Set([...topShare].flatMap((share, p) => (share < PACKAGE_MAX_TOP_SHARE ? [p] : [])));
-
-/** A commander's candidate themes: no package, played more than its colours' decks play it, by its mix, ties by id. */
-export function themeCandidates(mix: Float32Array, colours: Float32Array | null, packages: ReadonlySet<number>, count: number): number[] {
-  return [...mix.keys()]
-    .filter((p) => !packages.has(p) && mix[p]! > 0 && mix[p]! >= (colours?.[p] ?? 0))
-    .sort((a, b) => mix[b]! - mix[a]! || a - b)
-    .slice(0, count);
-}
-
-/** A build's mixture: `share` on the chosen plan, the rest the commander's mix. */
-export function blendTheta(mix: Float32Array, plan: number, share: number): Float32Array {
-  const theta = Float32Array.from(mix, (v) => (1 - share) * v);
-  theta[plan] = theta[plan]! + share;
-  return theta;
-}
-
-/** A mixture's plan context for a v3 row, memoised by card. `fallback` when the fit never saw the colours. */
-export function planContextOf(model: PlanModel, theta: Float32Array, identity: number): { plan: PlanContext; fallback: boolean } {
-  const cards = mixtureCards(model, theta, identity);
-  const fallback = !(cards > 0);
-  const expectedCards = fallback ? FALLBACK_EXPECTED_CARDS : cards;
-  const memo = new Map<number, LearnedPlanInput>();
-  const plan: PlanContext = (cardId) => {
-    let input = memo.get(cardId);
-    if (!input) {
-      input = { lift: mixtureLift(model, theta, cardId), colourRate: colourRate(model, identity, cardId), expectedCards };
-      memo.set(cardId, input);
-    }
-    return input;
-  };
-  return { plan, fallback };
-}
-
-/** The index of the highest value, the earlier one on a tie; null for an empty list. */
-export const argmax = (values: readonly number[]): number | null =>
-  values.length === 0 ? null : values.reduce((best, v, i) => (v > values[best]! ? i : best), 0);
-
-/** A plan's cards at `minLift` or more. */
-export function onPlanCards(model: PlanModel, plan: number, minLift: number): Set<number> {
-  const cards = new Set<number>();
-  for (let i = model.planStart[plan]!; i < model.planStart[plan + 1]!; i++)
-    if (model.planLoadings[i]! >= minLift) cards.add(model.planCards[i]!);
-  return cards;
-}
-
 /**
  * Saturation by functional tag (roles left out): the build's largest count of nonland cards sharing one tag, the deck's
  * count of that tag, and the largest overshoot of any one tag over the deck's count (0 when none goes over).
@@ -317,33 +213,38 @@ export function curveError(built: readonly number[], deck: readonly number[], ma
   return [...diff.values()].reduce((sum, n) => sum + Math.abs(n), 0) / 2;
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
-// The levers (pure, tested)
-
-/** A card's smoothed rate under the commander's decks, 0 without any: what the pair gates and diagnostics read. */
+/** A card's smoothed rate under the commander's decks, 0 without any: what the pair gate and diagnostics read. */
 export const playedRateOf = (rates: CardPlayRates) => rates.commanderRate?.inclusion ?? 0;
 
-export type PairGate = 'none' | 'played' | 'playedOrPlan';
+/** An arm's pair gate: none, or Build's own (`build.pairGatePlayedMin`) at `PAIR_PLAYED_MIN`. */
+export type PairGate = 'none' | 'played';
 
 /**
- * Which cards a pair gate lets through: *played* cards (smoothed commander rate at `PAIR_PLAYED_MIN` or more), or with
- * *played or plan* those and the cards on the commander's plan. Undefined for no gate.
+ * An arm's scoring: the row it builds with, its scorer named for both of Build's modes and its pair gate, so the arm
+ * runs through `buildDeck`'s own choice as the app does once `app_config.scoring.build` says so.
  */
-export function gateOf(gate: PairGate, played: (id: number) => number, onPlan: ReadonlySet<number>): ((id: number) => boolean) | undefined {
-  if (gate === 'none') return undefined;
-  const isPlayed = (id: number) => played(id) >= PAIR_PLAYED_MIN;
-  return gate === 'played' ? isPlayed : (id) => isPlayed(id) || onPlan.has(id);
+export function armScoring(scoring: ScoringConfig, scorer: 'learned' | 'blend', gate: PairGate): ScoringConfig {
+  // A snapshot taken after go-live carries the live gate: an ungated arm drops it, or v2 is measured gated.
+  const { pairGatePlayedMin: _liveGate, ...build } = scoring.build;
+  return {
+    ...scoring,
+    build: {
+      ...build,
+      scorer: { collection: scorer, allCards: scorer },
+      ...(gate === 'played' ? { pairGatePlayedMin: PAIR_PLAYED_MIN } : {}),
+    },
+  };
 }
 
 /** The part of a score one component carries: its value at its effective weight. */
 const partOf = (score: ScoreBreakdown, component: ScoreComponent) => (score.components[component] ?? 0) * score.effectiveWeights[component];
 
 /**
- * A pairing-only card: rarely played under the commander (under `PAIR_PLAYED_MIN`), not on its plan, and in the build
- * more for its pairs than its play rate (the pair part of its score above the play-rate part).
+ * A pairing-only card: rarely played under the commander (under `PAIR_PLAYED_MIN`) and in the build more for its pairs
+ * than its play rate (the pair part of its score above the play-rate part).
  */
-export const isPairingOnly = (score: ScoreBreakdown, played: number, onPlan: boolean) =>
-  played < PAIR_PLAYED_MIN && !onPlan && partOf(score, 'deck') > partOf(score, 'corpus');
+export const isPairingOnly = (score: ScoreBreakdown, played: number) =>
+  played < PAIR_PLAYED_MIN && partOf(score, 'deck') > partOf(score, 'corpus');
 
 /** Cards v2's build holds at `WELL_PLAYED_MIN` commander rate or more that another build drops. */
 export function wellPlayedLost(v2: Iterable<number>, built: ReadonlySet<number>, played: (id: number) => number): number {
@@ -353,34 +254,70 @@ export function wellPlayedLost(v2: Iterable<number>, built: ReadonlySet<number>,
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
+// The verdict rule (pure, tested; frozen before the final half, T127)
+
+/** An interval rises when its lower bound is above 0, and falls when its upper bound is below 0. */
+const rises = (i: Interval) => i.low > 0;
+const falls = (i: Interval) => i.high < 0;
+/** Doesn't fall: the lower bound at most `RECOVERY_FLOOR` under 0. */
+const holds = (i: Interval) => i.low >= -RECOVERY_FLOOR;
+
+/** One arm's evidence against v2 in one mode. */
+export interface ArmEvidence {
+  recoveryVsV2: Interval;
+  distinctiveVsV2: Interval;
+  /** Each error's mean minus v2's mean, in cards. */
+  shapeVsV2: { land: number; basic: number; role: number; curve: number };
+  /** Pairing-only cards per build against v2; null outside the collection mode. */
+  pairingOnlyVsV2: Interval | null;
+}
+
+export type BuildPick = 'blend+gate' | 'v2+gate' | 'v2';
+
+/** A verdict and the reasons each arm passed or failed, in plain words. */
+export interface Verdict {
+  pick: BuildPick;
+  reasons: string[];
+}
+
+/**
+ * The rule, per mode, against v2. Blend + gate switches in when recovery rises, distinctive recovery doesn't fall, the
+ * land, basic, role and curve errors are each no worse than v2's by more than `SHAPE_TOLERANCE`, and on collections
+ * pairing-only cards don't rise. Otherwise v2 + gate switches in when recovery doesn't fall and, on collections,
+ * pairing-only cards fall. Otherwise the mode stays on v2.
+ */
+export function verdictFor(blend: ArmEvidence, gate: ArmEvidence, collections: boolean): Verdict {
+  const blendFails: string[] = [];
+  if (!rises(blend.recoveryVsV2)) blendFails.push('recovery does not rise');
+  if (!holds(blend.distinctiveVsV2)) blendFails.push('distinctive recovery falls');
+  for (const [name, diff] of Object.entries(blend.shapeVsV2))
+    if (diff > SHAPE_TOLERANCE) blendFails.push(`${name} error worse by ${diff.toFixed(2)}`);
+  if (collections && (blend.pairingOnlyVsV2 === null || rises(blend.pairingOnlyVsV2))) blendFails.push('pairing-only cards rise');
+  if (blendFails.length === 0) return { pick: 'blend+gate', reasons: ['blend + gate passes every condition'] };
+  const reasons = [`blend + gate: ${blendFails.join('; ')}`];
+  const gateFails: string[] = [];
+  if (!holds(gate.recoveryVsV2)) gateFails.push('recovery falls');
+  if (collections && (gate.pairingOnlyVsV2 === null || !falls(gate.pairingOnlyVsV2))) gateFails.push('pairing-only cards do not fall');
+  if (gateFails.length === 0) return { pick: 'v2+gate', reasons: [...reasons, 'v2 + gate passes every condition'] };
+  return { pick: 'v2', reasons: [...reasons, `v2 + gate: ${gateFails.join('; ')}`] };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
 // The run
 
 export interface LeverArm {
-  id: string;
+  id: BuildPick;
   label: string;
-  scorer: 'v2' | 'blend' | 'v3c';
-  /** The theme's share of a strongest-deck build's mixture. */
-  share?: number;
+  scorer: 'learned' | 'blend';
   gate: PairGate;
-  roleFill: 'target' | 'lowEdge';
 }
 
-const V2_ARM: LeverArm = { id: 'v2', label: 'v2 (learned row)', scorer: 'v2', gate: 'none', roleFill: 'target' };
-const BLEND_ARM: LeverArm = { id: 'blend', label: 'hand-weighted blend', scorer: 'blend', gate: 'none', roleFill: 'target' };
-/**
- * The three arms frozen for the final half (owner, 2026-12-07), in report order, role quotas as today and the plan pool
- * off; the contrarian control follows them on the rebuild test.
- */
+/** The three arms frozen for the final half (T127, Task 2), in report order; the contrarian control follows them in the binder pass. */
 export const LEVER_ARMS: readonly LeverArm[] = [
-  V2_ARM,
-  { id: 'v2+gate', label: 'v2 + gate', scorer: 'v2', gate: 'playedOrPlan', roleFill: 'target' },
-  { id: 'plan+gate', label: 'plan + gate', scorer: 'v3c', share: PLAN_SHARE, gate: 'playedOrPlan', roleFill: 'target' },
+  { id: 'v2', label: 'v2 (learned row)', scorer: 'learned', gate: 'none' },
+  { id: 'v2+gate', label: 'v2 + gate', scorer: 'learned', gate: 'played' },
+  { id: 'blend+gate', label: 'blend + gate', scorer: 'blend', gate: 'played' },
 ];
-/** The blind reviews (Task 7): each pairs two arms' builds from the same collection and commander. */
-export const REVIEWS = [
-  { id: 'review1', left: 'v2', right: 'v2+gate' },
-  { id: 'review2', left: 'v2+gate', right: 'plan+gate' },
-] as const;
 
 interface ArmDef {
   id: string;
@@ -388,7 +325,10 @@ interface ArmDef {
 }
 
 const CONTRARIAN: ArmDef = { id: 'contrarian', label: 'contrarian control' };
-const BASE_ARMS: ArmDef[] = [{ id: 'v2', label: 'v2 (learned row)' }, CONTRARIAN, { id: 'blend', label: 'hand-weighted blend' }];
+
+/** Build's two modes, as the rebuild test grades them. */
+type Mode = 'collection' | 'allCards';
+const MODE_TITLE: Record<Mode, string> = { collection: 'Build from a collection', allCards: 'Build from all cards' };
 
 interface ArmGrade {
   /** Share of the deck's nonland cards the build holds. */
@@ -408,8 +348,7 @@ interface ArmGrade {
   tagDeckAtLargest: number;
   /** The largest overshoot of one such tag over the deck's count. */
   tagExcess: number;
-  /** Built nonland cards on the commander's plan, pairing-only cards, and well-played cards of v2's build dropped. */
-  planCards: number;
+  /** Pairing-only cards, and well-played cards of v2's build dropped. */
   pairingOnly: number;
   wellPlayedLost: number;
 }
@@ -422,50 +361,22 @@ interface DeckRow {
   /** Share of the deck's nonland and distinctive cards that reach the build's pool at all. */
   coverage: number;
   distinctiveCoverage: number | null;
-  /** Theme candidates found for the commander. */
-  candidates: number;
-  /** The candidate the deck's own whole-deck fold-in weighs most (diagnostic only), and each strongest-deck arm's pick. */
-  ownLead: number | null;
-  picks: Record<string, number | null>;
   arms: Record<string, ArmGrade>;
 }
 
-/** One commander's pieces, shared by every build for it: its set model, its plan mix, themes and plan cards. */
+/** One commander's pieces, shared by every build for it. */
 interface CommanderWorld {
-  key: string;
   commanderIds: readonly number[];
-  identity: number;
   set: SetModel;
-  /** The smoothed commander rate the gates and diagnostics read. */
+  /** The smoothed commander rate the gate and diagnostics read. */
   played: (id: number) => number;
-  mix: Float32Array | null;
-  candidates: number[];
-  /** Cards at `REFERENCE_ON_PLAN_LIFT` or more in the commander's top theme; empty without one. */
-  onPlan: Set<number>;
-  context: (name: string, theta: () => Float32Array) => PlanContext;
 }
 
 /** The diagnostics one build gets beside its grade. */
-function leverCounts(built: Built, v2: Built | null, world: CommanderWorld, isNonland: (id: number) => boolean) {
-  const nonland = [...built.nonbasic].filter(isNonland);
+function leverCounts(built: Built, v2: Built, world: CommanderWorld, isNonland: (id: number) => boolean) {
   let pairingOnly = 0;
-  for (const [id, score] of built.scores ?? []) if (isPairingOnly(score, world.played(id), world.onPlan.has(id))) pairingOnly++;
-  return {
-    planCards: nonland.filter((id) => world.onPlan.has(id)).length,
-    pairingOnly,
-    wellPlayedLost: v2 ? wellPlayedLost([...v2.nonbasic].filter(isNonland), built.nonbasic, world.played) : 0,
-  };
-}
-
-/** What a plan run needs: the cached plan fit and the v3 row. */
-export interface RebuildPlans {
-  cache: PlanCache;
-  /** The fit's name, for the report. */
-  name: string;
-  /** The scoring with the v3 row (v2 + plans) folded in. */
-  v3Scoring: ScoringConfig;
-  /** Where the v3 row came from, for the report. */
-  v3Note: string;
+  for (const [id, score] of built.scores ?? []) if (isPairingOnly(score, world.played(id))) pairingOnly++;
+  return { pairingOnly, wellPlayedLost: wellPlayedLost([...v2.nonbasic].filter(isNonland), built.nonbasic, world.played) };
 }
 
 export interface RebuildInput {
@@ -474,16 +385,14 @@ export interface RebuildInput {
   base: readonly EvalDeck[];
   /** The held-out player decks of the half graded, before the sample. */
   heldOut: readonly EvalDeck[];
-  /** The blend's settings (no learned row). */
+  /** The run's settings; the arms take the scoring below. */
   settings: Settings;
-  /** The scoring with today's learned row folded in: the v2 arm. */
+  /** The scoring with today's learned row folded in: every arm builds from it, choosing its scorer and gate. */
   learnedScoring: ScoringConfig;
   /** Each card's functional tags (indexes into `tagIds`), for over-concentration; roles are left out. */
   cardTags: ReadonlyMap<number, readonly number[]>;
   tagIds: readonly string[];
-  /** The lever arms (Task 6); without it, Task 1's arms. */
-  plans?: RebuildPlans | null;
-  /** Real collections for the collection pass (needs `plans`). */
+  /** Real collections for the collection pass. */
   collections?: CollectionsFile | null;
   /** Graded decks; `REBUILD_DECKS` by default. */
   decks?: number;
@@ -492,22 +401,17 @@ export interface RebuildInput {
   final: boolean;
 }
 
-/**
- * Runs the rebuild test and writes `rebuild-<time>.md` under MTG_DATA_DIR/reports. Returns the report's path and the
- * collection pass's builds, in memory only, for the blind review page.
- */
-export function runRebuild(input: RebuildInput): { file: string; reviewBuilds: ReviewBuild[] } {
+/** Runs the rebuild test and writes `rebuild-<time>.md` under MTG_DATA_DIR/reports; returns the report's path. */
+export function runRebuild(input: RebuildInput): string {
   const { data, brackets, base, heldOut, settings } = input;
   const e = settings.eval;
   const clock = startClock();
   const learnedSettings: Settings = { ...settings, scoring: input.learnedScoring };
-  const plans = input.plans ?? null;
-  const v3Settings: Settings | null = plans ? { ...settings, scoring: plans.v3Scoring } : null;
-  const arms: ArmDef[] = plans ? [...LEVER_ARMS, CONTRARIAN] : BASE_ARMS;
   const isNonland = (id: number) => data.nonland.has(id);
   const roleTags = new Set(data.roleTargets.map((t) => t.roleId));
   const roleIndexes = new Set(input.tagIds.flatMap((id, i) => (roleTags.has(id) ? [i] : [])));
   const tagsOf = (id: number) => (input.cardTags.get(id) ?? []).filter((t) => !roleIndexes.has(t));
+  const manaValue = (id: number) => data.cards.get(id)?.summary.manaValue ?? 0;
 
   const training = clock.time('rates', () => buildTraining(aggregate(base, data, brackets), data));
   const trainingDecks = groupBy(base, (d) => d.key);
@@ -517,68 +421,28 @@ export function runRebuild(input: RebuildInput): { file: string; reviewBuilds: R
   const donors = donorIndex(base);
   console.log(`eval:ranker --rebuild: ${graded.length} decks graded of ${eligible.length} eligible (${heldOut.length} held out).`);
 
-  const model = plans?.cache.model ?? null;
-  const commanders = plans?.cache.commanders ?? null;
-  const spread = commanders ? planSpread(commanders) : null;
-  const packages = spread ? packagePlans(spread.topShare) : new Set<number>();
-  let fallbacks = 0;
-  let noMix = 0;
-
-  const worldOf = (key: string, commanderIds: readonly number[], identity: number): CommanderWorld => {
+  const worldOf = (commanderIds: readonly number[]): CommanderWorld => {
     const set = setModel(commanderIds, training, settings, data);
-    const found = commanders?.byCommander.get(key)?.mix ?? commanders?.byIdentity.get(identity) ?? null;
-    const mix = model ? (found ?? new Float32Array(model.k).fill(1 / model.k)) : null;
-    const candidates = model && mix ? themeCandidates(mix, commanders?.byIdentity.get(identity) ?? null, packages, PLAN_CANDIDATES) : [];
-    const contexts = new Map<string, PlanContext>();
-    return {
-      key,
-      commanderIds,
-      identity,
-      set,
-      played: (id) => playedRateOf(set.rates(id)),
-      mix,
-      candidates,
-      onPlan: model && candidates[0] !== undefined ? onPlanCards(model, candidates[0], REFERENCE_ON_PLAN_LIFT) : new Set(),
-      context: (name, theta) => {
-        const known = contexts.get(name);
-        if (known) return known;
-        const made = planContextOf(model as PlanModel, theta(), identity);
-        if (made.fallback) fallbacks++;
-        contexts.set(name, made.plan);
-        return made.plan;
-      },
-    };
+    return { commanderIds, set, played: (id) => playedRateOf(set.rates(id)) };
   };
 
-  /** One arm's build for a commander from a collection, and the strongest-deck rule's pick among the candidates. */
-  const buildArm = (arm: LeverArm, world: CommanderWorld, owned: ReadonlySet<number>, bracket: Bracket, month: string) => {
-    const pairGate = gateOf(arm.gate, world.played, world.onPlan);
-    const options: BuildOptions = {
-      ...(pairGate ? { pairGate } : {}),
-      ...(arm.roleFill === 'lowEdge' ? { roleFill: 'lowEdge' as const } : {}),
-    };
-    const build = (s: Settings, extra: BuildOptions = {}) =>
-      buildFor(world.commanderIds, bracket, world.set, s, data, brackets, month, owned, { ...options, ...extra });
-    if (arm.scorer === 'v2') return { built: build(learnedSettings), pick: null };
-    if (arm.scorer === 'blend') return { built: build(settings), pick: null };
-    if (!v3Settings || !world.mix) throw new Error(`eval:ranker --rebuild: arm ${arm.id} needs the plan fit and the v3 row.`);
-    const mix = world.mix;
-    // Without a theme candidate, the v3 row builds under the commander's mix.
-    if (world.candidates.length === 0) return { built: build(v3Settings, { plan: world.context('mix', () => mix) }), pick: null };
-    const share = arm.share ?? 1;
-    const builds = world.candidates.map((p) =>
-      build(v3Settings, { plan: world.context(`${p}@${share}`, () => blendTheta(mix, p, share)) }),
+  /** One arm's build for a commander: from `owned` only, or from every card without it. */
+  const buildArm = (arm: LeverArm, world: CommanderWorld, owned: ReadonlySet<number> | undefined, bracket: Bracket, month: string) =>
+    buildFor(
+      world.commanderIds,
+      bracket,
+      world.set,
+      { ...learnedSettings, scoring: armScoring(learnedSettings.scoring, arm.scorer, arm.gate) },
+      data,
+      brackets,
+      month,
+      owned,
     );
-    const pick = argmax(builds.map((b) => b.meanScore ?? 0)) ?? 0;
-    return { built: builds[pick]!, pick };
-  };
 
-  const rows: DeckRow[] = [];
-  const reviewBuilds: ReviewBuild[] = [];
+  const rows: Record<Mode, DeckRow[]> = { collection: [], allCards: [] };
   clock.time('builds', () => {
     for (const [key, group] of groupBy(graded, (d) => d.key)) {
-      const world = worldOf(key, group[0]?.commanderIds ?? [], group[0]?.identity ?? 0);
-      if (model && !commanders?.byCommander.has(key) && !commanders?.byIdentity.has(world.identity)) noMix += group.length;
+      const world = worldOf(group[0]?.commanderIds ?? []);
       const rate = (id: number) => commanderRateOf(world.set.rates(id));
       const staples = world.set.colours.filter(isNonland).slice(0, BINDER_STAPLES);
 
@@ -603,7 +467,7 @@ export function runRebuild(input: RebuildInput): { file: string; reviewBuilds: R
             landError: shape.landError,
             basicError: shape.basicError,
             roleError: shape.roleError,
-            curveError: curveError(builtNonland, nonland, (id) => data.cards.get(id)?.summary.manaValue ?? 0),
+            curveError: curveError(builtNonland, nonland, manaValue),
             tagLargest: tags.largest,
             tagDeckAtLargest: tags.deckAtLargest,
             tagExcess: tags.excess,
@@ -611,108 +475,154 @@ export function runRebuild(input: RebuildInput): { file: string; reviewBuilds: R
           };
         };
 
-        const grades: Record<string, ArmGrade> = {};
-        const picks: Record<string, number | null> = {};
-        const levers = plans ? LEVER_ARMS : [V2_ARM, BLEND_ARM];
-        const results = new Map(levers.map((arm) => [arm.id, buildArm(arm, world, binder.collection, bracket, deck.month)] as const));
-        const v2 = results.get('v2')!.built;
-        for (const arm of levers) {
-          const result = results.get(arm.id)!;
-          grades[arm.id] = grade(result.built, v2);
-          if (arm.scorer === 'v3c') picks[arm.id] = result.pick;
+        for (const mode of ['collection', 'allCards'] as const) {
+          const owned = mode === 'collection' ? binder.collection : undefined;
+          const results = new Map(LEVER_ARMS.map((arm) => [arm.id, buildArm(arm, world, owned, bracket, deck.month)] as const));
+          const v2 = results.get('v2')!;
+          const grades: Record<string, ArmGrade> = {};
+          for (const arm of LEVER_ARMS) grades[arm.id] = grade(results.get(arm.id)!, v2);
+          if (mode === 'collection') {
+            // The control takes v2's pool and v2's lands, and as many nonland cards as v2 built, lowest commander rate first.
+            const v2Lands = [...v2.nonbasic].filter((id) => !isNonland(id));
+            const contrarianCards = [...contrarianPick(v2.poolIds, rate, isNonland, v2.nonbasic.size - v2Lands.length), ...v2Lands];
+            grades[CONTRARIAN.id] = grade(
+              {
+                poolIds: v2.poolIds,
+                nonbasic: new Set(contrarianCards),
+                lands: v2.lands,
+                basics: v2.basics,
+                roles: roleCounts(contrarianCards, data),
+              },
+              v2,
+            );
+          }
+          const pool = new Set(v2.poolIds);
+          const reached = (ids: readonly number[]) => ids.filter((id) => pool.has(id)).length / ids.length;
+          rows[mode].push({
+            id: deck.id,
+            key,
+            typicality: typicality(nonland, rate),
+            donors: drawn.length,
+            coverage: reached(nonland),
+            distinctiveCoverage: distinctive.length > 0 ? reached(distinctive) : null,
+            arms: grades,
+          });
         }
-        // The control takes v2's pool and v2's lands, and as many nonland cards as v2 built, lowest commander rate first.
-        const v2Lands = [...v2.nonbasic].filter((id) => !isNonland(id));
-        const contrarianCards = [...contrarianPick(v2.poolIds, rate, isNonland, v2.nonbasic.size - v2Lands.length), ...v2Lands];
-        grades[CONTRARIAN.id] = grade(
-          {
-            poolIds: v2.poolIds,
-            nonbasic: new Set(contrarianCards),
-            lands: v2.lands,
-            basics: v2.basics,
-            roles: roleCounts(contrarianCards, data),
-          },
-          v2,
-        );
-        const pool = new Set(v2.poolIds);
-        const reached = (ids: readonly number[]) => ids.filter((id) => pool.has(id)).length / ids.length;
-        const folded = model ? foldIn(model, nonland, world.identity) : null;
-        rows.push({
-          id: deck.id,
-          key,
-          typicality: typicality(nonland, rate),
-          donors: drawn.length,
-          coverage: reached(nonland),
-          distinctiveCoverage: distinctive.length > 0 ? reached(distinctive) : null,
-          candidates: world.candidates.length,
-          ownLead: folded ? argmax(world.candidates.map((p) => folded[p]!)) : null,
-          picks,
-          arms: grades,
-        });
-        if (rows.length % PROGRESS_EVERY_DECKS === 0) console.log(`eval:ranker --rebuild: ${rows.length} of ${graded.length} decks built.`);
+        const done = rows.collection.length;
+        if (done % PROGRESS_EVERY_DECKS === 0) console.log(`eval:ranker --rebuild: ${done} of ${graded.length} decks built.`);
       }
     }
   });
 
-  const minority = minorityDecks(rows);
-  const cut = Math.max(...rows.filter((r) => minority.has(r.id)).map((r) => r.typicality));
-  const groups = [
-    { title: 'Minority decks', rows: rows.filter((r) => minority.has(r.id)) },
-    { title: 'All graded decks', rows },
-  ];
-  const summaries = groups.map((g) => summarize(g.rows, arms, e));
-  const all = summaries[1]!;
-  const control = all.arms[CONTRARIAN.id]!.recovery.mean;
-  const v2Recovery = all.arms.v2!.recovery.mean;
+  const binderRows = rows.collection;
+  const minority = minorityDecks(binderRows);
+  const cut = Math.max(...binderRows.filter((r) => minority.has(r.id)).map((r) => r.typicality));
+  const binderArms: ArmDef[] = [...LEVER_ARMS, CONTRARIAN];
+  const summaries = {
+    collection: summarize(binderRows, binderArms, e),
+    allCards: summarize(rows.allCards, LEVER_ARMS, e),
+  };
+  const control = summaries.collection.arms[CONTRARIAN.id]!.recovery.mean;
+  const v2Recovery = summaries.collection.arms.v2!.recovery.mean;
   const valid = control < v2Recovery;
+  const half = input.final ? 'final' : 'development';
   const lines = [
-    plans ? '# Rebuild test: collection Build levers' : '# Rebuild test',
+    '# Rebuild test: Build scorer per mode',
     '',
     valid
-      ? `**Valid:** the contrarian control keeps ${pct(control)} of the decks' nonland cards, below v2's ${pct(v2Recovery)}.`
-      : `**Invalid:** the contrarian control keeps ${pct(control)} of the decks' nonland cards, not below v2's ${pct(v2Recovery)}. Fix the binder before reading anything else.`,
+      ? `**Valid:** in the binder pass the contrarian control keeps ${pct(control)} of the decks' nonland cards, below v2's ${pct(v2Recovery)}.`
+      : `**Invalid:** in the binder pass the contrarian control keeps ${pct(control)} of the decks' nonland cards, not below v2's ${pct(v2Recovery)}. Fix the binder before reading anything else.`,
     '',
-    `${input.describe} Graded: ${rows.length} held-out player decks of the ${input.final ? 'final' : 'development'} half whose commander has at least ` +
-      `${REBUILD_MIN_COMMANDER_DECKS} base decks (${eligible.length} eligible, sampled by seed), ${new Set(rows.map((r) => r.key)).size} commanders. EDHREC off.`,
+    `${input.describe} Graded: ${binderRows.length} held-out player decks of the ${half} half whose commander has at least ` +
+      `${REBUILD_MIN_COMMANDER_DECKS} base decks (${eligible.length} eligible, sampled by seed), ${new Set(binderRows.map((r) => r.key)).size} commanders. EDHREC off.`,
     '',
-    `Each deck's collection is its own cards, the nonland cards of up to ${BINDER_DONOR_DECKS} base player decks of its colours under other commanders ` +
-      `(${mean(rows.map((r) => r.donors)).toFixed(1)} on average), and its colours' ${BINDER_STAPLES} most-played nonland cards; one copy each, basics free. ` +
-      `Build runs for the deck's commander at its estimated bracket from that collection, as the app builds one (no fill).`,
+    `Three arms, frozen before the final half: v2 (the snapshot's learned row), v2 + gate, and blend + gate (the hand-weighted blend, no learned ` +
+      `row). Each runs through Build's own settings (\`app_config.scoring.build\`): the scorer named for both modes, and the pair gate. With the gate ` +
+      `(\`pairGatePlayedMin\` at ${pct(PAIR_PLAYED_MIN)}) an all-deck pair counts only when both its cards are played at least that much under the ` +
+      `commander; the commander's own pairs always count, and a commander under minDecks effective decks is never gated.`,
+    '',
+    `Each deck is rebuilt for its commander at its estimated bracket twice. **From a collection**: its own cards, the nonland cards of up to ` +
+      `${BINDER_DONOR_DECKS} base player decks of its colours under other commanders (${mean(binderRows.map((r) => r.donors)).toFixed(1)} on average), and ` +
+      `its colours' ${BINDER_STAPLES} most-played nonland cards; one copy each, basics free (the binder pass). **From all cards**: every card, the app's ` +
+      `every-card pool (the all-card pass). Both as the app builds, no fill.`,
     '',
     `Typicality is the mean base commander rate of a deck's nonland cards; minority decks are the least typical quarter (typicality up to ${pct(cut)}). ` +
       `Distinctive cards are a deck's nonland cards under ${pct(DISTINCTIVE_RATE_MAX)} base commander rate. Recovery is the share of the deck's nonland cards ` +
-      `the build holds; staple intrusion and donor cards count built nonland cards from the binder's staples and donors that the deck doesn't run. ` +
-      `Every figure is a mean over commanders (each commander's decks averaged first), with 95% intervals from ${e.bootstrapResamples} resamples over commanders, paired against v2.`,
+      `the build holds. Every figure is a mean over commanders (each commander's decks averaged first), with 95% intervals from ${e.bootstrapResamples} ` +
+      `resamples over commanders, paired against v2.`,
     '',
-    `The contrarian control takes v2's pool and ranks its nonland cards by lowest commander rate first, as many as v2 built; it keeps v2's lands, so its land ` +
-      `and basic errors are v2's. Curve error counts the nonland cards out of place by mana value against the deck (half the summed difference per bucket). ` +
-      `Largest tag is the build's largest count of nonland cards sharing one functional tag outside the roles, beside the deck's count of that tag; tag excess ` +
-      `is the largest overshoot of any one such tag over the deck's count.`,
+    `Land and basic errors count lands off the deck's; role error is the mean distance per role from the deck's count; curve error counts the nonland ` +
+      `cards out of place by mana value (half the summed difference per bucket). *Pairing-only*: built nonland cards under ${pct(PAIR_PLAYED_MIN)} ` +
+      `commander rate whose score at the pick owes more to the pair part than the play-rate part. *Well-played lost*: cards at ${pct(WELL_PLAYED_MIN)} ` +
+      `commander rate or more in v2's build that the arm's build drops. In the binder pass, staple intrusion and donor cards count built nonland cards ` +
+      `from the binder's staples and donors that the deck doesn't run; the contrarian control takes v2's pool and ranks its nonland cards by lowest ` +
+      `commander rate first, as many as v2 built, keeping v2's lands.`,
   ];
-  if (plans && spread) lines.push(...leverMethodLines(plans, rows, spread, packages, fallbacks, noMix, data, e));
-  for (const [i, g] of groups.entries()) {
-    const s = summaries[i]!;
-    lines.push(
-      '',
-      `## ${g.title} (${g.rows.length} decks, ${s.commanders} commanders)`,
-      '',
-      coverageLine(s),
-      '',
-      ...armTable(s, arms, plans !== null),
-    );
+  for (const mode of ['collection', 'allCards'] as const) {
+    const modeRows = rows[mode];
+    const arms = mode === 'collection' ? binderArms : LEVER_ARMS;
+    const groups = [
+      {
+        title: 'minority decks',
+        rows: modeRows.filter((r) => minority.has(r.id)),
+        s: summarize(
+          modeRows.filter((r) => minority.has(r.id)),
+          arms,
+          e,
+        ),
+      },
+      { title: 'all graded decks', rows: modeRows, s: summaries[mode] },
+    ];
+    for (const g of groups)
+      lines.push(
+        '',
+        `## ${MODE_TITLE[mode]}: ${g.title} (${g.rows.length} decks, ${g.s.commanders} commanders)`,
+        '',
+        coverageLine(g.s),
+        '',
+        ...armTable(g.s, arms, mode === 'collection'),
+      );
   }
-  if (plans) {
-    const passing = LEVER_ARMS.filter((a) => a.id !== 'v2' && all.arms[a.id]!.recoveryVsV2.low >= -RECOVERY_FLOOR).map((a) => a.label);
-    lines.push(
-      '',
-      `**Recovery floor** (all graded decks): an arm is out when its recovery interval's lower bound falls more than ${(RECOVERY_FLOOR * 100).toFixed(1)} ` +
-        `points under v2's. Passing: ${passing.length > 0 ? passing.join('; ') : 'none'}.`,
-    );
-  }
-  if (plans && input.collections) {
+
+  let realPairingOnly: Record<string, Interval> | null = null;
+  if (input.collections) {
     const collections = input.collections;
     const month = heldOut.reduce((latest, d) => (d.month > latest ? d.month : latest), '');
-    lines.push(...clock.time('collections', () => collectionPass(collections, month)));
+    const pass = clock.time('collections', () => collectionPass(collections, month));
+    lines.push(...pass.lines);
+    realPairingOnly = pass.pairingOnly;
+  }
+
+  const evidence = (mode: Mode, id: BuildPick): ArmEvidence => {
+    const a = summaries[mode].arms[id]!;
+    const v2 = summaries[mode].arms.v2!;
+    return {
+      recoveryVsV2: a.recoveryVsV2,
+      distinctiveVsV2: a.distinctiveVsV2,
+      shapeVsV2: {
+        land: a.landError - v2.landError,
+        basic: a.basicError - v2.basicError,
+        role: a.roleError - v2.roleError,
+        curve: a.curveError - v2.curveError,
+      },
+      pairingOnlyVsV2: mode === 'collection' ? (realPairingOnly?.[id] ?? a.pairingOnlyVsV2) : null,
+    };
+  };
+  lines.push(
+    '',
+    `## Verdict (${half} half${input.final ? '' : ': a preview; the final half decides'})`,
+    '',
+    `The rule, per mode, against v2, frozen before the final half. **Blend + gate** switches in when recovery rises (its interval's lower bound above 0), ` +
+      `distinctive recovery doesn't fall (lower bound at least ${(RECOVERY_FLOOR * 100).toFixed(1)} points under 0), and the land, basic, role and curve ` +
+      `errors are each no worse than v2's by more than ${SHAPE_TOLERANCE}; from a collection, pairing-only cards also don't rise. Otherwise **v2 + gate** ` +
+      `switches in when recovery doesn't fall and, from a collection, pairing-only cards fall (the interval's upper bound below 0). Otherwise the mode ` +
+      `stays on **v2**. All graded decks; pairing-only cards from a collection read the real collections${realPairingOnly ? '' : ' (none given: the binder pass)'}.`,
+    '',
+  );
+  for (const mode of ['collection', 'allCards'] as const) {
+    const verdict = verdictFor(evidence(mode, 'blend+gate'), evidence(mode, 'v2+gate'), mode === 'collection');
+    const label = LEVER_ARMS.find((a) => a.id === verdict.pick)!.label;
+    lines.push(`- **${MODE_TITLE[mode]}: ${label}.** ${verdict.reasons.join('. ')}.`);
   }
   lines.push('', `Time: ${timings(clock.ms)}.`, '');
   const report = lines.join('\n');
@@ -721,14 +631,14 @@ export function runRebuild(input: RebuildInput): { file: string; reviewBuilds: R
   const file = path.join(dir, `rebuild-${new Date().toISOString().replace(/[:.]/g, '-')}.md`);
   writeFileSync(file, report);
   console.log(report);
-  return { file, reviewBuilds };
+  return file;
 
   /**
    * The collection pass: each real collection builds, owned cards only, for up to `COLLECTION_COMMANDERS` commanders it
-   * supports, under every lever arm. No answer key: the counts say how each arm moves on plan cards, pairing-only cards
-   * and well-played cards lost.
+   * supports, under every arm. No answer key: the counts say how each arm moves on pairing-only cards, well-played cards
+   * lost and the deck's shape.
    */
-  function collectionPass(file: CollectionsFile, month: string): string[] {
+  function collectionPass(file: CollectionsFile, month: string): { lines: string[]; pairingOnly: Record<string, Interval> | null } {
     const keys = [...trainingDecks].filter(([, decks]) => decks.length >= REBUILD_MIN_COMMANDER_DECKS).map(([key]) => key);
     const firstDeck = (key: string) => trainingDecks.get(key)![0]!;
     // Each commander's pool lists, kept across collections: the support check reads only these.
@@ -757,10 +667,10 @@ export function runRebuild(input: RebuildInput): { file: string; reviewBuilds: R
       if (chosen.length === 0) unsupported++;
       for (const key of chosen) {
         const deck = firstDeck(key);
-        const world = worldOf(key, deck.commanderIds, deck.identity);
+        const world = worldOf(deck.commanderIds);
         const targets = roleTargetsFor(data.roleTargets, world.set.corpus, settings.scoring.skeleton.edhrecPrior);
         const land = landTargets(world.set.corpus, world.set.mask, settings.scoring);
-        const results = new Map(LEVER_ARMS.map((arm) => [arm.id, buildArm(arm, world, owned, COLLECTION_BRACKET, month).built] as const));
+        const results = new Map(LEVER_ARMS.map((arm) => [arm.id, buildArm(arm, world, owned, COLLECTION_BRACKET, month)] as const));
         const v2 = results.get('v2')!;
         const v2Nonland = [...v2.nonbasic].filter(isNonland);
         const grades: Record<string, CollectionGrade> = {};
@@ -774,23 +684,12 @@ export function runRebuild(input: RebuildInput): { file: string; reviewBuilds: R
             landError: Math.abs(built.lands - land.lands),
             basicError: Math.abs(built.basics - land.basics),
             open: built.open ?? 0,
-            curveVsV2: curveError(builtNonland, v2Nonland, (id) => data.cards.get(id)?.summary.manaValue ?? 0),
+            curveVsV2: curveError(builtNonland, v2Nonland, manaValue),
             tagLargest: tags.largest,
             tagExcessVsV2: tags.excess,
           };
         }
         builds.push({ collection: collection.name, ownsCommander: deck.commanderIds.every((id) => owned.has(id)), arms: grades });
-        reviewBuilds.push({
-          collection: collection.name,
-          key,
-          commanderIds: [...deck.commanderIds],
-          arms: Object.fromEntries(
-            LEVER_ARMS.map(({ id }) => {
-              const built = results.get(id)!;
-              return [id, { nonbasic: [...built.nonbasic], basics: built.basics, open: built.open ?? 0 }];
-            }),
-          ),
-        });
       }
       console.log(`eval:ranker --rebuild: collection ${collection.name}, ${chosen.length} commanders built.`);
     }
@@ -815,8 +714,8 @@ interface ArmSummary {
   tagLargest: number;
   tagDeckAtLargest: number;
   tagExcess: number;
-  planCards: number;
   pairingOnly: number;
+  pairingOnlyVsV2: Interval;
   wellPlayedLost: number;
 }
 
@@ -868,8 +767,8 @@ function summarize(rows: readonly DeckRow[], arms: readonly ArmDef[], e: EvalCon
             tagLargest: plain((r) => g(r).tagLargest),
             tagDeckAtLargest: plain((r) => g(r).tagDeckAtLargest),
             tagExcess: plain((r) => g(r).tagExcess),
-            planCards: plain((r) => g(r).planCards),
             pairingOnly: plain((r) => g(r).pairingOnly),
+            pairingOnlyVsV2: overCommanders(rows, (r) => g(r).pairingOnly - r.arms.v2!.pairingOnly, e),
             wellPlayedLost: plain((r) => g(r).wellPlayedLost),
           },
         ];
@@ -886,10 +785,9 @@ const interval = (i: Interval) => `${pct(i.mean)} (${pct(i.low)}–${pct(i.high)
 const coverageLine = (s: Summary) =>
   `Pool coverage: ${pct(s.coverage)} of the decks' nonland cards and ${pct(s.distinctiveCoverage)} of their distinctive cards reach the build's pool at all.`;
 
-const LEVER_HEAD =
-  '| Arm | Recovery | vs v2, points | Floor | Distinctive recovery | vs v2, points | Plan cards | Pairing-only | Well-played lost | Staple intrusion | Donor cards | Land error | Basic error | Role error | Curve error | Largest tag (deck) | Tag excess |';
-const BASE_HEAD =
-  '| Arm | Recovery | vs v2, points | Distinctive recovery | vs v2, points | Staple intrusion | Donor cards | Land error | Basic error | Role error | Curve error | Largest tag (deck) | Tag excess |';
+const ARM_HEAD =
+  '| Arm | Recovery | vs v2, points | Distinctive recovery | vs v2, points | Pairing-only | Well-played lost | Land error | Basic error | Role error | Curve error | Largest tag (deck) | Tag excess |';
+const BINDER_HEAD = ARM_HEAD.replace('| Land error', '| Staple intrusion | Donor cards | Land error');
 /** A markdown table's rule line for a header line. */
 const ruleFor = (head: string) =>
   `|${head
@@ -898,30 +796,26 @@ const ruleFor = (head: string) =>
     .map(() => '---')
     .join('|')}|`;
 
-function armTable(s: Summary, arms: readonly ArmDef[], levers: boolean): string[] {
-  const head = levers ? LEVER_HEAD : BASE_HEAD;
+function armTable(s: Summary, arms: readonly ArmDef[], binder: boolean): string[] {
+  const head = binder ? BINDER_HEAD : ARM_HEAD;
   return [
     head,
     ruleFor(head),
     ...arms.map(({ id, label }) => {
       const a = s.arms[id]!;
       const vs = (i: Interval) => (id === 'v2' ? '' : signed(i));
-      const floor = id === 'v2' || id === CONTRARIAN.id ? '' : a.recoveryVsV2.low >= -RECOVERY_FLOOR ? 'passes' : 'out';
-      const shape =
+      const intrusion = binder ? `${a.stapleIntrusion.toFixed(1)} | ${a.donorIntrusion.toFixed(1)} | ` : '';
+      return (
+        `| ${label} | ${interval(a.recovery)} | ${vs(a.recoveryVsV2)} | ${interval(a.distinctive)} | ${vs(a.distinctiveVsV2)} | ` +
+        `${a.pairingOnly.toFixed(1)} | ${a.wellPlayedLost.toFixed(1)} | ${intrusion}` +
         `${a.landError.toFixed(1)} | ${a.basicError.toFixed(1)} | ${a.roleError.toFixed(2)} | ${a.curveError.toFixed(1)} | ` +
-        `${a.tagLargest.toFixed(1)} (${a.tagDeckAtLargest.toFixed(1)}) | ${a.tagExcess.toFixed(1)} |`;
-      return levers
-        ? `| ${label} | ${interval(a.recovery)} | ${vs(a.recoveryVsV2)} | ${floor} | ${interval(a.distinctive)} | ${vs(a.distinctiveVsV2)} | ` +
-            `${a.planCards.toFixed(1)} | ${a.pairingOnly.toFixed(1)} | ${a.wellPlayedLost.toFixed(1)} | ` +
-            `${a.stapleIntrusion.toFixed(1)} | ${a.donorIntrusion.toFixed(1)} | ${shape}`
-        : `| ${label} | ${interval(a.recovery)} | ${vs(a.recoveryVsV2)} | ${interval(a.distinctive)} | ${vs(a.distinctiveVsV2)} | ` +
-            `${a.stapleIntrusion.toFixed(1)} | ${a.donorIntrusion.toFixed(1)} | ${shape}`;
+        `${a.tagLargest.toFixed(1)} (${a.tagDeckAtLargest.toFixed(1)}) | ${a.tagExcess.toFixed(1)} |`
+      );
     }),
   ];
 }
 
 interface CollectionGrade {
-  planCards: number;
   pairingOnly: number;
   wellPlayedLost: number;
   /** Mean over roles of the distance to the rounded target, and lands and basic lands off their targets. */
@@ -942,20 +836,21 @@ interface CollectionBuild {
 }
 
 const COLLECTION_HEAD =
-  '| Arm | Plan cards | vs v2 | Pairing-only | vs v2 | Well-played lost | Role error | Land error | Basic error | Open slots | Curve vs v2 | Largest tag | Tag excess vs v2 |';
+  '| Arm | Pairing-only | vs v2 | Well-played lost | Role error | Land error | Basic error | Open slots | Curve vs v2 | Largest tag | Tag excess vs v2 |';
 
+/** The real-collection table, and each arm's pairing-only cards against v2 (null without a build) for the verdict. */
 function collectionLines(
   builds: readonly CollectionBuild[],
   sizes: readonly number[],
   unsupported: number,
   file: CollectionsFile,
   e: EvalConfig,
-): string[] {
+): { lines: string[]; pairingOnly: Record<string, Interval> | null } {
   const sorted = [...sizes].sort((a, b) => a - b);
   const median = sorted[Math.floor(sorted.length / 2)] ?? 0;
   const lines = [
     '',
-    '## Collection pass',
+    '## Build from a collection: real collections',
     '',
     `${file.collections.length} real collections read ${file.takenAt.slice(0, 10)} (median ${median} cards; the owner's ManaBox export and hosted user ` +
       `collections under neutral names). Each builds, owned cards only, at bracket ${COLLECTION_BRACKET}, for up to ${COLLECTION_COMMANDERS} commanders drawn ` +
@@ -969,95 +864,29 @@ function collectionLines(
       `left empty.`,
     '',
   ];
-  if (builds.length === 0) return [...lines, 'No collection supports a commander: nothing to grade.'];
+  if (builds.length === 0) return { lines: [...lines, 'No collection supports a commander: nothing to grade.'], pairingOnly: null };
   const avg = (id: string, pick: (g: CollectionGrade) => number) => mean(builds.map((b) => pick(b.arms[id]!)));
   // A collection's builds share its cards, so the interval resamples collections: each one's builds averaged first.
   const groups = new Map<string, CollectionBuild[]>();
   for (const b of builds) groups.set(b.collection, [...(groups.get(b.collection) ?? []), b]);
   const byCollection = [...groups.values()];
   const vsV2 = (id: string, pick: (g: CollectionGrade) => number) =>
-    id === 'v2'
-      ? ''
-      : signedCount(
-          bootstrapMean(
-            byCollection.map((group) => mean(group.map((b) => pick(b.arms[id]!) - pick(b.arms.v2!)))),
-            e.bootstrapResamples,
-            e.seed,
-          ),
-        );
+    bootstrapMean(
+      byCollection.map((group) => mean(group.map((b) => pick(b.arms[id]!) - pick(b.arms.v2!)))),
+      e.bootstrapResamples,
+      e.seed,
+    );
+  const pairingOnly = Object.fromEntries(LEVER_ARMS.map(({ id }) => [id, vsV2(id, (g) => g.pairingOnly)]));
   lines.push(
     COLLECTION_HEAD,
     ruleFor(COLLECTION_HEAD),
     ...LEVER_ARMS.map(
       ({ id, label }) =>
-        `| ${label} | ${avg(id, (g) => g.planCards).toFixed(1)} | ${vsV2(id, (g) => g.planCards)} | ${avg(id, (g) => g.pairingOnly).toFixed(1)} | ` +
-        `${vsV2(id, (g) => g.pairingOnly)} | ${avg(id, (g) => g.wellPlayedLost).toFixed(1)} | ${avg(id, (g) => g.roleError).toFixed(2)} | ` +
+        `| ${label} | ${avg(id, (g) => g.pairingOnly).toFixed(1)} | ${id === 'v2' ? '' : signedCount(pairingOnly[id]!)} | ` +
+        `${avg(id, (g) => g.wellPlayedLost).toFixed(1)} | ${avg(id, (g) => g.roleError).toFixed(2)} | ` +
         `${avg(id, (g) => g.landError).toFixed(1)} | ${avg(id, (g) => g.basicError).toFixed(1)} | ${avg(id, (g) => g.open).toFixed(1)} | ` +
         `${avg(id, (g) => g.curveVsV2).toFixed(1)} | ${avg(id, (g) => g.tagLargest).toFixed(1)} | ${avg(id, (g) => g.tagExcessVsV2).toFixed(1)} |`,
     ),
   );
-  return lines;
-}
-
-function leverMethodLines(
-  plans: RebuildPlans,
-  rows: readonly DeckRow[],
-  spread: { topShare: Float64Array; effectiveCommanders: Float64Array },
-  packages: ReadonlySet<number>,
-  fallbacks: number,
-  noMix: number,
-  data: Data,
-  e: EvalConfig,
-): string[] {
-  const { model } = plans.cache;
-  const name = (id: number) => data.catalog.get(id)?.name ?? String(id);
-  const topCards = (p: number) => {
-    const ids: number[] = [];
-    for (let i = model.planStart[p]!; i < model.planStart[p + 1]! && ids.length < TOP_CARDS_SHOWN; i++) ids.push(model.planCards[i]!);
-    return ids.map(name).join(', ');
-  };
-  const several = rows.filter((r) => r.ownLead !== null && r.candidates > 1);
-  const agree = (arm: string) => overCommanders(several, (r) => (r.picks[arm] === r.ownLead ? 1 : 0), e);
-  const ranked = [...packages].sort((a, b) => spread.topShare[a]! - spread.topShare[b]! || a - b);
-  const themes = [...spread.topShare.keys()].filter((p) => !packages.has(p));
-  const median = (xs: readonly number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)] ?? 0;
-  const effective = (ps: readonly number[]) => Math.round(median(ps.map((p) => spread.effectiveCommanders[p]!)));
-  return [
-    '',
-    '## The levers',
-    '',
-    `Plan fit ${plans.name}; v3 row ${plans.v3Note}. Three arms, frozen before the final half: v2 (the snapshot's learned row), v2 + gate, and ` +
-      `plan + gate. Role quotas fill to the rounded target and the plan pool is off in every arm.`,
-    '',
-    `- **The gate** (played or plan). An all-deck pair counts only when both its cards pass; the commander's own pairs always count. A card passes when ` +
-      `its smoothed commander rate is at least ${pct(PAIR_PLAYED_MIN)}, or it sits at lift ${REFERENCE_ON_PLAN_LIFT} or more in the commander's top theme.`,
-    `- **Plan** (the strongest-deck rule). The v3 row scores each candidate with v2's features plus its plan lift and plan probability under the build's ` +
-      `mixture θ: the candidate theme at ${pct(PLAN_SHARE)}, the rest the commander's mix. It builds once per candidate (the commander's top ` +
-      `${PLAN_CANDIDATES} themes by its mix, among the plans its decks play at least as much as its colours' decks do) and keeps the build with the highest ` +
-      `mean score over its picked nonland cards.`,
-    '',
-    `**Diagnostics.** *Plan cards*: built nonland cards at lift ${REFERENCE_ON_PLAN_LIFT} or more in the commander's top theme. *Pairing-only*: built ` +
-      `nonland cards under ${pct(PAIR_PLAYED_MIN)} commander rate, not on the plan, whose score at the pick owes more to the pair part than the play-rate ` +
-      `part (for the v3 arms the pair part also holds the plan features). *Well-played lost*: cards at ${pct(WELL_PLAYED_MIN)} commander rate or more in ` +
-      `v2's build that the arm's build drops.`,
-    '',
-    `**Theme, not package.** A package rides along in many commanders' mixes and leads almost none: a plan is a package when the commanders whose top plan ` +
-      `it is hold under ${pct(PACKAGE_MAX_TOP_SHARE)} of its mass over every commander's mix (decks weighted). ${packages.size} of ${model.k} plans are packages ` +
-      `(median ${effective(ranked)} effective commanders, against ${effective(themes)} for themes); none is ever a candidate or the top theme. By the share ` +
-      `their leading commanders hold, lowest first:`,
-    '',
-    ...ranked.map(
-      (p) =>
-        `- plan ${p}: ${pct(spread.topShare[p]!)}, ${Math.round(spread.effectiveCommanders[p]!)} effective commanders; first cards ${topCards(p)}`,
-    ),
-    '',
-    `Theme candidates per deck: ${mean(rows.map((r) => r.candidates)).toFixed(2)} on average; ${rows.filter((r) => r.candidates === 0).length} decks have none ` +
-      `and build the v3 arms under the commander's mix. ${noMix} decks' commanders had no plan mix (uniform θ); ${fallbacks} mixtures had colours the fit never saw.`,
-    '',
-    `Diagnostic only (never an input): among ${several.length} decks with two or more candidates, the strongest-deck rule picks the candidate the deck's ` +
-      `own whole-deck fold-in weighs most in ${LEVER_ARMS.filter((a) => a.scorer === 'v3c')
-        .map((a) => `${interval(agree(a.id))} of decks (${a.label})`)
-        .join(' and ')}; ` +
-      `picking at random would agree about ${pct(mean(several.map((r) => 1 / r.candidates)))} of the time.`,
-  ];
+  return { lines, pairingOnly };
 }

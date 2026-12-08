@@ -3,10 +3,11 @@ import { availability } from '../collection/availability';
 import type { CardId, CardSummary, IsoDateTime, OracleId, RecContext, StatTargets, TagId } from '../contract';
 import { buildTally, gradeDeck, STAT_TOLERANCE_SHARE, toTallyCard } from '../journey/deck-tally';
 import { planFixes, type FixCard } from '../journey/fix';
-import { affinityTracker, deckAffinity, pmiIndex } from './affinity';
+import { affinityTracker, deckAffinity, gatePairs, pmiIndex } from './affinity';
 import { buildDeck, landTargets, manaSymbols, splitBasics, type BasicColour, type BuildInput } from './build';
 import { LEARNED_ADD_FEATURES_V2, LEARNED_ADD_FEATURES_V3, type LearnedRanker } from './learned-adds';
-import type { CardPlayRates, PlanContext, RankCard, RankCorpus } from './rank';
+import { rankAdds, type CardPlayRates, type PlanContext, type RankCard, type RankCorpus } from './rank';
+import { scoringConfigSchema, type ScoringConfig } from './config';
 import { TEST_CORPUS_SETTINGS, TEST_SCORING } from './test-config';
 
 const WU = 3;
@@ -805,5 +806,191 @@ describe('buildDeck with a budget (T091)', () => {
     const buying = context({ ownership: { kind: 'account' }, ownershipMode: 'only', buyFor: [RAMP] });
     const opened = (ctx: RecContext) => buildDeck(input({ context: ctx, availability: available, poolIds: ownedPool, fillIds: openPool }));
     expect(opened({ ...buying, budget: undefined })).toStrictEqual(opened(buying));
+  });
+});
+
+describe("Build's scorer per mode and the pair gate (T127)", () => {
+  // The live shape: a commander's own rates count in full from minDecks, and the EDHREC prior is on.
+  const liveCorpus: RankCorpus = { ...corpus, settings: { ...TEST_CORPUS_SETTINGS, fullDecks: TEST_CORPUS_SETTINGS.minDecks } };
+  const LIVE: ScoringConfig = { ...TEST_SCORING, skeleton: { ...TEST_SCORING.skeleton, edhrecPrior: true } };
+  const month = '2026-12';
+  const withBuild = (scoring: ScoringConfig, build: Partial<ScoringConfig['build']>): ScoringConfig => ({
+    ...scoring,
+    build: { ...scoring.build, ...build },
+  });
+
+  /** A v2 row that prefers the least played cards, so its build differs from the blend's. */
+  const contrary = (): LearnedRanker => {
+    const features = [...LEARNED_ADD_FEATURES_V2];
+    const weights = features.map((f) => (f === 'commander rate (logit)' ? -1 : 0));
+    return {
+      version: 2,
+      features,
+      weights,
+      mean: weights.map(() => 0),
+      scale: weights.map(() => 1),
+      calibration: { slope: 1, intercept: 0 },
+      params: { tiltPriorDecks: 100, commanderBandPriorDecks: 20, newCardMonths: 6 },
+      fittedOn: 'test',
+    };
+  };
+
+  // A rarely played spell that pairs strongly with the ten most played ones, and pair weights for every spell.
+  const RARE = 90;
+  const rare = card(RARE, 'Rare Partner', 'Creature — Human');
+  const GATE_MIN = 0.005;
+  const RARE_RATE = 0.001;
+  const STRONG_LIFT = 50;
+  /** Deck cards weighted this heavily lean on the commander's own pairs alone. */
+  const OWN_KEY_DECKS = 1_000_000;
+  const pairRows = Array.from({ length: 10 }, (_, i) => [RARE, i + 1, STRONG_LIFT] as const);
+  const pairCards = new Map([...cards, [RARE, rare]]);
+  const pairRates = new Map([...playRates, [RARE, rates(RARE_RATE)]]);
+  const pairWeights = (keyDecks: number) => new Map([...spells, rare].map((c) => [c.summary.id as number, { rate: 0.3, keyDecks }]));
+  /** Scores led by pairs, so a strong pair puts the rare spell in. */
+  const PAIR_LED: ScoringConfig = {
+    ...LIVE,
+    weights: { ...LIVE.weights, add: { ...LIVE.weights.add, corpus: 0.2, role: 0, deck: 0.8 } },
+  };
+  const paired = (over: Partial<BuildInput> = {}, own = false): BuildInput =>
+    input({
+      cards: pairCards,
+      rates: pairRates,
+      corpus: liveCorpus,
+      poolIds: [...spells, rare, ...lands].map((c) => c.summary.id as number),
+      affinity: {
+        lifts: own ? { own: pmiIndex(pairRows), global: pmiIndex([]) } : { own: pmiIndex([]), global: pmiIndex(pairRows) },
+        weights: pairWeights(own ? OWN_KEY_DECKS : 0),
+      },
+      scoring: PAIR_LED,
+      ...over,
+    });
+  const gated = withBuild(PAIR_LED, { pairGatePlayedMin: GATE_MIN });
+
+  it('parses a scoring row with or without the new keys, and refuses an unknown scorer', () => {
+    expect(scoringConfigSchema.parse(TEST_SCORING).build).not.toHaveProperty('scorer');
+    const set = withBuild(TEST_SCORING, { scorer: { collection: 'blend', allCards: 'learned' }, pairGatePlayedMin: GATE_MIN });
+    expect(scoringConfigSchema.parse(set).build).toMatchObject({ scorer: { collection: 'blend', allCards: 'learned' } });
+    expect(() =>
+      scoringConfigSchema.parse(withBuild(TEST_SCORING, { scorer: { collection: 'v3', allCards: 'learned' } as never })),
+    ).toThrow();
+  });
+
+  it('builds exactly as before with the keys absent, a learned scorer named or a gate every card passes', () => {
+    const scoring = { ...LIVE, learned: contrary() };
+    const absent = buildDeck(paired({ scoring, month }));
+    expect(buildDeck(paired({ scoring: withBuild(scoring, { scorer: { collection: 'learned', allCards: 'learned' } }), month }))).toEqual(
+      absent,
+    );
+    expect(buildDeck(paired({ scoring: withBuild(scoring, { pairGatePlayedMin: 0 }), month }))).toEqual(absent);
+  });
+
+  describe('per mode', () => {
+    const owned = new Map([...spells, ...lands.slice(0, 10)].map((c) => [c.summary.id as number, 1]));
+    const fromCollection = {
+      context: context({ ownership: { kind: 'account' }, ownershipMode: 'only' }),
+      availability: availability({ owned, builtDecks: [] }, new Map()),
+      poolIds: [...owned.keys()],
+    };
+    const learned = { ...LIVE, learned: contrary() };
+    const build = (scoring: ScoringConfig, collection: boolean) =>
+      deckIds(buildDeck(input({ scoring, corpus: liveCorpus, month, ...(collection ? fromCollection : {}) })));
+    const blendOnly = { ...LIVE, learned: null };
+
+    it('the learned row and the blend build differently here, so the switch shows', () => {
+      expect(build(learned, false)).not.toEqual(build(blendOnly, false));
+      expect(build(learned, true)).not.toEqual(build(blendOnly, true));
+    });
+
+    it('a collection build takes the blend while an all-card build keeps the learned row, and the reverse', () => {
+      const collectionBlend = withBuild(learned, { scorer: { collection: 'blend', allCards: 'learned' } });
+      expect(build(collectionBlend, true)).toEqual(build(blendOnly, true));
+      expect(build(collectionBlend, false)).toEqual(build(learned, false));
+      const allCardsBlend = withBuild(learned, { scorer: { collection: 'learned', allCards: 'blend' } });
+      expect(build(allCardsBlend, true)).toEqual(build(learned, true));
+      expect(build(allCardsBlend, false)).toEqual(build(blendOnly, false));
+    });
+
+    it('rankAdds reads neither setting', () => {
+      const adds = (scoring: ScoringConfig) =>
+        rankAdds({
+          context: context(),
+          poolIds: [...spells, rare].map((c) => c.summary.id as number),
+          cards: pairCards,
+          rates: pairRates,
+          roles,
+          corpus: liveCorpus,
+          roleTargets: [{ roleId: RAMP, label: 'Ramp', target: 10 }],
+          roleTags: new Map([[RAMP, roleTag]]),
+          ownedBoost: 0,
+          scoring,
+          availability: null,
+          affinity: { lifts: { own: pmiIndex([]), global: pmiIndex(pairRows) }, weights: pairWeights(0), neighbours: [] },
+          month,
+          limitPerCategory: 20,
+        });
+      const scoring = { ...PAIR_LED, learned: contrary() };
+      const both = withBuild(scoring, { scorer: { collection: 'blend', allCards: 'blend' }, pairGatePlayedMin: GATE_MIN });
+      expect(adds(both)).toEqual(adds(scoring));
+    });
+  });
+
+  describe('the pair gate', () => {
+    it('drops an all-deck pair with a card under the threshold', () => {
+      expect(deckIds(buildDeck(paired()))).toContain(RARE);
+      expect(deckIds(buildDeck(paired({ scoring: gated })))).not.toContain(RARE);
+    });
+
+    it("keeps the commander's own pairs", () => {
+      expect(deckIds(buildDeck(paired({ scoring: gated }, true)))).toContain(RARE);
+      expect(buildDeck(paired({ scoring: gated }, true))).toEqual(buildDeck(paired({}, true)));
+    });
+
+    it('does nothing for a commander under minDecks', () => {
+      const thin = { ...liveCorpus, effectiveDeckCount: liveCorpus.settings.minDecks - 1 };
+      const open = buildDeck(paired({ corpus: thin }));
+      expect(deckIds(open)).toContain(RARE);
+      expect(buildDeck(paired({ corpus: thin, scoring: gated }))).toEqual(open);
+    });
+
+    it("picks what the evaluation's own gate picked: pairs pre-gated among the pool's played cards", () => {
+      // T122's gate, before Build had one: the all-deck pairs among the pool whose two cards both pass.
+      const pool = paired().poolIds;
+      const kept = new Set(pool.filter((id) => (pairRates.get(id)?.commanderRate?.inclusion ?? 0) >= GATE_MIN));
+      const all = pmiIndex(pairRows);
+      const before = new Map(
+        [...kept].flatMap((a) => {
+          const partners = new Map([...(all.get(a) ?? [])].filter(([b]) => kept.has(b)));
+          return partners.size > 0 ? [[a, partners] as const] : [];
+        }),
+      );
+      const evalGated = paired({ affinity: { lifts: { own: pmiIndex([]), global: before }, weights: pairWeights(0) } });
+      expect(buildDeck(paired({ scoring: gated }))).toEqual(buildDeck(evalGated));
+    });
+
+    it('gates pairs as the evaluation did: both cards at the threshold or more', () => {
+      const rate = new Map([
+        [1, 0.3],
+        [2, 0.05],
+        [3, GATE_MIN],
+        [4, RARE_RATE],
+        [5, RARE_RATE],
+      ]);
+      const global = pmiIndex([
+        [1, 2, 1.5],
+        [1, 4, 2],
+        [2, 5, 3],
+        [3, 4, 1.2],
+        [1, 3, 2.5],
+      ]);
+      const out = gatePairs(global, (id) => (rate.get(id) ?? 0) >= GATE_MIN);
+      expect(out.get(1)?.get(2)).toBe(global.get(1)?.get(2));
+      expect(out.get(3)?.get(1)).toBe(global.get(3)?.get(1));
+      expect(out.get(1)?.has(4)).toBe(false);
+      expect(out.has(4)).toBe(false);
+      expect(out.has(5)).toBe(false);
+      const open = gatePairs(global, () => true);
+      for (const a of [1, 2, 3, 4, 5]) for (const b of [1, 2, 3, 4, 5]) expect(open.get(a)?.get(b)).toBe(global.get(a)?.get(b));
+    });
   });
 });
