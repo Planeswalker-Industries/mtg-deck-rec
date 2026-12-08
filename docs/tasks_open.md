@@ -15,6 +15,8 @@ A ticket is a `### Tnnn: Title` heading, one line `Area · note`, then what is l
 
 Recommendations · Sprint `new-cards-ease` (2026-12-08); found in T119's release slices: v2 fits about −0.28 on "new card" (printed in the last 6 months), so a card's first months count against it whatever its play rate says
 
+- [ ] **Only cards the deck could have run:** the fit and the graded candidates skip cards printed after the deck's last edit (`deck.month`); today those count as passed over, which teaches the new-card penalty and lets the refit move it into "card age". Evaluation and fitting only: the app keeps offering every legal card for any deck, however old, so an old deck can still swap in newer cards. Then refit with "new card" and "card age" free and measure new-card recall again. Owner, 2026-12-08: the recall drop from loosening new cards is expected; old decks never had the chance
+
 ### T125: EASE item-item model in the ranker
 
 Recommendations · Sprint `new-cards-ease` (2026-12-08): measure only, ending in go/no-go and a serving design for the owner; shipping is the next sprint. Full EASE is about 1.3 billion weights locally (2.6 GB packed, double on hosted), so the verdict weighs pruned EASE and ELSA against it
