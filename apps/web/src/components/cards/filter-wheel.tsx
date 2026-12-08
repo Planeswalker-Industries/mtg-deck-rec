@@ -1,8 +1,12 @@
 "use client";
 
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import Image from "next/image";
 import { AnimatePresence, motion, useReducedMotion, type PanInfo } from "motion/react";
+import type { ManaColor } from "@mtg/core/collection";
 import { cn } from "cn";
+import { MANA_SYMBOL_URL } from "@/components/deck/color-identity";
 
 /** The wheel's diameter on a 390 px phone: each wedge's icon gets a full 44 px target with room around it. */
 const WHEEL_PX = 300;
@@ -35,6 +39,27 @@ const TOP_DEG = -90;
 const POP_SCALE = [1, 1.3, 1];
 const POP_S = 0.28;
 
+/** From this width up (Tailwind's `sm`) a wheel opens as a popover under its button rather than mid-screen. */
+const POPOVER_MIN_WIDTH_PX = 640;
+
+/**
+ * The colour wheel's wedges, clockwise from the top: WUBRG round the wheel as on the colour pie, with Colorless at the
+ * bottom between Black and Red. Each colour is the pie's own pastel, mixed a little into the paper so it melds.
+ */
+export const WHEEL_COLORS: readonly { key: ManaColor | "C"; fill: string }[] = [
+  { key: "W", fill: "color-mix(in oklch, #fbf6d2 85%, var(--paper))" },
+  { key: "U", fill: "color-mix(in oklch, #a9d6f2 85%, var(--paper))" },
+  { key: "B", fill: "color-mix(in oklch, #c9c0bb 85%, var(--paper))" },
+  { key: "C", fill: "color-mix(in oklch, #ddd4c8 85%, var(--paper))" },
+  { key: "R", fill: "color-mix(in oklch, #eeab92 85%, var(--paper))" },
+  { key: "G", fill: "color-mix(in oklch, #a3cfab 85%, var(--paper))" },
+];
+/** Every mana value wedge: a brass wash on the paper. */
+export const MANA_WEDGE_FILL = "color-mix(in oklch, var(--brass-light) 55%, var(--paper))";
+/** A pip in a wheel's wedge, and the smaller pips in the button that opens it. */
+export const WHEEL_PIP_PX = 32;
+export const BUTTON_PIP_PX = 20;
+
 export interface WheelSegment {
   key: string;
   label: string;
@@ -60,10 +85,11 @@ function wedgePath(r0: number, r1: number, a0: number, a1: number) {
   return `M ${p0.x} ${p0.y} A ${r1} ${r1} 0 ${large} 1 ${p1.x} ${p1.y} L ${p2.x} ${p2.y} A ${r0} ${r0} 0 ${large} 0 ${p3.x} ${p3.y} Z`;
 }
 
-/** Where a wheel's button sits on the screen: its middle, and its bottom edge for a popover to hang from. */
+/** Where a wheel's button sits on the screen: its middle, and its edges for a popover to hang under or sit over. */
 export interface WheelAnchor {
   x: number;
   y: number;
+  top: number;
   bottom: number;
 }
 
@@ -71,7 +97,8 @@ export interface WheelAnchor {
  * A radial filter menu: each wedge toggles one filter (full colour on, faded off, a pop as it turns on), and `hub`
  * sits in the middle (a toggle or a label). On phones the page dims and the wheel grows out of its button to the middle
  * of the screen; a tap on the dim, Escape or a swipe up or down shrinks it back. As a `popover` (from sm up) it hangs
- * under its button instead, with no dim; a click outside, Escape or scrolling the page closes it. The first wedge takes
+ * under its button instead (over it when there's no room below), with no dim. `centredOnButton` opens it around its
+ * button's middle instead, at every width; a click outside, Escape or scrolling the page closes it. The first wedge takes
  * the focus as it opens.
  */
 export function FilterWheel({
@@ -80,6 +107,7 @@ export function FilterWheel({
   onClose,
   anchor,
   popover,
+  centredOnButton = false,
   segments,
   hub,
 }: {
@@ -89,12 +117,15 @@ export function FilterWheel({
   /** The button it opens from, for where it grows out of and shrinks back into. */
   anchor: WheelAnchor | null;
   popover: boolean;
+  /** A true radial menu: the wheel opens around its button's middle (kept on the screen), at every width. */
+  centredOnButton?: boolean;
   segments: readonly WheelSegment[];
   hub?: ReactNode;
 }) {
   const reduce = useReducedMotion();
   const dragged = useRef(false);
   const wheel = useRef<HTMLDivElement>(null);
+  const client = useSyncExternalStore(noSubscribe, isClient, isServer);
 
   // The page passes a new onClose each render; the listeners read the latest one, so they're set up once per opening
   // (and the focus moves to the first wedge once, not on every toggle).
@@ -110,34 +141,43 @@ export function FilterWheel({
     };
     const onScroll = () => close.current();
     window.addEventListener("keydown", onKey);
-    // A popover hangs from a button in the pinned bar; once the page moves, it would hang from nothing.
-    if (popover) window.addEventListener("scroll", onScroll, { passive: true });
+    // A popover hangs from its button; once the page (or a panel it sits in, such as the deck tool's sidebar) scrolls,
+    // it would hang from nothing. Captured, so a scroll inside any panel reaches it.
+    if (popover) document.addEventListener("scroll", onScroll, { passive: true, capture: true });
     return () => {
       window.removeEventListener("keydown", onKey);
-      window.removeEventListener("scroll", onScroll);
+      document.removeEventListener("scroll", onScroll, { capture: true });
     };
   }, [open, popover]);
 
-  const px = popover ? POPOVER_WHEEL_PX : WHEEL_PX;
-  const size = popover ? `${px}px` : `min(${px}px, calc(100vw - ${2 * WHEEL_SIDE_GAP_PX}px))`;
+  const viewport = typeof window !== "undefined" ? { width: window.innerWidth, height: window.innerHeight } : null;
+  const px = Math.min(popover ? POPOVER_WHEEL_PX : WHEEL_PX, viewport ? viewport.width - 2 * WHEEL_SIDE_GAP_PX : Infinity);
   const r = WHEEL_PX / 2;
   const rWedge = r - RIM_PX;
   const rHub = r * HUB_SHARE;
   const step = 360 / segments.length;
-  const viewport = typeof window !== "undefined" ? { width: window.innerWidth, height: window.innerHeight } : null;
-  // A popover's place: centred under its button, kept on the screen.
-  const popoverAt =
-    popover && anchor && viewport
-      ? {
-          left: Math.min(Math.max(anchor.x - px / 2, WHEEL_SIDE_GAP_PX), viewport.width - px - WHEEL_SIDE_GAP_PX),
-          top: anchor.bottom + POPOVER_GAP_PX,
-        }
+  const keepOn = (at: number, room: number) => Math.min(Math.max(at, WHEEL_SIDE_GAP_PX), room - px - WHEEL_SIDE_GAP_PX);
+  // Where it sits when it doesn't sit mid-screen: around its button's middle, or (a popover) centred under the button,
+  // over it when there's no room below, else as far down as fits. Always kept on the screen.
+  const placed =
+    anchor && viewport && (centredOnButton || popover)
+      ? centredOnButton
+        ? { left: keepOn(anchor.x - px / 2, viewport.width), top: keepOn(anchor.y - px / 2, viewport.height) }
+        : {
+            left: keepOn(anchor.x - px / 2, viewport.width),
+            top:
+              anchor.bottom + POPOVER_GAP_PX + px <= viewport.height - WHEEL_SIDE_GAP_PX
+                ? anchor.bottom + POPOVER_GAP_PX
+                : anchor.top - POPOVER_GAP_PX - px >= WHEEL_SIDE_GAP_PX
+                  ? anchor.top - POPOVER_GAP_PX - px
+                  : keepOn(viewport.height, viewport.height),
+          }
       : null;
   // Grows out of the button and shrinks back into it: from the button's middle to where the wheel sits.
   const from =
     anchor && viewport
-      ? popoverAt
-        ? { x: anchor.x - (popoverAt.left + px / 2), y: anchor.y - (popoverAt.top + px / 2), scale: CLOSED_SCALE, opacity: 0 }
+      ? placed
+        ? { x: anchor.x - (placed.left + px / 2), y: anchor.y - (placed.top + px / 2), scale: CLOSED_SCALE, opacity: 0 }
         : { x: anchor.x - viewport.width / 2, y: anchor.y - viewport.height / 2, scale: CLOSED_SCALE, opacity: 0 }
       : { scale: CLOSED_SCALE, opacity: 0 };
 
@@ -150,13 +190,15 @@ export function FilterWheel({
     if (!dragged.current) segment.onToggle();
   };
 
-  return (
+  // Into the body: a wheel opened from inside a transformed panel (the phone overlay) would otherwise be fixed to it.
+  if (!client) return null;
+  return createPortal(
     <AnimatePresence>
       {open && (
-        <div className={cn("fixed inset-0 z-50", !popoverAt && "flex items-center justify-center")}>
+        <div className={cn("fixed inset-0 z-50", !placed && "flex items-center justify-center")}>
           <motion.div
             aria-hidden
-            className={cn("absolute inset-0", !popoverAt && "bg-(--wood-bar)/55")}
+            className={cn("absolute inset-0", !popover && "bg-(--wood-bar)/55")}
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
@@ -166,13 +208,13 @@ export function FilterWheel({
             ref={wheel}
             role="dialog"
             aria-label={label}
-            className={cn("rounded-full shadow-lift", popoverAt ? "absolute" : "relative")}
-            style={{ width: size, height: size, touchAction: popoverAt ? undefined : "none", ...popoverAt }}
+            className={cn("rounded-full shadow-lift", placed ? "absolute" : "relative")}
+            style={{ width: px, height: px, touchAction: popover ? undefined : "none", ...placed }}
             initial={reduce ? { opacity: 0 } : from}
             animate={{ x: 0, y: 0, scale: 1, opacity: 1 }}
             exit={reduce ? { opacity: 0 } : from}
             transition={WHEEL_SPRING}
-            drag={popoverAt ? false : "y"}
+            drag={popover ? false : "y"}
             dragSnapToOrigin
             dragElastic={0.6}
             onPointerDown={() => {
@@ -242,7 +284,58 @@ export function FilterWheel({
           </motion.div>
         </div>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body,
+  );
+}
+
+const noSubscribe = () => () => undefined;
+const isClient = () => true;
+const isServer = () => false;
+
+/**
+ * Which of a page's wheels is open, and where it opens from. `openWheel` is the buttons' `onOpen`: it puts a phone's
+ * keyboard away first (the wheel wants the middle of the screen), and closing hands the focus back to the button.
+ */
+export function useWheelState<K extends string>() {
+  const [wheel, setWheel] = useState<K | null>(null);
+  const [anchor, setAnchor] = useState<WheelAnchor | null>(null);
+  const [popover, setPopover] = useState(false);
+  const opener = useRef<HTMLElement | null>(null);
+  return {
+    wheel,
+    anchor,
+    popover,
+    openWheel(which: K, at: WheelAnchor, from: HTMLElement) {
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      opener.current = from;
+      setPopover(window.matchMedia(`(min-width: ${POPOVER_MIN_WIDTH_PX}px)`).matches);
+      setAnchor(at);
+      setWheel(which);
+    },
+    closeWheel() {
+      setWheel(null);
+      opener.current?.focus({ preventScroll: true });
+    },
+  };
+}
+
+/** The round rim the pip toggles wear (`PILL_OFF`'s border), around a picked pip in a wheel's button. */
+export function PipRim({ children }: { children: ReactNode }) {
+  return <span className="flex shrink-0 rounded-full border border-primary/45 p-0.5">{children}</span>;
+}
+
+/** A Scryfall pip at `px`, for the wheels and their buttons; `plus` marks the top mana value ("7+"). */
+export function WheelPip({ symbol, px, plus = false }: { symbol: string; px: number; plus?: boolean }) {
+  return (
+    <span className="relative flex shrink-0">
+      <Image src={MANA_SYMBOL_URL(symbol)} alt="" width={px} height={px} unoptimized style={{ width: px, height: px }} />
+      {plus && (
+        <span aria-hidden className="absolute -top-1.5 -right-2 font-mono text-sm leading-none text-foreground">
+          +
+        </span>
+      )}
+    </span>
   );
 }
 
@@ -258,7 +351,7 @@ export function usePop(on: boolean) {
   } as const;
 }
 
-/** The half-width button in the phone overlay that opens a wheel, showing what it filters on now. */
+/** The button that opens a wheel, showing what it filters on now (its picks as pips), or its name when nothing is picked. */
 export function WheelButton({
   label,
   empty,
@@ -280,7 +373,7 @@ export function WheelButton({
       aria-label={label}
       onClick={(e) => {
         const box = e.currentTarget.getBoundingClientRect();
-        onOpen({ x: box.left + box.width / 2, y: box.top + box.height / 2, bottom: box.bottom }, e.currentTarget);
+        onOpen({ x: box.left + box.width / 2, y: box.top + box.height / 2, top: box.top, bottom: box.bottom }, e.currentTarget);
       }}
       className={cn(
         "flex h-11 min-w-0 items-center justify-center gap-1 overflow-hidden rounded-md border border-primary px-2 text-primary transition-colors hover:bg-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",

@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import Image from "next/image";
 import { ListFilter, Search, X } from "lucide-react";
 import { motion, useDragControls, useReducedMotion, type PanInfo } from "motion/react";
 import { CURVE_TOP_MANA_VALUE, type CardSort } from "@mtg/core/journey";
@@ -17,9 +16,22 @@ import {
 import type { ColorIdentity } from "@mtg/core/contract";
 import { MAX_SEARCH_QUERY_CHARS } from "@mtg/core/schemas";
 import { cn } from "cn";
-import { FilterWheel, hubOpacity, usePop, WheelButton, type WheelAnchor, type WheelSegment } from "@/components/cards/filter-wheel";
+import {
+  BUTTON_PIP_PX,
+  FilterWheel,
+  hubOpacity,
+  MANA_WEDGE_FILL,
+  PipRim,
+  usePop,
+  useWheelState,
+  WHEEL_COLORS,
+  WHEEL_PIP_PX,
+  WheelButton,
+  WheelPip,
+  type WheelSegment,
+} from "@/components/cards/filter-wheel";
 import { MulticolorSymbol } from "@/components/cards/mana-pip-toggle";
-import { COLOR_NAMES, MANA_SYMBOL_URL } from "@/components/deck/color-identity";
+import { COLOR_NAMES } from "@/components/deck/color-identity";
 import { DeckViewToggle, SortMenu, type DeckView } from "@/components/decks/deck-view";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -29,28 +41,8 @@ import { useCloseOnBack } from "@/lib/close-on-back";
 const MANA_VALUES = Array.from({ length: CURVE_TOP_MANA_VALUE + 1 }, (_, mv) => mv);
 /** The floating filter button and its overlay sit over the page but under dialogs and the card zoom. */
 const FLOATING_LAYER = "z-40";
-/** From this width up (Tailwind's `sm`) the filters are the sticky bar and a wheel opens as a popover under its button. */
-const BAR_MIN_WIDTH_PX = 640;
-
 const count = (n: number) => n.toLocaleString("en-US");
 
-/**
- * The colour wheel's wedges, clockwise from the top: WUBRG round the wheel as on the colour pie, with Colorless at the
- * bottom between Black and Red. Each colour is the pie's own pastel, mixed a little into the paper so it melds.
- */
-const WHEEL_COLORS: readonly { key: ManaColor | "C"; fill: string }[] = [
-  { key: "W", fill: "color-mix(in oklch, #fbf6d2 85%, var(--paper))" },
-  { key: "U", fill: "color-mix(in oklch, #a9d6f2 85%, var(--paper))" },
-  { key: "B", fill: "color-mix(in oklch, #c9c0bb 85%, var(--paper))" },
-  { key: "C", fill: "color-mix(in oklch, #ddd4c8 85%, var(--paper))" },
-  { key: "R", fill: "color-mix(in oklch, #eeab92 85%, var(--paper))" },
-  { key: "G", fill: "color-mix(in oklch, #a3cfab 85%, var(--paper))" },
-];
-/** Every mana value wedge: a brass wash on the paper. */
-const MANA_WEDGE_FILL = "color-mix(in oklch, var(--brass-light) 55%, var(--paper))";
-/** A pip in a wheel's wedge, and the smaller pips in the button that opens it. */
-const WHEEL_PIP_PX = 32;
-const BUTTON_PIP_PX = 20;
 /** The multicolour pip in the colour wheel's hub, a size up from the wedges' pips. */
 const WHEEL_HUB_PIP_PX = 40;
 /** The overlay folds back a little while a wheel is open over it, so the wheel has the middle of the screen. */
@@ -67,6 +59,18 @@ export interface CardFilterPips {
 }
 
 const ALL_PIPS: CardFilterPips = { colors: MANA_COLORS, colorless: true, multicolor: true };
+
+/** A card needs at least this many colours for the Multicolor pip to find it. */
+const MULTICOLOR_MIN_COLORS = 2;
+
+/** Only the colour pips a deck's cards use: its colours, Colorless if it has colourless cards, Multicolor if any. */
+export function deckPips(cards: readonly { colorIdentity: ColorIdentity }[]): CardFilterPips {
+  return {
+    colors: MANA_COLORS.filter((color) => cards.some((card) => card.colorIdentity.includes(color))),
+    colorless: cards.some((card) => card.colorIdentity === ""),
+    multicolor: cards.some((card) => card.colorIdentity.length >= MULTICOLOR_MIN_COLORS),
+  };
+}
 
 /** What the shared filters pick: the search box, the colour pips and the mana value pips. */
 export interface CardFilterValue {
@@ -129,8 +133,8 @@ function useKeyboardInset(active: boolean) {
  * (it takes the focus), and each button opens its wheel in the middle of the dimmed screen. A swipe down on its top
  * bar, Enter in the search box or Back closes it; the list keeps scrolling behind it.
  *
- * `count` puts "Showing X of Y cards." with Clear filters in a strip on the page under the filters, with `countExtra`
- * (the collection's Collapse all) beside it from sm up. Without `onViewChange` the Images/List toggle is hidden (the
+ * `count` puts "Showing X of Y cards." with Clear filters in a strip on the page under the filters while anything is
+ * filtered, with `countExtra` (the collection's Collapse all) beside it from sm up. Without `onViewChange` the Images/List toggle is hidden (the
  * collection while editing); without `searchLabel` the search box is (Assemble, which also narrows `pips`).
  */
 export function CardFilters({
@@ -180,28 +184,133 @@ export function CardFilters({
   /** The `data-tour` id of the Colors and Cost buttons together, for the tours (Assemble). */
   pipsTourTarget?: string;
 }) {
+  const [overlay, setOverlay] = useState(false);
+  const [wheelOpen, setWheelOpen] = useState(false);
+
+  const searchBox = (onEnter?: () => void, autoFocus = false) =>
+    searchLabel !== undefined && (
+      <div className="relative">
+        <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+        <Input
+          type="search"
+          value={value.query}
+          onChange={(e) => onChange({ ...value, query: e.target.value })}
+          onKeyDown={(e) => {
+            if (e.key !== "Enter" || !onEnter) return;
+            e.preventDefault();
+            e.currentTarget.blur();
+            onEnter();
+          }}
+          // The overlay opens for typing: the keyboard comes up with it.
+          autoFocus={autoFocus}
+          enterKeyHint={onEnter ? "done" : undefined}
+          maxLength={MAX_SEARCH_QUERY_CHARS}
+          placeholder={placeholder}
+          aria-label={searchLabel}
+          className="pl-9 text-base sm:h-11 sm:text-sm"
+        />
+      </div>
+    );
+
+  const viewControls = (
+    <div className="flex items-center gap-1">
+      {onViewChange && <DeckViewToggle view={view} onChange={onViewChange} className="self-center" />}
+      <SortMenu sort={sort} onChange={onSortChange} />
+    </div>
+  );
+
+  return (
+    <>
+      {/* From sm up: the bar, pinned to the top while the list scrolls under it. */}
+      <div role="search" aria-label={label} className="sheet sticky top-0 z-20 flex flex-col gap-3 p-4 max-sm:hidden">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <p className="font-semibold">Filters</p>
+          {leading}
+          <div className="ml-auto">{viewControls}</div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 lg:flex-nowrap">
+          {searchLabel !== undefined && <div className="w-full lg:min-w-0 lg:flex-1">{searchBox()}</div>}
+          <FilterWheels value={value} onChange={onChange} pips={pips} tourTarget={pipsTourTarget} className="w-88 shrink-0" />
+          {slot}
+        </div>
+      </div>
+
+      {/*
+        While anything is filtered, the count and Clear filters, on the page under the filters (on phones they live in
+        the overlay). From sm up `countExtra` (Collapse all) keeps the strip there when nothing is filtered too.
+      */}
+      {shownCount && (filtering || countExtra) && (
+        <div className={cn("sheet flex min-h-11 flex-wrap items-center gap-x-4 px-4 max-sm:-mx-4", !filtering && "max-sm:hidden")}>
+          {filtering && (
+            <p className="flex flex-wrap items-center gap-x-3 text-sm text-muted-foreground tabular-nums" aria-live="polite">
+              Showing {count(shownCount.shown)} of {count(shownCount.total)} cards.
+              <Button type="button" variant="link" size="sm" className="h-auto p-0 max-sm:min-h-11" onClick={onClear}>
+                Clear filters
+              </Button>
+            </p>
+          )}
+          {countExtra && <div className="max-sm:hidden">{countExtra}</div>}
+        </div>
+      )}
+
+      <PhoneFilters
+        label={label}
+        icon={searchLabel !== undefined ? Search : ListFilter}
+        open={overlay}
+        onOpenChange={setOverlay}
+        filtering={filtering}
+        shrunk={wheelOpen}
+        headerControls={viewControls}
+      >
+        <div className="flex flex-col gap-3">
+          <FilterWheels value={value} onChange={onChange} pips={pips} tourTarget={pipsTourTarget} onOpenChange={setWheelOpen} />
+          {slot}
+          {leading && <div className="flex flex-wrap items-center gap-x-4 gap-y-1">{leading}</div>}
+          {searchBox(() => setOverlay(false), true)}
+        </div>
+      </PhoneFilters>
+    </>
+  );
+}
+
+/**
+ * The Colors and Cost buttons and the wheels they open, on the shared filter value: the collection's and Assemble's
+ * filters, the build view's list, the deckbuilder's search (`colors={false}`: the commander already fixes the colours).
+ * Each button shows its picks as rimmed pips, or its name. `onOpenChange` says when a wheel opens or closes.
+ */
+export function FilterWheels({
+  value,
+  onChange,
+  pips = ALL_PIPS,
+  colors: showColors = true,
+  tourTarget,
+  onOpenChange,
+  centred = false,
+  className,
+}: {
+  value: CardFilterValue;
+  onChange: (value: CardFilterValue) => void;
+  pips?: CardFilterPips;
+  colors?: boolean;
+  /** The wheels open around their buttons, as a true radial menu (the deckbuilder's search). */
+  centred?: boolean;
+  tourTarget?: string | undefined;
+  onOpenChange?: (open: boolean) => void;
+  className?: string;
+}) {
   const { colors } = value;
   const setColors = (next: ColorFilter) => onChange({ ...value, colors: next });
-  const [overlay, setOverlay] = useState(false);
-  const [wheel, setWheel] = useState<"colors" | "mana" | null>(null);
-  const [anchor, setAnchor] = useState<WheelAnchor | null>(null);
-  const [popover, setPopover] = useState(false);
-  const opener = useRef<HTMLElement | null>(null);
+  const { wheel, anchor, popover, openWheel, closeWheel } = useWheelState<"colors" | "mana">();
   const hasColorFilter = colors.colors.size > 0 || colors.colorless || colors.multicolor;
   const multicolorPop = usePop(colors.multicolor);
 
-  function openWheel(which: "colors" | "mana", at: WheelAnchor, from: HTMLElement) {
-    // On a phone the keyboard goes down first, so the overlay settles at the bottom and the wheel has the middle.
-    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-    opener.current = from;
-    setPopover(window.matchMedia(`(min-width: ${BAR_MIN_WIDTH_PX}px)`).matches);
-    setAnchor(at);
-    setWheel(which);
-  }
-  function closeWheel() {
-    setWheel(null);
-    // Back to the button that opened it, rather than dropping the focus on the page.
-    opener.current?.focus({ preventScroll: true });
+  const onOpen = (which: "colors" | "mana") => (at: Parameters<typeof openWheel>[1], from: HTMLElement) => {
+    openWheel(which, at, from);
+    onOpenChange?.(true);
+  };
+  function onClose() {
+    closeWheel();
+    onOpenChange?.(false);
   }
 
   function toggleColor(color: ManaColor) {
@@ -250,120 +359,38 @@ export function CardFilters({
     };
   });
 
-  // The two buttons that open the wheels, each showing its picks in their round rims (the colours in the wheel's
-  // order, then the multicolour pip), or its name when nothing is picked.
-  const wheelButtons = (className?: string) => (
-    <div data-tour={pipsTourTarget} className={cn("grid grid-cols-2 gap-2", className)}>
-      <WheelButton label="Colors" empty={!hasColorFilter} onOpen={(at, from) => openWheel("colors", at, from)}>
-        {colorSegments
-          .filter((segment) => segment.on)
-          .map((segment) => (
-            <PipRim key={segment.key}>
-              <WheelPip symbol={segment.key} px={BUTTON_PIP_PX} />
+  return (
+    <div data-tour={tourTarget} className={cn("grid gap-2", showColors ? "grid-cols-2" : "grid-cols-1", className)}>
+      {showColors && (
+        <WheelButton label="Colors" empty={!hasColorFilter} onOpen={onOpen("colors")}>
+          {colorSegments
+            .filter((segment) => segment.on)
+            .map((segment) => (
+              <PipRim key={segment.key}>
+                <WheelPip symbol={segment.key} px={BUTTON_PIP_PX} />
+              </PipRim>
+            ))}
+          {colors.multicolor && (
+            <PipRim>
+              <MulticolorSymbol px={BUTTON_PIP_PX} />
             </PipRim>
-          ))}
-        {colors.multicolor && (
-          <PipRim>
-            <MulticolorSymbol px={BUTTON_PIP_PX} />
-          </PipRim>
-        )}
-      </WheelButton>
-      <WheelButton label="Cost" empty={value.manaValues.size === 0} onOpen={(at, from) => openWheel("mana", at, from)}>
+          )}
+        </WheelButton>
+      )}
+      <WheelButton label="Cost" empty={value.manaValues.size === 0} onOpen={onOpen("mana")}>
         {MANA_VALUES.filter((mv) => value.manaValues.has(mv)).map((mv) => (
           <PipRim key={mv}>
             <WheelPip symbol={String(mv)} px={BUTTON_PIP_PX} plus={mv === CURVE_TOP_MANA_VALUE} />
           </PipRim>
         ))}
       </WheelButton>
-    </div>
-  );
-
-  const searchBox = (onEnter?: () => void, autoFocus = false) =>
-    searchLabel !== undefined && (
-      <div className="relative">
-        <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-        <Input
-          type="search"
-          value={value.query}
-          onChange={(e) => onChange({ ...value, query: e.target.value })}
-          onKeyDown={(e) => {
-            if (e.key !== "Enter" || !onEnter) return;
-            e.preventDefault();
-            e.currentTarget.blur();
-            onEnter();
-          }}
-          // The overlay opens for typing: the keyboard comes up with it.
-          autoFocus={autoFocus}
-          enterKeyHint={onEnter ? "done" : undefined}
-          maxLength={MAX_SEARCH_QUERY_CHARS}
-          placeholder={placeholder}
-          aria-label={searchLabel}
-          className="pl-9 text-base sm:h-11 sm:text-sm"
-        />
-      </div>
-    );
-
-  const viewControls = (
-    <div className="flex items-center gap-1">
-      {onViewChange && <DeckViewToggle view={view} onChange={onViewChange} className="self-center" />}
-      <SortMenu sort={sort} onChange={onSortChange} />
-    </div>
-  );
-
-  return (
-    <>
-      {/* From sm up: the bar, pinned to the top while the list scrolls under it. */}
-      <div role="search" aria-label={label} className="sheet sticky top-0 z-20 flex flex-col gap-3 p-4 max-sm:hidden">
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <p className="font-semibold">Filters</p>
-          {leading}
-          <div className="ml-auto">{viewControls}</div>
-        </div>
-        <div className="flex flex-wrap items-center gap-2 lg:flex-nowrap">
-          {searchLabel !== undefined && <div className="w-full lg:min-w-0 lg:flex-1">{searchBox()}</div>}
-          {wheelButtons("w-88 shrink-0")}
-          {slot}
-        </div>
-      </div>
-
-      {/* The count stays on the page, under the filters: on phones they live in the overlay. */}
-      {shownCount && (
-        <div className="sheet flex min-h-11 flex-wrap items-center gap-x-4 px-4 max-sm:-mx-4">
-          <p className="flex flex-wrap items-center gap-x-3 text-sm text-muted-foreground tabular-nums" aria-live="polite">
-            {filtering ? `Showing ${count(shownCount.shown)} of ${count(shownCount.total)} cards.` : `${count(shownCount.total)} cards.`}
-            {filtering && (
-              <Button type="button" variant="link" size="sm" className="h-auto p-0 max-sm:min-h-11" onClick={onClear}>
-                Clear filters
-              </Button>
-            )}
-          </p>
-          {countExtra && <div className="max-sm:hidden">{countExtra}</div>}
-        </div>
-      )}
-
-      <PhoneFilters
-        label={label}
-        icon={searchLabel !== undefined ? Search : ListFilter}
-        open={overlay}
-        onOpenChange={setOverlay}
-        filtering={filtering}
-        shrunk={wheel !== null}
-        headerControls={viewControls}
-      >
-        <div className="flex flex-col gap-3">
-          {wheelButtons()}
-          {slot}
-          {leading && <div className="flex flex-wrap items-center gap-x-4 gap-y-1">{leading}</div>}
-          {searchBox(() => setOverlay(false), true)}
-        </div>
-      </PhoneFilters>
-
       <FilterWheel
         label="Colors"
         open={wheel === "colors"}
-        onClose={closeWheel}
+        onClose={onClose}
         anchor={anchor}
         popover={popover}
+        centredOnButton={centred}
         segments={colorSegments}
         hub={
           pips.multicolor && (
@@ -384,9 +411,10 @@ export function CardFilters({
       <FilterWheel
         label="Cost"
         open={wheel === "mana"}
-        onClose={closeWheel}
+        onClose={onClose}
         anchor={anchor}
         popover={popover}
+        centredOnButton={centred}
         segments={manaSegments}
         hub={
           <span aria-hidden className="text-base font-semibold text-muted-foreground">
@@ -394,7 +422,7 @@ export function CardFilters({
           </span>
         }
       />
-    </>
+    </div>
   );
 }
 
@@ -502,24 +530,5 @@ function PhoneFilters({
         </button>
       )}
     </div>
-  );
-}
-
-/** The round rim the pip toggles wear (`PILL_OFF`'s border), around a picked pip in a wheel's button. */
-function PipRim({ children }: { children: ReactNode }) {
-  return <span className="flex shrink-0 rounded-full border border-primary/45 p-0.5">{children}</span>;
-}
-
-/** A Scryfall pip at `px`, for the wheels and their buttons; `plus` marks the top mana value ("7+"). */
-function WheelPip({ symbol, px, plus = false }: { symbol: string; px: number; plus?: boolean }) {
-  return (
-    <span className="relative flex shrink-0">
-      <Image src={MANA_SYMBOL_URL(symbol)} alt="" width={px} height={px} unoptimized style={{ width: px, height: px }} />
-      {plus && (
-        <span aria-hidden className="absolute -top-1.5 -right-2 font-mono text-sm leading-none text-foreground">
-          +
-        </span>
-      )}
-    </span>
   );
 }

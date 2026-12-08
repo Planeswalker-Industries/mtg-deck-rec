@@ -99,35 +99,42 @@ export function DeckBuilder({
 
   return (
     <div className={cn("flex flex-col gap-4", statsReport && DECK_STATS_DOCK)}>
-      {showIssues && issues.length > 0 && (
-        <details className="sheet px-4 py-2 text-sm max-sm:-mx-4">
-          <summary className="flex min-h-11 cursor-pointer items-center gap-2 font-semibold text-primary">
-            <TriangleAlert aria-hidden className="size-4 shrink-0 text-destructive" />
-            {issues.length} deck issue{issues.length === 1 ? "" : "s"}
-          </summary>
-          <ul className="mt-2 list-disc pl-5">
-            {issues.map((issue, i) => (
-              <li key={i}>{issue.message}</li>
-            ))}
-          </ul>
-        </details>
-      )}
-
-      <div role="group" aria-label="Show" className="inline-flex w-fit rounded-lg bg-muted p-0.5 lg:hidden">
-        {(["deck", "add"] as const).map((t) => (
-          <button
-            key={t}
-            type="button"
-            aria-pressed={tab === t}
-            onClick={() => setTab(t)}
-            className={cn(
-              "inline-flex min-h-11 items-center rounded-md px-4 py-1.5 text-sm font-normal transition-colors sm:min-h-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
-              tab === t ? TOGGLE_ON : TOGGLE_OFF,
-            )}
-          >
-            {t === "deck" ? "Deck" : "Edit"}
-          </button>
-        ))}
+      {/*
+        One strip: the deck issues (when there are any) on the left, and below lg the Deck/Edit switch on the right. From
+        lg up both halves show at once, so with no issues the strip goes.
+      */}
+      <div
+        className={cn("sheet flex items-start gap-x-3 px-4 py-2 text-sm max-sm:-mx-4", !(showIssues && issues.length > 0) && "lg:hidden")}
+      >
+        {showIssues && issues.length > 0 && (
+          <details className="min-w-0 flex-1">
+            <summary className="flex min-h-11 cursor-pointer items-center gap-2 font-semibold text-primary">
+              <TriangleAlert aria-hidden className="size-4 shrink-0 text-destructive" />
+              {issues.length} deck issue{issues.length === 1 ? "" : "s"}
+            </summary>
+            <ul className="mt-2 list-disc pl-5">
+              {issues.map((issue, i) => (
+                <li key={i}>{issue.message}</li>
+              ))}
+            </ul>
+          </details>
+        )}
+        <div role="group" aria-label="Show" className="ml-auto inline-flex shrink-0 rounded-lg bg-muted p-0.5 lg:hidden">
+          {(["deck", "add"] as const).map((t) => (
+            <button
+              key={t}
+              type="button"
+              aria-pressed={tab === t}
+              onClick={() => setTab(t)}
+              className={cn(
+                "inline-flex min-h-11 items-center rounded-md px-4 py-1.5 text-sm font-normal transition-colors sm:min-h-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
+                tab === t ? TOGGLE_ON : TOGGLE_OFF,
+              )}
+            >
+              {t === "deck" ? "Deck" : "Edit"}
+            </button>
+          ))}
+        </div>
       </div>
 
       <div className={cn("grid grid-cols-1 items-start gap-6 lg:grid-cols-2", statsReport && WITH_STATS_RAIL)}>
@@ -138,7 +145,11 @@ export function DeckBuilder({
           </div>
         </aside>
 
-        <section aria-label="Deck list" data-tour={tour && `${tour}.list`} className={cn(HALF_SHEET, "min-w-0 scroll-mt-[var(--deck-bar-height,0px)]", tab === "add" && "max-lg:hidden")}>
+        <section
+          aria-label="Deck list"
+          data-tour={tour && `${tour}.list`}
+          className={cn(HALF_SHEET, "min-w-0 scroll-mt-[var(--deck-bar-height,0px)]", tab === "add" && "max-lg:hidden")}
+        >
           <div className={cn(HALF_SCROLL, "flex flex-col gap-5 pt-4")}>
             <section aria-labelledby="builder-commanders" className="flex flex-col gap-2">
               <h2 id="builder-commanders" className="font-heading text-xl leading-none font-semibold tracking-tight">

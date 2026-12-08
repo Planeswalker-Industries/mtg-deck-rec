@@ -7,6 +7,7 @@ import type { CardSearchSort, CardSummary, CardTypeFilter, OwnershipInput } from
 import { canAdd, CURVE_TOP_MANA_VALUE } from "@mtg/core/journey";
 import { MAX_SEARCH_QUERY_CHARS } from "@mtg/core/schemas";
 import { cn } from "cn";
+import { EMPTY_CARD_FILTERS, FilterWheels } from "@/components/cards/card-filters";
 import { DealtCard } from "@/components/cards/dealt-card";
 import { ZoomableCard } from "@/components/cards/card-zoom";
 import { Button } from "@/components/ui/button";
@@ -33,7 +34,17 @@ const PAGE_SIZE = 20;
 const MIN_NAME_CHARS = 2;
 
 /** The type pips, in the order a player scans for them. Legendary is a supertype, but it narrows like the rest. */
-const TYPES: CardTypeFilter[] = ["legendary", "creature", "instant", "sorcery", "artifact", "enchantment", "planeswalker", "land", "battle"];
+const TYPES: CardTypeFilter[] = [
+  "legendary",
+  "creature",
+  "instant",
+  "sorcery",
+  "artifact",
+  "enchantment",
+  "planeswalker",
+  "land",
+  "battle",
+];
 const TYPE_LABELS: Record<CardTypeFilter, string> = { ...cardCategoryLabel, legendary: "Legendary" };
 
 /**
@@ -50,14 +61,33 @@ export interface BuilderCollection {
 const MANA_VALUES = Array.from({ length: CURVE_TOP_MANA_VALUE + 1 }, (_, i) => i);
 
 /**
- * A row of pills: one line that scrolls sideways only below `sm` (phones), so the stuck filter block stays short
- * enough to leave room for results; wrapped from `sm` up, where there's enough width to show every pill without
- * needing a mouse-hostile sideways scroll (a tablet or a narrow desktop window has neither the touch gesture nor the
- * `lg` sidebar layout to make the scrolling row usable). `py-1 -my-1` gives the scrolling row's focus ring room so
+ * A row of filter pills: one line at every width, scrolled sideways (a swipe, a trackpad, or the mouse wheel, which the
+ * row turns sideways). It spans the panel edge to edge. `py-1 -my-1` gives the scrolling row's focus ring room so
  * `overflow-x-auto` doesn't clip it top and bottom, without changing the row's outer height.
  */
-const PILL_ROW =
-  "-mx-4 flex gap-1.5 overflow-x-auto px-4 py-1 -my-1 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0";
+const PILL_ROW = "-mx-4 flex gap-1.5 overflow-x-auto px-4 py-1 -my-1 [scrollbar-width:none]";
+
+/**
+ * A mouse wheel over a sideways row scrolls it sideways, so the pills past the edge are in reach without a trackpad.
+ * The wheel is the row's only while the row can still move that way; at either end it scrolls the page again.
+ */
+function useWheelSideways() {
+  const row = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = row.current;
+    if (!el) return;
+    function onWheel(e: WheelEvent) {
+      if (!el || e.deltaX !== 0 || e.deltaY === 0) return;
+      const max = el.scrollWidth - el.clientWidth;
+      if ((e.deltaY < 0 && el.scrollLeft <= 0) || (e.deltaY > 0 && el.scrollLeft >= max)) return;
+      e.preventDefault();
+      el.scrollLeft += e.deltaY;
+    }
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, []);
+  return row;
+}
 
 /**
  * What the panel asks for. Types narrow (a card must carry every one picked: creature and artifact is artifact
@@ -80,10 +110,7 @@ const toggled = <T,>(list: readonly T[], value: T): T[] => (list.includes(value)
  * twenty images, collapsed the grid, and made every keystroke a blank panel that slowly filled back in — including
  * for the cards both searches had in common, whose images were already decoded.
  */
-type Results =
-  | { status: "idle" }
-  | { status: "error"; message: string }
-  | { status: "ready"; cards: CardSummary[]; more: boolean };
+type Results = { status: "idle" } | { status: "error"; message: string } | { status: "ready"; cards: CardSummary[]; more: boolean };
 
 const isLegendaryCreature = (card: CardSummary) => {
   const front = card.typeLine.split(" // ")[0] ?? card.typeLine;
@@ -133,7 +160,10 @@ function CollectionFilter({ collection }: { collection: BuilderCollection }) {
       <span id="builder-collection-label" className="text-muted-foreground">
         Show
       </span>
-      <Select value={collection.mode === "only" ? "only" : "all"} onValueChange={(value) => collection.onChange(value === "only" ? "only" : "first")}>
+      <Select
+        value={collection.mode === "only" ? "only" : "all"}
+        onValueChange={(value) => collection.onChange(value === "only" ? "only" : "first")}
+      >
         <SelectTrigger aria-labelledby="builder-collection-label" size="sm" className="bg-sleeve">
           <SelectValue />
         </SelectTrigger>
@@ -166,6 +196,7 @@ export function CardSearchPanel({
   collection?: BuilderCollection | undefined;
 }) {
   const [query, setQuery] = useState<Query>({ name: "", cardTypes: [], manaValues: [], sort: "name_asc" });
+  const typeRow = useWheelSideways();
   const [text, setText] = useState("");
   const [results, setResults] = useState<Results>({ status: "idle" });
   const [searching, setSearching] = useState(false);
@@ -326,23 +357,13 @@ export function CardSearchPanel({
         top. It spans the sheet it sits on, edge to edge, with a rule under it rather than a raised box of its own.
       */}
       <div className="sticky top-[var(--deck-bar-height,0px)] z-20 -mx-4 flex flex-col gap-2 border-b border-seam paper-ground px-4 py-3 lg:top-0">
-        <div role="group" aria-label="Card type" className={PILL_ROW}>
+        <div ref={typeRow} role="group" aria-label="Card type" className={PILL_ROW}>
           <Pill pressed={query.cardTypes.length === 0} onClick={() => change({ cardTypes: [] })}>
             All
           </Pill>
           {TYPES.map((t) => (
             <Pill key={t} pressed={query.cardTypes.includes(t)} onClick={() => change({ cardTypes: toggled(query.cardTypes, t) })}>
               {TYPE_LABELS[t]}
-            </Pill>
-          ))}
-        </div>
-        <div role="group" aria-label="Mana value" className={PILL_ROW}>
-          <Pill pressed={query.manaValues.length === 0} onClick={() => change({ manaValues: [] })}>
-            All
-          </Pill>
-          {MANA_VALUES.map((mv) => (
-            <Pill key={mv} pressed={query.manaValues.includes(mv)} onClick={() => change({ manaValues: toggled(query.manaValues, mv) })}>
-              {mv === CURVE_TOP_MANA_VALUE ? `${mv}+` : mv}
             </Pill>
           ))}
         </div>
@@ -387,8 +408,18 @@ export function CardSearchPanel({
             </Button>
           )}
         </div>
-        {/* The collection on the left, the commander's basic lands on the right, one row. */}
+        {/*
+          Cost and the collection on the left, the commander's basic lands on the right, one row. Cost opens the mana
+          value wheel; the commander already fixes the colours, so there is no colour wheel.
+        */}
         <div className="flex flex-wrap items-center gap-2">
+          <FilterWheels
+            colors={false}
+            centred
+            value={{ ...EMPTY_CARD_FILTERS, manaValues: new Set(query.manaValues) }}
+            onChange={(next) => change({ manaValues: MANA_VALUES.filter((mv) => next.manaValues.has(mv)) })}
+            className="w-32 shrink-0"
+          />
           {collection && <CollectionFilter collection={collection} />}
           <BasicLandButtons identity={colorIdentity} onAdd={(land) => builder.add(land)} />
         </div>
@@ -407,11 +438,7 @@ export function CardSearchPanel({
           Searching…
         </p>
       )}
-      {results.status === "error" && (
-        <ErrorText>
-          {results.message}
-        </ErrorText>
-      )}
+      {results.status === "error" && <ErrorText>{results.message}</ErrorText>}
       {results.status === "ready" && results.cards.length === 0 && !searching && (
         <p className="text-sm text-muted-foreground">
           {ownedOnly
@@ -436,7 +463,13 @@ export function CardSearchPanel({
                 <li key={card.id} className="flex min-w-0 flex-col gap-1">
                   {/* Click or tap only: this panel scrolls, and a hover-opened card got stuck open (see `hover`). */}
                   <ZoomableCard card={card} hover={false}>
-                    <DealtCard card={card} variant="normal" alt="" sizes="(min-width: 1024px) 120px, 30vw" className={cn(!addable && "opacity-50")} />
+                    <DealtCard
+                      card={card}
+                      variant="normal"
+                      alt=""
+                      sizes="(min-width: 1024px) 120px, 30vw"
+                      className={cn(!addable && "opacity-50")}
+                    />
                   </ZoomableCard>
                   {/* Two lines whatever the name, so the Add buttons line up across the row. */}
                   <span className="line-clamp-2 min-h-[2lh] text-sm leading-tight font-semibold">{displayName(card)}</span>
@@ -455,7 +488,9 @@ export function CardSearchPanel({
                       onClick={() => builder.remove(card)}
                       className="h-8 hover:border-cut/60 hover:text-cut focus-visible:text-cut [@media(hover:none)]:text-cut"
                     >
-                      <span className="group-hover/button:hidden group-focus-visible/button:hidden [@media(hover:none)]:hidden">In deck</span>
+                      <span className="group-hover/button:hidden group-focus-visible/button:hidden [@media(hover:none)]:hidden">
+                        In deck
+                      </span>
                       <span className="hidden group-hover/button:inline group-focus-visible/button:inline [@media(hover:none)]:inline">
                         Remove
                       </span>
