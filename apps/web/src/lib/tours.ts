@@ -384,7 +384,7 @@ const COLLECTION: readonly TourStep[] = [
 
 /**
  * Assemble, approved by the owner 2026-12-01: a centred opening, then the filters, Hide found, and a tap on the first
- * card last (it marks the card found). The filters step reworded for the Colors and Cost wheels (owner, 2026-12-08); on
+ * card last (it marks the card found). The filters step reworded, short, for the Colors and Cost wheels (owner, 2026-12-08); on
  * phones the filters sit behind the floating button, so the step lights that instead, naming Hide found too (its own
  * step finds nothing to light there and is skipped).
  */
@@ -398,8 +398,8 @@ const ASSEMBLE: readonly TourStep[] = [
   {
     target: "assemble.pips",
     prompt: "read",
-    text: "TAP COLORS or COST to open its wheel, then TAP the colors and costs you want to see.",
-    otherwise: [{ target: "assemble.filters", text: "TAP here for your FILTERS: COLORS, COST and HIDE FOUND sift your list." }],
+    text: "TAP COLORS or COST to filter.",
+    otherwise: [{ target: "assemble.filters", text: "TAP for FILTERS and HIDE FOUND." }],
   },
   {
     target: "assemble.hide-found",
