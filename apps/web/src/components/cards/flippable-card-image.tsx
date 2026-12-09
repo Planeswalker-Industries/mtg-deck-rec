@@ -5,6 +5,7 @@ import { RotateCcw } from "lucide-react";
 import type { CardSummary } from "@mtg/core/contract";
 import { DealtCard } from "./dealt-card";
 import { ZoomableCard } from "./card-zoom";
+import { FOCUS_RING } from "@/lib/constants";
 
 /**
  * Card image (dealt face down until it loads, `DealtCard`) with a front/back toggle for double-faced cards; plain
@@ -32,7 +33,7 @@ export function FlippableCardImage({
           type="button"
           onClick={() => setFace((f) => (f === "front" ? "back" : "front"))}
           aria-pressed={face === "back"}
-          className="mt-1.5 inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-xs font-semibold text-primary hover:bg-primary/10 focus-visible:outline-2 focus-visible:outline-primary"
+          className={`${FOCUS_RING} mt-1.5 inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-xs font-semibold text-primary hover:bg-primary/10`}
         >
           <RotateCcw aria-hidden className="size-3.5" />
           {face === "front" ? "Show back" : "Show front"}

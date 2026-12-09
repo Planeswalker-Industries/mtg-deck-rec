@@ -22,7 +22,7 @@ import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, Di
 import { ErrorText } from "@/components/ui/error-text";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import { TEXT_LINK } from "@/lib/constants";
+import { TEXT_LINK, SUBSECTION_TITLE } from "@/lib/constants";
 import { ago } from "./format";
 import type { AdminDataProvider } from "./data-provider";
 
@@ -180,7 +180,7 @@ function SettingEditor({
   return (
     <section aria-labelledby={headingId} className={SECTION}>
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-        <h2 id={headingId} className="font-heading text-lg leading-none font-semibold">
+        <h2 id={headingId} className={SUBSECTION_TITLE}>
           {meta.label}
         </h2>
         <span className="text-xs text-muted-foreground">
@@ -202,7 +202,7 @@ function SettingEditor({
       <div className="flex flex-col gap-3">
         {groups.map(([parent, group]) => (
           <Fragment key={parent || "_"}>
-            {parent && <h3 className="font-mono text-sm font-semibold">{parent}</h3>}
+            {parent && <h3 className="font-mono text-sm">{parent}</h3>}
             <div className="grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
               {group.map((leaf) => {
                 const id = `${headingId}-${pathKey(leaf.path)}`;
@@ -238,7 +238,7 @@ function SettingEditor({
                       inputMode={leaf.kind === "number" ? "decimal" : "text"}
                       aria-describedby={hint ? `${id}-hint` : undefined}
                       onChange={(e) => set(e.target.value)}
-                      className="bg-sleeve font-mono text-base sm:text-sm"
+                      className="font-mono text-base sm:text-sm"
                     />
                     {hint && (
                       <span id={`${id}-hint`} className="text-xs text-muted-foreground">
@@ -306,7 +306,7 @@ function SettingEditor({
                 <tr key={pathKey(c.path)}>
                   <td className="py-1.5 font-mono break-all">{c.path.join(PATH_JOIN)}</td>
                   <td className="py-1.5 pl-3 font-mono break-all text-muted-foreground">{shown(c.from)}</td>
-                  <td className="py-1.5 pl-3 font-mono font-semibold break-all">{shown(c.to)}</td>
+                  <td className="py-1.5 pl-3 font-mono break-all">{shown(c.to)}</td>
                 </tr>
               ))}
             </tbody>

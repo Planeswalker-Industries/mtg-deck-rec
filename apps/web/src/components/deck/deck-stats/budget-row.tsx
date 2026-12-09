@@ -1,19 +1,19 @@
 "use client";
 
-import { useId, useRef, useState } from "react";
+import { useId, useState } from "react";
 import type { Route } from "next";
 import { ChevronDown, TriangleAlert } from "lucide-react";
-import { Popover } from "radix-ui";
 import type { CardSummary, DeckBudget, IsoDateTime } from "@mtg/core/contract";
 import type { ShoppingLine } from "@mtg/core/shop";
 import { cn } from "cn";
 import { PriceTag } from "@/components/cards/buy-price";
 import { CardPlate } from "@/components/cards/card-plate";
 import { BuyButtons, type RoundBuy } from "@/components/decks/buy-buttons";
-import { TIP_HOVER_DELAY_MS } from "@/lib/constants";
+import { Tip } from "@/components/ui/tip";
 import { asOfSuffix, formatUsd } from "@/lib/format";
 import { BudgetFields } from "../start-settings";
 import { Mark } from "./level";
+import { FOCUS_RING } from "@/lib/constants";
 
 /**
  * The round's money (T091), for the Deck stats footer and the sheet's Budget row. Its total is the round's cart total
@@ -50,7 +50,10 @@ export function MoneySlot({ money }: { money: RoundBudget }) {
   if (totalUsd <= 0) return <span />;
   const over = overBudget(money);
   return (
-    <span data-tour="deck-stats.money" className={over ? "inline-flex items-center gap-1 font-mono text-sm text-warning" : "font-mono text-sm"}>
+    <span
+      data-tour="deck-stats.money"
+      className={over ? "inline-flex items-center gap-1 font-mono text-sm text-warning" : "font-mono text-sm"}
+    >
       {over && <TriangleAlert aria-hidden className="size-4" />}
       <span className="sr-only">To buy </span>
       {formatUsd(totalUsd)}
@@ -83,52 +86,18 @@ const OVER_CAP_TIP = "Over card budget!";
  * the tip as the button's name.
  */
 function OverCapMark() {
-  const [open, setOpen] = useState(false);
-  const timer = useRef<number | null>(null);
-  const clear = () => {
-    if (timer.current !== null) window.clearTimeout(timer.current);
-    timer.current = null;
-  };
   return (
-    <Popover.Root open={open} onOpenChange={setOpen}>
-      <Popover.Trigger
-        type="button"
-        aria-label={OVER_CAP_TIP}
-        // Stops here: the plate around it must not take the tap as its own.
-        onClick={(e) => e.stopPropagation()}
-        onPointerEnter={(e) => {
-          if (e.pointerType !== "mouse") return;
-          clear();
-          timer.current = window.setTimeout(() => setOpen(true), TIP_HOVER_DELAY_MS);
-        }}
-        onPointerLeave={(e) => {
-          if (e.pointerType !== "mouse") return;
-          clear();
-          setOpen(false);
-        }}
-        className={cn(
-          "relative inline-flex cursor-pointer items-center rounded-sm text-warning",
-          // A taller target for a thumb without making the plate taller.
-          "after:absolute after:-inset-3 after:content-['']",
-          "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
-        )}
-      >
-        <TriangleAlert aria-hidden className="size-4" />
-      </Popover.Trigger>
-      <Popover.Portal>
-        <Popover.Content
-          // A hover tip: the tours stay up over it (`tour-dom.ts`).
-          data-tip=""
-          side="top"
-          sideOffset={6}
-          collisionPadding={16}
-          onOpenAutoFocus={(e) => e.preventDefault()}
-          className="z-50 max-w-64 rounded-lg border border-seam bg-sleeve px-3 py-2 text-sm text-foreground shadow-lift"
-        >
-          {OVER_CAP_TIP}
-        </Popover.Content>
-      </Popover.Portal>
-    </Popover.Root>
+    <Tip
+      content={OVER_CAP_TIP}
+      aria-label={OVER_CAP_TIP}
+      className={cn(
+        "relative inline-flex items-center rounded-sm text-warning",
+        // A taller target for a thumb without making the plate taller.
+        "after:absolute after:-inset-3 after:content-['']",
+      )}
+    >
+      <TriangleAlert aria-hidden className="size-4" />
+    </Tip>
   );
 }
 
@@ -160,7 +129,7 @@ export function BudgetRow({ money }: { money: RoundBudget }) {
           aria-expanded={open}
           aria-controls={open ? panelId : undefined}
           onClick={() => setOpen((o) => !o)}
-          className="flex min-h-11 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md text-left text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+          className={`${FOCUS_RING} flex min-h-11 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md text-left text-sm`}
         >
           <Mark state={over ? "off" : "ok"} />
           <span className="min-w-0">
@@ -180,7 +149,10 @@ export function BudgetRow({ money }: { money: RoundBudget }) {
             {asOf && <span className="text-xs text-muted-foreground">{asOfSuffix(asOf)}</span>}
           </span>
           {status && <span className={cn("ml-auto shrink-0 text-xs", over ? "text-destructive" : "text-muted-foreground")}>{status}</span>}
-          <ChevronDown aria-hidden className={cn("size-4 shrink-0 text-primary transition-transform", !status && "ml-auto", !open && "-rotate-90")} />
+          <ChevronDown
+            aria-hidden
+            className={cn("size-4 shrink-0 text-primary transition-transform", !status && "ml-auto", !open && "-rotate-90")}
+          />
         </button>
         {buy && <BuyButtons carts={buy.carts} onBuy={buy.onBuy} saved={buy.saved} align="end" />}
       </div>

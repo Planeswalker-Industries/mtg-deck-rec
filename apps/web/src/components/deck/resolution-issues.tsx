@@ -44,7 +44,7 @@ export function ResolutionIssues({
       )}
       {/* Deck issues are informational; collapsed so cards stay near the top. */}
       {listIssues && (
-        <details className="rounded-lg border border-seam bg-sleeve px-3 py-2 text-sm">
+        <details className="rounded-lg border border-seam px-3 py-2 text-sm">
           <summary className="cursor-pointer font-semibold text-primary">{issueCount(issues.length)}</summary>
           <IssueList issues={issues} className="mt-2" />
         </details>

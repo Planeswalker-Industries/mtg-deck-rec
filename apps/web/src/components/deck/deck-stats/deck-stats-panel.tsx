@@ -17,7 +17,7 @@ import { cn } from "cn";
 import { DealtCard } from "@/components/cards/dealt-card";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { PHONE_HIT_AREA, TEXT_LINK } from "@/lib/constants";
+import { PHONE_HIT_AREA, TEXT_LINK, LABEL_TITLE, FOCUS_RING } from "@/lib/constants";
 import { LevelBadge, Mark } from "./level";
 import { BudgetRow, type RoundBudget } from "./budget-row";
 import { StatRings } from "./stat-ring";
@@ -61,7 +61,7 @@ function ActionLink({ action, className }: { action: StatAction; className?: str
 function Group({ title, tour, children }: { title: string; tour?: string; children: ReactNode }) {
   return (
     <section data-tour={tour} className="flex flex-col gap-2">
-      <h3 className="text-sm font-semibold text-muted-foreground">{title}</h3>
+      <h3 className={`${LABEL_TITLE} text-muted-foreground`}>{title}</h3>
       {children}
     </section>
   );
@@ -241,10 +241,9 @@ function HardToCast({ report, cards }: { report: DeckStatsReport; cards: Readonl
         aria-expanded={open}
         aria-controls={open ? panelId : undefined}
         onClick={() => setOpen((o) => !o)}
-        className="flex min-h-11 w-full cursor-pointer items-center gap-2 rounded-md text-left text-sm text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+        className={`${FOCUS_RING} flex min-h-11 w-full cursor-pointer items-center gap-2 rounded-md text-left text-sm text-primary`}
       >
-        Hard to cast ({listed.length})
-        {/* At the right edge, as Budget's. */}
+        Hard to cast ({listed.length}){/* At the right edge, as Budget's. */}
         <ChevronDown aria-hidden className={cn("ml-auto size-4 shrink-0 transition-transform", !open && "-rotate-90")} />
       </button>
       {open && <HardToCastList id={panelId} listed={listed} shown={shown} cards={cards} all={all} onAll={() => setAll(true)} />}
@@ -355,7 +354,7 @@ export function DeckStatsPanel({
       {(colours.length > 0 || report.mana.hardToCast.length > 0) && (
         <section className="flex flex-col gap-2" aria-labelledby={coloursHeading}>
           <div className="flex items-center gap-2">
-            <h3 id={coloursHeading} className="flex-1 text-sm font-semibold text-muted-foreground">
+            <h3 id={coloursHeading} className={`${LABEL_TITLE} flex-1 text-muted-foreground`}>
               Colours
             </h3>
             <span className="text-xs text-muted-foreground">Estimate</span>

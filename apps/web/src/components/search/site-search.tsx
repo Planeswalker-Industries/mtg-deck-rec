@@ -9,6 +9,7 @@ import { MAX_SEARCH_QUERY_CHARS } from "@mtg/core/schemas";
 import { cn } from "cn";
 import { ColorIdentity } from "@/components/deck/color-identity";
 import { getApis } from "@/lib/api/client";
+import { buttonVariants } from "@/components/ui/button";
 
 /** Wait this long after the last keystroke before searching. */
 const SEARCH_DELAY_MS = 180;
@@ -32,7 +33,7 @@ export function SiteSearch() {
         type="button"
         onClick={() => setOpenOnPhone(true)}
         aria-label="Search cards"
-        className="flex size-11 items-center justify-center rounded-lg text-primary transition-colors hover:bg-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:hidden"
+        className={cn(buttonVariants({ variant: "ghost", size: "icon-xl" }), "sm:hidden")}
       >
         <Search aria-hidden className="size-5" />
       </button>
@@ -61,12 +62,7 @@ function PhoneSearchLayer({ onClose }: { onClose: () => void }) {
         <div className="min-w-0 flex-1">
           <SearchField autoFocus onPicked={onClose} />
         </div>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close search"
-          className="flex size-11 shrink-0 items-center justify-center rounded-lg text-primary transition-colors hover:bg-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-        >
+        <button type="button" onClick={onClose} aria-label="Close search" className={buttonVariants({ variant: "ghost", size: "icon-xl" })}>
           <X aria-hidden className="size-5" />
         </button>
       </div>

@@ -3,9 +3,9 @@ import type { ReactEventHandler, Ref } from "react";
 import type { CardImageSet, CardSummary } from "@mtg/core/contract";
 import { cn } from "cn";
 import { displayName } from "@/lib/cards";
+import { CARD_SHAPE } from "@/lib/constants";
 
 /** Real card corners: ~4.75% of the width, ~3.4% of the height. */
-const CARD_CORNERS = "rounded-[4.75%/3.4%]";
 
 /**
  * A card image from Scryfall's CDN. Never overlay anything on the lower part of the image:
@@ -53,8 +53,7 @@ export function CardImage({
         role={label ? "img" : undefined}
         aria-label={label || undefined}
         className={cn(
-          "flex aspect-[488/680] w-full items-end border border-dashed border-input bg-sleeve p-2 text-xs text-muted-foreground",
-          CARD_CORNERS,
+          `flex ${CARD_SHAPE} w-full items-end border border-dashed border-input bg-sleeve p-2 text-xs text-muted-foreground`,
           className,
         )}
       >
@@ -76,7 +75,7 @@ export function CardImage({
       fetchPriority={eager ? "high" : "auto"}
       onLoad={onLoad}
       onError={onError}
-      className={cn("aspect-[488/680] h-auto w-full bg-seam", CARD_CORNERS, className)}
+      className={cn(CARD_SHAPE, "h-auto w-full bg-seam", className)}
     />
   );
 }

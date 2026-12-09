@@ -6,12 +6,14 @@ import type { DeckEntry } from "@mtg/core/scoring";
 import { isBasicLand } from "@mtg/core/journey";
 import { TriangleAlert } from "lucide-react";
 import { cn } from "cn";
+import { SegmentedControl } from "@/components/ui/segmented-control";
+import { Sheet } from "@/components/ui/sheet";
 import { byCost, groupHeading } from "@/components/deck/deck-group-id";
 import { DeckStatsFooter } from "@/components/deck/deck-stats/deck-stats-footer";
 import { DeckStatsRail } from "@/components/deck/deck-stats/deck-stats-rail";
 import { useDeckStats } from "@/components/deck/deck-stats/use-deck-stats";
 import { SwapSheet } from "@/components/deck/swap-sheet";
-import { TOGGLE_OFF, TOGGLE_ON } from "@/lib/constants";
+import { SECTION_TITLE } from "@/lib/constants";
 import { CardSearchPanel, type BuilderCollection } from "./card-search-panel";
 import { CardPlate } from "@/components/cards/card-plate";
 import type { DeckBuilderState } from "./use-deck-builder";
@@ -32,7 +34,7 @@ const DECK_STATS_DOCK = "[--deck-stats-dock:calc(var(--deck-stats-dock-height)_+
  * box and HALF_SCROLL the scroll inside it: a sheet that scrolled itself would carry its paper (::before) away.
  */
 const HALF_SHEET =
-  "sheet max-sm:-mx-4 lg:sticky lg:top-[calc(var(--deck-bar-height,0px)+1rem)] lg:flex lg:max-h-[calc(100dvh-var(--deck-bar-height,0px)-var(--deck-stats-dock,0px)-2rem)] lg:flex-col";
+  "lg:sticky lg:top-[calc(var(--deck-bar-height,0px)+1rem)] lg:flex lg:max-h-[calc(100dvh-var(--deck-bar-height,0px)-var(--deck-stats-dock,0px)-2rem)] lg:flex-col";
 const HALF_SCROLL = "min-h-0 px-4 pb-4 lg:overflow-y-auto lg:overscroll-contain";
 
 /** From `xl` the Deck stats rail is a third column beside the halves. */
@@ -103,9 +105,7 @@ export function DeckBuilder({
         One strip: the deck issues (when there are any) on the left, and below lg the Deck/Edit switch on the right. From
         lg up both halves show at once, so with no issues the strip goes.
       */}
-      <div
-        className={cn("sheet flex items-start gap-x-3 px-4 py-2 text-sm max-sm:-mx-4", !(showIssues && issues.length > 0) && "lg:hidden")}
-      >
+      <Sheet as="div" padding="bar" className={cn("flex items-start gap-x-3 text-sm", !(showIssues && issues.length > 0) && "lg:hidden")}>
         {showIssues && issues.length > 0 && (
           <details className="min-w-0 flex-1">
             <summary className="flex min-h-11 cursor-pointer items-center gap-2 font-semibold text-primary">
@@ -119,40 +119,36 @@ export function DeckBuilder({
             </ul>
           </details>
         )}
-        <div role="group" aria-label="Show" className="ml-auto inline-flex shrink-0 rounded-lg bg-muted p-0.5 lg:hidden">
-          {(["deck", "add"] as const).map((t) => (
-            <button
-              key={t}
-              type="button"
-              aria-pressed={tab === t}
-              onClick={() => setTab(t)}
-              className={cn(
-                "inline-flex min-h-11 items-center rounded-md px-4 py-1.5 text-sm font-normal transition-colors sm:min-h-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
-                tab === t ? TOGGLE_ON : TOGGLE_OFF,
-              )}
-            >
-              {t === "deck" ? "Deck" : "Edit"}
-            </button>
-          ))}
-        </div>
-      </div>
+        <SegmentedControl
+          label="Show"
+          className="ml-auto lg:hidden"
+          options={[
+            { value: "deck", label: "Deck" },
+            { value: "add", label: "Edit" },
+          ]}
+          value={tab}
+          onChange={setTab}
+        />
+      </Sheet>
 
       <div className={cn("grid grid-cols-1 items-start gap-6 lg:grid-cols-2", statsReport && WITH_STATS_RAIL)}>
         {/* Unlabelled: the panel inside is the "Add cards" region, and one landmark per job is enough. */}
-        <aside className={cn(HALF_SHEET, "min-w-0", tab === "deck" && "max-lg:hidden")}>
+        <Sheet as="aside" padding="none" className={cn(HALF_SHEET, "min-w-0", tab === "deck" && "max-lg:hidden")}>
           <div className={HALF_SCROLL}>
             <CardSearchPanel builder={builder} colorIdentity={identity} collection={collection} />
           </div>
-        </aside>
+        </Sheet>
 
-        <section
+        <Sheet
+          as="section"
+          padding="none"
           aria-label="Deck list"
           data-tour={tour && `${tour}.list`}
           className={cn(HALF_SHEET, "min-w-0 scroll-mt-[var(--deck-bar-height,0px)]", tab === "add" && "max-lg:hidden")}
         >
-          <div className={cn(HALF_SCROLL, "flex flex-col gap-5 pt-4")}>
+          <div className={cn(HALF_SCROLL, "flex flex-col gap-6 pt-4")}>
             <section aria-labelledby="builder-commanders" className="flex flex-col gap-2">
-              <h2 id="builder-commanders" className="font-heading text-xl leading-none font-semibold tracking-tight">
+              <h2 id="builder-commanders" className={SECTION_TITLE}>
                 Commander{builder.commanders.length > 1 ? "s" : ""}
               </h2>
               {builder.commanders.length === 0 ? (
@@ -176,7 +172,7 @@ export function DeckBuilder({
             </section>
             {builder.groups.map((group) => (
               <section key={group.key} aria-label={groupHeading(group.label)} className="flex flex-col gap-2">
-                <h2 className="font-heading text-xl leading-none font-semibold tracking-tight">
+                <h2 className={SECTION_TITLE}>
                   {groupHeading(group.label)} <span className="font-mono text-sm font-normal text-muted-foreground">{group.count}</span>
                 </h2>
                 <ul aria-label={groupHeading(group.label)} className="flex flex-col gap-1.5">
@@ -194,7 +190,7 @@ export function DeckBuilder({
               </section>
             ))}
           </div>
-        </section>
+        </Sheet>
         {statsReport && <DeckStatsRail className="hidden xl:flex" report={statsReport} cards={builder.cards} />}
       </div>
 

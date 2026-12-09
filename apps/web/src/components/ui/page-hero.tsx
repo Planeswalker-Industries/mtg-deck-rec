@@ -2,6 +2,8 @@ import type { ReactNode } from "react";
 import { cn } from "cn";
 import { ArtPlate } from "@/components/ui/art-plate";
 import { TOOL_VISTA, type Vista } from "@/lib/landing-art";
+import { Sheet } from "@/components/ui/sheet";
+import { PAGE_TITLE } from "@/lib/constants";
 
 /**
  * A page's opening screen: one sheet holding the heading with the buddy's line under it, what the screen does, and the
@@ -37,10 +39,11 @@ export function PageHero({
   tour?: string;
 }) {
   return (
-    <section
+    <Sheet
+      padding="wide"
       aria-labelledby={id}
       data-tour={tour && `${tour}.sheet`}
-      className="sheet grid gap-5 p-4 sm:p-6 md:gap-6 lg:grid-cols-[minmax(0,34rem)_minmax(0,1fr)] lg:gap-8 lg:p-8"
+      className="grid gap-6 lg:grid-cols-[minmax(0,34rem)_minmax(0,1fr)] lg:gap-8"
     >
       <ArtPlate
         src={vista.src}
@@ -52,7 +55,7 @@ export function PageHero({
       />
       <div className="flex min-w-0 flex-col gap-6">
         <div className="flex flex-col gap-4">
-          <h1 id={id} data-tour={tour && `${tour}.heading`} className="font-heading text-2xl font-semibold tracking-tight sm:text-3xl">
+          <h1 id={id} data-tour={tour && `${tour}.heading`} className={PAGE_TITLE}>
             {heading}
             {aside && (
               <span className="mt-1 block font-drama font-normal tracking-normal text-balance text-muted-foreground italic max-sm:text-xl">
@@ -62,8 +65,8 @@ export function PageHero({
           </h1>
           <div className="flex flex-col gap-3 text-muted-foreground">{intro}</div>
         </div>
-        <div className="border-t border-seam pt-5">{children}</div>
+        <div className="border-t border-seam pt-6">{children}</div>
       </div>
-    </section>
+    </Sheet>
   );
 }

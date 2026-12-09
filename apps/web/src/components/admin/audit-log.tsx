@@ -10,7 +10,7 @@ import { settingChanges, type Json } from "@/lib/admin/settings";
 import { Button } from "@/components/ui/button";
 import { ErrorText } from "@/components/ui/error-text";
 import { Skeleton } from "@/components/ui/skeleton";
-import { TEXT_LINK } from "@/lib/constants";
+import { TEXT_LINK, FOCUS_RING, NATIVE_SELECT } from "@/lib/constants";
 import type { AdminDataProvider } from "./data-provider";
 
 /** Placeholder lines while the first page loads. */
@@ -115,11 +115,7 @@ export function AuditLogView() {
       <div className="flex flex-wrap items-center gap-3">
         <label className="flex items-center gap-2 text-sm">
           <span className="text-muted-foreground">Show</span>
-          <select
-            value={action ?? ""}
-            onChange={(e) => setFilter("action", e.target.value || null)}
-            className="min-h-11 rounded-md border border-primary bg-sleeve px-3 text-sm text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:min-h-9"
-          >
+          <select value={action ?? ""} onChange={(e) => setFilter("action", e.target.value || null)} className={NATIVE_SELECT}>
             <option value="">Everything</option>
             {ADMIN_AUDIT_ACTIONS.map((a) => (
               <option key={a} value={a}>
@@ -251,7 +247,7 @@ function Who({
       <button
         type="button"
         onClick={() => onUser(id)}
-        className="rounded px-1 text-primary underline decoration-dotted underline-offset-2 focus-visible:outline-2 focus-visible:outline-primary"
+        className={`${FOCUS_RING} rounded px-1 text-primary underline decoration-dotted underline-offset-2`}
       >
         only this account
       </button>

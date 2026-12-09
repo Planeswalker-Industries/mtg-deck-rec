@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { DELETE_CONFIRMATION, DELETE_CONFIRMATION_MAX_CHARS } from "@/lib/account";
-import { TEXT_LINK } from "@/lib/constants";
+import { TEXT_LINK, SECTION_TITLE } from "@/lib/constants";
 import { ErrorText } from "@/components/ui/error-text";
 
 /**
@@ -37,16 +37,16 @@ export function DeleteAccount() {
 
   return (
     <section aria-labelledby={`${inputId}-heading`} className="flex flex-col gap-3 border-t border-destructive/50 pt-4">
-      <h2 id={`${inputId}-heading`} className="font-heading text-xl font-semibold tracking-tight">
+      <h2 id={`${inputId}-heading`} className={SECTION_TITLE}>
         Delete your account
       </h2>
       <p className="text-sm">
-        This removes your account, your saved decks (including public ones, whose links stop working) and your
-        collection. It can&apos;t be undone.
+        This removes your account, your saved decks (including public ones, whose links stop working) and your collection. It can&apos;t be
+        undone.
       </p>
       <p className="text-sm text-muted-foreground">
-        We keep your email address on file to prevent abuse, such as banned accounts signing up again. Votes you cast
-        are kept with nothing linking them to you, and play-rate statistics never held your name. See the{" "}
+        We keep your email address on file to prevent abuse, such as banned accounts signing up again. Votes you cast are kept with nothing
+        linking them to you, and play-rate statistics never held your name. See the{" "}
         <Link href="/privacy" className={TEXT_LINK}>
           privacy policy
         </Link>
@@ -101,11 +101,7 @@ export function DeleteAccount() {
             Cancel
           </Button>
         </div>
-        {error && (
-          <ErrorText>
-            {error}
-          </ErrorText>
-        )}
+        {error && <ErrorText>{error}</ErrorText>}
       </form>
     </section>
   );

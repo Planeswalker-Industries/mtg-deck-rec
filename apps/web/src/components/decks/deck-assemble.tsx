@@ -34,14 +34,15 @@ import {
   ASSEMBLE_BUILT_VALUE,
   DECK_BUILT_COPY_PARAM,
   DECK_BUILT_COPY_VALUE,
-  PAGE_SHEET,
   PHONE_HIT_AREA,
   SEAL_BUTTON,
+  PAGE_TITLE,
 } from "@/lib/constants";
 import type { DeckPageData } from "@/lib/server/deck-page";
 import { cardCategoryLabel } from "@/lib/labels";
 import { stashPendingCopy, takePendingCopy } from "@/lib/pending-copy";
 import { useAssembleChecklist } from "./use-assemble-checklist";
+import { Sheet, SHEET_STACK } from "@/components/ui/sheet";
 
 /** Percent of the progress bar a fully found deck fills. */
 const FULL_PERCENT = 100;
@@ -224,13 +225,13 @@ export function DeckAssemble({
   const firstCardId = shownGroups[0]?.entries[0]?.card.id;
 
   return (
-    <div data-tour="assemble.page" className="flex flex-col gap-5">
+    <div data-tour="assemble.page" className={SHEET_STACK}>
       <PageTour id="assemble" />
       {/* The commander plate, as the deck tool opens on: the page's name and the deck's over the art, progress along its foot. */}
       <CommanderPlate commanders={commanders} priority className="max-sm:-mx-4">
-        <div className="flex flex-col gap-3 p-4 sm:p-5">
+        <div className="flex flex-col gap-3 p-4 sm:p-6">
           <div className="min-w-0">
-            <h1 className="font-heading text-2xl leading-tight font-semibold tracking-tight text-(--wood-ink) text-on-art">Assemble</h1>
+            <h1 className={`${PAGE_TITLE} text-(--wood-ink) text-on-art`}>Assemble</h1>
             <p className="max-w-xl truncate font-semibold text-(--wood-ink)/85 text-on-art">{name}</p>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
@@ -312,12 +313,12 @@ export function DeckAssemble({
       />
 
       {shownGroups.length === 0 ? (
-        <div className={cn(PAGE_SHEET, "items-start gap-2")}>
+        <Sheet as="div" className="flex flex-col items-start gap-2">
           <p>{hideFound && checklist.allFound && !hasCardFilters(filters) ? "Every card is found." : "No cards match those filters."}</p>
           <Button type="button" variant="outline" className={PHONE_HIT_AREA} onClick={clearFilters}>
             {hideFound && !hasCardFilters(filters) ? "Show found cards" : "Clear filters"}
           </Button>
-        </div>
+        </Sheet>
       ) : (
         shownGroups.map((group) => (
           <CollapsibleGroup
@@ -361,7 +362,7 @@ export function DeckAssemble({
       <Dialog open={dialogOpen} onOpenChange={(open) => mark.kind !== "saving" && setDialogOpen(open)}>
         <DialogContent showCloseButton={false}>
           <DialogHeader>
-            <DialogTitle className="font-heading text-xl font-semibold tracking-tight">Nice Deck!</DialogTitle>
+            <DialogTitle>Nice Deck!</DialogTitle>
             <DialogDescription>
               {mark.kind === "done"
                 ? `${name} is marked built.`

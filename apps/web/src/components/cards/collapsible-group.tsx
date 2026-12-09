@@ -3,6 +3,8 @@
 import type { ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
 import { cn } from "cn";
+import { Sheet } from "@/components/ui/sheet";
+import { SECTION_TITLE, FOCUS_RING } from "@/lib/constants";
 
 /**
  * One group of cards as its own sheet (no paper on paper), with a heading that opens and closes it. Controlled: the
@@ -26,14 +28,14 @@ export function CollapsibleGroup({
   children: ReactNode;
 }) {
   return (
-    <section aria-labelledby={`${id}-heading`} className="sheet flex flex-col gap-2 p-4 max-sm:-mx-4 sm:p-6">
+    <Sheet aria-labelledby={`${id}-heading`} className="flex flex-col gap-2">
       <h2 id={`${id}-heading`}>
         <button
           type="button"
           aria-expanded={open}
           aria-controls={id}
           onClick={onToggle}
-          className="flex min-h-11 items-center gap-2 rounded-md font-heading text-xl font-semibold tracking-tight focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+          className={`flex min-h-11 items-center gap-2 rounded-lg ${SECTION_TITLE} ${FOCUS_RING}`}
         >
           <ChevronDown aria-hidden className={cn("size-5 self-center transition-transform", !open && "-rotate-90")} />
           {label}
@@ -41,6 +43,6 @@ export function CollapsibleGroup({
         </button>
       </h2>
       {open && <div id={id}>{children}</div>}
-    </section>
+    </Sheet>
   );
 }

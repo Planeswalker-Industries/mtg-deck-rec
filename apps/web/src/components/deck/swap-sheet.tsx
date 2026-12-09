@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { DealtCard } from "@/components/cards/dealt-card";
 import { isCardZoomEvent, ZoomableCard } from "@/components/cards/card-zoom";
 import { FlippableCardImage } from "@/components/cards/flippable-card-image";
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Drawer, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle } from "@/components/ui/drawer";
 import { Skeleton } from "@/components/ui/skeleton";
 import { displayName } from "@/lib/cards";
 import { asOfSuffix, describeCostDelta, formatPercent } from "@/lib/format";
@@ -19,6 +19,7 @@ import { GameChangerBadge } from "./card-label";
 import { PanelError } from "./panel-state";
 import { ScoreExplainer } from "./score-explainer";
 import type { SwapState } from "./use-deck-tool";
+import { LABEL_TITLE, SECTION_TITLE, FOCUS_RING, CARD_SHAPE } from "@/lib/constants";
 
 function jobLabels(matches: TagMatch[]): string[] {
   const labels = matches.map((m) => (m.distance === 0 || !m.via ? m.candidateTag.label : `${m.via.label} (${m.candidateTag.label})`));
@@ -41,19 +42,19 @@ export function SwapSheet({
   onSwapIn?: ((replacement: CardSummary) => void) | undefined;
 }) {
   return (
-    <Sheet closeOnBack open={swap !== null} onOpenChange={(open) => !open && onClose()}>
-      <SheetContent
+    <Drawer closeOnBack open={swap !== null} onOpenChange={(open) => !open && onClose()}>
+      <DrawerContent
         side="bottom"
         // A press on an enlarged card lands outside the sheet, and would otherwise close it along with the card.
         onInteractOutside={(e) => {
           if (isCardZoomEvent(e)) e.preventDefault();
         }}
-        className="mx-auto max-h-[92dvh] w-full max-w-xl gap-0 overflow-y-auto rounded-t-2xl border-seam bg-sleeve p-0"
+        className="p-0"
       >
         {/* Keyed by target so the chosen replacement resets when another card is opened. */}
         {swap && <SwapBody key={swap.targetCardId} swap={swap} target={target} commanderCount={commanderCount} onSwapIn={onSwapIn} />}
-      </SheetContent>
-    </Sheet>
+      </DrawerContent>
+    </Drawer>
   );
 }
 
@@ -76,12 +77,10 @@ function SwapBody({
 
   return (
     <>
-      <SheetHeader className="px-4 pt-5 pr-12 pb-3">
-        <SheetTitle className="font-heading text-2xl leading-none font-semibold tracking-tight">
-          Replace {targetCard ? displayName(targetCard) : "this card"}
-        </SheetTitle>
-        <SheetDescription>Cards that do the same job, best fit first.</SheetDescription>
-      </SheetHeader>
+      <DrawerHeader className="px-4 pt-6 pr-12 pb-3">
+        <DrawerTitle>Replace {targetCard ? displayName(targetCard) : "this card"}</DrawerTitle>
+        <DrawerDescription>Cards that do the same job, best fit first.</DrawerDescription>
+      </DrawerHeader>
 
       <div className="px-4 pb-6">
         {result.status === "loading" && <ComparisonSkeleton />}
@@ -97,9 +96,7 @@ function SwapBody({
                 Swap in {displayName(selected.card)}
               </Button>
             )}
-            {suggestions.length > 1 && (
-              <Alternatives suggestions={suggestions} selectedIndex={selectedIndex} onSelect={setSelectedIndex} />
-            )}
+            {suggestions.length > 1 && <Alternatives suggestions={suggestions} selectedIndex={selectedIndex} onSelect={setSelectedIndex} />}
           </>
         )}
       </div>
@@ -139,7 +136,7 @@ function Comparison({ target, selected, commanderCount }: { target: CardSummary;
       </div>
 
       <div className="mt-4 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <h3 className="font-heading text-xl leading-tight font-semibold tracking-tight">{displayName(selected.card)}</h3>
+        <h3 className={SECTION_TITLE}>{displayName(selected.card)}</h3>
         <p className={cn("text-lg font-mono", saves && "text-save")}>
           {describeCostDelta(selected.costDelta)}
           <span className="text-sm text-muted-foreground">{asOfSuffix(selected.costDelta.asOf)}</span>
@@ -182,8 +179,8 @@ function Alternatives({
   onSelect: (index: number) => void;
 }) {
   return (
-    <section aria-labelledby="swap-alternatives" className="mt-5">
-      <h4 id="swap-alternatives" className="text-sm font-semibold">
+    <section aria-labelledby="swap-alternatives" className="mt-6">
+      <h4 id="swap-alternatives" className={LABEL_TITLE}>
         Other options <span className="font-normal text-muted-foreground font-mono">{suggestions.length}</span>
       </h4>
       <ul className="-mx-4 mt-2 flex snap-x gap-2 overflow-x-auto px-4 pb-2">
@@ -196,7 +193,7 @@ function Alternatives({
                 aria-pressed={i === selectedIndex}
                 className={cn(
                   "block w-full rounded-lg p-1 text-left",
-                  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
+                  FOCUS_RING,
                   i === selectedIndex ? "bg-background ring-2 ring-primary" : "hover:bg-background",
                 )}
               >
@@ -213,10 +210,14 @@ function Alternatives({
 
 function ComparisonSkeleton() {
   return (
-    <div role="status" aria-label="Finding replacements" className="grid grid-cols-[minmax(0,2fr)_auto_minmax(0,3fr)] items-center gap-2 sm:gap-4">
-      <Skeleton className="aspect-[488/680] w-full rounded-[4.75%/3.4%] bg-seam" />
+    <div
+      role="status"
+      aria-label="Finding replacements"
+      className="grid grid-cols-[minmax(0,2fr)_auto_minmax(0,3fr)] items-center gap-2 sm:gap-4"
+    >
+      <Skeleton className={`${CARD_SHAPE} w-full bg-seam`} />
       <ChevronRight aria-hidden className="size-6 text-seam" />
-      <Skeleton className="aspect-[488/680] w-full rounded-[4.75%/3.4%] bg-seam" />
+      <Skeleton className={`${CARD_SHAPE} w-full bg-seam`} />
     </div>
   );
 }

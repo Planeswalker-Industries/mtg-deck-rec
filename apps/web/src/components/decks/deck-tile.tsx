@@ -23,6 +23,7 @@ import { cn } from "cn";
 import { COLOR_NAMES, ColorIdentity } from "@/components/deck/color-identity";
 import { ExpandIcon } from "@/components/ui/expand-icon";
 import { displayName } from "@/lib/cards";
+import { SECTION_TITLE, FOCUS_RING, CARD_CORNERS } from "@/lib/constants";
 
 /** The deck stack photo (public/decks/deck-stack.webp, resized from the owner's deck_preview.png) at its pixel size. */
 const STACK = { src: "/decks/deck-stack.webp", width: 720, height: 679 } as const;
@@ -89,7 +90,7 @@ function updatedAgo(iso: string, now: number): string {
   return "Updated a long time ago";
 }
 
-const MENU_ITEM_FOCUS = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary";
+const MENU_ITEM_FOCUS = FOCUS_RING;
 
 /**
  * Depth for the stack photo, which is otherwise a flat cut-out on the paper: a soft contact shadow under it and a wider
@@ -129,7 +130,7 @@ export function DeckStack({ cardSrc, className }: { cardSrc: string; className?:
         height={CARD_PX.height}
         unoptimized
         style={LEAN_STYLE}
-        className={cn("absolute rounded-[4.75%/3.4%] bg-seam object-cover", LEAN_SHADOW)}
+        className={cn(`absolute ${CARD_CORNERS} bg-seam object-cover`, LEAN_SHADOW)}
       />
     </span>
   );
@@ -253,9 +254,7 @@ export function DeckTile({
             {describe(deck)}
           </span>
           <span className="mt-2 flex flex-col items-center gap-1.5 text-center">
-            <span className="line-clamp-2 font-heading text-xl leading-tight font-semibold tracking-tight break-words text-primary group-hover:underline">
-              {deck.name}
-            </span>
+            <span className={`line-clamp-2 ${SECTION_TITLE} break-words text-primary group-hover:underline`}>{deck.name}</span>
             <ColorIdentity identity={identityOf(deck)} size="lg" />
             <span aria-hidden suppressHydrationWarning className="text-sm text-muted-foreground">
               {updatedAgo(deck.updatedAt, now)}
@@ -306,7 +305,7 @@ export function DeckTile({
             aria-label={`Actions for ${deck.name}`}
             className="fixed inset-x-0 bottom-0 z-50 rounded-t-xl bg-popover px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] text-popover-foreground shadow-lift ring-1 ring-foreground/10 duration-200 animate-in fade-in-0 slide-in-from-bottom-8 motion-reduce:animate-none sm:hidden"
           >
-            <p className="truncate border-b border-seam pb-2 font-heading text-xl font-semibold tracking-tight">{deck.name}</p>
+            <p className={`${SECTION_TITLE} truncate border-b border-seam pb-2`}>{deck.name}</p>
             <div className="flex flex-col pt-1">
               {items.map((item) => (
                 <MenuEntry key={item.key} item={item} className="min-h-12 gap-3 px-2 text-base" />

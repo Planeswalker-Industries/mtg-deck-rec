@@ -4,7 +4,7 @@ import { useRef, useState, type ComponentProps } from "react";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import type { StatLine } from "@mtg/core/journey";
 import { cn } from "cn";
-import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
+import { Drawer, DrawerContent, DrawerTitle } from "@/components/ui/drawer";
 import { notifyTour, useTour } from "@/components/tour/tour-provider";
 import { LevelBadge, ScoreAfter, ScoreResult } from "./level";
 import { DeckStatsPanel, type StatAction } from "./deck-stats-panel";
@@ -31,7 +31,7 @@ type PanelProps = ComponentProps<typeof DeckStatsPanel>;
  * `after`). The sheet's header shows both scores, and the sheet marks each line the card moves or flips. What the card
  * changes also sits by the card (`StatChips`).
  *
- * The sheet has one close control: its handle row (tap, or swipe down). SheetContent's own corner button is off.
+ * The sheet has one close control: its handle row (tap, or swipe down). DrawerContent's own corner button is off.
  *
  * The first time the player opens the sheet on their own, it stays shut and the Deck stats tour runs instead (owner,
  * 2026-11-24). The tour ends on opening it, by swipe or tap.
@@ -71,10 +71,7 @@ export function DeckStatsFooter({ className, dock, ...panel }: PanelProps & { cl
     <>
       <div
         data-deck-stats-dock={dock}
-        className={cn(
-          "fixed inset-x-0 bottom-0 z-40 border-t border-seam bg-sleeve pb-[env(safe-area-inset-bottom)]",
-          className,
-        )}
+        className={cn("fixed inset-x-0 bottom-0 z-40 border-t border-seam bg-sleeve pb-[env(safe-area-inset-bottom)]", className)}
       >
         <button
           type="button"
@@ -118,15 +115,15 @@ export function DeckStatsFooter({ className, dock, ...panel }: PanelProps & { cl
           </span>
         </button>
       </div>
-      <Sheet closeOnBack open={open} onOpenChange={setOpen}>
-        <SheetContent
+      <Drawer closeOnBack open={open} onOpenChange={setOpen}>
+        <DrawerContent
           id="deck-stats-sheet"
           side="bottom"
           showCloseButton={false}
           aria-describedby={undefined}
           // A fixed header row over a body that scrolls on its own: a sticky header let the readout show above and
           // behind it, and the body's scroll never chains to the page.
-          className="mx-auto flex max-h-[75lvh] w-full max-w-xl flex-col gap-0 overflow-hidden rounded-t-2xl border-seam bg-sleeve p-0"
+          className="flex max-h-[75lvh] flex-col overflow-hidden p-0"
         >
           <button
             type="button"
@@ -143,9 +140,9 @@ export function DeckStatsFooter({ className, dock, ...panel }: PanelProps & { cl
             onClick={() => setOpen(false)}
           >
             {/* A span, not the default h2: a heading can't sit inside a button. It still names the dialog. */}
-            <SheetTitle asChild>
-              <span className="text-base font-semibold">Deck stats</span>
-            </SheetTitle>
+            <DrawerTitle asChild className="font-sans text-base font-semibold tracking-normal">
+              <span>Deck stats</span>
+            </DrawerTitle>
             <span className="flex items-center gap-3">
               <LevelBadge level={report.level} okCount={report.okCount} total={report.total} />
               {scoreAfter}
@@ -155,8 +152,8 @@ export function DeckStatsFooter({ className, dock, ...panel }: PanelProps & { cl
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-2 pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
             <DeckStatsPanel {...panel} {...actions} />
           </div>
-        </SheetContent>
-      </Sheet>
+        </DrawerContent>
+      </Drawer>
     </>
   );
 }

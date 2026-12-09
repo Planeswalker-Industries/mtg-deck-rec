@@ -1,16 +1,16 @@
 "use client";
 
-import { useId, useState, type ReactNode, type Ref } from "react";
+import { useId, useState, type Ref } from "react";
 import Link from "next/link";
 import type { Route } from "next";
 import type { Bracket, DeckBudget } from "@mtg/core/contract";
 import { deckBudgetSchema } from "@mtg/core/schemas";
 import { cn } from "cn";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { ErrorText } from "@/components/ui/error-text";
+import { HintLabel } from "@/components/ui/hint-label";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { HINT_TEXT, TEXT_LINK } from "@/lib/constants";
+import { TEXT_LINK, LABEL_TITLE } from "@/lib/constants";
 import { BRACKETS, bracketLabel } from "@/lib/labels";
 
 /** The most a budget field takes: "$100,000.00" plus a stray space. */
@@ -38,28 +38,15 @@ const FIELDS: readonly { key: Field; label: string; help: string }[] = [
 /** The typed text as a dollar amount: blank is none, anything else not a number is NaN (the schema refuses it). */
 const amountOf = (text: string): number | undefined => (text.trim() === "" ? undefined : Number(text.trim().replace(/^\$/, "")));
 
+/** What the Bracket label opens. */
+const BRACKET_HELP =
+  "How strong the deck should play. Suggestions keep to it, and a deck above it is brought down to it. 3 (Upgraded) suits most tables.";
+
 /** The text a budget field starts with. */
 const textOf = (usd: number | undefined) => (usd === undefined ? "" : String(usd));
 
 /** A budget as one comparable value. */
 const keyOf = (budget: DeckBudget | undefined) => `${budget?.cardCapUsd ?? ""}|${budget?.spendUsd ?? ""}`;
-
-/** A label that opens what its control means: white with a blue dotted underline, tapped or clicked (`HINT_TEXT`). */
-function HintLabel({ label, title, children, htmlFor }: { label: string; title: string; children: ReactNode; htmlFor?: string }) {
-  return (
-    <Dialog>
-      <DialogTrigger className={cn("w-fit min-h-11 cursor-pointer text-sm font-semibold", HINT_TEXT)} aria-describedby={htmlFor}>
-        {label}
-      </DialogTrigger>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
-          <DialogDescription>{children}</DialogDescription>
-        </DialogHeader>
-      </DialogContent>
-    </Dialog>
-  );
-}
 
 /**
  * The two budget fields (T091), on the start form and in the Deck stats sheet: Max per card and Max to spend, in
@@ -112,8 +99,8 @@ export function BudgetFields({
       <div className="grid grid-cols-2 gap-3 sm:max-w-md">
         {FIELDS.map(({ key, label, help }) => (
           <div key={key} className="flex flex-col">
-            <HintLabel label={label} title={label} htmlFor={`${id}-${key}`}>
-              {help} Leave it blank for no limit.
+            <HintLabel title={label} describes={`${id}-${key}`} explanation={`${help} Leave it blank for no limit.`}>
+              {label}
             </HintLabel>
             <div className="relative">
               <span aria-hidden className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 font-mono text-muted-foreground">
@@ -177,12 +164,11 @@ export function StartSettings({
   return (
     <div className="flex flex-col gap-3">
       <div data-tour={tour && `${tour}.bracket`} className="flex flex-wrap items-center gap-x-4 gap-y-1">
-        <HintLabel label="Bracket" title="Bracket" htmlFor={`${id}-bracket`}>
-          How strong the deck should play. Suggestions keep to it, and a deck above it is brought down to it. 3 (Upgraded) suits most
-          tables.
+        <HintLabel title="Bracket" describes={`${id}-bracket`} explanation={BRACKET_HELP}>
+          Bracket
         </HintLabel>
         <Select value={String(bracket)} onValueChange={(value) => onBracket(Number(value) as Bracket)}>
-          <SelectTrigger ref={bracketRef} id={`${id}-bracket`} aria-label="Bracket" className="h-11 min-w-44 bg-sleeve">
+          <SelectTrigger ref={bracketRef} id={`${id}-bracket`} aria-label="Bracket" className="h-11 min-w-44">
             <SelectValue>{bracketLabel[bracket]}</SelectValue>
           </SelectTrigger>
           <SelectContent position="popper" align="start">
@@ -195,7 +181,7 @@ export function StartSettings({
         </Select>
       </div>
       <div role="group" aria-labelledby={`${id}-budget`} data-tour={tour && `${tour}.budget`} className="flex flex-col gap-1">
-        <h3 id={`${id}-budget`} className="text-sm font-semibold">
+        <h3 id={`${id}-budget`} className={LABEL_TITLE}>
           Budget
         </h3>
         <BudgetFields budget={budget} onBudget={onBudget} importHref={importHref} />

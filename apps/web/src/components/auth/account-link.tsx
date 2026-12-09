@@ -4,9 +4,9 @@ import { AccountCollectionSync } from "@/components/collection/account-collectio
 import { createAuthClient, getCurrentUser } from "@/lib/server/auth";
 import { openAdminCounts } from "@/lib/server/feedback";
 import { MainNav } from "@/components/layout/main-nav";
+import { FOCUS_RING } from "@/lib/constants";
 
-const LINK =
-  "flex size-11 items-center justify-center rounded-full text-primary hover:bg-primary/10 focus-visible:outline-2 focus-visible:outline-primary";
+const LINK = `${FOCUS_RING} flex size-11 items-center justify-center rounded-full text-primary hover:bg-primary/10`;
 
 /**
  * Header navigation that depends on the session: account-only links and the account control. Reads the session, so

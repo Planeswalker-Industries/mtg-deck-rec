@@ -7,7 +7,7 @@ import { CardPanel, DecisionButtons, type DecisionTone } from "@/components/card
 import { usePreloadCardImages } from "@/components/cards/dealt-card";
 import { useBrowseSwipe } from "@/components/cards/use-browse-swipe";
 import { useCardRules } from "@/lib/card-rules";
-import { CARD_IMAGES_AHEAD } from "@/lib/constants";
+import { CARD_IMAGES_AHEAD, SECTION_TITLE } from "@/lib/constants";
 import { StatChips } from "../deck-stats/stat-chips";
 import { useStatPreview } from "../deck-stats/stat-preview";
 import { SWIPE_COOLDOWN_MS } from "../swipe-rater";
@@ -143,11 +143,10 @@ export function SingleSwipe({
  */
 export function SwipeDone({ title, message, children }: { title?: ReactNode; message: string; children?: ReactNode }) {
   return (
-    <div role="status" className="mx-auto flex w-full max-w-md flex-col items-center gap-3 px-5 py-8 text-center">
-      {title && <p className="font-heading text-xl leading-tight font-semibold tracking-tight text-balance">{title}</p>}
+    <div role="status" className="mx-auto flex w-full max-w-md flex-col items-center gap-3 px-4 py-8 text-center">
+      {title && <p className={`${SECTION_TITLE} text-balance`}>{title}</p>}
       <p className="max-w-prose text-sm text-muted-foreground text-pretty">{message}</p>
       {children && <div className="mt-1 flex flex-wrap justify-center gap-2">{children}</div>}
     </div>
   );
 }
-

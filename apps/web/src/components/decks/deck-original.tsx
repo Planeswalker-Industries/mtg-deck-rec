@@ -14,9 +14,10 @@ import type { DeckView } from "@/components/decks/deck-view";
 import { Button } from "@/components/ui/button";
 import { getApis } from "@/lib/api/client";
 import { formatAsOf } from "@/lib/format";
-import { TEXT_LINK } from "@/lib/constants";
+import { TEXT_LINK, SUBSECTION_TITLE, SECTION_TITLE, FOCUS_RING } from "@/lib/constants";
 import type { DeckBuildInfo, DeckOriginal as DeckOriginalData } from "@/lib/server/deck-page";
 import { ErrorText } from "@/components/ui/error-text";
+import { Sheet } from "@/components/ui/sheet";
 
 /**
  * How the deck differs from the one its owner first brought, and for the owner a way to put that one back.
@@ -89,7 +90,7 @@ export function DeckOriginal({
     );
 
   return (
-    <section aria-labelledby="deck-original" className="sheet flex flex-col gap-4 p-4 sm:p-6">
+    <Sheet aria-labelledby="deck-original" className="flex flex-col gap-4">
       <div>
         <h2 id="deck-original">
           <button
@@ -97,7 +98,7 @@ export function DeckOriginal({
             aria-expanded={open}
             aria-controls={bodyId}
             onClick={() => setOpen((o) => !o)}
-            className="flex min-h-11 items-center gap-2 rounded-md font-heading text-xl font-semibold tracking-tight focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+            className={`flex min-h-11 items-center gap-2 rounded-lg ${SECTION_TITLE} ${FOCUS_RING}`}
           >
             <ChevronDown aria-hidden className={cn("size-5 text-primary transition-transform", !open && "-rotate-90")} />
             Changelog
@@ -126,13 +127,13 @@ export function DeckOriginal({
           <div className={view === "plates" ? "grid grid-cols-2 items-start gap-x-3" : "flex flex-col gap-4"}>
             {original.out.length > 0 && (
               <div className="flex flex-col gap-2">
-                <h3 className="font-heading text-lg font-semibold text-cut">Out</h3>
+                <h3 className={`${SUBSECTION_TITLE} text-cut`}>Out</h3>
                 {grid(out, "Cards taken out since the original", "cut")}
               </div>
             )}
             {original.in.length > 0 && (
               <div className="flex flex-col gap-2">
-                <h3 className="font-heading text-lg font-semibold text-add">In</h3>
+                <h3 className={`${SUBSECTION_TITLE} text-add`}>In</h3>
                 {grid(put, "Cards put in since the original", "add")}
               </div>
             )}
@@ -160,6 +161,6 @@ export function DeckOriginal({
         </div>
       )}
       {error && <ErrorText>{error}</ErrorText>}
-    </section>
+    </Sheet>
   );
 }

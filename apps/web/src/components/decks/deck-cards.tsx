@@ -19,6 +19,8 @@ import { useCardSort, useDeckView } from "@/components/decks/deck-view";
 import { Button } from "@/components/ui/button";
 import type { DeckPageData } from "@/lib/server/deck-page";
 import { cardCategoryLabel } from "@/lib/labels";
+import { Sheet } from "@/components/ui/sheet";
+import { SECTION_TITLE } from "@/lib/constants";
 
 /**
  * A saved deck's cards: the 99 by type, then the changes from the original when there are any. A toolbar strip with
@@ -74,10 +76,10 @@ export function DeckCards({
         a deck with no cards (no filters). With neither left to show from sm up, the strip goes there.
       */}
       {(settings || groups.length === 0 || exportActions) && (
-        <div className={cn("sheet flex flex-col px-4 py-1 sm:px-6", !settings && groups.length > 0 && "sm:hidden")}>
+        <Sheet as="div" padding="bar" className={cn("flex flex-col", !settings && groups.length > 0 && "sm:hidden")}>
           {settings && <div className="flex flex-wrap items-center gap-x-4">{settings}</div>}
           <div className={cn("flex items-center gap-2", groups.length > 0 && "sm:hidden")}>{exportActions}</div>
-        </div>
+        </Sheet>
       )}
 
       {groups.length > 0 && (
@@ -96,24 +98,22 @@ export function DeckCards({
       )}
 
       {groups.length === 0 ? (
-        <p className="sheet p-4 text-muted-foreground sm:p-6">This deck has no cards yet.</p>
+        <Sheet as="p" className="text-muted-foreground">
+          This deck has no cards yet.
+        </Sheet>
       ) : sorted.length === 0 ? (
-        <div className="sheet flex flex-col items-start gap-2 p-4 sm:p-6">
+        <Sheet as="div" className="flex flex-col items-start gap-2">
           <p>No cards in this deck match those filters.</p>
           {hasCardFilters(filters) && (
             <Button type="button" variant="outline" onClick={() => setFilters(EMPTY_CARD_FILTERS)}>
               Clear filters
             </Button>
           )}
-        </div>
+        </Sheet>
       ) : (
         sorted.map((group) => (
-          <section
-            key={group.category}
-            aria-labelledby={`group-${group.category}`}
-            className="sheet flex flex-col gap-3 px-4 pt-3 pb-4 sm:px-6 sm:pt-4 sm:pb-6 lg:px-8 lg:pb-8"
-          >
-            <h2 id={`group-${group.category}`} className="font-heading text-xl font-semibold tracking-tight">
+          <Sheet padding="wide" key={group.category} aria-labelledby={`group-${group.category}`} className="flex flex-col gap-3">
+            <h2 id={`group-${group.category}`} className={SECTION_TITLE}>
               {cardCategoryLabel[group.category]}{" "}
               <span className="text-base font-normal text-muted-foreground font-mono">
                 {group.cards.reduce((n, c) => n + c.quantity, 0)}
@@ -136,7 +136,7 @@ export function DeckCards({
                 }))}
               />
             )}
-          </section>
+          </Sheet>
         ))
       )}
 

@@ -12,9 +12,9 @@ import { ErrorText } from "@/components/ui/error-text";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { AdminDataProvider } from "./data-provider";
+import { LABEL_TITLE, SECTION_TITLE } from "@/lib/constants";
 
 const SECTION = "flex min-w-0 flex-col gap-2 border-t border-seam pt-4 first:border-t-0 first:pt-0";
-const SECTION_HEADING = "font-heading text-xl leading-tight font-semibold";
 const STEP = "text-sm font-semibold text-brass";
 const PROSE = "max-w-prose text-sm";
 const FORMULA = "overflow-x-auto border-l-2 border-brass bg-sleeve px-3 py-2 font-mono text-sm whitespace-pre";
@@ -123,7 +123,7 @@ function Explainer({ d }: { d: AdminBuildExplainer }) {
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <section aria-labelledby="bx-overview" className={SECTION}>
-        <h2 id="bx-overview" className={SECTION_HEADING}>
+        <h2 id="bx-overview" className={SECTION_TITLE}>
           One card at a time, never going back
         </h2>
         <div className="grid min-w-0 gap-4 md:grid-cols-2">
@@ -155,7 +155,7 @@ function Explainer({ d }: { d: AdminBuildExplainer }) {
 
       <section aria-labelledby="bx-inputs" className={SECTION}>
         <p className={STEP}>Step 1</p>
-        <h2 id="bx-inputs" className={SECTION_HEADING}>
+        <h2 id="bx-inputs" className={SECTION_TITLE}>
           What goes in
         </h2>
         <p className={PROSE}>
@@ -175,7 +175,7 @@ function Explainer({ d }: { d: AdminBuildExplainer }) {
 
       <section aria-labelledby="bx-pool" className={SECTION}>
         <p className={STEP}>Step 2</p>
-        <h2 id="bx-pool" className={SECTION_HEADING}>
+        <h2 id="bx-pool" className={SECTION_TITLE}>
           The pool: at most <Num>{d.poolCards * 2}</Num> owned cards
         </h2>
         <ol className={LIST}>
@@ -196,7 +196,7 @@ function Explainer({ d }: { d: AdminBuildExplainer }) {
 
       <section aria-labelledby="bx-score" className={SECTION}>
         <p className={STEP}>Step 3</p>
-        <h2 id="bx-score" className={SECTION_HEADING}>
+        <h2 id="bx-score" className={SECTION_TITLE}>
           The score
         </h2>
         <div className="grid min-w-0 gap-4 md:grid-cols-2">
@@ -226,7 +226,7 @@ function Explainer({ d }: { d: AdminBuildExplainer }) {
 
       <section aria-labelledby="bx-targets" className={SECTION}>
         <p className={STEP}>Step 4</p>
-        <h2 id="bx-targets" className={SECTION_HEADING}>
+        <h2 id="bx-targets" className={SECTION_TITLE}>
           The skeleton
         </h2>
         <p className={PROSE}>
@@ -285,7 +285,7 @@ function Explainer({ d }: { d: AdminBuildExplainer }) {
 
       <section aria-labelledby="bx-roles" className={SECTION}>
         <p className={STEP}>Step 5</p>
-        <h2 id="bx-roles" className={SECTION_HEADING}>
+        <h2 id="bx-roles" className={SECTION_TITLE}>
           Role quotas first
         </h2>
         <ol className={LIST}>
@@ -301,7 +301,7 @@ function Explainer({ d }: { d: AdminBuildExplainer }) {
 
       <section aria-labelledby="bx-bands" className={SECTION}>
         <p className={STEP}>Step 6</p>
-        <h2 id="bx-bands" className={SECTION_HEADING}>
+        <h2 id="bx-bands" className={SECTION_TITLE}>
           Card types and curve, up to the bottom of their bands
         </h2>
         <p className={PROSE}>
@@ -313,7 +313,7 @@ function Explainer({ d }: { d: AdminBuildExplainer }) {
 
       <section aria-labelledby="bx-fill" className={SECTION}>
         <p className={STEP}>Step 7</p>
-        <h2 id="bx-fill" className={SECTION_HEADING}>
+        <h2 id="bx-fill" className={SECTION_TITLE}>
           Greedy fill
         </h2>
         <ol className={LIST}>
@@ -330,7 +330,7 @@ function Explainer({ d }: { d: AdminBuildExplainer }) {
 
       <section aria-labelledby="bx-lands" className={SECTION}>
         <p className={STEP}>Step 8</p>
-        <h2 id="bx-lands" className={SECTION_HEADING}>
+        <h2 id="bx-lands" className={SECTION_TITLE}>
           Nonbasic lands, colour sources first
         </h2>
         <ol className={LIST}>
@@ -353,7 +353,7 @@ function Explainer({ d }: { d: AdminBuildExplainer }) {
 
       <section aria-labelledby="bx-basics" className={SECTION}>
         <p className={STEP}>Step 9</p>
-        <h2 id="bx-basics" className={SECTION_HEADING}>
+        <h2 id="bx-basics" className={SECTION_TITLE}>
           Basics fill the land count
         </h2>
         <p className={PROSE}>
@@ -364,7 +364,7 @@ function Explainer({ d }: { d: AdminBuildExplainer }) {
 
       <section aria-labelledby="bx-result" className={SECTION}>
         <p className={STEP}>Step 10</p>
-        <h2 id="bx-result" className={SECTION_HEADING}>
+        <h2 id="bx-result" className={SECTION_TITLE}>
           What comes back
         </h2>
         <p className={PROSE}>
@@ -375,7 +375,7 @@ function Explainer({ d }: { d: AdminBuildExplainer }) {
       </section>
 
       <section aria-labelledby="bx-pitfalls" className={SECTION}>
-        <h2 id="bx-pitfalls" className={SECTION_HEADING}>
+        <h2 id="bx-pitfalls" className={SECTION_TITLE}>
           Pitfalls, worst first
         </h2>
         <ul className="flex max-w-prose flex-col divide-y divide-seam">
@@ -521,8 +521,8 @@ function ShrinkCalculator({ alpha: storedAlpha, edhrecCap }: { alpha: number; ed
     ["bx-alpha", "Prior weight α, decks", alpha, setAlpha],
   ];
   return (
-    <div className="flex min-w-0 flex-col gap-2 rounded-lg border border-seam bg-sleeve p-3">
-      <h3 className="text-sm font-semibold">Play rate, shrunk</h3>
+    <div className="flex min-w-0 flex-col gap-2 rounded-lg border border-seam p-3">
+      <h3 className={LABEL_TITLE}>Play rate, shrunk</h3>
       <p className={PROSE}>
         A rate from a handful of decks is noise, so it&apos;s pulled toward the colours&apos; rate with <Num>{storedAlpha}</Num> decks of
         weight, or toward EDHREC&apos;s rate with up to <Num>{edhrecCap}</Num> when EDHREC lists the card for this commander.

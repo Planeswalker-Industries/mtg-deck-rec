@@ -10,6 +10,7 @@ import { DealtCard } from "./dealt-card";
 import { ZoomableCard, type ZoomPrintings } from "@/components/cards/card-zoom";
 import { ManaCost } from "@/components/cards/mana-cost";
 import { displayName } from "@/lib/cards";
+import { CARD_CORNERS } from "@/lib/constants";
 
 /** The floating card shown beside a hovered row: the `normal` image's own width at half size, so it stays sharp. */
 const PREVIEW_WIDTH_PX = 244;
@@ -305,7 +306,7 @@ export function CardPlate({
         createPortal(
           <div
             aria-hidden
-            className="pointer-events-none fixed z-60 rounded-[4.75%/3.5%] shadow-lift"
+            className={`pointer-events-none fixed z-60 ${CARD_CORNERS} shadow-lift`}
             style={{ top: preview.top, left: preview.left, width: PREVIEW_WIDTH_PX }}
           >
             <DealtCard card={card} variant="normal" alt="" sizes={`${PREVIEW_WIDTH_PX}px`} eager />

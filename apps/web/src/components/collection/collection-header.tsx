@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { Download, Link2, Settings, Trash2, Upload, Image as ImageIcon } from "lucide-react";
 import { collectionGroup, collectionValue, printingImages } from "@mtg/core/collection";
@@ -20,13 +20,14 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { ErrorText } from "@/components/ui/error-text";
+import { Tip } from "@/components/ui/tip";
 import { getApis } from "@/lib/api/client";
 import { displayName } from "@/lib/cards";
 import { setBrowserCollectionArt } from "@/lib/collection-display-prefs";
 import { COLLECTION_EXPORT_FILE, collectionExportHref, type CollectionExportFormat } from "@/lib/collection-export";
 import { withCollectionWrite } from "@/lib/collection-lock";
 import { clearCollection, loadCollection } from "@/lib/collection-store";
-import { HINT_TEXT, SEAL_BUTTON } from "@/lib/constants";
+import { SEAL_BUTTON, TIP_TEXT, PAGE_TITLE } from "@/lib/constants";
 import { downloadText } from "@/lib/deck-download";
 import { formatUsd } from "@/lib/format";
 import { COLLECTION_VISTA } from "@/lib/landing-art";
@@ -119,7 +120,7 @@ export function CollectionHeader({
       <div className="flex flex-wrap items-start gap-3">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-x-3">
-            <h1 id="collection-heading" className="font-heading text-2xl leading-none font-semibold tracking-tight">
+            <h1 id="collection-heading" className={PAGE_TITLE}>
               {heading}
             </h1>
             {/* Phones: the counts beside the heading, as unique / total, explained on a tap. */}
@@ -148,59 +149,17 @@ export function CollectionHeader({
   );
 }
 
-/**
- * The counts beside the heading on phones, "1,099 / 2,596": a hint that opens "1,099 unique cards of a total 2,596"
- * on a tap or a click (and under a resting mouse), never on hover alone.
- */
+/** The counts beside the heading on phones, "1,099 / 2,596": a tip that opens "1,099 unique cards of a total 2,596". */
 function TotalsHint({ unique, total, className }: { unique: number; total: number; className?: string }) {
-  const [open, setOpen] = useState(false);
-  const id = useId();
-  const box = useRef<HTMLSpanElement>(null);
   const explanation = `${count(unique)} unique cards of a total ${count(total)}`;
-  // A tap anywhere else, or Escape, closes it.
-  useEffect(() => {
-    if (!open) return;
-    const onPointer = (e: PointerEvent) => {
-      if (!box.current?.contains(e.target as Node)) setOpen(false);
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
-    };
-    document.addEventListener("pointerdown", onPointer);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("pointerdown", onPointer);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [open]);
   return (
-    <span
-      ref={box}
-      className={cn("relative", className)}
-      onPointerEnter={(e) => e.pointerType === "mouse" && setOpen(true)}
-      onPointerLeave={(e) => e.pointerType === "mouse" && setOpen(false)}
+    <Tip
+      aria-label={explanation}
+      content={explanation}
+      className={cn("inline-flex min-h-11 items-center tabular-nums", TIP_TEXT, className)}
     >
-      <button
-        type="button"
-        aria-label={explanation}
-        aria-expanded={open}
-        aria-describedby={open ? id : undefined}
-        // Opens, never toggles: a mouse resting on it has already opened it, and a click must not close it again.
-        onClick={() => setOpen(true)}
-        className={cn("inline-flex min-h-11 items-center tabular-nums", HINT_TEXT)}
-      >
-        {count(unique)} / {count(total)}
-      </button>
-      {open && (
-        <span
-          role="tooltip"
-          id={id}
-          className="absolute top-full right-0 z-30 w-max max-w-60 rounded-md border border-seam bg-sleeve px-2 py-1 text-sm text-foreground shadow-lift"
-        >
-          {explanation}
-        </span>
-      )}
-    </span>
+      {count(unique)} / {count(total)}
+    </Tip>
   );
 }
 

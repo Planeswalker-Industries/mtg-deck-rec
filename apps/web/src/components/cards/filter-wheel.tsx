@@ -1,12 +1,14 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import Image from "next/image";
 import { AnimatePresence, motion, useReducedMotion, type PanInfo } from "motion/react";
 import type { ManaColor } from "@mtg/core/collection";
 import { cn } from "cn";
 import { MANA_SYMBOL_URL } from "@/components/deck/color-identity";
+import { useIsClient } from "@/lib/use-is-client";
+import { FOCUS_RING } from "@/lib/constants";
 
 /** The wheel's diameter on a 390 px phone: each wedge's icon gets a full 44 px target with room around it. */
 const WHEEL_PX = 300;
@@ -125,7 +127,7 @@ export function FilterWheel({
   const reduce = useReducedMotion();
   const dragged = useRef(false);
   const wheel = useRef<HTMLDivElement>(null);
-  const client = useSyncExternalStore(noSubscribe, isClient, isServer);
+  const client = useIsClient();
 
   // The page passes a new onClose each render; the listeners read the latest one, so they're set up once per opening
   // (and the focus moves to the first wedge once, not on every toggle).
@@ -260,7 +262,7 @@ export function FilterWheel({
                   aria-pressed={s.on}
                   aria-label={s.label}
                   onClick={toggle(s)}
-                  className="absolute flex items-center justify-center rounded-full transition-opacity duration-200 focus-visible:outline-2 focus-visible:outline-primary"
+                  className={`${FOCUS_RING} absolute flex items-center justify-center rounded-full transition-opacity duration-200`}
                   style={{
                     width: ICON_TARGET_PX,
                     height: ICON_TARGET_PX,
@@ -288,10 +290,6 @@ export function FilterWheel({
     document.body,
   );
 }
-
-const noSubscribe = () => () => undefined;
-const isClient = () => true;
-const isServer = () => false;
 
 /**
  * Which of a page's wheels is open, and where it opens from. `openWheel` is the buttons' `onOpen`: it puts a phone's
@@ -376,7 +374,7 @@ export function WheelButton({
         onOpen({ x: box.left + box.width / 2, y: box.top + box.height / 2, top: box.top, bottom: box.bottom }, e.currentTarget);
       }}
       className={cn(
-        "flex h-11 min-w-0 items-center justify-center gap-1 overflow-hidden rounded-md border border-primary px-2 text-primary transition-colors hover:bg-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
+        `${FOCUS_RING} flex h-11 min-w-0 items-center justify-center gap-1 overflow-hidden rounded-md border border-primary px-2 text-primary transition-colors hover:bg-primary/10`,
         className,
       )}
     >

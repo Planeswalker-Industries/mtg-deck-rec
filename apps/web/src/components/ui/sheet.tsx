@@ -1,165 +1,48 @@
-"use client"
-
-import * as React from "react"
-import { cn } from "cn"
-import { Dialog as SheetPrimitive } from "radix-ui"
-
-import { Button } from "@/components/ui/button"
-import { useCloseOnBack } from "@/lib/close-on-back"
-import { XIcon } from "lucide-react"
+import type { ComponentPropsWithoutRef, ElementType } from "react";
+import { cn } from "cn";
 
 /**
- * `closeOnBack`: the browser's Back button closes the sheet instead of leaving the page. For card previews and panels
- * like Deck stats, not for sheets that ask something (save, confirm) or hold links (see `useCloseOnBack`).
+ * How much paper a sheet leaves around its content. Every sheet on the site is one of these (docs/styleguide.md).
+ * - `page`: a section of a page, and a plain page's one sheet.
+ * - `wide`: a page's opening sheet and the long sections of the card and commander pages, roomier on desktops.
+ * - `feature`: the homepage's sheets, the one place with display spacing.
+ * - `compact`: a panel inside a tool's column (the deck tool's round, its review), where width is short at every size.
+ * - `note`: one line of text (a source credit, a note under a list).
+ * - `bar`: one row of controls (a filter row, a view switch), whose own 44 px targets set its height.
+ * - `none`: the content lays out its own edges (art across the top, a scroll box inside, a floating layer).
  */
-function Sheet({
-  closeOnBack = false,
-  open: openProp,
-  defaultOpen = false,
-  onOpenChange,
-  ...props
-}: React.ComponentProps<typeof SheetPrimitive.Root> & { closeOnBack?: boolean }) {
-  const [uncontrolledOpen, setUncontrolledOpen] = React.useState(defaultOpen)
-  const open = openProp ?? uncontrolledOpen
-  const setOpen = (next: boolean) => {
-    if (openProp === undefined) setUncontrolledOpen(next)
-    onOpenChange?.(next)
-  }
-  useCloseOnBack(closeOnBack && open, () => setOpen(false))
-  return <SheetPrimitive.Root data-slot="sheet" open={open} onOpenChange={setOpen} {...props} />
-}
+export const SHEET_PADDING = {
+  none: "",
+  bar: "px-4 py-2 sm:px-6",
+  note: "px-4 py-3 sm:px-6",
+  compact: "p-4",
+  page: "p-4 sm:p-6",
+  wide: "p-4 sm:p-6 lg:p-8",
+  feature: "px-4 py-8 sm:px-8 md:py-10",
+} as const;
 
-function SheetTrigger({
-  ...props
-}: React.ComponentProps<typeof SheetPrimitive.Trigger>) {
-  return <SheetPrimitive.Trigger data-slot="sheet-trigger" {...props} />
-}
+export type SheetPadding = keyof typeof SHEET_PADDING;
 
-function SheetClose({
-  ...props
-}: React.ComponentProps<typeof SheetPrimitive.Close>) {
-  return <SheetPrimitive.Close data-slot="sheet-close" {...props} />
-}
+/** A page's sheets, one under the other, with the wood showing between them. */
+export const SHEET_STACK = "flex flex-col gap-4 md:gap-6";
 
-function SheetPortal({
-  ...props
-}: React.ComponentProps<typeof SheetPrimitive.Portal>) {
-  return <SheetPrimitive.Portal data-slot="sheet-portal" {...props} />
-}
+/** Edge to edge on phones: the sheet takes the page column's gutter back, so its copy keeps the screen's width. */
+export const SHEET_BLEED = "max-sm:-mx-4";
 
-function SheetOverlay({
-  className,
-  ...props
-}: React.ComponentProps<typeof SheetPrimitive.Overlay>) {
-  return (
-    <SheetPrimitive.Overlay
-      data-slot="sheet-overlay"
-      className={cn(
-        "fixed inset-0 z-50 bg-black/50 duration-100 data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0",
-        className
-      )}
-      {...props}
-    />
-  )
-}
+type SheetProps<T extends ElementType> = {
+  as?: T;
+  padding?: SheetPadding;
+  /** Keep the wood showing beside the sheet on phones; for a sheet that sits inside a narrower column. */
+  inset?: boolean;
+} & Omit<ComponentPropsWithoutRef<T>, "as">;
 
-function SheetContent({
-  className,
-  children,
-  side = "right",
-  showCloseButton = true,
-  ...props
-}: React.ComponentProps<typeof SheetPrimitive.Content> & {
-  side?: "top" | "right" | "bottom" | "left"
-  showCloseButton?: boolean
-}) {
-  return (
-    <SheetPortal>
-      <SheetOverlay />
-      <SheetPrimitive.Content
-        data-slot="sheet-content"
-        data-side={side}
-        className={cn(
-          "fixed z-50 flex flex-col gap-4 bg-popover bg-clip-padding text-sm text-popover-foreground shadow-lg transition duration-200 ease-in-out data-[side=bottom]:inset-x-0 data-[side=bottom]:bottom-0 data-[side=bottom]:h-auto data-[side=bottom]:border-t data-[side=left]:inset-y-0 data-[side=left]:left-0 data-[side=left]:h-full data-[side=left]:w-3/4 data-[side=left]:border-r data-[side=right]:inset-y-0 data-[side=right]:right-0 data-[side=right]:h-full data-[side=right]:w-3/4 data-[side=right]:border-l data-[side=top]:inset-x-0 data-[side=top]:top-0 data-[side=top]:h-auto data-[side=top]:border-b data-[side=left]:sm:max-w-sm data-[side=right]:sm:max-w-sm data-open:animate-in data-open:fade-in-0 data-[side=bottom]:data-open:slide-in-from-bottom-10 data-[side=left]:data-open:slide-in-from-left-10 data-[side=right]:data-open:slide-in-from-right-10 data-[side=top]:data-open:slide-in-from-top-10 data-closed:animate-out data-closed:fade-out-0 data-[side=bottom]:data-closed:slide-out-to-bottom-10 data-[side=left]:data-closed:slide-out-to-left-10 data-[side=right]:data-closed:slide-out-to-right-10 data-[side=top]:data-closed:slide-out-to-top-10",
-          className
-        )}
-        {...props}
-      >
-        {children}
-        {showCloseButton && (
-          <SheetPrimitive.Close data-slot="sheet-close" asChild>
-            <Button
-              variant="ghost"
-              className="absolute top-3 right-3"
-              size="icon-sm"
-            >
-              <XIcon
-              />
-              <span className="sr-only">Close</span>
-            </Button>
-          </SheetPrimitive.Close>
-        )}
-      </SheetPrimitive.Content>
-    </SheetPortal>
-  )
-}
-
-function SheetHeader({ className, ...props }: React.ComponentProps<"div">) {
-  return (
-    <div
-      data-slot="sheet-header"
-      className={cn("flex flex-col gap-0.5 p-4", className)}
-      {...props}
-    />
-  )
-}
-
-function SheetFooter({ className, ...props }: React.ComponentProps<"div">) {
-  return (
-    <div
-      data-slot="sheet-footer"
-      className={cn("mt-auto flex flex-col gap-2 p-4", className)}
-      {...props}
-    />
-  )
-}
-
-function SheetTitle({
-  className,
-  ...props
-}: React.ComponentProps<typeof SheetPrimitive.Title>) {
-  return (
-    <SheetPrimitive.Title
-      data-slot="sheet-title"
-      className={cn(
-        "text-base font-normal text-foreground",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-function SheetDescription({
-  className,
-  ...props
-}: React.ComponentProps<typeof SheetPrimitive.Description>) {
-  return (
-    <SheetPrimitive.Description
-      data-slot="sheet-description"
-      className={cn("text-sm text-muted-foreground", className)}
-      {...props}
-    />
-  )
-}
-
-export {
-  Sheet,
-  SheetTrigger,
-  SheetClose,
-  SheetContent,
-  SheetHeader,
-  SheetFooter,
-  SheetTitle,
-  SheetDescription,
+/**
+ * A square-cornered sheet of cream paper laid on the walnut table (the `sheet` utility, globals.css): every page
+ * section is one, with wood between it and the next. Never put a sheet inside another, and never make one the scroll
+ * box: a scrolling sheet holds a scroll div. `className` takes layout (flex, grid, gap, width), never padding or a
+ * background. The slide-in panel is `Drawer` (`ui/drawer.tsx`).
+ */
+export function Sheet<T extends ElementType = "section">({ as, padding = "page", inset = false, className, ...rest }: SheetProps<T>) {
+  const Component: ElementType = as ?? "section";
+  return <Component className={cn("sheet", SHEET_PADDING[padding], !inset && SHEET_BLEED, className)} {...rest} />;
 }

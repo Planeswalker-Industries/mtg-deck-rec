@@ -201,6 +201,8 @@
   );
   --wood-bar-rule: color-mix(in oklch, var(--brass) 45%, transparent); /* the brass rule along the bar's edge */
 
+  /* What dims the page behind a dialog or a drawer: onyx 950 at half strength, so the page still shows where it is. */
+  --scrim: color-mix(in oklch, var(--wood-bar) 50%, transparent);
   /* A tour's dimmed page: onyx 950 at 72%, dark enough that the lit element is the one thing to look at. */
   --tour-scrim: color-mix(in oklch, var(--wood-bar) 72%, transparent);
 }
@@ -301,9 +303,10 @@
     /* One continuous walnut table under everything, darker toward the edges. A raster tile rendered from
        /textures/src/walnut.svg, so long pages don't re-run the SVG filters while they scroll. */
     background-color: var(--wood);
-    background-image: radial-gradient(ellipse 120% 90% at 50% 30%, transparent 40%, rgb(8 4 2 / 0.6) 100%),
-      url("/textures/walnut.webp");
-    background-size: 100% 100%, 900px 480px;
+    background-image: radial-gradient(ellipse 120% 90% at 50% 30%, transparent 40%, rgb(8 4 2 / 0.6) 100%), url("/textures/walnut.webp");
+    background-size:
+      100% 100%,
+      900px 480px;
     background-attachment: fixed, scroll;
     /* Lets a full-bleed section use 50vw margins without adding a horizontal scrollbar. Must be
        clip, not hidden: hidden would make body a scroll container and break sticky children
@@ -374,7 +377,6 @@
   }
 }
 
-
 /*
  * A square-cornered sheet of cream paper laid on the walnut table. Its paper is a ::before layer under the content (a
  * raster tile rendered from /textures/src/paper.svg); the shadow on the wood sits on the element itself, so a sheet that
@@ -397,7 +399,9 @@
     background-image:
       radial-gradient(ellipse 30% 22% at 82% 78%, color-mix(in oklch, var(--brass) 8%, transparent), transparent 70%),
       url("/textures/paper.webp");
-    background-size: auto, 600px 600px;
+    background-size:
+      auto,
+      600px 600px;
     /* A faint aged rim, square to the corners. */
     box-shadow:
       inset 0 0 0 1px color-mix(in oklch, var(--brass-deep) 25%, transparent),

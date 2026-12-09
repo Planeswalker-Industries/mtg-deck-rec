@@ -1,12 +1,10 @@
 "use client";
 
-import { useRef, useState } from "react";
 import { ArrowDown, ArrowUp } from "lucide-react";
-import { Popover } from "radix-ui";
 import type { CardSummary } from "@mtg/core/contract";
 import { statDeltas, towardTarget, type CompareCard, type CompareMark, type DeckStatsReport, type TallyCard } from "@mtg/core/journey";
 import { cn } from "cn";
-import { TIP_HOVER_DELAY_MS } from "@/lib/constants";
+import { Tip } from "@/components/ui/tip";
 import { countTip, markTip } from "./stat-chip-copy";
 import { useStatChips } from "./stat-preview";
 
@@ -63,7 +61,12 @@ export function statChips(report: DeckStatsReport, add: TallyCard | null, remove
 }
 
 /** What comparing reads from a card, with its printed body and play rate when known (null when not). */
-export function compareCardOf(card: CardSummary, power: string | null = null, toughness: string | null = null, inclusionRate: number | null = null): CompareCard {
+export function compareCardOf(
+  card: CardSummary,
+  power: string | null = null,
+  toughness: string | null = null,
+  inclusionRate: number | null = null,
+): CompareCard {
   return { manaValue: card.manaValue, typeLine: card.typeLine, keywords: card.keywords, inclusionRate, power, toughness };
 }
 
@@ -81,55 +84,22 @@ const markChip = (mark: CompareMark): StatChip => ({
  * on it. The tip names the change in its first few words and says why it is good or bad here.
  */
 function Chip({ chip }: { chip: StatChip }) {
-  const [open, setOpen] = useState(false);
-  const timer = useRef<number | null>(null);
-  const clear = () => {
-    if (timer.current !== null) window.clearTimeout(timer.current);
-    timer.current = null;
-  };
   const Icon = chip.up ? ArrowUp : ArrowDown;
   return (
     <li className="shrink-0">
-      <Popover.Root open={open} onOpenChange={setOpen}>
-        <Popover.Trigger
-          type="button"
-          onPointerEnter={(e) => {
-            if (e.pointerType !== "mouse") return;
-            clear();
-            timer.current = window.setTimeout(() => setOpen(true), TIP_HOVER_DELAY_MS);
-          }}
-          onPointerLeave={(e) => {
-            if (e.pointerType !== "mouse") return;
-            clear();
-            setOpen(false);
-          }}
-          className={cn(
-            "relative inline-flex cursor-pointer items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-semibold whitespace-nowrap",
-            // A taller target for a thumb without making the row taller.
-            "after:absolute after:inset-x-0 after:-inset-y-1.5 after:content-['']",
-            "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
-            chip.better ? "border-success/40 bg-success/10 text-success" : "border-destructive/40 bg-destructive/10 text-destructive",
-          )}
-        >
-          <Icon aria-hidden className="size-3.5 shrink-0" strokeWidth={2.75} />
-          <span>{chip.label}</span>
-          <span className="sr-only">{`: ${chip.detail}${chip.better ? " (better)" : " (worse)"}`}</span>
-        </Popover.Trigger>
-        <Popover.Portal>
-          <Popover.Content
-            // A hover tip: the tours stay up over it (`tour-dom.ts`).
-            data-tip=""
-            side="top"
-            sideOffset={6}
-            collisionPadding={16}
-            // A hover tip leaves focus where it was; a tap moves nothing either, so the swipe keys keep working.
-            onOpenAutoFocus={(e) => e.preventDefault()}
-            className="z-50 max-w-64 rounded-lg border border-seam bg-sleeve px-3 py-2 text-sm text-foreground shadow-lift"
-          >
-            {chip.tip}
-          </Popover.Content>
-        </Popover.Portal>
-      </Popover.Root>
+      <Tip
+        content={chip.tip}
+        className={cn(
+          "relative inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-semibold whitespace-nowrap",
+          // A taller target for a thumb without making the row taller.
+          "after:absolute after:inset-x-0 after:-inset-y-1.5 after:content-['']",
+          chip.better ? "border-success/40 bg-success/10 text-success" : "border-destructive/40 bg-destructive/10 text-destructive",
+        )}
+      >
+        <Icon aria-hidden className="size-3.5 shrink-0" strokeWidth={2.75} />
+        <span>{chip.label}</span>
+        <span className="sr-only">{`: ${chip.detail}${chip.better ? " (better)" : " (worse)"}`}</span>
+      </Tip>
     </li>
   );
 }
@@ -159,7 +129,11 @@ export function ChipList({
     <ul
       aria-label={label}
       data-tour={tour && `${tour}.chips`}
-      className={cn("flex flex-wrap items-center gap-1.5", phoneRow && "max-sm:-mx-4 max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:px-4", className)}
+      className={cn(
+        "flex flex-wrap items-center gap-1.5",
+        phoneRow && "max-sm:-mx-4 max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:px-4",
+        className,
+      )}
     >
       {chips.map((chip) => (
         <Chip key={chip.key} chip={chip} />

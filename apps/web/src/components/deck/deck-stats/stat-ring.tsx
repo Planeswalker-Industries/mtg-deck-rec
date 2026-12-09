@@ -2,13 +2,13 @@
 
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import Image from "next/image";
-import { Popover } from "radix-ui";
 import { AnimatePresence, motion, useAnimationControls, useInView, useReducedMotion } from "motion/react";
 import { Check, ChevronDown, ChevronUp, TriangleAlert } from "lucide-react";
 import { ringRange, ringWorsens, statRing, towardTarget, type RingZone, type StatLine } from "@mtg/core/journey";
 import { cn } from "cn";
 import { MANA_SYMBOL_URL } from "@/components/deck/color-identity";
-import { EASE_SINE, ICON_STROKE_BOLD, ICON_STROKE_HEAVY, MS_PER_S, RING_CHECK_GROW, TIP_HOVER_DELAY_MS } from "@/lib/constants";
+import { EASE_SINE, ICON_STROKE_BOLD, ICON_STROKE_HEAVY, MS_PER_S, RING_CHECK_GROW } from "@/lib/constants";
+import { Tip } from "@/components/ui/tip";
 import { buzz } from "@/lib/haptics";
 import { Mark } from "./level";
 import { ringTip } from "./stat-chip-copy";
@@ -48,8 +48,6 @@ const CENTRE_SWAP_S = 0.35;
 const OVER_SHAKE_AT = 0.5;
 /** The mana symbol under a colour ring, in px. */
 const SYMBOL_PX = 16;
-/** A tip opened by hovering stays this long after the pointer leaves its ring, so the pointer can reach its Fix. */
-const TIP_LEAVE_MS = 150;
 
 export type RingSize = keyof typeof RING_PX;
 
@@ -357,12 +355,7 @@ export function StatRing({
   );
 }
 
-/**
- * The ring as the trigger of its tip: a hover opens it after a moment, a tap or Enter opens and closes it, and it stays
- * up while the pointer moves onto it, so its Fix can be reached. A click on a tip a hover opened keeps it up (it no
- * longer closes as the pointer leaves). Opened from the keyboard, a tip with a Fix takes focus, so Tab reaches it; any
- * other tip leaves focus where it was, so the swipe keys keep working.
- */
+/** The ring as the trigger of its tip (`Tip`): opened from the keyboard, a tip with a Fix takes focus, so Tab reaches it. */
 function RingTip({
   tip,
   extra,
@@ -376,85 +369,23 @@ function RingTip({
   spoken: string;
   children: ReactNode;
 }) {
-  const [open, setOpen] = useState(false);
-  const timer = useRef<number | null>(null);
-  /** The tip is up from a hover, so the pointer leaving closes it. */
-  const hovered = useRef(false);
-  /** The last press on the ring was a key (Enter or Space), not a pointer. */
-  const byKey = useRef(false);
-  const clear = () => {
-    if (timer.current !== null) window.clearTimeout(timer.current);
-    timer.current = null;
-  };
-  const later = (next: boolean, ms: number) => {
-    clear();
-    timer.current = window.setTimeout(() => {
-      hovered.current = next;
-      setOpen(next);
-    }, ms);
-  };
-  const leave = () => {
-    if (!open) clear();
-    else if (hovered.current) later(false, TIP_LEAVE_MS);
-  };
-  useEffect(() => clear, []);
   return (
-    <Popover.Root
-      open={open}
-      onOpenChange={(next) => {
-        clear();
-        hovered.current = false;
-        setOpen(next);
-      }}
-    >
-      <Popover.Trigger
-        type="button"
-        aria-label={spoken}
-        onPointerEnter={(e) => {
-          if (e.pointerType !== "mouse") return;
-          if (!open) later(true, TIP_HOVER_DELAY_MS);
-          else clear();
-        }}
-        onPointerLeave={(e) => e.pointerType === "mouse" && leave()}
-        onPointerDown={() => {
-          byKey.current = false;
-        }}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" || e.key === " ") byKey.current = true;
-        }}
-        onClick={(e) => {
-          clear();
-          // A click on a tip a hover opened keeps it up rather than toggling it shut.
-          if (open && hovered.current) {
-            e.preventDefault();
-            hovered.current = false;
-          }
-        }}
-        className="group cursor-pointer rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-      >
-        {children}
-      </Popover.Trigger>
-      <Popover.Portal>
-        <Popover.Content
-          // A hover tip: the tours stay up over it (`tour-dom.ts`).
-          data-tip=""
-          aria-label={spoken}
-          side="top"
-          sideOffset={6}
-          collisionPadding={16}
-          onOpenAutoFocus={(e) => {
-            if (!(byKey.current && action)) e.preventDefault();
-          }}
-          onPointerEnter={(e) => e.pointerType === "mouse" && clear()}
-          onPointerLeave={(e) => e.pointerType === "mouse" && leave()}
-          className="z-50 flex max-w-64 flex-col items-start gap-1 rounded-lg border border-seam bg-sleeve px-3 py-2 text-sm text-foreground shadow-lift"
-        >
+    <Tip
+      aria-label={spoken}
+      contentLabel={spoken}
+      interactive={Boolean(action)}
+      className="group rounded-full"
+      contentClassName="flex flex-col items-start gap-1"
+      content={
+        <>
           <p>{tip}</p>
           {extra && <p className="text-xs text-muted-foreground">{extra}</p>}
           {action && <span className="flex flex-wrap items-center gap-x-2 text-xs">{action}</span>}
-        </Popover.Content>
-      </Popover.Portal>
-    </Popover.Root>
+        </>
+      }
+    >
+      {children}
+    </Tip>
   );
 }
 
@@ -509,7 +440,15 @@ export function StatRings({
   return (
     <ul aria-label={label} className={cn("grid gap-x-1 gap-y-2.5", GRID[size])}>
       {lines.map((line, i) => (
-        <StatRing key={line.key} line={line} after={afterFor?.(line)} size={size} index={i} action={actionFor?.(line)} tipExtra={tipExtraFor?.(line)} />
+        <StatRing
+          key={line.key}
+          line={line}
+          after={afterFor?.(line)}
+          size={size}
+          index={i}
+          action={actionFor?.(line)}
+          tipExtra={tipExtraFor?.(line)}
+        />
       ))}
     </ul>
   );

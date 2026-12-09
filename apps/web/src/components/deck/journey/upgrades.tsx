@@ -10,6 +10,7 @@ import { PriceTag } from "@/components/cards/buy-price";
 import { cartLinks } from "@/lib/affiliate";
 import { getApis } from "@/lib/api/client";
 import { asOfSuffix, formatUsd } from "@/lib/format";
+import { SECTION_TITLE } from "@/lib/constants";
 
 /**
  * Upgrades worth buying (T102): for a deck the collection fully supplies, the unowned cards that would improve it most,
@@ -57,7 +58,7 @@ export function Upgrades({
 
   return (
     <section aria-labelledby="review-upgrades" className={cn("flex flex-col gap-3", className)}>
-      <h3 id="review-upgrades" data-tour={tour && `${tour}.upgrades`} className="w-fit font-heading text-xl leading-none font-semibold tracking-tight">
+      <h3 id="review-upgrades" data-tour={tour && `${tour}.upgrades`} className={`${SECTION_TITLE} w-fit`}>
         Upgrades worth buying
       </h3>
       {/* The total and Buy lead, as on the rest of Finish: on a phone the rows would push Buy under the docked bar. */}
@@ -74,7 +75,9 @@ export function Upgrades({
       */}
       <div className="grid grid-cols-2 items-start gap-x-3">
         <section aria-label="Out" className="flex flex-col gap-1.5">
-          <h4 aria-hidden className="text-xs font-semibold text-cut">Out</h4>
+          <h4 aria-hidden className="text-xs font-semibold text-cut">
+            Out
+          </h4>
           <ul className="flex flex-col gap-1.5">
             {upgrades.map((u) => (
               <CardPlate key={u.target.id} card={u.target} quantity={1} mark="cut" showCost={false} slim />
@@ -82,7 +85,9 @@ export function Upgrades({
           </ul>
         </section>
         <section aria-label="In" className="flex flex-col gap-1.5">
-          <h4 aria-hidden className="text-xs font-semibold text-add">In</h4>
+          <h4 aria-hidden className="text-xs font-semibold text-add">
+            In
+          </h4>
           <ul aria-label="Upgrades" className="flex flex-col gap-1.5">
             {upgrades.map((u) => (
               <CardPlate

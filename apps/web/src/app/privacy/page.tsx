@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { cn } from "cn";
-import { PAGE_SHEET, TEXT_LINK } from "@/lib/constants";
+import { TEXT_LINK, PAGE_TITLE, SECTION_TITLE } from "@/lib/constants";
+import { Sheet } from "@/components/ui/sheet";
 
 export const metadata: Metadata = {
   title: "Privacy policy",
@@ -17,9 +17,9 @@ const UPDATED = "4 December 2026";
 // code: a new table holding personal data, a new processor, a new cookie or a new tracking script means an edit here.
 export default function PrivacyPage() {
   return (
-    <article className={cn(PAGE_SHEET, "max-w-prose gap-6")}>
+    <Sheet as="article" className="flex flex-col max-w-prose gap-6">
       <header className="flex flex-col gap-2">
-        <h1 className="font-heading text-2xl leading-none font-semibold tracking-tight">Privacy policy</h1>
+        <h1 className={PAGE_TITLE}>Privacy policy</h1>
         <p className="text-sm text-muted-foreground">Last updated {UPDATED}</p>
       </header>
 
@@ -242,14 +242,14 @@ export default function PrivacyPage() {
           LLC.
         </p>
       </Section>
-    </article>
+    </Sheet>
   );
 }
 
 function Section({ title, id, children }: { title: string; id?: string; children: ReactNode }) {
   return (
     <section id={id} className="flex flex-col gap-2 scroll-mt-20">
-      <h2 className="font-heading text-xl font-semibold tracking-tight">{title}</h2>
+      <h2 className={SECTION_TITLE}>{title}</h2>
       {children}
     </section>
   );

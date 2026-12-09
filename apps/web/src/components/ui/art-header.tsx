@@ -6,6 +6,7 @@ import { cn } from "cn";
 import type { ArtCreditInfo } from "@/components/ui/art-credit";
 import { ArtPlate } from "@/components/ui/art-plate";
 import { CREDIT_LINK } from "@/lib/constants";
+import { Sheet } from "@/components/ui/sheet";
 
 /** How much of the art shows over the paper: enough to read as the card's, thin enough for ink copy on top. */
 const ART_OPACITY = "opacity-35";
@@ -48,7 +49,7 @@ export function ArtHeader({
   const shown = art && credit;
   const plated = plate && shown;
   return (
-    <section aria-labelledby={labelledBy} className="sheet overflow-hidden">
+    <Sheet padding="none" aria-labelledby={labelledBy} className="overflow-hidden">
       {shown && (
         <div aria-hidden className={cn("pointer-events-none absolute inset-0", ART_FADE_MASK, ART_OPACITY)}>
           <Image
@@ -85,6 +86,6 @@ export function ArtHeader({
           by {credit.artist}
         </p>
       )}
-    </section>
+    </Sheet>
   );
 }

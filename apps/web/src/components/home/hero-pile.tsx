@@ -6,6 +6,7 @@ import type { CardSummary } from "@mtg/core/contract";
 import { CardImage } from "@/components/cards/card-image";
 import { CardBack } from "@/components/deck/card-back";
 import { sampleCard } from "@/lib/sample-cards";
+import { CARD_CORNERS } from "@/lib/constants";
 
 /**
  * The cards that fall onto the hero's table, in the order they fall and load. Twenty: enough that the loop doesn't
@@ -107,7 +108,6 @@ const IDLE_TIMEOUT_MS = 2000;
 const IDLE_FALLBACK_MS = 300;
 
 const CARD_SIZES = "(min-width: 768px) 172px, 42vw";
-const CARD_CORNERS = "rounded-[4.75%/3.4%]";
 
 /** One card on the table: where it lands, how it falls and which card it is. */
 type Fall = {

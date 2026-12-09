@@ -7,9 +7,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { HeroPile } from "@/components/home/hero-pile";
 import { CommandersAndDecks } from "@/components/home/commanders-and-decks";
 import { HowItWorks } from "@/components/home/how-it-works";
-import { SheetSection } from "@/components/ui/sheet-section";
+import { Sheet, SHEET_STACK } from "@/components/ui/sheet";
 import { getHomeShowcase } from "@/lib/server/recs-cache";
-import { BUILD_DECK_HREF, HOME_SHOWCASE_SIZE } from "@/lib/constants";
+import { BUILD_DECK_HREF, HOME_SHOWCASE_SIZE, SECTION_TITLE, FOCUS_RING } from "@/lib/constants";
 
 /*
  * The homepage (2026-11-20): sheets of cream paper on a walnut table, in dark ink, espresso and muted brass.
@@ -48,7 +48,7 @@ function StartButtons({ compact = false, className }: { compact?: boolean; class
           <Link
             href={start.href}
             className={cn(
-              "group flex min-h-14 items-center gap-3 rounded-md px-4 py-2.5 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]",
+              `${FOCUS_RING} group flex min-h-14 items-center gap-3 rounded-md px-4 py-2.5 transition-colors`,
               start.seal ? "seal" : "seal-outline",
             )}
           >
@@ -58,7 +58,7 @@ function StartButtons({ compact = false, className }: { compact?: boolean; class
               {compact && (
                 <span className="hidden font-heading text-lg font-semibold whitespace-nowrap lg:max-xl:inline">{start.short}</span>
               )}
-              <span className={cn("text-xs", start.seal ? "text-(--paper-recessed)" : "text-[var(--ink-soft)]", compact && FULL_ONLY)}>
+              <span className={cn("text-xs", start.seal ? "text-(--paper-recessed)" : "text-muted-foreground", compact && FULL_ONLY)}>
                 {start.sub}
               </span>
             </span>
@@ -72,7 +72,7 @@ function StartButtons({ compact = false, className }: { compact?: boolean; class
 
 function Hero() {
   return (
-    <SheetSection aria-labelledby="hero" className="overflow-hidden px-5 pt-6 pb-7 sm:px-8 md:py-10">
+    <Sheet padding="feature" aria-labelledby="hero" className="overflow-hidden">
       {/* Faded sea chart behind the cards. */}
       <div
         aria-hidden
@@ -81,7 +81,7 @@ function Hero() {
 
       {/* Not `relative`: on a phone the pile's table covers the whole sheet (its nearest positioned ancestor), and the
           cards fall behind the headline. A paper wash between them keeps the copy legible. */}
-      <div className="grid gap-5 md:grid-cols-[minmax(0,1fr)_minmax(0,0.9fr)] md:items-center md:gap-6">
+      <div className="grid gap-6 md:grid-cols-[minmax(0,1fr)_minmax(0,0.9fr)] md:items-center md:gap-6">
         {/* Cards come first on a phone: they say what this is faster than any sentence. */}
         <div className="order-first md:order-last">
           <HeroPile />
@@ -95,16 +95,16 @@ function Hero() {
         <div className="relative z-20">
           <h1 id="hero" className="font-heading text-3xl font-semibold tracking-tight xl:text-4xl">
             Build better decks.
-            <span className="block text-[var(--primary)]">Spend less.</span>
+            <span className="block text-primary">Spend less.</span>
           </h1>
-          <p className="mt-3 max-w-md text-base text-[var(--ink-soft)] md:text-lg">
+          <p className="mt-3 max-w-md text-base text-muted-foreground md:text-lg">
             Build around a commander, improve an existing list, and find swaps from cards already owned.
           </p>
 
           <StartButtons compact className="mt-6" />
         </div>
       </div>
-    </SheetSection>
+    </Sheet>
   );
 }
 
@@ -141,24 +141,24 @@ function CommandersAndDecksSkeleton() {
 /** The closing line on its own small sheet, with both ways in under it. */
 function Closing() {
   return (
-    <SheetSection className="mx-auto w-full max-w-2xl px-6 py-8 text-center">
-      <h2 className="font-heading text-xl font-semibold tracking-tight sm:text-2xl">You already bought the cards.</h2>
-      <p className="mt-1 font-drama text-xl text-[var(--ink-soft)] italic">Let&apos;s build something awesome.</p>
+    <Sheet padding="feature" className="max-w-2xl text-center sm:mx-auto sm:w-full">
+      <h2 className={SECTION_TITLE}>You already bought the cards.</h2>
+      <p className="mt-1 font-drama text-xl text-muted-foreground italic">Let&apos;s build something awesome.</p>
       <StartButtons className="mt-6 text-left" />
-    </SheetSection>
+    </Sheet>
   );
 }
 
 export default function Home() {
   return (
-    <div className="flex flex-col gap-5 pt-2 md:gap-8 md:pt-4">
+    <div className={`${SHEET_STACK} pt-2 md:pt-4`}>
       <Hero />
       <HowItWorks />
-      <SheetSection aria-label="Commanders & Decks" className="px-4 py-8 max-sm:-mx-4 sm:px-8 md:py-10">
+      <Sheet padding="feature" aria-label="Commanders & Decks">
         <Suspense fallback={<CommandersAndDecksSkeleton />}>
           <CommandersAndDecksSection />
         </Suspense>
-      </SheetSection>
+      </Sheet>
       <Closing />
     </div>
   );

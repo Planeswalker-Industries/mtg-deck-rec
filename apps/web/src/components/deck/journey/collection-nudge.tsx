@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { Route } from "next";
 import { Library } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
+import { Sheet } from "@/components/ui/sheet";
 
 /** What the nudge says at each step that earns one: where owning the cards changes what the player sees. */
 const COPY = {
@@ -30,9 +31,12 @@ const COPY = {
 export function CollectionNudge({ href, step }: { href: Route; step: keyof typeof COPY }) {
   const { title, body } = COPY[step];
   return (
-    <aside
+    <Sheet
+      as="aside"
+      padding="compact"
+      inset
       aria-labelledby={`collection-nudge-${step}`}
-      className="sheet flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between"
+      className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
     >
       <div className="max-w-prose">
         <h2 id={`collection-nudge-${step}`} className="font-semibold">
@@ -44,6 +48,6 @@ export function CollectionNudge({ href, step }: { href: Route; step: keyof typeo
         <Library aria-hidden className="size-4" />
         Import your collection
       </Link>
-    </aside>
+    </Sheet>
   );
 }

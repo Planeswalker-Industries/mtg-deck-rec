@@ -17,7 +17,7 @@ const DEFAULT_MAX_BYTES = 32 * 1024 * 1024;
  * The paste box on the deck and collection forms. It grows with its text up to about a phone screen's third and then
  * scrolls inside, so a long paste never pushes the button that submits it off the page.
  */
-export const IMPORT_TEXT_BOX = "max-h-72 overflow-y-auto bg-sleeve text-base sm:text-sm";
+export const IMPORT_TEXT_BOX = "max-h-72 overflow-y-auto text-base sm:text-sm";
 
 const mb = (bytes: number) => `${(bytes / (1024 * 1024)).toFixed(0)} MB`;
 
@@ -109,14 +109,7 @@ export function FileDrop({
         <Upload aria-hidden className="mx-auto size-5 text-muted-foreground max-sm:hidden" />
         <p className="mt-2 text-sm max-sm:mt-0">
           {/* The label is the control: a bare button would need its own click handler to reach the hidden input. */}
-          <label
-            htmlFor={inputId}
-            className={cn(
-              TEXT_LINK,
-              "font-semibold",
-              disabled ? "cursor-default" : "cursor-pointer",
-            )}
-          >
+          <label htmlFor={inputId} className={cn(TEXT_LINK, "font-semibold", disabled ? "cursor-default" : "cursor-pointer")}>
             Choose a file
           </label>{" "}
           <span className="text-muted-foreground max-sm:hidden">or drag one here</span>
@@ -136,11 +129,7 @@ export function FileDrop({
           }}
         />
       </div>
-      {problem && (
-        <ErrorText>
-          {problem}
-        </ErrorText>
-      )}
+      {problem && <ErrorText>{problem}</ErrorText>}
     </div>
   );
 }
