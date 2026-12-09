@@ -41,6 +41,7 @@ Commands:
                             scores, substitutes, roles, combos. Default: every part, each only if its inputs moved
                             (--full: rebuild every substitute list and score; --force: past the sanity gates)
   eval:holdout [--candidate file.json] [--no-harm] [--time-split [--snapshot-month YYYY-MM]] [--full | --only sections] [--from file]
+               [--ease-cuts]
                             The offline evaluation (T058): grades adds, cuts and collection mode on held-out decks;
                             with a candidate ({"scoring": ..., "corpus": ...} over today's settings), runs both and
                             applies the gate (its corpus.countTopdeckDecks trains it on the sources it counts);
@@ -53,6 +54,8 @@ Commands:
                             replaces it.
                             --no-harm judges a candidate on "recall holds" (its interval reaches zero or above)
                             instead of "recall rises"; buckets and non-staple recall are checked the same.
+                            --ease-cuts grades EASE cut arms (leave-one-out, alone and fused with today's cuts)
+                            beside today's cuts, on today's settings (T125, report only).
                             Exits 1 when the gate fails. Report in MTG_DATA_DIR/reports; reads only
   eval:ranker --snapshot file | --from file [--held-after YYYY-MM] [--fit-decks N] [--eval-decks N] [--guard J]
               [--dump dir] [--final] [--bracket-test] [--count-topdeck] [--rebuild [--rebuild-decks N] [--collections file]]
@@ -162,6 +165,7 @@ async function main(): Promise<void> {
         ...(holdoutFrom ? { snapshotIn: holdoutFrom } : {}),
         ...(candidatePath ? { candidatePath } : {}),
         noHarm: args.includes('--no-harm'),
+        easeCuts: args.includes('--ease-cuts'),
         ...(snapshotMonth ? { snapshotMonth } : {}),
         ...(only ? { only: only.split(',') } : {}),
         timeSplit: args.includes('--time-split'),

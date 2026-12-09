@@ -55,6 +55,10 @@ import {
   type RankGroup,
   couldHaveRun,
   colourIdentityDecks,
+  EASE_MAX_ITEMS,
+  EASE_MIN_DECKS,
+  EASE_MIN_SUPPORT,
+  EASE_RIDGE_SHARE,
   easeScores,
   elsaDeckVector,
   elsaModel,
@@ -92,6 +96,7 @@ import {
   pct,
   seedFor,
   setModel,
+  nearCopies,
   splitDeckOf,
   startClock,
   suggestedAdds,
@@ -171,20 +176,6 @@ const BRACKET_PRIOR_DECKS = 100;
 /** A card this many months old or younger is new: the corpus has barely caught up with it. */
 const NEW_CARD_MONTHS = 6;
 const MS_PER_SECOND = 1000;
-/**
- * EASE's ridge as a share of the commander's training decks (`--ease-ridge` overrides): frozen by T125's development-half
- * sweep of 0.1, 0.25 and 0.5 (2026-12-08), best with the colour fallback; the three sat within 0.2 points.
- */
-const EASE_RIDGE_SHARE = 0.25;
-/** Cards in fewer training decks than this stay out of EASE: two decks is the least that makes a pair. */
-const EASE_MIN_SUPPORT = 2;
-/**
- * At most this many cards per EASE model, the most played first (`--ease-cards` overrides): the inverse costs the cube and
- * storage the square. T125's sweep found 1,000 within 0.1 points of 1,500 at every ridge (2026-12-08).
- */
-const EASE_MAX_ITEMS = 1000;
-/** Commanders with fewer training decks than this get no EASE model of their own: too little to fit item-item weights on. */
-const EASE_MIN_DECKS = 20;
 /** The storable EASE arms: each card's weights pruned to its strongest this many links, as a table of top links holds them. */
 const EASE_PRUNED_LINKS = { top50: 50, top25: 25 } as const;
 /** Commanders whose EASE models are fitted ahead of the one being graded, per pool worker: keeps every worker busy. */
@@ -795,19 +786,6 @@ async function easeModels(world: World, key: string, identity: number): Promise<
     fitting.colour.set(identity, colour);
   }
   return { own: null, colour: await colour };
-}
-
-/** The training decks of the index at least `jaccard` like `cards`: near copies, taken out of EASE as from the vote. */
-function nearCopies(index: NeighbourIndex, cards: readonly number[], jaccard: number): number[][] {
-  const set = new Set(cards);
-  const shared = new Map<number, number>();
-  for (const card of set) for (const deck of index.postings.get(card) ?? []) shared.set(deck, (shared.get(deck) ?? 0) + 1);
-  const out: number[][] = [];
-  for (const [deck, both] of shared) {
-    const d = index.decks[deck] ?? [];
-    if (both / (set.size + d.length - both) >= jaccard) out.push([...d]);
-  }
-  return out;
 }
 
 function keyContext(world: World, key: string, commanderIds: number[], ease: KeyContext['ease']): KeyContext {

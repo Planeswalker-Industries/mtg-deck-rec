@@ -19,7 +19,6 @@ Recommendations · Sprint `new-cards-ease` (2026-12-08); found in T119's release
 
 Recommendations · Sprint `new-cards-ease` (2026-12-08): measure only, ending in go/no-go and a serving design for the owner; shipping is the next sprint. Full EASE is about 1.3 billion weights locally (2.6 GB packed, double on hosted), so the verdict weighs pruned EASE and ELSA against it
 
-- [ ] **Cuts:** leave-one-out EASE score against today's cuts on the planted-cut test
 - [ ] **Builds:** an EASE column through the rebuild test, collection and all-cards modes, against T127's live settings
 - [ ] **Storage and design:** bytes per option against `commander_card_pairs`; on go, the serving design (table, precompute, serving read, learned row, contract) for the owner
 

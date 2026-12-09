@@ -4,9 +4,27 @@
  * to card j is B_ij = −P_ij / P_jj (B_jj = 0), and a deck's score for card j is Σ_{i in deck} B_ij. Unlike pair lift,
  * which adds each pair's association on its own, the regression discounts cards that say the same thing as each other.
  *
- * Measured in eval:ranker (T125); nothing serves it. A commander with too few decks of its own borrows a model fitted on
+ * Measured in eval:ranker and eval:holdout's cuts (T125); nothing serves it. A commander with too few decks of its own borrows a model fitted on
  * every deck of its colour identity.
  */
+
+/**
+ * EASE's ridge as a share of the commander's training decks (`--ease-ridge` overrides in eval:ranker): frozen by T125's
+ * development-half sweep of 0.1, 0.25 and 0.5 (2026-12-08), best with the colour fallback; the three sat within 0.2 points.
+ */
+export const EASE_RIDGE_SHARE = 0.25;
+/** Cards in fewer training decks than this stay out of EASE: two decks is the least that makes a pair. */
+export const EASE_MIN_SUPPORT = 2;
+/**
+ * At most this many cards per EASE model, the most played first (`--ease-cards` overrides in eval:ranker): the inverse
+ * costs the cube and storage the square. T125's sweep found 1,000 within 0.1 points of 1,500 at every ridge (2026-12-08).
+ */
+export const EASE_MAX_ITEMS = 1000;
+/**
+ * Commanders with fewer training decks than this get no EASE model of their own (too little to fit item-item weights
+ * on) and borrow their colour identity's.
+ */
+export const EASE_MIN_DECKS = 20;
 
 export interface EaseOptions {
   /** Ridge as a share of the commander's deck count: the more decks, the more evidence it takes to move a weight. */
@@ -171,6 +189,22 @@ export function easeScores(
   const inQuery = new Set(query);
   const scores = new Map<number, number>();
   for (let j = 0; j < model.n; j++) if (!inQuery.has(j)) scores.set(model.items[j]!, -colSum[j]! / diag[j]!);
+  return scores;
+}
+
+/**
+ * Each card of the deck scored from the rest of the deck (leave-one-out, for cuts): Σ_{i in deck, i ≠ j} B_ij, the score
+ * card j would get were it not in the deck. Since B_jj = 0 that is (P_jj − Σ_{i in deck} P_ij) / P_jj. A low score is a
+ * card the rest of the deck doesn't call for. Cards outside the model aren't in the map. `removed` as in `easeScores`.
+ */
+export function easeDeckScores(
+  model: EaseModel,
+  deck: readonly number[],
+  removed: readonly (readonly number[])[] = [],
+): Map<number, number> {
+  const { query, colSum, diag } = downdate(model, deck, removed);
+  const scores = new Map<number, number>();
+  for (const j of query) scores.set(model.items[j]!, (diag[j]! - colSum[j]!) / diag[j]!);
   return scores;
 }
 

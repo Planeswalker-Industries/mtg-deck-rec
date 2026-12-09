@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   colourIdentityDecks,
+  easeDeckScores,
   easeGram,
   easeModelOf,
   easeScores,
@@ -238,5 +239,45 @@ describe('neutralEaseScore', () => {
       ),
     ).toBeCloseTo(0.1, 12);
     expect(neutralEaseScore(new Map())).toBe(0);
+  });
+});
+
+describe('easeDeckScores (leave-one-out, for cuts)', () => {
+  const decks = [
+    [1, 2, 3, 4],
+    [1, 2, 3, 5],
+    [1, 2, 6],
+    [2, 3, 4, 6],
+    [1, 4, 5, 6],
+    [3, 4, 5],
+    [1, 2, 3, 6],
+  ];
+  const model = fitEase(decks, OPTIONS)!;
+
+  it("scores each deck card from the rest of the deck only, as if the card weren't in it", () => {
+    const deck = [1, 2, 3, 5];
+    const scores = easeDeckScores(model, deck);
+    expect([...scores.keys()].sort()).toEqual(deck);
+    for (const card of deck) {
+      const rest = deck.filter((id) => id !== card);
+      expect(scores.get(card)!).toBeCloseTo(easeScores(model, rest).get(card)!, 12);
+    }
+  });
+
+  it('downdates near copies first, as the add scores do', () => {
+    const deck = [1, 2, 4, 6];
+    const removed = [decks[0]!, decks[2]!];
+    const scores = easeDeckScores(model, deck, removed);
+    for (const card of deck) {
+      const rest = deck.filter((id) => id !== card);
+      expect(scores.get(card)!).toBeCloseTo(easeScores(model, rest, removed).get(card)!, 12);
+    }
+  });
+
+  it('leaves out cards outside the model, and ranks the odd card out lowest', () => {
+    const scores = easeDeckScores(model, [1, 2, 3, 5, 99]);
+    expect(scores.has(99)).toBe(false);
+    // 5 is in two of the seven decks, and only once with 1, 2 and 3 together.
+    expect(Math.min(...scores.values())).toBe(scores.get(5));
   });
 });
