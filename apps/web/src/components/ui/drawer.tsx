@@ -64,9 +64,11 @@ const BOTTOM_TRAY = "mx-auto max-h-[92dvh] w-full max-w-xl gap-0 overflow-y-auto
 const RAISED = "bg-sleeve data-[side=bottom]:rounded-t-2xl";
 /**
  * A sheet's look: square corners and the sheet's own paper (`paper-ground`, a background that scrolls with the content,
- * not the `sheet` utility's layer, which a scrolling drawer would leave behind).
+ * not the `sheet` utility's layer, which a scrolling drawer would leave behind), framed in 2px of brass like an
+ * `ArtPlate` on every edge that faces the page (a phone tray's sides meet the screen's edge, so they stay bare).
  */
-const PAPER = "paper-ground";
+const PAPER =
+  "paper-ground border-brass data-[side=bottom]:border-t-2 data-[side=bottom]:sm:border-x-2 data-[side=left]:border-r-2 data-[side=right]:border-l-2 data-[side=top]:border-b-2";
 
 /**
  * `paper`: the drawer reads as a sheet of the page (square corners, the sheet's paper) rather than raised paper, for a
