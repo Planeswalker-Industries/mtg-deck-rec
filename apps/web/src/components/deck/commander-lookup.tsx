@@ -95,7 +95,7 @@ export function CommanderLookupSheet({ lookup }: { lookup: CommanderLookup }) {
   const commander = sheetCommander(state);
   return (
     <Drawer closeOnBack open={lookup.open && commander !== null} onOpenChange={(open) => !open && lookup.close()}>
-      <DrawerContent side="bottom" className="p-0">
+      <DrawerContent side="bottom" paper className="p-0">
         {commander && (
           <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-x-4 px-4 py-6 sm:grid-cols-[8rem_minmax(0,1fr)]">
             <DealtCard card={commander} sizes="(min-width: 640px) 128px, 104px" eager frameClassName="row-span-2" />

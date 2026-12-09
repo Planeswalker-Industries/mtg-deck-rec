@@ -15,7 +15,7 @@ the primitive, not the call site.
 | --- | --- | --- |
 | A page section | `Sheet` (`ui/sheet.tsx`) | the raw `sheet` class, a bordered `div` |
 | Sheets one under another | `SHEET_STACK` | `flex flex-col gap-5` |
-| A panel sliding in over the page | `Drawer` (`ui/drawer.tsx`) | a fixed `div` |
+| A panel sliding in over the page | `Drawer` (`ui/drawer.tsx`); `paper` when it carries a step of the page itself (the deck lookup) | a fixed `div` |
 | A question or an explanation over the page | `Dialog` (`ui/dialog.tsx`) | a Radix `Dialog` styled by hand |
 | A short tip on a value or an icon (a price's date, a count's meaning) | `Tip` (`ui/tip.tsx`) | a Radix `Popover` styled by hand |
 | A control's label that explains the control | `HintLabel` (`ui/hint-label.tsx`) | a `DialogTrigger` with `HINT_TEXT` |
@@ -48,7 +48,7 @@ the primitive, not the call site.
 - **A sheet never scrolls itself**: its paper is a `::before` layer that would scroll away. A scrolling sheet is a
   `padding="none"` sheet holding a scroll `div`. A sticky bar inside a sheet uses `paper-ground`.
 - **Raised paper** (`bg-sleeve` or `bg-popover`, `border-seam`, `shadow-lift`) is only for what is held above the page:
-  dialogs, drawers, tips, toasts, menus, the search results. Text fields use it too, as their own fill.
+  dialogs, drawers (but a `paper` one), tips, toasts, menus, the search results. Text fields use it too, as their own fill.
 - **Shadow**: resting surfaces have none (a sheet's own shadow on the wood excepted). `shadow-lift` is for what is held
   above the page and for cards in hand.
 

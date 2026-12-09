@@ -114,10 +114,7 @@ const PREFILL_OWNED_SEARCH_LIMIT = 8;
 /** The journey's steps column, which Deck stats' "Fix" scrolls back to. */
 const STEPS_ID = "deck-journey-steps";
 
-/**
- * Swipe or list as one icon on phones, beside the steps: it shows the view it switches to. Wider screens have the
- * labelled segmented control in the row above.
- */
+/** Swipe or list as one icon beside the steps, on every width: it shows the view it switches to. */
 function ViewToggle({ view, onChange }: { view: ReviewView; onChange: (view: ReviewView) => void }) {
   const toList = view === "swipe";
   const label = toList ? "Show as a list" : "Swipe one card at a time";
@@ -129,7 +126,7 @@ function ViewToggle({ view, onChange }: { view: ReviewView; onChange: (view: Rev
       aria-label={label}
       title={label}
       onClick={() => onChange(toList ? "list" : "swipe")}
-      className="bg-muted sm:hidden"
+      className="bg-muted"
     >
       {toList ? <List aria-hidden className="size-4" /> : <GalleryHorizontalEnd aria-hidden className="size-4" />}
     </Button>
@@ -1424,20 +1421,6 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
             }
           />
           <CommanderLookupBar lookup={lookup} />
-          {/* Phones get the same choice as one icon beside the steps (`ViewToggle`), to save this row's height. */}
-          {mode === "upgrade" && journey.state && hasViews(journey.state.phase) && (
-            <div className="max-sm:hidden">
-              <SegmentedControl
-                label="How to review cards"
-                options={[
-                  { value: "swipe", label: "Swipe" },
-                  { value: "list", label: "List" },
-                ]}
-                value={view}
-                onChange={changeView}
-              />
-            </div>
-          )}
           {mode === "upgrade" ? (
             journey.state && (
               <StatPreviewProvider onChange={setStatPreview} chipsFor={chipsFor}>
@@ -1461,7 +1444,7 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
                           {hasViews(journey.state.phase) ? (
                             <ViewToggle view={view} onChange={changeView} />
                           ) : (
-                            <span aria-hidden className="size-8 shrink-0 sm:hidden" />
+                            <span aria-hidden className="size-8 shrink-0" />
                           )}
                         </div>
                       </Sheet>
