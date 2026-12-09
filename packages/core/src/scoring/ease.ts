@@ -8,6 +8,8 @@
  * every deck of its colour identity.
  */
 
+import type { LearnedEaseInput } from './learned-adds';
+
 /**
  * EASE's ridge as a share of the commander's training decks (`--ease-ridge` overrides in eval:ranker): frozen by T125's
  * development-half sweep of 0.1, 0.25 and 0.5 (2026-12-08), best with the colour fallback; the three sat within 0.2 points.
@@ -253,6 +255,82 @@ export function prunedEaseScores(
       return [k, scores];
     }),
   );
+}
+
+/** EASE scores that follow a deck as it grows (a build's picks), one card at a time. */
+export interface EaseTracker {
+  /** Puts a card in the deck; a card outside the model changes no score. */
+  add(cardId: number): void;
+  /**
+   * The deck's score for a card outside it (`easeScores`), or the neutral score (`neutralEaseScore`) for a card outside
+   * the model; null while the deck holds no card of the model (nothing to score from), and for a card already in it.
+   */
+  score(cardId: number): number | null;
+}
+
+/**
+ * A tracker for a deck that starts empty: each added card adds its row of P (under the downdates of `removed`, as in
+ * `easeScores`) to the column sums, O(n) per card, so every score after a pick reads in O(1). The neutral score is
+ * recomputed once per deck change.
+ */
+export function easeTracker(model: EaseModel, removed: readonly (readonly number[])[] = []): EaseTracker {
+  const { n, p, index } = model;
+  const { colSum, diag, updates } = downdate(model, [], removed);
+  const inDeck = new Set<number>();
+  let neutral: number | null = null;
+  return {
+    add(cardId) {
+      const i = index.get(cardId);
+      if (i === undefined || inDeck.has(i)) return;
+      inDeck.add(i);
+      neutral = null;
+      const row = i * n;
+      for (let j = 0; j < n; j++) colSum[j]! += p[row + j]!;
+      for (const u of updates) {
+        const s = u.v[i]! / u.c;
+        for (let j = 0; j < n; j++) colSum[j]! += s * u.v[j]!;
+      }
+    },
+    score(cardId) {
+      if (inDeck.size === 0) return null;
+      const j = index.get(cardId);
+      if (j !== undefined) return inDeck.has(j) ? null : -colSum[j]! / diag[j]!;
+      if (neutral === null) {
+        let sum = 0;
+        for (let k = 0; k < n; k++) if (!inDeck.has(k)) sum += -colSum[k]! / diag[k]!;
+        neutral = n > inDeck.size ? sum / (n - inDeck.size) : 0;
+      }
+      return neutral;
+    },
+  };
+}
+
+/**
+ * A deck's EASE inputs for a v4 learned ranker (T125, evaluation only), following the deck as a build grows: `add` puts
+ * a card in, `input` reads a card's scores against the deck so far; null while there's nothing to score from (the first
+ * pick), where the ranker reads its fit's mean and the input carries no weight.
+ */
+export interface EaseContext {
+  add(cardId: number): void;
+  input(cardId: number): LearnedEaseInput | null;
+}
+
+/**
+ * The context for one deck: the commander's own model in the own column, else its colour identity's in the fallback
+ * column (as the fit fills them); neither, no input. `removed` as in `easeScores`.
+ */
+export function easeContext(own: EaseModel | null, colour: EaseModel | null, removed: readonly (readonly number[])[] = []): EaseContext {
+  const model = own ?? colour;
+  if (!model) return { add: () => undefined, input: () => null };
+  const tracker = easeTracker(model, removed);
+  return {
+    add: (cardId) => tracker.add(cardId),
+    input(cardId) {
+      const s = tracker.score(cardId);
+      if (s === null) return null;
+      return own ? { own: s, colour: 0 } : { own: 0, colour: s };
+    },
+  };
 }
 
 /**

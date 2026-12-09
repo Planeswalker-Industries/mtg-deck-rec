@@ -5,7 +5,8 @@ import { buildTally, gradeDeck, STAT_TOLERANCE_SHARE, toTallyCard } from '../jou
 import { planFixes, type FixCard } from '../journey/fix';
 import { affinityTracker, deckAffinity, gatePairs, pmiIndex } from './affinity';
 import { buildDeck, landTargets, manaSymbols, splitBasics, type BasicColour, type BuildInput } from './build';
-import { LEARNED_ADD_FEATURES_V2, LEARNED_ADD_FEATURES_V3, type LearnedRanker } from './learned-adds';
+import { LEARNED_ADD_FEATURES_V2, LEARNED_ADD_FEATURES_V3, LEARNED_ADD_FEATURES_V4, type LearnedRanker } from './learned-adds';
+import type { EaseContext } from './ease';
 import { rankAdds, type CardPlayRates, type PlanContext, type RankCard, type RankCorpus } from './rank';
 import { scoringConfigSchema, type ScoringConfig } from './config';
 import { TEST_CORPUS_SETTINGS, TEST_SCORING } from './test-config';
@@ -293,6 +294,90 @@ describe('buildDeck', () => {
 
     it('refuses a v3 ranker without the plan', () => {
       expect(() => buildDeck(input({ scoring: { ...TEST_SCORING, learned: ranker(3) }, month }))).toThrow(/plan/);
+    });
+  });
+
+  describe('with EASE (T125)', () => {
+    const V2_PARAMS = { tiltPriorDecks: 100, commanderBandPriorDecks: 20, newCardMonths: 6 };
+    const EASE_PARAMS = { ridgeShare: 0.25, maxItems: 1000, minSupport: 2, minDecks: 20 };
+    const month = '2026-12';
+    /** A v4 row on the commander rate and, unless `easeWeight` is 0, the own EASE column; means at `easeMean`. */
+    const rankerV4 = (easeWeight: number, easeMean = 0): LearnedRanker => {
+      const features = [...LEARNED_ADD_FEATURES_V4];
+      const weights = features.map((f) => (f === 'commander rate (logit)' ? 1 : f === 'ease' ? easeWeight : 0));
+      const mean = features.map((f) => (f === 'ease' ? easeMean : 0));
+      return {
+        version: 4,
+        features,
+        weights,
+        mean,
+        scale: weights.map(() => 1),
+        calibration: { slope: 1, intercept: 0 },
+        params: V2_PARAMS,
+        ease: EASE_PARAMS,
+        fittedOn: 'test',
+      };
+    };
+    const rankerV2: LearnedRanker = {
+      version: 2,
+      features: [...LEARNED_ADD_FEATURES_V2],
+      weights: LEARNED_ADD_FEATURES_V2.map((f) => (f === 'commander rate (logit)' ? 1 : 0)),
+      mean: LEARNED_ADD_FEATURES_V2.map(() => 0),
+      scale: LEARNED_ADD_FEATURES_V2.map(() => 1),
+      calibration: { slope: 1, intercept: 0 },
+      params: V2_PARAMS,
+      fittedOn: 'test',
+    };
+    const lateSpells = [71, 72, 73, 74, 75, 77, 78, 79, 80];
+    /**
+     * A context that scores `lifted` cards 10 and the rest 0 once the deck holds a card, none before; it records the
+     * cards the build puts in and how many reads came before the first.
+     */
+    const lifting = (lifted: readonly number[]) => {
+      const added: number[] = [];
+      let readsWhileEmpty = 0;
+      const context: EaseContext = {
+        add: (id) => void added.push(id),
+        input: (id) => {
+          if (added.length === 0) {
+            readsWhileEmpty++;
+            return null;
+          }
+          return { own: lifted.includes(id) ? 10 : 0, colour: 0 };
+        },
+      };
+      return { context, added, emptyReads: () => readsWhileEmpty };
+    };
+
+    it('rankers before v4 and the blend ignore the context', () => {
+      const { context } = lifting(lateSpells);
+      const v2 = { ...TEST_SCORING, learned: rankerV2 };
+      expect(buildDeck(input({ scoring: v2, month, ease: context }))).toEqual(buildDeck(input({ scoring: v2, month })));
+      expect(buildDeck(input({ ease: lifting(lateSpells).context }))).toEqual(buildDeck(input()));
+    });
+
+    it('puts every card the build takes in the context, and scores the first pick with no EASE input', () => {
+      const v4 = { ...TEST_SCORING, learned: rankerV4(1) };
+      const spy = lifting(lateSpells);
+      const result = buildDeck(input({ scoring: v4, month, ease: spy.context }));
+      expect(spy.emptyReads()).toBeGreaterThan(0);
+      expect(spy.added).toEqual(expect.arrayContaining(deckIds(result)));
+      // With no score to read, a v4 row ranks as its v2 part: the missing input sits at the fit's mean, weighing nothing.
+      const none: EaseContext = { add: () => undefined, input: () => null };
+      const atMean = deckIds(buildDeck(input({ scoring: { ...TEST_SCORING, learned: rankerV4(1, 3) }, month, ease: none })));
+      expect(atMean).toEqual(deckIds(buildDeck(input({ scoring: { ...TEST_SCORING, learned: rankerV2 }, month }))));
+    });
+
+    it("follows the build's picks: the cards EASE lifts once the deck has a card go in", () => {
+      const v4 = { ...TEST_SCORING, learned: rankerV4(1) };
+      const lifted = deckIds(buildDeck(input({ scoring: v4, month, ease: lifting(lateSpells).context })));
+      const plain = deckIds(buildDeck(input({ scoring: v4, month, ease: lifting([]).context })));
+      for (const id of lateSpells) expect(lifted).toContain(id);
+      for (const id of [78, 79, 80]) expect(plain).not.toContain(id);
+    });
+
+    it('refuses a v4 ranker without the EASE context', () => {
+      expect(() => buildDeck(input({ scoring: { ...TEST_SCORING, learned: rankerV4(1) }, month }))).toThrow(/EASE/);
     });
   });
 

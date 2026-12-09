@@ -3,6 +3,7 @@ import {
   LEARNED_ADD_FEATURES,
   LEARNED_ADD_FEATURES_V2,
   LEARNED_ADD_FEATURES_V3,
+  LEARNED_ADD_FEATURES_V4,
   learnedAddBreakdown,
   learnedAddFeatures,
   learnedLinearScore,
@@ -378,5 +379,42 @@ describe('learned ranker v3', () => {
     const x = features3(planInput(SACRIFICE, 999));
     expect(x[at3('plan lift (log)')]).toBeCloseTo(Math.log(PLAN_LIFT_FLOOR));
     expect(Number.isFinite(x[at3('plan probability (log)')])).toBe(true);
+  });
+});
+
+describe('learned ranker v4 (EASE, T125)', () => {
+  const EASE_PARAMS = { ridgeShare: 0.25, maxItems: 1000, minSupport: 2, minDecks: 20 };
+  const rankerV4 = (over: Record<string, unknown> = {}): LearnedRanker => {
+    const dims = LEARNED_ADD_FEATURES_V4.length;
+    return {
+      version: 4,
+      features: [...LEARNED_ADD_FEATURES_V4],
+      weights: new Array<number>(dims).fill(0),
+      mean: new Array<number>(dims).fill(0),
+      scale: new Array<number>(dims).fill(1),
+      calibration: { slope: 1, intercept: 0 },
+      params: PARAMS,
+      ease: EASE_PARAMS,
+      fittedOn: 'test',
+      ...over,
+    } as LearnedRanker;
+  };
+
+  it("keeps v2's columns first, then the own and colour EASE scores", () => {
+    expect(LEARNED_ADD_FEATURES_V4.slice(0, n2)).toEqual([...LEARNED_ADD_FEATURES_V2]);
+    const four = learnedAddFeatures(input({ affinity: 0.4, v2: v2(), ease: { own: 0.7, colour: -0.2 } }), { version: 4, params: PARAMS });
+    expect([...four.slice(0, n2)]).toEqual([...features2({}, { affinity: 0.4 })]);
+    expect([...four.slice(n2)]).toEqual([0.7, -0.2]);
+  });
+
+  it('parses a v4 row with its EASE params, and refuses one without them or on the v2 list', () => {
+    expect(parseLearnedRanker(rankerV4())?.version).toBe(4);
+    const { ease: _ease, ...bare } = rankerV4() as LearnedRanker & { ease: unknown };
+    expect(() => parseLearnedRanker(bare)).toThrow();
+    expect(() => parseLearnedRanker(rankerV4({ features: [...LEARNED_ADD_FEATURES_V2] }))).toThrow(/feature list/);
+  });
+
+  it('refuses to compute v4 features without the EASE inputs', () => {
+    expect(() => learnedAddFeatures(input({ v2: v2() }), { version: 4, params: PARAMS })).toThrow(/EASE/);
   });
 });

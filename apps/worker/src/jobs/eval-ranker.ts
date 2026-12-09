@@ -16,6 +16,7 @@ import {
   LEARNED_ADD_FEATURES,
   LEARNED_ADD_FEATURES_V2,
   LEARNED_ADD_FEATURES_V3,
+  LEARNED_ADD_FEATURES_V4,
   learnedFeatureList,
   colourRate,
   mixtureCards,
@@ -29,6 +30,7 @@ import {
   rateLogits,
   type LearnedAddInput,
   type LearnedPlanInput,
+  type LearnedEaseParams,
   type LearnedRanker,
   type LearnedV2Params,
   linearScores,
@@ -436,6 +438,8 @@ const V2_COLUMNS = LEARNED_ADD_FEATURES_V2.slice(LEARNED_ADD_FEATURES.length).ma
 const APP_ARM = "app v2: exported weights on today's list";
 /** The arm that ranks today's list by the snapshot's live learned row: the app as it ranks now. */
 const LIVE_ARM = "app v2: live row on today's list";
+/** v2's features plus the deck's EASE score (the v4 row, T125 Task 6), fitted with "app v2" on the same rows. */
+const EASE_ROW_ARM = "app v2 + EASE: exported weights on today's list";
 /** Today's totals are taken as logits above this, as the rates are: a 0 or 1 total would be infinite. */
 const TOTAL_FLOOR = 1e-4;
 /** The models the bracket test asks at every bracket. */
@@ -533,8 +537,11 @@ interface World {
   keyVectors: Map<string, Map<string, number>>;
   /** The plan fit behind the v3 arms (T122), its name, and the weight θ gives the commander's plan mix; null without it. */
   plans: { cache: PlanCache; name: string; priorWeight: number } | null;
-  /** The app matrix's feature version, 3 with plans (v2's columns first), and its width. */
-  appVersion: 2 | 3;
+  /**
+   * The app matrix's feature version, 3 with plans, otherwise 4 (v2's columns, then the deck's EASE scores for the v4
+   * row, T125), and its width. v2's columns always come first, so the v2 rows read the matrix's first columns.
+   */
+  appVersion: 3 | 4;
   appDims: number;
 }
 
@@ -631,8 +638,8 @@ function buildWorld(
     },
     keyVectors: new Map(),
     plans,
-    appVersion: plans ? 3 : 2,
-    appDims: learnedFeatureList(plans ? 3 : 2).length,
+    appVersion: plans ? 3 : 4,
+    appDims: learnedFeatureList(plans ? 3 : 4).length,
   };
   for (const [key, a] of training.aggregates)
     if (a.decks >= SIMILAR_MIN_DECKS)
@@ -1119,6 +1126,8 @@ function deckCase(world: World, ctx: KeyContext, deck: EvalDeck, askDeclared: bo
       typeLine: card.summary.typeLine,
       v2: learnedV2Input(card, model.rates(id), model.corpus, asked),
       plan: planInput(id),
+      // The v4 row's columns, as the experiment's "ease" and "ease colour fallback" (near copies downdated out).
+      ease: { own: easeOf(id), colour: easeColourOf(id) },
     };
   });
   const appFeatures = new Float32Array(today.length * world.appDims);
@@ -1257,6 +1266,8 @@ interface Checkpoint {
   appRanker: LearnedRanker;
   /** The `--without` row (v2 refit with those features pinned at 0), when asked for. */
   pinnedRanker?: LearnedRanker | null;
+  /** The v4 row (v2's features plus EASE), fitted on the same rows as `appRanker`; null in a plan run. */
+  easeRanker?: LearnedRanker | null;
   doneKeys: Set<string>;
   evalGraded: number;
   grader: Grader;
@@ -1571,11 +1582,14 @@ function exportedRanker(
   heldAfter: string,
   params: LearnedV2Params,
   countsTopdeck: boolean,
-  plans: Extract<LearnedRanker, { version: 3 }>['plans'] | null = null,
+  /** The columns after v2's: the deck's plan (v3) or its EASE scores (v4); none for a v2 row. */
+  tail: { plans: Extract<LearnedRanker, { version: 3 }>['plans'] } | { ease: LearnedEaseParams } | null = null,
   note = '',
   pinned: readonly number[] = [],
 ): LearnedRanker {
-  const features = plans ? LEARNED_ADD_FEATURES_V3 : LEARNED_ADD_FEATURES_V2;
+  const plans = tail && 'plans' in tail ? tail.plans : null;
+  const ease = tail && 'ease' in tail ? tail.ease : null;
+  const features = plans ? LEARNED_ADD_FEATURES_V3 : ease ? LEARNED_ADD_FEATURES_V4 : LEARNED_ADD_FEATURES_V2;
   const dims = features.length;
   // A pinned feature's column is left out of the solve, so the other weights re-fit without it; the row then holds it
   // at weight 0 (`widenFit`).
@@ -1589,7 +1603,9 @@ function exportedRanker(
   };
   const draft: LearnedRanker = plans
     ? { version: 3, ...shared, features: [...LEARNED_ADD_FEATURES_V3], plans }
-    : { version: 2, ...shared, features: [...LEARNED_ADD_FEATURES_V2] };
+    : ease
+      ? { version: 4, ...shared, features: [...LEARNED_ADD_FEATURES_V4], ease }
+      : { version: 2, ...shared, features: [...LEARNED_ADD_FEATURES_V2] };
   let n = 0;
   let sx = 0;
   let sy = 0;
@@ -1636,10 +1652,19 @@ function fitPlanArms(groups: readonly AppGroup[], world: World, takenAt: string,
   const v2Columns = LEARNED_ADD_FEATURES_V2.map((_, j) => j);
   return {
     rankers: [
-      { name: PLAN_ARM, ranker: exportedRanker(groups, world.appDims, takenAt, heldAfter, params, countsTopdeck, plans) },
+      { name: PLAN_ARM, ranker: exportedRanker(groups, world.appDims, takenAt, heldAfter, params, countsTopdeck, { plans }) },
       {
         name: PLAN_MINORITY_ARM,
-        ranker: exportedRanker(minority, world.appDims, takenAt, heldAfter, params, countsTopdeck, plans, ' (the least typical quarter)'),
+        ranker: exportedRanker(
+          minority,
+          world.appDims,
+          takenAt,
+          heldAfter,
+          params,
+          countsTopdeck,
+          { plans },
+          ' (the least typical quarter)',
+        ),
       },
     ],
     fits: [
@@ -1832,6 +1857,30 @@ function easeReport(grader: Grader, e: EvalConfig, liveArm: string | null, bucke
   return lines;
 }
 
+/** The v4 row (v2 + EASE) against "app v2" fitted on the same rows, and against the live row: all on today's list. */
+function easeRowReport(grader: Grader, e: EvalConfig, liveArm: string | null): string[] {
+  const lines = [
+    '',
+    "## The v4 row: v2 + EASE on today's list (T125 Task 6)",
+    '',
+    `"${EASE_ROW_ARM}" adds the deck's EASE scores (own model, colour fallback) to v2's features, fitted on the same fit-deck rows ` +
+      `as "${APP_ARM}". Paired over commanders:`,
+    '',
+    '| Reference | Recall@' + e.recallAt + ' of v4 | vs reference, points | Deep vs reference | New-card recall, v4 / reference |',
+    '|---|---|---|---|---|',
+  ];
+  for (const reference of [APP_ARM, ...(liveArm ? [liveArm] : [])]) {
+    const byArm = new Map(summarizeArms(grader, e, reference).map((s) => [s.arm, s]));
+    const v4 = byArm.get(EASE_ROW_ARM);
+    const ref = byArm.get(reference);
+    if (!v4 || !ref) continue;
+    lines.push(
+      `| ${reference} | ${interval(v4.recall)} | ${signed(v4.vsToday)} | ${signed(v4.deepVsToday)} | ${pct(v4.fresh)} / ${pct(ref.fresh)} |`,
+    );
+  }
+  return [...lines, ''];
+}
+
 /** Reads an ELSA model written by `elsa_fit.py`: `<name>.json` (rank, cards) and the rows in `<name>.f32`. */
 function loadElsa(file: string): ElsaModel {
   const meta = JSON.parse(readFileSync(file, 'utf8')) as { rank: number; items: number[] };
@@ -1959,6 +2008,8 @@ export async function evalRanker({
   planFeatures = null,
   without,
   rowFile,
+  easeRowFile,
+  refitRowFile,
   easeRidge = EASE_RIDGE_SHARE,
   easeCards = EASE_MAX_ITEMS,
   elsa: elsaFile,
@@ -1982,6 +2033,10 @@ export async function evalRanker({
   easeCards?: number;
   /** A v2 row file the rebuild test grades as its v2 arm, in place of the snapshot's learned row. */
   rowFile?: string;
+  /** A v4 row file (v2 + EASE, from a run's `learned-ranker-v4-ease-*.json`): the rebuild test's EASE arm (T125 Task 6). */
+  easeRowFile?: string;
+  /** The v2 row fitted beside that v4 row (the same run's `learned-ranker-*.json`): the rebuild test's refit arm. */
+  refitRowFile?: string;
   /** Graded decks for the rebuild test (`REBUILD_DECKS` by default): fewer for a quick look. */
   rebuildDecks?: number;
   /** A file from `cli eval:collections`: the rebuild test's collection pass on real collections (T122, T127). */
@@ -2141,7 +2196,15 @@ export async function evalRanker({
     const learned = withLearned(snapshot.scoring, candidateRow ?? snapshot.learnedRanker);
     if (!learned?.learned) throw new Error('eval:ranker --rebuild: the snapshot has no learned_ranker row for the v2 arm.');
     const learnedScoring = parseScoringConfig(learned);
-    const file = runRebuild({
+    // The extra rows' scorings: the snapshot's settings with that row folded in, as for v2.
+    const rowScoring = (file: string | undefined) => {
+      if (!file) return null;
+      const folded = withLearned(snapshot.scoring, JSON.parse(readFileSync(file, 'utf8')));
+      return folded ? parseScoringConfig(folded) : null;
+    };
+    const easeScoring = rowScoring(easeRowFile);
+    const refitScoring = rowScoring(refitRowFile);
+    const file = await runRebuild({
       data,
       brackets,
       base,
@@ -2152,6 +2215,9 @@ export async function evalRanker({
       tagIds: content.tagIds,
       ...(rebuildDecks ? { decks: rebuildDecks } : {}),
       ...(collections ? { collections: loadCollections(collections) } : {}),
+      easeScoring,
+      refitScoring,
+      nearDuplicate,
       final,
       describe:
         `Run ${new Date().toISOString()} on the ${snapshot.remote ? 'hosted' : 'local'} snapshot of ${snapshot.takenAt}: decks updated after ${heldAfter} held out; ` +
@@ -2187,7 +2253,7 @@ export async function evalRanker({
     models: runModels,
     ease: [easeRidge, EASE_MIN_SUPPORT, easeCards, EASE_MIN_DECKS, EASE_PRUNED_LINKS],
     elsa: elsa ? { file: path.basename(elsaFile ?? ''), rank: elsa.rank, cards: elsa.index.size } : null,
-    appFeatures: planWorld ? LEARNED_ADD_FEATURES_V3 : LEARNED_ADD_FEATURES_V2,
+    appFeatures: planWorld ? LEARNED_ADD_FEATURES_V3 : LEARNED_ADD_FEATURES_V4,
     without: pinned,
     plans: planWorld ? { name: planWorld.name, priorWeight: planWorld.priorWeight } : null,
     // The v2 inputs: band counts from the tally's own rule and each deck's asked bracket (T114).
@@ -2229,6 +2295,7 @@ export async function evalRanker({
   let models: FittedModel[] = checkpoint?.models ?? [];
   let appRanker: LearnedRanker | null = checkpoint?.appRanker ?? null;
   let pinnedRanker: LearnedRanker | null = checkpoint?.pinnedRanker ?? null;
+  let easeRanker: LearnedRanker | null = checkpoint?.easeRanker ?? null;
   let planRun: PlanRun | null = checkpoint?.plan ?? null;
   if (!checkpoint) {
     // Fit set: candidates and features, kept for fitting, then let go.
@@ -2270,6 +2337,12 @@ export async function evalRanker({
           pinned,
         ),
       );
+    if (world.appVersion === 4)
+      easeRanker = clock.time('fitting', () =>
+        exportedRanker(appGroups, world.appDims, snapshot.takenAt, heldAfter, world.spec.params, config.countTopdeckDecks, {
+          ease: { ridgeShare: easeRidge, maxItems: easeCards, minSupport: EASE_MIN_SUPPORT, minDecks: EASE_MIN_DECKS },
+        }),
+      );
     if (world.plans)
       planRun = clock.time('fitting', () => fitPlanArms(appGroups, world, snapshot.takenAt, heldAfter, config.countTopdeckDecks));
     appGroups.length = 0;
@@ -2305,6 +2378,7 @@ export async function evalRanker({
         models,
         appRanker: ranker,
         pinnedRanker,
+        easeRanker,
         doneKeys,
         evalGraded: gradedBefore,
         grader,
@@ -2385,6 +2459,20 @@ export async function evalRanker({
           );
           rankings.set(
             pinnedArm,
+            c.app.ids
+              .map((id, row) => ({ id, s: scores[row] ?? 0 }))
+              .sort((a, b) => b.s - a.s || a.id - b.id)
+              .map((x) => x.id),
+          );
+        }
+        if (easeRanker) {
+          const withEase = easeRanker;
+          const dims = LEARNED_ADD_FEATURES_V4.length;
+          const scores = c.app.ids.map((_, row) =>
+            learnedLinearScore(Float64Array.from(c.app.features.subarray(row * world.appDims, row * world.appDims + dims)), withEase),
+          );
+          rankings.set(
+            EASE_ROW_ARM,
             c.app.ids
               .map((id, row) => ({ id, s: scores[row] ?? 0 }))
               .sort((a, b) => b.s - a.s || a.id - b.id)
@@ -2517,6 +2605,7 @@ export async function evalRanker({
   const sorted = [...summaries].sort((a, b) => order(a) - order(b) || (order(a) === 3 ? b.recall.mean - a.recall.mean : 0));
   for (const s of sorted) lines.push(row(s));
   lines.push(...easeReport(grader, e, live ? LIVE_ARM : null, bucketNames));
+  if (easeRanker && grader.arms.has(EASE_ROW_ARM)) lines.push(...easeRowReport(grader, e, live ? LIVE_ARM : null));
   if (bracketTest) lines.push(...bracketReport(bracketGrades, e));
   if (planRun && world.plans) lines.push(...planReport(planRun, world, grader, e, fitGraded));
   lines.push(
@@ -2559,6 +2648,13 @@ export async function evalRanker({
     const variant = writeExport(pinnedRanker, exportStamp, `without-${pinnedSlug(LEARNED_ADD_FEATURES_V2, pinned)}`);
     const rollback = writeRollback(snapshot.learnedRanker, exportStamp);
     lines.push(`"${pinnedArm}" row: ${variant.json}; SQL: ${variant.sql}; rollback to the snapshot's live row: ${rollback}.`, '');
+  }
+  if (easeRanker) {
+    // The v4 row for the rebuild test (`--rebuild --ease-row`): JSON only, never SQL (nothing serves EASE).
+    const file = path.join(DATA_DIR, 'eval-cache', `learned-ranker-v4-ease-${exportStamp}.json`);
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, JSON.stringify(easeRanker, null, 2));
+    lines.push(`v4 row, v2 + EASE (evaluation only, for \`--rebuild --ease-row\`): ${file}.`, '');
   }
   if (planRun) {
     // The v3 rows for Task 5's builds: JSON only, never SQL (nothing serves plans).

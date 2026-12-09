@@ -85,6 +85,7 @@ import {
   EASE_RIDGE_SHARE,
   easeDeckScores,
   neutralEaseScore,
+  type EaseContext,
   type EaseModel,
   type EaseOptions,
   type BaselineCounts,
@@ -1217,6 +1218,8 @@ export interface BuildOptions {
   plan?: PlanContext | null;
   /** How far role quotas fill (`BuildInput.roleFill`). */
   roleFill?: 'target' | 'lowEdge';
+  /** The deck's EASE scores, for a v4 learned ranker (`BuildInput.ease`); one context per build, since it follows the picks. */
+  ease?: EaseContext | null;
 }
 
 /**
@@ -1281,6 +1284,7 @@ export function buildFor(
     staples: data.staples,
     month,
     plan: options.plan ?? null,
+    ease: options.ease ?? null,
     ...(options.roleFill ? { roleFill: options.roleFill } : {}),
   });
   const nonbasic = built.groups.flatMap((g) => g.cards.map((c) => c.card.id as number));

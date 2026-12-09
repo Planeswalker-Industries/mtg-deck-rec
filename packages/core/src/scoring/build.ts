@@ -63,6 +63,7 @@ import {
   type RankCard,
   type RankCorpus,
 } from './rank';
+import type { EaseContext } from './ease';
 import { blendScore } from './swap';
 
 /**
@@ -238,6 +239,11 @@ export interface BuildInput {
    */
   plan?: PlanContext | null;
   /**
+   * The deck's EASE scores (T125, evaluation only): a v4 learned ranker's EASE inputs, which it requires. The build puts
+   * every card it takes in, so each pick is scored against the deck so far; rankers before v4 and the blend ignore it.
+   */
+  ease?: EaseContext | null;
+  /**
    * How far role quotas fill (T122, evaluation only): 'target' (the default) to the rounded target, 'lowEdge' only to the
    * low edge of the role's band, as card types and curve bars fill; the greedy fill decides the rest.
    */
@@ -352,7 +358,7 @@ export function buildDeck(input: BuildInput): BuildRanking {
     cards,
     corpus,
     input.staples,
-    { bracket, month: input.month, plan: input.plan },
+    { bracket, month: input.month, plan: input.plan, ease: input.ease },
   );
 
   /** m(c | deck): the add score against a deck's role shortfalls, curve and affinity. */
@@ -416,6 +422,7 @@ export function buildDeck(input: BuildInput): BuildRanking {
     if (isGameChanger(id)) gameChangers++;
     if (bracketFacts.cards.extraTurns.has(id)) extraTurns++;
     tracker?.add(id);
+    input.ease?.add(id);
   };
 
   // Kept cards first, in the order given; basic lands among them are left to the land step. A kept card no Commander

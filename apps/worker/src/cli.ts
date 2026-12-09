@@ -59,7 +59,8 @@ Commands:
                             Exits 1 when the gate fails. Report in MTG_DATA_DIR/reports; reads only
   eval:ranker --snapshot file | --from file [--held-after YYYY-MM] [--fit-decks N] [--eval-decks N] [--guard J]
               [--dump dir] [--final] [--bracket-test] [--count-topdeck] [--rebuild [--rebuild-decks N] [--collections file]]
-              [--without "feature[,feature…]"] [--row file.json] [--ease-ridge share] [--ease-cards N]
+              [--without "feature[,feature…]"] [--row file.json] [--ease-row v4.json [--refit-row v2.json]]
+              [--ease-ridge share] [--ease-cards N]
               [--elsa model.json] [--elsa-export decks.i32]
               [--plans [k,k…] [--plans-seeds N] [--plans-iterations N]] [--plans-gallery K[:bg|flat][:seed]]
               [--plans-check K[:bg|flat][:seed][,…]] [--plan-features K[:bg|flat][:seed]]
@@ -85,6 +86,10 @@ Commands:
                             "app v2 refit without ..." beside "app v2"; writes learned-ranker-without-<name>-<stamp>.json
                             (reports) and .sql (hosted-sync), and learned-ranker-rollback-<stamp>.sql restoring the
                             snapshot's live row. --row file.json (with --rebuild) grades that v2 row as the v2 arm.
+                            Each run also fits a v4 row (v2 + the deck's EASE score, T125), graded as "app v2 + EASE"
+                            and written to eval-cache/learned-ranker-v4-ease-<stamp>.json (no SQL); --ease-row (with
+                            --rebuild) builds with it as "v2 + EASE + gate", --refit-row adds that run's v2 row as
+                            "v2 refit + gate", each graded against T127's live setting per mode.
                             --ease-ridge sets EASE's ridge as a share of a commander's training decks, --ease-cards its
                             card cap per commander (sweeps; the report's EASE line shows them). --elsa adds the ELSA
                             arms from a model elsa_fit.py wrote; --elsa-export writes the base decks it may fit on (no
@@ -224,6 +229,8 @@ async function main(): Promise<void> {
         rebuild: args.includes('--rebuild'),
         ...(flagValue(args, '--without') ? { without: flagValue(args, '--without') } : {}),
         ...(flagValue(args, '--row') ? { rowFile: flagValue(args, '--row') } : {}),
+        ...(flagValue(args, '--ease-row') ? { easeRowFile: flagValue(args, '--ease-row') } : {}),
+        ...(flagValue(args, '--refit-row') ? { refitRowFile: flagValue(args, '--refit-row') } : {}),
         ...(number('--rebuild-decks') ? { rebuildDecks: number('--rebuild-decks') } : {}),
         ...(flagValue(args, '--collections') ? { collections: flagValue(args, '--collections') } : {}),
         planFeatures: args.includes('--plan-features') ? armFlag('--plan-features') : null,

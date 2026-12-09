@@ -11,7 +11,9 @@ import {
   distinctiveCards,
   donorIndex,
   drawDonors,
+  easeVerdictFor,
   isPairingOnly,
+  LIVE_PICK,
   LEVER_ARMS,
   minorityDecks,
   PAIR_PLAYED_MIN,
@@ -21,6 +23,7 @@ import {
   verdictFor,
   wellPlayedLost,
   type ArmEvidence,
+  type LiveEvidence,
 } from './eval-rebuild';
 
 const WUB = 0b00111;
@@ -288,5 +291,38 @@ describe('deck shape grades', () => {
     ]);
     expect(curveError([1, 2], [3, 4], (id) => mv.get(id) ?? 0)).toBe(1);
     expect(curveError([2], [3], (id) => mv.get(id) ?? 0)).toBe(0);
+  });
+});
+
+describe('the EASE rule (T125 Task 6)', () => {
+  const at = (low: number, high: number): Interval => ({ mean: (low + high) / 2, low, high, halfWidth: (high - low) / 2 });
+  const flat = { land: 0, basic: 0, role: 0, curve: 0 };
+  const level = (over: Partial<LiveEvidence> = {}): LiveEvidence => ({
+    recovery: at(-0.002, 0.002),
+    distinctive: at(-0.002, 0.002),
+    pairingOnly: at(-0.5, 0.5),
+    shape: flat,
+    ...over,
+  });
+
+  it('grades each mode against T127 live setting', () => {
+    expect(LIVE_PICK).toEqual({ collection: 'blend+gate', allCards: 'v2+gate' });
+  });
+
+  it('beats when recovery rises and every guard holds, ties when it moves neither way, loses when it falls', () => {
+    expect(easeVerdictFor(level({ recovery: at(0.01, 0.03) })).outcome).toBe('beats');
+    expect(easeVerdictFor(level()).outcome).toBe('ties');
+    expect(easeVerdictFor(level({ recovery: at(-0.03, -0.01) })).outcome).toBe('loses');
+  });
+
+  it('loses on drift or a broken guard, however much recovery rises', () => {
+    const rising = { recovery: at(0.01, 0.03) };
+    expect(easeVerdictFor(level({ ...rising, pairingOnly: at(0.2, 1.5) })).reasons).toEqual(['pairing-only cards rise']);
+    expect(easeVerdictFor(level({ ...rising, distinctive: at(-0.006, 0.01) })).outcome).toBe('loses');
+    expect(easeVerdictFor(level({ ...rising, shape: { ...flat, role: SHAPE_TOLERANCE + 0.01 } })).outcome).toBe('loses');
+    // At the floor and the tolerance exactly, the guards still hold.
+    expect(easeVerdictFor(level({ ...rising, distinctive: at(-0.005, 0.01), shape: { ...flat, curve: SHAPE_TOLERANCE } })).outcome).toBe(
+      'beats',
+    );
   });
 });

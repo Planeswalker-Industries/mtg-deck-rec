@@ -5,6 +5,7 @@ import {
   easeGram,
   easeModelOf,
   easeScores,
+  easeTracker,
   fitEase,
   invertSpdInPlace,
   neutralEaseScore,
@@ -279,5 +280,51 @@ describe('easeDeckScores (leave-one-out, for cuts)', () => {
     expect(scores.has(99)).toBe(false);
     // 5 is in two of the seven decks, and only once with 1, 2 and 3 together.
     expect(Math.min(...scores.values())).toBe(scores.get(5));
+  });
+});
+
+describe('easeTracker (a build that grows)', () => {
+  const decks = [
+    [1, 2, 3, 4],
+    [1, 2, 3, 5],
+    [1, 2, 6],
+    [2, 3, 4, 6],
+    [1, 4, 5, 6],
+    [3, 4, 5],
+    [1, 2, 3, 6],
+  ];
+  const model = fitEase(decks, OPTIONS)!;
+
+  it('has no score before the deck holds a card of the model: the first pick gets none', () => {
+    const tracker = easeTracker(model);
+    expect(tracker.score(1)).toBeNull();
+    tracker.add(99);
+    expect(tracker.score(1)).toBeNull();
+    expect(tracker.score(99)).toBeNull();
+  });
+
+  it('after each pick, scores every card as easeScores does on the deck so far, near copies downdated', () => {
+    for (const removed of [[], [decks[0]!, decks[3]!]]) {
+      const tracker = easeTracker(model, removed);
+      const deck: number[] = [];
+      for (const pick of [2, 99, 5, 6]) {
+        tracker.add(pick);
+        deck.push(pick);
+        const expected = easeScores(model, deck, removed);
+        for (const [id, v] of expected) expect(tracker.score(id)!).toBeCloseTo(v, 12);
+        expect(tracker.score(2)).toBeNull();
+        // A card outside the model reads the mean of the deck's scores, as the fit read it.
+        expect(tracker.score(42)!).toBeCloseTo(neutralEaseScore(expected), 12);
+      }
+    }
+  });
+
+  it('adding a card twice changes nothing', () => {
+    const once = easeTracker(model);
+    const twice = easeTracker(model);
+    once.add(3);
+    twice.add(3);
+    twice.add(3);
+    for (const id of [1, 2, 4, 5, 6]) expect(twice.score(id)).toBe(once.score(id));
   });
 });
