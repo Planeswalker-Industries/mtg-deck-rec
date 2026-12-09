@@ -114,7 +114,7 @@ import { armName, loadPlanCache, runPlanGrid } from './eval-plans';
 import { runPlanGallery } from './eval-plans-gallery';
 import { deckTheta, INTRINSIC_PRIOR_WEIGHT, runPlanCheck } from './eval-plans-intrinsic';
 import { loadCollections } from './eval-collections';
-import { commanderRateOf, minorityDecks, runRebuild, typicality } from './eval-rebuild';
+import { commanderRateOf, minorityDecks, runRebuild, typicality, type HandoffName } from './eval-rebuild';
 
 /**
  * `cli eval:ranker`: can a ranker whose weights are fitted from data, over signals beyond play rates (Tagger tags,
@@ -2010,6 +2010,8 @@ export async function evalRanker({
   rowFile,
   easeRowFile,
   refitRowFile,
+  handoffs,
+  handoffPick,
   easeRidge = EASE_RIDGE_SHARE,
   easeCards = EASE_MAX_ITEMS,
   elsa: elsaFile,
@@ -2037,6 +2039,10 @@ export async function evalRanker({
   easeRowFile?: string;
   /** The v2 row fitted beside that v4 row (the same run's `learned-ranker-*.json`): the rebuild test's refit arm. */
   refitRowFile?: string;
+  /** Handoff points for the rebuild test (T125 Task 6b): the mode's live scorer up to each, the v4 row after it. */
+  handoffs?: readonly HandoffName[];
+  /** The point the development half chose per mode, for the final half's verdict. */
+  handoffPick?: Partial<Record<'collection' | 'allCards', HandoffName>>;
   /** Graded decks for the rebuild test (`REBUILD_DECKS` by default): fewer for a quick look. */
   rebuildDecks?: number;
   /** A file from `cli eval:collections`: the rebuild test's collection pass on real collections (T122, T127). */
@@ -2217,6 +2223,8 @@ export async function evalRanker({
       ...(collections ? { collections: loadCollections(collections) } : {}),
       easeScoring,
       refitScoring,
+      ...(handoffs ? { handoffs } : {}),
+      ...(handoffPick ? { handoffPick } : {}),
       nearDuplicate,
       final,
       describe:

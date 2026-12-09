@@ -4,7 +4,16 @@ import type { CardId, CardSummary, IsoDateTime, OracleId, RecContext, StatTarget
 import { buildTally, gradeDeck, STAT_TOLERANCE_SHARE, toTallyCard } from '../journey/deck-tally';
 import { planFixes, type FixCard } from '../journey/fix';
 import { affinityTracker, deckAffinity, gatePairs, pmiIndex } from './affinity';
-import { buildDeck, landTargets, manaSymbols, splitBasics, type BasicColour, type BuildInput } from './build';
+import {
+  buildDeck,
+  landTargets,
+  manaSymbols,
+  splitBasics,
+  type BasicColour,
+  type BuildHandoff,
+  type BuildHandoffPoint,
+  type BuildInput,
+} from './build';
 import { LEARNED_ADD_FEATURES_V2, LEARNED_ADD_FEATURES_V3, LEARNED_ADD_FEATURES_V4, type LearnedRanker } from './learned-adds';
 import type { EaseContext } from './ease';
 import { rankAdds, type CardPlayRates, type PlanContext, type RankCard, type RankCorpus } from './rank';
@@ -378,6 +387,51 @@ describe('buildDeck', () => {
 
     it('refuses a v4 ranker without the EASE context', () => {
       expect(() => buildDeck(input({ scoring: { ...TEST_SCORING, learned: rankerV4(1) }, month }))).toThrow(/EASE/);
+    });
+
+    describe('handing off to a second row (T125 Task 6b)', () => {
+      const v2 = { ...TEST_SCORING, learned: rankerV2 };
+      /** The cards a build takes, in the order it takes them (the context records every one), and the build. */
+      const picks = (over: Partial<BuildInput>) => {
+        const spy = lifting(lateSpells);
+        const result = buildDeck(input({ month, ...over, ease: spy.context }));
+        return { order: spy.added, result };
+      };
+      const firstDifference = (a: readonly number[], b: readonly number[]) => {
+        const at = a.findIndex((id, i) => b[i] !== id);
+        return at === -1 ? Math.min(a.length, b.length) : at;
+      };
+      const handoff = (at: BuildHandoffPoint): BuildHandoff => ({ at, learned: rankerV4(1) });
+
+      it("builds exactly as the mode's own scorer up to the point, then the second row picks the rest", () => {
+        for (const scoring of [v2, TEST_SCORING]) {
+          const own = picks({ scoring });
+          const handed = picks({ scoring, handoff: handoff({ nonland: 30 }) });
+          expect(handed.order.slice(0, 30)).toEqual(own.order.slice(0, 30));
+          expect(firstDifference(handed.order, own.order)).toBe(30);
+          for (const id of lateSpells) expect(deckIds(handed.result)).toContain(id);
+          for (const id of [78, 79, 80]) expect(deckIds(own.result)).not.toContain(id);
+        }
+      });
+
+      it('hands off after the role quotas, or after the card types and curve bars too', () => {
+        const ramp = spells.filter((_, i) => i % 10 === 5).map((c) => c.summary.id as number);
+        const own = picks({ scoring: v2 });
+        const afterRoles = picks({ scoring: v2, handoff: handoff('roles') });
+        expect(afterRoles.order.slice(0, ramp.length)).toEqual(own.order.slice(0, ramp.length));
+        expect(new Set(afterRoles.order.slice(0, ramp.length))).toEqual(new Set(ramp));
+        expect(firstDifference(afterRoles.order, own.order)).toBe(ramp.length);
+        // Without Deck stats' targets there are no card type or curve phases: both points are the same.
+        expect(picks({ scoring: v2, handoff: handoff('bands') }).result).toEqual(afterRoles.result);
+
+        const targets = statTargets({ creature: 30, instant: 33 });
+        const ownBands = picks({ scoring: v2, statTargets: targets });
+        const rolesBands = picks({ scoring: v2, statTargets: targets, handoff: handoff('roles') });
+        const bands = picks({ scoring: v2, statTargets: targets, handoff: handoff('bands') });
+        expect(firstDifference(rolesBands.order, ownBands.order)).toBe(ramp.length);
+        expect(firstDifference(bands.order, ownBands.order)).toBeGreaterThan(ramp.length);
+        expect(bands.order).not.toEqual(ownBands.order);
+      });
     });
   });
 

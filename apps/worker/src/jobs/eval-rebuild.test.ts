@@ -6,6 +6,7 @@ import { collectionPool, type EvalDeck } from './eval-holdout';
 import {
   armScoring,
   binderFor,
+  chooseHandoff,
   contrarianPick,
   curveError,
   distinctiveCards,
@@ -17,6 +18,7 @@ import {
   LEVER_ARMS,
   minorityDecks,
   PAIR_PLAYED_MIN,
+  parseHandoff,
   SHAPE_TOLERANCE,
   tagConcentration,
   typicality,
@@ -324,5 +326,24 @@ describe('the EASE rule (T125 Task 6)', () => {
     expect(easeVerdictFor(level({ ...rising, distinctive: at(-0.005, 0.01), shape: { ...flat, curve: SHAPE_TOLERANCE } })).outcome).toBe(
       'beats',
     );
+  });
+});
+
+describe('handoff points (T125 Task 6b)', () => {
+  const at = (mean: number): Interval => ({ mean, low: mean - 0.01, high: mean + 0.01, halfWidth: 0.01 });
+
+  it('reads roles, bands or a count of nonland cards, and nothing else', () => {
+    expect(['roles', 'bands', '30', ' 45 '].map(parseHandoff)).toEqual(['roles', 'bands', 30, 45]);
+    for (const bad of ['0', '-5', '2.5', 'curve', '']) expect(() => parseHandoff(bad)).toThrow(/handoffs/);
+  });
+
+  it('chooses the best outcome first, then the higher recovery, then the earlier point', () => {
+    const roles = { id: 'roles', outcome: 'ties' as const, recovery: at(0.02) };
+    const at30 = { id: '30', outcome: 'beats' as const, recovery: at(0.01) };
+    const at45 = { id: '45', outcome: 'beats' as const, recovery: at(0.015) };
+    expect(chooseHandoff([roles, at30, at45])?.id).toBe('45');
+    expect(chooseHandoff([roles, { ...at30, outcome: 'loses' as const }])?.id).toBe('roles');
+    expect(chooseHandoff([at30, { ...at30, id: 'later' }])?.id).toBe('30');
+    expect(chooseHandoff([])).toBeNull();
   });
 });

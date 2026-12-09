@@ -3,6 +3,7 @@ import { collate, COLLATE_SOURCES, type CollateSource } from './jobs/collate';
 import { readCollections } from './jobs/eval-collections';
 import { evalHoldout } from './jobs/eval-holdout';
 import { evalRanker } from './jobs/eval-ranker';
+import { parseHandoff } from './jobs/eval-rebuild';
 import { precompute, PRECOMPUTE_PARTS, type PrecomputePart } from './jobs/precompute';
 import { serve } from './jobs/serve';
 import { syncCatalog } from './jobs/sync-catalog';
@@ -59,7 +60,8 @@ Commands:
                             Exits 1 when the gate fails. Report in MTG_DATA_DIR/reports; reads only
   eval:ranker --snapshot file | --from file [--held-after YYYY-MM] [--fit-decks N] [--eval-decks N] [--guard J]
               [--dump dir] [--final] [--bracket-test] [--count-topdeck] [--rebuild [--rebuild-decks N] [--collections file]]
-              [--without "feature[,feature…]"] [--row file.json] [--ease-row v4.json [--refit-row v2.json]]
+              [--without "feature[,feature…]"] [--row file.json] [--ease-row v4.json [--refit-row v2.json]
+              [--handoffs roles,bands,N… [--handoff-pick collection=P,allCards=P]]]
               [--ease-ridge share] [--ease-cards N]
               [--elsa model.json] [--elsa-export decks.i32]
               [--plans [k,k…] [--plans-seeds N] [--plans-iterations N]] [--plans-gallery K[:bg|flat][:seed]]
@@ -89,7 +91,11 @@ Commands:
                             Each run also fits a v4 row (v2 + the deck's EASE score, T125), graded as "app v2 + EASE"
                             and written to eval-cache/learned-ranker-v4-ease-<stamp>.json (no SQL); --ease-row (with
                             --rebuild) builds with it as "v2 + EASE + gate", --refit-row adds that run's v2 row as
-                            "v2 refit + gate", each graded against T127's live setting per mode.
+                            "v2 refit + gate", each graded against T127's live setting per mode. --handoffs adds an
+                            arm per point (T125 Task 6b): the mode's live scorer builds up to it (roles: the role quotas
+                            done; bands: card types and curve bars too; N: N nonland cards), the v4 row the rest; the
+                            report picks a point per mode. --handoff-pick (with --final) names the points the
+                            development half chose, which the final half's verdict grades.
                             --ease-ridge sets EASE's ridge as a share of a commander's training decks, --ease-cards its
                             card cap per commander (sweeps; the report's EASE line shows them). --elsa adds the ELSA
                             arms from a model elsa_fit.py wrote; --elsa-export writes the base decks it may fit on (no
@@ -217,6 +223,15 @@ async function main(): Promise<void> {
       };
       const armFlag = (flag: string) => parseArm(flag, flagValue(args, flag) ?? '');
       const armsFlag = (flag: string) => (flagValue(args, flag) ?? '').split(',').map((text) => parseArm(flag, text));
+      const handoffs = flagValue(args, '--handoffs')?.split(',').map(parseHandoff);
+      const handoffPick = flagValue(args, '--handoff-pick')
+        ?.split(',')
+        .map((pair) => {
+          const [mode, point = ''] = pair.split('=');
+          if (mode !== 'collection' && mode !== 'allCards')
+            throw new Error(`--handoff-pick takes collection=<point>,allCards=<point>; got ${pair}.`);
+          return [mode, parseHandoff(point)] as const;
+        });
       await evalRanker({
         ...(nearDuplicate ? { nearDuplicate } : {}),
         ...(easeRidge ? { easeRidge } : {}),
@@ -231,6 +246,8 @@ async function main(): Promise<void> {
         ...(flagValue(args, '--row') ? { rowFile: flagValue(args, '--row') } : {}),
         ...(flagValue(args, '--ease-row') ? { easeRowFile: flagValue(args, '--ease-row') } : {}),
         ...(flagValue(args, '--refit-row') ? { refitRowFile: flagValue(args, '--refit-row') } : {}),
+        ...(handoffs ? { handoffs } : {}),
+        ...(handoffPick ? { handoffPick: Object.fromEntries(handoffPick) } : {}),
         ...(number('--rebuild-decks') ? { rebuildDecks: number('--rebuild-decks') } : {}),
         ...(flagValue(args, '--collections') ? { collections: flagValue(args, '--collections') } : {}),
         planFeatures: args.includes('--plan-features') ? armFlag('--plan-features') : null,

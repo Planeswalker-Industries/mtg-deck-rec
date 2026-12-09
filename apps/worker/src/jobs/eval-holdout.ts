@@ -85,6 +85,7 @@ import {
   EASE_RIDGE_SHARE,
   easeDeckScores,
   neutralEaseScore,
+  type BuildHandoff,
   type EaseContext,
   type EaseModel,
   type EaseOptions,
@@ -1220,6 +1221,8 @@ export interface BuildOptions {
   roleFill?: 'target' | 'lowEdge';
   /** The deck's EASE scores, for a v4 learned ranker (`BuildInput.ease`); one context per build, since it follows the picks. */
   ease?: EaseContext | null;
+  /** A second scorer for the rest of the build (`BuildInput.handoff`, T125 Task 6b). */
+  handoff?: BuildHandoff | null;
 }
 
 /**
@@ -1285,6 +1288,7 @@ export function buildFor(
     month,
     plan: options.plan ?? null,
     ease: options.ease ?? null,
+    handoff: options.handoff ?? null,
     ...(options.roleFill ? { roleFill: options.roleFill } : {}),
   });
   const nonbasic = built.groups.flatMap((g) => g.cards.map((c) => c.card.id as number));
