@@ -58,20 +58,19 @@ export const PHONE_HIT_AREA_BEFORE =
   "relative max-sm:before:absolute max-sm:before:top-1/2 max-sm:before:left-1/2 max-sm:before:size-full max-sm:before:min-h-11 max-sm:before:min-w-11 max-sm:before:-translate-x-1/2 max-sm:before:-translate-y-1/2 max-sm:before:content-['']";
 
 /**
- * Every text link on the site: the primary (espresso on paper, brass on the wood) and underlined, so that colour always
- * means "this goes somewhere". The underline firms up on hover; keyboard focus gets the site's outline. Callers add
- * size and weight, never another colour.
- */
-export const TEXT_LINK =
-  "text-primary underline decoration-primary/50 underline-offset-2 transition-colors hover:decoration-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary";
-
-/**
  * The keyboard focus mark on everything pressable that isn't a `Button`: a 2px outline in the primary (espresso on
  * paper, brass on the wood), held 2px off the element. Text fields mark focus with their border instead.
  */
 export const FOCUS_RING = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary";
 /** The same mark in brass, for a control on a dark ground outside the `wood` scope (card zoom, the phone filters dot). */
 export const FOCUS_RING_ON_DARK = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--wood-link)";
+
+/**
+ * Every text link on the site: the primary (espresso on paper, brass on the wood) and underlined, so that colour always
+ * means "this goes somewhere". The underline firms up on hover; keyboard focus gets the site's outline. Callers add
+ * size and weight, never another colour.
+ */
+export const TEXT_LINK = `text-primary underline decoration-primary/50 underline-offset-2 transition-colors hover:decoration-primary ${FOCUS_RING}`;
 
 /**
  * The heading ladder (docs/styleguide.md). The look follows the heading's role, not its level: a page's title is the
@@ -109,8 +108,7 @@ export const RING_CHECK_GROW = [0.5, 1.15, 1];
  * can be pressed and that it explains rather than goes somewhere. Tapped or clicked, never hover-only: phones have no
  * hover.
  */
-export const HINT_TEXT =
-  "underline decoration-primary decoration-dotted decoration-2 underline-offset-4 transition-colors hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary";
+export const HINT_TEXT = `underline decoration-primary decoration-dotted decoration-2 underline-offset-4 transition-colors hover:text-primary ${FOCUS_RING}`;
 
 /**
  * A value that opens a short tip (`Tip`): a price's date, a count's meaning. Ink with an ink dotted underline, apart from
@@ -119,8 +117,7 @@ export const HINT_TEXT =
 export const TIP_TEXT = "underline decoration-foreground/60 decoration-dotted decoration-2 underline-offset-4";
 
 /** The shape both seals share: the heading face, a 44 px target. */
-const SEAL_SHAPE =
-  "group inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-4 py-2 font-heading text-lg font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary";
+const SEAL_SHAPE = `group inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-4 py-2 font-heading text-lg font-semibold transition-colors ${FOCUS_RING}`;
 
 /**
  * The wax seal (the `seal` utility): a page's one main action, as on the homepage. Solid espresso with a brass rim.
@@ -135,8 +132,7 @@ export const SEAL_OUTLINE_BUTTON = `seal-outline ${SEAL_SHAPE}`;
  * A link that credits an artist: muted, not espresso, so it never competes with the page's priority actions. Still
  * underlined, so it reads as a link.
  */
-export const CREDIT_LINK =
-  "text-muted-foreground underline decoration-muted-foreground/50 underline-offset-2 transition-colors hover:text-foreground hover:decoration-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary";
+export const CREDIT_LINK = `text-muted-foreground underline decoration-muted-foreground/50 underline-offset-2 transition-colors hover:text-foreground hover:decoration-foreground ${FOCUS_RING}`;
 
 /**
  * A toggle pill or segment (a filter, a grouping, a tab): espresso text while off, because it can be pressed. On, it

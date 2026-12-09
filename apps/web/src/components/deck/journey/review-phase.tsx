@@ -364,7 +364,7 @@ export function ReviewPhase({
           />
         </div>
         {overBy > 0 && (
-          <Alert variant="warning" role="status">
+          <Alert variant="warning">
             <AlertDescription>
               The deck is {overBy} over 100.
               {journey.phases.includes("cut") && (
@@ -454,8 +454,7 @@ export function ReviewPhase({
             <p role="status" className="text-sm text-muted-foreground">
               Checking what is left to fix…
             </p>
-          ) : leftovers.length === 0 ? // Nothing left to fix: the heading's closed ring says so.
-          null : (
+          ) : leftovers.length === 0 ? null : ( // Nothing left to fix: the heading's closed ring says so.
             otherLeftovers.length > 0 && (
               <RulesToFix
                 off={otherLeftovers.filter((l) => l.reason !== "ignored").length}

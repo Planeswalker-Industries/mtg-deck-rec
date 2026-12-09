@@ -33,7 +33,8 @@ type TipProps = {
  * A short tip on a value or an icon: a price's date, a count's meaning, a stat's reason. It opens on a tap or a click,
  * or after a moment while a mouse rests on it, and stays up while the pointer moves onto it. A click on a tip a hover
  * opened keeps it up. Focus stays where it was (so the swipe keys keep working) unless the tip is `interactive` and was
- * opened from the keyboard. The tours stay up over it (`data-tip`, `tour-dom.ts`).
+ * opened from the keyboard. The tours stay up over it (`data-tip`, `tour-dom.ts`). A click on the trigger stops there,
+ * so a plate or card around it never takes the tap as its own: a parent that must hear it listens in the capture phase.
  *
  * A label that explains its control opens a dialog instead (`HintLabel`).
  */

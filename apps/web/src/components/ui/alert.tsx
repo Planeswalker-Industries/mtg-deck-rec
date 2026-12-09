@@ -26,6 +26,7 @@ const STATUS_ICON = { warning: TriangleAlert, destructive: CircleAlert } as cons
 /**
  * A boxed notice inside a sheet: a tinted line or two with its status icon (`warning` amber, `destructive` red), or a
  * plain ruled box (`default`). A one-line error under a control is `ErrorText` instead. `icon={null}` drops the icon.
+ * A red alert interrupts a screen reader (`role="alert"`); the others wait their turn (`role="status"`). `role` overrides.
  */
 function Alert({
   className,
@@ -36,7 +37,12 @@ function Alert({
 }: React.ComponentProps<"div"> & VariantProps<typeof alertVariants> & { icon?: React.ReactNode }) {
   const Status = variant === "warning" || variant === "destructive" ? STATUS_ICON[variant] : null;
   return (
-    <div data-slot="alert" role="alert" className={cn(alertVariants({ variant }), className)} {...props}>
+    <div
+      data-slot="alert"
+      role={variant === "destructive" ? "alert" : "status"}
+      className={cn(alertVariants({ variant }), className)}
+      {...props}
+    >
       {icon === undefined ? Status && <Status aria-hidden /> : icon}
       {children}
     </div>
