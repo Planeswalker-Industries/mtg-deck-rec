@@ -16,12 +16,12 @@ import {
   type WheelSegment,
 } from "@/components/cards/filter-wheel";
 import { COLOR_NAMES } from "@/components/deck/color-identity";
-import { ErrorText } from "@/components/ui/error-text";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { getApis } from "@/lib/api/client";
 import { TEXT_LINK } from "@/lib/constants";
 import { DeckTile, WUBRG, identityOf } from "./deck-tile";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 
 /** Below this many decks the filter and sort tools are clutter; the cap is 100, so they earn their place well before then. */
 const FILTER_FROM = 8;
@@ -123,7 +123,7 @@ export function DeckList({ decks }: { decks: SavedDeckSummary[] }) {
             maxLength={MAX_DECK_NAME_CHARS}
             placeholder="Filter by name"
             aria-label="Filter decks by name"
-            className="h-11 bg-sleeve sm:h-10 sm:max-w-xs"
+            className="h-11 sm:h-10 sm:max-w-xs"
           />
           <WheelButton label="Colors" empty={colors.size === 0} onOpen={(at, from) => openWheel("colors", at, from)} className="sm:w-44">
             {colorSegments
@@ -143,7 +143,7 @@ export function DeckList({ decks }: { decks: SavedDeckSummary[] }) {
             segments={colorSegments}
           />
           <Select value={sort} onValueChange={(value) => setSort(value as Sort)}>
-            <SelectTrigger aria-label="Sort decks" className="h-11 w-full bg-sleeve sm:ml-auto sm:h-10 sm:w-44">
+            <SelectTrigger aria-label="Sort decks" className="h-11 w-full sm:ml-auto sm:h-10 sm:w-44">
               <SelectValue>Sort: {SORT_LABELS[sort]}</SelectValue>
             </SelectTrigger>
             <SelectContent>
@@ -157,7 +157,11 @@ export function DeckList({ decks }: { decks: SavedDeckSummary[] }) {
         </div>
       )}
 
-      {error && <ErrorText className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2">{error}</ErrorText>}
+      {error && (
+        <Alert variant="destructive">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      )}
 
       {shown.length === 0 ? (
         <p className="text-muted-foreground">

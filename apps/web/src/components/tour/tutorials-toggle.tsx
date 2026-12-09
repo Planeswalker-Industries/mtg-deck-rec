@@ -1,9 +1,8 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { HintLabel } from "@/components/ui/hint-label";
 import { Switch } from "@/components/ui/switch";
-import { HINT_TEXT } from "@/lib/constants";
 import { setToursEnabled, subscribeTours, toursEnabled } from "@/lib/tour-store";
 
 const HELP = "Shows each page's tour once on this device. Turn it off and on to see them all again.";
@@ -19,18 +18,10 @@ export function TutorialsToggle() {
   const on = useSyncExternalStore(subscribeTours, toursEnabled, serverEnabled);
   return (
     <div className="flex min-h-11 items-center gap-3">
-      <Dialog>
-        <DialogTrigger className={`min-h-11 cursor-pointer font-semibold ${HINT_TEXT}`}>
-          Tutorials
-          <span className="sr-only">: What this does</span>
-        </DialogTrigger>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Tutorials</DialogTitle>
-            <DialogDescription>{HELP}</DialogDescription>
-          </DialogHeader>
-        </DialogContent>
-      </Dialog>
+      <HintLabel title="Tutorials" explanation={HELP}>
+        Tutorials
+        <span className="sr-only">: What this does</span>
+      </HintLabel>
       <Switch
         id="tutorials"
         aria-label="Tutorials"

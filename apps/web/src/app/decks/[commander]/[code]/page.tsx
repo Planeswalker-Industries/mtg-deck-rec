@@ -23,8 +23,9 @@ import { createPublicClient } from "@/lib/server/supabase";
 import { deckShareText } from "@/lib/deck-share";
 import { shareMetadata } from "@/lib/share-metadata";
 import { displayName } from "@/lib/cards";
-import { DECK_BUILT_COPY_PARAM, DECK_BUILT_COPY_VALUE, DECK_EDIT_PARAM, DECK_EDIT_VALUE, TEXT_LINK } from "@/lib/constants";
+import { DECK_BUILT_COPY_PARAM, DECK_BUILT_COPY_VALUE, DECK_EDIT_PARAM, DECK_EDIT_VALUE, TEXT_LINK, PAGE_TITLE } from "@/lib/constants";
 import { feedbackHref } from "@/lib/feedback";
+import { Sheet, SHEET_STACK } from "@/components/ui/sheet";
 
 const WUBRG = "WUBRG";
 
@@ -86,7 +87,7 @@ async function DeckDetails({ params, searchParams }: PageProps<"/decks/[commande
   const assembleHref = `${deckPath}/assemble` as Route;
 
   return (
-    <article className="flex flex-col gap-5 md:gap-8">
+    <article className={SHEET_STACK}>
       {/* The viewer's collection, read once: the header's Assemble seal and the shopping list both follow it. */}
       <SavedDeckOwnershipProvider
         deckId={deck.id}
@@ -102,7 +103,7 @@ async function DeckDetails({ params, searchParams }: PageProps<"/decks/[commande
         >
           <header className="flex min-w-0 flex-col gap-4">
             <div>
-              <h1 id="deck-heading" className="font-heading text-2xl leading-tight font-semibold tracking-tight text-balance sm:text-3xl">
+              <h1 id="deck-heading" className={`${PAGE_TITLE} text-balance`}>
                 {deck.name}
               </h1>
               {/* Lining figures and a shared baseline: the body face's old-style figures otherwise dip below the line. */}
@@ -189,13 +190,13 @@ async function DeckDetails({ params, searchParams }: PageProps<"/decks/[commande
       />
 
       {!deck.isOwner && (
-        <p className="sheet px-4 py-3 text-sm text-muted-foreground sm:px-6">
+        <Sheet as="p" padding="note" className="text-sm text-muted-foreground">
           This deck was shared by someone using Spell Chasm.{" "}
           <Link href={feedbackHref(deckPath)} className={TEXT_LINK}>
             Report it
           </Link>{" "}
           if the name or contents are abusive.
-        </p>
+        </Sheet>
       )}
 
       {/* Assemble's BUILT! opens the new copy with ?built=copy: only its new owner hears about it. */}

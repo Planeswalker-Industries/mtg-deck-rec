@@ -35,10 +35,11 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ErrorText } from "@/components/ui/error-text";
 import { Skeleton } from "@/components/ui/skeleton";
-import { TEXT_LINK, TOGGLE_OFF, TOGGLE_ON } from "@/lib/constants";
+import { TEXT_LINK, LABEL_TITLE, NATIVE_SELECT } from "@/lib/constants";
 import type { AdminDataProvider, AdminErrorFilter } from "./data-provider";
 import { OPEN_COUNTS_QUERY } from "./open-counts";
 import { useEditPages, useOffsetPages } from "./paged";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 
 /** Rows drawn while the first page loads: enough to fill a phone screen. */
 const SKELETON_ROWS = 3;
@@ -69,10 +70,6 @@ function filterFromAddress(params: URLSearchParams): AdminErrorFilter {
 
 const ticketsKey = (filter: AdminErrorFilter) => ["admin", "error-tickets", filter] as const;
 const TRIAGE_QUERY = ["admin", "error-triage"] as const;
-
-/** A native select in the toggles' espresso: compact, and as large as a touch target on a phone. */
-const SELECT =
-  "min-h-11 rounded-md border border-primary bg-sleeve px-3 text-sm text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:min-h-9";
 
 /**
  * Error tickets for platform admins. A ticket is one kind of failure; Details opens every kept time it happened, with
@@ -190,27 +187,20 @@ export function ErrorsView() {
       </p>
 
       <div className="flex flex-wrap items-center gap-2">
-        <div role="group" aria-label="Show" className="flex gap-1">
-          {([true, false] as const).map((openOnly) => (
-            <button
-              key={String(openOnly)}
-              type="button"
-              aria-pressed={filter.openOnly === openOnly}
-              onClick={() => update({ openOnly })}
-              className={cn(
-                "min-h-11 rounded-md px-4 text-sm font-normal transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:min-h-9",
-                filter.openOnly === openOnly ? TOGGLE_ON : TOGGLE_OFF,
-              )}
-            >
-              {openOnly ? "Open" : "All"}
-            </button>
-          ))}
-        </div>
+        <SegmentedControl
+          label="Show"
+          options={[
+            { value: true, label: "Open" },
+            { value: false, label: "All" },
+          ]}
+          value={filter.openOnly}
+          onChange={(openOnly) => update({ openOnly })}
+        />
         <select
           aria-label="Level"
           value={filter.level ?? ""}
           onChange={(e) => update({ level: (e.target.value || null) as AdminErrorFilter["level"] })}
-          className={SELECT}
+          className={NATIVE_SELECT}
         >
           <option value="">Errors and warnings</option>
           <option value="error">Errors</option>
@@ -220,7 +210,7 @@ export function ErrorsView() {
           aria-label="Where"
           value={filter.source ?? ""}
           onChange={(e) => update({ source: (e.target.value || null) as AdminErrorFilter["source"] })}
-          className={SELECT}
+          className={NATIVE_SELECT}
         >
           <option value="">Server and browser</option>
           <option value="server">Server</option>
@@ -230,7 +220,7 @@ export function ErrorsView() {
           aria-label="Area"
           value={filter.area ?? ""}
           onChange={(e) => update({ area: e.target.value || null })}
-          className={cn(SELECT, "max-w-full")}
+          className={cn(NATIVE_SELECT, "max-w-full")}
         >
           <option value="">Every area</option>
           {filter.area !== null && !triage.data?.areas.some((a) => a.area === filter.area) && (
@@ -246,7 +236,7 @@ export function ErrorsView() {
           aria-label="Muted tickets"
           value={filter.muted}
           onChange={(e) => update({ muted: e.target.value as AdminErrorMuted })}
-          className={SELECT}
+          className={NATIVE_SELECT}
         >
           <option value="hide">Hide muted</option>
           <option value="only">Only muted</option>
@@ -256,7 +246,7 @@ export function ErrorsView() {
           aria-label="Sort"
           value={filter.sort}
           onChange={(e) => update({ sort: e.target.value as AdminErrorSort })}
-          className={SELECT}
+          className={NATIVE_SELECT}
         >
           <option value="last_seen">Last seen first</option>
           <option value="occurrences">Most occurrences first</option>
@@ -391,7 +381,7 @@ function MutesPanel({
 
   return (
     <section aria-labelledby="error-mutes" className="flex min-w-0 flex-col gap-2 border-t border-seam pt-3">
-      <h2 id="error-mutes" className="flex items-center gap-1.5 text-sm font-semibold">
+      <h2 id="error-mutes" className={`${LABEL_TITLE} flex items-center gap-1.5`}>
         <BellOff aria-hidden className="size-4" />
         Muted
       </h2>

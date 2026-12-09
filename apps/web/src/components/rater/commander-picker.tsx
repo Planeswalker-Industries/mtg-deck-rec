@@ -151,7 +151,7 @@ export function CommanderPicker({
         autoCapitalize="off"
         autoCorrect="off"
         spellCheck={false}
-        className="h-11 bg-sleeve text-base"
+        className="h-11 text-base"
       />
       {/* Out of the flow while the list is open, so the results sit right under the box (above a phone's keyboard). */}
       <p aria-live="polite" className={cn("text-sm text-muted-foreground", open ? "sr-only" : "min-h-5")}>
@@ -162,7 +162,7 @@ export function CommanderPicker({
           id={listId}
           role="listbox"
           aria-label={partnerFor ? label : "Commanders"}
-          className="flex flex-col divide-y divide-seam overflow-hidden rounded-lg border border-seam bg-sleeve"
+          className="flex flex-col divide-y divide-seam overflow-hidden rounded-lg border border-seam"
         >
           {results.map((card, i) => {
             const art = card.images?.front.artCrop;

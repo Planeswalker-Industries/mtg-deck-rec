@@ -2,6 +2,7 @@
 
 import type { ScoreBreakdown, ScoreComponent } from "@mtg/core/contract";
 import { cn } from "cn";
+import { FOCUS_RING } from "@/lib/constants";
 
 /**
  * What each component means, in the player's words rather than the scorer's.
@@ -47,14 +48,10 @@ export function ScoreExplainer({ score, className }: { score: ScoreBreakdown; cl
   const lead = counted[0];
 
   return (
-    <details className={cn("mt-4 rounded-lg border border-seam bg-sleeve/40", className)}>
-      <summary className="cursor-pointer list-none p-3 text-sm font-semibold marker:content-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+    <details className={cn("mt-4 rounded-lg border border-seam", className)}>
+      <summary className={`${FOCUS_RING} cursor-pointer list-none p-3 text-sm font-semibold marker:content-none`}>
         <span className="text-primary">Why this card</span>
-        {lead && (
-          <span className="ml-2 font-normal text-muted-foreground">
-            mostly {LABELS[lead.component].name.toLowerCase()}
-          </span>
-        )}
+        {lead && <span className="ml-2 font-normal text-muted-foreground">mostly {LABELS[lead.component].name.toLowerCase()}</span>}
       </summary>
 
       <div className="border-t border-seam p-3">

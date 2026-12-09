@@ -42,7 +42,8 @@ import { DeckBar } from "./deck-bar";
 import { DeckCoverage } from "./deck-coverage";
 import { readReviewView, writeReviewView, type ReviewView } from "@/lib/review-view";
 import { PanelError } from "./panel-state";
-import { Panel } from "@/components/ui/panel";
+import { SegmentedControl } from "@/components/ui/segmented-control";
+import { Sheet, SHEET_STACK } from "@/components/ui/sheet";
 import { ResolutionIssues } from "./resolution-issues";
 import { ResumeDeckDialog } from "./resume-deck-dialog";
 import { CollectionOfferDialog } from "./collection-offer-dialog";
@@ -86,16 +87,7 @@ import { useDeckCoverage } from "./use-deck-coverage";
 import { CommanderPicker } from "@/components/rater/commander-picker";
 import { partnerFieldLabel } from "@/lib/labels";
 import { MAX_DECK_NAME_CHARS, MAX_DECKLIST_CHARS } from "@mtg/core/schemas";
-import {
-  BUILD_DECK_HREF,
-  DECK_START_BUILD,
-  DECK_START_PARAM,
-  MAX_DECK_FILE_BYTES,
-  SEAL_BUTTON,
-  TEXT_LINK,
-  TOGGLE_OFF,
-  TOGGLE_ON,
-} from "@/lib/constants";
+import { BUILD_DECK_HREF, DECK_START_BUILD, DECK_START_PARAM, MAX_DECK_FILE_BYTES, SEAL_BUTTON, TEXT_LINK } from "@/lib/constants";
 import { collectionCounts } from "@/lib/deck-collection";
 import { getApis } from "@/lib/api/client";
 import { RESUME_PARAM, RESUME_SAVE, takePendingSave } from "@/lib/pending-save";
@@ -121,43 +113,6 @@ const PREFILL_OWNED_SEARCH_LIMIT = 8;
 
 /** The journey's steps column, which Deck stats' "Fix" scrolls back to. */
 const STEPS_ID = "deck-journey-steps";
-
-/**
- * A segmented control: one of a few options, pressed state on the chosen one. Used for how each journey phase is
- * reviewed (swipe or list).
- */
-function Segmented<T extends string>({
-  label,
-  options,
-  value,
-  onChange,
-}: {
-  label: string;
-  options: { value: T; label: string }[];
-  value: T;
-  onChange: (value: T) => void;
-}) {
-  return (
-    <div role="group" aria-label={label} className="inline-flex w-fit rounded-lg bg-muted p-0.5">
-      {options.map((o) => (
-        <button
-          key={o.value}
-          type="button"
-          aria-pressed={value === o.value}
-          onClick={() => onChange(o.value)}
-          className={cn(
-            "rounded-md px-4 py-1 text-sm font-normal transition-colors",
-            "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
-            // The chosen option reads as pressed: a thick blue edge. The others are blue text: pressable.
-            value === o.value ? TOGGLE_ON : TOGGLE_OFF,
-          )}
-        >
-          {o.label}
-        </button>
-      ))}
-    </div>
-  );
-}
 
 /**
  * Swipe or list as one icon on phones, beside the steps: it shows the view it switches to. Wider screens have the
@@ -1113,7 +1068,7 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
   const deckBarShown = Boolean(analysis && context) && deckBuild.state.status === "idle" && !roundHeld;
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className={SHEET_STACK}>
       {/* The open deck stays named while the deck bar is away (loading, a build, a held round); with the bar, its menu says it. */}
       {tool.openDeck && !deckBarShown && <OpenDeckBar deck={tool.openDeck} onClose={tool.closeSavedDeck} />}
       {deckBuild.state.status !== "idle" ? (
@@ -1169,7 +1124,7 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
           <div className="flex flex-col gap-3">
             {tool.ownedOnly && (
               <div data-tour="build-start.source">
-                <Segmented
+                <SegmentedControl
                   label="Which commanders to list"
                   options={[
                     { value: "owned", label: "From my collection" },
@@ -1472,7 +1427,7 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
           {/* Phones get the same choice as one icon beside the steps (`ViewToggle`), to save this row's height. */}
           {mode === "upgrade" && journey.state && hasViews(journey.state.phase) && (
             <div className="max-sm:hidden">
-              <Segmented
+              <SegmentedControl
                 label="How to review cards"
                 options={[
                   { value: "swipe", label: "Swipe" },
@@ -1492,7 +1447,7 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
                     {/* scroll-mt clears the sticky deck bar when "Pick cuts" brings the steps back into view. */}
                     <div id={STEPS_ID} className={ROUND_COLUMN}>
                       {/* Paper sheets on the wood, one per section: the steps, the step (with this round's controls), the collection offer. */}
-                      <Panel padding="sm" className="flex flex-col gap-3">
+                      <Sheet as="div" padding="compact" inset className="flex flex-col gap-3">
                         <div className="flex items-center gap-2">
                           <div className="min-w-0 flex-1">
                             <JourneyStepper
@@ -1509,9 +1464,9 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
                             <span aria-hidden className="size-8 shrink-0 sm:hidden" />
                           )}
                         </div>
-                      </Panel>
+                      </Sheet>
                       {journey.state.phase !== "review" && (
-                        <Panel padding="sm" className="flex flex-col gap-3">
+                        <Sheet as="div" padding="compact" inset className="flex flex-col gap-3">
                           {roundBar}
                           {journey.state.phase === "cut" && (
                             <CutPhase
@@ -1543,7 +1498,7 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
                           {journey.state.phase === "replace" && (
                             <ReplacePhase journey={journey} view={view} commanderKeyId={analysis.commanderKey.id} />
                           )}
-                        </Panel>
+                        </Sheet>
                       )}
                       {/* Players who came with only a list are offered their collection at every step but Finish, where the deck bar's Add collection is the one offer. */}
                       {source.kind === "none" && journey.state.phase !== "review" && (

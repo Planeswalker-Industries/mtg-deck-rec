@@ -19,7 +19,7 @@ import {
   type AdminWindowedCount,
   type AdminWorkerSchedule,
 } from "@/lib/admin/types";
-import { TOGGLE_OFF, TOGGLE_ON } from "@/lib/constants";
+import { LABEL_TITLE, SUBSECTION_TITLE, FOCUS_RING } from "@/lib/constants";
 import { cn } from "cn";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -31,6 +31,7 @@ import type { AdminDataProvider } from "./data-provider";
 import { Pill } from "./pill";
 import { JOB_LABEL, LATEST_RUNS_QUERY, RunStatusPill, isLive, isStuck } from "./sync-runs";
 import { Sparkline } from "./trend-charts";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 
 /** Placeholder tiles while the site numbers load: one per stat. */
 const SITE_STAT_COUNT = 6;
@@ -109,23 +110,18 @@ const SCHEDULE_QUERY = ["admin", "worker-schedule"] as const;
 const CRAWL_SOURCE_COUNT = 2;
 
 /** Every stat and crawl row is a whole-item link, at least 44 px tall on a phone. */
-const ITEM_LINK =
-  "group flex min-h-11 min-w-0 flex-col gap-0.5 rounded-md py-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary";
+const ITEM_LINK = `${FOCUS_RING} group flex min-h-11 min-w-0 flex-col gap-0.5 rounded-md py-2`;
 /** A crawl source's row: the parent grid's two columns (name, then state and details), the whole row one link. */
-const CRAWL_ROW_LINK =
-  "group col-span-2 grid min-h-11 grid-cols-subgrid gap-y-0.5 rounded-md py-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary";
+const CRAWL_ROW_LINK = `${FOCUS_RING} group col-span-2 grid min-h-11 grid-cols-subgrid gap-y-0.5 rounded-md py-2`;
 const SECTION = "flex min-w-0 flex-col gap-3 border-t border-seam pt-4";
 /** A Needs attention badge: icon, a few words, and (for a link) the chevron; 44 px tall on a phone. */
 const BADGE = "inline-flex min-h-11 max-w-full items-center gap-1.5 rounded-full border px-3 text-sm font-semibold sm:min-h-8";
-const BADGE_LINK =
-  "group transition-colors hover:border-primary/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary";
+const BADGE_LINK = `${FOCUS_RING} group transition-colors hover:border-primary/60`;
 /** The worker's table: job, last run, next run, Run now. Rows stack on a phone and line up as columns past it. */
 const JOB_TABLE = "flex min-w-0 flex-col sm:grid sm:grid-cols-[minmax(0,14rem)_auto_1fr_auto] sm:gap-x-4";
 /** A job's name, linking to its newest run: a 44 px target on a phone. */
-const JOB_LINK =
-  "inline-flex min-h-11 items-center text-primary underline decoration-primary/40 underline-offset-2 hover:decoration-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:min-h-0";
+const JOB_LINK = `${FOCUS_RING} inline-flex min-h-11 items-center text-primary underline decoration-primary/40 underline-offset-2 hover:decoration-primary sm:min-h-0`;
 const TOPDECK_QUERY = ["admin", "topdeck"] as const;
-const SECTION_HEADING = "font-heading text-lg leading-none font-semibold";
 
 /**
  * The admin area's front page: what needs a person first, then the site's numbers, the worker's jobs and the crawler,
@@ -344,25 +340,17 @@ function SiteSection() {
   return (
     <section aria-labelledby="home-site" className={SECTION}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="home-site" className={SECTION_HEADING}>
+        <h2 id="home-site" className={SUBSECTION_TITLE}>
           Site
         </h2>
-        <div role="group" aria-label="Trend window" className="flex items-center gap-1 text-sm">
-          <span className="mr-1 text-muted-foreground">Trends over</span>
-          {ADMIN_TREND_DAYS.map((d) => (
-            <button
-              key={d}
-              type="button"
-              aria-pressed={days === d}
-              onClick={() => setDays(d)}
-              className={cn(
-                "min-h-11 rounded-md px-3 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:min-h-9",
-                days === d ? TOGGLE_ON : TOGGLE_OFF,
-              )}
-            >
-              {d} days
-            </button>
-          ))}
+        <div className="flex items-center gap-2 text-sm">
+          <span className="text-muted-foreground">Trends over</span>
+          <SegmentedControl
+            label="Trend window"
+            options={ADMIN_TREND_DAYS.map((d) => ({ value: d, label: `${d} days` }))}
+            value={days}
+            onChange={setDays}
+          />
         </div>
       </div>
       {stats.isError && <ErrorText>{stats.error.message}</ErrorText>}
@@ -493,7 +481,7 @@ function SourcesSection({ poll }: { poll: number | false }) {
 
   return (
     <section aria-labelledby="home-sources" className={SECTION}>
-      <h2 id="home-sources" className={SECTION_HEADING}>
+      <h2 id="home-sources" className={SUBSECTION_TITLE}>
         Deck sources
       </h2>
       {sources.isError && <ErrorText>{sources.error.message}</ErrorText>}
@@ -723,7 +711,7 @@ function WorkerSection({ poll }: { poll: number | false }) {
 
   return (
     <section aria-labelledby="home-worker" className={SECTION}>
-      <h2 id="home-worker" className={SECTION_HEADING}>
+      <h2 id="home-worker" className={SUBSECTION_TITLE}>
         Worker
       </h2>
       {latest.isError && <ErrorText>{latest.error.message}</ErrorText>}
@@ -756,7 +744,7 @@ function WorkerSection({ poll }: { poll: number | false }) {
           </ul>
           <div className="flex min-w-0 flex-col gap-1 border-t border-seam pt-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-sm font-semibold">Other jobs</h3>
+              <h3 className={LABEL_TITLE}>Other jobs</h3>
               {fine.length > 0 && (
                 <Button
                   type="button"

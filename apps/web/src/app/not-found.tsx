@@ -1,11 +1,11 @@
 import Link from "next/link";
-import { cn } from "cn";
-import { PAGE_SHEET, SEAL_BUTTON, SEAL_OUTLINE_BUTTON } from "@/lib/constants";
+import { SEAL_BUTTON, SEAL_OUTLINE_BUTTON, PAGE_TITLE } from "@/lib/constants";
+import { Sheet } from "@/components/ui/sheet";
 
 export default function NotFound() {
   return (
-    <section aria-labelledby="not-found-heading" className={cn(PAGE_SHEET, "max-w-prose")}>
-      <h1 id="not-found-heading" className="font-heading text-2xl leading-none font-semibold tracking-tight">
+    <Sheet aria-labelledby="not-found-heading" className="flex flex-col gap-4 max-w-prose">
+      <h1 id="not-found-heading" className={PAGE_TITLE}>
         Page not found
       </h1>
       <p className="text-muted-foreground">
@@ -19,6 +19,6 @@ export default function NotFound() {
           Home
         </Link>
       </div>
-    </section>
+    </Sheet>
   );
 }

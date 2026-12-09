@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { displayName } from "@/lib/cards";
 import { useCardRules } from "@/lib/card-rules";
-import { CARD_IMAGES_AHEAD } from "@/lib/constants";
+import { CARD_IMAGES_AHEAD, CARD_SHAPE } from "@/lib/constants";
 import { StatChips, compareCardOf } from "./deck-stats/stat-chips";
 import { useStatPreview } from "./deck-stats/stat-preview";
 import { cutReasonShortLabel, emptySwapMessage } from "@/lib/labels";
@@ -187,7 +187,12 @@ export function SwipeRater({
     candidate && targetRules !== undefined && candidateRules !== undefined
       ? compareCards(
           compareCardOf(target.card, targetRules?.power ?? null, targetRules?.toughness ?? null, target.corpus?.inclusionRate ?? null),
-          compareCardOf(candidate.card, candidateRules?.power ?? null, candidateRules?.toughness ?? null, candidate.corpus?.inclusionRate ?? null),
+          compareCardOf(
+            candidate.card,
+            candidateRules?.power ?? null,
+            candidateRules?.toughness ?? null,
+            candidate.corpus?.inclusionRate ?? null,
+          ),
         )
       : [];
   const skipLabel = `Skip ${targetName}`;
@@ -239,7 +244,7 @@ export function SwipeRater({
             {/* As tall as the word row (and the rater's count row) on the card going in, so both sides stay level. */}
             <div aria-hidden className="min-h-11" />
             {inRater && <div aria-hidden className="-my-1.5 min-h-11" />}
-            <Skeleton className="aspect-[488/680] w-full max-w-28 rounded-[4.75%/3.4%] bg-seam sm:max-w-52" />
+            <Skeleton className={`${CARD_SHAPE} w-full max-w-28 bg-seam sm:max-w-52`} />
           </div>
         </div>
       ) : loaded.status === "error" || !candidate ? (
@@ -302,7 +307,9 @@ export function SwipeRater({
                   {/* A replacement to buy shows its price (owner, 2026-11-18); owned ones and the rater's don't. */}
                   {!inRater && candidate.owned === null && <BuyPrice price={candidate.card.price} />}
                   {candidate.functionalTwin ? (
-                    <span className="font-drama text-sm text-foreground/85 italic">Same rules as {targetName}, under a different name.</span>
+                    <span className="font-drama text-sm text-foreground/85 italic">
+                      Same rules as {targetName}, under a different name.
+                    </span>
                   ) : rungLabel ? (
                     // Shown at every width, phones included: it is why this card is offered.
                     <span>{rungLabel}</span>

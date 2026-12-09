@@ -2,6 +2,7 @@
 
 import { useId, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { cn } from "cn";
+import { FOCUS_RING } from "@/lib/constants";
 
 /**
  * The admin area's small charts, in plain SVG. Each is a single series in ink on the paper (progress-style marks are
@@ -161,7 +162,7 @@ export function RateLine({ days }: { days: RateDay[] }) {
           onPointerLeave={() => setActive(null)}
           onKeyDown={keys}
           onBlur={() => setActive(null)}
-          className="relative h-40 touch-none rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+          className={`${FOCUS_RING} relative h-40 touch-none rounded-sm`}
         >
           <svg viewBox={`0 0 ${RATE_W} ${RATE_H}`} preserveAspectRatio="none" className="absolute inset-0 size-full overflow-visible">
             {RATE_GRID.map((g) => (

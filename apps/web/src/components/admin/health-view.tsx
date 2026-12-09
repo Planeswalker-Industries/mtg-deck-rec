@@ -9,13 +9,13 @@ import { cn } from "cn";
 import { ADMIN_HEALTH_HOURS, type AdminServiceHealth } from "@/lib/admin/types";
 import { ErrorText } from "@/components/ui/error-text";
 import { Skeleton } from "@/components/ui/skeleton";
-import { TEXT_LINK, TOGGLE_OFF, TOGGLE_ON } from "@/lib/constants";
+import { TEXT_LINK, SUBSECTION_TITLE } from "@/lib/constants";
 import { ago } from "./format";
 import { RevalidateForm } from "./revalidate";
 import type { AdminDataProvider } from "./data-provider";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 
 const SECTION = "flex min-w-0 flex-col gap-2 border-t border-seam pt-4 first:border-t-0 first:pt-0";
-const SECTION_HEADING = "font-heading text-lg leading-none font-semibold";
 /** Placeholder blocks while the first read lands: one per section. */
 const SKELETON_SECTIONS = 4;
 const HOURS_PER_DAY = 24;
@@ -62,7 +62,7 @@ export function HealthView() {
           <FallbackSection data={data} />
           <LatencySection data={data} hours={hours} onHours={setHours} />
           <section aria-labelledby="health-cache" className={SECTION}>
-            <h2 id="health-cache" className={SECTION_HEADING}>
+            <h2 id="health-cache" className={SUBSECTION_TITLE}>
               Page cache
             </h2>
             <p className="max-w-prose text-sm text-muted-foreground">
@@ -91,7 +91,7 @@ function SearchSection({ data }: { data: AdminServiceHealth }) {
   const { searchApi, index, catalog, queue } = data;
   return (
     <section aria-labelledby="health-search" className={SECTION}>
-      <h2 id="health-search" className={SECTION_HEADING}>
+      <h2 id="health-search" className={SUBSECTION_TITLE}>
         Search index
       </h2>
       {!searchApi.configured ? (
@@ -172,7 +172,7 @@ function SearchSection({ data }: { data: AdminServiceHealth }) {
 function FallbackSection({ data }: { data: AdminServiceHealth }) {
   return (
     <section aria-labelledby="health-fallbacks" className={SECTION}>
-      <h2 id="health-fallbacks" className={SECTION_HEADING}>
+      <h2 id="health-fallbacks" className={SUBSECTION_TITLE}>
         Fallbacks to the database
       </h2>
       {data.fallbacks.length === 0 ? (
@@ -206,7 +206,7 @@ function LatencySection({
   onHours,
 }: {
   data: AdminServiceHealth;
-  hours: number;
+  hours: (typeof ADMIN_HEALTH_HOURS)[number];
   onHours: (hours: (typeof ADMIN_HEALTH_HOURS)[number]) => void;
 }) {
   const slowest = data.latencyBucketsMs.at(-2) ?? 0;
@@ -217,25 +217,15 @@ function LatencySection({
   return (
     <section aria-labelledby="health-latency" className={SECTION}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="health-latency" className={SECTION_HEADING}>
+        <h2 id="health-latency" className={SUBSECTION_TITLE}>
           Recommendation speed
         </h2>
-        <div role="group" aria-label="Window" className="flex gap-1">
-          {ADMIN_HEALTH_HOURS.map((h) => (
-            <button
-              key={h}
-              type="button"
-              aria-pressed={hours === h}
-              onClick={() => onHours(h)}
-              className={cn(
-                "min-h-11 rounded-md px-3 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:min-h-9",
-                hours === h ? TOGGLE_ON : TOGGLE_OFF,
-              )}
-            >
-              {windowLabel(h)}
-            </button>
-          ))}
-        </div>
+        <SegmentedControl
+          label="Window"
+          options={ADMIN_HEALTH_HOURS.map((h) => ({ value: h, label: windowLabel(h) }))}
+          value={hours}
+          onChange={onHours}
+        />
       </div>
       {data.latency.length === 0 ? (
         <p className="text-sm text-muted-foreground">No recommendation requests recorded in the last {windowLabel(hours)}.</p>

@@ -7,11 +7,10 @@ import { ChevronRight, Square, TriangleAlert } from "lucide-react";
 import type { ClosedTicket, OpenTicket, TicketSection } from "@mtg/core/tickets";
 import { ErrorText } from "@/components/ui/error-text";
 import { Skeleton } from "@/components/ui/skeleton";
-import { TEXT_LINK } from "@/lib/constants";
+import { TEXT_LINK, SUBSECTION_TITLE } from "@/lib/constants";
 import type { AdminDataProvider } from "./data-provider";
 
 const SECTION = "flex min-w-0 flex-col gap-2 border-t border-seam pt-4 first:border-t-0 first:pt-0";
-const SECTION_HEADING = "font-heading text-lg leading-none font-semibold";
 /** A tappable row: a phone's 44 px touch target. */
 const ROW = "flex min-h-11 cursor-pointer list-none items-baseline gap-3 py-2 [&::-webkit-details-marker]:hidden";
 /** Placeholder blocks while the files are read. */
@@ -59,7 +58,7 @@ export function TicketsView() {
               <span className="font-mono text-4xl leading-none">{data.openCount}</span>
               <span className="text-sm text-muted-foreground">open</span>
             </p>
-            <ul className="flex flex-wrap gap-x-5 gap-y-1 text-sm">
+            <ul className="flex flex-wrap gap-x-6 gap-y-1 text-sm">
               {data.sections.map((s) => (
                 <li key={s.name}>
                   {s.name} <span className="font-mono">{s.tickets.length}</span>
@@ -109,7 +108,7 @@ function OpenSection({ section }: { section: TicketSection }) {
   const headingId = `tickets-${section.name.toLowerCase()}`;
   return (
     <section aria-labelledby={headingId} className={SECTION}>
-      <h2 id={headingId} className={SECTION_HEADING}>
+      <h2 id={headingId} className={SUBSECTION_TITLE}>
         {section.name} <span className="font-sans text-sm font-normal text-muted-foreground">{section.tickets.length}</span>
       </h2>
       <ul className="flex flex-col divide-y divide-seam">
@@ -183,7 +182,7 @@ function ClosedSection({ closed }: { closed: ClosedTicket[] }) {
       <details className="group">
         <summary className={ROW}>
           <ChevronRight aria-hidden className="size-4 shrink-0 self-center text-primary transition-transform group-open:rotate-90" />
-          <span className={SECTION_HEADING}>
+          <span className={SUBSECTION_TITLE}>
             Closed <span className="font-sans text-sm font-normal text-muted-foreground">{closed.length}</span>
           </span>
         </summary>

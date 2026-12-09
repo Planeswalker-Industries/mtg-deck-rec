@@ -30,15 +30,23 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { BRACKETS, bracketLabel, cardCategoryLabel } from "@/lib/labels";
 import { cn } from "cn";
-import { PHONE_HIT_AREA, PILL_OFF, PILL_ON, SEAL_BUTTON, SEAL_OUTLINE_BUTTON, TEXT_LINK } from "@/lib/constants";
+import {
+  PHONE_HIT_AREA,
+  PILL_OFF,
+  PILL_ON,
+  SEAL_BUTTON,
+  SEAL_OUTLINE_BUTTON,
+  TEXT_LINK,
+  PAGE_TITLE,
+  SECTION_TITLE,
+  FOCUS_RING,
+} from "@/lib/constants";
 import { fromPrice } from "@/lib/format";
 import { ShuffleDeck } from "../shuffle-deck";
 import { ScoreExplainer } from "../score-explainer";
 import { buildCart, buildCards, buildDecklist, buildDecklistCsv, buildEntries, type BuildRequest, type BuildState } from "./use-deck-build";
 import { useBuildStats } from "./use-build-stats";
-
-/** Each part of the built deck is its own sheet on the wood, edge to edge on phones (no paper on paper). */
-const BUILD_SHEET = "sheet p-4 max-sm:-mx-4 sm:p-5";
+import { Sheet } from "@/components/ui/sheet";
 
 /** What the open slots panel says, inline from sm up and behind its (?) on phones. */
 const OPEN_SLOTS_HELP = "Your collection ran out of auto-includes. Hit Tune it and we'll fill the missing pieces together.";
@@ -165,7 +173,7 @@ function CollectionGaps({
                   className={cn(
                     PHONE_HIT_AREA,
                     "rounded-full border px-3 py-1 text-sm font-semibold whitespace-nowrap transition-colors disabled:opacity-50",
-                    "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
+                    FOCUS_RING,
                     gap.choice === choice ? PILL_ON : PILL_OFF,
                   )}
                 >
@@ -294,8 +302,10 @@ function BuildSection({
   return (
     <section aria-labelledby={id} data-tour={tour}>
       <details open className="group/section">
-        <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 marker:content-none [&::-webkit-details-marker]:hidden focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
-          <h2 id={id} className={cn("font-heading text-xl leading-none font-semibold tracking-tight", className)}>
+        <summary
+          className={`${FOCUS_RING} flex min-h-11 cursor-pointer list-none items-center gap-2 marker:content-none [&::-webkit-details-marker]:hidden`}
+        >
+          <h2 id={id} className={cn(SECTION_TITLE, className)}>
             {title}
           </h2>
           <ChevronDown aria-hidden className="size-5 shrink-0 text-primary rotate-180 transition-transform group-open/section:rotate-0" />
@@ -448,8 +458,8 @@ export function BuildView({
       : null;
   const header = (
     <CommanderPlate commanders={request.commanders}>
-      <div className="flex min-h-32 flex-col justify-between gap-4 p-4 sm:min-h-40 sm:p-5">
-        <h1 className="max-w-xl font-heading text-2xl font-semibold tracking-tight text-(--wood-ink) text-on-art sm:text-3xl">
+      <div className="flex min-h-32 flex-col justify-between gap-4 p-4 sm:min-h-40 sm:p-6">
+        <h1 className={`${PAGE_TITLE} max-w-xl text-(--wood-ink) text-on-art`}>
           {commanderName}
           {tagline && (
             <span className="mt-1 block font-drama text-xl font-normal tracking-normal italic text-(--wood-ink)/85 sm:text-2xl">
@@ -463,7 +473,7 @@ export function BuildView({
             onValueChange={(value) => onBracket(Number(value) as Bracket)}
             disabled={state.status === "loading"}
           >
-            <SelectTrigger aria-label="Bracket" size="sm" className="bg-sleeve">
+            <SelectTrigger aria-label="Bracket" size="sm">
               <SelectValue>Bracket {request.bracket}</SelectValue>
             </SelectTrigger>
             <SelectContent>
@@ -494,12 +504,12 @@ export function BuildView({
     return (
       <section aria-label="Building your deck" className="flex flex-col gap-6">
         {header}
-        <div role="alert" className={cn(BUILD_SHEET, "flex flex-col items-start gap-3")}>
+        <Sheet as="div" role="alert" className="flex flex-col items-start gap-3">
           <p>{state.message}</p>
           <Button type="button" variant="outline" onClick={() => onBracket(request.bracket)}>
             Try again
           </Button>
-        </div>
+        </Sheet>
       </section>
     );
   }
@@ -528,9 +538,9 @@ export function BuildView({
       {header}
       {opening !== null && <ShuffleDeck {...OPENING_COPY[opening]} loader />}
 
-      <div className={cn(BUILD_SHEET, "flex flex-col gap-4")}>
+      <Sheet as="div" className="flex flex-col gap-4">
         {request.list && fit && <p>{fitSummary(copies(request.list.entries), copies(fit.removed), copies(fit.added))}</p>}
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
           <p className={cn("flex items-center gap-2", request.list && "text-sm text-muted-foreground")}>
             {fromCollection && <CircleCheck aria-hidden className="size-5 shrink-0 text-success" />}
             {budgetShort && <TriangleAlert aria-hidden className="size-5 shrink-0 text-warning" />}
@@ -604,7 +614,7 @@ export function BuildView({
             to build from the cards you own instead.
           </p>
         )}
-      </div>
+      </Sheet>
 
       <Dialog open={budgetShort && budgetSeen !== result} onOpenChange={(isOpen) => !isOpen && setBudgetSeen(result)}>
         <DialogContent>
@@ -627,7 +637,7 @@ export function BuildView({
       </Dialog>
       {(fromCollection || budgetShort) && open > 0 && (
         // The buy side is shelved. The slot it will fill stays visible, honestly empty.
-        <aside aria-labelledby="build-open-slots" className={cn(BUILD_SHEET, "max-sm:py-1")}>
+        <Sheet as="aside" aria-labelledby="build-open-slots" className="max-sm:py-2">
           {/* Phones keep the panel to its heading; what the slots mean waits behind the (?). */}
           <div className="flex items-center justify-between gap-2">
             <h2 id="build-open-slots" className="font-semibold max-sm:text-sm">
@@ -655,9 +665,9 @@ export function BuildView({
             </Dialog>
           </div>
           {!budgetShort && <p className="mt-1 text-sm text-muted-foreground max-sm:hidden">{OPEN_SLOTS_HELP}</p>}
-        </aside>
+        </Sheet>
       )}
-      <div className={cn(BUILD_SHEET, "flex flex-col gap-3")}>
+      <Sheet as="div" className="flex flex-col gap-3">
         {/*
           One toolbar row: taking the list away on the left, Colors and Cost in the middle, how the cards show on the
           right. On phones the two filter buttons take a row of their own under it.
@@ -729,7 +739,7 @@ export function BuildView({
             />
           </BuildSection>
         )}
-      </div>
+      </Sheet>
       {detailCard && (
         <CardZoomLayer
           card={detailCard.card}

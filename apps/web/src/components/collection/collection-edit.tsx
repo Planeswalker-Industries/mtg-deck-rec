@@ -6,13 +6,14 @@ import type { CardSummary } from "@mtg/core/contract";
 import { MAX_SEARCH_QUERY_CHARS } from "@mtg/core/schemas";
 import { DealtCard } from "@/components/cards/dealt-card";
 import { ZoomableCard } from "@/components/cards/card-zoom";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "cn";
 import { getApis } from "@/lib/api/client";
 import { displayName } from "@/lib/cards";
 import type { CollectionEditor } from "./use-collection-editor";
 import type { CollectionViewItem } from "./use-collection-view";
+import { SECTION_TITLE } from "@/lib/constants";
 
 /** Typing waits this long before searching, so a word is one request rather than one per letter. */
 const SEARCH_DEBOUNCE_MS = 250;
@@ -22,8 +23,7 @@ const MIN_NAME_CHARS = 2;
 const RESULT_LIMIT = 12;
 
 /** 44 px on phones (the touch minimum), 32 px from sm up where a pointer is precise; espresso, so it reads as pressable. */
-const STEP_BUTTON =
-  "flex size-11 items-center justify-center rounded-md text-primary transition-colors hover:bg-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:size-8";
+const STEP_BUTTON = cn(buttonVariants({ variant: "ghost", size: "icon" }), "max-sm:size-11");
 
 /** Copies of a card, with − and + either side and a way to take the card out entirely. At 0 it offers Add back. */
 function CopyStepper({ card, quantity, editor }: { card: CardSummary; quantity: number; editor: CollectionEditor }) {
@@ -125,7 +125,7 @@ export function AddToCollection({ editor }: { editor: CollectionEditor }) {
 
   return (
     <section aria-label="Add to your collection" className="flex flex-col gap-3">
-      <h2 className="font-heading text-xl leading-none font-semibold tracking-tight">Add cards</h2>
+      <h2 className={SECTION_TITLE}>Add cards</h2>
       <div className="relative max-w-md">
         <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
         <Input

@@ -20,8 +20,10 @@ import { useOffsetPages } from "./paged";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import { TEXT_LINK, TOGGLE_OFF, TOGGLE_ON } from "@/lib/constants";
+import { TEXT_LINK, SUBSECTION_TITLE, FOCUS_RING } from "@/lib/constants";
 import { ErrorText } from "@/components/ui/error-text";
+import { SegmentedControl } from "@/components/ui/segmented-control";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 
 /** Typing waits this long before asking again, so a word is one request rather than one per letter. */
 const SEARCH_DEBOUNCE_MS = 350;
@@ -91,7 +93,7 @@ function SourceCard({ source, index }: { source: AdminCrawlSource; index: number
       className={SOURCE_COLUMN}
     >
       <div className="flex items-center justify-between gap-2">
-        <h2 className="font-heading text-lg leading-none font-semibold capitalize">{source.source}</h2>
+        <h2 className={`${SUBSECTION_TITLE} capitalize`}>{source.source}</h2>
         <span className="flex items-center gap-1.5 text-xs font-semibold">
           {running && (
             // A claim is held right now. The pulse is the one thing on this page that says "still happening".
@@ -142,10 +144,9 @@ function SourceCard({ source, index }: { source: AdminCrawlSource; index: number
 
       {/* A disabled source makes no requests until someone deliberately turns it back on, so say so loudly. */}
       {source.disabled && source.disabledReason && (
-        <p className="flex items-start gap-1.5 rounded-lg border border-cut/40 bg-cut/5 px-2.5 py-2 text-xs text-cut">
-          <AlertTriangle aria-hidden className="mt-0.5 size-3.5 shrink-0" />
-          <span className="min-w-0 break-words">{source.disabledReason}</span>
-        </p>
+        <Alert variant="destructive" role="note" icon={<AlertTriangle aria-hidden />}>
+          <AlertDescription className="break-words">{source.disabledReason}</AlertDescription>
+        </Alert>
       )}
       {!source.disabled && source.lastRun?.error && (
         <p className="min-w-0 border-t border-seam pt-3 text-xs break-words text-muted-foreground">{source.lastRun.error}</p>
@@ -188,7 +189,7 @@ function DeckRow({ deck, index }: { deck: AdminCrawledDeck; index: number }) {
           onClick={toggle}
           aria-expanded={open}
           aria-label={open ? `Hide the cards in ${deck.sourceDeckId}` : `Show the cards in ${deck.sourceDeckId}`}
-          className="flex min-w-0 flex-1 items-start gap-3 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+          className={`${FOCUS_RING} flex min-w-0 flex-1 items-start gap-3 text-left`}
         >
           <motion.span
             aria-hidden
@@ -216,7 +217,7 @@ function DeckRow({ deck, index }: { deck: AdminCrawledDeck; index: number }) {
             target="_blank"
             rel="noreferrer noopener"
             aria-label={`Open ${deck.sourceDeckId} on ${deck.source}`}
-            className="mt-0.5 shrink-0 rounded-md p-1 text-primary transition-colors hover:bg-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+            className={`${FOCUS_RING} mt-0.5 shrink-0 rounded-md p-1 text-primary transition-colors hover:bg-primary/10`}
           >
             <ExternalLink aria-hidden className="size-4" />
           </a>
@@ -332,24 +333,14 @@ export function CrawlsView() {
       )}
 
       <div className="flex min-w-0 flex-col gap-3 border-t border-seam pt-4">
-        <h2 className="font-heading text-lg leading-none font-semibold">Decks</h2>
+        <h2 className={SUBSECTION_TITLE}>Decks</h2>
         <div className="flex flex-wrap items-center gap-2">
-          <div role="group" aria-label="Source" className="flex gap-1">
-            {(["all", ...filters] as const).map((s) => (
-              <button
-                key={s}
-                type="button"
-                aria-pressed={source === s}
-                onClick={() => setSource(s)}
-                className={cn(
-                  "min-h-11 rounded-md px-3 text-sm font-normal transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:min-h-9",
-                  source === s ? TOGGLE_ON : TOGGLE_OFF,
-                )}
-              >
-                {s === "all" ? "All" : SOURCE_LABEL[s]}
-              </button>
-            ))}
-          </div>
+          <SegmentedControl
+            label="Source"
+            options={(["all", ...filters] as const).map((s) => ({ value: s, label: s === "all" ? "All" : SOURCE_LABEL[s] }))}
+            value={source}
+            onChange={setSource}
+          />
           <div className="relative min-w-0 flex-1 basis-full sm:max-w-xs sm:basis-auto">
             <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input
@@ -358,7 +349,7 @@ export function CrawlsView() {
               placeholder="Deck id or commander"
               value={text}
               onChange={(e) => setText(e.target.value)}
-              className="bg-sleeve pl-9 text-base sm:text-sm"
+              className="pl-9 text-base sm:text-sm"
             />
           </div>
         </div>

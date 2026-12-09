@@ -10,6 +10,8 @@ import { ErrorText } from "@/components/ui/error-text";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { AdminDataProvider } from "./data-provider";
 import { Pill, Pills } from "./pill";
+import { FOCUS_RING } from "@/lib/constants";
+import { buttonVariants } from "@/components/ui/button";
 
 /** Placeholder rows while the list loads: enough to read as a list, not so many that a short one jumps. */
 const LOADING_ROWS = 3;
@@ -87,7 +89,7 @@ function DeckRow({ deck }: { deck: AdminUserDeck }) {
           type="button"
           onClick={() => setOpen((was) => !was)}
           aria-expanded={open}
-          className="flex min-h-11 min-w-0 flex-1 items-start gap-3 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+          className={`${FOCUS_RING} flex min-h-11 min-w-0 flex-1 items-start gap-3 text-left`}
         >
           <ChevronDown aria-hidden className={cn("mt-0.5 size-4 shrink-0 text-primary transition-transform", open && "rotate-180")} />
           <span className="flex min-w-0 flex-1 flex-col gap-1">
@@ -123,7 +125,7 @@ function DeckRow({ deck }: { deck: AdminUserDeck }) {
             target="_blank"
             rel="noopener"
             aria-label={`Open ${deck.name}'s page in a new tab`}
-            className="flex size-11 shrink-0 items-center justify-center rounded-md text-primary transition-colors hover:bg-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+            className={buttonVariants({ variant: "ghost", size: "icon-xl" })}
           >
             <ExternalLink aria-hidden className="size-4" />
           </a>

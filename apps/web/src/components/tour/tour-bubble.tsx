@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { CueRect } from "./tour-cues";
+import { Sheet } from "@/components/ui/sheet";
 
 /** The bubble's arrow: a 12 px square turned on its corner, half of it showing past the bubble's edge. */
 const ARROW_PX = 12;
@@ -124,7 +125,7 @@ export function TourBubble({
           style={{ left: placement.arrow.x, [placement.arrow.side]: -ARROW_PX / 2 }}
         />
       )}
-      <div className="sheet flex flex-col gap-2 p-4 pb-2">
+      <Sheet as="div" padding="none" inset className="flex flex-col gap-2 p-4 pb-2">
         <p aria-live="polite" className="text-sm text-foreground">
           {text}
         </p>
@@ -156,7 +157,7 @@ export function TourBubble({
             </Button>
           </div>
         </div>
-      </div>
+      </Sheet>
     </div>
   );
 }

@@ -5,7 +5,7 @@ import { useInView, useReducedMotion } from "motion/react";
 import { getImageProps } from "next/image";
 import { Coins, Crown, Shuffle } from "lucide-react";
 import { cn } from "cn";
-import { SheetSection } from "@/components/ui/sheet-section";
+import { Sheet } from "@/components/ui/sheet";
 
 /** The clips' folder under `public`: each as WebM (VP9), MP4 (H.264) and a PNG still (owner, 2026-11-24). */
 const CLIP_DIR = "/home";
@@ -116,7 +116,7 @@ export function HowItWorks() {
   };
 
   return (
-    <SheetSection aria-label="How it works" className="overflow-hidden">
+    <Sheet padding="none" aria-label="How it works" className="overflow-hidden">
       <div
         role="tablist"
         aria-label="How it works"
@@ -140,25 +140,21 @@ export function HowItWorks() {
               onClick={() => setSelected(i)}
               className={cn(
                 "relative flex min-h-11 flex-col items-center justify-center gap-1.5 px-2 py-4 text-center transition-colors sm:flex-row sm:gap-3",
-                "focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-[var(--primary)]",
+                "focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-primary",
                 // The selected tab: espresso ink, a slightly lighter patch of paper and a thick bar along its foot.
                 on
-                  ? "bg-(--paper-raised)/70 text-[var(--primary)] after:absolute after:inset-x-0 after:-bottom-px after:h-1 after:bg-[var(--primary)]"
-                  : "text-[var(--ink)] hover:bg-(--paper-raised)/40",
+                  ? "bg-(--paper-raised)/70 text-primary after:absolute after:inset-x-0 after:-bottom-px after:h-1 after:bg-[var(--primary)]"
+                  : "text-foreground hover:bg-(--paper-raised)/40",
               )}
             >
-              <tab.icon
-                aria-hidden
-                className={cn("size-6 shrink-0", on ? "text-[var(--primary)]" : "text-[var(--brass)]")}
-                strokeWidth={1.5}
-              />
+              <tab.icon aria-hidden className={cn("size-6 shrink-0", on ? "text-primary" : "text-brass")} strokeWidth={1.5} />
               <span className={cn("text-sm leading-snug sm:text-base", on && "font-semibold")}>{tab.label}</span>
             </button>
           );
         })}
       </div>
 
-      <div className="grid gap-6 px-5 py-6 sm:px-8 md:grid-cols-3 md:gap-8 md:py-8">
+      <div className="grid gap-6 px-4 py-6 sm:px-8 md:grid-cols-3 md:gap-8 md:py-8">
         {TABS.map((tab, i) => {
           const on = i === selected;
           return (
@@ -172,13 +168,13 @@ export function HowItWorks() {
                 on ? "opacity-100" : "max-md:hidden md:opacity-55 md:hover:opacity-80",
               )}
             >
-              <p className="text-base text-[var(--ink-soft)]">{tab.line}</p>
+              <p className="text-base text-muted-foreground">{tab.line}</p>
               {/* The recording is illustration; the tab and its line carry the meaning. */}
               <div
                 aria-hidden
                 className={cn(
                   "relative mt-auto aspect-[5/4] rounded-md border-2 bg-(--wood-bar) shadow-[0_10px_18px_-10px_color-mix(in_srgb,var(--wood-bar)_90%,transparent)] transition-colors",
-                  on ? "border-[var(--primary)]" : "border-[var(--brass)]",
+                  on ? "border-primary" : "border-brass",
                   i % 2 === 1 ? "rotate-[1.2deg]" : "-rotate-[1deg]",
                 )}
               >
@@ -188,6 +184,6 @@ export function HowItWorks() {
           );
         })}
       </div>
-    </SheetSection>
+    </Sheet>
   );
 }

@@ -33,9 +33,11 @@ import {
 import { MulticolorSymbol } from "@/components/cards/mana-pip-toggle";
 import { COLOR_NAMES } from "@/components/deck/color-identity";
 import { DeckViewToggle, SortMenu, type DeckView } from "@/components/decks/deck-view";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useCloseOnBack } from "@/lib/close-on-back";
+import { Sheet } from "@/components/ui/sheet";
+import { FOCUS_RING, FOCUS_RING_ON_DARK } from "@/lib/constants";
 
 /** One pip per mana value from 0 to the curve's top, which also takes everything above it. */
 const MANA_VALUES = Array.from({ length: CURVE_TOP_MANA_VALUE + 1 }, (_, mv) => mv);
@@ -232,10 +234,12 @@ export function CardFilters({
         icons) and no search box it is one row: the tools, Colors and Cost in the middle, Images/List and Sort.
       */}
       {tools !== undefined && searchLabel === undefined ? (
-        <div
+        <Sheet
+          as="div"
+          padding="bar"
           role="search"
           aria-label={label}
-          className="sheet sticky top-0 z-20 grid grid-cols-[1fr_auto_1fr] items-center gap-3 px-4 py-2 max-sm:hidden"
+          className="sticky top-0 z-20 grid grid-cols-[1fr_auto_1fr] items-center gap-3 max-sm:hidden"
         >
           <div className="flex items-center gap-x-4">
             {tools}
@@ -243,9 +247,9 @@ export function CardFilters({
           </div>
           <FilterWheels value={value} onChange={onChange} pips={pips} tourTarget={pipsTourTarget} className="w-88" />
           <div className="justify-self-end">{viewControls}</div>
-        </div>
+        </Sheet>
       ) : (
-        <div role="search" aria-label={label} className="sheet sticky top-0 z-20 flex flex-col gap-3 p-4 max-sm:hidden">
+        <Sheet as="div" role="search" aria-label={label} className="sticky top-0 z-20 flex flex-col gap-3 max-sm:hidden">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
             {tools}
             <p className="font-semibold">Filters</p>
@@ -257,7 +261,7 @@ export function CardFilters({
             <FilterWheels value={value} onChange={onChange} pips={pips} tourTarget={pipsTourTarget} className="w-88 shrink-0" />
             {slot}
           </div>
-        </div>
+        </Sheet>
       )}
 
       {/*
@@ -265,7 +269,7 @@ export function CardFilters({
         the overlay). From sm up `countExtra` (Collapse all) keeps the strip there when nothing is filtered too.
       */}
       {shownCount && (filtering || countExtra) && (
-        <div className={cn("sheet flex min-h-11 flex-wrap items-center gap-x-4 px-4 max-sm:-mx-4", !filtering && "max-sm:hidden")}>
+        <Sheet as="div" padding="bar" className={cn("flex min-h-11 flex-wrap items-center gap-x-4", !filtering && "max-sm:hidden")}>
           {filtering && (
             <p className="flex flex-wrap items-center gap-x-3 text-sm text-muted-foreground tabular-nums" aria-live="polite">
               Showing {count(shownCount.shown)} of {count(shownCount.total)} cards.
@@ -275,7 +279,7 @@ export function CardFilters({
             </p>
           )}
           {countExtra && <div className="max-sm:hidden">{countExtra}</div>}
-        </div>
+        </Sheet>
       )}
 
       <PhoneFilters
@@ -426,7 +430,7 @@ export function FilterWheels({
               aria-pressed={colors.multicolor}
               aria-label="Multicolor: only cards with every selected color"
               onClick={() => setColors({ ...colors, multicolor: !colors.multicolor })}
-              className="flex size-full items-center justify-center rounded-full transition-opacity focus-visible:outline-2 focus-visible:outline-primary"
+              className={`${FOCUS_RING} flex size-full items-center justify-center rounded-full transition-opacity`}
               style={{ opacity: hubOpacity(colors.multicolor) }}
             >
               <MulticolorSymbol px={WHEEL_HUB_PIP_PX} />
@@ -501,11 +505,14 @@ function PhoneFilters({
   return (
     <div className="sm:hidden">
       {open ? (
-        <motion.div
+        <Sheet
+          as={motion.div}
+          padding="none"
+          inset
           role="search"
           aria-label={label}
           style={{ bottom: keyboard, transformOrigin: "50% 100%" }}
-          className={cn("sheet fixed inset-x-0 flex max-h-[70dvh] flex-col gap-2 overflow-y-auto px-3 pb-3 shadow-lift", FLOATING_LAYER)}
+          className={cn("fixed inset-x-0 flex max-h-[70dvh] flex-col gap-2 overflow-y-auto px-4 pb-4 shadow-lift", FLOATING_LAYER)}
           initial={reduce ? false : { y: "100%" }}
           animate={{ y: 0, scale: shrunk ? SHRUNK_OVERLAY_SCALE : 1 }}
           drag="y"
@@ -531,14 +538,14 @@ function PhoneFilters({
                 type="button"
                 aria-label="Close filters"
                 onClick={() => onOpenChange(false)}
-                className="-mr-2 flex size-11 items-center justify-center rounded-md text-primary focus-visible:outline-2 focus-visible:outline-primary"
+                className={cn(buttonVariants({ variant: "ghost", size: "icon-xl" }), "-mr-2")}
               >
                 <X aria-hidden className="size-5" />
               </button>
             </div>
           </div>
           {children}
-        </motion.div>
+        </Sheet>
       ) : (
         <button
           ref={button}
@@ -549,7 +556,7 @@ function PhoneFilters({
           className={cn(
             // An onyx dot with a brass glass, as the card zoom's magnifier: it floats over cards, not over paper.
             "fixed right-4 bottom-4 flex size-14 items-center justify-center rounded-full bg-(--wood-bar) text-(--wood-link) shadow-lift",
-            "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--wood-link)",
+            FOCUS_RING_ON_DARK,
             FLOATING_LAYER,
           )}
         >

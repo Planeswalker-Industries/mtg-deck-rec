@@ -5,7 +5,7 @@ import { cn } from "cn";
 import { CommanderPlate } from "@/components/cards/commander-plate";
 import { Button } from "@/components/ui/button";
 import { displayName } from "@/lib/cards";
-import { PHONE_HIT_AREA } from "@/lib/constants";
+import { PHONE_HIT_AREA, SECTION_TITLE } from "@/lib/constants";
 import { ColorIdentity } from "./color-identity";
 
 const WUBRG = "WUBRG";
@@ -20,11 +20,9 @@ export function SelectedCommander({ commanders, onChange }: { commanders: CardSu
   const identity = [...WUBRG].filter((color) => commanders.some((c) => c.colorIdentity.includes(color))).join("");
   return (
     <CommanderPlate as="div" commanders={commanders} priority>
-      <div className="flex min-h-28 flex-col justify-between gap-3 p-4 sm:min-h-32 sm:p-5">
+      <div className="flex min-h-28 flex-col justify-between gap-3 p-4 sm:min-h-32 sm:p-6">
         <div className="flex flex-col gap-1">
-          <p className="max-w-xl font-heading text-xl font-semibold tracking-tight text-(--wood-ink) text-on-art sm:text-2xl">
-            {commanders.map(displayName).join(" and ")}
-          </p>
+          <p className={`${SECTION_TITLE} max-w-xl text-(--wood-ink) text-on-art`}>{commanders.map(displayName).join(" and ")}</p>
           {/* Two type lines would crowd the plate; the pair's names say enough. */}
           {commanders.length === 1 && single && <p className="max-w-xs text-sm text-(--wood-ink)/85 text-on-art">{single.typeLine}</p>}
         </div>

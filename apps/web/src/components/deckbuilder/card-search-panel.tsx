@@ -17,7 +17,7 @@ import type { CollectionMode } from "@/components/deck/use-deck-tool";
 import { getApis } from "@/lib/api/client";
 import { displayName } from "@/lib/cards";
 import { cardCategoryLabel } from "@/lib/labels";
-import { PILL_OFF, PILL_ON, TEXT_LINK } from "@/lib/constants";
+import { PILL_OFF, PILL_ON, TEXT_LINK, FOCUS_RING } from "@/lib/constants";
 import { BasicLandButtons } from "./basic-land-buttons";
 import type { DeckBuilderState } from "./use-deck-builder";
 import { ErrorText } from "@/components/ui/error-text";
@@ -131,7 +131,7 @@ function Pill({ pressed, onClick, children }: { pressed: boolean; onClick: () =>
       aria-pressed={pressed}
       onClick={onClick}
       className={cn(
-        "shrink-0 whitespace-nowrap rounded-full border px-3 py-1 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
+        `${FOCUS_RING} shrink-0 whitespace-nowrap rounded-full border px-3 py-1 text-sm font-semibold transition-colors`,
         pressed ? PILL_ON : PILL_OFF,
       )}
     >
@@ -164,7 +164,7 @@ function CollectionFilter({ collection }: { collection: BuilderCollection }) {
         value={collection.mode === "only" ? "only" : "all"}
         onValueChange={(value) => collection.onChange(value === "only" ? "only" : "first")}
       >
-        <SelectTrigger aria-labelledby="builder-collection-label" size="sm" className="bg-sleeve">
+        <SelectTrigger aria-labelledby="builder-collection-label" size="sm">
           <SelectValue />
         </SelectTrigger>
         <SelectContent position="popper" align="start">
@@ -386,7 +386,7 @@ export function CardSearchPanel({
                 setText(e.target.value);
                 change({ name: e.target.value.trim() });
               }}
-              className="bg-sleeve pl-9 text-base sm:text-sm [&::-webkit-search-cancel-button]:hidden"
+              className="pl-9 text-base sm:text-sm [&::-webkit-search-cancel-button]:hidden"
             />
           </div>
           {/* Results are always alphabetical; this flips the direction, and the label says which way it runs now. */}

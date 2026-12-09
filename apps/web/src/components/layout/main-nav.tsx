@@ -6,8 +6,9 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { Fragment, Suspense, type ReactNode } from "react";
 import { Menu, X } from "lucide-react";
 import { cn } from "cn";
-import { Sheet, SheetClose, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
-import { BUILD_DECK_HREF, DECK_START_PARAM, TEXT_LINK } from "@/lib/constants";
+import { Drawer, DrawerClose, DrawerContent, DrawerDescription, DrawerTitle, DrawerTrigger } from "@/components/ui/drawer";
+import { BUILD_DECK_HREF, DECK_START_PARAM, TEXT_LINK, SECTION_TITLE } from "@/lib/constants";
+import { buttonVariants } from "@/components/ui/button";
 
 /** The menu's sections, in order, with a seam between each: the two ways in, the player's own things, the admin area. */
 type NavGroup = "start" | "mine" | "admin";
@@ -51,8 +52,7 @@ const NAV_ITEMS: readonly NavItem[] = [
 const NAV_LINK =
   "relative flex h-16 items-center whitespace-nowrap sm:h-[4.5rem] px-3 text-sm font-semibold text-primary transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary aria-[current=page]:text-foreground after:absolute after:inset-x-3 after:bottom-0 after:h-0.5 after:bg-primary after:opacity-0 aria-[current=page]:after:opacity-100";
 
-const ICON_BUTTON =
-  "flex size-11 items-center justify-center rounded-lg text-primary transition-colors hover:bg-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary";
+const ICON_BUTTON = buttonVariants({ variant: "ghost", size: "icon-xl" });
 
 /**
  * The item for the page you are on: the one whose path holds the current path most closely (Errors over Admin on
@@ -168,8 +168,8 @@ export function MainNav({
       </nav>
       <div className="order-3 flex shrink-0 items-center gap-1 sm:gap-2">
         {children}
-        <Sheet>
-          <SheetTrigger className={cn(ICON_BUTTON, "relative xl:hidden")} aria-label={openAdmin > 0 ? `Menu, ${reportsLabel}` : "Menu"}>
+        <Drawer>
+          <DrawerTrigger className={cn(ICON_BUTTON, "relative xl:hidden")} aria-label={openAdmin > 0 ? `Menu, ${reportsLabel}` : "Menu"}>
             <Menu aria-hidden className="size-5" />
             {openAdmin > 0 && (
               <span
@@ -179,30 +179,30 @@ export function MainNav({
                 {openAdmin}
               </span>
             )}
-          </SheetTrigger>
-          <SheetContent side="top" showCloseButton={false} className="gap-0 border-seam bg-sleeve xl:hidden">
+          </DrawerTrigger>
+          <DrawerContent side="top" showCloseButton={false} className="gap-0 xl:hidden">
             <div className="flex h-14 items-center justify-between border-b border-seam px-4">
-              <SheetTitle className="text-xl font-semibold">Menu</SheetTitle>
-              <SheetDescription className="sr-only">Pages on Spell Chasm</SheetDescription>
-              <SheetClose className={ICON_BUTTON} aria-label="Close menu">
+              <DrawerTitle>Menu</DrawerTitle>
+              <DrawerDescription className="sr-only">Pages on Spell Chasm</DrawerDescription>
+              <DrawerClose className={ICON_BUTTON} aria-label="Close menu">
                 <X aria-hidden className="size-5" />
-              </SheetClose>
+              </DrawerClose>
             </div>
             <nav aria-label="Main" className="px-2 py-2">
               <MenuLinks items={menuItems} />
               {!signedIn && (
                 <p className="mt-1 border-t border-seam px-3 pt-3 pb-2 text-sm text-muted-foreground">
-                  <SheetClose asChild>
+                  <DrawerClose asChild>
                     <Link href="/sign-in" className={cn(TEXT_LINK, "font-semibold")}>
                       Sign in
                     </Link>
-                  </SheetClose>{" "}
+                  </DrawerClose>{" "}
                   to save decks and keep your collection.
                 </p>
               )}
             </nav>
-          </SheetContent>
-        </Sheet>
+          </DrawerContent>
+        </Drawer>
       </div>
     </>
   );
@@ -217,7 +217,7 @@ function MenuLinks({ items }: { items: readonly NavItem[] }) {
         const isCurrent = item.href === current;
         return (
           <li key={item.href}>
-            <SheetClose asChild>
+            <DrawerClose asChild>
               <Link
                 href={item.href}
                 aria-current={isCurrent ? "page" : undefined}
@@ -226,18 +226,11 @@ function MenuLinks({ items }: { items: readonly NavItem[] }) {
                 {/* The dot from the logo marks the page you are on. */}
                 <span aria-hidden className={cn("size-2 shrink-0 rounded-full", isCurrent ? "bg-primary" : "bg-seam")} />
                 <span className="flex min-w-0 flex-col">
-                  <span
-                    className={cn(
-                      "font-heading text-xl leading-tight font-semibold tracking-tight",
-                      isCurrent ? "text-foreground" : "text-primary",
-                    )}
-                  >
-                    {item.label}
-                  </span>
+                  <span className={cn(SECTION_TITLE, isCurrent ? "text-foreground" : "text-primary")}>{item.label}</span>
                   <span className="text-sm text-muted-foreground">{item.hint}</span>
                 </span>
               </Link>
-            </SheetClose>
+            </DrawerClose>
           </li>
         );
       })}

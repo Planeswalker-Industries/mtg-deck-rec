@@ -96,7 +96,7 @@ export function SignInForm({ googleEnabled }: { googleEnabled: boolean }) {
           data-paste-truncate
           value={code}
           onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
-          className="bg-sleeve text-xl tracking-[0.3em] font-mono sm:text-xl"
+          className="text-xl tracking-[0.3em] font-mono sm:text-xl"
           autoFocus
         />
         {errorAlert}
@@ -154,7 +154,7 @@ export function SignInForm({ googleEnabled }: { googleEnabled: boolean }) {
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           maxLength={MAX_EMAIL_CHARS}
-          className="bg-sleeve"
+
           required
         />
         {errorAlert}

@@ -9,7 +9,7 @@ import { MAX_DECK_NAME_CHARS } from "@mtg/core/schemas";
 import type { CollectionSource } from "@/components/collection/use-collection-source";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Drawer, DrawerContent, DrawerDescription, DrawerFooter, DrawerHeader, DrawerTitle } from "@/components/ui/drawer";
 import { getApis } from "@/lib/api/client";
 import { displayName } from "@/lib/cards";
 import { addShortfallToCollection, collectionCounts } from "@/lib/deck-collection";
@@ -31,8 +31,7 @@ interface Confirm {
 }
 
 /** Whether the visitor is signed in, as far as the collection source knows; while it loads, the save finds out. */
-const isSignedIn = (source: CollectionSource) =>
-  source.kind === "account" || source.kind === "loading" || source.signedIn;
+const isSignedIn = (source: CollectionSource) => source.kind === "account" || source.kind === "loading" || source.signedIn;
 
 /**
  * Saves the analysed deck to the signed-in user's account. Saving is deliberately explicit: a new deck is public,
@@ -200,7 +199,7 @@ export function SaveDeckButton({
           onKeyDown={(e) => e.key === "Escape" && cancel()}
           aria-label="Deck name"
           maxLength={MAX_DECK_NAME_CHARS}
-          className="h-9 w-56 bg-sleeve"
+          className="h-9 w-56"
         />
         <Button type="submit" size="sm" data-tour="save-deck.save" disabled={busy || name.trim() === ""}>
           {busy ? "Saving…" : "Save"}
@@ -208,25 +207,20 @@ export function SaveDeckButton({
         <Button type="button" size="sm" variant="ghost" onClick={cancel}>
           Cancel
         </Button>
-        {!signedIn && <p className="w-full text-right text-xs text-muted-foreground">You&apos;ll sign in to save it; the deck comes with you.</p>}
-        {error && !confirm && (
-          <ErrorText className="w-full text-right">
-            {error}
-          </ErrorText>
+        {!signedIn && (
+          <p className="w-full text-right text-xs text-muted-foreground">You&apos;ll sign in to save it; the deck comes with you.</p>
         )}
+        {error && !confirm && <ErrorText className="w-full text-right">{error}</ErrorText>}
       </form>
 
-      <Sheet open={confirm !== null} onOpenChange={(next) => !next && !busy && setConfirm(null)}>
-        <SheetContent
-          side="bottom"
-          className="mx-auto max-h-[92dvh] w-full max-w-xl gap-0 overflow-y-auto rounded-t-2xl border-seam bg-sleeve px-4 pt-5 pb-6"
-        >
-          <SheetHeader className="p-0 pr-8">
-            <SheetTitle className="font-heading text-xl font-semibold tracking-tight">
+      <Drawer open={confirm !== null} onOpenChange={(next) => !next && !busy && setConfirm(null)}>
+        <DrawerContent side="bottom" className="px-4 py-6">
+          <DrawerHeader className="p-0 pr-8">
+            <DrawerTitle>
               {missingCards} {missingCards === 1 ? "card isn't" : "cards aren't"} in your collection
-            </SheetTitle>
-            <SheetDescription>The deck saves either way. Your collection only changes if you say you own these.</SheetDescription>
-          </SheetHeader>
+            </DrawerTitle>
+            <DrawerDescription>The deck saves either way. Your collection only changes if you say you own these.</DrawerDescription>
+          </DrawerHeader>
           <ul className="mt-3 columns-2 gap-4 text-sm">
             {listed.map(({ cardId, missing }) => (
               <li key={cardId} className="break-inside-avoid">
@@ -235,16 +229,10 @@ export function SaveDeckButton({
             ))}
           </ul>
           {!signedIn && (
-            <p className="mt-3 text-sm text-muted-foreground">
-              Next you&apos;ll sign in, with Google or your email, to save your deck.
-            </p>
+            <p className="mt-3 text-sm text-muted-foreground">Next you&apos;ll sign in, with Google or your email, to save your deck.</p>
           )}
-          {error && (
-            <ErrorText className="mt-3">
-              {error}
-            </ErrorText>
-          )}
-          <SheetFooter className="mt-4 flex-row flex-wrap items-start justify-end gap-2 p-0">
+          {error && <ErrorText className="mt-3">{error}</ErrorText>}
+          <DrawerFooter className="mt-4 flex-row flex-wrap items-start justify-end gap-2 p-0">
             {/* Buy is the sheet's seal (owner, 2026-11-25): the missing copies go to a TCGplayer cart in a new tab, and
                 the deck saves here as Save does, collection untouched. */}
             {confirm && (
@@ -272,9 +260,9 @@ export function SaveDeckButton({
             >
               I own these — add them and save
             </Button>
-          </SheetFooter>
-        </SheetContent>
-      </Sheet>
+          </DrawerFooter>
+        </DrawerContent>
+      </Drawer>
     </>
   );
 }

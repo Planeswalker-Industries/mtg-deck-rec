@@ -20,10 +20,11 @@ import { CARD_PAGE_ALTERNATIVES } from "@/lib/server/card-page";
 import { logError } from "@/lib/server/error-log";
 import { getCardAlternatives, getCardPage, getCorpusCredits } from "@/lib/server/recs-cache";
 import { shareMetadata } from "@/lib/share-metadata";
-import { AFFILIATE_DISCLOSURE, SEAL_BUTTON, TEXT_LINK } from "@/lib/constants";
+import { AFFILIATE_DISCLOSURE, SEAL_BUTTON, TEXT_LINK, LABEL_TITLE, PAGE_TITLE, SECTION_TITLE } from "@/lib/constants";
 import { affiliateOn, cardBuyLink, OUTBOUND } from "@/lib/affiliate";
 import { PriceLink } from "@/components/cards/price-link";
 import { DeckSources } from "@/components/cards/deck-sources";
+import { Sheet, SHEET_STACK } from "@/components/ui/sheet";
 
 /** The pip beside the card's name: a status colour, so always an icon and a word ("in Commander" for screen readers). */
 const LEGALITY: Record<CommanderLegality, { label: string; icon: typeof Check; good: boolean }> = {
@@ -112,7 +113,7 @@ async function CardDetails({ params }: Pick<PageProps<"/card/[slug]">, "params">
   });
 
   return (
-    <article className="flex flex-col gap-5 md:gap-8">
+    <article className={SHEET_STACK}>
       <ArtHeader
         art={card.images?.front.artCrop}
         credit={artist ? { cardName: name, cardSlug: card.slug, artist } : null}
@@ -130,7 +131,7 @@ async function CardDetails({ params }: Pick<PageProps<"/card/[slug]">, "params">
           <div className="flex min-w-0 flex-col gap-4">
             <div>
               <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-                <h1 id="card-heading" className="font-heading text-2xl leading-none font-semibold tracking-tight text-balance sm:text-3xl">
+                <h1 id="card-heading" className={`${PAGE_TITLE} text-balance`}>
                   {name}
                 </h1>
                 <LegalityPip legality={card.legalCommander} />
@@ -176,7 +177,7 @@ async function CardDetails({ params }: Pick<PageProps<"/card/[slug]">, "params">
 
             {card.tags.length > 0 && (
               <section aria-labelledby="jobs-heading">
-                <h2 id="jobs-heading" className="text-sm font-semibold">
+                <h2 id="jobs-heading" className={LABEL_TITLE}>
                   Oracle tags
                 </h2>
                 <ul className="mt-1.5 flex flex-wrap gap-1.5">
@@ -203,30 +204,30 @@ async function CardDetails({ params }: Pick<PageProps<"/card/[slug]">, "params">
         </div>
       </ArtHeader>
 
-      <section aria-labelledby="alternatives-heading" className="sheet flex flex-col gap-2 p-4 sm:p-6 lg:p-8">
-        <h2 id="alternatives-heading" className="font-heading text-xl font-semibold tracking-tight">
+      <Sheet padding="wide" aria-labelledby="alternatives-heading" className="flex flex-col gap-2">
+        <h2 id="alternatives-heading" className={SECTION_TITLE}>
           Similar cards
         </h2>
         <Suspense fallback={<PocketGridLoading count={CARD_PAGE_ALTERNATIVES} label={`Loading cards similar to ${name}`} />}>
           <SimilarCards card={card} identityMask={identityMask} name={name} />
         </Suspense>
-      </section>
+      </Sheet>
 
       {commanderItems.length > 0 && (
-        <section aria-labelledby="commanders-heading" className="sheet flex flex-col gap-2 p-4 sm:p-6 lg:p-8">
-          <h2 id="commanders-heading" className="font-heading text-xl font-semibold tracking-tight">
+        <Sheet padding="wide" aria-labelledby="commanders-heading" className="flex flex-col gap-2">
+          <h2 id="commanders-heading" className={SECTION_TITLE}>
             Popular Commanders for &ldquo;{name}&rdquo;
           </h2>
           <PocketGrid zoomable label={`Commanders whose decks run ${name}`} items={commanderItems} />
-        </section>
+        </Sheet>
       )}
 
-      <footer className="sheet flex flex-col gap-1 px-4 py-3 text-xs text-muted-foreground sm:px-6">
+      <Sheet as="footer" padding="note" className="flex flex-col gap-1 text-xs text-muted-foreground">
         {affiliateOn() && <p>{AFFILIATE_DISCLOSURE}</p>}
         <p>
           <DeckSources topdeck={credits.topdeck} />
         </p>
-      </footer>
+      </Sheet>
     </article>
   );
 }

@@ -6,7 +6,7 @@ import { DealtCard } from "@/components/cards/dealt-card";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { ProgressBar } from "@/components/ui/progress-bar";
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Drawer, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle } from "@/components/ui/drawer";
 import { displayName } from "@/lib/cards";
 import type { CommanderLookup, LookupState } from "./use-commander-lookup";
 
@@ -93,19 +93,16 @@ export function CommanderLookupSheet({ lookup }: { lookup: CommanderLookup }) {
   const { state } = lookup;
   const commander = sheetCommander(state);
   return (
-    <Sheet closeOnBack open={lookup.open && commander !== null} onOpenChange={(open) => !open && lookup.close()}>
-      <SheetContent
-        side="bottom"
-        className="mx-auto max-h-[92dvh] w-full max-w-xl gap-0 overflow-y-auto rounded-t-2xl border-seam bg-sleeve p-0"
-      >
+    <Drawer closeOnBack open={lookup.open && commander !== null} onOpenChange={(open) => !open && lookup.close()}>
+      <DrawerContent side="bottom" className="p-0">
         {commander && (
-          <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-x-4 px-4 pt-5 pb-6 sm:grid-cols-[8rem_minmax(0,1fr)]">
+          <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-x-4 px-4 py-6 sm:grid-cols-[8rem_minmax(0,1fr)]">
             <DealtCard card={commander} sizes="(min-width: 640px) 128px, 104px" eager frameClassName="row-span-2" />
             <SheetBody lookup={lookup} commander={commander} />
           </div>
         )}
-      </SheetContent>
-    </Sheet>
+      </DrawerContent>
+    </Drawer>
   );
 }
 
@@ -117,15 +114,16 @@ function SheetBody({ lookup, commander }: { lookup: CommanderLookup; commander: 
     const starting = state.phase === "prompt" && state.starting;
     return (
       <>
-        <SheetHeader className="p-0 pr-8">
-          <SheetTitle className="font-heading text-xl leading-tight font-semibold tracking-tight">
+        <DrawerHeader className="p-0 pr-8">
+          <DrawerTitle>
             {state.deckCount === 0 ? `No decks for ${name} yet` : `Only ${plural(state.deckCount, "deck")} for ${name} so far`}
-          </SheetTitle>
-          <SheetDescription className="text-base text-foreground">
-            Mind waiting about {minutes(state.estimatedSeconds)} while we pull {state.deckCount === 0 ? "public decks" : "more public decks"} for it
-            from Archidekt? You can keep using the deck tool meanwhile.
-          </SheetDescription>
-        </SheetHeader>
+          </DrawerTitle>
+          <DrawerDescription className="text-base text-foreground">
+            Mind waiting about {minutes(state.estimatedSeconds)} while we pull{" "}
+            {state.deckCount === 0 ? "public decks" : "more public decks"} for it from Archidekt? You can keep using the deck tool
+            meanwhile.
+          </DrawerDescription>
+        </DrawerHeader>
         <div className="col-span-2 mt-4 flex flex-col gap-3 sm:col-span-1">
           {state.phase === "prompt" && state.error && (
             <Alert variant="destructive">
@@ -152,23 +150,23 @@ function SheetBody({ lookup, commander }: { lookup: CommanderLookup; commander: 
     const eta = state.phase === "running" && state.stage === null ? timeLeft(request.etaSeconds) : null;
     return (
       <>
-        <SheetHeader className="p-0 pr-8">
-          <SheetTitle className="font-heading text-xl leading-tight font-semibold tracking-tight">
+        <DrawerHeader className="p-0 pr-8">
+          <DrawerTitle>
             {state.phase === "complete"
               ? `${name} is in`
               : joined
                 ? `Good news, looks like someone else is also looking for ${name}`
                 : `Pulling decks for ${name}`}
-          </SheetTitle>
-          <SheetDescription className="text-base text-foreground">
+          </DrawerTitle>
+          <DrawerDescription className="text-base text-foreground">
             {state.phase === "complete"
               ? "Cuts and adds now use play rates from its decks."
               : joined
                 ? "We're already working on it!"
                 : "Your recommendations update when it's done."}
-          </SheetDescription>
-        </SheetHeader>
-        <div className="col-span-2 mt-5 flex flex-col gap-2 sm:col-span-1">
+          </DrawerDescription>
+        </DrawerHeader>
+        <div className="col-span-2 mt-6 flex flex-col gap-2 sm:col-span-1">
           <p aria-live="polite" className="flex items-center gap-2 font-semibold">
             {state.phase === "complete" ? (
               <CircleCheck aria-hidden className="size-5 text-success" />
@@ -198,14 +196,12 @@ function SheetBody({ lookup, commander }: { lookup: CommanderLookup; commander: 
   if (state.phase === "not_enough" || state.phase === "failed") {
     return (
       <>
-        <SheetHeader className="p-0 pr-8">
-          <SheetTitle className="font-heading text-xl leading-tight font-semibold tracking-tight">
-            {state.phase === "not_enough" ? `Not enough decks for ${name} yet` : `Couldn't pull decks for ${name}`}
-          </SheetTitle>
-          <SheetDescription className="text-base text-foreground">
+        <DrawerHeader className="p-0 pr-8">
+          <DrawerTitle>{state.phase === "not_enough" ? `Not enough decks for ${name} yet` : `Couldn't pull decks for ${name}`}</DrawerTitle>
+          <DrawerDescription className="text-base text-foreground">
             {state.phase === "not_enough" ? notEnoughMessage(state.request) : `${state.message} Try again in a few minutes.`}
-          </SheetDescription>
-        </SheetHeader>
+          </DrawerDescription>
+        </DrawerHeader>
         <div className="col-span-2 mt-4 sm:col-span-1">
           <Button size="lg" variant="outline" onClick={lookup.close}>
             OK

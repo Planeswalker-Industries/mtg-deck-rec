@@ -5,8 +5,9 @@ import { motion, useReducedMotion } from "motion/react";
 import type { CardSummary } from "@mtg/core/contract";
 import { DealtCard } from "@/components/cards/dealt-card";
 import { Button } from "@/components/ui/button";
-import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
+import { Drawer, DrawerContent, DrawerTitle, DrawerTrigger } from "@/components/ui/drawer";
 import { displayName } from "@/lib/cards";
+import { FOCUS_RING, CARD_SHAPE, CARD_CORNERS } from "@/lib/constants";
 
 /** A key per added copy: a basic land can be added more than once, and each copy keeps its key as others come and go. */
 function copyKeys(adds: readonly CardSummary[]): string[] {
@@ -29,7 +30,15 @@ const EMPTY_SLOTS_SHOWN = 8;
  * EMPTY_SLOTS_SHOWN the empty sleeves fold into a count. Hidden on phones, where the step's "17 / 100" counter says the
  * same and every row counts toward keeping the swipe buttons on screen; the counter opens the adds there (AddsCounter).
  */
-export function SlotTray({ slots, adds, onTakeOut }: { slots: number; adds: readonly CardSummary[]; onTakeOut: (card: CardSummary) => void }) {
+export function SlotTray({
+  slots,
+  adds,
+  onTakeOut,
+}: {
+  slots: number;
+  adds: readonly CardSummary[];
+  onTakeOut: (card: CardSummary) => void;
+}) {
   const reduceMotion = useReducedMotion();
   const empty = Math.max(0, slots - adds.length);
   const emptyShown = Math.min(empty, EMPTY_SLOTS_SHOWN);
@@ -50,15 +59,21 @@ export function SlotTray({ slots, adds, onTakeOut }: { slots: number; adds: read
               type="button"
               aria-label={`Take ${displayName(card)} back out`}
               onClick={() => onTakeOut(card)}
-              className="block w-full rounded-[4.75%/3.4%] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+              className={`${FOCUS_RING} block w-full ${CARD_CORNERS}`}
             >
-              <DealtCard card={card} variant="small" alt="" sizes="48px" className="shadow-[0_0_0_1.5px_var(--add),0_0_10px_color-mix(in_oklch,var(--add),transparent_50%)]" />
+              <DealtCard
+                card={card}
+                variant="small"
+                alt=""
+                sizes="48px"
+                className="shadow-[0_0_0_1.5px_var(--add),0_0_10px_color-mix(in_oklch,var(--add),transparent_50%)]"
+              />
             </button>
           </motion.li>
         ))}
         {Array.from({ length: emptyShown }, (_, i) => (
           <li key={`empty-${i}`} className="w-12">
-            <span className="block aspect-[488/680] w-full rounded-[4.75%/3.4%] border border-dashed border-add/50 bg-add/5">
+            <span className={`block ${CARD_SHAPE} w-full border border-dashed border-add/50 bg-add/5`}>
               <span className="sr-only">Open slot</span>
             </span>
           </li>
@@ -80,24 +95,32 @@ export function SlotTray({ slots, adds, onTakeOut }: { slots: number; adds: read
  * it back out. Phones hide the slot tray, so this is how a card added earlier comes back out there without undoing
  * everything after it.
  */
-export function AddsCounter({ count, adds, onTakeOut }: { count: string; adds: readonly CardSummary[]; onTakeOut: (card: CardSummary) => void }) {
+export function AddsCounter({
+  count,
+  adds,
+  onTakeOut,
+}: {
+  count: string;
+  adds: readonly CardSummary[];
+  onTakeOut: (card: CardSummary) => void;
+}) {
   const [open, setOpen] = useState(false);
   if (adds.length === 0) return <>{count}</>;
   const keys = copyKeys(adds);
   return (
-    <Sheet closeOnBack open={open} onOpenChange={setOpen}>
-      <SheetTrigger asChild>
+    <Drawer closeOnBack open={open} onOpenChange={setOpen}>
+      <DrawerTrigger asChild>
         <Button type="button" variant="link" className="h-auto px-0 font-mono text-sm">
           <span>{count}</span>
           <span className="sr-only">, see the {adds.length === 1 ? "card" : `${adds.length} cards`} added this round</span>
         </Button>
-      </SheetTrigger>
-      <SheetContent
+      </DrawerTrigger>
+      <DrawerContent
         side="bottom"
         aria-describedby={undefined}
-        className="mx-auto max-h-[75lvh] w-full max-w-xl gap-3 overflow-y-auto rounded-t-2xl border-seam bg-sleeve px-4 pt-4 pb-[calc(1.5rem+env(safe-area-inset-bottom))]"
+        className="max-h-[75lvh] gap-3 px-4 pt-4 pb-[calc(1.5rem+env(safe-area-inset-bottom))]"
       >
-        <SheetTitle className="text-base font-semibold">Added this round</SheetTitle>
+        <DrawerTitle>Added this round</DrawerTitle>
         <ul className="flex flex-col gap-2">
           {adds.map((card, i) => (
             <li key={keys[i]} className="flex items-center gap-3">
@@ -117,7 +140,7 @@ export function AddsCounter({ count, adds, onTakeOut }: { count: string; adds: r
             </li>
           ))}
         </ul>
-      </SheetContent>
-    </Sheet>
+      </DrawerContent>
+    </Drawer>
   );
 }
