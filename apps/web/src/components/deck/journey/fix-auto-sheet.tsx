@@ -7,9 +7,10 @@ import type { FixMove } from "@mtg/core/journey";
 import { cn } from "cn";
 import { CardPlate } from "@/components/cards/card-plate";
 import { Button } from "@/components/ui/button";
-import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
+import { Drawer, DrawerContent, DrawerDescription, DrawerTitle } from "@/components/ui/drawer";
 import { displayName } from "@/lib/cards";
 import type { StatScore } from "./use-fix";
+import { LABEL_TITLE } from "@/lib/constants";
 
 /** A move in the plan, with its place in it: the plan may bring a basic land in more than once, so cards don't key it. */
 interface PlannedMove {
@@ -61,16 +62,12 @@ export function FixAutoSheet({
     });
 
   return (
-    <Sheet open onOpenChange={(open) => !open && onCancel()}>
-      <SheetContent
-        side="bottom"
-        showCloseButton={false}
-        className="mx-auto flex max-h-[85lvh] w-full max-w-xl flex-col gap-0 overflow-hidden rounded-t-2xl border-seam bg-sleeve p-0"
-      >
+    <Drawer open onOpenChange={(open) => !open && onCancel()}>
+      <DrawerContent side="bottom" showCloseButton={false} className="flex max-h-[85lvh] flex-col overflow-hidden p-0">
         <div className="flex shrink-0 items-center justify-between gap-3 border-b border-seam px-4 py-3">
           <div className="min-w-0">
-            <SheetTitle className="text-base font-semibold">Auto-Fix</SheetTitle>
-            <SheetDescription className="text-xs">Tap a move to leave it out.</SheetDescription>
+            <DrawerTitle>Auto-Fix</DrawerTitle>
+            <DrawerDescription className="text-xs">Tap a move to leave it out.</DrawerDescription>
           </div>
           <p className="flex shrink-0 items-center gap-1.5 font-mono text-sm">
             <span className="sr-only">Deck stats in line: </span>
@@ -87,7 +84,7 @@ export function FixAutoSheet({
             <div className="flex flex-col gap-4">
               {byLine(moves).map((group) => (
                 <section key={group.line} aria-label={lineLabel(group.line)} className="flex flex-col gap-1.5">
-                  <h3 className="text-sm font-semibold text-muted-foreground">
+                  <h3 className={`${LABEL_TITLE} text-muted-foreground`}>
                     {lineLabel(group.line)} <span className="font-mono font-normal">{group.moves.length}</span>
                   </h3>
                   {group.moves.map(({ index, move }) => {
@@ -100,11 +97,26 @@ export function FixAutoSheet({
                       >
                         {/* Half a phone's width each: the name gets the room the mana cost would take. The red and
                             green edges say which goes out and which comes in; the arrows between say they trade. */}
-                        <CardPlate card={move.out} quantity={1} mark="cut" struck={false} selected={selected} showCost={false} onSelect={() => toggle(index)} />
+                        <CardPlate
+                          card={move.out}
+                          quantity={1}
+                          mark="cut"
+                          struck={false}
+                          selected={selected}
+                          showCost={false}
+                          onSelect={() => toggle(index)}
+                        />
                         <li aria-hidden className="flex">
                           <ArrowLeftRight className="size-4 text-muted-foreground" />
                         </li>
-                        <CardPlate card={move.in} quantity={1} mark="add" selected={selected} showCost={false} onSelect={() => toggle(index)} />
+                        <CardPlate
+                          card={move.in}
+                          quantity={1}
+                          mark="add"
+                          selected={selected}
+                          showCost={false}
+                          onSelect={() => toggle(index)}
+                        />
                       </ul>
                     );
                   })}
@@ -121,7 +133,7 @@ export function FixAutoSheet({
             Apply {chosen.length}
           </Button>
         </div>
-      </SheetContent>
-    </Sheet>
+      </DrawerContent>
+    </Drawer>
   );
 }

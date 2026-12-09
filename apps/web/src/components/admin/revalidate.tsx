@@ -70,7 +70,7 @@ export function RevalidateForm() {
             revalidate.reset();
             setPath(e.target.value);
           }}
-          className="h-11 max-w-md min-w-0 flex-1 bg-sleeve font-mono text-base sm:h-9 sm:text-sm"
+          className="h-11 max-w-md min-w-0 flex-1 font-mono text-base sm:h-9 sm:text-sm"
         />
         <Button type="submit" variant="outline" className="h-11 gap-1.5 px-3 sm:h-9" disabled={revalidate.isPending || path.trim() === ""}>
           <RefreshCw aria-hidden className="size-4" />

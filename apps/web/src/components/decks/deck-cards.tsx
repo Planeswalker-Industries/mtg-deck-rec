@@ -1,19 +1,32 @@
 "use client";
 
-import { useMemo, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import type { DeckId } from "@mtg/core/contract";
+import { cn } from "cn";
 import { sortCards } from "@mtg/core/journey";
+import {
+  CardFilters,
+  deckPips,
+  EMPTY_CARD_FILTERS,
+  hasCardFilters,
+  matchesCardFilters,
+  type CardFilterValue,
+} from "@/components/cards/card-filters";
 import { CardPlate } from "@/components/cards/card-plate";
 import { PocketGrid } from "@/components/cards/pocket-grid";
 import { DeckOriginal } from "@/components/decks/deck-original";
-import { DeckViewToggle, SortMenu, useCardSort, useDeckView } from "@/components/decks/deck-view";
+import { useCardSort, useDeckView } from "@/components/decks/deck-view";
+import { Button } from "@/components/ui/button";
 import type { DeckPageData } from "@/lib/server/deck-page";
 import { cardCategoryLabel } from "@/lib/labels";
+import { Sheet } from "@/components/ui/sheet";
+import { SECTION_TITLE } from "@/lib/constants";
 
 /**
- * A saved deck's cards: the 99 by type, then the changes from the original when there are any. One toolbar row, as on
- * a built deck: the export icons on the left, the Images/List toggle and the sort on the right; both choices are
- * remembered in this browser. The owner's deck switches (`settings`) get their own row above it.
+ * A saved deck's cards: the 99 by type, then the changes from the original when there are any. A toolbar strip with
+ * the export icons (the owner's deck switches, `settings`, in a row above them), then the shared filters (Colors and
+ * Cost, with Images/List and Sort, remembered in this browser) and the shown count. The filters narrow the 99, not the
+ * changes from the original.
  */
 export function DeckCards({
   deckId,
@@ -43,34 +56,64 @@ export function DeckCards({
 }) {
   const [view, setView] = useDeckView();
   const [sort, setSort] = useCardSort("deck");
+  const [filters, setFilters] = useState<CardFilterValue>(EMPTY_CARD_FILTERS);
+  const pips = useMemo(() => deckPips(groups.flatMap((group) => group.cards.map((entry) => entry.card))), [groups]);
+  const total = groups.reduce((n, group) => n + group.cards.reduce((m, c) => m + c.quantity, 0), 0);
   const sorted = useMemo(
-    () => groups.map((group) => ({ ...group, cards: sortCards(group.cards, sort, (entry) => entry.card) })),
-    [groups, sort],
+    () =>
+      groups.flatMap((group) => {
+        const cards = group.cards.filter((entry) => matchesCardFilters(entry.card, "", filters));
+        return cards.length > 0 ? [{ ...group, cards: sortCards(cards, sort, (entry) => entry.card) }] : [];
+      }),
+    [groups, sort, filters],
   );
-  const hasCards = Boolean(original) || groups.length > 0;
+  const shown = sorted.reduce((n, group) => n + group.cards.reduce((m, c) => m + c.quantity, 0), 0);
 
   return (
     <>
-      {/* The toolbar is a strip of paper of its own; each card type below gets a sheet, as on the commander page. */}
-      <div className="sheet flex flex-col px-4 py-1 sm:px-6">
-        {settings && <div className="flex flex-wrap items-center gap-x-4">{settings}</div>}
-        <div className="flex items-center justify-between gap-2">
-          {exportActions}
-          {hasCards && (
-            <div className="flex items-center gap-1">
-              <DeckViewToggle view={view} onChange={setView} className="self-center" />
-              <SortMenu sort={sort} onChange={setSort} />
-            </div>
-          )}
-        </div>
-      </div>
+      {/*
+        The deck switches (the owner's), and the export icons where the filter bar doesn't hold them: on phones, and on
+        a deck with no cards (no filters). With neither left to show from sm up, the strip goes there.
+      */}
+      {(settings || groups.length === 0 || exportActions) && (
+        <Sheet as="div" padding="bar" className={cn("flex flex-col", !settings && groups.length > 0 && "sm:hidden")}>
+          {settings && <div className="flex flex-wrap items-center gap-x-4">{settings}</div>}
+          <div className={cn("flex items-center gap-2", groups.length > 0 && "sm:hidden")}>{exportActions}</div>
+        </Sheet>
+      )}
 
-      {sorted.length === 0 ? (
-        <p className="sheet p-4 text-muted-foreground sm:p-6">This deck has no cards yet.</p>
+      {groups.length > 0 && (
+        <CardFilters
+          label="Filter this deck"
+          pips={pips}
+          value={filters}
+          onChange={setFilters}
+          count={{ shown, total }}
+          sort={sort}
+          onSortChange={setSort}
+          view={view}
+          onViewChange={setView}
+          tools={exportActions}
+        />
+      )}
+
+      {groups.length === 0 ? (
+        <Sheet as="p" className="text-muted-foreground">
+          This deck has no cards yet.
+        </Sheet>
+      ) : sorted.length === 0 ? (
+        <Sheet as="div" className="flex flex-col items-start gap-2">
+          <p>No cards in this deck match those filters.</p>
+          {hasCardFilters(filters) && (
+            <Button type="button" variant="outline" onClick={() => setFilters(EMPTY_CARD_FILTERS)}>
+              Clear filters
+            </Button>
+          )}
+        </Sheet>
       ) : (
         sorted.map((group) => (
-          <section key={group.category} aria-labelledby={`group-${group.category}`} className="sheet flex flex-col gap-3 p-4 sm:p-6 lg:p-8">
-            <h2 id={`group-${group.category}`} className="font-heading text-xl font-semibold tracking-tight">
+          <Sheet padding="wide" key={group.category} aria-labelledby={`group-${group.category}`} className="flex flex-col gap-3">
+            <h2 id={`group-${group.category}`} className={SECTION_TITLE}>
               {cardCategoryLabel[group.category]}{" "}
               <span className="text-base font-normal text-muted-foreground font-mono">
                 {group.cards.reduce((n, c) => n + c.quantity, 0)}
@@ -93,7 +136,7 @@ export function DeckCards({
                 }))}
               />
             )}
-          </section>
+          </Sheet>
         ))
       )}
 

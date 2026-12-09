@@ -9,6 +9,7 @@ import { CardBack } from "@/components/deck/card-back";
 import { DealtCard } from "./dealt-card";
 import { ZoomableCard, type ZoomPrintings } from "./card-zoom";
 import { OwnedCorner } from "./owned-corner";
+import { FOCUS_RING } from "@/lib/constants";
 
 export interface PocketItem {
   card: CardSummary;
@@ -171,7 +172,7 @@ export function PocketGrid({
               aria-pressed={(item.selected ?? false) || item.mark !== undefined || (item.found ?? false)}
               className={cn(
                 "block w-full rounded-lg p-1 text-left transition-colors hover:bg-sleeve/70",
-                "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
+                FOCUS_RING,
                 item.selected && "bg-sleeve ring-2 ring-primary",
               )}
             >
@@ -181,7 +182,7 @@ export function PocketGrid({
             <Link
               href={item.href as Route}
               data-tour={item.tourTarget}
-              className="block rounded-lg p-1 transition-[background-color,transform] duration-180 ease-table hover:-translate-y-0.5 hover:bg-sleeve/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+              className={`${FOCUS_RING} block rounded-lg p-1 transition-[background-color,transform] duration-180 ease-table hover:-translate-y-0.5 hover:bg-sleeve/70`}
             >
               {content}
             </Link>

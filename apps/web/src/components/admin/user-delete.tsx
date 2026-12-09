@@ -10,6 +10,7 @@ import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, Di
 import { ErrorText } from "@/components/ui/error-text";
 import { Input } from "@/components/ui/input";
 import type { AdminDataProvider } from "./data-provider";
+import { SUBSECTION_TITLE } from "@/lib/constants";
 
 /**
  * The account's danger section, at the foot of its Edit page and away from Save: deleting is for good, so it asks for
@@ -23,7 +24,7 @@ export function UserDangerZone() {
 
   return (
     <section aria-labelledby="user-danger" className="mx-4 mb-4 flex max-w-3xl flex-col gap-2 border-t border-seam pt-4">
-      <h2 id="user-danger" className="font-heading text-lg leading-none font-semibold">
+      <h2 id="user-danger" className={SUBSECTION_TITLE}>
         Delete this account
       </h2>
       <p className="max-w-prose text-sm text-muted-foreground">
@@ -75,8 +76,8 @@ function DeleteDialog({ user, open, onClose }: { user: AdminUser; open: boolean;
           <DialogHeader>
             <DialogTitle>Delete this account for good?</DialogTitle>
             <DialogDescription>
-              Type <span className="font-mono font-semibold break-all text-foreground">{expected}</span> to confirm. The audit log keeps who
-              deleted it and its address.
+              Type <span className="font-mono break-all text-foreground">{expected}</span> to confirm. The audit log keeps who deleted it
+              and its address.
             </DialogDescription>
           </DialogHeader>
           <Input
@@ -85,7 +86,7 @@ function DeleteDialog({ user, open, onClose }: { user: AdminUser; open: boolean;
             spellCheck={false}
             value={typed}
             onChange={(e) => setTyped(e.target.value)}
-            className="bg-sleeve font-mono text-base sm:text-sm"
+            className="font-mono text-base sm:text-sm"
           />
           {remove.isError && <ErrorText>{remove.error.message}</ErrorText>}
           <DialogFooter>

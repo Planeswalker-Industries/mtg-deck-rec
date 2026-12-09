@@ -10,7 +10,7 @@ import { cn } from "cn";
 import { DealtCard } from "@/components/cards/dealt-card";
 import { ZoomableCard } from "@/components/cards/card-zoom";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { PHONE_HIT_AREA, TEXT_LINK } from "@/lib/constants";
+import { PHONE_HIT_AREA, TEXT_LINK, SUBSECTION_TITLE } from "@/lib/constants";
 import { PriceTag } from "@/components/cards/buy-price";
 import { formatAsOf } from "@/lib/format";
 import { NextBar, PhaseIntro, StepStatus } from "./journey-stepper";
@@ -86,7 +86,7 @@ function ComboSection({
   return (
     <details open={open} onToggle={(e) => onToggle(e.currentTarget.open)} className="group rounded-panel border border-seam">
       <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 px-4 py-3 text-primary [&::-webkit-details-marker]:hidden">
-        <h3 className="font-heading text-lg leading-none font-semibold text-foreground">
+        <h3 className={`${SUBSECTION_TITLE} text-foreground`}>
           {title} {count !== undefined && <span className="font-mono text-base font-normal text-muted-foreground">{count}</span>}
           {asOf && <span className="text-sm font-normal text-muted-foreground"> · prices {formatAsOf(asOf)}</span>}
         </h3>
@@ -100,7 +100,7 @@ function ComboSection({
 function ComboGrid({ children }: { children: ReactNode }) {
   return (
     <div className="@container">
-      <ul className="grid grid-cols-3 gap-x-2 gap-y-5 @md:grid-cols-4 @xl:grid-cols-5 @3xl:grid-cols-6">{children}</ul>
+      <ul className="grid grid-cols-3 gap-x-2 gap-y-6 @md:grid-cols-4 @xl:grid-cols-5 @3xl:grid-cols-6">{children}</ul>
     </div>
   );
 }

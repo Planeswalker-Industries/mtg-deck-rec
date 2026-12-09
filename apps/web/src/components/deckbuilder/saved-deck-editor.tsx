@@ -1,7 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import type { Route } from "next";
 import type { Bracket, CardSummary, DeckAnalysis, DeckId, DeckInput, RecContext } from "@mtg/core/contract";
@@ -14,12 +13,14 @@ import { DeckBuilder } from "./deck-builder";
 import { useDeckBuilder } from "./use-deck-builder";
 import { ErrorText } from "@/components/ui/error-text";
 import { SavedDeckCoverage } from "@/components/decks/saved-deck-coverage";
+import { Toast, ToastRegion } from "@/components/ui/toast";
 import { ArtPortraitHeader } from "@/components/ui/art-portrait-header";
-import { SEAL_BUTTON, SEAL_OUTLINE_BUTTON } from "@/lib/constants";
+import { SEAL_BUTTON, SEAL_OUTLINE_BUTTON, PAGE_TITLE, FOCUS_RING } from "@/lib/constants";
 import { displayName } from "@/lib/cards";
 import { cn } from "cn";
 import { Pencil } from "lucide-react";
 import { CardCount } from "./card-count";
+import { SHEET_STACK } from "@/components/ui/sheet";
 
 /** Edits settle this long before they are written, so a run of clicks is one save rather than one each. */
 const SAVE_DEBOUNCE_MS = 800;
@@ -28,9 +29,6 @@ const SAVE_DEBOUNCE_MS = 800;
 const SAVED_TOAST_MS = 2500;
 
 type SaveStatus = { kind: "saved" } | { kind: "pending" } | { kind: "saving" } | { kind: "error"; message: string };
-
-/** Nothing to subscribe to: the store below only tells the server render (false) from the hydrated one (true). */
-const subscribeNothing = () => () => {};
 
 /**
  * A saved deck in the deckbuilder. Every edit is written back to the account on its own, a moment after the last
@@ -74,12 +72,6 @@ export function SavedDeckEditor({
   const [savedToast, setSavedToast] = useState(0);
   /** On a touch screen the first tap on the name shows the pencil and the second starts the rename. */
   const [pencilShown, setPencilShown] = useState(false);
-  // True once hydrated: the toast portals into <body>, which the server render has no access to.
-  const mounted = useSyncExternalStore(
-    subscribeNothing,
-    () => true,
-    () => false,
-  );
   const [analysis, setAnalysis] = useState<DeckAnalysis | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pending = useRef<DeckInput | null>(null);
@@ -211,7 +203,7 @@ export function SavedDeckEditor({
               value={draftName}
               maxLength={MAX_DECK_NAME_CHARS}
               onChange={(e) => setDraftName(e.target.value)}
-              className="max-w-sm bg-sleeve"
+              className="max-w-sm"
             />
             <Button type="submit" size="sm">
               Rename
@@ -230,7 +222,7 @@ export function SavedDeckEditor({
           </form>
         </>
       ) : (
-        <div className="group/name relative w-fit max-w-full font-heading tracking-tight text-2xl leading-tight sm:text-3xl">
+        <div className={`${PAGE_TITLE} group/name relative w-fit max-w-full`}>
           <h1 id="deck-name" className="font-semibold tracking-tight">
             {name}
           </h1>
@@ -242,7 +234,7 @@ export function SavedDeckEditor({
             type="button"
             title="Rename deck"
             aria-label={`Rename deck: ${name}`}
-            className="absolute inset-0 cursor-pointer rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+            className={`${FOCUS_RING} absolute inset-0 cursor-pointer rounded-md`}
             onBlur={() => setPencilShown(false)}
             onClick={() => {
               if (!pencilShown && window.matchMedia("(hover: none)").matches) {
@@ -280,26 +272,15 @@ export function SavedDeckEditor({
     </>
   );
 
-  /*
-    "All changes saved" as a toast over the page, above the docked Deck stats footer below xl. Portalled to <body>; the
-    live region stays mounted so a screen reader hears each save.
-  */
-  const toast =
-    mounted &&
-    createPortal(
-      <div
-        role="status"
-        className="pointer-events-none fixed inset-x-4 bottom-[calc(var(--deck-stats-dock-height)+env(safe-area-inset-bottom)+1rem)] z-50 mx-auto max-w-sm xl:bottom-4"
-      >
-        {savedToast > 0 && (
-          <p className="rounded-lg border border-seam bg-sleeve px-3 py-2 text-center text-sm shadow-lift">All changes saved</p>
-        )}
-      </div>,
-      document.body,
-    );
+  /* "All changes saved" as a toast over the page, above the docked Deck stats footer below xl. */
+  const toast = (
+    <ToastRegion className="bottom-[calc(var(--deck-stats-dock-height)+env(safe-area-inset-bottom)+1rem)] xl:bottom-4">
+      {savedToast > 0 && <Toast>All changes saved</Toast>}
+    </ToastRegion>
+  );
 
   return (
-    <article className="flex flex-col gap-5">
+    <article className={SHEET_STACK}>
       <ArtPortraitHeader art={lead?.images?.front.artCrop} credit={credit} labelledBy="deck-name" className="gap-4">
         {headerBody}
       </ArtPortraitHeader>

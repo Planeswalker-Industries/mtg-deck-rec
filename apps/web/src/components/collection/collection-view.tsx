@@ -13,7 +13,6 @@ import {
   type SetFilter,
 } from "@mtg/core/collection";
 import { sortCards } from "@mtg/core/journey";
-import { cn } from "cn";
 import { CardFilters, EMPTY_CARD_FILTERS, hasCardFilters, matchesCardFilters, type CardFilterValue } from "@/components/cards/card-filters";
 import { CardPlate } from "@/components/cards/card-plate";
 import type { ZoomPrintings } from "@/components/cards/card-zoom";
@@ -35,9 +34,8 @@ import { CollectionToast } from "./collection-toast";
 import { useCollectionEditor } from "./use-collection-editor";
 import { useCollectionView, useSharedCollectionView } from "./use-collection-view";
 import { ErrorText } from "@/components/ui/error-text";
-
-/** Each part of the page is its own sheet on the wood, edge to edge on phones (no paper on paper). */
-const COLLECTION_SHEET = "sheet flex flex-col gap-4 p-4 max-sm:-mx-4 sm:p-6";
+import { Sheet, SHEET_STACK } from "@/components/ui/sheet";
+import { PAGE_TITLE, SECTION_TITLE } from "@/lib/constants";
 
 const ALL_SETS = "all";
 const OTHER_SETS = "other";
@@ -58,9 +56,9 @@ export function CollectionView() {
   const view = useCollectionView();
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className={SHEET_STACK}>
       {view.status === "loading" && (
-        <div className={COLLECTION_SHEET}>
+        <Sheet as="div" className="flex flex-col gap-4">
           <Heading />
           <div className="flex max-w-md flex-col gap-1.5" aria-live="polite">
             <p className="text-sm tabular-nums">
@@ -70,13 +68,13 @@ export function CollectionView() {
             </p>
             <ProgressBar value={view.total === 0 ? 0 : Math.round((view.loaded / view.total) * 100)} label="Loading your collection" />
           </div>
-        </div>
+        </Sheet>
       )}
       {view.status === "error" && (
-        <div className={COLLECTION_SHEET}>
+        <Sheet as="div" className="flex flex-col gap-4">
           <Heading />
           <ErrorText>{view.message}</ErrorText>
-        </div>
+        </Sheet>
       )}
       {view.status === "none" && <EmptyView signedIn={view.signedIn} />}
       {view.status === "ready" && <ReadyView items={view.items} sets={view.sets} where={view.where} art={view.art} />}
@@ -102,7 +100,7 @@ function EmptyView({ signedIn }: { signedIn: boolean }) {
         }
       >
         <div className="flex flex-col items-start gap-3">
-          <h2 className="font-heading text-xl font-semibold tracking-tight">No collection yet</h2>
+          <h2 className={SECTION_TITLE}>No collection yet</h2>
           <p className="text-muted-foreground">
             Start with a few cards by name, or import an export from ManaBox, Moxfield, Archidekt or TCGplayer.
           </p>
@@ -118,10 +116,10 @@ function EmptyView({ signedIn }: { signedIn: boolean }) {
       </PageHero>
       <PageTour id="collection" />
       {adding && (
-        <div className={COLLECTION_SHEET}>
+        <Sheet as="div" className="flex flex-col gap-4">
           <p className="text-sm text-muted-foreground">Your collection starts when you add your first card.</p>
           <AddToCollection editor={editor} />
-        </div>
+        </Sheet>
       )}
       <CollectionToast notice={editor.notice} onDismiss={editor.dismissNotice} />
     </>
@@ -129,7 +127,7 @@ function EmptyView({ signedIn }: { signedIn: boolean }) {
 }
 
 function Heading({ children = "My collection" }: { children?: ReactNode }) {
-  return <h1 className="font-heading text-2xl leading-none font-semibold tracking-tight">{children}</h1>;
+  return <h1 className={PAGE_TITLE}>{children}</h1>;
 }
 
 /** Someone's shared collection, read-only: the same filters and grid as the owner's, without editing or importing. */
@@ -138,9 +136,9 @@ export function SharedCollectionView({ code }: { code: string }) {
   const heading = view.status === "ready" && view.displayName ? `${view.displayName}'s collection` : "Shared collection";
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className={SHEET_STACK}>
       {view.status === "loading" && (
-        <div className={COLLECTION_SHEET}>
+        <Sheet as="div" className="flex flex-col gap-4">
           <Heading>{heading}</Heading>
           <div className="flex max-w-md flex-col gap-1.5" aria-live="polite">
             <p className="text-sm tabular-nums">
@@ -148,13 +146,13 @@ export function SharedCollectionView({ code }: { code: string }) {
             </p>
             <ProgressBar value={view.total === 0 ? 0 : Math.round((view.loaded / view.total) * 100)} label="Loading the collection" />
           </div>
-        </div>
+        </Sheet>
       )}
       {view.status === "error" && (
-        <div className={COLLECTION_SHEET}>
+        <Sheet as="div" className="flex flex-col gap-4">
           <Heading>{heading}</Heading>
           <ErrorText>{view.message}</ErrorText>
-        </div>
+        </Sheet>
       )}
       {view.status === "ready" && <SharedReady items={view.items} sets={view.sets} art={view.art} heading={heading} />}
     </div>
@@ -383,33 +381,31 @@ function CollectionBrowser({
         view={view}
         // Editing shows its own card tiles, so the choice waits until Done editing.
         onViewChange={editableCards ? undefined : setView}
-        compactWhenPinned
-        phoneButton
-        splitWide
         leading={
-          <>
-            {/* While editing, Done stays in reach in the pinned sheet, wherever in the grid the edit was. */}
-            {editing && onDoneEditing && (
-              <Button type="button" size="lg" variant="outline" onClick={onDoneEditing}>
-                Done editing
-              </Button>
-            )}
-            {groups.length > 1 && (
-              <Button
-                type="button"
-                variant="link"
-                size="sm"
-                className="h-auto p-0 max-sm:min-h-11"
-                onClick={() => setCollapsed(allCollapsed ? new Set() : new Set(groups.map((g) => g.group)))}
-              >
-                {allCollapsed ? "Expand all" : "Collapse all"}
-              </Button>
-            )}
-          </>
+          // While editing, Done stays in reach in the pinned bar, wherever in the grid the edit was.
+          editing &&
+          onDoneEditing && (
+            <Button type="button" size="lg" variant="outline" onClick={onDoneEditing}>
+              Done editing
+            </Button>
+          )
+        }
+        countExtra={
+          groups.length > 1 && (
+            <Button
+              type="button"
+              variant="link"
+              size="sm"
+              className="h-auto p-0"
+              onClick={() => setCollapsed(allCollapsed ? new Set() : new Set(groups.map((g) => g.group)))}
+            >
+              {allCollapsed ? "Expand all" : "Collapse all"}
+            </Button>
+          )
         }
         slot={
           <Select value={setValue} onValueChange={setSetValue}>
-            <SelectTrigger aria-label="Set" className="w-full sm:w-64">
+            <SelectTrigger aria-label="Set" className="w-full sm:w-64 sm:data-[size=default]:h-11">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -432,12 +428,12 @@ function CollectionBrowser({
       />
 
       {groups.length === 0 ? (
-        <div className={cn(COLLECTION_SHEET, "items-start gap-2")}>
+        <Sheet as="div" className="flex flex-col items-start gap-2">
           <p>No cards in {whose} collection match those filters.</p>
           <Button type="button" variant="outline" onClick={clearFilters}>
             Clear filters
           </Button>
-        </div>
+        </Sheet>
       ) : (
         groups.map(({ group, items: groupItems }) => (
           <CollapsibleGroup

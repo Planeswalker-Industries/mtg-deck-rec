@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { cn } from "cn";
 import { ArtPlate } from "@/components/ui/art-plate";
 import type { ArtCreditInfo } from "@/components/ui/art-credit";
+import { Sheet } from "@/components/ui/sheet";
 
 /**
  * A page's first sheet with the copy on the paper and a card's art beside it in a brass frame (`ArtPlate`), as the
@@ -35,9 +36,10 @@ export function ArtPortraitHeader({
 }) {
   const shown = art && credit;
   return (
-    <section
+    <Sheet
+      padding="wide"
       aria-labelledby={labelledBy}
-      className={cn("sheet grid gap-5 p-4 sm:p-6 lg:gap-8 lg:p-8", shown && "lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)]")}
+      className={cn("grid gap-6 lg:gap-8", shown && "lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)]")}
     >
       {shown && (
         <ArtPlate
@@ -51,6 +53,6 @@ export function ArtPortraitHeader({
         />
       )}
       <div className={cn("flex min-w-0 flex-col justify-center", className)}>{children}</div>
-    </section>
+    </Sheet>
   );
 }

@@ -8,6 +8,7 @@ import { SEAL_BUTTON, SEAL_OUTLINE_BUTTON } from "@/lib/constants";
 import { ShoppingList } from "./shopping-list";
 import { useSavedDeckOwnership } from "./saved-deck-ownership";
 import { useShoppingCart } from "./use-shopping-cart";
+import { Sheet } from "@/components/ui/sheet";
 
 /** A saved deck has no round. */
 const NO_ROUND: readonly CardId[] = [];
@@ -48,8 +49,8 @@ export function SavedDeckShopping({ deckId, assembleHref }: { deckId: DeckId; /*
             };
 
   return (
-    <div className="sheet p-4 sm:p-6">
+    <Sheet as="div">
       <ShoppingList {...copy} buyLabel={buyLabel} partnerAction={assemble} cart={cart} headingLevel={2} folded />
-    </div>
+    </Sheet>
   );
 }

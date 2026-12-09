@@ -8,13 +8,12 @@ import { ChevronLeft } from "lucide-react";
 import type { CardCategory, CardId, CardSummary, DeckId } from "@mtg/core/contract";
 import { sortCards, type ChecklistLine } from "@mtg/core/journey";
 import { cn } from "cn";
-import { MANA_COLORS } from "@mtg/core/collection";
 import {
   CardFilters,
+  deckPips,
   EMPTY_CARD_FILTERS,
   hasCardFilters,
   matchesCardFilters,
-  type CardFilterPips,
   type CardFilterValue,
 } from "@/components/cards/card-filters";
 import { CardPlate } from "@/components/cards/card-plate";
@@ -35,14 +34,15 @@ import {
   ASSEMBLE_BUILT_VALUE,
   DECK_BUILT_COPY_PARAM,
   DECK_BUILT_COPY_VALUE,
-  PAGE_SHEET,
   PHONE_HIT_AREA,
   SEAL_BUTTON,
+  PAGE_TITLE,
 } from "@/lib/constants";
 import type { DeckPageData } from "@/lib/server/deck-page";
 import { cardCategoryLabel } from "@/lib/labels";
 import { stashPendingCopy, takePendingCopy } from "@/lib/pending-copy";
 import { useAssembleChecklist } from "./use-assemble-checklist";
+import { Sheet, SHEET_STACK } from "@/components/ui/sheet";
 
 /** Percent of the progress bar a fully found deck fills. */
 const FULL_PERCENT = 100;
@@ -65,18 +65,6 @@ interface Group {
 
 /** The tour's last step lights the first card shown, wherever the filters leave it. */
 const CARD_TOUR_TARGET = "assemble.card";
-
-/** A card needs at least this many colours for the Multicolor pip to find it. */
-const MULTICOLOR_MIN_COLORS = 2;
-
-/** Only the colour pips this deck's cards use: its colours, Colorless if it has colourless cards, Multicolor if any. */
-function deckPips(cards: readonly CardSummary[]): CardFilterPips {
-  return {
-    colors: MANA_COLORS.filter((color) => cards.some((card) => card.colorIdentity.includes(color))),
-    colorless: cards.some((card) => card.colorIdentity === ""),
-    multicolor: cards.some((card) => card.colorIdentity.length >= MULTICOLOR_MIN_COLORS),
-  };
-}
 
 /**
  * A saved deck as a checklist: the commander and the 99 by type, each group its own collapsible sheet under the shared
@@ -237,13 +225,13 @@ export function DeckAssemble({
   const firstCardId = shownGroups[0]?.entries[0]?.card.id;
 
   return (
-    <div data-tour="assemble.page" className="flex flex-col gap-5">
+    <div data-tour="assemble.page" className={SHEET_STACK}>
       <PageTour id="assemble" />
       {/* The commander plate, as the deck tool opens on: the page's name and the deck's over the art, progress along its foot. */}
       <CommanderPlate commanders={commanders} priority className="max-sm:-mx-4">
-        <div className="flex flex-col gap-3 p-4 sm:p-5">
+        <div className="flex flex-col gap-3 p-4 sm:p-6">
           <div className="min-w-0">
-            <h1 className="font-heading text-2xl leading-tight font-semibold tracking-tight text-(--wood-ink) text-on-art">Assemble</h1>
+            <h1 className={`${PAGE_TITLE} text-(--wood-ink) text-on-art`}>Assemble</h1>
             <p className="max-w-xl truncate font-semibold text-(--wood-ink)/85 text-on-art">{name}</p>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
@@ -308,6 +296,7 @@ export function DeckAssemble({
         label="Filter this deck"
         pips={pips}
         pipsTourTarget="assemble.pips"
+        phoneTourTarget="assemble.filters"
         value={filters}
         onChange={setFilters}
         sort={sort}
@@ -315,22 +304,21 @@ export function DeckAssemble({
         view={view}
         onViewChange={setView}
         leading={
-          <div data-tour="assemble.hide-found" className="flex items-center gap-3">
-            <Switch id="assemble-hide-found" className="after:-inset-y-3.5" checked={hideFound} onCheckedChange={setHideFound} />
-            <Label htmlFor="assemble-hide-found" className="min-h-11 text-sm font-normal">
-              Hide found
-            </Label>
-          </div>
+          // Wrapped, not tied by id: the filters render this twice (the bar from sm up, the phone overlay).
+          <Label data-tour="assemble.hide-found" className="flex min-h-11 items-center gap-3 text-sm font-normal">
+            <Switch className="after:-inset-y-3.5" checked={hideFound} onCheckedChange={setHideFound} />
+            Hide found
+          </Label>
         }
       />
 
       {shownGroups.length === 0 ? (
-        <div className={cn(PAGE_SHEET, "items-start gap-2")}>
+        <Sheet as="div" className="flex flex-col items-start gap-2">
           <p>{hideFound && checklist.allFound && !hasCardFilters(filters) ? "Every card is found." : "No cards match those filters."}</p>
           <Button type="button" variant="outline" className={PHONE_HIT_AREA} onClick={clearFilters}>
             {hideFound && !hasCardFilters(filters) ? "Show found cards" : "Clear filters"}
           </Button>
-        </div>
+        </Sheet>
       ) : (
         shownGroups.map((group) => (
           <CollapsibleGroup
@@ -374,7 +362,7 @@ export function DeckAssemble({
       <Dialog open={dialogOpen} onOpenChange={(open) => mark.kind !== "saving" && setDialogOpen(open)}>
         <DialogContent showCloseButton={false}>
           <DialogHeader>
-            <DialogTitle className="font-heading text-xl font-semibold tracking-tight">Nice Deck!</DialogTitle>
+            <DialogTitle>Nice Deck!</DialogTitle>
             <DialogDescription>
               {mark.kind === "done"
                 ? `${name} is marked built.`

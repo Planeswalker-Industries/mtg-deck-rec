@@ -65,12 +65,11 @@ export function FeedbackForm({ fromPath }: { fromPath: string }) {
         aria-describedby={`${id}-page`}
       />
       <p id={`${id}-page`} className="text-sm text-muted-foreground">
-        Sent with the page: <span className="break-all">{fromPath}</span>. We may answer by email, at the address on your
-        account.
+        Sent with the page: <span className="break-all">{fromPath}</span>. We may answer by email, at the address on your account.
       </p>
       {error && <ErrorText>{error}</ErrorText>}
       <div className="flex flex-wrap items-center gap-3">
-        <Button type="submit" className="h-11 px-5" disabled={pending || message.trim().length === 0}>
+        <Button type="submit" className="h-11 px-4" disabled={pending || message.trim().length === 0}>
           {pending ? "Sending…" : "Send"}
         </Button>
         <Link href={fromPath as Route} className={`${TEXT_LINK} text-sm font-semibold`}>

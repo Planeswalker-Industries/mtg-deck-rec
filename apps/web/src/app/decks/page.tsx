@@ -6,7 +6,8 @@ import { DeckList } from "@/components/decks/deck-list";
 import { CARD_BACK_SRC, DeckStack } from "@/components/decks/deck-tile";
 import { createAuthClient, getCurrentUser } from "@/lib/server/auth";
 import { listMyDecks } from "@/lib/server/saved-decks";
-import { BUILD_DECK_HREF, PAGE_SHEET, SEAL_BUTTON, SEAL_OUTLINE_BUTTON } from "@/lib/constants";
+import { BUILD_DECK_HREF, SEAL_BUTTON, SEAL_OUTLINE_BUTTON, PAGE_TITLE, SECTION_TITLE } from "@/lib/constants";
+import { Sheet, SHEET_STACK } from "@/components/ui/sheet";
 
 export const metadata: Metadata = {
   title: "My decks",
@@ -22,10 +23,10 @@ const loadMyDecks = cache(async () => {
 
 export default function DecksPage() {
   return (
-    <div className="flex flex-col gap-5 md:gap-8">
-      <section aria-labelledby="decks-heading" className={`${PAGE_SHEET} sm:flex-row sm:flex-wrap sm:items-center sm:justify-between`}>
+    <div className={SHEET_STACK}>
+      <Sheet aria-labelledby="decks-heading" className="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
         <div className="flex items-baseline gap-3">
-          <h1 id="decks-heading" className="font-heading text-2xl leading-none font-semibold tracking-tight">
+          <h1 id="decks-heading" className={PAGE_TITLE}>
             My decks
           </h1>
           <Suspense fallback={null}>
@@ -41,8 +42,8 @@ export default function DecksPage() {
             Build a deck
           </Link>
         </div>
-      </section>
-      <section aria-label="Saved decks" className={PAGE_SHEET}>
+      </Sheet>
+      <Sheet aria-label="Saved decks" className="flex flex-col gap-4">
         <Suspense
           fallback={
             <p role="status" className="text-sm text-muted-foreground">
@@ -52,7 +53,7 @@ export default function DecksPage() {
         >
           <SavedDecks />
         </Suspense>
-      </section>
+      </Sheet>
     </div>
   );
 }
@@ -77,7 +78,7 @@ async function SavedDecks() {
         {/* An empty stack, the card back where a commander would lean: what a saved deck will look like here. */}
         <DeckStack cardSrc={CARD_BACK_SRC} className="w-40 shrink-0 opacity-70 grayscale" />
         <div>
-          <h2 className="font-heading text-xl leading-tight font-semibold tracking-tight">No decks saved yet.</h2>
+          <h2 className={SECTION_TITLE}>No decks saved yet.</h2>
           <p className="mt-2 max-w-prose text-muted-foreground">
             Paste a decklist to see what to add, cut and swap, or build one from a commander. Save it and it shows up here.
           </p>

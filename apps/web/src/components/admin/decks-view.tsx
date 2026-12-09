@@ -77,7 +77,7 @@ export function DecksView() {
           placeholder="Deck name, code or owner's email"
           value={text}
           onChange={(e) => setText(e.target.value)}
-          className="bg-sleeve pl-9 text-base sm:text-sm"
+          className="pl-9 text-base sm:text-sm"
         />
       </div>
 
@@ -223,7 +223,7 @@ function RenameDialog({
             value={name}
             maxLength={MAX_DECK_NAME_CHARS}
             onChange={(e) => setName(e.target.value)}
-            className="bg-sleeve text-base sm:text-sm"
+            className="text-base sm:text-sm"
           />
           {rename.isError && <ErrorText>{rename.error.message}</ErrorText>}
           <DialogFooter>
