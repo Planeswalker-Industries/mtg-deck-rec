@@ -6,6 +6,7 @@ import { DealtCard } from "@/components/cards/dealt-card";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { ProgressBar } from "@/components/ui/progress-bar";
+import { Sheet } from "@/components/ui/sheet";
 import { Drawer, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle } from "@/components/ui/drawer";
 import { displayName } from "@/lib/cards";
 import type { CommanderLookup, LookupState } from "./use-commander-lookup";
@@ -214,14 +215,17 @@ function SheetBody({ lookup, commander }: { lookup: CommanderLookup; commander: 
   return null;
 }
 
-/** The lookup in the deck tool while its sheet is closed: progress, a way back to the prompt, or why there's no data. */
+/**
+ * The lookup in the deck tool while its drawer is closed, as its own sheet in the page's stack: progress, a way back to
+ * the prompt, or why there's no data. One row on every width, its button on the right.
+ */
 export function CommanderLookupBar({ lookup }: { lookup: CommanderLookup }) {
   const { state } = lookup;
   if (lookup.open) return null;
 
   if (state.phase === "running") {
     return (
-      <div className="flex items-center gap-3 rounded-lg border border-seam bg-sleeve px-3 py-2">
+      <Sheet padding="bar" className="flex items-center gap-3">
         <LoaderCircle aria-hidden className="size-4 shrink-0 text-muted-foreground motion-safe:animate-spin" />
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
           <p aria-live="polite" className="truncate text-sm font-semibold">
@@ -232,30 +236,39 @@ export function CommanderLookupBar({ lookup }: { lookup: CommanderLookup }) {
         <Button size="sm" variant="ghost" onClick={lookup.show}>
           Show
         </Button>
-      </div>
+      </Sheet>
     );
   }
 
   if (state.phase === "declined") {
     return (
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-lg border border-seam bg-sleeve px-3 py-2">
-        <p className="text-sm">No play data for {displayName(state.commander)} yet.</p>
-        <Button size="sm" variant="outline" onClick={lookup.reconsider}>
+      <Sheet padding="bar" className="flex items-center gap-3">
+        {/* The commander's name is in the deck bar just above; short enough to stay one line on a phone. */}
+        <p className="min-w-0 flex-1 text-sm">
+          No play data yet<span className="sr-only"> for {displayName(state.commander)}</span>.
+        </p>
+        <Button size="sm" variant="outline" className="shrink-0" onClick={lookup.reconsider}>
           Pull decks
         </Button>
-      </div>
+      </Sheet>
     );
   }
 
   if (state.phase === "not_enough") {
-    return <p className="text-sm text-muted-foreground">{notEnoughMessage(state.request)}</p>;
+    return (
+      <Sheet padding="note">
+        <p className="text-sm text-muted-foreground">{notEnoughMessage(state.request)}</p>
+      </Sheet>
+    );
   }
 
   if (state.phase === "failed") {
     return (
-      <p className="text-sm text-muted-foreground">
-        Couldn&apos;t pull decks for {displayName(state.commander)}: {state.message}
-      </p>
+      <Sheet padding="note">
+        <p className="text-sm text-muted-foreground">
+          Couldn&apos;t pull decks for {displayName(state.commander)}: {state.message}
+        </p>
+      </Sheet>
     );
   }
 
