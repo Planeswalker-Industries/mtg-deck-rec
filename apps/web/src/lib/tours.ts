@@ -346,6 +346,8 @@ const FINISH: readonly TourStep[] = [
         target: "finish.score.urgent",
         text: "YOU MADE IT! But your SCORE says this DECK still needs some work. The rings below show where.",
       },
+      // Below lg Finish's Deck stats sheet is hidden: the docked bar's score stands in.
+      { target: "deck-stats.score", text: "YOU DID IT! Here's your final SCORE." },
     ],
   },
   {

@@ -411,95 +411,106 @@ export function ReviewPhase({
           </p>
         )}
       </Sheet>
-      <Sheet padding="compact" inset aria-labelledby="review-deck-stats" className="flex flex-col gap-4 xl:col-start-1">
-        <h3 id="review-deck-stats" className="flex items-center justify-between gap-3">
-          <span className={SECTION_TITLE}>Deck stats</span>
-          {report && (
-            // The tour's first step speaks to the score's level: `finish.score.ok`, `.mild` or `.urgent`.
-            <span data-tour={`${TOUR}.score.${report.level}`} className="inline-flex">
-              <FinishScore
-                level={report.level}
-                okCount={report.okCount}
-                total={report.total}
-                celebrated={journey.celebrated}
-                onCelebrate={journey.markCelebrated}
-              />
-            </span>
-          )}
-        </h3>
-        {/*
+      {/*
+        Folds away from its heading, open to start; below lg, where the docked Deck stats bar carries the same, it is
+        hidden (owner, 2026-12-10).
+      */}
+      <Sheet padding="compact" inset aria-labelledby="review-deck-stats" className="max-lg:hidden xl:col-start-1">
+        <details open className="group">
+          <summary className="flex min-h-11 cursor-pointer list-none items-center gap-3 [&::-webkit-details-marker]:hidden">
+            <h3 id="review-deck-stats" className="flex min-w-0 flex-1 items-center justify-between gap-3">
+              <span className={SECTION_TITLE}>Deck stats</span>
+              {report && (
+                // The tour's first step speaks to the score's level: `finish.score.ok`, `.mild` or `.urgent`.
+                <span data-tour={`${TOUR}.score.${report.level}`} className="inline-flex">
+                  <FinishScore
+                    level={report.level}
+                    okCount={report.okCount}
+                    total={report.total}
+                    celebrated={journey.celebrated}
+                    onCelebrate={journey.markCelebrated}
+                  />
+                </span>
+              )}
+            </h3>
+            <ChevronDown aria-hidden className="size-5 shrink-0 text-primary transition-transform group-open:rotate-180" />
+          </summary>
+          <div className="mt-4 flex flex-col gap-4">
+            {/*
           Whole dollars: cents are noise on an estimate. The whole deck, basics and owned cards included, so it is named
           apart from the cart total the shopping list and Deck stats show. Only with a collection: without one the cart
           is the deck but its basics, and two near-equal totals read as a mistake. Cards moved to the heading and the
           average mana value went (owner, 2026-11-24: neither told the player anything here).
         */}
-        {cart.fromCollection && (
-          <dl>
-            <Figure
-              label="Deck value"
-              note={asOf ? `Scryfall, ${formatAsOf(asOf)}${after.unpriced > 0 ? `, ${after.unpriced} unpriced` : ""}` : undefined}
-            >
-              <Move
-                before={Math.round(before.priceUsd)}
-                after={Math.round(after.priceUsd)}
-                verdict={judge(Math.round(before.priceUsd), Math.round(after.priceUsd), null)}
-                format={wholeUsd}
-              />
-            </Figure>
-          </dl>
-        )}
-        {report &&
-          (!fix.ready ? (
-            <p role="status" className="text-sm text-muted-foreground">
-              Checking what is left to fix…
-            </p>
-          ) : leftovers.length === 0 ? null : ( // Nothing left to fix: the heading's closed ring says so.
-            otherLeftovers.length > 0 && (
-              <RulesToFix
-                off={otherLeftovers.filter((l) => l.reason !== "ignored").length}
-                ignored={otherLeftovers.filter((l) => l.reason === "ignored").length}
-              >
-                <ul aria-label="Lines still off" className="flex flex-col gap-2 text-sm">
-                  {otherLeftovers.map((l) => {
-                    const { inline, note } = leftoverParts(l);
-                    return (
-                      <li key={`${l.line}:${l.reason}`} className="flex flex-col gap-1">
-                        <span className={cn("flex min-w-0 items-center gap-2", l.reason === "ignored" && "text-muted-foreground")}>
-                          <Mark state={l.reason === "ignored" ? "ignored" : "off"} />
-                          <span className="min-w-0">{leftoverText(l)}</span>
-                          {inline}
-                        </span>
-                        {note && <span className="pl-6">{note}</span>}
-                      </li>
-                    );
-                  })}
-                </ul>
-              </RulesToFix>
-            )
-          ))}
-        {report && report.stats.length > 0 && (
-          <>
-            {/* The rings fill as the section comes into view: closed to OK, or what is left to do (owner, 2026-11-23). */}
-            <StatRingGroups
-              lines={report.stats}
-              actionFor={(line) => {
-                const leftover = fix.ready ? leftoverByLine.get(line.key) : undefined;
-                return leftover && leftoverParts(leftover).inline;
-              }}
-            />
-            {/* A reason that needs buttons of its own goes under the rings, named by its line. */}
-            {report.stats.map((line) => {
-              const leftover = fix.ready ? leftoverByLine.get(line.key) : undefined;
-              const note = leftover && leftoverParts(leftover).note;
-              return note ? (
-                <div key={line.key} className="flex flex-col gap-1 border-t border-seam pt-2 text-sm">
-                  <span className="font-semibold">{line.label}</span>
-                  {note}
-                </div>
-              ) : null;
-            })}
-          </>
-        )}
+            {cart.fromCollection && (
+              <dl>
+                <Figure
+                  label="Deck value"
+                  note={asOf ? `Scryfall, ${formatAsOf(asOf)}${after.unpriced > 0 ? `, ${after.unpriced} unpriced` : ""}` : undefined}
+                >
+                  <Move
+                    before={Math.round(before.priceUsd)}
+                    after={Math.round(after.priceUsd)}
+                    verdict={judge(Math.round(before.priceUsd), Math.round(after.priceUsd), null)}
+                    format={wholeUsd}
+                  />
+                </Figure>
+              </dl>
+            )}
+            {report &&
+              (!fix.ready ? (
+                <p role="status" className="text-sm text-muted-foreground">
+                  Checking what is left to fix…
+                </p>
+              ) : leftovers.length === 0 ? null : ( // Nothing left to fix: the heading's closed ring says so.
+                otherLeftovers.length > 0 && (
+                  <RulesToFix
+                    off={otherLeftovers.filter((l) => l.reason !== "ignored").length}
+                    ignored={otherLeftovers.filter((l) => l.reason === "ignored").length}
+                  >
+                    <ul aria-label="Lines still off" className="flex flex-col gap-2 text-sm">
+                      {otherLeftovers.map((l) => {
+                        const { inline, note } = leftoverParts(l);
+                        return (
+                          <li key={`${l.line}:${l.reason}`} className="flex flex-col gap-1">
+                            <span className={cn("flex min-w-0 items-center gap-2", l.reason === "ignored" && "text-muted-foreground")}>
+                              <Mark state={l.reason === "ignored" ? "ignored" : "off"} />
+                              <span className="min-w-0">{leftoverText(l)}</span>
+                              {inline}
+                            </span>
+                            {note && <span className="pl-6">{note}</span>}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </RulesToFix>
+                )
+              ))}
+            {report && report.stats.length > 0 && (
+              <>
+                {/* The rings fill as the section comes into view: closed to OK, or what is left to do (owner, 2026-11-23). */}
+                <StatRingGroups
+                  lines={report.stats}
+                  actionFor={(line) => {
+                    const leftover = fix.ready ? leftoverByLine.get(line.key) : undefined;
+                    return leftover && leftoverParts(leftover).inline;
+                  }}
+                />
+                {/* A reason that needs buttons of its own goes under the rings, named by its line. */}
+                {report.stats.map((line) => {
+                  const leftover = fix.ready ? leftoverByLine.get(line.key) : undefined;
+                  const note = leftover && leftoverParts(leftover).note;
+                  return note ? (
+                    <div key={line.key} className="flex flex-col gap-1 border-t border-seam pt-2 text-sm">
+                      <span className="font-semibold">{line.label}</span>
+                      {note}
+                    </div>
+                  ) : null;
+                })}
+              </>
+            )}
+          </div>
+        </details>
       </Sheet>
 
       {listed && (
