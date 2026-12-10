@@ -1,6 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import type { CardId, DeckInput } from '../contract';
-import { addCard, canAdd, copiesOf, deckSaveRows, isBasicLand, makeCommander, removeCard, setQuantity, swapCard } from './builder';
+import {
+  addCard,
+  canAdd,
+  companionOf,
+  copiesOf,
+  deckSaveRows,
+  isBasicLand,
+  makeCommander,
+  removeCard,
+  removeCompanion,
+  setCompanion,
+  setQuantity,
+  swapCard,
+} from './builder';
 
 const card = (id: number, typeLine = 'Creature — Bear') => ({ id: id as CardId, typeLine });
 const plains = card(50, 'Basic Land — Plains');
@@ -63,6 +76,54 @@ describe('deckbuilder edits', () => {
     expect(copiesOf(swapped, 7 as CardId)).toBe(1);
     expect(swapCard(deck, card(2), card(LIESA))).toBe(deck);
     expect(copiesOf(swapCard(deck, plains, card(8)), plains.id)).toBe(9);
+  });
+});
+
+describe('the companion', () => {
+  const LURRUS = 20 as CardId;
+  const JEGANTHA = 21 as CardId;
+
+  it('sets a companion beside the 100, one copy, outside the count', () => {
+    const next = setCompanion(deck, card(LURRUS));
+    expect(companionOf(next)).toBe(LURRUS);
+    expect(next.cards.filter((c) => c.section === 'companion')).toEqual([{ cardId: LURRUS, quantity: 1, section: 'companion' }]);
+    expect(next.commanders).toEqual([LIESA]);
+    expect(next.cards.filter((c) => c.section === 'main')).toEqual(deck.cards.filter((c) => c.section === 'main'));
+    expect(setCompanion(next, card(LURRUS))).toBe(next);
+  });
+
+  it('replaces an earlier companion', () => {
+    const next = setCompanion(setCompanion(deck, card(LURRUS)), card(JEGANTHA));
+    expect(next.cards.filter((c) => c.section === 'companion')).toEqual([{ cardId: JEGANTHA, quantity: 1, section: 'companion' }]);
+  });
+
+  it('moves a card out of the 99 into the companion slot', () => {
+    const next = setCompanion(deck, card(2));
+    expect(companionOf(next)).toBe(2);
+    expect(next.cards.some((c) => c.cardId === 2 && c.section === 'main')).toBe(false);
+  });
+
+  it('never makes a commander the companion', () => {
+    expect(setCompanion(deck, card(LIESA))).toBe(deck);
+  });
+
+  it('counts the companion as in the deck, so the search offers no second copy', () => {
+    const next = setCompanion(deck, card(LURRUS));
+    expect(copiesOf(next, LURRUS)).toBe(1);
+    expect(canAdd(next, card(LURRUS))).toBe(false);
+  });
+
+  it('removes the companion and leaves the 99 alone', () => {
+    const next = removeCompanion(setCompanion(deck, card(LURRUS)));
+    expect(companionOf(next)).toBeUndefined();
+    expect(next).toEqual(deck);
+    expect(removeCompanion(deck)).toBe(deck);
+  });
+
+  it('a companion made commander leaves the companion slot', () => {
+    const next = makeCommander(setCompanion(deck, card(LURRUS)), card(LURRUS), 'replace');
+    expect(next.commanders).toEqual([LURRUS]);
+    expect(companionOf(next)).toBeUndefined();
   });
 });
 

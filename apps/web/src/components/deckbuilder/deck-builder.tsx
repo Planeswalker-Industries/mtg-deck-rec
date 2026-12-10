@@ -171,6 +171,17 @@ export function DeckBuilder({
                 </ul>
               )}
             </section>
+            {/* The companion sits beside the 100 (T126): its own short list under the commanders, removed from here. */}
+            {builder.companion && (
+              <section aria-labelledby="builder-companion" className="flex flex-col gap-2">
+                <h2 id="builder-companion" className={SECTION_TITLE}>
+                  Companion
+                </h2>
+                <ul aria-label="Companion" className="flex flex-col gap-1.5">
+                  <CardPlate card={builder.companion} quantity={1} onRemove={builder.removeCompanion} />
+                </ul>
+              </section>
+            )}
             {builder.groups.map((group) => (
               <section key={group.key} aria-label={groupHeading(group.label)} className="flex flex-col gap-2">
                 <h2 className={SECTION_TITLE}>

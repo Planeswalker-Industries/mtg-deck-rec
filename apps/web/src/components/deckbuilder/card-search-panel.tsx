@@ -481,6 +481,14 @@ export function CardSearchPanel({
               // A Background never leads: it only joins a commander that says Choose a Background, through Partner.
               const canLead = isLegendaryCreature(card) && card.partner !== "background" && !builder.deck.commanders.includes(card.id);
               const canPartner = commanderCount === 1 && partners.ids.has(card.id) && !(addable && outsideColors(card));
+              // A companion waits beside the 100 once there is a commander to judge it against (T126). Validation says
+              // whether its condition holds; the button only puts it in place.
+              const canCompanion =
+                card.companion === true &&
+                commanderCount > 0 &&
+                !builder.deck.commanders.includes(card.id) &&
+                builder.companion?.id !== card.id &&
+                !outsideColors(card);
               return (
                 <li key={card.id} className="flex min-w-0 flex-col gap-1">
                   {/* Click or tap only: this panel scrolls, and a hover-opened card got stuck open (see `hover`). */}
@@ -537,7 +545,7 @@ export function CardSearchPanel({
                       variant="ghost"
                       aria-label={`Make ${card.name} the commander`}
                       onClick={() => builder.makeCommander(card, "replace")}
-                      className="h-7 text-xs"
+                      className="h-11 text-xs sm:h-7"
                     >
                       <Crown aria-hidden className="size-3.5" /> Commander
                     </Button>
@@ -549,9 +557,21 @@ export function CardSearchPanel({
                       variant="ghost"
                       aria-label={`Add ${card.name} as a second commander`}
                       onClick={() => builder.makeCommander(card, "partner")}
-                      className="h-7 text-xs"
+                      className="h-11 text-xs sm:h-7"
                     >
                       Partner
+                    </Button>
+                  )}
+                  {canCompanion && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      aria-label={`Make ${card.name} the companion`}
+                      onClick={() => builder.setCompanion(card)}
+                      className="h-11 text-xs sm:h-7"
+                    >
+                      Companion
                     </Button>
                   )}
                 </li>

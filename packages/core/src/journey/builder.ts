@@ -23,9 +23,14 @@ function withMain(deck: DeckInput, cardId: CardId, quantity: number): DeckInput 
   return { commanders: [...deck.commanders], cards: [...others, ...entry] };
 }
 
-/** How many copies of a card the deck has, commanders included. */
+/** The deck's companion, kept beside the 100 as one `companion` entry; undefined when it has none. */
+export function companionOf(deck: DeckInput): CardId | undefined {
+  return deck.cards.find((c) => c.section === 'companion')?.cardId;
+}
+
+/** How many copies of a card the deck has, commanders and the companion included. */
 export function copiesOf(deck: DeckInput, cardId: CardId): number {
-  return mainCopies(deck, cardId) + (deck.commanders.includes(cardId) ? 1 : 0);
+  return mainCopies(deck, cardId) + (deck.commanders.includes(cardId) ? 1 : 0) + (companionOf(deck) === cardId ? 1 : 0);
 }
 
 /** Whether one more copy may go in: any basic land, anything else only when the deck doesn't have it yet. */
@@ -60,7 +65,7 @@ export function removeCard(deck: DeckInput, cardId: CardId): DeckInput {
 export function makeCommander(deck: DeckInput, card: Pick<CardSummary, 'id'>, mode: 'replace' | 'partner'): DeckInput {
   if (deck.commanders.includes(card.id)) return deck;
   if (mode === 'partner' && deck.commanders.length >= MAX_COMMANDERS) return deck;
-  const without = withMain(deck, card.id, 0);
+  const without = withMain(removeCompanionCard(deck, card.id), card.id, 0);
   const keep = mode === 'partner' ? without.commanders : [];
   const demoted = mode === 'replace' ? without.commanders : [];
   const cards = without.cards.filter((c) => c.section !== 'commander' || keep.includes(c.cardId));
@@ -69,6 +74,24 @@ export function makeCommander(deck: DeckInput, card: Pick<CardSummary, 'id'>, mo
     cards: [...cards, { cardId: card.id, quantity: 1, section: 'commander' }],
   };
   return demoted.reduce((d, id) => withMain(d, id, mainCopies(d, id) + 1), next);
+}
+
+const removeCompanionCard = (deck: DeckInput, cardId: CardId): DeckInput => (companionOf(deck) === cardId ? removeCompanion(deck) : deck);
+
+/**
+ * Makes a card the deck's companion, beside the 100: it replaces an earlier companion, and a card in the 99 moves out
+ * of it. A commander can't also be the companion. Whether the card is a companion at all is validation's call.
+ */
+export function setCompanion(deck: DeckInput, card: Pick<CardSummary, 'id'>): DeckInput {
+  if (deck.commanders.includes(card.id) || companionOf(deck) === card.id) return deck;
+  const without = withMain(removeCompanion(deck), card.id, 0);
+  return { commanders: without.commanders, cards: [...without.cards, { cardId: card.id, quantity: 1, section: 'companion' }] };
+}
+
+/** Takes the companion out; the 99 and the commanders stay as they are. */
+export function removeCompanion(deck: DeckInput): DeckInput {
+  if (companionOf(deck) === undefined) return deck;
+  return { commanders: [...deck.commanders], cards: deck.cards.filter((c) => c.section !== 'companion') };
 }
 
 /** Replaces one copy of a main-deck card with another card, as a swap from the replacement sheet does. */

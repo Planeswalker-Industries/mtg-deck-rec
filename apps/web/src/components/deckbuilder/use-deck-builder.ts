@@ -2,7 +2,17 @@
 
 import { useRef, useState } from "react";
 import type { CardId, CardSummary, DeckInput, RecContext } from "@mtg/core/contract";
-import { addCard, deckSize, makeCommander, removeCard, setQuantity, swapCard } from "@mtg/core/journey";
+import {
+  addCard,
+  companionOf,
+  deckSize,
+  makeCommander,
+  removeCard,
+  removeCompanion,
+  setCompanion,
+  setQuantity,
+  swapCard,
+} from "@mtg/core/journey";
 import { groupDeck, type DeckEntry } from "@mtg/core/scoring";
 import { getApis } from "@/lib/api/client";
 import type { SwapState } from "@/components/deck/use-deck-tool";
@@ -42,6 +52,9 @@ export function useDeckBuilder({
     const card = cards.get(id);
     return card ? [card] : [];
   });
+  /** The companion, beside the 100 (T126); null when the deck has none or its card isn't known yet. */
+  const companionId = companionOf(deck);
+  const companion = companionId === undefined ? null : (cards.get(companionId) ?? null);
 
   /** Replacements for a card, against the deck as it stands. `context` supplies the bracket and Game Changer choice. */
   async function openSwap(target: CardSummary, context: RecContext) {
@@ -61,6 +74,7 @@ export function useDeckBuilder({
     deck,
     cards,
     commanders,
+    companion,
     main,
     groups: groupDeck(main, "type"),
     size: deckSize(deck),
@@ -68,6 +82,9 @@ export function useDeckBuilder({
     setQuantity: (card: CardSummary, quantity: number) => apply(setQuantity(deck, card, quantity)),
     remove: (card: CardSummary) => apply(removeCard(deck, card.id)),
     makeCommander: (card: CardSummary, mode: "replace" | "partner") => apply(makeCommander(deck, card, mode), card),
+    /** Makes a card the companion, replacing any other; a card in the 99 moves out of it. */
+    setCompanion: (card: CardSummary) => apply(setCompanion(deck, card), card),
+    removeCompanion: () => apply(removeCompanion(deck)),
     swapIn: (target: CardSummary, replacement: CardSummary) => {
       apply(swapCard(deck, target, replacement), replacement);
       closeSwap();

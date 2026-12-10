@@ -179,9 +179,7 @@ export function SavedDeckEditor({
 
   // The commanders' and the companion's art, as on the deck's page; the deck as edited, so a new commander brings its own
   // art and credit (`CardSummary.artist`). Uncredited art is never shown.
-  const companionId = builder.deck.cards.find((c) => c.section === "companion")?.cardId;
-  const companion = companionId === undefined ? null : (builder.cards.get(companionId) ?? null);
-  const arts = plateCards(builder.commanders, companion).map((card) => {
+  const arts = plateCards(builder.commanders, builder.companion).map((card) => {
     const artist = card.artist ?? artists[card.id] ?? null;
     return { art: card.images?.front.artCrop, credit: artist ? { cardName: displayName(card), cardSlug: card.slug, artist } : null };
   });
