@@ -339,6 +339,7 @@ export function CardZoomLayer({
               alt={`${name}, enlarged`}
               sizes="(max-width: 480px) 90vw, 384px"
               eager
+              alwaysTurn
             />
           </div>
           {flippable && <FlipButton label="Next printing" onFlip={() => step(1)} icon={ChevronRight} />}
