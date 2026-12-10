@@ -89,8 +89,12 @@ test("a short collection build: Add runs out, offers singles, then basics for th
   const before = await count.innerText();
   await fill.click();
   await expect(count).toHaveText("100 / 100", { timeout: RECS_WAIT_MS });
+  // At 100 Add has nothing left to do, so it moves on by itself (to Combos here, which the mocks have).
+  const backToCards = recs.getByRole("button", { name: "Back to cards" });
+  await expect(backToCards).toBeVisible({ timeout: RECS_WAIT_MS });
   await recs.getByRole("group", { name: "This round" }).getByRole("button", { name: "Undo" }).click();
   await expect(count).toHaveText(before);
+  await backToCards.click();
 
   // Allow Singles switches the collection setting to Owned first, and Add deals cards to buy, with their price.
   await recs.getByRole("button", { name: "Allow Singles" }).click();
@@ -326,10 +330,30 @@ test("a refresh after Tune it offers the deck back with its choices", async ({ p
   const before = Number((await count.innerText()).split(" / ")[0]);
   const viaFill = await fill.isVisible();
   const after = viaFill ? "100 / 100" : `${before + 1} / 100`;
+  /**
+   * The count, read on Add. At 100 Add has nothing left to do and moves on by itself (to Combos, or on to Fix), so the
+   * stepper brings it back; reopened, it stays.
+   */
+  const addCount = async () => {
+    if (viaFill) {
+      const onFix = steps.locator('button[aria-current="step"]', { hasText: /^Fix$/ });
+      const atHundred = recs.getByRole("status").getByText("The deck is at 100.");
+      await expect(
+        onFix
+          .or(recs.getByRole("button", { name: "Back to cards" }))
+          .or(atHundred)
+          .first(),
+      ).toBeVisible({
+        timeout: RECS_WAIT_MS,
+      });
+      if (await onFix.isVisible()) await steps.getByRole("button", { name: "Add" }).click();
+    }
+    await expect(count).toHaveText(after, { timeout: RECS_WAIT_MS });
+  };
   await (viaFill ? fill : addIt).click();
-  await expect(count).toHaveText(after, { timeout: RECS_WAIT_MS });
+  await addCount();
 
   await page.reload();
   await ask.getByRole("button", { name: "Yes" }).click();
-  await expect(count).toHaveText(after, { timeout: RECS_WAIT_MS });
+  await addCount();
 });
