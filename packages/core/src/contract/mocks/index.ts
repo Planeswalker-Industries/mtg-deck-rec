@@ -57,7 +57,7 @@ import { DEFAULT_UPGRADES_LIMIT, pickUpgrades } from '../../shop/upgrades';
 import { effectiveCapUsd, withinBudget } from '../../scoring/budget';
 import { cardTypes } from '../../scoring/add';
 import { canBeCommander } from '../../formats/commander/eligibility';
-import { companionBreaks, companionRule, type CompanionCardFacts } from '../../formats/commander/companion';
+import { companionBreaks, companionRule, companionTest, type CompanionCardFacts } from '../../formats/commander/companion';
 import { CURVE_TOP_MANA_VALUE } from '../../journey/deck-stats';
 import { cardQuantity, setCardQuantity } from '../../collection/edit';
 import { deckCoverage, sessionCopies, type CollectionCopies } from '../../collection';
@@ -341,6 +341,26 @@ const companionFactsOf = (c: CardSummary, quantity = 1): CompanionCardFacts => (
   quantity,
 });
 
+/**
+ * The deck's companion as the recommendations read it (T126): `rejects` says a candidate breaks its condition, `cuts`
+ * holds the 99's breaking cards. Nothing is rejected without a companion. Mock cards carry no rules text.
+ */
+const mockCompanion = (deck: DeckInput): { rejects: (c: CardSummary) => boolean; cuts: ReadonlySet<number> } => {
+  const entry = deck.cards.find((c) => c.section === 'companion');
+  const rule = entry ? companionRule(getCard(entry.cardId).name) : null;
+  if (!rule) return { rejects: () => false, cuts: new Set() };
+  const starting = {
+    commanders: deck.commanders.map((id) => companionFactsOf(getCard(id))),
+    cards: deck.cards.filter((c) => c.section === 'main').map((e) => companionFactsOf(getCard(e.cardId), e.quantity)),
+  };
+  const breaks = companionTest(rule, starting);
+  const commanders = new Set<number>(deck.commanders);
+  return {
+    rejects: (c) => breaks(companionFactsOf(c)),
+    cuts: new Set(companionBreaks(rule, starting).filter((id) => !commanders.has(id))),
+  };
+};
+
 /** The companion's issues, as the server raises them. Mock cards carry no rules text, so Zirda and Kaheera read none. */
 const mockCompanionIssues = (deck: DeckInput, commanders: CardSummary[]): DeckIssue[] => {
   const entries = deck.cards.filter((c) => c.section === 'companion');
@@ -528,6 +548,7 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
         const boost = ownedFirst(context) ? MOCK_OWNED_FIRST_BOOST : 0;
         const inDeck = deckCardIds(context.deck);
         const identity = deckIdentity(context.deck);
+        const companion = mockCompanion(context.deck);
         const suggest = (c: CardSummary, match: SwapMatch): SwapSuggestion => {
           const matchedTags = match === 'tags' ? tagMatches(target.id, c.id) : [];
           const corpus = corpusFor(c.id);
@@ -558,6 +579,7 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
         const eligible = mockCards
           .filter((c) => c.id !== target.id && !inDeck.has(c.id) && !isBasicLand(c) && withinIdentity(c, identity))
           .filter((c) => context.includeGameChangers || !c.gameChanger)
+          .filter((c) => !companion.rejects(c))
           // The budget (v37): unowned cards over the cap, or unpriced, stay out.
           .filter((c) => withinBudget(c, owned?.has(c.id) ?? false, false, cap));
         // The ladder (T088): similar tags, then a shared role, then the same type at a close mana value.
@@ -609,6 +631,7 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
         const boost = ownedFirst(context) ? MOCK_OWNED_FIRST_BOOST : 0;
         const inDeck = new Set<number>([...deckCardIds(context.deck), ...excludeCardIds]);
         const identity = deckIdentity(context.deck);
+        const companion = mockCompanion(context.deck);
         const groups = new Map<CardCategory, AddSuggestion[]>();
         const unowned: AddSuggestion[] = [];
         const cap = effectiveCapUsd(context.budget);
@@ -616,6 +639,7 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
         for (const c of mockCards) {
           if (inDeck.has(c.id) || isBasicLand(c) || !withinIdentity(c, identity)) continue;
           if (!context.includeGameChangers && c.gameChanger) continue;
+          if (companion.rejects(c)) continue;
           // The budget (v37): unowned cards over the cap, or unpriced, stay out.
           if (!withinBudget(c, owned?.has(c.id) ?? false, false, cap)) {
             if (c.price === null) unpricedSkipped++;
@@ -646,7 +670,13 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
               .slice(0, limitPerCategory),
           })),
           ...(only ? { buyList: buyList(unowned, (s) => best.get(s.category) ?? 0, MOCK_BUY_LIST) } : {}),
-          combos: mockCombos(deckCardIds(context.deck), new Set(excludeCardIds), identity, context, owned),
+          combos: mockCombos(
+            deckCardIds(context.deck),
+            new Set([...excludeCardIds, ...mockCards.filter(companion.rejects).map((c) => c.id)]),
+            identity,
+            context,
+            owned,
+          ),
           ...(cap === null ? {} : { unpricedSkipped }),
         };
         return delay(ok(result));
@@ -775,6 +805,7 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
       try {
         const owned = ownedIds(context.ownership);
         const identity = deckIdentity(context.deck);
+        const companion = mockCompanion(context.deck);
         const suggestions = context.deck.cards
           .filter((entry) => entry.section === 'main')
           .flatMap((entry): CutSuggestion[] => {
@@ -785,10 +816,13 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
             const reasons: CutReason[] = [];
             if (!withinIdentity(c, identity)) reasons.push('OUTSIDE_COLOR_IDENTITY');
             if (c.gameChanger && !context.includeGameChangers) reasons.push('GAME_CHANGER_EXCLUDED');
+            if (companion.cuts.has(c.id)) reasons.push('COMPANION_CONDITION');
             if (c.manaValue >= 5) reasons.push('HIGH_MANA_VALUE');
             if (score < 0.5) reasons.push('LOW_SYNERGY');
             if (owned && ownedOnly(context) && !owned.has(c.id)) reasons.push('NOT_OWNED');
-            const hard = reasons.includes('OUTSIDE_COLOR_IDENTITY') || reasons.includes('GAME_CHANGER_EXCLUDED');
+            const hard = (['OUTSIDE_COLOR_IDENTITY', 'GAME_CHANGER_EXCLUDED', 'COMPANION_CONDITION'] as const).some((r) =>
+              reasons.includes(r),
+            );
             const severity = hard || score < MOCK_SEVERE_SYNERGY_SCORE ? 'mandatory' : 'suggested';
             return [{ card: c, cutScore: hard ? 1 : round(1 - score), reasons, severity, corpus, owned: ownedInfo(owned, c.id) }];
           })
@@ -808,6 +842,7 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
         const boost = ownedFirst(context) ? MOCK_OWNED_FIRST_BOOST : 0;
         const identity = deckIdentity(context.deck);
         const inDeck = deckCardIds(context.deck);
+        const companion = mockCompanion(context.deck);
         const fixCard = (c: CardSummary, score: number): FixCard => {
           const card = withMockRoles(c);
           return { card, roles: card.roles ?? [], score: round(score), owned: ownedInfo(owned, c.id) };
@@ -818,6 +853,7 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
           .filter((c) => !inDeck.has(c.id) && !isBasicLand(c) && withinIdentity(c, identity))
           .filter((c) => context.includeGameChangers || !c.gameChanger)
           .filter((c) => !only || owned.has(c.id))
+          .filter((c) => !companion.rejects(c))
           .map((c) => fixCard(c, corpusScore(corpusFor(c.id))))
           // Best first; in 'first' mode an owned card moves up, as the mock adds do.
           .sort(
@@ -825,7 +861,9 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
               rankKey(b.score, b.owned !== null, boost) - rankKey(a.score, a.owned !== null, boost) ||
               a.card.name.localeCompare(b.card.name),
           );
-        const basics = mockCards.filter((c) => isBasicLand(c) && withinIdentity(c, identity)).map((c) => fixCard(c, 0));
+        const basics = mockCards
+          .filter((c) => isBasicLand(c) && withinIdentity(c, identity) && !companion.rejects(c))
+          .map((c) => fixCard(c, 0));
         const result: FixResult = {
           mode: modeOf(context),
           confidence: confidenceOf(context),
@@ -833,7 +871,7 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
             ins: [...ins, ...basics],
             deck: main.map((c) => fixCard(c, isBasicLand(c) ? 1 : corpusScore(corpusFor(c.id)))),
           },
-          illegalIds: main.filter((c) => !withinIdentity(c, identity)).map((c) => c.id),
+          illegalIds: main.filter((c) => !withinIdentity(c, identity) || companion.cuts.has(c.id)).map((c) => c.id),
         };
         return delay(ok(result));
       } catch (e) {

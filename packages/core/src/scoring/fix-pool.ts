@@ -1,4 +1,4 @@
-import type { AddSuggestion, CutSuggestion, FixCard, FixPool, OwnedInfo } from '../contract';
+import type { AddSuggestion, CardId, CutReason, CutSuggestion, FixCard, FixPool, OwnedInfo } from '../contract';
 import { linesBoughtFor, type BuyLines } from '../journey/buy-for';
 import { CURVE_LINE, toTallyCard } from '../journey/deck-tally';
 import { isBasicLand } from '../journey/builder';
@@ -77,6 +77,16 @@ interface In {
   staple: AddSuggestion['score'];
 }
 
+/**
+ * Cut reasons that put a card on Fix's first line: no deck under these commanders may hold it, and none with this
+ * companion (T126). The bracket's reasons have a line of their own.
+ */
+const FIX_ILLEGAL_REASONS: ReadonlySet<CutReason> = new Set(['NOT_LEGAL', 'OUTSIDE_COLOR_IDENTITY', 'COMPANION_CONDITION']);
+
+/** The main-deck cards Fix takes out first (`FixResult.illegalIds`), from `rankCuts` over the whole deck. */
+export const fixIllegalIds = (cuts: readonly CutSuggestion[]): CardId[] =>
+  cuts.filter((s) => s.reasons.some((r) => FIX_ILLEGAL_REASONS.has(r))).map((s) => s.card.id);
+
 /** The pool for one deck. */
 export function fixPool(input: FixPoolInput): FixPool {
   const perLine = input.perLine ?? FIX_INS_PER_LINE;
@@ -136,8 +146,14 @@ export function fixPool(input: FixPoolInput): FixPool {
       if (wanted) kept.add(c);
     }
   };
-  take(candidates.filter((c) => c.fix.buyFor === undefined), true);
-  take(candidates.filter((c) => c.fix.buyFor !== undefined), false);
+  take(
+    candidates.filter((c) => c.fix.buyFor === undefined),
+    true,
+  );
+  take(
+    candidates.filter((c) => c.fix.buyFor !== undefined),
+    false,
+  );
 
   const basics = input.basics.map(({ card, owned }): FixCard => ({ card: { ...card.summary, roles: [] }, roles: [], score: 0, owned }));
 

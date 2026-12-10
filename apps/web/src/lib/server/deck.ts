@@ -26,7 +26,7 @@ import { normalizeName, parseDecklist } from "@mtg/core/parse";
 import { resultWeigher, statTargetsFor, type ScoringConfig } from "@mtg/core/scoring";
 import { loadBracketBasics } from "./brackets";
 import { fetchCardsById, toCardSummary, toCommanderFacts, toCompanionFacts, type CardRow } from "./cards";
-import { fetchCardRules } from "./card-rules";
+import { fetchFrontRulesText } from "./card-rules";
 import { commanderKeyCounts, loadCommanderCorpus, sourcesProfile, type CommanderCorpus } from "./corpus";
 import { loadStatInputs, type StatInputs } from "./deck-stats";
 import { loadDeckCombos } from "./serving";
@@ -181,8 +181,7 @@ export async function loadCompanionRulesText(
   const entry = deck.cards.find((c) => c.section === "companion");
   const name = entry ? cards.get(entry.cardId)?.name : undefined;
   if (!name || !companionRule(name)?.needsRulesText) return new Map();
-  const rules = await fetchCardRules(db, startingDeckIds(deck));
-  return new Map(rules.map((r) => [r.cardId, r.faces?.[0]?.oracleText ?? r.oracleText ?? ""]));
+  return fetchFrontRulesText(db, startingDeckIds(deck));
 }
 
 /** Commander analysis for a resolved deck. Without corpus data, the commander key reports no decks. */

@@ -44,3 +44,9 @@ export async function fetchCardRules(db: PublicClient, cardIds: readonly number[
     faces: toFaces(row.card_faces),
   }));
 }
+
+/** Each card's front-face rules text (the whole text for a single-faced card), by card id. */
+export async function fetchFrontRulesText(db: PublicClient, cardIds: readonly number[]): Promise<Map<number, string>> {
+  const rules = await fetchCardRules(db, cardIds);
+  return new Map(rules.map((r) => [r.cardId as number, r.faces?.[0]?.oracleText ?? r.oracleText ?? ""]));
+}

@@ -446,3 +446,39 @@ describe('mock fix and stat choices (v35)', () => {
     expect(cleared.ok && cleared.data.statChoices).toEqual({});
   });
 });
+
+describe('mock companion (T126)', () => {
+  const withLurrus = (deck: RecContext['deck']): RecContext['deck'] => ({
+    ...deck,
+    cards: [...deck.cards, { cardId: idOf('Lurrus of the Dream-Den'), quantity: 1, section: 'companion' }],
+  });
+  const breaksLurrus = (c: { typeLine: string; manaValue: number }) =>
+    /\b(Artifact|Creature|Enchantment|Planeswalker|Battle|Land)\b/.test(c.typeLine.split(' // ')[0]!) && c.manaValue > 2;
+
+  it('keeps cards that break Lurrus out of adds, swaps and Fix, and cuts the ones in the deck first', async () => {
+    const { apis, analysis, context } = await setup();
+    const ctx = context({ deck: withLurrus(analysis.deck) });
+    const adds = await apis.recs.add({ context: ctx, limitPerCategory: 50 });
+    const swaps = await apis.recs.swap({ context: ctx, targetCardId: idOf('Mind Stone'), limit: 50 });
+    const fix = await apis.recs.fix({ context: ctx });
+    const cuts = await apis.recs.cut({ context: ctx, limit: 50 });
+    if (!adds.ok || !swaps.ok || !fix.ok || !cuts.ok) throw new Error('mock recs failed');
+    const added = adds.data.groups.flatMap((g) => g.suggestions.map((s) => s.card));
+    expect(added.length).toBeGreaterThan(0);
+    expect(added.some(breaksLurrus)).toBe(false);
+    expect(swaps.data.suggestions.some((s) => breaksLurrus(s.card))).toBe(false);
+    expect(fix.data.pool.ins.some((c) => breaksLurrus(c.card))).toBe(false);
+    const rhystic = idOf('Rhystic Study');
+    expect(fix.data.illegalIds).toContain(rhystic);
+    const [first] = cuts.data.suggestions.filter((s) => s.reasons.includes('COMPANION_CONDITION'));
+    expect(first?.card.id).toBe(rhystic);
+    expect(first?.severity).toBe('mandatory');
+  });
+
+  it('changes nothing without a companion', async () => {
+    const { apis, context } = await setup();
+    const before = await apis.recs.add({ context: context(), limitPerCategory: 50 });
+    if (!before.ok) throw new Error(before.error.message);
+    expect(before.data.groups.flatMap((g) => g.suggestions).some((s) => breaksLurrus(s.card))).toBe(true);
+  });
+});
