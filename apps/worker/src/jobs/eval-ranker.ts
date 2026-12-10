@@ -66,16 +66,11 @@ import {
   EASE_MIN_SUPPORT,
   EASE_RIDGE_SHARE,
   easeScores,
-  elsaDeckVector,
-  elsaModel,
-  elsaNeutral,
-  elsaScore,
   neutralEaseScore,
   quantileEaseScore,
   prunedEaseScores,
   type EaseModel,
   type EaseOptions,
-  type ElsaModel,
 } from '@mtg/core/scoring';
 import { EasePool } from '../lib/ease-pool';
 import { DATA_DIR } from '../lib/config';
@@ -119,7 +114,7 @@ import { armName, loadPlanCache, runPlanGrid } from './eval-plans';
 import { runPlanGallery } from './eval-plans-gallery';
 import { deckTheta, INTRINSIC_PRIOR_WEIGHT, runPlanCheck } from './eval-plans-intrinsic';
 import { loadCollections } from './eval-collections';
-import { commanderRateOf, minorityDecks, runRebuild, typicality, type HandoffName } from './eval-rebuild';
+import { commanderRateOf, minorityDecks, runRebuild, typicality } from './eval-rebuild';
 import { runJourney } from './eval-journey';
 
 /**
@@ -328,10 +323,8 @@ const FEATURES = [
   { name: 'ease', family: 'ease' },
   { name: 'ease top 50', family: 'ease50' },
   { name: 'ease top 25', family: 'ease25' },
-  // A commander under EASE_MIN_DECKS: its colour identity's EASE model, or ELSA; 0 for every other commander.
+  // A commander under EASE_MIN_DECKS: its colour identity's EASE model; 0 for every other commander.
   { name: 'ease colour fallback', family: 'easeColour' },
-  { name: 'elsa', family: 'elsa' },
-  { name: 'elsa fallback', family: 'elsaFallback' },
   // Deck state.
   { name: 'role gap', family: 'state' },
   { name: 'curve gap', family: 'state' },
@@ -412,24 +405,9 @@ const MODELS: { name: string; families: readonly Family[] }[] = [
     name: 'learned: + bracket + EASE top 25, colour fallback',
     families: ['corpus', 'state', 'card', 'vote', 'similar', 'content', 'bracket', 'ease25', 'easeColour'],
   },
-  { name: 'learned: + bracket + ELSA', families: ['corpus', 'state', 'card', 'vote', 'similar', 'content', 'bracket', 'elsa'] },
-  {
-    name: 'learned: + bracket + EASE + ELSA',
-    families: ['corpus', 'state', 'card', 'vote', 'similar', 'content', 'bracket', 'ease', 'elsa'],
-  },
-  {
-    name: 'learned: + bracket + EASE, ELSA fallback',
-    families: ['corpus', 'state', 'card', 'vote', 'similar', 'content', 'bracket', 'ease', 'elsaFallback'],
-  },
-  {
-    name: 'learned: + bracket + EASE top 50, ELSA fallback',
-    families: ['corpus', 'state', 'card', 'vote', 'similar', 'content', 'bracket', 'ease50', 'elsaFallback'],
-  },
 ];
-/** Families only an ELSA model fills: a run without one leaves their models out. */
-const ELSA_FAMILIES: readonly Family[] = ['elsa', 'elsaFallback'];
-/** Families that carry an EASE or ELSA input. */
-const EASE_FAMILIES: readonly Family[] = ['ease', 'ease50', 'ease25', 'easeColour', 'elsa', 'elsaFallback'];
+/** Families that carry an EASE input. */
+const EASE_FAMILIES: readonly Family[] = ['ease', 'ease50', 'ease25', 'easeColour'];
 /** The EASE section's arms, each graded against the references below. */
 const EASE_SECTION_ARMS = MODELS.filter((m) => m.families.some((f) => EASE_FAMILIES.includes(f))).map((m) => m.name);
 /** The play-rates model re-ranking today's own list only: what re-weighting alone does, with no new candidates. */
@@ -525,8 +503,6 @@ interface World {
   easeOptions: EaseOptions;
   /** EASE models, fitted on the pool's workers as the run reaches each commander. */
   ease: EaseFitting | null;
-  /** The global ELSA model (`--elsa`), or null. */
-  elsa: ElsaModel | null;
   /**
    * A card's colour baseline where enough decks could have run it to say (`minDecks`), else 0: a card one deck ran
    * reads 100% on the raw rate.
@@ -632,7 +608,6 @@ function buildWorld(
     nearDuplicate,
     easeOptions,
     ease: null,
-    elsa: null,
     safeBaseline: (cardId) => {
       const b = training.baseline.get(cardId);
       return b && b.eligibleDecks >= settings.corpus.minDecks ? b.rate : 0;
@@ -1023,11 +998,6 @@ function deckCase(world: World, ctx: KeyContext, deck: EvalDeck, askDeclared: bo
   const stale = ctx.ease.stale;
   const staleOf = stale ? easeInput(stale.own ? easeScores(stale.own, visible, copies) : null) : null;
   const staleColourOf = stale ? easeInput(stale.colour ? easeScores(stale.colour, visible, copies) : null) : null;
-  // ELSA: one global model, the commanders' own cards in the deck's row as they were in training.
-  const elsa = world.elsa;
-  const elsaVector = elsa ? elsaDeckVector(elsa, [...deck.commanderIds, ...visible]) : null;
-  const elsaNeutralScore = elsa && elsaVector ? elsaNeutral(elsa, elsaVector) : 0;
-  const elsaOf = (id: number) => (elsa && elsaVector ? (elsaScore(elsa, elsaVector, id) ?? elsaNeutralScore) : 0);
   for (const id of voted.slice(0, VOTE_CANDIDATES)) push(id);
   for (const id of ctx.similarCandidates) push(id);
 
@@ -1103,9 +1073,6 @@ function deckCase(world: World, ctx: KeyContext, deck: EvalDeck, askDeclared: bo
     f(IX['ease top 50'], ease50Of(id));
     f(IX['ease top 25'], ease25Of(id));
     f(IX['ease colour fallback'], easeColourOf(id));
-    const elsaInput = elsaOf(id);
-    f(IX.elsa, elsaInput);
-    f(IX['elsa fallback'], ctx.ease.own ? 0 : elsaInput);
     f(IX['role gap'], roleGap(data.roles.get(id) ?? [], shortfalls).gap);
     f(IX['curve gap'], ctx.curve ? curveShortfall(ctx.curve, buckets, card.summary.manaValue) : 0);
     f(IX['mana value'], card.summary.manaValue);
@@ -1877,13 +1844,13 @@ function restrictGrader(grader: Grader, keys: ReadonlySet<string>): Grader {
 }
 
 /**
- * The EASE section: each EASE and ELSA arm paired against "learned: + bracket" and against the live row, over every
+ * The EASE section: each EASE arm paired against "learned: + bracket" and against the live row, over every
  * commander; then the fallbacks against EASE without one, over the commanders too thin for a model of their own.
  */
 function easeReport(grader: Grader, e: EvalConfig, liveArm: string | null, bucketNames: readonly string[]): string[] {
   const present = EASE_SECTION_ARMS.filter((arm) => grader.arms.has(arm));
   if (present.length === 0) return [];
-  const lines = ['', '## EASE and ELSA against the references', ''];
+  const lines = ['', '## EASE against the references', ''];
   const table = (reference: string, arms: readonly string[], g: Grader) => {
     const byArm = new Map(summarizeArms(g, e, reference).map((s) => [s.arm, s]));
     lines.push(
@@ -1907,7 +1874,7 @@ function easeReport(grader: Grader, e: EvalConfig, liveArm: string | null, bucke
   lines.push(
     `### Commanders without an EASE model of their own (${grader.thin.size} commanders, under ${EASE_MIN_DECKS} training decks)`,
     '',
-    'On these, "+ EASE" carries no EASE input; the fallback arms add their colour identity\'s EASE model or ELSA.',
+    'On these, "+ EASE" carries no EASE input; the fallback arms add their colour identity\'s EASE model.',
     '',
   );
   table(
@@ -1963,64 +1930,6 @@ function easeRowReport(grader: Grader, e: EvalConfig, liveArm: string | null, st
     }
   }
   return [...lines, ''];
-}
-
-/** Reads an ELSA model written by `elsa_fit.py`: `<name>.json` (rank, cards) and the rows in `<name>.f32`. */
-function loadElsa(file: string): ElsaModel {
-  const meta = JSON.parse(readFileSync(file, 'utf8')) as { rank: number; items: number[] };
-  const bytes = readFileSync(file.replace(/\.json$/, '.f32'));
-  const rows = new Float32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / Float32Array.BYTES_PER_ELEMENT);
-  return elsaModel(meta.items, rows, meta.rank);
-}
-
-/**
- * The decks ELSA fits on: the base, less every base deck within `jaccard` of a fit or held-out deck of the same commander
- * (the near copies EASE downdates out per graded deck; a global model can't, so they never enter). Each deck is written
- * as its commanders and cards, as Int32: a count, then the ids. Third-party decklists: under MTG_DATA_DIR only.
- */
-function writeElsaDecks(
-  file: string,
-  base: readonly EvalDeck[],
-  targets: readonly EvalDeck[],
-  jaccard: number,
-  split: Record<string, unknown>,
-): void {
-  const inside = path
-    .resolve(file)
-    .toLowerCase()
-    .startsWith(path.resolve(DATA_DIR).toLowerCase() + path.sep);
-  if (!inside) throw new Error(`--elsa-export must write under MTG_DATA_DIR (${DATA_DIR}): it holds third-party decklists.`);
-  const byKey = groupBy(base, (d) => d.key);
-  const dropped = new Set<string>();
-  for (const [key, group] of groupBy(targets, (d) => d.key)) {
-    const decks = byKey.get(key);
-    if (!decks) continue;
-    const index = neighbourIndex(decks.map((d) => d.cardIds));
-    for (const target of group) {
-      const set = new Set(target.cardIds);
-      const shared = new Map<number, number>();
-      for (const card of set) for (const deck of index.postings.get(card) ?? []) shared.set(deck, (shared.get(deck) ?? 0) + 1);
-      for (const [deck, both] of shared) {
-        const d = index.decks[deck] ?? [];
-        if (both / (set.size + d.length - both) >= jaccard) dropped.add(decks[deck]!.id);
-      }
-    }
-  }
-  const kept = base.filter((d) => !dropped.has(d.id));
-  const ids: number[] = [];
-  for (const d of kept) {
-    const cards = [...new Set([...d.commanderIds, ...d.cardIds])];
-    ids.push(cards.length, ...cards);
-  }
-  mkdirSync(path.dirname(file), { recursive: true });
-  writeFileSync(file, Buffer.from(Int32Array.from(ids).buffer));
-  writeFileSync(
-    file.replace(/\.i32$/, '') + '.json',
-    JSON.stringify({ ...split, decks: kept.length, nearCopiesDropped: dropped.size, jaccard }, null, 2),
-  );
-  console.log(
-    `eval:ranker --elsa-export: ${kept.length} base decks (${dropped.size} near copies of fit or held-out decks left out) in ${file}.`,
-  );
 }
 
 /**
@@ -2096,25 +2005,13 @@ export async function evalRanker({
   without,
   rowFile,
   easeRowFile,
-  refitRowFile,
-  handoffs,
-  handoffPick,
   easeRidge = EASE_RIDGE_SHARE,
   easeCards = EASE_MAX_ITEMS,
   easeStaleFrom,
   easeNeutral,
   easeLinks,
   easeRowPrunedFile,
-  elsa: elsaFile,
-  elsaExport,
 }: {
-  /** A fitted ELSA model (`<name>.json` beside its `<name>.f32`, from `elsa_fit.py`): fills the ELSA columns. */
-  elsa?: string;
-  /**
-   * Writes the base decks ELSA may fit on (every one but the near copies of a fit or held-out deck, either half) to this
-   * file under MTG_DATA_DIR, instead of running the experiment.
-   */
-  elsaExport?: string;
   /**
    * Features (names from the v2 list, comma-separated) held at 0 in an extra exported row: their columns are left out of
    * the solve, so the other weights re-fit. Graded beside "app v2" and written as its own JSON and SQL, with a rollback.
@@ -2140,14 +2037,8 @@ export async function evalRanker({
   easeRowPrunedFile?: string;
   /** A v2 row file the rebuild test grades as its v2 arm, in place of the snapshot's learned row. */
   rowFile?: string;
-  /** A v4 row file (v2 + EASE, from a run's `learned-ranker-v4-ease-*.json`): the rebuild test's EASE arm (T125 Task 6). */
+  /** A v4 row file (v2 + EASE, from a run's `learned-ranker-v4-ease-*.json`): the journey test's v4 arm (`--journey`). */
   easeRowFile?: string;
-  /** The v2 row fitted beside that v4 row (the same run's `learned-ranker-*.json`): the rebuild test's refit arm. */
-  refitRowFile?: string;
-  /** Handoff points for the rebuild test (T125 Task 6b): the mode's live scorer up to each, the v4 row after it. */
-  handoffs?: readonly HandoffName[];
-  /** The point the development half chose per mode, for the final half's verdict. */
-  handoffPick?: Partial<Record<'collection' | 'allCards', HandoffName>>;
   /** Graded decks for the rebuild test (`REBUILD_DECKS` by default): fewer for a quick look. */
   rebuildDecks?: number;
   /** A file from `cli eval:collections`: the rebuild test's collection pass on real collections (T122, T127). */
@@ -2218,20 +2109,7 @@ export async function evalRanker({
   };
   const e = settings.eval;
 
-  if (elsaExport) {
-    const halves = [false, true].map((half) =>
-      splitDecks(data, config, heldAfter, half, fitDecks, Number.POSITIVE_INFINITY, e.seed, false),
-    );
-    writeElsaDecks(elsaExport, halves[0]!.base, [...halves[0]!.fit, ...halves.flatMap((h) => h.heldOut)], nearDuplicate, {
-      snapshot: path.basename(snapshotIn),
-      takenAt: snapshot.takenAt,
-      heldAfter,
-      seed: e.seed,
-    });
-    return;
-  }
-  const elsa = elsaFile ? loadElsa(elsaFile) : null;
-  const runModels = MODELS.filter((m) => elsa || !m.families.some((f) => ELSA_FAMILIES.includes(f)));
+  const runModels = MODELS;
   const { fit, base, graded, heldOutCount, deckCount, baseBySource } = splitDecks(
     data,
     config,
@@ -2353,15 +2231,7 @@ export async function evalRanker({
     const learned = withLearned(snapshot.scoring, candidateRow ?? snapshot.learnedRanker);
     if (!learned?.learned) throw new Error('eval:ranker --rebuild: the snapshot has no learned_ranker row for the v2 arm.');
     const learnedScoring = parseScoringConfig(learned);
-    // The extra rows' scorings: the snapshot's settings with that row folded in, as for v2.
-    const rowScoring = (file: string | undefined) => {
-      if (!file) return null;
-      const folded = withLearned(snapshot.scoring, JSON.parse(readFileSync(file, 'utf8')));
-      return folded ? parseScoringConfig(folded) : null;
-    };
-    const easeScoring = rowScoring(easeRowFile);
-    const refitScoring = rowScoring(refitRowFile);
-    const file = await runRebuild({
+    const file = runRebuild({
       data,
       brackets,
       base,
@@ -2372,11 +2242,6 @@ export async function evalRanker({
       tagIds: content.tagIds,
       ...(rebuildDecks ? { decks: rebuildDecks } : {}),
       ...(collections ? { collections: loadCollections(collections) } : {}),
-      easeScoring,
-      refitScoring,
-      ...(handoffs ? { handoffs } : {}),
-      ...(handoffPick ? { handoffPick } : {}),
-      nearDuplicate,
       final,
       describe:
         `Run ${new Date().toISOString()} on the ${snapshot.remote ? 'hosted' : 'local'} snapshot of ${snapshot.takenAt}: decks updated after ${heldAfter} held out; ` +
@@ -2422,7 +2287,6 @@ export async function evalRanker({
       easeNeutral ?? null,
       easeLinks ?? null,
     ],
-    elsa: elsa ? { file: path.basename(elsaFile ?? ''), rank: elsa.rank, cards: elsa.index.size } : null,
     appFeatures: planWorld ? LEARNED_ADD_FEATURES_V3 : LEARNED_ADD_FEATURES_V4,
     without: pinned,
     plans: planWorld ? { name: planWorld.name, priorWeight: planWorld.priorWeight } : null,
@@ -2454,7 +2318,6 @@ export async function evalRanker({
     items: 0,
     colourModels: 0,
   };
-  world.elsa = elsa;
   // The live row (the snapshot's app_config.learned_ranker) on today's list: what the app ranks with now.
   const liveRanker = parseLearnedRanker(snapshot.learnedRanker);
   const live = liveRanker?.version === 2 && liveRanker.features.length === APP_DIMS ? liveRanker : null;
@@ -2841,10 +2704,7 @@ export async function evalRanker({
     `EASE: ridge ${easeRidge} of a commander's training decks, min support ${EASE_MIN_SUPPORT}, at most ${easeCards} cards, commanders with ${EASE_MIN_DECKS}+ training decks ` +
       `(the rest: their colour identity's model); pruned arms keep each card's top ${EASE_PRUNED_LINKS.top50} and ${EASE_PRUNED_LINKS.top25} links. ` +
       `${world.ease.models} models (${world.ease.colourModels} colour), mean ${world.ease.models ? Math.round(world.ease.items / world.ease.models) : 0} cards, ` +
-      `${Math.round(pool.busyMs / MS_PER_SECOND)} s inverting over ${pool.size} workers. ` +
-      (elsa
-        ? `ELSA: ${path.basename(elsaFile ?? '')}, rank ${elsa.rank}, ${elsa.index.size} cards.`
-        : 'ELSA: none loaded (its arms left out).'),
+      `${Math.round(pool.busyMs / MS_PER_SECOND)} s inverting over ${pool.size} workers.`,
     '',
   );
   const exportStamp = new Date().toISOString().replace(/[:.]/g, '-');
@@ -2856,11 +2716,11 @@ export async function evalRanker({
     lines.push(`"${pinnedArm}" row: ${variant.json}; SQL: ${variant.sql}; rollback to the snapshot's live row: ${rollback}.`, '');
   }
   if (easeRanker) {
-    // The v4 row for the rebuild test (`--rebuild --ease-row`): JSON only, never SQL (nothing serves EASE).
+    // The v4 row for the journey test (`--journey --ease-row`): JSON only, never SQL (nothing serves EASE yet).
     const file = path.join(DATA_DIR, 'eval-cache', `learned-ranker-v4-ease${easeLinks ? `-top${easeLinks}` : ''}-${exportStamp}.json`);
     mkdirSync(path.dirname(file), { recursive: true });
     writeFileSync(file, JSON.stringify(easeRanker, null, 2));
-    lines.push(`v4 row, v2 + EASE (evaluation only, for \`--rebuild --ease-row\`): ${file}.`, '');
+    lines.push(`v4 row, v2 + EASE (evaluation only, for \`--journey --ease-row\`): ${file}.`, '');
   }
   if (planRun) {
     // The v3 rows for Task 5's builds: JSON only, never SQL (nothing serves plans).

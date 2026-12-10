@@ -78,17 +78,7 @@ import {
   weightedSampler,
   type AffinityInput,
   couldHaveRun,
-  colourIdentityDecks,
-  EASE_MAX_ITEMS,
-  EASE_MIN_DECKS,
-  EASE_MIN_SUPPORT,
-  EASE_RIDGE_SHARE,
-  easeDeckScores,
-  neutralEaseScore,
-  type BuildHandoff,
   type EaseContext,
-  type EaseModel,
-  type EaseOptions,
   type BaselineCounts,
   type BasicColour,
   type BracketBandCounts,
@@ -115,7 +105,6 @@ import {
   type WeightedSampler,
 } from '@mtg/core/scoring';
 import { DATA_DIR } from '../lib/config';
-import { EasePool } from '../lib/ease-pool';
 import {
   loadCatalog,
   loadCorpusConfig,
@@ -212,24 +201,6 @@ const NEIGHBOUR_COUNTS = [25, 50, 100, 200] as const;
 const NEAR_DUPLICATE_JACCARD = 0.9;
 /** The neighbours section's row for today's ranking, graded on the same decks. */
 const TODAY_ARM = 'today';
-/**
- * The cut arms `--ease-cuts` adds (T125), each graded on the same planted cards: EASE's leave-one-out score alone (a card
- * outside the model at the deck's mean score), the same with cards outside the model first (fewer than EASE_MIN_SUPPORT of
- * the commander's training decks ran them, or below its card cap), and EASE fused with today's cut list by reciprocal rank.
- * Two controls without EASE's scores show how much of a gain is only "rarely played with this commander": the commander's
- * play rate, lowest first, and cards outside the model first, then play rate. Ties go to today's order.
- */
-export const CUT_ARMS = {
-  ease: 'EASE',
-  outsideFirst: 'EASE, cards outside the model first',
-  fused: "today's cuts + EASE (rank fusion)",
-  rate: 'control: play rate, lowest first',
-  outsideThenRate: 'control: cards outside the model first, then play rate',
-} as const;
-/** The frozen EASE settings eval:ranker chose for adds (T125, 2026-12-08). */
-const EASE_CUT_OPTIONS: EaseOptions = { lambdaShare: EASE_RIDGE_SHARE, minSupport: EASE_MIN_SUPPORT, maxItems: EASE_MAX_ITEMS };
-/** Commanders whose EASE models are fitted ahead of the one being graded, per pool worker: keeps every worker busy. */
-const EASE_LOOKAHEAD_PER_WORKER = 2;
 
 export interface EvalDeck {
   id: string;
@@ -980,57 +951,6 @@ export function nearCopies(index: NeighbourIndex, cards: readonly number[], jacc
   return out;
 }
 
-/**
- * A commander's EASE model for the cut arms: its own, fitted on its training decks, or under EASE_MIN_DECKS its colour
- * identity's; null when neither has two cards. `copies` indexes the commander's own training decks, where a graded deck's
- * near copies are looked for.
- */
-interface CutEase {
-  model: EaseModel | null;
-  own: boolean;
-  copies: NeighbourIndex;
-}
-
-/**
- * The cut arms' orders for a deck with planted cards: each card's EASE score from the rest of the deck (`easeDeckScores`,
- * near copies of the deck downdated out first), lowest first.
- */
-export function easeCutOrders(
-  cutDeck: readonly number[],
-  today: readonly number[],
-  ease: CutEase,
-  sourceCards: readonly number[],
-  /** The commander's play rate of a card (its shrunk inclusion, or the baseline where the commander has none). */
-  playRate: (cardId: number) => number,
-): Map<string, number[]> {
-  const ids = [...new Set(cutDeck)];
-  const todayRank = new Map(today.map((id, i) => [id, i]));
-  const byToday = (a: number, b: number) => (todayRank.get(a) ?? today.length) - (todayRank.get(b) ?? today.length) || a - b;
-  const byRate = (a: number, b: number) => playRate(a) - playRate(b) || byToday(a, b);
-  const rateOrder = [...ids].sort(byRate);
-  if (!ease.model) {
-    return new Map([
-      [CUT_ARMS.ease, [...today]],
-      [CUT_ARMS.outsideFirst, [...today]],
-      [CUT_ARMS.fused, [...today]],
-      [CUT_ARMS.rate, rateOrder],
-      [CUT_ARMS.outsideThenRate, rateOrder],
-    ]);
-  }
-  const scores = easeDeckScores(ease.model, ids, nearCopies(ease.copies, sourceCards, NEAR_DUPLICATE_JACCARD));
-  const neutral = neutralEaseScore(scores);
-  const score = (id: number) => scores.get(id) ?? neutral;
-  const easeOrder = [...ids].sort((a, b) => score(a) - score(b) || byToday(a, b));
-  const outside = (id: number) => (scores.has(id) ? 1 : 0);
-  return new Map([
-    [CUT_ARMS.ease, easeOrder],
-    [CUT_ARMS.outsideFirst, [...ids].sort((a, b) => outside(a) - outside(b) || score(a) - score(b) || byToday(a, b))],
-    [CUT_ARMS.fused, fuseRanks([today, easeOrder])],
-    [CUT_ARMS.rate, rateOrder],
-    [CUT_ARMS.outsideThenRate, [...ids].sort((a, b) => outside(a) - outside(b) || byRate(a, b))],
-  ]);
-}
-
 /** One ranking's grade on a deck, in the neighbours section. */
 interface ArmGrade {
   recall: number;
@@ -1048,8 +968,6 @@ interface DeckResult {
   addHits: number;
   stapleHits: number;
   cutPrecision: number;
-  /** `--ease-cuts`: precision of today's cuts and of each EASE arm (CUT_ARMS); null without it. */
-  cutArms: Map<string, number> | null;
   collectionRecall: number;
   /** The neighbours section's rankings by name; null when the run leaves it out. */
   arms: Map<string, ArmGrade> | null;
@@ -1100,8 +1018,6 @@ function gradeDeck(
   clock: Clock = NO_CLOCK,
   /** The commander's training decks, for the neighbours section; null leaves it out. */
   neighbours: NeighbourIndex | null = null,
-  /** The commander's EASE model, for the EASE cut arms; null leaves them out. */
-  cutEase: CutEase | null = null,
 ): DeckResult | null {
   const e = settings.eval;
   const nonland = deck.cardIds.filter((id) => data.nonland.has(id));
@@ -1133,7 +1049,6 @@ function gradeDeck(
     plantableFor(training, model.mask, data).draw(inDeck, count, seededRandom(seedFor(e.seed, salt, deck.id)));
 
   // Cuts: plant some of them.
-  let cutArms: Map<string, number> | null = null;
   const cutPrecision = !wantCuts
     ? 0
     : clock.time('cuts', () => {
@@ -1151,25 +1066,13 @@ function gradeDeck(
           scoring: settings.scoring,
           availability: null,
           affinity: settings.scoring.affinity.lowAffinityCuts ? model.affinityFor(cutDeck, 0, () => false) : null,
-          // The EASE arms fuse with today's whole list; precision reads its top k either way.
-          limit: cutEase ? cutDeck.length : e.cutPrecisionAt,
+          limit: e.cutPrecisionAt,
         });
-        const today = cuts.suggestions.map((s) => s.card.id as number);
-        const plantedSet = new Set(planted);
-        const precision = precisionAt(today, plantedSet, e.cutPrecisionAt);
-        if (cutEase) {
-          const orders = clock.time('ease cuts', () =>
-            easeCutOrders(cutDeck, today, cutEase, deck.cardIds, (id) => {
-              const r = model.rates(id);
-              return r.commanderRate?.inclusion ?? r.baseline;
-            }),
-          );
-          cutArms = new Map([
-            [TODAY_ARM, precision],
-            ...[...orders].map(([arm, order]) => [arm, precisionAt(order, plantedSet, e.cutPrecisionAt)] as const),
-          ]);
-        }
-        return precision;
+        return precisionAt(
+          cuts.suggestions.map((s) => s.card.id as number),
+          new Set(planted),
+          e.cutPrecisionAt,
+        );
       });
 
   // Collection mode: the player owns the hidden cards and a popular sample of others.
@@ -1187,7 +1090,6 @@ function gradeDeck(
     addHits: hits.length,
     stapleHits,
     cutPrecision,
-    cutArms,
     collectionRecall,
     arms,
     deepRecall,
@@ -1225,10 +1127,6 @@ export interface BuildOptions {
   plan?: PlanContext | null;
   /** How far role quotas fill (`BuildInput.roleFill`). */
   roleFill?: 'target' | 'lowEdge';
-  /** The deck's EASE scores, for a v4 learned ranker (`BuildInput.ease`); one context per build, since it follows the picks. */
-  ease?: EaseContext | null;
-  /** A second scorer for the rest of the build (`BuildInput.handoff`, T125 Task 6b). */
-  handoff?: BuildHandoff | null;
 }
 
 /**
@@ -1293,8 +1191,6 @@ export function buildFor(
     staples: data.staples,
     month,
     plan: options.plan ?? null,
-    ease: options.ease ?? null,
-    handoff: options.handoff ?? null,
     ...(options.roleFill ? { roleFill: options.roleFill } : {}),
   });
   const nonbasic = built.groups.flatMap((g) => g.cards.map((c) => c.card.id as number));
@@ -1496,10 +1392,6 @@ interface CommanderResult {
   /** Mean non-staple recall over the decks that hid a card that isn't a staple; null when none did. */
   deepRecall: number | null;
   cutPrecision: number;
-  /** `--ease-cuts`: mean precision per cut arm, today's included (empty without it). */
-  cutArms: Map<string, number>;
-  /** `--ease-cuts`: whether its EASE model is its own (false: its colour identity's); null without it. */
-  easeOwn: boolean | null;
   collectionRecall: number;
   decks: number;
   /** The neighbours section: mean recall per ranking (empty when the run leaves it out). */
@@ -1537,46 +1429,14 @@ interface RunResult {
   ms: Record<string, number>;
 }
 
-/** The run's EASE fitting for the cut arms (`--ease-cuts`): the worker pool, and each colour identity's model, once. */
-interface CutEaseFitting {
-  pool: EasePool;
-  colour: Map<number, Promise<EaseModel | null>>;
-  /** Every training deck: a colour model fits on those of its identity. Never a held-out deck. */
-  decks: readonly EvalDeck[];
-}
-
-/** A commander's model for the cut arms: its own over its training decks, or under EASE_MIN_DECKS its colour identity's. */
-async function cutEaseModel(fitting: CutEaseFitting, own: readonly EvalDeck[], identity: number): Promise<Omit<CutEase, 'copies'>> {
-  if (own.length >= EASE_MIN_DECKS) {
-    return {
-      model: await fitting.pool.fit(
-        own.map((d) => d.cardIds),
-        EASE_CUT_OPTIONS,
-      ),
-      own: true,
-    };
-  }
-  let colour = fitting.colour.get(identity);
-  if (!colour) {
-    colour = fitting.pool.fit(
-      colourIdentityDecks(fitting.decks, identity).map((d) => d.cardIds),
-      EASE_CUT_OPTIONS,
-    );
-    fitting.colour.set(identity, colour);
-  }
-  return { model: await colour, own: false };
-}
-
-async function run(
+function run(
   settings: Settings,
   data: Data,
   training: Training,
   trainingDecks: Map<string, EvalDeck[]>,
   heldOut: EvalDeck[],
   brackets: BracketData,
-  /** The EASE cut arms' fitting; null leaves them out. */
-  easeCuts: CutEaseFitting | null = null,
-): Promise<RunResult> {
+): RunResult {
   const e = settings.eval;
   const clock = startClock();
   const heldByKey = groupBy(heldOut, (d) => d.key);
@@ -1596,29 +1456,7 @@ async function run(
   let decksGraded = 0;
   let addHits = 0;
   let stapleHits = 0;
-  // EASE models for the cut arms are fitted on the pool's workers a few commanders ahead of the one being graded.
-  const keys = [...heldByKey.keys()];
-  const wantEase = easeCuts !== null && settings.sections.has('cuts');
-  const lookahead = Math.max(1, (easeCuts?.pool.size ?? 0) * EASE_LOOKAHEAD_PER_WORKER);
-  const fitting = new Map<string, Promise<Omit<CutEase, 'copies'>>>();
-  const easeOwn = new Map<string, boolean>();
-  for (let at = 0; at < keys.length; at++) {
-    const key = keys[at]!;
-    const held = heldByKey.get(key)!;
-    if (wantEase && easeCuts) {
-      for (let ahead = at; ahead < Math.min(keys.length, at + lookahead); ahead++) {
-        const k = keys[ahead]!;
-        const g = heldByKey.get(k)!;
-        if (!fitting.has(k) && g.some(isPlayerDeck))
-          fitting.set(k, cutEaseModel(easeCuts, trainingDecks.get(k) ?? [], g[0]?.identity ?? 0));
-      }
-    }
-    const fitted = await fitting.get(key);
-    fitting.delete(key);
-    const cutEase: CutEase | null = fitted
-      ? { ...fitted, copies: clock.time('ease cuts', () => neighbourIndex((trainingDecks.get(key) ?? []).map((d) => d.cardIds))) }
-      : null;
-    if (fitted) easeOwn.set(key, fitted.own);
+  for (const [key, held] of heldByKey) {
     const model = clock.time('models', () => setModel(held[0]?.commanderIds ?? [], training, settings, data));
     // The commander's own pairs are counted on first use: here, so their time shows apart from the rankings'.
     if (training.pairs && training.aggregates.has(key)) clock.time('own pairs', () => training.pairs?.ownFor(key));
@@ -1633,7 +1471,7 @@ async function run(
     }
     const decks = held.filter(isPlayerDeck);
     for (const deck of decks) {
-      const result = gradeDeck(deck, model, training, settings, data, brackets, false, clock, neighbours, cutEase);
+      const result = gradeDeck(deck, model, training, settings, data, brackets, false, clock, neighbours);
       if (!result) continue;
       perDeck.set(deck.id, { addRecall: result.addRecall, deepRecall: result.deepRecall, bracket: result.bracket });
       decksGraded++;
@@ -1678,9 +1516,7 @@ async function run(
   const armHits = new Map<string, { hits: number; stapleHits: number }>();
   for (const [key, results] of byCommander) {
     const armRecalls = new Map<string, number[]>();
-    const cutArmPrecision = new Map<string, number[]>();
     for (const r of results) {
-      for (const [arm, p] of r.cutArms ?? []) cutArmPrecision.set(arm, [...(cutArmPrecision.get(arm) ?? []), p]);
       for (const [arm, g] of r.arms ?? []) {
         armRecalls.set(arm, [...(armRecalls.get(arm) ?? []), g.recall]);
         const total = armHits.get(arm) ?? { hits: 0, stapleHits: 0 };
@@ -1695,8 +1531,6 @@ async function run(
         return deep.length === 0 ? null : mean(deep);
       })(),
       cutPrecision: mean(results.map((r) => r.cutPrecision)),
-      cutArms: new Map([...cutArmPrecision].map(([arm, ps]) => [arm, mean(ps)])),
-      easeOwn: easeOwn.get(key) ?? null,
       collectionRecall: mean(results.map((r) => r.collectionRecall)),
       decks: results.length,
       arms: new Map([...armRecalls].map(([arm, recalls]) => [arm, mean(recalls)])),
@@ -1857,11 +1691,6 @@ interface Summary {
    * (a paired interval), the Sol Ring rate, and mean recall per size bucket.
    */
   neighbours: { arm: string; addRecall: Interval; vsToday: Interval; stapleRate: number; buckets: Record<string, number> }[];
-  /**
-   * `--ease-cuts`, one row per cut arm (today's first): mean precision, its difference from today's per commander (a
-   * paired interval), and the same difference over the commanders on their colour identity's model.
-   */
-  cutArms: { arm: string; precision: Interval; vsToday: Interval; colour: { commanders: number; vsToday: Interval } }[];
   /** The sections the run graded besides adds: the numbers of the others are empty, not zero. */
   sections: EvalSection[];
   /** Milliseconds per part of the run. */
@@ -1919,32 +1748,9 @@ function summarize(label: string, result: RunResult, order: readonly string[], e
       cameBack: mean(result.repairs.map((r) => r.cameBack)),
     },
     neighbours: summarizeNeighbours(result, rows, e),
-    cutArms: summarizeCutArms(rows, e),
     sections: OPTIONAL_SECTIONS.filter((section) => sections.has(section)),
     ms: result.ms,
   };
-}
-
-function summarizeCutArms(rows: readonly CommanderResult[], e: EvalConfig): Summary['cutArms'] {
-  const graded = rows.filter((r) => r.cutArms.has(TODAY_ARM));
-  const colour = graded.filter((r) => r.easeOwn === false);
-  const arms = [...(graded[0]?.cutArms.keys() ?? [])];
-  const vsToday = (rs: readonly CommanderResult[], arm: string) =>
-    bootstrapMean(
-      rs.map((r) => (r.cutArms.get(arm) ?? 0) - (r.cutArms.get(TODAY_ARM) ?? 0)),
-      e.bootstrapResamples,
-      e.seed,
-    );
-  return arms.map((arm) => ({
-    arm,
-    precision: bootstrapMean(
-      graded.map((r) => r.cutArms.get(arm) ?? 0),
-      e.bootstrapResamples,
-      e.seed,
-    ),
-    vsToday: vsToday(graded, arm),
-    colour: { commanders: colour.length, vsToday: vsToday(colour, arm) },
-  }));
 }
 
 function summarizeNeighbours(result: RunResult, rows: readonly CommanderResult[], e: EvalConfig): Summary['neighbours'] {
@@ -2034,28 +1840,6 @@ function markdown(summaries: readonly Summary[], extras: string[]): string {
       for (const n of s.neighbours) {
         lines.push(
           `| ${n.arm} | ${interval(n.addRecall)} | ${n.arm === TODAY_ARM ? '' : signedPoints(n.vsToday)} | ${pct(n.stapleRate)} | ${bucketNames.map((b) => pct(n.buckets[b] ?? 0)).join(' | ')} |`,
-        );
-      }
-    }
-    if (ran('cuts') && s.cutArms.length > 0) {
-      const colourCommanders = s.cutArms[0]?.colour.commanders ?? 0;
-      lines.push(
-        '',
-        `EASE cuts (report only, T125): each deck card scored by EASE from the rest of the deck (leave-one-out), lowest first; ` +
-          `training decks within Jaccard ${NEAR_DUPLICATE_JACCARD} of the graded deck downdated out. Ridge ${EASE_RIDGE_SHARE} of the ` +
-          `training decks, min support ${EASE_MIN_SUPPORT}, at most ${EASE_MAX_ITEMS} cards; under ${EASE_MIN_DECKS} training decks ` +
-          `(${colourCommanders} commanders) the colour identity's model. Cards outside the model sit at the deck's mean score, ` +
-          `or first in the "outside first" row. Fusion: reciprocal rank (k ${RRF_K}) over today's cut list and EASE's order. ` +
-          `The controls use no EASE score, only the commander's play rate (or the baseline where it has none): what EASE adds ` +
-          `beyond "rarely played with this commander" is its row against them.`,
-        '',
-        `| Cut ranking | Precision@k | vs today, points (95% interval) | vs today, colour-model commanders |`,
-        '|---|---|---|---|',
-      );
-      for (const c of s.cutArms) {
-        const today = c.arm === TODAY_ARM;
-        lines.push(
-          `| ${c.arm} | ${interval(c.precision)} | ${today ? '' : signedPoints(c.vsToday)} | ${today || c.colour.commanders === 0 ? '' : signedPoints(c.colour.vsToday)} |`,
         );
       }
     }
@@ -2238,11 +2022,8 @@ export async function evalHoldout({
   full = false,
   only,
   snapshotIn,
-  easeCuts = false,
 }: {
   candidatePath?: string;
-  /** Grade the EASE cut arms beside today's cuts (T125), on today's settings only. */
-  easeCuts?: boolean;
   /** Grade the candidate on the no-harm bar (recall holds) instead of the default one (recall rises). */
   noHarm?: boolean;
   timeSplit?: boolean;
@@ -2303,18 +2084,7 @@ export async function evalHoldout({
     let arm: Arm | null = trainFor(baseSettings);
     console.log(`eval:holdout: ${data.decks.length} decks, ${arm.decks} training (${arm.bySource}), ${heldOut.length} held out.`);
 
-    if (easeCuts && !sections.has('cuts')) throw new Error('--ease-cuts needs the cuts section.');
-    const pool = easeCuts ? new EasePool() : null;
-    const baseline = await run(
-      baseSettings,
-      data,
-      arm.training,
-      arm.trainingDecks,
-      heldOut,
-      brackets,
-      pool ? { pool, colour: new Map(), decks: [...arm.trainingDecks.values()].flat() } : null,
-    );
-    await pool?.close();
+    const baseline = run(baseSettings, data, arm.training, arm.trainingDecks, heldOut, brackets);
     const order = [...baseline.commanders.keys()].sort();
     const summaries = [summarize("Today's settings", baseline, order, e, sections)];
     const extras: string[] = [
@@ -2361,7 +2131,7 @@ export async function evalHoldout({
       }
       trainingLines.push(`candidate ${arm.decks.toLocaleString('en-US')} (${arm.bySource})`);
       rankers.push(`candidate ${rankerOf(candidateSettings.scoring)}`);
-      const graded = await run(candidateSettings, data, arm.training, arm.trainingDecks, heldOut, brackets);
+      const graded = run(candidateSettings, data, arm.training, arm.trainingDecks, heldOut, brackets);
       // A commander keeps the baseline's size bucket: an arm that counts more sources can move it up one, and the bucket
       // check must compare the same commanders.
       for (const [key, c] of graded.commanders) c.bucket = baseline.commanders.get(key)?.bucket ?? c.bucket;

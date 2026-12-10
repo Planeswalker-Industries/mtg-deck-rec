@@ -41,6 +41,9 @@ docs/ui_concepts/
 CLAUDE.local.md
 docs/outreach/
 
+# experiments that lost or are paused: kept beside the code, never in the production repo
+experiments/
+
 # os / editor
 .DS_Store
 Thumbs.db

@@ -7,9 +7,7 @@ import {
   deckAffinity,
   easeScores,
   prunedEaseScores,
-  fuseRanks,
   learnedScorer,
-  RRF_K,
   neighbourIndex,
   quantileEaseScore,
   rankSwaps,
@@ -58,8 +56,7 @@ import {
  * (the snapshot holds no substitutes); its cards keep only what was printed by the deck's month, with play rates from
  * the base decks. The pool is ranked by today's `rankSwaps` and by the arms below, each keeping the ladder's rung order
  * and the same cards; the answer is Y. EASE scores from the deck without X (Y's deck minus Y), with near copies of the
- * graded deck downdated out. The swap blend gives its pair (`deck`) input no weight, so EASE joins it by rank fusion
- * (no new weight to set); the learned rows rank the list on their own.
+ * graded deck downdated out. The learned rows rank the list on their own; EASE alone is a control.
  *
  * **Fix.** The repair check (`repairDeck`, T085): some role cards go out for basic lands and Fix plans its moves, its
  * adds ranked by the blend (as the app's Fix ranks them), the v2 row, or the v4 row (v2 + EASE).
@@ -190,14 +187,13 @@ export interface JourneyInput {
 
 const SWAP_ARMS = {
   today: "today's swap blend",
-  fused: "today's blend + EASE (rank fusion)",
   easeAlone: 'EASE alone (control)',
   v2: 'v2 row (no EASE, control)',
   v4: 'v4 row (v2 + EASE)',
   v4Pruned: 'v4 row on pruned EASE (top links)',
 } as const;
 type SwapArm = keyof typeof SWAP_ARMS;
-const SWAP_EASE_ARMS = ['fused', 'v4', 'v4Pruned'] as const satisfies readonly SwapArm[];
+const SWAP_EASE_ARMS = ['v4', 'v4Pruned'] as const satisfies readonly SwapArm[];
 /** The arms a run grades: every one, less the pruned row when there is none. */
 const swapArmsOf = (input: JourneyInput) => (Object.keys(SWAP_ARMS) as SwapArm[]).filter((a) => a !== 'v4Pruned' || input.pruned !== null);
 
@@ -459,7 +455,6 @@ function gradeSwap(
   const neutral = quantileEaseScore(scores, today, input.easeNeutral);
   const easeOf = (id: number) => scores.get(id) ?? neutral;
   const easeOrder = rerank(listed, easeOf);
-  const fusedAt = new Map(fuseRanks([today, easeOrder]).map((id, i) => [id, i]));
   const deckWithoutTarget = swapped.filter((id) => id !== c.standIn);
   const pairsOf = (id: number) =>
     affinity ? (deckAffinity(id, deckWithoutTarget, affinity.lifts, affinity.weights, blendScoring.affinity)?.value ?? null) : null;
@@ -474,17 +469,16 @@ function gradeSwap(
     )!;
     return rerank(listed, (id) => scorer(id, pairsOf(id))?.total ?? 0);
   };
-  const easeInput: EaseContext = { add: () => undefined, input: (id) => ({ own: easeOf(id), colour: 0 }) };
+  const easeInput: EaseContext = { input: (id) => ({ own: easeOf(id), colour: 0 }) };
   const prunedOrder = () => {
     const { links, scoring } = input.pruned!;
     const pruned = prunedEaseScores(model, visible, [links], removed).get(links)!;
     const prunedNeutral = quantileEaseScore(pruned, today, input.easeNeutral);
-    return learnedOrder(scoring, { add: () => undefined, input: (id) => ({ own: pruned.get(id) ?? prunedNeutral, colour: 0 }) });
+    return learnedOrder(scoring, { input: (id) => ({ own: pruned.get(id) ?? prunedNeutral, colour: 0 }) });
   };
 
   const orders: Partial<Record<SwapArm, number[]>> = {
     today,
-    fused: rerank(listed, (id) => -(fusedAt.get(id) ?? listed.length)),
     easeAlone: easeOrder,
     v2: learnedOrder(input.v2Scoring, null),
     v4: learnedOrder(input.v4Scoring, easeInput),
@@ -508,7 +502,7 @@ function gradeFix(
     (visible: readonly number[], candidates: readonly number[]): EaseContext => {
       const scores = links ? prunedEaseScores(model, visible, [links], removed).get(links)! : easeScores(model, visible, removed);
       const neutral = quantileEaseScore(scores, candidates, input.easeNeutral);
-      return { add: () => undefined, input: (id) => ({ own: scores.get(id) ?? neutral, colour: 0 }) };
+      return { input: (id) => ({ own: scores.get(id) ?? neutral, colour: 0 }) };
     };
   const blend = repairDeck(deck, set, { ...settings, scoring: input.blendScoring }, data, brackets);
   if (!blend) return null;
@@ -620,7 +614,7 @@ function report(
     '',
     `The rule (frozen before the final half): an EASE arm goes when its hit@1 gain over today's has an interval above 0 and neither hit@3 ` +
       `nor Y's mean position moves the wrong way on average; the v4 row also needs hit@1 at least the v2 row's on average (else the gain ` +
-      `is the learned row's, not EASE's). Fusion: reciprocal rank (k ${RRF_K}) over today's list and EASE's, rung by rung. The development ` +
+      `is the learned row's, not EASE's). The development ` +
       `half picks the EASE arm with the largest hit@1 gain among those that go; the final half grades that one (\`--swap-pick\`).`,
     '',
   );

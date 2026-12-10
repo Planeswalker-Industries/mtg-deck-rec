@@ -1,6 +1,6 @@
 # Open tasks
 
-Open work, most important first: the order is the priority. A ticket holds only what is left to do. No checked boxes, state snapshots or history: git has those. A closed ticket becomes one sentence in [`tasks_closed.md`](tasks_closed.md). Ids are never reused; the next new id is T136. The admin panel's Tickets screen (`/admin/tickets`) reads both files, so keep the shapes below.
+Open work, most important first: the order is the priority. A ticket holds only what is left to do. No checked boxes, state snapshots or history: git has those. A closed ticket becomes one sentence in [`tasks_closed.md`](tasks_closed.md). Ids are never reused; the next new id is T137. The admin panel's Tickets screen (`/admin/tickets`) reads both files, so keep the shapes below.
 
 - **Now**: in progress or next up.
 - **Next**: ready, after Now.
@@ -262,6 +262,7 @@ The Report link on deck pages opens the signed-in `/feedback` form. Decide wheth
 
 ## Later
 
+- **T136** Experiment code out of the repo (owner, 2026-12-10): the repo is production code, and experiments stay in the gitignored `experiments/`. Audit what earlier sprints left in `develop` that never shipped (T122's plan features and plan grid, `--plans`/`--plan-features` and the v3 rows; `eval:ranker --dump`; the ablation ladder's arms in `eval-ranker.ts`), move each to `experiments/<topic>/` with a README, and keep only what serves the app or gates a scoring change.
 - **T130** Board wipes in Build (owner, 2026-12-09): at least one board wipe is standard in a Commander deck, but Build's roles are Ramp, Card advantage, Removal and Protection, and wipes count as Removal. First measure how often builds from the rebuild test hold no wipe (the owner expects play rate fills it anyway); only if many do, add a wipe role or band (target from the commander's decks) and grade it on the rebuild test.
 - **T014** Swap votes into scoring: run the `/rate` blind eval (2 raters, 50 cases × 5 commanders, precision@5 and MRR), then read vote counts into `rankSwaps` and pass `eval:holdout`; one candidate measure for T121.
 - **T078** Steer Add with the mana shortfall (T046): favour sources of the short colours, at weight 0 until `eval:holdout` passes (owner, 2026-10-23).

@@ -3,7 +3,6 @@ import { collate, COLLATE_SOURCES, type CollateSource } from './jobs/collate';
 import { readCollections } from './jobs/eval-collections';
 import { evalHoldout } from './jobs/eval-holdout';
 import { evalRanker } from './jobs/eval-ranker';
-import { parseHandoff } from './jobs/eval-rebuild';
 import { precompute, PRECOMPUTE_PARTS, type PrecomputePart } from './jobs/precompute';
 import { serve } from './jobs/serve';
 import { syncCatalog } from './jobs/sync-catalog';
@@ -42,7 +41,6 @@ Commands:
                             scores, substitutes, roles, combos. Default: every part, each only if its inputs moved
                             (--full: rebuild every substitute list and score; --force: past the sanity gates)
   eval:holdout [--candidate file.json] [--no-harm] [--time-split [--snapshot-month YYYY-MM]] [--full | --only sections] [--from file]
-               [--ease-cuts]
                             The offline evaluation (T058): grades adds, cuts and collection mode on held-out decks;
                             with a candidate ({"scoring": ..., "corpus": ...} over today's settings), runs both and
                             applies the gate (its corpus.countTopdeckDecks trains it on the sources it counts);
@@ -55,17 +53,13 @@ Commands:
                             replaces it.
                             --no-harm judges a candidate on "recall holds" (its interval reaches zero or above)
                             instead of "recall rises"; buckets and non-staple recall are checked the same.
-                            --ease-cuts grades EASE cut arms (leave-one-out, alone and fused with today's cuts)
-                            beside today's cuts, on today's settings (T125, report only).
                             Exits 1 when the gate fails. Report in MTG_DATA_DIR/reports; reads only
   eval:ranker --snapshot file | --from file [--held-after YYYY-MM] [--fit-decks N] [--eval-decks N] [--guard J]
               [--dump dir] [--final] [--bracket-test] [--count-topdeck] [--rebuild [--rebuild-decks N] [--collections file]]
-              [--without "feature[,feature…]"] [--row file.json] [--ease-row v4.json [--refit-row v2.json]
-              [--handoffs roles,bands,N… [--handoff-pick collection=P,allCards=P]]]
+              [--without "feature[,feature…]"] [--row file.json]
               [--journey --ease-row v4.json [--ease-row-pruned v4.json --ease-links N] [--rebuild-decks N]
               [--swap-pick arm] [--fix-pick arm]]
               [--ease-ridge share] [--ease-cards N] [--ease-stale-from YYYY-MM] [--ease-neutral q] [--ease-links N]
-              [--elsa model.json] [--elsa-export decks.i32]
               [--plans [k,k…] [--plans-seeds N] [--plans-iterations N]] [--plans-gallery K[:bg|flat][:seed]]
               [--plans-check K[:bg|flat][:seed][,…]] [--plan-features K[:bg|flat][:seed]]
                             The learned-ranker experiment: --snapshot reads the database once into a file; --from
@@ -91,16 +85,10 @@ Commands:
                             (reports) and .sql (hosted-sync), and learned-ranker-rollback-<stamp>.sql restoring the
                             snapshot's live row. --row file.json (with --rebuild) grades that v2 row as the v2 arm.
                             Each run also fits a v4 row (v2 + the deck's EASE score, T125), graded as "app v2 + EASE"
-                            and written to eval-cache/learned-ranker-v4-ease-<stamp>.json (no SQL); --ease-row (with
-                            --rebuild) builds with it as "v2 + EASE + gate", --refit-row adds that run's v2 row as
-                            "v2 refit + gate", each graded against T127's live setting per mode. --handoffs adds an
-                            arm per point (T125 Task 6b): the mode's live scorer builds up to it (roles: the role quotas
-                            done; bands: card types and curve bars too; N: N nonland cards), the v4 row the rest; the
-                            report picks a point per mode. --handoff-pick (with --final) names the points the
-                            development half chose, which the final half's verdict grades.
+                            and written to eval-cache/learned-ranker-v4-ease-<stamp>.json (no SQL).
                             --journey (with --ease-row, T125 Task 7b) grades EASE in the two steps a complete deck
                             runs: Swap (a deck card's stand-in, its pool read from the local database's
-                            serving_swap_candidates, ranked by today's blend, EASE arms, the v2 and v4 rows; the
+                            serving_swap_candidates, ranked by today's blend, EASE alone, the v2 and v4 rows; the
                             answer is the card it stood in for) and Fix (the repair check's adds by the blend, the v2
                             row and the v4 row). --swap-pick and --fix-pick (with --final) name the arms the
                             development half chose. --ease-row-pruned (with --ease-links N) adds a v4 row fitted
@@ -112,9 +100,6 @@ Commands:
                             grades the v4 row on EASE models that never saw cards printed from that month (the
                             release-slice check: a set out, no EASE refresh yet). --ease-neutral q gives a card
                             outside an EASE model the q quantile of the deck's scores over today's list, not the mean.
-                            --elsa adds the ELSA
-                            arms from a model elsa_fit.py wrote; --elsa-export writes the base decks it may fit on (no
-                            near copy of a fit or held-out deck, either half) and stops.
                             The snapshot must be under MTG_DATA_DIR. Report in MTG_DATA_DIR/reports
   eval:collections [--manabox file]
                             Real collections as the rebuild test's collection pass's pools (T122): the hosted user
@@ -191,7 +176,6 @@ async function main(): Promise<void> {
         ...(holdoutFrom ? { snapshotIn: holdoutFrom } : {}),
         ...(candidatePath ? { candidatePath } : {}),
         noHarm: args.includes('--no-harm'),
-        easeCuts: args.includes('--ease-cuts'),
         ...(snapshotMonth ? { snapshotMonth } : {}),
         ...(only ? { only: only.split(',') } : {}),
         timeSplit: args.includes('--time-split'),
@@ -248,15 +232,6 @@ async function main(): Promise<void> {
       };
       const armFlag = (flag: string) => parseArm(flag, flagValue(args, flag) ?? '');
       const armsFlag = (flag: string) => (flagValue(args, flag) ?? '').split(',').map((text) => parseArm(flag, text));
-      const handoffs = flagValue(args, '--handoffs')?.split(',').map(parseHandoff);
-      const handoffPick = flagValue(args, '--handoff-pick')
-        ?.split(',')
-        .map((pair) => {
-          const [mode, point = ''] = pair.split('=');
-          if (mode !== 'collection' && mode !== 'allCards')
-            throw new Error(`--handoff-pick takes collection=<point>,allCards=<point>; got ${pair}.`);
-          return [mode, parseHandoff(point)] as const;
-        });
       await evalRanker({
         ...(nearDuplicate ? { nearDuplicate } : {}),
         ...(easeRidge ? { easeRidge } : {}),
@@ -265,8 +240,6 @@ async function main(): Promise<void> {
         ...(easeLinks !== undefined ? { easeLinks } : {}),
         ...(flagValue(args, '--ease-row-pruned') ? { easeRowPrunedFile: flagValue(args, '--ease-row-pruned') } : {}),
         ...(flagValue(args, '--ease-stale-from') ? { easeStaleFrom: staleMonth(flagValue(args, '--ease-stale-from')!) } : {}),
-        ...(flagValue(args, '--elsa') ? { elsa: flagValue(args, '--elsa') } : {}),
-        ...(flagValue(args, '--elsa-export') ? { elsaExport: flagValue(args, '--elsa-export') } : {}),
         final: args.includes('--final'),
         bracketTest: args.includes('--bracket-test'),
         countTopdeck: args.includes('--count-topdeck'),
@@ -277,9 +250,6 @@ async function main(): Promise<void> {
         ...(flagValue(args, '--without') ? { without: flagValue(args, '--without') } : {}),
         ...(flagValue(args, '--row') ? { rowFile: flagValue(args, '--row') } : {}),
         ...(flagValue(args, '--ease-row') ? { easeRowFile: flagValue(args, '--ease-row') } : {}),
-        ...(flagValue(args, '--refit-row') ? { refitRowFile: flagValue(args, '--refit-row') } : {}),
-        ...(handoffs ? { handoffs } : {}),
-        ...(handoffPick ? { handoffPick: Object.fromEntries(handoffPick) } : {}),
         ...(number('--rebuild-decks') ? { rebuildDecks: number('--rebuild-decks') } : {}),
         ...(flagValue(args, '--collections') ? { collections: flagValue(args, '--collections') } : {}),
         planFeatures: args.includes('--plan-features') ? armFlag('--plan-features') : null,

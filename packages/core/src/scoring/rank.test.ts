@@ -301,9 +301,7 @@ describe('rankAdds with a learned ranker v4 (T125, evaluation only)', () => {
       scoring: { ...TEST_SCORING, learned },
       availability: null,
       month: '2026-12',
-      ...(favoured === null
-        ? {}
-        : { ease: { add: () => undefined, input: (id: number) => ({ own: id === favoured ? 1 : -1, colour: 0 }) } }),
+      ...(favoured === null ? {} : { ease: { input: (id: number) => ({ own: id === favoured ? 1 : -1, colour: 0 }) } }),
       limitPerCategory: 10,
     }).groups.flatMap((g) => g.suggestions.map((s) => s.card.name));
 

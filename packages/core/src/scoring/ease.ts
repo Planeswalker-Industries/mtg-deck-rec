@@ -195,22 +195,6 @@ export function easeScores(
 }
 
 /**
- * Each card of the deck scored from the rest of the deck (leave-one-out, for cuts): Σ_{i in deck, i ≠ j} B_ij, the score
- * card j would get were it not in the deck. Since B_jj = 0 that is (P_jj − Σ_{i in deck} P_ij) / P_jj. A low score is a
- * card the rest of the deck doesn't call for. Cards outside the model aren't in the map. `removed` as in `easeScores`.
- */
-export function easeDeckScores(
-  model: EaseModel,
-  deck: readonly number[],
-  removed: readonly (readonly number[])[] = [],
-): Map<number, number> {
-  const { query, colSum, diag } = downdate(model, deck, removed);
-  const scores = new Map<number, number>();
-  for (const j of query) scores.set(model.items[j]!, (diag[j]! - colSum[j]!) / diag[j]!);
-  return scores;
-}
-
-/**
  * The scores a stored, pruned model gives: each card of the deck keeps only its `k` strongest links (by |B_ij|, over every
  * other card of the vocabulary, the deck's own included, as a table of each card's top links would hold them), and a
  * card's score is the sum of the deck's kept links to it. One map per `k`; every vocabulary card outside the deck is in
@@ -257,80 +241,12 @@ export function prunedEaseScores(
   );
 }
 
-/** EASE scores that follow a deck as it grows (a build's picks), one card at a time. */
-export interface EaseTracker {
-  /** Puts a card in the deck; a card outside the model changes no score. */
-  add(cardId: number): void;
-  /**
-   * The deck's score for a card outside it (`easeScores`), or the neutral score (`neutralEaseScore`) for a card outside
-   * the model; null while the deck holds no card of the model (nothing to score from), and for a card already in it.
-   */
-  score(cardId: number): number | null;
-}
-
 /**
- * A tracker for a deck that starts empty: each added card adds its row of P (under the downdates of `removed`, as in
- * `easeScores`) to the column sums, O(n) per card, so every score after a pick reads in O(1). The neutral score is
- * recomputed once per deck change.
- */
-export function easeTracker(model: EaseModel, removed: readonly (readonly number[])[] = []): EaseTracker {
-  const { n, p, index } = model;
-  const { colSum, diag, updates } = downdate(model, [], removed);
-  const inDeck = new Set<number>();
-  let neutral: number | null = null;
-  return {
-    add(cardId) {
-      const i = index.get(cardId);
-      if (i === undefined || inDeck.has(i)) return;
-      inDeck.add(i);
-      neutral = null;
-      const row = i * n;
-      for (let j = 0; j < n; j++) colSum[j]! += p[row + j]!;
-      for (const u of updates) {
-        const s = u.v[i]! / u.c;
-        for (let j = 0; j < n; j++) colSum[j]! += s * u.v[j]!;
-      }
-    },
-    score(cardId) {
-      if (inDeck.size === 0) return null;
-      const j = index.get(cardId);
-      if (j !== undefined) return inDeck.has(j) ? null : -colSum[j]! / diag[j]!;
-      if (neutral === null) {
-        let sum = 0;
-        for (let k = 0; k < n; k++) if (!inDeck.has(k)) sum += -colSum[k]! / diag[k]!;
-        neutral = n > inDeck.size ? sum / (n - inDeck.size) : 0;
-      }
-      return neutral;
-    },
-  };
-}
-
-/**
- * A deck's EASE inputs for a v4 learned ranker (T125, evaluation only), following the deck as a build grows: `add` puts
- * a card in, `input` reads a card's scores against the deck so far; null while there's nothing to score from (the first
- * pick), where the ranker reads its fit's mean and the input carries no weight.
+ * A deck's EASE inputs for a v4 learned ranker (T125): `input` reads a card's scores against the deck; null when there's
+ * nothing to score from, where the ranker reads its fit's mean and the input carries no weight.
  */
 export interface EaseContext {
-  add(cardId: number): void;
   input(cardId: number): LearnedEaseInput | null;
-}
-
-/**
- * The context for one deck: the commander's own model in the own column, else its colour identity's in the fallback
- * column (as the fit fills them); neither, no input. `removed` as in `easeScores`.
- */
-export function easeContext(own: EaseModel | null, colour: EaseModel | null, removed: readonly (readonly number[])[] = []): EaseContext {
-  const model = own ?? colour;
-  if (!model) return { add: () => undefined, input: () => null };
-  const tracker = easeTracker(model, removed);
-  return {
-    add: (cardId) => tracker.add(cardId),
-    input(cardId) {
-      const s = tracker.score(cardId);
-      if (s === null) return null;
-      return own ? { own: s, colour: 0 } : { own: 0, colour: s };
-    },
-  };
 }
 
 /**

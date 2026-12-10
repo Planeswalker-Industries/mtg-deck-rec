@@ -5,11 +5,6 @@ import {
   ADD_POOL_SIZE,
   bootstrapMean,
   curveBucket,
-  easeContext,
-  neighbourIndex,
-  type BuildHandoffPoint,
-  type EaseModel,
-  type NeighbourIndex,
   landTargets,
   roleTargetsFor,
   sample,
@@ -21,7 +16,6 @@ import {
 } from '@mtg/core/scoring';
 import type { BracketData } from '../lib/bracket-data';
 import { DATA_DIR } from '../lib/config';
-import { EasePool } from '../lib/ease-pool';
 import { chooseCommanders, type CollectionsFile } from './eval-collections';
 import {
   aggregate,
@@ -33,7 +27,6 @@ import {
   groupBy,
   isPlayerDeck,
   mean,
-  nearCopies,
   pct,
   roleCounts,
   seedFor,
@@ -69,15 +62,6 @@ import {
  * answer key, only counts: the pairing-only cards the gate exists to stop.
  *
  * The verdict rule (T127, frozen before the final half) picks per mode from these numbers: `verdictFor`.
- *
- * With a v4 row (`--ease-row`, T125 Task 6), two more arms build with the pair gate: v2 + EASE (the v4 row, the deck's EASE
- * score following the build's own picks; none on the first pick) and, when given, the v2 row refitted on the same rows
- * without EASE. Each is graded against T127's live setting of each mode (`LIVE_PICK`) by `easeVerdictFor`. EASE fits on
- * base decks only, each commander's own, with the graded deck's near copies downdated out.
- *
- * Handoff arms (`--handoffs`, T125 Task 6b) build with the mode's live scorer up to a point (the role quotas done, the card
- * types and curve bars too, or a count of nonland cards), then with the v4 row for the rest; the EASE context takes every
- * pick from the first. On the development half `chooseHandoff` picks each mode's point; the final half grades it once.
  *
  * Every rate, pair and donor deck comes from the base alone; the graded deck never feeds its own statistics. Reads only;
  * the report holds aggregates, never a decklist or a collection.
@@ -118,9 +102,6 @@ export const COLLECTION_COMMANDERS = 5;
 export const COLLECTION_MIN_OWNED = 60;
 /** The bracket a collection build asks for: no deck says one, and 3 is the bracket most decks sit at. */
 const COLLECTION_BRACKET: Bracket = 3;
-/** Commanders whose EASE models are fitted ahead of the one being built, per pool worker: keeps every worker busy. */
-const EASE_LOOKAHEAD_PER_WORKER = 2;
-const MS_PER_SECOND = 1000;
 
 // ---------------------------------------------------------------------------------------------------------------------
 // The pieces (pure, tested)
@@ -321,65 +302,6 @@ export function verdictFor(blend: ArmEvidence, gate: ArmEvidence, collections: b
   return { pick: 'v2', reasons: [...reasons, `v2 + gate: ${gateFails.join('; ')}`] };
 }
 
-/** One extra arm's evidence against a mode's live setting: paired intervals, and each shape error's mean difference. */
-export interface LiveEvidence {
-  recovery: Interval;
-  distinctive: Interval;
-  pairingOnly: Interval;
-  shape: { land: number; basic: number; role: number; curve: number };
-}
-
-export type EaseOutcome = 'beats' | 'ties' | 'loses';
-
-/**
- * The EASE rule (T125 Task 6, frozen before the final half), per mode against its live setting. A guard failed loses:
- * distinctive recovery falls (lower bound more than `RECOVERY_FLOOR` under 0), pairing-only cards rise (drift: lower bound
- * above 0), or a land, basic, role or curve error worse by more than `SHAPE_TOLERANCE`. Past the guards, recovery that
- * rises beats, recovery that falls loses, and anything else ties.
- */
-export function easeVerdictFor(v: LiveEvidence): { outcome: EaseOutcome; reasons: string[] } {
-  const guards: string[] = [];
-  if (!holds(v.distinctive)) guards.push('distinctive recovery falls');
-  if (rises(v.pairingOnly)) guards.push('pairing-only cards rise');
-  for (const [name, diff] of Object.entries(v.shape)) if (diff > SHAPE_TOLERANCE) guards.push(`${name} error worse by ${diff.toFixed(2)}`);
-  if (guards.length > 0) return { outcome: 'loses', reasons: guards };
-  if (rises(v.recovery)) return { outcome: 'beats', reasons: ['recovery rises, every guard holds'] };
-  if (falls(v.recovery)) return { outcome: 'loses', reasons: ['recovery falls'] };
-  return { outcome: 'ties', reasons: ['recovery neither rises nor falls, every guard holds'] };
-}
-
-/** A handoff point as the command line names it: 'roles', 'bands', or a count of nonland cards. */
-export type HandoffName = 'roles' | 'bands' | number;
-
-/** Reads a handoff point from the command line ('roles', 'bands' or a whole number of nonland cards). */
-export function parseHandoff(text: string): HandoffName {
-  const t = text.trim();
-  if (t === 'roles' || t === 'bands') return t;
-  const n = Number(t);
-  if (!Number.isInteger(n) || n <= 0) throw new Error(`eval:ranker --handoffs: "${text}" is not roles, bands or a count of nonland cards.`);
-  return n;
-}
-
-const handoffPointOf = (name: HandoffName): BuildHandoffPoint => (typeof name === 'number' ? { nonland: name } : name);
-
-const OUTCOME_ORDER: Record<EaseOutcome, number> = { beats: 0, ties: 1, loses: 2 };
-
-/**
- * The development half's choice of handoff point for one mode (T125 Task 6b): the best outcome under `easeVerdictFor`
- * (beats, then ties, then loses), then the higher recovery against the live setting, then the earlier listed point.
- */
-export function chooseHandoff<T extends { outcome: EaseOutcome; recovery: Interval }>(candidates: readonly T[]): T | null {
-  let best: T | null = null;
-  for (const c of candidates)
-    if (
-      !best ||
-      OUTCOME_ORDER[c.outcome] < OUTCOME_ORDER[best.outcome] ||
-      (c.outcome === best.outcome && c.recovery.mean > best.recovery.mean)
-    )
-      best = c;
-  return best;
-}
-
 // ---------------------------------------------------------------------------------------------------------------------
 // The run
 
@@ -404,29 +326,8 @@ interface ArmDef {
 
 const CONTRARIAN: ArmDef = { id: 'contrarian', label: 'contrarian control' };
 
-/** The arms a v4 row adds (T125 Task 6): learned, gated, each with its own row. */
-interface RowArm extends ArmDef {
-  row: 'ease' | 'refit';
-}
-const EASE_ARM: RowArm = { id: 'v2+ease+gate', label: 'v2 + EASE + gate', row: 'ease' };
-const REFIT_ARM: RowArm = { id: 'refit+gate', label: 'v2 refit + gate (no EASE)', row: 'refit' };
-
-/** A handoff arm (T125 Task 6b): the mode's live scorer up to `point`, the v4 row (+ gate) after it. */
-interface HandoffArm extends ArmDef {
-  point: HandoffName;
-}
-const handoffLabel = (point: HandoffName) =>
-  point === 'roles'
-    ? 'live, then v4 after the role quotas'
-    : point === 'bands'
-      ? 'live, then v4 after roles and bands'
-      : `live, then v4 from ${point} nonland cards`;
-const handoffArm = (point: HandoffName): HandoffArm => ({ id: `handoff:${point}`, label: handoffLabel(point), point });
-
 /** Build's two modes, as the rebuild test grades them. */
 type Mode = 'collection' | 'allCards';
-/** T127's live Build setting per mode (`app_config.scoring.build` since 2026-12-08): the EASE arms' reference. */
-export const LIVE_PICK: Record<Mode, BuildPick> = { collection: 'blend+gate', allCards: 'v2+gate' };
 const MODE_TITLE: Record<Mode, string> = { collection: 'Build from a collection', allCards: 'Build from all cards' };
 
 interface ArmGrade {
@@ -498,32 +399,10 @@ export interface RebuildInput {
   /** One line on the run's data and split, for the report. */
   describe: string;
   final: boolean;
-  /**
-   * The v4 row's scoring (v2 + EASE, `--ease-row`), and optionally the v2 row refitted beside it without EASE
-   * (`--refit-row`): each adds a gated arm. EASE's fit settings come from the v4 row.
-   */
-  easeScoring?: ScoringConfig | null;
-  refitScoring?: ScoringConfig | null;
-  /** Training decks within this Jaccard of a graded deck are downdated out of its EASE model. */
-  nearDuplicate: number;
-  /** Handoff points (T125 Task 6b), each an arm in both modes; needs the v4 row. */
-  handoffs?: readonly HandoffName[];
-  /** The point the development half chose per mode (`--handoff-pick`): the final half's verdict reads it. */
-  handoffPick?: Partial<Record<'collection' | 'allCards', HandoffName>> | null;
 }
 
 /** Runs the rebuild test and writes `rebuild-<time>.md` under MTG_DATA_DIR/reports; returns the report's path. */
-export async function runRebuild(input: RebuildInput): Promise<string> {
-  // EASE's worker pool keeps the process alive until it is closed, error or not.
-  const pool = input.easeScoring ? new EasePool() : null;
-  try {
-    return await rebuild(input, pool);
-  } finally {
-    await pool?.close();
-  }
-}
-
-async function rebuild(input: RebuildInput, pool: EasePool | null): Promise<string> {
+export function runRebuild(input: RebuildInput): string {
   const { data, brackets, base, heldOut, settings } = input;
   const e = settings.eval;
   const clock = startClock();
@@ -560,84 +439,9 @@ async function rebuild(input: RebuildInput, pool: EasePool | null): Promise<stri
       owned,
     );
 
-  // The v4 row's arms: the row each builds with, and EASE's fit from the v4 row's own settings.
-  const rowArms: { arm: RowArm; scoring: ScoringConfig }[] = [
-    ...(input.easeScoring ? [{ arm: EASE_ARM, scoring: armScoring(input.easeScoring, 'learned', 'played') }] : []),
-    ...(input.refitScoring ? [{ arm: REFIT_ARM, scoring: armScoring(input.refitScoring, 'learned', 'played') }] : []),
-  ];
-  const v4 = input.easeScoring?.learned;
-  if (input.easeScoring && v4?.version !== 4) throw new Error('eval:ranker --ease-row: the row is not a version 4 (v2 + EASE) row.');
-  if (input.refitScoring && input.refitScoring.learned?.version !== 2)
-    throw new Error('eval:ranker --refit-row: the row is not a version 2 row.');
-  const easeParams = v4?.version === 4 ? v4.ease : null;
-  /** A commander's own EASE model over its base decks; null without a v4 row or under the row's deck floor. */
-  const fitEaseFor = (key: string): Promise<EaseModel | null> => {
-    const decks = trainingDecks.get(key) ?? [];
-    if (!pool || !easeParams || decks.length < easeParams.minDecks) return Promise.resolve(null);
-    return pool.fit(
-      decks.map((d) => d.cardIds),
-      { lambdaShare: easeParams.ridgeShare, minSupport: easeParams.minSupport, maxItems: easeParams.maxItems },
-    );
-  };
-  /** A row arm's build; the EASE context is new for every build, since it follows that build's picks. */
-  const buildRowArm = (
-    a: (typeof rowArms)[number],
-    world: CommanderWorld,
-    owned: ReadonlySet<number> | undefined,
-    bracket: Bracket,
-    month: string,
-    ease: { model: EaseModel | null; removed: readonly (readonly number[])[] },
-  ) =>
-    buildFor(world.commanderIds, bracket, world.set, { ...learnedSettings, scoring: a.scoring }, data, brackets, month, owned, {
-      ease: a.arm.row === 'ease' ? easeContext(ease.model, null, ease.removed) : null,
-    });
-  // The handoff arms: the mode's live scorer (its scorer and the gate), then the v4 row.
-  const handoffArms = (input.handoffs ?? []).map(handoffArm);
-  if (handoffArms.length > 0 && v4?.version !== 4) throw new Error('eval:ranker --handoffs needs --ease-row (the v4 row).');
-  for (const [mode, point] of Object.entries(input.handoffPick ?? {}))
-    if (!handoffArms.some((a) => a.point === point))
-      throw new Error(`eval:ranker --handoff-pick: ${mode}'s point ${point} is not in --handoffs.`);
-  const liveScorer = (mode: Mode) => LEVER_ARMS.find((a) => a.id === LIVE_PICK[mode])!.scorer;
-  const buildHandoffArm = (
-    arm: HandoffArm,
-    mode: Mode,
-    world: CommanderWorld,
-    owned: ReadonlySet<number> | undefined,
-    bracket: Bracket,
-    month: string,
-    ease: { model: EaseModel | null; removed: readonly (readonly number[])[] },
-  ) =>
-    buildFor(
-      world.commanderIds,
-      bracket,
-      world.set,
-      { ...learnedSettings, scoring: armScoring(learnedSettings.scoring, liveScorer(mode), 'played') },
-      data,
-      brackets,
-      month,
-      owned,
-      { ease: easeContext(ease.model, null, ease.removed), handoff: v4 ? { at: handoffPointOf(arm.point), learned: v4 } : null },
-    );
-  let easeModels = 0;
-  let nearCopiesRemoved = 0;
-
   const rows: Record<Mode, DeckRow[]> = { collection: [], allCards: [] };
-  const groups = [...groupBy(graded, (d) => d.key)];
-  const lookahead = Math.max(1, (pool?.size ?? 0) * EASE_LOOKAHEAD_PER_WORKER);
-  const fitting = new Map<string, Promise<EaseModel | null>>();
-  const buildsFrom = performance.now();
-  {
-    for (let k = 0; k < groups.length; k++) {
-      for (let ahead = k; ahead < Math.min(groups.length, k + lookahead); ahead++) {
-        const next = groups[ahead]![0];
-        if (!fitting.has(next)) fitting.set(next, fitEaseFor(next));
-      }
-      const [key, group] = groups[k]!;
-      const easeModel = await fitting.get(key)!;
-      fitting.delete(key);
-      if (easeModel) easeModels++;
-      // The graded decks' near copies among the commander's base decks, which EASE takes back out per deck.
-      const copiesIndex: NeighbourIndex | null = easeModel ? neighbourIndex((trainingDecks.get(key) ?? []).map((d) => d.cardIds)) : null;
+  clock.time('builds', () => {
+    for (const [key, group] of groupBy(graded, (d) => d.key)) {
       const world = worldOf(group[0]?.commanderIds ?? []);
       const rate = (id: number) => commanderRateOf(world.set.rates(id));
       const staples = world.set.colours.filter(isNonland).slice(0, BINDER_STAPLES);
@@ -650,8 +454,6 @@ async function rebuild(input: RebuildInput, pool: EasePool | null): Promise<stri
         const binder = binderFor(deck, drawn, staples, isNonland);
         const bracket = estimateDeck(deck, data, brackets);
         const own = new Set(deck.cardIds);
-        const removed = copiesIndex ? nearCopies(copiesIndex, deck.cardIds, input.nearDuplicate) : [];
-        nearCopiesRemoved += removed.length;
         const grade = (built: Built, v2: Built): ArmGrade => {
           const builtNonland = [...built.nonbasic].filter(isNonland);
           const share = (ids: readonly number[]) => ids.filter((id) => built.nonbasic.has(id)).length / ids.length;
@@ -679,10 +481,6 @@ async function rebuild(input: RebuildInput, pool: EasePool | null): Promise<stri
           const v2 = results.get('v2')!;
           const grades: Record<string, ArmGrade> = {};
           for (const arm of LEVER_ARMS) grades[arm.id] = grade(results.get(arm.id)!, v2);
-          for (const a of rowArms)
-            grades[a.arm.id] = grade(buildRowArm(a, world, owned, bracket, deck.month, { model: easeModel, removed }), v2);
-          for (const arm of handoffArms)
-            grades[arm.id] = grade(buildHandoffArm(arm, mode, world, owned, bracket, deck.month, { model: easeModel, removed }), v2);
           if (mode === 'collection') {
             // The control takes v2's pool and v2's lands, and as many nonland cards as v2 built, lowest commander rate first.
             const v2Lands = [...v2.nonbasic].filter((id) => !isNonland(id));
@@ -714,18 +512,15 @@ async function rebuild(input: RebuildInput, pool: EasePool | null): Promise<stri
         if (done % PROGRESS_EVERY_DECKS === 0) console.log(`eval:ranker --rebuild: ${done} of ${graded.length} decks built.`);
       }
     }
-  }
-  clock.ms.builds = (clock.ms.builds ?? 0) + performance.now() - buildsFrom;
+  });
 
   const binderRows = rows.collection;
   const minority = minorityDecks(binderRows);
   const cut = Math.max(...binderRows.filter((r) => minority.has(r.id)).map((r) => r.typicality));
-  const extraArms: ArmDef[] = [...rowArms.map((a) => a.arm), ...handoffArms];
-  const binderArms: ArmDef[] = [...LEVER_ARMS, ...extraArms, CONTRARIAN];
-  const cardArms: ArmDef[] = [...LEVER_ARMS, ...extraArms];
+  const binderArms: ArmDef[] = [...LEVER_ARMS, CONTRARIAN];
   const summaries = {
     collection: summarize(binderRows, binderArms, e),
-    allCards: summarize(rows.allCards, cardArms, e),
+    allCards: summarize(rows.allCards, LEVER_ARMS, e),
   };
   const control = summaries.collection.arms[CONTRARIAN.id]!.recovery.mean;
   const v2Recovery = summaries.collection.arms.v2!.recovery.mean;
@@ -765,7 +560,7 @@ async function rebuild(input: RebuildInput, pool: EasePool | null): Promise<stri
   ];
   for (const mode of ['collection', 'allCards'] as const) {
     const modeRows = rows[mode];
-    const arms = mode === 'collection' ? binderArms : cardArms;
+    const arms = mode === 'collection' ? binderArms : LEVER_ARMS;
     const groups = [
       {
         title: 'minority decks',
@@ -790,16 +585,12 @@ async function rebuild(input: RebuildInput, pool: EasePool | null): Promise<stri
   }
 
   let realPairingOnly: Record<string, Interval> | null = null;
-  let realPairingOnlyVs: ((id: string, reference: string) => Interval) | null = null;
   if (input.collections) {
     const collections = input.collections;
     const month = heldOut.reduce((latest, d) => (d.month > latest ? d.month : latest), '');
-    const from = performance.now();
-    const pass = await collectionPass(collections, month);
-    clock.ms.collections = (clock.ms.collections ?? 0) + performance.now() - from;
+    const pass = clock.time('collections', () => collectionPass(collections, month));
     lines.push(...pass.lines);
     realPairingOnly = pass.pairingOnly;
-    realPairingOnlyVs = pass.pairingOnlyVs;
   }
 
   const evidence = (mode: Mode, id: BuildPick): ArmEvidence => {
@@ -833,7 +624,6 @@ async function rebuild(input: RebuildInput, pool: EasePool | null): Promise<stri
     const label = LEVER_ARMS.find((a) => a.id === verdict.pick)!.label;
     lines.push(`- **${MODE_TITLE[mode]}: ${label}.** ${verdict.reasons.join('. ')}.`);
   }
-  if (extraArms.length > 0) lines.push(...easeSection());
   lines.push('', `Time: ${timings(clock.ms)}.`, '');
   const report = lines.join('\n');
   const dir = path.join(DATA_DIR, 'reports');
@@ -848,14 +638,7 @@ async function rebuild(input: RebuildInput, pool: EasePool | null): Promise<stri
    * supports, under every arm. No answer key: the counts say how each arm moves on pairing-only cards, well-played cards
    * lost and the deck's shape.
    */
-  async function collectionPass(
-    file: CollectionsFile,
-    month: string,
-  ): Promise<{
-    lines: string[];
-    pairingOnly: Record<string, Interval> | null;
-    pairingOnlyVs: ((id: string, reference: string) => Interval) | null;
-  }> {
+  function collectionPass(file: CollectionsFile, month: string): { lines: string[]; pairingOnly: Record<string, Interval> | null } {
     const keys = [...trainingDecks].filter(([, decks]) => decks.length >= REBUILD_MIN_COMMANDER_DECKS).map(([key]) => key);
     const firstDeck = (key: string) => trainingDecks.get(key)![0]!;
     // Each commander's pool lists, kept across collections: the support check reads only these.
@@ -882,27 +665,16 @@ async function rebuild(input: RebuildInput, pool: EasePool | null): Promise<stri
       };
       const chosen = chooseCommanders(keys, supports, COLLECTION_COMMANDERS, e.seed, collection.name);
       if (chosen.length === 0) unsupported++;
-      // No graded deck here, so nothing to downdate: each commander's model over its base decks, fitted side by side.
-      const models = new Map(await Promise.all(chosen.map(async (key) => [key, await fitEaseFor(key)] as const)));
       for (const key of chosen) {
         const deck = firstDeck(key);
         const world = worldOf(deck.commanderIds);
         const targets = roleTargetsFor(data.roleTargets, world.set.corpus, settings.scoring.skeleton.edhrecPrior);
         const land = landTargets(world.set.corpus, world.set.mask, settings.scoring);
-        const results = new Map<string, Built>(
-          LEVER_ARMS.map((arm) => [arm.id, buildArm(arm, world, owned, COLLECTION_BRACKET, month)] as const),
-        );
-        for (const a of rowArms)
-          results.set(a.arm.id, buildRowArm(a, world, owned, COLLECTION_BRACKET, month, { model: models.get(key) ?? null, removed: [] }));
-        for (const arm of handoffArms)
-          results.set(
-            arm.id,
-            buildHandoffArm(arm, 'collection', world, owned, COLLECTION_BRACKET, month, { model: models.get(key) ?? null, removed: [] }),
-          );
+        const results = new Map(LEVER_ARMS.map((arm) => [arm.id, buildArm(arm, world, owned, COLLECTION_BRACKET, month)] as const));
         const v2 = results.get('v2')!;
         const v2Nonland = [...v2.nonbasic].filter(isNonland);
         const grades: Record<string, CollectionGrade> = {};
-        for (const arm of [...LEVER_ARMS, ...extraArms]) {
+        for (const arm of LEVER_ARMS) {
           const built = results.get(arm.id)!;
           const builtNonland = [...built.nonbasic].filter(isNonland);
           const tags = tagConcentration(builtNonland, v2Nonland, tagsOf);
@@ -921,132 +693,9 @@ async function rebuild(input: RebuildInput, pool: EasePool | null): Promise<stri
       }
       console.log(`eval:ranker --rebuild: collection ${collection.name}, ${chosen.length} commanders built.`);
     }
-    return collectionLines(builds, sizes, unsupported, file, e, [...LEVER_ARMS, ...extraArms]);
-  }
-
-  /** The EASE arms against each mode's live setting, on all graded decks and the minority quarter, and the verdicts. */
-  function easeSection(): string[] {
-    const out = [
-      '',
-      `## EASE in Build (T125 Task 6, ${half} half${input.final ? '' : ': a preview; the final half decides'})`,
-      '',
-      `"${EASE_ARM.label}" builds with the v4 row (${v4?.fittedOn ?? 'no fit note'}): v2's features plus the deck's EASE score, ` +
-        `which follows the build's own picks (the first pick has none and reads the fit's mean). EASE is each commander's own model over its base ` +
-        `decks (ridge ${easeParams?.ridgeShare} of its decks, at most ${easeParams?.maxItems} cards, min support ${easeParams?.minSupport}); ` +
-        `${easeModels} models, ${nearCopiesRemoved} near copies of graded decks (Jaccard ${input.nearDuplicate}) downdated out` +
-        `${pool ? `, ${Math.round(pool.busyMs / MS_PER_SECOND)} s inverting over ${pool.size} workers` : ''}. ` +
-        (input.refitScoring
-          ? `"${REFIT_ARM.label}" is the v2 row fitted on the same rows without EASE (${input.refitScoring.learned?.fittedOn ?? 'no fit note'}), so the ` +
-            `gap between the two is EASE's alone. `
-          : '') +
-        `Every arm keeps the pair gate. Each mode is graded against T127's live setting: ${MODE_TITLE.collection.toLowerCase()} ` +
-        `"${LEVER_ARMS.find((a) => a.id === LIVE_PICK.collection)!.label}", ${MODE_TITLE.allCards.toLowerCase()} ` +
-        `"${LEVER_ARMS.find((a) => a.id === LIVE_PICK.allCards)!.label}". Points and counts are paired over commanders; shape columns are mean differences in cards.`,
-      '',
-      `The rule, frozen before the final half (\`easeVerdictFor\`): an arm **loses** when distinctive recovery falls (lower bound more than ` +
-        `${(RECOVERY_FLOOR * 100).toFixed(1)} points under 0), pairing-only cards rise (lower bound above 0: drift), or a land, basic, role or curve error ` +
-        `is worse by more than ${SHAPE_TOLERANCE}; past those guards it **beats** the live setting when recovery rises (lower bound above 0), **loses** when ` +
-        `recovery falls, and otherwise **ties**. Pairing-only cards from a collection read the real collections${realPairingOnlyVs ? '' : ' (none given: the binder pass)'}.`,
-    ];
-    for (const mode of ['collection', 'allCards'] as const) {
-      const live = LIVE_PICK[mode];
-      const modeRows = rows[mode];
-      const head =
-        '| Arm | Decks | Recovery vs live, points | Distinctive vs live, points | Pairing-only vs live | ' +
-        (mode === 'collection' ? 'Staple intrusion vs live | ' : '') +
-        'Land | Basic | Role | Curve |';
-      out.push('', `### ${MODE_TITLE[mode]}: against ${LEVER_ARMS.find((a) => a.id === live)!.label}`, '', head, ruleFor(head));
-      for (const [title, subset] of [
-        ['all graded', modeRows],
-        ['minority', modeRows.filter((r) => minority.has(r.id))],
-      ] as const)
-        for (const arm of extraArms) {
-          const v = versus(subset, arm.id, live, e);
-          out.push(
-            `| ${arm.label} (${title}) | ${subset.length} | ${signed(v.recovery)} | ${signed(v.distinctive)} | ${signedCount(v.pairingOnly)} | ` +
-              (mode === 'collection' ? `${signedCount(v.stapleIntrusion)} | ` : '') +
-              `${fixed(v.shape.land)} | ${fixed(v.shape.basic)} | ${fixed(v.shape.role)} | ${fixed(v.shape.curve)} |`,
-          );
-        }
-      if (mode === 'collection' && realPairingOnlyVs)
-        out.push(
-          '',
-          `Real collections, pairing-only cards per build against ${LEVER_ARMS.find((a) => a.id === live)!.label}: ` +
-            extraArms.map((arm) => `${arm.label} ${signedCount(realPairingOnlyVs!(arm.id, live))}`).join('; ') +
-            '.',
-        );
-    }
-    out.push('', '### EASE verdict per mode', '');
-    const verdictOf = (mode: Mode, id: string) => {
-      const live = LIVE_PICK[mode];
-      const v = versus(rows[mode], id, live, e);
-      const pairingOnly = mode === 'collection' && realPairingOnlyVs ? realPairingOnlyVs(id, live) : v.pairingOnly;
-      return { recovery: v.recovery, ...easeVerdictFor({ recovery: v.recovery, distinctive: v.distinctive, pairingOnly, shape: v.shape }) };
-    };
-    for (const mode of ['collection', 'allCards'] as const)
-      for (const arm of extraArms) {
-        const verdict = verdictOf(mode, arm.id);
-        out.push(`- **${MODE_TITLE[mode]}, ${arm.label}: ${verdict.outcome} the live setting.** ${verdict.reasons.join('; ')}.`);
-      }
-    if (handoffArms.length > 0) out.push(...handoffChoice(verdictOf));
-    return out;
-  }
-
-  /**
-   * The handoff point per mode: on the development half the one `chooseHandoff` picks; on the final half the one the
-   * development half chose (`--handoff-pick`), graded once.
-   */
-  function handoffChoice(verdictOf: (mode: Mode, id: string) => { outcome: EaseOutcome; reasons: string[]; recovery: Interval }): string[] {
-    const out = [
-      '',
-      '### Handoff point per mode (T125 Task 6b)',
-      '',
-      `Handoff arms build with the mode's live scorer (${MODE_TITLE.collection.toLowerCase()}: ${LEVER_ARMS.find((a) => a.id === LIVE_PICK.collection)!.label}; ` +
-        `${MODE_TITLE.allCards.toLowerCase()}: ${LEVER_ARMS.find((a) => a.id === LIVE_PICK.allCards)!.label}) up to the point, then with the v4 row and the ` +
-        `gate; the EASE context takes every pick from the first. The rebuild test builds without Deck stats' targets, so it has no card type or curve ` +
-        `phases: "after roles and bands" is the same build as "after the role quotas". The development half picks the point by outcome (beats, ties, ` +
-        `loses), then recovery against the live setting; the final half grades only that point.`,
-      '',
-    ];
-    for (const mode of ['collection', 'allCards'] as const) {
-      const picked = input.handoffPick?.[mode];
-      if (input.final && picked !== undefined) {
-        const arm = handoffArms.find((a) => a.point === picked)!;
-        const v = verdictOf(mode, arm.id);
-        out.push(
-          `- **${MODE_TITLE[mode]}: ${arm.label} (chosen on the development half) ${v.outcome} the live setting.** ${v.reasons.join('; ')}.`,
-        );
-        continue;
-      }
-      const chosen = chooseHandoff(handoffArms.map((arm) => ({ arm, ...verdictOf(mode, arm.id) })));
-      if (chosen)
-        out.push(
-          `- **${MODE_TITLE[mode]}: ${chosen.arm.label}** (${chosen.outcome}, recovery ${signed(chosen.recovery)} points against the live setting)` +
-            `${input.final ? ': no --handoff-pick given, so this is chosen on the final half itself and decides nothing' : ''}.`,
-        );
-    }
-    return out;
+    return collectionLines(builds, sizes, unsupported, file, e);
   }
 }
-
-/** One arm against another on the same decks: paired intervals over commanders, and the shape errors' mean differences. */
-function versus(rows: readonly DeckRow[], id: string, reference: string, e: EvalConfig) {
-  const diff = (pick: (g: ArmGrade) => number | null) => overCommanders(rows, (r) => minus(pick(r.arms[id]!), pick(r.arms[reference]!)), e);
-  return {
-    recovery: diff((g) => g.recovery),
-    distinctive: diff((g) => g.distinctive),
-    pairingOnly: diff((g) => g.pairingOnly),
-    stapleIntrusion: diff((g) => g.stapleIntrusion),
-    shape: {
-      land: diff((g) => g.landError).mean,
-      basic: diff((g) => g.basicError).mean,
-      role: diff((g) => g.roleError).mean,
-      curve: diff((g) => g.curveError).mean,
-    },
-  };
-}
-
-const fixed = (n: number) => `${n >= 0 ? '+' : ''}${n.toFixed(2)}`;
 
 // ---------------------------------------------------------------------------------------------------------------------
 // The report
@@ -1196,8 +845,7 @@ function collectionLines(
   unsupported: number,
   file: CollectionsFile,
   e: EvalConfig,
-  arms: readonly ArmDef[],
-): { lines: string[]; pairingOnly: Record<string, Interval> | null; pairingOnlyVs: ((id: string, reference: string) => Interval) | null } {
+): { lines: string[]; pairingOnly: Record<string, Interval> | null } {
   const sorted = [...sizes].sort((a, b) => a - b);
   const median = sorted[Math.floor(sorted.length / 2)] ?? 0;
   const lines = [
@@ -1216,24 +864,23 @@ function collectionLines(
       `left empty.`,
     '',
   ];
-  if (builds.length === 0)
-    return { lines: [...lines, 'No collection supports a commander: nothing to grade.'], pairingOnly: null, pairingOnlyVs: null };
+  if (builds.length === 0) return { lines: [...lines, 'No collection supports a commander: nothing to grade.'], pairingOnly: null };
   const avg = (id: string, pick: (g: CollectionGrade) => number) => mean(builds.map((b) => pick(b.arms[id]!)));
   // A collection's builds share its cards, so the interval resamples collections: each one's builds averaged first.
   const groups = new Map<string, CollectionBuild[]>();
   for (const b of builds) groups.set(b.collection, [...(groups.get(b.collection) ?? []), b]);
   const byCollection = [...groups.values()];
-  const versusArm = (id: string, reference: string, pick: (g: CollectionGrade) => number) =>
+  const vsV2 = (id: string, pick: (g: CollectionGrade) => number) =>
     bootstrapMean(
-      byCollection.map((group) => mean(group.map((b) => pick(b.arms[id]!) - pick(b.arms[reference]!)))),
+      byCollection.map((group) => mean(group.map((b) => pick(b.arms[id]!) - pick(b.arms.v2!)))),
       e.bootstrapResamples,
       e.seed,
     );
-  const pairingOnly = Object.fromEntries(arms.map(({ id }) => [id, versusArm(id, 'v2', (g) => g.pairingOnly)]));
+  const pairingOnly = Object.fromEntries(LEVER_ARMS.map(({ id }) => [id, vsV2(id, (g) => g.pairingOnly)]));
   lines.push(
     COLLECTION_HEAD,
     ruleFor(COLLECTION_HEAD),
-    ...arms.map(
+    ...LEVER_ARMS.map(
       ({ id, label }) =>
         `| ${label} | ${avg(id, (g) => g.pairingOnly).toFixed(1)} | ${id === 'v2' ? '' : signedCount(pairingOnly[id]!)} | ` +
         `${avg(id, (g) => g.wellPlayedLost).toFixed(1)} | ${avg(id, (g) => g.roleError).toFixed(2)} | ` +
@@ -1241,5 +888,5 @@ function collectionLines(
         `${avg(id, (g) => g.curveVsV2).toFixed(1)} | ${avg(id, (g) => g.tagLargest).toFixed(1)} | ${avg(id, (g) => g.tagExcessVsV2).toFixed(1)} |`,
     ),
   );
-  return { lines, pairingOnly, pairingOnlyVs: (id, reference) => versusArm(id, reference, (g) => g.pairingOnly) };
+  return { lines, pairingOnly };
 }

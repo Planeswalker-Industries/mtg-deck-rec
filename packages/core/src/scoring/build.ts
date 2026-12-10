@@ -63,8 +63,6 @@ import {
   type RankCard,
   type RankCorpus,
 } from './rank';
-import type { EaseContext } from './ease';
-import type { LearnedRanker } from './learned-adds';
 import { blendScore } from './swap';
 
 /**
@@ -240,20 +238,10 @@ export interface BuildInput {
    */
   plan?: PlanContext | null;
   /**
-   * The deck's EASE scores (T125, evaluation only): a v4 learned ranker's EASE inputs, which it requires. The build puts
-   * every card it takes in, so each pick is scored against the deck so far; rankers before v4 and the blend ignore it.
-   */
-  ease?: EaseContext | null;
-  /**
    * How far role quotas fill (T122, evaluation only): 'target' (the default) to the rounded target, 'lowEdge' only to the
    * low edge of the role's band, as card types and curve bars fill; the greedy fill decides the rest.
    */
   roleFill?: 'target' | 'lowEdge';
-  /**
-   * A second scorer (T125 Task 6b, evaluation only): the mode's own scorer picks up to `at`, this row every pick after.
-   * The EASE context still takes every card from the first, so the row reads the whole deck so far.
-   */
-  handoff?: BuildHandoff | null;
 }
 
 export interface BuildRanking {
@@ -265,18 +253,6 @@ export interface BuildRanking {
   bracketSignals: BracketSignals;
   feasibility: BuildFeasibility;
   fillCost?: BuildCost;
-}
-
-/**
- * Where a build's second scorer takes over (T125 Task 6b, evaluation only): once the role quotas are done ('roles'), once
- * the card types and curve bars are up to their bands too ('bands'), or once the deck holds this many nonland cards.
- */
-export type BuildHandoffPoint = 'roles' | 'bands' | { nonland: number };
-
-/** A second scorer for the rest of a build: a learned row that scores every pick from the handoff point on. */
-export interface BuildHandoff {
-  at: BuildHandoffPoint;
-  learned: LearnedRanker;
 }
 
 const NO_STAND_INS: ReadonlyMap<number, RankCard> = new Map();
@@ -370,27 +346,14 @@ export function buildDeck(input: BuildInput): BuildRanking {
   // The learned add score (`scoring.learned`) for nonland cards, when a ranker is set and the mode's scorer
   // (`build.scorer`) doesn't ask for the blend; the blend otherwise.
   const scorer = scoring.build.scorer?.[fromCollection ? 'collection' : 'allCards'] ?? 'learned';
-  const scorerCandidates = [...new Set([...input.poolIds, ...(input.fillIds ?? [])])].map((cardId) => ({
-    cardId,
-    rates: rates.get(cardId) ?? null,
-  }));
-  const scorerAsked = { bracket, month: input.month, plan: input.plan, ease: input.ease };
-  const ownScorer = learnedScorer(
+  const learned = learnedScorer(
     scorer === 'blend' ? null : (scoring.learned ?? null),
-    scorerCandidates,
+    [...new Set([...input.poolIds, ...(input.fillIds ?? [])])].map((cardId) => ({ cardId, rates: rates.get(cardId) ?? null })),
     cards,
     corpus,
     input.staples,
-    scorerAsked,
+    { bracket, month: input.month, plan: input.plan },
   );
-  // The second scorer and whether it has taken over yet (evaluation only).
-  const handoff = input.handoff ?? null;
-  const laterScorer = handoff ? learnedScorer(handoff.learned, scorerCandidates, cards, corpus, input.staples, scorerAsked) : null;
-  let handedOff = false;
-  const handOffAt = (point: 'roles' | 'bands') => {
-    if (handoff?.at === point) handedOff = true;
-  };
-  let nonlandHeld = 0;
 
   /** m(c | deck): the add score against a deck's role shortfalls, curve and affinity. */
   const marginal = (
@@ -402,7 +365,7 @@ export function buildDeck(input: BuildInput): BuildRanking {
     const card = cards.get(id) as RankCard;
     const { gap, roleIds } = roleGap([...(roles.get(id) ?? [])], shortfalls);
     const land = isFrontLand(card.summary.typeLine);
-    const fitted = (handedOff ? laterScorer : ownScorer)?.(id, affinity ? affinity.value : null);
+    const fitted = learned?.(id, affinity ? affinity.value : null);
     if (fitted) return { score: fitted, roleIds, pairedWith: affinity?.pairedWith ?? [] };
     const score: ScoreBreakdown = blendScore(
       {
@@ -445,8 +408,6 @@ export function buildDeck(input: BuildInput): BuildRanking {
     for (const role of roles.get(id) ?? []) roleCounts.set(role, (roleCounts.get(role) ?? 0) + 1);
     const card = cards.get(id);
     if (card && !isFrontLand(card.summary.typeLine)) {
-      nonlandHeld++;
-      if (handoff && typeof handoff.at === 'object' && nonlandHeld >= handoff.at.nonland) handedOff = true;
       const bucket = curveBucket(card.summary.manaValue);
       curveCounts.set(bucket, (curveCounts.get(bucket) ?? 0) + 1);
       const type = statCardType(card.summary.typeLine);
@@ -455,7 +416,6 @@ export function buildDeck(input: BuildInput): BuildRanking {
     if (isGameChanger(id)) gameChangers++;
     if (bracketFacts.cards.extraTurns.has(id)) extraTurns++;
     tracker?.add(id);
-    input.ease?.add(id);
   };
 
   // Kept cards first, in the order given; basic lands among them are left to the land step. A kept card no Commander
@@ -600,7 +560,6 @@ export function buildDeck(input: BuildInput): BuildRanking {
     if (deck.length === before && buys(role.roleId)) phase(openNonland, once, 'fill', null, rule);
     if (deck.length === before) done.add(role.roleId);
   }
-  handOffAt('roles');
   // Card types up to the low edge of their bands, without pushing anything over its own.
   for (const [type, target] of typeTargets) {
     const aim = Math.ceil(lowerEdge(target));
@@ -618,7 +577,6 @@ export function buildDeck(input: BuildInput): BuildRanking {
     phase(nonlandPool, room, 'pick', null, rule);
     if (buys(CURVE_LINE)) phase(openNonland, room, 'fill', null, rule);
   });
-  handOffAt('bands');
   phase(nonlandPool, nonlandRoom, 'pick', null, { anyBand: true });
   if (fill === 'value' && fromCollection) phase(openNonland, nonlandRoom, 'fill', null, { anyBand: true, byValue: true });
 
