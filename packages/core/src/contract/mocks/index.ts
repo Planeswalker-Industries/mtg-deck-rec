@@ -841,6 +841,17 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
   };
   const activeLookupFor = (commanderId: CardId) =>
     [...lookups.entries()].find(([id, l]) => l.commanderId === commanderId && lookupProgress(id).status !== 'done')?.[0];
+  const lookedUp = (commanderId: CardId) =>
+    [...lookups.entries()].some(([id, l]) => l.commanderId === commanderId && lookupProgress(id).status === 'done');
+  /**
+   * The mock analysis, where a partner pair has no play data until each partner's lookup has finished, so the deck
+   * tool's pair lookup (T126) runs on mocks. A lone commander keeps its data.
+   */
+  const analyzeWithLookups = (deck: DeckInput): DeckAnalysis => {
+    const analysis = analyze(deck);
+    if (deck.commanders.length < 2 || deck.commanders.every(lookedUp)) return analysis;
+    return { ...analysis, commanderKey: { ...analysis.commanderKey, deckCount: 0, confidence: 'none' } };
+  };
 
   const actions: ActionsApi = {
     async getDeckCoverage(input) {
@@ -902,7 +913,7 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
       if (text.length > 20_000) return delay(fail('PAYLOAD_TOO_LARGE', 'Decklist exceeds 20 KB.'));
       const lines = mockParse(text);
       const resolved = lines.every((l) => l.resolution.status === 'resolved');
-      return delay(ok({ lines, analysis: resolved ? analyze(deckFromLines(lines)) : null }));
+      return delay(ok({ lines, analysis: resolved ? analyzeWithLookups(deckFromLines(lines)) : null }));
     },
 
     async importDeckFromUrl({ url }) {
@@ -911,12 +922,12 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
       }
       if (!/archidekt\.com\/decks\/\d+/i.test(url)) return delay(fail('VALIDATION', 'Unsupported deck URL.'));
       const lines = mockParse(mockDecklistText);
-      return delay(ok({ lines, analysis: analyze(deckFromLines(lines)), source: 'archidekt' as const, sourceUrl: url }), 600);
+      return delay(ok({ lines, analysis: analyzeWithLookups(deckFromLines(lines)), source: 'archidekt' as const, sourceUrl: url }), 600);
     },
 
     async analyzeDeck({ deck }) {
       try {
-        return delay(ok(analyze(deck)));
+        return delay(ok(analyzeWithLookups(deck)));
       } catch (e) {
         return delay(fail('VALIDATION', (e as Error).message));
       }

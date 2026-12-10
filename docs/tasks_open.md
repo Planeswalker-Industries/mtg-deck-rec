@@ -15,7 +15,6 @@ A ticket is a `### Tnnn: Title` heading, one line `Area · note`, then what is l
 
 Deck tool · Sprint `partners-companions` (plan `2026-12-10-partners-companions.md`, owner-approved 2026-12-10); one box per task
 
-- [ ] **Pair lookup:** a pair with no play data can have decks looked up; both partners are queued and followed
 - [ ] **Companion rules:** the ten companions' conditions, contract v47, and validation of a deck's companion
 - [ ] **Companion recommendations:** Add, Swap and Fix drop cards that break the condition; Cut deals breaking cards first
 - [ ] **Companion saving:** saved decks keep the companion; price totals and coverage count it
