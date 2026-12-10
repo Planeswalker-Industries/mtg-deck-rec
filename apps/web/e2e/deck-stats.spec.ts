@@ -1,4 +1,4 @@
-import { FIX_MOVE, expect, openFix, openSwap, test, type Locator, type Page } from "./fixtures";
+import { FIX_MOVE, expect, fixMovedOn, openFix, openSwap, swapNothingLeft, test, type Locator, type Page } from "./fixtures";
 
 /** Footer button of the docked readout; its name reads "Deck stats Mild, 5 of 17 in line". */
 const FOOTER_NAME = /^Deck stats/;
@@ -86,7 +86,7 @@ test.describe("deck stats on a phone", () => {
     const recs = page.getByRole("region", { name: "Recommendations" });
     if ((await firstStep(page)) === "Add") await openFix(page);
     const move = recs.getByRole("region", FIX_MOVE);
-    const nothingToFix = recs.getByRole("button", { name: /^Next: (swap|finish)$/ });
+    const nothingToFix = fixMovedOn(page);
     await expect(move.or(nothingToFix).first()).toBeVisible({ timeout: 60_000 });
     test.skip(!(await move.isVisible()), "no Fix move in this data");
     await expectAboveFooter(page, [
@@ -135,7 +135,7 @@ test.describe("deck stats on a phone", () => {
 
     const rater = recs.getByRole("region", { name: "Swipe through cards to replace" });
     const swapIn = rater.getByRole("button", { name: SWAP_IN });
-    const nothingLeft = recs.getByRole("button", { name: "Next: finish" });
+    const nothingLeft = swapNothingLeft(recs);
     await expect(swapIn.or(nothingLeft)).toBeVisible({ timeout: 20_000 });
     test.skip(await nothingLeft.isVisible(), "no replacements in this data");
     await expectAboveFooter(page, [swapIn, rater.getByRole("button", { name: NEXT_OPTION })]);

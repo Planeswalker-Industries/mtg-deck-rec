@@ -91,7 +91,14 @@ export function validateCommanderDeck(
       issue('OUTSIDE_COLOR_IDENTITY', `${card.name} is outside your commander's colors.`, card.id);
     }
     const limit = card.copyLimit === 0 ? Number.POSITIVE_INFINITY : (card.copyLimit ?? 1);
-    if (quantity > limit) issue('SINGLETON_VIOLATION', `${card.name}: ${quantity} copies, but the limit is ${limit}.`, card.id);
+    if (quantity > limit) {
+      issues.push({
+        code: 'SINGLETON_VIOLATION',
+        message: `${card.name}: ${quantity} copies, but the limit is ${limit}.`,
+        cardId: card.id,
+        limit,
+      });
+    }
     if (card.gameChanger) gameChangers++;
   }
 

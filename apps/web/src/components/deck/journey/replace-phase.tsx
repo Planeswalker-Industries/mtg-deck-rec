@@ -5,15 +5,14 @@ import type { CardId, CardSummary, CommanderKeyId, CutReason } from "@mtg/core/c
 import { DealtCard } from "@/components/cards/dealt-card";
 import { PocketGrid } from "@/components/cards/pocket-grid";
 import { PageTour } from "@/components/tour/page-tour";
-import { Button } from "@/components/ui/button";
 import type { JourneySwap } from "@mtg/core/journey";
 import { displayName } from "@/lib/cards";
-import { cutReasonShortLabel, emptySwapMessage } from "@/lib/labels";
+import { cutReasonShortLabel } from "@/lib/labels";
 import { PanelError } from "../panel-state";
 import { ShuffleDeck } from "../shuffle-deck";
 import { SwipeRater } from "../swipe-rater";
 import { NextBar, PhaseIntro } from "./journey-stepper";
-import { SwipeDone } from "./single-swipe";
+import { StepDone } from "./step-done";
 import type { DeckJourney } from "./use-deck-journey";
 import { SECTION_TITLE } from "@/lib/constants";
 
@@ -160,22 +159,15 @@ export function ReplacePhase({
       </section>
     ) : null;
 
-  // A sitting that dealt nothing says there was nothing to deal, not that the player has seen every card.
+  // A sitting that dealt nothing had nothing to deal, not a player who has seen every card. Either way Swap moves on to
+  // Finish by itself (`StepDone`).
   const noSwaps = nothingDealt === journey.replace.version && open.length > 0;
   const nothingLeft = (
-    <SwipeDone
-      message={
-        targets.length === 0
-          ? "Nothing left that something else does clearly better."
-          : noSwaps
-            ? emptySwapMessage.NOTHING_OWNED_FITS
-            : "That's every card worth a second look."
-      }
-    >
-      <Button type="button" size="lg" onClick={toReview}>
-        Next: finish
-      </Button>
-    </SwipeDone>
+    <StepDone
+      journey={journey}
+      message={targets.length === 0 || noSwaps ? "Nothing to swap." : "That's every card worth a second look."}
+      onNext={toReview}
+    />
   );
 
   if (view === "list") {
@@ -261,7 +253,7 @@ export function ReplacePhase({
             declined={declined}
             skipTarget={skipTarget}
             // A card with no replacement on any rung is stepped over, never dealt empty; when that is every card, the
-            // step says so and waits rather than move on to Finish by itself.
+            // step moves on to Finish (`nothingLeft`).
             skipEmpty
             onFinish={toReview}
             // The stepper's Finish is on screen above; the card's line keeps to the count.

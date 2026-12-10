@@ -1,5 +1,6 @@
 import { sessionCopies, type CollectionCopies } from "@mtg/core/collection";
 import type { ApiError, CardId, DeckId, RecContext, Result } from "@mtg/core/contract";
+import { usableBudget } from "@mtg/core/scoring";
 import { parseInput, type InputSchema } from "@mtg/core/schemas";
 import { accountCollectionCopies, accountOwnedCardIds } from "./account-collection";
 import { createAuthClient } from "./auth";
@@ -59,6 +60,17 @@ async function accountCopies(deckId: DeckId | undefined): Promise<CollectionCopi
 }
 
 /**
+ * The request with the budget it is run with (`usableBudget`): a $0 card cap is the collection's budget, so a request
+ * without a collection drops it rather than be left with nothing but basic lands.
+ */
+function withUsableBudget<I extends { context: RecContext }>(input: I): I {
+  const { budget, ...context } = input.context;
+  const usable = usableBudget(budget, context.ownership !== null);
+  if (usable === budget) return input;
+  return { ...input, context: usable ? { ...context, budget: usable } : context };
+}
+
+/**
  * The shared flow for POST /api/recs/*: count the request against the visitor's budget, validate the body, read the
  * collection (a session's from the request, an account's copies and built decks from the database), run, and map
  * failures to status codes.
@@ -85,18 +97,19 @@ export async function handleRecsRequest<I extends { context: RecContext }, T>(
 
   const input = parseInput(schema, await request.json().catch(() => null));
   if (!input.ok) return errorResponse((await limit) ?? input.error);
+  const data = withUsableBudget(input.data);
 
   // Never rejects: every outcome is a response, so the budget check decides alone whether it is sent.
   const answer = async (): Promise<Response> => {
     try {
-      const { ownership } = input.data.context;
+      const { ownership } = data.context;
       let collection = sessionCopies(ownership);
       if (ownership?.kind === "account") {
         // The pool or the ranking depends on the collection, so an account collection is read first.
         collection = await accountCopies(ownership.deckId);
         if (!collection) return errorResponse({ code: "UNAUTHENTICATED", message: "Sign in to use your saved collection." });
       }
-      return Response.json({ ok: true, data: await run(db, input.data, collection) } satisfies Result<T>);
+      return Response.json({ ok: true, data: await run(db, data, collection) } satisfies Result<T>);
     } catch (err) {
       if (err instanceof NotFoundError) return errorResponse({ code: "NOT_FOUND", message: err.message });
       // The browser tries again (`post` in lib/api/real.ts): only a last try that fails opens a ticket.

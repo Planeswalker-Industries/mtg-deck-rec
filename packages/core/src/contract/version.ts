@@ -193,5 +193,8 @@
  * `printings` (CollectionPrintingDetail: set, collector number, artist, price per finish); CollectionCardDetail gains
  * `oracleText`, and its `tags` are now the card's own tags only, not those it inherits. ActionsApi gains
  * setCollectionPrintingChoice, getMyCollectionArt and setCollectionArt. Additive apart from the narrower tags.
+ *
+ * v46 (2026-12-09): copy limits on Fix (owner approved 2026-12-09). DeckIssue gains optional `limit`, set on
+ * SINGLETON_VIOLATION: the copies the card allows, so Fix takes out the extra ones. Additive.
  */
-export const CONTRACT_VERSION = 45;
+export const CONTRACT_VERSION = 46;
