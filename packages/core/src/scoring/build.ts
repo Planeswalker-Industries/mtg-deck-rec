@@ -59,7 +59,6 @@ import {
   stapleOf,
   roleTargetsFor,
   type CardPlayRates,
-  type PlanContext,
   type RankCard,
   type RankCorpus,
 } from './rank';
@@ -233,11 +232,6 @@ export interface BuildInput {
   /** The current month, 'YYYY-MM' (`monthOf`): cards' ages for a v2 learned ranker, which requires it. */
   month?: string | null;
   /**
-   * The deck's plan (T122, evaluation only): a v3 learned ranker's plan inputs, which it requires. It holds for the
-   * whole build; rankers before v3 and the blend ignore it.
-   */
-  plan?: PlanContext | null;
-  /**
    * How far role quotas fill (T122, evaluation only): 'target' (the default) to the rounded target, 'lowEdge' only to the
    * low edge of the role's band, as card types and curve bars fill; the greedy fill decides the rest.
    */
@@ -352,7 +346,7 @@ export function buildDeck(input: BuildInput): BuildRanking {
     cards,
     corpus,
     input.staples,
-    { bracket, month: input.month, plan: input.plan },
+    { bracket, month: input.month },
   );
 
   /** m(c | deck): the add score against a deck's role shortfalls, curve and affinity. */

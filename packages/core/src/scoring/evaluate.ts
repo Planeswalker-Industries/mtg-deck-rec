@@ -229,7 +229,15 @@ export interface GateInput {
   seed: number;
   /** Fewer commanders than this fail the gate: too few to judge. */
   minCommanders: number;
+  /**
+   * How overall recall is judged. `rise` (the default): its paired interval lies wholly above zero. `no-harm`: the
+   * interval's top reaches zero or above, so the candidate isn't clearly worse (for a change made to fix a fault, not
+   * to find more cards). Buckets and non-staple recall are checked the same way in both.
+   */
+  bar?: GateBar;
 }
+
+export type GateBar = 'rise' | 'no-harm';
 
 export interface GateResult {
   pass: boolean;
@@ -249,6 +257,7 @@ const pct = (n: number) => `${(n * 100).toFixed(2)}%`;
 export function evaluateGate(input: GateInput): GateResult {
   const difference = bootstrapDifference(input.baselineRecall, input.candidateRecall, input.resamples, input.seed);
   const deep = bootstrapDifference(input.baselineDeepRecall, input.candidateDeepRecall, input.resamples, input.seed);
+  const noHarm = input.bar === 'no-harm';
   const checks: GateResult['checks'] = [
     {
       name: 'enough commanders',
@@ -256,8 +265,8 @@ export function evaluateGate(input: GateInput): GateResult {
       detail: `${input.baselineRecall.length} held-out commanders (at least ${input.minCommanders})`,
     },
     {
-      name: 'recall rises',
-      pass: difference.low > 0,
+      name: noHarm ? 'recall holds' : 'recall rises',
+      pass: noHarm ? difference.high >= 0 : difference.low > 0,
       detail: `${pct(difference.mean)} (95% interval ${pct(difference.low)} to ${pct(difference.high)})`,
     },
     ...input.buckets.map((b) => ({

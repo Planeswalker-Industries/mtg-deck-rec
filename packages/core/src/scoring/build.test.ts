@@ -5,8 +5,8 @@ import { buildTally, gradeDeck, STAT_TOLERANCE_SHARE, toTallyCard } from '../jou
 import { planFixes, type FixCard } from '../journey/fix';
 import { affinityTracker, deckAffinity, gatePairs, pmiIndex } from './affinity';
 import { buildDeck, landTargets, manaSymbols, splitBasics, type BasicColour, type BuildInput } from './build';
-import { LEARNED_ADD_FEATURES_V2, LEARNED_ADD_FEATURES_V3, type LearnedRanker } from './learned-adds';
-import { rankAdds, type CardPlayRates, type PlanContext, type RankCard, type RankCorpus } from './rank';
+import { LEARNED_ADD_FEATURES_V2, type LearnedRanker } from './learned-adds';
+import { rankAdds, type CardPlayRates, type RankCard, type RankCorpus } from './rank';
 import { scoringConfigSchema, type ScoringConfig } from './config';
 import { TEST_CORPUS_SETTINGS, TEST_SCORING } from './test-config';
 
@@ -254,46 +254,6 @@ describe('buildDeck', () => {
     const scoring = { ...TEST_SCORING, learned };
     expect(() => buildDeck(input({ scoring }))).toThrow(/month/);
     expect(buildDeck(input({ scoring, month: '2026-12' })).feasibility.filled).toBe(99);
-  });
-
-  describe('with a plan (T122)', () => {
-    const V2_PARAMS = { tiltPriorDecks: 100, commanderBandPriorDecks: 20, newCardMonths: 6 };
-    const ranker = (version: 2 | 3): LearnedRanker => {
-      const features = version === 3 ? [...LEARNED_ADD_FEATURES_V3] : [...LEARNED_ADD_FEATURES_V2];
-      const weights = new Array<number>(features.length).fill(0);
-      if (version === 3) weights[features.indexOf('plan lift (log)')] = 1;
-      else weights[features.indexOf('commander rate (logit)')] = 1;
-      const shape = { weights, mean: weights.map(() => 0), scale: weights.map(() => 1), calibration: { slope: 1, intercept: 0 } };
-      return version === 3
-        ? { version, features, ...shape, params: V2_PARAMS, plans: { model: 'test plans', priorWeight: 0.5 }, fittedOn: 'test' }
-        : { version, features, ...shape, params: V2_PARAMS, fittedOn: 'test' };
-    };
-    /** A plan that lifts these spells eightfold over their colours' rate and leaves every other card at lift 1. */
-    const planLifting =
-      (ids: readonly number[]): PlanContext =>
-      (cardId) => ({ lift: ids.includes(cardId) ? 8 : 1, colourRate: 0.05, expectedCards: 60 });
-    const lateSpells = [71, 72, 73, 74, 75, 77, 78, 79, 80];
-    const month = '2026-12';
-
-    it('builds exactly as before without a plan, and rankers before v3 ignore one', () => {
-      const plan = planLifting(lateSpells);
-      expect(buildDeck(input({ plan: null }))).toEqual(buildDeck(input()));
-      expect(buildDeck(input({ plan }))).toEqual(buildDeck(input()));
-      const v2 = { ...TEST_SCORING, learned: ranker(2) };
-      expect(buildDeck(input({ scoring: v2, month, plan }))).toEqual(buildDeck(input({ scoring: v2, month })));
-    });
-
-    it("reorders the pool by the plan's lift under a v3 ranker", () => {
-      const v3 = { ...TEST_SCORING, learned: ranker(3) };
-      const onPlan = deckIds(buildDeck(input({ scoring: v3, month, plan: planLifting(lateSpells) })));
-      const offPlan = deckIds(buildDeck(input({ scoring: v3, month, plan: planLifting([]) })));
-      for (const id of lateSpells) expect(onPlan).toContain(id);
-      for (const id of [78, 79, 80]) expect(offPlan).not.toContain(id);
-    });
-
-    it('refuses a v3 ranker without the plan', () => {
-      expect(() => buildDeck(input({ scoring: { ...TEST_SCORING, learned: ranker(3) }, month }))).toThrow(/plan/);
-    });
   });
 
   describe('role quotas to the low edge (T122)', () => {
