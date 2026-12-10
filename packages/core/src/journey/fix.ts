@@ -39,7 +39,6 @@ export interface FixMove {
   out: CardSummary;
 }
 
-
 /** A pair the player passed on. */
 export interface FixPair {
   inId: CardId;
@@ -61,6 +60,11 @@ export interface FixInput {
   protectedIds: readonly CardId[];
   /** Main-deck cards no deck under these commanders may hold (not legal, outside their colours): the first line. */
   illegalIds: readonly CardId[];
+  /**
+   * Cards the deck holds more copies of than they allow, with the copies allowed (Deck stats' SINGLETON_VIOLATION):
+   * the copies past the limit count on the first line too, and taking one out is a move for it.
+   */
+  copyLimits?: ReadonlyMap<CardId, number> | undefined;
   /** A line `nextFixMove` tries before the others (Deck stats' "Fix" on that line). Plans keep their own order. */
   focusLine?: string | undefined;
   /** Money left to spend this round (T091); absent without a spend budget. An unpriced card to buy never fits it. */
@@ -139,6 +143,7 @@ interface Work {
   removed: Set<CardId>;
   kept: Set<CardId>;
   illegal: Set<CardId>;
+  copyLimits: ReadonlyMap<CardId, number>;
   /** Money left to spend; undefined without a spend budget. */
   spendLeft: number | undefined;
 }
@@ -165,7 +170,8 @@ const inDeck = (tally: DeckTally, id: CardId) => tally.main.has(id) || tally.com
 
 /** Whether a combo is over the line for the chosen bracket, as Deck stats reads it. */
 const comboOver = (combo: ComboRef, chosen: Bracket, limits: StatTargets['bracketLimits']) =>
-  combo.minBracket > chosen || (chosen < limits.extraTurnLoopFromBracket && combo.results.some((r) => limits.extraTurnLoopResults.includes(r)));
+  combo.minBracket > chosen ||
+  (chosen < limits.extraTurnLoopFromBracket && combo.results.some((r) => limits.extraTurnLoopResults.includes(r)));
 
 /**
  * The pieces of the deck's complete combos the chosen bracket allows: Fix never takes one out. A combo over the bracket
@@ -218,6 +224,13 @@ function bracketGap(tally: DeckTally, targets: StatTargets, bracket: BracketInpu
   return { gap, offenders };
 }
 
+/** Whether a copy of the card counts on the legal line: the card isn't allowed, or the deck holds too many copies. */
+const breaksRule = (work: Work, id: CardId): boolean => {
+  if (work.illegal.has(id)) return true;
+  const limit = work.copyLimits.get(id);
+  return limit !== undefined && (work.tally.main.get(id)?.quantity ?? 0) > limit;
+};
+
 const ignored = (work: Work, line: string) => work.choices[line] === 'ignore' && !NEVER_IGNORED.has(line);
 
 /** The lines that are plain counts: every one but the colour rows. */
@@ -228,10 +241,12 @@ function countLines(work: Work, offenders: Set<CardId>): Line[] {
     if (!ignored(work, line)) lines.push({ key: line, line, group, gap, over: true });
   };
   const band = (key: string, line: string, group: number, value: number, target: number) => {
-    if (!ignored(work, line)) lines.push({ key, line, group, gap: cardsOutsideBand(value, target), over: value > target, band: { value, target } });
+    if (!ignored(work, line))
+      lines.push({ key, line, group, gap: cardsOutsideBand(value, target), over: value > target, band: { value, target } });
   };
   let illegal = 0;
   for (const id of work.illegal) illegal += tally.main.get(id)?.quantity ?? 0;
+  for (const [id, limit] of work.copyLimits) if (!work.illegal.has(id)) illegal += Math.max(0, (tally.main.get(id)?.quantity ?? 0) - limit);
   rule(LEGAL, GROUP.legal, illegal);
   const bracket = bracketGap(tally, targets, work.bracket);
   for (const id of bracket.offenders) offenders.add(id);
@@ -290,7 +305,7 @@ function bandKeys(card: TallyCard): string[] {
 
 /** Whether a copy of the card counts on a line. */
 function onLine(c: Candidate, key: string, work: Work, snap: Snapshot): boolean {
-  if (key === LEGAL) return work.illegal.has(c.card.id);
+  if (key === LEGAL) return breaksRule(work, c.card.id);
   if (key === BRACKET) return snap.offenders.has(c.card.id);
   if (key.startsWith(SOURCES_PREFIX)) {
     const colour = key.slice(SOURCES_PREFIX.length);
@@ -317,7 +332,8 @@ const liveIns = (work: Work, line: Line): Candidate[] =>
   );
 
 /** Whether the money left pays for a card: always for an owned card, a basic land, or without a spend budget. */
-const affordable = (work: Work, c: Candidate): boolean => withinBudget(c.fix.card, c.fix.owned !== null, isBasicLand(c.card), work.spendLeft ?? null);
+const affordable = (work: Work, c: Candidate): boolean =>
+  withinBudget(c.fix.card, c.fix.owned !== null, isBasicLand(c.card), work.spendLeft ?? null);
 
 /** What bringing a card in costs: its price when the player doesn't own it and it isn't a basic land. */
 const costOf = (c: Candidate): number => (c.fix.owned !== null || isBasicLand(c.card) ? 0 : (c.fix.card.price?.usd ?? 0));
@@ -364,7 +380,7 @@ function valid(work: Work, snap: Snapshot, line: Line, cardIn: Candidate, cardOu
   };
   for (const key of cardIn.keys) if (!cardOut.keys.includes(key) && !band(key, 1)) return false;
   for (const key of cardOut.keys) if (!cardIn.keys.includes(key) && !band(key, -1)) return false;
-  if (work.illegal.has(cardOut.card.id) && !move(LEGAL, (snap.lines.get(LEGAL)?.gap ?? 1) - 1)) return false;
+  if (breaksRule(work, cardOut.card.id) && !move(LEGAL, (snap.lines.get(LEGAL)?.gap ?? 1) - 1)) return false;
   if ((cardIn.bracket || cardOut.bracket) && snap.lines.has(BRACKET)) {
     const gap = withPair(work, cardIn.card, cardOut.card, () => bracketGap(work.tally, work.targets, work.bracket).gap);
     if (!move(BRACKET, gap)) return false;
@@ -401,7 +417,11 @@ function pairOrder(work: Work, snap: Snapshot, line: Line): { ins: Candidate[]; 
   if (!line.over) return { ins: ins.filter((c) => onLine(c, line.key, work, snap)), outs, outMajor: false };
   const short = brokenLines(snap).filter((l) => !l.over);
   const helps = (c: Candidate) => short.some((l) => onLine(c, l.key, work, snap));
-  return { ins: [...ins.filter(helps), ...ins.filter((c) => !helps(c))], outs: outs.filter((c) => onLine(c, line.key, work, snap)), outMajor: true };
+  return {
+    ins: [...ins.filter(helps), ...ins.filter((c) => !helps(c))],
+    outs: outs.filter((c) => onLine(c, line.key, work, snap)),
+    outMajor: true,
+  };
 }
 
 /** Whether Fix may offer a pair for a line: valid, and not passed on unless `withSkipped`. */
@@ -451,6 +471,7 @@ function start(input: FixInput): Work {
     removed: new Set(),
     kept: new Set(input.protectedIds),
     illegal: new Set(input.illegalIds),
+    copyLimits: input.copyLimits ?? new Map(),
     spendLeft: input.spendLeftUsd,
   };
 }
@@ -635,7 +656,12 @@ export function fixLines(input: FixInput): FixLine[] {
     const known = out.get(line.line);
     // The curve's bars read as one line: open while any bar has a move left.
     if (!known) out.set(line.line, { line: line.line, gap: line.gap, blocked });
-    else out.set(line.line, { line: line.line, gap: known.gap + line.gap, blocked: known.blocked === null || blocked === null ? null : known.blocked });
+    else
+      out.set(line.line, {
+        line: line.line,
+        gap: known.gap + line.gap,
+        blocked: known.blocked === null || blocked === null ? null : known.blocked,
+      });
   }
   return [...out.values()];
 }

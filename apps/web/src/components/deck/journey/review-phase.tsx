@@ -14,7 +14,7 @@ import type { ShoppingCart } from "@/components/decks/use-shopping-cart";
 import { CardPlate } from "@/components/cards/card-plate";
 import { PageTour } from "@/components/tour/page-tour";
 import { Button } from "@/components/ui/button";
-import { PHONE_HIT_AREA, TEXT_LINK, LABEL_TITLE, SECTION_TITLE, FOCUS_RING } from "@/lib/constants";
+import { PHONE_HIT_AREA, TEXT_LINK, LABEL_TITLE, SECTION_TITLE, FOCUS_RING, LABELLED_ICON } from "@/lib/constants";
 import { deckFileName, downloadText } from "@/lib/deck-download";
 import { formatAsOf } from "@/lib/format";
 import { byCost, groupHeading } from "../deck-group-id";
@@ -166,10 +166,10 @@ export function roundInIds(journey: DeckJourney): CardId[] {
 }
 
 /**
- * Finish: the round's result, shown rather than told. It leads with "Deck Complete!" and the round's Undo, Start over and
- * Save in its top right (owner, 2026-11-23), the cart total and Buy on TCGplayer as the seal (or, when the collection
- * supplies every card, the upgrades worth buying and their Buy), with Copy and Download in one outline row
- * beside it (T102); the card count sits on the heading's line (owner, 2026-11-24). Then one Deck stats sheet: the deck's
+ * Finish: the round's result, shown rather than told. It leads with "Deck Complete!" and, on its line, the round's Undo
+ * and Start over and the Copy and Download symbols (owner, 2026-12-10; the stepper's Finish seal saves); the card count
+ * sits on the heading's line too (owner, 2026-11-24). Under it, when there are cards to buy, the cart total and Buy on
+ * TCGplayer (or, when the collection supplies every card, the upgrades worth buying and their Buy) (T102). Then one Deck stats sheet: the deck's
  * value before and after (with a collection), each stat line as a ring from where the round started to where it ends
  * against its aim, and each line still off with its reason and what the player can do about it (T087). Then the shopping list, every change as card plates (Out beside
  * In) and the finished decklist laid out by type on the plates the deck editor uses.
@@ -286,8 +286,9 @@ export function ReviewPhase({
       ),
     };
   };
-  const before = deckStats(journey.before);
-  const after = deckStats(journey.after);
+  // The companion is priced with the deck, never counted in it (T126).
+  const before = deckStats(journey.before, journey.companion);
+  const after = deckStats(journey.after, journey.companion);
   const asOf = after.priceAsOf ?? before.priceAsOf;
   const changes = changesOf(journey);
   const outs = changes.flatMap((c) => (c.out ? [c.out] : []));
@@ -315,6 +316,7 @@ export function ReviewPhase({
   // The shopping list shows unless it would only repeat the top sheet's "You own every card." (its scope toggle and a
   // removal's empty state still have a use there).
   const listed = !(cart.list?.count === 0 && cart.removed.length === 0 && !cart.scopeToggle);
+  const toBuy = (cart.list?.count ?? 0) > 0;
   const nothingToBuy = cart.fromCollection
     ? "You own every card."
     : cart.removed.length > 0
@@ -324,22 +326,23 @@ export function ReviewPhase({
         : "Nothing to buy.";
 
   /*
-   * Finish leads with the deck being done and what it costs to get (T102): the total and Buy, the page's seal, then the
-   * other ways to take the deck away in one outline row. Deck stats, the lines still off and their Fix links follow in one
+   * Finish leads with the deck being done, the ways to take it away beside it, and what it costs to get (T102): the
+   * total and Buy, when there is anything to buy. Deck stats, the lines still off and their Fix links follow in one
    * sheet; then the shopping list, the changes and the decklist. On a phone that is one column. From xl (the Deck stats
    * rail already takes a right column from lg) the shopping list is an aside on the right from the top, kept in view
    * while the rest scrolls; the left items name only their column, so auto-placement stacks them in rows 1-4 beside it.
    */
   return (
     // Without the shopping list there is no aside, so the page keeps one column rather than an empty right one.
-    <div className={cn("flex flex-col gap-4", listed && "xl:grid xl:grid-cols-[minmax(0,1fr)_20rem] xl:items-start")}>
+    <div className={cn("flex flex-col gap-4", listed && "xl:grid xl:grid-cols-[minmax(0,1fr)_22rem] xl:items-start")}>
       <PageTour id={TOUR} />
       <Sheet padding="compact" inset aria-labelledby="review-ready" className="flex flex-col gap-3 xl:col-start-1">
         {/*
-          The round's Undo, Start over and Save sit in the top right, as on every step, on the heading's line (owner,
-          2026-11-23): the heading steps down a size on phones so both fit the 390 px width.
+          The round's Undo and Start over, then Copy and Download, sit in the top right on the heading's line (owner,
+          2026-11-23; Save left for the Finish seal and Copy and Download moved up, 2026-12-10). One line at 390 px: the
+          count drops under the heading rather than the buttons under it.
         */}
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center justify-between gap-1 sm:gap-2">
           {/*
             The card count beside the heading, as the Decklist's: before → after only when the round changed it. Outside
             the <h2>, so the heading (and the section it names) keeps its plain name.
@@ -353,15 +356,25 @@ export function ReviewPhase({
               <span className="text-sm text-muted-foreground"> cards</span>
             </span>
           </div>
-          <RoundControls
-            canUndo={journey.canUndo}
-            onUndo={journey.undo}
-            onStartOver={journey.restart}
-            save={save}
-            busy={blocked}
-            className="shrink-0"
-            tour={TOUR}
-          />
+          <div className="flex shrink-0 items-center gap-1">
+            <RoundControls canUndo={journey.canUndo} onUndo={journey.undo} onStartOver={journey.restart} busy={blocked} tour={TOUR} />
+            {/* Icon over word, as Undo and Start over (owner, 2026-12-10). */}
+            <div data-tour={`${TOUR}.export`} className="flex gap-1">
+              <CopyDecklistButton text={journey.resultText} iconOnly disabled={blocked} />
+              <Button
+                type="button"
+                variant="ghost"
+                className={LABELLED_ICON}
+                disabled={blocked}
+                aria-label="Download text"
+                title="Download text"
+                onClick={() => downloadText(journey.resultText(), deckFileName(deck.commanders.map((id) => journey.cards.get(id)?.name)))}
+              >
+                <Download aria-hidden />
+                Download
+              </Button>
+            </div>
+          </div>
         </div>
         {overBy > 0 && (
           <Alert variant="warning">
@@ -378,7 +391,11 @@ export function ReviewPhase({
             </AlertDescription>
           </Alert>
         )}
-        <CartTotal cart={cart} emptyText={nothingToBuy} />
+        {/*
+          With nothing to buy the total and Buy say nothing worth a row (owner, 2026-12-10); a collection that supplies
+          every card still says so, ahead of its upgrades.
+        */}
+        {(toBuy || cart.fromCollection) && <CartTotal cart={cart} emptyText={nothingToBuy} />}
         {/*
           A deck the collection fully supplies has nothing to buy, so Finish offers what would improve it instead (T102),
           with its own Buy in the seal's place.
@@ -386,25 +403,9 @@ export function ReviewPhase({
         {offerUpgrades && journey.workingContext && (
           <Upgrades context={journey.workingContext} onBuy={onBuy} saved={buySaved} className="border-t border-seam pt-3" tour={TOUR} />
         )}
-        {/* From sm the outline row sits beside Buy rather than under it, so the sheet isn't half empty on a wide screen. */}
-        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-start">
+        {toBuy && (
           <BuyButtons carts={cart.carts} onBuy={onBuy} saved={buySaved} seal className="max-sm:items-stretch max-sm:[&_a]:flex-1" />
-          {/* Symbols, not words (owner, 2026-11-23): each names itself to screen readers and on hover. */}
-          <div data-tour={`${TOUR}.export`} className="flex flex-wrap gap-2 sm:py-1">
-            <CopyDecklistButton text={journey.resultText} iconOnly outline disabled={blocked} />
-            <Button
-              type="button"
-              size="icon-lg"
-              variant="outline"
-              disabled={blocked}
-              aria-label="Download text"
-              title="Download text"
-              onClick={() => downloadText(journey.resultText(), deckFileName(deck.commanders.map((id) => journey.cards.get(id)?.name)))}
-            >
-              <Download aria-hidden />
-            </Button>
-          </div>
-        </div>
+        )}
         <CopySaveStatus save={save} />
         {stale && (
           <p role="status" className="text-sm text-muted-foreground">
@@ -412,95 +413,106 @@ export function ReviewPhase({
           </p>
         )}
       </Sheet>
-      <Sheet padding="compact" inset aria-labelledby="review-deck-stats" className="flex flex-col gap-4 xl:col-start-1">
-        <h3 id="review-deck-stats" className="flex items-center justify-between gap-3">
-          <span className={SECTION_TITLE}>Deck stats</span>
-          {report && (
-            // The tour's first step speaks to the score's level: `finish.score.ok`, `.mild` or `.urgent`.
-            <span data-tour={`${TOUR}.score.${report.level}`} className="inline-flex">
-              <FinishScore
-                level={report.level}
-                okCount={report.okCount}
-                total={report.total}
-                celebrated={journey.celebrated}
-                onCelebrate={journey.markCelebrated}
-              />
-            </span>
-          )}
-        </h3>
-        {/*
+      {/*
+        Folds away from its heading, open to start; below lg, where the docked Deck stats bar carries the same, it is
+        hidden (owner, 2026-12-10).
+      */}
+      <Sheet padding="compact" inset aria-labelledby="review-deck-stats" className="max-lg:hidden xl:col-start-1">
+        <details open className="group">
+          <summary className="flex min-h-11 cursor-pointer list-none items-center gap-3 [&::-webkit-details-marker]:hidden">
+            <h3 id="review-deck-stats" className="flex min-w-0 flex-1 items-center justify-between gap-3">
+              <span className={SECTION_TITLE}>Deck stats</span>
+              {report && (
+                // The tour's first step speaks to the score's level: `finish.score.ok`, `.mild` or `.urgent`.
+                <span data-tour={`${TOUR}.score.${report.level}`} className="inline-flex">
+                  <FinishScore
+                    level={report.level}
+                    okCount={report.okCount}
+                    total={report.total}
+                    celebrated={journey.celebrated}
+                    onCelebrate={journey.markCelebrated}
+                  />
+                </span>
+              )}
+            </h3>
+            <ChevronDown aria-hidden className="size-5 shrink-0 text-primary transition-transform group-open:rotate-180" />
+          </summary>
+          <div className="mt-4 flex flex-col gap-4">
+            {/*
           Whole dollars: cents are noise on an estimate. The whole deck, basics and owned cards included, so it is named
           apart from the cart total the shopping list and Deck stats show. Only with a collection: without one the cart
           is the deck but its basics, and two near-equal totals read as a mistake. Cards moved to the heading and the
           average mana value went (owner, 2026-11-24: neither told the player anything here).
         */}
-        {cart.fromCollection && (
-          <dl>
-            <Figure
-              label="Deck value"
-              note={asOf ? `Scryfall, ${formatAsOf(asOf)}${after.unpriced > 0 ? `, ${after.unpriced} unpriced` : ""}` : undefined}
-            >
-              <Move
-                before={Math.round(before.priceUsd)}
-                after={Math.round(after.priceUsd)}
-                verdict={judge(Math.round(before.priceUsd), Math.round(after.priceUsd), null)}
-                format={wholeUsd}
-              />
-            </Figure>
-          </dl>
-        )}
-        {report &&
-          (!fix.ready ? (
-            <p role="status" className="text-sm text-muted-foreground">
-              Checking what is left to fix…
-            </p>
-          ) : leftovers.length === 0 ? null : ( // Nothing left to fix: the heading's closed ring says so.
-            otherLeftovers.length > 0 && (
-              <RulesToFix
-                off={otherLeftovers.filter((l) => l.reason !== "ignored").length}
-                ignored={otherLeftovers.filter((l) => l.reason === "ignored").length}
-              >
-                <ul aria-label="Lines still off" className="flex flex-col gap-2 text-sm">
-                  {otherLeftovers.map((l) => {
-                    const { inline, note } = leftoverParts(l);
-                    return (
-                      <li key={`${l.line}:${l.reason}`} className="flex flex-col gap-1">
-                        <span className={cn("flex min-w-0 items-center gap-2", l.reason === "ignored" && "text-muted-foreground")}>
-                          <Mark state={l.reason === "ignored" ? "ignored" : "off"} />
-                          <span className="min-w-0">{leftoverText(l)}</span>
-                          {inline}
-                        </span>
-                        {note && <span className="pl-6">{note}</span>}
-                      </li>
-                    );
-                  })}
-                </ul>
-              </RulesToFix>
-            )
-          ))}
-        {report && report.stats.length > 0 && (
-          <>
-            {/* The rings fill as the section comes into view: closed to OK, or what is left to do (owner, 2026-11-23). */}
-            <StatRingGroups
-              lines={report.stats}
-              actionFor={(line) => {
-                const leftover = fix.ready ? leftoverByLine.get(line.key) : undefined;
-                return leftover && leftoverParts(leftover).inline;
-              }}
-            />
-            {/* A reason that needs buttons of its own goes under the rings, named by its line. */}
-            {report.stats.map((line) => {
-              const leftover = fix.ready ? leftoverByLine.get(line.key) : undefined;
-              const note = leftover && leftoverParts(leftover).note;
-              return note ? (
-                <div key={line.key} className="flex flex-col gap-1 border-t border-seam pt-2 text-sm">
-                  <span className="font-semibold">{line.label}</span>
-                  {note}
-                </div>
-              ) : null;
-            })}
-          </>
-        )}
+            {cart.fromCollection && (
+              <dl>
+                <Figure
+                  label="Deck value"
+                  note={asOf ? `Scryfall, ${formatAsOf(asOf)}${after.unpriced > 0 ? `, ${after.unpriced} unpriced` : ""}` : undefined}
+                >
+                  <Move
+                    before={Math.round(before.priceUsd)}
+                    after={Math.round(after.priceUsd)}
+                    verdict={judge(Math.round(before.priceUsd), Math.round(after.priceUsd), null)}
+                    format={wholeUsd}
+                  />
+                </Figure>
+              </dl>
+            )}
+            {report &&
+              (!fix.ready ? (
+                <p role="status" className="text-sm text-muted-foreground">
+                  Checking what is left to fix…
+                </p>
+              ) : leftovers.length === 0 ? null : ( // Nothing left to fix: the heading's closed ring says so.
+                otherLeftovers.length > 0 && (
+                  <RulesToFix
+                    off={otherLeftovers.filter((l) => l.reason !== "ignored").length}
+                    ignored={otherLeftovers.filter((l) => l.reason === "ignored").length}
+                  >
+                    <ul aria-label="Lines still off" className="flex flex-col gap-2 text-sm">
+                      {otherLeftovers.map((l) => {
+                        const { inline, note } = leftoverParts(l);
+                        return (
+                          <li key={`${l.line}:${l.reason}`} className="flex flex-col gap-1">
+                            <span className={cn("flex min-w-0 items-center gap-2", l.reason === "ignored" && "text-muted-foreground")}>
+                              <Mark state={l.reason === "ignored" ? "ignored" : "off"} />
+                              <span className="min-w-0">{leftoverText(l)}</span>
+                              {inline}
+                            </span>
+                            {note && <span className="pl-6">{note}</span>}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </RulesToFix>
+                )
+              ))}
+            {report && report.stats.length > 0 && (
+              <>
+                {/* The rings fill as the section comes into view: closed to OK, or what is left to do (owner, 2026-11-23). */}
+                <StatRingGroups
+                  lines={report.stats}
+                  actionFor={(line) => {
+                    const leftover = fix.ready ? leftoverByLine.get(line.key) : undefined;
+                    return leftover && leftoverParts(leftover).inline;
+                  }}
+                />
+                {/* A reason that needs buttons of its own goes under the rings, named by its line. */}
+                {report.stats.map((line) => {
+                  const leftover = fix.ready ? leftoverByLine.get(line.key) : undefined;
+                  const note = leftover && leftoverParts(leftover).note;
+                  return note ? (
+                    <div key={line.key} className="flex flex-col gap-1 border-t border-seam pt-2 text-sm">
+                      <span className="font-semibold">{line.label}</span>
+                      {note}
+                    </div>
+                  ) : null;
+                })}
+              </>
+            )}
+          </div>
+        </details>
       </Sheet>
 
       {listed && (

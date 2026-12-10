@@ -22,7 +22,7 @@ const COLLECTION_DEFAULT_BUDGET: DeckBudget = { cardCapUsd: 0, spendUsd: 0 };
 /** Any commander: about the price of a mid-range staple per card and a preconstructed deck in all. */
 const ANY_DEFAULT_CARD_MAX_USD = 10;
 const ANY_DEFAULT_DECK_MAX_USD = 100;
-const ANY_DEFAULT_BUDGET: DeckBudget = { cardCapUsd: ANY_DEFAULT_CARD_MAX_USD, spendUsd: ANY_DEFAULT_DECK_MAX_USD };
+export const ANY_DEFAULT_BUDGET: DeckBudget = { cardCapUsd: ANY_DEFAULT_CARD_MAX_USD, spendUsd: ANY_DEFAULT_DECK_MAX_USD };
 
 const DEFAULT_BUDGET: Record<BudgetPrefMode, DeckBudget> = { collection: COLLECTION_DEFAULT_BUDGET, any: ANY_DEFAULT_BUDGET };
 

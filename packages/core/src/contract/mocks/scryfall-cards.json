@@ -27,9 +27,7 @@
         "back": null
       },
       "scryfallUri": "https://scryfall.com/card/mkc/202/chulane-teller-of-tales?utm_source=api",
-      "keywords": [
-        "Vigilance"
-      ]
+      "keywords": ["Vigilance"]
     },
     {
       "name": "Sol Ring",
@@ -347,9 +345,7 @@
         "back": null
       },
       "scryfallUri": "https://scryfall.com/card/msc/170/birds-of-paradise?utm_source=api",
-      "keywords": [
-        "Flying"
-      ]
+      "keywords": ["Flying"]
     },
     {
       "name": "Llanowar Elves",
@@ -754,9 +750,7 @@
         "back": null
       },
       "scryfallUri": "https://scryfall.com/card/rvr/40/cyclonic-rift?utm_source=api",
-      "keywords": [
-        "Overload"
-      ]
+      "keywords": ["Overload"]
     },
     {
       "name": "Command Tower",
@@ -924,6 +918,33 @@
       },
       "scryfallUri": "https://scryfall.com/card/mdd/301/forest?utm_source=api",
       "keywords": []
+    },
+    {
+      "name": "Lurrus of the Dream-Den",
+      "oracleId": "3bc757c1-3adb-4321-8832-8e1cc9e687f7",
+      "scryfallId": "5ad36fb2-c44e-4085-ba0d-54277841ad3a",
+      "layout": "normal",
+      "manaValue": 3,
+      "manaCost": "{1}{W/B}{W/B}",
+      "typeLine": "Legendary Creature — Cat Nightmare",
+      "colorIdentity": "WB",
+      "gameChanger": false,
+      "releasedAt": "2020-04-24",
+      "price": {
+        "usd": 1.53,
+        "finish": "nonfoil"
+      },
+      "images": {
+        "front": {
+          "small": "https://cards.scryfall.io/small/front/5/a/5ad36fb2-c44e-4085-ba0d-54277841ad3a.jpg?1783931010",
+          "normal": "https://cards.scryfall.io/normal/front/5/a/5ad36fb2-c44e-4085-ba0d-54277841ad3a.jpg?1783931010",
+          "large": "https://cards.scryfall.io/large/front/5/a/5ad36fb2-c44e-4085-ba0d-54277841ad3a.jpg?1783931010",
+          "artCrop": "https://cards.scryfall.io/art_crop/front/5/a/5ad36fb2-c44e-4085-ba0d-54277841ad3a.jpg?1783931010"
+        },
+        "back": null
+      },
+      "scryfallUri": "https://scryfall.com/card/iko/226/lurrus-of-the-dream-den?utm_source=api",
+      "keywords": ["Lifelink", "Companion"]
     }
   ]
 }

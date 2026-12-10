@@ -62,8 +62,7 @@ const short: DeckInput = { ...base, cards: base.cards.filter((c) => c.cardId !==
 const over: DeckInput = { ...base, cards: [...base.cards, { cardId: 5 as CardId, quantity: 1, section: 'main' }] };
 
 const run = (...actions: JourneyAction[]): JourneyState => actions.reduce(journeyReducer, startJourney(base));
-const mainOf = (deck: DeckInput) =>
-  Object.fromEntries(deck.cards.filter((c) => c.section === 'main').map((c) => [c.cardId, c.quantity]));
+const mainOf = (deck: DeckInput) => Object.fromEntries(deck.cards.filter((c) => c.section === 'main').map((c) => [c.cardId, c.quantity]));
 
 describe('journey reducer', () => {
   it('starts on the first step its deck needs, with nothing changed', () => {
@@ -118,7 +117,9 @@ describe('journey reducer', () => {
 
   it('adds once per card and stops at 100', () => {
     const open = run({ type: 'cut', card: card(2) }, { type: 'cut', card: card(3) });
-    const state = [card(10), card(10), card(11), card(12)].map((c): JourneyAction => ({ type: 'add', card: c })).reduce(journeyReducer, open);
+    const state = [card(10), card(10), card(11), card(12)]
+      .map((c): JourneyAction => ({ type: 'add', card: c }))
+      .reduce(journeyReducer, open);
     expect(state.adds.map((c) => c.id)).toEqual([10, 11]);
     expect(openSlots(state)).toBe(0);
     expect(cutsNeeded(state)).toBe(0);
@@ -154,7 +155,12 @@ describe('journey reducer', () => {
 
   it('adds a basic land more than once, and taking one back out takes one copy', () => {
     const forest = card(60, { typeLine: 'Basic Land — Forest' });
-    const state = run({ type: 'cut', card: card(2) }, { type: 'cut', card: card(3) }, { type: 'add', card: forest }, { type: 'add', card: forest });
+    const state = run(
+      { type: 'cut', card: card(2) },
+      { type: 'cut', card: card(3) },
+      { type: 'add', card: forest },
+      { type: 'add', card: forest },
+    );
     expect(mainOf(workingDeck(state))).toEqual({ 4: 1, 60: 2, [PLAINS]: FULL_PLAINS });
     const undone = journeyReducer(state, { type: 'unadd', cardId: 60 as CardId });
     expect(undone.adds.map((c) => c.id)).toEqual([60]);
@@ -189,11 +195,11 @@ describe('journey reducer', () => {
 
   it('forgets a declined replacement once it is swapped in after all', () => {
     const other: JourneyAction = { type: 'declineSwap', targetId: 3 as CardId, replacementId: 21 as CardId };
-    const state = run(
-      { type: 'declineSwap', targetId: 3 as CardId, replacementId: 20 as CardId },
-      other,
-      { type: 'swap', target: card(3), replacement: card(20) },
-    );
+    const state = run({ type: 'declineSwap', targetId: 3 as CardId, replacementId: 20 as CardId }, other, {
+      type: 'swap',
+      target: card(3),
+      replacement: card(20),
+    });
     expect(state.declinedSwaps).toEqual([{ targetId: 3, replacementId: 21 }]);
   });
 
@@ -234,7 +240,10 @@ describe('Fix moves', () => {
   it('takes out one copy of a basic land per move, and brings one in more than once', () => {
     const forest = card(60, { typeLine: 'Basic Land — Forest' });
     const plains = card(PLAINS, { typeLine: 'Basic Land — Plains' });
-    const state = run({ type: 'fix', move: { line: 'sources:G', in: forest, out: plains } }, { type: 'fix', move: { line: 'sources:G', in: forest, out: plains } });
+    const state = run(
+      { type: 'fix', move: { line: 'sources:G', in: forest, out: plains } },
+      { type: 'fix', move: { line: 'sources:G', in: forest, out: plains } },
+    );
     expect(mainOf(workingDeck(state))).toEqual({ 2: 1, 3: 1, 4: 1, 60: 2, [PLAINS]: FULL_PLAINS - 2 });
     expect(copiesInDeck(state, 60 as CardId)).toBe(2);
   });
@@ -302,8 +311,19 @@ describe('deck helpers', () => {
     );
     expect(copiesInDeck(state, 20 as CardId)).toBe(1);
     const diff = deckDiff(base, workingDeck(state));
-    expect(diff.removed).toEqual(expect.arrayContaining([{ cardId: 2, quantity: 1 }, { cardId: PLAINS, quantity: 1 }, { cardId: 3, quantity: 1 }]));
-    expect(diff.added).toEqual(expect.arrayContaining([{ cardId: 10, quantity: 1 }, { cardId: 20, quantity: 1 }]));
+    expect(diff.removed).toEqual(
+      expect.arrayContaining([
+        { cardId: 2, quantity: 1 },
+        { cardId: PLAINS, quantity: 1 },
+        { cardId: 3, quantity: 1 },
+      ]),
+    );
+    expect(diff.added).toEqual(
+      expect.arrayContaining([
+        { cardId: 10, quantity: 1 },
+        { cardId: 20, quantity: 1 },
+      ]),
+    );
     expect(deckSize(base)).toBe(100);
     expect(deckSize(workingDeck(state))).toBe(99);
   });
@@ -327,6 +347,14 @@ describe('deck helpers', () => {
     const text = decklistFor(base, (id) => names[id] ?? null);
     expect(text).toBe(`Commander\n1 Liesa\n\nDeck\n1 Arcane Signet\n1 Bear\n${FULL_PLAINS} Plains\n`);
   });
+
+  it('keeps the companion in its own block of the decklist', () => {
+    const LURRUS = 90 as CardId;
+    const names: Record<number, string> = { [COMMANDER]: 'Liesa', 2: 'Bear', 3: 'Arcane Signet', [PLAINS]: 'Plains', [LURRUS]: 'Lurrus' };
+    const withCompanion: DeckInput = { ...base, cards: [...base.cards, { cardId: LURRUS, quantity: 1, section: 'companion' }] };
+    const text = decklistFor(withCompanion, (id) => names[id] ?? null);
+    expect(text).toBe(`Commander\n1 Liesa\n\nCompanion\n1 Lurrus\n\nDeck\n1 Arcane Signet\n1 Bear\n${FULL_PLAINS} Plains\n`);
+  });
 });
 
 describe('deckStats', () => {
@@ -347,6 +375,15 @@ describe('deckStats', () => {
       { label: 'Land', count: 4 },
     ]);
   });
+
+  it('prices the companion without counting it in the deck', () => {
+    const asOf = '2026-09-20T00:00:00+00:00' as IsoDateTime;
+    const later = '2026-09-21T00:00:00+00:00' as IsoDateTime;
+    const price = (usd: number, at = asOf) => ({ usd, finish: 'nonfoil' as const, asOf: at, source: 'scryfall' as const });
+    const deck = [{ card: card(1, { manaValue: 1, price: price(2) }), quantity: 1 }];
+    const stats = deckStats(deck, [{ card: card(9, { manaValue: 2, price: price(5, later) }), quantity: 1 }]);
+    expect(stats).toMatchObject({ cards: 1, gameChangers: 0, priceUsd: 7, unpriced: 0, priceAsOf: later });
+    expect(stats.curve.reduce((a, b) => a + b, 0)).toBe(1);
+    expect(deckStats(deck, [{ card: card(9), quantity: 1 }]).unpriced).toBe(1);
+  });
 });
-
-

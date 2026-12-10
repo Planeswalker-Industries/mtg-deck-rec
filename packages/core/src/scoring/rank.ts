@@ -43,6 +43,7 @@ import {
 } from './corpus';
 import { deckAffinity, type DeckCardWeight, type PairLifts } from './affinity';
 import { bracketExclusions, comboResultWeight, cutBracketMarks, overBracket, resultWeigher, type DeckBracketFacts } from './combos';
+import { companionCutIds, companionRejects, withCompanionExclusions, type RankCompanion } from './companion';
 import { scoreCuts, type RoleTarget } from './cut';
 import {
   curveMeanManaValue,
@@ -56,12 +57,14 @@ import {
 } from './curve';
 import { effectiveCapUsd, withinBudget } from './budget';
 import { ownedOnly, rankKey } from './owned';
+import type { EaseContext } from './ease';
 import {
+  EASE_COLOUR_COLUMN,
+  EASE_OWN_COLUMN,
   learnedAddBreakdown,
   learnedAddFeatures,
   neutralRateLogits,
   rateLogits,
-  type LearnedPlanInput,
   type LearnedRanker,
   type LearnedV2Input,
 } from './learned-adds';
@@ -216,18 +219,12 @@ export function learnedV2Input(
 }
 
 /**
- * A deck's plan for a v3 learned ranker (T122, evaluation only): each candidate's lift and colour rate under the deck's
- * plan mixture, and the mixture's expected cards (`mixtureLift`, `colourRate`, `mixtureCards` in `plans.ts`).
- */
-export type PlanContext = (cardId: number) => LearnedPlanInput;
-
-/**
  * The learned add score for a deck's candidates (`scoring.learned`, `learned-adds.ts`): a scorer that returns a
  * nonland card's breakdown from its play rates, its deck affinity (passed in: it moves as a build grows) and its card
  * facts, and null for a land or without a learned ranker, where the blend scores instead. An unknown card's rates are
  * the median of the candidates' known ones. A v2 ranker also reads the bracket asked for, the band counts and the
- * card's age against `asked.month`, which it requires; a v3 ranker also reads the deck's plan (`asked.plan`), which it
- * requires. Rankers before v3 never read the plan.
+ * card's age against `asked.month`, which it requires. A v4 ranker (T125, evaluation only) reads the deck's EASE scores (`asked.ease`), which it requires; while
+ * the deck has nothing to score from, they sit at the fit's mean and carry no weight.
  */
 export function learnedScorer(
   ranker: LearnedRanker | null,
@@ -235,11 +232,14 @@ export function learnedScorer(
   cards: ReadonlyMap<number, RankCard>,
   corpus: Pick<RankCorpus, 'effectiveDeckCount' | 'bandDeckCounts' | 'globalBandDeckCounts'>,
   staples: ReadonlyMap<number, number> | null | undefined,
-  asked: { bracket: number; month?: string | null; plan?: PlanContext | null },
+  asked: { bracket: number; month?: string | null; ease?: EaseContext | null },
 ): ((cardId: number, affinity: number | null) => ScoreBreakdown | null) | null {
   if (!ranker) return null;
   const month = asked.month ?? null;
-  if (ranker.version === 2 && month === null) throw new Error('learned ranker v2 needs the current month');
+  if ((ranker.version === 2 || ranker.version === 4) && month === null)
+    throw new Error(`learned ranker v${ranker.version} needs the current month`);
+  if (ranker.version === 4 && !asked.ease) throw new Error('learned ranker v4 needs the EASE inputs');
+  const easeAtMean = ranker.version === 4 ? { own: ranker.mean[EASE_OWN_COLUMN] ?? 0, colour: ranker.mean[EASE_COLOUR_COLUMN] ?? 0 } : null;
   const scored = (cardId: number) => {
     const card = cards.get(cardId);
     return card && !isFrontLand(card.summary.typeLine) ? card : null;
@@ -265,7 +265,7 @@ export function learnedScorer(
         manaValue: card.summary.manaValue,
         typeLine: card.summary.typeLine,
         v2: month === null ? undefined : learnedV2Input(card, r, corpus, { bracket: asked.bracket, month }),
-        plan: ranker.version === 3 ? asked.plan?.(cardId) : undefined,
+        ease: easeAtMean ? (asked.ease?.input(cardId) ?? easeAtMean) : undefined,
       },
       ranker,
     );
@@ -393,6 +393,7 @@ export function rankCuts({
   bracketFacts = null,
   affinity = null,
   buyLines = null,
+  companion = null,
   limit,
 }: {
   context: RecContext;
@@ -412,6 +413,8 @@ export function rankCuts({
   affinity?: AffinityInput | null;
   /** The lines the player opened to buying (`buyLines`): a card that helps one is not flagged NOT_OWNED. */
   buyLines?: BuyLines | null;
+  /** The deck's companion (T126): the 99's cards that break its condition are mandatory cuts. */
+  companion?: RankCompanion | null;
   limit: number;
 }): CutResult {
   const mainIds = mainDeckIds(context);
@@ -433,6 +436,7 @@ export function rankCuts({
   // Play rates judge a cut only once the commander's own decks can (`commanderPlayRates`).
   const commanderRateFor = (id: number) => commanderPlayRates(rates, id, corpus);
   const identityMask = identityMaskOf(context, cards);
+  const companionCuts = companionCutIds(companion);
   const scored = scoreCuts(
     mainIds.flatMap((id) => {
       const card = cards.get(id);
@@ -452,6 +456,7 @@ export function rankCuts({
           ...(bracket ? bracket.marks(id) : {}),
           ...highOnCurve(card.summary.manaValue),
           ...(card.isBasicLand ? {} : lowAffinity(id)),
+          ...(companionCuts.has(id) ? { breaksCompanion: true } : {}),
         },
       ];
     }),
@@ -559,6 +564,8 @@ export function rankAdds({
   staples = null,
   buyLines = null,
   month = null,
+  companion = null,
+  ease = null,
   limitPerCategory,
 }: {
   context: RecContext;
@@ -597,10 +604,14 @@ export function rankAdds({
   buyLines?: BuyLines | null;
   /** The current month, 'YYYY-MM' (`monthOf`): cards' ages for a v2 learned ranker, which requires it. */
   month?: string | null;
+  /** The deck's companion (T126): cards that break its condition are never suggested, combo completions included. */
+  companion?: RankCompanion | null;
+  /** The deck's EASE scores, for a v4 learned ranker (T125, evaluation only), which requires them. */
+  ease?: EaseContext | null;
   limitPerCategory: number;
 }): AddRanking {
   const only = availability !== null && ownedOnly(context);
-  const excluded = bracketExclusions(bracketFacts, context.bracket);
+  const excluded = withCompanionExclusions(bracketExclusions(bracketFacts, context.bracket), cards, companion);
   const deckRoleCounts = new Map<string, number>();
   for (const id of mainDeckIds(context))
     for (const role of roles.get(id) ?? []) deckRoleCounts.set(role, (deckRoleCounts.get(role) ?? 0) + 1);
@@ -658,7 +669,7 @@ export function rankAdds({
     cards,
     corpus,
     staples,
-    { bracket: context.bracket, month },
+    { bracket: context.bracket, month, ease },
   );
   const scoreOne = ({ cardId, rates: r, corpusScore }: ReturnType<typeof corpusOf>) => {
     const card = cards.get(cardId);
@@ -844,6 +855,7 @@ export function rankSwaps(
     buyPool = null,
     excluded = NO_EXCLUSIONS,
     affinity = null,
+    companion = null,
   }: {
     context: RecContext;
     limit: number;
@@ -859,15 +871,22 @@ export function rankSwaps(
     excluded?: ReadonlySet<number>;
     /** Card pairs for the deck (T064): a replacement's `deck` component, against the deck without the target. */
     affinity?: AffinityInput | null;
+    /** The deck's companion (T126): replacements that break its condition are left out. */
+    companion?: RankCompanion | null;
   },
 ): SwapResult {
   const only = availability !== null && ownedOnly(context);
   const mode = modeOf(context);
   const target = pool.target.summary;
   const inDeck = new Set<number>([...context.deck.commanders, ...context.deck.cards.map((c) => c.cardId)]);
+  const rejects = companionRejects(companion);
   const candidates = (only && buyPool ? mergeCandidates(pool.candidates, buyPool.candidates) : pool.candidates).filter(
     // The similarity floor is the tags rung's: a looser rung's cards were not found by their tags.
-    (c) => !inDeck.has(c.cardId) && !excluded.has(c.cardId) && (rungOf(c) !== 'tags' || c.tagSimilarity >= scoring.swap.tagSimilarityFloor),
+    (c) =>
+      !inDeck.has(c.cardId) &&
+      !excluded.has(c.cardId) &&
+      !rejects(c.card.summary) &&
+      (rungOf(c) !== 'tags' || c.tagSimilarity >= scoring.swap.tagSimilarityFloor),
   );
   const owns = ownsWith(availability);
   const deckWithoutTarget = mainDeckIds(context).filter((id) => id !== target.id);

@@ -50,7 +50,7 @@ const FULL_PERCENT = 100;
 /** Mark as built once every card is found: the ask, saving, then the outcome. */
 type MarkState = { kind: "ask" } | { kind: "saving" } | { kind: "done" } | { kind: "failed"; message: string };
 
-type GroupKey = "commander" | CardCategory;
+type GroupKey = "commander" | "companion" | CardCategory;
 
 interface Entry {
   card: CardSummary;
@@ -75,6 +75,7 @@ export function DeckAssemble({
   commanderSlug,
   name,
   commanders,
+  companion,
   groups: deckGroups,
   deckId,
   isOwner,
@@ -86,6 +87,8 @@ export function DeckAssemble({
   commanderSlug: string;
   name: string;
   commanders: CardSummary[];
+  /** The card beside the 100 (T126): gathered with the rest. */
+  companion: CardSummary | null;
   groups: DeckPageData["groups"];
   deckId: DeckId;
   /** The owner's BUILT! turns the deck's Built switch on; anyone else's makes their own built copy and opens it. */
@@ -107,9 +110,10 @@ export function DeckAssemble({
             },
           ]
         : []),
+      ...(companion ? [{ key: "companion" as const, label: "Companion", entries: [{ card: companion, quantity: 1 }] }] : []),
       ...deckGroups.map((g) => ({ key: g.category, label: cardCategoryLabel[g.category], entries: g.cards })),
     ],
-    [commanders, deckGroups],
+    [commanders, companion, deckGroups],
   );
   const lines = useMemo<ChecklistLine[]>(
     () => allGroups.flatMap((g) => g.entries.map((e) => ({ id: e.card.id, quantity: e.quantity }))),
@@ -228,7 +232,7 @@ export function DeckAssemble({
     <div data-tour="assemble.page" className={SHEET_STACK}>
       <PageTour id="assemble" />
       {/* The commander plate, as the deck tool opens on: the page's name and the deck's over the art, progress along its foot. */}
-      <CommanderPlate commanders={commanders} priority className="max-sm:-mx-4">
+      <CommanderPlate commanders={commanders} companion={companion} priority className="max-sm:-mx-4">
         <div className="flex flex-col gap-3 p-4 sm:p-6">
           <div className="min-w-0">
             <h1 className={`${PAGE_TITLE} text-(--wood-ink) text-on-art`}>Assemble</h1>

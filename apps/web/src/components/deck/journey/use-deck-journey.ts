@@ -124,7 +124,14 @@ const entriesFor = (deck: DeckInput | null, cards: ReadonlyMap<CardId, CardSumma
     return card ? [{ card, quantity: c.quantity }] : [];
   });
 
-const toAsync = <T,>(r: { ok: true; data: T } | { ok: false; error: { message: string } }): Async<T> =>
+/** The deck's companion (T126) as an entry, one copy, when the round has seen its card; empty without one. */
+const companionFor = (deck: DeckInput | null, cards: ReadonlyMap<CardId, CardSummary>): DeckEntry[] => {
+  const entry = deck?.cards.find((c) => c.section === "companion");
+  const card = entry ? cards.get(entry.cardId) : undefined;
+  return card ? [{ card, quantity: 1 }] : [];
+};
+
+const toAsync = <T>(r: { ok: true; data: T } | { ok: false; error: { message: string } }): Async<T> =>
   r.ok ? { status: "ready", data: r.data } : { status: "error", message: r.error.message };
 
 /** Every card a round's choices name, so a deck one choice ahead of the render can still be counted. */
@@ -321,7 +328,10 @@ export function useDeckJourney({
 
   const entriesOf = (d: typeof deck): DeckEntry[] => entriesFor(d, cards);
   /** Copies of lands in a deck. */
-  const lands = (d: typeof deck) => entriesOf(d).filter((e) => isLand(e.card)).reduce((n, e) => n + e.quantity, 0);
+  const lands = (d: typeof deck) =>
+    entriesOf(d)
+      .filter((e) => isLand(e.card))
+      .reduce((n, e) => n + e.quantity, 0);
   const commanders = useMemo(
     () =>
       (analysis?.deck.commanders ?? []).flatMap((id) => {
@@ -332,12 +342,18 @@ export function useDeckJourney({
   );
   /** The deck as it stands, as entries, commanders first: one value per change, since Deck stats re-tallies on a new one. */
   const after = useMemo(() => [...commanders, ...entriesFor(deck, cards)], [commanders, deck, cards]);
+  /** The companion beside the 100 (T126): priced and bought with the deck, never counted in it. */
+  const companion = useMemo(() => companionFor(deck, cards), [deck, cards]);
   /**
    * What the round counts as spent (T091, T102): requests carry the budget less this. With the collection's copies, the
    * copies the deck as it stands lacks; without, the unowned cards the round brought in.
    */
-  const spendOf = (s: JourneyState, entries: readonly DeckEntry[], copies: ReadonlyMap<CardId, number> | null, owned: (cardId: CardId) => boolean) =>
-    copies ? missingSpendUsd(entries, copies) : roundSpendUsd(s, owned);
+  const spendOf = (
+    s: JourneyState,
+    entries: readonly DeckEntry[],
+    copies: ReadonlyMap<CardId, number> | null,
+    owned: (cardId: CardId) => boolean,
+  ) => (copies ? missingSpendUsd([...entries, ...companion], copies) : roundSpendUsd(s, owned));
   const spentUsd = state ? spendOf(state, after, ownedCopies, owns) : 0;
   const workingContext = context && deck ? { ...withSpent(context, spentUsd), deck } : null;
   /** The spend once `next` is the deck: a choice ahead of the render, so its cards are read from the choices too. */
@@ -386,7 +402,11 @@ export function useDeckJourney({
       const dealt = r.data.groups.flatMap((g) => g.suggestions).filter((s) => !breaksBand(counts, s.card));
       const shown = filtered(addOrder(dealt, shortOfLands), filter).map((s) => s.card.id);
       addBatch.current = { batch: recordShown("add", shown, { ...ctx, deck }), filter };
-      comboBatch.current = recordShown("add", (r.data.combos ?? []).map((c) => c.card.id), { ...ctx, deck });
+      comboBatch.current = recordShown(
+        "add",
+        (r.data.combos ?? []).map((c) => c.card.id),
+        { ...ctx, deck },
+      );
     }
   }
 
@@ -536,8 +556,7 @@ export function useDeckJourney({
   }
 
   // ── Cut ────────────────────────────────────────────────────────────────────────────────────────────────────────
-  const recommendedCuts: CutSuggestion[] =
-    cut.status === "ready" ? cut.data.suggestions.filter((s) => s.severity === "mandatory") : [];
+  const recommendedCuts: CutSuggestion[] = cut.status === "ready" ? cut.data.suggestions.filter((s) => s.severity === "mandatory") : [];
   const isCut = (id: CardId) => state?.cuts.some((c) => c.id === id) ?? false;
   const isKept = (id: CardId) => state?.kept.includes(id) ?? false;
   /**
@@ -555,7 +574,14 @@ export function useDeckJourney({
   function recordCuts(next: JourneyState) {
     if (cut.status !== "ready" || !context || recommendedCuts.length === 0) return;
     if (cutBatch.current?.from !== cut.data) {
-      cutBatch.current = { from: cut.data, batch: recordShown("cut", recommendedCuts.map((s) => s.card.id), context) };
+      cutBatch.current = {
+        from: cut.data,
+        batch: recordShown(
+          "cut",
+          recommendedCuts.map((s) => s.card.id),
+          context,
+        ),
+      };
     }
     const decisions: RecDecision[] = [];
     for (const s of recommendedCuts) {
@@ -624,7 +650,9 @@ export function useDeckJourney({
       ? addOrder(
           add.data.groups
             .flatMap((g) => g.suggestions)
-            .filter((s) => !state.declinedAdds.includes(s.card.id) && !state.adds.some((a) => a.id === s.card.id) && !breaksBand(tally, s.card)),
+            .filter(
+              (s) => !state.declinedAdds.includes(s.card.id) && !state.adds.some((a) => a.id === s.card.id) && !breaksBand(tally, s.card),
+            ),
           landsShort,
         )
       : [];
@@ -642,7 +670,14 @@ export function useDeckJourney({
     const ctx = workingContext ?? context;
     if (!ctx || add.status !== "ready" || addPending.current) return;
     if (addBatch.current && sameFilter(addBatch.current.filter, filter)) return;
-    addBatch.current = { batch: recordShown("add", filtered(addQueue, filter).map((s) => s.card.id), ctx), filter };
+    addBatch.current = {
+      batch: recordShown(
+        "add",
+        filtered(addQueue, filter).map((s) => s.card.id),
+        ctx,
+      ),
+      filter,
+    };
   }
 
   /**
@@ -727,7 +762,11 @@ export function useDeckJourney({
     if (count === 0) return;
     const roundAt = from.id;
     setBasicsFill({ round: roundAt, value: { status: "loading" } });
-    const text = basicsToFill(count, commanders.map((c) => c.card), entriesOf(workingDeck(from.state)).map((e) => e.card));
+    const text = basicsToFill(
+      count,
+      commanders.map((c) => c.card),
+      entriesOf(workingDeck(from.state)).map((e) => e.card),
+    );
     const r = await getApis().actions.parseDeck({ text });
     if (latest.current?.id !== roundAt) return;
     const lands = r.ok
@@ -736,7 +775,10 @@ export function useDeckJourney({
         )
       : [];
     if (lands.length === 0) {
-      setBasicsFill({ round: roundAt, value: { status: "error", message: r.ok ? "Couldn't find the basic lands. Try again." : r.error.message } });
+      setBasicsFill({
+        round: roundAt,
+        value: { status: "error", message: r.ok ? "Couldn't find the basic lands. Try again." : r.error.message },
+      });
       return;
     }
     setBasicsFill(null);
@@ -861,6 +903,8 @@ export function useDeckJourney({
     /** The round's starting deck and the deck as it stands, as entries, commanders first. */
     before,
     after,
+    /** The companion beside the 100, as an entry (empty without one): in price totals and carts, never in the deck's size. */
+    companion,
     /** Cards of complete combos in the deck, with the result cutting one breaks: Cut warns, Swap never deals them. */
     protectedPieces: state ? protectedPiecesOf(state, roundCombos) : NO_PIECES,
     /** Cards added this round that complete a combo above the bracket; Deck stats counts the ones still in the deck. */

@@ -45,6 +45,7 @@ export const cutReasonLabel: Record<CutReason, string> = {
   LOW_AFFINITY: "Doesn't go with the rest of the deck",
   HIGH_MANA_VALUE: "Expensive to cast",
   NOT_OWNED: "Not in your collection",
+  COMPANION_CONDITION: "Breaks your companion's condition",
 };
 
 /** Fits under a card tile on a phone. */
@@ -61,6 +62,7 @@ export const cutReasonShortLabel: Record<CutReason, string> = {
   LOW_AFFINITY: "Off-plan",
   HIGH_MANA_VALUE: "High mana value",
   NOT_OWNED: "Not owned",
+  COMPANION_CONDITION: "Breaks companion",
 };
 
 /** Reasons that make a cut necessary rather than optional. */
@@ -70,6 +72,7 @@ export const HARD_CUT_REASONS: ReadonlySet<CutReason> = new Set([
   "GAME_CHANGER_EXCLUDED",
   "OVER_BRACKET_GC_LIMIT",
   "OVER_BRACKET_MLD",
+  "COMPANION_CONDITION",
 ]);
 
 export const emptySwapMessage: Record<NonNullable<SwapResult["emptyReason"]>, string> = {

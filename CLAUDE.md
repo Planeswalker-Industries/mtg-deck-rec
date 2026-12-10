@@ -131,3 +131,5 @@ APIs differ from older versions. Read `node_modules/next/dist/docs/` before writ
 ## Local data
 
 Large local data (Scryfall bulk files, regression fixtures, screenshots) goes under the folder `MTG_DATA_DIR` names; unset, the worker uses the system temp directory. Anything particular to one machine goes in `CLAUDE.local.md` (gitignored).
+
+The repo holds production code. Experiment code that lost or isn't shipping (arms, flags, models) goes in the gitignored `experiments/<topic>/`: whole files at their repo paths and a README saying what was measured and why it stopped. Keep in the repo only what serves the app or gates a change (the eval harnesses a ticket requires).

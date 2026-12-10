@@ -52,6 +52,7 @@ async function Assemble({ params, searchParams }: PageProps<"/decks/[commander]/
       commanderSlug={deck.commanderSlug}
       name={deck.name}
       commanders={deck.commanders}
+      companion={deck.companion}
       groups={deck.groups}
       deckId={deck.id}
       isOwner={deck.isOwner}

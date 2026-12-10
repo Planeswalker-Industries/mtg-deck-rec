@@ -196,7 +196,9 @@ export function useFix({
   const chosenBracket = context?.bracket ?? null;
   const bracket = useMemo(
     (): BracketInput | null =>
-      analysis && chosenBracket !== null ? { chosen: chosenBracket, signals: analysis.bracketSignals, combos: analysis.combos, overBracketAdds } : null,
+      analysis && chosenBracket !== null
+        ? { chosen: chosenBracket, signals: analysis.bracketSignals, combos: analysis.combos, overBracketAdds }
+        : null,
     [analysis, chosenBracket, overBracketAdds],
   );
   // The journey builds its protected pieces afresh each render: keyed by their ids, so the browser (and the pair the
@@ -205,6 +207,18 @@ export function useFix({
   // eslint-disable-next-line react-hooks/exhaustive-deps -- read through its key, which changes when the ids do
   const protectedPieceIds = useMemo(() => [...journey.protectedPieces.keys()], [protectedKey]);
   const spendLeftUsd = context?.budget?.spendLeftUsd;
+  /** Cards the deck holds too many copies of (Deck stats' SINGLETON_VIOLATION, v46): Fix takes out the extra ones. */
+  const copyLimits = useMemo(
+    () =>
+      new Map(
+        (analysis?.issues ?? []).flatMap((issue) =>
+          issue.code === "SINGLETON_VIOLATION" && issue.cardId !== undefined && issue.limit !== undefined
+            ? [[issue.cardId, issue.limit] as const]
+            : [],
+        ),
+      ),
+    [analysis],
+  );
 
   const input = useMemo((): FixInput | null => {
     if (!result || !state || !tally || !targets || !bracket) return null;
@@ -218,9 +232,10 @@ export function useFix({
       addedIds: roundAddedIds(state),
       protectedIds: [...new Set([...comboPiecesToKeep(bracket, targets.bracketLimits), ...protectedPieceIds])],
       illegalIds: result.illegalIds,
+      copyLimits,
       spendLeftUsd,
     };
-  }, [result, state, tally, targets, bracket, choices, protectedPieceIds, spendLeftUsd]);
+  }, [result, state, tally, targets, bracket, choices, protectedPieceIds, copyLimits, spendLeftUsd]);
 
   // The pairs to browse, first nextFixMove's. A new browser (after a move, a skip or a new focus) starts both lists over.
   const browser = useMemo(() => (input ? fixBrowser(focus === null ? input : { ...input, focusLine: focus }) : null), [input, focus]);
@@ -274,7 +289,13 @@ export function useFix({
   /** A round's first arrival on Fix with nothing to fix goes on to the next step, once. */
   const ready = input !== null || noTargets;
   const nothingToFix =
-    ready && phase === "fix" && move === null && state !== null && state.reached === "fix" && state.fixes.length === 0 && state.declinedFixes.length === 0;
+    ready &&
+    phase === "fix" &&
+    move === null &&
+    state !== null &&
+    state.reached === "fix" &&
+    state.fixes.length === 0 &&
+    state.declinedFixes.length === 0;
   const { goTo } = journey;
   const skipTo = nothingToFix && state ? nextPhase(state) : null;
   useEffect(() => {
@@ -303,7 +324,10 @@ export function useFix({
   const fixCards = useMemo(() => new Map<CardId, FixCard>((result?.pool.ins ?? []).map((c) => [c.card.id, c])), [result]);
   const rolesOf = (card: CardSummary) => card.roles ?? fixCards.get(card.id)?.roles ?? analysis?.cardRoles[card.id] ?? [];
   const tallyCard = (card: CardSummary | null) => (card ? toTallyCard(card, rolesOf(card)) : null);
-  const asTallyMove = (m: { in: CardSummary | null; out: CardSummary | null }): TallyMove => ({ in: tallyCard(m.in), out: tallyCard(m.out) });
+  const asTallyMove = (m: { in: CardSummary | null; out: CardSummary | null }): TallyMove => ({
+    in: tallyCard(m.in),
+    out: tallyCard(m.out),
+  });
 
   /** The score with moves made: the card on screen answered, or the moves selected in the auto-fix preview. */
   /**

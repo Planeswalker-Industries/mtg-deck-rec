@@ -22,11 +22,12 @@ import type {
   SwapResult,
 } from "@mtg/core/contract";
 import { deckDiff } from "@mtg/core/journey";
-import { requestBudget } from "@mtg/core/scoring";
+import { budgetForSetting, requestBudget, settingForBudget } from "@mtg/core/scoring";
 import { ownedCounts } from "@mtg/core/collection";
 import { mockDecklistText } from "@mtg/core/mocks";
 import type { CollectionSource } from "@/components/collection/use-collection-source";
 import { getApis } from "@/lib/api/client";
+import { ANY_DEFAULT_BUDGET, readBudgetPref } from "@/lib/budget-prefs";
 import { displayName } from "@/lib/cards";
 import { DEFAULT_START_BRACKET } from "@/lib/constants";
 import { defaultIncludeGameChangers } from "@/lib/labels";
@@ -36,19 +37,14 @@ import { SAMPLE_DECKLIST } from "@/lib/sample-deck";
 /** Mock mode's card pool only covers the mock sample, so real data gets a sample with play-rate data behind it. */
 const sampleDecklist = process.env.NEXT_PUBLIC_USE_MOCKS === "1" ? mockDecklistText : SAMPLE_DECKLIST;
 
-export type Async<T> =
-  | { status: "idle" }
-  | { status: "loading" }
-  | { status: "ready"; data: T }
-  | { status: "error"; message: string };
+export type Async<T> = { status: "idle" } | { status: "loading" } | { status: "ready"; data: T } | { status: "error"; message: string };
 
 export interface SwapState {
   targetCardId: CardId;
   result: Async<SwapResult>;
 }
 
-const toAsync = <T>(r: Result<T>): Async<T> =>
-  r.ok ? { status: "ready", data: r.data } : { status: "error", message: r.error.message };
+const toAsync = <T>(r: Result<T>): Async<T> => (r.ok ? { status: "ready", data: r.data } : { status: "error", message: r.error.message });
 
 /** A lone link in the decklist box is imported instead of parsed. */
 const DECK_LINK = /^https?:\/\/\S+$/i;
@@ -105,11 +101,20 @@ export function changedOriginal(original: DeckInput | null, deck: DeckInput): De
 /** Steps of reloading recommendations after new play-rate data arrives. */
 export type RefreshStage = "rating" | "cuts" | "adds";
 
-/** Decklist text for resolved lines, so an imported deck can be edited like a pasted one. */
+/** Decklist text for resolved lines, so an imported deck can be edited like a pasted one. A companion keeps its block. */
 function decklistText(lines: readonly ResolvedLine[]): string {
-  const raw = (commander: boolean) =>
-    lines.filter((l) => (l.line.section === "commander") === commander).map((l) => l.line.raw.trim());
-  return ["Commander", ...raw(true), "", "Deck", ...raw(false), ""].join("\n");
+  const raw = (pick: (section: ResolvedLine["line"]["section"]) => boolean) =>
+    lines.filter((l) => pick(l.line.section)).map((l) => l.line.raw.trim());
+  const companion = raw((section) => section === "companion");
+  return [
+    "Commander",
+    ...raw((section) => section === "commander"),
+    "",
+    ...(companion.length > 0 ? ["Companion", ...companion, ""] : []),
+    "Deck",
+    ...raw((section) => section !== "commander" && section !== "companion"),
+    "",
+  ].join("\n");
 }
 
 /** A collection applied to suggestions: whose cards, and whether they are the only ones suggested or just come first. */
@@ -164,14 +169,15 @@ function collectionKey(collection: CollectionUse | null): string {
     : `${ownership.kind}:${ownership.deckId ?? ""}:${mode}`;
 }
 
-/** What a collection does to suggestions: nothing, owned cards first, or owned cards only. */
+/** What a collection does to suggestions: nothing, owned cards first, or owned cards only (`CollectionSetting`). */
 export type CollectionMode = "off" | OwnershipMode;
 
 /**
  * Why the settings suggestions are made with changed. A bracket change says what the bracket was, so a journey part
  * way through can check the deck against the new one and offer to go back.
  */
-export type ContextChange = { kind: "bracket"; previous: Bracket | null } | { kind: "collection" } | { kind: "playRates" } | { kind: "budget" };
+export type ContextChange =
+  { kind: "bracket"; previous: Bracket | null } | { kind: "collection" } | { kind: "playRates" } | { kind: "budget" };
 
 /** Two budgets as one comparable value. */
 const budgetKey = (budget: DeckBudget | undefined) => `${budget?.cardCapUsd ?? ""}|${budget?.spendUsd ?? ""}`;
@@ -295,6 +301,22 @@ export function useDeckTool(
   });
 
   const [collectionMode, setCollectionMode] = useState<CollectionMode>(readCollectionMode);
+  /** The setting as of this handler: a budget and the setting can both change in one. */
+  const collectionModeRef = useRef<CollectionMode>(collectionMode);
+  function trackCollectionMode(mode: CollectionMode) {
+    collectionModeRef.current = mode;
+    setCollectionMode(mode);
+    writeCollectionMode(mode);
+  }
+  /**
+   * Moves the collection setting to the one a budget asks for (`settingForBudget`, owner 2026-12-09): a $0 field is
+   * owned only, and any other budget lifts owned only to owned first. Returns the setting it leaves.
+   */
+  function followBudget(budget: DeckBudget | undefined): CollectionMode {
+    const setting = settingForBudget(budget, collectionModeRef.current);
+    if (setting !== collectionModeRef.current) trackCollectionMode(setting);
+    return setting;
+  }
   const browserCollection = source.kind === "browser" ? source.collection : null;
   const browserCopies = useMemo(() => {
     if (!browserCollection) return null;
@@ -304,13 +326,21 @@ export function useDeckTool(
   const hasCollection = source.kind === "browser" || source.kind === "account";
   /**
    * A collection mode needs a collection; without one the choice is kept but not applied. A browser collection sends
-    * its card ids and aligned quantities; an account collection is read on the server, with the open deck named so the copies it holds count
+   * its card ids and aligned quantities; an account collection is read on the server, with the open deck named so the copies it holds count
    * as its own rather than as a conflict.
    */
   const ownershipFor = (mode: CollectionMode): CollectionUse | null => {
     if (mode === "off") return null;
     if (browserCollection && browserCopies) {
-      return { ownership: { kind: "session", catalogEpoch: browserCollection.catalogEpoch, ownedCardIds: browserCopies.ids, quantities: browserCopies.quantities }, mode };
+      return {
+        ownership: {
+          kind: "session",
+          catalogEpoch: browserCollection.catalogEpoch,
+          ownedCardIds: browserCopies.ids,
+          quantities: browserCopies.quantities,
+        },
+        mode,
+      };
     }
     if (source.kind !== "account") return null;
     return { ownership: { kind: "account", ...(openDeck ? { deckId: openDeck.deckId } : {}) }, mode };
@@ -408,11 +438,15 @@ export function useDeckTool(
     // The owner's budget comes back with the deck; a deck saved without one opens with none.
     storedBudget.current = budgetKey(saved);
     trackBudget(saved);
+    followBudget(saved);
     if (bracket) setStartBracket(bracket);
     setText(deckText);
     return {
       ok: true,
-      data: await submit({ text: deckText, bracketOverride: bracket ?? null, importedFrom: null, statChoices: choices }, { persist: false }),
+      data: await submit(
+        { text: deckText, bracketOverride: bracket ?? null, importedFrom: null, statChoices: choices },
+        { persist: false },
+      ),
     };
   }
 
@@ -428,6 +462,8 @@ export function useDeckTool(
     // Analyzing the remembered deck untouched keeps the choices it was saved with.
     const replay = restore ?? (restored !== null && restored.text === text ? restored : undefined);
     const resuming = restore === undefined && replay !== undefined;
+    // Picking the remembered deck back up: the collection setting follows its budget, as opening a saved deck does.
+    if (resuming) followBudget(budgetRef.current);
     setRestored(null);
     setParse({ status: "loading" });
     const deckText = replay?.text ?? text;
@@ -473,11 +509,21 @@ export function useDeckTool(
     const commanders = r.data.analysis?.commanderKey.commanders ?? [];
     const commanderName = commanders.length > 0 ? commanders.map(displayName).join(" and ") : null;
     const kept = budgetRef.current;
-    saveDeck({ text: finalText, bracketOverride: bracket, importedFrom: source, commanderName, deckName: name, statChoices: choices, ...(kept ? { budget: kept } : {}) });
+    saveDeck({
+      text: finalText,
+      bracketOverride: bracket,
+      importedFrom: source,
+      commanderName,
+      deckName: name,
+      statChoices: choices,
+      ...(kept ? { budget: kept } : {}),
+    });
     if (r.data.analysis) {
-      if (recs) void loadCuts(contextFor(r.data.analysis, bracket, ownership), ownership);
+      // As of this handler: opening a saved deck may have just moved the setting to its budget (`followBudget`).
+      const collection = ownershipFor(collectionModeRef.current);
+      if (recs) void loadCuts(contextFor(r.data.analysis, bracket, collection), collection);
       else {
-        suggestedWith.current = ownershipKey;
+        suggestedWith.current = collectionKey(collection);
         setCut({ status: "idle" });
       }
       // Every path that changes the deck goes through here, so this is the one place auto-save has to hang off.
@@ -507,6 +553,7 @@ export function useDeckTool(
     setText(saved.text);
     setRestored(saved);
     if (saved.bracketOverride !== null) setStartBracket(saved.bracketOverride);
+    // The setting follows the budget once the player picks the deck back up (`submit`), not while it only sits in the box.
     trackBudget(saved.budget);
     return saved;
   }
@@ -543,7 +590,6 @@ export function useDeckTool(
     setText(nextText);
     return submit({ text: nextText, bracketOverride, importedFrom: null }, { keepOrigin: true, recs });
   }
-
 
   /** Forgets the deck here and in this browser's storage. */
   function clearDeck() {
@@ -591,17 +637,31 @@ export function useDeckTool(
     if (budgetKey(next) === budgetKey(budgetRef.current)) return;
     trackBudget(next);
     if (!keepSavedDeck) updateSavedDeck({ budget: next });
+    // The build start keeps a budget per list it builds from (`budget-prefs.ts`) and leaves the setting alone.
+    const setting = keepSavedDeck ? collectionModeRef.current : followBudget(next);
     if (!analysis) return;
-    reloadFor(contextFor(analysis, bracketOverride, ownership), ownership, { kind: "budget" });
+    const collection = ownershipFor(setting);
+    reloadFor(contextFor(analysis, bracketOverride, collection), collection, { kind: "budget" });
     if (openDeckRef.current) pendingSave.current = persist(analysis, bracketOverride);
   }
 
-  /** Changes what the collection does to suggestions and reloads them with it. */
+  /**
+   * Changes what the collection does to suggestions and reloads them with it. The budget moves with it
+   * (`budgetForSetting`): owned only is $0 each, and leaving owned only behind lifts a $0 budget.
+   */
   function changeCollectionMode(mode: CollectionMode) {
-    setCollectionMode(mode);
-    writeCollectionMode(mode);
+    trackCollectionMode(mode);
+    const before = budgetRef.current;
+    const next = budgetForSetting(mode, before, readBudgetPref("any"), ANY_DEFAULT_BUDGET);
+    const budgetMoved = budgetKey(next) !== budgetKey(before);
+    if (budgetMoved) {
+      trackBudget(next);
+      updateSavedDeck({ budget: next });
+    }
     const collection = ownershipFor(mode);
-    if (analysis) reloadFor(contextFor(analysis, bracketOverride, collection), collection, { kind: "collection" });
+    if (!analysis) return;
+    reloadFor(contextFor(analysis, bracketOverride, collection), collection, { kind: "collection" });
+    if (budgetMoved && openDeckRef.current) pendingSave.current = persist(analysis, bracketOverride);
   }
 
   /**

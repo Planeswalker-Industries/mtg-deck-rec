@@ -30,6 +30,7 @@ import {
   type StatLine,
 } from "@mtg/core/journey";
 import { decklistFromFile } from "@mtg/core/parse";
+import { ownedModeFor } from "@mtg/core/scoring";
 import { missingFromCoverage } from "@mtg/core/shop";
 import { cn } from "cn";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -249,22 +250,14 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
   const upgradePath: UpgradePath =
     tool.collectionMode === null ? pathWithoutCollection : tool.collectionMode === "off" ? "online" : "owned";
   /**
-   * "Best cards online" sets the collection aside. "Cards I own" applies it (T091): owned cards only with $0 to spend,
-   * owned cards first otherwise, then cards they don't own within the budget.
+   * "Best cards online" sets the collection aside. "Cards I own" applies it (T091): owned cards only at a $0 budget,
+   * owned cards first otherwise, then cards they don't own within the budget. The budget moves with the setting and the
+   * setting with the budget (`settingForBudget`, `budgetForSetting` in the deck tool).
    */
-  const ownedModeFor = (budget: DeckBudget | undefined) => (budget?.spendUsd === 0 ? "only" : "first");
   function choosePath(path: UpgradePath) {
     if (tool.collectionMode === null) return setPathWithoutCollection(path);
     if (path === "online") tool.changeCollectionMode("off");
     else if (tool.collectionMode === "off") tool.changeCollectionMode(ownedModeFor(tool.budget));
-  }
-  /** A budget typed on the start form; on "Cards I own", a spend of $0 (or a spend again) moves the collection setting with it. */
-  function chooseBudget(budget: DeckBudget | undefined) {
-    tool.changeBudget(budget);
-    const mode = ownedModeFor(budget);
-    if (upgradePath === "owned" && tool.collectionMode !== null && tool.collectionMode !== "off" && tool.collectionMode !== mode) {
-      tool.changeCollectionMode(mode);
-    }
   }
   /** The start form's Bracket; with a deck already analyzed, the round goes on at the new one. */
   function chooseStartBracket(bracket: Bracket) {
@@ -505,8 +498,10 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
    * spend (`withSpent(context, journey.spentUsd)`): the money left for suggestions is a ranker input, this is a display.
    */
   const roundIds = roundInIds(journey);
+  // The companion is bought with the deck (T126), so the cart lists it; Deck stats' counts stay on the 100.
+  const cartEntries = useMemo(() => [...journey.after, ...journey.companion], [journey.after, journey.companion]);
   const cart = useShoppingCart({
-    entries: journey.after,
+    entries: cartEntries,
     missing: coverageMissing,
     roundIds,
     // Without a collection a pasted deck counts as the player's own cards: the cart is what the round puts in, and
@@ -751,9 +746,10 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
     if (!analyzed || !copies) return null;
     const byId = new Map<CardId, CardSummary>();
     for (const { resolution } of read) if (resolution.status === "resolved") byId.set(resolution.card.id, resolution.card);
+    // The companion is one more copy to buy (T126).
     const main = analyzed.deck.cards.flatMap((c) => {
-      const card = c.section === "main" ? byId.get(c.cardId) : undefined;
-      return card ? [{ card, quantity: c.quantity }] : [];
+      const card = c.section === "main" || c.section === "companion" ? byId.get(c.cardId) : undefined;
+      return card ? [{ card, quantity: c.section === "companion" ? 1 : c.quantity }] : [];
     });
     const entries = [...analyzed.commanderKey.commanders.map((card) => ({ card, quantity: 1 })), ...main];
     const asOf = entries
@@ -1247,7 +1243,7 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
                 bracket={tool.startBracket}
                 onBracket={chooseStartBracket}
                 budget={tool.budget}
-                onBudget={chooseBudget}
+                onBudget={tool.changeBudget}
                 importHref={tool.collectionMode === null ? collectionImportHref : null}
                 bracketRef={bracketSelect}
                 tour="deck-start"
@@ -1372,6 +1368,7 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
             collectionImportHref={collectionImportHref}
             analysis={analysis}
             context={context}
+            companion={journey.companion[0]?.card ?? null}
             deckName={tool.openDeck?.name ?? tool.deckName ?? suggestedDeckName(analysis)}
             openDeck={tool.openDeck ? { deck: tool.openDeck, onClose: tool.closeSavedDeck } : undefined}
             onRename={tool.renameDeck}
@@ -1438,6 +1435,7 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
                               phase={journey.state.phase}
                               canOpen={journey.stepper.canOpen}
                               onSelect={journey.stepper.select}
+                              save={{ save: roundSave, busy: committing || tool.stale }}
                             />
                           </div>
                           {/* Fix and Finish have one view: the toggle's place stays (empty) so the steps don't reflow from step to step. */}
@@ -1467,7 +1465,6 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
                               view={view}
                               roles={deckStats?.stats.filter((stat) => stat.group === "roles") ?? []}
                               onShowUnowned={() => tool.changeCollectionMode("first")}
-                              budgeted={tool.budget?.spendUsd !== undefined || tool.budget?.cardCapUsd !== undefined}
                               uploadHref={
                                 (signedIn
                                   ? `${collectionImportHref}&ifEmpty=1`
@@ -1614,7 +1611,7 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
                 const { analysis: analyzed, costUsd } = budgetWarning;
                 setBudgetWarning(null);
                 // Whole dollars, so the new budget reads as a round amount and still covers the cents.
-                chooseBudget({ ...tool.budget, spendUsd: Math.ceil(costUsd) });
+                tool.changeBudget({ ...tool.budget, spendUsd: Math.ceil(costUsd) });
                 beginRound(analyzed);
               }}
             >

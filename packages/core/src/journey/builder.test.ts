@@ -1,6 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import type { CardId, DeckInput } from '../contract';
-import { addCard, canAdd, copiesOf, deckSaveRows, isBasicLand, makeCommander, removeCard, setQuantity, swapCard } from './builder';
+import {
+  addCard,
+  canAdd,
+  companionOf,
+  copiesOf,
+  deckSaveRows,
+  isBasicLand,
+  makeCommander,
+  removeCard,
+  removeCompanion,
+  setCompanion,
+  setQuantity,
+  swapCard,
+} from './builder';
 
 const card = (id: number, typeLine = 'Creature — Bear') => ({ id: id as CardId, typeLine });
 const plains = card(50, 'Basic Land — Plains');
@@ -66,15 +79,82 @@ describe('deckbuilder edits', () => {
   });
 });
 
+describe('the companion', () => {
+  const LURRUS = 20 as CardId;
+  const JEGANTHA = 21 as CardId;
+
+  it('sets a companion beside the 100, one copy, outside the count', () => {
+    const next = setCompanion(deck, card(LURRUS));
+    expect(companionOf(next)).toBe(LURRUS);
+    expect(next.cards.filter((c) => c.section === 'companion')).toEqual([{ cardId: LURRUS, quantity: 1, section: 'companion' }]);
+    expect(next.commanders).toEqual([LIESA]);
+    expect(next.cards.filter((c) => c.section === 'main')).toEqual(deck.cards.filter((c) => c.section === 'main'));
+    expect(setCompanion(next, card(LURRUS))).toBe(next);
+  });
+
+  it('replaces an earlier companion', () => {
+    const next = setCompanion(setCompanion(deck, card(LURRUS)), card(JEGANTHA));
+    expect(next.cards.filter((c) => c.section === 'companion')).toEqual([{ cardId: JEGANTHA, quantity: 1, section: 'companion' }]);
+  });
+
+  it('moves a card out of the 99 into the companion slot', () => {
+    const next = setCompanion(deck, card(2));
+    expect(companionOf(next)).toBe(2);
+    expect(next.cards.some((c) => c.cardId === 2 && c.section === 'main')).toBe(false);
+  });
+
+  it('never makes a commander the companion', () => {
+    expect(setCompanion(deck, card(LIESA))).toBe(deck);
+  });
+
+  it('counts the companion as in the deck, so the search offers no second copy', () => {
+    const next = setCompanion(deck, card(LURRUS));
+    expect(copiesOf(next, LURRUS)).toBe(1);
+    expect(canAdd(next, card(LURRUS))).toBe(false);
+  });
+
+  it('removes the companion and leaves the 99 alone', () => {
+    const next = removeCompanion(setCompanion(deck, card(LURRUS)));
+    expect(companionOf(next)).toBeUndefined();
+    expect(next).toEqual(deck);
+    expect(removeCompanion(deck)).toBe(deck);
+  });
+
+  it('a companion made commander leaves the companion slot', () => {
+    const next = makeCommander(setCompanion(deck, card(LURRUS)), card(LURRUS), 'replace');
+    expect(next.commanders).toEqual([LURRUS]);
+    expect(companionOf(next)).toBeUndefined();
+  });
+});
+
 describe('deckSaveRows', () => {
   it('writes a commander once, although a DeckInput keeps it in two places', () => {
-    const rows = deckSaveRows(makeCommander({ commanders: [], cards: [{ cardId: 2 as CardId, quantity: 1, section: 'main' }] }, card(9), 'replace'));
+    const rows = deckSaveRows(
+      makeCommander({ commanders: [], cards: [{ cardId: 2 as CardId, quantity: 1, section: 'main' }] }, card(9), 'replace'),
+    );
     expect(rows.filter((r) => r.section === 'commander')).toEqual([{ cardId: 9, quantity: 1, section: 'commander' }]);
     expect(rows.filter((r) => r.cardId === 2)).toEqual([{ cardId: 2, quantity: 1, section: 'main' }]);
   });
 
   it('keeps a commander given only in commanders', () => {
     expect(deckSaveRows({ commanders: [LIESA], cards: [] })).toEqual([{ cardId: LIESA, quantity: 1, section: 'commander' }]);
+  });
+
+  it('keeps one companion, one copy, beside the commanders and the 99', () => {
+    const rows = deckSaveRows({
+      commanders: [LIESA],
+      cards: [
+        { cardId: LIESA, quantity: 1, section: 'commander' },
+        { cardId: 5 as CardId, quantity: 2, section: 'companion' },
+        { cardId: 6 as CardId, quantity: 1, section: 'companion' },
+        { cardId: 2 as CardId, quantity: 1, section: 'main' },
+      ],
+    });
+    expect(rows).toEqual([
+      { cardId: LIESA, quantity: 1, section: 'commander' },
+      { cardId: 5, quantity: 1, section: 'companion' },
+      { cardId: 2, quantity: 1, section: 'main' },
+    ]);
   });
 
   it('adds up repeated main entries and drops other boards', () => {
@@ -85,7 +165,6 @@ describe('deckSaveRows', () => {
         { cardId: plains.id, quantity: 6, section: 'main' },
         { cardId: 3 as CardId, quantity: 1, section: 'sideboard' },
         { cardId: 4 as CardId, quantity: 1, section: 'maybeboard' },
-        { cardId: 5 as CardId, quantity: 1, section: 'companion' },
       ],
     });
     expect(rows).toEqual([{ cardId: plains.id, quantity: 10, section: 'main' }]);

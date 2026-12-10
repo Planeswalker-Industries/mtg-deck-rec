@@ -16,7 +16,11 @@ async function openDeckbuilder(page: Page) {
   const recs = page.getByRole("region", { name: "Recommendations" });
   await expect(recs).toBeVisible({ timeout: 60_000 });
   // With real data the sample commander may have no play data, which offers a deck lookup. Not needed here.
-  await page.getByRole("dialog").getByRole("button", { name: "Not now" }).click({ timeout: 3_000 }).catch(() => undefined);
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Not now" })
+    .click({ timeout: 3_000 })
+    .catch(() => undefined);
   return toDeckbuilder(page);
 }
 
@@ -95,7 +99,10 @@ test("the deckbuilder's land buttons add a basic land in the commander's colours
   const land = ((await button.getAttribute("aria-label")) ?? "").replace(/^Add a /, "");
   // On a phone the deck list is the other tab, so it is looked for hidden too.
   const deckList = recs.getByRole("region", { name: "Deck list", includeHidden: true });
-  const copies = deckList.getByRole("button", { name: `One more ${land}`, includeHidden: true }).locator("xpath=..").getByLabel(/ copies$/);
+  const copies = deckList
+    .getByRole("button", { name: `One more ${land}`, includeHidden: true })
+    .locator("xpath=..")
+    .getByLabel(/ copies$/);
   const before = (await copies.count()) > 0 ? Number(await copies.textContent()) : 0;
   await button.click();
   await expect(copies).toHaveText(String(before + 1));
@@ -130,7 +137,11 @@ test("puts the last decklist back in the box without analyzing it, and remembers
   await page.getByRole("button", { name: "Analyze deck" }).click();
   const recs = page.getByRole("region", { name: "Recommendations" });
   await expect(recs).toBeVisible({ timeout: 60_000 });
-  await page.getByRole("dialog").getByRole("button", { name: "Not now" }).click({ timeout: 3_000 }).catch(() => undefined);
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Not now" })
+    .click({ timeout: 3_000 })
+    .catch(() => undefined);
   // Swipe or list is a choice on Add, Cut and Swap. The mocks' sample is short and opens on Add; the real catalog's is
   // at 100 and opens on Fix, which has one view, so the choice is made (and looked for again) on Swap.
   const steps = recs.getByRole("navigation", { name: "Deck upgrade steps" });
@@ -163,7 +174,11 @@ test("puts the last decklist back in the box without analyzing it, and remembers
   // Analyzing it picks up where the player left off, list view included.
   await page.getByRole("button", { name: "Analyze deck" }).click();
   await expect(recs).toBeVisible({ timeout: 60_000 });
-  await page.getByRole("dialog").getByRole("button", { name: "Not now" }).click({ timeout: 3_000 }).catch(() => undefined);
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Not now" })
+    .click({ timeout: 3_000 })
+    .catch(() => undefined);
   // On a phone the view toggle now offers the swipe view back. The round picks up on the step it was left on.
   await expect(recs.getByRole("button", { name: "Swipe one card at a time" })).toBeVisible({ timeout: 60_000 });
   if (opensOnAdd) await expect(recs.getByRole("list", { name: "Cards to add" })).toBeVisible({ timeout: 60_000 });
@@ -181,7 +196,11 @@ test("asks whether to carry on with the last deck: yes analyzes it, no starts a 
   await page.getByRole("button", { name: "Analyze deck" }).click();
   const recs = page.getByRole("region", { name: "Recommendations" });
   await expect(recs).toBeVisible({ timeout: 60_000 });
-  await page.getByRole("dialog").getByRole("button", { name: "Not now" }).click({ timeout: 3_000 }).catch(() => undefined);
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Not now" })
+    .click({ timeout: 3_000 })
+    .catch(() => undefined);
 
   // The question names the deck by its commander.
   await page.goto("/deck");
@@ -206,7 +225,11 @@ test("renames a deck from its name in the deck bar, and remembers the name for t
   await page.getByRole("button", { name: "Analyze deck" }).click();
   const recs = page.getByRole("region", { name: "Recommendations" });
   await expect(recs).toBeVisible({ timeout: 60_000 });
-  await page.getByRole("dialog").getByRole("button", { name: "Not now" }).click({ timeout: 3_000 }).catch(() => undefined);
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Not now" })
+    .click({ timeout: 3_000 })
+    .catch(() => undefined);
 
   await recs.getByRole("button", { name: /^Rename deck: / }).click();
   const field = recs.getByRole("textbox", { name: "Deck name" });
@@ -266,7 +289,10 @@ test("builds a deck for a picked commander, then goes through it card by card", 
   // Nothing to build until a commander is picked; the pick alone builds nothing.
   await expect(build).toBeDisabled();
   await page.getByRole("combobox", { name: "Commander", exact: true }).fill("Chulane");
-  await page.getByRole("option", { name: /Chulane/ }).first().click({ timeout: 30_000 });
+  await page
+    .getByRole("option", { name: /Chulane/ })
+    .first()
+    .click({ timeout: 30_000 });
   await clearBuildBudget(page);
   await build.click();
   const built = page.getByRole("region", { name: "Your built deck" });
@@ -283,10 +309,11 @@ test("commander page builds its commander", async ({ page }) => {
   await page.goto("/commander/liesa-forgotten-archangel");
   await page.getByRole("link", { name: "Build this Commander" }).click();
   await expect(page).toHaveURL(/[?&]start=build&commander=liesa-forgotten-archangel/);
-  // The plate shows the linked commander in place of the search box, ready to build.
-  await expect(page.getByText("Liesa, Forgotten Archangel", { exact: true })).toBeVisible({ timeout: 30_000 });
+  // The plate shows the linked commander in place of the search box, ready to build. Next keeps the commander page
+  // mounted but hidden, its heading and art credit carrying the name too, so only the shown plate counts.
+  await expect(page.getByRole("button", { name: "Build deck" })).toBeEnabled({ timeout: 30_000 });
+  await expect(page.locator("p").getByText("Liesa, Forgotten Archangel", { exact: true }).filter({ visible: true })).toBeVisible();
   await expect(page.getByRole("combobox", { name: "Commander", exact: true })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Build deck" })).toBeEnabled();
 });
 
 test("a build the server can't answer at first says Warming up and tries again", async ({ page }) => {
@@ -301,7 +328,10 @@ test("a build the server can't answer at first says Warming up and tries again",
   });
   await page.goto("/deck?start=build");
   await page.getByRole("combobox", { name: "Commander", exact: true }).fill("Chulane");
-  await page.getByRole("option", { name: /Chulane/ }).first().click({ timeout: 30_000 });
+  await page
+    .getByRole("option", { name: /Chulane/ })
+    .first()
+    .click({ timeout: 30_000 });
   await clearBuildBudget(page);
   await page.getByRole("button", { name: "Build deck" }).click();
 
@@ -341,7 +371,11 @@ test("a full deck has nothing to add or cut: the round opens on Fix", async ({ p
   await page.goto("/deck");
   await page.getByRole("button", { name: "Use sample deck" }).click();
   await page.getByRole("button", { name: "Analyze deck" }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Not now" }).click({ timeout: 3_000 }).catch(() => undefined);
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Not now" })
+    .click({ timeout: 3_000 })
+    .catch(() => undefined);
   const steps = page.getByRole("navigation", { name: "Deck upgrade steps" });
   await expect(steps.getByRole("button")).toHaveText(["Fix", "Swap", "Finish"], { timeout: 60_000 });
 });
@@ -393,7 +427,9 @@ async function analyzeAtBracketTwo(page: Page) {
   await page.getByRole("button", { name: "Analyze deck" }).click();
   const warning = page.getByRole("dialog", { name: "Deck Bracket 3" });
   await expect(warning).toBeVisible({ timeout: 60_000 });
-  await expect(warning.getByText("Your deck is above your selected bracket. We will reduce its power level to your selected Bracket (Bracket 2).")).toBeVisible();
+  await expect(
+    warning.getByText("Your deck is above your selected bracket. We will reduce its power level to your selected Bracket (Bracket 2)."),
+  ).toBeVisible();
   return warning;
 }
 
@@ -408,6 +444,10 @@ test("a deck above the chosen bracket warns; Cancel returns to Bracket", async (
 test("Proceed continues to the round", async ({ page }) => {
   const warning = await analyzeAtBracketTwo(page);
   await warning.getByRole("button", { name: "Proceed" }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Not now" }).click({ timeout: 3_000 }).catch(() => undefined);
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Not now" })
+    .click({ timeout: 3_000 })
+    .catch(() => undefined);
   await expect(page.getByRole("navigation", { name: "Deck upgrade steps" })).toBeVisible({ timeout: 60_000 });
 });

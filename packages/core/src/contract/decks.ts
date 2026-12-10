@@ -68,12 +68,18 @@ export type DeckIssueCode =
   | 'INVALID_COMMANDER'
   | 'INVALID_PARTNER_PAIR'
   | 'OVER_BRACKET_GC_LIMIT'
-  | 'MISSING_COMMANDER';
+  | 'MISSING_COMMANDER'
+  /** v47: the companion isn't one, there is more than one, it can't qualify (Yorion), or a commander breaks its condition. */
+  | 'INVALID_COMPANION'
+  /** v47: a card in the 99 breaks the companion's condition (`cardId`). */
+  | 'COMPANION_CONDITION';
 
 export interface DeckIssue {
   code: DeckIssueCode;
   cardId?: CardId;
   message: string;
+  /** SINGLETON_VIOLATION only (v46): the copies the card allows. */
+  limit?: number;
 }
 
 /** What the bracket estimate read from a deck (T060). */
@@ -220,5 +226,7 @@ export interface SavedDeckSummary {
   cardCount: number;
   /** The stored bracket, estimated or overridden, when one is known. */
   bracket?: Bracket;
+  /** v47: the deck's companion, shown beside its commanders. Absent when it has none. */
+  companion?: CardSummary;
   updatedAt: IsoDateTime;
 }

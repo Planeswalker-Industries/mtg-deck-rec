@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DeckAnalysis } from '../decks';
 import type { CardId } from '../ids';
 import type { RecContext } from '../recs';
@@ -9,6 +9,9 @@ const idOf = (name: string): CardId => {
   if (!card) throw new Error(`fixture missing: ${name}`);
   return card.id;
 };
+
+/** Past the mock lookup's finish: it reports done 19.5 seconds after it starts. */
+const MOCK_LOOKUP_DONE_MS = 20_000;
 
 const setup = async () => {
   const apis = createMockApis({ latencyMs: 0 });
@@ -48,6 +51,41 @@ describe('mock commander deck lookups', () => {
   });
 });
 
+describe('mock pair lookups', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("gives a pair no play data until each partner's lookup has finished", async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(0);
+    const apis = createMockApis({ latencyMs: 0 });
+    const pair = [idOf('Chulane, Teller of Tales'), idOf('Birds of Paradise')];
+    const deck = { commanders: pair, cards: pair.map((cardId) => ({ cardId, quantity: 1, section: 'commander' as const })) };
+    const confidence = async () => {
+      const r = await apis.actions.analyzeDeck({ deck });
+      if (!r.ok) throw new Error('mock analysis failed');
+      return r.data.commanderKey.confidence;
+    };
+    const lone = await apis.actions.analyzeDeck({ deck: { commanders: [pair[0]!], cards: [] } });
+    expect(lone.ok && lone.data.commanderKey.confidence).toBe('full');
+    expect(await confidence()).toBe('none');
+    const pasted = await apis.actions.parseDeck({ text: 'Commander\n1 Chulane, Teller of Tales\n1 Birds of Paradise' });
+    expect(pasted.ok && pasted.data.analysis?.commanderKey.confidence).toBe('none');
+
+    const first = await apis.actions.requestCommanderDecks({ commanderId: pair[0]! });
+    if (!first.ok) throw new Error('lookup request failed');
+    vi.setSystemTime(MOCK_LOOKUP_DONE_MS);
+    const second = await apis.actions.requestCommanderDecks({ commanderId: pair[1]! });
+    if (!second.ok) throw new Error('lookup request failed');
+    expect(second.data.id).not.toBe(first.data.id);
+    expect(await confidence()).toBe('none');
+
+    vi.setSystemTime(2 * MOCK_LOOKUP_DONE_MS);
+    expect(await confidence()).toBe('full');
+  });
+});
+
 describe('mock deck coverage', () => {
   it('allocates browser quantities once, counts only main cards and commanders, and returns target metadata', async () => {
     const apis = createMockApis({ latencyMs: 0 });
@@ -69,7 +107,8 @@ describe('mock deck coverage', () => {
     if (!result.ok) throw new Error(result.error.message);
     expect(result.data.coverage).toMatchObject({ total: 4, owned: 3, standIn: 0, conflict: 0, missing: 1 });
     expect(result.data.coverage.cards.find((card) => card.cardId === ring)?.allocations).toEqual([
-      { status: 'owned', quantity: 2 }, { status: 'missing', quantity: 1 },
+      { status: 'owned', quantity: 2 },
+      { status: 'missing', quantity: 1 },
     ]);
     expect(result.data.cards.map((card) => card.id)).toEqual([commander, ring].sort((a, b) => a - b));
   });
@@ -82,7 +121,12 @@ describe('mock deck coverage', () => {
     await apis.actions.setCollectionCardQuantity({ cardId: ring, quantity: 2 });
     const entries = await apis.actions.getMyCollectionEntries();
     expect(entries.ok && entries.data.find((entry) => entry.cardId === ring)?.quantity).toBe(2);
-    await apis.actions.saveDeck({ deckId, name: 'Held deck', deck: { ...deck, cards: [{ cardId: ring, quantity: 1, section: 'main' }] }, isPublic: false });
+    await apis.actions.saveDeck({
+      deckId,
+      name: 'Held deck',
+      deck: { ...deck, cards: [{ cardId: ring, quantity: 1, section: 'main' }] },
+      isPublic: false,
+    });
     await apis.actions.setDeckBuilt({ deckId, isBuilt: true });
 
     const held = await apis.actions.getDeckCoverage({ deck, ownership: { kind: 'account' } });
@@ -118,13 +162,21 @@ describe('mock deck coverage', () => {
     const apis = createMockApis({ latencyMs: 0 });
     const deck = { commanders: [], cards: [{ cardId: idOf('Sol Ring'), quantity: 1, section: 'main' as const }] };
     const ownership = { kind: 'session' as const, catalogEpoch: 'mock-1', ownedCardIds: [] };
-    const invalid = await apis.actions.getDeckCoverage({ deck, ownership: undefined } as unknown as Parameters<typeof apis.actions.getDeckCoverage>[0]);
+    const invalid = await apis.actions.getDeckCoverage({ deck, ownership: undefined } as unknown as Parameters<
+      typeof apis.actions.getDeckCoverage
+    >[0]);
     expect(!invalid.ok && invalid.error.code).toBe('VALIDATION');
-    const badCard = await apis.actions.getDeckCoverage({ deck: { ...deck, cards: [{ cardId: 0 as CardId, quantity: 1, section: 'main' }] }, ownership });
+    const badCard = await apis.actions.getDeckCoverage({
+      deck: { ...deck, cards: [{ cardId: 0 as CardId, quantity: 1, section: 'main' }] },
+      ownership,
+    });
     expect(!badCard.ok && badCard.error.code).toBe('VALIDATION');
     // Outside the fixture catalog; the read must not silently drop an unknown target.
     const UNKNOWN_FIXTURE_CARD_ID = 999999 as CardId;
-    const unknown = await apis.actions.getDeckCoverage({ deck: { ...deck, cards: [{ cardId: UNKNOWN_FIXTURE_CARD_ID, quantity: 1, section: 'main' }] }, ownership });
+    const unknown = await apis.actions.getDeckCoverage({
+      deck: { ...deck, cards: [{ cardId: UNKNOWN_FIXTURE_CARD_ID, quantity: 1, section: 'main' }] },
+      ownership,
+    });
     expect(!unknown.ok && unknown.error.code).toBe('NOT_FOUND');
   });
 });
@@ -225,13 +277,20 @@ describe('mock cut and votes', () => {
     const { apis, context } = await setup();
     const r = await apis.recs.cut({ context: context({ includeGameChangers: false }) });
     if (!r.ok) throw new Error(r.error.message);
-    const top = r.data.suggestions.slice(0, 3).map((s) => s.card.name).sort();
+    const top = r.data.suggestions
+      .slice(0, 3)
+      .map((s) => s.card.name)
+      .sort();
     expect(top).toEqual(['Cyclonic Rift', 'Lightning Bolt', 'Rhystic Study']);
   });
 
   it('records a vote and shifts the Bayesian score', async () => {
     const { apis } = await setup();
-    const r = await apis.actions.castVote({ targetCardId: idOf('Swords to Plowshares'), replacementCardId: idOf('Path to Exile'), value: 1 });
+    const r = await apis.actions.castVote({
+      targetCardId: idOf('Swords to Plowshares'),
+      replacementCardId: idOf('Path to Exile'),
+      value: 1,
+    });
     if (!r.ok) throw new Error(r.error.message);
     expect(r.data.voteCount).toBe(1);
     expect(r.data.score).toBeGreaterThan(0.5);
@@ -279,7 +338,8 @@ describe('mock collection modes', () => {
 describe('mock add exclusions', () => {
   it('leaves out cards the player passed on, and offers the next ones instead', async () => {
     const { apis, context } = await setup();
-    const ids = (r: Awaited<ReturnType<typeof apis.recs.add>>) => (r.ok ? r.data.groups.flatMap((g) => g.suggestions.map((s) => s.card.id)) : []);
+    const ids = (r: Awaited<ReturnType<typeof apis.recs.add>>) =>
+      r.ok ? r.data.groups.flatMap((g) => g.suggestions.map((s) => s.card.id)) : [];
     const before = ids(await apis.recs.add({ context: context() }));
     expect(before.length).toBeGreaterThan(0);
     const passed = before.slice(0, 2);
@@ -321,7 +381,10 @@ describe('mock combos', () => {
   const chulane = () => idOf('Chulane, Teller of Tales');
   const ring = () => idOf('Sol Ring');
   const project = () => idOf('Guardian Project');
-  const deckOf = (...ids: CardId[]) => ({ commanders: [chulane()], cards: ids.map((cardId) => ({ cardId, quantity: 1, section: 'main' as const })) });
+  const deckOf = (...ids: CardId[]) => ({
+    commanders: [chulane()],
+    cards: ids.map((cardId) => ({ cardId, quantity: 1, section: 'main' as const })),
+  });
 
   it('offers the missing piece as "complete a combo", credited to Spellbook', async () => {
     const { apis, context } = await setup();
@@ -381,5 +444,41 @@ describe('mock fix and stat choices (v35)', () => {
     await apis.actions.saveDeck({ deckId, name: 'Deck', deck: analysis.deck, isPublic: true, statChoices: {} });
     const cleared = await apis.actions.openSavedDeck({ code });
     expect(cleared.ok && cleared.data.statChoices).toEqual({});
+  });
+});
+
+describe('mock companion (T126)', () => {
+  const withLurrus = (deck: RecContext['deck']): RecContext['deck'] => ({
+    ...deck,
+    cards: [...deck.cards, { cardId: idOf('Lurrus of the Dream-Den'), quantity: 1, section: 'companion' }],
+  });
+  const breaksLurrus = (c: { typeLine: string; manaValue: number }) =>
+    /\b(Artifact|Creature|Enchantment|Planeswalker|Battle|Land)\b/.test(c.typeLine.split(' // ')[0]!) && c.manaValue > 2;
+
+  it('keeps cards that break Lurrus out of adds, swaps and Fix, and cuts the ones in the deck first', async () => {
+    const { apis, analysis, context } = await setup();
+    const ctx = context({ deck: withLurrus(analysis.deck) });
+    const adds = await apis.recs.add({ context: ctx, limitPerCategory: 50 });
+    const swaps = await apis.recs.swap({ context: ctx, targetCardId: idOf('Mind Stone'), limit: 50 });
+    const fix = await apis.recs.fix({ context: ctx });
+    const cuts = await apis.recs.cut({ context: ctx, limit: 50 });
+    if (!adds.ok || !swaps.ok || !fix.ok || !cuts.ok) throw new Error('mock recs failed');
+    const added = adds.data.groups.flatMap((g) => g.suggestions.map((s) => s.card));
+    expect(added.length).toBeGreaterThan(0);
+    expect(added.some(breaksLurrus)).toBe(false);
+    expect(swaps.data.suggestions.some((s) => breaksLurrus(s.card))).toBe(false);
+    expect(fix.data.pool.ins.some((c) => breaksLurrus(c.card))).toBe(false);
+    const rhystic = idOf('Rhystic Study');
+    expect(fix.data.illegalIds).toContain(rhystic);
+    const [first] = cuts.data.suggestions.filter((s) => s.reasons.includes('COMPANION_CONDITION'));
+    expect(first?.card.id).toBe(rhystic);
+    expect(first?.severity).toBe('mandatory');
+  });
+
+  it('changes nothing without a companion', async () => {
+    const { apis, context } = await setup();
+    const before = await apis.recs.add({ context: context(), limitPerCategory: 50 });
+    if (!before.ok) throw new Error(before.error.message);
+    expect(before.data.groups.flatMap((g) => g.suggestions).some((s) => breaksLurrus(s.card))).toBe(true);
   });
 });

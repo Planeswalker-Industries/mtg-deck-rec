@@ -57,7 +57,10 @@ import { DEFAULT_UPGRADES_LIMIT, pickUpgrades } from '../../shop/upgrades';
 import { effectiveCapUsd, withinBudget } from '../../scoring/budget';
 import { cardTypes } from '../../scoring/add';
 import { canBeCommander } from '../../formats/commander/eligibility';
+import { companionBreaks, companionRule, companionTest, type CompanionCardFacts } from '../../formats/commander/companion';
 import { CURVE_TOP_MANA_VALUE } from '../../journey/deck-stats';
+import { deckSaveRows } from '../../journey/builder';
+import { decklistText } from '../../parse/decklist-export';
 import { cardQuantity, setCardQuantity } from '../../collection/edit';
 import { deckCoverage, sessionCopies, type CollectionCopies } from '../../collection';
 import { deckCoverageInputSchema, parseInput } from '../schemas';
@@ -165,6 +168,13 @@ const WEIGHTS: Record<ScoreComponent, number> = {
 const COMPONENTS: ScoreComponent[] = ['tag', 'manaValue', 'staple', 'corpus', 'votes', 'role', 'curve', 'deck', 'mana'];
 
 const byId = new Map<number, CardSummary>(mockCards.map((c) => [c.id, c]));
+
+/** A saved deck's companion for its summary, spread in: empty when it has none. */
+const companionOf = (deck: DeckInput): { companion?: CardSummary } => {
+  const entry = deck.cards.find((c) => c.section === 'companion');
+  const card = entry ? byId.get(entry.cardId) : undefined;
+  return card ? { companion: card } : {};
+};
 const byName = new Map<string, CardSummary>(
   mockCards.flatMap((c) => [[c.name.toLowerCase(), c] as const, [frontFaceName(c.name).toLowerCase(), c] as const]),
 );
@@ -331,6 +341,74 @@ const deckFromLines = (lines: ResolvedLine[]): DeckInput => {
   return { commanders, cards };
 };
 
+const companionFactsOf = (c: CardSummary): CompanionCardFacts => ({
+  id: c.id,
+  typeLine: c.typeLine,
+  manaValue: c.manaValue,
+  manaCost: c.manaCost,
+  keywords: c.keywords,
+});
+
+/**
+ * The deck's companion as the recommendations read it (T126): `rejects` says a candidate breaks its condition, `cuts`
+ * holds the 99's breaking cards. Nothing is rejected without a companion. Mock cards carry no rules text.
+ */
+const mockCompanion = (deck: DeckInput): { rejects: (c: CardSummary) => boolean; cuts: ReadonlySet<number> } => {
+  const entry = deck.cards.find((c) => c.section === 'companion');
+  const rule = entry ? companionRule(getCard(entry.cardId).name) : null;
+  if (!rule) return { rejects: () => false, cuts: new Set() };
+  const starting = {
+    commanders: deck.commanders.map((id) => companionFactsOf(getCard(id))),
+    cards: deck.cards.filter((c) => c.section === 'main').map((e) => companionFactsOf(getCard(e.cardId))),
+  };
+  const breaks = companionTest(rule, starting);
+  const commanders = new Set<number>(deck.commanders);
+  return {
+    rejects: (c) => breaks(companionFactsOf(c)),
+    cuts: new Set(companionBreaks(rule, starting).filter((id) => !commanders.has(id))),
+  };
+};
+
+/** The companion's issues, as the server raises them. Mock cards carry no rules text, so Zirda and Kaheera read none. */
+const mockCompanionIssues = (deck: DeckInput, commanders: CardSummary[]): DeckIssue[] => {
+  const entries = deck.cards.filter((c) => c.section === 'companion');
+  const [entry] = entries;
+  if (!entry) return [];
+  const tooMany: DeckIssue[] =
+    entries.reduce((n, e) => n + e.quantity, 0) > 1 ? [{ code: 'INVALID_COMPANION', message: 'A deck can have only one companion.' }] : [];
+  if (entries.length > 1) return tooMany;
+  const companion = getCard(entry.cardId);
+  if (!companion.companion) {
+    return [...tooMany, { code: 'INVALID_COMPANION', cardId: companion.id, message: `${companion.name} isn't a companion.` }];
+  }
+  const rule = companionRule(companion.name);
+  if (!rule) return tooMany;
+  if (!rule.qualifies) {
+    return [
+      ...tooMany,
+      { code: 'INVALID_COMPANION', cardId: companion.id, message: `${rule.short} can't be a companion in Commander: ${rule.condition}.` },
+    ];
+  }
+  if (commanders.length === 0) return tooMany;
+  const main = deck.cards.filter((c) => c.section === 'main').map((e) => ({ card: getCard(e.cardId), quantity: e.quantity }));
+  const breaking = new Set(
+    companionBreaks(rule, {
+      commanders: commanders.map((c) => companionFactsOf(c)),
+      cards: main.map((e) => companionFactsOf(e.card)),
+    }),
+  );
+  const message = (name: string) => `${name} breaks ${rule.short}'s condition: ${rule.condition}.`;
+  return [
+    ...tooMany,
+    ...commanders
+      .filter((c) => breaking.has(c.id))
+      .map((c): DeckIssue => ({ code: 'INVALID_COMPANION', cardId: c.id, message: message(c.name) })),
+    ...main
+      .filter((e) => breaking.has(e.card.id))
+      .map((e): DeckIssue => ({ code: 'COMPANION_CONDITION', cardId: e.card.id, message: message(e.card.name) })),
+  ];
+};
+
 const analyze = (deck: DeckInput): DeckAnalysis => {
   const commanders = deck.commanders.map(getCard);
   const identity = unionIdentity(commanders);
@@ -343,6 +421,7 @@ const analyze = (deck: DeckInput): DeckAnalysis => {
       issues.push({ code: 'OUTSIDE_COLOR_IDENTITY', cardId: c.id, message: `${c.name} is outside the commander's color identity.` });
     }
   }
+  issues.push(...mockCompanionIssues(deck, commanders));
   const size = deck.commanders.length + deck.cards.filter((c) => c.section === 'main').reduce((n, c) => n + c.quantity, 0);
   if (size !== 100) issues.push({ code: 'WRONG_DECK_SIZE', message: `Deck has ${size} cards; Commander decks have 100.` });
   const estimatedBracket: Bracket = gameChangerIds.length === 0 ? 2 : gameChangerIds.length <= 3 ? 3 : 4;
@@ -484,6 +563,7 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
         const boost = ownedFirst(context) ? MOCK_OWNED_FIRST_BOOST : 0;
         const inDeck = deckCardIds(context.deck);
         const identity = deckIdentity(context.deck);
+        const companion = mockCompanion(context.deck);
         const suggest = (c: CardSummary, match: SwapMatch): SwapSuggestion => {
           const matchedTags = match === 'tags' ? tagMatches(target.id, c.id) : [];
           const corpus = corpusFor(c.id);
@@ -514,6 +594,7 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
         const eligible = mockCards
           .filter((c) => c.id !== target.id && !inDeck.has(c.id) && !isBasicLand(c) && withinIdentity(c, identity))
           .filter((c) => context.includeGameChangers || !c.gameChanger)
+          .filter((c) => !companion.rejects(c))
           // The budget (v37): unowned cards over the cap, or unpriced, stay out.
           .filter((c) => withinBudget(c, owned?.has(c.id) ?? false, false, cap));
         // The ladder (T088): similar tags, then a shared role, then the same type at a close mana value.
@@ -565,6 +646,7 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
         const boost = ownedFirst(context) ? MOCK_OWNED_FIRST_BOOST : 0;
         const inDeck = new Set<number>([...deckCardIds(context.deck), ...excludeCardIds]);
         const identity = deckIdentity(context.deck);
+        const companion = mockCompanion(context.deck);
         const groups = new Map<CardCategory, AddSuggestion[]>();
         const unowned: AddSuggestion[] = [];
         const cap = effectiveCapUsd(context.budget);
@@ -572,6 +654,7 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
         for (const c of mockCards) {
           if (inDeck.has(c.id) || isBasicLand(c) || !withinIdentity(c, identity)) continue;
           if (!context.includeGameChangers && c.gameChanger) continue;
+          if (companion.rejects(c)) continue;
           // The budget (v37): unowned cards over the cap, or unpriced, stay out.
           if (!withinBudget(c, owned?.has(c.id) ?? false, false, cap)) {
             if (c.price === null) unpricedSkipped++;
@@ -602,7 +685,13 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
               .slice(0, limitPerCategory),
           })),
           ...(only ? { buyList: buyList(unowned, (s) => best.get(s.category) ?? 0, MOCK_BUY_LIST) } : {}),
-          combos: mockCombos(deckCardIds(context.deck), new Set(excludeCardIds), identity, context, owned),
+          combos: mockCombos(
+            deckCardIds(context.deck),
+            new Set([...excludeCardIds, ...mockCards.filter(companion.rejects).map((c) => c.id)]),
+            identity,
+            context,
+            owned,
+          ),
           ...(cap === null ? {} : { unpricedSkipped }),
         };
         return delay(ok(result));
@@ -731,6 +820,7 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
       try {
         const owned = ownedIds(context.ownership);
         const identity = deckIdentity(context.deck);
+        const companion = mockCompanion(context.deck);
         const suggestions = context.deck.cards
           .filter((entry) => entry.section === 'main')
           .flatMap((entry): CutSuggestion[] => {
@@ -741,10 +831,13 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
             const reasons: CutReason[] = [];
             if (!withinIdentity(c, identity)) reasons.push('OUTSIDE_COLOR_IDENTITY');
             if (c.gameChanger && !context.includeGameChangers) reasons.push('GAME_CHANGER_EXCLUDED');
+            if (companion.cuts.has(c.id)) reasons.push('COMPANION_CONDITION');
             if (c.manaValue >= 5) reasons.push('HIGH_MANA_VALUE');
             if (score < 0.5) reasons.push('LOW_SYNERGY');
             if (owned && ownedOnly(context) && !owned.has(c.id)) reasons.push('NOT_OWNED');
-            const hard = reasons.includes('OUTSIDE_COLOR_IDENTITY') || reasons.includes('GAME_CHANGER_EXCLUDED');
+            const hard = (['OUTSIDE_COLOR_IDENTITY', 'GAME_CHANGER_EXCLUDED', 'COMPANION_CONDITION'] as const).some((r) =>
+              reasons.includes(r),
+            );
             const severity = hard || score < MOCK_SEVERE_SYNERGY_SCORE ? 'mandatory' : 'suggested';
             return [{ card: c, cutScore: hard ? 1 : round(1 - score), reasons, severity, corpus, owned: ownedInfo(owned, c.id) }];
           })
@@ -764,6 +857,7 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
         const boost = ownedFirst(context) ? MOCK_OWNED_FIRST_BOOST : 0;
         const identity = deckIdentity(context.deck);
         const inDeck = deckCardIds(context.deck);
+        const companion = mockCompanion(context.deck);
         const fixCard = (c: CardSummary, score: number): FixCard => {
           const card = withMockRoles(c);
           return { card, roles: card.roles ?? [], score: round(score), owned: ownedInfo(owned, c.id) };
@@ -774,6 +868,7 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
           .filter((c) => !inDeck.has(c.id) && !isBasicLand(c) && withinIdentity(c, identity))
           .filter((c) => context.includeGameChangers || !c.gameChanger)
           .filter((c) => !only || owned.has(c.id))
+          .filter((c) => !companion.rejects(c))
           .map((c) => fixCard(c, corpusScore(corpusFor(c.id))))
           // Best first; in 'first' mode an owned card moves up, as the mock adds do.
           .sort(
@@ -781,7 +876,9 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
               rankKey(b.score, b.owned !== null, boost) - rankKey(a.score, a.owned !== null, boost) ||
               a.card.name.localeCompare(b.card.name),
           );
-        const basics = mockCards.filter((c) => isBasicLand(c) && withinIdentity(c, identity)).map((c) => fixCard(c, 0));
+        const basics = mockCards
+          .filter((c) => isBasicLand(c) && withinIdentity(c, identity) && !companion.rejects(c))
+          .map((c) => fixCard(c, 0));
         const result: FixResult = {
           mode: modeOf(context),
           confidence: confidenceOf(context),
@@ -789,7 +886,7 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
             ins: [...ins, ...basics],
             deck: main.map((c) => fixCard(c, isBasicLand(c) ? 1 : corpusScore(corpusFor(c.id)))),
           },
-          illegalIds: main.filter((c) => !withinIdentity(c, identity)).map((c) => c.id),
+          illegalIds: main.filter((c) => !withinIdentity(c, identity) || companion.cuts.has(c.id)).map((c) => c.id),
         };
         return delay(ok(result));
       } catch (e) {
@@ -841,6 +938,17 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
   };
   const activeLookupFor = (commanderId: CardId) =>
     [...lookups.entries()].find(([id, l]) => l.commanderId === commanderId && lookupProgress(id).status !== 'done')?.[0];
+  const lookedUp = (commanderId: CardId) =>
+    [...lookups.entries()].some(([id, l]) => l.commanderId === commanderId && lookupProgress(id).status === 'done');
+  /**
+   * The mock analysis, where a partner pair has no play data until each partner's lookup has finished, so the deck
+   * tool's pair lookup (T126) runs on mocks. A lone commander keeps its data.
+   */
+  const analyzeWithLookups = (deck: DeckInput): DeckAnalysis => {
+    const analysis = analyze(deck);
+    if (deck.commanders.length < 2 || deck.commanders.every(lookedUp)) return analysis;
+    return { ...analysis, commanderKey: { ...analysis.commanderKey, deckCount: 0, confidence: 'none' } };
+  };
 
   const actions: ActionsApi = {
     async getDeckCoverage(input) {
@@ -902,7 +1010,7 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
       if (text.length > 20_000) return delay(fail('PAYLOAD_TOO_LARGE', 'Decklist exceeds 20 KB.'));
       const lines = mockParse(text);
       const resolved = lines.every((l) => l.resolution.status === 'resolved');
-      return delay(ok({ lines, analysis: resolved ? analyze(deckFromLines(lines)) : null }));
+      return delay(ok({ lines, analysis: resolved ? analyzeWithLookups(deckFromLines(lines)) : null }));
     },
 
     async importDeckFromUrl({ url }) {
@@ -911,12 +1019,12 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
       }
       if (!/archidekt\.com\/decks\/\d+/i.test(url)) return delay(fail('VALIDATION', 'Unsupported deck URL.'));
       const lines = mockParse(mockDecklistText);
-      return delay(ok({ lines, analysis: analyze(deckFromLines(lines)), source: 'archidekt' as const, sourceUrl: url }), 600);
+      return delay(ok({ lines, analysis: analyzeWithLookups(deckFromLines(lines)), source: 'archidekt' as const, sourceUrl: url }), 600);
     },
 
     async analyzeDeck({ deck }) {
       try {
-        return delay(ok(analyze(deck)));
+        return delay(ok(analyzeWithLookups(deck)));
       } catch (e) {
         return delay(fail('VALIDATION', (e as Error).message));
       }
@@ -1014,9 +1122,10 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
       const isBuilt = before?.isBuilt ?? false;
       // Choices left out keep the stored ones, as save_deck does.
       const choices = statChoices ?? before?.statChoices ?? {};
+      // Stored as save_deck stores it: the commanders, one companion and the 99, nothing from other boards.
       decks.set(id, {
         name,
-        deck,
+        deck: { commanders: deck.commanders, cards: deckSaveRows(deck) },
         isPublic,
         isBuilt,
         ...(bracket === undefined ? {} : { bracket }),
@@ -1030,21 +1139,24 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
       const found = [...decks].find(([id, saved]) => deckCode(id) === code && !saved.ownedByOther);
       if (!found) return delay(fail('NOT_FOUND', 'That deck no longer exists.'));
       const [id, saved] = found;
-      const line = (cardId: number, qty: number) => `${qty} ${getCard(cardId).name}`;
+      const entry = (cardId: number, quantity: number, section: string) => ({
+        name: getCard(cardId).name,
+        quantity,
+        commander: section === 'commander',
+        companion: section === 'companion',
+      });
       return delay(
         ok({
           deckId: id as DeckId,
           code,
           name: saved.name,
           ...(saved.bracket === undefined ? {} : { bracket: saved.bracket }),
-          text: [
-            'Commander',
-            ...saved.deck.commanders.map((cardId) => line(cardId, 1)),
-            '',
-            'Deck',
-            ...saved.deck.cards.filter((c) => c.section === 'main').map((c) => line(c.cardId, c.quantity)),
-            '',
-          ].join('\n'),
+          text: decklistText([
+            ...saved.deck.commanders.map((cardId) => entry(cardId, 1, 'commander')),
+            ...saved.deck.cards
+              .filter((c) => c.section === 'main' || c.section === 'companion')
+              .map((c) => entry(c.cardId, c.quantity, c.section)),
+          ]),
           statChoices: saved.statChoices,
         }),
       );
@@ -1204,7 +1316,8 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
       if (partnerFor !== undefined) {
         const partners = mockCards
           .filter((c) => c.id !== partnerFor && c.partner !== undefined && c.name.toLowerCase().includes(needle))
-          .slice(0, limit);
+          .filter((c) => ownedOnly === undefined || (ownedIds(ownedOnly)?.has(c.id) ?? true))
+          .slice(offset, offset + limit);
         return delay(ok(byId.get(partnerFor)?.partner ? partners : []), 50);
       }
       const filtered = colorIdentity !== undefined || types.length > 0 || manaValues.length > 0;
@@ -1212,7 +1325,8 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
       if (needle.length < 2 && !filtered) return delay(fail('VALIDATION', 'Type at least 2 letters.'));
       const hits = mockCards
         .filter((c) => needle.length < 2 || c.name.toLowerCase().includes(needle))
-        .filter((c) => !commanderEligible || isCommanderEligible(c))
+        // A first commander pick never offers a Background, as on the server: it can't lead alone.
+        .filter((c) => !commanderEligible || (isCommanderEligible(c) && c.partner !== 'background'))
         .filter((c) => colorIdentity === undefined || withinIdentity(c, colorIdentity))
         .filter((c) => types.every((t) => cardTypes(c.typeLine).includes(t)))
         .filter((c) => manaValues.length === 0 || manaValues.some((bar) => inBar(c.manaValue, bar)))
@@ -1348,7 +1462,7 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
       const needle = q.trim().toLowerCase();
       const hits = mockCards
         .filter((c) => c.name.toLowerCase().includes(needle))
-        .filter((c) => !opts?.commanderEligible || isCommanderEligible(c))
+        .filter((c) => !opts?.commanderEligible || (isCommanderEligible(c) && c.partner !== 'background'))
         .slice(0, opts?.limit ?? 10);
       return delay(hits, 50);
     },
@@ -1365,6 +1479,7 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
           isBuilt: d.isBuilt,
           cardCount: d.deck.commanders.length + d.deck.cards.reduce((n, c) => n + c.quantity, 0),
           ...(d.bracket === undefined ? {} : { bracket: d.bracket }),
+          ...companionOf(d.deck),
           updatedAt: d.updatedAt,
         }));
       return delay(list);

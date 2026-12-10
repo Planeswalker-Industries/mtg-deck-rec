@@ -137,7 +137,6 @@ export function openSlots(state: JourneyState): number {
   return Math.max(0, COMMANDER_DECK_SIZE - deckSize(workingDeck(state)));
 }
 
-
 /** How many cards Cut must take out to bring the deck back to 100: 0 at or below a full deck. */
 export function cutsNeeded(state: JourneyState): number {
   return Math.max(0, deckSize(workingDeck(state)) - COMMANDER_DECK_SIZE);
@@ -374,17 +373,19 @@ export function deckSize(deck: DeckInput): number {
 }
 
 /**
- * A clean decklist for a deck, in the Commander / Deck layout the parser reads back. Like a saved deck, only the
- * commanders and the main deck survive. `nameOf` returns null for a card it doesn't know, which is left out rather
+ * A clean decklist for a deck, in the Commander / Companion / Deck layout the parser reads back. Like a saved deck,
+ * only the commanders, the companion and the main deck survive. `nameOf` returns null for a card it doesn't know, which is left out rather
  * than written as a line the parser would reject.
  */
 export function decklistFor(deck: DeckInput, nameOf: (cardId: CardId) => string | null): string {
-  const entry = (cardId: CardId, quantity: number, commander: boolean): DeckExportEntry[] => {
+  const entry = (cardId: CardId, quantity: number, commander: boolean, companion = false): DeckExportEntry[] => {
     const name = nameOf(cardId);
-    return name === null ? [] : [{ name, quantity, commander }];
+    return name === null ? [] : [{ name, quantity, commander, ...(companion ? { companion } : {}) }];
   };
+  const companion = deck.cards.find((c) => c.section === 'companion');
   return decklistText([
     ...deck.commanders.flatMap((id) => entry(id, 1, true)),
+    ...(companion ? entry(companion.cardId, 1, false, true) : []),
     ...deck.cards.filter((c) => c.section === 'main').flatMap((c) => entry(c.cardId, c.quantity, false)),
   ]);
 }

@@ -77,6 +77,8 @@ import {
   stableUnit,
   weightedSampler,
   type AffinityInput,
+  couldHaveRun,
+  type EaseContext,
   type BaselineCounts,
   type BasicColour,
   type BracketBandCounts,
@@ -92,7 +94,6 @@ import {
   type NeighbourIndex,
   type PairRow,
   type PairSettings,
-  type PlanContext,
   type PmiIndex,
   type RankCard,
   type RankCorpus,
@@ -827,6 +828,11 @@ export function trainingPairs(
 export interface Asked {
   bracket: Bracket;
   month: string;
+  /**
+   * The deck's EASE scores for a v4 learned ranker (T125 Task 7b, evaluation only): a context for the visible cards and
+   * the candidates being ranked (the neutral input of a card outside the model reads their scores).
+   */
+  easeFor?: ((visible: readonly number[], candidates: readonly number[]) => EaseContext | null) | null;
 }
 
 /** A held-out deck asks for the bracket of its visible cards, in the month it was last updated. */
@@ -835,7 +841,7 @@ export const askedFor = (deck: EvalDeck, visible: readonly number[], data: Data,
   month: deck.month,
 });
 
-const contextFor = (deck: EvalDeck, cards: readonly number[], bracket: Bracket, owned?: readonly number[]): RecContext => ({
+export const contextFor = (deck: EvalDeck, cards: readonly number[], bracket: Bracket, owned?: readonly number[]): RecContext => ({
   deck: {
     commanders: deck.commanderIds as CardId[],
     cards: cards.map((cardId) => ({ cardId: cardId as CardId, quantity: 1, section: 'main' as const })),
@@ -873,7 +879,10 @@ export function collectionPool(
   return [...new Set([...pick(ordered), ...pick(colours)])];
 }
 
-/** The adds for a deck as one list, best first, every category together. */
+/**
+ * The adds for a deck as one list, best first, every category together, from the cards it could have run in the month
+ * asked (`couldHaveRun`).
+ */
 export function suggestedAdds(
   deck: EvalDeck,
   visible: readonly number[],
@@ -884,13 +893,15 @@ export function suggestedAdds(
   owned?: ReadonlySet<number>,
 ): AddSuggestion[] {
   const taken = new Set([...deck.commanderIds, ...visible]);
+  // Only cards the deck could have run in the month asked (T120): a card printed later was never passed over.
+  const printed = (id: number) => couldHaveRun(data.facts.get(id)?.releaseMonth ?? null, asked.month);
   const poolIds = owned
-    ? collectionPool(model.ordered, model.colours, owned, taken, ADD_POOL_SIZE)
-    : model.ordered.filter((id) => !taken.has(id)).slice(0, ADD_POOL_SIZE);
+    ? collectionPool(model.ordered, model.colours, new Set([...owned].filter(printed)), taken, ADD_POOL_SIZE)
+    : model.ordered.filter((id) => !taken.has(id) && printed(id)).slice(0, ADD_POOL_SIZE);
   const affinity = model.affinityFor(
     visible,
     settings.scoring.affinity.neighbours,
-    (id) => !taken.has(id) && eligibleCandidate(data.cards.get(id), model.mask),
+    (id) => !taken.has(id) && printed(id) && eligibleCandidate(data.cards.get(id), model.mask),
   );
   const scoredIds = [...poolIds, ...(affinity?.neighbours ?? [])];
   const cards = new Map(scoredIds.flatMap((id) => (data.cards.has(id) ? [[id, data.cards.get(id) as RankCard] as const] : [])));
@@ -913,6 +924,7 @@ export function suggestedAdds(
     staples: data.staples,
     limitPerCategory: ALL_CATEGORIES,
     month: asked.month,
+    ease: asked.easeFor?.(visible, scoredIds) ?? null,
   });
   return (
     groups
@@ -920,6 +932,22 @@ export function suggestedAdds(
       // As the journey deals them: equal scores, the wider staple first (T083).
       .sort((a, b) => b.score.total - a.score.total || byStaple(a.score, b.score))
   );
+}
+
+/**
+ * The training decks of the index at least `jaccard` like `cards`: near copies of a graded deck, taken out of EASE (by a
+ * downdate) as they are kept from the neighbour vote.
+ */
+export function nearCopies(index: NeighbourIndex, cards: readonly number[], jaccard: number): number[][] {
+  const set = new Set(cards);
+  const shared = new Map<number, number>();
+  for (const card of set) for (const deck of index.postings.get(card) ?? []) shared.set(deck, (shared.get(deck) ?? 0) + 1);
+  const out: number[][] = [];
+  for (const [deck, both] of shared) {
+    const d = index.decks[deck] ?? [];
+    if (both / (set.size + d.length - both) >= jaccard) out.push([...d]);
+  }
+  return out;
 }
 
 /** One ranking's grade on a deck, in the neighbours section. */
@@ -1094,8 +1122,6 @@ export interface Built {
 
 /** What the collection Build levers add (T122, evaluation only). */
 export interface BuildOptions {
-  /** The deck's plan, for a v3 learned ranker. */
-  plan?: PlanContext | null;
   /** How far role quotas fill (`BuildInput.roleFill`). */
   roleFill?: 'target' | 'lowEdge';
 }
@@ -1112,15 +1138,17 @@ export function buildFor(
   settings: Settings,
   data: Data,
   brackets: BracketData,
-  /** The month cards' ages are taken against (a v2 learned ranker reads it). */
+  /** The month cards' ages are taken against (a v2 learned ranker reads it), and the pool's cutoff (`couldHaveRun`). */
   month: string,
   owned?: ReadonlySet<number>,
   options: BuildOptions = {},
 ): Built {
   const commanders = new Set(commanderIds);
+  // Only cards printed by `month` (T120), as `suggestedAdds` deals them.
+  const printed = (id: number) => couldHaveRun(data.facts.get(id)?.releaseMonth ?? null, month);
   const poolIds = owned
-    ? collectionPool(model.ordered, model.colours, owned, commanders, ADD_POOL_SIZE)
-    : model.ordered.filter((id) => !commanders.has(id)).slice(0, ADD_POOL_SIZE);
+    ? collectionPool(model.ordered, model.colours, new Set([...owned].filter(printed)), commanders, ADD_POOL_SIZE)
+    : model.ordered.filter((id) => !commanders.has(id) && printed(id)).slice(0, ADD_POOL_SIZE);
   const reachable = new Set([...poolIds, ...commanderIds]);
   const combos = new Map<string, ComboFacts>();
   for (const id of reachable) {
@@ -1159,7 +1187,6 @@ export function buildFor(
     basics: data.basics,
     staples: data.staples,
     month,
-    plan: options.plan ?? null,
     ...(options.roleFill ? { roleFill: options.roleFill } : {}),
   });
   const nonbasic = built.groups.flatMap((g) => g.cards.map((c) => c.card.id as number));
@@ -1195,7 +1222,7 @@ export function gradeBuild(built: Built, deck: EvalDeck, data: Data): BuildGrade
 }
 
 /** One damaged deck after Fix's plan (T085). */
-interface RepairGrade {
+export interface RepairGrade {
   /** Deck stats lines out of line: the deck as held out, with the damage, and after the plan. */
   offBefore: number;
   offDamaged: number;
@@ -1241,7 +1268,15 @@ function repairTargets(model: SetModel, settings: Settings, data: Data, brackets
  * are counted before the damage, with it and after the plan. Null for a deck that isn't a full 100, or holds too few
  * role cards to damage.
  */
-function repairDeck(deck: EvalDeck, model: SetModel, settings: Settings, data: Data, brackets: BracketData): RepairGrade | null {
+export function repairDeck(
+  deck: EvalDeck,
+  model: SetModel,
+  settings: Settings,
+  data: Data,
+  brackets: BracketData,
+  /** The EASE context for a v4 row's adds (`Asked.easeFor`, T125 Task 7b); the scorer itself comes with `settings`. */
+  easeFor: Asked['easeFor'] = null,
+): RepairGrade | null {
   if (deck.commanderIds.length + deck.cardIds.length + deck.basicLands !== COMMANDER_DECK_SIZE) return null;
   if (![...deck.commanderIds, ...deck.cardIds].every((id) => data.cards.has(id))) return null;
   const tracked = new Set(data.roleTargets.map((t) => t.roleId));
@@ -1289,7 +1324,7 @@ function repairDeck(deck: EvalDeck, model: SetModel, settings: Settings, data: D
   // The pool as the app reads it for Fix: the adds for the damaged deck and the basic lands of its colours to bring in,
   // and every card of the deck to take out, by cut score (a card with no reason to cut fits best).
   const ins: FixCard[] = [
-    ...suggestedAdds(deck, kept, model, settings, data, { bracket: REPAIR_BRACKET, month: deck.month }).map((s) =>
+    ...suggestedAdds(deck, kept, model, settings, data, { bracket: REPAIR_BRACKET, month: deck.month, easeFor }).map((s) =>
       fixCard(s.card.id, s.score.total),
     ),
     ...[...data.basics.values()]
@@ -1977,6 +2012,7 @@ function readCandidate(file: string, base: Settings): Settings {
 
 export async function evalHoldout({
   candidatePath,
+  noHarm = false,
   timeSplit = false,
   snapshotMonth,
   full = false,
@@ -1984,6 +2020,8 @@ export async function evalHoldout({
   snapshotIn,
 }: {
   candidatePath?: string;
+  /** Grade the candidate on the no-harm bar (recall holds) instead of the default one (recall rises). */
+  noHarm?: boolean;
   timeSplit?: boolean;
   snapshotMonth?: string;
   full?: boolean;
@@ -2110,9 +2148,10 @@ export async function evalHoldout({
         resamples: e.bootstrapResamples,
         seed: e.seed,
         minCommanders: e.minCommanders,
+        bar: noHarm ? 'no-harm' : 'rise',
       });
       gateLines = [
-        `## Gate (held-out player decks, ${split}; the regression fixtures are the fourth check, run separately): ${gate.pass ? 'PASS' : 'FAIL'}`,
+        `## Gate (held-out player decks, ${split}; the regression fixtures are the fourth check, run separately): ${gate.pass ? 'PASS' : 'FAIL'} (${noHarm ? 'no-harm bar: recall holds' : 'rise bar: recall rises'})`,
         '',
         ...gate.checks.map((c) => `- ${c.pass ? 'pass' : 'FAIL'}: ${c.name}: ${c.detail}`),
         '- not run here: the regression fixtures (`yarn workspace @mtg/web regress`); the gate passes only with them',

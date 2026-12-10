@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useEffect, useState } from "react";
+import { createContext, useEffect, useState, type ReactElement } from "react";
 import Link from "next/link";
 import type { Route } from "next";
 import { ChevronDown, Copy, RotateCcw, Save, Undo2 } from "lucide-react";
@@ -8,11 +8,12 @@ import { cn } from "cn";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { TEXT_LINK } from "@/lib/constants";
+import { LABELLED_ICON, TEXT_LINK } from "@/lib/constants";
 import { ErrorText } from "@/components/ui/error-text";
 
 /** A copy saved from the round, or the attempt to save one. */
-export type CopyState = { status: "idle" } | { status: "saving" } | { status: "saved"; name: string; href: Route } | { status: "error"; message: string };
+export type CopyState =
+  { status: "idle" } | { status: "saving" } | { status: "saved"; name: string; href: Route } | { status: "error"; message: string };
 
 /** What Save does here: write back to the open saved deck (with a copy as the other choice), or save a new deck. */
 export type RoundSave =
@@ -41,11 +42,56 @@ export function CopySaveStatus({ save }: { save: RoundSave }) {
   return copy.status === "error" ? <ErrorText>Couldn&apos;t save a copy: {copy.message}</ErrorText> : null;
 }
 
+/** What a Save trigger gets: its click (a new deck), its state, and whether it opens the Save changes / Save as copy menu. */
+export interface SaveTriggerProps {
+  onClick?: () => void;
+  disabled: boolean;
+  "aria-label"?: string;
+  menu: boolean;
+}
+
 /**
- * A round control: its icon over its name, so the name shows without a hover or a tap that would also act (T102). One
- * touch target tall, the same row height as the icons alone had on a phone, so the swipe card doesn't move.
+ * What Save does, behind any trigger: a new deck saves on the click; an open saved deck opens a menu of Save changes
+ * (into it) and Save as copy. The round bar's Save and Finish's seal (owner, 2026-12-10) both use it.
  */
-const LABELLED_ICON = "h-11 min-w-11 flex-col gap-0.5 px-2 text-xs leading-none";
+export function SaveControl({
+  save,
+  busy,
+  trigger,
+}: {
+  save: RoundSave;
+  busy: boolean;
+  trigger: (props: SaveTriggerProps) => ReactElement;
+}) {
+  if (save.kind === "new") return trigger({ onClick: save.onSave, disabled: busy, menu: false });
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        {trigger({
+          disabled: busy || save.copy.status === "saving",
+          "aria-label": save.copy.status === "saving" ? "Saving" : undefined,
+          menu: true,
+        })}
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="min-w-56">
+        <DropdownMenuItem className="flex-col items-start gap-0 text-primary focus:text-primary" onSelect={save.onSaveChanges}>
+          <span className="flex items-center gap-2 font-semibold">
+            <Save aria-hidden className="text-primary" />
+            Save changes
+          </span>
+          <span className="pl-6 text-xs text-muted-foreground">Writes this round into {save.deckName}</span>
+        </DropdownMenuItem>
+        <DropdownMenuItem className="flex-col items-start gap-0 text-primary focus:text-primary" onSelect={save.onSaveCopy}>
+          <span className="flex items-center gap-2 font-semibold">
+            <Copy aria-hidden className="text-primary" />
+            Save as copy
+          </span>
+          <span className="pl-6 text-xs text-muted-foreground">A new deck; {save.deckName} stays as it is</span>
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
 
 /** Whether a key press is the player typing somewhere, where shortcuts must not fire. */
 const isTyping = (target: EventTarget | null) => {
@@ -58,7 +104,8 @@ interface RoundControlsProps {
   canUndo: boolean;
   onUndo: () => void;
   onStartOver: () => void;
-  save: RoundSave;
+  /** Save, at the right; absent on Finish, whose step in the stepper is the seal that saves (owner, 2026-12-10). */
+  save?: RoundSave;
   /** A save is under way: Save waits for it. */
   busy: boolean;
   /** Receives the element between Start over and Save that the step's `StepStatus` renders into. */
@@ -90,71 +137,50 @@ export function RoundControls({ canUndo, onUndo, onStartOver, save, busy, slotRe
 
   return (
     <>
-        <div role="group" aria-label="This round" className={cn("flex min-h-11 items-center gap-1", className)}>
-          <Button type="button" variant="ghost" className={LABELLED_ICON} onClick={onUndo} disabled={!canUndo} aria-keyshortcuts="Z" title="Undo the last choice (Z)">
-            <Undo2 aria-hidden />
-            Undo
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            className={LABELLED_ICON}
-            data-tour={tour && `${tour}.start-over`}
-            onClick={() => setConfirming(true)}
-          >
-            <RotateCcw aria-hidden />
-            Start over
-          </Button>
-          {slotRef && <div ref={slotRef} className="mx-2 flex min-w-0 flex-1 items-center gap-3" />}
-          {save.kind === "new" ? (
-            <Button
-              type="button"
-              variant="ghost"
-              className={LABELLED_ICON}
-              data-tour={tour && `${tour}.save`}
-              onClick={save.onSave}
-              disabled={busy}
-            >
-              <Save aria-hidden />
-              Save
-            </Button>
-          ) : (
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  className={LABELLED_ICON}
-                  data-tour={tour && `${tour}.save`}
-                  disabled={busy || save.copy.status === "saving"}
-                  aria-label={save.copy.status === "saving" ? "Saving" : "Save"}
-                >
-                  <Save aria-hidden />
+      <div role="group" aria-label="This round" className={cn("flex min-h-11 items-center gap-1", className)}>
+        <Button
+          type="button"
+          variant="ghost"
+          className={LABELLED_ICON}
+          onClick={onUndo}
+          disabled={!canUndo}
+          aria-keyshortcuts="Z"
+          title="Undo the last choice (Z)"
+        >
+          <Undo2 aria-hidden />
+          Undo
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          className={LABELLED_ICON}
+          data-tour={tour && `${tour}.start-over`}
+          onClick={() => setConfirming(true)}
+        >
+          <RotateCcw aria-hidden />
+          Start over
+        </Button>
+        {slotRef && <div ref={slotRef} className="mx-2 flex min-w-0 flex-1 items-center gap-3" />}
+        {save && (
+          <SaveControl
+            save={save}
+            busy={busy}
+            trigger={({ menu, ...props }) => (
+              <Button type="button" variant="ghost" className={LABELLED_ICON} data-tour={tour && `${tour}.save`} {...props}>
+                <Save aria-hidden />
+                {menu ? (
                   <span className="flex items-center gap-0.5">
                     Save
                     <ChevronDown aria-hidden className="size-3" />
                   </span>
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="min-w-56">
-                <DropdownMenuItem className="flex-col items-start gap-0 text-primary focus:text-primary" onSelect={save.onSaveChanges}>
-                  <span className="flex items-center gap-2 font-semibold">
-                    <Save aria-hidden className="text-primary" />
-                    Save changes
-                  </span>
-                  <span className="pl-6 text-xs text-muted-foreground">Writes this round into {save.deckName}</span>
-                </DropdownMenuItem>
-                <DropdownMenuItem className="flex-col items-start gap-0 text-primary focus:text-primary" onSelect={save.onSaveCopy}>
-                  <span className="flex items-center gap-2 font-semibold">
-                    <Copy aria-hidden className="text-primary" />
-                    Save as copy
-                  </span>
-                  <span className="pl-6 text-xs text-muted-foreground">A new deck; {save.deckName} stays as it is</span>
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          )}
-        </div>
+                ) : (
+                  "Save"
+                )}
+              </Button>
+            )}
+          />
+        )}
+      </div>
 
       <Dialog open={confirming} onOpenChange={setConfirming}>
         <DialogContent>
@@ -195,7 +221,7 @@ export function RoundBar(props: RoundControlsProps) {
   return (
     <div className="flex flex-col gap-1.5">
       <RoundControls {...props} />
-      <CopySaveStatus save={props.save} />
+      {props.save && <CopySaveStatus save={props.save} />}
     </div>
   );
 }

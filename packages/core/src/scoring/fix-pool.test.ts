@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AddSuggestion, CardId, CardSummary, CutSuggestion, IsoDateTime, OracleId, ScoreBreakdown } from '../contract';
 import { buyLines } from '../journey/buy-for';
-import { fixPool, type FixPoolInput } from './fix-pool';
+import { fixIllegalIds, fixPool, type FixPoolInput } from './fix-pool';
 import type { RankCard } from './rank';
 
 const RAMP = 'ramp-role';
@@ -39,8 +39,20 @@ const add = (card: CardSummary, total: number, over: Partial<AddSuggestion> = {}
   ...over,
 });
 
-const rank = (card: CardSummary): RankCard => ({ summary: card, colorIdentity: 16, legal: true, isBasicLand: card.typeLine.startsWith('Basic') });
-const cut = (card: CardSummary, cutScore: number): CutSuggestion => ({ card, cutScore, reasons: ['LOW_SYNERGY'], severity: 'suggested', corpus: null, owned: null });
+const rank = (card: CardSummary): RankCard => ({
+  summary: card,
+  colorIdentity: 16,
+  legal: true,
+  isBasicLand: card.typeLine.startsWith('Basic'),
+});
+const cut = (card: CardSummary, cutScore: number): CutSuggestion => ({
+  card,
+  cutScore,
+  reasons: ['LOW_SYNERGY'],
+  severity: 'suggested',
+  corpus: null,
+  owned: null,
+});
 
 const creatures = Array.from({ length: 5 }, (_, i) => add(summary(10 + i, `Creature ${i}`, 'Creature — Elf'), 0.9 - i * 0.01));
 const rocks = Array.from({ length: 5 }, (_, i) => add(summary(20 + i, `Rock ${i}`, 'Artifact', { producedMana: 'G' }), 0.5 - i * 0.01));
@@ -104,11 +116,23 @@ describe('fixPool in cards', () => {
     const far = add(summary(32, 'Unowned Far', 'Creature — Elf'), 0.99, { owned: null });
     const mine = creatures[0]!;
     // Without a boost the order is by score alone.
-    expect(names(fixPool(input({ adds: [near, far, mine], perLine: 3 })).ins).slice(0, 3)).toEqual(['Unowned Far', 'Unowned Near', 'Creature 0']);
+    expect(names(fixPool(input({ adds: [near, far, mine], perLine: 3 })).ins).slice(0, 3)).toEqual([
+      'Unowned Far',
+      'Unowned Near',
+      'Creature 0',
+    ]);
     // 0.90 + 0.05 passes 0.93, not 0.99.
-    expect(names(fixPool(input({ adds: [near, far, mine], perLine: 3, ownedBoost: 0.05 })).ins).slice(0, 3)).toEqual(['Unowned Far', 'Creature 0', 'Unowned Near']);
+    expect(names(fixPool(input({ adds: [near, far, mine], perLine: 3, ownedBoost: 0.05 })).ins).slice(0, 3)).toEqual([
+      'Unowned Far',
+      'Creature 0',
+      'Unowned Near',
+    ]);
     // The same order decides what a line keeps: with room for two, the owned card stays and the near one goes.
-    expect(names(fixPool(input({ adds: [near, far, mine], perLine: 2, ownedBoost: 0.05 })).ins)).toEqual(['Unowned Far', 'Creature 0', 'Forest']);
+    expect(names(fixPool(input({ adds: [near, far, mine], perLine: 2, ownedBoost: 0.05 })).ins)).toEqual([
+      'Unowned Far',
+      'Creature 0',
+      'Forest',
+    ]);
     // The score sent is the card's own.
     expect(fixPool(input({ adds: [mine], ownedBoost: 0.05 })).ins[0]?.score).toBe(0.9);
   });
@@ -153,7 +177,10 @@ describe('fixPool under a card cap (T091)', () => {
   const at = (a: AddSuggestion, usd: number | null, owned: AddSuggestion['owned'] = null): AddSuggestion => ({
     ...a,
     owned,
-    card: { ...a.card, price: usd === null ? null : { usd, finish: 'nonfoil', asOf: '2026-11-15T00:00:00Z' as IsoDateTime, source: 'scryfall' } },
+    card: {
+      ...a.card,
+      price: usd === null ? null : { usd, finish: 'nonfoil', asOf: '2026-11-15T00:00:00Z' as IsoDateTime, source: 'scryfall' },
+    },
   });
   const adds = [at(creatures[0]!, 10), at(creatures[1]!, 1), at(creatures[2]!, 50, { quantity: 1 }), at(creatures[3]!, null)];
 
@@ -166,5 +193,23 @@ describe('fixPool under a card cap (T091)', () => {
   it('no budget is identical', () => {
     expect(fixPool(input({ adds, perLine: 5, cardCapUsd: null }))).toStrictEqual(fixPool(input({ adds, perLine: 5 })));
     expect(names(fixPool(input({ adds, perLine: 5 })).ins)).toEqual(['Creature 0', 'Creature 1', 'Creature 2', 'Creature 3', 'Forest']);
+  });
+});
+
+describe('fixIllegalIds', () => {
+  it("takes out cards no deck may hold, and those that break the companion's condition (T126)", () => {
+    const withReasons = (id: number, reasons: CutSuggestion['reasons']): CutSuggestion => ({
+      ...cut(summary(id, `Card ${id}`, 'Artifact'), 1),
+      reasons,
+      severity: 'mandatory',
+    });
+    const cuts = [
+      withReasons(1, ['NOT_LEGAL']),
+      withReasons(2, ['OUTSIDE_COLOR_IDENTITY']),
+      withReasons(3, ['COMPANION_CONDITION']),
+      withReasons(4, ['GAME_CHANGER_EXCLUDED']),
+      withReasons(5, ['LOW_SYNERGY']),
+    ];
+    expect(fixIllegalIds(cuts)).toEqual([1, 2, 3]);
   });
 });

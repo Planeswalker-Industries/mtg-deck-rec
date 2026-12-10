@@ -12,7 +12,8 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { PHONE_HIT_AREA, TOGGLE_OFF, FOCUS_RING } from "@/lib/constants";
+import { LABELLED_ICON } from "@/lib/constants";
+import { Button } from "@/components/ui/button";
 import { SegmentedControl, type SegmentOption } from "@/components/ui/segmented-control";
 
 /** How a deck's cards show: whole card images, or one plate per card. */
@@ -106,23 +107,15 @@ export function useCardSort(page: CardSortPage): [CardSort, (sort: CardSort) => 
   return useSortChoice(page);
 }
 
-/** A funnel button that opens Name, Cost, Color or Price; sits next to the Images/List toggle. */
+/** Sort, a funnel over its word, that opens Name, Cost, Color or Price; sits next to the Images/List toggle. */
 export function SortMenu({ sort, onChange, className }: { sort: CardSort; onChange: (sort: CardSort) => void; className?: string }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <button
-          type="button"
-          aria-label={`Sort cards: ${SORT_LABELS[sort]}`}
-          className={cn(
-            PHONE_HIT_AREA,
-            `${FOCUS_RING} inline-flex h-7 items-center rounded-md px-2.5 text-sm transition-colors`,
-            TOGGLE_OFF,
-            className,
-          )}
-        >
-          <Funnel aria-hidden className="size-3.5" />
-        </button>
+        <Button type="button" variant="ghost" aria-label={`Sort cards: ${SORT_LABELS[sort]}`} className={cn(LABELLED_ICON, className)}>
+          <Funnel aria-hidden />
+          Sort
+        </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         <DropdownMenuLabel>Sort by</DropdownMenuLabel>

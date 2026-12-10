@@ -9,7 +9,7 @@ import { useDeckCoverage } from "@/components/deck/use-deck-coverage";
 /** What the viewer's collection says about a saved deck, read once for the header and the shopping list. */
 interface SavedDeckOwnership {
   source: CollectionSource;
-  /** The commanders and the 99, as shopping lines. */
+  /** The commanders, the companion and the 99, as shopping lines. */
   entries: readonly ShoppingLine[];
   /** Copies the collection doesn't supply: `undefined` while checking, `null` without a collection (or a failed read). */
   missing: ReadonlyMap<CardId, number> | null | undefined;
@@ -28,27 +28,34 @@ export function SavedDeckOwnershipProvider({
   deckId,
   isOwner,
   commanders,
+  companion,
   cards,
   children,
 }: {
   deckId: DeckId;
   isOwner: boolean;
   commanders: readonly CardSummary[];
+  /** The card beside the 100 (T126): one more copy to own and to buy. */
+  companion: CardSummary | null;
   /** The 99 (or fewer), in the page's order. */
   cards: readonly ShoppingLine[];
   children: ReactNode;
 }) {
   const { source } = useCollectionSource();
-  const entries = useMemo<ShoppingLine[]>(() => [...commanders.map((card) => ({ card, quantity: 1 })), ...cards], [commanders, cards]);
+  const entries = useMemo<ShoppingLine[]>(
+    () => [...commanders.map((card) => ({ card, quantity: 1 })), ...(companion ? [{ card: companion, quantity: 1 }] : []), ...cards],
+    [commanders, companion, cards],
+  );
   const deck = useMemo<DeckInput>(
     () => ({
       commanders: commanders.map((c) => c.id),
       cards: [
         ...commanders.map((c) => ({ cardId: c.id, quantity: 1, section: "commander" as const })),
+        ...(companion ? [{ cardId: companion.id, quantity: 1, section: "companion" as const }] : []),
         ...cards.map((l) => ({ cardId: l.card.id, quantity: l.quantity, section: "main" as const })),
       ],
     }),
-    [commanders, cards],
+    [commanders, companion, cards],
   );
   // The owner's own deck doesn't count as holding its cards away from itself.
   const coverage = useDeckCoverage(deck, source, isOwner ? deckId : undefined, true);

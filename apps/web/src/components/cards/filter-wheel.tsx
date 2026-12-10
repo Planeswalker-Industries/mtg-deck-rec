@@ -9,6 +9,7 @@ import { cn } from "cn";
 import { MANA_SYMBOL_URL } from "@/components/deck/color-identity";
 import { useIsClient } from "@/lib/use-is-client";
 import { FOCUS_RING } from "@/lib/constants";
+import { buttonVariants } from "@/components/ui/button";
 
 /** The wheel's diameter on a 390 px phone: each wedge's icon gets a full 44 px target with room around it. */
 const WHEEL_PX = 300;
@@ -374,11 +375,13 @@ export function WheelButton({
         onOpen({ x: box.left + box.width / 2, y: box.top + box.height / 2, top: box.top, bottom: box.bottom }, e.currentTarget);
       }}
       className={cn(
-        `${FOCUS_RING} flex h-11 min-w-0 items-center justify-center gap-1 overflow-hidden rounded-md border border-primary px-2 text-primary transition-colors hover:bg-primary/10`,
+        // The one outline button look, 44 px tall (owner, 2026-12-10).
+        buttonVariants({ variant: "outline" }),
+        "h-11 min-w-0 gap-1 overflow-hidden px-2",
         className,
       )}
     >
-      {empty ? <span className="text-sm font-semibold">{label}</span> : children}
+      {empty ? <span className="text-sm">{label}</span> : children}
     </button>
   );
 }

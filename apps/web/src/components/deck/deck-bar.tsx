@@ -5,9 +5,9 @@ import { cn } from "cn";
 import Link from "next/link";
 import type { Route } from "next";
 import { Pencil } from "lucide-react";
-import type { Bracket, DeckAnalysis, RecContext } from "@mtg/core/contract";
+import type { Bracket, CardSummary, DeckAnalysis, RecContext } from "@mtg/core/contract";
 import { MAX_DECK_NAME_CHARS } from "@mtg/core/schemas";
-import { CommanderArt } from "@/components/cards/commander-plate";
+import { CommanderArt, CompanionName } from "@/components/cards/commander-plate";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -101,12 +101,13 @@ function DeckName({ name, onRename }: { name: string; onRename: (name: string) =
 /**
  * Sticky summary of the deck being analyzed, a dark strip in the `wood` scope like the header: its name (tap to rename,
  * fixed light ink) over the commander's art, as BuildView's header has it, the colour pips (which open the commander's page), and the two knobs that change recommendations (bracket
- * and collection) on the right. Kept to two lines so the swipe view below it has the screen on a phone. Game Changers follow the bracket
+ * and collection) on the right. Kept to two lines (three with a companion's name) so the swipe view below it has the screen on a phone. Game Changers follow the bracket
  * (`defaultIncludeGameChangers`), so they have no control of their own.
  */
 export function DeckBar({
   analysis,
   context,
+  companion = null,
   deckName,
   onRename,
   coverage,
@@ -120,6 +121,8 @@ export function DeckBar({
 }: {
   analysis: DeckAnalysis;
   context: RecContext;
+  /** The deck's companion (T126): it shares the art strip with the commanders, and its name sits under the deck's. */
+  companion?: CardSummary | null;
   /** What the deck is called: the open deck's name, one the player gave it, or its commanders'. */
   deckName: string;
   /** Renames the deck; resolves to an error message, or null when it worked. */
@@ -186,12 +189,15 @@ export function DeckBar({
     >
       {/* The journey's tour opens on this bar; the Deckbuilder's bar is no journey. */}
       {!building && <PageTour id="journey" />}
-      <CommanderArt commanders={commanders} className="-z-10" />
-      {/* In the Deckbuilder the colours sit beside the name. */}
-      <div className="flex min-w-0 items-center gap-2">
-        <DeckName key={deckName} name={deckName} onRename={onRename} />
-        {openDeck && <OpenDeckMenu deck={openDeck.deck} onClose={openDeck.onClose} />}
-        {building && pips}
+      <CommanderArt commanders={commanders} companion={companion} className="-z-10" />
+      {/* In the Deckbuilder the colours sit beside the name. The companion's name goes under it (T126). */}
+      <div className="flex min-w-0 flex-col">
+        <div className="flex min-w-0 items-center gap-2">
+          <DeckName key={deckName} name={deckName} onRename={onRename} />
+          {openDeck && <OpenDeckMenu deck={openDeck.deck} onClose={openDeck.onClose} />}
+          {building && pips}
+        </div>
+        {companion && <CompanionName companion={companion} className="block truncate text-xs text-(--wood-ink)/85 text-on-art" />}
       </div>
       <Select value={String(context.bracket)} onValueChange={(value) => onBracketChange(Number(value) as Bracket)}>
         <SelectTrigger aria-label="Bracket" size="sm" className="justify-self-end">

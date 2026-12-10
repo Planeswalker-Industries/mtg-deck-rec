@@ -6,16 +6,17 @@ import { EXPORT_BOARD } from './decklist-export';
 const BOARD_HEADERS: readonly string[] = ['board', 'section'];
 
 /**
- * Which data rows (numbered from 1, like `CollectionRowInput.rowNo`) a Board column marks as the commander.
- * Empty when the CSV has no such column, which is every third-party export we know of.
+ * Which data rows (numbered from 1, like `CollectionRowInput.rowNo`) a Board column marks as the commander or the
+ * companion. Empty when the CSV has no such column, which is every third-party export we know of.
  */
-function commanderRows(text: string): Set<number> {
+function boardRows(text: string): Map<number, typeof EXPORT_BOARD.commander | typeof EXPORT_BOARD.companion> {
   const [header, ...rows] = parseCsv(text);
   const at = header?.findIndex((field) => BOARD_HEADERS.includes(field.trim().toLowerCase())) ?? -1;
-  const out = new Set<number>();
+  const out = new Map<number, typeof EXPORT_BOARD.commander | typeof EXPORT_BOARD.companion>();
   if (at < 0) return out;
   rows.forEach((row, index) => {
-    if (row[at]?.trim().toLowerCase() === EXPORT_BOARD.commander) out.add(index + 1);
+    const board = row[at]?.trim().toLowerCase();
+    if (board === EXPORT_BOARD.commander || board === EXPORT_BOARD.companion) out.set(index + 1, board);
   });
   return out;
 }
@@ -31,7 +32,7 @@ function commanderRows(text: string): Set<number> {
  * cares how many it runs, not which ones they are.
  *
  * When a Board column marks commanders (the app's own export does), they come out as a `Commander` block ahead of
- * a `Deck` block, so a deck exported here re-imports with its commander intact.
+ * a `Deck` block, so a deck exported here re-imports with its commander intact. A companion gets its own block between.
  *
  * **Text** is already a decklist and is returned untouched, so its sections, its commander block and its own
  * formatting survive to the decklist parser.
@@ -39,15 +40,18 @@ function commanderRows(text: string): Set<number> {
 export function decklistFromFile(text: string): string {
   if (!looksLikeCsv(text, isKnownCollectionHeader)) return text;
 
-  const commanders = commanderRows(text);
+  const boards = boardRows(text);
   const main = new Map<string, number>();
   const command = new Map<string, number>();
+  const companion = new Map<string, number>();
   for (const row of parseCollectionCsv(text)) {
     if (!row.name) continue;
-    const into = commanders.has(row.rowNo) ? command : main;
+    const board = boards.get(row.rowNo);
+    const into = board === EXPORT_BOARD.commander ? command : board === EXPORT_BOARD.companion ? companion : main;
     into.set(row.name, (into.get(row.name) ?? 0) + row.quantity);
   }
   const lines = (cards: Map<string, number>) => [...cards].map(([name, quantity]) => `${quantity} ${name}`);
-  if (command.size === 0) return lines(main).join('\n');
-  return ['Commander', ...lines(command), '', 'Deck', ...lines(main)].join('\n');
+  const companionBlock = companion.size > 0 ? ['Companion', ...lines(companion), ''] : [];
+  if (command.size === 0 && companion.size === 0) return lines(main).join('\n');
+  return [...(command.size > 0 ? ['Commander', ...lines(command), ''] : []), ...companionBlock, 'Deck', ...lines(main)].join('\n');
 }

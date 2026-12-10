@@ -80,6 +80,8 @@ export interface CardSummary {
   price: PriceEstimate | null;
   /** How it can share the command zone with a second commander; absent when it can't. Which cards pair is the server's call. */
   partner?: PartnerKind;
+  /** The card is a companion (Scryfall's Companion keyword); absent when it isn't. Its condition is the server's call. */
+  companion?: true;
   /**
    * The tracked role ids (`deck_role_targets`) the card fills, where the server had them (suggestions, T045). Absent
    * means unknown, not none: the deck's own cards' roles are on `DeckAnalysis.cardRoles`.
@@ -115,7 +117,8 @@ export interface CardSearchInput {
   ownedOnly?: OwnershipInput;
   /**
    * Only commanders that can share the command zone with this one (a partner, its Background, its Doctor), name order.
-   * `q` may be empty here: the field lists every match. The other filters, `ownedOnly` aside, don't apply.
+   * `q` may be empty here: the field lists every match, a page at a time through `offset`. The other filters,
+   * `ownedOnly` aside, don't apply.
    */
   partnerFor?: CardId;
 }

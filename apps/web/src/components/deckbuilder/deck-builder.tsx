@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import type { DeckAnalysis, RecContext } from "@mtg/core/contract";
 import type { DeckEntry } from "@mtg/core/scoring";
 import { isBasicLand } from "@mtg/core/journey";
+import { DeckIssueItem } from "@/components/deck/resolution-issues";
 import { TriangleAlert } from "lucide-react";
 import { cn } from "cn";
 import { SegmentedControl } from "@/components/ui/segmented-control";
@@ -114,7 +115,7 @@ export function DeckBuilder({
             </summary>
             <ul className="mt-2 list-disc pl-5">
               {issues.map((issue, i) => (
-                <li key={i}>{issue.message}</li>
+                <DeckIssueItem key={i} issue={issue} />
               ))}
             </ul>
           </details>
@@ -170,6 +171,17 @@ export function DeckBuilder({
                 </ul>
               )}
             </section>
+            {/* The companion sits beside the 100 (T126): its own short list under the commanders, removed from here. */}
+            {builder.companion && (
+              <section aria-labelledby="builder-companion" className="flex flex-col gap-2">
+                <h2 id="builder-companion" className={SECTION_TITLE}>
+                  Companion
+                </h2>
+                <ul aria-label="Companion" className="flex flex-col gap-1.5">
+                  <CardPlate card={builder.companion} quantity={1} onRemove={builder.removeCompanion} />
+                </ul>
+              </section>
+            )}
             {builder.groups.map((group) => (
               <section key={group.key} aria-label={groupHeading(group.label)} className="flex flex-col gap-2">
                 <h2 className={SECTION_TITLE}>
