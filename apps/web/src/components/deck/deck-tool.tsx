@@ -1431,6 +1431,7 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
                               phase={journey.state.phase}
                               canOpen={journey.stepper.canOpen}
                               onSelect={journey.stepper.select}
+                              save={{ save: roundSave, busy: committing || tool.stale }}
                             />
                           </div>
                           {/* Fix and Finish have one view: the toggle's place stays (empty) so the steps don't reflow from step to step. */}
