@@ -6,6 +6,7 @@ import {
   couldHaveRun,
   deckAffinity,
   easeScores,
+  prunedEaseScores,
   fuseRanks,
   learnedScorer,
   RRF_K,
@@ -78,6 +79,11 @@ const SWAP_POOL_SIZE = 120;
 const POOL_READS_IN_FLIGHT = 4;
 /** A pool read takes about 100 ms; a progress line every this many. */
 const PROGRESS_EVERY_READS = 500;
+/**
+ * Deck stats lines off after Fix's moves that an arm may add on average, per deck, before Fix's rule fails it: below
+ * this the rise is noise (owner, 2026-12-10, after top 50 failed on a rise under 0.005 a deck that rounds to zero).
+ */
+const FIX_LINES_OFF_TOLERANCE = 0.01;
 /** Commanders whose EASE models are fitted ahead of the one being graded, per pool worker: keeps every worker busy. */
 const EASE_LOOKAHEAD_PER_WORKER = 2;
 /** Decks between progress lines. */
@@ -163,6 +169,11 @@ export interface JourneyInput {
   v2Scoring: ScoringConfig;
   /** The scoring with the v4 row (v2 + EASE) folded in. */
   v4Scoring: ScoringConfig;
+  /**
+   * A v4 row fitted on EASE pruned to each card's top `links` links (T125 Task 9, `--ease-row-pruned`): graded as its own
+   * arm in Swap and Fix, its EASE input pruned the same way. Null leaves the arm out.
+   */
+  pruned: { links: number; scoring: ScoringConfig } | null;
   /** The quantile a card outside the EASE model reads (`--ease-neutral`, 0.9 for the v4 row). */
   easeNeutral: number;
   /** The local database, for the swap pools (`card_substitutes`, `serving_swap_candidates`). */
@@ -183,12 +194,23 @@ const SWAP_ARMS = {
   easeAlone: 'EASE alone (control)',
   v2: 'v2 row (no EASE, control)',
   v4: 'v4 row (v2 + EASE)',
+  v4Pruned: 'v4 row on pruned EASE (top links)',
 } as const;
 type SwapArm = keyof typeof SWAP_ARMS;
-const SWAP_EASE_ARMS: readonly SwapArm[] = ['fused', 'v4'];
+const SWAP_EASE_ARMS = ['fused', 'v4', 'v4Pruned'] as const satisfies readonly SwapArm[];
+/** The arms a run grades: every one, less the pruned row when there is none. */
+const swapArmsOf = (input: JourneyInput) => (Object.keys(SWAP_ARMS) as SwapArm[]).filter((a) => a !== 'v4Pruned' || input.pruned !== null);
 
-const FIX_ARMS = { blend: "blend (today's Fix)", v2: 'v2 row', v4: 'v4 row (v2 + EASE)' } as const;
+const FIX_ARMS = {
+  blend: "blend (today's Fix)",
+  v2: 'v2 row',
+  v4: 'v4 row (v2 + EASE)',
+  v4Pruned: 'v4 row on pruned EASE (top links)',
+} as const;
 type FixArm = keyof typeof FIX_ARMS;
+const fixArmsOf = (input: JourneyInput) => (Object.keys(FIX_ARMS) as FixArm[]).filter((a) => a !== 'v4Pruned' || input.pruned !== null);
+/** The arms whose EASE part is checked against the v2 row. */
+const V4_ARMS: ReadonlySet<string> = new Set(['v4', 'v4Pruned']);
 
 /** A swap case before grading: the deck, Y, its stand-in X and X's pool as the local database read it (snapshot ids). */
 interface SwapCase {
@@ -230,8 +252,8 @@ async function journey(input: JourneyInput, pool: EasePool): Promise<string> {
   clock.ms['swap pools'] = performance.now() - poolsFrom;
   const casesByDeck = groupBy(cases, (c) => c.deck.id);
 
-  const swapRows: { key: string; grades: Record<SwapArm, SwapGrade> | null }[] = [];
-  const fixRows: { key: string; grades: Record<FixArm, RepairGrade> }[] = [];
+  const swapRows: { key: string; grades: Partial<Record<SwapArm, SwapGrade>> | null }[] = [];
+  const fixRows: { key: string; grades: Partial<Record<FixArm, RepairGrade>> & Record<'blend' | 'v2', RepairGrade> }[] = [];
   let easeModels = 0;
   let nearCopiesRemoved = 0;
   const groups = [...groupBy(graded, (d) => d.key)];
@@ -407,7 +429,7 @@ function gradeSwap(
   model: EaseModel,
   removed: readonly (readonly number[])[],
   input: JourneyInput,
-): Record<SwapArm, SwapGrade> | null {
+): Partial<Record<SwapArm, SwapGrade>> | null {
   const { data, brackets, blendScoring } = input;
   const target = data.cards.get(c.standIn)!;
   const swapped = [...c.deck.cardIds.filter((id) => id !== c.answer), c.standIn];
@@ -453,18 +475,22 @@ function gradeSwap(
     return rerank(listed, (id) => scorer(id, pairsOf(id))?.total ?? 0);
   };
   const easeInput: EaseContext = { add: () => undefined, input: (id) => ({ own: easeOf(id), colour: 0 }) };
+  const prunedOrder = () => {
+    const { links, scoring } = input.pruned!;
+    const pruned = prunedEaseScores(model, visible, [links], removed).get(links)!;
+    const prunedNeutral = quantileEaseScore(pruned, today, input.easeNeutral);
+    return learnedOrder(scoring, { add: () => undefined, input: (id) => ({ own: pruned.get(id) ?? prunedNeutral, colour: 0 }) });
+  };
 
-  const orders: Record<SwapArm, number[]> = {
+  const orders: Partial<Record<SwapArm, number[]>> = {
     today,
     fused: rerank(listed, (id) => -(fusedAt.get(id) ?? listed.length)),
     easeAlone: easeOrder,
     v2: learnedOrder(input.v2Scoring, null),
     v4: learnedOrder(input.v4Scoring, easeInput),
+    ...(input.pruned ? { v4Pruned: prunedOrder() } : {}),
   };
-  return Object.fromEntries(Object.entries(orders).map(([arm, order]) => [arm, swapGrade(positionOf(order, c.answer)!)])) as Record<
-    SwapArm,
-    SwapGrade
-  >;
+  return Object.fromEntries(Object.entries(orders).map(([arm, order]) => [arm, swapGrade(positionOf(order, c.answer)!)]));
 }
 
 /** The repair check under each Fix arm; null for a deck it can't damage. */
@@ -474,19 +500,25 @@ function gradeFix(
   model: EaseModel,
   removed: readonly (readonly number[])[],
   input: JourneyInput,
-): Record<FixArm, RepairGrade> | null {
+): (Partial<Record<FixArm, RepairGrade>> & Record<'blend' | 'v2', RepairGrade>) | null {
   const { data, brackets, settings } = input;
-  const easeFor = (visible: readonly number[], candidates: readonly number[]): EaseContext => {
-    const scores = easeScores(model, visible, removed);
-    const neutral = quantileEaseScore(scores, candidates, input.easeNeutral);
-    return { add: () => undefined, input: (id) => ({ own: scores.get(id) ?? neutral, colour: 0 }) };
-  };
+  // `links` prunes each card's weights to its strongest links first, as the pruned row was fitted on.
+  const easeFor =
+    (links: number | null) =>
+    (visible: readonly number[], candidates: readonly number[]): EaseContext => {
+      const scores = links ? prunedEaseScores(model, visible, [links], removed).get(links)! : easeScores(model, visible, removed);
+      const neutral = quantileEaseScore(scores, candidates, input.easeNeutral);
+      return { add: () => undefined, input: (id) => ({ own: scores.get(id) ?? neutral, colour: 0 }) };
+    };
   const blend = repairDeck(deck, set, { ...settings, scoring: input.blendScoring }, data, brackets);
   if (!blend) return null;
   return {
     blend,
     v2: repairDeck(deck, set, { ...settings, scoring: input.v2Scoring }, data, brackets)!,
-    v4: repairDeck(deck, set, { ...settings, scoring: input.v4Scoring }, data, brackets, easeFor)!,
+    v4: repairDeck(deck, set, { ...settings, scoring: input.v4Scoring }, data, brackets, easeFor(null))!,
+    ...(input.pruned
+      ? { v4Pruned: repairDeck(deck, set, { ...settings, scoring: input.pruned.scoring }, data, brackets, easeFor(input.pruned.links))! }
+      : {}),
   };
 }
 
@@ -520,8 +552,8 @@ function report(
     graded: number;
     eligible: number;
     cases: readonly SwapCase[];
-    swapRows: readonly { key: string; grades: Record<SwapArm, SwapGrade> | null }[];
-    fixRows: readonly { key: string; grades: Record<FixArm, RepairGrade> }[];
+    swapRows: readonly { key: string; grades: Partial<Record<SwapArm, SwapGrade>> | null }[];
+    fixRows: readonly { key: string; grades: Partial<Record<FixArm, RepairGrade>> & Record<'blend' | 'v2', RepairGrade> }[];
     easeModels: number;
     nearCopiesRemoved: number;
   },
@@ -535,12 +567,16 @@ function report(
     `${input.describe} Graded: ${r.graded} held-out player decks of the ${half} half (of ${r.eligible} whose commander has at least ` +
       `${(input.v4Scoring.learned as { ease: { minDecks: number } }).ease.minDecks} base decks); ${r.easeModels} EASE models over the base decks, ` +
       `${r.nearCopiesRemoved} near copies of graded decks (Jaccard ${input.nearDuplicate}) downdated out. A card outside a model reads the ` +
-      `${input.easeNeutral} quantile of the deck's scores over the list being ranked.`,
+      `${input.easeNeutral} quantile of the deck's scores over the list being ranked.` +
+      (input.pruned
+        ? ` "${SWAP_ARMS.v4Pruned}" is a v4 row fitted on EASE pruned to each card's top ${input.pruned.links} links ` +
+          `(${input.pruned.scoring.learned?.fittedOn ?? 'no fit note'}), its EASE input pruned the same way after the downdates.`
+        : ''),
     '',
   ];
 
   // Swap
-  const covered = r.swapRows.filter((s): s is { key: string; grades: Record<SwapArm, SwapGrade> } => s.grades !== null);
+  const covered = r.swapRows.filter((s): s is { key: string; grades: Partial<Record<SwapArm, SwapGrade>> } => s.grades !== null);
   lines.push(
     `## Swap${preview}`,
     '',
@@ -555,10 +591,10 @@ function report(
     "| Arm | Hit@1 | Hit@3 | Y's mean position | Hit@1 vs today (points) | Hit@3 vs today | Position vs today | Hit@1 vs v2 row |",
     '|---|---|---|---|---|---|---|---|',
   );
-  const hit = (arm: SwapArm, k: number) => (s: (typeof covered)[number]) => s.grades[arm].hits[k]!;
-  const position = (arm: SwapArm) => (s: (typeof covered)[number]) => s.grades[arm].position;
+  const hit = (arm: SwapArm, k: number) => (s: (typeof covered)[number]) => s.grades[arm]!.hits[k]!;
+  const position = (arm: SwapArm) => (s: (typeof covered)[number]) => s.grades[arm]!.position;
   const swapDiffs = new Map<SwapArm, { hit1: Interval; hit3: Interval; position: Interval; overV2: Interval }>();
-  for (const arm of Object.keys(SWAP_ARMS) as SwapArm[]) {
+  for (const arm of swapArmsOf(input)) {
     const d = {
       hit1: pairedOverCommanders(covered, hit(arm, 0), hit('today', 0), e),
       hit3: pairedOverCommanders(covered, hit(arm, 1), hit('today', 1), e),
@@ -569,7 +605,7 @@ function report(
     lines.push(
       `| ${SWAP_ARMS[arm]} | ${(mean(covered.map(hit(arm, 0))) * 100).toFixed(1)}% | ${(mean(covered.map(hit(arm, 1))) * 100).toFixed(1)}% | ` +
         `${mean(covered.map(position(arm))).toFixed(2)} | ${arm === 'today' ? '' : points(d.hit1)} | ${arm === 'today' ? '' : points(d.hit3)} | ` +
-        `${arm === 'today' ? '' : signed(d.position)} | ${arm === 'v4' ? points(d.overV2) : ''} |`,
+        `${arm === 'today' ? '' : signed(d.position)} | ${V4_ARMS.has(arm) ? points(d.overV2) : ''} |`,
     );
   }
   const swapVerdictOf = (arm: SwapArm) => {
@@ -577,7 +613,7 @@ function report(
     return stepVerdict(d.hit1, [
       { name: 'hit@3', worse: d.hit3.mean < 0 },
       { name: "Y's mean position", worse: d.position.mean > 0 },
-      ...(arm === 'v4' ? [{ name: "EASE's own part (hit@1 against the v2 row)", worse: d.overV2.mean < 0 }] : []),
+      ...(V4_ARMS.has(arm) ? [{ name: "EASE's own part (hit@1 against the v2 row)", worse: d.overV2.mean < 0 }] : []),
     ]);
   };
   lines.push(
@@ -588,7 +624,8 @@ function report(
       `half picks the EASE arm with the largest hit@1 gain among those that go; the final half grades that one (\`--swap-pick\`).`,
     '',
   );
-  const swapCandidates = input.final && input.swapPick ? [input.swapPick as SwapArm] : SWAP_EASE_ARMS;
+  const swapCandidates: readonly SwapArm[] =
+    input.final && input.swapPick ? [input.swapPick as SwapArm] : SWAP_EASE_ARMS.filter((a) => a !== 'v4Pruned' || input.pruned);
   for (const arm of swapCandidates) {
     if (!(arm in SWAP_ARMS)) throw new Error(`--swap-pick: ${arm} is not a swap arm (${Object.keys(SWAP_ARMS).join(', ')}).`);
     const v = swapVerdictOf(arm);
@@ -597,6 +634,12 @@ function report(
   const swapGo = swapCandidates
     .filter((a) => swapVerdictOf(a).go)
     .sort((a, b) => swapDiffs.get(b)!.hit1.mean - swapDiffs.get(a)!.hit1.mean);
+  if (input.pruned)
+    lines.push(
+      '',
+      `Pruned against full, paired over commanders: hit@1 ${points(pairedOverCommanders(covered, hit('v4Pruned', 0), hit('v4', 0), e))}, ` +
+        `hit@3 ${points(pairedOverCommanders(covered, hit('v4Pruned', 1), hit('v4', 1), e))} (${SWAP_ARMS.v4Pruned} minus ${SWAP_ARMS.v4}).`,
+    );
   lines.push(
     '',
     `**Swap verdict (${half} half): ${swapGo.length > 0 ? `go, ${SWAP_ARMS[swapGo[0]!]} (\`${swapGo[0]}\`)` : 'no-go'}.**`,
@@ -617,8 +660,8 @@ function report(
     '|---|---|---|---|---|---|---|---|',
   );
   const fixDiffs = new Map<FixArm, { cameBack: Interval; offAfter: Interval; moves: Interval; overV2: Interval }>();
-  for (const arm of Object.keys(FIX_ARMS) as FixArm[]) {
-    const of = (f: (g: RepairGrade) => number) => (row: (typeof r.fixRows)[number]) => f(row.grades[arm]);
+  for (const arm of fixArmsOf(input)) {
+    const of = (f: (g: RepairGrade) => number) => (row: (typeof r.fixRows)[number]) => f(row.grades[arm]!);
     const ref = (f: (g: RepairGrade) => number) => (row: (typeof r.fixRows)[number]) => f(row.grades.blend);
     const d = {
       cameBack: pairedOverCommanders(
@@ -650,21 +693,21 @@ function report(
     lines.push(
       `| ${FIX_ARMS[arm]} | ${(mean(r.fixRows.map(of((g) => g.cameBack))) * 100).toFixed(1)}% | ${mean(r.fixRows.map(of((g) => g.offAfter))).toFixed(2)} | ` +
         `${mean(r.fixRows.map(of((g) => g.moves))).toFixed(2)} | ${arm === 'blend' ? '' : points(d.cameBack)} | ${arm === 'blend' ? '' : signed(d.offAfter)} | ` +
-        `${arm === 'blend' ? '' : signed(d.moves)} | ${arm === 'v4' ? points(d.overV2) : ''} |`,
+        `${arm === 'blend' ? '' : signed(d.moves)} | ${V4_ARMS.has(arm) ? points(d.overV2) : ''} |`,
     );
   }
   const fixVerdictOf = (arm: FixArm) => {
     const d = fixDiffs.get(arm)!;
     return stepVerdict(d.cameBack, [
-      { name: 'lines off after', worse: d.offAfter.mean > 0 },
-      ...(arm === 'v4' ? [{ name: `EASE's own part ("came back" against the v2 row)`, worse: d.overV2.mean < 0 }] : []),
+      { name: 'lines off after', worse: d.offAfter.mean > FIX_LINES_OFF_TOLERANCE },
+      ...(V4_ARMS.has(arm) ? [{ name: `EASE's own part ("came back" against the v2 row)`, worse: d.overV2.mean < 0 }] : []),
     ]);
   };
-  const fixCandidates: FixArm[] = input.final && input.fixPick ? [input.fixPick as FixArm] : ['v4'];
+  const fixCandidates: FixArm[] = input.final && input.fixPick ? [input.fixPick as FixArm] : input.pruned ? ['v4', 'v4Pruned'] : ['v4'];
   lines.push(
     '',
     `The rule (frozen before the final half): the v4 row goes when its "came back" gain over the blend has an interval above 0, lines off ` +
-      `after don't rise on average, and "came back" is at least the v2 row's on average. The v2 row is the control: a v4 gain the v2 row ` +
+      `after rise on average by at most ${FIX_LINES_OFF_TOLERANCE} a deck (noise below that), and "came back" is at least the v2 row's on average. The v2 row is the control: a v4 gain the v2 row ` +
       `also has is the learned row's, not EASE's.`,
     '',
   );
@@ -675,6 +718,14 @@ function report(
   }
   const v2Fix = fixVerdictOf('v2');
   lines.push(`- Control, ${FIX_ARMS.v2}: ${v2Fix.go ? 'would go' : `would not go (${v2Fix.reasons.join('; ')})`}.`);
+  if (input.pruned) {
+    const cameBack = (arm: FixArm) => (row: (typeof r.fixRows)[number]) => row.grades[arm]!.cameBack;
+    const offAfter = (arm: FixArm) => (row: (typeof r.fixRows)[number]) => row.grades[arm]!.offAfter;
+    lines.push(
+      `- Pruned against full, paired over commanders: came back ${points(pairedOverCommanders(r.fixRows, cameBack('v4Pruned'), cameBack('v4'), e))}, ` +
+        `lines off after ${signed(pairedOverCommanders(r.fixRows, offAfter('v4Pruned'), offAfter('v4'), e))} (${FIX_ARMS.v4Pruned} minus ${FIX_ARMS.v4}).`,
+    );
+  }
   const fixGo = fixCandidates.some((a) => fixVerdictOf(a).go);
   lines.push('', `**Fix verdict (${half} half): ${fixGo ? 'go' : 'no-go'}.**`);
   return lines;

@@ -62,8 +62,9 @@ Commands:
               [--dump dir] [--final] [--bracket-test] [--count-topdeck] [--rebuild [--rebuild-decks N] [--collections file]]
               [--without "feature[,feature…]"] [--row file.json] [--ease-row v4.json [--refit-row v2.json]
               [--handoffs roles,bands,N… [--handoff-pick collection=P,allCards=P]]]
-              [--journey --ease-row v4.json [--rebuild-decks N] [--swap-pick arm] [--fix-pick arm]]
-              [--ease-ridge share] [--ease-cards N] [--ease-stale-from YYYY-MM] [--ease-neutral q]
+              [--journey --ease-row v4.json [--ease-row-pruned v4.json --ease-links N] [--rebuild-decks N]
+              [--swap-pick arm] [--fix-pick arm]]
+              [--ease-ridge share] [--ease-cards N] [--ease-stale-from YYYY-MM] [--ease-neutral q] [--ease-links N]
               [--elsa model.json] [--elsa-export decks.i32]
               [--plans [k,k…] [--plans-seeds N] [--plans-iterations N]] [--plans-gallery K[:bg|flat][:seed]]
               [--plans-check K[:bg|flat][:seed][,…]] [--plan-features K[:bg|flat][:seed]]
@@ -102,7 +103,10 @@ Commands:
                             serving_swap_candidates, ranked by today's blend, EASE arms, the v2 and v4 rows; the
                             answer is the card it stood in for) and Fix (the repair check's adds by the blend, the v2
                             row and the v4 row). --swap-pick and --fix-pick (with --final) name the arms the
-                            development half chose.
+                            development half chose. --ease-row-pruned (with --ease-links N) adds a v4 row fitted
+                            on pruned EASE as its own arm (T125 Task 9).
+                            --ease-links N fits and exports the v4 row on EASE pruned to each card's top N links
+                            (the colour fallback stays full), as a table of top links would serve it.
                             --ease-ridge sets EASE's ridge as a share of a commander's training decks, --ease-cards its
                             card cap per commander (sweeps; the report's EASE line shows them). --ease-stale-from also
                             grades the v4 row on EASE models that never saw cards printed from that month (the
@@ -220,6 +224,9 @@ async function main(): Promise<void> {
       const easeNeutral = number('--ease-neutral');
       if (easeNeutral !== undefined && !(easeNeutral >= 0 && easeNeutral <= 1))
         throw new Error(`--ease-neutral takes a quantile from 0 to 1; got ${easeNeutral}.`);
+      const easeLinks = number('--ease-links');
+      if (easeLinks !== undefined && !(Number.isInteger(easeLinks) && easeLinks > 0))
+        throw new Error(`--ease-links takes a count of links per card, like 50; got ${easeLinks}.`);
       const staleMonth = (text: string) => {
         if (!/^\d{4}-\d{2}$/.test(text)) throw new Error(`--ease-stale-from takes a month like 2026-08; got ${text}.`);
         return text;
@@ -255,6 +262,8 @@ async function main(): Promise<void> {
         ...(easeRidge ? { easeRidge } : {}),
         ...(easeCards ? { easeCards } : {}),
         ...(easeNeutral !== undefined ? { easeNeutral } : {}),
+        ...(easeLinks !== undefined ? { easeLinks } : {}),
+        ...(flagValue(args, '--ease-row-pruned') ? { easeRowPrunedFile: flagValue(args, '--ease-row-pruned') } : {}),
         ...(flagValue(args, '--ease-stale-from') ? { easeStaleFrom: staleMonth(flagValue(args, '--ease-stale-from')!) } : {}),
         ...(flagValue(args, '--elsa') ? { elsa: flagValue(args, '--elsa') } : {}),
         ...(flagValue(args, '--elsa-export') ? { elsaExport: flagValue(args, '--elsa-export') } : {}),

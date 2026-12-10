@@ -13,7 +13,7 @@ A ticket is a `### Tnnn: Title` heading, one line `Area · note`, then what is l
 
 ### T125: EASE item-item model in the ranker
 
-Recommendations · Measured in sprint `new-cards-ease` (2026-12-09): go for the add list, Swap and Fix through one v4 row (v2 + EASE pruned to each card's top 50 links, with the colour fallback, 90th-percentile neutral for cards outside a model), no-go for cuts and both Build modes, which keep their scorers. Design approved by the owner: `docs/plan_files/2026-12-08-ease-serving-design.md` (local only). Owner chose top 50 links (2026-12-09): 0.61 GB, adds +1.8 on the final half against full EASE's +2.2 at 4.0 GB; top 50 was measured on adds only, so Swap and Fix are graded on it in the journey test
+Recommendations · Measured in sprint `new-cards-ease` (2026-12-09): go for the add list, Swap and Fix through one v4 row (v2 + EASE pruned to each card's top 50 links, with the colour fallback, 90th-percentile neutral for cards outside a model), no-go for cuts and both Build modes, which keep their scorers. Design approved by the owner: `docs/plan_files/2026-12-08-ease-serving-design.md` (local only). Owner chose top 50 links (2026-12-09): 0.61 GB, adds +1.8 on the final half against full EASE's +2.2 at 4.0 GB. Top 50 in the journey test (final half, `journey-2026-12-10T12-36-38-819Z.md`): Swap hit@1 +3.1 over today's blend (full +4.5), Fix "came back" +4.5 over the blend (full +4.9); the frozen Fix rule failed it on lines off after rising by under 0.005 a deck, which the owner ruled noise (2026-12-10), so top 50 serves all three steps; adds through the app's list +3.8 over the live row (full +4.3)
 
 - [ ] **Migration:** `ease_models`, `ease_weights` (each card's top 50 links), `app_config.ease` and grants; `serving_deck_affinity` gains `ease`
 - [ ] **`precompute-ease` job:** diff-only merge, monthly and at a set release (generation trigger), pruning to the top 50 links by weight, half-precision packing; the eval reads the packed weights back to check that half precision keeps the recall
@@ -21,7 +21,7 @@ Recommendations · Measured in sprint `new-cards-ease` (2026-12-09): go for the 
 - [ ] **Near copies across commanders:** before the refit, downdate near copies of each graded deck out of the colour-fallback models too (they train on every commander of the identity; today only the graded commander's own copies are removed)
 - [ ] **Add path:** reads `ease` and scores it in TypeScript; the v4 row, refitted on top-50 EASE and the final settings, goes in `learned_ranker_deck` with its SQL and rollback; the gate and `regress` pass
 - [ ] **Swap:** `rankSwaps` ranks each rung by the v4 row, EASE from the deck without the target; the journey test's swap step passes on the refitted top-50 row
-- [ ] **Fix:** `getFix` ranks its adds with the v4 row; the journey test's Fix step passes on the refitted top-50 row (relates to T117)
+- [ ] **Fix:** `getFix` ranks its adds with the v4 row; the journey test's Fix step passes on the refitted top-50 row, its rule allowing lines off after to rise by up to `FIX_LINES_OFF_TOLERANCE` (0.01 a deck) (relates to T117)
 - [ ] **After release:** cold-read time of `serving_deck_affinity` on a rarely used commander; if slow, top 25 (0.37 GB) is the next size down
 
 ### T126: Partners, Backgrounds and companions

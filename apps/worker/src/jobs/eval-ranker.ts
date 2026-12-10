@@ -781,6 +781,11 @@ interface EaseFitting {
    * (`quantileEaseScore`), in the fit and the grading alike; else the mean over the model's cards.
    */
   neutral: number | null;
+  /**
+   * With `--ease-links N`: the v4 row's own EASE column reads each card's weights pruned to its N strongest links, as a
+   * table of top links would serve them (T125 Task 9); else the full model. The colour fallback stays full.
+   */
+  links: number | null;
   /** Every training deck: a colour model fits on those of its identity. */
   decks: readonly EvalDeck[];
   /** Models fitted, and their cards summed, for the report's log line. */
@@ -997,7 +1002,9 @@ function deckCase(world: World, ctx: KeyContext, deck: EvalDeck, askDeclared: bo
   // EASE never sees the graded deck's near copies: they are downdated out of the model first, as they are kept from the vote.
   const copies = ctx.ease.own || ctx.ease.colour ? nearCopies(ctx.neighbours, deck.cardIds, world.nearDuplicate) : [];
   const ease = ctx.ease.own ? easeScores(ctx.ease.own, visible, copies) : null;
-  const pruned = ctx.ease.own ? prunedEaseScores(ctx.ease.own, visible, [EASE_PRUNED_LINKS.top50, EASE_PRUNED_LINKS.top25], copies) : null;
+  const rowLinks = world.ease?.links ?? null;
+  const keepLinks = [...new Set([EASE_PRUNED_LINKS.top50, EASE_PRUNED_LINKS.top25, ...(rowLinks ? [rowLinks] : [])])];
+  const pruned = ctx.ease.own ? prunedEaseScores(ctx.ease.own, visible, keepLinks, copies) : null;
   const easeColour = ctx.ease.colour ? easeScores(ctx.ease.colour, visible, copies) : null;
   // A card outside a model reads as the deck's mean over the model's cards (owner, 2026-12-08), never as 0; with
   // `--ease-neutral`, a quantile of its scores over today's list.
@@ -1011,6 +1018,7 @@ function deckCase(world: World, ctx: KeyContext, deck: EvalDeck, askDeclared: bo
   const ease50Of = easeInput(pruned?.get(EASE_PRUNED_LINKS.top50));
   const ease25Of = easeInput(pruned?.get(EASE_PRUNED_LINKS.top25));
   const easeColourOf = easeInput(easeColour);
+  const easeRowOwnOf = rowLinks ? easeInput(pruned?.get(rowLinks)) : easeOf;
   // The stale models know no card of the newest set: those cards, in the deck or offered, fall outside them.
   const stale = ctx.ease.stale;
   const staleOf = stale ? easeInput(stale.own ? easeScores(stale.own, visible, copies) : null) : null;
@@ -1179,7 +1187,7 @@ function deckCase(world: World, ctx: KeyContext, deck: EvalDeck, askDeclared: bo
       v2: learnedV2Input(card, model.rates(id), model.corpus, asked),
       plan: planInput(id),
       // The v4 row's columns, as the experiment's "ease" and "ease colour fallback" (near copies downdated out).
-      ease: { own: easeOf(id), colour: easeColourOf(id) },
+      ease: { own: easeRowOwnOf(id), colour: easeColourOf(id) },
     };
   });
   const appFeatures = new Float32Array(today.length * world.appDims);
@@ -1911,12 +1919,12 @@ function easeReport(grader: Grader, e: EvalConfig, liveArm: string | null, bucke
 }
 
 /** The v4 row (v2 + EASE) against "app v2" fitted on the same rows, and against the live row: all on today's list. */
-function easeRowReport(grader: Grader, e: EvalConfig, liveArm: string | null, staleFrom: string | null): string[] {
+function easeRowReport(grader: Grader, e: EvalConfig, liveArm: string | null, staleFrom: string | null, links: number | null): string[] {
   const lines = [
     '',
     "## The v4 row: v2 + EASE on today's list (T125 Task 6)",
     '',
-    `"${EASE_ROW_ARM}" adds the deck's EASE scores (own model, colour fallback) to v2's features, fitted on the same fit-deck rows ` +
+    `"${EASE_ROW_ARM}" adds the deck's EASE scores (own model${links ? `, each card's top ${links} links` : ''}, colour fallback) to v2's features, fitted on the same fit-deck rows ` +
       `as "${APP_ARM}". Paired over commanders:`,
     '',
     '| Reference | Recall@' + e.recallAt + ' of v4 | vs reference, points | Deep vs reference | New-card recall, v4 / reference |',
@@ -2095,6 +2103,8 @@ export async function evalRanker({
   easeCards = EASE_MAX_ITEMS,
   easeStaleFrom,
   easeNeutral,
+  easeLinks,
+  easeRowPrunedFile,
   elsa: elsaFile,
   elsaExport,
 }: {
@@ -2121,6 +2131,13 @@ export async function evalRanker({
   easeStaleFrom?: string;
   /** A quantile (0–1): a card outside an EASE model reads it over the deck's scores on today's list, not the mean. */
   easeNeutral?: number;
+  /**
+   * The v4 row's own EASE column from each card's top N links (T125 Task 9): fits and exports that row; with
+   * `--journey`, the pruning `--ease-row-pruned` was fitted on.
+   */
+  easeLinks?: number;
+  /** With `--journey` and `--ease-links`: a v4 row fitted on top-N EASE, graded beside the full `--ease-row`. */
+  easeRowPrunedFile?: string;
   /** A v2 row file the rebuild test grades as its v2 arm, in place of the snapshot's learned row. */
   rowFile?: string;
   /** A v4 row file (v2 + EASE, from a run's `learned-ranker-v4-ease-*.json`): the rebuild test's EASE arm (T125 Task 6). */
@@ -2291,9 +2308,12 @@ export async function evalRanker({
   }
   if (journey) {
     if (!easeRowFile) throw new Error('eval:ranker --journey needs --ease-row (the v4 row).');
+    if (!easeRowPrunedFile !== !easeLinks) throw new Error('eval:ranker --journey: --ease-row-pruned and --ease-links go together.');
     const v2 = withLearned(snapshot.scoring, snapshot.learnedRanker);
     const v4 = withLearned(snapshot.scoring, JSON.parse(readFileSync(easeRowFile, 'utf8')));
     if (!v2?.learned || !v4?.learned) throw new Error('eval:ranker --journey: the snapshot or --ease-row has no learned row.');
+    const v4Pruned = easeRowPrunedFile ? withLearned(snapshot.scoring, JSON.parse(readFileSync(easeRowPrunedFile, 'utf8'))) : null;
+    if (easeRowPrunedFile && !v4Pruned?.learned) throw new Error('eval:ranker --journey: --ease-row-pruned has no learned row.');
     const sql = connect();
     try {
       const file = await runJourney({
@@ -2305,6 +2325,7 @@ export async function evalRanker({
         blendScoring: { ...scoring, learned: null },
         v2Scoring: parseScoringConfig(v2),
         v4Scoring: parseScoringConfig(v4),
+        pruned: v4Pruned && easeLinks ? { links: easeLinks, scoring: parseScoringConfig(v4Pruned) } : null,
         easeNeutral: easeNeutral ?? JOURNEY_EASE_NEUTRAL_QUANTILE,
         sql,
         nearDuplicate,
@@ -2391,7 +2412,16 @@ export async function evalRanker({
     previewMonths: PREVIEW_MONTHS,
     features: FEATURES,
     models: runModels,
-    ease: [easeRidge, EASE_MIN_SUPPORT, easeCards, EASE_MIN_DECKS, EASE_PRUNED_LINKS, easeStaleFrom ?? null, easeNeutral ?? null],
+    ease: [
+      easeRidge,
+      EASE_MIN_SUPPORT,
+      easeCards,
+      EASE_MIN_DECKS,
+      EASE_PRUNED_LINKS,
+      easeStaleFrom ?? null,
+      easeNeutral ?? null,
+      easeLinks ?? null,
+    ],
     elsa: elsa ? { file: path.basename(elsaFile ?? ''), rank: elsa.rank, cards: elsa.index.size } : null,
     appFeatures: planWorld ? LEARNED_ADD_FEATURES_V3 : LEARNED_ADD_FEATURES_V4,
     without: pinned,
@@ -2410,6 +2440,7 @@ export async function evalRanker({
       console.log(`eval:ranker: resuming from ${checkpointFile}: models fitted, ${saved.doneKeys.size} commanders graded.`);
     }
   }
+  if (easeLinks && easeStaleFrom) throw new Error('eval:ranker: --ease-links reads fresh models only; leave out --ease-stale-from.');
   const world = clock.time('world', () => buildWorld(data, content, brackets, base, settings, nearDuplicate, easeOptions, planWorld));
   const pool = new EasePool();
   world.ease = {
@@ -2417,6 +2448,7 @@ export async function evalRanker({
     colour: new Map(),
     stale: easeStaleFrom ? { from: easeStaleFrom, colour: new Map() } : null,
     neutral: easeNeutral ?? null,
+    links: easeLinks ?? null,
     decks: base,
     models: 0,
     items: 0,
@@ -2488,9 +2520,16 @@ export async function evalRanker({
       );
     if (world.appVersion === 4)
       easeRanker = clock.time('fitting', () =>
-        exportedRanker(appGroups, world.appDims, snapshot.takenAt, heldAfter, world.spec.params, config.countTopdeckDecks, {
-          ease: { ridgeShare: easeRidge, maxItems: easeCards, minSupport: EASE_MIN_SUPPORT, minDecks: EASE_MIN_DECKS },
-        }),
+        exportedRanker(
+          appGroups,
+          world.appDims,
+          snapshot.takenAt,
+          heldAfter,
+          world.spec.params,
+          config.countTopdeckDecks,
+          { ease: { ridgeShare: easeRidge, maxItems: easeCards, minSupport: EASE_MIN_SUPPORT, minDecks: EASE_MIN_DECKS } },
+          easeLinks ? ` (EASE top ${easeLinks} links)` : '',
+        ),
       );
     if (world.plans)
       planRun = clock.time('fitting', () => fitPlanArms(appGroups, world, snapshot.takenAt, heldAfter, config.countTopdeckDecks));
@@ -2771,7 +2810,8 @@ export async function evalRanker({
   const sorted = [...summaries].sort((a, b) => order(a) - order(b) || (order(a) === 3 ? b.recall.mean - a.recall.mean : 0));
   for (const s of sorted) lines.push(row(s));
   lines.push(...easeReport(grader, e, live ? LIVE_ARM : null, bucketNames));
-  if (easeRanker && grader.arms.has(EASE_ROW_ARM)) lines.push(...easeRowReport(grader, e, live ? LIVE_ARM : null, easeStaleFrom ?? null));
+  if (easeRanker && grader.arms.has(EASE_ROW_ARM))
+    lines.push(...easeRowReport(grader, e, live ? LIVE_ARM : null, easeStaleFrom ?? null, easeLinks ?? null));
   if (bracketTest) lines.push(...bracketReport(bracketGrades, e));
   if (planRun && world.plans) lines.push(...planReport(planRun, world, grader, e, fitGraded));
   lines.push(
@@ -2817,7 +2857,7 @@ export async function evalRanker({
   }
   if (easeRanker) {
     // The v4 row for the rebuild test (`--rebuild --ease-row`): JSON only, never SQL (nothing serves EASE).
-    const file = path.join(DATA_DIR, 'eval-cache', `learned-ranker-v4-ease-${exportStamp}.json`);
+    const file = path.join(DATA_DIR, 'eval-cache', `learned-ranker-v4-ease${easeLinks ? `-top${easeLinks}` : ''}-${exportStamp}.json`);
     mkdirSync(path.dirname(file), { recursive: true });
     writeFileSync(file, JSON.stringify(easeRanker, null, 2));
     lines.push(`v4 row, v2 + EASE (evaluation only, for \`--rebuild --ease-row\`): ${file}.`, '');
