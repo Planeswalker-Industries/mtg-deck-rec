@@ -15,6 +15,7 @@ import { ErrorText } from "@/components/ui/error-text";
 import { SavedDeckCoverage } from "@/components/decks/saved-deck-coverage";
 import { Toast, ToastRegion } from "@/components/ui/toast";
 import { ArtPortraitHeader } from "@/components/ui/art-portrait-header";
+import { plateCards } from "@/components/cards/commander-plate";
 import { SEAL_BUTTON, SEAL_OUTLINE_BUTTON, PAGE_TITLE, FOCUS_RING } from "@/lib/constants";
 import { displayName } from "@/lib/cards";
 import { cn } from "cn";
@@ -54,7 +55,7 @@ export function SavedDeckEditor({
   bracket: Bracket | null;
   deck: DeckInput;
   cards: CardSummary[];
-  /** Each commander's artist, for the header's art credit. */
+  /** Each commander's (and the companion's) artist, for the header's art credits. */
   artists: Record<number, string | null>;
 }) {
   const [name, setName] = useState(initialName);
@@ -176,12 +177,14 @@ export function SavedDeckEditor({
         }
       : null;
 
-  // The lead commander's art, as on the deck's page; the commander as edited, so a new one brings its own art and
-  // credit (`CardSummary.artist`). Uncredited art is never shown.
-  const lead = builder.commanders[0];
-  const artist = lead ? (lead.artist ?? artists[lead.id] ?? null) : null;
-
-  const credit = artist && lead ? { cardName: displayName(lead), cardSlug: lead.slug, artist } : null;
+  // The commanders' and the companion's art, as on the deck's page; the deck as edited, so a new commander brings its own
+  // art and credit (`CardSummary.artist`). Uncredited art is never shown.
+  const companionId = builder.deck.cards.find((c) => c.section === "companion")?.cardId;
+  const companion = companionId === undefined ? null : (builder.cards.get(companionId) ?? null);
+  const arts = plateCards(builder.commanders, companion).map((card) => {
+    const artist = card.artist ?? artists[card.id] ?? null;
+    return { art: card.images?.front.artCrop, credit: artist ? { cardName: displayName(card), cardSlug: card.slug, artist } : null };
+  });
   const headerBody = (
     <>
       {renaming ? (
@@ -281,7 +284,7 @@ export function SavedDeckEditor({
 
   return (
     <article className={SHEET_STACK}>
-      <ArtPortraitHeader art={lead?.images?.front.artCrop} credit={credit} labelledBy="deck-name" className="gap-4">
+      <ArtPortraitHeader arts={arts} labelledBy="deck-name" className="gap-4">
         {headerBody}
       </ArtPortraitHeader>
       <DeckBuilder builder={builder} analysis={analysis} swapContext={swapContext} />

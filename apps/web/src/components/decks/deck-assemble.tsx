@@ -232,7 +232,7 @@ export function DeckAssemble({
     <div data-tour="assemble.page" className={SHEET_STACK}>
       <PageTour id="assemble" />
       {/* The commander plate, as the deck tool opens on: the page's name and the deck's over the art, progress along its foot. */}
-      <CommanderPlate commanders={commanders} priority className="max-sm:-mx-4">
+      <CommanderPlate commanders={commanders} companion={companion} priority className="max-sm:-mx-4">
         <div className="flex flex-col gap-3 p-4 sm:p-6">
           <div className="min-w-0">
             <h1 className={`${PAGE_TITLE} text-(--wood-ink) text-on-art`}>Assemble</h1>

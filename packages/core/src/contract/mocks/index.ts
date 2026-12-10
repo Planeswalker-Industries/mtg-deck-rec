@@ -168,6 +168,13 @@ const WEIGHTS: Record<ScoreComponent, number> = {
 const COMPONENTS: ScoreComponent[] = ['tag', 'manaValue', 'staple', 'corpus', 'votes', 'role', 'curve', 'deck', 'mana'];
 
 const byId = new Map<number, CardSummary>(mockCards.map((c) => [c.id, c]));
+
+/** A saved deck's companion for its summary, spread in: empty when it has none. */
+const companionOf = (deck: DeckInput): { companion?: CardSummary } => {
+  const entry = deck.cards.find((c) => c.section === 'companion');
+  const card = entry ? byId.get(entry.cardId) : undefined;
+  return card ? { companion: card } : {};
+};
 const byName = new Map<string, CardSummary>(
   mockCards.flatMap((c) => [[c.name.toLowerCase(), c] as const, [frontFaceName(c.name).toLowerCase(), c] as const]),
 );
@@ -1466,6 +1473,7 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
           isBuilt: d.isBuilt,
           cardCount: d.deck.commanders.length + d.deck.cards.reduce((n, c) => n + c.quantity, 0),
           ...(d.bracket === undefined ? {} : { bracket: d.bracket }),
+          ...companionOf(d.deck),
           updatedAt: d.updatedAt,
         }));
       return delay(list);

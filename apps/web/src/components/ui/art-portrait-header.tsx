@@ -4,26 +4,37 @@ import { ArtPlate } from "@/components/ui/art-plate";
 import type { ArtCreditInfo } from "@/components/ui/art-credit";
 import { Sheet } from "@/components/ui/sheet";
 
+/** The plate column's width from `lg` (the grid's second column), which several arts share. */
+const PLATE_REM = 24;
+/** Below `lg` the plate spans the sheet, which several arts share. */
+const FULL_VW = 100;
+
+/** One art in the header: a card's art crop and who painted it. */
+export interface PortraitArt {
+  art: string | null | undefined;
+  credit: ArtCreditInfo | null;
+}
+
 /**
- * A page's first sheet with the copy on the paper and a card's art beside it in a brass frame (`ArtPlate`), as the
- * opening screens frame their land vistas: a banner across the top on phones and tablets, a 4:3 plate on the right
- * from `lg`, or from `lg` exactly as tall as the copy beside it (`fitCopy`, the saved deck page's, owner 2026-12-03).
- * The saved deck page and its editor open on it (owner, 2026-11-21). No copy sits on the art.
+ * A page's first sheet with the copy on the paper and card art beside it in brass frames (`ArtPlate`), as the opening
+ * screens frame their land vistas: a banner across the top on phones and tablets, a 4:3 plate on the right from `lg`,
+ * or from `lg` exactly as tall as the copy beside it (`fitCopy`, the saved deck page's, owner 2026-12-03). The saved
+ * deck page and its editor open on it (owner, 2026-11-21). No copy sits on the art.
  *
- * An art crop carries no artist line of its own, so without `art` and `credit` there is no plate: uncredited art is
- * worse than none. Card art crops are hotlinked from Scryfall, so they pass `unoptimized`.
+ * Several arts (partners, a companion: T126) split the plate evenly, each in its own frame with its own credit in its
+ * bottom right corner. An art crop carries no artist line of its own, so an art without `credit` is left out: uncredited
+ * art is worse than none. With none left there is no plate. Card art crops are hotlinked from Scryfall, so they pass
+ * `unoptimized`.
  */
 export function ArtPortraitHeader({
-  art,
-  credit,
+  arts,
   labelledBy,
   position = "object-[center_25%]",
   fitCopy = false,
   className,
   children,
 }: {
-  art: string | null | undefined;
-  credit: ArtCreditInfo | null;
+  arts: readonly PortraitArt[];
   /** The id of the heading that names the section. */
   labelledBy: string;
   /** A Tailwind `object-*` class choosing which part of the art stays in frame. */
@@ -34,23 +45,33 @@ export function ArtPortraitHeader({
   className?: string;
   children: ReactNode;
 }) {
-  const shown = art && credit;
+  const shown = arts.flatMap(({ art, credit }) => (art && credit ? [{ art, credit }] : []));
   return (
     <Sheet
       padding="wide"
       aria-labelledby={labelledBy}
-      className={cn("grid gap-6 lg:gap-8", shown && "lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)]")}
+      className={cn("grid gap-6 lg:gap-8", shown.length > 0 && "lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)]")}
     >
-      {shown && (
-        <ArtPlate
-          src={art}
-          credit={credit}
-          sizes="(min-width: 1024px) 24rem, 100vw"
-          position={position}
-          priority
-          unoptimized
-          className={cn("aspect-[16/7] lg:order-last", fitCopy ? "lg:aspect-auto lg:self-stretch" : "lg:aspect-[4/3] lg:self-start")}
-        />
+      {shown.length > 0 && (
+        <div
+          className={cn(
+            "flex aspect-[16/7] gap-1 lg:order-last",
+            fitCopy ? "lg:aspect-auto lg:self-stretch" : "lg:aspect-[4/3] lg:self-start",
+          )}
+        >
+          {shown.map(({ art, credit }) => (
+            <ArtPlate
+              key={art}
+              src={art}
+              credit={credit}
+              sizes={`(min-width: 1024px) ${Math.ceil(PLATE_REM / shown.length)}rem, ${Math.ceil(FULL_VW / shown.length)}vw`}
+              position={position}
+              priority
+              unoptimized
+              className="min-w-0 flex-1"
+            />
+          ))}
+        </div>
       )}
       <div className={cn("flex min-w-0 flex-col justify-center", className)}>{children}</div>
     </Sheet>

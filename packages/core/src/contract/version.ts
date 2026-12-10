@@ -201,6 +201,6 @@
  * the Companion keyword). DeckIssueCode gains INVALID_COMPANION (not a companion, more than one, Yorion, or a
  * commander that breaks the condition) and COMPANION_CONDITION (a card in the 99 that breaks it, with `cardId`).
  * CutReason gains COMPANION_CONDITION, a mandatory cut. The companion still travels as one `section: 'companion'`
- * entry in Deck.cards, outside the 100. Additive.
+ * entry in Deck.cards, outside the 100. SavedDeckSummary gains optional `companion`, so a deck tile names it. Additive.
  */
 export const CONTRACT_VERSION = 47;

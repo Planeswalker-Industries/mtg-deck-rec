@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import type { DeckAnalysis, RecContext } from "@mtg/core/contract";
 import type { DeckEntry } from "@mtg/core/scoring";
 import { isBasicLand } from "@mtg/core/journey";
+import { DeckIssueItem } from "@/components/deck/resolution-issues";
 import { TriangleAlert } from "lucide-react";
 import { cn } from "cn";
 import { SegmentedControl } from "@/components/ui/segmented-control";
@@ -114,7 +115,7 @@ export function DeckBuilder({
             </summary>
             <ul className="mt-2 list-disc pl-5">
               {issues.map((issue, i) => (
-                <li key={i}>{issue.message}</li>
+                <DeckIssueItem key={i} issue={issue} />
               ))}
             </ul>
           </details>

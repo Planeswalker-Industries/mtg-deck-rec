@@ -226,5 +226,7 @@ export interface SavedDeckSummary {
   cardCount: number;
   /** The stored bracket, estimated or overridden, when one is known. */
   bracket?: Bracket;
+  /** v47: the deck's companion, shown beside its commanders. Absent when it has none. */
+  companion?: CardSummary;
   updatedAt: IsoDateTime;
 }

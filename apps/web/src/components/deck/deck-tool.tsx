@@ -1368,6 +1368,7 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
             collectionImportHref={collectionImportHref}
             analysis={analysis}
             context={context}
+            companion={journey.companion[0]?.card ?? null}
             deckName={tool.openDeck?.name ?? tool.deckName ?? suggestedDeckName(analysis)}
             openDeck={tool.openDeck ? { deck: tool.openDeck, onClose: tool.closeSavedDeck } : undefined}
             onRename={tool.renameDeck}
