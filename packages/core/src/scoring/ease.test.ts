@@ -9,6 +9,7 @@ import {
   fitEase,
   invertSpdInPlace,
   neutralEaseScore,
+  quantileEaseScore,
   prunedEaseScores,
 } from './ease';
 
@@ -240,6 +241,24 @@ describe('neutralEaseScore', () => {
       ),
     ).toBeCloseTo(0.1, 12);
     expect(neutralEaseScore(new Map())).toBe(0);
+  });
+});
+
+describe('quantileEaseScore', () => {
+  const scores = new Map([
+    [1, 0.1],
+    [2, 0.2],
+    [3, 0.3],
+    [4, 0.4],
+    [5, 0.5],
+  ]);
+  it("reads the quantile of the candidates' scores, interpolated, skipping cards outside the model", () => {
+    expect(quantileEaseScore(scores, [1, 2, 3, 4, 5, 99], 0.75)).toBeCloseTo(0.4, 12);
+    expect(quantileEaseScore(scores, [1, 2, 3, 4, 5], 0.9)).toBeCloseTo(0.46, 12);
+    expect(quantileEaseScore(scores, [5, 1], 0.5)).toBeCloseTo(0.3, 12);
+  });
+  it('falls back to the mean over the model when no candidate is in it', () => {
+    expect(quantileEaseScore(scores, [98, 99], 0.9)).toBeCloseTo(neutralEaseScore(scores), 12);
   });
 });
 

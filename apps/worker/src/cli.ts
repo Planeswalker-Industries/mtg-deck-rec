@@ -62,7 +62,8 @@ Commands:
               [--dump dir] [--final] [--bracket-test] [--count-topdeck] [--rebuild [--rebuild-decks N] [--collections file]]
               [--without "feature[,feature…]"] [--row file.json] [--ease-row v4.json [--refit-row v2.json]
               [--handoffs roles,bands,N… [--handoff-pick collection=P,allCards=P]]]
-              [--ease-ridge share] [--ease-cards N]
+              [--journey --ease-row v4.json [--rebuild-decks N] [--swap-pick arm] [--fix-pick arm]]
+              [--ease-ridge share] [--ease-cards N] [--ease-stale-from YYYY-MM] [--ease-neutral q]
               [--elsa model.json] [--elsa-export decks.i32]
               [--plans [k,k…] [--plans-seeds N] [--plans-iterations N]] [--plans-gallery K[:bg|flat][:seed]]
               [--plans-check K[:bg|flat][:seed][,…]] [--plan-features K[:bg|flat][:seed]]
@@ -96,8 +97,18 @@ Commands:
                             done; bands: card types and curve bars too; N: N nonland cards), the v4 row the rest; the
                             report picks a point per mode. --handoff-pick (with --final) names the points the
                             development half chose, which the final half's verdict grades.
+                            --journey (with --ease-row, T125 Task 7b) grades EASE in the two steps a complete deck
+                            runs: Swap (a deck card's stand-in, its pool read from the local database's
+                            serving_swap_candidates, ranked by today's blend, EASE arms, the v2 and v4 rows; the
+                            answer is the card it stood in for) and Fix (the repair check's adds by the blend, the v2
+                            row and the v4 row). --swap-pick and --fix-pick (with --final) name the arms the
+                            development half chose.
                             --ease-ridge sets EASE's ridge as a share of a commander's training decks, --ease-cards its
-                            card cap per commander (sweeps; the report's EASE line shows them). --elsa adds the ELSA
+                            card cap per commander (sweeps; the report's EASE line shows them). --ease-stale-from also
+                            grades the v4 row on EASE models that never saw cards printed from that month (the
+                            release-slice check: a set out, no EASE refresh yet). --ease-neutral q gives a card
+                            outside an EASE model the q quantile of the deck's scores over today's list, not the mean.
+                            --elsa adds the ELSA
                             arms from a model elsa_fit.py wrote; --elsa-export writes the base decks it may fit on (no
                             near copy of a fit or held-out deck, either half) and stops.
                             The snapshot must be under MTG_DATA_DIR. Report in MTG_DATA_DIR/reports
@@ -206,6 +217,13 @@ async function main(): Promise<void> {
       const nearDuplicate = number('--guard');
       const easeRidge = number('--ease-ridge');
       const easeCards = number('--ease-cards');
+      const easeNeutral = number('--ease-neutral');
+      if (easeNeutral !== undefined && !(easeNeutral >= 0 && easeNeutral <= 1))
+        throw new Error(`--ease-neutral takes a quantile from 0 to 1; got ${easeNeutral}.`);
+      const staleMonth = (text: string) => {
+        if (!/^\d{4}-\d{2}$/.test(text)) throw new Error(`--ease-stale-from takes a month like 2026-08; got ${text}.`);
+        return text;
+      };
       const planFlags = () => {
         const list = flagValue(args, '--plans');
         const ks = list && !list.startsWith('--') ? list.split(',').map(Number) : undefined;
@@ -236,12 +254,17 @@ async function main(): Promise<void> {
         ...(nearDuplicate ? { nearDuplicate } : {}),
         ...(easeRidge ? { easeRidge } : {}),
         ...(easeCards ? { easeCards } : {}),
+        ...(easeNeutral !== undefined ? { easeNeutral } : {}),
+        ...(flagValue(args, '--ease-stale-from') ? { easeStaleFrom: staleMonth(flagValue(args, '--ease-stale-from')!) } : {}),
         ...(flagValue(args, '--elsa') ? { elsa: flagValue(args, '--elsa') } : {}),
         ...(flagValue(args, '--elsa-export') ? { elsaExport: flagValue(args, '--elsa-export') } : {}),
         final: args.includes('--final'),
         bracketTest: args.includes('--bracket-test'),
         countTopdeck: args.includes('--count-topdeck'),
         rebuild: args.includes('--rebuild'),
+        journey: args.includes('--journey'),
+        ...(flagValue(args, '--swap-pick') ? { swapPick: flagValue(args, '--swap-pick') } : {}),
+        ...(flagValue(args, '--fix-pick') ? { fixPick: flagValue(args, '--fix-pick') } : {}),
         ...(flagValue(args, '--without') ? { without: flagValue(args, '--without') } : {}),
         ...(flagValue(args, '--row') ? { rowFile: flagValue(args, '--row') } : {}),
         ...(flagValue(args, '--ease-row') ? { easeRowFile: flagValue(args, '--ease-row') } : {}),

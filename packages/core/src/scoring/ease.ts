@@ -351,3 +351,22 @@ export function neutralEaseScore(scores: ReadonlyMap<number, number>): number {
 export function colourIdentityDecks<D extends { identity: number }>(decks: readonly D[], identity: number): D[] {
   return decks.filter((d) => d.identity === identity);
 }
+
+/**
+ * A higher neutral input for a card outside the model (T125 Task 7): the `q` quantile (interpolated) of the deck's
+ * scores over the candidates being ranked that the model knows. At the mean of every model card, a new release sits
+ * below the high-EASE cards that fill the top of a list, a month-long new-card penalty after each set. With no known
+ * candidate, the mean (`neutralEaseScore`).
+ */
+export function quantileEaseScore(scores: ReadonlyMap<number, number>, candidates: readonly number[], q: number): number {
+  const known = candidates.flatMap((id) => {
+    const v = scores.get(id);
+    return v === undefined ? [] : [v];
+  });
+  if (known.length === 0) return neutralEaseScore(scores);
+  known.sort((a, b) => a - b);
+  const at = (known.length - 1) * q;
+  const below = Math.floor(at);
+  const above = Math.min(known.length - 1, below + 1);
+  return known[below]! + (at - below) * (known[above]! - known[below]!);
+}

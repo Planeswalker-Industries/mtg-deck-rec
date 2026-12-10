@@ -858,6 +858,11 @@ export function trainingPairs(
 export interface Asked {
   bracket: Bracket;
   month: string;
+  /**
+   * The deck's EASE scores for a v4 learned ranker (T125 Task 7b, evaluation only): a context for the visible cards and
+   * the candidates being ranked (the neutral input of a card outside the model reads their scores).
+   */
+  easeFor?: ((visible: readonly number[], candidates: readonly number[]) => EaseContext | null) | null;
 }
 
 /** A held-out deck asks for the bracket of its visible cards, in the month it was last updated. */
@@ -866,7 +871,7 @@ export const askedFor = (deck: EvalDeck, visible: readonly number[], data: Data,
   month: deck.month,
 });
 
-const contextFor = (deck: EvalDeck, cards: readonly number[], bracket: Bracket, owned?: readonly number[]): RecContext => ({
+export const contextFor = (deck: EvalDeck, cards: readonly number[], bracket: Bracket, owned?: readonly number[]): RecContext => ({
   deck: {
     commanders: deck.commanderIds as CardId[],
     cards: cards.map((cardId) => ({ cardId: cardId as CardId, quantity: 1, section: 'main' as const })),
@@ -949,6 +954,7 @@ export function suggestedAdds(
     staples: data.staples,
     limitPerCategory: ALL_CATEGORIES,
     month: asked.month,
+    ease: asked.easeFor?.(visible, scoredIds) ?? null,
   });
   return (
     groups
@@ -1324,7 +1330,7 @@ export function gradeBuild(built: Built, deck: EvalDeck, data: Data): BuildGrade
 }
 
 /** One damaged deck after Fix's plan (T085). */
-interface RepairGrade {
+export interface RepairGrade {
   /** Deck stats lines out of line: the deck as held out, with the damage, and after the plan. */
   offBefore: number;
   offDamaged: number;
@@ -1370,7 +1376,15 @@ function repairTargets(model: SetModel, settings: Settings, data: Data, brackets
  * are counted before the damage, with it and after the plan. Null for a deck that isn't a full 100, or holds too few
  * role cards to damage.
  */
-function repairDeck(deck: EvalDeck, model: SetModel, settings: Settings, data: Data, brackets: BracketData): RepairGrade | null {
+export function repairDeck(
+  deck: EvalDeck,
+  model: SetModel,
+  settings: Settings,
+  data: Data,
+  brackets: BracketData,
+  /** The EASE context for a v4 row's adds (`Asked.easeFor`, T125 Task 7b); the scorer itself comes with `settings`. */
+  easeFor: Asked['easeFor'] = null,
+): RepairGrade | null {
   if (deck.commanderIds.length + deck.cardIds.length + deck.basicLands !== COMMANDER_DECK_SIZE) return null;
   if (![...deck.commanderIds, ...deck.cardIds].every((id) => data.cards.has(id))) return null;
   const tracked = new Set(data.roleTargets.map((t) => t.roleId));
@@ -1418,7 +1432,7 @@ function repairDeck(deck: EvalDeck, model: SetModel, settings: Settings, data: D
   // The pool as the app reads it for Fix: the adds for the damaged deck and the basic lands of its colours to bring in,
   // and every card of the deck to take out, by cut score (a card with no reason to cut fits best).
   const ins: FixCard[] = [
-    ...suggestedAdds(deck, kept, model, settings, data, { bracket: REPAIR_BRACKET, month: deck.month }).map((s) =>
+    ...suggestedAdds(deck, kept, model, settings, data, { bracket: REPAIR_BRACKET, month: deck.month, easeFor }).map((s) =>
       fixCard(s.card.id, s.score.total),
     ),
     ...[...data.basics.values()]

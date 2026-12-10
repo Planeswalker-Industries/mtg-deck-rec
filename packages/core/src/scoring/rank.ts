@@ -567,6 +567,7 @@ export function rankAdds({
   staples = null,
   buyLines = null,
   month = null,
+  ease = null,
   limitPerCategory,
 }: {
   context: RecContext;
@@ -605,6 +606,8 @@ export function rankAdds({
   buyLines?: BuyLines | null;
   /** The current month, 'YYYY-MM' (`monthOf`): cards' ages for a v2 learned ranker, which requires it. */
   month?: string | null;
+  /** The deck's EASE scores, for a v4 learned ranker (T125, evaluation only), which requires them. */
+  ease?: EaseContext | null;
   limitPerCategory: number;
 }): AddRanking {
   const only = availability !== null && ownedOnly(context);
@@ -666,7 +669,7 @@ export function rankAdds({
     cards,
     corpus,
     staples,
-    { bracket: context.bracket, month },
+    { bracket: context.bracket, month, ease },
   );
   const scoreOne = ({ cardId, rates: r, corpusScore }: ReturnType<typeof corpusOf>) => {
     const card = cards.get(cardId);

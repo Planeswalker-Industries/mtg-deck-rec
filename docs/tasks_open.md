@@ -1,6 +1,6 @@
 # Open tasks
 
-Open work, most important first: the order is the priority. A ticket holds only what is left to do. No checked boxes, state snapshots or history: git has those. A closed ticket becomes one sentence in [`tasks_closed.md`](tasks_closed.md). Ids are never reused; the next new id is T131. The admin panel's Tickets screen (`/admin/tickets`) reads both files, so keep the shapes below.
+Open work, most important first: the order is the priority. A ticket holds only what is left to do. No checked boxes, state snapshots or history: git has those. A closed ticket becomes one sentence in [`tasks_closed.md`](tasks_closed.md). Ids are never reused; the next new id is T136. The admin panel's Tickets screen (`/admin/tickets`) reads both files, so keep the shapes below.
 
 - **Now**: in progress or next up.
 - **Next**: ready, after Now.
@@ -19,7 +19,7 @@ Recommendations · Sprint `new-cards-ease` (2026-12-08); found in T119's release
 
 Recommendations · Sprint `new-cards-ease` (2026-12-08): measure only, ending in go/no-go and a serving design for the owner; shipping is the next sprint. Full EASE is about 1.3 billion weights locally (2.6 GB packed, double on hosted), so the verdict weighs pruned EASE and ELSA against it
 
-- [ ] **Storage and design:** bytes per option against `commander_card_pairs`; on go, the serving design (table, precompute, serving read, learned row, contract) for the owner
+- [ ] **Serving design approval:** EASE goes for the add list, Swap and Fix through one v4 row (`learned_ranker_deck`), full EASE at 4 GB; cuts and Build keep their scorers (`docs/plan_files/2026-12-08-ease-serving-design.md`)
 
 ### T126: Partners, Backgrounds and companions
 
@@ -36,6 +36,7 @@ Recommendations · Owner, 2026-12-05, after T119; comes before the next ranking 
 
 Hiding cards from a real deck and checking the ranker puts them back grades whether it re-finds what the player already had, not whether it suggests something better. Against that answer key every ranking idea lands within a point of v2 (T119's needs model: +0.3 recall, 1.3 of 20 cards changed). Before the next ranking sprint, decide what "better" means and how to measure it: swipe accept rates in the app (needs traffic), a larger blind review of top-20 lists by experienced players (the `/rate` rater, T014), the cards players add to a deck later (if the corpus keeps older versions of a deck), or tournament results. Then set the bar a drastic improvement has to clear.
 
+- [ ] Recall ceiling (owner, 2026-12-09): how many hidden cards are guessable at all from the corpus (in any candidate pool, in the commander's or its colours' decks, an interchangeable pick of the same job), so recall gains read against what's reachable and not against 100%
 - [ ] Measure the two journeys players take, not the half-finished deck: a pasted complete deck to improve (cuts, swaps, adds after cuts) and a collection building a deck for a commander. Half-finished decks are rare, yet the hold-out test v1 and v2 were gated on grades that case; keep it as a guard against harm only
 - [ ] Keep deck revisions: the corpus overwrites a deck when the crawl sees an update, so no earlier version survives to show what players changed. Storing a deck's previous list on change (a schema change, owner approval) starts the answer key for complete-deck improvement
 - [ ] A revision test for complete decks: do our cuts and swaps predict what players took out and put in, with a blind review of the changes they didn't make
@@ -85,6 +86,45 @@ Ops · Owner only: dashboards, superuser and the owner's own files · Absorbs T0
 - [ ] `EMAIL_FROM` and `MAILPIT_URL=http://127.0.0.1:56324` in `apps/web/.env.local`, so the reply test in `e2e/feedback.spec.ts` runs instead of skipping
 
 ## Next
+
+### T131: Card grade
+
+Recommendations · Owner, 2026-12-09: one grade per card for a commander, the building block of T133's deck score
+
+- [ ] Inputs: popularity (play rate with the commander, its colours, similar commanders); efficiency within its job (its play rate against Scryfall Tagger peers of the same role at the same mana value); salt or unfun value (Game Changers and the bracket rules; another source only once it passes the fetch and never-display rules in CLAUDE.md); price per improvement (grade gained per dollar, beside a lower-cost option); and fit, whether it fills a role band the deck is short on or reinforces the commander's plan (T122 plans). The owner expects more inputs
+- [ ] Every legal card for the commander gets a grade, in tiers: cards seen with the commander from its own data, the rest from its colour identity's model, similar commanders and its tags (as EASE's colour fallback)
+- [ ] The weights are fitted and gated, never hand-set (`cli eval:holdout` and the rebuild test); a new input ships at weight 0 until it passes
+
+### T132: Deck-health checks
+
+Recommendations · Owner, 2026-12-09: tests of a built deck that Build doesn't optimise, so grading Build by them isn't circular
+
+- [ ] Opening-turns simulation: thousands of random opening hands and first turns per deck, how often it hits its land drops and colours, and the turn its commander is first castable. A small simulator of our own over the cards' mana fields (T046) likely covers this; look first at goldfish projects for their method: Goldfisher (github.com/Cadiac/goldfisher, fastest non-interactive wins), mtg-sim (github.com/dylanlott/mtg-sim, Monte Carlo deck draws in Go), Python SimDeck (github.com/shawnschaller/Python-SimDeck, opening-hand draws)
+- [ ] Later, a strength proxy from a full rules engine: Forge (github.com/Card-Forge/forge) runs AI-against-AI Commander games headless (`forge sim -f commander`, wiki page "AI"), which could pit a build against reference decks; Ironsmith (github.com/Chiplis/ironsmith) and phase.rs (github.com/lgray/phase) compile Oracle text into rules. Check each licence first (Forge is GPL): run one as an outside tool on the worker, never copy its code into this repo
+- [ ] Role coverage against the commander's real decks (ramp, card advantage, removal, protection, wipes per T130), and no pairing-only cards
+- [ ] A report per Build arm in the rebuild test, in both modes; a Build change may not make any of them worse
+
+### T133: Deck score and a second Build pass
+
+Recommendations · Owner, 2026-12-09: after T131 and T132; relates to T129 (a learned model trained to build)
+
+- [ ] Deck score: the sum of T131's card grades plus the cards' relationships (pairs, EASE) and the plan and role bands
+- [ ] Build greedily as now, then at least one improvement pass: try each deck card against each candidate and keep a swap that raises the deck score, until none does (well under a second per build: about 99 × 1,000 swaps a pass)
+- [ ] Report the cards each pass changed, card by card (in, out, the score each gained), and grade both builds on T132's checks and the rebuild test; check T122's non-greedy report (`X:/mtg_proj/reports/nongreedy`) first
+
+### T135: Rec events log Build's picks as accepted
+
+Recommendations · Owner, 2026-12-09: the app logs every card of a prebuilt deck as accepted, so add, swap and Fix accept rates can't be read; automated picks are never to be logged, only a player's own choices
+
+- [ ] Find where a built or prebuilt deck's cards are recorded as accepted (`record_rec_event` callers) and stop it; check that swipes, swaps and Fix moves still log the player's choices
+- [ ] Mark or clear the wrongly logged rows so accept rates read true (a schema or data change, owner approval)
+
+### T134: Build intent under advanced filters
+
+Deck tool · Owner, 2026-12-09: "here's my collection, here's my commander" stays the default
+
+- [ ] By default Build guesses the plan from the commander (T122's plan model) and says which one it chose
+- [ ] Advanced filters let the player pick the plan, bracket and budget; T131's fit and price inputs read them
 
 ### T129: A learned model trained to build
 

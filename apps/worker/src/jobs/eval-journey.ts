@@ -1,0 +1,681 @@
+import { mkdirSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import type { Bracket, SwapMatch } from '@mtg/core/contract';
+import {
+  bootstrapMean,
+  couldHaveRun,
+  deckAffinity,
+  easeScores,
+  fuseRanks,
+  learnedScorer,
+  RRF_K,
+  neighbourIndex,
+  quantileEaseScore,
+  rankSwaps,
+  sample,
+  seededRandom,
+  type EaseContext,
+  type EaseModel,
+  type Interval,
+  type NeighbourIndex,
+  type ScoringConfig,
+  type SwapPool,
+  type SwapPoolCandidate,
+} from '@mtg/core/scoring';
+import type { BracketData } from '../lib/bracket-data';
+import { DATA_DIR } from '../lib/config';
+import type { Sql } from '../lib/db';
+import { EasePool } from '../lib/ease-pool';
+import {
+  aggregate,
+  buildTraining,
+  contextFor,
+  eligibleCandidate,
+  estimateDeck,
+  groupBy,
+  mean,
+  nearCopies,
+  repairDeck,
+  seedFor,
+  setModel,
+  startClock,
+  timings,
+  trainingPairs,
+  type Data,
+  type EvalDeck,
+  type RepairGrade,
+  type SetModel,
+  type Settings,
+} from './eval-holdout';
+
+/**
+ * `eval:ranker --journey` (T125 Task 7b): does EASE help the two steps a complete 100-card deck runs, Swap and Fix?
+ *
+ * **Swap.** For a held-out deck card Y, a stand-in X takes its place: the card closest to Y by the app's tag similarity
+ * (`card_substitutes`) that the deck doesn't run, its commanders' colours allow and was printed by the deck's month.
+ * X's swap pool is read the way the app reads it (`serving_swap_candidates`, rungs and all), from the local database
+ * (the snapshot holds no substitutes); its cards keep only what was printed by the deck's month, with play rates from
+ * the base decks. The pool is ranked by today's `rankSwaps` and by the arms below, each keeping the ladder's rung order
+ * and the same cards; the answer is Y. EASE scores from the deck without X (Y's deck minus Y), with near copies of the
+ * graded deck downdated out. The swap blend gives its pair (`deck`) input no weight, so EASE joins it by rank fusion
+ * (no new weight to set); the learned rows rank the list on their own.
+ *
+ * **Fix.** The repair check (`repairDeck`, T085): some role cards go out for basic lands and Fix plans its moves, its
+ * adds ranked by the blend (as the app's Fix ranks them), the v2 row, or the v4 row (v2 + EASE).
+ *
+ * Graded: held-out player decks whose commander has its own EASE model (the v4 row's deck floor) over the base decks.
+ */
+
+/** Graded decks: as many as the rebuild test grades, a few-point interval over commanders. */
+const JOURNEY_DECKS = 2000;
+/** Swap cases per graded deck: different deck cards, so a deck counts for more than one target. */
+const SWAP_CASES_PER_DECK = 2;
+/** Substitutes of Y read to find its stand-in: the closest few are almost always enough. */
+const STAND_IN_DEPTH = 40;
+/** The swap pool's size, as the app reads it (`CANDIDATE_POOL` in recs.ts). */
+const SWAP_POOL_SIZE = 120;
+/** Pool reads in flight at once: the local database's connection pool. */
+const POOL_READS_IN_FLIGHT = 4;
+/** A pool read takes about 100 ms; a progress line every this many. */
+const PROGRESS_EVERY_READS = 500;
+/** Commanders whose EASE models are fitted ahead of the one being graded, per pool worker: keeps every worker busy. */
+const EASE_LOOKAHEAD_PER_WORKER = 2;
+/** Decks between progress lines. */
+const PROGRESS_EVERY_DECKS = 100;
+const SAMPLE_SALT = 'journey-sample';
+const CASE_SALT = 'journey-swap';
+/** The rung order the app's ladder lists (`SWAP_RUNGS` in rank.ts). */
+const RUNG_ORDER: readonly SwapMatch[] = ['tags', 'role', 'slot'];
+/** serving_swap_candidates' rung numbers. */
+const RUNG_OF: Record<number, SwapMatch> = { 1: 'tags', 2: 'role', 3: 'slot' };
+/** Hits counted at these list positions. */
+const HIT_AT = [1, 3] as const;
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Helpers (pure, tested)
+
+/**
+ * Y's stand-in: the first of Y's substitutes, closest first, that `ok` allows and that is at least `floor` alike (the
+ * tags rung's floor: a looser card wasn't found by its tags). Null when none is.
+ */
+export function pickStandIn(
+  substitutes: readonly { cardId: number; similarity: number }[],
+  ok: (cardId: number) => boolean,
+  floor: number,
+): { cardId: number; similarity: number } | null {
+  for (const s of substitutes) {
+    if (s.similarity < floor) return null;
+    if (ok(s.cardId)) return s;
+  }
+  return null;
+}
+
+/** A listed swap suggestion: its card, rung and today's position. */
+export interface Listed {
+  id: number;
+  rung: SwapMatch;
+}
+
+/** The list in another arm's order: each rung in the ladder's order, best score first, today's order on a tie. */
+export function rerank(listed: readonly Listed[], score: (id: number) => number): number[] {
+  return listed
+    .map((l, i) => ({ ...l, i, s: score(l.id), r: RUNG_ORDER.indexOf(l.rung) }))
+    .sort((a, b) => a.r - b.r || b.s - a.s || a.i - b.i)
+    .map((l) => l.id);
+}
+
+/** The answer's 1-based position in an order; null when the order doesn't hold it. */
+export function positionOf(order: readonly number[], answer: number): number | null {
+  const i = order.indexOf(answer);
+  return i < 0 ? null : i + 1;
+}
+
+/** A swap case's grade in one arm: hit at each HIT_AT and the answer's position. */
+export interface SwapGrade {
+  hits: number[];
+  position: number;
+}
+
+export function swapGrade(position: number): SwapGrade {
+  return { hits: HIT_AT.map((k) => (position <= k ? 1 : 0)), position };
+}
+
+/** One step's verdict: go when the primary metric's interval is above 0 and no guard's mean moves the wrong way. */
+export function stepVerdict(primary: Interval, guards: readonly { name: string; worse: boolean }[]): { go: boolean; reasons: string[] } {
+  const reasons: string[] = [];
+  if (primary.low <= 0) reasons.push('the primary gain is not clear of 0');
+  for (const g of guards) if (g.worse) reasons.push(`${g.name} got worse`);
+  return { go: reasons.length === 0, reasons };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The run
+
+export interface JourneyInput {
+  data: Data;
+  brackets: BracketData;
+  base: readonly EvalDeck[];
+  heldOut: readonly EvalDeck[];
+  settings: Settings;
+  /** The blend: the snapshot's scoring without a learned row. */
+  blendScoring: ScoringConfig;
+  /** The snapshot's scoring with the live v2 row folded in. */
+  v2Scoring: ScoringConfig;
+  /** The scoring with the v4 row (v2 + EASE) folded in. */
+  v4Scoring: ScoringConfig;
+  /** The quantile a card outside the EASE model reads (`--ease-neutral`, 0.9 for the v4 row). */
+  easeNeutral: number;
+  /** The local database, for the swap pools (`card_substitutes`, `serving_swap_candidates`). */
+  sql: Sql;
+  nearDuplicate: number;
+  final: boolean;
+  describe: string;
+  decks?: number;
+  /** The swap arm the development half chose (`--swap-pick`): the final half's verdict reads it. */
+  swapPick?: string | null;
+  /** The Fix arm the development half chose (`--fix-pick`). */
+  fixPick?: string | null;
+}
+
+const SWAP_ARMS = {
+  today: "today's swap blend",
+  fused: "today's blend + EASE (rank fusion)",
+  easeAlone: 'EASE alone (control)',
+  v2: 'v2 row (no EASE, control)',
+  v4: 'v4 row (v2 + EASE)',
+} as const;
+type SwapArm = keyof typeof SWAP_ARMS;
+const SWAP_EASE_ARMS: readonly SwapArm[] = ['fused', 'v4'];
+
+const FIX_ARMS = { blend: "blend (today's Fix)", v2: 'v2 row', v4: 'v4 row (v2 + EASE)' } as const;
+type FixArm = keyof typeof FIX_ARMS;
+
+/** A swap case before grading: the deck, Y, its stand-in X and X's pool as the local database read it (snapshot ids). */
+interface SwapCase {
+  deck: EvalDeck;
+  answer: number;
+  standIn: number;
+  similarity: number;
+  pool: { cardId: number; tagSimilarity: number; stapleScore: number; functionalTwin: boolean; rung: SwapMatch }[];
+}
+
+/** Runs the journey test and writes `journey-<time>.md` under MTG_DATA_DIR/reports; returns the report's path. */
+export async function runJourney(input: JourneyInput): Promise<string> {
+  const pool = new EasePool();
+  try {
+    return await journey(input, pool);
+  } finally {
+    await pool.close();
+  }
+}
+
+async function journey(input: JourneyInput, pool: EasePool): Promise<string> {
+  const { data, brackets, base, heldOut, settings, sql } = input;
+  const e = settings.eval;
+  const clock = startClock();
+  const v4 = input.v4Scoring.learned;
+  if (v4?.version !== 4) throw new Error('eval:ranker --journey: --ease-row is not a version 4 (v2 + EASE) row.');
+  if (input.v2Scoring.learned?.version !== 2) throw new Error('eval:ranker --journey: the snapshot has no v2 learned row.');
+  const easeParams = v4.ease;
+
+  const training = clock.time('rates', () => buildTraining(aggregate(base, data, brackets), data));
+  const trainingDecks = groupBy(base, (d) => d.key);
+  training.pairs = clock.time('pairs', () => trainingPairs(base, trainingDecks, data, settings.pairs));
+  const eligible = heldOut.filter((d) => (trainingDecks.get(d.key)?.length ?? 0) >= easeParams.minDecks);
+  const graded = sample(eligible, input.decks ?? JOURNEY_DECKS, seededRandom(seedFor(e.seed, SAMPLE_SALT, 'graded')));
+  console.log(`eval:ranker --journey: ${graded.length} decks graded of ${eligible.length} eligible (${heldOut.length} held out).`);
+
+  const poolsFrom = performance.now();
+  const cases = await readSwapCases(graded, input);
+  clock.ms['swap pools'] = performance.now() - poolsFrom;
+  const casesByDeck = groupBy(cases, (c) => c.deck.id);
+
+  const swapRows: { key: string; grades: Record<SwapArm, SwapGrade> | null }[] = [];
+  const fixRows: { key: string; grades: Record<FixArm, RepairGrade> }[] = [];
+  let easeModels = 0;
+  let nearCopiesRemoved = 0;
+  const groups = [...groupBy(graded, (d) => d.key)];
+  const lookahead = Math.max(1, pool.size * EASE_LOOKAHEAD_PER_WORKER);
+  const fitting = new Map<string, Promise<EaseModel | null>>();
+  const fitFor = (key: string) =>
+    pool.fit(
+      (trainingDecks.get(key) ?? []).map((d) => d.cardIds),
+      { lambdaShare: easeParams.ridgeShare, minSupport: easeParams.minSupport, maxItems: easeParams.maxItems },
+    );
+  const gradingFrom = performance.now();
+  let done = 0;
+  for (let k = 0; k < groups.length; k++) {
+    for (let ahead = k; ahead < Math.min(groups.length, k + lookahead); ahead++) {
+      const next = groups[ahead]![0];
+      if (!fitting.has(next)) fitting.set(next, fitFor(next));
+    }
+    const [key, group] = groups[k]!;
+    const model = await fitting.get(key)!;
+    fitting.delete(key);
+    if (!model) continue;
+    easeModels++;
+    const copies: NeighbourIndex = neighbourIndex((trainingDecks.get(key) ?? []).map((d) => d.cardIds));
+    const set = setModel(group[0]?.commanderIds ?? [], training, settings, data);
+    for (const deck of group) {
+      const removed = nearCopies(copies, deck.cardIds, input.nearDuplicate);
+      nearCopiesRemoved += removed.length;
+      for (const c of casesByDeck.get(deck.id) ?? []) swapRows.push({ key, grades: gradeSwap(c, set, model, removed, input) });
+      const fix = gradeFix(deck, set, model, removed, input);
+      if (fix) fixRows.push({ key, grades: fix });
+      if (++done % PROGRESS_EVERY_DECKS === 0) console.log(`eval:ranker --journey: ${done} of ${graded.length} decks graded.`);
+    }
+  }
+  clock.ms.grading = (clock.ms.grading ?? 0) + performance.now() - gradingFrom;
+
+  const lines = report(input, {
+    graded: graded.length,
+    eligible: eligible.length,
+    cases,
+    swapRows,
+    fixRows,
+    easeModels,
+    nearCopiesRemoved,
+  });
+  lines.push('', `Time: ${timings(clock.ms)}.`, '');
+  const text = lines.join('\n');
+  const dir = path.join(DATA_DIR, 'reports');
+  mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, `journey-${new Date().toISOString().replace(/[:.]/g, '-')}.md`);
+  writeFileSync(file, text);
+  console.log(text);
+  return file;
+}
+
+/**
+ * Every graded deck's swap cases: up to SWAP_CASES_PER_DECK nonland cards Y (in a seeded order) with a stand-in, and the
+ * stand-in's pool. Local ids map to the snapshot's through oracle ids.
+ */
+async function readSwapCases(graded: readonly EvalDeck[], input: JourneyInput): Promise<SwapCase[]> {
+  const { data, sql, blendScoring } = input;
+  const byOracle = new Map([...data.cards].map(([id, c]) => [c.summary.oracleId as string, id]));
+  const localRows = await sql<{ id: number; oracle_id: string }[]>`select id, oracle_id::text from public.cards`;
+  const toSnapshot = new Map<number, number>();
+  const toLocal = new Map<number, number>();
+  for (const r of localRows) {
+    const id = byOracle.get(r.oracle_id);
+    if (id === undefined) continue;
+    toSnapshot.set(r.id, id);
+    toLocal.set(id, r.id);
+  }
+  const substitutes = new Map<number, Promise<{ cardId: number; similarity: number }[]>>();
+  const substitutesOf = (y: number) => {
+    let s = substitutes.get(y);
+    if (!s) {
+      const local = toLocal.get(y);
+      s =
+        local === undefined
+          ? Promise.resolve([])
+          : sql<{ substitute_id: number; tag_similarity: number }[]>`
+              select substitute_id, tag_similarity from public.card_substitutes
+              where card_id = ${local} order by tag_similarity desc, substitute_id limit ${STAND_IN_DEPTH}
+            `.then((rows) =>
+              rows.flatMap((r) => {
+                const id = toSnapshot.get(r.substitute_id);
+                return id === undefined ? [] : [{ cardId: id, similarity: r.tag_similarity }];
+              }),
+            );
+      substitutes.set(y, s);
+    }
+    return s;
+  };
+
+  const jobs = graded.map((deck) => async (): Promise<SwapCase[]> => {
+    const mask = deck.identity;
+    const inDeck = new Set([...deck.commanderIds, ...deck.cardIds]);
+    const printed = (id: number) => couldHaveRun(data.facts.get(id)?.releaseMonth ?? null, deck.month);
+    const order = sample(
+      deck.cardIds.filter((id) => data.nonland.has(id)),
+      deck.cardIds.length,
+      seededRandom(seedFor(input.settings.eval.seed, CASE_SALT, deck.id)),
+    );
+    const out: SwapCase[] = [];
+    for (const y of order) {
+      if (out.length >= SWAP_CASES_PER_DECK) break;
+      const standIn = pickStandIn(
+        await substitutesOf(y),
+        (id) => !inDeck.has(id) && data.nonland.has(id) && eligibleCandidate(data.cards.get(id), mask) && printed(id),
+        blendScoring.swap.tagSimilarityFloor,
+      );
+      if (!standIn) continue;
+      const exclude = [...deck.commanderIds, ...deck.cardIds.filter((id) => id !== y)].flatMap((id) => {
+        const local = toLocal.get(id);
+        return local === undefined ? [] : [local];
+      });
+      const commanders = deck.commanderIds.flatMap((id) => {
+        const local = toLocal.get(id);
+        return local === undefined ? [] : [local];
+      });
+      const rows = await sql<
+        { card_id: number; tag_similarity: number; staple_score: number; is_functional_twin: boolean; rung: number }[]
+      >`
+        select (s.card).card_id as card_id, s.tag_similarity, s.staple_score, s.is_functional_twin, s.rung
+        from public.serving_swap_candidates(
+          ${toLocal.get(standIn.cardId)!}::int, ${commanders}::int[], ${exclude}::int[], true, null, ${SWAP_POOL_SIZE}::int, null
+        ) s
+      `;
+      out.push({
+        deck,
+        answer: y,
+        standIn: standIn.cardId,
+        similarity: standIn.similarity,
+        pool: rows.flatMap((r) => {
+          const id = toSnapshot.get(r.card_id);
+          // Only what the deck could have run in its month (T120), as every other test deals its pool.
+          if (id === undefined || !data.cards.has(id) || !printed(id)) return [];
+          return [
+            {
+              cardId: id,
+              tagSimilarity: r.tag_similarity,
+              stapleScore: r.staple_score,
+              functionalTwin: r.is_functional_twin,
+              rung: RUNG_OF[r.rung] ?? 'slot',
+            },
+          ];
+        }),
+      });
+    }
+    return out;
+  });
+
+  const cases: SwapCase[] = [];
+  let next = 0;
+  let reads = 0;
+  await Promise.all(
+    Array.from({ length: POOL_READS_IN_FLIGHT }, async () => {
+      while (next < jobs.length) {
+        const got = await jobs[next++]!();
+        cases.push(...got);
+        reads += got.length;
+        if (got.length > 0 && reads % PROGRESS_EVERY_READS < got.length) console.log(`eval:ranker --journey: ${reads} swap pools read.`);
+      }
+    }),
+  );
+  // Workers finish out of order: put the cases back in deck order, so a run reads the same as the last.
+  const at = new Map(graded.map((d, i) => [d.id, i]));
+  return cases.sort((a, b) => at.get(a.deck.id)! - at.get(b.deck.id)! || a.answer - b.answer);
+}
+
+/** A case graded in every swap arm; null when Y isn't on X's list (no arm can find it there). */
+function gradeSwap(
+  c: SwapCase,
+  set: SetModel,
+  model: EaseModel,
+  removed: readonly (readonly number[])[],
+  input: JourneyInput,
+): Record<SwapArm, SwapGrade> | null {
+  const { data, brackets, blendScoring } = input;
+  const target = data.cards.get(c.standIn)!;
+  const swapped = [...c.deck.cardIds.filter((id) => id !== c.answer), c.standIn];
+  const bracket: Bracket = estimateDeck({ ...c.deck, cardIds: swapped }, data, brackets);
+  const context = contextFor(c.deck, swapped, bracket);
+  const candidates: SwapPoolCandidate[] = c.pool.map((p) => ({
+    cardId: p.cardId,
+    card: data.cards.get(p.cardId)!,
+    tagSimilarity: p.tagSimilarity,
+    stapleScore: data.staples.get(p.cardId) ?? p.stapleScore,
+    functionalTwin: p.functionalTwin,
+    match: p.rung,
+    matchedTags: [],
+    rates: set.rates(p.cardId),
+    roles: data.roles.get(p.cardId) ?? [],
+  }));
+  const swapPool: SwapPool = { target, corpus: set.corpus, candidates };
+  const affinity = set.affinityFor(swapped, 0, () => false);
+  const ranked = rankSwaps(swapPool, { context, limit: candidates.length, ownedBoost: 0, scoring: blendScoring, affinity });
+  const listed: Listed[] = ranked.suggestions.map((s) => ({ id: s.card.id as number, rung: s.match }));
+  const today = listed.map((l) => l.id);
+  if (positionOf(today, c.answer) === null) return null;
+
+  // EASE from the deck without the target: X's deck minus X is Y's deck minus Y.
+  const visible = c.deck.cardIds.filter((id) => id !== c.answer);
+  const scores = easeScores(model, visible, removed);
+  const neutral = quantileEaseScore(scores, today, input.easeNeutral);
+  const easeOf = (id: number) => scores.get(id) ?? neutral;
+  const easeOrder = rerank(listed, easeOf);
+  const fusedAt = new Map(fuseRanks([today, easeOrder]).map((id, i) => [id, i]));
+  const deckWithoutTarget = swapped.filter((id) => id !== c.standIn);
+  const pairsOf = (id: number) =>
+    affinity ? (deckAffinity(id, deckWithoutTarget, affinity.lifts, affinity.weights, blendScoring.affinity)?.value ?? null) : null;
+  const learnedOrder = (scoring: ScoringConfig, ease: EaseContext | null) => {
+    const scorer = learnedScorer(
+      scoring.learned ?? null,
+      candidates.map((p) => ({ cardId: p.cardId, rates: p.rates })),
+      new Map(candidates.map((p) => [p.cardId, p.card])),
+      set.corpus,
+      data.staples,
+      { bracket, month: c.deck.month, ease },
+    )!;
+    return rerank(listed, (id) => scorer(id, pairsOf(id))?.total ?? 0);
+  };
+  const easeInput: EaseContext = { add: () => undefined, input: (id) => ({ own: easeOf(id), colour: 0 }) };
+
+  const orders: Record<SwapArm, number[]> = {
+    today,
+    fused: rerank(listed, (id) => -(fusedAt.get(id) ?? listed.length)),
+    easeAlone: easeOrder,
+    v2: learnedOrder(input.v2Scoring, null),
+    v4: learnedOrder(input.v4Scoring, easeInput),
+  };
+  return Object.fromEntries(Object.entries(orders).map(([arm, order]) => [arm, swapGrade(positionOf(order, c.answer)!)])) as Record<
+    SwapArm,
+    SwapGrade
+  >;
+}
+
+/** The repair check under each Fix arm; null for a deck it can't damage. */
+function gradeFix(
+  deck: EvalDeck,
+  set: SetModel,
+  model: EaseModel,
+  removed: readonly (readonly number[])[],
+  input: JourneyInput,
+): Record<FixArm, RepairGrade> | null {
+  const { data, brackets, settings } = input;
+  const easeFor = (visible: readonly number[], candidates: readonly number[]): EaseContext => {
+    const scores = easeScores(model, visible, removed);
+    const neutral = quantileEaseScore(scores, candidates, input.easeNeutral);
+    return { add: () => undefined, input: (id) => ({ own: scores.get(id) ?? neutral, colour: 0 }) };
+  };
+  const blend = repairDeck(deck, set, { ...settings, scoring: input.blendScoring }, data, brackets);
+  if (!blend) return null;
+  return {
+    blend,
+    v2: repairDeck(deck, set, { ...settings, scoring: input.v2Scoring }, data, brackets)!,
+    v4: repairDeck(deck, set, { ...settings, scoring: input.v4Scoring }, data, brackets, easeFor)!,
+  };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The report
+
+const points = (i: Interval) => {
+  const f = (n: number) => `${n >= 0 ? '+' : ''}${(n * 100).toFixed(1)}`;
+  return `${f(i.mean)} (${f(i.low)} to ${f(i.high)})`;
+};
+const signed = (i: Interval) => {
+  const f = (n: number) => `${n >= 0 ? '+' : ''}${n.toFixed(2)}`;
+  return `${f(i.mean)} (${f(i.low)} to ${f(i.high)})`;
+};
+
+/** Per commander, the mean of `value` over its rows; then each arm's per-commander difference from the reference's. */
+function pairedOverCommanders<R extends { key: string }>(
+  rows: readonly R[],
+  value: (row: R) => number,
+  reference: (row: R) => number,
+  e: Settings['eval'],
+): Interval {
+  const byKey = groupBy(rows, (r) => r.key);
+  const diffs = [...byKey.values()].map((g) => mean(g.map(value)) - mean(g.map(reference)));
+  return bootstrapMean(diffs, e.bootstrapResamples, e.seed);
+}
+
+function report(
+  input: JourneyInput,
+  r: {
+    graded: number;
+    eligible: number;
+    cases: readonly SwapCase[];
+    swapRows: readonly { key: string; grades: Record<SwapArm, SwapGrade> | null }[];
+    fixRows: readonly { key: string; grades: Record<FixArm, RepairGrade> }[];
+    easeModels: number;
+    nearCopiesRemoved: number;
+  },
+): string[] {
+  const e = input.settings.eval;
+  const half = input.final ? 'final' : 'development';
+  const preview = input.final ? '' : ': a preview; the final half decides';
+  const lines: string[] = [
+    `# Journey test: EASE in Swap and Fix (T125 Task 7b, ${half} half)`,
+    '',
+    `${input.describe} Graded: ${r.graded} held-out player decks of the ${half} half (of ${r.eligible} whose commander has at least ` +
+      `${(input.v4Scoring.learned as { ease: { minDecks: number } }).ease.minDecks} base decks); ${r.easeModels} EASE models over the base decks, ` +
+      `${r.nearCopiesRemoved} near copies of graded decks (Jaccard ${input.nearDuplicate}) downdated out. A card outside a model reads the ` +
+      `${input.easeNeutral} quantile of the deck's scores over the list being ranked.`,
+    '',
+  ];
+
+  // Swap
+  const covered = r.swapRows.filter((s): s is { key: string; grades: Record<SwapArm, SwapGrade> } => s.grades !== null);
+  lines.push(
+    `## Swap${preview}`,
+    '',
+    `${r.cases.length} cases (up to ${SWAP_CASES_PER_DECK} per deck): Y a nonland deck card, its stand-in X the closest card by the app's ` +
+      `tag similarity (at least ${input.blendScoring.swap.tagSimilarityFloor}) that the deck doesn't run, its colours allow and was printed by ` +
+      `the deck's month; X's pool read by \`serving_swap_candidates\` (${SWAP_POOL_SIZE} per rung) on the local database, kept to cards printed by ` +
+      `the deck's month, play rates from the base decks. Y is on today's list in ${covered.length} cases ` +
+      `(${((covered.length / Math.max(1, r.swapRows.length)) * 100).toFixed(1)}%), the cases graded; every arm ranks that same list, rung by rung. ` +
+      `Mean list length ${mean(r.cases.map((c) => c.pool.length)).toFixed(1)} cards read. Differences are paired over ` +
+      `${new Set(covered.map((s) => s.key)).size} commanders (bootstrap 95% interval).`,
+    '',
+    "| Arm | Hit@1 | Hit@3 | Y's mean position | Hit@1 vs today (points) | Hit@3 vs today | Position vs today | Hit@1 vs v2 row |",
+    '|---|---|---|---|---|---|---|---|',
+  );
+  const hit = (arm: SwapArm, k: number) => (s: (typeof covered)[number]) => s.grades[arm].hits[k]!;
+  const position = (arm: SwapArm) => (s: (typeof covered)[number]) => s.grades[arm].position;
+  const swapDiffs = new Map<SwapArm, { hit1: Interval; hit3: Interval; position: Interval; overV2: Interval }>();
+  for (const arm of Object.keys(SWAP_ARMS) as SwapArm[]) {
+    const d = {
+      hit1: pairedOverCommanders(covered, hit(arm, 0), hit('today', 0), e),
+      hit3: pairedOverCommanders(covered, hit(arm, 1), hit('today', 1), e),
+      position: pairedOverCommanders(covered, position(arm), position('today'), e),
+      overV2: pairedOverCommanders(covered, hit(arm, 0), hit('v2', 0), e),
+    };
+    swapDiffs.set(arm, d);
+    lines.push(
+      `| ${SWAP_ARMS[arm]} | ${(mean(covered.map(hit(arm, 0))) * 100).toFixed(1)}% | ${(mean(covered.map(hit(arm, 1))) * 100).toFixed(1)}% | ` +
+        `${mean(covered.map(position(arm))).toFixed(2)} | ${arm === 'today' ? '' : points(d.hit1)} | ${arm === 'today' ? '' : points(d.hit3)} | ` +
+        `${arm === 'today' ? '' : signed(d.position)} | ${arm === 'v4' ? points(d.overV2) : ''} |`,
+    );
+  }
+  const swapVerdictOf = (arm: SwapArm) => {
+    const d = swapDiffs.get(arm)!;
+    return stepVerdict(d.hit1, [
+      { name: 'hit@3', worse: d.hit3.mean < 0 },
+      { name: "Y's mean position", worse: d.position.mean > 0 },
+      ...(arm === 'v4' ? [{ name: "EASE's own part (hit@1 against the v2 row)", worse: d.overV2.mean < 0 }] : []),
+    ]);
+  };
+  lines.push(
+    '',
+    `The rule (frozen before the final half): an EASE arm goes when its hit@1 gain over today's has an interval above 0 and neither hit@3 ` +
+      `nor Y's mean position moves the wrong way on average; the v4 row also needs hit@1 at least the v2 row's on average (else the gain ` +
+      `is the learned row's, not EASE's). Fusion: reciprocal rank (k ${RRF_K}) over today's list and EASE's, rung by rung. The development ` +
+      `half picks the EASE arm with the largest hit@1 gain among those that go; the final half grades that one (\`--swap-pick\`).`,
+    '',
+  );
+  const swapCandidates = input.final && input.swapPick ? [input.swapPick as SwapArm] : SWAP_EASE_ARMS;
+  for (const arm of swapCandidates) {
+    if (!(arm in SWAP_ARMS)) throw new Error(`--swap-pick: ${arm} is not a swap arm (${Object.keys(SWAP_ARMS).join(', ')}).`);
+    const v = swapVerdictOf(arm);
+    lines.push(`- ${SWAP_ARMS[arm]} (\`${arm}\`): **${v.go ? 'go' : 'no-go'}**${v.go ? '' : `: ${v.reasons.join('; ')}`}.`);
+  }
+  const swapGo = swapCandidates
+    .filter((a) => swapVerdictOf(a).go)
+    .sort((a, b) => swapDiffs.get(b)!.hit1.mean - swapDiffs.get(a)!.hit1.mean);
+  lines.push(
+    '',
+    `**Swap verdict (${half} half): ${swapGo.length > 0 ? `go, ${SWAP_ARMS[swapGo[0]!]} (\`${swapGo[0]}\`)` : 'no-go'}.**`,
+    '',
+  );
+
+  // Fix
+  lines.push(
+    `## Fix${preview}`,
+    '',
+    `The repair check on ${r.fixRows.length} full decks (of the graded ${r.graded}): role cards out for basic lands, then Fix's moves with its ` +
+      `adds ranked by each arm and the deck's cards by cut score, as the app pairs them. *Came back*: the share of the removed cards Fix brought back. ` +
+      `*Lines off*: Deck stats lines not OK after the moves (before the damage ${mean(r.fixRows.map((f) => f.grades.blend.offBefore)).toFixed(2)}, ` +
+      `damaged ${mean(r.fixRows.map((f) => f.grades.blend.offDamaged)).toFixed(2)}). Differences paired over ` +
+      `${new Set(r.fixRows.map((f) => f.key)).size} commanders.`,
+    '',
+    '| Arm | Came back | Lines off after | Moves per deck | Came back vs blend (points) | Lines off vs blend | Moves vs blend | Came back vs v2 row |',
+    '|---|---|---|---|---|---|---|---|',
+  );
+  const fixDiffs = new Map<FixArm, { cameBack: Interval; offAfter: Interval; moves: Interval; overV2: Interval }>();
+  for (const arm of Object.keys(FIX_ARMS) as FixArm[]) {
+    const of = (f: (g: RepairGrade) => number) => (row: (typeof r.fixRows)[number]) => f(row.grades[arm]);
+    const ref = (f: (g: RepairGrade) => number) => (row: (typeof r.fixRows)[number]) => f(row.grades.blend);
+    const d = {
+      cameBack: pairedOverCommanders(
+        r.fixRows,
+        of((g) => g.cameBack),
+        ref((g) => g.cameBack),
+        e,
+      ),
+      offAfter: pairedOverCommanders(
+        r.fixRows,
+        of((g) => g.offAfter),
+        ref((g) => g.offAfter),
+        e,
+      ),
+      moves: pairedOverCommanders(
+        r.fixRows,
+        of((g) => g.moves),
+        ref((g) => g.moves),
+        e,
+      ),
+      overV2: pairedOverCommanders(
+        r.fixRows,
+        of((g) => g.cameBack),
+        (row) => row.grades.v2.cameBack,
+        e,
+      ),
+    };
+    fixDiffs.set(arm, d);
+    lines.push(
+      `| ${FIX_ARMS[arm]} | ${(mean(r.fixRows.map(of((g) => g.cameBack))) * 100).toFixed(1)}% | ${mean(r.fixRows.map(of((g) => g.offAfter))).toFixed(2)} | ` +
+        `${mean(r.fixRows.map(of((g) => g.moves))).toFixed(2)} | ${arm === 'blend' ? '' : points(d.cameBack)} | ${arm === 'blend' ? '' : signed(d.offAfter)} | ` +
+        `${arm === 'blend' ? '' : signed(d.moves)} | ${arm === 'v4' ? points(d.overV2) : ''} |`,
+    );
+  }
+  const fixVerdictOf = (arm: FixArm) => {
+    const d = fixDiffs.get(arm)!;
+    return stepVerdict(d.cameBack, [
+      { name: 'lines off after', worse: d.offAfter.mean > 0 },
+      ...(arm === 'v4' ? [{ name: `EASE's own part ("came back" against the v2 row)`, worse: d.overV2.mean < 0 }] : []),
+    ]);
+  };
+  const fixCandidates: FixArm[] = input.final && input.fixPick ? [input.fixPick as FixArm] : ['v4'];
+  lines.push(
+    '',
+    `The rule (frozen before the final half): the v4 row goes when its "came back" gain over the blend has an interval above 0, lines off ` +
+      `after don't rise on average, and "came back" is at least the v2 row's on average. The v2 row is the control: a v4 gain the v2 row ` +
+      `also has is the learned row's, not EASE's.`,
+    '',
+  );
+  for (const arm of fixCandidates) {
+    if (!(arm in FIX_ARMS)) throw new Error(`--fix-pick: ${arm} is not a Fix arm (${Object.keys(FIX_ARMS).join(', ')}).`);
+    const v = fixVerdictOf(arm);
+    lines.push(`- ${FIX_ARMS[arm]} (\`${arm}\`): **${v.go ? 'go' : 'no-go'}**${v.go ? '' : `: ${v.reasons.join('; ')}`}.`);
+  }
+  const v2Fix = fixVerdictOf('v2');
+  lines.push(`- Control, ${FIX_ARMS.v2}: ${v2Fix.go ? 'would go' : `would not go (${v2Fix.reasons.join('; ')})`}.`);
+  const fixGo = fixCandidates.some((a) => fixVerdictOf(a).go);
+  lines.push('', `**Fix verdict (${half} half): ${fixGo ? 'go' : 'no-go'}.**`);
+  return lines;
+}
