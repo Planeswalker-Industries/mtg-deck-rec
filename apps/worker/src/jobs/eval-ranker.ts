@@ -16,6 +16,7 @@ import {
   LEARNED_ADD_FEATURES,
   LEARNED_ADD_FEATURES_V2,
   LEARNED_ADD_FEATURES_V3,
+  LEARNED_ADD_FEATURES_V4,
   learnedFeatureList,
   colourRate,
   mixtureCards,
@@ -29,6 +30,10 @@ import {
   rateLogits,
   type LearnedAddInput,
   type LearnedPlanInput,
+  type LearnedEaseInput,
+  type LearnedEaseParams,
+  EASE_COLOUR_COLUMN,
+  EASE_OWN_COLUMN,
   type LearnedRanker,
   type LearnedV2Params,
   linearScores,
@@ -36,6 +41,7 @@ import {
   neighbourIndex,
   neighbourVotes,
   parseEvalConfig,
+  parseLearnedRanker,
   parsePairSettings,
   parseScoringConfig,
   recallAt,
@@ -52,9 +58,24 @@ import {
   type NeighbourIndex,
   type PlanCache,
   type RankGroup,
+  couldHaveRun,
+  PREVIEW_MONTHS,
+  colourIdentityDecks,
+  EASE_MAX_ITEMS,
+  EASE_MIN_DECKS,
+  EASE_MIN_SUPPORT,
+  EASE_RIDGE_SHARE,
+  easeScores,
+  neutralEaseScore,
+  quantileEaseScore,
+  prunedEaseScores,
+  type EaseModel,
+  type EaseOptions,
 } from '@mtg/core/scoring';
+import { EasePool } from '../lib/ease-pool';
 import { DATA_DIR } from '../lib/config';
 import { loadScoringRows, readSnapshot, SNAPSHOT_VERSION, withLearned, type Snapshot, type SnapshotContent } from '../lib/eval-snapshot';
+import { keptColumns, parsePinned, pinnedArmName, pinnedNames, pinnedSlug, widenFit } from '../lib/ranker-pins';
 import { loadBracketData, type BracketData } from '../lib/bracket-data';
 import { loadCorpusConfig, type CorpusConfig } from '../lib/corpus';
 import { connect, DATABASE_URL, reserve, type Sql } from '../lib/db';
@@ -77,6 +98,7 @@ import {
   pct,
   seedFor,
   setModel,
+  nearCopies,
   splitDeckOf,
   startClock,
   suggestedAdds,
@@ -93,6 +115,7 @@ import { runPlanGallery } from './eval-plans-gallery';
 import { deckTheta, INTRINSIC_PRIOR_WEIGHT, runPlanCheck } from './eval-plans-intrinsic';
 import { loadCollections } from './eval-collections';
 import { commanderRateOf, minorityDecks, runRebuild, typicality } from './eval-rebuild';
+import { runJourney } from './eval-journey';
 
 /**
  * `cli eval:ranker`: can a ranker whose weights are fitted from data, over signals beyond play rates (Tagger tags,
@@ -156,6 +179,15 @@ const BRACKET_PRIOR_DECKS = 100;
 /** A card this many months old or younger is new: the corpus has barely caught up with it. */
 const NEW_CARD_MONTHS = 6;
 const MS_PER_SECOND = 1000;
+/** The storable EASE arms: each card's weights pruned to its strongest this many links, as a table of top links holds them. */
+const EASE_PRUNED_LINKS = { top50: 50, top25: 25 } as const;
+/** Commanders whose EASE models are fitted ahead of the one being graded, per pool worker: keeps every worker busy. */
+const EASE_LOOKAHEAD_PER_WORKER = 2;
+/**
+ * The journey's EASE input for a card outside the model when `--ease-neutral` is unset: the 90th percentile of the
+ * list's EASE scores, the neutral the approved v4 row was fitted on (T125 Task 7's release-slice check).
+ */
+const JOURNEY_EASE_NEUTRAL_QUANTILE = 0.9;
 /** Plan contexts for colours the plan fit never saw still score: lift alone, a mixture of one expected card. */
 const FALLBACK_EXPECTED_CARDS = 1;
 /** Commanders graded between checkpoints: a stopped run loses at most this much grading, a few seconds' worth. */
@@ -288,6 +320,11 @@ const FEATURES = [
   { name: 'play rate unknown', family: 'corpus' },
   { name: 'pair affinity', family: 'corpus' },
   { name: 'neighbour vote', family: 'vote' },
+  { name: 'ease', family: 'ease' },
+  { name: 'ease top 50', family: 'ease50' },
+  { name: 'ease top 25', family: 'ease25' },
+  // A commander under EASE_MIN_DECKS: its colour identity's EASE model; 0 for every other commander.
+  { name: 'ease colour fallback', family: 'easeColour' },
   // Deck state.
   { name: 'role gap', family: 'state' },
   { name: 'curve gap', family: 'state' },
@@ -351,7 +388,28 @@ const MODELS: { name: string; families: readonly Family[] }[] = [
     families: ['corpus', 'state', 'card', 'vote', 'similar', 'content', 'bracket', 'bracketRates'],
   },
   { name: 'learned: no own play rates', families: ['state', 'card', 'similar', 'content', 'bracket'] },
+  { name: 'learned: play rates + EASE', families: ['corpus', 'state', 'card', 'ease'] },
+  { name: 'learned: + neighbour vote + EASE', families: ['corpus', 'state', 'card', 'vote', 'ease'] },
+  { name: 'learned: + bracket + EASE', families: ['corpus', 'state', 'card', 'vote', 'similar', 'content', 'bracket', 'ease'] },
+  { name: 'learned: + bracket + EASE top 50', families: ['corpus', 'state', 'card', 'vote', 'similar', 'content', 'bracket', 'ease50'] },
+  { name: 'learned: + bracket + EASE top 25', families: ['corpus', 'state', 'card', 'vote', 'similar', 'content', 'bracket', 'ease25'] },
+  {
+    name: 'learned: + bracket + EASE, colour fallback',
+    families: ['corpus', 'state', 'card', 'vote', 'similar', 'content', 'bracket', 'ease', 'easeColour'],
+  },
+  {
+    name: 'learned: + bracket + EASE top 50, colour fallback',
+    families: ['corpus', 'state', 'card', 'vote', 'similar', 'content', 'bracket', 'ease50', 'easeColour'],
+  },
+  {
+    name: 'learned: + bracket + EASE top 25, colour fallback',
+    families: ['corpus', 'state', 'card', 'vote', 'similar', 'content', 'bracket', 'ease25', 'easeColour'],
+  },
 ];
+/** Families that carry an EASE input. */
+const EASE_FAMILIES: readonly Family[] = ['ease', 'ease50', 'ease25', 'easeColour'];
+/** The EASE section's arms, each graded against the references below. */
+const EASE_SECTION_ARMS = MODELS.filter((m) => m.families.some((f) => EASE_FAMILIES.includes(f))).map((m) => m.name);
 /** The play-rates model re-ranking today's own list only: what re-weighting alone does, with no new candidates. */
 const TODAYS_LIST_ARM = "learned: play rates, today's list only";
 /** The app's learned-score features, v2 (`@mtg/core/scoring` `learned-adds.ts`): what the exported weights apply to. */
@@ -367,6 +425,15 @@ const V2_COLUMNS = LEARNED_ADD_FEATURES_V2.slice(LEARNED_ADD_FEATURES.length).ma
 });
 /** The arm that ranks today's list by the exported weights, through the app's own feature function. */
 const APP_ARM = "app v2: exported weights on today's list";
+/** The arm that ranks today's list by the snapshot's live learned row: the app as it ranks now. */
+const LIVE_ARM = "app v2: live row on today's list";
+/** v2's features plus the deck's EASE score (the v4 row, T125 Task 6), fitted with "app v2" on the same rows. */
+const EASE_ROW_ARM = "app v2 + EASE: exported weights on today's list";
+/**
+ * The v4 row on EASE models that missed the newest set (`--ease-stale-from`, T125 Task 7): a month after a set release
+ * with no EASE refresh, the play rates know the set and EASE doesn't, so its cards read the neutral score.
+ */
+const EASE_STALE_ARM = 'app v2 + EASE, newest set unknown to EASE';
 /** Today's totals are taken as logits above this, as the rates are: a 0 or 1 total would be infinite. */
 const TOTAL_FLOOR = 1e-4;
 /** The models the bracket test asks at every bracket. */
@@ -432,6 +499,10 @@ interface World {
   settings: Settings;
   /** Training decks at least this close to a graded deck never vote for it. */
   nearDuplicate: number;
+  /** The EASE fit's settings (ridge share, card cap and the constants beside them). */
+  easeOptions: EaseOptions;
+  /** EASE models, fitted on the pool's workers as the run reaches each commander. */
+  ease: EaseFitting | null;
   /**
    * A card's colour baseline where enough decks could have run it to say (`minDecks`), else 0: a card one deck ran
    * reads 100% on the raw rate.
@@ -458,8 +529,11 @@ interface World {
   keyVectors: Map<string, Map<string, number>>;
   /** The plan fit behind the v3 arms (T122), its name, and the weight θ gives the commander's plan mix; null without it. */
   plans: { cache: PlanCache; name: string; priorWeight: number } | null;
-  /** The app matrix's feature version, 3 with plans (v2's columns first), and its width. */
-  appVersion: 2 | 3;
+  /**
+   * The app matrix's feature version, 3 with plans, otherwise 4 (v2's columns, then the deck's EASE scores for the v4
+   * row, T125), and its width. v2's columns always come first, so the v2 rows read the matrix's first columns.
+   */
+  appVersion: 3 | 4;
   appDims: number;
 }
 
@@ -472,6 +546,7 @@ function buildWorld(
   base: readonly EvalDeck[],
   settings: Settings,
   nearDuplicate: number,
+  easeOptions: EaseOptions,
   plans: World['plans'],
 ): World {
   const training = buildTraining(aggregate(base, data, brackets), data);
@@ -531,6 +606,8 @@ function buildWorld(
     trainingDecks,
     settings,
     nearDuplicate,
+    easeOptions,
+    ease: null,
     safeBaseline: (cardId) => {
       const b = training.baseline.get(cardId);
       return b && b.eligibleDecks >= settings.corpus.minDecks ? b.rate : 0;
@@ -552,8 +629,8 @@ function buildWorld(
     },
     keyVectors: new Map(),
     plans,
-    appVersion: plans ? 3 : 2,
-    appDims: learnedFeatureList(plans ? 3 : 2).length,
+    appVersion: plans ? 3 : 4,
+    appDims: learnedFeatureList(plans ? 3 : 4).length,
   };
   for (const [key, a] of training.aggregates)
     if (a.decks >= SIMILAR_MIN_DECKS)
@@ -644,6 +721,11 @@ interface KeyContext {
   commanderSet: Set<number>;
   model: SetModel;
   neighbours: NeighbourIndex;
+  /**
+   * EASE over this commander's training decks (null under EASE_MIN_DECKS), and for a commander without one, the model of
+   * every training deck of its colour identity.
+   */
+  ease: { own: EaseModel | null; colour: EaseModel | null; stale: { own: EaseModel | null; colour: EaseModel | null } | null };
   /** card → similar commanders' rate (smoothed, not yet a logit), for cards any of them could run. */
   similarRate: (cardId: number) => number;
   similarCandidates: number[];
@@ -660,7 +742,79 @@ interface KeyContext {
   bucket: string;
 }
 
-function keyContext(world: World, key: string, commanderIds: number[]): KeyContext {
+/** The run's EASE fitting: the worker pool, and each colour identity's model, fitted once on first use. */
+interface EaseFitting {
+  pool: EasePool;
+  colour: Map<number, Promise<EaseModel | null>>;
+  /**
+   * With `--ease-stale-from`: the first release month EASE's stale models never saw, and their colour models. Their
+   * training decks keep every card but those, so near copies downdate out as they do from the fresh models.
+   */
+  stale: { from: string; colour: Map<number, Promise<EaseModel | null>> } | null;
+  /**
+   * With `--ease-neutral`: a card outside a model reads this quantile of the deck's scores over today's list
+   * (`quantileEaseScore`), in the fit and the grading alike; else the mean over the model's cards.
+   */
+  neutral: number | null;
+  /**
+   * With `--ease-links N`: the v4 row's own EASE column reads each card's weights pruned to its N strongest links, as a
+   * table of top links would serve them (T125 Task 9); else the full model. The colour fallback stays full.
+   */
+  links: number | null;
+  /** Every training deck: a colour model fits on those of its identity. */
+  decks: readonly EvalDeck[];
+  /** Models fitted, and their cards summed, for the report's log line. */
+  models: number;
+  items: number;
+  colourModels: number;
+}
+
+/** A commander key's EASE models: its own, and its colour identity's when it has too few decks for its own. */
+async function easeModels(world: World, key: string, identity: number): Promise<KeyContext['ease']> {
+  const fitting = world.ease;
+  if (!fitting) return { own: null, colour: null, stale: null };
+  const decks = world.trainingDecks.get(key) ?? [];
+  const count = (model: EaseModel | null, colour: boolean) => {
+    if (!model) return model;
+    fitting.models++;
+    fitting.items += model.n;
+    if (colour) fitting.colourModels++;
+    return model;
+  };
+  const fit = async (keep: (id: number) => boolean, colours: Map<number, Promise<EaseModel | null>>) => {
+    if (decks.length >= EASE_MIN_DECKS) {
+      const own = await fitting.pool.fit(
+        decks.map((d) => d.cardIds.filter(keep)),
+        world.easeOptions,
+      );
+      return { own: count(own, false), colour: null };
+    }
+    let colour = colours.get(identity);
+    if (!colour) {
+      colour = fitting.pool
+        .fit(
+          colourIdentityDecks(fitting.decks, identity).map((d) => d.cardIds.filter(keep)),
+          world.easeOptions,
+        )
+        .then((model) => count(model, true));
+      colours.set(identity, colour);
+    }
+    return { own: null, colour: await colour };
+  };
+  const stale = fitting.stale;
+  const [fresh, missed] = await Promise.all([
+    fit(() => true, fitting.colour),
+    stale
+      ? fit((id) => {
+          const release = world.data.facts.get(id)?.releaseMonth;
+          return release === null || release === undefined || monthIndex(release) < monthIndex(stale.from);
+        }, stale.colour)
+      : Promise.resolve(null),
+  ]);
+  return { ...fresh, stale: missed };
+}
+
+function keyContext(world: World, key: string, commanderIds: number[], ease: KeyContext['ease']): KeyContext {
   const { data, training, settings, content } = world;
   const model = setModel(commanderIds, training, settings, data);
   const vector = world.keyVectors.get(key) ?? commanderVector(world, commanderIds);
@@ -711,6 +865,7 @@ function keyContext(world: World, key: string, commanderIds: number[]): KeyConte
     commanderSet: new Set(commanderIds),
     model,
     neighbours: neighbourIndex((world.trainingDecks.get(key) ?? []).map((d) => d.cardIds)),
+    ease,
     similarRate,
     similarCandidates,
     similarTags,
@@ -747,7 +902,14 @@ interface DeckCase {
    * Today's nonland list with the app's own learned-score features (`learnedAddFeatures`, as `rankAdds` computes them),
    * their inputs and today's scores: what the exported weights are fitted, calibrated and graded on.
    */
-  app: { ids: number[]; inputs: LearnedAddInput[]; features: Float32Array; todayTotals: Float64Array };
+  app: {
+    ids: number[];
+    inputs: LearnedAddInput[];
+    features: Float32Array;
+    todayTotals: Float64Array;
+    /** Each row's EASE inputs from the stale models (`--ease-stale-from`), else null. */
+    staleEase: LearnedEaseInput[] | null;
+  };
   /** How typical the deck is: the mean base commander rate of its nonland cards (the rebuild test's measure). */
   typicality: number;
   /**
@@ -787,15 +949,19 @@ function deckCase(world: World, ctx: KeyContext, deck: EvalDeck, askDeclared: bo
   // Candidates: today's pool, then the other sources.
   const candidates: number[] = [];
   const seen = new Set<number>();
+  // Only cards the deck could have run at its last edit (T120), as `suggestedAdds` deals today's list: a card printed
+  // later was never passed over, so fitting on it as a miss would teach a new-card penalty.
+  const printed = (id: number) => couldHaveRun(data.facts.get(id)?.releaseMonth ?? null, deck.month);
   const push = (id: number) => {
-    if (seen.has(id) || taken.has(id) || !data.nonland.has(id) || !eligibleCandidate(data.cards.get(id), model.mask)) return;
+    if (seen.has(id) || taken.has(id) || !printed(id) || !data.nonland.has(id) || !eligibleCandidate(data.cards.get(id), model.mask))
+      return;
     seen.add(id);
     candidates.push(id);
   };
   let pooled = 0;
   for (const id of model.ordered) {
     if (pooled >= ADD_POOL_SIZE) break;
-    if (taken.has(id)) continue;
+    if (taken.has(id) || !printed(id)) continue;
     pooled++;
     push(id);
   }
@@ -803,11 +969,35 @@ function deckCase(world: World, ctx: KeyContext, deck: EvalDeck, askDeclared: bo
   const affinity = model.affinityFor(
     visible,
     settings.scoring.affinity.neighbours,
-    (id) => !taken.has(id) && eligibleCandidate(data.cards.get(id), model.mask),
+    (id) => !taken.has(id) && printed(id) && eligibleCandidate(data.cards.get(id), model.mask),
   );
   for (const id of affinity?.neighbours ?? []) push(id);
   const near = nearestDecks(ctx.neighbours, visible, VOTE_NEIGHBOURS, { cards: deck.cardIds, jaccard: world.nearDuplicate });
   const voted = neighbourVotes(ctx.neighbours, near, taken);
+  // EASE never sees the graded deck's near copies: they are downdated out of the model first, as they are kept from the vote.
+  const copies = ctx.ease.own || ctx.ease.colour ? nearCopies(ctx.neighbours, deck.cardIds, world.nearDuplicate) : [];
+  const ease = ctx.ease.own ? easeScores(ctx.ease.own, visible, copies) : null;
+  const rowLinks = world.ease?.links ?? null;
+  const keepLinks = [...new Set([EASE_PRUNED_LINKS.top50, EASE_PRUNED_LINKS.top25, ...(rowLinks ? [rowLinks] : [])])];
+  const pruned = ctx.ease.own ? prunedEaseScores(ctx.ease.own, visible, keepLinks, copies) : null;
+  const easeColour = ctx.ease.colour ? easeScores(ctx.ease.colour, visible, copies) : null;
+  // A card outside a model reads as the deck's mean over the model's cards (owner, 2026-12-08), never as 0; with
+  // `--ease-neutral`, a quantile of its scores over today's list.
+  const neutralQuantile = world.ease?.neutral ?? null;
+  const easeInput = (scores: Map<number, number> | null | undefined) => {
+    if (!scores) return () => 0;
+    const neutral = neutralQuantile === null ? neutralEaseScore(scores) : quantileEaseScore(scores, today, neutralQuantile);
+    return (id: number) => scores.get(id) ?? neutral;
+  };
+  const easeOf = easeInput(ease);
+  const ease50Of = easeInput(pruned?.get(EASE_PRUNED_LINKS.top50));
+  const ease25Of = easeInput(pruned?.get(EASE_PRUNED_LINKS.top25));
+  const easeColourOf = easeInput(easeColour);
+  const easeRowOwnOf = rowLinks ? easeInput(pruned?.get(rowLinks)) : easeOf;
+  // The stale models know no card of the newest set: those cards, in the deck or offered, fall outside them.
+  const stale = ctx.ease.stale;
+  const staleOf = stale ? easeInput(stale.own ? easeScores(stale.own, visible, copies) : null) : null;
+  const staleColourOf = stale ? easeInput(stale.colour ? easeScores(stale.colour, visible, copies) : null) : null;
   for (const id of voted.slice(0, VOTE_CANDIDATES)) push(id);
   for (const id of ctx.similarCandidates) push(id);
 
@@ -879,6 +1069,10 @@ function deckCase(world: World, ctx: KeyContext, deck: EvalDeck, askDeclared: bo
       v2: learnedV2Input(card, model.rates(id), model.corpus, asked),
     });
     f(IX['neighbour vote'], voteShare.get(id) ?? 0);
+    f(IX.ease, easeOf(id));
+    f(IX['ease top 50'], ease50Of(id));
+    f(IX['ease top 25'], ease25Of(id));
+    f(IX['ease colour fallback'], easeColourOf(id));
     f(IX['role gap'], roleGap(data.roles.get(id) ?? [], shortfalls).gap);
     f(IX['curve gap'], ctx.curve ? curveShortfall(ctx.curve, buckets, card.summary.manaValue) : 0);
     f(IX['mana value'], card.summary.manaValue);
@@ -959,6 +1153,8 @@ function deckCase(world: World, ctx: KeyContext, deck: EvalDeck, askDeclared: bo
       typeLine: card.summary.typeLine,
       v2: learnedV2Input(card, model.rates(id), model.corpus, asked),
       plan: planInput(id),
+      // The v4 row's columns, as the experiment's "ease" and "ease colour fallback" (near copies downdated out).
+      ease: { own: easeRowOwnOf(id), colour: easeColourOf(id) },
     };
   });
   const appFeatures = new Float32Array(today.length * world.appDims);
@@ -968,6 +1164,7 @@ function deckCase(world: World, ctx: KeyContext, deck: EvalDeck, askDeclared: bo
     inputs: appInputs,
     features: appFeatures,
     todayTotals: Float64Array.from(today, (id) => todayTotal.get(id) ?? Number.NaN),
+    staleEase: staleOf && staleColourOf ? today.map((id): LearnedEaseInput => ({ own: staleOf(id), colour: staleColourOf(id) })) : null,
   };
   const isFloored = (input: LearnedAddInput) => (input.plan?.lift ?? 0) < PLAN_LIFT_FLOOR;
   const hiddenInputs = appInputs.filter((_, row) => hiddenSet.has(today[row]!));
@@ -1054,16 +1251,26 @@ function recordCell(grades: BracketGrades, cell: string, r: { recall: number; de
  * Runs `visit` over every deck that can be graded, commander key by commander key, skipping the keys `skip` names
  * (graded before a checkpoint) and calling `afterKey` with each key done and the decks it graded.
  */
-function forEachCase(
+async function forEachCase(
   world: World,
   decks: readonly EvalDeck[],
   visit: (c: DeckCase, ctx: KeyContext) => void,
   hooks: { skip?: ReadonlySet<string>; afterKey?: (key: string, graded: number) => void; askDeclared?: boolean } = {},
-): number {
+): Promise<number> {
   let graded = 0;
-  for (const [key, group] of groupBy(decks, (d) => d.key)) {
-    if (hooks.skip?.has(key)) continue;
-    const ctx = keyContext(world, key, group[0]?.commanderIds ?? []);
+  const groups = [...groupBy(decks, (d) => d.key)].filter(([key]) => !hooks.skip?.has(key));
+  // EASE models are fitted on the pool's workers a few commanders ahead of the one being scored.
+  const lookahead = Math.max(1, (world.ease?.pool.size ?? 0) * EASE_LOOKAHEAD_PER_WORKER);
+  const fitting = new Map<string, Promise<KeyContext['ease']>>();
+  for (let at = 0; at < groups.length; at++) {
+    for (let ahead = at; ahead < Math.min(groups.length, at + lookahead); ahead++) {
+      const [k, g] = groups[ahead]!;
+      if (!fitting.has(k)) fitting.set(k, easeModels(world, k, g[0]?.identity ?? 0));
+    }
+    const [key, group] = groups[at]!;
+    const ease = await fitting.get(key)!;
+    fitting.delete(key);
+    const ctx = keyContext(world, key, group[0]?.commanderIds ?? [], ease);
     let here = 0;
     for (const deck of group) {
       const c = deckCase(world, ctx, deck, hooks.askDeclared ?? false);
@@ -1085,6 +1292,10 @@ interface Checkpoint {
   fitGraded: number;
   models: FittedModel[];
   appRanker: LearnedRanker;
+  /** The `--without` row (v2 refit with those features pinned at 0), when asked for. */
+  pinnedRanker?: LearnedRanker | null;
+  /** The v4 row (v2's features plus EASE), fitted on the same rows as `appRanker`; null in a plan run. */
+  easeRanker?: LearnedRanker | null;
   doneKeys: Set<string>;
   evalGraded: number;
   grader: Grader;
@@ -1135,6 +1346,8 @@ interface ArmTotals {
 interface Grader {
   arms: Map<string, ArmTotals>;
   buckets: Map<string, string>;
+  /** Commander keys with no EASE model of their own (under EASE_MIN_DECKS training decks): the fallbacks' decks. */
+  thin: Set<string>;
   coverage: { candidates: number[]; today: number[] };
 }
 
@@ -1200,6 +1413,7 @@ function grade(
   rankings: ReadonlyMap<string, readonly number[]>,
 ): Map<string, DeckMetrics> {
   grader.buckets.set(ctx.key, ctx.bucket);
+  if (!ctx.ease.own) grader.thin.add(ctx.key);
   const candidateSet = new Set(c.candidates);
   grader.coverage.candidates.push(c.hidden.filter((id) => candidateSet.has(id)).length / c.hidden.length);
   const todaySet = new Set(c.todayAll);
@@ -1396,28 +1610,30 @@ function exportedRanker(
   heldAfter: string,
   params: LearnedV2Params,
   countsTopdeck: boolean,
-  plans: Extract<LearnedRanker, { version: 3 }>['plans'] | null = null,
+  /** The columns after v2's: the deck's plan (v3) or its EASE scores (v4); none for a v2 row. */
+  tail: { plans: Extract<LearnedRanker, { version: 3 }>['plans'] } | { ease: LearnedEaseParams } | null = null,
   note = '',
+  pinned: readonly number[] = [],
 ): LearnedRanker {
-  const features = plans ? LEARNED_ADD_FEATURES_V3 : LEARNED_ADD_FEATURES_V2;
+  const plans = tail && 'plans' in tail ? tail.plans : null;
+  const ease = tail && 'ease' in tail ? tail.ease : null;
+  const features = plans ? LEARNED_ADD_FEATURES_V3 : ease ? LEARNED_ADD_FEATURES_V4 : LEARNED_ADD_FEATURES_V2;
   const dims = features.length;
-  const fit = fitConditionalLogit(
-    groups,
-    stride,
-    LOGIT_OPTIONS,
-    Array.from({ length: dims }, (_, j) => j),
-  );
+  // A pinned feature's column is left out of the solve, so the other weights re-fit without it; the row then holds it
+  // at weight 0 (`widenFit`).
+  const kept = keptColumns(dims, pinned);
+  const fit = fitConditionalLogit(groups, stride, LOGIT_OPTIONS, kept);
   const shared = {
     params,
-    weights: Array.from(fit.weights),
-    mean: Array.from(fit.scaler.mean),
-    scale: Array.from(fit.scaler.scale),
+    ...widenFit(dims, kept, { weights: fit.weights, mean: fit.scaler.mean, scale: fit.scaler.scale }),
     calibration: { slope: 1, intercept: 0 },
     fittedOn: `eval:ranker, snapshot ${takenAt}, decks updated up to ${heldAfter}, ${groups.length} decks${note}, ${countsTopdeck ? 'TopDeck counted' : 'TopDeck not counted'}`,
   };
   const draft: LearnedRanker = plans
     ? { version: 3, ...shared, features: [...LEARNED_ADD_FEATURES_V3], plans }
-    : { version: 2, ...shared, features: [...LEARNED_ADD_FEATURES_V2] };
+    : ease
+      ? { version: 4, ...shared, features: [...LEARNED_ADD_FEATURES_V4], ease }
+      : { version: 2, ...shared, features: [...LEARNED_ADD_FEATURES_V2] };
   let n = 0;
   let sx = 0;
   let sy = 0;
@@ -1464,10 +1680,19 @@ function fitPlanArms(groups: readonly AppGroup[], world: World, takenAt: string,
   const v2Columns = LEARNED_ADD_FEATURES_V2.map((_, j) => j);
   return {
     rankers: [
-      { name: PLAN_ARM, ranker: exportedRanker(groups, world.appDims, takenAt, heldAfter, params, countsTopdeck, plans) },
+      { name: PLAN_ARM, ranker: exportedRanker(groups, world.appDims, takenAt, heldAfter, params, countsTopdeck, { plans }) },
       {
         name: PLAN_MINORITY_ARM,
-        ranker: exportedRanker(minority, world.appDims, takenAt, heldAfter, params, countsTopdeck, plans, ' (the least typical quarter)'),
+        ranker: exportedRanker(
+          minority,
+          world.appDims,
+          takenAt,
+          heldAfter,
+          params,
+          countsTopdeck,
+          { plans },
+          ' (the least typical quarter)',
+        ),
       },
     ],
     fits: [
@@ -1484,7 +1709,7 @@ function fitPlanArms(groups: readonly AppGroup[], world: World, takenAt: string,
 function planReport(run: PlanRun, world: World, grader: Grader, e: EvalConfig, fitDecks: number): string[] {
   const plans = world.plans!;
   const cut = minorityDecks(run.records);
-  const minorityGrader: Grader = { arms: new Map(), buckets: grader.buckets, coverage: { candidates: [], today: [] } };
+  const minorityGrader: Grader = { arms: new Map(), buckets: grader.buckets, thin: grader.thin, coverage: { candidates: [], today: [] } };
   for (const r of run.records) if (cut.has(r.id)) addMetrics(minorityGrader, r.key, r.metrics);
   const typicalityCut = Math.max(...run.records.filter((r) => cut.has(r.id)).map((r) => r.typicality));
   const t = run.stats;
@@ -1563,25 +1788,148 @@ function planReport(run: PlanRun, world: World, grader: Grader, e: EvalConfig, f
   return lines;
 }
 
-/** Writes the exported weights as JSON and as the SQL that puts them in `app_config.learned_ranker` (owner runs it). */
-function writeExport(ranker: LearnedRanker, stamp: string): { json: string; sql: string } {
-  const json = path.join(DATA_DIR, 'reports', `learned-ranker-${stamp}.json`);
-  const sql = path.join(DATA_DIR, 'hosted-sync', `learned-ranker-${stamp}.sql`);
+/** The SQL that puts a row in `app_config.learned_ranker`, after the comment lines `lead`. */
+function upsertSql(value: unknown, lead: readonly string[]): string {
+  return [
+    ...lead,
+    `insert into public.app_config (key, value) values ('learned_ranker', '${JSON.stringify(value).replace(/'/g, "''")}'::jsonb)`,
+    'on conflict (key) do update set value = excluded.value, updated_at = now();',
+    '',
+  ].join('\n');
+}
+
+/**
+ * Writes the exported weights as JSON and as the SQL that puts them in `app_config.learned_ranker` (owner runs it).
+ * `label` (like "without-new-card") goes in the file names, so a variant never overwrites the normal export.
+ */
+function writeExport(ranker: LearnedRanker, stamp: string, label = ''): { json: string; sql: string } {
+  const name = `learned-ranker-${label ? `${label}-` : ''}${stamp}`;
+  const json = path.join(DATA_DIR, 'reports', `${name}.json`);
+  const sql = path.join(DATA_DIR, 'hosted-sync', `${name}.sql`);
   mkdirSync(path.dirname(json), { recursive: true });
   mkdirSync(path.dirname(sql), { recursive: true });
-  const value = JSON.stringify(ranker);
   writeFileSync(json, JSON.stringify(ranker, null, 2));
   writeFileSync(
     sql,
-    [
+    upsertSql(ranker, [
       '-- The learned add score (app_config.learned_ranker), from cli eval:ranker. Code before it ignores this row; code',
       '-- that reads it ranks nonland adds and build picks by these weights. Delete the row to go back to weights.add.',
-      `insert into public.app_config (key, value) values ('learned_ranker', '${value.replace(/'/g, "''")}'::jsonb)`,
-      'on conflict (key) do update set value = excluded.value, updated_at = now();',
-      '',
-    ].join('\n'),
+    ]),
   );
   return { json, sql };
+}
+
+/**
+ * Writes the SQL that restores the live row (the snapshot's `learned_ranker`), or removes the row when the snapshot had
+ * none: the way back from a variant's SQL.
+ */
+function writeRollback(live: unknown, stamp: string): string {
+  const row = parseLearnedRanker(live);
+  const sql = path.join(DATA_DIR, 'hosted-sync', `learned-ranker-rollback-${stamp}.sql`);
+  mkdirSync(path.dirname(sql), { recursive: true });
+  const lead = ['-- Rollback: puts back the learned_ranker row that was live when the snapshot was taken (cli eval:ranker).'];
+  writeFileSync(sql, row ? upsertSql(row, lead) : [...lead, "delete from public.app_config where key = 'learned_ranker';", ''].join('\n'));
+  return sql;
+}
+
+/** EASE's references: the full learned model without it, and the app's live row. */
+const EASE_REFERENCES = [FULL_MODEL];
+
+/** A grader whose totals keep only these commander keys. */
+function restrictGrader(grader: Grader, keys: ReadonlySet<string>): Grader {
+  return {
+    ...grader,
+    arms: new Map([...grader.arms].map(([arm, t]) => [arm, { ...t, byKey: new Map([...t.byKey].filter(([k]) => keys.has(k))) }])),
+  };
+}
+
+/**
+ * The EASE section: each EASE arm paired against "learned: + bracket" and against the live row, over every
+ * commander; then the fallbacks against EASE without one, over the commanders too thin for a model of their own.
+ */
+function easeReport(grader: Grader, e: EvalConfig, liveArm: string | null, bucketNames: readonly string[]): string[] {
+  const present = EASE_SECTION_ARMS.filter((arm) => grader.arms.has(arm));
+  if (present.length === 0) return [];
+  const lines = ['', '## EASE against the references', ''];
+  const table = (reference: string, arms: readonly string[], g: Grader) => {
+    const byArm = new Map(summarizeArms(g, e, reference).map((s) => [s.arm, s]));
+    lines.push(
+      `Against "${reference}", paired over commanders:`,
+      '',
+      `| Ranking | Recall@${e.recallAt} | vs reference, points | Deep vs reference | New-card recall | ${bucketNames.join(' | ')} |`,
+      `|---|---|---|---|---|${bucketNames.map(() => '---|').join('')}`,
+    );
+    for (const arm of [reference, ...arms]) {
+      const s = byArm.get(arm);
+      if (!s) continue;
+      const same = arm === reference;
+      lines.push(
+        `| ${arm} | ${interval(s.recall)} | ${same ? '' : signed(s.vsToday)} | ${same ? '' : signed(s.deepVsToday)} | ${pct(s.fresh)} | ${bucketNames.map((b) => pct(s.buckets[b] ?? 0)).join(' | ')} |`,
+      );
+    }
+    lines.push('');
+  };
+  for (const reference of [...EASE_REFERENCES, ...(liveArm ? [liveArm] : [])]) table(reference, present, grader);
+  const thin = restrictGrader(grader, grader.thin);
+  lines.push(
+    `### Commanders without an EASE model of their own (${grader.thin.size} commanders, under ${EASE_MIN_DECKS} training decks)`,
+    '',
+    'On these, "+ EASE" carries no EASE input; the fallback arms add their colour identity\'s EASE model.',
+    '',
+  );
+  table(
+    'learned: + bracket + EASE',
+    present.filter((arm) => arm !== 'learned: + bracket + EASE'),
+    thin,
+  );
+  return lines;
+}
+
+/** The v4 row (v2 + EASE) against "app v2" fitted on the same rows, and against the live row: all on today's list. */
+function easeRowReport(grader: Grader, e: EvalConfig, liveArm: string | null, staleFrom: string | null, links: number | null): string[] {
+  const lines = [
+    '',
+    "## The v4 row: v2 + EASE on today's list (T125 Task 6)",
+    '',
+    `"${EASE_ROW_ARM}" adds the deck's EASE scores (own model${links ? `, each card's top ${links} links` : ''}, colour fallback) to v2's features, fitted on the same fit-deck rows ` +
+      `as "${APP_ARM}". Paired over commanders:`,
+    '',
+    '| Reference | Recall@' + e.recallAt + ' of v4 | vs reference, points | Deep vs reference | New-card recall, v4 / reference |',
+    '|---|---|---|---|---|',
+  ];
+  for (const reference of [APP_ARM, ...(liveArm ? [liveArm] : [])]) {
+    const byArm = new Map(summarizeArms(grader, e, reference).map((s) => [s.arm, s]));
+    const v4 = byArm.get(EASE_ROW_ARM);
+    const ref = byArm.get(reference);
+    if (!v4 || !ref) continue;
+    lines.push(
+      `| ${reference} | ${interval(v4.recall)} | ${signed(v4.vsToday)} | ${signed(v4.deepVsToday)} | ${pct(v4.fresh)} / ${pct(ref.fresh)} |`,
+    );
+  }
+  if (staleFrom && grader.arms.has(EASE_STALE_ARM)) {
+    lines.push(
+      '',
+      `### A month after a set release, no EASE refresh (T125 Task 7)`,
+      '',
+      `"${EASE_STALE_ARM}" is the same v4 row with its EASE columns read from models that never saw a card first printed in ` +
+        `${staleFrom} or later (those cards score neutral), while the play rates know them. Paired over commanders:`,
+      '',
+      '| Reference | Recall@' +
+        e.recallAt +
+        ' of the stale v4 | vs reference, points | Deep vs reference | New-card recall, stale v4 / reference |',
+      '|---|---|---|---|---|',
+    );
+    for (const reference of [EASE_ROW_ARM, ...(liveArm ? [liveArm] : [])]) {
+      const byArm = new Map(summarizeArms(grader, e, reference).map((s) => [s.arm, s]));
+      const stale = byArm.get(EASE_STALE_ARM);
+      const ref = byArm.get(reference);
+      if (!stale || !ref) continue;
+      lines.push(
+        `| ${reference} | ${interval(stale.recall)} | ${signed(stale.vsToday)} | ${signed(stale.deepVsToday)} | ${pct(stale.fresh)} / ${pct(ref.fresh)} |`,
+      );
+    }
+  }
+  return [...lines, ''];
 }
 
 /**
@@ -1628,6 +1976,7 @@ function splitDecks(
     fit,
     base,
     graded: heldOut.filter((d) => stableUnit(`${seed}:${EVAL_SALT}:${d.id}`) < evalShare),
+    heldOut,
     heldOutCount: heldOut.length,
     deckCount: data.decks.length,
     baseBySource: decksBySource(base),
@@ -1646,11 +1995,50 @@ export async function evalRanker({
   bracketTest = false,
   countTopdeck = false,
   rebuild = false,
+  journey = false,
+  swapPick,
+  fixPick,
   rebuildDecks,
   collections,
   plans = null,
   planFeatures = null,
+  without,
+  rowFile,
+  easeRowFile,
+  easeRidge = EASE_RIDGE_SHARE,
+  easeCards = EASE_MAX_ITEMS,
+  easeStaleFrom,
+  easeNeutral,
+  easeLinks,
+  easeRowPrunedFile,
 }: {
+  /**
+   * Features (names from the v2 list, comma-separated) held at 0 in an extra exported row: their columns are left out of
+   * the solve, so the other weights re-fit. Graded beside "app v2" and written as its own JSON and SQL, with a rollback.
+   */
+  without?: string;
+  /** EASE's ridge as a share of a commander's training decks (`EASE_RIDGE_SHARE` by default), for a sweep. */
+  easeRidge?: number;
+  /** EASE's card cap per commander (`EASE_MAX_ITEMS` by default), for a sweep. */
+  easeCards?: number;
+  /**
+   * A release month ('YYYY-MM'): also fits every EASE model without the cards first printed then or later, and grades the
+   * v4 row on those stale models (T125 Task 7's release-slice check).
+   */
+  easeStaleFrom?: string;
+  /** A quantile (0–1): a card outside an EASE model reads it over the deck's scores on today's list, not the mean. */
+  easeNeutral?: number;
+  /**
+   * The v4 row's own EASE column from each card's top N links (T125 Task 9): fits and exports that row; with
+   * `--journey`, the pruning `--ease-row-pruned` was fitted on.
+   */
+  easeLinks?: number;
+  /** With `--journey` and `--ease-links`: a v4 row fitted on top-N EASE, graded beside the full `--ease-row`. */
+  easeRowPrunedFile?: string;
+  /** A v2 row file the rebuild test grades as its v2 arm, in place of the snapshot's learned row. */
+  rowFile?: string;
+  /** A v4 row file (v2 + EASE, from a run's `learned-ranker-v4-ease-*.json`): the journey test's v4 arm (`--journey`). */
+  easeRowFile?: string;
   /** Graded decks for the rebuild test (`REBUILD_DECKS` by default): fewer for a quick look. */
   rebuildDecks?: number;
   /** A file from `cli eval:collections`: the rebuild test's collection pass on real collections (T122, T127). */
@@ -1667,6 +2055,12 @@ export async function evalRanker({
   } | null;
   /** The rebuild test (T122, T127) on this split, in place of the ranker experiment: Build's scorer per mode. */
   rebuild?: boolean;
+  /** The journey test (T125 Task 7b) on this split: EASE in Swap and Fix, with the v4 row from `easeRowFile`. */
+  journey?: boolean;
+  /** The swap arm the development half chose, for the final half's verdict. */
+  swapPick?: string;
+  /** The Fix arm the development half chose, for the final half's verdict. */
+  fixPick?: string;
   nearDuplicate?: number;
   final?: boolean;
   bracketTest?: boolean;
@@ -1690,6 +2084,10 @@ export async function evalRanker({
   }
   if (!snapshotIn) throw new Error('eval:ranker takes --snapshot <file> (read the database) or --from <file> (run on a snapshot).');
   if (!/^\d{4}-\d{2}$/.test(heldAfter)) throw new Error('--held-after takes YYYY-MM.');
+  const pinned = without === undefined ? [] : parsePinned(without, LEARNED_ADD_FEATURES_V2);
+  if (pinned.length > 0 && planFeatures)
+    throw new Error('eval:ranker --without runs without --plan-features: the v3 arms have their own fit.');
+  const pinnedArm = pinnedArmName(LEARNED_ADD_FEATURES_V2, pinned);
   const clock = startClock();
   const started = Date.now();
   const snapshot = clock.time('load', () => readSnapshot(snapshotIn));
@@ -1711,14 +2109,15 @@ export async function evalRanker({
   };
   const e = settings.eval;
 
+  const runModels = MODELS;
   const { fit, base, graded, heldOutCount, deckCount, baseBySource } = splitDecks(
     data,
     config,
     heldAfter,
     final,
     fitDecks,
-    // The rebuild test draws its own sample from every held-out deck of the half.
-    rebuild ? Number.POSITIVE_INFINITY : evalDecks,
+    // The rebuild and journey tests draw their own sample from every held-out deck of the half.
+    rebuild || journey ? Number.POSITIVE_INFINITY : evalDecks,
     e.seed,
     bracketTest,
   );
@@ -1726,7 +2125,8 @@ export async function evalRanker({
   // (off in every arm) or the mana fields (the repair check's). Dropping them frees about a gigabyte of heap.
   data.decks = [];
   data.pages = new Map();
-  data.mana = new Map();
+  // The journey test's repair check reads the mana fields; every other part leaves them.
+  if (!journey) data.mana = new Map();
   console.log(
     `eval:ranker: snapshot ${snapshot.takenAt} (${snapshot.remote ? 'remote' : 'local'}), ${deckCount} decks: ${base.length} base (${baseBySource}), ${fit.length} fit, ` +
       `${heldOutCount} held out after ${heldAfter} in the ${final ? 'final' : 'development'} half (${graded.length} graded).`,
@@ -1784,9 +2184,51 @@ export async function evalRanker({
     console.log(`eval:ranker --plans: report in ${file} (${Math.round((Date.now() - started) / MS_PER_SECOND)} s).`);
     return;
   }
+  if (journey) {
+    if (!easeRowFile) throw new Error('eval:ranker --journey needs --ease-row (the v4 row).');
+    if (!easeRowPrunedFile !== !easeLinks) throw new Error('eval:ranker --journey: --ease-row-pruned and --ease-links go together.');
+    const v2 = withLearned(snapshot.scoring, snapshot.learnedRanker);
+    const v4 = withLearned(snapshot.scoring, JSON.parse(readFileSync(easeRowFile, 'utf8')));
+    if (!v2?.learned || !v4?.learned) throw new Error('eval:ranker --journey: the snapshot or --ease-row has no learned row.');
+    const v4Pruned = easeRowPrunedFile ? withLearned(snapshot.scoring, JSON.parse(readFileSync(easeRowPrunedFile, 'utf8'))) : null;
+    if (easeRowPrunedFile && !v4Pruned?.learned) throw new Error('eval:ranker --journey: --ease-row-pruned has no learned row.');
+    const sql = connect();
+    try {
+      const file = await runJourney({
+        data,
+        brackets,
+        base,
+        heldOut: graded,
+        settings,
+        blendScoring: { ...scoring, learned: null },
+        v2Scoring: parseScoringConfig(v2),
+        v4Scoring: parseScoringConfig(v4),
+        pruned: v4Pruned && easeLinks ? { links: easeLinks, scoring: parseScoringConfig(v4Pruned) } : null,
+        easeNeutral: easeNeutral ?? JOURNEY_EASE_NEUTRAL_QUANTILE,
+        sql,
+        nearDuplicate,
+        final,
+        ...(rebuildDecks ? { decks: rebuildDecks } : {}),
+        swapPick: swapPick ?? null,
+        fixPick: fixPick ?? null,
+        describe:
+          `Run ${new Date().toISOString()} on the ${snapshot.remote ? 'hosted' : 'local'} snapshot of ${snapshot.takenAt}: decks updated after ${heldAfter} held out; ` +
+          `every rate, pair and EASE model from ${base.length} base decks (${baseBySource}; TopDeck ${config.countTopdeckDecks ? 'counted' : 'not counted'}), ` +
+          `the ${fit.length} fit decks left out. v2 is the snapshot's learned row (${parseScoringConfig(v2).learned?.fittedOn ?? 'no fit note'}); ` +
+          `v4 is ${path.basename(easeRowFile)}. Swap pools from ${DATABASE_URL.replace(/\/\/[^@]*@/, '//')}.`,
+      });
+      console.log(`eval:ranker --journey: report in ${file} (${Math.round((Date.now() - started) / MS_PER_SECOND)} s).`);
+    } finally {
+      await sql.end();
+    }
+    return;
+  }
   if (rebuild) {
     if (planFeatures) throw new Error('eval:ranker --rebuild runs without --plan-features: plans are not a Build arm.');
-    const learned = withLearned(snapshot.scoring, snapshot.learnedRanker);
+    const candidateRow: unknown = rowFile ? JSON.parse(readFileSync(rowFile, 'utf8')) : null;
+    if (candidateRow && parseLearnedRanker(candidateRow)?.version !== 2)
+      throw new Error(`eval:ranker --row: ${rowFile} is not a version 2 learned row.`);
+    const learned = withLearned(snapshot.scoring, candidateRow ?? snapshot.learnedRanker);
     if (!learned?.learned) throw new Error('eval:ranker --rebuild: the snapshot has no learned_ranker row for the v2 arm.');
     const learnedScoring = parseScoringConfig(learned);
     const file = runRebuild({
@@ -1804,7 +2246,7 @@ export async function evalRanker({
       describe:
         `Run ${new Date().toISOString()} on the ${snapshot.remote ? 'hosted' : 'local'} snapshot of ${snapshot.takenAt}: decks updated after ${heldAfter} held out; ` +
         `every rate, pair and donor deck from ${base.length} base decks (${baseBySource}; TopDeck ${config.countTopdeckDecks ? 'counted' : 'not counted'}), ` +
-        `the ${fit.length} fit decks left out. v2 is the snapshot's learned row (${learnedScoring.learned?.fittedOn ?? 'no fit note'}).`,
+        `the ${fit.length} fit decks left out. v2 is ${rowFile ? `the row from ${rowFile}` : "the snapshot's learned row"} (${learnedScoring.learned?.fittedOn ?? 'no fit note'}).`,
     });
     console.log(`eval:ranker --rebuild: report in ${file} (${Math.round((Date.now() - started) / MS_PER_SECOND)} s).`);
     return;
@@ -1821,6 +2263,7 @@ export async function evalRanker({
   }
   // A checkpoint per run setting: the snapshot, the split, the guard, the features and the models. A dump isn't
   // resumable, so a dumping run keeps none.
+  const easeOptions: EaseOptions = { lambdaShare: easeRidge, minSupport: EASE_MIN_SUPPORT, maxItems: easeCards };
   const signature = JSON.stringify({
     takenAt: snapshot.takenAt,
     heldAfter,
@@ -1830,9 +2273,22 @@ export async function evalRanker({
     final,
     bracketTest,
     countsTopdeck: config.countTopdeckDecks,
+    // The release cutoff (T120): a change to it changes which cards each deck could have run.
+    previewMonths: PREVIEW_MONTHS,
     features: FEATURES,
-    models: MODELS,
-    appFeatures: planWorld ? LEARNED_ADD_FEATURES_V3 : LEARNED_ADD_FEATURES_V2,
+    models: runModels,
+    ease: [
+      easeRidge,
+      EASE_MIN_SUPPORT,
+      easeCards,
+      EASE_MIN_DECKS,
+      EASE_PRUNED_LINKS,
+      easeStaleFrom ?? null,
+      easeNeutral ?? null,
+      easeLinks ?? null,
+    ],
+    appFeatures: planWorld ? LEARNED_ADD_FEATURES_V3 : LEARNED_ADD_FEATURES_V4,
+    without: pinned,
     plans: planWorld ? { name: planWorld.name, priorWeight: planWorld.priorWeight } : null,
     // The v2 inputs: band counts from the tally's own rule and each deck's asked bracket (T114).
     counting: 'bands-v2',
@@ -1848,7 +2304,31 @@ export async function evalRanker({
       console.log(`eval:ranker: resuming from ${checkpointFile}: models fitted, ${saved.doneKeys.size} commanders graded.`);
     }
   }
-  const world = clock.time('world', () => buildWorld(data, content, brackets, base, settings, nearDuplicate, planWorld));
+  if (easeLinks && easeStaleFrom) throw new Error('eval:ranker: --ease-links reads fresh models only; leave out --ease-stale-from.');
+  const world = clock.time('world', () => buildWorld(data, content, brackets, base, settings, nearDuplicate, easeOptions, planWorld));
+  const pool = new EasePool();
+  world.ease = {
+    pool,
+    colour: new Map(),
+    stale: easeStaleFrom ? { from: easeStaleFrom, colour: new Map() } : null,
+    neutral: easeNeutral ?? null,
+    links: easeLinks ?? null,
+    decks: base,
+    models: 0,
+    items: 0,
+    colourModels: 0,
+  };
+  // The live row (the snapshot's app_config.learned_ranker) on today's list: what the app ranks with now.
+  const liveRanker = parseLearnedRanker(snapshot.learnedRanker);
+  const live = liveRanker?.version === 2 && liveRanker.features.length === APP_DIMS ? liveRanker : null;
+  const timeAsync = async <T>(part: string, work: () => Promise<T>): Promise<T> => {
+    const from = performance.now();
+    try {
+      return await work();
+    } finally {
+      clock.ms[part] = (clock.ms[part] ?? 0) + performance.now() - from;
+    }
+  };
   const isStaple = (id: number) => world.safeBaseline(id) >= e.stapleBaselineRate;
   const isNewFor = (deck: EvalDeck) => (id: number) => {
     const release = data.facts.get(id)?.releaseMonth;
@@ -1858,13 +2338,15 @@ export async function evalRanker({
   let fitGraded = checkpoint?.fitGraded ?? 0;
   let models: FittedModel[] = checkpoint?.models ?? [];
   let appRanker: LearnedRanker | null = checkpoint?.appRanker ?? null;
+  let pinnedRanker: LearnedRanker | null = checkpoint?.pinnedRanker ?? null;
+  let easeRanker: LearnedRanker | null = checkpoint?.easeRanker ?? null;
   let planRun: PlanRun | null = checkpoint?.plan ?? null;
   if (!checkpoint) {
     // Fit set: candidates and features, kept for fitting, then let go.
     const fitGroups: RankGroup[] = [];
     const appGroups: AppGroup[] = [];
     const fitDump = dumpDir ? new Dump(dumpDir, 'fit') : null;
-    fitGraded = clock.time('fit features', () =>
+    fitGraded = await timeAsync('fit features', () =>
       forEachCase(world, fit, (c, ctx) => {
         const hidden = new Set(c.hidden);
         const positives = c.candidates.flatMap((id, row) => (hidden.has(id) ? [row] : []));
@@ -1885,13 +2367,40 @@ export async function evalRanker({
     appRanker = clock.time('fitting', () =>
       exportedRanker(appGroups, world.appDims, snapshot.takenAt, heldAfter, world.spec.params, config.countTopdeckDecks),
     );
+    if (pinned.length > 0)
+      pinnedRanker = clock.time('fitting', () =>
+        exportedRanker(
+          appGroups,
+          world.appDims,
+          snapshot.takenAt,
+          heldAfter,
+          world.spec.params,
+          config.countTopdeckDecks,
+          null,
+          ` (without ${pinnedNames(LEARNED_ADD_FEATURES_V2, pinned)})`,
+          pinned,
+        ),
+      );
+    if (world.appVersion === 4)
+      easeRanker = clock.time('fitting', () =>
+        exportedRanker(
+          appGroups,
+          world.appDims,
+          snapshot.takenAt,
+          heldAfter,
+          world.spec.params,
+          config.countTopdeckDecks,
+          { ease: { ridgeShare: easeRidge, maxItems: easeCards, minSupport: EASE_MIN_SUPPORT, minDecks: EASE_MIN_DECKS } },
+          easeLinks ? ` (EASE top ${easeLinks} links)` : '',
+        ),
+      );
     if (world.plans)
       planRun = clock.time('fitting', () => fitPlanArms(appGroups, world, snapshot.takenAt, heldAfter, config.countTopdeckDecks));
     appGroups.length = 0;
     fitDump?.close();
     console.log(`eval:ranker: ${fitGraded} fit decks, ${fitGroups.reduce((s, g) => s + g.rows, 0)} candidate rows.`);
     models = clock.time('fitting', () =>
-      MODELS.map((m) => {
+      runModels.map((m) => {
         const columns = columnsOf(m.families);
         return { ...m, columns, fit: fitConditionalLogit(fitGroups, DIMS, LOGIT_OPTIONS, columns) };
       }),
@@ -1901,7 +2410,12 @@ export async function evalRanker({
 
   // Held-out decks: every arm on the same decks and hidden cards. Today ranks its own list; the learned arms rank the
   // wider candidate set, except the one that re-ranks today's list alone.
-  const grader: Grader = checkpoint?.grader ?? { arms: new Map(), buckets: new Map(), coverage: { candidates: [], today: [] } };
+  const grader: Grader = checkpoint?.grader ?? {
+    arms: new Map(),
+    buckets: new Map(),
+    thin: new Set(),
+    coverage: { candidates: [], today: [] },
+  };
   const doneKeys = checkpoint?.doneKeys ?? new Set<string>();
   let gradedBefore = checkpoint?.evalGraded ?? 0;
   const bracketGrades: BracketGrades = checkpoint?.bracketGrades ?? { cells: new Map(), overlap: new Map() };
@@ -1914,6 +2428,8 @@ export async function evalRanker({
         fitGraded,
         models,
         appRanker: ranker,
+        pinnedRanker,
+        easeRanker,
         doneKeys,
         evalGraded: gradedBefore,
         grader,
@@ -1924,7 +2440,7 @@ export async function evalRanker({
   save();
   const evalDump = dumpDir ? new Dump(dumpDir, 'eval') : null;
   const popIndex = IX['commander rate (logit)'];
-  const gradedNow = clock.time('grading', () =>
+  const gradedNow = await timeAsync('grading', () =>
     forEachCase(
       world,
       graded,
@@ -1975,6 +2491,62 @@ export async function evalRanker({
             .sort((a, b) => b.s - a.s || a.id - b.id)
             .map((x) => x.id),
         );
+        if (live) {
+          const scores = c.app.ids.map((_, row) =>
+            learnedLinearScore(Float64Array.from(c.app.features.subarray(row * world.appDims, row * world.appDims + APP_DIMS)), live),
+          );
+          rankings.set(
+            LIVE_ARM,
+            c.app.ids
+              .map((id, row) => ({ id, s: scores[row] ?? 0 }))
+              .sort((a, b) => b.s - a.s || a.id - b.id)
+              .map((x) => x.id),
+          );
+        }
+        if (pinnedRanker) {
+          const pins = pinnedRanker;
+          const scores = c.app.ids.map((_, row) =>
+            learnedLinearScore(Float64Array.from(c.app.features.subarray(row * world.appDims, row * world.appDims + APP_DIMS)), pins),
+          );
+          rankings.set(
+            pinnedArm,
+            c.app.ids
+              .map((id, row) => ({ id, s: scores[row] ?? 0 }))
+              .sort((a, b) => b.s - a.s || a.id - b.id)
+              .map((x) => x.id),
+          );
+        }
+        if (easeRanker) {
+          const withEase = easeRanker;
+          const dims = LEARNED_ADD_FEATURES_V4.length;
+          const scores = c.app.ids.map((_, row) =>
+            learnedLinearScore(Float64Array.from(c.app.features.subarray(row * world.appDims, row * world.appDims + dims)), withEase),
+          );
+          rankings.set(
+            EASE_ROW_ARM,
+            c.app.ids
+              .map((id, row) => ({ id, s: scores[row] ?? 0 }))
+              .sort((a, b) => b.s - a.s || a.id - b.id)
+              .map((x) => x.id),
+          );
+          const stale = c.app.staleEase;
+          if (stale) {
+            // The same row and features, the EASE columns read from the models that missed the newest set.
+            const staleScores = c.app.ids.map((_, row) => {
+              const x = Float64Array.from(c.app.features.subarray(row * world.appDims, row * world.appDims + dims));
+              x[EASE_OWN_COLUMN] = stale[row]!.own;
+              x[EASE_COLOUR_COLUMN] = stale[row]!.colour;
+              return learnedLinearScore(x, withEase);
+            });
+            rankings.set(
+              EASE_STALE_ARM,
+              c.app.ids
+                .map((id, row) => ({ id, s: staleScores[row] ?? 0 }))
+                .sort((a, b) => b.s - a.s || a.id - b.id)
+                .map((x) => x.id),
+            );
+          }
+        }
         if (planRun) {
           const stride = world.appDims;
           const byScore = (score: (row: number) => number) =>
@@ -2100,6 +2672,9 @@ export async function evalRanker({
   const order = (s: ArmSummary) => (s.arm === TODAY ? 0 : s.arm === TODAY_ALL ? 1 : s.arm.startsWith('learned') ? 2 : 3);
   const sorted = [...summaries].sort((a, b) => order(a) - order(b) || (order(a) === 3 ? b.recall.mean - a.recall.mean : 0));
   for (const s of sorted) lines.push(row(s));
+  lines.push(...easeReport(grader, e, live ? LIVE_ARM : null, bucketNames));
+  if (easeRanker && grader.arms.has(EASE_ROW_ARM))
+    lines.push(...easeRowReport(grader, e, live ? LIVE_ARM : null, easeStaleFrom ?? null, easeLinks ?? null));
   if (bracketTest) lines.push(...bracketReport(bracketGrades, e));
   if (planRun && world.plans) lines.push(...planReport(planRun, world, grader, e, fitGraded));
   lines.push(
@@ -2126,9 +2701,27 @@ export async function evalRanker({
     '',
     `Time: ${timings(clock.ms)}.`,
     '',
+    `EASE: ridge ${easeRidge} of a commander's training decks, min support ${EASE_MIN_SUPPORT}, at most ${easeCards} cards, commanders with ${EASE_MIN_DECKS}+ training decks ` +
+      `(the rest: their colour identity's model); pruned arms keep each card's top ${EASE_PRUNED_LINKS.top50} and ${EASE_PRUNED_LINKS.top25} links. ` +
+      `${world.ease.models} models (${world.ease.colourModels} colour), mean ${world.ease.models ? Math.round(world.ease.items / world.ease.models) : 0} cards, ` +
+      `${Math.round(pool.busyMs / MS_PER_SECOND)} s inverting over ${pool.size} workers.`,
+    '',
   );
-  const exported = writeExport(ranker, new Date().toISOString().replace(/[:.]/g, '-'));
+  const exportStamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const exported = writeExport(ranker, exportStamp);
   lines.push(`Exported weights: ${exported.json}; SQL for app_config.learned_ranker: ${exported.sql}.`, '');
+  if (pinnedRanker) {
+    const variant = writeExport(pinnedRanker, exportStamp, `without-${pinnedSlug(LEARNED_ADD_FEATURES_V2, pinned)}`);
+    const rollback = writeRollback(snapshot.learnedRanker, exportStamp);
+    lines.push(`"${pinnedArm}" row: ${variant.json}; SQL: ${variant.sql}; rollback to the snapshot's live row: ${rollback}.`, '');
+  }
+  if (easeRanker) {
+    // The v4 row for the journey test (`--journey --ease-row`): JSON only, never SQL (nothing serves EASE yet).
+    const file = path.join(DATA_DIR, 'eval-cache', `learned-ranker-v4-ease${easeLinks ? `-top${easeLinks}` : ''}-${exportStamp}.json`);
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, JSON.stringify(easeRanker, null, 2));
+    lines.push(`v4 row, v2 + EASE (evaluation only, for \`--journey --ease-row\`): ${file}.`, '');
+  }
   if (planRun) {
     // The v3 rows for Task 5's builds: JSON only, never SQL (nothing serves plans).
     const file = path.join(DATA_DIR, 'reports', `learned-ranker-v3-${new Date().toISOString().replace(/[:.]/g, '-')}.json`);
@@ -2158,6 +2751,7 @@ export async function evalRanker({
     ),
   );
   if (checkpointFile) rmSync(checkpointFile, { force: true });
+  await pool.close();
   console.log(report);
   console.log(`eval:ranker: report in ${dir} (${Math.round((Date.now() - started) / MS_PER_SECOND)} s).`);
 }

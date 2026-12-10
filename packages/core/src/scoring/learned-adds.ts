@@ -21,6 +21,10 @@ import type { BracketBandCounts } from './corpus';
  * per-deck constant, so beside v2's colour baseline one of the two may add nothing; the fit decides. Its row names the
  * plan fit and the prior weight θ was mixed with (`plans`), since the caller computes θ.
  *
+ * Version 4 (T125, evaluation only: nothing serves EASE) adds the deck's EASE score (`ease.ts`): the commander's own
+ * model, and for a commander under EASE's deck floor its colour identity's model in a column of its own. Its row names
+ * the EASE fit (`ease`), since the caller fits the models. Like the affinity, the score moves as a build grows.
+ *
  * Left out on purpose: the role and curve gaps (their fitted weights are negative, since a deck short of ramp is
  * usually one that runs little ramp, and the score would steer players away from filling gaps; builds fill roles
  * through their quotas).
@@ -55,10 +59,23 @@ export const LEARNED_ADD_FEATURES_V2 = [
 ] as const;
 /** The v3 features: v2's, in the same columns, then the deck's plan. */
 export const LEARNED_ADD_FEATURES_V3 = [...LEARNED_ADD_FEATURES_V2, 'plan lift (log)', 'plan probability (log)'] as const;
-export type LearnedAddFeature = (typeof LEARNED_ADD_FEATURES_V3)[number];
-const FEATURE_INDEX = Object.fromEntries(LEARNED_ADD_FEATURES_V3.map((f, i) => [f, i])) as Record<LearnedAddFeature, number>;
+/** The v4 features: v2's, in the same columns, then the deck's EASE score (own model, colour-identity fallback). */
+export const LEARNED_ADD_FEATURES_V4 = [...LEARNED_ADD_FEATURES_V2, 'ease', 'ease colour fallback'] as const;
+export type LearnedAddFeature = (typeof LEARNED_ADD_FEATURES_V3)[number] | (typeof LEARNED_ADD_FEATURES_V4)[number];
+const FEATURE_INDEX = Object.fromEntries(LEARNED_ADD_FEATURES_V3.map((f, i) => [f, i])) as Record<
+  (typeof LEARNED_ADD_FEATURES_V3)[number],
+  number
+>;
+/** The v4 EASE columns, after v2's. */
+export const EASE_OWN_COLUMN = LEARNED_ADD_FEATURES_V4.indexOf('ease');
+export const EASE_COLOUR_COLUMN = LEARNED_ADD_FEATURES_V4.indexOf('ease colour fallback');
 /** The feature list of each row version. */
-const FEATURES_BY_VERSION = { 1: LEARNED_ADD_FEATURES, 2: LEARNED_ADD_FEATURES_V2, 3: LEARNED_ADD_FEATURES_V3 } as const;
+const FEATURES_BY_VERSION = {
+  1: LEARNED_ADD_FEATURES,
+  2: LEARNED_ADD_FEATURES_V2,
+  3: LEARNED_ADD_FEATURES_V3,
+  4: LEARNED_ADD_FEATURES_V4,
+} as const;
 
 /** The score component each feature counts toward in a suggestion's breakdown; null for those it doesn't explain. */
 const FEATURE_COMPONENT: Record<LearnedAddFeature, ScoreComponent | null> = {
@@ -84,10 +101,12 @@ const FEATURE_COMPONENT: Record<LearnedAddFeature, ScoreComponent | null> = {
   'new card': null,
   'plan lift (log)': 'deck',
   'plan probability (log)': 'deck',
+  ease: 'deck',
+  'ease colour fallback': 'deck',
 };
 
 /** The card types that get a column; creatures are the reference (no column), lands are never scored here. */
-const CATEGORY_FEATURES: Partial<Record<string, LearnedAddFeature>> = {
+const CATEGORY_FEATURES: Partial<Record<string, (typeof LEARNED_ADD_FEATURES)[number]>> = {
   instant: 'instant',
   sorcery: 'sorcery',
   artifact: 'artifact',
@@ -129,6 +148,16 @@ const learnedPlanParamsSchema = z.object({
 });
 export type LearnedPlanParams = z.infer<typeof learnedPlanParamsSchema>;
 
+/** The EASE fit a v4 row's weights were fitted on (`EaseOptions` and the deck floor), so the caller fits the same. */
+const learnedEaseParamsSchema = z.object({
+  ridgeShare: positive,
+  maxItems: z.number().int().positive(),
+  minSupport: z.number().int().positive(),
+  /** Commanders with fewer training decks than this read their colour identity's model. */
+  minDecks: z.number().int().positive(),
+});
+export type LearnedEaseParams = z.infer<typeof learnedEaseParamsSchema>;
+
 /** What every row version holds. */
 const rowShape = {
   features: z.array(z.string()),
@@ -164,11 +193,14 @@ export const learnedRankerSchema = z.discriminatedUnion('version', [
   z
     .object({ version: z.literal(3), ...rowShape, params: learnedV2ParamsSchema, plans: learnedPlanParamsSchema })
     .refine(matchesFeatures(LEARNED_ADD_FEATURES_V3), `the feature list must be exactly: ${LEARNED_ADD_FEATURES_V3.join(', ')}`),
+  z
+    .object({ version: z.literal(4), ...rowShape, params: learnedV2ParamsSchema, ease: learnedEaseParamsSchema })
+    .refine(matchesFeatures(LEARNED_ADD_FEATURES_V4), `the feature list must be exactly: ${LEARNED_ADD_FEATURES_V4.join(', ')}`),
 ]);
 
 export type LearnedRanker = z.infer<typeof learnedRankerSchema>;
 /** How to compute a row's features: its version, and from v2 on its params. */
-export type LearnedFeatureSpec = { version: 1 } | { version: 2 | 3; params: LearnedV2Params };
+export type LearnedFeatureSpec = { version: 1 } | { version: 2 | 3 | 4; params: LearnedV2Params };
 
 /** The feature list a row version's weights apply to. */
 export const learnedFeatureList = (version: LearnedRanker['version']): readonly LearnedAddFeature[] => FEATURES_BY_VERSION[version];
@@ -234,6 +266,17 @@ export interface LearnedAddInput {
   v2?: LearnedV2Input;
   /** The deck's plan inputs; required for v3 features. */
   plan?: LearnedPlanInput;
+  /** The deck's EASE inputs; required for v4 features. */
+  ease?: LearnedEaseInput;
+}
+
+/**
+ * A card's EASE scores against the deck (`ease.ts`): from the commander's own model, else 0; and from its colour
+ * identity's model when it has no own model, else 0. A card outside the model reads the model's neutral score.
+ */
+export interface LearnedEaseInput {
+  own: number;
+  colour: number;
 }
 
 /** A card under the deck's plan mixture θ (`plans.ts`). */
@@ -327,6 +370,13 @@ export function learnedAddFeatures(input: LearnedAddInput, spec: LearnedFeatureS
   x[FEATURE_INDEX['card age (log months)']] = Math.log1p(age);
   x[FEATURE_INDEX['new card']] = v2.releaseMonth !== null && age <= params.newCardMonths ? 1 : 0;
   if (spec.version === 2) return x;
+  if (spec.version === 4) {
+    const ease = input.ease;
+    if (!ease) throw new Error('learned ranker v4 features need the EASE inputs');
+    x[EASE_OWN_COLUMN] = ease.own;
+    x[EASE_COLOUR_COLUMN] = ease.colour;
+    return x;
+  }
 
   const plan = input.plan;
   if (!plan) throw new Error('learned ranker v3 features need the plan inputs');

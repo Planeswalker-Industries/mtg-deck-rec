@@ -13,7 +13,7 @@ import {
   type SwapPoolCandidate,
 } from './rank';
 import { comboResultWeight } from './combos';
-import { LEARNED_ADD_FEATURES_V2, type LearnedRanker } from './learned-adds';
+import { LEARNED_ADD_FEATURES_V2, LEARNED_ADD_FEATURES_V4, type LearnedRanker } from './learned-adds';
 import { TEST_CORPUS_SETTINGS, TEST_SCORING } from './test-config';
 
 const WHITE = 1;
@@ -266,6 +266,52 @@ describe('rankAdds with a learned ranker v2 (T114)', () => {
 
   it('needs the current month', () => {
     expect(() => adds(3, null)).toThrow(/month/);
+  });
+});
+
+describe('rankAdds with a learned ranker v4 (T125, evaluation only)', () => {
+  const dims = LEARNED_ADD_FEATURES_V4.length;
+  const weights = new Array<number>(dims).fill(0);
+  weights[LEARNED_ADD_FEATURES_V4.indexOf('ease')] = 1;
+  const learned: LearnedRanker = {
+    version: 4,
+    features: [...LEARNED_ADD_FEATURES_V4],
+    weights,
+    mean: new Array<number>(dims).fill(0),
+    scale: new Array<number>(dims).fill(1),
+    calibration: { slope: 1, intercept: 0 },
+    params: { tiltPriorDecks: 100, commanderBandPriorDecks: 20, newCardMonths: 6 },
+    ease: { ridgeShare: 0.25, maxItems: 1000, minSupport: 2, minDecks: 20 },
+    fittedOn: 'test',
+  };
+  const adds = (favoured: number | null) =>
+    rankAdds({
+      context: { ...context('first'), bracket: 3, ownership: null },
+      poolIds: [2, 3],
+      cards,
+      rates: new Map([
+        [2, rates(0.4)],
+        [3, rates(0.4)],
+      ]),
+      roles: new Map(),
+      corpus,
+      roleTargets: [],
+      roleTags: new Map(),
+      ownedBoost: 0,
+      scoring: { ...TEST_SCORING, learned },
+      availability: null,
+      month: '2026-12',
+      ...(favoured === null ? {} : { ease: { input: (id: number) => ({ own: id === favoured ? 1 : -1, colour: 0 }) } }),
+      limitPerCategory: 10,
+    }).groups.flatMap((g) => g.suggestions.map((s) => s.card.name));
+
+  it("ranks by the deck's EASE scores", () => {
+    expect(adds(2)).toEqual(['Orzhov Signet', 'Thought Vessel']);
+    expect(adds(3)).toEqual(['Thought Vessel', 'Orzhov Signet']);
+  });
+
+  it('needs the EASE inputs', () => {
+    expect(() => adds(null)).toThrow(/EASE/);
   });
 });
 
