@@ -22,7 +22,7 @@ export interface RankCompanion {
 }
 
 /** A card's companion facts from its summary; the rules text where it was loaded. */
-export function companionFactsOf(card: CardSummary, rulesText?: ReadonlyMap<number, string>, quantity = 1): CompanionCardFacts {
+export function companionFactsOf(card: CardSummary, rulesText?: ReadonlyMap<number, string>): CompanionCardFacts {
   const oracleText = rulesText?.get(card.id);
   return {
     id: card.id,
@@ -30,7 +30,6 @@ export function companionFactsOf(card: CardSummary, rulesText?: ReadonlyMap<numb
     manaValue: card.manaValue,
     manaCost: card.manaCost,
     keywords: card.keywords,
-    quantity,
     ...(oracleText === undefined ? {} : { oracleText }),
   };
 }
@@ -51,17 +50,16 @@ export function rankCompanionOf(
   const name = entry ? cards.get(entry.cardId)?.summary.name : undefined;
   const rule = name ? companionRule(name) : null;
   if (!rule) return null;
-  const copies = new Map<number, number>();
-  for (const e of context.deck.cards) if (e.section === 'main') copies.set(e.cardId, (copies.get(e.cardId) ?? 0) + e.quantity);
-  const facts = (id: number, quantity = 1) => {
+  const mainIds = new Set(context.deck.cards.filter((e) => e.section === 'main').map((e) => e.cardId));
+  const facts = (id: number) => {
     const card = cards.get(id);
-    return card ? [companionFactsOf(card.summary, rulesText, quantity)] : [];
+    return card ? [companionFactsOf(card.summary, rulesText)] : [];
   };
   return {
     rule,
     deck: {
       commanders: context.deck.commanders.flatMap((id) => facts(id)),
-      cards: [...copies].flatMap(([id, quantity]) => facts(id, quantity)),
+      cards: [...mainIds].flatMap((id) => facts(id)),
     },
     ...(rulesText ? { rulesText } : {}),
   };

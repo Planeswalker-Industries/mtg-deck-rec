@@ -1,8 +1,8 @@
 import type { CardId } from '../../contract';
 
 /**
- * Companion deckbuilding conditions (Ikoria's ten, the only companions legal in Commander). In Commander the commander is
- * part of the starting deck, so it is checked like any card; the companion itself is outside the deck and isn't.
+ * Companion deckbuilding conditions (Ikoria's ten; eight can be one in Commander). In Commander the commander is part of
+ * the starting deck, so it is checked like any card; the companion itself is outside the deck and isn't.
  */
 
 /** Scryfall's keyword on every companion. */
@@ -50,6 +50,8 @@ const ACTIVATED_KEYWORDS: ReadonlySet<string> = new Set([
   'reinforce',
   'craft',
   'station',
+  'saddle',
+  'aura swap',
 ]);
 
 /** The card facts the conditions read. */
@@ -63,8 +65,6 @@ export interface CompanionCardFacts {
   /** The front face's rules text. Read only by rules with `needsRulesText`; absent reads as none. */
   oracleText?: string;
   keywords: readonly string[];
-  /** Copies in the deck; 1 when absent. */
-  quantity?: number;
 }
 
 export type CompanionId = 'gyruda' | 'obosh' | 'keruga' | 'lurrus' | 'jegantha' | 'kaheera' | 'umori' | 'zirda' | 'lutri' | 'yorion';
@@ -77,7 +77,10 @@ export interface CompanionRule {
   short: string;
   /** The condition in a few words, for issue messages. */
   condition: string;
-  /** False for Yorion: it asks for 20 cards over the minimum, and a Commander deck is always exactly 100. */
+  /**
+   * False for Yorion (it asks for 20 cards over the minimum, and a Commander deck is always exactly 100) and Lutri (on
+   * the Commander banned list as a companion only, which Scryfall's legality can't show).
+   */
   qualifies: boolean;
   /** The rule reads `oracleText` (Zirda's activated abilities, Kaheera's "is every creature type"). */
   needsRulesText: boolean;
@@ -152,8 +155,8 @@ const RULES: readonly CompanionRule[] = [
     id: 'lutri',
     name: 'Lutri, the Spellchaser',
     short: 'Lutri',
-    condition: 'no two nonland cards share a name',
-    qualifies: true,
+    condition: "it's banned as a companion",
+    qualifies: false,
     needsRulesText: false,
   },
   {
@@ -198,9 +201,19 @@ function repeatsSymbol(manaCost: string): boolean {
   });
 }
 
+/**
+ * The keywords the front face has. Scryfall lists every face's keywords together, so a double-faced card's keyword counts
+ * only when the front face's rules text names it; without rules text all are kept.
+ */
+function frontKeywords(card: CompanionCardFacts): string[] {
+  const text = card.oracleText?.toLowerCase();
+  if (text === undefined || !card.typeLine.includes(' // ')) return card.keywords.map((k) => k.toLowerCase());
+  return card.keywords.map((k) => k.toLowerCase()).filter((k) => text.includes(k));
+}
+
 /** Changeling, or a card whose own text makes it every creature type (Mistform Ultimus). */
 const isEveryCreatureType = (card: CompanionCardFacts) =>
-  card.keywords.includes('Changeling') || /\bis every creature type\b/i.test(card.oracleText ?? '');
+  frontKeywords(card).includes('changeling') || /\bis every creature type\b/i.test(card.oracleText ?? '');
 
 /**
  * Whether a card has an activated ability: a cost-colon line of its own (granted abilities in quotes and reminder text
@@ -208,12 +221,12 @@ const isEveryCreatureType = (card: CompanionCardFacts) =>
  */
 function hasActivatedAbility(card: CompanionCardFacts): boolean {
   if (frontTypes(card.typeLine).subtypes.some((s) => BASIC_LAND_TYPES.has(s))) return true;
-  if (card.keywords.some((k) => ACTIVATED_KEYWORDS.has(k.toLowerCase()) || k.toLowerCase().endsWith('cycling'))) return true;
+  if (frontKeywords(card).some((k) => ACTIVATED_KEYWORDS.has(k) || k.endsWith('cycling'))) return true;
   const own = (card.oracleText ?? '').replace(/"[^"]*"/g, '').replace(/\([^)]*\)/g, '');
   return own.split('\n').some((line) => /^[^.:]*:\s/.test(line.trim()));
 }
 
-/** The deck the condition is checked against: the commanders and the 99, each card once with its copies. */
+/** The deck the condition is checked against: the commanders and the 99, each card once. */
 export interface CompanionDeck {
   commanders: readonly CompanionCardFacts[];
   cards: readonly CompanionCardFacts[];
@@ -261,7 +274,6 @@ export function companionTest(rule: CompanionRule, deck: CompanionDeck): (card: 
     case 'zirda':
       return (c) => isPermanent(c) && !hasActivatedAbility(c);
     case 'lutri':
-      return (c) => !isLand(c) && (c.quantity ?? 1) > 1;
     case 'yorion':
       return () => false;
   }

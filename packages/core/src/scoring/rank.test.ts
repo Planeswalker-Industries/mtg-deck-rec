@@ -1082,14 +1082,4 @@ describe('the companion (T126)', () => {
       expect(cutsFor(ctx)).toStrictEqual(cutsFor(ctx, false));
     }
   });
-
-  it("counts a card's copies for Lutri", () => {
-    const lutri = companion(68, 'Lutri, the Spellchaser');
-    const ctx = deckWith([62, 62, 64], 68);
-    const companionOf = rankCompanionOf(ctx, new Map([...allCards, [68, lutri]]));
-    expect(companionOf?.deck.cards.map((c) => [c.id, c.quantity])).toEqual([
-      [62, 2],
-      [64, 1],
-    ]);
-  });
 });

@@ -162,16 +162,14 @@ function companionIssues(
   if (!facts || commanders.length === 0) return issues;
 
   const commanderIds = new Set(commanders.map((c) => c.id));
-  const factsOf = (id: CardId, quantity: number) => {
+  const factsOf = (id: CardId) => {
     const found = facts.get(id);
-    return found ? [{ ...found, quantity }] : [];
+    return found ? [found] : [];
   };
   const breaking = new Set(
     companionBreaks(rule, {
-      commanders: commanders.flatMap((c) => factsOf(c.id, 1)),
-      cards: [...copies.values()]
-        .filter(({ card }) => !commanderIds.has(card.id))
-        .flatMap(({ card, quantity }) => factsOf(card.id, quantity)),
+      commanders: commanders.flatMap((c) => factsOf(c.id)),
+      cards: [...copies.values()].filter(({ card }) => !commanderIds.has(card.id)).flatMap(({ card }) => factsOf(card.id)),
     }),
   );
   for (const c of commanders) {

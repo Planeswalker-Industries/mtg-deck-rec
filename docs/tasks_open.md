@@ -11,12 +11,6 @@ A ticket is a `### Tnnn: Title` heading, one line `Area · note`, then what is l
 
 ## Now
 
-### T126: Partners, Backgrounds and companions
-
-Deck tool · Sprint `partners-companions` (plan `2026-12-10-partners-companions.md`, owner-approved 2026-12-10); one box per task
-
-- [ ] **Sprint end:** review, mock build, touched e2e, PR to `develop`
-
 ### T121: How we measure a better recommendation
 
 Recommendations · Owner, 2026-12-05, after T119; comes before the next ranking sprint

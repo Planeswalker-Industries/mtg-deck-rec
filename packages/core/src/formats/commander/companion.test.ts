@@ -37,7 +37,7 @@ const deck = (cards: CompanionCardFacts[], commanders: CompanionCardFacts[] = [c
 const breaks = (name: string, c: CompanionCardFacts, cards: CompanionCardFacts[] = []) => companionTest(rule(name), deck([...cards, c]))(c);
 
 describe('companionRule', () => {
-  it('knows the nine companions that can qualify in Commander, by full or front name', () => {
+  it('knows the eight companions that can qualify in Commander, by full or front name', () => {
     for (const name of [
       'Gyruda, Doom of Depths',
       'Obosh, the Preypiercer',
@@ -47,7 +47,6 @@ describe('companionRule', () => {
       'Kaheera, the Orphanguard',
       'Umori, the Collector',
       'Zirda, the Dawnwaker',
-      'Lutri, the Spellchaser',
     ]) {
       expect(companionRule(name)?.qualifies, name).toBe(true);
     }
@@ -56,6 +55,10 @@ describe('companionRule', () => {
 
   it('marks Yorion as never qualifying: a Commander deck is always exactly 100 cards', () => {
     expect(companionRule('Yorion, Sky Nomad')?.qualifies).toBe(false);
+  });
+
+  it('marks Lutri as never qualifying: Commander bans it as a companion only', () => {
+    expect(companionRule('Lutri, the Spellchaser')?.qualifies).toBe(false);
   });
 
   it('has no rule for other cards', () => {
@@ -164,6 +167,10 @@ describe('Kaheera: creatures are Cats, Elementals, Nightmares, Dinosaurs or Beas
       ),
     ).toBe(false);
   });
+  it("ignores Changeling on a double-faced card's back face", () => {
+    const back = { typeLine: 'Creature — Human // Creature — Shapeshifter', keywords: ['Changeling'], oracleText: 'Flying' };
+    expect(breaks(name, creature(2, back))).toBe(true);
+  });
   it('breaks on another creature type, judged by the front face', () => {
     expect(breaks(name, creature(2, { typeLine: 'Creature — Human Wizard' }))).toBe(true);
     expect(breaks(name, creature(2, { typeLine: 'Creature — Human // Creature — Beast' }))).toBe(true);
@@ -236,6 +243,35 @@ describe('Zirda: permanents have an activated ability', () => {
     expect(breaks(name, creature(5, { keywords: ['Cycling'] }))).toBe(false);
     expect(breaks(name, creature(5, { keywords: ['Swampcycling'] }))).toBe(false);
   });
+  it('passes Saddle and Aura swap, whose reminder text holds the only colon', () => {
+    expect(
+      breaks(
+        name,
+        creature(3, {
+          typeLine: 'Creature — Horse Mount',
+          keywords: ['Saddle'],
+          oracleText:
+            'Saddle 1 (Tap any number of other creatures you control with total power 1 or more: This Mount becomes saddled until end of turn. Saddle only as a sorcery.)',
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      breaks(
+        name,
+        card({
+          typeLine: 'Enchantment — Aura',
+          manaValue: 2,
+          keywords: ['Aura swap'],
+          oracleText: 'Enchant creature\nAura swap {2}{U} ({2}{U}: Exchange this Aura with an Aura card in your hand.)',
+        }),
+      ),
+    ).toBe(false);
+  });
+  it("reads a double-faced card's keywords only where its front face has them", () => {
+    const backEquip = { typeLine: 'Creature — Human Soldier // Artifact — Equipment', keywords: ['Equip'], oracleText: 'Vigilance' };
+    expect(breaks(name, creature(2, backEquip))).toBe(true);
+    expect(breaks(name, creature(2, { ...backEquip, oracleText: 'Equip {2}' }))).toBe(false);
+  });
   it('breaks on a permanent with none, ignoring abilities it grants in quotes and reminder text', () => {
     expect(breaks(name, creature(2, { oracleText: 'Flying, vigilance' }))).toBe(true);
     expect(
@@ -257,24 +293,14 @@ describe('Zirda: permanents have an activated ability', () => {
   });
 });
 
-describe('Lutri: nonland cards have different names', () => {
-  const name = 'Lutri, the Spellchaser';
-  it('passes singletons and basic lands in any number', () => {
-    expect(breaks(name, creature(2))).toBe(false);
-    expect(breaks(name, card({ typeLine: 'Basic Land — Forest', quantity: 30 }))).toBe(false);
-  });
-  it('breaks on a nonland card with more than one copy', () => {
-    expect(breaks(name, creature(1, { quantity: 20 }))).toBe(true);
-  });
-});
-
 describe('companionBreaks', () => {
   it('returns the commander and the 99 cards that break the rule, once each', () => {
     const fourDrop = creature(4, { typeLine: 'Legendary Creature — Cat' });
     const big = creature(3);
     expect(companionBreaks(rule('Lurrus of the Dream-Den'), deck([big, creature(1), land()], [fourDrop]))).toEqual([fourDrop.id, big.id]);
   });
-  it('breaks nothing for Yorion: validation calls it invalid instead', () => {
+  it('breaks nothing for Yorion or Lutri: validation calls them invalid instead', () => {
     expect(companionBreaks(rule('Yorion, Sky Nomad'), deck([creature(1)]))).toEqual([]);
+    expect(companionBreaks(rule('Lutri, the Spellchaser'), deck([creature(1)]))).toEqual([]);
   });
 });

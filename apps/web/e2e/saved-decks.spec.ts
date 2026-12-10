@@ -279,8 +279,8 @@ test("saving a journey's result keeps the original, which the deck page compares
   await page.getByRole("button", { name: "Save", exact: true }).click({ timeout: 60_000 });
   await expectEditor(page);
 
-  // The deck page shows what changed since the original.
-  await openDeckPage(page);
+  // The deck page shows what changed since the original. The editor links to it from its header.
+  await page.getByRole("link", { name: "Deck page", exact: true }).click();
   await page.waitForURL(/\/decks\/[^/]+\/[A-Za-z0-9]{8,32}$/);
   const changes = page.getByRole("region", { name: "Changelog" });
   await expect(changes).toBeVisible({ timeout: 30_000 });
@@ -290,7 +290,8 @@ test("saving a journey's result keeps the original, which the deck page compares
   await changes.getByRole("button", { name: "Restore original" }).click();
   await changes.getByRole("button", { name: "Restore original" }).click();
   await expect(changes.getByText(/matches the list it started from/)).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByRole("article").getByText("Lightning Bolt").first()).toBeVisible();
+  // Next keeps the editor mounted but hidden, with its own copy of the card: only a shown one counts.
+  await expect(page.getByRole("article").getByText("Lightning Bolt").filter({ visible: true }).first()).toBeVisible();
 });
 
 test("signed out, the deckbuilder asks you to sign in", async ({ page }) => {

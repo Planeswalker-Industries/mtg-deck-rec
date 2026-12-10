@@ -341,13 +341,12 @@ const deckFromLines = (lines: ResolvedLine[]): DeckInput => {
   return { commanders, cards };
 };
 
-const companionFactsOf = (c: CardSummary, quantity = 1): CompanionCardFacts => ({
+const companionFactsOf = (c: CardSummary): CompanionCardFacts => ({
   id: c.id,
   typeLine: c.typeLine,
   manaValue: c.manaValue,
   manaCost: c.manaCost,
   keywords: c.keywords,
-  quantity,
 });
 
 /**
@@ -360,7 +359,7 @@ const mockCompanion = (deck: DeckInput): { rejects: (c: CardSummary) => boolean;
   if (!rule) return { rejects: () => false, cuts: new Set() };
   const starting = {
     commanders: deck.commanders.map((id) => companionFactsOf(getCard(id))),
-    cards: deck.cards.filter((c) => c.section === 'main').map((e) => companionFactsOf(getCard(e.cardId), e.quantity)),
+    cards: deck.cards.filter((c) => c.section === 'main').map((e) => companionFactsOf(getCard(e.cardId))),
   };
   const breaks = companionTest(rule, starting);
   const commanders = new Set<number>(deck.commanders);
@@ -375,25 +374,32 @@ const mockCompanionIssues = (deck: DeckInput, commanders: CardSummary[]): DeckIs
   const entries = deck.cards.filter((c) => c.section === 'companion');
   const [entry] = entries;
   if (!entry) return [];
-  if (entries.length > 1 || entry.quantity > 1) return [{ code: 'INVALID_COMPANION', message: 'A deck can have only one companion.' }];
+  const tooMany: DeckIssue[] =
+    entries.reduce((n, e) => n + e.quantity, 0) > 1 ? [{ code: 'INVALID_COMPANION', message: 'A deck can have only one companion.' }] : [];
+  if (entries.length > 1) return tooMany;
   const companion = getCard(entry.cardId);
-  if (!companion.companion) return [{ code: 'INVALID_COMPANION', cardId: companion.id, message: `${companion.name} isn't a companion.` }];
+  if (!companion.companion) {
+    return [...tooMany, { code: 'INVALID_COMPANION', cardId: companion.id, message: `${companion.name} isn't a companion.` }];
+  }
   const rule = companionRule(companion.name);
-  if (!rule || commanders.length === 0) return [];
+  if (!rule) return tooMany;
   if (!rule.qualifies) {
     return [
+      ...tooMany,
       { code: 'INVALID_COMPANION', cardId: companion.id, message: `${rule.short} can't be a companion in Commander: ${rule.condition}.` },
     ];
   }
+  if (commanders.length === 0) return tooMany;
   const main = deck.cards.filter((c) => c.section === 'main').map((e) => ({ card: getCard(e.cardId), quantity: e.quantity }));
   const breaking = new Set(
     companionBreaks(rule, {
       commanders: commanders.map((c) => companionFactsOf(c)),
-      cards: main.map((e) => companionFactsOf(e.card, e.quantity)),
+      cards: main.map((e) => companionFactsOf(e.card)),
     }),
   );
   const message = (name: string) => `${name} breaks ${rule.short}'s condition: ${rule.condition}.`;
   return [
+    ...tooMany,
     ...commanders
       .filter((c) => breaking.has(c.id))
       .map((c): DeckIssue => ({ code: 'INVALID_COMPANION', cardId: c.id, message: message(c.name) })),
