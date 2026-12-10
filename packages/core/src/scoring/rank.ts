@@ -64,7 +64,6 @@ import {
   learnedAddFeatures,
   neutralRateLogits,
   rateLogits,
-  type LearnedPlanInput,
   type LearnedRanker,
   type LearnedV2Input,
 } from './learned-adds';
@@ -219,18 +218,11 @@ export function learnedV2Input(
 }
 
 /**
- * A deck's plan for a v3 learned ranker (T122, evaluation only): each candidate's lift and colour rate under the deck's
- * plan mixture, and the mixture's expected cards (`mixtureLift`, `colourRate`, `mixtureCards` in `plans.ts`).
- */
-export type PlanContext = (cardId: number) => LearnedPlanInput;
-
-/**
  * The learned add score for a deck's candidates (`scoring.learned`, `learned-adds.ts`): a scorer that returns a
  * nonland card's breakdown from its play rates, its deck affinity (passed in: it moves as a build grows) and its card
  * facts, and null for a land or without a learned ranker, where the blend scores instead. An unknown card's rates are
  * the median of the candidates' known ones. A v2 ranker also reads the bracket asked for, the band counts and the
- * card's age against `asked.month`, which it requires; a v3 ranker also reads the deck's plan (`asked.plan`), which it
- * requires. A v4 ranker (T125, evaluation only) reads the deck's EASE scores (`asked.ease`), which it requires; while
+ * card's age against `asked.month`, which it requires. A v4 ranker (T125, evaluation only) reads the deck's EASE scores (`asked.ease`), which it requires; while
  * the deck has nothing to score from, they sit at the fit's mean and carry no weight.
  */
 export function learnedScorer(
@@ -239,7 +231,7 @@ export function learnedScorer(
   cards: ReadonlyMap<number, RankCard>,
   corpus: Pick<RankCorpus, 'effectiveDeckCount' | 'bandDeckCounts' | 'globalBandDeckCounts'>,
   staples: ReadonlyMap<number, number> | null | undefined,
-  asked: { bracket: number; month?: string | null; plan?: PlanContext | null; ease?: EaseContext | null },
+  asked: { bracket: number; month?: string | null; ease?: EaseContext | null },
 ): ((cardId: number, affinity: number | null) => ScoreBreakdown | null) | null {
   if (!ranker) return null;
   const month = asked.month ?? null;
@@ -272,7 +264,6 @@ export function learnedScorer(
         manaValue: card.summary.manaValue,
         typeLine: card.summary.typeLine,
         v2: month === null ? undefined : learnedV2Input(card, r, corpus, { bracket: asked.bracket, month }),
-        plan: ranker.version === 3 ? asked.plan?.(cardId) : undefined,
         ease: easeAtMean ? (asked.ease?.input(cardId) ?? easeAtMean) : undefined,
       },
       ranker,

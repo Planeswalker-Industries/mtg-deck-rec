@@ -94,7 +94,6 @@ import {
   type NeighbourIndex,
   type PairRow,
   type PairSettings,
-  type PlanContext,
   type PmiIndex,
   type RankCard,
   type RankCorpus,
@@ -1123,8 +1122,6 @@ export interface Built {
 
 /** What the collection Build levers add (T122, evaluation only). */
 export interface BuildOptions {
-  /** The deck's plan, for a v3 learned ranker. */
-  plan?: PlanContext | null;
   /** How far role quotas fill (`BuildInput.roleFill`). */
   roleFill?: 'target' | 'lowEdge';
 }
@@ -1190,7 +1187,6 @@ export function buildFor(
     basics: data.basics,
     staples: data.staples,
     month,
-    plan: options.plan ?? null,
     ...(options.roleFill ? { roleFill: options.roleFill } : {}),
   });
   const nonbasic = built.groups.flatMap((g) => g.cards.map((c) => c.card.id as number));
