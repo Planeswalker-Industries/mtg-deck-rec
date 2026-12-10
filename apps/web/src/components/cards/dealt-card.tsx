@@ -22,6 +22,12 @@ type DealtCardProps = CardImageProps & {
    * shrink-0`). `className` styles the face alone (a glow, a faded look).
    */
   frameClassName?: string;
+  /**
+   * Turns over every time it is shown, a cached face included (owner, 2026-12-10): the journey's swipe cards and the
+   * hover previews, where the turn is the feedback that a new card is up. Elsewhere (grids, lists) a cached face shows
+   * at once, so a page of cards doesn't spin.
+   */
+  alwaysTurn?: boolean;
 };
 
 /** The image URL a `CardImage` with these props loads, or null where it shows its dashed placeholder. */
@@ -52,8 +58,8 @@ export function usePreloadCardImages(cards: readonly (CardSummary | null | undef
 
 /**
  * A card dealt face down, wherever cards are shown: the card back shows in place of the image while it loads, then
- * turns over to the face. An image already in the cache shows its face at once, and with reduced motion the
- * face replaces the back with no turn. A card with no image shows `CardImage`'s placeholder, never the back.
+ * turns over to the face. An image already in the cache shows its face at once (or turns at once, `alwaysTurn`), and
+ * with reduced motion the face replaces the back with no turn. A card with no image shows `CardImage`'s placeholder, never the back.
  *
  * The back stands in place of the face, never over it, so the artist and copyright line shows once it has turned.
  */
@@ -64,17 +70,17 @@ export function DealtCard({ frameClassName, ...props }: DealtCardProps) {
   return <FaceDown key={src} frameClassName={frameClassName} {...props} />;
 }
 
-function FaceDown({ className, frameClassName, sizes, ...props }: DealtCardProps) {
+function FaceDown({ className, frameClassName, sizes, alwaysTurn = false, ...props }: DealtCardProps) {
   const image = useRef<HTMLImageElement>(null);
   /** down: the back shows; turning: the face has loaded and turns over; up: the face showed at once. */
   const [state, setState] = useState<"down" | "turning" | "up">("down");
   const reduceMotion = useReducedMotion() ?? false;
 
-  // A cached image is complete before the first paint: show its face with no turn.
+  // A cached image is complete before the first paint: show its face with no turn, or turn it at once (`alwaysTurn`).
   useLayoutEffect(() => {
     const img = image.current;
-    if (img?.complete && img.naturalWidth > 0) setState("up");
-  }, []);
+    if (img?.complete && img.naturalWidth > 0) setState(alwaysTurn ? "turning" : "up");
+  }, [alwaysTurn]);
 
   // A face that fails to load turns over too, so its alt text shows rather than a back that never turns.
   const turn = () => setState((s) => (s === "down" ? "turning" : s));

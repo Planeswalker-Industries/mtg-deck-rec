@@ -116,6 +116,13 @@ export const HINT_TEXT = `underline decoration-primary decoration-dotted decorat
  */
 export const TIP_TEXT = "underline decoration-foreground/60 decoration-dotted decoration-2 underline-offset-4";
 
+/**
+ * An icon action (Undo, Start over, Copy, Download, Sort): a ghost button with its icon over its word, so the name shows
+ * without a hover or a tap that would also act (T102; every icon action, owner 2026-12-10). One touch target tall. For
+ * `<Button variant="ghost">`.
+ */
+export const LABELLED_ICON = "h-11 min-w-11 flex-col gap-0.5 px-2 text-xs leading-none";
+
 /** The shape both seals share: the heading face, a 44 px target. */
 const SEAL_SHAPE = `group inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-4 py-2 font-heading text-lg font-semibold transition-colors ${FOCUS_RING}`;
 

@@ -129,7 +129,7 @@ export function CardPanel({
       <div className="relative">
         <ZoomableCard card={card}>
           {/* Dealt face down until its image has loaded (T104): every CardPanel is a journey swipe card. */}
-          <DealtCard card={card} variant="normal" alt={card.name} sizes="(max-width: 640px) 40vw, 208px" eager />
+          <DealtCard card={card} variant="normal" alt={card.name} sizes="(max-width: 640px) 40vw, 208px" eager alwaysTurn />
         </ZoomableCard>
         {owned && <OwnedCorner />}
       </div>

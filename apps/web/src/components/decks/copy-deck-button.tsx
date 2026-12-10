@@ -5,7 +5,6 @@ import type { Route } from "next";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { DeckId } from "@mtg/core/contract";
-import { Button } from "@/components/ui/button";
 import { ErrorText } from "@/components/ui/error-text";
 import { getApis } from "@/lib/api/client";
 import { DECK_EDIT_PARAM, DECK_EDIT_VALUE } from "@/lib/constants";
@@ -70,9 +69,9 @@ export function CopyDeckButton({
     <>
       {/* The owner's Edit look, so Edit reads the same to everyone. */}
       {signedIn ? (
-        <Button type="button" className={HEADER_SECONDARY} disabled={copying} onClick={copy}>
+        <button type="button" className={HEADER_SECONDARY} disabled={copying} onClick={copy}>
           {copying ? "Copying…" : "Edit"}
-        </Button>
+        </button>
       ) : (
         <Link
           href={`/sign-in?next=${encodeURIComponent(`${deckPath}?${DECK_EDIT_PARAM}=${DECK_EDIT_VALUE}`)}` as Route}

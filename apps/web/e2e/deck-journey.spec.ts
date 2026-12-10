@@ -22,6 +22,9 @@ import {
 /** The step's "8 / 100" counter. The slot tray shows the same on desktop; phones hide it to keep the swipe on screen. */
 const DECK_COUNT = /^\d+ \/ 100$/;
 
+/** Wide enough (lg and up) for Finish's own Deck stats sheet, which phones swap for the docked bar. */
+const DESKTOP_VIEWPORT = { width: 1280, height: 900 };
+
 /** The deck size the step's counter shows. */
 async function deckCount(recs: Locator) {
   return Number((await recs.getByRole("status").getByText(DECK_COUNT).innerText()).split(" / ")[0]);
@@ -125,7 +128,8 @@ test("walks a short deck through add, fix, swap and finish, then starts over", a
 
   // Finish: the deck ready to buy, how the lines stand with the numbers before and after, the changes, and the decklist.
   await expect(recs.getByRole("heading", { name: "Deck Complete!" })).toBeVisible();
-  await expect(recs.getByRole("region", { name: "Deck stats" })).toBeVisible();
+  // On a phone Finish's Deck stats sheet gives way to the docked bar.
+  await expect(page.getByRole("button", { name: /^Deck stats/ })).toBeVisible();
   await expect(recs.getByRole("list", { name: "Cards put in" }).getByText(added.split(" // ")[0] ?? added, { exact: true })).toBeVisible();
   await expect(recs.getByRole("region", { name: "Out" }).getByText("Lightning Bolt", { exact: true })).toBeVisible();
   await expect(recs.getByRole("region", { name: "Decklist" })).toBeVisible();
@@ -189,6 +193,8 @@ test("a deck at 100 opens on Fix, and Auto-Fix previews its moves before one Und
 });
 
 test("Finish names each line still off with its reason, and its Fix opens Fix at that line", async ({ page }) => {
+  // Finish's own Deck stats sheet shows from lg; below it the docked bar stands in.
+  await page.setViewportSize(DESKTOP_VIEWPORT);
   const recs = await analyzeDeck(page, deckWith(FORESTS_TO_100));
   const steps = recs.getByRole("navigation", { name: "Deck upgrade steps" });
   // Straight through without fixing anything: Fix has moves, so every line it could fix is still off at Finish.
@@ -822,8 +828,9 @@ test("Add's combos: ready and upgrade sections, and Add Combo", async ({ page })
   const recs = await analyzeDeck(page);
   await expect(recs.getByRole("region", { name: "Cards to add" }).getByRole("button", { name: /^Add / })).toBeVisible({ timeout: 60_000 });
 
-  // The deck holds Sol Ring and Counterspell, each one card short of a stand-in combo.
-  await recs.getByRole("button", { name: "Combos (2)" }).click();
+  // The deck holds Sol Ring and Counterspell, each one card short of a stand-in combo. Add's Next goes through them.
+  await recs.getByRole("button", { name: "Show as a list" }).click();
+  await recs.getByRole("button", { name: "Next: combos" }).click();
   await expect(recs.getByRole("heading", { name: "Combos" })).toBeVisible();
   await expect(recs.getByRole("link", { name: "Commander Spellbook" })).toHaveAttribute("href", "https://commanderspellbook.com/");
   // No collection: the ready section is the way to upload one.
@@ -848,10 +855,13 @@ async function swapTargets(page: Page, addSwanSong: boolean): Promise<string[]> 
   const recs = await analyzeDeck(page);
   await expect(recs.getByRole("region", { name: "Cards to add" }).getByRole("button", { name: /^Add / })).toBeVisible({ timeout: 60_000 });
   if (addSwanSong) {
-    await recs.getByRole("button", { name: /^Combos \(\d+\)$/ }).click();
+    // Combos through Add's Next, in the list view; then back to swiping, which the view choice carries to Swap.
+    await recs.getByRole("button", { name: "Show as a list" }).click();
+    await recs.getByRole("button", { name: "Next: combos" }).click();
     const upgrades = recs.locator("details", { hasText: "Combo Upgrades" });
     if ((await upgrades.getAttribute("open")) === null) await upgrades.locator("summary").click();
     await upgrades.getByRole("button", { name: /^Add Swan Song/ }).click();
+    await recs.getByRole("button", { name: "Swipe one card at a time" }).click();
   }
   await openSwap(page);
   const rater = recs.getByRole("region", { name: "Swipe through cards to replace" });
@@ -990,7 +1000,8 @@ test("remove all then undo", async ({ page }) => {
   // Nothing to buy shows no Buy at all, never a greyed one (T102).
   const ready = page.getByRole("region", { name: "Deck Complete!" });
   await expect(ready.getByText("Buy on TCGplayer")).toHaveCount(0);
-  await expect(ready.getByText("You removed every card.")).toBeVisible();
+  // An empty cart says so in the list alone: Finish's top sheet drops the line (owner, 2026-12-10).
+  await expect(ready.getByText("You removed every card.")).toHaveCount(0);
 
   await expect(list.getByText("You removed every card.")).toBeVisible();
   await page.getByRole("status").getByRole("button", { name: "Undo" }).click();
