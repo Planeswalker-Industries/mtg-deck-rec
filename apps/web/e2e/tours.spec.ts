@@ -706,8 +706,10 @@ test.describe("swap tour by touch", () => {
 // Finish's tour (`finish`): the score first, then the page's parts, Start over, and Save last (out of screen order).
 // Its first words follow the score's level; the mock deck's is urgent.
 const FINISH_FIRST = /YOU (DID|MADE) IT!/;
-// Changes, Buy and the shopping list depend on the round; these are on every Finish.
-const FINISH_TARGETS = ["finish.score.urgent", "finish.export", "finish.start-over", "finish.save"] as const;
+// Changes, Buy and the shopping list depend on the round; these are on every Finish. On a phone Finish's Deck stats
+// sheet is hidden, so the score step lights the docked bar's score; Save is the stepper's Finish seal.
+const FINISH_SCORE = "deck-stats.score";
+const FINISH_TARGETS = [FINISH_SCORE, "finish.export", "finish.start-over", "finish.save"] as const;
 
 /** On to Finish past Fix's and Swap's tours (on a phone no Deck stats' tour follows), to Finish's tour. */
 async function openFinishTour(page: Page) {
@@ -720,17 +722,17 @@ async function openFinishTour(page: Page) {
 test("finish tour elements are on the page", async ({ page }) => {
   await openFinishTour(page);
   await expect(tour(page)).toContainText("Finish");
-  for (const target of FINISH_TARGETS) await expect(page.locator(`[data-tour="${target}"]`)).toBeVisible();
+  for (const target of FINISH_TARGETS) await expect(page.locator(`[data-tour="${target}"]:visible`)).toBeVisible();
 });
 
-test("finish tour: the score first, then Save ends it and hands over to Save Deck", async ({ page }) => {
+test("finish tour: the score first, then the Finish seal ends it and hands over to Save Deck", async ({ page }) => {
   await openFinishTour(page);
-  await expectRingOn(page, "finish.score.urgent");
+  await expectRingOn(page, FINISH_SCORE);
   await nextUntil(page, "COPY or DOWNLOAD");
   await expectRingOn(page, "finish.export");
   await nextUntil(page, "START OVER");
   await expectRingOn(page, "finish.start-over");
-  await nextUntil(page, "TAP SAVE!");
+  await nextUntil(page, "TAP FINISH!");
   await expectRingOn(page, "finish.save");
   await page.locator('[data-tour="finish.save"]').click();
   await expect(tour(page)).toContainText(SAVE_DECK_FIRST, { timeout: PAGE_WAIT_MS });

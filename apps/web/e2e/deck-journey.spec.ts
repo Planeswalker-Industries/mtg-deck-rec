@@ -855,10 +855,13 @@ async function swapTargets(page: Page, addSwanSong: boolean): Promise<string[]> 
   const recs = await analyzeDeck(page);
   await expect(recs.getByRole("region", { name: "Cards to add" }).getByRole("button", { name: /^Add / })).toBeVisible({ timeout: 60_000 });
   if (addSwanSong) {
-    await recs.getByRole("button", { name: /^Combos \(\d+\)$/ }).click();
+    // Combos through Add's Next, in the list view; then back to swiping, which the view choice carries to Swap.
+    await recs.getByRole("button", { name: "Show as a list" }).click();
+    await recs.getByRole("button", { name: "Next: combos" }).click();
     const upgrades = recs.locator("details", { hasText: "Combo Upgrades" });
     if ((await upgrades.getAttribute("open")) === null) await upgrades.locator("summary").click();
     await upgrades.getByRole("button", { name: /^Add Swan Song/ }).click();
+    await recs.getByRole("button", { name: "Swipe one card at a time" }).click();
   }
   await openSwap(page);
   const rater = recs.getByRole("region", { name: "Swipe through cards to replace" });
