@@ -1,5 +1,6 @@
 import {
   bracketSignals,
+  companionRule,
   deckCombo,
   deckIdentityMask,
   estimateBracket,
@@ -24,7 +25,8 @@ import type {
 import { normalizeName, parseDecklist } from "@mtg/core/parse";
 import { resultWeigher, statTargetsFor, type ScoringConfig } from "@mtg/core/scoring";
 import { loadBracketBasics } from "./brackets";
-import { fetchCardsById, toCardSummary, toCommanderFacts, type CardRow } from "./cards";
+import { fetchCardsById, toCardSummary, toCommanderFacts, toCompanionFacts, type CardRow } from "./cards";
+import { fetchCardRules } from "./card-rules";
 import { commanderKeyCounts, loadCommanderCorpus, sourcesProfile, type CommanderCorpus } from "./corpus";
 import { loadStatInputs, type StatInputs } from "./deck-stats";
 import { loadDeckCombos } from "./serving";
@@ -110,12 +112,13 @@ export async function resolveDecklist(db: PublicClient, text: string): Promise<P
   });
   if (!resolved.every((l) => l.resolution.status === "resolved")) return { lines: resolved, analysis: null };
   const deck = deckFromLines(resolved);
-  const [corpus, bracket, stats] = await Promise.all([
+  const [corpus, bracket, stats, rulesText] = await Promise.all([
     loadCommanderCorpus(db, deck.commanders),
     loadDeckBracket(db, deck),
     loadStatInputs(db, deck.commanders, [...deck.commanders, ...deck.cards.map((c) => c.cardId)]),
+    loadCompanionRulesText(db, deck, cards),
   ]);
-  return { lines: resolved, analysis: analyzeDeck(deck, cards, bracket, today, corpus, stats) };
+  return { lines: resolved, analysis: analyzeDeck(deck, cards, bracket, today, corpus, stats, rulesText) };
 }
 
 /** What the bracket estimate reads beyond the cards (T060): the rules, the cards they watch, the deck's combos. */
@@ -161,6 +164,27 @@ export function deckStatTargets(
   });
 }
 
+/** The cards a companion's condition is checked against: the commanders and the 99, never the companion or a sideboard. */
+const startingDeckIds = (deck: DeckInput) => [
+  ...new Set([...deck.commanders, ...deck.cards.filter((c) => c.section === "main" || c.section === "commander").map((c) => c.cardId)]),
+];
+
+/**
+ * Front-face rules text for the starting deck, by card id. Read only when the deck's companion's condition needs it
+ * (Zirda's activated abilities, Kaheera's "every creature type"); empty otherwise.
+ */
+export async function loadCompanionRulesText(
+  db: PublicClient,
+  deck: DeckInput,
+  cards: ReadonlyMap<number, CardRow>,
+): Promise<ReadonlyMap<number, string>> {
+  const entry = deck.cards.find((c) => c.section === "companion");
+  const name = entry ? cards.get(entry.cardId)?.name : undefined;
+  if (!name || !companionRule(name)?.needsRulesText) return new Map();
+  const rules = await fetchCardRules(db, startingDeckIds(deck));
+  return new Map(rules.map((r) => [r.cardId, r.faces?.[0]?.oracleText ?? r.oracleText ?? ""]));
+}
+
 /** Commander analysis for a resolved deck. Without corpus data, the commander key reports no decks. */
 export function analyzeDeck(
   deck: DeckInput,
@@ -169,6 +193,8 @@ export function analyzeDeck(
   today = new Date().toISOString().slice(0, 10),
   corpus: CommanderCorpus | null = null,
   stats: StatInputs | null = null,
+  /** From `loadCompanionRulesText`: the rules text a companion's condition reads. */
+  rulesText: ReadonlyMap<number, string> = new Map(),
 ): DeckAnalysis {
   const row = (id: number) => {
     const found = cards.get(id);
@@ -183,6 +209,13 @@ export function analyzeDeck(
   const gameChangerIds = deckCardIds.filter((id) => row(id).game_changer);
   const signals = bracketSignals(deckCardIds, (id) => row(id).game_changer, bracket.cards, bracket.combos, bracket.rules);
   const estimatedBracket = estimateBracket(signals, bracket.rules);
+  // The companion's condition reads type lines, costs and keywords (and rules text, where loaded) of the starting deck.
+  const companionFacts = deck.cards.some((c) => c.section === "companion")
+    ? new Map(startingDeckIds(deck).map((id) => [id as CardId, toCompanionFacts(row(id), rulesText.get(id))] as const))
+    : undefined;
+  if (companionFacts) {
+    for (const e of deck.cards.filter((c) => c.section === "companion")) companionFacts.set(e.cardId, toCompanionFacts(row(e.cardId)));
+  }
   const commanderLabel = commanderRows.map((r) => r.name.split(",")[0]!.trim()).join(" & ");
   const colourCount = maskToIdentity(deckIdentityMask(commanders)).length;
 
@@ -203,7 +236,7 @@ export function analyzeDeck(
       .map((c) => deckCombo(c, bracket.comboSettings ? resultWeigher(bracket.comboSettings) : undefined)),
     statTargets: stats && commanderRows.length > 0 ? deckStatTargets(corpus, stats, commanderLabel, colourCount, bracket.rules) : null,
     cardRoles: stats ? Object.fromEntries(stats.cardRoles) : {},
-    issues: validateCommanderDeck(commanders, entries, estimatedBracket),
+    issues: validateCommanderDeck(commanders, entries, estimatedBracket, companionFacts),
   };
   if (commanders.length === 0) {
     analysis.commanderCandidates = deck.cards
@@ -223,5 +256,6 @@ export async function analyzeDeckById(db: PublicClient, deck: DeckInput): Promis
     loadDeckBracket(db, deck),
     loadStatInputs(db, deck.commanders, cardIds),
   ]);
-  return analyzeDeck(deck, cards, bracket, undefined, corpus, stats);
+  const rulesText = await loadCompanionRulesText(db, deck, cards);
+  return analyzeDeck(deck, cards, bracket, undefined, corpus, stats, rulesText);
 }

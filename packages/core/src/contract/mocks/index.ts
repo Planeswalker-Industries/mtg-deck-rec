@@ -57,6 +57,7 @@ import { DEFAULT_UPGRADES_LIMIT, pickUpgrades } from '../../shop/upgrades';
 import { effectiveCapUsd, withinBudget } from '../../scoring/budget';
 import { cardTypes } from '../../scoring/add';
 import { canBeCommander } from '../../formats/commander/eligibility';
+import { companionBreaks, companionRule, type CompanionCardFacts } from '../../formats/commander/companion';
 import { CURVE_TOP_MANA_VALUE } from '../../journey/deck-stats';
 import { cardQuantity, setCardQuantity } from '../../collection/edit';
 import { deckCoverage, sessionCopies, type CollectionCopies } from '../../collection';
@@ -331,6 +332,48 @@ const deckFromLines = (lines: ResolvedLine[]): DeckInput => {
   return { commanders, cards };
 };
 
+const companionFactsOf = (c: CardSummary, quantity = 1): CompanionCardFacts => ({
+  id: c.id,
+  typeLine: c.typeLine,
+  manaValue: c.manaValue,
+  manaCost: c.manaCost,
+  keywords: c.keywords,
+  quantity,
+});
+
+/** The companion's issues, as the server raises them. Mock cards carry no rules text, so Zirda and Kaheera read none. */
+const mockCompanionIssues = (deck: DeckInput, commanders: CardSummary[]): DeckIssue[] => {
+  const entries = deck.cards.filter((c) => c.section === 'companion');
+  const [entry] = entries;
+  if (!entry) return [];
+  if (entries.length > 1 || entry.quantity > 1) return [{ code: 'INVALID_COMPANION', message: 'A deck can have only one companion.' }];
+  const companion = getCard(entry.cardId);
+  if (!companion.companion) return [{ code: 'INVALID_COMPANION', cardId: companion.id, message: `${companion.name} isn't a companion.` }];
+  const rule = companionRule(companion.name);
+  if (!rule || commanders.length === 0) return [];
+  if (!rule.qualifies) {
+    return [
+      { code: 'INVALID_COMPANION', cardId: companion.id, message: `${rule.short} can't be a companion in Commander: ${rule.condition}.` },
+    ];
+  }
+  const main = deck.cards.filter((c) => c.section === 'main').map((e) => ({ card: getCard(e.cardId), quantity: e.quantity }));
+  const breaking = new Set(
+    companionBreaks(rule, {
+      commanders: commanders.map((c) => companionFactsOf(c)),
+      cards: main.map((e) => companionFactsOf(e.card, e.quantity)),
+    }),
+  );
+  const message = (name: string) => `${name} breaks ${rule.short}'s condition: ${rule.condition}.`;
+  return [
+    ...commanders
+      .filter((c) => breaking.has(c.id))
+      .map((c): DeckIssue => ({ code: 'INVALID_COMPANION', cardId: c.id, message: message(c.name) })),
+    ...main
+      .filter((e) => breaking.has(e.card.id))
+      .map((e): DeckIssue => ({ code: 'COMPANION_CONDITION', cardId: e.card.id, message: message(e.card.name) })),
+  ];
+};
+
 const analyze = (deck: DeckInput): DeckAnalysis => {
   const commanders = deck.commanders.map(getCard);
   const identity = unionIdentity(commanders);
@@ -343,6 +386,7 @@ const analyze = (deck: DeckInput): DeckAnalysis => {
       issues.push({ code: 'OUTSIDE_COLOR_IDENTITY', cardId: c.id, message: `${c.name} is outside the commander's color identity.` });
     }
   }
+  issues.push(...mockCompanionIssues(deck, commanders));
   const size = deck.commanders.length + deck.cards.filter((c) => c.section === 'main').reduce((n, c) => n + c.quantity, 0);
   if (size !== 100) issues.push({ code: 'WRONG_DECK_SIZE', message: `Deck has ${size} cards; Commander decks have 100.` });
   const estimatedBracket: Bracket = gameChangerIds.length === 0 ? 2 : gameChangerIds.length <= 3 ? 3 : 4;

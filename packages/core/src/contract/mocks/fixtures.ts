@@ -1,4 +1,5 @@
 import { slugify } from '../../parse/normalize';
+import { isCompanionCard } from '../../formats/commander/companion';
 import type { CardSummary, TagRef } from '../cards';
 import type { CardId, Finish, OracleId, TagId } from '../ids';
 import scryfall from './scryfall-cards.json';
@@ -111,13 +112,12 @@ export const mockCards: CardSummary[] = scryfall.cards.map((c, i) => ({
   gameChanger: c.gameChanger,
   released: true,
   keywords: c.keywords ?? [],
+  ...(isCompanionCard(c.keywords ?? []) ? { companion: true as const } : {}),
   ...MANA_BY_NAME[c.name],
   price: c.price ? { usd: c.price.usd, finish: toFinish(c.price.finish), asOf: MOCK_AS_OF, source: 'scryfall' } : null,
 }));
 
-export const mockCardTags: Record<number, TagRef[]> = Object.fromEntries(
-  mockCards.map((c) => [c.id, TAGS_BY_NAME[c.name] ?? []]),
-);
+export const mockCardTags: Record<number, TagRef[]> = Object.fromEntries(mockCards.map((c) => [c.id, TAGS_BY_NAME[c.name] ?? []]));
 
 export const MOCK_COMMANDER_ID = 1 as CardId;
 
