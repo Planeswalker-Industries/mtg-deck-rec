@@ -2,7 +2,6 @@
 
 import type { ComponentType } from "react";
 import { cn } from "cn";
-import { FOCUS_RING, TOGGLE_OFF, TOGGLE_ON } from "@/lib/constants";
 
 export type SegmentOption<T extends string | number | boolean> = {
   value: T;
@@ -12,9 +11,10 @@ export type SegmentOption<T extends string | number | boolean> = {
 };
 
 /**
- * One of a few options, side by side on a recessed track (Swipe or List, Images or List, Deck or Edit). Every option is
- * espresso text, because it can be pressed; the chosen one keeps that look with the thick espresso edge (`TOGGLE_ON`),
- * never a fill. 44 px tall on phones.
+ * One of a few options, side by side as tabs, styled as the home page's How it works tabber (owner, 2026-12-10: every
+ * toggle between options looks like the first one a visitor sees): a row ruled along its foot, the options divided.
+ * Every option is espresso text, because it can be pressed; the chosen one sits on a lighter patch of paper with a thick
+ * espresso bar along its foot, never a fill. 44 px tall.
  */
 export function SegmentedControl<T extends string | number | boolean>({
   label,
@@ -31,23 +31,35 @@ export function SegmentedControl<T extends string | number | boolean>({
   className?: string;
 }) {
   return (
-    <div role="group" aria-label={label} className={cn("inline-flex w-fit shrink-0 rounded-lg bg-muted p-0.5", className)}>
-      {options.map(({ value: v, label: text, icon: Icon }) => (
-        <button
-          key={String(v)}
-          type="button"
-          aria-pressed={value === v}
-          onClick={() => onChange(v)}
-          className={cn(
-            "inline-flex items-center justify-center gap-1 rounded-md px-4 py-1 text-sm transition-colors max-sm:min-h-11",
-            FOCUS_RING,
-            value === v ? TOGGLE_ON : TOGGLE_OFF,
-          )}
-        >
-          {Icon && <Icon aria-hidden className="size-3.5" />}
-          {text}
-        </button>
-      ))}
+    <div
+      role="group"
+      aria-label={label}
+      className={cn(
+        "inline-flex w-fit shrink-0 divide-x divide-[color-mix(in_oklch,var(--ink)_30%,transparent)] border-b border-[color-mix(in_oklch,var(--ink)_25%,transparent)]",
+        className,
+      )}
+    >
+      {options.map(({ value: v, label: text, icon: Icon }) => {
+        const on = value === v;
+        return (
+          <button
+            key={String(v)}
+            type="button"
+            aria-pressed={on}
+            onClick={() => onChange(v)}
+            className={cn(
+              "relative inline-flex min-h-11 items-center justify-center gap-1.5 px-4 text-sm text-primary transition-colors",
+              "focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-primary",
+              on
+                ? "bg-(--paper-raised)/70 font-semibold after:absolute after:inset-x-0 after:-bottom-px after:h-1 after:bg-primary"
+                : "hover:bg-primary/10",
+            )}
+          >
+            {Icon && <Icon aria-hidden className="size-4" />}
+            {text}
+          </button>
+        );
+      })}
     </div>
   );
 }

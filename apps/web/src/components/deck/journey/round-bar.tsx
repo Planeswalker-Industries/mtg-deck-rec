@@ -8,7 +8,7 @@ import { cn } from "cn";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { TEXT_LINK } from "@/lib/constants";
+import { LABELLED_ICON, TEXT_LINK } from "@/lib/constants";
 import { ErrorText } from "@/components/ui/error-text";
 
 /** A copy saved from the round, or the attempt to save one. */
@@ -92,12 +92,6 @@ export function SaveControl({
     </DropdownMenu>
   );
 }
-
-/**
- * A round control: its icon over its name, so the name shows without a hover or a tap that would also act (T102). One
- * touch target tall, the same row height as the icons alone had on a phone, so the swipe card doesn't move.
- */
-const LABELLED_ICON = "h-11 min-w-11 flex-col gap-0.5 px-2 text-xs leading-none";
 
 /** Whether a key press is the player typing somewhere, where shortcuts must not fire. */
 const isTyping = (target: EventTarget | null) => {

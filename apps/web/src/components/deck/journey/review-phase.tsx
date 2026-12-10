@@ -14,7 +14,7 @@ import type { ShoppingCart } from "@/components/decks/use-shopping-cart";
 import { CardPlate } from "@/components/cards/card-plate";
 import { PageTour } from "@/components/tour/page-tour";
 import { Button } from "@/components/ui/button";
-import { PHONE_HIT_AREA, TEXT_LINK, LABEL_TITLE, SECTION_TITLE, FOCUS_RING } from "@/lib/constants";
+import { PHONE_HIT_AREA, TEXT_LINK, LABEL_TITLE, SECTION_TITLE, FOCUS_RING, LABELLED_ICON } from "@/lib/constants";
 import { deckFileName, downloadText } from "@/lib/deck-download";
 import { formatAsOf } from "@/lib/format";
 import { byCost, groupHeading } from "../deck-group-id";
@@ -357,19 +357,20 @@ export function ReviewPhase({
           </div>
           <div className="flex shrink-0 items-center gap-1">
             <RoundControls canUndo={journey.canUndo} onUndo={journey.undo} onStartOver={journey.restart} busy={blocked} tour={TOUR} />
-            {/* Symbols, not words (owner, 2026-11-23): each names itself to screen readers and on hover. */}
+            {/* Icon over word, as Undo and Start over (owner, 2026-12-10). */}
             <div data-tour={`${TOUR}.export`} className="flex gap-1">
-              <CopyDecklistButton text={journey.resultText} iconOnly outline disabled={blocked} />
+              <CopyDecklistButton text={journey.resultText} iconOnly disabled={blocked} />
               <Button
                 type="button"
-                size="icon-lg"
-                variant="outline"
+                variant="ghost"
+                className={LABELLED_ICON}
                 disabled={blocked}
                 aria-label="Download text"
                 title="Download text"
                 onClick={() => downloadText(journey.resultText(), deckFileName(deck.commanders.map((id) => journey.cards.get(id)?.name)))}
               >
                 <Download aria-hidden />
+                Download
               </Button>
             </div>
           </div>

@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { deckFileName, downloadText } from "@/lib/deck-download";
 import { deckExportHref } from "@/lib/deck-export";
+import { LABELLED_ICON } from "@/lib/constants";
 
 /** How long "Copied" stays on the button before it reads "Copy decklist" again. */
 const COPIED_NOTICE_MS = 2000;
@@ -36,17 +37,14 @@ export function CopyDecklistButton({
   disabled = false,
   short = false,
   iconOnly = false,
-  outline = false,
 }: {
-  /** With `iconOnly`: an outline button at the large icon size, for a row of outline buttons (Finish). */
-  outline?: boolean;
   /** The decklist, or a function that builds it at the moment of copying. */
   text: string | (() => string | null);
   size?: "sm" | "lg";
   disabled?: boolean;
   /** A clipboard icon and "Copy", for a row of buttons. */
   short?: boolean;
-  /** The clipboard icon alone (a check while "copied"), for a toolbar. */
+  /** For a toolbar: the clipboard icon (a check while "copied") over its word, as every icon action (`LABELLED_ICON`). */
   iconOnly?: boolean;
 }) {
   const [copy, setCopy] = useState<CopyState>("idle");
@@ -73,14 +71,15 @@ export function CopyDecklistButton({
     <>
       {iconOnly ? (
         <Button
-          variant={outline ? "outline" : "ghost"}
-          size={outline ? "icon-lg" : "icon"}
+          variant="ghost"
+          className={LABELLED_ICON}
           onClick={copyText}
           disabled={disabled}
           aria-label="Copy decklist"
           title="Copy decklist"
         >
           {copy === "copied" ? <Check aria-hidden /> : <ClipboardCopy aria-hidden />}
+          {SHORT_COPY_LABEL[copy]}
         </Button>
       ) : (
         <Button variant="outline" size={size} onClick={copyText} disabled={disabled} {...(short ? { "aria-label": "Copy decklist" } : {})}>
@@ -99,7 +98,7 @@ const CSV_TYPE = "text/csv;charset=utf-8";
 
 /**
  * Copy beside a Download menu of the text file and the CSV, each a link (`href`) or built in the browser (`onSelect`).
- * `iconOnly` drops the words, for a toolbar row.
+ * `iconOnly` sets each word under its icon, for a toolbar row.
  */
 function ExportRow({
   text,
@@ -130,8 +129,12 @@ function ExportRow({
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           {iconOnly ? (
-            <Button type="button" variant="ghost" size="icon" aria-label="Download decklist">
+            <Button type="button" variant="ghost" className={LABELLED_ICON} aria-label="Download decklist">
               <Download aria-hidden />
+              <span className="flex items-center gap-0.5">
+                Download
+                <ChevronDown aria-hidden className="size-3" />
+              </span>
             </Button>
           ) : (
             <Button type="button" variant="outline" size="sm">
@@ -156,7 +159,17 @@ function ExportRow({
  * The copied text is the same decklist the text download holds, built on the server beside the page, so copying
  * needs no request. Downloads go to the export route, which checks visibility the same way the page does.
  */
-export function DeckExport({ text, commanderSlug, code, iconOnly = false }: { text: string; commanderSlug: string; code: string; iconOnly?: boolean }) {
+export function DeckExport({
+  text,
+  commanderSlug,
+  code,
+  iconOnly = false,
+}: {
+  text: string;
+  commanderSlug: string;
+  code: string;
+  iconOnly?: boolean;
+}) {
   return (
     <ExportRow
       iconOnly={iconOnly}
