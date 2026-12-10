@@ -55,13 +55,11 @@ Commands:
                             instead of "recall rises"; buckets and non-staple recall are checked the same.
                             Exits 1 when the gate fails. Report in MTG_DATA_DIR/reports; reads only
   eval:ranker --snapshot file | --from file [--held-after YYYY-MM] [--fit-decks N] [--eval-decks N] [--guard J]
-              [--dump dir] [--final] [--bracket-test] [--count-topdeck] [--rebuild [--rebuild-decks N] [--collections file]]
+              [--final] [--bracket-test] [--count-topdeck] [--rebuild [--rebuild-decks N] [--collections file]]
               [--without "feature[,feature…]"] [--row file.json]
               [--journey --ease-row v4.json [--ease-row-pruned v4.json --ease-links N] [--rebuild-decks N]
               [--swap-pick arm] [--fix-pick arm]]
               [--ease-ridge share] [--ease-cards N] [--ease-stale-from YYYY-MM] [--ease-neutral q] [--ease-links N]
-              [--plans [k,k…] [--plans-seeds N] [--plans-iterations N]] [--plans-gallery K[:bg|flat][:seed]]
-              [--plans-check K[:bg|flat][:seed][,…]] [--plan-features K[:bg|flat][:seed]]
                             The learned-ranker experiment: --snapshot reads the database once into a file; --from
                             grades every signal alone and conditional logits fitted on older decks against today's
                             ranking, on decks updated after --held-after (half of them; --final grades the other
@@ -71,14 +69,7 @@ Commands:
                             Build's scorer per mode (v2, v2 + the pair gate, the blend + the gate), each deck rebuilt
                             from its own cards plus a binder and from all cards, graded on what of the deck comes
                             back, with the verdict rule's pick per mode; --collections adds the real-collection pass
-                            (a file from eval:collections). Not with --plan-features.
-                            --plans fits the plan model (T122) on the base for each K, seed and background,
-                            caches each fit and grades it by held-out perplexity. --plans-gallery writes a page of
-                            sampled plans from one cached fit, with images and tag names from the local database.
-                            --plans-check runs the plans' intrinsic checks (concentration, tag signature, shared
-                            across commanders) on cached fits and the graded decks, a report per fit.
-                            --plan-features adds the v3 arms (v2 + the deck's plan from one cached fit) to the
-                            ranker experiment, graded against v2 on all decks and the least typical quarter.
+                            (a file from eval:collections).
                             --without "new card" also fits the exported v2 row with those features (names from the v2
                             list) held at 0: their columns leave the solve, so the other weights re-fit; graded as
                             "app v2 refit without ..." beside "app v2"; writes learned-ranker-without-<name>-<stamp>.json
@@ -201,7 +192,6 @@ async function main(): Promise<void> {
       const heldAfter = flagValue(args, '--held-after');
       const fitDecks = number('--fit-decks');
       const evalDecks = number('--eval-decks');
-      const dumpDir = flagValue(args, '--dump');
       const nearDuplicate = number('--guard');
       const easeRidge = number('--ease-ridge');
       const easeCards = number('--ease-cards');
@@ -215,23 +205,6 @@ async function main(): Promise<void> {
         if (!/^\d{4}-\d{2}$/.test(text)) throw new Error(`--ease-stale-from takes a month like 2026-08; got ${text}.`);
         return text;
       };
-      const planFlags = () => {
-        const list = flagValue(args, '--plans');
-        const ks = list && !list.startsWith('--') ? list.split(',').map(Number) : undefined;
-        if (ks?.some((k) => !Number.isInteger(k) || k <= 0)) throw new Error(`--plans takes K values like 100,200; got ${list}.`);
-        const seeds = number('--plans-seeds');
-        const iterations = number('--plans-iterations');
-        return { ...(ks ? { ks } : {}), ...(seeds ? { seeds } : {}), ...(iterations ? { iterations } : {}) };
-      };
-      const parseArm = (flag: string, text: string) => {
-        const [k, background = 'bg', seed = '1'] = text.split(':');
-        const arm = { k: Number(k), background: background !== 'flat', seed: Number(seed) };
-        if (!Number.isInteger(arm.k) || arm.k <= 0 || !Number.isInteger(arm.seed))
-          throw new Error(`${flag} takes K[:bg|flat][:seed], like 100:bg:1.`);
-        return arm;
-      };
-      const armFlag = (flag: string) => parseArm(flag, flagValue(args, flag) ?? '');
-      const armsFlag = (flag: string) => (flagValue(args, flag) ?? '').split(',').map((text) => parseArm(flag, text));
       await evalRanker({
         ...(nearDuplicate ? { nearDuplicate } : {}),
         ...(easeRidge ? { easeRidge } : {}),
@@ -252,20 +225,11 @@ async function main(): Promise<void> {
         ...(flagValue(args, '--ease-row') ? { easeRowFile: flagValue(args, '--ease-row') } : {}),
         ...(number('--rebuild-decks') ? { rebuildDecks: number('--rebuild-decks') } : {}),
         ...(flagValue(args, '--collections') ? { collections: flagValue(args, '--collections') } : {}),
-        planFeatures: args.includes('--plan-features') ? armFlag('--plan-features') : null,
-        plans: args.includes('--plans-gallery')
-          ? { gallery: armFlag('--plans-gallery') }
-          : args.includes('--plans-check')
-            ? { check: armsFlag('--plans-check') }
-            : args.includes('--plans')
-              ? planFlags()
-              : null,
         ...(snapshotOut ? { snapshotOut } : {}),
         ...(snapshotIn ? { snapshotIn } : {}),
         ...(heldAfter ? { heldAfter } : {}),
         ...(fitDecks ? { fitDecks } : {}),
         ...(evalDecks ? { evalDecks } : {}),
-        ...(dumpDir ? { dumpDir } : {}),
       });
       return;
     }

@@ -30,7 +30,7 @@ Hiding cards from a real deck and checking the ranker puts them back grades whet
 - [ ] Keep deck revisions: the corpus overwrites a deck when the crawl sees an update, so no earlier version survives to show what players changed. Storing a deck's previous list on change (a schema change, owner approval) starts the answer key for complete-deck improvement
 - [ ] A revision test for complete decks: do our cuts and swaps predict what players took out and put in, with a blind review of the changes they didn't make
 - [ ] Rebuild test: keep near-duplicates of a graded deck (an earlier version or a copy under the same commander) out of the base, since their commander pairs point at the graded deck's own cards
-- [ ] Pair affinity as two learned features, on-plan and off-plan pairs (T122 plans), refit and gated, in place of the pair gate's dropping of off-plan pairs
+- [ ] Pair affinity as two learned features, on-plan and off-plan pairs (T122 plans; the plan model's code is in the gitignored `experiments/plans-t122/`, out of the repo since T136), refit and gated, in place of the pair gate's dropping of off-plan pairs
 
 ### T027: Large collection imports fail
 
@@ -120,14 +120,14 @@ Recommendations · Owner, 2026-12-09: the app logs every card of a prebuilt deck
 
 Deck tool · Owner, 2026-12-09: "here's my collection, here's my commander" stays the default
 
-- [ ] By default Build guesses the plan from the commander (T122's plan model) and says which one it chose
+- [ ] By default Build guesses the plan from the commander (T122's plan model; the plan model's code is in the gitignored `experiments/plans-t122/`, out of the repo since T136) and says which one it chose
 - [ ] Advanced filters let the player pick the plan, bracket and budget; T131's fit and price inputs read them
 
 ### T129: A learned model trained to build
 
 Recommendations · Owner, 2026-12-07, after T127: v1 and v2 learned from finishing a deck that is 90% done, so they were never trained to build from a commander, where the hand-weighted blend rebuilds more of a real deck (rebuild test +3.4 points)
 
-- [ ] Fit the learned row on the build job (features read as a build from the commander alone sees them) and grade it on the rebuild test in both Build modes against T127's verdict; it replaces the blend in Build only if it wins there. Plan lift and probability (T122's shelved v3 features) may join as features if the fit keeps them
+- [ ] Fit the learned row on the build job (features read as a build from the commander alone sees them) and grade it on the rebuild test in both Build modes against T127's verdict; it replaces the blend in Build only if it wins there. Plan lift and probability (T122's v3 features, retired from the row schema in T136; their code is in the gitignored `experiments/plans-t122/`, out of the repo since T136) may join as features if the fit keeps them
 
 ### T128: "Why this card" on learned scores
 
@@ -137,7 +137,6 @@ Recommendations · Found 2026-12-07 reviewing zero-weight score inputs; display 
 
 - [ ] **Staple row reads backwards:** the fitted staple weight is negative (v2 −0.018, v3 −0.013), so "Widely printed: turns up in a lot of precons and reprints" shows on cards printed *less* than average (staple score under 0.243); checked with hosted's v2 row. Put the raw staple score in `components.staple` at weight 0 and give staple no row (`FEATURE_COMPONENT['staple score']` null)
 - [ ] **Staple tie-break reversed:** `byStaple` (`rank.ts`) reads `components.staple`, which on learned scores is the total or null, so exact ties put the less-printed card first in adds, builds and the journey (`use-deck-journey.ts`); the fix above fixes it
-- [ ] **v3 plan features as "Goes with your cards":** `plan lift (log)` and `plan probability (log)` map to `deck`, whose label means pair affinity, and plan probability is mostly the colours' rate. Give them their own component (a contract change: owner first) or no row, before T127 serves v3
 - [ ] Unit tests on the breakdown with a negative-weight feature: no row for it, the raw staple score kept, `byStaple` puts the wider staple first
 
 ### T125: EASE item-item model in the ranker
@@ -269,7 +268,6 @@ The Report link on deck pages opens the signed-in `/feedback` form. Decide wheth
 
 ## Later
 
-- **T136** Experiment code out of the repo (owner, 2026-12-10): the repo is production code, and experiments stay in the gitignored `experiments/`. Audit what earlier sprints left in `develop` that never shipped (T122's plan features and plan grid, `--plans`/`--plan-features` and the v3 rows; `eval:ranker --dump`; the ablation ladder's arms in `eval-ranker.ts`), move each to `experiments/<topic>/` with a README, and keep only what serves the app or gates a scoring change.
 - **T137** Board wipes in Build (owner, 2026-12-09): at least one board wipe is standard in a Commander deck, but Build's roles are Ramp, Card advantage, Removal and Protection, and wipes count as Removal. First measure how often builds from the rebuild test hold no wipe (the owner expects play rate fills it anyway); only if many do, add a wipe role or band (target from the commander's decks) and grade it on the rebuild test.
 - **T014** Swap votes into scoring: run the `/rate` blind eval (2 raters, 50 cases × 5 commanders, precision@5 and MRR), then read vote counts into `rankSwaps` and pass `eval:holdout`; one candidate measure for T121.
 - **T078** Steer Add with the mana shortfall (T046): favour sources of the short colours, at weight 0 until `eval:holdout` passes (owner, 2026-10-23).
