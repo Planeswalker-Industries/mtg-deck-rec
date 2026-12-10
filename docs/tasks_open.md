@@ -15,7 +15,6 @@ A ticket is a `### Tnnn: Title` heading, one line `Area · note`, then what is l
 
 Deck tool · Sprint `partners-companions` (plan `2026-12-10-partners-companions.md`, owner-approved 2026-12-10); one box per task
 
-- [ ] **Companion saving:** saved decks keep the companion; price totals and coverage count it
 - [ ] **Companion display:** the companion shares the commander's place wherever the commander shows
 - [ ] **Deckbuilder companion:** set and remove a companion
 - [ ] **Sprint end:** review, mock build, touched e2e, PR to `develop`

@@ -59,6 +59,8 @@ import { cardTypes } from '../../scoring/add';
 import { canBeCommander } from '../../formats/commander/eligibility';
 import { companionBreaks, companionRule, companionTest, type CompanionCardFacts } from '../../formats/commander/companion';
 import { CURVE_TOP_MANA_VALUE } from '../../journey/deck-stats';
+import { deckSaveRows } from '../../journey/builder';
+import { decklistText } from '../../parse/decklist-export';
 import { cardQuantity, setCardQuantity } from '../../collection/edit';
 import { deckCoverage, sessionCopies, type CollectionCopies } from '../../collection';
 import { deckCoverageInputSchema, parseInput } from '../schemas';
@@ -1107,9 +1109,10 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
       const isBuilt = before?.isBuilt ?? false;
       // Choices left out keep the stored ones, as save_deck does.
       const choices = statChoices ?? before?.statChoices ?? {};
+      // Stored as save_deck stores it: the commanders, one companion and the 99, nothing from other boards.
       decks.set(id, {
         name,
-        deck,
+        deck: { commanders: deck.commanders, cards: deckSaveRows(deck) },
         isPublic,
         isBuilt,
         ...(bracket === undefined ? {} : { bracket }),
@@ -1123,21 +1126,24 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
       const found = [...decks].find(([id, saved]) => deckCode(id) === code && !saved.ownedByOther);
       if (!found) return delay(fail('NOT_FOUND', 'That deck no longer exists.'));
       const [id, saved] = found;
-      const line = (cardId: number, qty: number) => `${qty} ${getCard(cardId).name}`;
+      const entry = (cardId: number, quantity: number, section: string) => ({
+        name: getCard(cardId).name,
+        quantity,
+        commander: section === 'commander',
+        companion: section === 'companion',
+      });
       return delay(
         ok({
           deckId: id as DeckId,
           code,
           name: saved.name,
           ...(saved.bracket === undefined ? {} : { bracket: saved.bracket }),
-          text: [
-            'Commander',
-            ...saved.deck.commanders.map((cardId) => line(cardId, 1)),
-            '',
-            'Deck',
-            ...saved.deck.cards.filter((c) => c.section === 'main').map((c) => line(c.cardId, c.quantity)),
-            '',
-          ].join('\n'),
+          text: decklistText([
+            ...saved.deck.commanders.map((cardId) => entry(cardId, 1, 'commander')),
+            ...saved.deck.cards
+              .filter((c) => c.section === 'main' || c.section === 'companion')
+              .map((c) => entry(c.cardId, c.quantity, c.section)),
+          ]),
           statChoices: saved.statChoices,
         }),
       );

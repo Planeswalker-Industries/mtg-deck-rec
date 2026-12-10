@@ -13,9 +13,7 @@ const DECK: DeckExportEntry[] = [
 
 describe('decklistText', () => {
   it('writes a Commander block then a Deck block, each alphabetical', () => {
-    expect(decklistText(DECK)).toBe(
-      'Commander\n1 Liesa, Forgotten Archangel\n\nDeck\n1 Page, Loose Leaf\n12 Plains\n1 Sol Ring\n',
-    );
+    expect(decklistText(DECK)).toBe('Commander\n1 Liesa, Forgotten Archangel\n\nDeck\n1 Page, Loose Leaf\n12 Plains\n1 Sol Ring\n');
   });
 
   it('parses back to the same cards, with the commander in its section', () => {
@@ -26,6 +24,35 @@ describe('decklistText', () => {
       [12, 'Plains', 'main'],
       [1, 'Sol Ring', 'main'],
     ]);
+  });
+});
+
+describe('decklistText with a companion', () => {
+  const WITH_COMPANION: DeckExportEntry[] = [...DECK, { name: 'Lurrus of the Dream-Den', quantity: 1, commander: false, companion: true }];
+
+  it('writes a Companion block between the commanders and the deck', () => {
+    expect(decklistText(WITH_COMPANION)).toBe(
+      'Commander\n1 Liesa, Forgotten Archangel\n\nCompanion\n1 Lurrus of the Dream-Den\n\nDeck\n1 Page, Loose Leaf\n12 Plains\n1 Sol Ring\n',
+    );
+  });
+
+  it('parses back with the companion in its own section', () => {
+    const { lines } = parseDecklist(decklistText(WITH_COMPANION));
+    expect(lines.map((l) => [l.name, l.section])).toEqual([
+      ['Liesa, Forgotten Archangel', 'commander'],
+      ['Lurrus of the Dream-Den', 'companion'],
+      ['Page, Loose Leaf', 'main'],
+      ['Plains', 'main'],
+      ['Sol Ring', 'main'],
+    ]);
+  });
+
+  it('round-trips through the CSV export with the companion on its own board', () => {
+    const csv = decklistCsv(WITH_COMPANION);
+    expect(csv.split('\r\n')).toContain('1,Lurrus of the Dream-Den,,,companion');
+    expect(decklistFromFile(csv)).toBe(
+      'Commander\n1 Liesa, Forgotten Archangel\n\nCompanion\n1 Lurrus of the Dream-Den\n\nDeck\n1 Page, Loose Leaf\n12 Plains\n1 Sol Ring',
+    );
   });
 });
 

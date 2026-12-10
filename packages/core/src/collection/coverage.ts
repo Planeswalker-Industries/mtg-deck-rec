@@ -34,13 +34,14 @@ export function deckCoverage(
 ): DeckCoverage {
   const needed = new Map<CardId, number>();
   for (const id of new Set(deck.commanders)) needed.set(id, 1);
+  // The companion is beside the 100 but still a card to own (T126): one copy.
+  const companion = deck.cards.find((entry) => entry.section === 'companion');
+  if (companion) needed.set(companion.cardId, (needed.get(companion.cardId) ?? 0) + 1);
   for (const entry of deck.cards) {
     if (entry.section === 'main') needed.set(entry.cardId, (needed.get(entry.cardId) ?? 0) + entry.quantity);
   }
 
-  const cards: CoverageCard[] = [...needed]
-    .sort(([a], [b]) => a - b)
-    .map(([cardId, quantity]) => ({ cardId, quantity, allocations: [] }));
+  const cards: CoverageCard[] = [...needed].sort(([a], [b]) => a - b).map(([cardId, quantity]) => ({ cardId, quantity, allocations: [] }));
   const result: DeckCoverage = { total: 0, owned: 0, standIn: 0, basic: 0, conflict: 0, missing: 0, cards };
   const free = new Map<number, number>();
   const held = new Map<number, number>();
@@ -51,7 +52,10 @@ export function deckCoverage(
       .filter((d) => (d.copies.get(id) ?? 0) > 0)
       .map((d) => d.deck)
       .sort((a, b) => a.deckId.localeCompare(b.deckId));
-    const heldCount = Math.min(owned, collection.builtDecks.reduce((sum, d) => sum + Math.max(0, d.copies.get(id) ?? 0), 0));
+    const heldCount = Math.min(
+      owned,
+      collection.builtDecks.reduce((sum, d) => sum + Math.max(0, d.copies.get(id) ?? 0), 0),
+    );
     free.set(id, Math.max(owned - heldCount, 0));
     held.set(id, heldCount);
     holdingDecks.set(id, decks);

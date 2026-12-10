@@ -9,7 +9,7 @@ import type {
   SavedDeckSummary,
   StatChoices,
 } from "@mtg/core/contract";
-import { deckSaveRows } from "@mtg/core/journey";
+import { deckSaveRows, savedSection } from "@mtg/core/journey";
 import { deckBudgetSchema, statChoicesSchema } from "@mtg/core/schemas";
 import { decklistText } from "@mtg/core/parse";
 import { fetchCardsById, toCardSummary } from "./cards";
@@ -130,7 +130,8 @@ export async function openSavedDeck(db: AuthClient, code: string, userId: string
   // A card the catalog has since dropped would otherwise come back as a blank line the parser rejects.
   const entries = (rows ?? []).flatMap((row) => {
     const card = cards.get(row.card_id);
-    return card ? [{ name: card.name, quantity: row.quantity, commander: row.section === "commander" }] : [];
+    if (!card) return [];
+    return [{ name: card.name, quantity: row.quantity, commander: row.section === "commander", companion: row.section === "companion" }];
   });
 
   return {
@@ -280,7 +281,7 @@ export interface DeckForEdit {
   deck: DeckInput;
   /** Every card in the deck, for names and images. */
   cards: CardSummary[];
-  /** Each commander's artist, so the editor's header can credit the art it shows. */
+  /** Each commander's and the companion's artist, so the editor's header can credit the art it shows. */
   artists: Record<number, string | null>;
 }
 
@@ -314,15 +315,9 @@ export async function loadDeckForEdit(db: AuthClient, code: string, userId: stri
     bracket: (deck.bracket as Bracket | null) ?? null,
     deck: {
       commanders: kept.filter((r) => r.section === "commander").map((r) => r.card_id as CardId),
-      cards: kept.map((r) => ({
-        cardId: r.card_id as CardId,
-        quantity: r.quantity,
-        section: r.section === "commander" ? "commander" : "main",
-      })),
+      cards: kept.map((r) => ({ cardId: r.card_id as CardId, quantity: r.quantity, section: savedSection(r.section) })),
     },
     cards: [...found.values()].map((row) => toCardSummary(row)),
-    artists: Object.fromEntries(
-      kept.filter((r) => r.section === "commander").map((r) => [r.card_id, found.get(r.card_id)?.artist ?? null]),
-    ),
+    artists: Object.fromEntries(kept.filter((r) => r.section !== "main").map((r) => [r.card_id, found.get(r.card_id)?.artist ?? null])),
   };
 }

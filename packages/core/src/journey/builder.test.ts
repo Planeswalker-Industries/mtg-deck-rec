@@ -68,13 +68,32 @@ describe('deckbuilder edits', () => {
 
 describe('deckSaveRows', () => {
   it('writes a commander once, although a DeckInput keeps it in two places', () => {
-    const rows = deckSaveRows(makeCommander({ commanders: [], cards: [{ cardId: 2 as CardId, quantity: 1, section: 'main' }] }, card(9), 'replace'));
+    const rows = deckSaveRows(
+      makeCommander({ commanders: [], cards: [{ cardId: 2 as CardId, quantity: 1, section: 'main' }] }, card(9), 'replace'),
+    );
     expect(rows.filter((r) => r.section === 'commander')).toEqual([{ cardId: 9, quantity: 1, section: 'commander' }]);
     expect(rows.filter((r) => r.cardId === 2)).toEqual([{ cardId: 2, quantity: 1, section: 'main' }]);
   });
 
   it('keeps a commander given only in commanders', () => {
     expect(deckSaveRows({ commanders: [LIESA], cards: [] })).toEqual([{ cardId: LIESA, quantity: 1, section: 'commander' }]);
+  });
+
+  it('keeps one companion, one copy, beside the commanders and the 99', () => {
+    const rows = deckSaveRows({
+      commanders: [LIESA],
+      cards: [
+        { cardId: LIESA, quantity: 1, section: 'commander' },
+        { cardId: 5 as CardId, quantity: 2, section: 'companion' },
+        { cardId: 6 as CardId, quantity: 1, section: 'companion' },
+        { cardId: 2 as CardId, quantity: 1, section: 'main' },
+      ],
+    });
+    expect(rows).toEqual([
+      { cardId: LIESA, quantity: 1, section: 'commander' },
+      { cardId: 5, quantity: 1, section: 'companion' },
+      { cardId: 2, quantity: 1, section: 'main' },
+    ]);
   });
 
   it('adds up repeated main entries and drops other boards', () => {
@@ -85,7 +104,6 @@ describe('deckSaveRows', () => {
         { cardId: plains.id, quantity: 6, section: 'main' },
         { cardId: 3 as CardId, quantity: 1, section: 'sideboard' },
         { cardId: 4 as CardId, quantity: 1, section: 'maybeboard' },
-        { cardId: 5 as CardId, quantity: 1, section: 'companion' },
       ],
     });
     expect(rows).toEqual([{ cardId: plains.id, quantity: 10, section: 'main' }]);

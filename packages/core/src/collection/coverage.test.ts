@@ -9,7 +9,11 @@ const OTHER_TWIN = 12 as CardId;
 const BASIC = 20 as CardId;
 const COMMANDER = 30 as CardId;
 const unrelated = 40 as CardId;
-const twins = new Map<number, number>([[TARGET, TARGET], [TWIN, TARGET], [OTHER_TWIN, TARGET]]);
+const twins = new Map<number, number>([
+  [TARGET, TARGET],
+  [TWIN, TARGET],
+  [OTHER_TWIN, TARGET],
+]);
 const basics = new Set<number>([BASIC]);
 const input = (commanders: CardId[], cards: DeckInput['cards']): DeckInput => ({ commanders, cards });
 const main = (cardId: CardId, quantity: number): DeckInput['cards'][number] => ({ cardId, quantity, section: 'main' });
@@ -20,19 +24,58 @@ const built = (number: string, copies: [CardId, number][]): BuiltDeck => ({
 });
 
 describe('deckCoverage', () => {
+  it('counts the companion, one copy, beside the commanders and the 99', () => {
+    const COMPANION = 50 as CardId;
+    const deck = input(
+      [COMMANDER],
+      [{ cardId: COMMANDER, quantity: 1, section: 'commander' }, { cardId: COMPANION, quantity: 2, section: 'companion' }, main(TARGET, 1)],
+    );
+    const result = deckCoverage(deck, collection([[COMPANION, 1]]), twins, basics);
+    expect(result).toMatchObject({ total: 3, owned: 1, missing: 2 });
+    expect(result.cards.find((c) => c.cardId === COMPANION)).toEqual({
+      cardId: COMPANION,
+      quantity: 1,
+      allocations: [{ status: 'owned', quantity: 1 }],
+    });
+  });
+
   it('folds repeated main entries, includes each commander once, excludes other sections and assumes basics without inventory', () => {
-    const deck = input([COMMANDER, COMMANDER], [
-      main(TARGET, 2), main(TARGET, 3), main(BASIC, 4),
-      { cardId: COMMANDER, quantity: 1, section: 'commander' },
-      { cardId: unrelated, quantity: 3, section: 'sideboard' },
-      { cardId: unrelated, quantity: 2, section: 'maybeboard' },
-      { cardId: unrelated, quantity: 1, section: 'companion' },
-    ]);
-    const result = deckCoverage(deck, collection([[TARGET, 2], [COMMANDER, 1]]), twins, basics);
+    const deck = input(
+      [COMMANDER, COMMANDER],
+      [
+        main(TARGET, 2),
+        main(TARGET, 3),
+        main(BASIC, 4),
+        { cardId: COMMANDER, quantity: 1, section: 'commander' },
+        { cardId: unrelated, quantity: 3, section: 'sideboard' },
+        { cardId: unrelated, quantity: 2, section: 'maybeboard' },
+      ],
+    );
+    const result = deckCoverage(
+      deck,
+      collection([
+        [TARGET, 2],
+        [COMMANDER, 1],
+      ]),
+      twins,
+      basics,
+    );
     expect(result).toEqual({
-      total: 10, owned: 3, standIn: 0, basic: 4, conflict: 0, missing: 3,
+      total: 10,
+      owned: 3,
+      standIn: 0,
+      basic: 4,
+      conflict: 0,
+      missing: 3,
       cards: [
-        { cardId: TARGET, quantity: 5, allocations: [{ status: 'owned', quantity: 2 }, { status: 'missing', quantity: 3 }] },
+        {
+          cardId: TARGET,
+          quantity: 5,
+          allocations: [
+            { status: 'owned', quantity: 2 },
+            { status: 'missing', quantity: 3 },
+          ],
+        },
         { cardId: BASIC, quantity: 4, allocations: [{ status: 'basic', quantity: 4 }] },
         { cardId: COMMANDER, quantity: 1, allocations: [{ status: 'owned', quantity: 1 }] },
       ],
@@ -42,8 +85,18 @@ describe('deckCoverage', () => {
   it('reports all five states on one target, caps held by owned, and sorts the holding decks', () => {
     const later = built('2', [[TARGET, 2]]);
     const earlier = built('1', [[TARGET, 1]]);
-    const result = deckCoverage(input([], [main(TARGET, 6), main(BASIC, 1)]),
-      collection([[TARGET, 2], [TWIN, 1]], [later, earlier]), twins, basics);
+    const result = deckCoverage(
+      input([], [main(TARGET, 6), main(BASIC, 1)]),
+      collection(
+        [
+          [TARGET, 2],
+          [TWIN, 1],
+        ],
+        [later, earlier],
+      ),
+      twins,
+      basics,
+    );
     expect(result.cards[0]?.allocations).toEqual([
       { status: 'stand-in', quantity: 1, sourceCardId: TWIN },
       { status: 'conflict', quantity: 2, sourceCardId: TARGET, decks: [earlier.deck, later.deck] },
@@ -53,8 +106,22 @@ describe('deckCoverage', () => {
   });
 
   it('splits one target across exact free, twin free, exact held, twin held and missing', () => {
-    const holder = built('1', [[TARGET, 1], [TWIN, 1]]);
-    const result = deckCoverage(input([], [main(TARGET, 6)]), collection([[TARGET, 2], [TWIN, 2]], [holder]), twins, basics);
+    const holder = built('1', [
+      [TARGET, 1],
+      [TWIN, 1],
+    ]);
+    const result = deckCoverage(
+      input([], [main(TARGET, 6)]),
+      collection(
+        [
+          [TARGET, 2],
+          [TWIN, 2],
+        ],
+        [holder],
+      ),
+      twins,
+      basics,
+    );
     expect(result.cards[0]?.allocations).toEqual([
       { status: 'owned', quantity: 1 },
       { status: 'stand-in', quantity: 1, sourceCardId: TWIN },
@@ -67,7 +134,14 @@ describe('deckCoverage', () => {
   it('reserves all exact free copies before spending twins, including when the lower target id goes first', () => {
     const result = deckCoverage(input([], [main(TARGET, 2), main(TWIN, 1)]), collection([[TWIN, 2]]), twins, basics);
     expect(result.cards).toEqual([
-      { cardId: TARGET, quantity: 2, allocations: [{ status: 'stand-in', quantity: 1, sourceCardId: TWIN }, { status: 'missing', quantity: 1 }] },
+      {
+        cardId: TARGET,
+        quantity: 2,
+        allocations: [
+          { status: 'stand-in', quantity: 1, sourceCardId: TWIN },
+          { status: 'missing', quantity: 1 },
+        ],
+      },
       { cardId: TWIN, quantity: 1, allocations: [{ status: 'owned', quantity: 1 }] },
     ]);
   });
@@ -90,12 +164,28 @@ describe('deckCoverage', () => {
   });
 
   it('chooses twins by most remaining supply then lowest id, recalculating after consumption', () => {
-    const result = deckCoverage(input([], [main(TARGET, 5)]), collection([[TWIN, 2], [OTHER_TWIN, 3]]), twins, basics);
+    const result = deckCoverage(
+      input([], [main(TARGET, 5)]),
+      collection([
+        [TWIN, 2],
+        [OTHER_TWIN, 3],
+      ]),
+      twins,
+      basics,
+    );
     expect(result.cards[0]?.allocations).toEqual([
       { status: 'stand-in', quantity: 3, sourceCardId: OTHER_TWIN },
       { status: 'stand-in', quantity: 2, sourceCardId: TWIN },
     ]);
-    const tied = deckCoverage(input([], [main(TARGET, 2)]), collection([[OTHER_TWIN, 1], [TWIN, 1]]), twins, basics);
+    const tied = deckCoverage(
+      input([], [main(TARGET, 2)]),
+      collection([
+        [OTHER_TWIN, 1],
+        [TWIN, 1],
+      ]),
+      twins,
+      basics,
+    );
     expect(tied.cards[0]?.allocations).toEqual([
       { status: 'stand-in', quantity: 1, sourceCardId: TWIN },
       { status: 'stand-in', quantity: 1, sourceCardId: OTHER_TWIN },
@@ -103,14 +193,27 @@ describe('deckCoverage', () => {
   });
 
   it('does not report a conflict with zero owned even if another built deck lists it', () => {
-    expect(deckCoverage(input([], [main(TARGET, 1)]), collection([], [built('1', [[TARGET, 1]])]), twins, basics).cards[0]?.allocations)
-      .toEqual([{ status: 'missing', quantity: 1 }]);
+    expect(
+      deckCoverage(input([], [main(TARGET, 1)]), collection([], [built('1', [[TARGET, 1]])]), twins, basics).cards[0]?.allocations,
+    ).toEqual([{ status: 'missing', quantity: 1 }]);
   });
 
   it('partitions all quantities, never spends a source twice, and leaves inputs untouched', () => {
     const deck = input([COMMANDER], [main(TARGET, 3), main(TWIN, 2), main(OTHER_TWIN, 2)]);
-    const heldDeck = built('1', [[TARGET, 2], [TWIN, 2], [OTHER_TWIN, 1]]);
-    const copies = collection([[TARGET, 3], [TWIN, 2], [OTHER_TWIN, 3], [COMMANDER, 1]], [heldDeck]);
+    const heldDeck = built('1', [
+      [TARGET, 2],
+      [TWIN, 2],
+      [OTHER_TWIN, 1],
+    ]);
+    const copies = collection(
+      [
+        [TARGET, 3],
+        [TWIN, 2],
+        [OTHER_TWIN, 3],
+        [COMMANDER, 1],
+      ],
+      [heldDeck],
+    );
     const beforeDeck = structuredClone(deck);
     const beforeOwned = [...copies.owned];
     const beforeHeld = [...heldDeck.copies];

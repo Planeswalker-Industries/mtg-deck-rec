@@ -498,8 +498,10 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
    * spend (`withSpent(context, journey.spentUsd)`): the money left for suggestions is a ranker input, this is a display.
    */
   const roundIds = roundInIds(journey);
+  // The companion is bought with the deck (T126), so the cart lists it; Deck stats' counts stay on the 100.
+  const cartEntries = useMemo(() => [...journey.after, ...journey.companion], [journey.after, journey.companion]);
   const cart = useShoppingCart({
-    entries: journey.after,
+    entries: cartEntries,
     missing: coverageMissing,
     roundIds,
     // Without a collection a pasted deck counts as the player's own cards: the cart is what the round puts in, and
@@ -744,9 +746,10 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
     if (!analyzed || !copies) return null;
     const byId = new Map<CardId, CardSummary>();
     for (const { resolution } of read) if (resolution.status === "resolved") byId.set(resolution.card.id, resolution.card);
+    // The companion is one more copy to buy (T126).
     const main = analyzed.deck.cards.flatMap((c) => {
-      const card = c.section === "main" ? byId.get(c.cardId) : undefined;
-      return card ? [{ card, quantity: c.quantity }] : [];
+      const card = c.section === "main" || c.section === "companion" ? byId.get(c.cardId) : undefined;
+      return card ? [{ card, quantity: c.section === "companion" ? 1 : c.quantity }] : [];
     });
     const entries = [...analyzed.commanderKey.commanders.map((card) => ({ card, quantity: 1 })), ...main];
     const asOf = entries

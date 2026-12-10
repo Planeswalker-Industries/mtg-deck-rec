@@ -93,6 +93,7 @@ async function DeckDetails({ params, searchParams }: PageProps<"/decks/[commande
         deckId={deck.id}
         isOwner={deck.isOwner}
         commanders={deck.commanders}
+        companion={deck.companion}
         cards={deck.groups.flatMap((g) => g.cards.map(({ card, quantity }) => ({ card, quantity })))}
       >
         <ArtPortraitHeader

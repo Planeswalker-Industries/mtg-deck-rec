@@ -72,32 +72,44 @@ export function makeCommander(deck: DeckInput, card: Pick<CardSummary, 'id'>, mo
 }
 
 /** Replaces one copy of a main-deck card with another card, as a swap from the replacement sheet does. */
-export function swapCard(deck: DeckInput, target: Pick<CardSummary, 'id' | 'typeLine'>, replacement: Pick<CardSummary, 'id' | 'typeLine'>): DeckInput {
+export function swapCard(
+  deck: DeckInput,
+  target: Pick<CardSummary, 'id' | 'typeLine'>,
+  replacement: Pick<CardSummary, 'id' | 'typeLine'>,
+): DeckInput {
   if (mainCopies(deck, target.id) === 0 || !canAdd(deck, replacement)) return deck;
   return addCard(setQuantity(deck, target, mainCopies(deck, target.id) - 1), replacement);
 }
 
-/** One row of a deck as save_deck stores it: the 99 and the commanders, nothing from other boards. */
+/** One row of a deck as save_deck stores it: the commanders, the companion and the 99, nothing from other boards. */
 export type DeckSaveRow = {
   cardId: CardId;
   quantity: number;
-  section: 'commander' | 'main';
+  section: 'commander' | 'companion' | 'main';
 };
+
+/** A stored `deck_cards.section` read back as a deck section; anything unknown is the main deck. */
+export function savedSection(section: string): DeckSaveRow['section'] {
+  return section === 'commander' || section === 'companion' ? section : 'main';
+}
 
 /**
  * Flattens a DeckInput into one row per card and section, the rows save_deck expects. A commander sits in both
  * `commanders` and `cards`, and save_deck writes all rows in one upsert that fails when a key repeats, so each
- * commander must come out once. Repeated main entries add up. Sideboard, maybeboard and companion are left out.
+ * commander must come out once. Repeated main entries add up. A deck keeps one companion (the first), one copy, as
+ * save_deck does. Sideboard and maybeboard are left out.
  */
 export function deckSaveRows(deck: DeckInput): DeckSaveRow[] {
   const rows = new Map<string, DeckSaveRow>();
   const put = (cardId: CardId, section: DeckSaveRow['section'], quantity: number) => {
     const key = `${section}:${cardId}`;
     const existing = rows.get(key);
-    if (section === 'commander') rows.set(key, { cardId, quantity: 1, section });
-    else rows.set(key, { cardId, quantity: (existing?.quantity ?? 0) + quantity, section });
+    if (section === 'main') rows.set(key, { cardId, quantity: (existing?.quantity ?? 0) + quantity, section });
+    else rows.set(key, { cardId, quantity: 1, section });
   };
   for (const cardId of deck.commanders) put(cardId, 'commander', 1);
+  const companion = deck.cards.find((c) => c.section === 'companion');
+  if (companion) put(companion.cardId, 'companion', 1);
   for (const c of deck.cards) {
     if (c.section === 'commander' || c.section === 'main') put(c.cardId, c.section, c.quantity);
   }

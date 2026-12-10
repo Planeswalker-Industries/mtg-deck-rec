@@ -286,8 +286,9 @@ export function ReviewPhase({
       ),
     };
   };
-  const before = deckStats(journey.before);
-  const after = deckStats(journey.after);
+  // The companion is priced with the deck, never counted in it (T126).
+  const before = deckStats(journey.before, journey.companion);
+  const after = deckStats(journey.after, journey.companion);
   const asOf = after.priceAsOf ?? before.priceAsOf;
   const changes = changesOf(journey);
   const outs = changes.flatMap((c) => (c.out ? [c.out] : []));

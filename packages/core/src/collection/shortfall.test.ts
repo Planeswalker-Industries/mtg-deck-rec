@@ -43,6 +43,18 @@ describe('collectionShortfall', () => {
     ]);
   });
 
+  it('counts the companion once, beside the 99', () => {
+    const LURRUS = id(5);
+    const withCompanion: DeckInput = { ...deck, cards: [...deck.cards, { cardId: LURRUS, quantity: 2, section: 'companion' }] };
+    const owned = new Map([
+      [PLAINS, 12],
+      [SOL_RING, 1],
+      [ARCANE_SIGNET, 1],
+      [LIESA, 1],
+    ]);
+    expect(collectionShortfall(withCompanion, owned)).toEqual([{ cardId: LURRUS, missing: 1 }]);
+  });
+
   it('is empty when the collection covers the deck', () => {
     const owned = new Map([
       [LIESA, 1],
