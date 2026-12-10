@@ -239,13 +239,15 @@ export function CardFilters({
           padding="bar"
           role="search"
           aria-label={label}
-          className="sticky top-0 z-20 grid grid-cols-[1fr_auto_1fr] items-center gap-3 max-sm:hidden"
+          // The tools and the view controls keep their width; Colors and Cost take the middle, up to 22rem, and give way
+          // first on a tablet, so Copy and Download never stack.
+          className="sticky top-0 z-20 grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 max-sm:hidden"
         >
           <div className="flex items-center gap-x-4">
             {tools}
             {leading}
           </div>
-          <FilterWheels value={value} onChange={onChange} pips={pips} tourTarget={pipsTourTarget} className="w-88" />
+          <FilterWheels value={value} onChange={onChange} pips={pips} tourTarget={pipsTourTarget} className="mx-auto w-full max-w-88" />
           <div className="justify-self-end">{viewControls}</div>
         </Sheet>
       ) : (

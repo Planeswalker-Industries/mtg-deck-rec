@@ -309,7 +309,7 @@ export function CardPlate({
             className={`pointer-events-none fixed z-60 ${CARD_CORNERS} shadow-lift`}
             style={{ top: preview.top, left: preview.left, width: PREVIEW_WIDTH_PX }}
           >
-            <DealtCard card={card} variant="normal" alt="" sizes={`${PREVIEW_WIDTH_PX}px`} eager />
+            <DealtCard card={card} variant="normal" alt="" sizes={`${PREVIEW_WIDTH_PX}px`} eager alwaysTurn />
           </div>,
           document.body,
         )}

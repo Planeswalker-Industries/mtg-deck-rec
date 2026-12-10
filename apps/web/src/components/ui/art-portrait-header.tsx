@@ -4,9 +4,9 @@ import { ArtPlate } from "@/components/ui/art-plate";
 import type { ArtCreditInfo } from "@/components/ui/art-credit";
 import { Sheet } from "@/components/ui/sheet";
 
-/** The plate column's width from `lg` (the grid's second column), which several arts share. */
+/** The plate column's width from `md` (the grid's second column), which several arts share. */
 const PLATE_REM = 24;
-/** Below `lg` the plate spans the sheet, which several arts share. */
+/** Below `md` the plate spans the sheet, which several arts share. */
 const FULL_VW = 100;
 
 /** One art in the header: a card's art crop and who painted it. */
@@ -17,9 +17,11 @@ export interface PortraitArt {
 
 /**
  * A page's first sheet with the copy on the paper and card art beside it in brass frames (`ArtPlate`), as the opening
- * screens frame their land vistas: a banner across the top on phones and tablets, a 4:3 plate on the right from `lg`,
- * or from `lg` exactly as tall as the copy beside it (`fitCopy`, the saved deck page's, owner 2026-12-03). The saved
- * deck page and its editor open on it (owner, 2026-11-21). No copy sits on the art.
+ * screens frame their land vistas: a banner across the top on phones, a 4:3 plate on the right from `md`, or from `md`
+ * exactly as tall as the copy beside it (`fitCopy`, the saved deck page's, owner 2026-12-03). Never wider than 24rem
+ * from `md`: a Scryfall art crop is about 626 px wide, and stretched across a tablet's sheet it pixelates (owner,
+ * 2026-12-10).
+ * The saved deck page and its editor open on it (owner, 2026-11-21). No copy sits on the art.
  *
  * Several arts (partners, a companion: T126) split the plate evenly, each in its own frame with its own credit in its
  * bottom right corner. An art crop carries no artist line of its own, so an art without `credit` is left out: uncredited
@@ -39,7 +41,7 @@ export function ArtPortraitHeader({
   labelledBy: string;
   /** A Tailwind `object-*` class choosing which part of the art stays in frame. */
   position?: string;
-  /** From `lg`, the plate takes the copy column's height instead of its own 4:3. */
+  /** From `md`, the plate takes the copy column's height instead of its own 4:3. */
   fitCopy?: boolean;
   /** Layout of the copy column. */
   className?: string;
@@ -50,13 +52,13 @@ export function ArtPortraitHeader({
     <Sheet
       padding="wide"
       aria-labelledby={labelledBy}
-      className={cn("grid gap-6 lg:gap-8", shown.length > 0 && "lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)]")}
+      className={cn("grid gap-6 lg:gap-8", shown.length > 0 && "md:grid-cols-[minmax(0,1fr)_minmax(0,24rem)]")}
     >
       {shown.length > 0 && (
         <div
           className={cn(
-            "flex aspect-[16/7] gap-1 lg:order-last",
-            fitCopy ? "lg:aspect-auto lg:self-stretch" : "lg:aspect-[4/3] lg:self-start",
+            "flex aspect-[16/7] gap-1 md:order-last",
+            fitCopy ? "md:aspect-auto md:self-stretch" : "md:aspect-[4/3] md:self-start",
           )}
         >
           {shown.map(({ art, credit }) => (
@@ -64,7 +66,7 @@ export function ArtPortraitHeader({
               key={art}
               src={art}
               credit={credit}
-              sizes={`(min-width: 1024px) ${Math.ceil(PLATE_REM / shown.length)}rem, ${Math.ceil(FULL_VW / shown.length)}vw`}
+              sizes={`(min-width: 768px) ${Math.ceil(PLATE_REM / shown.length)}rem, ${Math.ceil(FULL_VW / shown.length)}vw`}
               position={position}
               priority
               unoptimized

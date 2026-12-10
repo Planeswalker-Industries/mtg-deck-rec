@@ -14,8 +14,7 @@ import type { BrowseSwipeBind } from "./use-browse-swipe";
  * The ‹ › look 28 px but take a 44 px tap: an invisible ring of 8 px around each (the row is 44 px tall, and the word
  * beside them takes no taps).
  */
-const BROWSE_BUTTON =
-  "relative after:absolute after:-inset-2 aria-disabled:cursor-default aria-disabled:opacity-50";
+const BROWSE_BUTTON = "relative after:absolute after:-inset-2 aria-disabled:cursor-default aria-disabled:opacity-50";
 
 /** The ‹ › on the card going in: its options, as a swipe on the card goes through them. */
 /** The ‹ › names on each side: the options for the card going in, the deck's cards on the one going out. */
@@ -63,8 +62,15 @@ export function MoveCard({
   tourTarget?: string;
   deal?: boolean;
 }) {
-  const Face = deal ? DealtCard : CardImage;
   const word = side === "out" ? "Out" : "In";
+  const face = {
+    card,
+    variant: "normal",
+    alt: `${word}: ${card.name}`,
+    sizes: "(max-width: 640px) 40vw, 208px",
+    eager: true,
+    className: side === "out" ? "opacity-80 saturate-50" : undefined,
+  } as const;
   const names = side === "out" ? BROWSE_OUT : BROWSE_IN;
   return (
     <div className="flex min-w-0 flex-col items-center gap-1.5">
@@ -109,14 +115,8 @@ export function MoveCard({
       {/* The width is capped so both cards, the chips and the buttons fit a phone above the Deck stats footer. */}
       <div data-tour={tourTarget} {...swipe} className={cn("relative w-full max-w-28 sm:max-w-52", swipe?.className)}>
         <ZoomableCard card={card}>
-          <Face
-            card={card}
-            variant="normal"
-            alt={`${word}: ${card.name}`}
-            sizes="(max-width: 640px) 40vw, 208px"
-            eager
-            className={side === "out" ? "opacity-80 saturate-50" : undefined}
-          />
+          {/* The journey's cards turn over on every browse, a cached face included (owner, 2026-12-10). */}
+          {deal ? <DealtCard {...face} alwaysTurn /> : <CardImage {...face} />}
         </ZoomableCard>
         {owned && <OwnedCorner />}
       </div>
