@@ -369,7 +369,7 @@ const FINISH: readonly TourStep[] = [
   {
     target: "finish.save",
     prompt: "tap",
-    text: "But, this is your NEW DECK! Why not SAVE it? TAP SAVE! Don't forget a NAME!",
+    text: "But, this is your NEW DECK! Why not SAVE it? TAP FINISH! Don't forget a NAME!",
   },
 ];
 

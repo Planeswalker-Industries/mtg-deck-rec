@@ -110,7 +110,8 @@ interface RoundControlsProps {
   canUndo: boolean;
   onUndo: () => void;
   onStartOver: () => void;
-  save: RoundSave;
+  /** Save, at the right; absent on Finish, whose step in the stepper is the seal that saves (owner, 2026-12-10). */
+  save?: RoundSave;
   /** A save is under way: Save waits for it. */
   busy: boolean;
   /** Receives the element between Start over and Save that the step's `StepStatus` renders into. */
@@ -166,23 +167,25 @@ export function RoundControls({ canUndo, onUndo, onStartOver, save, busy, slotRe
           Start over
         </Button>
         {slotRef && <div ref={slotRef} className="mx-2 flex min-w-0 flex-1 items-center gap-3" />}
-        <SaveControl
-          save={save}
-          busy={busy}
-          trigger={({ menu, ...props }) => (
-            <Button type="button" variant="ghost" className={LABELLED_ICON} data-tour={tour && `${tour}.save`} {...props}>
-              <Save aria-hidden />
-              {menu ? (
-                <span className="flex items-center gap-0.5">
-                  Save
-                  <ChevronDown aria-hidden className="size-3" />
-                </span>
-              ) : (
-                "Save"
-              )}
-            </Button>
-          )}
-        />
+        {save && (
+          <SaveControl
+            save={save}
+            busy={busy}
+            trigger={({ menu, ...props }) => (
+              <Button type="button" variant="ghost" className={LABELLED_ICON} data-tour={tour && `${tour}.save`} {...props}>
+                <Save aria-hidden />
+                {menu ? (
+                  <span className="flex items-center gap-0.5">
+                    Save
+                    <ChevronDown aria-hidden className="size-3" />
+                  </span>
+                ) : (
+                  "Save"
+                )}
+              </Button>
+            )}
+          />
+        )}
       </div>
 
       <Dialog open={confirming} onOpenChange={setConfirming}>
@@ -224,7 +227,7 @@ export function RoundBar(props: RoundControlsProps) {
   return (
     <div className="flex flex-col gap-1.5">
       <RoundControls {...props} />
-      <CopySaveStatus save={props.save} />
+      {props.save && <CopySaveStatus save={props.save} />}
     </div>
   );
 }

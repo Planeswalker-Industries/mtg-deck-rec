@@ -46,14 +46,15 @@ export function JourneyStepper({
   const at = phases.indexOf(phase);
   return (
     <nav aria-label="Deck upgrade steps">
-      <ol className={cn("grid gap-1.5", STEP_COLUMNS[phases.length] ?? "grid-cols-4")}>
+      <ol className={cn("grid items-center gap-1.5", STEP_COLUMNS[phases.length] ?? "grid-cols-4")}>
         {phases.map((step, i) => {
           const { name, Icon } = STEPS[step];
           const current = i === at;
           const done = i < at;
           if (current && step === "review" && save) {
             return (
-              <li key={step} className="min-w-0">
+              // Finish's tour ends on it: `finish.save`.
+              <li key={step} data-tour="finish.save" className="min-w-0">
                 <SaveControl
                   save={save.save}
                   busy={save.busy}

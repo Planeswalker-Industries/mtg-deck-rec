@@ -166,10 +166,10 @@ export function roundInIds(journey: DeckJourney): CardId[] {
 }
 
 /**
- * Finish: the round's result, shown rather than told. It leads with "Deck Complete!" and the round's Undo, Start over and
- * Save in its top right (owner, 2026-11-23), the cart total and Buy on TCGplayer as the seal (or, when the collection
- * supplies every card, the upgrades worth buying and their Buy), with Copy and Download in one outline row
- * beside it (T102); the card count sits on the heading's line (owner, 2026-11-24). Then one Deck stats sheet: the deck's
+ * Finish: the round's result, shown rather than told. It leads with "Deck Complete!" and, on its line, the round's Undo
+ * and Start over and the Copy and Download symbols (owner, 2026-12-10; the stepper's Finish seal saves); the card count
+ * sits on the heading's line too (owner, 2026-11-24). Under it, when there are cards to buy, the cart total and Buy on
+ * TCGplayer (or, when the collection supplies every card, the upgrades worth buying and their Buy) (T102). Then one Deck stats sheet: the deck's
  * value before and after (with a collection), each stat line as a ring from where the round started to where it ends
  * against its aim, and each line still off with its reason and what the player can do about it (T087). Then the shopping list, every change as card plates (Out beside
  * In) and the finished decklist laid out by type on the plates the deck editor uses.
@@ -315,6 +315,7 @@ export function ReviewPhase({
   // The shopping list shows unless it would only repeat the top sheet's "You own every card." (its scope toggle and a
   // removal's empty state still have a use there).
   const listed = !(cart.list?.count === 0 && cart.removed.length === 0 && !cart.scopeToggle);
+  const toBuy = (cart.list?.count ?? 0) > 0;
   const nothingToBuy = cart.fromCollection
     ? "You own every card."
     : cart.removed.length > 0
@@ -324,8 +325,8 @@ export function ReviewPhase({
         : "Nothing to buy.";
 
   /*
-   * Finish leads with the deck being done and what it costs to get (T102): the total and Buy, the page's seal, then the
-   * other ways to take the deck away in one outline row. Deck stats, the lines still off and their Fix links follow in one
+   * Finish leads with the deck being done, the ways to take it away beside it, and what it costs to get (T102): the
+   * total and Buy, when there is anything to buy. Deck stats, the lines still off and their Fix links follow in one
    * sheet; then the shopping list, the changes and the decklist. On a phone that is one column. From xl (the Deck stats
    * rail already takes a right column from lg) the shopping list is an aside on the right from the top, kept in view
    * while the rest scrolls; the left items name only their column, so auto-placement stacks them in rows 1-4 beside it.
@@ -336,10 +337,11 @@ export function ReviewPhase({
       <PageTour id={TOUR} />
       <Sheet padding="compact" inset aria-labelledby="review-ready" className="flex flex-col gap-3 xl:col-start-1">
         {/*
-          The round's Undo, Start over and Save sit in the top right, as on every step, on the heading's line (owner,
-          2026-11-23): the heading steps down a size on phones so both fit the 390 px width.
+          The round's Undo and Start over, then Copy and Download, sit in the top right on the heading's line (owner,
+          2026-11-23; Save left for the Finish seal and Copy and Download moved up, 2026-12-10). One line at 390 px: the
+          count drops under the heading rather than the buttons under it.
         */}
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center justify-between gap-1 sm:gap-2">
           {/*
             The card count beside the heading, as the Decklist's: before → after only when the round changed it. Outside
             the <h2>, so the heading (and the section it names) keeps its plain name.
@@ -353,15 +355,24 @@ export function ReviewPhase({
               <span className="text-sm text-muted-foreground"> cards</span>
             </span>
           </div>
-          <RoundControls
-            canUndo={journey.canUndo}
-            onUndo={journey.undo}
-            onStartOver={journey.restart}
-            save={save}
-            busy={blocked}
-            className="shrink-0"
-            tour={TOUR}
-          />
+          <div className="flex shrink-0 items-center gap-1">
+            <RoundControls canUndo={journey.canUndo} onUndo={journey.undo} onStartOver={journey.restart} busy={blocked} tour={TOUR} />
+            {/* Symbols, not words (owner, 2026-11-23): each names itself to screen readers and on hover. */}
+            <div data-tour={`${TOUR}.export`} className="flex gap-1">
+              <CopyDecklistButton text={journey.resultText} iconOnly outline disabled={blocked} />
+              <Button
+                type="button"
+                size="icon-lg"
+                variant="outline"
+                disabled={blocked}
+                aria-label="Download text"
+                title="Download text"
+                onClick={() => downloadText(journey.resultText(), deckFileName(deck.commanders.map((id) => journey.cards.get(id)?.name)))}
+              >
+                <Download aria-hidden />
+              </Button>
+            </div>
+          </div>
         </div>
         {overBy > 0 && (
           <Alert variant="warning">
@@ -378,7 +389,11 @@ export function ReviewPhase({
             </AlertDescription>
           </Alert>
         )}
-        <CartTotal cart={cart} emptyText={nothingToBuy} />
+        {/*
+          With nothing to buy the total and Buy say nothing worth a row (owner, 2026-12-10); a collection that supplies
+          every card still says so, ahead of its upgrades.
+        */}
+        {(toBuy || cart.fromCollection) && <CartTotal cart={cart} emptyText={nothingToBuy} />}
         {/*
           A deck the collection fully supplies has nothing to buy, so Finish offers what would improve it instead (T102),
           with its own Buy in the seal's place.
@@ -386,25 +401,9 @@ export function ReviewPhase({
         {offerUpgrades && journey.workingContext && (
           <Upgrades context={journey.workingContext} onBuy={onBuy} saved={buySaved} className="border-t border-seam pt-3" tour={TOUR} />
         )}
-        {/* From sm the outline row sits beside Buy rather than under it, so the sheet isn't half empty on a wide screen. */}
-        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-start">
+        {toBuy && (
           <BuyButtons carts={cart.carts} onBuy={onBuy} saved={buySaved} seal className="max-sm:items-stretch max-sm:[&_a]:flex-1" />
-          {/* Symbols, not words (owner, 2026-11-23): each names itself to screen readers and on hover. */}
-          <div data-tour={`${TOUR}.export`} className="flex flex-wrap gap-2 sm:py-1">
-            <CopyDecklistButton text={journey.resultText} iconOnly outline disabled={blocked} />
-            <Button
-              type="button"
-              size="icon-lg"
-              variant="outline"
-              disabled={blocked}
-              aria-label="Download text"
-              title="Download text"
-              onClick={() => downloadText(journey.resultText(), deckFileName(deck.commanders.map((id) => journey.cards.get(id)?.name)))}
-            >
-              <Download aria-hidden />
-            </Button>
-          </div>
-        </div>
+        )}
         <CopySaveStatus save={save} />
         {stale && (
           <p role="status" className="text-sm text-muted-foreground">
