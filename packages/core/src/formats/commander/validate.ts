@@ -69,6 +69,10 @@ export function validateCommanderDeck(
     if (!c.canBeCommander) issue('INVALID_COMMANDER', `${c.name} can't be your commander.`, c.id);
   }
   const [first, second] = commanders;
+  // A Background leads only beside a Choose a Background commander; two Backgrounds are the pair issue below.
+  if (first && commanders.length === 1 && first.canBeCommander && first.partnerKind === 'background') {
+    issue('INVALID_COMMANDER', `${first.name} is a Background: add a commander with Choose a Background.`, first.id);
+  }
   if (first && second && commanders.length === 2 && !isValidPartnerPair(first, second)) {
     issue('INVALID_PARTNER_PAIR', `${first.name} and ${second.name} can't be commanders together.`);
   }

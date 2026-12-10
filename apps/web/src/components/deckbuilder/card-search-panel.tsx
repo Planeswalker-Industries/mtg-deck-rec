@@ -260,11 +260,13 @@ export function CardSearchPanel({
       setResults({ status: "error", message: r.error.message });
       return;
     }
-    setResults((prev) => ({
-      status: "ready",
-      cards: offset > 0 && prev.status === "ready" ? [...prev.cards, ...r.data] : r.data,
-      more: r.data.length === PAGE_SIZE,
-    }));
+    setResults((prev) => {
+      if (offset === 0 || prev.status !== "ready") return { status: "ready", cards: r.data, more: r.data.length === PAGE_SIZE };
+      // A commander search drops Backgrounds from a larger page on the server, so the next page can start a few cards
+      // early: keep each card once.
+      const shown = new Set(prev.cards.map((c) => c.id));
+      return { status: "ready", cards: [...prev.cards, ...r.data.filter((c) => !shown.has(c.id))], more: r.data.length === PAGE_SIZE };
+    });
   }
 
   // A new commander means new colours: the results on screen were found for the old ones, so the search runs again,

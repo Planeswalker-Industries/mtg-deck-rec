@@ -1212,7 +1212,8 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
       if (needle.length < 2 && !filtered) return delay(fail('VALIDATION', 'Type at least 2 letters.'));
       const hits = mockCards
         .filter((c) => needle.length < 2 || c.name.toLowerCase().includes(needle))
-        .filter((c) => !commanderEligible || isCommanderEligible(c))
+        // A first commander pick never offers a Background, as on the server: it can't lead alone.
+        .filter((c) => !commanderEligible || (isCommanderEligible(c) && c.partner !== 'background'))
         .filter((c) => colorIdentity === undefined || withinIdentity(c, colorIdentity))
         .filter((c) => types.every((t) => cardTypes(c.typeLine).includes(t)))
         .filter((c) => manaValues.length === 0 || manaValues.some((bar) => inBar(c.manaValue, bar)))
@@ -1348,7 +1349,7 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
       const needle = q.trim().toLowerCase();
       const hits = mockCards
         .filter((c) => c.name.toLowerCase().includes(needle))
-        .filter((c) => !opts?.commanderEligible || isCommanderEligible(c))
+        .filter((c) => !opts?.commanderEligible || (isCommanderEligible(c) && c.partner !== 'background'))
         .slice(0, opts?.limit ?? 10);
       return delay(hits, 50);
     },

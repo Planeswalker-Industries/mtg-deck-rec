@@ -33,9 +33,16 @@ export interface SearchResult {
   source: SearchSource;
 }
 
-/** Cards whose name matches the query, best match first (see public.search_cards). */
+/** A plain name search's results when the caller names no limit. */
+const PLAIN_DEFAULT_LIMIT = 8;
 /** The deckbuilder's page of results when it browses with filters. */
 const FILTERED_DEFAULT_LIMIT = 20;
+/**
+ * Extra cards a first commander pick asks for, so the page still fills once Backgrounds are dropped (a Background
+ * leads only beside a Choose a Background commander). A name or a top-commanders browse rarely matches more Backgrounds
+ * than this, and the commander picker's 8 plus this stays within search_cards' cap of 20.
+ */
+const BACKGROUND_OVERFETCH = 12;
 /** A name shorter than this is not a name search: the filters alone decide, and the deckbuilder browses. */
 const MIN_QUERY_CHARS = 2;
 
@@ -55,21 +62,40 @@ export interface CardSearchQuery {
   partnerFor?: CardId | undefined;
 }
 
-export async function searchCards(db: PublicClient, input: CardSearchQuery): Promise<SearchResult> {
-  const { q, commanderEligible = false, limit = 8 } = input;
-  const query = normalizeName(q);
-  if (input.partnerFor !== undefined) {
-    return { cards: await searchPartners(db, input.partnerFor, query, limit, input.ownedCardIds), source: "postgres-partners" };
-  }
-  // The deckbuilder's search: narrowed by colours, type or mana value, or paged past the first screen. It browses by
-  // play rate when there is no name, so unlike a plain search an empty query is a real question here.
-  const filtered =
+/**
+ * The deckbuilder's search: narrowed by colours, type or mana value, or paged past the first screen. It browses by play
+ * rate when there is no name, so unlike a plain search an empty query is a real question here.
+ */
+function isFilteredSearch(input: CardSearchQuery): boolean {
+  return (
     input.colorIdentity !== undefined ||
     (input.cardTypes?.length ?? 0) > 0 ||
     (input.manaValues?.length ?? 0) > 0 ||
     (input.offset ?? 0) > 0 ||
     input.sort !== undefined ||
-    input.ownedCardIds !== undefined;
+    input.ownedCardIds !== undefined
+  );
+}
+
+/**
+ * Cards whose name matches the query, best match first (see public.search_cards), or the deckbuilder's filtered page.
+ * A commander search that isn't for a partner is a first pick, which never offers a Background: it can't lead alone.
+ * Every backend answers it, so the Backgrounds are dropped here, from a page asked a little larger to make up for them.
+ */
+export async function searchCards(db: PublicClient, input: CardSearchQuery): Promise<SearchResult> {
+  if (!input.commanderEligible || input.partnerFor !== undefined) return searchAnyCards(db, input);
+  const limit = input.limit ?? (isFilteredSearch(input) ? FILTERED_DEFAULT_LIMIT : PLAIN_DEFAULT_LIMIT);
+  const result = await searchAnyCards(db, { ...input, limit: limit + BACKGROUND_OVERFETCH });
+  return { ...result, cards: result.cards.filter((card) => card.partner !== "background").slice(0, limit) };
+}
+
+async function searchAnyCards(db: PublicClient, input: CardSearchQuery): Promise<SearchResult> {
+  const { q, commanderEligible = false, limit = PLAIN_DEFAULT_LIMIT } = input;
+  const query = normalizeName(q);
+  if (input.partnerFor !== undefined) {
+    return { cards: await searchPartners(db, input.partnerFor, query, limit, input.ownedCardIds), source: "postgres-partners" };
+  }
+  const filtered = isFilteredSearch(input);
   if (!filtered && query.length < 2) return { cards: [], source: "empty" };
 
   // A collection can run to tens of thousands of ids, which no index filter should carry; Postgres matches them as a

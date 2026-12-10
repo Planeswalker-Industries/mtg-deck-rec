@@ -191,4 +191,30 @@ describe('validateCommanderDeck', () => {
     const notACommander = card({ name: 'Sol Ring' });
     expect(codes(validateCommanderDeck([notACommander], [], 3))).toContain('INVALID_COMMANDER');
   });
+
+  describe('Backgrounds', () => {
+    const background = card({ name: 'Raised by Giants', canBeCommander: true, partnerKind: 'background' });
+    const otherBackground = card({ name: 'Cloakwood Hermit', canBeCommander: true, partnerKind: 'background' });
+    const wilson = card({ name: 'Wilson, Refined Grizzly', canBeCommander: true, partnerKind: 'choose_background' });
+
+    it('flags a Background alone, naming it and what it needs', () => {
+      const issues = validateCommanderDeck([background], [], 3).filter((i) => i.code === 'INVALID_COMMANDER');
+      expect(issues).toHaveLength(1);
+      expect(issues[0]?.cardId).toBe(background.id);
+      expect(issues[0]?.message).toContain('Raised by Giants');
+      expect(issues[0]?.message).toContain('Choose a Background');
+    });
+
+    it('flags two Backgrounds as a pair issue only', () => {
+      const issues = codes(validateCommanderDeck([background, otherBackground], [], 3));
+      expect(issues).toContain('INVALID_PARTNER_PAIR');
+      expect(issues).not.toContain('INVALID_COMMANDER');
+    });
+
+    it('accepts a Choose a Background commander with a Background', () => {
+      const issues = codes(validateCommanderDeck([wilson, background], [], 3));
+      expect(issues).not.toContain('INVALID_COMMANDER');
+      expect(issues).not.toContain('INVALID_PARTNER_PAIR');
+    });
+  });
 });
