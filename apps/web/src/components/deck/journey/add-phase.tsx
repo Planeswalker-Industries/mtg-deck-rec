@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { TriangleAlert } from "lucide-react";
+import { Library, TriangleAlert } from "lucide-react";
 import { COMMANDER_DECK_SIZE } from "@mtg/core/commander";
 import type { AddSuggestion, CardSummary } from "@mtg/core/contract";
 import { shortOfTarget, type StatLine } from "@mtg/core/journey";
@@ -13,7 +13,7 @@ import { tourPending } from "@/lib/tour-store";
 import { useChipsFor } from "../deck-stats/stat-preview";
 import { Button } from "@/components/ui/button";
 import { ErrorText } from "@/components/ui/error-text";
-import { PHONE_HIT_AREA, PILL_OFF, PILL_ON, TEXT_LINK } from "@/lib/constants";
+import { PHONE_HIT_AREA, PILL_OFF, PILL_ON } from "@/lib/constants";
 import { PriceTag } from "@/components/cards/buy-price";
 import { formatAsOf, formatPercent } from "@/lib/format";
 import { PanelError, PanelLoading } from "../panel-state";
@@ -32,23 +32,22 @@ const PREFETCH_CARDS = 4;
 /**
  * The roles a suggestion fills, as the counts it moves: "protection: 3 → 4 of 8". Read from the card's tracked roles
  * against Deck stats' lines, for the lines still short of their target (the ones the server picked it for); without the
- * card's roles, the role names the server gave. `counts: false` names the roles only: the swipe view shows the counts
- * as chips under the card.
+ * card's roles, the role names the server gave. The list view only: the swipe view shows the same as chips under the
+ * card, so a line there would repeat them (owner, 2026-12-10).
  */
-function fills({ card, fillsRoles }: AddSuggestion, roles: readonly StatLine[], counts: boolean): string | null {
-  const moved =
-    counts && card.roles
-      ? roles
-          .filter((role) => card.roles?.includes(role.key) && role.value < role.target)
-          .map((role) => `${role.label.toLowerCase()}: ${role.value} → ${role.value + 1} of ${Math.round(role.target)}`)
-      : [];
+function fills({ card, fillsRoles }: AddSuggestion, roles: readonly StatLine[]): string | null {
+  const moved = card.roles
+    ? roles
+        .filter((role) => card.roles?.includes(role.key) && role.value < role.target)
+        .map((role) => `${role.label.toLowerCase()}: ${role.value} → ${role.value + 1} of ${Math.round(role.target)}`)
+    : [];
   const named = moved.length > 0 ? moved : fillsRoles.map((r) => r.label.toLowerCase());
   return named.length > 0 ? `Adds ${named.join(", ")}` : null;
 }
 
 /**
- * Why a suggestion is here, in one or two short lines. With a collection, an owned card shows as owned and only the
- * others show a price, so a price reads as a card to buy.
+ * Why a suggestion is here, in one or two short lines. With a collection, an owned card says "Owned" where the price
+ * would be and only the others show a price, so a price reads as a card to buy (owner, 2026-12-10).
  */
 function Why({
   suggestion,
@@ -59,11 +58,11 @@ function Why({
   suggestion: AddSuggestion;
   roles: readonly StatLine[];
   hasCollection: boolean;
-  /** False where the counts show as chips under the card (the swipe view). Prices of cards to buy carry no date (owner, 2026-11-18). */
+  /** False where the roles show as chips under the card (the swipe view). Prices of cards to buy carry no date (owner, 2026-11-18). */
   counts?: boolean;
 }) {
   const { card, corpus, owned } = suggestion;
-  const adds = fills(suggestion, roles, counts);
+  const adds = counts ? fills(suggestion, roles) : null;
   return (
     <span className="flex flex-col items-start gap-0.5">
       {adds && <span className="font-semibold text-add">{adds}</span>}
@@ -72,8 +71,15 @@ function Why({
           {corpus.limited ? "New card, little play data yet" : `In ${formatPercent(corpus.inclusionRate)} of decks`}
         </span>
       )}
-      {/* Inside a pocket that adds its card (the list), the price is plain text; the intro gives the date. */}
-      {!(hasCollection && owned) && <PriceTag price={card.price} interactive={!counts} />}
+      {hasCollection && owned ? (
+        <span className="inline-flex items-center gap-1">
+          <Library aria-hidden className="size-3.5" />
+          Owned
+        </span>
+      ) : (
+        // Inside a pocket that adds its card (the list), the price is plain text; the intro gives the date.
+        <PriceTag price={card.price} interactive={!counts} />
+      )}
     </span>
   );
 }
@@ -335,13 +341,8 @@ export function AddPhase({
   return (
     <div className="flex flex-col gap-3">
       {intro}
-      <StepStatus count={<AddsCounter count={`${size} / ${COMMANDER_DECK_SIZE}`} adds={adds} onTakeOut={undo} />}>
-        {combos.length > 0 && (
-          <button type="button" onClick={journey.add.openCombos} className={cn(TEXT_LINK, PHONE_HIT_AREA, "text-sm")}>
-            Combos ({combos.length})
-          </button>
-        )}
-      </StepStatus>
+      {/* No Combos link here: Next goes through Combos when there are any (owner, 2026-12-10). */}
+      <StepStatus count={<AddsCounter count={`${size} / ${COMMANDER_DECK_SIZE}`} adds={adds} onTakeOut={undo} />} />
       {/* Add's tour, once its swipe card is dealt. */}
       {view === "swipe" && room > 0 && <PageTour id="add" />}
       {room > 0 && <RolePills short={short} filter={filter} onChange={changeFilter} />}

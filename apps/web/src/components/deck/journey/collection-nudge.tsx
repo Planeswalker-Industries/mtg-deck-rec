@@ -10,9 +10,10 @@ const COPY = {
     title: "Keep the cards you own",
     body: "Import your collection and Cut marks the cards you don't own, so the deck you end with is one you can sleeve up.",
   },
+  // Add says it in the title alone (owner, 2026-12-10).
   add: {
-    title: "Add cards you already own",
-    body: "These come from every card in print. Import your collection and Add deals the cards you own instead of ones to buy.",
+    title: "Build from your collection",
+    body: null,
   },
   fix: {
     title: "Fix it with cards you already own",
@@ -42,11 +43,11 @@ export function CollectionNudge({ href, step }: { href: Route; step: keyof typeo
         <h2 id={`collection-nudge-${step}`} className="font-semibold">
           {title}
         </h2>
-        <p className="mt-1 text-sm text-muted-foreground">{body}</p>
+        {body && <p className="mt-1 text-sm text-muted-foreground">{body}</p>}
       </div>
       <Link href={href} className={buttonVariants({ variant: "outline", size: "lg", className: "shrink-0 gap-2" })}>
         <Library aria-hidden className="size-4" />
-        Import your collection
+        Import
       </Link>
     </Sheet>
   );

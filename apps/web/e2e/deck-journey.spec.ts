@@ -822,8 +822,9 @@ test("Add's combos: ready and upgrade sections, and Add Combo", async ({ page })
   const recs = await analyzeDeck(page);
   await expect(recs.getByRole("region", { name: "Cards to add" }).getByRole("button", { name: /^Add / })).toBeVisible({ timeout: 60_000 });
 
-  // The deck holds Sol Ring and Counterspell, each one card short of a stand-in combo.
-  await recs.getByRole("button", { name: "Combos (2)" }).click();
+  // The deck holds Sol Ring and Counterspell, each one card short of a stand-in combo. Add's Next goes through them.
+  await recs.getByRole("button", { name: "Show as a list" }).click();
+  await recs.getByRole("button", { name: "Next: combos" }).click();
   await expect(recs.getByRole("heading", { name: "Combos" })).toBeVisible();
   await expect(recs.getByRole("link", { name: "Commander Spellbook" })).toHaveAttribute("href", "https://commanderspellbook.com/");
   // No collection: the ready section is the way to upload one.
