@@ -56,9 +56,10 @@ describe('settingForBudget', () => {
     expect(settingForBudget({ spendUsd: 0 }, 'off')).toBe('only');
   });
 
-  it('is every card without a limit', () => {
-    expect(settingForBudget(undefined, 'first')).toBe('off');
-    expect(settingForBudget({}, 'only')).toBe('off');
+  it('leaves the setting alone without a limit, apart from lifting owned only', () => {
+    expect(settingForBudget(undefined, 'first')).toBe('first');
+    expect(settingForBudget(undefined, 'off')).toBe('off');
+    expect(settingForBudget({}, 'only')).toBe('first');
   });
 
   it('moves owned only up to owned first for any other amount and leaves the rest', () => {

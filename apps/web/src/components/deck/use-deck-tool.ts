@@ -300,7 +300,7 @@ export function useDeckTool(
   }
   /**
    * Moves the collection setting to the one a budget asks for (`settingForBudget`, owner 2026-12-09): a $0 field is
-   * owned only, no limit is every card. Returns the setting it leaves.
+   * owned only, and any other budget lifts owned only to owned first. Returns the setting it leaves.
    */
   function followBudget(budget: DeckBudget | undefined): CollectionMode {
     const setting = settingForBudget(budget, collectionModeRef.current);

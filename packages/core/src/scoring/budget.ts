@@ -44,20 +44,17 @@ export type CollectionSetting = 'off' | OwnershipMode;
 /** Whether a budget lets no unowned card in: either field at $0. */
 export const ownedOnlyBudget = (budget: DeckBudget | undefined): boolean => budget?.cardCapUsd === 0 || budget?.spendUsd === 0;
 
-/** Whether a budget sets no limit at all. */
-const noLimit = (budget: DeckBudget | undefined): boolean => budget?.cardCapUsd === undefined && budget?.spendUsd === undefined;
-
 /** The ownership mode a budget asks for once the collection is in use: owned only at $0, owned first otherwise. */
 export const ownedModeFor = (budget: DeckBudget | undefined): OwnershipMode => (ownedOnlyBudget(budget) ? 'only' : 'first');
 
 /**
  * The collection setting a budget the player set (or a deck opened with) moves to (owner, 2026-12-09): a $0 field is
- * owned only, no limit at all is every card, and any other amount takes owned only up to owned first and leaves the
- * rest as they are.
+ * owned only, and any other budget, no limit included, takes owned only up to owned first and leaves the rest as they
+ * are. The setting is kept per browser and the budget per deck, so only a $0 budget, which leaves nothing to buy, moves
+ * it any further.
  */
 export function settingForBudget(budget: DeckBudget | undefined, setting: CollectionSetting): CollectionSetting {
   if (ownedOnlyBudget(budget)) return 'only';
-  if (noLimit(budget)) return 'off';
   return setting === 'only' ? 'first' : setting;
 }
 
