@@ -59,6 +59,7 @@ import {
   type PlanCache,
   type RankGroup,
   couldHaveRun,
+  PREVIEW_MONTHS,
   colourIdentityDecks,
   EASE_MAX_ITEMS,
   EASE_MIN_DECKS,
@@ -187,6 +188,11 @@ const MS_PER_SECOND = 1000;
 const EASE_PRUNED_LINKS = { top50: 50, top25: 25 } as const;
 /** Commanders whose EASE models are fitted ahead of the one being graded, per pool worker: keeps every worker busy. */
 const EASE_LOOKAHEAD_PER_WORKER = 2;
+/**
+ * The journey's EASE input for a card outside the model when `--ease-neutral` is unset: the 90th percentile of the
+ * list's EASE scores, the neutral the approved v4 row was fitted on (T125 Task 7's release-slice check).
+ */
+const JOURNEY_EASE_NEUTRAL_QUANTILE = 0.9;
 /** Plan contexts for colours the plan fit never saw still score: lift alone, a mixture of one expected card. */
 const FALLBACK_EXPECTED_CARDS = 1;
 /** Commanders graded between checkpoints: a stopped run loses at most this much grading, a few seconds' worth. */
@@ -2299,7 +2305,7 @@ export async function evalRanker({
         blendScoring: { ...scoring, learned: null },
         v2Scoring: parseScoringConfig(v2),
         v4Scoring: parseScoringConfig(v4),
-        easeNeutral: easeNeutral ?? 0.9,
+        easeNeutral: easeNeutral ?? JOURNEY_EASE_NEUTRAL_QUANTILE,
         sql,
         nearDuplicate,
         final,
@@ -2381,6 +2387,8 @@ export async function evalRanker({
     final,
     bracketTest,
     countsTopdeck: config.countTopdeckDecks,
+    // The release cutoff (T120): a change to it changes which cards each deck could have run.
+    previewMonths: PREVIEW_MONTHS,
     features: FEATURES,
     models: runModels,
     ease: [easeRidge, EASE_MIN_SUPPORT, easeCards, EASE_MIN_DECKS, EASE_PRUNED_LINKS, easeStaleFrom ?? null, easeNeutral ?? null],

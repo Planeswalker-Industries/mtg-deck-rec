@@ -11,15 +11,18 @@ A ticket is a `### Tnnn: Title` heading, one line `Area · note`, then what is l
 
 ## Now
 
-### T120: v2's penalty on new cards
-
-Recommendations · Sprint `new-cards-ease` (2026-12-08); found in T119's release slices: v2 fits about −0.28 on "new card" (printed in the last 6 months), so a card's first months count against it whatever its play rate says
-
 ### T125: EASE item-item model in the ranker
 
-Recommendations · Sprint `new-cards-ease` (2026-12-08): measure only, ending in go/no-go and a serving design for the owner; shipping is the next sprint. Full EASE is about 1.3 billion weights locally (2.6 GB packed, double on hosted), so the verdict weighs pruned EASE and ELSA against it
+Recommendations · Measured in sprint `new-cards-ease` (2026-12-09): go for the add list, Swap and Fix through one v4 row (v2 + EASE pruned to each card's top 50 links, with the colour fallback, 90th-percentile neutral for cards outside a model), no-go for cuts and both Build modes, which keep their scorers. Design approved by the owner: `docs/plan_files/2026-12-08-ease-serving-design.md` (local only). Owner chose top 50 links (2026-12-09): 0.61 GB, adds +1.8 on the final half against full EASE's +2.2 at 4.0 GB; top 50 was measured on adds only, so Swap and Fix are graded on it in the journey test
 
-- [ ] **Serving design approval:** EASE goes for the add list, Swap and Fix through one v4 row (`learned_ranker_deck`), full EASE at 4 GB; cuts and Build keep their scorers (`docs/plan_files/2026-12-08-ease-serving-design.md`)
+- [ ] **Migration:** `ease_models`, `ease_weights` (each card's top 50 links), `app_config.ease` and grants; `serving_deck_affinity` gains `ease`
+- [ ] **`precompute-ease` job:** diff-only merge, monthly and at a set release (generation trigger), pruning to the top 50 links by weight, half-precision packing; the eval reads the packed weights back to check that half precision keeps the recall
+- [ ] **The row names its neutral:** `learnedEaseParamsSchema` (`learned-adds.ts`) records the neutral quantile for cards outside a model, and every harness and the app read it from the row (today eval-ranker and the journey take `--ease-neutral`, the rebuild uses the mean)
+- [ ] **Near copies across commanders:** before the refit, downdate near copies of each graded deck out of the colour-fallback models too (they train on every commander of the identity; today only the graded commander's own copies are removed)
+- [ ] **Add path:** reads `ease` and scores it in TypeScript; the v4 row, refitted on top-50 EASE and the final settings, goes in `learned_ranker_deck` with its SQL and rollback; the gate and `regress` pass
+- [ ] **Swap:** `rankSwaps` ranks each rung by the v4 row, EASE from the deck without the target; the journey test's swap step passes on the refitted top-50 row
+- [ ] **Fix:** `getFix` ranks its adds with the v4 row; the journey test's Fix step passes on the refitted top-50 row (relates to T117)
+- [ ] **After release:** cold-read time of `serving_deck_affinity` on a rarely used commander; if slow, top 25 (0.37 GB) is the next size down
 
 ### T126: Partners, Backgrounds and companions
 

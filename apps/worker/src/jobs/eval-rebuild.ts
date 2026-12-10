@@ -120,6 +120,7 @@ export const COLLECTION_MIN_OWNED = 60;
 const COLLECTION_BRACKET: Bracket = 3;
 /** Commanders whose EASE models are fitted ahead of the one being built, per pool worker: keeps every worker busy. */
 const EASE_LOOKAHEAD_PER_WORKER = 2;
+const MS_PER_SECOND = 1000;
 
 // ---------------------------------------------------------------------------------------------------------------------
 // The pieces (pure, tested)
@@ -933,7 +934,7 @@ async function rebuild(input: RebuildInput, pool: EasePool | null): Promise<stri
         `which follows the build's own picks (the first pick has none and reads the fit's mean). EASE is each commander's own model over its base ` +
         `decks (ridge ${easeParams?.ridgeShare} of its decks, at most ${easeParams?.maxItems} cards, min support ${easeParams?.minSupport}); ` +
         `${easeModels} models, ${nearCopiesRemoved} near copies of graded decks (Jaccard ${input.nearDuplicate}) downdated out` +
-        `${pool ? `, ${Math.round(pool.busyMs / 1000)} s inverting over ${pool.size} workers` : ''}. ` +
+        `${pool ? `, ${Math.round(pool.busyMs / MS_PER_SECOND)} s inverting over ${pool.size} workers` : ''}. ` +
         (input.refitScoring
           ? `"${REFIT_ARM.label}" is the v2 row fitted on the same rows without EASE (${input.refitScoring.learned?.fittedOn ?? 'no fit note'}), so the ` +
             `gap between the two is EASE's alone. `
