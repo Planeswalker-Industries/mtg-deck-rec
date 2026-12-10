@@ -115,7 +115,8 @@ export interface CardSearchInput {
   ownedOnly?: OwnershipInput;
   /**
    * Only commanders that can share the command zone with this one (a partner, its Background, its Doctor), name order.
-   * `q` may be empty here: the field lists every match. The other filters, `ownedOnly` aside, don't apply.
+   * `q` may be empty here: the field lists every match, a page at a time through `offset`. The other filters,
+   * `ownedOnly` aside, don't apply.
    */
   partnerFor?: CardId;
 }

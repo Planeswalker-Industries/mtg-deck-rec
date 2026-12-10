@@ -93,7 +93,8 @@ async function searchAnyCards(db: PublicClient, input: CardSearchQuery): Promise
   const { q, commanderEligible = false, limit = PLAIN_DEFAULT_LIMIT } = input;
   const query = normalizeName(q);
   if (input.partnerFor !== undefined) {
-    return { cards: await searchPartners(db, input.partnerFor, query, limit, input.ownedCardIds), source: "postgres-partners" };
+    const cards = await searchPartners(db, input.partnerFor, query, input.offset ?? 0, limit, input.ownedCardIds);
+    return { cards, source: "postgres-partners" };
   }
   const filtered = isFilteredSearch(input);
   if (!filtered && query.length < 2) return { cards: [], source: "empty" };
@@ -184,7 +185,8 @@ interface PartnerRow {
 }
 
 /**
- * Commanders that can share the command zone with `partnerFor`, in name order, whose names hold `query` (empty: all).
+ * Commanders that can share the command zone with `partnerFor`, in name order, whose names hold `query` (empty: all),
+ * from `offset`: a set can outrun one page (plain Partner has dozens), so the deckbuilder pages through it.
  * Only Postgres answers: the index can't filter on partner kinds, and the cards that have one are a few hundred, so
  * they are read whole and the pair rules (`isValidPartnerPair`) run here.
  */
@@ -192,6 +194,7 @@ async function searchPartners(
   db: PublicClient,
   partnerFor: CardId,
   query: string,
+  offset: number,
   limit: number,
   ownedCardIds: readonly number[] | undefined,
 ): Promise<CardSummary[]> {
@@ -211,7 +214,7 @@ async function searchPartners(
     .filter((r) => r.id !== first.id && isValidPartnerPair(toFacts(first), toFacts(r)))
     .filter((r) => (query === "" || normalizeName(r.name).includes(query)) && (owned === null || owned.has(r.id)))
     .sort((a, b) => a.name.localeCompare(b.name))
-    .slice(0, limit)
+    .slice(offset, offset + limit)
     .map((r) => r.id);
   const cards = await fetchCardsById(db, ids);
   return ids.flatMap((id) => {

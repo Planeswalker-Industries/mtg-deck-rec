@@ -1204,7 +1204,8 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
       if (partnerFor !== undefined) {
         const partners = mockCards
           .filter((c) => c.id !== partnerFor && c.partner !== undefined && c.name.toLowerCase().includes(needle))
-          .slice(0, limit);
+          .filter((c) => ownedOnly === undefined || (ownedIds(ownedOnly)?.has(c.id) ?? true))
+          .slice(offset, offset + limit);
         return delay(ok(byId.get(partnerFor)?.partner ? partners : []), 50);
       }
       const filtered = colorIdentity !== undefined || types.length > 0 || manaValues.length > 0;
