@@ -336,12 +336,14 @@ export function ShoppingList({
   return (
     // A container: one column in Finish's aside, two where the list has the page's width.
     <section aria-labelledby={headingId} className="@container flex flex-col gap-3">
-      <Title id={headingId} data-tour={titleTour} className={`${SECTION_TITLE} w-fit`}>
-        {/* The count alone, as Decklist shows it: the total and its date lead the page this list sits on. */}
-        {title} <span className="font-mono text-base font-normal text-muted-foreground">{list.count}</span>
-      </Title>
-
-      {scopeToggle && <SegmentedControl label="Cards to list" options={SCOPES} value={scope} onChange={setScope} />}
+      {/* The scope toggle on the title's line, at its right (owner, 2026-12-10); it wraps under where the line is short. */}
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+        <Title id={headingId} data-tour={titleTour} className={`${SECTION_TITLE} w-fit`}>
+          {/* The count alone, as Decklist shows it: the total and its date lead the page this list sits on. */}
+          {title} <span className="font-mono text-base font-normal text-muted-foreground">{list.count}</span>
+        </Title>
+        {scopeToggle && <SegmentedControl label="Cards to list" options={SCOPES} value={scope} onChange={setScope} />}
+      </div>
 
       {/* Buy at the top, as on the saved deck page (owner, 2026-11-18): the lines can run long. */}
       {actions}

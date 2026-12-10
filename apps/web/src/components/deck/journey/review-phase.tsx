@@ -333,7 +333,7 @@ export function ReviewPhase({
    */
   return (
     // Without the shopping list there is no aside, so the page keeps one column rather than an empty right one.
-    <div className={cn("flex flex-col gap-4", listed && "xl:grid xl:grid-cols-[minmax(0,1fr)_20rem] xl:items-start")}>
+    <div className={cn("flex flex-col gap-4", listed && "xl:grid xl:grid-cols-[minmax(0,1fr)_22rem] xl:items-start")}>
       <PageTour id={TOUR} />
       <Sheet padding="compact" inset aria-labelledby="review-ready" className="flex flex-col gap-3 xl:col-start-1">
         {/*
