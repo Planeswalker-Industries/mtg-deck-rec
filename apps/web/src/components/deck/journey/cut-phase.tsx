@@ -19,7 +19,9 @@ import type { Async } from "../use-deck-tool";
 import { NextBar, PhaseIntro, StepStatus } from "./journey-stepper";
 import { LandCuts, type LandCount } from "./land-cuts";
 import { SingleSwipe, SwipeDone } from "./single-swipe";
+import { StepDone } from "./step-done";
 import type { DeckJourney } from "./use-deck-journey";
+import { SECTION_TITLE } from "@/lib/constants";
 
 /** Reasons shown under a card, with collection ownership last when present. */
 const MAX_REASONS = 2;
@@ -33,7 +35,9 @@ function shownReasons(reasons: readonly CutReason[]): CutReason[] {
 }
 
 function reasonText(reasons: readonly CutReason[]): string {
-  return shownReasons(reasons).map((reason) => cutReasonLabel[reason]).join(". ");
+  return shownReasons(reasons)
+    .map((reason) => cutReasonLabel[reason])
+    .join(". ");
 }
 
 /** What trimming reads from Deck stats: every stat line (lands too), and each analyzed card's tracked roles. */
@@ -141,7 +145,9 @@ export function CutPhase({
     .filter((entry) => entry.section === "main" && !mandatoryIds.has(entry.cardId))
     .flatMap((entry) => {
       const card = journey.cards.get(entry.cardId);
-      return card ? [{ id: card.id, isLand: isFrontLand(card.typeLine), manaValue: card.manaValue, roles: trim?.cardRoles[card.id] ?? [] }] : [];
+      return card
+        ? [{ id: card.id, isLand: isFrontLand(card.typeLine), manaValue: card.manaValue, roles: trim?.cardRoles[card.id] ?? [] }]
+        : [];
     });
   const cutScores = new Map(cutState.data.suggestions.map((sug) => [sug.card.id, sug.cutScore]));
   const trimIds = trim
@@ -172,7 +178,9 @@ export function CutPhase({
     if (!fromTrim.has(card.id)) return "The deck is still over 100. Cut this, or keep it and see the next one.";
     const own = trim?.cardRoles[card.id] ?? [];
     const over = roles.find((r) => own.includes(r.key) && r.value > r.target);
-    return over ? `The deck runs ${over.value} ${over.label.toLowerCase()}; about ${Math.round(over.target)} is typical.` : "Its job is one the deck already has plenty of.";
+    return over
+      ? `The deck runs ${over.value} ${over.label.toLowerCase()}; about ${Math.round(over.target)} is typical.`
+      : "Its job is one the deck already has plenty of.";
   }
 
   const finishLabel = "Next: fix";
@@ -185,7 +193,9 @@ export function CutPhase({
         ? "Back at 100."
         : "The deck is at 100. Nothing needs cutting.";
   const statusLine = <StepStatus reason={status} count={`${size} / ${COMMANDER_DECK_SIZE}`} tour={view === "swipe" ? "cut" : undefined} />;
-  const landCuts = (shown: readonly LandCount[], label: string) => <LandCuts lands={shown} label={label} onCut={take} onRestore={restore} />;
+  const landCuts = (shown: readonly LandCount[], label: string) => (
+    <LandCuts lands={shown} label={label} onCut={take} onRestore={restore} />
+  );
 
   if (view === "list") {
     // The first trims the deck owes are captioned, so the list says where to start.
@@ -193,13 +203,13 @@ export function CutPhase({
     return (
       <div className="flex flex-col gap-3">
         <PhaseIntro title="Cut">
-          Crossed-out cards break a rule for this deck. Tap any card to cut it, or a crossed-out one to keep it. Basic
-          lands count down with − and +. Cut stops at 100.
+          Crossed-out cards break a rule for this deck. Tap any card to cut it, or a crossed-out one to keep it. Basic lands count down with
+          − and +. Cut stops at 100.
         </PhaseIntro>
         {statusLine}
         {basics.length > 0 && (
           <section aria-labelledby="cut-basic-lands" className="flex flex-col gap-2">
-            <h3 id="cut-basic-lands" className="font-heading text-xl leading-none font-semibold tracking-tight">
+            <h3 id="cut-basic-lands" className={SECTION_TITLE}>
               Basic lands
             </h3>
             {landCuts(basics, "Basic lands")}
@@ -226,14 +236,31 @@ export function CutPhase({
             const combo = pieces.get(card.id);
             if (mandatoryIds.has(card.id)) {
               const reasons = reasonsFor.get(card.id) ?? [];
-              const text = <span className="font-semibold text-cut">{shownReasons(reasons).map((reason) => cutReasonShortLabel[reason]).join(", ")}</span>;
-              return combo ? <span className="flex flex-col gap-0.5"><ComboWarning result={combo} />{text}</span> : text;
+              const text = (
+                <span className="font-semibold text-cut">
+                  {shownReasons(reasons)
+                    .map((reason) => cutReasonShortLabel[reason])
+                    .join(", ")}
+                </span>
+              );
+              return combo ? (
+                <span className="flex flex-col gap-0.5">
+                  <ComboWarning result={combo} />
+                  {text}
+                </span>
+              ) : (
+                text
+              );
             }
             if (combo) return <ComboWarning result={combo} />;
             return suggested.has(card.id) && !isMarked(card) ? <span className="font-semibold">Suggested trim</span> : undefined;
           }}
         />
-        <NextBar label={owedAfterRuleBreaks > 0 ? `Cut ${owedAfterRuleBreaks} more first` : finishLabel} onNext={finish} disabled={owedAfterRuleBreaks > 0}>
+        <NextBar
+          label={owedAfterRuleBreaks > 0 ? `Cut ${owedAfterRuleBreaks} more first` : finishLabel}
+          onNext={finish}
+          disabled={owedAfterRuleBreaks > 0}
+        >
           {size} / {COMMANDER_DECK_SIZE}
         </NextBar>
       </div>
@@ -272,7 +299,9 @@ export function CutPhase({
           acceptWord="Cut"
           passWord="Keep"
           // The reason line carries `cut.why`: the tour points at why the card is up for the cut.
-          caption={<span data-tour="cut.why">{withWarning(next, mandatoryNext ? reasonText(mandatoryNext.reasons) : trimCaption(next))}</span>}
+          caption={
+            <span data-tour="cut.why">{withWarning(next, mandatoryNext ? reasonText(mandatoryNext.reasons) : trimCaption(next))}</span>
+          }
           onAccept={() => {
             setTourFirst(false);
             take(next);
@@ -298,7 +327,7 @@ export function CutPhase({
       ) : owed > 0 && landStep ? (
         <section aria-labelledby="cut-lands" className="flex flex-col gap-3">
           <div>
-            <h3 id="cut-lands" className="font-heading text-xl font-semibold tracking-tight">
+            <h3 id="cut-lands" className={SECTION_TITLE}>
               CUT Lands?
             </h3>
             <p className="mt-1 text-sm text-muted-foreground">
@@ -321,18 +350,11 @@ export function CutPhase({
           </Button>
         </SwipeDone>
       ) : (
-        <SwipeDone
-          title={cutCount > 0 ? "Back at 100" : "Nothing needs cutting"}
-          message={
-            cutCount > 0
-              ? `${cutCount} card${s(cutCount)} cut. Next, fix the lines Deck stats shows as off.`
-              : "The deck is at 100. Next, fix the lines Deck stats shows as off."
-          }
-        >
-          <Button type="button" size="lg" onClick={finish}>
-            {finishLabel}
-          </Button>
-        </SwipeDone>
+        <StepDone
+          journey={journey}
+          message={cutCount > 0 ? `Back at 100: ${cutCount} card${s(cutCount)} cut.` : "Nothing needs cutting."}
+          onNext={finish}
+        />
       )}
     </div>
   );

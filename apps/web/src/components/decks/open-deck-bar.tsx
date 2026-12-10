@@ -14,8 +14,9 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import type { OpenDeck } from "@/components/deck/use-deck-tool";
-import { TEXT_LINK } from "@/lib/constants";
+import { TEXT_LINK, SECTION_TITLE } from "@/lib/constants";
 import { ErrorText } from "@/components/ui/error-text";
+import { Sheet } from "@/components/ui/sheet";
 
 const STATUS: Record<OpenDeck["status"], string> = {
   saved: "Saved",
@@ -41,9 +42,9 @@ const STATUS_ICON: Record<OpenDeck["status"], LucideIcon> = {
  */
 export function OpenDeckBar({ deck, onClose }: { deck: OpenDeck; onClose: () => void }) {
   return (
-    <section aria-label="Saved deck" className="sheet flex flex-wrap items-center gap-x-3 gap-y-2 p-4 max-sm:-mx-4 sm:p-5">
+    <Sheet aria-label="Saved deck" className="flex flex-wrap items-center gap-x-3 gap-y-2">
       <div className="min-w-0">
-        <p className="truncate font-heading text-xl leading-none font-semibold tracking-tight">{deck.name}</p>
+        <p className={`${SECTION_TITLE} truncate`}>{deck.name}</p>
         {deck.status === "error" ? (
           <ErrorText className="mt-1">{deck.message ?? STATUS.error}</ErrorText>
         ) : (
@@ -60,7 +61,7 @@ export function OpenDeckBar({ deck, onClose }: { deck: OpenDeck; onClose: () => 
           Close deck
         </Button>
       </div>
-    </section>
+    </Sheet>
   );
 }
 

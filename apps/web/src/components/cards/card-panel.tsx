@@ -11,6 +11,7 @@ import { DealtCard } from "./dealt-card";
 import { ManaCost } from "./mana-cost";
 import { OwnedCorner } from "./owned-corner";
 import { RulesText } from "./rules-text";
+import { SUBSECTION_TITLE, FOCUS_RING } from "@/lib/constants";
 
 /**
  * Rules text lines shown before "More". A phone shows fewer, so the swipe buttons stay above the Deck stats footer at
@@ -53,12 +54,7 @@ function RulesBlock({ rules }: { rules: CardRules | null | undefined }) {
   const longOnPhone = text.length > PHONE_CLAMP_CHARS;
   return (
     <div className="text-sm leading-snug">
-      <div
-        className={cn(
-          "flex flex-col gap-1.5 whitespace-pre-line",
-          !open && (long ? CLAMP : longOnPhone && PHONE_CLAMP),
-        )}
-      >
+      <div className={cn("flex flex-col gap-1.5 whitespace-pre-line", !open && (long ? CLAMP : longOnPhone && PHONE_CLAMP))}>
         {faces.length > 0 ? (
           faces.map((face, i) => (
             <p key={i}>
@@ -76,7 +72,10 @@ function RulesBlock({ rules }: { rules: CardRules | null | undefined }) {
         <button
           type="button"
           onClick={() => setOpen((o) => !o)}
-          className={cn(!long && "sm:hidden", "relative mt-1 cursor-pointer text-sm font-semibold text-primary after:absolute after:-inset-2 after:content-[''] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary")}
+          className={cn(
+            !long && "sm:hidden",
+            `${FOCUS_RING} relative mt-1 cursor-pointer text-sm font-semibold text-primary after:absolute after:-inset-2 after:content-['']`,
+          )}
         >
           {open ? "Less" : "More"}
         </button>
@@ -94,7 +93,7 @@ function CardFacts({ card, rules, children }: { card: CardSummary; rules: CardRu
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
       <div className="flex items-start justify-between gap-2">
-        <p className="min-w-0 font-heading text-lg leading-tight font-semibold text-balance">{displayName(card)}</p>
+        <p className={`${SUBSECTION_TITLE} min-w-0 text-balance`}>{displayName(card)}</p>
         <ManaCost cost={card.manaCost} className="mt-0.5 text-sm" />
       </div>
       <p className="flex items-baseline justify-between gap-2 text-xs text-muted-foreground">
@@ -170,15 +169,28 @@ export function DecisionButtons({
 }) {
   const PassIcon = pass.icon ?? X;
   const AcceptIcon = accept.icon ?? Check;
-  const base =
-    "flex h-12 items-center justify-center gap-2 rounded-lg text-base font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-40";
+  const base = `${FOCUS_RING} flex h-12 items-center justify-center gap-2 rounded-lg text-base font-semibold transition-colors disabled:opacity-40`;
   return (
     <div data-tour={tour && `${tour}.decide`} className="grid grid-cols-2 gap-2">
-      <button type="button" aria-label={pass.label} title={pass.label} disabled={disabled} onClick={pass.onClick} className={cn(base, "border-2 border-primary/70 text-primary hover:bg-primary/10")}>
+      <button
+        type="button"
+        aria-label={pass.label}
+        title={pass.label}
+        disabled={disabled}
+        onClick={pass.onClick}
+        className={cn(base, "border-2 border-primary/70 text-primary hover:bg-primary/10")}
+      >
         <PassIcon aria-hidden className="size-5" strokeWidth={2.75} />
         {pass.word}
       </button>
-      <button type="button" aria-label={accept.label} title={accept.label} disabled={disabled} onClick={accept.onClick} className={cn(base, ACCEPT_FILL[tone])}>
+      <button
+        type="button"
+        aria-label={accept.label}
+        title={accept.label}
+        disabled={disabled}
+        onClick={accept.onClick}
+        className={cn(base, ACCEPT_FILL[tone])}
+      >
         <AcceptIcon aria-hidden className="size-5" strokeWidth={2.75} />
         {accept.word}
       </button>

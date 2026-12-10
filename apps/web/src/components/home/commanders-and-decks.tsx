@@ -19,9 +19,10 @@ import type { CardSummary } from "@mtg/core/contract";
 import { cn } from "cn";
 import { ColorIdentity } from "@/components/deck/color-identity";
 import { ArtPlate } from "@/components/ui/art-plate";
-import { SEAL_BUTTON } from "@/lib/constants";
+import { SEAL_BUTTON, SECTION_TITLE, FOCUS_RING } from "@/lib/constants";
 import { formatAge, formatDeckCount } from "@/lib/labels";
 import type { ShowcaseCommander, ShowcaseDeck } from "@/lib/server/home-showcase";
+import { useIsClient } from "@/lib/use-is-client";
 
 /** How long each Popular commander stays highlighted before the next one comes in: long enough to read its stats. */
 const AUTO_ADVANCE_MS = 7_000;
@@ -52,15 +53,11 @@ const useColumns = () =>
   );
 
 /** The focus ring; inset below `xl`, where the swipe strip's scroll box would clip it at a pane's edge. */
-const FOCUS_RING =
-  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary max-xl:focus-visible:-outline-offset-2";
+const STRIP_FOCUS_RING = `${FOCUS_RING} max-xl:focus-visible:-outline-offset-2`;
 /** A row's pressable area: ink text, the espresso wash on hover, the focus ring. */
-const ROW_PRESS = `flex min-h-11 min-w-0 flex-1 items-center gap-3 p-2 text-left transition-colors hover:bg-primary/10 ${FOCUS_RING}`;
+const ROW_PRESS = `flex min-h-11 min-w-0 flex-1 items-center gap-3 p-2 text-left transition-colors hover:bg-primary/10 ${STRIP_FOCUS_RING}`;
 /** The row in the Highlight: `TOGGLE_ON`'s thick espresso edge, without its espresso text (the name stays ink). */
 const ROW_SELECTED = "ring-3 ring-inset ring-primary";
-
-/** Nothing to subscribe to: `useSyncExternalStore` only tells the server render from the client one here. */
-const subscribeNothing = () => () => {};
 
 /** The two lists, in the order of their tabs and of the panes on the swipe strip. */
 const LISTS = [
@@ -99,11 +96,7 @@ export function CommandersAndDecks({ popular, latest }: { popular: ShowcaseComma
     panel: `${idBase}-${list.key}-panel`,
   }));
   // Ages read the clock, which the server render can't: they appear once hydrated.
-  const mounted = useSyncExternalStore(
-    subscribeNothing,
-    () => true,
-    () => false,
-  );
+  const mounted = useIsClient();
 
   // Only once hydrated: the server can't know the visitor's reduced-motion setting.
   const running = mounted && !stopped && !reduceMotion && popular.length > 1;
@@ -260,9 +253,7 @@ function Highlight({ commander }: { commander: ShowcaseCommander }) {
   const artist = card?.artist;
   return (
     <div className="flex min-w-0 flex-col gap-3 lg:pr-6">
-      <h2 className="flex min-h-11 items-center font-heading text-xl font-semibold tracking-tight text-balance sm:text-2xl">
-        {commander.name}
-      </h2>
+      <h2 className={`${SECTION_TITLE} flex min-h-11 items-center text-balance`}>{commander.name}</h2>
 
       {art && artist && card ? (
         <ArtPlate
@@ -327,7 +318,7 @@ function Column({
 } & ComponentPropsWithoutRef<"div">) {
   return (
     <div {...panel} className={cn("flex w-full min-w-0 shrink-0 snap-start flex-col gap-3", className)}>
-      <h2 id={headingId} className="flex min-h-11 items-center gap-2 font-heading text-xl font-semibold tracking-tight max-xl:sr-only">
+      <h2 id={headingId} className={`${SECTION_TITLE} flex min-h-11 items-center gap-2 max-xl:sr-only`}>
         <Icon aria-hidden className="size-5 shrink-0 text-brass" strokeWidth={1.75} />
         {title}
       </h2>
@@ -391,7 +382,7 @@ function PopularRows({
               aria-label={`Build with ${commander.name}`}
               className={cn(
                 "flex min-h-11 shrink-0 items-center rounded-md border border-primary px-3 text-sm font-semibold text-primary transition-colors hover:bg-primary/10",
-                FOCUS_RING,
+                STRIP_FOCUS_RING,
               )}
             >
               Build

@@ -5,7 +5,7 @@ import type { CardId, CardSummary } from "@mtg/core/contract";
 import type { DeckGrouping } from "@mtg/core/scoring";
 import { cn } from "cn";
 import { PocketGrid, type PocketItem } from "@/components/cards/pocket-grid";
-import { PILL_OFF, PILL_ON } from "@/lib/constants";
+import { PILL_OFF, PILL_ON, SECTION_TITLE, FOCUS_RING } from "@/lib/constants";
 import { GameChangerBadge } from "./card-label";
 import { groupHeading, groupId } from "./deck-group-id";
 import type { DeckGroups } from "./use-deck-groups";
@@ -47,7 +47,7 @@ export function DeckGroupsPanel({
               aria-pressed={grouping === pill.value}
               onClick={() => setGrouping(pill.value)}
               className={cn(
-                "rounded-full border px-3 py-1.5 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
+                `${FOCUS_RING} rounded-full border px-3 py-1.5 text-sm font-semibold transition-colors`,
                 grouping === pill.value ? PILL_ON : PILL_OFF,
               )}
             >
@@ -58,29 +58,23 @@ export function DeckGroupsPanel({
       </div>
 
       {grouping === "tag" && (
-        <p className="text-sm text-muted-foreground">
-          A card counts in every job it does, so these add up to more than the deck.
-        </p>
+        <p className="text-sm text-muted-foreground">A card counts in every job it does, so these add up to more than the deck.</p>
       )}
       {loadingTags && (
         <p role="status" className="text-sm text-muted-foreground">
           Working out what each card does…
         </p>
       )}
-      {tagsError && (
-        <ErrorText>
-          {tagsError}
-        </ErrorText>
-      )}
+      {tagsError && <ErrorText>{tagsError}</ErrorText>}
 
       {groups.map((group) => (
         <section key={group.key} aria-labelledby={groupId(group)} className="flex flex-col gap-2">
           {/* scroll-mt clears the sticky deck bar when the sidebar's section nav jumps here. */}
-          <h3 id={groupId(group)} className="scroll-mt-24 font-heading text-xl leading-none font-semibold tracking-tight">
-            {groupHeading(group.label)}{" "}
-            <span className="text-sm font-normal text-muted-foreground font-mono">{group.count}</span>
+          <h3 id={groupId(group)} className={`${SECTION_TITLE} scroll-mt-24`}>
+            {groupHeading(group.label)} <span className="text-sm font-normal text-muted-foreground font-mono">{group.count}</span>
           </h3>
-          <PocketGrid zoomable
+          <PocketGrid
+            zoomable
             label={groupHeading(group.label)}
             onSelect={(card: CardSummary) => onSelectCard(card.id)}
             items={group.entries.map(({ card, quantity }): PocketItem => {

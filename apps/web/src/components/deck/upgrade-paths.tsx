@@ -2,6 +2,7 @@
 
 import { Globe, Library, type LucideIcon } from "lucide-react";
 import { cn } from "cn";
+import { FOCUS_RING } from "@/lib/constants";
 
 /** How a pasted deck is upgraded: from every card the commander's decks play, or from the player's own cards. */
 export type UpgradePath = "online" | "owned";
@@ -46,9 +47,9 @@ export function UpgradePathPicker({
             onClick={() => onChange(path)}
             className={cn(
               "flex min-h-11 flex-col items-start gap-1 rounded-lg border p-3 text-left transition-colors duration-180 ease-table",
-              "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
+              FOCUS_RING,
               // Selected is a thick espresso edge, never a fill (the toggle rule).
-              chosen ? "border-primary bg-sleeve ring-2 ring-inset ring-primary" : "border-primary/45 bg-sleeve hover:border-primary hover:bg-primary/10",
+              chosen ? "border-primary ring-2 ring-inset ring-primary" : "border-primary/45 hover:border-primary hover:bg-primary/10",
             )}
           >
             <span className="flex items-center gap-2 text-sm font-semibold">

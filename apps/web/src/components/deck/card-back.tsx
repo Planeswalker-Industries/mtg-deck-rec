@@ -1,5 +1,6 @@
 import Image from "next/image";
 import { cn } from "cn";
+import { CARD_SHAPE } from "@/lib/constants";
 
 /**
  * The card back art in public/, at its own pixel size: Scryfall's `normal` size (488×680), enough for a back up to
@@ -30,7 +31,7 @@ export function CardBack({
       sizes={sizes}
       loading={eager ? "eager" : "lazy"}
       fetchPriority={eager ? "high" : "auto"}
-      className={cn("aspect-[488/680] w-full rounded-[4.75%/3.4%] object-cover shadow-card-edge", className)}
+      className={cn(`${CARD_SHAPE} w-full object-cover shadow-card-edge`, className)}
     />
   );
 }

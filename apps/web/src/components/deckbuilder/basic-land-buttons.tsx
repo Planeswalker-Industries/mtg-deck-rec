@@ -6,7 +6,7 @@ import type { CardSummary } from "@mtg/core/contract";
 import { cn } from "cn";
 import { MANA_SYMBOL_URL } from "@/components/deck/color-identity";
 import { getApis } from "@/lib/api/client";
-import { PHONE_HIT_AREA } from "@/lib/constants";
+import { PHONE_HIT_AREA, FOCUS_RING } from "@/lib/constants";
 
 /** The basic land each colour makes; a colourless commander's is Wastes. */
 const BASIC_LANDS: Record<string, string> = { W: "Plains", U: "Island", B: "Swamp", R: "Mountain", G: "Forest", C: "Wastes" };
@@ -43,7 +43,12 @@ export function BasicLandButtons({ identity, onAdd }: { identity: string | undef
 
   useEffect(() => {
     let current = true;
-    void Promise.all(key.split("").filter(Boolean).map((color) => basicLand(BASIC_LANDS[color] ?? ""))).then((found) => {
+    void Promise.all(
+      key
+        .split("")
+        .filter(Boolean)
+        .map((color) => basicLand(BASIC_LANDS[color] ?? "")),
+    ).then((found) => {
       if (current) setLands(found.filter((card): card is CardSummary => card !== null));
     });
     return () => {
@@ -67,7 +72,7 @@ export function BasicLandButtons({ identity, onAdd }: { identity: string | undef
               PHONE_HIT_AREA,
               "flex size-8 items-center justify-center rounded-full border border-seam transition-[border-color,transform] duration-180 ease-table",
               "hover:border-primary active:translate-y-px",
-              "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
+              FOCUS_RING,
             )}
           >
             <Image src={MANA_SYMBOL_URL(color)} alt="" width={SYMBOL_PX} height={SYMBOL_PX} unoptimized className="size-5" />

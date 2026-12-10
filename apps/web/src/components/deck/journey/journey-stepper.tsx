@@ -6,7 +6,7 @@ import { Check, ClipboardList, Plus, Repeat2, Scissors, Wrench } from "lucide-re
 import type { JourneyPhase } from "@mtg/core/journey";
 import { cn } from "cn";
 import { Button } from "@/components/ui/button";
-import { PILL_OFF, PILL_ON } from "@/lib/constants";
+import { PILL_OFF, PILL_ON, SECTION_TITLE, FOCUS_RING } from "@/lib/constants";
 import { StepStatusSlot } from "./round-bar";
 
 /** Each step's name and icon. Steps are tabs drawn as outline buttons: the current one has a thicker espresso edge. */
@@ -57,7 +57,7 @@ export function JourneyStepper({
                 onClick={() => onSelect(step)}
                 className={cn(
                   "flex min-h-9 w-full items-center justify-center gap-1 rounded-lg border px-1.5 py-1 text-sm font-semibold transition-colors max-sm:min-h-11 sm:gap-1.5 sm:px-2",
-                  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-default",
+                  `${FOCUS_RING} disabled:cursor-default`,
                   current ? PILL_ON : done || canOpen(step) ? PILL_OFF : "border-primary/20 text-muted-foreground/50",
                 )}
               >
@@ -104,7 +104,7 @@ export function PhaseIntro({
   }
   return (
     <div>
-      <h2 className="font-heading text-2xl leading-none font-semibold tracking-tight">
+      <h2 className={SECTION_TITLE}>
         {title}
         {aside && <span className="mt-1.5 block font-drama text-xl font-normal tracking-normal italic text-foreground/85">{aside}</span>}
       </h2>

@@ -85,9 +85,25 @@ export async function openFix(page: Page) {
   await page.getByRole("dialog", { name: "Deck Under 100" }).getByRole("button", { name: "Continue" }).click();
 }
 
+/** Finish's heading: the round reached the end. */
+const FINISHED = /^(Deck Complete!|Almost ready)$/;
+
+/**
+ * Swap with nothing to deal: it moved on to Finish by itself, or, reopened through the stepper, it says so in one line
+ * with no button (owner, 2026-12-09).
+ */
+export const swapNothingLeft = (recs: Locator) =>
+  recs
+    .getByRole("heading", { name: FINISHED })
+    .or(recs.getByRole("status").getByText(/^(Nothing to swap\.|That's every card worth a second look\.)$/));
+
+/** Fix with no move left: it moved on to Swap by itself (and Swap, with nothing to deal, on to Finish). */
+export const fixMovedOn = (page: Page) => journeySteps(page).locator('button[aria-current="step"]', { hasText: /^(Swap|Finish)$/ });
+
 /**
  * On to Swap, from Add or from Fix. Fix goes on to Swap by itself when it has no move for the deck; with a pair on
- * offer (or its end panel up) the stepper goes there.
+ * offer the stepper goes there. A Swap with nothing to deal goes on to Finish by itself, so the stepper may open it
+ * again from there.
  */
 export async function openSwap(page: Page) {
   const recs = page.getByRole("region", { name: "Recommendations" });
@@ -95,28 +111,29 @@ export async function openSwap(page: Page) {
   const current = steps.locator('button[aria-current="step"]');
   if ((await current.innerText()).trim() === "Add") await openFix(page);
   // Fix has its pool once it shows a pair, shows its end panel, or has gone on to Swap.
-  const settled = recs
-    .getByRole("region", FIX_MOVE)
-    .or(recs.getByRole("button", { name: "Let's Go!" }))
-    .or(steps.locator('button[aria-current="step"]', { hasText: "Swap" }));
+  const settled = recs.getByRole("region", FIX_MOVE).or(fixMovedOn(page));
   await expect(settled.first()).toBeVisible({ timeout: STEP_WAIT_MS });
   const swap = steps.getByRole("button", { name: "Swap" });
   if ((await swap.getAttribute("aria-current")) !== "step") await swap.click();
-  await expect(swap).toHaveAttribute("aria-current", "step");
+  // A Swap with nothing to deal goes straight on to Finish.
+  const onSwap = steps.locator('button[aria-current="step"]', { hasText: /^Swap$/ });
+  await expect(onSwap.or(recs.getByRole("heading", { name: FINISHED })).first()).toBeVisible({ timeout: STEP_WAIT_MS });
 }
 
 /**
- * From Swap on to Finish: the stepper's Finish while a card is dealt (the card has no Finish of its own), "Next: finish"
- * on the empty stop, or nothing when an empty list already moved the round on by itself.
+ * From Swap on to Finish: the stepper's Finish while a card is dealt (the card has no Finish of its own) or on a Swap
+ * the stepper reopened with nothing left, the list's "Next: finish", or nothing when an empty Swap already moved the
+ * round on by itself.
  */
 export async function leaveSwap(page: Page) {
   const recs = page.getByRole("region", { name: "Recommendations" });
   const rater = recs.getByRole("region", { name: "Swipe through cards to replace" });
   const toReview = recs.getByRole("button", { name: "Next: finish" });
-  const finished = recs.getByRole("heading", { name: /^(Deck Complete!|Almost ready)$/ });
-  await expect(rater.or(toReview).or(finished).first()).toBeVisible({ timeout: STEP_WAIT_MS });
-  if (await rater.isVisible()) await journeySteps(page).getByRole("button", { name: "Finish" }).click();
-  else if (await toReview.isVisible()) await toReview.click();
+  const finished = recs.getByRole("heading", { name: FINISHED });
+  const nothing = swapNothingLeft(recs);
+  await expect(rater.or(toReview).or(nothing).first()).toBeVisible({ timeout: STEP_WAIT_MS });
+  if (await toReview.isVisible()) await toReview.click();
+  else if (!(await finished.isVisible())) await journeySteps(page).getByRole("button", { name: "Finish" }).click();
   await expect(finished).toBeVisible({ timeout: STEP_WAIT_MS });
 }
 
@@ -171,16 +188,28 @@ export const test = base.extend({
   },
 });
 
-/** The collection's filters: on a phone they open from the floating search button; from sm up they are on the page. */
+/** A card list's filters (the collection, Assemble): on a phone they open from the floating button; from sm up they are on the page. */
 export async function openCollectionFilters(page: Page) {
-  const button = page.getByRole("button", { name: /^Filter (your|this) collection/ });
+  const button = page.getByRole("button", { name: /^Filter (your|this) (collection|deck)/ });
   if (await button.isVisible().catch(() => false)) await button.click();
 }
 
 /** Folds a phone's filter overlay back into its button, so it covers nothing; nothing to do from sm up. */
 export async function closeCollectionFilters(page: Page) {
-  const close = page.getByRole("button", { name: "Close search" });
+  const close = page.getByRole("button", { name: "Close filters" });
   if (await close.isVisible().catch(() => false)) await close.click();
+}
+
+/**
+ * Opens a filter wheel ("Colors" or "Cost") from its button, taps each named toggle on it (a name, or a
+ * pattern for the Multicolor hub), and closes it again. The filters must be open (`openCollectionFilters`).
+ */
+export async function toggleInWheel(page: Page, wheel: "Colors" | "Cost", toggles: readonly (string | RegExp)[]) {
+  await page.getByRole("button", { name: wheel, exact: true }).locator("visible=true").click();
+  const dialog = page.getByRole("dialog", { name: wheel, exact: true });
+  for (const name of toggles) await dialog.getByRole("button", { name, exact: typeof name === "string" }).click();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
 }
 
 /** Clears the visitor's collection from /collection: the settings wheel, then the confirmation. */

@@ -12,7 +12,8 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { PHONE_HIT_AREA, TOGGLE_OFF, TOGGLE_ON } from "@/lib/constants";
+import { PHONE_HIT_AREA, TOGGLE_OFF, FOCUS_RING } from "@/lib/constants";
+import { SegmentedControl, type SegmentOption } from "@/components/ui/segmented-control";
 
 /** How a deck's cards show: whole card images, or one plate per card. */
 export type DeckView = "images" | "plates";
@@ -29,9 +30,9 @@ const VIEW_SETTINGS = {
   assemble: { key: "mtg-deck-rec:assemble-view", fallback: "plates" },
 } as const satisfies Record<string, { key: string; fallback: DeckView }>;
 export type DeckViewPage = keyof typeof VIEW_SETTINGS;
-const VIEWS: { view: DeckView; label: string; icon: typeof LayoutGrid }[] = [
-  { view: "images", label: "Images", icon: LayoutGrid },
-  { view: "plates", label: "List", icon: List },
+const VIEWS: readonly SegmentOption<DeckView>[] = [
+  { value: "images", label: "Images", icon: LayoutGrid },
+  { value: "plates", label: "List", icon: List },
 ];
 
 const listeners = new Set<() => void>();
@@ -77,7 +78,7 @@ function rememberedChoice<V extends string, P extends string>(settings: Record<P
 
 const useViewChoice = rememberedChoice<DeckView, DeckViewPage>(
   VIEW_SETTINGS,
-  VIEWS.map((v) => v.view),
+  VIEWS.map((v) => v.value),
 );
 
 /** The view in use on a page. */
@@ -115,7 +116,7 @@ export function SortMenu({ sort, onChange, className }: { sort: CardSort; onChan
           aria-label={`Sort cards: ${SORT_LABELS[sort]}`}
           className={cn(
             PHONE_HIT_AREA,
-            "inline-flex h-7 items-center rounded-md px-2.5 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
+            `${FOCUS_RING} inline-flex h-7 items-center rounded-md px-2.5 text-sm transition-colors`,
             TOGGLE_OFF,
             className,
           )}
@@ -139,24 +140,5 @@ export function SortMenu({ sort, onChange, className }: { sort: CardSort; onChan
 
 /** Images or List, for every card on a saved deck's page, a built deck or a collection. */
 export function DeckViewToggle({ view, onChange, className }: { view: DeckView; onChange: (view: DeckView) => void; className?: string }) {
-  return (
-    <div role="group" aria-label="Show cards as" className={cn("flex gap-1 self-end", className)}>
-      {VIEWS.map(({ view: v, label, icon: Icon }) => (
-        <button
-          key={v}
-          type="button"
-          aria-pressed={view === v}
-          onClick={() => onChange(v)}
-          className={cn(
-            PHONE_HIT_AREA,
-            "inline-flex h-7 items-center gap-1 rounded-md px-2.5 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
-            view === v ? TOGGLE_ON : TOGGLE_OFF,
-          )}
-        >
-          <Icon aria-hidden className="size-3.5" />
-          {label}
-        </button>
-      ))}
-    </div>
-  );
+  return <SegmentedControl label="Show cards as" options={VIEWS} value={view} onChange={onChange} className={cn("self-end", className)} />;
 }

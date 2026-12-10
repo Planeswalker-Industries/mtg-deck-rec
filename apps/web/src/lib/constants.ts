@@ -58,12 +58,29 @@ export const PHONE_HIT_AREA_BEFORE =
   "relative max-sm:before:absolute max-sm:before:top-1/2 max-sm:before:left-1/2 max-sm:before:size-full max-sm:before:min-h-11 max-sm:before:min-w-11 max-sm:before:-translate-x-1/2 max-sm:before:-translate-y-1/2 max-sm:before:content-['']";
 
 /**
+ * The keyboard focus mark on everything pressable that isn't a `Button`: a 2px outline in the primary (espresso on
+ * paper, brass on the wood), held 2px off the element. Text fields mark focus with their border instead.
+ */
+export const FOCUS_RING = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary";
+/** The same mark in brass, for a control on a dark ground outside the `wood` scope (card zoom, the phone filters dot). */
+export const FOCUS_RING_ON_DARK = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--wood-link)";
+
+/**
  * Every text link on the site: the primary (espresso on paper, brass on the wood) and underlined, so that colour always
  * means "this goes somewhere". The underline firms up on hover; keyboard focus gets the site's outline. Callers add
  * size and weight, never another colour.
  */
-export const TEXT_LINK =
-  "text-primary underline decoration-primary/50 underline-offset-2 transition-colors hover:decoration-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary";
+export const TEXT_LINK = `text-primary underline decoration-primary/50 underline-offset-2 transition-colors hover:decoration-primary ${FOCUS_RING}`;
+
+/**
+ * The heading ladder (docs/styleguide.md). The look follows the heading's role, not its level: a page's title is the
+ * h1, a sheet's or a dialog's title the section step, a group inside a sheet the subsection step, and a small label
+ * over a list the label step, in the body face.
+ */
+export const PAGE_TITLE = "font-heading text-2xl leading-tight font-semibold tracking-tight sm:text-3xl";
+export const SECTION_TITLE = "font-heading text-xl leading-tight font-semibold tracking-tight";
+export const SUBSECTION_TITLE = "font-heading text-lg leading-tight font-semibold";
+export const LABEL_TITLE = "text-sm font-semibold";
 
 /** Disclosure beside TCGplayer links, shown only when the deploy has a tracking link (`affiliateOn()`). */
 export const AFFILIATE_DISCLOSURE = "TCGplayer links help pay for the servers.";
@@ -91,18 +108,16 @@ export const RING_CHECK_GROW = [0.5, 1.15, 1];
  * can be pressed and that it explains rather than goes somewhere. Tapped or clicked, never hover-only: phones have no
  * hover.
  */
-export const HINT_TEXT =
-  "underline decoration-primary decoration-dotted decoration-2 underline-offset-4 transition-colors hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary";
+export const HINT_TEXT = `underline decoration-primary decoration-dotted decoration-2 underline-offset-4 transition-colors hover:text-primary ${FOCUS_RING}`;
 
 /**
- * A plain page's sheet of paper (decks list, account, feedback, privacy, not-found, errors): edge to edge on phones, so
- * the copy keeps the screen's width, with the gutter back as padding.
+ * A value that opens a short tip (`Tip`): a price's date, a count's meaning. Ink with an ink dotted underline, apart from
+ * `HINT_TEXT`'s espresso one, because the value is read first and pressed second.
  */
-export const PAGE_SHEET = "sheet flex flex-col gap-4 p-4 max-sm:-mx-4 sm:p-6";
+export const TIP_TEXT = "underline decoration-foreground/60 decoration-dotted decoration-2 underline-offset-4";
 
 /** The shape both seals share: the heading face, a 44 px target. */
-const SEAL_SHAPE =
-  "group inline-flex min-h-11 items-center justify-center gap-2 rounded-md px-4 py-2 font-heading text-lg font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary";
+const SEAL_SHAPE = `group inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-4 py-2 font-heading text-lg font-semibold transition-colors ${FOCUS_RING}`;
 
 /**
  * The wax seal (the `seal` utility): a page's one main action, as on the homepage. Solid espresso with a brass rim.
@@ -117,8 +132,7 @@ export const SEAL_OUTLINE_BUTTON = `seal-outline ${SEAL_SHAPE}`;
  * A link that credits an artist: muted, not espresso, so it never competes with the page's priority actions. Still
  * underlined, so it reads as a link.
  */
-export const CREDIT_LINK =
-  "text-muted-foreground underline decoration-muted-foreground/50 underline-offset-2 transition-colors hover:text-foreground hover:decoration-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary";
+export const CREDIT_LINK = `text-muted-foreground underline decoration-muted-foreground/50 underline-offset-2 transition-colors hover:text-foreground hover:decoration-foreground ${FOCUS_RING}`;
 
 /**
  * A toggle pill or segment (a filter, a grouping, a tab): espresso text while off, because it can be pressed. On, it
@@ -132,11 +146,19 @@ export const TOGGLE_ON = `${TOGGLE_OFF} ring-3 ring-inset ring-primary`;
 export const PILL_OFF = `border-primary/45 ${TOGGLE_OFF}`;
 export const PILL_ON = `border-primary ${TOGGLE_OFF} ring-2 ring-inset ring-primary`;
 
+/** A Magic card's shape: Scryfall's 488 × 680 image, its corners rounded as on the printed card. */
+export const CARD_CORNERS = "rounded-[4.75%/3.4%]";
+export const CARD_SHAPE = `aspect-[488/680] ${CARD_CORNERS}`;
+
+/** A native <select> (the admin's filters): espresso like a toggle, 44 px on phones, compact from sm. */
+export const NATIVE_SELECT = `${FOCUS_RING} min-h-11 rounded-lg border border-primary bg-sleeve px-3 text-sm text-primary sm:min-h-9`;
+
 /** The site's name as link previews and the title template show it. */
 export const SITE_NAME = "Spell Chasm";
 
 /** Identifies the app honestly on every outbound request (the worker sends the same). */
-export const USER_AGENT = "SpellChasm/0.1 (+https://spellchasm.com; https://github.com/Planeswalker-Industries/mtg-deck-rec; contact@spellchasm.com)";
+export const USER_AGENT =
+  "SpellChasm/0.1 (+https://spellchasm.com; https://github.com/Planeswalker-Industries/mtg-deck-rec; contact@spellchasm.com)";
 
 /** Share preview image size: the 1.91:1 size Open Graph and X large cards render without cropping. */
 export const OG_IMAGE_SIZE = { width: 1200, height: 630 } as const;

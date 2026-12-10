@@ -1,6 +1,6 @@
 # Open tasks
 
-Open work, most important first: the order is the priority. A ticket holds only what is left to do. No checked boxes, state snapshots or history: git has those. A closed ticket becomes one sentence in [`tasks_closed.md`](tasks_closed.md). Ids are never reused; the next new id is T137. The admin panel's Tickets screen (`/admin/tickets`) reads both files, so keep the shapes below.
+Open work, most important first: the order is the priority. A ticket holds only what is left to do. No checked boxes, state snapshots or history: git has those. A closed ticket becomes one sentence in [`tasks_closed.md`](tasks_closed.md). Ids are never reused; the next new id is T138. The admin panel's Tickets screen (`/admin/tickets`) reads both files, so keep the shapes below.
 
 - **Now**: in progress or next up.
 - **Next**: ready, after Now.
@@ -10,19 +10,6 @@ Open work, most important first: the order is the priority. A ticket holds only 
 A ticket is a `### Tnnn: Title` heading, one line `Area · note`, then what is left as `- [ ]` items or a short paragraph.
 
 ## Now
-
-### T125: EASE item-item model in the ranker
-
-Recommendations · Measured in sprint `new-cards-ease` (2026-12-09): go for the add list, Swap and Fix through one v4 row (v2 + EASE pruned to each card's top 50 links, with the colour fallback, 90th-percentile neutral for cards outside a model), no-go for cuts and both Build modes, which keep their scorers. Design approved by the owner: `docs/plan_files/2026-12-08-ease-serving-design.md` (local only). Owner chose top 50 links (2026-12-09): 0.61 GB, adds +1.8 on the final half against full EASE's +2.2 at 4.0 GB. Top 50 in the journey test (final half, `journey-2026-12-10T12-36-38-819Z.md`): Swap hit@1 +3.1 over today's blend (full +4.5), Fix "came back" +4.5 over the blend (full +4.9); the frozen Fix rule failed it on lines off after rising by under 0.005 a deck, which the owner ruled noise (2026-12-10), so top 50 serves all three steps; adds through the app's list +3.8 over the live row (full +4.3)
-
-- [ ] **Migration:** `ease_models`, `ease_weights` (each card's top 50 links), `app_config.ease` and grants; `serving_deck_affinity` gains `ease`
-- [ ] **`precompute-ease` job:** diff-only merge, monthly and at a set release (generation trigger), pruning to the top 50 links by weight, half-precision packing; the eval reads the packed weights back to check that half precision keeps the recall
-- [ ] **The row names its neutral:** `learnedEaseParamsSchema` (`learned-adds.ts`) records the neutral quantile for cards outside a model, and every harness and the app read it from the row (today eval-ranker and the journey take `--ease-neutral`, the rebuild uses the mean)
-- [ ] **Near copies across commanders:** before the refit, downdate near copies of each graded deck out of the colour-fallback models too (they train on every commander of the identity; today only the graded commander's own copies are removed)
-- [ ] **Add path:** reads `ease` and scores it in TypeScript; the v4 row, refitted on top-50 EASE and the final settings, goes in `learned_ranker_deck` with its SQL and rollback; the gate and `regress` pass
-- [ ] **Swap:** `rankSwaps` ranks each rung by the v4 row, EASE from the deck without the target; the journey test's swap step passes on the refitted top-50 row
-- [ ] **Fix:** `getFix` ranks its adds with the v4 row; the journey test's Fix step passes on the refitted top-50 row, its rule allowing lines off after to rise by up to `FIX_LINES_OFF_TOLERANCE` (0.01 a deck) (relates to T117)
-- [ ] **After release:** cold-read time of `serving_deck_affinity` on a rarely used commander; if slow, top 25 (0.37 GB) is the next size down
 
 ### T126: Partners, Backgrounds and companions
 
@@ -39,7 +26,6 @@ Recommendations · Owner, 2026-12-05, after T119; comes before the next ranking 
 
 Hiding cards from a real deck and checking the ranker puts them back grades whether it re-finds what the player already had, not whether it suggests something better. Against that answer key every ranking idea lands within a point of v2 (T119's needs model: +0.3 recall, 1.3 of 20 cards changed). Before the next ranking sprint, decide what "better" means and how to measure it: swipe accept rates in the app (needs traffic), a larger blind review of top-20 lists by experienced players (the `/rate` rater, T014), the cards players add to a deck later (if the corpus keeps older versions of a deck), or tournament results. Then set the bar a drastic improvement has to clear.
 
-- [ ] Recall ceiling (owner, 2026-12-09): how many hidden cards are guessable at all from the corpus (in any candidate pool, in the commander's or its colours' decks, an interchangeable pick of the same job), so recall gains read against what's reachable and not against 100%
 - [ ] Measure the two journeys players take, not the half-finished deck: a pasted complete deck to improve (cuts, swaps, adds after cuts) and a collection building a deck for a commander. Half-finished decks are rare, yet the hold-out test v1 and v2 were gated on grades that case; keep it as a guard against harm only
 - [ ] Keep deck revisions: the corpus overwrites a deck when the crawl sees an update, so no earlier version survives to show what players changed. Storing a deck's previous list on change (a schema change, owner approval) starts the answer key for complete-deck improvement
 - [ ] A revision test for complete decks: do our cuts and swaps predict what players took out and put in, with a blind review of the changes they didn't make
@@ -90,6 +76,14 @@ Ops · Owner only: dashboards, superuser and the owner's own files · Absorbs T0
 
 ## Next
 
+### T130: Combos at 100 cards
+
+Deck journey · Owner, 2026-12-09: Combos stays when the deck is full; adding a combo card then needs a card to come out
+
+- [ ] **Add Combo at 100:** the buttons are disabled with "no room" (`combos-phase.tsx`). Owner picked an app suggestion: pressing it opens a pair like Fix's, the combo card in and the best card to take out (Fix's engine: the weakest card that keeps every Deck stats line in range, never a piece of a combo the deck holds), ‹ › to browse other cards to take out, ✕ to cancel. One Undo step, like a swap
+- [ ] **Full decks never reach Combos:** a deck that starts at 100 has no Add step, so Combos (inside Add) is never shown. Give full decks a way in (e.g. from Fix or Swap)
+- [ ] Add reaching 100 moves on to Combos by itself (budget-sync branch); check that hand-off once the above lands
+
 ### T131: Card grade
 
 Recommendations · Owner, 2026-12-09: one grade per card for a commander, the building block of T133's deck score
@@ -104,7 +98,7 @@ Recommendations · Owner, 2026-12-09: tests of a built deck that Build doesn't o
 
 - [ ] Opening-turns simulation: thousands of random opening hands and first turns per deck, how often it hits its land drops and colours, and the turn its commander is first castable. A small simulator of our own over the cards' mana fields (T046) likely covers this; look first at goldfish projects for their method: Goldfisher (github.com/Cadiac/goldfisher, fastest non-interactive wins), mtg-sim (github.com/dylanlott/mtg-sim, Monte Carlo deck draws in Go), Python SimDeck (github.com/shawnschaller/Python-SimDeck, opening-hand draws)
 - [ ] Later, a strength proxy from a full rules engine: Forge (github.com/Card-Forge/forge) runs AI-against-AI Commander games headless (`forge sim -f commander`, wiki page "AI"), which could pit a build against reference decks; Ironsmith (github.com/Chiplis/ironsmith) and phase.rs (github.com/lgray/phase) compile Oracle text into rules. Check each licence first (Forge is GPL): run one as an outside tool on the worker, never copy its code into this repo
-- [ ] Role coverage against the commander's real decks (ramp, card advantage, removal, protection, wipes per T130), and no pairing-only cards
+- [ ] Role coverage against the commander's real decks (ramp, card advantage, removal, protection, wipes per T137), and no pairing-only cards
 - [ ] A report per Build arm in the rebuild test, in both modes; a Build change may not make any of them worse
 
 ### T133: Deck score and a second Build pass
@@ -145,6 +139,19 @@ Recommendations · Found 2026-12-07 reviewing zero-weight score inputs; display 
 - [ ] **Staple tie-break reversed:** `byStaple` (`rank.ts`) reads `components.staple`, which on learned scores is the total or null, so exact ties put the less-printed card first in adds, builds and the journey (`use-deck-journey.ts`); the fix above fixes it
 - [ ] **v3 plan features as "Goes with your cards":** `plan lift (log)` and `plan probability (log)` map to `deck`, whose label means pair affinity, and plan probability is mostly the colours' rate. Give them their own component (a contract change: owner first) or no row, before T127 serves v3
 - [ ] Unit tests on the breakdown with a negative-weight feature: no row for it, the raw staple score kept, `byStaple` puts the wider staple first
+
+### T125: EASE item-item model in the ranker
+
+Recommendations · Measured in sprint `new-cards-ease` (2026-12-09): go for the add list, Swap and Fix through one v4 row (v2 + EASE pruned to each card's top 50 links, with the colour fallback, 90th-percentile neutral for cards outside a model), no-go for cuts and both Build modes, which keep their scorers. Design approved by the owner: `docs/plan_files/2026-12-08-ease-serving-design.md` (local only). Owner chose top 50 links (2026-12-09): 0.61 GB, adds +1.8 on the final half against full EASE's +2.2 at 4.0 GB. Top 50 in the journey test (final half, `journey-2026-12-10T12-36-38-819Z.md`): Swap hit@1 +3.1 over today's blend (full +4.5), Fix "came back" +4.5 over the blend (full +4.9); the frozen Fix rule failed it on lines off after rising by under 0.005 a deck, which the owner ruled noise (2026-12-10), so top 50 serves all three steps; adds through the app's list +3.8 over the live row (full +4.3)
+
+- [ ] **Migration:** `ease_models`, `ease_weights` (each card's top 50 links), `app_config.ease` and grants; `serving_deck_affinity` gains `ease`
+- [ ] **`precompute-ease` job:** diff-only merge, monthly and at a set release (generation trigger), pruning to the top 50 links by weight, half-precision packing; the eval reads the packed weights back to check that half precision keeps the recall
+- [ ] **The row names its neutral:** `learnedEaseParamsSchema` (`learned-adds.ts`) records the neutral quantile for cards outside a model, and every harness and the app read it from the row (today eval-ranker and the journey take `--ease-neutral`, the rebuild uses the mean)
+- [ ] **Near copies across commanders:** before the refit, downdate near copies of each graded deck out of the colour-fallback models too (they train on every commander of the identity; today only the graded commander's own copies are removed)
+- [ ] **Add path:** reads `ease` and scores it in TypeScript; the v4 row, refitted on top-50 EASE and the final settings, goes in `learned_ranker_deck` with its SQL and rollback; the gate and `regress` pass
+- [ ] **Swap:** `rankSwaps` ranks each rung by the v4 row, EASE from the deck without the target; the journey test's swap step passes on the refitted top-50 row
+- [ ] **Fix:** `getFix` ranks its adds with the v4 row; the journey test's Fix step passes on the refitted top-50 row, its rule allowing lines off after to rise by up to `FIX_LINES_OFF_TOLERANCE` (0.01 a deck) (relates to T117)
+- [ ] **After release:** cold-read time of `serving_deck_affinity` on a rarely used commander; if slow, top 25 (0.37 GB) is the next size down
 
 ### T116: TopDeck evaluation and the switch
 
@@ -263,7 +270,7 @@ The Report link on deck pages opens the signed-in `/feedback` form. Decide wheth
 ## Later
 
 - **T136** Experiment code out of the repo (owner, 2026-12-10): the repo is production code, and experiments stay in the gitignored `experiments/`. Audit what earlier sprints left in `develop` that never shipped (T122's plan features and plan grid, `--plans`/`--plan-features` and the v3 rows; `eval:ranker --dump`; the ablation ladder's arms in `eval-ranker.ts`), move each to `experiments/<topic>/` with a README, and keep only what serves the app or gates a scoring change.
-- **T130** Board wipes in Build (owner, 2026-12-09): at least one board wipe is standard in a Commander deck, but Build's roles are Ramp, Card advantage, Removal and Protection, and wipes count as Removal. First measure how often builds from the rebuild test hold no wipe (the owner expects play rate fills it anyway); only if many do, add a wipe role or band (target from the commander's decks) and grade it on the rebuild test.
+- **T137** Board wipes in Build (owner, 2026-12-09): at least one board wipe is standard in a Commander deck, but Build's roles are Ramp, Card advantage, Removal and Protection, and wipes count as Removal. First measure how often builds from the rebuild test hold no wipe (the owner expects play rate fills it anyway); only if many do, add a wipe role or band (target from the commander's decks) and grade it on the rebuild test.
 - **T014** Swap votes into scoring: run the `/rate` blind eval (2 raters, 50 cases × 5 commanders, precision@5 and MRR), then read vote counts into `rankSwaps` and pass `eval:holdout`; one candidate measure for T121.
 - **T078** Steer Add with the mana shortfall (T046): favour sources of the short colours, at weight 0 until `eval:holdout` passes (owner, 2026-10-23).
 - **T079** Zero-deck label (owner, 2026-10-20): when every deck behind the targets is borrowed (own count 0), `stat-targets.ts` reads "First Tymna & Thrasios deck we've seen", with a (?) saying "Targets come from each partner's other decks. Be the first to build it!" "Estimated" stays on the bracket row.

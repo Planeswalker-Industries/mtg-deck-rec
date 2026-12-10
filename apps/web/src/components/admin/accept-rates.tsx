@@ -8,6 +8,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import type { AdminDataProvider } from "./data-provider";
 import { RateLine } from "./trend-charts";
 import { tabular } from "./format";
+import { LABEL_TITLE } from "@/lib/constants";
 
 /**
  * The live accept rate (T065): for each kind of suggestion list and each place in it, how often a card there was shown,
@@ -79,7 +80,7 @@ function RateOverTime() {
 
   return (
     <section aria-labelledby="accept-rate-over-time" className="flex min-w-0 flex-col gap-2 border-b border-seam p-4">
-      <h2 id="accept-rate-over-time" className="text-sm font-semibold">
+      <h2 id="accept-rate-over-time" className={LABEL_TITLE}>
         Over time{mode ? `: ${MODE_LABEL[mode]}` : ""}
       </h2>
       {trends.isError && <ErrorText>{trends.error.message}</ErrorText>}

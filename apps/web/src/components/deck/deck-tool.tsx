@@ -30,6 +30,7 @@ import {
   type StatLine,
 } from "@mtg/core/journey";
 import { decklistFromFile } from "@mtg/core/parse";
+import { ownedModeFor } from "@mtg/core/scoring";
 import { missingFromCoverage } from "@mtg/core/shop";
 import { cn } from "cn";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -42,7 +43,8 @@ import { DeckBar } from "./deck-bar";
 import { DeckCoverage } from "./deck-coverage";
 import { readReviewView, writeReviewView, type ReviewView } from "@/lib/review-view";
 import { PanelError } from "./panel-state";
-import { Panel } from "@/components/ui/panel";
+import { SegmentedControl } from "@/components/ui/segmented-control";
+import { Sheet, SHEET_STACK } from "@/components/ui/sheet";
 import { ResolutionIssues } from "./resolution-issues";
 import { ResumeDeckDialog } from "./resume-deck-dialog";
 import { CollectionOfferDialog } from "./collection-offer-dialog";
@@ -86,16 +88,7 @@ import { useDeckCoverage } from "./use-deck-coverage";
 import { CommanderPicker } from "@/components/rater/commander-picker";
 import { partnerFieldLabel } from "@/lib/labels";
 import { MAX_DECK_NAME_CHARS, MAX_DECKLIST_CHARS } from "@mtg/core/schemas";
-import {
-  BUILD_DECK_HREF,
-  DECK_START_BUILD,
-  DECK_START_PARAM,
-  MAX_DECK_FILE_BYTES,
-  SEAL_BUTTON,
-  TEXT_LINK,
-  TOGGLE_OFF,
-  TOGGLE_ON,
-} from "@/lib/constants";
+import { BUILD_DECK_HREF, DECK_START_BUILD, DECK_START_PARAM, MAX_DECK_FILE_BYTES, SEAL_BUTTON, TEXT_LINK } from "@/lib/constants";
 import { collectionCounts } from "@/lib/deck-collection";
 import { getApis } from "@/lib/api/client";
 import { RESUME_PARAM, RESUME_SAVE, takePendingSave } from "@/lib/pending-save";
@@ -122,47 +115,7 @@ const PREFILL_OWNED_SEARCH_LIMIT = 8;
 /** The journey's steps column, which Deck stats' "Fix" scrolls back to. */
 const STEPS_ID = "deck-journey-steps";
 
-/**
- * A segmented control: one of a few options, pressed state on the chosen one. Used for how each journey phase is
- * reviewed (swipe or list).
- */
-function Segmented<T extends string>({
-  label,
-  options,
-  value,
-  onChange,
-}: {
-  label: string;
-  options: { value: T; label: string }[];
-  value: T;
-  onChange: (value: T) => void;
-}) {
-  return (
-    <div role="group" aria-label={label} className="inline-flex w-fit rounded-lg bg-muted p-0.5">
-      {options.map((o) => (
-        <button
-          key={o.value}
-          type="button"
-          aria-pressed={value === o.value}
-          onClick={() => onChange(o.value)}
-          className={cn(
-            "rounded-md px-4 py-1 text-sm font-normal transition-colors",
-            "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
-            // The chosen option reads as pressed: a thick blue edge. The others are blue text: pressable.
-            value === o.value ? TOGGLE_ON : TOGGLE_OFF,
-          )}
-        >
-          {o.label}
-        </button>
-      ))}
-    </div>
-  );
-}
-
-/**
- * Swipe or list as one icon on phones, beside the steps: it shows the view it switches to. Wider screens have the
- * labelled segmented control in the row above.
- */
+/** Swipe or list as one icon beside the steps, on every width: it shows the view it switches to. */
 function ViewToggle({ view, onChange }: { view: ReviewView; onChange: (view: ReviewView) => void }) {
   const toList = view === "swipe";
   const label = toList ? "Show as a list" : "Swipe one card at a time";
@@ -174,7 +127,7 @@ function ViewToggle({ view, onChange }: { view: ReviewView; onChange: (view: Rev
       aria-label={label}
       title={label}
       onClick={() => onChange(toList ? "list" : "swipe")}
-      className="bg-muted sm:hidden"
+      className="bg-muted"
     >
       {toList ? <List aria-hidden className="size-4" /> : <GalleryHorizontalEnd aria-hidden className="size-4" />}
     </Button>
@@ -297,22 +250,14 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
   const upgradePath: UpgradePath =
     tool.collectionMode === null ? pathWithoutCollection : tool.collectionMode === "off" ? "online" : "owned";
   /**
-   * "Best cards online" sets the collection aside. "Cards I own" applies it (T091): owned cards only with $0 to spend,
-   * owned cards first otherwise, then cards they don't own within the budget.
+   * "Best cards online" sets the collection aside. "Cards I own" applies it (T091): owned cards only at a $0 budget,
+   * owned cards first otherwise, then cards they don't own within the budget. The budget moves with the setting and the
+   * setting with the budget (`settingForBudget`, `budgetForSetting` in the deck tool).
    */
-  const ownedModeFor = (budget: DeckBudget | undefined) => (budget?.spendUsd === 0 ? "only" : "first");
   function choosePath(path: UpgradePath) {
     if (tool.collectionMode === null) return setPathWithoutCollection(path);
     if (path === "online") tool.changeCollectionMode("off");
     else if (tool.collectionMode === "off") tool.changeCollectionMode(ownedModeFor(tool.budget));
-  }
-  /** A budget typed on the start form; on "Cards I own", a spend of $0 (or a spend again) moves the collection setting with it. */
-  function chooseBudget(budget: DeckBudget | undefined) {
-    tool.changeBudget(budget);
-    const mode = ownedModeFor(budget);
-    if (upgradePath === "owned" && tool.collectionMode !== null && tool.collectionMode !== "off" && tool.collectionMode !== mode) {
-      tool.changeCollectionMode(mode);
-    }
   }
   /** The start form's Bracket; with a deck already analyzed, the round goes on at the new one. */
   function chooseStartBracket(bracket: Bracket) {
@@ -1113,7 +1058,7 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
   const deckBarShown = Boolean(analysis && context) && deckBuild.state.status === "idle" && !roundHeld;
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className={SHEET_STACK}>
       {/* The open deck stays named while the deck bar is away (loading, a build, a held round); with the bar, its menu says it. */}
       {tool.openDeck && !deckBarShown && <OpenDeckBar deck={tool.openDeck} onClose={tool.closeSavedDeck} />}
       {deckBuild.state.status !== "idle" ? (
@@ -1169,7 +1114,7 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
           <div className="flex flex-col gap-3">
             {tool.ownedOnly && (
               <div data-tour="build-start.source">
-                <Segmented
+                <SegmentedControl
                   label="Which commanders to list"
                   options={[
                     { value: "owned", label: "From my collection" },
@@ -1295,7 +1240,7 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
                 bracket={tool.startBracket}
                 onBracket={chooseStartBracket}
                 budget={tool.budget}
-                onBudget={chooseBudget}
+                onBudget={tool.changeBudget}
                 importHref={tool.collectionMode === null ? collectionImportHref : null}
                 bracketRef={bracketSelect}
                 tour="deck-start"
@@ -1469,20 +1414,6 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
             }
           />
           <CommanderLookupBar lookup={lookup} />
-          {/* Phones get the same choice as one icon beside the steps (`ViewToggle`), to save this row's height. */}
-          {mode === "upgrade" && journey.state && hasViews(journey.state.phase) && (
-            <div className="max-sm:hidden">
-              <Segmented
-                label="How to review cards"
-                options={[
-                  { value: "swipe", label: "Swipe" },
-                  { value: "list", label: "List" },
-                ]}
-                value={view}
-                onChange={changeView}
-              />
-            </div>
-          )}
           {mode === "upgrade" ? (
             journey.state && (
               <StatPreviewProvider onChange={setStatPreview} chipsFor={chipsFor}>
@@ -1492,7 +1423,7 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
                     {/* scroll-mt clears the sticky deck bar when "Pick cuts" brings the steps back into view. */}
                     <div id={STEPS_ID} className={ROUND_COLUMN}>
                       {/* Paper sheets on the wood, one per section: the steps, the step (with this round's controls), the collection offer. */}
-                      <Panel padding="sm" className="flex flex-col gap-3">
+                      <Sheet as="div" padding="compact" inset className="flex flex-col gap-3">
                         <div className="flex items-center gap-2">
                           <div className="min-w-0 flex-1">
                             <JourneyStepper
@@ -1506,12 +1437,12 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
                           {hasViews(journey.state.phase) ? (
                             <ViewToggle view={view} onChange={changeView} />
                           ) : (
-                            <span aria-hidden className="size-8 shrink-0 sm:hidden" />
+                            <span aria-hidden className="size-8 shrink-0" />
                           )}
                         </div>
-                      </Panel>
+                      </Sheet>
                       {journey.state.phase !== "review" && (
-                        <Panel padding="sm" className="flex flex-col gap-3">
+                        <Sheet as="div" padding="compact" inset className="flex flex-col gap-3">
                           {roundBar}
                           {journey.state.phase === "cut" && (
                             <CutPhase
@@ -1529,7 +1460,6 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
                               view={view}
                               roles={deckStats?.stats.filter((stat) => stat.group === "roles") ?? []}
                               onShowUnowned={() => tool.changeCollectionMode("first")}
-                              budgeted={tool.budget?.spendUsd !== undefined || tool.budget?.cardCapUsd !== undefined}
                               uploadHref={
                                 (signedIn
                                   ? `${collectionImportHref}&ifEmpty=1`
@@ -1543,7 +1473,7 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
                           {journey.state.phase === "replace" && (
                             <ReplacePhase journey={journey} view={view} commanderKeyId={analysis.commanderKey.id} />
                           )}
-                        </Panel>
+                        </Sheet>
                       )}
                       {/* Players who came with only a list are offered their collection at every step but Finish, where the deck bar's Add collection is the one offer. */}
                       {source.kind === "none" && journey.state.phase !== "review" && (
@@ -1676,7 +1606,7 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
                 const { analysis: analyzed, costUsd } = budgetWarning;
                 setBudgetWarning(null);
                 // Whole dollars, so the new budget reads as a round amount and still covers the cents.
-                chooseBudget({ ...tool.budget, spendUsd: Math.ceil(costUsd) });
+                tool.changeBudget({ ...tool.budget, spendUsd: Math.ceil(costUsd) });
                 beginRound(analyzed);
               }}
             >

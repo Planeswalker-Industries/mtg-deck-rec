@@ -146,9 +146,15 @@ describe('validateCommanderDeck', () => {
     const rats = card({ name: 'Relentless Rats', copyLimit: 0 });
     const dwarves = card({ name: 'Seven Dwarves', copyLimit: 7 });
     const forest = card({ name: 'Forest', colorIdentityMask: identityToMask('G'), copyLimit: 0 });
-    const ok = validateCommanderDeck([card({ ...chulane, id: 999 as CardId, colorIdentityMask: 31 })], [main(rats, 30), main(dwarves, 7), main(forest, 20)], 3);
+    const ok = validateCommanderDeck(
+      [card({ ...chulane, id: 999 as CardId, colorIdentityMask: 31 })],
+      [main(rats, 30), main(dwarves, 7), main(forest, 20)],
+      3,
+    );
     expect(codes(ok)).not.toContain('SINGLETON_VIOLATION');
     expect(codes(validateCommanderDeck([chulane], [main(dwarves, 8)], 3))).toContain('SINGLETON_VIOLATION');
+    // The issue carries the copies the card allows, so Fix can take out the extra ones.
+    expect(validateCommanderDeck([chulane], [main(dwarves, 8)], 3).find((i) => i.code === 'SINGLETON_VIOLATION')?.limit).toBe(7);
   });
 
   it('accepts a legal 100-card deck', () => {
@@ -172,7 +178,11 @@ describe('validateCommanderDeck', () => {
 
   it('still counts a commander entry whose card is not a commander', () => {
     const fillers = Array.from({ length: 99 }, (_, i) => main(card({ name: `Card ${i}`, colorIdentityMask: identityToMask('G') })));
-    const stray: CommanderDeckEntry = { card: card({ name: 'Stray', colorIdentityMask: identityToMask('G') }), quantity: 1, section: 'commander' };
+    const stray: CommanderDeckEntry = {
+      card: card({ name: 'Stray', colorIdentityMask: identityToMask('G') }),
+      quantity: 1,
+      section: 'commander',
+    };
     expect(codes(validateCommanderDeck([chulane], [stray, ...fillers], 3))).toContain('WRONG_DECK_SIZE');
   });
 

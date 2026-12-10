@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { CardRater } from "@/components/rater/card-rater";
+import { SHEET_STACK } from "@/components/ui/sheet";
 
 export const metadata: Metadata = {
   title: "Rate replacements",
@@ -12,7 +13,7 @@ export const metadata: Metadata = {
 /** The rater sets its own heading: an opening screen while a commander is picked, a plain one while rating. */
 export default function RatePage({ searchParams }: PageProps<"/rate">) {
   return (
-    <div className="flex flex-col gap-5">
+    <div className={SHEET_STACK}>
       <Suspense fallback={null}>
         <RaterWithParams searchParams={searchParams} />
       </Suspense>

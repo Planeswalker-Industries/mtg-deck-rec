@@ -2,10 +2,10 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { FeedbackForm } from "@/components/feedback/feedback-form";
-import { cn } from "cn";
-import { PAGE_SHEET, TEXT_LINK } from "@/lib/constants";
+import { TEXT_LINK, PAGE_TITLE } from "@/lib/constants";
 import { feedbackFromPath, feedbackHref } from "@/lib/feedback";
 import { getCurrentUser } from "@/lib/server/auth";
+import { Sheet } from "@/components/ui/sheet";
 
 export const metadata: Metadata = {
   title: "Send feedback",
@@ -18,8 +18,8 @@ export const metadata: Metadata = {
  */
 export default function FeedbackPage({ searchParams }: PageProps<"/feedback">) {
   return (
-    <section aria-labelledby="feedback-heading" className={cn(PAGE_SHEET, "max-w-prose")}>
-      <h1 id="feedback-heading" className="font-heading text-2xl leading-none font-semibold tracking-tight">
+    <Sheet aria-labelledby="feedback-heading" className="flex flex-col gap-4 max-w-prose">
+      <h1 id="feedback-heading" className={PAGE_TITLE}>
         Send feedback
       </h1>
       <Suspense
@@ -31,7 +31,7 @@ export default function FeedbackPage({ searchParams }: PageProps<"/feedback">) {
       >
         <FeedbackBody searchParams={searchParams} />
       </Suspense>
-    </section>
+    </Sheet>
   );
 }
 

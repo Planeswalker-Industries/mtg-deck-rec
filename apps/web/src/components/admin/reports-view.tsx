@@ -17,11 +17,12 @@ import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import { TEXT_LINK, TOGGLE_OFF, TOGGLE_ON } from "@/lib/constants";
+import { TEXT_LINK } from "@/lib/constants";
 import type { AdminDataProvider } from "./data-provider";
 import { OPEN_COUNTS_QUERY } from "./open-counts";
 import { useEditPages, useOffsetPages } from "./paged";
 import { RevalidateButton } from "./revalidate";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 
 /** Rows drawn while the first page loads: enough to fill a phone screen. */
 const SKELETON_ROWS = 3;
@@ -102,22 +103,7 @@ export function ReportsView() {
       </p>
 
       <div className="flex flex-wrap items-center gap-3">
-        <div role="group" aria-label="Show" className="flex gap-1">
-          {FILTERS.map((f) => (
-            <button
-              key={f.value}
-              type="button"
-              aria-pressed={filter === f.value}
-              onClick={() => setFilter(f.value)}
-              className={cn(
-                "min-h-11 rounded-md px-4 text-sm font-normal transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
-                filter === f.value ? TOGGLE_ON : TOGGLE_OFF,
-              )}
-            >
-              {f.label}
-            </button>
-          ))}
-        </div>
+        <SegmentedControl label="Show" options={FILTERS} value={filter} onChange={setFilter} />
         {total !== null && (
           <p aria-live="polite" className="text-xs text-muted-foreground tabular-nums">
             {total.toLocaleString()} {filter === "open" ? "open" : "in all"}
@@ -401,7 +387,7 @@ function ReplyThread({
           </div>
           {problem && <ErrorText>{problem}</ErrorText>}
           <div className="flex flex-wrap gap-2">
-            <Button type="submit" className="h-11 px-5" disabled={sending || message.trim().length === 0}>
+            <Button type="submit" className="h-11 px-4" disabled={sending || message.trim().length === 0}>
               {sending ? "Sending…" : "Send reply"}
             </Button>
             <Button type="button" variant="ghost" className="h-11 px-4" disabled={sending} onClick={() => setOpen(false)}>

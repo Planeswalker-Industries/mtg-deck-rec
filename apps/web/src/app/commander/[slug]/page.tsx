@@ -13,10 +13,11 @@ import { formatAsOf, formatPercent } from "@/lib/format";
 import { cardCategoryLabel, fewDecksPhrase } from "@/lib/labels";
 import { getCommanderPage, getCorpusCredits } from "@/lib/server/recs-cache";
 import { shareMetadata } from "@/lib/share-metadata";
-import { AFFILIATE_DISCLOSURE, SEAL_BUTTON, buildCommanderHref } from "@/lib/constants";
+import { AFFILIATE_DISCLOSURE, SEAL_BUTTON, buildCommanderHref, PAGE_TITLE, SECTION_TITLE } from "@/lib/constants";
 import { affiliateOn } from "@/lib/affiliate";
 import { PriceLink } from "@/components/cards/price-link";
 import { DeckSources } from "@/components/cards/deck-sources";
+import { Sheet, SHEET_STACK } from "@/components/ui/sheet";
 
 const WUBRG = "WUBRG";
 
@@ -66,7 +67,7 @@ async function CommanderDetails({ params }: Pick<PageProps<"/commander/[slug]">,
   const artist = lead ? artists[lead.id] : null;
 
   return (
-    <article className="flex flex-col gap-5 md:gap-8">
+    <article className={SHEET_STACK}>
       <ArtHeader
         art={art}
         credit={artist && lead ? { cardName: displayName(lead), cardSlug: lead.slug, artist } : null}
@@ -77,10 +78,7 @@ async function CommanderDetails({ params }: Pick<PageProps<"/commander/[slug]">,
         <div className="flex min-w-0 flex-col gap-6">
           <header className="flex flex-col gap-4">
             <div>
-              <h1
-                id="commander-heading"
-                className="font-heading text-2xl leading-none font-semibold tracking-tight text-balance sm:text-3xl"
-              >
+              <h1 id="commander-heading" className={`${PAGE_TITLE} text-balance`}>
                 {names}
               </h1>
               <p className="mt-2 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
@@ -98,8 +96,8 @@ async function CommanderDetails({ params }: Pick<PageProps<"/commander/[slug]">,
           </header>
 
           {roleProfile.length > 0 && (
-            <section aria-labelledby="roles-heading" className="flex flex-col gap-3 border-t border-seam pt-5">
-              <h2 id="roles-heading" className="font-heading text-xl font-semibold tracking-tight">
+            <section aria-labelledby="roles-heading" className="flex flex-col gap-3 border-t border-seam pt-6">
+              <h2 id="roles-heading" className={SECTION_TITLE}>
                 Common deck stats
               </h2>
               {/* Each stat stands off a rule on the paper, not a raised tile: no paper on paper. */}
@@ -118,8 +116,8 @@ async function CommanderDetails({ params }: Pick<PageProps<"/commander/[slug]">,
 
       {/* One sheet per card type, so a long page reads as a stack of papers. */}
       {top.groups.map((group) => (
-        <section key={group.category} aria-labelledby={`top-${group.category}`} className="sheet flex flex-col gap-2 p-4 sm:p-6 lg:p-8">
-          <h2 id={`top-${group.category}`} className="font-heading text-xl font-semibold tracking-tight">
+        <Sheet padding="wide" key={group.category} aria-labelledby={`top-${group.category}`} className="flex flex-col gap-2">
+          <h2 id={`top-${group.category}`} className={SECTION_TITLE}>
             {cardCategoryLabel[group.category]}
           </h2>
           <PocketGrid
@@ -137,16 +135,16 @@ async function CommanderDetails({ params }: Pick<PageProps<"/commander/[slug]">,
               footer: <PriceLink name={s.card.name} price={s.card.price} productId={tcgplayerProductIds[s.card.id]} />,
             }))}
           />
-        </section>
+        </Sheet>
       ))}
 
-      <footer className="sheet flex flex-col gap-1 px-4 py-3 text-xs text-muted-foreground sm:px-6">
+      <Sheet as="footer" padding="note" className="flex flex-col gap-1 text-xs text-muted-foreground">
         {affiliateOn() && <p>{AFFILIATE_DISCLOSURE}</p>}
         <p>
           <DeckSources topdeck={credits.topdeck} /> Updated {formatAsOf(computedAt)}
           {priceAsOf && `, prices ${formatAsOf(priceAsOf)}`}.
         </p>
-      </footer>
+      </Sheet>
     </article>
   );
 }

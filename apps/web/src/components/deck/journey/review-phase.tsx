@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useState, type ReactNode } from "react";
-import { ChevronDown, Download, TriangleAlert } from "lucide-react";
+import { ChevronDown, Download } from "lucide-react";
 import { COMMANDER_DECK_SIZE } from "@mtg/core/commander";
 import type { CardId, CardSummary, StatChoice, StatChoices } from "@mtg/core/contract";
 import { CURVE_LINE, deckDiff, deckStats, type DeckStatsReport, type FixBlock } from "@mtg/core/journey";
@@ -14,7 +14,7 @@ import type { ShoppingCart } from "@/components/decks/use-shopping-cart";
 import { CardPlate } from "@/components/cards/card-plate";
 import { PageTour } from "@/components/tour/page-tour";
 import { Button } from "@/components/ui/button";
-import { PHONE_HIT_AREA, TEXT_LINK } from "@/lib/constants";
+import { PHONE_HIT_AREA, TEXT_LINK, LABEL_TITLE, SECTION_TITLE, FOCUS_RING } from "@/lib/constants";
 import { deckFileName, downloadText } from "@/lib/deck-download";
 import { formatAsOf } from "@/lib/format";
 import { byCost, groupHeading } from "../deck-group-id";
@@ -25,12 +25,12 @@ import { judge, Move } from "./round-moves";
 import { Upgrades } from "./upgrades";
 import type { DeckJourney } from "./use-deck-journey";
 import type { Fix, FixLineLabel } from "./use-fix";
+import { Sheet } from "@/components/ui/sheet";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 
 /** Finish's tour id: its targets carry `finish.<part>`. */
 const TOUR = "finish";
 
-/** One part of the result: a sheet of paper on the wood, padded like the journey's other sheets (`Panel` sm). */
-const SECTION_SHEET = "sheet p-4";
 /**
  * Half a deck: a shopping list that long is most of the Decklist below it, so it opens on its first group with "Show
  * all" rather than run the same cards down Finish twice.
@@ -108,7 +108,7 @@ function RulesToFix({ off, ignored, children }: { off: number; ignored: number; 
         aria-expanded={open}
         aria-controls={open ? panelId : undefined}
         onClick={() => setOpen((o) => !o)}
-        className="flex min-h-11 w-full cursor-pointer items-center gap-2 rounded-md text-left text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+        className={`${FOCUS_RING} flex min-h-11 w-full cursor-pointer items-center gap-2 rounded-md text-left text-sm`}
       >
         {off > 0 && (
           <span className="flex items-center gap-2 font-semibold text-destructive">
@@ -334,7 +334,7 @@ export function ReviewPhase({
     // Without the shopping list there is no aside, so the page keeps one column rather than an empty right one.
     <div className={cn("flex flex-col gap-4", listed && "xl:grid xl:grid-cols-[minmax(0,1fr)_20rem] xl:items-start")}>
       <PageTour id={TOUR} />
-      <section aria-labelledby="review-ready" className={cn(SECTION_SHEET, "flex flex-col gap-3 xl:col-start-1")}>
+      <Sheet padding="compact" inset aria-labelledby="review-ready" className="flex flex-col gap-3 xl:col-start-1">
         {/*
           The round's Undo, Start over and Save sit in the top right, as on every step, on the heading's line (owner,
           2026-11-23): the heading steps down a size on phones so both fit the 390 px width.
@@ -345,7 +345,7 @@ export function ReviewPhase({
             the <h2>, so the heading (and the section it names) keeps its plain name.
           */}
           <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1 leading-none">
-            <h2 id="review-ready" className="font-heading text-xl font-semibold tracking-tight sm:text-2xl">
+            <h2 id="review-ready" className={SECTION_TITLE}>
               {overBy > 0 ? "Almost ready" : "Deck Complete!"}
             </h2>
             <span className="text-base font-normal">
@@ -364,9 +364,8 @@ export function ReviewPhase({
           />
         </div>
         {overBy > 0 && (
-          <p role="status" className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-sm">
-            <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" />
-            <span>
+          <Alert variant="warning">
+            <AlertDescription>
               The deck is {overBy} over 100.
               {journey.phases.includes("cut") && (
                 <>
@@ -376,8 +375,8 @@ export function ReviewPhase({
                   </button>
                 </>
               )}
-            </span>
-          </p>
+            </AlertDescription>
+          </Alert>
         )}
         <CartTotal cart={cart} emptyText={nothingToBuy} />
         {/*
@@ -389,13 +388,7 @@ export function ReviewPhase({
         )}
         {/* From sm the outline row sits beside Buy rather than under it, so the sheet isn't half empty on a wide screen. */}
         <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-start">
-          <BuyButtons
-            carts={cart.carts}
-            onBuy={onBuy}
-            saved={buySaved}
-            seal
-            className="max-sm:items-stretch max-sm:[&_a]:flex-1"
-          />
+          <BuyButtons carts={cart.carts} onBuy={onBuy} saved={buySaved} seal className="max-sm:items-stretch max-sm:[&_a]:flex-1" />
           {/* Symbols, not words (owner, 2026-11-23): each names itself to screen readers and on hover. */}
           <div data-tour={`${TOUR}.export`} className="flex flex-wrap gap-2 sm:py-1">
             <CopyDecklistButton text={journey.resultText} iconOnly outline disabled={blocked} />
@@ -418,10 +411,10 @@ export function ReviewPhase({
             The decklist has changed since this deck was analyzed. Analyze it to save from here.
           </p>
         )}
-      </section>
-      <section aria-labelledby="review-deck-stats" className={cn(SECTION_SHEET, "flex flex-col gap-4 xl:col-start-1")}>
+      </Sheet>
+      <Sheet padding="compact" inset aria-labelledby="review-deck-stats" className="flex flex-col gap-4 xl:col-start-1">
         <h3 id="review-deck-stats" className="flex items-center justify-between gap-3">
-          <span className="font-heading text-xl leading-none font-semibold tracking-tight">Deck stats</span>
+          <span className={SECTION_TITLE}>Deck stats</span>
           {report && (
             // The tour's first step speaks to the score's level: `finish.score.ok`, `.mild` or `.urgent`.
             <span data-tour={`${TOUR}.score.${report.level}`} className="inline-flex">
@@ -461,10 +454,7 @@ export function ReviewPhase({
             <p role="status" className="text-sm text-muted-foreground">
               Checking what is left to fix…
             </p>
-          ) : leftovers.length === 0 ? (
-            // Nothing left to fix: the heading's closed ring says so.
-            null
-          ) : (
+          ) : leftovers.length === 0 ? null : ( // Nothing left to fix: the heading's closed ring says so.
             otherLeftovers.length > 0 && (
               <RulesToFix
                 off={otherLeftovers.filter((l) => l.reason !== "ignored").length}
@@ -511,19 +501,19 @@ export function ReviewPhase({
             })}
           </>
         )}
-      </section>
+      </Sheet>
 
       {listed && (
         <aside className="xl:sticky xl:top-[calc(var(--deck-bar-height,0px)+1rem)] xl:col-start-2 xl:row-span-4 xl:row-start-1 xl:max-h-[calc(100dvh-var(--deck-bar-height,0px)-2rem)] xl:overflow-y-auto xl:overscroll-contain xl:pr-1">
-          <div className={SECTION_SHEET}>
+          <Sheet as="div" padding="compact" inset>
             <ShoppingList title="Cart" cart={cart} pinActions buy={false} foldAt={FOLD_SHOPPING_LIST_AT} tour={TOUR} />
-          </div>
+          </Sheet>
         </aside>
       )}
 
       {changes.length > 0 && (
-        <section aria-labelledby="review-changes" className={cn(SECTION_SHEET, "flex flex-col gap-3 xl:col-start-1")}>
-          <h3 id="review-changes" data-tour={`${TOUR}.changes`} className="w-fit font-heading text-xl leading-none font-semibold tracking-tight">
+        <Sheet padding="compact" inset aria-labelledby="review-changes" className="flex flex-col gap-3 xl:col-start-1">
+          <h3 id="review-changes" data-tour={`${TOUR}.changes`} className={`${SECTION_TITLE} w-fit`}>
             Changes <span className="font-mono text-base font-normal text-muted-foreground">{changes.length}</span>
           </h3>
           {/*
@@ -552,24 +542,24 @@ export function ReviewPhase({
               </ul>
             </section>
           </div>
-        </section>
+        </Sheet>
       )}
 
-      <section aria-labelledby="review-decklist" className={cn(SECTION_SHEET, "flex flex-col gap-3 xl:col-start-1")}>
-        <h3 id="review-decklist" className="w-fit font-heading text-xl leading-none font-semibold tracking-tight">
+      <Sheet padding="compact" inset aria-labelledby="review-decklist" className="flex flex-col gap-3 xl:col-start-1">
+        <h3 id="review-decklist" className={`${SECTION_TITLE} w-fit`}>
           Decklist <span className="font-mono text-base font-normal text-muted-foreground">{after.cards}</span>
         </h3>
         {/* Columns like a decklist site: each type stays whole, and the plates flow into as many columns as fit. */}
         <div className="columns-1 gap-6 md:columns-2 2xl:columns-3">
           {commanders.length > 0 && (
-            <section aria-label={commanders.length > 1 ? "Commanders" : "Commander"} className="mb-5 break-inside-avoid">
-              <h4 className="mb-2 text-sm font-semibold text-muted-foreground">{commanders.length > 1 ? "Commanders" : "Commander"}</h4>
+            <section aria-label={commanders.length > 1 ? "Commanders" : "Commander"} className="mb-6 break-inside-avoid">
+              <h4 className={`${LABEL_TITLE} mb-2 text-muted-foreground`}>{commanders.length > 1 ? "Commanders" : "Commander"}</h4>
               <ul className="flex flex-col gap-1.5">{plates(commanders, true)}</ul>
             </section>
           )}
           {groups.map((group) => (
-            <section key={group.key} aria-label={groupHeading(group.label)} className="mb-5 break-inside-avoid">
-              <h4 className="mb-2 text-sm font-semibold text-muted-foreground">
+            <section key={group.key} aria-label={groupHeading(group.label)} className="mb-6 break-inside-avoid">
+              <h4 className={`${LABEL_TITLE} mb-2 text-muted-foreground`}>
                 {groupHeading(group.label)} <span className="font-mono font-normal">{group.count}</span>
               </h4>
               <ul aria-label={groupHeading(group.label)} className="flex flex-col gap-1.5">
@@ -578,7 +568,7 @@ export function ReviewPhase({
             </section>
           ))}
         </div>
-      </section>
+      </Sheet>
     </div>
   );
 }

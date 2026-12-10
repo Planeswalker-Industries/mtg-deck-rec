@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { displayName } from "@/lib/cards";
-import { DECK_BAR_HEIGHT_VAR, PHONE_HIT_AREA, TEXT_LINK } from "@/lib/constants";
+import { DECK_BAR_HEIGHT_VAR, PHONE_HIT_AREA, TEXT_LINK, SUBSECTION_TITLE, FOCUS_RING } from "@/lib/constants";
 import { BRACKETS, bracketLabel, collectionModeLabel } from "@/lib/labels";
 import { ColorIdentity } from "./color-identity";
 import type { CollectionMode } from "./use-deck-tool";
@@ -51,7 +51,7 @@ function DeckName({ name, onRename }: { name: string; onRename: (name: string) =
 
   if (draft === null) {
     return (
-      <h2 className="min-w-0 truncate font-heading text-lg leading-tight font-semibold tracking-tight text-(--wood-ink) text-on-art sm:text-xl">
+      <h2 className={`${SUBSECTION_TITLE} min-w-0 truncate text-(--wood-ink) text-on-art`}>
         <button
           type="button"
           title="Rename deck"
@@ -60,7 +60,7 @@ function DeckName({ name, onRename }: { name: string; onRename: (name: string) =
             cancelled.current = false;
             setDraft(name);
           }}
-          className="max-w-full truncate rounded-sm text-left decoration-dotted underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+          className={`${FOCUS_RING} max-w-full truncate rounded-sm text-left decoration-dotted underline-offset-4 hover:underline`}
         >
           {name}
         </button>
@@ -91,13 +91,9 @@ function DeckName({ name, onRename }: { name: string; onRename: (name: string) =
           setDraft(null);
           setError(null);
         }}
-        className="h-8 bg-sleeve text-base font-semibold"
+        className="h-8 text-base font-semibold"
       />
-      {error && (
-        <ErrorText className="text-xs">
-          {error}
-        </ErrorText>
-      )}
+      {error && <ErrorText className="text-xs">{error}</ErrorText>}
     </form>
   );
 }
@@ -173,7 +169,7 @@ export function DeckBar({
       href={commanderPage}
       aria-label={`${commanderName}: commander page`}
       title={`${commanderName}: commander page`}
-      className={cn(PHONE_HIT_AREA, "inline-flex shrink-0 rounded-sm transition-opacity hover:opacity-85 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary")}
+      className={cn(PHONE_HIT_AREA, `${FOCUS_RING} inline-flex shrink-0 rounded-sm transition-opacity hover:opacity-85`)}
     >
       <ColorIdentity identity={analysis.colorIdentity} />
     </Link>
@@ -198,7 +194,7 @@ export function DeckBar({
         {building && pips}
       </div>
       <Select value={String(context.bracket)} onValueChange={(value) => onBracketChange(Number(value) as Bracket)}>
-        <SelectTrigger aria-label="Bracket" size="sm" className="justify-self-end bg-sleeve">
+        <SelectTrigger aria-label="Bracket" size="sm" className="justify-self-end">
           {/* The trigger says which bracket in a few characters; the list spells each one out. */}
           <SelectValue>Bracket {context.bracket}</SelectValue>
         </SelectTrigger>
@@ -227,12 +223,15 @@ export function DeckBar({
       {building ? (
         <div className="justify-self-end">{saveSlot}</div>
       ) : collectionMode === null ? (
-        <Link href={collectionImportHref} className={cn(TEXT_LINK, "inline-flex h-7 items-center justify-self-end rounded-md bg-sleeve px-2.5 text-xs font-semibold")}>
+        <Link
+          href={collectionImportHref}
+          className={cn(TEXT_LINK, "inline-flex h-7 items-center justify-self-end rounded-md bg-sleeve px-2.5 text-xs font-semibold")}
+        >
           Add collection
         </Link>
       ) : (
         <Select value={collectionMode} onValueChange={(value) => onCollectionModeChange(value as CollectionMode)}>
-          <SelectTrigger aria-label="My collection" size="sm" className="justify-self-end bg-sleeve">
+          <SelectTrigger aria-label="My collection" size="sm" className="justify-self-end">
             <SelectValue />
           </SelectTrigger>
           <SelectContent position="popper" align="end">

@@ -1,7 +1,34 @@
 import { describe, expect, it } from 'vitest';
 import type { CardId, CardSummary, ComboRef, DeckCombo, IsoDateTime, OracleId, StatChoices, StatTargets } from '../contract';
-import { applyCard, BRACKET_LINE, buildTally, CURVE_LINE, gradeDeck, reportWithMoves, scoreWithMoves, stateFlips, toTallyCard, type BracketInput, type DeckTally, type TallyEntry } from './deck-tally';
-import { addBreaksBand, comboPiecesToKeep, fixBrowser, fixLines, MAX_FIX_IN_OPTIONS, MAX_FIX_MOVES, MAX_FIX_OUT_OPTIONS, nextFixMove, planFixes, type FixBrowser, type FixCard, type FixInput, type FixMove } from './fix';
+import {
+  applyCard,
+  BRACKET_LINE,
+  buildTally,
+  CURVE_LINE,
+  gradeDeck,
+  reportWithMoves,
+  scoreWithMoves,
+  stateFlips,
+  toTallyCard,
+  type BracketInput,
+  type DeckTally,
+  type TallyEntry,
+} from './deck-tally';
+import {
+  addBreaksBand,
+  comboPiecesToKeep,
+  fixBrowser,
+  fixLines,
+  MAX_FIX_IN_OPTIONS,
+  MAX_FIX_MOVES,
+  MAX_FIX_OUT_OPTIONS,
+  nextFixMove,
+  planFixes,
+  type FixBrowser,
+  type FixCard,
+  type FixInput,
+  type FixMove,
+} from './fix';
 
 const RAMP = 'ramp-role';
 const DRAW = 'draw-role';
@@ -25,7 +52,12 @@ const targets: StatTargets = {
     { cardType: 'instant', label: 'Instants', target: 31 },
   ],
   colourSourceCap: null,
-  bracketLimits: { massLandDenialFromBracket: 4, maxExtraTurnCards: { '1': 0, '2': 2, '3': 2 }, extraTurnLoopResults: ['Infinite turns'], extraTurnLoopFromBracket: 4 },
+  bracketLimits: {
+    massLandDenialFromBracket: 4,
+    maxExtraTurnCards: { '1': 0, '2': 2, '3': 2 },
+    extraTurnLoopResults: ['Infinite turns'],
+    extraTurnLoopFromBracket: 4,
+  },
 };
 
 const summary = (id: number, name: string, typeLine: string, over: Partial<CardSummary> = {}): CardSummary => ({
@@ -75,7 +107,9 @@ function deck({ ramp = 10, draw = 10, basics = 20, spell }: DeckShape = {}) {
       roleOf.get(i) ?? [],
     ),
   );
-  const nonbasics = Array.from({ length: 36 - basics }, (_, i) => fixCard(summary(200 + i, `Land ${String(i + 1).padStart(2, '0')}`, 'Land', land()), 0.6 + i * 0.01));
+  const nonbasics = Array.from({ length: 36 - basics }, (_, i) =>
+    fixCard(summary(200 + i, `Land ${String(i + 1).padStart(2, '0')}`, 'Land', land()), 0.6 + i * 0.01),
+  );
   const cards = [...spells, ...nonbasics, forest];
   const entries: TallyEntry[] = cards.map((c) => ({ card: toTallyCard(c.card, c.roles), quantity: c.card.id === FOREST ? basics : 1 }));
   return { cards, entries, tally: buildTally(entries, [commander]) };
@@ -117,7 +151,10 @@ function applied(given: FixInput, moves: readonly FixMove[]): DeckTally {
   const tally = buildTally([...given.tally.main.values()], given.tally.commanders);
   const offLines = () => {
     const report = gradeDeck(tally, given.targets, given.bracket);
-    return new Set([...report.stats.filter((s) => !s.ok).map((s) => s.key), ...report.curve.bars.filter((b) => !b.ok).map((b) => `curve:${b.manaValue}`)]);
+    return new Set([
+      ...report.stats.filter((s) => !s.ok).map((s) => s.key),
+      ...report.curve.bars.filter((b) => !b.ok).map((b) => `curve:${b.manaValue}`),
+    ]);
   };
   for (const move of moves) {
     const before = offLines();
@@ -243,6 +280,33 @@ describe('nextFixMove and planFixes', () => {
     expect(move.in.name).toBe('Ramp In 0');
   });
 
+  it('takes the copies past the limit out first, and stops at the limit', () => {
+    const built = deck({ ramp: 7 });
+    // Spell 41 twice, in place of Spell 42 (the same mana value), so the deck stays at 99.
+    const twice = built.cards[40]!.card;
+    const entries = built.entries
+      .filter((e) => e.card.id !== built.cards[41]!.card.id)
+      .map((e) => (e.card.id === twice.id ? { ...e, quantity: 2 } : e));
+    const given = input(
+      { ...built, entries, tally: buildTally(entries, [commander]) },
+      { copyLimits: new Map([[twice.id, 1]]), pool: { ins, deck: built.cards.filter((c) => c.card.id !== built.cards[41]!.card.id) } },
+    );
+    expect(fixLines(given)[0]).toEqual({ line: 'legal', gap: 1, blocked: null });
+    const move = nextFixMove(given)!;
+    expect(move.line).toBe('legal');
+    expect(move.out.id).toBe(twice.id);
+    const moves = planFixes(given);
+    expect(moves.filter((m) => m.line === 'legal')).toHaveLength(1);
+    // One copy stays: it is within its limit once the extra one is out.
+    expect(applied(given, moves).main.get(twice.id)?.quantity).toBe(1);
+  });
+
+  it('leaves copies within the limit alone', () => {
+    const built = deck();
+    const card = built.cards[40]!.card;
+    expect(fixLines(input(built, { copyLimits: new Map([[card.id, 1]]) }))).toEqual([]);
+  });
+
   it('takes Game Changers over the bracket limit out on the bracket line', () => {
     // Four Game Changers in bracket 3, which allows three.
     const built = deck({ spell: (i) => (i >= 50 && i < 54 ? { gameChanger: true } : {}) });
@@ -263,7 +327,10 @@ describe('nextFixMove and planFixes', () => {
     );
     const entries = cards.map((c) => ({ card: toTallyCard(c.card, c.roles), quantity: c.card.id === FOREST ? 20 : 1 }));
     const realForest = fixCard(summary(501, 'Forest', 'Basic Land — Forest', land()), 0.5);
-    const given = input({ cards, entries, tally: buildTally(entries, [commander]) }, { pool: { ins: [...ins.slice(0, -1), realForest], deck: cards } });
+    const given = input(
+      { cards, entries, tally: buildTally(entries, [commander]) },
+      { pool: { ins: [...ins.slice(0, -1), realForest], deck: cards } },
+    );
     const short = gradeDeck(given.tally, targets, given.bracket).stats.find((s) => s.key === 'sources:G')!;
     expect(short.ok).toBe(false);
     const moves = planFixes(given);
@@ -306,7 +373,10 @@ describe('the card on screen in Deck stats', () => {
 
   it('leaves ignored lines out, so the flips still add up to the score', () => {
     const given = input(deck({ ramp: 5 }));
-    const moves = planFixes(given).map((m) => ({ in: toTallyCard(m.in, rolesOf(given, m.in.id)), out: toTallyCard(m.out, rolesOf(given, m.out.id)) }));
+    const moves = planFixes(given).map((m) => ({
+      in: toTallyCard(m.in, rolesOf(given, m.in.id)),
+      out: toTallyCard(m.out, rolesOf(given, m.out.id)),
+    }));
     const choiceSets: StatChoices[] = [{}, { [RAMP]: 'ignore' }];
     for (const choices of choiceSets) {
       const before = gradeDeck(given.tally, targets, given.bracket, given.tally, choices);
@@ -330,7 +400,10 @@ describe('the Fix screens (T087)', () => {
 
   it('scores the deck with the selected moves made, leaving the tally as it was', () => {
     const given = input(deck({ ramp: 5 }));
-    const moves = planFixes(given).map((m) => ({ in: toTallyCard(m.in, rolesOf(given, m.in.id)), out: toTallyCard(m.out, rolesOf(given, m.out.id)) }));
+    const moves = planFixes(given).map((m) => ({
+      in: toTallyCard(m.in, rolesOf(given, m.in.id)),
+      out: toTallyCard(m.out, rolesOf(given, m.out.id)),
+    }));
     const before = scoreWithMoves(given.tally, targets, given.bracket, {}, []);
     const after = scoreWithMoves(given.tally, targets, given.bracket, {}, moves);
     expect(before.okCount).toBe(before.total - 1);
@@ -339,7 +412,9 @@ describe('the Fix screens (T087)', () => {
     expect(scoreWithMoves(given.tally, targets, given.bracket, {}, moves.slice(0, 2)).okCount).toBe(before.okCount);
     expect(value(given.tally, RAMP)).toBe(5);
     // A card on screen alone: one in, none out.
-    expect(scoreWithMoves(given.tally, targets, given.bracket, { [RAMP]: 'ignore' }, [{ in: moves[0]!.in, out: null }]).total).toBe(before.total - 1);
+    expect(scoreWithMoves(given.tally, targets, given.bracket, { [RAMP]: 'ignore' }, [{ in: moves[0]!.in, out: null }]).total).toBe(
+      before.total - 1,
+    );
   });
 
   it('says when one more copy of a card would leave a line above its band', () => {
@@ -393,12 +468,18 @@ describe('cards for lines opened to buying (T086)', () => {
 });
 
 describe('a spend budget (T091)', () => {
-  const priced = (c: FixCard, usd: number): FixCard => ({ ...c, card: { ...c.card, price: { usd, finish: 'nonfoil', asOf: '2026-11-15T00:00:00Z' as IsoDateTime, source: 'scryfall' } } });
+  const priced = (c: FixCard, usd: number): FixCard => ({
+    ...c,
+    card: { ...c.card, price: { usd, finish: 'nonfoil', asOf: '2026-11-15T00:00:00Z' as IsoDateTime, source: 'scryfall' } },
+  });
   const ramp = ins.slice(0, 10);
 
   it('auto plan total stays within spend', () => {
     // Ramp is 5 against 10: three moves. $10 pays for two $4 cards; the third $4 card no longer fits, the $1 one does.
-    const pool = { ins: [priced(ramp[0]!, 4), priced(ramp[1]!, 4), priced(ramp[2]!, 4), priced(ramp[3]!, 1), forest], deck: deck({ ramp: 5 }).cards };
+    const pool = {
+      ins: [priced(ramp[0]!, 4), priced(ramp[1]!, 4), priced(ramp[2]!, 4), priced(ramp[3]!, 1), forest],
+      deck: deck({ ramp: 5 }).cards,
+    };
     const given = input(deck({ ramp: 5 }), { pool, spendLeftUsd: 10 });
     const moves = planFixes(given);
     expect(moves.map((m) => m.in.name)).toEqual(['Ramp In 0', 'Ramp In 1', 'Ramp In 3']);
@@ -408,7 +489,10 @@ describe('a spend budget (T091)', () => {
   it('spent over budget leaves owned and basics', () => {
     const owned: FixCard = { ...priced(ramp[4]!, 30), owned: { quantity: 1 } };
     const built = deck({ ramp: 5 });
-    const given = input(built, { pool: { ins: [priced(ramp[0]!, 1), priced(ramp[1]!, 1), owned, forest], deck: built.cards }, spendLeftUsd: 0 });
+    const given = input(built, {
+      pool: { ins: [priced(ramp[0]!, 1), priced(ramp[1]!, 1), owned, forest], deck: built.cards },
+      spendLeftUsd: 0,
+    });
     const moves = planFixes(given);
     expect(moves.map((m) => m.in.name)).toEqual(['Ramp In 4']);
     expect(nextFixMove(given)?.in.name).toBe('Ramp In 4');

@@ -2,10 +2,9 @@
 
 import { useState, useTransition, type ReactNode } from "react";
 import { Lock } from "lucide-react";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { HintLabel } from "@/components/ui/hint-label";
 import { ErrorText } from "@/components/ui/error-text";
 import { Switch } from "@/components/ui/switch";
-import { HINT_TEXT } from "@/lib/constants";
 
 /** What a toggle's save reports: nothing when it worked, else the message to show. */
 type SaveResult = string | null;
@@ -46,21 +45,13 @@ export function DeckToggle({
   return (
     <div className="flex flex-col items-end">
       <div className="flex min-h-11 items-center gap-3">
-        <Dialog>
-          <DialogTrigger className={`inline-flex min-h-11 cursor-pointer items-center gap-1 text-sm font-semibold ${HINT_TEXT}`}>
-            {label}
-            {locked && <Lock aria-hidden className="size-3.5 text-muted-foreground" />}
-            <span className="sr-only">
-              {locked ? " (locked)" : ""}: {helpLabel}
-            </span>
-          </DialogTrigger>
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>{helpTitle(on)}</DialogTitle>
-              <DialogDescription>{locked ?? help}</DialogDescription>
-            </DialogHeader>
-          </DialogContent>
-        </Dialog>
+        <HintLabel title={helpTitle(on)} explanation={locked ?? help}>
+          {label}
+          {locked && <Lock aria-hidden className="size-3.5 text-muted-foreground" />}
+          <span className="sr-only">
+            {locked ? " (locked)" : ""}: {helpLabel}
+          </span>
+        </HintLabel>
         <Switch
           id={id}
           aria-label={label}

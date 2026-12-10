@@ -8,6 +8,7 @@ import { cn } from "cn";
 import { DealtCard } from "./dealt-card";
 import { displayName } from "@/lib/cards";
 import { useCloseOnBack } from "@/lib/close-on-back";
+import { FOCUS_RING, FOCUS_RING_ON_DARK } from "@/lib/constants";
 
 /** How long a mouse has to rest on a card before it opens by itself. */
 const HOVER_DELAY_MS = 450;
@@ -156,7 +157,7 @@ export function ZoomableCard({
           className={cn(
             // A pressable card: blue focus ring and a slight lift under a mouse, never blue on the card itself.
             "cursor-zoom-in transition-transform duration-180 ease-table [@media(hover:hover)]:hover:-translate-y-0.5",
-            "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
+            FOCUS_RING,
             className,
           )}
           {...hoverHandlers}
@@ -192,7 +193,7 @@ export function ZoomableCard({
               "absolute top-2 left-2 z-10 flex size-8 items-center justify-center rounded-full bg-(--wood-bar)/80 text-(--wood-link)",
               // A 44 px touch target around the 32 px dot, so the dot stays small over the card name.
               "after:absolute after:-inset-1.5 after:content-['']",
-              "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--wood-link)",
+              FOCUS_RING_ON_DARK,
               "[@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/zoom:opacity-100 [@media(hover:hover)]:focus-visible:opacity-100",
             )}
           >
@@ -313,7 +314,7 @@ export function CardZoomLayer({
       onTouchStart={(e) => e.stopPropagation()}
       onClick={dismiss}
       className={cn(
-        "fixed inset-0 z-[70] overflow-y-auto overscroll-contain bg-black/85",
+        "fixed inset-0 z-[70] overflow-y-auto overscroll-contain bg-(--wood-bar)/85",
         // Without a footer nothing in the layer scrolls, and a touch must not pan the page.
         footer === undefined && "touch-none",
         // A Radix modal turns pointer events off on the body; a pressed-open card has to take them back.
@@ -360,7 +361,7 @@ export function CardZoomLayer({
             <button
               type="button"
               onClick={dismiss}
-              className="flex items-center gap-1.5 rounded-full bg-(--wood-bar)/80 px-3 py-1.5 text-sm text-(--wood-link) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--wood-link)"
+              className={`${FOCUS_RING_ON_DARK} flex items-center gap-1.5 rounded-full bg-(--wood-bar)/80 px-3 py-1.5 text-sm text-(--wood-link)`}
             >
               <X aria-hidden className="size-4" />
               Close
@@ -385,7 +386,7 @@ function FlipButton({ label, onFlip, icon: Icon }: { label: string; onFlip: () =
         e.stopPropagation();
         onFlip();
       }}
-      className="flex size-11 shrink-0 items-center justify-center rounded-full bg-(--wood-bar)/80 text-(--wood-link) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--wood-link)"
+      className={`${FOCUS_RING_ON_DARK} flex size-11 shrink-0 items-center justify-center rounded-full bg-(--wood-bar)/80 text-(--wood-link)`}
     >
       <Icon aria-hidden className="size-6" />
     </button>

@@ -1,21 +1,16 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, X } from "lucide-react";
 import type { CardId } from "@mtg/core/contract";
 import { cn } from "cn";
+import { SegmentedControl } from "@/components/ui/segmented-control";
+import { Toast, ToastRegion } from "@/components/ui/toast";
+import { Button } from "@/components/ui/button";
 import { PriceTag } from "@/components/cards/buy-price";
 import { CardPlate } from "@/components/cards/card-plate";
 import { displayName } from "@/lib/cards";
-import {
-  PHONE_HIT_AREA,
-  REMOVE_ARM_MS,
-  SHOPPING_UNDO_MS,
-  TEXT_LINK,
-  TOGGLE_OFF,
-  TOGGLE_ON,
-} from "@/lib/constants";
+import { REMOVE_ARM_MS, SHOPPING_UNDO_MS, SECTION_TITLE, FOCUS_RING } from "@/lib/constants";
 import { asOfSuffix, formatAsOf, formatUsd } from "@/lib/format";
 import { cardCategoryLabel } from "@/lib/labels";
 import { BuyButtons, type BuySaveState } from "./buy-buttons";
@@ -23,9 +18,6 @@ import type { CartScope, ShoppingCart } from "./use-shopping-cart";
 
 /** A phone (or any touch screen) gets the two-tap remove; a mouse gets one click. */
 const COARSE_POINTER_QUERY = "(pointer: coarse)";
-
-/** Nothing to subscribe to: `useSyncExternalStore` only tells the server render from the client one here. */
-const subscribeNothing = () => () => {};
 
 const SCOPES: { value: CartScope; label: string }[] = [
   { value: "round", label: "This round's cards" },
@@ -150,12 +142,6 @@ export function ShoppingList({
   const [undoShown, setUndoShown] = useState(false);
   const [linesOpen, setLinesOpen] = useState(false);
   const [showAll, setShowAll] = useState(false);
-  // True once hydrated: the toast portals into <body>, which the server render has no access to.
-  const mounted = useSyncExternalStore(
-    subscribeNothing,
-    () => true,
-    () => false,
-  );
   const headingId = useId();
   const linesId = useId();
 
@@ -172,7 +158,9 @@ export function ShoppingList({
   if (list === null) {
     return (
       <section aria-label={title} className="flex flex-col gap-2">
-        <Title data-tour={titleTour} className="w-fit font-heading text-xl leading-none font-semibold tracking-tight">{title}</Title>
+        <Title data-tour={titleTour} className={`${SECTION_TITLE} w-fit`}>
+          {title}
+        </Title>
         <p role="status" className="text-sm text-muted-foreground">
           Checking your collection…
         </p>
@@ -257,28 +245,24 @@ export function ShoppingList({
   );
 
   /*
-    A toast over the page, above the docked Deck stats footer, so it shows wherever in a long list the line was.
-    Portalled to <body>: this section is a size container, which would otherwise be the toast's containing block.
-    The live region stays mounted so a screen reader announces each new message.
+    A toast over the page, above the docked Deck stats footer, so it shows wherever in a long list the line was. In a
+    portal: this section is a size container, which would otherwise be the toast's containing block.
   */
-  const toast =
-    mounted &&
-    createPortal(
-      <div
-        role="status"
-        className="pointer-events-none fixed inset-x-4 bottom-[calc(var(--deck-stats-dock,0px)+1rem)] z-50 mx-auto max-w-sm"
-      >
-        {undoShown && lastRemoved && (
-          <p className="pointer-events-auto flex items-center justify-between gap-3 rounded-lg border border-seam bg-sleeve px-3 py-2 text-sm shadow-lift">
-            <span className="min-w-0 truncate">Removed {displayName(lastRemoved.card)}.</span>
-            <button type="button" onClick={undo} className={cn(TEXT_LINK, PHONE_HIT_AREA, "shrink-0 font-semibold")}>
+  const toast = (
+    <ToastRegion className="bottom-[calc(var(--deck-stats-dock,0px)+1rem)]">
+      {undoShown && lastRemoved && (
+        <Toast
+          action={
+            <Button type="button" variant="ghost" size="lg" onClick={undo} className="-my-1 shrink-0 font-semibold">
               Undo
-            </button>
-          </p>
-        )}
-      </div>,
-      document.body,
-    );
+            </Button>
+          }
+        >
+          <span className="block truncate">Removed {displayName(lastRemoved.card)}.</span>
+        </Toast>
+      )}
+    </ToastRegion>
+  );
 
   const buyText = buyLabel ? buyLabel(list.totalUsd) : "Buy on TCGplayer";
   const partner = folded ? partnerAction : undefined;
@@ -310,7 +294,7 @@ export function ShoppingList({
     return (
       <section aria-labelledby={headingId} className="@container flex flex-col gap-3">
         <div className="flex flex-col gap-1">
-          <Title id={headingId} data-tour={titleTour} className="w-fit font-heading text-xl leading-none font-semibold tracking-tight">
+          <Title id={headingId} data-tour={titleTour} className={`${SECTION_TITLE} w-fit`}>
             {title}
           </Title>
           <p className="text-sm text-muted-foreground">
@@ -333,7 +317,7 @@ export function ShoppingList({
                 aria-controls={linesId}
                 onClick={() => setLinesOpen((o) => !o)}
                 // From lg the lines always show, as columns; the toggle is for phones.
-                className="flex min-h-11 items-center gap-2 rounded-md text-sm text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary lg:hidden"
+                className={`${FOCUS_RING} flex min-h-11 items-center gap-2 rounded-md text-sm text-primary lg:hidden`}
               >
                 <ChevronDown aria-hidden className={cn("size-4 transition-transform", !linesOpen && "-rotate-90")} />
                 {linesOpen ? `Hide the ${list.count} ${cardsWord}` : `Show the ${list.count} ${cardsWord}`}
@@ -352,30 +336,12 @@ export function ShoppingList({
   return (
     // A container: one column in Finish's aside, two where the list has the page's width.
     <section aria-labelledby={headingId} className="@container flex flex-col gap-3">
-      <Title id={headingId} data-tour={titleTour} className="w-fit font-heading text-xl leading-none font-semibold tracking-tight">
+      <Title id={headingId} data-tour={titleTour} className={`${SECTION_TITLE} w-fit`}>
         {/* The count alone, as Decklist shows it: the total and its date lead the page this list sits on. */}
         {title} <span className="font-mono text-base font-normal text-muted-foreground">{list.count}</span>
       </Title>
 
-      {scopeToggle && (
-        <div role="group" aria-label="Cards to list" className="inline-flex w-fit rounded-lg bg-muted p-0.5">
-          {SCOPES.map((o) => (
-            <button
-              key={o.value}
-              type="button"
-              aria-pressed={scope === o.value}
-              onClick={() => setScope(o.value)}
-              className={cn(
-                "rounded-md px-4 py-1 text-sm font-normal transition-colors max-sm:min-h-11",
-                "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
-                scope === o.value ? TOGGLE_ON : TOGGLE_OFF,
-              )}
-            >
-              {o.label}
-            </button>
-          ))}
-        </div>
-      )}
+      {scopeToggle && <SegmentedControl label="Cards to list" options={SCOPES} value={scope} onChange={setScope} />}
 
       {/* Buy at the top, as on the saved deck page (owner, 2026-11-18): the lines can run long. */}
       {actions}
@@ -385,7 +351,7 @@ export function ShoppingList({
         <button
           type="button"
           onClick={() => setShowAll(true)}
-          className="flex min-h-11 w-fit items-center gap-2 rounded-md text-sm text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+          className={`${FOCUS_RING} flex min-h-11 w-fit items-center gap-2 rounded-md text-sm text-primary`}
         >
           <ChevronDown aria-hidden className="size-4" />
           Show all {list.count} {cardsWord}

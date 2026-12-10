@@ -23,6 +23,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import type { AdminDataProvider } from "./data-provider";
 import { Pill } from "./pill";
 import { ONE_LOOK } from "./user-decks";
+import { LABEL_TITLE } from "@/lib/constants";
 
 /** An import commits within seconds of starting; one still open an hour later was abandoned by the player. */
 const STALE_IMPORT_MS = 60 * 60 * 1000;
@@ -125,7 +126,7 @@ function Totals({ collection }: { collection: AdminUserCollection }) {
 function Imports({ imports }: { imports: AdminCollectionImport[] }) {
   return (
     <section aria-label="Imports" className="flex flex-col gap-1 border-t border-seam pt-4">
-      <h3 className="text-sm font-semibold">Imports</h3>
+      <h3 className={LABEL_TITLE}>Imports</h3>
       {imports.length === 0 ? (
         <p className="text-xs text-muted-foreground">No imports.</p>
       ) : (
@@ -201,7 +202,7 @@ function EntrySearch({ userId }: { userId: string }) {
 
   return (
     <section aria-label="Find a card" className="flex flex-col gap-3 border-t border-seam pt-4">
-      <h3 className="text-sm font-semibold">Find a card</h3>
+      <h3 className={LABEL_TITLE}>Find a card</h3>
       <div className="relative min-w-0 sm:max-w-sm">
         <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
         <Input
@@ -211,7 +212,7 @@ function EntrySearch({ userId }: { userId: string }) {
           maxLength={MAX_COLLECTION_SEARCH_CHARS}
           value={text}
           onChange={(e) => changeText(e.target.value)}
-          className="bg-sleeve pl-9 text-base sm:text-sm"
+          className="pl-9 text-base sm:text-sm"
         />
       </div>
 

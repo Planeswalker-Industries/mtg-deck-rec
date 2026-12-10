@@ -74,6 +74,8 @@ export interface DeckIssue {
   code: DeckIssueCode;
   cardId?: CardId;
   message: string;
+  /** SINGLETON_VIOLATION only (v46): the copies the card allows. */
+  limit?: number;
 }
 
 /** What the bracket estimate read from a deck (T060). */
