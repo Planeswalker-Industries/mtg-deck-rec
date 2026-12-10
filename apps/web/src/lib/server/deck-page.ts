@@ -1,5 +1,5 @@
 import type { Bracket, CardCategory, CardId, CardSummary, DeckId, DeckInput } from "@mtg/core/contract";
-import { deckDiff } from "@mtg/core/journey";
+import { deckDiff, savedSection } from "@mtg/core/journey";
 import { cardCategory } from "@mtg/core/scoring";
 import { z } from "zod";
 import { fetchCardsById, toCardSummary } from "./cards";
@@ -24,7 +24,9 @@ export interface DeckPageData {
   /** How many other players copied it, its Public lock and where it was copied from (deck_build_info). */
   build: DeckBuildInfo;
   commanders: CardSummary[];
-  /** Who painted each commander's art, by card id: the hero plate's credit. Null when Scryfall names nobody. */
+  /** The companion kept beside the 100 (T126), apart from the groups. Null when the deck has none. */
+  companion: CardSummary | null;
+  /** Who painted each commander's (and the companion's) art, by card id: the hero plate's credit. Null when Scryfall names nobody. */
   artists: Record<number, string | null>;
   /** The 99, grouped by card type in the order a decklist is usually written. */
   groups: { category: CardCategory; cards: DeckPageCard[] }[];
@@ -67,7 +69,7 @@ export interface DeckOriginal {
 interface SnapshotRow {
   cardId: number;
   quantity: number;
-  section: "commander" | "main";
+  section: "commander" | "companion" | "main";
 }
 
 const CATEGORY_ORDER: readonly CardCategory[] = [
@@ -112,6 +114,7 @@ export async function loadDeckPage(db: PublicClient, code: string, viewerId: str
   const cards = await fetchCardsById(db, [...new Set([...(rows ?? []).map((r) => r.card_id), ...originalRows.map((r) => r.cardId)])]);
 
   const commanders: CardSummary[] = [];
+  let companion: CardSummary | null = null;
   const artists: Record<number, string | null> = {};
   const byCategory = new Map<CardCategory, DeckPageCard[]>();
   for (const row of rows ?? []) {
@@ -120,6 +123,11 @@ export async function loadDeckPage(db: PublicClient, code: string, viewerId: str
     const card = toCardSummary(found);
     if (row.section === "commander") {
       commanders.push(card);
+      artists[card.id] = found.artist;
+      continue;
+    }
+    if (row.section === "companion") {
+      companion = card;
       artists[card.id] = found.artist;
       continue;
     }
@@ -135,11 +143,7 @@ export async function loadDeckPage(db: PublicClient, code: string, viewerId: str
 
   const toDeck = (list: { cardId: number; quantity: number; section: string }[]): DeckInput => ({
     commanders: list.filter((r) => r.section === "commander").map((r) => r.cardId as CardId),
-    cards: list.map((r) => ({
-      cardId: r.cardId as CardId,
-      quantity: r.quantity,
-      section: r.section === "commander" ? "commander" : "main",
-    })),
+    cards: list.map((r) => ({ cardId: r.cardId as CardId, quantity: r.quantity, section: savedSection(r.section) })),
   });
   const pageCards = (changes: { cardId: CardId; quantity: number }[]): DeckPageCard[] =>
     changes.flatMap(({ cardId, quantity }) => {
@@ -166,6 +170,7 @@ export async function loadDeckPage(db: PublicClient, code: string, viewerId: str
     isOwner,
     build,
     commanders: [...commanders].sort((a, b) => a.name.localeCompare(b.name)),
+    companion,
     artists,
     groups,
     cardCount: deck.card_count,

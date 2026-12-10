@@ -169,11 +169,7 @@ export interface RaterDeal {
   cards: CardSummary[];
 }
 
-export type CostBasis =
-  | 'buy_replacement_vs_buy_target'
-  | 'owned_replacement'
-  | 'both_owned'
-  | 'price_unavailable';
+export type CostBasis = 'buy_replacement_vs_buy_target' | 'owned_replacement' | 'both_owned' | 'price_unavailable';
 
 /** Estimate only. Negative = saves money. */
 export interface CostDelta {
@@ -255,15 +251,7 @@ export interface UpgradesResult {
   suggestions: UpgradeSuggestion[];
 }
 
-export type CardCategory =
-  | 'creature'
-  | 'instant'
-  | 'sorcery'
-  | 'artifact'
-  | 'enchantment'
-  | 'planeswalker'
-  | 'battle'
-  | 'land';
+export type CardCategory = 'creature' | 'instant' | 'sorcery' | 'artifact' | 'enchantment' | 'planeswalker' | 'battle' | 'land';
 
 export interface AddSuggestion {
   card: CardSummary;
@@ -455,7 +443,9 @@ export type CutReason =
   /** Connects to little else in the deck: decks that run it rarely run the rest (T064; off until evaluated). */
   | 'LOW_AFFINITY'
   | 'HIGH_MANA_VALUE'
-  | 'NOT_OWNED';
+  | 'NOT_OWNED'
+  /** Breaks the deck's companion's deckbuilding condition (v47): a mandatory cut. */
+  | 'COMPANION_CONDITION';
 
 /**
  * mandatory: the card works against the deck (breaks a rule, or the commander's decks all but never run it); cut it

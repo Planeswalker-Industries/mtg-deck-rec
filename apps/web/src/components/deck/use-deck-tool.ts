@@ -101,10 +101,20 @@ export function changedOriginal(original: DeckInput | null, deck: DeckInput): De
 /** Steps of reloading recommendations after new play-rate data arrives. */
 export type RefreshStage = "rating" | "cuts" | "adds";
 
-/** Decklist text for resolved lines, so an imported deck can be edited like a pasted one. */
+/** Decklist text for resolved lines, so an imported deck can be edited like a pasted one. A companion keeps its block. */
 function decklistText(lines: readonly ResolvedLine[]): string {
-  const raw = (commander: boolean) => lines.filter((l) => (l.line.section === "commander") === commander).map((l) => l.line.raw.trim());
-  return ["Commander", ...raw(true), "", "Deck", ...raw(false), ""].join("\n");
+  const raw = (pick: (section: ResolvedLine["line"]["section"]) => boolean) =>
+    lines.filter((l) => pick(l.line.section)).map((l) => l.line.raw.trim());
+  const companion = raw((section) => section === "companion");
+  return [
+    "Commander",
+    ...raw((section) => section === "commander"),
+    "",
+    ...(companion.length > 0 ? ["Companion", ...companion, ""] : []),
+    "Deck",
+    ...raw((section) => section !== "commander" && section !== "companion"),
+    "",
+  ].join("\n");
 }
 
 /** A collection applied to suggestions: whose cards, and whether they are the only ones suggested or just come first. */

@@ -6,7 +6,10 @@ import { blendScore, manaValueProximity } from './swap';
 
 describe('blendScore', () => {
   it('renormalizes weights over the components that have data', () => {
-    const score = blendScore({ tag: 1, manaValue: 0.5, staple: 0.8, corpus: null, votes: null, role: null }, TEST_SCORING.weights.swap.collection_less);
+    const score = blendScore(
+      { tag: 1, manaValue: 0.5, staple: 0.8, corpus: null, votes: null, role: null },
+      TEST_SCORING.weights.swap.collection_less,
+    );
     expect(score.effectiveWeights.corpus).toBe(0);
     expect(score.effectiveWeights.votes).toBe(0);
     expect(score.effectiveWeights.tag + score.effectiveWeights.manaValue + score.effectiveWeights.staple).toBeCloseTo(1);
@@ -14,22 +17,40 @@ describe('blendScore', () => {
   });
 
   it('ranks a widely reprinted staple above an obscure card with the same function', () => {
-    const staple = blendScore({ tag: 0.5, manaValue: 1, staple: 1, corpus: null, votes: null, role: null }, TEST_SCORING.weights.swap.collection_less);
-    const obscure = blendScore({ tag: 1, manaValue: 1, staple: 0, corpus: null, votes: null, role: null }, TEST_SCORING.weights.swap.collection_less);
+    const staple = blendScore(
+      { tag: 0.5, manaValue: 1, staple: 1, corpus: null, votes: null, role: null },
+      TEST_SCORING.weights.swap.collection_less,
+    );
+    const obscure = blendScore(
+      { tag: 1, manaValue: 1, staple: 0, corpus: null, votes: null, role: null },
+      TEST_SCORING.weights.swap.collection_less,
+    );
     expect(staple.total).toBeGreaterThan(obscure.total * 0.75);
   });
 
   it('gives votes no weight without votes and ramps them up with volume', () => {
     const base = { tag: 0.5, manaValue: 0.5, staple: 0.5, corpus: 0.5, votes: 1, role: null };
-    expect(blendScore(base, TEST_SCORING.weights.swap.collection_less, { count: 0, halfWeightCount: TEST_SCORING.swap.voteHalfWeightCount }).effectiveWeights.votes).toBe(0);
-    const few = blendScore(base, TEST_SCORING.weights.swap.collection_less, { count: 5, halfWeightCount: TEST_SCORING.swap.voteHalfWeightCount }).effectiveWeights.votes;
-    const many = blendScore(base, TEST_SCORING.weights.swap.collection_less, { count: 500, halfWeightCount: TEST_SCORING.swap.voteHalfWeightCount }).effectiveWeights.votes;
+    expect(
+      blendScore(base, TEST_SCORING.weights.swap.collection_less, { count: 0, halfWeightCount: TEST_SCORING.swap.voteHalfWeightCount })
+        .effectiveWeights.votes,
+    ).toBe(0);
+    const few = blendScore(base, TEST_SCORING.weights.swap.collection_less, {
+      count: 5,
+      halfWeightCount: TEST_SCORING.swap.voteHalfWeightCount,
+    }).effectiveWeights.votes;
+    const many = blendScore(base, TEST_SCORING.weights.swap.collection_less, {
+      count: 500,
+      halfWeightCount: TEST_SCORING.swap.voteHalfWeightCount,
+    }).effectiveWeights.votes;
     expect(few).toBeGreaterThan(0);
     expect(many).toBeGreaterThan(few);
   });
 
   it('stays within 0..1 even with out-of-range inputs', () => {
-    const score = blendScore({ tag: 3, manaValue: -1, staple: null, corpus: null, votes: null, role: null }, TEST_SCORING.weights.swap.collection_aware);
+    const score = blendScore(
+      { tag: 3, manaValue: -1, staple: null, corpus: null, votes: null, role: null },
+      TEST_SCORING.weights.swap.collection_aware,
+    );
     expect(score.total).toBeGreaterThanOrEqual(0);
     expect(score.total).toBeLessThanOrEqual(1);
   });
@@ -38,8 +59,12 @@ describe('blendScore', () => {
 describe('manaValueProximity', () => {
   it('is 1 at equal mana value and decreases with distance', () => {
     expect(manaValueProximity(3, 3, TEST_SCORING.swap.manaValueFalloff)).toBe(1);
-    expect(manaValueProximity(2, 3, TEST_SCORING.swap.manaValueFalloff)).toBeGreaterThan(manaValueProximity(1, 3, TEST_SCORING.swap.manaValueFalloff));
-    expect(manaValueProximity(4, 3, TEST_SCORING.swap.manaValueFalloff)).toBeCloseTo(manaValueProximity(2, 3, TEST_SCORING.swap.manaValueFalloff));
+    expect(manaValueProximity(2, 3, TEST_SCORING.swap.manaValueFalloff)).toBeGreaterThan(
+      manaValueProximity(1, 3, TEST_SCORING.swap.manaValueFalloff),
+    );
+    expect(manaValueProximity(4, 3, TEST_SCORING.swap.manaValueFalloff)).toBeCloseTo(
+      manaValueProximity(2, 3, TEST_SCORING.swap.manaValueFalloff),
+    );
   });
 });
 
@@ -69,6 +94,14 @@ describe('scoreCuts', () => {
     expect(third?.reasons).toEqual(['HIGH_MANA_VALUE']);
   });
 
+  it("makes a card that breaks the companion's condition a mandatory cut (T126)", () => {
+    const expensive = card({ manaValue: TEST_SCORING.cuts.highManaValue });
+    const breaking = card({ breaksCompanion: true });
+    const [first, second] = scoreCuts([expensive, breaking], options);
+    expect(first).toEqual({ cardId: breaking.cardId, cutScore: 1, reasons: ['COMPANION_CONDITION'], severity: 'mandatory' });
+    expect(second?.cardId).toBe(expensive.cardId);
+  });
+
   it('flags a role only once it is clearly overloaded, and ranks expensive redundant cards higher', () => {
     const cheap = card({ roleIds: ['ramp'], manaValue: 1 });
     const pricey = card({ roleIds: ['ramp'], manaValue: 4 });
@@ -88,7 +121,11 @@ describe('scoreCuts', () => {
   });
 
   it('never flags lands as redundant or expensive, and leaves reasonless cards out', () => {
-    const lands = [card({ isLand: true, roleIds: ['ramp'] }), card({ isLand: true, roleIds: ['ramp'] }), card({ isLand: true, roleIds: ['ramp'] })];
+    const lands = [
+      card({ isLand: true, roleIds: ['ramp'] }),
+      card({ isLand: true, roleIds: ['ramp'] }),
+      card({ isLand: true, roleIds: ['ramp'] }),
+    ];
     expect(scoreCuts([...lands, card()], options)).toEqual([]);
   });
 

@@ -9,7 +9,7 @@ import type {
   SavedDeckSummary,
   StatChoices,
 } from "@mtg/core/contract";
-import { deckSaveRows } from "@mtg/core/journey";
+import { deckSaveRows, savedSection } from "@mtg/core/journey";
 import { deckBudgetSchema, statChoicesSchema } from "@mtg/core/schemas";
 import { decklistText } from "@mtg/core/parse";
 import { fetchCardsById, toCardSummary } from "./cards";
@@ -59,9 +59,13 @@ interface DeckRow {
   card_count: number;
   bracket: number | null;
   updated_at: string;
+  /** The deck's companion row, embedded (at most one: `save_deck` keeps one). */
+  companion: { card_id: number }[];
 }
 
-const DECK_COLUMNS = "id, code, name, is_public, is_built, commander_1, commander_2, card_count, bracket, updated_at" as const;
+/** The deck's own columns, and its companion row embedded, so the list stays one read before the cards. */
+const DECK_COLUMNS =
+  "id, code, name, is_public, is_built, commander_1, commander_2, card_count, bracket, updated_at, companion:deck_cards(card_id)" as const;
 
 /**
  * The caller's decks, newest change first. A built copy of another player's deck is the caller's own deck.
@@ -70,12 +74,21 @@ const DECK_COLUMNS = "id, code, name, is_public, is_built, commander_1, commande
  * a public deck, and new decks are public, so relying on RLS alone would list every public deck on the site here.
  */
 export async function listMyDecks(db: AuthClient, userId: string): Promise<SavedDeckSummary[]> {
-  const { data, error } = await db.from("decks").select(DECK_COLUMNS).eq("user_id", userId).order("updated_at", { ascending: false });
+  const { data, error } = await db
+    .from("decks")
+    .select(DECK_COLUMNS)
+    .eq("user_id", userId)
+    .eq("companion.section", "companion")
+    .order("updated_at", { ascending: false });
   if (error) throw new Error(`Loading decks failed: ${error.message}`);
-  const rows = (data ?? []) as DeckRow[];
+  const rows = (data ?? []) as unknown as DeckRow[];
 
-  const commanderIds = [...new Set(rows.flatMap((r) => [r.commander_1, r.commander_2].filter((id): id is number => id !== null)))];
-  const cards = await fetchCardsById(db, commanderIds);
+  const shownIds = [
+    ...new Set(
+      rows.flatMap((r) => [r.commander_1, r.commander_2, r.companion[0]?.card_id ?? null].filter((id): id is number => id !== null)),
+    ),
+  ];
+  const cards = await fetchCardsById(db, shownIds);
 
   return rows.map((row) => {
     const commanders = [row.commander_1, row.commander_2]
@@ -84,6 +97,8 @@ export async function listMyDecks(db: AuthClient, userId: string): Promise<Saved
         const card = cards.get(id);
         return card ? [toCardSummary(card)] : [];
       });
+    const companionId = row.companion[0]?.card_id;
+    const companion = companionId === undefined ? undefined : cards.get(companionId);
     return {
       id: row.id as DeckId,
       code: row.code,
@@ -94,6 +109,7 @@ export async function listMyDecks(db: AuthClient, userId: string): Promise<Saved
       isBuilt: row.is_built,
       cardCount: row.card_count,
       ...(row.bracket === null ? {} : { bracket: row.bracket as Bracket }),
+      ...(companion ? { companion: toCardSummary(companion) } : {}),
       updatedAt: row.updated_at,
     };
   });
@@ -130,7 +146,8 @@ export async function openSavedDeck(db: AuthClient, code: string, userId: string
   // A card the catalog has since dropped would otherwise come back as a blank line the parser rejects.
   const entries = (rows ?? []).flatMap((row) => {
     const card = cards.get(row.card_id);
-    return card ? [{ name: card.name, quantity: row.quantity, commander: row.section === "commander" }] : [];
+    if (!card) return [];
+    return [{ name: card.name, quantity: row.quantity, commander: row.section === "commander", companion: row.section === "companion" }];
   });
 
   return {
@@ -280,7 +297,7 @@ export interface DeckForEdit {
   deck: DeckInput;
   /** Every card in the deck, for names and images. */
   cards: CardSummary[];
-  /** Each commander's artist, so the editor's header can credit the art it shows. */
+  /** Each commander's and the companion's artist, so the editor's header can credit the art it shows. */
   artists: Record<number, string | null>;
 }
 
@@ -314,15 +331,9 @@ export async function loadDeckForEdit(db: AuthClient, code: string, userId: stri
     bracket: (deck.bracket as Bracket | null) ?? null,
     deck: {
       commanders: kept.filter((r) => r.section === "commander").map((r) => r.card_id as CardId),
-      cards: kept.map((r) => ({
-        cardId: r.card_id as CardId,
-        quantity: r.quantity,
-        section: r.section === "commander" ? "commander" : "main",
-      })),
+      cards: kept.map((r) => ({ cardId: r.card_id as CardId, quantity: r.quantity, section: savedSection(r.section) })),
     },
     cards: [...found.values()].map((row) => toCardSummary(row)),
-    artists: Object.fromEntries(
-      kept.filter((r) => r.section === "commander").map((r) => [r.card_id, found.get(r.card_id)?.artist ?? null]),
-    ),
+    artists: Object.fromEntries(kept.filter((r) => r.section !== "main").map((r) => [r.card_id, found.get(r.card_id)?.artist ?? null])),
   };
 }

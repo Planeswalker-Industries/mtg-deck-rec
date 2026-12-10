@@ -15,6 +15,7 @@ import { DeckVisibility } from "@/components/decks/deck-visibility";
 import { SavedDeckOwnershipProvider } from "@/components/decks/saved-deck-ownership";
 import { SavedDeckShopping } from "@/components/decks/saved-deck-shopping";
 import { ArtPortraitHeader } from "@/components/ui/art-portrait-header";
+import { CompanionName, plateCards } from "@/components/cards/commander-plate";
 import { ColorIdentity } from "@/components/deck/color-identity";
 import { createAuthClient, getCurrentUser } from "@/lib/server/auth";
 import { deckExportEntries } from "@/lib/server/deck-export";
@@ -79,9 +80,11 @@ async function DeckDetails({ params, searchParams }: PageProps<"/decks/[commande
 
   const identity = [...WUBRG].filter((c) => deck.commanders.some((cmd) => cmd.colorIdentity.includes(c))).join("");
 
-  const lead = deck.commanders[0];
-  const art = lead?.images?.front.artCrop;
-  const artist = lead ? deck.artists[lead.id] : null;
+  // The commanders and the companion share the plate evenly (T126), each credited.
+  const arts = plateCards(deck.commanders, deck.companion).map((card) => {
+    const artist = deck.artists[card.id];
+    return { art: card.images?.front.artCrop, credit: artist ? { cardName: displayName(card), cardSlug: card.slug, artist } : null };
+  });
   const deckPath = `/decks/${deck.commanderSlug}/${deck.code}`;
   const { builtCount } = deck.build;
   const assembleHref = `${deckPath}/assemble` as Route;
@@ -93,14 +96,10 @@ async function DeckDetails({ params, searchParams }: PageProps<"/decks/[commande
         deckId={deck.id}
         isOwner={deck.isOwner}
         commanders={deck.commanders}
+        companion={deck.companion}
         cards={deck.groups.flatMap((g) => g.cards.map(({ card, quantity }) => ({ card, quantity })))}
       >
-        <ArtPortraitHeader
-          art={art}
-          credit={artist && lead ? { cardName: displayName(lead), cardSlug: lead.slug, artist } : null}
-          labelledBy="deck-heading"
-          fitCopy
-        >
+        <ArtPortraitHeader arts={arts} labelledBy="deck-heading" fitCopy>
           <header className="flex min-w-0 flex-col gap-4">
             <div>
               <h1 id="deck-heading" className={`${PAGE_TITLE} text-balance`}>
@@ -109,6 +108,7 @@ async function DeckDetails({ params, searchParams }: PageProps<"/decks/[commande
               {/* Lining figures and a shared baseline: the body face's old-style figures otherwise dip below the line. */}
               <p className="mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm text-muted-foreground lining-nums">
                 <span>{deck.commanders.map(displayName).join(" and ") || "No commander"}</span>
+                {deck.companion && <CompanionName companion={deck.companion} />}
                 <ColorIdentity identity={identity} className="self-center" />
                 <DeckCountStatus count={deck.cardCount} />
                 {deck.bracket !== null && <span>Bracket {deck.bracket}</span>}

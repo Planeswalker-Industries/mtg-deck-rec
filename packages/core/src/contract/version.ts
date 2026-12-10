@@ -196,5 +196,11 @@
  *
  * v46 (2026-12-09): copy limits on Fix (owner approved 2026-12-09). DeckIssue gains optional `limit`, set on
  * SINGLETON_VIOLATION: the copies the card allows, so Fix takes out the extra ones. Additive.
+ *
+ * v47 (2026-12-10): companions (T126; owner approved 2026-12-10). CardSummary gains optional `companion` (the card has
+ * the Companion keyword). DeckIssueCode gains INVALID_COMPANION (not a companion, more than one, Yorion, or a
+ * commander that breaks the condition) and COMPANION_CONDITION (a card in the 99 that breaks it, with `cardId`).
+ * CutReason gains COMPANION_CONDITION, a mandatory cut. The companion still travels as one `section: 'companion'`
+ * entry in Deck.cards, outside the 100. SavedDeckSummary gains optional `companion`, so a deck tile names it. Additive.
  */
-export const CONTRACT_VERSION = 46;
+export const CONTRACT_VERSION = 47;

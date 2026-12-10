@@ -10,6 +10,7 @@ import {
   type ComboFacts,
 } from './bracket';
 import { fitsIdentity, identityToMask, maskToIdentity } from './color-identity';
+import type { CompanionCardFacts } from './companion';
 import { isValidPartnerPair, validateCommanderDeck, type CommanderCardFacts, type CommanderDeckEntry } from './validate';
 
 let nextId = 1;
@@ -190,5 +191,102 @@ describe('validateCommanderDeck', () => {
     expect(codes(validateCommanderDeck([], [], 3))).toContain('MISSING_COMMANDER');
     const notACommander = card({ name: 'Sol Ring' });
     expect(codes(validateCommanderDeck([notACommander], [], 3))).toContain('INVALID_COMMANDER');
+  });
+
+  describe('Backgrounds', () => {
+    const background = card({ name: 'Raised by Giants', canBeCommander: true, partnerKind: 'background' });
+    const otherBackground = card({ name: 'Cloakwood Hermit', canBeCommander: true, partnerKind: 'background' });
+    const wilson = card({ name: 'Wilson, Refined Grizzly', canBeCommander: true, partnerKind: 'choose_background' });
+
+    it('flags a Background alone, naming it and what it needs', () => {
+      const issues = validateCommanderDeck([background], [], 3).filter((i) => i.code === 'INVALID_COMMANDER');
+      expect(issues).toHaveLength(1);
+      expect(issues[0]?.cardId).toBe(background.id);
+      expect(issues[0]?.message).toContain('Raised by Giants');
+      expect(issues[0]?.message).toContain('Choose a Background');
+    });
+
+    it('flags two Backgrounds as a pair issue only', () => {
+      const issues = codes(validateCommanderDeck([background, otherBackground], [], 3));
+      expect(issues).toContain('INVALID_PARTNER_PAIR');
+      expect(issues).not.toContain('INVALID_COMMANDER');
+    });
+
+    it('accepts a Choose a Background commander with a Background', () => {
+      const issues = codes(validateCommanderDeck([wilson, background], [], 3));
+      expect(issues).not.toContain('INVALID_COMMANDER');
+      expect(issues).not.toContain('INVALID_PARTNER_PAIR');
+    });
+  });
+});
+
+describe('companions', () => {
+  const gw = identityToMask('GW');
+  const kaheeraCard = card({ name: 'Kaheera, the Orphanguard', colorIdentityMask: gw });
+  const lurrusCard = card({ name: 'Lurrus of the Dream-Den', colorIdentityMask: identityToMask('WB') });
+  const yorionCard = card({ name: 'Yorion, Sky Nomad', colorIdentityMask: identityToMask('WU') });
+  const lead = card({ name: 'Selvala, Heart of the Wilds', colorIdentityMask: gw, canBeCommander: true });
+
+  /** Facts for a whole deck: everything a creature at mana value 2 unless set. */
+  const factsFor = (cards: CommanderCardFacts[], overrides: Map<CardId, Partial<CompanionCardFacts>> = new Map()) =>
+    new Map<CardId, CompanionCardFacts>(
+      cards.map((c) => [
+        c.id,
+        {
+          id: c.id,
+          typeLine: 'Creature — Cat',
+          manaValue: 2,
+          manaCost: '{1}{G}',
+          keywords: [kaheeraCard, lurrusCard, yorionCard].includes(c) ? ['Companion'] : [],
+          ...overrides.get(c.id),
+        },
+      ]),
+    );
+  const companionEntry = (c: CommanderCardFacts, quantity = 1): CommanderDeckEntry => ({ card: c, quantity, section: 'companion' });
+  const fillers = () => Array.from({ length: 99 }, (_, i) => card({ name: `Filler ${i}`, colorIdentityMask: identityToMask('G') }));
+
+  it('keeps the companion out of the 100 and accepts a deck that meets its condition', () => {
+    const cards = fillers();
+    const facts = factsFor([lead, kaheeraCard, ...cards]);
+    expect(validateCommanderDeck([lead], [...cards.map((c) => main(c)), companionEntry(kaheeraCard)], 3, facts)).toEqual([]);
+  });
+
+  it('flags each card in the 99 that breaks the condition, with its id', () => {
+    const cards = fillers();
+    const [human] = cards;
+    const facts = factsFor([lead, kaheeraCard, ...cards], new Map([[human!.id, { typeLine: 'Creature — Human' }]]));
+    const issues = validateCommanderDeck([lead], [...cards.map((c) => main(c)), companionEntry(kaheeraCard)], 3, facts);
+    expect(issues).toEqual([{ code: 'COMPANION_CONDITION', cardId: human!.id, message: expect.stringContaining('Kaheera') }]);
+  });
+
+  it('calls the companion invalid when a commander breaks the condition: the commander is in the starting deck', () => {
+    const cards = fillers();
+    const facts = factsFor([lead, kaheeraCard, ...cards], new Map([[lead.id, { typeLine: 'Legendary Creature — Elf Druid' }]]));
+    const issues = validateCommanderDeck([lead], [...cards.map((c) => main(c)), companionEntry(kaheeraCard)], 3, facts);
+    expect(issues).toEqual([{ code: 'INVALID_COMPANION', cardId: lead.id, message: expect.stringContaining('Selvala') }]);
+  });
+
+  it('flags a card that is no companion, a second companion and Yorion', () => {
+    const solRing = card({ name: 'Sol Ring' });
+    const facts = factsFor([lead, kaheeraCard, yorionCard, solRing]);
+    expect(codes(validateCommanderDeck([lead], [companionEntry(solRing)], 3, facts))).toContain('INVALID_COMPANION');
+    expect(codes(validateCommanderDeck([lead], [companionEntry(kaheeraCard, 2)], 3, facts))).toContain('INVALID_COMPANION');
+    expect(codes(validateCommanderDeck([lead], [companionEntry(kaheeraCard), companionEntry(yorionCard)], 3, facts))).toContain(
+      'INVALID_COMPANION',
+    );
+    const yorion = validateCommanderDeck([lead], [companionEntry(yorionCard)], 3, facts).filter((i) => i.code === 'INVALID_COMPANION');
+    expect(yorion).toEqual([{ code: 'INVALID_COMPANION', cardId: yorionCard.id, message: expect.stringContaining('Yorion') }]);
+  });
+
+  it('uses the existing codes for an off-colour or not-legal companion', () => {
+    const facts = factsFor([lead, lurrusCard]);
+    expect(codes(validateCommanderDeck([lead], [companionEntry(lurrusCard)], 3, facts))).toContain('OUTSIDE_COLOR_IDENTITY');
+    const banned = card({ ...kaheeraCard, legalCommander: 'banned' });
+    expect(codes(validateCommanderDeck([lead], [companionEntry(banned)], 3, factsFor([lead, banned])))).toContain('NOT_LEGAL');
+  });
+
+  it('checks only identity and legality without card facts', () => {
+    const cards = fillers();
+    expect(validateCommanderDeck([lead], [...cards.map((c) => main(c)), companionEntry(kaheeraCard)], 3)).toEqual([]);
   });
 });

@@ -9,11 +9,13 @@ export interface CollectionShortfall {
 
 /**
  * The cards a deck uses more copies of than the collection holds, and how many more: 12 Plains in the deck against 5
- * owned is 7 missing. Commanders count once each; only the main deck counts besides them.
+ * owned is 7 missing. Commanders and the companion count once each; only the main deck counts besides them.
  */
 export function collectionShortfall(deck: DeckInput, owned: ReadonlyMap<CardId, number>): CollectionShortfall[] {
   const needed = new Map<CardId, number>();
   for (const id of deck.commanders) needed.set(id, (needed.get(id) ?? 0) + 1);
+  const companion = deck.cards.find((entry) => entry.section === 'companion');
+  if (companion) needed.set(companion.cardId, (needed.get(companion.cardId) ?? 0) + 1);
   for (const entry of deck.cards) {
     if (entry.section === 'main') needed.set(entry.cardId, (needed.get(entry.cardId) ?? 0) + entry.quantity);
   }
@@ -31,7 +33,10 @@ export function ownedCounts(rows: readonly ResolvedCollectionRow[]): Map<CardId,
 }
 
 /** A browser collection's rows with the missing copies added, by the same rule as a hand edit (the generic row). */
-export function withShortfallAdded(rows: readonly ResolvedCollectionRow[], shortfall: readonly CollectionShortfall[]): ResolvedCollectionRow[] {
+export function withShortfallAdded(
+  rows: readonly ResolvedCollectionRow[],
+  shortfall: readonly CollectionShortfall[],
+): ResolvedCollectionRow[] {
   return shortfall.reduce<ResolvedCollectionRow[]>(
     (next, { cardId, missing }) => setCardQuantity(next, cardId, cardQuantity(next, cardId) + missing),
     [...rows],

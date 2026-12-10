@@ -15,13 +15,12 @@ export function shownPrintingId(card: CardSummary): string | null {
   return url ? (SCRYFALL_ID_IN_IMAGE_URL.exec(url)?.[1]?.toLowerCase() ?? null) : null;
 }
 
-/** Every card of a deck page, commanders included, as export entries without printings. */
+/** Every card of a deck page, commanders and the companion included, as export entries without printings. */
 export function deckExportEntries(deck: DeckPageData): DeckExportEntry[] {
   return [
     ...deck.commanders.map((card) => ({ name: card.name, quantity: 1, commander: true })),
-    ...deck.groups.flatMap((group) =>
-      group.cards.map((entry) => ({ name: entry.card.name, quantity: entry.quantity, commander: false })),
-    ),
+    ...(deck.companion ? [{ name: deck.companion.name, quantity: 1, commander: false, companion: true }] : []),
+    ...deck.groups.flatMap((group) => group.cards.map((entry) => ({ name: entry.card.name, quantity: entry.quantity, commander: false }))),
   ];
 }
 
@@ -33,16 +32,16 @@ export function deckExportEntries(deck: DeckPageData): DeckExportEntry[] {
  * by name alone: set and number are hints to every importer, never required.
  */
 export async function deckExportEntriesWithPrintings(db: PublicClient, deck: DeckPageData): Promise<DeckExportEntry[]> {
-  const cards = [...deck.commanders, ...deck.groups.flatMap((group) => group.cards.map((entry) => entry.card))];
+  const cards = [
+    ...deck.commanders,
+    ...(deck.companion ? [deck.companion] : []),
+    ...deck.groups.flatMap((group) => group.cards.map((entry) => entry.card)),
+  ];
   const ids = [...new Set(cards.map(shownPrintingId).filter((id): id is string => id !== null))];
 
   const printing = new Map<string, { setCode: string; collectorNumber: string }>();
   if (ids.length > 0) {
-    const { data, error } = await db
-      .from("printings")
-      .select("id, set_code, collector_number")
-      .in("id", ids)
-      .is("deleted_at", null);
+    const { data, error } = await db.from("printings").select("id, set_code, collector_number").in("id", ids).is("deleted_at", null);
     if (error) throw new Error(`Loading printings failed: ${error.message}`);
     for (const row of data ?? []) printing.set(row.id, { setCode: row.set_code.toUpperCase(), collectorNumber: row.collector_number });
   }
@@ -55,10 +54,11 @@ export async function deckExportEntriesWithPrintings(db: PublicClient, deck: Dec
 
   return [
     ...deck.commanders.map((card) => withPrinting(card, { name: card.name, quantity: 1, commander: true })),
+    ...(deck.companion
+      ? [withPrinting(deck.companion, { name: deck.companion.name, quantity: 1, commander: false, companion: true })]
+      : []),
     ...deck.groups.flatMap((group) =>
-      group.cards.map((entry) =>
-        withPrinting(entry.card, { name: entry.card.name, quantity: entry.quantity, commander: false }),
-      ),
+      group.cards.map((entry) => withPrinting(entry.card, { name: entry.card.name, quantity: entry.quantity, commander: false })),
     ),
   ];
 }

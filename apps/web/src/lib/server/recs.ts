@@ -31,6 +31,9 @@ import {
   buildDeck,
   commanderCorpusScore,
   commanderPlayRates,
+  companionEntryOf,
+  companionRejects,
+  fixIllegalIds,
   fixPool,
   mainDeckIds,
   modeOf,
@@ -40,9 +43,11 @@ import {
   ownedOnly,
   rankAdds,
   rankCuts,
+  rankCompanionOf,
   rankSwaps,
   type BasicColour,
   type RankCard,
+  type RankCompanion,
   type RoleTarget,
   type SwapPool,
 } from "@mtg/core/scoring";
@@ -50,7 +55,8 @@ import { loadBracketBasics } from "./brackets";
 import { fetchCardsById, rankCardOf, toCardSummary, type CardRow } from "./cards";
 import { availabilityFor, loadStandIns } from "./collection-availability";
 import { cachedConfig } from "./config-cache";
-import { maskToIdentity } from "@mtg/core/commander";
+import { companionRule, maskToIdentity } from "@mtg/core/commander";
+import { fetchFrontRulesText } from "./card-rules";
 import { commanderKeyCounts } from "./corpus";
 import { deckStatTargets } from "./deck";
 import { loadStatInputs, type StatInputs } from "./deck-stats";
@@ -207,6 +213,38 @@ async function loadBasicLands(db: PublicClient): Promise<Map<BasicColour, RankCa
   );
 }
 
+/**
+ * The deck's companion as ranking reads it (T126): null, with no read, without one. The rows come with the rest of a
+ * request's first round; the starting deck's rules text only when the companion's rule reads it (Zirda, Kaheera).
+ */
+export async function loadCompanion(db: PublicClient, context: RecContext): Promise<RankCompanion | null> {
+  const entry = companionEntryOf(context);
+  if (!entry) return null;
+  const startingIds = [...new Set([...context.deck.commanders, ...mainDeckIds(context)])];
+  const rows = await fetchCardsById(db, [entry.cardId, ...startingIds]);
+  const name = rows.get(entry.cardId)?.name;
+  const rule = name ? companionRule(name) : null;
+  if (!rule) return null;
+  const rulesText = rule.needsRulesText ? await fetchFrontRulesText(db, startingIds) : undefined;
+  return rankCompanionOf(context, rankCards(rows), rulesText);
+}
+
+/**
+ * The companion with the candidates' rules text added, read for these ids alone and only when its rule reads it; the
+ * companion as given otherwise.
+ */
+export async function withCandidateRulesText(
+  db: PublicClient,
+  companion: RankCompanion | null,
+  candidateIds: Iterable<number>,
+): Promise<RankCompanion | null> {
+  if (!companion?.rule.needsRulesText) return companion;
+  const known = companion.rulesText ?? new Map<number, string>();
+  const missing = [...new Set(candidateIds)].filter((id) => !known.has(id));
+  if (missing.length === 0) return companion;
+  return { ...companion, rulesText: new Map([...known, ...(await fetchFrontRulesText(db, missing))]) };
+}
+
 /** Loads replacement candidates for a card under a commander (or pair). Null when the card isn't in the catalog. */
 export function loadSwapPool(
   db: PublicClient,
@@ -251,7 +289,7 @@ export async function getSwapSuggestions(
 ): Promise<SwapResult> {
   const available = await availabilityFor(db, collection);
   const only = available !== null && ownedOnly(context);
-  const [pool, open, standIns, ownedBoost, scoring, bracket, affinity] = await Promise.all([
+  const [pool, open, standIns, ownedBoost, scoring, bracket, affinity, deckCompanion] = await Promise.all([
     loadSwapPool(db, {
       targetCardId,
       commanderIds: context.deck.commanders,
@@ -266,11 +304,28 @@ export async function getSwapSuggestions(
     loadScoringConfig(),
     loadBracketBasics(db),
     loadDeckAffinity(db, mainDeckIds(context), context.deck.commanders),
+    loadCompanion(db, context),
   ]);
   if (!pool) throw new NotFoundError(`Card ${targetCardId} is not in the catalog.`);
   const excluded = bracketExclusions({ ...bracket, combos: [] }, context.bracket);
+  const companion = await withCandidateRulesText(
+    db,
+    deckCompanion,
+    [...pool.candidates, ...(open?.candidates ?? [])].map((c) => c.cardId),
+  );
   return swapWithRoles(
-    rankSwaps(pool, { context, limit, ownedBoost, scoring, availability: available, standIns, buyPool: open, excluded, affinity }),
+    rankSwaps(pool, {
+      context,
+      limit,
+      ownedBoost,
+      scoring,
+      availability: available,
+      standIns,
+      buyPool: open,
+      excluded,
+      affinity,
+      companion,
+    }),
     pool,
     open,
   );
@@ -280,12 +335,13 @@ export async function getCutSuggestions(
   db: PublicClient,
   { context, collection = null, limit = 20 }: { context: RecContext; collection?: CollectionCopies | null; limit?: number },
 ): Promise<CutResult> {
-  const [served, roleTargets, scoring, available, bracket] = await Promise.all([
+  const [served, roleTargets, scoring, available, bracket, companion] = await Promise.all([
     loadServedCuts(db, { commanderIds: context.deck.commanders, mainIds: mainDeckIds(context) }),
     loadRoleTargets(db),
     loadScoringConfig(),
     availabilityFor(db, collection),
     loadBracketBasics(db),
+    loadCompanion(db, context),
   ]);
   return rankCuts({
     context,
@@ -299,6 +355,7 @@ export async function getCutSuggestions(
     bracketFacts: { ...bracket, combos: served.combos },
     affinity: served.affinity,
     buyLines: cutBuyLines(context, available !== null, commanderRowsOf(context, served.rows)),
+    companion,
     limit,
   });
 }
@@ -337,7 +394,7 @@ export async function getAddSuggestions(
   const only = available !== null && ownedOnly(context);
   // Lines opened to buying stop at their targets, so a request with any reads Deck stats' inputs in the same round.
   const buying = only && (context.buyFor?.length ?? 0) > 0;
-  const [served, standIns, roleTargets, roleTags, ownedBoost, scoring, bracket, statInputs] = await Promise.all([
+  const [served, standIns, roleTargets, roleTags, ownedBoost, scoring, bracket, statInputs, deckCompanion] = await Promise.all([
     loadServedAdds(db, {
       commanderIds: context.deck.commanders,
       mainIds: mainDeckIds(context),
@@ -353,6 +410,7 @@ export async function getAddSuggestions(
     loadScoringConfig(),
     loadBracketBasics(db),
     buying ? loadStatInputs(db, context.deck.commanders, []) : Promise.resolve(null),
+    loadCompanion(db, context),
   ]);
   const { corpus } = served;
   const commanderKey: AddResult["commanderKey"] = {
@@ -380,6 +438,7 @@ export async function getAddSuggestions(
           statTargetsOf(corpus, served.commanderRows.values(), statInputs, bracket.rules),
         )
       : buyLines(context.buyFor, deckColours);
+  const companion = await withCandidateRulesText(db, deckCompanion, served.pool.rows.keys());
   const { groups, buyList, combos, unpricedSkipped } = rankAdds({
     context,
     poolIds: served.poolIds,
@@ -400,6 +459,7 @@ export async function getAddSuggestions(
     buyLines: lines,
     // Cards' ages for the learned ranker v2: the server's clock, not the visitor's.
     month: monthOf(new Date()),
+    companion,
     limitPerCategory,
   });
   return {
@@ -504,7 +564,7 @@ export async function getFix(
   const deckIds = [...new Set([...context.deck.commanders, ...context.deck.cards.map((c) => c.cardId)])];
   const available = await availabilityFor(db, collection);
   const only = available !== null && ownedOnly(context);
-  const [adds, basicLands, standIns, roleTargets, roleTags, scoring, bracket, ownedBoost] = await Promise.all([
+  const [adds, basicLands, standIns, roleTargets, roleTags, scoring, bracket, ownedBoost, deckCompanion] = await Promise.all([
     loadServedAdds(db, {
       commanderIds: context.deck.commanders,
       mainIds,
@@ -524,6 +584,7 @@ export async function getFix(
     loadBracketBasics(db),
     // In 'first' mode Fix brings an owned card in ahead of an unowned one that scores a little higher, as Add does.
     loadOwnedBoost(db, context),
+    loadCompanion(db, context),
   ]);
   const { corpus } = adds;
   const cuts = adds.deck;
@@ -531,6 +592,12 @@ export async function getFix(
   const deckColours = deckColoursOf(adds.commanderRows.values());
   // Fix stops at a line's band by itself, so every opened line counts, whatever the deck holds.
   const lines = only ? buyLines(context.buyFor, deckColours) : null;
+
+  const companion = await withCandidateRulesText(db, deckCompanion, [
+    ...adds.pool.rows.keys(),
+    ...[...basicLands.values()].map((card) => card.summary.id),
+  ]);
+  const rejects = companionRejects(companion);
 
   const deckCards = rankCards(cuts.rows);
   const cut = rankCuts({
@@ -546,6 +613,7 @@ export async function getFix(
     bracketFacts: { ...bracket, combos: adds.combos },
     affinity: adds.affinity,
     buyLines: lines,
+    companion,
     limit: mainIds.length,
   });
 
@@ -569,6 +637,7 @@ export async function getFix(
         affinity: adds.affinity,
         staples: adds.pool.staples,
         buyLines: lines,
+        companion,
         limitPerCategory: EVERY_ADD,
       })
     : { groups: [] };
@@ -585,7 +654,7 @@ export async function getFix(
       roles.get(add.card.id) ?? (add.owned?.standsInFor ? roles.get(add.owned.standsInFor.id) : undefined) ?? [],
     basics: basicColours.flatMap((colour) => {
       const card = basicLands.get(colour);
-      return card ? [{ card, owned: owned(card) }] : [];
+      return card && !rejects(card.summary) ? [{ card, owned: owned(card) }] : [];
     }),
     deck: mainIds.flatMap((id) => {
       const card = deckCards.get(id);
@@ -607,8 +676,6 @@ export async function getFix(
     mode: modeOf(context),
     confidence: corpus.confidence,
     pool,
-    illegalIds: cut.suggestions
-      .filter((s) => s.reasons.includes("NOT_LEGAL") || s.reasons.includes("OUTSIDE_COLOR_IDENTITY"))
-      .map((s) => s.card.id),
+    illegalIds: fixIllegalIds(cut.suggestions),
   };
 }

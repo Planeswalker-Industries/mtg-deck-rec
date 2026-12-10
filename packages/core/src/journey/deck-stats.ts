@@ -15,9 +15,9 @@ export interface DeckStats {
   /** Copies per card type, in decklist order. */
   types: { label: string; count: number }[];
   gameChangers: number;
-  /** Sum of the known reference prices, per copy. */
+  /** Sum of the known reference prices, per copy, the cards beside the deck (the companion) included. */
   priceUsd: number;
-  /** Copies with no price, so a total can say it is incomplete. */
+  /** Copies with no price, so a total can say it is incomplete; the companion included. */
   unpriced: number;
   /** The newest price date among the cards, for the as-of line every price needs. */
   priceAsOf: IsoDateTime | null;
@@ -25,8 +25,11 @@ export interface DeckStats {
 
 const isLand = (card: CardSummary) => /\bLand\b/.test(card.typeLine.split(' // ')[0] ?? card.typeLine);
 
-/** Figures a deck review compares before and after: size, curve, card types, Game Changers and price. */
-export function deckStats(entries: readonly DeckEntry[]): DeckStats {
+/**
+ * Figures a deck review compares before and after: size, curve, card types, Game Changers and price. `besides` are the
+ * cards kept beside the 100 (the companion, T126): priced, never counted in the deck's figures.
+ */
+export function deckStats(entries: readonly DeckEntry[], besides: readonly DeckEntry[] = []): DeckStats {
   const curve: number[] = Array.from({ length: CURVE_TOP_MANA_VALUE + 1 }, () => 0);
   let cards = 0;
   let lands = 0;
@@ -36,15 +39,17 @@ export function deckStats(entries: readonly DeckEntry[]): DeckStats {
   let unpriced = 0;
   let priceAsOf: IsoDateTime | null = null;
 
-  for (const { card, quantity } of entries) {
-    cards += quantity;
-    if (card.gameChanger) gameChangers += quantity;
+  for (const { card, quantity } of [...entries, ...besides]) {
     if (card.price) {
       priceUsd += card.price.usd * quantity;
       if (priceAsOf === null || card.price.asOf > priceAsOf) priceAsOf = card.price.asOf;
     } else {
       unpriced += quantity;
     }
+  }
+  for (const { card, quantity } of entries) {
+    cards += quantity;
+    if (card.gameChanger) gameChangers += quantity;
     if (isLand(card)) {
       lands += quantity;
       continue;

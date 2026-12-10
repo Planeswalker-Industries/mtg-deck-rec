@@ -56,6 +56,18 @@ const LEAN_STYLE: React.CSSProperties = {
   height: `${LEAN_HEIGHT_CQW}cqw`,
   transform: `perspective(${LEAN.perspectiveCqw}cqw) rotateX(${LEAN.rotateXDeg}deg) rotateY(${LEAN.rotateYDeg}deg) rotateZ(${LEAN.rotateZDeg}deg) scale(${LEAN.overscan})`,
 };
+/**
+ * A companion (T126) leans against the stack's front left, smaller and turned the other way, clear of the commander's
+ * card so neither covers the other's lower part (the artist line). In container-width units like `LEAN`.
+ */
+const COMPANION_LEAN = { leftCqw: 3, topCqw: 50, widthCqw: 30, rotateZDeg: -8 } as const;
+const COMPANION_STYLE: React.CSSProperties = {
+  left: `${COMPANION_LEAN.leftCqw}cqw`,
+  top: `${COMPANION_LEAN.topCqw}cqw`,
+  width: `${COMPANION_LEAN.widthCqw}cqw`,
+  height: `${(COMPANION_LEAN.widthCqw * CARD_PX.height) / CARD_PX.width}cqw`,
+  transform: `rotate(${COMPANION_LEAN.rotateZDeg}deg)`,
+};
 const STACK_ASPECT = `${STACK.width} / ${STACK.height}`;
 /** The stack's widest, in rem: the tile's `max-w-56`, so wide tiles keep the photo a modest size. */
 const STACK_MAX_REM = 14;
@@ -116,10 +128,18 @@ type MenuItem = { key: string; label: string; aria: string; icon: LucideIcon; de
 );
 
 /**
- * The deck stack photo with a card leaning on it: the deck's commander, or the card back. Decorative; whatever wraps it
- * names the deck.
+ * The deck stack photo with a card leaning on it: the deck's commander, or the card back; a companion leans at its front
+ * left. Decorative; whatever wraps it names the deck.
  */
-export function DeckStack({ cardSrc, className }: { cardSrc: string; className?: string }) {
+export function DeckStack({
+  cardSrc,
+  companionSrc,
+  className,
+}: {
+  cardSrc: string;
+  companionSrc?: string | undefined;
+  className?: string;
+}) {
   return (
     <span className={cn("@container relative block", STACK_SHADOW, className)} style={{ aspectRatio: STACK_ASPECT }}>
       <Image src={STACK.src} alt="" width={STACK.width} height={STACK.height} unoptimized className="absolute inset-0 size-full" />
@@ -132,6 +152,17 @@ export function DeckStack({ cardSrc, className }: { cardSrc: string; className?:
         style={LEAN_STYLE}
         className={cn(`absolute ${CARD_CORNERS} bg-seam object-cover`, LEAN_SHADOW)}
       />
+      {companionSrc && (
+        <Image
+          src={companionSrc}
+          alt=""
+          width={CARD_PX.width}
+          height={CARD_PX.height}
+          unoptimized
+          style={COMPANION_STYLE}
+          className={cn(`absolute ${CARD_CORNERS} bg-seam object-cover`, LEAN_SHADOW)}
+        />
+      )}
     </span>
   );
 }
@@ -236,6 +267,7 @@ export function DeckTile({
           <span className="relative mx-auto block w-full max-w-56">
             <DeckStack
               cardSrc={commander?.images?.front.normal ?? CARD_BACK_SRC}
+              companionSrc={deck.companion?.images?.front.normal}
               className={cn(
                 "transition-[filter] duration-200",
                 active && STACK_SHADOW_LIFTED,
@@ -394,6 +426,7 @@ function describe(deck: SavedDeckSummary): string {
   const names = deck.commanderKey.commanders.map(displayName);
   const parts = [
     names.length === 0 ? "No commander" : `Led by ${names.join(" and ")}`,
+    ...(deck.companion ? [`Companion ${displayName(deck.companion)}`] : []),
     [...(identityOf(deck) || "C")].map((c) => COLOR_NAMES[c] ?? c).join(", "),
   ];
   if (deck.cardCount !== COMMANDER_DECK_SIZE) parts.push(`${deck.cardCount} of ${COMMANDER_DECK_SIZE} cards`);

@@ -29,6 +29,8 @@ export interface CutCandidate {
   highOnCurve?: boolean;
   /** Connects to little else in the deck (T064): its affinity to the rest is under `affinity.lowAffinityScore`. */
   lowAffinity?: boolean;
+  /** Breaks the deck's companion's condition (T126): a rule problem, cut first. */
+  breaksCompanion?: boolean;
 }
 
 export interface RoleTarget {
@@ -100,6 +102,7 @@ export function scoreCuts(cards: readonly CutCandidate[], options: CutOptions): 
     if (card.gameChanger && !options.includeGameChangers) reasons.push('GAME_CHANGER_EXCLUDED');
     else if (card.gameChanger && gameChangerCount > options.gameChangerLimit) reasons.push('OVER_BRACKET_GC_LIMIT');
     if (card.massLandDenial && options.massLandDenialAllowed === false) reasons.push('OVER_BRACKET_MLD');
+    if (card.breaksCompanion) reasons.push('COMPANION_CONDITION');
     const mustCut = reasons.length > 0;
 
     if (card.overBracketCombo) reasons.push('OVER_BRACKET_COMBO');

@@ -13,6 +13,7 @@ import {
   type SwapPoolCandidate,
 } from './rank';
 import { comboResultWeight } from './combos';
+import { rankCompanionOf } from './companion';
 import { LEARNED_ADD_FEATURES_V2, LEARNED_ADD_FEATURES_V4, type LearnedRanker } from './learned-adds';
 import { TEST_CORPUS_SETTINGS, TEST_SCORING } from './test-config';
 
@@ -910,5 +911,175 @@ describe('budgets (T091)', () => {
       });
       expect(explicit).toStrictEqual(swaps(undefined));
     });
+  });
+});
+
+describe('the companion (T126)', () => {
+  const at = (c: RankCard, manaValue: number, over: Partial<CardSummary> = {}): RankCard => ({
+    ...c,
+    summary: { ...c.summary, manaValue, ...over },
+  });
+  const companion = (id: number, name: string) => at(card(id, name, 'Legendary Creature — Beast'), 3, { keywords: ['Companion'] });
+  const lurrus = companion(60, 'Lurrus of the Dream-Den');
+  const umori = companion(61, 'Umori, the Collector');
+  const zirda = companion(67, 'Zirda, the Dawnwaker');
+  const bear = at(card(62, 'Grizzly Bears', 'Creature — Bear'), 2);
+  const giant = at(card(63, 'Hill Giant', 'Creature — Giant'), 4);
+  const wrath = at(card(64, 'Wrath of God', 'Sorcery'), 4);
+  const jewel = at(card(65, 'Coveted Jewel', 'Artifact'), 6);
+  const angel = at(card(66, 'Serra Angel', 'Creature — Angel'), 5);
+  const allCards = new Map([
+    ...cards,
+    ...[lurrus, umori, zirda, bear, giant, wrath, jewel, angel].map((c) => [c.summary.id as number, c] as const),
+  ]);
+  const noRules = {
+    massLandDenialTagIds: [],
+    extraTurnTagIds: [],
+    massLandDenialFromBracket: 4,
+    maxExtraTurnCards: {},
+    extraTurnLoopResults: [],
+    extraTurnLoopFromBracket: 4,
+  };
+  const combo = (pieces: number[], missing: number) => ({
+    variantId: pieces.join('-'),
+    pieces,
+    minBracket: 3,
+    results: ['Win the game'],
+    contextualResults: [],
+    templateNames: [],
+    missing,
+  });
+
+  /** A collection-less deck with these main cards and, when given, this card in the companion section. */
+  const deckWith = (main: number[], companionId: number | null): RecContext => {
+    const base = { ...context('only', main), ownership: null };
+    if (companionId === null) return base;
+    return {
+      ...base,
+      deck: { ...base.deck, cards: [...base.deck.cards, { cardId: companionId as CardId, quantity: 1, section: 'companion' as const }] },
+    };
+  };
+  const addsFor = (ctx: RecContext, poolIds: number[], withCompanion = true) =>
+    rankAdds({
+      context: ctx,
+      poolIds,
+      cards: allCards,
+      rates: playRates,
+      roles: new Map(),
+      corpus,
+      roleTargets: [],
+      roleTags: new Map(),
+      ownedBoost: 0,
+      scoring: TEST_SCORING,
+      availability: null,
+      bracketFacts: {
+        rules: noRules,
+        cards: { massLandDenial: new Set(), extraTurns: new Set() },
+        combos: [combo([1, 63], 63), combo([1, 64], 64)],
+      },
+      ...(withCompanion ? { companion: rankCompanionOf(ctx, allCards) } : {}),
+      limitPerCategory: 10,
+    });
+  const names = (result: ReturnType<typeof addsFor>) => result.groups.flatMap((g) => g.suggestions.map((s) => s.card.name)).sort();
+
+  const swapPool: SwapPool = {
+    target: at(card(30, 'Mind Stone', 'Artifact'), 2),
+    corpus,
+    candidates: [bear, giant, wrath, jewel].map((c) => ({
+      cardId: c.summary.id,
+      card: c,
+      tagSimilarity: 0.8,
+      stapleScore: 0.5,
+      functionalTwin: false,
+      matchedTags: [],
+      rates: null,
+    })),
+  };
+  const swapsFor = (ctx: RecContext, withCompanion = true) =>
+    rankSwaps(swapPool, {
+      context: ctx,
+      limit: 10,
+      ownedBoost: 0,
+      scoring: TEST_SCORING,
+      ...(withCompanion ? { companion: rankCompanionOf(ctx, allCards) } : {}),
+    });
+
+  const cutsFor = (ctx: RecContext, withCompanion = true) =>
+    rankCuts({
+      context: ctx,
+      cards: allCards,
+      rates: playRates,
+      roles: new Map(),
+      corpus,
+      roleTargets: [],
+      scoring: TEST_SCORING,
+      availability: null,
+      ...(withCompanion ? { companion: rankCompanionOf(ctx, allCards) } : {}),
+      limit: 20,
+    });
+
+  it('keeps every permanent above mana value 2 out of adds and combo completions under Lurrus', () => {
+    const result = addsFor(deckWith([1], 60), [62, 63, 64, 65]);
+    expect(names(result)).toEqual(['Grizzly Bears', 'Wrath of God']);
+    expect(result.combos?.map((c) => c.card.name)).toEqual(['Wrath of God']);
+  });
+
+  it('keeps them out of swaps under Lurrus', () => {
+    expect(
+      swapsFor(deckWith([30], 60))
+        .suggestions.map((s) => s.card.name)
+        .sort(),
+    ).toEqual(['Grizzly Bears', 'Wrath of God']);
+  });
+
+  it("cuts the 99's breaking cards first, as mandatory", () => {
+    const [first, second, ...rest] = cutsFor(deckWith([62, 63, 64, 65], 60)).suggestions;
+    expect([first?.card.name, second?.card.name].sort()).toEqual(['Coveted Jewel', 'Hill Giant']);
+    for (const s of [first, second]) {
+      expect(s?.reasons).toContain('COMPANION_CONDITION');
+      expect(s?.severity).toBe('mandatory');
+      expect(s?.cutScore).toBe(1);
+    }
+    expect(rest.flatMap((s) => s.reasons)).not.toContain('COMPANION_CONDITION');
+  });
+
+  it("drops what doesn't share Umori's type, read from the deck, and keeps lands", () => {
+    // The commander and most of the 99 are creatures, so Umori's type is Creature.
+    const result = addsFor(deckWith([62, 63, 1], 61), [64, 65, 66, 10]);
+    expect(names(result)).toEqual(['Evolving Wilds', 'Serra Angel']);
+  });
+
+  it("reads Zirda's activated abilities from the rules text it was given", () => {
+    const ctx = deckWith([1], 67);
+    const rulesText = new Map([
+      [62, '{T}: Add {G}.'],
+      [63, 'Hill Giant has "{T}: Draw a card." (Granted abilities don\'t count.)'],
+    ]);
+    const result = rankAdds({
+      context: ctx,
+      poolIds: [62, 63, 64],
+      cards: allCards,
+      rates: playRates,
+      roles: new Map(),
+      corpus,
+      roleTargets: [],
+      roleTags: new Map(),
+      ownedBoost: 0,
+      scoring: TEST_SCORING,
+      availability: null,
+      companion: rankCompanionOf(ctx, allCards, rulesText),
+      limitPerCategory: 10,
+    });
+    expect(names(result)).toEqual(['Grizzly Bears', 'Wrath of God']);
+  });
+
+  it('changes nothing without a companion, or with a card that is not one in its place', () => {
+    for (const companionId of [null, 62]) {
+      const ctx = deckWith([62, 63, 64, 65], companionId);
+      expect(rankCompanionOf(ctx, allCards)).toBeNull();
+      expect(addsFor(ctx, [1, 2, 63, 66])).toStrictEqual(addsFor(ctx, [1, 2, 63, 66], false));
+      expect(swapsFor(ctx)).toStrictEqual(swapsFor(ctx, false));
+      expect(cutsFor(ctx)).toStrictEqual(cutsFor(ctx, false));
+    }
   });
 });

@@ -16,17 +16,23 @@ export async function loadDeckCoverage(
   deck: DeckInput,
   copies: CollectionCopies | Promise<CollectionCopies>,
 ): Promise<DeckCoverageResult> {
-  const targets = [...new Set([...deck.commanders, ...deck.cards.filter((entry) => entry.section === "main").map((entry) => entry.cardId)])];
+  // The companion is beside the 100 but still a card to own (T126), so its row is read with the deck's.
+  const owned = deck.cards.filter((entry) => entry.section === "main" || entry.section === "companion");
+  const targets = [...new Set([...deck.commanders, ...owned.map((entry) => entry.cardId)])];
   const [collection, twins, targetRows] = await Promise.all([copies, loadTwinGroups(db), fetchCardsById(db, targets)]);
   if (targets.some((id) => !targetRows.has(id))) throw new CoverageCardNotFound();
 
   const basics = new Set([...targetRows].filter(([, row]) => row.is_basic_land).map(([id]) => id));
   const coverage = deckCoverage(deck, collection, twins, basics);
-  const sourceIds = [...new Set(coverage.cards.flatMap((card) =>
-    card.allocations.flatMap((allocation) =>
-      allocation.status === "stand-in" || allocation.status === "conflict" ? [allocation.sourceCardId] : [],
+  const sourceIds = [
+    ...new Set(
+      coverage.cards.flatMap((card) =>
+        card.allocations.flatMap((allocation) =>
+          allocation.status === "stand-in" || allocation.status === "conflict" ? [allocation.sourceCardId] : [],
+        ),
+      ),
     ),
-  ))].filter((id) => !targetRows.has(id));
+  ].filter((id) => !targetRows.has(id));
   const sourceRows = await fetchCardsById(db, sourceIds);
   if (sourceIds.some((id) => !sourceRows.has(id))) throw new CoverageCardNotFound();
 

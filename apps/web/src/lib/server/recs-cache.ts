@@ -12,11 +12,13 @@ import { availabilityFor, loadStandIns } from "./collection-availability";
 import {
   DEFAULT_SWAP_LIMIT,
   getSwapSuggestions,
+  loadCompanion,
   loadOwnedBoost,
   loadSwapPool,
   NotFoundError,
   SHARED_SWAP_POOL,
   swapWithRoles,
+  withCandidateRulesText,
 } from "./recs";
 import { loadScoringConfig } from "./scoring-config";
 import { loadDeckAffinity } from "./serving";
@@ -130,16 +132,23 @@ export async function getCachedSwapSuggestions(
   // The twin groups behind availability are cached per instance, so this rarely costs a read; the stand-ins' rows go out
   // with the rest, as on the uncached path, so an owned twin counts as owned here too.
   const available = await availabilityFor(db, collection);
-  const [pool, ownedBoost, scoring, standIns, bracket, affinity] = await Promise.all([
+  const [pool, ownedBoost, scoring, standIns, bracket, affinity, deckCompanion] = await Promise.all([
     cachedOpenPool(db, targetCardId, context.deck.commanders, context.includeGameChangers),
     loadOwnedBoost(db, context),
     loadScoringConfig(),
     loadStandIns(db, available),
     loadBracketBasics(db),
     loadDeckAffinity(db, mainDeckIds(context), context.deck.commanders),
+    loadCompanion(db, context),
   ]);
   if (!pool) throw new NotFoundError(`Card ${targetCardId} is not in the catalog.`);
   const excluded = bracketExclusions({ ...bracket, combos: [] }, context.bracket);
+  // The shared pool knows no deck, so a companion's condition is applied here, after the cache.
+  const companion = await withCandidateRulesText(
+    db,
+    deckCompanion,
+    pool.candidates.map((c) => c.cardId),
+  );
   return swapWithRoles(
     rankSwaps(pool, {
       context,
@@ -150,6 +159,7 @@ export async function getCachedSwapSuggestions(
       standIns,
       excluded,
       affinity,
+      companion,
     }),
     pool,
   );

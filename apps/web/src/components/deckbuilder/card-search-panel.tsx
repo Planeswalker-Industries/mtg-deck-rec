@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { ArrowDownAZ, ArrowDownZA, Crown, Plus, Search, X } from "lucide-react";
 import type { CardSearchSort, CardSummary, CardTypeFilter, OwnershipInput } from "@mtg/core/contract";
-import { canAdd, CURVE_TOP_MANA_VALUE } from "@mtg/core/journey";
+import { canAdd, CURVE_TOP_MANA_VALUE, withinColorIdentity, withOffColorPartners } from "@mtg/core/journey";
 import { MAX_SEARCH_QUERY_CHARS } from "@mtg/core/schemas";
 import { cn } from "cn";
 import { EMPTY_CARD_FILTERS, FilterWheels } from "@/components/cards/card-filters";
@@ -20,6 +20,7 @@ import { cardCategoryLabel } from "@/lib/labels";
 import { PILL_OFF, PILL_ON, TEXT_LINK, FOCUS_RING } from "@/lib/constants";
 import { BasicLandButtons } from "./basic-land-buttons";
 import type { DeckBuilderState } from "./use-deck-builder";
+import { usePartnerSet } from "./use-partner-set";
 import { ErrorText } from "@/components/ui/error-text";
 
 /**
@@ -222,6 +223,23 @@ export function CardSearchPanel({
   /** A deck with no commander yet searches commanders only, so the first card picked can lead it. */
   const commanderless = builder.deck.commanders.length === 0;
   const commanderlessRef = useRef(commanderless);
+  /** Who can join a lone commander: Partner shows on these cards only. */
+  const partners = usePartnerSet(builder.deck.commanders.length === 1 ? builder.commanders[0] : undefined, ownedOnly, ownedKey);
+  /** A card the deck's colours keep out of the 99: a partner from outside them can only join the commander. */
+  const outsideColors = (card: CardSummary) => colorIdentity !== undefined && !withinColorIdentity(card, colorIdentity);
+  /** The results, with the commander's partners from outside its colours put back in (they bring their own). */
+  const listed =
+    results.status !== "ready"
+      ? []
+      : colorIdentity === undefined || partners.cards.length === 0
+        ? results.cards
+        : withOffColorPartners(
+            results.cards,
+            partners.cards,
+            colorIdentity,
+            { ...query, name: query.name.length >= MIN_NAME_CHARS ? query.name : "" },
+            results.more,
+          );
 
   useEffect(
     () => () => {
@@ -260,11 +278,13 @@ export function CardSearchPanel({
       setResults({ status: "error", message: r.error.message });
       return;
     }
-    setResults((prev) => ({
-      status: "ready",
-      cards: offset > 0 && prev.status === "ready" ? [...prev.cards, ...r.data] : r.data,
-      more: r.data.length === PAGE_SIZE,
-    }));
+    setResults((prev) => {
+      if (offset === 0 || prev.status !== "ready") return { status: "ready", cards: r.data, more: r.data.length === PAGE_SIZE };
+      // A commander search drops Backgrounds from a larger page on the server, so the next page can start a few cards
+      // early: keep each card once.
+      const shown = new Set(prev.cards.map((c) => c.id));
+      return { status: "ready", cards: [...prev.cards, ...r.data.filter((c) => !shown.has(c.id))], more: r.data.length === PAGE_SIZE };
+    });
   }
 
   // A new commander means new colours: the results on screen were found for the old ones, so the search runs again,
@@ -337,9 +357,9 @@ export function CardSearchPanel({
       void search(query, 0);
       return;
     }
-    if (searching || results.status !== "ready" || results.more || results.cards.length !== 1) return;
-    const [only] = results.cards;
-    if (only && canAdd(builder.deck, only)) addCard(only);
+    if (searching || results.status !== "ready" || results.more || listed.length !== 1) return;
+    const [only] = listed;
+    if (only && canAdd(builder.deck, only) && !outsideColors(only)) addCard(only);
   }
 
   const nextSort: CardSearchSort = query.sort === "name_asc" ? "name_desc" : "name_asc";
@@ -347,7 +367,7 @@ export function CardSearchPanel({
 
   const commanderCount = builder.deck.commanders.length;
   /** Cards on screen right now. While they are there, a search in flight dims them rather than taking them away. */
-  const showing = results.status === "ready" && results.cards.length > 0 ? results.cards : null;
+  const showing = listed.length > 0 ? listed : null;
 
   return (
     <section aria-label="Add cards" className="flex flex-col gap-3">
@@ -439,7 +459,7 @@ export function CardSearchPanel({
         </p>
       )}
       {results.status === "error" && <ErrorText>{results.message}</ErrorText>}
-      {results.status === "ready" && results.cards.length === 0 && !searching && (
+      {results.status === "ready" && listed.length === 0 && !searching && (
         <p className="text-sm text-muted-foreground">
           {ownedOnly
             ? "None of the cards you own match. Try fewer filters, or show all cards."
@@ -458,7 +478,17 @@ export function CardSearchPanel({
           >
             {showing.map((card) => {
               const addable = canAdd(builder.deck, card);
-              const legendary = isLegendaryCreature(card) && !builder.deck.commanders.includes(card.id);
+              // A Background never leads: it only joins a commander that says Choose a Background, through Partner.
+              const canLead = isLegendaryCreature(card) && card.partner !== "background" && !builder.deck.commanders.includes(card.id);
+              const canPartner = commanderCount === 1 && partners.ids.has(card.id) && !(addable && outsideColors(card));
+              // A companion waits beside the 100 once there is a commander to judge it against (T126). Validation says
+              // whether its condition holds; the button only puts it in place.
+              const canCompanion =
+                card.companion === true &&
+                commanderCount > 0 &&
+                !builder.deck.commanders.includes(card.id) &&
+                builder.companion?.id !== card.id &&
+                !outsideColors(card);
               return (
                 <li key={card.id} className="flex min-w-0 flex-col gap-1">
                   {/* Click or tap only: this panel scrolls, and a hover-opened card got stuck open (see `hover`). */}
@@ -473,7 +503,19 @@ export function CardSearchPanel({
                   </ZoomableCard>
                   {/* Two lines whatever the name, so the Add buttons line up across the row. */}
                   <span className="line-clamp-2 min-h-[2lh] text-sm leading-tight font-semibold">{displayName(card)}</span>
-                  {addable ? (
+                  {addable && outsideColors(card) ? (
+                    // Outside the deck's colours, so not for the 99: it can only join the commander, in the Add button's place.
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      aria-label={`Add ${card.name} as a second commander`}
+                      onClick={() => builder.makeCommander(card, "partner")}
+                      className="h-8"
+                    >
+                      <Crown aria-hidden className="size-4" /> Partner
+                    </Button>
+                  ) : addable ? (
                     <Button type="button" size="sm" aria-label={`Add ${card.name}`} onClick={() => addCard(card)} className="h-8">
                       <Plus aria-hidden className="size-4" /> Add
                     </Button>
@@ -496,28 +538,40 @@ export function CardSearchPanel({
                       </span>
                     </Button>
                   )}
-                  {legendary && (
+                  {canLead && (
                     <Button
                       type="button"
                       size="sm"
                       variant="ghost"
                       aria-label={`Make ${card.name} the commander`}
                       onClick={() => builder.makeCommander(card, "replace")}
-                      className="h-7 text-xs"
+                      className="h-11 text-xs sm:h-7"
                     >
                       <Crown aria-hidden className="size-3.5" /> Commander
                     </Button>
                   )}
-                  {legendary && commanderCount === 1 && (
+                  {canPartner && (
                     <Button
                       type="button"
                       size="sm"
                       variant="ghost"
                       aria-label={`Add ${card.name} as a second commander`}
                       onClick={() => builder.makeCommander(card, "partner")}
-                      className="h-7 text-xs"
+                      className="h-11 text-xs sm:h-7"
                     >
                       Partner
+                    </Button>
+                  )}
+                  {canCompanion && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      aria-label={`Make ${card.name} the companion`}
+                      onClick={() => builder.setCompanion(card)}
+                      className="h-11 text-xs sm:h-7"
+                    >
+                      Companion
                     </Button>
                   )}
                 </li>
@@ -525,7 +579,7 @@ export function CardSearchPanel({
             })}
           </ul>
           {results.status === "ready" && results.more && (
-            <Button type="button" variant="outline" disabled={searching} onClick={() => void search(query, showing.length)}>
+            <Button type="button" variant="outline" disabled={searching} onClick={() => void search(query, results.cards.length)}>
               More cards
             </Button>
           )}

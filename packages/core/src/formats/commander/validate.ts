@@ -1,6 +1,7 @@
 import type { Bracket, CardId, DeckIssue, DeckSection } from '../../contract';
 import { gameChangerLimit } from './bracket';
 import { fitsIdentity } from './color-identity';
+import { companionBreaks, companionRule, isCompanionCard, type CompanionCardFacts } from './companion';
 
 /** The card facts Commander rules need; mirrors columns on public.cards. */
 export interface CommanderCardFacts {
@@ -53,11 +54,15 @@ export function deckIdentityMask(commanders: readonly CommanderCardFacts[]): num
 /**
  * Checks a Commander deck. Issues are informational for pasted decks: recommendations still run,
  * and the UI shows what would make the deck legal.
+ *
+ * A `companion` entry sits outside the 100: it is checked for legality and colour identity like any card, and against
+ * its own condition when `companionFacts` holds the facts for it, the commanders and the 99.
  */
 export function validateCommanderDeck(
   commanders: readonly CommanderCardFacts[],
   entries: readonly CommanderDeckEntry[],
   bracket: Bracket,
+  companionFacts?: ReadonlyMap<CardId, CompanionCardFacts>,
 ): DeckIssue[] {
   const issues: DeckIssue[] = [];
   const issue = (code: DeckIssue['code'], message: string, cardId?: CardId) =>
@@ -69,6 +74,10 @@ export function validateCommanderDeck(
     if (!c.canBeCommander) issue('INVALID_COMMANDER', `${c.name} can't be your commander.`, c.id);
   }
   const [first, second] = commanders;
+  // A Background leads only beside a Choose a Background commander; two Backgrounds are the pair issue below.
+  if (first && commanders.length === 1 && first.canBeCommander && first.partnerKind === 'background') {
+    issue('INVALID_COMMANDER', `${first.name} is a Background: add a commander with Choose a Background.`, first.id);
+  }
   if (first && second && commanders.length === 2 && !isValidPartnerPair(first, second)) {
     issue('INVALID_PARTNER_PAIR', `${first.name} and ${second.name} can't be commanders together.`);
   }
@@ -102,12 +111,74 @@ export function validateCommanderDeck(
     if (card.gameChanger) gameChangers++;
   }
 
+  issues.push(...companionIssues(commanders, entries, copies, companionFacts));
+
   const size = [...copies.values()].reduce((n, c) => n + c.quantity, 0);
   if (size !== COMMANDER_DECK_SIZE) {
     issue('WRONG_DECK_SIZE', `Deck has ${size} cards; Commander decks have ${COMMANDER_DECK_SIZE}.`);
   }
   if (gameChangers > gameChangerLimit(bracket)) {
     issue('OVER_BRACKET_GC_LIMIT', `${gameChangers} Game Changers is over the limit for bracket ${bracket}.`);
+  }
+  return issues;
+}
+
+/** The companion's issues: what it is, its legality and colours, then its condition over the commanders and the 99. */
+function companionIssues(
+  commanders: readonly CommanderCardFacts[],
+  entries: readonly CommanderDeckEntry[],
+  copies: ReadonlyMap<CardId, { card: CommanderCardFacts; quantity: number }>,
+  facts: ReadonlyMap<CardId, CompanionCardFacts> | undefined,
+): DeckIssue[] {
+  const companions = entries.filter((e) => e.section === 'companion');
+  const [entry] = companions;
+  if (!entry) return [];
+  const issues: DeckIssue[] = [];
+  const issue = (code: DeckIssue['code'], message: string, cardId?: CardId) =>
+    issues.push(cardId === undefined ? { code, message } : { code, message, cardId });
+
+  if (companions.reduce((n, e) => n + e.quantity, 0) > 1) issue('INVALID_COMPANION', 'A deck can have only one companion.');
+  const identity = deckIdentityMask(commanders);
+  for (const { card } of new Map(companions.map((e) => [e.card.id, e])).values()) {
+    if (card.legalCommander !== 'legal') issue('NOT_LEGAL', `${card.name} isn't legal in Commander.`, card.id);
+    if (commanders.length > 0 && !fitsIdentity(card.colorIdentityMask, identity)) {
+      issue('OUTSIDE_COLOR_IDENTITY', `${card.name} is outside your commander's colors.`, card.id);
+    }
+  }
+  if (companions.length > 1) return issues;
+
+  const companion = entry.card;
+  const companionFacts = facts?.get(companion.id);
+  if (companionFacts && !isCompanionCard(companionFacts.keywords)) {
+    issue('INVALID_COMPANION', `${companion.name} isn't a companion.`, companion.id);
+    return issues;
+  }
+  const rule = companionRule(companion.name);
+  if (!rule) return issues;
+  if (!rule.qualifies) {
+    issue('INVALID_COMPANION', `${rule.short} can't be a companion in Commander: ${rule.condition}.`, companion.id);
+    return issues;
+  }
+  if (!facts || commanders.length === 0) return issues;
+
+  const commanderIds = new Set(commanders.map((c) => c.id));
+  const factsOf = (id: CardId) => {
+    const found = facts.get(id);
+    return found ? [found] : [];
+  };
+  const breaking = new Set(
+    companionBreaks(rule, {
+      commanders: commanders.flatMap((c) => factsOf(c.id)),
+      cards: [...copies.values()].filter(({ card }) => !commanderIds.has(card.id)).flatMap(({ card }) => factsOf(card.id)),
+    }),
+  );
+  for (const c of commanders) {
+    if (breaking.has(c.id)) issue('INVALID_COMPANION', `${c.name} breaks ${rule.short}'s condition: ${rule.condition}.`, c.id);
+  }
+  for (const { card } of copies.values()) {
+    if (!commanderIds.has(card.id) && breaking.has(card.id)) {
+      issue('COMPANION_CONDITION', `${card.name} breaks ${rule.short}'s condition: ${rule.condition}.`, card.id);
+    }
   }
   return issues;
 }

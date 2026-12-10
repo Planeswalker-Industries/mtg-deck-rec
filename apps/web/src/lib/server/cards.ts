@@ -1,5 +1,5 @@
-import type { CommanderCardFacts } from "@mtg/core/commander";
-import { maskToIdentity } from "@mtg/core/commander";
+import type { CommanderCardFacts, CompanionCardFacts } from "@mtg/core/commander";
+import { isCompanionCard, maskToIdentity } from "@mtg/core/commander";
 import type { CardId, CardImages, CardSummary, Finish, OracleId, PartnerKind } from "@mtg/core/contract";
 import type { RankCard } from "@mtg/core/scoring";
 import { manaLetters } from "@mtg/core/journey";
@@ -93,6 +93,7 @@ export function toCardSummary(row: CardRow, today = todayIso()): CardSummary {
     ...(row.layout ? { layout: row.layout } : {}),
     ...(row.artist ? { artist: row.artist } : {}),
     ...(isPartnerKind(row.partner_kind) ? { partner: row.partner_kind } : {}),
+    ...(isCompanionCard(row.keywords ?? []) ? { companion: true as const } : {}),
     price:
       row.reference_price_usd !== null && row.prices_as_of !== null
         ? { usd: Number(row.reference_price_usd), finish: toFinish(row.reference_price_finish), asOf: row.prices_as_of, source: "scryfall" }
@@ -121,6 +122,18 @@ export function toCommanderFacts(row: CardRow): CommanderCardFacts {
     partnerQualifier: row.partner_qualifier,
     copyLimit: row.copy_limit,
     gameChanger: row.game_changer,
+  };
+}
+
+/** A card as the companion conditions read it; `oracleText` (its front face's) only where the condition needs it. */
+export function toCompanionFacts(row: CardRow, oracleText?: string): CompanionCardFacts {
+  return {
+    id: row.id as CardId,
+    typeLine: row.type_line,
+    manaValue: row.mana_value,
+    manaCost: row.mana_cost ?? "",
+    keywords: row.keywords ?? [],
+    ...(oracleText === undefined ? {} : { oracleText }),
   };
 }
 
