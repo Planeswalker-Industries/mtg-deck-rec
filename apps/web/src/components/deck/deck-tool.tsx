@@ -30,6 +30,7 @@ import {
   type StatLine,
 } from "@mtg/core/journey";
 import { decklistFromFile } from "@mtg/core/parse";
+import { ownedModeFor } from "@mtg/core/scoring";
 import { missingFromCoverage } from "@mtg/core/shop";
 import { cn } from "cn";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -249,22 +250,14 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
   const upgradePath: UpgradePath =
     tool.collectionMode === null ? pathWithoutCollection : tool.collectionMode === "off" ? "online" : "owned";
   /**
-   * "Best cards online" sets the collection aside. "Cards I own" applies it (T091): owned cards only with $0 to spend,
-   * owned cards first otherwise, then cards they don't own within the budget.
+   * "Best cards online" sets the collection aside. "Cards I own" applies it (T091): owned cards only at a $0 budget,
+   * owned cards first otherwise, then cards they don't own within the budget. The budget moves with the setting and the
+   * setting with the budget (`settingForBudget`, `budgetForSetting` in the deck tool).
    */
-  const ownedModeFor = (budget: DeckBudget | undefined) => (budget?.spendUsd === 0 ? "only" : "first");
   function choosePath(path: UpgradePath) {
     if (tool.collectionMode === null) return setPathWithoutCollection(path);
     if (path === "online") tool.changeCollectionMode("off");
     else if (tool.collectionMode === "off") tool.changeCollectionMode(ownedModeFor(tool.budget));
-  }
-  /** A budget typed on the start form; on "Cards I own", a spend of $0 (or a spend again) moves the collection setting with it. */
-  function chooseBudget(budget: DeckBudget | undefined) {
-    tool.changeBudget(budget);
-    const mode = ownedModeFor(budget);
-    if (upgradePath === "owned" && tool.collectionMode !== null && tool.collectionMode !== "off" && tool.collectionMode !== mode) {
-      tool.changeCollectionMode(mode);
-    }
   }
   /** The start form's Bracket; with a deck already analyzed, the round goes on at the new one. */
   function chooseStartBracket(bracket: Bracket) {
@@ -1247,7 +1240,7 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
                 bracket={tool.startBracket}
                 onBracket={chooseStartBracket}
                 budget={tool.budget}
-                onBudget={chooseBudget}
+                onBudget={tool.changeBudget}
                 importHref={tool.collectionMode === null ? collectionImportHref : null}
                 bracketRef={bracketSelect}
                 tour="deck-start"
@@ -1614,7 +1607,7 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
                 const { analysis: analyzed, costUsd } = budgetWarning;
                 setBudgetWarning(null);
                 // Whole dollars, so the new budget reads as a round amount and still covers the cents.
-                chooseBudget({ ...tool.budget, spendUsd: Math.ceil(costUsd) });
+                tool.changeBudget({ ...tool.budget, spendUsd: Math.ceil(costUsd) });
                 beginRound(analyzed);
               }}
             >
