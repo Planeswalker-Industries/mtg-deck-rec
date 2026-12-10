@@ -452,6 +452,8 @@ export function useDeckTool(
     // Analyzing the remembered deck untouched keeps the choices it was saved with.
     const replay = restore ?? (restored !== null && restored.text === text ? restored : undefined);
     const resuming = restore === undefined && replay !== undefined;
+    // Picking the remembered deck back up: the collection setting follows its budget, as opening a saved deck does.
+    if (resuming) followBudget(budgetRef.current);
     setRestored(null);
     setParse({ status: "loading" });
     const deckText = replay?.text ?? text;
@@ -541,8 +543,8 @@ export function useDeckTool(
     setText(saved.text);
     setRestored(saved);
     if (saved.bracketOverride !== null) setStartBracket(saved.bracketOverride);
+    // The setting follows the budget once the player picks the deck back up (`submit`), not while it only sits in the box.
     trackBudget(saved.budget);
-    followBudget(saved.budget);
     return saved;
   }
 

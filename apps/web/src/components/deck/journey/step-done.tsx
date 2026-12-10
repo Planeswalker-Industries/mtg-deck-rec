@@ -13,11 +13,15 @@ export function StepDone({ journey, message, onNext }: { journey: DeckJourney; m
   const state = journey.state;
   const moving = state !== null && state.phase === state.reached;
   const next = useRef(onNext);
+  /** Moves on once: a remount in development runs the effect twice. */
+  const moved = useRef(false);
   useEffect(() => {
     next.current = onNext;
   });
   useEffect(() => {
-    if (moving) next.current();
+    if (!moving || moved.current) return;
+    moved.current = true;
+    next.current();
   }, [moving]);
   return <SwipeDone message={message} />;
 }

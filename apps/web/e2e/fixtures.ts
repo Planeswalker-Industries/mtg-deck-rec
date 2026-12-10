@@ -93,7 +93,9 @@ const FINISHED = /^(Deck Complete!|Almost ready)$/;
  * with no button (owner, 2026-12-09).
  */
 export const swapNothingLeft = (recs: Locator) =>
-  recs.getByRole("heading", { name: FINISHED }).or(recs.getByRole("status").getByText("Nothing to swap."));
+  recs
+    .getByRole("heading", { name: FINISHED })
+    .or(recs.getByRole("status").getByText(/^(Nothing to swap\.|That's every card worth a second look\.)$/));
 
 /** Fix with no move left: it moved on to Swap by itself (and Swap, with nothing to deal, on to Finish). */
 export const fixMovedOn = (page: Page) => journeySteps(page).locator('button[aria-current="step"]', { hasText: /^(Swap|Finish)$/ });
