@@ -14,6 +14,7 @@ import {
   test,
   toDeckbuilder,
   type Page,
+  fixMovedOn,
 } from "./fixtures";
 import { mailpit, signIn } from "./mailpit";
 
@@ -381,7 +382,10 @@ test.describe("journey tours by touch", () => {
 
     // The swipe browses: another card, the deck's count unchanged, and the tour stays for more swipes until ›.
     const before = await addButton(page).getAttribute("aria-label");
-    const status = page.getByRole("region", { name: "Recommendations" }).getByText(/^\d+ \/ 100$/).first();
+    const status = page
+      .getByRole("region", { name: "Recommendations" })
+      .getByText(/^\d+ \/ 100$/)
+      .first();
     const count = await status.innerText();
     await swipeLit(page, "add.card", -200, 0);
     await expect(addButton(page)).not.toHaveAttribute("aria-label", before!);
@@ -608,11 +612,7 @@ test("fix tour runs once", async ({ page }) => {
   await tour(page).getByRole("button", { name: "Skip" }).click();
   expect(await seen(page)).toContain("fix");
   await fixSwapButton(page).click();
-  await expect(
-    fixPair(page)
-      .or(page.getByRole("button", { name: "Let's Go!" }))
-      .first(),
-  ).toBeVisible({ timeout: PAGE_WAIT_MS });
+  await expect(fixPair(page).or(fixMovedOn(page)).first()).toBeVisible({ timeout: PAGE_WAIT_MS });
   await page.waitForTimeout(TOUR_SETTLE_MS);
   await expect(page.getByText(FIX_FIRST)).toHaveCount(0);
 });
@@ -657,8 +657,10 @@ test.describe("fix tour by touch", () => {
 // Swap's tour (`swap`): the pair, the card going out, the card going in, then Skip and Swap. On desktop Deck stats'
 // tour follows it.
 const SWAP_TARGETS = ["swap.pair", "swap.out", "swap.in", "swap.decide"] as const;
-const swapButton = (page: Page) => page.getByRole("region", { name: "Swipe through cards to replace" }).getByRole("button", { name: /^Swap in / });
-const skipButton = (page: Page) => page.getByRole("region", { name: "Swipe through cards to replace" }).getByRole("button", { name: /^Skip / });
+const swapButton = (page: Page) =>
+  page.getByRole("region", { name: "Swipe through cards to replace" }).getByRole("button", { name: /^Swap in / });
+const skipButton = (page: Page) =>
+  page.getByRole("region", { name: "Swipe through cards to replace" }).getByRole("button", { name: /^Skip / });
 
 test("swap tour elements are on the page", async ({ page }) => {
   await journeyWithoutTours(page);

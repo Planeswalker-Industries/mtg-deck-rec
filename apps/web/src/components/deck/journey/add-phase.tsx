@@ -19,6 +19,7 @@ import { formatAsOf, formatPercent } from "@/lib/format";
 import { PanelError, PanelLoading } from "../panel-state";
 import { CombosPhase } from "./combos-phase";
 import { NextBar, PhaseIntro, StepStatus } from "./journey-stepper";
+import { StepDone } from "./step-done";
 import { SingleSwipe, SwipeDone } from "./single-swipe";
 import { AddsCounter, SlotTray } from "./slot-tray";
 import type { AddFilter, DeckJourney } from "./use-deck-journey";
@@ -87,12 +88,9 @@ function RunOut({
   onNext,
   nextLabel,
   onShowUnowned,
-  budgeted,
 }: {
   journey: DeckJourney;
   open: number;
-  /** The round has a budget: off the collection, that is what ran out. */
-  budgeted: boolean;
   onNext: () => void;
   nextLabel: string;
   /** Allow Singles: switches the collection setting to Owned first, so Add suggests cards the player doesn't own too. */
@@ -123,9 +121,7 @@ function RunOut({
       message={
         collectionOnly
           ? "No more owned cards to suggest. Fill the holes with basics?"
-          : budgeted
-            ? "Nothing left under your budget."
-            : "No more cards to suggest. Fill the holes with basics?"
+          : "No more cards to suggest. Fill the holes with basics?"
       }
     >
       <Button type="button" size="lg" disabled={adding} onClick={() => void fillBasics()}>
@@ -168,7 +164,13 @@ function RolePills({
       data-tour="add.roles"
       className="-mx-4 flex gap-1.5 overflow-x-auto px-4 pb-0.5 sm:mx-0 sm:flex-wrap sm:px-0"
     >
-      <button type="button" data-tour="add.all" aria-pressed={filter === null} className={pill(filter === null)} onClick={() => onChange(null)}>
+      <button
+        type="button"
+        data-tour="add.all"
+        aria-pressed={filter === null}
+        className={pill(filter === null)}
+        onClick={() => onChange(null)}
+      >
         All
       </button>
       {short.map((role) => {
@@ -206,14 +208,11 @@ export function AddPhase({
   roles,
   onShowUnowned,
   uploadHref,
-  budgeted,
 }: {
   journey: DeckJourney;
   view: "swipe" | "list";
   roles: readonly StatLine[];
   onShowUnowned: () => void;
-  /** The round has a budget (a spend or a card cap): Add's run-out names it. */
-  budgeted: boolean;
   /** Where Combos' "Upload a collection" goes: sign-in first when signed out, then the import. */
   uploadHref: Route;
 }) {
@@ -266,19 +265,12 @@ export function AddPhase({
   );
 
   const body = (() => {
-    if (room === 0) {
-      return (
-        <SwipeDone title="The deck is at 100" message="Next, fix the lines Deck stats shows as off.">
-          <Button type="button" size="lg" onClick={toNext}>
-            {nextLabel}
-          </Button>
-        </SwipeDone>
-      );
-    }
+    // A full deck has nothing to add: Add moves on (to Combos when there are any).
+    if (room === 0) return <StepDone journey={journey} message="The deck is at 100." onNext={toNext} />;
     if (addState.status === "loading" || addState.status === "idle") return <PanelLoading label="Finding cards to add" />;
     if (addState.status === "error") return <PanelError message={addState.message} />;
     if (queue.length === 0)
-      return <RunOut journey={journey} open={open} onNext={toNext} nextLabel={nextLabel} onShowUnowned={onShowUnowned} budgeted={budgeted} />;
+      return <RunOut journey={journey} open={open} onNext={toNext} nextLabel={nextLabel} onShowUnowned={onShowUnowned} />;
     if (shown.length === 0) {
       return (
         <SwipeDone title={`No ${filterName} to suggest right now`} message="Every suggestion for it is already in the deck or skipped.">
@@ -296,13 +288,11 @@ export function AddPhase({
             zoomable
             label="Cards to add"
             onSelect={(card: CardSummary) => accept(card)}
-            items={shown
-              .slice(0, LIST_SUGGESTIONS)
-              .map((s) => ({
-                card: s.card,
-                owned: markOwned && s.owned !== null,
-                caption: <Why suggestion={s} roles={roles} hasCollection={hasCollection} />,
-              }))}
+            items={shown.slice(0, LIST_SUGGESTIONS).map((s) => ({
+              card: s.card,
+              owned: markOwned && s.owned !== null,
+              caption: <Why suggestion={s} roles={roles} hasCollection={hasCollection} />,
+            }))}
           />
         </div>
       );

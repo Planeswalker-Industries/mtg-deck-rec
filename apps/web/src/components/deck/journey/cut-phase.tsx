@@ -19,6 +19,7 @@ import type { Async } from "../use-deck-tool";
 import { NextBar, PhaseIntro, StepStatus } from "./journey-stepper";
 import { LandCuts, type LandCount } from "./land-cuts";
 import { SingleSwipe, SwipeDone } from "./single-swipe";
+import { StepDone } from "./step-done";
 import type { DeckJourney } from "./use-deck-journey";
 import { SECTION_TITLE } from "@/lib/constants";
 
@@ -349,18 +350,11 @@ export function CutPhase({
           </Button>
         </SwipeDone>
       ) : (
-        <SwipeDone
-          title={cutCount > 0 ? "Back at 100" : "Nothing needs cutting"}
-          message={
-            cutCount > 0
-              ? `${cutCount} card${s(cutCount)} cut. Next, fix the lines Deck stats shows as off.`
-              : "The deck is at 100. Next, fix the lines Deck stats shows as off."
-          }
-        >
-          <Button type="button" size="lg" onClick={finish}>
-            {finishLabel}
-          </Button>
-        </SwipeDone>
+        <StepDone
+          journey={journey}
+          message={cutCount > 0 ? `Back at 100: ${cutCount} card${s(cutCount)} cut.` : "Nothing needs cutting."}
+          onNext={finish}
+        />
       )}
     </div>
   );

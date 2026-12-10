@@ -1460,7 +1460,6 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
                               view={view}
                               roles={deckStats?.stats.filter((stat) => stat.group === "roles") ?? []}
                               onShowUnowned={() => tool.changeCollectionMode("first")}
-                              budgeted={tool.budget?.spendUsd !== undefined || tool.budget?.cardCapUsd !== undefined}
                               uploadHref={
                                 (signedIn
                                   ? `${collectionImportHref}&ifEmpty=1`

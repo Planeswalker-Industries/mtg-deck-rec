@@ -9,7 +9,6 @@ import { useBrowseSwipe } from "@/components/cards/use-browse-swipe";
 import { PageTour } from "@/components/tour/page-tour";
 import { Button } from "@/components/ui/button";
 import { displayName } from "@/lib/cards";
-import { SEAL_BUTTON } from "@/lib/constants";
 import { PriceTag } from "@/components/cards/buy-price";
 import { StatChips, compareCardOf } from "../deck-stats/stat-chips";
 import { useStatPreview } from "../deck-stats/stat-preview";
@@ -18,7 +17,7 @@ import { ShuffleDeck } from "../shuffle-deck";
 import { SWIPE_COOLDOWN_MS } from "../swipe-rater";
 import { FixAutoSheet } from "./fix-auto-sheet";
 import { PhaseIntro, StepStatus } from "./journey-stepper";
-import { SwipeDone } from "./single-swipe";
+import { StepDone } from "./step-done";
 import type { DeckJourney } from "./use-deck-journey";
 import type { Fix, FixLineLabel } from "./use-fix";
 
@@ -115,26 +114,16 @@ export function FixPhase({ journey, fix, hasCollection }: { journey: DeckJourney
   }
 
   if (!move) {
-    const fixed = journey.state?.fixes.length ?? 0;
     const left = fix.lines.length;
+    // Nothing left to fix: Fix moves on to Swap; the lines without a move are on Finish, which says why for each.
     return (
       <div className="flex flex-col gap-3">
         {intro}
-        <SwipeDone
-          title={left === 0 ? "Looking good!" : fixed > 0 ? "That's every move" : "Nothing to fix here"}
-          message={
-            left === 0
-              ? fixed > 0
-                ? `${fixed} ${fixed === 1 ? "card" : "cards"} swapped. Next, swap weaker cards for better ones.`
-                : "Next, swap weaker cards for better ones."
-              : `${left} ${left === 1 ? "line has" : "lines have"} no move left. Finish says why for each.`
-          }
-        >
-          {/* The screen's one way on, so the seal (owner, 2026-11-25). */}
-          <button type="button" className={SEAL_BUTTON} onClick={toNext}>
-            Let&apos;s Go!
-          </button>
-        </SwipeDone>
+        <StepDone
+          journey={journey}
+          message={left === 0 ? "Every Deck stats line is in line." : `${left} ${left === 1 ? "line has" : "lines have"} no move left.`}
+          onNext={toNext}
+        />
       </div>
     );
   }
@@ -162,57 +151,60 @@ export function FixPhase({ journey, fix, hasCollection }: { journey: DeckJourney
       <section aria-label="Fix: one card out, one card in" className="mx-auto flex w-full max-w-2xl flex-col gap-3">
         {/* The trade the tour reads out: the pair, what it changes and its two buttons, not Auto-Fix. */}
         <div data-tour="fix.trade" className="flex flex-col gap-3">
-        <div aria-live="polite" data-tour="fix.pair" className={MOVE_PAIR_GRID}>
-          <MoveCard
-            card={move.out}
-            side="out"
-            // One card to take out has nothing to browse to: no ‹ ›, and the tour reads it out instead of asking for a swipe.
-            {...(outBrowsable && {
-              browse: { canPrevious: browse.canPreviousOut, canNext: browse.canNextOut, onPrevious: browse.previousOut, onNext: browse.nextOut },
-            })}
-            swipe={outSwipe.bind}
-            tourTarget={outBrowsable ? "fix.out" : "fix.out-only"}
+          <div aria-live="polite" data-tour="fix.pair" className={MOVE_PAIR_GRID}>
+            <MoveCard
+              card={move.out}
+              side="out"
+              // One card to take out has nothing to browse to: no ‹ ›, and the tour reads it out instead of asking for a swipe.
+              {...(outBrowsable && {
+                browse: {
+                  canPrevious: browse.canPreviousOut,
+                  canNext: browse.canNextOut,
+                  onPrevious: browse.previousOut,
+                  onNext: browse.nextOut,
+                },
+              })}
+              swipe={outSwipe.bind}
+              tourTarget={outBrowsable ? "fix.out" : "fix.out-only"}
+            />
+            <SwapMark />
+            <MoveCard
+              card={move.in}
+              side="in"
+              browse={{
+                canPrevious: browse.canPreviousIn,
+                canNext: browse.canNextIn,
+                onPrevious: browse.previousIn,
+                onNext: browse.nextIn,
+              }}
+              swipe={inSwipe.bind}
+              tourTarget="fix.in"
+              owned={hasCollection && inCard !== null && inCard.owned !== null}
+              note={
+                notOwned ? (
+                  <span className="font-mono">
+                    Not owned · <PriceTag price={price} lower />
+                  </span>
+                ) : null
+              }
+            />
+          </div>
+          <StatChips
+            add={move.in}
+            remove={move.out}
+            marks={compareCards(compareCardOf(move.out), compareCardOf(move.in))}
+            all
+            className="justify-center"
           />
-          <SwapMark />
-          <MoveCard
-            card={move.in}
-            side="in"
-            browse={{ canPrevious: browse.canPreviousIn, canNext: browse.canNextIn, onPrevious: browse.previousIn, onNext: browse.nextIn }}
-            swipe={inSwipe.bind}
-            tourTarget="fix.in"
-            owned={hasCollection && inCard !== null && inCard.owned !== null}
-            note={
-              notOwned ? (
-                <span className="font-mono">
-                  Not owned · <PriceTag price={price} lower />
-                </span>
-              ) : null
-            }
+          <DecisionButtons
+            tone="primary"
+            tour="fix"
+            pass={{ word: "Skip", label: `Skip swapping ${outName} for ${inName}`, onClick: () => act(false) }}
+            accept={{ word: "Swap", label: `Swap ${outName} for ${inName}`, icon: ArrowLeftRight, onClick: () => act(true) }}
           />
-        </div>
-        <StatChips
-          add={move.in}
-          remove={move.out}
-          marks={compareCards(compareCardOf(move.out), compareCardOf(move.in))}
-          all
-          className="justify-center"
-        />
-        <DecisionButtons
-          tone="primary"
-          tour="fix"
-          pass={{ word: "Skip", label: `Skip swapping ${outName} for ${inName}`, onClick: () => act(false) }}
-          accept={{ word: "Swap", label: `Swap ${outName} for ${inName}`, icon: ArrowLeftRight, onClick: () => act(true) }}
-        />
         </div>
         {/* Outline, under the pair: a way out of going one move at a time, never louder than Swap. */}
-        <Button
-          type="button"
-          size="lg"
-          variant="outline"
-          data-tour="fix.auto"
-          onClick={() => setPlan(fix.plan())}
-          className="self-center"
-        >
+        <Button type="button" size="lg" variant="outline" data-tour="fix.auto" onClick={() => setPlan(fix.plan())} className="self-center">
           <WandSparkles aria-hidden />
           Auto-Fix
         </Button>

@@ -1,4 +1,14 @@
-import { clearBuildBudget, expect, fillDecklist, ignoreBuildGaps, openSwap, test, type Locator, type Page } from "./fixtures";
+import {
+  clearBuildBudget,
+  swapNothingLeft,
+  expect,
+  fillDecklist,
+  ignoreBuildGaps,
+  openSwap,
+  test,
+  type Locator,
+  type Page,
+} from "./fixtures";
 
 /** Collection parsing and catalog loading may take this long in the production mock build. */
 const COLLECTION_WAIT_MS = 30_000;
@@ -36,7 +46,10 @@ test("a short collection build: Add runs out, offers singles, then basics for th
   // The build takes every owned card it can and leaves the rest open.
   await page.goto("/deck?start=build");
   await page.getByRole("combobox", { name: "Commander", exact: true }).fill("Chulane");
-  await page.getByRole("option", { name: /Chulane/ }).first().click({ timeout: COLLECTION_WAIT_MS });
+  await page
+    .getByRole("option", { name: /Chulane/ })
+    .first()
+    .click({ timeout: COLLECTION_WAIT_MS });
   await clearBuildBudget(page);
   await page.getByRole("button", { name: "Build deck" }).click();
   const built = page.getByRole("region", { name: "Your built deck" });
@@ -48,7 +61,10 @@ test("a short collection build: Add runs out, offers singles, then basics for th
 
   const recs = page.getByRole("region", { name: "Recommendations" });
   await expect(recs).toBeVisible({ timeout: RECS_WAIT_MS });
-  const count = recs.getByRole("status").getByText(/^\d+ \/ 100$/).first();
+  const count = recs
+    .getByRole("status")
+    .getByText(/^\d+ \/ 100$/)
+    .first();
   await expect(count).not.toHaveText("100 / 100", { timeout: RECS_WAIT_MS });
 
   // Kept to owned cards, Add has nothing left to suggest.
@@ -80,7 +96,10 @@ test("a short collection build: Add runs out, offers singles, then basics for th
   await recs.getByRole("button", { name: "Allow Singles" }).click();
   await expect(page.getByRole("combobox", { name: "My collection" })).toHaveText(/Owned first/);
   const sitting = recs.getByRole("region", { name: "Cards to add" });
-  await expectAboveFooter(page, [sitting.getByRole("button", { name: /^Add / }).first(), sitting.getByRole("button", { name: /^Skip / }).first()]);
+  await expectAboveFooter(page, [
+    sitting.getByRole("button", { name: /^Add / }).first(),
+    sitting.getByRole("button", { name: /^Skip / }).first(),
+  ]);
   await expect(sitting.getByText(/^\$/)).toBeVisible();
 });
 
@@ -92,7 +111,10 @@ test("a collection build asks about each gap: Allow buying adds cards to buy, Ig
 
   await page.goto("/deck?start=build");
   await page.getByRole("combobox", { name: "Commander", exact: true }).fill("Chulane");
-  await page.getByRole("option", { name: /Chulane/ }).first().click({ timeout: COLLECTION_WAIT_MS });
+  await page
+    .getByRole("option", { name: /Chulane/ })
+    .first()
+    .click({ timeout: COLLECTION_WAIT_MS });
   await clearBuildBudget(page);
   await page.getByRole("button", { name: "Build deck" }).click();
   const built = page.getByRole("region", { name: "Your built deck" });
@@ -117,7 +139,9 @@ test("a collection build asks about each gap: Allow buying adds cards to buy, Ig
 
   // Ignore builds from the collection alone again; the line stays listed so the answer can still change.
   await answers.getByRole("button", { name: "Ignore", exact: true }).click();
-  await expect(answers.getByRole("button", { name: "Ignore", exact: true })).toHaveAttribute("aria-pressed", "true", { timeout: RECS_WAIT_MS });
+  await expect(answers.getByRole("button", { name: "Ignore", exact: true })).toHaveAttribute("aria-pressed", "true", {
+    timeout: RECS_WAIT_MS,
+  });
   await expect(built.getByText(/^Not owned · /)).toHaveCount(0, { timeout: RECS_WAIT_MS });
   // The collection supplies every card now: no Buy at all, never a greyed one.
   await expect(built.getByText(/^\d+ cards? to buy, \$/)).toHaveCount(0);
@@ -143,7 +167,10 @@ test("a collection build asks about each gap: Allow buying adds cards to buy, Ig
   };
   await ignoredLine();
   await page.reload();
-  await page.getByRole("dialog", { name: /^Continue with / }).getByRole("button", { name: "Yes" }).click();
+  await page
+    .getByRole("dialog", { name: /^Continue with / })
+    .getByRole("button", { name: "Yes" })
+    .click();
   await expect(recs).toBeVisible({ timeout: RECS_WAIT_MS });
   await ignoredLine();
 });
@@ -163,7 +190,11 @@ test("owned suggestions carry the corner marker where they mix with cards to buy
   await page.getByRole("button", { name: "Analyze deck" }).click();
   const recs = page.getByRole("region", { name: "Recommendations" });
   await expect(recs).toBeVisible({ timeout: RECS_WAIT_MS });
-  await page.getByRole("dialog").getByRole("button", { name: "Not now" }).click({ timeout: 3_000 }).catch(() => undefined);
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Not now" })
+    .click({ timeout: 3_000 })
+    .catch(() => undefined);
 
   const mode = page.getByRole("combobox", { name: "My collection" });
   await expect(mode).toHaveText("Owned first", { timeout: RECS_WAIT_MS });
@@ -210,7 +241,10 @@ test("the build start's budget starts at each list's default and remembers what 
 test("a build with the default budget stays within it", async ({ page }) => {
   await page.goto("/deck?start=build");
   await page.getByRole("combobox", { name: "Commander", exact: true }).fill("Chulane");
-  await page.getByRole("option", { name: /Chulane/ }).first().click({ timeout: COLLECTION_WAIT_MS });
+  await page
+    .getByRole("option", { name: /Chulane/ })
+    .first()
+    .click({ timeout: COLLECTION_WAIT_MS });
   // No collection: Any commander's default, left as it is.
   const spend = page.getByRole("textbox", { name: "Max to spend" });
   await expect(spend).toHaveValue(String(ANY_COMMANDER_SPEND_USD), { timeout: COLLECTION_WAIT_MS });
@@ -226,7 +260,10 @@ test("a build with the default budget stays within it", async ({ page }) => {
 test("a built deck shows its bracket estimate, and a card's score on tap", async ({ page }) => {
   await page.goto("/deck?start=build");
   await page.getByRole("combobox", { name: "Commander", exact: true }).fill("Chulane");
-  await page.getByRole("option", { name: /Chulane/ }).first().click({ timeout: COLLECTION_WAIT_MS });
+  await page
+    .getByRole("option", { name: /Chulane/ })
+    .first()
+    .click({ timeout: COLLECTION_WAIT_MS });
   await clearBuildBudget(page);
   await page.getByRole("button", { name: "Build deck" }).click();
   const built = page.getByRole("region", { name: "Your built deck" });
@@ -248,7 +285,10 @@ test("a built deck shows its bracket estimate, and a card's score on tap", async
 test("a refresh after Tune it offers the deck back with its choices", async ({ page }) => {
   await page.goto("/deck?start=build");
   await page.getByRole("combobox", { name: "Commander", exact: true }).fill("Chulane");
-  await page.getByRole("option", { name: /Chulane/ }).first().click({ timeout: COLLECTION_WAIT_MS });
+  await page
+    .getByRole("option", { name: /Chulane/ })
+    .first()
+    .click({ timeout: COLLECTION_WAIT_MS });
   await clearBuildBudget(page);
   await page.getByRole("button", { name: "Build deck" }).click();
   const built = page.getByRole("region", { name: "Your built deck" });
@@ -264,7 +304,7 @@ test("a refresh after Tune it offers the deck back with its choices", async ({ p
     // The real catalog's build is a full deck, so its round has no Add: the choice to bring back is a swap.
     await openSwap(page);
     const swapIn = recs.getByRole("region", { name: "Swipe through cards to replace" }).getByRole("button", { name: /^Swap in / });
-    const nothingLeft = recs.getByRole("button", { name: "Next: finish" });
+    const nothingLeft = swapNothingLeft(recs);
     await expect(swapIn.or(nothingLeft)).toBeVisible({ timeout: RECS_WAIT_MS });
     test.skip(await nothingLeft.isVisible(), "no replacements in this data, so no choice to bring back");
     await swapIn.click();
@@ -275,7 +315,10 @@ test("a refresh after Tune it offers the deck back with its choices", async ({ p
     await expect(swaps).toHaveCount(1, { timeout: RECS_WAIT_MS });
     return;
   }
-  const count = recs.getByRole("status").getByText(/^\d+ \/ 100$/).first();
+  const count = recs
+    .getByRole("status")
+    .getByText(/^\d+ \/ 100$/)
+    .first();
   // The mocks' build is short and has no card to add, so it offers basics for the holes.
   const addIt = recs.getByRole("region", { name: "Cards to add" }).getByRole("button", { name: /^Add / }).first();
   const fill = recs.getByRole("button", { name: /^Add \d+ basics?$/ });
