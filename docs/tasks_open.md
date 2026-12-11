@@ -11,17 +11,6 @@ A ticket is a `### Tnnn: Title` heading, one line `Area · note`, then what is l
 
 ## Now
 
-### T118: Card names that decklists use but the catalog misses
-
-Data pipeline · Owner request 2026-12-03
-
-The first hosted `sync:topdeck` (2026-12-03) left 2,508 entries unresolved, nearly all on cards the catalog holds under another name. The same names reach Archidekt collation and pasted decklists through the shared resolver (`packages/core/src/parse/name-resolver.ts`, `card_names`). Counts are TopDeck entries.
-
-- [ ] **Spelling:** `________ Goblin` (2,003) is `_____ Goblin`; `With Great Power...` (26) is `With Great Power . . .`. Treat a run of underscores as one blank and `...` as `. . .` when normalising.
-- [ ] **One name, two cards:** `Pick Your Poison` (325) names both the Karlov Manor sorcery and the Mystery Booster playtest card, so the resolver refuses it. Prefer the one card that is legal in Commander when exactly one is.
-- [ ] **Alternate names:** `Rick, Steadfast Leader` (26) is Greymond, Avacyn's Stalwart; `Will the Wise` (12) is Wernog, Rider's Chaplain; `Lucas, the Sharpshooter` (12, Stranger Things SLD 344); the Through the Omenpaths (OM1) names `Bayo, Irritable Instructor` (34, Electro, Assaulting Battery), `Makdee and Itla, Skysnarers` (14, Spider-Woman, Stunning Savior), `The Terminus of Return` (8, The Soul Stone) and probably `Phenomena Recorder` (27, not found). `card_names` holds 606 flavor names from `sync:printings`, but none of these: find where Scryfall's bulk data keeps them (`flavor_name`, `printed_name`, or a printing the sync skips, such as digital OM1) and store them as `flavor` or `printed` names.
-- [ ] After the next catalog sync, TopDeck's unresolved windows are read again (`topdeck.unresolved_entries`); check the count falls.
-
 ### T124: Hosted checks
 
 Ops · Claude, with the read-only role and production · Absorbs the open checks of T032, T033 and the error-tickets build
@@ -30,6 +19,7 @@ Ops · Claude, with the read-only role and production · Absorbs the open checks
 - [ ] Error tickets: after a week of volume, decide whether noisy warnings (`searchIndex.*`, `timeout.*`, `rateLimit.*`) need their own filter or a higher bar, and how long resolved tickets are kept (none are deleted yet)
 - [ ] The share-link kill switch activates on 403/409 on hosted (`scripts/share-kill-switch-check.ts` covers it locally)
 - [ ] `apps/web/scripts/search-parity-check.ts` passes against hosted data (`commanders` and `commander_cards` have never run with real rows), and the search index's RAM after a build (`/metrics.json`) is recorded in `deploy/README.md`
+- [ ] TopDeck names: after the release's `sync:printings` (printed aliases) and the next `sync:topdeck`, hosted `topdeck.unresolved_entries` falls from about 2,520 entries to about 133 (the OM1 digital-only names and TopDeck's literal `undefined`)
 
 ### T123: Owner chores
 
