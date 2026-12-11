@@ -57,6 +57,7 @@ import { DEFAULT_UPGRADES_LIMIT, pickUpgrades } from '../../shop/upgrades';
 import { effectiveCapUsd, withinBudget } from '../../scoring/budget';
 import { cardTypes } from '../../scoring/add';
 import { canBeCommander } from '../../formats/commander/eligibility';
+import { needsCommanderPick } from '../../formats/commander/validate';
 import { companionBreaks, companionRule, companionTest, type CompanionCardFacts } from '../../formats/commander/companion';
 import { CURVE_TOP_MANA_VALUE } from '../../journey/deck-stats';
 import { deckSaveRows } from '../../journey/builder';
@@ -416,6 +417,9 @@ const analyze = (deck: DeckInput): DeckAnalysis => {
   const gameChangerIds = all.filter((c) => c.gameChanger).map((c) => c.id);
   const issues: DeckIssue[] = [];
   if (commanders.length === 0) issues.push({ code: 'MISSING_COMMANDER', message: 'Pick a commander.' });
+  for (const c of commanders) {
+    if (!isCommanderEligible(c)) issues.push({ code: 'INVALID_COMMANDER', cardId: c.id, message: `${c.name} can't be your commander.` });
+  }
   for (const c of all) {
     if (commanders.length > 0 && !withinIdentity(c, identity)) {
       issues.push({ code: 'OUTSIDE_COLOR_IDENTITY', cardId: c.id, message: `${c.name} is outside the commander's color identity.` });
@@ -443,7 +447,10 @@ const analyze = (deck: DeckInput): DeckAnalysis => {
     cardRoles: mockCardRoles(all),
     issues,
   };
-  if (commanders.length === 0) analysis.commanderCandidates = all.filter(isCommanderEligible);
+  if (needsCommanderPick(issues)) {
+    const main = deck.cards.filter((c) => c.section === 'main').map((c) => c.cardId);
+    analysis.commanderCandidates = [...new Set([...deck.commanders, ...main])].map(getCard).filter(isCommanderEligible);
+  }
   return analysis;
 };
 

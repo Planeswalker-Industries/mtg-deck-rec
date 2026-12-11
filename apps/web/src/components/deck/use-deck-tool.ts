@@ -21,6 +21,8 @@ import type {
   StatChoices,
   SwapResult,
 } from "@mtg/core/contract";
+import { needsCommanderPick } from "@mtg/core/commander";
+import { withCommanders } from "@mtg/core/parse";
 import { deckDiff } from "@mtg/core/journey";
 import { budgetForSetting, requestBudget, settingForBudget } from "@mtg/core/scoring";
 import { ownedCounts } from "@mtg/core/collection";
@@ -351,7 +353,9 @@ export function useDeckTool(
   /** The settings suggestions are made with, with the choices as of this handler (see `statChoicesRef`). */
   const contextFor = (deck: DeckAnalysis, bracket: Bracket | null, collection: CollectionUse | null): RecContext =>
     buildContext(deck, bracket, collection, statChoicesRef.current, budgetRef.current);
-  const context = analysis ? buildContext(analysis, bracketOverride, ownership, statChoices, budget) : null;
+  // A deck still waiting for its commander to be picked has nothing to suggest for yet (T138).
+  const context =
+    analysis && !needsCommanderPick(analysis.issues) ? buildContext(analysis, bracketOverride, ownership, statChoices, budget) : null;
 
   async function loadCuts(ctx: RecContext, collection: CollectionUse | null) {
     const id = ++recsRequest.current;
@@ -379,7 +383,8 @@ export function useDeckTool(
    * request that read it.
    */
   useEffect(() => {
-    if (!analysis || suggestedWith.current === null || suggestedWith.current === ownershipKey) return;
+    if (!analysis || needsCommanderPick(analysis.issues) || suggestedWith.current === null || suggestedWith.current === ownershipKey)
+      return;
     reloadFor(contextFor(analysis, bracketOverride, ownership), ownership, { kind: "collection" });
     // Keyed on the collection and the analysis: the bracket has a handler of its own that reloads.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -521,7 +526,7 @@ export function useDeckTool(
     if (r.data.analysis) {
       // As of this handler: opening a saved deck may have just moved the setting to its budget (`followBudget`).
       const collection = ownershipFor(collectionModeRef.current);
-      if (recs) void loadCuts(contextFor(r.data.analysis, bracket, collection), collection);
+      if (recs && !needsCommanderPick(r.data.analysis.issues)) void loadCuts(contextFor(r.data.analysis, bracket, collection), collection);
       else {
         suggestedWith.current = collectionKey(collection);
         setCut({ status: "idle" });
@@ -589,6 +594,16 @@ export function useDeckTool(
   function commitText(nextText: string, { recs = true }: { recs?: boolean } = {}): Promise<SubmitOutcome> {
     setText(nextText);
     return submit({ text: nextText, bracketOverride, importedFrom: null }, { keepOrigin: true, recs });
+  }
+
+  /**
+   * The commander picker's answer (T138): the analysed lines with `picked` leading the deck, written back to the box and
+   * analysed as the player's deck.
+   */
+  function pickCommanders(picked: readonly CardId[]): Promise<SubmitOutcome> {
+    const nextText = decklistText(withCommanders(lines, picked));
+    setText(nextText);
+    return submit({ text: nextText, bracketOverride, importedFrom });
   }
 
   /** Forgets the deck here and in this browser's storage. */
@@ -748,6 +763,7 @@ export function useDeckTool(
     showsRestoredDeck: restored !== null && restored.text === text,
     refreshRecommendations,
     commitText,
+    pickCommanders,
     /** Resolves once the open deck's last auto-save has landed (or failed, which the open deck bar reports). */
     whenSaved: () => pendingSave.current,
     originText,

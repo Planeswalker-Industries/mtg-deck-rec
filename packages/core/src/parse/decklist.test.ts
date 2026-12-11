@@ -45,7 +45,18 @@ describe('parseDecklist: single lines', () => {
 describe('parseDecklist: sections', () => {
   it('follows headers in their common forms', () => {
     const { lines, usedHeaders } = parseDecklist(
-      ['// Commander', '1 Chulane, Teller of Tales', '', 'Deck (2)', '1 Sol Ring', '1 Cultivate', 'Sideboard:', '1 Counterspell', 'Maybeboard', '1 Rhystic Study'].join('\n'),
+      [
+        '// Commander',
+        '1 Chulane, Teller of Tales',
+        '',
+        'Deck (2)',
+        '1 Sol Ring',
+        '1 Cultivate',
+        'Sideboard:',
+        '1 Counterspell',
+        'Maybeboard',
+        '1 Rhystic Study',
+      ].join('\n'),
     );
     expect(usedHeaders).toBe(true);
     expect(lines.map((l) => [l.name, l.section])).toEqual([
@@ -79,9 +90,7 @@ describe('parseDecklist: sections', () => {
   });
 
   it('makes the first card the commander when nothing names one (Archidekt/ManaBox text export)', () => {
-    const { lines } = parseDecklist(
-      '1 Captain America, Team Leader (MSC) 879 *F*\n1 Arcane Signet (MSC) 191 *F*\n5 Island (MSH) 279 *F*',
-    );
+    const { lines } = parseDecklist('1 Captain America, Team Leader (MSC) 879 *F*\n1 Arcane Signet (MSC) 191 *F*\n5 Island (MSH) 279 *F*');
     expect(lines.map((l) => l.section)).toEqual(['commander', 'main', 'main']);
   });
 
@@ -93,6 +102,13 @@ describe('parseDecklist: sections', () => {
   it('keeps a named commander and does not also take the first card', () => {
     const { lines, commanderGuessed } = parseDecklist('1 Sol Ring\n1 Cultivate\n\n1 Chulane, Teller of Tales');
     expect(lines.filter((l) => l.section === 'commander').map((l) => l.name)).toEqual(['Chulane, Teller of Tales']);
+    expect(commanderGuessed).toBe(false);
+  });
+
+  it('guesses no commander from a first card with more than one copy', () => {
+    const { lines, commanderGuessed } = parseDecklist('5 Island\n1 Sol Ring\n1 Chulane, Teller of Tales');
+    expect(lines.map((l) => l.section)).toEqual(['main', 'main', 'main']);
+    expect(lines[0]?.quantity).toBe(5);
     expect(commanderGuessed).toBe(false);
   });
 
