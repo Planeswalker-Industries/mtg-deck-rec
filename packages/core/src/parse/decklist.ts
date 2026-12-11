@@ -107,11 +107,12 @@ export function parseDecklist(text: string): ParseDecklistResult {
     for (const line of last) line.section = 'commander';
   }
 
-  // Still no commander: the first card is it (owner rule, 2026-12-01).
+  // Still no commander: the first card is it (owner rule, 2026-12-01), unless it has more than one copy (a list led by
+  // "5 Island"): no commander does, so the deck asks for one instead (T138).
   let commanderGuessed = false;
   if (!lines.some((l) => l.section === 'commander')) {
     const first = lines.find((l) => l.section === 'main');
-    if (first) {
+    if (first && first.quantity === 1) {
       first.section = 'commander';
       commanderGuessed = true;
     }

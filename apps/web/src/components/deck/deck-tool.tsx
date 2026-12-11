@@ -4,7 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import Link from "next/link";
 import type { Route } from "next";
 import { useRouter, useSearchParams } from "next/navigation";
-import { GalleryHorizontalEnd, Library, List, TriangleAlert } from "lucide-react";
+import { GalleryHorizontalEnd, List, TriangleAlert } from "lucide-react";
 import type {
   Bracket,
   CardId,
@@ -17,7 +17,7 @@ import type {
   ResolvedLine,
   StatChoices,
 } from "@mtg/core/contract";
-import { COMMANDER_DECK_SIZE } from "@mtg/core/commander";
+import { COMMANDER_DECK_SIZE, needsCommanderPick } from "@mtg/core/commander";
 import {
   BRACKET_LINE,
   CURVE_LINE,
@@ -33,7 +33,7 @@ import { decklistFromFile } from "@mtg/core/parse";
 import { ownedModeFor } from "@mtg/core/scoring";
 import { missingFromCoverage } from "@mtg/core/shop";
 import { cn } from "cn";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -56,9 +56,9 @@ import { useShoppingCart } from "@/components/decks/use-shopping-cart";
 import { ShuffleDeck } from "./shuffle-deck";
 import { PageHero } from "@/components/ui/page-hero";
 import { PageTour } from "@/components/tour/page-tour";
-import { UpgradePathPicker, type UpgradePath } from "./upgrade-paths";
 import { SPEND_FIELD_LABEL, StartSettings } from "./start-settings";
 import { readBudgetPref, writeBudgetPref, type BudgetPrefMode } from "@/lib/budget-prefs";
+import { updateSavedDeck } from "@/lib/saved-deck";
 import { asOfSuffix, formatUsd } from "@/lib/format";
 import { SelectedCommander } from "./selected-commander";
 import { BuildView, OPENING_COPY } from "./build/build-view";
@@ -83,7 +83,8 @@ import { useFix } from "./journey/use-fix";
 import { useCollectionSource } from "@/components/collection/use-collection-source";
 import { useCommanderLookup } from "./use-commander-lookup";
 import { useDeckGroups } from "./use-deck-groups";
-import { useDeckTool } from "./use-deck-tool";
+import { CommanderPick } from "./commander-pick";
+import { useDeckTool, type SubmitOutcome } from "./use-deck-tool";
 import { useDeckCoverage } from "./use-deck-coverage";
 import { CommanderPicker } from "@/components/rater/commander-picker";
 import { partnerFieldLabel } from "@/lib/labels";
@@ -91,7 +92,7 @@ import { MAX_DECK_NAME_CHARS, MAX_DECKLIST_CHARS } from "@mtg/core/schemas";
 import { BUILD_DECK_HREF, DECK_START_BUILD, DECK_START_PARAM, MAX_DECK_FILE_BYTES, SEAL_BUTTON, TEXT_LINK } from "@/lib/constants";
 import { collectionCounts } from "@/lib/deck-collection";
 import { getApis } from "@/lib/api/client";
-import { RESUME_PARAM, RESUME_SAVE, takePendingSave } from "@/lib/pending-save";
+import { DECK_TOOL_RETURN_HREF, RESUME_PARAM, RESUME_ROUND, RESUME_SAVE, takePendingSave } from "@/lib/pending-save";
 import { ErrorText } from "@/components/ui/error-text";
 import { TextLimitCount, charLimitError, useTextLimit } from "@/components/ui/text-limit";
 
@@ -176,18 +177,20 @@ interface BuiltForBuy {
 }
 
 /**
- * Next keeps this page alive while the player is elsewhere (Activity), so a link to the commander picker would land
- * back on the deck they were working on. A fresh link to it (a push, not Back) starts a new tool at the picker instead.
- * The deck they left stays in this browser's storage for the decklist box, and a saved one stays in their account.
+ * Next keeps this page alive while the player is elsewhere (Activity), so a link to the tool would land back on the
+ * deck they were working on. A fresh link to it (a push, not Back) starts a new tool instead: the paste screen, the
+ * commander picker, or the deck the link names. The one exception is the tool's own way back (`?resume=round`, after a
+ * collection import), which carries on with the deck. The deck they left stays in this browser's storage for the
+ * decklist box, and a saved one stays in their account.
  */
 export function DeckTool({ prefill }: { prefill: CardSummary[] | null }) {
   const { bfcacheId } = useRouter();
-  const buildStart = useSearchParams().get(DECK_START_PARAM) === DECK_START_BUILD;
+  const resumeRound = useSearchParams().get(RESUME_PARAM) === RESUME_ROUND;
   const [session, setSession] = useState(bfcacheId);
   const [seenNavigation, setSeenNavigation] = useState(bfcacheId);
   if (seenNavigation !== bfcacheId) {
     setSeenNavigation(bfcacheId);
-    if (buildStart) setSession(bfcacheId);
+    if (!resumeRound) setSession(bfcacheId);
   }
   return <DeckToolSession key={session} prefill={prefill} />;
 }
@@ -204,6 +207,8 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
   const buildStart = searchParams.get(DECK_START_PARAM) === DECK_START_BUILD;
   // ?resume=save finishes a save a signed-out player started, now that they have signed in.
   const resumeSave = searchParams.get(RESUME_PARAM) === RESUME_SAVE;
+  // ?resume=round is the tool's own way back (a collection import): the last deck is offered even when it is saved.
+  const resumeRound = searchParams.get(RESUME_PARAM) === RESUME_ROUND;
   const { source, refresh: refreshCollection, refreshing: collectionRefreshing } = useCollectionSource();
   const collectionLoaded = source.kind !== "loading";
   /**
@@ -216,11 +221,11 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
   });
   const lookup = useCommanderLookup(tool.refreshRecommendations);
   const collectionDeckCode = tool.openDeck?.code ?? openCode;
-  const collectionReturnPath = collectionDeckCode ? `/deck?deck=${encodeURIComponent(collectionDeckCode)}` : "/deck";
+  const collectionReturnPath = collectionDeckCode ? `/deck?deck=${encodeURIComponent(collectionDeckCode)}` : DECK_TOOL_RETURN_HREF;
   const collectionImportHref = `/collection/import?next=${encodeURIComponent(collectionReturnPath)}` as Route;
   /** The build start's own import link returns to the commander picker. */
   const buildImportHref = `/collection/import?next=${encodeURIComponent(BUILD_DECK_HREF)}` as Route;
-  const deckBuild = useDeckBuild(tool.ownedOnly);
+  const deckBuild = useDeckBuild(tool.buildOwnership);
   /** With a collection, the build start lists owned commanders unless the player asks for any. */
   const [pickFrom, setPickFrom] = useState<"owned" | "any">("owned");
   /** The commanders picked on the build start (both partners of a pair from a link); Build deck builds them. */
@@ -245,19 +250,15 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
       if (owned.some((o) => !o)) setPickFrom("any");
     });
   }, [picked, prefill, tool.ownedOnly]);
-  /** The paste screen's choice while there is no collection; with one, the collection setting is the choice. */
-  const [pathWithoutCollection, setPathWithoutCollection] = useState<UpgradePath>("online");
-  const upgradePath: UpgradePath =
-    tool.collectionMode === null ? pathWithoutCollection : tool.collectionMode === "off" ? "online" : "owned";
+  /** "Use my collection", one setting for both start screens and the round after them; off without a collection. */
+  const collectionOn = tool.collectionMode !== null && tool.collectionMode !== "off";
   /**
-   * "Best cards online" sets the collection aside. "Cards I own" applies it (T091): owned cards only at a $0 budget,
-   * owned cards first otherwise, then cards they don't own within the budget. The budget moves with the setting and the
-   * setting with the budget (`settingForBudget`, `budgetForSetting` in the deck tool).
+   * The paste screen's "Use my collection". Off sets the collection aside; on applies it (T091): owned cards only at a
+   * $0 budget, owned cards first otherwise, then cards they don't own within the budget. The budget moves with the
+   * setting and the setting with the budget (`settingForBudget`, `budgetForSetting` in the deck tool).
    */
-  function choosePath(path: UpgradePath) {
-    if (tool.collectionMode === null) return setPathWithoutCollection(path);
-    if (path === "online") tool.changeCollectionMode("off");
-    else if (tool.collectionMode === "off") tool.changeCollectionMode(ownedModeFor(tool.budget));
+  function chooseCollection(on: boolean) {
+    tool.changeCollectionMode(on ? ownedModeFor(tool.budget) : "off");
   }
   /** The start form's Bracket; with a deck already analyzed, the round goes on at the new one. */
   function chooseStartBracket(bracket: Bracket) {
@@ -562,7 +563,8 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
       restoreStarted.current = true;
       // The commander picker starts a new deck: the remembered one stays in storage for the decklist box, unoffered here.
       if (buildStart) restoreSkipped.current = true;
-      else tool.restoreLastDeck();
+      // A fresh paste screen offers back only a deck this browser alone holds; a saved one waits in My decks.
+      else tool.restoreLastDeck({ unsavedOnly: !resumeRound });
       return;
     }
 
@@ -594,12 +596,12 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
     });
     // checkLookup is rebuilt with every render, like tool and lookup; restoreStarted is what keeps this to one run.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tool, lookup, collectionLoaded, openCode, commanderSlug, buildStart]);
+  }, [tool, lookup, collectionLoaded, openCode, commanderSlug, buildStart, resumeRound]);
   // Leaving the picker for the decklist box without building anything offers the remembered deck there after all.
   useEffect(() => {
     if (buildStart || !restoreSkipped.current) return;
     restoreSkipped.current = false;
-    if (!analysis && deckBuild.state.status === "idle") tool.restoreLastDeck();
+    if (!analysis && deckBuild.state.status === "idle") tool.restoreLastDeck({ unsavedOnly: true });
     // Runs when the picker is left; analysis, deckBuild and tool are read as they are then.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [buildStart]);
@@ -629,8 +631,11 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
     ).then((r) => {
       setResuming(false);
       if (!r) return;
-      if (r.ok) router.replace(`/decks/deck/${r.data.code}` as Route);
-      else setOpenError(`Couldn't save your deck: ${r.error.message}`);
+      if (r.ok) {
+        // The remembered deck is this one now, saved: a fresh paste screen leaves it in My decks.
+        updateSavedDeck({ accountCode: r.data.code });
+        router.replace(`/decks/deck/${r.data.code}` as Route);
+      } else setOpenError(`Couldn't save your deck: ${r.error.message}`);
     });
   }, [resumeSave, source, router]);
 
@@ -672,6 +677,15 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
     tool.changeBudget(budget, { keepSavedDeck: true });
     if (budgetPrefMode) writeBudgetPref(budgetPrefMode, budget);
     else typedBudget.current = { budget };
+  }
+  /**
+   * The build start's "Use my collection": off builds from every card, with the budget covering every card (a deck for
+   * a friend). The commander list stays as the player set it (owner, 2026-12-11). A budget the setting moves (a $0 one
+   * lifted) is remembered for the list, as a typed one is.
+   */
+  function chooseBuildCollection(on: boolean) {
+    const budget = tool.changeCollectionMode(on ? ownedModeFor(tool.budget) : "off", { keepSavedDeck: true });
+    if (budgetPrefMode) writeBudgetPref(budgetPrefMode, budget);
   }
   // On the opening screens a player with no collection is offered an import first; the resume question waits for the
   // collection to load and the offer to be answered, so the two never stack and the offer never pops up mid-analysis.
@@ -725,6 +739,25 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
     if (!outcome.parsed) return;
     // The admin home's usage numbers: a journey started from a pasted deck. A count, so a failure is let go.
     void getApis().actions.recordJourneyStart({ kind: "paste" });
+    startRound(outcome);
+  }
+
+  /**
+   * The commander picker's choice (T138): the deck is read again with those commanders, then the round starts as it
+   * does for a pasted deck.
+   */
+  async function pickCommanders(picked: readonly CardId[]) {
+    const outcome = await tool.pickCommanders(picked);
+    if (outcome.parsed) startRound(outcome);
+  }
+
+  /** After a deck is read: the bracket and budget warnings, then the round. */
+  function startRound(outcome: SubmitOutcome) {
+    // A deck without a commander to play asks for one first (the picker); the warnings wait for the deck it picks.
+    if (outcome.analysis && needsCommanderPick(outcome.analysis.issues)) {
+      beginRound(outcome.analysis);
+      return;
+    }
     // A deck stronger than the bracket asked for is said so first: the round would bring it down (T091).
     const estimated = outcome.analysis?.estimatedBracket;
     if (estimated !== undefined && outcome.bracket != null && estimated > outcome.bracket) {
@@ -1059,6 +1092,14 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
   if (openingRound && roundReady) setOpeningRound(false);
   // The deck bar (and the open deck's menu in it) is on screen only with an analysed deck outside a build or held round.
   const deckBarShown = Boolean(analysis && context) && deckBuild.state.status === "idle" && !roundHeld;
+  // A deck whose list names no commander we can play asks for one in place of the round (T138).
+  const pickingCommander =
+    analysis !== null &&
+    needsCommanderPick(analysis.issues) &&
+    !showInput &&
+    !showPicker &&
+    deckBuild.state.status === "idle" &&
+    !roundHeld;
 
   return (
     <div className={SHEET_STACK}>
@@ -1068,6 +1109,7 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
         <BuildView
           state={deckBuild.state}
           collectionImportHref={buildImportHref}
+          collectionSetAside={tool.collectionMode !== null && !collectionOn}
           ownedCopies={deckBuild.state.status === "ready" && deckBuild.state.fromCollection ? (copies ?? undefined) : null}
           onRetryOwnedCopies={copiesError ? retryCopies : null}
           onBuy={buyBuilt}
@@ -1164,6 +1206,7 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
               budget={tool.budget}
               onBudget={chooseBuildBudget}
               importHref={tool.ownedOnly ? null : buildImportHref}
+              {...(tool.collectionMode === null ? {} : { collection: { on: collectionOn, onChange: chooseBuildCollection } })}
               tour="build-start"
             />
             {/* The page's main action, so the seal. The Bracket and budget are read at the tap, so a change after the pick still counts. */}
@@ -1205,12 +1248,18 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
         >
           <div className="flex flex-col gap-4">
             <PageTour id="deck-start" />
-            <UpgradePathPicker value={upgradePath} onChange={choosePath} hasCollection={tool.collectionMode !== null} tour="deck-start" />
+            {tool.collectionMode === null && source.kind === "none" && (
+              <p className="text-sm text-muted-foreground">
+                <Link href={collectionImportHref} data-tour="deck-start.import" className={cn(TEXT_LINK, "font-semibold")}>
+                  Import your collection
+                </Link>{" "}
+                to upgrade with cards you own.
+              </p>
+            )}
             <form
               className="flex flex-col gap-3"
               onSubmit={(e) => {
                 e.preventDefault();
-                if (upgradePath === "owned" && tool.collectionMode === null) return;
                 void analyze();
               }}
             >
@@ -1246,6 +1295,7 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
                 onBudget={tool.changeBudget}
                 importHref={tool.collectionMode === null ? collectionImportHref : null}
                 bracketRef={bracketSelect}
+                {...(tool.collectionMode === null ? {} : { collection: { on: collectionOn, onChange: chooseCollection } })}
                 tour="deck-start"
               />
               {fileInBox ? (
@@ -1278,34 +1328,17 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
                   />
                 </div>
               )}
-              {upgradePath === "owned" && tool.collectionMode === null && (
-                <p className="text-sm text-muted-foreground">
-                  Your list waits here while you upload your collection, then we upgrade it with cards you own.
-                </p>
-              )}
               <div className="flex flex-wrap gap-2">
-                {upgradePath === "owned" && tool.collectionMode === null ? (
-                  <Link
-                    href={collectionImportHref}
-                    data-tour="deck-start.go"
-                    className={buttonVariants({ size: "lg", className: "lit gap-2" })}
-                  >
-                    <Library aria-hidden className="size-4" />
-                    Upload your collection
-                  </Link>
-                ) : (
-                  <Button
-                    type="submit"
-                    size="lg"
-                    className="lit"
-                    data-tour="deck-start.go"
-                    disabled={!tool.text.trim() || tool.parse.status === "loading"}
-                  >
-                    {/* The chosen tile says which path; the action is the same name either way. */}
-                    {tool.parse.status === "loading" ? "Reading decklist…" : "Analyze deck"}
-                  </Button>
-                )}
-                {upgradePath === "owned" && tool.ownedOnly && (
+                <Button
+                  type="submit"
+                  size="lg"
+                  className="lit"
+                  data-tour="deck-start.go"
+                  disabled={!tool.text.trim() || tool.parse.status === "loading"}
+                >
+                  {tool.parse.status === "loading" ? "Reading decklist…" : "Analyze deck"}
+                </Button>
+                {collectionOn && tool.ownedOnly && (
                   <Button
                     type="button"
                     size="lg"
@@ -1360,7 +1393,20 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
         </p>
       )}
       {tool.parse.status === "error" && <PanelError message={tool.parse.message} />}
-      <ResolutionIssues unresolved={tool.unresolvedLines} issues={analysis?.issues ?? []} hideIssues={Boolean(analysis && context)} />
+      <ResolutionIssues
+        unresolved={tool.unresolvedLines}
+        issues={analysis?.issues ?? []}
+        hideIssues={Boolean(analysis && (context || pickingCommander))}
+      />
+      {pickingCommander && analysis && (
+        <CommanderPick
+          key={tool.round}
+          candidates={analysis.commanderCandidates ?? []}
+          issues={analysis.issues}
+          onPick={pickCommanders}
+          onEditList={() => void editDecklist()}
+        />
+      )}
 
       {deckBarShown && analysis && context && (
         <section aria-label="Recommendations" className="flex flex-col gap-2">

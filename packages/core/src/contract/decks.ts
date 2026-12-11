@@ -164,7 +164,10 @@ export interface DeckAnalysis {
   /** The tracked role ids each of the deck's cards fills, commanders included (T045). Cards with none are absent. */
   cardRoles: Record<number, string[]>;
   issues: DeckIssue[];
-  /** Present when issues contains MISSING_COMMANDER. */
+  /**
+   * The deck's cards that can be a commander (Backgrounds included, for a pair), current commanders first. Present when
+   * the deck needs its commander picked: issues contains MISSING_COMMANDER, INVALID_COMMANDER or INVALID_PARTNER_PAIR.
+   */
   commanderCandidates?: CardSummary[];
 }
 

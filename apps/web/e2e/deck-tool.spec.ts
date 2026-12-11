@@ -32,6 +32,34 @@ async function openCardSearch(page: Page) {
   return { recs, search: recs.getByRole("region", { name: "Add cards" }) };
 }
 
+test("a list led by a card that can't be a commander asks for one, and the pick starts the round", async ({ page }) => {
+  await page.goto("/deck");
+  await page
+    .getByRole("textbox", { name: "Decklist" })
+    .fill(["Commander", "1 Sol Ring", "", "Deck", "1 Arcane Signet", "1 Chulane, Teller of Tales"].join("\n"));
+  await page.getByRole("button", { name: "Analyze deck" }).click();
+
+  // No recommendations until the deck has a commander: the picker offers the deck's own cards that can lead it.
+  const picker = page.getByRole("region", { name: "Pick your commander" });
+  await expect(picker).toBeVisible({ timeout: 60_000 });
+  await expect(picker.getByText("Sol Ring can't be your commander.", { exact: false })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Recommendations" })).toHaveCount(0);
+  await picker
+    .getByRole("list", { name: "Commanders in your deck" })
+    .getByRole("button", { name: "Chulane, Teller of Tales", exact: true })
+    .click();
+
+  // The deck is read again with Chulane leading it and Sol Ring back in the deck, and the round starts.
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Not now" })
+    .click({ timeout: 3_000 })
+    .catch(() => undefined);
+  const recs = page.getByRole("region", { name: "Recommendations" });
+  await expect(recs.getByRole("navigation", { name: "Deck upgrade steps" })).toBeVisible({ timeout: 60_000 });
+  await expect(picker).toHaveCount(0);
+});
+
 test("analyzes the sample deck, and the deckbuilder swaps a card for a replacement", async ({ page }) => {
   await page.goto("/deck");
   await page.getByRole("button", { name: "Use sample deck" }).click();
@@ -450,4 +478,26 @@ test("Proceed continues to the round", async ({ page }) => {
     .click({ timeout: 3_000 })
     .catch(() => undefined);
   await expect(page.getByRole("navigation", { name: "Deck upgrade steps" })).toBeVisible({ timeout: 60_000 });
+});
+
+test("a fresh link to Upgrade a Deck opens the paste screen, offering the unsaved deck back", async ({ page }) => {
+  await page.goto("/deck");
+  await page.getByRole("button", { name: "Use sample deck" }).click();
+  await page.getByRole("button", { name: "Analyze deck" }).click();
+  await expect(page.getByRole("region", { name: "Recommendations" })).toBeVisible({ timeout: 60_000 });
+
+  // Away and back by the header menu's links: client navigations, so Next keeps the round alive in the background.
+  await page.getByRole("button", { name: "Menu" }).click();
+  await page.getByRole("link", { name: "My Collection" }).click();
+  await expect(page).toHaveURL(/\/collection$/);
+  await page.getByRole("button", { name: "Menu" }).click();
+  await page.getByRole("link", { name: "Upgrade a Deck" }).click();
+  await expect(page).toHaveURL(/\/deck$/);
+  // A new deck starts at the paste screen; the round's deck, saved only here, is offered back.
+  const resume = page.getByRole("dialog", { name: /^Continue with/ });
+  await expect(resume).toBeVisible({ timeout: 30_000 });
+  await page.keyboard.press("Escape");
+  await expect(resume).toBeHidden();
+  await expect(page.getByRole("textbox", { name: "Decklist" })).not.toHaveValue("");
+  await expect(page.getByRole("region", { name: "Recommendations" })).toBeHidden();
 });

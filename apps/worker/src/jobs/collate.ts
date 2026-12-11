@@ -357,15 +357,16 @@ const prefixed = (prefix: string, values: Record<string, number>) =>
 
 /**
  * A name → the one live card it names (`nameResolver`: at the strongest kind present, so "Demonic Tutor" is the card
- * and not the back face of Emeritus of Woe // Demonic Tutor), or nothing when it names none or several.
+ * and not the back face of Emeritus of Woe // Demonic Tutor; a tie goes to the one card legal in Commander), or nothing
+ * when it names none or several.
  */
 async function loadNameResolver(sql: Sql): Promise<(name: string) => number | null> {
-  const rows = await sql<{ name_normalized: string; kind: string; card_id: number }[]>`
-    select n.name_normalized, n.kind::text as kind, n.card_id
+  const rows = await sql<{ name_normalized: string; kind: string; card_id: number; legal: boolean }[]>`
+    select n.name_normalized, n.kind::text as kind, n.card_id, (c.legal_commander = 'legal') as legal
     from public.card_names n join public.cards c on c.id = n.card_id
     where c.deleted_at is null
   `;
-  return nameResolver(rows.map((r) => ({ name: r.name_normalized, kind: r.kind, id: r.card_id })));
+  return nameResolver(rows.map((r) => ({ name: r.name_normalized, kind: r.kind, id: r.card_id, legal: r.legal })));
 }
 
 interface RawPage {

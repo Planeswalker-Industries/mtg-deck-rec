@@ -230,8 +230,8 @@ export async function syncCatalog({ force = false }: { force?: boolean } = {}): 
           select count(*)::int as n from gone
         `;
 
-        // Flavor-name aliases belong to sync:printings; this job owns every other alias kind. Only aliases that appear or
-        // disappear are written.
+        // Flavor and printed-name aliases belong to sync:printings (printing-aliases.ts); this job owns full, face and
+        // alchemy. Only aliases that appear or disappear are written.
         await db`
           create temp table stg_card_names_resolved as
           select distinct c.id as card_id, n.name_normalized, n.kind
@@ -240,7 +240,7 @@ export async function syncCatalog({ force = false }: { force?: boolean } = {}): 
         `;
         await db`
           delete from public.card_names n
-          where n.kind <> 'flavor'
+          where n.kind not in ('flavor', 'printed')
             and not exists (
               select 1 from stg_card_names_resolved s
               where s.card_id = n.card_id and s.name_normalized = n.name_normalized and s.kind = n.kind

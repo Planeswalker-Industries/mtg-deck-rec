@@ -21,6 +21,8 @@ import type {
   StatChoices,
   SwapResult,
 } from "@mtg/core/contract";
+import { needsCommanderPick } from "@mtg/core/commander";
+import { withCommanders } from "@mtg/core/parse";
 import { deckDiff } from "@mtg/core/journey";
 import { budgetForSetting, requestBudget, settingForBudget } from "@mtg/core/scoring";
 import { ownedCounts } from "@mtg/core/collection";
@@ -351,7 +353,9 @@ export function useDeckTool(
   /** The settings suggestions are made with, with the choices as of this handler (see `statChoicesRef`). */
   const contextFor = (deck: DeckAnalysis, bracket: Bracket | null, collection: CollectionUse | null): RecContext =>
     buildContext(deck, bracket, collection, statChoicesRef.current, budgetRef.current);
-  const context = analysis ? buildContext(analysis, bracketOverride, ownership, statChoices, budget) : null;
+  // A deck still waiting for its commander to be picked has nothing to suggest for yet (T138).
+  const context =
+    analysis && !needsCommanderPick(analysis.issues) ? buildContext(analysis, bracketOverride, ownership, statChoices, budget) : null;
 
   async function loadCuts(ctx: RecContext, collection: CollectionUse | null) {
     const id = ++recsRequest.current;
@@ -379,7 +383,8 @@ export function useDeckTool(
    * request that read it.
    */
   useEffect(() => {
-    if (!analysis || suggestedWith.current === null || suggestedWith.current === ownershipKey) return;
+    if (!analysis || needsCommanderPick(analysis.issues) || suggestedWith.current === null || suggestedWith.current === ownershipKey)
+      return;
     reloadFor(contextFor(analysis, bracketOverride, ownership), ownership, { kind: "collection" });
     // Keyed on the collection and the analysis: the bracket has a handler of its own that reloads.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -517,11 +522,13 @@ export function useDeckTool(
       deckName: name,
       statChoices: choices,
       ...(kept ? { budget: kept } : {}),
+      // A list analyzed over an open account deck is written to it, so the remembered deck is that one.
+      ...(openDeckRef.current ? { accountCode: openDeckRef.current.code } : {}),
     });
     if (r.data.analysis) {
       // As of this handler: opening a saved deck may have just moved the setting to its budget (`followBudget`).
       const collection = ownershipFor(collectionModeRef.current);
-      if (recs) void loadCuts(contextFor(r.data.analysis, bracket, collection), collection);
+      if (recs && !needsCommanderPick(r.data.analysis.issues)) void loadCuts(contextFor(r.data.analysis, bracket, collection), collection);
       else {
         suggestedWith.current = collectionKey(collection);
         setCut({ status: "idle" });
@@ -545,11 +552,12 @@ export function useDeckTool(
 
   /**
    * Puts the deck from the last visit back in the decklist box without analyzing it: opening the tool must not run an
-   * old deck on its own. Returns false when there was none to restore.
+   * old deck on its own. `unsavedOnly` (a fresh visit to the paste screen) passes over a deck saved to the account,
+   * which waits in My decks. Returns null when there was none to restore.
    */
-  function restoreLastDeck(): SavedDeck | null {
+  function restoreLastDeck({ unsavedOnly = false }: { unsavedOnly?: boolean } = {}): SavedDeck | null {
     const saved = loadSavedDeck();
-    if (!saved) return null;
+    if (!saved || (unsavedOnly && saved.accountCode !== undefined)) return null;
     setText(saved.text);
     setRestored(saved);
     if (saved.bracketOverride !== null) setStartBracket(saved.bracketOverride);
@@ -589,6 +597,16 @@ export function useDeckTool(
   function commitText(nextText: string, { recs = true }: { recs?: boolean } = {}): Promise<SubmitOutcome> {
     setText(nextText);
     return submit({ text: nextText, bracketOverride, importedFrom: null }, { keepOrigin: true, recs });
+  }
+
+  /**
+   * The commander picker's answer (T138): the analysed lines with `picked` leading the deck, written back to the box and
+   * analysed as the player's deck.
+   */
+  function pickCommanders(picked: readonly CardId[]): Promise<SubmitOutcome> {
+    const nextText = decklistText(withCommanders(lines, picked));
+    setText(nextText);
+    return submit({ text: nextText, bracketOverride, importedFrom });
   }
 
   /** Forgets the deck here and in this browser's storage. */
@@ -647,21 +665,23 @@ export function useDeckTool(
 
   /**
    * Changes what the collection does to suggestions and reloads them with it. The budget moves with it
-   * (`budgetForSetting`): owned only is $0 each, and leaving owned only behind lifts a $0 budget.
+   * (`budgetForSetting`): owned only is $0 each, and leaving owned only behind lifts a $0 budget. `keepSavedDeck`, as
+   * for `changeBudget`: the build start's budget belongs to the deck about to be built. Returns the budget it leaves.
    */
-  function changeCollectionMode(mode: CollectionMode) {
+  function changeCollectionMode(mode: CollectionMode, { keepSavedDeck = false }: { keepSavedDeck?: boolean } = {}): DeckBudget | undefined {
     trackCollectionMode(mode);
     const before = budgetRef.current;
     const next = budgetForSetting(mode, before, readBudgetPref("any"), ANY_DEFAULT_BUDGET);
     const budgetMoved = budgetKey(next) !== budgetKey(before);
     if (budgetMoved) {
       trackBudget(next);
-      updateSavedDeck({ budget: next });
+      if (!keepSavedDeck) updateSavedDeck({ budget: next });
     }
     const collection = ownershipFor(mode);
-    if (!analysis) return;
+    if (!analysis) return next;
     reloadFor(contextFor(analysis, bracketOverride, collection), collection, { kind: "collection" });
     if (budgetMoved && openDeckRef.current) pendingSave.current = persist(analysis, bracketOverride);
+    return next;
   }
 
   /**
@@ -724,6 +744,7 @@ export function useDeckTool(
     // The save that made it carried the budget, so the account deck has it.
     storedBudget.current = budgetKey(budgetRef.current);
     trackOpenDeck({ ...saved, status: "saved" });
+    updateSavedDeck({ accountCode: saved.code });
   }
 
   return {
@@ -748,6 +769,7 @@ export function useDeckTool(
     showsRestoredDeck: restored !== null && restored.text === text,
     refreshRecommendations,
     commitText,
+    pickCommanders,
     /** Resolves once the open deck's last auto-save has landed (or failed, which the open deck bar reports). */
     whenSaved: () => pendingSave.current,
     originText,
@@ -778,8 +800,10 @@ export function useDeckTool(
     changeBudget,
     /** null when there's no collection to apply. */
     collectionMode: hasCollection ? collectionMode : null,
-    /** The collection as a build or an owned-only search takes it; null without one. */
+    /** The collection as an owned-only search takes it; null without one. */
     ownedOnly: ownershipFor("only")?.ownership ?? null,
+    /** The collection as a build takes it: null without one, or with "Use my collection" off. */
+    buildOwnership: collectionMode === "off" ? null : (ownershipFor("only")?.ownership ?? null),
     changeCollectionMode,
     cut,
     ensureCuts,

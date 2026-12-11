@@ -10,6 +10,7 @@ import { ErrorText } from "@/components/ui/error-text";
 import { HintLabel } from "@/components/ui/hint-label";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
 import { TEXT_LINK, LABEL_TITLE } from "@/lib/constants";
 import { BRACKETS, bracketLabel } from "@/lib/labels";
 
@@ -41,6 +42,11 @@ const amountOf = (text: string): number | undefined => (text.trim() === "" ? und
 /** What the Bracket label opens. */
 const BRACKET_HELP =
   "How strong the deck should play. Suggestions keep to it, and a deck above it is brought down to it. 3 (Upgraded) suits most tables.";
+
+/** The collection switch's label, and what it opens. */
+const COLLECTION_LABEL = "Use my collection";
+const COLLECTION_HELP =
+  "On: cards you own come first, and the budget counts only the cards you'd buy. Off: we pick from every card as if you owned none, handy for building a friend's deck.";
 
 /** The text a budget field starts with. */
 const textOf = (usd: number | undefined) => (usd === undefined ? "" : String(usd));
@@ -137,7 +143,8 @@ export function BudgetFields({
 
 /**
  * The start form's settings (T091), on the paste screen and Choose commander: the Bracket to aim for (3 until the player
- * picks another) and an optional budget, always shown.
+ * picks another) and an optional budget, always shown. With a collection, "Use my collection" sits beside Budget: off,
+ * suggestions come from every card and the budget covers every card (a build for a friend).
  */
 export function StartSettings({
   bracket,
@@ -146,6 +153,7 @@ export function StartSettings({
   onBudget,
   importHref,
   bracketRef,
+  collection,
   tour,
 }: {
   bracket: Bracket;
@@ -156,7 +164,12 @@ export function StartSettings({
   importHref: Route | null;
   /** The Bracket select, for the above-bracket warning's Cancel to bring the player back to it. */
   bracketRef?: Ref<HTMLButtonElement>;
-  /** The screen's tour id: the Bracket row and the budget fields carry `<tour>.bracket` and `<tour>.budget`. */
+  /** The "Use my collection" switch; absent without a collection to use. */
+  collection?: { on: boolean; onChange: (on: boolean) => void };
+  /**
+   * The screen's tour id: the Bracket row, the budget fields and the collection switch carry `<tour>.bracket`,
+   * `<tour>.budget` and `<tour>.collection`.
+   */
   tour?: string;
 }) {
   const id = useId();
@@ -181,9 +194,26 @@ export function StartSettings({
         </Select>
       </div>
       <div role="group" aria-labelledby={`${id}-budget`} data-tour={tour && `${tour}.budget`} className="flex flex-col gap-1">
-        <h3 id={`${id}-budget`} className={LABEL_TITLE}>
-          Budget
-        </h3>
+        <div className="flex flex-wrap items-center justify-between gap-x-4">
+          <h3 id={`${id}-budget`} className={LABEL_TITLE}>
+            Budget
+          </h3>
+          {collection && (
+            <div data-tour={tour && `${tour}.collection`} className="flex min-h-11 items-center gap-3">
+              <HintLabel title={COLLECTION_LABEL} describes={`${id}-collection`} explanation={COLLECTION_HELP}>
+                {COLLECTION_LABEL}
+              </HintLabel>
+              <Switch
+                id={`${id}-collection`}
+                aria-label={COLLECTION_LABEL}
+                // The switch's own hit area, 44 px tall now that its label opens the explanation (as `DeckToggle` does).
+                className="after:-inset-y-3.5"
+                checked={collection.on}
+                onCheckedChange={collection.onChange}
+              />
+            </div>
+          )}
+        </div>
         <BudgetFields budget={budget} onBudget={onBudget} importHref={importHref} />
       </div>
     </div>

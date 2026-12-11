@@ -357,3 +357,33 @@ test("a refresh after Tune it offers the deck back with its choices", async ({ p
   await ask.getByRole("button", { name: "Yes" }).click();
   await addCount();
 });
+
+test("Use my collection off builds from every card, and the paste screen shares the setting", async ({ page }) => {
+  await page.goto("/collection/import");
+  await page.getByLabel("Collection import").fill(SMALL_COLLECTION);
+  await page.getByRole("button", { name: "Import collection", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Saved collection" })).toBeVisible({ timeout: COLLECTION_WAIT_MS });
+
+  await page.goto("/deck?start=build");
+  const useCollection = page.getByRole("switch", { name: "Use my collection" });
+  await expect(useCollection).toBeChecked({ timeout: COLLECTION_WAIT_MS });
+  await useCollection.click();
+  await expect(useCollection).not.toBeChecked();
+  // The commander list is its own choice: still the collection's.
+  await expect(page.getByRole("button", { name: "From my collection" })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("combobox", { name: "Commander", exact: true }).fill("Chulane");
+  await page
+    .getByRole("option", { name: /Chulane/ })
+    .first()
+    .click({ timeout: COLLECTION_WAIT_MS });
+  // Off lifts the collection list's $0 budget, which would leave nothing to buy (`budgetForSetting`).
+  for (const name of ["Max per card", "Max to spend"]) await expect(page.getByRole("textbox", { name })).toHaveValue("");
+  await page.getByRole("button", { name: "Build deck" }).click();
+  const built = page.getByRole("region", { name: "Your built deck" });
+  await expect(built).toBeVisible({ timeout: RECS_WAIT_MS });
+  await expect(built.getByText("This deck draws on every card, your collection set aside.")).toBeVisible();
+
+  // One setting for both start screens.
+  await page.goto("/deck");
+  await expect(page.getByRole("switch", { name: "Use my collection" })).not.toBeChecked({ timeout: COLLECTION_WAIT_MS });
+});

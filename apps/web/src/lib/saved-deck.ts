@@ -16,6 +16,11 @@ export interface SavedDeck {
   statChoices?: StatChoices;
   /** The player's budget (T091), until the deck is saved to an account. */
   budget?: DeckBudget;
+  /**
+   * The account deck this one is, once saved there or opened from there; absent for a deck only this browser holds.
+   * A fresh visit to the paste screen offers back only a deck without one: a saved deck waits in My decks.
+   */
+  accountCode?: string;
 }
 
 interface StoredDeck extends SavedDeck {
@@ -25,6 +30,8 @@ interface StoredDeck extends SavedDeck {
 const STORAGE_KEY = "mtg-deck-rec:last-deck";
 const MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 const MAX_TEXT_CHARS = 20_000;
+/** Deck codes are 8 to 32 letters and digits (`openSavedDeckInputSchema`); anything longer isn't one. */
+const MAX_DECK_CODE_CHARS = 32;
 
 /** An optional text field: absent, null, or a string no longer than `max`. */
 const isOptionalText = (value: unknown, max: number) =>
@@ -54,6 +61,7 @@ function readStored(): StoredDeck | null {
       isOptionalText(v.deckName, MAX_DECK_NAME_CHARS) &&
       (v.statChoices === undefined || statChoicesSchema.safeParse(v.statChoices).success) &&
       (v.budget === undefined || deckBudgetSchema.safeParse(v.budget).success) &&
+      (v.accountCode === undefined || (typeof v.accountCode === "string" && v.accountCode.length <= MAX_DECK_CODE_CHARS)) &&
       importedOk;
     return valid ? (v as unknown as StoredDeck) : null;
   } catch {
@@ -67,8 +75,17 @@ export function loadSavedDeck(): SavedDeck | null {
     clearSavedDeck();
     return null;
   }
-  const { text, bracketOverride, importedFrom, commanderName = null, deckName = null, statChoices, budget } = stored;
-  return { text, bracketOverride, importedFrom, commanderName, deckName, ...(statChoices ? { statChoices } : {}), ...(budget ? { budget } : {}) };
+  const { text, bracketOverride, importedFrom, commanderName = null, deckName = null, statChoices, budget, accountCode } = stored;
+  return {
+    text,
+    bracketOverride,
+    importedFrom,
+    commanderName,
+    deckName,
+    ...(statChoices ? { statChoices } : {}),
+    ...(budget ? { budget } : {}),
+    ...(accountCode ? { accountCode } : {}),
+  };
 }
 
 export function saveDeck(deck: SavedDeck): void {
@@ -80,8 +97,10 @@ export function saveDeck(deck: SavedDeck): void {
   }
 }
 
-/** Keeps a bracket choice, a deck name, the stat choices or the budget for the saved deck, if there is one. */
-export function updateSavedDeck(changes: Partial<Pick<SavedDeck, "bracketOverride" | "deckName" | "statChoices" | "budget">>): void {
+/** Keeps a bracket choice, a deck name, the stat choices, the budget or the account deck for the saved deck, if there is one. */
+export function updateSavedDeck(
+  changes: Partial<Pick<SavedDeck, "bracketOverride" | "deckName" | "statChoices" | "budget" | "accountCode">>,
+): void {
   const stored = loadSavedDeck();
   if (!stored) return;
   const next: SavedDeck = { ...stored, ...changes };

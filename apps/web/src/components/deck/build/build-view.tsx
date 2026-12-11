@@ -55,6 +55,9 @@ const OPEN_SLOTS_HELP = "Your collection ran out of auto-includes. Hit Tune it a
 const BUDGET_SHORT_TITLE = "Insufficient budget";
 const BUDGET_SHORT_HELP =
   "A competitive deck cannot be assembled at this budget. Increase the budget or upload your collection to build from.";
+/** The same, for a player whose collection the build left out ("Use my collection" off). */
+const BUDGET_SHORT_SET_ASIDE_HELP =
+  "A competitive deck cannot be assembled at this budget. Increase the budget or turn on Use my collection to build from it.";
 
 /** What the overlay says while Tune it or Save for Later opens the deck. */
 export const OPENING_COPY: Record<"upgrade" | "save", { label: string; detail: string }> = {
@@ -367,6 +370,7 @@ function FitChanges({ request, result, view, sort }: { request: BuildRequest; re
 export function BuildView({
   state,
   collectionImportHref,
+  collectionSetAside,
   onBracket,
   onChoice,
   onUpgrade,
@@ -380,6 +384,8 @@ export function BuildView({
 }: {
   state: Exclude<BuildState, { status: "idle" }>;
   collectionImportHref: Route;
+  /** The player has a collection and built with "Use my collection" off: nothing to import. */
+  collectionSetAside: boolean;
   /** The collection's copies, for the cart: null without a collection, undefined while they load. */
   ownedCopies: ReadonlyMap<CardId, number> | null | undefined;
   /** Set when reading those copies failed: the cart can't be counted, so the page says so with another try. */
@@ -605,15 +611,18 @@ export function BuildView({
           </div>
         </div>
         <p className="text-sm text-muted-foreground">{TUNE_IT_LINE}</p>
-        {!fromCollection && (
-          <p className="text-sm text-muted-foreground">
-            This deck draws on every card.{" "}
-            <Link href={collectionImportHref} className={cn(TEXT_LINK, "font-semibold")}>
-              Import your collection
-            </Link>{" "}
-            to build from the cards you own instead.
-          </p>
-        )}
+        {!fromCollection &&
+          (collectionSetAside ? (
+            <p className="text-sm text-muted-foreground">This deck draws on every card, your collection set aside.</p>
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              This deck draws on every card.{" "}
+              <Link href={collectionImportHref} className={cn(TEXT_LINK, "font-semibold")}>
+                Import your collection
+              </Link>{" "}
+              to build from the cards you own instead.
+            </p>
+          ))}
       </Sheet>
 
       <Dialog open={budgetShort && budgetSeen !== result} onOpenChange={(isOpen) => !isOpen && setBudgetSeen(result)}>
@@ -623,12 +632,14 @@ export function BuildView({
               <TriangleAlert aria-hidden className="size-5 text-warning" />
               {BUDGET_SHORT_TITLE}
             </DialogTitle>
-            <DialogDescription>{BUDGET_SHORT_HELP}</DialogDescription>
+            <DialogDescription>{collectionSetAside ? BUDGET_SHORT_SET_ASIDE_HELP : BUDGET_SHORT_HELP}</DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <Button asChild size="lg" variant="outline">
-              <Link href={collectionImportHref}>Upload collection</Link>
-            </Button>
+            {!collectionSetAside && (
+              <Button asChild size="lg" variant="outline">
+                <Link href={collectionImportHref}>Upload collection</Link>
+              </Button>
+            )}
             <Button type="button" size="lg" className="lit" onClick={onChangeBudget}>
               Change budget
             </Button>

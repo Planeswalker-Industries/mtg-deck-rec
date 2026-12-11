@@ -68,14 +68,17 @@ async function disable(sql: Sql, reason: string): Promise<never> {
   throw new BlockedError(`${reason}: switched TopDeck off (app_config.topdeck.disabledReason). Tell the owner rather than work around it.`);
 }
 
-/** Card names to oracle ids, by the shared rule (`nameResolver`): a full name beats a face, flavor or Alchemy name. */
+/**
+ * Card names to oracle ids, by the shared rule (`nameResolver`): a full name beats a face, flavor, printed or Alchemy
+ * name, punctuation counts only when it must, and a tie goes to the one card legal in Commander.
+ */
 async function loadOracleResolver(sql: Sql): Promise<(name: string) => string | null> {
-  const rows = await sql<{ name_normalized: string; kind: string; oracle_id: string }[]>`
-    select n.name_normalized, n.kind, c.oracle_id::text as oracle_id
+  const rows = await sql<{ name_normalized: string; kind: string; oracle_id: string; legal: boolean }[]>`
+    select n.name_normalized, n.kind, c.oracle_id::text as oracle_id, (c.legal_commander = 'legal') as legal
     from public.card_names n join public.cards c on c.id = n.card_id
     where c.deleted_at is null
   `;
-  return nameResolver(rows.map((r) => ({ name: r.name_normalized, kind: r.kind, id: r.oracle_id })));
+  return nameResolver(rows.map((r) => ({ name: r.name_normalized, kind: r.kind, id: r.oracle_id, legal: r.legal })));
 }
 
 type DeckRow = {

@@ -46,6 +46,17 @@ export function isValidPartnerPair(a: PartnerFacts, b: PartnerFacts): boolean {
   return false;
 }
 
+/**
+ * Issues that leave a deck without a commander to play (none, one that can't lead, a pair that can't share the zone):
+ * the deck tool asks the player to pick one from the deck before any recommendation (T138).
+ */
+const COMMANDER_PICK_CODES: ReadonlySet<DeckIssue['code']> = new Set(['MISSING_COMMANDER', 'INVALID_COMMANDER', 'INVALID_PARTNER_PAIR']);
+
+/** Whether the deck's commanders must be picked again before recommendations can run. */
+export function needsCommanderPick(issues: readonly Pick<DeckIssue, 'code'>[]): boolean {
+  return issues.some((issue) => COMMANDER_PICK_CODES.has(issue.code));
+}
+
 /** Union of the commanders' color identities. */
 export function deckIdentityMask(commanders: readonly CommanderCardFacts[]): number {
   return commanders.reduce((mask, c) => mask | c.colorIdentityMask, 0);
