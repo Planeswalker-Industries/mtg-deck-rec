@@ -522,6 +522,8 @@ export function useDeckTool(
       deckName: name,
       statChoices: choices,
       ...(kept ? { budget: kept } : {}),
+      // A list analyzed over an open account deck is written to it, so the remembered deck is that one.
+      ...(openDeckRef.current ? { accountCode: openDeckRef.current.code } : {}),
     });
     if (r.data.analysis) {
       // As of this handler: opening a saved deck may have just moved the setting to its budget (`followBudget`).
@@ -550,11 +552,12 @@ export function useDeckTool(
 
   /**
    * Puts the deck from the last visit back in the decklist box without analyzing it: opening the tool must not run an
-   * old deck on its own. Returns false when there was none to restore.
+   * old deck on its own. `unsavedOnly` (a fresh visit to the paste screen) passes over a deck saved to the account,
+   * which waits in My decks. Returns null when there was none to restore.
    */
-  function restoreLastDeck(): SavedDeck | null {
+  function restoreLastDeck({ unsavedOnly = false }: { unsavedOnly?: boolean } = {}): SavedDeck | null {
     const saved = loadSavedDeck();
-    if (!saved) return null;
+    if (!saved || (unsavedOnly && saved.accountCode !== undefined)) return null;
     setText(saved.text);
     setRestored(saved);
     if (saved.bracketOverride !== null) setStartBracket(saved.bracketOverride);
@@ -662,21 +665,23 @@ export function useDeckTool(
 
   /**
    * Changes what the collection does to suggestions and reloads them with it. The budget moves with it
-   * (`budgetForSetting`): owned only is $0 each, and leaving owned only behind lifts a $0 budget.
+   * (`budgetForSetting`): owned only is $0 each, and leaving owned only behind lifts a $0 budget. `keepSavedDeck`, as
+   * for `changeBudget`: the build start's budget belongs to the deck about to be built. Returns the budget it leaves.
    */
-  function changeCollectionMode(mode: CollectionMode) {
+  function changeCollectionMode(mode: CollectionMode, { keepSavedDeck = false }: { keepSavedDeck?: boolean } = {}): DeckBudget | undefined {
     trackCollectionMode(mode);
     const before = budgetRef.current;
     const next = budgetForSetting(mode, before, readBudgetPref("any"), ANY_DEFAULT_BUDGET);
     const budgetMoved = budgetKey(next) !== budgetKey(before);
     if (budgetMoved) {
       trackBudget(next);
-      updateSavedDeck({ budget: next });
+      if (!keepSavedDeck) updateSavedDeck({ budget: next });
     }
     const collection = ownershipFor(mode);
-    if (!analysis) return;
+    if (!analysis) return next;
     reloadFor(contextFor(analysis, bracketOverride, collection), collection, { kind: "collection" });
     if (budgetMoved && openDeckRef.current) pendingSave.current = persist(analysis, bracketOverride);
+    return next;
   }
 
   /**
@@ -739,6 +744,7 @@ export function useDeckTool(
     // The save that made it carried the budget, so the account deck has it.
     storedBudget.current = budgetKey(budgetRef.current);
     trackOpenDeck({ ...saved, status: "saved" });
+    updateSavedDeck({ accountCode: saved.code });
   }
 
   return {
@@ -794,8 +800,10 @@ export function useDeckTool(
     changeBudget,
     /** null when there's no collection to apply. */
     collectionMode: hasCollection ? collectionMode : null,
-    /** The collection as a build or an owned-only search takes it; null without one. */
+    /** The collection as an owned-only search takes it; null without one. */
     ownedOnly: ownershipFor("only")?.ownership ?? null,
+    /** The collection as a build takes it: null without one, or with "Use my collection" off. */
+    buildOwnership: collectionMode === "off" ? null : (ownershipFor("only")?.ownership ?? null),
     changeCollectionMode,
     cut,
     ensureCuts,

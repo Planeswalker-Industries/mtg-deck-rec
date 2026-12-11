@@ -479,3 +479,25 @@ test("Proceed continues to the round", async ({ page }) => {
     .catch(() => undefined);
   await expect(page.getByRole("navigation", { name: "Deck upgrade steps" })).toBeVisible({ timeout: 60_000 });
 });
+
+test("a fresh link to Upgrade a Deck opens the paste screen, offering the unsaved deck back", async ({ page }) => {
+  await page.goto("/deck");
+  await page.getByRole("button", { name: "Use sample deck" }).click();
+  await page.getByRole("button", { name: "Analyze deck" }).click();
+  await expect(page.getByRole("region", { name: "Recommendations" })).toBeVisible({ timeout: 60_000 });
+
+  // Away and back by the header menu's links: client navigations, so Next keeps the round alive in the background.
+  await page.getByRole("button", { name: "Menu" }).click();
+  await page.getByRole("link", { name: "My Collection" }).click();
+  await expect(page).toHaveURL(/\/collection$/);
+  await page.getByRole("button", { name: "Menu" }).click();
+  await page.getByRole("link", { name: "Upgrade a Deck" }).click();
+  await expect(page).toHaveURL(/\/deck$/);
+  // A new deck starts at the paste screen; the round's deck, saved only here, is offered back.
+  const resume = page.getByRole("dialog", { name: /^Continue with/ });
+  await expect(resume).toBeVisible({ timeout: 30_000 });
+  await page.keyboard.press("Escape");
+  await expect(resume).toBeHidden();
+  await expect(page.getByRole("textbox", { name: "Decklist" })).not.toHaveValue("");
+  await expect(page.getByRole("region", { name: "Recommendations" })).toBeHidden();
+});
