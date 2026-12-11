@@ -22,6 +22,8 @@ export interface ScryfallFace {
   defense?: string;
   color_indicator?: string[];
   flavor_name?: string;
+  /** English printings only carry it where the printing renames the card (Secret Lair); other languages translate. */
+  printed_name?: string;
   artist?: string;
   image_uris?: ScryfallImageUris;
 }
@@ -54,6 +56,7 @@ export interface ScryfallCard {
   scryfall_uri: string;
   game_changer?: boolean;
   flavor_name?: string;
+  printed_name?: string;
   artist?: string;
   keywords?: string[];
   all_parts?: { name: string; component: string }[];
@@ -134,7 +137,8 @@ export type SlimFace = {
 export interface CardNameRow {
   oracle_id: string;
   name_normalized: string;
-  kind: 'full' | 'face' | 'printed' | 'alchemy';
+  /** The kinds sync:catalog owns; flavor and printed aliases come from sync:printings (printing-aliases.ts). */
+  kind: 'full' | 'face' | 'alchemy';
 }
 
 export const CARD_COLUMNS = [
