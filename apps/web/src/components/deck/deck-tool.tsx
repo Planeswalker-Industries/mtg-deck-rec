@@ -17,7 +17,7 @@ import type {
   ResolvedLine,
   StatChoices,
 } from "@mtg/core/contract";
-import { COMMANDER_DECK_SIZE } from "@mtg/core/commander";
+import { COMMANDER_DECK_SIZE, needsCommanderPick } from "@mtg/core/commander";
 import {
   BRACKET_LINE,
   CURVE_LINE,
@@ -83,7 +83,8 @@ import { useFix } from "./journey/use-fix";
 import { useCollectionSource } from "@/components/collection/use-collection-source";
 import { useCommanderLookup } from "./use-commander-lookup";
 import { useDeckGroups } from "./use-deck-groups";
-import { useDeckTool } from "./use-deck-tool";
+import { CommanderPick } from "./commander-pick";
+import { useDeckTool, type SubmitOutcome } from "./use-deck-tool";
 import { useDeckCoverage } from "./use-deck-coverage";
 import { CommanderPicker } from "@/components/rater/commander-picker";
 import { partnerFieldLabel } from "@/lib/labels";
@@ -725,6 +726,25 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
     if (!outcome.parsed) return;
     // The admin home's usage numbers: a journey started from a pasted deck. A count, so a failure is let go.
     void getApis().actions.recordJourneyStart({ kind: "paste" });
+    startRound(outcome);
+  }
+
+  /**
+   * The commander picker's choice (T138): the deck is read again with those commanders, then the round starts as it
+   * does for a pasted deck.
+   */
+  async function pickCommanders(picked: readonly CardId[]) {
+    const outcome = await tool.pickCommanders(picked);
+    if (outcome.parsed) startRound(outcome);
+  }
+
+  /** After a deck is read: the bracket and budget warnings, then the round. */
+  function startRound(outcome: SubmitOutcome) {
+    // A deck without a commander to play asks for one first (the picker); the warnings wait for the deck it picks.
+    if (outcome.analysis && needsCommanderPick(outcome.analysis.issues)) {
+      beginRound(outcome.analysis);
+      return;
+    }
     // A deck stronger than the bracket asked for is said so first: the round would bring it down (T091).
     const estimated = outcome.analysis?.estimatedBracket;
     if (estimated !== undefined && outcome.bracket != null && estimated > outcome.bracket) {
@@ -1059,6 +1079,14 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
   if (openingRound && roundReady) setOpeningRound(false);
   // The deck bar (and the open deck's menu in it) is on screen only with an analysed deck outside a build or held round.
   const deckBarShown = Boolean(analysis && context) && deckBuild.state.status === "idle" && !roundHeld;
+  // A deck whose list names no commander we can play asks for one in place of the round (T138).
+  const pickingCommander =
+    analysis !== null &&
+    needsCommanderPick(analysis.issues) &&
+    !showInput &&
+    !showPicker &&
+    deckBuild.state.status === "idle" &&
+    !roundHeld;
 
   return (
     <div className={SHEET_STACK}>
@@ -1360,7 +1388,20 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
         </p>
       )}
       {tool.parse.status === "error" && <PanelError message={tool.parse.message} />}
-      <ResolutionIssues unresolved={tool.unresolvedLines} issues={analysis?.issues ?? []} hideIssues={Boolean(analysis && context)} />
+      <ResolutionIssues
+        unresolved={tool.unresolvedLines}
+        issues={analysis?.issues ?? []}
+        hideIssues={Boolean(analysis && (context || pickingCommander))}
+      />
+      {pickingCommander && analysis && (
+        <CommanderPick
+          key={tool.round}
+          candidates={analysis.commanderCandidates ?? []}
+          issues={analysis.issues}
+          onPick={pickCommanders}
+          onEditList={() => void editDecklist()}
+        />
+      )}
 
       {deckBarShown && analysis && context && (
         <section aria-label="Recommendations" className="flex flex-col gap-2">

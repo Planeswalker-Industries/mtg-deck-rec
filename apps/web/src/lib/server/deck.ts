@@ -5,6 +5,7 @@ import {
   deckIdentityMask,
   estimateBracket,
   maskToIdentity,
+  needsCommanderPick,
   pairGuessedPartner,
   validateCommanderDeck,
   type BracketCards,
@@ -237,9 +238,11 @@ export function analyzeDeck(
     cardRoles: stats ? Object.fromEntries(stats.cardRoles) : {},
     issues: validateCommanderDeck(commanders, entries, estimatedBracket, companionFacts),
   };
-  if (commanders.length === 0) {
-    analysis.commanderCandidates = deck.cards
-      .map((e) => row(e.cardId))
+  // The deck's own cards that could lead it, the current commanders first, each once: the picker offers them (T138).
+  if (needsCommanderPick(analysis.issues)) {
+    const ids = new Set([...deck.commanders, ...deck.cards.filter((e) => e.section === "main").map((e) => e.cardId)]);
+    analysis.commanderCandidates = [...ids]
+      .map(row)
       .filter((r) => r.can_be_commander)
       .map((r) => toCardSummary(r, today));
   }

@@ -11,7 +11,13 @@ import {
 } from './bracket';
 import { fitsIdentity, identityToMask, maskToIdentity } from './color-identity';
 import type { CompanionCardFacts } from './companion';
-import { isValidPartnerPair, validateCommanderDeck, type CommanderCardFacts, type CommanderDeckEntry } from './validate';
+import {
+  isValidPartnerPair,
+  needsCommanderPick,
+  validateCommanderDeck,
+  type CommanderCardFacts,
+  type CommanderDeckEntry,
+} from './validate';
 
 let nextId = 1;
 const card = (overrides: Partial<CommanderCardFacts> & { name: string }): CommanderCardFacts => ({
@@ -130,6 +136,15 @@ describe('partner pairs', () => {
 
 describe('validateCommanderDeck', () => {
   const chulane = card({ name: 'Chulane, Teller of Tales', colorIdentityMask: identityToMask('WUG'), canBeCommander: true });
+
+  it("asks for a commander pick when there is none, one that can't lead, or a pair that can't share the zone", () => {
+    const solRing = card({ name: 'Sol Ring' });
+    const thrasios = card({ name: 'Thrasios, Triton Hero', canBeCommander: true, partnerKind: 'partner' });
+    expect(needsCommanderPick(validateCommanderDeck([], [main(chulane)], 2))).toBe(true);
+    expect(needsCommanderPick(validateCommanderDeck([solRing], [main(chulane)], 2))).toBe(true);
+    expect(needsCommanderPick(validateCommanderDeck([chulane, thrasios], [], 2))).toBe(true);
+    expect(needsCommanderPick(validateCommanderDeck([chulane], [main(solRing)], 2))).toBe(false);
+  });
 
   it('reports size, identity, legality, singleton and Game Changer issues', () => {
     const bolt = card({ name: 'Lightning Bolt', colorIdentityMask: identityToMask('R') });

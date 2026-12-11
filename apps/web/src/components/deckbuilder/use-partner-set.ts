@@ -17,9 +17,11 @@ export interface PartnerSet {
   ids: ReadonlySet<CardId>;
   /** In name order, as the partner search lists them. */
   cards: readonly CardSummary[];
+  /** The search has answered for this commander (a failure answers with none); false while it loads. */
+  ready: boolean;
 }
 
-const NO_PARTNERS: PartnerSet = { ids: new Set(), cards: [] };
+const NO_PARTNERS: PartnerSet = { ids: new Set(), cards: [], ready: false };
 
 type PartnerSetState = { key: string; set: PartnerSet };
 
@@ -54,7 +56,7 @@ export function usePartnerSet(commander: CardSummary | undefined, ownedOnly: Own
         cards.push(...r.data);
         if (r.data.length < PARTNER_PAGE_SIZE) break;
       }
-      setState({ key, set: { ids: new Set(cards.map((c) => c.id)), cards } });
+      setState({ key, set: { ids: new Set(cards.map((c) => c.id)), cards, ready: true } });
     })();
     return () => {
       current = false;
