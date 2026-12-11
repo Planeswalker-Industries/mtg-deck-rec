@@ -261,12 +261,11 @@ test("tours off: no overlay", async ({ page }) => {
   await expect(tour(page)).toHaveCount(0);
 });
 
-// The paste screen's tour (`deck-start`): the path tiles and Bracket move on when tapped, the rest on ›.
+// The paste screen's tour (`deck-start`), without a collection: Bracket and Analyze deck move on when tapped, the rest on ›.
 const DECK_START = "/deck";
 const DECK_START_TARGETS = [
   "deck-start.heading",
-  "deck-start.owned",
-  "deck-start.online",
+  "deck-start.import",
   "deck-start.paste",
   "deck-start.bracket",
   "deck-start.budget",
@@ -296,14 +295,11 @@ test("deck start tour elements are on the page", async ({ page }) => {
   for (const target of DECK_START_TARGETS) await expect(page.locator(`[data-tour="${target}"]`)).toBeVisible();
 });
 
-test("deck start tour: tapping the tiles, Bracket and Analyze deck moves on", async ({ page }) => {
+test("deck start tour: tapping Bracket and Analyze deck moves on", async ({ page }) => {
   await openDeckStartTour(page);
-  await nextUntil(page, "UPLOAD your COLLECTION and improve");
-  await expectBubbleBeside(page, "deck-start.owned");
-  await page.getByRole("radio", { name: /Cards I own/ }).click();
-  await expect(tour(page)).toContainText("absolute best cards out there");
-  await page.getByRole("radio", { name: /Best cards online/ }).click();
-  await expect(tour(page)).toContainText("PASTE your decklist here");
+  await nextUntil(page, "IMPORT your COLLECTION and improve");
+  await expectBubbleBeside(page, "deck-start.import");
+  await nextUntil(page, "PASTE your decklist here");
   // The lit box takes typing.
   await page.getByRole("textbox", { name: "Decklist" }).fill("Commander\n1 Atraxa, Praetors' Voice\n\nDeck\n1 Sol Ring");
 

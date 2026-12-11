@@ -51,7 +51,7 @@ const BUILD_START: readonly TourStep[] = [
   {
     target: "build-start.source",
     prompt: "read",
-    text: "First, choose: BUILD from the cards you already own, or from any card ever printed.",
+    text: "First, choose: COMMANDERS from your COLLECTION, or any COMMANDER ever printed.",
     otherwise: [
       {
         target: "build-start.import",
@@ -71,6 +71,11 @@ const BUILD_START: readonly TourStep[] = [
     text: "Set how strong the DECK should be. If you don't know what BRACKETS are, pick 3!",
   },
   {
+    target: "build-start.collection",
+    prompt: "read",
+    text: "USE MY COLLECTION on: we BUILD from cards you own first. Off: from any card, handy for a friend's DECK.",
+  },
+  {
     target: "build-start.budget",
     prompt: "read",
     text: "Don't want a $10,000 DECK? No problem. Just set your MAX PER CARD and MAX TO SPEND. Every card stays under your per-card limit. Your budget is your max out of pocket you'd be willing to spend to improve or build your deck.",
@@ -82,11 +87,10 @@ const BUILD_START: readonly TourStep[] = [
 const DECK_START: readonly TourStep[] = [
   { target: "deck-start.heading", prompt: "read", text: "Got a DECK already? Let's make it better." },
   {
-    target: "deck-start.owned",
-    prompt: "tap",
-    text: "UPLOAD your COLLECTION and improve your DECK with the cards you already own!",
+    target: "deck-start.import",
+    prompt: "read",
+    text: "IMPORT your COLLECTION and improve your DECK with the cards you already own!",
   },
-  { target: "deck-start.online", prompt: "tap", text: "Or we can use the absolute best cards out there. Your choice!" },
   {
     target: "deck-start.paste",
     prompt: "read",
@@ -96,6 +100,11 @@ const DECK_START: readonly TourStep[] = [
     target: "deck-start.bracket",
     prompt: "tap",
     text: "Set how strong you want your DECK to be. If you don't know what BRACKETS are, pick 3!",
+  },
+  {
+    target: "deck-start.collection",
+    prompt: "read",
+    text: "USE MY COLLECTION on: we upgrade with cards you own first. Off: the best cards out there, owned or not.",
   },
   {
     target: "deck-start.budget",

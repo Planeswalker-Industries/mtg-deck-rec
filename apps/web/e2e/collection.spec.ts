@@ -47,7 +47,7 @@ test("starts an empty browser collection by name without storing an empty collec
   expect(lifetime).toBe(COLLECTION_TTL_MS);
   await page.goto("/deck");
   // With a collection, the paste screen starts on upgrading with the cards it holds.
-  await expect(page.getByRole("radio", { name: /Cards I own/ })).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByRole("switch", { name: "Use my collection" })).toBeChecked();
 });
 
 test("adds imports by default, preserves unmatched lines, and replaces only when chosen", async ({ page }) => {
@@ -83,21 +83,21 @@ test("adds imports by default, preserves unmatched lines, and replaces only when
 
 test("returns to the initiating deck only after a successful import and rejects unsafe next", async ({ page }) => {
   await page.goto("/deck");
-  await page.getByRole("radio", { name: /Cards I own/ }).click();
-  const firstLink = page.getByRole("link", { name: "Upload your collection" });
-  await expect(firstLink).toHaveAttribute("href", "/collection/import?next=%2Fdeck");
-  await page.getByRole("radio", { name: /Best cards online/ }).click();
+  // The tool's own way back carries on with the deck (`?resume=round`); any other link to /deck starts a new one.
+  const returnHref = "/collection/import?next=%2Fdeck%3Fresume%3Dround";
+  const firstLink = page.getByRole("link", { name: "Import your collection" });
+  await expect(firstLink).toHaveAttribute("href", returnHref);
   await page.getByRole("button", { name: "Use sample deck" }).click();
   await page.getByRole("button", { name: "Analyze deck", exact: true }).click();
   const barLink = page.getByRole("link", { name: "Add collection", exact: true });
-  await expect(barLink).toHaveAttribute("href", "/collection/import?next=%2Fdeck", { timeout: COLLECTION_WAIT_MS });
+  await expect(barLink).toHaveAttribute("href", returnHref, { timeout: COLLECTION_WAIT_MS });
   await barLink.click();
   await page.getByLabel("Collection import").fill("1 Sol Ring");
   await page.getByRole("button", { name: "Import collection", exact: true }).click();
   const back = page.getByRole("link", { name: "Back to your deck" });
-  await expect(back).toHaveAttribute("href", "/deck", { timeout: COLLECTION_WAIT_MS });
+  await expect(back).toHaveAttribute("href", "/deck?resume=round", { timeout: COLLECTION_WAIT_MS });
   await back.click();
-  await expect(page).toHaveURL(/\/deck$/);
+  await expect(page).toHaveURL(/\/deck\?resume=round$/);
   await page.goto("/collection/import?next=https%3A%2F%2Fevil.example");
   await expect(back).toBeHidden();
   await page.getByLabel("Add a new export").fill("1 Definitely Not A Real Card");

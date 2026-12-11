@@ -20,6 +20,12 @@ export interface PendingSave {
 /** Where the deck tool is sent back to after signing in, to finish the save. */
 export const RESUME_PARAM = "resume";
 export const RESUME_SAVE = "save";
+/**
+ * Back from a trip the deck tool sent the player on (importing their collection): the deck they were working on carries
+ * on, where any other fresh link to the tool starts a new deck.
+ */
+export const RESUME_ROUND = "round";
+export const DECK_TOOL_RETURN_HREF = `/deck?${RESUME_PARAM}=${RESUME_ROUND}`;
 
 const STORAGE_KEY = "mtg-deck-rec:pending-save";
 /** A sign-in abandoned for longer than this is not picked up later out of nowhere. */
