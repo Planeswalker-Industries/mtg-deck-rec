@@ -29,6 +29,7 @@ One sentence each, so the gaps in the numbering have a reason. Ticket ids are ne
 - **T024** Invalidate the swap pool cache after corpus rebuilds (2026-09-18): already wired through `TAGS_BY_JOB`.
 - **T025** Google sign-in credentials (2026-09-23): live locally and on hosted.
 - **T026** Collection import from a share link (2026-09-21): shipped for Archidekt, the only source that publishes a usable link.
+- **T027** Large collection imports fail (2026-12-11): not reproduced; no `collection.saveBatch` ticket since tickets began, and the reporter's 22,000-row replace imports have saved four times since, each in under 8 s.
 - **T029** Never assigned.
 - **T030** Invalid commander-pair keys (2026-12-06): merged into T081.
 - **T031** Compare our synergy against EDHREC's (2026-10-07): `eval:holdout` reports EDHREC agreement on every run.

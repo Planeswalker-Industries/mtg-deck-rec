@@ -11,17 +11,6 @@ A ticket is a `### Tnnn: Title` heading, one line `Area · note`, then what is l
 
 ## Now
 
-### T027: Large collection imports fail
-
-Collections / Performance · Feedback report 2 (2026-11-25): "my collection won't import"
-
-Hosted `collection_imports` 52 and 53 each staged all 29,382 rows of a pasted text import (`replace`) and never committed; 54 committed in 7 s. Suspected: `commit_collection_import` running into the API roles' 8 s statement timeout on a cold cache. A failure here now opens a ticket at `/admin/errors` (`collection.saveBatch`, code `57014` for a timeout).
-
-- [ ] Confirm the cause from the next `collection.saveBatch` ticket, or by timing a ~30,000-row replace import against a cold hosted cache
-- [ ] If it is the timeout: raise the statement timeout for `commit_collection_import` alone (`set statement_timeout` on the function), or commit in slices; keep the import all-or-nothing
-- [ ] Time a 10,000-row import end to end locally, extending `apps/web/scripts/collection-resolve-check.ts`: per-batch resolve and commit times, no statement timeout, a responsive browser; record the numbers beside `app_config.collections`
-- [ ] Re-run a 1,000-row import on hosted
-
 ### T118: Card names that decklists use but the catalog misses
 
 Data pipeline · Owner request 2026-12-03
@@ -48,7 +37,7 @@ Ops · Owner only: dashboards, superuser and the owner's own files · Absorbs T0
 
 - [ ] Google's account chooser says "Spell Chasm": verify `spellchasm.com` in Google Search Console as a Domain property (DNS TXT at Namecheap), then Google Auth Platform → Branding (name, logo, home page and privacy URLs on `https://www.spellchasm.com`, authorized domain `spellchasm.com`) and submit it for verification
 - [ ] Vercel usage since PR #245 (2026-11-24): `vercel usage --scope steve-briscoes-projects --from 2026-11-24 --to 2026-11-27 --breakdown daily` against 2026-11-23 (FDT $2.08, FOT $1.11; that baseline includes AhrefsBot, blocked since 2026-11-24); if FDT is still high, `vercel metrics vercel.request.fdt_total_bytes -a sum --group-by route`
-- [ ] Reply to feedback report 2 ("my collection won't import") from `/admin/reports` once T027 is fixed
+- [ ] Reply to feedback report 2 ("my collection won't import") from `/admin/reports`: not reproduced, and their four replace imports since have saved (T027)
 - [ ] `vacuum full` on hosted `printings` (166 MB against 56 MB locally) and `search_index_queue` (199 MB with no rows) at a quiet time, since it locks the table; note the sizes before and after (database 3,305 MB on 2026-10-20)
 - [ ] Re-export the How it works MP4s in `apps/web/public/home` with `-movflags +faststart -an` (each has its index at the end and an empty audio track, so Safari reads the end of the file first); `-an` on the WebMs too
 - [ ] `EMAIL_FROM` and `MAILPIT_URL=http://127.0.0.1:56324` in `apps/web/.env.local`, so the reply test in `e2e/feedback.spec.ts` runs instead of skipping
