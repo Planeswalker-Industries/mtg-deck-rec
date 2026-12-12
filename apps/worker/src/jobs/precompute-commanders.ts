@@ -1,5 +1,5 @@
 import { parseBracketCounts } from '@mtg/core/scoring';
-import { IDENTITIES, loadCatalog, loadCorpusConfig, loadRoleCards, uncountedSources, type CorpusDeck } from '../lib/corpus';
+import { IDENTITIES, loadCatalog, loadCorpusConfig, loadRoleCards, type CorpusDeck } from '../lib/corpus';
 import { loadBracketData } from '../lib/bracket-data';
 import { reserve, type ReservedSql, type Sql } from '../lib/db';
 import {
@@ -9,6 +9,7 @@ import {
   keyStatRows,
   mergeBaseline,
   mergeKeyStats,
+  noBands,
   tallyDecks,
   type BandCounts,
 } from '../lib/key-stats';
@@ -57,10 +58,10 @@ async function dequeue(db: Sql | ReservedSql, rows: readonly Dirty[]): Promise<v
 }
 
 /**
- * The decks of these commanders (or pairs), in id order, so the first copy of a cross-posted deck is the one counted;
- * none from `excludeSources`.
+ * The decks of these commanders (or pairs), in id order, so the first copy of a cross-posted deck is the one counted.
+ * Every source: `tallyDecks` counts a deck the config leaves out (TopDeck's) in the cedh group alone (T139).
  */
-async function* decksOf(sql: Sql, batch: readonly Dirty[], excludeSources: readonly string[]): AsyncGenerator<CorpusDeck> {
+async function* decksOf(sql: Sql, batch: readonly Dirty[]): AsyncGenerator<CorpusDeck> {
   const rows = await sql<
     {
       source: string;
@@ -76,7 +77,6 @@ async function* decksOf(sql: Sql, batch: readonly Dirty[], excludeSources: reado
            encode(d.content_hash, 'hex') as content_hash, d.basic_lands
     from unnest(${batch.map((b) => b.commander_1)}::int[], ${batch.map((b) => b.commander_2)}::int[]) as k (c1, c2)
     join corpus.decks d on d.commander_card_ids = (case when k.c2 = 0 then array[k.c1] else array[k.c1, k.c2] end)
-    where d.source <> all (${excludeSources as string[]}::text[])
     order by d.id
   `;
   for (const r of rows) {
@@ -138,7 +138,7 @@ async function rebuildStats(sql: Sql, dirty: readonly Dirty[]): Promise<void> {
 
     for (let i = 0; i < dirty.length; i += COMMANDERS_PER_BATCH) {
       const batch = dirty.slice(i, i + COMMANDERS_PER_BATCH);
-      const tally = await tallyDecks(decksOf(sql, batch, uncountedSources(config)), catalog, config, rolesByCard, brackets);
+      const tally = await tallyDecks(decksOf(sql, batch), catalog, config, rolesByCard, brackets);
       const counted = new Set([...tally.keys.values()].map((a) => `${a.commanders[0]?.id ?? 0}:${a.commanders[1]?.id ?? 0}`));
       const emptied = batch
         .filter((b) => !counted.has(`${b.commander_1}:${b.commander_2}`))
@@ -202,14 +202,16 @@ export async function precomputeBaseline(sql: Sql, { force = false }: { force?: 
       `,
       sql<{ card_id: number; decks_with: number; band_decks_with: BandCounts | null }[]>`
         select card_id, sum(decks_with)::int as decks_with,
+               -- A row written before the cedh group (T139) has three entries: no cEDH decks.
                case when bool_and(band_decks_with is not null)
-                 then array[sum(band_decks_with[1]), sum(band_decks_with[2]), sum(band_decks_with[3])]::int[]
+                 then array[sum(band_decks_with[1]), sum(band_decks_with[2]), sum(band_decks_with[3]),
+                            sum(coalesce(band_decks_with[4], 0))]::int[]
                end as band_decks_with
         from public.commander_card_stats group by card_id
       `,
     ]);
     const monthsByIdentity = Array.from({ length: IDENTITIES }, (): Record<string, number> => ({}));
-    const bandsByIdentity = Array.from({ length: IDENTITIES }, (): BandCounts | null => [0, 0, 0]);
+    const bandsByIdentity = Array.from({ length: IDENTITIES }, (): BandCounts | null => noBands());
     let eligibleDecks = 0;
     for (const k of keys) {
       eligibleDecks += k.deck_count;

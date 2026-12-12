@@ -44,7 +44,10 @@ export interface KeyRows {
   decksWith: Int32Array;
   /** NO_ELIGIBLE_COUNT where the row has none. */
   eligible: Int32Array;
-  /** Band counts, BRACKET_BANDS.length per row in its order ([low, mid, high]); NO_BAND_COUNT where the row has none. */
+  /**
+   * Band counts, BRACKET_BANDS.length per row in its order ([low, mid, high, cedh]); NO_BAND_COUNT throughout where the
+   * row has none. A row written before the cedh group (T139) reads as no cEDH decks.
+   */
   bands: Int32Array;
 }
 
@@ -219,7 +222,8 @@ export async function loadKeyRows(sql: Sql | ReservedSql, keyIds?: readonly numb
       key.cardIds.push(r.card_id);
       key.decksWith.push(r.decks_with);
       key.eligible.push(r.eligible_decks ?? NO_ELIGIBLE_COUNT);
-      for (let b = 0; b < BRACKET_BANDS.length; b++) key.bands.push(r.band_decks_with?.[b] ?? NO_BAND_COUNT);
+      const bands = r.band_decks_with;
+      for (let b = 0; b < BRACKET_BANDS.length; b++) key.bands.push(bands ? (bands[b] ?? 0) : NO_BAND_COUNT);
     }
   }
   return new Map(

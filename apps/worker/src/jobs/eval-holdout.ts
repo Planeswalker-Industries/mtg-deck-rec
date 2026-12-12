@@ -3,12 +3,12 @@ import path from 'node:path';
 import { availability } from '@mtg/core/collection';
 import {
   bandOf,
-  BRACKET_BANDS,
+  COUNTED_BANDS,
   defaultIncludeGameChangers,
   COMMANDER_DECK_SIZE,
   maskToIdentity,
-  type BracketBand,
   type ComboFacts,
+  type CountedBand,
 } from '@mtg/core/commander';
 import type { AddSuggestion, Bracket, CardId, CardSummary, OracleId, RecContext, ScoreBreakdown, StatTargets } from '@mtg/core/contract';
 import {
@@ -118,6 +118,7 @@ import { loadBracketData, type BracketData } from '../lib/bracket-data';
 import { connect, type Sql } from '../lib/db';
 import { loadScoringRows, readSnapshot, withLearned } from '../lib/eval-snapshot';
 import {
+  cardBands,
   countDeck,
   decksWithOf,
   deckBracketOf,
@@ -126,7 +127,7 @@ import {
   globalStatRows,
   identityBands,
   identityMonths,
-  unpackBands,
+  noBands,
   type KeyAggregate,
 } from '../lib/key-stats';
 import { edhrecProfiles, loadEdhrecPages, loadPairPoolDepth, type PageRows } from '../lib/serving';
@@ -668,15 +669,15 @@ export function setModel(commanderIds: readonly number[], training: Training, se
     for (const [role, n] of Object.entries(a.roleCounts)) roleTotals[role] = (roleTotals[role] ?? 0) + n * source.weight;
     for (const [bucket, n] of Object.entries(a.curveCounts)) curveTotals[bucket] = (curveTotals[bucket] ?? 0) + n * source.weight;
     for (const [card, packed] of a.cards) {
-      const bands = unpackBands(packed);
+      const bands = cardBands(a, card, packed);
       const dw = bands[0] + bands[1] + bands[2];
       const eligible = Math.max(decksSinceRelease(a.months, data.facts.get(card)?.releaseMonth ?? null), dw);
       const sum = sums.get(card) ?? { decksWith: 0, tooEarly: 0 };
       sum.decksWith += source.weight * dw;
       sum.tooEarly += source.weight * (source.deckCount - eligible);
       sums.set(card, sum);
-      const bandSum = bandSums.get(card) ?? [0, 0, 0];
-      for (let b = 0; b < bands.length; b++) bandSum[b as 0 | 1 | 2] += source.weight * bands[b as 0 | 1 | 2];
+      const bandSum = bandSums.get(card) ?? noBands();
+      for (let b = 0; b < bands.length; b++) bandSum[b] = (bandSum[b] ?? 0) + source.weight * (bands[b] ?? 0);
       bandSums.set(card, bandSum);
     }
   }
@@ -708,7 +709,7 @@ export function setModel(commanderIds: readonly number[], training: Training, se
   // The set's band counts as serving_cards returns them: none for a derived pair or a pair no key knows (neither has
   // score rows) or a card with no score row; a card only the EDHREC page lists has a row with no decks.
   const setBands = (cardId: number): BracketBandCounts | null =>
-    derived || !scored || !sums.has(cardId) ? null : (bandSums.get(cardId) ?? [0, 0, 0]);
+    derived || !scored || !sums.has(cardId) ? null : (bandSums.get(cardId) ?? noBands());
   const ratesMemo = new Map<number, CardPlayRates>();
   const rates = (cardId: number): CardPlayRates => {
     let r = ratesMemo.get(cardId);
@@ -1873,7 +1874,7 @@ function markdown(summaries: readonly Summary[], extras: string[]): string {
 /** Declared brackets from this one up are the yardstick row of the band table: authors who call their deck 4 or 5. */
 const DECLARED_HIGH_BRACKET = 4;
 /** The band table's rows, lowest first, as `bandOf` splits our estimate. */
-const BAND_LABELS: Record<BracketBand, string> = {
+const BAND_LABELS: Record<CountedBand, string> = {
   low: 'low (brackets 1–2)',
   mid: 'middle (bracket 3)',
   high: 'high (brackets 4–5): the bracket-4/5 lift',
@@ -1931,7 +1932,7 @@ function sliceTables(heldOut: readonly EvalDeck[], data: Data, baseline: RunResu
       commanders: { today: commandersIn(baseline), candidate: candidate ? commandersIn(candidate) : null },
     },
     bands: [
-      ...BRACKET_BANDS.map((band) => sliceRow(BAND_LABELS[band], byBand.get(band) ?? [], baseRecall, candRecall, e)),
+      ...COUNTED_BANDS.map((band) => sliceRow(BAND_LABELS[band], byBand.get(band) ?? [], baseRecall, candRecall, e)),
       sliceRow(`declared ${DECLARED_HIGH_BRACKET}+ (the authors' own, a yardstick only)`, declaredHigh, baseRecall, candRecall, e),
     ],
   };

@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { ScoreBreakdown, ScoreComponent } from '../contract';
 import { BRACKET_BANDS, bandOf, MID_BAND_BRACKET } from '../formats/commander/bracket';
 import { cardCategory } from './add';
-import type { BracketBandCounts } from './corpus';
+import { countedBandTotal, type BracketBandCounts } from './corpus';
 
 /**
  * The learned add score: a conditional logit fitted on held-out decks (`cli eval:ranker`) over what the app
@@ -252,7 +252,7 @@ export interface LearnedEaseInput {
 }
 
 /**
- * The v2 inputs, as served. Band counts are [low, mid, high] (`BRACKET_BANDS`); null where unknown (a derived pair, rows
+ * The v2 inputs, as served. Band counts are [low, mid, high, cedh] (`BRACKET_BANDS`); null where unknown (a derived pair, rows
  * the precompute hasn't filled), which reads as no tilt and no lift.
  */
 export interface LearnedV2Input {
@@ -273,8 +273,6 @@ export interface LearnedV2Input {
   month: string;
 }
 
-const sum = (xs: readonly number[]) => xs.reduce((s, v) => s + v, 0);
-
 /**
  * How much more of the band's decks run the card than of all decks: ln(band rate / overall rate), the band rate shrunk
  * toward the overall rate by `priorDecks`. Both rates come from the same counts, so a card counted only since its
@@ -282,8 +280,8 @@ const sum = (xs: readonly number[]) => xs.reduce((s, v) => s + v, 0);
  */
 function bandTilt(decksWith: BracketBandCounts | null, decks: BracketBandCounts | null, band: number, priorDecks: number): number {
   if (!decksWith || !decks) return 0;
-  const total = sum(decks);
-  const p = total > 0 ? sum(decksWith) / total : 0;
+  const total = countedBandTotal(decks);
+  const p = total > 0 ? countedBandTotal(decksWith) / total : 0;
   if (p <= 0) return 0;
   return Math.log(((decksWith[band] ?? 0) + priorDecks * p) / ((decks[band] ?? 0) + priorDecks) / p);
 }
@@ -294,9 +292,9 @@ function bandTilt(decksWith: BracketBandCounts | null, decks: BracketBandCounts 
  */
 function commanderLift(decksWith: BracketBandCounts | null, decks: BracketBandCounts | null, band: number, priorDecks: number): number {
   if (!decksWith || !decks) return 0;
-  const total = sum(decks);
+  const total = countedBandTotal(decks);
   if (total <= 0) return 0;
-  const q = sum(decksWith) / total;
+  const q = countedBandTotal(decksWith) / total;
   return logitOf(((decksWith[band] ?? 0) + priorDecks * q) / ((decks[band] ?? 0) + priorDecks)) - logitOf(q);
 }
 

@@ -271,13 +271,29 @@ export function powerBracket(share: number, cuts: PowerCuts): PowerGroup {
   return POWER_GROUPS[0];
 }
 
-/** The bracket bands the band counts are kept in, lowest first: 1–2, 3 and 4–5. */
-export const BRACKET_BANDS = ['low', 'mid', 'high'] as const;
+/**
+ * The bands our estimate places a counted deck in, lowest first: 1–2, 3 and 4–5. Their counts sum to the decks behind
+ * a rate (decks_with, deck_count).
+ */
+export const COUNTED_BANDS = ['low', 'mid', 'high'] as const;
+export type CountedBand = (typeof COUNTED_BANDS)[number];
+/**
+ * Every band a count is kept in: the counted bands, then `cedh`, the tournament (TopDeck) decks alone (T139). TopDeck
+ * decks count in `cedh` whether or not the corpus counts them, so `cedh` sits beside the counted bands and never adds
+ * to their total.
+ */
+export const BRACKET_BANDS = [...COUNTED_BANDS, 'cedh'] as const;
 export type BracketBand = (typeof BRACKET_BANDS)[number];
 /** Brackets up to this one share the low band (1 and 2 have few decks apart). */
 const LOW_BAND_MAX_BRACKET = 2;
 /** The one bracket of the middle band. */
 export const MID_BAND_BRACKET = 3;
+/** The bracket whose asked band is `cedh`: tournament play. */
+export const CEDH_BRACKET: Bracket = 5;
 
-export const bandOf = (bracket: number): BracketBand =>
+/** The counted band a deck of this bracket is placed in. A deck reaches `cedh` by its source only, never by an estimate. */
+export const bandOf = (bracket: number): CountedBand =>
   bracket <= LOW_BAND_MAX_BRACKET ? 'low' : bracket === MID_BAND_BRACKET ? 'mid' : 'high';
+
+/** The band a request for this bracket reads its rates from: `cedh` for bracket 5, else the counted band. */
+export const askedBandOf = (bracket: number): BracketBand => (bracket >= CEDH_BRACKET ? 'cedh' : bandOf(bracket));

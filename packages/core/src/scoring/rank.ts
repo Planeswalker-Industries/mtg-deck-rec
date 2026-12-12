@@ -99,7 +99,7 @@ export interface CardPlayRates {
   /** Marked limited when too few decks, anywhere, could have run the card. */
   evidence: CorpusEvidence;
   /**
-   * The commander's decks running the card per bracket band [low, mid, high], at their weights (T114); absent or null
+   * The commander's decks running the card per bracket band [low, mid, high, cedh], at their weights (T114, T139); absent or null
    * for a derived pair and before the precompute fills the bands.
    */
   bandDecksWith?: BracketBandCounts | null;
@@ -125,7 +125,7 @@ export interface RankCorpus {
   landCount?: number | null;
   /** Basic lands per deck, the same way. */
   basicLandCount?: number | null;
-  /** The commanders' decks per bracket band [low, mid, high] at their weights (T114); absent or null while unfilled. */
+  /** The commanders' decks per bracket band [low, mid, high, cedh] at their weights (T114, T139); absent or null while unfilled. */
   bandDeckCounts?: BracketBandCounts | null;
   /** Corpus decks per bracket band, every colour identity summed; absent or null while unfilled. */
   globalBandDeckCounts?: BracketBandCounts | null;

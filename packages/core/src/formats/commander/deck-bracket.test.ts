@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  askedBandOf,
   bandOf,
   BRACKET_BANDS,
   bracketSignals,
+  COUNTED_BANDS,
   comboIndex,
   deckBracket,
   estimateBracket,
@@ -127,6 +129,16 @@ describe('comboIndex', () => {
 describe('bandOf', () => {
   it('puts 1–2 low, 3 mid and 4–5 high', () => {
     expect([1, 2, 3, 4, 5].map(bandOf)).toEqual(['low', 'low', 'mid', 'high', 'high']);
-    expect(BRACKET_BANDS).toEqual(['low', 'mid', 'high']);
+    expect(COUNTED_BANDS).toEqual(['low', 'mid', 'high']);
+  });
+
+  it('keeps cedh last, beside the counted bands', () => {
+    expect(BRACKET_BANDS).toEqual(['low', 'mid', 'high', 'cedh']);
+  });
+});
+
+describe('askedBandOf', () => {
+  it('reads cedh for bracket 5 and the counted band below it', () => {
+    expect([1, 2, 3, 4, 5].map(askedBandOf)).toEqual(['low', 'low', 'mid', 'high', 'cedh']);
   });
 });

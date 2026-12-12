@@ -3,6 +3,7 @@ import { TEST_SCORING } from './test-config';
 import {
   bracketBandArray,
   commanderCorpusScore,
+  countedBandTotal,
   commanderShare,
   baselineCorpusScore,
   corpusComponent,
@@ -207,39 +208,50 @@ describe('neutralCorpusValue', () => {
 
 describe('bracket band counts', () => {
   it('parses stored jsonb band counts and treats an unfilled or malformed row as unknown', () => {
-    expect(parseBracketCounts({ low: 4, mid: 2, high: 1 })).toEqual([4, 2, 1]);
+    expect(parseBracketCounts({ low: 4, mid: 2, high: 1, cedh: 3 })).toEqual([4, 2, 1, 3]);
     expect(parseBracketCounts({})).toBeNull();
     expect(parseBracketCounts({ low: 4, mid: '2', high: 1 })).toBeNull();
+    expect(parseBracketCounts({ low: 4, mid: 2, high: 1, cedh: '3' })).toBeNull();
     expect(parseBracketCounts(null)).toBeNull();
   });
 
-  it('reads stored band arrays only at three counts', () => {
-    expect(bracketBandArray([3, 0, 1.5])).toEqual([3, 0, 1.5]);
+  it('reads jsonb written before the cedh group as no cEDH decks', () => {
+    expect(parseBracketCounts({ low: 4, mid: 2, high: 1 })).toEqual([4, 2, 1, 0]);
+  });
+
+  it('reads stored band arrays at four counts, or three as no cEDH decks', () => {
+    expect(bracketBandArray([3, 0, 1.5, 2])).toEqual([3, 0, 1.5, 2]);
+    expect(bracketBandArray([3, 0, 1.5])).toEqual([3, 0, 1.5, 0]);
     expect(bracketBandArray([3, 0])).toBeNull();
+    expect(bracketBandArray([3, 0, 1, 2, 5])).toBeNull();
     expect(bracketBandArray(null)).toBeNull();
+  });
+
+  it('sums the counted bands only: cedh decks sit beside them, not in the total', () => {
+    expect(countedBandTotal([3, 0, 1.5, 9])).toBe(4.5);
   });
 
   it("sums a corpus's source keys at their weights, as deck counts are", () => {
     const bands = new Map<number, BracketBandCounts>([
-      [1, [10, 20, 30]],
-      [2, [4, 8, 0]],
+      [1, [10, 20, 30, 8]],
+      [2, [4, 8, 0, 4]],
     ]);
     const sources = [
       { id: 1, weight: 1 },
       { id: 2, weight: 0.25 },
     ];
-    expect(sourcesBandCounts(sources, (id) => bands.get(id) ?? null)).toEqual([11, 22, 30]);
+    expect(sourcesBandCounts(sources, (id) => bands.get(id) ?? null)).toEqual([11, 22, 30, 9]);
   });
 
   it('gives no total when there are no sources or any source is unfilled', () => {
-    expect(sourcesBandCounts([], () => [1, 1, 1])).toBeNull();
+    expect(sourcesBandCounts([], () => [1, 1, 1, 1])).toBeNull();
     expect(
       sourcesBandCounts(
         [
           { id: 1, weight: 1 },
           { id: 2, weight: 1 },
         ],
-        (id) => (id === 1 ? [1, 1, 1] : null),
+        (id) => (id === 1 ? [1, 1, 1, 1] : null),
       ),
     ).toBeNull();
   });
@@ -247,11 +259,11 @@ describe('bracket band counts', () => {
   it("sums the colour identities' totals, unknown while any identity is unfilled", () => {
     expect(
       sumBracketBands([
-        [1, 2, 3],
-        [0, 0, 0],
-        [4, 5, 6],
+        [1, 2, 3, 1],
+        [0, 0, 0, 0],
+        [4, 5, 6, 2],
       ]),
-    ).toEqual([5, 7, 9]);
-    expect(sumBracketBands([[1, 2, 3], null])).toBeNull();
+    ).toEqual([5, 7, 9, 3]);
+    expect(sumBracketBands([[1, 2, 3, 0], null])).toBeNull();
   });
 });

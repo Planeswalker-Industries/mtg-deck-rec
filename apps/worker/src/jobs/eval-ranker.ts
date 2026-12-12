@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync, writeSync } from 'node:fs';
 import path from 'node:path';
 import v8 from 'node:v8';
-import { bandOf, BRACKET_BANDS, type BracketBand } from '@mtg/core/commander';
+import { bandOf, COUNTED_BANDS, type CountedBand } from '@mtg/core/commander';
 import type { Bracket } from '@mtg/core/contract';
 import {
   ADD_POOL_SIZE,
@@ -524,7 +524,7 @@ interface World {
   appDims: number;
 }
 
-type Band = BracketBand;
+type Band = CountedBand;
 
 function buildWorld(
   data: Data,
@@ -1417,7 +1417,7 @@ const interval = (i: Interval) => `${pct(i.mean)} (${pct(i.low)}–${pct(i.high)
 
 /** The bracket test's section of the report: recall by declared band and asked bracket, the right-bracket gain, overlap. */
 function bracketReport(grades: BracketGrades, e: EvalConfig): string[] {
-  const bands = BRACKET_BANDS;
+  const bands = COUNTED_BANDS;
   const representative: Record<Band, number> = { low: ASKED_BRACKETS[0], mid: ASKED_BRACKETS[1], high: ASKED_BRACKETS[2] };
   const meanOf = (xs: readonly number[]) => bootstrapMean(xs, e.bootstrapResamples, e.seed);
   const lines = [

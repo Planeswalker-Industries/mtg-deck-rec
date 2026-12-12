@@ -1,6 +1,6 @@
 import type { CorpusConfidence } from '../contract';
 import type { CorpusScoring } from './config';
-import { BRACKET_BANDS } from '../formats/commander/bracket';
+import { BRACKET_BANDS, COUNTED_BANDS } from '../formats/commander/bracket';
 
 /**
  * Deck counts where a commander's evidence starts to count (minDecks) and gets full weight (fullDecks). Evidence is the
@@ -209,20 +209,37 @@ export function neutralCorpusValue(knownValues: readonly number[], { neutralValu
   return sorted.length % 2 === 1 ? (sorted[mid] ?? 0) : ((sorted[mid - 1] ?? 0) + (sorted[mid] ?? 0)) / 2;
 }
 
-/** Decks per bracket band, in `BRACKET_BANDS` order: [low, mid, high] (T114). */
-export type BracketBandCounts = [number, number, number];
+/**
+ * Decks per bracket band, in `BRACKET_BANDS` order: [low, mid, high, cedh] (T114, T139). The counted three sum to the
+ * decks behind the rate; `cedh` holds the tournament decks beside them (`countedBandTotal`).
+ */
+export type BracketBandCounts = [number, number, number, number];
 
-/** Band counts stored as jsonb, `{"low": n, "mid": n, "high": n}`; null while unfilled (`{}`) or malformed. */
+/** Entries before the cedh group (T139): what rows written before it hold. */
+const PRE_CEDH_BANDS = COUNTED_BANDS.length;
+
+/** The decks the counted bands hold, without `cedh`: what a band's share is taken of. */
+export const countedBandTotal = (bands: Readonly<BracketBandCounts>): number => bands[0] + bands[1] + bands[2];
+
+/**
+ * Band counts stored as jsonb, `{"low": n, "mid": n, "high": n, "cedh": n}`; null while unfilled (`{}`) or malformed.
+ * A row written before the cedh group has no `cedh` and reads as none.
+ */
 export function parseBracketCounts(value: unknown): BracketBandCounts | null {
   if (typeof value !== 'object' || value === null) return null;
   const record = value as Readonly<Record<string, unknown>>;
-  const bands = BRACKET_BANDS.map((band) => record[band]);
+  const bands = BRACKET_BANDS.map((band) => (band === 'cedh' && record[band] === undefined ? 0 : record[band]));
   return bands.every((n): n is number => typeof n === 'number') ? (bands as BracketBandCounts) : null;
 }
 
-/** Band counts stored as an array, [low, mid, high]; null while unfilled or the wrong length. */
+/**
+ * Band counts stored as an array, [low, mid, high, cedh]; null while unfilled or the wrong length. A three-entry array,
+ * written before the cedh group, reads as no cEDH decks.
+ */
 export function bracketBandArray(value: readonly number[] | null | undefined): BracketBandCounts | null {
-  return value && value.length === BRACKET_BANDS.length ? ([...value] as BracketBandCounts) : null;
+  if (!value) return null;
+  if (value.length === BRACKET_BANDS.length) return [...value] as BracketBandCounts;
+  return value.length === PRE_CEDH_BANDS ? ([...value, 0] as BracketBandCounts) : null;
 }
 
 /**
@@ -234,11 +251,11 @@ export function sourcesBandCounts(
   bandsOf: (keyId: number) => BracketBandCounts | null,
 ): BracketBandCounts | null {
   if (sources.length === 0) return null;
-  let total: BracketBandCounts = [0, 0, 0];
+  const total: BracketBandCounts = [0, 0, 0, 0];
   for (const source of sources) {
     const bands = bandsOf(source.id);
     if (!bands) return null;
-    total = [total[0] + source.weight * bands[0], total[1] + source.weight * bands[1], total[2] + source.weight * bands[2]];
+    for (let b = 0; b < total.length; b++) total[b] = (total[b] ?? 0) + source.weight * (bands[b] ?? 0);
   }
   return total;
 }

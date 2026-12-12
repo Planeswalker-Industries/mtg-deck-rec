@@ -54,7 +54,7 @@ export interface CommanderCorpus {
   landCount: number | null;
   /** Basic lands per deck, the same way. */
   basicLandCount: number | null;
-  /** The source keys' decks per bracket band [low, mid, high] at their weights (T114); null while any is unfilled. */
+  /** The source keys' decks per bracket band [low, mid, high, cedh] at their weights (T114, T139); null while any is unfilled. */
   bandDeckCounts: BracketBandCounts | null;
   /** Corpus decks per bracket band over every colour identity; null while any identity is unfilled. */
   globalBandDeckCounts: BracketBandCounts | null;
