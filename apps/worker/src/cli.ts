@@ -56,6 +56,7 @@ Commands:
                             Exits 1 when the gate fails. Report in MTG_DATA_DIR/reports; reads only
   eval:ranker --snapshot file | --from file [--held-after YYYY-MM] [--fit-decks N] [--eval-decks N] [--guard J]
               [--final] [--bracket-test] [--count-topdeck] [--rebuild [--rebuild-decks N] [--collections file]]
+              [--bracket-builds --collections file [--also "name|name"]]
               [--without "feature[,feature…]"] [--row file.json]
               [--journey --ease-row v4.json [--ease-row-pruned v4.json --ease-links N] [--rebuild-decks N]
               [--swap-pick arm] [--fix-pick arm]]
@@ -70,6 +71,12 @@ Commands:
                             from its own cards plus a binder and from all cards, graded on what of the deck comes
                             back, with the verdict rule's pick per mode; --collections adds the real-collection pass
                             (a file from eval:collections).
+                            --bracket-builds runs the bracket check (T139) on the same split: the base's 50
+                            most-decked commanders built at brackets 2 to 5 from all cards and from the ManaBox
+                            collection in --collections, each build read by our rules and by its power (mean cEDH
+                            rate against cut points from the corpus), with Game Changers, tutors, combos and
+                            recovery per bracket. --row file.json builds with that v2 row. --also builds the
+                            commanders whose names start so (|-separated) beside them, in the per-commander table.
                             --without "new card" also fits the exported v2 row with those features (names from the v2
                             list) held at 0: their columns leave the solve, so the other weights re-fit; graded as
                             "app v2 refit without ..." beside "app v2"; writes learned-ranker-without-<name>-<stamp>.json
@@ -217,6 +224,14 @@ async function main(): Promise<void> {
         bracketTest: args.includes('--bracket-test'),
         countTopdeck: args.includes('--count-topdeck'),
         rebuild: args.includes('--rebuild'),
+        bracketBuilds: args.includes('--bracket-builds'),
+        ...(flagValue(args, '--also')
+          ? {
+              also: flagValue(args, '--also')!
+                .split('|')
+                .map((n) => n.trim()),
+            }
+          : {}),
         journey: args.includes('--journey'),
         ...(flagValue(args, '--swap-pick') ? { swapPick: flagValue(args, '--swap-pick') } : {}),
         ...(flagValue(args, '--fix-pick') ? { fixPick: flagValue(args, '--fix-pick') } : {}),

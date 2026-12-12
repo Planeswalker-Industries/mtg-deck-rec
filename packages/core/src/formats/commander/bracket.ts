@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { Bracket, BracketSignals, CardId, ComboRef, DeckCombo } from '../../contract';
+import { fitsIdentity } from './color-identity';
 
 /** Game Changers allowed per bracket (Commander Brackets, Feb 2026 update). */
 export function gameChangerLimit(bracket: Bracket): number {
@@ -189,6 +190,85 @@ export function deckBracket(
     }
   }
   return estimateBracket(bracketSignals([...ids], isGameChanger, cards, [...combos.values()], rules), rules);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The power reading (T139): how close a deck's cards come to tournament play, beside what the rules say.
+
+/** The groups the power reading places a deck in, lowest first: our rules' 2, 3 and 4, and tournament play (TopDeck) for 5. */
+export const POWER_GROUPS = [2, 3, 4, 5] as const satisfies readonly Bracket[];
+export type PowerGroup = (typeof POWER_GROUPS)[number];
+
+/** Each group's cut point: the competitive share a deck reaches to read as that group; null for a group with no decks. */
+export type PowerCuts = Readonly<Record<PowerGroup, number | null>>;
+
+/**
+ * Each card's cEDH rate: the tournament (TopDeck) decks running it over those whose colour identity covers it. A card
+ * whose identity `identityOf` doesn't know is left out.
+ */
+export function cedhRates(
+  decks: Iterable<{ identity: number; cardIds: readonly number[] }>,
+  identityOf: (cardId: number) => number | undefined,
+): Map<number, number> {
+  const decksByIdentity = new Map<number, number>();
+  const decksWith = new Map<number, number>();
+  for (const deck of decks) {
+    decksByIdentity.set(deck.identity, (decksByIdentity.get(deck.identity) ?? 0) + 1);
+    for (const id of new Set(deck.cardIds)) decksWith.set(id, (decksWith.get(id) ?? 0) + 1);
+  }
+  // At most 32 identities: each card's covering decks are a sum over them, memoised per card identity.
+  const covering = new Map<number, number>();
+  const coveringOf = (identity: number) => {
+    let n = covering.get(identity);
+    if (n === undefined) {
+      n = 0;
+      for (const [deckIdentity, count] of decksByIdentity) if (fitsIdentity(identity, deckIdentity)) n += count;
+      covering.set(identity, n);
+    }
+    return n;
+  };
+  const rates = new Map<number, number>();
+  for (const [id, n] of decksWith) {
+    const identity = identityOf(id);
+    if (identity === undefined) continue;
+    const of = coveringOf(identity);
+    // A card off its deck's colours (a data slip) can't lift its rate past every deck.
+    if (of > 0) rates.set(id, Math.min(1, n / of));
+  }
+  return rates;
+}
+
+/** A deck's competitive share: the mean cEDH rate of its nonland cards (pass those only); 0 for none. */
+export function competitiveShare(nonlandIds: readonly number[], cedhRate: (cardId: number) => number): number {
+  if (nonlandIds.length === 0) return 0;
+  let sum = 0;
+  for (const id of nonlandIds) sum += cedhRate(id);
+  return sum / nonlandIds.length;
+}
+
+const medianOf = (xs: readonly number[]): number | null => {
+  if (xs.length === 0) return null;
+  const sorted = [...xs].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
+};
+
+/**
+ * The cut points from the corpus, never by hand: the median competitive share of the decks our rules place in 2, 3 and
+ * 4, and of the tournament decks for 5.
+ */
+export function powerCutsFrom(shares: Readonly<Record<PowerGroup, readonly number[]>>): PowerCuts {
+  return { 2: medianOf(shares[2]), 3: medianOf(shares[3]), 4: medianOf(shares[4]), 5: medianOf(shares[5]) };
+}
+
+/** The power reading: the highest group whose cut the share reaches, or the lowest group when it reaches none. */
+export function powerBracket(share: number, cuts: PowerCuts): PowerGroup {
+  for (let i = POWER_GROUPS.length - 1; i > 0; i--) {
+    const group = POWER_GROUPS[i]!;
+    const cut = cuts[group];
+    if (cut !== null && share >= cut) return group;
+  }
+  return POWER_GROUPS[0];
 }
 
 /** The bracket bands the band counts are kept in, lowest first: 1–2, 3 and 4–5. */

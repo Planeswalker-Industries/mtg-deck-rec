@@ -70,7 +70,7 @@ import { DATA_DIR } from '../lib/config';
 import { loadScoringRows, readSnapshot, SNAPSHOT_VERSION, withLearned, type Snapshot, type SnapshotContent } from '../lib/eval-snapshot';
 import { keptColumns, parsePinned, pinnedArmName, pinnedNames, pinnedSlug, widenFit } from '../lib/ranker-pins';
 import { loadBracketData, type BracketData } from '../lib/bracket-data';
-import { loadCorpusConfig, type CorpusConfig } from '../lib/corpus';
+import { loadCorpusConfig, TOPDECK_SOURCE, type CorpusConfig } from '../lib/corpus';
 import { connect, DATABASE_URL, reserve, type Sql } from '../lib/db';
 import { decksWithOf } from '../lib/key-stats';
 import { loadPairPoolDepth } from '../lib/serving';
@@ -105,6 +105,7 @@ import {
 } from './eval-holdout';
 import { loadCollections } from './eval-collections';
 import { runRebuild } from './eval-rebuild';
+import { runBracketBuilds } from './eval-bracket-builds';
 import { runJourney } from './eval-journey';
 
 /**
@@ -125,7 +126,8 @@ import { runJourney } from './eval-journey';
  *   them with learned weights, feature family by family, against today's ranking on the same decks.
  * - EDHREC stays out of every arm: its pages were fetched after most held-out decks were posted and include them.
  *
- * `--rebuild` runs the rebuild test on the same split instead (`eval-rebuild.ts`). Reads only.
+ * `--rebuild` runs the rebuild test on the same split instead (`eval-rebuild.ts`), `--bracket-builds` the bracket check
+ * (`eval-bracket-builds.ts`). Reads only.
  */
 
 /** The month after which decks are held out: two months of decks before today's data, many thousands of them. */
@@ -1676,6 +1678,14 @@ function easeRowReport(grader: Grader, e: EvalConfig, liveArm: string | null, st
  * the rates but never teach the ranker what a deck is. A cross-posted deck's copies share the side of its first copy,
  * and a copy updated after `heldAfter` never reaches the base.
  */
+/** TopDeck's decks on each side of the split (`splitDecks`'s time rule, both halves held out). */
+function topdeckSplit(data: Data, heldAfter: string): { base: EvalDeck[]; heldOut: EvalDeck[] } {
+  const splitDeck = splitDeckOf(data.decks);
+  const later = (d: EvalDeck) => splitDeck(d).month > heldAfter;
+  const decks = data.decks.filter((d) => d.source === TOPDECK_SOURCE);
+  return { base: decks.filter((d) => d.month <= heldAfter && !later(d)), heldOut: decks.filter(later) };
+}
+
 function splitDecks(
   data: Data,
   config: Pick<CorpusConfig, 'countTopdeckDecks'>,
@@ -1731,6 +1741,8 @@ export async function evalRanker({
   bracketTest = false,
   countTopdeck = false,
   rebuild = false,
+  bracketBuilds = false,
+  also,
   journey = false,
   swapPick,
   fixPick,
@@ -1779,6 +1791,13 @@ export async function evalRanker({
   collections?: string;
   /** The rebuild test (T122, T127) on this split, in place of the ranker experiment: Build's scorer per mode. */
   rebuild?: boolean;
+  /**
+   * The bracket check (T139) on this split: the most-decked commanders built at brackets 2 to 5, from all cards and the
+   * ManaBox collection in `collections`, read by our rules and by power.
+   */
+  bracketBuilds?: boolean;
+  /** With `bracketBuilds`: commanders built beside the top ones, by the start of their name. */
+  also?: readonly string[];
   /** The journey test (T125 Task 7b) on this split: EASE in Swap and Fix, with the v4 row from `easeRowFile`. */
   journey?: boolean;
   /** The swap arm the development half chose, for the final half's verdict. */
@@ -1837,11 +1856,14 @@ export async function evalRanker({
     heldAfter,
     final,
     fitDecks,
-    // The rebuild and journey tests draw their own sample from every held-out deck of the half.
-    rebuild || journey ? Number.POSITIVE_INFINITY : evalDecks,
+    // The rebuild, journey and bracket tests draw their own sample from every held-out deck of the half.
+    rebuild || journey || bracketBuilds ? Number.POSITIVE_INFINITY : evalDecks,
     e.seed,
     bracketTest,
   );
+  // The bracket check reads TopDeck's decks whatever the config counts: cEDH rates from the base side, recovery at 5 from
+  // the held-out side, split as `splitDecks` splits.
+  const topdeck = bracketBuilds ? topdeckSplit(data, heldAfter) : null;
   // Memory: the run never reads the full deck list again (the base holds its own filtered copies), nor EDHREC's pages
   // (off in every arm) or the mana fields (the repair check's). Dropping them frees about a gigabyte of heap.
   data.decks = [];
@@ -1889,6 +1911,35 @@ export async function evalRanker({
     } finally {
       await sql.end();
     }
+    return;
+  }
+  if (bracketBuilds) {
+    if (!collections) throw new Error('eval:ranker --bracket-builds needs --collections (a file from eval:collections --manabox).');
+    const manabox = loadCollections(collections).collections.find((c) => c.name === 'manabox');
+    if (!manabox) throw new Error(`eval:ranker --bracket-builds: ${collections} has no ManaBox collection.`);
+    const candidateRow: unknown = rowFile ? JSON.parse(readFileSync(rowFile, 'utf8')) : null;
+    const learned = withLearned(snapshot.scoring, candidateRow ?? snapshot.learnedRanker);
+    if (!learned?.learned) throw new Error('eval:ranker --bracket-builds: no learned row (the snapshot has none and no --row).');
+    const buildScoring = parseScoringConfig(learned);
+    const file = runBracketBuilds({
+      data,
+      brackets,
+      base,
+      heldOut: graded,
+      topdeckBase: topdeck!.base,
+      topdeckHeldOut: topdeck!.heldOut,
+      settings,
+      scoring: buildScoring,
+      cardTags: content.cardTags,
+      tagIds: content.tagIds,
+      collection: new Set(manabox.cardIds),
+      ...(also ? { also } : {}),
+      describe:
+        `Run ${new Date().toISOString()} on the ${snapshot.remote ? 'hosted' : 'local'} snapshot of ${snapshot.takenAt}: decks updated after ${heldAfter} held out; ` +
+        `every rate, pair and cut point from ${base.length} base decks (${baseBySource}; TopDeck ${config.countTopdeckDecks ? 'counted' : 'not counted'} in the rates). ` +
+        `Learned row: ${rowFile ? `the row from ${rowFile}` : "the snapshot's"} (${buildScoring.learned?.fittedOn ?? 'no fit note'}). EDHREC off.`,
+    });
+    console.log(`eval:ranker --bracket-builds: report in ${file} (${Math.round((Date.now() - started) / MS_PER_SECOND)} s).`);
     return;
   }
   if (rebuild) {

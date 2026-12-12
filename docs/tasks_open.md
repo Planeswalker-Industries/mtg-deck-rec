@@ -1,6 +1,6 @@
 # Open tasks
 
-Open work, most important first: the order is the priority. A ticket holds only what is left to do. No checked boxes, state snapshots or history: git has those. A closed ticket becomes one sentence in [`tasks_closed.md`](tasks_closed.md). Ids are never reused; the next new id is T139. The admin panel's Tickets screen (`/admin/tickets`) reads both files, so keep the shapes below.
+Open work, most important first: the order is the priority. A ticket holds only what is left to do. No checked boxes, state snapshots or history: git has those. A closed ticket becomes one sentence in [`tasks_closed.md`](tasks_closed.md). Ids are never reused; the next new id is T141. The admin panel's Tickets screen (`/admin/tickets`) reads both files, so keep the shapes below.
 
 - **Now**: in progress or next up.
 - **Next**: ready, after Now.
@@ -10,6 +10,18 @@ Open work, most important first: the order is the priority. A ticket holds only 
 A ticket is a `### Tnnn: Title` heading, one line `Area · note`, then what is left as `- [ ]` items or a short paragraph.
 
 ## Now
+
+### T139: Builds that reach their bracket
+
+Recommendations · Owner, 2026-12-11: Builds at brackets 4 and 5 read as bracket 2 to 3 on Commander Salt and EDHPlay; plan in `docs/plan_files/2026-12-12-bracket-power.md`
+
+- [ ] A `cedh` band counted from TopDeck decks only
+- [ ] Bracket-matched play rates for the learned rows and the blend
+- [ ] Refit the v2 and v4 rows and measure against the targets; hosted SQL and rollbacks
+- [ ] A way to win at brackets 3 to 5
+- [ ] The power reading in the app (contract 48), the Deck stats "under" state
+- [ ] The under-bracket alert, the Deck stats row, the TopDeck.gg credit and "Built for bracket N" on saved decks
+- [ ] Sprint end: review, mock build, e2e, release notes
 
 ### T124: Hosted checks
 
@@ -145,6 +157,7 @@ The Report link on deck pages opens the signed-in `/feedback` form. Decide wheth
 
 - **T121** How we measure a better recommendation (owner 2026-12-05): decide what "better" means before any ranking sprint (swipe accept rates once traffic allows, a blind review through `/rate`, deck revisions, tournament results). Measure the two journeys players take (a complete pasted deck to improve; a collection building a deck) with the half-finished-deck hold-out kept as a harm guard only; keep deck revisions in the corpus (schema change, owner approval) for a revision test of cuts and swaps; keep near-duplicates of a graded deck out of the rebuild test; pair affinity as on-plan and off-plan learned features.
 - **T125** EASE item-item model in the ranker (approved 2026-12-09/10: top 50 links, 0.61 GB, for adds, Swap and Fix; cuts and Build keep their scorers; design in the local `docs/plan_files/2026-12-08-ease-serving-design.md`): the migration (`ease_models`, `ease_weights`, `app_config.ease`, `serving_deck_affinity` gains `ease`), a diff-only `precompute-ease` job, the row naming its neutral quantile, near copies downdated out of the colour-fallback models, then the add, Swap and Fix paths on a refitted v4 row (gate, `regress`, journey test) and a cold-read check after release.
+- **T140** Buy the gap to the bracket (owner 2026-12-12, pinned): when a collection Build asked for a higher bracket can't reach it, offer the singles that would lift it (Game Changers, tutors, a combo's missing pieces the player lacks, e.g. Jeska's Will for Gwen Stacy) as a purchase list with prices, so the deck reaches the bracket; builds on T139's lift cards (`liftIds`) and the under-bracket alert.
 - **T131** Card grade (owner 2026-12-09): one grade per card for a commander from popularity, efficiency against Tagger role peers, salt (Game Changers, bracket rules), price per improvement and plan fit; every legal card graded in tiers (own data, then colour identity, similar commanders and tags); weights fitted and gated, a new input at weight 0.
 - **T132** Deck-health checks (owner 2026-12-09): an opening-turns simulation (land drops, colours, the turn the commander is castable); later a strength proxy from a rules engine run as an outside tool (Forge, licence first); role coverage against the commander's real decks; a report per Build arm in both modes that no Build change may worsen.
 - **T133** Deck score and a second Build pass, after T131 and T132: card grades plus pairs, EASE and the plan and role bands; after the greedy build, swap passes that raise the deck score, reported card by card and graded on T132's checks and the rebuild test.
