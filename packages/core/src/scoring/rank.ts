@@ -34,9 +34,11 @@ import { comboRef, type ComboFacts } from '../formats/commander/bracket';
 import { cardCategory, roleGap, roleShortfalls } from './add';
 import type { CorpusSettings, ScoringConfig } from './config';
 import {
+  bandMatchedRates,
   commanderCorpusScore,
   commanderShare,
   corpusComponent,
+  coveringBandCounts,
   neutralCorpusValue,
   type BracketBandCounts,
   type CommanderCardRate,
@@ -129,6 +131,11 @@ export interface RankCorpus {
   bandDeckCounts?: BracketBandCounts | null;
   /** Corpus decks per bracket band, every colour identity summed; absent or null while unfilled. */
   globalBandDeckCounts?: BracketBandCounts | null;
+  /**
+   * Corpus decks per bracket band of each colour identity, indexed by identity bitmask (`corpus_identity_stats`, T139):
+   * the decks a band-matched rate is taken over. Absent or null: band-matched scoring reads the rates as served.
+   */
+  identityBandDeckCounts?: readonly (BracketBandCounts | null)[] | null;
 }
 
 /** What deck affinity needs for one deck (T064): the pairs touching its cards and its cards' weights. */
@@ -196,6 +203,42 @@ export function roleTargetsFor(generic: readonly RoleTarget[], corpus: RankCorpu
 export const curveTargetsFor = (corpus: RankCorpus, scoring: ScoringConfig): Profile | null =>
   curveTargets(corpus.curveProfile, corpus.effectiveDeckCount, scoring.skeleton.edhrecPrior ? corpus.prior : null, corpus.settings);
 
+/** The corpus totals the bracket inputs read. */
+type BandCorpus = Pick<RankCorpus, 'bandDeckCounts' | 'globalBandDeckCounts' | 'identityBandDeckCounts'>;
+
+/** A card's band counts and the decks behind them, as `bandMatchedRates` reads them. */
+function bandMatchInput(card: RankCard, rates: CardPlayRates | null | undefined, corpus: BandCorpus) {
+  return {
+    bandDecksWith: rates?.bandDecksWith ?? null,
+    bandDeckCounts: corpus.bandDeckCounts ?? null,
+    globalBandDecksWith: rates?.globalBandDecksWith ?? null,
+    coveringBandDecks: corpus.identityBandDeckCounts ? coveringBandCounts(corpus.identityBandDeckCounts, card.colorIdentity) : null,
+  };
+}
+
+/**
+ * The play rates the blend scores a card on: as served, or with `scoring.corpus.bandMatched` (T139) those of the group
+ * the asked bracket reads (`bandMatchedRates`, shrunk by the corpus's `shrinkAlpha` as the served rate is). The
+ * evidence shown with the card stays the served one. Unknown group counts keep the rates as served.
+ */
+export function blendPlayRates(
+  card: RankCard | undefined,
+  rates: CardPlayRates | undefined,
+  corpus: BandCorpus & Pick<RankCorpus, 'settings'>,
+  bracket: number,
+  scoring: Pick<ScoringConfig, 'corpus'>,
+): CardPlayRates | undefined {
+  if (!scoring.corpus.bandMatched || !card || !rates) return rates;
+  const matched = bandMatchedRates(bandMatchInput(card, rates, corpus), bracket, corpus.settings.shrinkAlpha);
+  if (!matched) return rates;
+  const inclusion = matched.commander ?? rates.commanderRate?.inclusion ?? null;
+  return {
+    ...rates,
+    baseline: matched.group,
+    commanderRate: rates.commanderRate && inclusion !== null ? { inclusion, synergy: inclusion - matched.group } : null,
+  };
+}
+
 /**
  * A card's v2 learned-score inputs as served: its band counts and first printing, the commanders' and the corpus's band
  * totals, the bracket asked for and the month its age is taken against. The evaluation builds them through here too.
@@ -203,15 +246,13 @@ export const curveTargetsFor = (corpus: RankCorpus, scoring: ScoringConfig): Pro
 export function learnedV2Input(
   card: RankCard,
   rates: CardPlayRates | null,
-  corpus: Pick<RankCorpus, 'bandDeckCounts' | 'globalBandDeckCounts'>,
+  corpus: BandCorpus,
   asked: { bracket: number; month: string },
 ): LearnedV2Input {
   return {
     bracket: asked.bracket,
     gameChanger: card.summary.gameChanger,
-    bandDecksWith: rates?.bandDecksWith ?? null,
-    bandDeckCounts: corpus.bandDeckCounts ?? null,
-    globalBandDecksWith: rates?.globalBandDecksWith ?? null,
+    ...bandMatchInput(card, rates, corpus),
     globalBandDeckCounts: corpus.globalBandDeckCounts ?? null,
     releaseMonth: rates?.releaseMonth ?? null,
     month: asked.month,
@@ -230,7 +271,7 @@ export function learnedScorer(
   ranker: LearnedRanker | null,
   candidates: readonly { cardId: number; rates: CardPlayRates | null }[],
   cards: ReadonlyMap<number, RankCard>,
-  corpus: Pick<RankCorpus, 'effectiveDeckCount' | 'bandDeckCounts' | 'globalBandDeckCounts'>,
+  corpus: Pick<RankCorpus, 'effectiveDeckCount'> & BandCorpus,
   staples: ReadonlyMap<number, number> | null | undefined,
   asked: { bracket: number; month?: string | null; ease?: EaseContext | null },
 ): ((cardId: number, affinity: number | null) => ScoreBreakdown | null) | null {
@@ -627,13 +668,14 @@ export function rankAdds({
 
   const corpusOf = (cardId: number) => {
     const r = rates.get(cardId);
+    const b = blendPlayRates(cards.get(cardId), r, corpus, context.bracket, scoring);
     const corpusScore = corpusComponent(
       {
-        commanderRate: r?.commanderRate ?? null,
-        commanderDeckCount: r?.commanderDeckCount ?? 0,
-        baseline: r?.baseline ?? 0,
-        baselineDeckCount: r?.baselineDeckCount ?? 0,
-        hasExternalPrior: r?.hasExternalPrior ?? false,
+        commanderRate: b?.commanderRate ?? null,
+        commanderDeckCount: b?.commanderDeckCount ?? 0,
+        baseline: b?.baseline ?? 0,
+        baselineDeckCount: b?.baselineDeckCount ?? 0,
+        hasExternalPrior: b?.hasExternalPrior ?? false,
       },
       corpus.settings,
       scoring.corpus,
@@ -894,14 +936,15 @@ export function rankSwaps(
   // undefined: no corpus loaded at all. null: too new to judge by play rates.
   const corpusScores = new Map(
     candidates.map((c) => {
-      const score = c.rates
+      const r = blendPlayRates(c.card, c.rates ?? undefined, pool.corpus, context.bracket, scoring);
+      const score = r
         ? corpusComponent(
             {
-              commanderRate: c.rates.commanderRate,
-              commanderDeckCount: c.rates.commanderDeckCount,
-              baseline: c.rates.baseline,
-              baselineDeckCount: c.rates.baselineDeckCount,
-              hasExternalPrior: c.rates.hasExternalPrior,
+              commanderRate: r.commanderRate,
+              commanderDeckCount: r.commanderDeckCount,
+              baseline: r.baseline,
+              baselineDeckCount: r.baselineDeckCount,
+              hasExternalPrior: r.hasExternalPrior,
             },
             pool.corpus.settings,
             scoring.corpus,

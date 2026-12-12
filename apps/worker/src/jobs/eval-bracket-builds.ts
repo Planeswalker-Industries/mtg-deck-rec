@@ -191,7 +191,7 @@ export function runBracketBuilds(input: BracketBuildsInput): string {
     }
   });
 
-  const training = clock.time('rates', () => buildTraining(aggregate(base, data, brackets), data));
+  const training = clock.time('rates', () => buildTraining(aggregate(base, data, brackets, input.topdeckBase), data));
   const trainingDecks = groupBy(base, (d) => d.key);
   training.pairs = clock.time('pairs', () => trainingPairs(base, trainingDecks, data, settings.pairs));
   const nameOf = (commanderIds: readonly number[]) => commanderIds.map((id) => data.catalog.get(id)?.name ?? `#${id}`).join(' + ');

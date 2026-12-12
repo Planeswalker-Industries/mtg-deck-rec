@@ -383,6 +383,8 @@ export interface RebuildInput {
   data: Data;
   brackets: BracketData;
   base: readonly EvalDeck[];
+  /** TopDeck's decks on the base side: the rates' cedh group (T139). */
+  topdeckBase: readonly EvalDeck[];
   /** The held-out player decks of the half graded, before the sample. */
   heldOut: readonly EvalDeck[];
   /** The run's settings; the arms take the scoring below. */
@@ -413,7 +415,7 @@ export function runRebuild(input: RebuildInput): string {
   const tagsOf = (id: number) => (input.cardTags.get(id) ?? []).filter((t) => !roleIndexes.has(t));
   const manaValue = (id: number) => data.cards.get(id)?.summary.manaValue ?? 0;
 
-  const training = clock.time('rates', () => buildTraining(aggregate(base, data, brackets), data));
+  const training = clock.time('rates', () => buildTraining(aggregate(base, data, brackets, input.topdeckBase), data));
   const trainingDecks = groupBy(base, (d) => d.key);
   training.pairs = clock.time('pairs', () => trainingPairs(base, trainingDecks, data, settings.pairs));
   const eligible = heldOut.filter((d) => (trainingDecks.get(d.key)?.length ?? 0) >= REBUILD_MIN_COMMANDER_DECKS);

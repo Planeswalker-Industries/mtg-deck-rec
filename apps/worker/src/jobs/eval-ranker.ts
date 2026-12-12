@@ -531,11 +531,12 @@ function buildWorld(
   content: SnapshotContent,
   brackets: BracketData,
   base: readonly EvalDeck[],
+  cedhBase: readonly EvalDeck[],
   settings: Settings,
   nearDuplicate: number,
   easeOptions: EaseOptions,
 ): World {
-  const training = buildTraining(aggregate(base, data, brackets), data);
+  const training = buildTraining(aggregate(base, data, brackets, cedhBase), data);
   const trainingDecks = groupBy(base, (d) => d.key);
   training.pairs = trainingPairs(base, trainingDecks, data, settings.pairs);
 
@@ -1861,9 +1862,9 @@ export async function evalRanker({
     e.seed,
     bracketTest,
   );
-  // The bracket check reads TopDeck's decks whatever the config counts: cEDH rates from the base side, recovery at 5 from
-  // the held-out side, split as `splitDecks` splits.
-  const topdeck = bracketBuilds ? topdeckSplit(data, heldAfter) : null;
+  // TopDeck's decks whatever the config counts, split as `splitDecks` splits: the base side fills every rate's cedh group
+  // (T139); the bracket check also reads cEDH rates from it and recovery at 5 from the held-out side.
+  const topdeck = topdeckSplit(data, heldAfter);
   // Memory: the run never reads the full deck list again (the base holds its own filtered copies), nor EDHREC's pages
   // (off in every arm) or the mana fields (the repair check's). Dropping them frees about a gigabyte of heap.
   data.decks = [];
@@ -1888,6 +1889,7 @@ export async function evalRanker({
         data,
         brackets,
         base,
+        topdeckBase: topdeck.base,
         heldOut: graded,
         settings,
         blendScoring: { ...scoring, learned: null },
@@ -1926,8 +1928,8 @@ export async function evalRanker({
       brackets,
       base,
       heldOut: graded,
-      topdeckBase: topdeck!.base,
-      topdeckHeldOut: topdeck!.heldOut,
+      topdeckBase: topdeck.base,
+      topdeckHeldOut: topdeck.heldOut,
       settings,
       scoring: buildScoring,
       cardTags: content.cardTags,
@@ -1953,6 +1955,7 @@ export async function evalRanker({
       data,
       brackets,
       base,
+      topdeckBase: topdeck.base,
       heldOut: graded,
       settings,
       learnedScoring,
@@ -2013,7 +2016,7 @@ export async function evalRanker({
     }
   }
   if (easeLinks && easeStaleFrom) throw new Error('eval:ranker: --ease-links reads fresh models only; leave out --ease-stale-from.');
-  const world = clock.time('world', () => buildWorld(data, content, brackets, base, settings, nearDuplicate, easeOptions));
+  const world = clock.time('world', () => buildWorld(data, content, brackets, base, topdeck.base, settings, nearDuplicate, easeOptions));
   const pool = new EasePool();
   world.ease = {
     pool,

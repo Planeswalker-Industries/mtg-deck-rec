@@ -31,7 +31,7 @@ export type BandCounts = BracketBandCounts;
 export type CountedBandCounts = [number, number, number];
 
 /** Where the cedh count sits in `BandCounts`. */
-const CEDH_INDEX = BRACKET_BANDS.indexOf('cedh');
+export const CEDH_INDEX = BRACKET_BANDS.indexOf('cedh');
 
 /**
  * A card's counted band counts packed into one number, so a key's card map holds a number per card as before (5M

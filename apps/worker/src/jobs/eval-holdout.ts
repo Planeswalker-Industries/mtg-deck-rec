@@ -119,6 +119,8 @@ import { connect, type Sql } from '../lib/db';
 import { loadScoringRows, readSnapshot, withLearned } from '../lib/eval-snapshot';
 import {
   cardBands,
+  CEDH_INDEX,
+  countCedhDeck,
   countDeck,
   decksWithOf,
   deckBracketOf,
@@ -312,6 +314,8 @@ export interface Training {
   identityMonths: Map<number, Record<string, number>>;
   /** Each card's decks per bracket band over every key, as card_global_stats.band_decks_with holds them. */
   bandsWith: Map<number, BracketBandCounts>;
+  /** Decks per bracket band of each colour identity, indexed by identity bitmask, as corpus_identity_stats holds them. */
+  identityBands: (BracketBandCounts | null)[];
   /** Decks per bracket band over every colour identity, as summed from corpus_identity_stats. */
   globalBandDecks: BracketBandCounts | null;
   /** Baseline candidates per colour identity, best first, built on first use. */
@@ -524,8 +528,17 @@ export function decksBySource(decks: readonly EvalDeck[]): string {
  */
 export type EvalAggregate = KeyAggregate;
 
-/** Per-key counts from these decks, counted as `tallyDecks` counts them (`countDeck`), each deck in its bracket's band. */
-export function aggregate(decks: readonly EvalDeck[], data: Data, brackets: BracketData): Map<string, EvalAggregate> {
+/**
+ * Per-key counts from these decks, counted as `tallyDecks` counts them (`countDeck`), each deck in its bracket's band.
+ * `cedhDecks` are the training side's TopDeck decks, counted or not: each adds to its key's cedh group alone
+ * (`countCedhDeck`, T139), and only to a key the counted decks hold, as in the tally.
+ */
+export function aggregate(
+  decks: readonly EvalDeck[],
+  data: Data,
+  brackets: BracketData,
+  cedhDecks: readonly EvalDeck[] = [],
+): Map<string, EvalAggregate> {
   const out = new Map<string, EvalAggregate>();
   for (const d of decks) {
     let a = out.get(d.key);
@@ -539,8 +552,15 @@ export function aggregate(decks: readonly EvalDeck[], data: Data, brackets: Brac
       );
     countDeck(a, d.key, d, estimateDeck(d, data, brackets), data.catalog, data.roles);
   }
+  for (const d of cedhDecks) {
+    const a = out.get(d.key);
+    if (a) countCedhDeck(a, d, data.catalog);
+  }
   return out;
 }
+
+/** The TopDeck decks among these, for the cedh group (`aggregate`). */
+export const topdeckDecks = (decks: readonly EvalDeck[]): EvalDeck[] => decks.filter((d) => d.source === TOPDECK_SOURCE);
 
 /**
  * Keys and the baseline from per-key counts. A simulation that changes one commander's decks passes the full training's
@@ -549,7 +569,7 @@ export function aggregate(decks: readonly EvalDeck[], data: Data, brackets: Brac
 export function buildTraining(
   aggregates: Map<string, EvalAggregate>,
   data: Data,
-  reuse?: Pick<Training, 'baseline' | 'identityMonths' | 'bandsWith' | 'globalBandDecks' | 'baselineOrder' | 'plantable'>,
+  reuse?: Pick<Training, 'baseline' | 'identityMonths' | 'bandsWith' | 'identityBands' | 'globalBandDecks' | 'baselineOrder' | 'plantable'>,
 ): Training {
   const keys: CorpusKey[] = [];
   const keyByIndex = new Map<number, string>();
@@ -568,7 +588,7 @@ export function buildTraining(
     for (const id of a.commanders.map((c) => c.id)) keysByCommander.set(id, [...(keysByCommander.get(id) ?? []), k]);
   }
   if (reuse) {
-    const { baseline, identityMonths: months, bandsWith, globalBandDecks, baselineOrder: order, plantable } = reuse;
+    const { baseline, identityMonths: months, bandsWith, identityBands: bands, globalBandDecks, baselineOrder: order, plantable } = reuse;
     return {
       aggregates,
       keys,
@@ -577,6 +597,7 @@ export function buildTraining(
       baseline,
       identityMonths: months,
       bandsWith,
+      identityBands: bands,
       globalBandDecks,
       baselineOrder: order,
       plantable,
@@ -585,6 +606,7 @@ export function buildTraining(
   // The baseline and the global band counts as the precompute writes them (card_global_stats, corpus_identity_stats).
   const { decksWith, bandsWith } = globalCardCounts(aggregates);
   const monthsList = identityMonths(aggregates);
+  const bandsByIdentity = identityBands(aggregates);
   const baseline = new Map(
     globalStatRows(decksWith, monthsList, data.catalog).map((r) => [
       r.card_id,
@@ -599,7 +621,8 @@ export function buildTraining(
     baseline,
     identityMonths: new Map(monthsList.map((m, identity) => [identity, m])),
     bandsWith,
-    globalBandDecks: sumBracketBands(identityBands(aggregates)),
+    identityBands: bandsByIdentity,
+    globalBandDecks: sumBracketBands(bandsByIdentity),
     baselineOrder: new Map(),
     plantable: new Map(),
   };
@@ -767,6 +790,7 @@ export function setModel(commanderIds: readonly number[], training: Training, se
         (keyId) => training.aggregates.get(training.keyByIndex.get(keyId) ?? '')?.bands ?? null,
       ),
       globalBandDeckCounts: training.globalBandDecks,
+      identityBandDeckCounts: training.identityBands,
       prior:
         profiles && profilePage
           ? { roles: profiles.roles, curve: profiles.curve, evidence: pageEvidence(profilePage.page, settings.corpus) }
@@ -1548,7 +1572,16 @@ function run(
           const kept = sample(own, n, seededRandom(seedFor(e.seed, SIMULATE_SALT, `${key}:${n}`)));
           const aggregates = new Map(training.aggregates);
           if (kept.length === 0) aggregates.delete(key);
-          else aggregates.set(key, aggregate(kept, data, brackets).get(key) as EvalAggregate);
+          else {
+            // Fewer player decks; the key's tournament decks (its cedh group, T139) stay as trained.
+            const thinned = aggregate(kept, data, brackets).get(key) as EvalAggregate;
+            const full = training.aggregates.get(key);
+            if (full) {
+              thinned.bands[CEDH_INDEX as 3] = full.bands[CEDH_INDEX as 3];
+              thinned.cedhCards = full.cedhCards;
+            }
+            aggregates.set(key, thinned);
+          }
           const reduced = buildTraining(aggregates, data, training);
           if (training.pairs) {
             const keptPairs = pmiOf(keyPairs(kept, (id) => data.facts.get(id)?.releaseMonth ?? null, settings.pairs));
@@ -2073,7 +2106,7 @@ export async function evalHoldout({
     // Each arm trains on the sources its settings count; an arm that counts the same ones shares the training.
     const trainFor = (settings: Settings): Arm => {
       const train = countedDecks(trainable, settings.config);
-      const training = setup.time('training', () => buildTraining(aggregate(train, data, brackets), data));
+      const training = setup.time('training', () => buildTraining(aggregate(train, data, brackets, topdeckDecks(trainable)), data));
       const trainingDecks = groupBy(train, (d) => d.key);
       training.pairs = setup.time('corpus pairs', () => trainingPairs(train, trainingDecks, data, settings.pairs));
       return { training, trainingDecks, decks: train.length, bySource: decksBySource(train) };

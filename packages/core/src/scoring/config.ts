@@ -60,6 +60,11 @@ export const scoringConfigSchema = z.object({
     baselineWeight: share,
     /** A card too new to judge scores as the candidates' median, or this when none has a score. */
     neutralValue: share,
+    /**
+     * The blend's play rates read the asked bracket's group (`blendPlayRates`, T139): bracket 5 the tournament decks'.
+     * Absent or false: over every deck, as before.
+     */
+    bandMatched: z.boolean().optional(),
   }),
   swap: z.object({
     /** Candidates below this tag similarity don't do the same job. */

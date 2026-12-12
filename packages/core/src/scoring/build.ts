@@ -52,6 +52,7 @@ import {
   completeACombo,
   curveTargetsFor,
   identityMaskOf,
+  blendPlayRates,
   learnedScorer,
   mainDeckIds,
   owningOf,
@@ -310,7 +311,7 @@ export function buildDeck(input: BuildInput): BuildRanking {
   const corpusValues = new Map<number, number | null>();
   const corpusOf = (id: number): number | null => {
     if (!corpusValues.has(id)) {
-      const r = rates.get(id);
+      const r = blendPlayRates(cards.get(id), rates.get(id), corpus, bracket, scoring);
       const value = r
         ? (corpusComponent(
             {
