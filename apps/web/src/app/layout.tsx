@@ -19,6 +19,10 @@ export const metadata: Metadata = {
   // No title or description here: link previews fall back to each page's own <title> and description.
   openGraph: { siteName: SITE_NAME, type: "website", images: [DEFAULT_OG_IMAGE] },
   twitter: { card: "summary_large_image", images: [DEFAULT_OG_IMAGE.url] },
+  // Dark Reader's documented opt-out. The extension ignores color-scheme: it lightens the ink but leaves the paper
+  // textures (background images), and the text vanishes into the sheets. It reads the name alone; the content is
+  // only there because Next drops a meta with an empty one.
+  other: { "darkreader-lock": "true" },
 };
 
 // The browser chrome matches the dark bar over the wood (onyx 950, globals.css --wood-bar).
