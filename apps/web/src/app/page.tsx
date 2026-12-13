@@ -22,14 +22,21 @@ import { BUILD_DECK_HREF, HOME_SHOWCASE_SIZE, SECTION_TITLE, FOCUS_RING } from "
  */
 const STARTS: { label: string; short: string; sub: string; href: Route; icon: typeof Compass; seal: boolean }[] = [
   {
-    label: "Choose a Commander",
+    label: "Choose Commander",
     short: "Choose Commander",
-    sub: "Build a deck around one",
+    sub: "Build by bracket or budget!",
     href: BUILD_DECK_HREF as Route,
     icon: Compass,
     seal: true,
   },
-  { label: "Improve a Decklist", short: "Paste Decklist", sub: "Paste one and tune it", href: "/deck", icon: ScrollText, seal: false },
+  {
+    label: "Improve Decklist",
+    short: "Improve Decklist",
+    sub: "Paste a list for instant upgrades!",
+    href: "/deck",
+    icon: ScrollText,
+    seal: false,
+  },
 ];
 
 /** Shown everywhere but the hero's narrow two-up row. */
