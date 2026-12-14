@@ -15,7 +15,6 @@ A ticket is a `### Tnnn: Title` heading, one line `Area · note`, then what is l
 
 Formats · Wizards' 2026-12-14 Brackets Beta Update and unbans; plan `docs/plan_files/2026-12-14-brackets-dec-2026.md` (local)
 
-- [ ] `cli import:game-changers`: loads Wizards' list, refuses unresolved names; local holds 59 (17/15/11/12/4)
 - [ ] New rules from settings: Game Changer and category limits, estimate reaches 5, two-card combos at 4
 - [ ] Every path follows the limits (Build, Add, Swap, Fix, lifts, collection, Deck stats); new bracket names
 - [ ] Tournament (cEDH) switch at bracket 5: off by default, saved with the deck, contract v49
