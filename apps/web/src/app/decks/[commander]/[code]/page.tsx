@@ -111,7 +111,7 @@ async function DeckDetails({ params, searchParams }: PageProps<"/decks/[commande
                 {deck.companion && <CompanionName companion={deck.companion} />}
                 <ColorIdentity identity={identity} className="self-center" />
                 <DeckCountStatus count={deck.cardCount} />
-                {deck.bracket !== null && <span>Bracket {deck.bracket}</span>}
+                {deck.bracket !== null && <span>Built for bracket {deck.bracket}</span>}
               </p>
             </div>
 

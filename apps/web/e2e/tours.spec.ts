@@ -229,7 +229,7 @@ test("build start tour walks the form; tapping Build deck builds and ends it", a
   expect(await seen(page)).toContain("build-start");
   await expect(page.getByRole("region", { name: "Your built deck" })).toBeVisible({ timeout: BUILD_WAIT_MS });
 
-  // The built deck's own tour: the list, Buy, then Tune it, whose tap ends it.
+  // The built deck's own tour: the list, Buy, then Next Steps, whose tap ends it.
   await expect(tour(page)).toContainText("Here's your new DECK", { timeout: PAGE_WAIT_MS });
   await expectRingOn(page, "build-result.list");
   await nextUntil(page, "fine tune this DECK");

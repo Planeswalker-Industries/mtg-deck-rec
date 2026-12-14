@@ -9,12 +9,13 @@ import {
   shrunkInclusion,
   TOPDECK_BRACKET,
   TOPDECK_SOURCE,
+  uncountedSources,
   type CatalogCard,
   type CorpusConfig,
   type CorpusDeck,
   type Exclusion,
 } from './corpus';
-import { bandOf, BRACKET_BANDS, deckBracket } from '@mtg/core/commander';
+import { bandOf, BRACKET_BANDS, COUNTED_BANDS, deckBracket } from '@mtg/core/commander';
 import { curveBucket, type BracketBandCounts } from '@mtg/core/scoring';
 import { copyRows } from './serving';
 
@@ -24,32 +25,45 @@ import { copyRows } from './serving';
  * same whichever wrote them.
  */
 
-/** Decks per bracket band, in `BRACKET_BANDS` order: [low, mid, high]. */
+/** Decks per bracket band, in `BRACKET_BANDS` order: [low, mid, high, cedh]. */
 export type BandCounts = BracketBandCounts;
+/** Decks per counted band, in `COUNTED_BANDS` order: [low, mid, high]. They sum to decks_with. */
+export type CountedBandCounts = [number, number, number];
+
+/** Where the cedh count sits in `BandCounts`. */
+export const CEDH_INDEX = BRACKET_BANDS.indexOf('cedh');
 
 /**
- * A card's band counts packed into one number, so a key's card map holds a number per card as before (5M entries in a
- * full rebuild): count in band i × BAND_PACK_BASE^i. Three 17-bit fields fill 51 bits, inside a double's 53 exact ones.
+ * A card's counted band counts packed into one number, so a key's card map holds a number per card as before (5M
+ * entries in a full rebuild): count in band i × BAND_PACK_BASE^i. Three 17-bit fields fill 51 bits, inside a double's
+ * 53 exact ones, so the cedh count can't join them: it is kept per card in `KeyAggregate.cedhCards`.
  */
 const BAND_PACK_BASE = 2 ** 17;
-/** What one deck adds to a card's packed counts, per band. */
-const BAND_UNITS = BRACKET_BANDS.map((_, i) => BAND_PACK_BASE ** i);
+/** What one deck adds to a card's packed counts, per counted band. */
+const BAND_UNITS = COUNTED_BANDS.map((_, i) => BAND_PACK_BASE ** i);
 
 /** A card's packed band counts (`KeyAggregate.cards`) as [low, mid, high]. */
-export function unpackBands(packed: number): BandCounts {
+export function unpackBands(packed: number): CountedBandCounts {
   const low = packed % BAND_PACK_BASE;
   const rest = (packed - low) / BAND_PACK_BASE;
   const mid = rest % BAND_PACK_BASE;
   return [low, mid, (rest - mid) / BAND_PACK_BASE];
 }
 
-const sumBands = (bands: BandCounts) => bands[0] + bands[1] + bands[2];
+const sumBands = (bands: Readonly<CountedBandCounts | BandCounts>) => bands[0] + bands[1] + bands[2];
+
+/** A card's band counts in a key: the packed counted bands, then its cEDH decks. */
+export const cardBands = (a: Pick<KeyAggregate, 'cedhCards'>, cardId: number, packed: number): BandCounts => [
+  ...unpackBands(packed),
+  a.cedhCards.get(cardId) ?? 0,
+];
+
+/** No decks in any band. */
+export const noBands = (): BandCounts => [0, 0, 0, 0];
 
 /** Adds `bands` into `total`, in place. */
-export function addBands(total: BandCounts, bands: BandCounts): void {
-  total[0] += bands[0];
-  total[1] += bands[1];
-  total[2] += bands[2];
+export function addBands(total: BandCounts, bands: Readonly<BandCounts>): void {
+  for (let b = 0; b < total.length; b++) total[b] = (total[b] ?? 0) + (bands[b] ?? 0);
 }
 
 /** Band counts as commander_stats.bracket_counts and corpus_identity_stats.bracket_counts hold them; {} when unknown. */
@@ -73,13 +87,19 @@ export interface KeyAggregate {
   /** Lands and basic lands, summed over the decks (T062). */
   lands: number;
   basicLands: number;
-  /** Decks per bracket band (our estimate; a TopDeck deck is high by source). */
+  /**
+   * Decks per bracket band: the counted decks in their band of our estimate (a counted TopDeck deck is high by source),
+   * and the key's TopDeck decks in cedh, counted or not (T139).
+   */
   bands: BandCounts;
   /**
-   * card id → decks running it, packed per band (`unpackBands`). A card counts only in decks updated in or after its
-   * first-printing month, so a preview some decks ran early can't read past 100% of the decks it could have been in.
+   * card id → counted decks running it, packed per counted band (`unpackBands`). A card counts only in decks updated in
+   * or after its first-printing month, so a preview some decks ran early can't read past 100% of the decks it could
+   * have been in.
    */
   cards: Map<number, number>;
+  /** card id → the key's TopDeck decks running it, from its first-printing month on as `cards`; empty without any. */
+  cedhCards: Map<number, number>;
 }
 
 export interface DeckTally {
@@ -99,6 +119,11 @@ const bump = (record: Record<string, number>, key: string) => {
  * deck posted on two sites counts once: the same content hash from a second source is skipped. Identical decks on one
  * site are different players' decks (an unchanged precon, say), and each counts. Every counted deck gets our bracket
  * estimate (`deckBracket`, from `brackets`), or bracket 5 for a TopDeck deck, and counts in that band.
+ *
+ * `decks` holds every source. A deck from a source the config doesn't count (`uncountedSources`: TopDeck's, until T116)
+ * counts nowhere but its key's cedh group; every TopDeck deck counts there, counted or not (T139). A key only TopDeck
+ * decks hold gets no stats: its cEDH decks (a few dozen) count nowhere, so the per-commander rows, the nightly baseline
+ * summed from them and this full count agree.
  */
 export async function tallyDecks(
   decks: AsyncIterable<CorpusDeck>,
@@ -109,6 +134,7 @@ export async function tallyDecks(
   onDeck?: (decksRead: number) => Promise<void>,
 ): Promise<DeckTally> {
   const isGameChanger = (id: number) => catalog.get(id)?.gameChanger === true;
+  const uncounted = new Set(uncountedSources(config));
   const keys = new Map<string, KeyAggregate>();
   const excluded = Object.fromEntries(EXCLUSIONS.map((e) => [e, 0])) as Record<Exclusion, number>;
   const sourceByContent = new Map<string, string>();
@@ -118,25 +144,30 @@ export async function tallyDecks(
   for await (const deck of decks) {
     decksRead++;
     if (onDeck) await onDeck(decksRead);
+    const counted = !uncounted.has(deck.source);
     const resolved = resolveDeck(deck, catalog, config);
     if (!resolved.ok) {
-      excluded[resolved.reason]++;
+      if (counted) excluded[resolved.reason]++;
       continue;
     }
+    const { key, commanders, identity, month, cardIds } = resolved.deck;
+    let aggregate = keys.get(key);
+    if (!aggregate) keys.set(key, (aggregate = emptyAggregate(commanders, identity)));
+    if (deck.source === TOPDECK_SOURCE) countCedhDeck(aggregate, { month, cardIds }, catalog);
+    if (!counted) continue;
+
     const firstSource = sourceByContent.get(deck.contentHash);
     if (firstSource === undefined) sourceByContent.set(deck.contentHash, deck.source);
     else if (firstSource !== deck.source) {
       excluded.duplicate_across_sources++;
       continue;
     }
-
-    const { key, commanders, identity, month, cardIds } = resolved.deck;
-    let aggregate = keys.get(key);
-    if (!aggregate) keys.set(key, (aggregate = emptyAggregate(commanders, identity)));
     const bracket = deckBracketOf(deck.source, cardIds, deck.commanderIds, brackets, isGameChanger);
     countDeck(aggregate, key, { month, cardIds, basicLands: deck.basicLands, source: deck.source }, bracket, catalog, rolesByCard);
     eligibleDecks++;
   }
+  // A key with cEDH decks alone has none counted: it gets no stats.
+  for (const [key, a] of keys) if (a.decks === 0) keys.delete(key);
   return { keys, excluded, decksRead, eligibleDecks };
 }
 
@@ -153,8 +184,9 @@ export function emptyAggregate(commanders: CatalogCard[], identity: number): Key
     typeCounts: {},
     lands: 0,
     basicLands: 0,
-    bands: [0, 0, 0],
+    bands: noBands(),
     cards: new Map(),
+    cedhCards: new Map(),
   };
 }
 
@@ -185,7 +217,7 @@ export function countDeck(
 ): void {
   // A key's band count must fit its packed field; no commander comes near 131,072 decks.
   if (aggregate.decks + 1 >= BAND_PACK_BASE) throw new Error(`commander key ${key} has more decks than the band packing holds`);
-  const band = BRACKET_BANDS.indexOf(bandOf(bracket));
+  const band = COUNTED_BANDS.indexOf(bandOf(bracket));
   const unit = BAND_UNITS[band] ?? 0;
   aggregate.decks++;
   aggregate.bands[band as 0 | 1 | 2]++;
@@ -199,6 +231,22 @@ export function countDeck(
   }
   aggregate.lands += deck.basicLands;
   aggregate.basicLands += deck.basicLands;
+}
+
+/**
+ * Adds one TopDeck deck to its key's cedh group (T139): the key's cEDH decks and, from each card's first-printing month
+ * on as `countDeck` counts, the cards it runs. Nothing else of the key moves.
+ */
+export function countCedhDeck(
+  aggregate: KeyAggregate,
+  deck: { month: string; cardIds: Iterable<number> },
+  catalog: ReadonlyMap<number, CatalogCard>,
+): void {
+  aggregate.bands[CEDH_INDEX as 3]++;
+  for (const id of deck.cardIds) {
+    const releaseMonth = catalog.get(id)?.releaseMonth ?? null;
+    if (releaseMonth === null || deck.month >= releaseMonth) aggregate.cedhCards.set(id, (aggregate.cedhCards.get(id) ?? 0) + 1);
+  }
 }
 
 /** Decks running a card, from its packed band counts. */
@@ -234,7 +282,7 @@ export function identityMonths(keys: ReadonlyMap<string, Pick<KeyAggregate, 'ide
 
 /** Decks per bracket band for each colour identity, from the keys' own bands. */
 export function identityBands(keys: ReadonlyMap<string, Pick<KeyAggregate, 'identity' | 'bands'>>): (BandCounts | null)[] {
-  const bands = Array.from({ length: IDENTITIES }, (): BandCounts => [0, 0, 0]);
+  const bands = Array.from({ length: IDENTITIES }, noBands);
   for (const a of keys.values()) {
     const target = bands[a.identity];
     if (target) addBands(target, a.bands);
@@ -242,7 +290,10 @@ export function identityBands(keys: ReadonlyMap<string, Pick<KeyAggregate, 'iden
   return bands;
 }
 
-/** Each card's decks and band counts over every key. */
+/**
+ * Each card's decks and band counts over every key. A card's cEDH decks are summed over the keys whose counted decks
+ * run it, as the nightly baseline sums the key rows.
+ */
 export function globalCardCounts(keys: ReadonlyMap<string, KeyAggregate>): {
   decksWith: Map<number, number>;
   bandsWith: Map<number, BandCounts>;
@@ -250,7 +301,7 @@ export function globalCardCounts(keys: ReadonlyMap<string, KeyAggregate>): {
   const bandsWith = new Map<number, BandCounts>();
   for (const a of keys.values()) {
     for (const [cardId, packed] of a.cards) {
-      const bands = unpackBands(packed);
+      const bands = cardBands(a, cardId, packed);
       const sum = bandsWith.get(cardId);
       if (sum) addBands(sum, bands);
       else bandsWith.set(cardId, bands);
@@ -286,6 +337,8 @@ export interface CardStatRow {
   band_low: number;
   band_mid: number;
   band_high: number;
+  /** The key's TopDeck decks running the card (T139). */
+  band_cedh: number;
 }
 
 export function keyStatRows(keys: ReadonlyMap<string, KeyAggregate>): KeyStatRow[] {
@@ -325,7 +378,7 @@ export function cardStatRows(
   return [...keys].flatMap(([key, a]) => {
     const sinceRelease = new Map<string | null, number>();
     return [...a.cards].map(([card_id, packed]) => {
-      const [band_low, band_mid, band_high] = unpackBands(packed);
+      const [band_low, band_mid, band_high, band_cedh] = cardBands(a, card_id, packed);
       const decks_with = band_low + band_mid + band_high;
       const releaseMonth = catalog.get(card_id)?.releaseMonth ?? null;
       let since = sinceRelease.get(releaseMonth);
@@ -338,7 +391,18 @@ export function cardStatRows(
       const eligible_decks = Math.max(since, decks_with);
       const p0 = baseline.get(card_id) ?? 0;
       const inclusion_shrunk = shrunkInclusion(decks_with, eligible_decks, p0, shrinkAlpha);
-      return { key, card_id, decks_with, eligible_decks, inclusion_shrunk, synergy: inclusion_shrunk - p0, band_low, band_mid, band_high };
+      return {
+        key,
+        card_id,
+        decks_with,
+        eligible_decks,
+        inclusion_shrunk,
+        synergy: inclusion_shrunk - p0,
+        band_low,
+        band_mid,
+        band_high,
+        band_cedh,
+      };
     });
   });
 }
@@ -348,7 +412,7 @@ export interface GlobalStatRow {
   decks_with: number;
   eligible_decks: number;
   rate: number;
-  /** [low, mid, high], or null when unknown (the evaluation, or a stat row the precompute hasn't filled). */
+  /** [low, mid, high, cedh], or null when unknown (the evaluation, or a stat row the precompute hasn't filled). */
   band_decks_with: BandCounts | null;
 }
 
@@ -403,7 +467,7 @@ export async function mergeBaseline(
   await db`
     create temp table if not exists stg_global (
       card_id integer primary key, decks_with integer not null, eligible_decks integer not null, rate real not null,
-      band_low integer, band_mid integer, band_high integer
+      band_low integer, band_mid integer, band_high integer, band_cedh integer
     )
   `;
   await db`create temp table if not exists stg_identity (color_identity smallint primary key, deck_months text not null, bracket_counts text not null)`;
@@ -411,8 +475,8 @@ export async function mergeBaseline(
   await copyRows(
     db,
     'stg_global',
-    ['card_id', 'decks_with', 'eligible_decks', 'rate', 'band_low', 'band_mid', 'band_high'],
-    globalRows.map((r) => [r.card_id, r.decks_with, r.eligible_decks, r.rate, ...(r.band_decks_with ?? [null, null, null])]),
+    ['card_id', 'decks_with', 'eligible_decks', 'rate', 'band_low', 'band_mid', 'band_high', 'band_cedh'],
+    globalRows.map((r) => [r.card_id, r.decks_with, r.eligible_decks, r.rate, ...(r.band_decks_with ?? BRACKET_BANDS.map(() => null))]),
   );
   await copyRows(
     db,
@@ -427,7 +491,7 @@ export async function mergeBaseline(
   await db`
     insert into public.card_global_stats as g (card_id, decks_with, eligible_decks, rate, band_decks_with)
     select card_id, decks_with, eligible_decks, least(rate, 1),
-           case when band_low is not null then array[band_low, band_mid, band_high] end
+           case when band_low is not null then array[band_low, band_mid, band_high, band_cedh] end
     from stg_global
     on conflict (card_id) do update set
       decks_with = excluded.decks_with,
@@ -462,7 +526,18 @@ const KEY_COLUMNS = [
   'basic_land_count',
   'bracket_counts',
 ];
-const CARD_COLUMNS = ['key', 'card_id', 'decks_with', 'eligible_decks', 'inclusion_shrunk', 'synergy', 'band_low', 'band_mid', 'band_high'];
+const CARD_COLUMNS = [
+  'key',
+  'card_id',
+  'decks_with',
+  'eligible_decks',
+  'inclusion_shrunk',
+  'synergy',
+  'band_low',
+  'band_mid',
+  'band_high',
+  'band_cedh',
+];
 
 /**
  * Writes staged key stats: new keys get their commander_keys row, then each staged key's commander_stats and
@@ -504,7 +579,8 @@ export async function mergeKeyStats(
       synergy real not null,
       band_low integer not null,
       band_mid integer not null,
-      band_high integer not null
+      band_high integer not null,
+      band_cedh integer not null
     )
   `;
   await db`create temp table if not exists stg_emptied (commander_1 integer not null, commander_2 integer not null)`;
@@ -597,7 +673,7 @@ export async function mergeKeyStats(
   `;
   await db`
     insert into stg_commander_card_rows
-    select i.id, s.card_id, s.decks_with, s.eligible_decks, s.inclusion_shrunk, s.synergy, array[s.band_low, s.band_mid, s.band_high]
+    select i.id, s.card_id, s.decks_with, s.eligible_decks, s.inclusion_shrunk, s.synergy, array[s.band_low, s.band_mid, s.band_high, s.band_cedh]
     from stg_card_stats s
     join stg_key_ids i on i.key = s.key
   `;

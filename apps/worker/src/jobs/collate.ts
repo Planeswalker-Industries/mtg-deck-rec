@@ -601,7 +601,7 @@ async function collateSpellbook(ctx: Context, fetchRunId: number) {
         select s.variant_id, r.card_ids, coalesce(r.commander_card_ids, '{}') as commander_card_ids, s.template_names,
                coalesce(f.results, '{}') as results, coalesce(f.contextual_results, '{}') as contextual_results,
                b.bracket as min_bracket, coalesce(r.identity, 0)::smallint as color_identity, s.mana_value_needed,
-               r.unresolved, f.unknown_status, b.tag is null as unknown_tag, b.tag is not null and b.bracket is null as banned
+               s.notable_prerequisites <> '' as notable_setup, r.unresolved, f.unknown_status, b.tag is null as unknown_tag, b.tag is not null and b.bracket is null as banned
         from spellbook.combos s
         cross join lateral (
           select array_agg(c.id order by c.id) as card_ids,
@@ -648,19 +648,21 @@ async function collateSpellbook(ctx: Context, fetchRunId: number) {
         with written as (
           insert into corpus.spellbook_combos as c (
             variant_id, card_ids, commander_card_ids, template_names, results, contextual_results, min_bracket, color_identity,
-            mana_value_needed
+            mana_value_needed, notable_setup
           )
           select variant_id, card_ids, commander_card_ids, template_names, results, contextual_results, min_bracket, color_identity,
-                 mana_value_needed
+                 mana_value_needed, notable_setup
           from stg_combos
           on conflict (variant_id) do update set
             card_ids = excluded.card_ids, commander_card_ids = excluded.commander_card_ids, template_names = excluded.template_names,
             results = excluded.results, contextual_results = excluded.contextual_results, min_bracket = excluded.min_bracket,
-            color_identity = excluded.color_identity, mana_value_needed = excluded.mana_value_needed
+            color_identity = excluded.color_identity, mana_value_needed = excluded.mana_value_needed,
+            notable_setup = excluded.notable_setup
           where (c.card_ids, c.commander_card_ids, c.template_names, c.results, c.contextual_results, c.min_bracket,
-                 c.color_identity, c.mana_value_needed)
+                 c.color_identity, c.mana_value_needed, c.notable_setup)
             is distinct from (excluded.card_ids, excluded.commander_card_ids, excluded.template_names, excluded.results,
-                 excluded.contextual_results, excluded.min_bracket, excluded.color_identity, excluded.mana_value_needed)
+                 excluded.contextual_results, excluded.min_bracket, excluded.color_identity, excluded.mana_value_needed,
+                 excluded.notable_setup)
           returning 1
         )
         select count(*)::int as n from written

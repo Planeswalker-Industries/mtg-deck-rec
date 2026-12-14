@@ -12,15 +12,17 @@ import {
   type DeckStatsReport,
   type StatLine,
 } from "@mtg/core/journey";
-import { ArrowRight, Check, ChevronDown, CircleHelp, X } from "lucide-react";
+import { ArrowRight, Check, ChevronDown, CircleHelp, TriangleAlert, X } from "lucide-react";
 import { cn } from "cn";
 import { DealtCard } from "@/components/cards/dealt-card";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { PHONE_HIT_AREA, TEXT_LINK, LABEL_TITLE, FOCUS_RING } from "@/lib/constants";
+import { PHONE_HIT_AREA, TEXT_LINK, TIP_TEXT, LABEL_TITLE, FOCUS_RING } from "@/lib/constants";
 import { LevelBadge, Mark } from "./level";
 import { BudgetRow, type RoundBudget } from "./budget-row";
 import { StatRings } from "./stat-ring";
+import { TopDeckCredit } from "../topdeck-credit";
+import { Tip } from "@/components/ui/tip";
 
 /** The stripes on a previewed piece of a curve column: the card on screen would add it, or take it away. */
 const STRIPES = "repeating-linear-gradient(135deg, currentColor 0 2px, transparent 2px 4px)";
@@ -93,6 +95,7 @@ function CurveRows({
   const scale = Math.max(1, ...bars.flatMap((b, i) => [b.value + Math.max(0, moved[i]!), b.target, b.start])) * COLUMN_HEADROOM;
   const off = bars.filter((b) => !b.ok).map((b) => barLabel(b.manaValue, b.manaValue === lastIndex));
   const ignored = report.curve.state === "ignored";
+  const status = report.curve.ok ? "OK" : `${ignored ? "Ignored · off" : "Off"} at ${off.join(", ")}`;
   const reduceMotion = useReducedMotion() ?? false;
   const columns = useRef<HTMLDivElement>(null);
   const inView = useInView(columns, { once: true });
@@ -104,9 +107,11 @@ function CurveRows({
           Mana curve
           {action && <ActionLink action={action} className="ml-2 text-xs" />}
         </span>
-        <span className="text-xs text-muted-foreground tabular-nums">
-          {report.curve.ok ? "OK" : `${ignored ? "Ignored · off" : "Off"} at ${off.join(", ")}`}
-        </span>
+        {/* One word, with which bars are off behind it: the whole list beside the label ran over it on a phone (owner,
+            2026-12-14). */}
+        <Tip content={status} aria-label={`Mana curve: ${status}`} className={cn(TIP_TEXT, PHONE_HIT_AREA, "rounded-sm text-xs")}>
+          {report.curve.ok ? "OK" : ignored ? "Ignored" : "Off"}
+        </Tip>
         {flip && <FlipTag to={flip} />}
       </div>
       <div ref={columns} aria-hidden className="flex h-12 items-end gap-1 border-b border-seam">
@@ -322,6 +327,7 @@ export function DeckStatsPanel({
   after?: DeckStatsReport | null;
 }) {
   const flips = after ? stateFlips(report, after) : null;
+  const under = report.bracket.state === "under";
   const bracketFlip = flips?.get(BRACKET_LINE);
   const mana = report.stats.filter((s) => s.group === "mana");
   const roles = report.stats.filter((s) => s.group === "roles");
@@ -374,13 +380,20 @@ export function DeckStatsPanel({
       )}
       <Group title="Bracket">
         <div className={cn("flex items-center gap-2 text-sm", bracketFlip && PREVIEWED)}>
-          <Mark state={report.bracket.ok ? "ok" : "off"} />
+          {under ? (
+            <TriangleAlert role="img" aria-label="Warning" className="size-4 shrink-0 text-warning" />
+          ) : (
+            <Mark state={report.bracket.ok ? "ok" : "off"} />
+          )}
           <span className="flex-1">
-            {report.bracket.ok ? "Fits" : "Over"} bracket {report.bracket.chosen}
+            {/* Never "plays like N" (owner, 2026-12-14): the row says where the deck stands against the bracket asked. */}
+            {under ? "Under" : report.bracket.ok ? "Fits" : "Over"} bracket {report.bracket.chosen}
           </span>
           {bracketFlip && <FlipTag to={bracketFlip} />}
           <span className="text-xs text-muted-foreground">Estimated</span>
         </div>
+        {/* "Under" is the power reading, from TopDeck.gg's tournament decks. */}
+        {under && <TopDeckCredit />}
         {!report.bracket.ok && bracketAction && <ActionLink action={bracketAction} className="self-start text-xs" />}
         {report.bracket.combos.length > 0 && (
           <ul className="flex flex-col gap-2 text-sm">

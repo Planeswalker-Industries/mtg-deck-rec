@@ -82,8 +82,19 @@ export interface DeckIssue {
   limit?: number;
 }
 
+export interface DeckPower {
+  cuts: Record<2 | 3 | 4 | 5, number | null>;
+  rates: Record<number, number>;
+}
+
 /** What the bracket estimate read from a deck (T060). */
 export interface BracketSignals {
+  /** Null until tournament counts and calibrated cuts are both available. */
+  powerBracket: Bracket | null;
+  competitiveShare: number | null;
+  liftIds: CardId[];
+  /** Recalculate the power of the live tally as cards leave and enter. */
+  power?: DeckPower;
   gameChangerCount: number;
   /** Mass land denial (Tagger's tag, planeswalkers left out): allowed from bracket 4. */
   massLandDenialIds: CardId[];
@@ -153,7 +164,7 @@ export interface DeckAnalysis {
   deck: DeckInput;
   colorIdentity: ColorIdentity;
   commanderKey: CommanderKeyRef;
-  /** The lowest bracket the deck fits, within 2–4: 1 and 5 depend on intent. */
+  /** The higher of rules and calibrated power, from 2 through 5. */
   estimatedBracket: Bracket;
   bracketSignals: BracketSignals;
   gameChangerIds: CardId[];

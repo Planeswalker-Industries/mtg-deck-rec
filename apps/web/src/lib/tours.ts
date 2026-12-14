@@ -125,7 +125,7 @@ const DECK_START: readonly TourStep[] = [
   },
 ];
 
-/** The built deck, top to bottom with TUNE IT last (it ends the tour), approved by the owner 2026-11-25. */
+/** The built deck, top to bottom with NEXT STEPS last (it ends the tour), approved by the owner 2026-11-25. */
 const BUILD_RESULT: readonly TourStep[] = [
   { target: "build-result.list", prompt: "read", text: "Here's your new DECK, sorted by type. TAP any CARD to see it up close." },
   {

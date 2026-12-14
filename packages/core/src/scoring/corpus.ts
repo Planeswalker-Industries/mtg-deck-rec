@@ -1,6 +1,6 @@
 import type { CorpusConfidence } from '../contract';
 import type { CorpusScoring } from './config';
-import { BRACKET_BANDS } from '../formats/commander/bracket';
+import { askedBandOf, BRACKET_BANDS, COUNTED_BANDS } from '../formats/commander/bracket';
 
 /**
  * Deck counts where a commander's evidence starts to count (minDecks) and gets full weight (fullDecks). Evidence is the
@@ -209,20 +209,37 @@ export function neutralCorpusValue(knownValues: readonly number[], { neutralValu
   return sorted.length % 2 === 1 ? (sorted[mid] ?? 0) : ((sorted[mid - 1] ?? 0) + (sorted[mid] ?? 0)) / 2;
 }
 
-/** Decks per bracket band, in `BRACKET_BANDS` order: [low, mid, high] (T114). */
-export type BracketBandCounts = [number, number, number];
+/**
+ * Decks per bracket band, in `BRACKET_BANDS` order: [low, mid, high, cedh] (T114, T139). The counted three sum to the
+ * decks behind the rate; `cedh` holds the tournament decks beside them (`countedBandTotal`).
+ */
+export type BracketBandCounts = [number, number, number, number];
 
-/** Band counts stored as jsonb, `{"low": n, "mid": n, "high": n}`; null while unfilled (`{}`) or malformed. */
+/** Entries before the cedh group (T139): what rows written before it hold. */
+const PRE_CEDH_BANDS = COUNTED_BANDS.length;
+
+/** The decks the counted bands hold, without `cedh`: what a band's share is taken of. */
+export const countedBandTotal = (bands: Readonly<BracketBandCounts>): number => bands[0] + bands[1] + bands[2];
+
+/**
+ * Band counts stored as jsonb, `{"low": n, "mid": n, "high": n, "cedh": n}`; null while unfilled (`{}`) or malformed.
+ * A row written before the cedh group has no `cedh` and reads as none.
+ */
 export function parseBracketCounts(value: unknown): BracketBandCounts | null {
   if (typeof value !== 'object' || value === null) return null;
   const record = value as Readonly<Record<string, unknown>>;
-  const bands = BRACKET_BANDS.map((band) => record[band]);
+  const bands = BRACKET_BANDS.map((band) => (band === 'cedh' && record[band] === undefined ? 0 : record[band]));
   return bands.every((n): n is number => typeof n === 'number') ? (bands as BracketBandCounts) : null;
 }
 
-/** Band counts stored as an array, [low, mid, high]; null while unfilled or the wrong length. */
+/**
+ * Band counts stored as an array, [low, mid, high, cedh]; null while unfilled or the wrong length. A three-entry array,
+ * written before the cedh group, reads as no cEDH decks.
+ */
 export function bracketBandArray(value: readonly number[] | null | undefined): BracketBandCounts | null {
-  return value && value.length === BRACKET_BANDS.length ? ([...value] as BracketBandCounts) : null;
+  if (!value) return null;
+  if (value.length === BRACKET_BANDS.length) return [...value] as BracketBandCounts;
+  return value.length === PRE_CEDH_BANDS ? ([...value, 0] as BracketBandCounts) : null;
 }
 
 /**
@@ -234,11 +251,11 @@ export function sourcesBandCounts(
   bandsOf: (keyId: number) => BracketBandCounts | null,
 ): BracketBandCounts | null {
   if (sources.length === 0) return null;
-  let total: BracketBandCounts = [0, 0, 0];
+  const total: BracketBandCounts = [0, 0, 0, 0];
   for (const source of sources) {
     const bands = bandsOf(source.id);
     if (!bands) return null;
-    total = [total[0] + source.weight * bands[0], total[1] + source.weight * bands[1], total[2] + source.weight * bands[2]];
+    for (let b = 0; b < total.length; b++) total[b] = (total[b] ?? 0) + source.weight * (bands[b] ?? 0);
   }
   return total;
 }
@@ -249,4 +266,63 @@ export function sumBracketBands(parts: readonly (BracketBandCounts | null)[]): B
     parts.map((_, id) => ({ id, weight: 1 })),
     (id) => parts[id] ?? null,
   );
+}
+
+/** Colour identities, as bitmasks of the five colours: an identity-indexed band list has this many entries. */
+const IDENTITY_COUNT = 32;
+
+/**
+ * Decks per band of every colour identity that covers a card's: the decks that could run it. `byIdentity` is indexed by
+ * identity bitmask (`corpus_identity_stats`); an unfilled identity adds nothing.
+ */
+export function coveringBandCounts(byIdentity: readonly (BracketBandCounts | null)[], cardIdentity: number): BracketBandCounts {
+  const total: BracketBandCounts = [0, 0, 0, 0];
+  for (let identity = 0; identity < IDENTITY_COUNT; identity++) {
+    const bands = byIdentity[identity];
+    if (!bands || (cardIdentity & ~identity) !== 0) continue;
+    for (let b = 0; b < total.length; b++) total[b] = (total[b] ?? 0) + (bands[b] ?? 0);
+  }
+  return total;
+}
+
+/** What the asked group's rates are read from: a card's band counts and the decks behind them. */
+export interface BandMatchInput {
+  /** The commanders' decks running the card per band, at their weights; null when unknown (a derived pair). */
+  bandDecksWith: BracketBandCounts | null;
+  /** The commanders' decks per band, at their weights. */
+  bandDeckCounts: BracketBandCounts | null;
+  /** Corpus decks running the card per band. */
+  globalBandDecksWith: BracketBandCounts | null;
+  /** Corpus decks per band whose colours cover the card's (`coveringBandCounts`). */
+  coveringBandDecks?: BracketBandCounts | null;
+}
+
+/** A card's play rates in the group a request reads (`bandMatchedRates`). */
+export interface BandMatchedRates {
+  /** The commanders' rate in the group, shrunk toward `group`; null when their band counts are unknown. */
+  commander: number | null;
+  /** The group's rate over the corpus decks that could run the card. */
+  group: number;
+}
+
+/**
+ * A card's rates in the group a request for `bracket` reads (`askedBandOf`: bracket 5 reads `cedh`, T139): the group's
+ * rate over the decks whose colours allow the card, and the commanders' decks of the group shrunk toward it by
+ * `priorDecks`, (x + k·g) / (n + k). Commanders with no decks in the group read the group's rate: at bracket 5 a
+ * commander without tournament decks reads the cEDH rate of the card's colours.
+ *
+ * Counts are taken whole, not from each card's release month on, as the bracket tilt and lift take them: a card's age
+ * is its own feature. Null when the group's counts are unknown or empty (rows written before the cedh group, a corpus
+ * without tournament decks): the card then keeps its rates as served.
+ */
+export function bandMatchedRates(counts: BandMatchInput, bracket: number, priorDecks: number): BandMatchedRates | null {
+  const band = BRACKET_BANDS.indexOf(askedBandOf(bracket));
+  const covering = counts.coveringBandDecks?.[band] ?? 0;
+  if (!counts.globalBandDecksWith || covering <= 0) return null;
+  // A card off its decks' colours (a data slip) can't lift the group's rate past every deck.
+  const group = Math.min(1, (counts.globalBandDecksWith[band] ?? 0) / covering);
+  const { bandDecksWith, bandDeckCounts } = counts;
+  const commander =
+    bandDecksWith && bandDeckCounts ? shrunkInclusion(bandDecksWith[band] ?? 0, bandDeckCounts[band] ?? 0, group, priorDecks) : null;
+  return { commander, group };
 }

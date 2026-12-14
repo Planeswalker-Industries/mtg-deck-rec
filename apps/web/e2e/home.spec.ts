@@ -27,7 +27,7 @@ test("tapping a Popular plate moves the Highlight and its seal", async ({ page }
 test("the Commander starting point opens the commander picker", async ({ page }) => {
   await page.goto("/");
   // The hero and the closing sheet both carry the pair; the link's name includes its sub line.
-  const commander = page.getByRole("link", { name: /^Choose a Commander/ }).first();
+  const commander = page.getByRole("link", { name: /^Choose Commander/ }).first();
   await expect(commander).toHaveAttribute("href", "/deck?start=build");
 });
 

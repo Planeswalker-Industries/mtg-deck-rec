@@ -8,8 +8,9 @@
  * Spellbook adds later lands in raw instead of dropping combos. Only a combo missing something structural (its id, a
  * card's oracle id or name, a result's id) is refused.
  *
- * Deliberately left out: step-by-step descriptions and prerequisites (50 MB a day of prose a link covers), prices
- * (ours come from Scryfall), images, other formats' legality, and salt.
+ * Deliberately left out: step-by-step descriptions and easy prerequisites (50 MB a day of prose a link covers), prices
+ * (ours come from Scryfall), images, other formats' legality, and salt. Notable prerequisites are kept: they are the
+ * setup a combo needs beyond its pieces (a life total, no basics in the library), which Build must not promise.
  */
 
 /** Spellbook's bracket tags (its syntax guide, "Bracket Tags"), with the WotC bracket each is searchable as. */
@@ -60,6 +61,8 @@ export interface SpellbookCombo {
   edhrecDeckCount: number | null;
   /** Spellbook's ids for the generic combos this variant is an instance of; variants of one combo share them. */
   comboIds: number[];
+  /** Setup beyond the pieces, as published (its `notablePrerequisites`); empty when the pieces are enough. */
+  notablePrerequisites: string;
 }
 
 /** A published combo, or why the element isn't one: unpublished (any status but `OK`) or missing something it needs. */
@@ -90,7 +93,11 @@ export function spellbookVariant(body: unknown): SpellbookVariant {
     if (!card || typeof card.oracleId !== 'string' || !ORACLE_ID.test(card.oracleId) || !isText(card.name)) return MALFORMED;
     const mustBeCommander = use.mustBeCommander === true;
     const seen = cards.get(card.oracleId);
-    cards.set(card.oracleId, { oracleId: card.oracleId, name: card.name, mustBeCommander: mustBeCommander || (seen?.mustBeCommander ?? false) });
+    cards.set(card.oracleId, {
+      oracleId: card.oracleId,
+      name: card.name,
+      mustBeCommander: mustBeCommander || (seen?.mustBeCommander ?? false),
+    });
   }
   if (cards.size === 0) return MALFORMED;
 
@@ -123,6 +130,7 @@ export function spellbookVariant(body: unknown): SpellbookVariant {
       manaValueNeeded: isCount(body.manaValueNeeded) ? body.manaValueNeeded : 0,
       edhrecDeckCount: isCount(body.popularity) ? body.popularity : null,
       comboIds: [...new Set(comboIds)].sort((a, b) => a - b),
+      notablePrerequisites: typeof body.notablePrerequisites === 'string' ? body.notablePrerequisites.trim() : '',
     },
   };
 }

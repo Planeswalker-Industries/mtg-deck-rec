@@ -54,10 +54,12 @@ export interface CommanderCorpus {
   landCount: number | null;
   /** Basic lands per deck, the same way. */
   basicLandCount: number | null;
-  /** The source keys' decks per bracket band [low, mid, high] at their weights (T114); null while any is unfilled. */
+  /** The source keys' decks per bracket band [low, mid, high, cedh] at their weights (T114, T139); null while any is unfilled. */
   bandDeckCounts: BracketBandCounts | null;
   /** Corpus decks per bracket band over every colour identity; null while any identity is unfilled. */
   globalBandDeckCounts: BracketBandCounts | null;
+  /** Corpus decks per bracket band of each colour identity, indexed by identity bitmask (T139); null when unread. */
+  identityBandDeckCounts: (BracketBandCounts | null)[] | null;
   confidence: CorpusConfidence;
 }
 
@@ -115,19 +117,29 @@ export async function loadTopdeckCounted(db: PublicClient): Promise<boolean> {
   return topdeckCounted(data);
 }
 
-/** Each colour identity's corpus decks (corpus_identity_stats): per month, and per bracket band summed over them all. */
+/**
+ * Each colour identity's corpus decks (corpus_identity_stats): per month, per bracket band (indexed by identity bitmask,
+ * null where unfilled), and per band summed over them all.
+ */
 interface IdentityStats {
   months: Map<number, DeckMonths>;
+  bands: (BracketBandCounts | null)[];
   globalBands: BracketBandCounts | null;
 }
+
+/** Colour identities, as bitmasks of the five colours. */
+const IDENTITY_COUNT = 32;
 
 /** corpus_identity_stats in one read, cached like the settings; the months and band readers below share it. */
 function loadIdentityStats(db: PublicClient): Promise<IdentityStats> {
   return cachedConfig("corpus-identity-stats", async () => {
     const { data, error } = await db.from("corpus_identity_stats").select("color_identity, deck_months, bracket_counts");
     if (error) throw new Error(`Loading corpus deck counts failed: ${error.message}`);
+    const bands: (BracketBandCounts | null)[] = Array.from({ length: IDENTITY_COUNT }, () => null);
+    for (const r of data) bands[r.color_identity] = parseBracketCounts(r.bracket_counts);
     return {
       months: new Map(data.map((r) => [r.color_identity, parseNumberRecord(r.deck_months)])),
+      bands,
       globalBands: data.length > 0 ? sumBracketBands(data.map((r) => parseBracketCounts(r.bracket_counts))) : null,
     };
   });
@@ -183,6 +195,7 @@ export function commanderCorpusFrom(
   keys: readonly CommanderKeyRow[],
   config: CorpusConfig,
   globalBandDeckCounts: BracketBandCounts | null = null,
+  identityBandDeckCounts: (BracketBandCounts | null)[] | null = null,
 ): CommanderCorpus {
   const ids = [...new Set(commanderIds)].sort((a, b) => a - b);
   const { settings, available } = config;
@@ -205,6 +218,7 @@ export function commanderCorpusFrom(
     basicLandCount: null,
     bandDeckCounts: null,
     globalBandDeckCounts,
+    identityBandDeckCounts,
     confidence: "none",
   };
   if (!available || keys.length === 0) return none;
@@ -255,6 +269,7 @@ export function commanderCorpusFrom(
     basicLandCount: average((s) => s.basic_land_count),
     bandDeckCounts: sourcesBandCounts(picked.sources, (keyId) => parseBracketCounts(statsByKey.get(keyId)?.bracket_counts)),
     globalBandDeckCounts,
+    identityBandDeckCounts,
     confidence: sourcesConfidence(picked, settings),
   };
 }
@@ -305,5 +320,5 @@ export async function loadCommanderCorpus(db: PublicClient, commanderIds: readon
     readCommanderProfile(db, ids, config),
     loadIdentityStats(db),
   ]);
-  return { ...commanderCorpusFrom(ids, keys, settings, identity.globalBands), prior };
+  return { ...commanderCorpusFrom(ids, keys, settings, identity.globalBands, identity.bands), prior };
 }

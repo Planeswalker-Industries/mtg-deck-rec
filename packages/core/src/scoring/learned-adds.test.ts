@@ -161,10 +161,10 @@ const rankerV2 = (over: Record<string, unknown> = {}): LearnedRanker => {
 const v2 = (over: Partial<LearnedV2Input> = {}): LearnedV2Input => ({
   bracket: 3,
   gameChanger: false,
-  bandDecksWith: [10, 10, 10],
-  bandDeckCounts: [100, 100, 100],
-  globalBandDecksWith: [100, 100, 100],
-  globalBandDeckCounts: [1000, 1000, 1000],
+  bandDecksWith: [10, 10, 10, 0],
+  bandDeckCounts: [100, 100, 100, 0],
+  globalBandDecksWith: [100, 100, 100, 0],
+  globalBandDeckCounts: [1000, 1000, 1000, 0],
   releaseMonth: '2020-01',
   month: '2026-12',
   ...over,
@@ -196,7 +196,7 @@ describe('learned ranker v2', () => {
 
   it('tilts a card toward the band its decks lean to, shrunk toward its overall rate', () => {
     // The card runs in 30% of high decks and 5% of the others: overall 40/300.
-    const leaning = { globalBandDecksWith: [50, 50, 300] as [number, number, number] };
+    const leaning = { globalBandDecksWith: [50, 50, 300, 0] as [number, number, number, number] };
     const high = features2({ ...leaning, bracket: 5 })[at2('bracket tilt')] ?? 0;
     const low = features2({ ...leaning, bracket: 1 })[at2('bracket tilt')] ?? 0;
     const p = 400 / 3000;
@@ -207,7 +207,7 @@ describe('learned ranker v2', () => {
   });
 
   it('lifts a card the commander runs more at the asked band, relative to its own rate there', () => {
-    const lift = (bracket: number) => features2({ bracket, bandDecksWith: [2, 10, 48] })[at2('commander bracket lift')] ?? 0;
+    const lift = (bracket: number) => features2({ bracket, bandDecksWith: [2, 10, 48, 0] })[at2('commander bracket lift')] ?? 0;
     expect(lift(4)).toBeGreaterThan(0);
     expect(lift(2)).toBeLessThan(0);
     const q = 60 / 300;
@@ -215,11 +215,25 @@ describe('learned ranker v2', () => {
     expect(lift(4)).toBeCloseTo(logit((48 + 20 * q) / (100 + 20)) - logit(q));
   });
 
+  it('leaves every feature as it was whatever the cedh group holds (T139: rows without bandMatched score as before)', () => {
+    for (const bracket of [2, 3, 4, 5]) {
+      const without = features2({ bracket, bandDecksWith: [2, 10, 48, 0], globalBandDecksWith: [50, 50, 300, 0] });
+      const withCedh = features2({
+        bracket,
+        bandDecksWith: [2, 10, 48, 40],
+        bandDeckCounts: [100, 100, 100, 60],
+        globalBandDecksWith: [50, 50, 300, 700],
+        globalBandDeckCounts: [1000, 1000, 1000, 900],
+      });
+      expect([...withCedh]).toEqual([...without]);
+    }
+  });
+
   it('reads unknown bands as no tilt and no lift', () => {
     const x = features2({ bandDecksWith: null, bandDeckCounts: null, globalBandDecksWith: null, globalBandDeckCounts: null, bracket: 5 });
     expect(x[at2('bracket tilt')]).toBe(0);
     expect(x[at2('commander bracket lift')]).toBe(0);
-    const empty = features2({ bandDeckCounts: [0, 0, 0], globalBandDeckCounts: [0, 0, 0], bracket: 5 });
+    const empty = features2({ bandDeckCounts: [0, 0, 0, 0], globalBandDeckCounts: [0, 0, 0, 0], bracket: 5 });
     expect(empty[at2('bracket tilt')]).toBe(0);
     expect(empty[at2('commander bracket lift')]).toBe(0);
   });
@@ -253,7 +267,7 @@ describe('learned ranker v2', () => {
     const r = rankerV2();
     const at = (bracket: number) => learnedLinearScore(features2({ gameChanger: true, bracket }), r);
     expect(at(5)).toBeGreaterThan(at(2));
-    const b = learnedAddBreakdown(features2({ bracket: 5, globalBandDecksWith: [50, 50, 300] }), r);
+    const b = learnedAddBreakdown(features2({ bracket: 5, globalBandDecksWith: [50, 50, 300, 0] }), r);
     const sum = Object.entries(b.effectiveWeights).reduce((s, [k, w]) => s + w * (b.components[k as keyof typeof b.components] ?? 0), 0);
     expect(sum).toBeCloseTo(b.total);
   });

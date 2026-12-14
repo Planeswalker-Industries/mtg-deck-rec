@@ -8,6 +8,7 @@ import { buildDeck, landTargets, manaSymbols, splitBasics, type BasicColour, typ
 import { LEARNED_ADD_FEATURES_V2, type LearnedRanker } from './learned-adds';
 import { rankAdds, type CardPlayRates, type RankCard, type RankCorpus } from './rank';
 import { scoringConfigSchema, type ScoringConfig } from './config';
+import type { BracketRules, WinRole } from '../formats/commander/bracket';
 import { TEST_CORPUS_SETTINGS, TEST_SCORING } from './test-config';
 
 const WU = 3;
@@ -144,6 +145,40 @@ const statTargets = (types: Record<string, number>, curve: number[] = []): StatT
 
 const deckIds = (result: ReturnType<typeof buildDeck>) => result.groups.flatMap((g) => g.cards.map((c) => c.card.id as number));
 const basicCount = (result: ReturnType<typeof buildDeck>) => result.basics.reduce((n, b) => n + b.quantity, 0);
+
+describe('Build competitive share', () => {
+  it('rejects equality at the next cut and rechecks the cumulative share', () => {
+    const result = buildDeck(
+      input({
+        poolIds: [1, 2, 3],
+        powerLimit: { ceiling: 0.5, rate: (id) => (id === 1 ? 0.25 : 0.625) },
+      }),
+    );
+    expect(deckIds(result).sort()).toEqual([1, 2]);
+  });
+
+  it('prefers a card that reaches the target without treating the target as a hard minimum', () => {
+    const result = buildDeck(
+      input({
+        powerLimit: { ceiling: 0.75, target: 0.5, rate: (id) => (id === 80 ? 0.5 : 0) },
+      }),
+    );
+    expect(deckIds(buildDeck(input()))).not.toContain(80);
+    expect(deckIds(result)).toContain(80);
+    expect(deckIds(result)).toContain(1);
+  });
+
+  it('keeps the deck and permits corrective picks while already over', () => {
+    const result = buildDeck(
+      input({
+        context: context({ deck: { commanders: [COMMANDER as CardId], cards: [{ cardId: 1 as CardId, quantity: 1, section: 'main' }] } }),
+        poolIds: [2, 3],
+        powerLimit: { ceiling: 0.5, rate: (id) => (id === 2 ? 0.625 : 0.75) },
+      }),
+    );
+    expect(deckIds(result).sort()).toEqual([1, 2]);
+  });
+});
 
 describe('manaSymbols and splitBasics', () => {
   it('counts coloured symbols, hybrid split between its colours', () => {
@@ -474,7 +509,16 @@ describe('buildDeck', () => {
     ];
     const report = gradeDeck(buildTally(main, [toTallyCard(commander.summary, [])]), targets, {
       chosen: 3,
-      signals: { gameChangerCount: 0, massLandDenialIds: [], extraTurnIds: [], comboBracket: null, extraTurnLoop: false },
+      signals: {
+        gameChangerCount: 0,
+        massLandDenialIds: [],
+        extraTurnIds: [],
+        comboBracket: null,
+        powerBracket: null,
+        competitiveShare: null,
+        liftIds: [],
+        extraTurnLoop: false,
+      },
       combos: [],
       overBracketAdds: new Map(),
     });
@@ -953,4 +997,170 @@ describe("Build's scorer per mode and the pair gate (T127)", () => {
       for (const a of [1, 2, 3, 4, 5]) for (const b of [1, 2, 3, 4, 5]) expect(open.get(a)?.get(b)).toBe(global.get(a)?.get(b));
     });
   });
+});
+
+describe('win plans', () => {
+  const line: BuildInput['bracketFacts']['combos'][number] = {
+    variantId: 'finish',
+    pieces: [79, 80],
+    minBracket: 3,
+    results: ['Win the game'],
+    contextualResults: [],
+    templateNames: [],
+    missing: null,
+  };
+  const winRoutes: NonNullable<BracketRules['winRoutes']> = {
+    maxComboPieces: 3,
+    comboWinResults: ['^(Win the game|Each opponent loses the game)$', '^Infinite (combat )?damage$'],
+    combatResults: ['^Infinite (turns|combat phases)'],
+    wideBoardCreatures: 6,
+    sharedTypeMinimum: 5,
+    tagIds: { overrun: [], typalPayoff: [], deathDrain: [], sacrificeOutlet: [], tokenEngine: [], tokenDamage: [] },
+    supportResults: { combat: ['^Infinite (turns|combat phases|creature tokens)'], drain: ['^Infinite creature tokens'] },
+  };
+  /** The bracket facts with the win rules, these combos and the cards Tagger puts in each win role. */
+  const facts = (combos = [line], winRoles: Partial<Record<WinRole, Set<number>>> = {}, routes: typeof winRoutes | null = winRoutes) => ({
+    rules: { ...rules, ...(routes ? { winRoutes: routes } : {}) },
+    cards: { massLandDenial: new Set<number>(), extraTurns: new Set<number>(), winRoles },
+    combos,
+  });
+  function plan(bracket: 2 | 3 | 4 | 5, combo = line, options: Partial<BuildInput> = {}) {
+    return buildDeck(input({ includeWinPlan: true, context: context({ bracket }), bracketFacts: facts([combo]), ...options }));
+  }
+  const bodies = new Map(spells.map((c) => [c.summary.id as number, c.summary.typeLine.startsWith('Creature') ? [RAMP] : []]));
+  it('places a complete legal line only at 3 and up', () => {
+    for (const b of [3, 4, 5] as const) expect(deckIds(plan(b))).toEqual(expect.arrayContaining([79, 80]));
+    expect(deckIds(plan(2, { ...line, minBracket: 2 }))).not.toContain(79);
+    expect(deckIds(plan(3, { ...line, minBracket: 4 }))).not.toContain(79);
+  });
+  it('has no win step without the win rules', () => {
+    const result = plan(4, line, { bracketFacts: facts([line], {}, null) });
+    expect(result.winPlan?.kind).toBe('none');
+    expect(deckIds(result)).not.toEqual(expect.arrayContaining([79, 80]));
+  });
+  it('skips a combo that needs setup beyond its pieces', () => {
+    expect(plan(4, { ...line, notableSetup: true }).winPlan?.kind).toBe('none');
+    expect(plan(4, { ...line, notableSetup: false }).winPlan?.kind).toBe('combo');
+  });
+  it('needs a winning result and ignores template pieces', () => {
+    expect(deckIds(plan(4, { ...line, results: ['Infinite colorless mana'] }))).not.toContain(79);
+    expect(deckIds(plan(4, { ...line, templateNames: ['a creature'] }))).not.toContain(79);
+    const withOutlet = { ...line, pieces: [78, 79, 80], results: ['Infinite colorless mana', 'Infinite damage'] };
+    expect(plan(4, withOutlet).winPlan).toMatchObject({ kind: 'combo', reason: 'Infinite damage' });
+    expect(plan(4, { ...withOutlet, pieces: [77, 78, 79, 80] }).winPlan?.kind).toBe('none');
+  });
+  it('prefers a supported combat finish over an unrelated combo below 5', () => {
+    const overrun = { overrun: new Set([78]) };
+    const weak = new Map(playRates).set(79, rates(0.01));
+    for (const bracket of [3, 4] as const) {
+      const result = plan(bracket, line, { bracketFacts: facts([line], overrun), roles: bodies, rates: weak });
+      expect(result.winPlan?.kind).toBe('combat');
+      expect(deckIds(result)).toContain(78);
+      expect(deckIds(result)).not.toContain(79);
+    }
+    expect(plan(3, line, { bracketFacts: facts([line], overrun), roles: new Map() }).winPlan?.kind).toBe('combo');
+  });
+  it('keeps an unrelated loop out of a combat finish during fill at 4', () => {
+    const loop = { ...line, pieces: [2, 4] };
+    const result = plan(4, loop, { bracketFacts: facts([loop], { overrun: new Set([78]) }), roles: bodies });
+    expect(result.winPlan?.kind).toBe('combat');
+    expect(deckIds(result)).not.toEqual(expect.arrayContaining([2, 4]));
+  });
+  it('counts a typal payoff only with a shared creature type', () => {
+    const typal = { typalPayoff: new Set([78]) };
+    const noCombo = { ...line, results: ['Infinite colorless mana'] };
+    expect(plan(4, noCombo, { bracketFacts: facts([noCombo], typal), roles: bodies }).winPlan?.kind).toBe('combat');
+    const strict = { ...winRoutes, sharedTypeMinimum: spells.length };
+    expect(plan(4, noCombo, { bracketFacts: facts([noCombo], typal, strict), roles: bodies }).winPlan?.kind).toBe('none');
+  });
+  it('drains with tokens through a damage trigger, and with death triggers only beside a token engine', () => {
+    const noCombo = { ...line, results: ['Infinite creature tokens'] };
+    expect(plan(4, noCombo, { roles: bodies }).winPlan?.kind).toBe('none');
+    const tokens = { tokenEngine: new Set([78]), tokenDamage: new Set([77]) };
+    expect(plan(4, noCombo, { bracketFacts: facts([noCombo], tokens), roles: bodies }).winPlan).toMatchObject({
+      kind: 'drain',
+      pieces: [78, 77],
+    });
+    const landPayoff = { tokenEngine: new Set([78]), tokenDamage: new Set([lands[0]?.summary.id as number]) };
+    expect(plan(4, noCombo, { bracketFacts: facts([noCombo], landPayoff), roles: bodies }).winPlan?.kind).toBe('none');
+    const death = { deathDrain: new Set([77]), sacrificeOutlet: new Set([76]) };
+    expect(plan(4, noCombo, { bracketFacts: facts([noCombo], death), roles: bodies }).winPlan?.kind).toBe('none');
+    // The best creature, taken by the role quota before the win step.
+    const withEngine = { ...death, tokenEngine: new Set([1]) };
+    expect(plan(4, noCombo, { bracketFacts: facts([noCombo], withEngine), roles: bodies }).winPlan).toMatchObject({
+      kind: 'drain',
+      pieces: [77, 76],
+    });
+  });
+  it('rejects an off-color piece and a jointly forbidden second combo', () => {
+    const pool = new Map(cards).set(79, card(79, 'Off color', 'Instant', { identity: 4 }));
+    expect(plan(4, line, { cards: pool }).winPlan?.kind).toBe('none');
+    const forbidden = { ...line, variantId: 'other', pieces: [COMMANDER, 79, 80], minBracket: 4 };
+    const result = plan(3, line, { bracketFacts: facts([line, forbidden]) });
+    expect(result.winPlan?.kind).toBe('none');
+  });
+  it('prioritizes a tournament win even when another line includes the commander', () => {
+    const options = {
+      bracketFacts: facts([line, { ...line, variantId: 'themed', pieces: [COMMANDER, 77] }]),
+      powerLimit: { ceiling: Infinity, rate: (id: number) => (id === 79 || id === 80 ? 0.5 : 0) },
+    };
+    expect(plan(4, line, options).winPlan?.pieces).toEqual([COMMANDER, 77]);
+    const tournament = plan(5, line, options);
+    expect(tournament.winPlan?.pieces).toEqual([79, 80]);
+    expect(deckIds(tournament)).not.toContain(COMMANDER);
+  });
+  it('does not buy an unrelated piece through an open role', () => {
+    const options = {
+      availability: availability({ owned: new Map([[79, 1]]), builtDecks: [] }, new Map()),
+      poolIds: [79],
+      fillIds: [80],
+      roleTargets: [],
+      context: context({ buyFor: [RAMP] }),
+    };
+    expect(plan(3, line, options).winPlan?.kind).toBe('none');
+    const result = plan(3, line, { ...options, roles: new Map([[80, [RAMP]]]) });
+    expect(result.fillCost?.cards).toBe(1);
+    expect(result.winPlan?.kind).toBe('combo');
+  });
+  it('checks the whole purchase before spending', () => {
+    const options = {
+      availability: availability({ owned: new Map(), builtDecks: [] }, new Map()),
+      poolIds: [],
+      fillIds: [79, 80],
+      roleTargets: [],
+    };
+    const buy = (spendLeftUsd: number) => plan(3, line, { ...options, context: context({ budget: { spendLeftUsd } }) });
+    expect(deckIds(plan(3, line, options))).toEqual([]);
+    expect(deckIds(buy(1))).toEqual([]);
+    expect(buy(2).fillCost?.usd).toBe(2);
+  });
+  it('does not force a partial line through the exclusive power ceiling', () => {
+    const result = plan(3, line, {
+      powerLimit: { ceiling: 0.2, rate: (id) => (id >= 79 ? 1 : 0) },
+      roleTargets: [{ roleId: RAMP, label: 'Ramp', target: 6 }],
+    });
+    expect(result.winPlan?.kind).toBe('none');
+  });
+});
+it('uses served calibration to grade the finished deck and ranks legal, missing lifts', () => {
+  const cuts = { 2: 0, 3: 0.1, 4: 0.25, 5: 0.5 };
+  const catalog = new Map(
+    [...cards].map(([id, c]) => [
+      id,
+      {
+        rate: id === 79 ? 0.9 : id === 80 ? 0.8 : 0.6,
+        identity: c.colorIdentity,
+        gameChanger: false,
+        land: c.summary.typeLine.includes('Land'),
+        legal: c.legal,
+      },
+    ]),
+  );
+  const facts = { ...input().bracketFacts, catalog, rules: { ...rules, powerCuts: cuts } };
+  const result = buildDeck(
+    input({ bracketFacts: facts, context: context({ bracket: 5 }), poolIds: input().poolIds.filter((id) => id !== 79 && id !== 80) }),
+  );
+  expect(result.estimatedBracket).toBe(5);
+  expect(result.bracketSignals.competitiveShare).toBeCloseTo(0.6);
+  expect(result.bracketSignals.liftIds).toEqual([79, 80]);
 });

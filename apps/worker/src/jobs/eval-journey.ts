@@ -158,6 +158,8 @@ export interface JourneyInput {
   data: Data;
   brackets: BracketData;
   base: readonly EvalDeck[];
+  /** TopDeck's decks on the base side: the rates' cedh group (T139). */
+  topdeckBase: readonly EvalDeck[];
   heldOut: readonly EvalDeck[];
   settings: Settings;
   /** The blend: the snapshot's scoring without a learned row. */
@@ -236,7 +238,7 @@ async function journey(input: JourneyInput, pool: EasePool): Promise<string> {
   if (input.v2Scoring.learned?.version !== 2) throw new Error('eval:ranker --journey: the snapshot has no v2 learned row.');
   const easeParams = v4.ease;
 
-  const training = clock.time('rates', () => buildTraining(aggregate(base, data, brackets), data));
+  const training = clock.time('rates', () => buildTraining(aggregate(base, data, brackets, input.topdeckBase), data));
   const trainingDecks = groupBy(base, (d) => d.key);
   training.pairs = clock.time('pairs', () => trainingPairs(base, trainingDecks, data, settings.pairs));
   const eligible = heldOut.filter((d) => (trainingDecks.get(d.key)?.length ?? 0) >= easeParams.minDecks);

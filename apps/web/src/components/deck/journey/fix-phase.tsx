@@ -212,9 +212,11 @@ export function FixPhase({ journey, fix, hasCollection }: { journey: DeckJourney
       <PageTour id="fix" />
       {plan !== null && (
         <FixAutoSheet
+          tournament={journey.workingContext?.bracket === 5}
           moves={plan}
           lineLabel={(line) => fix.lineLabel(line).label}
           scoreWith={fix.scoreWith}
+          canApply={fix.canApplyPlan}
           onCancel={() => setPlan(null)}
           onApply={(chosen) => {
             setPlan(null);

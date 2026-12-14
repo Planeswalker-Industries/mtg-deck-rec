@@ -9,6 +9,7 @@ import { CardPlate } from "@/components/cards/card-plate";
 import { PriceTag } from "@/components/cards/buy-price";
 import { cartLinks } from "@/lib/affiliate";
 import { getApis } from "@/lib/api/client";
+import { TopDeckCredit } from "../topdeck-credit";
 import { asOfSuffix, formatUsd } from "@/lib/format";
 import { SECTION_TITLE } from "@/lib/constants";
 
@@ -61,6 +62,7 @@ export function Upgrades({
       <h3 id="review-upgrades" data-tour={tour && `${tour}.upgrades`} className={`${SECTION_TITLE} w-fit`}>
         Upgrades worth buying
       </h3>
+      {context.bracket === 5 && <TopDeckCredit />}
       {/* The total and Buy lead, as on the rest of Finish: on a phone the rows would push Buy under the docked bar. */}
       <p className="text-sm">
         {list.count.toLocaleString("en-US")} {list.count === 1 ? "card" : "cards"},{" "}
