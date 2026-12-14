@@ -20,6 +20,8 @@ import type { Availability } from '../collection/availability';
 import { COLOR_ORDER } from '../formats/commander/color-identity';
 import {
   bracketSignals,
+  CEDH_BAND_INDEX,
+  CEDH_BRACKET,
   readPower,
   powerCeiling,
   withinPower,
@@ -535,21 +537,22 @@ export function buildDeck(input: BuildInput): BuildRanking {
   // Shrink small samples toward the color-legal tournament rate.
   const tournamentRate = (id: number) => {
     const prior = power?.rate(id) ?? 0;
-    const count = corpus.bandDeckCounts?.[3] ?? 0;
-    return count ? shrunkInclusion(rates.get(id)?.bandDecksWith?.[3] ?? 0, count, prior, corpus.settings.shrinkAlpha) : prior;
+    const count = corpus.bandDeckCounts?.[CEDH_BAND_INDEX] ?? 0;
+    return count ? shrunkInclusion(rates.get(id)?.bandDecksWith?.[CEDH_BAND_INDEX] ?? 0, count, prior, corpus.settings.shrinkAlpha) : prior;
   };
   type Pick = { id: number; key: number; broken: number; scored: ReturnType<typeof marginal> };
   /** Tournament pace at 5, then band fit, power target, score and stable tie breaks. */
   const ahead = (best: Pick | null, id: number, key: number, broken: number, scored: Pick['scored']) => {
     if (!best) return true;
     const limit = power;
-    if (bracket === 5 && limit?.target && !isLand(id) && !isLand(best.id)) {
+    if (bracket === CEDH_BRACKET && limit?.target && !isLand(id) && !isLand(best.id)) {
       // Until on pace for the tournament group, prefer demonstrated play
       // within each role. Once on pace prefer this commander's tournament picks.
       const needed = limit.target * (countedSpells + 1) - competitiveTotal;
       const gain = (x: number) => Math.min(needed, limit.rate(x));
       if (gain(id) !== gain(best.id)) return gain(id) > gain(best.id);
-      if (corpus.bandDeckCounts?.[3] && tournamentRate(id) !== tournamentRate(best.id)) return tournamentRate(id) > tournamentRate(best.id);
+      if (corpus.bandDeckCounts?.[CEDH_BAND_INDEX] && tournamentRate(id) !== tournamentRate(best.id))
+        return tournamentRate(id) > tournamentRate(best.id);
     }
     if (broken !== best.broken) return broken < best.broken;
     if (power?.target && supportsTarget(id) !== supportsTarget(best.id)) return supportsTarget(id);
@@ -674,7 +677,7 @@ export function buildDeck(input: BuildInput): BuildRanking {
       .sort((a, b) => {
         const efficient = a.toFind - b.toFind || a.mana - b.mana;
         const outcome = b.route.weight - a.route.weight;
-        if (bracket === 5) return b.competitive - a.competitive || outcome || efficient || b.quality - a.quality;
+        if (bracket === CEDH_BRACKET) return b.competitive - a.competitive || outcome || efficient || b.quality - a.quality;
         const usesCommander = (route: WinPlan) => route.pieces.some((id) => commanderSet.has(id));
         const strategy =
           Number(usesCommander(b.route)) - Number(usesCommander(a.route)) ||
@@ -915,7 +918,7 @@ export function buildDeck(input: BuildInput): BuildRanking {
         mask,
         signals.competitiveShare ?? 0,
         (id) =>
-          (cards.has(id) || (!budgeted && bracket === 5)) &&
+          (cards.has(id) || (!budgeted && bracket === CEDH_BRACKET)) &&
           guard(id) &&
           (context.includeGameChangers || !isGameChanger(id)) &&
           affordable(id),

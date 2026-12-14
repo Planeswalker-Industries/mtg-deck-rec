@@ -203,7 +203,7 @@ function bracketGap(tally: DeckTally, targets: StatTargets, bracket: BracketInpu
       // The boundary itself is already over. Strict reductions are useful
       // even when several moves are needed to get below it.
       gap += 1 + share - ceiling;
-      blame([...tally.main.keys()].filter((id) => (power.rates[id] ?? 0) >= share));
+      blame([...tally.main.values()].filter((e) => (power.rates[e.card.id] ?? e.card.competitiveRate ?? 0) >= share).map((e) => e.card.id));
     }
   }
   const gameChangersOver = tally.gameChangers - gameChangerLimit(bracket.chosen);

@@ -1,6 +1,6 @@
 // packages/core/src/journey/deck-tally.ts
 import type { Bracket, BracketSignals, CardId, CardSummary, ComboRef, DeckCombo, StatChoices, StatTargets } from '../contract';
-import { estimateBracket, powerBracket, fitsBracket, type BracketRules } from '../formats/commander/bracket';
+import { estimateBracket, powerBracket, fitsBracket, underBracket, type BracketRules } from '../formats/commander/bracket';
 import { curveBucket, isFrontLand, isStatCardType, statCardType } from '../scoring/curve';
 import { isBasicLand } from './builder';
 import { CURVE_TOP_MANA_VALUE } from './deck-stats';
@@ -272,7 +272,7 @@ function bracketFits(tally: DeckTally, targets: StatTargets, input: BracketInput
   const overBracketAdd = [...input.overBracketAdds].some(([id, refs]) => inDeck(tally, id) && refs.some(comboOver));
   const estimate = estimateBracket(signals, rules);
   const ok = fitsBracket(signals, input.chosen, rules) && !overBracketAdd;
-  return { ok, under: ok && signals.powerBracket != null && estimate < input.chosen, estimate, combos };
+  return { ok, under: ok && underBracket(estimate, input.chosen, signals), estimate, combos };
 }
 
 function statLines(tally: DeckTally, targets: StatTargets): Omit<StatLine, 'start' | 'state'>[] {

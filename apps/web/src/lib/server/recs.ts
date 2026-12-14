@@ -57,7 +57,7 @@ import { loadBracketBasics } from "./brackets";
 import { fetchCardsById, rankCardOf, toCardSummary, type CardRow } from "./cards";
 import { availabilityFor, loadStandIns } from "./collection-availability";
 import { cachedConfig } from "./config-cache";
-import { changeGuard, companionRule, maskToIdentity } from "@mtg/core/commander";
+import { CEDH_BRACKET, changeGuard, companionRule, maskToIdentity, underBracket } from "@mtg/core/commander";
 import { fetchFrontRulesText } from "./card-rules";
 import { commanderKeyCounts } from "./corpus";
 import { deckStatTargets } from "./deck";
@@ -496,7 +496,7 @@ export async function getBuild(
     loadServedBuild(db, {
       commanderIds: context.deck.commanders,
       keptIds: mainDeckIds(context),
-      tournament: context.bracket === 5,
+      tournament: context.bracket === CEDH_BRACKET,
       allowGameChangers: context.includeGameChangers,
       owned: available ? available.poolIds() : null,
       limit: ADD_POOL_SIZE,
@@ -556,7 +556,7 @@ export async function getBuild(
     });
   const { winPlan, ...built } = run(served);
   let shortfall: BuildResult["shortfall"];
-  if (built.estimatedBracket < context.bracket) {
+  if (underBracket(built.estimatedBracket, context.bracket, built.bracketSignals)) {
     const comparison = available
       ? run(
           await loadServedBuild(db, {
@@ -565,7 +565,7 @@ export async function getBuild(
             allowGameChangers: context.includeGameChangers,
             owned: null,
             limit: ADD_POOL_SIZE,
-            tournament: context.bracket === 5,
+            tournament: context.bracket === CEDH_BRACKET,
           }),
           true,
         )

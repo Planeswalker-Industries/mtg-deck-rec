@@ -913,9 +913,11 @@ export function rankSwaps(
     availability?: Availability | null;
     /** Rows for owned cards that may stand in for a twin (`Availability.standInIds`). */
     standIns?: ReadonlyMap<number, RankCard>;
-    /** 'only' mode: the unfiltered pool the buy list is drawn from. */
+    /** Each card's cEDH rate, carried on a replacement for Deck stats' power reading; absent without power data. */
     catalog?: DeckBracketFacts['catalog'];
+    /** Whether swapping a card in for the target keeps the deck within its bracket (`swapGuard`); absent: no check. */
     canSwap?: (id: number) => boolean;
+    /** 'only' mode: the unfiltered pool the buy list is drawn from. */
     buyPool?: SwapPool | null;
     /** Cards the bracket keeps out (`bracketExclusions`). */
     excluded?: ReadonlySet<number>;

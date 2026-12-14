@@ -1,5 +1,6 @@
 import {
   bracketSignals,
+  CEDH_BRACKET,
   readPower,
   liftCards,
   changeGuard,
@@ -223,7 +224,7 @@ export function analyzeDeck(
       (id) => catalog.get(id)?.rate ?? 0,
     );
     // DeckInput carries no requested bracket. Use the next band for analysis.
-    const next = Math.min(5, estimateBracket(signals, rules) + 1) as 3 | 4 | 5;
+    const next = Math.min(CEDH_BRACKET, estimateBracket(signals, rules) + 1) as 3 | 4 | 5;
     signals.liftIds = liftCards(
       catalog,
       new Set(deckCardIds),

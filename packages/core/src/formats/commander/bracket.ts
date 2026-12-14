@@ -203,6 +203,14 @@ export function estimateBracket(signals: BracketSignals, rules: BracketRules): B
   return Math.max(floor, signals.powerBracket ?? 2) as Bracket;
 }
 
+/**
+ * Whether a deck plays under the bracket asked. Only a power reading can say so: the rules set limits, never a floor,
+ * so without power data (no cut points, or no cEDH rates yet) a deck within the limits is never under.
+ */
+export function underBracket(estimate: Bracket, chosen: Bracket, signals: Pick<BracketSignals, 'powerBracket'>): boolean {
+  return signals.powerBracket != null && estimate < chosen;
+}
+
 /** A collated combo (`corpus.spellbook_combos`): its named pieces and the ones that must be a commander. */
 export interface CorpusCombo extends Omit<ComboFacts, 'missing'> {
   commanderPieces: readonly number[];
@@ -344,6 +352,8 @@ export type CountedBand = (typeof COUNTED_BANDS)[number];
  */
 export const BRACKET_BANDS = [...COUNTED_BANDS, 'cedh'] as const;
 export type BracketBand = (typeof BRACKET_BANDS)[number];
+/** Where the cEDH group sits in a band array (`BRACKET_BANDS` order). */
+export const CEDH_BAND_INDEX = BRACKET_BANDS.indexOf('cedh');
 /** Brackets up to this one share the low band (1 and 2 have few decks apart). */
 const LOW_BAND_MAX_BRACKET = 2;
 /** The one bracket of the middle band. */
@@ -360,7 +370,7 @@ export const askedBandOf = (bracket: number): BracketBand => (bracket >= CEDH_BR
 
 /** The first excluded group. Bracket 1 shares the lowest measured band. */
 export function powerCeiling(chosen: Bracket, cuts: PowerCuts): number {
-  return chosen === 5 ? Infinity : (cuts[(Math.max(2, chosen) + 1) as PowerGroup] ?? Infinity);
+  return chosen === CEDH_BRACKET ? Infinity : (cuts[(Math.max(2, chosen) + 1) as PowerGroup] ?? Infinity);
 }
 
 export function withinPower(before: number, after: number, ceiling: number) {

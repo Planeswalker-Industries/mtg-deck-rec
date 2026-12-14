@@ -2282,6 +2282,11 @@ function fromSnapshot(file: string): Source {
     takenAt: s.takenAt,
   };
 }
+
+/**
+ * The bracket data with each combo reached once, through its least-played piece, rather than once per piece. Every
+ * lookup still checks all of a combo's pieces, so the combos a deck holds are the same.
+ */
 export function anchoredBrackets(input: BracketData, base: readonly EvalDeck[]): BracketData {
   // Every query here checks *all* pieces against a set (including buildFor's
   // reachable pool). Visit each variant once via its least-played piece.

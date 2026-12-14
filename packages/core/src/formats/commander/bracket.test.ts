@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cedhRates, competitiveShare, powerBracket, powerCutsFrom, type PowerCuts } from './bracket';
+import { cedhRates, competitiveShare, powerBracket, powerCutsFrom, underBracket, type PowerCuts } from './bracket';
 
 // Colour identity masks: W = 1, U = 2, R = 8 (WUBRG bit order).
 const W = 1;
@@ -85,5 +85,13 @@ describe('powerBracket', () => {
   it('skips a group without a cut, and reads past one whose cut sits lower than the group below', () => {
     expect(powerBracket(0.3, { ...cuts, 4: null })).toBe(3);
     expect(powerBracket(0.12, { 2: 0.1, 3: 0.2, 4: 0.11, 5: 0.4 })).toBe(4);
+  });
+});
+
+describe('underBracket', () => {
+  it('reads under only with a power reading: the rules alone set no floor', () => {
+    expect(underBracket(3, 4, { powerBracket: 3 })).toBe(true);
+    expect(underBracket(3, 4, { powerBracket: null })).toBe(false);
+    expect(underBracket(4, 4, { powerBracket: 4 })).toBe(false);
   });
 });

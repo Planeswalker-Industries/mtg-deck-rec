@@ -5,6 +5,7 @@ import Link from "next/link";
 import type { Route } from "next";
 import { ChevronDown, CircleCheck, CircleHelp, Info, TriangleAlert } from "lucide-react";
 import type { Bracket, BuildResult, CardId, CardSummary, StatChoice, StatChoices } from "@mtg/core/contract";
+import { underBracket } from "@mtg/core/commander";
 import { CURVE_LINE, cardsShort, deckDiff, shortOfTarget, sortCards, type CardSort, type StatLine } from "@mtg/core/journey";
 import { PriceTag } from "@/components/cards/buy-price";
 import {
@@ -616,6 +617,7 @@ export function BuildView({
   }
 
   const { result, fromCollection } = state;
+  const under = underBracket(result.estimatedBracket, request.bracket, result.bracketSignals);
   const decklist = builtList ?? buildDecklist(result);
   const { open } = result.feasibility;
   // Colors and Cost narrow the list (not the fit changes above it); the colour wheel offers only the deck's colours.
@@ -640,10 +642,9 @@ export function BuildView({
       {opening !== null && <ShuffleDeck {...OPENING_COPY[opening]} loader />}
 
       <Sheet as="div" className="flex flex-col gap-4">
-        {result.estimatedBracket < request.bracket && (
-          <BracketWarning state={state} analysisIds={liftIds} onInclude={onInclude} disabled={opening !== null} />
-        )}
-        {request.bracket === 5 && <TopDeckCredit />}
+        {under && <BracketWarning state={state} analysisIds={liftIds} onInclude={onInclude} disabled={opening !== null} />}
+        {/* The power reading behind "Sub Bracket" comes from TopDeck.gg's tournament decks, like bracket 5's cards. */}
+        {(under || request.bracket === 5) && <TopDeckCredit />}
         {request.list && fit && <p>{fitSummary(copies(request.list.entries), copies(fit.removed), copies(fit.added))}</p>}
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
           <p className={cn("flex items-center gap-2", request.list && "text-sm text-muted-foreground")}>
@@ -651,7 +652,7 @@ export function BuildView({
             {budgetShort && <TriangleAlert aria-hidden className="size-5 shrink-0 text-warning" />}
             {summary(result, fromCollection, budgetShort)}
           </p>
-          {result.estimatedBracket >= request.bracket && <BracketEstimate asked={request.bracket} estimated={result.estimatedBracket} />}
+          {!under && <BracketEstimate asked={request.bracket} estimated={result.estimatedBracket} />}
         </div>
         {shortRoles.length > 0 && <RoleShortfalls lines={shortRoles} />}
         {collectionGaps.length > 0 && <CollectionGaps gaps={collectionGaps} onChoice={onChoice} disabled={opening !== null} />}

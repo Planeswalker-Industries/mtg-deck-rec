@@ -21,6 +21,7 @@ import { PHONE_HIT_AREA, TEXT_LINK, LABEL_TITLE, FOCUS_RING } from "@/lib/consta
 import { LevelBadge, Mark } from "./level";
 import { BudgetRow, type RoundBudget } from "./budget-row";
 import { StatRings } from "./stat-ring";
+import { TopDeckCredit } from "../topdeck-credit";
 
 /** The stripes on a previewed piece of a curve column: the card on screen would add it, or take it away. */
 const STRIPES = "repeating-linear-gradient(135deg, currentColor 0 2px, transparent 2px 4px)";
@@ -387,6 +388,8 @@ export function DeckStatsPanel({
           {bracketFlip && <FlipTag to={bracketFlip} />}
           {!under && <span className="text-xs text-muted-foreground">Estimated</span>}
         </div>
+        {/* "Plays like" is the power reading, from TopDeck.gg's tournament decks. */}
+        {under && <TopDeckCredit />}
         {!report.bracket.ok && bracketAction && <ActionLink action={bracketAction} className="self-start text-xs" />}
         {report.bracket.combos.length > 0 && (
           <ul className="flex flex-col gap-2 text-sm">

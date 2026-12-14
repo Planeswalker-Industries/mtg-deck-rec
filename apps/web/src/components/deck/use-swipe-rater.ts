@@ -1,7 +1,16 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { CardId, CardSummary, CommanderKeyId, CorpusEvidence, CutReason, RecContext, SwapResult, SwapSuggestion } from "@mtg/core/contract";
+import type {
+  CardId,
+  CardSummary,
+  CommanderKeyId,
+  CorpusEvidence,
+  CutReason,
+  RecContext,
+  SwapResult,
+  SwapSuggestion,
+} from "@mtg/core/contract";
 import { isBasicLand } from "@mtg/core/journey";
 import { effectiveCapUsd, withinBudget } from "@mtg/core/scoring";
 import { getApis } from "@/lib/api/client";
@@ -35,8 +44,23 @@ export interface SwipeVote {
   value: 1 | -1;
 }
 
-/** A card's replacements as fetched: ready, or why they couldn't be. */
-export type Candidates = { status: "ready"; suggestions: SwapSuggestion[]; emptyReason: SwapResult["emptyReason"] } | { status: "error"; message: string };
+/**
+ * A card's replacements as fetched: ready, with the deck they were fetched for (`deckKeyOf`), or why they couldn't be.
+ */
+export type Candidates =
+  | { status: "ready"; suggestions: SwapSuggestion[]; emptyReason: SwapResult["emptyReason"]; deckKey: string }
+  | { status: "error"; message: string };
+
+/**
+ * The deck a replacement list was fetched for. A swap picked since can use up the bracket's room (a Game Changer, a
+ * combo's other piece, power), so a list fetched ahead of it is fetched again rather than dealt (T139).
+ */
+function deckKeyOf(context: RecContext): string {
+  return context.deck.cards
+    .map((c) => `${c.section}:${c.cardId}x${c.quantity}`)
+    .sort()
+    .join(",");
+}
 
 /** Replacement lists load for the current card and the next one, so the next card is ready when it comes up. */
 const PRELOAD = 2;
@@ -107,13 +131,29 @@ export function useSwipeRater({
   onNothingDealt?: (() => void) | undefined;
 }) {
   const [targetIndex, setTargetIndex] = useState(() =>
-    startAt === undefined ? 0 : Math.max(0, targets.findIndex((t) => t.card.id === startAt)),
+    startAt === undefined
+      ? 0
+      : Math.max(
+          0,
+          targets.findIndex((t) => t.card.id === startAt),
+        ),
   );
   const [candidateIndex, setCandidateIndex] = useState(0);
   const [results, setResults] = useState<ReadonlyMap<number, Candidates>>(() => new Map(cache ?? []));
   const [voteError, setVoteError] = useState<string | null>(null);
   const [declinedAtStart] = useState(() => new Set(declined.map((d) => `${d.targetId}:${d.replacementId}`)));
-  const requested = useRef(new Set<number>(cache?.keys() ?? []));
+  /** The cards asked for, with the deck each was asked for. */
+  const requested = useRef(
+    new Map<number, string>([...(cache ?? [])].flatMap(([id, c]) => (c.status === "ready" ? [[id, c.deckKey] as const] : []))),
+  );
+  const deckKey = deckKeyOf(context);
+  // A card's list counts only for the deck it was fetched for, except a picked swap's: it was picked from that list,
+  // and the deck now holds its replacement.
+  const current = (id: number) => {
+    const r = results.get(id);
+    if (r?.status !== "ready" || r.deckKey === deckKey || picked.some((p) => p.target.id === id)) return r;
+    return undefined;
+  };
   const sessionId = useRef<string | null>(null);
   /** Deck tool: each card's replacements as recorded for the accept rate (T065), once per sitting. */
   const batches = useRef(new Map<number, RecBatch>());
@@ -137,7 +177,7 @@ export function useSwipeRater({
     const card = targets[i]!.card;
     if (skipTarget?.(card)) return true;
     if (!skipEmpty) return false;
-    const r = results.get(card.id);
+    const r = current(card.id);
     return r?.status === "ready" && r.suggestions.length === 0;
   };
   let index = targetIndex;
@@ -159,7 +199,7 @@ export function useSwipeRater({
   }
   // A sitting that skips empties only browses onto a card whose replacements are in: one that came back empty would be
   // stepped past, and at the end of the list that would finish the sitting.
-  const browsable = (i: number | null) => i !== null && (!skipEmpty || results.has(targets[i]!.card.id));
+  const browsable = (i: number | null) => i !== null && (!skipEmpty || current(targets[i]!.card.id) !== undefined);
 
   useEffect(() => {
     if (!allSkipped) return;
@@ -175,23 +215,31 @@ export function useSwipeRater({
   useEffect(() => {
     if (aheadKey === "") return;
     for (const id of aheadKey.split(",").map((s) => Number(s) as CardId)) {
-      if (requested.current.has(id)) continue;
-      requested.current.add(id);
+      if (requested.current.get(id) === deckKey || (requested.current.has(id) && picked.some((p) => p.target.id === id))) continue;
+      const askedFor = deckKey;
+      requested.current.set(id, askedFor);
       void getApis()
         .recs.swap({ context, targetCardId: id })
         .then((r) => {
           const next: Candidates = r.ok
-            ? { status: "ready", suggestions: mode === "rater" ? shuffled(r.data.suggestions.slice(0, RATER_CANDIDATES)) : r.data.suggestions, emptyReason: r.data.emptyReason }
+            ? {
+                status: "ready",
+                suggestions: mode === "rater" ? shuffled(r.data.suggestions.slice(0, RATER_CANDIDATES)) : r.data.suggestions,
+                emptyReason: r.data.emptyReason,
+                deckKey: askedFor,
+              }
             : { status: "error", message: r.error.message };
+          // An answer for a deck since changed was asked again, and the newer answer wins.
+          if (requested.current.get(id) !== askedFor) return;
           // A failure isn't kept: the next sitting asks again.
           if (next.status === "ready") cache?.set(id, next);
           setResults((prev) => new Map(prev).set(id, next));
         });
     }
-  }, [aheadKey, context, mode, cache]);
+  }, [aheadKey, context, deckKey, picked, mode, cache]);
 
   const target = targets[index] ?? null;
-  const loaded = target ? results.get(target.card.id) : undefined;
+  const loaded = target ? current(target.card.id) : undefined;
   const cap = effectiveCapUsd(context.budget);
   // In the deck tool, a card already swapped in is in the deck now, and one swapped out was just taken out, so neither
   // is offered again; nor is one the player passed on for this card in an earlier sitting.
@@ -319,7 +367,7 @@ export function useSwipeRater({
     target,
     /** undefined while the replacements are loading. */
     loaded,
-    emptyReason: loaded?.status === "ready" && loaded.suggestions.length === 0 ? loaded.emptyReason ?? null : null,
+    emptyReason: loaded?.status === "ready" && loaded.suggestions.length === 0 ? (loaded.emptyReason ?? null) : null,
     candidate,
     candidateIndex,
     candidateCount: candidates.length,

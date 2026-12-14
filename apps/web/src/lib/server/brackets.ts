@@ -8,6 +8,7 @@ import {
 } from "@mtg/core/commander";
 import type { DeckBracketFacts } from "@mtg/core/scoring";
 import { cachedConfig } from "./config-cache";
+import { logError } from "./error-log";
 import type { PublicClient } from "./supabase";
 
 /** `app_config.brackets` (public): the bracket rules' tags and limits (T060), cached per instance for a minute. */
@@ -35,12 +36,21 @@ export async function loadBracketBasics(db: PublicClient): Promise<Omit<DeckBrac
   return { rules, cards, ...(catalog.size && rules.powerCuts ? { catalog } : {}) };
 }
 
-/** One cached read for the catalog. Also covers cards absent from a commander pool. */
-export function loadPowerCatalog(db: PublicClient): Promise<PowerCatalog> {
-  return cachedConfig("bracket_power_rates", async () => {
-    const { data, error } = await db.rpc("bracket_power_rates");
-    if (error) throw new Error("Loading tournament counts failed: " + error.message);
-    const rows = (data ?? []) as [number, number, number, boolean, boolean, boolean][];
-    return new Map(rows.map(([id, rate, identity, gameChanger, legal, land]) => [id, { rate, identity, gameChanger, legal, land }]));
-  });
+/**
+ * One cached read for the catalog. Also covers cards absent from a commander pool. The power reading is an addition to
+ * the bracket rules, never a dependency: when the read fails (a schema without `bracket_power_rates`, a slow database)
+ * requests go on with the rules alone, and the failure opens a warning ticket. A failed read isn't cached.
+ */
+export async function loadPowerCatalog(db: PublicClient): Promise<PowerCatalog> {
+  try {
+    return await cachedConfig("bracket_power_rates", async () => {
+      const { data, error } = await db.rpc("bracket_power_rates");
+      if (error) throw new Error("Loading tournament counts failed: " + error.message);
+      const rows = (data ?? []) as [number, number, number, boolean, boolean, boolean][];
+      return new Map(rows.map(([id, rate, identity, gameChanger, legal, land]) => [id, { rate, identity, gameChanger, legal, land }]));
+    });
+  } catch (error) {
+    logError({ area: "brackets.powerCatalog", error, level: "warning" });
+    return new Map();
+  }
 }
