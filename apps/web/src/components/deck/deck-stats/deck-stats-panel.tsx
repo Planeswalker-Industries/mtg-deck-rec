@@ -386,13 +386,13 @@ export function DeckStatsPanel({
             <Mark state={report.bracket.ok ? "ok" : "off"} />
           )}
           <span className="flex-1">
+            {/* Never "plays like N" (owner, 2026-12-14): the row says where the deck stands against the bracket asked. */}
             {under ? "Under" : report.bracket.ok ? "Fits" : "Over"} bracket {report.bracket.chosen}
-            {under && <> · plays like {report.bracket.estimate}</>}
           </span>
           {bracketFlip && <FlipTag to={bracketFlip} />}
-          {!under && <span className="text-xs text-muted-foreground">Estimated</span>}
+          <span className="text-xs text-muted-foreground">Estimated</span>
         </div>
-        {/* "Plays like" is the power reading, from TopDeck.gg's tournament decks. */}
+        {/* "Under" is the power reading, from TopDeck.gg's tournament decks. */}
         {under && <TopDeckCredit />}
         {!report.bracket.ok && bracketAction && <ActionLink action={bracketAction} className="self-start text-xs" />}
         {report.bracket.combos.length > 0 && (
