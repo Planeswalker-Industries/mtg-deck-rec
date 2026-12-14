@@ -68,7 +68,8 @@ export function GameChangersView() {
         <RouterLink to="/audit-log?action=admin.game_changer_" className={TEXT_LINK}>
           audit log
         </RouterLink>
-        . This server uses a change at once; the others within a minute, and card search when the search index next syncs.
+        . Builds follow at once on this server and within a minute on the others. Deck checks and card search read whether a card is a Game
+        Changer from the search index, so they follow when it next syncs.
       </p>
       {list.isError && <ErrorText>{list.error.message}</ErrorText>}
       {list.isPending && (
@@ -354,7 +355,7 @@ function ConfirmChange({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
-          <DialogDescription>{description} Decks and recommendations follow within a minute.</DialogDescription>
+          <DialogDescription>{description} Builds follow within a minute; deck checks when the search index next syncs.</DialogDescription>
         </DialogHeader>
         {save.isError && <ErrorText>{save.error.message}</ErrorText>}
         <DialogFooter>
