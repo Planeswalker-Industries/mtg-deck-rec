@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState, type ComponentProps } from "react";
-import { ChevronDown, ChevronUp } from "lucide-react";
+import { ChevronDown, ChevronUp, TriangleAlert } from "lucide-react";
 import type { StatLine } from "@mtg/core/journey";
 import { cn } from "cn";
 import { Drawer, DrawerContent, DrawerTitle } from "@/components/ui/drawer";
@@ -103,7 +103,12 @@ export function DeckStatsFooter({ className, dock, ...panel }: PanelProps & { cl
             else openSheet();
           }}
         >
-          <span className="justify-self-start text-base font-semibold text-primary">Deck stats</span>
+          <span className="flex items-center gap-1 justify-self-start text-base font-semibold text-primary">
+            Deck stats
+            {report.bracket.state === "under" && (
+              <TriangleAlert role="img" aria-label={`Under bracket ${report.bracket.chosen}`} className="size-4 shrink-0 text-warning" />
+            )}
+          </span>
           {panel.money ? <MoneySlot money={panel.money} /> : <span />}
           <span data-tour="deck-stats.score" className="flex shrink-0 items-center gap-2 justify-self-end">
             {after ? (

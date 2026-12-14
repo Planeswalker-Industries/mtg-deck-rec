@@ -61,6 +61,7 @@ import { readBudgetPref, writeBudgetPref, type BudgetPrefMode } from "@/lib/budg
 import { updateSavedDeck } from "@/lib/saved-deck";
 import { asOfSuffix, formatUsd } from "@/lib/format";
 import { SelectedCommander } from "./selected-commander";
+import { TopDeckCredit } from "./topdeck-credit";
 import { BuildView, OPENING_COPY } from "./build/build-view";
 import { buildEntries, useDeckBuild, type BuildState } from "./build/use-deck-build";
 import { ToolDeckEditor, type EditorHandle } from "@/components/deckbuilder/tool-deck-editor";
@@ -862,7 +863,8 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
     if (deckBuild.state.status !== "ready") return false;
     editorHandle.current?.discard();
     if (tool.openDeck) tool.closeSavedDeck();
-    const { request, result } = deckBuild.state;
+    const { request, result, upgrade } = deckBuild.state;
+    if (upgrade?.budget) tool.changeBudget(upgrade.budget, { keepSavedDeck: true });
     const bracket = request.bracket;
     // Set before the analysis lands, so the round it starts already counts what the build spent.
     setBuilt({
@@ -1041,7 +1043,7 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
       slug: commanders[0]?.slug,
       statChoices,
       bracket: ready.request.bracket,
-      budget: ready.request.budget,
+      budget: ready.upgrade?.budget ?? ready.request.budget,
     });
   }
 
@@ -1118,6 +1120,7 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
             if (deckBuild.state.status !== "idle") void deckBuild.build({ ...deckBuild.state.request, bracket });
           }}
           onChoice={deckBuild.choose}
+          onInclude={deckBuild.include}
           onUpgrade={async (text, statChoices) => {
             deckBuild.accept();
             await openBuilt(text, "upgrade", statChoices);
@@ -1524,6 +1527,7 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
                           {journey.state.phase === "replace" && (
                             <ReplacePhase journey={journey} view={view} commanderKeyId={analysis.commanderKey.id} />
                           )}
+                          {context?.bracket === 5 && journey.state.phase !== "cut" && <TopDeckCredit />}
                         </Sheet>
                       )}
                       {/* Players who came with only a list are offered their collection at every step but Finish, where the deck bar's Add collection is the one offer. */}

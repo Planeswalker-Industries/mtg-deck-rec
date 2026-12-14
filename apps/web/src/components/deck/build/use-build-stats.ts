@@ -37,5 +37,6 @@ export function useBuildStats(result: BuildResult | null, decklist: string | nul
       }),
     ];
   }, [result]);
-  return useDeckStats({ analysis, entries, bracket });
+  const stats = useDeckStats({ analysis, entries, bracket });
+  return { stats, liftIds: analysis?.bracketSignals.liftIds };
 }

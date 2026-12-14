@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import type { Route } from "next";
 import { ChevronDown, CircleCheck, CircleHelp, Info, TriangleAlert } from "lucide-react";
@@ -23,6 +23,10 @@ import { BuyButtons, CartTotal, type BuySaveState } from "@/components/decks/buy
 import { UnsavedDeckExport } from "@/components/decks/deck-export";
 import { DeckViewToggle, SortMenu, useCardSort, useDeckView, type DeckView } from "@/components/decks/deck-view";
 import { useShoppingCart } from "@/components/decks/use-shopping-cart";
+import { getApis } from "@/lib/api/client";
+import { preparePowerOffer, type PowerOffer } from "./power-offer";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { TopDeckCredit } from "../topdeck-credit";
 import { Button } from "@/components/ui/button";
 import { ErrorText } from "@/components/ui/error-text";
 import { PageTour } from "@/components/tour/page-tour";
@@ -41,7 +45,7 @@ import {
   SECTION_TITLE,
   FOCUS_RING,
 } from "@/lib/constants";
-import { fromPrice } from "@/lib/format";
+import { formatUsd, fromPrice } from "@/lib/format";
 import { ShuffleDeck } from "../shuffle-deck";
 import { ScoreExplainer } from "../score-explainer";
 import { buildCart, buildCards, buildDecklist, buildDecklistCsv, buildEntries, type BuildRequest, type BuildState } from "./use-deck-build";
@@ -204,6 +208,95 @@ const copies = (changes: readonly { quantity: number }[]) => changes.reduce((n, 
 function fitSummary(listCopies: number, removed: number, added: number): string {
   const kept = listCopies - removed;
   return `Kept ${kept} of the list's ${listCopies} cards. ${count(removed, "card")} you don't own ${removed === 1 ? "was" : "were"} swapped for ${count(added, "card")} from your collection.`;
+}
+
+function BracketWarning({
+  state,
+  analysisIds,
+  onInclude,
+  disabled,
+}: {
+  state: Extract<BuildState, { status: "ready" }>;
+  analysisIds: CardId[] | undefined;
+  onInclude: (offer: PowerOffer) => void;
+  disabled: boolean;
+}) {
+  const { result, context, upgrade } = state;
+  const [prepared, setPrepared] = useState<{ before: BuildResult; offer: PowerOffer | null; cards: CardSummary[] } | null>(null);
+  useEffect(() => {
+    if (upgrade || !analysisIds) return;
+    let active = true;
+    async function prepare(ids: CardId[]) {
+      const offer = await preparePowerOffer(result, context, ids);
+      if (!active) return;
+      // Still show individual lifts if the combined list cannot be verified or priced.
+      const cardIds = result.bracketSignals.liftIds;
+      if (!offer && cardIds.length) {
+        const response = await getApis().catalog.collectionCards({ cardIds, setCodes: [] });
+        if (!active || !response.ok) return;
+        const found = new Map(response.data.cards.map(({ card }) => [card.id, card]));
+        setPrepared({ before: result, offer, cards: cardIds.flatMap((id) => found.get(id) ?? []) });
+      } else {
+        setPrepared({ before: result, offer, cards: offer?.cards ?? [] });
+      }
+    }
+    void prepare(analysisIds);
+    return () => {
+      active = false;
+    };
+  }, [result, context, analysisIds, upgrade]);
+  const current = prepared?.before === result ? prepared : null;
+  const offer = current?.offer;
+  return (
+    <>
+      <Alert
+        variant="warning"
+        icon={<TriangleAlert aria-hidden className="size-10 self-center" strokeWidth={1.75} />}
+        className="gap-y-0 rounded-none border-2 border-brass bg-transparent py-3 has-[>svg]:gap-x-3 *:[svg]:translate-y-0"
+      >
+        <AlertTitle className="text-base leading-5 font-bold text-warning">Sub Bracket {context.bracket}</AlertTitle>
+        <AlertDescription className="leading-5">Couldn’t reach the target. Built at {result.estimatedBracket}.</AlertDescription>
+      </Alert>
+      {current && current.cards.length > 0 && (
+        <div className="flex flex-col gap-2">
+          {offer?.approvedBudget && (
+            <p className="text-sm text-warning">
+              {offer.approvedBudget.spendUsd !== undefined && offer.approvedBudget.spendUsd > (context.budget?.spendLeftUsd ?? 0)
+                ? "Raises this deck’s budget to " + formatUsd(offer.approvedBudget.spendUsd) + "."
+                : "Exceeds the per-card limit for these cards only."}
+            </p>
+          )}
+          {offer && (
+            <Button
+              type="button"
+              variant="outline"
+              className="h-auto min-h-11 whitespace-normal"
+              disabled={disabled}
+              onClick={() => onInclude(offer)}
+            >
+              Include {count(offer.cards.length, "card")} for {formatUsd(offer.usd)} to raise power?
+            </Button>
+          )}
+          <details className="text-sm">
+            <summary className={cn(TEXT_LINK, "cursor-pointer")}>
+              {offer ? "View cards" : "View suggested cards"}
+              {offer && offer.improved.estimatedBracket > result.estimatedBracket && <> · plays like {offer.improved.estimatedBracket}</>}
+            </summary>
+            <div className="mt-2">
+              <PocketGrid
+                label="Suggested cards"
+                zoomable
+                items={current.cards.map((card) => ({
+                  card,
+                  caption: offer && !offer.usd ? "Owned" : <PriceTag price={card.price} lower />,
+                }))}
+              />
+            </div>
+          </details>
+        </div>
+      )}
+    </>
+  );
 }
 
 /** The build's estimated bracket against the one asked for: a status, so its colour comes with an icon and a word. */
@@ -372,6 +465,7 @@ export function BuildView({
   collectionImportHref,
   collectionSetAside,
   onBracket,
+  onInclude,
   onChoice,
   onUpgrade,
   onSave,
@@ -395,6 +489,7 @@ export function BuildView({
   /** What became of that save. */
   buySaved: BuySaveState;
   onBracket: (bracket: Bracket) => void;
+  onInclude: (offer: PowerOffer) => void;
   /** The player's answer for a line the collection couldn't fill. */
   onChoice: (line: string, choice: StatChoice) => void;
   /** Takes the built decklist into the deck tool's Upgrade round, or into the Deckbuilder to save it, with the answers. */
@@ -414,7 +509,7 @@ export function BuildView({
   // The built deck graded by Deck stats, the report Add reads after Tune it; shown once the analysis is in.
   const ready = state.status === "ready" ? state : null;
   const builtList = useMemo(() => (ready ? buildDecklist(ready.result) : null), [ready]);
-  const stats = useBuildStats(ready?.result ?? null, builtList, state.request.bracket);
+  const { stats, liftIds } = useBuildStats(ready?.result ?? null, builtList, state.request.bracket);
   const cartInput = useMemo(
     () => (ready ? buildCart(ready.result, ready.fromCollection ? ownedCopies : null) : NO_CART),
     [ready, ownedCopies],
@@ -545,6 +640,10 @@ export function BuildView({
       {opening !== null && <ShuffleDeck {...OPENING_COPY[opening]} loader />}
 
       <Sheet as="div" className="flex flex-col gap-4">
+        {result.estimatedBracket < request.bracket && (
+          <BracketWarning state={state} analysisIds={liftIds} onInclude={onInclude} disabled={opening !== null} />
+        )}
+        {request.bracket === 5 && <TopDeckCredit />}
         {request.list && fit && <p>{fitSummary(copies(request.list.entries), copies(fit.removed), copies(fit.added))}</p>}
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
           <p className={cn("flex items-center gap-2", request.list && "text-sm text-muted-foreground")}>
@@ -552,7 +651,7 @@ export function BuildView({
             {budgetShort && <TriangleAlert aria-hidden className="size-5 shrink-0 text-warning" />}
             {summary(result, fromCollection, budgetShort)}
           </p>
-          <BracketEstimate asked={request.bracket} estimated={result.estimatedBracket} />
+          {result.estimatedBracket >= request.bracket && <BracketEstimate asked={request.bracket} estimated={result.estimatedBracket} />}
         </div>
         {shortRoles.length > 0 && <RoleShortfalls lines={shortRoles} />}
         {collectionGaps.length > 0 && <CollectionGaps gaps={collectionGaps} onChoice={onChoice} disabled={opening !== null} />}

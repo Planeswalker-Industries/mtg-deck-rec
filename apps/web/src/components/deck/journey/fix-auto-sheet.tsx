@@ -9,6 +9,7 @@ import { CardPlate } from "@/components/cards/card-plate";
 import { Button } from "@/components/ui/button";
 import { Drawer, DrawerContent, DrawerDescription, DrawerTitle } from "@/components/ui/drawer";
 import { displayName } from "@/lib/cards";
+import { TopDeckCredit } from "../topdeck-credit";
 import type { StatScore } from "./use-fix";
 import { LABEL_TITLE } from "@/lib/constants";
 
@@ -35,6 +36,7 @@ const scoreText = (score: StatScore | null) => (score ? `${score.okCount}/${scor
  * Apply makes them as one choice, so one Undo takes them all back.
  */
 export function FixAutoSheet({
+  tournament,
   moves,
   lineLabel,
   scoreWith,
@@ -42,6 +44,7 @@ export function FixAutoSheet({
   canApply,
   onApply,
 }: {
+  tournament: boolean;
   moves: readonly FixMove[];
   lineLabel: (line: string) => string;
   scoreWith: (moves: readonly { in: CardSummary | null; out: CardSummary | null }[]) => StatScore | null;
@@ -70,6 +73,7 @@ export function FixAutoSheet({
           <div className="min-w-0">
             <DrawerTitle>Auto-Fix</DrawerTitle>
             <DrawerDescription className="text-xs">Tap a move to leave it out.</DrawerDescription>
+            {tournament && <TopDeckCredit />}
           </div>
           <p className="flex shrink-0 items-center gap-1.5 font-mono text-sm">
             <span className="sr-only">Deck stats in line: </span>

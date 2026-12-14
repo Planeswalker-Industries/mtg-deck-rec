@@ -12,7 +12,7 @@ import {
   type DeckStatsReport,
   type StatLine,
 } from "@mtg/core/journey";
-import { ArrowRight, Check, ChevronDown, CircleHelp, X } from "lucide-react";
+import { ArrowRight, Check, ChevronDown, CircleHelp, TriangleAlert, X } from "lucide-react";
 import { cn } from "cn";
 import { DealtCard } from "@/components/cards/dealt-card";
 import { Button } from "@/components/ui/button";
@@ -322,6 +322,7 @@ export function DeckStatsPanel({
   after?: DeckStatsReport | null;
 }) {
   const flips = after ? stateFlips(report, after) : null;
+  const under = report.bracket.state === "under";
   const bracketFlip = flips?.get(BRACKET_LINE);
   const mana = report.stats.filter((s) => s.group === "mana");
   const roles = report.stats.filter((s) => s.group === "roles");
@@ -374,12 +375,17 @@ export function DeckStatsPanel({
       )}
       <Group title="Bracket">
         <div className={cn("flex items-center gap-2 text-sm", bracketFlip && PREVIEWED)}>
-          <Mark state={report.bracket.ok ? "ok" : "off"} />
+          {under ? (
+            <TriangleAlert role="img" aria-label="Warning" className="size-4 shrink-0 text-warning" />
+          ) : (
+            <Mark state={report.bracket.ok ? "ok" : "off"} />
+          )}
           <span className="flex-1">
-            {report.bracket.ok ? "Fits" : "Over"} bracket {report.bracket.chosen}
+            {under ? "Under" : report.bracket.ok ? "Fits" : "Over"} bracket {report.bracket.chosen}
+            {under && <> · plays like {report.bracket.estimate}</>}
           </span>
           {bracketFlip && <FlipTag to={bracketFlip} />}
-          <span className="text-xs text-muted-foreground">Estimated</span>
+          {!under && <span className="text-xs text-muted-foreground">Estimated</span>}
         </div>
         {!report.bracket.ok && bracketAction && <ActionLink action={bracketAction} className="self-start text-xs" />}
         {report.bracket.combos.length > 0 && (
