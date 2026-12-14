@@ -439,6 +439,9 @@ const analyze = (deck: DeckInput): DeckAnalysis => {
       massLandDenialIds: [],
       extraTurnIds: [],
       comboBracket: null,
+      powerBracket: 2,
+      competitiveShare: 0,
+      liftIds: [],
       extraTurnLoop: false,
     },
     gameChangerIds,
@@ -805,7 +808,16 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
             owned,
           ),
           estimatedBracket: gameChangerCount === 0 ? 2 : gameChangerCount <= 3 ? 3 : 4,
-          bracketSignals: { gameChangerCount, massLandDenialIds: [], extraTurnIds: [], comboBracket: null, extraTurnLoop: false },
+          bracketSignals: {
+            gameChangerCount,
+            massLandDenialIds: [],
+            extraTurnIds: [],
+            comboBracket: null,
+            powerBracket: 2,
+            competitiveShare: 0,
+            liftIds: [],
+            extraTurnLoop: false,
+          },
           feasibility: { slots, filled: placed - fills.length, filledByValue: fills.length, open: slots - placed, collectionGaps },
           ...(owned && (fill === 'value' || buyingRamp)
             ? {

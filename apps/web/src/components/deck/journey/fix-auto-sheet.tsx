@@ -39,12 +39,14 @@ export function FixAutoSheet({
   lineLabel,
   scoreWith,
   onCancel,
+  canApply,
   onApply,
 }: {
   moves: readonly FixMove[];
   lineLabel: (line: string) => string;
   scoreWith: (moves: readonly { in: CardSummary | null; out: CardSummary | null }[]) => StatScore | null;
   onCancel: () => void;
+  canApply: (moves: readonly FixMove[]) => boolean;
   onApply: (moves: FixMove[]) => void;
 }) {
   /** The moves the player took out of the plan, by their place in it. */
@@ -129,7 +131,7 @@ export function FixAutoSheet({
           <Button type="button" size="lg" variant="outline" onClick={onCancel}>
             Cancel
           </Button>
-          <Button type="button" size="lg" disabled={chosen.length === 0} onClick={() => onApply(chosen)}>
+          <Button type="button" size="lg" disabled={chosen.length === 0 || !canApply(chosen)} onClick={() => onApply(chosen)}>
             Apply {chosen.length}
           </Button>
         </div>

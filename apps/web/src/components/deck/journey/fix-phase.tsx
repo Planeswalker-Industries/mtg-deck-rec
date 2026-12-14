@@ -215,6 +215,7 @@ export function FixPhase({ journey, fix, hasCollection }: { journey: DeckJourney
           moves={plan}
           lineLabel={(line) => fix.lineLabel(line).label}
           scoreWith={fix.scoreWith}
+          canApply={fix.canApplyPlan}
           onCancel={() => setPlan(null)}
           onApply={(chosen) => {
             setPlan(null);

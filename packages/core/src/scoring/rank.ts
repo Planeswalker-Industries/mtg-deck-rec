@@ -587,6 +587,7 @@ function manaFixer(
 }
 
 export function rankAdds({
+  canAdd,
   context,
   poolIds,
   cards,
@@ -609,6 +610,7 @@ export function rankAdds({
   ease = null,
   limitPerCategory,
 }: {
+  canAdd?: (id: number) => boolean;
   context: RecContext;
   /** The pool's card ids: in 'only' mode the collection's pool and the open pool together, for the buy list. */
   poolIds: readonly number[];
@@ -719,7 +721,7 @@ export function rankAdds({
     const { gap, roleIds } = roleGap([...(roles.get(cardId) ?? [])], shortfalls);
     const owning = owningOf(card, availability, standIns);
     // An owned twin the deck already holds can't stand in: the one copy is in use here.
-    if (deckIds.has(owning.summary.id)) return [];
+    if (deckIds.has(owning.summary.id) || (canAdd && !canAdd(owning.summary.id))) return [];
     // The budget (v37) leaves out unowned cards over the cap, and unpriced ones; the role queue's next card fills in.
     if (!withinBudget(owning.summary, owning.supplied, card.isBasicLand, cap)) {
       if (owning.summary.price === null) unpriced.add(cardId);
@@ -727,7 +729,9 @@ export function rankAdds({
     }
     const deck = affinityOf(cardId);
     const suggestion: AddSuggestion = {
-      card: owning.summary,
+      card: bracketFacts?.catalog
+        ? { ...owning.summary, competitiveRate: bracketFacts.catalog.get(owning.summary.id)?.rate ?? 0 }
+        : owning.summary,
       category: cardCategory(card.summary.typeLine),
       score:
         learned?.(cardId, deck ? deck.value : null) ??
@@ -894,6 +898,8 @@ export function rankSwaps(
     scoring,
     availability = null,
     standIns = NO_STAND_INS,
+    canSwap,
+    catalog,
     buyPool = null,
     excluded = NO_EXCLUSIONS,
     affinity = null,
@@ -908,6 +914,8 @@ export function rankSwaps(
     /** Rows for owned cards that may stand in for a twin (`Availability.standInIds`). */
     standIns?: ReadonlyMap<number, RankCard>;
     /** 'only' mode: the unfiltered pool the buy list is drawn from. */
+    catalog?: DeckBracketFacts['catalog'];
+    canSwap?: (id: number) => boolean;
     buyPool?: SwapPool | null;
     /** Cards the bracket keeps out (`bracketExclusions`). */
     excluded?: ReadonlySet<number>;
@@ -967,14 +975,14 @@ export function rankSwaps(
     const card = c.card.summary;
     const owning = owningOf(c.card, availability, standIns);
     // An owned twin the deck already holds can't stand in: the one copy is in use here.
-    if (inDeck.has(owning.summary.id)) return [];
+    if (inDeck.has(owning.summary.id) || (canSwap && !canSwap(owning.summary.id))) return [];
     // The budget (v37) leaves out unowned cards over the cap, and unpriced ones; the ladder fills from what is left.
     if (!withinBudget(owning.summary, owning.supplied, c.card.isBasicLand, cap)) return [];
     const deck = affinity ? deckAffinity(c.cardId, deckWithoutTarget, affinity.lifts, affinity.weights, scoring.affinity) : null;
     const known = corpusScores.get(c.cardId);
     const corpusScore = known === null ? { value: neutralCorpus, weightScale: scoring.corpus.baselineWeight } : (known ?? null);
     const suggestion: SwapSuggestion = {
-      card: owning.summary,
+      card: catalog ? { ...owning.summary, competitiveRate: catalog.get(owning.summary.id)?.rate ?? 0 } : owning.summary,
       functionalTwin: c.functionalTwin,
       match: rungOf(c),
       matchedTags: c.matchedTags,

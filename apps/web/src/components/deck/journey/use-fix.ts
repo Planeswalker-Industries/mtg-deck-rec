@@ -9,6 +9,7 @@ import {
   deckBeforeFixes,
   deckKey,
   fixBrowser,
+  fixSelectionAllowed,
   fixLines,
   MAX_FIX_IN_OPTIONS,
   MAX_FIX_OUT_OPTIONS,
@@ -336,7 +337,13 @@ export function useFix({
    */
   function reportWith(moves: readonly { in: CardSummary | null; out: CardSummary | null }[]): DeckStatsReport | null {
     if (!tally || !targets || !bracket) return null;
-    return reportWithMoves(tally, targets, bracket, choices, moves.map(asTallyMove));
+    return reportWithMoves(
+      tally,
+      targets,
+      result?.pool.power ? { ...bracket, signals: { ...bracket.signals, power: result.pool.power } } : bracket,
+      choices,
+      moves.map(asTallyMove),
+    );
   }
 
   /** The score with moves made: the moves selected in the auto-fix preview. */
@@ -383,8 +390,9 @@ export function useFix({
     /** Every move left, each found on the deck as the ones before leave it: what Auto-Fix previews. */
     plan: (): FixMove[] => (input ? planFixes(input) : []),
     /** Makes the chosen moves as one choice, and reads the pool again for the deck they leave. */
+    canApplyPlan: (moves: readonly FixMove[]) => !!input && fixSelectionAllowed(input, moves),
     applyPlan: (moves: readonly FixMove[]) => {
-      if (moves.length === 0) return;
+      if (!input || moves.length === 0 || !fixSelectionAllowed(input, moves)) return;
       journey.dispatch(...moves.map((m) => ({ type: "fix" as const, move: m })));
       setGeneration((g) => g + 1);
     },

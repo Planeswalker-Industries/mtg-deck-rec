@@ -18,6 +18,7 @@ import type { BracketData } from '../lib/bracket-data';
 import { DATA_DIR } from '../lib/config';
 import { TOPDECK_SOURCE } from '../lib/corpus';
 import {
+  anchoredBrackets,
   aggregate,
   buildFor,
   buildTraining,
@@ -30,7 +31,6 @@ import {
   startClock,
   timings,
   trainingPairs,
-  type Built,
   type Data,
   type EvalDeck,
   type Settings,
@@ -43,11 +43,11 @@ import {
  * collection, under the app's own Build settings (`app_config.scoring.build`, the snapshot's learned row or `--row`).
  * Each build is read twice: by our rules (`deckBracket`: Game Changers, mass land denial, extra turns, combos; 2 to 4)
  * and by its power (`powerBracket`: the mean cEDH rate of its nonland cards against cut points from the corpus). The
- * shown reading is the higher one; a build reaches its bracket when the shown reading is at least the bracket asked.
+ * shown reading is the higher one; only an exact shown match succeeds.
  *
  * cEDH rates and cut points come from the base side of the split only (decks up to `--held-after`). Recovery, beside it,
  * is the share of held-out decks' nonland cards the all-card build holds, for the commander's decks at that bracket
- * (TopDeck's for 5). Reads only; the report holds aggregates, never a decklist or a collection.
+ * (TopDeck's for 5). Reads only; the report holds aggregates, never a decklist or a collection. Explicit --also builds go in a separate local panel file.
  */
 
 /** Commanders built: the base's most-decked, enough to span colours and plans without one commander outweighing the rest. */
@@ -128,7 +128,8 @@ interface BuildRow {
 
 /** Runs the bracket check and writes `bracket-builds-<time>.md` under MTG_DATA_DIR/reports; returns the report's path. */
 export function runBracketBuilds(input: BracketBuildsInput): string {
-  const { data, brackets, base, settings } = input;
+  const { data, base, settings } = input;
+  const brackets = anchoredBrackets(input.brackets, base);
   const clock = startClock();
   const isNonland = (id: number) => data.nonland.has(id);
   const isGameChanger = (id: number) => data.gameChangers.has(id);
@@ -167,6 +168,7 @@ export function runBracketBuilds(input: BracketBuildsInput): string {
     return decks;
   });
   const cuts = powerCutsFrom(groupShares);
+  console.log('Calibrated power cuts', JSON.stringify(cuts));
   const read = (cardIds: readonly number[], commanderIds: readonly number[]): DeckReading => {
     const rules = rulesOf(cardIds, commanderIds);
     const share = shareOf(cardIds);
@@ -200,9 +202,12 @@ export function runBracketBuilds(input: BracketBuildsInput): string {
     .filter((k) => k.decks.length > 0)
     .sort((a, b) => b.decks.length - a.decks.length || a.key.localeCompare(b.key));
   const top = ranked.slice(0, BRACKET_BUILD_COMMANDERS);
+  const panel = new Set<string>();
+  const lists: string[] = [];
   const extras = (input.also ?? []).map((prefix) => {
     const found = ranked.find((k) => nameOf(k.decks[0]!.commanderIds).toLowerCase().startsWith(prefix.toLowerCase()));
     if (!found) throw new Error(`eval:ranker --bracket-builds: no base decks for a commander named "${prefix}…".`);
+    panel.add(found.key);
     return { ...found, extra: true };
   });
   const keys = [...top, ...extras.filter((x) => !top.some((t) => t.key === x.key))];
@@ -211,6 +216,7 @@ export function runBracketBuilds(input: BracketBuildsInput): string {
   const topdeckByKey = groupBy(input.topdeckHeldOut, (d) => d.key);
   const buildSettings: Settings = { ...settings, scoring: input.scoring };
 
+  const plans: string[] = [];
   const rows: BuildRow[] = [];
   const names = new Map<string, string>();
   clock.time('builds', () => {
@@ -224,7 +230,8 @@ export function runBracketBuilds(input: BracketBuildsInput): string {
       answers.set(5, topdeckByKey.get(key) ?? []);
       for (const asked of POWER_GROUPS) {
         for (const mode of ['allCards', 'collection'] as const) {
-          const built: Built = buildFor(
+          const ceiling = asked === 5 ? null : cuts[(asked + 1) as PowerGroup];
+          const built = buildFor(
             commanderIds,
             asked,
             model,
@@ -233,8 +240,28 @@ export function runBracketBuilds(input: BracketBuildsInput): string {
             brackets,
             month,
             mode === 'collection' ? input.collection : undefined,
+            input.scoring.corpus.bandMatched
+              ? { powerLimit: { cuts, ceiling: ceiling ?? Infinity, target: asked === 2 ? 0 : (cuts[asked] ?? 0), rate: cedhRate } }
+              : {},
           );
           const cardIds = [...built.nonbasic];
+          if (input.scoring.corpus.bandMatched && built.estimate !== read(cardIds, commanderIds).shown)
+            throw new Error('Build and independent reading differ for ' + names.get(key));
+          const plan = built.winPlan;
+          if (plan)
+            plans.push(
+              `| ${extra ? 'extra' : 'top'} | ${names.get(key)} | ${mode} | ${asked} | ${plan.kind} | ${plan.pieces.map((id) => nameOf([id])).join(' + ')} | ${plan.reason} |`,
+            );
+          if (panel.has(key)) {
+            lists.push(
+              `## ${names.get(key)} | ${asked} | ${mode}`,
+              ...commanderIds.map((id) => '1 ' + nameOf([id])),
+              '',
+              ...cardIds.map((id) => '1 ' + nameOf([id])),
+              ...built.basicCards.map(({ quantity, name }) => `${quantity} ${name}`),
+              '',
+            );
+          }
           const against = answers.get(asked)!;
           const recovery =
             mode === 'allCards' && against.length > 0
@@ -253,11 +280,23 @@ export function runBracketBuilds(input: BracketBuildsInput): string {
   });
 
   const lines = report(rows, corpusRows, cuts, names, input, rates.size);
+  if (plans.length)
+    lines.push(
+      '',
+      '## Win routes after role quotas',
+      '',
+      'Candidate lines only. Board state, sequencing and interaction still matter.',
+      '',
+      '| Group | Commander | Mode | Asked | Route | Pieces | Setup or limitation |',
+      '|---|---|---|---|---|---|---|',
+      ...plans,
+    );
   lines.push('', `Time: ${timings(clock.ms)}.`, '');
   const text = lines.join('\n');
   const dir = path.join(DATA_DIR, 'reports');
   mkdirSync(dir, { recursive: true });
   const file = path.join(dir, `bracket-builds-${new Date().toISOString().replace(/[:.]/g, '-')}.md`);
+  if (lists.length) writeFileSync(file.replace('.md', '-panel.txt'), lists.join('\n'));
   writeFileSync(file, text);
   console.log(text);
   return file;
@@ -322,7 +361,25 @@ function report(
     }),
   ];
   for (const mode of ['allCards', 'collection'] as const) {
-    lines.push('', `## ${MODE_TITLE[mode]}`, '', TABLE_HEAD, ruleFor(TABLE_HEAD));
+    const head = '| Asked | Reading | Under | Exact | Over |';
+    lines.push(
+      '',
+      `## ${MODE_TITLE[mode]}`,
+      '',
+      'Only exact shown matches count as successes. Reach is historical.',
+      '',
+      head,
+      ruleFor(head),
+    );
+    for (const asked of POWER_GROUPS) {
+      const rs = rows.filter((r) => !r.extra && r.mode === mode && r.asked === asked);
+      for (const field of ['rules', 'power', 'shown'] as const) {
+        const under = rs.filter((r) => r.reading[field] < asked).length;
+        const over = rs.filter((r) => r.reading[field] > asked).length;
+        lines.push(`| ${asked} | ${field} | ${under} | ${rs.length - under - over} | ${over} |`);
+      }
+    }
+    lines.push('', TABLE_HEAD, ruleFor(TABLE_HEAD));
     for (const asked of POWER_GROUPS) {
       const rs = rows.filter((r) => !r.extra && r.mode === mode && r.asked === asked);
       const rec = recoveries(rs);

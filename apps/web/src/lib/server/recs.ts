@@ -4,6 +4,7 @@ import type {
   AddSuggestion,
   BuildFill,
   BuildResult,
+  CardId,
   CardSummary,
   CommanderKeyId,
   CutResult,
@@ -27,6 +28,7 @@ import {
 import {
   ADD_POOL_SIZE,
   BASIC_LAND_NAMES,
+  overBracket,
   bracketExclusions,
   buildDeck,
   commanderCorpusScore,
@@ -55,13 +57,13 @@ import { loadBracketBasics } from "./brackets";
 import { fetchCardsById, rankCardOf, toCardSummary, type CardRow } from "./cards";
 import { availabilityFor, loadStandIns } from "./collection-availability";
 import { cachedConfig } from "./config-cache";
-import { companionRule, maskToIdentity } from "@mtg/core/commander";
+import { changeGuard, companionRule, maskToIdentity } from "@mtg/core/commander";
 import { fetchFrontRulesText } from "./card-rules";
 import { commanderKeyCounts } from "./corpus";
 import { deckStatTargets } from "./deck";
 import { loadStatInputs, type StatInputs } from "./deck-stats";
 import { loadScoringConfig } from "./scoring-config";
-import { loadDeckAffinity, loadServedAdds, loadServedBuild, loadServedCuts, loadServedSwapPool } from "./serving";
+import { loadDeckCombos, loadDeckAffinity, loadServedAdds, loadServedBuild, loadServedCuts, loadServedSwapPool } from "./serving";
 import type { PublicClient } from "./supabase";
 
 /**
@@ -315,6 +317,8 @@ export async function getSwapSuggestions(
   );
   return swapWithRoles(
     rankSwaps(pool, {
+      catalog: bracket.catalog,
+      canSwap: await swapGuard(db, context, targetCardId, bracket),
       context,
       limit,
       ownedBoost,
@@ -440,6 +444,7 @@ export async function getAddSuggestions(
       : buyLines(context.buyFor, deckColours);
   const companion = await withCandidateRulesText(db, deckCompanion, served.pool.rows.keys());
   const { groups, buyList, combos, unpricedSkipped } = rankAdds({
+    canAdd: changeGuard(mainCopies(context), context.deck.commanders, context.bracket, { ...bracket, combos: served.combos }),
     context,
     poolIds: served.poolIds,
     cards: rankCards(served.pool.rows),
@@ -491,6 +496,7 @@ export async function getBuild(
     loadServedBuild(db, {
       commanderIds: context.deck.commanders,
       keptIds: mainDeckIds(context),
+      tournament: context.bracket === 5,
       allowGameChangers: context.includeGameChangers,
       owned: available ? available.poolIds() : null,
       limit: ADD_POOL_SIZE,
@@ -514,32 +520,91 @@ export async function getBuild(
     }),
     ...commanderKeyCounts(corpus),
   };
-  const built = buildDeck({
-    context,
-    poolIds: served.poolIds,
-    fillIds: served.fillIds,
-    cards: rankCards(served.cards.rows),
-    rates: served.cards.rates,
-    roles: served.cards.roles,
-    corpus,
-    roleTargets,
-    roleTags,
-    scoring,
-    availability: available,
-    standIns,
-    bracketFacts: { ...bracket, combos: served.combos },
-    affinity: served.affinity,
-    basics: served.basics,
-    fill,
-    staples: served.cards.staples,
-    statTargets,
-    month: monthOf(new Date()),
-  });
+  const run = (source: typeof served, unrestricted = false) =>
+    buildDeck({
+      includeWinPlan: true,
+      context,
+      poolIds: source.poolIds,
+      fillIds: source.fillIds,
+      cards: rankCards(source.cards.rows),
+      rates: source.cards.rates,
+      roles: source.cards.roles,
+      corpus,
+      roleTargets,
+      roleTags,
+      scoring: unrestricted
+        ? {
+            ...scoring,
+            build: {
+              ...scoring.build,
+              scorer: {
+                allCards: scoring.build.scorer?.collection ?? "learned",
+                collection: scoring.build.scorer?.collection ?? "learned",
+              },
+            },
+          }
+        : scoring,
+      availability: unrestricted ? null : available,
+      standIns: unrestricted ? new Map() : standIns,
+      bracketFacts: { ...bracket, combos: source.combos },
+      affinity: source.affinity,
+      basics: source.basics,
+      fill,
+      staples: source.cards.staples,
+      statTargets,
+      month: monthOf(new Date()),
+    });
+  const { winPlan, ...built } = run(served);
+  let shortfall: BuildResult["shortfall"];
+  if (built.estimatedBracket < context.bracket) {
+    const comparison = available
+      ? run(
+          await loadServedBuild(db, {
+            commanderIds: context.deck.commanders,
+            keptIds: mainDeckIds(context),
+            allowGameChangers: context.includeGameChangers,
+            owned: null,
+            limit: ADD_POOL_SIZE,
+            tournament: context.bracket === 5,
+          }),
+          true,
+        )
+      : null;
+    const owned = new Set(available?.poolIds() ?? []);
+    const held = new Set(built.groups.flatMap((g) => g.cards.map((c) => c.card.id)));
+    const missingIds =
+      comparison?.groups.flatMap((g) =>
+        g.cards.filter((c) => c.origin !== "kept" && !owned.has(c.card.id) && !held.has(c.card.id)).map((c) => c.card.id),
+      ) ?? [];
+    const evidence = comparison
+      ? comparison.estimatedBracket < context.bracket
+        ? "The same search without the collection limit also fell short."
+        : missingIds.length
+          ? "The unrestricted build reached the target using cards outside the collection."
+          : "The unrestricted build reached the target. No missing cards were identified."
+      : "The selected cards fell below the target power threshold.";
+    const constraints = [
+      built.feasibility.open ? `${built.feasibility.open} slots remain open.` : "",
+      context.budget ? "A spending limit applied." : "",
+      !context.includeGameChangers ? "Game Changers were excluded." : "",
+      winPlan?.kind === "none" ? winPlan.reason + "." : "",
+    ].filter(Boolean);
+    shortfall = {
+      unrestricted: comparison?.estimatedBracket ?? null,
+      reason: [evidence, ...constraints].join(" "),
+      missingIds,
+      budgeted: context.budget != null,
+      excludesGameChangers: !context.includeGameChangers,
+      openSlots: built.feasibility.open,
+      winPlan: winPlan?.reason ?? null,
+    };
+  }
   return {
     mode: modeOf(context),
     commanderKey,
     confidence: corpus.confidence,
     ...built,
+    ...(shortfall ? { shortfall } : {}),
     groups: built.groups.map((g) => ({ ...g, cards: withRoles(g.cards, served.cards.roles) })),
     combos: withRoles(built.combos, served.cards.roles),
   };
@@ -672,10 +737,35 @@ export async function getFix(
     ownedBoost,
     cardCapUsd: cardCapUsd ?? null,
   });
+  const ids = [...pool.deck, ...pool.ins].map((c) => c.card.id);
+  if (bracket.catalog && bracket.rules.powerCuts) {
+    pool.power = { cuts: bracket.rules.powerCuts, rates: Object.fromEntries(ids.map((id) => [id, bracket.catalog?.get(id)?.rate ?? 0])) };
+  }
+  pool.extraTurns = [...new Set([...context.deck.commanders, ...ids])].filter((id) => bracket.cards.extraTurns.has(id));
+  const reachable = await loadDeckCombos(db, ids, context.deck.commanders);
+  pool.forbidden = reachable
+    .filter((c) => !c.templateNames.length && overBracket(c, context.bracket, bracket.rules))
+    .map((c) => c.pieces.map((id) => id as CardId));
   return {
     mode: modeOf(context),
     confidence: corpus.confidence,
     pool,
     illegalIds: fixIllegalIds(cut.suggestions),
   };
+}
+function mainCopies(context: RecContext) {
+  return context.deck.cards.flatMap((c) => (c.section === "main" ? Array<number>(c.quantity).fill(c.cardId) : []));
+}
+export async function swapGuard(
+  db: PublicClient,
+  context: RecContext,
+  targetCardId: number,
+  bracket: Awaited<ReturnType<typeof loadBracketBasics>>,
+) {
+  const main = mainCopies(context);
+  const rest = [...main];
+  const at = rest.indexOf(targetCardId);
+  if (at >= 0) rest.splice(at, 1);
+  const combos = await loadDeckCombos(db, rest, context.deck.commanders, true);
+  return changeGuard(main, context.deck.commanders, context.bracket, { ...bracket, combos }, targetCardId);
 }

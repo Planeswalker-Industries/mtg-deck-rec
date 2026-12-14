@@ -1,3 +1,4 @@
+import { loadPowerCatalog } from "./brackets";
 import type { ComboFacts } from "@mtg/core/commander";
 import type { SwapMatch, TagId, TagRef } from "@mtg/core/contract";
 import {
@@ -261,8 +262,13 @@ export async function loadDeckAffinity(
 }
 
 /** The deck's complete combos, for deck analysis. */
-export async function loadDeckCombos(db: PublicClient, cardIds: readonly number[], commanderIds: readonly number[]): Promise<ComboFacts[]> {
-  const { data, error } = await deckCombosRead(db, { cardIds, commanderIds, near: false });
+export async function loadDeckCombos(
+  db: PublicClient,
+  cardIds: readonly number[],
+  commanderIds: readonly number[],
+  near = false,
+): Promise<ComboFacts[]> {
+  const { data, error } = await deckCombosRead(db, { cardIds, commanderIds, near });
   if (error) throw new Error(`Loading the deck's combos failed: ${error.message}`);
   return combosOf(data ?? []).combos;
 }
@@ -437,6 +443,7 @@ export async function loadServedBuild(
   input: {
     commanderIds: readonly number[];
     keptIds: readonly number[];
+    tournament?: boolean;
     allowGameChangers: boolean;
     owned: readonly number[] | null;
     limit: number;
@@ -478,6 +485,31 @@ export async function loadServedBuild(
     return input.owned && part === "own" && chosen !== "baseline" ? [...of(chosen), ...of("baseline")] : of(chosen);
   };
   const ownCards = order("own");
+  let extraCombos: ComboFacts[] = [];
+  if (input.tournament && !input.owned) {
+    const catalog = await loadPowerCatalog(db);
+    const mask = commanderIds.reduce((bits, id) => bits | (catalog.get(id)?.identity ?? 0), 0);
+    const skip = new Set([...commanderIds, ...input.keptIds]);
+    const ids = [...catalog]
+      .filter(
+        ([id, c]) =>
+          !skip.has(id) && c.legal && !c.land && c.rate > 0 && !(c.identity & ~mask) && (input.allowGameChangers || !c.gameChanger),
+      )
+      .sort(([a, x], [b, y]) => y.rate - x.rate || a - b)
+      .slice(0, input.limit)
+      .map(([id]) => id);
+    const known = new Set(ownCards.map((c) => c.card_id));
+    const extra = ids.filter((id) => !known.has(id));
+    if (extra.length) {
+      const [result, combos] = await Promise.all([
+        db.rpc("serving_cards", { p_commander_ids: commanderIds, p_card_ids: extra }),
+        loadDeckCombos(db, [...input.keptIds, ...ownCards.map((c) => c.card_id ?? 0), ...extra], commanderIds),
+      ]);
+      if (result.error) throw new Error(result.error.message);
+      ownCards.push(...asCards(result.data));
+      extraCombos = combos;
+    }
+  }
   const openCards = input.owned ? order("open") : [];
   const idsOf = (cards: readonly ServingCard[]) => [...new Set(cards.flatMap((c) => (c.card_id === null ? [] : [c.card_id])))];
   const basicCards = value.basics ?? [];
@@ -505,7 +537,7 @@ export async function loadServedBuild(
     poolIds: idsOf(ownCards),
     fillIds: idsOf(openCards),
     cards,
-    combos: comboFactsOf(value.combos ?? []),
+    combos: [...new Map([...comboFactsOf(value.combos ?? []), ...extraCombos].map((c) => [c.variantId, c])).values()],
     affinity: {
       lifts: { own: pmiIndex(value.own ?? []), global: pmiIndex(value.global ?? []) },
       weights: new Map((value.cards ?? []).map(([card, rate, keyDecks]) => [card, { rate, keyDecks }])),

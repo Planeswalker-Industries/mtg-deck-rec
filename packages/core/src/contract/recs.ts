@@ -1,5 +1,5 @@
 import type { CardSummary, TagRef } from './cards';
-import type { BracketSignals, CommanderKeyRef, CorpusConfidence, DeckInput } from './decks';
+import type { DeckPower, BracketSignals, CommanderKeyRef, CorpusConfidence, DeckInput } from './decks';
 import type { Bracket, CardId, DeckId, IsoDateTime, TagId } from './ids';
 
 export type RecMode = 'collection_less' | 'collection_aware';
@@ -379,10 +379,20 @@ export interface BuildResult {
   combos: ComboSuggestion[];
   /**
    * The finished build's estimate. A build treats every bracket rule as a limit, so only kept cards (the deck it started
-   * from) can lift it above the bracket asked for; and estimates run 2–4, so bracket 1 reads as 2.
+   * from) can lift it above the bracket asked for; and the estimate includes competitive share when calibrated.
    */
   estimatedBracket: Bracket;
   bracketSignals: BracketSignals;
+  /** Evidence for explaining a shortfall. An unrestricted comparison alone cannot establish its cause. */
+  shortfall?: {
+    reason: string;
+    unrestricted: Bracket | null;
+    missingIds: CardId[];
+    budgeted: boolean;
+    excludesGameChangers: boolean;
+    openSlots: number;
+    winPlan: string | null;
+  };
   feasibility: BuildFeasibility;
   /** With `fill: 'value'` or lines in `buyFor`: what the unowned cards in the build cost. */
   fillCost?: BuildCost;
@@ -405,6 +415,10 @@ export interface FixCard {
 
 /** What Fix pairs its moves from. */
 export interface FixPool {
+  power?: DeckPower;
+  /** Forbidden combinations reachable through several successive changes. */
+  forbidden?: CardId[][];
+  extraTurns?: CardId[];
   /**
    * Candidates to bring in: each Deck stats line's best, in the order Fix tries them (best first; in 'first' mode an
    * owned card ahead of an unowned one that scores a little higher). Basic lands of the deck's colours are always

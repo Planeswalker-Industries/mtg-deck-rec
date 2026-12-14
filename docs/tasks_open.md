@@ -15,9 +15,6 @@ A ticket is a `### Tnnn: Title` heading, one line `Area · note`, then what is l
 
 Recommendations · Owner, 2026-12-11: Builds at brackets 4 and 5 read as bracket 2 to 3 on Commander Salt and EDHPlay; plan in `docs/plan_files/2026-12-12-bracket-power.md`
 
-- [ ] Refit the v2 and v4 rows and measure against the targets; hosted SQL and rollbacks
-- [ ] A way to win at brackets 3 to 5
-- [ ] The power reading in the app (contract 48), the Deck stats "under" state
 - [ ] The under-bracket alert, the Deck stats row, the TopDeck.gg credit and "Built for bracket N" on saved decks
 - [ ] Sprint end: review, mock build, e2e, release notes
 

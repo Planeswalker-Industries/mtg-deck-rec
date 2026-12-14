@@ -1,5 +1,9 @@
 import {
   bracketSignals,
+  readPower,
+  liftCards,
+  changeGuard,
+  type PowerCatalog,
   companionRule,
   deckCombo,
   deckIdentityMask,
@@ -124,6 +128,7 @@ export async function resolveDecklist(db: PublicClient, text: string): Promise<P
 
 /** What the bracket estimate reads beyond the cards (T060): the rules, the cards they watch, the deck's combos. */
 export interface DeckBracket {
+  catalog?: PowerCatalog;
   rules: BracketRules;
   cards: BracketCards;
   combos: ComboFacts[];
@@ -135,7 +140,7 @@ async function loadDeckBracket(db: PublicClient, deck: DeckInput): Promise<DeckB
   const mainIds = [...new Set(deck.cards.filter((c) => c.section === "main").map((c) => c.cardId))];
   const [basics, combos, scoring] = await Promise.all([
     loadBracketBasics(db),
-    loadDeckCombos(db, mainIds, deck.commanders),
+    loadDeckCombos(db, mainIds, deck.commanders, true),
     loadScoringConfig(),
   ]);
   return { ...basics, combos, comboSettings: scoring.combos };
@@ -207,7 +212,26 @@ export function analyzeDeck(
   const entries = deck.cards.map((e) => ({ card: toCommanderFacts(row(e.cardId)), quantity: e.quantity, section: e.section }));
   const deckCardIds = [...new Set([...deck.commanders, ...deck.cards.filter((c) => c.section === "main").map((c) => c.cardId)])];
   const gameChangerIds = deckCardIds.filter((id) => row(id).game_changer);
-  const signals = bracketSignals(deckCardIds, (id) => row(id).game_changer, bracket.cards, bracket.combos, bracket.rules);
+  let signals = bracketSignals(deckCardIds, (id) => row(id).game_changer, bracket.cards, bracket.combos, bracket.rules);
+  const { catalog, rules } = bracket;
+  if (catalog && rules.powerCuts) {
+    const main = deck.cards.flatMap((e) => (e.section === "main" ? Array<number>(e.quantity).fill(e.cardId) : []));
+    signals = readPower(
+      signals,
+      main.filter((id) => !catalog.get(id)?.land),
+      rules.powerCuts,
+      (id) => catalog.get(id)?.rate ?? 0,
+    );
+    // DeckInput carries no requested bracket. Use the next band for analysis.
+    const next = Math.min(5, estimateBracket(signals, rules) + 1) as 3 | 4 | 5;
+    signals.liftIds = liftCards(
+      catalog,
+      new Set(deckCardIds),
+      commanderRows.reduce((m, c) => m | c.color_identity, 0),
+      signals.competitiveShare ?? 0,
+      changeGuard(main, deck.commanders, next, bracket),
+    );
+  }
   const estimatedBracket = estimateBracket(signals, bracket.rules);
   // The companion's condition reads type lines, costs and keywords (and rules text, where loaded) of the starting deck.
   const companionFacts = deck.cards.some((c) => c.section === "companion")

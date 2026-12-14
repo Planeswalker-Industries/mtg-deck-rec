@@ -407,7 +407,8 @@ const APP_DIMS = LEARNED_ADD_FEATURES_V2.length;
  * The v2 columns past v1's, which this experiment's matrix takes from the app's own function under the same names: each
  * one's place in the app's vector and in the matrix.
  */
-const V2_COLUMNS = LEARNED_ADD_FEATURES_V2.slice(LEARNED_ADD_FEATURES.length).map((name) => {
+const RATE_COLUMNS = ['commander rate (logit)', 'colour baseline (logit)', 'commander rate × decks', 'baseline × decks'] as const;
+const V2_COLUMNS = [...LEARNED_ADD_FEATURES_V2.slice(LEARNED_ADD_FEATURES.length), ...RATE_COLUMNS].map((name) => {
   const matrix = (IX as Record<string, number | undefined>)[name];
   if (matrix === undefined) throw new Error(`eval:ranker: the v2 feature "${name}" has no column in the experiment's matrix.`);
   return { app: LEARNED_ADD_FEATURES_V2.indexOf(name), matrix };
@@ -1151,6 +1152,7 @@ function writeBracketColumns(world: World, inputs: readonly LearnedAddInput[], f
   inputs.forEach((input, row) => {
     const x = learnedAddFeatures(input.v2 ? { ...input, v2: { ...input.v2, bracket } } : input, world.spec);
     for (const column of V2_COLUMNS) {
+      if (!world.spec.params.bandMatched && column.app < LEARNED_ADD_FEATURES.length) continue;
       const v = x[column.app] ?? 0;
       features[row * DIMS + column.matrix] = Number.isFinite(v) ? v : 0;
     }
@@ -1742,6 +1744,7 @@ export async function evalRanker({
   bracketTest = false,
   countTopdeck = false,
   rebuild = false,
+  bandMatched = false,
   bracketBuilds = false,
   also,
   journey = false,
@@ -1797,6 +1800,7 @@ export async function evalRanker({
    * ManaBox collection in `collections`, read by our rules and by power.
    */
   bracketBuilds?: boolean;
+  bandMatched?: boolean;
   /** With `bracketBuilds`: commanders built beside the top ones, by the start of their name. */
   also?: readonly string[];
   /** The journey test (T125 Task 7b) on this split: EASE in Swap and Fix, with the v4 row from `easeRowFile`. */
@@ -1923,6 +1927,7 @@ export async function evalRanker({
     const learned = withLearned(snapshot.scoring, candidateRow ?? snapshot.learnedRanker);
     if (!learned?.learned) throw new Error('eval:ranker --bracket-builds: no learned row (the snapshot has none and no --row).');
     const buildScoring = parseScoringConfig(learned);
+    if (bandMatched) buildScoring.corpus.bandMatched = true;
     const file = runBracketBuilds({
       data,
       brackets,
@@ -1939,7 +1944,7 @@ export async function evalRanker({
       describe:
         `Run ${new Date().toISOString()} on the ${snapshot.remote ? 'hosted' : 'local'} snapshot of ${snapshot.takenAt}: decks updated after ${heldAfter} held out; ` +
         `every rate, pair and cut point from ${base.length} base decks (${baseBySource}; TopDeck ${config.countTopdeckDecks ? 'counted' : 'not counted'} in the rates). ` +
-        `Learned row: ${rowFile ? `the row from ${rowFile}` : "the snapshot's"} (${buildScoring.learned?.fittedOn ?? 'no fit note'}). EDHREC off.`,
+        `Band-matched blend and Build ceiling: ${bandMatched ? 'on' : 'off'}. Learned row: ${rowFile ? `the row from ${rowFile}` : "the snapshot's"} (${buildScoring.learned?.fittedOn ?? 'no fit note'}). EDHREC off.`,
     });
     console.log(`eval:ranker --bracket-builds: report in ${file} (${Math.round((Date.now() - started) / MS_PER_SECOND)} s).`);
     return;
@@ -2000,6 +2005,7 @@ export async function evalRanker({
     appFeatures: LEARNED_ADD_FEATURES_V4,
     without: pinned,
     // The v2 inputs: band counts from the tally's own rule and each deck's asked bracket (T114).
+    ...(bandMatched ? { bandMatched } : {}),
     counting: 'bands-v2',
   });
   const checkpointFile = path.join(
@@ -2018,6 +2024,7 @@ export async function evalRanker({
   if (easeLinks && easeStaleFrom) throw new Error('eval:ranker: --ease-links reads fresh models only; leave out --ease-stale-from.');
   const world = clock.time('world', () => buildWorld(data, content, brackets, base, topdeck.base, settings, nearDuplicate, easeOptions));
   const pool = new EasePool();
+  if (bandMatched) world.spec.params.bandMatched = true;
   world.ease = {
     pool,
     colour: new Map(),
@@ -2186,7 +2193,7 @@ export async function evalRanker({
         );
         if (live) {
           const scores = c.app.ids.map((_, row) =>
-            learnedLinearScore(Float64Array.from(c.app.features.subarray(row * world.appDims, row * world.appDims + APP_DIMS)), live),
+            learnedLinearScore(learnedAddFeatures(c.app.inputs[row]!, live), live),
           );
           rankings.set(
             LIVE_ARM,
@@ -2363,7 +2370,7 @@ export async function evalRanker({
     '',
   );
   const exportStamp = new Date().toISOString().replace(/[:.]/g, '-');
-  const exported = writeExport(ranker, exportStamp);
+  const exported = writeExport(ranker, exportStamp, bandMatched ? 'band' : '');
   lines.push(`Exported weights: ${exported.json}; SQL for app_config.learned_ranker: ${exported.sql}.`, '');
   if (pinnedRanker) {
     const variant = writeExport(pinnedRanker, exportStamp, `without-${pinnedSlug(LEARNED_ADD_FEATURES_V2, pinned)}`);

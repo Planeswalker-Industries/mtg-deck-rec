@@ -20,6 +20,11 @@ import type { Availability } from '../collection/availability';
 import { COLOR_ORDER } from '../formats/commander/color-identity';
 import {
   bracketSignals,
+  readPower,
+  powerCeiling,
+  withinPower,
+  changeGuard,
+  liftCards,
   estimateBracket,
   extraTurnLimit,
   gameChangerLimit,
@@ -30,9 +35,9 @@ import { COMMANDER_DECK_SIZE } from '../formats/commander/validate';
 import { cardCategory, roleGap, roleShortfalls } from './add';
 import { affinityTracker, deckAffinity, gatePairs, type DeckCardWeight, type PairLifts } from './affinity';
 import type { ScoringConfig } from './config';
-import { commanderShare, corpusComponent, neutralCorpusValue } from './corpus';
+import { commanderShare, corpusComponent, neutralCorpusValue, shrunkInclusion } from './corpus';
 import { effectiveCapUsd, withinBudget } from './budget';
-import { bracketExclusions, overBracket, type DeckBracketFacts } from './combos';
+import { bracketExclusions, overBracket, winRoutes, type WinPlan, type DeckBracketFacts } from './combos';
 import type { RoleTarget } from './cut';
 import { curveBucket, curveShortfall, deckCurve, isFrontLand, statCardType } from './curve';
 import { CURVE_LINE } from '../journey/deck-tally';
@@ -73,7 +78,7 @@ import { blendScore } from './swap';
  *    count, `app_config.scoring.build`), the role targets and the curve, and with `statTargets` the card types and
  *    curve Deck stats grades the deck against, so a build passes the check the player sees next.
  * 2. Role quotas: while a role is under its target (or its band's low edge, `roleFill`), the best card by m(c | picks)
- *    among those filling it. Then card
+ *    among those filling it. At 3–5 reserve a supported win route before filling card
  *    types and curve bars under the low edge of their band, the same way, without pushing another line over its own.
  * 3. Greedy fill of the remaining nonland slots: each step picks the card with the highest m(c | picks), the add score
  *    (`weights.add`) against the deck so far, so role, curve and affinity needs move with every pick, among the cards
@@ -198,6 +203,10 @@ export interface BuildAffinity {
 }
 
 export interface BuildInput {
+  /** Include route diagnostics in offline evaluations. */
+  includeWinPlan?: boolean;
+  /** Exclusive competitive-share ceiling for this bracket. Absent until the caller has calibrated cuts. */
+  powerLimit?: { cuts?: import('../formats/commander/bracket').PowerCuts; ceiling: number; target?: number; rate: (id: number) => number };
   /** The commanders, the bracket, Game Changers, the collection; its main cards are cards to keep. */
   context: RecContext;
   /** Candidates in pool order: the collection's pool with a collection, everyone's without one. */
@@ -240,6 +249,7 @@ export interface BuildInput {
 }
 
 export interface BuildRanking {
+  winPlan?: WinPlan;
   groups: { category: CardCategory; cards: BuildCard[] }[];
   basics: BuildBasics[];
   landTarget: number;
@@ -258,6 +268,17 @@ export function buildDeck(input: BuildInput): BuildRanking {
   const standIns = input.standIns ?? NO_STAND_INS;
   const bracket = context.bracket;
   const rules = bracketFacts.rules;
+  const cuts = rules.powerCuts;
+  const power =
+    input.powerLimit ??
+    (cuts && bracketFacts.catalog
+      ? {
+          cuts,
+          ceiling: powerCeiling(bracket, cuts),
+          target: bracket <= 2 ? 0 : cuts[bracket as 3 | 4 | 5],
+          rate: (id: number) => bracketFacts.catalog?.get(id)?.rate ?? 0,
+        }
+      : undefined);
   const commanders = [...new Set(context.deck.commanders as number[])];
   const commanderSet = new Set(commanders);
   const slots = COMMANDER_DECK_SIZE - commanders.length;
@@ -283,7 +304,7 @@ export function buildDeck(input: BuildInput): BuildRanking {
   const curveBars = input.statTargets?.curve ?? null;
   const colourCap = scoring.build.colourSourceCaps[colourCount(mask)] ?? null;
   const isLand = (id: number) => isFrontLand(cards.get(id)?.summary.typeLine ?? '');
-  const isGameChanger = (id: number) => cards.get(id)?.summary.gameChanger ?? false;
+  const isGameChanger = (id: number) => cards.get(id)?.summary.gameChanger ?? bracketFacts.catalog?.get(id)?.gameChanger ?? false;
 
   // The deck so far (kept cards and picks, never basics or commanders) and what the rules and scores track about it.
   const deck: number[] = [];
@@ -396,7 +417,13 @@ export function buildDeck(input: BuildInput): BuildRanking {
     };
   };
 
+  let competitiveTotal = 0;
+  let countedSpells = 0;
   const take = (id: number, origin: BuildOrigin) => {
+    if (power && !isLand(id)) {
+      competitiveTotal += power.rate(pickScores.get(id)?.card.id ?? id);
+      countedSpells++;
+    }
     deck.push(id);
     inDeck.add(id);
     origins.set(id, origin);
@@ -423,21 +450,42 @@ export function buildDeck(input: BuildInput): BuildRanking {
     shown.add(id);
   }
 
+  let winPlan: WinPlan | undefined;
+  // Once a non-combo finish is reserved at 4, later picks can complete
+  // loops that feed that finish, but should not assemble an unrelated win.
+  const unrelatedLoop = (combo: ComboFacts) => {
+    if (bracket !== 4 || !winPlan || (winPlan.kind !== 'combat' && winPlan.kind !== 'drain')) return false;
+    if (combo.pieces.some((id) => winPlan?.pieces.includes(id))) return false;
+    return !combo.results.some((result) =>
+      winPlan?.kind === 'combat'
+        ? /^Infinite (?:turns|combat phases|(?:hasty )?creature tokens)/i.test(result)
+        : /^Infinite (?:creature tokens|creature ETB|death triggers|sacrifice triggers)/i.test(result),
+    );
+  };
+
   /**
    * Whether a card may join the deck now: the hard rules, and every bracket rule as a limit. An owned twin standing in
    * is the card that goes in the deck, so it is checked too: one copy can't fill two slots, and a twin can't carry a
    * rule its stand-in breaks.
    */
-  const allowed = (id: number) => {
+  const allowed = (id: number, checkPowerAsGroup = false) => {
     const card = cards.get(id);
     if (!card || card.isBasicLand || !card.legal || (card.colorIdentity & ~mask) !== 0) return false;
     const shownId = availability ? owningOf(card, availability, standIns).summary.id : id;
+    if (!checkPowerAsGroup && power && !isLand(id)) {
+      const { ceiling, rate } = power;
+      const next = (competitiveTotal + rate(shownId)) / (countedSpells + 1);
+      // Kept cards may already exceed the ceiling. Allow a strict reduction until back within it.
+      if (!withinPower(countedSpells ? competitiveTotal / countedSpells : 0, next, ceiling)) return false;
+    }
     const ids = shownId === id ? [id] : [id, shownId];
     return ids.every((x) => {
       if (held(x) || shown.has(x) || excluded.has(x)) return false;
       if (isGameChanger(x) && gameChangers >= gcLimit) return false;
       if (bracketFacts.cards.extraTurns.has(x) && extraTurns >= turnLimit) return false;
-      return !(combosByCard.get(x) ?? []).some((c) => overBracket(c, bracket, rules) && c.pieces.every((p) => p === x || held(p)));
+      return !(combosByCard.get(x) ?? []).some(
+        (c) => (overBracket(c, bracket, rules) || unrelatedLoop(c)) && c.pieces.every((p) => p === x || held(p) || shown.has(p)),
+      );
     });
   };
   /** What the collection makes of a card: the card (or the twin standing in) when a copy is free. */
@@ -479,11 +527,36 @@ export function buildDeck(input: BuildInput): BuildRanking {
     /** The value fill: by score above the floor per dollar, priced cards only. */
     byValue?: boolean;
   }
+  // Prefer staying in the requested group. While below it, a card at the target rate
+  // reduces the deficit in the mean. Keep the normal ranking within each set.
+  const supportsTarget = (id: number) => {
+    const limit = power;
+    if (!limit?.target || isLand(id)) return false;
+    const rate = limit.rate(id);
+    return rate >= limit.target || competitiveTotal + rate >= (countedSpells + 1) * limit.target;
+  };
+  // Within the target, prefer cards played in tournaments by this commander.
+  // Shrink small samples toward the color-legal tournament rate.
+  const tournamentRate = (id: number) => {
+    const prior = power?.rate(id) ?? 0;
+    const count = corpus.bandDeckCounts?.[3] ?? 0;
+    return count ? shrunkInclusion(rates.get(id)?.bandDecksWith?.[3] ?? 0, count, prior, corpus.settings.shrinkAlpha) : prior;
+  };
   type Pick = { id: number; key: number; broken: number; scored: ReturnType<typeof marginal> };
-  /** Whether a candidate goes ahead of the best so far: fewer bands broken, higher key, then staple score, name and id. */
+  /** Tournament pace at 5, then band fit, power target, score and stable tie breaks. */
   const ahead = (best: Pick | null, id: number, key: number, broken: number, scored: Pick['scored']) => {
     if (!best) return true;
+    const limit = power;
+    if (bracket === 5 && limit?.target && !isLand(id) && !isLand(best.id)) {
+      // Until on pace for the tournament group, prefer demonstrated play
+      // within each role. Once on pace prefer this commander's tournament picks.
+      const needed = limit.target * (countedSpells + 1) - competitiveTotal;
+      const gain = (x: number) => Math.min(needed, limit.rate(x));
+      if (gain(id) !== gain(best.id)) return gain(id) > gain(best.id);
+      if (corpus.bandDeckCounts?.[3] && tournamentRate(id) !== tournamentRate(best.id)) return tournamentRate(id) > tournamentRate(best.id);
+    }
     if (broken !== best.broken) return broken < best.broken;
+    if (power?.target && supportsTarget(id) !== supportsTarget(best.id)) return supportsTarget(id);
     if (key !== best.key) return key > best.key;
     const name = cards.get(id)?.summary.name ?? '';
     return (byStaple(scored.score, best.scored.score) || name.localeCompare(cards.get(best.id)?.summary.name ?? '') || id - best.id) < 0;
@@ -555,6 +628,119 @@ export function buildDeck(input: BuildInput): BuildRanking {
     if (deck.length === before && buys(role.roleId)) phase(openNonland, once, 'fill', null, rule);
     if (deck.length === before) done.add(role.roleId);
   }
+  // Reserve the route as a unit. Neither a rejected line nor one of its
+  // prerequisites may consume a slot, a Game Changer or part of the budget.
+  if (bracket >= 3) {
+    const name = (id: number) => cards.get(id)?.summary.name ?? '';
+    const type = (id: number) => cards.get(id)?.summary.typeLine ?? '';
+    const exactCopy = (id: number) =>
+      !availability ||
+      pickScores.get(id)?.card.id === id ||
+      (!inDeck.has(id) && cards.has(id) && owningOf(cards.get(id) as RankCard, availability, standIns).summary.id === id);
+    const canBuy = (id: number) =>
+      budgeted || (roles.get(id) ?? []).some(buys) || (!isLand(id) && (buys(statCardType(type(id)) ?? '') || buys(CURVE_LINE)));
+    const eligible = new Set([
+      ...commanders,
+      ...deck.filter((id) => origins.get(id) === 'kept' || exactCopy(id)),
+      ...pool.filter((id) => cards.has(id) && !held(id) && exactCopy(id)),
+      ...openPool.filter((id) => !held(id) && canBuy(id) && exactCopy(id)),
+    ]);
+    const shortfalls = roleShortfalls(roleCounts, targets);
+    const score = (id: number) => marginal(id, tracker?.of(id) ?? null, shortfalls, curveCounts);
+    const mean = (ids: number[], value: (id: number) => number) => ids.reduce((sum, id) => sum + value(id), 0) / ids.length;
+    const synergy = (id: number) => (commanderSet.has(id) ? 1 : (rates.get(id)?.commanderRate?.synergy ?? 0));
+    const routes = winRoutes(
+      checkable.filter((c) => !overBracket(c, bracket, rules) && c.pieces.every((id) => eligible.has(id))),
+      [...eligible],
+      name,
+      type,
+      scoring.combos,
+      held,
+    )
+      .map((route) => {
+        const { pieces } = route;
+        const fit = mean(pieces, synergy);
+        const aligned = pieces.some((id) => commanderSet.has(id)) || pieces.every((id) => synergy(id) > 0);
+        const mv = mean(pieces, (id) => cards.get(id)?.summary.manaValue ?? 0);
+        // A single ubiquitous mana rock should not carry an otherwise
+        // unplayed line. The commander is fixed, so compare the other pieces.
+        const competitive = Math.min(...pieces.map((id) => (commanderSet.has(id) ? 1 : tournamentRate(id))));
+        const quality = mean(pieces, (id) => (commanderSet.has(id) ? 1 : score(id).score.total));
+        return {
+          route,
+          aligned,
+          fit,
+          mana: mv * pieces.length,
+          competitive,
+          quality,
+          toFind: pieces.filter((id) => !commanderSet.has(id)).length,
+        };
+      })
+      .sort((a, b) => {
+        const efficient = a.toFind - b.toFind || a.mana - b.mana;
+        const outcome = b.route.weight - a.route.weight;
+        if (bracket === 5) return b.competitive - a.competitive || outcome || efficient || b.quality - a.quality;
+        const usesCommander = (route: WinPlan) => route.pieces.some((id) => commanderSet.has(id));
+        const strategy =
+          Number(usesCommander(b.route)) - Number(usesCommander(a.route)) ||
+          Number(b.aligned) - Number(a.aligned) ||
+          (a.aligned || bracket === 4 ? 1 : -1) * (Number(a.route.kind === 'combo') - Number(b.route.kind === 'combo'));
+        return strategy || (bracket === 4 ? efficient || b.fit - a.fit : 0) || outcome || b.quality - a.quality;
+      });
+    winPlan = {
+      kind: 'none',
+      pieces: [],
+      reason: routes.length
+        ? 'No supported route fit the remaining slots, spending and bracket limits'
+        : 'No supported finisher or complete combo with a payoff identified in the candidate pool',
+    };
+    for (const { route } of routes) {
+      const missing = route.pieces.filter((id) => !held(id)).sort((a, b) => (power?.rate(a) ?? 0) - (power?.rate(b) ?? 0));
+      const lands = missing.filter(isLand).length;
+      if (
+        deck.length + missing.length > slots ||
+        (lands && landCount() + lands > landTarget) ||
+        (missing.length > lands && nonlandCount() + missing.length - lands > nonlandSlots)
+      )
+        continue;
+      // Preflight the entire line. A stand-in with another id cannot prove a named piece.
+      if (!missing.every((id) => allowed(id, true) && affordable(id))) continue;
+      if (
+        gameChangers + missing.filter(isGameChanger).length > gcLimit ||
+        extraTurns + missing.filter((id) => bracketFacts.cards.extraTurns.has(id)).length > turnLimit
+      )
+        continue;
+      if (
+        spendLeft !== undefined &&
+        round2(missing.filter(bought).reduce((sum, id) => sum + (cards.get(id)?.summary.price?.usd ?? 0), 0)) > spendLeft
+      )
+        continue;
+      if (
+        missing.some((id) =>
+          combosByCard
+            .get(id)
+            ?.some((c) => overBracket(c, bracket, rules) && c.pieces.every((p) => held(p) || shown.has(p) || missing.includes(p))),
+        )
+      )
+        continue;
+      const limit = power;
+      const spells = missing.filter((id) => !isLand(id));
+      if (limit && spells.length) {
+        const next = (competitiveTotal + spells.reduce((sum, id) => sum + limit.rate(id), 0)) / (countedSpells + spells.length);
+        if (!withinPower(countedSpells ? competitiveTotal / countedSpells : 0, next, limit.ceiling)) continue;
+      }
+      for (const id of missing) {
+        const purchase = fromCollection && !supplied(id);
+        if (spendLeft !== undefined && bought(id)) spendLeft = round2(spendLeft - (cards.get(id)?.summary.price?.usd ?? 0));
+        pickScores.set(id, suggestionOf(id, score(id)));
+        shown.add(id);
+        take(id, purchase ? 'fill' : 'pick');
+      }
+      winPlan = { kind: route.kind, pieces: route.pieces, reason: route.reason };
+      break;
+    }
+  }
+
   // Card types up to the low edge of their bands, without pushing anything over its own.
   for (const [type, target] of typeTargets) {
     const aim = Math.ceil(lowerEdge(target));
@@ -714,10 +900,34 @@ export function buildDeck(input: BuildInput): BuildRanking {
   })).filter((g) => g.cards.length > 0);
 
   // The finished build against the bracket rules, and the combos it is one card short of.
-  const finalIds = [...commanders, ...deck, ...basics.map((b) => b.card.id as number)];
+  const main = deck.map((id) => pickScores.get(id)?.card.id ?? id);
+  const finalIds = [...commanders, ...main, ...basics.map((b) => b.card.id as number)];
   const finalSet = new Set(finalIds);
   const complete = bracketFacts.combos.filter((c) => c.pieces.every((p) => finalSet.has(p))).map((c) => ({ ...c, missing: null }));
-  const signals = bracketSignals(finalIds, isGameChanger, bracketFacts.cards, complete.filter(isCheckedComplete), rules);
+  let signals = bracketSignals(finalIds, isGameChanger, bracketFacts.cards, complete.filter(isCheckedComplete), rules);
+  if (power?.cuts) {
+    signals = readPower(
+      signals,
+      main.filter((id) => !(bracketFacts.catalog?.get(id)?.land ?? isLand(id))),
+      power.cuts,
+      power.rate,
+    );
+    if (bracketFacts.catalog) {
+      const guard = changeGuard(main, commanders, bracket, bracketFacts);
+      signals.liftIds = liftCards(
+        bracketFacts.catalog,
+        new Set([...main, ...commanders]),
+        mask,
+        signals.competitiveShare ?? 0,
+        (id) =>
+          (cards.has(id) || (!budgeted && bracket === 5)) &&
+          guard(id) &&
+          (context.includeGameChangers || !isGameChanger(id)) &&
+          affordable(id),
+        (id) => fromCollection && (cards.has(id) ? supplied(id) : availability.of(id).status === 'available'),
+      );
+    }
+  }
   const oneShort = bracketFacts.combos.flatMap((c): ComboFacts[] => {
     const missing = c.pieces.filter((p) => !finalSet.has(p));
     return missing.length === 1 && cards.has(missing[0] ?? 0) ? [{ ...c, missing: missing[0] ?? null }] : [];
@@ -732,6 +942,7 @@ export function buildDeck(input: BuildInput): BuildRanking {
       const affinity = pairs ? deckAffinity(id, deck, pairs.lifts, pairs.weights, scoring.affinity) : null;
       const owning = owningOf(card, availability, standIns);
       // A combo is offered only when the money left after the build pays for its missing card.
+      if (!allowed(id)) return undefined;
       if (!affordable(id, fromCollection && owning.owned !== null)) return undefined;
       return {
         suggestion: suggestionOf(id, marginal(id, affinity, roleShortfalls(roleCounts, targets), curveCounts)),
@@ -755,6 +966,7 @@ export function buildDeck(input: BuildInput): BuildRanking {
   const asOf = fillPrices.reduce<IsoDateTime | null>((latest, p) => (p && (latest === null || p.asOf > latest) ? p.asOf : latest), null);
   return {
     groups,
+    ...(input.includeWinPlan && winPlan ? { winPlan } : {}),
     basics,
     landTarget,
     combos,

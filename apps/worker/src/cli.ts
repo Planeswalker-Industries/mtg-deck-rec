@@ -56,7 +56,7 @@ Commands:
                             Exits 1 when the gate fails. Report in MTG_DATA_DIR/reports; reads only
   eval:ranker --snapshot file | --from file [--held-after YYYY-MM] [--fit-decks N] [--eval-decks N] [--guard J]
               [--final] [--bracket-test] [--count-topdeck] [--rebuild [--rebuild-decks N] [--collections file]]
-              [--bracket-builds --collections file [--also "name|name"]]
+              [--band-matched] [--bracket-builds --collections file [--also "name|name"]]
               [--without "feature[,feature…]"] [--row file.json]
               [--journey --ease-row v4.json [--ease-row-pruned v4.json --ease-links N] [--rebuild-decks N]
               [--swap-pick arm] [--fix-pick arm]]
@@ -71,6 +71,8 @@ Commands:
                             from its own cards plus a binder and from all cards, graded on what of the deck comes
                             back, with the verdict rule's pick per mode; --collections adds the real-collection pass
                             (a file from eval:collections).
+                            --band-matched fits bracket-specific play rates. With --bracket-builds, it enables the
+                            matched blend and the exclusive power ceiling. Supply the fitted v2 with --row.
                             --bracket-builds runs the bracket check (T139) on the same split: the base's 50
                             most-decked commanders built at brackets 2 to 5 from all cards and from the ManaBox
                             collection in --collections, each build read by our rules and by its power (mean cEDH
@@ -224,6 +226,7 @@ async function main(): Promise<void> {
         bracketTest: args.includes('--bracket-test'),
         countTopdeck: args.includes('--count-topdeck'),
         rebuild: args.includes('--rebuild'),
+        bandMatched: args.includes('--band-matched'),
         bracketBuilds: args.includes('--bracket-builds'),
         ...(flagValue(args, '--also')
           ? {

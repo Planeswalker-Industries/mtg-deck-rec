@@ -1147,6 +1147,7 @@ export interface Built {
 
 /** What the collection Build levers add (T122, evaluation only). */
 export interface BuildOptions {
+  powerLimit?: Parameters<typeof buildDeck>[0]['powerLimit'];
   /** How far role quotas fill (`BuildInput.roleFill`). */
   roleFill?: 'target' | 'lowEdge';
 }
@@ -1167,13 +1168,22 @@ export function buildFor(
   month: string,
   owned?: ReadonlySet<number>,
   options: BuildOptions = {},
-): Built {
+): Built & { estimate: Bracket; winPlan: ReturnType<typeof buildDeck>['winPlan']; basicCards: { name: string; quantity: number }[] } {
   const commanders = new Set(commanderIds);
   // Only cards printed by `month` (T120), as `suggestedAdds` deals them.
   const printed = (id: number) => couldHaveRun(data.facts.get(id)?.releaseMonth ?? null, month);
   const poolIds = owned
     ? collectionPool(model.ordered, model.colours, new Set([...owned].filter(printed)), commanders, ADD_POOL_SIZE)
     : model.ordered.filter((id) => !commanders.has(id) && printed(id)).slice(0, ADD_POOL_SIZE);
+  if (bracket === 5 && !owned && options.powerLimit) {
+    const { rate } = options.powerLimit;
+    const tournament = [...data.nonland]
+      .filter((id) => rate(id) > 0 && !commanders.has(id) && printed(id) && eligibleCandidate(data.cards.get(id), model.mask))
+      .sort((a, b) => rate(b) - rate(a) || a - b)
+      .slice(0, ADD_POOL_SIZE);
+    const existing = new Set(poolIds);
+    poolIds.push(...tournament.filter((id) => !existing.has(id)));
+  }
   const reachable = new Set([...poolIds, ...commanderIds]);
   const combos = new Map<string, ComboFacts>();
   for (const id of reachable) {
@@ -1199,6 +1209,7 @@ export function buildFor(
       ...(owned ? { ownershipMode: 'only' as const } : {}),
     },
     poolIds,
+    includeWinPlan: true,
     cards,
     rates: new Map(poolIds.map((id) => [id, model.rates(id)])),
     roles: data.roles,
@@ -1212,6 +1223,7 @@ export function buildFor(
     basics: data.basics,
     staples: data.staples,
     month,
+    ...(options.powerLimit ? { powerLimit: options.powerLimit } : {}),
     ...(options.roleFill ? { roleFill: options.roleFill } : {}),
   });
   const nonbasic = built.groups.flatMap((g) => g.cards.map((c) => c.card.id as number));
@@ -1219,6 +1231,9 @@ export function buildFor(
   const picked = built.groups.flatMap((g) => g.cards.filter((c) => c.origin !== 'kept' && data.nonland.has(c.card.id as number)));
   return {
     poolIds,
+    estimate: built.estimatedBracket,
+    winPlan: built.winPlan,
+    basicCards: built.basics.map(({ card, quantity }) => ({ name: card.name, quantity })),
     nonbasic: new Set(nonbasic),
     lands: nonbasic.filter((id) => !data.nonland.has(id)).length + basics,
     basics,
@@ -1337,7 +1352,16 @@ export function repairDeck(
   const targets = repairTargets(model, settings, data, brackets);
   const bracket: BracketInput = {
     chosen: REPAIR_BRACKET,
-    signals: { gameChangerCount: 0, massLandDenialIds: [], extraTurnIds: [], comboBracket: null, extraTurnLoop: false },
+    signals: {
+      gameChangerCount: 0,
+      massLandDenialIds: [],
+      extraTurnIds: [],
+      comboBracket: null,
+      powerBracket: null,
+      competitiveShare: null,
+      liftIds: [],
+      extraTurnLoop: false,
+    },
     combos: [],
     overBracketAdds: new Map(),
   };
@@ -2102,7 +2126,7 @@ export async function evalHoldout({
     // The candidate is read first, so a malformed file stops the run before the long part.
     const candidateSettings = candidatePath ? readCandidate(candidatePath, baseSettings) : null;
     // Brackets first: the training counts each deck in its bracket's band, as the precompute does.
-    const brackets = source.brackets ?? (await loadBracketData(sql as Sql));
+    const brackets = anchoredBrackets(source.brackets ?? (await loadBracketData(sql as Sql)), trainable);
     // Each arm trains on the sources its settings count; an arm that counts the same ones shares the training.
     const trainFor = (settings: Settings): Arm => {
       const train = countedDecks(trainable, settings.config);
@@ -2257,4 +2281,17 @@ function fromSnapshot(file: string): Source {
     brackets: s.brackets,
     takenAt: s.takenAt,
   };
+}
+export function anchoredBrackets(input: BracketData, base: readonly EvalDeck[]): BracketData {
+  // Every query here checks *all* pieces against a set (including buildFor's
+  // reachable pool). Visit each variant once via its least-played piece.
+  // Build still constructs its own full per-piece index for incremental picks.
+  const frequency = new Map<number, number>();
+  for (const d of base) for (const id of d.cardIds) frequency.set(id, (frequency.get(id) ?? 0) + 1);
+  const anchors = new Map<number, NonNullable<ReturnType<BracketData['combosByCard']['get']>>>();
+  for (const [id, variants] of input.combosByCard) {
+    const anchored = variants.filter((c) => c.pieces.reduce((a, b) => ((frequency.get(a) ?? 0) <= (frequency.get(b) ?? 0) ? a : b)) === id);
+    if (anchored.length) anchors.set(id, anchored);
+  }
+  return { ...input, combosByCard: anchors };
 }

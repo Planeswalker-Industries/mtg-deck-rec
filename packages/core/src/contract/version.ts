@@ -202,5 +202,8 @@
  * commander that breaks the condition) and COMPANION_CONDITION (a card in the 99 that breaks it, with `cardId`).
  * CutReason gains COMPANION_CONDITION, a mandatory cut. The companion still travels as one `section: 'companion'`
  * entry in Deck.cards, outside the 100. SavedDeckSummary gains optional `companion`, so a deck tile names it. Additive.
+ *
+ * v48 (2026-12-13): power-aware bracket estimates and lift candidates (T139).
+ * Fix carries the rates and limits needed to check cumulative changes.
  */
-export const CONTRACT_VERSION = 47;
+export const CONTRACT_VERSION = 48;

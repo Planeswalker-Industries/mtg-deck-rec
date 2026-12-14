@@ -1,6 +1,6 @@
 // packages/core/src/journey/deck-tally.ts
 import type { Bracket, BracketSignals, CardId, CardSummary, ComboRef, DeckCombo, StatChoices, StatTargets } from '../contract';
-import { fitsBracket, type BracketRules } from '../formats/commander/bracket';
+import { estimateBracket, powerBracket, fitsBracket, type BracketRules } from '../formats/commander/bracket';
 import { curveBucket, isFrontLand, isStatCardType, statCardType } from '../scoring/curve';
 import { isBasicLand } from './builder';
 import { CURVE_TOP_MANA_VALUE } from './deck-stats';
@@ -20,6 +20,7 @@ export const STAT_MILD_SHARE = 0.5;
 
 /** What the tally reads from a card. */
 export interface TallyCard {
+  competitiveRate?: number | undefined;
   id: CardId;
   typeLine: string;
   manaValue: number;
@@ -64,6 +65,7 @@ export interface DeckTally {
 
 export const toTallyCard = (card: CardSummary, roles: readonly string[]): TallyCard => ({
   id: card.id,
+  competitiveRate: card.competitiveRate,
   typeLine: card.typeLine,
   manaValue: card.manaValue,
   gameChanger: card.gameChanger,
@@ -212,7 +214,7 @@ export interface DeckStatsReport {
   label: string;
   stats: StatLine[];
   curve: { ok: boolean; state: StatState; bars: CurveBar[] };
-  bracket: { ok: boolean; chosen: Bracket; combos: DeckCombo[] };
+  bracket: { state: 'under' | 'ok' | 'over'; ok: boolean; under: boolean; estimate: Bracket; chosen: Bracket; combos: DeckCombo[] };
   okCount: number;
   total: number;
   level: DeckStatsLevel;
@@ -228,21 +230,33 @@ export interface DeckStatsReport {
  * line (colour sources), whether it ends further above it.
  */
 export const towardTarget = (value: number, target: number, delta: number, minimum = false, targetAfter = target): boolean =>
-  minimum
-    ? value + delta - targetAfter > value - target
-    : Math.abs(value + delta - targetAfter) < Math.abs(value - target);
+  minimum ? value + delta - targetAfter > value - target : Math.abs(value + delta - targetAfter) < Math.abs(value - target);
 
 const inDeck = (tally: DeckTally, id: CardId) => tally.main.has(id) || tally.commanderIds.has(id);
 
 /** No line ignored. */
 const NO_CHOICES: StatChoices = {};
 
-function bracketFits(tally: DeckTally, targets: StatTargets, input: BracketInput): { ok: boolean; combos: DeckCombo[] } {
+export function tallyShare(tally: DeckTally, rates: Record<number, number>) {
+  let sum = 0,
+    count = 0;
+  for (const { card, quantity } of tally.main.values()) {
+    if (isFrontLand(card.typeLine)) continue;
+    sum += (rates[card.id] ?? card.competitiveRate ?? 0) * quantity;
+    count += quantity;
+  }
+  return count ? sum / count : 0;
+}
+
+function bracketFits(tally: DeckTally, targets: StatTargets, input: BracketInput) {
   const combos = input.combos.filter((c) => c.pieceIds.every((id) => inDeck(tally, id)));
   const checked = combos.filter((c) => c.alsoNeeded.length === 0);
   const limits = targets.bracketLimits;
   const comboBracket = checked.reduce<number | null>((max, c) => Math.max(max ?? 0, c.minBracket), null);
+  const power = input.signals.power;
   const signals: BracketSignals = {
+    ...input.signals,
+    powerBracket: power ? powerBracket(tallyShare(tally, power.rates), power.cuts) : input.signals.powerBracket,
     gameChangerCount: tally.gameChangers,
     massLandDenialIds: input.signals.massLandDenialIds.filter((id) => inDeck(tally, id)),
     extraTurnIds: input.signals.extraTurnIds.filter((id) => inDeck(tally, id)),
@@ -256,7 +270,9 @@ function bracketFits(tally: DeckTally, targets: StatTargets, input: BracketInput
     c.minBracket > input.chosen ||
     (input.chosen < limits.extraTurnLoopFromBracket && c.results.some((r) => limits.extraTurnLoopResults.includes(r)));
   const overBracketAdd = [...input.overBracketAdds].some(([id, refs]) => inDeck(tally, id) && refs.some(comboOver));
-  return { ok: fitsBracket(signals, input.chosen, rules) && !overBracketAdd, combos };
+  const estimate = estimateBracket(signals, rules);
+  const ok = fitsBracket(signals, input.chosen, rules) && !overBracketAdd;
+  return { ok, under: ok && signals.powerBracket != null && estimate < input.chosen, estimate, combos };
 }
 
 function statLines(tally: DeckTally, targets: StatTargets): Omit<StatLine, 'start' | 'state'>[] {
@@ -280,7 +296,12 @@ const deckColoursOf = (tally: DeckTally) => manaLetters(tally.commanders.flatMap
 const colourKey = (colour: string) => `sources:${colour}`;
 
 /** The colour rows. The start tick is the start deck measured against today's requirement, so the two compare. */
-function colourLines(mana: ManaBaseReport, start: readonly ManaEntry[] | null, deckColours: string, cap: number | null): Omit<StatLine, 'state'>[] {
+function colourLines(
+  mana: ManaBaseReport,
+  start: readonly ManaEntry[] | null,
+  deckColours: string,
+  cap: number | null,
+): Omit<StatLine, 'state'>[] {
   return mana.colours.map((need) => {
     const value = Math.floor(need.sources);
     const target = colourTarget(need.needed, cap);
@@ -330,7 +351,7 @@ export function gradeDeck(
   const curve = { ok: curveOk, state: stateOf(CURVE_LINE, curveOk), bars };
   const fit = bracketFits(tally, targets, bracket);
   const counted = [...stats.map((s) => s.state), curve.state].filter((state) => state !== 'ignored');
-  const okCount = counted.filter((state) => state === 'ok').length + (fit.ok ? 1 : 0);
+  const okCount = counted.filter((state) => state === 'ok').length + (fit.ok && !fit.under ? 1 : 0);
   // The counted lines, and the bracket.
   const total = counted.length + 1;
   const level: DeckStatsLevel = okCount === total ? 'ok' : okCount >= total * STAT_MILD_SHARE ? 'mild' : 'urgent';
@@ -338,7 +359,7 @@ export function gradeDeck(
     label: targets.label,
     stats,
     curve,
-    bracket: { ok: fit.ok, chosen: bracket.chosen, combos: fit.combos },
+    bracket: { ...fit, state: fit.under ? 'under' : fit.ok ? 'ok' : 'over', chosen: bracket.chosen },
     okCount,
     total,
     level,
@@ -401,7 +422,7 @@ export function stateFlips(before: DeckStatsReport, after: DeckStatsReport): Map
     if (to) note(stat.key, stat.state, to);
   }
   note(CURVE_LINE, before.curve.state, after.curve.state);
-  note(BRACKET_LINE, before.bracket.ok ? 'ok' : 'off', after.bracket.ok ? 'ok' : 'off');
+  note(BRACKET_LINE, before.bracket.ok && !before.bracket.under ? 'ok' : 'off', after.bracket.ok && !after.bracket.under ? 'ok' : 'off');
   return flips;
 }
 

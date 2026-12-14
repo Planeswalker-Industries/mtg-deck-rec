@@ -4,6 +4,9 @@ import {
   bandOf,
   BRACKET_BANDS,
   bracketSignals,
+  changeGuard,
+  readPower,
+  liftCards,
   COUNTED_BANDS,
   comboIndex,
   deckBracket,
@@ -140,5 +143,63 @@ describe('bandOf', () => {
 describe('askedBandOf', () => {
   it('reads cedh for bracket 5 and the counted band below it', () => {
     expect([1, 2, 3, 4, 5].map(askedBandOf)).toEqual(['low', 'low', 'mid', 'high', 'cedh']);
+  });
+});
+describe('calibrated bracket limits', () => {
+  const cuts = { 2: 0, 3: 0.125, 4: 0.5, 5: 0.875 };
+  const catalog = new Map(
+    [0, 0.25, 0.75, 1, 0.5, 0.125].map((rate, id) => [id, { rate, land: false, gameChanger: false, identity: 1, legal: true }]),
+  );
+  const facts = { catalog, cards: CARDS, rules: { ...RULES, powerCuts: cuts }, combos: [] };
+  it('uses the higher reading without relabeling corpus decks', () => {
+    const signals = bracketSignals([1], isGameChanger, CARDS, [], RULES);
+    expect(
+      estimateBracket(
+        readPower(signals, [2, 3], cuts, (id) => catalog.get(id)!.rate),
+        RULES,
+      ),
+    ).toBe(5);
+    expect(estimateBracket(signals, RULES)).toBe(2);
+    expect(estimateBracket({ ...signals, gameChangerCount: 4, powerBracket: 2 }, RULES)).toBe(4);
+  });
+  it('allows improvement within a band and blocks reaching its exclusive edge', () => {
+    const add = changeGuard([1], [], 3, facts);
+    expect(add(4)).toBe(true);
+    expect(add(2)).toBe(false);
+    expect(changeGuard([1, 4], [], 3, facts)(2)).toBe(false);
+    expect(changeGuard([1, 0], [], 3, facts, 0)(2)).toBe(false);
+    expect(changeGuard([1, 0], [], 3, facts, 1)(2)).toBe(true);
+  });
+  it('checks the shown replacement against commander colors, Game Changers and extra turns', () => {
+    const pool = new Map(catalog);
+    for (const id of [30, 31, 32, 33]) pool.set(id, { ...catalog.get(0)!, gameChanger: true });
+    pool.set(6, { ...catalog.get(0)!, identity: 2 });
+    const main = [30, 31, 32, TIME_WARP, TEMPORAL_MASTERY];
+    const add = changeGuard(main, [0], 3, { ...facts, catalog: pool });
+    expect(add(6)).toBe(false);
+    expect(add(33)).toBe(false);
+    expect(add(NEXUS_OF_FATE)).toBe(false);
+    expect(changeGuard(main, [0], 3, { ...facts, catalog: pool }, 30)(33)).toBe(true);
+    expect(changeGuard(main, [0], 3, { ...facts, catalog: pool }, TIME_WARP)(NEXUS_OF_FATE)).toBe(true);
+  });
+  it('keeps corrective steps above the threshold', () => {
+    expect(changeGuard([3], [], 3, facts)(2)).toBe(true);
+    expect(changeGuard([2], [], 3, facts)(3)).toBe(false);
+    expect(changeGuard([2, 3], [], 3, facts, 3)(4)).toBe(true);
+  });
+  it('ranks owned legal lifts first and excludes missing combo pieces that would exceed the rules', () => {
+    const guard = changeGuard([1], [], 3, { ...facts, combos: [{ ...combo('forbidden', [1, 2], 4), missing: 2 }] });
+    expect(guard(2)).toBe(false);
+    const pool = new Map(catalog).set(9, { ...catalog.get(3)!, identity: 4 }).set(8, { ...catalog.get(3)!, legal: false });
+    expect(
+      liftCards(
+        pool,
+        new Set([1]),
+        1,
+        0.2,
+        (id) => id !== 2,
+        (id) => id === 4,
+      ),
+    ).toEqual([4, 3]);
   });
 });

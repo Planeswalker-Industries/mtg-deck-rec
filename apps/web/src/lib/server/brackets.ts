@@ -1,4 +1,4 @@
-import { parseBracketRules, type BracketCards, type BracketRules } from "@mtg/core/commander";
+import { type PowerCatalog, parseBracketRules, type BracketCards, type BracketRules } from "@mtg/core/commander";
 import type { DeckBracketFacts } from "@mtg/core/scoring";
 import { cachedConfig } from "./config-cache";
 import type { PublicClient } from "./supabase";
@@ -24,6 +24,16 @@ export function loadBracketCards(db: PublicClient): Promise<BracketCards> {
 
 /** The bracket rules and the cards they watch, read together (both cached). */
 export async function loadBracketBasics(db: PublicClient): Promise<Omit<DeckBracketFacts, "combos">> {
-  const [rules, cards] = await Promise.all([loadBracketRules(db), loadBracketCards(db)]);
-  return { rules, cards };
+  const [rules, cards, catalog] = await Promise.all([loadBracketRules(db), loadBracketCards(db), loadPowerCatalog(db)]);
+  return { rules, cards, ...(catalog.size && rules.powerCuts ? { catalog } : {}) };
+}
+
+/** One cached read for the catalog. Also covers cards absent from a commander pool. */
+export function loadPowerCatalog(db: PublicClient): Promise<PowerCatalog> {
+  return cachedConfig("bracket_power_rates", async () => {
+    const { data, error } = await db.rpc("bracket_power_rates");
+    if (error) throw new Error("Loading tournament counts failed: " + error.message);
+    const rows = (data ?? []) as [number, number, number, boolean, boolean, boolean][];
+    return new Map(rows.map(([id, rate, identity, gameChanger, legal, land]) => [id, { rate, identity, gameChanger, legal, land }]));
+  });
 }

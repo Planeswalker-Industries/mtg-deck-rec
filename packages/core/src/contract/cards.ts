@@ -42,6 +42,8 @@ export type PartnerKind =
   | 'doctors_companion';
 
 export interface CardSummary {
+  /** On suggestions, for the live deck tally between analyses. */
+  competitiveRate?: number;
   id: CardId;
   oracleId: OracleId;
   name: string;
