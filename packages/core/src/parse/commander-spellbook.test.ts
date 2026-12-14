@@ -47,6 +47,12 @@ const refusal = (body: unknown) => {
 };
 
 describe('spellbookVariant', () => {
+  it('keeps the notable prerequisites, trimmed, and none when absent', () => {
+    expect(parse(variant({ notablePrerequisites: ' Your life total is at least 51. ' })).notablePrerequisites).toBe(
+      'Your life total is at least 51.',
+    );
+    expect(parse(variant({ notablePrerequisites: undefined })).notablePrerequisites).toBe('');
+  });
   it('keeps the cards, results, bracket tag, EDHREC deck count and combo ids', () => {
     const combo = parse(variant());
     expect(combo).toEqual({
@@ -64,6 +70,7 @@ describe('spellbookVariant', () => {
       manaValueNeeded: 3,
       edhrecDeckCount: 812,
       comboIds: [34222],
+      notablePrerequisites: '',
     });
     expect(JSON.stringify(combo)).not.toMatch(/salt|prices|description|image|popularity/);
   });
@@ -85,12 +92,17 @@ describe('spellbookVariant', () => {
   });
 
   it('lists a card once when the combo uses two copies', () => {
-    expect(parse(variant({ uses: [use(ORACLE_A, 'Relentless Rats', { quantity: 2 }), use(ORACLE_A, 'Relentless Rats')] })).cards).toHaveLength(1);
+    expect(
+      parse(variant({ uses: [use(ORACLE_A, 'Relentless Rats', { quantity: 2 }), use(ORACLE_A, 'Relentless Rats')] })).cards,
+    ).toHaveLength(1);
   });
 
   it('dedupes repeated results and combo ids', () => {
     const combo = parse(
-      variant({ produces: [feature(24, 'Infinite card draw', 'S'), feature(24, 'Infinite card draw', 'S')], of: [{ id: 9 }, { id: 2 }, { id: 9 }] }),
+      variant({
+        produces: [feature(24, 'Infinite card draw', 'S'), feature(24, 'Infinite card draw', 'S')],
+        of: [{ id: 9 }, { id: 2 }, { id: 9 }],
+      }),
     );
     expect(combo.features).toHaveLength(1);
     expect(combo.comboIds).toEqual([2, 9]);
@@ -105,7 +117,9 @@ describe('spellbookVariant', () => {
   it('keeps tags and statuses as published, known or not, for the collator to interpret', () => {
     expect(parse(variant({ bracketTag: 'B', legalities: { commander: false } })).bracketTag).toBe('B');
     expect(parse(variant({ bracketTag: 'X' })).bracketTag).toBe('X');
-    expect(parse(variant({ produces: [feature(24, 'Infinite card draw', 'Z')] })).features).toEqual([{ id: 24, name: 'Infinite card draw', status: 'Z' }]);
+    expect(parse(variant({ produces: [feature(24, 'Infinite card draw', 'Z')] })).features).toEqual([
+      { id: 24, name: 'Infinite card draw', status: 'Z' },
+    ]);
   });
 
   it('says a combo that is not published is unpublished, not malformed', () => {

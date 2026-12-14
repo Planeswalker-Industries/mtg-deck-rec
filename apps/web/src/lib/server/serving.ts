@@ -174,6 +174,7 @@ const comboFactsOf = (rows: readonly Omit<ComboRow, "card">[]): ComboFacts[] =>
     results: r.results,
     contextualResults: r.contextual_results,
     templateNames: r.template_names,
+    notableSetup: r.notable_setup,
     missing: r.missing ?? null,
   }));
 

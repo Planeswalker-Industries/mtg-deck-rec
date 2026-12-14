@@ -8,6 +8,7 @@ import { buildDeck, landTargets, manaSymbols, splitBasics, type BasicColour, typ
 import { LEARNED_ADD_FEATURES_V2, type LearnedRanker } from './learned-adds';
 import { rankAdds, type CardPlayRates, type RankCard, type RankCorpus } from './rank';
 import { scoringConfigSchema, type ScoringConfig } from './config';
+import type { BracketRules, WinRole } from '../formats/commander/bracket';
 import { TEST_CORPUS_SETTINGS, TEST_SCORING } from './test-config';
 
 const WU = 3;
@@ -1008,77 +1009,101 @@ describe('win plans', () => {
     templateNames: [],
     missing: null,
   };
+  const winRoutes: NonNullable<BracketRules['winRoutes']> = {
+    maxComboPieces: 3,
+    comboWinResults: ['^(Win the game|Each opponent loses the game)$', '^Infinite (combat )?damage$'],
+    combatResults: ['^Infinite (turns|combat phases)'],
+    wideBoardCreatures: 6,
+    sharedTypeMinimum: 5,
+    tagIds: { overrun: [], typalPayoff: [], deathDrain: [], sacrificeOutlet: [], tokenEngine: [], tokenDamage: [] },
+    supportResults: { combat: ['^Infinite (turns|combat phases|creature tokens)'], drain: ['^Infinite creature tokens'] },
+  };
+  /** The bracket facts with the win rules, these combos and the cards Tagger puts in each win role. */
+  const facts = (combos = [line], winRoles: Partial<Record<WinRole, Set<number>>> = {}, routes: typeof winRoutes | null = winRoutes) => ({
+    rules: { ...rules, ...(routes ? { winRoutes: routes } : {}) },
+    cards: { massLandDenial: new Set<number>(), extraTurns: new Set<number>(), winRoles },
+    combos,
+  });
   function plan(bracket: 2 | 3 | 4 | 5, combo = line, options: Partial<BuildInput> = {}) {
-    return buildDeck(
-      input({
-        includeWinPlan: true,
-        context: context({ bracket }),
-        bracketFacts: { ...input().bracketFacts, combos: [combo] },
-        ...options,
-      }),
-    );
+    return buildDeck(input({ includeWinPlan: true, context: context({ bracket }), bracketFacts: facts([combo]), ...options }));
   }
+  const bodies = new Map(spells.map((c) => [c.summary.id as number, c.summary.typeLine.startsWith('Creature') ? [RAMP] : []]));
   it('places a complete legal line only at 3 and up', () => {
     for (const b of [3, 4, 5] as const) expect(deckIds(plan(b))).toEqual(expect.arrayContaining([79, 80]));
     expect(deckIds(plan(2, { ...line, minBracket: 2 }))).not.toContain(79);
     expect(deckIds(plan(3, { ...line, minBracket: 4 }))).not.toContain(79);
   });
-  it('requires an outlet for mana and ignores template pieces', () => {
-    const mana = { ...line, results: ['Infinite colorless mana'] };
-    expect(deckIds(plan(4, mana))).not.toContain(79);
+  it('has no win step without the win rules', () => {
+    const result = plan(4, line, { bracketFacts: facts([line], {}, null) });
+    expect(result.winPlan?.kind).toBe('none');
+    expect(deckIds(result)).not.toEqual(expect.arrayContaining([79, 80]));
+  });
+  it('skips a combo that needs setup beyond its pieces', () => {
+    expect(plan(4, { ...line, notableSetup: true }).winPlan?.kind).toBe('none');
+    expect(plan(4, { ...line, notableSetup: false }).winPlan?.kind).toBe('combo');
+  });
+  it('needs a winning result and ignores template pieces', () => {
+    expect(deckIds(plan(4, { ...line, results: ['Infinite colorless mana'] }))).not.toContain(79);
     expect(deckIds(plan(4, { ...line, templateNames: ['a creature'] }))).not.toContain(79);
-    const pool = new Map(cards).set(78, card(78, 'Walking Ballista', 'Artifact Creature'));
-    expect(deckIds(plan(4, mana, { cards: pool }))).toEqual(expect.arrayContaining([78, 79, 80]));
+    const withOutlet = { ...line, pieces: [78, 79, 80], results: ['Infinite colorless mana', 'Infinite damage'] };
+    expect(plan(4, withOutlet).winPlan).toMatchObject({ kind: 'combo', reason: 'Infinite damage' });
+    expect(plan(4, { ...withOutlet, pieces: [77, 78, 79, 80] }).winPlan?.kind).toBe('none');
   });
   it('prefers a supported combat finish over an unrelated combo below 5', () => {
-    const pool = new Map(cards).set(78, card(78, "Akroma's Will", 'Instant'));
-    const bodies = new Map(spells.map((c) => [c.summary.id as number, c.summary.typeLine.startsWith('Creature') ? [RAMP] : []]));
+    const overrun = { overrun: new Set([78]) };
     const weak = new Map(playRates).set(79, rates(0.01));
     for (const bracket of [3, 4] as const) {
-      const result = plan(bracket, line, { cards: pool, roles: bodies, rates: weak });
+      const result = plan(bracket, line, { bracketFacts: facts([line], overrun), roles: bodies, rates: weak });
       expect(result.winPlan?.kind).toBe('combat');
       expect(deckIds(result)).toContain(78);
       expect(deckIds(result)).not.toContain(79);
     }
-    expect(plan(3, line, { cards: pool, roles: new Map() }).winPlan?.kind).toBe('combo');
+    expect(plan(3, line, { bracketFacts: facts([line], overrun), roles: new Map() }).winPlan?.kind).toBe('combo');
   });
   it('keeps an unrelated loop out of a combat finish during fill at 4', () => {
-    const pool = new Map(cards).set(78, card(78, "Akroma's Will", 'Instant'));
-    const bodies = new Map(spells.map((c) => [c.summary.id as number, c.summary.typeLine.startsWith('Creature') ? [RAMP] : []]));
-    const result = plan(4, { ...line, pieces: [2, 4] }, { cards: pool, roles: bodies });
+    const loop = { ...line, pieces: [2, 4] };
+    const result = plan(4, loop, { bracketFacts: facts([loop], { overrun: new Set([78]) }), roles: bodies });
     expect(result.winPlan?.kind).toBe('combat');
     expect(deckIds(result)).not.toEqual(expect.arrayContaining([2, 4]));
+  });
+  it('counts a typal payoff only with a shared creature type', () => {
+    const typal = { typalPayoff: new Set([78]) };
+    const noCombo = { ...line, results: ['Infinite colorless mana'] };
+    expect(plan(4, noCombo, { bracketFacts: facts([noCombo], typal), roles: bodies }).winPlan?.kind).toBe('combat');
+    const strict = { ...winRoutes, sharedTypeMinimum: spells.length };
+    expect(plan(4, noCombo, { bracketFacts: facts([noCombo], typal, strict), roles: bodies }).winPlan?.kind).toBe('none');
+  });
+  it('drains with tokens through a damage trigger, and with death triggers only beside a token engine', () => {
+    const noCombo = { ...line, results: ['Infinite creature tokens'] };
+    expect(plan(4, noCombo, { roles: bodies }).winPlan?.kind).toBe('none');
+    const tokens = { tokenEngine: new Set([78]), tokenDamage: new Set([77]) };
+    expect(plan(4, noCombo, { bracketFacts: facts([noCombo], tokens), roles: bodies }).winPlan).toMatchObject({
+      kind: 'drain',
+      pieces: [78, 77],
+    });
+    const landPayoff = { tokenEngine: new Set([78]), tokenDamage: new Set([lands[0]?.summary.id as number]) };
+    expect(plan(4, noCombo, { bracketFacts: facts([noCombo], landPayoff), roles: bodies }).winPlan?.kind).toBe('none');
+    const death = { deathDrain: new Set([77]), sacrificeOutlet: new Set([76]) };
+    expect(plan(4, noCombo, { bracketFacts: facts([noCombo], death), roles: bodies }).winPlan?.kind).toBe('none');
+    // The best creature, taken by the role quota before the win step.
+    const withEngine = { ...death, tokenEngine: new Set([1]) };
+    expect(plan(4, noCombo, { bracketFacts: facts([noCombo], withEngine), roles: bodies }).winPlan).toMatchObject({
+      kind: 'drain',
+      pieces: [77, 76],
+    });
   });
   it('rejects an off-color piece and a jointly forbidden second combo', () => {
     const pool = new Map(cards).set(79, card(79, 'Off color', 'Instant', { identity: 4 }));
     expect(plan(4, line, { cards: pool }).winPlan?.kind).toBe('none');
     const forbidden = { ...line, variantId: 'other', pieces: [COMMANDER, 79, 80], minBracket: 4 };
-    const result = plan(3, line, { bracketFacts: { ...input().bracketFacts, combos: [line, forbidden] } });
+    const result = plan(3, line, { bracketFacts: facts([line, forbidden]) });
     expect(result.winPlan?.kind).toBe('none');
   });
-  it.each(['Hermit Druid', 'Tainted Pact'])('does not assume a special mana base for %s', (name) => {
-    const pool = new Map(cards).set(79, card(79, name, 'Instant'));
-    expect(plan(4, line, { cards: pool }).winPlan?.kind).toBe('none');
-  });
-  it('needs a free spell to alternate with Sol Ring', () => {
-    const pool = new Map(cards)
-      .set(79, card(79, 'Sol Ring', 'Artifact'))
-      .set(80, card(80, 'Tidespout Tyrant', 'Creature'))
-      .set(78, card(78, 'Walking Ballista', 'Artifact Creature'));
-    const mana = { ...line, results: ['Infinite colorless mana'] };
-    expect(plan(4, mana, { cards: pool }).winPlan?.kind).toBe('none');
-    pool.set(6, card(6, 'Lotus Petal', 'Artifact'));
-    expect(plan(4, mana, { cards: pool }).winPlan?.kind).toBe('combo');
-  });
-  it('needs a damage trigger for a non-hasty token loop', () => {
-    const tokens = { ...line, results: ['Infinite creature tokens'] };
-    expect(plan(4, tokens).winPlan?.kind).toBe('none');
-    const pool = new Map(cards).set(78, card(78, 'Impact Tremors', 'Enchantment'));
-    expect(plan(4, tokens, { cards: pool }).winPlan?.pieces).toEqual([79, 80, 78]);
-  });
   it('prioritizes a tournament win even when another line includes the commander', () => {
-    const facts = { ...input().bracketFacts, combos: [line, { ...line, variantId: 'themed', pieces: [COMMANDER, 77] }] };
-    const options = { bracketFacts: facts, powerLimit: { ceiling: Infinity, rate: (id: number) => (id === 79 || id === 80 ? 0.5 : 0) } };
+    const options = {
+      bracketFacts: facts([line, { ...line, variantId: 'themed', pieces: [COMMANDER, 77] }]),
+      powerLimit: { ceiling: Infinity, rate: (id: number) => (id === 79 || id === 80 ? 0.5 : 0) },
+    };
     expect(plan(4, line, options).winPlan?.pieces).toEqual([COMMANDER, 77]);
     const tournament = plan(5, line, options);
     expect(tournament.winPlan?.pieces).toEqual([79, 80]);

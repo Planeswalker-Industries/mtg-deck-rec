@@ -2029,18 +2029,21 @@ export type Database = {
       spellbook_combo_details: {
         Row: {
           contextual_results: string[]
+          notable_setup: boolean
           results: string[]
           template_names: string[]
           variant_id: string
         }
         Insert: {
           contextual_results?: string[]
+          notable_setup?: boolean
           results?: string[]
           template_names?: string[]
           variant_id: string
         }
         Update: {
           contextual_results?: string[]
+          notable_setup?: boolean
           results?: string[]
           template_names?: string[]
           variant_id?: string
@@ -3292,6 +3295,7 @@ export type Database = {
           contextual_results: string[]
           min_bracket: number
           missing: number
+          notable_setup: boolean
           pieces: number[]
           results: string[]
           template_names: string[]

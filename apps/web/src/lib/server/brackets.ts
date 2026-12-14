@@ -1,4 +1,11 @@
-import { type PowerCatalog, parseBracketRules, type BracketCards, type BracketRules } from "@mtg/core/commander";
+import {
+  bracketCardsFrom,
+  type BracketCardsRow,
+  type PowerCatalog,
+  parseBracketRules,
+  type BracketCards,
+  type BracketRules,
+} from "@mtg/core/commander";
 import type { DeckBracketFacts } from "@mtg/core/scoring";
 import { cachedConfig } from "./config-cache";
 import type { PublicClient } from "./supabase";
@@ -17,8 +24,8 @@ export function loadBracketCards(db: PublicClient): Promise<BracketCards> {
   return cachedConfig("bracket_cards", async () => {
     const { data, error } = await db.rpc("bracket_cards");
     if (error) throw new Error(`Loading bracket cards failed: ${error.message}`);
-    const value = (data ?? {}) as { massLandDenial?: number[]; extraTurns?: number[] };
-    return { massLandDenial: new Set(value.massLandDenial ?? []), extraTurns: new Set(value.extraTurns ?? []) };
+    const value = (data ?? {}) as BracketCardsRow;
+    return bracketCardsFrom(value);
   });
 }
 

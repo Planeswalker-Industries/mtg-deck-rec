@@ -6,13 +6,16 @@ import {
   type BracketCards,
   type BracketRules,
   type ComboFacts,
+  type PowerCatalog,
+  type WinRole,
 } from '../formats/commander/bracket';
 import type { Bracket } from '../contract';
 import type { ScoringConfig } from './config';
+import { isFrontLand } from './curve';
 
 /** What the bracket rules know about a deck (T060): the rules, the cards they watch, and the deck's combos. */
 export interface DeckBracketFacts {
-  catalog?: import('../formats/commander/bracket').PowerCatalog;
+  catalog?: PowerCatalog;
   rules: BracketRules;
   cards: BracketCards;
   /** Complete combos, and for adds the ones the deck is one named card short of (`missing`). */
@@ -94,176 +97,103 @@ export interface WinPlan {
   reason: string;
 }
 
-/** Named pieces alone cannot prove a board state. Only use standalone outcomes,
- * and keep any setup a player still needs visible alongside the line. */
+type WinRoutes = NonNullable<BracketRules['winRoutes']>;
+
+const compiledRoutes = new WeakMap<WinRoutes, { win: RegExp[]; combat: RegExp[]; support: Record<'combat' | 'drain', RegExp[]> }>();
+
+function routePatterns(settings: WinRoutes) {
+  let patterns = compiledRoutes.get(settings);
+  if (!patterns) {
+    const compile = (sources: readonly string[]) => sources.map((source) => new RegExp(source, 'i'));
+    patterns = {
+      win: compile(settings.comboWinResults),
+      combat: compile(settings.combatResults),
+      support: { combat: compile(settings.supportResults.combat), drain: compile(settings.supportResults.drain) },
+    };
+    compiledRoutes.set(settings, patterns);
+  }
+  return patterns;
+}
+
+const matchesAny = (patterns: readonly RegExp[], result: string) => patterns.some((p) => p.test(result));
+
+/** The creature types on a type line (after the dash). */
+const creatureTypes = (typeLine: string): string[] => typeLine.split(' — ')[1]?.split(' ').filter(Boolean) ?? [];
+
+/**
+ * The ways to win a pool supports, from data only: Spellbook combos of at most `maxComboPieces` named pieces, needing
+ * no notable setup, whose results end the game (combat results only with a creature to attack with), and combat or drain finishes made of the
+ * cards Tagger puts in each win role (`winRoutes.tagIds`) once the board is wide enough. A combo carries its result
+ * weight (`scoring.combos.resultClasses`); a non-combo finish carries none, so strategy and card quality order it.
+ * No rules: no routes.
+ */
 export function winRoutes(
+  facts: Pick<DeckBracketFacts, 'rules' | 'cards'>,
   combos: readonly ComboFacts[],
   pool: readonly number[],
-  name: (id: number) => string,
   type: (id: number) => string,
   settings: ScoringConfig['combos'],
   held: (id: number) => boolean,
-) {
+): (WinPlan & { weight: number })[] {
+  const config = facts.rules.winRoutes;
+  if (!config) return [];
+  const patterns = routePatterns(config);
   const routes: (WinPlan & { weight: number })[] = [];
-  const creatures = pool.filter((id) => held(id) && /\bCreature\b/.test(type(id)));
-  const payoffs = pool.filter((id) => ['Impact Tremors', 'Purphoros, God of the Forge', 'Witty Roastmaster'].includes(name(id)));
-  const outlets = pool.filter((id) => ['Walking Ballista', 'Goblin Cannon'].includes(name(id)));
-  const present = (pattern: RegExp) => pool.some((id) => held(id) && pattern.test(name(id)));
+  const isCreature = (id: number) => /\bCreature\b/.test(type(id));
+  const creatures = pool.filter((id) => held(id) && isCreature(id));
   for (const c of combos) {
-    if (!c.pieces.length || c.pieces.length > 3) continue;
-    const has = (card: string) => c.pieces.some((id) => name(id) === card);
-    // Basics are split later. Neither a basic-free library nor singleton
-    // names across the mana base can be promised here.
-    if (has('Hermit Druid') || has('Tainted Pact') || has("Maze's End")) continue;
-    if (has('Karn, the Great Creator') && has('Aetherflux Reservoir')) continue; // Animation alone does not grant lifelink.
-    if (has('Hullbreaker Horror') && !present(/^(Sol Ring|Mana Vault|Grim Monolith)$/)) continue;
-    if (has('Tidespout Tyrant') && has('Sol Ring') && !present(/^(Lotus Petal|Mox Amber|Mox Opal|Chrome Mox|Ornithopter|Memnite)$/))
-      continue;
-    if (
-      has('Isochron Scepter') &&
-      has('Dramatic Reversal') &&
-      pool.filter((id) => held(id) && /^(Sol Ring|Mana Vault|Grim Monolith|Arcane Signet|Fellwar Stone|Talisman of .*)$/.test(name(id)))
-        .length < 3
-    )
-      continue;
-    if (has('Auriok Salvagers') && has("Lion's Eye Diamond") && !present(/^(Walking Ballista|Goblin Cannon)$/)) continue;
-    for (const result of c.results) {
-      const weight = resultWeight(result, settings);
-      const pieces = [...c.pieces];
-      if (/^Infinite (?:creature tokens|creature ETB|creature enters-the-battlefield triggers)$/i.test(result)) {
-        if (pieces.length < 3)
-          for (const payoff of payoffs)
-            if (!pieces.includes(payoff))
-              routes.push({ kind: 'combo', pieces: [...pieces, payoff], weight, reason: result + ' with damage from ' + name(payoff) });
-        continue;
-      }
-      if (/^Infinite (?:\w+ )?mana$/i.test(result)) {
-        const setup = has('Hullbreaker Horror')
-          ? ' alternating a free rock and a mana-positive rock'
-          : has('Tidespout Tyrant')
-            ? ' alternating Sol Ring with a free permanent'
-            : has("Jeska's Will")
-              ? ' against a hand of at least seven cards with buyback'
-              : has('Rings of Brighthearth')
-                ? ' with two extra mana to copy the untap'
-                : has("Lion's Eye Diamond")
-                  ? ' with the outlet already on the battlefield'
-                  : '';
-        if (pieces.length < 3)
-          for (const outlet of outlets)
-            if (!pieces.includes(outlet) && (!has("Lion's Eye Diamond") || held(outlet)))
-              routes.push({
-                kind: 'combo',
-                pieces: [...pieces, outlet],
-                weight,
-                reason: result + setup + ' to pay for repeated damage with ' + name(outlet),
-              });
-        continue;
-      }
-      const combat = /^Infinite (?:turns|combat phases)/i.test(result);
-      if (combat && !creatures.length) continue;
-      if (pieces.some((id) => name(id) === 'Dualcaster Mage') && !creatures.some((id) => !pieces.includes(id))) continue;
-      if (
-        !combat &&
-        !/^(Win the game|Each opponent loses the game|Infinite (?:combat )?damage|Infinite (?:opponent )?life loss|Infinite mill|Infinite hasty creature tokens)$/i.test(
-          result,
-        )
-      )
-        continue;
-      let reason = result;
-      if (has('Aetherflux Reservoir')) reason += ' starting above 50 life';
-      if (has('Approach of the Second Sun')) reason += ' by finding Approach again and casting it from hand';
-      if (has('Mindcrank')) reason += ' after three quest counters and a life loss or mill trigger';
-      if (has("Sevinne's Reclamation") && has('Dualcaster Mage'))
-        reason += ' by sacrificing Dualcaster before each copied Reclamation resolves';
-      if (combat) reason += ' with an attacker able to connect';
-      if (pieces.some((id) => name(id) === 'Ancestral Statue') && pieces.some((id) => name(id) === 'Animar, Soul of Elements'))
-        reason += ' once Animar has four counters and the Statue can bounce itself';
-      if (pieces.some((id) => name(id) === "Thassa's Oracle")) reason += ' after emptying the library with the trigger on the stack';
-      if (pieces.some((id) => name(id) === 'Bloodthirsty Conqueror' || name(id) === 'Exquisite Blood'))
-        reason += ' after an initial life change';
-      if (has('Dualcaster Mage') && !has("Sevinne's Reclamation")) reason += ' with a legal copy target before combat';
-      routes.push({ kind: 'combo', pieces, weight, reason });
-    }
+    // Setup Spellbook lists beyond the pieces can't be promised by a deck list.
+    if (!c.pieces.length || c.pieces.length > config.maxComboPieces || c.notableSetup) continue;
+    const attackers = creatures.some((id) => !c.pieces.includes(id)) || c.pieces.some(isCreature);
+    const wins = c.results.filter((r) => matchesAny(patterns.win, r) || (attackers && matchesAny(patterns.combat, r)));
+    if (!wins.length) continue;
+    const best = wins.reduce((a, b) => (resultWeight(b, settings) > resultWeight(a, settings) ? b : a));
+    routes.push({ kind: 'combo', pieces: [...c.pieces], weight: resultWeight(best, settings), reason: best });
   }
-  // Exile decks convert repeated casts from outside the hand into damage.
-  const exileEnablers = pool.filter(
-    (id) =>
-      held(id) &&
-      /^(Reckless Impulse|Wrenn's Resolve|Jeska's Will|Light Up the Stage|Plargg and Nassari|Etali, Primal Storm|Outpost Siege|Laelia, the Blade Reforged|Professional Face-Breaker|Bonehoard Dracosaur|Wild Wasteland)$/.test(
-        name(id),
-      ),
-  );
-  if (exileEnablers.length >= 3)
-    for (const id of pool)
-      if (/^(Keeper of Secrets|Flaming Tyrannosaurus|Passionate Archaeologist)$/.test(name(id)))
-        routes.push({
-          kind: 'drain',
-          pieces: [id],
-          weight: 1,
-          reason: 'Chain exile casts for damage using ' + exileEnablers.map(name).join(', '),
-        });
-  // Death triggers require a separate sacrifice engine and renewable fodder.
-  // A wide board needs several attackers even after removal. The count
-  // includes commanders and creatures already picked for other roles.
-  const wideBoard = 6;
-  const sharedTypeMinimum = 5;
-  if (creatures.length >= wideBoard) {
-    const engines = pool.filter((id) =>
-      /^(Krenko, Mob Boss|Krenko, Tin Street Kingpin|Scute Swarm|Avenger of Zendikar|Tendershoot Dryad|Hornet Queen|Tempt with Vengeance|Secure the Wastes|Siege-Gang Commander|Myrel, Shield of Argive|Adeline, Resplendent Cathar)$/.test(
-        name(id),
-      ),
-    );
-    for (const engine of engines)
-      for (const payoff of payoffs)
+  if (creatures.length < config.wideBoardCreatures) return routes;
+  // A finish is built from spells: a land in a role (a utility land) doesn't carry the win.
+  const inRole = (role: WinRole) => {
+    const ids = facts.cards.winRoles?.[role];
+    return ids ? pool.filter((id) => ids.has(id) && !isFrontLand(type(id))) : [];
+  };
+  const typeCounts = new Map<string, number>();
+  for (const id of creatures) for (const t of creatureTypes(type(id))) typeCounts.set(t, (typeCounts.get(t) ?? 0) + 1);
+  const sharedType = [...typeCounts.values()].some((n) => n >= config.sharedTypeMinimum);
+  for (const id of inRole('overrun'))
+    routes.push({ kind: 'combat', pieces: [id], weight: 0, reason: 'Build a wide attacking board and amplify combat damage' });
+  if (sharedType)
+    for (const id of inRole('typalPayoff'))
+      routes.push({ kind: 'combat', pieces: [id], weight: 0, reason: 'Build a wide attacking board with a shared creature type' });
+  const engines = inRole('tokenEngine');
+  for (const engine of engines)
+    for (const payoff of inRole('tokenDamage'))
+      if (payoff !== engine)
         routes.push({
           kind: 'drain',
           pieces: [engine, payoff],
-          weight: 1,
-          reason: 'Create waves of tokens with ' + name(engine) + ' to damage each opponent on entry',
+          weight: 0,
+          reason: 'Create waves of tokens that damage each opponent on entry',
         });
-    const sacrifice = pool.filter((id) =>
-      /^(Viscera Seer|Ashnod's Altar|Phyrexian Altar|Goblin Bombardment|Carrion Feeder)$/.test(name(id)),
-    );
-    for (const id of pool) {
-      if (
-        /^(Craterhoof Behemoth|Overwhelming Stampede|Triumph of the Hordes|Akroma's Will|Moonshaker Cavalry|End-Raze Forerunners|Beastmaster Ascension|Shared Animosity|Coat of Arms|Mirror Entity|Jetmir, Nexus of Revels)$/.test(
-          name(id),
-        )
-      ) {
-        const tribal = ['Shared Animosity', 'Coat of Arms'].includes(name(id));
-        if (
-          tribal &&
-          !creatures.some((a) =>
-            type(a)
-              .split(' — ')[1]
-              ?.split(' ')
-              .some((t) => creatures.filter((b) => type(b).split(' — ')[1]?.split(' ').includes(t)).length >= sharedTypeMinimum),
-          )
-        )
-          continue;
-        routes.push({
-          kind: 'combat',
-          pieces: [id],
-          weight: 1,
-          reason: 'Build a wide attacking board and amplify combat damage' + (tribal ? ' with a shared creature type' : ''),
-        });
-      }
-      if (
-        (engines.some(held) ||
-          present(
-            /^(Reassembling Skeleton|Bloodghast|Gravecrawler|Liesa, Forgotten Archangel|Ophiomancer|Bitterblossom|Muldrotha, the Gravetide|Chatterfang, Squirrel General)$/,
-          )) &&
-        /^(Zulaport Cutthroat|Blood Artist|Bastion of Remembrance|Cruel Celebrant|Elas il-Kor, Sadistic Pilgrim)$/.test(name(id))
-      )
-        for (const outlet of sacrifice)
+  // Death triggers need renewable fodder: a token engine already in the deck.
+  if (engines.some(held))
+    for (const payoff of inRole('deathDrain'))
+      for (const outlet of inRole('sacrificeOutlet'))
+        if (outlet !== payoff)
           routes.push({
             kind: 'drain',
-            pieces: [id, outlet],
-            weight: 1,
+            pieces: [payoff, outlet],
+            weight: 0,
             reason: 'Sacrifice expendable creatures repeatedly to drain opponents',
           });
-    }
-  }
   return routes;
+}
+
+/**
+ * Whether a loop that shares no piece with a combat or drain finish still feeds it (`winRoutes.supportResults`), so it
+ * may join that finish at 4. No rules: every loop does.
+ */
+export function supportsFinish(combo: Pick<ComboFacts, 'results'>, kind: 'combat' | 'drain', rules: BracketRules): boolean {
+  if (!rules.winRoutes) return true;
+  const support = routePatterns(rules.winRoutes).support[kind];
+  return combo.results.some((r) => matchesAny(support, r));
 }

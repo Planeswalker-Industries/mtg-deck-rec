@@ -11,7 +11,7 @@ import { finishRun, heartbeat, startRun, type SyncMetrics } from '../lib/sync-ru
  */
 const EXPORT_URL = 'https://json.commanderspellbook.com/variants.json.gz';
 
-const BATCH_SIZE = 5000; // rows per staging insert; 10 columns stays well under Postgres's 65,535 parameters
+const BATCH_SIZE = 5000; // rows per staging insert; 11 columns stays well under Postgres's 65,535 parameters
 const HEARTBEAT_EVERY = 10_000; // combos read between heartbeats (the whole file takes about 10 s to read)
 /** A reload must keep at least this share of the previous run's combos, so a truncated export can't wipe them. */
 const MIN_COMBO_SHARE = 0.9;
@@ -35,6 +35,7 @@ interface ComboRow {
   mana_value_needed: number;
   edhrec_deck_count: number | null;
   combo_ids: number[];
+  notable_prerequisites: string;
 }
 
 const COMBO_COLUMNS = [
@@ -48,6 +49,7 @@ const COMBO_COLUMNS = [
   'mana_value_needed',
   'edhrec_deck_count',
   'combo_ids',
+  'notable_prerequisites',
 ] as const satisfies readonly (keyof ComboRow)[];
 
 /**
@@ -116,6 +118,7 @@ export async function syncSpellbook({ force = false }: { force?: boolean } = {})
           mana_value_needed: combo.manaValueNeeded,
           edhrec_deck_count: combo.edhrecDeckCount,
           combo_ids: combo.comboIds,
+          notable_prerequisites: combo.notablePrerequisites,
         });
       }
     }
@@ -152,7 +155,8 @@ export async function syncSpellbook({ force = false }: { force?: boolean } = {})
           bracket_tag text not null,
           mana_value_needed smallint not null,
           edhrec_deck_count integer,
-          combo_ids integer[] not null
+          combo_ids integer[] not null,
+          notable_prerequisites text not null
         )
       `;
       const featureRows = [...features.values()];
@@ -192,10 +196,10 @@ export async function syncSpellbook({ force = false }: { force?: boolean } = {})
           with written as (
             insert into spellbook.combos as c (
               variant_id, card_oracle_ids, card_names, commander_oracle_ids, template_names, feature_ids, bracket_tag,
-              mana_value_needed, edhrec_deck_count, combo_ids
+              mana_value_needed, edhrec_deck_count, combo_ids, notable_prerequisites
             )
             select variant_id, card_oracle_ids::uuid[], card_names, commander_oracle_ids::uuid[], template_names, feature_ids,
-              bracket_tag, mana_value_needed, edhrec_deck_count, combo_ids
+              bracket_tag, mana_value_needed, edhrec_deck_count, combo_ids, notable_prerequisites
             from stg_combos
             on conflict (variant_id) do update set
               card_oracle_ids = excluded.card_oracle_ids,
@@ -206,12 +210,13 @@ export async function syncSpellbook({ force = false }: { force?: boolean } = {})
               bracket_tag = excluded.bracket_tag,
               mana_value_needed = excluded.mana_value_needed,
               edhrec_deck_count = excluded.edhrec_deck_count,
-              combo_ids = excluded.combo_ids
+              combo_ids = excluded.combo_ids,
+              notable_prerequisites = excluded.notable_prerequisites
             where (c.card_oracle_ids, c.card_names, c.commander_oracle_ids, c.template_names, c.feature_ids, c.bracket_tag,
-                   c.mana_value_needed, c.edhrec_deck_count, c.combo_ids)
+                   c.mana_value_needed, c.edhrec_deck_count, c.combo_ids, c.notable_prerequisites)
               is distinct from (excluded.card_oracle_ids, excluded.card_names, excluded.commander_oracle_ids,
                    excluded.template_names, excluded.feature_ids, excluded.bracket_tag, excluded.mana_value_needed,
-                   excluded.edhrec_deck_count, excluded.combo_ids)
+                   excluded.edhrec_deck_count, excluded.combo_ids, excluded.notable_prerequisites)
             returning 1
           )
           select count(*)::int as n from written
@@ -242,7 +247,9 @@ export async function syncSpellbook({ force = false }: { force?: boolean } = {})
     return 'succeeded';
   } catch (err) {
     if (runId !== null) {
-      await finishRun(sql, runId, 'failed', { rowsRead: combosRead, error: err instanceof Error ? err.message : String(err) }).catch(() => {});
+      await finishRun(sql, runId, 'failed', { rowsRead: combosRead, error: err instanceof Error ? err.message : String(err) }).catch(
+        () => {},
+      );
     }
     throw err;
   } finally {

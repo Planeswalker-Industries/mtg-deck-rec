@@ -21,3 +21,43 @@ begin
 end;
 $$;
 rollback;
+
+-- Every win-route tag exists and names cards, so a renamed or retired Tagger tag can't empty a role unnoticed.
+begin;
+set local role anon;
+do $$
+declare
+  roles jsonb := public.get_public_config('brackets')->'winRoutes'->'tagIds';
+  cards jsonb := public.bracket_cards()->'winRoles';
+  role text;
+begin
+  if roles is null then raise exception 'winRoutes.tagIds missing'; end if;
+  for role in select jsonb_object_keys(roles) loop
+    if coalesce(jsonb_array_length(cards->role), 0) = 0 then raise exception 'Win role % names no cards', role; end if;
+  end loop;
+end;
+$$;
+rollback;
+
+-- A combo Spellbook lists notable setup for is served with notable_setup, as collated.
+begin;
+create temp table pick on commit drop as
+select p.variant_id, p.pieces
+from public.spellbook_combo_pieces p join public.spellbook_combo_details d using (variant_id)
+where d.notable_setup and cardinality(p.commander_pieces) = 0
+limit 1;
+grant select on pick to anon;
+set local role anon;
+do $$
+declare
+  v text;
+  ids integer[];
+  served boolean;
+begin
+  select variant_id, pieces into v, ids from pick;
+  if v is null then raise exception 'No collated combo needs notable setup'; end if;
+  select c.notable_setup into served from public.serving_deck_combos(ids, '{}', '{}', true, false) c where c.variant_id = v;
+  if served is not true then raise exception 'serving_deck_combos lost notable_setup for %', v; end if;
+end;
+$$;
+rollback;

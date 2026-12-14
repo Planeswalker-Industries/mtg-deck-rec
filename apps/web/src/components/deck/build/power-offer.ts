@@ -1,4 +1,5 @@
 import type { BuildResult, CardId, CardSummary, DeckBudget, RecContext } from "@mtg/core/contract";
+import { MAX_LIFT_CARDS } from "@mtg/core/commander";
 import { MAX_BUDGET_USD } from "@mtg/core/schemas";
 import { getApis } from "@/lib/api/client";
 
@@ -21,7 +22,7 @@ export async function preparePowerOffer(before: BuildResult, context: RecContext
   const { liftIds, competitiveShare } = before.bracketSignals;
   // Analysis supplies candidates outside the current spending cap. Only the requested bracket's
   // complete rebuild can establish whether they work together.
-  const ids = [...new Set([...liftIds, ...analysisIds])].slice(0, 10);
+  const ids = [...new Set([...liftIds, ...analysisIds])].slice(0, MAX_LIFT_CARDS);
   if (!ids.length || competitiveShare === null) return null;
   const reserved = ids.map((cardId) => ({ cardId, section: "main" as const, quantity: 1 }));
   const response = await getApis().recs.build({

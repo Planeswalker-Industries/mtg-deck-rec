@@ -18,8 +18,40 @@ export function defaultIncludeGameChangers(bracket: Bracket): boolean {
 const RULES_BRACKETS: readonly Bracket[] = [2, 3];
 /** What a deck too strong for every estimated bracket is called. */
 const HIGHEST_RULES_ESTIMATE: Bracket = 4;
+/** Lift cards a deck's signals carry, and the most a power offer reserves: enough to choose from, few enough to price. */
+export const MAX_LIFT_CARDS = 10;
 
 const bracketNumber = z.int().min(1).max(5);
+
+/** The Tagger roles a non-combo win route is assembled from (`winRoutes.tagIds`). */
+export const WIN_ROLES = ['overrun', 'typalPayoff', 'deathDrain', 'sacrificeOutlet', 'tokenEngine', 'tokenDamage'] as const;
+export type WinRole = (typeof WIN_ROLES)[number];
+
+/**
+ * How Build finds a way to win at 3 to 5 (T139): which Spellbook results win on their own, which need an attacker, and
+ * the Tagger tags (UUIDs, children through the hierarchy) of the cards a combat or drain finish is made of. Absent: no
+ * win step.
+ */
+const winRoutesSchema = z.object({
+  maxComboPieces: z.int().min(1),
+  /** Patterns of Spellbook results that end the game by themselves. */
+  comboWinResults: z.array(z.string()),
+  /** Patterns of Spellbook results that win only with a creature to attack with. */
+  combatResults: z.array(z.string()),
+  /** Creatures (commanders and picks included) a board needs before a combat or drain finish counts. */
+  wideBoardCreatures: z.int().min(0),
+  /** Creatures sharing one type before a typal payoff counts. */
+  sharedTypeMinimum: z.int().min(1),
+  /** Per role, tag sets: a card fits the role when it carries every tag of one set. */
+  tagIds: z.object(
+    Object.fromEntries(WIN_ROLES.map((role) => [role, z.array(z.array(z.string()).min(1))])) as Record<
+      WinRole,
+      z.ZodArray<z.ZodArray<z.ZodString>>
+    >,
+  ),
+  /** Patterns of Spellbook results a later loop must have to join a combat or drain finish at 4. */
+  supportResults: z.object({ combat: z.array(z.string()), drain: z.array(z.string()) }),
+});
 
 /**
  * `app_config.brackets` (T060; owner answers 2026-10-05): the Tagger tags that mark mass land denial and extra turns,
@@ -38,6 +70,7 @@ export const bracketRulesSchema = z.object({
   maxExtraTurnCards: z.partialRecord(z.enum(['1', '2', '3', '4', '5']), z.int().min(0)),
   extraTurnLoopResults: z.array(z.string()),
   extraTurnLoopFromBracket: bracketNumber,
+  winRoutes: winRoutesSchema.optional(),
 });
 
 export type BracketRules = z.infer<typeof bracketRulesSchema>;
@@ -59,6 +92,25 @@ export const extraTurnLimit = (bracket: Bracket, rules: BracketRules): number =>
 export interface BracketCards {
   massLandDenial: ReadonlySet<number>;
   extraTurns: ReadonlySet<number>;
+  /** Cards per win role (`winRoutes.tagIds`); absent before the rules name any. */
+  winRoles?: Partial<Record<WinRole, ReadonlySet<number>>>;
+}
+
+/** What `bracket_cards()` returns. */
+export interface BracketCardsRow {
+  massLandDenial?: number[];
+  extraTurns?: number[];
+  winRoles?: Partial<Record<string, number[]>>;
+}
+
+/** `bracket_cards()` as sets; a role the rules don't know is dropped. */
+export function bracketCardsFrom(row: BracketCardsRow): BracketCards {
+  const roles = row.winRoles ?? {};
+  return {
+    massLandDenial: new Set(row.massLandDenial ?? []),
+    extraTurns: new Set(row.extraTurns ?? []),
+    winRoles: Object.fromEntries(WIN_ROLES.flatMap((role) => (roles[role] ? [[role, new Set(roles[role])]] : []))),
+  };
 }
 
 /** Commander Spellbook's page for a combo. */
@@ -75,6 +127,8 @@ export interface ComboFacts {
   contextualResults: readonly string[];
   /** Pieces Spellbook names by template, which nothing here can check. */
   templateNames: readonly string[];
+  /** Spellbook lists setup beyond the pieces (its notable prerequisites); absent: none known. */
+  notableSetup?: boolean;
   /** The one named piece the deck lacks; null when it holds every one. */
   missing: number | null;
 }
@@ -395,10 +449,9 @@ export function liftCards(
   allowed: (id: number) => boolean,
   owned: (id: number) => boolean = () => false,
 ): CardId[] {
-  const maxLiftCards = 10;
   return [...catalog]
     .filter(([id, c]) => !held.has(id) && c.legal && !c.land && !(c.identity & ~mask) && c.rate > share && allowed(id))
     .sort(([a, x], [b, y]) => Number(owned(b)) - Number(owned(a)) || y.rate - x.rate || a - b)
     .map(([id]) => id as CardId)
-    .slice(0, maxLiftCards);
+    .slice(0, MAX_LIFT_CARDS);
 }

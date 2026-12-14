@@ -37,7 +37,7 @@ import { affinityTracker, deckAffinity, gatePairs, type DeckCardWeight, type Pai
 import type { ScoringConfig } from './config';
 import { commanderShare, corpusComponent, neutralCorpusValue, shrunkInclusion } from './corpus';
 import { effectiveCapUsd, withinBudget } from './budget';
-import { bracketExclusions, overBracket, winRoutes, type WinPlan, type DeckBracketFacts } from './combos';
+import { bracketExclusions, overBracket, supportsFinish, winRoutes, type WinPlan, type DeckBracketFacts } from './combos';
 import type { RoleTarget } from './cut';
 import { curveBucket, curveShortfall, deckCurve, isFrontLand, statCardType } from './curve';
 import { CURVE_LINE } from '../journey/deck-tally';
@@ -456,11 +456,7 @@ export function buildDeck(input: BuildInput): BuildRanking {
   const unrelatedLoop = (combo: ComboFacts) => {
     if (bracket !== 4 || !winPlan || (winPlan.kind !== 'combat' && winPlan.kind !== 'drain')) return false;
     if (combo.pieces.some((id) => winPlan?.pieces.includes(id))) return false;
-    return !combo.results.some((result) =>
-      winPlan?.kind === 'combat'
-        ? /^Infinite (?:turns|combat phases|(?:hasty )?creature tokens)/i.test(result)
-        : /^Infinite (?:creature tokens|creature ETB|death triggers|sacrifice triggers)/i.test(result),
-    );
+    return !supportsFinish(combo, winPlan.kind, rules);
   };
 
   /**
@@ -631,7 +627,6 @@ export function buildDeck(input: BuildInput): BuildRanking {
   // Reserve the route as a unit. Neither a rejected line nor one of its
   // prerequisites may consume a slot, a Game Changer or part of the budget.
   if (bracket >= 3) {
-    const name = (id: number) => cards.get(id)?.summary.name ?? '';
     const type = (id: number) => cards.get(id)?.summary.typeLine ?? '';
     const exactCopy = (id: number) =>
       !availability ||
@@ -650,9 +645,9 @@ export function buildDeck(input: BuildInput): BuildRanking {
     const mean = (ids: number[], value: (id: number) => number) => ids.reduce((sum, id) => sum + value(id), 0) / ids.length;
     const synergy = (id: number) => (commanderSet.has(id) ? 1 : (rates.get(id)?.commanderRate?.synergy ?? 0));
     const routes = winRoutes(
+      bracketFacts,
       checkable.filter((c) => !overBracket(c, bracket, rules) && c.pieces.every((id) => eligible.has(id))),
       [...eligible],
-      name,
       type,
       scoring.combos,
       held,
