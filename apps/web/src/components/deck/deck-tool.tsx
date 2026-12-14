@@ -1511,8 +1511,7 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
                       {/* Paper sheets on the wood, one per section: the steps, the step (with this round's controls), the collection offer. */}
                       <Sheet as="div" padding="compact" inset className="flex flex-col gap-3">
                         <div className="flex items-center gap-2">
-                          {/* Balances the view toggle's place on the right, so the steps sit in the middle. */}
-                          <span aria-hidden className="size-8 shrink-0" />
+                          {/* The steps grow to fill the row, sharing it only with the view toggle where a step has one. */}
                           <div className="min-w-0 flex-1">
                             <JourneyStepper
                               phases={journey.phases}
@@ -1522,12 +1521,8 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
                               save={{ save: roundSave, busy: committing || tool.stale }}
                             />
                           </div>
-                          {/* Fix and Finish have one view: the toggle's place stays (empty) so the steps don't reflow from step to step. */}
-                          {hasViews(journey.state.phase) ? (
-                            <ViewToggle view={view} onChange={changeView} />
-                          ) : (
-                            <span aria-hidden className="size-8 shrink-0" />
-                          )}
+                          {/* Fix and Finish have one view, so no toggle: their steps take the whole row. */}
+                          {hasViews(journey.state.phase) && <ViewToggle view={view} onChange={changeView} />}
                         </div>
                       </Sheet>
                       {journey.state.phase !== "review" && (
