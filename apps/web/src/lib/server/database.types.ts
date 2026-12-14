@@ -2029,18 +2029,21 @@ export type Database = {
       spellbook_combo_details: {
         Row: {
           contextual_results: string[]
+          notable_setup: boolean
           results: string[]
           template_names: string[]
           variant_id: string
         }
         Insert: {
           contextual_results?: string[]
+          notable_setup?: boolean
           results?: string[]
           template_names?: string[]
           variant_id: string
         }
         Update: {
           contextual_results?: string[]
+          notable_setup?: boolean
           results?: string[]
           template_names?: string[]
           variant_id?: string
@@ -2811,6 +2814,7 @@ export type Database = {
       admin_user_decks: { Args: { p_user_id: string }; Returns: Json }
       admin_worker_schedule: { Args: never; Returns: Json }
       bracket_cards: { Args: never; Returns: Json }
+      bracket_power_rates: { Args: never; Returns: Json }
       card_category: { Args: { p_type_line: string }; Returns: string }
       card_functional_tags: {
         Args: { p_card_id: number }
@@ -3291,6 +3295,7 @@ export type Database = {
           contextual_results: string[]
           min_bracket: number
           missing: number
+          notable_setup: boolean
           pieces: number[]
           results: string[]
           template_names: string[]

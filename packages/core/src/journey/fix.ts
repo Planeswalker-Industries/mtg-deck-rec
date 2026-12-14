@@ -1,11 +1,11 @@
 import type { Bracket, CardId, CardSummary, ComboRef, FixCard, FixPool, StatChoices, StatTargets } from '../contract';
-import { gameChangerLimit } from '../formats/commander/bracket';
+import { gameChangerLimit, powerCeiling, withinPower } from '../formats/commander/bracket';
 import { COMMANDER_DECK_SIZE } from '../formats/commander/validate';
 import { cardsOutsideBand, upperEdge } from '../scoring/bands';
 import { withinBudget } from '../scoring/budget';
 import { curveBucket, isFrontLand, statCardType } from '../scoring/curve';
 import { isBasicLand } from './builder';
-import { applyCard, cloneTally, toTallyCard, type BracketInput, type DeckTally, type TallyCard } from './deck-tally';
+import { tallyShare, applyCard, cloneTally, toTallyCard, type BracketInput, type DeckTally, type TallyCard } from './deck-tally';
 import { colourlessLandsIn, colourTarget, manaBase, manaLetters, sourceCredit, type ColourlessLands } from './mana-base';
 
 /**
@@ -129,6 +129,7 @@ interface Candidate {
 
 /** The deck being fixed and what stays the same from move to move. */
 interface Work {
+  pool: FixPool;
   tally: DeckTally;
   targets: StatTargets;
   bracket: BracketInput;
@@ -194,6 +195,17 @@ function bracketGap(tally: DeckTally, targets: StatTargets, bracket: BracketInpu
     for (const id of ids) if (tally.main.has(id)) offenders.add(id);
   };
   let gap = 0;
+  const power = bracket.signals.power;
+  if (power) {
+    const share = tallyShare(tally, power.rates);
+    const ceiling = powerCeiling(bracket.chosen, power.cuts);
+    if (share >= ceiling) {
+      // The boundary itself is already over. Strict reductions are useful
+      // even when several moves are needed to get below it.
+      gap += 1 + share - ceiling;
+      blame([...tally.main.values()].filter((e) => (power.rates[e.card.id] ?? e.card.competitiveRate ?? 0) >= share).map((e) => e.card.id));
+    }
+  }
   const gameChangersOver = tally.gameChangers - gameChangerLimit(bracket.chosen);
   if (gameChangersOver > 0) {
     gap += gameChangersOver;
@@ -390,6 +402,26 @@ function valid(work: Work, snap: Snapshot, line: Line, cardIn: Candidate, cardOu
   const colourLine = line.key.startsWith(SOURCES_PREFIX);
   if (!colourLine && lineGap >= line.gap - GAP_EPSILON) return false;
 
+  const power = work.pool.power ?? work.bracket.signals.power;
+  if (power || work.pool.forbidden || work.pool.extraTurns) {
+    const before = power ? tallyShare(work.tally, power.rates) : 0;
+    const turns = () => work.pool.extraTurns?.filter((id) => inDeck(work.tally, id)).length ?? 0;
+    const limit = Math.max(
+      turns(),
+      work.targets.bracketLimits.maxExtraTurnCards[String(work.bracket.chosen) as '1' | '2' | '3' | '4' | '5'] ?? Infinity,
+    );
+    if (
+      !withPair(work, cardIn.card, cardOut.card, () => {
+        if (
+          turns() > limit ||
+          work.pool.forbidden?.some((ids) => ids.includes(cardIn.card.id) && ids.every((id) => inDeck(work.tally, id)))
+        )
+          return false;
+        return !power || withinPower(before, tallyShare(work.tally, power.rates), powerCeiling(work.bracket.chosen, power.cuts));
+      })
+    )
+      return false;
+  }
   const colours = withPair(work, cardIn.card, cardOut.card, () => colourLines(work));
   let colourTotal = 0;
   if (colourLine) lineGap = 0;
@@ -443,7 +475,8 @@ function moveFor(work: Work, snap: Snapshot, line: Line, withSkipped = false): P
 }
 
 function start(input: FixInput): Work {
-  const { bracket } = input;
+  const power = input.pool.power ?? input.bracket.signals.power;
+  const bracket = power ? { ...input.bracket, signals: { ...input.bracket.signals, power } } : input.bracket;
   // The cards the bracket rules watch: Game Changers, mass land denial, extra turns and combo pieces.
   const watched = new Set<CardId>([
     ...bracket.signals.massLandDenialIds,
@@ -453,13 +486,14 @@ function start(input: FixInput): Work {
   ]);
   const candidate = (fix: FixCard): Candidate => {
     const card = toTallyCard(fix.card, fix.roles);
-    return { fix, card, keys: bandKeys(card), bracket: card.gameChanger || watched.has(card.id) };
+    return { fix, card, keys: bandKeys(card), bracket: !!power || card.gameChanger || watched.has(card.id) };
   };
   const once = (cards: readonly FixCard[]) => [...new Map(cards.map((c) => [c.card.id, c])).values()].map(candidate);
   return {
+    pool: input.pool,
     tally: cloneTally(input.tally),
     targets: input.targets,
-    bracket: input.bracket,
+    bracket,
     choices: input.choices,
     deckColours: manaLetters(input.tally.commanders.flatMap((c) => [...(c.colorIdentity ?? '')])),
     // What the collection supplies first, then what would be bought; each as the pool lists them. The pool comes best
@@ -664,4 +698,20 @@ export function fixLines(input: FixInput): FixLine[] {
       });
   }
   return [...out.values()];
+}
+
+/** A user may deselect an earlier corrective move before applying a plan. */
+export function fixSelectionAllowed(input: FixInput, moves: readonly FixMove[]): boolean {
+  const work = start(input);
+  for (const move of moves) {
+    const incoming = work.ins.find((c) => c.card.id === move.in.id);
+    const outgoing = work.outs.find((c) => c.card.id === move.out.id);
+    if (!incoming || !outgoing) return false;
+    const snap = snapshot(work);
+    const line = linesInOrder(snap).find((l) => l.line === move.line && valid(work, snap, l, incoming, outgoing));
+    if (!line) return false;
+    applyCard(work.tally, incoming.card, 1);
+    applyCard(work.tally, outgoing.card, -1);
+  }
+  return true;
 }

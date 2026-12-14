@@ -9,6 +9,7 @@ import { CardPlate } from "@/components/cards/card-plate";
 import { Button } from "@/components/ui/button";
 import { Drawer, DrawerContent, DrawerDescription, DrawerTitle } from "@/components/ui/drawer";
 import { displayName } from "@/lib/cards";
+import { TopDeckCredit } from "../topdeck-credit";
 import type { StatScore } from "./use-fix";
 import { LABEL_TITLE } from "@/lib/constants";
 
@@ -35,16 +36,20 @@ const scoreText = (score: StatScore | null) => (score ? `${score.okCount}/${scor
  * Apply makes them as one choice, so one Undo takes them all back.
  */
 export function FixAutoSheet({
+  tournament,
   moves,
   lineLabel,
   scoreWith,
   onCancel,
+  canApply,
   onApply,
 }: {
+  tournament: boolean;
   moves: readonly FixMove[];
   lineLabel: (line: string) => string;
   scoreWith: (moves: readonly { in: CardSummary | null; out: CardSummary | null }[]) => StatScore | null;
   onCancel: () => void;
+  canApply: (moves: readonly FixMove[]) => boolean;
   onApply: (moves: FixMove[]) => void;
 }) {
   /** The moves the player took out of the plan, by their place in it. */
@@ -68,6 +73,7 @@ export function FixAutoSheet({
           <div className="min-w-0">
             <DrawerTitle>Auto-Fix</DrawerTitle>
             <DrawerDescription className="text-xs">Tap a move to leave it out.</DrawerDescription>
+            {tournament && <TopDeckCredit />}
           </div>
           <p className="flex shrink-0 items-center gap-1.5 font-mono text-sm">
             <span className="sr-only">Deck stats in line: </span>
@@ -129,7 +135,7 @@ export function FixAutoSheet({
           <Button type="button" size="lg" variant="outline" onClick={onCancel}>
             Cancel
           </Button>
-          <Button type="button" size="lg" disabled={chosen.length === 0} onClick={() => onApply(chosen)}>
+          <Button type="button" size="lg" disabled={chosen.length === 0 || !canApply(chosen)} onClick={() => onApply(chosen)}>
             Apply {chosen.length}
           </Button>
         </div>

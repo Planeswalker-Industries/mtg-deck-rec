@@ -1,4 +1,4 @@
-import { corpusVersion, EXCLUSIONS, loadCatalog, loadCorpusConfig, loadCorpusDecks, loadRoleCards, uncountedSources } from '../lib/corpus';
+import { corpusVersion, EXCLUSIONS, loadCatalog, loadCorpusConfig, loadCorpusDecks, loadRoleCards } from '../lib/corpus';
 import { loadBracketData } from '../lib/bracket-data';
 import { connect, reserve } from '../lib/db';
 import {
@@ -42,11 +42,10 @@ export async function aggregateCorpus({ force = false }: { force?: boolean } = {
 
   try {
     // corpus.decks changes by writes (collated_at moves) and by deletions (the count moves); either means a rebuild.
-    // Only the sources the stats count: decks the switch leaves out (TopDeck's, until the evaluation passes them) move
-    // nothing here.
+    // Every source: decks the switch leaves out of the rates (TopDeck's, until the evaluation passes them) still count
+    // in the cedh group (T139), so `tallyDecks` reads them and decides where each counts.
     const config = await loadCorpusConfig(sql);
-    const excludeSources = uncountedSources(config);
-    const version = await corpusVersion(sql, excludeSources);
+    const version = await corpusVersion(sql);
     const [last] = await sql<{ decks: string | null }[]>`
       select metrics->>'decksRead' as decks from public.sync_runs
       where job = 'corpus_aggregate' and status = 'succeeded'
@@ -70,7 +69,7 @@ export async function aggregateCorpus({ force = false }: { force?: boolean } = {
     const reader = await reserve(sql);
     let tally: Awaited<ReturnType<typeof tallyDecks>>;
     try {
-      tally = await tallyDecks(loadCorpusDecks(reader, { excludeSources }), catalog, config, rolesByCard, brackets, async (n) => {
+      tally = await tallyDecks(loadCorpusDecks(reader), catalog, config, rolesByCard, brackets, async (n) => {
         decksRead = n;
         if (n % HEARTBEAT_EVERY === 0) await heartbeat(sql, id, n);
       });

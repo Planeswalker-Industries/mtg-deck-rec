@@ -1,10 +1,12 @@
 "use client";
 
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { motion, useReducedMotion } from "motion/react";
 import Link from "next/link";
 import type { Route } from "next";
-import { ChevronDown, CircleCheck, CircleHelp, Info, TriangleAlert } from "lucide-react";
+import { ChevronDown, CircleCheck, CircleHelp, Info, LoaderCircle, TriangleAlert } from "lucide-react";
 import type { Bracket, BuildResult, CardId, CardSummary, StatChoice, StatChoices } from "@mtg/core/contract";
+import { CEDH_BRACKET, underBracket } from "@mtg/core/commander";
 import { CURVE_LINE, cardsShort, deckDiff, shortOfTarget, sortCards, type CardSort, type StatLine } from "@mtg/core/journey";
 import { PriceTag } from "@/components/cards/buy-price";
 import {
@@ -23,6 +25,9 @@ import { BuyButtons, CartTotal, type BuySaveState } from "@/components/decks/buy
 import { UnsavedDeckExport } from "@/components/decks/deck-export";
 import { DeckViewToggle, SortMenu, useCardSort, useDeckView, type DeckView } from "@/components/decks/deck-view";
 import { useShoppingCart } from "@/components/decks/use-shopping-cart";
+import { preparePowerOffer, type PowerOffer } from "./power-offer";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { TopDeckCredit } from "../topdeck-credit";
 import { Button } from "@/components/ui/button";
 import { ErrorText } from "@/components/ui/error-text";
 import { PageTour } from "@/components/tour/page-tour";
@@ -37,19 +42,21 @@ import {
   SEAL_BUTTON,
   SEAL_OUTLINE_BUTTON,
   TEXT_LINK,
+  TIP_TEXT,
   PAGE_TITLE,
   SECTION_TITLE,
   FOCUS_RING,
 } from "@/lib/constants";
-import { fromPrice } from "@/lib/format";
+import { asOfSuffix, formatUsd, fromPrice } from "@/lib/format";
 import { ShuffleDeck } from "../shuffle-deck";
 import { ScoreExplainer } from "../score-explainer";
 import { buildCart, buildCards, buildDecklist, buildDecklistCsv, buildEntries, type BuildRequest, type BuildState } from "./use-deck-build";
 import { useBuildStats } from "./use-build-stats";
 import { Sheet } from "@/components/ui/sheet";
+import { Tip } from "@/components/ui/tip";
 
 /** What the open slots panel says, inline from sm up and behind its (?) on phones. */
-const OPEN_SLOTS_HELP = "Your collection ran out of auto-includes. Hit Tune it and we'll fill the missing pieces together.";
+const OPEN_SLOTS_HELP = "Your collection ran out of auto-includes. Hit Next Steps and we'll fill the missing pieces together.";
 
 /** What a budget build without a collection says when the budget couldn't fill the deck: the popup and the open slots' (?). */
 const BUDGET_SHORT_TITLE = "Insufficient budget";
@@ -59,14 +66,43 @@ const BUDGET_SHORT_HELP =
 const BUDGET_SHORT_SET_ASIDE_HELP =
   "A competitive deck cannot be assembled at this budget. Increase the budget or turn on Use my collection to build from it.";
 
-/** What the overlay says while Tune it or Save for Later opens the deck. */
+/** What the overlay says while Next Steps or Save for Later opens the deck. */
 export const OPENING_COPY: Record<"upgrade" | "save", { label: string; detail: string }> = {
   upgrade: { label: "Opening your deck", detail: "Reading the 100 cards and lining up upgrades. A few seconds." },
   save: { label: "Opening the Deckbuilder", detail: "You'll name the deck next." },
 };
 
-/** What Tune it does, in one line under the buttons. */
-const TUNE_IT_LINE = "Tune it: cut, add and swap a card at a time.";
+/** Why Next Steps is worth a tap, in one line under the buttons (owner, 2026-12-14). */
+const NEXT_STEPS_LINE = "Some card scores are incredibly close — help us improve by making the final choices together!";
+
+/**
+ * What a Build asked for bracket 5 says when it reads under it, in place of the Sub Bracket warning (owner, 2026-12-14):
+ * bracket 5 is read against tournament decks, so under it is expected, not a fault.
+ */
+const TOURNAMENT_NOTE =
+  "We only rate tournament decks at Bracket 5. This is as close as we can get until your deck is in a real tournament!";
+
+/** The Sub Bracket alert's frame: `border-2`, which the text's width allows for while the alert grows. */
+const ALERT_BORDER_PX = 2;
+/** The alert as a pill before it grows: its icon (40 px) and the padding either side, inside the frame. */
+const ALERT_PILL_PX = 68;
+/** The pill fades in this long, then grows to its full width over the next: quick, and slow enough to read as a reveal. */
+const ALERT_FADE_S = 0.25;
+const ALERT_GROW_S = 0.5;
+/** After Approve: the green check holds a moment to be read, then narrows to its icon and fades, in this many seconds. */
+const ALERT_LEAVE_S = 2;
+/** Hold, narrow, fade, as shares of `ALERT_LEAVE_S`: about a second held, half a second each to narrow and to fade. */
+const ALERT_LEAVE_TIMES = [0, 0.5, 0.75, 1];
+/** Fix Now and Dismiss share one width, in the alert and its modal, never the row's (owner, 2026-12-14). */
+const FIX_BUTTON = "w-32";
+
+/** A disclosure's summary in the modal: espresso text with a chevron, the app's own marker, not the browser's. */
+const DISCLOSURE =
+  "flex w-fit cursor-pointer list-none items-center gap-1 font-semibold text-primary marker:content-none [&::-webkit-details-marker]:hidden";
+const DISCLOSURE_CHEVRON = "size-4 shrink-0 transition-transform";
+
+/** The tip on a collection build's count when nothing is left to buy. */
+const OWNS_EVERY_CARD = "You own every card.";
 
 /** The built page's cart before there is a build: nothing to buy. */
 const NO_CART = { entries: [], missing: null };
@@ -204,6 +240,290 @@ const copies = (changes: readonly { quantity: number }[]) => changes.reduce((n, 
 function fitSummary(listCopies: number, removed: number, added: number): string {
   const kept = listCopies - removed;
   return `Kept ${kept} of the list's ${listCopies} cards. ${count(removed, "card")} you don't own ${removed === 1 ? "was" : "were"} swapped for ${count(added, "card")} from your collection.`;
+}
+
+/**
+ * Why a Build fell under its bracket, in a few words: the strongest evidence first. Collection is named only when the
+ * same search without the collection reached the bracket with cards the collection lacks (T139); the rest name a limit
+ * the request set, or the commander's own data. `shortfall.reason` says it at length.
+ */
+function shortfallReason(result: BuildResult, bracket: Bracket): string {
+  const s = result.shortfall;
+  if (!s) return "Couldn’t reach the target";
+  if (s.unrestricted !== null && s.unrestricted >= bracket && s.missingIds.length > 0) return "Insufficient collection options";
+  if (s.excludesGameChangers) return "Game Changers excluded";
+  if (s.budgeted) return "Insufficient budget";
+  if (result.confidence !== "full") return "Rarely played commander";
+  if (s.openSlots > 0) return "Not enough cards to fill the deck";
+  return "Commander’s card pool tops out";
+}
+
+/** The newest price date among the quoted cards, for the fix's total. */
+const quoteAsOf = (cards: readonly CardSummary[]) =>
+  cards
+    .map((c) => c.price?.asOf)
+    .filter((date) => date !== undefined)
+    .sort()
+    .at(-1) ?? null;
+
+/**
+ * The Build's Sub Bracket alert (owner, 2026-12-14): the bracket asked and why the build fell short, and Fix Now, which
+ * opens the verified power offer. With no offer to make, Dismiss. TopDeck.gg's credit sits under it. It arrives like a
+ * notification pill: the icon fades in, then the box widens sideways and uncovers the text. Once the player approves the
+ * offer it turns to a green check, then leaves the same way backwards: it narrows to the check and fades out.
+ */
+function BracketWarning({
+  state,
+  analysisIds,
+  onInclude,
+  onGone,
+  disabled,
+}: {
+  state: Extract<BuildState, { status: "ready" }>;
+  analysisIds: CardId[] | undefined;
+  onInclude: (offer: PowerOffer) => void;
+  /** Where focus goes once the alert closes (dismissed, or approved and gone): the alert can't keep it. */
+  onGone: () => void;
+  disabled: boolean;
+}) {
+  const { result, context, upgrade } = state;
+  const titleId = useId();
+  const [prepared, setPrepared] = useState<{ before: BuildResult; offer: PowerOffer | null } | null>(null);
+  const [dismissed, setDismissed] = useState<BuildResult | null>(null);
+  const [gone, setGone] = useState(false);
+  const [fixOpen, setFixOpen] = useState(false);
+  /** Approve closes the modal: focus goes on past the alert, which is about to leave, not back to Fix Now. */
+  const approving = useRef(false);
+  const fixButton = useRef<HTMLButtonElement>(null);
+  const reduceMotion = useReducedMotion() ?? false;
+  /** The width the alert grows to: the row it sits in, kept current while it animates. Null until read. */
+  const track = useRef<HTMLDivElement>(null);
+  const [fullPx, setFullPx] = useState<number | null>(null);
+  const [grown, setGrown] = useState(reduceMotion);
+  useLayoutEffect(() => {
+    const el = track.current;
+    if (!el) return;
+    setFullPx(el.clientWidth);
+    const observer = new ResizeObserver(() => setFullPx(el.clientWidth));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  // Bracket 5's notice offers no fix (owner, 2026-12-14): nothing to prepare.
+  const tournament = upgrade === undefined && context.bracket === CEDH_BRACKET;
+  useEffect(() => {
+    if (upgrade || tournament || !analysisIds) return;
+    let active = true;
+    void preparePowerOffer(result, context, analysisIds).then((offer) => {
+      if (active) setPrepared({ before: result, offer });
+    });
+    return () => {
+      active = false;
+    };
+  }, [result, context, analysisIds, upgrade, tournament]);
+  if (gone || dismissed === result) return null;
+  const approved = upgrade !== undefined;
+  // Bracket 5: a green notice that the build is as close as it gets, not a warning, with Dismiss alone.
+  const good = approved || tournament;
+  const current = prepared?.before === result ? prepared : null;
+  const offer = current?.offer ?? null;
+  // Still asking Build whether a fix exists: the button holds its place, so nothing jumps when the answer lands.
+  const finding = !approved && !tournament && !current;
+  const reason = shortfallReason(result, context.bracket);
+  const dismiss = () => {
+    setDismissed(result);
+    onGone();
+  };
+
+  const alert = (
+    <Alert
+      variant="warning"
+      // A group, not a live region: nothing in it changes in a way worth announcing, and it holds a button.
+      role="group"
+      aria-labelledby={titleId}
+      icon={
+        good ? (
+          <CircleCheck aria-hidden className="size-10 self-center text-success" strokeWidth={1.75} />
+        ) : (
+          <TriangleAlert aria-hidden className="size-10 self-center" strokeWidth={1.75} />
+        )
+      }
+      // While it grows or shrinks the text keeps its full width, so the box uncovers it instead of rewrapping it.
+      style={(grown && !approved) || fullPx === null ? undefined : { width: fullPx - 2 * ALERT_BORDER_PX }}
+      className={cn(
+        "gap-y-0 rounded-none border-0 bg-transparent py-3 has-[>svg]:gap-x-3 *:[svg]:translate-y-0",
+        good && "*:[svg]:text-success",
+      )}
+    >
+      {/* One bar, like a notification pill: what happened on the left, the action at the end. */}
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex min-w-0 flex-col gap-0.5">
+          {tournament ? (
+            <AlertDescription id={titleId} className="leading-5 text-foreground">
+              {TOURNAMENT_NOTE}
+            </AlertDescription>
+          ) : (
+            <>
+              <AlertTitle id={titleId} className={cn("text-base leading-5 font-bold", approved ? "text-success" : "text-primary")}>
+                {approved ? "Cards added" : `Sub Bracket ${context.bracket}`}
+              </AlertTitle>
+              <AlertDescription className="leading-5 text-foreground">
+                {approved ? `Brings deck to bracket ${result.estimatedBracket}!` : reason}
+              </AlertDescription>
+            </>
+          )}
+        </div>
+        {!approved && (
+          <div className="shrink-0">
+            {!tournament && (offer || finding) ? (
+              <Button
+                ref={fixButton}
+                type="button"
+                size="lg"
+                className={cn(FIX_BUTTON, "aria-disabled:pointer-events-none aria-disabled:opacity-50")}
+                // aria-disabled, not disabled, while it checks: the button stays in the Tab order and says why it waits.
+                aria-disabled={disabled || finding}
+                onClick={() => {
+                  if (!disabled && !finding) setFixOpen(true);
+                }}
+              >
+                {finding && <LoaderCircle aria-hidden className="animate-spin motion-reduce:animate-none" />}
+                Fix Now
+                {finding && <span className="sr-only">: checking for a fix</span>}
+              </Button>
+            ) : (
+              <Button type="button" size="lg" variant="outline" className={FIX_BUTTON} onClick={dismiss}>
+                Dismiss
+              </Button>
+            )}
+          </div>
+        )}
+      </div>
+    </Alert>
+  );
+  const frame = cn("overflow-hidden rounded-lg border-2", good ? "border-success" : "border-primary");
+  const width = fullPx ?? ALERT_PILL_PX;
+  return (
+    <div ref={track} className="w-full">
+      {approved ? (
+        // Held long enough to read, then narrowed to the check and faded: the arrival backwards.
+        <motion.div
+          key="leave"
+          className={frame}
+          initial={{ opacity: 1, width }}
+          animate={{ opacity: [1, 1, 1, 0], width: reduceMotion ? width : [width, width, ALERT_PILL_PX, ALERT_PILL_PX] }}
+          transition={{ duration: ALERT_LEAVE_S, times: ALERT_LEAVE_TIMES, ease: "easeInOut" }}
+          onAnimationComplete={() => setGone(true)}
+        >
+          {alert}
+        </motion.div>
+      ) : grown ? (
+        <div className={frame}>{alert}</div>
+      ) : (
+        <motion.div
+          className={frame}
+          initial={{ opacity: 0, width: ALERT_PILL_PX }}
+          animate={fullPx === null ? { opacity: 0 } : { opacity: 1, width: fullPx }}
+          transition={{
+            opacity: { duration: ALERT_FADE_S, ease: "easeOut" },
+            width: { delay: ALERT_FADE_S, duration: ALERT_GROW_S, ease: "easeInOut" },
+          }}
+          onAnimationComplete={() => {
+            if (fullPx !== null) setGrown(true);
+          }}
+        >
+          {alert}
+        </motion.div>
+      )}
+      {offer && (
+        <FixDialog
+          open={fixOpen}
+          onOpenChange={setFixOpen}
+          offer={offer}
+          asked={context.bracket}
+          reason={reason}
+          disabled={disabled}
+          onCloseAutoFocus={(e) => {
+            // Radix has no trigger to return to (the modal opens from state): send focus on by hand.
+            e.preventDefault();
+            if (approving.current) onGone();
+            else fixButton.current?.focus();
+            approving.current = false;
+          }}
+          onFix={() => {
+            approving.current = true;
+            setFixOpen(false);
+            onInclude(offer);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+/**
+ * Fix Now's modal: why the build fell short, what the fix costs (its cards behind a dropdown, two and a half plates tall
+ * so the cut plate says it scrolls) and the bracket it brings the deck to. Approve adds the cards; Dismiss closes it, the
+ * alert stays.
+ */
+function FixDialog({
+  open,
+  onOpenChange,
+  offer,
+  asked,
+  reason,
+  disabled,
+  onFix,
+  onCloseAutoFocus,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  offer: PowerOffer;
+  asked: Bracket;
+  reason: string;
+  disabled: boolean;
+  onFix: () => void;
+  onCloseAutoFocus: (event: Event) => void;
+}) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent onCloseAutoFocus={onCloseAutoFocus}>
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <TriangleAlert aria-hidden className="size-5 shrink-0 text-warning" />
+            Sub Bracket {asked}
+          </DialogTitle>
+          <DialogDescription>{reason}</DialogDescription>
+        </DialogHeader>
+        <div className="flex flex-col gap-3 text-sm">
+          <details className="group/cards border-t border-seam pt-1">
+            <summary className={cn(DISCLOSURE, "min-h-11")}>
+              Add {count(offer.cards.length, "card")} · <span className="font-mono">{formatUsd(offer.usd)}</span>
+              <span className="text-xs font-normal text-muted-foreground">{asOfSuffix(quoteAsOf(offer.cards))}</span>
+              <ChevronDown aria-hidden className={cn(DISCLOSURE_CHEVRON, "group-open/cards:rotate-180")} />
+            </summary>
+            <ul aria-label="Cards to add" className="max-h-27.5 divide-y divide-seam overflow-y-auto border-y border-seam sm:max-h-22.5">
+              {offer.cards.map((card) => (
+                <CardPlate key={card.id} card={card} quantity={1} slim showCost={false} trailing={<PriceTag price={card.price} lower />} />
+              ))}
+            </ul>
+          </details>
+          {/* What the cards do, in the good news's green: the cost sits in the dropdown above (owner, 2026-12-14). */}
+          <p className="flex items-center gap-2 font-semibold text-success">
+            <CircleCheck aria-hidden className="size-4 shrink-0" />
+            Brings deck to bracket {offer.improved.estimatedBracket}!
+          </p>
+        </div>
+        <DialogFooter className="flex-row justify-end">
+          <Button type="button" size="lg" variant="outline" className={FIX_BUTTON} onClick={() => onOpenChange(false)}>
+            Dismiss
+          </Button>
+          <Button type="button" size="lg" className={FIX_BUTTON} disabled={disabled} onClick={onFix}>
+            Approve
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
 }
 
 /** The build's estimated bracket against the one asked for: a status, so its colour comes with an icon and a word. */
@@ -357,14 +677,14 @@ function FitChanges({ request, result, view, sort }: { request: BuildRequest; re
  * says so. A pasted list fitted to the collection also shows what went out of the list and what came in.
  *
  * A collection build asks about each Deck stats line the collection couldn't fill before the deck opens (T087): ignore
- * it, or allow buying for it, which builds the deck again with unowned cards for that line. Tune it waits for every
+ * it, or allow buying for it, which builds the deck again with unowned cards for that line. Next Steps waits for every
  * answer, and the answers go into the deck tool with the deck.
  *
  * A budget build without a collection that couldn't fill every slot says so in a popup, once per build: change the
  * budget or upload a collection. Closing it leaves the build as it is.
  *
  * The build's cart (T102) leads the actions: what it costs to buy every card the collection doesn't supply (the whole
- * deck without one), with Buy on TCGplayer as the page's seal beside Tune it. A build the collection fully supplies
+ * deck without one), with Buy on TCGplayer as the page's seal beside Next Steps. A build the collection fully supplies
  * says so and offers no Buy.
  */
 export function BuildView({
@@ -372,6 +692,7 @@ export function BuildView({
   collectionImportHref,
   collectionSetAside,
   onBracket,
+  onInclude,
   onChoice,
   onUpgrade,
   onSave,
@@ -395,6 +716,7 @@ export function BuildView({
   /** What became of that save. */
   buySaved: BuySaveState;
   onBracket: (bracket: Bracket) => void;
+  onInclude: (offer: PowerOffer) => void;
   /** The player's answer for a line the collection couldn't fill. */
   onChoice: (line: string, choice: StatChoice) => void;
   /** Takes the built decklist into the deck tool's Upgrade round, or into the Deckbuilder to save it, with the answers. */
@@ -409,12 +731,14 @@ export function BuildView({
   const [filters, setFilters] = useState<CardFilterValue>(EMPTY_CARD_FILTERS);
   const [detail, setDetail] = useState<CardId | null>(null);
   const [opening, setOpening] = useState<"upgrade" | "save" | null>(null);
+  /** Next Steps: where focus goes when the Sub Bracket alert closes. */
+  const nextSteps = useRef<HTMLButtonElement>(null);
   /** Set at once, so a second tap before the re-render can't open the deck twice. */
   const openingNow = useRef(false);
-  // The built deck graded by Deck stats, the report Add reads after Tune it; shown once the analysis is in.
+  // The built deck graded by Deck stats, the report Add reads after Next Steps; shown once the analysis is in.
   const ready = state.status === "ready" ? state : null;
   const builtList = useMemo(() => (ready ? buildDecklist(ready.result) : null), [ready]);
-  const stats = useBuildStats(ready?.result ?? null, builtList, state.request.bracket);
+  const { stats, liftIds } = useBuildStats(ready?.result ?? null, builtList, state.request.bracket);
   const cartInput = useMemo(
     () => (ready ? buildCart(ready.result, ready.fromCollection ? ownedCopies : null) : NO_CART),
     [ready, ownedCopies],
@@ -521,6 +845,8 @@ export function BuildView({
   }
 
   const { result, fromCollection } = state;
+  const under = underBracket(result.estimatedBracket, request.bracket, result.bracketSignals);
+  const ownsEvery = fromCollection && cart.list?.count === 0;
   const decklist = builtList ?? buildDecklist(result);
   const { open } = result.feasibility;
   // Colors and Cost narrow the list (not the fit changes above it); the colour wheel offers only the deck's colours.
@@ -545,14 +871,37 @@ export function BuildView({
       {opening !== null && <ShuffleDeck {...OPENING_COPY[opening]} loader />}
 
       <Sheet as="div" className="flex flex-col gap-4">
+        {/* Under the bracket, or just approved: the alert then turns green and leaves by itself. */}
+        {(under || state.upgrade) && (
+          <BracketWarning
+            state={state}
+            analysisIds={liftIds}
+            onInclude={onInclude}
+            onGone={() => nextSteps.current?.focus()}
+            disabled={opening !== null}
+          />
+        )}
+        {/* The alert's power reading and bracket 5's cards come from TopDeck.gg's tournament decks: its credit and link. */}
+        {(under || request.bracket === 5) && <TopDeckCredit />}
         {request.list && fit && <p>{fitSummary(copies(request.list.entries), copies(fit.removed), copies(fit.added))}</p>}
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
           <p className={cn("flex items-center gap-2", request.list && "text-sm text-muted-foreground")}>
             {fromCollection && <CircleCheck aria-hidden className="size-5 shrink-0 text-success" />}
             {budgetShort && <TriangleAlert aria-hidden className="size-5 shrink-0 text-warning" />}
-            {summary(result, fromCollection, budgetShort)}
+            {ownsEvery ? (
+              // "You own every card" sits behind the count rather than on its own line (owner, 2026-12-14).
+              <Tip
+                content={OWNS_EVERY_CARD}
+                aria-label={`${summary(result, fromCollection, budgetShort)}. ${OWNS_EVERY_CARD}`}
+                className={cn(TIP_TEXT, "rounded-sm")}
+              >
+                {summary(result, fromCollection, budgetShort)}
+              </Tip>
+            ) : (
+              summary(result, fromCollection, budgetShort)
+            )}
           </p>
-          <BracketEstimate asked={request.bracket} estimated={result.estimatedBracket} />
+          {!under && <BracketEstimate asked={request.bracket} estimated={result.estimatedBracket} />}
         </div>
         {shortRoles.length > 0 && <RoleShortfalls lines={shortRoles} />}
         {collectionGaps.length > 0 && <CollectionGaps gaps={collectionGaps} onChoice={onChoice} disabled={opening !== null} />}
@@ -564,7 +913,7 @@ export function BuildView({
             </Button>
           </div>
         ) : (
-          <CartTotal cart={cart} emptyText="You own every card." />
+          <CartTotal cart={cart} />
         )}
         {unanswered && (
           <p role="status" className="text-sm text-muted-foreground">
@@ -572,8 +921,8 @@ export function BuildView({
           </p>
         )}
         {/*
-          Buy is the page's seal when there is anything to buy, full width on phones; Tune it is its partner then, and
-          the seal itself when the collection supplies every card. Tune it takes two parts of its row to Save for
+          Buy is the page's seal when there is anything to buy, full width on phones; Next Steps is its partner then, and
+          the seal itself when the collection supplies every card. Next Steps takes two parts of its row to Save for
           Later's one.
         */}
         <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-start">
@@ -588,6 +937,7 @@ export function BuildView({
           <PageTour id="build-result" />
           <div className="grid grid-cols-[2fr_1fr] gap-2 sm:w-md">
             <button
+              ref={nextSteps}
               type="button"
               data-tour="build-result.tune"
               className={cn(buying ? SEAL_OUTLINE_BUTTON : SEAL_BUTTON, "disabled:pointer-events-none disabled:opacity-50")}
@@ -595,7 +945,7 @@ export function BuildView({
               aria-busy={opening === "upgrade"}
               onClick={() => void openDeck("upgrade", onUpgrade, decklist)}
             >
-              Tune it
+              Next Steps
             </button>
             <Button
               type="button"
@@ -610,7 +960,7 @@ export function BuildView({
             </Button>
           </div>
         </div>
-        <p className="text-sm text-muted-foreground">{TUNE_IT_LINE}</p>
+        <p className="text-sm text-muted-foreground">{NEXT_STEPS_LINE}</p>
         {!fromCollection &&
           (collectionSetAside ? (
             <p className="text-sm text-muted-foreground">This deck draws on every card, your collection set aside.</p>

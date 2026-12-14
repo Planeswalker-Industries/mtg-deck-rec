@@ -6,12 +6,16 @@ import {
   type BracketCards,
   type BracketRules,
   type ComboFacts,
+  type PowerCatalog,
+  type WinRole,
 } from '../formats/commander/bracket';
 import type { Bracket } from '../contract';
 import type { ScoringConfig } from './config';
+import { isFrontLand } from './curve';
 
 /** What the bracket rules know about a deck (T060): the rules, the cards they watch, and the deck's combos. */
 export interface DeckBracketFacts {
+  catalog?: PowerCatalog;
   rules: BracketRules;
   cards: BracketCards;
   /** Complete combos, and for adds the ones the deck is one named card short of (`missing`). */
@@ -85,4 +89,111 @@ export function cutBracketMarks(facts: DeckBracketFacts, bracket: Bracket, comma
       comboPiece: allowedPieces.has(cardId),
     }),
   };
+}
+
+export interface WinPlan {
+  kind: 'combo' | 'combat' | 'drain' | 'none';
+  pieces: number[];
+  reason: string;
+}
+
+type WinRoutes = NonNullable<BracketRules['winRoutes']>;
+
+const compiledRoutes = new WeakMap<WinRoutes, { win: RegExp[]; combat: RegExp[]; support: Record<'combat' | 'drain', RegExp[]> }>();
+
+function routePatterns(settings: WinRoutes) {
+  let patterns = compiledRoutes.get(settings);
+  if (!patterns) {
+    const compile = (sources: readonly string[]) => sources.map((source) => new RegExp(source, 'i'));
+    patterns = {
+      win: compile(settings.comboWinResults),
+      combat: compile(settings.combatResults),
+      support: { combat: compile(settings.supportResults.combat), drain: compile(settings.supportResults.drain) },
+    };
+    compiledRoutes.set(settings, patterns);
+  }
+  return patterns;
+}
+
+const matchesAny = (patterns: readonly RegExp[], result: string) => patterns.some((p) => p.test(result));
+
+/** The creature types on a type line (after the dash). */
+const creatureTypes = (typeLine: string): string[] => typeLine.split(' — ')[1]?.split(' ').filter(Boolean) ?? [];
+
+/**
+ * The ways to win a pool supports, from data only: Spellbook combos of at most `maxComboPieces` named pieces, needing
+ * no notable setup, whose results end the game (combat results only with a creature to attack with), and combat or drain finishes made of the
+ * cards Tagger puts in each win role (`winRoutes.tagIds`) once the board is wide enough. A combo carries its result
+ * weight (`scoring.combos.resultClasses`); a non-combo finish carries none, so strategy and card quality order it.
+ * No rules: no routes.
+ */
+export function winRoutes(
+  facts: Pick<DeckBracketFacts, 'rules' | 'cards'>,
+  combos: readonly ComboFacts[],
+  pool: readonly number[],
+  type: (id: number) => string,
+  settings: ScoringConfig['combos'],
+  held: (id: number) => boolean,
+): (WinPlan & { weight: number })[] {
+  const config = facts.rules.winRoutes;
+  if (!config) return [];
+  const patterns = routePatterns(config);
+  const routes: (WinPlan & { weight: number })[] = [];
+  const isCreature = (id: number) => /\bCreature\b/.test(type(id));
+  const creatures = pool.filter((id) => held(id) && isCreature(id));
+  for (const c of combos) {
+    // Setup Spellbook lists beyond the pieces can't be promised by a deck list.
+    if (!c.pieces.length || c.pieces.length > config.maxComboPieces || c.notableSetup) continue;
+    const attackers = creatures.some((id) => !c.pieces.includes(id)) || c.pieces.some(isCreature);
+    const wins = c.results.filter((r) => matchesAny(patterns.win, r) || (attackers && matchesAny(patterns.combat, r)));
+    if (!wins.length) continue;
+    const best = wins.reduce((a, b) => (resultWeight(b, settings) > resultWeight(a, settings) ? b : a));
+    routes.push({ kind: 'combo', pieces: [...c.pieces], weight: resultWeight(best, settings), reason: best });
+  }
+  if (creatures.length < config.wideBoardCreatures) return routes;
+  // A finish is built from spells: a land in a role (a utility land) doesn't carry the win.
+  const inRole = (role: WinRole) => {
+    const ids = facts.cards.winRoles?.[role];
+    return ids ? pool.filter((id) => ids.has(id) && !isFrontLand(type(id))) : [];
+  };
+  const typeCounts = new Map<string, number>();
+  for (const id of creatures) for (const t of creatureTypes(type(id))) typeCounts.set(t, (typeCounts.get(t) ?? 0) + 1);
+  const sharedType = [...typeCounts.values()].some((n) => n >= config.sharedTypeMinimum);
+  for (const id of inRole('overrun'))
+    routes.push({ kind: 'combat', pieces: [id], weight: 0, reason: 'Build a wide attacking board and amplify combat damage' });
+  if (sharedType)
+    for (const id of inRole('typalPayoff'))
+      routes.push({ kind: 'combat', pieces: [id], weight: 0, reason: 'Build a wide attacking board with a shared creature type' });
+  const engines = inRole('tokenEngine');
+  for (const engine of engines)
+    for (const payoff of inRole('tokenDamage'))
+      if (payoff !== engine)
+        routes.push({
+          kind: 'drain',
+          pieces: [engine, payoff],
+          weight: 0,
+          reason: 'Create waves of tokens that damage each opponent on entry',
+        });
+  // Death triggers need renewable fodder: a token engine already in the deck.
+  if (engines.some(held))
+    for (const payoff of inRole('deathDrain'))
+      for (const outlet of inRole('sacrificeOutlet'))
+        if (outlet !== payoff)
+          routes.push({
+            kind: 'drain',
+            pieces: [payoff, outlet],
+            weight: 0,
+            reason: 'Sacrifice expendable creatures repeatedly to drain opponents',
+          });
+  return routes;
+}
+
+/**
+ * Whether a loop that shares no piece with a combat or drain finish still feeds it (`winRoutes.supportResults`), so it
+ * may join that finish at 4. No rules: every loop does.
+ */
+export function supportsFinish(combo: Pick<ComboFacts, 'results'>, kind: 'combat' | 'drain', rules: BracketRules): boolean {
+  if (!rules.winRoutes) return true;
+  const support = routePatterns(rules.winRoutes).support[kind];
+  return combo.results.some((r) => matchesAny(support, r));
 }

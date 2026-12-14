@@ -17,6 +17,7 @@ import {
   loadSwapPool,
   NotFoundError,
   SHARED_SWAP_POOL,
+  swapGuard,
   swapWithRoles,
   withCandidateRulesText,
 } from "./recs";
@@ -151,6 +152,8 @@ export async function getCachedSwapSuggestions(
   );
   return swapWithRoles(
     rankSwaps(pool, {
+      catalog: bracket.catalog,
+      canSwap: await swapGuard(db, context, targetCardId, bracket),
       context,
       limit: limit ?? DEFAULT_SWAP_LIMIT,
       ownedBoost,

@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { ScoreBreakdown, ScoreComponent } from '../contract';
 import { BRACKET_BANDS, bandOf, MID_BAND_BRACKET } from '../formats/commander/bracket';
 import { cardCategory } from './add';
-import type { BracketBandCounts } from './corpus';
+import { bandMatchedRates, countedBandTotal, type BandMatchInput, type BracketBandCounts } from './corpus';
 
 /**
  * The learned add score: a conditional logit fitted on held-out decks (`cli eval:ranker`) over what the app
@@ -14,7 +14,9 @@ import type { BracketBandCounts } from './corpus';
  * row; a row fitted on another list is refused, so code and weights can't drift apart.
  *
  * Version 2 (T114) adds the bracket the player asked for and the card's age (`LEARNED_ADD_FEATURES_V2`); its row carries
- * the shrink priors it was fitted with (`params`). A version 1 row keeps scoring on the v1 features alone.
+ * the shrink priors it was fitted with (`params`). A version 1 row keeps scoring on the v1 features alone. A v2 or v4 row
+ * fitted with `params.bandMatched` (T139) reads its play-rate columns in the group the asked bracket reads
+ * (`bandMatchedRates`); a row without it reads them over every deck, as before.
  *
  * Version 3 (T122's plan features) was measured and never served, so it was retired; its number isn't reused.
  *
@@ -122,6 +124,12 @@ const learnedV2ParamsSchema = z.object({
   commanderBandPriorDecks: positive,
   /** A card this many months old or younger is new: the corpus has barely caught up with it. */
   newCardMonths: z.number().int().nonnegative(),
+  /**
+   * The play-rate columns (the commander rate, the colour baseline and their `× decks` terms) read the asked bracket's
+   * group, the commander's shrunk toward the colours' by `commanderBandPriorDecks` (`bandMatchedRates`, T139). Absent:
+   * over every deck.
+   */
+  bandMatched: z.boolean().optional(),
 });
 export type LearnedV2Params = z.infer<typeof learnedV2ParamsSchema>;
 
@@ -252,10 +260,10 @@ export interface LearnedEaseInput {
 }
 
 /**
- * The v2 inputs, as served. Band counts are [low, mid, high] (`BRACKET_BANDS`); null where unknown (a derived pair, rows
+ * The v2 inputs, as served. Band counts are [low, mid, high, cedh] (`BRACKET_BANDS`); null where unknown (a derived pair, rows
  * the precompute hasn't filled), which reads as no tilt and no lift.
  */
-export interface LearnedV2Input {
+export interface LearnedV2Input extends BandMatchInput {
   /** The bracket the player asked for (`RecContext.bracket`). */
   bracket: number;
   gameChanger: boolean;
@@ -267,13 +275,16 @@ export interface LearnedV2Input {
   globalBandDecksWith: BracketBandCounts | null;
   /** Corpus decks per band (`RankCorpus.globalBandDeckCounts`). */
   globalBandDeckCounts: BracketBandCounts | null;
+  /**
+   * Corpus decks per band whose colours cover the card's (`coveringBandCounts` of `RankCorpus.identityBandDeckCounts`):
+   * what a band-matched row's group rate is taken over. Absent or null: such a row reads the rates as served.
+   */
+  coveringBandDecks?: BracketBandCounts | null;
   /** The card's first-printing month, 'YYYY-MM'; null when unknown. */
   releaseMonth: string | null;
   /** The month the card's age is taken against, 'YYYY-MM': the server's current month (the deck's, in the evaluation). */
   month: string;
 }
-
-const sum = (xs: readonly number[]) => xs.reduce((s, v) => s + v, 0);
 
 /**
  * How much more of the band's decks run the card than of all decks: ln(band rate / overall rate), the band rate shrunk
@@ -282,8 +293,8 @@ const sum = (xs: readonly number[]) => xs.reduce((s, v) => s + v, 0);
  */
 function bandTilt(decksWith: BracketBandCounts | null, decks: BracketBandCounts | null, band: number, priorDecks: number): number {
   if (!decksWith || !decks) return 0;
-  const total = sum(decks);
-  const p = total > 0 ? sum(decksWith) / total : 0;
+  const total = countedBandTotal(decks);
+  const p = total > 0 ? countedBandTotal(decksWith) / total : 0;
   if (p <= 0) return 0;
   return Math.log(((decksWith[band] ?? 0) + priorDecks * p) / ((decks[band] ?? 0) + priorDecks) / p);
 }
@@ -294,16 +305,29 @@ function bandTilt(decksWith: BracketBandCounts | null, decks: BracketBandCounts 
  */
 function commanderLift(decksWith: BracketBandCounts | null, decks: BracketBandCounts | null, band: number, priorDecks: number): number {
   if (!decksWith || !decks) return 0;
-  const total = sum(decks);
+  const total = countedBandTotal(decks);
   if (total <= 0) return 0;
-  const q = sum(decksWith) / total;
+  const q = countedBandTotal(decksWith) / total;
   return logitOf(((decksWith[band] ?? 0) + priorDecks * q) / ((decks[band] ?? 0) + priorDecks)) - logitOf(q);
+}
+
+/**
+ * The play-rate logits a row reads: as served, or for a band-matched row (T139) the asked group's, the commander's rate
+ * kept as served when its band counts are unknown. An unknown card keeps the neutral logits, taken over the rates as
+ * served, so the 'play rate unknown' column means what it meant.
+ */
+function rowRateLogits(input: LearnedAddInput, spec: LearnedFeatureSpec): { pop: number; base: number } {
+  if (!input.rates) return input.neutral;
+  if (spec.version === 1 || !spec.params.bandMatched || !input.v2) return input.rates;
+  const matched = bandMatchedRates(input.v2, input.v2.bracket, spec.params.commanderBandPriorDecks);
+  if (!matched) return input.rates;
+  return { pop: matched.commander === null ? input.rates.pop : logitOf(matched.commander), base: logitOf(matched.group) };
 }
 
 /** The feature vector, in the order of the spec's version (`learnedFeatureList`); v1 without a spec. */
 export function learnedAddFeatures(input: LearnedAddInput, spec: LearnedFeatureSpec = { version: 1 }): Float64Array {
   const x = new Float64Array(learnedFeatureList(spec.version).length);
-  const { pop, base } = input.rates ?? input.neutral;
+  const { pop, base } = rowRateLogits(input, spec);
   const decks = Math.log1p(input.effectiveDeckCount);
   x[FEATURE_INDEX['commander rate (logit)']] = pop;
   x[FEATURE_INDEX['colour baseline (logit)']] = base;

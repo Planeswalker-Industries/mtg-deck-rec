@@ -3,12 +3,12 @@ import path from 'node:path';
 import { availability } from '@mtg/core/collection';
 import {
   bandOf,
-  BRACKET_BANDS,
+  COUNTED_BANDS,
   defaultIncludeGameChangers,
   COMMANDER_DECK_SIZE,
   maskToIdentity,
-  type BracketBand,
   type ComboFacts,
+  type CountedBand,
 } from '@mtg/core/commander';
 import type { AddSuggestion, Bracket, CardId, CardSummary, OracleId, RecContext, ScoreBreakdown, StatTargets } from '@mtg/core/contract';
 import {
@@ -118,6 +118,9 @@ import { loadBracketData, type BracketData } from '../lib/bracket-data';
 import { connect, type Sql } from '../lib/db';
 import { loadScoringRows, readSnapshot, withLearned } from '../lib/eval-snapshot';
 import {
+  cardBands,
+  CEDH_INDEX,
+  countCedhDeck,
   countDeck,
   decksWithOf,
   deckBracketOf,
@@ -126,7 +129,7 @@ import {
   globalStatRows,
   identityBands,
   identityMonths,
-  unpackBands,
+  noBands,
   type KeyAggregate,
 } from '../lib/key-stats';
 import { edhrecProfiles, loadEdhrecPages, loadPairPoolDepth, type PageRows } from '../lib/serving';
@@ -311,6 +314,8 @@ export interface Training {
   identityMonths: Map<number, Record<string, number>>;
   /** Each card's decks per bracket band over every key, as card_global_stats.band_decks_with holds them. */
   bandsWith: Map<number, BracketBandCounts>;
+  /** Decks per bracket band of each colour identity, indexed by identity bitmask, as corpus_identity_stats holds them. */
+  identityBands: (BracketBandCounts | null)[];
   /** Decks per bracket band over every colour identity, as summed from corpus_identity_stats. */
   globalBandDecks: BracketBandCounts | null;
   /** Baseline candidates per colour identity, best first, built on first use. */
@@ -523,8 +528,17 @@ export function decksBySource(decks: readonly EvalDeck[]): string {
  */
 export type EvalAggregate = KeyAggregate;
 
-/** Per-key counts from these decks, counted as `tallyDecks` counts them (`countDeck`), each deck in its bracket's band. */
-export function aggregate(decks: readonly EvalDeck[], data: Data, brackets: BracketData): Map<string, EvalAggregate> {
+/**
+ * Per-key counts from these decks, counted as `tallyDecks` counts them (`countDeck`), each deck in its bracket's band.
+ * `cedhDecks` are the training side's TopDeck decks, counted or not: each adds to its key's cedh group alone
+ * (`countCedhDeck`, T139), and only to a key the counted decks hold, as in the tally.
+ */
+export function aggregate(
+  decks: readonly EvalDeck[],
+  data: Data,
+  brackets: BracketData,
+  cedhDecks: readonly EvalDeck[] = [],
+): Map<string, EvalAggregate> {
   const out = new Map<string, EvalAggregate>();
   for (const d of decks) {
     let a = out.get(d.key);
@@ -538,8 +552,15 @@ export function aggregate(decks: readonly EvalDeck[], data: Data, brackets: Brac
       );
     countDeck(a, d.key, d, estimateDeck(d, data, brackets), data.catalog, data.roles);
   }
+  for (const d of cedhDecks) {
+    const a = out.get(d.key);
+    if (a) countCedhDeck(a, d, data.catalog);
+  }
   return out;
 }
+
+/** The TopDeck decks among these, for the cedh group (`aggregate`). */
+export const topdeckDecks = (decks: readonly EvalDeck[]): EvalDeck[] => decks.filter((d) => d.source === TOPDECK_SOURCE);
 
 /**
  * Keys and the baseline from per-key counts. A simulation that changes one commander's decks passes the full training's
@@ -548,7 +569,7 @@ export function aggregate(decks: readonly EvalDeck[], data: Data, brackets: Brac
 export function buildTraining(
   aggregates: Map<string, EvalAggregate>,
   data: Data,
-  reuse?: Pick<Training, 'baseline' | 'identityMonths' | 'bandsWith' | 'globalBandDecks' | 'baselineOrder' | 'plantable'>,
+  reuse?: Pick<Training, 'baseline' | 'identityMonths' | 'bandsWith' | 'identityBands' | 'globalBandDecks' | 'baselineOrder' | 'plantable'>,
 ): Training {
   const keys: CorpusKey[] = [];
   const keyByIndex = new Map<number, string>();
@@ -567,7 +588,7 @@ export function buildTraining(
     for (const id of a.commanders.map((c) => c.id)) keysByCommander.set(id, [...(keysByCommander.get(id) ?? []), k]);
   }
   if (reuse) {
-    const { baseline, identityMonths: months, bandsWith, globalBandDecks, baselineOrder: order, plantable } = reuse;
+    const { baseline, identityMonths: months, bandsWith, identityBands: bands, globalBandDecks, baselineOrder: order, plantable } = reuse;
     return {
       aggregates,
       keys,
@@ -576,6 +597,7 @@ export function buildTraining(
       baseline,
       identityMonths: months,
       bandsWith,
+      identityBands: bands,
       globalBandDecks,
       baselineOrder: order,
       plantable,
@@ -584,6 +606,7 @@ export function buildTraining(
   // The baseline and the global band counts as the precompute writes them (card_global_stats, corpus_identity_stats).
   const { decksWith, bandsWith } = globalCardCounts(aggregates);
   const monthsList = identityMonths(aggregates);
+  const bandsByIdentity = identityBands(aggregates);
   const baseline = new Map(
     globalStatRows(decksWith, monthsList, data.catalog).map((r) => [
       r.card_id,
@@ -598,7 +621,8 @@ export function buildTraining(
     baseline,
     identityMonths: new Map(monthsList.map((m, identity) => [identity, m])),
     bandsWith,
-    globalBandDecks: sumBracketBands(identityBands(aggregates)),
+    identityBands: bandsByIdentity,
+    globalBandDecks: sumBracketBands(bandsByIdentity),
     baselineOrder: new Map(),
     plantable: new Map(),
   };
@@ -668,15 +692,15 @@ export function setModel(commanderIds: readonly number[], training: Training, se
     for (const [role, n] of Object.entries(a.roleCounts)) roleTotals[role] = (roleTotals[role] ?? 0) + n * source.weight;
     for (const [bucket, n] of Object.entries(a.curveCounts)) curveTotals[bucket] = (curveTotals[bucket] ?? 0) + n * source.weight;
     for (const [card, packed] of a.cards) {
-      const bands = unpackBands(packed);
+      const bands = cardBands(a, card, packed);
       const dw = bands[0] + bands[1] + bands[2];
       const eligible = Math.max(decksSinceRelease(a.months, data.facts.get(card)?.releaseMonth ?? null), dw);
       const sum = sums.get(card) ?? { decksWith: 0, tooEarly: 0 };
       sum.decksWith += source.weight * dw;
       sum.tooEarly += source.weight * (source.deckCount - eligible);
       sums.set(card, sum);
-      const bandSum = bandSums.get(card) ?? [0, 0, 0];
-      for (let b = 0; b < bands.length; b++) bandSum[b as 0 | 1 | 2] += source.weight * bands[b as 0 | 1 | 2];
+      const bandSum = bandSums.get(card) ?? noBands();
+      for (let b = 0; b < bands.length; b++) bandSum[b] = (bandSum[b] ?? 0) + source.weight * (bands[b] ?? 0);
       bandSums.set(card, bandSum);
     }
   }
@@ -708,7 +732,7 @@ export function setModel(commanderIds: readonly number[], training: Training, se
   // The set's band counts as serving_cards returns them: none for a derived pair or a pair no key knows (neither has
   // score rows) or a card with no score row; a card only the EDHREC page lists has a row with no decks.
   const setBands = (cardId: number): BracketBandCounts | null =>
-    derived || !scored || !sums.has(cardId) ? null : (bandSums.get(cardId) ?? [0, 0, 0]);
+    derived || !scored || !sums.has(cardId) ? null : (bandSums.get(cardId) ?? noBands());
   const ratesMemo = new Map<number, CardPlayRates>();
   const rates = (cardId: number): CardPlayRates => {
     let r = ratesMemo.get(cardId);
@@ -766,6 +790,7 @@ export function setModel(commanderIds: readonly number[], training: Training, se
         (keyId) => training.aggregates.get(training.keyByIndex.get(keyId) ?? '')?.bands ?? null,
       ),
       globalBandDeckCounts: training.globalBandDecks,
+      identityBandDeckCounts: training.identityBands,
       prior:
         profiles && profilePage
           ? { roles: profiles.roles, curve: profiles.curve, evidence: pageEvidence(profilePage.page, settings.corpus) }
@@ -1122,6 +1147,7 @@ export interface Built {
 
 /** What the collection Build levers add (T122, evaluation only). */
 export interface BuildOptions {
+  powerLimit?: Parameters<typeof buildDeck>[0]['powerLimit'];
   /** How far role quotas fill (`BuildInput.roleFill`). */
   roleFill?: 'target' | 'lowEdge';
 }
@@ -1142,13 +1168,22 @@ export function buildFor(
   month: string,
   owned?: ReadonlySet<number>,
   options: BuildOptions = {},
-): Built {
+): Built & { estimate: Bracket; winPlan: ReturnType<typeof buildDeck>['winPlan']; basicCards: { name: string; quantity: number }[] } {
   const commanders = new Set(commanderIds);
   // Only cards printed by `month` (T120), as `suggestedAdds` deals them.
   const printed = (id: number) => couldHaveRun(data.facts.get(id)?.releaseMonth ?? null, month);
   const poolIds = owned
     ? collectionPool(model.ordered, model.colours, new Set([...owned].filter(printed)), commanders, ADD_POOL_SIZE)
     : model.ordered.filter((id) => !commanders.has(id) && printed(id)).slice(0, ADD_POOL_SIZE);
+  if (bracket === 5 && !owned && options.powerLimit) {
+    const { rate } = options.powerLimit;
+    const tournament = [...data.nonland]
+      .filter((id) => rate(id) > 0 && !commanders.has(id) && printed(id) && eligibleCandidate(data.cards.get(id), model.mask))
+      .sort((a, b) => rate(b) - rate(a) || a - b)
+      .slice(0, ADD_POOL_SIZE);
+    const existing = new Set(poolIds);
+    poolIds.push(...tournament.filter((id) => !existing.has(id)));
+  }
   const reachable = new Set([...poolIds, ...commanderIds]);
   const combos = new Map<string, ComboFacts>();
   for (const id of reachable) {
@@ -1174,6 +1209,7 @@ export function buildFor(
       ...(owned ? { ownershipMode: 'only' as const } : {}),
     },
     poolIds,
+    includeWinPlan: true,
     cards,
     rates: new Map(poolIds.map((id) => [id, model.rates(id)])),
     roles: data.roles,
@@ -1187,6 +1223,7 @@ export function buildFor(
     basics: data.basics,
     staples: data.staples,
     month,
+    ...(options.powerLimit ? { powerLimit: options.powerLimit } : {}),
     ...(options.roleFill ? { roleFill: options.roleFill } : {}),
   });
   const nonbasic = built.groups.flatMap((g) => g.cards.map((c) => c.card.id as number));
@@ -1194,6 +1231,9 @@ export function buildFor(
   const picked = built.groups.flatMap((g) => g.cards.filter((c) => c.origin !== 'kept' && data.nonland.has(c.card.id as number)));
   return {
     poolIds,
+    estimate: built.estimatedBracket,
+    winPlan: built.winPlan,
+    basicCards: built.basics.map(({ card, quantity }) => ({ name: card.name, quantity })),
     nonbasic: new Set(nonbasic),
     lands: nonbasic.filter((id) => !data.nonland.has(id)).length + basics,
     basics,
@@ -1312,7 +1352,16 @@ export function repairDeck(
   const targets = repairTargets(model, settings, data, brackets);
   const bracket: BracketInput = {
     chosen: REPAIR_BRACKET,
-    signals: { gameChangerCount: 0, massLandDenialIds: [], extraTurnIds: [], comboBracket: null, extraTurnLoop: false },
+    signals: {
+      gameChangerCount: 0,
+      massLandDenialIds: [],
+      extraTurnIds: [],
+      comboBracket: null,
+      powerBracket: null,
+      competitiveShare: null,
+      liftIds: [],
+      extraTurnLoop: false,
+    },
     combos: [],
     overBracketAdds: new Map(),
   };
@@ -1547,7 +1596,16 @@ function run(
           const kept = sample(own, n, seededRandom(seedFor(e.seed, SIMULATE_SALT, `${key}:${n}`)));
           const aggregates = new Map(training.aggregates);
           if (kept.length === 0) aggregates.delete(key);
-          else aggregates.set(key, aggregate(kept, data, brackets).get(key) as EvalAggregate);
+          else {
+            // Fewer player decks; the key's tournament decks (its cedh group, T139) stay as trained.
+            const thinned = aggregate(kept, data, brackets).get(key) as EvalAggregate;
+            const full = training.aggregates.get(key);
+            if (full) {
+              thinned.bands[CEDH_INDEX as 3] = full.bands[CEDH_INDEX as 3];
+              thinned.cedhCards = full.cedhCards;
+            }
+            aggregates.set(key, thinned);
+          }
           const reduced = buildTraining(aggregates, data, training);
           if (training.pairs) {
             const keptPairs = pmiOf(keyPairs(kept, (id) => data.facts.get(id)?.releaseMonth ?? null, settings.pairs));
@@ -1873,7 +1931,7 @@ function markdown(summaries: readonly Summary[], extras: string[]): string {
 /** Declared brackets from this one up are the yardstick row of the band table: authors who call their deck 4 or 5. */
 const DECLARED_HIGH_BRACKET = 4;
 /** The band table's rows, lowest first, as `bandOf` splits our estimate. */
-const BAND_LABELS: Record<BracketBand, string> = {
+const BAND_LABELS: Record<CountedBand, string> = {
   low: 'low (brackets 1–2)',
   mid: 'middle (bracket 3)',
   high: 'high (brackets 4–5): the bracket-4/5 lift',
@@ -1931,7 +1989,7 @@ function sliceTables(heldOut: readonly EvalDeck[], data: Data, baseline: RunResu
       commanders: { today: commandersIn(baseline), candidate: candidate ? commandersIn(candidate) : null },
     },
     bands: [
-      ...BRACKET_BANDS.map((band) => sliceRow(BAND_LABELS[band], byBand.get(band) ?? [], baseRecall, candRecall, e)),
+      ...COUNTED_BANDS.map((band) => sliceRow(BAND_LABELS[band], byBand.get(band) ?? [], baseRecall, candRecall, e)),
       sliceRow(`declared ${DECLARED_HIGH_BRACKET}+ (the authors' own, a yardstick only)`, declaredHigh, baseRecall, candRecall, e),
     ],
   };
@@ -2068,11 +2126,11 @@ export async function evalHoldout({
     // The candidate is read first, so a malformed file stops the run before the long part.
     const candidateSettings = candidatePath ? readCandidate(candidatePath, baseSettings) : null;
     // Brackets first: the training counts each deck in its bracket's band, as the precompute does.
-    const brackets = source.brackets ?? (await loadBracketData(sql as Sql));
+    const brackets = anchoredBrackets(source.brackets ?? (await loadBracketData(sql as Sql)), trainable);
     // Each arm trains on the sources its settings count; an arm that counts the same ones shares the training.
     const trainFor = (settings: Settings): Arm => {
       const train = countedDecks(trainable, settings.config);
-      const training = setup.time('training', () => buildTraining(aggregate(train, data, brackets), data));
+      const training = setup.time('training', () => buildTraining(aggregate(train, data, brackets, topdeckDecks(trainable)), data));
       const trainingDecks = groupBy(train, (d) => d.key);
       training.pairs = setup.time('corpus pairs', () => trainingPairs(train, trainingDecks, data, settings.pairs));
       return { training, trainingDecks, decks: train.length, bySource: decksBySource(train) };
@@ -2223,4 +2281,22 @@ function fromSnapshot(file: string): Source {
     brackets: s.brackets,
     takenAt: s.takenAt,
   };
+}
+
+/**
+ * The bracket data with each combo reached once, through its least-played piece, rather than once per piece. Every
+ * lookup still checks all of a combo's pieces, so the combos a deck holds are the same.
+ */
+export function anchoredBrackets(input: BracketData, base: readonly EvalDeck[]): BracketData {
+  // Every query here checks *all* pieces against a set (including buildFor's
+  // reachable pool). Visit each variant once via its least-played piece.
+  // Build still constructs its own full per-piece index for incremental picks.
+  const frequency = new Map<number, number>();
+  for (const d of base) for (const id of d.cardIds) frequency.set(id, (frequency.get(id) ?? 0) + 1);
+  const anchors = new Map<number, NonNullable<ReturnType<BracketData['combosByCard']['get']>>>();
+  for (const [id, variants] of input.combosByCard) {
+    const anchored = variants.filter((c) => c.pieces.reduce((a, b) => ((frequency.get(a) ?? 0) <= (frequency.get(b) ?? 0) ? a : b)) === id);
+    if (anchored.length) anchors.set(id, anchored);
+  }
+  return { ...input, combosByCard: anchors };
 }

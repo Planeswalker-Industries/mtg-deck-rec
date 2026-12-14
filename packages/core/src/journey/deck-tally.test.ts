@@ -32,7 +32,10 @@ const targets: StatTargets = {
   bracketLimits: { massLandDenialFromBracket: 4, maxExtraTurnCards: { '1': 0, '2': 2, '3': 2 }, extraTurnLoopResults: ['Infinite turns'], extraTurnLoopFromBracket: 4 },
 };
 
-const noSignals: BracketSignals = { gameChangerCount: 0, massLandDenialIds: [], extraTurnIds: [], comboBracket: null, extraTurnLoop: false };
+const noSignals: BracketSignals = {
+  gameChangerCount: 0, massLandDenialIds: [], extraTurnIds: [], comboBracket: null, extraTurnLoop: false,
+  powerBracket: null, competitiveShare: null, liftIds: [],
+};
 
 let nextId = 1;
 const card = (over: Partial<TallyCard> = {}): TallyCard => ({

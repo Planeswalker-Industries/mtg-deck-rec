@@ -412,10 +412,13 @@ async function mergeChunk(
             or (s.weight_scale is null) <> (n.weight_scale is null)
             or abs(s.weight_scale - n.weight_scale) >= ${SCORE_TOLERANCE}
             -- Both sides are real[], so an unchanged sum rounds the same way; null on both sides compares as no change.
+            -- A row written before the cedh group (T139) has three entries and is written once with four.
             or (s.band_decks_with is null) <> (n.band_decks_with is null)
+            or cardinality(s.band_decks_with) <> cardinality(n.band_decks_with)
             or abs(s.band_decks_with[1] - n.band_decks_with[1]) > ${COUNT_TOLERANCE}
             or abs(s.band_decks_with[2] - n.band_decks_with[2]) > ${COUNT_TOLERANCE}
-            or abs(s.band_decks_with[3] - n.band_decks_with[3]) > ${COUNT_TOLERANCE})
+            or abs(s.band_decks_with[3] - n.band_decks_with[3]) > ${COUNT_TOLERANCE}
+            or abs(s.band_decks_with[4] - n.band_decks_with[4]) > ${COUNT_TOLERANCE})
         returning 1
       )
       select count(*)::int as n from changed

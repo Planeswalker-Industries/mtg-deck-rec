@@ -1,7 +1,19 @@
 "use client";
 
 import { useRef, useState } from "react";
-import type { Bracket, BuildResult, CardId, CardSummary, DeckBudget, DeckCardEntry, OwnershipInput, RecContext, StatChoice, StatChoices } from "@mtg/core/contract";
+import type {
+  Bracket,
+  BuildResult,
+  CardId,
+  CardSummary,
+  DeckBudget,
+  DeckCardEntry,
+  OwnershipInput,
+  RecContext,
+  StatChoice,
+  StatChoices,
+} from "@mtg/core/contract";
+import type { PowerOffer } from "./power-offer";
 import { requestBudget } from "@mtg/core/scoring";
 import { decklistCsv, decklistText, type DeckExportEntry } from "@mtg/core/parse";
 import type { ShoppingLine } from "@mtg/core/shop";
@@ -42,7 +54,14 @@ const buyLinesOf = (choices: StatChoices | undefined): string[] =>
 export type BuildState =
   | { status: "idle" }
   | { status: "loading"; request: BuildRequest }
-  | { status: "ready"; request: BuildRequest; result: BuildResult; fromCollection: boolean }
+  | {
+      status: "ready";
+      request: BuildRequest;
+      context: RecContext;
+      upgrade?: { budget: DeckBudget | null };
+      result: BuildResult;
+      fromCollection: boolean;
+    }
   | { status: "error"; request: BuildRequest; message: string };
 
 /** The cards a build ends with, commanders apart: every picked card once, and the basic lands by count. */
@@ -138,16 +157,23 @@ export function useDeckBuild(ownership: OwnershipInput | null) {
     };
     const r = await getApis().recs.build({ context, fill: "none" });
     if (id !== requestId.current) return;
-    if (r.ok) {
-      // The build's own picks: kept cards were the player's already, and basics are filled by count.
-      const picked = r.data.groups.flatMap((g) => g.cards).filter((c) => c.origin === "pick").map((c) => c.card.id);
-      shown.current = { batch: recordShown("build", picked, context), context };
-    }
-    setState(
-      r.ok
-        ? { status: "ready", request, result: r.data, fromCollection: ownership !== null }
-        : { status: "error", request, message: r.error.message },
-    );
+    if (r.ok) show(request, context, r.data);
+    else setState({ status: "error", request, message: r.error.message });
+  }
+
+  // Only a list actually shown to the player counts as a recommendation.
+  function show(request: BuildRequest, context: RecContext, result: BuildResult, upgrade?: { budget: DeckBudget | null }) {
+    const picked = result.groups
+      .flatMap((g) => g.cards)
+      .filter((c) => c.origin === "pick")
+      .map((c) => c.card.id);
+    shown.current = { batch: recordShown("build", picked, context), context };
+    setState({ status: "ready", request, context, result, fromCollection: context.ownership !== null, ...(upgrade ? { upgrade } : {}) });
+  }
+
+  function include({ before, improved, approvedBudget }: PowerOffer) {
+    if (state.status !== "ready" || state.result !== before || state.upgrade) return;
+    show(state.request, state.context, improved, { budget: approvedBudget });
   }
 
   function reset() {
@@ -174,8 +200,12 @@ export function useDeckBuild(ownership: OwnershipInput | null) {
     const taken = shown.current;
     shown.current = null;
     if (!taken) return;
-    recordDecisions(taken.batch, taken.batch.cardIds.map((cardId) => ({ cardId, accepted: true })), taken.context);
+    recordDecisions(
+      taken.batch,
+      taken.batch.cardIds.map((cardId) => ({ cardId, accepted: true })),
+      taken.context,
+    );
   }
 
-  return { state, build, reset, accept, choose };
+  return { state, build, reset, accept, choose, include };
 }

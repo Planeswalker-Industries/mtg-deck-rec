@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { parseBracketRules } from '@mtg/core/commander';
 import { neighbourIndex } from '@mtg/core/scoring';
-import { nearCopies } from './eval-holdout';
+import type { BracketData } from '../lib/bracket-data';
+import { TOPDECK_SOURCE, type CatalogCard } from '../lib/corpus';
+import { aggregate, buildTraining, nearCopies, topdeckDecks, type Data, type EvalDeck } from './eval-holdout';
 
 const DECKS = [
   [1, 2, 3, 4],
@@ -22,5 +25,92 @@ describe('nearCopies', () => {
 
   it('finds none for a deck sharing too little', () => {
     expect(nearCopies(index, [1, 6, 10, 11], JACCARD)).toEqual([]);
+  });
+});
+
+describe('aggregate with the cedh group (T139)', () => {
+  const BLUE = 2;
+  const COMMANDER = 1;
+  const CEDH_ONLY = 2;
+  const RHYSTIC = 10;
+  const PONDER = 11;
+  const card = (id: number, canBeCommander = false): CatalogCard => ({
+    id,
+    name: `Card ${id}`,
+    colorIdentity: BLUE,
+    canBeCommander,
+    legal: true,
+    isBasicLand: false,
+    slug: `card-${id}`,
+    partnerKind: null,
+    partnerQualifier: null,
+    releaseMonth: '2020-01',
+    manaValue: 1,
+    isLand: false,
+    statType: canBeCommander ? 'creature' : 'instant',
+    gameChanger: false,
+  });
+  // Only what counting a deck reads.
+  const data = {
+    catalog: new Map([card(COMMANDER, true), card(CEDH_ONLY, true), card(RHYSTIC), card(PONDER)].map((c) => [c.id, c])),
+    roles: new Map(),
+    gameChangers: new Set(),
+  } as unknown as Data;
+  const brackets: BracketData = {
+    rules: parseBracketRules({
+      massLandDenialTagIds: [],
+      extraTurnTagIds: [],
+      massLandDenialFromBracket: 4,
+      maxExtraTurnCards: {},
+      extraTurnLoopResults: [],
+      extraTurnLoopFromBracket: 4,
+    }),
+    cards: { massLandDenial: new Set(), extraTurns: new Set() },
+    combosByCard: new Map(),
+  };
+  let nextId = 0;
+  const deck = (source: string, commander: number, cardIds: number[]): EvalDeck => {
+    nextId++;
+    return {
+      id: `${source}:${nextId}`,
+      source,
+      sourceDeckId: String(nextId),
+      key: String(commander),
+      commanderIds: [commander],
+      identity: BLUE,
+      month: '2026-06',
+      cardIds,
+      basicLands: 0,
+      contentHash: `hash-${nextId}`,
+    };
+  };
+  const players = [deck('archidekt', COMMANDER, [PONDER]), deck('archidekt', COMMANDER, [PONDER, RHYSTIC])];
+  const tournament = [
+    deck(TOPDECK_SOURCE, COMMANDER, [RHYSTIC]),
+    deck(TOPDECK_SOURCE, COMMANDER, [RHYSTIC, PONDER]),
+    deck(TOPDECK_SOURCE, CEDH_ONLY, [RHYSTIC]),
+  ];
+
+  it("adds TopDeck decks to their key's cedh group and nowhere else", () => {
+    const without = aggregate(players, data, brackets).get(String(COMMANDER))!;
+    const withCedh = aggregate(players, data, brackets, topdeckDecks([...players, ...tournament])).get(String(COMMANDER))!;
+    expect(withCedh.decks).toBe(without.decks);
+    expect(withCedh.bands.slice(0, 3)).toEqual(without.bands.slice(0, 3));
+    expect(withCedh.cards).toEqual(without.cards);
+    expect(withCedh.bands[3]).toBe(2);
+    expect(withCedh.cedhCards).toEqual(
+      new Map([
+        [RHYSTIC, 2],
+        [PONDER, 1],
+      ]),
+    );
+  });
+
+  it('counts a key only TopDeck decks lead nowhere, as the tally does', () => {
+    const aggregates = aggregate(players, data, brackets, tournament);
+    expect(aggregates.has(String(CEDH_ONLY))).toBe(false);
+    const training = buildTraining(aggregates, data);
+    expect(training.identityBands[BLUE]?.[3]).toBe(2);
+    expect(training.globalBandDecks?.[3]).toBe(2);
   });
 });

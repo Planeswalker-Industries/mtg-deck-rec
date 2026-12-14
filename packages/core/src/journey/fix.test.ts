@@ -18,6 +18,7 @@ import {
   addBreaksBand,
   comboPiecesToKeep,
   fixBrowser,
+  fixSelectionAllowed,
   fixLines,
   MAX_FIX_IN_OPTIONS,
   MAX_FIX_MOVES,
@@ -125,7 +126,16 @@ const ins: FixCard[] = [
 
 const bracket = (over: Partial<BracketInput> = {}): BracketInput => ({
   chosen: 3,
-  signals: { gameChangerCount: 0, massLandDenialIds: [], extraTurnIds: [], comboBracket: null, extraTurnLoop: false },
+  signals: {
+    gameChangerCount: 0,
+    massLandDenialIds: [],
+    extraTurnIds: [],
+    comboBracket: null,
+    powerBracket: null,
+    competitiveShare: null,
+    liftIds: [],
+    extraTurnLoop: false,
+  },
   combos: [],
   overBracketAdds: new Map<CardId, ComboRef[]>(),
   ...over,
@@ -576,5 +586,39 @@ describe('browsing the pairs Fix offers (T104)', () => {
     const many = browseAll(fixBrowser(input(built))!);
     expect(many).toHaveLength(MAX_FIX_OUT_OPTIONS);
     expect(many[0]!.ins).toHaveLength(MAX_FIX_IN_OPTIONS);
+  });
+});
+describe('power in Deck stats and Fix', () => {
+  it('counts under as a warning without creating a Fix move', () => {
+    const b = bracket({ chosen: 5, signals: { ...bracket().signals, powerBracket: 3 } });
+    const given = input(deck(), { bracket: b });
+    const report = gradeDeck(given.tally, targets, b);
+    expect(report.bracket.state).toBe('under');
+    expect(report.okCount).toBe(report.total - 1);
+    expect(planFixes(given)).toEqual([]);
+    expect(fixLines(given)).toEqual([]);
+  });
+  it('checks cumulative power, including the second replacement at the boundary', () => {
+    const given = input(deck({ ramp: 5 }));
+    given.protectedIds = given.pool.deck.filter((c) => c.card.typeLine.includes('Land')).map((c) => c.card.id);
+    given.pool.power = { cuts: { 2: 0, 3: 0.001, 4: 2 / SPELLS, 5: 0.8 }, rates: Object.fromEntries(ins.map((c) => [c.card.id, 1])) };
+    const planned = planFixes(given);
+    expect(planned).toHaveLength(1);
+    expect(fixSelectionAllowed(given, planned)).toBe(true);
+  });
+  it('rechecks the remaining moves when a prerequisite fix is deselected', () => {
+    const given = input(deck({ ramp: 5 }));
+    const [first, second] = planFixes(given);
+    if (!first || !second) throw Error('Expected two ramp moves');
+    given.pool.power = { cuts: { 2: 0, 3: 0.001, 4: 2 / SPELLS, 5: 0.8 }, rates: { [first.out.id]: 1, [second.in.id]: 1 } };
+    expect(fixSelectionAllowed(given, [first, second])).toBe(true);
+    expect(fixSelectionAllowed(given, [second])).toBe(false);
+  });
+  it('allows corrective replacements from above the ceiling', () => {
+    const given = input(deck({ ramp: 5 }));
+    given.pool.power = { cuts: { 2: 0, 3: 0.1, 4: 0.2, 5: 0.8 }, rates: Object.fromEntries(given.pool.deck.map((c) => [c.card.id, 1])) };
+    const moves = planFixes(given);
+    expect(moves[0]?.line).toBe('bracket');
+    expect(moves.length).toBeGreaterThan(1);
   });
 });

@@ -23,7 +23,9 @@ async function saveVersion(sql: Sql, part: string, version: Version): Promise<vo
 
 /** jsonb doesn't keep key order, so versions are compared with their keys sorted. */
 const sameVersion = (a: Version | null, b: Version) =>
-  a !== null && JSON.stringify(Object.entries(a).sort(([x], [y]) => x.localeCompare(y))) === JSON.stringify(Object.entries(b).sort(([x], [y]) => x.localeCompare(y)));
+  a !== null &&
+  JSON.stringify(Object.entries(a).sort(([x], [y]) => x.localeCompare(y))) ===
+    JSON.stringify(Object.entries(b).sort(([x], [y]) => x.localeCompare(y)));
 
 /** Runs one diff as a sync run: stage, then delete what went and insert or update what changed, in one transaction. */
 async function diffRun(
@@ -113,7 +115,7 @@ export async function precomputeRoles(sql: Sql, { force = false }: { force?: boo
 
 /**
  * spellbook_combo_pieces (which combos each card is in) and spellbook_combo_details (each combo's results and template
- * pieces) from corpus.spellbook_combos, after each collation of Commander Spellbook.
+ * pieces, and whether it needs notable setup) from corpus.spellbook_combos, after each collation of Commander Spellbook.
  */
 export async function precomputeCombos(sql: Sql, { force = false }: { force?: boolean } = {}): Promise<void> {
   const [state] = await sql<{ collated_at: Date | null }[]>`
@@ -121,7 +123,7 @@ export async function precomputeCombos(sql: Sql, { force = false }: { force?: bo
   `;
   if (!state?.collated_at) return;
   // `tables` names what the part writes, so adding a table rebuilds once.
-  const version = { collatedAt: state.collated_at.toISOString(), tables: 'pieces+details' };
+  const version = { collatedAt: state.collated_at.toISOString(), tables: 'pieces+details+setup' };
   if (!force && sameVersion(await storedVersion(sql, 'combos'), version)) return;
 
   await diffRun(sql, 'precompute_combos', 'postgres:corpus.spellbook_combos', async (db) => {
@@ -158,7 +160,7 @@ export async function precomputeCombos(sql: Sql, { force = false }: { force?: bo
     `;
     await db`
       create temp table stg_details on commit drop as
-      select variant_id, results, contextual_results, template_names from corpus.spellbook_combos
+      select variant_id, results, contextual_results, template_names, notable_setup from corpus.spellbook_combos
     `;
     const [detailsRemoved] = await db<{ n: number }[]>`
       with gone as (
@@ -170,14 +172,15 @@ export async function precomputeCombos(sql: Sql, { force = false }: { force?: bo
     `;
     const [detailsWritten] = await db<{ n: number }[]>`
       with changed as (
-        insert into public.spellbook_combo_details as x (variant_id, results, contextual_results, template_names)
-        select variant_id, results, contextual_results, template_names from stg_details
+        insert into public.spellbook_combo_details as x (variant_id, results, contextual_results, template_names, notable_setup)
+        select variant_id, results, contextual_results, template_names, notable_setup from stg_details
         on conflict (variant_id) do update set
           results = excluded.results,
           contextual_results = excluded.contextual_results,
-          template_names = excluded.template_names
-        where (x.results, x.contextual_results, x.template_names)
-          is distinct from (excluded.results, excluded.contextual_results, excluded.template_names)
+          template_names = excluded.template_names,
+          notable_setup = excluded.notable_setup
+        where (x.results, x.contextual_results, x.template_names, x.notable_setup)
+          is distinct from (excluded.results, excluded.contextual_results, excluded.template_names, excluded.notable_setup)
         returning 1
       )
       select count(*)::int as n from changed
