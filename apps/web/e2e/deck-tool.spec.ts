@@ -332,9 +332,8 @@ test("builds a deck for a picked commander, then goes through it card by card", 
   await expect(page.getByRole("region", { name: "Recommendations" })).toBeVisible({ timeout: 90_000 });
 });
 
-test("a build under bracket 5 offers Fix Now, and Approve adds the cards", async ({ page }) => {
-  // Mock builds read power at bracket 5 only (from price), so this one lands under it with lift cards to offer.
-  test.skip(process.env.NEXT_PUBLIC_USE_MOCKS !== "1", "the under-bracket offer is set up in the mock catalog");
+/** Builds Chulane, the mock catalog's commander, at `bracket`, with no budget. Returns the built deck. */
+async function buildChulaneAt(page: Page, bracket: number) {
   await page.goto("/deck?start=build");
   await page.getByRole("combobox", { name: "Commander", exact: true }).fill("Chulane");
   await page
@@ -342,20 +341,25 @@ test("a build under bracket 5 offers Fix Now, and Approve adds the cards", async
     .first()
     .click({ timeout: 30_000 });
   await page.getByRole("combobox", { name: "Bracket" }).click();
-  await page.getByRole("option", { name: /^5/ }).click();
+  await page.getByRole("option", { name: new RegExp(`^${bracket}`) }).click();
   await clearBuildBudget(page);
   await page.getByRole("button", { name: "Build deck" }).click();
   const built = page.getByRole("region", { name: "Your built deck" });
   await expect(built).toBeVisible({ timeout: 90_000 });
+  return built;
+}
 
-  // At bracket 5 under is expected: a green notice, not the Sub Bracket warning.
-  const alert = built.getByRole("group", { name: /^We only rate tournament decks at Bracket 5/ });
+test("a build under its bracket offers Fix Now, and Approve adds the cards", async ({ page }) => {
+  // Mock builds read power at bracket 4 only (from price), so this one lands under it with lift cards to offer.
+  test.skip(process.env.NEXT_PUBLIC_USE_MOCKS !== "1", "the under-bracket offer is set up in the mock catalog");
+  const built = await buildChulaneAt(page, 4);
+  const alert = built.getByRole("group", { name: "Sub Bracket 4" });
   await expect(alert).toBeVisible();
   // Fix Now holds its place while the offer is checked, then opens it.
   const fixNow = alert.getByRole("button", { name: /^Fix Now/ });
   await expect(fixNow).not.toHaveAttribute("aria-disabled", "true", { timeout: 30_000 });
   await fixNow.click();
-  const modal = page.getByRole("dialog", { name: "Bracket 5" });
+  const modal = page.getByRole("dialog", { name: "Sub Bracket 4" });
   await modal.getByText(/^Add \d+ cards? ·/).click();
   await expect(modal.getByRole("list", { name: "Cards to add" })).toBeVisible();
   await expect(modal.getByText(/^Brings deck to bracket \d!$/)).toBeVisible();
@@ -367,9 +371,21 @@ test("a build under bracket 5 offers Fix Now, and Approve adds the cards", async
 
   // Approve adds the cards: the alert turns green, then leaves, and focus moves on to Next Steps.
   await fixNow.click();
-  await page.getByRole("dialog", { name: "Bracket 5" }).getByRole("button", { name: "Approve" }).click();
+  await page.getByRole("dialog", { name: "Sub Bracket 4" }).getByRole("button", { name: "Approve" }).click();
   await expect(built.getByRole("group", { name: "Cards added" })).toBeVisible();
   await expect(built.getByRole("group", { name: "Cards added" })).toBeHidden({ timeout: 10_000 });
+  await expect(built.getByRole("button", { name: "Next Steps" })).toBeFocused();
+});
+
+test("a build under bracket 5 says it is as close as it gets, with Dismiss alone", async ({ page }) => {
+  test.skip(process.env.NEXT_PUBLIC_USE_MOCKS !== "1", "the under-bracket build is set up in the mock catalog");
+  const built = await buildChulaneAt(page, 5);
+  // Mock builds at 5 read by the rules alone, never 5: the green notice, not the Sub Bracket warning, and no Fix Now.
+  const notice = built.getByRole("group", { name: /^We only rate tournament decks at Bracket 5/ });
+  await expect(notice).toBeVisible();
+  await expect(notice.getByRole("button", { name: /^Fix Now/ })).toHaveCount(0);
+  await notice.getByRole("button", { name: "Dismiss" }).click();
+  await expect(notice).toBeHidden();
   await expect(built.getByRole("button", { name: "Next Steps" })).toBeFocused();
 });
 

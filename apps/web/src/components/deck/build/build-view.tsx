@@ -308,8 +308,10 @@ function BracketWarning({
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
+  // Bracket 5's notice offers no fix (owner, 2026-12-14): nothing to prepare.
+  const tournament = upgrade === undefined && context.bracket === CEDH_BRACKET;
   useEffect(() => {
-    if (upgrade || !analysisIds) return;
+    if (upgrade || tournament || !analysisIds) return;
     let active = true;
     void preparePowerOffer(result, context, analysisIds).then((offer) => {
       if (active) setPrepared({ before: result, offer });
@@ -317,16 +319,15 @@ function BracketWarning({
     return () => {
       active = false;
     };
-  }, [result, context, analysisIds, upgrade]);
+  }, [result, context, analysisIds, upgrade, tournament]);
   if (gone || dismissed === result) return null;
   const approved = upgrade !== undefined;
-  // Bracket 5: a green notice that the build is as close as it gets, not a warning.
-  const tournament = !approved && context.bracket === CEDH_BRACKET;
+  // Bracket 5: a green notice that the build is as close as it gets, not a warning, with Dismiss alone.
   const good = approved || tournament;
   const current = prepared?.before === result ? prepared : null;
   const offer = current?.offer ?? null;
   // Still asking Build whether a fix exists: the button holds its place, so nothing jumps when the answer lands.
-  const finding = !approved && !current;
+  const finding = !approved && !tournament && !current;
   const reason = shortfallReason(result, context.bracket);
   const dismiss = () => {
     setDismissed(result);
@@ -373,7 +374,7 @@ function BracketWarning({
         </div>
         {!approved && (
           <div className="shrink-0">
-            {offer || finding ? (
+            {!tournament && (offer || finding) ? (
               <Button
                 ref={fixButton}
                 type="button"
@@ -488,15 +489,8 @@ function FixDialog({
       <DialogContent onCloseAutoFocus={onCloseAutoFocus}>
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            {asked === CEDH_BRACKET ? (
-              // Bracket 5 is the notice's: no warning, just the bracket.
-              <>Bracket {asked}</>
-            ) : (
-              <>
-                <TriangleAlert aria-hidden className="size-5 shrink-0 text-warning" />
-                Sub Bracket {asked}
-              </>
-            )}
+            <TriangleAlert aria-hidden className="size-5 shrink-0 text-warning" />
+            Sub Bracket {asked}
           </DialogTitle>
           <DialogDescription>{reason}</DialogDescription>
         </DialogHeader>
