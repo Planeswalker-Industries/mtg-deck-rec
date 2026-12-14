@@ -1,5 +1,6 @@
 import type { WorkerScheduleFacts } from "@mtg/core/worker";
 import type { TicketBoard } from "@mtg/core/tickets";
+import type { CardSummary } from "@mtg/core/contract";
 /**
  * The admin area's own view model. It is deliberately not part of the frozen frontend/backend contract in
  * `@mtg/core/contract`: nothing public depends on these shapes, and the admin UI should be free to change without a
@@ -474,6 +475,7 @@ export const ADMIN_AUDIT_ACTIONS = [
   "admin.topdeck_",
   "admin.deck_",
   "admin.settings",
+  "admin.game_changer_",
   "admin.",
   "account.",
   "crawl.",
@@ -667,3 +669,33 @@ export interface AdminBuildExplainer {
  * GitHub's few-minute cache), or this deploy's copy (locally, and on Vercel when GitHub doesn't answer).
  */
 export type AdminTicketBoard = TicketBoard & { source: "develop" | "deploy" };
+
+/** One of Wizards' Game Changer categories (`game_changer_categories`), in its order. */
+export interface AdminGameChangerCategory {
+  key: string;
+  name: string;
+}
+
+/** One card on our Game Changer list, as /admin/game-changers shows it. */
+export interface AdminGameChanger {
+  card: CardSummary;
+  categoryKey: string;
+  /** Where the membership came from (Wizards' announcement); null after an admin edit. */
+  sourceUrl: string | null;
+  updatedAt: string;
+  updatedByEmail: string | null;
+  /** Scryfall's own flag: false here is a card only our list counts. */
+  scryfallGameChanger: boolean;
+}
+
+/** The Game Changer screen: the categories, our list, and the cards Scryfall flags that our list leaves out. */
+export interface AdminGameChangerList {
+  categories: AdminGameChangerCategory[];
+  cards: AdminGameChanger[];
+  scryfallOnly: CardSummary[];
+}
+
+/** A Game Changer category key, as `game_changer_categories.key` allows it. */
+export const GAME_CHANGER_CATEGORY_KEY = /^[a-z_]+$/;
+/** Longer than any category key; the database names the real ones. */
+export const MAX_GAME_CHANGER_CATEGORY_CHARS = 60;

@@ -18,6 +18,7 @@ import {
   BookOpen,
   ChevronDown,
   CircleAlert,
+  Gem,
   HeartPulse,
   House,
   ListTodo,
@@ -148,6 +149,7 @@ function AdminMenu() {
       <MenuGroup label="Recommendations">
         <Item to="/tags" label="Tags" icon={Tags} />
         <Item to="/accept-rates" label="Accept rate" icon={Percent} />
+        <Item to="/game-changers" label="Game Changers" icon={Gem} />
         <Item to="/how-build-works" label="How Build works" icon={BookOpen} />
       </MenuGroup>
       <MenuGroup label="Data">

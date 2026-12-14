@@ -16,6 +16,7 @@ import type {
   UpdateAdminTagInput,
   UpdateAdminUserInput,
   UpdateAdminSettingInput,
+  SetAdminGameChangerInput,
 } from "@/lib/admin/schemas";
 import type { AdminSetting } from "@/lib/admin/settings";
 import type {
@@ -50,8 +51,12 @@ import type {
   AdminUserCollection,
   AdminUserDeck,
   AdminUserPage,
+  AdminGameChangerList,
+  AdminGameChangerCategory,
 } from "@/lib/admin/types";
 import { createAuthClient, getCurrentUser, type CurrentUser } from "./auth";
+import { fetchCardsById, toCardSummary } from "./cards";
+import { forgetBracketCards } from "./brackets";
 import { emailConfigured } from "./email";
 import type { Database } from "./database.types";
 import { logError } from "./error-log";
@@ -172,7 +177,8 @@ interface PostgrestError {
   message: string;
 }
 
-export function asAdminError(error: PostgrestError): Error {
+/** A database refusal as the admin API reports it; anything unexpected is logged under `area` (a screen's own, if given). */
+export function asAdminError(error: PostgrestError, area = "admin.call"): Error {
   switch (error.code) {
     // insufficient_privilege: the caller lost admin between the guard and the call.
     case "42501":
@@ -184,7 +190,7 @@ export function asAdminError(error: PostgrestError): Error {
     case "23514":
       return new AdminError(error.message, "VALIDATION");
     default:
-      logError({ area: "admin.call", error, code: error.code });
+      logError({ area, error, code: error.code });
       return new AdminError("That didn't work. Try again in a moment.", "UPSTREAM_UNAVAILABLE");
   }
 }
@@ -847,4 +853,74 @@ export async function getAdminReportErrorTickets(db: AuthedClient, reportId: num
   const { data, error } = await db.rpc("admin_report_error_tickets", { p_report_id: reportId });
   if (error) throw asAdminError(error);
   return data as unknown as AdminReportErrorTicket[];
+}
+
+// ---------------------------------------------------------------------------
+// Game Changers (T141)
+// ---------------------------------------------------------------------------
+
+/** Where the Game Changer screen's failures are filed (/admin/errors). */
+export const GAME_CHANGERS_AREA = "admin.gameChangers";
+
+/** `admin_game_changers()` as the database returns it. */
+interface GameChangerRows {
+  categories: AdminGameChangerCategory[];
+  cards: {
+    card_id: number;
+    category_key: string;
+    source_url: string | null;
+    updated_at: string;
+    updated_by_email: string | null;
+    scryfall_game_changer: boolean;
+  }[];
+  scryfall_only: number[];
+}
+
+/**
+ * Our Game Changer list with each card's summary (for its image), and the cards Scryfall flags that it leaves out. A
+ * card the catalog has since removed drops out of both: there is no image to show and no deck can hold it.
+ */
+export async function getAdminGameChangers(db: AuthedClient): Promise<AdminGameChangerList> {
+  const { data, error } = await db.rpc("admin_game_changers");
+  if (error) throw asAdminError(error, GAME_CHANGERS_AREA);
+  const rows = data as unknown as GameChangerRows;
+  const byId = await fetchCardsById(db, [...rows.cards.map((c) => c.card_id), ...rows.scryfall_only]);
+  const summary = (id: number) => {
+    const row = byId.get(id);
+    return row ? toCardSummary(row) : null;
+  };
+  return {
+    categories: rows.categories,
+    cards: rows.cards.flatMap((c) => {
+      const card = summary(c.card_id);
+      return card
+        ? [
+            {
+              card,
+              categoryKey: c.category_key,
+              sourceUrl: c.source_url,
+              updatedAt: c.updated_at,
+              updatedByEmail: c.updated_by_email,
+              scryfallGameChanger: c.scryfall_game_changer,
+            },
+          ]
+        : [];
+    }),
+    scryfallOnly: rows.scryfall_only.flatMap((id) => summary(id) ?? []),
+  };
+}
+
+/**
+ * Adds, recategorises or removes one card. The database writes the list, the audit row and `cards.game_changer` in one
+ * transaction. This instance's bracket card lists are dropped so its next request reads the change; other instances
+ * read it within the minute their cache lasts.
+ */
+export async function setAdminGameChanger(db: AuthedClient, input: SetAdminGameChangerInput): Promise<boolean> {
+  const { data, error } = await db.rpc("admin_set_game_changer", {
+    p_card_id: input.cardId,
+    ...(input.category ? { p_category: input.category } : {}),
+  });
+  if (error) throw asAdminError(error, GAME_CHANGERS_AREA);
+  forgetBracketCards();
+  return data;
 }

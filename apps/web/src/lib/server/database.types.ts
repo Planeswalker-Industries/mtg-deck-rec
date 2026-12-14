@@ -2573,6 +2573,7 @@ export type Database = {
         }
         Returns: undefined
       }
+      admin_game_changers: { Args: never; Returns: Json }
       admin_get_settings: { Args: never; Returns: Json }
       admin_hide_deck: { Args: { p_deck_id: string }; Returns: undefined }
       admin_latest_sync_runs: {
@@ -2830,6 +2831,10 @@ export type Database = {
       admin_set_feedback_report_resolved: {
         Args: { p_id: number; p_resolved: boolean }
         Returns: undefined
+      }
+      admin_set_game_changer: {
+        Args: { p_card_id: number; p_category?: string }
+        Returns: boolean
       }
       admin_set_platform_admin: {
         Args: { p_is_admin: boolean; p_note?: string; p_user_id: string }
