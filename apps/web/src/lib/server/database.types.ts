@@ -408,6 +408,7 @@ export type Database = {
           released_at: string | null
           reserved: boolean
           rules_hash: string | null
+          scryfall_game_changer: boolean
           scryfall_uri: string
           slug: string
           toughness: string | null
@@ -454,6 +455,7 @@ export type Database = {
           released_at?: string | null
           reserved?: boolean
           rules_hash?: string | null
+          scryfall_game_changer?: boolean
           scryfall_uri: string
           slug: string
           toughness?: string | null
@@ -500,6 +502,7 @@ export type Database = {
           released_at?: string | null
           reserved?: boolean
           rules_hash?: string | null
+          scryfall_game_changer?: boolean
           scryfall_uri?: string
           slug?: string
           toughness?: string | null
@@ -1585,6 +1588,63 @@ export type Database = {
           scryfall_legality_key?: string
           singleton?: boolean
           uses_color_identity?: boolean
+        }
+        Relationships: []
+      }
+      game_changer_cards: {
+        Row: {
+          card_id: number
+          category_key: string
+          source_url: string | null
+          updated_at: string
+          updated_by: string | null
+        }
+        Insert: {
+          card_id: number
+          category_key: string
+          source_url?: string | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          card_id?: number
+          category_key?: string
+          source_url?: string | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "game_changer_cards_card_id_fkey"
+            columns: ["card_id"]
+            isOneToOne: true
+            referencedRelation: "cards"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "game_changer_cards_category_key_fkey"
+            columns: ["category_key"]
+            isOneToOne: false
+            referencedRelation: "game_changer_categories"
+            referencedColumns: ["key"]
+          },
+        ]
+      }
+      game_changer_categories: {
+        Row: {
+          key: string
+          name: string
+          sort: number
+        }
+        Insert: {
+          key: string
+          name: string
+          sort: number
+        }
+        Update: {
+          key?: string
+          name?: string
+          sort?: number
         }
         Relationships: []
       }
@@ -2813,6 +2873,7 @@ export type Database = {
       }
       admin_user_decks: { Args: { p_user_id: string }; Returns: Json }
       admin_worker_schedule: { Args: never; Returns: Json }
+      apply_game_changers: { Args: never; Returns: number }
       bracket_cards: { Args: never; Returns: Json }
       bracket_power_rates: { Args: never; Returns: Json }
       card_category: { Args: { p_type_line: string }; Returns: string }

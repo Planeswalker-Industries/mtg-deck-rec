@@ -94,6 +94,8 @@ export interface BracketCards {
   extraTurns: ReadonlySet<number>;
   /** Cards per win role (`winRoutes.tagIds`); absent before the rules name any. */
   winRoles?: Partial<Record<WinRole, ReadonlySet<number>>>;
+  /** Each Game Changer's official category key (`game_changer_categories`), by card; absent: none known (T141). */
+  gameChangerCategories?: ReadonlyMap<number, string>;
 }
 
 /** What `bracket_cards()` returns. */
@@ -101,15 +103,17 @@ export interface BracketCardsRow {
   massLandDenial?: number[];
   extraTurns?: number[];
   winRoles?: Partial<Record<string, number[]>>;
+  gameChangerCategories?: { card_id: number; category_key: string }[];
 }
 
-/** `bracket_cards()` as sets; a role the rules don't know is dropped. */
+/** `bracket_cards()` as sets and a map; a role the rules don't know is dropped. */
 export function bracketCardsFrom(row: BracketCardsRow): BracketCards {
   const roles = row.winRoles ?? {};
   return {
     massLandDenial: new Set(row.massLandDenial ?? []),
     extraTurns: new Set(row.extraTurns ?? []),
     winRoles: Object.fromEntries(WIN_ROLES.flatMap((role) => (roles[role] ? [[role, new Set(roles[role])]] : []))),
+    gameChangerCategories: new Map((row.gameChangerCategories ?? []).map((g) => [g.card_id, g.category_key])),
   };
 }
 

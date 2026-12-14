@@ -1,6 +1,6 @@
 # Open tasks
 
-Open work, most important first: the order is the priority. A ticket holds only what is left to do. No checked boxes, state snapshots or history: git has those. A closed ticket becomes one sentence in [`tasks_closed.md`](tasks_closed.md). Ids are never reused; the next new id is T141. The admin panel's Tickets screen (`/admin/tickets`) reads both files, so keep the shapes below.
+Open work, most important first: the order is the priority. A ticket holds only what is left to do. No checked boxes, state snapshots or history: git has those. A closed ticket becomes one sentence in [`tasks_closed.md`](tasks_closed.md). Ids are never reused; the next new id is T142. The admin panel's Tickets screen (`/admin/tickets`) reads both files, so keep the shapes below.
 
 - **Now**: in progress or next up.
 - **Next**: ready, after Now.
@@ -10,6 +10,18 @@ Open work, most important first: the order is the priority. A ticket holds only 
 A ticket is a `### Tnnn: Title` heading, one line `Area · note`, then what is left as `- [ ]` items or a short paragraph.
 
 ## Now
+
+### T141: Commander brackets, December 2026
+
+Formats · Wizards' 2026-12-14 Brackets Beta Update and unbans; plan `docs/plan_files/2026-12-14-brackets-dec-2026.md` (local)
+
+- [ ] `cli import:game-changers`: loads Wizards' list, refuses unresolved names; local holds 59 (17/15/11/12/4)
+- [ ] New rules from settings: Game Changer and category limits, estimate reaches 5, two-card combos at 4
+- [ ] Every path follows the limits (Build, Add, Swap, Fix, lifts, collection, Deck stats); new bracket names
+- [ ] Tournament (cEDH) switch at bracket 5: off by default, saved with the deck, contract v49
+- [ ] `/admin/game-changers`: list by category, Scryfall mismatches, add, change, remove
+- [ ] Regroup and retune: cut points and band-matched v2/v4 refitted and gated; hosted SQL files with rollbacks
+- [ ] Sprint end: review, checks, PR
 
 ### T124: Hosted checks
 

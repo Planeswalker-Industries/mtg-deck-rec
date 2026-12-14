@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cedhRates, competitiveShare, powerBracket, powerCutsFrom, underBracket, type PowerCuts } from './bracket';
+import { bracketCardsFrom, cedhRates, competitiveShare, powerBracket, powerCutsFrom, underBracket, type PowerCuts } from './bracket';
 
 // Colour identity masks: W = 1, U = 2, R = 8 (WUBRG bit order).
 const W = 1;
@@ -93,5 +93,25 @@ describe('underBracket', () => {
     expect(underBracket(3, 4, { powerBracket: 3 })).toBe(true);
     expect(underBracket(3, 4, { powerBracket: null })).toBe(false);
     expect(underBracket(4, 4, { powerBracket: 4 })).toBe(false);
+  });
+});
+
+describe('bracketCardsFrom', () => {
+  it('maps each Game Changer to its category', () => {
+    const cards = bracketCardsFrom({
+      massLandDenial: [SWORDS],
+      gameChangerCategories: [
+        { card_id: SOL_RING, category_key: 'permanent_fast_mana' },
+        { card_id: RHYSTIC_STUDY, category_key: 'resource_advantage' },
+      ],
+    });
+    expect(cards.gameChangerCategories?.get(SOL_RING)).toBe('permanent_fast_mana');
+    expect(cards.gameChangerCategories?.get(RHYSTIC_STUDY)).toBe('resource_advantage');
+    expect(cards.gameChangerCategories?.has(LIGHTNING_BOLT)).toBe(false);
+    expect(cards.massLandDenial.has(SWORDS)).toBe(true);
+  });
+
+  it('reads a row without categories as none', () => {
+    expect(bracketCardsFrom({}).gameChangerCategories?.size).toBe(0);
   });
 });
