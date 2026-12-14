@@ -1,5 +1,5 @@
 import type { Bracket, CardId, CardSummary, ComboRef, FixCard, FixPool, StatChoices, StatTargets } from '../contract';
-import { gameChangerLimit, powerCeiling, withinPower } from '../formats/commander/bracket';
+import { categoryLimit, gameChangerLimit, powerCeiling, withinPower } from '../formats/commander/bracket';
 import { COMMANDER_DECK_SIZE } from '../formats/commander/validate';
 import { cardsOutsideBand, upperEdge } from '../scoring/bands';
 import { withinBudget } from '../scoring/budget';
@@ -185,7 +185,7 @@ export function comboPiecesToKeep(bracket: BracketInput, limits: StatTargets['br
 
 /**
  * How far the deck is over its bracket, in cards to take out, and the main-deck cards that count against it: Game
- * Changers over the limit, mass land denial below the bracket that allows it, extra-turn cards over the limit, and a
+ * Changers over the limit in all or in a category, mass land denial below the bracket that allows it, extra-turn cards over the limit, and a
  * piece of each complete combo above the bracket. 0 exactly when Deck stats' bracket line is in line.
  */
 function bracketGap(tally: DeckTally, targets: StatTargets, bracket: BracketInput): { gap: number; offenders: Set<CardId> } {
@@ -206,10 +206,18 @@ function bracketGap(tally: DeckTally, targets: StatTargets, bracket: BracketInpu
       blame([...tally.main.values()].filter((e) => (power.rates[e.card.id] ?? e.card.competitiveRate ?? 0) >= share).map((e) => e.card.id));
     }
   }
-  const gameChangersOver = tally.gameChangers - gameChangerLimit(bracket.chosen);
+  const gameChangersOver = tally.gameChangers - gameChangerLimit(bracket.chosen, limits);
   if (gameChangersOver > 0) {
     gap += gameChangersOver;
     blame([...tally.main.values()].filter((e) => e.card.gameChanger).map((e) => e.card.id));
+  }
+  for (const [category, ids] of Object.entries(bracket.signals.gameChangerCategoryIds)) {
+    const held = ids.filter((id) => inDeck(tally, id));
+    const over = held.length - categoryLimit(category, bracket.chosen, limits);
+    if (over > 0) {
+      gap += over;
+      blame(held);
+    }
   }
   if (bracket.chosen < limits.massLandDenialFromBracket) {
     const denial = bracket.signals.massLandDenialIds.filter((id) => inDeck(tally, id));

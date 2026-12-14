@@ -118,6 +118,9 @@ const MOCK_STAT_TARGETS: StatTargets = {
     maxExtraTurnCards: { '1': 0, '2': 2, '3': 2 },
     extraTurnLoopResults: ['Infinite turns'],
     extraTurnLoopFromBracket: 4,
+    gameChangerLimits: { '1': 0, '2': 0, '3': 3, '4': 6 },
+    categoryLimits: { permanent_fast_mana: { '1': 0, '2': 0, '3': 0, '4': 3 } },
+    twoCardComboFromBracket: 4,
   },
 };
 
@@ -446,6 +449,7 @@ const analyze = (deck: DeckInput): DeckAnalysis => {
     estimatedBracket,
     bracketSignals: {
       gameChangerCount: gameChangerIds.length,
+      gameChangerCategoryIds: {},
       massLandDenialIds: [],
       extraTurnIds: [],
       comboBracket: null,
@@ -832,6 +836,7 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
           estimatedBracket,
           bracketSignals: {
             gameChangerCount,
+            gameChangerCategoryIds: {},
             massLandDenialIds: [],
             extraTurnIds: [],
             comboBracket: null,

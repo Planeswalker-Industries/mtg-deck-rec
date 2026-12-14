@@ -1,5 +1,5 @@
 import type { Bracket, StatTargets } from '../contract';
-import type { BracketRules } from '../formats/commander/bracket';
+import { bracketLimitsOf, type BracketRules } from '../formats/commander/bracket';
 import { CURVE_TOP_MANA_VALUE } from '../journey/deck-stats';
 import { commanderShare } from './corpus';
 import type { RoleTarget } from './cut';
@@ -48,7 +48,6 @@ export function statTargetsFor(input: StatTargetsInput): StatTargets {
   const ownCurve = corpus && Object.keys(corpus.curveProfile).length > 0 ? corpus.curveProfile : null;
   const ownTypes = corpus && Object.keys(input.commanderTypes).length > 0 ? input.commanderTypes : null;
   const hasTypes = Object.keys(input.typicalTypes).length > 0;
-  const { massLandDenialFromBracket, maxExtraTurnCards, extraTurnLoopResults, extraTurnLoopFromBracket } = input.bracketRules;
   return {
     source,
     label,
@@ -70,12 +69,6 @@ export function statTargetsFor(input: StatTargetsInput): StatTargets {
         }))
       : [],
     colourSourceCap: input.build.colourSourceCaps[input.colourCount] ?? null,
-    // The rules' schema holds both bracket numbers to 1-5, which is what `Bracket` names.
-    bracketLimits: {
-      massLandDenialFromBracket: massLandDenialFromBracket as Bracket,
-      maxExtraTurnCards,
-      extraTurnLoopResults,
-      extraTurnLoopFromBracket: extraTurnLoopFromBracket as Bracket,
-    },
+    bracketLimits: bracketLimitsOf(input.bracketRules),
   };
 }

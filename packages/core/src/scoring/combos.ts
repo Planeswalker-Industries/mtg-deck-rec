@@ -1,4 +1,5 @@
 import {
+  comboMinBracket,
   extraTurnLimit,
   isCheckedComplete,
   isExtraTurnLoop,
@@ -53,7 +54,7 @@ export const resultWeigher = (settings: ScoringConfig['combos']) => (result: str
 
 /** Whether a combo is over the line for a bracket: above its minimum, or an extra-turn loop the bracket forbids. */
 export const overBracket = (combo: ComboFacts, bracket: Bracket, rules: BracketRules): boolean =>
-  combo.minBracket > bracket || (bracket < rules.extraTurnLoopFromBracket && isExtraTurnLoop(combo, rules));
+  comboMinBracket(combo, rules) > bracket || (bracket < rules.extraTurnLoopFromBracket && isExtraTurnLoop(combo, rules));
 
 /** The cards a bracket keeps out of suggestions: mass land denial below the bracket that allows it (a hard rule). */
 export function bracketExclusions(facts: DeckBracketFacts | null | undefined, bracket: Bracket): ReadonlySet<number> {

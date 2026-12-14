@@ -258,6 +258,9 @@ function bracketFits(tally: DeckTally, targets: StatTargets, input: BracketInput
     ...input.signals,
     powerBracket: power ? powerBracket(tallyShare(tally, power.rates), power.cuts) : input.signals.powerBracket,
     gameChangerCount: tally.gameChangers,
+    gameChangerCategoryIds: Object.fromEntries(
+      Object.entries(input.signals.gameChangerCategoryIds).map(([category, ids]) => [category, ids.filter((id) => inDeck(tally, id))]),
+    ),
     massLandDenialIds: input.signals.massLandDenialIds.filter((id) => inDeck(tally, id)),
     extraTurnIds: input.signals.extraTurnIds.filter((id) => inDeck(tally, id)),
     comboBracket: comboBracket === null ? null : (comboBracket as Bracket),

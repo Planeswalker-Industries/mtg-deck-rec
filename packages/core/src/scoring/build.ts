@@ -295,7 +295,7 @@ export function buildDeck(input: BuildInput): BuildRanking {
   let spendLeft = context.budget?.spendLeftUsd;
   const floor = scoring.build.qualityFloor;
   const excluded = bracketExclusions(bracketFacts, bracket);
-  const gcLimit = context.includeGameChangers ? gameChangerLimit(bracket) : 0;
+  const gcLimit = context.includeGameChangers ? gameChangerLimit(bracket, rules) : 0;
   const turnLimit = extraTurnLimit(bracket, rules);
   const targets = roleTargetsFor(input.roleTargets, corpus, scoring.skeleton.edhrecPrior);
   const curve = curveTargetsFor(corpus, scoring);

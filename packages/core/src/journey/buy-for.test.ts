@@ -29,7 +29,15 @@ const targets: StatTargets = {
   curve: [0, 8, 12, 10, 8, 6, 3, 2],
   types: [{ cardType: 'artifact', label: 'Artifacts', target: 8 }],
   colourSourceCap: null,
-  bracketLimits: { massLandDenialFromBracket: 4, maxExtraTurnCards: {}, extraTurnLoopResults: [], extraTurnLoopFromBracket: 4 },
+  bracketLimits: {
+    massLandDenialFromBracket: 4,
+    maxExtraTurnCards: {},
+    extraTurnLoopResults: [],
+    extraTurnLoopFromBracket: 4,
+    gameChangerLimits: { '1': 0, '2': 0, '3': 3 },
+    categoryLimits: {},
+    twoCardComboFromBracket: 1,
+  },
 };
 
 const copies = (of: TallyCard, quantity: number): TallyEntry[] =>
@@ -43,7 +51,7 @@ describe('linesBoughtFor', () => {
     expect(linesBoughtFor(card(), every)).toEqual(['curve']);
   });
 
-  it('counts a nonbasic land for lands, for basic lands (it takes one\'s place) and for the colour it makes', () => {
+  it("counts a nonbasic land for lands, for basic lands (it takes one's place) and for the colour it makes", () => {
     expect(linesBoughtFor(tower, every)).toEqual(['lands', 'basicLands', 'sources:U']);
     expect(linesBoughtFor(plainsOnly, every)).toEqual(['lands', 'basicLands']);
     expect(linesBoughtFor(island, every)).toEqual(['lands', 'sources:U']);

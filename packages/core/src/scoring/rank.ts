@@ -448,7 +448,7 @@ export function rankCuts({
   scoring: ScoringConfig;
   /** The player's collection; null without one. */
   availability: Availability | null;
-  /** The bracket rules and the deck's complete combos (T060); without them only Game Changers are checked. */
+  /** The bracket rules and the deck's complete combos (T060); without them no bracket limit is checked. */
   bracketFacts?: DeckBracketFacts | null;
   /** Card pairs for the deck (T064): LOW_AFFINITY, once switched on, for commanders with enough decks of their own. */
   affinity?: AffinityInput | null;
@@ -503,7 +503,7 @@ export function rankCuts({
     }),
     {
       includeGameChangers: context.includeGameChangers,
-      gameChangerLimit: gameChangerLimit(context.bracket),
+      gameChangerLimit: bracketFacts ? gameChangerLimit(context.bracket, bracketFacts.rules) : Number.POSITIVE_INFINITY,
       roleTargets: roleTargetsFor(roleTargets, corpus, scoring.skeleton.edhrecPrior),
       severeSynergyScore: corpus.settings.severeSynergyScore,
       scoring: scoring.cuts,
@@ -701,7 +701,7 @@ export function rankAdds({
   const overCombos = new Map<number, ComboRef[]>();
   for (const c of bracketFacts?.combos ?? []) {
     if (c.missing === null || !bracketFacts || !overBracket(c, context.bracket, bracketFacts.rules)) continue;
-    overCombos.set(c.missing, [...(overCombos.get(c.missing) ?? []), comboRef(c, resultWeigher(scoring.combos))]);
+    overCombos.set(c.missing, [...(overCombos.get(c.missing) ?? []), comboRef(c, bracketFacts.rules, resultWeigher(scoring.combos))]);
   }
 
   const cap = effectiveCapUsd(context.budget);
@@ -823,7 +823,7 @@ export function completeACombo(
       if (!scored) return [];
       const { suggestion } = scored;
       const entry: ComboSuggestion = {
-        ...comboRef(combo, resultWeigher(scoring.combos)),
+        ...comboRef(combo, facts.rules, resultWeigher(scoring.combos)),
         card: suggestion.card,
         pieceIds: combo.pieces.filter((id) => id !== missing).map((id) => id as CardId),
         alsoNeeded: [...combo.templateNames],

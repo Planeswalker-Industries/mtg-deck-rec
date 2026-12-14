@@ -3,6 +3,7 @@ import path from 'node:path';
 import { availability } from '@mtg/core/collection';
 import {
   bandOf,
+  bracketLimitsOf,
   COUNTED_BANDS,
   defaultIncludeGameChangers,
   COMMANDER_DECK_SIZE,
@@ -1279,7 +1280,6 @@ export interface RepairGrade {
 function repairTargets(model: SetModel, settings: Settings, data: Data, brackets: BracketData): StatTargets {
   const { lands, basics } = landTargets(model.corpus, model.mask, settings.scoring);
   const curve = curveTargetsFor(model.corpus, settings.scoring);
-  const { massLandDenialFromBracket, maxExtraTurnCards, extraTurnLoopResults, extraTurnLoopFromBracket } = brackets.rules;
   return {
     source: 'commander',
     label: 'Training decks',
@@ -1293,12 +1293,7 @@ function repairTargets(model: SetModel, settings: Settings, data: Data, brackets
     curve: curve ? Array.from({ length: CURVE_TOP_MANA_VALUE + 1 }, (_, bar) => curve[String(bar)] ?? 0) : [],
     types: [],
     colourSourceCap: settings.scoring.build.colourSourceCaps[maskToIdentity(model.mask).length] ?? null,
-    bracketLimits: {
-      massLandDenialFromBracket: massLandDenialFromBracket as Bracket,
-      maxExtraTurnCards,
-      extraTurnLoopResults,
-      extraTurnLoopFromBracket: extraTurnLoopFromBracket as Bracket,
-    },
+    bracketLimits: bracketLimitsOf(brackets.rules),
   };
 }
 
@@ -1354,6 +1349,7 @@ export function repairDeck(
     chosen: REPAIR_BRACKET,
     signals: {
       gameChangerCount: 0,
+      gameChangerCategoryIds: {},
       massLandDenialIds: [],
       extraTurnIds: [],
       comboBracket: null,

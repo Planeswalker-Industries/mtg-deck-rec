@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { checkCorpusDeck, CORPUS_EXCLUSIONS, type CorpusExclusion } from '@mtg/core/commander';
+import { checkCorpusDeck, CORPUS_EXCLUSIONS, parseBracketRules, TWO_CARD_COMBO_PIECES, type CorpusExclusion } from '@mtg/core/commander';
 import { nameResolver, SPELLBOOK_BRACKET_TAGS } from '@mtg/core/parse';
 import { commanderFacts, loadCatalog, type CatalogCard } from '../lib/corpus';
 import { connect, reserve, type ReservedSql, type Sql } from '../lib/db';
@@ -589,9 +589,15 @@ const BRACKET_TAGS = Object.entries(SPELLBOOK_BRACKET_TAGS).map(([tag, { bracket
 /** Result statuses: standalone and contextual results are kept, hidden chaining steps dropped. */
 const RESULT_STATUSES = { standalone: 'S', contextual: 'C', hidden: 'H' } as const;
 
-/** Spellbook's raw combos → corpus.spellbook_combos. Resolution is a join on oracle ids, so it all runs in SQL. */
+/**
+ * Spellbook's raw combos → corpus.spellbook_combos. Resolution is a join on oracle ids, so it all runs in SQL. A combo's
+ * minimum bracket is Spellbook's label, raised to `twoCardComboFromBracket` (app_config.brackets) when it has two
+ * pieces, the commander and template slots counted (`comboMinBracket`).
+ */
 async function collateSpellbook(ctx: Context, fetchRunId: number) {
   const { sql } = ctx;
+  const [rulesRow] = await sql<{ value: unknown }[]>`select value from public.app_config where key = 'brackets'`;
+  const twoCardFrom = parseBracketRules(rulesRow?.value).twoCardComboFromBracket;
   const db = await reserve(sql);
   try {
     await db`begin`;
@@ -600,7 +606,10 @@ async function collateSpellbook(ctx: Context, fetchRunId: number) {
         create temp table stg_combos on commit drop as
         select s.variant_id, r.card_ids, coalesce(r.commander_card_ids, '{}') as commander_card_ids, s.template_names,
                coalesce(f.results, '{}') as results, coalesce(f.contextual_results, '{}') as contextual_results,
-               b.bracket as min_bracket, coalesce(r.identity, 0)::smallint as color_identity, s.mana_value_needed,
+               case when b.bracket is not null and cardinality(r.card_ids) + cardinality(s.template_names) = ${TWO_CARD_COMBO_PIECES}
+                    then greatest(b.bracket, ${twoCardFrom}::smallint) else b.bracket end as min_bracket,
+               coalesce(cardinality(r.card_ids) + cardinality(s.template_names) = ${TWO_CARD_COMBO_PIECES} and b.bracket < ${twoCardFrom}, false) as raised,
+               coalesce(r.identity, 0)::smallint as color_identity, s.mana_value_needed,
                s.notable_prerequisites <> '' as notable_setup, r.unresolved, f.unknown_status, b.tag is null as unknown_tag, b.tag is not null and b.bracket is null as banned
         from spellbook.combos s
         cross join lateral (
@@ -624,8 +633,11 @@ async function collateSpellbook(ctx: Context, fetchRunId: number) {
         left join unnest(${BRACKET_TAGS.map((b) => b.tag)}::text[], ${BRACKET_TAGS.map((b) => b.bracket)}::smallint[]) as b (tag, bracket)
           on b.tag = s.bracket_tag
       `;
-      const [counts] = await db<{ combos: number; unresolved: number; unknown_tag: number; unknown_status: number; banned: number }[]>`
+      const [counts] = await db<
+        { combos: number; unresolved: number; unknown_tag: number; unknown_status: number; banned: number; raised: number }[]
+      >`
         select count(*)::int as combos,
+               count(*) filter (where raised and unresolved = 0 and not unknown_tag and unknown_status = 0 and not banned)::int as raised,
                count(*) filter (where unresolved > 0)::int as unresolved,
                count(*) filter (where unresolved = 0 and unknown_tag)::int as unknown_tag,
                count(*) filter (where unresolved = 0 and not unknown_tag and unknown_status > 0)::int as unknown_status,
@@ -674,10 +686,18 @@ async function collateSpellbook(ctx: Context, fetchRunId: number) {
         on conflict (source) do update set fetch_run_id = excluded.fetch_run_id, catalog_epoch = excluded.catalog_epoch, collated_at = now()
       `;
       await db`commit`;
-      const { combos = 0, unresolved = 0, unknown_tag: unknownTag = 0, unknown_status: unknownStatus = 0, banned = 0 } = counts ?? {};
-      record(ctx, 'spellbook', { combos, kept, written, removed, unresolved, unknownTag, unknownStatus, banned });
+      const {
+        combos = 0,
+        unresolved = 0,
+        unknown_tag: unknownTag = 0,
+        unknown_status: unknownStatus = 0,
+        banned = 0,
+        raised = 0,
+      } = counts ?? {};
+      record(ctx, 'spellbook', { combos, kept, written, removed, unresolved, unknownTag, unknownStatus, banned, raised });
       console.log(
-        `corpus_collate: spellbook: ${combos} combos → ${kept} kept; ${written} written, ${removed} removed ` +
+        `corpus_collate: spellbook: ${combos} combos → ${kept} kept (${raised} two-card combos raised to bracket ${twoCardFrom}); ` +
+          `${written} written, ${removed} removed ` +
           `(left out: ${unresolved} naming a card the catalog lacks, ${banned} banned, ${unknownTag} unknown tags, ${unknownStatus} unknown results)`,
       );
       return { read: combos, changed: written + removed };

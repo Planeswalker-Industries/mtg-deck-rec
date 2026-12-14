@@ -24,6 +24,9 @@ const RULES = parseBracketRules({
   maxExtraTurnCards: { '1': 0, '2': 2, '3': 2 },
   extraTurnLoopResults: ['Infinite turns'],
   extraTurnLoopFromBracket: 4,
+  gameChangerLimits: { '1': 0, '2': 0, '3': 3 },
+  categoryLimits: {},
+  twoCardComboFromBracket: 1,
 });
 
 const ARMAGEDDON = 10;

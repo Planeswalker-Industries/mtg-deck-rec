@@ -96,6 +96,8 @@ export interface BracketSignals {
   /** Recalculate the power of the live tally as cards leave and enter. */
   power?: DeckPower;
   gameChangerCount: number;
+  /** The deck's Game Changers by official category key (`game_changer_categories`), each card once (v49). */
+  gameChangerCategoryIds: Record<string, CardId[]>;
   /** Mass land denial (Tagger's tag, planeswalkers left out): allowed from bracket 4. */
   massLandDenialIds: CardId[];
   /** Extra-turn cards (Tagger's tag, planeswalkers left out). */
@@ -122,6 +124,12 @@ export interface BracketLimits {
   maxExtraTurnCards: Partial<Record<'1' | '2' | '3' | '4' | '5', number>>;
   extraTurnLoopResults: string[];
   extraTurnLoopFromBracket: Bracket;
+  /** Game Changers allowed per bracket; a bracket left out has no limit (v49). */
+  gameChangerLimits: Partial<Record<'1' | '2' | '3' | '4' | '5', number>>;
+  /** Per Game Changer category key, the cards of it allowed per bracket (v49). */
+  categoryLimits: Record<string, Partial<Record<'1' | '2' | '3' | '4' | '5', number>>>;
+  /** Combos of two pieces (commander and template slots counted) need at least this bracket (v49). */
+  twoCardComboFromBracket: Bracket;
 }
 
 /** Whose numbers the targets are: the commander's decks alone, blended with typical decks, or typical decks only. */

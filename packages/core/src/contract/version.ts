@@ -205,5 +205,10 @@
  *
  * v48 (2026-12-13): power-aware bracket estimates and lift candidates (T139).
  * Fix carries the rates and limits needed to check cumulative changes.
+ *
+ * v49 (2026-12-14): Wizards' Brackets update of 2026-12-14 (T141; owner approved 2026-12-14). BracketSignals gains
+ * `gameChangerCategoryIds`, the deck's Game Changers by official category. BracketLimits gains `gameChangerLimits`,
+ * `categoryLimits` and `twoCardComboFromBracket`, the limits `app_config.brackets` now holds. The estimate can be 5 by
+ * the rules alone.
  */
-export const CONTRACT_VERSION = 48;
+export const CONTRACT_VERSION = 49;

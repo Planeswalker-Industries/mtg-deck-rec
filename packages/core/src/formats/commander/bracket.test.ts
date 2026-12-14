@@ -1,5 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import { bracketCardsFrom, cedhRates, competitiveShare, powerBracket, powerCutsFrom, underBracket, type PowerCuts } from './bracket';
+import {
+  bracketCardsFrom,
+  bracketSignals,
+  categoryLimit,
+  cedhRates,
+  comboMinBracket,
+  competitiveShare,
+  estimateBracket,
+  fitsBracket,
+  gameChangerLimit,
+  parseBracketRules,
+  powerBracket,
+  powerCutsFrom,
+  underBracket,
+  type ComboFacts,
+  type PowerCuts,
+} from './bracket';
 
 // Colour identity masks: W = 1, U = 2, R = 8 (WUBRG bit order).
 const W = 1;
@@ -113,5 +129,112 @@ describe('bracketCardsFrom', () => {
 
   it('reads a row without categories as none', () => {
     expect(bracketCardsFrom({}).gameChangerCategories?.size).toBe(0);
+  });
+});
+
+describe('the December 2026 limits', () => {
+  // app_config.brackets as 20261214000200_bracket_rules_dec_2026.sql sets it.
+  const RULES = parseBracketRules({
+    massLandDenialTagIds: ['mld'],
+    extraTurnTagIds: ['extra-turn'],
+    massLandDenialFromBracket: 5,
+    maxExtraTurnCards: { '1': 0, '2': 1, '3': 1 },
+    extraTurnLoopResults: ['Infinite turns'],
+    extraTurnLoopFromBracket: 4,
+    gameChangerLimits: { '1': 0, '2': 0, '3': 3, '4': 6 },
+    categoryLimits: { permanent_fast_mana: { '1': 0, '2': 0, '3': 0, '4': 3 } },
+    twoCardComboFromBracket: 4,
+  });
+  const FAST_MANA = [101, 102, 103, 104];
+  const TUTORS = [111, 112, 113, 114, 115, 116, 117];
+  const DISRUPTION = 121;
+  /** Ramp that is no Game Changer. */
+  const ACCELERATION = 131;
+  const LAND = 141;
+  const MASS_LAND_DENIAL = 151;
+  const EXTRA_TURNS = [161, 162];
+  const categories = new Map<number, string>([
+    ...FAST_MANA.map((id) => [id, 'permanent_fast_mana'] as const),
+    ...TUTORS.map((id) => [id, 'tutors'] as const),
+    [DISRUPTION, 'disruption'],
+    [LAND, 'resource_advantage'],
+  ]);
+  const cards = { massLandDenial: new Set([MASS_LAND_DENIAL]), extraTurns: new Set(EXTRA_TURNS), gameChangerCategories: categories };
+  const combo = (pieces: number[], minBracket: number, overrides: Partial<ComboFacts> = {}): ComboFacts => ({
+    variantId: pieces.join('-'),
+    pieces,
+    minBracket,
+    results: ['Infinite colorless mana'],
+    contextualResults: [],
+    templateNames: [],
+    missing: null,
+    ...overrides,
+  });
+  const signals = (ids: number[], combos: ComboFacts[] = []) => bracketSignals(ids, (id) => categories.has(id), cards, combos, RULES);
+  const estimate = (ids: number[], combos: ComboFacts[] = []) => estimateBracket(signals(ids, combos), RULES);
+
+  it('takes no Permanent Fast Mana slot for acceleration outside the category', () => {
+    expect(signals([ACCELERATION, DISRUPTION, ...TUTORS.slice(0, 2)]).gameChangerCategoryIds).toEqual({
+      disruption: [DISRUPTION],
+      tutors: TUTORS.slice(0, 2),
+    });
+    expect(estimate([ACCELERATION, DISRUPTION, ...TUTORS.slice(0, 2)])).toBe(3);
+  });
+
+  it('fits 3 with three Game Changers and 4 with a fourth', () => {
+    expect(estimate(TUTORS.slice(0, 3))).toBe(3);
+    expect(estimate(TUTORS.slice(0, 4))).toBe(4);
+  });
+
+  it('needs 4 for one Permanent Fast Mana, and fits 4 with six Game Changers three of them fast mana', () => {
+    expect(estimate([FAST_MANA[0]!])).toBe(4);
+    const six = [...FAST_MANA.slice(0, 3), ...TUTORS.slice(0, 3)];
+    expect(estimate(six)).toBe(4);
+    expect(fitsBracket(signals(six), 4, RULES)).toBe(true);
+  });
+
+  it('reaches 5 by the rules: a fourth fast mana, a seventh Game Changer or mass land denial', () => {
+    expect(estimate(FAST_MANA)).toBe(5);
+    expect(estimate(TUTORS)).toBe(5);
+    expect(estimate([MASS_LAND_DENIAL])).toBe(5);
+  });
+
+  it('counts each Game Changer once in the total and once in its category, commanders and lands included', () => {
+    // The commander (fast mana here) leads the ids the estimate reads and appears again in the list; the land is a Game Changer.
+    const commander = FAST_MANA[0]!;
+    const s = signals([commander, LAND, commander, TUTORS[0]!]);
+    expect(s.gameChangerCount).toBe(3);
+    expect(s.gameChangerCategoryIds).toEqual({ permanent_fast_mana: [FAST_MANA[0]], resource_advantage: [LAND], tutors: [TUTORS[0]] });
+  });
+
+  it('never lowers the estimate for a missing power reading', () => {
+    const s = signals([MASS_LAND_DENIAL]);
+    expect(estimateBracket({ ...s, powerBracket: null }, RULES)).toBe(5);
+    expect(estimateBracket({ ...s, powerBracket: 2 }, RULES)).toBe(5);
+  });
+
+  it('allows one extra-turn card at 2 and needs 4 for two', () => {
+    expect(estimate([EXTRA_TURNS[0]!])).toBe(2);
+    expect(estimate(EXTRA_TURNS)).toBe(4);
+  });
+
+  it("needs 4 for a two-card combo, and keeps Spellbook's label for three cards or more", () => {
+    expect(estimate([1, 2], [combo([1, 2], 2)])).toBe(4);
+    expect(estimate([1, 2, 3], [combo([1, 2, 3], 4)])).toBe(4);
+    expect(estimate([1, 2, 3], [combo([1, 2, 3], 2)])).toBe(2);
+  });
+
+  it('counts template pieces toward the two pieces of a combo', () => {
+    expect(comboMinBracket({ pieces: [1], templateNames: ['a creature'], minBracket: 2 }, RULES)).toBe(4);
+    expect(comboMinBracket({ pieces: [1, 2], templateNames: ['a creature'], minBracket: 2 }, RULES)).toBe(2);
+  });
+
+  it('reads a bracket the limits leave out as no limit, and 0 as none allowed', () => {
+    expect(gameChangerLimit(5, RULES)).toBe(Number.POSITIVE_INFINITY);
+    expect(gameChangerLimit(2, RULES)).toBe(0);
+    expect(categoryLimit('permanent_fast_mana', 3, RULES)).toBe(0);
+    expect(categoryLimit('permanent_fast_mana', 5, RULES)).toBe(Number.POSITIVE_INFINITY);
+    expect(categoryLimit('tutors', 3, RULES)).toBe(Number.POSITIVE_INFINITY);
+    expect(fitsBracket(signals(TUTORS), 5, RULES)).toBe(true);
   });
 });

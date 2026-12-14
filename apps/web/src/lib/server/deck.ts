@@ -258,10 +258,10 @@ export function analyzeDeck(
     gameChangerIds,
     combos: bracket.combos
       .filter((c) => c.missing === null)
-      .map((c) => deckCombo(c, bracket.comboSettings ? resultWeigher(bracket.comboSettings) : undefined)),
+      .map((c) => deckCombo(c, bracket.rules, bracket.comboSettings ? resultWeigher(bracket.comboSettings) : undefined)),
     statTargets: stats && commanderRows.length > 0 ? deckStatTargets(corpus, stats, commanderLabel, colourCount, bracket.rules) : null,
     cardRoles: stats ? Object.fromEntries(stats.cardRoles) : {},
-    issues: validateCommanderDeck(commanders, entries, estimatedBracket, companionFacts),
+    issues: validateCommanderDeck(commanders, entries, estimatedBracket, bracket.rules, companionFacts),
   };
   // The deck's own cards that could lead it, the current commanders first, each once: the picker offers them (T138).
   if (needsCommanderPick(analysis.issues)) {

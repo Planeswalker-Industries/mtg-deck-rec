@@ -70,6 +70,9 @@ const rules = {
   maxExtraTurnCards: { '1': 0, '2': 2, '3': 2 },
   extraTurnLoopResults: ['Infinite turns'],
   extraTurnLoopFromBracket: 4,
+  gameChangerLimits: { '1': 0, '2': 0, '3': 3 },
+  categoryLimits: {},
+  twoCardComboFromBracket: 1,
 };
 
 const commander = card(COMMANDER, 'Hanna', 'Legendary Creature — Human', { manaCost: '{1}{W}{U}', identity: WU, colorIdentity: 'WU' });
@@ -140,6 +143,9 @@ const statTargets = (types: Record<string, number>, curve: number[] = []): StatT
     maxExtraTurnCards: { '1': 0, '2': 2, '3': 2 },
     extraTurnLoopResults: [],
     extraTurnLoopFromBracket: 4,
+    gameChangerLimits: { '1': 0, '2': 0, '3': 3 },
+    categoryLimits: {},
+    twoCardComboFromBracket: 1,
   },
 });
 
@@ -511,6 +517,7 @@ describe('buildDeck', () => {
       chosen: 3,
       signals: {
         gameChangerCount: 0,
+        gameChangerCategoryIds: {},
         massLandDenialIds: [],
         extraTurnIds: [],
         comboBracket: null,

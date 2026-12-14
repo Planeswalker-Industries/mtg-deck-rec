@@ -70,7 +70,11 @@ const bracketCardsInline = (sql: Sql) => sql<{ value: BracketCardsRow }[]>`
     'extraTurns', coalesce((select jsonb_agg(card_id order by card_id) from tagged where kind = 'extraTurns'), '[]'::jsonb),
     'winRoles', coalesce(
       (select jsonb_object_agg(role, ids) from (select role, jsonb_agg(card_id order by card_id) as ids from win group by role) r),
-      '{}'::jsonb)
+      '{}'::jsonb),
+    'gameChangerCategories', coalesce(
+      (select jsonb_agg(jsonb_build_object('card_id', g.card_id, 'category_key', g.category_key) order by g.card_id)
+       from public.game_changer_cards g),
+      '[]'::jsonb)
   ) as value
 `;
 

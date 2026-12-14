@@ -58,6 +58,9 @@ const targets: StatTargets = {
     maxExtraTurnCards: { '1': 0, '2': 2, '3': 2 },
     extraTurnLoopResults: ['Infinite turns'],
     extraTurnLoopFromBracket: 4,
+    gameChangerLimits: { '1': 0, '2': 0, '3': 3 },
+    categoryLimits: {},
+    twoCardComboFromBracket: 1,
   },
 };
 
@@ -128,6 +131,7 @@ const bracket = (over: Partial<BracketInput> = {}): BracketInput => ({
   chosen: 3,
   signals: {
     gameChangerCount: 0,
+    gameChangerCategoryIds: {},
     massLandDenialIds: [],
     extraTurnIds: [],
     comboBracket: null,
