@@ -1293,7 +1293,7 @@ function repairTargets(model: SetModel, settings: Settings, data: Data, brackets
     curve: curve ? Array.from({ length: CURVE_TOP_MANA_VALUE + 1 }, (_, bar) => curve[String(bar)] ?? 0) : [],
     types: [],
     colourSourceCap: settings.scoring.build.colourSourceCaps[maskToIdentity(model.mask).length] ?? null,
-    bracketLimits: bracketLimitsOf(brackets.rules),
+    bracketLimits: bracketLimitsOf(brackets.rules, brackets.cards),
   };
 }
 

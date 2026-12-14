@@ -6,7 +6,7 @@ import Link from "next/link";
 import type { Route } from "next";
 import { ChevronDown, CircleCheck, CircleHelp, Info, LoaderCircle, TriangleAlert } from "lucide-react";
 import type { Bracket, BuildResult, CardId, CardSummary, StatChoice, StatChoices } from "@mtg/core/contract";
-import { CEDH_BRACKET, underBracket } from "@mtg/core/commander";
+import { CEDH_BRACKET, limitOver, limitUseText, underBracket } from "@mtg/core/commander";
 import { CURVE_LINE, cardsShort, deckDiff, shortOfTarget, sortCards, type CardSort, type StatLine } from "@mtg/core/journey";
 import { PriceTag } from "@/components/cards/buy-price";
 import {
@@ -527,14 +527,19 @@ function FixDialog({
 }
 
 /** The build's estimated bracket against the one asked for: a status, so its colour comes with an icon and a word. */
-function BracketEstimate({ asked, estimated }: { asked: Bracket; estimated: Bracket }) {
+/**
+ * Where the build stands against the bracket asked. Over it, the limits it breaks ("Permanent Fast Mana 4 of 3"): the
+ * build never breaks one itself, so they are the kept cards' or the commanders'.
+ */
+function BracketEstimate({ asked, estimated, broken }: { asked: Bracket; estimated: Bracket; broken: readonly string[] }) {
   const fits = estimated <= asked;
   const Icon = fits ? CircleCheck : TriangleAlert;
   return (
-    <p className="flex items-center gap-2">
+    <p className="flex flex-wrap items-center gap-x-2">
       <Icon aria-hidden className={cn("size-5 shrink-0", fits ? "text-success" : "text-destructive")} />
       {fits ? `Bracket ${asked}` : `Over bracket ${asked}`}
       <span className="text-xs text-muted-foreground">Estimated</span>
+      {!fits && broken.length > 0 && <span className="basis-full text-sm">{broken.join(", ")}</span>}
     </p>
   );
 }
@@ -901,7 +906,13 @@ export function BuildView({
               summary(result, fromCollection, budgetShort)
             )}
           </p>
-          {!under && <BracketEstimate asked={request.bracket} estimated={result.estimatedBracket} />}
+          {!under && (
+            <BracketEstimate
+              asked={request.bracket}
+              estimated={result.estimatedBracket}
+              broken={(stats?.bracket.limits ?? []).filter(limitOver).map(limitUseText)}
+            />
+          )}
         </div>
         {shortRoles.length > 0 && <RoleShortfalls lines={shortRoles} />}
         {collectionGaps.length > 0 && <CollectionGaps gaps={collectionGaps} onChoice={onChoice} disabled={opening !== null} />}

@@ -42,6 +42,9 @@ select chk('Scryfall''s flag is not written', not (select scryfall_game_changer 
 select public.bracket_cards() as bc \gset
 select chk('bracket_cards() returns the card''s category',
   (:'bc'::jsonb -> 'gameChangerCategories') @> jsonb_build_array(jsonb_build_object('card_id', :a, 'category_key', 'permanent_fast_mana')));
+select chk('bracket_cards() names every category in its order',
+  (:'bc'::jsonb -> 'gameChangerCategoryNames') = (select jsonb_agg(jsonb_build_object('key', key, 'name', name) order by sort)
+                                                  from public.game_changer_categories));
 
 update public.game_changer_cards set category_key = 'tutors' where card_id = :a;
 select chk('a new category changes no flag', public.apply_game_changers() = 0);

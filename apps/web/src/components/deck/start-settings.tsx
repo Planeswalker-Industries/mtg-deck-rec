@@ -41,7 +41,7 @@ const amountOf = (text: string): number | undefined => (text.trim() === "" ? und
 
 /** What the Bracket label opens. */
 const BRACKET_HELP =
-  "How strong the deck should play. Suggestions keep to it, and a deck above it is brought down to it. 3 (Upgraded) suits most tables.";
+  "How strong the deck should play. Suggestions keep to it, and a deck above it is brought down to it. 3 (Clash) suits most tables.";
 
 /** The collection switch's label, and what it opens. */
 const COLLECTION_LABEL = "Use my collection";

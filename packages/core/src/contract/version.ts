@@ -208,7 +208,8 @@
  *
  * v49 (2026-12-14): Wizards' Brackets update of 2026-12-14 (T141; owner approved 2026-12-14). BracketSignals gains
  * `gameChangerCategoryIds`, the deck's Game Changers by official category. BracketLimits gains `gameChangerLimits`,
- * `categoryLimits` and `twoCardComboFromBracket`, the limits `app_config.brackets` now holds. The estimate can be 5 by
- * the rules alone.
+ * `categoryLimits` and `twoCardComboFromBracket`, the limits `app_config.brackets` now holds, and
+ * `gameChangerCategories`, every category with its name and cards.
+ * The estimate can be 5 by the rules alone.
  */
 export const CONTRACT_VERSION = 49;

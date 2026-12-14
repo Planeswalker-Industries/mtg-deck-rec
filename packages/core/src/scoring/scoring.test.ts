@@ -120,6 +120,19 @@ describe('scoreCuts', () => {
     expect(scoreCuts(gcs, { ...options, gameChangerLimit: 1 }).every((r) => r.reasons.includes('OVER_BRACKET_GC_LIMIT'))).toBe(true);
   });
 
+  it('flags the Game Changers of a category over its own limit, and no others', () => {
+    const fastMana = [card({ gameChanger: true, gameChangerCategory: 'permanent_fast_mana' })];
+    const tutor = card({ gameChanger: true, gameChangerCategory: 'tutors' });
+    const result = scoreCuts([...fastMana, tutor], {
+      ...options,
+      gameChangerLimit: 3,
+      categoryLimit: (category) => (category === 'permanent_fast_mana' ? 0 : Number.POSITIVE_INFINITY),
+    });
+    const reasonsOf = (id: number) => result.find((r) => r.cardId === id)?.reasons ?? [];
+    expect(reasonsOf(fastMana[0]!.cardId)).toContain('OVER_BRACKET_GC_LIMIT');
+    expect(reasonsOf(tutor.cardId)).not.toContain('OVER_BRACKET_GC_LIMIT');
+  });
+
   it('never flags lands as redundant or expensive, and leaves reasonless cards out', () => {
     const lands = [
       card({ isLand: true, roleIds: ['ramp'] }),

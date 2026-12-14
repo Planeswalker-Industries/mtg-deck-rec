@@ -156,7 +156,7 @@ export function deckStatTargets(
   stats: StatInputs,
   commanderLabel: string,
   colourCount: number,
-  bracketRules: BracketRules,
+  bracket: Pick<DeckBracket, "rules" | "cards">,
 ): StatTargets {
   return statTargetsFor({
     corpus,
@@ -166,7 +166,8 @@ export function deckStatTargets(
     commanderTypes: corpus ? sourcesProfile(corpus.sources, corpus.effectiveDeckCount, (keyId) => stats.keyTypeProfiles.get(keyId)) : {},
     build: stats.build,
     colourCount,
-    bracketRules,
+    bracketRules: bracket.rules,
+    bracketCards: bracket.cards,
     commanderLabel,
   });
 }
@@ -259,7 +260,7 @@ export function analyzeDeck(
     combos: bracket.combos
       .filter((c) => c.missing === null)
       .map((c) => deckCombo(c, bracket.rules, bracket.comboSettings ? resultWeigher(bracket.comboSettings) : undefined)),
-    statTargets: stats && commanderRows.length > 0 ? deckStatTargets(corpus, stats, commanderLabel, colourCount, bracket.rules) : null,
+    statTargets: stats && commanderRows.length > 0 ? deckStatTargets(corpus, stats, commanderLabel, colourCount, bracket) : null,
     cardRoles: stats ? Object.fromEntries(stats.cardRoles) : {},
     issues: validateCommanderDeck(commanders, entries, estimatedBracket, bracket.rules, companionFacts),
   };

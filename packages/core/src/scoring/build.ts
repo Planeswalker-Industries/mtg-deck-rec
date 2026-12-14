@@ -28,6 +28,7 @@ import {
   changeGuard,
   liftCards,
   estimateBracket,
+  categoryLimit,
   extraTurnLimit,
   gameChangerLimit,
   isCheckedComplete,
@@ -319,6 +320,23 @@ export function buildDeck(input: BuildInput): BuildRanking {
   const typeCounts = new Map<string, number>();
   let gameChangers = commanders.filter(isGameChanger).length;
   let extraTurns = commanders.filter((id) => bracketFacts.cards.extraTurns.has(id)).length;
+  // Game Changers per official category (T141), commanders included, against each category's own limit.
+  const categoryOf = (id: number) => bracketFacts.cards.gameChangerCategories?.get(id);
+  const categoryCounts = new Map<string, number>();
+  const countCategory = (id: number) => {
+    const category = categoryOf(id);
+    if (category) categoryCounts.set(category, (categoryCounts.get(category) ?? 0) + 1);
+  };
+  commanders.forEach(countCategory);
+  /** Whether the deck has room for these cards' categories on top of what it holds. */
+  const categoryRoom = (ids: readonly number[]) => {
+    const adding = new Map<string, number>();
+    for (const id of ids) {
+      const category = categoryOf(id);
+      if (category) adding.set(category, (adding.get(category) ?? 0) + 1);
+    }
+    return [...adding].every(([category, n]) => (categoryCounts.get(category) ?? 0) + n <= categoryLimit(category, bracket, rules));
+  };
   // The pairs the build reads, behind the pair gate (`build.pairGatePlayedMin`) when one is set.
   const pairs = input.affinity
     ? { lifts: gatedLifts(input.affinity.lifts, rates, corpus, scoring), weights: input.affinity.weights }
@@ -439,6 +457,7 @@ export function buildDeck(input: BuildInput): BuildRanking {
     }
     if (isGameChanger(id)) gameChangers++;
     if (bracketFacts.cards.extraTurns.has(id)) extraTurns++;
+    countCategory(id);
     tracker?.add(id);
   };
 
@@ -480,6 +499,7 @@ export function buildDeck(input: BuildInput): BuildRanking {
     return ids.every((x) => {
       if (held(x) || shown.has(x) || excluded.has(x)) return false;
       if (isGameChanger(x) && gameChangers >= gcLimit) return false;
+      if (!categoryRoom([x])) return false;
       if (bracketFacts.cards.extraTurns.has(x) && extraTurns >= turnLimit) return false;
       return !(combosByCard.get(x) ?? []).some(
         (c) => (overBracket(c, bracket, rules) || unrelatedLoop(c)) && c.pieces.every((p) => p === x || held(p) || shown.has(p)),
@@ -705,6 +725,7 @@ export function buildDeck(input: BuildInput): BuildRanking {
       if (!missing.every((id) => allowed(id, true) && affordable(id))) continue;
       if (
         gameChangers + missing.filter(isGameChanger).length > gcLimit ||
+        !categoryRoom(missing) ||
         extraTurns + missing.filter((id) => bracketFacts.cards.extraTurns.has(id)).length > turnLimit
       )
         continue;
@@ -917,9 +938,9 @@ export function buildDeck(input: BuildInput): BuildRanking {
         new Set([...main, ...commanders]),
         mask,
         signals.competitiveShare ?? 0,
-        (id) =>
+        (id, picked) =>
           (cards.has(id) || (!budgeted && bracket === CEDH_BRACKET)) &&
-          guard(id) &&
+          guard(id, picked) &&
           (context.includeGameChangers || !isGameChanger(id)) &&
           affordable(id),
         (id) => fromCollection && (cards.has(id) ? supplied(id) : availability.of(id).status === 'available'),

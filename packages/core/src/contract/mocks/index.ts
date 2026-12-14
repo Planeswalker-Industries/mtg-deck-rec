@@ -121,6 +121,13 @@ const MOCK_STAT_TARGETS: StatTargets = {
     gameChangerLimits: { '1': 0, '2': 0, '3': 3, '4': 6 },
     categoryLimits: { permanent_fast_mana: { '1': 0, '2': 0, '3': 0, '4': 3 } },
     twoCardComboFromBracket: 4,
+    gameChangerCategories: [
+      { key: 'disruption', name: 'Disruption', cardIds: [] },
+      { key: 'tutors', name: 'Tutors', cardIds: [] },
+      { key: 'resource_advantage', name: 'Resource Advantage', cardIds: [] },
+      { key: 'permanent_fast_mana', name: 'Permanent Fast Mana', cardIds: [] },
+      { key: 'combo_pieces', name: 'Combo Pieces', cardIds: [] },
+    ],
   },
 };
 

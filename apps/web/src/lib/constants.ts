@@ -41,7 +41,7 @@ export const HOME_SHOWCASE_DAYS = 30;
 export const HOME_SHOWCASE_SIZE = 3;
 
 /**
- * The bracket the start form (T091) and a build aim for until the player picks another: 3, Upgraded, where most decks at
+ * The bracket the start form (T091) and a build aim for until the player picks another: 3, Clash, where most decks at
  * a casual table sit.
  */
 export const DEFAULT_START_BRACKET = 3;

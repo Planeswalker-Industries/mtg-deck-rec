@@ -37,6 +37,7 @@ const targets: StatTargets = {
     gameChangerLimits: { '1': 0, '2': 0, '3': 3 },
     categoryLimits: {},
     twoCardComboFromBracket: 1,
+    gameChangerCategories: [],
   },
 };
 

@@ -146,6 +146,7 @@ const statTargets = (types: Record<string, number>, curve: number[] = []): StatT
     gameChangerLimits: { '1': 0, '2': 0, '3': 3 },
     categoryLimits: {},
     twoCardComboFromBracket: 1,
+    gameChangerCategories: [],
   },
 });
 
@@ -461,6 +462,62 @@ describe('buildDeck', () => {
     const bracket4 = buildDeck(input({ cards: gcCards, bracketFacts: facts, context: context({ bracket: 4 }) }));
     const ids4 = new Set(deckIds(bracket4));
     expect(gameChangers.every((id) => ids4.has(id)) && ids4.has(2) && ids4.has(10) && ids4.has(11)).toBe(true);
+  });
+
+  it('keeps each Game Changer category within its limit, kept cards counted', () => {
+    // Bracket 4 under the December 2026 limits; spells 1 to 5 are Permanent Fast Mana, 7 to 11 tutors.
+    const fastMana = [1, 2, 3, 4, 5];
+    const tutors = [7, 8, 9, 10, 11];
+    const gcCards = new Map(cards);
+    for (const id of [...fastMana, ...tutors]) {
+      const c = cards.get(id)!;
+      gcCards.set(id, { ...c, summary: { ...c.summary, gameChanger: true } });
+    }
+    const facts = {
+      rules: {
+        ...rules,
+        gameChangerLimits: { '1': 0, '2': 0, '3': 3, '4': 6 },
+        categoryLimits: { permanent_fast_mana: { '1': 0, '2': 0, '3': 0, '4': 3 } },
+      },
+      cards: {
+        massLandDenial: new Set<number>(),
+        extraTurns: new Set<number>(),
+        gameChangerCategories: new Map<number, string>([
+          ...fastMana.map((id) => [id, 'permanent_fast_mana'] as const),
+          ...tutors.map((id) => [id, 'tutors'] as const),
+        ]),
+      },
+      combos: [],
+    };
+    const at = (bracket: 3 | 4, kept: number[] = []) => {
+      const result = buildDeck(
+        input({
+          cards: gcCards,
+          bracketFacts: facts,
+          context: context({
+            bracket,
+            deck: {
+              commanders: [COMMANDER as CardId],
+              cards: kept.map((id) => ({ cardId: id as CardId, section: 'main' as const, quantity: 1 })),
+            },
+          }),
+        }),
+      );
+      const ids = new Set(deckIds(result));
+      return {
+        result,
+        fastMana: fastMana.filter((id) => ids.has(id)).length,
+        gameChangers: [...fastMana, ...tutors].filter((id) => ids.has(id)).length,
+      };
+    };
+    expect(at(4).fastMana).toBe(3);
+    expect(at(4).gameChangers).toBe(6);
+    expect(at(3).fastMana).toBe(0);
+    expect(at(3).gameChangers).toBe(3);
+    // Four kept fast mana: the build adds no more of them and reads over bracket 4.
+    const over = at(4, fastMana.slice(0, 4));
+    expect(over.fastMana).toBe(4);
+    expect(over.result.estimatedBracket).toBe(5);
   });
 
   it('leaves out kept cards no deck under these commanders may hold', () => {

@@ -1,14 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import {
   bracketCardsFrom,
+  bracketLimitsOf,
+  bracketLimitUse,
   bracketSignals,
   categoryLimit,
+  changeGuard,
   cedhRates,
   comboMinBracket,
   competitiveShare,
   estimateBracket,
   fitsBracket,
   gameChangerLimit,
+  liftCards,
+  limitUseText,
   parseBracketRules,
   powerBracket,
   powerCutsFrom,
@@ -236,5 +241,104 @@ describe('the December 2026 limits', () => {
     expect(categoryLimit('permanent_fast_mana', 5, RULES)).toBe(Number.POSITIVE_INFINITY);
     expect(categoryLimit('tutors', 3, RULES)).toBe(Number.POSITIVE_INFINITY);
     expect(fitsBracket(signals(TUTORS), 5, RULES)).toBe(true);
+  });
+
+  describe('changeGuard', () => {
+    const PLAIN = [201, 202, 203];
+    const facts = { rules: RULES, cards, combos: [] as ComboFacts[] };
+    const guard = (main: number[], chosen: 1 | 2 | 3 | 4 | 5, out?: number) => changeGuard(main, [], chosen, facts, out);
+
+    it('keeps no Permanent Fast Mana at 3 even with Game Changer room', () => {
+      expect(guard([...PLAIN, TUTORS[0]!], 3)(FAST_MANA[0]!)).toBe(false);
+      expect(guard([...PLAIN, TUTORS[0]!], 3)(TUTORS[1]!)).toBe(true);
+    });
+
+    it('stops a fourth fast mana at 4 but allows a same-category swap at the cap', () => {
+      const atCap = [...PLAIN, ...FAST_MANA.slice(0, 3)];
+      expect(guard(atCap, 4)(FAST_MANA[3]!)).toBe(false);
+      expect(guard(atCap, 4, FAST_MANA[0])(FAST_MANA[3]!)).toBe(true);
+      // Taking out a card of another kind frees no fast mana slot.
+      expect(guard(atCap, 4, PLAIN[0])(FAST_MANA[3]!)).toBe(false);
+    });
+
+    it('holds the Game Changer total across categories', () => {
+      const six = [...FAST_MANA.slice(0, 3), ...TUTORS.slice(0, 3)];
+      expect(guard(six, 4)(TUTORS[3]!)).toBe(false);
+      expect(guard(six, 4, TUTORS[0])(TUTORS[3]!)).toBe(true);
+      expect(guard(six, 4, FAST_MANA[0])(TUTORS[3]!)).toBe(true);
+      expect(guard(six, 5)(TUTORS[3]!)).toBe(true);
+    });
+
+    it('lets a deck over a cap swap within it but never add to it', () => {
+      const over = [...PLAIN, ...FAST_MANA];
+      expect(guard(over, 4)(FAST_MANA[0]! + 1000)).toBe(true);
+      expect(guard(over.slice(0, -1), 3, FAST_MANA[0])(FAST_MANA[3]!)).toBe(true);
+      expect(guard(over.slice(0, -1), 3)(FAST_MANA[3]!)).toBe(false);
+    });
+
+    it('checks cards taken together against the room left', () => {
+      const two = [...PLAIN, ...FAST_MANA.slice(0, 2)];
+      const add = guard(two, 4);
+      expect(add(FAST_MANA[2]!)).toBe(true);
+      expect(add(FAST_MANA[3]!, [FAST_MANA[2]!])).toBe(false);
+      expect(add(TUTORS[0]!, [FAST_MANA[2]!])).toBe(true);
+    });
+
+    it('picks lifts that fit together', () => {
+      const catalog = new Map(
+        [...FAST_MANA, ...TUTORS, ...PLAIN].map((id) => [
+          id,
+          {
+            rate: FAST_MANA.includes(id) ? 0.9 : TUTORS.includes(id) ? 0.8 : 0.1,
+            identity: 1,
+            legal: true,
+            land: false,
+            gameChanger: categories.has(id),
+          },
+        ]),
+      );
+      const main = [...PLAIN, FAST_MANA[0]!, FAST_MANA[1]!, TUTORS[0]!, TUTORS[1]!];
+      const lifts = liftCards(catalog, new Set(main), 1, 0.5, changeGuard(main, [], 4, { ...facts, catalog }));
+      // One fast mana slot and two Game Changer slots are left: one of each fits, never two fast mana.
+      expect(lifts.filter((id) => FAST_MANA.includes(id))).toHaveLength(1);
+      expect(lifts).toHaveLength(2);
+    });
+  });
+
+  describe('bracketLimitUse', () => {
+    const limits = bracketLimitsOf(RULES, {
+      gameChangerCategories: categories,
+      categoryNames: [
+        { key: 'tutors', name: 'Tutors' },
+        { key: 'permanent_fast_mana', name: 'Permanent Fast Mana' },
+      ],
+    });
+    const use = (ids: number[], chosen: 1 | 2 | 3 | 4 | 5, extra = { massLandDenial: 0, extraTurns: 0 }) =>
+      bracketLimitUse(
+        (id) => ids.includes(id),
+        { gameChangers: ids.filter((id) => categories.has(id)).length, ...extra },
+        chosen,
+        limits,
+      ).map(limitUseText);
+
+    it('lists every category with its cards, in order', () => {
+      expect(limits.gameChangerCategories).toEqual([
+        { key: 'tutors', name: 'Tutors', cardIds: TUTORS },
+        { key: 'permanent_fast_mana', name: 'Permanent Fast Mana', cardIds: FAST_MANA },
+      ]);
+    });
+
+    it('names each limit the deck uses at the bracket asked', () => {
+      expect(use([FAST_MANA[0]!], 3)).toEqual(['Game Changers 1 of 3', 'Permanent Fast Mana 1 of 0']);
+      expect(use([...TUTORS.slice(0, 6), FAST_MANA[0]!], 4)).toEqual(['Game Changers 7 of 6', 'Tutors 6', 'Permanent Fast Mana 1 of 3']);
+      expect(use([], 2)).toEqual(['Game Changers 0 of 0']);
+      expect(use([TUTORS[0]!], 5)).toEqual(['Game Changers 1', 'Tutors 1']);
+      expect(use([], 3, { massLandDenial: 1, extraTurns: 2 })).toEqual([
+        'Game Changers 0 of 3',
+        'Permanent Fast Mana 0 of 0',
+        'Mass land denial 1 of 0',
+        'Extra turns 2 of 1',
+      ]);
+    });
   });
 });

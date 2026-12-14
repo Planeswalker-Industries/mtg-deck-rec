@@ -1,5 +1,5 @@
 import type { Bracket, StatTargets } from '../contract';
-import { bracketLimitsOf, type BracketRules } from '../formats/commander/bracket';
+import { bracketLimitsOf, type BracketCards, type BracketRules } from '../formats/commander/bracket';
 import { CURVE_TOP_MANA_VALUE } from '../journey/deck-stats';
 import { commanderShare } from './corpus';
 import type { RoleTarget } from './cut';
@@ -23,6 +23,8 @@ export interface StatTargetsInput {
   build: { landCounts: readonly number[]; basicLandCounts: readonly number[]; colourSourceCaps: readonly (number | null)[] };
   colourCount: number;
   bracketRules: BracketRules;
+  /** The Game Changers' categories and their names (`bracket_cards()`), for the limits the client checks. */
+  bracketCards: Pick<BracketCards, 'gameChangerCategories' | 'categoryNames'>;
   /** The commanders as the label names them: "Liesa", "Tymna & Thrasios". */
   commanderLabel: string;
 }
@@ -69,6 +71,6 @@ export function statTargetsFor(input: StatTargetsInput): StatTargets {
         }))
       : [],
     colourSourceCap: input.build.colourSourceCaps[input.colourCount] ?? null,
-    bracketLimits: bracketLimitsOf(input.bracketRules),
+    bracketLimits: bracketLimitsOf(input.bracketRules, input.bracketCards),
   };
 }

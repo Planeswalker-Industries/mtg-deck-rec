@@ -211,9 +211,10 @@ function bracketGap(tally: DeckTally, targets: StatTargets, bracket: BracketInpu
     gap += gameChangersOver;
     blame([...tally.main.values()].filter((e) => e.card.gameChanger).map((e) => e.card.id));
   }
-  for (const [category, ids] of Object.entries(bracket.signals.gameChangerCategoryIds)) {
-    const held = ids.filter((id) => inDeck(tally, id));
-    const over = held.length - categoryLimit(category, bracket.chosen, limits);
+  // Every Game Changer's category is in the limits, so a card Fix brings in counts in its category too.
+  for (const category of limits.gameChangerCategories) {
+    const held = category.cardIds.filter((id) => inDeck(tally, id));
+    const over = held.length - categoryLimit(category.key, bracket.chosen, limits);
     if (over > 0) {
       gap += over;
       blame(held);

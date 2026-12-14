@@ -130,6 +130,18 @@ export interface BracketLimits {
   categoryLimits: Record<string, Partial<Record<'1' | '2' | '3' | '4' | '5', number>>>;
   /** Combos of two pieces (commander and template slots counted) need at least this bracket (v49). */
   twoCardComboFromBracket: Bracket;
+  /**
+   * Every official Game Changer category in its order, with its name and every Game Changer in it (v49): the client
+   * counts a category as cards move, a card added this session included.
+   */
+  gameChangerCategories: GameChangerCategory[];
+}
+
+/** An official Game Changer category (`game_changer_categories`) and its cards (`game_changer_cards`). */
+export interface GameChangerCategory {
+  key: string;
+  name: string;
+  cardIds: CardId[];
 }
 
 /** Whose numbers the targets are: the commander's decks alone, blended with typical decks, or typical decks only. */

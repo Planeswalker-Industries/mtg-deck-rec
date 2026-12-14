@@ -93,10 +93,10 @@ export const BRACKETS: readonly Bracket[] = [1, 2, 3, 4, 5];
 
 export const bracketLabel: Record<Bracket, string> = {
   1: "1 Exhibition",
-  2: "2 Core",
-  3: "3 Upgraded",
-  4: "4 Optimized",
-  5: "5 cEDH",
+  2: "2 Battlecruiser",
+  3: "3 Clash",
+  4: "4 High-Power",
+  5: "5 Unlimited",
 };
 
 type DeckCounts = Pick<CommanderKeyRef, "commanders" | "deckCount" | "borrowedDeckCount">;

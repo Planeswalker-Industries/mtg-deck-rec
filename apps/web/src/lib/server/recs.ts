@@ -167,8 +167,8 @@ const statTargetsOf = (
   corpus: Parameters<typeof deckStatTargets>[0],
   commanderRows: Iterable<CardRow>,
   stats: StatInputs,
-  rules: Parameters<typeof deckStatTargets>[4],
-): StatTargets => deckStatTargets(corpus, stats, "", maskToIdentity(identityMask(commanderRows)).length, rules);
+  bracket: Parameters<typeof deckStatTargets>[4],
+): StatTargets => deckStatTargets(corpus, stats, "", maskToIdentity(identityMask(commanderRows)).length, bracket);
 
 /** The request's deck as Deck stats counts it. */
 function deckTally(
@@ -439,7 +439,7 @@ export async function getAddSuggestions(
           context.buyFor,
           deckColours,
           deckTally(context, served.deckCards, roles, served.commanderRows),
-          statTargetsOf(corpus, served.commanderRows.values(), statInputs, bracket.rules),
+          statTargetsOf(corpus, served.commanderRows.values(), statInputs, bracket),
         )
       : buyLines(context.buyFor, deckColours);
   const companion = await withCandidateRulesText(db, deckCompanion, served.pool.rows.keys());
@@ -510,7 +510,7 @@ export async function getBuild(
     loadStatInputs(db, context.deck.commanders, []),
   ]);
   const { corpus } = served;
-  const statTargets = statInputs ? statTargetsOf(corpus, served.commanderRows.values(), statInputs, bracket.rules) : null;
+  const statTargets = statInputs ? statTargetsOf(corpus, served.commanderRows.values(), statInputs, bracket) : null;
   const commanderKey: BuildResult["commanderKey"] = {
     id: corpus.keyId as CommanderKeyId | null,
     slug: corpus.slug,

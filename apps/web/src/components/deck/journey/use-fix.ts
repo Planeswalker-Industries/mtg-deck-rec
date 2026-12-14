@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CardId, CardSummary, ComboRef, DeckAnalysis, FixCard, FixResult, RecContext, StatChoices } from "@mtg/core/contract";
+import { limitOver, limitUseText } from "@mtg/core/commander";
 import {
   BRACKET_LINE,
   CURVE_LINE,
@@ -355,7 +356,11 @@ export function useFix({
   /** A line's name and count as Deck stats shows them. */
   function lineLabel(line: string): FixLineLabel {
     if (line === LEGAL_LINE) return { label: "Not legal here" };
-    if (line === BRACKET_LINE) return { label: `Bracket ${chosenBracket ?? ""}`.trim() };
+    if (line === BRACKET_LINE) {
+      // The limits the deck breaks, "Permanent Fast Mana 1 of 0"; a combo or the power reading alone names the bracket.
+      const broken = (report?.bracket.limits ?? []).filter(limitOver).map(limitUseText);
+      return { label: broken.length > 0 ? broken.join(", ") : `Bracket ${chosenBracket ?? ""}`.trim() };
+    }
     if (line === CURVE_LINE) return { label: "Mana curve" };
     const stat = report?.stats.find((s) => s.key === line);
     return stat ? { label: stat.label, value: stat.value, target: stat.target } : { label: line };

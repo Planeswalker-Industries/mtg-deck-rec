@@ -45,6 +45,7 @@ const input = (c: StatCorpus | null) => ({
   },
   colourCount: 2,
   bracketRules: rules,
+  bracketCards: {},
   commanderLabel: 'Liesa',
 });
 
@@ -120,6 +121,7 @@ describe('statTargetsFor', () => {
       gameChangerLimits: { '1': 0, '2': 0, '3': 3 },
       categoryLimits: {},
       twoCardComboFromBracket: 1,
+      gameChangerCategories: [],
     });
   });
 });

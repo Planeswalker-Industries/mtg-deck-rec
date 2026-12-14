@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CardId, CardSummary, ComboRef, DeckCombo, IsoDateTime, OracleId, StatChoices, StatTargets } from '../contract';
+import { limitOver, limitUseText } from '../formats/commander/bracket';
 import {
   applyCard,
   BRACKET_LINE,
@@ -61,6 +62,7 @@ const targets: StatTargets = {
     gameChangerLimits: { '1': 0, '2': 0, '3': 3 },
     categoryLimits: {},
     twoCardComboFromBracket: 1,
+    gameChangerCategories: [],
   },
 };
 
@@ -331,6 +333,52 @@ describe('nextFixMove and planFixes', () => {
     expect(moves[0]?.line).toBe('bracket');
     expect(moves[0]?.out.name).toBe('Spell 51');
     expect(gradeDeck(applied(given, moves), targets, given.bracket).level).toBe('ok');
+  });
+
+  describe('Permanent Fast Mana at bracket 4', () => {
+    // Bracket 4 under the December 2026 limits: six Game Changers, three of them Permanent Fast Mana.
+    const FAST_MANA_IN = 399;
+    const fastMana = (ids: number[]) => ({
+      ...targets,
+      bracketLimits: {
+        ...targets.bracketLimits,
+        gameChangerLimits: { '1': 0, '2': 0, '3': 3, '4': 6 },
+        categoryLimits: { permanent_fast_mana: { '1': 0, '2': 0, '3': 0, '4': 3 } },
+        gameChangerCategories: [{ key: 'permanent_fast_mana', name: 'Permanent Fast Mana', cardIds: ids as CardId[] }],
+      },
+    });
+    // Spells 51 to 54 (indexes 50 to 53) are fast mana Game Changers.
+    const withFastMana = (count: number, shape: DeckShape = {}) =>
+      deck({ ...shape, spell: (i) => (i >= 50 && i < 50 + count ? { gameChanger: true } : {}) });
+
+    it('names the broken limit and cuts a fourth one', () => {
+      const built = withFastMana(4);
+      const given = input(built, { targets: fastMana([51, 52, 53, 54]), bracket: bracket({ chosen: 4 }) });
+      const report = gradeDeck(given.tally, given.targets, given.bracket);
+      expect(report.bracket.ok).toBe(false);
+      expect(report.bracket.limits.filter(limitOver).map(limitUseText)).toEqual(['Permanent Fast Mana 4 of 3']);
+      const moves = planFixes(given);
+      expect(moves).toHaveLength(1);
+      expect(moves[0]?.line).toBe('bracket');
+      expect(moves[0]?.out.name).toBe('Spell 51');
+      expect(gradeDeck(applied(given, moves), given.targets, given.bracket).bracket.ok).toBe(true);
+    });
+
+    it('brings fast mana in at the cap only for fast mana going out', () => {
+      const built = withFastMana(3, { ramp: 6 });
+      const rampFastMana = fixCard(summary(FAST_MANA_IN, 'Fast Mana In', 'Artifact', { gameChanger: true, manaValue: 0 }), 0.99, [RAMP]);
+      const given = input(built, {
+        targets: fastMana([51, 52, 53, FAST_MANA_IN]),
+        bracket: bracket({ chosen: 4 }),
+        pool: { ins: [rampFastMana, ...ins], deck: built.cards },
+      });
+      expect(gradeDeck(given.tally, given.targets, given.bracket).bracket.ok).toBe(true);
+      const moves = planFixes(given);
+      expect(moves.length).toBeGreaterThan(0);
+      const fastManaIds = new Set<number>([51, 52, 53, FAST_MANA_IN]);
+      for (const m of moves.filter((m) => m.in.id === FAST_MANA_IN)) expect(fastManaIds.has(m.out.id)).toBe(true);
+      expect(gradeDeck(applied(given, moves), given.targets, given.bracket).bracket.ok).toBe(true);
+    });
   });
 
   it('brings in a basic land for a colour short of sources', () => {

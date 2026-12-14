@@ -84,7 +84,8 @@ grant execute on function public.apply_game_changers() to service_role;
 
 -- === bracket_cards(): also each Game Changer's category ===
 
--- As 20261212000300_win_routes.sql, plus gameChangerCategories: {card_id, category_key} for every listed card.
+-- As 20261212000300_win_routes.sql, plus gameChangerCategories: {card_id, category_key} for every listed card, and
+-- gameChangerCategoryNames: {key, name} for every category, in its order.
 create or replace function public.bracket_cards()
 returns jsonb
 language sql
@@ -139,6 +140,9 @@ as $$
     'gameChangerCategories', coalesce(
       (select jsonb_agg(jsonb_build_object('card_id', g.card_id, 'category_key', g.category_key) order by g.card_id)
        from public.game_changer_cards g),
+      '[]'::jsonb),
+    'gameChangerCategoryNames', coalesce(
+      (select jsonb_agg(jsonb_build_object('key', k.key, 'name', k.name) order by k.sort) from public.game_changer_categories k),
       '[]'::jsonb)
   )
 $$;
