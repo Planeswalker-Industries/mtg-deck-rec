@@ -142,6 +142,15 @@ const MOCK_UPGRADE_TARGET_SCAN = 8;
 /** Lands a mock build aims for, about what Commander decks run (`app_config.scoring.build` holds the real counts). */
 const MOCK_BUILD_LANDS = 36;
 /**
+ * The mock catalog has no tournament data, so a bracket 5 build reads power from price: a card's mock cEDH rate is its
+ * price over this, capped at 1. Only bracket 5 reads it, so builds at 2 to 4 keep the rules-only estimate other tests use.
+ */
+const MOCK_POWER_PRICE_USD = 50;
+/** The lift cards a mock bracket 5 build offers. */
+const MOCK_LIFT_CARDS = 3;
+/** The bracket whose mock builds read power (cEDH). */
+const MOCK_POWER_BRACKET = 5;
+/**
  * Stand-in Commander Spellbook combos over fixture cards (not real combos), so mock Add has "complete a combo" entries
  * to show: one usually to buy, one a collection usually holds (Swan Song). Bracket 2 so every estimate (2–4) allows
  * them; results best first, as the server sends them.
@@ -732,10 +741,17 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
             origin,
           };
         };
-        // The mock catalog is small: every eligible card the collection supplies, best first, up to the nonland slots.
-        const candidates = mockCards
+        // Bracket 5 reads power from price (`MOCK_POWER_PRICE_USD`). The mock catalog is too small to leave anything out,
+        // so the build holds back its dearest cards: they are the lift cards Fix Now offers.
+        const power = context.bracket === MOCK_POWER_BRACKET;
+        const rate = (c: CardSummary) => Math.min(1, (c.price?.usd ?? 0) / MOCK_POWER_PRICE_USD);
+        const eligible = mockCards
           .filter((c) => !taken.has(c.id) && !isBasicLand(c) && withinIdentity(c, identity))
-          .filter((c) => context.includeGameChangers || !c.gameChanger)
+          .filter((c) => context.includeGameChangers || !c.gameChanger);
+        const heldBack = power ? [...eligible].sort((a, b) => rate(b) - rate(a) || a.id - b.id).slice(0, MOCK_LIFT_CARDS) : [];
+        // The mock catalog is small: every eligible card the collection supplies, best first, up to the nonland slots.
+        const candidates = eligible
+          .filter((c) => !heldBack.includes(c))
           .map((c) => scored(c, 'pick'))
           .sort((a, b) => b.score.total - a.score.total || a.card.name.localeCompare(b.card.name));
         const room = Math.max(0, slots - MOCK_BUILD_LANDS - kept.length);
@@ -793,6 +809,11 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
         const gameChangerCount = [...commanders, ...cards.map((s) => s.card)].filter((c) => c.gameChanger).length;
         const groups = new Map<CardCategory, BuildCard[]>();
         for (const s of cards) groups.set(s.category, [...(groups.get(s.category) ?? []), s]);
+        const estimatedBracket: Bracket = gameChangerCount === 0 ? 2 : gameChangerCount <= 3 ? 3 : 4;
+        // Bracket 5 only: a power reading from price, under the bracket, with the held-back cards as lifts.
+        const spells = cards.map((s) => s.card).filter((c) => !isBasicLand(c));
+        const share = spells.length ? spells.reduce((sum, c) => sum + rate(c), 0) / spells.length : 0;
+        const liftIds = heldBack.filter((c) => rate(c) > share).map((c) => c.id);
         const result: BuildResult = {
           mode: modeOf(context),
           commanderKey: commanderKeyRef(context.deck.commanders),
@@ -807,15 +828,15 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
             context,
             owned,
           ),
-          estimatedBracket: gameChangerCount === 0 ? 2 : gameChangerCount <= 3 ? 3 : 4,
+          estimatedBracket,
           bracketSignals: {
             gameChangerCount,
             massLandDenialIds: [],
             extraTurnIds: [],
             comboBracket: null,
-            powerBracket: null,
-            competitiveShare: null,
-            liftIds: [],
+            powerBracket: power ? estimatedBracket : null,
+            competitiveShare: power ? share : null,
+            liftIds,
             extraTurnLoop: false,
           },
           feasibility: { slots, filled: placed - fills.length, filledByValue: fills.length, open: slots - placed, collectionGaps },

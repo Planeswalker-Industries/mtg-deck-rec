@@ -17,11 +17,12 @@ import { cn } from "cn";
 import { DealtCard } from "@/components/cards/dealt-card";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { PHONE_HIT_AREA, TEXT_LINK, LABEL_TITLE, FOCUS_RING } from "@/lib/constants";
+import { PHONE_HIT_AREA, TEXT_LINK, TIP_TEXT, LABEL_TITLE, FOCUS_RING } from "@/lib/constants";
 import { LevelBadge, Mark } from "./level";
 import { BudgetRow, type RoundBudget } from "./budget-row";
 import { StatRings } from "./stat-ring";
 import { TopDeckCredit } from "../topdeck-credit";
+import { Tip } from "@/components/ui/tip";
 
 /** The stripes on a previewed piece of a curve column: the card on screen would add it, or take it away. */
 const STRIPES = "repeating-linear-gradient(135deg, currentColor 0 2px, transparent 2px 4px)";
@@ -94,6 +95,7 @@ function CurveRows({
   const scale = Math.max(1, ...bars.flatMap((b, i) => [b.value + Math.max(0, moved[i]!), b.target, b.start])) * COLUMN_HEADROOM;
   const off = bars.filter((b) => !b.ok).map((b) => barLabel(b.manaValue, b.manaValue === lastIndex));
   const ignored = report.curve.state === "ignored";
+  const status = report.curve.ok ? "OK" : `${ignored ? "Ignored · off" : "Off"} at ${off.join(", ")}`;
   const reduceMotion = useReducedMotion() ?? false;
   const columns = useRef<HTMLDivElement>(null);
   const inView = useInView(columns, { once: true });
@@ -105,9 +107,11 @@ function CurveRows({
           Mana curve
           {action && <ActionLink action={action} className="ml-2 text-xs" />}
         </span>
-        <span className="text-xs text-muted-foreground tabular-nums">
-          {report.curve.ok ? "OK" : `${ignored ? "Ignored · off" : "Off"} at ${off.join(", ")}`}
-        </span>
+        {/* One word, with which bars are off behind it: the whole list beside the label ran over it on a phone (owner,
+            2026-12-14). */}
+        <Tip content={status} aria-label={`Mana curve: ${status}`} className={cn(TIP_TEXT, PHONE_HIT_AREA, "rounded-sm text-xs")}>
+          {report.curve.ok ? "OK" : ignored ? "Ignored" : "Off"}
+        </Tip>
         {flip && <FlipTag to={flip} />}
       </div>
       <div ref={columns} aria-hidden className="flex h-12 items-end gap-1 border-b border-seam">

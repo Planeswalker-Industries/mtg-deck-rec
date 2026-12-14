@@ -311,7 +311,7 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
   const [openError, setOpenError] = useState<string | null>(null);
   const [view, setView] = useState<ReviewView>(readReviewView);
   const [mode, setMode] = useState<ToolMode>("upgrade");
-  /** Tune it opened the round: the opening shuffle stays up until the round's first step has its cards. */
+  /** Next Steps opened the round: the opening shuffle stays up until the round's first step has its cards. */
   const [openingRound, setOpeningRound] = useState(false);
   const router = useRouter();
   /**
@@ -1690,7 +1690,7 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
           onDismiss={() => setCollectionOfferAnswered(true)}
         />
       )}
-      {/* Last, so it sits over the step's own loading shuffle: one shuffle from Tune it to the step's first card. */}
+      {/* Last, so it sits over the step's own loading shuffle: one shuffle from Next Steps to the step's first card. */}
       {openingRound && !roundReady && <ShuffleDeck {...OPENING_COPY.upgrade} loader />}
     </div>
   );

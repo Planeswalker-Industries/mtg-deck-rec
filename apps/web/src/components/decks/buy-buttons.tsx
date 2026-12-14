@@ -94,9 +94,10 @@ export function BuyButtons({
  * number every other surface shows, written as they write it (no "~": it reads as a minus in DM Mono). `emptyText` stands in when there is nothing to buy; nothing renders while the
  * collection is checked.
  */
-export function CartTotal({ cart, emptyText, className }: { cart: ShoppingCart; emptyText: string; className?: string }) {
+export function CartTotal({ cart, emptyText, className }: { cart: ShoppingCart; emptyText?: string; className?: string }) {
   const list = cart.list;
-  if (!list) return null;
+  // Without `emptyText` an empty cart says nothing here: the caller says it elsewhere.
+  if (!list || (list.count === 0 && emptyText === undefined)) return null;
   return (
     <p className={cn("text-sm", className)}>
       {list.count === 0 ? (

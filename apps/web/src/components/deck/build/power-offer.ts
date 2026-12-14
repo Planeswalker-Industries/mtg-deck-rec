@@ -1,7 +1,8 @@
-import type { BuildResult, CardId, CardSummary, DeckBudget, RecContext } from "@mtg/core/contract";
+import type { BuildResult, CardId, CardSummary, DeckBudget, ErrorCode, RecContext } from "@mtg/core/contract";
 import { MAX_LIFT_CARDS } from "@mtg/core/commander";
 import { MAX_BUDGET_USD } from "@mtg/core/schemas";
 import { getApis } from "@/lib/api/client";
+import { reportClientError } from "@/lib/client-error-report";
 
 export interface PowerOffer {
   before: BuildResult;
@@ -10,6 +11,9 @@ export interface PowerOffer {
   usd: number;
   approvedBudget: DeckBudget | null;
 }
+
+/** Failed offer checks that open no ticket from the browser: refusals, not failures. */
+const QUIET_CODES = new Set<ErrorCode>(["RATE_LIMITED", "VALIDATION"]);
 
 const cents = (card: CardSummary) => Math.round((card.price?.usd ?? 0) * 100);
 
@@ -29,7 +33,13 @@ export async function preparePowerOffer(before: BuildResult, context: RecContext
     context: { ...context, deck: { ...context.deck, cards: [...context.deck.cards, ...reserved] } },
     fill: "none",
   });
-  if (!response.ok) return null;
+  if (!response.ok) {
+    // A refusal that isn't a bug (a rate limit, a bad request) is the server's to log; anything else may be the browser's
+    // alone (a dropped connection), so it opens a ticket here. The player sees Dismiss in Fix Now's place.
+    if (!QUIET_CODES.has(response.error.code))
+      reportClientError("build.powerOffer", response.error.message, { code: response.error.code, context: { liftCards: ids.length } });
+    return null;
+  }
   const next = response.data;
   if (
     next.estimatedBracket > context.bracket ||

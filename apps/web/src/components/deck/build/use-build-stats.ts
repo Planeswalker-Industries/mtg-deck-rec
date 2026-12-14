@@ -1,11 +1,14 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import type { Bracket, BuildResult, DeckAnalysis } from "@mtg/core/contract";
+import type { Bracket, BuildResult, CardId, DeckAnalysis } from "@mtg/core/contract";
 import type { DeckEntry } from "@mtg/core/scoring";
 import { getApis } from "@/lib/api/client";
 import { useDeckStats } from "../deck-stats/use-deck-stats";
 import { buildCards, buildEntries } from "./use-deck-build";
+
+/** A failed analysis's lift cards: one array for good, so the power offer's effect doesn't rerun on every render. */
+const NO_LIFTS: CardId[] = [];
 
 /**
  * Deck stats for a built deck: the decklist is read like a pasted one, so the build page grades it with the analysis,
@@ -38,5 +41,7 @@ export function useBuildStats(result: BuildResult | null, decklist: string | nul
     ];
   }, [result]);
   const stats = useDeckStats({ analysis, entries, bracket });
-  return { stats, liftIds: analysis?.bracketSignals.liftIds };
+  // The analysis's lift cards: undefined while it runs, none when it failed, so a power offer can go ahead without them.
+  const liftIds = analysed?.text === decklist ? (analysed.analysis?.bracketSignals.liftIds ?? NO_LIFTS) : undefined;
+  return { stats, liftIds };
 }
