@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeftRight, WandSparkles } from "lucide-react";
+import { isTournament } from "@mtg/core/commander";
 import { compareCards, type FixMove } from "@mtg/core/journey";
 import { DecisionButtons } from "@/components/cards/card-panel";
 import { MOVE_PAIR_GRID, MoveCard, SwapMark } from "@/components/cards/move-card";
@@ -194,6 +195,7 @@ export function FixPhase({ journey, fix, hasCollection }: { journey: DeckJourney
             remove={move.out}
             marks={compareCards(compareCardOf(move.out), compareCardOf(move.in))}
             all
+            ruled
             className="justify-center"
           />
           <DecisionButtons
@@ -212,7 +214,7 @@ export function FixPhase({ journey, fix, hasCollection }: { journey: DeckJourney
       <PageTour id="fix" />
       {plan !== null && (
         <FixAutoSheet
-          tournament={journey.workingContext?.bracket === 5}
+          tournament={journey.workingContext ? isTournament(journey.workingContext.bracket, journey.workingContext.competitive) : false}
           moves={plan}
           lineLabel={(line) => fix.lineLabel(line).label}
           scoreWith={fix.scoreWith}

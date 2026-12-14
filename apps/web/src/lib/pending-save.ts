@@ -15,6 +15,8 @@ export interface PendingSave {
   statChoices?: StatChoices | undefined;
   /** The player's budget (T091), saved with the deck for its owner. */
   budget?: DeckBudget | undefined;
+  /** The Tournament (cEDH) switch (v49), saved with the deck. */
+  competitive?: boolean | undefined;
 }
 
 /** Where the deck tool is sent back to after signing in, to finish the save. */
@@ -68,6 +70,7 @@ export function takePendingSave(): PendingSave | null {
       ...(v.original && isDeck(v.original) ? { original: v.original } : {}),
       ...(v.statChoices !== undefined && statChoicesSchema.safeParse(v.statChoices).success ? { statChoices: v.statChoices } : {}),
       ...(v.budget !== undefined && deckBudgetSchema.safeParse(v.budget).success ? { budget: v.budget } : {}),
+      ...(v.competitive === true ? { competitive: true } : {}),
     };
   } catch {
     return null;

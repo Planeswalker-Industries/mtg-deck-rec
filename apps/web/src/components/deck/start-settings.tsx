@@ -4,6 +4,7 @@ import { useId, useState, type Ref } from "react";
 import Link from "next/link";
 import type { Route } from "next";
 import type { Bracket, DeckBudget } from "@mtg/core/contract";
+import { CEDH_BRACKET } from "@mtg/core/commander";
 import { deckBudgetSchema } from "@mtg/core/schemas";
 import { cn } from "cn";
 import { ErrorText } from "@/components/ui/error-text";
@@ -11,7 +12,7 @@ import { HintLabel } from "@/components/ui/hint-label";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import { TEXT_LINK, LABEL_TITLE } from "@/lib/constants";
+import { TEXT_LINK, LABEL_TITLE, PHONE_HIT_AREA } from "@/lib/constants";
 import { BRACKETS, bracketLabel } from "@/lib/labels";
 
 /** The most a budget field takes: "$100,000.00" plus a stray space. */
@@ -42,6 +43,41 @@ const amountOf = (text: string): number | undefined => (text.trim() === "" ? und
 /** What the Bracket label opens. */
 const BRACKET_HELP =
   "How strong the deck should play. Suggestions keep to it, and a deck above it is brought down to it. 3 (Clash) suits most tables.";
+
+/** The Tournament switch's label (v49), and what it opens. */
+const TOURNAMENT_LABEL = "cEDH";
+const TOURNAMENT_HELP =
+  "On: suggestions follow tournament decks and aim for tournament power. Off: bracket 5 has no limits, and suggestions follow high-power casual decks.";
+
+/**
+ * Bracket 5's Tournament (cEDH) switch (v49), beside the Bracket select and shown only while bracket 5 is chosen. Off by
+ * default. `compact` is for the dark bars (the deck bar, the build header): no row height of its own, so the bar keeps
+ * its height, and an off track that shows on the dark.
+ */
+export function TournamentSwitch({ on, onChange, compact = false }: { on: boolean; onChange: (on: boolean) => void; compact?: boolean }) {
+  const id = useId();
+  return (
+    <div className={cn("flex items-center gap-2", !compact && "min-h-11")}>
+      <HintLabel
+        title={TOURNAMENT_LABEL}
+        describes={`${id}-tournament`}
+        explanation={TOURNAMENT_HELP}
+        className={compact ? cn(PHONE_HIT_AREA, "min-h-0 text-xs") : undefined}
+      >
+        {TOURNAMENT_LABEL}
+      </HintLabel>
+      <Switch
+        id={`${id}-tournament`}
+        aria-label={TOURNAMENT_LABEL}
+        // The switch's own hit area, 44 px tall, as the collection switch's. Over the dark bar and art the off track is
+        // the bar's muted ink, so it reads as a switch at rest.
+        className={cn("after:-inset-y-3.5", compact && "data-unchecked:bg-(--wood-muted)/60")}
+        checked={on}
+        onCheckedChange={onChange}
+      />
+    </div>
+  );
+}
 
 /** The collection switch's label, and what it opens. */
 const COLLECTION_LABEL = "Use my collection";
@@ -149,6 +185,7 @@ export function BudgetFields({
 export function StartSettings({
   bracket,
   onBracket,
+  competitive,
   budget,
   onBudget,
   importHref,
@@ -158,6 +195,8 @@ export function StartSettings({
 }: {
   bracket: Bracket;
   onBracket: (bracket: Bracket) => void;
+  /** Bracket 5's Tournament (cEDH) switch; shown only at bracket 5. */
+  competitive?: { on: boolean; onChange: (on: boolean) => void };
   budget: DeckBudget | undefined;
   onBudget: (budget: DeckBudget | undefined) => void;
   /** The collection import, offered beside a $0 spend; null when the player has a collection. */
@@ -176,12 +215,12 @@ export function StartSettings({
 
   return (
     <div className="flex flex-col gap-3">
-      <div data-tour={tour && `${tour}.bracket`} className="flex flex-wrap items-center gap-x-4 gap-y-1">
+      <div data-tour={tour && `${tour}.bracket`} className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <HintLabel title="Bracket" describes={`${id}-bracket`} explanation={BRACKET_HELP}>
           Bracket
         </HintLabel>
         <Select value={String(bracket)} onValueChange={(value) => onBracket(Number(value) as Bracket)}>
-          <SelectTrigger ref={bracketRef} id={`${id}-bracket`} aria-label="Bracket" className="h-11 min-w-44">
+          <SelectTrigger ref={bracketRef} id={`${id}-bracket`} aria-label="Bracket" className="h-11 min-w-40">
             <SelectValue>{bracketLabel[bracket]}</SelectValue>
           </SelectTrigger>
           <SelectContent position="popper" align="start">
@@ -192,6 +231,7 @@ export function StartSettings({
             ))}
           </SelectContent>
         </Select>
+        {competitive && bracket === CEDH_BRACKET && <TournamentSwitch on={competitive.on} onChange={competitive.onChange} />}
       </div>
       <div role="group" aria-labelledby={`${id}-budget`} data-tour={tour && `${tour}.budget`} className="flex flex-col gap-1">
         <div className="flex flex-wrap items-center justify-between gap-x-4">

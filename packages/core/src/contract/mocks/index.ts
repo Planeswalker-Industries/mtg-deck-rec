@@ -531,6 +531,7 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
       isPublic: boolean;
       isBuilt: boolean;
       bracket?: Bracket;
+      competitive?: boolean;
       statChoices: StatChoices;
       updatedAt: string;
       ownedByOther?: true;
@@ -1169,7 +1170,7 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
       return delay(ok({ cardId, quantity: cardQuantity(collectionRows, cardId) }));
     },
 
-    async saveDeck({ deckId, name, deck, isPublic, bracket, statChoices }) {
+    async saveDeck({ deckId, name, deck, isPublic, bracket, competitive, statChoices }) {
       const id = deckId ?? (`mock-deck-${nextDeckId++}` as DeckId);
       const before = deckId ? decks.get(deckId) : undefined;
       const isBuilt = before?.isBuilt ?? false;
@@ -1182,6 +1183,8 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
         isPublic,
         isBuilt,
         ...(bracket === undefined ? {} : { bracket }),
+        // Left out keeps the stored switch, as save_deck does.
+        competitive: competitive ?? before?.competitive ?? false,
         statChoices: choices,
         updatedAt: new Date().toISOString(),
       });
@@ -1204,6 +1207,7 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
           code,
           name: saved.name,
           ...(saved.bracket === undefined ? {} : { bracket: saved.bracket }),
+          ...(saved.competitive ? { competitive: true } : {}),
           text: decklistText([
             ...saved.deck.commanders.map((cardId) => entry(cardId, 1, 'commander')),
             ...saved.deck.cards

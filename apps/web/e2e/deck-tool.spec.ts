@@ -333,7 +333,8 @@ test("builds a deck for a picked commander, then goes through it card by card", 
 });
 
 /** Builds Chulane, the mock catalog's commander, at `bracket`, with no budget. Returns the built deck. */
-async function buildChulaneAt(page: Page, bracket: number) {
+/** `tournament`: at bracket 5, checks the cEDH switch starts off, and turns it on when true. */
+async function buildChulaneAt(page: Page, bracket: number, tournament?: boolean) {
   await page.goto("/deck?start=build");
   await page.getByRole("combobox", { name: "Commander", exact: true }).fill("Chulane");
   await page
@@ -342,6 +343,11 @@ async function buildChulaneAt(page: Page, bracket: number) {
     .click({ timeout: 30_000 });
   await page.getByRole("combobox", { name: "Bracket" }).click();
   await page.getByRole("option", { name: new RegExp(`^${bracket}`) }).click();
+  if (tournament !== undefined) {
+    const toggle = page.getByRole("switch", { name: "cEDH" });
+    await expect(toggle).not.toBeChecked();
+    if (tournament) await toggle.click();
+  }
   await clearBuildBudget(page);
   await page.getByRole("button", { name: "Build deck" }).click();
   const built = page.getByRole("region", { name: "Your built deck" });
@@ -377,13 +383,29 @@ test("a build under its bracket offers Fix Now, and Approve adds the cards", asy
   await expect(built.getByRole("button", { name: "Next Steps" })).toBeFocused();
 });
 
-test("a build under bracket 5 says it is as close as it gets, with Dismiss alone", async ({ page }) => {
+test("a tournament build under bracket 5 says it is as close as it gets, with Dismiss alone", async ({ page }) => {
   test.skip(process.env.NEXT_PUBLIC_USE_MOCKS !== "1", "the under-bracket build is set up in the mock catalog");
-  const built = await buildChulaneAt(page, 5);
+  await page.goto("/deck?start=build");
+  // The Tournament switch shows only at bracket 5.
+  await expect(page.getByRole("switch", { name: "cEDH" })).toHaveCount(0);
+  const built = await buildChulaneAt(page, 5, true);
   // Mock builds at 5 read by the rules alone, never 5: the green notice, not the Sub Bracket warning, and no Fix Now.
   const notice = built.getByRole("group", { name: /^We only rate tournament decks at Bracket 5/ });
   await expect(notice).toBeVisible();
   await expect(notice.getByRole("button", { name: /^Fix Now/ })).toHaveCount(0);
+  await expect(built.getByRole("link", { name: "TopDeck.gg" })).toBeVisible();
+
+  // Off, bracket 5 is Unlimited: built again with no tournament notice and no TopDeck.gg credit.
+  const toggle = page.getByRole("switch", { name: "cEDH" });
+  await toggle.click();
+  const unlimited = page.getByRole("region", { name: "Your built deck" });
+  await expect(unlimited).toBeVisible({ timeout: 90_000 });
+  await expect(toggle).not.toBeChecked();
+  await expect(unlimited.getByRole("group", { name: /^We only rate tournament decks/ })).toHaveCount(0);
+  await expect(unlimited.getByRole("link", { name: "TopDeck.gg" })).toHaveCount(0);
+
+  await toggle.click();
+  await expect(notice).toBeVisible({ timeout: 90_000 });
   await notice.getByRole("button", { name: "Dismiss" }).click();
   await expect(notice).toBeHidden();
   await expect(built.getByRole("button", { name: "Next Steps" })).toBeFocused();

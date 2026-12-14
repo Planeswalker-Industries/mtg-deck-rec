@@ -1287,6 +1287,7 @@ export type Database = {
           color_identity: number
           commander_1: number | null
           commander_2: number | null
+          competitive: boolean
           copied_from: string | null
           copied_from_player: boolean
           created_at: string
@@ -1308,6 +1309,7 @@ export type Database = {
           color_identity?: number
           commander_1?: number | null
           commander_2?: number | null
+          competitive?: boolean
           copied_from?: string | null
           copied_from_player?: boolean
           created_at?: string
@@ -1329,6 +1331,7 @@ export type Database = {
           color_identity?: number
           commander_1?: number | null
           commander_2?: number | null
+          competitive?: boolean
           copied_from?: string | null
           copied_from_player?: boolean
           created_at?: string
@@ -3230,6 +3233,7 @@ export type Database = {
           p_bracket?: number
           p_budget?: Json
           p_cards?: Json
+          p_competitive?: boolean
           p_deck_id?: string
           p_name?: string
           p_stat_choices?: Json

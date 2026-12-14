@@ -320,7 +320,7 @@ export function SwipeRater({
               }
             />
           </div>
-          <StatChips add={candidate.card} remove={target.card} marks={marks} className="justify-center" />
+          <StatChips add={candidate.card} remove={target.card} marks={marks} ruled={!inRater} className="justify-center" />
           {inRater ? (
             <>
               <DecisionButtons

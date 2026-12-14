@@ -111,9 +111,15 @@ describe('powerBracket', () => {
 
 describe('underBracket', () => {
   it('reads under only with a power reading: the rules alone set no floor', () => {
-    expect(underBracket(3, 4, { powerBracket: 3 })).toBe(true);
-    expect(underBracket(3, 4, { powerBracket: null })).toBe(false);
-    expect(underBracket(4, 4, { powerBracket: 4 })).toBe(false);
+    expect(underBracket(3, 4, { powerBracket: 3 }, false)).toBe(true);
+    expect(underBracket(3, 4, { powerBracket: null }, false)).toBe(false);
+    expect(underBracket(4, 4, { powerBracket: 4 }, false)).toBe(false);
+  });
+
+  it('reads under 5 only for tournament play: Unlimited has no floor', () => {
+    expect(underBracket(4, 5, { powerBracket: 4 }, true)).toBe(true);
+    expect(underBracket(4, 5, { powerBracket: 4 }, false)).toBe(false);
+    expect(underBracket(4, 5, { powerBracket: 4 }, undefined)).toBe(false);
   });
 });
 

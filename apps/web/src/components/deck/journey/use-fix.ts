@@ -196,12 +196,13 @@ export function useFix({
   const current = pool !== null && pool.key === key ? pool.value : null;
   const result = current?.status === "ready" ? current.data : null;
   const chosenBracket = context?.bracket ?? null;
+  const competitive = context?.competitive;
   const bracket = useMemo(
     (): BracketInput | null =>
       analysis && chosenBracket !== null
-        ? { chosen: chosenBracket, signals: analysis.bracketSignals, combos: analysis.combos, overBracketAdds }
+        ? { chosen: chosenBracket, competitive, signals: analysis.bracketSignals, combos: analysis.combos, overBracketAdds }
         : null,
-    [analysis, chosenBracket, overBracketAdds],
+    [analysis, chosenBracket, competitive, overBracketAdds],
   );
   // The journey builds its protected pieces afresh each render: keyed by their ids, so the browser (and the pair the
   // player browsed to) lasts until they change.

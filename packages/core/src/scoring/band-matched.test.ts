@@ -177,14 +177,14 @@ const context = (bracket: (typeof BRACKETS)[number]): RecContext => ({
 
 const poolIds = spells.map((c) => c.summary.id as number);
 
-const learnedTotals = (ranker: LearnedRanker, bracket: number, over: Partial<RankCorpus> = {}) => {
+const learnedTotals = (ranker: LearnedRanker, bracket: number, over: Partial<RankCorpus> = {}, competitive = false) => {
   const scorer = learnedScorer(
     ranker,
     poolIds.map((cardId) => ({ cardId, rates: playRates.get(cardId) ?? null })),
     cards,
     { ...corpus, ...over },
     null,
-    { bracket, month: MONTH },
+    { bracket, competitive, month: MONTH },
   );
   return poolIds.map((id) => [id, scorer?.(id, null)?.total ?? null] as const);
 };
@@ -320,45 +320,43 @@ describe('coveringBandCounts', () => {
 
 describe('bandMatchedRates', () => {
   it("reads the asked group: the colours' rate, and the commander's shrunk toward it", () => {
-    const high = bandMatchedRates(counts(rhysticRates), 4, PRIOR);
+    const high = bandMatchedRates(counts(rhysticRates), 'high', PRIOR);
     expect(high?.group).toBeCloseTo(22000 / 25000);
     expect(high?.commander).toBeCloseTo((8 + PRIOR * (22000 / 25000)) / (50 + PRIOR));
-    const mid = bandMatchedRates(counts(rhysticRates), 3, PRIOR);
+    const mid = bandMatchedRates(counts(rhysticRates), 'mid', PRIOR);
     expect(mid?.group).toBeCloseTo(10000 / 30000);
     expect(mid?.commander).toBeCloseTo((6 + PRIOR * (10000 / 30000)) / (150 + PRIOR));
-    // Brackets 1 and 2 share the low group.
-    expect(bandMatchedRates(counts(rhysticRates), 1, PRIOR)).toEqual(bandMatchedRates(counts(rhysticRates), 2, PRIOR));
   });
 
-  it("reads the tournament decks at bracket 5, and the colours' cEDH rate for a commander without any", () => {
-    const cedh = bandMatchedRates(counts(rhysticRates), 5, PRIOR);
+  it("reads the tournament decks in the cedh group, and the colours' cEDH rate for a commander without any", () => {
+    const cedh = bandMatchedRates(counts(rhysticRates), 'cedh', PRIOR);
     expect(cedh?.group).toBeCloseTo(70000 / 80000);
     expect(cedh?.commander).toBeCloseTo((30 + PRIOR * (70000 / 80000)) / (35 + PRIOR));
-    const none = bandMatchedRates(counts(rhysticRates, { bandDecksWith: [2, 6, 8, 0], bandDeckCounts: [300, 150, 50, 0] }), 5, PRIOR);
+    const none = bandMatchedRates(counts(rhysticRates, { bandDecksWith: [2, 6, 8, 0], bandDeckCounts: [300, 150, 50, 0] }), 'cedh', PRIOR);
     expect(none?.commander).toBeCloseTo(70000 / 80000);
   });
 
   it("leaves the commander's rate unknown when its band counts are (a derived pair)", () => {
-    expect(bandMatchedRates(counts(rhysticRates, { bandDecksWith: null }), 4, PRIOR)?.commander).toBeNull();
-    expect(bandMatchedRates(counts(rhysticRates, { bandDeckCounts: null }), 4, PRIOR)?.commander).toBeNull();
+    expect(bandMatchedRates(counts(rhysticRates, { bandDecksWith: null }), 'high', PRIOR)?.commander).toBeNull();
+    expect(bandMatchedRates(counts(rhysticRates, { bandDeckCounts: null }), 'high', PRIOR)?.commander).toBeNull();
   });
 
   it('is null when the group is unknown or empty, so the card keeps its served rates', () => {
-    expect(bandMatchedRates(counts(rhysticRates, { coveringBandDecks: null }), 4, PRIOR)).toBeNull();
-    expect(bandMatchedRates(counts(rhysticRates, { coveringBandDecks: undefined }), 4, PRIOR)).toBeNull();
-    expect(bandMatchedRates(counts(rhysticRates, { globalBandDecksWith: null }), 4, PRIOR)).toBeNull();
+    expect(bandMatchedRates(counts(rhysticRates, { coveringBandDecks: null }), 'high', PRIOR)).toBeNull();
+    expect(bandMatchedRates(counts(rhysticRates, { coveringBandDecks: undefined }), 'high', PRIOR)).toBeNull();
+    expect(bandMatchedRates(counts(rhysticRates, { globalBandDecksWith: null }), 'high', PRIOR)).toBeNull();
     // Rows written before the cedh group read as no tournament decks.
-    expect(bandMatchedRates(counts(rhysticRates, { coveringBandDecks: [45000, 30000, 25000, 0] }), 5, PRIOR)).toBeNull();
+    expect(bandMatchedRates(counts(rhysticRates, { coveringBandDecks: [45000, 30000, 25000, 0] }), 'cedh', PRIOR)).toBeNull();
   });
 
   it("never reads a group rate above every deck (a card off its decks' colours)", () => {
-    expect(bandMatchedRates(counts(rhysticRates, { coveringBandDecks: [1, 1, 1, 1] }), 5, PRIOR)?.group).toBe(1);
+    expect(bandMatchedRates(counts(rhysticRates, { coveringBandDecks: [1, 1, 1, 1] }), 'cedh', PRIOR)?.group).toBe(1);
   });
 });
 
 describe('a learned row with params.bandMatched', () => {
-  const total = (ranker: LearnedRanker, bracket: number, id: number) =>
-    learnedTotals(ranker, bracket).find(([cardId]) => cardId === id)?.[1] ?? Number.NaN;
+  const total = (ranker: LearnedRanker, bracket: number, id: number, competitive = false) =>
+    learnedTotals(ranker, bracket, {}, competitive).find(([cardId]) => cardId === id)?.[1] ?? Number.NaN;
 
   it('parses, and a row without it parses as before', () => {
     expect(parseScoringConfig({ ...structuredClone(TEST_SCORING), learned: rankerV2(MATCHED) }).learned).toMatchObject({
@@ -380,13 +378,13 @@ describe('a learned row with params.bandMatched', () => {
 
   it('reads the asked group in the play-rate columns, and only there', () => {
     const at = (name: (typeof LEARNED_ADD_FEATURES_V2)[number]) => LEARNED_ADD_FEATURES_V2.indexOf(name);
-    const one = (ranker: LearnedRanker, bracket: number) => {
+    const one = (ranker: LearnedRanker, bracket: number, competitive = true) => {
       const r = rankerV2(ranker.version === 1 ? PARAMS : ranker.params);
       // Weight one column at a time and read it back through the calibration: σ(w·x) with w = 1, intercept 0.
       return (name: (typeof LEARNED_ADD_FEATURES_V2)[number]) => {
         const weights = new Array<number>(LEARNED_ADD_FEATURES_V2.length).fill(0);
         weights[at(name)] = 1;
-        const t = total({ ...r, weights }, bracket, RHYSTIC);
+        const t = total({ ...r, weights }, bracket, RHYSTIC, competitive);
         return logit(t);
       };
     };
@@ -400,6 +398,10 @@ describe('a learned row with params.bandMatched', () => {
     expect(plain('commander rate (logit)')).toBeCloseTo(logit(0.08));
     for (const name of ['bracket tilt', 'commander bracket lift', 'game changer × bracket', 'card age (log months)'] as const)
       expect(matched(name)).toBeCloseTo(plain(name));
+    // Unlimited (5 without the Tournament switch) reads the high group's play rates, as bracket 4 does.
+    const unlimited = one(rankerV2(MATCHED), 5, false);
+    const high = one(rankerV2(MATCHED), 4);
+    for (const name of ['commander rate (logit)', 'colour baseline (logit)'] as const) expect(unlimited(name)).toBeCloseTo(high(name));
   });
 
   it('reads the rates as served without the colour totals (rows before the cedh group)', () => {
@@ -415,7 +417,7 @@ describe('the blend with scoring.corpus.bandMatched', () => {
   });
 
   it("reads the asked group's rates, shrunk by the corpus's alpha, and keeps the evidence shown", () => {
-    const r = blendPlayRates(rhystic, rhysticRates, corpus, 5, matchedScoring);
+    const r = blendPlayRates(rhystic, rhysticRates, corpus, 'cedh', matchedScoring);
     const group = 70000 / 80000;
     const inclusion = (30 + TEST_CORPUS_SETTINGS.shrinkAlpha * group) / (35 + TEST_CORPUS_SETTINGS.shrinkAlpha);
     expect(r?.baseline).toBeCloseTo(group);
@@ -426,9 +428,9 @@ describe('the blend with scoring.corpus.bandMatched', () => {
   });
 
   it('keeps the served rates without the setting, the colour totals, or a commander rate', () => {
-    expect(blendPlayRates(rhystic, rhysticRates, corpus, 5, TEST_SCORING)).toBe(rhysticRates);
-    expect(blendPlayRates(rhystic, rhysticRates, { ...corpus, identityBandDeckCounts: null }, 5, matchedScoring)).toBe(rhysticRates);
-    expect(blendPlayRates(rhystic, { ...rhysticRates, commanderRate: null }, corpus, 5, matchedScoring)?.commanderRate).toBeNull();
+    expect(blendPlayRates(rhystic, rhysticRates, corpus, 'cedh', TEST_SCORING)).toBe(rhysticRates);
+    expect(blendPlayRates(rhystic, rhysticRates, { ...corpus, identityBandDeckCounts: null }, 'cedh', matchedScoring)).toBe(rhysticRates);
+    expect(blendPlayRates(rhystic, { ...rhysticRates, commanderRate: null }, corpus, 'cedh', matchedScoring)?.commanderRate).toBeNull();
   });
 
   it("moves adds and builds at bracket 5, and the commander's tournament staple up against its casual favourite", () => {

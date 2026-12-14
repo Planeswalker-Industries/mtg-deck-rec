@@ -14,7 +14,7 @@ const NO_LIFTS: CardId[] = [];
  * Deck stats for a built deck: the decklist is read like a pasted one, so the build page grades it with the analysis,
  * targets and tally Add will use after Continue. Null until the analysis is in, or when it fails.
  */
-export function useBuildStats(result: BuildResult | null, decklist: string | null, bracket: Bracket) {
+export function useBuildStats(result: BuildResult | null, decklist: string | null, bracket: Bracket, competitive?: boolean) {
   const [analysed, setAnalysed] = useState<{ text: string; analysis: DeckAnalysis | null } | null>(null);
   useEffect(() => {
     if (decklist === null) return;
@@ -40,7 +40,7 @@ export function useBuildStats(result: BuildResult | null, decklist: string | nul
       }),
     ];
   }, [result]);
-  const stats = useDeckStats({ analysis, entries, bracket });
+  const stats = useDeckStats({ analysis, entries, bracket, competitive });
   // The analysis's lift cards: undefined while it runs, none when it failed, so a power offer can go ahead without them.
   const liftIds = analysed?.text === decklist ? (analysed.analysis?.bracketSignals.liftIds ?? NO_LIFTS) : undefined;
   return { stats, liftIds };

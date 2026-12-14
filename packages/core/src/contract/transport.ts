@@ -165,6 +165,8 @@ export interface ActionsApi {
     deck: DeckInput;
     isPublic: boolean;
     bracket?: Bracket;
+    /** The Tournament (cEDH) switch (v49), read only at bracket 5. Leave it out to keep the stored one. */
+    competitive?: boolean;
     /**
      * The deck the player brought before the tool changed it. Kept once, as the deck's original: a deck that already
      * has one keeps it. Leave it out when nothing changed.

@@ -15,6 +15,7 @@ import { decklistText } from "@mtg/core/parse";
 import { fetchCardsById, toCardSummary } from "./cards";
 import type { createAuthClient } from "./auth";
 import { logError } from "./error-log";
+import type { PublicClient } from "./supabase";
 
 /** The cookie-backed client; row-level security scopes every read here to the signed-in user. */
 type AuthClient = Awaited<ReturnType<typeof createAuthClient>>;
@@ -132,10 +133,11 @@ export async function openSavedDeck(db: AuthClient, code: string, userId: string
   if (error) throw new Error(`Loading the deck failed: ${error.message}`);
   if (!deck) throw new DeckRefused("DECK_NOT_FOUND");
 
-  const [{ data: rows, error: cardsError }, statChoices, budget] = await Promise.all([
+  const [{ data: rows, error: cardsError }, statChoices, budget, competitive] = await Promise.all([
     db.from("deck_cards").select("card_id, section, quantity").eq("deck_id", deck.id),
     loadStatChoices(db, deck.id),
     loadBudget(db, deck.id),
+    loadDeckCompetitive(db, deck.id),
   ]);
   if (cardsError) throw new Error(`Loading the deck's cards failed: ${cardsError.message}`);
 
@@ -155,6 +157,7 @@ export async function openSavedDeck(db: AuthClient, code: string, userId: string
     code: deck.code,
     name: deck.name,
     ...(deck.bracket === null ? {} : { bracket: deck.bracket as Bracket }),
+    ...(competitive ? { competitive: true } : {}),
     text: decklistText(entries),
     statChoices,
     ...(budget ? { budget } : {}),
@@ -174,6 +177,19 @@ async function loadBudget(db: AuthClient, deckId: string): Promise<DeckBudget | 
   }
   const parsed = deckBudgetSchema.safeParse(data ?? {});
   return parsed.success ? parsed.data : undefined;
+}
+
+/**
+ * The deck's Tournament (cEDH) switch (v49). Read apart and off on failure, like the Deck stats choices: a develop
+ * preview runs against main's schema, where the column may not exist yet, and the deck must still open.
+ */
+export async function loadDeckCompetitive(db: PublicClient, deckId: string): Promise<boolean> {
+  const { data, error } = await db.from("decks").select("competitive").eq("id", deckId).maybeSingle();
+  if (error) {
+    logError({ area: "savedDeck.competitive", error, level: "warning", shown: "The deck opened with the Tournament switch off." });
+    return false;
+  }
+  return data?.competitive === true;
 }
 
 /**
@@ -198,6 +214,7 @@ export async function saveDeck(
     deck: DeckInput;
     isPublic: boolean;
     bracket?: Bracket;
+    competitive?: boolean;
     original?: DeckInput;
     statChoices?: StatChoices;
     budget?: DeckBudget;
@@ -212,6 +229,8 @@ export async function saveDeck(
     ...(input.statChoices === undefined ? {} : { p_stat_choices: input.statChoices }),
     // The same for the budget: absent keeps the stored one, an empty one clears it.
     ...(input.budget === undefined ? {} : { p_budget: { ...input.budget } }),
+    // The switch the same way: absent keeps the stored one.
+    ...(input.competitive === undefined ? {} : { p_competitive: input.competitive }),
   });
   if (error) rethrow(error.message);
   const deckId = data as string;
@@ -294,6 +313,8 @@ export interface DeckForEdit {
   code: string;
   name: string;
   bracket: Bracket | null;
+  /** The Tournament (cEDH) switch (v49), read only at bracket 5. */
+  competitive: boolean;
   deck: DeckInput;
   /** Every card in the deck, for names and images. */
   cards: CardSummary[];
@@ -316,7 +337,10 @@ export async function loadDeckForEdit(db: AuthClient, code: string, userId: stri
   if (error) throw new Error(`Loading the deck failed: ${error.message}`);
   if (!deck) return null;
 
-  const { data: rows, error: cardsError } = await db.from("deck_cards").select("card_id, section, quantity").eq("deck_id", deck.id);
+  const [{ data: rows, error: cardsError }, competitive] = await Promise.all([
+    db.from("deck_cards").select("card_id, section, quantity").eq("deck_id", deck.id),
+    loadDeckCompetitive(db, deck.id),
+  ]);
   if (cardsError) throw new Error(`Loading the deck's cards failed: ${cardsError.message}`);
   const found = await fetchCardsById(
     db,
@@ -329,6 +353,7 @@ export async function loadDeckForEdit(db: AuthClient, code: string, userId: stri
     code: deck.code,
     name: deck.name,
     bracket: (deck.bracket as Bracket | null) ?? null,
+    competitive,
     deck: {
       commanders: kept.filter((r) => r.section === "commander").map((r) => r.card_id as CardId),
       cards: kept.map((r) => ({ cardId: r.card_id as CardId, quantity: r.quantity, section: savedSection(r.section) })),

@@ -15,7 +15,6 @@ A ticket is a `### Tnnn: Title` heading, one line `Area · note`, then what is l
 
 Formats · Wizards' 2026-12-14 Brackets Beta Update and unbans; plan `docs/plan_files/2026-12-14-brackets-dec-2026.md` (local)
 
-- [ ] Tournament (cEDH) switch at bracket 5: off by default, saved with the deck, contract v49
 - [ ] `/admin/game-changers`: list by category, Scryfall mismatches, add, change, remove
 - [ ] Regroup and retune: cut points and band-matched v2/v4 refitted and gated; hosted SQL files with rollbacks
 - [ ] Sprint end: review, checks, PR

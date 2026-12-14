@@ -169,6 +169,8 @@ export function syncTally(tally: DeckTally, main: readonly TallyEntry[]): void {
 
 export interface BracketInput {
   chosen: Bracket;
+  /** The Tournament (cEDH) switch (`RecContext.competitive`): only tournament play is ever under bracket 5. */
+  competitive?: boolean;
   /** The analysis's signals: its mass land denial and extra-turn lists are checked against the cards still in the deck. */
   signals: BracketSignals;
   combos: readonly DeckCombo[];
@@ -299,7 +301,7 @@ function bracketFits(tally: DeckTally, targets: StatTargets, input: BracketInput
     input.chosen,
     limits,
   );
-  return { ok, under: ok && underBracket(estimate, input.chosen, signals), estimate, combos, limits: uses };
+  return { ok, under: ok && underBracket(estimate, input.chosen, signals, input.competitive), estimate, combos, limits: uses };
 }
 
 function statLines(tally: DeckTally, targets: StatTargets): Omit<StatLine, 'start' | 'state'>[] {

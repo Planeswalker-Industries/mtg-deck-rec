@@ -210,6 +210,8 @@
  * `gameChangerCategoryIds`, the deck's Game Changers by official category. BracketLimits gains `gameChangerLimits`,
  * `categoryLimits` and `twoCardComboFromBracket`, the limits `app_config.brackets` now holds, and
  * `gameChangerCategories`, every category with its name and cards.
- * The estimate can be 5 by the rules alone.
+ * The estimate can be 5 by the rules alone. The Tournament (cEDH) switch: `RecContext.competitive`, read only at bracket 5
+ * (on, the request reads tournament play rates and aims at tournament play; off or absent, bracket 5 reads the high
+ * group's), and `competitive` on `saveDeck` and `SavedDeckContents`, kept with the deck. Absent reads as off.
  */
 export const CONTRACT_VERSION = 49;

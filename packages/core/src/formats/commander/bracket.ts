@@ -340,9 +340,16 @@ export function estimateBracket(signals: BracketSignals, rules: BracketRules): B
 
 /**
  * Whether a deck plays under the bracket asked. Only a power reading can say so: the rules set limits, never a floor,
- * so without power data (no cut points, or no cEDH rates yet) a deck within the limits is never under.
+ * so without power data (no cut points, or no cEDH rates yet) a deck within the limits is never under. Bracket 5 has a
+ * floor only for tournament play (`competitive`): Unlimited without the switch is never under.
  */
-export function underBracket(estimate: Bracket, chosen: Bracket, signals: Pick<BracketSignals, 'powerBracket'>): boolean {
+export function underBracket(
+  estimate: Bracket,
+  chosen: Bracket,
+  signals: Pick<BracketSignals, 'powerBracket'>,
+  competitive: boolean | undefined,
+): boolean {
+  if (chosen >= CEDH_BRACKET && !isTournament(chosen, competitive)) return false;
   return signals.powerBracket != null && estimate < chosen;
 }
 
@@ -500,8 +507,15 @@ export const CEDH_BRACKET: Bracket = 5;
 export const bandOf = (bracket: number): CountedBand =>
   bracket <= LOW_BAND_MAX_BRACKET ? 'low' : bracket === MID_BAND_BRACKET ? 'mid' : 'high';
 
-/** The band a request for this bracket reads its rates from: `cedh` for bracket 5, else the counted band. */
-export const askedBandOf = (bracket: number): BracketBand => (bracket >= CEDH_BRACKET ? 'cedh' : bandOf(bracket));
+/**
+ * Tournament play (v49): bracket 5 with the Tournament (cEDH) switch on. Only then does a request read tournament play
+ * rates, aim at a tournament power target and say a deck is under 5. Off, bracket 5 is Unlimited: the high group's rates.
+ */
+export const isTournament = (bracket: number, competitive: boolean | undefined): boolean => bracket >= CEDH_BRACKET && competitive === true;
+
+/** The band a request reads its rates from: `cedh` for tournament play (`isTournament`), else the counted band. */
+export const askedBandOf = (bracket: number, competitive: boolean | undefined): BracketBand =>
+  isTournament(bracket, competitive) ? 'cedh' : bandOf(bracket);
 
 /** The first excluded group. Bracket 1 shares the lowest measured band. */
 export function powerCeiling(chosen: Bracket, cuts: PowerCuts): number {

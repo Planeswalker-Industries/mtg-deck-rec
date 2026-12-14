@@ -144,8 +144,11 @@ describe('bandOf', () => {
 });
 
 describe('askedBandOf', () => {
-  it('reads cedh for bracket 5 and the counted band below it', () => {
-    expect([1, 2, 3, 4, 5].map(askedBandOf)).toEqual(['low', 'low', 'mid', 'high', 'cedh']);
+  it('reads cedh for tournament play only, and the counted band otherwise', () => {
+    expect([1, 2, 3, 4, 5].map((b) => askedBandOf(b, true))).toEqual(['low', 'low', 'mid', 'high', 'cedh']);
+    // Unlimited (5 without the switch) reads the high group, as an absent switch does.
+    expect([1, 2, 3, 4, 5].map((b) => askedBandOf(b, false))).toEqual(['low', 'low', 'mid', 'high', 'high']);
+    expect(askedBandOf(5, undefined)).toBe('high');
   });
 });
 describe('calibrated bracket limits', () => {

@@ -21,7 +21,9 @@ import { COLOR_ORDER } from '../formats/commander/color-identity';
 import {
   bracketSignals,
   CEDH_BAND_INDEX,
+  askedBandOf,
   CEDH_BRACKET,
+  isTournament,
   readPower,
   powerCeiling,
   withinPower,
@@ -270,15 +272,19 @@ export function buildDeck(input: BuildInput): BuildRanking {
   const { context, cards, rates, roles, corpus, scoring, availability, bracketFacts, fill = 'none' } = input;
   const standIns = input.standIns ?? NO_STAND_INS;
   const bracket = context.bracket;
+  /** Tournament play: bracket 5 with the Tournament (cEDH) switch on (v49). */
+  const tournament = isTournament(bracket, context.competitive);
   const rules = bracketFacts.rules;
   const cuts = rules.powerCuts;
+  // Unlimited (5 without the switch) aims as high as bracket 4 does; only tournament play aims at the cEDH group's share.
+  const targetGroup = (tournament ? CEDH_BRACKET : Math.min(bracket, CEDH_BRACKET - 1)) as 3 | 4 | 5;
   const power =
     input.powerLimit ??
     (cuts && bracketFacts.catalog
       ? {
           cuts,
           ceiling: powerCeiling(bracket, cuts),
-          target: bracket <= 2 ? 0 : cuts[bracket as 3 | 4 | 5],
+          target: bracket <= 2 ? 0 : cuts[targetGroup],
           rate: (id: number) => bracketFacts.catalog?.get(id)?.rate ?? 0,
         }
       : undefined);
@@ -352,7 +358,7 @@ export function buildDeck(input: BuildInput): BuildRanking {
   const corpusValues = new Map<number, number | null>();
   const corpusOf = (id: number): number | null => {
     if (!corpusValues.has(id)) {
-      const r = blendPlayRates(cards.get(id), rates.get(id), corpus, bracket, scoring);
+      const r = blendPlayRates(cards.get(id), rates.get(id), corpus, askedBandOf(bracket, context.competitive), scoring);
       const value = r
         ? (corpusComponent(
             {
@@ -388,7 +394,7 @@ export function buildDeck(input: BuildInput): BuildRanking {
     cards,
     corpus,
     input.staples,
-    { bracket, month: input.month },
+    { bracket, competitive: context.competitive, month: input.month },
   );
 
   /** m(c | deck): the add score against a deck's role shortfalls, curve and affinity. */
@@ -561,11 +567,11 @@ export function buildDeck(input: BuildInput): BuildRanking {
     return count ? shrunkInclusion(rates.get(id)?.bandDecksWith?.[CEDH_BAND_INDEX] ?? 0, count, prior, corpus.settings.shrinkAlpha) : prior;
   };
   type Pick = { id: number; key: number; broken: number; scored: ReturnType<typeof marginal> };
-  /** Tournament pace at 5, then band fit, power target, score and stable tie breaks. */
+  /** Tournament pace in tournament play, then band fit, power target, score and stable tie breaks. */
   const ahead = (best: Pick | null, id: number, key: number, broken: number, scored: Pick['scored']) => {
     if (!best) return true;
     const limit = power;
-    if (bracket === CEDH_BRACKET && limit?.target && !isLand(id) && !isLand(best.id)) {
+    if (tournament && limit?.target && !isLand(id) && !isLand(best.id)) {
       // Until on pace for the tournament group, prefer demonstrated play
       // within each role. Once on pace prefer this commander's tournament picks.
       const needed = limit.target * (countedSpells + 1) - competitiveTotal;
@@ -697,7 +703,7 @@ export function buildDeck(input: BuildInput): BuildRanking {
       .sort((a, b) => {
         const efficient = a.toFind - b.toFind || a.mana - b.mana;
         const outcome = b.route.weight - a.route.weight;
-        if (bracket === CEDH_BRACKET) return b.competitive - a.competitive || outcome || efficient || b.quality - a.quality;
+        if (tournament) return b.competitive - a.competitive || outcome || efficient || b.quality - a.quality;
         const usesCommander = (route: WinPlan) => route.pieces.some((id) => commanderSet.has(id));
         const strategy =
           Number(usesCommander(b.route)) - Number(usesCommander(a.route)) ||
@@ -939,7 +945,7 @@ export function buildDeck(input: BuildInput): BuildRanking {
         mask,
         signals.competitiveShare ?? 0,
         (id, picked) =>
-          (cards.has(id) || (!budgeted && bracket === CEDH_BRACKET)) &&
+          (cards.has(id) || (!budgeted && tournament)) &&
           guard(id, picked) &&
           (context.includeGameChangers || !isGameChanger(id)) &&
           affordable(id),

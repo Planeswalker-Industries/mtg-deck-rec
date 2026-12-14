@@ -225,6 +225,8 @@ export interface SavedDeckContents {
   name: string;
   /** The stored bracket, when the deck has one. */
   bracket?: Bracket;
+  /** The Tournament (cEDH) switch (v49), read only at bracket 5. Absent reads as off. */
+  competitive?: boolean;
   /** Decklist text, commanders first, in the format the tool's box takes. */
   text: string;
   /** The player's choices for Deck stats lines (v35); empty when they made none. */

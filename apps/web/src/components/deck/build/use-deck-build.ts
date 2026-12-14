@@ -14,6 +14,7 @@ import type {
   StatChoices,
 } from "@mtg/core/contract";
 import type { PowerOffer } from "./power-offer";
+import { isTournament } from "@mtg/core/commander";
 import { requestBudget } from "@mtg/core/scoring";
 import { decklistCsv, decklistText, type DeckExportEntry } from "@mtg/core/parse";
 import type { ShoppingLine } from "@mtg/core/shop";
@@ -28,6 +29,8 @@ import { defaultIncludeGameChangers } from "@/lib/labels";
 export interface BuildRequest {
   commanders: CardSummary[];
   bracket: Bracket;
+  /** Bracket 5's Tournament (cEDH) switch (v49); read only at bracket 5. */
+  competitive?: boolean;
   /** Cards the build keeps: the list's owned cards and its basic lands. */
   kept?: DeckCardEntry[];
   /** The list being fitted, by card: its main cards and their copies, with the cards to name and show them. */
@@ -149,6 +152,7 @@ export function useDeckBuild(ownership: OwnershipInput | null) {
       deck: { commanders: request.commanders.map((c) => c.id), cards: request.kept ?? [] },
       bracket: request.bracket,
       bracketSource: "user",
+      ...(isTournament(request.bracket, request.competitive) ? { competitive: true } : {}),
       includeGameChangers: defaultIncludeGameChangers(request.bracket),
       ownership,
       ...(ownership ? { ownershipMode: "only" as const } : {}),

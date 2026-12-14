@@ -642,13 +642,17 @@ describe('browsing the pairs Fix offers (T104)', () => {
 });
 describe('power in Deck stats and Fix', () => {
   it('counts under as a warning without creating a Fix move', () => {
-    const b = bracket({ chosen: 5, signals: { ...bracket().signals, powerBracket: 3 } });
+    const b = bracket({ chosen: 5, competitive: true, signals: { ...bracket().signals, powerBracket: 3 } });
     const given = input(deck(), { bracket: b });
     const report = gradeDeck(given.tally, targets, b);
     expect(report.bracket.state).toBe('under');
     expect(report.okCount).toBe(report.total - 1);
     expect(planFixes(given)).toEqual([]);
     expect(fixLines(given)).toEqual([]);
+  });
+  it('never reads Unlimited (5 without the Tournament switch) as under', () => {
+    const b = bracket({ chosen: 5, signals: { ...bracket().signals, powerBracket: 3 } });
+    expect(gradeDeck(input(deck(), { bracket: b }).tally, targets, b).bracket.state).toBe('ok');
   });
   it('checks cumulative power, including the second replacement at the boundary', () => {
     const given = input(deck({ ramp: 5 }));

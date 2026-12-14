@@ -1169,7 +1169,9 @@ describe('win plans', () => {
       powerLimit: { ceiling: Infinity, rate: (id: number) => (id === 79 || id === 80 ? 0.5 : 0) },
     };
     expect(plan(4, line, options).winPlan?.pieces).toEqual([COMMANDER, 77]);
-    const tournament = plan(5, line, options);
+    // Unlimited (5 without the Tournament switch) keeps the commander's line, as 4 does.
+    expect(plan(5, line, options).winPlan?.pieces).toEqual([COMMANDER, 77]);
+    const tournament = plan(5, line, { ...options, context: context({ bracket: 5, competitive: true }) });
     expect(tournament.winPlan?.pieces).toEqual([79, 80]);
     expect(deckIds(tournament)).not.toContain(COMMANDER);
   });

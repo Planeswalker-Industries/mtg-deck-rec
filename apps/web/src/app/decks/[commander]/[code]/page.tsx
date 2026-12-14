@@ -111,7 +111,12 @@ async function DeckDetails({ params, searchParams }: PageProps<"/decks/[commande
                 {deck.companion && <CompanionName companion={deck.companion} />}
                 <ColorIdentity identity={identity} className="self-center" />
                 <DeckCountStatus count={deck.cardCount} />
-                {deck.bracket !== null && <span>Built for bracket {deck.bracket}</span>}
+                {deck.bracket !== null && (
+                  <span>
+                    Built for bracket {deck.bracket}
+                    {deck.competitive && ", Tournament (cEDH)"}
+                  </span>
+                )}
               </p>
             </div>
 

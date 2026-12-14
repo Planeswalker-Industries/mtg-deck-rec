@@ -45,6 +45,7 @@ async function Editor({ params }: Pick<PageProps<"/decks/[commander]/[code]/edit
       commanderSlug={commanderSlug}
       name={deck.name}
       bracket={deck.bracket}
+      competitive={deck.competitive}
       deck={deck.deck}
       cards={deck.cards}
       artists={deck.artists}

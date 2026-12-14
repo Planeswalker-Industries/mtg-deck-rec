@@ -16,6 +16,7 @@ export function useDeckStats({
   analysis,
   entries,
   bracket,
+  competitive,
   overBracketAdds = NO_ADDS,
   start,
   choices,
@@ -26,6 +27,8 @@ export function useDeckStats({
   /** The deck as it stands, commanders included or not: commanders are taken from the analysis. */
   entries: readonly DeckEntry[];
   bracket: Bracket | null;
+  /** Bracket 5's Tournament (cEDH) switch: only tournament play is ever under 5. */
+  competitive?: boolean | undefined;
   overBracketAdds?: ReadonlyMap<CardId, readonly ComboRef[]>;
   /** The deck the round started from, commanders included or not; keep one array per round, as for `entries`. */
   start?: readonly DeckEntry[] | undefined;
@@ -38,18 +41,16 @@ export function useDeckStats({
     const rolesOf = (card: CardSummary) => card.roles ?? analysis.cardRoles[card.id] ?? [];
     const commanderIds = new Set<CardId>(analysis.deck.commanders);
     const tallied = (list: readonly DeckEntry[]): TallyEntry[] =>
-      list
-        .filter((e) => !commanderIds.has(e.card.id))
-        .map((e) => ({ card: toTallyCard(e.card, rolesOf(e.card)), quantity: e.quantity }));
+      list.filter((e) => !commanderIds.has(e.card.id)).map((e) => ({ card: toTallyCard(e.card, rolesOf(e.card)), quantity: e.quantity }));
     const commanders = analysis.commanderKey.commanders.map((c) => toTallyCard(c, rolesOf(c)));
     return cache.report(
       analysis,
       tallied(entries),
       commanders,
       targets,
-      { chosen: bracket, signals: analysis.bracketSignals, combos: analysis.combos, overBracketAdds },
+      { chosen: bracket, competitive, signals: analysis.bracketSignals, combos: analysis.combos, overBracketAdds },
       start && tallied(start),
       choices,
     );
-  }, [cache, analysis, entries, bracket, overBracketAdds, start, choices]);
+  }, [cache, analysis, entries, bracket, competitive, overBracketAdds, start, choices]);
 }

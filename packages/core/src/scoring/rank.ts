@@ -30,7 +30,7 @@ import { maskToIdentity } from '../formats/commander/color-identity';
 import { linesBoughtFor, type BuyLines } from '../journey/buy-for';
 import { toTallyCard } from '../journey/deck-tally';
 import { colourFix, manaLetters, shortColours, type ManaCard, type ManaEntry } from '../journey/mana-base';
-import { comboRef, type ComboFacts } from '../formats/commander/bracket';
+import { askedBandOf, comboRef, type BracketBand, type ComboFacts } from '../formats/commander/bracket';
 import { cardCategory, roleGap, roleShortfalls } from './add';
 import type { CorpusSettings, ScoringConfig } from './config';
 import {
@@ -225,11 +225,11 @@ export function blendPlayRates(
   card: RankCard | undefined,
   rates: CardPlayRates | undefined,
   corpus: BandCorpus & Pick<RankCorpus, 'settings'>,
-  bracket: number,
+  asked: BracketBand,
   scoring: Pick<ScoringConfig, 'corpus'>,
 ): CardPlayRates | undefined {
   if (!scoring.corpus.bandMatched || !card || !rates) return rates;
-  const matched = bandMatchedRates(bandMatchInput(card, rates, corpus), bracket, corpus.settings.shrinkAlpha);
+  const matched = bandMatchedRates(bandMatchInput(card, rates, corpus), asked, corpus.settings.shrinkAlpha);
   if (!matched) return rates;
   const inclusion = matched.commander ?? rates.commanderRate?.inclusion ?? null;
   return {
@@ -247,10 +247,11 @@ export function learnedV2Input(
   card: RankCard,
   rates: CardPlayRates | null,
   corpus: BandCorpus,
-  asked: { bracket: number; month: string },
+  asked: { bracket: number; competitive?: boolean; month: string },
 ): LearnedV2Input {
   return {
     bracket: asked.bracket,
+    ...(asked.competitive ? { competitive: true } : {}),
     gameChanger: card.summary.gameChanger,
     ...bandMatchInput(card, rates, corpus),
     globalBandDeckCounts: corpus.globalBandDeckCounts ?? null,
@@ -273,7 +274,7 @@ export function learnedScorer(
   cards: ReadonlyMap<number, RankCard>,
   corpus: Pick<RankCorpus, 'effectiveDeckCount'> & BandCorpus,
   staples: ReadonlyMap<number, number> | null | undefined,
-  asked: { bracket: number; month?: string | null; ease?: EaseContext | null },
+  asked: { bracket: number; competitive?: boolean; month?: string | null; ease?: EaseContext | null },
 ): ((cardId: number, affinity: number | null) => ScoreBreakdown | null) | null {
   if (!ranker) return null;
   const month = asked.month ?? null;
@@ -305,7 +306,7 @@ export function learnedScorer(
         staple: staples?.get(cardId) ?? 0,
         manaValue: card.summary.manaValue,
         typeLine: card.summary.typeLine,
-        v2: month === null ? undefined : learnedV2Input(card, r, corpus, { bracket: asked.bracket, month }),
+        v2: month === null ? undefined : learnedV2Input(card, r, corpus, { bracket: asked.bracket, competitive: asked.competitive, month }),
         ease: easeAtMean ? (asked.ease?.input(cardId) ?? easeAtMean) : undefined,
       },
       ranker,
@@ -670,7 +671,7 @@ export function rankAdds({
 
   const corpusOf = (cardId: number) => {
     const r = rates.get(cardId);
-    const b = blendPlayRates(cards.get(cardId), r, corpus, context.bracket, scoring);
+    const b = blendPlayRates(cards.get(cardId), r, corpus, askedBandOf(context.bracket, context.competitive), scoring);
     const corpusScore = corpusComponent(
       {
         commanderRate: b?.commanderRate ?? null,
@@ -713,7 +714,7 @@ export function rankAdds({
     cards,
     corpus,
     staples,
-    { bracket: context.bracket, month, ease },
+    { bracket: context.bracket, competitive: context.competitive, month, ease },
   );
   const scoreOne = ({ cardId, rates: r, corpusScore }: ReturnType<typeof corpusOf>) => {
     const card = cards.get(cardId);
@@ -946,7 +947,7 @@ export function rankSwaps(
   // undefined: no corpus loaded at all. null: too new to judge by play rates.
   const corpusScores = new Map(
     candidates.map((c) => {
-      const r = blendPlayRates(c.card, c.rates ?? undefined, pool.corpus, context.bracket, scoring);
+      const r = blendPlayRates(c.card, c.rates ?? undefined, pool.corpus, askedBandOf(context.bracket, context.competitive), scoring);
       const score = r
         ? corpusComponent(
             {
