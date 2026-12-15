@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, type ReactNode } from "react";
+import { motion } from "motion/react";
 import type { LucideIcon } from "lucide-react";
 import type { CardSummary } from "@mtg/core/contract";
 import { CardPanel, DecisionButtons, type DecisionTone } from "@/components/cards/card-panel";
@@ -102,9 +103,8 @@ export function SingleSwipe({
       if (el && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName))) return;
       if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
       e.preventDefault();
-      if (e.key === "ArrowRight") {
-        if (canNext) onNext();
-      } else if (canPrevious) onPrevious();
+      if (e.key === "ArrowRight") browse.next();
+      else browse.previous();
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -119,11 +119,11 @@ export function SingleSwipe({
           {counter.position} of {counter.total}
         </p>
       )}
-      <div aria-live="polite" data-tour={tourTarget} {...browse.bind}>
+      <motion.div aria-live="polite" data-tour={tourTarget} {...browse.bind}>
         <CardPanel card={card} rules={rulesFor(card.id)} owned={owned}>
           {caption}
         </CardPanel>
-      </div>
+      </motion.div>
       {/* The Deck stats lines this card moves, under it across the mat: the footer only says what it does to the score. */}
       <StatChips add={previewAs === "add" ? card : null} remove={previewAs === "remove" ? card : null} tour={tour} />
       <DecisionButtons

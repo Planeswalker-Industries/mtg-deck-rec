@@ -100,6 +100,8 @@ export const ICON_STROKE_HEAVY = 3;
 
 /** Sine in and out, the curve Deck stats rings fill on (owner's Godot tween, `TRANS_SINE`, 2026-11-23). */
 export const EASE_SINE = [0.37, 0, 0.63, 1] as const;
+/** The table's own curve (`--ease-table` in globals.css): a quick start that settles softly, for things put down. */
+export const EASE_TABLE = [0.2, 0.7, 0.2, 1] as const;
 /** A check's grow as it appears in a closed ring (Deck stats): from this scale, past full size, back. */
 export const RING_CHECK_GROW = [0.5, 1.15, 1];
 

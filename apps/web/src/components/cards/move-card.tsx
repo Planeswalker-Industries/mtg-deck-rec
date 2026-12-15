@@ -1,4 +1,7 @@
+"use client";
+
 import type { ReactNode } from "react";
+import { motion, useReducedMotion } from "motion/react";
 import { ArrowLeftRight, ChevronLeft, ChevronRight } from "lucide-react";
 import type { CardSummary } from "@mtg/core/contract";
 import { cn } from "cn";
@@ -9,6 +12,7 @@ import { ZoomableCard } from "./card-zoom";
 import { DealtCard } from "./dealt-card";
 import { OwnedCorner } from "./owned-corner";
 import type { BrowseSwipeBind } from "./use-browse-swipe";
+import { EASE_SINE } from "@/lib/constants";
 
 /**
  * The ‹ › look 28 px but take a 44 px tap: an invisible ring of 8 px around each (the row is 44 px tall, and the word
@@ -113,13 +117,13 @@ export function MoveCard({
       </div>
       {nav !== undefined && <div className="-my-1.5 flex min-h-11 items-center justify-center">{nav}</div>}
       {/* The width is capped so both cards, the chips and the buttons fit a phone above the Deck stats footer. */}
-      <div data-tour={tourTarget} {...swipe} className={cn("relative w-full max-w-28 sm:max-w-52", swipe?.className)}>
+      <motion.div data-tour={tourTarget} {...swipe} className={cn("relative w-full", MOVE_CARD_WIDTH, swipe?.className)}>
         <ZoomableCard card={card}>
           {/* The journey's cards turn over on every browse, a cached face included (owner, 2026-12-10). */}
           {deal ? <DealtCard {...face} alwaysTurn /> : <CardImage {...face} />}
         </ZoomableCard>
         {owned && <OwnedCorner />}
-      </div>
+      </motion.div>
       <p className="w-full text-center text-sm leading-tight font-semibold text-balance">{displayName(card)}</p>
       {note && <div className="flex flex-col items-center gap-0.5 text-center text-xs text-muted-foreground">{note}</div>}
     </div>
@@ -136,13 +140,38 @@ export function BrowseCount({ word, index, count }: { word: string; index: numbe
   );
 }
 
+/**
+ * A swap card's width cap: 136 px on a phone, as wide as half the column allows with the swap mark between, so a card
+ * can be read without opening it; both cards, the chips and the buttons still fit above the Deck stats footer at
+ * 390×844.
+ */
+export const MOVE_CARD_WIDTH = "max-w-34 sm:max-w-52";
+
 /** The row that holds a swap: the card going out, the swap mark, the card coming in. */
 export const MOVE_PAIR_GRID = "grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-start gap-2 sm:gap-3";
+
+/** The swap mark's half turn after a swap, as the two cards trade places. */
+const SWAP_MARK_TURN_DEG = 180;
+const SWAP_MARK_TURN_S = 0.45;
 
 /**
  * The swap mark between the two cards (the Swap button's icon): brass, as decoration on paper, since it does nothing
  * when pressed. Centred on the row's height, which puts it about level with the middle of the cards.
+ *
+ * `turned`: the pair before this one was swapped, so the mark comes in with a half turn, the Swap button's own arrows
+ * trading places, to say the swap went through.
  */
-export function SwapMark() {
-  return <ArrowLeftRight aria-hidden className="size-5 self-center text-brass" strokeWidth={2.25} />;
+export function SwapMark({ turned = false }: { turned?: boolean }) {
+  const reduceMotion = useReducedMotion() ?? false;
+  return (
+    <motion.span
+      aria-hidden
+      className="flex self-center"
+      initial={turned && !reduceMotion ? { rotate: -SWAP_MARK_TURN_DEG } : false}
+      animate={{ rotate: 0 }}
+      transition={{ duration: SWAP_MARK_TURN_S, ease: EASE_SINE }}
+    >
+      <ArrowLeftRight className="size-5 text-brass" strokeWidth={2.25} />
+    </motion.span>
+  );
 }

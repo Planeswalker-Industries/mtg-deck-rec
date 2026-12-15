@@ -1,14 +1,19 @@
 "use client";
 
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { AnimatePresence, motion, useInView, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion, useAnimationControls, useInView, useReducedMotion } from "motion/react";
 import type { DeckStatsLevel, StatState } from "@mtg/core/journey";
 import { ArrowDown, ArrowRight, ArrowUp, Check, EyeOff, X } from "lucide-react";
 import { cn } from "cn";
-import { MS_PER_S } from "@/lib/constants";
+import { RollingNumber } from "@/components/ui/rolling-number";
+import { EASE_TABLE, MS_PER_S } from "@/lib/constants";
 import { CLOSED_AT_S, LEVEL, ScoreRing, type RingClosing } from "./score-ring";
 
 export { LEVEL };
+
+/** The score ring's nudge when the score changes: up past its size and back, as a dial clicking over. */
+const SCORE_NUDGE_SCALE = [1, 1.18, 1];
+const SCORE_NUDGE_S = 0.35;
 
 /** "All rings closed!" fades in and out over this long each way. */
 const WORDS_FADE_S = 0.3;
@@ -41,12 +46,23 @@ export function LevelBadge({
   compact?: boolean;
 }) {
   const { word, text } = LEVEL[level];
+  const nudge = useAnimationControls();
+  const reduceMotion = useReducedMotion() ?? false;
+  // A score that changes while on screen (a card answered) nudges its ring, so the change is seen where the eye isn't.
+  const seen = useRef(okCount);
+  useEffect(() => {
+    if (seen.current === okCount) return;
+    seen.current = okCount;
+    if (!reduceMotion) void nudge.start({ scale: SCORE_NUDGE_SCALE, transition: { duration: SCORE_NUDGE_S, ease: EASE_TABLE } });
+  }, [okCount, nudge, reduceMotion]);
   return (
     <span className={`inline-flex items-center gap-1.5 ${text}`}>
-      <ScoreRing level={level} okCount={okCount} total={total} size={compact ? "dock" : "heading"} />
+      <motion.span initial={false} animate={nudge} className="inline-flex">
+        <ScoreRing level={level} okCount={okCount} total={total} size={compact ? "dock" : "heading"} />
+      </motion.span>
       <span className={compact ? "sr-only" : "text-sm"}>{word}</span>
-      <span aria-hidden className="font-mono text-sm text-foreground">
-        {okCount}/{total}
+      <span aria-hidden className="inline-flex font-mono text-sm text-foreground">
+        <RollingNumber value={okCount} />/{total}
       </span>
       <span className="sr-only">
         , {okCount} of {total} in line
@@ -145,9 +161,52 @@ export function ScoreResult({ okCount, total, now, level }: { okCount: number; t
     <span className={cn("inline-flex items-center gap-1 font-mono text-sm", tone)}>
       <Icon aria-hidden className="size-4" strokeWidth={2.75} />
       <span className="sr-only">With this card: </span>
-      {okCount}/{total}
+      <RollingNumber value={okCount} />/{total}
       <span className="sr-only">{up ? ", more lines in line" : ", fewer lines in line"}</span>
     </span>
+  );
+}
+
+/** How long the docked bar takes to swap the score for the result a card on screen would give, and back. */
+const SCORE_SWAP_S = 0.16;
+/** The score and the result grow in from, and shrink out to, this scale as they cross. */
+const SCORE_SWAP_FROM_SCALE = 0.9;
+
+/**
+ * The docked bar's score slot: the level badge, or with a card on screen that would change the score, the result alone
+ * (`ScoreResult`). The two cross over in place, a quick fade and settle, rather than jumping, since a swipe through
+ * cards changes it card after card.
+ */
+export function DockScore({
+  okCount,
+  total,
+  level,
+  after,
+}: {
+  okCount: number;
+  total: number;
+  level: DeckStatsLevel;
+  after: number | null;
+}) {
+  const reduceMotion = useReducedMotion() ?? false;
+  const changes = after !== null && after !== okCount;
+  return (
+    <AnimatePresence mode="popLayout" initial={false}>
+      <motion.span
+        key={changes ? "after" : "now"}
+        className="inline-flex"
+        initial={{ opacity: 0, scale: SCORE_SWAP_FROM_SCALE }}
+        animate={{ opacity: 1, scale: 1 }}
+        exit={{ opacity: 0, scale: SCORE_SWAP_FROM_SCALE }}
+        transition={{ duration: reduceMotion ? 0 : SCORE_SWAP_S, ease: EASE_TABLE }}
+      >
+        {changes ? (
+          <ScoreResult okCount={after} total={total} now={okCount} level={level} />
+        ) : (
+          <LevelBadge level={level} okCount={okCount} total={total} compact />
+        )}
+      </motion.span>
+    </AnimatePresence>
   );
 }
 
@@ -162,8 +221,8 @@ export function ScoreAfter({ okCount, total, now }: { okCount: number; total: nu
     <span className="inline-flex items-center gap-1 font-mono text-sm">
       <ArrowRight aria-hidden className="size-3.5 text-muted-foreground" />
       <span className="sr-only">With this card: </span>
-      <span className={tone}>
-        {okCount}/{total}
+      <span className={cn("inline-flex", tone)}>
+        <RollingNumber value={okCount} />/{total}
       </span>
       {Icon && <Icon aria-hidden className={cn("size-3.5", tone)} strokeWidth={2.75} />}
       <span className="sr-only">{okCount > now ? ", more lines in line" : okCount < now ? ", fewer lines in line" : ", no change"}</span>

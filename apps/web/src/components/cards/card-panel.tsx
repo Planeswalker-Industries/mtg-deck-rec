@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
+import { motion, useReducedMotion } from "motion/react";
 import { Check, X, type LucideIcon } from "lucide-react";
 import type { CardFace, CardRules, CardSummary } from "@mtg/core/contract";
 import { cn } from "cn";
@@ -140,6 +141,9 @@ export function CardPanel({
   );
 }
 
+/** A decision button gives under the thumb this much as it is pressed, so a tap is felt as well as seen. */
+const PRESSED_SCALE = 0.96;
+
 /** The accept button's fill: the job's own colour for a cut or an add, the accent for a swap. */
 const ACCEPT_FILL = {
   primary: "bg-primary text-primary-foreground hover:bg-primary/90",
@@ -169,11 +173,13 @@ export function DecisionButtons({
 }) {
   const PassIcon = pass.icon ?? X;
   const AcceptIcon = accept.icon ?? Check;
+  const press = useReducedMotion() || disabled ? undefined : { scale: PRESSED_SCALE };
   const base = `${FOCUS_RING} flex h-12 items-center justify-center gap-2 rounded-lg text-base font-semibold transition-colors disabled:opacity-40`;
   return (
     <div data-tour={tour && `${tour}.decide`} className="grid grid-cols-2 gap-2">
-      <button
+      <motion.button
         type="button"
+        whileTap={press}
         aria-label={pass.label}
         title={pass.label}
         disabled={disabled}
@@ -182,9 +188,10 @@ export function DecisionButtons({
       >
         <PassIcon aria-hidden className="size-5" strokeWidth={2.75} />
         {pass.word}
-      </button>
-      <button
+      </motion.button>
+      <motion.button
         type="button"
+        whileTap={press}
         aria-label={accept.label}
         title={accept.label}
         disabled={disabled}
@@ -193,7 +200,7 @@ export function DecisionButtons({
       >
         <AcceptIcon aria-hidden className="size-5" strokeWidth={2.75} />
         {accept.word}
-      </button>
+      </motion.button>
     </div>
   );
 }

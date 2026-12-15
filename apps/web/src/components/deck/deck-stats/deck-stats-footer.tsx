@@ -6,7 +6,7 @@ import type { StatLine } from "@mtg/core/journey";
 import { cn } from "cn";
 import { Drawer, DrawerContent, DrawerTitle } from "@/components/ui/drawer";
 import { notifyTour, useTour } from "@/components/tour/tour-provider";
-import { LevelBadge, ScoreAfter, ScoreResult } from "./level";
+import { DockScore, LevelBadge, ScoreAfter } from "./level";
 import { DeckStatsPanel, type StatAction } from "./deck-stats-panel";
 import { MoneySlot } from "./budget-row";
 
@@ -111,11 +111,7 @@ export function DeckStatsFooter({ className, dock, ...panel }: PanelProps & { cl
           </span>
           {panel.money ? <MoneySlot money={panel.money} /> : <span />}
           <span data-tour="deck-stats.score" className="flex shrink-0 items-center gap-2 justify-self-end">
-            {after ? (
-              <ScoreResult okCount={after.okCount} total={after.total} now={report.okCount} level={report.level} />
-            ) : (
-              <LevelBadge level={report.level} okCount={report.okCount} total={report.total} compact />
-            )}
+            <DockScore level={report.level} okCount={report.okCount} total={report.total} after={after ? after.okCount : null} />
             <ChevronUp aria-hidden className="size-5 text-primary" />
           </span>
         </button>

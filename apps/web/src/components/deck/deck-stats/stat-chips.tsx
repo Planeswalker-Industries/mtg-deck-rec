@@ -1,15 +1,23 @@
 "use client";
 
+import { motion, useReducedMotion } from "motion/react";
 import { ArrowDown, ArrowUp } from "lucide-react";
 import type { CardSummary } from "@mtg/core/contract";
 import { statDeltas, towardTarget, type CompareCard, type CompareMark, type DeckStatsReport, type TallyCard } from "@mtg/core/journey";
 import { cn } from "cn";
+import { STAGE_LEAVE_S } from "@/components/cards/decision-stage";
 import { Tip } from "@/components/ui/tip";
+import { EASE_TABLE } from "@/lib/constants";
 import { countTip, markTip } from "./stat-chip-copy";
 import { useStatChips } from "./stat-preview";
 
 /** Colour rows move in tenths of a source (a Signet is 0.8): read to one decimal when not whole. */
 const SOURCE_DECIMALS = 1;
+/** A new chip pops in from this scale, a touch below its size, as a token put down on the mat. */
+const CHIP_FROM_SCALE = 0.8;
+/** How long a chip takes to come in, and how far behind the one before it a new chip starts. */
+const CHIP_S = 0.18;
+const CHIP_STAGGER_S = 0.035;
 
 /**
  * One chip by a card: a Deck stats line it would move, or how it compares with the card it replaces. The arrow says
@@ -83,10 +91,16 @@ const markChip = (mark: CompareMark): StatChip => ({
  * One chip, unchanged to the eye (owner, 2026-11-18), that opens its tip on a tap or a click, or while a mouse rests
  * on it. The tip names the change in its first few words and says why it is good or bad here.
  */
-function Chip({ chip }: { chip: StatChip }) {
+function Chip({ chip, index, still }: { chip: StatChip; index: number; still: boolean }) {
   const Icon = chip.up ? ArrowUp : ArrowDown;
   return (
-    <li className="shrink-0">
+    <motion.li
+      className="shrink-0"
+      initial={still ? false : { opacity: 0, scale: CHIP_FROM_SCALE }}
+      animate={{ opacity: 1, scale: 1 }}
+      // New chips wait for the cards they describe: a decision's cards take STAGE_LEAVE_S to clear the table.
+      transition={{ duration: CHIP_S, ease: EASE_TABLE, delay: still ? 0 : STAGE_LEAVE_S + index * CHIP_STAGGER_S }}
+    >
       <Tip
         content={chip.tip}
         className={cn(
@@ -100,7 +114,7 @@ function Chip({ chip }: { chip: StatChip }) {
         <span>{chip.label}</span>
         <span className="sr-only">{`: ${chip.detail}${chip.better ? " (better)" : " (worse)"}`}</span>
       </Tip>
-    </li>
+    </motion.li>
   );
 }
 
@@ -128,6 +142,7 @@ export function ChipList({
   /** The screen's tour id: the rows carry `<tour>.chips`. */
   tour?: string | undefined;
 }) {
+  const still = useReducedMotion() ?? false;
   if (chips.length === 0) return null;
   const rows = [chips.filter((chip) => chip.better), chips.filter((chip) => !chip.better)].filter((row) => row.length > 0);
   return (
@@ -137,13 +152,15 @@ export function ChipList({
           key={row[0]?.better ? "better" : "worse"}
           aria-label={`${label}: ${row[0]?.better ? "better" : "worse"}`}
           className={cn(
-            "flex flex-wrap items-center gap-1.5",
+            "relative flex flex-wrap items-center gap-1.5",
             phoneRow && "max-sm:-mx-4 max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:px-4",
             className,
           )}
         >
-          {row.map((chip) => (
-            <Chip key={chip.key} chip={chip} />
+          {/* A card that moves the same line keeps its chip (recoloured if need be); new ones pop in where they sit, in
+              turn. Chips that go simply go: tweening the rows' layout sent chips across each other. */}
+          {row.map((chip, i) => (
+            <Chip key={chip.key} chip={chip} index={i} still={still} />
           ))}
         </ul>
       ))}

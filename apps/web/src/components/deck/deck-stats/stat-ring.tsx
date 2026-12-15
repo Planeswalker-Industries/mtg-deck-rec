@@ -21,8 +21,9 @@ import { ringTip } from "./stat-chip-copy";
  * a word or an icon: the count, a check, OK or the warning. What to do about a line is in its tip, opened by a hover or
  * a tap, so the rings sit close and read at a glance (owner, 2026-11-23).
  *
- * A group fills the way the owner's Godot tween does (2026-11-23): one ring at a time, each on a sine curve, popping
- * from a little larger back to its size as it fills, the next starting as it ends. On phones that can, a shake buzzes and a
+ * A group fills the way the owner's Godot tween does (2026-11-23): ring after ring, each on a sine curve, popping
+ * from a little larger back to its size as it fills. The next starts a third of the way into the one before rather
+ * than as it ends, a cascade: one at a time took three seconds to reach a group's last ring. On phones that can, a shake buzzes and a
  * close ticks (`buzz`, never under reduced motion).
  */
 
@@ -30,8 +31,10 @@ import { ringTip } from "./stat-chip-copy";
 const RING_PX = { lg: 72, sm: 56, mana: 48 } as const;
 /** Ring stroke widths in px, at the same sizes. */
 const STROKE_PX = { lg: 7, sm: 6, mana: 5 } as const;
-/** How long a ring takes to fill when its turn comes, or to move to a new count; the next ring starts as it ends. */
+/** How long a ring takes to fill when its turn comes, or to move to a new count. */
 const FILL_S = 0.4;
+/** How far into a ring's fill the next ring starts: a cascade, each still seen to start after the one before. */
+const CASCADE_AT = 0.35;
 /** A ring pops to this scale as its turn comes, and settles back to its size as it fills. */
 const POP_FROM_SCALE = 1.1;
 /** A card on screen moves the rings after this pause, so the eye can catch which ones move. */
@@ -138,7 +141,7 @@ export function StatRing({
   const minimum = line.group === "colours";
   const ignored = line.state === "ignored";
   // Its turn in the group's first fill; once filled, a ring moves at once.
-  const turnS = index * FILL_S;
+  const turnS = index * FILL_S * CASCADE_AT;
   const [opened, setOpened] = useState(false);
   useEffect(() => {
     if (!inView || opened) return;

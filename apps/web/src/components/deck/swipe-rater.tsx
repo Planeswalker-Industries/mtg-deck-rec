@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowLeftRight, ChevronLeft } from "lucide-react";
 import type { CardId, CardSummary, CommanderKeyId, RecContext } from "@mtg/core/contract";
 import { compareCards } from "@mtg/core/journey";
@@ -9,7 +9,8 @@ import { BuyPrice } from "@/components/cards/buy-price";
 import { usePreloadCardImages } from "@/components/cards/dealt-card";
 import { useBrowseSwipe } from "@/components/cards/use-browse-swipe";
 import { DecisionButtons } from "@/components/cards/card-panel";
-import { BrowseCount, MOVE_PAIR_GRID, MoveCard, SwapMark } from "@/components/cards/move-card";
+import { DecisionStage, type Decision } from "@/components/cards/decision-stage";
+import { BrowseCount, MOVE_CARD_WIDTH, MOVE_PAIR_GRID, MoveCard, SwapMark } from "@/components/cards/move-card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { displayName } from "@/lib/cards";
@@ -114,6 +115,8 @@ export function SwipeRater({
   });
   /** When the last answer landed, for SWIPE_COOLDOWN_MS. */
   const lastAt = useRef(0);
+  /** The answers given so far and the last one, which move the pair off the table (`DecisionStage`). */
+  const [turn, setTurn] = useState<{ n: number; last: Decision }>({ n: 0, last: "accept" });
   const { target, loaded, candidate } = rater;
   const inRater = mode === "rater";
   // Deck tool: left shows the next card or option, right the previous one. The rater doesn't browse.
@@ -145,6 +148,7 @@ export function SwipeRater({
   const act = (answer: "swap" | "pass" | "skip") => {
     if (!candidate || Date.now() - lastAt.current < SWIPE_COOLDOWN_MS) return;
     lastAt.current = Date.now();
+    setTurn((t) => ({ n: t.n + 1, last: answer === "swap" ? "accept" : "pass" }));
     if (answer === "swap") rater.swapIn();
     else if (answer === "pass") rater.pass();
     else rater.keep();
@@ -160,8 +164,8 @@ export function SwipeRater({
       e.preventDefault();
       // The rater: Good fit or Not a fit, as the buttons under the cards.
       if (inRater) act(e.key === "ArrowRight" ? "swap" : "pass");
-      else if (e.key === "ArrowRight") rater.nextOption();
-      else rater.back();
+      else if (e.key === "ArrowRight") optionSwipe.next();
+      else optionSwipe.previous();
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -215,8 +219,8 @@ export function SwipeRater({
             browse: {
               canPrevious: rater.canPreviousTarget,
               canNext: rater.canNextTarget,
-              onPrevious: rater.previousTarget,
-              onNext: rater.nextTarget,
+              onPrevious: targetSwipe.previous,
+              onNext: targetSwipe.next,
             },
           })}
     />
@@ -244,7 +248,7 @@ export function SwipeRater({
             {/* As tall as the word row (and the rater's count row) on the card going in, so both sides stay level. */}
             <div aria-hidden className="min-h-11" />
             {inRater && <div aria-hidden className="-my-1.5 min-h-11" />}
-            <Skeleton className={`${CARD_SHAPE} w-full max-w-28 bg-seam sm:max-w-52`} />
+            <Skeleton className={`${CARD_SHAPE} w-full ${MOVE_CARD_WIDTH} bg-seam`} />
           </div>
         </div>
       ) : loaded.status === "error" || !candidate ? (
@@ -287,38 +291,45 @@ export function SwipeRater({
         </>
       ) : (
         <>
-          <div aria-live="polite" data-tour={inRater ? undefined : "swap.pair"} className={MOVE_PAIR_GRID}>
-            {targetCard}
-            <SwapMark />
-            <MoveCard
-              card={candidate.card}
-              side="in"
-              owned={markOwned && candidate.owned !== null}
-              deal={!inRater}
-              {...(inRater ? {} : { swipe: optionSwipe.bind, tourTarget: "swap.in" })}
-              nav={optionCount}
-              browse={
-                inRater
-                  ? undefined
-                  : { canPrevious: rater.canBackOption, canNext: rater.canNextOption, onPrevious: rater.back, onNext: rater.nextOption }
-              }
-              note={
-                <>
-                  {/* A replacement to buy shows its price (owner, 2026-11-18); owned ones and the rater's don't. */}
-                  {!inRater && candidate.owned === null && <BuyPrice price={candidate.card.price} />}
-                  {candidate.functionalTwin ? (
-                    <span className="font-drama text-sm text-foreground/85 italic">
-                      Same rules as {targetName}, under a different name.
-                    </span>
-                  ) : rungLabel ? (
-                    // Shown at every width, phones included: it is why this card is offered.
-                    <span>{rungLabel}</span>
-                  ) : (
-                    jobs.length > 0 && <span className="max-sm:hidden">Also does: {jobs.join(", ").toLowerCase()}</span>
-                  )}
-                </>
-              }
-            />
+          <div aria-live="polite" data-tour={inRater ? undefined : "swap.pair"}>
+            <DecisionStage turn={turn.n} last={turn.last} className={MOVE_PAIR_GRID}>
+              {targetCard}
+              <SwapMark turned={turn.n > 0 && turn.last === "accept"} />
+              <MoveCard
+                card={candidate.card}
+                side="in"
+                owned={markOwned && candidate.owned !== null}
+                deal={!inRater}
+                {...(inRater ? {} : { swipe: optionSwipe.bind, tourTarget: "swap.in" })}
+                nav={optionCount}
+                browse={
+                  inRater
+                    ? undefined
+                    : {
+                        canPrevious: rater.canBackOption,
+                        canNext: rater.canNextOption,
+                        onPrevious: optionSwipe.previous,
+                        onNext: optionSwipe.next,
+                      }
+                }
+                note={
+                  <>
+                    {/* A replacement to buy shows its price (owner, 2026-11-18); owned ones and the rater's don't. */}
+                    {!inRater && candidate.owned === null && <BuyPrice price={candidate.card.price} />}
+                    {candidate.functionalTwin ? (
+                      <span className="font-drama text-sm text-foreground/85 italic">
+                        Same rules as {targetName}, under a different name.
+                      </span>
+                    ) : rungLabel ? (
+                      // Shown at every width, phones included: it is why this card is offered.
+                      <span>{rungLabel}</span>
+                    ) : (
+                      jobs.length > 0 && <span className="max-sm:hidden">Also does: {jobs.join(", ").toLowerCase()}</span>
+                    )}
+                  </>
+                }
+              />
+            </DecisionStage>
           </div>
           <StatChips add={candidate.card} remove={target.card} marks={marks} ruled={!inRater} className="justify-center" />
           {inRater ? (

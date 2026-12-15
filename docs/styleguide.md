@@ -34,6 +34,8 @@ the primitive, not the call site.
 | A page's opening screen | `PageHero`; art across a sheet `ArtHeader`; a framed plate beside copy `ArtPortraitHeader` | art behind body copy |
 | A loading block | `Skeleton` | a grey `div` |
 | Something only the browser can render (a portal, a window read) | `useIsClient()` (`lib/use-is-client.ts`) | a `useSyncExternalStore` copy |
+| A count that answers the player as it changes (a score, "3 of 12") | `RollingNumber` (`ui/rolling-number.tsx`) | a bare number that jumps |
+| Cards a decision answers (a swap's pair) | `DecisionStage` (`cards/decision-stage.tsx`), the buttons outside it | an `AnimatePresence` per screen |
 
 ## Surfaces
 
@@ -170,6 +172,18 @@ and `text-sm` rows, `size-5` for a standalone status icon or an `icon-xl` button
 Transitions run `duration-180 ease-table` (the `Button`'s) for colour and lift, `duration-100` for an overlay's fade,
 `duration-200` for a drawer's slide. Anything longer is a named animation in `globals.css`. `prefers-reduced-motion`
 stops all of them there; motion code still checks `useReducedMotion()` for what it moves itself.
+
+Motion code (`motion/react`) eases on `EASE_TABLE` (the same curve as `--ease-table`) or `EASE_SINE` (the rings), and
+moves cards the way cards move on a table:
+
+- **Browsing** (‹ ›, a swipe, the arrow keys) never decides: the card follows the finger and leans about its foot, and
+  the next one slides in from the side it was pushed from (`useBrowseSwipe`'s `bind`, `next`, `previous`), turning
+  over as it lands (`DealtCard`).
+- **Deciding** moves the cards off the table: taken ones rise into the deck, passed ones slide off to the left, and the
+  next ones come in from below or from the right (`DecisionStage`). The buttons never move, so a run of taps lands.
+- **What changed** is shown where it changed: chips pop in and the row closes up around the ones that go, a count rolls
+  (`RollingNumber`), a score ring nudges when the score moves.
+- Leaving is quicker than arriving (about 0.14 s against 0.24 s); nothing a player waits on runs past 0.5 s.
 
 ## Admin
 

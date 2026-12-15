@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import type { CardId, CardSummary, CommanderKeyId, CutReason } from "@mtg/core/contract";
 import { DealtCard } from "@/components/cards/dealt-card";
 import { PocketGrid } from "@/components/cards/pocket-grid";
@@ -14,7 +15,10 @@ import { SwipeRater } from "../swipe-rater";
 import { NextBar, PhaseIntro } from "./journey-stepper";
 import { StepDone } from "./step-done";
 import type { DeckJourney } from "./use-deck-journey";
-import { SECTION_TITLE } from "@/lib/constants";
+import { EASE_TABLE, SECTION_TITLE } from "@/lib/constants";
+
+/** A picked swap opens its row in the list this fast, and a taken-back one closes it. */
+const SWAP_ROW_S = 0.22;
 
 /** Reasons under a card in the list. */
 const MAX_REASONS = 2;
@@ -59,6 +63,7 @@ export function ReplacePhase({
 }) {
   const { state: replaceState, targets } = journey.replace;
   const rail = useRail();
+  const reduceMotion = useReducedMotion() ?? false;
   const swaps = journey.state?.swaps ?? [];
   const [focus, setFocus] = useState<CardId | null>(null);
   /** A picked swap the player tapped to take back: the sitting reopens on its card. Belongs to one version of the list. */
@@ -137,23 +142,33 @@ export function ReplacePhase({
           Swaps <span className="text-sm font-normal text-muted-foreground font-mono">{swaps.length}</span>
         </h3>
         <ul aria-label="Swaps picked" className="flex flex-col divide-y divide-seam overflow-hidden rounded-lg border border-seam">
-          {swaps.map((s) => (
-            <li key={s.target.id}>
-              <button
-                type="button"
-                aria-label={`Change the swap for ${displayName(s.target)}`}
-                onClick={() => takeBack(s)}
-                className="grid w-full grid-cols-[3.5rem_1fr_3.5rem] items-center gap-3 p-3 text-left transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
+          {/* A new swap opens its row; a taken-back one folds away. */}
+          <AnimatePresence initial={false}>
+            {swaps.map((s) => (
+              <motion.li
+                key={s.target.id}
+                className="overflow-hidden"
+                initial={{ height: 0, opacity: 0 }}
+                animate={{ height: "auto", opacity: 1 }}
+                exit={{ height: 0, opacity: 0 }}
+                transition={{ duration: reduceMotion ? 0 : SWAP_ROW_S, ease: EASE_TABLE }}
               >
-                <DealtCard card={s.target} variant="small" alt="" sizes="56px" className="opacity-80 saturate-50" />
-                <span className="text-sm leading-snug">
-                  <span className="block text-muted-foreground">Out: {displayName(s.target)}</span>
-                  <span className="block font-semibold">In: {displayName(s.replacement)}</span>
-                </span>
-                <DealtCard card={s.replacement} variant="small" alt="" sizes="56px" />
-              </button>
-            </li>
-          ))}
+                <button
+                  type="button"
+                  aria-label={`Change the swap for ${displayName(s.target)}`}
+                  onClick={() => takeBack(s)}
+                  className="grid w-full grid-cols-[3.5rem_1fr_3.5rem] items-center gap-3 p-3 text-left transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
+                >
+                  <DealtCard card={s.target} variant="small" alt="" sizes="56px" className="opacity-80 saturate-50" />
+                  <span className="text-sm leading-snug">
+                    <span className="block text-muted-foreground">Out: {displayName(s.target)}</span>
+                    <span className="block font-semibold">In: {displayName(s.replacement)}</span>
+                  </span>
+                  <DealtCard card={s.replacement} variant="small" alt="" sizes="56px" />
+                </button>
+              </motion.li>
+            ))}
+          </AnimatePresence>
         </ul>
         <p className="text-xs text-muted-foreground">Tap a swap to change it.</p>
       </section>
