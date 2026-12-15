@@ -3,7 +3,9 @@ import { describe, expect, it } from 'vitest';
 import type { BracketSignals, CardId, ComboRef, DeckCombo, StatTargets } from '../contract';
 import {
   buildTally,
+  CURVE_CARDS_OFF_MAX,
   cardsShort,
+  curveCardsOff,
   gradeDeck,
   shortOfTarget,
   statDeltas,
@@ -465,6 +467,60 @@ describe('mana base in the report', () => {
     const black = report.stats.find((s) => s.key === 'sources:B');
     // The {B}{B} sorcery left; no source did. Against the 4-drop, both decks have 12 Swamps and four Signets.
     expect(black?.start).toBe(black?.value);
+  });
+});
+
+describe('the curve line (T144)', () => {
+  /** A deck whose nonland cards sit on the curve's targets, with `moved` cards taken from one bar to another. */
+  const curveDeck = (moved: number, from: number, to: number) => {
+    const counts = [...targets.curve];
+    counts[from]! -= moved;
+    counts[to]! += moved;
+    return buildTally(
+      counts.flatMap((n, manaValue) => Array.from({ length: n }, () => ({ card: card({ manaValue }), quantity: 1 }))),
+      [],
+    );
+  };
+
+  it('counts each card out of place once', () => {
+    expect(
+      curveCardsOff([
+        { value: 0, target: 2 },
+        { value: 5, target: 3 },
+      ]),
+    ).toBe(2);
+  });
+
+  it('counts every card a deck lacks against the targets', () => {
+    // Ten cards short across two bars, none over.
+    expect(
+      curveCardsOff([
+        { value: 0, target: 6 },
+        { value: 1, target: 5 },
+      ]),
+    ).toBe(10);
+  });
+
+  it('passes with one bar far off when few cards are out of place, the bars still reading off', () => {
+    // Both 7-drops moved to 6: the 7 bar empty against 2, the 6 bar at 5 against 3; two cards out of place.
+    const report = gradeDeck(curveDeck(2, 7, 6), targets, bracket());
+    expect(report.curve.cardsOff).toBe(2);
+    expect(report.curve.ok).toBe(true);
+    expect(report.curve.state).toBe('ok');
+    expect(report.curve.bars.filter((b) => !b.ok).map((b) => b.manaValue)).toEqual([6, 7]);
+  });
+
+  it('is off with more cards out of place than the line forgives', () => {
+    const moved = CURVE_CARDS_OFF_MAX + 1;
+    const report = gradeDeck(curveDeck(moved, 2, 5), targets, bracket());
+    expect(report.curve.cardsOff).toBe(moved);
+    expect(report.curve.ok).toBe(false);
+    expect(report.curve.state).toBe('off');
+  });
+
+  it('passes at exactly the limit', () => {
+    const report = gradeDeck(curveDeck(CURVE_CARDS_OFF_MAX, 2, 5), targets, bracket());
+    expect(report.curve.ok).toBe(true);
   });
 });
 

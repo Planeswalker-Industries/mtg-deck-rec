@@ -78,6 +78,7 @@ import {
   aggregate,
   acrossSources,
   buildTraining,
+  landEntryOf,
   loadManaFields,
   countedDecks,
   decksBySource,
@@ -1902,6 +1903,11 @@ export async function evalRanker({
       await sql.end();
     }
     console.log(`eval:ranker: the snapshot had no mana fields; read ${data.mana.size} cards' from the local database.`);
+  }
+  // Builds read which lands enter tapped (T144), from the snapshot's Tagger tags as the app's serving reads them.
+  if (builds) {
+    data.landEntry ??= landEntryOf(data, content.cardTags, content.tagIds);
+    console.log(`eval:ranker: ${data.landEntry.tapped.size} lands always enter tapped, ${data.landEntry.mayTap.size} may.`);
   }
   console.log(
     `eval:ranker: snapshot ${snapshot.takenAt} (${snapshot.remote ? 'remote' : 'local'}), ${deckCount} decks: ${base.length} base (${baseBySource}), ${fit.length} fit, ` +

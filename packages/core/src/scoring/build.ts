@@ -47,7 +47,7 @@ import { effectiveCapUsd, withinBudget } from './budget';
 import { bracketExclusions, overBracket, supportsFinish, winRoutes, type WinPlan, type DeckBracketFacts } from './combos';
 import type { RoleTarget } from './cut';
 import { curveBucket, curveShortfall, deckCurve, isFrontLand, statCardType } from './curve';
-import { CURVE_LINE } from '../journey/deck-tally';
+import { CURVE_CARDS_OFF_MAX, CURVE_LINE, curveCardsOff } from '../journey/deck-tally';
 import { manaLetters, type ManaCard, type ManaEntry } from '../journey/mana-base';
 import {
   bandsBroken as cardBandsBroken,
@@ -237,6 +237,19 @@ export interface BuildAffinity {
   weights: ReadonlyMap<number, DeckCardWeight>;
 }
 
+/** Which lands enter tapped (T144), by card id. A land in neither set enters untapped. */
+export interface LandEntry {
+  /** Lands that always enter tapped (Tagger `tapland`, not `conditional-tapland`). */
+  tapped: ReadonlySet<number>;
+  /** Lands that may enter untapped on a condition: shock, check, fast lands (Tagger `conditional-tapland`). */
+  mayTap: ReadonlySet<number>;
+}
+
+/** How a land enters, in the order Build takes them: untapped, may enter tapped, always tapped. */
+const ENTERS_UNTAPPED = 0;
+const ENTERS_MAYBE_TAPPED = 1;
+const ENTERS_TAPPED = 2;
+
 export interface BuildInput {
   /** Include route diagnostics in offline evaluations. */
   includeWinPlan?: boolean;
@@ -266,12 +279,18 @@ export interface BuildInput {
   affinity: BuildAffinity | null;
   /** Each basic land's row by colour. */
   basics: ReadonlyMap<BasicColour, RankCard>;
+  /**
+   * How the candidate lands enter (`serving_build_pool`, from Tagger, T144): those that always enter tapped and those
+   * that may. Build takes untapped lands first, then the may-tap ones, then the tapped ones, and leaves a slot to a basic
+   * rather than a tapped land unless a colour would stay short. Absent: every land reads as untapped.
+   */
+  landEntry?: LandEntry | null;
   fill?: BuildFill;
   /** Each card's global staple score (`card_stats`), 0..1 (T083): breaks ties between equal scores (`stapleOf`). */
   staples?: ReadonlyMap<number, number> | null;
   /**
    * Deck stats' targets for these commanders: the build keeps its card types and curve inside their bands. Null or
-   * absent (the offline evaluation): roles only.
+   * absent: roles only.
    */
   statTargets?: StatTargets | null;
   /** The current month, 'YYYY-MM' (`monthOf`): cards' ages for a v2 learned ranker, which requires it. */
@@ -667,6 +686,12 @@ export function buildDeck(input: BuildInput): BuildRanking {
   const openNonland = openPool.filter((id) => !isLand(id));
   const openLands = openPool.filter(isLand);
 
+  // Power first (T144): at bracket 3 and up the bracket's Game Changers go in before roles, card types and the curve,
+  // best first and above the quality floor, so those fills can't crowd them out. Nothing a build takes is taken out
+  // again, and they count toward every line after them. The win route follows the roles (it reads the board they make)
+  // and still comes before card types and the curve.
+  if (bracket >= 3) phase(nonlandPool, nonlandRoom, 'pick', floor, { only: isGameChanger, anyBand: true });
+
   // Role quotas, the role furthest under its target first; a role nothing left can fill is done.
   const quota = (t: RoleTarget) => (input.roleFill === 'lowEdge' ? Math.ceil(lowerEdge(t.target)) : Math.round(t.target));
   const done = new Set<string>();
@@ -881,10 +906,27 @@ export function buildDeck(input: BuildInput): BuildRanking {
     return { short: deficits(basicEntries(placed)), basicsOver: total > upperEdge(basicTarget) };
   };
 
-  // Nonbasic lands: while a colour is short, the best land that helps it; then the best land. A land that would push
-  // a role over its band (a cycling land once card draw is full) leaves its slot to a basic. A colour opened to buying
+  // Nonbasic lands: while a colour is short, the best land that helps it; then the best land that can enter untapped.
+  // A land that would push a role over its band (a cycling land once card draw is full) leaves its slot to a basic. A colour opened to buying
   // takes an unowned land that makes it once no owned one does, and 'basicLands' opened to buying takes unowned lands
   // above the floor rather than leave their slots to basics.
+  // Lands by how they enter (T144): each phase takes an untapped land before one that may enter tapped, and that
+  // before one that always does, each in score order. A tapped land takes a basic's slot only for a colour still short.
+  const entryOf = (id: number) =>
+    input.landEntry?.tapped.has(id) ? ENTERS_TAPPED : input.landEntry?.mayTap.has(id) ? ENTERS_MAYBE_TAPPED : ENTERS_UNTAPPED;
+  const landPhase = (
+    candidates: readonly number[],
+    room: () => boolean,
+    origin: BuildOrigin,
+    stopBelow: number | null,
+    rule: PhaseRule,
+    latest: number,
+  ) => {
+    for (let entry = ENTERS_UNTAPPED; entry <= latest && room(); entry++) {
+      const at = entry;
+      phase(candidates, room, origin, stopBelow, { ...rule, only: (id) => entryOf(id) === at && (rule.only?.(id) ?? true) });
+    }
+  };
   const landPool = pool.filter(isLand);
   const landRoom = () => landCount() < landTarget - basicTarget && deck.length < slots;
   while (landRoom()) {
@@ -892,22 +934,23 @@ export function buildDeck(input: BuildInput): BuildRanking {
     const before = deck.length;
     const once = () => landRoom() && deck.length === before;
     if ([...short.values()].some((d) => d > 0)) {
-      phase(landPool, once, 'pick', landStop, { only: (id) => fixesShortColour(id, short), anyBand: false });
+      landPhase(landPool, once, 'pick', landStop, { only: (id) => fixesShortColour(id, short), anyBand: false }, ENTERS_TAPPED);
       const toBuy = new Map([...short].filter(([colour, d]) => d > 0 && buys(`${SOURCES_PREFIX}${colour}`)));
       if (deck.length === before && toBuy.size > 0) {
-        phase(openLands, once, 'fill', null, { only: (id) => fixesShortColour(id, toBuy), anyBand: false });
+        landPhase(openLands, once, 'fill', null, { only: (id) => fixesShortColour(id, toBuy), anyBand: false }, ENTERS_TAPPED);
       }
     }
-    if (deck.length === before) phase(landPool, once, 'pick', landStop, { anyBand: false });
+    if (deck.length === before) landPhase(landPool, once, 'pick', landStop, { anyBand: false }, ENTERS_MAYBE_TAPPED);
     // Under the floor a land still earns its slot when basics can't finish the mana base without it.
     if (deck.length === before && landStop !== null) {
       const ahead = withBasicsOnly();
       if ([...ahead.short.values()].some((d) => d > 0)) {
-        phase(landPool, once, 'pick', null, { only: (id) => fixesShortColour(id, ahead.short), anyBand: false });
+        landPhase(landPool, once, 'pick', null, { only: (id) => fixesShortColour(id, ahead.short), anyBand: false }, ENTERS_TAPPED);
       }
-      if (deck.length === before && ahead.basicsOver) phase(landPool, once, 'pick', null, { anyBand: false });
+      if (deck.length === before && ahead.basicsOver) landPhase(landPool, once, 'pick', null, { anyBand: false }, ENTERS_MAYBE_TAPPED);
     }
-    if (deck.length === before && buys(BASIC_LANDS_LINE)) phase(openLands, once, 'fill', floor, { anyBand: false });
+    if (deck.length === before && buys(BASIC_LANDS_LINE))
+      landPhase(openLands, once, 'fill', floor, { anyBand: false }, ENTERS_MAYBE_TAPPED);
     if (deck.length === before) break;
   }
 
@@ -927,7 +970,9 @@ export function buildDeck(input: BuildInput): BuildRanking {
     const under = (held: number, target: number) => held < lowerEdge(target);
     for (const t of targets) if (under(roleCounts.get(t.roleId) ?? 0, t.target)) collectionGaps.push(t.roleId);
     for (const [type, target] of typeTargets) if (under(typeCounts.get(type) ?? 0, target)) collectionGaps.push(type);
-    if (curveBars?.some((target, bar) => under(curveCounts.get(curveBucket(bar)) ?? 0, target))) collectionGaps.push(CURVE_LINE);
+    // The curve reads as one line (T144): a gap only when it is off as Deck stats grades it, with a bar short.
+    const curveHeld = (curveBars ?? []).map((target, bar) => ({ value: curveCounts.get(curveBucket(bar)) ?? 0, target }));
+    if (curveCardsOff(curveHeld) > CURVE_CARDS_OFF_MAX && curveHeld.some((b) => under(b.value, b.target))) collectionGaps.push(CURVE_LINE);
     if (basicTotal > upperEdge(basicTarget)) collectionGaps.push(BASIC_LANDS_LINE);
     const finalShort = deficits(basicEntries(split));
     for (const n of needs) if ((finalShort.get(n.colour) ?? 0) > 0) collectionGaps.push(`${SOURCES_PREFIX}${n.colour}`);
