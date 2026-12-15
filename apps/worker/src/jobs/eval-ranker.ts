@@ -78,6 +78,7 @@ import {
   aggregate,
   acrossSources,
   buildTraining,
+  loadManaFields,
   countedDecks,
   decksBySource,
   eligibleCandidate,
@@ -1747,6 +1748,7 @@ export async function evalRanker({
   bandMatched = false,
   bracketBuilds = false,
   also,
+  checklistAgainst,
   journey = false,
   swapPick,
   fixPick,
@@ -1803,6 +1805,8 @@ export async function evalRanker({
   bandMatched?: boolean;
   /** With `bracketBuilds`: commanders built beside the top ones, by the start of their name. */
   also?: readonly string[];
+  /** With `bracketBuilds`: an earlier Build checklist summary to list what got worse against (T142). */
+  checklistAgainst?: string;
   /** The journey test (T125 Task 7b) on this split: EASE in Swap and Fix, with the v4 row from `easeRowFile`. */
   journey?: boolean;
   /** The swap arm the development half chose, for the final half's verdict. */
@@ -1921,11 +1925,32 @@ export async function evalRanker({
   }
   if (bracketBuilds) {
     if (!collections) throw new Error('eval:ranker --bracket-builds needs --collections (a file from eval:collections --manabox).');
-    const manabox = loadCollections(collections).collections.find((c) => c.name === 'manabox');
+    const loaded = loadCollections(collections).collections;
+    const manabox = loaded.find((c) => c.name === 'manabox');
     if (!manabox) throw new Error(`eval:ranker --bracket-builds: ${collections} has no ManaBox collection.`);
+    // The Build checklist also builds the top sets from the smallest and the largest other collection (T142), named by
+    // size only: they are players' collections, read for aggregates.
+    const others = loaded.filter((c) => c !== manabox).sort((a, b) => a.cardIds.length - b.cardIds.length);
+    const binders = [...new Set([others[0], others.at(-1)])].flatMap((c, i) =>
+      c
+        ? [{ label: `${i === 0 ? 'small' : 'large'} binder (${c.cardIds.length.toLocaleString('en-US')} cards)`, ids: new Set(c.cardIds) }]
+        : [],
+    );
     const candidateRow: unknown = rowFile ? JSON.parse(readFileSync(rowFile, 'utf8')) : null;
     const learned = withLearned(snapshot.scoring, candidateRow ?? snapshot.learnedRanker);
     if (!learned?.learned) throw new Error('eval:ranker --bracket-builds: no learned row (the snapshot has none and no --row).');
+    // The Build checklist's colour rows need the mana each card makes; a snapshot taken without it reads it from the
+    // local database, whose card ids a local snapshot shares (T142).
+    if (data.mana.size === 0) {
+      if (snapshot.remote) throw new Error('eval:ranker --bracket-builds: this hosted snapshot has no mana fields. Take a new one.');
+      const sql = connect();
+      try {
+        for (const [id, fields] of await loadManaFields(sql)) data.mana.set(id, fields);
+      } finally {
+        await sql.end();
+      }
+      console.log(`eval:ranker --bracket-builds: the snapshot had no mana fields; read ${data.mana.size} cards' from the local database.`);
+    }
     const buildScoring = parseScoringConfig(learned);
     if (bandMatched) buildScoring.corpus.bandMatched = true;
     const file = runBracketBuilds({
@@ -1940,7 +1965,10 @@ export async function evalRanker({
       cardTags: content.cardTags,
       tagIds: content.tagIds,
       collection: new Set(manabox.cardIds),
+      binders,
+      keywords: content.keywords,
       ...(also ? { also } : {}),
+      ...(checklistAgainst ? { checklistAgainst } : {}),
       describe:
         `Run ${new Date().toISOString()} on the ${snapshot.remote ? 'hosted' : 'local'} snapshot of ${snapshot.takenAt}: decks updated after ${heldAfter} held out; ` +
         `every rate, pair and cut point from ${base.length} base decks (${baseBySource}; TopDeck ${config.countTopdeckDecks ? 'counted' : 'not counted'} in the rates). ` +
@@ -2192,9 +2220,7 @@ export async function evalRanker({
             .map((x) => x.id),
         );
         if (live) {
-          const scores = c.app.ids.map((_, row) =>
-            learnedLinearScore(learnedAddFeatures(c.app.inputs[row]!, live), live),
-          );
+          const scores = c.app.ids.map((_, row) => learnedLinearScore(learnedAddFeatures(c.app.inputs[row]!, live), live));
           rankings.set(
             LIVE_ARM,
             c.app.ids

@@ -63,7 +63,7 @@ Commands:
                             Exits 1 when the gate fails. Report in MTG_DATA_DIR/reports; reads only
   eval:ranker --snapshot file | --from file [--held-after YYYY-MM] [--fit-decks N] [--eval-decks N] [--guard J]
               [--final] [--bracket-test] [--count-topdeck] [--rebuild [--rebuild-decks N] [--collections file]]
-              [--band-matched] [--bracket-builds --collections file [--also "name|name"]]
+              [--band-matched] [--bracket-builds --collections file [--also "name|name"] [--checklist-against file]]
               [--without "feature[,feature…]"] [--row file.json]
               [--journey --ease-row v4.json [--ease-row-pruned v4.json --ease-links N] [--rebuild-decks N]
               [--swap-pick arm] [--fix-pick arm]]
@@ -86,6 +86,9 @@ Commands:
                             rate against cut points from the corpus), with Game Changers, tutors, combos and
                             recovery per bracket. --row file.json builds with that v2 row. --also builds the
                             commanders whose names start so (|-separated) beside them, in the per-commander table.
+                            Each build is also graded on the Build checklist (T142): the Deck stats lines and every
+                            bracket limit at the bracket asked, written to build-checklist-<stamp>.json; with
+                            --checklist-against an earlier such file, the report lists every line that got worse.
                             --without "new card" also fits the exported v2 row with those features (names from the v2
                             list) held at 0: their columns leave the solve, so the other weights re-fit; graded as
                             "app v2 refit without ..." beside "app v2"; writes learned-ranker-without-<name>-<stamp>.json
@@ -235,6 +238,7 @@ async function main(): Promise<void> {
         rebuild: args.includes('--rebuild'),
         bandMatched: args.includes('--band-matched'),
         bracketBuilds: args.includes('--bracket-builds'),
+        ...(flagValue(args, '--checklist-against') ? { checklistAgainst: flagValue(args, '--checklist-against') } : {}),
         ...(flagValue(args, '--also')
           ? {
               also: flagValue(args, '--also')!
