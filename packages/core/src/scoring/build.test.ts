@@ -1228,5 +1228,15 @@ it('uses served calibration to grade the finished deck and ranks legal, missing 
   );
   expect(result.estimatedBracket).toBe(5);
   expect(result.bracketSignals.competitiveShare).toBeCloseTo(0.6);
-  expect(result.bracketSignals.liftIds).toEqual([79, 80]);
+  // Already past what bracket 5 aims at without the Tournament switch (bracket 4's group): nothing to lift.
+  expect(result.bracketSignals.liftIds).toEqual([]);
+  // Short of the Tournament group's share, the missing lifts come strongest first.
+  const tournament = buildDeck(
+    input({
+      bracketFacts: { ...facts, rules: { ...rules, powerCuts: { ...cuts, 5: 0.7 } } },
+      context: context({ bracket: 5, competitive: true }),
+      poolIds: input().poolIds.filter((id) => id !== 79 && id !== 80),
+    }),
+  );
+  expect(tournament.bracketSignals.liftIds).toEqual([79, 80]);
 });
