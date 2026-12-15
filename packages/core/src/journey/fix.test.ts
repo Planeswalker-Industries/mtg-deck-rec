@@ -5,6 +5,7 @@ import {
   applyCard,
   BRACKET_LINE,
   buildTally,
+  CURVE_CARDS_OFF_MAX,
   CURVE_LINE,
   gradeDeck,
   reportWithMoves,
@@ -38,6 +39,8 @@ const FOREST = 500;
 /** Nonland cards per mana value in the test deck and its targets: 63 spells beside 36 lands. */
 const CURVE = [0, 9, 14, 14, 10, 8, 5, 3];
 const SPELLS = CURVE.reduce((a, b) => a + b, 0);
+/** The swap test's cards to move to seven: plain instants at or under this mana value (enough of them to put the curve off). */
+const CHEAP_MANA_VALUE = 3;
 
 const targets: StatTargets = {
   source: 'commander',
@@ -169,7 +172,8 @@ function applied(given: FixInput, moves: readonly FixMove[]): DeckTally {
     const report = gradeDeck(tally, given.targets, given.bracket);
     return new Set([
       ...report.stats.filter((s) => !s.ok).map((s) => s.key),
-      ...report.curve.bars.filter((b) => !b.ok).map((b) => `curve:${b.manaValue}`),
+      // The curve is one line (T144): a bar may leave its band while the line stays in line.
+      ...(report.curve.ok ? [] : [CURVE_LINE]),
     ]);
   };
   for (const move of moves) {
@@ -215,7 +219,9 @@ describe('nextFixMove and planFixes', () => {
     const moves = planFixes(given);
     const after = applied(given, moves);
     expect(value(after, RAMP)).toBe(12);
-    expect(value(after, DRAW)).toBe(8);
+    // In its band (8 to 12): which draw cards come in depends on the curve's slack (T144: one line, not every bar).
+    expect(value(after, DRAW)).toBeGreaterThanOrEqual(8);
+    expect(value(after, DRAW)).toBeLessThanOrEqual(12);
     expect(gradeDeck(after, targets, given.bracket).level).toBe('ok');
     // The over-full role is taken first (roles in their configured order, largest gap first): out ramp, in draw.
     expect(moves[0]?.line).toBe(RAMP);
@@ -403,6 +409,28 @@ describe('nextFixMove and planFixes', () => {
   });
 });
 
+describe('the curve as one line (T144)', () => {
+  /** The fixture deck with its two highest spells (both at 7) moved to 6: two bars off, two cards out of place. */
+  const shifted = () => deck({ spell: (i) => (i >= SPELLS - 2 ? { manaValue: 6 } : {}) });
+
+  it('offers no curve move and lists no curve line while the line is in line', () => {
+    const given = input(shifted());
+    const report = gradeDeck(given.tally, targets, given.bracket);
+    expect(report.curve.ok).toBe(true);
+    expect(report.curve.bars.some((b) => !b.ok)).toBe(true);
+    expect(fixLines(given).map((l) => l.line)).not.toContain(CURVE_LINE);
+    expect(planFixes(given).some((m) => m.line === CURVE_LINE)).toBe(false);
+  });
+
+  it('never takes an in-line curve past its limit', () => {
+    // Cheap spells moved up to the limit: any further shift of the curve would put the line off.
+    const given = input(deck({ ramp: 5, spell: (i) => (i < CURVE_CARDS_OFF_MAX ? { manaValue: 7 } : {}) }));
+    expect(gradeDeck(given.tally, targets, given.bracket).curve.ok).toBe(true);
+    const after = applied(given, planFixes(given));
+    expect(gradeDeck(after, targets, given.bracket).curve.ok).toBe(true);
+  });
+});
+
 describe('the card on screen in Deck stats', () => {
   /** +1 per line a move brings in line, −1 per line it puts off. */
   const net = (flips: Map<string, 'ok' | 'off'>) => [...flips.values()].reduce((sum, to) => sum + (to === 'ok' ? 1 : -1), 0);
@@ -410,9 +438,13 @@ describe('the card on screen in Deck stats', () => {
 
   it('names the curve when a swap with no line of its own moves the score', () => {
     const given = deck();
-    // Plain one-drops out, plain seven-drops in: no role, land or type count moves, only the curve.
-    const outs = given.cards.filter((c) => c.card.manaValue === 1 && c.card.typeLine === 'Instant' && c.roles.length === 0).slice(0, 2);
-    expect(outs).toHaveLength(2);
+    // Plain cheap instants out, plain seven-drops in: no role, land or type count moves, only the curve, and by more
+    // cards than its line forgives.
+    const moved = CURVE_CARDS_OFF_MAX + 1;
+    const outs = given.cards
+      .filter((c) => c.card.manaValue <= CHEAP_MANA_VALUE && c.card.typeLine === 'Instant' && c.roles.length === 0)
+      .slice(0, moved);
+    expect(outs).toHaveLength(moved);
     const moves = outs.map((c, i) => ({ in: asMove(summary(400 + i, `Seven ${i}`, 'Instant', { manaValue: 7 })), out: asMove(c.card) }));
     const before = gradeDeck(given.tally, targets, bracket());
     const after = reportWithMoves(given.tally, targets, bracket(), {}, moves);

@@ -67,6 +67,15 @@ const BUDGET_SHORT_HELP =
 const BUDGET_SHORT_SET_ASIDE_HELP =
   "A competitive deck cannot be assembled at this budget. Increase the budget or turn on Use my collection to build from it.";
 
+/**
+ * What a collection build says when the collection couldn't fill the deck (T144: slots left open): a popup once per
+ * commander and budget (answering a gap rebuilds, and shouldn't ask again). The budget is what the player can change,
+ * so it names the budget (owner, 2026-12-15). Basics standing in for nonbasic lands it lacks are a gap of their own
+ * (Nonbasic lands), asked about in the list.
+ */
+const COLLECTION_SHORT_TITLE = "Insufficient Budget";
+const COLLECTION_SHORT_HELP = "Your current collection doesn't support this commander well. Increase your budget and try again.";
+
 /** What the overlay says while Next Steps or Save for Later opens the deck. */
 export const OPENING_COPY: Record<"upgrade" | "save", { label: string; detail: string }> = {
   upgrade: { label: "Opening your deck", detail: "Reading the 100 cards and lining up upgrades. A few seconds." },
@@ -757,6 +766,11 @@ export function BuildView({
   const budgetShort = ready !== null && !ready.fromCollection && ready.request.budget !== undefined && ready.result.feasibility.open > 0;
   /** The build result whose shortfall popup was closed: a new build asks again. */
   const [budgetSeen, setBudgetSeen] = useState<BuildResult | null>(null);
+  // The collection ran out of cards for the deck: slots left open.
+  const collectionShort = ready !== null && ready.fromCollection && ready.result.feasibility.open > 0;
+  /** The commanders and budget whose "Insufficient Budget" popup was closed. */
+  const shortKey = `${state.request.commanders.map((c) => c.id).join(",")}|${state.request.budget?.cardCapUsd ?? ""}|${state.request.budget?.spendUsd ?? ""}`;
+  const [shortSeen, setShortSeen] = useState<string | null>(null);
   // A line the collection had nothing more for is a fact about the collection, not an adjustment to make. The lines
   // the player answered stay listed after a rebuild fills them, so the answer can still be changed.
   const choices: StatChoices = state.request.choices ?? {};
@@ -896,8 +910,8 @@ export function BuildView({
         {request.list && fit && <p>{fitSummary(copies(request.list.entries), copies(fit.removed), copies(fit.added))}</p>}
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
           <p className={cn("flex items-center gap-2", request.list && "text-sm text-muted-foreground")}>
-            {fromCollection && <CircleCheck aria-hidden className="size-5 shrink-0 text-success" />}
-            {budgetShort && <TriangleAlert aria-hidden className="size-5 shrink-0 text-warning" />}
+            {fromCollection && !collectionShort && <CircleCheck aria-hidden className="size-5 shrink-0 text-success" />}
+            {(budgetShort || collectionShort) && <TriangleAlert aria-hidden className="size-5 shrink-0 text-warning" />}
             {ownsEvery ? (
               // "You own every card" sits behind the count rather than on its own line (owner, 2026-12-14).
               <Tip
@@ -1006,6 +1020,25 @@ export function BuildView({
                 <Link href={collectionImportHref}>Upload collection</Link>
               </Button>
             )}
+            <Button type="button" size="lg" className="lit" onClick={onChangeBudget}>
+              Change budget
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={collectionShort && shortSeen !== shortKey} onOpenChange={(isOpen) => !isOpen && setShortSeen(shortKey)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <TriangleAlert aria-hidden className="size-5 text-warning" />
+              {COLLECTION_SHORT_TITLE}
+            </DialogTitle>
+            <DialogDescription>{COLLECTION_SHORT_HELP}</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button type="button" size="lg" variant="outline" onClick={() => setShortSeen(shortKey)}>
+              Keep this build
+            </Button>
             <Button type="button" size="lg" className="lit" onClick={onChangeBudget}>
               Change budget
             </Button>

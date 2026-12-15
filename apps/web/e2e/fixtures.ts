@@ -25,6 +25,8 @@ export const CUT_CARD = /^Cut (?!the rest and move on$)/;
 
 /** How long one fill waits for "Analyze deck" to enable before filling again. */
 const FILL_SETTLE_MS = 2_000;
+/** How long the build page's "Insufficient Budget" popup gets to open: it comes with the built deck, at once. */
+const SHORT_POPUP_WAIT_MS = 1_500;
 
 /**
  * Fills the deck tool's Decklist box until "Analyze deck" takes it. A fill that lands before the tool has hydrated, or
@@ -138,10 +140,28 @@ export async function leaveSwap(page: Page) {
 }
 
 /**
+ * Closes the "Insufficient Budget" popup a collection build opens when the collection ran out (T144),
+ * keeping the build. It opens with the built deck, so a short wait tells a build that has it from one that doesn't.
+ */
+export async function keepShortBuild(page: Page) {
+  const popup = page.getByRole("dialog", { name: "Insufficient Budget" });
+  if (
+    await popup.waitFor({ timeout: SHORT_POPUP_WAIT_MS }).then(
+      () => true,
+      () => false,
+    )
+  ) {
+    await popup.getByRole("button", { name: "Keep this build" }).click();
+    await expect(popup).toBeHidden();
+  }
+}
+
+/**
  * Answers every "Not in your collection" line of a built deck with Ignore, so Next Steps opens: a collection build
  * waits for an answer to each line the collection couldn't fill.
  */
 export async function ignoreBuildGaps(page: Page) {
+  await keepShortBuild(page);
   const gaps = page.getByRole("region", { name: "Your built deck" }).getByRole("list", { name: "What your collection ran out of" });
   for (const ignore of await gaps.getByRole("button", { name: "Ignore", exact: true }).all()) await ignore.click();
 }

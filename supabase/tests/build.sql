@@ -41,6 +41,32 @@ select chk('the basic lands come by name, basic lands only',
   and not exists (
     select 1 from jsonb_array_elements(v -> 'basics') b join public.cards c on c.id = (b ->> 'card_id')::int where not c.is_basic_land)) from v;
 
+-- How lands enter (T144): Tagger's tapped and conditional tags, by the ids in app_config.land_entry.
+select chk('the tapped lands are pool or deck cards with the tapland tag and not the conditional one',
+  not exists (
+    select 1 from v, jsonb_array_elements(v -> 'tapped') e
+    where (e::text)::int not in (select id from ids)
+       or not exists (select 1 from public.card_tags t join public.tag_closure k on k.descendant_id = t.tag_id
+                      where t.card_id = (e::text)::int and k.ancestor_id = '66cf0e37-bf81-4ef6-9b07-f319f44efe7c')
+       or exists (select 1 from public.card_tags t join public.tag_closure k on k.descendant_id = t.tag_id
+                  where t.card_id = (e::text)::int and k.ancestor_id = 'f45f1a50-c48d-4312-87b0-ef7fd4b43852'))) from v;
+select chk('the may-tap lands carry the conditional tag, and no land is in both lists',
+  not exists (
+    select 1 from v, jsonb_array_elements(v -> 'mayTap') e
+    where (e::text)::int not in (select id from ids)
+       or not exists (select 1 from public.card_tags t join public.tag_closure k on k.descendant_id = t.tag_id
+                      where t.card_id = (e::text)::int and k.ancestor_id = 'f45f1a50-c48d-4312-87b0-ef7fd4b43852'))
+  and not exists (select 1 from jsonb_array_elements(v -> 'tapped') a join jsonb_array_elements(v -> 'mayTap') b on a = b)) from v;
+select chk('every pool or deck card with either tag is in one of the lists',
+  not exists (
+    select 1 from ids
+    where exists (select 1 from public.card_tags t join public.tag_closure k on k.descendant_id = t.tag_id
+                  where t.card_id = ids.id
+                    and k.ancestor_id in ('66cf0e37-bf81-4ef6-9b07-f319f44efe7c', 'f45f1a50-c48d-4312-87b0-ef7fd4b43852'))
+      and not exists (select 1 from v, jsonb_array_elements((v -> 'tapped') || (v -> 'mayTap')) e where (e::text)::int = ids.id)));
+select chk('a commander''s pool has lands of both kinds',
+  jsonb_array_length(v -> 'tapped') > 0 and jsonb_array_length(v -> 'mayTap') > 0) from v;
+
 -- A collection: the owned pool holds owned cards only, and everyone's pool comes beside it for the value fill.
 select array_agg(id) as owned from (select id from ids where id <> :kept order by id limit 40) x \gset
 select public.serving_build_pool(array[:cmd], '{}', array[:cmd], true, array['Plains'], :'owned'::int[]) as w \gset

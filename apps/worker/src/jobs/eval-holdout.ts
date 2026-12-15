@@ -104,6 +104,7 @@ import {
   type ScoringConfig,
   type SourceDeckTotals,
   type WeightedSampler,
+  type LandEntry,
 } from '@mtg/core/scoring';
 import { DATA_DIR } from '../lib/config';
 import {
@@ -248,10 +249,15 @@ export interface Data {
   /** Each card's global staple score (card_stats, from printings, not the corpus), as the app serves it (T083). */
   staples: Map<number, number>;
   /**
-   * The mana each card makes or finds, as the app's card summaries carry it. Only the repair check reads it: the other
-   * tests' cards stay as they were graded before, without it.
+   * The mana each card makes or finds, as the app's card summaries carry it. Builds (`buildCards`), the repair check
+   * and the Build checklist read it; the add lists leave it, since their mana weight is 0.
    */
   mana: Map<number, ManaFields>;
+  /**
+   * Which lands enter tapped, always or maybe (T144), as `serving_build_pool` serves them to Build. Absent from a
+   * snapshot: `eval:ranker` fills it from the snapshot's Tagger tags.
+   */
+  landEntry?: LandEntry;
 }
 
 type ManaFields = Pick<CardSummary, 'producedMana' | 'findsMana' | 'findsBasicOnly' | 'layout'>;
@@ -272,6 +278,51 @@ function manaFieldsOf(d: ManaRow): ManaFields {
     ...(findsMana ? { findsMana } : {}),
     ...(findsMana && d.fetchable_basic_only ? { findsBasicOnly: true } : {}),
     ...(d.layout ? { layout: d.layout } : {}),
+  };
+}
+
+/** Tagger "tapland": non-basic lands that come into play tapped (`land_entry` in app_config holds the same id). */
+export const TAPLAND_TAG_ID = '66cf0e37-bf81-4ef6-9b07-f319f44efe7c';
+/** Tagger "conditional-tapland": lands that enter tapped or untapped by a condition (shock, check, fast lands). */
+export const CONDITIONAL_TAPLAND_TAG_ID = 'f45f1a50-c48d-4312-87b0-ef7fd4b43852';
+
+/**
+ * Which lands enter tapped, as `serving_build_pool` serves them to Build (T144): always (Tagger `tapland`, not
+ * `conditional-tapland`) or maybe (`conditional-tapland`). Nonland cards (a spell with a land back face) are left out.
+ */
+export function landEntryOf(
+  data: Pick<Data, 'nonland'>,
+  cardTags: ReadonlyMap<number, readonly number[]>,
+  tagIds: readonly string[],
+): LandEntry {
+  const tapped = tagIds.indexOf(TAPLAND_TAG_ID);
+  const conditional = tagIds.indexOf(CONDITIONAL_TAPLAND_TAG_ID);
+  if (tapped < 0 || conditional < 0) throw new Error('The snapshot lacks the tapland tags.');
+  const entry = { tapped: new Set<number>(), mayTap: new Set<number>() };
+  for (const [id, tags] of cardTags) {
+    if (data.nonland.has(id)) continue;
+    if (tags.includes(conditional)) entry.mayTap.add(id);
+    else if (tags.includes(tapped)) entry.tapped.add(id);
+  }
+  return entry;
+}
+
+/** Which lands enter tapped (`Data.landEntry`), read as `serving_build_pool` reads it: the tag ids in `land_entry`. */
+export async function loadLandEntry(sql: Sql): Promise<LandEntry> {
+  const rows = await sql<{ card_id: number; conditional: boolean }[]>`
+    with g as (
+      select (value ->> 'tappedTagId')::uuid as tapped, (value ->> 'conditionalTagId')::uuid as conditional
+      from public.app_config where key = 'land_entry'
+    )
+    select t.card_id, bool_or(k.ancestor_id = g.conditional) as conditional
+    from g
+    join public.tag_closure k on k.ancestor_id in (g.tapped, g.conditional)
+    join public.card_tags t on t.tag_id = k.descendant_id
+    group by t.card_id
+  `;
+  return {
+    tapped: new Set(rows.filter((r) => !r.conditional).map((r) => r.card_id)),
+    mayTap: new Set(rows.filter((r) => r.conditional).map((r) => r.card_id)),
   };
 }
 
@@ -385,7 +436,7 @@ export const mean = (xs: readonly number[]) => (xs.length === 0 ? 0 : xs.reduce(
 
 export async function loadData(sql: Sql, config: CorpusConfig): Promise<Data> {
   const catalog = await loadCatalog(sql);
-  const [details, roleRows, targetsRow, pages, snapshot, stapleRows] = await Promise.all([
+  const [details, roleRows, targetsRow, pages, snapshot, stapleRows, landEntry] = await Promise.all([
     sql<
       {
         id: number;
@@ -410,6 +461,7 @@ export async function loadData(sql: Sql, config: CorpusConfig): Promise<Data> {
     loadEdhrecPages(sql),
     sql<{ month: string | null }[]>`select to_char(max(fetched_at), 'YYYY-MM') as month from corpus.edhrec_commanders`,
     sql<{ card_id: number; staple_score: number }[]>`select card_id, staple_score from public.card_stats`,
+    loadLandEntry(sql),
   ]);
   const staples = new Map(stapleRows.map((r) => [r.card_id, r.staple_score]));
 
@@ -495,6 +547,7 @@ export async function loadData(sql: Sql, config: CorpusConfig): Promise<Data> {
     basics,
     staples,
     mana,
+    landEntry,
   };
 }
 
@@ -1190,6 +1243,13 @@ export interface BuildOptions {
   competitive?: boolean;
   /** How far role quotas fill (`BuildInput.roleFill`). */
   roleFill?: 'target' | 'lowEdge';
+  /**
+   * Deck stats' targets, as the app passes them (`BuildInput.statTargets`): Build then fills card types and the curve
+   * toward them. Without them it fills roles and lands only.
+   */
+  statTargets?: StatTargets;
+  /** Which lands enter tapped (`BuildInput.landEntry`, T144), as the app serves them. */
+  landEntry?: LandEntry;
 }
 
 /**
@@ -1238,12 +1298,7 @@ export function buildFor(
       if (c.pieces.every((p) => reachable.has(p)) && c.commanderPieces.every((p) => commanders.has(p))) combos.set(c.variantId, c);
     }
   }
-  const cards = new Map<number, RankCard>();
-  for (const id of reachable) {
-    const card = data.cards.get(id);
-    if (card) cards.set(id, card);
-  }
-  for (const card of data.basics.values()) cards.set(card.summary.id as number, card);
+  const { cards, basics: basicLands } = buildCards(reachable, data);
   // The pair gate and the scorer per mode come from `settings.scoring.build`, as in the app.
   const affinity = model.affinityFor(poolIds, 0, () => false);
   const built = buildDeck({
@@ -1268,11 +1323,13 @@ export function buildFor(
     availability: owned ? availability({ owned: new Map([...owned].map((id) => [id, 1])), builtDecks: [] }, new Map()) : null,
     bracketFacts: { rules: brackets.rules, cards: brackets.cards, combos: [...combos.values()] },
     affinity: affinity ? { lifts: affinity.lifts, weights: affinity.weights } : null,
-    basics: data.basics,
+    basics: basicLands,
     staples: data.staples,
     month,
     ...(options.powerLimit ? { powerLimit: options.powerLimit } : {}),
     ...(options.roleFill ? { roleFill: options.roleFill } : {}),
+    ...(options.statTargets ? { statTargets: options.statTargets } : {}),
+    ...((options.landEntry ?? data.landEntry) ? { landEntry: options.landEntry ?? data.landEntry } : {}),
   });
   const nonbasic = built.groups.flatMap((g) => g.cards.map((c) => c.card.id as number));
   const basics = built.basics.reduce((n, b) => n + b.quantity, 0);
@@ -1291,6 +1348,29 @@ export function buildFor(
     scores: new Map(picked.map((c) => [c.card.id as number, c.score])),
     open: built.feasibility.open,
   };
+}
+
+/**
+ * The cards a build reads, as the app's summaries carry them: every reachable card and each basic land, with the mana it
+ * makes or finds (`Data.mana`). Build's mana base reads those fields; without them no land, basics included, counts as
+ * a source of any colour (T144).
+ */
+export function buildCards(
+  reachable: Iterable<number>,
+  data: Pick<Data, 'cards' | 'basics' | 'mana'>,
+): { cards: Map<number, RankCard>; basics: Map<BasicColour, RankCard> } {
+  const withMana = (card: RankCard): RankCard => {
+    const fields = data.mana.get(card.summary.id as number);
+    return fields ? { ...card, summary: { ...card.summary, ...fields } } : card;
+  };
+  const cards = new Map<number, RankCard>();
+  for (const id of reachable) {
+    const card = data.cards.get(id);
+    if (card) cards.set(id, withMana(card));
+  }
+  const basics = new Map([...data.basics].map(([colour, card]) => [colour, withMana(card)] as const));
+  for (const card of basics.values()) cards.set(card.summary.id as number, card);
+  return { cards, basics };
 }
 
 export function roleCounts(cardIds: readonly number[], data: Data): Map<string, number> {
@@ -2137,7 +2217,9 @@ export async function evalHoldout({
   const started = Date.now();
   try {
     const loadFrom = performance.now();
-    const source = snapshotIn ? fromSnapshot(snapshotIn) : await fromDatabase(sql as Sql);
+    const source = snapshotIn
+      ? await fromSnapshot(snapshotIn, sections.has('builds') || sections.has('repair'))
+      : await fromDatabase(sql as Sql);
     const { config, scoringValue, pairsValue, pairPoolDepth, data } = source;
     setup.ms.load = performance.now() - loadFrom;
     const baseSettings: Settings = {
@@ -2314,8 +2396,24 @@ async function fromDatabase(sql: Sql): Promise<Source> {
   };
 }
 
-function fromSnapshot(file: string): Source {
+async function fromSnapshot(file: string, builds: boolean): Promise<Source> {
   const s = readSnapshot(file);
+  // A snapshot from before the field has none at all.
+  s.data.mana ??= new Map();
+  // Builds and the repair check read the mana each card makes (`buildCards`, T144): a snapshot taken without it reads
+  // it from the local database, whose card ids a local snapshot shares. Other sections never need it.
+  if (builds && s.data.mana.size === 0) {
+    if (s.remote) throw new Error('eval:holdout: this hosted snapshot has no mana fields, which builds need. Take a new one.');
+    const sql = connect();
+    try {
+      for (const [id, fields] of await loadManaFields(sql)) s.data.mana.set(id, fields);
+    } finally {
+      await sql.end();
+    }
+    console.log(`eval:holdout: the snapshot had no mana fields; read ${s.data.mana.size} cards' from the local database.`);
+  }
+  // Builds read which lands enter tapped (T144), from the snapshot's Tagger tags.
+  s.data.landEntry ??= landEntryOf(s.data, s.content.cardTags, s.content.tagIds);
   return {
     config: s.config,
     scoringValue: withLearned(s.scoring, s.learnedRanker),

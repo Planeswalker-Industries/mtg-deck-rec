@@ -29,7 +29,7 @@ import { CURVE_LINE, gradeDeck, type BracketInput, type DeckTally, type StatGrou
 /** Bumped when the summary's shape changes, so `--checklist-against` refuses a file it would misread. */
 export const CHECKLIST_VERSION = 2;
 
-/** The curve's line in the checklist: every bar within its tolerance. */
+/** The curve's line in the checklist: few cards out of place (`CURVE_CARDS_OFF_MAX`), as Deck stats reads it. */
 const CURVE_LABEL = 'Mana curve';
 /** Brackets a build must place a win route at (T139): 3 to 5. */
 const WIN_ROUTE_FROM_BRACKET = 3;
@@ -84,7 +84,7 @@ export interface BuildChecklist {
   /** Whether Build placed a win route; null below bracket 3, where it places none. */
   winRoute: boolean | null;
   hardToCast: number;
-  /** Cards out of place on the curve: half the summed gap between each bar and its target. */
+  /** Cards out of place on the curve (`curveCardsOff`): the fewest cards to add, take out or move to match every bar. */
   curveCardsOff: number;
   meanManaValue: number;
   targetManaValue: number;
@@ -224,7 +224,7 @@ export function checkBuild(input: ChecklistInput): BuildChecklist {
     issues: [...input.issues],
     winRoute: asked >= WIN_ROUTE_FROM_BRACKET ? input.winRoute : null,
     hardToCast: report.mana.hardToCast.filter((h) => !h.commander).length,
-    curveCardsOff: report.curve.bars.reduce((sum, b) => sum + Math.abs(b.value - b.target), 0) / 2,
+    curveCardsOff: report.curve.cardsOff,
     meanManaValue: curveMeanManaValue(tally.curve),
     targetManaValue: curveMeanManaValue(targets.curve),
     wipes: copies(input.isWipe),
@@ -287,7 +287,7 @@ export interface CellSummary {
   builds: number;
   /** Builds with every Deck stats line (curve included) in range. */
   allLinesOk: number;
-  /** The same with the curve set aside: every bar in range is rare, so this one shows movement on the rest. */
+  /** The same with the curve set aside, so movement on the rest shows apart from the curve. */
   allButCurveOk: number;
   /** The same against the bracket group's targets; null without them. */
   bandAllButCurveOk: number | null;
@@ -304,6 +304,11 @@ export interface CellSummary {
   hardToCast: MeasureSummary;
   openSlots: MeasureSummary;
   curveCardsOff: number;
+  /**
+   * The spread of cards out of place on the curve: the quarter, half and three-quarter marks. Read on players' decks,
+   * it sets how many cards the curve line forgives (`CURVE_CARDS_OFF_MAX`, T144).
+   */
+  curveCardsOffQuartiles: [number, number, number];
   meanManaValue: number;
   targetManaValue: number;
   wipes: MeasureSummary;
@@ -328,6 +333,16 @@ export interface ChecklistSummary {
 export const cellKey = (group: string, mode: string, ask: string): string => `${group} | ${mode} | ${ask}`;
 
 const meanOf = (xs: readonly number[]) => (xs.length === 0 ? 0 : xs.reduce((a, b) => a + b, 0) / xs.length);
+/** The quarter marks of a spread. */
+const QUARTILES = [0.25, 0.5, 0.75] as const;
+/** The value at share `q` of a sorted list, by linear interpolation between the two nearest ranks. */
+const quantileOf = (sorted: readonly number[], q: number) => {
+  if (sorted.length === 0) return 0;
+  const at = (sorted.length - 1) * q;
+  const below = Math.floor(at);
+  const above = Math.min(below + 1, sorted.length - 1);
+  return sorted[below]! + (sorted[above]! - sorted[below]!) * (at - below);
+};
 /** A count's mean, with the builds where it is 0 (`zeroIsGood` false) or above 0 (true). */
 const measure = (xs: readonly number[], zeroIsGood: boolean): MeasureSummary => ({
   mean: meanOf(xs),
@@ -409,6 +424,10 @@ export function summariseCell(builds: readonly BuildChecklist[]): CellSummary {
       true,
     ),
     curveCardsOff: meanOf(builds.map((b) => b.curveCardsOff)),
+    curveCardsOffQuartiles: (() => {
+      const sorted = builds.map((b) => b.curveCardsOff).sort((a, b) => a - b);
+      return QUARTILES.map((q) => quantileOf(sorted, q)) as [number, number, number];
+    })(),
     meanManaValue: meanOf(builds.map((b) => b.meanManaValue)),
     targetManaValue: meanOf(builds.map((b) => b.targetManaValue)),
     wipes: measure(
@@ -548,6 +567,7 @@ export function checklistSection(
     yardHead,
     yardRule,
     yardRow('Curve: cards out of place', (c) => one(c.curveCardsOff)),
+    yardRow('Curve: cards out of place, quarter / half / three-quarter mark', (c) => c.curveCardsOffQuartiles.map(one).join(' / ')),
     yardRow('Curve: mean mana value / target', (c) => `${c.meanManaValue.toFixed(2)} / ${c.targetManaValue.toFixed(2)}`),
     yardRow('Hard-to-cast cards (builds with any)', (c) => any(c.hardToCast)),
     row('Open slots: the collection ran out (builds with any)', (c) => any(c.openSlots)),
