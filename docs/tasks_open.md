@@ -15,7 +15,6 @@ A ticket is a `### Tnnn: Title` heading, one line `Area · note`, then what is l
 
 Build · Plan `docs/plan_files/2026-12-15-pair-gate-bands.md` · Collection builds take cards only their set-mates vouch for (Gwen Stacy B3: Doc Ock's Henchmen, Doc Ock, Sinister Scientist; Spider-Punk lost). Fixes T144's finding: ManaBox builds hold about 15 cards almost never played with the commander (players' decks: 3)
 
-- [ ] Rebuild-test arms, pairing-carried count, the pick rule, `--pair-gate-at` and `--played-band asked` for the Build checklist
 - [ ] Run the rebuild test and the checklist, pick the threshold; check Add from a collection on Gwen
 - [ ] Blind review: Gwen Stacy, Gwenom and Liesa, Forgotten Archangel at brackets 3, 4 and 5, differing cards only; ships at 6 of 9
 - [ ] Hosted switch SQL and rollback

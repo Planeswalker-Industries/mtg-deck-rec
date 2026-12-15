@@ -1085,7 +1085,7 @@ describe("Build's scorer per mode and the pair gate (T127)", () => {
     const bandCorpus = { ...liveCorpus, bandDeckCounts: BAND_DECKS };
     const bandGate = withBuild(gated, { pairGateBands: 'askedOrHigher' });
     const at = (bracket: number, competitive = false, corpusOver: Partial<RankCorpus> = {}, scoring = bandGate) =>
-      pairGateRate(bandRates, { ...bandCorpus, ...corpusOver }, scoring, askedBandOf(bracket, competitive));
+      pairGateRate(bandRates, { ...bandCorpus, ...corpusOver }, scoring.build.pairGateBands, askedBandOf(bracket, competitive));
     const sum = (from: number) => BAND_DECKS.slice(from).reduce((a, b) => a + b, 0);
 
     it('reads the asked band and every band above it, tournament decks included', () => {

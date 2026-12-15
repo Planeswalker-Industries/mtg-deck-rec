@@ -1190,6 +1190,8 @@ export interface BuildOptions {
   competitive?: boolean;
   /** How far role quotas fill (`BuildInput.roleFill`). */
   roleFill?: 'target' | 'lowEdge';
+  /** false: the build reads no pairs, own or global, whatever the scorer (the rebuild test's no-pair build, T145). */
+  pairs?: boolean;
 }
 
 /**
@@ -1245,7 +1247,7 @@ export function buildFor(
   }
   for (const card of data.basics.values()) cards.set(card.summary.id as number, card);
   // The pair gate and the scorer per mode come from `settings.scoring.build`, as in the app.
-  const affinity = model.affinityFor(poolIds, 0, () => false);
+  const affinity = options.pairs === false ? null : model.affinityFor(poolIds, 0, () => false);
   const built = buildDeck({
     context: {
       deck: { commanders: commanderIds as CardId[], cards: [] },

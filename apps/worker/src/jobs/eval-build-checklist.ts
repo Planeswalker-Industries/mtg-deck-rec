@@ -8,7 +8,16 @@ import {
 } from '@mtg/core/commander';
 import type { Bracket, CardId, CardSummary, StatTargets } from '@mtg/core/contract';
 import { buildTally, toTallyCard, type DeckTally, type TallyEntry } from '@mtg/core/journey';
-import { commanderShare, manaSymbols, splitBasics, STAT_CARD_TYPES, statCardType } from '@mtg/core/scoring';
+import {
+  commanderShare,
+  manaSymbols,
+  pairGateRate,
+  splitBasics,
+  STAT_CARD_TYPES,
+  statCardType,
+  type CardPlayRates,
+  type RankCorpus,
+} from '@mtg/core/scoring';
 import type { BracketData } from '../lib/bracket-data';
 import { TOPDECK_SOURCE } from '../lib/corpus';
 import { checkBuild, completeComboList, type BuildChecklist, type InteractionKind } from './build-checklist';
@@ -44,6 +53,24 @@ export const NOT_OWNED_ISSUE = 'NOT_OWNED';
 
 const round1 = (n: number) => Math.round(n * 10) / 10;
 
+/** Where "almost never played" reads a card's rate: every bracket (T142), or the asked bracket's band and above (T145). */
+export type PlayedBand = 'all' | 'asked';
+
+/**
+ * A card's rate for "almost never played": its inclusion under the commander over every bracket (null with none), or
+ * with 'asked' as the band gate reads it: the asked band and every band above it, every bracket when those bands hold
+ * under minDecks decks or their counts are unknown (`pairGateRate`).
+ */
+export function playedRate(
+  rates: CardPlayRates,
+  corpus: Pick<RankCorpus, 'settings' | 'bandDeckCounts'>,
+  band: BracketBand,
+  playedBand: PlayedBand,
+): number | null {
+  if (playedBand === 'all') return rates.commanderRate?.inclusion ?? null;
+  return pairGateRate(new Map([[0, rates]]), corpus, 'askedOrHigher', band)(0);
+}
+
 export interface GraderInput {
   data: Data;
   /** Anchored to the base side (`anchoredBrackets`), as the builds read them. */
@@ -56,6 +83,9 @@ export interface GraderInput {
   cardTags: ReadonlyMap<number, readonly number[]>;
   tagIds: readonly string[];
   keywords: ReadonlyMap<number, readonly string[]>;
+  /** "Almost never played": under this share of the commander's decks; 0 counts nothing. */
+  playedMin: number;
+  playedBand: PlayedBand;
 }
 
 export interface GradeInput {
@@ -262,9 +292,8 @@ export function checklistGrader(input: GraderInput) {
       isWipe,
       isTapland,
       interactionOf,
-      inclusion: (id) => g.model.rates(id).commanderRate?.inclusion ?? null,
-      // Without a pair gate set, nothing counts as almost never played.
-      playedMin: input.buildSettings.scoring.build.pairGatePlayedMin ?? 0,
+      inclusion: (id) => playedRate(g.model.rates(id), g.model.corpus, band, input.playedBand),
+      playedMin: input.playedMin,
       combos: completeComboList(ids, new Set(g.commanderIds), brackets.combosByCard),
       rules: brackets.rules,
       cards: brackets.cards,

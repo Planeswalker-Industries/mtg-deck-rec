@@ -188,19 +188,19 @@ export function landTargets(corpus: RankCorpus, identityMask: number, scoring: S
 
 /**
  * A card's played rate for the pair gate: its inclusion under the commander over every bracket (none known reads as 0),
- * or with `build.pairGateBands: 'askedOrHigher'` (T145) its share of the commander's decks in `band` and every band
+ * or with `bands` 'askedOrHigher' (`build.pairGateBands`, T145) its share of the commander's decks in `band` and every band
  * above it, unsmoothed. The band read falls back to every bracket when those bands hold under `minDecks` decks, or when
  * the commander's or the card's band counts are unknown.
  */
 export function pairGateRate(
   rates: ReadonlyMap<number, CardPlayRates>,
   corpus: Pick<RankCorpus, 'settings' | 'bandDeckCounts'>,
-  scoring: ScoringConfig,
+  bands: ScoringConfig['build']['pairGateBands'],
   band: BracketBand,
 ): (id: number) => number {
   const all = (id: number) => rates.get(id)?.commanderRate?.inclusion ?? 0;
   const counts = corpus.bandDeckCounts;
-  if (scoring.build.pairGateBands !== 'askedOrHigher' || !counts) return all;
+  if (bands !== 'askedOrHigher' || !counts) return all;
   const from = BRACKET_BANDS.indexOf(band);
   const above = (row: BracketBandCounts) => row.slice(from).reduce((sum, n) => sum + n, 0);
   const decks = above(counts);
@@ -226,7 +226,7 @@ export function gatedLifts(
 ): PairLifts {
   const min = scoring.build.pairGatePlayedMin;
   if (min === undefined || corpus.effectiveDeckCount < corpus.settings.minDecks) return lifts;
-  const rate = pairGateRate(rates, corpus, scoring, band);
+  const rate = pairGateRate(rates, corpus, scoring.build.pairGateBands, band);
   const pass = (id: number) => rate(id) >= min;
   return { own: scoring.build.pairGateOwnPairs ? gatePairs(lifts.own, pass) : lifts.own, global: gatePairs(lifts.global, pass) };
 }

@@ -62,8 +62,9 @@ Commands:
                             instead of "recall rises"; buckets and non-staple recall are checked the same.
                             Exits 1 when the gate fails. Report in MTG_DATA_DIR/reports; reads only
   eval:ranker --snapshot file | --from file [--held-after YYYY-MM] [--fit-decks N] [--eval-decks N] [--guard J]
-              [--final] [--bracket-test] [--count-topdeck] [--rebuild [--rebuild-decks N] [--collections file]]
-              [--band-matched] [--bracket-builds --collections file [--also "name|name"] [--checklist-against file]]
+              [--final] [--bracket-test] [--count-topdeck] [--rebuild [--rebuild-decks N] [--collections file] [--pair-gate]]
+              [--band-matched] [--bracket-builds --collections file [--also "name|name"] [--checklist-against file]
+                [--pair-gate-at share] [--played-band asked]]
               [--without "feature[,feature…]"] [--row file.json]
               [--journey --ease-row v4.json [--ease-row-pruned v4.json --ease-links N] [--rebuild-decks N]
               [--swap-pick arm] [--fix-pick arm]]
@@ -77,7 +78,9 @@ Commands:
                             Build's scorer per mode (v2, v2 + the pair gate, the blend + the gate), each deck rebuilt
                             from its own cards plus a binder and from all cards, graded on what of the deck comes
                             back, with the verdict rule's pick per mode; --collections adds the real-collection pass
-                            (a file from eval:collections).
+                            (a file from eval:collections). With --pair-gate (T145) the arms are the pair gate's:
+                            live (today's gate over every bracket) against the band gate (the asked bracket and
+                            above, own pairs gated) at each candidate threshold, with the pick rule's threshold.
                             --band-matched fits bracket-specific play rates. With --bracket-builds, it enables the
                             matched blend and the exclusive power ceiling. Supply the fitted v2 with --row.
                             --bracket-builds runs the bracket check (T139) on the same split: the base's 50
@@ -89,6 +92,8 @@ Commands:
                             Each build is also graded on the Build checklist (T142): the Deck stats lines and every
                             bracket limit at the bracket asked, written to build-checklist-<stamp>.json; with
                             --checklist-against an earlier such file, the report lists every line that got worse.
+                            --pair-gate-at builds with the band gate at that share (T145); --played-band asked makes
+                            the checklist's "almost never played" read the asked bracket and above (its own switch).
                             --without "new card" also fits the exported v2 row with those features (names from the v2
                             list) held at 0: their columns leave the solve, so the other weights re-fit; graded as
                             "app v2 refit without ..." beside "app v2"; writes learned-ranker-without-<name>-<stamp>.json
@@ -217,6 +222,13 @@ async function main(): Promise<void> {
       const easeNeutral = number('--ease-neutral');
       if (easeNeutral !== undefined && !(easeNeutral >= 0 && easeNeutral <= 1))
         throw new Error(`--ease-neutral takes a quantile from 0 to 1; got ${easeNeutral}.`);
+      const pairGateAt = number('--pair-gate-at');
+      if (pairGateAt !== undefined && pairGateAt >= 1)
+        throw new Error(`--pair-gate-at takes a share of decks, like 0.01; got ${pairGateAt}.`);
+      const playedBandFlag = flagValue(args, '--played-band');
+      if (playedBandFlag !== undefined && playedBandFlag !== 'asked' && playedBandFlag !== 'all')
+        throw new Error(`--played-band takes "asked" or "all"; got ${playedBandFlag}.`);
+      const playedBand = playedBandFlag ?? 'all';
       const easeLinks = number('--ease-links');
       if (easeLinks !== undefined && !(Number.isInteger(easeLinks) && easeLinks > 0))
         throw new Error(`--ease-links takes a count of links per card, like 50; got ${easeLinks}.`);
@@ -239,6 +251,9 @@ async function main(): Promise<void> {
         bandMatched: args.includes('--band-matched'),
         bracketBuilds: args.includes('--bracket-builds'),
         ...(flagValue(args, '--checklist-against') ? { checklistAgainst: flagValue(args, '--checklist-against') } : {}),
+        pairGate: args.includes('--pair-gate'),
+        ...(pairGateAt !== undefined ? { pairGateAt } : {}),
+        playedBand,
         ...(flagValue(args, '--also')
           ? {
               also: flagValue(args, '--also')!

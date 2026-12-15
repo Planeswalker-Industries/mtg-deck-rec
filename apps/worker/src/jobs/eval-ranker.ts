@@ -105,7 +105,7 @@ import {
   type Training,
 } from './eval-holdout';
 import { loadCollections } from './eval-collections';
-import { runRebuild } from './eval-rebuild';
+import { pairGateKeys, runRebuild } from './eval-rebuild';
 import { runBracketBuilds } from './eval-bracket-builds';
 import { runJourney } from './eval-journey';
 
@@ -1749,6 +1749,9 @@ export async function evalRanker({
   bracketBuilds = false,
   also,
   checklistAgainst,
+  pairGate = false,
+  pairGateAt,
+  playedBand = 'all',
   journey = false,
   swapPick,
   fixPick,
@@ -1807,6 +1810,15 @@ export async function evalRanker({
   also?: readonly string[];
   /** With `bracketBuilds`: an earlier Build checklist summary to list what got worse against (T142). */
   checklistAgainst?: string;
+  /** With `rebuild`: the pair gate's arms and pick (T145) in place of the scorer arms. */
+  pairGate?: boolean;
+  /** With `bracketBuilds`: build with the band gate at this threshold, own pairs gated (T145). */
+  pairGateAt?: number;
+  /**
+   * With `bracketBuilds`: where the checklist's "almost never played" reads a card's rate, every bracket ('all', as
+   * T142) or the asked bracket's band and above ('asked', T145). Its own switch: `pairGateAt` never moves it.
+   */
+  playedBand?: 'all' | 'asked';
   /** The journey test (T125 Task 7b) on this split: EASE in Swap and Fix, with the v4 row from `easeRowFile`. */
   journey?: boolean;
   /** The swap arm the development half chose, for the final half's verdict. */
@@ -1953,6 +1965,9 @@ export async function evalRanker({
     }
     const buildScoring = parseScoringConfig(learned);
     if (bandMatched) buildScoring.corpus.bandMatched = true;
+    // The checklist's bar is the snapshot's own gate, read before `--pair-gate-at` moves Build's (T145).
+    const playedMin = buildScoring.build.pairGatePlayedMin ?? 0;
+    if (pairGateAt !== undefined) buildScoring.build = { ...buildScoring.build, ...pairGateKeys({ bandMin: pairGateAt }) };
     const file = runBracketBuilds({
       data,
       brackets,
@@ -1969,10 +1984,14 @@ export async function evalRanker({
       keywords: content.keywords,
       ...(also ? { also } : {}),
       ...(checklistAgainst ? { checklistAgainst } : {}),
+      playedMin,
+      playedBand,
       describe:
         `Run ${new Date().toISOString()} on the ${snapshot.remote ? 'hosted' : 'local'} snapshot of ${snapshot.takenAt}: decks updated after ${heldAfter} held out; ` +
         `every rate, pair and cut point from ${base.length} base decks (${baseBySource}; TopDeck ${config.countTopdeckDecks ? 'counted' : 'not counted'} in the rates). ` +
-        `Band-matched blend and Build ceiling: ${bandMatched ? 'on' : 'off'}. Learned row: ${rowFile ? `the row from ${rowFile}` : "the snapshot's"} (${buildScoring.learned?.fittedOn ?? 'no fit note'}). EDHREC off.`,
+        `Band-matched blend and Build ceiling: ${bandMatched ? 'on' : 'off'}. Learned row: ${rowFile ? `the row from ${rowFile}` : "the snapshot's"} (${buildScoring.learned?.fittedOn ?? 'no fit note'}). ` +
+        `Pair gate: ${pairGateAt === undefined ? "the snapshot's" : `the band gate at ${pairGateAt}, own pairs gated`}. ` +
+        `"Almost never played" reads ${playedBand === 'asked' ? "the asked bracket's band and above" : 'every bracket'}. EDHREC off.`,
     });
     console.log(`eval:ranker --bracket-builds: report in ${file} (${Math.round((Date.now() - started) / MS_PER_SECOND)} s).`);
     return;
@@ -1997,6 +2016,7 @@ export async function evalRanker({
       ...(rebuildDecks ? { decks: rebuildDecks } : {}),
       ...(collections ? { collections: loadCollections(collections) } : {}),
       final,
+      pairGate,
       describe:
         `Run ${new Date().toISOString()} on the ${snapshot.remote ? 'hosted' : 'local'} snapshot of ${snapshot.takenAt}: decks updated after ${heldAfter} held out; ` +
         `every rate, pair and donor deck from ${base.length} base decks (${baseBySource}; TopDeck ${config.countTopdeckDecks ? 'counted' : 'not counted'}), ` +

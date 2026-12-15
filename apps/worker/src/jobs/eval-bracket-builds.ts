@@ -31,7 +31,7 @@ import {
   type BuildChecklist,
   type ChecklistSummary,
 } from './build-checklist';
-import { checklistGrader, STRATUM_TITLE, strataOf, type Stratum } from './eval-build-checklist';
+import { checklistGrader, STRATUM_TITLE, strataOf, type PlayedBand, type Stratum } from './eval-build-checklist';
 import {
   anchoredBrackets,
   aggregate,
@@ -150,6 +150,10 @@ export interface BracketBuildsInput {
   also?: readonly string[];
   /** A Build checklist summary from an earlier run (`build-checklist-<time>.json`): the report lists what moved. */
   checklistAgainst?: string;
+  /** The checklist's "almost never played" bar: the snapshot's pair gate, whatever gate the builds ran with (T145). */
+  playedMin: number;
+  /** Where that bar reads a card's rate: every bracket, or the asked bracket's band and above (T145). */
+  playedBand: PlayedBand;
   describe: string;
 }
 
@@ -270,6 +274,8 @@ export function runBracketBuilds(input: BracketBuildsInput): string {
     cardTags: input.cardTags,
     tagIds: input.tagIds,
     keywords: input.keywords,
+    playedMin: input.playedMin,
+    playedBand: input.playedBand,
   });
   const checklists: { group: 'top' | Stratum; mode: string; ask: string; checklist: BuildChecklist }[] = [];
   const yardstick: BuildChecklist[] = [];
@@ -539,8 +545,9 @@ function checklistIntro(strata: ReadonlyMap<Stratum, readonly { key: string }[]>
       '`-artifact`, `-enchantment`, any of them through `removal-permanent`), graveyard hate (`hate-graveyard`), ' +
       'counterspells, instant-speed interaction (removal or counterspells that are instants or have flash), tapped lands ' +
       "(`tapland`), hard-to-cast cards (the mana base's own check), cards almost never played with the commander (under " +
-      "`scoring.build.pairGatePlayedMin` of its decks), the curve's cards out of place and mean mana value, and the win " +
-      'route at 3 to 5.',
+      "the snapshot's `scoring.build.pairGatePlayedMin` of its decks; with `--played-band asked`, of its decks in the asked " +
+      "bracket's band and every band above it, as the band gate reads them), the curve's cards out of place and mean mana " +
+      'value, and the win route at 3 to 5.',
     '',
     `Samples: the top 50 commander sets (from every card, ManaBox and the further collections), and beside them ` +
       [...strata].map(([s, sample]) => `${STRATUM_TITLE[s].toLowerCase()} (${sample.length})`).join(', ') +
