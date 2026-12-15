@@ -931,12 +931,8 @@ export function buildDeck(input: BuildInput): BuildRanking {
   const complete = bracketFacts.combos.filter((c) => c.pieces.every((p) => finalSet.has(p))).map((c) => ({ ...c, missing: null }));
   let signals = bracketSignals(finalIds, isGameChanger, bracketFacts.cards, complete.filter(isCheckedComplete), rules);
   if (power?.cuts) {
-    signals = readPower(
-      signals,
-      main.filter((id) => !(bracketFacts.catalog?.get(id)?.land ?? isLand(id))),
-      power.cuts,
-      power.rate,
-    );
+    const spells = main.filter((id) => !(bracketFacts.catalog?.get(id)?.land ?? isLand(id)));
+    signals = readPower(signals, spells, power.cuts, power.rate);
     if (bracketFacts.catalog) {
       const guard = changeGuard(main, commanders, bracket, bracketFacts);
       signals.liftIds = liftCards(
@@ -950,6 +946,8 @@ export function buildDeck(input: BuildInput): BuildRanking {
           (context.includeGameChangers || !isGameChanger(id)) &&
           affordable(id),
         (id) => fromCollection && (cards.has(id) ? supplied(id) : availability.of(id).status === 'available'),
+        // Sized to the bracket's window, so the power offer's rebuild doesn't overshoot it (Gwen at 3, 2026-12-15).
+        power.target ? { spellRates: spells.map(power.rate), target: power.target, ceiling: power.ceiling } : undefined,
       );
     }
   }

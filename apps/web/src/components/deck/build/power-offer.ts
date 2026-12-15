@@ -24,24 +24,35 @@ const cents = (card: CardSummary) => Math.round((card.price?.usd ?? 0) * 100);
  */
 export async function preparePowerOffer(before: BuildResult, context: RecContext, analysisIds: CardId[]): Promise<PowerOffer | null> {
   const { liftIds, competitiveShare } = before.bracketSignals;
-  // Analysis supplies candidates outside the current spending cap. Only the requested bracket's
-  // complete rebuild can establish whether they work together.
-  const ids = [...new Set([...liftIds, ...analysisIds])].slice(0, MAX_LIFT_CARDS);
+  // Both lists are sized to a bracket's window, so they are never added together: that pushed the share past the
+  // window (Gwen at 3, 2026-12-15). The analysis's list, which reaches outside the spending cap, stands in when the
+  // build found none. Only the requested bracket's complete rebuild can establish whether the cards work together.
+  const ids = (liftIds.length ? liftIds : analysisIds).slice(0, MAX_LIFT_CARDS);
   if (!ids.length || competitiveShare === null) return null;
-  const reserved = ids.map((cardId) => ({ cardId, section: "main" as const, quantity: 1 }));
-  const response = await getApis().recs.build({
-    context: { ...context, deck: { ...context.deck, cards: [...context.deck.cards, ...reserved] } },
-    fill: "none",
-  });
-  if (!response.ok) {
-    // A refusal that isn't a bug (a rate limit, a bad request) is the server's to log; anything else may be the browser's
-    // alone (a dropped connection), so it opens a ticket here. The player sees Dismiss in Fix Now's place.
-    if (!QUIET_CODES.has(response.error.code))
-      reportClientError("build.powerOffer", response.error.message, { code: response.error.code, context: { liftCards: ids.length } });
-    return null;
+  const rebuild = async (lifts: readonly CardId[]) => {
+    const reserved = lifts.map((cardId) => ({ cardId, section: "main" as const, quantity: 1 }));
+    const response = await getApis().recs.build({
+      context: { ...context, deck: { ...context.deck, cards: [...context.deck.cards, ...reserved] } },
+      fill: "none",
+    });
+    if (!response.ok) {
+      // A refusal that isn't a bug (a rate limit, a bad request) is the server's to log; anything else may be the
+      // browser's alone (a dropped connection), so it opens a ticket here. The player sees Dismiss in Fix Now's place.
+      if (!QUIET_CODES.has(response.error.code))
+        reportClientError("build.powerOffer", response.error.message, { code: response.error.code, context: { liftCards: lifts.length } });
+      return null;
+    }
+    return response.data;
+  };
+  let lifts = ids;
+  let next = await rebuild(lifts);
+  // The list's size is a projection; when the rebuild still lands over the bracket, one more try with the stronger half.
+  if (next && next.estimatedBracket > context.bracket && lifts.length > 1) {
+    lifts = lifts.slice(0, Math.ceil(lifts.length / 2));
+    next = await rebuild(lifts);
   }
-  const next = response.data;
   if (
+    !next ||
     next.estimatedBracket > context.bracket ||
     next.estimatedBracket < before.estimatedBracket ||
     (next.bracketSignals.competitiveShare ?? 0) <= competitiveShare ||
@@ -58,7 +69,7 @@ export async function preparePowerOffer(before: BuildResult, context: RecContext
     cards: group.cards.map((pick) => {
       const { card } = pick;
       const missing = !context.ownership || !pick.owned;
-      const reservedHere = pick.origin === "kept" && ids.includes(card.id);
+      const reservedHere = pick.origin === "kept" && lifts.includes(card.id);
       const origin = reservedHere ? (context.ownership && missing ? "fill" : "pick") : pick.origin;
       if (origin === "fill") fills.push(card);
       if (!old.has(card.id)) {

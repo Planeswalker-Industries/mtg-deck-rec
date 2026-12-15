@@ -4,6 +4,7 @@ import {
   readPower,
   liftCards,
   changeGuard,
+  powerCeiling,
   type PowerCatalog,
   companionRule,
   deckCombo,
@@ -218,20 +219,21 @@ export function analyzeDeck(
   const { catalog, rules } = bracket;
   if (catalog && rules.powerCuts) {
     const main = deck.cards.flatMap((e) => (e.section === "main" ? Array<number>(e.quantity).fill(e.cardId) : []));
-    signals = readPower(
-      signals,
-      main.filter((id) => !catalog.get(id)?.land),
-      rules.powerCuts,
-      (id) => catalog.get(id)?.rate ?? 0,
-    );
+    const rate = (id: number) => catalog.get(id)?.rate ?? 0;
+    const spells = main.filter((id) => !catalog.get(id)?.land);
+    signals = readPower(signals, spells, rules.powerCuts, rate);
     // DeckInput carries no requested bracket. Use the next band for analysis.
     const next = Math.min(CEDH_BRACKET, estimateBracket(signals, rules) + 1) as 3 | 4 | 5;
+    const target = rules.powerCuts[next];
     signals.liftIds = liftCards(
       catalog,
       new Set(deckCardIds),
       commanderRows.reduce((m, c) => m | c.color_identity, 0),
       signals.competitiveShare ?? 0,
       changeGuard(main, deck.commanders, next, bracket),
+      undefined,
+      // Sized to that band's window, as a build's lifts are.
+      target ? { spellRates: spells.map(rate), target, ceiling: powerCeiling(next, rules.powerCuts) } : undefined,
     );
   }
   const estimatedBracket = estimateBracket(signals, bracket.rules);
