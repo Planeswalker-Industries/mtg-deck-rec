@@ -142,7 +142,11 @@ function GameChangerSections({ data, onChange }: { data: AdminGameChangerList; o
             Flagged by Scryfall, not on our list{" "}
             <span className="font-mono text-base font-normal text-muted-foreground">{data.scryfallOnly.length}</span>
           </h2>
-          <p className="max-w-prose text-sm text-muted-foreground">These count as ordinary cards until one is added here.</p>
+          <p className="max-w-prose text-sm text-muted-foreground">
+            {data.cards.length > 0
+              ? "These count as ordinary cards until one is added here."
+              : "Until Wizards' list is imported (cli import:game-changers), these count as Game Changers, as Scryfall flags them, and edits here are refused."}
+          </p>
           <ul aria-labelledby="gc-scryfall-only" className={CARD_GRID}>
             {data.scryfallOnly.map((card) => (
               <li key={card.id} className="flex min-w-0 flex-col gap-1.5">

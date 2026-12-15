@@ -507,7 +507,7 @@ withoutOfferSkip("offers a collection import on every visit until there is one",
 
 test("the start form's budget validates", async ({ page }) => {
   await page.goto("/deck");
-  await expect(page.getByRole("combobox", { name: "Bracket" })).toHaveText("3 Upgraded");
+  await expect(page.getByRole("combobox", { name: "Bracket" })).toHaveText("3 Clash");
   const perCard = page.getByRole("textbox", { name: "Max per card" });
   // By text: Next's route announcer is a role="alert" too. The collection offer can open over the form as the first
   // value goes in and swallow it, so that one is retried until it lands.
@@ -530,7 +530,7 @@ async function analyzeAtBracketTwo(page: Page) {
   await page.goto("/deck");
   await page.getByRole("button", { name: "Use sample deck" }).click();
   await page.getByRole("combobox", { name: "Bracket" }).click();
-  await page.getByRole("option", { name: "2 Core" }).click();
+  await page.getByRole("option", { name: "2 Battlecruiser" }).click();
   await page.getByRole("button", { name: "Analyze deck" }).click();
   const warning = page.getByRole("dialog", { name: "Deck Bracket 3" });
   await expect(warning).toBeVisible({ timeout: 60_000 });

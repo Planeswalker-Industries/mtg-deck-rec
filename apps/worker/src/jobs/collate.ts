@@ -597,7 +597,8 @@ const RESULT_STATUSES = { standalone: 'S', contextual: 'C', hidden: 'H' } as con
 async function collateSpellbook(ctx: Context, fetchRunId: number) {
   const { sql } = ctx;
   const [rulesRow] = await sql<{ value: unknown }[]>`select value from public.app_config where key = 'brackets'`;
-  const twoCardFrom = parseBracketRules(rulesRow?.value).twoCardComboFromBracket;
+  // Without the setting, null: greatest() skips it and the combo keeps Spellbook's label.
+  const twoCardFrom = parseBracketRules(rulesRow?.value).twoCardComboFromBracket ?? null;
   const db = await reserve(sql);
   try {
     await db`begin`;
@@ -696,7 +697,7 @@ async function collateSpellbook(ctx: Context, fetchRunId: number) {
       } = counts ?? {};
       record(ctx, 'spellbook', { combos, kept, written, removed, unresolved, unknownTag, unknownStatus, banned, raised });
       console.log(
-        `corpus_collate: spellbook: ${combos} combos → ${kept} kept (${raised} two-card combos raised to bracket ${twoCardFrom}); ` +
+        `corpus_collate: spellbook: ${combos} combos → ${kept} kept (${raised} two-card combos raised to bracket ${twoCardFrom ?? '(no setting)'}); ` +
           `${written} written, ${removed} removed ` +
           `(left out: ${unresolved} naming a card the catalog lacks, ${banned} banned, ${unknownTag} unknown tags, ${unknownStatus} unknown results)`,
       );

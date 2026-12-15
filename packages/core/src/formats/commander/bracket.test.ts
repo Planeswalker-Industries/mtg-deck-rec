@@ -138,8 +138,29 @@ describe('bracketCardsFrom', () => {
     expect(cards.massLandDenial.has(SWORDS)).toBe(true);
   });
 
+  it('reads the flagged Game Changers', () => {
+    expect(bracketCardsFrom({ gameChangers: [SOL_RING] }).gameChangers?.has(SOL_RING)).toBe(true);
+  });
+
   it('reads a row without categories as none', () => {
     expect(bracketCardsFrom({}).gameChangerCategories?.size).toBe(0);
+  });
+});
+
+describe('parseBracketRules', () => {
+  it('reads settings from before the December 2026 keys as no limits and Spellbook labels', () => {
+    const rules = parseBracketRules({
+      massLandDenialTagIds: [],
+      extraTurnTagIds: [],
+      massLandDenialFromBracket: 4,
+      maxExtraTurnCards: {},
+      extraTurnLoopResults: [],
+      extraTurnLoopFromBracket: 4,
+    });
+    expect(gameChangerLimit(3, rules)).toBe(Number.POSITIVE_INFINITY);
+    expect(categoryLimit('permanent_fast_mana', 3, rules)).toBe(Number.POSITIVE_INFINITY);
+    expect(comboMinBracket({ minBracket: 2, pieces: [1, 2], templateNames: [] }, rules)).toBe(2);
+    expect(bracketLimitsOf(rules, {}).twoCardComboFromBracket).toBeUndefined();
   });
 });
 
@@ -265,6 +286,16 @@ describe('the December 2026 limits', () => {
       expect(guard(atCap, 4, FAST_MANA[0])(FAST_MANA[3]!)).toBe(true);
       // Taking out a card of another kind frees no fast mana slot.
       expect(guard(atCap, 4, PLAIN[0])(FAST_MANA[3]!)).toBe(false);
+    });
+
+    it('counts flagged Game Changers before the list is imported and with no power catalog', () => {
+      const flaggedOnly = {
+        rules: RULES,
+        cards: { ...cards, gameChangers: new Set(TUTORS), gameChangerCategories: new Map() },
+        combos: [],
+      };
+      expect(changeGuard([...PLAIN, ...TUTORS.slice(0, 3)], [], 3, flaggedOnly)(TUTORS[3]!)).toBe(false);
+      expect(changeGuard([...PLAIN, ...TUTORS.slice(0, 2)], [], 3, flaggedOnly)(TUTORS[3]!)).toBe(true);
     });
 
     it('holds the Game Changer total across categories', () => {

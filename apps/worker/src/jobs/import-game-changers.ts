@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { normalizeName, parseCsv } from '@mtg/core/parse';
 import { connect } from '../lib/db';
+import { refreshWebCacheTags, type CacheTag } from '../lib/web-app';
 
 /**
  * `cli import:game-changers <csv> [--apply --source <url>]` (T141): Wizards' Game Changer list → public.game_changer_cards,
@@ -17,6 +18,12 @@ const CSV_HEADER = ['name', 'category'];
  * Alchemy names are not how Wizards names a card, so a list naming one is more likely a typo than meant.
  */
 const LIST_NAME_KINDS = ['full', 'face'] as const;
+
+/**
+ * Web caches that show `cards.game_changer`: cached swap pools (`recs`) leave Game Changers out at brackets 1 and 2,
+ * and card pages (`catalog`) show the flag.
+ */
+const CACHES_A_GAME_CHANGER_FEEDS: readonly CacheTag[] = ['recs', 'catalog'];
 
 /** A source URL longer than this is refused (game_changer_cards.source_url's check). */
 const MAX_SOURCE_URL_LENGTH = 500;
@@ -38,11 +45,15 @@ export interface CategoryRow {
   name: string;
 }
 
-/** The CSV's rows. Throws on a missing header or a row without both fields. */
+/**
+ * The CSV's rows. Throws on a missing header, a row without both fields, or no rows at all: an empty list would take
+ * every card off the list and clear every Game Changer flag.
+ */
 export function parseGameChangerCsv(text: string): GameChangerEntry[] {
   const [header, ...rows] = parseCsv(text);
   if (!header || header.map((h) => h.toLowerCase()).join(',') !== CSV_HEADER.join(','))
     throw new Error(`The file must start with the header ${CSV_HEADER.join(',')}.`);
+  if (rows.length === 0) throw new Error('The file lists no cards.');
   return rows.map((row, i) => {
     const [name = '', category = ''] = row;
     // Row 1 is the header.
@@ -213,6 +224,7 @@ export async function importGameChangers(opts: { file: string; apply: boolean; s
       return row?.n ?? 0;
     });
     console.log(`Applied: ${changed} list row(s) written, cards.game_changer set on ${flagged} card(s).`);
+    if (changed + flagged > 0) await refreshWebCacheTags('import:game-changers', CACHES_A_GAME_CHANGER_FEEDS);
   } finally {
     await sql.end();
   }

@@ -1,5 +1,6 @@
 import type { Result } from "@mtg/core/contract";
 import { parseInput } from "@mtg/core/schemas";
+import { revalidateTag } from "next/cache";
 import { setAdminGameChangerInputSchema } from "@/lib/admin/schemas";
 import type { AdminGameChangerList } from "@/lib/admin/types";
 import { GAME_CHANGERS_AREA, getAdminGameChangers, setAdminGameChanger } from "@/lib/server/admin";
@@ -17,6 +18,13 @@ import { adminErrorResponse, beginAdminRequest } from "@/lib/server/admin-route"
  */
 
 const NO_STORE = { "Cache-Control": "no-store" } as const;
+
+/**
+ * What a Game Changer edit changes beyond the bracket checks: cached swap pools (`recs`) leave Game Changers out at
+ * brackets 1 and 2, and card pages (`catalog`) show the flag. "max" serves each stale page once while the new one
+ * renders, the same as after a sync.
+ */
+const CACHES_A_GAME_CHANGER_FEEDS = ["recs", "catalog"] as const;
 
 export async function GET(request: Request): Promise<Response> {
   const session = await beginAdminRequest(request);
@@ -37,6 +45,7 @@ export async function PUT(request: Request): Promise<Response> {
   if (!input.ok) return adminErrorResponse(input.error);
   try {
     const changed = await setAdminGameChanger(session.db, input.data);
+    if (changed) for (const tag of CACHES_A_GAME_CHANGER_FEEDS) revalidateTag(tag, "max");
     return Response.json({ ok: true, data: { changed } } satisfies Result<{ changed: boolean }>, { headers: NO_STORE });
   } catch (err) {
     return adminErrorResponse(err, GAME_CHANGERS_AREA);

@@ -45,7 +45,8 @@ $$;
 revoke execute on function public.admin_game_changers() from public, anon;
 grant execute on function public.admin_game_changers() to authenticated, service_role;
 
--- Puts one card on the list in a category, moves it to another, or (category null) takes it off. Records the admin as
+-- Puts one card on the list in a category, moves it to another, or (category null) takes it off; refused before the
+-- first import. Records the admin as
 -- updated_by and clears source_url (an admin edit is not Wizards' list), writes an audit row when something changed,
 -- and applies the list to cards.game_changer. Returns whether the list changed.
 create function public.admin_set_game_changer(p_card_id integer, p_category text default null)
@@ -64,6 +65,11 @@ begin
   end if;
   if p_category is not null and not exists (select 1 from public.game_changer_categories where key = p_category) then
     raise exception 'No such category.' using errcode = 'check_violation';
+  end if;
+  -- Until Wizards' list is imported, cards.game_changer still holds Scryfall's flags, and applying a list of one card
+  -- would clear every other. (A list emptied by removing its last card has cleared every flag, so adds work again.)
+  if not exists (select 1 from public.game_changer_cards) and exists (select 1 from public.cards where game_changer) then
+    raise exception 'Import Wizards'' list first (cli import:game-changers).' using errcode = 'check_violation';
   end if;
 
   select category_key into v_before from public.game_changer_cards where card_id = p_card_id for update;

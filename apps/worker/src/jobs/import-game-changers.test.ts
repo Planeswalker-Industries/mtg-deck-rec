@@ -30,6 +30,10 @@ describe('parseGameChangerCsv', () => {
     ]);
   });
 
+  it('refuses a file that lists no cards', () => {
+    expect(() => parseGameChangerCsv('name,category\n')).toThrow(/no cards/);
+  });
+
   it('refuses a file without the name,category header', () => {
     expect(() => parseGameChangerCsv('card,kind\nCard One,alpha\n')).toThrow(/name,category/);
   });

@@ -113,6 +113,21 @@ select chk('removal clears the flag', not (select game_changer from public.cards
 select chk('one audit row for the removal',
   (select count(*) from public.audit_log where action = 'admin.game_changer_remove' and payload ->> 'card_id' = :'a') = 1);
 
+-- === before the first import: the list is empty and cards.game_changer holds Scryfall's flags ===
+delete from public.game_changer_cards;
+update public.cards set game_changer = true where id = :b;
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"eeeeeeee-0000-4000-8000-000000000001"}';
+do $$
+begin
+  perform public.admin_set_game_changer((select id from public.cards where slug = 'zz-gc-admin-a'), 'tutors');
+  perform chk('an edit before the first import is refused', false, 'it answered');
+exception when check_violation then
+  perform chk('an edit before the first import is refused', true, sqlerrm);
+end $$;
+reset role;
+select chk('the refused edit kept Scryfall''s flags', (select game_changer from public.cards where id = :b));
+
 select name, case when ok then 'PASS' else 'FAIL' end as result, detail from t order by ctid;
 select count(*) filter (where not ok) as failures, count(*) as total from t;
 

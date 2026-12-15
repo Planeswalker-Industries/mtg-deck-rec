@@ -11,12 +11,6 @@ A ticket is a `### Tnnn: Title` heading, one line `Area · note`, then what is l
 
 ## Now
 
-### T141: Commander brackets, December 2026
-
-Formats · Wizards' 2026-12-14 Brackets Beta Update and unbans; plan `docs/plan_files/2026-12-14-brackets-dec-2026.md` (local)
-
-- [ ] Sprint end: review, checks, PR
-
 ### T124: Hosted checks
 
 Ops · Claude, with the read-only role and production · Absorbs the open checks of T032, T033 and the error-tickets build

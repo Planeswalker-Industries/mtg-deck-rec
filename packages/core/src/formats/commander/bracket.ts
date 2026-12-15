@@ -69,10 +69,12 @@ export const bracketRulesSchema = z.object({
   maxExtraTurnCards: perBracketLimits,
   extraTurnLoopResults: z.array(z.string()),
   extraTurnLoopFromBracket: bracketNumber,
-  gameChangerLimits: perBracketLimits,
+  // The three Dec 2026 keys (T141) may be missing while a deploy runs ahead of its migration (a develop preview reads
+  // main's settings): no Game Changer or category limits, and combos keep Spellbook's label.
+  gameChangerLimits: perBracketLimits.default({}),
   /** By `game_changer_categories.key`; a category not listed has no limit of its own. */
-  categoryLimits: z.record(z.string(), perBracketLimits),
-  twoCardComboFromBracket: bracketNumber,
+  categoryLimits: z.record(z.string(), perBracketLimits).default({}),
+  twoCardComboFromBracket: bracketNumber.optional(),
   winRoutes: winRoutesSchema.optional(),
 });
 
@@ -109,7 +111,7 @@ export function bracketLimitsOf(rules: BracketRules, cards: Pick<BracketCards, '
     extraTurnLoopFromBracket: rules.extraTurnLoopFromBracket as Bracket,
     gameChangerLimits: rules.gameChangerLimits,
     categoryLimits: rules.categoryLimits,
-    twoCardComboFromBracket: rules.twoCardComboFromBracket as Bracket,
+    ...(rules.twoCardComboFromBracket !== undefined ? { twoCardComboFromBracket: rules.twoCardComboFromBracket as Bracket } : {}),
     gameChangerCategories,
   };
 }
@@ -187,14 +189,14 @@ export function bracketLimitUse(
 
 /**
  * A combo's minimum bracket under our rules: Spellbook's label, raised to `twoCardComboFromBracket` when it has two
- * pieces (cards, commanders and template slots all count). Collate stores the same value; reading it here again keeps
- * the rule while stored combos still carry the label alone.
+ * pieces (cards, commanders and template slots all count; without the setting, the label alone). Collate stores the
+ * same value; reading it here again keeps the rule while stored combos still carry the label alone.
  */
 export const comboMinBracket = (
   combo: Pick<ComboFacts, 'minBracket' | 'pieces' | 'templateNames'>,
   rules: Pick<BracketRules, 'twoCardComboFromBracket'>,
 ): number =>
-  combo.pieces.length + combo.templateNames.length === TWO_CARD_COMBO_PIECES
+  rules.twoCardComboFromBracket !== undefined && combo.pieces.length + combo.templateNames.length === TWO_CARD_COMBO_PIECES
     ? Math.max(combo.minBracket, rules.twoCardComboFromBracket)
     : combo.minBracket;
 
@@ -204,6 +206,8 @@ export interface BracketCards {
   extraTurns: ReadonlySet<number>;
   /** Cards per win role (`winRoutes.tagIds`); absent before the rules name any. */
   winRoles?: Partial<Record<WinRole, ReadonlySet<number>>>;
+  /** Every card `cards.game_changer` flags: Scryfall's flags until our list is first imported (T141). */
+  gameChangers?: ReadonlySet<number>;
   /** Each Game Changer's official category key (`game_changer_categories`), by card; absent: none known (T141). */
   gameChangerCategories?: ReadonlyMap<number, string>;
   /** Every official category, in its order, with its name. */
@@ -215,6 +219,7 @@ export interface BracketCardsRow {
   massLandDenial?: number[];
   extraTurns?: number[];
   winRoles?: Partial<Record<string, number[]>>;
+  gameChangers?: number[];
   gameChangerCategories?: { card_id: number; category_key: string }[];
   gameChangerCategoryNames?: { key: string; name: string }[];
 }
@@ -226,6 +231,7 @@ export function bracketCardsFrom(row: BracketCardsRow): BracketCards {
     massLandDenial: new Set(row.massLandDenial ?? []),
     extraTurns: new Set(row.extraTurns ?? []),
     winRoles: Object.fromEntries(WIN_ROLES.flatMap((role) => (roles[role] ? [[role, new Set(roles[role])]] : []))),
+    gameChangers: new Set(row.gameChangers ?? []),
     gameChangerCategories: new Map((row.gameChangerCategories ?? []).map((g) => [g.card_id, g.category_key])),
     categoryNames: row.gameChangerCategoryNames ?? [],
   };
@@ -577,9 +583,11 @@ export function changeGuard(
   const remaining = spells(after.slice(0, after.length - commanders.length));
   const sum = remaining.reduce((total, id) => total + rate(id), 0);
   const ceiling = rules.powerCuts ? powerCeiling(chosen, rules.powerCuts) : Infinity;
-  // Our list names every Game Changer; the catalog's flag covers the time before it is imported.
+  // `cards.game_changer` decides, read from the bracket cards, so it holds with no power catalog and before our list is
+  // first imported; the catalog and the list carry the same flag.
   const categoryOf = (id: number) => cards.gameChangerCategories?.get(id);
-  const gc = (id: number) => catalog?.get(id)?.gameChanger ?? cards.gameChangerCategories?.has(id) ?? false;
+  const gc = (id: number) =>
+    (cards.gameChangers?.has(id) ?? false) || (catalog?.get(id)?.gameChanger ?? false) || (cards.gameChangerCategories?.has(id) ?? false);
   const turns = (id: number) => cards.extraTurns.has(id);
   /** The limited kinds a card is of: Game Changer, extra turns, its category. */
   const kindsOf = (id: number) => {
