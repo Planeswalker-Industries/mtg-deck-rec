@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import {
   cedhRates,
@@ -17,6 +17,21 @@ import type { ScoringConfig } from '@mtg/core/scoring';
 import type { BracketData } from '../lib/bracket-data';
 import { DATA_DIR } from '../lib/config';
 import { TOPDECK_SOURCE } from '../lib/corpus';
+import {
+  CHECKLIST_VERSION,
+  cellKey,
+  changesSection,
+  checklistChanges,
+  checklistSection,
+  DIGEST_HEAD,
+  digestRows,
+  parseChecklistSummary,
+  rulesBroken,
+  summariseCell,
+  type BuildChecklist,
+  type ChecklistSummary,
+} from './build-checklist';
+import { checklistGrader, STRATUM_TITLE, strataOf, type Stratum } from './eval-build-checklist';
 import {
   anchoredBrackets,
   aggregate,
@@ -124,11 +139,17 @@ export interface BracketBuildsInput {
   tagIds: readonly string[];
   /** The ManaBox collection's card ids (from `cli eval:collections --manabox`). */
   collection: ReadonlySet<number>;
+  /** More collections the top commanders are built from for the Build checklist only (T142), each with its label. */
+  binders?: readonly { label: string; ids: ReadonlySet<number> }[];
+  /** Scryfall keywords by card, lower case: flash counts as instant speed in the checklist. */
+  keywords: ReadonlyMap<number, readonly string[]>;
   /**
    * Commanders built beside the top ones, by the start of a commander's name (case ignored): shown in the per-commander
    * table only, so the reach tables always read the same commanders.
    */
   also?: readonly string[];
+  /** A Build checklist summary from an earlier run (`build-checklist-<time>.json`): the report lists what moved. */
+  checklistAgainst?: string;
   describe: string;
 }
 
@@ -144,6 +165,7 @@ interface BuildRow {
   open: number;
   /** All cards only: the share of the commander's held-out decks at this bracket the build holds; null without any. */
   recovery: number | null;
+  checklist: BuildChecklist;
 }
 
 /** Runs the bracket check and writes `bracket-builds-<time>.md` under MTG_DATA_DIR/reports; returns the report's path. */
@@ -237,6 +259,58 @@ export function runBracketBuilds(input: BracketBuildsInput): string {
   const topdeckByKey = groupBy(input.topdeckHeldOut, (d) => d.key);
   const buildSettings: Settings = { ...settings, scoring: input.scoring };
 
+  // The Build checklist (T142): targets as the app serves them, per bracket group, and each build's grade.
+  const grader = checklistGrader({
+    data,
+    brackets,
+    base,
+    topdeckBase: input.topdeckBase,
+    settings,
+    buildSettings,
+    cardTags: input.cardTags,
+    tagIds: input.tagIds,
+    keywords: input.keywords,
+  });
+  const checklists: { group: 'top' | Stratum; mode: string; ask: string; checklist: BuildChecklist }[] = [];
+  const yardstick: BuildChecklist[] = [];
+  const buildAt = (commanderIds: readonly number[], model: ReturnType<typeof setModel>, ask: Ask, owned?: ReadonlySet<number>) => {
+    // As `buildDeck` aims: Unlimited (5, switch off) at bracket 4's share with no ceiling, tournament play at 5's.
+    const { bracket: asked, competitive } = ask;
+    const ceiling = asked === 5 ? null : cuts[(asked + 1) as PowerGroup];
+    const target = asked === 2 ? 0 : (cuts[asked === 5 && !competitive ? HIGH_GROUP : asked] ?? 0);
+    return buildFor(commanderIds, asked, model, buildSettings, data, brackets, month, owned, {
+      ...(competitive ? { competitive } : {}),
+      ...(input.scoring.corpus.bandMatched ? { powerLimit: { cuts, ceiling: ceiling ?? Infinity, target, rate: cedhRate } } : {}),
+    });
+  };
+  /** A set's targets, today's and per bracket group, worked out once per set. */
+  const targetsOf = (key: string, model: ReturnType<typeof setModel>, decks: readonly EvalDeck[]) => {
+    const targets = grader.targetsFor(model, decks);
+    return { targets, bandTargets: grader.bandTargetsFor(targets, decks, grader.topdeckOf(key)) };
+  };
+  const gradeBuild = (
+    name: string,
+    commanderIds: readonly number[],
+    model: ReturnType<typeof setModel>,
+    sets: ReturnType<typeof targetsOf>,
+    ask: Ask,
+    built: ReturnType<typeof buildFor>,
+    owned?: ReadonlySet<number>,
+  ) =>
+    grader.grade({
+      name,
+      commanderIds,
+      cardIds: [...built.nonbasic],
+      basicEntries: built.basicEntries,
+      asked: ask.bracket,
+      competitive: ask.competitive,
+      ...sets,
+      model,
+      winRoute: built.winPlan !== null && built.winPlan !== undefined,
+      openSlots: built.open ?? 0,
+      ...(owned ? { owned } : {}),
+    });
+
   const plans: string[] = [];
   const rows: BuildRow[] = [];
   const names = new Map<string, string>();
@@ -245,30 +319,17 @@ export function runBracketBuilds(input: BracketBuildsInput): string {
       const commanderIds = decks[0]!.commanderIds;
       names.set(key, nameOf(commanderIds));
       const model = setModel(commanderIds, training, settings, data);
+      const sets = targetsOf(key, model, decks);
       // The commander's held-out decks by our bracket (5 in the high group), TopDeck's for tournament play.
       const answers = new Map<PowerGroup, EvalDeck[]>(POWER_GROUPS.map((g) => [g, []]));
       for (const d of heldOutByKey.get(key) ?? [])
         answers.get(Math.min(estimateDeck(d, data, brackets), HIGH_GROUP) as PowerGroup)?.push(d);
       answers.set(5, topdeckByKey.get(key) ?? []);
-      for (const { bracket: asked, competitive } of ASKS) {
+      for (const ask of ASKS) {
+        const { bracket: asked, competitive } = ask;
         for (const mode of ['allCards', 'collection'] as const) {
-          // As `buildDeck` aims: Unlimited (5, switch off) at bracket 4's share with no ceiling, tournament play at 5's.
-          const ceiling = asked === 5 ? null : cuts[(asked + 1) as PowerGroup];
-          const target = asked === 2 ? 0 : (cuts[asked === 5 && !competitive ? HIGH_GROUP : asked] ?? 0);
-          const built = buildFor(
-            commanderIds,
-            asked,
-            model,
-            buildSettings,
-            data,
-            brackets,
-            month,
-            mode === 'collection' ? input.collection : undefined,
-            {
-              ...(competitive ? { competitive } : {}),
-              ...(input.scoring.corpus.bandMatched ? { powerLimit: { cuts, ceiling: ceiling ?? Infinity, target, rate: cedhRate } } : {}),
-            },
-          );
+          const owned = mode === 'collection' ? input.collection : undefined;
+          const built = buildAt(commanderIds, model, ask, owned);
           const cardIds = [...built.nonbasic];
           if (input.scoring.corpus.bandMatched && built.estimate !== read(cardIds, commanderIds).shown)
             throw new Error('Build and independent reading differ for ' + names.get(key));
@@ -297,14 +358,118 @@ export function runBracketBuilds(input: BracketBuildsInput): string {
                   }),
                 )
               : null;
-          rows.push({ key, extra, asked, competitive, mode, reading: read(cardIds, commanderIds), open: built.open ?? 0, recovery });
+          const checklist = gradeBuild(names.get(key)!, commanderIds, model, sets, ask, built, owned);
+          if (!extra) checklists.push({ group: 'top', mode: CHECKLIST_MODE[mode], ask: ask.label, checklist });
+          rows.push({
+            key,
+            extra,
+            asked,
+            competitive,
+            mode,
+            reading: read(cardIds, commanderIds),
+            open: built.open ?? 0,
+            recovery,
+            checklist,
+          });
         }
       }
       console.log(`eval:ranker --bracket-builds: ${names.get(key)} built at brackets 2 to 5 (5 with the switch on and off).`);
     }
   });
 
+  // The checklist's wider sample: the top sets from more collections, and the strata from every card and ManaBox.
+  const strata = strataOf(ranked, new Set(keys.map((k) => k.key)), settings);
+  clock.time('checklist', () => {
+    for (const { key, decks } of top) {
+      const commanderIds = decks[0]!.commanderIds;
+      const model = setModel(commanderIds, training, settings, data);
+      const sets = targetsOf(key, model, decks);
+      // The yardstick: the set's own decks, a spread across its base decks.
+      const step = Math.max(1, Math.floor(decks.length / YARDSTICK_DECKS_PER_SET));
+      for (let i = 0; i < decks.length && i < step * YARDSTICK_DECKS_PER_SET; i += step)
+        yardstick.push(grader.gradePlayerDeck(decks[i]!, names.get(key)!, model, sets.targets, sets.bandTargets));
+      for (const binder of input.binders ?? [])
+        for (const ask of ASKS)
+          checklists.push({
+            group: 'top',
+            mode: binder.label,
+            ask: ask.label,
+            checklist: gradeBuild(
+              names.get(key)!,
+              commanderIds,
+              model,
+              sets,
+              ask,
+              buildAt(commanderIds, model, ask, binder.ids),
+              binder.ids,
+            ),
+          });
+    }
+    for (const [stratum, sample] of strata) {
+      for (const { key, decks } of sample) {
+        const commanderIds = decks[0]!.commanderIds;
+        const model = setModel(commanderIds, training, settings, data);
+        const sets = targetsOf(key, model, decks);
+        for (const mode of ['allCards', 'collection'] as const) {
+          const owned = mode === 'collection' ? input.collection : undefined;
+          for (const ask of ASKS)
+            checklists.push({
+              group: stratum,
+              mode: CHECKLIST_MODE[mode],
+              ask: ask.label,
+              checklist: gradeBuild(nameOf(commanderIds), commanderIds, model, sets, ask, buildAt(commanderIds, model, ask, owned), owned),
+            });
+        }
+      }
+      console.log(`eval:ranker --bracket-builds: checklist stratum "${stratum}" built (${sample.length} commander sets).`);
+    }
+  });
+
   const lines = report(rows, corpusRows, cuts, names, input, rates.size);
+  const summary = checklistSummary(checklists, input.describe, yardstick);
+  const askLabels = ASKS.map((a) => a.label);
+  const modesOf = (group: string) => [...new Set(checklists.filter((c) => c.group === group).map((c) => c.mode))];
+  lines.push(
+    '',
+    ...checklistIntro(strata),
+    '',
+    '### Every sample at a glance',
+    '',
+    ...DIGEST_HEAD,
+    ...(['top', ...strata.keys()] as const).flatMap((group) =>
+      modesOf(group).flatMap((mode) =>
+        digestRows(
+          `${group === 'top' ? 'Top 50' : STRATUM_TITLE[group]}, ${mode}`,
+          askLabels,
+          (ask) => summary.cells[cellKey(group, mode, ask)],
+        ),
+      ),
+    ),
+    ...(['allCards', 'collection'] as const).flatMap((mode) => [
+      '',
+      ...checklistSection(
+        `Top 50, ${CHECKLIST_MODE[mode]}`,
+        askLabels,
+        (ask) => summary.cells[cellKey('top', CHECKLIST_MODE[mode], ask)],
+        summary.yardstick,
+      ),
+    ]),
+  );
+  const broken = rulesBroken(summary);
+  let worse = 0;
+  if (input.checklistAgainst) {
+    const baseline = parseChecklistSummary(readFileSync(input.checklistAgainst, 'utf8'), input.checklistAgainst);
+    const changes = checklistChanges(summary, baseline);
+    worse = changes.filter((c) => c.worse).length;
+    lines.push('', ...changesSection(input.checklistAgainst, changes));
+  }
+  // A broken rule, or a line worse than the baseline, fails the run: a script or a later sprint can treat it as a gate.
+  if (broken > 0 || worse > 0) {
+    console.log(
+      `eval:ranker --bracket-builds: the Build checklist FAILS: ${broken} rule(s) broken, ${worse} line(s) worse than the baseline.`,
+    );
+    process.exitCode = 1;
+  }
   if (plans.length)
     lines.push(
       '',
@@ -323,11 +488,65 @@ export function runBracketBuilds(input: BracketBuildsInput): string {
   const file = path.join(dir, `bracket-builds-${new Date().toISOString().replace(/[:.]/g, '-')}.md`);
   if (lists.length) writeFileSync(file.replace('.md', '-panel.txt'), lists.join('\n'));
   writeFileSync(file, text);
+  const summaryFile = file.replace('bracket-builds-', 'build-checklist-').replace('.md', '.json');
+  writeFileSync(summaryFile, JSON.stringify(summary, null, 2));
+  console.log(`eval:ranker --bracket-builds: Build checklist summary in ${summaryFile} (pass it to --checklist-against).`);
   console.log(text);
   return file;
 }
 
 const fixed = (n: number) => n.toFixed(1);
+
+/** Players' decks graded per top commander set as the checklist's yardstick: a spread across its base decks. */
+const YARDSTICK_DECKS_PER_SET = 20;
+
+/** The checklist's mode labels, as its cells and report name them. */
+const CHECKLIST_MODE: Record<Mode, string> = { allCards: 'all cards', collection: 'ManaBox' };
+
+/** The Build checklist per sample, mode and bracket asked (`--also` builds left out). */
+function checklistSummary(
+  checklists: readonly { group: string; mode: string; ask: string; checklist: BuildChecklist }[],
+  describe: string,
+  yardstick: readonly BuildChecklist[],
+): ChecklistSummary {
+  const grouped = new Map<string, BuildChecklist[]>();
+  for (const c of checklists) {
+    const key = cellKey(c.group, c.mode, c.ask);
+    grouped.set(key, [...(grouped.get(key) ?? []), c.checklist]);
+  }
+  return {
+    version: CHECKLIST_VERSION,
+    describe,
+    yardstick: yardstick.length > 0 ? summariseCell(yardstick) : null,
+    cells: Object.fromEntries([...grouped].map(([key, builds]) => [key, summariseCell(builds)])),
+  };
+}
+
+function checklistIntro(strata: ReadonlyMap<Stratum, readonly { key: string }[]>): string[] {
+  return [
+    '## Build checklist (T142)',
+    '',
+    "Each build graded on the app's own Deck stats lines (in range as the rings read it: within 20% of the target, at " +
+      'least one card; colour sources as a minimum) and on every bracket limit at the bracket asked, as the Deck stats ' +
+      "bracket row counts it, with whether it is a legal deck (from a collection: only owned cards). Today's targets: the " +
+      "commander's base decks, the lands and roles as Build aims for them, card types blended toward every base player deck by " +
+      "the commander's share, as the app blends them. **Bracket targets**: the same lines over the commander's base decks in " +
+      "the asked bracket's group only (low 1–2, mid 3, high 4–5, TopDeck's decks for tournament play), blended toward today's " +
+      "target by that group's own deck count. Nothing here reads which cards older decks played, so a rules change does not " +
+      'bias it.',
+    '',
+    'Measures without a target: board wipes (Tagger `sweeper`), answers by permanent type (`removal-creature`, ' +
+      '`-artifact`, `-enchantment`, any of them through `removal-permanent`), graveyard hate (`hate-graveyard`), ' +
+      'counterspells, instant-speed interaction (removal or counterspells that are instants or have flash), tapped lands ' +
+      "(`tapland`), hard-to-cast cards (the mana base's own check), cards almost never played with the commander (under " +
+      "`scoring.build.pairGatePlayedMin` of its decks), the curve's cards out of place and mean mana value, and the win " +
+      'route at 3 to 5.',
+    '',
+    `Samples: the top 50 commander sets (from every card, ManaBox and the further collections), and beside them ` +
+      [...strata].map(([s, sample]) => `${STRATUM_TITLE[s].toLowerCase()} (${sample.length})`).join(', ') +
+      ', each from every card and ManaBox.',
+  ];
+}
 
 const TABLE_HEAD =
   '| Asked | Reach (rules) | Reach (power) | Reach (shown) | Rules reading | Power reading | Game Changers | Tutors | Combos | Competitive share | Open slots | Recovery |';

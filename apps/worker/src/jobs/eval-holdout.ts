@@ -256,6 +256,36 @@ export interface Data {
 
 type ManaFields = Pick<CardSummary, 'producedMana' | 'findsMana' | 'findsBasicOnly' | 'layout'>;
 
+interface ManaRow {
+  produced_mana: string[] | null;
+  fetchable_mana: string[] | null;
+  fetchable_basic_only: boolean | null;
+  layout: string | null;
+}
+
+/** A card's mana fields as the app's summaries carry them. */
+function manaFieldsOf(d: ManaRow): ManaFields {
+  const producedMana = manaLetters(d.produced_mana ?? []);
+  const findsMana = manaLetters(d.fetchable_mana ?? []);
+  return {
+    ...(producedMana ? { producedMana } : {}),
+    ...(findsMana ? { findsMana } : {}),
+    ...(findsMana && d.fetchable_basic_only ? { findsBasicOnly: true } : {}),
+    ...(d.layout ? { layout: d.layout } : {}),
+  };
+}
+
+/**
+ * Every live card's mana fields (`Data.mana`), for a snapshot taken without them: the Build checklist's colour rows
+ * read them (T142). Card ids are the database's own, which a local snapshot shares.
+ */
+export async function loadManaFields(sql: Sql): Promise<Map<number, ManaFields>> {
+  const rows = await sql<(ManaRow & { id: number })[]>`
+    select id, produced_mana, fetchable_mana, fetchable_basic_only, layout from public.cards where deleted_at is null
+  `;
+  return new Map(rows.map((d) => [d.id, manaFieldsOf(d)]));
+}
+
 /**
  * Our bracket for a deck, as the precompute's tally rules it (`deckBracketOf`): from every signal (Game Changers, mass
  * land denial, extra turns and its complete combos), or 5 for a TopDeck deck. Never an author's declared bracket.
@@ -391,14 +421,7 @@ export async function loadData(sql: Sql, config: CorpusConfig): Promise<Data> {
   for (const d of details) {
     const c = catalog.get(d.id);
     if (!c) continue;
-    const producedMana = manaLetters(d.produced_mana ?? []);
-    const findsMana = manaLetters(d.fetchable_mana ?? []);
-    mana.set(d.id, {
-      ...(producedMana ? { producedMana } : {}),
-      ...(findsMana ? { findsMana } : {}),
-      ...(findsMana && d.fetchable_basic_only ? { findsBasicOnly: true } : {}),
-      ...(d.layout ? { layout: d.layout } : {}),
-    });
+    mana.set(d.id, manaFieldsOf(d));
     const summary: CardSummary = {
       id: d.id as CardId,
       oracleId: d.oracle_id as OracleId,
@@ -1185,7 +1208,13 @@ export function buildFor(
   month: string,
   owned?: ReadonlySet<number>,
   options: BuildOptions = {},
-): Built & { estimate: Bracket; winPlan: ReturnType<typeof buildDeck>['winPlan']; basicCards: { name: string; quantity: number }[] } {
+): Built & {
+  estimate: Bracket;
+  winPlan: ReturnType<typeof buildDeck>['winPlan'];
+  basicCards: { name: string; quantity: number }[];
+  /** The basic lands by card id, for a tally of the build (the Build checklist, T142). */
+  basicEntries: { id: number; quantity: number }[];
+} {
   const commanders = new Set(commanderIds);
   // Only cards printed by `month` (T120), as `suggestedAdds` deals them.
   const printed = (id: number) => couldHaveRun(data.facts.get(id)?.releaseMonth ?? null, month);
@@ -1253,6 +1282,7 @@ export function buildFor(
     estimate: built.estimatedBracket,
     winPlan: built.winPlan,
     basicCards: built.basics.map(({ card, quantity }) => ({ name: card.name, quantity })),
+    basicEntries: built.basics.map(({ card, quantity }) => ({ id: card.id as number, quantity })),
     nonbasic: new Set(nonbasic),
     lands: nonbasic.filter((id) => !data.nonland.has(id)).length + basics,
     basics,
@@ -1295,7 +1325,7 @@ export interface RepairGrade {
  * Deck stats' targets for a commander set as the evaluation knows them: the lands, roles and curve a build aims for.
  * The app blends them toward typical decks and adds card types; the training decks hold neither.
  */
-function repairTargets(model: SetModel, settings: Settings, data: Data, brackets: BracketData): StatTargets {
+export function repairTargets(model: SetModel, settings: Settings, data: Data, brackets: BracketData): StatTargets {
   const { lands, basics } = landTargets(model.corpus, model.mask, settings.scoring);
   const curve = curveTargetsFor(model.corpus, settings.scoring);
   return {
