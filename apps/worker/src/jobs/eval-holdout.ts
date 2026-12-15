@@ -189,6 +189,29 @@ export type EvalSection = (typeof OPTIONAL_SECTIONS)[number];
 const QUICK_SECTIONS: readonly EvalSection[] = ['cuts', 'collection'];
 /** `--only` may name adds too, which always run. */
 const ALWAYS_SECTION = 'adds';
+/**
+ * `scoring.build` keys only Build reads (`buildDeck`). Its land counts and colour caps aren't among them: Add's mana fix,
+ * the repair check and Deck stats read those too.
+ */
+export const BUILD_ONLY_KEYS = ['scorer', 'qualityFloor', 'pairGatePlayedMin', 'pairGateBands', 'pairGateOwnPairs'] as const;
+/** The one section that builds decks. */
+const BUILD_SECTION: EvalSection = 'builds';
+
+/**
+ * The keys a candidate file sets, when they are all Build-only keys and the run doesn't build: nothing the run grades reads
+ * them, so the candidate ranks every graded deck as today's settings do and its pass would repeat the baseline's. Null
+ * when the candidate pass has something to grade.
+ */
+export function unreadCandidateKeys(overrides: unknown, sections: ReadonlySet<EvalSection>): string[] | null {
+  if (sections.has(BUILD_SECTION) || overrides === null || typeof overrides !== 'object') return null;
+  const { scoring, ...rest } = overrides as Record<string, unknown>;
+  if (Object.keys(rest).length > 0 || scoring === null || typeof scoring !== 'object') return null;
+  const { build, ...otherScoring } = scoring as Record<string, unknown>;
+  if (Object.keys(otherScoring).length > 0 || build === null || typeof build !== 'object') return null;
+  const keys = Object.keys(build);
+  const buildOnly = (key: string) => (BUILD_ONLY_KEYS as readonly string[]).includes(key);
+  return keys.length > 0 && keys.every(buildOnly) ? keys : null;
+}
 /** The repair check asks for the top bracket, so no bracket rule is in play: the damage doesn't touch one. */
 const REPAIR_BRACKET: Bracket = 5;
 /** Every candidate is ranked when grading, not a display-sized slice. */
@@ -248,8 +271,8 @@ export interface Data {
   /** Each card's global staple score (card_stats, from printings, not the corpus), as the app serves it (T083). */
   staples: Map<number, number>;
   /**
-   * The mana each card makes or finds, as the app's card summaries carry it. Only the repair check reads it: the other
-   * tests' cards stay as they were graded before, without it.
+   * The mana each card makes or finds, as the app's card summaries carry it. Builds (`buildCards`), the repair check
+   * and the Build checklist read it; the add lists leave it, since their mana weight is 0.
    */
   mana: Map<number, ManaFields>;
 }
@@ -1240,12 +1263,7 @@ export function buildFor(
       if (c.pieces.every((p) => reachable.has(p)) && c.commanderPieces.every((p) => commanders.has(p))) combos.set(c.variantId, c);
     }
   }
-  const cards = new Map<number, RankCard>();
-  for (const id of reachable) {
-    const card = data.cards.get(id);
-    if (card) cards.set(id, card);
-  }
-  for (const card of data.basics.values()) cards.set(card.summary.id as number, card);
+  const { cards, basics: basicLands } = buildCards(reachable, data);
   // The pair gate and the scorer per mode come from `settings.scoring.build`, as in the app.
   const affinity = options.pairs === false ? null : model.affinityFor(poolIds, 0, () => false);
   const built = buildDeck({
@@ -1270,7 +1288,7 @@ export function buildFor(
     availability: owned ? availability({ owned: new Map([...owned].map((id) => [id, 1])), builtDecks: [] }, new Map()) : null,
     bracketFacts: { rules: brackets.rules, cards: brackets.cards, combos: [...combos.values()] },
     affinity: affinity ? { lifts: affinity.lifts, weights: affinity.weights } : null,
-    basics: data.basics,
+    basics: basicLands,
     staples: data.staples,
     month,
     ...(options.powerLimit ? { powerLimit: options.powerLimit } : {}),
@@ -1293,6 +1311,29 @@ export function buildFor(
     scores: new Map(picked.map((c) => [c.card.id as number, c.score])),
     open: built.feasibility.open,
   };
+}
+
+/**
+ * The cards a build reads, as the app's summaries carry them: every reachable card and each basic land, with the mana it
+ * makes or finds (`Data.mana`). Build's mana base reads those fields; without them no land, basics included, counts as
+ * a source of any colour (T144).
+ */
+export function buildCards(
+  reachable: Iterable<number>,
+  data: Pick<Data, 'cards' | 'basics' | 'mana'>,
+): { cards: Map<number, RankCard>; basics: Map<BasicColour, RankCard> } {
+  const withMana = (card: RankCard): RankCard => {
+    const fields = data.mana.get(card.summary.id as number);
+    return fields ? { ...card, summary: { ...card.summary, ...fields } } : card;
+  };
+  const cards = new Map<number, RankCard>();
+  for (const id of reachable) {
+    const card = data.cards.get(id);
+    if (card) cards.set(id, withMana(card));
+  }
+  const basics = new Map([...data.basics].map(([colour, card]) => [colour, withMana(card)] as const));
+  for (const card of basics.values()) cards.set(card.summary.id as number, card);
+  return { cards, basics };
 }
 
 export function roleCounts(cardIds: readonly number[], data: Data): Map<string, number> {
@@ -2171,6 +2212,16 @@ export async function evalHoldout({
 
     // The candidate is read first, so a malformed file stops the run before the long part.
     const candidateSettings = candidatePath ? readCandidate(candidatePath, baseSettings) : null;
+    const unread = candidatePath ? unreadCandidateKeys(JSON.parse(readFileSync(candidatePath, 'utf8')), sections) : null;
+    if (unread) {
+      // Stops before the training, the long part: both passes would rank every graded deck the same.
+      console.log(
+        `eval:holdout: nothing to grade. The candidate sets only Build's ${unread.map((k) => `\`${k}\``).join(', ')}, which no ` +
+          `section of this run reads (sections: ${[ALWAYS_SECTION, ...sections].join(', ')}), so it ranks every held-out deck as ` +
+          "today's settings do. Build's own test is `eval:ranker --rebuild`; `--only builds` grades its builds here.",
+      );
+      return;
+    }
     // Brackets first: the training counts each deck in its bracket's band, as the precompute does.
     const brackets = anchoredBrackets(source.brackets ?? (await loadBracketData(sql as Sql)), trainable);
     // Each arm trains on the sources its settings count; an arm that counts the same ones shares the training.

@@ -1,6 +1,6 @@
 # Open tasks
 
-Open work, most important first: the order is the priority. A ticket holds only what is left to do. No checked boxes, state snapshots or history: git has those. A closed ticket becomes one sentence in [`tasks_closed.md`](tasks_closed.md). Ids are never reused; the next new id is T146. The admin panel's Tickets screen (`/admin/tickets`) reads both files, so keep the shapes below.
+Open work, most important first: the order is the priority. A ticket holds only what is left to do. No checked boxes, state snapshots or history: git has those. A closed ticket becomes one sentence in [`tasks_closed.md`](tasks_closed.md). Ids are never reused; the next new id is T147. The admin panel's Tickets screen (`/admin/tickets`) reads both files, so keep the shapes below.
 
 - **Now**: in progress or next up.
 - **Next**: ready, after Now.
@@ -15,7 +15,6 @@ A ticket is a `### Tnnn: Title` heading, one line `Area · note`, then what is l
 
 Build · Plan `docs/plan_files/2026-12-15-pair-gate-bands.md` · Collection builds take cards only their set-mates vouch for (Gwen Stacy B3: Doc Ock's Henchmen, Doc Ock, Sinister Scientist; Spider-Punk lost). Fixes T144's finding: ManaBox builds hold about 15 cards almost never played with the commander (players' decks: 3)
 
-- [ ] Run the rebuild test and the checklist, pick the threshold; check Add from a collection on Gwen
 - [ ] Blind review: Gwen Stacy, Gwenom and Liesa, Forgotten Archangel at brackets 3, 4 and 5, differing cards only; ships at 6 of 9
 - [ ] Hosted switch SQL and rollback
 - [ ] Sprint end
@@ -42,6 +41,13 @@ Ops · Owner only: dashboards, superuser and the owner's own files · Absorbs T0
 - [ ] `EMAIL_FROM` and `MAILPIT_URL=http://127.0.0.1:56324` in `apps/web/.env.local`, so the reply test in `e2e/feedback.spec.ts` runs instead of skipping
 
 ## Next
+
+### T146: Set-mates lead Add from a collection
+
+Scoring · Found by T145 (2026-12-15) · On Gwen Stacy's bracket 3 build from the ManaBox collection, the top 9 adds are Spider-Man set cards that 1 to 5% of her decks at bracket 3 and above play. Without pairs they rank 5th to 36th. 4 of the top 15 (Web Up, Whoosh!, Doc Ock, Sinister Scientist, Beetle, Legacy Criminal) are played by none of those decks. Read with the v2 row and no EASE, so check it against the live Add ranking first
+
+- [ ] Reproduce on hosted's Add ranking (v4 row with EASE) for Gwen Stacy and one non-Marvel commander
+- [ ] If it holds: gate Add's pairs the way T145 gates Build's, behind a switch, through `eval:holdout` and its gate
 
 ### T143: Deck stats targets per bracket
 

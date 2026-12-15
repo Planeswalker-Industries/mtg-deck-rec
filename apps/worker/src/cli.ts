@@ -60,6 +60,8 @@ Commands:
                             replaces it.
                             --no-harm judges a candidate on "recall holds" (its interval reaches zero or above)
                             instead of "recall rises"; buckets and non-staple recall are checked the same.
+                            A candidate that sets only Build-only keys (scoring.build's scorer, qualityFloor and pair
+                            gate) in a run without the builds section stops after reading it: nothing graded reads them.
                             Exits 1 when the gate fails. Report in MTG_DATA_DIR/reports; reads only
   eval:ranker --snapshot file | --from file [--held-after YYYY-MM] [--fit-decks N] [--eval-decks N] [--guard J]
               [--final] [--bracket-test] [--count-topdeck] [--rebuild [--rebuild-decks N] [--collections file] [--pair-gate]]
