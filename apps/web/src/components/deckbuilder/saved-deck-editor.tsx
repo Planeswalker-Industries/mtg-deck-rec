@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import type { Route } from "next";
 import type { Bracket, CardSummary, DeckAnalysis, DeckId, DeckInput, RecContext } from "@mtg/core/contract";
+import { isTournament } from "@mtg/core/commander";
 import { MAX_DECK_NAME_CHARS } from "@mtg/core/schemas";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -44,6 +45,7 @@ export function SavedDeckEditor({
   commanderSlug,
   name: initialName,
   bracket,
+  competitive,
   deck,
   cards,
   artists,
@@ -53,6 +55,8 @@ export function SavedDeckEditor({
   commanderSlug: string;
   name: string;
   bracket: Bracket | null;
+  /** The Tournament (cEDH) switch the deck was saved with; read only at bracket 5. */
+  competitive: boolean;
   deck: DeckInput;
   cards: CardSummary[];
   /** Each commander's (and the companion's) artist, for the header's art credits. */
@@ -172,6 +176,7 @@ export function SavedDeckEditor({
           deck: builder.deck,
           bracket: effectiveBracket,
           bracketSource: bracket === null ? "inferred" : "user",
+          ...(isTournament(effectiveBracket, competitive) ? { competitive: true } : {}),
           includeGameChangers: defaultIncludeGameChangers(effectiveBracket),
           ownership: null,
         }

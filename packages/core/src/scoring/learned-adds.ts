@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { ScoreBreakdown, ScoreComponent } from '../contract';
-import { BRACKET_BANDS, bandOf, MID_BAND_BRACKET } from '../formats/commander/bracket';
+import { askedBandOf, BRACKET_BANDS, bandOf, MID_BAND_BRACKET } from '../formats/commander/bracket';
 import { cardCategory } from './add';
 import { bandMatchedRates, countedBandTotal, type BandMatchInput, type BracketBandCounts } from './corpus';
 
@@ -266,6 +266,8 @@ export interface LearnedEaseInput {
 export interface LearnedV2Input extends BandMatchInput {
   /** The bracket the player asked for (`RecContext.bracket`). */
   bracket: number;
+  /** The Tournament (cEDH) switch (`RecContext.competitive`): at 5, the play-rate columns read the cedh group. */
+  competitive?: boolean;
   gameChanger: boolean;
   /** The commanders' decks running the card per band, at their weights (`CardPlayRates.bandDecksWith`). */
   bandDecksWith: BracketBandCounts | null;
@@ -319,7 +321,7 @@ function commanderLift(decksWith: BracketBandCounts | null, decks: BracketBandCo
 function rowRateLogits(input: LearnedAddInput, spec: LearnedFeatureSpec): { pop: number; base: number } {
   if (!input.rates) return input.neutral;
   if (spec.version === 1 || !spec.params.bandMatched || !input.v2) return input.rates;
-  const matched = bandMatchedRates(input.v2, input.v2.bracket, spec.params.commanderBandPriorDecks);
+  const matched = bandMatchedRates(input.v2, askedBandOf(input.v2.bracket, input.v2.competitive), spec.params.commanderBandPriorDecks);
   if (!matched) return input.rates;
   return { pop: matched.commander === null ? input.rates.pop : logitOf(matched.commander), base: logitOf(matched.group) };
 }

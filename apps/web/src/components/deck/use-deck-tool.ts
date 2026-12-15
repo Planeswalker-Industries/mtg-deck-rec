@@ -21,7 +21,7 @@ import type {
   StatChoices,
   SwapResult,
 } from "@mtg/core/contract";
-import { needsCommanderPick } from "@mtg/core/commander";
+import { isTournament, needsCommanderPick } from "@mtg/core/commander";
 import { withCommanders } from "@mtg/core/parse";
 import { deckDiff } from "@mtg/core/journey";
 import { budgetForSetting, requestBudget, settingForBudget } from "@mtg/core/scoring";
@@ -141,6 +141,7 @@ function buildContext(
   collection: CollectionUse | null,
   choices: StatChoices,
   deckBudget: DeckBudget | undefined,
+  competitive: boolean,
 ): RecContext {
   const bracket = bracketOverride ?? analysis.estimatedBracket;
   const buyFor = buyLinesOf(choices);
@@ -150,6 +151,8 @@ function buildContext(
     deck: analysis.deck,
     bracket,
     bracketSource: bracketOverride === null ? "inferred" : "user",
+    // Sent only where it is read: tournament play at bracket 5.
+    ...(isTournament(bracket, competitive) ? { competitive: true } : {}),
     includeGameChangers: defaultIncludeGameChangers(bracket),
     ownership: collection?.ownership ?? null,
     ...(collection ? { ownershipMode: collection.mode } : {}),
@@ -179,7 +182,11 @@ export type CollectionMode = "off" | OwnershipMode;
  * way through can check the deck against the new one and offer to go back.
  */
 export type ContextChange =
-  { kind: "bracket"; previous: Bracket | null } | { kind: "collection" } | { kind: "playRates" } | { kind: "budget" };
+  | { kind: "bracket"; previous: Bracket | null }
+  | { kind: "collection" }
+  | { kind: "playRates" }
+  | { kind: "budget" }
+  | { kind: "tournament" };
 
 /** Two budgets as one comparable value. */
 const budgetKey = (budget: DeckBudget | undefined) => `${budget?.cardCapUsd ?? ""}|${budget?.spendUsd ?? ""}`;
@@ -276,6 +283,18 @@ export function useDeckTool(
     setBudget(next);
   }
   /**
+   * The Tournament (cEDH) switch (v49): at bracket 5, suggestions follow tournament decks. Off by default; kept like the
+   * start form's Bracket, with the remembered deck and with an account deck. A ref beside the state, like the budget.
+   */
+  const [competitive, setCompetitive] = useState(false);
+  const competitiveRef = useRef(false);
+  /** The switch the open account deck has stored, so an auto-save sends it only when it changed. */
+  const storedCompetitive = useRef(false);
+  function trackCompetitive(next: boolean) {
+    competitiveRef.current = next;
+    setCompetitive(next);
+  }
+  /**
    * The same deck as analyzed, for saving beside the result. A ref, like the open deck: submit() persists in the same
    * handler that may have just set it.
    */
@@ -352,10 +371,12 @@ export function useDeckTool(
 
   /** The settings suggestions are made with, with the choices as of this handler (see `statChoicesRef`). */
   const contextFor = (deck: DeckAnalysis, bracket: Bracket | null, collection: CollectionUse | null): RecContext =>
-    buildContext(deck, bracket, collection, statChoicesRef.current, budgetRef.current);
+    buildContext(deck, bracket, collection, statChoicesRef.current, budgetRef.current, competitiveRef.current);
   // A deck still waiting for its commander to be picked has nothing to suggest for yet (T138).
   const context =
-    analysis && !needsCommanderPick(analysis.issues) ? buildContext(analysis, bracketOverride, ownership, statChoices, budget) : null;
+    analysis && !needsCommanderPick(analysis.issues)
+      ? buildContext(analysis, bracketOverride, ownership, statChoices, budget, competitive)
+      : null;
 
   async function loadCuts(ctx: RecContext, collection: CollectionUse | null) {
     const id = ++recsRequest.current;
@@ -414,6 +435,9 @@ export function useDeckTool(
     // Counted as stored once sent, so a later save compares against it; a failed write puts the old value back.
     const storedBefore = storedBudget.current;
     if (changedBudget) storedBudget.current = budgetKey(changedBudget);
+    // The switch the same way: sent only when it changed, so a save to a schema without it still lands.
+    const changedCompetitive = storedCompetitive.current !== competitiveRef.current ? competitiveRef.current : undefined;
+    if (changedCompetitive !== undefined) storedCompetitive.current = changedCompetitive;
     const r = await getApis().actions.saveDeck({
       deckId: deck.deckId,
       name: deck.name,
@@ -423,8 +447,11 @@ export function useDeckTool(
       ...(original ? { original } : {}),
       statChoices: statChoicesRef.current,
       ...(changedBudget ? { budget: changedBudget } : {}),
+      ...(changedCompetitive === undefined ? {} : { competitive: changedCompetitive }),
     });
     if (!r.ok && changedBudget && storedBudget.current === budgetKey(changedBudget)) storedBudget.current = storedBefore;
+    if (!r.ok && changedCompetitive !== undefined && storedCompetitive.current === changedCompetitive)
+      storedCompetitive.current = !changedCompetitive;
     if (id !== saveRequest.current) return;
     const current = openDeckRef.current;
     if (!current || current.deckId !== deck.deckId) return;
@@ -438,12 +465,15 @@ export function useDeckTool(
   async function openSavedDeck(code: string): Promise<Result<SubmitOutcome>> {
     const r = await getApis().actions.openSavedDeck({ code });
     if (!r.ok) return r;
-    const { deckId, name, bracket, text: deckText, statChoices: choices, budget: saved } = r.data;
+    const { deckId, name, bracket, competitive: savedCompetitive = false, text: deckText, statChoices: choices, budget: saved } = r.data;
     trackOpenDeck({ deckId, code: r.data.code, name, status: "saved" });
     // The owner's budget comes back with the deck; a deck saved without one opens with none.
     storedBudget.current = budgetKey(saved);
     trackBudget(saved);
     followBudget(saved);
+    // A deck saved before the switch existed reads as off.
+    storedCompetitive.current = savedCompetitive;
+    trackCompetitive(savedCompetitive);
     if (bracket) setStartBracket(bracket);
     setText(deckText);
     return {
@@ -469,6 +499,7 @@ export function useDeckTool(
     const resuming = restore === undefined && replay !== undefined;
     // Picking the remembered deck back up: the collection setting follows its budget, as opening a saved deck does.
     if (resuming) followBudget(budgetRef.current);
+    if (replay?.competitive !== undefined) trackCompetitive(replay.competitive);
     setRestored(null);
     setParse({ status: "loading" });
     const deckText = replay?.text ?? text;
@@ -522,6 +553,7 @@ export function useDeckTool(
       deckName: name,
       statChoices: choices,
       ...(kept ? { budget: kept } : {}),
+      competitive: competitiveRef.current,
       // A list analyzed over an open account deck is written to it, so the remembered deck is that one.
       ...(openDeckRef.current ? { accountCode: openDeckRef.current.code } : {}),
     });
@@ -561,6 +593,7 @@ export function useDeckTool(
     setText(saved.text);
     setRestored(saved);
     if (saved.bracketOverride !== null) setStartBracket(saved.bracketOverride);
+    if (saved.competitive !== undefined) trackCompetitive(saved.competitive);
     // The setting follows the budget once the player picks the deck back up (`submit`), not while it only sits in the box.
     trackBudget(saved.budget);
     return saved;
@@ -644,6 +677,22 @@ export function useDeckTool(
     // The bracket is stored on the deck, so it is a change to write back; the cards are unchanged. Tracked like any
     // other write, so leaving for the deck's editor waits for it.
     if (openDeckRef.current) pendingSave.current = persist(analysis, bracket);
+  }
+
+  /**
+   * The Tournament (cEDH) switch changed: kept with the remembered deck and the open account deck, and at bracket 5 the
+   * lists on screen are asked for again with it. The build start passes `keepSavedDeck`, as for `changeBudget`.
+   */
+  function changeCompetitive(next: boolean, { keepSavedDeck = false }: { keepSavedDeck?: boolean } = {}) {
+    if (next === competitiveRef.current) return;
+    trackCompetitive(next);
+    if (keepSavedDeck) return;
+    updateSavedDeck({ competitive: next });
+    if (!analysis) return;
+    // Read only at bracket 5: below it the lists don't change, though the deck keeps the switch for a return to 5.
+    if (isTournament(bracketOverride ?? analysis.estimatedBracket, true))
+      reloadFor(contextFor(analysis, bracketOverride, ownership), ownership, { kind: "tournament" });
+    if (openDeckRef.current) pendingSave.current = persist(analysis, bracketOverride);
   }
 
   /**
@@ -741,8 +790,9 @@ export function useDeckTool(
   }
 
   function trackSavedDeck(saved: Pick<SavedDeckContents, "deckId" | "code" | "name">) {
-    // The save that made it carried the budget, so the account deck has it.
+    // The save that made it carried the budget and the switch, so the account deck has them.
     storedBudget.current = budgetKey(budgetRef.current);
+    storedCompetitive.current = competitiveRef.current;
     trackOpenDeck({ ...saved, status: "saved" });
     updateSavedDeck({ accountCode: saved.code });
   }
@@ -798,6 +848,9 @@ export function useDeckTool(
     /** The player's budget; undefined without one (T091). */
     budget,
     changeBudget,
+    /** The Tournament (cEDH) switch (v49), read only at bracket 5. */
+    competitive,
+    changeCompetitive,
     /** null when there's no collection to apply. */
     collectionMode: hasCollection ? collectionMode : null,
     /** The collection as an owned-only search takes it; null without one. */

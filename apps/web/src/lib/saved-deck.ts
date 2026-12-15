@@ -16,6 +16,8 @@ export interface SavedDeck {
   statChoices?: StatChoices;
   /** The player's budget (T091), until the deck is saved to an account. */
   budget?: DeckBudget;
+  /** The Tournament (cEDH) switch (v49), read only at bracket 5. Absent in decks remembered before it. */
+  competitive?: boolean;
   /**
    * The account deck this one is, once saved there or opened from there; absent for a deck only this browser holds.
    * A fresh visit to the paste screen offers back only a deck without one: a saved deck waits in My decks.
@@ -61,6 +63,7 @@ function readStored(): StoredDeck | null {
       isOptionalText(v.deckName, MAX_DECK_NAME_CHARS) &&
       (v.statChoices === undefined || statChoicesSchema.safeParse(v.statChoices).success) &&
       (v.budget === undefined || deckBudgetSchema.safeParse(v.budget).success) &&
+      (v.competitive === undefined || typeof v.competitive === "boolean") &&
       (v.accountCode === undefined || (typeof v.accountCode === "string" && v.accountCode.length <= MAX_DECK_CODE_CHARS)) &&
       importedOk;
     return valid ? (v as unknown as StoredDeck) : null;
@@ -75,7 +78,17 @@ export function loadSavedDeck(): SavedDeck | null {
     clearSavedDeck();
     return null;
   }
-  const { text, bracketOverride, importedFrom, commanderName = null, deckName = null, statChoices, budget, accountCode } = stored;
+  const {
+    text,
+    bracketOverride,
+    importedFrom,
+    commanderName = null,
+    deckName = null,
+    statChoices,
+    budget,
+    competitive,
+    accountCode,
+  } = stored;
   return {
     text,
     bracketOverride,
@@ -84,6 +97,7 @@ export function loadSavedDeck(): SavedDeck | null {
     deckName,
     ...(statChoices ? { statChoices } : {}),
     ...(budget ? { budget } : {}),
+    ...(competitive === undefined ? {} : { competitive }),
     ...(accountCode ? { accountCode } : {}),
   };
 }
@@ -97,9 +111,12 @@ export function saveDeck(deck: SavedDeck): void {
   }
 }
 
-/** Keeps a bracket choice, a deck name, the stat choices, the budget or the account deck for the saved deck, if there is one. */
+/**
+ * Keeps a bracket choice, the Tournament switch, a deck name, the stat choices, the budget or the account deck for the
+ * saved deck, if there is one.
+ */
 export function updateSavedDeck(
-  changes: Partial<Pick<SavedDeck, "bracketOverride" | "deckName" | "statChoices" | "budget" | "accountCode">>,
+  changes: Partial<Pick<SavedDeck, "bracketOverride" | "competitive" | "deckName" | "statChoices" | "budget" | "accountCode">>,
 ): void {
   const stored = loadSavedDeck();
   if (!stored) return;

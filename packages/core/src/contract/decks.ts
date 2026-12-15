@@ -96,6 +96,8 @@ export interface BracketSignals {
   /** Recalculate the power of the live tally as cards leave and enter. */
   power?: DeckPower;
   gameChangerCount: number;
+  /** The deck's Game Changers by official category key (`game_changer_categories`), each card once (v49). */
+  gameChangerCategoryIds: Record<string, CardId[]>;
   /** Mass land denial (Tagger's tag, planeswalkers left out): allowed from bracket 4. */
   massLandDenialIds: CardId[];
   /** Extra-turn cards (Tagger's tag, planeswalkers left out). */
@@ -122,6 +124,24 @@ export interface BracketLimits {
   maxExtraTurnCards: Partial<Record<'1' | '2' | '3' | '4' | '5', number>>;
   extraTurnLoopResults: string[];
   extraTurnLoopFromBracket: Bracket;
+  /** Game Changers allowed per bracket; a bracket left out has no limit (v49). */
+  gameChangerLimits: Partial<Record<'1' | '2' | '3' | '4' | '5', number>>;
+  /** Per Game Changer category key, the cards of it allowed per bracket (v49). */
+  categoryLimits: Record<string, Partial<Record<'1' | '2' | '3' | '4' | '5', number>>>;
+  /** Combos of two pieces (commander and template slots counted) need at least this bracket; absent: Spellbook's label (v49). */
+  twoCardComboFromBracket?: Bracket;
+  /**
+   * Every official Game Changer category in its order, with its name and every Game Changer in it (v49): the client
+   * counts a category as cards move, a card added this session included.
+   */
+  gameChangerCategories: GameChangerCategory[];
+}
+
+/** An official Game Changer category (`game_changer_categories`) and its cards (`game_changer_cards`). */
+export interface GameChangerCategory {
+  key: string;
+  name: string;
+  cardIds: CardId[];
 }
 
 /** Whose numbers the targets are: the commander's decks alone, blended with typical decks, or typical decks only. */
@@ -205,6 +225,8 @@ export interface SavedDeckContents {
   name: string;
   /** The stored bracket, when the deck has one. */
   bracket?: Bracket;
+  /** The Tournament (cEDH) switch (v49), read only at bracket 5. Absent reads as off. */
+  competitive?: boolean;
   /** Decklist text, commanders first, in the format the tool's box takes. */
   text: string;
   /** The player's choices for Deck stats lines (v35); empty when they made none. */

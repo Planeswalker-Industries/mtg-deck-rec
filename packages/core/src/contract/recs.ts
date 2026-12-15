@@ -31,6 +31,11 @@ export interface RecContext {
   deck: DeckInput;
   bracket: Bracket;
   bracketSource: 'inferred' | 'user';
+  /**
+   * The Tournament (cEDH) switch (v49), read only at bracket 5: on, the request reads tournament play rates and aims at
+   * tournament play. Absent or off, bracket 5 reads the high group's rates with no tournament target.
+   */
+  competitive?: boolean;
   includeGameChangers: boolean;
   /** null = collection-less mode */
   ownership: OwnershipInput | null;

@@ -39,15 +39,16 @@ import {
 /**
  * The bracket check (`cli eval:ranker --bracket-builds`, T139): does a Build at bracket N play at bracket N?
  *
- * The snapshot's most-decked commanders are built at brackets 2 to 5, from every card and from the owner's ManaBox
- * collection, under the app's own Build settings (`app_config.scoring.build`, the snapshot's learned row or `--row`).
- * Each build is read twice: by our rules (`deckBracket`: Game Changers, mass land denial, extra turns, combos; 2 to 4)
+ * The snapshot's most-decked commanders are built at brackets 2 to 5 (5 with the Tournament switch on and off), from
+ * every card and from the owner's ManaBox collection, under the app's own Build settings (`app_config.scoring.build`,
+ * the snapshot's learned row or `--row`).
+ * Each build is read twice: by our rules (`deckBracket`: Game Changers, mass land denial, extra turns, combos; 2 to 5)
  * and by its power (`powerBracket`: the mean cEDH rate of its nonland cards against cut points from the corpus). The
  * shown reading is the higher one; only an exact shown match succeeds.
  *
  * cEDH rates and cut points come from the base side of the split only (decks up to `--held-after`). Recovery, beside it,
  * is the share of held-out decks' nonland cards the all-card build holds, for the commander's decks at that bracket
- * (TopDeck's for 5). Reads only; the report holds aggregates, never a decklist or a collection. Explicit --also builds go in a separate local panel file.
+ * (TopDeck's for 5 with the switch on, the high group's with it off). Reads only; the report holds aggregates, never a decklist or a collection. Explicit --also builds go in a separate local panel file.
  */
 
 /** Commanders built: the base's most-decked, enough to span colours and plans without one commander outweighing the rest. */
@@ -56,6 +57,23 @@ export const BRACKET_BUILD_COMMANDERS = 50;
 const TUTOR_TAG_ID = 'c768d2ec-3264-4a90-a98f-bea8467857d3';
 /** Tagger's `tutor-land`, below `tutor`: land searches (Cultivate) are ramp, not the tutors power counts. */
 const LAND_TUTOR_TAG_ID = 'cc2644e4-57c6-46f7-a69c-0cd82dbf2e9d';
+
+/** The group a player deck's rules reading of 5 counts in: the high group, as the corpus counts it (`bandOf`). */
+const HIGH_GROUP: PowerGroup = 4;
+
+/** What a Build is asked for: brackets 2 to 4, then 5 with the Tournament (cEDH) switch on and with it off (v49). */
+interface Ask {
+  bracket: PowerGroup;
+  competitive: boolean;
+  label: string;
+}
+const ASKS: readonly Ask[] = [
+  ...([2, 3, 4] as const).map((bracket) => ({ bracket, competitive: false, label: String(bracket) })),
+  { bracket: 5, competitive: true, label: '5, switch on' },
+  { bracket: 5, competitive: false, label: '5, switch off' },
+];
+const sameAsk = (row: Pick<BuildRow, 'asked' | 'competitive'>, ask: Ask) =>
+  row.asked === ask.bracket && row.competitive === ask.competitive;
 
 type Mode = 'allCards' | 'collection';
 const MODE_TITLE: Record<Mode, string> = { allCards: 'From all cards', collection: 'From the ManaBox collection' };
@@ -119,6 +137,8 @@ interface BuildRow {
   /** Built through `also`: left out of the reach tables. */
   extra: boolean;
   asked: PowerGroup;
+  /** The Tournament (cEDH) switch, at 5 only. */
+  competitive: boolean;
   mode: Mode;
   reading: DeckReading;
   open: number;
@@ -160,10 +180,12 @@ export function runBracketBuilds(input: BracketBuildsInput): string {
   };
   const corpusDecks = clock.time('cuts', () => {
     const decks = [...base.filter(isPlayerDeck), ...input.topdeckBase].map((d) => {
-      const group = (d.source === TOPDECK_SOURCE ? 5 : estimateDeck(d, data, brackets)) as PowerGroup;
+      const rules = d.source === TOPDECK_SOURCE ? rulesOf(d.cardIds, d.commanderIds) : estimateDeck(d, data, brackets);
+      // Only TopDeck's decks make the tournament group; a player deck our rules read at 5 is a high-group deck.
+      const group = (d.source === TOPDECK_SOURCE ? 5 : Math.min(rules, HIGH_GROUP)) as PowerGroup;
       const share = shareOf(d.cardIds);
       groupShares[group].push(share);
-      return { d, group, share };
+      return { d, group, rules, share };
     });
     return decks;
   });
@@ -186,8 +208,7 @@ export function runBracketBuilds(input: BracketBuildsInput): string {
   };
   // The corpus's own groups as a yardstick: a sample would do, but every deck is cheap enough.
   clock.time('corpus', () => {
-    for (const { d, group, share } of corpusDecks) {
-      const rules = d.source === TOPDECK_SOURCE ? rulesOf(d.cardIds, d.commanderIds) : (group as Bracket);
+    for (const { d, group, rules, share } of corpusDecks) {
       const power = powerBracket(share, cuts);
       corpusRows[group].push({ rules, power, shown: Math.max(rules, power) as Bracket, share, ...signalsOf(d) });
     }
@@ -224,13 +245,16 @@ export function runBracketBuilds(input: BracketBuildsInput): string {
       const commanderIds = decks[0]!.commanderIds;
       names.set(key, nameOf(commanderIds));
       const model = setModel(commanderIds, training, settings, data);
-      // The commander's held-out decks by our bracket, TopDeck's at 5.
+      // The commander's held-out decks by our bracket (5 in the high group), TopDeck's for tournament play.
       const answers = new Map<PowerGroup, EvalDeck[]>(POWER_GROUPS.map((g) => [g, []]));
-      for (const d of heldOutByKey.get(key) ?? []) answers.get(estimateDeck(d, data, brackets) as PowerGroup)?.push(d);
+      for (const d of heldOutByKey.get(key) ?? [])
+        answers.get(Math.min(estimateDeck(d, data, brackets), HIGH_GROUP) as PowerGroup)?.push(d);
       answers.set(5, topdeckByKey.get(key) ?? []);
-      for (const asked of POWER_GROUPS) {
+      for (const { bracket: asked, competitive } of ASKS) {
         for (const mode of ['allCards', 'collection'] as const) {
+          // As `buildDeck` aims: Unlimited (5, switch off) at bracket 4's share with no ceiling, tournament play at 5's.
           const ceiling = asked === 5 ? null : cuts[(asked + 1) as PowerGroup];
+          const target = asked === 2 ? 0 : (cuts[asked === 5 && !competitive ? HIGH_GROUP : asked] ?? 0);
           const built = buildFor(
             commanderIds,
             asked,
@@ -240,9 +264,10 @@ export function runBracketBuilds(input: BracketBuildsInput): string {
             brackets,
             month,
             mode === 'collection' ? input.collection : undefined,
-            input.scoring.corpus.bandMatched
-              ? { powerLimit: { cuts, ceiling: ceiling ?? Infinity, target: asked === 2 ? 0 : (cuts[asked] ?? 0), rate: cedhRate } }
-              : {},
+            {
+              ...(competitive ? { competitive } : {}),
+              ...(input.scoring.corpus.bandMatched ? { powerLimit: { cuts, ceiling: ceiling ?? Infinity, target, rate: cedhRate } } : {}),
+            },
           );
           const cardIds = [...built.nonbasic];
           if (input.scoring.corpus.bandMatched && built.estimate !== read(cardIds, commanderIds).shown)
@@ -262,7 +287,7 @@ export function runBracketBuilds(input: BracketBuildsInput): string {
               '',
             );
           }
-          const against = answers.get(asked)!;
+          const against = answers.get(asked === 5 && !competitive ? HIGH_GROUP : asked)!;
           const recovery =
             mode === 'allCards' && against.length > 0
               ? mean(
@@ -272,10 +297,10 @@ export function runBracketBuilds(input: BracketBuildsInput): string {
                   }),
                 )
               : null;
-          rows.push({ key, extra, asked, mode, reading: read(cardIds, commanderIds), open: built.open ?? 0, recovery });
+          rows.push({ key, extra, asked, competitive, mode, reading: read(cardIds, commanderIds), open: built.open ?? 0, recovery });
         }
       }
-      console.log(`eval:ranker --bracket-builds: ${names.get(key)} built at brackets 2 to 5.`);
+      console.log(`eval:ranker --bracket-builds: ${names.get(key)} built at brackets 2 to 5 (5 with the switch on and off).`);
     }
   });
 
@@ -333,8 +358,10 @@ function report(
     `${input.describe}`,
     '',
     `${new Set(rows.filter((r) => !r.extra).map((r) => r.key)).size} commanders, the base's most-decked, each built at brackets 2 to 5 from every card and from the ManaBox collection ` +
-      `(${input.collection.size} cards), as the app builds (its Build settings and scorer per mode, no fill). Each build is read by our rules ` +
-      `(Game Changers, mass land denial, extra turns, combos: 2 to 4) and by its power: its competitive share, the mean cEDH rate of its nonland ` +
+      `(${input.collection.size} cards), as the app builds (its Build settings and scorer per mode, no fill). Bracket 5 is built twice: with the ` +
+      `Tournament (cEDH) switch on (the cEDH group's rates, its most played cards in the pool, aiming at 5's cut) and off (Unlimited: the high ` +
+      `group's rates, aiming at 4's cut, no ceiling). Each build is read by our rules ` +
+      `(Game Changers and their categories, mass land denial, extra turns, combos: 2 to 5) and by its power: its competitive share, the mean cEDH rate of its nonland ` +
       `cards, against the cut points below; the shown reading is the higher. **Reach** is the share of builds whose reading is at least the ` +
       `bracket asked.`,
     '',
@@ -342,11 +369,12 @@ function report(
       `cover it (${ratedCards.toLocaleString('en-US')} cards). Tutors: nonland cards under Tagger's \`tutor\` (any tag below it), land ` +
       `searches (\`tutor-land\`) left out. Combos: complete Spellbook combos with no template piece. Recovery (all cards only): the share of ` +
       `the commander's held-out decks' nonland cards the build holds, over its decks at that bracket by our rules (TopDeck's held-out decks ` +
-      `at 5), averaged over commanders with any.`,
+      `at 5 with the switch on, the high group's with it off), averaged over commanders with any.`,
     '',
     '## Cut points and the corpus',
     '',
-    `Each cut is the median competitive share of the base's decks in that group: player decks by our rules (2 to 4) and TopDeck decks (5).`,
+    `Each cut is the median competitive share of the base's decks in that group: player decks by our rules (2 to 4; a player deck our rules ` +
+      `read at 5 counts in 4, the high group) and TopDeck decks (5).`,
     '',
     CORPUS_HEAD,
     ruleFor(CORPUS_HEAD),
@@ -371,20 +399,20 @@ function report(
       head,
       ruleFor(head),
     );
-    for (const asked of POWER_GROUPS) {
-      const rs = rows.filter((r) => !r.extra && r.mode === mode && r.asked === asked);
+    for (const ask of ASKS) {
+      const rs = rows.filter((r) => !r.extra && r.mode === mode && sameAsk(r, ask));
       for (const field of ['rules', 'power', 'shown'] as const) {
-        const under = rs.filter((r) => r.reading[field] < asked).length;
-        const over = rs.filter((r) => r.reading[field] > asked).length;
-        lines.push(`| ${asked} | ${field} | ${under} | ${rs.length - under - over} | ${over} |`);
+        const under = rs.filter((r) => r.reading[field] < ask.bracket).length;
+        const over = rs.filter((r) => r.reading[field] > ask.bracket).length;
+        lines.push(`| ${ask.label} | ${field} | ${under} | ${rs.length - under - over} | ${over} |`);
       }
     }
     lines.push('', TABLE_HEAD, ruleFor(TABLE_HEAD));
-    for (const asked of POWER_GROUPS) {
-      const rs = rows.filter((r) => !r.extra && r.mode === mode && r.asked === asked);
+    for (const ask of ASKS) {
+      const rs = rows.filter((r) => !r.extra && r.mode === mode && sameAsk(r, ask));
       const rec = recoveries(rs);
       lines.push(
-        `| ${asked} | ${reach(rs, (r) => r.rules)} | ${reach(rs, (r) => r.power)} | ${reach(rs, (r) => r.shown)} | ` +
+        `| ${ask.label} | ${reach(rs, (r) => r.rules)} | ${reach(rs, (r) => r.power)} | ${reach(rs, (r) => r.shown)} | ` +
           `${fixed(avg(rs, (r) => r.reading.rules))} | ${fixed(avg(rs, (r) => r.reading.power))} | ` +
           `${fixed(avg(rs, (r) => r.reading.gameChangers))} | ${fixed(avg(rs, (r) => r.reading.tutors))} | ${fixed(avg(rs, (r) => r.reading.combos))} | ` +
           `${pct(avg(rs, (r) => r.reading.share))} | ${fixed(avg(rs, (r) => r.open))} | ` +
@@ -392,7 +420,7 @@ function report(
       );
     }
   }
-  const PER_HEAD = '| Commander | Mode | 2 | 3 | 4 | 5 |';
+  const PER_HEAD = `| Commander | Mode | ${ASKS.map((a) => a.label).join(' | ')} |`;
   lines.push(
     '',
     '## Per commander',
@@ -405,8 +433,8 @@ function report(
   );
   for (const [key, name] of names) {
     for (const mode of ['allCards', 'collection'] as const) {
-      const cells = POWER_GROUPS.map((asked) => {
-        const r = rows.find((x) => x.key === key && x.mode === mode && x.asked === asked)!.reading;
+      const cells = ASKS.map((ask) => {
+        const r = rows.find((x) => x.key === key && x.mode === mode && sameAsk(x, ask))!.reading;
         return `${r.shown} (${r.rules}/${r.power}) ${pct(r.share)}`;
       });
       const mark = rows.some((r) => r.key === key && r.extra) ? '*' : '';

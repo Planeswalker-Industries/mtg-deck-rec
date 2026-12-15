@@ -29,12 +29,28 @@ const targets: StatTargets = {
   curve: [0, 8, 12, 10, 8, 6, 3, 2],
   types: [],
   colourSourceCap: null,
-  bracketLimits: { massLandDenialFromBracket: 4, maxExtraTurnCards: { '1': 0, '2': 2, '3': 2 }, extraTurnLoopResults: ['Infinite turns'], extraTurnLoopFromBracket: 4 },
+  bracketLimits: {
+    massLandDenialFromBracket: 4,
+    maxExtraTurnCards: { '1': 0, '2': 2, '3': 2 },
+    extraTurnLoopResults: ['Infinite turns'],
+    extraTurnLoopFromBracket: 4,
+    gameChangerLimits: { '1': 0, '2': 0, '3': 3 },
+    categoryLimits: {},
+    twoCardComboFromBracket: 1,
+    gameChangerCategories: [],
+  },
 };
 
 const noSignals: BracketSignals = {
-  gameChangerCount: 0, massLandDenialIds: [], extraTurnIds: [], comboBracket: null, extraTurnLoop: false,
-  powerBracket: null, competitiveShare: null, liftIds: [],
+  gameChangerCount: 0,
+  gameChangerCategoryIds: {},
+  massLandDenialIds: [],
+  extraTurnIds: [],
+  comboBracket: null,
+  extraTurnLoop: false,
+  powerBracket: null,
+  competitiveShare: null,
+  liftIds: [],
 };
 
 let nextId = 1;
@@ -47,7 +63,13 @@ const card = (over: Partial<TallyCard> = {}): TallyCard => ({
   ...over,
 });
 const forest = card({ typeLine: 'Basic Land — Forest', manaValue: 0 });
-const bracket = (over = {}) => ({ chosen: 3 as const, signals: noSignals, combos: [] as DeckCombo[], overBracketAdds: new Map<CardId, ComboRef[]>(), ...over });
+const bracket = (over = {}) => ({
+  chosen: 3 as const,
+  signals: noSignals,
+  combos: [] as DeckCombo[],
+  overBracketAdds: new Map<CardId, ComboRef[]>(),
+  ...over,
+});
 
 describe('shortOfTarget', () => {
   it('is short only outside the tolerance', () => {
@@ -79,7 +101,14 @@ describe('buildTally and applyCard', () => {
   it('counts lands, basics, curve, roles and Game Changers', () => {
     const ramp = card({ manaValue: 3, roles: [RAMP] });
     const gc = card({ manaValue: 1, gameChanger: true, typeLine: 'Artifact' });
-    const t = buildTally([{ card: forest, quantity: 5 }, { card: ramp, quantity: 1 }, { card: gc, quantity: 1 }], [card({ gameChanger: true })]);
+    const t = buildTally(
+      [
+        { card: forest, quantity: 5 },
+        { card: ramp, quantity: 1 },
+        { card: gc, quantity: 1 },
+      ],
+      [card({ gameChanger: true })],
+    );
     expect(t.lands).toBe(5);
     expect(t.basicLands).toBe(5);
     expect(t.curve[3]).toBe(1);
@@ -113,8 +142,17 @@ describe('syncTally', () => {
   it('applies only the cards that moved', () => {
     const a = card({ roles: [RAMP] });
     const b = card({ manaValue: 4 });
-    const t = buildTally([{ card: a, quantity: 1 }, { card: forest, quantity: 3 }], []);
-    syncTally(t, [{ card: forest, quantity: 2 }, { card: b, quantity: 1 }]);
+    const t = buildTally(
+      [
+        { card: a, quantity: 1 },
+        { card: forest, quantity: 3 },
+      ],
+      [],
+    );
+    syncTally(t, [
+      { card: forest, quantity: 2 },
+      { card: b, quantity: 1 },
+    ]);
     expect(t.roles.get(RAMP) ?? 0).toBe(0);
     expect(t.basicLands).toBe(2);
     expect(t.curve[4]).toBe(1);
@@ -124,7 +162,7 @@ describe('syncTally', () => {
   it('always equals a full count of the deck it ends on', () => {
     // A small seeded generator, so a failure replays the same sequence.
     let seed = 42;
-    const rand = () => ((seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648) / 2_147_483_648);
+    const rand = () => (seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648) / 2_147_483_648;
     const pool: TallyCard[] = Array.from({ length: 40 }, (_, i) =>
       card({
         manaValue: i % 9,
@@ -187,7 +225,13 @@ describe('gradeDeck', () => {
 
   it('is mild at exactly half', () => {
     // Lands 34 and basics 20 in line, bracket ok; ramp, draw and the curve off: 3 of 6.
-    const t = buildTally([{ card: forest, quantity: 20 }, { card: card({ typeLine: 'Land' }), quantity: 14 }], []);
+    const t = buildTally(
+      [
+        { card: forest, quantity: 20 },
+        { card: card({ typeLine: 'Land' }), quantity: 14 },
+      ],
+      [],
+    );
     const report = gradeDeck(t, targets, bracket());
     expect(report.okCount).toBe(3);
     expect(report.level).toBe('mild');
@@ -201,7 +245,13 @@ describe('gradeDeck', () => {
         { cardType: 'instant', label: 'Instants', target: 10 },
       ],
     };
-    const t = buildTally([{ card: card(), quantity: 2 }, { card: card({ typeLine: 'Instant' }), quantity: 1 }], []);
+    const t = buildTally(
+      [
+        { card: card(), quantity: 2 },
+        { card: card({ typeLine: 'Instant' }), quantity: 1 },
+      ],
+      [],
+    );
     const report = gradeDeck(t, typed, bracket());
     expect(report.total).toBe(8);
     expect(report.stats.filter((s) => s.group === 'types').map((s) => [s.key, s.value, s.ok])).toEqual([
@@ -213,8 +263,21 @@ describe('gradeDeck', () => {
   it('fails the bracket for an intact combo above it and passes once a piece leaves', () => {
     const a = card();
     const b = card();
-    const combo: DeckCombo = { id: 'x', url: 'https://commanderspellbook.com/combo/x/', results: ['Win the game'], minBracket: 4, pieceIds: [a.id, b.id], alsoNeeded: [] };
-    const t = buildTally([{ card: a, quantity: 1 }, { card: b, quantity: 1 }], []);
+    const combo: DeckCombo = {
+      id: 'x',
+      url: 'https://commanderspellbook.com/combo/x/',
+      results: ['Win the game'],
+      minBracket: 4,
+      pieceIds: [a.id, b.id],
+      alsoNeeded: [],
+    };
+    const t = buildTally(
+      [
+        { card: a, quantity: 1 },
+        { card: b, quantity: 1 },
+      ],
+      [],
+    );
     expect(gradeDeck(t, targets, bracket({ combos: [combo] })).bracket.ok).toBe(false);
     syncTally(t, [{ card: a, quantity: 1 }]);
     expect(gradeDeck(t, targets, bracket({ combos: [combo] })).bracket.ok).toBe(true);
@@ -239,7 +302,10 @@ describe('gradeDeck', () => {
   });
 
   it('counts Game Changers against the chosen bracket', () => {
-    const t = buildTally(Array.from({ length: 4 }, () => ({ card: card({ gameChanger: true }), quantity: 1 })), []);
+    const t = buildTally(
+      Array.from({ length: 4 }, () => ({ card: card({ gameChanger: true }), quantity: 1 })),
+      [],
+    );
     expect(gradeDeck(t, targets, bracket()).bracket.ok).toBe(false); // bracket 3 allows 3
   });
 });
@@ -294,13 +360,29 @@ describe('statDeltas', () => {
   it('counts what the incoming card adds and the outgoing one takes, leaving unmoved lines out', () => {
     const signet = card('Artifact', ['ramp']);
     const bolt = card('Instant', ['removal']);
-    expect(statDeltas(lines, signet, bolt)).toEqual(moves([['ramp', 1], ['removal', -1], ['artifact', 1]]));
+    expect(statDeltas(lines, signet, bolt)).toEqual(
+      moves([
+        ['ramp', 1],
+        ['removal', -1],
+        ['artifact', 1],
+      ]),
+    );
     expect(statDeltas(lines, signet, card('Artifact', ['ramp']))).toEqual(new Map());
   });
 
   it('counts lands and basic lands from the type line', () => {
-    expect(statDeltas(lines, card('Basic Land — Plains', []), null)).toEqual(moves([['lands', 1], ['basicLands', 1]]));
-    expect(statDeltas(lines, null, card('Land', ['ramp']))).toEqual(moves([['lands', -1], ['ramp', -1]]));
+    expect(statDeltas(lines, card('Basic Land — Plains', []), null)).toEqual(
+      moves([
+        ['lands', 1],
+        ['basicLands', 1],
+      ]),
+    );
+    expect(statDeltas(lines, null, card('Land', ['ramp']))).toEqual(
+      moves([
+        ['lands', -1],
+        ['ramp', -1],
+      ]),
+    );
   });
 
   it('counts a card type once, as the first its front face has', () => {
@@ -411,7 +493,12 @@ describe('gradeDeck with ignored lines (T086)', () => {
   });
 
   it('reads ok once the lines left are in line', () => {
-    const report = gradeDeck(tally, targets, bracket(), tally, { [RAMP]: 'ignore', [DRAW]: 'ignore', curve: 'ignore', basicLands: 'ignore' });
+    const report = gradeDeck(tally, targets, bracket(), tally, {
+      [RAMP]: 'ignore',
+      [DRAW]: 'ignore',
+      curve: 'ignore',
+      basicLands: 'ignore',
+    });
     expect(report).toMatchObject({ okCount: 2, total: 2, level: 'ok' });
   });
 });

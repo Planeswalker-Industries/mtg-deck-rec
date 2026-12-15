@@ -1,4 +1,6 @@
 import {
+  categoryLimit,
+  comboMinBracket,
   extraTurnLimit,
   isCheckedComplete,
   isExtraTurnLoop,
@@ -53,7 +55,7 @@ export const resultWeigher = (settings: ScoringConfig['combos']) => (result: str
 
 /** Whether a combo is over the line for a bracket: above its minimum, or an extra-turn loop the bracket forbids. */
 export const overBracket = (combo: ComboFacts, bracket: Bracket, rules: BracketRules): boolean =>
-  combo.minBracket > bracket || (bracket < rules.extraTurnLoopFromBracket && isExtraTurnLoop(combo, rules));
+  comboMinBracket(combo, rules) > bracket || (bracket < rules.extraTurnLoopFromBracket && isExtraTurnLoop(combo, rules));
 
 /** The cards a bracket keeps out of suggestions: mass land denial below the bracket that allows it (a hard rule). */
 export function bracketExclusions(facts: DeckBracketFacts | null | undefined, bracket: Bracket): ReadonlySet<number> {
@@ -68,6 +70,8 @@ export interface CutBracketMarks {
   overBracketCombo: boolean;
   extraTurnLoop: boolean;
   comboPiece: boolean;
+  /** The card's Game Changer category, when it has one. */
+  gameChangerCategory?: string;
 }
 
 /** Marks for the deck's cards: over-bracket combo pieces, loop pieces and allowed combo pieces (commanders never). */
@@ -77,11 +81,16 @@ export function cutBracketMarks(facts: DeckBracketFacts, bracket: Bracket, comma
   const piecesOf = (combos: readonly ComboFacts[]) => new Set(combos.flatMap((c) => c.pieces).filter((id) => !commanders.has(id)));
   const loops = bracket < facts.rules.extraTurnLoopFromBracket ? complete.filter((c) => isExtraTurnLoop(c, facts.rules)) : [];
   const loopPieces = piecesOf(loops);
-  const overPieces = piecesOf(complete.filter((c) => c.minBracket > bracket));
+  const overPieces = piecesOf(complete.filter((c) => comboMinBracket(c, facts.rules) > bracket));
   const allowedPieces = piecesOf(complete.filter((c) => !overBracket(c, bracket, facts.rules)));
   return {
-    options: { massLandDenialAllowed: massLandDenialAllowed(bracket, facts.rules), extraTurnLimit: extraTurnLimit(bracket, facts.rules) },
+    options: {
+      massLandDenialAllowed: massLandDenialAllowed(bracket, facts.rules),
+      extraTurnLimit: extraTurnLimit(bracket, facts.rules),
+      categoryLimit: (category: string) => categoryLimit(category, bracket, facts.rules),
+    },
     marks: (cardId: number): CutBracketMarks => ({
+      ...(facts.cards.gameChangerCategories?.has(cardId) ? { gameChangerCategory: facts.cards.gameChangerCategories.get(cardId)! } : {}),
       massLandDenial: facts.cards.massLandDenial.has(cardId),
       extraTurn: facts.cards.extraTurns.has(cardId),
       overBracketCombo: overPieces.has(cardId),

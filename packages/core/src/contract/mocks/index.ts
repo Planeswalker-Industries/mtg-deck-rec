@@ -118,6 +118,16 @@ const MOCK_STAT_TARGETS: StatTargets = {
     maxExtraTurnCards: { '1': 0, '2': 2, '3': 2 },
     extraTurnLoopResults: ['Infinite turns'],
     extraTurnLoopFromBracket: 4,
+    gameChangerLimits: { '1': 0, '2': 0, '3': 3, '4': 6 },
+    categoryLimits: { permanent_fast_mana: { '1': 0, '2': 0, '3': 0, '4': 3 } },
+    twoCardComboFromBracket: 4,
+    gameChangerCategories: [
+      { key: 'disruption', name: 'Disruption', cardIds: [] },
+      { key: 'tutors', name: 'Tutors', cardIds: [] },
+      { key: 'resource_advantage', name: 'Resource Advantage', cardIds: [] },
+      { key: 'permanent_fast_mana', name: 'Permanent Fast Mana', cardIds: [] },
+      { key: 'combo_pieces', name: 'Combo Pieces', cardIds: [] },
+    ],
   },
 };
 
@@ -446,6 +456,7 @@ const analyze = (deck: DeckInput): DeckAnalysis => {
     estimatedBracket,
     bracketSignals: {
       gameChangerCount: gameChangerIds.length,
+      gameChangerCategoryIds: {},
       massLandDenialIds: [],
       extraTurnIds: [],
       comboBracket: null,
@@ -520,6 +531,7 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
       isPublic: boolean;
       isBuilt: boolean;
       bracket?: Bracket;
+      competitive?: boolean;
       statChoices: StatChoices;
       updatedAt: string;
       ownedByOther?: true;
@@ -832,6 +844,7 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
           estimatedBracket,
           bracketSignals: {
             gameChangerCount,
+            gameChangerCategoryIds: {},
             massLandDenialIds: [],
             extraTurnIds: [],
             comboBracket: null,
@@ -1157,7 +1170,7 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
       return delay(ok({ cardId, quantity: cardQuantity(collectionRows, cardId) }));
     },
 
-    async saveDeck({ deckId, name, deck, isPublic, bracket, statChoices }) {
+    async saveDeck({ deckId, name, deck, isPublic, bracket, competitive, statChoices }) {
       const id = deckId ?? (`mock-deck-${nextDeckId++}` as DeckId);
       const before = deckId ? decks.get(deckId) : undefined;
       const isBuilt = before?.isBuilt ?? false;
@@ -1170,6 +1183,8 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
         isPublic,
         isBuilt,
         ...(bracket === undefined ? {} : { bracket }),
+        // Left out keeps the stored switch, as save_deck does.
+        competitive: competitive ?? before?.competitive ?? false,
         statChoices: choices,
         updatedAt: new Date().toISOString(),
       });
@@ -1192,6 +1207,7 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
           code,
           name: saved.name,
           ...(saved.bracket === undefined ? {} : { bracket: saved.bracket }),
+          ...(saved.competitive ? { competitive: true } : {}),
           text: decklistText([
             ...saved.deck.commanders.map((cardId) => entry(cardId, 1, 'commander')),
             ...saved.deck.cards

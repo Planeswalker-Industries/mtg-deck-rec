@@ -21,13 +21,16 @@ import { COLOR_ORDER } from '../formats/commander/color-identity';
 import {
   bracketSignals,
   CEDH_BAND_INDEX,
+  askedBandOf,
   CEDH_BRACKET,
+  isTournament,
   readPower,
   powerCeiling,
   withinPower,
   changeGuard,
   liftCards,
   estimateBracket,
+  categoryLimit,
   extraTurnLimit,
   gameChangerLimit,
   isCheckedComplete,
@@ -269,15 +272,19 @@ export function buildDeck(input: BuildInput): BuildRanking {
   const { context, cards, rates, roles, corpus, scoring, availability, bracketFacts, fill = 'none' } = input;
   const standIns = input.standIns ?? NO_STAND_INS;
   const bracket = context.bracket;
+  /** Tournament play: bracket 5 with the Tournament (cEDH) switch on (v49). */
+  const tournament = isTournament(bracket, context.competitive);
   const rules = bracketFacts.rules;
   const cuts = rules.powerCuts;
+  // Unlimited (5 without the switch) aims as high as bracket 4 does; only tournament play aims at the cEDH group's share.
+  const targetGroup = (tournament ? CEDH_BRACKET : Math.min(bracket, CEDH_BRACKET - 1)) as 3 | 4 | 5;
   const power =
     input.powerLimit ??
     (cuts && bracketFacts.catalog
       ? {
           cuts,
           ceiling: powerCeiling(bracket, cuts),
-          target: bracket <= 2 ? 0 : cuts[bracket as 3 | 4 | 5],
+          target: bracket <= 2 ? 0 : cuts[targetGroup],
           rate: (id: number) => bracketFacts.catalog?.get(id)?.rate ?? 0,
         }
       : undefined);
@@ -295,7 +302,7 @@ export function buildDeck(input: BuildInput): BuildRanking {
   let spendLeft = context.budget?.spendLeftUsd;
   const floor = scoring.build.qualityFloor;
   const excluded = bracketExclusions(bracketFacts, bracket);
-  const gcLimit = context.includeGameChangers ? gameChangerLimit(bracket) : 0;
+  const gcLimit = context.includeGameChangers ? gameChangerLimit(bracket, rules) : 0;
   const turnLimit = extraTurnLimit(bracket, rules);
   const targets = roleTargetsFor(input.roleTargets, corpus, scoring.skeleton.edhrecPrior);
   const curve = curveTargetsFor(corpus, scoring);
@@ -319,6 +326,23 @@ export function buildDeck(input: BuildInput): BuildRanking {
   const typeCounts = new Map<string, number>();
   let gameChangers = commanders.filter(isGameChanger).length;
   let extraTurns = commanders.filter((id) => bracketFacts.cards.extraTurns.has(id)).length;
+  // Game Changers per official category (T141), commanders included, against each category's own limit.
+  const categoryOf = (id: number) => bracketFacts.cards.gameChangerCategories?.get(id);
+  const categoryCounts = new Map<string, number>();
+  const countCategory = (id: number) => {
+    const category = categoryOf(id);
+    if (category) categoryCounts.set(category, (categoryCounts.get(category) ?? 0) + 1);
+  };
+  commanders.forEach(countCategory);
+  /** Whether the deck has room for these cards' categories on top of what it holds. */
+  const categoryRoom = (ids: readonly number[]) => {
+    const adding = new Map<string, number>();
+    for (const id of ids) {
+      const category = categoryOf(id);
+      if (category) adding.set(category, (adding.get(category) ?? 0) + 1);
+    }
+    return [...adding].every(([category, n]) => (categoryCounts.get(category) ?? 0) + n <= categoryLimit(category, bracket, rules));
+  };
   // The pairs the build reads, behind the pair gate (`build.pairGatePlayedMin`) when one is set.
   const pairs = input.affinity
     ? { lifts: gatedLifts(input.affinity.lifts, rates, corpus, scoring), weights: input.affinity.weights }
@@ -334,7 +358,7 @@ export function buildDeck(input: BuildInput): BuildRanking {
   const corpusValues = new Map<number, number | null>();
   const corpusOf = (id: number): number | null => {
     if (!corpusValues.has(id)) {
-      const r = blendPlayRates(cards.get(id), rates.get(id), corpus, bracket, scoring);
+      const r = blendPlayRates(cards.get(id), rates.get(id), corpus, askedBandOf(bracket, context.competitive), scoring);
       const value = r
         ? (corpusComponent(
             {
@@ -370,7 +394,7 @@ export function buildDeck(input: BuildInput): BuildRanking {
     cards,
     corpus,
     input.staples,
-    { bracket, month: input.month },
+    { bracket, competitive: context.competitive, month: input.month },
   );
 
   /** m(c | deck): the add score against a deck's role shortfalls, curve and affinity. */
@@ -439,6 +463,7 @@ export function buildDeck(input: BuildInput): BuildRanking {
     }
     if (isGameChanger(id)) gameChangers++;
     if (bracketFacts.cards.extraTurns.has(id)) extraTurns++;
+    countCategory(id);
     tracker?.add(id);
   };
 
@@ -480,6 +505,7 @@ export function buildDeck(input: BuildInput): BuildRanking {
     return ids.every((x) => {
       if (held(x) || shown.has(x) || excluded.has(x)) return false;
       if (isGameChanger(x) && gameChangers >= gcLimit) return false;
+      if (!categoryRoom([x])) return false;
       if (bracketFacts.cards.extraTurns.has(x) && extraTurns >= turnLimit) return false;
       return !(combosByCard.get(x) ?? []).some(
         (c) => (overBracket(c, bracket, rules) || unrelatedLoop(c)) && c.pieces.every((p) => p === x || held(p) || shown.has(p)),
@@ -541,11 +567,11 @@ export function buildDeck(input: BuildInput): BuildRanking {
     return count ? shrunkInclusion(rates.get(id)?.bandDecksWith?.[CEDH_BAND_INDEX] ?? 0, count, prior, corpus.settings.shrinkAlpha) : prior;
   };
   type Pick = { id: number; key: number; broken: number; scored: ReturnType<typeof marginal> };
-  /** Tournament pace at 5, then band fit, power target, score and stable tie breaks. */
+  /** Tournament pace in tournament play, then band fit, power target, score and stable tie breaks. */
   const ahead = (best: Pick | null, id: number, key: number, broken: number, scored: Pick['scored']) => {
     if (!best) return true;
     const limit = power;
-    if (bracket === CEDH_BRACKET && limit?.target && !isLand(id) && !isLand(best.id)) {
+    if (tournament && limit?.target && !isLand(id) && !isLand(best.id)) {
       // Until on pace for the tournament group, prefer demonstrated play
       // within each role. Once on pace prefer this commander's tournament picks.
       const needed = limit.target * (countedSpells + 1) - competitiveTotal;
@@ -677,7 +703,7 @@ export function buildDeck(input: BuildInput): BuildRanking {
       .sort((a, b) => {
         const efficient = a.toFind - b.toFind || a.mana - b.mana;
         const outcome = b.route.weight - a.route.weight;
-        if (bracket === CEDH_BRACKET) return b.competitive - a.competitive || outcome || efficient || b.quality - a.quality;
+        if (tournament) return b.competitive - a.competitive || outcome || efficient || b.quality - a.quality;
         const usesCommander = (route: WinPlan) => route.pieces.some((id) => commanderSet.has(id));
         const strategy =
           Number(usesCommander(b.route)) - Number(usesCommander(a.route)) ||
@@ -705,6 +731,7 @@ export function buildDeck(input: BuildInput): BuildRanking {
       if (!missing.every((id) => allowed(id, true) && affordable(id))) continue;
       if (
         gameChangers + missing.filter(isGameChanger).length > gcLimit ||
+        !categoryRoom(missing) ||
         extraTurns + missing.filter((id) => bracketFacts.cards.extraTurns.has(id)).length > turnLimit
       )
         continue;
@@ -917,9 +944,9 @@ export function buildDeck(input: BuildInput): BuildRanking {
         new Set([...main, ...commanders]),
         mask,
         signals.competitiveShare ?? 0,
-        (id) =>
-          (cards.has(id) || (!budgeted && bracket === CEDH_BRACKET)) &&
-          guard(id) &&
+        (id, picked) =>
+          (cards.has(id) || (!budgeted && tournament)) &&
+          guard(id, picked) &&
           (context.includeGameChangers || !isGameChanger(id)) &&
           affordable(id),
         (id) => fromCollection && (cards.has(id) ? supplied(id) : availability.of(id).status === 'available'),

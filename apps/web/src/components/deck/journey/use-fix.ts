@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CardId, CardSummary, ComboRef, DeckAnalysis, FixCard, FixResult, RecContext, StatChoices } from "@mtg/core/contract";
+import { limitOver, limitUseText } from "@mtg/core/commander";
 import {
   BRACKET_LINE,
   CURVE_LINE,
@@ -195,12 +196,13 @@ export function useFix({
   const current = pool !== null && pool.key === key ? pool.value : null;
   const result = current?.status === "ready" ? current.data : null;
   const chosenBracket = context?.bracket ?? null;
+  const competitive = context?.competitive;
   const bracket = useMemo(
     (): BracketInput | null =>
       analysis && chosenBracket !== null
-        ? { chosen: chosenBracket, signals: analysis.bracketSignals, combos: analysis.combos, overBracketAdds }
+        ? { chosen: chosenBracket, competitive, signals: analysis.bracketSignals, combos: analysis.combos, overBracketAdds }
         : null,
-    [analysis, chosenBracket, overBracketAdds],
+    [analysis, chosenBracket, competitive, overBracketAdds],
   );
   // The journey builds its protected pieces afresh each render: keyed by their ids, so the browser (and the pair the
   // player browsed to) lasts until they change.
@@ -355,7 +357,11 @@ export function useFix({
   /** A line's name and count as Deck stats shows them. */
   function lineLabel(line: string): FixLineLabel {
     if (line === LEGAL_LINE) return { label: "Not legal here" };
-    if (line === BRACKET_LINE) return { label: `Bracket ${chosenBracket ?? ""}`.trim() };
+    if (line === BRACKET_LINE) {
+      // The limits the deck breaks, "Permanent Fast Mana 1 of 0"; a combo or the power reading alone names the bracket.
+      const broken = (report?.bracket.limits ?? []).filter(limitOver).map(limitUseText);
+      return { label: broken.length > 0 ? broken.join(", ") : `Bracket ${chosenBracket ?? ""}`.trim() };
+    }
     if (line === CURVE_LINE) return { label: "Mana curve" };
     const stat = report?.stats.find((s) => s.key === line);
     return stat ? { label: stat.label, value: stat.value, target: stat.target } : { label: line };

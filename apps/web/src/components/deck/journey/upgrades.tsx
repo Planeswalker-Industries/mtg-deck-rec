@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import type { RecContext, UpgradeSuggestion } from "@mtg/core/contract";
+import { isTournament } from "@mtg/core/commander";
 import { cartLines, shoppingList } from "@mtg/core/shop";
 import { cn } from "cn";
 import { BuyButtons, type BuySaveState } from "@/components/decks/buy-buttons";
@@ -62,7 +63,7 @@ export function Upgrades({
       <h3 id="review-upgrades" data-tour={tour && `${tour}.upgrades`} className={`${SECTION_TITLE} w-fit`}>
         Upgrades worth buying
       </h3>
-      {context.bracket === 5 && <TopDeckCredit />}
+      {isTournament(context.bracket, context.competitive) && <TopDeckCredit />}
       {/* The total and Buy lead, as on the rest of Finish: on a phone the rows would push Buy under the docked bar. */}
       <p className="text-sm">
         {list.count.toLocaleString("en-US")} {list.count === 1 ? "card" : "cards"},{" "}

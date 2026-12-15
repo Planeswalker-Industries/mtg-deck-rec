@@ -96,6 +96,7 @@ export function DeckBuilder({
     analysis,
     entries,
     bracket: swapContext?.bracket ?? analysis?.estimatedBracket ?? null,
+    competitive: swapContext?.competitive,
     start,
   });
   const swapTarget = builder.swap ? (builder.cards.get(builder.swap.targetCardId) ?? null) : null;

@@ -489,6 +489,9 @@ describe('bracket rules and combos (T060)', () => {
     maxExtraTurnCards: { '1': 0, '2': 2, '3': 2 },
     extraTurnLoopResults: ['Infinite turns'],
     extraTurnLoopFromBracket: 4,
+    gameChangerLimits: { '1': 0, '2': 0, '3': 3 },
+    categoryLimits: {},
+    twoCardComboFromBracket: 1,
   };
   const armageddon = card(40, 'Armageddon', 'Sorcery');
   const timeWarp = card(41, 'Time Warp', 'Sorcery');
@@ -805,6 +808,9 @@ describe('budgets (T091)', () => {
             maxExtraTurnCards: {},
             extraTurnLoopResults: [],
             extraTurnLoopFromBracket: 4,
+            gameChangerLimits: { '1': 0, '2': 0, '3': 3 },
+            categoryLimits: {},
+            twoCardComboFromBracket: 1,
           },
           cards: { massLandDenial: new Set(), extraTurns: new Set() },
           combos: [
@@ -939,6 +945,9 @@ describe('the companion (T126)', () => {
     maxExtraTurnCards: {},
     extraTurnLoopResults: [],
     extraTurnLoopFromBracket: 4,
+    gameChangerLimits: { '1': 0, '2': 0, '3': 3 },
+    categoryLimits: {},
+    twoCardComboFromBracket: 1,
   };
   const combo = (pieces: number[], missing: number) => ({
     variantId: pieces.join('-'),

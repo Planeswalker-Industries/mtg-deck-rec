@@ -26,11 +26,12 @@ export async function beginAdminRequest(request: Request): Promise<AdminSession 
 }
 
 /**
- * A failure as JSON, with the status that fits. Anything that isn't an ApiError or an AdminError is logged and
- * reported as a generic failure: an admin route must not become a place where internal errors are read back.
+ * A failure as JSON, with the status that fits. Anything that isn't an ApiError or an AdminError is logged (under
+ * `area`, the route's own when it has one) and reported as a generic failure: an admin route must not become a place
+ * where internal errors are read back.
  */
-export function adminErrorResponse(failure: ApiError | unknown): Response {
-  const error = toApiError(failure);
+export function adminErrorResponse(failure: ApiError | unknown, area = "admin.route"): Response {
+  const error = toApiError(failure, area);
   return Response.json({ ok: false, error } satisfies Result<never>, {
     status: STATUS[error.code] ?? 500,
     headers: {
@@ -40,10 +41,10 @@ export function adminErrorResponse(failure: ApiError | unknown): Response {
   });
 }
 
-function toApiError(failure: ApiError | unknown): ApiError {
+function toApiError(failure: ApiError | unknown, area: string): ApiError {
   if (failure instanceof AdminError) return { code: failure.code, message: failure.message };
   if (isApiError(failure)) return failure;
-  logError({ area: "admin.route", error: failure, code: "UPSTREAM_UNAVAILABLE" });
+  logError({ area, error: failure, code: "UPSTREAM_UNAVAILABLE" });
   return { code: "UPSTREAM_UNAVAILABLE", message: "That didn't work. Try again in a moment." };
 }
 

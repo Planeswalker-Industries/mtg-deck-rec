@@ -1,5 +1,5 @@
 import type { Bracket, CardId, DeckIssue, DeckSection } from '../../contract';
-import { gameChangerLimit } from './bracket';
+import { gameChangerLimit, type BracketRules } from './bracket';
 import { fitsIdentity } from './color-identity';
 import { companionBreaks, companionRule, isCompanionCard, type CompanionCardFacts } from './companion';
 
@@ -73,6 +73,7 @@ export function validateCommanderDeck(
   commanders: readonly CommanderCardFacts[],
   entries: readonly CommanderDeckEntry[],
   bracket: Bracket,
+  rules: Pick<BracketRules, 'gameChangerLimits'>,
   companionFacts?: ReadonlyMap<CardId, CompanionCardFacts>,
 ): DeckIssue[] {
   const issues: DeckIssue[] = [];
@@ -128,7 +129,7 @@ export function validateCommanderDeck(
   if (size !== COMMANDER_DECK_SIZE) {
     issue('WRONG_DECK_SIZE', `Deck has ${size} cards; Commander decks have ${COMMANDER_DECK_SIZE}.`);
   }
-  if (gameChangers > gameChangerLimit(bracket)) {
+  if (gameChangers > gameChangerLimit(bracket, rules)) {
     issue('OVER_BRACKET_GC_LIMIT', `${gameChangers} Game Changers is over the limit for bracket ${bracket}.`);
   }
   return issues;

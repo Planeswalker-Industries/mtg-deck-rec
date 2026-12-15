@@ -20,6 +20,7 @@ import { AuditLogView } from "./audit-log";
 import { DecksView } from "./decks-view";
 import { HealthView } from "./health-view";
 import { SettingsView } from "./settings-view";
+import { GameChangersView } from "./game-changers-view";
 import { BuildExplainerView } from "./build-explainer-view";
 import { TicketsView } from "./tickets-view";
 
@@ -100,6 +101,7 @@ export default function AdminApp({ userId, email }: AdminAppProps) {
           <Route path="/public-decks" element={<DecksView />} />
           <Route path="/health" element={<HealthView />} />
           <Route path="/settings" element={<SettingsView />} />
+          <Route path="/game-changers" element={<GameChangersView />} />
           <Route path="/how-build-works" element={<BuildExplainerView />} />
           <Route path="/tickets" element={<TicketsView />} />
         </CustomRoutes>

@@ -116,6 +116,16 @@ interface RoundControlsProps {
 }
 
 /**
+ * The round's controls (Undo, Start over, Save): 30% shorter than a labelled icon (31 px of 44; owner, 2026-12-14),
+ * with a 40 px tall hit area around each so a thumb still finds it.
+ */
+const ROUND_CONTROL = cn(
+  LABELLED_ICON,
+  "relative h-7.75 min-h-0 gap-0 [&_svg]:size-3.5",
+  "after:absolute after:inset-x-0 after:top-1/2 after:h-10 after:-translate-y-1/2 after:content-['']",
+);
+
+/**
  * The round's controls as labelled icons: Undo (the last choice, on whichever step it was made; also Z or Ctrl+Z), Start
  * over (after a confirm, so it is never hit by mistake for Undo; Undo brings the choices back), and Save at the right
  * (owner, 2026-11-23), with the step's status between them when `slotRef` is given. Finish puts them in its top
@@ -137,11 +147,11 @@ export function RoundControls({ canUndo, onUndo, onStartOver, save, busy, slotRe
 
   return (
     <>
-      <div role="group" aria-label="This round" className={cn("flex min-h-11 items-center gap-1", className)}>
+      <div role="group" aria-label="This round" className={cn("flex items-center gap-1", className)}>
         <Button
           type="button"
           variant="ghost"
-          className={LABELLED_ICON}
+          className={ROUND_CONTROL}
           onClick={onUndo}
           disabled={!canUndo}
           aria-keyshortcuts="Z"
@@ -153,7 +163,7 @@ export function RoundControls({ canUndo, onUndo, onStartOver, save, busy, slotRe
         <Button
           type="button"
           variant="ghost"
-          className={LABELLED_ICON}
+          className={ROUND_CONTROL}
           data-tour={tour && `${tour}.start-over`}
           onClick={() => setConfirming(true)}
         >
@@ -166,7 +176,7 @@ export function RoundControls({ canUndo, onUndo, onStartOver, save, busy, slotRe
             save={save}
             busy={busy}
             trigger={({ menu, ...props }) => (
-              <Button type="button" variant="ghost" className={LABELLED_ICON} data-tour={tour && `${tour}.save`} {...props}>
+              <Button type="button" variant="ghost" className={ROUND_CONTROL} data-tour={tour && `${tour}.save`} {...props}>
                 <Save aria-hidden />
                 {menu ? (
                   <span className="flex items-center gap-0.5">

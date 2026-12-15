@@ -9,13 +9,25 @@ grant all on t to authenticated, anon;
 create or replace function chk(p_name text, p_ok boolean, p_detail text default '') returns void
 language sql as $$ insert into t values (p_name, coalesce(p_ok, false), p_detail); $$;
 
-select chk('the bracket rules hold the owner''s answers',
-  (select value -> 'maxExtraTurnCards' = '{"1": 0, "2": 2, "3": 2}'::jsonb
-          and (value ->> 'massLandDenialFromBracket')::int = 4
+select chk('the bracket rules hold the December 2026 limits',
+  (select value -> 'maxExtraTurnCards' = '{"1": 0, "2": 1, "3": 1}'::jsonb
+          and (value ->> 'massLandDenialFromBracket')::int = 5
+          and value -> 'gameChangerLimits' = '{"1": 0, "2": 0, "3": 3, "4": 6}'::jsonb
+          and value -> 'categoryLimits' = '{"permanent_fast_mana": {"1": 0, "2": 0, "3": 0, "4": 3}}'::jsonb
+          and (value ->> 'twoCardComboFromBracket')::int = 4
+          and value ? 'powerCuts'
           and value -> 'massLandDenialTagIds' ? 'cd12a44c-1aee-4ece-b8ea-3eb118ef0230'
           and value -> 'extraTurnTagIds' ? '03b17ebf-f5d3-4063-bfd4-1ae156a16a8f'
           and is_public
      from public.app_config where key = 'brackets'));
+select chk('collate holds every two-piece combo at twoCardComboFromBracket or above',
+  not exists (
+    select 1 from corpus.spellbook_combos c, public.app_config a
+    where a.key = 'brackets' and cardinality(c.card_ids) + cardinality(c.template_names) = 2
+      and c.min_bracket < (a.value ->> 'twoCardComboFromBracket')::int)
+  and not exists (
+    select 1 from public.spellbook_combo_pieces p, public.app_config a
+    where a.key = 'brackets' and cardinality(p.pieces) + p.template_pieces = 2 and p.min_bracket < (a.value ->> 'twoCardComboFromBracket')::int));
 select chk('the combo group is configured', (select value -> 'combos' ? 'resultClasses' from public.app_config where key = 'scoring'));
 
 select public.bracket_cards() as watched \gset

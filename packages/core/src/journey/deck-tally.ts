@@ -1,6 +1,14 @@
 // packages/core/src/journey/deck-tally.ts
 import type { Bracket, BracketSignals, CardId, CardSummary, ComboRef, DeckCombo, StatChoices, StatTargets } from '../contract';
-import { estimateBracket, powerBracket, fitsBracket, underBracket, type BracketRules } from '../formats/commander/bracket';
+import {
+  bracketLimitUse,
+  estimateBracket,
+  powerBracket,
+  fitsBracket,
+  underBracket,
+  type BracketLimitUse,
+  type BracketRules,
+} from '../formats/commander/bracket';
 import { curveBucket, isFrontLand, isStatCardType, statCardType } from '../scoring/curve';
 import { isBasicLand } from './builder';
 import { CURVE_TOP_MANA_VALUE } from './deck-stats';
@@ -161,6 +169,8 @@ export function syncTally(tally: DeckTally, main: readonly TallyEntry[]): void {
 
 export interface BracketInput {
   chosen: Bracket;
+  /** The Tournament (cEDH) switch (`RecContext.competitive`): only tournament play is ever under bracket 5. */
+  competitive?: boolean;
   /** The analysis's signals: its mass land denial and extra-turn lists are checked against the cards still in the deck. */
   signals: BracketSignals;
   combos: readonly DeckCombo[];
@@ -214,7 +224,16 @@ export interface DeckStatsReport {
   label: string;
   stats: StatLine[];
   curve: { ok: boolean; state: StatState; bars: CurveBar[] };
-  bracket: { state: 'under' | 'ok' | 'over'; ok: boolean; under: boolean; estimate: Bracket; chosen: Bracket; combos: DeckCombo[] };
+  bracket: {
+    state: 'under' | 'ok' | 'over';
+    ok: boolean;
+    under: boolean;
+    estimate: Bracket;
+    chosen: Bracket;
+    combos: DeckCombo[];
+    /** Each bracket limit the deck uses, against the bracket chosen (`bracketLimitUse`). */
+    limits: BracketLimitUse[];
+  };
   okCount: number;
   total: number;
   level: DeckStatsLevel;
@@ -258,6 +277,10 @@ function bracketFits(tally: DeckTally, targets: StatTargets, input: BracketInput
     ...input.signals,
     powerBracket: power ? powerBracket(tallyShare(tally, power.rates), power.cuts) : input.signals.powerBracket,
     gameChangerCount: tally.gameChangers,
+    // Every Game Changer's category is in the limits, so a card added this session counts in its category too.
+    gameChangerCategoryIds: Object.fromEntries(
+      limits.gameChangerCategories.map((category) => [category.key, category.cardIds.filter((id) => inDeck(tally, id))]),
+    ),
     massLandDenialIds: input.signals.massLandDenialIds.filter((id) => inDeck(tally, id)),
     extraTurnIds: input.signals.extraTurnIds.filter((id) => inDeck(tally, id)),
     comboBracket: comboBracket === null ? null : (comboBracket as Bracket),
@@ -272,7 +295,13 @@ function bracketFits(tally: DeckTally, targets: StatTargets, input: BracketInput
   const overBracketAdd = [...input.overBracketAdds].some(([id, refs]) => inDeck(tally, id) && refs.some(comboOver));
   const estimate = estimateBracket(signals, rules);
   const ok = fitsBracket(signals, input.chosen, rules) && !overBracketAdd;
-  return { ok, under: ok && underBracket(estimate, input.chosen, signals), estimate, combos };
+  const uses = bracketLimitUse(
+    (id) => inDeck(tally, id),
+    { gameChangers: tally.gameChangers, massLandDenial: signals.massLandDenialIds.length, extraTurns: signals.extraTurnIds.length },
+    input.chosen,
+    limits,
+  );
+  return { ok, under: ok && underBracket(estimate, input.chosen, signals, input.competitive), estimate, combos, limits: uses };
 }
 
 function statLines(tally: DeckTally, targets: StatTargets): Omit<StatLine, 'start' | 'state'>[] {

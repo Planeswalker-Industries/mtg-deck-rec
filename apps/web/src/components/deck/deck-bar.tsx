@@ -7,6 +7,7 @@ import type { Route } from "next";
 import { Pencil } from "lucide-react";
 import type { Bracket, CardSummary, DeckAnalysis, RecContext } from "@mtg/core/contract";
 import { MAX_DECK_NAME_CHARS } from "@mtg/core/schemas";
+import { CEDH_BRACKET } from "@mtg/core/commander";
 import { CommanderArt, CompanionName } from "@/components/cards/commander-plate";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -15,6 +16,7 @@ import { displayName } from "@/lib/cards";
 import { DECK_BAR_HEIGHT_VAR, PHONE_HIT_AREA, TEXT_LINK, SUBSECTION_TITLE, FOCUS_RING } from "@/lib/constants";
 import { BRACKETS, bracketLabel, collectionModeLabel } from "@/lib/labels";
 import { ColorIdentity } from "./color-identity";
+import { TournamentSwitch } from "./start-settings";
 import type { CollectionMode } from "./use-deck-tool";
 import { ErrorText } from "@/components/ui/error-text";
 import { PageTour } from "@/components/tour/page-tour";
@@ -112,6 +114,8 @@ export function DeckBar({
   onRename,
   coverage,
   onBracketChange,
+  competitive,
+  onCompetitiveChange,
   collectionMode,
   onCollectionModeChange,
   onEditDecklist,
@@ -130,6 +134,9 @@ export function DeckBar({
   /** Upgrade's current deck coverage, on the second line beside the colours. */
   coverage?: ReactNode;
   onBracketChange: (bracket: Bracket) => void;
+  /** Bracket 5's Tournament (cEDH) switch, beside the Bracket while bracket 5 is chosen. */
+  competitive: boolean;
+  onCompetitiveChange: (on: boolean) => void;
   /** null when there's no saved collection; the bar then links to the collection import. */
   collectionMode: CollectionMode | null;
   onCollectionModeChange: (mode: CollectionMode) => void;
@@ -199,20 +206,24 @@ export function DeckBar({
         </div>
         {companion && <CompanionName companion={companion} className="block truncate text-xs text-(--wood-ink)/85 text-on-art" />}
       </div>
-      <Select value={String(context.bracket)} onValueChange={(value) => onBracketChange(Number(value) as Bracket)}>
-        <SelectTrigger aria-label="Bracket" size="sm" className="justify-self-end">
-          {/* The trigger says which bracket in a few characters; the list spells each one out. */}
-          <SelectValue>Bracket {context.bracket}</SelectValue>
-        </SelectTrigger>
-        <SelectContent position="popper" align="end">
-          {BRACKETS.map((b) => (
-            <SelectItem key={b} value={String(b)}>
-              {bracketLabel[b]}
-              {b === analysis.estimatedBracket ? " (estimated)" : ""}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+      {/* At bracket 5 the Tournament switch shares the Bracket's place, so the bar keeps its height. */}
+      <div className="flex items-center gap-3 justify-self-end">
+        {context.bracket === CEDH_BRACKET && <TournamentSwitch on={competitive} onChange={onCompetitiveChange} compact />}
+        <Select value={String(context.bracket)} onValueChange={(value) => onBracketChange(Number(value) as Bracket)}>
+          <SelectTrigger aria-label="Bracket" size="sm">
+            {/* The trigger says which bracket in a few characters; the list spells each one out. */}
+            <SelectValue>Bracket {context.bracket}</SelectValue>
+          </SelectTrigger>
+          <SelectContent position="popper" align="end">
+            {BRACKETS.map((b) => (
+              <SelectItem key={b} value={String(b)}>
+                {bracketLabel[b]}
+                {b === analysis.estimatedBracket ? " (estimated)" : ""}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
       <p className="flex min-w-0 items-center gap-2 text-xs text-(--wood-muted) text-on-art">
         {!building && (
           <>

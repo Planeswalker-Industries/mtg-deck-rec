@@ -92,7 +92,8 @@ export interface CardRow {
   copy_limit: number | null;
   legal_commander: string;
   legalities: Record<string, string>;
-  game_changer: boolean;
+  /** Scryfall's Game Changer flag; ours (cards.game_changer) comes from game_changer_cards (T141). */
+  scryfall_game_changer: boolean;
   is_digital_only: boolean;
   released_at: string | null;
   images: { front: CardImageSet; back: CardImageSet | null } | null;
@@ -160,7 +161,7 @@ export const CARD_COLUMNS = [
   'copy_limit',
   'legal_commander',
   'legalities',
-  'game_changer',
+  'scryfall_game_changer',
   'is_digital_only',
   'released_at',
   'images',
@@ -424,7 +425,7 @@ export function toCardRows(card: ScryfallCard, pricesAsOf: string): { card: Card
     copy_limit: copyLimitOf(text, isBasicLand),
     legal_commander: legalities.commander ?? 'not_legal',
     legalities,
-    game_changer: gameChanger,
+    scryfall_game_changer: gameChanger,
     is_digital_only: !(card.games ?? []).includes('paper'),
     released_at: card.released_at ?? null,
     images,

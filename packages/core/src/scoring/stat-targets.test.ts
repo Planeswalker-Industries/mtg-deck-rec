@@ -10,6 +10,9 @@ const rules: BracketRules = {
   maxExtraTurnCards: { '1': 0, '2': 2, '3': 2 },
   extraTurnLoopResults: ['Infinite turns'],
   extraTurnLoopFromBracket: 4,
+  gameChangerLimits: { '1': 0, '2': 0, '3': 3 },
+  categoryLimits: {},
+  twoCardComboFromBracket: 1,
 };
 
 type StatCorpus = RankCorpus & { ownDeckCount: number; borrowedDeckCount: number };
@@ -35,9 +38,14 @@ const input = (c: StatCorpus | null) => ({
   typicalCurve: { '0': 0.1, '1': 8, '2': 12, '3': 11, '4': 8, '5': 6, '6': 3, '7': 2 },
   typicalTypes: { creature: 24, instant: 10, sorcery: 8, artifact: 12, enchantment: 6, planeswalker: 0.4 },
   commanderTypes: { creature: 32, instant: 6 } as Record<string, number>,
-  build: { landCounts: [32, 35, 36, 37, 38, 38], basicLandCounts: [30, 32, 20, 12, 8, 5], colourSourceCaps: [null, null, null, 20, 18, 18] },
+  build: {
+    landCounts: [32, 35, 36, 37, 38, 38],
+    basicLandCounts: [30, 32, 20, 12, 8, 5],
+    colourSourceCaps: [null, null, null, 20, 18, 18],
+  },
   colourCount: 2,
   bracketRules: rules,
+  bracketCards: {},
   commanderLabel: 'Liesa',
 });
 
@@ -73,7 +81,10 @@ describe('statTargetsFor', () => {
     expect(t.source).toBe('blended');
     expect(t.label).toBe('Tymna & Thrasios decks (40) with partner decks, filled out with typical decks');
     expect(t.lands).toBe(34.5); // the blend still reads the effective count
-    const full = statTargetsFor({ ...input(corpus(120, { ownDeckCount: 70, borrowedDeckCount: 200 })), commanderLabel: 'Tymna & Thrasios' });
+    const full = statTargetsFor({
+      ...input(corpus(120, { ownDeckCount: 70, borrowedDeckCount: 200 })),
+      commanderLabel: 'Tymna & Thrasios',
+    });
     expect(full.label).toBe('Tymna & Thrasios decks (70) with partner decks');
   });
   it('blends card types like the curve, in their fixed order (T071)', () => {
@@ -107,6 +118,10 @@ describe('statTargetsFor', () => {
       maxExtraTurnCards: { '1': 0, '2': 2, '3': 2 },
       extraTurnLoopResults: ['Infinite turns'],
       extraTurnLoopFromBracket: 4,
+      gameChangerLimits: { '1': 0, '2': 0, '3': 3 },
+      categoryLimits: {},
+      twoCardComboFromBracket: 1,
+      gameChangerCategories: [],
     });
   });
 });

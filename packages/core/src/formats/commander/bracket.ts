@@ -1,27 +1,26 @@
 import { z } from 'zod';
-import type { Bracket, BracketSignals, CardId, ComboRef, DeckCombo } from '../../contract';
+import type { Bracket, BracketLimits, BracketSignals, CardId, ComboRef, DeckCombo, GameChangerCategory } from '../../contract';
 import { fitsIdentity } from './color-identity';
-
-/** Game Changers allowed per bracket (Commander Brackets, Feb 2026 update). */
-export function gameChangerLimit(bracket: Bracket): number {
-  if (bracket <= 2) return 0;
-  if (bracket === 3) return 3;
-  return Number.POSITIVE_INFINITY;
-}
 
 /** Game Changers are excluded from suggestions by default for brackets 1–2 and included for 3–5. */
 export function defaultIncludeGameChangers(bracket: Bracket): boolean {
   return bracket >= 3;
 }
 
-/** The brackets an estimate can land in, lowest first: 1 against 2 and 4 against 5 depend on intent. */
-const RULES_BRACKETS: readonly Bracket[] = [2, 3];
-/** What a deck too strong for every estimated bracket is called. */
-const HIGHEST_RULES_ESTIMATE: Bracket = 4;
+/** The brackets an estimate can land in below the top, lowest first: 1 against 2 depends on intent. */
+const RULES_BRACKETS: readonly Bracket[] = [2, 3, 4];
+/** What a deck too strong for every estimated bracket is called: Unlimited has no limits. */
+const HIGHEST_RULES_ESTIMATE: Bracket = 5;
+/** A combo of this many pieces (cards, commanders and template slots) is a two-card combo (Brackets, Dec 2026). */
+export const TWO_CARD_COMBO_PIECES = 2;
 /** Lift cards a deck's signals carry, and the most a power offer reserves: enough to choose from, few enough to price. */
 export const MAX_LIFT_CARDS = 10;
 
 const bracketNumber = z.int().min(1).max(5);
+// Keyed by bracket number: a key that isn't one ("03", "3 ") would otherwise lift that bracket's limit unnoticed. A
+// bracket left out has no limit; 0 allows none.
+const perBracketLimits = z.partialRecord(z.enum(['1', '2', '3', '4', '5']), z.int().min(0));
+type PerBracketLimits = z.infer<typeof perBracketLimits>;
 
 /** The Tagger roles a non-combo win route is assembled from (`winRoutes.tagIds`). */
 export const WIN_ROLES = ['overrun', 'typalPayoff', 'deathDrain', 'sacrificeOutlet', 'tokenEngine', 'tokenDamage'] as const;
@@ -54,9 +53,10 @@ const winRoutesSchema = z.object({
 });
 
 /**
- * `app_config.brackets` (T060; owner answers 2026-10-05): the Tagger tags that mark mass land denial and extra turns,
- * the bracket mass land denial is allowed from, the extra-turn cards each lower bracket allows (a bracket not listed
- * has no limit), and the combo results that mean an extra-turn loop with the bracket that allows one.
+ * `app_config.brackets` (T060; owner answers 2026-10-05; Wizards' Dec 2026 update, T141): the Tagger tags that mark mass
+ * land denial and extra turns, the bracket mass land denial is allowed from, the extra-turn cards, Game Changers and
+ * Game Changers of each category each bracket allows (a bracket not listed has no limit), the combo results that mean
+ * an extra-turn loop with the bracket that allows one, and the bracket two-card combos are allowed from.
  */
 export const bracketRulesSchema = z.object({
   powerCuts: z
@@ -66,10 +66,15 @@ export const bracketRulesSchema = z.object({
   massLandDenialTagIds: z.array(z.string()),
   extraTurnTagIds: z.array(z.string()),
   massLandDenialFromBracket: bracketNumber,
-  // Keyed by bracket number: a key that isn't one ("03", "3 ") would otherwise lift that bracket's limit unnoticed.
-  maxExtraTurnCards: z.partialRecord(z.enum(['1', '2', '3', '4', '5']), z.int().min(0)),
+  maxExtraTurnCards: perBracketLimits,
   extraTurnLoopResults: z.array(z.string()),
   extraTurnLoopFromBracket: bracketNumber,
+  // The three Dec 2026 keys (T141) may be missing while a deploy runs ahead of its migration (a develop preview reads
+  // main's settings): no Game Changer or category limits, and combos keep Spellbook's label.
+  gameChangerLimits: perBracketLimits.default({}),
+  /** By `game_changer_categories.key`; a category not listed has no limit of its own. */
+  categoryLimits: z.record(z.string(), perBracketLimits).default({}),
+  twoCardComboFromBracket: bracketNumber.optional(),
   winRoutes: winRoutesSchema.optional(),
 });
 
@@ -82,11 +87,118 @@ export function parseBracketRules(value: unknown): BracketRules {
   return parsed.data;
 }
 
+/**
+ * The limits without the tag ids they were read with, for the client (`StatTargets.bracketLimits`), with every Game
+ * Changer category, its name and its cards.
+ */
+export function bracketLimitsOf(rules: BracketRules, cards: Pick<BracketCards, 'gameChangerCategories' | 'categoryNames'>): BracketLimits {
+  const members = new Map<string, CardId[]>();
+  for (const [id, key] of cards.gameChangerCategories ?? []) {
+    const list = members.get(key);
+    if (list) list.push(id as CardId);
+    else members.set(key, [id as CardId]);
+  }
+  const gameChangerCategories: GameChangerCategory[] = (cards.categoryNames ?? []).map(({ key, name }) => ({
+    key,
+    name,
+    cardIds: (members.get(key) ?? []).sort((a, b) => a - b),
+  }));
+  // The schema holds every bracket number to 1-5, which is what `Bracket` names.
+  return {
+    massLandDenialFromBracket: rules.massLandDenialFromBracket as Bracket,
+    maxExtraTurnCards: rules.maxExtraTurnCards,
+    extraTurnLoopResults: rules.extraTurnLoopResults,
+    extraTurnLoopFromBracket: rules.extraTurnLoopFromBracket as Bracket,
+    gameChangerLimits: rules.gameChangerLimits,
+    categoryLimits: rules.categoryLimits,
+    ...(rules.twoCardComboFromBracket !== undefined ? { twoCardComboFromBracket: rules.twoCardComboFromBracket as Bracket } : {}),
+    gameChangerCategories,
+  };
+}
+
 export const massLandDenialAllowed = (bracket: Bracket, rules: BracketRules): boolean => bracket >= rules.massLandDenialFromBracket;
 
+const limitAt = (limits: PerBracketLimits, bracket: Bracket): number =>
+  limits[String(bracket) as keyof PerBracketLimits] ?? Number.POSITIVE_INFINITY;
+
 /** Extra-turn cards the bracket allows; no limit for a bracket the rules don't list. */
-export const extraTurnLimit = (bracket: Bracket, rules: BracketRules): number =>
-  rules.maxExtraTurnCards[String(bracket) as keyof BracketRules['maxExtraTurnCards']] ?? Number.POSITIVE_INFINITY;
+export const extraTurnLimit = (bracket: Bracket, rules: Pick<BracketRules, 'maxExtraTurnCards'>): number =>
+  limitAt(rules.maxExtraTurnCards, bracket);
+
+/** Game Changers the bracket allows in all; no limit for a bracket the rules don't list. */
+export const gameChangerLimit = (bracket: Bracket, rules: Pick<BracketRules, 'gameChangerLimits'>): number =>
+  limitAt(rules.gameChangerLimits, bracket);
+
+/** Game Changers of one category the bracket allows; no limit for a category or bracket the rules don't list. */
+export const categoryLimit = (category: string, bracket: Bracket, rules: Pick<BracketRules, 'categoryLimits'>): number => {
+  const limits = rules.categoryLimits[category];
+  return limits ? limitAt(limits, bracket) : Number.POSITIVE_INFINITY;
+};
+
+/** One bracket limit as a deck uses it at the bracket asked: Deck stats' rows, Fix's reason, Build's notice. */
+export interface BracketLimitUse {
+  /** `GAME_CHANGERS_LIMIT`, a Game Changer category key, `MASS_LAND_DENIAL_LIMIT` or `EXTRA_TURNS_LIMIT`. */
+  key: string;
+  label: string;
+  count: number;
+  /** What the bracket allows; null for no limit. */
+  limit: number | null;
+}
+
+export const GAME_CHANGERS_LIMIT = 'gameChangers';
+export const MASS_LAND_DENIAL_LIMIT = 'massLandDenial';
+export const EXTRA_TURNS_LIMIT = 'extraTurns';
+
+export const limitOver = (use: BracketLimitUse): boolean => use.limit !== null && use.count > use.limit;
+
+/** "Permanent Fast Mana 1 of 0", or "Tutors 2" for a limit the bracket doesn't set. */
+export const limitUseText = (use: BracketLimitUse): string =>
+  use.limit === null ? `${use.label} ${use.count}` : `${use.label} ${use.count} of ${use.limit}`;
+
+const finite = (n: number): number | null => (Number.isFinite(n) ? n : null);
+
+/**
+ * The deck's use of each bracket limit at the bracket asked, from the cards it holds (commanders included). Game
+ * Changers always; a category when the deck holds one or the bracket allows fewer of it than Game Changers in all;
+ * mass land denial and extra turns when the deck holds any.
+ */
+export function bracketLimitUse(
+  holds: (id: CardId) => boolean,
+  counts: { gameChangers: number; massLandDenial: number; extraTurns: number },
+  chosen: Bracket,
+  limits: BracketLimits,
+): BracketLimitUse[] {
+  const total = gameChangerLimit(chosen, limits);
+  const uses: BracketLimitUse[] = [{ key: GAME_CHANGERS_LIMIT, label: 'Game Changers', count: counts.gameChangers, limit: finite(total) }];
+  for (const category of limits.gameChangerCategories) {
+    const count = category.cardIds.filter(holds).length;
+    const limit = categoryLimit(category.key, chosen, limits);
+    if (count > 0 || limit < total) uses.push({ key: category.key, label: category.name, count, limit: finite(limit) });
+  }
+  if (counts.massLandDenial > 0)
+    uses.push({
+      key: MASS_LAND_DENIAL_LIMIT,
+      label: 'Mass land denial',
+      count: counts.massLandDenial,
+      limit: chosen >= limits.massLandDenialFromBracket ? null : 0,
+    });
+  if (counts.extraTurns > 0)
+    uses.push({ key: EXTRA_TURNS_LIMIT, label: 'Extra turns', count: counts.extraTurns, limit: finite(extraTurnLimit(chosen, limits)) });
+  return uses;
+}
+
+/**
+ * A combo's minimum bracket under our rules: Spellbook's label, raised to `twoCardComboFromBracket` when it has two
+ * pieces (cards, commanders and template slots all count; without the setting, the label alone). Collate stores the
+ * same value; reading it here again keeps the rule while stored combos still carry the label alone.
+ */
+export const comboMinBracket = (
+  combo: Pick<ComboFacts, 'minBracket' | 'pieces' | 'templateNames'>,
+  rules: Pick<BracketRules, 'twoCardComboFromBracket'>,
+): number =>
+  rules.twoCardComboFromBracket !== undefined && combo.pieces.length + combo.templateNames.length === TWO_CARD_COMBO_PIECES
+    ? Math.max(combo.minBracket, rules.twoCardComboFromBracket)
+    : combo.minBracket;
 
 /** The cards the bracket rules watch (`bracket_cards()`). */
 export interface BracketCards {
@@ -94,6 +206,12 @@ export interface BracketCards {
   extraTurns: ReadonlySet<number>;
   /** Cards per win role (`winRoutes.tagIds`); absent before the rules name any. */
   winRoles?: Partial<Record<WinRole, ReadonlySet<number>>>;
+  /** Every card `cards.game_changer` flags: Scryfall's flags until our list is first imported (T141). */
+  gameChangers?: ReadonlySet<number>;
+  /** Each Game Changer's official category key (`game_changer_categories`), by card; absent: none known (T141). */
+  gameChangerCategories?: ReadonlyMap<number, string>;
+  /** Every official category, in its order, with its name. */
+  categoryNames?: readonly { key: string; name: string }[];
 }
 
 /** What `bracket_cards()` returns. */
@@ -101,15 +219,21 @@ export interface BracketCardsRow {
   massLandDenial?: number[];
   extraTurns?: number[];
   winRoles?: Partial<Record<string, number[]>>;
+  gameChangers?: number[];
+  gameChangerCategories?: { card_id: number; category_key: string }[];
+  gameChangerCategoryNames?: { key: string; name: string }[];
 }
 
-/** `bracket_cards()` as sets; a role the rules don't know is dropped. */
+/** `bracket_cards()` as sets and a map; a role the rules don't know is dropped. */
 export function bracketCardsFrom(row: BracketCardsRow): BracketCards {
   const roles = row.winRoles ?? {};
   return {
     massLandDenial: new Set(row.massLandDenial ?? []),
     extraTurns: new Set(row.extraTurns ?? []),
     winRoles: Object.fromEntries(WIN_ROLES.flatMap((role) => (roles[role] ? [[role, new Set(roles[role])]] : []))),
+    gameChangers: new Set(row.gameChangers ?? []),
+    gameChangerCategories: new Map((row.gameChangerCategories ?? []).map((g) => [g.card_id, g.category_key])),
+    categoryNames: row.gameChangerCategoryNames ?? [],
   };
 }
 
@@ -140,21 +264,30 @@ export const isCheckedComplete = (combo: ComboFacts): boolean => combo.missing =
 const asBracket = (n: number): Bracket => Math.min(5, Math.max(1, Math.round(n))) as Bracket;
 
 /**
- * A combo as the contract shows it. `weigh` (`resultWeigher` of the combo settings) puts its standalone results best
- * first, ties in Spellbook's order, so the first result is the one to show; contextual results follow.
+ * A combo as the contract shows it, its minimum bracket under our rules. `weigh` (`resultWeigher` of the combo
+ * settings) puts its standalone results best first, ties in Spellbook's order, so the first result is the one to show;
+ * contextual results follow.
  */
-export function comboRef(combo: ComboFacts, weigh?: (result: string) => number): ComboRef {
+export function comboRef(
+  combo: ComboFacts,
+  rules: Pick<BracketRules, 'twoCardComboFromBracket'>,
+  weigh?: (result: string) => number,
+): ComboRef {
   const standalone = weigh ? [...combo.results].sort((a, b) => weigh(b) - weigh(a)) : [...combo.results];
   return {
     id: combo.variantId,
     url: comboUrl(combo.variantId),
     results: [...standalone, ...combo.contextualResults],
-    minBracket: asBracket(combo.minBracket),
+    minBracket: asBracket(comboMinBracket(combo, rules)),
   };
 }
 
-export function deckCombo(combo: ComboFacts, weigh?: (result: string) => number): DeckCombo {
-  return { ...comboRef(combo, weigh), pieceIds: combo.pieces.map((id) => id as CardId), alsoNeeded: [...combo.templateNames] };
+export function deckCombo(
+  combo: ComboFacts,
+  rules: Pick<BracketRules, 'twoCardComboFromBracket'>,
+  weigh?: (result: string) => number,
+): DeckCombo {
+  return { ...comboRef(combo, rules, weigh), pieceIds: combo.pieces.map((id) => id as CardId), alsoNeeded: [...combo.templateNames] };
 }
 
 /** Whether a complete combo takes infinite turns. */
@@ -171,12 +304,19 @@ export function bracketSignals(
 ): BracketSignals {
   const ids = [...new Set(cardIds)];
   const complete = combos.filter(isCheckedComplete);
-  const comboBracket = complete.reduce<number | null>((max, c) => Math.max(max ?? 0, c.minBracket), null);
+  const comboBracket = complete.reduce<number | null>((max, c) => Math.max(max ?? 0, comboMinBracket(c, rules)), null);
+  const gameChangerIds = ids.filter(isGameChanger);
+  const gameChangerCategoryIds: Record<string, CardId[]> = {};
+  for (const id of gameChangerIds) {
+    const category = cards.gameChangerCategories?.get(id);
+    if (category) (gameChangerCategoryIds[category] ??= []).push(id as CardId);
+  }
   return {
     powerBracket: null,
     competitiveShare: null,
     liftIds: [],
-    gameChangerCount: ids.filter(isGameChanger).length,
+    gameChangerCount: gameChangerIds.length,
+    gameChangerCategoryIds,
     massLandDenialIds: ids.filter((id) => cards.massLandDenial.has(id)).map((id) => id as CardId),
     extraTurnIds: ids.filter((id) => cards.extraTurns.has(id)).map((id) => id as CardId),
     comboBracket: comboBracket === null ? null : asBracket(comboBracket),
@@ -188,7 +328,8 @@ export function bracketSignals(
 export function fitsBracket(signals: BracketSignals, bracket: Bracket, rules: BracketRules): boolean {
   return (
     (signals.powerBracket ?? 2) <= Math.max(2, bracket) &&
-    signals.gameChangerCount <= gameChangerLimit(bracket) &&
+    signals.gameChangerCount <= gameChangerLimit(bracket, rules) &&
+    Object.entries(signals.gameChangerCategoryIds).every(([category, ids]) => ids.length <= categoryLimit(category, bracket, rules)) &&
     (signals.massLandDenialIds.length === 0 || massLandDenialAllowed(bracket, rules)) &&
     signals.extraTurnIds.length <= extraTurnLimit(bracket, rules) &&
     (!signals.extraTurnLoop || bracket >= rules.extraTurnLoopFromBracket) &&
@@ -205,9 +346,16 @@ export function estimateBracket(signals: BracketSignals, rules: BracketRules): B
 
 /**
  * Whether a deck plays under the bracket asked. Only a power reading can say so: the rules set limits, never a floor,
- * so without power data (no cut points, or no cEDH rates yet) a deck within the limits is never under.
+ * so without power data (no cut points, or no cEDH rates yet) a deck within the limits is never under. Bracket 5 has a
+ * floor only for tournament play (`competitive`): Unlimited without the switch is never under.
  */
-export function underBracket(estimate: Bracket, chosen: Bracket, signals: Pick<BracketSignals, 'powerBracket'>): boolean {
+export function underBracket(
+  estimate: Bracket,
+  chosen: Bracket,
+  signals: Pick<BracketSignals, 'powerBracket'>,
+  competitive: boolean | undefined,
+): boolean {
+  if (chosen >= CEDH_BRACKET && !isTournament(chosen, competitive)) return false;
   return signals.powerBracket != null && estimate < chosen;
 }
 
@@ -365,8 +513,15 @@ export const CEDH_BRACKET: Bracket = 5;
 export const bandOf = (bracket: number): CountedBand =>
   bracket <= LOW_BAND_MAX_BRACKET ? 'low' : bracket === MID_BAND_BRACKET ? 'mid' : 'high';
 
-/** The band a request for this bracket reads its rates from: `cedh` for bracket 5, else the counted band. */
-export const askedBandOf = (bracket: number): BracketBand => (bracket >= CEDH_BRACKET ? 'cedh' : bandOf(bracket));
+/**
+ * Tournament play (v49): bracket 5 with the Tournament (cEDH) switch on. Only then does a request read tournament play
+ * rates, aim at a tournament power target and say a deck is under 5. Off, bracket 5 is Unlimited: the high group's rates.
+ */
+export const isTournament = (bracket: number, competitive: boolean | undefined): boolean => bracket >= CEDH_BRACKET && competitive === true;
+
+/** The band a request reads its rates from: `cedh` for tournament play (`isTournament`), else the counted band. */
+export const askedBandOf = (bracket: number, competitive: boolean | undefined): BracketBand =>
+  isTournament(bracket, competitive) ? 'cedh' : bandOf(bracket);
 
 /** The first excluded group. Bracket 1 shares the lowest measured band. */
 export function powerCeiling(chosen: Bracket, cuts: PowerCuts): number {
@@ -401,14 +556,20 @@ export interface PowerCard {
 }
 export type PowerCatalog = ReadonlyMap<number, PowerCard>;
 
-/** Check the resulting list, including any piece removed by a swap. */
+/**
+ * Whether a card may join the deck at the bracket chosen: legal, inside the commanders' colours, within every limit and
+ * the power ceiling. `out`, a card a swap takes out, leaves first, so a swap within a category at its cap passes. A deck
+ * already over a limit may still swap one of its cards for another of the same kind, never add to it. `alsoAdding`:
+ * cards taken in together with this one (lifts), counted toward the limits and the combos; the power reading is left to
+ * the rebuild that checks them as a whole.
+ */
 export function changeGuard(
   main: readonly number[],
   commanders: readonly number[],
   chosen: Bracket,
   facts: { rules: BracketRules; cards: BracketCards; combos: readonly ComboFacts[]; catalog?: PowerCatalog },
   out?: number,
-) {
+): (id: number, alsoAdding?: readonly number[]) => boolean {
   const { catalog, rules, cards, combos } = facts;
   const mask = commanders.reduce((bits, id) => bits | (catalog?.get(id)?.identity ?? 0), 0);
   const knownColors = commanders.length > 0 && commanders.every((id) => catalog?.has(id));
@@ -422,26 +583,54 @@ export function changeGuard(
   const remaining = spells(after.slice(0, after.length - commanders.length));
   const sum = remaining.reduce((total, id) => total + rate(id), 0);
   const ceiling = rules.powerCuts ? powerCeiling(chosen, rules.powerCuts) : Infinity;
-  const gc = (id: number) => catalog?.get(id)?.gameChanger;
+  // `cards.game_changer` decides, read from the bracket cards, so it holds with no power catalog and before our list is
+  // first imported; the catalog and the list carry the same flag.
+  const categoryOf = (id: number) => cards.gameChangerCategories?.get(id);
+  const gc = (id: number) =>
+    (cards.gameChangers?.has(id) ?? false) || (catalog?.get(id)?.gameChanger ?? false) || (cards.gameChangerCategories?.has(id) ?? false);
   const turns = (id: number) => cards.extraTurns.has(id);
-  const room = (test: (id: number) => unknown, limit: number) => after.filter(test).length < Math.max(before.filter(test).length, limit);
-  const gcRoom = room(gc, gameChangerLimit(chosen)),
-    turnRoom = room(turns, extraTurnLimit(chosen, rules));
+  /** The limited kinds a card is of: Game Changer, extra turns, its category. */
+  const kindsOf = (id: number) => {
+    const kinds: string[] = [];
+    if (gc(id)) kinds.push(GAME_CHANGERS_LIMIT);
+    if (turns(id)) kinds.push(EXTRA_TURNS_LIMIT);
+    const category = categoryOf(id);
+    if (category) kinds.push(`category:${category}`);
+    return kinds;
+  };
+  /** Cards of each kind the deck holds, before the swap and after it. */
+  const tally = (ids: readonly number[]) => {
+    const counts = new Map<string, number>();
+    for (const id of ids) for (const kind of kindsOf(id)) counts.set(kind, (counts.get(kind) ?? 0) + 1);
+    return counts;
+  };
+  const beforeCounts = tally(before),
+    afterCounts = tally(after);
+  /** Room for one more card of a kind: below the limit after the swap, or below what the deck held before it. */
+  const room = (kind: string, limit: number, alsoAdding: readonly number[]) =>
+    (afterCounts.get(kind) ?? 0) + alsoAdding.filter((x) => kindsOf(x).includes(kind)).length <
+    Math.max(beforeCounts.get(kind) ?? 0, limit);
+  const overCombos = combos.filter(
+    (c) =>
+      c.templateNames.length === 0 &&
+      (comboMinBracket(c, rules) > chosen || (chosen < rules.extraTurnLoopFromBracket && isExtraTurnLoop(c, rules))),
+  );
   const banned = new Set<number>();
-  for (const c of combos) {
-    if (c.templateNames.length || (c.minBracket <= chosen && (chosen >= rules.extraTurnLoopFromBracket || !isExtraTurnLoop(c, rules))))
-      continue;
+  for (const c of overCombos) {
     const missing = c.pieces.filter((p) => !held.has(p));
     if (missing.length === 1) banned.add(missing[0]!);
   }
-  return (id: number) => {
+  return (id: number, alsoAdding: readonly number[] = []) => {
     const candidate = catalog?.get(id);
     if (candidate && (!candidate.legal || (knownColors && (candidate.identity & ~mask) !== 0))) return false;
+    if (banned.has(id) || (!massLandDenialAllowed(chosen, rules) && cards.massLandDenial.has(id))) return false;
+    if (gc(id) && !room(GAME_CHANGERS_LIMIT, gameChangerLimit(chosen, rules), alsoAdding)) return false;
+    const category = categoryOf(id);
+    if (category && !room(`category:${category}`, categoryLimit(category, chosen, rules), alsoAdding)) return false;
+    if (turns(id) && !room(EXTRA_TURNS_LIMIT, extraTurnLimit(chosen, rules), alsoAdding)) return false;
     if (
-      banned.has(id) ||
-      (!gcRoom && gc(id)) ||
-      (!turnRoom && turns(id)) ||
-      (!massLandDenialAllowed(chosen, rules) && cards.massLandDenial.has(id))
+      alsoAdding.length > 0 &&
+      overCombos.some((c) => c.pieces.includes(id) && c.pieces.every((p) => p === id || held.has(p) || alsoAdding.includes(p)))
     )
       return false;
     if (!catalog || !rules.powerCuts) return true;
@@ -450,18 +639,26 @@ export function changeGuard(
   };
 }
 
-/** Rank missing, individually legal improvements. Ownership is a preference, never a claim of availability. */
+/**
+ * Rank missing improvements, owned first, and take them while they fit together: `allowed` sees the cards taken so far,
+ * so the lifts as a set stay within every limit (`changeGuard`'s `alsoAdding`). Ownership is a preference, never a
+ * claim of availability.
+ */
 export function liftCards(
   catalog: PowerCatalog,
   held: ReadonlySet<number>,
   mask: number,
   share: number,
-  allowed: (id: number) => boolean,
+  allowed: (id: number, picked: readonly number[]) => boolean,
   owned: (id: number) => boolean = () => false,
 ): CardId[] {
-  return [...catalog]
-    .filter(([id, c]) => !held.has(id) && c.legal && !c.land && !(c.identity & ~mask) && c.rate > share && allowed(id))
-    .sort(([a, x], [b, y]) => Number(owned(b)) - Number(owned(a)) || y.rate - x.rate || a - b)
-    .map(([id]) => id as CardId)
-    .slice(0, MAX_LIFT_CARDS);
+  const ranked = [...catalog]
+    .filter(([id, c]) => !held.has(id) && c.legal && !c.land && !(c.identity & ~mask) && c.rate > share)
+    .sort(([a, x], [b, y]) => Number(owned(b)) - Number(owned(a)) || y.rate - x.rate || a - b);
+  const picked: CardId[] = [];
+  for (const [id] of ranked) {
+    if (picked.length >= MAX_LIFT_CARDS) break;
+    if (allowed(id, picked)) picked.push(id as CardId);
+  }
+  return picked;
 }
