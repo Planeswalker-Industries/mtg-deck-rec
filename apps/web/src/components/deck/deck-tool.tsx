@@ -17,7 +17,7 @@ import type {
   ResolvedLine,
   StatChoices,
 } from "@mtg/core/contract";
-import { COMMANDER_DECK_SIZE, needsCommanderPick } from "@mtg/core/commander";
+import { COMMANDER_DECK_SIZE, isTournament, needsCommanderPick } from "@mtg/core/commander";
 import {
   BRACKET_LINE,
   CURVE_LINE,
@@ -174,6 +174,8 @@ interface BuiltForBuy {
   slug: string | undefined;
   statChoices: StatChoices;
   bracket: Bracket;
+  /** The Tournament (cEDH) switch the build was made with. */
+  competitive: boolean;
   budget: DeckBudget | undefined;
 }
 
@@ -434,6 +436,7 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
     analysis,
     entries: journey.after,
     bracket: context?.bracket ?? null,
+    competitive: context?.competitive,
     overBracketAdds: journey.overBracketAdds,
     // The round's starting deck, so a deck lookup finishing mid-round (a new analysis of the same deck) keeps the ticks.
     start: journey.before,
@@ -627,6 +630,7 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
             ...(pending.original ? { original: pending.original } : {}),
             ...(pending.statChoices ? { statChoices: pending.statChoices } : {}),
             ...(pending.budget ? { budget: pending.budget } : {}),
+            ...(pending.competitive ? { competitive: true } : {}),
           })
         : Promise.resolve(null)
     ).then((r) => {
@@ -871,7 +875,10 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
       key: deckKey({ commanders: result.commanderKey.commanders.map((c) => c.id), cards: buildEntries(result) }),
       cards: builtBuys(result),
     });
-    const outcome = await tool.submit({ text, bracketOverride: bracket, importedFrom: null, statChoices }, { recs: next === "upgrade" });
+    const outcome = await tool.submit(
+      { text, bracketOverride: bracket, competitive: request.competitive ?? false, importedFrom: null, statChoices },
+      { recs: next === "upgrade" },
+    );
     if (!outcome.parsed) return false;
     deckBuild.reset();
     setPicked(null);
@@ -911,6 +918,7 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
     void deckBuild.build({
       commanders,
       bracket: outcome.bracket ?? outcome.analysis.estimatedBracket,
+      competitive: tool.competitive,
       kept,
       list: { entries, cards },
       ...(tool.budget ? { budget: tool.budget } : {}),
@@ -956,6 +964,7 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
       deck,
       isPublic: true,
       ...(tool.bracketOverride === null ? {} : { bracket: tool.bracketOverride }),
+      ...(tool.competitive ? { competitive: true } : {}),
       original: analysis.deck,
       statChoices: tool.statChoices,
       ...(tool.budget ? { budget: tool.budget } : {}),
@@ -985,6 +994,7 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
       await writeBuyDeck(built.commanders, built.name, built.slug, {
         deck: built.deck,
         bracket: built.bracket,
+        ...(built.competitive ? { competitive: true } : {}),
         original: built.deck,
         statChoices: built.statChoices,
         ...(built.budget ? { budget: built.budget } : {}),
@@ -1001,6 +1011,7 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
     await writeBuyDeck(commandersOf(analysis), tool.deckName ?? suggestedDeckName(analysis), undefined, {
       deck,
       ...(tool.bracketOverride === null ? {} : { bracket: tool.bracketOverride }),
+      ...(tool.competitive ? { competitive: true } : {}),
       original: analysis.deck,
       statChoices: tool.statChoices,
       ...(tool.budget ? { budget: tool.budget } : {}),
@@ -1012,7 +1023,14 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
     commanders: string,
     fallbackName: string,
     slug: string | undefined,
-    fields: { deck: DeckInput; bracket?: Bracket; original: DeckInput; statChoices: StatChoices; budget?: DeckBudget },
+    fields: {
+      deck: DeckInput;
+      bracket?: Bracket;
+      competitive?: boolean;
+      original: DeckInput;
+      statChoices: StatChoices;
+      budget?: DeckBudget;
+    },
   ) {
     const earlier = buyDeck.current?.commanders === commanders ? buyDeck.current : null;
     const name = earlier?.name ?? fallbackName.slice(0, MAX_DECK_NAME_CHARS);
@@ -1043,6 +1061,7 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
       slug: commanders[0]?.slug,
       statChoices,
       bracket: ready.request.bracket,
+      competitive: ready.request.competitive ?? false,
       budget: ready.upgrade?.budget ?? ready.request.budget,
     });
   }
@@ -1118,6 +1137,10 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
           buySaved={deckBuild.state.status === "ready" ? buySaveFor(builtCommandersOf(deckBuild.state)) : { status: "idle" }}
           onBracket={(bracket) => {
             if (deckBuild.state.status !== "idle") void deckBuild.build({ ...deckBuild.state.request, bracket });
+          }}
+          onCompetitive={(competitive) => {
+            tool.changeCompetitive(competitive, { keepSavedDeck: true });
+            if (deckBuild.state.status !== "idle") void deckBuild.build({ ...deckBuild.state.request, competitive });
           }}
           onChoice={deckBuild.choose}
           onInclude={deckBuild.include}
@@ -1206,6 +1229,7 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
             <StartSettings
               bracket={tool.startBracket}
               onBracket={tool.setStartBracket}
+              competitive={{ on: tool.competitive, onChange: (on) => tool.changeCompetitive(on, { keepSavedDeck: true }) }}
               budget={tool.budget}
               onBudget={chooseBuildBudget}
               importHref={tool.ownedOnly ? null : buildImportHref}
@@ -1220,7 +1244,12 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
               disabled={picked === null}
               onClick={() => {
                 if (!picked) return;
-                void deckBuild.build({ commanders: picked, bracket: tool.startBracket, ...(tool.budget ? { budget: tool.budget } : {}) });
+                void deckBuild.build({
+                  commanders: picked,
+                  bracket: tool.startBracket,
+                  competitive: tool.competitive,
+                  ...(tool.budget ? { budget: tool.budget } : {}),
+                });
                 void getApis().actions.recordJourneyStart({ kind: "build" });
               }}
             >
@@ -1294,6 +1323,7 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
               <StartSettings
                 bracket={tool.startBracket}
                 onBracket={chooseStartBracket}
+                competitive={{ on: tool.competitive, onChange: tool.changeCompetitive }}
                 budget={tool.budget}
                 onBudget={tool.changeBudget}
                 importHref={tool.collectionMode === null ? collectionImportHref : null}
@@ -1433,6 +1463,8 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
               ) : undefined
             }
             onBracketChange={tool.changeBracket}
+            competitive={tool.competitive}
+            onCompetitiveChange={tool.changeCompetitive}
             collectionMode={tool.collectionMode}
             onCollectionModeChange={tool.changeCollectionMode}
             onEditDecklist={showInput ? undefined : () => void editDecklist()}
@@ -1458,6 +1490,7 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
                   defaultName={tool.deckName}
                   statChoices={tool.statChoices}
                   budget={tool.budget}
+                  competitive={tool.competitive}
                   onCancel={() => {
                     setSaveAsked(false);
                     backToUpgrade();
@@ -1478,6 +1511,7 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
                       {/* Paper sheets on the wood, one per section: the steps, the step (with this round's controls), the collection offer. */}
                       <Sheet as="div" padding="compact" inset className="flex flex-col gap-3">
                         <div className="flex items-center gap-2">
+                          {/* The steps grow to fill the row, sharing it only with the view toggle where a step has one. */}
                           <div className="min-w-0 flex-1">
                             <JourneyStepper
                               phases={journey.phases}
@@ -1487,17 +1521,18 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
                               save={{ save: roundSave, busy: committing || tool.stale }}
                             />
                           </div>
-                          {/* Fix and Finish have one view: the toggle's place stays (empty) so the steps don't reflow from step to step. */}
-                          {hasViews(journey.state.phase) ? (
-                            <ViewToggle view={view} onChange={changeView} />
-                          ) : (
-                            <span aria-hidden className="size-8 shrink-0" />
-                          )}
+                          {/* Fix and Finish have one view, so no toggle: their steps take the whole row. */}
+                          {hasViews(journey.state.phase) && <ViewToggle view={view} onChange={changeView} />}
                         </div>
                       </Sheet>
                       {journey.state.phase !== "review" && (
                         <Sheet as="div" padding="compact" inset className="flex flex-col gap-3">
-                          {roundBar}
+                          {/* Fix and Swap set the round's controls apart from the pair below with a seam. */}
+                          {journey.state.phase === "fix" || journey.state.phase === "replace" ? (
+                            <div className="border-b border-seam pb-2">{roundBar}</div>
+                          ) : (
+                            roundBar
+                          )}
                           {journey.state.phase === "cut" && (
                             <CutPhase
                               journey={journey}
@@ -1527,7 +1562,9 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
                           {journey.state.phase === "replace" && (
                             <ReplacePhase journey={journey} view={view} commanderKeyId={analysis.commanderKey.id} />
                           )}
-                          {context?.bracket === 5 && journey.state.phase !== "cut" && <TopDeckCredit />}
+                          {context && isTournament(context.bracket, context.competitive) && journey.state.phase !== "cut" && (
+                            <TopDeckCredit />
+                          )}
                         </Sheet>
                       )}
                       {/* Players who came with only a list are offered their collection at every step but Finish, where the deck bar's Add collection is the one offer. */}

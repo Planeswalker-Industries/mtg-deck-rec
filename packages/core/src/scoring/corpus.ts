@@ -1,6 +1,6 @@
 import type { CorpusConfidence } from '../contract';
 import type { CorpusScoring } from './config';
-import { askedBandOf, BRACKET_BANDS, COUNTED_BANDS } from '../formats/commander/bracket';
+import { BRACKET_BANDS, COUNTED_BANDS, type BracketBand } from '../formats/commander/bracket';
 
 /**
  * Deck counts where a commander's evidence starts to count (minDecks) and gets full weight (fullDecks). Evidence is the
@@ -306,17 +306,17 @@ export interface BandMatchedRates {
 }
 
 /**
- * A card's rates in the group a request for `bracket` reads (`askedBandOf`: bracket 5 reads `cedh`, T139): the group's
+ * A card's rates in the group a request reads, `band` (`askedBandOf`: tournament play reads `cedh`, T139): the group's
  * rate over the decks whose colours allow the card, and the commanders' decks of the group shrunk toward it by
- * `priorDecks`, (x + k·g) / (n + k). Commanders with no decks in the group read the group's rate: at bracket 5 a
+ * `priorDecks`, (x + k·g) / (n + k). Commanders with no decks in the group read the group's rate: in tournament play a
  * commander without tournament decks reads the cEDH rate of the card's colours.
  *
  * Counts are taken whole, not from each card's release month on, as the bracket tilt and lift take them: a card's age
  * is its own feature. Null when the group's counts are unknown or empty (rows written before the cedh group, a corpus
  * without tournament decks): the card then keeps its rates as served.
  */
-export function bandMatchedRates(counts: BandMatchInput, bracket: number, priorDecks: number): BandMatchedRates | null {
-  const band = BRACKET_BANDS.indexOf(askedBandOf(bracket));
+export function bandMatchedRates(counts: BandMatchInput, asked: BracketBand, priorDecks: number): BandMatchedRates | null {
+  const band = BRACKET_BANDS.indexOf(asked);
   const covering = counts.coveringBandDecks?.[band] ?? 0;
   if (!counts.globalBandDecksWith || covering <= 0) return null;
   // A card off its decks' colours (a data slip) can't lift the group's rate past every deck.

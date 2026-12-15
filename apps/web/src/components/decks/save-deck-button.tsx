@@ -55,10 +55,13 @@ export function SaveDeckButton({
   defaultName,
   statChoices,
   budget,
+  competitive,
   onCancel,
 }: {
   /** The player's budget (T091), saved with the deck for its owner. */
   budget?: DeckBudget | undefined;
+  /** The Tournament (cEDH) switch (v49), saved with the deck. */
+  competitive?: boolean | undefined;
   /** Runs when the name form is cancelled, after it closes. */
   onCancel?: (() => void) | undefined;
   /** The player's choices for Deck stats lines, saved with the deck. */
@@ -94,7 +97,7 @@ export function SaveDeckButton({
 
   /** Keeps the deck for after sign-in and goes there. */
   function signInToSave(deckName: string, deck: DeckInput) {
-    stashPendingSave({ name: deckName, deck, bracket, original, statChoices, budget });
+    stashPendingSave({ name: deckName, deck, bracket, original, statChoices, budget, competitive });
     router.push(signInToSaveHref() as Route);
   }
 
@@ -122,6 +125,8 @@ export function SaveDeckButton({
       ...(original ? { original } : {}),
       ...(statChoices ? { statChoices } : {}),
       ...(budget ? { budget } : {}),
+      // A new deck starts off, so only an on switch needs sending.
+      ...(competitive ? { competitive: true } : {}),
     });
     setBusy(false);
     if (result.ok) {

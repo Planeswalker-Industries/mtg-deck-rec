@@ -24,6 +24,11 @@ export function cachedConfig<T>(key: string, load: () => Promise<T>): Promise<T>
   return value;
 }
 
+/** Drops one cached setting on this instance, so an admin's edit shows here at once (other instances within the minute). */
+export function dropCachedConfig(key: string): void {
+  entries.delete(key);
+}
+
 /** Drops every cached setting, so a script that changes one sees it at once. */
 export function clearConfigCache(): void {
   entries.clear();

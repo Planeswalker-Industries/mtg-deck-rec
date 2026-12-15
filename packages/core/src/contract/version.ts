@@ -205,5 +205,13 @@
  *
  * v48 (2026-12-13): power-aware bracket estimates and lift candidates (T139).
  * Fix carries the rates and limits needed to check cumulative changes.
+ *
+ * v49 (2026-12-14): Wizards' Brackets update of 2026-12-14 (T141; owner approved 2026-12-14). BracketSignals gains
+ * `gameChangerCategoryIds`, the deck's Game Changers by official category. BracketLimits gains `gameChangerLimits`,
+ * `categoryLimits` and `twoCardComboFromBracket`, the limits `app_config.brackets` now holds, and
+ * `gameChangerCategories`, every category with its name and cards.
+ * The estimate can be 5 by the rules alone. The Tournament (cEDH) switch: `RecContext.competitive`, read only at bracket 5
+ * (on, the request reads tournament play rates and aims at tournament play; off or absent, bracket 5 reads the high
+ * group's), and `competitive` on `saveDeck` and `SavedDeckContents`, kept with the deck. Absent reads as off.
  */
-export const CONTRACT_VERSION = 48;
+export const CONTRACT_VERSION = 49;

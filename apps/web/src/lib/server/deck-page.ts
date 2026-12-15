@@ -1,9 +1,11 @@
 import type { Bracket, CardCategory, CardId, CardSummary, DeckId, DeckInput } from "@mtg/core/contract";
 import { deckDiff, savedSection } from "@mtg/core/journey";
 import { cardCategory } from "@mtg/core/scoring";
+import { CEDH_BRACKET } from "@mtg/core/commander";
 import { z } from "zod";
 import { fetchCardsById, toCardSummary } from "./cards";
 import { logError } from "./error-log";
+import { loadDeckCompetitive } from "./saved-decks";
 import type { PublicClient } from "./supabase";
 
 export interface DeckPageCard {
@@ -32,6 +34,8 @@ export interface DeckPageData {
   groups: { category: CardCategory; cards: DeckPageCard[] }[];
   cardCount: number;
   bracket: Bracket | null;
+  /** The Tournament (cEDH) switch (v49), read only at bracket 5. */
+  competitive: boolean;
   updatedAt: string;
   /** The deck as the player first brought it, when the tool changed it before saving. Null when there is none. */
   original: DeckOriginal | null;
@@ -175,6 +179,7 @@ export async function loadDeckPage(db: PublicClient, code: string, viewerId: str
     groups,
     cardCount: deck.card_count,
     bracket: (deck.bracket as Bracket | null) ?? null,
+    competitive: deck.bracket === CEDH_BRACKET && (await loadDeckCompetitive(db, deck.id)),
     updatedAt: deck.updated_at,
     original,
   };

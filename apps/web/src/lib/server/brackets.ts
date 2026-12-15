@@ -7,7 +7,7 @@ import {
   type BracketRules,
 } from "@mtg/core/commander";
 import type { DeckBracketFacts } from "@mtg/core/scoring";
-import { cachedConfig } from "./config-cache";
+import { cachedConfig, dropCachedConfig } from "./config-cache";
 import { logError } from "./error-log";
 import type { PublicClient } from "./supabase";
 
@@ -20,14 +20,22 @@ export function loadBracketRules(db: PublicClient): Promise<BracketRules> {
   });
 }
 
-/** The cards the bracket rules watch (mass land denial, extra turns), cached like the rules. */
+/** `loadBracketCards`' entry in the per-instance config cache. */
+const BRACKET_CARDS_KEY = "bracket_cards";
+
+/** The cards the bracket rules watch (mass land denial, extra turns, Game Changer categories), cached like the rules. */
 export function loadBracketCards(db: PublicClient): Promise<BracketCards> {
-  return cachedConfig("bracket_cards", async () => {
+  return cachedConfig(BRACKET_CARDS_KEY, async () => {
     const { data, error } = await db.rpc("bracket_cards");
     if (error) throw new Error(`Loading bracket cards failed: ${error.message}`);
     const value = (data ?? {}) as BracketCardsRow;
     return bracketCardsFrom(value);
   });
+}
+
+/** Drops this instance's bracket card lists, so its next request reads an admin's Game Changer edit. */
+export function forgetBracketCards(): void {
+  dropCachedConfig(BRACKET_CARDS_KEY);
 }
 
 /** The bracket rules and the cards they watch, read together (both cached). */

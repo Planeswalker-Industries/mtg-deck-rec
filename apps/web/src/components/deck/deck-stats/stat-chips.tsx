@@ -105,40 +105,49 @@ function Chip({ chip }: { chip: StatChip }) {
 }
 
 /**
- * Chips by a card, each an arrow and a short name in green or red. The colour never stands alone. `phoneRow` keeps the
- * chips to one row on phones, scrolled sideways like Add's role pills, so a card with many (a land that fixes three
+ * Chips by a card, each an arrow and a short name in green or red. The colour never stands alone. The green ones take
+ * the first row and the red ones the second (owner, 2026-12-14); one row when all are one colour. `phoneRow` keeps each
+ * row to one line on phones, scrolled sideways like Add's role pills, so a card with many (a land that fixes three
  * colours) can't push ✓ and ✕ under the Deck stats footer at 390×844; wider screens wrap. Without it the chips wrap
- * everywhere.
+ * everywhere. `ruled` sets the rows between seams, a part of the sheet of their own (Fix and Swap). `className` goes on
+ * each row.
  */
 export function ChipList({
   chips,
   label,
   phoneRow = false,
+  ruled = false,
   className,
   tour,
 }: {
   chips: readonly StatChip[];
   label: string;
   phoneRow?: boolean;
+  ruled?: boolean;
   className?: string;
-  /** The screen's tour id: the list carries `<tour>.chips`. */
+  /** The screen's tour id: the rows carry `<tour>.chips`. */
   tour?: string | undefined;
 }) {
   if (chips.length === 0) return null;
+  const rows = [chips.filter((chip) => chip.better), chips.filter((chip) => !chip.better)].filter((row) => row.length > 0);
   return (
-    <ul
-      aria-label={label}
-      data-tour={tour && `${tour}.chips`}
-      className={cn(
-        "flex flex-wrap items-center gap-1.5",
-        phoneRow && "max-sm:-mx-4 max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:px-4",
-        className,
-      )}
-    >
-      {chips.map((chip) => (
-        <Chip key={chip.key} chip={chip} />
+    <div data-tour={tour && `${tour}.chips`} className={cn("flex flex-col gap-1.5", ruled && "border-y border-seam py-2.5")}>
+      {rows.map((row) => (
+        <ul
+          key={row[0]?.better ? "better" : "worse"}
+          aria-label={`${label}: ${row[0]?.better ? "better" : "worse"}`}
+          className={cn(
+            "flex flex-wrap items-center gap-1.5",
+            phoneRow && "max-sm:-mx-4 max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:px-4",
+            className,
+          )}
+        >
+          {row.map((chip) => (
+            <Chip key={chip.key} chip={chip} />
+          ))}
+        </ul>
       ))}
-    </ul>
+    </div>
   );
 }
 
@@ -152,6 +161,7 @@ export function StatChips({
   remove,
   marks = [],
   all = false,
+  ruled = false,
   className,
   tour,
 }: {
@@ -159,11 +169,13 @@ export function StatChips({
   remove: CardSummary | null;
   marks?: readonly CompareMark[];
   all?: boolean;
+  /** Between seams, as Fix and Swap set them. */
+  ruled?: boolean;
   className?: string;
   /** The screen's tour id, for the chips' `data-tour`. */
   tour?: string | undefined;
 }) {
   const lines = useStatChips(add, remove);
   const chips = [...marks.map(markChip), ...lines];
-  return <ChipList chips={chips} label="What this changes" phoneRow={!all} className={className} tour={tour} />;
+  return <ChipList chips={chips} label="What this changes" phoneRow={!all} ruled={ruled} className={className} tour={tour} />;
 }

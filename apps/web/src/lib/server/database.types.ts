@@ -408,6 +408,7 @@ export type Database = {
           released_at: string | null
           reserved: boolean
           rules_hash: string | null
+          scryfall_game_changer: boolean
           scryfall_uri: string
           slug: string
           toughness: string | null
@@ -454,6 +455,7 @@ export type Database = {
           released_at?: string | null
           reserved?: boolean
           rules_hash?: string | null
+          scryfall_game_changer?: boolean
           scryfall_uri: string
           slug: string
           toughness?: string | null
@@ -500,6 +502,7 @@ export type Database = {
           released_at?: string | null
           reserved?: boolean
           rules_hash?: string | null
+          scryfall_game_changer?: boolean
           scryfall_uri?: string
           slug?: string
           toughness?: string | null
@@ -1284,6 +1287,7 @@ export type Database = {
           color_identity: number
           commander_1: number | null
           commander_2: number | null
+          competitive: boolean
           copied_from: string | null
           copied_from_player: boolean
           created_at: string
@@ -1305,6 +1309,7 @@ export type Database = {
           color_identity?: number
           commander_1?: number | null
           commander_2?: number | null
+          competitive?: boolean
           copied_from?: string | null
           copied_from_player?: boolean
           created_at?: string
@@ -1326,6 +1331,7 @@ export type Database = {
           color_identity?: number
           commander_1?: number | null
           commander_2?: number | null
+          competitive?: boolean
           copied_from?: string | null
           copied_from_player?: boolean
           created_at?: string
@@ -1585,6 +1591,63 @@ export type Database = {
           scryfall_legality_key?: string
           singleton?: boolean
           uses_color_identity?: boolean
+        }
+        Relationships: []
+      }
+      game_changer_cards: {
+        Row: {
+          card_id: number
+          category_key: string
+          source_url: string | null
+          updated_at: string
+          updated_by: string | null
+        }
+        Insert: {
+          card_id: number
+          category_key: string
+          source_url?: string | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          card_id?: number
+          category_key?: string
+          source_url?: string | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "game_changer_cards_card_id_fkey"
+            columns: ["card_id"]
+            isOneToOne: true
+            referencedRelation: "cards"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "game_changer_cards_category_key_fkey"
+            columns: ["category_key"]
+            isOneToOne: false
+            referencedRelation: "game_changer_categories"
+            referencedColumns: ["key"]
+          },
+        ]
+      }
+      game_changer_categories: {
+        Row: {
+          key: string
+          name: string
+          sort: number
+        }
+        Insert: {
+          key: string
+          name: string
+          sort: number
+        }
+        Update: {
+          key?: string
+          name?: string
+          sort?: number
         }
         Relationships: []
       }
@@ -2510,6 +2573,7 @@ export type Database = {
         }
         Returns: undefined
       }
+      admin_game_changers: { Args: never; Returns: Json }
       admin_get_settings: { Args: never; Returns: Json }
       admin_hide_deck: { Args: { p_deck_id: string }; Returns: undefined }
       admin_latest_sync_runs: {
@@ -2768,6 +2832,10 @@ export type Database = {
         Args: { p_id: number; p_resolved: boolean }
         Returns: undefined
       }
+      admin_set_game_changer: {
+        Args: { p_card_id: number; p_category?: string }
+        Returns: boolean
+      }
       admin_set_platform_admin: {
         Args: { p_is_admin: boolean; p_note?: string; p_user_id: string }
         Returns: undefined
@@ -2813,6 +2881,7 @@ export type Database = {
       }
       admin_user_decks: { Args: { p_user_id: string }; Returns: Json }
       admin_worker_schedule: { Args: never; Returns: Json }
+      apply_game_changers: { Args: never; Returns: number }
       bracket_cards: { Args: never; Returns: Json }
       bracket_power_rates: { Args: never; Returns: Json }
       card_category: { Args: { p_type_line: string }; Returns: string }
@@ -3169,6 +3238,7 @@ export type Database = {
           p_bracket?: number
           p_budget?: Json
           p_cards?: Json
+          p_competitive?: boolean
           p_deck_id?: string
           p_name?: string
           p_stat_choices?: Json

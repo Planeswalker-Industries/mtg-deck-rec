@@ -3,9 +3,11 @@ import path from 'node:path';
 import { availability } from '@mtg/core/collection';
 import {
   bandOf,
+  bracketLimitsOf,
   COUNTED_BANDS,
   defaultIncludeGameChangers,
   COMMANDER_DECK_SIZE,
+  isTournament,
   maskToIdentity,
   type ComboFacts,
   type CountedBand,
@@ -852,6 +854,11 @@ export function trainingPairs(
  */
 export interface Asked {
   bracket: Bracket;
+  /**
+   * The Tournament (cEDH) switch (v49): on for a TopDeck deck only, which is tournament play by its source (our ruling,
+   * as its bracket 5 is), so it reads the cEDH group's rates as a player asking for tournament play would.
+   */
+  competitive?: boolean;
   month: string;
   /**
    * The deck's EASE scores for a v4 learned ranker (T125 Task 7b, evaluation only): a context for the visible cards and
@@ -863,15 +870,23 @@ export interface Asked {
 /** A held-out deck asks for the bracket of its visible cards, in the month it was last updated. */
 export const askedFor = (deck: EvalDeck, visible: readonly number[], data: Data, brackets: BracketData): Asked => ({
   bracket: estimateDeck({ ...deck, cardIds: [...visible] }, data, brackets),
+  ...(deck.source === TOPDECK_SOURCE ? { competitive: true } : {}),
   month: deck.month,
 });
 
-export const contextFor = (deck: EvalDeck, cards: readonly number[], bracket: Bracket, owned?: readonly number[]): RecContext => ({
+export const contextFor = (
+  deck: EvalDeck,
+  cards: readonly number[],
+  bracket: Bracket,
+  owned?: readonly number[],
+  competitive?: boolean,
+): RecContext => ({
   deck: {
     commanders: deck.commanderIds as CardId[],
     cards: cards.map((cardId) => ({ cardId: cardId as CardId, quantity: 1, section: 'main' as const })),
   },
   bracket,
+  ...(competitive ? { competitive } : {}),
   bracketSource: 'inferred',
   includeGameChangers: true,
   ownership: owned ? { kind: 'session', catalogEpoch: 'eval', ownedCardIds: owned as CardId[] } : null,
@@ -933,7 +948,7 @@ export function suggestedAdds(
   const rates = new Map(scoredIds.map((id) => [id, model.rates(id)]));
   const roles = new Map([...scoredIds, ...visible].map((id) => [id, data.roles.get(id) ?? []]));
   const { groups } = rankAdds({
-    context: contextFor(deck, visible, asked.bracket, owned ? [...owned] : undefined),
+    context: contextFor(deck, visible, asked.bracket, owned ? [...owned] : undefined, asked.competitive),
     poolIds,
     cards,
     rates,
@@ -1148,6 +1163,8 @@ export interface Built {
 /** What the collection Build levers add (T122, evaluation only). */
 export interface BuildOptions {
   powerLimit?: Parameters<typeof buildDeck>[0]['powerLimit'];
+  /** The Tournament (cEDH) switch (v49): at bracket 5, the cEDH group's rates and its most played cards in the pool. */
+  competitive?: boolean;
   /** How far role quotas fill (`BuildInput.roleFill`). */
   roleFill?: 'target' | 'lowEdge';
 }
@@ -1175,7 +1192,8 @@ export function buildFor(
   const poolIds = owned
     ? collectionPool(model.ordered, model.colours, new Set([...owned].filter(printed)), commanders, ADD_POOL_SIZE)
     : model.ordered.filter((id) => !commanders.has(id) && printed(id)).slice(0, ADD_POOL_SIZE);
-  if (bracket === 5 && !owned && options.powerLimit) {
+  // As `loadServedBuild` reads it: the tournament pool joins only for tournament play from every card.
+  if (isTournament(bracket, options.competitive) && !owned && options.powerLimit) {
     const { rate } = options.powerLimit;
     const tournament = [...data.nonland]
       .filter((id) => rate(id) > 0 && !commanders.has(id) && printed(id) && eligibleCandidate(data.cards.get(id), model.mask))
@@ -1203,6 +1221,7 @@ export function buildFor(
     context: {
       deck: { commanders: commanderIds as CardId[], cards: [] },
       bracket,
+      ...(options.competitive ? { competitive: true } : {}),
       bracketSource: 'inferred',
       includeGameChangers: defaultIncludeGameChangers(bracket),
       ownership: owned ? { kind: 'session', catalogEpoch: 'eval', ownedCardIds: [...owned] as CardId[] } : null,
@@ -1279,7 +1298,6 @@ export interface RepairGrade {
 function repairTargets(model: SetModel, settings: Settings, data: Data, brackets: BracketData): StatTargets {
   const { lands, basics } = landTargets(model.corpus, model.mask, settings.scoring);
   const curve = curveTargetsFor(model.corpus, settings.scoring);
-  const { massLandDenialFromBracket, maxExtraTurnCards, extraTurnLoopResults, extraTurnLoopFromBracket } = brackets.rules;
   return {
     source: 'commander',
     label: 'Training decks',
@@ -1293,12 +1311,7 @@ function repairTargets(model: SetModel, settings: Settings, data: Data, brackets
     curve: curve ? Array.from({ length: CURVE_TOP_MANA_VALUE + 1 }, (_, bar) => curve[String(bar)] ?? 0) : [],
     types: [],
     colourSourceCap: settings.scoring.build.colourSourceCaps[maskToIdentity(model.mask).length] ?? null,
-    bracketLimits: {
-      massLandDenialFromBracket: massLandDenialFromBracket as Bracket,
-      maxExtraTurnCards,
-      extraTurnLoopResults,
-      extraTurnLoopFromBracket: extraTurnLoopFromBracket as Bracket,
-    },
+    bracketLimits: bracketLimitsOf(brackets.rules, brackets.cards),
   };
 }
 
@@ -1354,6 +1367,7 @@ export function repairDeck(
     chosen: REPAIR_BRACKET,
     signals: {
       gameChangerCount: 0,
+      gameChangerCategoryIds: {},
       massLandDenialIds: [],
       extraTurnIds: [],
       comboBracket: null,

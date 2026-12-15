@@ -24,7 +24,9 @@ import {
   ADMIN_TREND_DAYS,
   ADMIN_TREND_MAX_DAYS,
   ADMIN_USER_SORTS,
+  GAME_CHANGER_CATEGORY_KEY,
   MAX_ADMIN_NOTE_CHARS,
+  MAX_GAME_CHANGER_CATEGORY_CHARS,
   MAX_ADMIN_SEARCH_CHARS,
   MAX_COLLECTION_SEARCH_CHARS,
   MAX_DISPLAY_NAME_CHARS,
@@ -431,4 +433,19 @@ export const deleteAdminUserInputSchema: InputSchema<DeleteAdminUserInput> = z.o
     .trim()
     .min(1, "Type the account's email to confirm.")
     .max(MAX_EMAIL_CHARS, "That is longer than any email address."),
+});
+
+/** Puts a card on the Game Changer list in a category, moves it, or (category null) takes it off. */
+export interface SetAdminGameChangerInput {
+  cardId: number;
+  category: string | null;
+}
+
+export const setAdminGameChangerInputSchema: InputSchema<SetAdminGameChangerInput> = z.object({
+  cardId: z.int({ error: "That isn't a card." }).min(1, "That isn't a card."),
+  category: z
+    .string()
+    .max(MAX_GAME_CHANGER_CATEGORY_CHARS, "No such category.")
+    .regex(GAME_CHANGER_CATEGORY_KEY, "No such category.")
+    .nullable(),
 });

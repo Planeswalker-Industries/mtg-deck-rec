@@ -6,7 +6,7 @@ import Link from "next/link";
 import type { Route } from "next";
 import { ChevronDown, CircleCheck, CircleHelp, Info, LoaderCircle, TriangleAlert } from "lucide-react";
 import type { Bracket, BuildResult, CardId, CardSummary, StatChoice, StatChoices } from "@mtg/core/contract";
-import { CEDH_BRACKET, underBracket } from "@mtg/core/commander";
+import { CEDH_BRACKET, isTournament, limitOver, limitUseText, underBracket } from "@mtg/core/commander";
 import { CURVE_LINE, cardsShort, deckDiff, shortOfTarget, sortCards, type CardSort, type StatLine } from "@mtg/core/journey";
 import { PriceTag } from "@/components/cards/buy-price";
 import {
@@ -28,6 +28,7 @@ import { useShoppingCart } from "@/components/decks/use-shopping-cart";
 import { preparePowerOffer, type PowerOffer } from "./power-offer";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { TopDeckCredit } from "../topdeck-credit";
+import { TournamentSwitch } from "../start-settings";
 import { Button } from "@/components/ui/button";
 import { ErrorText } from "@/components/ui/error-text";
 import { PageTour } from "@/components/tour/page-tour";
@@ -76,7 +77,7 @@ export const OPENING_COPY: Record<"upgrade" | "save", { label: string; detail: s
 const NEXT_STEPS_LINE = "Some card scores are incredibly close — help us improve by making the final choices together!";
 
 /**
- * What a Build asked for bracket 5 says when it reads under it, in place of the Sub Bracket warning (owner, 2026-12-14):
+ * What a tournament Build (bracket 5 with the Tournament switch on) says when it reads under it, in place of the Sub Bracket warning (owner, 2026-12-14):
  * bracket 5 is read against tournament decks, so under it is expected, not a fault.
  */
 const TOURNAMENT_NOTE =
@@ -309,7 +310,7 @@ function BracketWarning({
     return () => observer.disconnect();
   }, []);
   // Bracket 5's notice offers no fix (owner, 2026-12-14): nothing to prepare.
-  const tournament = upgrade === undefined && context.bracket === CEDH_BRACKET;
+  const tournament = upgrade === undefined && isTournament(context.bracket, context.competitive);
   useEffect(() => {
     if (upgrade || tournament || !analysisIds) return;
     let active = true;
@@ -527,14 +528,19 @@ function FixDialog({
 }
 
 /** The build's estimated bracket against the one asked for: a status, so its colour comes with an icon and a word. */
-function BracketEstimate({ asked, estimated }: { asked: Bracket; estimated: Bracket }) {
+/**
+ * Where the build stands against the bracket asked. Over it, the limits it breaks ("Permanent Fast Mana 4 of 3"): the
+ * build never breaks one itself, so they are the kept cards' or the commanders'.
+ */
+function BracketEstimate({ asked, estimated, broken }: { asked: Bracket; estimated: Bracket; broken: readonly string[] }) {
   const fits = estimated <= asked;
   const Icon = fits ? CircleCheck : TriangleAlert;
   return (
-    <p className="flex items-center gap-2">
+    <p className="flex flex-wrap items-center gap-x-2">
       <Icon aria-hidden className={cn("size-5 shrink-0", fits ? "text-success" : "text-destructive")} />
       {fits ? `Bracket ${asked}` : `Over bracket ${asked}`}
       <span className="text-xs text-muted-foreground">Estimated</span>
+      {!fits && broken.length > 0 && <span className="basis-full text-sm">{broken.join(", ")}</span>}
     </p>
   );
 }
@@ -692,6 +698,7 @@ export function BuildView({
   collectionImportHref,
   collectionSetAside,
   onBracket,
+  onCompetitive,
   onInclude,
   onChoice,
   onUpgrade,
@@ -716,6 +723,8 @@ export function BuildView({
   /** What became of that save. */
   buySaved: BuySaveState;
   onBracket: (bracket: Bracket) => void;
+  /** Bracket 5's Tournament (cEDH) switch: builds again with it. */
+  onCompetitive: (on: boolean) => void;
   onInclude: (offer: PowerOffer) => void;
   /** The player's answer for a line the collection couldn't fill. */
   onChoice: (line: string, choice: StatChoice) => void;
@@ -738,7 +747,7 @@ export function BuildView({
   // The built deck graded by Deck stats, the report Add reads after Next Steps; shown once the analysis is in.
   const ready = state.status === "ready" ? state : null;
   const builtList = useMemo(() => (ready ? buildDecklist(ready.result) : null), [ready]);
-  const { stats, liftIds } = useBuildStats(ready?.result ?? null, builtList, state.request.bracket);
+  const { stats, liftIds } = useBuildStats(ready?.result ?? null, builtList, state.request.bracket, state.request.competitive);
   const cartInput = useMemo(
     () => (ready ? buildCart(ready.result, ready.fromCollection ? ownedCopies : null) : NO_CART),
     [ready, ownedCopies],
@@ -814,6 +823,7 @@ export function BuildView({
               ))}
             </SelectContent>
           </Select>
+          {request.bracket === CEDH_BRACKET && <TournamentSwitch on={request.competitive ?? false} onChange={onCompetitive} compact />}
           <Button type="button" size="sm" variant="outline" className="bg-background/70" onClick={onPickAnother}>
             {fitting ? "Back to the list" : "Change commander"}
           </Button>
@@ -845,7 +855,7 @@ export function BuildView({
   }
 
   const { result, fromCollection } = state;
-  const under = underBracket(result.estimatedBracket, request.bracket, result.bracketSignals);
+  const under = underBracket(result.estimatedBracket, request.bracket, result.bracketSignals, request.competitive);
   const ownsEvery = fromCollection && cart.list?.count === 0;
   const decklist = builtList ?? buildDecklist(result);
   const { open } = result.feasibility;
@@ -881,8 +891,8 @@ export function BuildView({
             disabled={opening !== null}
           />
         )}
-        {/* The alert's power reading and bracket 5's cards come from TopDeck.gg's tournament decks: its credit and link. */}
-        {(under || request.bracket === 5) && <TopDeckCredit />}
+        {/* The alert's power reading and tournament play's cards come from TopDeck.gg's tournament decks: its credit and link. */}
+        {(under || isTournament(request.bracket, request.competitive)) && <TopDeckCredit />}
         {request.list && fit && <p>{fitSummary(copies(request.list.entries), copies(fit.removed), copies(fit.added))}</p>}
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
           <p className={cn("flex items-center gap-2", request.list && "text-sm text-muted-foreground")}>
@@ -901,7 +911,13 @@ export function BuildView({
               summary(result, fromCollection, budgetShort)
             )}
           </p>
-          {!under && <BracketEstimate asked={request.bracket} estimated={result.estimatedBracket} />}
+          {!under && (
+            <BracketEstimate
+              asked={request.bracket}
+              estimated={result.estimatedBracket}
+              broken={(stats?.bracket.limits ?? []).filter(limitOver).map(limitUseText)}
+            />
+          )}
         </div>
         {shortRoles.length > 0 && <RoleShortfalls lines={shortRoles} />}
         {collectionGaps.length > 0 && <CollectionGaps gaps={collectionGaps} onChoice={onChoice} disabled={opening !== null} />}

@@ -235,17 +235,18 @@ test("a bracket the deck no longer fits, chosen during Swap or Finish, sends the
   );
   const steps = recs.getByRole("navigation", { name: "Deck upgrade steps" });
   const bracket = page.getByRole("combobox", { name: "Bracket" });
-  const bracketLine = (n: number) =>
-    recs
-      .getByRole("status")
-      .filter({ hasText: /Line \d+ of \d+/ })
-      .filter({ hasText: `Bracket ${n}` });
+  // The Fix line names the limit the deck breaks: two Game Changers where brackets 1 and 2 allow none.
+  const bracketLine = recs
+    .getByRole("status")
+    .filter({ hasText: /Line \d+ of \d+/ })
+    .filter({ hasText: "Game Changers 2 of 0" });
 
   await openSwap(page);
   await bracket.click();
-  await page.getByRole("option", { name: "2 Core" }).click();
+  await page.getByRole("option", { name: "2 Battlecruiser" }).click();
   await expect(steps.getByRole("button", { name: "Fix" })).toHaveAttribute("aria-current", "step");
-  await expect(bracketLine(2)).toBeVisible({ timeout: 60_000 });
+  await expect(bracketLine).toBeVisible({ timeout: 60_000 });
+  await expect(bracket).toHaveText("Bracket 2");
 
   // From Fix the stepper reaches Finish through Swap.
   await openSwap(page);
@@ -254,7 +255,8 @@ test("a bracket the deck no longer fits, chosen during Swap or Finish, sends the
   await bracket.click();
   await page.getByRole("option", { name: "1 Exhibition" }).click();
   await expect(steps.getByRole("button", { name: "Fix" })).toHaveAttribute("aria-current", "step");
-  await expect(bracketLine(1)).toBeVisible({ timeout: 60_000 });
+  await expect(bracketLine).toBeVisible({ timeout: 60_000 });
+  await expect(bracket).toHaveText("Bracket 1");
 });
 
 test("Undo takes back the last choice, on the step it was made on", async ({ page }) => {

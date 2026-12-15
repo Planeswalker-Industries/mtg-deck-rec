@@ -3,6 +3,7 @@ import { collate, COLLATE_SOURCES, type CollateSource } from './jobs/collate';
 import { readCollections } from './jobs/eval-collections';
 import { evalHoldout } from './jobs/eval-holdout';
 import { evalRanker } from './jobs/eval-ranker';
+import { importGameChangers } from './jobs/import-game-changers';
 import { precompute, PRECOMPUTE_PARTS, type PrecomputePart } from './jobs/precompute';
 import { serve } from './jobs/serve';
 import { syncCatalog } from './jobs/sync-catalog';
@@ -32,6 +33,12 @@ Commands:
   sync:typesense [--rebuild]
                             Drain public.search_index_queue into the search index (--rebuild: build every
                             collection from scratch and move the aliases when it is done)
+  import:game-changers <file.csv> [--apply --source <url>]
+                            Wizards' Game Changer list (name,category; kept under MTG_DATA_DIR, never in the repo) →
+                            game_changer_cards, then cards.game_changer (T141). Prints additions, removals,
+                            recategorisations, totals per category and mismatches with Scryfall's flag; writes nothing
+                            while any name or category doesn't resolve. --apply writes the differences in one
+                            transaction, recording --source (the announcement's URL) on the rows it writes
   aggregate:corpus [--force]
                             The full rebuild: the collated corpus.decks → commander and card play-rate stats, then every
                             score (refuses an empty corpus; the worker's precompute passes keep the same tables current)
@@ -256,6 +263,13 @@ async function main(): Promise<void> {
       return;
     case 'sync:typesense':
       return syncSearchIndex({ rebuild: args.includes('--rebuild') });
+    case 'import:game-changers': {
+      const file = args.find((a, i) => !a.startsWith('--') && args[i - 1] !== '--source');
+      if (!file) throw new Error('import:game-changers needs the CSV file: import:game-changers <file.csv> [--apply --source <url>]');
+      const source = flagValue(args, '--source');
+      await importGameChangers({ file, apply: args.includes('--apply'), ...(source ? { source } : {}) });
+      return;
+    }
     case 'aggregate:corpus': {
       await aggregateCorpus({ force });
       return;

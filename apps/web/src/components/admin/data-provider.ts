@@ -39,8 +39,9 @@ import {
   type AdminTicketBoard,
   type AdminServiceHealth,
   type AdminUserPage,
+  type AdminGameChangerList,
 } from "@/lib/admin/types";
-import type { UpdateAdminSettingInput } from "@/lib/admin/schemas";
+import type { SetAdminGameChangerInput, UpdateAdminSettingInput } from "@/lib/admin/schemas";
 import type { AdminSetting } from "@/lib/admin/settings";
 
 /**
@@ -53,7 +54,7 @@ import type { AdminSetting } from "@/lib/admin/settings";
  *
  * The React Admin resources are `users`, `tags`, `sync-runs` and `accept-rates`. `platform-admins` is `users` with the
  * admins-only filter pinned on, so the menu can offer "who has access" without a second endpoint to keep in step.
- * Every other screen (the home, the inboxes, crawls, the audit log, public decks, health, settings) reads its own
+ * Every other screen (the home, the inboxes, crawls, the audit log, public decks, health, settings, Game Changers) reads its own
  * /api/admin routes through the named methods below, outside React Admin's resource model.
  */
 
@@ -63,6 +64,7 @@ const SYNC_RUNS = "/api/admin/sync-runs";
 const ACCEPT_RATES = "/api/admin/accept-rates";
 const DECKS = "/api/admin/decks";
 const SETTINGS = "/api/admin/settings";
+const GAME_CHANGERS = "/api/admin/game-changers";
 const REVALIDATE = "/api/admin/revalidate";
 const HOME = "/api/admin/home";
 const CRAWLS = "/api/admin/crawls";
@@ -378,6 +380,10 @@ const provider = {
   getTickets: () => call<AdminTicketBoard>("/api/admin/tickets"),
   saveSetting: (input: UpdateAdminSettingInput) =>
     call<{ key: string; updatedAt: string }>(SETTINGS, { method: "PUT", body: JSON.stringify(input) }),
+  /** Our Game Changer list (T141), and one card added, moved or (category null) removed. */
+  getGameChangers: () => call<AdminGameChangerList>(GAME_CHANGERS),
+  setGameChanger: (input: SetAdminGameChangerInput) =>
+    call<{ changed: boolean }>(GAME_CHANGERS, { method: "PUT", body: JSON.stringify(input) }),
 };
 
 /** The error list's filters, as the screen holds them. */
@@ -429,6 +435,8 @@ export type AdminDataProvider = DataProvider &
     | "getBuildExplainer"
     | "getTickets"
     | "saveSetting"
+    | "getGameChangers"
+    | "setGameChanger"
     | "hideDeck"
     | "renameDeck"
   >;

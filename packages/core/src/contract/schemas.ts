@@ -140,6 +140,7 @@ export const recContextSchema: InputSchema<RecContext> = z.object(
     deck: deckInputSchema,
     bracket: z.literal([1, 2, 3, 4, 5], { error: 'Pick a bracket from 1 to 5.' }),
     bracketSource: z.enum(['inferred', 'user'], { error: 'Invalid bracket source.' }),
+    competitive: z.boolean({ error: 'Invalid Tournament (cEDH) setting.' }).optional(),
     includeGameChangers: z.boolean({ error: 'Invalid Game Changer setting.' }),
     /** Omitted means collection-less. */
     ownership: ownershipSchema.nullable().default(null),
@@ -516,6 +517,7 @@ export const saveDeckInputSchema = z.object(
     deck: deckInputSchema,
     isPublic: z.boolean({ error: 'Choose whether the deck is public.' }),
     bracket: z.literal([1, 2, 3, 4, 5], { error: 'Pick a bracket from 1 to 5.' }).optional(),
+    competitive: z.boolean({ error: 'Invalid Tournament (cEDH) setting.' }).optional(),
     original: deckInputSchema.optional(),
     statChoices: statChoicesSchema.optional(),
     /** Kept as sent: an empty budget clears the stored one, an absent one keeps it. */

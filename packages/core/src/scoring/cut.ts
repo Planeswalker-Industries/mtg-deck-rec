@@ -31,6 +31,8 @@ export interface CutCandidate {
   lowAffinity?: boolean;
   /** Breaks the deck's companion's condition (T126): a rule problem, cut first. */
   breaksCompanion?: boolean;
+  /** A Game Changer's official category (`bracket_cards`). */
+  gameChangerCategory?: string;
 }
 
 export interface RoleTarget {
@@ -55,6 +57,8 @@ export interface CutOptions {
   massLandDenialAllowed?: boolean;
   /** Extra-turn cards the bracket allows; absent means no limit. */
   extraTurnLimit?: number;
+  /** Game Changers of a category the bracket allows; absent means no limit. */
+  categoryLimit?: (category: string) => number;
 }
 
 export interface CutScore {
@@ -90,6 +94,13 @@ export function scoreCuts(cards: readonly CutCandidate[], options: CutOptions): 
     options.roleTargets.filter((t) => (roleCounts.get(t.roleId) ?? 0) > t.target * scoring.roleOverloadRatio).map((t) => t.roleId),
   );
   const gameChangerCount = cards.filter((c) => c.gameChanger).length;
+  const categoryCounts = new Map<string, number>();
+  for (const c of cards) {
+    if (c.gameChangerCategory) categoryCounts.set(c.gameChangerCategory, (categoryCounts.get(c.gameChangerCategory) ?? 0) + 1);
+  }
+  const overCategory = (c: CutCandidate) =>
+    c.gameChangerCategory !== undefined &&
+    (categoryCounts.get(c.gameChangerCategory) ?? 0) > (options.categoryLimit?.(c.gameChangerCategory) ?? Number.POSITIVE_INFINITY);
   const extraTurnCount = cards.filter((c) => c.extraTurn).length;
   const extraTurnLimit = options.extraTurnLimit ?? Number.POSITIVE_INFINITY;
   const maxManaValue = Math.max(1, ...cards.map((c) => c.manaValue));
@@ -100,7 +111,7 @@ export function scoreCuts(cards: readonly CutCandidate[], options: CutOptions): 
     if (!card.isCommanderLegal) reasons.push('NOT_LEGAL');
     if (!card.withinIdentity) reasons.push('OUTSIDE_COLOR_IDENTITY');
     if (card.gameChanger && !options.includeGameChangers) reasons.push('GAME_CHANGER_EXCLUDED');
-    else if (card.gameChanger && gameChangerCount > options.gameChangerLimit) reasons.push('OVER_BRACKET_GC_LIMIT');
+    else if (card.gameChanger && (gameChangerCount > options.gameChangerLimit || overCategory(card))) reasons.push('OVER_BRACKET_GC_LIMIT');
     if (card.massLandDenial && options.massLandDenialAllowed === false) reasons.push('OVER_BRACKET_MLD');
     if (card.breaksCompanion) reasons.push('COMPANION_CONDITION');
     const mustCut = reasons.length > 0;

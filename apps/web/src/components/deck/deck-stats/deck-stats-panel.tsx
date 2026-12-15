@@ -3,6 +3,7 @@
 import { useId, useRef, useState, type ReactNode } from "react";
 import { motion, useInView, useReducedMotion } from "motion/react";
 import type { CardId, CardSummary } from "@mtg/core/contract";
+import { limitOver, type BracketLimitUse } from "@mtg/core/commander";
 import {
   BRACKET_LINE,
   CURVE_LINE,
@@ -299,6 +300,27 @@ function HardToCastList({
   );
 }
 
+/** "Permanent Fast Mana 1 of 0": each bracket limit the deck uses, against the bracket chosen (T141). */
+function BracketLimitRows({ uses }: { uses: readonly BracketLimitUse[] }) {
+  return (
+    <ul aria-label="Bracket limits" className="flex flex-col gap-1 text-sm">
+      {uses.map((use) => {
+        const over = limitOver(use);
+        return (
+          <li key={use.key} className="flex items-center gap-2">
+            <Mark state={over ? "off" : "ok"} />
+            <span className="flex-1">{use.label}</span>
+            <span className={cn("font-mono", over && "text-destructive")}>
+              {use.count}
+              {use.limit !== null && <span className="text-muted-foreground"> of {use.limit}</span>}
+            </span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 export function DeckStatsPanel({
   report,
   cards,
@@ -392,6 +414,7 @@ export function DeckStatsPanel({
           {bracketFlip && <FlipTag to={bracketFlip} />}
           <span className="text-xs text-muted-foreground">Estimated</span>
         </div>
+        <BracketLimitRows uses={report.bracket.limits} />
         {/* "Under" is the power reading, from TopDeck.gg's tournament decks. */}
         {under && <TopDeckCredit />}
         {!report.bracket.ok && bracketAction && <ActionLink action={bracketAction} className="self-start text-xs" />}
