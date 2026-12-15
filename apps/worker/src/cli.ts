@@ -3,6 +3,7 @@ import { collate, COLLATE_SOURCES, type CollateSource } from './jobs/collate';
 import { readCollections } from './jobs/eval-collections';
 import { evalHoldout } from './jobs/eval-holdout';
 import { evalRanker } from './jobs/eval-ranker';
+import { reviewBuilds } from './jobs/eval-review-builds';
 import { importGameChangers } from './jobs/import-game-changers';
 import { precompute, PRECOMPUTE_PARTS, type PrecomputePart } from './jobs/precompute';
 import { serve } from './jobs/serve';
@@ -123,6 +124,13 @@ Commands:
                             collections and a ManaBox export, as card ids under neutral names, into
                             MTG_DATA_DIR/eval-cache/collections-<date>.json. Run against hosted with the read-only role
                             (tsx --env-file=.env.hosted.readonly src/cli.ts eval:collections …); reads only
+  eval:review-builds --left panel.txt --right panel.txt --commanders "name|name" --asks "3|4|5, switch off"
+                     [--mode collection] [--seed N] [--left-label text] [--right-label text] [--name file]
+                            The blind review (T145): two --bracket-builds --also panels of the same commanders under
+                            two settings become one page of the cards each build has and the other lacks, per
+                            commander (name prefix) and ask, sides shuffled by --seed, with Scryfall images from the
+                            local catalog. Writes MTG_DATA_DIR/reviews/<name>.html and the key (which side is which)
+                            to <name>.key.json, never linked from the page
   serve [--once]            The VPS worker: deck lookups, then the daily crawl, collation, stats rebuilds and EDHREC
                             fetches as app_config.worker schedules them (--once: one pass, no EDHREC fetch)`;
 
@@ -276,6 +284,32 @@ async function main(): Promise<void> {
         ...(heldAfter ? { heldAfter } : {}),
         ...(fitDecks ? { fitDecks } : {}),
         ...(evalDecks ? { evalDecks } : {}),
+      });
+      return;
+    }
+    case 'eval:review-builds': {
+      const need = (flag: string) => {
+        const v = flagValue(args, flag);
+        if (!v) throw new Error(`eval:review-builds needs ${flag}; run the cli without a command for the usage.`);
+        return v;
+      };
+      const list = (text: string) =>
+        text
+          .split('|')
+          .map((s) => s.trim())
+          .filter(Boolean);
+      const seed = Number(flagValue(args, '--seed') ?? '1');
+      if (!Number.isInteger(seed)) throw new Error(`--seed takes a whole number; got ${flagValue(args, '--seed')}.`);
+      await reviewBuilds({
+        left: need('--left'),
+        right: need('--right'),
+        leftLabel: flagValue(args, '--left-label') ?? 'left',
+        rightLabel: flagValue(args, '--right-label') ?? 'right',
+        commanders: list(need('--commanders')),
+        asks: list(need('--asks')),
+        mode: flagValue(args, '--mode') ?? 'collection',
+        seed,
+        name: flagValue(args, '--name') ?? `review-${new Date().toISOString().slice(0, 10)}`,
       });
       return;
     }

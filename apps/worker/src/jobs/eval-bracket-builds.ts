@@ -355,7 +355,7 @@ export function runBracketBuilds(input: BracketBuildsInput): string {
             );
           if (panel.has(key)) {
             lists.push(
-              `## ${names.get(key)} | ${asked} | ${mode}`,
+              `## ${names.get(key)} | ${ask.label} | ${mode}`,
               ...commanderIds.map((id) => '1 ' + nameOf([id])),
               '',
               ...cardIds.map((id) => '1 ' + nameOf([id])),
