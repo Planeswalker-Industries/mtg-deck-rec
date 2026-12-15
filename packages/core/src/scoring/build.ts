@@ -21,7 +21,9 @@ import { COLOR_ORDER } from '../formats/commander/color-identity';
 import {
   bracketSignals,
   CEDH_BAND_INDEX,
+  BRACKET_BANDS,
   askedBandOf,
+  type BracketBand,
   CEDH_BRACKET,
   isTournament,
   readPower,
@@ -40,7 +42,7 @@ import { COMMANDER_DECK_SIZE } from '../formats/commander/validate';
 import { cardCategory, roleGap, roleShortfalls } from './add';
 import { affinityTracker, deckAffinity, gatePairs, type DeckCardWeight, type PairLifts } from './affinity';
 import type { ScoringConfig } from './config';
-import { commanderShare, corpusComponent, neutralCorpusValue, shrunkInclusion } from './corpus';
+import { commanderShare, corpusComponent, neutralCorpusValue, shrunkInclusion, type BracketBandCounts } from './corpus';
 import { effectiveCapUsd, withinBudget } from './budget';
 import { bracketExclusions, overBracket, supportsFinish, winRoutes, type WinPlan, type DeckBracketFacts } from './combos';
 import type { RoleTarget } from './cut';
@@ -185,20 +187,48 @@ export function landTargets(corpus: RankCorpus, identityMask: number, scoring: S
 }
 
 /**
+ * A card's played rate for the pair gate: its inclusion under the commander over every bracket (none known reads as 0),
+ * or with `build.pairGateBands: 'askedOrHigher'` (T145) its share of the commander's decks in `band` and every band
+ * above it, unsmoothed. The band read falls back to every bracket when those bands hold under `minDecks` decks, or when
+ * the commander's or the card's band counts are unknown.
+ */
+export function pairGateRate(
+  rates: ReadonlyMap<number, CardPlayRates>,
+  corpus: Pick<RankCorpus, 'settings' | 'bandDeckCounts'>,
+  scoring: ScoringConfig,
+  band: BracketBand,
+): (id: number) => number {
+  const all = (id: number) => rates.get(id)?.commanderRate?.inclusion ?? 0;
+  const counts = corpus.bandDeckCounts;
+  if (scoring.build.pairGateBands !== 'askedOrHigher' || !counts) return all;
+  const from = BRACKET_BANDS.indexOf(band);
+  const above = (row: BracketBandCounts) => row.slice(from).reduce((sum, n) => sum + n, 0);
+  const decks = above(counts);
+  if (decks < corpus.settings.minDecks) return all;
+  return (id) => {
+    const withCard = rates.get(id)?.bandDecksWith;
+    return withCard ? above(withCard) / decks : all(id);
+  };
+}
+
+/**
  * The pairs a build reads behind the pair gate (`build.pairGatePlayedMin`, T127): an all-deck pair only when both its
- * cards reach the threshold by their inclusion under the commander (none known reads as 0). The commander's own pairs
- * always count. No gate when none is set, or for a commander under `minDecks` effective decks, whose own rates are too
- * thin to say which cards it plays.
+ * cards reach the threshold by their played rate (`pairGateRate`, read at `band`). The commander's own pairs always
+ * count unless `build.pairGateOwnPairs` gates them the same way (T145). No gate when none is set, or for a commander
+ * under `minDecks` effective decks, whose own rates are too thin to say which cards it plays.
  */
 export function gatedLifts(
   lifts: PairLifts,
   rates: ReadonlyMap<number, CardPlayRates>,
-  corpus: Pick<RankCorpus, 'effectiveDeckCount' | 'settings'>,
+  corpus: Pick<RankCorpus, 'effectiveDeckCount' | 'settings' | 'bandDeckCounts'>,
   scoring: ScoringConfig,
+  band: BracketBand,
 ): PairLifts {
   const min = scoring.build.pairGatePlayedMin;
   if (min === undefined || corpus.effectiveDeckCount < corpus.settings.minDecks) return lifts;
-  return { own: lifts.own, global: gatePairs(lifts.global, (id) => (rates.get(id)?.commanderRate?.inclusion ?? 0) >= min) };
+  const rate = pairGateRate(rates, corpus, scoring, band);
+  const pass = (id: number) => rate(id) >= min;
+  return { own: scoring.build.pairGateOwnPairs ? gatePairs(lifts.own, pass) : lifts.own, global: gatePairs(lifts.global, pass) };
 }
 
 /** Pair data for a build: the pairs among its candidates and every candidate's weight. */
@@ -345,7 +375,10 @@ export function buildDeck(input: BuildInput): BuildRanking {
   };
   // The pairs the build reads, behind the pair gate (`build.pairGatePlayedMin`) when one is set.
   const pairs = input.affinity
-    ? { lifts: gatedLifts(input.affinity.lifts, rates, corpus, scoring), weights: input.affinity.weights }
+    ? {
+        lifts: gatedLifts(input.affinity.lifts, rates, corpus, scoring, askedBandOf(bracket, context.competitive)),
+        weights: input.affinity.weights,
+      }
     : null;
   const tracker = pairs ? affinityTracker(pairs.lifts, pairs.weights, scoring.affinity) : null;
 

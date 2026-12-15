@@ -1,6 +1,6 @@
 # Open tasks
 
-Open work, most important first: the order is the priority. A ticket holds only what is left to do. No checked boxes, state snapshots or history: git has those. A closed ticket becomes one sentence in [`tasks_closed.md`](tasks_closed.md). Ids are never reused; the next new id is T145. The admin panel's Tickets screen (`/admin/tickets`) reads both files, so keep the shapes below.
+Open work, most important first: the order is the priority. A ticket holds only what is left to do. No checked boxes, state snapshots or history: git has those. A closed ticket becomes one sentence in [`tasks_closed.md`](tasks_closed.md). Ids are never reused; the next new id is T146. The admin panel's Tickets screen (`/admin/tickets`) reads both files, so keep the shapes below.
 
 - **Now**: in progress or next up.
 - **Next**: ready, after Now.
@@ -10,6 +10,16 @@ Open work, most important first: the order is the priority. A ticket holds only 
 A ticket is a `### Tnnn: Title` heading, one line `Area · note`, then what is left as `- [ ]` items or a short paragraph.
 
 ## Now
+
+### T145: Pair gate by bracket
+
+Build · Plan `docs/plan_files/2026-12-15-pair-gate-bands.md` · Collection builds take cards only their set-mates vouch for (Gwen Stacy B3: Doc Ock's Henchmen, Doc Ock, Sinister Scientist; Spider-Punk lost). Fixes T144's finding: ManaBox builds hold about 15 cards almost never played with the commander (players' decks: 3)
+
+- [ ] Rebuild-test arms, pairing-carried count, the pick rule, `--pair-gate-at` and `--played-band asked` for the Build checklist
+- [ ] Run the rebuild test and the checklist, pick the threshold; check Add from a collection on Gwen
+- [ ] Blind review: Gwen Stacy, Gwenom and Liesa, Forgotten Archangel at brackets 3, 4 and 5, differing cards only; ships at 6 of 9
+- [ ] Hosted switch SQL and rollback
+- [ ] Sprint end
 
 ### T124: Hosted checks
 
@@ -47,7 +57,7 @@ Scoring · Owner, 2026-12-15: a spell-heavy commander's bracket 4 deck shouldn't
 Build · From T142's first run (2026-12-15, `X:/mtg_proj/reports/bracket-builds-2026-12-15T13-56-16-325Z.md`): each item graded on `--checklist-against` that run's JSON
 
 - [ ] Colour sources: red and green builds run short more often than players' decks (red builds about 3 sources short), and builds hold 22 to 24 hard-to-cast cards against players' 18
-- [ ] Collection builds: ManaBox builds hold about 15 cards almost never played with the commander and 10 tapped lands (players' decks: 3 and 4)
+- [ ] Collection builds: ManaBox builds hold 10 tapped lands (players' decks: 4)
 - [ ] Deck stats' curve ring passes for 13 of 1,000 players' own decks: its every-bar rule needs a looser test (cards out of place, or mean mana value)
 
 ### T130: Combos at 100 cards

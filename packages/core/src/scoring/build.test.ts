@@ -4,11 +4,12 @@ import type { CardId, CardSummary, IsoDateTime, OracleId, RecContext, StatTarget
 import { buildTally, gradeDeck, STAT_TOLERANCE_SHARE, toTallyCard } from '../journey/deck-tally';
 import { planFixes, type FixCard } from '../journey/fix';
 import { affinityTracker, deckAffinity, gatePairs, pmiIndex } from './affinity';
-import { buildDeck, landTargets, manaSymbols, splitBasics, type BasicColour, type BuildInput } from './build';
+import { buildDeck, gatedLifts, landTargets, manaSymbols, pairGateRate, splitBasics, type BasicColour, type BuildInput } from './build';
 import { LEARNED_ADD_FEATURES_V2, type LearnedRanker } from './learned-adds';
 import { rankAdds, type CardPlayRates, type RankCard, type RankCorpus } from './rank';
+import type { BracketBandCounts } from './corpus';
 import { scoringConfigSchema, type ScoringConfig } from './config';
-import type { BracketRules, WinRole } from '../formats/commander/bracket';
+import { askedBandOf, type BracketRules, type WinRole } from '../formats/commander/bracket';
 import { TEST_CORPUS_SETTINGS, TEST_SCORING } from './test-config';
 
 const WU = 3;
@@ -1059,6 +1060,109 @@ describe("Build's scorer per mode and the pair gate (T127)", () => {
       expect(out.has(5)).toBe(false);
       const open = gatePairs(global, () => true);
       for (const a of [1, 2, 3, 4, 5]) for (const b of [1, 2, 3, 4, 5]) expect(open.get(a)?.get(b)).toBe(global.get(a)?.get(b));
+    });
+  });
+
+  describe('the pair gate by bracket (T145)', () => {
+    /** The commander's decks per band [low, mid, high, cedh]. */
+    const BAND_DECKS: BracketBandCounts = [300, 150, 50, 35];
+    /** Played at every band in proportion to its decks. */
+    const EVEN = 0.2;
+    /** Played only in casual (low band) decks, at this many: well over the gate across every bracket. */
+    const CASUAL_DECKS = 30;
+    /** Played in high and tournament decks only. */
+    const HIGH_DECKS = 5;
+    /** Every deck of the commander's, over the four bands. */
+    const ALL_DECKS = BAND_DECKS.reduce((a, b) => a + b, 0);
+    const TOURNAMENT_DECKS = 2;
+    const banded = (inclusion: number, bands: BracketBandCounts | null): CardPlayRates => ({ ...rates(inclusion), bandDecksWith: bands });
+    const bandRates = new Map<number, CardPlayRates>([
+      [1, banded(EVEN, BAND_DECKS.map((n) => n * EVEN) as BracketBandCounts)],
+      [2, banded(CASUAL_DECKS / ALL_DECKS, [CASUAL_DECKS, 0, 0, 0])],
+      [3, banded(0.01, [0, 0, HIGH_DECKS, TOURNAMENT_DECKS])],
+      [4, banded(0.3, null)],
+    ]);
+    const bandCorpus = { ...liveCorpus, bandDeckCounts: BAND_DECKS };
+    const bandGate = withBuild(gated, { pairGateBands: 'askedOrHigher' });
+    const at = (bracket: number, competitive = false, corpusOver: Partial<RankCorpus> = {}, scoring = bandGate) =>
+      pairGateRate(bandRates, { ...bandCorpus, ...corpusOver }, scoring, askedBandOf(bracket, competitive));
+    const sum = (from: number) => BAND_DECKS.slice(from).reduce((a, b) => a + b, 0);
+
+    it('reads the asked band and every band above it, tournament decks included', () => {
+      expect(at(3)(2)).toBe(0);
+      expect(at(3)(1)).toBeCloseTo(EVEN);
+      expect(at(3)(3)).toBeCloseTo((HIGH_DECKS + TOURNAMENT_DECKS) / sum(1));
+      expect(at(4)(3)).toBeCloseTo((HIGH_DECKS + TOURNAMENT_DECKS) / sum(2));
+      // Bracket 5 with the Tournament switch off reads high and cedh; with it on, cedh alone.
+      expect(at(5)(3)).toBe(at(4)(3));
+      expect(at(5, true, { bandDeckCounts: [300, 150, 50, 60] })(3)).toBeCloseTo(TOURNAMENT_DECKS / 60);
+    });
+
+    it('reads every band at brackets 1 and 2', () => {
+      for (const bracket of [1, 2]) expect(at(bracket)(2)).toBeCloseTo(CASUAL_DECKS / sum(0));
+    });
+
+    it("falls back to every bracket's inclusion under minDecks decks or with unknown counts", () => {
+      const inclusion = (id: number) => bandRates.get(id)?.commanderRate?.inclusion;
+      // Bracket 5 off reads high + cedh: 85 decks, over minDecks; 40 is under.
+      expect(at(5, false, { bandDeckCounts: [300, 150, 25, 15] })(2)).toBe(inclusion(2));
+      expect(at(3, false, { bandDeckCounts: null })(2)).toBe(inclusion(2));
+      expect(at(3)(4)).toBe(inclusion(4));
+      expect(at(3)(99)).toBe(0);
+    });
+
+    it('reads every bracket with the keys absent or set to all', () => {
+      for (const scoring of [gated, withBuild(gated, { pairGateBands: 'all' })])
+        for (const id of [1, 2, 3, 4]) expect(at(3, false, {}, scoring)(id)).toBe(bandRates.get(id)?.commanderRate?.inclusion);
+    });
+
+    const lifts = {
+      own: pmiIndex([
+        [1, 2, 3],
+        [1, 3, 2],
+      ]),
+      global: pmiIndex([
+        [1, 2, 1.5],
+        [1, 4, 2],
+      ]),
+    };
+    const gate = (scoring: ScoringConfig, bracket = 3) => gatedLifts(lifts, bandRates, bandCorpus, scoring, askedBandOf(bracket, false));
+
+    it("returns today's pairs with the keys absent: own pairs untouched, the global ones by every bracket's inclusion", () => {
+      const today = gate(gated);
+      expect(today.own).toBe(lifts.own);
+      expect(today.global).toEqual(gatePairs(lifts.global, (id) => (bandRates.get(id)?.commanderRate?.inclusion ?? 0) >= GATE_MIN));
+      expect(today.global.get(1)?.has(2)).toBe(true);
+      expect(gate(withBuild(gated, { pairGateBands: 'all', pairGateOwnPairs: false }))).toEqual(today);
+    });
+
+    it('drops a casual-only card at bracket 3, keeps it at bracket 2, and gates own pairs when asked', () => {
+      expect(gate(bandGate).global.get(1)?.has(2)).toBe(false);
+      expect(gate(bandGate).own).toBe(lifts.own);
+      expect(gate(bandGate, 2).global.get(1)?.has(2)).toBe(true);
+      const own = gate(withBuild(bandGate, { pairGateOwnPairs: true })).own;
+      expect(own.get(1)?.has(2)).toBe(false);
+      expect(own.get(1)?.get(3)).toBe(lifts.own.get(1)?.get(3));
+      expect(
+        gate(withBuild(gated, { pairGateOwnPairs: true }))
+          .own.get(1)
+          ?.has(2),
+      ).toBe(true);
+    });
+
+    it('a set-mate pair no longer lifts a card only casual decks play into a bracket 3 build', () => {
+      // Every spell played evenly across the bands; the rare one, over the gate across brackets, by casual decks only.
+      const spread = (r: CardPlayRates): CardPlayRates => {
+        const inclusion = r.commanderRate?.inclusion ?? 0;
+        return { ...r, bandDecksWith: BAND_DECKS.map((n) => n * inclusion) as BracketBandCounts };
+      };
+      const casualRare = new Map([...playRates].map(([id, r]) => [id, spread(r)] as const));
+      casualRare.set(RARE, banded(CASUAL_DECKS / ALL_DECKS, [CASUAL_DECKS, 0, 0, 0]));
+      for (const own of [false, true]) {
+        const build = (scoring: ScoringConfig) => deckIds(buildDeck(paired({ rates: casualRare, corpus: bandCorpus, scoring }, own)));
+        expect(build(gated)).toContain(RARE);
+        expect(build(withBuild(bandGate, { pairGateOwnPairs: true }))).not.toContain(RARE);
+      }
     });
   });
 });

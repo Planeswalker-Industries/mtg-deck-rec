@@ -154,6 +154,15 @@ export const scoringConfigSchema = z.object({
      * gated. Absent: no gate.
      */
     pairGatePlayedMin: share.optional(),
+    /**
+     * Where the pair gate reads a card's played rate (T145): 'all' its inclusion under the commander over every
+     * bracket; 'askedOrHigher' its share of the commander's decks in the asked bracket's band and every band above it
+     * (tournament decks count as above), unsmoothed, falling back to 'all' when those bands hold under `minDecks` decks
+     * or their counts are unknown. Absent: 'all'.
+     */
+    pairGateBands: z.enum(['all', 'askedOrHigher']).optional(),
+    /** The pair gate covers the commander's own pairs too (T145). Absent: they always count. */
+    pairGateOwnPairs: z.boolean().optional(),
   }),
   /** "Complete a combo" (T060): what a combo does decides its place, then the missing card's add score. */
   combos: z.object({
