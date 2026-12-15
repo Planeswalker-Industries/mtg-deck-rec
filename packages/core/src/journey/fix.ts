@@ -5,7 +5,17 @@ import { cardsOutsideBand, upperEdge } from '../scoring/bands';
 import { withinBudget } from '../scoring/budget';
 import { curveBucket, isFrontLand, statCardType } from '../scoring/curve';
 import { isBasicLand } from './builder';
-import { tallyShare, applyCard, cloneTally, toTallyCard, type BracketInput, type DeckTally, type TallyCard } from './deck-tally';
+import {
+  CURVE_CARDS_OFF_MAX,
+  curveCardsOff,
+  tallyShare,
+  applyCard,
+  cloneTally,
+  toTallyCard,
+  type BracketInput,
+  type DeckTally,
+  type TallyCard,
+} from './deck-tally';
 import { colourlessLandsIn, colourTarget, manaBase, manaLetters, sourceCredit, type ColourlessLands } from './mana-base';
 
 /**
@@ -160,6 +170,11 @@ interface Snapshot {
   needs: Map<string, number>;
   offenders: Set<CardId>;
   colourless: ColourlessLands;
+  /**
+   * Whether the curve line is in line (few cards out of place, `CURVE_CARDS_OFF_MAX`, T144). Then its bars count as no
+   * gap, and a move may shift them so long as the line stays in line; otherwise each bar off its band is a gap.
+   */
+  curveInLine: boolean;
 }
 
 const pairKey = (inId: CardId, outId: CardId) => `${inId}>${outId}`;
@@ -254,16 +269,20 @@ const breaksRule = (work: Work, id: CardId): boolean => {
 
 const ignored = (work: Work, line: string) => work.choices[line] === 'ignore' && !NEVER_IGNORED.has(line);
 
+/** Whether the deck's curve line is in line, as Deck stats grades it. */
+const curveInLine = (tally: DeckTally, targets: StatTargets) =>
+  curveCardsOff(targets.curve.map((target, bar) => ({ value: tally.curve[bar] ?? 0, target }))) <= CURVE_CARDS_OFF_MAX;
+
 /** The lines that are plain counts: every one but the colour rows. */
-function countLines(work: Work, offenders: Set<CardId>): Line[] {
+function countLines(work: Work, offenders: Set<CardId>, curveOk: boolean): Line[] {
   const { tally, targets } = work;
   const lines: Line[] = [];
   const rule = (line: string, group: number, gap: number) => {
     if (!ignored(work, line)) lines.push({ key: line, line, group, gap, over: true });
   };
-  const band = (key: string, line: string, group: number, value: number, target: number) => {
+  const band = (key: string, line: string, group: number, value: number, target: number, inLine = false) => {
     if (!ignored(work, line))
-      lines.push({ key, line, group, gap: cardsOutsideBand(value, target), over: value > target, band: { value, target } });
+      lines.push({ key, line, group, gap: inLine ? 0 : cardsOutsideBand(value, target), over: value > target, band: { value, target } });
   };
   let illegal = 0;
   for (const id of work.illegal) illegal += tally.main.get(id)?.quantity ?? 0;
@@ -276,7 +295,7 @@ function countLines(work: Work, offenders: Set<CardId>): Line[] {
   band(BASIC_LANDS, BASIC_LANDS, GROUP.basicLands, tally.basicLands, targets.basicLands);
   for (const r of targets.roles) band(r.roleId, r.roleId, GROUP.roles, tally.roles.get(r.roleId) ?? 0, r.target);
   for (const t of targets.types) band(t.cardType, t.cardType, GROUP.types, tally.types.get(t.cardType) ?? 0, t.target);
-  targets.curve.forEach((target, bar) => band(`${CURVE_PREFIX}${bar}`, CURVE, GROUP.curve, tally.curve[bar] ?? 0, target));
+  targets.curve.forEach((target, bar) => band(`${CURVE_PREFIX}${bar}`, CURVE, GROUP.curve, tally.curve[bar] ?? 0, target, curveOk));
   return lines;
 }
 
@@ -297,7 +316,8 @@ function colourLines(work: Work, needs?: Map<string, number>): Line[] {
 function snapshot(work: Work): Snapshot {
   const offenders = new Set<CardId>();
   const needs = new Map<string, number>();
-  const counts = countLines(work, offenders);
+  const curveOk = curveInLine(work.tally, work.targets);
+  const counts = countLines(work, offenders, curveOk);
   const colours = colourLines(work, needs);
   const colourTotal = colours.reduce((sum, l) => sum + l.gap, 0);
   return {
@@ -307,6 +327,7 @@ function snapshot(work: Work): Snapshot {
     needs,
     offenders,
     colourless: colourlessLandsIn([...work.tally.main.values()]),
+    curveInLine: curveOk,
   };
 }
 
@@ -395,12 +416,23 @@ function valid(work: Work, snap: Snapshot, line: Line, cardIn: Candidate, cardOu
     if (key === line.key) lineGap = gap;
     return true;
   };
+  // An in-line curve is read as one line after the pair: its bars may shift while it stays in line.
+  const curveMoves = new Map<number, number>();
   const band = (key: string, delta: number): boolean => {
     const before = snap.lines.get(key)?.band;
+    if (before && snap.curveInLine && key.startsWith(CURVE_PREFIX)) {
+      const bar = Number(key.slice(CURVE_PREFIX.length));
+      curveMoves.set(bar, (curveMoves.get(bar) ?? 0) + delta);
+      return true;
+    }
     return !before || move(key, cardsOutsideBand(before.value + delta, before.target));
   };
   for (const key of cardIn.keys) if (!cardOut.keys.includes(key) && !band(key, 1)) return false;
   for (const key of cardOut.keys) if (!cardIn.keys.includes(key) && !band(key, -1)) return false;
+  if (curveMoves.size > 0) {
+    const bars = work.targets.curve.map((target, bar) => ({ value: (work.tally.curve[bar] ?? 0) + (curveMoves.get(bar) ?? 0), target }));
+    if (curveCardsOff(bars) > CURVE_CARDS_OFF_MAX) return false;
+  }
   if (breaksRule(work, cardOut.card.id) && !move(LEGAL, (snap.lines.get(LEGAL)?.gap ?? 1) - 1)) return false;
   if ((cardIn.bracket || cardOut.bracket) && snap.lines.has(BRACKET)) {
     const gap = withPair(work, cardIn.card, cardOut.card, () => bracketGap(work.tally, work.targets, work.bracket).gap);

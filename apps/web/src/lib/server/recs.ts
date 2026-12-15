@@ -549,6 +549,7 @@ export async function getBuild(
       bracketFacts: { ...bracket, combos: source.combos },
       affinity: source.affinity,
       basics: source.basics,
+      landEntry: source.landEntry,
       fill,
       staples: source.cards.staples,
       statTargets,

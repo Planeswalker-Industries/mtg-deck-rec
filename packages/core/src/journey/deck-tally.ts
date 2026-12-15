@@ -25,6 +25,13 @@ export const STAT_TOLERANCE_SHARE = 0.2;
 export const STAT_TOLERANCE_MIN_CARDS = 1;
 /** At or above this share of stats in line the deck reads Mild rather than Urgent (owner, 2026-10-08). */
 export const STAT_MILD_SHARE = 0.5;
+/**
+ * The curve line is in line with at most this many cards out of place (`curveCardsOff`). Half of players' own decks of
+ * the top 50 commanders are (T144's checklist: quartiles 6.8 / 9.0 / 11.8), near the 45% that pass the median other
+ * Deck stats line; at 8, 38% would. The old every-bar rule passed 13 of 1,000. Each bar still reads its own tolerance.
+ * Whole cards, so the tip's rounded-up count never reads over the limit on a line in line.
+ */
+export const CURVE_CARDS_OFF_MAX = 9;
 
 /** What the tally reads from a card. */
 export interface TallyCard {
@@ -220,10 +227,26 @@ export interface CurveBar {
 
 export type DeckStatsLevel = 'ok' | 'mild' | 'urgent';
 
+/**
+ * Cards out of place on the curve: the larger of the cards over their bars' targets and the cards short of them, the
+ * fewest cards to add, take out or move to match every bar. A card one bar off counts once (it leaves one bar short
+ * and the other over); a deck with fewer nonland cards than the targets counts every one it lacks.
+ */
+export const curveCardsOff = (bars: readonly Pick<CurveBar, 'value' | 'target'>[]): number => {
+  let over = 0;
+  let short = 0;
+  for (const b of bars) {
+    if (b.value > b.target) over += b.value - b.target;
+    else short += b.target - b.value;
+  }
+  return Math.max(over, short);
+};
+
 export interface DeckStatsReport {
   label: string;
   stats: StatLine[];
-  curve: { ok: boolean; state: StatState; bars: CurveBar[] };
+  /** The curve as one line: in line with few cards out of place (`CURVE_CARDS_OFF_MAX`), whatever single bars read. */
+  curve: { ok: boolean; state: StatState; bars: CurveBar[]; cardsOff: number };
   bracket: {
     state: 'under' | 'ok' | 'over';
     ok: boolean;
@@ -376,8 +399,9 @@ export function gradeDeck(
     const value = tally.curve[manaValue] ?? 0;
     return { manaValue, value, target, ok: withinTolerance(value, target), start: start.curve[manaValue] ?? 0 };
   });
-  const curveOk = bars.every((b) => b.ok);
-  const curve = { ok: curveOk, state: stateOf(CURVE_LINE, curveOk), bars };
+  const cardsOff = curveCardsOff(bars);
+  const curveOk = cardsOff <= CURVE_CARDS_OFF_MAX;
+  const curve = { ok: curveOk, state: stateOf(CURVE_LINE, curveOk), bars, cardsOff };
   const fit = bracketFits(tally, targets, bracket);
   const counted = [...stats.map((s) => s.state), curve.state].filter((state) => state !== 'ignored');
   const okCount = counted.filter((state) => state === 'ok').length + (fit.ok && !fit.under ? 1 : 0);

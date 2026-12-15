@@ -12,7 +12,8 @@ import {
   type PowerCuts,
   type PowerGroup,
 } from '@mtg/core/commander';
-import type { Bracket } from '@mtg/core/contract';
+import { CURVE_CARDS_OFF_MAX } from '@mtg/core/journey';
+import type { Bracket, StatTargets } from '@mtg/core/contract';
 import type { ScoringConfig } from '@mtg/core/scoring';
 import type { BracketData } from '../lib/bracket-data';
 import { DATA_DIR } from '../lib/config';
@@ -273,12 +274,20 @@ export function runBracketBuilds(input: BracketBuildsInput): string {
   });
   const checklists: { group: 'top' | Stratum; mode: string; ask: string; checklist: BuildChecklist }[] = [];
   const yardstick: BuildChecklist[] = [];
-  const buildAt = (commanderIds: readonly number[], model: ReturnType<typeof setModel>, ask: Ask, owned?: ReadonlySet<number>) => {
+  /** A build as the app makes one, aiming for the same Deck stats targets the checklist grades it against. */
+  const buildAt = (
+    commanderIds: readonly number[],
+    model: ReturnType<typeof setModel>,
+    ask: Ask,
+    targets: StatTargets,
+    owned?: ReadonlySet<number>,
+  ) => {
     // As `buildDeck` aims: Unlimited (5, switch off) at bracket 4's share with no ceiling, tournament play at 5's.
     const { bracket: asked, competitive } = ask;
     const ceiling = asked === 5 ? null : cuts[(asked + 1) as PowerGroup];
     const target = asked === 2 ? 0 : (cuts[asked === 5 && !competitive ? HIGH_GROUP : asked] ?? 0);
     return buildFor(commanderIds, asked, model, buildSettings, data, brackets, month, owned, {
+      statTargets: targets,
       ...(competitive ? { competitive } : {}),
       ...(input.scoring.corpus.bandMatched ? { powerLimit: { cuts, ceiling: ceiling ?? Infinity, target, rate: cedhRate } } : {}),
     });
@@ -329,7 +338,7 @@ export function runBracketBuilds(input: BracketBuildsInput): string {
         const { bracket: asked, competitive } = ask;
         for (const mode of ['allCards', 'collection'] as const) {
           const owned = mode === 'collection' ? input.collection : undefined;
-          const built = buildAt(commanderIds, model, ask, owned);
+          const built = buildAt(commanderIds, model, ask, sets.targets, owned);
           const cardIds = [...built.nonbasic];
           if (input.scoring.corpus.bandMatched && built.estimate !== read(cardIds, commanderIds).shown)
             throw new Error('Build and independent reading differ for ' + names.get(key));
@@ -400,7 +409,7 @@ export function runBracketBuilds(input: BracketBuildsInput): string {
               model,
               sets,
               ask,
-              buildAt(commanderIds, model, ask, binder.ids),
+              buildAt(commanderIds, model, ask, sets.targets, binder.ids),
               binder.ids,
             ),
           });
@@ -417,7 +426,15 @@ export function runBracketBuilds(input: BracketBuildsInput): string {
               group: stratum,
               mode: CHECKLIST_MODE[mode],
               ask: ask.label,
-              checklist: gradeBuild(nameOf(commanderIds), commanderIds, model, sets, ask, buildAt(commanderIds, model, ask, owned), owned),
+              checklist: gradeBuild(
+                nameOf(commanderIds),
+                commanderIds,
+                model,
+                sets,
+                ask,
+                buildAt(commanderIds, model, ask, sets.targets, owned),
+                owned,
+              ),
             });
         }
       }
@@ -527,10 +544,10 @@ function checklistIntro(strata: ReadonlyMap<Stratum, readonly { key: string }[]>
     '## Build checklist (T142)',
     '',
     "Each build graded on the app's own Deck stats lines (in range as the rings read it: within 20% of the target, at " +
-      'least one card; colour sources as a minimum) and on every bracket limit at the bracket asked, as the Deck stats ' +
+      `least one card; colour sources as a minimum; the curve with at most ${CURVE_CARDS_OFF_MAX} cards out of place) and on every bracket limit at the bracket asked, as the Deck stats ` +
       "bracket row counts it, with whether it is a legal deck (from a collection: only owned cards). Today's targets: the " +
       "commander's base decks, the lands and roles as Build aims for them, card types blended toward every base player deck by " +
-      "the commander's share, as the app blends them. **Bracket targets**: the same lines over the commander's base decks in " +
+      "the commander's share, as the app blends them; each build aims for these targets, as the app's Build does (T144). **Bracket targets**: the same lines over the commander's base decks in " +
       "the asked bracket's group only (low 1–2, mid 3, high 4–5, TopDeck's decks for tournament play), blended toward today's " +
       "target by that group's own deck count. Nothing here reads which cards older decks played, so a rules change does not " +
       'bias it.',

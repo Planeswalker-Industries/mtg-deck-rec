@@ -12,7 +12,17 @@ import { commanderShare, manaSymbols, splitBasics, STAT_CARD_TYPES, statCardType
 import type { BracketData } from '../lib/bracket-data';
 import { TOPDECK_SOURCE } from '../lib/corpus';
 import { checkBuild, completeComboList, type BuildChecklist, type InteractionKind } from './build-checklist';
-import { estimateDeck, isPlayerDeck, repairTargets, type Data, type EvalDeck, type SetModel, type Settings } from './eval-holdout';
+import {
+  CONDITIONAL_TAPLAND_TAG_ID,
+  estimateDeck,
+  isPlayerDeck,
+  repairTargets,
+  TAPLAND_TAG_ID,
+  type Data,
+  type EvalDeck,
+  type SetModel,
+  type Settings,
+} from './eval-holdout';
 
 /**
  * The evaluation's side of the Build checklist (T142): Deck stats targets for a commander set as the app would serve
@@ -23,7 +33,8 @@ import { estimateDeck, isPlayerDeck, repairTargets, type Data, type EvalDeck, ty
 /** Tagger tags (functional, parents through the hierarchy) the checklist counts by. */
 const TAG = {
   sweeper: '3fb7e4fd-5304-4120-b7c4-8a89f70ad3f0',
-  tapland: '66cf0e37-bf81-4ef6-9b07-f319f44efe7c',
+  tapland: TAPLAND_TAG_ID,
+  conditionalTapland: CONDITIONAL_TAPLAND_TAG_ID,
   removal: '444f824c-f910-4530-9dbe-ede7a84cd7f9',
   removalCreature: 'd91e421d-ff87-4aad-a4bf-5aefc51252b6',
   removalArtifact: 'ea1ae714-3500-481b-9bdd-f33c57db8678',
@@ -90,7 +101,8 @@ export function checklistGrader(input: GraderInput) {
   const isNonland = (id: number) => data.nonland.has(id);
   const isGameChanger = (id: number) => data.gameChangers.has(id);
   const isWipe = (id: number) => isNonland(id) && has(id, 'sweeper');
-  const isTapland = (id: number) => !isNonland(id) && has(id, 'tapland');
+  // Lands that always enter tapped, as Build reads them (`landEntryOf`).
+  const isTapland = (id: number) => !isNonland(id) && has(id, 'tapland') && !has(id, 'conditionalTapland');
   const instantSpeed = (id: number) =>
     /\bInstant\b/.test(data.cards.get(id)?.summary.typeLine ?? '') || (input.keywords.get(id) ?? []).includes(FLASH_KEYWORD);
   const interactionOf = (id: number): InteractionKind[] => {

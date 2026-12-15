@@ -96,7 +96,16 @@ function CurveRows({
   const scale = Math.max(1, ...bars.flatMap((b, i) => [b.value + Math.max(0, moved[i]!), b.target, b.start])) * COLUMN_HEADROOM;
   const off = bars.filter((b) => !b.ok).map((b) => barLabel(b.manaValue, b.manaValue === lastIndex));
   const ignored = report.curve.state === "ignored";
-  const status = report.curve.ok ? "OK" : `${ignored ? "Ignored · off" : "Off"} at ${off.join(", ")}`;
+  // The line passes with a few cards out of place (T144), so an OK curve can still have a bar off: the tip says how many.
+  // Rounded up: targets are fractional, and 9.3 out of place is over the line's limit of 9.
+  const outOfPlace = Math.ceil(report.curve.cardsOff);
+  const placed = `${outOfPlace} ${outOfPlace === 1 ? "card" : "cards"} out of place`;
+  const offAt = off.length > 0 ? ` at ${off.join(", ")}` : "";
+  const status = report.curve.ok
+    ? off.length === 0
+      ? "OK"
+      : `OK · ${placed}, off${offAt}`
+    : `${ignored ? "Ignored · off" : "Off"}${offAt} · ${placed}`;
   const reduceMotion = useReducedMotion() ?? false;
   const columns = useRef<HTMLDivElement>(null);
   const inView = useInView(columns, { once: true });

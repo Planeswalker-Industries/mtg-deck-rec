@@ -78,6 +78,7 @@ import {
   aggregate,
   acrossSources,
   buildTraining,
+  landEntryOf,
   loadManaFields,
   countedDecks,
   decksBySource,
@@ -1874,11 +1875,28 @@ export async function evalRanker({
   // (T139); the bracket check also reads cEDH rates from it and recovery at 5 from the held-out side.
   const topdeck = topdeckSplit(data, heldAfter);
   // Memory: the run never reads the full deck list again (the base holds its own filtered copies), nor EDHREC's pages
-  // (off in every arm) or the mana fields (the repair check's). Dropping them frees about a gigabyte of heap.
+  // (off in every arm) or, outside the build tests, the mana fields. Dropping them frees about a gigabyte of heap.
   data.decks = [];
   data.pages = new Map();
-  // The journey test's repair check reads the mana fields; every other part leaves them.
-  if (!journey) data.mana = new Map();
+  const builds = rebuild || journey || bracketBuilds;
+  if (!builds) data.mana = new Map();
+  // Builds read the mana each card makes (Build's mana base, T144), as do the repair check and the Build checklist's
+  // colour rows; a snapshot taken without it reads it from the local database, whose card ids a local snapshot shares.
+  if (builds && data.mana.size === 0) {
+    if (snapshot.remote) throw new Error('eval:ranker: this hosted snapshot has no mana fields, which builds need. Take a new one.');
+    const sql = connect();
+    try {
+      for (const [id, fields] of await loadManaFields(sql)) data.mana.set(id, fields);
+    } finally {
+      await sql.end();
+    }
+    console.log(`eval:ranker: the snapshot had no mana fields; read ${data.mana.size} cards' from the local database.`);
+  }
+  // Builds read which lands enter tapped (T144), from the snapshot's Tagger tags as the app's serving reads them.
+  if (builds) {
+    data.landEntry ??= landEntryOf(data, content.cardTags, content.tagIds);
+    console.log(`eval:ranker: ${data.landEntry.tapped.size} lands always enter tapped, ${data.landEntry.mayTap.size} may.`);
+  }
   console.log(
     `eval:ranker: snapshot ${snapshot.takenAt} (${snapshot.remote ? 'remote' : 'local'}), ${deckCount} decks: ${base.length} base (${baseBySource}), ${fit.length} fit, ` +
       `${heldOutCount} held out after ${heldAfter} in the ${final ? 'final' : 'development'} half (${graded.length} graded).`,
@@ -1939,18 +1957,6 @@ export async function evalRanker({
     const candidateRow: unknown = rowFile ? JSON.parse(readFileSync(rowFile, 'utf8')) : null;
     const learned = withLearned(snapshot.scoring, candidateRow ?? snapshot.learnedRanker);
     if (!learned?.learned) throw new Error('eval:ranker --bracket-builds: no learned row (the snapshot has none and no --row).');
-    // The Build checklist's colour rows need the mana each card makes; a snapshot taken without it reads it from the
-    // local database, whose card ids a local snapshot shares (T142).
-    if (data.mana.size === 0) {
-      if (snapshot.remote) throw new Error('eval:ranker --bracket-builds: this hosted snapshot has no mana fields. Take a new one.');
-      const sql = connect();
-      try {
-        for (const [id, fields] of await loadManaFields(sql)) data.mana.set(id, fields);
-      } finally {
-        await sql.end();
-      }
-      console.log(`eval:ranker --bracket-builds: the snapshot had no mana fields; read ${data.mana.size} cards' from the local database.`);
-    }
     const buildScoring = parseScoringConfig(learned);
     if (bandMatched) buildScoring.corpus.bandMatched = true;
     const file = runBracketBuilds({
