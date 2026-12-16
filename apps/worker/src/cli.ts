@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto';
 import { aggregateCorpus } from './jobs/aggregate-corpus';
 import { collate, COLLATE_SOURCES, type CollateSource } from './jobs/collate';
 import { readCollections } from './jobs/eval-collections';
@@ -15,6 +16,9 @@ import { syncPrintings } from './jobs/sync-printings';
 import { syncTags } from './jobs/sync-tags';
 import { syncTopdeck } from './jobs/sync-topdeck';
 import { downloadBulk, getBulkIndex, type BulkType } from './lib/bulk';
+
+/** eval:review-builds draws a missing --seed below this: any whole number seededRandom takes (31 bits). */
+const REVIEW_SEED_RANGE = 2 ** 31 - 1;
 
 const USAGE = `Usage: yarn workspace @mtg/worker cli <command>
 
@@ -128,7 +132,7 @@ Commands:
                      [--mode collection] [--seed N] [--left-label text] [--right-label text] [--name file]
                             The blind review (T145): two --bracket-builds --also panels of the same commanders under
                             two settings become one page of the cards each build has and the other lacks, per
-                            commander (name prefix) and ask, sides shuffled by --seed, with Scryfall images from the
+                            commander (name prefix) and ask, sides shuffled by --seed (default random, kept in the key), with Scryfall images from the
                             local catalog. Writes MTG_DATA_DIR/reviews/<name>.html and the key (which side is which)
                             to <name>.key.json, never linked from the page
   serve [--once]            The VPS worker: deck lookups, then the daily crawl, collation, stats rebuilds and EDHREC
@@ -298,7 +302,8 @@ async function main(): Promise<void> {
           .split('|')
           .map((s) => s.trim())
           .filter(Boolean);
-      const seed = Number(flagValue(args, '--seed') ?? '1');
+      // No --seed: a fresh one per page (written to the key), so a key once read doesn't unblind later pages.
+      const seed = Number(flagValue(args, '--seed') ?? randomInt(REVIEW_SEED_RANGE));
       if (!Number.isInteger(seed)) throw new Error(`--seed takes a whole number; got ${flagValue(args, '--seed')}.`);
       await reviewBuilds({
         left: need('--left'),

@@ -189,8 +189,12 @@ export function landTargets(corpus: RankCorpus, identityMask: number, scoring: S
 /**
  * A card's played rate for the pair gate: its inclusion under the commander over every bracket (none known reads as 0),
  * or with `bands` 'askedOrHigher' (`build.pairGateBands`, T145) its share of the commander's decks in `band` and every band
- * above it, unsmoothed. The band read falls back to every bracket when those bands hold under `minDecks` decks, or when
- * the commander's or the card's band counts are unknown.
+ * above it, unsmoothed. Band counts are whole, so each band's decks are scaled by the share of the commander's counted
+ * decks that could have run the card (its evidence's `commanderDeckCount`: updated since its release; the rates'
+ * own count adds the EDHREC prior's strength), or a new set's cards would read
+ * low. The band read falls back to every bracket when the bands hold no decks or under `minDecks` (counted whole: a
+ * scaled count under it would send a commander near the bar back to every bracket for most cards), when no decks could
+ * have run the card, or when the commander's or the card's band counts are unknown.
  */
 export function pairGateRate(
   rates: ReadonlyMap<number, CardPlayRates>,
@@ -203,11 +207,18 @@ export function pairGateRate(
   if (bands !== 'askedOrHigher' || !counts) return all;
   const from = BRACKET_BANDS.indexOf(band);
   const above = (row: BracketBandCounts) => row.slice(from).reduce((sum, n) => sum + n, 0);
+  // The counted bands sum to the decks behind a rate; cedh holds TopDeck's decks beside them.
+  const counted = counts.slice(0, CEDH_BAND_INDEX).reduce((sum, n) => sum + n, 0);
   const decks = above(counts);
-  if (decks < corpus.settings.minDecks) return all;
+  // No decks at all (minDecks 0 lets an empty band set through) reads every bracket rather than dividing by zero.
+  if (decks <= 0 || decks < corpus.settings.minDecks || counted <= 0) return all;
   return (id) => {
-    const withCard = rates.get(id)?.bandDecksWith;
-    return withCard ? above(withCard) / decks : all(id);
+    const card = rates.get(id);
+    const withCard = card?.bandDecksWith;
+    if (!withCard) return all(id);
+    const eligible = card?.evidence.scope === 'commander' ? card.evidence.commanderDeckCount : 0;
+    const couldRun = decks * Math.min(1, eligible / counted);
+    return couldRun > 0 ? above(withCard) / couldRun : all(id);
   };
 }
 

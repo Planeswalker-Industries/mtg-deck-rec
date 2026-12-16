@@ -271,8 +271,14 @@ describe('"almost never played" by bracket band (T145)', () => {
   /** Played by every casual deck and no other. */
   const CASUAL_DECKS = 200;
   const corpus = { settings: { minDecks: MIN_DECKS } as CorpusSettings, bandDeckCounts: BAND_DECKS };
+  /** Every counted deck (cedh holds TopDeck's beside them) could have run the card. */
+  const COUNTED_DECKS = BAND_DECKS[0] + BAND_DECKS[1] + BAND_DECKS[2];
   const rates = (inclusion: number | null, bands: BracketBandCounts | null) =>
-    ({ commanderRate: inclusion === null ? null : { inclusion, synergy: 0 }, bandDecksWith: bands }) as CardPlayRates;
+    ({
+      commanderRate: inclusion === null ? null : { inclusion, synergy: 0 },
+      bandDecksWith: bands,
+      evidence: { scope: 'commander', commanderDeckCount: COUNTED_DECKS },
+    }) as CardPlayRates;
   const casual = rates(CASUAL_DECKS / 300, [CASUAL_DECKS, 0, 0, 0]);
 
   it('reads every bracket by default, as T142 does, null without a rate', () => {

@@ -1193,6 +1193,36 @@ describe("Build's scorer per mode and the pair gate (T127)", () => {
       expect(at(3)(99)).toBe(0);
     });
 
+    it('reads a new card over the decks that could have run it, and every bracket when none could', () => {
+      const counted = BAND_DECKS[0] + BAND_DECKS[1] + BAND_DECKS[2];
+      // The prior's strength inflates the rates' own count; the evidence holds the decks that could have run the card.
+      const sinceRelease = (r: CardPlayRates, decks: number): CardPlayRates => ({
+        ...r,
+        commanderDeckCount: counted,
+        evidence: { ...r.evidence, scope: 'commander', commanderDeckCount: decks },
+      });
+      /** Played in 12 decks at bracket 3 and up, released after half the commander's decks were last updated. */
+      const recent = sinceRelease(banded(0.02, [0, 6, 4, 2]), counted / 2);
+      /** Released so lately that a tenth of the decks could have run it: still read over those decks. */
+      const latest = sinceRelease(banded(0.03, [0, 0, 1, 1]), counted / 10);
+      /** No deck of the commander's was updated since its release. */
+      const unseen = sinceRelease(banded(0.04, [0, 0, 0, 0]), 0);
+      const newRates = new Map<number, CardPlayRates>([
+        [5, recent],
+        [6, latest],
+        [7, unseen],
+      ]);
+      const read = (bracket: number) => pairGateRate(newRates, bandCorpus, 'askedOrHigher', askedBandOf(bracket, false));
+      expect(read(3)(5)).toBeCloseTo(12 / (sum(1) / 2));
+      expect(read(4)(6)).toBeCloseTo(2 / (sum(2) / 10));
+      expect(read(4)(7)).toBe(unseen.commanderRate?.inclusion);
+    });
+
+    it("reads every bracket's inclusion when the asked bands hold no decks, even with minDecks 0", () => {
+      const empty = { bandDeckCounts: [300, 150, 0, 0] as BracketBandCounts, settings: { ...liveCorpus.settings, minDecks: 0 } };
+      expect(at(4, false, empty)(2)).toBe(bandRates.get(2)?.commanderRate?.inclusion);
+    });
+
     it('reads every bracket with the keys absent or set to all', () => {
       for (const scoring of [gated, withBuild(gated, { pairGateBands: 'all' })])
         for (const id of [1, 2, 3, 4]) expect(at(3, false, {}, scoring)(id)).toBe(bandRates.get(id)?.commanderRate?.inclusion);

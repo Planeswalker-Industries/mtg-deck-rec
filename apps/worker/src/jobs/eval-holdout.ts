@@ -165,6 +165,9 @@ import { edhrecProfiles, loadEdhrecPages, loadPairPoolDepth, type PageRows } fro
  * older decks). Writes a report to `$MTG_DATA_DIR/reports`; reads only.
  */
 
+/** Exit code of a run with nothing to grade: neither a pass (0) nor a failed gate (1), so no script reads it as cleared. */
+const EXIT_NOT_GRADED = 2;
+
 /** Hidden and planted cards are drawn per deck from the seed and the deck's id, so both runs see the same ones. */
 export const HIDE_SALT = 'hide';
 const PLANT_SALT = 'plant';
@@ -2282,8 +2285,9 @@ export async function evalHoldout({
       console.log(
         `eval:holdout: nothing to grade. The candidate sets only Build's ${unread.map((k) => `\`${k}\``).join(', ')}, which no ` +
           `section of this run reads (sections: ${[ALWAYS_SECTION, ...sections].join(', ')}), so it ranks every held-out deck as ` +
-          "today's settings do. Build's own test is `eval:ranker --rebuild`; `--only builds` grades its builds here.",
+          "today's settings do. This is not a pass. Build's own test is `eval:ranker --rebuild`; `--only builds` grades its builds here.",
       );
+      process.exitCode = EXIT_NOT_GRADED;
       return;
     }
     // Brackets first: the training counts each deck in its bracket's band, as the precompute does.

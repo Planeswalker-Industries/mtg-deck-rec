@@ -11,12 +11,6 @@ A ticket is a `### Tnnn: Title` heading, one line `Area · note`, then what is l
 
 ## Now
 
-### T145: Pair gate by bracket
-
-Build · Plan `docs/plan_files/2026-12-15-pair-gate-bands.md` · Collection builds take cards only their set-mates vouch for (Gwen Stacy B3: Doc Ock's Henchmen, Doc Ock, Sinister Scientist; Spider-Punk lost). Fixes T144's finding: ManaBox builds hold about 15 cards almost never played with the commander (players' decks: 3)
-
-- [ ] Sprint end
-
 ### T124: Hosted checks
 
 Ops · Claude, with the read-only role and production · Absorbs the open checks of T032, T033 and the error-tickets build
@@ -172,7 +166,7 @@ The Report link on deck pages opens the signed-in `/feedback` form. Decide wheth
 - **T133** Deck score and a second Build pass, after T131 and T132: card grades plus pairs, EASE and the plan and role bands; after the greedy build, swap passes that raise the deck score, reported card by card and graded on T132's checks and the rebuild test. Owner, 2026-12-15 (from T144): also try build-then-repair, filling by score with the power package (win route, Game Changers) locked and no card-type or curve quotas, then Fix's engine swapping the weakest cards until types and curve are in range; compare with T144's power-first order on the checklist and bracket reach.
 - **T134** Build intent under advanced filters (owner 2026-12-09): Build guesses the plan from the commander (T122's plan model, in the gitignored `experiments/plans-t122/`) and says which; advanced filters let the player pick plan, bracket and budget, read by T131's fit and price inputs.
 - **T129** A learned model trained to build: fit the learned row on the build job and grade it on the rebuild test in both Build modes; it replaces the hand-weighted blend (rebuild test +3.4 points over v2) in Build only if it wins there.
-- **T116** TopDeck evaluation and the switch: counting TopDeck decks failed the gate on 2026-12-03 (adds recall −1.75 points, cuts precision +2.4); re-measure after a few weeks of syncs or with TopDeck as its own learned input, and the owner turns on **Count in recommendations** only if a measurement passes.
+- **T116** TopDeck evaluation and the switch: counting TopDeck decks failed the gate on 2026-12-03 (adds recall −1.75 points, cuts precision +2.4); re-measure after a few weeks of syncs or with TopDeck as its own learned input, and the owner turns on **Count in recommendations** only if a measurement passes. Turning it on first makes Build's band pair gate (T145, `pairGateRate`) skip the cedh band, which would otherwise count TopDeck decks twice.
 - **T117** Fix on learned scores: Fix keeps `weights.add` because its balance against deck cards' play scores is unchecked with learned scores (it proposed cutting Sol Ring for Charcoal Diamond); check it through `eval:holdout`'s repair section and the fixtures, then let `getFix` read `scoring.learned`.
 - **T075** Evaluation gate fixes: judge buckets on the paired difference; move cuts to m(c | D − c) or record that they keep `scoreCuts`; the clustering holdout hash, bracket-3-only ranking, planted-only cut precision, ungated collection recall and buy list, no check of the TypeScript precompute copy; rare-card pair lift; owned twins pooled per group; the per-key pair pass keyed on what the commander pass merged; mana data in the evaluation (its own baseline); the time split at hosted EDHREC's month; estimator agreement with declared brackets.
 - **T137** Board wipes in Build (owner, 2026-12-09): at least one board wipe is standard in a Commander deck, but Build's roles are Ramp, Card advantage, Removal and Protection, and wipes count as Removal. First measure how often builds from the rebuild test hold no wipe (the owner expects play rate fills it anyway); only if many do, add a wipe role or band (target from the commander's decks) and grade it on the rebuild test.

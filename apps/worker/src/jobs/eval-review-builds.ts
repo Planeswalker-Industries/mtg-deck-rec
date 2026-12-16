@@ -11,6 +11,9 @@ import { connect, reserve } from '../lib/db';
 /** Bracket 5 appears twice per commander and mode in a panel: switch on first, then off (ASKS in eval-bracket-builds). */
 const LEGACY_FIVE_LABELS = ['5, switch on', '5, switch off'] as const;
 
+/** A fair coin: the share of draws that put side A on the left. */
+const LEFT_SHARE = 0.5;
+
 /** One decklist of a panel: the commander, the ask (`3`, `5, switch off`), the mode, and every card with its count. */
 export interface PanelBuild {
   commander: string;
@@ -99,7 +102,7 @@ export function reviewPairs(
     for (const ask of asks) {
       const l = find(left, prefix, ask, 'left');
       const r = find(right, prefix, ask, 'right');
-      const aIs = random() < 0.5 ? 'left' : 'right';
+      const aIs = random() < LEFT_SHARE ? 'left' : 'right';
       const [a, b] = aIs === 'left' ? [l, r] : [r, l];
       pairs.push({
         number: pairs.length + 1,
@@ -157,7 +160,7 @@ fieldset{border:none;padding:.5rem 0 0;display:flex;gap:1.5rem;flex-wrap:wrap}la
 .same{font-style:italic}#picks{width:100%;font:inherit;padding:.5rem;box-sizing:border-box}
 </style></head><body>
 <h1>${escapeHtml(title)}</h1>
-<p>Each pair is one commander built twice from the same collection. Only the cards that differ are shown. Pick the deck you would rather play; the sides are shuffled for every pair.</p>
+<p>Each pair is one commander built twice under two settings. Only the cards that differ are shown. Pick the deck you would rather play; the sides are shuffled for every pair.</p>
 ${sections.join('\n')}
 <section><h2>Your picks</h2><p>Copy this line back into the chat.</p><input id="picks" readonly></section>
 <script>

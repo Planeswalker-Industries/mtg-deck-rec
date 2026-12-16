@@ -72,4 +72,10 @@ describe('reviewPairs', () => {
     expect(reviewHtml([same!], () => undefined, 'T')).toContain('Both builds are the same deck');
     expect(() => reviewPairs(left, right, { ...options, asks: ['4'] })).toThrow(/expected one/);
   });
+
+  it('writes the same page whichever input sits on side A', () => {
+    const pairs = reviewPairs(left, right, options);
+    const flipped = pairs.map((p) => ({ ...p, aIs: p.aIs === 'left' ? ('right' as const) : ('left' as const) }));
+    expect(reviewHtml(flipped, () => undefined, 'T')).toBe(reviewHtml(pairs, () => undefined, 'T'));
+  });
 });
