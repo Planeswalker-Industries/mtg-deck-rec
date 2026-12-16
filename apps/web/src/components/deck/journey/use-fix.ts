@@ -28,6 +28,7 @@ import {
   type FixMove,
   type TallyMove,
 } from "@mtg/core/journey";
+import type { CardPrintingMap } from "@/components/cards/card-printings";
 import { preloadCardImages } from "@/components/cards/dealt-card";
 import { getApis } from "@/lib/api/client";
 import { CARD_IMAGES_AHEAD } from "@/lib/constants";
@@ -139,7 +140,10 @@ export function useFix({
   report,
   choices,
   overBracketAdds = NO_ADDS,
+  printings,
 }: {
+  /** The printings the deck tool shows (v51), so the cards fetched ahead are the images it will show. */
+  printings: CardPrintingMap;
   journey: DeckJourney;
   analysis: DeckAnalysis | null;
   context: RecContext | null;
@@ -259,15 +263,15 @@ export function useFix({
   }, [browser, outIndex, inIndex]);
 
   // After the pair shows, find the cards a browse would show next, so the tap that asks for them doesn't wait, and fetch
-  // their images, so they are dealt face up.
+  // their images (in the printings shown), so they are dealt face up.
   useEffect(() => {
     if (!browser) return;
     const timer = setTimeout(() => {
       setLengths((l) => learnLengths(l, browser, outIndex, inIndex));
-      preloadCardImages(cardsAhead(browser, outIndex, inIndex));
+      preloadCardImages(cardsAhead(browser, outIndex, inIndex), printings);
     });
     return () => clearTimeout(timer);
-  }, [browser, outIndex, inIndex]);
+  }, [browser, outIndex, inIndex, printings]);
 
   /** Moves the cursor, when the card it moves to exists; at an end it learns the list's length instead. */
   const browseTo = (out: number, inAt: number) => {

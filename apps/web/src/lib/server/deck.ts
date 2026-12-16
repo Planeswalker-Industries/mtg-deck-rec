@@ -24,7 +24,9 @@ import type {
   DeckAnalysis,
   DeckCardEntry,
   DeckInput,
+  ParsedLine,
   ParseDeckResult,
+  PrintingId,
   ResolvedLine,
   ResolveVia,
   StatTargets,
@@ -38,7 +40,11 @@ import { commanderKeyCounts, loadCommanderCorpus, sourcesProfile, type Commander
 import { loadStatInputs, type StatInputs } from "./deck-stats";
 import { loadDeckCombos } from "./serving";
 import { loadScoringConfig } from "./scoring-config";
+import { logError } from "./error-log";
 import type { PublicClient } from "./supabase";
+
+/** How `resolve_collection_rows` reports a match by set code and collector number (with or without a language). */
+const SET_CN_VIAS: ReadonlySet<string> = new Set(["set_cn", "set_cn_lang"]);
 
 /** Typo matches at or above this trigram similarity are accepted and flagged; below it the line stays unresolved. */
 const FUZZY_ACCEPT_SCORE = 0.75;
@@ -75,13 +81,37 @@ export function deckFromLines(lines: readonly ResolvedLine[]): DeckInput {
   return { commanders, cards };
 }
 
+/**
+ * The printings lines name by set code and collector number (v51), by line number, through the collection import's
+ * matcher. Art only, so a failed lookup is a warning and the lines resolve without printings.
+ */
+async function linePrintings(db: PublicClient, lines: readonly ParsedLine[]): Promise<Map<number, { printingId: PrintingId; cardId: number }>> {
+  const named = lines.filter((l) => l.setCode && l.collectorNumber);
+  const found = new Map<number, { printingId: PrintingId; cardId: number }>();
+  if (named.length === 0) return found;
+  const { data, error } = await db.rpc("resolve_collection_rows", {
+    p_rows: named.map((l) => ({ rowNo: l.lineNo, setCode: l.setCode, collectorNumber: l.collectorNumber })),
+  });
+  if (error) {
+    logError({ area: "deck.linePrintings", error, level: "warning", shown: "The deck shows default art.", context: { lines: named.length } });
+    return found;
+  }
+  for (const m of data ?? []) {
+    if (m.printing_id && SET_CN_VIAS.has(m.via)) found.set(m.row_no, { printingId: m.printing_id as PrintingId, cardId: m.card_id });
+  }
+  return found;
+}
+
 /** Parses pasted text and resolves every line against the card catalog. Analysis runs only when every line matched. */
 export async function resolveDecklist(db: PublicClient, text: string): Promise<ParseDeckResult> {
   const { lines, commanderGuessed } = parseDecklist(text);
   const inputs = [...new Set(lines.map((l) => normalizeName(l.name)))];
   if (inputs.length === 0) return { lines: [], analysis: null };
 
-  const { data, error } = await db.rpc("resolve_card_names", { p_names: inputs });
+  const [{ data, error }, printings] = await Promise.all([
+    db.rpc("resolve_card_names", { p_names: inputs }),
+    linePrintings(db, lines),
+  ]);
   if (error) throw new Error(`Resolving card names failed: ${error.message}`);
   const matches = (data ?? []) as NameMatch[];
 
@@ -101,13 +131,19 @@ export async function resolveDecklist(db: PublicClient, text: string): Promise<P
     });
     const best = candidates[0];
     const bestCard = summaries[0];
+    // The line's printing, when it is a printing of the card the name resolved to.
+    const printing = printings.get(line.lineNo);
+    const printingId = printing && printing.cardId === bestCard?.id ? { printingId: printing.printingId } : {};
 
     if (best && bestCard && (best.via !== "fuzzy" || best.score >= FUZZY_EXACT_SCORE)) {
       const via = line.flags.includes("alchemy_mapped") ? "alchemy_mapped" : (VIA_BY_ALIAS_KIND[best.via] ?? "exact");
-      return { line, resolution: { status: "resolved", card: bestCard, via } };
+      return { line, resolution: { status: "resolved", card: bestCard, via, ...printingId } };
     }
     if (best && bestCard && best.score >= FUZZY_ACCEPT_SCORE) {
-      return { line: { ...line, flags: [...line.flags, "fuzzy"] }, resolution: { status: "resolved", card: bestCard, via: "fuzzy" } };
+      return {
+        line: { ...line, flags: [...line.flags, "fuzzy"] },
+        resolution: { status: "resolved", card: bestCard, via: "fuzzy", ...printingId },
+      };
     }
     return { line: { ...line, flags: [...line.flags, "unresolved"] }, resolution: { status: "unresolved", suggestions: summaries } };
   });

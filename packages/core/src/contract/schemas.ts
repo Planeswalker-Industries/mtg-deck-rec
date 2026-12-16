@@ -522,6 +522,11 @@ export const saveDeckInputSchema = z.object(
     statChoices: statChoicesSchema.optional(),
     /** Kept as sent: an empty budget clears the stored one, an absent one keeps it. */
     budget: deckBudgetFields.optional(),
+    /** v51: the printings the list names; at most one per deck entry. */
+    printings: z
+      .array(z.object({ cardId: cardId('Invalid card in the deck.'), printingId: printingId('That printing is not valid.') }))
+      .max(MAX_DECK_ENTRIES, `A deck can list at most ${MAX_DECK_ENTRIES} cards.`)
+      .optional(),
   },
   request,
 );

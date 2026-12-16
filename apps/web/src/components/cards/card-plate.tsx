@@ -6,6 +6,7 @@ import Image from "next/image";
 import { Check, Crown, Minus, Plus, Repeat2, Trash2 } from "lucide-react";
 import type { CardSummary } from "@mtg/core/contract";
 import { cn } from "cn";
+import { useShownCard } from "./card-printings";
 import { DealtCard } from "./dealt-card";
 import { ZoomableCard, type ZoomPrintings } from "@/components/cards/card-zoom";
 import { ManaCost } from "@/components/cards/mana-cost";
@@ -130,7 +131,8 @@ export function CardPlate({
   className?: string | undefined;
 }) {
   const name = displayName(card);
-  const art = card.images?.front.artCrop;
+  // Inside a CardPrintings scope, the printing it names (v51).
+  const art = useShownCard(card).images?.front.artCrop;
   const row = useRef<HTMLLIElement>(null);
   const timer = useRef<number | null>(null);
   const [preview, setPreview] = useState<{ top: number; left: number } | null>(null);

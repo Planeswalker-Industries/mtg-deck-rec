@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps } fro
 import { motion, useReducedMotion } from "motion/react";
 import type { CardSummary } from "@mtg/core/contract";
 import { cn } from "cn";
+import { showPrinting, useCardPrintings, useShownCard, type CardPrintingMap } from "./card-printings";
 import { CardBack } from "@/components/deck/card-back";
 import { CardImage } from "./card-image";
 
@@ -40,17 +41,18 @@ function imageSrc({ card, face = "front", variant = "normal" }: Pick<CardImagePr
  * Fetches the images of the cards a swipe would deal next, so they are in the browser's cache when dealt and show
  * their face at once. Call it from an effect or a timer, never while rendering.
  */
-export function preloadCardImages(cards: readonly (CardSummary | null | undefined)[]) {
+export function preloadCardImages(cards: readonly (CardSummary | null | undefined)[], printings: CardPrintingMap = new Map()) {
   for (const card of cards) {
-    const src = card ? imageSrc({ card }) : null;
+    const src = card ? imageSrc({ card: showPrinting(card, printings.get(card.id)) }) : null;
     if (src) new window.Image().src = src;
   }
 }
 
 /** `preloadCardImages` for a component: fetches again only when the list of images changes, not on every render. */
 export function usePreloadCardImages(cards: readonly (CardSummary | null | undefined)[]) {
+  const printings = useCardPrintings();
   // Keyed by the URLs, never by the array: callers build it afresh each render.
-  const srcs = cards.flatMap((card) => (card ? [imageSrc({ card })] : [])).join(" ");
+  const srcs = cards.flatMap((card) => (card ? [imageSrc({ card: showPrinting(card, printings.get(card.id)) })] : [])).join(" ");
   useEffect(() => {
     for (const src of srcs.split(" ")) if (src) new window.Image().src = src;
   }, [srcs]);
@@ -64,7 +66,8 @@ export function usePreloadCardImages(cards: readonly (CardSummary | null | undef
  * The back stands in place of the face, never over it, so the artist and copyright line shows once it has turned.
  */
 export function DealtCard({ frameClassName, ...props }: DealtCardProps) {
-  const src = imageSrc(props);
+  // Keyed by the image the scope shows (v51), so a printing that arrives late deals the card afresh.
+  const src = imageSrc({ ...props, card: useShownCard(props.card) });
   if (!src) return <CardImage {...props} className={cn(frameClassName, props.className)} />;
   // A new card is dealt afresh: keyed by its image, so a browse to the next card lays it face down again.
   return <FaceDown key={src} frameClassName={frameClassName} {...props} />;

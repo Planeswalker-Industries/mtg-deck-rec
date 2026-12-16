@@ -1,4 +1,4 @@
-import type { CardImages, CollectionPrintingCopies, CollectionPrintingDetail, Finish, PrintingChoice, PrintingId } from '../contract';
+import type { CardImages, CardSummary, CollectionPrintingCopies, CollectionPrintingDetail, Finish, PrintingChoice, PrintingId } from '../contract';
 
 /** Copies of a card in one printing and finish, with what the collection page shows of it. */
 export interface OwnedPrinting {
@@ -83,4 +83,20 @@ export function printingImages(images: CardImages | null, printingId: PrintingId
     artCrop: printingImageUrl(s.artCrop, printingId),
   });
   return { front: set(images.front), back: images.back ? set(images.back) : null };
+}
+
+/** The printing a card shows (v51): its id, and who painted its art (null when the catalog hasn't recorded it). */
+export interface CardPrinting {
+  printingId: PrintingId;
+  artist: string | null;
+}
+
+/**
+ * A card as one of its printings shows it: that printing's images and artist. Prices stay the card's. An unknown
+ * artist drops the card's own, which painted other art.
+ */
+export function cardAsPrinting(card: CardSummary, printing: CardPrinting | undefined): CardSummary {
+  if (!printing) return card;
+  const { artist: _cardArtist, ...rest } = card;
+  return { ...rest, images: printingImages(card.images, printing.printingId), ...(printing.artist ? { artist: printing.artist } : {}) };
 }
