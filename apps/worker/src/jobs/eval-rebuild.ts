@@ -1,11 +1,13 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { askedBandOf } from '@mtg/core/commander';
 import type { Bracket, ScoreBreakdown, ScoreComponent } from '@mtg/core/contract';
 import {
   ADD_POOL_SIZE,
   bootstrapMean,
   curveBucket,
   landTargets,
+  pairGateRate,
   roleTargetsFor,
   sample,
   seededRandom,
@@ -63,6 +65,9 @@ import {
  *
  * The verdict rule (T127, frozen before the final half) picks per mode from these numbers: `verdictFor`.
  *
+ * With `--pair-gate` (T145) the arms are the pair gate's instead (`PAIR_GATE_ARMS`): today's live gate against the band
+ * gate at each of `PAIR_GATE_CANDIDATES`, all with hosted's scorer per mode, and `pickGate` chooses the threshold.
+ *
  * Every rate, pair and donor deck comes from the base alone; the graded deck never feeds its own statistics. Reads only;
  * the report holds aggregates, never a decklist or a collection.
  */
@@ -87,14 +92,15 @@ const PROGRESS_EVERY_DECKS = 100;
 
 /** A card the commander's decks play at this smoothed rate or more is played (owner, 2026-12-06: 0.5%). */
 export const PAIR_PLAYED_MIN = 0.005;
-/** A card the commander's decks play at this smoothed rate or more is well played: losing it from v2's build costs the deck. */
+/** A card the commander's decks play at this smoothed rate or more is well played: losing it from the base arm's build costs the deck. */
 export const WELL_PLAYED_MIN = 0.08;
 /**
- * Recovery and distinctive recovery don't fall when their interval's lower bound against v2 is at most this far under 0:
+ * Recovery and distinctive recovery don't fall when their interval's lower bound against the base arm (v2, or live under `--pair-gate`) is at most
+ * this far under 0:
  * half a point (the verdict rule, owner 2026-12-07).
  */
 export const RECOVERY_FLOOR = 0.005;
-/** A land, basic, role or curve error no worse than v2's by more than this (cards) keeps the deck's shape (the verdict rule). */
+/** A land, basic, role or curve error no worse than the base arm's by more than this (cards) keeps the deck's shape (the verdict and pick rules). */
 export const SHAPE_TOLERANCE = 0.2;
 /** Commanders a real collection is built for: a few plans' worth without one collection outweighing the rest. */
 export const COLLECTION_COMMANDERS = 5;
@@ -102,6 +108,13 @@ export const COLLECTION_COMMANDERS = 5;
 export const COLLECTION_MIN_OWNED = 60;
 /** The bracket a collection build asks for: no deck says one, and 3 is the bracket most decks sit at. */
 const COLLECTION_BRACKET: Bracket = 3;
+/**
+ * The band gate's thresholds (T145): from one deck in 200 of the commander's decks at the bracket (today's all-bracket
+ * gate) up to a few decks in a 100-deck commander's.
+ */
+export const PAIR_GATE_CANDIDATES: readonly number[] = [0.005, 0.01, 0.02];
+/** Rarely played at the bracket: by under one in a hundred of the commander's decks at or above the bracket asked (T145). */
+export const CARRIED_PLAYED_MAX = 0.01;
 
 // ---------------------------------------------------------------------------------------------------------------------
 // The pieces (pure, tested)
@@ -216,22 +229,45 @@ export function curveError(built: readonly number[], deck: readonly number[], ma
 /** A card's smoothed rate under the commander's decks, 0 without any: what the pair gate and diagnostics read. */
 export const playedRateOf = (rates: CardPlayRates) => rates.commanderRate?.inclusion ?? 0;
 
-/** An arm's pair gate: none, or Build's own (`build.pairGatePlayedMin`) at `PAIR_PLAYED_MIN`. */
-export type PairGate = 'none' | 'played';
+/** One of Build's two scorers. */
+export type Scorer = 'learned' | 'blend';
+/** Build's scorer per mode (`build.scorer`). */
+export interface BuildScorers {
+  collection: Scorer;
+  allCards: Scorer;
+}
+/** Build's scorers as hosted runs them (T127's verdict, live 2026-12-08): the pair-gate arms build with these. */
+export const LIVE_SCORERS: BuildScorers = { collection: 'blend', allCards: 'learned' };
 
 /**
- * An arm's scoring: the row it builds with, its scorer named for both of Build's modes and its pair gate, so the arm
- * runs through `buildDeck`'s own choice as the app does once `app_config.scoring.build` says so.
+ * An arm's pair gate: none; Build's own over every bracket at `PAIR_PLAYED_MIN` with the commander's own pairs ungated
+ * (`played`, T127, live on hosted); or the band gate at `bandMin` (T145): played rates from the asked bracket's band and
+ * every band above it, own pairs gated the same way.
  */
-export function armScoring(scoring: ScoringConfig, scorer: 'learned' | 'blend', gate: PairGate): ScoringConfig {
-  // A snapshot taken after go-live carries the live gate: an ungated arm drops it, or v2 is measured gated.
-  const { pairGatePlayedMin: _liveGate, ...build } = scoring.build;
+export type PairGate = 'none' | 'played' | { bandMin: number };
+
+type GateKeys = Pick<ScoringConfig['build'], 'pairGatePlayedMin' | 'pairGateBands' | 'pairGateOwnPairs'>;
+
+/** The `scoring.build` keys a pair gate sets: all three, explicitly, so none can come from the snapshot. */
+export function pairGateKeys(gate: PairGate): GateKeys {
+  if (gate === 'none') return { pairGateBands: 'all', pairGateOwnPairs: false };
+  if (gate === 'played') return { pairGatePlayedMin: PAIR_PLAYED_MIN, pairGateBands: 'all', pairGateOwnPairs: false };
+  return { pairGatePlayedMin: gate.bandMin, pairGateBands: 'askedOrHigher', pairGateOwnPairs: true };
+}
+
+/**
+ * An arm's scoring: the row it builds with, its scorer for each of Build's modes and its pair gate, so the arm runs
+ * through `buildDeck`'s own choice as the app does once `app_config.scoring.build` says so.
+ */
+export function armScoring(scoring: ScoringConfig, scorer: Scorer | BuildScorers, gate: PairGate): ScoringConfig {
+  // A snapshot taken after go-live carries the live gate: every arm replaces all three keys, or the live ones leak in.
+  const { pairGatePlayedMin: _min, pairGateBands: _bands, pairGateOwnPairs: _own, ...build } = scoring.build;
   return {
     ...scoring,
     build: {
       ...build,
-      scorer: { collection: scorer, allCards: scorer },
-      ...(gate === 'played' ? { pairGatePlayedMin: PAIR_PLAYED_MIN } : {}),
+      scorer: typeof scorer === 'string' ? { collection: scorer, allCards: scorer } : scorer,
+      ...pairGateKeys(gate),
     },
   };
 }
@@ -246,11 +282,33 @@ const partOf = (score: ScoreBreakdown, component: ScoreComponent) => (score.comp
 export const isPairingOnly = (score: ScoreBreakdown, played: number) =>
   played < PAIR_PLAYED_MIN && partOf(score, 'deck') > partOf(score, 'corpus');
 
-/** Cards v2's build holds at `WELL_PLAYED_MIN` commander rate or more that another build drops. */
-export function wellPlayedLost(v2: Iterable<number>, built: ReadonlySet<number>, played: (id: number) => number): number {
+/** Cards the base arm's build holds at `WELL_PLAYED_MIN` commander rate or more that another build drops. */
+export function wellPlayedLost(base: Iterable<number>, built: ReadonlySet<number>, played: (id: number) => number): number {
   let lost = 0;
-  for (const id of v2) if (played(id) >= WELL_PLAYED_MIN && !built.has(id)) lost++;
+  for (const id of base) if (played(id) >= WELL_PLAYED_MIN && !built.has(id)) lost++;
   return lost;
+}
+
+/** A build's cards at `WELL_PLAYED_MIN` commander rate or more. */
+export const wellPlayedCount = (built: Iterable<number>, played: (id: number) => number) => {
+  let n = 0;
+  for (const id of built) if (played(id) >= WELL_PLAYED_MIN) n++;
+  return n;
+};
+
+/**
+ * Pairing-carried cards (T145): a build's nonland cards that the same build without pairs doesn't hold, and that the
+ * commander's decks at or above the bracket asked play under `CARRIED_PLAYED_MAX`. The pair term decided their pick,
+ * whatever its share of their score: a counterfactual, where `isPairingOnly` compares parts of one score.
+ */
+export function pairingCarried(
+  nonland: Iterable<number>,
+  withoutPairs: ReadonlySet<number>,
+  playedAtOrAbove: (id: number) => number,
+): number {
+  let n = 0;
+  for (const id of nonland) if (!withoutPairs.has(id) && playedAtOrAbove(id) < CARRIED_PLAYED_MAX) n++;
+  return n;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -262,14 +320,21 @@ const falls = (i: Interval) => i.high < 0;
 /** Doesn't fall: the lower bound at most `RECOVERY_FLOOR` under 0. */
 const holds = (i: Interval) => i.low >= -RECOVERY_FLOOR;
 
-/** One arm's evidence against v2 in one mode. */
+/** Each shape error's mean minus the base arm's, in cards. */
+export interface ShapeDiff {
+  land: number;
+  basic: number;
+  role: number;
+  curve: number;
+}
+
+/** One arm's evidence against the base arm (v2) in one mode. */
 export interface ArmEvidence {
-  recoveryVsV2: Interval;
-  distinctiveVsV2: Interval;
-  /** Each error's mean minus v2's mean, in cards. */
-  shapeVsV2: { land: number; basic: number; role: number; curve: number };
+  recoveryVsBase: Interval;
+  distinctiveVsBase: Interval;
+  shapeVsBase: ShapeDiff;
   /** Pairing-only cards per build against v2; null outside the collection mode. */
-  pairingOnlyVsV2: Interval | null;
+  pairingOnlyVsBase: Interval | null;
 }
 
 export type BuildPick = 'blend+gate' | 'v2+gate' | 'v2';
@@ -288,36 +353,117 @@ export interface Verdict {
  */
 export function verdictFor(blend: ArmEvidence, gate: ArmEvidence, collections: boolean): Verdict {
   const blendFails: string[] = [];
-  if (!rises(blend.recoveryVsV2)) blendFails.push('recovery does not rise');
-  if (!holds(blend.distinctiveVsV2)) blendFails.push('distinctive recovery falls');
-  for (const [name, diff] of Object.entries(blend.shapeVsV2))
-    if (diff > SHAPE_TOLERANCE) blendFails.push(`${name} error worse by ${diff.toFixed(2)}`);
-  if (collections && (blend.pairingOnlyVsV2 === null || rises(blend.pairingOnlyVsV2))) blendFails.push('pairing-only cards rise');
+  if (!rises(blend.recoveryVsBase)) blendFails.push('recovery does not rise');
+  if (!holds(blend.distinctiveVsBase)) blendFails.push('distinctive recovery falls');
+  blendFails.push(...shapeFails(blend.shapeVsBase));
+  if (collections && (blend.pairingOnlyVsBase === null || rises(blend.pairingOnlyVsBase))) blendFails.push('pairing-only cards rise');
   if (blendFails.length === 0) return { pick: 'blend+gate', reasons: ['blend + gate passes every condition'] };
   const reasons = [`blend + gate: ${blendFails.join('; ')}`];
   const gateFails: string[] = [];
-  if (!holds(gate.recoveryVsV2)) gateFails.push('recovery falls');
-  if (collections && (gate.pairingOnlyVsV2 === null || !falls(gate.pairingOnlyVsV2))) gateFails.push('pairing-only cards do not fall');
+  if (!holds(gate.recoveryVsBase)) gateFails.push('recovery falls');
+  if (collections && (gate.pairingOnlyVsBase === null || !falls(gate.pairingOnlyVsBase))) gateFails.push('pairing-only cards do not fall');
   if (gateFails.length === 0) return { pick: 'v2+gate', reasons: [...reasons, 'v2 + gate passes every condition'] };
   return { pick: 'v2', reasons: [...reasons, `v2 + gate: ${gateFails.join('; ')}`] };
+}
+
+/** Each shape error worse than the base arm's by more than `SHAPE_TOLERANCE`, in words. */
+const shapeFails = (shape: ShapeDiff) =>
+  Object.entries(shape).flatMap(([name, diff]) => (diff > SHAPE_TOLERANCE ? [`${name} error worse by ${diff.toFixed(2)}`] : []));
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The pair gate's pick rule (pure, tested; written before the run that applies it, T145)
+
+/** A band-gate arm's evidence against live in one of Build's modes, over the graded decks. */
+export interface ModeEvidence {
+  recoveryVsBase: Interval;
+  distinctiveVsBase: Interval;
+  shapeVsBase: ShapeDiff;
+  /** Well-played cards per build against live. */
+  wellPlayedVsBase: Interval;
+}
+
+/** One band-gate arm's evidence against live. */
+export interface GateEvidence {
+  /** The band gate's threshold. */
+  min: number;
+  modes: Record<Mode, ModeEvidence>;
+  /** Pairing-carried cards per build from a collection: the arm's mean, and against live. */
+  carried: number;
+  carriedVsBase: Interval;
+}
+
+export interface GatePick {
+  /** The threshold picked; null stays on live. */
+  min: number | null;
+  /** Why each arm passed or failed, in plain words. */
+  reasons: string[];
+}
+
+/** Means the report shows at one decimal tie when they read the same there. */
+const round1 = (n: number) => Math.round(n * 10) / 10;
+
+/**
+ * The pick (T145): a band-gate arm qualifies when, in both of Build's modes (the band gate's keys apply to both), its
+ * recovery and distinctive recovery don't fall against live (`RECOVERY_FLOOR`), its land, basic, role and curve errors
+ * are each no worse than live's by more than `SHAPE_TOLERANCE`, and its well-played cards don't fall (the interval's
+ * upper bound not below 0); and its pairing-carried cards from a collection fall (the upper bound below 0). Among those,
+ * the fewest pairing-carried cards from a collection wins, ties (at one decimal) to the lowest threshold. None
+ * qualifies: Build stays on live.
+ */
+export function pickGate(arms: readonly GateEvidence[]): GatePick {
+  const reasons: string[] = [];
+  const qualified: GateEvidence[] = [];
+  for (const arm of arms) {
+    const fails: string[] = [];
+    for (const mode of MODES) {
+      const m = arm.modes[mode];
+      const where = (what: string) => `${what} ${MODE_WORDS[mode]}`;
+      if (!holds(m.recoveryVsBase)) fails.push(where('recovery falls'));
+      if (!holds(m.distinctiveVsBase)) fails.push(where('distinctive recovery falls'));
+      fails.push(...shapeFails(m.shapeVsBase).map(where));
+      if (falls(m.wellPlayedVsBase)) fails.push(where('well-played cards fall'));
+    }
+    if (!falls(arm.carriedVsBase)) fails.push('pairing-carried cards from a collection do not fall');
+    const name = `band gate at ${pct(arm.min)}`;
+    if (fails.length === 0) {
+      qualified.push(arm);
+      reasons.push(`${name}: qualifies, ${arm.carried.toFixed(1)} pairing-carried cards per collection build`);
+    } else reasons.push(`${name}: ${fails.join('; ')}`);
+  }
+  const best = [...qualified].sort((a, b) => round1(a.carried) - round1(b.carried) || a.min - b.min)[0];
+  return { min: best?.min ?? null, reasons };
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
 // The run
 
 export interface LeverArm {
-  id: BuildPick;
+  id: string;
   label: string;
-  scorer: 'learned' | 'blend';
+  scorer: Scorer | BuildScorers;
   gate: PairGate;
 }
 
 /** The three arms frozen for the final half (T127, Task 2), in report order; the contrarian control follows them in the binder pass. */
-export const LEVER_ARMS: readonly LeverArm[] = [
+export const LEVER_ARMS: readonly (LeverArm & { id: BuildPick })[] = [
   { id: 'v2', label: 'v2 (learned row)', scorer: 'learned', gate: 'none' },
   { id: 'v2+gate', label: 'v2 + gate', scorer: 'learned', gate: 'played' },
   { id: 'blend+gate', label: 'blend + gate', scorer: 'blend', gate: 'played' },
 ];
+
+/** The pair-gate arms (`--pair-gate`, T145), live first as the base: today's hosted gate, then the band gate per threshold. */
+export const PAIR_GATE_ARMS: readonly LeverArm[] = [
+  { id: 'live', label: `live (every bracket, ${pct(PAIR_PLAYED_MIN)})`, scorer: LIVE_SCORERS, gate: 'played' },
+  ...PAIR_GATE_CANDIDATES.map((min): LeverArm => ({
+    id: `band-${min}`,
+    label: `band gate at ${pct(min)}`,
+    scorer: LIVE_SCORERS,
+    gate: { bandMin: min },
+  })),
+];
+
+/** An arm's scorer in one of Build's modes. */
+const scorerIn = (arm: LeverArm, mode: Mode): Scorer => (typeof arm.scorer === 'string' ? arm.scorer : arm.scorer[mode]);
 
 interface ArmDef {
   id: string;
@@ -327,8 +473,10 @@ interface ArmDef {
 const CONTRARIAN: ArmDef = { id: 'contrarian', label: 'contrarian control' };
 
 /** Build's two modes, as the rebuild test grades them. */
-type Mode = 'collection' | 'allCards';
+export type Mode = 'collection' | 'allCards';
+const MODES: readonly Mode[] = ['collection', 'allCards'];
 const MODE_TITLE: Record<Mode, string> = { collection: 'Build from a collection', allCards: 'Build from all cards' };
+const MODE_WORDS: Record<Mode, string> = { collection: 'from a collection', allCards: 'from all cards' };
 
 interface ArmGrade {
   /** Share of the deck's nonland cards the build holds. */
@@ -348,8 +496,10 @@ interface ArmGrade {
   tagDeckAtLargest: number;
   /** The largest overshoot of one such tag over the deck's count. */
   tagExcess: number;
-  /** Pairing-only cards, and well-played cards of v2's build dropped. */
+  /** Pairing-only and pairing-carried cards, well-played cards, and well-played cards of the base arm's build dropped. */
   pairingOnly: number;
+  pairingCarried: number;
+  wellPlayed: number;
   wellPlayedLost: number;
 }
 
@@ -372,11 +522,34 @@ interface CommanderWorld {
   played: (id: number) => number;
 }
 
-/** The diagnostics one build gets beside its grade. */
-function leverCounts(built: Built, v2: Built, world: CommanderWorld, isNonland: (id: number) => boolean) {
+/**
+ * The diagnostics one build gets beside its grade, against the base arm's build and the same build without pairs (none
+ * for the contrarian control, which reads no pairs): pairing-carried cards read the commander's decks at or above the
+ * bracket asked, as the band gate does.
+ */
+function leverCounts(
+  built: Built,
+  base: Built,
+  withoutPairs: Built | null,
+  world: CommanderWorld,
+  bracket: Bracket,
+  isNonland: (id: number) => boolean,
+) {
   let pairingOnly = 0;
   for (const [id, score] of built.scores ?? []) if (isPairingOnly(score, world.played(id))) pairingOnly++;
-  return { pairingOnly, wellPlayedLost: wellPlayedLost([...v2.nonbasic].filter(isNonland), built.nonbasic, world.played) };
+  const nonland = [...built.nonbasic].filter(isNonland);
+  const atOrAbove = pairGateRate(
+    new Map(nonland.map((id) => [id, world.set.rates(id)])),
+    world.set.corpus,
+    'askedOrHigher',
+    askedBandOf(bracket, false),
+  );
+  return {
+    pairingOnly,
+    pairingCarried: withoutPairs ? pairingCarried(nonland, withoutPairs.nonbasic, atOrAbove) : 0,
+    wellPlayed: wellPlayedCount(nonland, world.played),
+    wellPlayedLost: wellPlayedLost([...base.nonbasic].filter(isNonland), built.nonbasic, world.played),
+  };
 }
 
 export interface RebuildInput {
@@ -401,6 +574,8 @@ export interface RebuildInput {
   /** One line on the run's data and split, for the report. */
   describe: string;
   final: boolean;
+  /** The pair gate's arms and pick (`--pair-gate`, T145) in place of the scorer arms and verdict (T127). */
+  pairGate?: boolean;
 }
 
 /** Runs the rebuild test and writes `rebuild-<time>.md` under MTG_DATA_DIR/reports; returns the report's path. */
@@ -409,6 +584,10 @@ export function runRebuild(input: RebuildInput): string {
   const e = settings.eval;
   const clock = startClock();
   const learnedSettings: Settings = { ...settings, scoring: input.learnedScoring };
+  const arms = input.pairGate ? PAIR_GATE_ARMS : LEVER_ARMS;
+  // The arm every other is read against: v2 for the scorer arms, live for the pair gate's.
+  const baseArm = arms[0]!;
+  const baseName = input.pairGate ? 'live' : 'v2';
   const isNonland = (id: number) => data.nonland.has(id);
   const roleTags = new Set(data.roleTargets.map((t) => t.roleId));
   const roleIndexes = new Set(input.tagIds.flatMap((id, i) => (roleTags.has(id) ? [i] : [])));
@@ -440,6 +619,27 @@ export function runRebuild(input: RebuildInput): string {
       month,
       owned,
     );
+  /**
+   * Every arm's build for a commander in one mode, and per scorer the same build reading no pairs: the gate only filters
+   * pairs, so arms sharing a scorer share it.
+   */
+  const buildArms = (mode: Mode, world: CommanderWorld, owned: ReadonlySet<number> | undefined, bracket: Bracket, month: string) => {
+    const results = new Map(arms.map((arm) => [arm.id, buildArm(arm, world, owned, bracket, month)] as const));
+    const withoutPairs = new Map<Scorer, Built>();
+    const noPairsFor = (arm: LeverArm) => {
+      const scorer = scorerIn(arm, mode);
+      let built = withoutPairs.get(scorer);
+      if (!built) {
+        const scoring = armScoring(learnedSettings.scoring, scorer, 'none');
+        built = buildFor(world.commanderIds, bracket, world.set, { ...learnedSettings, scoring }, data, brackets, month, owned, {
+          pairs: false,
+        });
+        withoutPairs.set(scorer, built);
+      }
+      return built;
+    };
+    return { results, baseBuilt: results.get(baseArm.id)!, noPairsFor };
+  };
 
   const rows: Record<Mode, DeckRow[]> = { collection: [], allCards: [] };
   clock.time('builds', () => {
@@ -456,7 +656,7 @@ export function runRebuild(input: RebuildInput): string {
         const binder = binderFor(deck, drawn, staples, isNonland);
         const bracket = estimateDeck(deck, data, brackets);
         const own = new Set(deck.cardIds);
-        const grade = (built: Built, v2: Built): ArmGrade => {
+        const grade = (built: Built, baseBuilt: Built, withoutPairs: Built | null): ArmGrade => {
           const builtNonland = [...built.nonbasic].filter(isNonland);
           const share = (ids: readonly number[]) => ids.filter((id) => built.nonbasic.has(id)).length / ids.length;
           const shape = gradeBuild(built, deck, data);
@@ -473,32 +673,35 @@ export function runRebuild(input: RebuildInput): string {
             tagLargest: tags.largest,
             tagDeckAtLargest: tags.deckAtLargest,
             tagExcess: tags.excess,
-            ...leverCounts(built, v2, world, isNonland),
+            ...leverCounts(built, baseBuilt, withoutPairs, world, bracket, isNonland),
           };
         };
 
-        for (const mode of ['collection', 'allCards'] as const) {
+        for (const mode of MODES) {
           const owned = mode === 'collection' ? binder.collection : undefined;
-          const results = new Map(LEVER_ARMS.map((arm) => [arm.id, buildArm(arm, world, owned, bracket, deck.month)] as const));
-          const v2 = results.get('v2')!;
+          const { results, baseBuilt, noPairsFor } = buildArms(mode, world, owned, bracket, deck.month);
           const grades: Record<string, ArmGrade> = {};
-          for (const arm of LEVER_ARMS) grades[arm.id] = grade(results.get(arm.id)!, v2);
+          for (const arm of arms) grades[arm.id] = grade(results.get(arm.id)!, baseBuilt, noPairsFor(arm));
           if (mode === 'collection') {
-            // The control takes v2's pool and v2's lands, and as many nonland cards as v2 built, lowest commander rate first.
-            const v2Lands = [...v2.nonbasic].filter((id) => !isNonland(id));
-            const contrarianCards = [...contrarianPick(v2.poolIds, rate, isNonland, v2.nonbasic.size - v2Lands.length), ...v2Lands];
+            // The control takes the base arm's pool and lands, and as many nonland cards as it built, lowest commander rate first.
+            const baseLands = [...baseBuilt.nonbasic].filter((id) => !isNonland(id));
+            const contrarianCards = [
+              ...contrarianPick(baseBuilt.poolIds, rate, isNonland, baseBuilt.nonbasic.size - baseLands.length),
+              ...baseLands,
+            ];
             grades[CONTRARIAN.id] = grade(
               {
-                poolIds: v2.poolIds,
+                poolIds: baseBuilt.poolIds,
                 nonbasic: new Set(contrarianCards),
-                lands: v2.lands,
-                basics: v2.basics,
+                lands: baseBuilt.lands,
+                basics: baseBuilt.basics,
                 roles: roleCounts(contrarianCards, data),
               },
-              v2,
+              baseBuilt,
+              null,
             );
           }
-          const pool = new Set(v2.poolIds);
+          const pool = new Set(baseBuilt.poolIds);
           const reached = (ids: readonly number[]) => ids.filter((id) => pool.has(id)).length / ids.length;
           rows[mode].push({
             id: deck.id,
@@ -519,29 +722,37 @@ export function runRebuild(input: RebuildInput): string {
   const binderRows = rows.collection;
   const minority = minorityDecks(binderRows);
   const cut = Math.max(...binderRows.filter((r) => minority.has(r.id)).map((r) => r.typicality));
-  const binderArms: ArmDef[] = [...LEVER_ARMS, CONTRARIAN];
+  const binderArms: ArmDef[] = [...arms, CONTRARIAN];
   const summaries = {
-    collection: summarize(binderRows, binderArms, e),
-    allCards: summarize(rows.allCards, LEVER_ARMS, e),
+    collection: summarize(binderRows, binderArms, baseArm.id, e),
+    allCards: summarize(rows.allCards, arms, baseArm.id, e),
   };
   const control = summaries.collection.arms[CONTRARIAN.id]!.recovery.mean;
-  const v2Recovery = summaries.collection.arms.v2!.recovery.mean;
-  const valid = control < v2Recovery;
+  const baseRecovery = summaries.collection.arms[baseArm.id]!.recovery.mean;
+  const valid = control < baseRecovery;
   const half = input.final ? 'final' : 'development';
   const lines = [
-    '# Rebuild test: Build scorer per mode',
+    input.pairGate ? '# Rebuild test: the pair gate by bracket' : '# Rebuild test: Build scorer per mode',
     '',
     valid
-      ? `**Valid:** in the binder pass the contrarian control keeps ${pct(control)} of the decks' nonland cards, below v2's ${pct(v2Recovery)}.`
-      : `**Invalid:** in the binder pass the contrarian control keeps ${pct(control)} of the decks' nonland cards, not below v2's ${pct(v2Recovery)}. Fix the binder before reading anything else.`,
+      ? `**Valid:** in the binder pass the contrarian control keeps ${pct(control)} of the decks' nonland cards, below ${baseName}'s ${pct(baseRecovery)}.`
+      : `**Invalid:** in the binder pass the contrarian control keeps ${pct(control)} of the decks' nonland cards, not below ${baseName}'s ${pct(baseRecovery)}. Fix the binder before reading anything else.`,
     '',
     `${input.describe} Graded: ${binderRows.length} held-out player decks of the ${half} half whose commander has at least ` +
       `${REBUILD_MIN_COMMANDER_DECKS} base decks (${eligible.length} eligible, sampled by seed), ${new Set(binderRows.map((r) => r.key)).size} commanders. EDHREC off.`,
     '',
-    `Three arms, frozen before the final half: v2 (the snapshot's learned row), v2 + gate, and blend + gate (the hand-weighted blend, no learned ` +
-      `row). Each runs through Build's own settings (\`app_config.scoring.build\`): the scorer named for both modes, and the pair gate. With the gate ` +
-      `(\`pairGatePlayedMin\` at ${pct(PAIR_PLAYED_MIN)}) an all-deck pair counts only when both its cards are played at least that much under the ` +
-      `commander; the commander's own pairs always count, and a commander under minDecks effective decks is never gated.`,
+    input.pairGate
+      ? `${arms.length} arms, each with hosted's scorer per mode (the blend from a collection, v2 from all cards) through Build's own settings ` +
+        `(\`app_config.scoring.build\`): **live**, today's gate (\`pairGatePlayedMin\` at ${pct(PAIR_PLAYED_MIN)}: an all-deck pair counts only when ` +
+        `both its cards are played at least that much by the commander's decks of every bracket; its own pairs always count), and the **band gate** ` +
+        `(T145) at ${PAIR_GATE_CANDIDATES.map(pct).join(', ')}: a pair counts only when both its cards reach the threshold among the commander's decks ` +
+        `in the asked bracket's band and every band above it (TopDeck's tournament decks included; brackets 1–2 read every band, and every bracket ` +
+        `counts again when those bands hold under minDecks decks), its own pairs gated the same way. A commander under minDecks effective decks is ` +
+        `never gated.`
+      : `Three arms, frozen before the final half: v2 (the snapshot's learned row), v2 + gate, and blend + gate (the hand-weighted blend, no learned ` +
+        `row). Each runs through Build's own settings (\`app_config.scoring.build\`): the scorer named for both modes, and the pair gate. With the gate ` +
+        `(\`pairGatePlayedMin\` at ${pct(PAIR_PLAYED_MIN)}) an all-deck pair counts only when both its cards are played at least that much under the ` +
+        `commander; the commander's own pairs always count, and a commander under minDecks effective decks is never gated.`,
     '',
     `Each deck is rebuilt for its commander at its estimated bracket twice. **From a collection**: its own cards, the nonland cards of up to ` +
       `${BINDER_DONOR_DECKS} base player decks of its colours under other commanders (${mean(binderRows.map((r) => r.donors)).toFixed(1)} on average), and ` +
@@ -551,25 +762,28 @@ export function runRebuild(input: RebuildInput): string {
     `Typicality is the mean base commander rate of a deck's nonland cards; minority decks are the least typical quarter (typicality up to ${pct(cut)}). ` +
       `Distinctive cards are a deck's nonland cards under ${pct(DISTINCTIVE_RATE_MAX)} base commander rate. Recovery is the share of the deck's nonland cards ` +
       `the build holds. Every figure is a mean over commanders (each commander's decks averaged first), with 95% intervals from ${e.bootstrapResamples} ` +
-      `resamples over commanders, paired against v2.`,
+      `resamples over commanders, paired against ${baseName}.`,
     '',
     `Land and basic errors count lands off the deck's; role error is the mean distance per role from the deck's count; curve error counts the nonland ` +
       `cards out of place by mana value (half the summed difference per bucket). *Pairing-only*: built nonland cards under ${pct(PAIR_PLAYED_MIN)} ` +
-      `commander rate whose score at the pick owes more to the pair part than the play-rate part. *Well-played lost*: cards at ${pct(WELL_PLAYED_MIN)} ` +
-      `commander rate or more in v2's build that the arm's build drops. In the binder pass, staple intrusion and donor cards count built nonland cards ` +
-      `from the binder's staples and donors that the deck doesn't run; the contrarian control takes v2's pool and ranks its nonland cards by lowest ` +
-      `commander rate first, as many as v2 built, keeping v2's lands.`,
+      `commander rate whose score at the pick owes more to the pair part than the play-rate part. *Pairing-carried*: built nonland cards that the ` +
+      `same build reading no pairs (same scorer, same pool) doesn't hold, and that under ${pct(CARRIED_PLAYED_MAX)} of the commander's decks at or ` +
+      `above the bracket asked play (as the band gate reads them, unsmoothed). *Well-played*: built nonland cards at ${pct(WELL_PLAYED_MIN)} ` +
+      `commander rate or more; *well-played lost*, those in ${baseName}'s build that the arm's build drops. In the binder pass, staple intrusion and ` +
+      `donor cards count built nonland cards from the binder's staples and donors that the deck doesn't run; the contrarian control takes ` +
+      `${baseName}'s pool and ranks its nonland cards by lowest commander rate first, as many as ${baseName} built, keeping ${baseName}'s lands.`,
   ];
-  for (const mode of ['collection', 'allCards'] as const) {
+  for (const mode of MODES) {
     const modeRows = rows[mode];
-    const arms = mode === 'collection' ? binderArms : LEVER_ARMS;
+    const modeArms = mode === 'collection' ? binderArms : arms;
     const groups = [
       {
         title: 'minority decks',
         rows: modeRows.filter((r) => minority.has(r.id)),
         s: summarize(
           modeRows.filter((r) => minority.has(r.id)),
-          arms,
+          modeArms,
+          baseArm.id,
           e,
         ),
       },
@@ -582,50 +796,31 @@ export function runRebuild(input: RebuildInput): string {
         '',
         coverageLine(g.s),
         '',
-        ...armTable(g.s, arms, mode === 'collection'),
+        ...armTable(g.s, modeArms, baseArm.id, baseName, mode === 'collection'),
       );
   }
 
-  let realPairingOnly: Record<string, Interval> | null = null;
+  let real: RealCounts | null = null;
   if (input.collections) {
     const collections = input.collections;
     const month = heldOut.reduce((latest, d) => (d.month > latest ? d.month : latest), '');
     const pass = clock.time('collections', () => collectionPass(collections, month));
     lines.push(...pass.lines);
-    realPairingOnly = pass.pairingOnly;
+    real = pass.counts;
   }
 
-  const evidence = (mode: Mode, id: BuildPick): ArmEvidence => {
+  const shapeVsBase = (mode: Mode, id: string): ShapeDiff => {
     const a = summaries[mode].arms[id]!;
-    const v2 = summaries[mode].arms.v2!;
+    const b = summaries[mode].arms[baseArm.id]!;
     return {
-      recoveryVsV2: a.recoveryVsV2,
-      distinctiveVsV2: a.distinctiveVsV2,
-      shapeVsV2: {
-        land: a.landError - v2.landError,
-        basic: a.basicError - v2.basicError,
-        role: a.roleError - v2.roleError,
-        curve: a.curveError - v2.curveError,
-      },
-      pairingOnlyVsV2: mode === 'collection' ? (realPairingOnly?.[id] ?? a.pairingOnlyVsV2) : null,
+      land: a.landError - b.landError,
+      basic: a.basicError - b.basicError,
+      role: a.roleError - b.roleError,
+      curve: a.curveError - b.curveError,
     };
   };
-  lines.push(
-    '',
-    `## Verdict (${half} half${input.final ? '' : ': a preview; the final half decides'})`,
-    '',
-    `The rule, per mode, against v2, frozen before the final half. **Blend + gate** switches in when recovery rises (its interval's lower bound above 0), ` +
-      `distinctive recovery doesn't fall (lower bound at least ${(RECOVERY_FLOOR * 100).toFixed(1)} points under 0), and the land, basic, role and curve ` +
-      `errors are each no worse than v2's by more than ${SHAPE_TOLERANCE}; from a collection, pairing-only cards also don't rise. Otherwise **v2 + gate** ` +
-      `switches in when recovery doesn't fall and, from a collection, pairing-only cards fall (the interval's upper bound below 0). Otherwise the mode ` +
-      `stays on **v2**. All graded decks; pairing-only cards from a collection read the real collections${realPairingOnly ? '' : ' (none given: the binder pass)'}.`,
-    '',
-  );
-  for (const mode of ['collection', 'allCards'] as const) {
-    const verdict = verdictFor(evidence(mode, 'blend+gate'), evidence(mode, 'v2+gate'), mode === 'collection');
-    const label = LEVER_ARMS.find((a) => a.id === verdict.pick)!.label;
-    lines.push(`- **${MODE_TITLE[mode]}: ${label}.** ${verdict.reasons.join('. ')}.`);
-  }
+  if (input.pairGate) lines.push(...pickLines());
+  else lines.push(...verdictLines());
   lines.push('', `Time: ${timings(clock.ms)}.`, '');
   const report = lines.join('\n');
   const dir = path.join(DATA_DIR, 'reports');
@@ -635,12 +830,94 @@ export function runRebuild(input: RebuildInput): string {
   console.log(report);
   return file;
 
+  /** The scorer arms' verdict (T127). */
+  function verdictLines(): string[] {
+    const evidence = (mode: Mode, id: BuildPick): ArmEvidence => {
+      const a = summaries[mode].arms[id]!;
+      return {
+        recoveryVsBase: a.recoveryVsBase,
+        distinctiveVsBase: a.distinctiveVsBase,
+        shapeVsBase: shapeVsBase(mode, id),
+        pairingOnlyVsBase: mode === 'collection' ? (real?.pairingOnly[id] ?? a.pairingOnlyVsBase) : null,
+      };
+    };
+    const out = [
+      '',
+      `## Verdict (${half} half${input.final ? '' : ': a preview; the final half decides'})`,
+      '',
+      `The rule, per mode, against v2, frozen before the final half. **Blend + gate** switches in when recovery rises (its interval's lower bound above 0), ` +
+        `distinctive recovery doesn't fall (lower bound at least ${(RECOVERY_FLOOR * 100).toFixed(1)} points under 0), and the land, basic, role and curve ` +
+        `errors are each no worse than v2's by more than ${SHAPE_TOLERANCE}; from a collection, pairing-only cards also don't rise. Otherwise **v2 + gate** ` +
+        `switches in when recovery doesn't fall and, from a collection, pairing-only cards fall (the interval's upper bound below 0). Otherwise the mode ` +
+        `stays on **v2**. All graded decks; pairing-only cards from a collection read the real collections${real ? '' : ' (none given: the binder pass)'}.`,
+      '',
+    ];
+    for (const mode of MODES) {
+      const verdict = verdictFor(evidence(mode, 'blend+gate'), evidence(mode, 'v2+gate'), mode === 'collection');
+      const label = LEVER_ARMS.find((a) => a.id === verdict.pick)!.label;
+      out.push(`- **${MODE_TITLE[mode]}: ${label}.** ${verdict.reasons.join('. ')}.`);
+    }
+    return out;
+  }
+
+  /** The pair gate's pick (T145), and one plain verdict line. */
+  function pickLines(): string[] {
+    const carriedOf = (id: string) => {
+      const fromReal = real?.carried[id];
+      if (fromReal) return fromReal;
+      const a = summaries.collection.arms[id]!;
+      return { mean: a.pairingCarried, vsBase: a.pairingCarriedVsBase };
+    };
+    const evidence = arms.flatMap((arm): GateEvidence[] => {
+      if (typeof arm.gate !== 'object') return [];
+      const modeEvidence = (mode: Mode): ModeEvidence => {
+        const a = summaries[mode].arms[arm.id]!;
+        return {
+          recoveryVsBase: a.recoveryVsBase,
+          distinctiveVsBase: a.distinctiveVsBase,
+          shapeVsBase: shapeVsBase(mode, arm.id),
+          wellPlayedVsBase: a.wellPlayedVsBase,
+        };
+      };
+      const carried = carriedOf(arm.id);
+      return [
+        {
+          min: arm.gate.bandMin,
+          modes: { collection: modeEvidence('collection'), allCards: modeEvidence('allCards') },
+          carried: carried.mean,
+          carriedVsBase: carried.vsBase,
+        },
+      ];
+    });
+    const pick = pickGate(evidence);
+    const live = carriedOf(baseArm.id).mean;
+    const chosen = evidence.find((a) => a.min === pick.min);
+    return [
+      '',
+      `## Pick (${half} half${input.final ? ': confirms the floor' : ''})`,
+      '',
+      `The rule (T145, written before the run that applies it): a band-gate arm qualifies when, from a collection and from all cards alike ` +
+        `(the gate's keys apply to both), recovery and distinctive recovery don't fall against live (lower bound at least ` +
+        `${(RECOVERY_FLOOR * 100).toFixed(1)} points under 0), the land, basic, role and curve errors are each no worse than live's by more than ` +
+        `${SHAPE_TOLERANCE}, and well-played cards don't fall (the interval's upper bound not below 0); and its pairing-carried cards from a collection ` +
+        `fall (upper bound below 0). The qualifying arm with the fewest pairing-carried cards from a collection wins, ties at one decimal to the lowest ` +
+        `threshold; none qualifies, Build stays on live. Pairing-carried cards from a collection read the real collections` +
+        `${real ? '' : ' (none given: the binder pass)'}.`,
+      '',
+      ...pick.reasons.map((r) => `- ${r}.`),
+      '',
+      chosen
+        ? `**Verdict: the band gate at ${pct(chosen.min)}.** Pairing-carried cards per collection build: ${chosen.carried.toFixed(1)}, against live's ${live.toFixed(1)}.`
+        : `**Verdict: stay on live.** No band-gate arm met every condition; live builds hold ${live.toFixed(1)} pairing-carried cards per collection build.`,
+    ];
+  }
+
   /**
    * The collection pass: each real collection builds, owned cards only, for up to `COLLECTION_COMMANDERS` commanders it
    * supports, under every arm. No answer key: the counts say how each arm moves on pairing-only cards, well-played cards
    * lost and the deck's shape.
    */
-  function collectionPass(file: CollectionsFile, month: string): { lines: string[]; pairingOnly: Record<string, Interval> | null } {
+  function collectionPass(file: CollectionsFile, month: string): { lines: string[]; counts: RealCounts | null } {
     const keys = [...trainingDecks].filter(([, decks]) => decks.length >= REBUILD_MIN_COMMANDER_DECKS).map(([key]) => key);
     const firstDeck = (key: string) => trainingDecks.get(key)![0]!;
     // Each commander's pool lists, kept across collections: the support check reads only these.
@@ -672,30 +949,29 @@ export function runRebuild(input: RebuildInput): string {
         const world = worldOf(deck.commanderIds);
         const targets = roleTargetsFor(data.roleTargets, world.set.corpus, settings.scoring.skeleton.edhrecPrior);
         const land = landTargets(world.set.corpus, world.set.mask, settings.scoring);
-        const results = new Map(LEVER_ARMS.map((arm) => [arm.id, buildArm(arm, world, owned, COLLECTION_BRACKET, month)] as const));
-        const v2 = results.get('v2')!;
-        const v2Nonland = [...v2.nonbasic].filter(isNonland);
+        const { results, baseBuilt, noPairsFor } = buildArms('collection', world, owned, COLLECTION_BRACKET, month);
+        const baseNonland = [...baseBuilt.nonbasic].filter(isNonland);
         const grades: Record<string, CollectionGrade> = {};
-        for (const arm of LEVER_ARMS) {
+        for (const arm of arms) {
           const built = results.get(arm.id)!;
           const builtNonland = [...built.nonbasic].filter(isNonland);
-          const tags = tagConcentration(builtNonland, v2Nonland, tagsOf);
+          const tags = tagConcentration(builtNonland, baseNonland, tagsOf);
           grades[arm.id] = {
-            ...leverCounts(built, v2, world, isNonland),
+            ...leverCounts(built, baseBuilt, noPairsFor(arm), world, COLLECTION_BRACKET, isNonland),
             roleError: mean(targets.map((t) => Math.abs((built.roles.get(t.roleId) ?? 0) - Math.round(t.target)))),
             landError: Math.abs(built.lands - land.lands),
             basicError: Math.abs(built.basics - land.basics),
             open: built.open ?? 0,
-            curveVsV2: curveError(builtNonland, v2Nonland, manaValue),
+            curveVsBase: curveError(builtNonland, baseNonland, manaValue),
             tagLargest: tags.largest,
-            tagExcessVsV2: tags.excess,
+            tagExcessVsBase: tags.excess,
           };
         }
         builds.push({ collection: collection.name, ownsCommander: deck.commanderIds.every((id) => owned.has(id)), arms: grades });
       }
       console.log(`eval:ranker --rebuild: collection ${collection.name}, ${chosen.length} commanders built.`);
     }
-    return collectionLines(builds, sizes, unsupported, file, e);
+    return collectionLines(builds, sizes, unsupported, file, arms, baseArm.id, baseName, e);
   }
 }
 
@@ -704,9 +980,9 @@ export function runRebuild(input: RebuildInput): string {
 
 interface ArmSummary {
   recovery: Interval;
-  recoveryVsV2: Interval;
+  recoveryVsBase: Interval;
   distinctive: Interval;
-  distinctiveVsV2: Interval;
+  distinctiveVsBase: Interval;
   stapleIntrusion: number;
   donorIntrusion: number;
   landError: number;
@@ -717,7 +993,11 @@ interface ArmSummary {
   tagDeckAtLargest: number;
   tagExcess: number;
   pairingOnly: number;
-  pairingOnlyVsV2: Interval;
+  pairingOnlyVsBase: Interval;
+  pairingCarried: number;
+  pairingCarriedVsBase: Interval;
+  wellPlayed: number;
+  wellPlayedVsBase: Interval;
   wellPlayedLost: number;
 }
 
@@ -743,8 +1023,8 @@ function overCommanders(rows: readonly DeckRow[], pick: (r: DeckRow) => number |
 const minus = (a: number | null | undefined, b: number | null | undefined) =>
   a === null || a === undefined || b === null || b === undefined ? null : a - b;
 
-/** Means over commanders (each commander's decks first), with intervals paired against v2. */
-function summarize(rows: readonly DeckRow[], arms: readonly ArmDef[], e: EvalConfig): Summary {
+/** Means over commanders (each commander's decks first), with intervals paired against the base arm. */
+function summarize(rows: readonly DeckRow[], arms: readonly ArmDef[], baseId: string, e: EvalConfig): Summary {
   const plain = (pick: (r: DeckRow) => number | null) => overCommanders(rows, pick, e).mean;
   return {
     commanders: new Set(rows.map((r) => r.key)).size,
@@ -753,13 +1033,14 @@ function summarize(rows: readonly DeckRow[], arms: readonly ArmDef[], e: EvalCon
     arms: Object.fromEntries(
       arms.map(({ id }): [string, ArmSummary] => {
         const g = (r: DeckRow) => r.arms[id]!;
+        const b = (r: DeckRow) => r.arms[baseId]!;
         return [
           id,
           {
             recovery: overCommanders(rows, (r) => g(r).recovery, e),
-            recoveryVsV2: overCommanders(rows, (r) => g(r).recovery - r.arms.v2!.recovery, e),
+            recoveryVsBase: overCommanders(rows, (r) => g(r).recovery - b(r).recovery, e),
             distinctive: overCommanders(rows, (r) => g(r).distinctive, e),
-            distinctiveVsV2: overCommanders(rows, (r) => minus(g(r).distinctive, r.arms.v2!.distinctive), e),
+            distinctiveVsBase: overCommanders(rows, (r) => minus(g(r).distinctive, b(r).distinctive), e),
             stapleIntrusion: plain((r) => g(r).stapleIntrusion),
             donorIntrusion: plain((r) => g(r).donorIntrusion),
             landError: plain((r) => g(r).landError),
@@ -770,7 +1051,11 @@ function summarize(rows: readonly DeckRow[], arms: readonly ArmDef[], e: EvalCon
             tagDeckAtLargest: plain((r) => g(r).tagDeckAtLargest),
             tagExcess: plain((r) => g(r).tagExcess),
             pairingOnly: plain((r) => g(r).pairingOnly),
-            pairingOnlyVsV2: overCommanders(rows, (r) => g(r).pairingOnly - r.arms.v2!.pairingOnly, e),
+            pairingOnlyVsBase: overCommanders(rows, (r) => g(r).pairingOnly - b(r).pairingOnly, e),
+            pairingCarried: plain((r) => g(r).pairingCarried),
+            pairingCarriedVsBase: overCommanders(rows, (r) => g(r).pairingCarried - b(r).pairingCarried, e),
+            wellPlayed: plain((r) => g(r).wellPlayed),
+            wellPlayedVsBase: overCommanders(rows, (r) => g(r).wellPlayed - b(r).wellPlayed, e),
             wellPlayedLost: plain((r) => g(r).wellPlayedLost),
           },
         ];
@@ -787,9 +1072,10 @@ const interval = (i: Interval) => `${pct(i.mean)} (${pct(i.low)}–${pct(i.high)
 const coverageLine = (s: Summary) =>
   `Pool coverage: ${pct(s.coverage)} of the decks' nonland cards and ${pct(s.distinctiveCoverage)} of their distinctive cards reach the build's pool at all.`;
 
-const ARM_HEAD =
-  '| Arm | Recovery | vs v2, points | Distinctive recovery | vs v2, points | Pairing-only | Well-played lost | Land error | Basic error | Role error | Curve error | Largest tag (deck) | Tag excess |';
-const BINDER_HEAD = ARM_HEAD.replace('| Land error', '| Staple intrusion | Donor cards | Land error');
+const armHead = (baseName: string) =>
+  `| Arm | Recovery | vs ${baseName}, points | Distinctive recovery | vs ${baseName}, points | Pairing-only | Pairing-carried | ` +
+  `Well-played | vs ${baseName} | Well-played lost | Land error | Basic error | Role error | Curve error | Largest tag (deck) | Tag excess |`;
+const binderHead = (baseName: string) => armHead(baseName).replace('| Land error', '| Staple intrusion | Donor cards | Land error');
 /** A markdown table's rule line for a header line. */
 const ruleFor = (head: string) =>
   `|${head
@@ -798,18 +1084,20 @@ const ruleFor = (head: string) =>
     .map(() => '---')
     .join('|')}|`;
 
-function armTable(s: Summary, arms: readonly ArmDef[], binder: boolean): string[] {
-  const head = binder ? BINDER_HEAD : ARM_HEAD;
+function armTable(s: Summary, arms: readonly ArmDef[], baseId: string, baseName: string, binder: boolean): string[] {
+  const head = binder ? binderHead(baseName) : armHead(baseName);
   return [
     head,
     ruleFor(head),
     ...arms.map(({ id, label }) => {
       const a = s.arms[id]!;
-      const vs = (i: Interval) => (id === 'v2' ? '' : signed(i));
+      const vs = (i: Interval) => (id === baseId ? '' : signed(i));
+      const vsCount = (i: Interval) => (id === baseId ? '' : signedCount(i));
       const intrusion = binder ? `${a.stapleIntrusion.toFixed(1)} | ${a.donorIntrusion.toFixed(1)} | ` : '';
       return (
-        `| ${label} | ${interval(a.recovery)} | ${vs(a.recoveryVsV2)} | ${interval(a.distinctive)} | ${vs(a.distinctiveVsV2)} | ` +
-        `${a.pairingOnly.toFixed(1)} | ${a.wellPlayedLost.toFixed(1)} | ${intrusion}` +
+        `| ${label} | ${interval(a.recovery)} | ${vs(a.recoveryVsBase)} | ${interval(a.distinctive)} | ${vs(a.distinctiveVsBase)} | ` +
+        `${a.pairingOnly.toFixed(1)} | ${a.pairingCarried.toFixed(1)} | ${a.wellPlayed.toFixed(1)} | ${vsCount(a.wellPlayedVsBase)} | ` +
+        `${a.wellPlayedLost.toFixed(1)} | ${intrusion}` +
         `${a.landError.toFixed(1)} | ${a.basicError.toFixed(1)} | ${a.roleError.toFixed(2)} | ${a.curveError.toFixed(1)} | ` +
         `${a.tagLargest.toFixed(1)} (${a.tagDeckAtLargest.toFixed(1)}) | ${a.tagExcess.toFixed(1)} |`
       );
@@ -819,16 +1107,24 @@ function armTable(s: Summary, arms: readonly ArmDef[], binder: boolean): string[
 
 interface CollectionGrade {
   pairingOnly: number;
+  pairingCarried: number;
+  wellPlayed: number;
   wellPlayedLost: number;
   /** Mean over roles of the distance to the rounded target, and lands and basic lands off their targets. */
   roleError: number;
   landError: number;
   basicError: number;
   open: number;
-  /** No deck to compare with: the curve and the largest tag against the same collection's v2 build (`curveError`, `tagConcentration`). */
-  curveVsV2: number;
+  /** No deck to compare with: the curve and the largest tag against the same collection's base build (`curveError`, `tagConcentration`). */
+  curveVsBase: number;
   tagLargest: number;
-  tagExcessVsV2: number;
+  tagExcessVsBase: number;
+}
+
+/** From the real collections, per arm: pairing-only cards against the base arm, and pairing-carried cards with that. */
+interface RealCounts {
+  pairingOnly: Record<string, Interval>;
+  carried: Record<string, { mean: number; vsBase: Interval }>;
 }
 
 interface CollectionBuild {
@@ -837,17 +1133,21 @@ interface CollectionBuild {
   arms: Record<string, CollectionGrade>;
 }
 
-const COLLECTION_HEAD =
-  '| Arm | Pairing-only | vs v2 | Well-played lost | Role error | Land error | Basic error | Open slots | Curve vs v2 | Largest tag | Tag excess vs v2 |';
+const collectionHead = (b: string) =>
+  `| Arm | Pairing-only | vs ${b} | Pairing-carried | vs ${b} | Well-played | vs ${b} | Well-played lost | Role error | Land error | ` +
+  `Basic error | Open slots | Curve vs ${b} | Largest tag | Tag excess vs ${b} |`;
 
-/** The real-collection table, and each arm's pairing-only cards against v2 (null without a build) for the verdict. */
+/** The real-collection table, and each arm's counts against the base arm (null without a build) for the verdict and the pick. */
 function collectionLines(
   builds: readonly CollectionBuild[],
   sizes: readonly number[],
   unsupported: number,
   file: CollectionsFile,
+  arms: readonly ArmDef[],
+  baseId: string,
+  baseName: string,
   e: EvalConfig,
-): { lines: string[]; pairingOnly: Record<string, Interval> | null } {
+): { lines: string[]; counts: RealCounts | null } {
   const sorted = [...sizes].sort((a, b) => a - b);
   const median = sorted[Math.floor(sorted.length / 2)] ?? 0;
   const lines = [
@@ -861,34 +1161,42 @@ function collectionLines(
       `collection owns the commander in ${builds.filter((b) => b.ownsCommander).length} of the builds.`,
     '',
     `No answer key: means per build, with 95% intervals over collections (each one's builds averaged first; ${e.bootstrapResamples} resamples) paired against ` +
-      `v2. Curve and tag columns compare with the same collection's v2 build. Role error is the mean distance of ` +
+      `${baseName}. Curve and tag columns compare with the same collection's ${baseName} build. Role error is the mean distance of ` +
       `each role from its rounded target; land and basic errors are the distance from the commander's land targets; open slots are those the collection ` +
       `left empty.`,
     '',
   ];
-  if (builds.length === 0) return { lines: [...lines, 'No collection supports a commander: nothing to grade.'], pairingOnly: null };
+  if (builds.length === 0) return { lines: [...lines, 'No collection supports a commander: nothing to grade.'], counts: null };
   const avg = (id: string, pick: (g: CollectionGrade) => number) => mean(builds.map((b) => pick(b.arms[id]!)));
   // A collection's builds share its cards, so the interval resamples collections: each one's builds averaged first.
   const groups = new Map<string, CollectionBuild[]>();
   for (const b of builds) groups.set(b.collection, [...(groups.get(b.collection) ?? []), b]);
   const byCollection = [...groups.values()];
-  const vsV2 = (id: string, pick: (g: CollectionGrade) => number) =>
+  const vsBase = (id: string, pick: (g: CollectionGrade) => number) =>
     bootstrapMean(
-      byCollection.map((group) => mean(group.map((b) => pick(b.arms[id]!) - pick(b.arms.v2!)))),
+      byCollection.map((group) => mean(group.map((b) => pick(b.arms[id]!) - pick(b.arms[baseId]!)))),
       e.bootstrapResamples,
       e.seed,
     );
-  const pairingOnly = Object.fromEntries(LEVER_ARMS.map(({ id }) => [id, vsV2(id, (g) => g.pairingOnly)]));
+  const pairingOnly = Object.fromEntries(arms.map(({ id }) => [id, vsBase(id, (g) => g.pairingOnly)]));
+  const carried = Object.fromEntries(
+    arms.map(({ id }) => [id, { mean: avg(id, (g) => g.pairingCarried), vsBase: vsBase(id, (g) => g.pairingCarried) }]),
+  );
+  const head = collectionHead(baseName);
   lines.push(
-    COLLECTION_HEAD,
-    ruleFor(COLLECTION_HEAD),
-    ...LEVER_ARMS.map(
-      ({ id, label }) =>
-        `| ${label} | ${avg(id, (g) => g.pairingOnly).toFixed(1)} | ${id === 'v2' ? '' : signedCount(pairingOnly[id]!)} | ` +
+    head,
+    ruleFor(head),
+    ...arms.map(({ id, label }) => {
+      const vs = (i: Interval) => (id === baseId ? '' : signedCount(i));
+      return (
+        `| ${label} | ${avg(id, (g) => g.pairingOnly).toFixed(1)} | ${vs(pairingOnly[id]!)} | ` +
+        `${carried[id]!.mean.toFixed(1)} | ${vs(carried[id]!.vsBase)} | ` +
+        `${avg(id, (g) => g.wellPlayed).toFixed(1)} | ${vs(vsBase(id, (g) => g.wellPlayed))} | ` +
         `${avg(id, (g) => g.wellPlayedLost).toFixed(1)} | ${avg(id, (g) => g.roleError).toFixed(2)} | ` +
         `${avg(id, (g) => g.landError).toFixed(1)} | ${avg(id, (g) => g.basicError).toFixed(1)} | ${avg(id, (g) => g.open).toFixed(1)} | ` +
-        `${avg(id, (g) => g.curveVsV2).toFixed(1)} | ${avg(id, (g) => g.tagLargest).toFixed(1)} | ${avg(id, (g) => g.tagExcessVsV2).toFixed(1)} |`,
-    ),
+        `${avg(id, (g) => g.curveVsBase).toFixed(1)} | ${avg(id, (g) => g.tagLargest).toFixed(1)} | ${avg(id, (g) => g.tagExcessVsBase).toFixed(1)} |`
+      );
+    }),
   );
-  return { lines, pairingOnly };
+  return { lines, counts: { pairingOnly, carried } };
 }

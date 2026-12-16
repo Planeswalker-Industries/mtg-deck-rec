@@ -3,7 +3,17 @@ import { parseBracketRules } from '@mtg/core/commander';
 import { neighbourIndex } from '@mtg/core/scoring';
 import type { BracketData } from '../lib/bracket-data';
 import { TOPDECK_SOURCE, type CatalogCard } from '../lib/corpus';
-import { aggregate, buildCards, buildTraining, nearCopies, topdeckDecks, type Data, type EvalDeck } from './eval-holdout';
+import {
+  aggregate,
+  buildCards,
+  buildTraining,
+  nearCopies,
+  topdeckDecks,
+  unreadCandidateKeys,
+  type Data,
+  type EvalDeck,
+  type EvalSection,
+} from './eval-holdout';
 
 const DECKS = [
   [1, 2, 3, 4],
@@ -143,5 +153,33 @@ describe('buildCards (T144)', () => {
     expect(cards.get(FOREST)?.summary.producedMana).toBe('G');
     expect(basics.get('G')?.summary.producedMana).toBe('G');
     expect(cards.get(SPELL)?.summary.producedMana).toBeUndefined();
+  });
+});
+
+describe('unreadCandidateKeys', () => {
+  const quick = new Set<EvalSection>(['cuts', 'collection']);
+  const gate = { scoring: { build: { pairGateBands: 'askedOrHigher', pairGateOwnPairs: true, pairGatePlayedMin: 0.01 } } };
+
+  it('names the keys of a candidate that sets only Build-only keys in a run that builds nothing', () => {
+    expect(unreadCandidateKeys(gate, quick)).toEqual(['pairGateBands', 'pairGateOwnPairs', 'pairGatePlayedMin']);
+  });
+
+  it('runs the candidate when the run builds', () => {
+    expect(unreadCandidateKeys(gate, new Set<EvalSection>(['builds']))).toBeNull();
+  });
+
+  it('runs the candidate when it sets a Build key another part reads', () => {
+    expect(unreadCandidateKeys({ scoring: { build: { pairGatePlayedMin: 0.01, colourSourceCaps: [null, 20] } } }, quick)).toBeNull();
+  });
+
+  it('runs the candidate when it sets anything outside scoring.build', () => {
+    expect(unreadCandidateKeys({ ...gate, corpus: { countTopdeckDecks: true } }, quick)).toBeNull();
+    expect(unreadCandidateKeys({ scoring: { ...gate.scoring, weights: {} } }, quick)).toBeNull();
+  });
+
+  it('runs an empty or malformed candidate, so the usual checks stop it', () => {
+    expect(unreadCandidateKeys({ scoring: { build: {} } }, quick)).toBeNull();
+    expect(unreadCandidateKeys(null, quick)).toBeNull();
+    expect(unreadCandidateKeys({ scoring: { build: null } }, quick)).toBeNull();
   });
 });

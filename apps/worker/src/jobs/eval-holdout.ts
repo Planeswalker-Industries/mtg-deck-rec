@@ -165,6 +165,9 @@ import { edhrecProfiles, loadEdhrecPages, loadPairPoolDepth, type PageRows } fro
  * older decks). Writes a report to `$MTG_DATA_DIR/reports`; reads only.
  */
 
+/** Exit code of a run with nothing to grade: neither a pass (0) nor a failed gate (1), so no script reads it as cleared. */
+const EXIT_NOT_GRADED = 2;
+
 /** Hidden and planted cards are drawn per deck from the seed and the deck's id, so both runs see the same ones. */
 export const HIDE_SALT = 'hide';
 const PLANT_SALT = 'plant';
@@ -190,6 +193,29 @@ export type EvalSection = (typeof OPTIONAL_SECTIONS)[number];
 const QUICK_SECTIONS: readonly EvalSection[] = ['cuts', 'collection'];
 /** `--only` may name adds too, which always run. */
 const ALWAYS_SECTION = 'adds';
+/**
+ * `scoring.build` keys only Build reads (`buildDeck`). Its land counts and colour caps aren't among them: Add's mana fix,
+ * the repair check and Deck stats read those too.
+ */
+export const BUILD_ONLY_KEYS = ['scorer', 'qualityFloor', 'pairGatePlayedMin', 'pairGateBands', 'pairGateOwnPairs'] as const;
+/** The one section that builds decks. */
+const BUILD_SECTION: EvalSection = 'builds';
+
+/**
+ * The keys a candidate file sets, when they are all Build-only keys and the run doesn't build: nothing the run grades reads
+ * them, so the candidate ranks every graded deck as today's settings do and its pass would repeat the baseline's. Null
+ * when the candidate pass has something to grade.
+ */
+export function unreadCandidateKeys(overrides: unknown, sections: ReadonlySet<EvalSection>): string[] | null {
+  if (sections.has(BUILD_SECTION) || overrides === null || typeof overrides !== 'object') return null;
+  const { scoring, ...rest } = overrides as Record<string, unknown>;
+  if (Object.keys(rest).length > 0 || scoring === null || typeof scoring !== 'object') return null;
+  const { build, ...otherScoring } = scoring as Record<string, unknown>;
+  if (Object.keys(otherScoring).length > 0 || build === null || typeof build !== 'object') return null;
+  const keys = Object.keys(build);
+  const buildOnly = (key: string) => (BUILD_ONLY_KEYS as readonly string[]).includes(key);
+  return keys.length > 0 && keys.every(buildOnly) ? keys : null;
+}
 /** The repair check asks for the top bracket, so no bracket rule is in play: the damage doesn't touch one. */
 const REPAIR_BRACKET: Bracket = 5;
 /** Every candidate is ranked when grading, not a display-sized slice. */
@@ -1243,6 +1269,8 @@ export interface BuildOptions {
   competitive?: boolean;
   /** How far role quotas fill (`BuildInput.roleFill`). */
   roleFill?: 'target' | 'lowEdge';
+  /** false: the build reads no pairs, own or global, whatever the scorer (the rebuild test's no-pair build, T145). */
+  pairs?: boolean;
   /**
    * Deck stats' targets, as the app passes them (`BuildInput.statTargets`): Build then fills card types and the curve
    * toward them. Without them it fills roles and lands only.
@@ -1300,7 +1328,7 @@ export function buildFor(
   }
   const { cards, basics: basicLands } = buildCards(reachable, data);
   // The pair gate and the scorer per mode come from `settings.scoring.build`, as in the app.
-  const affinity = model.affinityFor(poolIds, 0, () => false);
+  const affinity = options.pairs === false ? null : model.affinityFor(poolIds, 0, () => false);
   const built = buildDeck({
     context: {
       deck: { commanders: commanderIds as CardId[], cards: [] },
@@ -2251,6 +2279,17 @@ export async function evalHoldout({
 
     // The candidate is read first, so a malformed file stops the run before the long part.
     const candidateSettings = candidatePath ? readCandidate(candidatePath, baseSettings) : null;
+    const unread = candidatePath ? unreadCandidateKeys(JSON.parse(readFileSync(candidatePath, 'utf8')), sections) : null;
+    if (unread) {
+      // Stops before the training, the long part: both passes would rank every graded deck the same.
+      console.log(
+        `eval:holdout: nothing to grade. The candidate sets only Build's ${unread.map((k) => `\`${k}\``).join(', ')}, which no ` +
+          `section of this run reads (sections: ${[ALWAYS_SECTION, ...sections].join(', ')}), so it ranks every held-out deck as ` +
+          "today's settings do. This is not a pass. Build's own test is `eval:ranker --rebuild`; `--only builds` grades its builds here.",
+      );
+      process.exitCode = EXIT_NOT_GRADED;
+      return;
+    }
     // Brackets first: the training counts each deck in its bracket's band, as the precompute does.
     const brackets = anchoredBrackets(source.brackets ?? (await loadBracketData(sql as Sql)), trainable);
     // Each arm trains on the sources its settings count; an arm that counts the same ones shares the training.

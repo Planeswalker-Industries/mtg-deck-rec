@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { bracketLimitsOf, comboIndex, parseBracketRules, type BracketCards, type IndexedCombo } from '@mtg/core/commander';
 import type { CardId, StatTargets } from '@mtg/core/contract';
 import { buildTally, type TallyCard } from '@mtg/core/journey';
+import type { BracketBandCounts, CardPlayRates, CorpusSettings } from '@mtg/core/scoring';
 import {
   CHECKLIST_VERSION,
   cellKey,
@@ -18,6 +19,7 @@ import {
   type ChecklistSummary,
   type InteractionKind,
 } from './build-checklist';
+import { playedRate } from './eval-build-checklist';
 
 // Synthetic cards only.
 const COMMANDER = 1;
@@ -259,5 +261,35 @@ describe('checklistChanges', () => {
 
   it('refuses a summary of another version', () => {
     expect(() => parseChecklistSummary(JSON.stringify({ version: CHECKLIST_VERSION + 1, cells: {} }), 'old.json')).toThrow(/version/);
+  });
+});
+
+describe('"almost never played" by bracket band (T145)', () => {
+  /** The commander's decks per band [low, mid, high, cedh]: mid and above hold over minDecks. */
+  const BAND_DECKS: BracketBandCounts = [200, 60, 30, 10];
+  const MIN_DECKS = 50;
+  /** Played by every casual deck and no other. */
+  const CASUAL_DECKS = 200;
+  const corpus = { settings: { minDecks: MIN_DECKS } as CorpusSettings, bandDeckCounts: BAND_DECKS };
+  /** Every counted deck (cedh holds TopDeck's beside them) could have run the card. */
+  const COUNTED_DECKS = BAND_DECKS[0] + BAND_DECKS[1] + BAND_DECKS[2];
+  const rates = (inclusion: number | null, bands: BracketBandCounts | null) =>
+    ({
+      commanderRate: inclusion === null ? null : { inclusion, synergy: 0 },
+      bandDecksWith: bands,
+      evidence: { scope: 'commander', commanderDeckCount: COUNTED_DECKS },
+    }) as CardPlayRates;
+  const casual = rates(CASUAL_DECKS / 300, [CASUAL_DECKS, 0, 0, 0]);
+
+  it('reads every bracket by default, as T142 does, null without a rate', () => {
+    expect(playedRate(casual, corpus, 'mid', 'all')).toBeCloseTo(CASUAL_DECKS / 300);
+    expect(playedRate(rates(null, null), corpus, 'mid', 'all')).toBeNull();
+  });
+
+  it("reads the asked band and above with 'asked', every bracket at 1–2 and under minDecks", () => {
+    expect(playedRate(casual, corpus, 'mid', 'asked')).toBe(0);
+    expect(playedRate(casual, corpus, 'low', 'asked')).toBeCloseTo(CASUAL_DECKS / BAND_DECKS.reduce((a, b) => a + b, 0));
+    // High and cedh hold 40 decks, under minDecks: every bracket again.
+    expect(playedRate(casual, corpus, 'high', 'asked')).toBeCloseTo(CASUAL_DECKS / 300);
   });
 });
