@@ -827,6 +827,18 @@ export function runRebuild(input: RebuildInput): string {
   mkdirSync(dir, { recursive: true });
   const file = path.join(dir, `rebuild-${new Date().toISOString().replace(/[:.]/g, '-')}.md`);
   writeFileSync(file, report);
+  // Per-deck recovery beside the report, so two runs over the same seeded decks (a setting on and off) can be paired.
+  const deckRows = (mode: Mode) =>
+    rows[mode].map((r) => ({
+      id: r.id,
+      key: r.key,
+      typicality: r.typicality,
+      arms: Object.fromEntries(Object.entries(r.arms).map(([id, g]) => [id, { recovery: g.recovery, distinctive: g.distinctive }])),
+    }));
+  writeFileSync(
+    file.replace(/\.md$/, '.rows.json'),
+    JSON.stringify({ collection: deckRows('collection'), allCards: deckRows('allCards') }),
+  );
   console.log(report);
   return file;
 
