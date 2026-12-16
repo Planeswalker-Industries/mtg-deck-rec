@@ -1,9 +1,12 @@
+"use client";
+
 import Image from "next/image";
 import type { ReactEventHandler, Ref } from "react";
 import type { CardImageSet, CardSummary } from "@mtg/core/contract";
 import { cn } from "cn";
 import { displayName } from "@/lib/cards";
 import { CARD_SHAPE } from "@/lib/constants";
+import { useShownCard } from "./card-printings";
 
 /** Real card corners: ~4.75% of the width, ~3.4% of the height. */
 
@@ -44,7 +47,9 @@ export function CardImage({
   onLoad?: ReactEventHandler<HTMLImageElement>;
   onError?: ReactEventHandler<HTMLImageElement>;
 }) {
-  const set = face === "back" ? card.images?.back : card.images?.front;
+  // Inside a CardPrintings scope, the printing it names (v51).
+  const shown = useShownCard(card);
+  const set = face === "back" ? shown.images?.back : shown.images?.front;
   const label = alt ?? (face === "back" ? `${displayName(card)} (back face)` : card.name);
 
   if (!set) {

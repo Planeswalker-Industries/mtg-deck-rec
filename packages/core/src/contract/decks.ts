@@ -1,6 +1,6 @@
 import type { CardSummary } from './cards';
 import type { ComboRef } from './recs';
-import type { Bracket, CardId, ColorIdentity, CommanderKeyId, DeckId, Finish, IsoDateTime } from './ids';
+import type { Bracket, CardId, ColorIdentity, CommanderKeyId, DeckId, Finish, IsoDateTime, PrintingId } from './ids';
 
 export type DeckSection = 'commander' | 'main' | 'sideboard' | 'maybeboard' | 'companion';
 
@@ -21,7 +21,16 @@ export interface ParsedLine {
 export type ResolveVia = 'set_cn' | 'exact' | 'front_face' | 'flavor_name' | 'alchemy_mapped' | 'fuzzy';
 
 export type Resolution =
-  | { status: 'resolved'; card: CardSummary; via: ResolveVia }
+  | {
+      status: 'resolved';
+      card: CardSummary;
+      via: ResolveVia;
+      /**
+       * v51: the printing the line names by set code and collector number, when it is a printing of `card`. Its art
+       * is what the deck shows for the card, ahead of the player's collection. Absent when the line names none.
+       */
+      printingId?: PrintingId;
+    }
   | { status: 'ambiguous'; options: CardSummary[] }
   | { status: 'unresolved'; suggestions: CardSummary[] };
 
@@ -39,6 +48,12 @@ export interface DeckCardEntry {
 export interface DeckInput {
   commanders: CardId[];
   cards: DeckCardEntry[];
+}
+
+/** v51: a printing a decklist names for one of its cards (any section), from `Resolution.printingId`. */
+export interface DeckPrinting {
+  cardId: CardId;
+  printingId: PrintingId;
 }
 
 /** none: n < N_min · low: N_min ≤ n < N_full · full: n ≥ N_full */
@@ -227,7 +242,10 @@ export interface SavedDeckContents {
   bracket?: Bracket;
   /** The Tournament (cEDH) switch (v49), read only at bracket 5. Absent reads as off. */
   competitive?: boolean;
-  /** Decklist text, commanders first, in the format the tool's box takes. */
+  /**
+   * Decklist text, commanders first, in the format the tool's box takes. v51: a line whose printing was named in the
+   * list when it was saved carries it again, as "1 Sol Ring (C21) 263".
+   */
   text: string;
   /** The player's choices for Deck stats lines (v35); empty when they made none. */
   statChoices: StatChoices;

@@ -1,4 +1,4 @@
-import type { CardId, CardSummary, DeckCardEntry, DeckInput } from '../contract';
+import type { CardId, CardSummary, DeckCardEntry, DeckInput, DeckPrinting, PrintingId } from '../contract';
 
 /**
  * Deck edits for the deckbuilder, as pure functions over a DeckInput. Commanders live in both places a DeckInput keeps
@@ -109,6 +109,8 @@ export type DeckSaveRow = {
   cardId: CardId;
   quantity: number;
   section: 'commander' | 'companion' | 'main';
+  /** v51: the printing the list names, null for none; absent when the save doesn't know the list's printings. */
+  printingId?: PrintingId | null;
 };
 
 /** A stored `deck_cards.section` read back as a deck section; anything unknown is the main deck. */
@@ -121,8 +123,11 @@ export function savedSection(section: string): DeckSaveRow['section'] {
  * `commanders` and `cards`, and save_deck writes all rows in one upsert that fails when a key repeats, so each
  * commander must come out once. Repeated main entries add up. A deck keeps one companion (the first), one copy, as
  * save_deck does. Sideboard and maybeboard are left out.
+ *
+ * With `printings` (the list's, v51), every row carries its card's listed printing or null, which tells save_deck the
+ * list names none; without, rows carry no printing and save_deck keeps the stored ones.
  */
-export function deckSaveRows(deck: DeckInput): DeckSaveRow[] {
+export function deckSaveRows(deck: DeckInput, printings?: readonly DeckPrinting[]): DeckSaveRow[] {
   const rows = new Map<string, DeckSaveRow>();
   const put = (cardId: CardId, section: DeckSaveRow['section'], quantity: number) => {
     const key = `${section}:${cardId}`;
@@ -136,5 +141,7 @@ export function deckSaveRows(deck: DeckInput): DeckSaveRow[] {
   for (const c of deck.cards) {
     if (c.section === 'commander' || c.section === 'main') put(c.cardId, c.section, c.quantity);
   }
-  return [...rows.values()];
+  if (!printings) return [...rows.values()];
+  const listed = new Map(printings.map((p) => [p.cardId, p.printingId]));
+  return [...rows.values()].map((row) => ({ ...row, printingId: listed.get(row.cardId) ?? null }));
 }

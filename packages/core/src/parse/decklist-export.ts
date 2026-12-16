@@ -36,13 +36,16 @@ function ordered(entries: readonly DeckExportEntry[]): DeckExportEntry[] {
  *
  * The same shape the deck tool reopens a saved deck in, and one Moxfield, Archidekt and ManaBox all accept on paste,
  * so an export can be pasted straight back into any of them. Names only: set codes in text would give every
- * importer's name matching more ways to fail.
+ * importer's name matching more ways to fail. `withPrintings` (the tool's own box, v51) writes an entry's set code and
+ * collector number after its name, "1 Sol Ring (C21) 263", so a printing the player listed survives a rewrite.
  */
-export function decklistText(entries: readonly DeckExportEntry[]): string {
+export function decklistText(entries: readonly DeckExportEntry[], { withPrintings = false }: { withPrintings?: boolean } = {}): string {
+  const line = (e: DeckExportEntry) =>
+    withPrintings && e.setCode && e.collectorNumber ? `${e.quantity} ${e.name} (${e.setCode}) ${e.collectorNumber}` : `${e.quantity} ${e.name}`;
   const lines = (board: ExportBoard) =>
     ordered(entries)
       .filter((e) => boardOf(e) === board)
-      .map((e) => `${e.quantity} ${e.name}`);
+      .map(line);
   const companion = lines(EXPORT_BOARD.companion);
   return [
     'Commander',

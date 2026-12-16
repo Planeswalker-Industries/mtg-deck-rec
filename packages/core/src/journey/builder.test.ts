@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { CardId, DeckInput } from '../contract';
+import type { CardId, DeckInput, PrintingId } from '../contract';
 import {
   addCard,
   canAdd,
@@ -168,5 +168,17 @@ describe('deckSaveRows', () => {
       ],
     });
     expect(rows).toEqual([{ cardId: plains.id, quantity: 10, section: 'main' }]);
+  });
+
+  it("carries the list's printings, null for a card the list names none for", () => {
+    const sol = '0afa0e33-4804-4b00-b625-c2d6b61090fc' as PrintingId;
+    const rows = deckSaveRows(
+      { commanders: [LIESA], cards: [{ cardId: 2 as CardId, quantity: 1, section: 'main' }] },
+      [{ cardId: 2 as CardId, printingId: sol }],
+    );
+    expect(rows).toEqual([
+      { cardId: LIESA, quantity: 1, section: 'commander', printingId: null },
+      { cardId: 2, quantity: 1, section: 'main', printingId: sol },
+    ]);
   });
 });

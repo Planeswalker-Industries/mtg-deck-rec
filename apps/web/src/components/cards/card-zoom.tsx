@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { ChevronLeft, ChevronRight, X, ZoomIn } from "lucide-react";
 import type { CardSummary } from "@mtg/core/contract";
 import { cn } from "cn";
+import { useShownCard } from "./card-printings";
 import { DealtCard } from "./dealt-card";
 import { displayName } from "@/lib/cards";
 import { useCloseOnBack } from "@/lib/close-on-back";
@@ -240,7 +241,9 @@ export function CardZoomLayer({
   const options = printings?.options ?? [];
   const flippable = options.length > 1;
   const showing = flippable ? (options[index] ?? options[0]) : undefined;
-  const shownCard = showing?.card ?? card;
+  // Inside a CardPrintings scope, the printing it names (v51), unless the zoom flips through printings of its own.
+  const scoped = useShownCard(card);
+  const shownCard = showing?.card ?? scoped;
   const name = displayName(card);
   // Closing hands the printing showing to onPick first, whichever way it closes (a press, Escape, Back).
   const close = useRef(onClose);
