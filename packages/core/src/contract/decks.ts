@@ -1,6 +1,7 @@
 import type { CardSummary } from './cards';
+import type { BracketBand } from '../formats/commander/bracket';
 import type { ComboRef } from './recs';
-import type { Bracket, CardId, ColorIdentity, CommanderKeyId, DeckId, Finish, IsoDateTime } from './ids';
+import type { Bracket, CardId, ColorIdentity, CommanderKeyId, DeckId, Finish, IsoDateTime, PrintingId } from './ids';
 
 export type DeckSection = 'commander' | 'main' | 'sideboard' | 'maybeboard' | 'companion';
 
@@ -21,7 +22,16 @@ export interface ParsedLine {
 export type ResolveVia = 'set_cn' | 'exact' | 'front_face' | 'flavor_name' | 'alchemy_mapped' | 'fuzzy';
 
 export type Resolution =
-  | { status: 'resolved'; card: CardSummary; via: ResolveVia }
+  | {
+      status: 'resolved';
+      card: CardSummary;
+      via: ResolveVia;
+      /**
+       * v51: the printing the line names by set code and collector number, when it is a printing of `card`. Its art
+       * is what the deck shows for the card, ahead of the player's collection. Absent when the line names none.
+       */
+      printingId?: PrintingId;
+    }
   | { status: 'ambiguous'; options: CardSummary[] }
   | { status: 'unresolved'; suggestions: CardSummary[] };
 
@@ -39,6 +49,12 @@ export interface DeckCardEntry {
 export interface DeckInput {
   commanders: CardId[];
   cards: DeckCardEntry[];
+}
+
+/** v51: a printing a decklist names for one of its cards (any section), from `Resolution.printingId`. */
+export interface DeckPrinting {
+  cardId: CardId;
+  printingId: PrintingId;
 }
 
 /** none: n < N_min · low: N_min ≤ n < N_full · full: n ≥ N_full */
@@ -169,6 +185,24 @@ export interface StatTargets {
    */
   colourSourceCap: number | null;
   bracketLimits: BracketLimits;
+  /**
+   * Each bracket group's targets (v50), with `app_config.scoring.corpus.bandTargets` on: the group's decks blended toward
+   * the commander's overall ones by the group's own decks, then toward typical decks as above. Readers take them through
+   * `targetsAtBracket`. Absent when the switch is off; a group too small to move the targets is absent.
+   */
+  groups?: Partial<Record<BracketBand, StatTargetsGroup>>;
+}
+
+/** One bracket group's Deck stats targets (v50): the lines `targetsAtBracket` lays over the overall ones. */
+export interface StatTargetsGroup {
+  source: StatTargetSource;
+  /** "Atraxa decks at brackets 4–5 (812)", "… (40), filled out with other Atraxa decks". */
+  label: string;
+  lands: number;
+  basicLands: number;
+  roles: StatTargets['roles'];
+  curve: number[];
+  types: StatTargets['types'];
 }
 
 /**
@@ -227,7 +261,10 @@ export interface SavedDeckContents {
   bracket?: Bracket;
   /** The Tournament (cEDH) switch (v49), read only at bracket 5. Absent reads as off. */
   competitive?: boolean;
-  /** Decklist text, commanders first, in the format the tool's box takes. */
+  /**
+   * Decklist text, commanders first, in the format the tool's box takes. v51: a line whose printing was named in the
+   * list when it was saved carries it again, as "1 Sol Ring (C21) 263".
+   */
   text: string;
   /** The player's choices for Deck stats lines (v35); empty when they made none. */
   statChoices: StatChoices;

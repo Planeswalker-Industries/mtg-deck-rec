@@ -13,6 +13,7 @@ import type {
   PrintingId,
 } from "@mtg/core/contract";
 import { MAX_COLLECTION_CARD_IDS, MAX_COLLECTION_PRINTING_IDS } from "@mtg/core/schemas";
+import { ownedPrintings, shownPrinting, type CardPrinting } from "@mtg/core/collection";
 import { getApis } from "@/lib/api/client";
 import { browserCollectionArt, browserPrintingChoices } from "@/lib/collection-display-prefs";
 import type { StoredCollection } from "@/lib/collection-store";
@@ -295,4 +296,113 @@ export function useSharedCollectionView(code: string): SharedCollectionViewState
   }, [code]);
 
   return state;
+}
+
+/** No extra printings to look up. */
+const NO_PRINTING_IDS: readonly PrintingId[] = [];
+
+/** Whether this tab already knows a printing (or knows the catalog doesn't). */
+const printingKnown = (id: string) => {
+  const cached = printingCache.get(id);
+  return cached !== undefined && isFresh(cached.at);
+};
+
+/** Loads the printings' details into the tab's cache, in chunks the route accepts. A failed chunk is left unknown. */
+async function loadPrintings(ids: readonly string[]): Promise<void> {
+  const chunks = Array.from({ length: Math.ceil(ids.length / MAX_COLLECTION_PRINTING_IDS) }, (_, i) =>
+    ids.slice(i * MAX_COLLECTION_PRINTING_IDS, (i + 1) * MAX_COLLECTION_PRINTING_IDS),
+  );
+  await inBatches(chunks, CONCURRENT_CHUNKS, async (chunk) => {
+    const result = await getApis().catalog.collectionCards({ cardIds: [], setCodes: [], printingIds: chunk as PrintingId[] });
+    if (!result.ok) return;
+    const at = Date.now();
+    const known = new Map(result.data.printings.map((p) => [p.id as string, p]));
+    for (const id of chunk) printingCache.set(id, { detail: known.get(id) ?? null, at });
+  });
+}
+
+export interface CollectionPrintings {
+  /** The printing the collection page shows for each card the collection holds, where that is a known printing. */
+  shown: ReadonlyMap<CardId, CardPrinting>;
+  /** Who painted a printing asked for in `also` (or owned), once loaded; null when unknown. */
+  artistOf: (printingId: PrintingId) => string | null;
+}
+
+/**
+ * The printing the player's collection shows for each card it holds (v51), picked as the collection page picks it
+ * (`shownPrinting`: the zoom choice while owned, else the most valuable printing owned), for the deck tool and a build
+ * to show the player's own art. Only the printings' details load, never the cards', and they share the collection
+ * page's cache. `also` names printings whose artist the caller needs as well (a decklist's own printings). Empty
+ * until every printing it needs is known, so a card never shows one printing and then another.
+ */
+export function useCollectionPrintings(source: CollectionSource, also: readonly PrintingId[] = NO_PRINTING_IDS): CollectionPrintings {
+  const [fetched, setFetched] = useState<{ key: string; entries: CollectionEntry[] } | null>(null);
+  const [loadedAt, setLoadedAt] = useState(0);
+
+  // A browser collection's entries are at hand; an account's come from this tab's cache or the server.
+  const ready = useMemo((): CollectionEntry[] | null => {
+    if (source.kind === "browser") return browserEntries(source.collection);
+    if (source.kind === "account") return cachedAccountEntries(source.totals);
+    return null;
+  }, [source]);
+  const accountKey = source.kind === "account" ? totalsKey(source.totals) : null;
+  const entries = ready ?? (fetched !== null && fetched.key === accountKey ? fetched.entries : null);
+
+  useEffect(() => {
+    if (ready || source.kind !== "account") return;
+    const key = totalsKey(source.totals);
+    let active = true;
+    void getApis()
+      .actions.getMyCollectionEntries()
+      .then((result) => {
+        // Default art shows when the entries can't be read; nothing else depends on them.
+        if (!active || !result.ok) return;
+        accountEntriesCache = { key, entries: result.data, at: Date.now() };
+        setFetched({ key, entries: result.data });
+      });
+    return () => {
+      active = false;
+    };
+  }, [ready, source]);
+
+  const alsoKey = also.join(" ");
+  const needed = useMemo(
+    () => [...new Set([...printingIdsOf(entries ?? []), ...(alsoKey ? alsoKey.split(" ") : [])])],
+    [entries, alsoKey],
+  );
+  useEffect(() => {
+    const missing = needed.filter((id) => !printingKnown(id));
+    if (missing.length === 0) return;
+    let active = true;
+    void loadPrintings(missing)
+      .catch((err: unknown) => reportClientError("collection.printings", err, { context: { printings: missing.length } }))
+      .then(() => {
+        if (active) setLoadedAt(Date.now());
+      });
+    return () => {
+      active = false;
+    };
+  }, [needed]);
+
+  return useMemo((): CollectionPrintings => {
+    const details = new Map<string, CollectionPrintingDetail>();
+    let complete = true;
+    for (const id of needed) {
+      const cached = printingCache.get(id);
+      if (!cached) complete = false;
+      else if (cached.detail) details.set(id, cached.detail);
+    }
+    const artistOf = (id: PrintingId) => details.get(id)?.artist ?? null;
+    const shown = new Map<CardId, CardPrinting>();
+    if (!complete || !entries) return { shown, artistOf };
+    for (const e of entries) {
+      // Copies matched by name alone count at the card's price when this tab has it, as on the collection page.
+      const cardPrice = cardCache.get(e.cardId)?.detail.card.price?.usd ?? null;
+      const pick = shownPrinting(ownedPrintings(e.printings ?? [], details, cardPrice), e.preferred);
+      if (pick?.printingId) shown.set(e.cardId, { printingId: pick.printingId, artist: pick.artist });
+    }
+    return { shown, artistOf };
+    // loadedAt re-reads the cache once a load lands.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [needed, entries, loadedAt]);
 }

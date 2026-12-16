@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import type { Route } from "next";
-import type { Bracket, CardId, CardSummary, DeckAnalysis, DeckBudget, DeckId, DeckInput, StatChoices } from "@mtg/core/contract";
+import type { Bracket, CardId, CardSummary, DeckAnalysis, DeckBudget, DeckId, DeckInput, DeckPrinting, StatChoices } from "@mtg/core/contract";
 import { collectionShortfall, type CollectionShortfall } from "@mtg/core/collection";
 import { MAX_DECK_NAME_CHARS } from "@mtg/core/schemas";
 import type { CollectionSource } from "@/components/collection/use-collection-source";
@@ -56,8 +56,11 @@ export function SaveDeckButton({
   statChoices,
   budget,
   competitive,
+  printingsFor,
   onCancel,
 }: {
+  /** The printings the decklist names for a deck (v51), read as the save goes out. */
+  printingsFor?: ((deck: DeckInput) => DeckPrinting[]) | undefined;
   /** The player's budget (T091), saved with the deck for its owner. */
   budget?: DeckBudget | undefined;
   /** The Tournament (cEDH) switch (v49), saved with the deck. */
@@ -97,7 +100,7 @@ export function SaveDeckButton({
 
   /** Keeps the deck for after sign-in and goes there. */
   function signInToSave(deckName: string, deck: DeckInput) {
-    stashPendingSave({ name: deckName, deck, bracket, original, statChoices, budget, competitive });
+    stashPendingSave({ name: deckName, deck, bracket, original, statChoices, budget, competitive, printings: printingsFor?.(deck) });
     router.push(signInToSaveHref() as Route);
   }
 
@@ -127,6 +130,7 @@ export function SaveDeckButton({
       ...(budget ? { budget } : {}),
       // A new deck starts off, so only an on switch needs sending.
       ...(competitive ? { competitive: true } : {}),
+      ...(printingsFor ? { printings: printingsFor(deck) } : {}),
     });
     setBusy(false);
     if (result.ok) {

@@ -3,6 +3,7 @@ import { COMMANDER_DECK_SIZE } from '../formats/commander/validate';
 import { decklistText, type DeckExportEntry } from '../parse/decklist-export';
 import { isBasicLand } from './builder';
 import type { FixMove, FixPair } from './fix';
+import type { ListedPrinting } from './listed-printings';
 
 /**
  * The deck journey: bring the deck to 100 (Add fills a short deck, Cut trims a long one), fix the Deck stats lines
@@ -375,17 +376,32 @@ export function deckSize(deck: DeckInput): number {
 /**
  * A clean decklist for a deck, in the Commander / Companion / Deck layout the parser reads back. Like a saved deck,
  * only the commanders, the companion and the main deck survive. `nameOf` returns null for a card it doesn't know, which is left out rather
- * than written as a line the parser would reject.
+ * than written as a line the parser would reject. A card in `listed` keeps the printing its line named (v51).
  */
-export function decklistFor(deck: DeckInput, nameOf: (cardId: CardId) => string | null): string {
+export function decklistFor(
+  deck: DeckInput,
+  nameOf: (cardId: CardId) => string | null,
+  listed: ReadonlyMap<CardId, ListedPrinting> = new Map(),
+): string {
   const entry = (cardId: CardId, quantity: number, commander: boolean, companion = false): DeckExportEntry[] => {
     const name = nameOf(cardId);
-    return name === null ? [] : [{ name, quantity, commander, ...(companion ? { companion } : {}) }];
+    const printing = listed.get(cardId);
+    return name === null
+      ? []
+      : [
+          {
+            name,
+            quantity,
+            commander,
+            ...(companion ? { companion } : {}),
+            ...(printing ? { setCode: printing.setCode, collectorNumber: printing.collectorNumber } : {}),
+          },
+        ];
   };
   const companion = deck.cards.find((c) => c.section === 'companion');
   return decklistText([
     ...deck.commanders.flatMap((id) => entry(id, 1, true)),
     ...(companion ? entry(companion.cardId, 1, false, true) : []),
     ...deck.cards.filter((c) => c.section === 'main').flatMap((c) => entry(c.cardId, c.quantity, false)),
-  ]);
+  ], { withPrintings: true });
 }

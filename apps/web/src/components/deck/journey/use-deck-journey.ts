@@ -25,6 +25,7 @@ import {
   deckKey,
   decklistFor,
   journeyReducer,
+  listedPrintings,
   nextPhase,
   openSlots,
   phaseIndex,
@@ -34,6 +35,7 @@ import {
   roundSpendUsd,
   startJourney,
   withSpent,
+  targetsAtBracket,
   toTallyCard,
   workingDeck,
   type DeckTally,
@@ -372,7 +374,8 @@ export function useDeckJourney({
    * no such card (T087). Without targets nothing is held back.
    */
   const breaksBand = (counts: DeckTally | null, card: CardSummary): boolean => {
-    const targets = analysis?.statTargets;
+    // The asked bracket's group (T143), as Deck stats measures the deck.
+    const targets = context ? targetsAtBracket(analysis?.statTargets ?? null, context.bracket, context.competitive) : null;
     if (!analysis || !targets || !counts) return false;
     return addBreaksBand(counts, targets, toTallyCard(card, card.roles ?? analysis.cardRoles[card.id] ?? []), choices);
   };
@@ -864,7 +867,8 @@ export function useDeckJourney({
   // ── Result ─────────────────────────────────────────────────────────────────────────────────────────────────────
   /** The decklist the round ends with, for committing (save) and export. */
   function resultText(): string | null {
-    return deck ? decklistFor(deck, (id) => cards.get(id)?.name ?? null) : null;
+    // A printing a line named stays on it (v51), so committing the round keeps its art.
+    return deck ? decklistFor(deck, (id) => cards.get(id)?.name ?? null, listedPrintings(lines)) : null;
   }
 
   return {

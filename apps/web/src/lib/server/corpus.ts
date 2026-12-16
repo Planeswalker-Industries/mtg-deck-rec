@@ -1,4 +1,5 @@
 import type { CommanderKeyRef, CorpusConfidence } from "@mtg/core/contract";
+import { BRACKET_BANDS, type BracketBand } from "@mtg/core/commander";
 import {
   pageEvidence,
   parseBracketCounts,
@@ -6,16 +7,20 @@ import {
   pickCorpusSources,
   sourcesBandCounts,
   sourcesConfidence,
+  sourcesGroups,
   sumBracketBands,
   type BracketBandCounts,
   type CardPlayRates,
   type CorpusKey,
   type CorpusSettings,
   type CorpusSource,
+  type GroupProfile,
+  type KeyGroupStats,
   type Profile,
   type ProfilePrior,
 } from "@mtg/core/scoring";
 import { cachedConfig } from "./config-cache";
+import { loadScoringConfig } from "./scoring-config";
 import type { PublicClient } from "./supabase";
 
 type DeckMonths = Record<string, number>;
@@ -60,6 +65,11 @@ export interface CommanderCorpus {
   globalBandDeckCounts: BracketBandCounts | null;
   /** Corpus decks per bracket band of each colour identity, indexed by identity bitmask (T139); null when unread. */
   identityBandDeckCounts: (BracketBandCounts | null)[] | null;
+  /**
+   * The source keys' decks per bracket group, weighted as the profiles above (T143); set only when the band rows were
+   * read (`scoring.corpus.bandTargets` on). Targets and Build's aims read them; ranking never does.
+   */
+  groups?: Partial<Record<BracketBand, GroupProfile>>;
   confidence: CorpusConfidence;
 }
 
@@ -166,24 +176,68 @@ export interface CommanderKeyRow {
     basic_land_count: number | null;
     bracket_counts: unknown;
   } | null;
+  /** The key's rows per bracket group (T143): present only when read with the switch on. */
+  commander_band_stats?: CommanderBandRow[];
+}
+
+/** One key's decks in one bracket group (`commander_band_stats`), as read. */
+export interface CommanderBandRow {
+  band: string;
+  deck_count: number;
+  role_profile: unknown;
+  curve_profile: unknown;
+  type_profile: unknown;
+  land_count: number | null;
+  basic_land_count: number | null;
+}
+
+const KEY_COLUMNS = "id, slug, commander_1, commander_2, color_identity";
+const STATS_EMBED = "commander_stats(deck_count, deck_months, role_profile, curve_profile, land_count, basic_land_count, bracket_counts)";
+/**
+ * The band rows ride the same read only with the switch on: a preview of develop runs against main's schema, where the
+ * table may not exist yet, and its switch is off there.
+ */
+const BAND_EMBED = "commander_band_stats(band, deck_count, role_profile, curve_profile, type_profile, land_count, basic_land_count)";
+
+/** What `readCommanderKeys` selects: today's columns, plus the band rows with the switch on. */
+export const commanderKeysSelect = (bandTargets: boolean): string =>
+  [KEY_COLUMNS, STATS_EMBED, ...(bandTargets ? [BAND_EMBED] : [])].join(", ");
+
+const isBand = (band: string): band is BracketBand => (BRACKET_BANDS as readonly string[]).includes(band);
+
+/** A key's band rows parsed for `sourcesGroups`; unknown bands are skipped. */
+export function keyGroupStats(rows: readonly CommanderBandRow[]): KeyGroupStats[] {
+  return rows.flatMap((r) =>
+    isBand(r.band)
+      ? [
+          {
+            band: r.band,
+            deckCount: r.deck_count,
+            roleProfile: parseNumberRecord(r.role_profile),
+            curveProfile: parseNumberRecord(r.curve_profile),
+            typeProfile: parseNumberRecord(r.type_profile),
+            landCount: r.land_count,
+            basicLandCount: r.basic_land_count,
+          },
+        ]
+      : [],
+  );
 }
 
 /**
  * Every key either commander leads or shares, with its stats, in one read (the stats are embedded through their key).
  * In id order, as the precompute worker reads them, so borrowed sources are summed in the same order everywhere.
  */
-async function readCommanderKeys(db: PublicClient, ids: readonly number[]): Promise<CommanderKeyRow[]> {
+async function readCommanderKeys(db: PublicClient, ids: readonly number[], bandTargets: boolean): Promise<CommanderKeyRow[]> {
   if (ids.length === 0 || ids.length > MAX_COMMANDERS) return [];
   const idList = ids.join(",");
   const { data, error } = await db
     .from("commander_keys")
-    .select(
-      "id, slug, commander_1, commander_2, color_identity, commander_stats(deck_count, deck_months, role_profile, curve_profile, land_count, basic_land_count, bracket_counts)",
-    )
+    .select(commanderKeysSelect(bandTargets))
     .or(`commander_1.in.(${idList}),commander_2.in.(${idList})`)
     .order("id");
   if (error) throw new Error(`Loading commander keys failed: ${error.message}`);
-  return data as CommanderKeyRow[];
+  return data as unknown as CommanderKeyRow[];
 }
 
 /**
@@ -224,6 +278,9 @@ export function commanderCorpusFrom(
   if (!available || keys.length === 0) return none;
 
   const statsByKey = new Map(keys.map((k) => [k.id, k.commander_stats]));
+  // Read with the switch on when any key carries its band rows (an empty list included).
+  const bandsRead = keys.some((k) => k.commander_band_stats !== undefined);
+  const bandsByKey = new Map(keys.map((k) => [k.id, keyGroupStats(k.commander_band_stats ?? [])]));
   const corpusKeys = keys.map((k): CorpusKey => ({
     id: k.id,
     commander1: k.commander_1,
@@ -270,6 +327,7 @@ export function commanderCorpusFrom(
     bandDeckCounts: sourcesBandCounts(picked.sources, (keyId) => parseBracketCounts(statsByKey.get(keyId)?.bracket_counts)),
     globalBandDeckCounts,
     identityBandDeckCounts,
+    ...(bandsRead ? { groups: sourcesGroups(picked.sources, (keyId) => bandsByKey.get(keyId) ?? []) } : {}),
     confidence: sourcesConfidence(picked, settings),
   };
 }
@@ -316,7 +374,7 @@ export async function loadCommanderCorpus(db: PublicClient, commanderIds: readon
   const config = loadCorpusConfig(db);
   const [settings, keys, prior, identity] = await Promise.all([
     config,
-    readCommanderKeys(db, ids),
+    loadScoringConfig().then((scoring) => readCommanderKeys(db, ids, scoring.corpus.bandTargets === true)),
     readCommanderProfile(db, ids, config),
     loadIdentityStats(db),
   ]);

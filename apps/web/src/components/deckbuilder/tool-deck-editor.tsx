@@ -72,7 +72,8 @@ export function ToolDeckEditor({
     initialCards,
     onChange: (next, cards) => {
       if (timer.current) clearTimeout(timer.current);
-      pending.current = decklistFor(next, (id) => cards.get(id)?.name ?? null);
+      // A printing a line named stays on it (v51).
+      pending.current = decklistFor(next, (id) => cards.get(id)?.name ?? null, toolRef.current.listed);
       timer.current = setTimeout(() => void flush(), COMMIT_DEBOUNCE_MS);
     },
   });

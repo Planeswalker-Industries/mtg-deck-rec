@@ -1,6 +1,6 @@
 import { FIX_MOVE, expect, fixMovedOn, openFix, openSwap, swapNothingLeft, test, type Locator, type Page } from "./fixtures";
 
-/** Footer button of the docked readout; its name reads "Deck stats Mild, 5 of 17 in line". */
+/** Footer button of the docked readout; its name reads "Deck stats Mild, 5 of 17 stats on target". */
 const FOOTER_NAME = /^Deck stats/;
 /** The Add swipe's gesture buttons, "Add <card>" and "Skip <card>", inside its sitting. */
 const ADD_CARD = /^Add /;
@@ -59,7 +59,8 @@ test.describe("deck stats on a phone", () => {
     await footer.click();
     const sheet = page.getByRole("dialog", { name: "Deck stats" });
     await expect(sheet).toBeVisible();
-    await expect(sheet.getByText(/^Compared with/)).toBeVisible();
+    // It opens on its summary: the card on screen, or the deck's score when none is.
+    await expect(sheet.getByRole("region", { name: /^(On the table|Deck score)$/ })).toBeVisible();
     await sheet.getByRole("button", { name: "Close deck stats", exact: true }).click();
     await expect(sheet).toBeHidden();
 
@@ -106,7 +107,7 @@ test.describe("deck stats on a phone", () => {
     const sheet = page.getByRole("dialog", { name: "Deck stats" });
     const colours = sheet.getByRole("region", { name: "Colours" });
     await expect(colours).toBeVisible();
-    await expect(colours.getByText("Estimate")).toBeVisible();
+    await expect(colours.getByText(/An estimate/)).toBeVisible();
     // One ring per colour, marked by its mana symbol.
     await expect(colours.getByRole("list", { name: "Colour sources" }).getByRole("listitem").first()).toBeVisible();
     // The land-drop odds sit in the Lands ring's tip.
@@ -178,12 +179,13 @@ test.describe("the round's budget (T091)", () => {
 
     await page.getByRole("button", { name: FOOTER_NAME }).click();
     const sheet = page.getByRole("dialog", { name: "Deck stats" });
-    const budget = sheet.getByRole("region", { name: "Budget" });
+    // Budget is behind the gear in the summary's corner, in a dialog over the sheet.
+    await sheet.getByRole("button", { name: /^Budget:/ }).click();
+    const budget = page.getByRole("dialog", { name: "Budget" });
     await expect(budget).toBeVisible();
-    // Budget opens folded to its one line; the fields are behind it.
-    await budget.getByRole("button", { name: /^Budget:/ }).click();
     // $0 a card leaves only basics and owned cards: Add asks again within it, and the priced card on screen goes.
     await budget.getByRole("textbox", { name: "Max per card" }).fill("0");
+    await budget.getByRole("button", { name: "Close", exact: true }).click();
     await sheet.getByRole("button", { name: "Close deck stats", exact: true }).click();
     await expect(sitting.getByRole("button", { name: before ?? "", exact: true })).toBeHidden({ timeout: 30_000 });
   });

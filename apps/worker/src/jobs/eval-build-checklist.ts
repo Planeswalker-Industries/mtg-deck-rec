@@ -1,7 +1,8 @@
 import {
   askedBandOf,
-  bandOf,
+  BRACKET_BANDS,
   COMMANDER_DECK_SIZE,
+  maskToIdentity,
   validateCommanderDeck,
   type BracketBand,
   type CommanderCardFacts,
@@ -15,11 +16,14 @@ import {
   splitBasics,
   STAT_CARD_TYPES,
   statCardType,
+  statTargetsFor,
   type CardPlayRates,
+  type Profile,
   type RankCorpus,
+  type RoleTarget,
 } from '@mtg/core/scoring';
 import type { BracketData } from '../lib/bracket-data';
-import { TOPDECK_SOURCE } from '../lib/corpus';
+import { tallyShape } from '../lib/key-stats';
 import { checkBuild, completeComboList, type BuildChecklist, type InteractionKind } from './build-checklist';
 import {
   CONDITIONAL_TAPLAND_TAG_ID,
@@ -82,12 +86,56 @@ export function playedRate(
   return pairGateRate(new Map([[0, rates]]), corpus, 'askedOrHigher', band)(0);
 }
 
+/** What Deck stats' targets read in the evaluation: the set model and the inputs the app reads beside its corpus. */
+export interface ServedTargetsInput {
+  model: Pick<SetModel, 'corpus' | 'groups' | 'mask' | 'ownDeckCount' | 'borrowedDeckCount'>;
+  genericRoles: readonly RoleTarget[];
+  typicalCurve: Profile;
+  typicalTypes: Profile;
+  /** The set's nonland cards per type, per deck. */
+  commanderTypes: Profile;
+  build: Settings['scoring']['build'];
+  brackets: Pick<BracketData, 'rules' | 'cards'>;
+}
+
+/**
+ * Deck stats' targets as the app serves them with bracket groups on (`statTargetsFor`), over the set model's corpus and
+ * its training groups (T143). The groups ride along whatever the switch, since the checklist grades every run against them.
+ */
+export function servedTargets(input: ServedTargetsInput): StatTargets {
+  const { model } = input;
+  return statTargetsFor({
+    corpus: { ...model.corpus, groups: model.groups, ownDeckCount: model.ownDeckCount, borrowedDeckCount: model.borrowedDeckCount },
+    genericRoles: input.genericRoles,
+    typicalCurve: input.typicalCurve,
+    typicalTypes: input.typicalTypes,
+    commanderTypes: input.commanderTypes,
+    build: input.build,
+    colourCount: maskToIdentity(model.mask).length,
+    bracketRules: input.brackets.rules,
+    bracketCards: input.brackets.cards,
+    commanderLabel: 'Training',
+  });
+}
+
+/**
+ * Each bracket group's targets for the checklist: the served group's lines laid over `today` as `targetsAtBracket`
+ * lays them, or `today` itself for a group the served targets leave out (too few decks to move them).
+ */
+export function groupTargetsOver(today: StatTargets, served: StatTargets): Map<BracketBand, StatTargets> {
+  return new Map(
+    BRACKET_BANDS.map((band) => {
+      const group = served.groups?.[band];
+      return [band, group ? { ...today, ...group } : today] as const;
+    }),
+  );
+}
+
 export interface GraderInput {
   data: Data;
   /** Anchored to the base side (`anchoredBrackets`), as the builds read them. */
   brackets: BracketData;
   base: readonly EvalDeck[];
-  topdeckBase: readonly EvalDeck[];
   settings: Settings;
   /** Build's settings: the scoring the builds ran with. */
   buildSettings: Settings;
@@ -188,61 +236,33 @@ export function checklistGrader(input: GraderInput) {
     };
   }
 
+  // Typical decks' curve and types as the app's typical profile reads them, tallied as the aggregation tallies a deck.
+  const typicalShape = { curveCounts: {} as Record<string, number>, typeCounts: {} as Record<string, number>, lands: 0 };
+  const playerBase = input.base.filter(isPlayerDeck);
+  for (const d of playerBase) for (const id of d.cardIds) tallyShape(typicalShape, data.catalog.get(id));
+  const perDeckOf = (counts: Record<string, number>, decks: number): Profile =>
+    Object.fromEntries(Object.entries(counts).map(([k, n]) => [k, n / Math.max(decks, 1)]));
+  const typicalCurve = perDeckOf(typicalShape.curveCounts, playerBase.length);
+  const typicalTypeProfile = perDeckOf(typicalShape.typeCounts, playerBase.length);
+
   /**
-   * The same targets per bracket group: each line's mean over the commander set's decks in that group (player decks by
-   * our rules, TopDeck's for tournament play), blended toward today's target by the group's own share, so a group with
-   * few decks reads close to the commander's overall target and one with none reads it exactly.
+   * The same targets per bracket group, as the app serves them (T143): Deck stats' targets from the core blend over the
+   * set's training groups (`servedTargets`), each group's lines laid over today's; a group too small to move them reads
+   * today's exactly. The groups come from training decks only (the set model's), whatever the switch.
    */
-  function bandTargetsFor(today: StatTargets, decks: readonly EvalDeck[], topdeck: readonly EvalDeck[]): Map<BracketBand, StatTargets> {
-    const byBand = new Map<BracketBand, EvalDeck[]>();
-    for (const d of decks) {
-      const band = bandOf(estimateDeck(d, data, brackets));
-      byBand.set(band, [...(byBand.get(band) ?? []), d]);
-    }
-    byBand.set('cedh', [...topdeck]);
-    const out = new Map<BracketBand, StatTargets>();
-    for (const [band, group] of byBand) {
-      const share = commanderShare(group.length, settings.corpus);
-      if (share === 0) {
-        out.set(band, today);
-        continue;
-      }
-      const tallies = group.map(deckTally);
-      const mean = (pick: (t: DeckTally) => number) => tallies.reduce((n, t) => n + pick(t), 0) / tallies.length;
-      const blend = (own: number, target: number) => round1(share * own + (1 - share) * target);
-      out.set(band, {
-        ...today,
-        lands: blend(
-          mean((t) => t.lands),
-          today.lands,
-        ),
-        basicLands: blend(
-          mean((t) => t.basicLands),
-          today.basicLands,
-        ),
-        roles: today.roles.map((r) => ({
-          ...r,
-          target: blend(
-            mean((t) => t.roles.get(r.roleId) ?? 0),
-            r.target,
-          ),
-        })),
-        types: today.types.map((ty) => ({
-          ...ty,
-          target: blend(
-            mean((t) => t.types.get(ty.cardType) ?? 0),
-            ty.target,
-          ),
-        })),
-        curve: today.curve.map((target, bar) =>
-          blend(
-            mean((t) => t.curve[bar] ?? 0),
-            target,
-          ),
-        ),
-      });
-    }
-    return out;
+  function bandTargetsFor(model: SetModel, today: StatTargets, decks: readonly EvalDeck[]): Map<BracketBand, StatTargets> {
+    const shape = { curveCounts: {} as Record<string, number>, typeCounts: {} as Record<string, number>, lands: 0 };
+    for (const d of decks) for (const id of d.cardIds) tallyShape(shape, data.catalog.get(id));
+    const served = servedTargets({
+      model,
+      genericRoles: data.roleTargets,
+      typicalCurve,
+      typicalTypes: typicalTypeProfile,
+      commanderTypes: perDeckOf(shape.typeCounts, decks.length),
+      build: input.buildSettings.scoring.build,
+      brackets,
+    });
+    return groupTargetsOver(today, served);
   }
 
   /** The legality check's issue codes: the validator's (its Game Changer count is a limit line), and unowned cards. */
@@ -357,7 +377,6 @@ export function checklistGrader(input: GraderInput) {
     bandTargetsFor,
     grade,
     gradePlayerDeck,
-    topdeckOf: (key: string) => input.topdeckBase.filter((d) => d.key === key && d.source === TOPDECK_SOURCE),
   };
 }
 

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { parseBracketRules } from '@mtg/core/commander';
 import type { BracketData } from './bracket-data';
 import { TOPDECK_SOURCE, type CatalogCard, type CorpusConfig, type CorpusDeck } from './corpus';
-import { cardStatRows, globalCardCounts, identityBands, keyStatRows, tallyDecks } from './key-stats';
+import { bandStatRows, cardStatRows, globalCardCounts, identityBands, keyGroupStats, keyStatRows, tallyDecks } from './key-stats';
 
 /** Mono-blue: every card and commander below fits it. */
 const BLUE = 2;
@@ -12,6 +12,13 @@ const CEDH_ONLY_COMMANDER = 2;
 const RHYSTIC = 10;
 const PONDER = 11;
 const PREVIEW = 12;
+/** Game Changers: four of them lift a deck past bracket 3's limit, into the high group. */
+const GAME_CHANGERS = [20, 21, 22, 23];
+/** A nonbasic land, for land counts. */
+const DUAL = 30;
+const OTHER_COMMANDER = 3;
+/** A tracked role, for role profiles. */
+const RAMP = 'ramp-role';
 
 const card = (id: number, over: Partial<CatalogCard> = {}): CatalogCard => ({
   id,
@@ -38,6 +45,9 @@ const catalog = new Map<number, CatalogCard>(
     card(RHYSTIC),
     card(PONDER),
     card(PREVIEW, { releaseMonth: '2026-11' }),
+    card(OTHER_COMMANDER, { canBeCommander: true, statType: 'creature' }),
+    ...GAME_CHANGERS.map((id) => card(id, { gameChanger: true, manaValue: 3, statType: 'artifact' })),
+    card(DUAL, { isLand: true, manaValue: 0, statType: null }),
   ].map((c) => [c.id, c]),
 );
 
@@ -144,5 +154,97 @@ describe('the cedh group (T139)', () => {
     const offColour = deck(TOPDECK_SOURCE, [999]);
     const t = await tally([offColour, ...ARCHIDEKT]);
     expect(t.excluded.unresolved_cards).toBe(0);
+  });
+});
+
+describe('bracket group shapes (T143)', () => {
+  const roles = new Map([[PONDER, [RAMP]]]);
+  const tallyWithRoles = (decks: readonly CorpusDeck[], countTopdeckDecks = false) =>
+    tallyDecks(stream(decks), catalog, config(countTopdeckDecks), roles, brackets);
+  const LOW = deck('archidekt', [PONDER, RHYSTIC, DUAL], { basicLands: 30 });
+  const HIGH = deck('archidekt', [PONDER, ...GAME_CHANGERS], { basicLands: 20 });
+  const HIGH_2 = deck('archidekt', [...GAME_CHANGERS, DUAL], { basicLands: 10 });
+  const CEDH = deck(TOPDECK_SOURCE, [PONDER, RHYSTIC, DUAL], { basicLands: 2 });
+  const rowsOf = (rows: ReturnType<typeof bandStatRows>, key = String(COMMANDER)) =>
+    Object.fromEntries(rows.filter((r) => r.key === key).map(({ key: _k, band, ...row }) => [band, row]));
+
+  it('profiles each group over its own decks only', async () => {
+    const t = await tallyWithRoles([LOW, HIGH, HIGH_2, CEDH]);
+    const rows = rowsOf(bandStatRows(t.keys));
+    expect(Object.keys(rows).sort()).toEqual(['cedh', 'high', 'low']);
+    expect(rows.low).toEqual({
+      deck_count: 1,
+      role_profile: JSON.stringify({ [RAMP]: 1 }),
+      curve_profile: JSON.stringify({ '1': 2 }),
+      type_profile: JSON.stringify({ instant: 2 }),
+      land_count: 31,
+      basic_land_count: 30,
+    });
+    expect(rows.high).toEqual({
+      deck_count: 2,
+      role_profile: JSON.stringify({ [RAMP]: 0.5 }),
+      curve_profile: JSON.stringify({ '1': 0.5, '3': 4 }),
+      type_profile: JSON.stringify({ instant: 0.5, artifact: 4 }),
+      land_count: 15.5,
+      basic_land_count: 15,
+    });
+    expect(rows.cedh).toEqual({
+      deck_count: 1,
+      role_profile: JSON.stringify({ [RAMP]: 1 }),
+      curve_profile: JSON.stringify({ '1': 2 }),
+      type_profile: JSON.stringify({ instant: 2 }),
+      land_count: 3,
+      basic_land_count: 2,
+    });
+  });
+
+  it('sums the counted groups to bracket_counts and counts every TopDeck deck in cedh once', async () => {
+    for (const countTopdeckDecks of [false, true]) {
+      const t = await tallyWithRoles([LOW, HIGH, CEDH, { ...CEDH, source: 'archidekt', sourceDeckId: 'dup' }, HIGH_2], countTopdeckDecks);
+      const key = t.keys.get(String(COMMANDER));
+      const rows = rowsOf(bandStatRows(t.keys));
+      const counted = ['low', 'mid', 'high'].map((band) => rows[band]?.deck_count ?? 0);
+      expect(counted).toEqual(key?.bands.slice(0, 3));
+      expect(counted.reduce((x, y) => x + y)).toBe(key?.decks);
+      expect(rows.cedh?.deck_count).toBe(1);
+      expect(rows.cedh?.deck_count).toBe(key?.bands[3]);
+    }
+  });
+
+  it('leaves a group without decks out, and the overall row as it was', async () => {
+    const t = await tallyWithRoles([LOW]);
+    expect(Object.keys(rowsOf(bandStatRows(t.keys)))).toEqual(['low']);
+    const [overall] = keyStatRows(t.keys);
+    const [low] = bandStatRows(t.keys);
+    // One group holding every deck reads the key's own profile.
+    for (const col of ['deck_count', 'role_profile', 'curve_profile', 'type_profile', 'land_count', 'basic_land_count'] as const)
+      expect(low?.[col]).toEqual(overall?.[col]);
+  });
+
+  it('writes the same rows for a commander from its own decks as from the whole corpus', async () => {
+    const other = (d: CorpusDeck) => ({
+      ...d,
+      sourceDeckId: `o${d.sourceDeckId}`,
+      contentHash: `o${d.contentHash}`,
+      commanderIds: [OTHER_COMMANDER],
+    });
+    const corpus = [LOW, other(HIGH), HIGH, CEDH, other(LOW), HIGH_2, other(CEDH)];
+    const full = await tallyWithRoles(corpus);
+    const one = await tallyWithRoles(corpus.filter((d) => d.commanderIds[0] === COMMANDER));
+    expect(bandStatRows(one.keys)).toEqual(bandStatRows(full.keys).filter((r) => r.key === String(COMMANDER)));
+  });
+
+  it('gives the evaluation each group as the app parses its row (keyGroupStats)', async () => {
+    const t = await tallyWithRoles([LOW, HIGH, HIGH_2, CEDH]);
+    const parsed = bandStatRows(t.keys).map((r) => ({
+      band: r.band,
+      deckCount: r.deck_count,
+      roleProfile: JSON.parse(r.role_profile),
+      curveProfile: JSON.parse(r.curve_profile),
+      typeProfile: JSON.parse(r.type_profile),
+      landCount: r.land_count,
+      basicLandCount: r.basic_land_count,
+    }));
+    expect(keyGroupStats(t.keys.get(String(COMMANDER))!)).toEqual(parsed);
   });
 });

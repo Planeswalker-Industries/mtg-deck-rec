@@ -76,7 +76,7 @@ export function FixAutoSheet({
             {tournament && <TopDeckCredit />}
           </div>
           <p className="flex shrink-0 items-center gap-1.5 font-mono text-sm">
-            <span className="sr-only">Deck stats in line: </span>
+            <span className="sr-only">Deck stats on target: </span>
             <span className="text-muted-foreground">{scoreText(now)}</span>
             <ArrowRight aria-hidden className="size-3.5 text-muted-foreground" />
             <span className={cn(change > 0 && "text-success", change < 0 && "text-destructive")}>{scoreText(after)}</span>

@@ -23,7 +23,7 @@ import type {
 } from "@mtg/core/contract";
 import { isTournament, needsCommanderPick } from "@mtg/core/commander";
 import { withCommanders } from "@mtg/core/parse";
-import { deckDiff } from "@mtg/core/journey";
+import { deckDiff, deckPrintings, listedPrintings, type ListedPrinting } from "@mtg/core/journey";
 import { budgetForSetting, requestBudget, settingForBudget } from "@mtg/core/scoring";
 import { ownedCounts } from "@mtg/core/collection";
 import { mockDecklistText } from "@mtg/core/mocks";
@@ -231,6 +231,9 @@ export function useDeckTool(
   const [text, setText] = useState("");
   const [parse, setParse] = useState<Async<null>>({ status: "idle" });
   const [lines, setLines] = useState<ResolvedLine[]>([]);
+  /** The printings the analysed lines name (v51), as of the last parse: saves send them, the tool shows their art. */
+  const listedRef = useRef<ReadonlyMap<CardId, ListedPrinting>>(new Map());
+  const listed = useMemo(() => listedPrintings(lines), [lines]);
   const [analysis, setAnalysis] = useState<DeckAnalysis | null>(null);
   /** The decklist text `analysis` was read from: when the box no longer holds it, the analysis is out of date. */
   const [analyzedText, setAnalyzedText] = useState<string | null>(null);
@@ -448,6 +451,7 @@ export function useDeckTool(
       statChoices: statChoicesRef.current,
       ...(changedBudget ? { budget: changedBudget } : {}),
       ...(changedCompetitive === undefined ? {} : { competitive: changedCompetitive }),
+      printings: deckPrintings(cards, listedRef.current),
     });
     if (!r.ok && changedBudget && storedBudget.current === budgetKey(changedBudget)) storedBudget.current = storedBefore;
     if (!r.ok && changedCompetitive !== undefined && storedCompetitive.current === changedCompetitive)
@@ -531,6 +535,7 @@ export function useDeckTool(
     setImportedFrom(source);
     setParse({ status: "ready", data: null });
     setLines(r.data.lines);
+    listedRef.current = listedPrintings(r.data.lines);
     roundDeckRef.current = null;
     setAnalysis(r.data.analysis);
     setBracketOverride(bracket);
@@ -661,6 +666,7 @@ export function useDeckTool(
     setAnalyzedText(null);
     setParse({ status: "idle" });
     setLines([]);
+    listedRef.current = new Map();
     roundDeckRef.current = null;
     setAnalysis(null);
     setImportedFrom(null);
@@ -829,6 +835,10 @@ export function useDeckTool(
     parse,
     importedFrom,
     lines,
+    /** The printings the analysed lines name (v51), by card. */
+    listed,
+    /** The listed printings of a deck's cards as of the latest parse, for a save (v51). */
+    printingsFor: (deck: DeckInput) => deckPrintings(deck, listedRef.current),
     unresolvedLines: lines.filter((l) => l.resolution.status !== "resolved"),
     analysis,
     /** Changes with each analysis (and Clear), not with settings. */

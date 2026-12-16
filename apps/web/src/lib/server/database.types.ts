@@ -747,6 +747,50 @@ export type Database = {
         }
         Relationships: []
       }
+      commander_band_stats: {
+        Row: {
+          band: string
+          basic_land_count: number
+          commander_key_id: number
+          computed_at: string
+          curve_profile: Json
+          deck_count: number
+          land_count: number
+          role_profile: Json
+          type_profile: Json
+        }
+        Insert: {
+          band: string
+          basic_land_count: number
+          commander_key_id: number
+          computed_at?: string
+          curve_profile?: Json
+          deck_count: number
+          land_count: number
+          role_profile?: Json
+          type_profile?: Json
+        }
+        Update: {
+          band?: string
+          basic_land_count?: number
+          commander_key_id?: number
+          computed_at?: string
+          curve_profile?: Json
+          deck_count?: number
+          land_count?: number
+          role_profile?: Json
+          type_profile?: Json
+        }
+        Relationships: [
+          {
+            foreignKeyName: "commander_band_stats_commander_key_id_fkey"
+            columns: ["commander_key_id"]
+            isOneToOne: false
+            referencedRelation: "commander_keys"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       commander_card_pairs: {
         Row: {
           card_a: number
@@ -1217,18 +1261,24 @@ export type Database = {
         Row: {
           card_id: number
           deck_id: string
+          printing_from_list: boolean
+          printing_id: string | null
           quantity: number
           section: string
         }
         Insert: {
           card_id: number
           deck_id: string
+          printing_from_list?: boolean
+          printing_id?: string | null
           quantity: number
           section: string
         }
         Update: {
           card_id?: number
           deck_id?: string
+          printing_from_list?: boolean
+          printing_id?: string | null
           quantity?: number
           section?: string
         }
@@ -1245,6 +1295,13 @@ export type Database = {
             columns: ["deck_id"]
             isOneToOne: false
             referencedRelation: "decks"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "deck_cards_printing_id_fkey"
+            columns: ["printing_id"]
+            isOneToOne: false
+            referencedRelation: "printings"
             referencedColumns: ["id"]
           },
         ]
@@ -2938,6 +2995,13 @@ export type Database = {
         Returns: string
       }
       collection_entries_of: { Args: { p_user_id: string }; Returns: Json }
+      collection_shown_printings: {
+        Args: { p_card_ids: number[]; p_user_id: string }
+        Returns: {
+          card_id: number
+          printing_id: string
+        }[]
+      }
       collection_share_status: { Args: { p_code: string }; Returns: string }
       commander_collector_online: { Args: never; Returns: boolean }
       commander_request_config: { Args: never; Returns: Json }

@@ -23,6 +23,7 @@ import type {
   CommanderKeyRef,
   DeckAnalysis,
   DeckInput,
+  DeckPrinting,
   ImportDeckUrlResult,
   ParseDeckResult,
   SavedDeckContents,
@@ -176,6 +177,13 @@ export interface ActionsApi {
     statChoices?: StatChoices;
     /** The owner's budget (v37), replacing the stored one; an empty one clears it. Leave it out to keep the stored one. */
     budget?: DeckBudget;
+    /**
+     * v51: the printings the decklist names (`Resolution.printingId`), whose art the deck shows. Sent, it is the whole
+     * list's: a card it leaves out shows the saver's collection printing. Leave it out from a save that doesn't know
+     * the list (the structured editor) to keep the stored ones. Every other card shows the saver's collection
+     * printing, chosen by the server.
+     */
+    printings?: DeckPrinting[];
   }): Promise<Result<{ deckId: DeckId; code: string }>>;
   /** The caller's own saved deck, as decklist text to go on editing. NOT_FOUND for anyone else's. */
   openSavedDeck(input: { code: string }): Promise<Result<SavedDeckContents>>;

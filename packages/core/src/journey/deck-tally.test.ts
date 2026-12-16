@@ -15,6 +15,7 @@ import {
   type TallyCard,
   type TallyEntry,
 } from './deck-tally';
+import { targetsAtBracket } from './bracket-targets';
 
 const RAMP = 'ramp-role';
 const DRAW = 'draw-role';
@@ -195,6 +196,30 @@ describe('syncTally', () => {
         types: nonzero(full.types),
       });
     }
+  });
+});
+
+describe('tournament targets in the report (T143)', () => {
+  const group = { ...targets, label: 'Liesa tournament decks (40)', lands: 30 };
+  const grouped: StatTargets = { ...targets, groups: { cedh: group, high: { ...group, label: 'Liesa decks at brackets 4–5 (60)' } } };
+  const graded = (chosen: 3 | 5, competitive: boolean, at: StatTargets = grouped) =>
+    gradeDeck(
+      buildTally([{ card: forest, quantity: 30 }], []),
+      targetsAtBracket(at, chosen, competitive),
+      bracket({ chosen, competitive }),
+    );
+
+  it("is set at bracket 5 with the Tournament switch and a tournament group, and the label is the group's", () => {
+    const report = graded(5, true);
+    expect(report.tournamentTargets).toBe(true);
+    expect(report.label).toBe('Liesa tournament decks (40)');
+  });
+
+  it('is unset with the switch off, at another bracket, or with no tournament group', () => {
+    expect(graded(5, false).tournamentTargets).toBe(false);
+    expect(graded(5, false).label).toBe('Liesa decks at brackets 4–5 (60)');
+    expect(graded(3, true).tournamentTargets).toBe(false);
+    expect(graded(5, true, targets).tournamentTargets).toBe(false);
   });
 });
 
