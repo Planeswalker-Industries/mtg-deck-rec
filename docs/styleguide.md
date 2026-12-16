@@ -171,6 +171,12 @@ Transitions run `duration-180 ease-table` (the `Button`'s) for colour and lift, 
 `duration-200` for a drawer's slide. Anything longer is a named animation in `globals.css`. `prefers-reduced-motion`
 stops all of them there; motion code still checks `useReducedMotion()` for what it moves itself.
 
+Card plates (`CardPlate`) cascade in as they come into view (`usePlateCascade`, the `plate-cascade` keyframes): each
+flips down like a departures-board flap while it lifts and grows over a long shadow, slaps onto the table and settles,
+55 ms after the plate above it. Plates in the server's HTML are already on screen and stay put; anything a visitor's
+action brings (a build, the List toggle, a card added) cascades. Screenshot recipes run with reduced motion, so
+full-page shots show every plate.
+
 ## Admin
 
 The admin area (React Admin on Material UI) follows the same rules. `components/admin/theme.ts` maps the tokens onto
