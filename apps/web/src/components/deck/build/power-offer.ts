@@ -51,10 +51,11 @@ export async function preparePowerOffer(before: BuildResult, context: RecContext
     lifts = lifts.slice(0, Math.ceil(lifts.length / 2));
     next = await rebuild(lifts);
   }
+  // Fix Now offers only a rebuild that reaches the bracket asked (owner, 2026-12-15): one still under it swapped Gwen's
+  // best cards for owned staples and stayed at bracket 2. The alert then asks for a larger budget instead.
   if (
     !next ||
-    next.estimatedBracket > context.bracket ||
-    next.estimatedBracket < before.estimatedBracket ||
+    next.estimatedBracket !== context.bracket ||
     (next.bracketSignals.competitiveShare ?? 0) <= competitiveShare ||
     next.feasibility.open > before.feasibility.open
   )
