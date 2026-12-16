@@ -39,6 +39,8 @@ const FIRES = [
   ["src/app/api/recs/swap/route.ts", 'export function f() { console.log("x"); }', "no-restricted-properties", "logError"],
   ["src/app/deck/actions.ts", 'export function f() { console.error("x"); }', "no-restricted-properties", "logError"],
   ["src/proxy.ts", 'export function f() { console.error("x"); }', "no-restricted-properties", "logError"],
+  ["src/lib/server/share-plate.tsx", 'export function f() { console.error("x"); }', "no-restricted-properties", "logError"],
+  ["src/app/sitemap.ts", 'export function f() { console.error("x"); }', "no-restricted-properties", "logError"],
   ["src/app/deck/page.tsx", 'export const dynamic = "force-dynamic";', "no-restricted-syntax", "Suspense"],
   ["src/components/x.tsx", 'export const X = () => <p className="text-[13px]">a</p>;', "no-restricted-syntax", "type scale"],
   ["src/components/x.tsx", 'export const c = ["md:text-[0.8rem]"];', "no-restricted-syntax", "type scale"],

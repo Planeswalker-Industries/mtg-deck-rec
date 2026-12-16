@@ -34,8 +34,10 @@ const TEST_OR_SCRIPT_EXTENSIONS = /\.(ts|tsx|js|mjs|cjs|go|sql|sh)$/;
 const TEST_OR_SCRIPT_PATHS = [/(^|\/)[^/]+\.test\.[^/]+$/, /(^|\/)e2e\//, /(^|\/)scripts\//, /^supabase\/tests\//];
 const isTestOrScript = (path) => TEST_OR_SCRIPT_EXTENSIONS.test(path) && TEST_OR_SCRIPT_PATHS.some((pattern) => pattern.test(path));
 
-// Lines that are only a comment (//, /* or a block's * line, SQL --): comments explain the bans and stay quiet.
+// Lines that are only a comment (//, /* or a block's * line, SQL --, a shell #): comments explain the bans and stay quiet.
 const COMMENT_LINE = /^\s*(\/\/|\/\*|\*|--)/;
+const SHELL_COMMENT_LINE = /^\s*#/;
+const isShell = (path) => path.endsWith(".sh");
 
 /** Banned strings: `applies` picks the files, `pattern` the text, `message` says what to do instead. */
 export const BANNED_STRINGS = [
@@ -66,7 +68,7 @@ export function findBannedStrings(path, text) {
   if (rules.length === 0) return [];
   const findings = [];
   text.split(/\r?\n/).forEach((line, index) => {
-    if (COMMENT_LINE.test(line)) return;
+    if (COMMENT_LINE.test(line) || (isShell(path) && SHELL_COMMENT_LINE.test(line))) return;
     for (const rule of rules) {
       if (rule.pattern.test(line)) findings.push({ path, line: index + 1, rule: rule.id, message: rule.message });
     }
@@ -175,14 +177,14 @@ const TYPE_ALIASES = {
   timestamptz: "timestamp with time zone",
 };
 
-/** Split on commas outside parentheses (`numeric(10,2)` stays whole). */
+/** Split on commas outside parentheses and brackets (`numeric(10,2)`, `default array[1,2]` stay whole). */
 function splitTopLevel(text) {
   const parts = [];
   let depth = 0;
   let start = 0;
   for (let index = 0; index < text.length; index++) {
-    if (text[index] === "(") depth++;
-    else if (text[index] === ")") depth--;
+    if (text[index] === "(" || text[index] === "[") depth++;
+    else if (text[index] === ")" || text[index] === "]") depth--;
     else if (text[index] === "," && depth === 0) {
       parts.push(text.slice(start, index));
       start = index + 1;
@@ -223,12 +225,19 @@ function parenthesised(text, open) {
   return null;
 }
 
-const QUALIFIED_NAME = String.raw`(?:(\w+)\.)?(\w+)`;
-const CREATE_FUNCTION = new RegExp(String.raw`^create (or replace )?function ${QUALIFIED_NAME} ?\(`);
-const ALTER_FUNCTION = new RegExp(String.raw`^alter function ${QUALIFIED_NAME}\b`);
-const DROP_FUNCTION = new RegExp(String.raw`^drop function (?:if exists )?(.*)$`);
-const CREATE_TABLE = new RegExp(String.raw`^create (unlogged )?table (?:if not exists )?${QUALIFIED_NAME}\b`);
-const DROP_TABLE = new RegExp(String.raw`^drop table (?:if exists )?(.*)$`);
+// Blanking turns a quoted identifier's quotes into spaces (`public."foo"` reads `public. foo `), so spaces may sit
+// beside the dot.
+const QUALIFIED_NAME = String.raw`(?:(\w+) ?\. ?)?(\w+)`;
+// Procedures start with execute for everyone, as functions do.
+const CREATE_FUNCTION = new RegExp(String.raw`^create (or replace )?(?:function|procedure) ${QUALIFIED_NAME} ?\(`);
+const ALTER_FUNCTION = new RegExp(String.raw`^alter (?:function|procedure) ${QUALIFIED_NAME}\b`);
+const DROP_FUNCTION = new RegExp(String.raw`^drop (?:function|procedure) (?:if exists )?(.*)$`);
+// Views take grants as tables do; a replace keeps the ACL.
+const CREATE_TABLE = new RegExp(
+  String.raw`^create (or replace )?(?:(?:unlogged |temp |temporary )?table|view) (?:if not exists )?${QUALIFIED_NAME}\b`,
+);
+const DROP_TABLE = new RegExp(String.raw`^drop (?:table|view) (?:if exists )?(.*)$`);
+const TEMPORARY = /^create (?:or replace )?(temp|temporary) /;
 // Trigger functions can't be called on their own (Postgres refuses outside a trigger), so their ACL doesn't matter.
 const RETURNS_TRIGGER = /\breturns (event_)?trigger\b/;
 const SETS_NESTLOOP = /\bset enable_nestloop\b/;
@@ -266,7 +275,7 @@ export function checkMigrations(files, after = MIGRATION_CHECK_AFTER) {
         DO_BLOCK.test(statement) && GRANTS_DYNAMICALLY.test(literal) ? literal : GRANT_OR_REVOKE.exec(statement)?.[2],
       )
       .filter((target) => target !== undefined);
-    const nestloopAltered = new Set();
+    const nestloopAltered = new Map(); // name → line of the last `alter … set enable_nestloop`
     const newObjects = []; // { name, kind, line }
     const nestloopCreates = []; // { name, line }
 
@@ -289,7 +298,7 @@ export function checkMigrations(files, after = MIGRATION_CHECK_AFTER) {
         if (!isPublic(schema)) continue;
         if (SETS_NESTLOOP.test(statement)) {
           nestloopNames.add(name);
-          nestloopAltered.add(name);
+          nestloopAltered.set(name, line);
         } else if (RESETS_NESTLOOP.test(statement)) nestloopNames.delete(name);
         continue;
       }
@@ -302,13 +311,15 @@ export function checkMigrations(files, after = MIGRATION_CHECK_AFTER) {
           if (args === undefined) {
             for (const signature of [...signatures]) if (signature.startsWith(`${name}(`)) signatures.delete(signature);
           } else signatures.delete(`${name}(${normalizeArgs(args.slice(1, -1))})`);
+          // The last signature gone takes its settings with it: a later create starts clean.
+          if (![...signatures].some((signature) => signature.startsWith(`${name}(`))) nestloopNames.delete(name);
         }
         continue;
       }
       const createTable = CREATE_TABLE.exec(statement);
       if (createTable) {
         const [, , schema, name] = createTable;
-        if (!isPublic(schema)) continue;
+        if (!isPublic(schema) || TEMPORARY.test(statement)) continue;
         if (!tables.has(name)) newObjects.push({ name, kind: "table", line });
         tables.add(name);
         continue;
@@ -335,12 +346,13 @@ export function checkMigrations(files, after = MIGRATION_CHECK_AFTER) {
       });
     }
     for (const { name, line } of nestloopCreates) {
-      if (nestloopAltered.has(name)) continue;
+      // An alter before the create is undone by it; only one after it counts.
+      if ((nestloopAltered.get(name) ?? 0) > line) continue;
       findings.push({
         path,
         line,
         rule: "migration-nestloop",
-        message: `public.${name} set enable_nestloop in an earlier migration and create or replace resets it: repeat the SET here`,
+        message: `public.${name} set enable_nestloop in an earlier migration and create or replace resets it: repeat the SET here (or \`alter function … reset enable_nestloop\` to drop it)`,
       });
     }
   }
@@ -349,6 +361,9 @@ export function checkMigrations(files, after = MIGRATION_CHECK_AFTER) {
 
 const fileName = (path) => path.slice(path.lastIndexOf("/") + 1);
 
+// Room for `git ls-files` on a repo many times this one's size; Node's default (1 MiB) is too small already.
+const GIT_LS_FILES_MAX_BYTES = 64 * 1024 * 1024;
+
 // --- Main -------------------------------------------------------------------------------------------------------
 
 /** Every file git would track here (committed or new, ignored ones left out), as repo-relative paths. */
@@ -356,7 +371,7 @@ function repoFiles(root) {
   const listed = execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], {
     cwd: root,
     encoding: "utf8",
-    maxBuffer: 64 * 1024 * 1024,
+    maxBuffer: GIT_LS_FILES_MAX_BYTES,
   });
   return [...new Set(listed.split("\0").filter(Boolean))].filter((path) => existsSync(join(root, path)));
 }

@@ -9,7 +9,8 @@ import nextTs from "eslint-config-next/typescript";
 const SRC_FILES = ["src/**/*.{ts,tsx,js,jsx,mjs}"];
 const APP_FILES = ["src/app/**/*.{ts,tsx,js,jsx,mjs}"];
 const OUTSIDE_NEXT_FILES = ["src/lib/server/recs.ts", "src/lib/server/serving.ts"];
-const SERVER_FILES = ["src/lib/server/**/*.ts", "src/app/**/route.ts", "src/app/**/actions.ts", "src/proxy.ts"];
+// Code that runs only on the server. Pages and layouts are left out: a file may be a client component.
+const SERVER_FILES = ["src/lib/server/**/*.{ts,tsx}", "src/app/**/{route,actions,sitemap,robots,manifest}.ts", "src/proxy.ts"];
 /** The logger itself: it writes the console line behind every ticket. */
 const LOGGER_FILE = "src/lib/server/error-log.ts";
 

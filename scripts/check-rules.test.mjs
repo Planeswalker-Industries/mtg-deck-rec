@@ -45,6 +45,13 @@ describe("findBannedStrings", () => {
     assert.deepEqual(findBannedStrings("apps/web/eslint.rules.test.mjs", "card.edhrecRank"), []);
   });
 
+  it("skips # comment lines in shell scripts only", () => {
+    assert.deepEqual(findBannedStrings("apps/web/scripts/x.sh", "  # never call delete_my_account"), []);
+    assert.deepEqual(rulesOf(findBannedStrings("apps/web/scripts/x.sh", "psql -c 'select delete_my_account()'")), [
+      "account-deletion-in-test",
+    ]);
+  });
+
   it("gives the line number", () => {
     const [finding] = findBannedStrings("apps/worker/src/a.ts", "const a = 1;\nconst b = card.edhrecRank;\n");
     assert.equal(finding.line, 2);
@@ -142,6 +149,22 @@ describe("checkMigrations: grants", () => {
     assert.deepEqual(rulesOf(checkMigrations([old, recreated], AFTER)), ["migration-grant"]);
   });
 
+  it("reads procedures and quoted names", () => {
+    const procedure = "create procedure public.p() language sql as $$ select 1 $$;";
+    assert.deepEqual(rulesOf(checkMigrations([migration(NEW, procedure)], AFTER)), ["migration-grant"]);
+    const quoted = 'create function public."f"() returns int language sql as $$ select 1 $$;';
+    assert.deepEqual(rulesOf(checkMigrations([migration(NEW, quoted)], AFTER)), ["migration-grant"]);
+  });
+
+  it("matches a drop by signature when a default holds an array", () => {
+    const old = migration(OLD, "create function public.f(p_a int[] default array[1,2]) returns int language sql as $$ select 1 $$;");
+    const recreated = migration(
+      NEW,
+      "drop function public.f(int[]);\ncreate function public.f(p_a int[]) returns int language sql as $$ select 1 $$;",
+    );
+    assert.deepEqual(rulesOf(checkMigrations([old, recreated], AFTER)), ["migration-grant"]);
+  });
+
   it("checks only files after the cutoff", () => {
     const files = [migration(OLD, "create function public.f() returns int language sql as $$ select 1 $$;")];
     assert.deepEqual(checkMigrations(files, AFTER), []);
@@ -163,6 +186,9 @@ describe("checkMigrations: grants", () => {
     assert.deepEqual(rulesOf(checkMigrations([migration(NEW, "create table if not exists t (a int);")], AFTER)), ["migration-grant"]);
     const granted = `${create}\nrevoke all on public.t from anon, authenticated;\ngrant select on public.t to anon;`;
     assert.deepEqual(checkMigrations([migration(NEW, granted)], AFTER), []);
+    assert.deepEqual(rulesOf(checkMigrations([migration(NEW, "create view public.v as select 1;")], AFTER)), ["migration-grant"]);
+    const view = migration(OLD, "create view public.v as select 1;");
+    assert.deepEqual(checkMigrations([view, migration(NEW, "create or replace view public.v as select 2;")], AFTER), []);
     const existing = migration(OLD, "create table public.t (a int);");
     assert.deepEqual(checkMigrations([existing, migration(NEW, "create table if not exists public.t (a int);")], AFTER), []);
   });
@@ -208,6 +234,20 @@ describe("checkMigrations: enable_nestloop", () => {
       "-- set enable_nestloop = off\ncreate or replace function public.f(p_a integer) returns int language plpgsql " +
       "as $$ begin set enable_nestloop = off; return 1; end $$;";
     assert.deepEqual(rulesOf(checkMigrations([old, migration(NEW, text)], AFTER)), ["migration-nestloop"]);
+  });
+
+  it("does not take an alter placed before the replace that resets it", () => {
+    const text =
+      "alter function public.f(integer) set enable_nestloop = off;\n" +
+      "create or replace function public.f(p_a integer) returns int language sql as $$ select 2 $$;";
+    assert.deepEqual(rulesOf(checkMigrations([migration(OLD, granted(setOff)), migration(NEW, text)], AFTER)), ["migration-nestloop"]);
+  });
+
+  it("forgets the SET once every signature is dropped", () => {
+    const text = granted(
+      "drop function public.f(integer);\n" + "create function public.f(p_a integer) returns int language sql as $$ select 2 $$;",
+    );
+    assert.deepEqual(checkMigrations([migration(OLD, granted(setOff)), migration(NEW, text)], AFTER), []);
   });
 
   it("stops after reset", () => {
