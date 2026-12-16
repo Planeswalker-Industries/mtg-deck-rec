@@ -53,16 +53,13 @@ psql isn't installed locally; use the `docker exec` form above. CI (`.github/wor
 
 ## Rules
 
+Web and UI rules are in [`apps/web/CLAUDE.md`](apps/web/CLAUDE.md), SQL and migration rules in [`supabase/CLAUDE.md`](supabase/CLAUDE.md). Mechanical bans are checks, not prose: `yarn lint` runs ESLint in `apps/web` and `scripts/check-rules.mjs` across the repo, and each message says what to do instead.
+
 ### Database
 
 - **Writes touch only the rows that change.** Diff against the live rows (`is distinct from`, content hashes) and write only the differences; never delete-and-reinsert or rewrite a table for a small change. Merge with `update … from` the changed staged rows, then `insert` the new ones. No materialized views.
-- **Every migration grants explicitly** to the API roles (select for `anon`/`authenticated` on public data, execute only where needed), besides RLS. User writes go through security-definer functions keyed on `auth.uid()`.
 - A new catalog column the upsert fills goes into `content_hash`, or existing rows never get it.
-- Postgres functions take at most 100 arguments: build long lists with `ARRAY[...]`.
 - Jobs reserve their connection through `reserve` (`apps/worker/src/lib/db.ts`), which raises the statement timeout for that session; hosted stops statements after 2 minutes. Hosted jobs use the Supabase session pooler, never the transaction pooler (they need temp tables).
-- Functions that `SET enable_nestloop` must repeat the SET on every `create or replace`.
-- Release: merging a migration to `develop` publishes a Vercel preview that still runs against `main`'s schema. After a release to `main`, confirm hosted `supabase_migrations.schema_migrations` reached the newest version; `db-push.yml` is the fallback.
-- Single-value jsonb or array returns (`my_collection_entries`, `my_owned_card_ids`, `serving_build_pool`) exist so PostgREST's row cap can't truncate them; clamp what anonymous callers may ask for (`app_config.serving_limits`).
 
 ### Accounts and data
 
@@ -74,38 +71,12 @@ psql isn't installed locally; use the `docker exec` form above. CI (`.github/wor
 - Every network input is validated by the zod schemas in `@mtg/core/schemas`. Rate limits live in `app_config.rate_limits`; the visitor key is a salted hash of the first `x-forwarded-for` address.
 - Every scoring change goes through `cli eval:holdout` and its gate; a new score component ships at weight 0 until it passes.
 
-### Web (Next.js 16.3)
-
-APIs differ from older versions. Read `node_modules/next/dist/docs/` before writing Next code.
-
-- `cacheComponents: true`: request-time reads (`useSearchParams`, `params`, cookies) sit inside `<Suspense>`. Pair every `use cache` with `cacheLife`. `revalidateTag` takes a profile argument. `proxy.ts` replaces `middleware.ts`. `export const dynamic` is a build error only `build` catches.
-- `notFound()` or `redirect()` inside `<Suspense>` runs after the shell streamed (200, or a stranded loading page). Real 404s and redirects happen in `proxy.ts`.
-- Recommendations are Route Handlers (`POST /api/recs/{swap,add,cut,build,fix}`) because Server Actions dispatch serially; everything else is a Server Action. Keep `next/cache` imports out of `lib/server/recs.ts` and `serving.ts` so `regress` runs outside Next.
-- Cron routes are authorized by `CRON_SECRET` only, never by `x-vercel-cron-schedule` or the user agent.
-- **Every failure opens an error ticket** (`/admin/errors`): on the server `logError` (`lib/server/error-log.ts`), never a bare `console.error`; in the browser `reportClientError` (`lib/client-error-report.ts`) for what only the browser sees. Give it a dotted `area`, the code and message the visitor got, and `context` of plain facts (sizes, ids, steps), never what the player typed or pasted. A refusal that isn't a bug (a rate limit, a blocked source) is `level: "warning"`; validation errors aren't logged.
-- Production builds need a reachable Supabase (`next build` prerenders `/sitemap.xml`). Keep build-time prerendering away from queries that grow with the catalog.
-
-### UI
-
-[`docs/styleguide.md`](docs/styleguide.md) says which primitive to use for what, and the spacing, type, radius and layer scales. Use a primitive before writing classes, and update the guide in the same change as a new primitive.
-
-- Mobile-first, one light theme: cream paper sheets on a walnut table. The body is the wood; every page section is its own sheet (`Sheet`: square corners, aged rim, soft shadow), wood showing between them, edge to edge on phones. No paper on paper: inside a sheet, separate parts with a `border-seam` rule, never a raised tile. A sheet is never itself the scroll box (sticky sheet, scroll div inside); a sticky bar inside one uses `paper-ground`. Header, footer and the admin frame are the `wood` scope (dark bar over the wood). Every card shown shows its image.
-- Tokens are in `apps/web/src/app/globals.css`, palette step named in a comment beside each value. `--primary` (espresso) is the one interactive colour on paper, on actions, links, focus and the selected state only. Espresso means pressable, and every priority interactable shows it at rest, not only on hover: `outline` buttons an espresso border and text, `ghost` and icon buttons espresso text, toggles and pills espresso text (`TOGGLE_OFF`/`PILL_OFF` in `lib/constants.ts`); a selected toggle keeps that look with a thick espresso edge (`TOGGLE_ON`/`PILL_ON`), never a fill. A page's main action is the `seal` (`SEAL_BUTTON`), its partner `seal-outline`; the solid espresso fill is for the primary buttons named as such. Brass (`--brass`) is decoration on paper (frames, rims, rules) and interactive only on the wood (`--wood-link`). The exceptions: Delete and Remove are red (`destructive`), and a swipe's accept button keeps its job's colour (cut red, add green).
-- Art never sits behind body copy at full strength. Opening screens frame it as an `ArtPlate` beside or above the copy; commander and card pages lay it thin across the first sheet (`ArtHeader`); saved decks put a framed plate beside the copy (`ArtPortraitHeader`). Light text over art uses `text-(--wood-ink)` with `text-on-art` on an onyx ground (`bg-(--wood-bar)`); a red or green chip there gets `paper`. Artist credit links are muted (`CREDIT_LINK` on paper, `ArtCredit` over art), never espresso, in the bottom right corner of the art they credit.
-- Status colours are never espresso: brick red (`--destructive`, `--cut`) for errors, over-target counts and cuts, green (`--success`, `--add`) for good and adds, amber (`--warning`) for warnings, slate (`--replace`) for swaps. Progress bars are ink, except the Deck stats rings (`stat-ring.tsx`): red far short, amber short, green in range (a darker green second lap across it), red over, each with its count, OK, check or warning icon; and the overall score ring (`score-ring.tsx`), a segment per line in the level's colour around the level's icon, beside its count. Every status colour comes with an icon and a label (except the OUT and IN words over a swap's two cards, which are the label alone) (the docked Deck stats bar shows its level's icon alone; its sheet names it); one-line errors use `ErrorText`. Every text and background pair passes WCAG AA.
-- A labelled control explains itself through its label: ink text with an espresso dotted underline (`HINT_TEXT`) that opens the explanation on tap or click, never hover-only. A (?) button is for help with no label to underline.
-- Fonts, self-hosted in `apps/web/src/app/fonts/` (never `next/font/google`): Cormorant Garamond (`font-heading`, 600 and 700, never below `text-lg`) for page and section headings; Alegreya Sans (400 and 700; `font-semibold` renders 700) for everything else, small headings and labels included; Newsreader Italic (`font-drama`) for the buddy's voice only; DM Mono (`font-mono`, 400 only) for standalone numbers. Type scale `text-xs`–`text-4xl`; no arbitrary `text-[…]`. Touch targets at least 44 px on phones.
-- Card images are hotlinked from Scryfall `unoptimized`: pick a `variant` at least twice the rendered width (`small` only for thumbnails up to 73 px, `normal` for every grid, `large` above 244 px). Never cover the lower part of a card: the artist and copyright line must stay visible.
-- On a phone at 390×844, the swipe view's ✓ and ✕ stay on screen without scrolling; re-measure after adding anything above the swipe card or changing the Deck stats footer.
-- Totals and standalone prices render with their as-of date (the docked Deck stats bar excepted: no room, so the date is in its accessible name and the sheet's Budget line shows it); a single card's price beside a suggestion or in a list is just "$4.29", with a dotted underline that opens its date. No "~" on any price: it reads as a minus in DM Mono. Low play rate reads as "rarely played with this commander", never as wrong.
-
 ## Domain conventions
 
 - `CardId` is an int surrogate 1:1 with Scryfall `oracle_id`. Decks and recommendations are oracle-level; collections are printing-level (`PrintingId` = Scryfall card id). Printings are English only.
 - Rules-identical cards with different names stay separate cards (singleton is by name), linked through `cards.equivalence_base_id`.
 - Tagger tags are keyed by UUID, never slug or label. Bulk data holds only direct taggings; parents come through the hierarchy.
 - A card's release month comes from `card_stats.first_printed_at`, never `cards.released_at`.
-- Scryfall `edhrec_rank` is not used anywhere.
 
 ## Coding policy
 
@@ -122,7 +93,7 @@ APIs differ from older versions. Read `node_modules/next/dist/docs/` before writ
   - **Archidekt:** active, through the Go crawl's adapter only. Archidekt gave written permission by email (2026-11-14) for the crawl and for commercial use of its aggregates.
   - **EDHREC:** commander pages as JSON (`sync:edhrec`). Individual decklists (`/deckpreview/`) are never fetched.
   - **Commander Spellbook:** only the daily export on `json.commanderspellbook.com`. Never call `backend.commanderspellbook.com`.
-  - **TopDeck.gg:** active, through its documented API only (`sync:topdeck`, tournament search, the owner's key in `TOPDECK_API_KEY`, never in a browser or the repo). The owner has TopDeck's written permission (confirmed 2026-12-02) for aggregate use in Spell Chasm. Its Developer Terms still apply: a visible "TopDeck.gg" credit and link wherever its data shows, no player names or ids kept, entries TopDeck removes are removed here (`resyncDays`), and its data is never sold or handed on.
+  - **TopDeck.gg:** active, through its documented API only (`sync:topdeck`, tournament search, the owner's key in `TOPDECK_API_KEY`, never in a browser or the repo). The owner has TopDeck's written permission (confirmed 2026-12-02) for aggregate use in Spell Chasm. Its Developer Terms still apply: a visible "TopDeck.gg" credit and link wherever its data shows, no player names or ids kept, entries TopDeck removes are removed here (`resyncDays`), and its data is never sold or handed on. TopDeck decks never affect recommendations unless `app_config.corpus.countTopdeckDecks` is on: every `corpus.decks` stats reader filters through `uncountedSources`.
   - **Moxfield:** off (Cloudflare block). **MTGGoldfish:** allowed, not started; its deck downloads are disallowed.
 - **Share-link imports:** a deck or collection link a user pastes may be fetched, one request per user action (a large Archidekt collection's paged export excepted: up to 20 requests a second apart, four per server call). On a block, show the paste-text fallback.
 - **Third-party decklists are used for aggregates only and never shown to visitors.** The one exception is `/admin/crawls`, for platform admins, `noindex` and `no-store`, read through `admin_*` security-definer functions. EDHREC's numbers and Spellbook's popularity are never displayed. Credit Archidekt, TopDeck.gg and Commander Spellbook with a link wherever their data shows.

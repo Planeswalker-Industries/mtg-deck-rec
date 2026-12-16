@@ -6,7 +6,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint",
+    "lint": "eslint && node --test eslint.rules.test.mjs",
     "typecheck": "next typegen && tsc --noEmit",
     "e2e": "playwright test",
     "smoke": "E2E_SMOKE=1 E2E_BASE_URL=${E2E_BASE_URL:-https://www.spellchasm.com} playwright test",
