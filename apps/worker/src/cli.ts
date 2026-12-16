@@ -70,7 +70,7 @@ Commands:
                             Exits 1 when the gate fails. Report in MTG_DATA_DIR/reports; reads only
   eval:ranker --snapshot file | --from file [--held-after YYYY-MM] [--fit-decks N] [--eval-decks N] [--guard J]
               [--final] [--bracket-test] [--count-topdeck] [--rebuild [--rebuild-decks N] [--collections file] [--pair-gate]]
-              [--band-matched] [--bracket-builds --collections file [--also "name|name"] [--checklist-against file]
+              [--band-matched] [--band-targets] [--bracket-builds --collections file [--also "name|name"] [--checklist-against file]
                 [--pair-gate-at share] [--played-band asked]]
               [--without "feature[,feature…]"] [--row file.json]
               [--journey --ease-row v4.json [--ease-row-pruned v4.json --ease-links N] [--rebuild-decks N]
@@ -101,6 +101,9 @@ Commands:
                             --checklist-against an earlier such file, the report lists every line that got worse.
                             --pair-gate-at builds with the band gate at that share (T145); --played-band asked makes
                             the checklist's "almost never played" read the asked bracket and above (its own switch).
+                            --band-targets (T143) turns scoring.corpus.bandTargets on for the run: --bracket-builds
+                            and --rebuild build at the asked bracket group's targets, from the training decks' groups
+                            (the checklist grades every run against those groups, on or off).
                             --without "new card" also fits the exported v2 row with those features (names from the v2
                             list) held at 0: their columns leave the solve, so the other weights re-fit; graded as
                             "app v2 refit without ..." beside "app v2"; writes learned-ranker-without-<name>-<stamp>.json
@@ -263,6 +266,7 @@ async function main(): Promise<void> {
         countTopdeck: args.includes('--count-topdeck'),
         rebuild: args.includes('--rebuild'),
         bandMatched: args.includes('--band-matched'),
+        bandTargets: args.includes('--band-targets'),
         bracketBuilds: args.includes('--bracket-builds'),
         ...(flagValue(args, '--checklist-against') ? { checklistAgainst: flagValue(args, '--checklist-against') } : {}),
         pairGate: args.includes('--pair-gate'),

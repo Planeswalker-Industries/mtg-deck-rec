@@ -4,6 +4,7 @@ import { loadBracketData } from '../lib/bracket-data';
 import { reserve, type ReservedSql, type Sql } from '../lib/db';
 import {
   addBands,
+  bandStatRows,
   cardStatRows,
   globalStatRows,
   keyStatRows,
@@ -125,7 +126,15 @@ async function rebuildStats(sql: Sql, dirty: readonly Dirty[]): Promise<void> {
   const start = await startRun(sql, 'precompute_commanders', { uri: DIRTY_URI, updatedAt: new Date().toISOString() }, true);
   if (start.kind === 'skipped') return;
   const runId = start.runId;
-  const metrics: SyncMetrics = { commanders: 0, emptied: 0, decksRead: 0, cardRowsWritten: 0, cardRowsRemoved: 0 };
+  const metrics: SyncMetrics = {
+    commanders: 0,
+    emptied: 0,
+    decksRead: 0,
+    cardRowsWritten: 0,
+    cardRowsRemoved: 0,
+    bandRowsWritten: 0,
+    bandRowsRemoved: 0,
+  };
   try {
     const [config, catalog, rolesByCard, brackets, baselineRows] = await Promise.all([
       loadCorpusConfig(sql),
@@ -144,17 +153,20 @@ async function rebuildStats(sql: Sql, dirty: readonly Dirty[]): Promise<void> {
         .filter((b) => !counted.has(`${b.commander_1}:${b.commander_2}`))
         .map((b) => [b.commander_1, b.commander_2] as const);
       const keyRows = keyStatRows(tally.keys);
+      const bandRows = bandStatRows(tally.keys);
       const cardRows = cardStatRows(tally.keys, catalog, baseline, config.shrinkAlpha);
 
       const db = await reserve(sql);
       try {
         await db`begin`;
         try {
-          const merged = await mergeKeyStats(db, keyRows, cardRows, { everyKey: false, emptied });
+          const merged = await mergeKeyStats(db, keyRows, bandRows, cardRows, { everyKey: false, emptied });
           await dequeue(db, batch);
           await db`commit`;
           metrics.cardRowsWritten = (metrics.cardRowsWritten ?? 0) + merged.cardRowsWritten;
           metrics.cardRowsRemoved = (metrics.cardRowsRemoved ?? 0) + merged.cardRowsRemoved;
+          metrics.bandRowsWritten = (metrics.bandRowsWritten ?? 0) + merged.bandRowsWritten;
+          metrics.bandRowsRemoved = (metrics.bandRowsRemoved ?? 0) + merged.bandRowsRemoved;
         } catch (err) {
           await db`rollback`.catch(() => {});
           throw err;
@@ -169,11 +181,13 @@ async function rebuildStats(sql: Sql, dirty: readonly Dirty[]): Promise<void> {
     }
     await finishRun(sql, runId, 'succeeded', {
       rowsRead: metrics.decksRead ?? 0,
-      rowsChanged: (metrics.cardRowsWritten ?? 0) + (metrics.cardRowsRemoved ?? 0),
+      rowsChanged:
+        (metrics.cardRowsWritten ?? 0) + (metrics.cardRowsRemoved ?? 0) + (metrics.bandRowsWritten ?? 0) + (metrics.bandRowsRemoved ?? 0),
       metrics,
       summary:
         `precompute_commanders: ${metrics.commanders} commanders rebuilt from ${metrics.decksRead} decks ` +
-        `(${metrics.emptied} with none left; ${metrics.cardRowsWritten} card rows written, ${metrics.cardRowsRemoved} removed)`,
+        `(${metrics.emptied} with none left; ${metrics.cardRowsWritten} card rows written, ${metrics.cardRowsRemoved} removed; ` +
+        `${metrics.bandRowsWritten} band rows written, ${metrics.bandRowsRemoved} removed)`,
     });
   } catch (err) {
     await finishRun(sql, runId, 'failed', { rowsRead: 0, error: err instanceof Error ? err.message : String(err) }).catch(() => {});

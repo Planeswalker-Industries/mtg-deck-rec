@@ -97,6 +97,26 @@ const MOCK_RAMP_ROLE = 'mock-ramp';
 /** Sample cards that count as ramp in the mock app. */
 const MOCK_RAMP_NAMES = new Set(['Sol Ring', 'Arcane Signet', 'Cultivate', "Kodama's Reach", 'Rampant Growth', 'Command Tower']);
 
+const MOCK_TYPE_TARGETS: StatTargets['types'] = [
+  { cardType: 'creature', label: 'Creatures', target: 26 },
+  { cardType: 'instant', label: 'Instants', target: 10 },
+  { cardType: 'sorcery', label: 'Sorceries', target: 8 },
+  { cardType: 'artifact', label: 'Artifacts', target: 12 },
+  { cardType: 'enchantment', label: 'Enchantments', target: 6 },
+  { cardType: 'planeswalker', label: 'Planeswalkers', target: 1 },
+];
+
+/** A mock bracket group (T143): its land count and curve, the rest as the overall targets, so a bracket change shows. */
+const mockGroup = (label: string, lands: number, curve: number[]): NonNullable<StatTargets['groups']>['low'] => ({
+  source: 'typical',
+  label,
+  lands,
+  basicLands: 20,
+  roles: MOCK_ROLES,
+  curve,
+  types: MOCK_TYPE_TARGETS,
+});
+
 const MOCK_STAT_TARGETS: StatTargets = {
   source: 'typical',
   label: 'Typical decks',
@@ -104,14 +124,13 @@ const MOCK_STAT_TARGETS: StatTargets = {
   basicLands: 20,
   roles: MOCK_ROLES,
   curve: [0, 9, 13, 12, 8, 6, 3, 2],
-  types: [
-    { cardType: 'creature', label: 'Creatures', target: 26 },
-    { cardType: 'instant', label: 'Instants', target: 10 },
-    { cardType: 'sorcery', label: 'Sorceries', target: 8 },
-    { cardType: 'artifact', label: 'Artifacts', target: 12 },
-    { cardType: 'enchantment', label: 'Enchantments', target: 6 },
-    { cardType: 'planeswalker', label: 'Planeswalkers', target: 1 },
-  ],
+  types: MOCK_TYPE_TARGETS,
+  groups: {
+    low: mockGroup('Typical decks at brackets 1–2', 37, [0, 7, 12, 12, 9, 7, 4, 3]),
+    mid: mockGroup('Typical decks at bracket 3', 36, [0, 9, 13, 12, 8, 6, 3, 2]),
+    high: mockGroup('Typical decks at brackets 4–5', 34, [0, 12, 15, 12, 7, 4, 2, 1]),
+    cedh: mockGroup('Typical tournament decks', 30, [0, 18, 17, 10, 5, 2, 1, 0]),
+  },
   colourSourceCap: null,
   bracketLimits: {
     massLandDenialFromBracket: 4,

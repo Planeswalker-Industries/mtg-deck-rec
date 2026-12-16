@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import {
+  askedBandOf,
   cedhRates,
   competitiveShare,
   deckBracket,
@@ -269,7 +270,6 @@ export function runBracketBuilds(input: BracketBuildsInput): string {
     data,
     brackets,
     base,
-    topdeckBase: input.topdeckBase,
     settings,
     buildSettings,
     cardTags: input.cardTags,
@@ -280,16 +280,22 @@ export function runBracketBuilds(input: BracketBuildsInput): string {
   });
   const checklists: { group: 'top' | Stratum; mode: string; ask: string; checklist: BuildChecklist }[] = [];
   const yardstick: BuildChecklist[] = [];
-  /** A build as the app makes one, aiming for the same Deck stats targets the checklist grades it against. */
+  /**
+   * A build as the app makes one, aiming for the same Deck stats targets the checklist grades it against: today's, or
+   * with `scoring.corpus.bandTargets` on the asked bracket's group's, as the app passes Build `targetsAtBracket` (T143).
+   */
   const buildAt = (
     commanderIds: readonly number[],
     model: ReturnType<typeof setModel>,
     ask: Ask,
-    targets: StatTargets,
+    sets: ReturnType<typeof targetsOf>,
     owned?: ReadonlySet<number>,
   ) => {
     // As `buildDeck` aims: Unlimited (5, switch off) at bracket 4's share with no ceiling, tournament play at 5's.
     const { bracket: asked, competitive } = ask;
+    const targets = input.scoring.corpus.bandTargets
+      ? (sets.bandTargets.get(askedBandOf(asked, competitive)) ?? sets.targets)
+      : sets.targets;
     const ceiling = asked === 5 ? null : cuts[(asked + 1) as PowerGroup];
     const target = asked === 2 ? 0 : (cuts[asked === 5 && !competitive ? HIGH_GROUP : asked] ?? 0);
     return buildFor(commanderIds, asked, model, buildSettings, data, brackets, month, owned, {
@@ -299,9 +305,9 @@ export function runBracketBuilds(input: BracketBuildsInput): string {
     });
   };
   /** A set's targets, today's and per bracket group, worked out once per set. */
-  const targetsOf = (key: string, model: ReturnType<typeof setModel>, decks: readonly EvalDeck[]) => {
+  const targetsOf = (model: ReturnType<typeof setModel>, decks: readonly EvalDeck[]) => {
     const targets = grader.targetsFor(model, decks);
-    return { targets, bandTargets: grader.bandTargetsFor(targets, decks, grader.topdeckOf(key)) };
+    return { targets, bandTargets: grader.bandTargetsFor(model, targets, decks) };
   };
   const gradeBuild = (
     name: string,
@@ -334,7 +340,7 @@ export function runBracketBuilds(input: BracketBuildsInput): string {
       const commanderIds = decks[0]!.commanderIds;
       names.set(key, nameOf(commanderIds));
       const model = setModel(commanderIds, training, settings, data);
-      const sets = targetsOf(key, model, decks);
+      const sets = targetsOf(model, decks);
       // The commander's held-out decks by our bracket (5 in the high group), TopDeck's for tournament play.
       const answers = new Map<PowerGroup, EvalDeck[]>(POWER_GROUPS.map((g) => [g, []]));
       for (const d of heldOutByKey.get(key) ?? [])
@@ -344,7 +350,7 @@ export function runBracketBuilds(input: BracketBuildsInput): string {
         const { bracket: asked, competitive } = ask;
         for (const mode of ['allCards', 'collection'] as const) {
           const owned = mode === 'collection' ? input.collection : undefined;
-          const built = buildAt(commanderIds, model, ask, sets.targets, owned);
+          const built = buildAt(commanderIds, model, ask, sets, owned);
           const cardIds = [...built.nonbasic];
           if (input.scoring.corpus.bandMatched && built.estimate !== read(cardIds, commanderIds).shown)
             throw new Error('Build and independent reading differ for ' + names.get(key));
@@ -398,7 +404,7 @@ export function runBracketBuilds(input: BracketBuildsInput): string {
     for (const { key, decks } of top) {
       const commanderIds = decks[0]!.commanderIds;
       const model = setModel(commanderIds, training, settings, data);
-      const sets = targetsOf(key, model, decks);
+      const sets = targetsOf(model, decks);
       // The yardstick: the set's own decks, a spread across its base decks.
       const step = Math.max(1, Math.floor(decks.length / YARDSTICK_DECKS_PER_SET));
       for (let i = 0; i < decks.length && i < step * YARDSTICK_DECKS_PER_SET; i += step)
@@ -415,7 +421,7 @@ export function runBracketBuilds(input: BracketBuildsInput): string {
               model,
               sets,
               ask,
-              buildAt(commanderIds, model, ask, sets.targets, binder.ids),
+              buildAt(commanderIds, model, ask, sets, binder.ids),
               binder.ids,
             ),
           });
@@ -424,7 +430,7 @@ export function runBracketBuilds(input: BracketBuildsInput): string {
       for (const { key, decks } of sample) {
         const commanderIds = decks[0]!.commanderIds;
         const model = setModel(commanderIds, training, settings, data);
-        const sets = targetsOf(key, model, decks);
+        const sets = targetsOf(model, decks);
         for (const mode of ['allCards', 'collection'] as const) {
           const owned = mode === 'collection' ? input.collection : undefined;
           for (const ask of ASKS)
@@ -438,7 +444,7 @@ export function runBracketBuilds(input: BracketBuildsInput): string {
                 model,
                 sets,
                 ask,
-                buildAt(commanderIds, model, ask, sets.targets, owned),
+                buildAt(commanderIds, model, ask, sets, owned),
                 owned,
               ),
             });

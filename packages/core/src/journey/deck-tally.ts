@@ -1,6 +1,7 @@
 // packages/core/src/journey/deck-tally.ts
 import type { Bracket, BracketSignals, CardId, CardSummary, ComboRef, DeckCombo, StatChoices, StatTargets } from '../contract';
 import {
+  askedBandOf,
   bracketLimitUse,
   estimateBracket,
   powerBracket,
@@ -244,6 +245,8 @@ export const curveCardsOff = (bars: readonly Pick<CurveBar, 'value' | 'target'>[
 
 export interface DeckStatsReport {
   label: string;
+  /** The targets are the tournament group's (T143: bracket 5 with the Tournament switch): the sheet credits TopDeck.gg. */
+  tournamentTargets: boolean;
   stats: StatLine[];
   /** The curve as one line: in line with few cards out of place (`CURVE_CARDS_OFF_MAX`), whatever single bars read. */
   curve: { ok: boolean; state: StatState; bars: CurveBar[]; cardsOff: number };
@@ -410,6 +413,7 @@ export function gradeDeck(
   const level: DeckStatsLevel = okCount === total ? 'ok' : okCount >= total * STAT_MILD_SHARE ? 'mild' : 'urgent';
   return {
     label: targets.label,
+    tournamentTargets: targets.groups?.cedh !== undefined && askedBandOf(bracket.chosen, bracket.competitive) === 'cedh',
     stats,
     curve,
     bracket: { ...fit, state: fit.under ? 'under' : fit.ok ? 'ok' : 'over', chosen: bracket.chosen },

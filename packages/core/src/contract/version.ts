@@ -214,10 +214,13 @@
  * (on, the request reads tournament play rates and aims at tournament play; off or absent, bracket 5 reads the high
  * group's), and `competitive` on `saveDeck` and `SavedDeckContents`, kept with the deck. Absent reads as off.
  *
+ * v50 (2026-12-16): Deck stats targets per bracket group (T143; owner approved 2026-12-15). StatTargets gains optional
+ * `groups` (StatTargetsGroup per bracket group: low, mid, high, cedh), sent with `app_config.scoring.corpus.bandTargets`
+ * on, so Deck stats and Fix follow a bracket change with no new request. Additive.
+ *
  * v51 (2026-12-16): the printing a saved deck shows (owner approved 2026-12-16). A resolved decklist line gains optional
  * `printingId` (the printing its set code and collector number name); `saveDeck` takes optional `printings`
  * (DeckPrinting: the printings the list names; absent keeps the stored ones), and the server gives every other card
  * the saver's collection printing. `SavedDeckContents.text` writes a listed printing back onto its line. Additive.
- * (v50 is band-targets' StatTargets.groups.)
  */
 export const CONTRACT_VERSION = 51;

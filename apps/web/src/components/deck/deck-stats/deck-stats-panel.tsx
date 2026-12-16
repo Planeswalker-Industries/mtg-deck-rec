@@ -473,6 +473,8 @@ export function DeckStatsPanel({
   return (
     <div ref={root} className="flex flex-col gap-4">
       <StatsSummary report={report} after={after} corner={money ? <BudgetButton money={money} /> : undefined} onPick={pick} />
+      {/* The tournament group's targets come from TopDeck.gg's decks (T143): credited beside them. */}
+      {report.tournamentTargets && <TopDeckCredit />}
       <Section
         title="Mana and roles"
         tour="deck-stats.rings"
@@ -541,7 +543,7 @@ export function DeckStatsPanel({
           </div>
           {report.bracket.limits.length > 0 && <BracketLimitRows uses={report.bracket.limits} />}
           {/* "Under" is the power reading, from TopDeck.gg's tournament decks. */}
-          {under && <TopDeckCredit />}
+          {under && !report.tournamentTargets && <TopDeckCredit />}
           {!report.bracket.ok && bracketAction && <ActionLink action={bracketAction} className="self-start text-sm" />}
           {report.bracket.combos.length > 0 && (
             <ul aria-label="Combos" className="flex flex-col divide-y divide-seam text-sm">

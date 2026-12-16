@@ -136,6 +136,26 @@ export interface RankCorpus {
    * the decks a band-matched rate is taken over. Absent or null: band-matched scoring reads the rates as served.
    */
   identityBandDeckCounts?: readonly (BracketBandCounts | null)[] | null;
+  /**
+   * The commanders' decks in each bracket group (`commander_band_stats`, T143), at their weights as the overall profile;
+   * read only with `scoring.corpus.bandTargets` on. A group with no decks is absent. Targets and Build's land and role
+   * aims read them through `groupCorpus`; ranking never does.
+   */
+  groups?: Partial<Record<BracketBand, GroupProfile>>;
+}
+
+/** One bracket group's decks for these commanders (T143): the same averages as the overall profile, over that group alone. */
+export interface GroupProfile {
+  /** The group's decks with exactly these commanders, as the label names them. */
+  deckCount: number;
+  /** Own decks plus borrowed partner decks at their weight: what the group's share is taken of. */
+  effectiveDeckCount: number;
+  roleProfile: Readonly<Record<string, number>>;
+  curveProfile: Profile;
+  /** Nonland cards per counted card type; empty when unknown. */
+  typeProfile: Profile;
+  landCount: number | null;
+  basicLandCount: number | null;
 }
 
 /** What deck affinity needs for one deck (T064): the pairs touching its cards and its cards' weights. */

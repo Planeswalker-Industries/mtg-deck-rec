@@ -237,6 +237,43 @@ describe('landTargets', () => {
   });
 });
 
+describe('Build aims at the asked bracket group (T143)', () => {
+  // The high group runs 39 lands and 14 ramp, the low one 33 and 6, both with enough decks to count fully.
+  const groupProfile = (lands: number, ramp: number) => ({
+    deckCount: 200,
+    effectiveDeckCount: 200,
+    roleProfile: { [RAMP]: ramp },
+    curveProfile: {},
+    typeProfile: {},
+    landCount: lands,
+    basicLandCount: 20,
+  });
+  const grouped: RankCorpus = { ...corpus, groups: { high: groupProfile(39, 14), low: groupProfile(33, 6) } };
+  const on: ScoringConfig = { ...TEST_SCORING, corpus: { ...TEST_SCORING.corpus, bandTargets: true } };
+  const landsAt = (bracket: RecContext['bracket'], scoring: ScoringConfig) =>
+    buildDeck(input({ corpus: grouped, scoring, context: context({ bracket }) })).landTarget;
+  const rampAt = (bracket: RecContext['bracket'], scoring: ScoringConfig) => {
+    const result = buildDeck(input({ corpus: grouped, scoring, context: context({ bracket }) }));
+    return deckIds(result).filter((id) => roles.get(id)?.includes(RAMP)).length;
+  };
+
+  it("aims at the group's lands and role quotas with the switch on", () => {
+    expect(landsAt(4, on)).toBe(39);
+    expect(landsAt(2, on)).toBe(33);
+    expect(landsAt(4, on)).toBeGreaterThan(landsAt(2, on));
+    expect(rampAt(4, on)).toBeGreaterThan(rampAt(2, on));
+    // No mid group: bracket 3 reads the overall corpus.
+    expect(landsAt(3, on)).toBe(36);
+  });
+  it('builds exactly as without groups with the switch off', () => {
+    for (const bracket of [2, 3, 4] as const) {
+      expect(buildDeck(input({ corpus: grouped, context: context({ bracket }) }))).toEqual(
+        buildDeck(input({ context: context({ bracket }) })),
+      );
+    }
+  });
+});
+
 describe('affinityTracker', () => {
   it('gives every candidate the affinity deckAffinity gives against the deck so far', () => {
     const lifts = {

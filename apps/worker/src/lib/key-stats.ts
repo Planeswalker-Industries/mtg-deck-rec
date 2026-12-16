@@ -15,8 +15,8 @@ import {
   type CorpusDeck,
   type Exclusion,
 } from './corpus';
-import { bandOf, BRACKET_BANDS, COUNTED_BANDS, deckBracket } from '@mtg/core/commander';
-import { curveBucket, type BracketBandCounts } from '@mtg/core/scoring';
+import { bandOf, BRACKET_BANDS, COUNTED_BANDS, deckBracket, type BracketBand } from '@mtg/core/commander';
+import { curveBucket, type BracketBandCounts, type KeyGroupStats } from '@mtg/core/scoring';
 import { copyRows } from './serving';
 
 /**
@@ -70,14 +70,9 @@ export function addBands(total: BandCounts, bands: Readonly<BandCounts>): void {
 export const bracketCountsJson = (bands: readonly number[] | null): string =>
   JSON.stringify(bands ? Object.fromEntries(BRACKET_BANDS.map((band, i) => [band, bands[i] ?? 0])) : {});
 
-export interface KeyAggregate {
-  commanders: CatalogCard[];
-  identity: number;
+/** A set of decks' shape: roles, curve, types and lands, summed over its decks. */
+export interface BandShape {
   decks: number;
-  /** Decks per source ('archidekt', 'user', ...). */
-  sources: Record<string, number>;
-  /** Decks by last-updated month ('YYYY-MM'). */
-  months: Record<string, number>;
   /** Role tag id → cards in that role, summed over the decks. */
   roleCounts: Record<string, number>;
   /** Curve bucket ('0' to '7') → nonland cards there, summed over the decks (T062). */
@@ -87,6 +82,24 @@ export interface KeyAggregate {
   /** Lands and basic lands, summed over the decks (T062). */
   lands: number;
   basicLands: number;
+}
+
+/** A shape before its first deck. */
+const emptyShape = (): BandShape => ({ decks: 0, roleCounts: {}, curveCounts: {}, typeCounts: {}, lands: 0, basicLands: 0 });
+
+/** The key's counted decks' shape (its own fields), and each bracket group's beside it. */
+export interface KeyAggregate extends BandShape {
+  commanders: CatalogCard[];
+  identity: number;
+  /** Decks per source ('archidekt', 'user', ...). */
+  sources: Record<string, number>;
+  /** Decks by last-updated month ('YYYY-MM'). */
+  months: Record<string, number>;
+  /**
+   * Each bracket group's shape, in `BRACKET_BANDS` order (T143): the counted decks of low, mid and high as `bands`
+   * counts them, then the key's TopDeck decks in cedh, counted or not.
+   */
+  bandShapes: BandShape[];
   /**
    * Decks per bracket band: the counted decks in their band of our estimate (a counted TopDeck deck is high by source),
    * and the key's TopDeck decks in cedh, counted or not (T139).
@@ -153,7 +166,7 @@ export async function tallyDecks(
     const { key, commanders, identity, month, cardIds } = resolved.deck;
     let aggregate = keys.get(key);
     if (!aggregate) keys.set(key, (aggregate = emptyAggregate(commanders, identity)));
-    if (deck.source === TOPDECK_SOURCE) countCedhDeck(aggregate, { month, cardIds }, catalog);
+    if (deck.source === TOPDECK_SOURCE) countCedhDeck(aggregate, { month, cardIds, basicLands: deck.basicLands }, catalog, rolesByCard);
     if (!counted) continue;
 
     const firstSource = sourceByContent.get(deck.contentHash);
@@ -174,16 +187,12 @@ export async function tallyDecks(
 /** A key's counts before its first deck. */
 export function emptyAggregate(commanders: CatalogCard[], identity: number): KeyAggregate {
   return {
+    ...emptyShape(),
     commanders,
     identity,
-    decks: 0,
     sources: {},
     months: {},
-    roleCounts: {},
-    curveCounts: {},
-    typeCounts: {},
-    lands: 0,
-    basicLands: 0,
+    bandShapes: BRACKET_BANDS.map(emptyShape),
     bands: noBands(),
     cards: new Map(),
     cedhCards: new Map(),
@@ -204,8 +213,9 @@ export function deckBracketOf(
 }
 
 /**
- * Adds one deck to its key's counts, in its bracket's band. A card counts only when the deck was updated in or after
- * the card's first-printing month. The tally and the evaluation both count through here, so they agree.
+ * Adds one deck to its key's counts, in its bracket's band, and to that band's shape. A card counts only when the deck
+ * was updated in or after the card's first-printing month. The tally and the evaluation both count through here, so
+ * they agree.
  */
 export function countDeck(
   aggregate: KeyAggregate,
@@ -219,34 +229,50 @@ export function countDeck(
   if (aggregate.decks + 1 >= BAND_PACK_BASE) throw new Error(`commander key ${key} has more decks than the band packing holds`);
   const band = COUNTED_BANDS.indexOf(bandOf(bracket));
   const unit = BAND_UNITS[band] ?? 0;
-  aggregate.decks++;
+  const bandShape = aggregate.bandShapes[band] as BandShape;
   aggregate.bands[band as 0 | 1 | 2]++;
   bump(aggregate.sources, deck.source);
   bump(aggregate.months, deck.month);
   for (const id of deck.cardIds) {
     const releaseMonth = catalog.get(id)?.releaseMonth ?? null;
     if (releaseMonth === null || deck.month >= releaseMonth) aggregate.cards.set(id, (aggregate.cards.get(id) ?? 0) + unit);
-    for (const role of rolesByCard.get(id) ?? []) bump(aggregate.roleCounts, role);
-    tallyShape(aggregate, catalog.get(id));
   }
-  aggregate.lands += deck.basicLands;
-  aggregate.basicLands += deck.basicLands;
+  addToShape(aggregate, deck, catalog, rolesByCard);
+  addToShape(bandShape, deck, catalog, rolesByCard);
+}
+
+/** Adds one deck's roles, curve, types and lands to a shape. */
+function addToShape(
+  shape: BandShape,
+  deck: { cardIds: Iterable<number>; basicLands: number },
+  catalog: ReadonlyMap<number, CatalogCard>,
+  rolesByCard: ReadonlyMap<number, readonly string[]>,
+): void {
+  shape.decks++;
+  for (const id of deck.cardIds) {
+    for (const role of rolesByCard.get(id) ?? []) bump(shape.roleCounts, role);
+    tallyShape(shape, catalog.get(id));
+  }
+  shape.lands += deck.basicLands;
+  shape.basicLands += deck.basicLands;
 }
 
 /**
- * Adds one TopDeck deck to its key's cedh group (T139): the key's cEDH decks and, from each card's first-printing month
- * on as `countDeck` counts, the cards it runs. Nothing else of the key moves.
+ * Adds one TopDeck deck to its key's cedh group (T139): the key's cEDH decks, the group's shape (T143) and, from each
+ * card's first-printing month on as `countDeck` counts, the cards it runs. Nothing else of the key moves.
  */
 export function countCedhDeck(
   aggregate: KeyAggregate,
-  deck: { month: string; cardIds: Iterable<number> },
+  deck: { month: string; cardIds: Iterable<number>; basicLands: number },
   catalog: ReadonlyMap<number, CatalogCard>,
+  rolesByCard: ReadonlyMap<number, readonly string[]>,
 ): void {
   aggregate.bands[CEDH_INDEX as 3]++;
   for (const id of deck.cardIds) {
     const releaseMonth = catalog.get(id)?.releaseMonth ?? null;
     if (releaseMonth === null || deck.month >= releaseMonth) aggregate.cedhCards.set(id, (aggregate.cedhCards.get(id) ?? 0) + 1);
   }
+  addToShape(aggregate.bandShapes[CEDH_INDEX] as BandShape, deck, catalog, rolesByCard);
 }
 
 /** Decks running a card, from its packed band counts. */
@@ -341,6 +367,44 @@ export interface CardStatRow {
   band_cedh: number;
 }
 
+/** A shape's per-deck averages, to two places: what commander_stats and commander_band_stats hold, parsed. */
+function shapeAverages(shape: BandShape): Omit<KeyGroupStats, 'band' | 'deckCount'> & { landCount: number; basicLandCount: number } {
+  const average = (counts: Record<string, number>) =>
+    Object.fromEntries(Object.entries(counts).map(([entry, cards]) => [entry, perDeck(cards, shape.decks)]));
+  return {
+    roleProfile: average(shape.roleCounts),
+    curveProfile: average(Object.fromEntries(Object.entries(shape.curveCounts).sort(([x], [y]) => Number(x) - Number(y)))),
+    typeProfile: average(shape.typeCounts),
+    landCount: perDeck(shape.lands, shape.decks),
+    basicLandCount: perDeck(shape.basicLands, shape.decks),
+  };
+}
+
+/** A shape's per-deck profiles, as commander_stats and commander_band_stats hold them. */
+function shapeProfiles(
+  shape: BandShape,
+): Pick<KeyStatRow, 'role_profile' | 'curve_profile' | 'type_profile' | 'land_count' | 'basic_land_count'> {
+  const a = shapeAverages(shape);
+  return {
+    role_profile: JSON.stringify(a.roleProfile),
+    curve_profile: JSON.stringify(a.curveProfile),
+    type_profile: JSON.stringify(a.typeProfile),
+    land_count: a.landCount,
+    basic_land_count: a.basicLandCount,
+  };
+}
+
+/**
+ * A key's bracket groups that hold decks, as the app parses their commander_band_stats rows (T143): the evaluation's
+ * groups come from the same rounded averages the app reads.
+ */
+export function keyGroupStats(a: Pick<KeyAggregate, 'bandShapes'>): KeyGroupStats[] {
+  return BRACKET_BANDS.flatMap((band, i) => {
+    const shape = a.bandShapes[i];
+    return shape && shape.decks > 0 ? [{ band, deckCount: shape.decks, ...shapeAverages(shape) }] : [];
+  });
+}
+
 export function keyStatRows(keys: ReadonlyMap<string, KeyAggregate>): KeyStatRow[] {
   return [...keys].map(([key, a]) => ({
     key,
@@ -351,21 +415,31 @@ export function keyStatRows(keys: ReadonlyMap<string, KeyAggregate>): KeyStatRow
     deck_count: a.decks,
     source_counts: JSON.stringify(a.sources),
     deck_months: JSON.stringify(a.months),
-    role_profile: JSON.stringify(
-      Object.fromEntries(Object.entries(a.roleCounts).map(([role, cards]) => [role, Math.round((cards / a.decks) * 100) / 100])),
-    ),
-    curve_profile: JSON.stringify(
-      Object.fromEntries(
-        Object.entries(a.curveCounts)
-          .sort(([x], [y]) => Number(x) - Number(y))
-          .map(([bucket, cards]) => [bucket, perDeck(cards, a.decks)]),
-      ),
-    ),
-    type_profile: JSON.stringify(Object.fromEntries(Object.entries(a.typeCounts).map(([type, cards]) => [type, perDeck(cards, a.decks)]))),
-    land_count: perDeck(a.lands, a.decks),
-    basic_land_count: perDeck(a.basicLands, a.decks),
+    ...shapeProfiles(a),
     bracket_counts: bracketCountsJson(a.bands),
   }));
+}
+
+/** One bracket group's shape for a key (T143): a commander_band_stats row. */
+export interface BandStatRow {
+  key: string;
+  band: BracketBand;
+  deck_count: number;
+  role_profile: string;
+  curve_profile: string;
+  type_profile: string;
+  land_count: number;
+  basic_land_count: number;
+}
+
+/** Each key's bracket groups that hold decks, profiled per deck as `keyStatRows` profiles the key. */
+export function bandStatRows(keys: ReadonlyMap<string, KeyAggregate>): BandStatRow[] {
+  return [...keys].flatMap(([key, a]) =>
+    BRACKET_BANDS.flatMap((band, i) => {
+      const shape = a.bandShapes[i];
+      return shape && shape.decks > 0 ? [{ key, band, deck_count: shape.decks, ...shapeProfiles(shape) }] : [];
+    }),
+  );
 }
 
 /** Each key's cards: decks running them, decks updated since their release, inclusion shrunk toward the baseline p0. */
@@ -526,6 +600,7 @@ const KEY_COLUMNS = [
   'basic_land_count',
   'bracket_counts',
 ];
+const BAND_COLUMNS = ['key', 'band', 'deck_count', 'role_profile', 'curve_profile', 'type_profile', 'land_count', 'basic_land_count'];
 const CARD_COLUMNS = [
   'key',
   'card_id',
@@ -539,18 +614,28 @@ const CARD_COLUMNS = [
   'band_cedh',
 ];
 
+/** What a merge wrote and removed. */
+export interface MergedKeyStats {
+  cardRowsWritten: number;
+  cardRowsRemoved: number;
+  bandRowsWritten: number;
+  bandRowsRemoved: number;
+}
+
 /**
- * Writes staged key stats: new keys get their commander_keys row, then each staged key's commander_stats and
- * commander_card_stats rows that changed. With `everyKey`, the stage is the whole corpus, so stats of keys missing from
- * it go; otherwise only the staged keys (and the `emptied` ones, commanders whose decks are all gone) are touched.
- * Call inside a transaction on the connection that staged.
+ * Writes staged key stats: new keys get their commander_keys row, then each staged key's commander_stats,
+ * commander_band_stats and commander_card_stats rows that changed. With `everyKey`, the stage is the whole corpus, so
+ * stats of keys missing from it go; otherwise only the staged keys (and the `emptied` ones, commanders whose decks are
+ * all gone) are touched. A staged key's bracket group missing from `bandRows` loses its row. Call inside a transaction
+ * on the connection that staged.
  */
 export async function mergeKeyStats(
   db: ReservedSql,
   keyRows: readonly KeyStatRow[],
+  bandRows: readonly BandStatRow[],
   cardRows: readonly CardStatRow[],
   { everyKey, emptied = [] }: { everyKey: boolean; emptied?: readonly (readonly [number, number])[] },
-): Promise<{ cardRowsWritten: number; cardRowsRemoved: number }> {
+): Promise<MergedKeyStats> {
   await db`
     create temp table if not exists stg_keys (
       key text primary key,
@@ -583,13 +668,32 @@ export async function mergeKeyStats(
       band_cedh integer not null
     )
   `;
+  await db`
+    create temp table if not exists stg_band_stats (
+      key text not null,
+      band text not null,
+      deck_count integer not null,
+      role_profile text not null,
+      curve_profile text not null,
+      type_profile text not null,
+      land_count real not null,
+      basic_land_count real not null,
+      primary key (key, band)
+    )
+  `;
   await db`create temp table if not exists stg_emptied (commander_1 integer not null, commander_2 integer not null)`;
-  await db`truncate stg_keys, stg_card_stats, stg_emptied`;
+  await db`truncate stg_keys, stg_band_stats, stg_card_stats, stg_emptied`;
   await copyRows(
     db,
     'stg_keys',
     KEY_COLUMNS,
     keyRows.map((r) => KEY_COLUMNS.map((c) => r[c as keyof KeyStatRow])),
+  );
+  await copyRows(
+    db,
+    'stg_band_stats',
+    BAND_COLUMNS,
+    bandRows.map((r) => BAND_COLUMNS.map((c) => r[c as keyof BandStatRow])),
   );
   await copyRows(
     db,
@@ -658,6 +762,42 @@ export async function mergeKeyStats(
                         excluded.curve_profile, excluded.type_profile, excluded.land_count, excluded.basic_land_count)
   `;
 
+  // A group's row goes when the group (or its key) has no decks any more; the rest change only where they differ.
+  const [bandsRemoved] = await db<{ n: number }[]>`
+    with removed as (
+      delete from public.commander_band_stats b
+      where (${everyKey} or exists (select 1 from stg_scope s where s.id = b.commander_key_id))
+        and not exists (
+          select 1 from stg_band_stats s join stg_key_ids i on i.key = s.key where i.id = b.commander_key_id and s.band = b.band
+        )
+      returning 1
+    )
+    select count(*)::int as n from removed
+  `;
+  const [bandsWritten] = await db<{ n: number }[]>`
+    with written as (
+      insert into public.commander_band_stats as b
+        (commander_key_id, band, deck_count, role_profile, curve_profile, type_profile, land_count, basic_land_count)
+      select i.id, s.band, s.deck_count, s.role_profile::jsonb, s.curve_profile::jsonb, s.type_profile::jsonb, s.land_count,
+             s.basic_land_count
+      from stg_band_stats s
+      join stg_key_ids i on i.key = s.key
+      on conflict (commander_key_id, band) do update set
+        deck_count = excluded.deck_count,
+        role_profile = excluded.role_profile,
+        curve_profile = excluded.curve_profile,
+        type_profile = excluded.type_profile,
+        land_count = excluded.land_count,
+        basic_land_count = excluded.basic_land_count,
+        computed_at = now()
+      where (b.deck_count, b.role_profile, b.curve_profile, b.type_profile, b.land_count, b.basic_land_count)
+        is distinct from (excluded.deck_count, excluded.role_profile, excluded.curve_profile, excluded.type_profile,
+                          excluded.land_count, excluded.basic_land_count)
+      returning 1
+    )
+    select count(*)::int as n from written
+  `;
+
   await db`drop table if exists stg_commander_card_rows`;
   await db`
     create temp table stg_commander_card_rows (
@@ -712,5 +852,10 @@ export async function mergeKeyStats(
     )
     select count(*)::int as n from written
   `;
-  return { cardRowsWritten: written?.n ?? 0, cardRowsRemoved: removed?.n ?? 0 };
+  return {
+    cardRowsWritten: written?.n ?? 0,
+    cardRowsRemoved: removed?.n ?? 0,
+    bandRowsWritten: bandsWritten?.n ?? 0,
+    bandRowsRemoved: bandsRemoved?.n ?? 0,
+  };
 }
