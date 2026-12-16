@@ -5,6 +5,7 @@ import Link from "next/link";
 import type { Route } from "next";
 import type { Bracket, DeckBudget } from "@mtg/core/contract";
 import { CEDH_BRACKET } from "@mtg/core/commander";
+import { capBlocksSpend } from "@mtg/core/scoring";
 import { deckBudgetSchema } from "@mtg/core/schemas";
 import { cn } from "cn";
 import { ErrorText } from "@/components/ui/error-text";
@@ -39,6 +40,9 @@ const FIELDS: readonly { key: Field; label: string; help: string }[] = [
 
 /** The typed text as a dollar amount: blank is none, anything else not a number is NaN (the schema refuses it). */
 const amountOf = (text: string): number | undefined => (text.trim() === "" ? undefined : Number(text.trim().replace(/^\$/, "")));
+
+/** What the form says when Max per card is $0 and there is money to spend: nothing could be bought. */
+export const CAP_BLOCKS_SPEND_ERROR = "Max per card is $0, so nothing can be bought. Raise it or leave it blank.";
 
 /** What the Bracket label opens. */
 const BRACKET_HELP =
@@ -116,6 +120,8 @@ export function BudgetFields({
     setText({ cardCapUsd: textOf(budget?.cardCapUsd), spendUsd: textOf(budget?.spendUsd) });
     setError(null);
   }
+  // $0 a card with money to spend: Max per card is the field to fix, and Build and Analyze wait until it is.
+  const capBlocks = error === null && capBlocksSpend(budget);
 
   function change(field: Field, value: string) {
     const next = { ...text, [field]: value };
@@ -155,7 +161,8 @@ export function BudgetFields({
                 autoComplete="off"
                 placeholder="No limit"
                 value={text[key]}
-                aria-invalid={error !== null && amountOf(text[key]) !== undefined}
+                aria-invalid={(error !== null && amountOf(text[key]) !== undefined) || (capBlocks && key === "cardCapUsd")}
+                aria-describedby={capBlocks && key === "cardCapUsd" ? `${id}-cap-error` : undefined}
                 onChange={(e) => change(key, e.target.value)}
                 maxLength={MAX_BUDGET_INPUT_CHARS}
                 className="pl-6 font-mono"
@@ -165,6 +172,7 @@ export function BudgetFields({
         ))}
       </div>
       {error && <ErrorText>{error}</ErrorText>}
+      {capBlocks && <ErrorText id={`${id}-cap-error`}>{CAP_BLOCKS_SPEND_ERROR}</ErrorText>}
       {budget?.spendUsd === 0 && importHref && (
         <p className="text-sm text-muted-foreground">
           With $0 we can only use cards you own.{" "}

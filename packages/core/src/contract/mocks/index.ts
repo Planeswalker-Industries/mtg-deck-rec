@@ -761,7 +761,18 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
         const eligible = mockCards
           .filter((c) => !taken.has(c.id) && !isBasicLand(c) && withinIdentity(c, identity))
           .filter((c) => context.includeGameChangers || !c.gameChanger);
-        const heldBack = power ? [...eligible].sort((a, b) => rate(b) - rate(a) || a.id - b.id).slice(0, MOCK_LIFT_CARDS) : [];
+        const dearestFirst = (list: readonly CardSummary[]) => [...list].sort((a, b) => rate(b) - rate(a) || a.id - b.id);
+        const heldBack = power ? dearestFirst(eligible).slice(0, MOCK_LIFT_CARDS) : [];
+        // A deck already holding the cards a build would hold back (Fix Now's rebuild reserves them) reaches its bracket,
+        // since Fix Now offers only a rebuild that does.
+        const reachesPower =
+          power &&
+          dearestFirst(
+            mockCards.filter((c) => !isBasicLand(c) && withinIdentity(c, identity) && (context.includeGameChangers || !c.gameChanger)),
+          )
+            .filter((c) => !context.deck.commanders.includes(c.id))
+            .slice(0, MOCK_LIFT_CARDS)
+            .every((c) => taken.has(c.id));
         // The mock catalog is small: every eligible card the collection supplies, best first, up to the nonland slots.
         const candidates = eligible
           .filter((c) => !heldBack.includes(c))
@@ -822,7 +833,8 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
         const gameChangerCount = [...commanders, ...cards.map((s) => s.card)].filter((c) => c.gameChanger).length;
         const groups = new Map<CardCategory, BuildCard[]>();
         for (const s of cards) groups.set(s.category, [...(groups.get(s.category) ?? []), s]);
-        const estimatedBracket: Bracket = gameChangerCount === 0 ? 2 : gameChangerCount <= 3 ? 3 : 4;
+        const rulesBracket: Bracket = gameChangerCount === 0 ? 2 : gameChangerCount <= 3 ? 3 : 4;
+        const estimatedBracket: Bracket = reachesPower ? (Math.max(rulesBracket, context.bracket) as Bracket) : rulesBracket;
         // Brackets 4 and 5 only: a power reading from price, under the bracket, with the held-back cards as lifts.
         const spells = cards.map((s) => s.card).filter((c) => !isBasicLand(c));
         const share = spells.length ? spells.reduce((sum, c) => sum + rate(c), 0) / spells.length : 0;

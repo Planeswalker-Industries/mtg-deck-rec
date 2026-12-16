@@ -262,7 +262,7 @@ function shortfallReason(result: BuildResult, bracket: Bracket): string {
   if (!s) return "Couldn’t reach the target";
   if (s.unrestricted !== null && s.unrestricted >= bracket && s.missingIds.length > 0) return "Insufficient collection options";
   if (s.excludesGameChangers) return "Game Changers excluded";
-  if (s.budgeted) return "Insufficient budget";
+  if (s.budgeted) return BUDGET_SHORT_TITLE;
   if (result.confidence !== "full") return "Rarely played commander";
   if (s.openSlots > 0) return "Not enough cards to fill the deck";
   return "Commander’s card pool tops out";
@@ -339,6 +339,11 @@ function BracketWarning({
   // Still asking Build whether a fix exists: the button holds its place, so nothing jumps when the answer lands.
   const finding = !approved && !tournament && !current;
   const reason = shortfallReason(result, context.bracket);
+  // No fix reaches the bracket within the budget: the alert asks for a larger one (owner, 2026-12-15), unless the
+  // Game Changers switch is what holds the build back.
+  const shortfall = result.shortfall;
+  const askBudget = !offer && !finding && !tournament && shortfall?.budgeted === true && !shortfall.excludesGameChangers;
+  const description = askBudget ? `${BUDGET_SHORT_TITLE}. Increase it to reach bracket ${context.bracket}.` : reason;
   const dismiss = () => {
     setDismissed(result);
     onGone();
@@ -377,7 +382,7 @@ function BracketWarning({
                 {approved ? "Cards added" : `Sub Bracket ${context.bracket}`}
               </AlertTitle>
               <AlertDescription className="leading-5 text-foreground">
-                {approved ? `Brings deck to bracket ${result.estimatedBracket}!` : reason}
+                {approved ? `Brings deck to bracket ${result.estimatedBracket}!` : description}
               </AlertDescription>
             </>
           )}

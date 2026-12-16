@@ -11,6 +11,7 @@ export function ErrorText({
   as: Tag = "p",
   alert = true,
   className,
+  id,
 }: {
   children: ReactNode;
   /** `li` in a list of issues. */
@@ -18,9 +19,11 @@ export function ErrorText({
   /** Announced when it appears. Off in a list of standing issues, which would otherwise all be read out at once. */
   alert?: boolean;
   className?: string;
+  /** For the control it explains to point at (`aria-describedby`). */
+  id?: string;
 }) {
   return (
-    <Tag role={alert ? "alert" : undefined} className={cn("flex items-start gap-1.5 text-sm text-destructive", className)}>
+    <Tag id={id} role={alert ? "alert" : undefined} className={cn("flex items-start gap-1.5 text-sm text-destructive", className)}>
       <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
       <span>{children}</span>
     </Tag>
