@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { BracketRules } from '../formats/commander/bracket';
 import { statTargetsFor } from './stat-targets';
-import type { RankCorpus } from './rank';
+import type { GroupProfile, RankCorpus } from './rank';
 
 const rules: BracketRules = {
   massLandDenialTagIds: ['t1'],
@@ -123,5 +123,55 @@ describe('statTargetsFor', () => {
       twoCardComboFromBracket: 1,
       gameChangerCategories: [],
     });
+  });
+});
+
+describe('statTargetsFor bracket groups (T143)', () => {
+  const group = (decks: number, over: Partial<GroupProfile> = {}): GroupProfile => ({
+    deckCount: decks,
+    effectiveDeckCount: decks,
+    roleProfile: { ramp: 8 },
+    curveProfile: { '1': 15, '2': 20 },
+    typeProfile: { creature: 20 },
+    landCount: 30,
+    basicLandCount: 10,
+    ...over,
+  });
+  it('sends no groups key without groups in the corpus', () => {
+    const t = statTargetsFor(input(corpus(102)));
+    expect('groups' in t).toBe(false);
+    expect('groups' in statTargetsFor(input(null))).toBe(false);
+  });
+  it("reads a full group's own profile, blended toward typical by the commander's share only", () => {
+    const t = statTargetsFor(input(corpus(102, { groups: { high: group(100) } })));
+    const high = t.groups!.high!;
+    expect(high.label).toBe('Liesa decks at brackets 4–5 (100)');
+    expect(high.source).toBe('commander');
+    expect(high.lands).toBe(30);
+    expect(high.basicLands).toBe(10);
+    expect(high.roles[0]!.target).toBe(8);
+    expect(high.curve).toEqual([0, 15, 20, 0, 0, 0, 0, 0]);
+    expect(high.types.map((x) => x.target)).toEqual([20, 0, 0, 0, 0, 0]);
+    // The overall lines are today's.
+    expect(t.lands).toBe(33);
+    expect(t.label).toBe('Liesa decks (102)');
+  });
+  it('leaves out groups too small to move the targets', () => {
+    const t = statTargetsFor(input(corpus(102, { groups: { low: group(10), high: group(100) } })));
+    expect(Object.keys(t.groups!)).toEqual(['high']);
+  });
+  it('says when other decks filled a group out', () => {
+    const part = statTargetsFor(input(corpus(102, { groups: { mid: group(60) } }))).groups!.mid!; // group share 0.5
+    expect(part.label).toBe('Liesa decks at bracket 3 (60), filled out with other Liesa decks');
+    expect(part.lands).toBe(31.5);
+    const thin = statTargetsFor(input(corpus(60, { groups: { cedh: group(40) } }))).groups!.cedh!; // 0.25, then 0.5
+    expect(thin.label).toBe('Liesa tournament decks (40), filled out with other Liesa decks and typical decks');
+    expect(thin.source).toBe('blended');
+    expect(thin.lands).toBe(34.1);
+    const pooled = statTargetsFor(input(corpus(102, { groups: { high: group(40, { effectiveDeckCount: 100 }) } })));
+    expect(pooled.groups!.high!.label).toBe('Liesa decks at brackets 4–5 (40) with partner decks');
+  });
+  it('sends no groups when the commander has too few decks to count', () => {
+    expect(statTargetsFor(input(corpus(10, { groups: { high: group(10) } }))).groups).toBeUndefined();
   });
 });

@@ -65,6 +65,11 @@ export const scoringConfigSchema = z.object({
      * Absent or false: over every deck, as before.
      */
     bandMatched: z.boolean().optional(),
+    /**
+     * Deck stats, Fix, Add's band check, the buying lines and Build aim at the asked bracket group's targets
+     * (`commander_band_stats`, T143); ranking keeps the overall profile. Absent or false: nothing reads the groups.
+     */
+    bandTargets: z.boolean().optional(),
   }),
   swap: z.object({
     /** Candidates below this tag similarity don't do the same job. */

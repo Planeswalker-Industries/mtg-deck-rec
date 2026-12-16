@@ -213,5 +213,9 @@
  * The estimate can be 5 by the rules alone. The Tournament (cEDH) switch: `RecContext.competitive`, read only at bracket 5
  * (on, the request reads tournament play rates and aims at tournament play; off or absent, bracket 5 reads the high
  * group's), and `competitive` on `saveDeck` and `SavedDeckContents`, kept with the deck. Absent reads as off.
+ *
+ * v50 (2026-12-16): Deck stats targets per bracket group (T143; owner approved 2026-12-15). StatTargets gains optional
+ * `groups` (StatTargetsGroup per bracket group: low, mid, high, cedh), sent with `app_config.scoring.corpus.bandTargets`
+ * on, so Deck stats and Fix follow a bracket change with no new request. Additive.
  */
-export const CONTRACT_VERSION = 49;
+export const CONTRACT_VERSION = 50;

@@ -1,4 +1,5 @@
 import type { CardSummary } from './cards';
+import type { BracketBand } from '../formats/commander/bracket';
 import type { ComboRef } from './recs';
 import type { Bracket, CardId, ColorIdentity, CommanderKeyId, DeckId, Finish, IsoDateTime } from './ids';
 
@@ -169,6 +170,24 @@ export interface StatTargets {
    */
   colourSourceCap: number | null;
   bracketLimits: BracketLimits;
+  /**
+   * Each bracket group's targets (v50), with `app_config.scoring.corpus.bandTargets` on: the group's decks blended toward
+   * the commander's overall ones by the group's own decks, then toward typical decks as above. Readers take them through
+   * `targetsAtBracket`. Absent when the switch is off; a group too small to move the targets is absent.
+   */
+  groups?: Partial<Record<BracketBand, StatTargetsGroup>>;
+}
+
+/** One bracket group's Deck stats targets (v50): the lines `targetsAtBracket` lays over the overall ones. */
+export interface StatTargetsGroup {
+  source: StatTargetSource;
+  /** "Atraxa decks at brackets 4–5 (812)", "… (40), filled out with other Atraxa decks". */
+  label: string;
+  lands: number;
+  basicLands: number;
+  roles: StatTargets['roles'];
+  curve: number[];
+  types: StatTargets['types'];
 }
 
 /**

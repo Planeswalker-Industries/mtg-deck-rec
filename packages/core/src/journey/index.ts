@@ -12,5 +12,6 @@ export * from './buy-for';
 export * from './round-spend';
 export * from './card-sort';
 export * from './stat-ring';
+export * from './bracket-targets';
 export * from './assemble';
 export * from './partner-results';
