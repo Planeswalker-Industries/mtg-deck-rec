@@ -1,6 +1,6 @@
 # Open tasks
 
-Open work, most important first: the order is the priority. A ticket holds only what is left to do. No checked boxes, state snapshots or history: git has those. A closed ticket becomes one sentence in [`tasks_closed.md`](tasks_closed.md). Ids are never reused; the next new id is T147. The admin panel's Tickets screen (`/admin/tickets`) reads both files, so keep the shapes below.
+Open work, most important first: the order is the priority. A ticket holds only what is left to do. No checked boxes, state snapshots or history: git has those. A closed ticket becomes one sentence in [`tasks_closed.md`](tasks_closed.md). Ids are never reused; the next new id is T148. The admin panel's Tickets screen (`/admin/tickets`) reads both files, so keep the shapes below.
 
 - **Now**: in progress or next up.
 - **Next**: ready, after Now.
@@ -32,13 +32,13 @@ Ops · Owner only: dashboards, superuser and the owner's own files · Absorbs T0
 - [ ] Re-export the How it works MP4s in `apps/web/public/home` with `-movflags +faststart -an` (each has its index at the end and an empty audio track, so Safari reads the end of the file first); `-an` on the WebMs too
 - [ ] `EMAIL_FROM` and `MAILPIT_URL=http://127.0.0.1:56324` in `apps/web/.env.local`, so the reply test in `e2e/feedback.spec.ts` runs instead of skipping
 
-### T143: Deck stats targets per bracket
-
-Scoring · Owner, 2026-12-15: a spell-heavy commander's bracket 4 deck shouldn't be held to its bracket 2 decks' spread. Plan `docs/plan_files/2026-12-15-band-targets.md` (local), branch `band-targets`
-
-- [ ] Sprint end: review, mock build, e2e, PR
-
 ## Next
+
+### T147: Colour sources per bracket group
+
+Scoring · Found by T143 (2026-12-16) · With band targets on, bracket 5 cEDH aims at fewer lands and basics but keeps every group's colour-source minimums, so 26 of the 31 checklist lines worse by 2+ builds were colour sources at 5 cEDH (worst: ManaBox, White sources 18 → 12 of 25)
+
+- [ ] Colour-source minimums read the asked group's land count (or the group's own sources), behind the band-targets switch, judged by the Build checklist
 
 ### T146: Set-mates lead Add from a collection
 
