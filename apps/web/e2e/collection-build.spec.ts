@@ -4,6 +4,7 @@ import {
   expect,
   fillDecklist,
   ignoreBuildGaps,
+  keepShortBuild,
   openSwap,
   test,
   type Locator,
@@ -55,6 +56,13 @@ test("a short collection build: Add runs out, offers singles, then basics for th
   const built = page.getByRole("region", { name: "Your built deck" });
   await expect(built).toBeVisible({ timeout: RECS_WAIT_MS });
   await expect(built.getByText(/^\d+ match(es)?$/)).toBeVisible();
+  // The collection ran out: a popup asks for a bigger budget (T144). Change budget goes back to the start; Keep this
+  // build stays.
+  const short = page.getByRole("dialog", { name: "Insufficient Budget" });
+  await expect(short).toBeVisible();
+  await expect(short.getByRole("button", { name: "Change budget" })).toBeVisible();
+  await short.getByRole("button", { name: "Keep this build" }).click();
+  await expect(short).toBeHidden();
   // A line the collection couldn't fill asks for an answer before Next Steps opens.
   await ignoreBuildGaps(page);
   await built.getByRole("button", { name: "Next Steps" }).click();
@@ -123,6 +131,7 @@ test("a collection build asks about each gap: Allow buying adds cards to buy, Ig
   await page.getByRole("button", { name: "Build deck" }).click();
   const built = page.getByRole("region", { name: "Your built deck" });
   await expect(built).toBeVisible({ timeout: RECS_WAIT_MS });
+  await keepShortBuild(page);
 
   // Next Steps waits for an answer to every line the collection ran out of.
   const gaps = built.getByRole("list", { name: "What your collection ran out of" });

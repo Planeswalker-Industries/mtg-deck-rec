@@ -78,6 +78,8 @@ import {
   aggregate,
   acrossSources,
   buildTraining,
+  landEntryOf,
+  loadManaFields,
   countedDecks,
   decksBySource,
   eligibleCandidate,
@@ -104,7 +106,7 @@ import {
   type Training,
 } from './eval-holdout';
 import { loadCollections } from './eval-collections';
-import { runRebuild } from './eval-rebuild';
+import { pairGateKeys, runRebuild } from './eval-rebuild';
 import { runBracketBuilds } from './eval-bracket-builds';
 import { runJourney } from './eval-journey';
 
@@ -1747,6 +1749,10 @@ export async function evalRanker({
   bandMatched = false,
   bracketBuilds = false,
   also,
+  checklistAgainst,
+  pairGate = false,
+  pairGateAt,
+  playedBand = 'all',
   journey = false,
   swapPick,
   fixPick,
@@ -1803,6 +1809,17 @@ export async function evalRanker({
   bandMatched?: boolean;
   /** With `bracketBuilds`: commanders built beside the top ones, by the start of their name. */
   also?: readonly string[];
+  /** With `bracketBuilds`: an earlier Build checklist summary to list what got worse against (T142). */
+  checklistAgainst?: string;
+  /** With `rebuild`: the pair gate's arms and pick (T145) in place of the scorer arms. */
+  pairGate?: boolean;
+  /** With `bracketBuilds`: build with the band gate at this threshold, own pairs gated (T145). */
+  pairGateAt?: number;
+  /**
+   * With `bracketBuilds`: where the checklist's "almost never played" reads a card's rate, every bracket ('all', as
+   * T142) or the asked bracket's band and above ('asked', T145). Its own switch: `pairGateAt` never moves it.
+   */
+  playedBand?: 'all' | 'asked';
   /** The journey test (T125 Task 7b) on this split: EASE in Swap and Fix, with the v4 row from `easeRowFile`. */
   journey?: boolean;
   /** The swap arm the development half chose, for the final half's verdict. */
@@ -1870,11 +1887,28 @@ export async function evalRanker({
   // (T139); the bracket check also reads cEDH rates from it and recovery at 5 from the held-out side.
   const topdeck = topdeckSplit(data, heldAfter);
   // Memory: the run never reads the full deck list again (the base holds its own filtered copies), nor EDHREC's pages
-  // (off in every arm) or the mana fields (the repair check's). Dropping them frees about a gigabyte of heap.
+  // (off in every arm) or, outside the build tests, the mana fields. Dropping them frees about a gigabyte of heap.
   data.decks = [];
   data.pages = new Map();
-  // The journey test's repair check reads the mana fields; every other part leaves them.
-  if (!journey) data.mana = new Map();
+  const builds = rebuild || journey || bracketBuilds;
+  if (!builds) data.mana = new Map();
+  // Builds read the mana each card makes (Build's mana base, T144), as do the repair check and the Build checklist's
+  // colour rows; a snapshot taken without it reads it from the local database, whose card ids a local snapshot shares.
+  if (builds && data.mana.size === 0) {
+    if (snapshot.remote) throw new Error('eval:ranker: this hosted snapshot has no mana fields, which builds need. Take a new one.');
+    const sql = connect();
+    try {
+      for (const [id, fields] of await loadManaFields(sql)) data.mana.set(id, fields);
+    } finally {
+      await sql.end();
+    }
+    console.log(`eval:ranker: the snapshot had no mana fields; read ${data.mana.size} cards' from the local database.`);
+  }
+  // Builds read which lands enter tapped (T144), from the snapshot's Tagger tags as the app's serving reads them.
+  if (builds) {
+    data.landEntry ??= landEntryOf(data, content.cardTags, content.tagIds);
+    console.log(`eval:ranker: ${data.landEntry.tapped.size} lands always enter tapped, ${data.landEntry.mayTap.size} may.`);
+  }
   console.log(
     `eval:ranker: snapshot ${snapshot.takenAt} (${snapshot.remote ? 'remote' : 'local'}), ${deckCount} decks: ${base.length} base (${baseBySource}), ${fit.length} fit, ` +
       `${heldOutCount} held out after ${heldAfter} in the ${final ? 'final' : 'development'} half (${graded.length} graded).`,
@@ -1921,13 +1955,25 @@ export async function evalRanker({
   }
   if (bracketBuilds) {
     if (!collections) throw new Error('eval:ranker --bracket-builds needs --collections (a file from eval:collections --manabox).');
-    const manabox = loadCollections(collections).collections.find((c) => c.name === 'manabox');
+    const loaded = loadCollections(collections).collections;
+    const manabox = loaded.find((c) => c.name === 'manabox');
     if (!manabox) throw new Error(`eval:ranker --bracket-builds: ${collections} has no ManaBox collection.`);
+    // The Build checklist also builds the top sets from the smallest and the largest other collection (T142), named by
+    // size only: they are players' collections, read for aggregates.
+    const others = loaded.filter((c) => c !== manabox).sort((a, b) => a.cardIds.length - b.cardIds.length);
+    const binders = [...new Set([others[0], others.at(-1)])].flatMap((c, i) =>
+      c
+        ? [{ label: `${i === 0 ? 'small' : 'large'} binder (${c.cardIds.length.toLocaleString('en-US')} cards)`, ids: new Set(c.cardIds) }]
+        : [],
+    );
     const candidateRow: unknown = rowFile ? JSON.parse(readFileSync(rowFile, 'utf8')) : null;
     const learned = withLearned(snapshot.scoring, candidateRow ?? snapshot.learnedRanker);
     if (!learned?.learned) throw new Error('eval:ranker --bracket-builds: no learned row (the snapshot has none and no --row).');
     const buildScoring = parseScoringConfig(learned);
     if (bandMatched) buildScoring.corpus.bandMatched = true;
+    // The checklist's bar is the snapshot's own gate, read before `--pair-gate-at` moves Build's (T145).
+    const playedMin = buildScoring.build.pairGatePlayedMin ?? 0;
+    if (pairGateAt !== undefined) buildScoring.build = { ...buildScoring.build, ...pairGateKeys({ bandMin: pairGateAt }) };
     const file = runBracketBuilds({
       data,
       brackets,
@@ -1940,11 +1986,18 @@ export async function evalRanker({
       cardTags: content.cardTags,
       tagIds: content.tagIds,
       collection: new Set(manabox.cardIds),
+      binders,
+      keywords: content.keywords,
       ...(also ? { also } : {}),
+      ...(checklistAgainst ? { checklistAgainst } : {}),
+      playedMin,
+      playedBand,
       describe:
         `Run ${new Date().toISOString()} on the ${snapshot.remote ? 'hosted' : 'local'} snapshot of ${snapshot.takenAt}: decks updated after ${heldAfter} held out; ` +
         `every rate, pair and cut point from ${base.length} base decks (${baseBySource}; TopDeck ${config.countTopdeckDecks ? 'counted' : 'not counted'} in the rates). ` +
-        `Band-matched blend and Build ceiling: ${bandMatched ? 'on' : 'off'}. Learned row: ${rowFile ? `the row from ${rowFile}` : "the snapshot's"} (${buildScoring.learned?.fittedOn ?? 'no fit note'}). EDHREC off.`,
+        `Band-matched blend and Build ceiling: ${bandMatched ? 'on' : 'off'}. Learned row: ${rowFile ? `the row from ${rowFile}` : "the snapshot's"} (${buildScoring.learned?.fittedOn ?? 'no fit note'}). ` +
+        `Pair gate: ${pairGateAt === undefined ? "the snapshot's" : `the band gate at ${pairGateAt}, own pairs gated`}. ` +
+        `"Almost never played" reads ${playedBand === 'asked' ? "the asked bracket's band and above" : 'every bracket'}. EDHREC off.`,
     });
     console.log(`eval:ranker --bracket-builds: report in ${file} (${Math.round((Date.now() - started) / MS_PER_SECOND)} s).`);
     return;
@@ -1969,6 +2022,7 @@ export async function evalRanker({
       ...(rebuildDecks ? { decks: rebuildDecks } : {}),
       ...(collections ? { collections: loadCollections(collections) } : {}),
       final,
+      pairGate,
       describe:
         `Run ${new Date().toISOString()} on the ${snapshot.remote ? 'hosted' : 'local'} snapshot of ${snapshot.takenAt}: decks updated after ${heldAfter} held out; ` +
         `every rate, pair and donor deck from ${base.length} base decks (${baseBySource}; TopDeck ${config.countTopdeckDecks ? 'counted' : 'not counted'}), ` +
@@ -2192,9 +2246,7 @@ export async function evalRanker({
             .map((x) => x.id),
         );
         if (live) {
-          const scores = c.app.ids.map((_, row) =>
-            learnedLinearScore(learnedAddFeatures(c.app.inputs[row]!, live), live),
-          );
+          const scores = c.app.ids.map((_, row) => learnedLinearScore(learnedAddFeatures(c.app.inputs[row]!, live), live));
           rankings.set(
             LIVE_ARM,
             c.app.ids

@@ -104,6 +104,7 @@ import {
   type ScoringConfig,
   type SourceDeckTotals,
   type WeightedSampler,
+  type LandEntry,
 } from '@mtg/core/scoring';
 import { DATA_DIR } from '../lib/config';
 import {
@@ -164,6 +165,9 @@ import { edhrecProfiles, loadEdhrecPages, loadPairPoolDepth, type PageRows } fro
  * older decks). Writes a report to `$MTG_DATA_DIR/reports`; reads only.
  */
 
+/** Exit code of a run with nothing to grade: neither a pass (0) nor a failed gate (1), so no script reads it as cleared. */
+const EXIT_NOT_GRADED = 2;
+
 /** Hidden and planted cards are drawn per deck from the seed and the deck's id, so both runs see the same ones. */
 export const HIDE_SALT = 'hide';
 const PLANT_SALT = 'plant';
@@ -189,6 +193,29 @@ export type EvalSection = (typeof OPTIONAL_SECTIONS)[number];
 const QUICK_SECTIONS: readonly EvalSection[] = ['cuts', 'collection'];
 /** `--only` may name adds too, which always run. */
 const ALWAYS_SECTION = 'adds';
+/**
+ * `scoring.build` keys only Build reads (`buildDeck`). Its land counts and colour caps aren't among them: Add's mana fix,
+ * the repair check and Deck stats read those too.
+ */
+export const BUILD_ONLY_KEYS = ['scorer', 'qualityFloor', 'pairGatePlayedMin', 'pairGateBands', 'pairGateOwnPairs'] as const;
+/** The one section that builds decks. */
+const BUILD_SECTION: EvalSection = 'builds';
+
+/**
+ * The keys a candidate file sets, when they are all Build-only keys and the run doesn't build: nothing the run grades reads
+ * them, so the candidate ranks every graded deck as today's settings do and its pass would repeat the baseline's. Null
+ * when the candidate pass has something to grade.
+ */
+export function unreadCandidateKeys(overrides: unknown, sections: ReadonlySet<EvalSection>): string[] | null {
+  if (sections.has(BUILD_SECTION) || overrides === null || typeof overrides !== 'object') return null;
+  const { scoring, ...rest } = overrides as Record<string, unknown>;
+  if (Object.keys(rest).length > 0 || scoring === null || typeof scoring !== 'object') return null;
+  const { build, ...otherScoring } = scoring as Record<string, unknown>;
+  if (Object.keys(otherScoring).length > 0 || build === null || typeof build !== 'object') return null;
+  const keys = Object.keys(build);
+  const buildOnly = (key: string) => (BUILD_ONLY_KEYS as readonly string[]).includes(key);
+  return keys.length > 0 && keys.every(buildOnly) ? keys : null;
+}
 /** The repair check asks for the top bracket, so no bracket rule is in play: the damage doesn't touch one. */
 const REPAIR_BRACKET: Bracket = 5;
 /** Every candidate is ranked when grading, not a display-sized slice. */
@@ -248,13 +275,93 @@ export interface Data {
   /** Each card's global staple score (card_stats, from printings, not the corpus), as the app serves it (T083). */
   staples: Map<number, number>;
   /**
-   * The mana each card makes or finds, as the app's card summaries carry it. Only the repair check reads it: the other
-   * tests' cards stay as they were graded before, without it.
+   * The mana each card makes or finds, as the app's card summaries carry it. Builds (`buildCards`), the repair check
+   * and the Build checklist read it; the add lists leave it, since their mana weight is 0.
    */
   mana: Map<number, ManaFields>;
+  /**
+   * Which lands enter tapped, always or maybe (T144), as `serving_build_pool` serves them to Build. Absent from a
+   * snapshot: `eval:ranker` fills it from the snapshot's Tagger tags.
+   */
+  landEntry?: LandEntry;
 }
 
 type ManaFields = Pick<CardSummary, 'producedMana' | 'findsMana' | 'findsBasicOnly' | 'layout'>;
+
+interface ManaRow {
+  produced_mana: string[] | null;
+  fetchable_mana: string[] | null;
+  fetchable_basic_only: boolean | null;
+  layout: string | null;
+}
+
+/** A card's mana fields as the app's summaries carry them. */
+function manaFieldsOf(d: ManaRow): ManaFields {
+  const producedMana = manaLetters(d.produced_mana ?? []);
+  const findsMana = manaLetters(d.fetchable_mana ?? []);
+  return {
+    ...(producedMana ? { producedMana } : {}),
+    ...(findsMana ? { findsMana } : {}),
+    ...(findsMana && d.fetchable_basic_only ? { findsBasicOnly: true } : {}),
+    ...(d.layout ? { layout: d.layout } : {}),
+  };
+}
+
+/** Tagger "tapland": non-basic lands that come into play tapped (`land_entry` in app_config holds the same id). */
+export const TAPLAND_TAG_ID = '66cf0e37-bf81-4ef6-9b07-f319f44efe7c';
+/** Tagger "conditional-tapland": lands that enter tapped or untapped by a condition (shock, check, fast lands). */
+export const CONDITIONAL_TAPLAND_TAG_ID = 'f45f1a50-c48d-4312-87b0-ef7fd4b43852';
+
+/**
+ * Which lands enter tapped, as `serving_build_pool` serves them to Build (T144): always (Tagger `tapland`, not
+ * `conditional-tapland`) or maybe (`conditional-tapland`). Nonland cards (a spell with a land back face) are left out.
+ */
+export function landEntryOf(
+  data: Pick<Data, 'nonland'>,
+  cardTags: ReadonlyMap<number, readonly number[]>,
+  tagIds: readonly string[],
+): LandEntry {
+  const tapped = tagIds.indexOf(TAPLAND_TAG_ID);
+  const conditional = tagIds.indexOf(CONDITIONAL_TAPLAND_TAG_ID);
+  if (tapped < 0 || conditional < 0) throw new Error('The snapshot lacks the tapland tags.');
+  const entry = { tapped: new Set<number>(), mayTap: new Set<number>() };
+  for (const [id, tags] of cardTags) {
+    if (data.nonland.has(id)) continue;
+    if (tags.includes(conditional)) entry.mayTap.add(id);
+    else if (tags.includes(tapped)) entry.tapped.add(id);
+  }
+  return entry;
+}
+
+/** Which lands enter tapped (`Data.landEntry`), read as `serving_build_pool` reads it: the tag ids in `land_entry`. */
+export async function loadLandEntry(sql: Sql): Promise<LandEntry> {
+  const rows = await sql<{ card_id: number; conditional: boolean }[]>`
+    with g as (
+      select (value ->> 'tappedTagId')::uuid as tapped, (value ->> 'conditionalTagId')::uuid as conditional
+      from public.app_config where key = 'land_entry'
+    )
+    select t.card_id, bool_or(k.ancestor_id = g.conditional) as conditional
+    from g
+    join public.tag_closure k on k.ancestor_id in (g.tapped, g.conditional)
+    join public.card_tags t on t.tag_id = k.descendant_id
+    group by t.card_id
+  `;
+  return {
+    tapped: new Set(rows.filter((r) => !r.conditional).map((r) => r.card_id)),
+    mayTap: new Set(rows.filter((r) => r.conditional).map((r) => r.card_id)),
+  };
+}
+
+/**
+ * Every live card's mana fields (`Data.mana`), for a snapshot taken without them: the Build checklist's colour rows
+ * read them (T142). Card ids are the database's own, which a local snapshot shares.
+ */
+export async function loadManaFields(sql: Sql): Promise<Map<number, ManaFields>> {
+  const rows = await sql<(ManaRow & { id: number })[]>`
+    select id, produced_mana, fetchable_mana, fetchable_basic_only, layout from public.cards where deleted_at is null
+  `;
+  return new Map(rows.map((d) => [d.id, manaFieldsOf(d)]));
+}
 
 /**
  * Our bracket for a deck, as the precompute's tally rules it (`deckBracketOf`): from every signal (Game Changers, mass
@@ -355,7 +462,7 @@ export const mean = (xs: readonly number[]) => (xs.length === 0 ? 0 : xs.reduce(
 
 export async function loadData(sql: Sql, config: CorpusConfig): Promise<Data> {
   const catalog = await loadCatalog(sql);
-  const [details, roleRows, targetsRow, pages, snapshot, stapleRows] = await Promise.all([
+  const [details, roleRows, targetsRow, pages, snapshot, stapleRows, landEntry] = await Promise.all([
     sql<
       {
         id: number;
@@ -380,6 +487,7 @@ export async function loadData(sql: Sql, config: CorpusConfig): Promise<Data> {
     loadEdhrecPages(sql),
     sql<{ month: string | null }[]>`select to_char(max(fetched_at), 'YYYY-MM') as month from corpus.edhrec_commanders`,
     sql<{ card_id: number; staple_score: number }[]>`select card_id, staple_score from public.card_stats`,
+    loadLandEntry(sql),
   ]);
   const staples = new Map(stapleRows.map((r) => [r.card_id, r.staple_score]));
 
@@ -391,14 +499,7 @@ export async function loadData(sql: Sql, config: CorpusConfig): Promise<Data> {
   for (const d of details) {
     const c = catalog.get(d.id);
     if (!c) continue;
-    const producedMana = manaLetters(d.produced_mana ?? []);
-    const findsMana = manaLetters(d.fetchable_mana ?? []);
-    mana.set(d.id, {
-      ...(producedMana ? { producedMana } : {}),
-      ...(findsMana ? { findsMana } : {}),
-      ...(findsMana && d.fetchable_basic_only ? { findsBasicOnly: true } : {}),
-      ...(d.layout ? { layout: d.layout } : {}),
-    });
+    mana.set(d.id, manaFieldsOf(d));
     const summary: CardSummary = {
       id: d.id as CardId,
       oracleId: d.oracle_id as OracleId,
@@ -472,6 +573,7 @@ export async function loadData(sql: Sql, config: CorpusConfig): Promise<Data> {
     basics,
     staples,
     mana,
+    landEntry,
   };
 }
 
@@ -1167,6 +1269,15 @@ export interface BuildOptions {
   competitive?: boolean;
   /** How far role quotas fill (`BuildInput.roleFill`). */
   roleFill?: 'target' | 'lowEdge';
+  /** false: the build reads no pairs, own or global, whatever the scorer (the rebuild test's no-pair build, T145). */
+  pairs?: boolean;
+  /**
+   * Deck stats' targets, as the app passes them (`BuildInput.statTargets`): Build then fills card types and the curve
+   * toward them. Without them it fills roles and lands only.
+   */
+  statTargets?: StatTargets;
+  /** Which lands enter tapped (`BuildInput.landEntry`, T144), as the app serves them. */
+  landEntry?: LandEntry;
 }
 
 /**
@@ -1185,7 +1296,13 @@ export function buildFor(
   month: string,
   owned?: ReadonlySet<number>,
   options: BuildOptions = {},
-): Built & { estimate: Bracket; winPlan: ReturnType<typeof buildDeck>['winPlan']; basicCards: { name: string; quantity: number }[] } {
+): Built & {
+  estimate: Bracket;
+  winPlan: ReturnType<typeof buildDeck>['winPlan'];
+  basicCards: { name: string; quantity: number }[];
+  /** The basic lands by card id, for a tally of the build (the Build checklist, T142). */
+  basicEntries: { id: number; quantity: number }[];
+} {
   const commanders = new Set(commanderIds);
   // Only cards printed by `month` (T120), as `suggestedAdds` deals them.
   const printed = (id: number) => couldHaveRun(data.facts.get(id)?.releaseMonth ?? null, month);
@@ -1209,14 +1326,9 @@ export function buildFor(
       if (c.pieces.every((p) => reachable.has(p)) && c.commanderPieces.every((p) => commanders.has(p))) combos.set(c.variantId, c);
     }
   }
-  const cards = new Map<number, RankCard>();
-  for (const id of reachable) {
-    const card = data.cards.get(id);
-    if (card) cards.set(id, card);
-  }
-  for (const card of data.basics.values()) cards.set(card.summary.id as number, card);
+  const { cards, basics: basicLands } = buildCards(reachable, data);
   // The pair gate and the scorer per mode come from `settings.scoring.build`, as in the app.
-  const affinity = model.affinityFor(poolIds, 0, () => false);
+  const affinity = options.pairs === false ? null : model.affinityFor(poolIds, 0, () => false);
   const built = buildDeck({
     context: {
       deck: { commanders: commanderIds as CardId[], cards: [] },
@@ -1239,11 +1351,13 @@ export function buildFor(
     availability: owned ? availability({ owned: new Map([...owned].map((id) => [id, 1])), builtDecks: [] }, new Map()) : null,
     bracketFacts: { rules: brackets.rules, cards: brackets.cards, combos: [...combos.values()] },
     affinity: affinity ? { lifts: affinity.lifts, weights: affinity.weights } : null,
-    basics: data.basics,
+    basics: basicLands,
     staples: data.staples,
     month,
     ...(options.powerLimit ? { powerLimit: options.powerLimit } : {}),
     ...(options.roleFill ? { roleFill: options.roleFill } : {}),
+    ...(options.statTargets ? { statTargets: options.statTargets } : {}),
+    ...((options.landEntry ?? data.landEntry) ? { landEntry: options.landEntry ?? data.landEntry } : {}),
   });
   const nonbasic = built.groups.flatMap((g) => g.cards.map((c) => c.card.id as number));
   const basics = built.basics.reduce((n, b) => n + b.quantity, 0);
@@ -1253,6 +1367,7 @@ export function buildFor(
     estimate: built.estimatedBracket,
     winPlan: built.winPlan,
     basicCards: built.basics.map(({ card, quantity }) => ({ name: card.name, quantity })),
+    basicEntries: built.basics.map(({ card, quantity }) => ({ id: card.id as number, quantity })),
     nonbasic: new Set(nonbasic),
     lands: nonbasic.filter((id) => !data.nonland.has(id)).length + basics,
     basics,
@@ -1261,6 +1376,29 @@ export function buildFor(
     scores: new Map(picked.map((c) => [c.card.id as number, c.score])),
     open: built.feasibility.open,
   };
+}
+
+/**
+ * The cards a build reads, as the app's summaries carry them: every reachable card and each basic land, with the mana it
+ * makes or finds (`Data.mana`). Build's mana base reads those fields; without them no land, basics included, counts as
+ * a source of any colour (T144).
+ */
+export function buildCards(
+  reachable: Iterable<number>,
+  data: Pick<Data, 'cards' | 'basics' | 'mana'>,
+): { cards: Map<number, RankCard>; basics: Map<BasicColour, RankCard> } {
+  const withMana = (card: RankCard): RankCard => {
+    const fields = data.mana.get(card.summary.id as number);
+    return fields ? { ...card, summary: { ...card.summary, ...fields } } : card;
+  };
+  const cards = new Map<number, RankCard>();
+  for (const id of reachable) {
+    const card = data.cards.get(id);
+    if (card) cards.set(id, withMana(card));
+  }
+  const basics = new Map([...data.basics].map(([colour, card]) => [colour, withMana(card)] as const));
+  for (const card of basics.values()) cards.set(card.summary.id as number, card);
+  return { cards, basics };
 }
 
 export function roleCounts(cardIds: readonly number[], data: Data): Map<string, number> {
@@ -1295,7 +1433,7 @@ export interface RepairGrade {
  * Deck stats' targets for a commander set as the evaluation knows them: the lands, roles and curve a build aims for.
  * The app blends them toward typical decks and adds card types; the training decks hold neither.
  */
-function repairTargets(model: SetModel, settings: Settings, data: Data, brackets: BracketData): StatTargets {
+export function repairTargets(model: SetModel, settings: Settings, data: Data, brackets: BracketData): StatTargets {
   const { lands, basics } = landTargets(model.corpus, model.mask, settings.scoring);
   const curve = curveTargetsFor(model.corpus, settings.scoring);
   return {
@@ -2107,7 +2245,9 @@ export async function evalHoldout({
   const started = Date.now();
   try {
     const loadFrom = performance.now();
-    const source = snapshotIn ? fromSnapshot(snapshotIn) : await fromDatabase(sql as Sql);
+    const source = snapshotIn
+      ? await fromSnapshot(snapshotIn, sections.has('builds') || sections.has('repair'))
+      : await fromDatabase(sql as Sql);
     const { config, scoringValue, pairsValue, pairPoolDepth, data } = source;
     setup.ms.load = performance.now() - loadFrom;
     const baseSettings: Settings = {
@@ -2139,6 +2279,17 @@ export async function evalHoldout({
 
     // The candidate is read first, so a malformed file stops the run before the long part.
     const candidateSettings = candidatePath ? readCandidate(candidatePath, baseSettings) : null;
+    const unread = candidatePath ? unreadCandidateKeys(JSON.parse(readFileSync(candidatePath, 'utf8')), sections) : null;
+    if (unread) {
+      // Stops before the training, the long part: both passes would rank every graded deck the same.
+      console.log(
+        `eval:holdout: nothing to grade. The candidate sets only Build's ${unread.map((k) => `\`${k}\``).join(', ')}, which no ` +
+          `section of this run reads (sections: ${[ALWAYS_SECTION, ...sections].join(', ')}), so it ranks every held-out deck as ` +
+          "today's settings do. This is not a pass. Build's own test is `eval:ranker --rebuild`; `--only builds` grades its builds here.",
+      );
+      process.exitCode = EXIT_NOT_GRADED;
+      return;
+    }
     // Brackets first: the training counts each deck in its bracket's band, as the precompute does.
     const brackets = anchoredBrackets(source.brackets ?? (await loadBracketData(sql as Sql)), trainable);
     // Each arm trains on the sources its settings count; an arm that counts the same ones shares the training.
@@ -2284,8 +2435,24 @@ async function fromDatabase(sql: Sql): Promise<Source> {
   };
 }
 
-function fromSnapshot(file: string): Source {
+async function fromSnapshot(file: string, builds: boolean): Promise<Source> {
   const s = readSnapshot(file);
+  // A snapshot from before the field has none at all.
+  s.data.mana ??= new Map();
+  // Builds and the repair check read the mana each card makes (`buildCards`, T144): a snapshot taken without it reads
+  // it from the local database, whose card ids a local snapshot shares. Other sections never need it.
+  if (builds && s.data.mana.size === 0) {
+    if (s.remote) throw new Error('eval:holdout: this hosted snapshot has no mana fields, which builds need. Take a new one.');
+    const sql = connect();
+    try {
+      for (const [id, fields] of await loadManaFields(sql)) s.data.mana.set(id, fields);
+    } finally {
+      await sql.end();
+    }
+    console.log(`eval:holdout: the snapshot had no mana fields; read ${s.data.mana.size} cards' from the local database.`);
+  }
+  // Builds read which lands enter tapped (T144), from the snapshot's Tagger tags.
+  s.data.landEntry ??= landEntryOf(s.data, s.content.cardTags, s.content.tagIds);
   return {
     config: s.config,
     scoringValue: withLearned(s.scoring, s.learnedRanker),

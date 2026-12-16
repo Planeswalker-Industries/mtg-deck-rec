@@ -640,9 +640,25 @@ export function changeGuard(
 }
 
 /**
+ * Where a lift list aims: the bracket's power window, [target, ceiling), and the power rates of the deck's nonland cards
+ * now, which the lifts replace.
+ */
+export interface LiftAim {
+  spellRates: readonly number[];
+  target: number;
+  ceiling: number;
+}
+
+/**
  * Rank missing improvements, owned first, and take them while they fit together: `allowed` sees the cards taken so far,
  * so the lifts as a set stay within every limit (`changeGuard`'s `alsoAdding`). Ownership is a preference, never a
  * claim of availability.
+ *
+ * With an `aim`, the list is sized to the window rather than filled to `MAX_LIFT_CARDS`: each lift is read as taking the
+ * place of the deck's lowest-rated spell, a card that would carry the projected share to the ceiling is passed over for
+ * a milder one, and the list stops once the share reaches the middle of the window (the target itself when there is no
+ * ceiling). A window can be narrower than one strong card (hosted's bracket 3, 2026-12), so ten strong lifts at once
+ * overshoot it; the rebuild that checks the offer still has the last word.
  */
 export function liftCards(
   catalog: PowerCatalog,
@@ -651,14 +667,30 @@ export function liftCards(
   share: number,
   allowed: (id: number, picked: readonly number[]) => boolean,
   owned: (id: number) => boolean = () => false,
+  aim?: LiftAim,
 ): CardId[] {
   const ranked = [...catalog]
     .filter(([id, c]) => !held.has(id) && c.legal && !c.land && !(c.identity & ~mask) && c.rate > share)
     .sort(([a, x], [b, y]) => Number(owned(b)) - Number(owned(a)) || y.rate - x.rate || a - b);
+  const aimAt = aim ? (Number.isFinite(aim.ceiling) ? (aim.target + aim.ceiling) / 2 : aim.target) : null;
+  // The deck's spells, weakest first: the ones the lifts are read as replacing, in turn.
+  const replaced = [...(aim?.spellRates ?? [])].sort((a, b) => a - b);
+  let sum = replaced.reduce((total, rate) => total + rate, 0);
+  let count = replaced.length;
+  let projected = count ? sum / count : share;
   const picked: CardId[] = [];
-  for (const [id] of ranked) {
-    if (picked.length >= MAX_LIFT_CARDS) break;
-    if (allowed(id, picked)) picked.push(id as CardId);
+  for (const [id, card] of ranked) {
+    if (picked.length >= MAX_LIFT_CARDS || (aimAt !== null && projected >= aimAt)) break;
+    const out = replaced[picked.length];
+    const nextSum = sum - (out ?? 0) + card.rate;
+    const nextCount = out === undefined ? count + 1 : count;
+    const next = nextSum / nextCount;
+    if (aim && next >= aim.ceiling) continue;
+    if (!allowed(id, picked)) continue;
+    picked.push(id as CardId);
+    sum = nextSum;
+    count = nextCount;
+    projected = next;
   }
   return picked;
 }

@@ -15,6 +15,7 @@ import {
   type AffinityInput,
   type BasicColour,
   type BuildAffinity,
+  type LandEntry,
   type RankCard,
   type RowSums,
   type SwapPool,
@@ -427,6 +428,8 @@ export interface ServedBuild {
   combos: ComboFacts[];
   affinity: BuildAffinity;
   basics: Map<BasicColour, RankCard>;
+  /** Which of the pool's and the deck's lands enter tapped, always or maybe (Tagger, T144). */
+  landEntry: LandEntry;
 }
 
 interface BuildPoolValue {
@@ -437,6 +440,9 @@ interface BuildPoolValue {
   combos?: Omit<ComboRow, "card">[];
   missing?: ServingCard[];
   basics?: ServingCard[];
+  /** Lands that always enter tapped, and lands that may (T144). */
+  tapped?: number[];
+  mayTap?: number[];
 }
 
 export async function loadServedBuild(
@@ -544,6 +550,7 @@ export async function loadServedBuild(
       weights: new Map((value.cards ?? []).map(([card, rate, keyDecks]) => [card, { rate, keyDecks }])),
     },
     basics,
+    landEntry: { tapped: new Set(value.tapped ?? []), mayTap: new Set(value.mayTap ?? []) },
   };
 }
 

@@ -1,0 +1,409 @@
+import {
+  askedBandOf,
+  bandOf,
+  COMMANDER_DECK_SIZE,
+  validateCommanderDeck,
+  type BracketBand,
+  type CommanderCardFacts,
+} from '@mtg/core/commander';
+import type { Bracket, CardId, CardSummary, StatTargets } from '@mtg/core/contract';
+import { buildTally, toTallyCard, type DeckTally, type TallyEntry } from '@mtg/core/journey';
+import {
+  commanderShare,
+  manaSymbols,
+  pairGateRate,
+  splitBasics,
+  STAT_CARD_TYPES,
+  statCardType,
+  type CardPlayRates,
+  type RankCorpus,
+} from '@mtg/core/scoring';
+import type { BracketData } from '../lib/bracket-data';
+import { TOPDECK_SOURCE } from '../lib/corpus';
+import { checkBuild, completeComboList, type BuildChecklist, type InteractionKind } from './build-checklist';
+import {
+  CONDITIONAL_TAPLAND_TAG_ID,
+  estimateDeck,
+  isPlayerDeck,
+  repairTargets,
+  TAPLAND_TAG_ID,
+  type Data,
+  type EvalDeck,
+  type SetModel,
+  type Settings,
+} from './eval-holdout';
+
+/**
+ * The evaluation's side of the Build checklist (T142): Deck stats targets for a commander set as the app would serve
+ * them, the same targets per bracket group (`bandTargets`), and the grading of one build from the snapshot's data.
+ * The pure grading is `build-checklist.ts`.
+ */
+
+/** Tagger tags (functional, parents through the hierarchy) the checklist counts by. */
+const TAG = {
+  sweeper: '3fb7e4fd-5304-4120-b7c4-8a89f70ad3f0',
+  tapland: TAPLAND_TAG_ID,
+  conditionalTapland: CONDITIONAL_TAPLAND_TAG_ID,
+  removal: '444f824c-f910-4530-9dbe-ede7a84cd7f9',
+  removalCreature: 'd91e421d-ff87-4aad-a4bf-5aefc51252b6',
+  removalArtifact: 'ea1ae714-3500-481b-9bdd-f33c57db8678',
+  removalEnchantment: 'ecee5d4b-f573-4ec8-b918-ad134873005e',
+  /** Answers any permanent type: counts for creatures, artifacts and enchantments. */
+  removalPermanent: 'f6cdebcf-d2e3-4b56-8443-e6eca8ac9873',
+  hateGraveyard: '486b89e1-bd1c-4cbc-8aaf-5e9249478650',
+  counterspell: '690fc968-48ba-4854-a948-3db6bf19d3a9',
+} as const;
+/** Scryfall's keyword for a spell cast at instant speed beside instants. */
+const FLASH_KEYWORD = 'flash';
+/** A validator issue the checklist already counts as a bracket limit. */
+const GAME_CHANGER_LIMIT_ISSUE = 'OVER_BRACKET_GC_LIMIT';
+/** A deck short of 100 cards: counted as open slots instead when those are what it lacks. */
+const WRONG_DECK_SIZE_ISSUE = 'WRONG_DECK_SIZE';
+/** A collection build holding a card the collection doesn't. */
+export const NOT_OWNED_ISSUE = 'NOT_OWNED';
+
+const round1 = (n: number) => Math.round(n * 10) / 10;
+
+/** Where "almost never played" reads a card's rate: every bracket (T142), or the asked bracket's band and above (T145). */
+export type PlayedBand = 'all' | 'asked';
+
+/**
+ * A card's rate for "almost never played": its inclusion under the commander over every bracket (null with none), or
+ * with 'asked' as the band gate reads it: the asked band and every band above it, every bracket when those bands hold
+ * under minDecks decks or their counts are unknown (`pairGateRate`).
+ */
+export function playedRate(
+  rates: CardPlayRates,
+  corpus: Pick<RankCorpus, 'settings' | 'bandDeckCounts'>,
+  band: BracketBand,
+  playedBand: PlayedBand,
+): number | null {
+  if (playedBand === 'all') return rates.commanderRate?.inclusion ?? null;
+  return pairGateRate(new Map([[0, rates]]), corpus, 'askedOrHigher', band)(0);
+}
+
+export interface GraderInput {
+  data: Data;
+  /** Anchored to the base side (`anchoredBrackets`), as the builds read them. */
+  brackets: BracketData;
+  base: readonly EvalDeck[];
+  topdeckBase: readonly EvalDeck[];
+  settings: Settings;
+  /** Build's settings: the scoring the builds ran with. */
+  buildSettings: Settings;
+  cardTags: ReadonlyMap<number, readonly number[]>;
+  tagIds: readonly string[];
+  keywords: ReadonlyMap<number, readonly string[]>;
+  /** "Almost never played": under this share of the commander's decks; 0 counts nothing. */
+  playedMin: number;
+  playedBand: PlayedBand;
+}
+
+export interface GradeInput {
+  name: string;
+  commanderIds: readonly number[];
+  /** The build's nonbasic cards. */
+  cardIds: readonly number[];
+  basicEntries: readonly { id: number; quantity: number }[];
+  asked: Bracket;
+  competitive: boolean;
+  targets: StatTargets;
+  /** The commander set's targets per bracket group; the asked bracket's group is graded beside today's. */
+  bandTargets: ReadonlyMap<BracketBand, StatTargets>;
+  model: SetModel;
+  /** Whether Build placed a win route; null for a player's deck. */
+  winRoute: boolean | null;
+  /** Slots Build left open (a collection too small to fill the deck). */
+  openSlots: number;
+  /** The collection a build was limited to; absent from every card. */
+  owned?: ReadonlySet<number>;
+}
+
+export function checklistGrader(input: GraderInput) {
+  const { data, brackets, settings } = input;
+  const tagIndex = (id: string) => {
+    const index = input.tagIds.indexOf(id);
+    if (index < 0) throw new Error(`Build checklist: the snapshot has no Tagger tag ${id}.`);
+    return index;
+  };
+  const index = Object.fromEntries(Object.entries(TAG).map(([k, id]) => [k, tagIndex(id)])) as Record<keyof typeof TAG, number>;
+  const has = (id: number, tag: keyof typeof TAG) => input.cardTags.get(id)?.includes(index[tag]) ?? false;
+  const isNonland = (id: number) => data.nonland.has(id);
+  const isGameChanger = (id: number) => data.gameChangers.has(id);
+  const isWipe = (id: number) => isNonland(id) && has(id, 'sweeper');
+  // Lands that always enter tapped, as Build reads them (`landEntryOf`).
+  const isTapland = (id: number) => !isNonland(id) && has(id, 'tapland') && !has(id, 'conditionalTapland');
+  const instantSpeed = (id: number) =>
+    /\bInstant\b/.test(data.cards.get(id)?.summary.typeLine ?? '') || (input.keywords.get(id) ?? []).includes(FLASH_KEYWORD);
+  const interactionOf = (id: number): InteractionKind[] => {
+    if (!isNonland(id)) return [];
+    const kinds: InteractionKind[] = [];
+    const permanent = has(id, 'removalPermanent');
+    if (permanent || has(id, 'removalCreature')) kinds.push('creature');
+    if (permanent || has(id, 'removalArtifact')) kinds.push('artifact');
+    if (permanent || has(id, 'removalEnchantment')) kinds.push('enchantment');
+    if (has(id, 'hateGraveyard')) kinds.push('graveyard');
+    if (has(id, 'counterspell')) kinds.push('counterspell');
+    if ((has(id, 'removal') || has(id, 'counterspell')) && instantSpeed(id)) kinds.push('instantSpeed');
+    return kinds;
+  };
+
+  const summaryOf = (id: number): CardSummary => {
+    const card = data.cards.get(id);
+    if (!card) throw new Error(`Build checklist: card ${id} is not in the snapshot.`);
+    return { ...card.summary, ...data.mana.get(id) };
+  };
+  const tallyCard = (id: number) => toTallyCard(summaryOf(id), data.roles.get(id) ?? []);
+  /** Any basic land stands in for a deck's basics: their colours don't matter to the counts a profile reads. */
+  const anyBasic = data.basics.values().next().value?.summary.id;
+  const deckTally = (deck: EvalDeck): DeckTally => {
+    const entries: TallyEntry[] = deck.cardIds.filter((id) => data.cards.has(id)).map((id) => ({ card: tallyCard(id), quantity: 1 }));
+    if (anyBasic !== undefined && deck.basicLands > 0) entries.push({ card: tallyCard(anyBasic), quantity: deck.basicLands });
+    return buildTally(entries, []);
+  };
+
+  // Card type targets as the app blends them: the commander's base decks toward every base player deck by its share.
+  const typesOf = (decks: readonly EvalDeck[]) => {
+    const counts = new Map<string, number>();
+    for (const d of decks)
+      for (const id of d.cardIds) {
+        const type = statCardType(data.cards.get(id)?.summary.typeLine ?? '');
+        if (type) counts.set(type, (counts.get(type) ?? 0) + 1);
+      }
+    return (key: string) => (decks.length === 0 ? null : (counts.get(key) ?? 0) / decks.length);
+  };
+  const typicalTypes = typesOf(input.base.filter(isPlayerDeck));
+
+  /** Deck stats targets for a commander set as the app serves them: lands and roles as Build aims, types blended. */
+  function targetsFor(model: SetModel, decks: readonly EvalDeck[]): StatTargets {
+    const own = typesOf(decks);
+    const share = commanderShare(model.corpus.effectiveDeckCount, settings.corpus);
+    return {
+      ...repairTargets(model, input.buildSettings, data, brackets),
+      types: STAT_CARD_TYPES.map((t) => {
+        const typical = typicalTypes(t.key) ?? 0;
+        const mine = own(t.key);
+        return { cardType: t.key, label: t.label, target: round1(mine === null ? typical : share * mine + (1 - share) * typical) };
+      }),
+    };
+  }
+
+  /**
+   * The same targets per bracket group: each line's mean over the commander set's decks in that group (player decks by
+   * our rules, TopDeck's for tournament play), blended toward today's target by the group's own share, so a group with
+   * few decks reads close to the commander's overall target and one with none reads it exactly.
+   */
+  function bandTargetsFor(today: StatTargets, decks: readonly EvalDeck[], topdeck: readonly EvalDeck[]): Map<BracketBand, StatTargets> {
+    const byBand = new Map<BracketBand, EvalDeck[]>();
+    for (const d of decks) {
+      const band = bandOf(estimateDeck(d, data, brackets));
+      byBand.set(band, [...(byBand.get(band) ?? []), d]);
+    }
+    byBand.set('cedh', [...topdeck]);
+    const out = new Map<BracketBand, StatTargets>();
+    for (const [band, group] of byBand) {
+      const share = commanderShare(group.length, settings.corpus);
+      if (share === 0) {
+        out.set(band, today);
+        continue;
+      }
+      const tallies = group.map(deckTally);
+      const mean = (pick: (t: DeckTally) => number) => tallies.reduce((n, t) => n + pick(t), 0) / tallies.length;
+      const blend = (own: number, target: number) => round1(share * own + (1 - share) * target);
+      out.set(band, {
+        ...today,
+        lands: blend(
+          mean((t) => t.lands),
+          today.lands,
+        ),
+        basicLands: blend(
+          mean((t) => t.basicLands),
+          today.basicLands,
+        ),
+        roles: today.roles.map((r) => ({
+          ...r,
+          target: blend(
+            mean((t) => t.roles.get(r.roleId) ?? 0),
+            r.target,
+          ),
+        })),
+        types: today.types.map((ty) => ({
+          ...ty,
+          target: blend(
+            mean((t) => t.types.get(ty.cardType) ?? 0),
+            ty.target,
+          ),
+        })),
+        curve: today.curve.map((target, bar) =>
+          blend(
+            mean((t) => t.curve[bar] ?? 0),
+            target,
+          ),
+        ),
+      });
+    }
+    return out;
+  }
+
+  /** The legality check's issue codes: the validator's (its Game Changer count is a limit line), and unowned cards. */
+  function issuesOf(
+    commanderIds: readonly number[],
+    cardIds: readonly number[],
+    basics: GradeInput['basicEntries'],
+    asked: Bracket,
+    openSlots: number,
+    owned?: ReadonlySet<number>,
+  ) {
+    const facts = (id: number): CommanderCardFacts => {
+      const c = data.catalog.get(id);
+      if (!c) throw new Error(`Build checklist: card ${id} is not in the catalog.`);
+      return {
+        id: id as CardId,
+        name: c.name,
+        colorIdentityMask: c.colorIdentity,
+        legalCommander: c.legal ? 'legal' : 'banned',
+        canBeCommander: c.canBeCommander,
+        partnerKind: c.partnerKind,
+        partnerQualifier: c.partnerQualifier,
+        // Basic lands are the only cards a build repeats.
+        copyLimit: c.isBasicLand ? 0 : null,
+        gameChanger: isGameChanger(id),
+      };
+    };
+    const entries = [
+      ...cardIds.map((id) => ({ card: facts(id), quantity: 1, section: 'main' as const })),
+      ...basics.map((b) => ({ card: facts(b.id), quantity: b.quantity, section: 'main' as const })),
+    ];
+    const size = commanderIds.length + cardIds.length + basics.reduce((n, b) => n + b.quantity, 0);
+    // Short by exactly the slots Build left open: the open-slot measure counts it, not legality.
+    const openOnly = openSlots > 0 && size + openSlots === COMMANDER_DECK_SIZE;
+    const codes = validateCommanderDeck(commanderIds.map(facts), entries, asked, brackets.rules)
+      .map((i) => i.code as string)
+      .filter((code) => code !== GAME_CHANGER_LIMIT_ISSUE && !(openOnly && code === WRONG_DECK_SIZE_ISSUE));
+    if (owned && cardIds.some((id) => !owned.has(id))) codes.push(NOT_OWNED_ISSUE);
+    return codes;
+  }
+
+  function grade(g: GradeInput): BuildChecklist {
+    const ids = new Set([...g.commanderIds, ...g.cardIds]);
+    const band = askedBandOf(g.asked, g.competitive);
+    return checkBuild({
+      name: g.name,
+      tally: buildTally(
+        [
+          ...g.cardIds.map((id) => ({ card: tallyCard(id), quantity: 1 })),
+          ...g.basicEntries.map((b) => ({ card: tallyCard(b.id), quantity: b.quantity })),
+        ],
+        g.commanderIds.map(tallyCard),
+      ),
+      targets: g.targets,
+      ...(g.bandTargets.has(band) ? { bandTargets: g.bandTargets.get(band)! } : {}),
+      asked: g.asked,
+      ids,
+      isGameChanger,
+      isWipe,
+      isTapland,
+      interactionOf,
+      inclusion: (id) => playedRate(g.model.rates(id), g.model.corpus, band, input.playedBand),
+      playedMin: input.playedMin,
+      combos: completeComboList(ids, new Set(g.commanderIds), brackets.combosByCard),
+      rules: brackets.rules,
+      cards: brackets.cards,
+      issues: issuesOf(g.commanderIds, g.cardIds, g.basicEntries, g.asked, g.openSlots, g.owned),
+      winRoute: g.winRoute,
+      commanderIds: g.commanderIds,
+      openSlots: g.openSlots,
+    });
+  }
+
+  /**
+   * A player's deck graded like a build at its own bracket, for the yardstick: its basics split by its spells' mana
+   * symbols, as a build splits them (the decks hold a count of basics, not which).
+   */
+  function gradePlayerDeck(
+    deck: EvalDeck,
+    name: string,
+    model: SetModel,
+    targets: StatTargets,
+    bandTargets: ReadonlyMap<BracketBand, StatTargets>,
+  ) {
+    const cardIds = deck.cardIds.filter((id) => data.cards.has(id));
+    const symbols = new Map<string, number>();
+    for (const id of [...deck.commanderIds, ...cardIds]) {
+      if (!isNonland(id) && !deck.commanderIds.includes(id)) continue;
+      for (const [colour, n] of manaSymbols(summaryOf(id).manaCost ?? '')) symbols.set(colour, (symbols.get(colour) ?? 0) + n);
+    }
+    const basicEntries = [...splitBasics(deck.basicLands, model.mask, symbols)].flatMap(([colour, quantity]) => {
+      const basic = data.basics.get(colour);
+      return basic ? [{ id: basic.summary.id as number, quantity }] : [];
+    });
+    return grade({
+      name,
+      commanderIds: deck.commanderIds,
+      cardIds,
+      basicEntries,
+      asked: estimateDeck(deck, data, brackets),
+      competitive: false,
+      targets,
+      bandTargets,
+      model,
+      winRoute: null,
+      openSlots: 0,
+    });
+  }
+
+  return {
+    targetsFor,
+    bandTargetsFor,
+    grade,
+    gradePlayerDeck,
+    topdeckOf: (key: string) => input.topdeckBase.filter((d) => d.key === key && d.source === TOPDECK_SOURCE),
+  };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The sample beside the top commanders
+
+/** Commander sets per stratum beside the top ones: enough to show a pattern, few enough to keep the run short. */
+export const STRATUM_SIZE = 10;
+/** WUBRG: every colour. */
+const ALL_COLOURS = 5;
+
+export type Stratum = 'thin' | 'partners' | 'mono' | 'five';
+export const STRATUM_TITLE: Record<Stratum, string> = {
+  thin: 'Thin data (under minDecks decks: typical targets)',
+  partners: 'Two commanders',
+  mono: 'One colour',
+  five: 'Five colours',
+};
+
+export interface RankedKey {
+  key: string;
+  decks: EvalDeck[];
+}
+
+const coloursIn = (mask: number) => {
+  let n = 0;
+  for (let m = mask; m > 0; m >>= 1) n += m & 1;
+  return n;
+};
+
+/**
+ * The strata beside the top commanders, most-decked first within each, no set twice: commander sets with thin data
+ * (fewer than `minDecks` base decks, so their targets are typical decks' or blend toward them), with two commanders, of
+ * one colour and of five. `ranked` is most-decked first.
+ */
+export function strataOf(ranked: readonly RankedKey[], taken: ReadonlySet<string>, settings: Settings): Map<Stratum, RankedKey[]> {
+  const used = new Set(taken);
+  const pick = (test: (k: RankedKey) => boolean) => {
+    const out = ranked.filter((k) => !used.has(k.key) && test(k)).slice(0, STRATUM_SIZE);
+    for (const k of out) used.add(k.key);
+    return out;
+  };
+  return new Map<Stratum, RankedKey[]>([
+    ['thin', pick((k) => k.decks.length < settings.corpus.minDecks)],
+    ['partners', pick((k) => k.decks[0]!.commanderIds.length > 1)],
+    ['mono', pick((k) => coloursIn(k.decks[0]!.identity) === 1)],
+    ['five', pick((k) => coloursIn(k.decks[0]!.identity) === ALL_COLOURS)],
+  ]);
+}

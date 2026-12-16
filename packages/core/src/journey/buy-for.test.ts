@@ -84,6 +84,12 @@ describe('openBuyLines', () => {
     expect(linesBoughtFor(card({ manaValue: 3 }), lines)).toEqual(['curve']);
   });
 
+  it('closes the curve once its line is in line, a bar short or not (T144)', () => {
+    // Every bar on its target but the 7-drops, two short: two cards out of place, so the line is in line.
+    const entries = targets.curve.flatMap((n, manaValue) => copies(card({ manaValue }), manaValue === 7 ? n - 2 : n));
+    expect(openBuyLines(['curve'], 'U', buildTally(entries, [commander]), targets)).toBeNull();
+  });
+
   it('opens basic lands while there are too many, and a colour while it is short of sources', () => {
     const tally = buildTally([...copies(island, 2), ...copies(plainsOnly, 30)], [commander]);
     expect(openBuyLines(['basicLands', 'sources:U'], 'U', tally, targets)?.keys).toEqual(['sources:U']);

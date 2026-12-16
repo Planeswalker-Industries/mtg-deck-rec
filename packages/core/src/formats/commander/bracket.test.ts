@@ -83,6 +83,53 @@ describe('competitiveShare', () => {
   });
 });
 
+describe('liftCards with an aim', () => {
+  // Hosted's bracket 3 window in December 2026, about one Rhystic Study wide, and a deck of 60 spells under it.
+  const TARGET = 0.0575;
+  const CEILING = 0.0654;
+  const SPELLS = Array<number>(60).fill(0.03);
+  const STRONG = [101, 102, 103, 104, 105, 106, 107, 108, 109, 110];
+  const MILD = [201, 202, 203, 204, 205];
+  const catalog = new Map(
+    [...STRONG, ...MILD].map((id) => [
+      id,
+      { rate: STRONG.includes(id) ? 0.87 : 0.3, identity: 1, gameChanger: false, legal: true, land: false },
+    ]),
+  );
+  const rateOf = (id: number) => catalog.get(id)?.rate ?? 0;
+  /** The share once the lifts replace the weakest spells, as the aim reads it. */
+  const projected = (lifts: readonly number[]) =>
+    competitiveShare([...SPELLS.slice(lifts.length).map((_, i) => i), ...lifts], (id) => (id < 100 ? 0.03 : rateOf(id)));
+  const lift = (aim?: { spellRates: readonly number[]; target: number; ceiling: number }) =>
+    liftCards(
+      catalog,
+      new Set(),
+      1,
+      0.03,
+      () => true,
+      () => false,
+      aim,
+    );
+
+  it('fills to the most lifts without an aim', () => {
+    expect(lift()).toHaveLength(10);
+  });
+  it('sizes the list to land inside the window, passing over a card that would cross the ceiling', () => {
+    const lifts = lift({ spellRates: SPELLS, target: TARGET, ceiling: CEILING });
+    // Two strong cards reach 0.058; a third would pass the ceiling, so a milder card finishes the climb.
+    expect(lifts).toEqual([101, 102, 201]);
+    expect(projected(lifts)).toBeGreaterThanOrEqual(TARGET);
+    expect(projected(lifts)).toBeLessThan(CEILING);
+  });
+  it('aims at the target when the window has no ceiling', () => {
+    const lifts = lift({ spellRates: SPELLS, target: TARGET, ceiling: Infinity });
+    expect(lifts).toEqual([101, 102]);
+  });
+  it('offers nothing to a deck already inside the window', () => {
+    expect(lift({ spellRates: Array<number>(60).fill(0.062), target: TARGET, ceiling: CEILING })).toEqual([]);
+  });
+});
+
 describe('powerCutsFrom', () => {
   it('takes the median share of each group, null for a group without decks', () => {
     expect(powerCutsFrom({ 2: [0.1, 0.3, 0.2], 3: [0.25, 0.5], 4: [], 5: [0.6] })).toEqual({ 2: 0.2, 3: 0.375, 4: null, 5: 0.6 });

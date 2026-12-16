@@ -1,6 +1,6 @@
 # Open tasks
 
-Open work, most important first: the order is the priority. A ticket holds only what is left to do. No checked boxes, state snapshots or history: git has those. A closed ticket becomes one sentence in [`tasks_closed.md`](tasks_closed.md). Ids are never reused; the next new id is T142. The admin panel's Tickets screen (`/admin/tickets`) reads both files, so keep the shapes below.
+Open work, most important first: the order is the priority. A ticket holds only what is left to do. No checked boxes, state snapshots or history: git has those. A closed ticket becomes one sentence in [`tasks_closed.md`](tasks_closed.md). Ids are never reused; the next new id is T147. The admin panel's Tickets screen (`/admin/tickets`) reads both files, so keep the shapes below.
 
 - **Now**: in progress or next up.
 - **Next**: ready, after Now.
@@ -33,6 +33,21 @@ Ops · Owner only: dashboards, superuser and the owner's own files · Absorbs T0
 - [ ] `EMAIL_FROM` and `MAILPIT_URL=http://127.0.0.1:56324` in `apps/web/.env.local`, so the reply test in `e2e/feedback.spec.ts` runs instead of skipping
 
 ## Next
+
+### T146: Set-mates lead Add from a collection
+
+Scoring · Found by T145 (2026-12-15) · On Gwen Stacy's bracket 3 build from the ManaBox collection, the top 9 adds are Spider-Man set cards that 1 to 5% of her decks at bracket 3 and above play. Without pairs they rank 5th to 36th. 4 of the top 15 (Web Up, Whoosh!, Doc Ock, Sinister Scientist, Beetle, Legacy Criminal) are played by none of those decks. Read with the v2 row and no EASE, so check it against the live Add ranking first
+
+- [ ] Reproduce on hosted's Add ranking (v4 row with EASE) for Gwen Stacy and one non-Marvel commander
+- [ ] If it holds: gate Add's pairs the way T145 gates Build's, behind a switch, through `eval:holdout` and its gate
+
+### T143: Deck stats targets per bracket
+
+Scoring · Owner, 2026-12-15: a spell-heavy commander's bracket 4 deck shouldn't be held to its bracket 2 decks' spread. Design approved 2026-12-15
+
+- [ ] `public.commander_band_stats` (commander set × bracket group low/mid/high/cedh, the same land, role, curve and type profile columns as `commander_stats`, diff-only rows written by `aggregate:corpus`), read through the existing serving function for the asked bracket; no contract change
+- [ ] Targets blend the group's own decks toward the commander's overall targets by the group's deck count, then toward typical decks as today; behind an `app_config.scoring.corpus` switch, off by default
+- [ ] Build's role quotas and land counts read the same targets with the switch on; graded on T142's checklist (bracket-target lines) and the rebuild test before the switch goes on
 
 ### T130: Combos at 100 cards
 
@@ -147,11 +162,11 @@ The Report link on deck pages opens the signed-in `/feedback` form. Decide wheth
 - **T125** EASE item-item model in the ranker (approved 2026-12-09/10: top 50 links, 0.61 GB, for adds, Swap and Fix; cuts and Build keep their scorers; design in the local `docs/plan_files/2026-12-08-ease-serving-design.md`): the migration (`ease_models`, `ease_weights`, `app_config.ease`, `serving_deck_affinity` gains `ease`), a diff-only `precompute-ease` job, the row naming its neutral quantile, near copies downdated out of the colour-fallback models, then the add, Swap and Fix paths on a refitted v4 row (gate, `regress`, journey test) and a cold-read check after release.
 - **T140** Buy the gap to the bracket (owner 2026-12-12, pinned): when a collection Build asked for a higher bracket can't reach it, offer the singles that would lift it (Game Changers, tutors, a combo's missing pieces the player lacks, e.g. Jeska's Will for Gwen Stacy) as a purchase list with prices, so the deck reaches the bracket; builds on T139's lift cards (`liftIds`) and the under-bracket alert. The alert's Fix Now (owner 2026-12-14) shows T139's power offer for now (the top lift cards, which can still land under); T140 makes it the lowest-cost verified set that reaches the asked bracket.
 - **T131** Card grade (owner 2026-12-09): one grade per card for a commander from popularity, efficiency against Tagger role peers, salt (Game Changers, bracket rules), price per improvement and plan fit; every legal card graded in tiers (own data, then colour identity, similar commanders and tags); weights fitted and gated, a new input at weight 0.
-- **T132** Deck-health checks (owner 2026-12-09): an opening-turns simulation (land drops, colours, the turn the commander is castable); later a strength proxy from a rules engine run as an outside tool (Forge, licence first); role coverage against the commander's real decks; a report per Build arm in both modes that no Build change may worsen.
-- **T133** Deck score and a second Build pass, after T131 and T132: card grades plus pairs, EASE and the plan and role bands; after the greedy build, swap passes that raise the deck score, reported card by card and graded on T132's checks and the rebuild test.
+- **T132** Deck-health checks (owner 2026-12-09): an opening-turns simulation (land drops, colours, the turn the commander is castable); later a strength proxy from a rules engine run as an outside tool (Forge, licence first). Role and type coverage per Build mode is T142's checklist.
+- **T133** Deck score and a second Build pass, after T131 and T132: card grades plus pairs, EASE and the plan and role bands; after the greedy build, swap passes that raise the deck score, reported card by card and graded on T132's checks and the rebuild test. Owner, 2026-12-15 (from T144): also try build-then-repair, filling by score with the power package (win route, Game Changers) locked and no card-type or curve quotas, then Fix's engine swapping the weakest cards until types and curve are in range; compare with T144's power-first order on the checklist and bracket reach.
 - **T134** Build intent under advanced filters (owner 2026-12-09): Build guesses the plan from the commander (T122's plan model, in the gitignored `experiments/plans-t122/`) and says which; advanced filters let the player pick plan, bracket and budget, read by T131's fit and price inputs.
 - **T129** A learned model trained to build: fit the learned row on the build job and grade it on the rebuild test in both Build modes; it replaces the hand-weighted blend (rebuild test +3.4 points over v2) in Build only if it wins there.
-- **T116** TopDeck evaluation and the switch: counting TopDeck decks failed the gate on 2026-12-03 (adds recall −1.75 points, cuts precision +2.4); re-measure after a few weeks of syncs or with TopDeck as its own learned input, and the owner turns on **Count in recommendations** only if a measurement passes.
+- **T116** TopDeck evaluation and the switch: counting TopDeck decks failed the gate on 2026-12-03 (adds recall −1.75 points, cuts precision +2.4); re-measure after a few weeks of syncs or with TopDeck as its own learned input, and the owner turns on **Count in recommendations** only if a measurement passes. Turning it on first makes Build's band pair gate (T145, `pairGateRate`) skip the cedh band, which would otherwise count TopDeck decks twice.
 - **T117** Fix on learned scores: Fix keeps `weights.add` because its balance against deck cards' play scores is unchecked with learned scores (it proposed cutting Sol Ring for Charcoal Diamond); check it through `eval:holdout`'s repair section and the fixtures, then let `getFix` read `scoring.learned`.
 - **T075** Evaluation gate fixes: judge buckets on the paired difference; move cuts to m(c | D − c) or record that they keep `scoreCuts`; the clustering holdout hash, bracket-3-only ranking, planted-only cut precision, ungated collection recall and buy list, no check of the TypeScript precompute copy; rare-card pair lift; owned twins pooled per group; the per-key pair pass keyed on what the commander pass merged; mana data in the evaluation (its own baseline); the time split at hosted EDHREC's month; estimator agreement with declared brackets.
 - **T137** Board wipes in Build (owner, 2026-12-09): at least one board wipe is standard in a Commander deck, but Build's roles are Ramp, Card advantage, Removal and Protection, and wipes count as Removal. First measure how often builds from the rebuild test hold no wipe (the owner expects play rate fills it anyway); only if many do, add a wipe role or band (target from the commander's decks) and grade it on the rebuild test.

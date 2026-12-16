@@ -1,8 +1,10 @@
+import { randomInt } from 'node:crypto';
 import { aggregateCorpus } from './jobs/aggregate-corpus';
 import { collate, COLLATE_SOURCES, type CollateSource } from './jobs/collate';
 import { readCollections } from './jobs/eval-collections';
 import { evalHoldout } from './jobs/eval-holdout';
 import { evalRanker } from './jobs/eval-ranker';
+import { reviewBuilds } from './jobs/eval-review-builds';
 import { importGameChangers } from './jobs/import-game-changers';
 import { precompute, PRECOMPUTE_PARTS, type PrecomputePart } from './jobs/precompute';
 import { serve } from './jobs/serve';
@@ -14,6 +16,9 @@ import { syncPrintings } from './jobs/sync-printings';
 import { syncTags } from './jobs/sync-tags';
 import { syncTopdeck } from './jobs/sync-topdeck';
 import { downloadBulk, getBulkIndex, type BulkType } from './lib/bulk';
+
+/** eval:review-builds draws a missing --seed below this: any whole number seededRandom takes (31 bits). */
+const REVIEW_SEED_RANGE = 2 ** 31 - 1;
 
 const USAGE = `Usage: yarn workspace @mtg/worker cli <command>
 
@@ -60,10 +65,13 @@ Commands:
                             replaces it.
                             --no-harm judges a candidate on "recall holds" (its interval reaches zero or above)
                             instead of "recall rises"; buckets and non-staple recall are checked the same.
+                            A candidate that sets only Build-only keys (scoring.build's scorer, qualityFloor and pair
+                            gate) in a run without the builds section stops after reading it: nothing graded reads them.
                             Exits 1 when the gate fails. Report in MTG_DATA_DIR/reports; reads only
   eval:ranker --snapshot file | --from file [--held-after YYYY-MM] [--fit-decks N] [--eval-decks N] [--guard J]
-              [--final] [--bracket-test] [--count-topdeck] [--rebuild [--rebuild-decks N] [--collections file]]
-              [--band-matched] [--bracket-builds --collections file [--also "name|name"]]
+              [--final] [--bracket-test] [--count-topdeck] [--rebuild [--rebuild-decks N] [--collections file] [--pair-gate]]
+              [--band-matched] [--bracket-builds --collections file [--also "name|name"] [--checklist-against file]
+                [--pair-gate-at share] [--played-band asked]]
               [--without "feature[,feature…]"] [--row file.json]
               [--journey --ease-row v4.json [--ease-row-pruned v4.json --ease-links N] [--rebuild-decks N]
               [--swap-pick arm] [--fix-pick arm]]
@@ -77,7 +85,9 @@ Commands:
                             Build's scorer per mode (v2, v2 + the pair gate, the blend + the gate), each deck rebuilt
                             from its own cards plus a binder and from all cards, graded on what of the deck comes
                             back, with the verdict rule's pick per mode; --collections adds the real-collection pass
-                            (a file from eval:collections).
+                            (a file from eval:collections). With --pair-gate (T145) the arms are the pair gate's:
+                            live (today's gate over every bracket) against the band gate (the asked bracket and
+                            above, own pairs gated) at each candidate threshold, with the pick rule's threshold.
                             --band-matched fits bracket-specific play rates. With --bracket-builds, it enables the
                             matched blend and the exclusive power ceiling. Supply the fitted v2 with --row.
                             --bracket-builds runs the bracket check (T139) on the same split: the base's 50
@@ -86,6 +96,11 @@ Commands:
                             rate against cut points from the corpus), with Game Changers, tutors, combos and
                             recovery per bracket. --row file.json builds with that v2 row. --also builds the
                             commanders whose names start so (|-separated) beside them, in the per-commander table.
+                            Each build is also graded on the Build checklist (T142): the Deck stats lines and every
+                            bracket limit at the bracket asked, written to build-checklist-<stamp>.json; with
+                            --checklist-against an earlier such file, the report lists every line that got worse.
+                            --pair-gate-at builds with the band gate at that share (T145); --played-band asked makes
+                            the checklist's "almost never played" read the asked bracket and above (its own switch).
                             --without "new card" also fits the exported v2 row with those features (names from the v2
                             list) held at 0: their columns leave the solve, so the other weights re-fit; graded as
                             "app v2 refit without ..." beside "app v2"; writes learned-ranker-without-<name>-<stamp>.json
@@ -113,6 +128,13 @@ Commands:
                             collections and a ManaBox export, as card ids under neutral names, into
                             MTG_DATA_DIR/eval-cache/collections-<date>.json. Run against hosted with the read-only role
                             (tsx --env-file=.env.hosted.readonly src/cli.ts eval:collections …); reads only
+  eval:review-builds --left panel.txt --right panel.txt --commanders "name|name" --asks "3|4|5, switch off"
+                     [--mode collection] [--seed N] [--left-label text] [--right-label text] [--name file]
+                            The blind review (T145): two --bracket-builds --also panels of the same commanders under
+                            two settings become one page of the cards each build has and the other lacks, per
+                            commander (name prefix) and ask, sides shuffled by --seed (default random, kept in the key), with Scryfall images from the
+                            local catalog. Writes MTG_DATA_DIR/reviews/<name>.html and the key (which side is which)
+                            to <name>.key.json, never linked from the page
   serve [--once]            The VPS worker: deck lookups, then the daily crawl, collation, stats rebuilds and EDHREC
                             fetches as app_config.worker schedules them (--once: one pass, no EDHREC fetch)`;
 
@@ -214,6 +236,13 @@ async function main(): Promise<void> {
       const easeNeutral = number('--ease-neutral');
       if (easeNeutral !== undefined && !(easeNeutral >= 0 && easeNeutral <= 1))
         throw new Error(`--ease-neutral takes a quantile from 0 to 1; got ${easeNeutral}.`);
+      const pairGateAt = number('--pair-gate-at');
+      if (pairGateAt !== undefined && pairGateAt >= 1)
+        throw new Error(`--pair-gate-at takes a share of decks, like 0.01; got ${pairGateAt}.`);
+      const playedBandFlag = flagValue(args, '--played-band');
+      if (playedBandFlag !== undefined && playedBandFlag !== 'asked' && playedBandFlag !== 'all')
+        throw new Error(`--played-band takes "asked" or "all"; got ${playedBandFlag}.`);
+      const playedBand = playedBandFlag ?? 'all';
       const easeLinks = number('--ease-links');
       if (easeLinks !== undefined && !(Number.isInteger(easeLinks) && easeLinks > 0))
         throw new Error(`--ease-links takes a count of links per card, like 50; got ${easeLinks}.`);
@@ -235,6 +264,10 @@ async function main(): Promise<void> {
         rebuild: args.includes('--rebuild'),
         bandMatched: args.includes('--band-matched'),
         bracketBuilds: args.includes('--bracket-builds'),
+        ...(flagValue(args, '--checklist-against') ? { checklistAgainst: flagValue(args, '--checklist-against') } : {}),
+        pairGate: args.includes('--pair-gate'),
+        ...(pairGateAt !== undefined ? { pairGateAt } : {}),
+        playedBand,
         ...(flagValue(args, '--also')
           ? {
               also: flagValue(args, '--also')!
@@ -255,6 +288,33 @@ async function main(): Promise<void> {
         ...(heldAfter ? { heldAfter } : {}),
         ...(fitDecks ? { fitDecks } : {}),
         ...(evalDecks ? { evalDecks } : {}),
+      });
+      return;
+    }
+    case 'eval:review-builds': {
+      const need = (flag: string) => {
+        const v = flagValue(args, flag);
+        if (!v) throw new Error(`eval:review-builds needs ${flag}; run the cli without a command for the usage.`);
+        return v;
+      };
+      const list = (text: string) =>
+        text
+          .split('|')
+          .map((s) => s.trim())
+          .filter(Boolean);
+      // No --seed: a fresh one per page (written to the key), so a key once read doesn't unblind later pages.
+      const seed = Number(flagValue(args, '--seed') ?? randomInt(REVIEW_SEED_RANGE));
+      if (!Number.isInteger(seed)) throw new Error(`--seed takes a whole number; got ${flagValue(args, '--seed')}.`);
+      await reviewBuilds({
+        left: need('--left'),
+        right: need('--right'),
+        leftLabel: flagValue(args, '--left-label') ?? 'left',
+        rightLabel: flagValue(args, '--right-label') ?? 'right',
+        commanders: list(need('--commanders')),
+        asks: list(need('--asks')),
+        mode: flagValue(args, '--mode') ?? 'collection',
+        seed,
+        name: flagValue(args, '--name') ?? `review-${new Date().toISOString().slice(0, 10)}`,
       });
       return;
     }

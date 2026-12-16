@@ -2,7 +2,7 @@ import type { StatTargets } from '../contract';
 import { curveBucket, isFrontLand, isStatCardType, statCardType } from '../scoring/curve';
 import { isBasicLand } from './builder';
 import { CURVE_TOP_MANA_VALUE } from './deck-stats';
-import { cardsShort, CURVE_LINE, type DeckTally, type TallyCard } from './deck-tally';
+import { cardsShort, CURVE_CARDS_OFF_MAX, CURVE_LINE, curveCardsOff, type DeckTally, type TallyCard } from './deck-tally';
 import { colourTarget, manaBase, sourceCredit } from './mana-base';
 
 /**
@@ -41,17 +41,29 @@ export function buyLines(buyFor: readonly string[] | undefined, deckColours: str
  * 'basicLands' is open while the deck holds more basics than its target: a nonbasic land takes one's place. Null when
  * none is open.
  */
-export function openBuyLines(buyFor: readonly string[] | undefined, deckColours: string, tally: DeckTally, targets: StatTargets): BuyLines | null {
+export function openBuyLines(
+  buyFor: readonly string[] | undefined,
+  deckColours: string,
+  tally: DeckTally,
+  targets: StatTargets,
+): BuyLines | null {
   const all = buyLines(buyFor, deckColours);
   if (!all) return null;
   const short = (value: number, target: number) => cardsShort({ value, target }) > 0;
   const curveBars = new Set(targets.curve.flatMap((target, bar) => (short(tally.curve[bar] ?? 0, target) ? [bar] : [])));
   const roleTargets = new Map(targets.roles.map((r) => [r.roleId, r.target]));
   const typeTargets = new Map(targets.types.map((t) => [t.cardType, t.target]));
-  const mana = all.keys.some((key) => key.startsWith(SOURCES_PREFIX)) ? manaBase([...tally.main.values()], tally.commanders, deckColours) : null;
+  const mana = all.keys.some((key) => key.startsWith(SOURCES_PREFIX))
+    ? manaBase([...tally.main.values()], tally.commanders, deckColours)
+    : null;
   const cap = targets.colourSourceCap ?? null;
   const open = (key: string): boolean => {
-    if (key === CURVE_LINE) return curveBars.size > 0;
+    // The curve reads as one line (T144): buying for it stops once it is in line, whatever single bars read.
+    if (key === CURVE_LINE)
+      return (
+        curveBars.size > 0 &&
+        curveCardsOff(targets.curve.map((target, bar) => ({ value: tally.curve[bar] ?? 0, target }))) > CURVE_CARDS_OFF_MAX
+      );
     if (key === LANDS) return short(tally.lands, targets.lands);
     if (key === BASIC_LANDS) return tally.basicLands > Math.round(targets.basicLands);
     if (key.startsWith(SOURCES_PREFIX)) {
@@ -75,7 +87,8 @@ export function linesBoughtFor(card: TallyCard, lines: BuyLines | null): string[
     if (key === LANDS) return land;
     if (key === BASIC_LANDS) return land && !isBasicLand(card);
     if (key === CURVE_LINE) return !land && (lines.curveBars === null || lines.curveBars.has(Number(curveBucket(card.manaValue))));
-    if (key.startsWith(SOURCES_PREFIX)) return sourceCredit(card, key.slice(SOURCES_PREFIX.length), SOURCE_SPELL_MANA_VALUE, lines.deckColours) > 0;
+    if (key.startsWith(SOURCES_PREFIX))
+      return sourceCredit(card, key.slice(SOURCES_PREFIX.length), SOURCE_SPELL_MANA_VALUE, lines.deckColours) > 0;
     if (isStatCardType(key)) return !land && statCardType(card.typeLine) === key;
     return card.roles.includes(key);
   });
