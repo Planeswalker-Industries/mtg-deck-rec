@@ -1,6 +1,7 @@
 -- Error tickets: only the service role can log a failure, repeats join their open ticket, a failure back after its
--- ticket was resolved opens a new one, events are capped, too many open kinds fold into one overflow ticket, and only a
--- platform admin can list, read, count or resolve them. Runs in a transaction and rolls back, so it leaves nothing behind.
+-- ticket was resolved opens a new one, events are capped, too many open kinds fold into one overflow ticket, only a
+-- platform admin can list, read, count or resolve them, and resolved tickets are deleted resolvedKeepDays after
+-- resolving, when a new ticket opens. Runs in a transaction and rolls back, so it leaves nothing behind.
 \set ON_ERROR_STOP on
 begin;
 
@@ -190,6 +191,60 @@ exception when check_violation then
 end;
 $$;
 reset role;
+
+-- === retention: resolved tickets go resolvedKeepDays after resolving, when a new ticket opens ===
+select chk('the keep window is 90 days in app_config', (select value ->> 'resolvedKeepDays' = '90' from parked_config));
+-- Room for new kinds, so each log below opens its own ticket rather than joining the overflow one.
+update public.app_config set value = '{"eventsPerTicket": 3, "maxOpenTickets": 100}'::jsonb where key = 'error_tickets';
+
+set local role service_role;
+select public.log_error_event(fp('old resolved'), 'error', 'server', 'deck.load', 'old 1', null, '/deck', null, '{}');
+select public.log_error_event(fp('old resolved'), 'error', 'server', 'deck.load', 'old 2', null, '/deck', null, '{}');
+select public.log_error_event(fp('recent resolved'), 'error', 'server', 'deck.share', 'recent', null, '/deck', null, '{}');
+select public.log_error_event(fp('long open'), 'warning', 'server', 'search.slow', 'slow', null, '/search', null, '{}');
+reset role;
+update public.error_tickets
+set first_seen_at = now() - interval '120 days', resolved_at = now() - interval '91 days'
+where fingerprint = fp('old resolved');
+update public.error_tickets
+set first_seen_at = now() - interval '100 days', resolved_at = now() - interval '89 days'
+where fingerprint = fp('recent resolved');
+update public.error_tickets set first_seen_at = now() - interval '200 days' where fingerprint = fp('long open');
+create temp table old_ticket as select id from public.error_tickets where fingerprint = fp('old resolved');
+
+-- A repeat joins its open ticket and opens none, so it prunes nothing.
+set local role service_role;
+select public.log_error_event(fp('long open'), 'warning', 'server', 'search.slow', 'slow again', null, '/search', null, '{}');
+reset role;
+select chk('a repeat on an open ticket prunes nothing',
+           exists (select 1 from public.error_tickets where id = (select id from old_ticket)));
+
+-- The old failure comes back: its new ticket opens, pointing at the old one, and the old one is past the window.
+set local role service_role;
+select public.log_error_event(fp('old resolved'), 'error', 'server', 'deck.load', 'old back', null, '/deck', null, '{}');
+reset role;
+select chk('a ticket resolved 91 days ago is deleted once a new ticket opens',
+           not exists (select 1 from public.error_tickets where id = (select id from old_ticket)));
+select chk('its events go with it',
+           not exists (select 1 from public.error_events where ticket_id = (select id from old_ticket)));
+select chk('a recurrence_of pointing at a pruned ticket reads null',
+           (select recurrence_of is null and occurrences = 1
+            from public.error_tickets where fingerprint = fp('old resolved') and resolved_at is null));
+select chk('a ticket resolved 89 days ago stays',
+           exists (select 1 from public.error_tickets where fingerprint = fp('recent resolved')));
+select chk('a ticket open for 200 days stays',
+           exists (select 1 from public.error_tickets where fingerprint = fp('long open') and resolved_at is null));
+select chk('a ticket resolved today stays', exists (select 1 from public.error_tickets where id = (select id from commit_ticket)));
+
+-- A shorter window in app_config is obeyed at the next new ticket.
+update public.app_config set value = value || '{"resolvedKeepDays": 30}'::jsonb where key = 'error_tickets';
+set local role service_role;
+select public.log_error_event(fp('another kind'), 'error', 'client', 'window.error', 'new', null, '/', null, '{}');
+reset role;
+select chk('a smaller resolvedKeepDays in app_config is obeyed',
+           not exists (select 1 from public.error_tickets where fingerprint = fp('recent resolved')));
+select chk('a ticket resolved today outlasts the smaller window',
+           exists (select 1 from public.error_tickets where id = (select id from commit_ticket)));
 
 update public.app_config c set value = p.value from parked_config p where c.key = p.key;
 insert into public.platform_admins select * from parked;
