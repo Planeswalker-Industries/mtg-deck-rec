@@ -280,7 +280,7 @@ export function SavedDeckEditor({
 
   /* "All changes saved" as a toast over the page, above the docked Deck stats footer below xl. */
   const toast = (
-    <ToastRegion className="bottom-[calc(var(--deck-stats-dock-height)+env(safe-area-inset-bottom)+1rem)] xl:bottom-4">
+    <ToastRegion className="bottom-[calc(var(--deck-stats-dock-height)+1rem)] xl:bottom-4">
       {savedToast > 0 && <Toast>All changes saved</Toast>}
     </ToastRegion>
   );
