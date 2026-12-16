@@ -75,7 +75,7 @@ async function main() {
   process.stderr.write(`Hosted learned_ranker version: ${model}; learned_ranker_deck version: ${deckModel}\n`);
   if (deckRow?.version === 4) process.stderr.write(`V4 provenance: ${deckRow.fittedOn}; ${JSON.stringify(deckRow.ease)}\n`);
   const noPairsDb = withoutPairLifts();
-  const targetNames = ["Gwen Stacy // Ghost-Spider", "Shorikai, Genesis Engine"];
+  const targetNames = ["Gwen Stacy // Ghost-Spider", "Rin and Seri, Inseparable"];
   const { data: commanders, error } = await db.from("cards").select("id, name").in("name", targetNames);
   if (error) throw new Error(error.message);
   assert.equal(commanders?.length, targetNames.length, "Both commanders must resolve");

@@ -44,9 +44,7 @@ Scoring · Found by T143 (2026-12-16) · With band targets on, bracket 5 cEDH ai
 
 Scoring · Found by T145 (2026-12-15) · On Gwen Stacy's bracket 3 build from the ManaBox collection, the top 9 adds are Spider-Man set cards that 1 to 5% of her decks at bracket 3 and above play. Without pairs they rank 5th to 36th. 4 of the top 15 (Web Up, Whoosh!, Doc Ock, Sinister Scientist, Beetle, Legacy Criminal) are played by none of those decks. Read with the v2 row and no EASE, so check it against the live Add ranking first
 
-- [x] Reproduced on hosted Add (2026-12-16). Production uses learned_ranker v2. The separate v4 EASE row is unused. The top 15 IDs and scores matched production for Gwen Stacy and Shorikai at bracket 3 with ManaBox. Gwen's first 12 were Spider-Man cards.
-- [x] Tested T145's 1% gate on both endpoints and both pair sources. Three low-play set-mates left Gwen's top 15 and Shorikai's top three held. Both settings passed all seven fixtures.
-- [ ] Leave scoring.affinity.addPairGatePlayedMin unset. The Dec 15 hosted snapshot failed eval:holdout --no-harm over 4,207 commanders (recall down 0.51 points, non-staple down 0.62, 50+ bucket failed, collection recall 48.8% to 47.3%). A narrower fix still needs to pass before activation. Reproduce with apps/web/scripts/t146-add-diagnostic.ts and T146_ADD_GATE=1.
+- [ ] Release the owner-approved 1% Add pair gate after the web deployment. The owner waived the holdout regression following the December bracket changes. Verify production at bracket 3 with the ManaBox collection for Gwen Stacy // Ghost-Spider and Rin and Seri, Inseparable before closing. Keep Build's settings unchanged.
 
 ### T130: Combos at 100 cards
 
