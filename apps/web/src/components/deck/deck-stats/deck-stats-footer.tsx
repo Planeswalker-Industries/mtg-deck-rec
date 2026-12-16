@@ -31,6 +31,10 @@ type PanelProps = ComponentProps<typeof DeckStatsPanel>;
  * `after`). The sheet opens on its summary (`StatsSummary`): the offer, both scores and the stats it moves, the rest
  * faded back. What the card changes also sits by the card (`StatChips`).
  *
+ * The bar adds no bottom safe-area padding: the page never opts into viewport-fit=cover, so it is never drawn under
+ * the system bars, yet some Android browsers still report the 3-button nav bar as an inset (48px), which doubled the
+ * bar's height (owner, 2026-12-16).
+ *
  * The sheet has one close control: its handle row (tap, or swipe down). DrawerContent's own corner button is off.
  *
  * The first time the player opens the sheet on their own, it stays shut and the Deck stats tour runs instead (owner,
@@ -68,10 +72,7 @@ export function DeckStatsFooter({ className, dock, ...panel }: PanelProps & { cl
 
   return (
     <>
-      <div
-        data-deck-stats-dock={dock}
-        className={cn("fixed inset-x-0 bottom-0 z-40 border-t border-seam bg-sleeve pb-[env(safe-area-inset-bottom)]", className)}
-      >
+      <div data-deck-stats-dock={dock} className={cn("fixed inset-x-0 bottom-0 z-40 border-t border-seam bg-sleeve", className)}>
         <button
           type="button"
           data-tour={BAR_TARGET}

@@ -139,11 +139,11 @@ function ViewToggle({ view, onChange }: { view: ReviewView; onChange: (view: Rev
 }
 
 /**
- * The Deck stats footer's height below lg (its bar, --deck-stats-dock-height in globals.css, plus the safe area), which
+ * The Deck stats footer's height below lg (its bar, --deck-stats-dock-height in globals.css), which
  * the swipe cards and the sticky Next bars sit above (T045), and none from lg, where the readout is a rail. A class
  * rather than an inline style, so the lg value can override it.
  */
-const DECK_STATS_DOCK = "[--deck-stats-dock:calc(var(--deck-stats-dock-height)_+_env(safe-area-inset-bottom))] lg:[--deck-stats-dock:0px]";
+const DECK_STATS_DOCK = "[--deck-stats-dock:var(--deck-stats-dock-height)] lg:[--deck-stats-dock:0px]";
 /** From lg the round and the Deck stats rail sit side by side. */
 const WITH_STATS_RAIL = "lg:grid lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start lg:gap-6";
 /**

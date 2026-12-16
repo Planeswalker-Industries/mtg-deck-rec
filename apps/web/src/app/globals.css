@@ -431,9 +431,10 @@
 
 /* The Deck stats footer (T045) docks at the foot of the window below lg in the deck tool's Upgrade round and below xl
    in the Deckbuilder (its data-deck-stats-dock names which). The page reserves its height below everything, the site
-   footer included, so nothing ends behind it. --deck-stats-dock-height is the bar's height without the safe area; the
-   deck tool and Deckbuilder also set --deck-stats-dock (height plus safe area, 0 where the rail shows) for the swipe
-   cards, the sticky Next bars and the Deckbuilder's scrolling halves. The widths are Tailwind's lg and xl. */
+   footer included, so nothing ends behind it. --deck-stats-dock-height is the bar's height (no safe area: see
+   deck-stats-footer.tsx); the deck tool and Deckbuilder also set --deck-stats-dock (that height, 0 where the rail
+   shows) for the swipe cards, the sticky Next bars and the Deckbuilder's scrolling halves. The widths are Tailwind's lg
+   and xl. */
 :root {
   /* The bar's button (min-h-12) and its 1px top border: sticky bars sit flush on it, with no gap between. */
   --deck-stats-dock-height: calc(3rem + 1px);
@@ -441,13 +442,13 @@
 
 @media (width < 64rem) {
   body:has([data-deck-stats-dock="lg"]) {
-    padding-bottom: calc(var(--deck-stats-dock-height) + env(safe-area-inset-bottom));
+    padding-bottom: var(--deck-stats-dock-height);
   }
 }
 
 @media (width < 80rem) {
   body:has([data-deck-stats-dock="xl"]) {
-    padding-bottom: calc(var(--deck-stats-dock-height) + env(safe-area-inset-bottom));
+    padding-bottom: var(--deck-stats-dock-height);
   }
 }
 

@@ -22,11 +22,11 @@ import type { DeckBuilderState } from "./use-deck-builder";
 const WUBRG = "WUBRG";
 
 /**
- * The Deck stats footer's height below `xl` (its bar, --deck-stats-dock-height in globals.css, plus the safe area), and
+ * The Deck stats footer's height below `xl` (its bar, --deck-stats-dock-height in globals.css), and
  * none from `xl`, where the readout is a rail. The page itself reserves the footer's room (globals.css); this is for the
  * halves below.
  */
-const DECK_STATS_DOCK = "[--deck-stats-dock:calc(var(--deck-stats-dock-height)_+_env(safe-area-inset-bottom))] xl:[--deck-stats-dock:0px]";
+const DECK_STATS_DOCK = "[--deck-stats-dock:var(--deck-stats-dock-height)] xl:[--deck-stats-dock:0px]";
 
 /**
  * Each half is a sheet, edge to edge on phones. From `lg` it scrolls on its own inside the window, below the deck
