@@ -9,6 +9,7 @@ import {
   COMMANDER_DECK_SIZE,
   isTournament,
   maskToIdentity,
+  type BracketBand,
   type ComboFacts,
   type CountedBand,
 } from '@mtg/core/commander';
@@ -74,6 +75,7 @@ import {
   splitBasics,
   sourceDeckTotals,
   sourcesBandCounts,
+  sourcesGroups,
   sumBracketBands,
   sourcesConfidence,
   stableUnit,
@@ -105,6 +107,7 @@ import {
   type SourceDeckTotals,
   type WeightedSampler,
   type LandEntry,
+  type GroupProfile,
 } from '@mtg/core/scoring';
 import { DATA_DIR } from '../lib/config';
 import {
@@ -132,6 +135,7 @@ import {
   globalStatRows,
   identityBands,
   identityMonths,
+  keyGroupStats,
   noBands,
   type KeyAggregate,
 } from '../lib/key-stats';
@@ -437,7 +441,16 @@ export interface Training {
 
 /** One commander set under one training: its corpus, its candidates in pool order, and play rates on demand. */
 export interface SetModel {
+  /** Carries `groups` only with `scoring.corpus.bandTargets` on, as the app's corpus does (T143). */
   corpus: RankCorpus;
+  /**
+   * Each bracket group's profile from the training decks, over the sources as the app weighs them (`sourcesGroups`),
+   * whatever the switch: the Build checklist grades every run against the group targets these make.
+   */
+  groups: Partial<Record<BracketBand, GroupProfile>>;
+  /** The set's own decks and the partner decks it borrowed, as Deck stats' label names them. */
+  ownDeckCount: number;
+  borrowedDeckCount: number;
   mask: number;
   ordered: number[];
   /** The colours' most played cards, which a collection's pool draws on beside the commander's (T059). */
@@ -879,7 +892,14 @@ export function setModel(commanderIds: readonly number[], training: Training, se
   const profiles = profilePage
     ? scaledPrior(edhrecProfiles(profilePage, data.roles, data.catalog), settings.scoring.skeleton.typicalNonlandCards)
     : null;
+  const groups = sourcesGroups(picked.sources, (keyId) => {
+    const a = training.aggregates.get(training.keyByIndex.get(keyId) ?? '');
+    return a ? keyGroupStats(a) : [];
+  });
   return {
+    groups,
+    ownDeckCount: picked.ownDeckCount,
+    borrowedDeckCount: picked.borrowedDeckCount,
     corpus: {
       settings: settings.corpus,
       confidence: sourcesConfidence(picked, settings.corpus),
@@ -899,6 +919,7 @@ export function setModel(commanderIds: readonly number[], training: Training, se
         profiles && profilePage
           ? { roles: profiles.roles, curve: profiles.curve, evidence: pageEvidence(profilePage.page, settings.corpus) }
           : null,
+      ...(settings.scoring.corpus.bandTargets ? { groups } : {}),
     },
     mask,
     ordered,

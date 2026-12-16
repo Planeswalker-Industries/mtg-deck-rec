@@ -16,7 +16,7 @@ import {
   type Exclusion,
 } from './corpus';
 import { bandOf, BRACKET_BANDS, COUNTED_BANDS, deckBracket, type BracketBand } from '@mtg/core/commander';
-import { curveBucket, type BracketBandCounts } from '@mtg/core/scoring';
+import { curveBucket, type BracketBandCounts, type KeyGroupStats } from '@mtg/core/scoring';
 import { copyRows } from './serving';
 
 /**
@@ -367,27 +367,42 @@ export interface CardStatRow {
   band_cedh: number;
 }
 
+/** A shape's per-deck averages, to two places: what commander_stats and commander_band_stats hold, parsed. */
+function shapeAverages(shape: BandShape): Omit<KeyGroupStats, 'band' | 'deckCount'> & { landCount: number; basicLandCount: number } {
+  const average = (counts: Record<string, number>) =>
+    Object.fromEntries(Object.entries(counts).map(([entry, cards]) => [entry, perDeck(cards, shape.decks)]));
+  return {
+    roleProfile: average(shape.roleCounts),
+    curveProfile: average(Object.fromEntries(Object.entries(shape.curveCounts).sort(([x], [y]) => Number(x) - Number(y)))),
+    typeProfile: average(shape.typeCounts),
+    landCount: perDeck(shape.lands, shape.decks),
+    basicLandCount: perDeck(shape.basicLands, shape.decks),
+  };
+}
+
 /** A shape's per-deck profiles, as commander_stats and commander_band_stats hold them. */
 function shapeProfiles(
   shape: BandShape,
 ): Pick<KeyStatRow, 'role_profile' | 'curve_profile' | 'type_profile' | 'land_count' | 'basic_land_count'> {
+  const a = shapeAverages(shape);
   return {
-    role_profile: JSON.stringify(
-      Object.fromEntries(Object.entries(shape.roleCounts).map(([role, cards]) => [role, perDeck(cards, shape.decks)])),
-    ),
-    curve_profile: JSON.stringify(
-      Object.fromEntries(
-        Object.entries(shape.curveCounts)
-          .sort(([x], [y]) => Number(x) - Number(y))
-          .map(([bucket, cards]) => [bucket, perDeck(cards, shape.decks)]),
-      ),
-    ),
-    type_profile: JSON.stringify(
-      Object.fromEntries(Object.entries(shape.typeCounts).map(([type, cards]) => [type, perDeck(cards, shape.decks)])),
-    ),
-    land_count: perDeck(shape.lands, shape.decks),
-    basic_land_count: perDeck(shape.basicLands, shape.decks),
+    role_profile: JSON.stringify(a.roleProfile),
+    curve_profile: JSON.stringify(a.curveProfile),
+    type_profile: JSON.stringify(a.typeProfile),
+    land_count: a.landCount,
+    basic_land_count: a.basicLandCount,
   };
+}
+
+/**
+ * A key's bracket groups that hold decks, as the app parses their commander_band_stats rows (T143): the evaluation's
+ * groups come from the same rounded averages the app reads.
+ */
+export function keyGroupStats(a: Pick<KeyAggregate, 'bandShapes'>): KeyGroupStats[] {
+  return BRACKET_BANDS.flatMap((band, i) => {
+    const shape = a.bandShapes[i];
+    return shape && shape.decks > 0 ? [{ band, deckCount: shape.decks, ...shapeAverages(shape) }] : [];
+  });
 }
 
 export function keyStatRows(keys: ReadonlyMap<string, KeyAggregate>): KeyStatRow[] {

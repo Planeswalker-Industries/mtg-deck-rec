@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { parseBracketRules } from '@mtg/core/commander';
 import type { BracketData } from './bracket-data';
 import { TOPDECK_SOURCE, type CatalogCard, type CorpusConfig, type CorpusDeck } from './corpus';
-import { bandStatRows, cardStatRows, globalCardCounts, identityBands, keyStatRows, tallyDecks } from './key-stats';
+import { bandStatRows, cardStatRows, globalCardCounts, identityBands, keyGroupStats, keyStatRows, tallyDecks } from './key-stats';
 
 /** Mono-blue: every card and commander below fits it. */
 const BLUE = 2;
@@ -232,5 +232,19 @@ describe('bracket group shapes (T143)', () => {
     const full = await tallyWithRoles(corpus);
     const one = await tallyWithRoles(corpus.filter((d) => d.commanderIds[0] === COMMANDER));
     expect(bandStatRows(one.keys)).toEqual(bandStatRows(full.keys).filter((r) => r.key === String(COMMANDER)));
+  });
+
+  it('gives the evaluation each group as the app parses its row (keyGroupStats)', async () => {
+    const t = await tallyWithRoles([LOW, HIGH, HIGH_2, CEDH]);
+    const parsed = bandStatRows(t.keys).map((r) => ({
+      band: r.band,
+      deckCount: r.deck_count,
+      roleProfile: JSON.parse(r.role_profile),
+      curveProfile: JSON.parse(r.curve_profile),
+      typeProfile: JSON.parse(r.type_profile),
+      landCount: r.land_count,
+      basicLandCount: r.basic_land_count,
+    }));
+    expect(keyGroupStats(t.keys.get(String(COMMANDER))!)).toEqual(parsed);
   });
 });
