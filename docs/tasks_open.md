@@ -15,7 +15,6 @@ A ticket is a `### Tnnn: Title` heading, one line `Area · note`, then what is l
 
 Tooling · Plan `docs/plan_files/2026-12-16-rules-as-checks.md` (local) · Mechanical CLAUDE.md rules become lint, CI and hook checks; CLAUDE.md split by folder
 
-- [ ] Local hooks (git guard, heavy-job guard)
 - [ ] Sprint-end memory sweep in /next
 - [ ] Split CLAUDE.md into apps/web and supabase files; button rules into the styleguide; checked bans out of the prose
 - [ ] Sprint end: review, mock build, close the ticket, PR
