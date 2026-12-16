@@ -217,3 +217,6 @@ export const DECK_EDIT_VALUE = "1";
 /** `?built=copy` on a saved deck's page: Assemble's BUILT! just made this copy, so the page says so once. */
 export const DECK_BUILT_COPY_PARAM = "built";
 export const DECK_BUILT_COPY_VALUE = "copy";
+
+/** The longest site alert: one line a phone can scroll through in a few seconds. Kept in step with admin_set_site_alert. */
+export const SITE_ALERT_MAX_CHARS = 120;

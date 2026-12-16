@@ -17,8 +17,10 @@ import type {
   UpdateAdminUserInput,
   UpdateAdminSettingInput,
   SetAdminGameChangerInput,
+  SetAdminSiteAlertInput,
 } from "@/lib/admin/schemas";
 import type { AdminSetting } from "@/lib/admin/settings";
+import { parseSiteAlert, type SiteAlert } from "@/lib/site-alert";
 import type {
   AdminAcceptRate,
   AdminAuditPage,
@@ -923,4 +925,25 @@ export async function setAdminGameChanger(db: AuthedClient, input: SetAdminGameC
   if (error) throw asAdminError(error, GAME_CHANGERS_AREA);
   forgetBracketCards();
   return data;
+}
+
+// ---------------------------------------------------------------------------
+// Site alert
+// ---------------------------------------------------------------------------
+
+/** Where the site alert's admin failures are filed (/admin/errors). */
+export const SITE_ALERT_AREA = "admin.siteAlert";
+
+/** The alert as stored now (null for none), past the pages' cache; a failed read throws rather than showing none. */
+export async function getAdminSiteAlert(db: AuthedClient): Promise<SiteAlert | null> {
+  const { data, error } = await db.rpc("get_public_config", { p_key: "site_alert" });
+  if (error) throw asAdminError(error, SITE_ALERT_AREA);
+  return parseSiteAlert(data);
+}
+
+/** Sets the site alert, or (an empty text) clears it; the database writes the audit row. Answers with what is stored. */
+export async function setAdminSiteAlert(db: AuthedClient, input: SetAdminSiteAlertInput): Promise<SiteAlert | null> {
+  const { data, error } = await db.rpc("admin_set_site_alert", { p_level: input.level, p_text: input.text });
+  if (error) throw asAdminError(error, SITE_ALERT_AREA);
+  return parseSiteAlert(data);
 }

@@ -476,6 +476,7 @@ export const ADMIN_AUDIT_ACTIONS = [
   "admin.deck_",
   "admin.settings",
   "admin.game_changer_",
+  "admin.site_alert_",
   "admin.",
   "account.",
   "crawl.",

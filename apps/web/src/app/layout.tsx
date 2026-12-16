@@ -3,6 +3,7 @@ import type { Metadata, Viewport } from "next";
 import { AdSlot } from "@/components/layout/ad-slot";
 import { ClientErrorListener } from "@/components/layout/client-error-listener";
 import { SiteFooter } from "@/components/layout/site-footer";
+import { SiteAlert } from "@/components/layout/site-alert";
 import { SiteHeader } from "@/components/layout/site-header";
 import { TourProvider } from "@/components/tour/tour-provider";
 import { PasteLimitBubble } from "@/components/ui/paste-limit";
@@ -40,6 +41,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body className="flex min-h-full flex-col">
         <TourProvider>
           <SiteHeader />
+          <SiteAlert />
           <AdSlot slot="leaderboard" />
           <div className="page-column flex flex-1 gap-6 pt-4 pb-10">
             <main className="min-w-0 flex-1">{children}</main>
