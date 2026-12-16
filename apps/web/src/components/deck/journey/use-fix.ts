@@ -18,6 +18,7 @@ import {
   planFixes,
   reportWithMoves,
   roundAddedIds,
+  targetsAtBracket,
   toTallyCard,
   workingDeck,
   type BracketInput,
@@ -165,7 +166,16 @@ export function useFix({
     setGeneration(generation + 1);
   }
 
-  const targets = analysis?.statTargets ?? null;
+  const chosenBracket = context?.bracket ?? null;
+  const competitive = context?.competitive;
+  /** Deck stats' targets at the asked bracket's group (T143), as the sheet shows them. */
+  const targets = useMemo(
+    () =>
+      chosenBracket === null
+        ? (analysis?.statTargets ?? null)
+        : targetsAtBracket(analysis?.statTargets ?? null, chosenBracket, competitive),
+    [analysis, chosenBracket, competitive],
+  );
   /** Without targets Deck stats has no lines, so Fix has nothing to bring in line and asks for no pool. */
   const noTargets = analysis !== null && targets === null;
   const key = wanted && state && context && targets ? `${deckKey(deckBeforeFixes(state))}|${settingsKey(context)}|${generation}` : null;
@@ -195,8 +205,6 @@ export function useFix({
 
   const current = pool !== null && pool.key === key ? pool.value : null;
   const result = current?.status === "ready" ? current.data : null;
-  const chosenBracket = context?.bracket ?? null;
-  const competitive = context?.competitive;
   const bracket = useMemo(
     (): BracketInput | null =>
       analysis && chosenBracket !== null

@@ -59,7 +59,7 @@ test.describe("deck stats on a phone", () => {
     await footer.click();
     const sheet = page.getByRole("dialog", { name: "Deck stats" });
     await expect(sheet).toBeVisible();
-    await expect(sheet.getByText(/^Compared with/)).toBeVisible();
+    await expect(sheet.getByRole("list", { name: "Mana and roles" })).toBeVisible();
     await sheet.getByRole("button", { name: "Close deck stats", exact: true }).click();
     await expect(sheet).toBeHidden();
 

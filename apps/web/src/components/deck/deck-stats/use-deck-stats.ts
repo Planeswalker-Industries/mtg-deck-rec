@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import type { Bracket, CardId, CardSummary, ComboRef, DeckAnalysis, StatChoices } from "@mtg/core/contract";
-import { tallyCache, toTallyCard, type DeckStatsReport, type TallyEntry } from "@mtg/core/journey";
+import { tallyCache, targetsAtBracket, toTallyCard, type DeckStatsReport, type TallyEntry } from "@mtg/core/journey";
 import type { DeckEntry } from "@mtg/core/scoring";
 
 const NO_ADDS: ReadonlyMap<CardId, readonly ComboRef[]> = new Map();
@@ -36,8 +36,9 @@ export function useDeckStats({
   // A stable object whose method is called during the memo; it keeps the tally between renders.
   const [cache] = useState(tallyCache);
   return useMemo(() => {
-    const targets = analysis?.statTargets;
-    if (!analysis || !targets || bracket === null) return null;
+    if (!analysis?.statTargets || bracket === null) return null;
+    // The asked bracket's group (T143): changing the bracket moves the targets with no new request.
+    const targets = targetsAtBracket(analysis.statTargets, bracket, competitive);
     const rolesOf = (card: CardSummary) => card.roles ?? analysis.cardRoles[card.id] ?? [];
     const commanderIds = new Set<CardId>(analysis.deck.commanders);
     const tallied = (list: readonly DeckEntry[]): TallyEntry[] =>

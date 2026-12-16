@@ -376,7 +376,8 @@ export function DeckStatsPanel({
   return (
     <div className="flex flex-col gap-4">
       {money && <BudgetRow money={money} />}
-      <p className="text-sm text-muted-foreground">Compared with {report.label}</p>
+      {/* The tournament group's targets come from TopDeck.gg's decks (T143): credited beside them. */}
+      {report.tournamentTargets && <TopDeckCredit />}
       {/* The main lines in one block of big rings, so a short group doesn't leave a half-empty row. */}
       <Group title="Mana and roles" tour="deck-stats.rings">
         <StatRings
@@ -425,7 +426,7 @@ export function DeckStatsPanel({
         </div>
         <BracketLimitRows uses={report.bracket.limits} />
         {/* "Under" is the power reading, from TopDeck.gg's tournament decks. */}
-        {under && <TopDeckCredit />}
+        {under && !report.tournamentTargets && <TopDeckCredit />}
         {!report.bracket.ok && bracketAction && <ActionLink action={bracketAction} className="self-start text-xs" />}
         {report.bracket.combos.length > 0 && (
           <ul className="flex flex-col gap-2 text-sm">
