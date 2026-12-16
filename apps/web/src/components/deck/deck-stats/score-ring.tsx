@@ -8,8 +8,8 @@ import { EASE_SINE, ICON_STROKE_BOLD, ICON_STROKE_HEAVY, RING_CHECK_GROW } from 
 
 /**
  * The deck's score as one ring (owner, 2026-11-23): a segment per counted line, filled in the level's colour for each
- * line in line, the level's icon in the middle so the colour never stands alone. It sits in the docked bar, the sheet's
- * header, the rail and Finish's heading, beside the "8/16" count. Finish can close it: the segments fill one after
+ * stat on target, the level's icon in the middle so the colour never stands alone. It sits in the docked bar, the Deck
+ * stats summary and Finish's heading, beside the "8/16" count. Finish can close it: the segments fill one after
  * another, the gaps close into one ring, and a check grows in.
  */
 
@@ -20,10 +20,12 @@ export const LEVEL: Record<DeckStatsLevel, { icon: LucideIcon; word: string; tex
   urgent: { icon: CircleAlert, word: "Urgent", text: "text-stat-urgent" },
 };
 
-/** Ring diameters in px: the docked bar (24 at most, so the bar keeps its height), and headings. */
-const RING_PX = { dock: 24, heading: 32 } as const;
+/** Ring diameters in px: the docked bar (24 at most, so the bar keeps its height), headings, and the Deck stats summary. */
+const RING_PX = { dock: 24, heading: 32, hero: 64 } as const;
 /** Ring stroke widths in px, at the same sizes. */
-const STROKE_PX = { dock: 3, heading: 4 } as const;
+const STROKE_PX = { dock: 3, heading: 4, hero: 6 } as const;
+/** The level's icon in the middle, at each size. */
+const ICON_CLASS = { dock: "size-3", heading: "size-4", hero: "size-6" } as const;
 /** The gap between two segments, in px along the ring. */
 const GAP_PX = 2;
 /** A gap never takes more than this share of a segment's slot, so a deck with many lines still shows its segments. */
@@ -76,12 +78,18 @@ export function ScoreRing({
   level,
   size,
   closing,
+  after,
 }: {
   okCount: number;
   total: number;
   level: DeckStatsLevel;
   size: ScoreRingSize;
   closing?: RingClosing;
+  /**
+   * The score with the card on screen answered: the segments it would fill blink green, the ones it would empty blink
+   * red (owner, 2026-12-16). Undefined with no card on screen.
+   */
+  after?: number | undefined;
 }) {
   const { icon: Icon, text } = LEVEL[level];
   const px = RING_PX[size];
@@ -92,7 +100,7 @@ export function ScoreRing({
   const playing = closing === "wait" || closing === "play";
   const run = closing === "play";
   const step = total > 0 ? CLOSE_FILL_S / total : 0;
-  const iconClass = size === "dock" ? "size-3" : "size-4";
+  const iconClass = ICON_CLASS[size];
 
   return (
     <span aria-hidden className={cn("relative inline-flex shrink-0 items-center justify-center", text)} style={{ width: px, height: px }}>
@@ -116,6 +124,17 @@ export function ScoreRing({
               <path key={`ok-${i}`} d={d} stroke="currentColor" />
             ),
           )}
+        {after !== undefined &&
+          after !== okCount &&
+          arcs
+            .slice(Math.min(after, okCount), Math.max(after, okCount))
+            .map((d, i) => (
+              <path
+                key={`after-${i}`}
+                d={d}
+                className={after > okCount ? "animate-blink-good stroke-success" : "animate-blink-bad stroke-destructive"}
+              />
+            ))}
         {/* Closed: the gaps close into one ring. */}
         {closing === "done" && <circle cx={c} cy={c} r={r} stroke="currentColor" />}
         {playing && (

@@ -91,8 +91,8 @@ export function FixPhase({ journey, fix, hasCollection }: { journey: DeckJourney
   });
 
   const intro = (
-    <PhaseIntro title="Fix" brief="Swap one card for another to bring a Deck stats line in line.">
-      One card out, one card in, until every Deck stats line is in line.
+    <PhaseIntro title="Fix" brief="Swap one card for another to bring a Deck stat on target.">
+      One card out, one card in, until every Deck stat is on target.
     </PhaseIntro>
   );
   const toNext = journey.nextStep;
@@ -122,7 +122,7 @@ export function FixPhase({ journey, fix, hasCollection }: { journey: DeckJourney
         {intro}
         <StepDone
           journey={journey}
-          message={left === 0 ? "Every Deck stats line is in line." : `${left} ${left === 1 ? "line has" : "lines have"} no move left.`}
+          message={left === 0 ? "Every Deck stat is on target." : `${left} ${left === 1 ? "stat has" : "stats have"} no move left.`}
           onNext={toNext}
         />
       </div>
