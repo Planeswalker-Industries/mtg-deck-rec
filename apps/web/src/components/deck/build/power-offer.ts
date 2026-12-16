@@ -1,4 +1,4 @@
-import type { BuildResult, CardId, CardSummary, DeckBudget, ErrorCode, RecContext } from "@mtg/core/contract";
+import type { BuildCard, BuildResult, CardId, CardSummary, DeckBudget, ErrorCode, RecContext } from "@mtg/core/contract";
 import { MAX_LIFT_CARDS } from "@mtg/core/commander";
 import { MAX_BUDGET_USD } from "@mtg/core/schemas";
 import { getApis } from "@/lib/api/client";
@@ -18,8 +18,28 @@ const QUIET_CODES = new Set<ErrorCode>(["RATE_LIMITED", "VALIDATION"]);
 const cents = (card: CardSummary) => Math.round((card.price?.usd ?? 0) * 100);
 
 /**
- * Ask Build to reserve the proposed cards while it picks the rest under the original limits.
- * The extra cards are a one-list exception. They must count toward the cart and round spend,
+ * The deck Fix Now proposes: the build as it stands with its weakest spells swapped for the lift cards (owner,
+ * 2026-12-15). Rebuilding around the lifts instead cut whatever Build would have picked last, Gwen's best cards among
+ * them. A card the player kept is never cut, nor one that alone fills a role the deck was short on. Null when there
+ * aren't enough spells to swap.
+ */
+export function swapIn(before: BuildResult, lifts: readonly CardId[]): CardId[] | null {
+  const cards = before.groups.flatMap((g) => g.cards);
+  const roleHolders = new Map<string, number>();
+  for (const c of cards) for (const role of c.fillsRoles) roleHolders.set(role.id, (roleHolders.get(role.id) ?? 0) + 1);
+  const soleRole = (c: BuildCard) => c.fillsRoles.some((role) => roleHolders.get(role.id) === 1);
+  const cut = cards
+    .filter((c) => c.category !== "land" && c.origin !== "kept" && !lifts.includes(c.card.id) && !soleRole(c))
+    .sort((a, b) => a.score.total - b.score.total || a.card.id - b.card.id)
+    .slice(0, lifts.length);
+  if (cut.length < lifts.length) return null;
+  const out = new Set(cut.map((c) => c.card.id));
+  return [...cards.map((c) => c.card.id).filter((id) => !out.has(id)), ...lifts];
+}
+
+/**
+ * Ask Build for the swapped deck, every card reserved, so it only lays the lands again and reads the bracket of
+ * exactly that deck. The lift cards are a one-list exception. They must count toward the cart and round spend,
  * unlike the cards the player actually kept from a pasted list.
  */
 export async function preparePowerOffer(before: BuildResult, context: RecContext, analysisIds: CardId[]): Promise<PowerOffer | null> {
@@ -29,10 +49,23 @@ export async function preparePowerOffer(before: BuildResult, context: RecContext
   // build found none. Only the requested bracket's complete rebuild can establish whether the cards work together.
   const ids = (liftIds.length ? liftIds : analysisIds).slice(0, MAX_LIFT_CARDS);
   if (!ids.length || competitiveShare === null) return null;
+  // Reserved cards cost the rebuild nothing, so what the build already spent on them comes off the money it may still
+  // spend (on lands): otherwise it spends the budget twice.
+  const spentCents = before.groups
+    .flatMap((g) => g.cards)
+    .filter((c) => !context.ownership || !c.owned)
+    .reduce((sum, c) => sum + cents(c.card), 0);
+  const spendLeft = context.budget?.spendLeftUsd;
+  const budget =
+    context.budget && spendLeft !== undefined
+      ? { ...context.budget, spendLeftUsd: Math.max(0, Math.round(spendLeft * 100) - spentCents) / 100 }
+      : context.budget;
   const rebuild = async (lifts: readonly CardId[]) => {
-    const reserved = lifts.map((cardId) => ({ cardId, section: "main" as const, quantity: 1 }));
+    const deck = swapIn(before, lifts);
+    if (!deck) return null;
+    const reserved = deck.map((cardId) => ({ cardId, section: "main" as const, quantity: 1 }));
     const response = await getApis().recs.build({
-      context: { ...context, deck: { ...context.deck, cards: [...context.deck.cards, ...reserved] } },
+      context: { ...context, deck: { ...context.deck, cards: reserved }, ...(budget ? { budget } : {}) },
       fill: "none",
     });
     if (!response.ok) {
@@ -62,6 +95,8 @@ export async function preparePowerOffer(before: BuildResult, context: RecContext
     return null;
 
   const old = new Set(before.groups.flatMap((g) => g.cards.map((c) => c.card.id)));
+  // Every card came back reserved (kept): the ones the build already held keep the origin they had there.
+  const was = new Map(before.groups.flatMap((g) => g.cards.map((c) => [c.card.id, c.origin] as const)));
   const added: CardSummary[] = [];
   const paid: CardSummary[] = [];
   const fills: CardSummary[] = [];
@@ -71,7 +106,7 @@ export async function preparePowerOffer(before: BuildResult, context: RecContext
       const { card } = pick;
       const missing = !context.ownership || !pick.owned;
       const reservedHere = pick.origin === "kept" && lifts.includes(card.id);
-      const origin = reservedHere ? (context.ownership && missing ? "fill" : "pick") : pick.origin;
+      const origin = reservedHere ? (context.ownership && missing ? "fill" : "pick") : (was.get(card.id) ?? pick.origin);
       if (origin === "fill") fills.push(card);
       if (!old.has(card.id)) {
         if (missing) paid.push(card);
