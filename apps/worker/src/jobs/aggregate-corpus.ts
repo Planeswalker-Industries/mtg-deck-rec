@@ -2,6 +2,7 @@ import { corpusVersion, EXCLUSIONS, loadCatalog, loadCorpusConfig, loadCorpusDec
 import { loadBracketData } from '../lib/bracket-data';
 import { connect, reserve } from '../lib/db';
 import {
+  bandStatRows,
   cardStatRows,
   globalCardCounts,
   globalStatRows,
@@ -86,6 +87,7 @@ export async function aggregateCorpus({ force = false }: { force?: boolean } = {
     const baseline = new Map(globalRows.map((r) => [r.card_id, r.rate]));
 
     const keyRows = keyStatRows(keys);
+    const bandRows = bandStatRows(keys);
     const cardRows = cardStatRows(keys, catalog, baseline, config.shrinkAlpha);
 
     const previousDecks = start.previousMetrics?.eligibleDecks;
@@ -115,12 +117,13 @@ export async function aggregateCorpus({ force = false }: { force?: boolean } = {
     try {
       await db`begin`;
       try {
-        const merged = await mergeKeyStats(db, keyRows, cardRows, { everyKey: true });
+        const merged = await mergeKeyStats(db, keyRows, bandRows, cardRows, { everyKey: true });
         await mergeBaseline(db, globalRows, monthsByIdentity, bandsByIdentity);
         // Every commander queued before the decks were read has just been rebuilt.
         if (queued?.seq) await db`delete from corpus.dirty_commanders where seq <= ${queued.seq}::bigint`;
         console.log(
-          `corpus_aggregate: ${merged.cardRowsWritten} commander-card rows written, ${merged.cardRowsRemoved} removed (of ${cardRows.length})`,
+          `corpus_aggregate: ${merged.cardRowsWritten} commander-card rows written, ${merged.cardRowsRemoved} removed (of ${cardRows.length}); ` +
+            `${merged.bandRowsWritten} commander-band rows written, ${merged.bandRowsRemoved} removed (of ${bandRows.length})`,
         );
         await db`commit`;
       } catch (err) {

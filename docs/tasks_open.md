@@ -32,6 +32,17 @@ Ops · Owner only: dashboards, superuser and the owner's own files · Absorbs T0
 - [ ] Re-export the How it works MP4s in `apps/web/public/home` with `-movflags +faststart -an` (each has its index at the end and an empty audio track, so Safari reads the end of the file first); `-an` on the WebMs too
 - [ ] `EMAIL_FROM` and `MAILPIT_URL=http://127.0.0.1:56324` in `apps/web/.env.local`, so the reply test in `e2e/feedback.spec.ts` runs instead of skipping
 
+### T143: Deck stats targets per bracket
+
+Scoring · Owner, 2026-12-15: a spell-heavy commander's bracket 4 deck shouldn't be held to its bracket 2 decks' spread. Plan `docs/plan_files/2026-12-15-band-targets.md` (local), branch `band-targets`
+
+- [ ] Core group targets behind `app_config.scoring.corpus.bandTargets` (off by default), contract v50 `StatTargets.groups`, `targetsAtBracket`
+- [ ] Server: the corpus reads the groups with the switch on, the analysis sends them, buying lines and Build's land target and role quotas follow the asked group
+- [ ] Client: Deck stats, Fix and Add's band check read the asked group; TopDeck.gg credited at Tournament play
+- [ ] The bracket check and the rebuild test run with the switch on, groups from training decks through the core blend
+- [ ] Judge the switch (Build checklist and rebuild test, on against off); hosted SQL file and rollback if it passes
+- [ ] Sprint end: review, mock build, e2e, PR
+
 ## Next
 
 ### T146: Set-mates lead Add from a collection
@@ -40,14 +51,6 @@ Scoring · Found by T145 (2026-12-15) · On Gwen Stacy's bracket 3 build from th
 
 - [ ] Reproduce on hosted's Add ranking (v4 row with EASE) for Gwen Stacy and one non-Marvel commander
 - [ ] If it holds: gate Add's pairs the way T145 gates Build's, behind a switch, through `eval:holdout` and its gate
-
-### T143: Deck stats targets per bracket
-
-Scoring · Owner, 2026-12-15: a spell-heavy commander's bracket 4 deck shouldn't be held to its bracket 2 decks' spread. Design approved 2026-12-15
-
-- [ ] `public.commander_band_stats` (commander set × bracket group low/mid/high/cedh, the same land, role, curve and type profile columns as `commander_stats`, diff-only rows written by `aggregate:corpus`), read through the existing serving function for the asked bracket; no contract change
-- [ ] Targets blend the group's own decks toward the commander's overall targets by the group's deck count, then toward typical decks as today; behind an `app_config.scoring.corpus` switch, off by default
-- [ ] Build's role quotas and land counts read the same targets with the switch on; graded on T142's checklist (bracket-target lines) and the rebuild test before the switch goes on
 
 ### T130: Combos at 100 cards
 

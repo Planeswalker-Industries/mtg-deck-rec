@@ -747,6 +747,50 @@ export type Database = {
         }
         Relationships: []
       }
+      commander_band_stats: {
+        Row: {
+          band: string
+          basic_land_count: number
+          commander_key_id: number
+          computed_at: string
+          curve_profile: Json
+          deck_count: number
+          land_count: number
+          role_profile: Json
+          type_profile: Json
+        }
+        Insert: {
+          band: string
+          basic_land_count: number
+          commander_key_id: number
+          computed_at?: string
+          curve_profile?: Json
+          deck_count: number
+          land_count: number
+          role_profile?: Json
+          type_profile?: Json
+        }
+        Update: {
+          band?: string
+          basic_land_count?: number
+          commander_key_id?: number
+          computed_at?: string
+          curve_profile?: Json
+          deck_count?: number
+          land_count?: number
+          role_profile?: Json
+          type_profile?: Json
+        }
+        Relationships: [
+          {
+            foreignKeyName: "commander_band_stats_commander_key_id_fkey"
+            columns: ["commander_key_id"]
+            isOneToOne: false
+            referencedRelation: "commander_keys"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       commander_card_pairs: {
         Row: {
           card_a: number

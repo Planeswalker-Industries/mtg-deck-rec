@@ -658,7 +658,7 @@ export function aggregate(
   }
   for (const d of cedhDecks) {
     const a = out.get(d.key);
-    if (a) countCedhDeck(a, d, data.catalog);
+    if (a) countCedhDeck(a, d, data.catalog, data.roles);
   }
   return out;
 }
