@@ -20,6 +20,7 @@ import {
   buyLines,
   manaLetters,
   openBuyLines,
+  targetsAtBracket,
   toTallyCard,
   type BuyLines,
   type DeckTally,
@@ -162,13 +163,22 @@ const identityMask = (commanderRows: Iterable<CardRow>): number => [...commander
 /** The deck's colours as the mana base reads them (`manaLetters`). */
 const deckColoursOf = (commanderRows: Iterable<CardRow>): string => manaLetters(maskToIdentity(identityMask(commanderRows)));
 
-/** Deck stats' targets for the request's commanders, as the analysis hands them to the client. */
+/**
+ * Deck stats' targets for the request's commanders at its bracket (T143: the asked bracket group's, when the corpus
+ * carries groups), what the buying lines stop at and a build aims for.
+ */
 const statTargetsOf = (
   corpus: Parameters<typeof deckStatTargets>[0],
   commanderRows: Iterable<CardRow>,
   stats: StatInputs,
   bracket: Parameters<typeof deckStatTargets>[4],
-): StatTargets => deckStatTargets(corpus, stats, "", maskToIdentity(identityMask(commanderRows)).length, bracket);
+  context: Pick<RecContext, "bracket" | "competitive">,
+): StatTargets =>
+  targetsAtBracket(
+    deckStatTargets(corpus, stats, "", maskToIdentity(identityMask(commanderRows)).length, bracket),
+    context.bracket,
+    context.competitive,
+  );
 
 /** The request's deck as Deck stats counts it. */
 function deckTally(
@@ -439,7 +449,7 @@ export async function getAddSuggestions(
           context.buyFor,
           deckColours,
           deckTally(context, served.deckCards, roles, served.commanderRows),
-          statTargetsOf(corpus, served.commanderRows.values(), statInputs, bracket),
+          statTargetsOf(corpus, served.commanderRows.values(), statInputs, bracket, context),
         )
       : buyLines(context.buyFor, deckColours);
   const companion = await withCandidateRulesText(db, deckCompanion, served.pool.rows.keys());
@@ -510,7 +520,7 @@ export async function getBuild(
     loadStatInputs(db, context.deck.commanders, []),
   ]);
   const { corpus } = served;
-  const statTargets = statInputs ? statTargetsOf(corpus, served.commanderRows.values(), statInputs, bracket) : null;
+  const statTargets = statInputs ? statTargetsOf(corpus, served.commanderRows.values(), statInputs, bracket, context) : null;
   const commanderKey: BuildResult["commanderKey"] = {
     id: corpus.keyId as CommanderKeyId | null,
     slug: corpus.slug,

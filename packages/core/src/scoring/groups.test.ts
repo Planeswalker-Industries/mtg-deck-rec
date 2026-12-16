@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { blendProfile, groupCorpus, groupDecksLabel } from './groups';
+import type { CorpusSource } from './corpus';
+import { blendProfile, groupCorpus, groupDecksLabel, sourcesGroups, type KeyGroupStats } from './groups';
 import type { GroupProfile, RankCorpus } from './rank';
 
 const group = (decks: number, over: Partial<GroupProfile> = {}): GroupProfile => ({
@@ -69,5 +70,53 @@ describe('groupDecksLabel', () => {
     expect(groupDecksLabel('Atraxa', 'mid', 300)).toBe('Atraxa decks at bracket 3 (300)');
     expect(groupDecksLabel('Atraxa', 'high', 812)).toBe('Atraxa decks at brackets 4–5 (812)');
     expect(groupDecksLabel('Tymna & Thrasios', 'cedh', 40)).toBe('Tymna & Thrasios tournament decks (40)');
+  });
+});
+
+describe('sourcesGroups', () => {
+  const source = (id: number, deckCount: number, borrowed: boolean): CorpusSource => ({
+    id,
+    commander1: 1,
+    commander2: borrowed ? id : 2,
+    identity: 0,
+    deckCount,
+    deckMonths: {},
+    weight: borrowed ? 0.25 : 1,
+    borrowed,
+  });
+  const row = (band: KeyGroupStats['band'], deckCount: number, lands: number, ramp: number): KeyGroupStats => ({
+    band,
+    deckCount,
+    roleProfile: { ramp },
+    curveProfile: { '2': ramp },
+    typeProfile: { creature: ramp },
+    landCount: lands,
+    basicLandCount: lands / 2,
+  });
+  // A partner pair's own key (10) and one borrowed key (20), weighted 0.25 a deck as the overall profile.
+  const sources = [source(10, 100, false), source(20, 400, true)];
+  const rows = new Map<number, KeyGroupStats[]>([
+    [10, [row('high', 30, 36, 12)]],
+    [20, [row('high', 120, 32, 8), row('low', 40, 38, 6)]],
+  ]);
+  const groups = sourcesGroups(sources, (id) => rows.get(id) ?? []);
+
+  it('weights each group over own and borrowed keys as the overall profile is', () => {
+    // 30 own decks + 120 borrowed at 0.25 = 60 effective: half own, half borrowed.
+    expect(groups.high).toEqual({
+      deckCount: 30,
+      effectiveDeckCount: 60,
+      roleProfile: { ramp: 10 },
+      curveProfile: { '2': 10 },
+      typeProfile: { creature: 10 },
+      landCount: 34,
+      basicLandCount: 17,
+    });
+  });
+  it('names only own decks in the count, and leaves out groups no source has decks in', () => {
+    expect(groups.low).toMatchObject({ deckCount: 0, effectiveDeckCount: 10, landCount: 38 });
+    expect(groups.mid).toBeUndefined();
+    expect(groups.cedh).toBeUndefined();
+    expect(sourcesGroups(sources, () => [])).toEqual({});
   });
 });

@@ -75,6 +75,7 @@ import {
   type RankCard,
   type RankCorpus,
 } from './rank';
+import { groupCorpus } from './groups';
 import { blendScore } from './swap';
 
 /**
@@ -364,7 +365,10 @@ export function buildDeck(input: BuildInput): BuildRanking {
   const excluded = bracketExclusions(bracketFacts, bracket);
   const gcLimit = context.includeGameChangers ? gameChangerLimit(bracket, rules) : 0;
   const turnLimit = extraTurnLimit(bracket, rules);
-  const targets = roleTargetsFor(input.roleTargets, corpus, scoring.skeleton.edhrecPrior);
+  // The corpus the land target and role quotas aim at (T143): the asked bracket's group with the switch on. Scores,
+  // the skeleton's curve and the pair gate keep the overall corpus.
+  const aim = scoring.corpus.bandTargets && corpus.groups ? groupCorpus(corpus, askedBandOf(bracket, context.competitive)) : corpus;
+  const targets = roleTargetsFor(input.roleTargets, aim, scoring.skeleton.edhrecPrior);
   const curve = curveTargetsFor(corpus, scoring);
   const roleLabels = new Map(targets.map((t) => [t.roleId, t.label]));
   const roleTargetOf = new Map(targets.map((t) => [t.roleId, t.target]));
@@ -682,7 +686,7 @@ export function buildDeck(input: BuildInput): BuildRanking {
     }
   };
 
-  const { lands: landTarget, basics: basicTarget } = landTargets(corpus, mask, scoring);
+  const { lands: landTarget, basics: basicTarget } = landTargets(aim, mask, scoring);
   const nonlandSlots = slots - landTarget;
   const nonlandCount = () => deck.filter((id) => !isLand(id)).length;
   const landCount = () => deck.filter(isLand).length;

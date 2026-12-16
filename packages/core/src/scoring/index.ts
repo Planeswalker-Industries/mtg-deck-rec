@@ -17,6 +17,7 @@ export * from './pairs';
 export * from './affinity';
 export * from './build';
 export * from './stat-targets';
+export * from './groups';
 export * from './bands';
 export * from './fix-pool';
 export * from './budget';

@@ -1,5 +1,5 @@
-import { bandOf, CEDH_BRACKET, type BracketBand } from '../formats/commander/bracket';
-import { commanderShare } from './corpus';
+import { BRACKET_BANDS, bandOf, CEDH_BRACKET, type BracketBand } from '../formats/commander/bracket';
+import { commanderShare, type CorpusSource } from './corpus';
 import type { Profile } from './curve';
 import type { GroupProfile, RankCorpus } from './rank';
 
@@ -57,4 +57,66 @@ export function groupDecksLabel(commanderLabel: string, band: BracketBand, deckC
   const last = brackets[brackets.length - 1];
   const range = first === last ? `bracket ${first}` : `brackets ${first}–${last}`;
   return `${commanderLabel} decks at ${range} (${deckCount})`;
+}
+
+/** One commander key's decks in one bracket group (`commander_band_stats`), parsed. */
+export interface KeyGroupStats {
+  band: BracketBand;
+  deckCount: number;
+  roleProfile: Profile;
+  curveProfile: Profile;
+  typeProfile: Profile;
+  landCount: number | null;
+  basicLandCount: number | null;
+}
+
+/**
+ * Each bracket group's profile over a corpus's source keys (T143), weighted as the overall profile is: each key's
+ * group averages by its group decks at the key's weight, so borrowed partner decks count at `partnerPoolWeight`. The
+ * label's deck count is the own key's. A group no source has decks in is absent.
+ */
+export function sourcesGroups(
+  sources: readonly CorpusSource[],
+  groupsOf: (keyId: number) => readonly KeyGroupStats[],
+): Partial<Record<BracketBand, GroupProfile>> {
+  const groups: Partial<Record<BracketBand, GroupProfile>> = {};
+  for (const band of BRACKET_BANDS) {
+    let decks = 0;
+    let effective = 0;
+    const profiles = {
+      roleProfile: {} as Record<string, number>,
+      curveProfile: {} as Record<string, number>,
+      typeProfile: {} as Record<string, number>,
+    };
+    const counts = { landCount: { total: 0, decks: 0 }, basicLandCount: { total: 0, decks: 0 } };
+    for (const source of sources) {
+      const row = groupsOf(source.id).find((g) => g.band === band);
+      if (!row || row.deckCount <= 0) continue;
+      const weighted = row.deckCount * source.weight;
+      if (!source.borrowed) decks += row.deckCount;
+      effective += weighted;
+      for (const key of ['roleProfile', 'curveProfile', 'typeProfile'] as const) {
+        for (const [entry, average] of Object.entries(row[key])) profiles[key][entry] = (profiles[key][entry] ?? 0) + average * weighted;
+      }
+      for (const key of ['landCount', 'basicLandCount'] as const) {
+        const value = row[key];
+        if (value === null) continue;
+        counts[key].total += value * weighted;
+        counts[key].decks += weighted;
+      }
+    }
+    if (effective <= 0) continue;
+    const average = (totals: Record<string, number>) => Object.fromEntries(Object.entries(totals).map(([k, v]) => [k, v / effective]));
+    const count = ({ total, decks: d }: { total: number; decks: number }) => (d > 0 ? total / d : null);
+    groups[band] = {
+      deckCount: decks,
+      effectiveDeckCount: effective,
+      roleProfile: average(profiles.roleProfile),
+      curveProfile: average(profiles.curveProfile),
+      typeProfile: average(profiles.typeProfile),
+      landCount: count(counts.landCount),
+      basicLandCount: count(counts.basicLandCount),
+    };
+  }
+  return groups;
 }

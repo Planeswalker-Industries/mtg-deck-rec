@@ -36,7 +36,6 @@ Ops · Owner only: dashboards, superuser and the owner's own files · Absorbs T0
 
 Scoring · Owner, 2026-12-15: a spell-heavy commander's bracket 4 deck shouldn't be held to its bracket 2 decks' spread. Plan `docs/plan_files/2026-12-15-band-targets.md` (local), branch `band-targets`
 
-- [ ] Server: the corpus reads the groups with the switch on, the analysis sends them, buying lines and Build's land target and role quotas follow the asked group
 - [ ] Client: Deck stats, Fix and Add's band check read the asked group; TopDeck.gg credited at Tournament play
 - [ ] The bracket check and the rebuild test run with the switch on, groups from training decks through the core blend
 - [ ] Judge the switch (Build checklist and rebuild test, on against off); hosted SQL file and rollback if it passes
