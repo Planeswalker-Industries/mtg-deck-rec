@@ -523,6 +523,20 @@ test("the start form's budget validates", async ({ page }) => {
   await page.getByRole("textbox", { name: "Max to spend" }).fill("0");
   await expect(page.getByText("With $0 we can only use cards you own.")).toBeVisible();
   await expect(page.getByRole("link", { name: "Import collection" })).toBeVisible();
+
+  // $0 a card with money to spend lets nothing be bought: Max per card goes red and Analyze waits until it is fixed.
+  const spend = page.getByRole("textbox", { name: "Max to spend" });
+  const capError = page.getByText("Max per card is $0, so nothing can be bought. Raise it or leave it blank.");
+  await page.getByRole("button", { name: "Use sample deck" }).click();
+  await perCard.fill("0");
+  await spend.fill("650");
+  await expect(capError).toBeVisible();
+  await expect(perCard).toHaveAttribute("aria-invalid", "true");
+  await expect(page.getByRole("button", { name: "Analyze deck" })).toBeDisabled();
+  await perCard.fill("");
+  await expect(capError).toBeHidden();
+  await expect(perCard).not.toHaveAttribute("aria-invalid", "true");
+  await expect(page.getByRole("button", { name: "Analyze deck" })).toBeEnabled();
 });
 
 /** Pastes the sample (estimated Bracket 3), asks for Bracket 2 and analyzes. */

@@ -42,6 +42,12 @@ export function withinBudget(card: Pick<CardSummary, 'price'>, supplied: boolean
 export type CollectionSetting = 'off' | OwnershipMode;
 
 /** Whether a budget lets no unowned card in: either field at $0. */
+/**
+ * A budget nothing can be bought under: $0 a card with money to spend lets no unowned card in, so the spend is never
+ * used (owner, 2026-12-16). The forms refuse it rather than build a deck that can't reach its bracket.
+ */
+export const capBlocksSpend = (budget: DeckBudget | undefined): boolean => budget?.cardCapUsd === 0 && (budget.spendUsd ?? 0) > 0;
+
 export const ownedOnlyBudget = (budget: DeckBudget | undefined): boolean => budget?.cardCapUsd === 0 || budget?.spendUsd === 0;
 
 /** The ownership mode a budget asks for once the collection is in use: owned only at $0, owned first otherwise. */
