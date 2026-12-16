@@ -1,8 +1,8 @@
 # Style guide
 
-How Spell Chasm's screens are put together. CLAUDE.md holds the rules behind the look (the paper theme, colours, fonts,
-accessibility). This file says which piece to use and how it is spaced. When a screen needs something this file
-doesn't cover, add the rule here in the same change.
+How Spell Chasm's screens are put together. `apps/web/CLAUDE.md` holds the rules behind the look (the paper theme,
+colours, fonts, accessibility). This file says which piece to use and how it is spaced. When a screen needs something
+this file doesn't cover, add the rule here in the same change.
 
 The first rule: **use a primitive before writing classes.** Every shape below has one owner: a component in
 `apps/web/src/components/ui/` or a class constant in `apps/web/src/lib/constants.ts`. A call site adds layout (flex,
@@ -138,6 +138,14 @@ its icon.
   `destructive` (Delete, Remove), `link`. Sizes: `default`, `sm`, `xs`, `lg` (44 px on phones), and `icon`, `icon-sm`,
   `icon-xs`, `icon-lg` (44 px on phones), `icon-xl` (44 px everywhere: the header and the bars). A link or a Radix
   trigger that looks like a button takes `buttonVariants({ variant, size })`.
+- **One style per kind of button** (check for an existing style before adding one):
+  - A page's main action is the seal (`SEAL_BUTTON`); the actions beside it are `seal-outline`, same height and shape.
+  - Other text buttons are one `outline` style at one height (44 px on phones), the Colors/Cost wheel triggers included.
+  - Icon actions (Undo, Start over, Copy, Download, Filter) are ghost icons with their word under them
+    (`LABELLED_ICON`).
+  - Every toggle between options (Images/List, swipe/list, the cart's two views) uses the home page's How it works tabs
+    (`components/home/how-it-works.tsx`: a divided row, the selected tab espresso on a lighter paper patch with a thick
+    espresso bar along its foot). The journey stepper's Fix/Swap/Finish tabs keep their own look.
 - **Touch targets**: 44 px on phones. Use a size that has it (`lg`, `icon-lg`, `icon-xl`), `min-h-11`, or
   `PHONE_HIT_AREA` where the control must stay small to the eye.
 - **Focus**: `Button` draws `FOCUS_RING`; everything else pressable adds it. A control on a dark ground outside the

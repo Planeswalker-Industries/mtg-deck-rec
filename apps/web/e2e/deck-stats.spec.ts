@@ -33,7 +33,7 @@ async function analyzeSample(page: Page) {
     .catch(() => undefined);
 }
 
-/** Both buttons sit inside the viewport and above the Deck stats footer: the 390×844 rule in CLAUDE.md. */
+/** Both buttons sit inside the viewport and above the Deck stats footer: the 390×844 rule in apps/web/CLAUDE.md. */
 async function expectAboveFooter(page: Page, buttons: Locator[]) {
   const viewport = page.viewportSize()!;
   const footerBox = (await page.getByRole("button", { name: FOOTER_NAME }).boundingBox())!;

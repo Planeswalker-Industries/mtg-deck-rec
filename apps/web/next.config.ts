@@ -7,7 +7,7 @@ const nextConfig: NextConfig = {
   // Public pages must prerender a static shell and stay indexable; uncached reads go behind <Suspense>.
   cacheComponents: true,
   typedRoutes: true,
-  // `next dev` would otherwise write AGENTS.md and CLAUDE.md into apps/web; the repo keeps one CLAUDE.md at the root.
+  // `next dev` would otherwise write its own AGENTS.md and CLAUDE.md into apps/web; apps/web/CLAUDE.md is hand-written.
   agentRules: false,
   // The admin Tickets screen reads the repo's ticket list at request time (`lib/server/tickets.ts`), from outside this
   // app's folder, so the files are named for the route's trace.
