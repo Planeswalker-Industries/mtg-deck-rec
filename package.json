@@ -12,7 +12,8 @@
   "scripts": {
     "dev": "yarn workspace @mtg/web dev",
     "build": "yarn workspaces foreach -Apt run build",
-    "lint": "yarn workspaces foreach -Apt run lint",
+    "lint": "yarn workspaces foreach -Apt run lint && yarn check:rules",
+    "check:rules": "node --test \"scripts/*.test.mjs\" && node scripts/check-rules.mjs",
     "typecheck": "yarn workspaces foreach -Apt run typecheck",
     "test": "yarn workspaces foreach -Apt run test",
     "format": "prettier --write",
