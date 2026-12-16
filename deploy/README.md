@@ -93,6 +93,16 @@ POST https://api.github.com/repos/Planeswalker-Industries/mtg-deck-rec/actions/w
 `"true"` is a string: `workflow_dispatch` inputs are strings over the API. A `204` means it started. Or by hand:
 `SEARCH_API_URL=https://<host> SEARCH_API_ADMIN_TOKEN=... yarn workspace @mtg/worker cli:hosted sync:typesense --rebuild`.
 
+**Memory.** Typesense holds the whole index in RAM, so set `TYPESENSE_MEM_LIMIT` in `deploy/typesense/.env` to
+`4g`. At `1g` a rebuild runs out of memory. Measured on 2026-12-16, three weeks after the last `--rebuild`
+(2026-11-25), with the nightly syncs in between: 35,125 cards, 5,700 commanders, 4,611 tags and 5,760,668
+commander_cards documents. `/metrics.json` gave `typesense_memory_resident_bytes` 1.90 GB and
+`typesense_memory_allocated_bytes` 1.38 GB; `docker stats` gave 1.83 GiB of the 4 GiB cap. commander_cards drives
+the size and grows with the corpus, so check again after a rebuild and raise the cap before resident memory nears it.
+To read the metrics without printing the key, run inside the container (the image has no curl):
+`K=$(tr '\0' '\n' </proc/1/cmdline | sed -n 's/^--api-key=//p')`, then send a `GET /metrics.json` over bash
+`/dev/tcp/127.0.0.1/8108` with an `X-TYPESENSE-API-KEY: $K` header.
+
 ### Point things at it
 
 | Where | Variables |
