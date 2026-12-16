@@ -30,7 +30,7 @@ import {
   type StatLine,
 } from "@mtg/core/journey";
 import { decklistFromFile } from "@mtg/core/parse";
-import { ownedModeFor } from "@mtg/core/scoring";
+import { capBlocksSpend, ownedModeFor } from "@mtg/core/scoring";
 import { missingFromCoverage } from "@mtg/core/shop";
 import { cn } from "cn";
 import { Button } from "@/components/ui/button";
@@ -1241,9 +1241,9 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
               type="button"
               data-tour="build-start.build"
               className={cn(SEAL_BUTTON, "w-full disabled:pointer-events-none disabled:opacity-50 sm:w-auto sm:self-end")}
-              disabled={picked === null}
+              disabled={picked === null || capBlocksSpend(tool.budget)}
               onClick={() => {
-                if (!picked) return;
+                if (!picked || capBlocksSpend(tool.budget)) return;
                 void deckBuild.build({
                   commanders: picked,
                   bracket: tool.startBracket,
@@ -1292,6 +1292,7 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
               className="flex flex-col gap-3"
               onSubmit={(e) => {
                 e.preventDefault();
+                if (capBlocksSpend(tool.budget)) return;
                 void analyze();
               }}
             >
@@ -1367,7 +1368,7 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
                   size="lg"
                   className="lit"
                   data-tour="deck-start.go"
-                  disabled={!tool.text.trim() || tool.parse.status === "loading"}
+                  disabled={!tool.text.trim() || tool.parse.status === "loading" || capBlocksSpend(tool.budget)}
                 >
                   {tool.parse.status === "loading" ? "Reading decklist…" : "Analyze deck"}
                 </Button>
