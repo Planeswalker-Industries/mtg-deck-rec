@@ -957,19 +957,15 @@ function firstUsd(text: string): number {
 /** Finish's total line: "80 cards to buy, $254.59 (Nov 16, 2026)". */
 const finishTotal = (page: Page) => page.getByRole("region", { name: "Deck Complete!" }).getByText(/^\d+ cards? to buy, \$/);
 
-/** The cart total as Finish's top line, the docked Deck stats bar and the sheet's Budget line show it. */
+/** The cart total as Finish's top line, the docked Deck stats bar and the sheet's Budget gear name it. */
 async function cartTotals(page: Page): Promise<{ heading: number; bar: number; budget: number }> {
   const heading = firstUsd(await finishTotal(page).innerText());
   const dock = page.getByRole("button", { name: /^Deck stats/ });
   const bar = firstUsd(await dock.innerText());
   await dock.click();
   const sheet = page.getByRole("dialog", { name: "Deck stats" });
-  const budget = firstUsd(
-    await sheet
-      .getByRole("region", { name: "Budget" })
-      .getByRole("button", { name: /^Budget:/ })
-      .innerText(),
-  );
+  // The gear is an icon: its name carries the total ("Budget: $254.59, no limit to buy …").
+  const budget = firstUsd((await sheet.getByRole("button", { name: /^Budget:/ }).getAttribute("aria-label")) ?? "");
   await sheet.getByRole("button", { name: "Close deck stats" }).click();
   await expect(sheet).toBeHidden();
   return { heading, bar, budget };

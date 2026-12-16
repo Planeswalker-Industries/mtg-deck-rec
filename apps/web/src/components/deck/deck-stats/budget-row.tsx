@@ -1,22 +1,24 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useId } from "react";
 import type { Route } from "next";
-import { ChevronDown, TriangleAlert } from "lucide-react";
+import { Settings, TriangleAlert } from "lucide-react";
 import type { CardSummary, DeckBudget, IsoDateTime } from "@mtg/core/contract";
 import type { ShoppingLine } from "@mtg/core/shop";
 import { cn } from "cn";
 import { PriceTag } from "@/components/cards/buy-price";
 import { CardPlate } from "@/components/cards/card-plate";
 import { BuyButtons, type RoundBuy } from "@/components/decks/buy-buttons";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Tip } from "@/components/ui/tip";
 import { asOfSuffix, formatUsd } from "@/lib/format";
 import { BudgetFields } from "../start-settings";
 import { Mark } from "./level";
-import { FOCUS_RING } from "@/lib/constants";
+import { LABEL_TITLE } from "@/lib/constants";
 
 /**
- * The round's money (T091), for the Deck stats footer and the sheet's Budget row. Its total is the round's cart total
+ * The round's money (T091), for the Deck stats footer and the summary's Budget gear. Its total is the round's cart total
  * (T102), the number Finish's shopping list shows and Buy sends, so the two never disagree.
  */
 export interface RoundBudget {
@@ -43,7 +45,7 @@ export const overBudget = ({ totalUsd, budget }: Pick<RoundBudget, "totalUsd" | 
 /**
  * The footer's money slot: "$23/$50" with a spend budget, "$23" without one, nothing while the cart is empty. Amber
  * with ⚠ once the cart passes the budget; it moves only when the cart changes, never for the card on screen. The prices'
- * date is in its accessible name only: the docked bar has no room for it, and the sheet's Budget line shows it.
+ * date is in its accessible name only: the docked bar has no room for it, and the Budget dialog shows it.
  */
 export function MoneySlot({ money }: { money: RoundBudget }) {
   const { totalUsd, asOf, budget } = money;
@@ -102,62 +104,67 @@ function OverCapMark() {
 }
 
 /**
- * The sheet's Budget row, folded to one line (owner, 2026-11-23): its mark (off once over budget), the cart total against
- * the budget with its prices' date, and Over budget or Budget spent, with Buy on TCGplayer beside it so the player can
- * check out at any step. Tapping the line opens the two fields to edit, cards left out unpriced, and the cart's cards,
- * each with its price, as slim plates that enlarge when pressed; one over the Max per card is marked amber, never taken
- * out. It opens closed: the over-budget warning's Cancel goes to the start form's fields, and the sheet isn't up then.
+ * Deck stats' Budget (owner, 2026-12-16): a gear in the summary's corner, amber with a ⚠ once the cart passes the budget,
+ * that opens a dialog over the sheet: the cart total against the budget with its prices' date, Over budget or Budget
+ * spent, Buy on TCGplayer so the player can check out at any step, the two fields to edit, cards left out unpriced, and
+ * the cart's cards, each with its price, as slim plates that enlarge when pressed; one over the Max per card is marked
+ * amber, never taken out.
  */
-export function BudgetRow({ money }: { money: RoundBudget }) {
+export function BudgetButton({ money }: { money: RoundBudget }) {
   const { totalUsd, asOf, lines, budget, unpricedSkipped, onBudget, importHref, buy } = money;
-  const [open, setOpen] = useState(false);
-  const panelId = useId();
+  const cardsHeading = useId();
   const spend = budget?.spendUsd;
   const over = overBudget(money);
   // A $0 budget means cards the player owns only: nothing to spend, so it is never "spent".
   const spent = !over && spend !== undefined && spend > 0 && totalUsd >= spend;
   const status = over ? "Over budget" : spent ? "Budget spent" : null;
   const amount = spend !== undefined ? `${formatUsd(totalUsd)} of ${formatUsd(spend)}` : `${formatUsd(totalUsd)}, no limit`;
-  // The line's words for a screen reader, in the order the eye reads them; the mark's state is in the status.
+  // The gear's name: what it opens and where the money stands, in the order the dialog shows them.
   const name = `Budget: ${amount} to buy${asOfSuffix(asOf)}${status ? `, ${status.toLowerCase()}` : ""}`;
   return (
-    <section data-tour="deck-stats.money" className="flex flex-col gap-2" aria-label="Budget">
-      <div className="flex items-center justify-between gap-3">
-        <button
+    <Dialog>
+      <DialogTrigger asChild>
+        <Button
           type="button"
+          variant="ghost"
+          size="icon-lg"
+          data-tour="deck-stats.money"
           aria-label={name}
-          aria-expanded={open}
-          aria-controls={open ? panelId : undefined}
-          onClick={() => setOpen((o) => !o)}
-          className={`${FOCUS_RING} flex min-h-11 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md text-left text-sm`}
+          className={cn("relative -my-1 -mr-2 shrink-0", over && "text-warning")}
         >
-          <Mark state={over ? "off" : "ok"} />
-          <span className="min-w-0">
-            <span className="font-semibold text-primary">Budget</span>
-            <span aria-hidden className="text-muted-foreground">
-              {" · "}
-            </span>
-            <span className="font-mono">{formatUsd(totalUsd)}</span>
-            {spend !== undefined ? (
-              <>
-                {" "}
-                of <span className="font-mono">{formatUsd(spend)}</span>
-              </>
-            ) : (
-              <span className="text-muted-foreground"> · no limit</span>
+          <Settings aria-hidden />
+          {over && <TriangleAlert aria-hidden className="absolute top-1 right-1 size-3.5 rounded-full bg-popover p-px text-warning" />}
+        </Button>
+      </DialogTrigger>
+      <DialogContent className="flex max-h-[85dvh] flex-col sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Budget</DialogTitle>
+        </DialogHeader>
+        {/* The total, its date and its state on the left, Buy beside them: the money and what to do with it in one row. */}
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+          <div className="flex flex-col gap-1">
+            <DialogDescription className="text-base text-foreground">
+              <span className="font-mono">{formatUsd(totalUsd)}</span>
+              {spend !== undefined ? (
+                <>
+                  {" "}
+                  of <span className="font-mono">{formatUsd(spend)}</span>
+                </>
+              ) : (
+                <span className="text-muted-foreground"> · no limit</span>
+              )}
+            </DialogDescription>
+            {asOf && <span className="text-xs text-muted-foreground">Prices{asOfSuffix(asOf)}</span>}
+            {status && (
+              <span className={cn("inline-flex items-center gap-1.5 text-sm", over ? "text-destructive" : "text-muted-foreground")}>
+                <Mark state={over ? "off" : "ok"} />
+                {status}
+              </span>
             )}
-            {asOf && <span className="text-xs text-muted-foreground">{asOfSuffix(asOf)}</span>}
-          </span>
-          {status && <span className={cn("ml-auto shrink-0 text-xs", over ? "text-destructive" : "text-muted-foreground")}>{status}</span>}
-          <ChevronDown
-            aria-hidden
-            className={cn("size-4 shrink-0 text-primary transition-transform", !status && "ml-auto", !open && "-rotate-90")}
-          />
-        </button>
-        {buy && <BuyButtons carts={buy.carts} onBuy={buy.onBuy} saved={buy.saved} align="end" />}
-      </div>
-      {open && (
-        <div id={panelId} className="flex flex-col gap-2">
+          </div>
+          {buy && lines.length > 0 && <BuyButtons carts={buy.carts} onBuy={buy.onBuy} saved={buy.saved} align="end" />}
+        </div>
+        <div className="flex min-h-0 flex-col gap-4 overflow-y-auto border-t border-seam pt-4">
           <BudgetFields budget={budget} onBudget={onBudget} importHref={importHref} />
           {unpricedSkipped !== undefined && unpricedSkipped > 0 && (
             <p className="text-sm text-muted-foreground">
@@ -165,30 +172,35 @@ export function BudgetRow({ money }: { money: RoundBudget }) {
             </p>
           )}
           {lines.length > 0 && (
-            <ul aria-label="Cards to buy" className="flex flex-col gap-1">
-              {lines.map(({ card, quantity }) => (
-                <CardPlate
-                  key={card.id}
-                  card={card}
-                  quantity={quantity}
-                  showCost={false}
-                  slim
-                  trailing={
-                    overCap(card, budget) ? (
-                      <span className="mx-1 inline-flex items-center gap-1.5 text-xs whitespace-nowrap">
-                        <OverCapMark />
-                        <PriceTag price={card.price} className="text-warning" />
-                      </span>
-                    ) : (
-                      <PriceTag price={card.price} className="mx-1 text-xs whitespace-nowrap" />
-                    )
-                  }
-                />
-              ))}
-            </ul>
+            <section className="flex flex-col gap-2" aria-labelledby={cardsHeading}>
+              <h3 id={cardsHeading} className={`${LABEL_TITLE} text-muted-foreground`}>
+                To buy
+              </h3>
+              <ul aria-label="Cards to buy" className="flex flex-col gap-1">
+                {lines.map(({ card, quantity }) => (
+                  <CardPlate
+                    key={card.id}
+                    card={card}
+                    quantity={quantity}
+                    showCost={false}
+                    slim
+                    trailing={
+                      overCap(card, budget) ? (
+                        <span className="mx-1 inline-flex items-center gap-1.5 text-xs whitespace-nowrap">
+                          <OverCapMark />
+                          <PriceTag price={card.price} className="text-warning" />
+                        </span>
+                      ) : (
+                        <PriceTag price={card.price} className="mx-1 text-xs whitespace-nowrap" />
+                      )
+                    }
+                  />
+                ))}
+              </ul>
+            </section>
           )}
         </div>
-      )}
-    </section>
+      </DialogContent>
+    </Dialog>
   );
 }

@@ -49,7 +49,7 @@ export function LevelBadge({
         {okCount}/{total}
       </span>
       <span className="sr-only">
-        , {okCount} of {total} in line
+        , {okCount} of {total} stats on target
       </span>
     </span>
   );
@@ -122,7 +122,7 @@ export function FinishScore({
             )}
           </AnimatePresence>
           <span className="sr-only">
-            All rings closed, {okCount} of {total} in line
+            All rings closed, {okCount} of {total} stats on target
           </span>
         </span>
       ) : (
@@ -146,7 +146,7 @@ export function ScoreResult({ okCount, total, now, level }: { okCount: number; t
       <Icon aria-hidden className="size-4" strokeWidth={2.75} />
       <span className="sr-only">With this card: </span>
       {okCount}/{total}
-      <span className="sr-only">{up ? ", more lines in line" : ", fewer lines in line"}</span>
+      <span className="sr-only">{up ? ", more stats on target" : ", fewer stats on target"}</span>
     </span>
   );
 }
@@ -166,7 +166,9 @@ export function ScoreAfter({ okCount, total, now }: { okCount: number; total: nu
         {okCount}/{total}
       </span>
       {Icon && <Icon aria-hidden className={cn("size-3.5", tone)} strokeWidth={2.75} />}
-      <span className="sr-only">{okCount > now ? ", more lines in line" : okCount < now ? ", fewer lines in line" : ", no change"}</span>
+      <span className="sr-only">
+        {okCount > now ? ", more stats on target" : okCount < now ? ", fewer stats on target" : ", no change"}
+      </span>
     </span>
   );
 }

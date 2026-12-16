@@ -15,7 +15,7 @@ import {
 const COLLECTION_WAIT_MS = 30_000;
 /** A build or a recommendation list on a cold server. */
 const RECS_WAIT_MS = 90_000;
-/** Footer button of the docked readout; its name reads "Deck stats Mild, 5 of 8 in line". */
+/** Footer button of the docked readout; its name reads "Deck stats Mild, 5 of 8 stats on target". */
 const FOOTER_NAME = /^Deck stats/;
 /** Rounding slack for comparing layout boxes, in CSS pixels. */
 const LAYOUT_SLACK_PX = 1;

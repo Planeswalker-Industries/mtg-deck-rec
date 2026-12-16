@@ -26,10 +26,10 @@ import { ringTip } from "./stat-chip-copy";
  * close ticks (`buzz`, never under reduced motion).
  */
 
-/** Ring diameters in px: the main lines, the card types, the colour sources. */
-const RING_PX = { lg: 72, sm: 56, mana: 48 } as const;
+/** Ring diameters in px: the main stats, the card types, the colour sources. */
+const RING_PX = { lg: 72, sm: 56, mana: 60 } as const;
 /** Ring stroke widths in px, at the same sizes. */
-const STROKE_PX = { lg: 7, sm: 6, mana: 5 } as const;
+const STROKE_PX = { lg: 7, sm: 6, mana: 6 } as const;
 /** How long a ring takes to fill when its turn comes, or to move to a new count; the next ring starts as it ends. */
 const FILL_S = 0.4;
 /** A ring pops to this scale as its turn comes, and settles back to its size as it fills. */
@@ -48,6 +48,25 @@ const CENTRE_SWAP_S = 0.35;
 const OVER_SHAKE_AT = 0.5;
 /** The mana symbol under a colour ring, in px. */
 const SYMBOL_PX = 16;
+
+/** How far round a ring is drawn, in laps: the first lap and the second, darker one (0 to 2). */
+const reach = ({ lap, extra }: { lap: number; extra: number }) => lap + extra;
+
+/**
+ * The pieces of the circle between two reaches, each as where it starts and how long it is, in laps (0 to 1) from
+ * twelve o'clock. A span across the end of the first lap is two pieces: the end of the first, the start of the second.
+ */
+function spanPieces(from: number, to: number): { start: number; length: number }[] {
+  const [a, b] = from < to ? [from, to] : [to, from];
+  if (b <= 1 || a >= 1) {
+    const lap = a >= 1 ? 1 : 0;
+    return [{ start: a - lap, length: b - a }];
+  }
+  return [
+    { start: a, length: 1 - a },
+    { start: 0, length: b - 1 },
+  ];
+}
 
 export type RingSize = keyof typeof RING_PX;
 
@@ -75,7 +94,7 @@ const EXTRA_STROKE: Record<RingZone, string> = {
  * "4 short", "3 over": whole cards against the target as shown. An off line is never "0 short": a colour line shows its
  * sources rounded down but is judged on the exact count, so it can be just under a target it seems to meet.
  */
-const offWords = (value: number, target: number, over: boolean) => {
+export const offWords = (value: number, target: number, over: boolean) => {
   const delta = value - Math.round(target);
   return over ? `${Math.max(1, delta)} over` : `${Math.max(1, -delta)} short`;
 };
@@ -87,7 +106,7 @@ function spokenRing(line: StatLine, zone: RingZone, minimum: boolean, preview: {
     line.state === "ignored"
       ? "ignored"
       : zone === "ok"
-        ? "in line"
+        ? "on target"
         : `${offWords(line.value, line.target, zone === "over")} ${minimum ? `of ${target} needed` : `against a target of ${target}`}`;
   const withCard = preview ? `; ${preview.value} with this card, ${preview.better ? "toward" : "away from"} the target` : "";
   return `${line.label}: ${line.value}, ${where}${withCard}`;
@@ -121,6 +140,8 @@ export function StatRing({
   index = 0,
   action,
   tipExtra,
+  dimmed = false,
+  flash = false,
 }: {
   line: StatLine;
   after?: StatLine | undefined;
@@ -131,6 +152,10 @@ export function StatRing({
   action?: ReactNode;
   /** A second paragraph in the tip: the Lands ring's land-drop odds. */
   tipExtra?: string | undefined;
+  /** A card is on screen and leaves this stat alone: the ring fades back so the ones it moves stand out. */
+  dimmed?: boolean;
+  /** Picked from the summary's chips: the ring glows once to say where it is. */
+  flash?: boolean;
 }) {
   const reduceMotion = useReducedMotion() ?? false;
   const box = useRef<HTMLLIElement>(null);
@@ -242,9 +267,19 @@ export function StatRing({
   });
 
   const moved = previewing ? after.value - line.value : 0;
+  /**
+   * With the card on screen, the piece of the ring between the stat now and the stat with the card answered, blinking
+   * green toward the target and red away from it (owner, 2026-12-16). Drawn once the ring has moved to the card's count.
+   * A ring past its range is full either way, so it has no piece: its chevron says which way the count goes.
+   */
+  const changed =
+    previewing && !ignored && sameShown(shown, after)
+      ? spanPieces(reach(statRing(line.value, line.target, line.ok, minimum)), reach(ring)).filter((p) => p.length > 0)
+      : [];
   const Chevron = moved > 0 ? ChevronUp : ChevronDown;
-  const better = moved !== 0 && towardTarget(line.value, line.target, moved, minimum, after?.target);
-  const countClass = cn("font-mono leading-none", size === "lg" ? "text-xl" : size === "sm" ? "text-base" : "text-sm");
+  // A colour whose requirement moves while its count holds is judged by that alone.
+  const better = previewing && towardTarget(line.value, line.target, moved, minimum, after.target);
+  const countClass = cn("font-mono leading-none", size === "lg" ? "text-xl" : "text-base");
   const centreKey = ignored ? "ignored" : okNow && centreState !== "count" ? centreState : `count-${shown.value}`;
   const warned = zone === "over" && !ignored;
   /** The warning gives way to the count while the pointer is on the ring, it has focus, or its tip is open. */
@@ -258,6 +293,20 @@ export function StatRing({
           <circle cx={px / 2} cy={px / 2} r={r} fill="none" strokeWidth={stroke} className="stroke-seam" />
           <motion.circle {...arc(ignored ? "stroke-muted-foreground/50" : LAP_STROKE[zone])} {...fill(ring.lap)} />
           {!ignored && ring.extra > 0 && <motion.circle {...arc(EXTRA_STROKE[zone])} {...fill(ring.extra)} />}
+          {changed.map((piece) => (
+            <circle
+              key={piece.start}
+              cx={px / 2}
+              cy={px / 2}
+              r={r}
+              fill="none"
+              strokeWidth={stroke}
+              pathLength={1}
+              strokeDasharray={`${piece.length} ${1 - piece.length}`}
+              strokeDashoffset={-piece.start}
+              className={better ? "animate-blink-good stroke-success" : "animate-blink-bad stroke-destructive"}
+            />
+          ))}
         </svg>
         <span aria-hidden className="absolute inset-0 flex items-center justify-center">
           <AnimatePresence mode="popLayout" initial={false}>
@@ -342,14 +391,24 @@ export function StatRing({
   });
 
   return (
-    <li ref={box} className="flex min-w-0 flex-col items-center gap-0.5 text-center">
+    <li
+      ref={box}
+      data-stat={line.key}
+      className={cn(
+        "flex min-w-0 flex-col items-center gap-0.5 rounded-lg py-1 text-center transition-opacity duration-200 motion-reduce:transition-none",
+        RING_SLOT[size],
+        // Faded back, it comes up again while the player looks at it: hovered, focused or its tip open.
+        dimmed && "opacity-35 focus-within:opacity-100 hover:opacity-100 has-data-[state=open]:opacity-100",
+        flash && "animate-stat-flash",
+      )}
+    >
       <RingTip tip={tip} extra={tipExtra} action={action} spoken={spoken}>
         {ringBody}
       </RingTip>
       <span aria-hidden className={cn("flex items-start justify-center", ignored && "text-muted-foreground")}>
         {label}
       </span>
-      {/* An ignored line is grey: the mark says why, as everywhere else in Deck stats. */}
+      {/* An ignored stat is grey: the mark says why, as everywhere else in Deck stats. */}
       {ignored && <Mark state="ignored" />}
     </li>
   );
@@ -389,11 +448,14 @@ function RingTip({
   );
 }
 
-/** As many rings to a row as fit, each column just wider than its ring, so a row reads in one sweep. */
-const GRID: Record<RingSize, string> = {
-  lg: "grid-cols-[repeat(auto-fill,minmax(5rem,1fr))]",
-  sm: "grid-cols-[repeat(auto-fill,minmax(4rem,1fr))]",
-  mana: "grid-cols-[repeat(auto-fill,minmax(3.5rem,1fr))]",
+/**
+ * Each ring's slot, just wider than its ring and its label. The rows wrap and centre, so a short last row sits in the
+ * middle under the full one instead of stranded at the left.
+ */
+const RING_SLOT: Record<RingSize, string> = {
+  lg: "w-20",
+  sm: "w-16",
+  mana: "w-16",
 };
 
 /**
@@ -427,6 +489,8 @@ export function StatRings({
   actionFor,
   tipExtraFor,
   label,
+  spotlight = null,
+  flashKey = null,
 }: {
   lines: readonly StatLine[];
   size: RingSize;
@@ -435,10 +499,14 @@ export function StatRings({
   /** A second paragraph for a ring's tip. */
   tipExtraFor?: (line: StatLine) => string | undefined;
   label: string;
+  /** With a card on screen, the stats it moves: every other ring fades back. Null with no card on screen. */
+  spotlight?: ReadonlySet<string> | null;
+  /** The stat just picked from the summary, to glow once. */
+  flashKey?: string | null;
 }) {
   if (lines.length === 0) return null;
   return (
-    <ul aria-label={label} className={cn("grid gap-x-1 gap-y-2.5", GRID[size])}>
+    <ul aria-label={label} className="flex flex-wrap justify-center gap-x-2 gap-y-2">
       {lines.map((line, i) => (
         <StatRing
           key={line.key}
@@ -448,6 +516,8 @@ export function StatRings({
           index={i}
           action={actionFor?.(line)}
           tipExtra={tipExtraFor?.(line)}
+          dimmed={spotlight !== null && !spotlight.has(line.key)}
+          flash={flashKey === line.key}
         />
       ))}
     </ul>

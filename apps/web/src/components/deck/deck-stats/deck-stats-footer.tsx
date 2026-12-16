@@ -6,7 +6,7 @@ import type { StatLine } from "@mtg/core/journey";
 import { cn } from "cn";
 import { Drawer, DrawerContent, DrawerTitle } from "@/components/ui/drawer";
 import { notifyTour, useTour } from "@/components/tour/tour-provider";
-import { LevelBadge, ScoreAfter, ScoreResult } from "./level";
+import { LevelBadge, ScoreResult } from "./level";
 import { DeckStatsPanel, type StatAction } from "./deck-stats-panel";
 import { MoneySlot } from "./budget-row";
 
@@ -28,8 +28,8 @@ type PanelProps = ComponentProps<typeof DeckStatsPanel>;
  *
  * The bar has three slots (T091): "Deck stats", the money the round spent ("$23/$50", once it spends), and the score,
  * "⚠ 3/11", or the result alone ("⬇ 2/11") while a card is on screen: the score answering it would give (the panel's
- * `after`). The sheet's header shows both scores, and the sheet marks each line the card moves or flips. What the card
- * changes also sits by the card (`StatChips`).
+ * `after`). The sheet opens on its summary (`StatsSummary`): the offer, both scores and the stats it moves, the rest
+ * faded back. What the card changes also sits by the card (`StatChips`).
  *
  * The sheet has one close control: its handle row (tap, or swipe down). DrawerContent's own corner button is off.
  *
@@ -38,7 +38,6 @@ type PanelProps = ComponentProps<typeof DeckStatsPanel>;
  */
 export function DeckStatsFooter({ className, dock, ...panel }: PanelProps & { className?: string; dock: "lg" | "xl" }) {
   const { report, after } = panel;
-  const scoreAfter = after ? <ScoreAfter okCount={after.okCount} total={after.total} now={report.okCount} /> : null;
   const [open, setOpen] = useState(false);
   // An action opens a step under the sheet, so the sheet closes first; left open it would hide what the action did.
   const closing = (action: StatAction | null | undefined): StatAction | null =>
@@ -133,7 +132,7 @@ export function DeckStatsFooter({ className, dock, ...panel }: PanelProps & { cl
           <button
             type="button"
             aria-label="Close deck stats"
-            className="mx-auto flex min-h-11 w-full shrink-0 cursor-pointer touch-none items-center justify-between gap-3 bg-sleeve px-4 pt-2 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
+            className="mx-auto flex min-h-12 w-full shrink-0 cursor-pointer touch-none items-center justify-between gap-3 border-b border-seam bg-sleeve px-4 pt-2 pb-1 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
             onPointerDown={(e) => {
               e.currentTarget.setPointerCapture(e.pointerId);
               startY.current = e.clientY;
@@ -145,16 +144,12 @@ export function DeckStatsFooter({ className, dock, ...panel }: PanelProps & { cl
             onClick={() => setOpen(false)}
           >
             {/* A span, not the default h2: a heading can't sit inside a button. It still names the dialog. */}
-            <DrawerTitle asChild className="font-sans text-base font-semibold tracking-normal">
+            <DrawerTitle asChild>
               <span>Deck stats</span>
             </DrawerTitle>
-            <span className="flex items-center gap-3">
-              <LevelBadge level={report.level} okCount={report.okCount} total={report.total} />
-              {scoreAfter}
-              <ChevronDown aria-hidden className="size-5 text-primary" />
-            </span>
+            <ChevronDown aria-hidden className="size-5 text-primary" />
           </button>
-          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-2 pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-4 pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
             <DeckStatsPanel {...panel} {...actions} />
           </div>
         </DrawerContent>
