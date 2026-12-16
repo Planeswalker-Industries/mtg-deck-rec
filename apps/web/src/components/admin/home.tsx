@@ -29,6 +29,7 @@ import { crawlProgressLine } from "./crawls-view";
 import { ago, elapsed } from "./format";
 import type { AdminDataProvider } from "./data-provider";
 import { Pill } from "./pill";
+import { SiteAlertSection } from "./site-alert-form";
 import { JOB_LABEL, LATEST_RUNS_QUERY, RunStatusPill, isLive, isStuck } from "./sync-runs";
 import { Sparkline } from "./trend-charts";
 import { SegmentedControl } from "@/components/ui/segmented-control";
@@ -124,7 +125,7 @@ const JOB_LINK = `${FOCUS_RING} inline-flex min-h-11 items-center text-primary u
 const TOPDECK_QUERY = ["admin", "topdeck"] as const;
 
 /**
- * The admin area's front page: what needs a person first, then the site's numbers, the worker's jobs and the crawler,
+ * The admin area's front page: what needs a person first, then the site alert, the site's numbers, the worker's jobs and the crawler,
  * each linking on to the screen with the detail. Everything is read live on every visit; the app bar's refresh button reads it all again.
  */
 export function AdminHome() {
@@ -133,6 +134,7 @@ export function AdminHome() {
     <div className="flex min-w-0 flex-col gap-4">
       <Title title="Home" />
       <NeedsAttention poll={poll} />
+      <SiteAlertSection className={SECTION} />
       <SiteSection />
       <WorkerSection poll={poll} />
       <SourcesSection poll={poll} />

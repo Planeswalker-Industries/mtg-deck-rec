@@ -41,8 +41,9 @@ import {
   type AdminUserPage,
   type AdminGameChangerList,
 } from "@/lib/admin/types";
-import type { SetAdminGameChangerInput, UpdateAdminSettingInput } from "@/lib/admin/schemas";
+import type { SetAdminGameChangerInput, SetAdminSiteAlertInput, UpdateAdminSettingInput } from "@/lib/admin/schemas";
 import type { AdminSetting } from "@/lib/admin/settings";
+import type { SiteAlert } from "@/lib/site-alert";
 
 /**
  * React Admin talks to our own /api/admin routes, not to Supabase directly.
@@ -54,7 +55,7 @@ import type { AdminSetting } from "@/lib/admin/settings";
  *
  * The React Admin resources are `users`, `tags`, `sync-runs` and `accept-rates`. `platform-admins` is `users` with the
  * admins-only filter pinned on, so the menu can offer "who has access" without a second endpoint to keep in step.
- * Every other screen (the home, the inboxes, crawls, the audit log, public decks, health, settings, Game Changers) reads its own
+ * Every other screen (the home, the inboxes, crawls, the audit log, public decks, health, settings, Game Changers, the site alert) reads its own
  * /api/admin routes through the named methods below, outside React Admin's resource model.
  */
 
@@ -65,6 +66,7 @@ const ACCEPT_RATES = "/api/admin/accept-rates";
 const DECKS = "/api/admin/decks";
 const SETTINGS = "/api/admin/settings";
 const GAME_CHANGERS = "/api/admin/game-changers";
+const SITE_ALERT = "/api/admin/site-alert";
 const REVALIDATE = "/api/admin/revalidate";
 const HOME = "/api/admin/home";
 const CRAWLS = "/api/admin/crawls";
@@ -384,6 +386,9 @@ const provider = {
   getGameChangers: () => call<AdminGameChangerList>(GAME_CHANGERS),
   setGameChanger: (input: SetAdminGameChangerInput) =>
     call<{ changed: boolean }>(GAME_CHANGERS, { method: "PUT", body: JSON.stringify(input) }),
+  /** The line under the site header: read as stored, set, or (an empty text) cleared. */
+  getSiteAlert: () => call<SiteAlert | null>(SITE_ALERT),
+  setSiteAlert: (input: SetAdminSiteAlertInput) => call<SiteAlert | null>(SITE_ALERT, { method: "PUT", body: JSON.stringify(input) }),
 };
 
 /** The error list's filters, as the screen holds them. */
@@ -437,6 +442,8 @@ export type AdminDataProvider = DataProvider &
     | "saveSetting"
     | "getGameChangers"
     | "setGameChanger"
+    | "getSiteAlert"
+    | "setSiteAlert"
     | "hideDeck"
     | "renameDeck"
   >;

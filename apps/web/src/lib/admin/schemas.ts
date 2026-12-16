@@ -1,6 +1,8 @@
 import { MAX_DECK_NAME_CHARS, type InputSchema } from "@mtg/core/schemas";
 import { WORKER_REQUEST_DUTY } from "@mtg/core/worker";
 import { z } from "zod";
+import { SITE_ALERT_MAX_CHARS } from "@/lib/constants";
+import { SITE_ALERT_LEVELS, type SiteAlertLevel } from "@/lib/site-alert";
 import { ADMIN_SETTING_KEYS, settingProblems, type AdminSettingKey, type Json } from "./settings";
 import {
   ADMIN_ACCEPT_RATE_DAYS,
@@ -448,4 +450,15 @@ export const setAdminGameChangerInputSchema: InputSchema<SetAdminGameChangerInpu
     .max(MAX_GAME_CHANGER_CATEGORY_CHARS, "No such category.")
     .regex(GAME_CHANGER_CATEGORY_KEY, "No such category.")
     .nullable(),
+});
+
+/** Sets the site alert, or (an empty text) clears it. The level only matters with a text. */
+export interface SetAdminSiteAlertInput {
+  level: SiteAlertLevel;
+  text: string;
+}
+
+export const setAdminSiteAlertInputSchema: InputSchema<SetAdminSiteAlertInput> = z.object({
+  level: z.enum(SITE_ALERT_LEVELS, { error: "Pick an alert type." }),
+  text: z.string({ error: "Write the alert." }).trim().max(SITE_ALERT_MAX_CHARS, `An alert is at most ${SITE_ALERT_MAX_CHARS} characters.`),
 });

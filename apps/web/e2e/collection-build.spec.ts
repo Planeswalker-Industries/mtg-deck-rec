@@ -24,7 +24,7 @@ const ANY_COMMANDER_SPEND_USD = 100;
 /** A collection far too small for a deck: the commander, two rocks and a land. */
 const SMALL_COLLECTION = ["1 Chulane, Teller of Tales", "1 Sol Ring", "1 Arcane Signet", "1 Command Tower"].join("\n");
 
-/** Both buttons sit inside the viewport and above the Deck stats footer: the 390×844 rule in CLAUDE.md. */
+/** Both buttons sit inside the viewport and above the Deck stats footer: the 390×844 rule in apps/web/CLAUDE.md. */
 async function expectAboveFooter(page: Page, buttons: Locator[]) {
   const viewport = page.viewportSize()!;
   const footerBox = (await page.getByRole("button", { name: FOOTER_NAME }).boundingBox())!;
