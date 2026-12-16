@@ -1,0 +1,67 @@
+import type { CSSProperties } from "react";
+import { CircleCheck, CircleX, TriangleAlert, type LucideIcon } from "lucide-react";
+import { cn } from "cn";
+import { SITE_ALERT_LABEL, type SiteAlert, type SiteAlertLevel } from "@/lib/site-alert";
+
+/** Blank space between one pass of the line and the next, in characters: wide enough that the end of one pass never reads into the start of the next (owner, 2026-12-16). */
+const TICKER_GAP_CH = 50;
+/** How long one character takes to cross: about 70 px a second at text-sm, easy to read without waiting on it. */
+const TICKER_MS_PER_CHAR = 100;
+/** About a 2560 px screen in text-sm characters: the track repeats the line until it is that wide plus one more copy. */
+const TICKER_FILL_CH = 400;
+
+const LEVEL_ICON: Record<SiteAlertLevel, LucideIcon> = { ok: CircleCheck, warning: TriangleAlert, error: CircleX };
+/** The chip's ground in the level's status colour; paper on each passes AA. */
+const LEVEL_CHIP: Record<SiteAlertLevel, string> = {
+  ok: "bg-(--success)",
+  warning: "bg-(--warning)",
+  error: "bg-(--destructive)",
+};
+
+/**
+ * The site alert: one line on the onyx bar under the site header, its level's icon and word in a chip at the left and
+ * the text running past like a news ticker, paused while hovered. The track repeats the text with a wide gap so the
+ * loop is seamless at any screen width; only the first copy is read out. With reduced motion the line stands still and
+ * wraps, so none of it is cut off.
+ */
+export function SiteAlertBar({ alert, className }: { alert: SiteAlert; className?: string }) {
+  const Icon = LEVEL_ICON[alert.level];
+  const unitCh = alert.text.length + TICKER_GAP_CH;
+  const copies = Math.ceil(TICKER_FILL_CH / unitCh) + 1;
+  const track = {
+    "--ticker-copies": copies,
+    "--ticker-gap": `${TICKER_GAP_CH}ch`,
+    animationDuration: `${unitCh * TICKER_MS_PER_CHAR}ms`,
+  } as CSSProperties;
+
+  return (
+    <aside
+      aria-label="Site alert"
+      className={cn("flex min-h-9 items-stretch border-b border-(--wood-bar-rule) bg-(--wood-bar)", className)}
+    >
+      <span className={cn("flex shrink-0 items-center gap-1.5 px-3 text-sm font-semibold text-(--paper)", LEVEL_CHIP[alert.level])}>
+        <Icon aria-hidden className="size-4" />
+        {SITE_ALERT_LABEL[alert.level]}
+      </span>
+      <div className="flex min-w-0 flex-1 items-center overflow-hidden">
+        <div
+          style={track}
+          className="flex w-max animate-site-alert hover:[animation-play-state:paused] motion-reduce:w-auto motion-reduce:animate-none"
+        >
+          {Array.from({ length: copies }, (_, i) => (
+            <span
+              key={i}
+              aria-hidden={i > 0 || undefined}
+              className={cn(
+                "shrink-0 py-1.5 pr-(--ticker-gap) pl-3 text-sm whitespace-nowrap text-(--wood-ink) motion-reduce:shrink motion-reduce:pr-3 motion-reduce:whitespace-normal",
+                i > 0 && "motion-reduce:hidden",
+              )}
+            >
+              {alert.text}
+            </span>
+          ))}
+        </div>
+      </div>
+    </aside>
+  );
+}

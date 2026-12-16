@@ -2897,6 +2897,10 @@ export type Database = {
         Args: { p_is_admin: boolean; p_note?: string; p_user_id: string }
         Returns: undefined
       }
+      admin_set_site_alert: {
+        Args: { p_level: string; p_text: string }
+        Returns: Json
+      }
       admin_set_tag_disabled: {
         Args: { p_disabled: boolean; p_reason?: string; p_tag_id: string }
         Returns: undefined
