@@ -1,4 +1,4 @@
-import type { Bracket, CardId, DeckBudget, DeckInput, StatChoices } from "@mtg/core/contract";
+import type { Bracket, CardId, DeckBudget, DeckInput, DeckPrinting, StatChoices } from "@mtg/core/contract";
 import { deckBudgetSchema, statChoicesSchema } from "@mtg/core/schemas";
 
 /**
@@ -17,6 +17,8 @@ export interface PendingSave {
   budget?: DeckBudget | undefined;
   /** The Tournament (cEDH) switch (v49), saved with the deck. */
   competitive?: boolean | undefined;
+  /** The printings the decklist names (v51), saved with the deck. */
+  printings?: DeckPrinting[] | undefined;
 }
 
 /** Where the deck tool is sent back to after signing in, to finish the save. */
@@ -71,6 +73,8 @@ export function takePendingSave(): PendingSave | null {
       ...(v.statChoices !== undefined && statChoicesSchema.safeParse(v.statChoices).success ? { statChoices: v.statChoices } : {}),
       ...(v.budget !== undefined && deckBudgetSchema.safeParse(v.budget).success ? { budget: v.budget } : {}),
       ...(v.competitive === true ? { competitive: true } : {}),
+      // Checked by the save's own schema; a malformed list here is dropped rather than failing the save.
+      ...(Array.isArray(v.printings) ? { printings: v.printings } : {}),
     };
   } catch {
     return null;

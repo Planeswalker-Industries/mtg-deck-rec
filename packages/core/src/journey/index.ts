@@ -15,3 +15,4 @@ export * from './stat-ring';
 export * from './bracket-targets';
 export * from './assemble';
 export * from './partner-results';
+export * from './listed-printings';

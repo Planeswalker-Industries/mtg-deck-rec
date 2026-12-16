@@ -25,6 +25,7 @@ import {
   deckKey,
   decklistFor,
   journeyReducer,
+  listedPrintings,
   nextPhase,
   openSlots,
   phaseIndex,
@@ -866,7 +867,8 @@ export function useDeckJourney({
   // ── Result ─────────────────────────────────────────────────────────────────────────────────────────────────────
   /** The decklist the round ends with, for committing (save) and export. */
   function resultText(): string | null {
-    return deck ? decklistFor(deck, (id) => cards.get(id)?.name ?? null) : null;
+    // A printing a line named stays on it (v51), so committing the round keeps its art.
+    return deck ? decklistFor(deck, (id) => cards.get(id)?.name ?? null, listedPrintings(lines)) : null;
   }
 
   return {

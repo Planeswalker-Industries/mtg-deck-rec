@@ -5,10 +5,13 @@ import type {
   DeckBudget,
   DeckId,
   DeckInput,
+  DeckPrinting,
+  PrintingId,
   SavedDeckContents,
   SavedDeckSummary,
   StatChoices,
 } from "@mtg/core/contract";
+import { cardAsPrinting, printingImages } from "@mtg/core/collection";
 import { deckSaveRows, savedSection } from "@mtg/core/journey";
 import { deckBudgetSchema, statChoicesSchema } from "@mtg/core/schemas";
 import { decklistText } from "@mtg/core/parse";
@@ -89,17 +92,25 @@ export async function listMyDecks(db: AuthClient, userId: string): Promise<Saved
       rows.flatMap((r) => [r.commander_1, r.commander_2, r.companion[0]?.card_id ?? null].filter((id): id is number => id !== null)),
     ),
   ];
-  const cards = await fetchCardsById(db, shownIds);
+  const [cards, printings] = await Promise.all([fetchCardsById(db, shownIds), loadTilePrintings(db, rows.map((r) => r.id))]);
+  // A tile's commanders and companion in the art their deck was saved with (v51).
+  const shown = (deckId: string, section: string, id: number): CardSummary | undefined => {
+    const card = cards.get(id);
+    if (!card) return undefined;
+    const summary = toCardSummary(card);
+    const printingId = printings.get(`${deckId}:${deckPrintingKey(section, id)}`);
+    return printingId ? { ...summary, images: printingImages(summary.images, printingId) } : summary;
+  };
 
   return rows.map((row) => {
     const commanders = [row.commander_1, row.commander_2]
       .filter((id): id is number => id !== null)
       .flatMap((id) => {
-        const card = cards.get(id);
-        return card ? [toCardSummary(card)] : [];
+        const card = shown(row.id, "commander", id);
+        return card ? [card] : [];
       });
     const companionId = row.companion[0]?.card_id;
-    const companion = companionId === undefined ? undefined : cards.get(companionId);
+    const companion = companionId === undefined ? undefined : shown(row.id, "companion", companionId);
     return {
       id: row.id as DeckId,
       code: row.code,
@@ -110,7 +121,7 @@ export async function listMyDecks(db: AuthClient, userId: string): Promise<Saved
       isBuilt: row.is_built,
       cardCount: row.card_count,
       ...(row.bracket === null ? {} : { bracket: row.bracket as Bracket }),
-      ...(companion ? { companion: toCardSummary(companion) } : {}),
+      ...(companion ? { companion } : {}),
       updatedAt: row.updated_at,
     };
   });
@@ -133,11 +144,12 @@ export async function openSavedDeck(db: AuthClient, code: string, userId: string
   if (error) throw new Error(`Loading the deck failed: ${error.message}`);
   if (!deck) throw new DeckRefused("DECK_NOT_FOUND");
 
-  const [{ data: rows, error: cardsError }, statChoices, budget, competitive] = await Promise.all([
+  const [{ data: rows, error: cardsError }, statChoices, budget, competitive, printings] = await Promise.all([
     db.from("deck_cards").select("card_id, section, quantity").eq("deck_id", deck.id),
     loadStatChoices(db, deck.id),
     loadBudget(db, deck.id),
     loadDeckCompetitive(db, deck.id),
+    loadDeckPrintings(db, deck.id),
   ]);
   if (cardsError) throw new Error(`Loading the deck's cards failed: ${cardsError.message}`);
 
@@ -145,11 +157,14 @@ export async function openSavedDeck(db: AuthClient, code: string, userId: string
     db,
     (rows ?? []).map((r) => r.card_id),
   );
-  // A card the catalog has since dropped would otherwise come back as a blank line the parser rejects.
+  // A card the catalog has since dropped would otherwise come back as a blank line the parser rejects. A printing the
+  // list named goes back on its line (v51); one taken from the collection doesn't, so a later save can follow it.
   const entries = (rows ?? []).flatMap((row) => {
     const card = cards.get(row.card_id);
     if (!card) return [];
-    return [{ name: card.name, quantity: row.quantity, commander: row.section === "commander", companion: row.section === "companion" }];
+    const printing = printings.get(deckPrintingKey(row.section, row.card_id));
+    const listed = printing?.fromList ? { setCode: printing.setCode, collectorNumber: printing.collectorNumber } : {};
+    return [{ name: card.name, quantity: row.quantity, commander: row.section === "commander", companion: row.section === "companion", ...listed }];
   });
 
   return {
@@ -158,7 +173,7 @@ export async function openSavedDeck(db: AuthClient, code: string, userId: string
     name: deck.name,
     ...(deck.bracket === null ? {} : { bracket: deck.bracket as Bracket }),
     ...(competitive ? { competitive: true } : {}),
-    text: decklistText(entries),
+    text: decklistText(entries, { withPrintings: true }),
     statChoices,
     ...(budget ? { budget } : {}),
   };
@@ -177,6 +192,72 @@ async function loadBudget(db: AuthClient, deckId: string): Promise<DeckBudget | 
   }
   const parsed = deckBudgetSchema.safeParse(data ?? {});
   return parsed.success ? parsed.data : undefined;
+}
+
+/**
+ * The printings the decks' commanders and companions show (v51), by deck id and `deckPrintingKey`: the art on their
+ * tiles. Empty on failure (a develop preview on main's schema): the tiles show the default art.
+ */
+async function loadTilePrintings(db: AuthClient, deckIds: string[]): Promise<Map<string, PrintingId>> {
+  const found = new Map<string, PrintingId>();
+  if (deckIds.length === 0) return found;
+  const { data, error } = await db
+    .from("deck_cards")
+    .select("deck_id, card_id, section, printing_id")
+    .in("deck_id", deckIds)
+    .in("section", ["commander", "companion"])
+    .not("printing_id", "is", null);
+  if (error) {
+    logError({ area: "savedDeck.tilePrintings", error, level: "warning", shown: "Deck tiles show the default art." });
+    return found;
+  }
+  for (const row of data ?? []) {
+    if (row.printing_id) found.set(`${row.deck_id}:${deckPrintingKey(row.section, row.card_id)}`, row.printing_id as PrintingId);
+  }
+  return found;
+}
+
+/** The printing a saved deck shows for one of its cards (v51), as `loadDeckPrintings` reads it. */
+export interface StoredDeckPrinting {
+  printingId: PrintingId;
+  /** Named in the decklist, rather than taken from the owner's collection. */
+  fromList: boolean;
+  /** Upper case, as decklists write it. */
+  setCode: string;
+  collectorNumber: string;
+  artist: string | null;
+}
+
+/** The key `loadDeckPrintings` files a card's printing under: a card can sit in two sections. */
+export const deckPrintingKey = (section: string, cardId: number) => `${savedSection(section)}:${cardId}`;
+
+/**
+ * The printing each card of the deck shows (v51), by `deckPrintingKey`. Read apart and empty on failure, like the
+ * Tournament switch: a develop preview runs against main's schema, where the columns may not exist yet, and the deck
+ * must still open, with its default art.
+ */
+export async function loadDeckPrintings(db: PublicClient, deckId: string): Promise<Map<string, StoredDeckPrinting>> {
+  const found = new Map<string, StoredDeckPrinting>();
+  const { data, error } = await db
+    .from("deck_cards")
+    .select("card_id, section, printing_from_list, printing:printings(id, set_code, collector_number, artist)")
+    .eq("deck_id", deckId)
+    .not("printing_id", "is", null);
+  if (error) {
+    logError({ area: "savedDeck.printings", error, level: "warning", shown: "The deck opened with its default art." });
+    return found;
+  }
+  for (const row of data ?? []) {
+    if (!row.printing) continue;
+    found.set(deckPrintingKey(row.section, row.card_id), {
+      printingId: row.printing.id as PrintingId,
+      fromList: row.printing_from_list,
+      setCode: row.printing.set_code.toUpperCase(),
+      collectorNumber: row.printing.collector_number,
+      artist: row.printing.artist,
+    });
+  }
+  return found;
 }
 
 /**
@@ -218,12 +299,14 @@ export async function saveDeck(
     original?: DeckInput;
     statChoices?: StatChoices;
     budget?: DeckBudget;
+    printings?: DeckPrinting[];
   },
 ): Promise<{ deckId: DeckId; code: string }> {
   const { data, error } = await db.rpc("save_deck", {
     p_deck_id: input.deckId ?? undefined,
     p_name: input.name,
-    p_cards: deckSaveRows(input.deck),
+    // With the list's printings every row says which it names (null for none); save_deck picks the rest's.
+    p_cards: deckSaveRows(input.deck, input.printings),
     p_bracket: input.bracket ?? undefined,
     // Sent only when the player made choices: a save without them keeps the stored ones.
     ...(input.statChoices === undefined ? {} : { p_stat_choices: input.statChoices }),
@@ -337,9 +420,10 @@ export async function loadDeckForEdit(db: AuthClient, code: string, userId: stri
   if (error) throw new Error(`Loading the deck failed: ${error.message}`);
   if (!deck) return null;
 
-  const [{ data: rows, error: cardsError }, competitive] = await Promise.all([
+  const [{ data: rows, error: cardsError }, competitive, printings] = await Promise.all([
     db.from("deck_cards").select("card_id, section, quantity").eq("deck_id", deck.id),
     loadDeckCompetitive(db, deck.id),
+    loadDeckPrintings(db, deck.id),
   ]);
   if (cardsError) throw new Error(`Loading the deck's cards failed: ${cardsError.message}`);
   const found = await fetchCardsById(
@@ -347,6 +431,10 @@ export async function loadDeckForEdit(db: AuthClient, code: string, userId: stri
     (rows ?? []).map((r) => r.card_id),
   );
   const kept = (rows ?? []).filter((r) => found.has(r.card_id));
+  const printingOf = (cardId: number) => {
+    const row = kept.find((r) => r.card_id === cardId && printings.has(deckPrintingKey(r.section, cardId)));
+    return row ? printings.get(deckPrintingKey(row.section, cardId)) : undefined;
+  };
 
   return {
     deckId: deck.id as DeckId,
@@ -358,7 +446,13 @@ export async function loadDeckForEdit(db: AuthClient, code: string, userId: stri
       commanders: kept.filter((r) => r.section === "commander").map((r) => r.card_id as CardId),
       cards: kept.map((r) => ({ cardId: r.card_id as CardId, quantity: r.quantity, section: savedSection(r.section) })),
     },
-    cards: [...found.values()].map((row) => toCardSummary(row)),
-    artists: Object.fromEntries(kept.filter((r) => r.section !== "main").map((r) => [r.card_id, found.get(r.card_id)?.artist ?? null])),
+    // Each card in the art the deck was saved with (v51); a card in two sections takes its first row's.
+    cards: [...found.values()].map((row) => cardAsPrinting(toCardSummary(row), printingOf(row.id))),
+    artists: Object.fromEntries(
+      kept.filter((r) => r.section !== "main").map((r) => {
+        const printing = printings.get(deckPrintingKey(r.section, r.card_id));
+        return [r.card_id, printing ? printing.artist : (found.get(r.card_id)?.artist ?? null)];
+      }),
+    ),
   };
 }

@@ -2,10 +2,11 @@ import type { Bracket, CardCategory, CardId, CardSummary, DeckId, DeckInput } fr
 import { deckDiff, savedSection } from "@mtg/core/journey";
 import { cardCategory } from "@mtg/core/scoring";
 import { CEDH_BRACKET } from "@mtg/core/commander";
+import { cardAsPrinting } from "@mtg/core/collection";
 import { z } from "zod";
 import { fetchCardsById, toCardSummary } from "./cards";
 import { logError } from "./error-log";
-import { loadDeckCompetitive } from "./saved-decks";
+import { deckPrintingKey, loadDeckCompetitive, loadDeckPrintings } from "./saved-decks";
 import type { PublicClient } from "./supabase";
 
 export interface DeckPageCard {
@@ -106,10 +107,11 @@ export async function loadDeckPage(db: PublicClient, code: string, viewerId: str
   const isOwner = viewerId !== null && deck.user_id === viewerId;
   if (!isOwner && !deck.is_public) return null;
 
-  const [{ data: rows, error: cardsError }, { data: snapshot, error: snapshotError }, build] = await Promise.all([
+  const [{ data: rows, error: cardsError }, { data: snapshot, error: snapshotError }, build, printings] = await Promise.all([
     db.from("deck_cards").select("card_id, section, quantity").eq("deck_id", deck.id),
     db.from("deck_snapshots").select("cards, created_at").eq("deck_id", deck.id).eq("kind", "original").maybeSingle(),
     loadBuildInfo(db, deck.id),
+    loadDeckPrintings(db, deck.id),
   ]);
   if (cardsError) throw new Error(`Loading the deck's cards failed: ${cardsError.message}`);
   if (snapshotError) throw new Error(`Loading the deck's original failed: ${snapshotError.message}`);
@@ -124,15 +126,18 @@ export async function loadDeckPage(db: PublicClient, code: string, viewerId: str
   for (const row of rows ?? []) {
     const found = cards.get(row.card_id);
     if (!found) continue;
-    const card = toCardSummary(found);
+    // The art the deck was saved with (v51): its printing's images and artist, else the card's own.
+    const printing = printings.get(deckPrintingKey(row.section, row.card_id));
+    const card = cardAsPrinting(toCardSummary(found), printing);
+    const artist = printing ? printing.artist : found.artist;
     if (row.section === "commander") {
       commanders.push(card);
-      artists[card.id] = found.artist;
+      artists[card.id] = artist;
       continue;
     }
     if (row.section === "companion") {
       companion = card;
-      artists[card.id] = found.artist;
+      artists[card.id] = artist;
       continue;
     }
     const category = cardCategory(card.typeLine);
