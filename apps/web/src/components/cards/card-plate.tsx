@@ -7,6 +7,7 @@ import { Check, Crown, Minus, Plus, Repeat2, Trash2 } from "lucide-react";
 import type { CardSummary } from "@mtg/core/contract";
 import { cn } from "cn";
 import { DealtCard } from "./dealt-card";
+import { usePlateCascade } from "./use-plate-cascade";
 import { ZoomableCard, type ZoomPrintings } from "@/components/cards/card-zoom";
 import { ManaCost } from "@/components/cards/mana-cost";
 import { displayName } from "@/lib/cards";
@@ -79,7 +80,8 @@ function RowButton({ label, onClick, tone, children }: { label: string; onClick:
  * card's art, which fades in from the right, and what can be done to it sits at the end. Pointing at the plate (or
  * focusing it) floats the whole card beside it; pressing it enlarges the card, or selects it where the plate is a choice
  * (`onSelect`). Without actions it is read-only, as on Done. `mark` edges it in the job's colour: a card cut (struck
- * through, unless `struck` is false) or added.
+ * through, unless `struck` is false) or added. Plates a visitor's action brings cascade in as they come into view
+ * (`usePlateCascade`).
  */
 export function CardPlate({
   card,
@@ -136,6 +138,7 @@ export function CardPlate({
   const [preview, setPreview] = useState<{ top: number; left: number } | null>(null);
   const drag = useRef<{ pointerId: number; x: number; y: number } | null>(null);
   const [dragX, setDragX] = useState(0);
+  usePlateCascade(row);
 
   const swipeHandlers = onSwipeAway
     ? {

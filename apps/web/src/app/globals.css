@@ -164,6 +164,70 @@
   }
 }
 
+/*
+ * A card plate dealt in (`usePlateCascade`), in four beats: it flips down from edge-on like a departures-board flap,
+ * rising and growing as it turns, with a long shadow under it (the flip and the lift, 0–36%); hangs for a breath at its
+ * highest (36–54%); slaps down, accelerating into the table, squashed a little and its shadow pressed tight (the slap,
+ * 54–66%); then rebounds a hair and settles flat (the settle, 66–100%). Each beat sets its own easing: out for the lift,
+ * in for the slap so it lands hard, out again for the settle.
+ */
+@keyframes plate-cascade {
+  0% {
+    opacity: 0;
+    transform: perspective(480px) translateY(-2px) rotateX(-88deg) scale(0.98);
+    box-shadow: 0 0 0 0 rgb(19 17 17 / 0);
+    animation-timing-function: cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+  10% {
+    opacity: 1;
+  }
+  36% {
+    transform: perspective(480px) translateY(-5px) rotateX(0deg) scale(1.05);
+    box-shadow: 0 18px 26px -10px rgb(19 17 17 / 0.5);
+    animation-timing-function: ease-in-out;
+  }
+  54% {
+    transform: perspective(480px) translateY(-6px) rotateX(0deg) scale(1.055);
+    box-shadow: 0 22px 30px -12px rgb(19 17 17 / 0.55);
+    animation-timing-function: cubic-bezier(0.7, 0, 0.9, 0.4);
+  }
+  66% {
+    transform: perspective(480px) translateY(1px) rotateX(0deg) scale(0.975, 0.95);
+    box-shadow: 0 1px 2px 0 rgb(19 17 17 / 0.6);
+    animation-timing-function: cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+  82% {
+    transform: perspective(480px) translateY(-1px) rotateX(0deg) scale(1.01);
+    box-shadow: 0 3px 6px -3px rgb(19 17 17 / 0.35);
+    animation-timing-function: ease-out;
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+    box-shadow: 0 0 0 0 rgb(19 17 17 / 0);
+  }
+}
+
+/* Waiting to scroll into view, and during its step's delay: not there yet. */
+[data-cascade] {
+  opacity: 0;
+}
+
+/* 680 ms: a quarter second to flip and rise, a breath of hang time, a fast slap and a short settle. The running plate
+   sits above its settled neighbours, so its shadow and its growth fall over them, not under. */
+[data-cascade="run"] {
+  z-index: 1;
+  transform-origin: center;
+  animation: plate-cascade 680ms var(--cascade-delay, 0ms) both;
+}
+
+@media print {
+  [data-cascade] {
+    opacity: 1;
+    animation: none;
+  }
+}
+
 :root {
   --radius: 0.5rem; /* controls: rounded-lg is 8px */
 
@@ -375,6 +439,12 @@
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+
+  /* The cascade's step delays would still hold plates hidden; plates simply appear. */
+  [data-cascade] {
+    opacity: 1 !important;
+    animation: none !important;
   }
 }
 
