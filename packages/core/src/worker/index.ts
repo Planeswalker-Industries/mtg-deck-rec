@@ -12,6 +12,8 @@ export interface WorkerSchedule {
   crawlSources: string[];
   collateEveryMinutes: number;
   baselineHourUtc: number;
+  /** The hour (UTC) a due EASE refit may start (`app_config.ease.refreshDays` decides when it is due). */
+  easeHourUtc: number;
   edhrecEveryDays: number;
   topdeckEveryDays: number;
   globalPairsEveryDays: number;
@@ -29,6 +31,8 @@ export const DEFAULT_WORKER_SCHEDULE: WorkerSchedule = {
   crawlSources: ['archidekt'],
   collateEveryMinutes: 30,
   baselineHourUtc: 4,
+  // 2 AM EST (owner, 2026-12-17): the refit (about 50 minutes) runs at night, after the baseline and before the crawl.
+  easeHourUtc: 7,
   edhrecEveryDays: 7,
   // Weekly (owner, 2026-12-02): each run re-reads TopDeck's last `resyncDays`, and Run now covers an urgent event.
   topdeckEveryDays: 7,

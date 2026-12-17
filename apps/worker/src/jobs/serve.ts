@@ -301,7 +301,8 @@ async function due(name: string, check: () => Promise<boolean>): Promise<boolean
  * - the card pairs (T064) of keys whose stats moved, after each collation, and the corpus's every `globalPairsEveryDays`;
  * - an EDHREC fetch every `edhrecEveryDays`, in the background, since it takes hours and lookups must not wait on it;
  *   the corpus's card pairs run in the background too, since the count holds the loop for minutes;
- * - a scheduled EASE refresh in the background, sharing the rebuild slot with the corpus's card pairs;
+ * - a scheduled EASE refresh in the background at `easeHourUtc` once it is due, sharing the rebuild slot with the
+ *   corpus's card pairs;
  * - a TopDeck sync every `topdeckEveryDays` (T113), in the background like EDHREC (paced by app_config.topdeck), skipped
  *   while the worker has no TopDeck key. Its decks reach the corpus at the next collation.
  *
@@ -395,7 +396,7 @@ export async function serve({ once = false }: { once?: boolean } = {}): Promise<
         });
         if (once) await globalPairs;
       }
-      if (!stopping && !globalPairs && !ease) {
+      if (!stopping && !globalPairs && !ease && new Date().getUTCHours() === schedule.easeHourUtc) {
         const settings = await scheduledEase(sql, schedule.retryHours).catch((error: unknown) => {
           console.error('worker: checking whether EASE is due failed:', error);
           return null;
