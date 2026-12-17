@@ -126,8 +126,15 @@ describe('rankAdds pair gate (T146)', () => {
   const bandedCorpus: RankCorpus = { ...corpus, bandDeckCounts: [300, 150, 50, 50] };
   const lowBand: CardPlayRates = { ...rates(0.2), bandDecksWith: [100, 0, 0, 0] };
   const higherBands: CardPlayRates = { ...rates(0.2), bandDecksWith: [0, 0, 5, 20] };
-  const anchors = new Map([[1, higherBands], [10, lowBand]]);
-  const pairs = pmiIndex([[1, 2, 20], [1, 3, 5], [10, 3, 20]]);
+  const anchors = new Map([
+    [1, higherBands],
+    [10, lowBand],
+  ]);
+  const pairs = pmiIndex([
+    [1, 2, 20],
+    [1, 3, 5],
+    [10, 3, 20],
+  ]);
   const emptyPairs = pmiIndex([]);
   const scoreByAffinity = {
     ...TEST_SCORING,
@@ -138,7 +145,10 @@ describe('rankAdds pair gate (T146)', () => {
       context: { ...context('first', [1, 10]), ownership: null },
       poolIds: [3],
       cards,
-      rates: new Map([[2, lowBand], [3, higherBands]]),
+      rates: new Map([
+        [2, lowBand],
+        [3, higherBands],
+      ]),
       deckRates: anchors,
       roles: new Map(),
       corpus: bandedCorpus,
@@ -149,7 +159,10 @@ describe('rankAdds pair gate (T146)', () => {
       availability: null,
       affinity: {
         lifts: { own: source === 'own' ? pairs : emptyPairs, global: source === 'global' ? pairs : emptyPairs },
-        weights: new Map([[1, { rate: 0.2, keyDecks: 50 }], [10, { rate: 0.2, keyDecks: 50 }]]),
+        weights: new Map([
+          [1, { rate: 0.2, keyDecks: 50 }],
+          [10, { rate: 0.2, keyDecks: 50 }],
+        ]),
         neighbours: [2],
       },
       limitPerCategory: 10,
@@ -331,7 +344,7 @@ describe('rankAdds with a learned ranker v2 (T114)', () => {
   });
 });
 
-describe('rankAdds with a learned ranker v4 (T125, evaluation only)', () => {
+describe('deck suggestions with a learned ranker v4 (T125)', () => {
   const dims = LEARNED_ADD_FEATURES_V4.length;
   const weights = new Array<number>(dims).fill(0);
   weights[LEARNED_ADD_FEATURES_V4.indexOf('ease')] = 1;
@@ -374,6 +387,48 @@ describe('rankAdds with a learned ranker v4 (T125, evaluation only)', () => {
 
   it('needs the EASE inputs', () => {
     expect(() => adds(null)).toThrow(/EASE/);
+  });
+
+  it('ranks Swap by EASE within each rung and leaves excluded cards out of its neutral pool', () => {
+    const target = card(30, 'Mind Stone', 'Artifact');
+    const pool: SwapPool = {
+      target,
+      corpus,
+      candidates: [ring, signet, vessel, talisman].map((candidate) => ({
+        cardId: candidate.summary.id,
+        card: candidate,
+        tagSimilarity: 0.9,
+        stapleScore: 0,
+        functionalTwin: false,
+        matchedTags: [],
+        rates: null,
+        match: candidate === talisman ? 'role' : 'tags',
+      })),
+    };
+    const result = rankSwaps(pool, {
+      context: { ...context('only', [30]), ownership: null },
+      limit: 5,
+      ownedBoost: 0,
+      scoring: TEST_SCORING,
+      learned,
+      month: '2026-12',
+      excluded: new Set([ring.summary.id]),
+      easeFor: (ids) => {
+        expect(ids).toEqual([signet.summary.id, vessel.summary.id, talisman.summary.id]);
+        const scores = new Map([
+          [signet.summary.id as number, -1],
+          [vessel.summary.id as number, 1],
+          [talisman.summary.id as number, 2],
+        ]);
+        return { input: (id) => ({ own: scores.get(id) ?? 0, colour: 0 }) };
+      },
+    });
+    expect(result.suggestions.map(({ card, match }) => [card.id, match])).toEqual([
+      [vessel.summary.id, 'tags'],
+      [signet.summary.id, 'tags'],
+      [talisman.summary.id, 'role'],
+    ]);
+    expect(result.suggestions[0]?.score.components.deck).toBeGreaterThan(0);
   });
 });
 

@@ -4,19 +4,10 @@ import type { Bracket, SwapMatch } from '@mtg/core/contract';
 import {
   bootstrapMean,
   couldHaveRun,
-  deckAffinity,
-  easeScores,
-  prunedEaseScores,
-  learnedScorer,
-  neighbourIndex,
-  quantileEaseScore,
   rankSwaps,
   sample,
   seededRandom,
-  type EaseContext,
-  type EaseModel,
   type Interval,
-  type NeighbourIndex,
   type ScoringConfig,
   type SwapPool,
   type SwapPoolCandidate,
@@ -25,6 +16,7 @@ import type { BracketData } from '../lib/bracket-data';
 import { DATA_DIR } from '../lib/config';
 import type { Sql } from '../lib/db';
 import { EasePool } from '../lib/ease-pool';
+import { evalEaseContext, evalEaseModels, nearCopies, NO_EVAL_EASE, type EvalEaseModel } from './eval-ease';
 import {
   aggregate,
   buildTraining,
@@ -33,7 +25,6 @@ import {
   estimateDeck,
   groupBy,
   mean,
-  nearCopies,
   repairDeck,
   seedFor,
   setModel,
@@ -80,7 +71,7 @@ const PROGRESS_EVERY_READS = 500;
  * Deck stats lines off after Fix's moves that an arm may add on average, per deck, before Fix's rule fails it: below
  * this the rise is noise (owner, 2026-12-10, after top 50 failed on a rise under 0.005 a deck that rounds to zero).
  */
-const FIX_LINES_OFF_TOLERANCE = 0.01;
+const FIX_LINES_OFF_TOLERANCE = 0.005;
 /** Commanders whose EASE models are fitted ahead of the one being graded, per pool worker: keeps every worker busy. */
 const EASE_LOOKAHEAD_PER_WORKER = 2;
 /** Decks between progress lines. */
@@ -241,7 +232,7 @@ async function journey(input: JourneyInput, pool: EasePool): Promise<string> {
   const training = clock.time('rates', () => buildTraining(aggregate(base, data, brackets, input.topdeckBase), data));
   const trainingDecks = groupBy(base, (d) => d.key);
   training.pairs = clock.time('pairs', () => trainingPairs(base, trainingDecks, data, settings.pairs));
-  const eligible = heldOut.filter((d) => (trainingDecks.get(d.key)?.length ?? 0) >= easeParams.minDecks);
+  const eligible = heldOut;
   const graded = sample(eligible, input.decks ?? JOURNEY_DECKS, seededRandom(seedFor(e.seed, SAMPLE_SALT, 'graded')));
   console.log(`eval:ranker --journey: ${graded.length} decks graded of ${eligible.length} eligible (${heldOut.length} held out).`);
 
@@ -254,30 +245,32 @@ async function journey(input: JourneyInput, pool: EasePool): Promise<string> {
   const fixRows: { key: string; grades: Partial<Record<FixArm, RepairGrade>> & Record<'blend' | 'v2', RepairGrade> }[] = [];
   let easeModels = 0;
   let nearCopiesRemoved = 0;
+  let fallbackDecks = 0;
+  let modelFreeDecks = 0;
+  const counted = new WeakSet<EvalEaseModel>();
   const groups = [...groupBy(graded, (d) => d.key)];
   const lookahead = Math.max(1, pool.size * EASE_LOOKAHEAD_PER_WORKER);
-  const fitting = new Map<string, Promise<EaseModel | null>>();
-  const fitFor = (key: string) =>
-    pool.fit(
-      (trainingDecks.get(key) ?? []).map((d) => d.cardIds),
-      { lambdaShare: easeParams.ridgeShare, minSupport: easeParams.minSupport, maxItems: easeParams.maxItems },
-    );
+  const fitting = new Map<string, Promise<EvalEaseModel | null>>();
+  const fitFor = evalEaseModels(pool, trainingDecks, { ...easeParams, lambdaShare: easeParams.ridgeShare });
   const gradingFrom = performance.now();
   let done = 0;
   for (let k = 0; k < groups.length; k++) {
     for (let ahead = k; ahead < Math.min(groups.length, k + lookahead); ahead++) {
-      const next = groups[ahead]![0];
-      if (!fitting.has(next)) fitting.set(next, fitFor(next));
+      const [next, nextDecks] = groups[ahead]!;
+      if (!fitting.has(next)) fitting.set(next, fitFor(next, nextDecks[0]!.identity));
     }
     const [key, group] = groups[k]!;
     const model = await fitting.get(key)!;
     fitting.delete(key);
-    if (!model) continue;
-    easeModels++;
-    const copies: NeighbourIndex = neighbourIndex((trainingDecks.get(key) ?? []).map((d) => d.cardIds));
+    if (model && !counted.has(model)) {
+      counted.add(model);
+      easeModels++;
+    }
+    if (model?.colour) fallbackDecks += group.length;
+    if (!model) modelFreeDecks += group.length;
     const set = setModel(group[0]?.commanderIds ?? [], training, settings, data);
     for (const deck of group) {
-      const removed = nearCopies(copies, deck.cardIds, input.nearDuplicate);
+      const removed = model ? nearCopies(model.copies, deck.cardIds, input.nearDuplicate) : [];
       nearCopiesRemoved += removed.length;
       for (const c of casesByDeck.get(deck.id) ?? []) swapRows.push({ key, grades: gradeSwap(c, set, model, removed, input) });
       const fix = gradeFix(deck, set, model, removed, input);
@@ -295,6 +288,8 @@ async function journey(input: JourneyInput, pool: EasePool): Promise<string> {
     fixRows,
     easeModels,
     nearCopiesRemoved,
+    fallbackDecks,
+    modelFreeDecks,
   });
   lines.push('', `Time: ${timings(clock.ms)}.`, '');
   const text = lines.join('\n');
@@ -420,11 +415,16 @@ async function readSwapCases(graded: readonly EvalDeck[], input: JourneyInput): 
   return cases.sort((a, b) => at.get(a.deck.id)! - at.get(b.deck.id)! || a.answer - b.answer);
 }
 
+function easeSettings(scoring: ScoringConfig, fallbackNeutral: number): { links: number | null; neutral: number } {
+  const ease = scoring.learned?.version === 4 ? scoring.learned.ease : null;
+  return { links: ease?.links ?? null, neutral: ease?.neutralQuantile ?? fallbackNeutral };
+}
+
 /** A case graded in every swap arm; null when Y isn't on X's list (no arm can find it there). */
 function gradeSwap(
   c: SwapCase,
   set: SetModel,
-  model: EaseModel,
+  model: EvalEaseModel | null,
   removed: readonly (readonly number[])[],
   input: JourneyInput,
 ): Partial<Record<SwapArm, SwapGrade>> | null {
@@ -453,38 +453,34 @@ function gradeSwap(
 
   // EASE from the deck without the target: X's deck minus X is Y's deck minus Y.
   const visible = c.deck.cardIds.filter((id) => id !== c.answer);
-  const scores = easeScores(model, visible, removed);
-  const neutral = quantileEaseScore(scores, today, input.easeNeutral);
-  const easeOf = (id: number) => scores.get(id) ?? neutral;
-  const easeOrder = rerank(listed, easeOf);
-  const deckWithoutTarget = swapped.filter((id) => id !== c.standIn);
-  const pairsOf = (id: number) =>
-    affinity ? (deckAffinity(id, deckWithoutTarget, affinity.lifts, affinity.weights, blendScoring.affinity)?.value ?? null) : null;
-  const learnedOrder = (scoring: ScoringConfig, ease: EaseContext | null) => {
-    const scorer = learnedScorer(
-      scoring.learned ?? null,
-      candidates.map((p) => ({ cardId: p.cardId, rates: p.rates })),
-      new Map(candidates.map((p) => [p.cardId, p.card])),
-      set.corpus,
-      data.staples,
-      { bracket, month: c.deck.month, ease },
-    )!;
-    return rerank(listed, (id) => scorer(id, pairsOf(id))?.total ?? 0);
+  const v4 = easeSettings(input.v4Scoring, input.easeNeutral);
+  const easeFor = (scoring: ScoringConfig, links: number | null) => (ids: readonly number[]) => {
+    const { neutral } = easeSettings(scoring, input.easeNeutral);
+    return model ? evalEaseContext(model, visible, ids, links, neutral, removed) : NO_EVAL_EASE;
   };
-  const easeInput: EaseContext = { input: (id) => ({ own: easeOf(id), colour: 0 }) };
-  const prunedOrder = () => {
-    const { links, scoring } = input.pruned!;
-    const pruned = prunedEaseScores(model, visible, [links], removed).get(links)!;
-    const prunedNeutral = quantileEaseScore(pruned, today, input.easeNeutral);
-    return learnedOrder(scoring, { input: (id) => ({ own: pruned.get(id) ?? prunedNeutral, colour: 0 }) });
-  };
+  const ease = easeFor(input.v4Scoring, v4.links)(today);
+  const easeOrder = rerank(listed, (id) => {
+    const { own, colour } = ease.input(id) ?? { own: 0, colour: 0 };
+    return own + colour;
+  });
+  const learnedOrder = (scoring: ScoringConfig, links: number | null) =>
+    rankSwaps(swapPool, {
+      context,
+      limit: candidates.length,
+      ownedBoost: 0,
+      scoring,
+      affinity,
+      learned: scoring.learned ?? null,
+      month: c.deck.month,
+      ...(scoring.learned?.version === 4 ? { easeFor: easeFor(scoring, links) } : {}),
+    }).suggestions.map((suggestion) => suggestion.card.id as number);
 
   const orders: Partial<Record<SwapArm, number[]>> = {
     today,
     easeAlone: easeOrder,
     v2: learnedOrder(input.v2Scoring, null),
-    v4: learnedOrder(input.v4Scoring, easeInput),
-    ...(input.pruned ? { v4Pruned: prunedOrder() } : {}),
+    v4: learnedOrder(input.v4Scoring, v4.links),
+    ...(input.pruned ? { v4Pruned: learnedOrder(input.pruned.scoring, input.pruned.links) } : {}),
   };
   return Object.fromEntries(Object.entries(orders).map(([arm, order]) => [arm, swapGrade(positionOf(order, c.answer)!)]));
 }
@@ -493,27 +489,33 @@ function gradeSwap(
 function gradeFix(
   deck: EvalDeck,
   set: SetModel,
-  model: EaseModel,
+  model: EvalEaseModel | null,
   removed: readonly (readonly number[])[],
   input: JourneyInput,
 ): (Partial<Record<FixArm, RepairGrade>> & Record<'blend' | 'v2', RepairGrade>) | null {
   const { data, brackets, settings } = input;
-  // `links` prunes each card's weights to its strongest links first, as the pruned row was fitted on.
-  const easeFor =
-    (links: number | null) =>
-    (visible: readonly number[], candidates: readonly number[]): EaseContext => {
-      const scores = links ? prunedEaseScores(model, visible, [links], removed).get(links)! : easeScores(model, visible, removed);
-      const neutral = quantileEaseScore(scores, candidates, input.easeNeutral);
-      return { input: (id) => ({ own: scores.get(id) ?? neutral, colour: 0 }) };
-    };
+  const v4 = easeSettings(input.v4Scoring, input.easeNeutral);
+  const easeFor = (scoring: ScoringConfig, links: number | null) => (visible: readonly number[], candidates: readonly number[]) => {
+    const { neutral } = easeSettings(scoring, input.easeNeutral);
+    return model ? evalEaseContext(model, visible, candidates, links, neutral, removed) : NO_EVAL_EASE;
+  };
   const blend = repairDeck(deck, set, { ...settings, scoring: input.blendScoring }, data, brackets);
   if (!blend) return null;
   return {
     blend,
     v2: repairDeck(deck, set, { ...settings, scoring: input.v2Scoring }, data, brackets)!,
-    v4: repairDeck(deck, set, { ...settings, scoring: input.v4Scoring }, data, brackets, easeFor(null))!,
+    v4: repairDeck(deck, set, { ...settings, scoring: input.v4Scoring }, data, brackets, easeFor(input.v4Scoring, v4.links))!,
     ...(input.pruned
-      ? { v4Pruned: repairDeck(deck, set, { ...settings, scoring: input.pruned.scoring }, data, brackets, easeFor(input.pruned.links))! }
+      ? {
+          v4Pruned: repairDeck(
+            deck,
+            set,
+            { ...settings, scoring: input.pruned.scoring },
+            data,
+            brackets,
+            easeFor(input.pruned.scoring, input.pruned.links),
+          )!,
+        }
       : {}),
   };
 }
@@ -526,7 +528,7 @@ const points = (i: Interval) => {
   return `${f(i.mean)} (${f(i.low)} to ${f(i.high)})`;
 };
 const signed = (i: Interval) => {
-  const f = (n: number) => `${n >= 0 ? '+' : ''}${n.toFixed(2)}`;
+  const f = (n: number) => `${n >= 0 ? '+' : ''}${n.toFixed(4)}`;
   return `${f(i.mean)} (${f(i.low)} to ${f(i.high)})`;
 };
 
@@ -552,6 +554,8 @@ function report(
     fixRows: readonly { key: string; grades: Partial<Record<FixArm, RepairGrade>> & Record<'blend' | 'v2', RepairGrade> }[];
     easeModels: number;
     nearCopiesRemoved: number;
+    fallbackDecks: number;
+    modelFreeDecks: number;
   },
 ): string[] {
   const e = input.settings.eval;
@@ -560,10 +564,9 @@ function report(
   const lines: string[] = [
     `# Journey test: EASE in Swap and Fix (T125 Task 7b, ${half} half)`,
     '',
-    `${input.describe} Graded: ${r.graded} held-out player decks of the ${half} half (of ${r.eligible} whose commander has at least ` +
-      `${(input.v4Scoring.learned as { ease: { minDecks: number } }).ease.minDecks} base decks); ${r.easeModels} EASE models over the base decks, ` +
-      `${r.nearCopiesRemoved} near copies of graded decks (Jaccard ${input.nearDuplicate}) downdated out. A card outside a model reads the ` +
-      `${input.easeNeutral} quantile of the deck's scores over the list being ranked.` +
+    `${input.describe} Graded: ${r.graded} held-out player decks of the ${half} half (of ${r.eligible}); ` +
+      `${r.fallbackDecks} used a colour fallback, ${r.modelFreeDecks} had no model. ${r.easeModels} packed EASE models over the base decks; ` +
+      `${r.nearCopiesRemoved} near copies (Jaccard ${input.nearDuplicate}) downdated out. ` +
       (input.pruned
         ? ` "${SWAP_ARMS.v4Pruned}" is a v4 row fitted on EASE pruned to each card's top ${input.pruned.links} links ` +
           `(${input.pruned.scoring.learned?.fittedOn ?? 'no fit note'}), its EASE input pruned the same way after the downdates.`

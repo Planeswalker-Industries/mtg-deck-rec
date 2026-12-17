@@ -110,6 +110,8 @@ import {
   type GroupProfile,
 } from '@mtg/core/scoring';
 import { DATA_DIR } from '../lib/config';
+import { EasePool } from '../lib/ease-pool';
+import { evalEaseContext, evalEaseModels, nearCopies, NO_EVAL_EASE } from './eval-ease';
 import {
   loadCatalog,
   loadCorpusConfig,
@@ -381,6 +383,8 @@ export interface Settings {
   corpus: CorpusSettings;
   config: CorpusConfig;
   scoring: ScoringConfig;
+  /** A deck-only ranker for Add and Fix. Build reads scoring. */
+  deckScoring?: ScoringConfig;
   eval: EvalConfig;
   /** app_config.precompute.pairPoolDepth: a derived pair's pool stops there, as the stored one does (T070). */
   pairPoolDepth: number;
@@ -1058,6 +1062,7 @@ export function suggestedAdds(
   owned?: ReadonlySet<number>,
 ): AddSuggestion[] {
   const taken = new Set([...deck.commanderIds, ...visible]);
+  const scoring = settings.deckScoring ?? settings.scoring;
   // Only cards the deck could have run in the month asked (T120): a card printed later was never passed over.
   const printed = (id: number) => couldHaveRun(data.facts.get(id)?.releaseMonth ?? null, asked.month);
   const poolIds = owned
@@ -1086,14 +1091,14 @@ export function suggestedAdds(
     roleTargets: data.roleTargets,
     roleTags: new Map(),
     ownedBoost: 0,
-    scoring: settings.scoring,
+    scoring,
     deckCards: new Map(visible.flatMap((id) => (data.cards.has(id) ? [[id, data.cards.get(id) as RankCard] as const] : []))),
     affinity,
     availability: owned ? availability({ owned: new Map([...owned].map((id) => [id, 1])), builtDecks: [] }, new Map()) : null,
     staples: data.staples,
     limitPerCategory: ALL_CATEGORIES,
     month: asked.month,
-    ease: asked.easeFor?.(visible, scoredIds) ?? null,
+    ...(asked.easeFor ? { easeFor: (candidates: readonly number[]) => asked.easeFor?.(visible, candidates) ?? NO_EVAL_EASE } : {}),
   });
   return (
     groups
@@ -1101,22 +1106,6 @@ export function suggestedAdds(
       // As the journey deals them: equal scores, the wider staple first (T083).
       .sort((a, b) => b.score.total - a.score.total || byStaple(a.score, b.score))
   );
-}
-
-/**
- * The training decks of the index at least `jaccard` like `cards`: near copies of a graded deck, taken out of EASE (by a
- * downdate) as they are kept from the neighbour vote.
- */
-export function nearCopies(index: NeighbourIndex, cards: readonly number[], jaccard: number): number[][] {
-  const set = new Set(cards);
-  const shared = new Map<number, number>();
-  for (const card of set) for (const deck of index.postings.get(card) ?? []) shared.set(deck, (shared.get(deck) ?? 0) + 1);
-  const out: number[][] = [];
-  for (const [deck, both] of shared) {
-    const d = index.decks[deck] ?? [];
-    if (both / (set.size + d.length - both) >= jaccard) out.push([...d]);
-  }
-  return out;
 }
 
 /** One ranking's grade on a deck, in the neighbours section. */
@@ -1186,6 +1175,7 @@ function gradeDeck(
   clock: Clock = NO_CLOCK,
   /** The commander's training decks, for the neighbours section; null leaves it out. */
   neighbours: NeighbourIndex | null = null,
+  easeFor: Asked['easeFor'] = null,
 ): DeckResult | null {
   const e = settings.eval;
   const nonland = deck.cardIds.filter((id) => data.nonland.has(id));
@@ -1194,7 +1184,7 @@ function gradeDeck(
   const hiddenSet = new Set(hidden);
   const visible = deck.cardIds.filter((id) => !hiddenSet.has(id));
 
-  const asked = askedFor(deck, visible, data, brackets);
+  const asked = { ...askedFor(deck, visible, data, brackets), easeFor };
   const adds = clock.time('adds', () => rankedAdds(deck, visible, model, settings, data, asked));
   const top = adds.slice(0, e.recallAt);
   const hits = top.filter((id) => hiddenSet.has(id));
@@ -1653,14 +1643,15 @@ interface RunResult {
   ms: Record<string, number>;
 }
 
-function run(
+async function gradeArm(
   settings: Settings,
   data: Data,
   training: Training,
   trainingDecks: Map<string, EvalDeck[]>,
   heldOut: EvalDeck[],
   brackets: BracketData,
-): RunResult {
+  pool: EasePool | null,
+): Promise<RunResult> {
   const e = settings.eval;
   const clock = startClock();
   const heldByKey = groupBy(heldOut, (d) => d.key);
@@ -1680,7 +1671,25 @@ function run(
   let decksGraded = 0;
   let addHits = 0;
   let stapleHits = 0;
-  for (const [key, held] of heldByKey) {
+  const ease = settings.deckScoring?.learned?.version === 4 ? settings.deckScoring.learned.ease : null;
+  const fit = pool && ease ? evalEaseModels(pool, trainingDecks, { ...ease, lambdaShare: ease.ridgeShare }) : null;
+  const groups = [...heldByKey];
+  const fitting = new Map<string, ReturnType<NonNullable<typeof fit>>>();
+  for (const [index, [key, held]] of groups.entries()) {
+    if (pool && fit) {
+      for (const [nextKey, nextHeld] of groups.slice(index, index + pool.size)) {
+        if (!fitting.has(nextKey)) fitting.set(nextKey, fit(nextKey, nextHeld[0]!.identity));
+      }
+    }
+    const fitted = await fitting.get(key);
+    fitting.delete(key);
+    const easeFor = (deck: EvalDeck): Asked['easeFor'] => {
+      if (!ease) return null;
+      if (!fitted) return () => NO_EVAL_EASE;
+      const copies = nearCopies(fitted.copies, deck.cardIds, NEAR_DUPLICATE_JACCARD);
+      return (visible, candidates) =>
+        evalEaseContext(fitted, visible, candidates, ease.links ?? null, ease.neutralQuantile ?? null, copies);
+    };
     const model = clock.time('models', () => setModel(held[0]?.commanderIds ?? [], training, settings, data));
     // The commander's own pairs are counted on first use: here, so their time shows apart from the rankings'.
     if (training.pairs && training.aggregates.has(key)) clock.time('own pairs', () => training.pairs?.ownFor(key));
@@ -1690,12 +1699,12 @@ function run(
     // TopDeck decks are graded on adds for their own slice only; every other test, and the gate, read player decks.
     for (const deck of held) {
       if (isPlayerDeck(deck)) continue;
-      const result = gradeDeck(deck, model, training, settings, data, brackets, true, clock);
+      const result = gradeDeck(deck, model, training, settings, data, brackets, true, clock, null, easeFor(deck));
       if (result) perDeck.set(deck.id, { addRecall: result.addRecall, deepRecall: result.deepRecall, bracket: result.bracket });
     }
     const decks = held.filter(isPlayerDeck);
     for (const deck of decks) {
-      const result = gradeDeck(deck, model, training, settings, data, brackets, false, clock, neighbours);
+      const result = gradeDeck(deck, model, training, settings, data, brackets, false, clock, neighbours, easeFor(deck));
       if (!result) continue;
       perDeck.set(deck.id, { addRecall: result.addRecall, deepRecall: result.deepRecall, bracket: result.bracket });
       decksGraded++;
@@ -1710,7 +1719,7 @@ function run(
         let repairedDecks = 0;
         for (const deck of decks) {
           if (repairedDecks >= REPAIR_DECKS_PER_COMMANDER) break;
-          const repair = repairDeck(deck, model, settings, data, brackets);
+          const repair = repairDeck(deck, model, settings, data, brackets, easeFor(deck));
           if (!repair) continue;
           repairs.push(repair);
           repairedDecks++;
@@ -1856,6 +1865,22 @@ function run(
 }
 
 /** Non-staple recall per commander, for the commanders both runs graded on a card that isn't a staple, in one order. */
+async function run(
+  settings: Settings,
+  data: Data,
+  training: Training,
+  trainingDecks: Map<string, EvalDeck[]>,
+  heldOut: EvalDeck[],
+  brackets: BracketData,
+): Promise<RunResult> {
+  const pool = settings.deckScoring?.learned?.version === 4 ? new EasePool() : null;
+  try {
+    return await gradeArm(settings, data, training, trainingDecks, heldOut, brackets, pool);
+  } finally {
+    await pool?.close();
+  }
+}
+
 function deepPairs(baseline: RunResult, candidate: RunResult, keys: readonly string[]) {
   const pairs = keys.flatMap((k) => {
     const b = baseline.commanders.get(k)?.deepRecall;
@@ -2239,11 +2264,14 @@ function readCandidate(file: string, base: Settings): Settings {
   const switchValue = (corpus as Partial<CorpusConfig>).countTopdeckDecks;
   if (typeof switchValue !== 'boolean') throw new Error(`${file}: corpus.countTopdeckDecks must be true or false.`);
   const settings = parseCorpusSettings(corpus);
+  const scoring = parseScoringConfig(merge(base.scoring, overrides.scoring));
   return {
     ...base,
     corpus: settings,
     config: { ...base.config, ...settings, countTopdeckDecks: switchValue },
-    scoring: parseScoringConfig(merge(base.scoring, overrides.scoring)),
+    ...(scoring.learned?.version === 4
+      ? { deckScoring: scoring, scoring: { ...scoring, learned: base.scoring.learned ?? null } }
+      : { scoring }),
   };
 }
 
@@ -2330,7 +2358,7 @@ export async function evalHoldout({
     let arm: Arm | null = trainFor(baseSettings);
     console.log(`eval:holdout: ${data.decks.length} decks, ${arm.decks} training (${arm.bySource}), ${heldOut.length} held out.`);
 
-    const baseline = run(baseSettings, data, arm.training, arm.trainingDecks, heldOut, brackets);
+    const baseline = await run(baseSettings, data, arm.training, arm.trainingDecks, heldOut, brackets);
     const order = [...baseline.commanders.keys()].sort();
     const summaries = [summarize("Today's settings", baseline, order, e, sections)];
     const extras: string[] = [
@@ -2376,8 +2404,8 @@ export async function evalHoldout({
         console.log(`eval:holdout: the candidate counts other sources: ${arm.decks} training (${arm.bySource}).`);
       }
       trainingLines.push(`candidate ${arm.decks.toLocaleString('en-US')} (${arm.bySource})`);
-      rankers.push(`candidate ${rankerOf(candidateSettings.scoring)}`);
-      const graded = run(candidateSettings, data, arm.training, arm.trainingDecks, heldOut, brackets);
+      rankers.push(`candidate ${rankerOf(candidateSettings.deckScoring ?? candidateSettings.scoring)}`);
+      const graded = await run(candidateSettings, data, arm.training, arm.trainingDecks, heldOut, brackets);
       // A commander keeps the baseline's size bucket: an arm that counts more sources can move it up one, and the bucket
       // check must compare the same commanders.
       for (const [key, c] of graded.commanders) c.bucket = baseline.commanders.get(key)?.bucket ?? c.bucket;

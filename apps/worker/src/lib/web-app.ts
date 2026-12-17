@@ -20,6 +20,7 @@ const TAGS_BY_JOB: Record<SyncJob, CacheTag[]> = {
   precompute_combos: [], // combos are read per request, never cached
   precompute_pairs: [], // so are card pairs
   precompute_global_pairs: [],
+  precompute_ease: [], // EASE weights are read per request
   topdeck_entries: [], // raw: nothing the web app caches reads it
 };
 

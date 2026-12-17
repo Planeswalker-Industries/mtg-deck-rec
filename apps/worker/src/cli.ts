@@ -52,6 +52,7 @@ Commands:
                             commanders whose decks changed), baseline (the nightly baseline, then every score),
                             scores, substitutes, roles, combos. Default: every part, each only if its inputs moved
                             (--full: rebuild every substitute list and score; --force: past the sanity gates)
+  precompute-ease [--force]  Check due EASE models and fit changes. --force checks every model now.
   eval:holdout [--candidate file.json] [--no-harm] [--time-split [--snapshot-month YYYY-MM]] [--full | --only sections] [--from file]
                             The offline evaluation (T058): grades adds, cuts and collection mode on held-out decks;
                             with a candidate ({"scoring": ..., "corpus": ...} over today's settings), runs both and
@@ -61,8 +62,8 @@ Commands:
                             fetch moves it). --full adds the slow report-only sections (simulate, builds, repair,
                             neighbours); --only builds,repair picks sections (adds always run; also cuts, collection).
                             --from reads an eval:ranker snapshot instead of the database. Today's settings
-                            fold in app_config.learned_ranker as the app does; a candidate's scoring.learned
-                            replaces it.
+                            fold in app_config.learned_ranker as the app does. A v4 candidate in scoring.learned
+                            fits packed EASE on the training decks and grades Add and Fix with the deck-only row.
                             --no-harm judges a candidate on "recall holds" (its interval reaches zero or above)
                             instead of "recall rises"; buckets and non-staple recall are checked the same.
                             A candidate that sets only Build-only keys (scoring.build's scorer, qualityFloor and pair
@@ -190,6 +191,10 @@ async function main(): Promise<void> {
       const unknown = only?.filter((s) => !(COLLATE_SOURCES as readonly string[]).includes(s)) ?? [];
       if (unknown.length > 0) throw new Error(`Unknown source ${unknown.join(', ')}. Sources: ${COLLATE_SOURCES.join(', ')}`);
       await collate({ force, ...(only ? { only: only as CollateSource[] } : {}) });
+      return;
+    }
+    case 'precompute-ease': {
+      await precompute({ parts: ['ease'], force });
       return;
     }
     case 'precompute': {

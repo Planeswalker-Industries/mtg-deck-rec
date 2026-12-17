@@ -286,8 +286,8 @@ export function learnedV2Input(
  * nonland card's breakdown from its play rates, its deck affinity (passed in: it moves as a build grows) and its card
  * facts, and null for a land or without a learned ranker, where the blend scores instead. An unknown card's rates are
  * the median of the candidates' known ones. A v2 ranker also reads the bracket asked for, the band counts and the
- * card's age against `asked.month`, which it requires. A v4 ranker (T125, evaluation only) reads the deck's EASE scores (`asked.ease`), which it requires; while
- * the deck has nothing to score from, they sit at the fit's mean and carry no weight.
+ * card's age against `asked.month`, which it requires. A v4 ranker (T125) reads the deck's EASE scores (`asked.ease`),
+ * which it requires. A null input reads the fit's mean.
  */
 export function learnedScorer(
   ranker: LearnedRanker | null,
@@ -631,6 +631,7 @@ export function rankAdds({
   month = null,
   companion = null,
   ease = null,
+  easeFor,
   limitPerCategory,
 }: {
   canAdd?: (id: number) => boolean;
@@ -674,8 +675,10 @@ export function rankAdds({
   month?: string | null;
   /** The deck's companion (T126): cards that break its condition are never suggested, combo completions included. */
   companion?: RankCompanion | null;
-  /** The deck's EASE scores, for a v4 learned ranker (T125, evaluation only), which requires them. */
+  /** The deck's EASE inputs, required by a v4 learned ranker (T125). */
   ease?: EaseContext | null;
+  /** Builds EASE inputs using the nonland candidates in this request for the neutral quantile. */
+  easeFor?: (candidates: readonly number[]) => EaseContext;
   limitPerCategory: number;
 }): AddRanking {
   const only = availability !== null && ownedOnly(context);
@@ -744,7 +747,18 @@ export function rankAdds({
     cards,
     corpus,
     staples,
-    { bracket: context.bracket, competitive: context.competitive, month, ease },
+    {
+      bracket: context.bracket,
+      competitive: context.competitive,
+      month,
+      ease:
+        easeFor?.(
+          scoredPool.flatMap(({ cardId }) => {
+            const card = cards.get(cardId);
+            return card && !isFrontLand(card.summary.typeLine) ? [cardId] : [];
+          }),
+        ) ?? ease,
+    },
   );
   const scoreOne = ({ cardId, rates: r, corpusScore }: ReturnType<typeof corpusOf>) => {
     const card = cards.get(cardId);
@@ -935,6 +949,9 @@ export function rankSwaps(
     excluded = NO_EXCLUSIONS,
     affinity = null,
     companion = null,
+    learned = null,
+    month = null,
+    easeFor,
   }: {
     context: RecContext;
     limit: number;
@@ -954,6 +971,12 @@ export function rankSwaps(
     excluded?: ReadonlySet<number>;
     /** Card pairs for the deck (T064): a replacement's `deck` component, against the deck without the target. */
     affinity?: AffinityInput | null;
+    /** A deck ranker for this Swap request. Static alternatives use the blend. */
+    learned?: LearnedRanker | null;
+    /** The current month for card ages in the learned scorer. */
+    month?: string | null;
+    /** EASE inputs from the deck without the target, with neutral over its nonland candidates. */
+    easeFor?: (candidates: readonly number[]) => EaseContext;
     /** The deck's companion (T126): replacements that break its condition are left out. */
     companion?: RankCompanion | null;
   },
@@ -973,6 +996,21 @@ export function rankSwaps(
   );
   const owns = ownsWith(availability);
   const deckWithoutTarget = mainDeckIds(context).filter((id) => id !== target.id);
+  const learnedScore =
+    learned &&
+    learnedScorer(
+      learned,
+      candidates,
+      new Map(candidates.map(({ cardId, card }) => [cardId, card])),
+      pool.corpus,
+      new Map(candidates.map(({ cardId, stapleScore }) => [cardId, stapleScore])),
+      {
+        bracket: context.bracket,
+        competitive: context.competitive,
+        month,
+        ease: easeFor?.(candidates.flatMap(({ cardId, card }) => (isFrontLand(card.summary.typeLine) ? [] : [cardId]))),
+      },
+    );
 
   // undefined: no corpus loaded at all. null: too new to judge by play rates.
   const corpusScores = new Map(
@@ -1025,18 +1063,20 @@ export function rankSwaps(
       owned: owning.owned,
       ...(owning.conflicts ? { conflicts: owning.conflicts } : {}),
       ...(deck && deck.pairedWith.length > 0 ? { pairedWith: deck.pairedWith.map((id) => id as CardId) } : {}),
-      score: blendScore(
-        {
-          tag: rungOf(c) === 'tags' ? round2(c.tagSimilarity) : null,
-          manaValue: round2(manaValueProximity(card.manaValue, target.manaValue, scoring.swap.manaValueFalloff)),
-          staple: round2(c.stapleScore),
-          corpus: corpusScore ? round2(corpusScore.value) : null,
-          votes: null,
-          role: null,
-          deck: deck ? round2(deck.value) : null,
-        },
-        corpusScore ? { ...baseWeights, corpus: baseWeights.corpus * corpusScore.weightScale } : baseWeights,
-      ),
+      score:
+        learnedScore?.(c.cardId, deck?.value ?? null) ??
+        blendScore(
+          {
+            tag: rungOf(c) === 'tags' ? round2(c.tagSimilarity) : null,
+            manaValue: round2(manaValueProximity(card.manaValue, target.manaValue, scoring.swap.manaValueFalloff)),
+            staple: round2(c.stapleScore),
+            corpus: corpusScore ? round2(corpusScore.value) : null,
+            votes: null,
+            role: null,
+            deck: deck ? round2(deck.value) : null,
+          },
+          corpusScore ? { ...baseWeights, corpus: baseWeights.corpus * corpusScore.weightScale } : baseWeights,
+        ),
     };
     return [{ suggestion, supplied: owning.supplied }];
   });

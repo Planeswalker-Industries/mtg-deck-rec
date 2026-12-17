@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync, writeSync } from 'node:fs';
 import path from 'node:path';
 import v8 from 'node:v8';
-import { bandOf, COUNTED_BANDS, type CountedBand } from '@mtg/core/commander';
+import { askedBandOf, bandOf, COUNTED_BANDS, type CountedBand } from '@mtg/core/commander';
 import type { Bracket } from '@mtg/core/contract';
 import {
   ADD_POOL_SIZE,
@@ -13,6 +13,7 @@ import {
   deckAffinity,
   deckCurve,
   fitConditionalLogit,
+  gatePairLifts,
   LEARNED_ADD_FEATURES,
   LEARNED_ADD_FEATURES_V2,
   LEARNED_ADD_FEATURES_V4,
@@ -53,7 +54,6 @@ import {
   type RankGroup,
   couldHaveRun,
   PREVIEW_MONTHS,
-  colourIdentityDecks,
   EASE_MAX_ITEMS,
   EASE_MIN_DECKS,
   EASE_MIN_SUPPORT,
@@ -62,10 +62,10 @@ import {
   neutralEaseScore,
   quantileEaseScore,
   prunedEaseScores,
-  type EaseModel,
   type EaseOptions,
 } from '@mtg/core/scoring';
 import { EasePool } from '../lib/ease-pool';
+import { evalEaseContext, evalEaseModels, nearCopies, type EvalEaseModel } from './eval-ease';
 import { DATA_DIR } from '../lib/config';
 import { loadScoringRows, readSnapshot, SNAPSHOT_VERSION, withLearned, type Snapshot, type SnapshotContent } from '../lib/eval-snapshot';
 import { keptColumns, parsePinned, pinnedArmName, pinnedNames, pinnedSlug, widenFit } from '../lib/ranker-pins';
@@ -93,7 +93,6 @@ import {
   pct,
   seedFor,
   setModel,
-  nearCopies,
   splitDeckOf,
   startClock,
   suggestedAdds,
@@ -714,7 +713,7 @@ interface KeyContext {
    * EASE over this commander's training decks (null under EASE_MIN_DECKS), and for a commander without one, the model of
    * every training deck of its colour identity.
    */
-  ease: { own: EaseModel | null; colour: EaseModel | null; stale: { own: EaseModel | null; colour: EaseModel | null } | null };
+  ease: { fresh: EvalEaseModel | null; stale: EvalEaseModel | null };
   /** card → similar commanders' rate (smoothed, not yet a logit), for cards any of them could run. */
   similarRate: (cardId: number) => number;
   similarCandidates: number[];
@@ -731,76 +730,31 @@ interface KeyContext {
   bucket: string;
 }
 
-/** The run's EASE fitting: the worker pool, and each colour identity's model, fitted once on first use. */
 interface EaseFitting {
-  pool: EasePool;
-  colour: Map<number, Promise<EaseModel | null>>;
-  /**
-   * With `--ease-stale-from`: the first release month EASE's stale models never saw, and their colour models. Their
-   * training decks keep every card but those, so near copies downdate out as they do from the fresh models.
-   */
-  stale: { from: string; colour: Map<number, Promise<EaseModel | null>> } | null;
-  /**
-   * With `--ease-neutral`: a card outside a model reads this quantile of the deck's scores over today's list
-   * (`quantileEaseScore`), in the fit and the grading alike; else the mean over the model's cards.
-   */
+  workerCount: number;
+  fresh: ReturnType<typeof evalEaseModels>;
+  stale: ReturnType<typeof evalEaseModels> | null;
+  staleKeep: ((id: number) => boolean) | null;
   neutral: number | null;
-  /**
-   * With `--ease-links N`: the v4 row's own EASE column reads each card's weights pruned to its N strongest links, as a
-   * table of top links would serve them (T125 Task 9); else the full model. The colour fallback stays full.
-   */
   links: number | null;
-  /** Every training deck: a colour model fits on those of its identity. */
-  decks: readonly EvalDeck[];
-  /** Models fitted, and their cards summed, for the report's log line. */
   models: number;
   items: number;
   colourModels: number;
+  counted: WeakSet<EvalEaseModel>;
 }
 
-/** A commander key's EASE models: its own, and its colour identity's when it has too few decks for its own. */
 async function easeModels(world: World, key: string, identity: number): Promise<KeyContext['ease']> {
   const fitting = world.ease;
-  if (!fitting) return { own: null, colour: null, stale: null };
-  const decks = world.trainingDecks.get(key) ?? [];
-  const count = (model: EaseModel | null, colour: boolean) => {
-    if (!model) return model;
+  if (!fitting) return { fresh: null, stale: null };
+  const [fresh, stale] = await Promise.all([fitting.fresh(key, identity), fitting.stale?.(key, identity) ?? null]);
+  for (const fitted of [fresh, stale]) {
+    if (!fitted || fitting.counted.has(fitted)) continue;
+    fitting.counted.add(fitted);
     fitting.models++;
-    fitting.items += model.n;
-    if (colour) fitting.colourModels++;
-    return model;
-  };
-  const fit = async (keep: (id: number) => boolean, colours: Map<number, Promise<EaseModel | null>>) => {
-    if (decks.length >= EASE_MIN_DECKS) {
-      const own = await fitting.pool.fit(
-        decks.map((d) => d.cardIds.filter(keep)),
-        world.easeOptions,
-      );
-      return { own: count(own, false), colour: null };
-    }
-    let colour = colours.get(identity);
-    if (!colour) {
-      colour = fitting.pool
-        .fit(
-          colourIdentityDecks(fitting.decks, identity).map((d) => d.cardIds.filter(keep)),
-          world.easeOptions,
-        )
-        .then((model) => count(model, true));
-      colours.set(identity, colour);
-    }
-    return { own: null, colour: await colour };
-  };
-  const stale = fitting.stale;
-  const [fresh, missed] = await Promise.all([
-    fit(() => true, fitting.colour),
-    stale
-      ? fit((id) => {
-          const release = world.data.facts.get(id)?.releaseMonth;
-          return release === null || release === undefined || monthIndex(release) < monthIndex(stale.from);
-        }, stale.colour)
-      : Promise.resolve(null),
-  ]);
-  return { ...fresh, stale: missed };
+    fitting.items += fitted.model.n;
+    if (fitted.colour) fitting.colourModels++;
+  }
+  return { fresh, stale };
 }
 
 function keyContext(world: World, key: string, commanderIds: number[], ease: KeyContext['ease']): KeyContext {
@@ -923,7 +877,14 @@ function deckCase(world: World, ctx: KeyContext, deck: EvalDeck, askDeclared: bo
   const declared = data.declaredBrackets.get(deck.id) ?? null;
   const bracket = (askDeclared && declared !== null ? declared : estimated) as Bracket;
   const asked = { bracket, month: deck.month };
-  const todaySuggestions = suggestedAdds(deck, visible, model, settings, data, asked);
+  let easeCandidates: readonly number[] = [];
+  const todaySuggestions = suggestedAdds(deck, visible, model, settings, data, {
+    ...asked,
+    easeFor: (_visible, candidates) => {
+      easeCandidates = candidates;
+      return null;
+    },
+  });
   const todayAll = todaySuggestions.map((s) => s.card.id as number);
   const todayTotal = new Map(todaySuggestions.map((s) => [s.card.id as number, s.score.total]));
   const today = todayAll.filter((id) => data.nonland.has(id));
@@ -957,14 +918,12 @@ function deckCase(world: World, ctx: KeyContext, deck: EvalDeck, askDeclared: bo
   const near = nearestDecks(ctx.neighbours, visible, VOTE_NEIGHBOURS, { cards: deck.cardIds, jaccard: world.nearDuplicate });
   const voted = neighbourVotes(ctx.neighbours, near, taken);
   // EASE never sees the graded deck's near copies: they are downdated out of the model first, as they are kept from the vote.
-  const copies = ctx.ease.own || ctx.ease.colour ? nearCopies(ctx.neighbours, deck.cardIds, world.nearDuplicate) : [];
-  const ease = ctx.ease.own ? easeScores(ctx.ease.own, visible, copies) : null;
-  const rowLinks = world.ease?.links ?? null;
-  const keepLinks = [...new Set([EASE_PRUNED_LINKS.top50, EASE_PRUNED_LINKS.top25, ...(rowLinks ? [rowLinks] : [])])];
-  const pruned = ctx.ease.own ? prunedEaseScores(ctx.ease.own, visible, keepLinks, copies) : null;
-  const easeColour = ctx.ease.colour ? easeScores(ctx.ease.colour, visible, copies) : null;
-  // A card outside a model reads as the deck's mean over the model's cards (owner, 2026-12-08), never as 0; with
-  // `--ease-neutral`, a quantile of its scores over today's list.
+  const { fresh, stale } = ctx.ease;
+  const copies = fresh ? nearCopies(fresh.copies, deck.cardIds, world.nearDuplicate) : [];
+  const own = fresh && !fresh.colour ? fresh.model : null;
+  const ease = own ? easeScores(own, visible, copies) : null;
+  const pruned = own ? prunedEaseScores(own, visible, [EASE_PRUNED_LINKS.top50, EASE_PRUNED_LINKS.top25], copies) : null;
+  const easeColour = fresh?.colour ? easeScores(fresh.model, visible, copies) : null;
   const neutralQuantile = world.ease?.neutral ?? null;
   const easeInput = (scores: Map<number, number> | null | undefined) => {
     if (!scores) return () => 0;
@@ -975,11 +934,13 @@ function deckCase(world: World, ctx: KeyContext, deck: EvalDeck, askDeclared: bo
   const ease50Of = easeInput(pruned?.get(EASE_PRUNED_LINKS.top50));
   const ease25Of = easeInput(pruned?.get(EASE_PRUNED_LINKS.top25));
   const easeColourOf = easeInput(easeColour);
-  const easeRowOwnOf = rowLinks ? easeInput(pruned?.get(rowLinks)) : easeOf;
-  // The stale models know no card of the newest set: those cards, in the deck or offered, fall outside them.
-  const stale = ctx.ease.stale;
-  const staleOf = stale ? easeInput(stale.own ? easeScores(stale.own, visible, copies) : null) : null;
-  const staleColourOf = stale ? easeInput(stale.colour ? easeScores(stale.colour, visible, copies) : null) : null;
+  const rowLinks = world.ease?.links ?? null;
+  const rowEase = fresh ? evalEaseContext(fresh, visible, easeCandidates, rowLinks, neutralQuantile, copies) : null;
+  const staleKeep = world.ease?.staleKeep;
+  const staleCopies =
+    stale && staleKeep ? nearCopies(stale.copies, deck.cardIds, world.nearDuplicate).map((copy) => copy.filter(staleKeep)) : [];
+  const staleEase = stale ? evalEaseContext(stale, visible, easeCandidates, rowLinks, neutralQuantile, staleCopies) : null;
+  const noEase = { own: 0, colour: 0 };
   for (const id of voted.slice(0, VOTE_CANDIDATES)) push(id);
   for (const id of ctx.similarCandidates) push(id);
 
@@ -1098,16 +1059,29 @@ function deckCase(world: World, ctx: KeyContext, deck: EvalDeck, askDeclared: bo
     f(IX['completes combos'], Math.log1p(combos));
   });
   writeBracketColumns(world, inputs, features, bracket);
-  // The app's features over today's nonland list, exactly as rankAdds builds them: unknown rates at the list's median.
+  // Match the serving scorer's neutral rates and pair gate before selecting the rows used for the fit.
   const appNeutral = neutralRateLogits(
-    today.flatMap((id) => {
+    easeCandidates.flatMap((id) => {
       const known = rateLogits(model.rates(id));
       return known ? [known] : [];
     }),
   );
+  const pairMin = settings.scoring.affinity.addPairGatePlayedMin;
+  const appLifts =
+    affinity && pairMin !== undefined
+      ? gatePairLifts(
+          affinity.lifts,
+          new Map([...easeCandidates, ...visible].map((id) => [id, model.rates(id)])),
+          model.corpus,
+          pairMin,
+          'askedOrHigher',
+          askedBandOf(bracket, undefined),
+          true,
+        )
+      : affinity?.lifts;
   const appInputs = today.map((id): LearnedAddInput => {
     const card = data.cards.get(id)!;
-    const pull = affinity ? deckAffinity(id, visible, affinity.lifts, affinity.weights, settings.scoring.affinity) : null;
+    const pull = affinity && appLifts ? deckAffinity(id, visible, appLifts, affinity.weights, settings.scoring.affinity) : null;
     return {
       rates: rateLogits(model.rates(id)),
       neutral: appNeutral,
@@ -1118,7 +1092,7 @@ function deckCase(world: World, ctx: KeyContext, deck: EvalDeck, askDeclared: bo
       typeLine: card.summary.typeLine,
       v2: learnedV2Input(card, model.rates(id), model.corpus, asked),
       // The v4 row's columns, as the experiment's "ease" and "ease colour fallback" (near copies downdated out).
-      ease: { own: easeRowOwnOf(id), colour: easeColourOf(id) },
+      ease: rowEase?.input(id) ?? noEase,
     };
   });
   const appFeatures = new Float32Array(today.length * world.appDims);
@@ -1128,7 +1102,7 @@ function deckCase(world: World, ctx: KeyContext, deck: EvalDeck, askDeclared: bo
     inputs: appInputs,
     features: appFeatures,
     todayTotals: Float64Array.from(today, (id) => todayTotal.get(id) ?? Number.NaN),
-    staleEase: staleOf && staleColourOf ? today.map((id): LearnedEaseInput => ({ own: staleOf(id), colour: staleColourOf(id) })) : null,
+    staleEase: staleKeep ? today.map((id): LearnedEaseInput => staleEase?.input(id) ?? noEase) : null,
   };
   return { deck, hidden, today, todayAll, candidates, features, declared, estimated, inputs, app };
 }
@@ -1198,7 +1172,7 @@ async function forEachCase(
   let graded = 0;
   const groups = [...groupBy(decks, (d) => d.key)].filter(([key]) => !hooks.skip?.has(key));
   // EASE models are fitted on the pool's workers a few commanders ahead of the one being scored.
-  const lookahead = Math.max(1, (world.ease?.pool.size ?? 0) * EASE_LOOKAHEAD_PER_WORKER);
+  const lookahead = Math.max(1, (world.ease?.workerCount ?? 0) * EASE_LOOKAHEAD_PER_WORKER);
   const fitting = new Map<string, Promise<KeyContext['ease']>>();
   for (let at = 0; at < groups.length; at++) {
     for (let ahead = at; ahead < Math.min(groups.length, at + lookahead); ahead++) {
@@ -1335,7 +1309,7 @@ function grade(
   rankings: ReadonlyMap<string, readonly number[]>,
 ): Map<string, DeckMetrics> {
   grader.buckets.set(ctx.key, ctx.bucket);
-  if (!ctx.ease.own) grader.thin.add(ctx.key);
+  if (!ctx.ease.fresh || ctx.ease.fresh.colour) grader.thin.add(ctx.key);
   const candidateSet = new Set(c.candidates);
   grader.coverage.candidates.push(c.hidden.filter((id) => candidateSet.has(id)).length / c.hidden.length);
   const todaySet = new Set(c.todayAll);
@@ -2056,6 +2030,7 @@ export async function evalRanker({
     features: FEATURES,
     models: runModels,
     ease: [
+      'packed-identity-copies',
       easeRidge,
       EASE_MIN_SUPPORT,
       easeCards,
@@ -2084,17 +2059,24 @@ export async function evalRanker({
       console.log(`eval:ranker: resuming from ${checkpointFile}: models fitted, ${saved.doneKeys.size} commanders graded.`);
     }
   }
-  if (easeLinks && easeStaleFrom) throw new Error('eval:ranker: --ease-links reads fresh models only; leave out --ease-stale-from.');
   const world = clock.time('world', () => buildWorld(data, content, brackets, base, topdeck.base, settings, nearDuplicate, easeOptions));
   const pool = new EasePool();
   if (bandMatched) world.spec.params.bandMatched = true;
+  const staleKeep = easeStaleFrom
+    ? (id: number) => {
+        const release = data.facts.get(id)?.releaseMonth;
+        return !release || monthIndex(release) < monthIndex(easeStaleFrom);
+      }
+    : null;
+  const fitOptions = { ...easeOptions, minDecks: EASE_MIN_DECKS };
   world.ease = {
-    pool,
-    colour: new Map(),
-    stale: easeStaleFrom ? { from: easeStaleFrom, colour: new Map() } : null,
+    workerCount: pool.size,
+    fresh: evalEaseModels(pool, world.trainingDecks, fitOptions),
+    stale: staleKeep ? evalEaseModels(pool, world.trainingDecks, fitOptions, staleKeep) : null,
+    staleKeep,
     neutral: easeNeutral ?? null,
     links: easeLinks ?? null,
-    decks: base,
+    counted: new WeakSet(),
     models: 0,
     items: 0,
     colourModels: 0,
@@ -2160,7 +2142,16 @@ export async function evalRanker({
           heldAfter,
           world.spec.params,
           config.countTopdeckDecks,
-          { ease: { ridgeShare: easeRidge, maxItems: easeCards, minSupport: EASE_MIN_SUPPORT, minDecks: EASE_MIN_DECKS } },
+          {
+            ease: {
+              ridgeShare: easeRidge,
+              maxItems: easeCards,
+              minSupport: EASE_MIN_SUPPORT,
+              minDecks: EASE_MIN_DECKS,
+              ...(easeLinks !== undefined ? { links: easeLinks } : {}),
+              ...(easeNeutral !== undefined ? { neutralQuantile: easeNeutral } : {}),
+            },
+          },
           easeLinks ? ` (EASE top ${easeLinks} links)` : '',
         ),
       );

@@ -20,15 +20,16 @@ export type SyncJob =
   | 'precompute_combos'
   | 'precompute_pairs'
   | 'precompute_global_pairs'
+  | 'precompute_ease'
   | 'topdeck_entries';
 export type SyncMetrics = Record<string, number>;
 
 export const WORKER_ID = `${os.hostname()}:${process.pid}`;
 
 /** A running row whose heartbeat is older than this belongs to a worker that died. */
-const STALE_AFTER = '15 minutes';
+export const SYNC_RUN_STALE_AFTER = '15 minutes';
 /**
- * How often this process refreshes the heartbeat of every run it has open, well inside STALE_AFTER, so a long job
+ * How often this process refreshes the heartbeat of every run it has open, well inside SYNC_RUN_STALE_AFTER, so a long job
  * that reports no progress of its own (the baseline, a slow merge) is not taken for a dead one.
  */
 const RUN_HEARTBEAT_MS = 60_000;
@@ -59,7 +60,7 @@ function untrackRun(runId: number): void {
 
 /**
  * Closes every run this process still has open, as `abandoned` with `reason`: the worker calls it when it stops before
- * its duties end, so the next worker can start those jobs at once instead of waiting out STALE_AFTER. Uses `sql`, not
+ * its duties end, so the next worker can start those jobs at once instead of waiting out SYNC_RUN_STALE_AFTER. Uses `sql`, not
  * the run's own connection, which may be busy with the statement that never finished.
  */
 export async function abandonOpenRuns(sql: Sql, reason: string): Promise<number> {
@@ -91,10 +92,10 @@ export async function startRun(sql: Sql, job: SyncJob, source: RunSource, force:
   const stale = await sql<{ id: string }[]>`
     update public.sync_runs
     set status = 'abandoned', finished_at = now(), error = 'heartbeat timed out'
-    where job = ${job} and status = 'running' and heartbeat_at < now() - ${STALE_AFTER}::interval
+    where job = ${job} and status = 'running' and heartbeat_at < now() - ${SYNC_RUN_STALE_AFTER}::interval
     returning id
   `;
-  for (const run of stale) console.warn(`${job}: run ${run.id} closed as abandoned (no heartbeat for ${STALE_AFTER})`);
+  for (const run of stale) console.warn(`${job}: run ${run.id} closed as abandoned (no heartbeat for ${SYNC_RUN_STALE_AFTER})`);
 
   const [last] = await sql<{ source_updated_at: Date | null; metrics: SyncMetrics | null }[]>`
     select source_updated_at, metrics
@@ -134,7 +135,7 @@ export async function heartbeat(sql: Sql, runId: number, rowsRead: number): Prom
 export async function finishRun(
   sql: Sql,
   runId: number,
-  status: 'succeeded' | 'failed' | 'failed_sanity',
+  status: 'succeeded' | 'failed' | 'failed_sanity' | 'abandoned',
   result: {
     rowsRead: number;
     rowsChanged?: number;

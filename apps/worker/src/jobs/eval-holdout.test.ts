@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { parseBracketRules } from '@mtg/core/commander';
-import { neighbourIndex } from '@mtg/core/scoring';
+import { easeModelOf, easeGram, invertSpdInPlace, neighbourIndex } from '@mtg/core/scoring';
 import type { BracketData } from '../lib/bracket-data';
+import { evalEaseModels, nearCopies } from './eval-ease';
 import { TOPDECK_SOURCE, type CatalogCard } from '../lib/corpus';
 import {
   aggregate,
   buildCards,
   buildTraining,
-  nearCopies,
   topdeckDecks,
   unreadCandidateKeys,
   type Data,
@@ -35,6 +35,40 @@ describe('nearCopies', () => {
 
   it('finds none for a deck sharing too little', () => {
     expect(nearCopies(index, [1, 6, 10, 11], JACCARD)).toEqual([]);
+  });
+
+  it('finds a fallback model copy posted under a different commander key of the same identity', async () => {
+    const identity = 2;
+    const otherIdentity = 4;
+    const decks = DECKS.map((cardIds, index): EvalDeck => ({
+      id: String(index),
+      source: 'archidekt',
+      sourceDeckId: String(index),
+      key: String(index),
+      commanderIds: [index],
+      identity: index < 2 ? identity : otherIdentity,
+      month: '2026-06',
+      cardIds,
+      basicLands: 0,
+      contentHash: String(index),
+    }));
+    const fit = evalEaseModels(
+      {
+        async fit(cards, options) {
+          const gram = easeGram(cards, options);
+          if (!gram) return null;
+          invertSpdInPlace(gram.g, gram.n);
+          return easeModelOf(gram, gram.g);
+        },
+      },
+      new Map(decks.map((deck) => [deck.key, [deck]])),
+      { lambdaShare: 0.25, minSupport: 1, maxItems: 8, minDecks: 2 },
+    );
+
+    const fallback = await fit(decks[0]!.key, identity);
+    expect(fallback?.colour).toBe(true);
+    expect(nearCopies(fallback!.copies, DECKS[0]!, JACCARD)).toEqual(DECKS.slice(0, 2));
+    expect(nearCopies(fallback!.copies, DECKS[2]!, JACCARD)).toEqual([]);
   });
 });
 
