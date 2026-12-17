@@ -82,8 +82,14 @@ export type EaseCoverage = ReturnType<typeof newEaseCoverage>;
 export function reportEaseCoverage(label: string, counts: EaseCoverage): string {
   const { own, colour, none, neutral } = counts;
   const line = label + ' EASE candidate reads: own ' + own + ', colour ' + colour + ', none ' + none + ', neutral ' + neutral + '.';
-  if (!own && !colour) throw new Error(line + ' No model supplied a feature.');
-  if (own + colour === neutral) throw new Error(line + ' Every model read was neutral.');
+  const failure = !own && !colour ? 'No model supplied a feature.' : own + colour === neutral ? 'Every model read was neutral.' : null;
+  if (failure) {
+    // Let all arms finish and their reports flush before the CLI exits unsuccessfully.
+    process.exitCode = 1;
+    const failed = line + ' FAIL: ' + failure;
+    console.log(failed);
+    return failed;
+  }
   console.log(line);
   return line;
 }

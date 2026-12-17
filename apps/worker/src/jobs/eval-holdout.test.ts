@@ -24,17 +24,29 @@ const DECKS = [
 const JACCARD = 0.6;
 
 describe('v4 candidate coverage', () => {
+  function failedReport(reads: ReturnType<typeof newEaseCoverage>) {
+    const previous = process.exitCode;
+    try {
+      process.exitCode = 0;
+      const report = reportEaseCoverage('Add', reads);
+      expect(process.exitCode).toBe(1);
+      expect(report).toContain('none 1');
+      return report;
+    } finally {
+      process.exitCode = previous;
+    }
+  }
   it('rejects missing models and all-neutral reads, but counts known sparse zeroes', () => {
     const reads = newEaseCoverage();
     evalEaseContext(null, [], [1], 1, 0.9, [], reads).input(1);
     expect(reads.none).toBe(1);
-    expect(() => reportEaseCoverage('Add', reads)).toThrow('No model');
+    expect(failedReport(reads)).toContain('FAIL: No model');
     const gram = easeGram(DECKS, { lambdaShare: 0.25, minSupport: 1, maxItems: 10 })!;
     invertSpdInPlace(gram.g, gram.n);
     const fitted = { model: easeModelOf(gram, gram.g), colour: false, copies: neighbourIndex(DECKS) };
     const context = evalEaseContext(fitted, [1], [99, 9], 1, 0.9, [], reads);
     context.input(99);
-    expect(() => reportEaseCoverage('Add', reads)).toThrow('Every model read was neutral');
+    expect(failedReport(reads)).toContain('FAIL: Every model read was neutral');
     expect(context.input(9)?.own).toBe(0);
     expect(reportEaseCoverage('Add', reads)).toContain('own 2, colour 0, none 1, neutral 1');
   });
