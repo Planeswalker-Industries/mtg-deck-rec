@@ -55,8 +55,9 @@ const WHEN = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: 
 const DEFAULT_FILTER: AdminErrorFilter = { openOnly: true, level: null, source: null, area: null, muted: "hide", sort: "last_seen" };
 
 /**
- * The filter a link opens the list with: `?area=` narrows to an area, `open=all` keeps resolved tickets and
- * `muted=all` muted ones (a feedback report links to the tickets around it this way). Anything else is the default.
+ * The filter a link opens the list with: `?area=` narrows to an area, `open=all` keeps resolved tickets (the database
+ * keeps those 90 days after resolving: `app_config.error_tickets.resolvedKeepDays`) and `muted=all` muted ones (a
+ * feedback report links to the tickets around it this way). Anything else is the default.
  */
 function filterFromAddress(params: URLSearchParams): AdminErrorFilter {
   const area = params.get("area");

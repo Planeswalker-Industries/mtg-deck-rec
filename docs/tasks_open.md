@@ -11,16 +11,6 @@ A ticket is a `### Tnnn: Title` heading, one line `Area · note`, then what is l
 
 ## Now
 
-### T124: Hosted checks
-
-Ops · Claude, with the read-only role and production · Absorbs the open checks of T032, T033 and the error-tickets build
-
-- [ ] Error tickets: hosted `SUPABASE_SECRET_KEY` is set for Production (tickets are written with it; without it they reach the console only), then a triggered failure shows its ticket at `/admin/errors`
-- [ ] Error tickets: after a week of volume, decide whether noisy warnings (`searchIndex.*`, `timeout.*`, `rateLimit.*`) need their own filter or a higher bar, and how long resolved tickets are kept (none are deleted yet)
-- [ ] The share-link kill switch activates on 403/409 on hosted (`scripts/share-kill-switch-check.ts` covers it locally)
-- [ ] `apps/web/scripts/search-parity-check.ts` passes against hosted data (`commanders` and `commander_cards` have never run with real rows), and the search index's RAM after a build (`/metrics.json`) is recorded in `deploy/README.md`
-- [ ] TopDeck names: after the release's `sync:printings` (printed aliases) and the next `sync:topdeck`, hosted `topdeck.unresolved_entries` falls from about 2,520 entries to about 133 (the OM1 digital-only names and TopDeck's literal `undefined`)
-
 ### T123: Owner chores
 
 Ops · Owner only: dashboards, superuser and the owner's own files · Absorbs T049, T103 and the open steps of T033, T041 and T105
