@@ -976,6 +976,8 @@ export function trainingPairs(
  * declared one; T114), and the month a card's age is taken against, the deck's own (the app's is the current month).
  */
 export interface Asked {
+  /** Repair uses Fix scoring and never gates Add pairs. */
+  repair?: boolean;
   bracket: Bracket;
   /**
    * The Tournament (cEDH) switch (v49): on for a TopDeck deck only, which is tournament play by its source (our ruling,
@@ -1075,6 +1077,10 @@ export function suggestedAdds(
     poolIds,
     cards,
     rates,
+    deckRates:
+      !asked.repair && settings.scoring.affinity.addPairGatePlayedMin !== undefined
+        ? new Map(visible.map((id) => [id, model.rates(id)]))
+        : null,
     roles,
     corpus: model.corpus,
     roleTargets: data.roleTargets,
@@ -1546,7 +1552,7 @@ export function repairDeck(
   // The pool as the app reads it for Fix: the adds for the damaged deck and the basic lands of its colours to bring in,
   // and every card of the deck to take out, by cut score (a card with no reason to cut fits best).
   const ins: FixCard[] = [
-    ...suggestedAdds(deck, kept, model, settings, data, { bracket: REPAIR_BRACKET, month: deck.month, easeFor }).map((s) =>
+    ...suggestedAdds(deck, kept, model, settings, data, { bracket: REPAIR_BRACKET, month: deck.month, easeFor, repair: true }).map((s) =>
       fixCard(s.card.id, s.score.total),
     ),
     ...[...data.basics.values()]

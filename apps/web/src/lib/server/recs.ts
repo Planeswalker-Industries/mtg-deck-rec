@@ -408,20 +408,24 @@ export async function getAddSuggestions(
   const only = available !== null && ownedOnly(context);
   // Lines opened to buying stop at their targets, so a request with any reads Deck stats' inputs in the same round.
   const buying = only && (context.buyFor?.length ?? 0) > 0;
+  const scoringPromise = loadScoringConfig();
   const [served, standIns, roleTargets, roleTags, ownedBoost, scoring, bracket, statInputs, deckCompanion] = await Promise.all([
-    loadServedAdds(db, {
-      commanderIds: context.deck.commanders,
-      mainIds: mainDeckIds(context),
-      exclude: [...new Set([...deckIds, ...excludeCardIds])],
-      allowGameChangers: context.includeGameChangers,
-      owned: only ? available.poolIds() : null,
-      limit: ADD_POOL_SIZE,
-    }),
+    scoringPromise.then((settings) =>
+      loadServedAdds(db, {
+        commanderIds: context.deck.commanders,
+        mainIds: mainDeckIds(context),
+        exclude: [...new Set([...deckIds, ...excludeCardIds])],
+        allowGameChangers: context.includeGameChangers,
+        owned: only ? available.poolIds() : null,
+        limit: ADD_POOL_SIZE,
+        deckRates: settings.affinity.addPairGatePlayedMin !== undefined,
+      }),
+    ),
     loadStandIns(db, available),
     loadRoleTargets(db),
     loadRoleTags(db),
     loadOwnedBoost(db, context),
-    loadScoringConfig(),
+    scoringPromise,
     loadBracketBasics(db),
     buying ? loadStatInputs(db, context.deck.commanders, []) : Promise.resolve(null),
     loadCompanion(db, context),
@@ -459,6 +463,7 @@ export async function getAddSuggestions(
     poolIds: served.poolIds,
     cards: rankCards(served.pool.rows),
     rates: served.pool.rates,
+    deckRates: served.deck?.rates ?? null,
     roles,
     corpus,
     roleTargets,

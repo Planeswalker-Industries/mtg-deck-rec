@@ -36,13 +36,6 @@ Scoring · Found by T143 (2026-12-16) · With band targets on, bracket 5 cEDH ai
 
 - [ ] Colour-source minimums read the asked group's land count (or the group's own sources), behind the band-targets switch, judged by the Build checklist
 
-### T146: Set-mates lead Add from a collection
-
-Scoring · Found by T145 (2026-12-15) · On Gwen Stacy's bracket 3 build from the ManaBox collection, the top 9 adds are Spider-Man set cards that 1 to 5% of her decks at bracket 3 and above play. Without pairs they rank 5th to 36th. 4 of the top 15 (Web Up, Whoosh!, Doc Ock, Sinister Scientist, Beetle, Legacy Criminal) are played by none of those decks. Read with the v2 row and no EASE, so check it against the live Add ranking first
-
-- [ ] Reproduce on hosted's Add ranking (v4 row with EASE) for Gwen Stacy and one non-Marvel commander
-- [ ] If it holds: gate Add's pairs the way T145 gates Build's, behind a switch, through `eval:holdout` and its gate
-
 ### T130: Combos at 100 cards
 
 Deck journey · Owner, 2026-12-09: Combos stays when the deck is full; adding a combo card then needs a card to come out

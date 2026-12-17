@@ -114,6 +114,8 @@
      the urgency of an alarm. */
   --animate-blink-good: blink-good 1.1s ease-in-out infinite;
   --animate-blink-bad: blink-bad 1.1s ease-in-out infinite;
+  /* The site alert's ticker. The bar sets the real duration from the alert's length, so every alert moves at one speed. */
+  --animate-site-alert: site-alert 10s linear infinite;
 }
 
 /* The piece of a ring a card on screen would change, blinking (owner, 2026-12-16): green when the change is good,
@@ -191,6 +193,14 @@
   }
   50% {
     transform: translateY(-20%);
+  }
+}
+
+/* The site alert's ticker: the track holds --ticker-copies equal copies of the line, so moving it one copy's width to
+   the left lands on a frame identical to the first and the loop never shows a seam. */
+@keyframes site-alert {
+  to {
+    transform: translateX(calc(-100% / var(--ticker-copies)));
   }
 }
 
