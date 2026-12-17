@@ -11,6 +11,19 @@ A ticket is a `### Tnnn: Title` heading, one line `Area · note`, then what is l
 
 ## Now
 
+### T125: EASE in Add, Swap and Fix
+
+Scoring · Sprint `t125-ease` (plan 2026-12-16), finishing the Codex agent's work; design in the local `docs/plan_files/2026-12-08-ease-serving-design.md`
+
+- [ ] Migration tests (`supabase/tests/ease.sql`) and regenerated types
+- [ ] `precompute-ease` proven diff-only, resumable and inside the VPS worker's memory
+- [ ] Evaluation feeds real EASE: the T146 gate in fit and grading, missing EASE fails, eval/app parity
+- [ ] Refit v4 with the gate on the development half; activation and rollback SQL
+- [ ] Serving: switched off matches today exactly; Add, Swap and Fix read v4 when on; failures fall back with a ticket
+- [ ] Final qualification: `eval:holdout`, final-half ranker, journey, `regress`, the Gwen and Rin and Seri comparison
+- [ ] Speed gate (warm p95 +15%, cold affinity +100 ms, cold end-to-end +20%) and the release runbook
+- [ ] Sprint end: review, mock build, PR `--base develop`
+
 ### T123: Owner chores
 
 Ops · Owner only: dashboards, superuser and the owner's own files · Absorbs T049, T103 and the open steps of T033, T041 and T105
@@ -140,7 +153,6 @@ The Report link on deck pages opens the signed-in `/feedback` form. Decide wheth
 ## Later
 
 - **T121** How we measure a better recommendation (owner 2026-12-05): decide what "better" means before any ranking sprint (swipe accept rates once traffic allows, a blind review through `/rate`, deck revisions, tournament results). Measure the two journeys players take (a complete pasted deck to improve; a collection building a deck) with the half-finished-deck hold-out kept as a harm guard only; keep deck revisions in the corpus (schema change, owner approval) for a revision test of cuts and swaps; keep near-duplicates of a graded deck out of the rebuild test; pair affinity as on-plan and off-plan learned features.
-- **T125** EASE item-item model in the ranker (approved 2026-12-09/10: top 50 links, 0.61 GB, for adds, Swap and Fix; cuts and Build keep their scorers; design in the local `docs/plan_files/2026-12-08-ease-serving-design.md`): the migration (`ease_models`, `ease_weights`, `app_config.ease`, `serving_deck_affinity` gains `ease`), a diff-only `precompute-ease` job, the row naming its neutral quantile, near copies downdated out of the colour-fallback models, then the add, Swap and Fix paths on a refitted v4 row (gate, `regress`, journey test) and a cold-read check after release.
 - **T140** Buy the gap to the bracket (owner 2026-12-12, pinned): when a collection Build asked for a higher bracket can't reach it, offer the singles that would lift it (Game Changers, tutors, a combo's missing pieces the player lacks, e.g. Jeska's Will for Gwen Stacy) as a purchase list with prices, so the deck reaches the bracket; builds on T139's lift cards (`liftIds`) and the under-bracket alert. The alert's Fix Now (owner 2026-12-14) shows T139's power offer for now (the top lift cards, which can still land under); T140 makes it the lowest-cost verified set that reaches the asked bracket.
 - **T131** Card grade (owner 2026-12-09): one grade per card for a commander from popularity, efficiency against Tagger role peers, salt (Game Changers, bracket rules), price per improvement and plan fit; every legal card graded in tiers (own data, then colour identity, similar commanders and tags); weights fitted and gated, a new input at weight 0.
 - **T132** Deck-health checks (owner 2026-12-09): an opening-turns simulation (land drops, colours, the turn the commander is castable); later a strength proxy from a rules engine run as an outside tool (Forge, licence first). Role and type coverage per Build mode is T142's checklist.
