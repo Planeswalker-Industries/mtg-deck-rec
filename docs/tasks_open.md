@@ -15,7 +15,6 @@ A ticket is a `### Tnnn: Title` heading, one line `Area · note`, then what is l
 
 Scoring · Sprint `t125-ease` (plan 2026-12-16), finishing the Codex agent's work; design in the local `docs/plan_files/2026-12-08-ease-serving-design.md`
 
-- [ ] Migration tests (`supabase/tests/ease.sql`) and regenerated types
 - [ ] `precompute-ease` proven diff-only, resumable and inside the VPS worker's memory
 - [ ] Evaluation feeds real EASE: the T146 gate in fit and grading, missing EASE fails, eval/app parity
 - [ ] Refit v4 with the gate on the development half; activation and rollback SQL
