@@ -11,7 +11,7 @@ const JOB = 'precompute_ease';
 const MAX_FIT_WORKERS = 2;
 const WEIGHT_COLUMNS = ['card_id', 'weights'];
 
-interface EaseSettings {
+export interface EaseSettings {
   enabled: boolean;
   scheduled: boolean;
   generation: number;
@@ -23,7 +23,8 @@ interface EaseSettings {
   refreshDays: number;
 }
 
-type ModelKey = { commanderKey: number; commanders: number[]; identity: null } | { commanderKey: null; commanders: null; identity: number };
+export type ModelKey =
+  { commanderKey: number; commanders: number[]; identity: null } | { commanderKey: null; commanders: null; identity: number };
 
 interface ModelRow {
   id: number;
@@ -122,6 +123,46 @@ export function easeFitHash(decks: readonly (readonly number[])[], options: Ease
   return hash.digest();
 }
 
+export type EaseFitPlan = { kind: 'removed' } | { kind: 'unchanged' } | { kind: 'fit'; options: EaseOptions; hash: Buffer };
+
+/**
+ * What a model's decks call for: a commander under `minDecks` loses its model (the colour model takes over), the same
+ * inputs as the published model keep it, anything else is fitted. Colour models have no deck floor.
+ */
+export function easeFitPlan(
+  decks: readonly (readonly number[])[],
+  key: ModelKey,
+  prior: { deck_hash: Buffer } | null,
+  settings: EaseSettings,
+): EaseFitPlan {
+  if (key.commanderKey !== null && decks.length < settings.minDecks) return { kind: 'removed' };
+  const options = { lambdaShare: settings.ridgeShare, minSupport: settings.minSupport, maxItems: settings.maxItems };
+  const hash = easeFitHash(decks, options, settings.generation, key.commanderKey === null ? null : settings.links);
+  return prior?.deck_hash.equals(hash) ? { kind: 'unchanged' } : { kind: 'fit', options, hash };
+}
+
+/**
+ * Fits `size` targets at a time and merges each batch in order. A stop is seen between merges, never inside one, so
+ * every published model stays whole; what was not merged stays due for the next run.
+ */
+export async function runEaseBatches<W, R>(
+  work: readonly W[],
+  size: number,
+  fit: (target: W) => Promise<R>,
+  merge: (result: R) => Promise<void>,
+  { signal, afterBatch }: { signal?: AbortSignal; afterBatch?: () => Promise<void> } = {},
+): Promise<void> {
+  for (let i = 0; i < work.length && !signal?.aborted; i += size) {
+    const results = await Promise.allSettled(work.slice(i, i + size).map(fit));
+    for (const result of results) {
+      if (result.status === 'rejected') throw result.reason;
+      if (signal?.aborted) return;
+      await merge(result.value);
+    }
+    await afterBatch?.();
+  }
+}
+
 async function workDue(db: ReservedSql, settings: EaseSettings, force: boolean): Promise<ModelWork[]> {
   const rows = await db<
     {
@@ -176,13 +217,10 @@ async function fitModel(
     order by id
   `;
   const decks = easeFitDecks(rows, catalog);
-  if (key.commanderKey !== null && decks.length < settings.minDecks) return { kind: 'removed', prior };
-  const options = { lambdaShare: settings.ridgeShare, minSupport: settings.minSupport, maxItems: settings.maxItems };
-  const links = key.commanderKey === null ? null : settings.links;
-  const hash = easeFitHash(decks, options, settings.generation, links);
-  if (prior?.deck_hash.equals(hash)) return { kind: 'unchanged', prior };
-  const model = await pool.fit(decks, options);
-  return model ? { kind: 'fit', key, prior, model, hash } : { kind: 'removed', prior };
+  const plan = easeFitPlan(decks, key, prior, settings);
+  if (plan.kind !== 'fit') return plan.kind === 'unchanged' ? { kind: 'unchanged', prior: prior! } : { kind: 'removed', prior };
+  const model = await pool.fit(decks, plan.options);
+  return model ? { kind: 'fit', key, prior, model, hash: plan.hash } : { kind: 'removed', prior };
 }
 
 async function mergeModel(db: ReservedSql, result: FitResult, settings: EaseSettings): Promise<number> {
@@ -271,20 +309,17 @@ export async function precomputeEase(
     await db`create temp table if not exists stg_ease_weights (card_id integer primary key, weights bytea not null)`;
     const fitting = new EasePool(Math.min(MAX_FIT_WORKERS, EasePool.recommendedSize()));
     pool = fitting;
-    for (let i = 0; i < work.length && !signal?.aborted; i += pool.size) {
-      const results = await Promise.allSettled(
-        work.slice(i, i + pool.size).map((target) => fitModel(conn, target, settings, excludeSources, catalog, fitting)),
-      );
-      if (signal?.aborted) break;
-      for (const result of results) {
-        if (result.status === 'rejected') throw result.reason;
-        if (signal?.aborted) break;
-        changed += await mergeModel(db, result.value, settings);
-        if (result.value.kind === 'fit') fitted++;
+    await runEaseBatches(
+      work,
+      fitting.size,
+      (target) => fitModel(conn, target, settings, excludeSources, catalog, fitting),
+      async (result) => {
+        changed += await mergeModel(conn, result, settings);
+        if (result.kind === 'fit') fitted++;
         checked++;
-      }
-      await heartbeat(sql, start.runId, checked);
-    }
+      },
+      { ...(signal ? { signal } : {}), afterBatch: () => heartbeat(sql, start.runId, checked) },
+    );
     await finishRun(sql, start.runId, signal?.aborted ? 'abandoned' : 'succeeded', {
       rowsRead: checked,
       rowsChanged: changed,

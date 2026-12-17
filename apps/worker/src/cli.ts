@@ -52,7 +52,8 @@ Commands:
                             commanders whose decks changed), baseline (the nightly baseline, then every score),
                             scores, substitutes, roles, combos. Default: every part, each only if its inputs moved
                             (--full: rebuild every substitute list and score; --force: past the sanity gates)
-  precompute-ease [--force]  Check due EASE models and fit changes. --force checks every model now.
+  precompute-ease [--force]  Check due EASE models and fit changes. --force checks every model now. Ctrl-C stops
+                            between models; the next run takes the rest.
   eval:holdout [--candidate file.json] [--no-harm] [--time-split [--snapshot-month YYYY-MM]] [--full | --only sections] [--from file]
                             The offline evaluation (T058): grades adds, cuts and collection mode on held-out decks;
                             with a candidate ({"scoring": ..., "corpus": ...} over today's settings), runs both and
@@ -194,7 +195,14 @@ async function main(): Promise<void> {
       return;
     }
     case 'precompute-ease': {
-      await precompute({ parts: ['ease'], force });
+      // Ctrl-C stops between models and closes the run as abandoned, so the next run can start at once and take the
+      // rest; a second Ctrl-C ends the process.
+      const stop = new AbortController();
+      process.once('SIGINT', () => {
+        console.log('precompute-ease: stopping after the models in hand');
+        stop.abort();
+      });
+      await precompute({ parts: ['ease'], force, signal: stop.signal });
       return;
     }
     case 'precompute': {

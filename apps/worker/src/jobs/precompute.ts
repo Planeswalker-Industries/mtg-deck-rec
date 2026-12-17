@@ -33,7 +33,8 @@ export async function precompute({
   parts,
   full = false,
   force = false,
-}: { parts?: PrecomputePart[]; full?: boolean; force?: boolean } = {}): Promise<void> {
+  signal,
+}: { parts?: PrecomputePart[]; full?: boolean; force?: boolean; signal?: AbortSignal } = {}): Promise<void> {
   const sql = connect();
   const wanted = parts ?? (full ? PRECOMPUTE_PARTS.filter((part) => part !== 'ease') : SELF_SKIPPING);
   try {
@@ -65,7 +66,7 @@ export async function precompute({
           await precomputePairs(sql, { full, force });
           break;
         case 'ease':
-          await precomputeEase(sql, { force: force || full });
+          await precomputeEase(sql, { force: force || full, ...(signal ? { signal } : {}) });
           break;
         case 'global-pairs':
           if ((await precomputeGlobalPairs(sql, { force: force || full })) === 'failed_sanity') return;
