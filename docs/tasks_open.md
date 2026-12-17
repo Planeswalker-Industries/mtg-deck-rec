@@ -15,7 +15,6 @@ A ticket is a `### Tnnn: Title` heading, one line `Area · note`, then what is l
 
 Scoring · Sprint `t125-ease` (plan 2026-12-16), finishing the Codex agent's work; design in the local `docs/plan_files/2026-12-08-ease-serving-design.md`
 
-- [ ] Speed gate (warm p95 +15%, cold affinity +100 ms, cold end-to-end +20%) and the release runbook
 - [ ] Sprint end: review, mock build, PR `--base develop`
 
 ### T123: Owner chores

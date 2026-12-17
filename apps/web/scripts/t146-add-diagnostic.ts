@@ -2,6 +2,8 @@
  * Compare hosted Add through the production scoring path and two local pair ablations.
  * Load the hosted web env and the read-only database env, then pass the cached collection JSON and output directory.
  * Set T146_ADD_GATE=1 to include the candidate 1% gate. The script makes no configuration writes.
+ * Once hosted `app_config.ease.enabled` is true (T125), a v4 arm runs Add with the hosted EASE settings and deck row,
+ * and production is compared with it: the T125 release's production check.
  */
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -60,7 +62,7 @@ async function main() {
   assert(process.env.DATABASE_URL, "Load the hosted read-only database environment");
   const sql = postgres(process.env.DATABASE_URL, { max: 1, prepare: false, ssl: "require" });
   const appConfig = await sql<{ key: string; value: unknown }[]>`
-    select key, value from public.app_config where key in ('scoring', 'learned_ranker', 'learned_ranker_deck')
+    select key, value from public.app_config where key in ('scoring', 'learned_ranker', 'learned_ranker_deck', 'ease')
   `.finally(() => sql.end());
   const values = new Map(appConfig.map((row) => [row.key, row.value]));
   const scoring = values.get("scoring");
@@ -70,6 +72,8 @@ async function main() {
   const deckRow = parseLearnedRanker(values.get("learned_ranker_deck"));
   const deckModel = deckRow?.version ?? null;
   const gate = process.env.T146_ADD_GATE === "1";
+  const easeRow = values.get("ease");
+  const easeOn = Boolean(easeRow && typeof easeRow === "object" && "enabled" in easeRow && easeRow.enabled === true);
   // This diagnostic compares the T146 v2 arms, even after the deck ranker is enabled.
   const cacheBaseline = (scoring: typeof config) =>
     cachedConfig("scoring", async () => ({ scoring, ease: undefined, deckLearned: undefined }));
@@ -89,7 +93,10 @@ async function main() {
     "",
     "Each fixture was built with the hosted pool and settings at bracket 3, in owned-only mode. The Add comparison uses the same built cards, including the mana base, and the same hosted pair neighbours in both arms. The comparison arm replaces only the own and global lift rows with empty arrays, leaving card weights and all other signals in place.",
     "Ranks are global descending Add scores with the journey's staple tie-break. These score ranks use all category results and hold mana-base priority aside. A bracket 3+ play rate is the observed count divided by the commander deck count across the mid, high and cEDH bands. A card absent from the commander stats contributes zero observed decks.",
-    "The set is the earliest dated English paper printing in the hosted catalogue. The v4 row is stored separately and the live Add path reads the default v2 row.",
+    "The set is the earliest dated English paper printing in the hosted catalogue.",
+    easeOn
+      ? "EASE is on: production's Add reads the v4 deck row, and the v4 arm runs that path locally on hosted data. Other rank in the v4 table is the card's v2 rank."
+      : "The v4 row is stored separately and the live Add path reads the default v2 row.",
   ];
   const fixtures = [];
   for (const name of targetNames) {
@@ -136,10 +143,27 @@ async function main() {
       "The pair-ablation arm still has pair explanations",
     );
     assert.deepEqual(live.map((item) => item.card.id).sort(), off.map((item) => item.card.id).sort());
+    // The arm production serves: v4 once EASE is on (a silent fallback to v2 would show as v4Moved false).
+    const v4 = easeOn
+      ? await (async () => {
+          dropCachedConfig("scoring");
+          await cachedConfig("scoring", async () => ({ scoring: config, ease: easeRow, deckLearned: values.get("learned_ranker_deck") }));
+          try {
+            return ranked(await getAddSuggestions(db, { context, collection, limitPerCategory: Number.MAX_SAFE_INTEGER }));
+          } finally {
+            dropCachedConfig("scoring");
+            await cacheBaseline(config);
+          }
+        })()
+      : null;
+    const v4Moved = v4
+      ? v4.slice(0, top).some((item, i) => item.card.id !== live[i]?.card.id || item.score.total !== live[i]?.score.total)
+      : null;
+    const expected = v4 ?? live;
     const hosted = "data" in api.body && api.body.data ? ranked(api.body.data) : [];
     const onlineParity =
       hosted.length > 0 &&
-      hosted.slice(0, top).every((item, i) => item.card.id === live[i]?.card.id && item.score.total === live[i]?.score.total);
+      hosted.slice(0, top).every((item, i) => item.card.id === expected[i]?.card.id && item.score.total === expected[i]?.score.total);
     const gated = gate
       ? await (async () => {
           const gatedConfig = parseScoringConfig({
@@ -163,7 +187,7 @@ async function main() {
     const names = new Map(deck.map(({ card }) => [card.id, card.name]));
     if (gated) assert(gated.length >= top, "The gate arm has too few candidates");
     const gateRank = (id: CardId) => (gated ? gated.findIndex((item) => item.card.id === id) + 1 || null : null);
-    const ids = [...new Set([live, off, gated ?? []].flatMap((arm) => arm.slice(0, top).map((item) => item.card.id)))];
+    const ids = [...new Set([live, off, gated ?? [], v4 ?? []].flatMap((arm) => arm.slice(0, top).map((item) => item.card.id)))];
     const [stats, prints] = await Promise.all([
       db.from("commander_card_stats").select("card_id, band_decks_with").eq("commander_key_id", served.corpus.keyId!).in("card_id", ids),
       db
@@ -205,12 +229,14 @@ async function main() {
     const liveRows = rows(live, off, live);
     const offRows = rows(off, live, live);
     const gateRows = gated ? rows(gated, live, gated) : null;
+    const v4Rows = v4 ? rows(v4, live, v4) : null;
     markdown.push(
       "",
       `## ${name}`,
       "",
       `${denominator} bracket 3+ corpus decks. The build has ${deck.reduce((count, entry) => count + entry.quantity, 0)} main-deck cards and ${build.feasibility.open} open slots. Each arm has ${live.length} eligible owned candidates.`,
-      `Production API HTTP ${api.status}. Top ${top} IDs and scores match the same serving path run against hosted data: ${onlineParity}.`,
+      `Production API HTTP ${api.status}. Top ${top} IDs and scores match the same serving path (${v4 ? "v4 arm" : "v2"}) run against hosted data: ${onlineParity}.`,
+      ...(v4 ? [`The v4 arm's top ${top} differs from v2 (EASE read, no silent fallback): ${v4Moved}.`] : []),
       ...(gateRows
         ? [
             "The local candidate applies the 1% bracket 3+ threshold to both endpoints of both pair sources. The gate ranking column refers to that candidate.",
@@ -221,6 +247,7 @@ async function main() {
       ["Hosted pair scores", liveRows],
       ["Without pair scores", offRows],
       ["Candidate 1% bracket 3+ pair gate", gateRows],
+      ["v4 deck row with EASE", v4Rows],
     ] as const) {
       if (!items) continue;
       markdown.push(
@@ -262,12 +289,16 @@ async function main() {
       model,
       apiStatus: api.status,
       onlineParity,
+      v4Moved,
       apiError: api.body.error,
       liveRows,
       offRows,
       gateRows,
+      v4Rows,
     });
-    process.stderr.write(`${name}: ${live.length} owned candidates, online comparison ${onlineParity}, lead: ${live[0]?.card.name}\n`);
+    process.stderr.write(
+      `${name}: ${live.length} owned candidates, online comparison (${v4 ? "v4" : "v2"}) ${onlineParity}, lead: ${live[0]?.card.name}\n`,
+    );
     writeFileSync(join(outputDir, "hosted-add.json"), JSON.stringify(fixtures, null, 2));
     writeFileSync(join(outputDir, "hosted-add.md"), markdown.join("\n") + "\n");
   }
