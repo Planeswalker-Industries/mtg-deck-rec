@@ -65,7 +65,6 @@ export function selectDeckScoring(
   if (!ease || typeof ease !== "object" || !("enabled" in ease) || ease.enabled !== true) {
     return { scoring: step === "add" ? scoring : { ...scoring, learned: null } };
   }
-  if (deckLearned == null) return { scoring };
   try {
     const settings = easeSettingsSchema.parse(ease);
     const learned = parseLearnedRanker(deckLearned);
