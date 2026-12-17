@@ -918,6 +918,30 @@ function mergeCandidates(first: readonly SwapPoolCandidate[], second: readonly S
 const SWAP_RUNGS: readonly SwapMatch[] = ['tags', 'role', 'slot'];
 const rungOf = (c: Pick<SwapPoolCandidate, 'match'>): SwapMatch => (c.match === 'role' || c.match === 'slot' ? c.match : 'tags');
 
+/**
+ * A swap list under a deck ranker (T125): each rung in the blend's order, then the slots its learned-scored cards
+ * (nonlands) held refilled in the learned order. Lands keep the blend's places, since the two scores are on
+ * different scales.
+ */
+function learnedInBlendSlots<T extends { suggestion: SwapSuggestion; blend: ScoreBreakdown; learned: boolean }>(
+  items: readonly T[],
+  byKey: (score: (s: T) => number) => (a: T, b: T) => number,
+): SwapSuggestion[] {
+  // A twin can show as another candidate's card: each order keeps one copy of a shown card before the slots are
+  // filled, so a later duplicate can't shift a land's place.
+  const onceShown = (ordered: readonly T[]) => {
+    const seen = new Set<number>();
+    return ordered.filter((s) => !seen.has(s.suggestion.card.id) && seen.add(s.suggestion.card.id));
+  };
+  return SWAP_RUNGS.flatMap((rung) => {
+    const inRung = items.filter((s) => s.suggestion.match === rung);
+    const blendOrder = onceShown([...inRung].sort(byKey((s) => s.blend.total)));
+    const learnedOrder = onceShown(inRung.filter((s) => s.learned).sort(byKey((s) => s.suggestion.score.total)));
+    let next = 0;
+    return blendOrder.map((s) => (s.learned ? (learnedOrder[next++] ?? s) : s).suggestion);
+  });
+}
+
 /** Each rung best first; a lower rung joins only while the rungs above give fewer than `min`. */
 function ladder(sorted: readonly SwapSuggestion[], min: number): SwapSuggestion[] {
   const out: SwapSuggestion[] = [];
@@ -1063,35 +1087,53 @@ export function rankSwaps(
       owned: owning.owned,
       ...(owning.conflicts ? { conflicts: owning.conflicts } : {}),
       ...(deck && deck.pairedWith.length > 0 ? { pairedWith: deck.pairedWith.map((id) => id as CardId) } : {}),
-      score:
-        learnedScore?.(c.cardId, deck?.value ?? null) ??
-        blendScore(
-          {
-            tag: rungOf(c) === 'tags' ? round2(c.tagSimilarity) : null,
-            manaValue: round2(manaValueProximity(card.manaValue, target.manaValue, scoring.swap.manaValueFalloff)),
-            staple: round2(c.stapleScore),
-            corpus: corpusScore ? round2(corpusScore.value) : null,
-            votes: null,
-            role: null,
-            deck: deck ? round2(deck.value) : null,
-          },
-          corpusScore ? { ...baseWeights, corpus: baseWeights.corpus * corpusScore.weightScale } : baseWeights,
-        ),
+      score: blendScore(
+        {
+          tag: rungOf(c) === 'tags' ? round2(c.tagSimilarity) : null,
+          manaValue: round2(manaValueProximity(card.manaValue, target.manaValue, scoring.swap.manaValueFalloff)),
+          staple: round2(c.stapleScore),
+          corpus: corpusScore ? round2(corpusScore.value) : null,
+          votes: null,
+          role: null,
+          deck: deck ? round2(deck.value) : null,
+        },
+        corpusScore ? { ...baseWeights, corpus: baseWeights.corpus * corpusScore.weightScale } : baseWeights,
+      ),
     };
-    return [{ suggestion, supplied: owning.supplied }];
+    // A deck ranker scores nonlands only; a land keeps the blend, so the two kinds never share one scale (T125).
+    const learned = learnedScore?.(c.cardId, deck?.value ?? null) ?? null;
+    return [
+      {
+        suggestion: learned ? { ...suggestion, score: learned } : suggestion,
+        blend: suggestion.score,
+        learned: learned !== null,
+        supplied: owning.supplied,
+      },
+    ];
   });
-  const sorted = (only ? scored.filter((s) => s.supplied) : scored)
-    .map((s) => s.suggestion)
-    .sort((a, b) => rankKey(b.score.total, b.owned !== null, ownedBoost) - rankKey(a.score.total, a.owned !== null, ownedBoost));
+  type Scored = (typeof scored)[number];
+  const byKey = (score: (s: Scored) => number) => (a: Scored, b: Scored) =>
+    rankKey(score(b), b.suggestion.owned !== null, ownedBoost) - rankKey(score(a), a.suggestion.owned !== null, ownedBoost);
+  const kept = only ? scored.filter((s) => s.supplied) : scored;
+  const sorted = learnedScore
+    ? learnedInBlendSlots(kept, byKey)
+    : [...kept].sort(byKey((s) => s.suggestion.score.total)).map((s) => s.suggestion);
   const listed = onceEach(ladder(sorted, scoring.swap.ladderMinSuggestions));
   const suggestions = listed.slice(0, limit);
 
   const result: SwapResult = { mode, target, confidence: pool.corpus.confidence, suggestions };
   if (only) {
-    const best = listed.reduce((max, s) => Math.max(max, s.score.total), 0);
+    // Each unowned card is measured against the best listed card scored on its own scale (learned or blend).
+    const learnedIds = new Set(kept.filter((s) => s.learned).map((s) => s.suggestion));
+    const best = (learned: boolean) => listed.reduce((max, s) => (learnedIds.has(s) === learned ? Math.max(max, s.score.total) : max), 0);
     // The buy list stays on the tags rung: a looser match is not worth buying for.
-    const unowned: SwapSuggestion[] = scored.filter((s) => !s.supplied && s.suggestion.match === 'tags').map((s) => s.suggestion);
-    const list: BuySwapSuggestion[] = buyList(unowned, () => best, scoring.collection);
+    const unowned = scored.filter((s) => !s.supplied && s.suggestion.match === 'tags');
+    const scaleOf = new Map(unowned.map((s) => [s.suggestion, s.learned]));
+    const list: BuySwapSuggestion[] = buyList(
+      unowned.map((s) => s.suggestion),
+      (s) => best(scaleOf.get(s) ?? false),
+      scoring.collection,
+    );
     result.buyList = list;
   }
   if (suggestions.length === 0) result.emptyReason = only ? 'NOTHING_OWNED_FITS' : 'NO_CANDIDATES';

@@ -430,6 +430,98 @@ describe('deck suggestions with a learned ranker v4 (T125)', () => {
     ]);
     expect(result.suggestions[0]?.score.components.deck).toBeGreaterThan(0);
   });
+
+  it("keeps Swap's lands in the blend's places and reorders only the nonlands it scores", () => {
+    const target = card(30, 'Mind Stone', 'Artifact');
+    const highLand = card(41, 'Myriad Landscape', 'Land');
+    const lowLand = card(42, 'Ash Barrens', 'Land');
+    // Blend order by tag similarity: high land, signet, low land, vessel. The ranker prefers the vessel.
+    const similarity = new Map<RankCard, number>([
+      [highLand, 1],
+      [signet, 0.8],
+      [lowLand, 0.6],
+      [vessel, 0.4],
+    ]);
+    const result = rankSwaps(
+      {
+        target,
+        corpus,
+        candidates: [...similarity].map(([candidate, tagSimilarity]) => ({
+          cardId: candidate.summary.id,
+          card: candidate,
+          tagSimilarity,
+          stapleScore: 0,
+          functionalTwin: false,
+          matchedTags: [],
+          rates: null,
+          match: 'tags' as const,
+        })),
+      },
+      {
+        context: { ...context('first', [30]), ownership: null },
+        limit: 5,
+        ownedBoost: 0,
+        scoring: TEST_SCORING,
+        learned,
+        month: '2026-12',
+        easeFor: () => ({ input: (id) => ({ own: id === vessel.summary.id ? 3 : -3, colour: 0 }) }),
+      },
+    );
+    expect(result.suggestions.map(({ card }) => card.name)).toEqual(['Myriad Landscape', 'Thought Vessel', 'Ash Barrens', 'Orzhov Signet']);
+  });
+
+  it.each(['first', 'only'] as const)("keeps a Swap land's place when an owned twin shows as another candidate (%s)", (mode) => {
+    const target = card(30, 'Mind Stone', 'Artifact');
+    const original = card(61, 'Prized Amalgam', 'Artifact');
+    const reprint = card(62, 'Prized Amalgam Reprint', 'Artifact');
+    const land = card(63, 'Myriad Landscape', 'Land');
+    const favoured = card(64, 'Thought Vessel', 'Artifact');
+    const pool = [original, reprint, land, favoured];
+    // Blend order 61, 62 (shown as its owned twin 61), 63, 64: once shown, the land is second.
+    const similarity = [1, 0.8, 0.6, 0.4];
+    const standIns = new Map(pool.map((c) => [c.summary.id as number, c]));
+    const result = rankSwaps(
+      {
+        target,
+        corpus,
+        candidates: pool.map((candidate, i) => ({
+          cardId: candidate.summary.id,
+          card: candidate,
+          tagSimilarity: similarity[i]!,
+          stapleScore: 0,
+          functionalTwin: false,
+          matchedTags: [],
+          rates: null,
+          match: 'tags' as const,
+        })),
+      },
+      {
+        context: context(mode, [30]),
+        limit: 5,
+        ownedBoost: 0,
+        scoring: TEST_SCORING,
+        availability: availability(
+          {
+            owned: new Map([
+              [61, 1],
+              [63, 1],
+              [64, 1],
+            ]),
+            builtDecks: [],
+          },
+          new Map([
+            [61, 61],
+            [62, 61],
+          ]),
+        ),
+        standIns,
+        learned,
+        month: '2026-12',
+        easeFor: () => ({ input: (id) => ({ own: id === favoured.summary.id ? 3 : -id, colour: 0 }) }),
+      },
+    );
+    expect(result.suggestions.map(({ card }) => card.id)).toEqual([64, 63, 61]);
+  });
 });
 
 describe('rankCuts with a collection (T059)', () => {
