@@ -11,16 +11,6 @@ A ticket is a `### Tnnn: Title` heading, one line `Area · note`, then what is l
 
 ## Now
 
-### T124: Hosted checks
-
-Ops · Claude, with the read-only role and production · Absorbs the open checks of T032, T033 and the error-tickets build
-
-- [ ] Error tickets: hosted `SUPABASE_SECRET_KEY` is set for Production (tickets are written with it; without it they reach the console only), then a triggered failure shows its ticket at `/admin/errors`
-- [ ] Error tickets: after a week of volume, decide whether noisy warnings (`searchIndex.*`, `timeout.*`, `rateLimit.*`) need their own filter or a higher bar, and how long resolved tickets are kept (none are deleted yet)
-- [ ] The share-link kill switch activates on 403/409 on hosted (`scripts/share-kill-switch-check.ts` covers it locally)
-- [ ] `apps/web/scripts/search-parity-check.ts` passes against hosted data (`commanders` and `commander_cards` have never run with real rows), and the search index's RAM after a build (`/metrics.json`) is recorded in `deploy/README.md`
-- [ ] TopDeck names: after the release's `sync:printings` (printed aliases) and the next `sync:topdeck`, hosted `topdeck.unresolved_entries` falls from about 2,520 entries to about 133 (the OM1 digital-only names and TopDeck's literal `undefined`)
-
 ### T123: Owner chores
 
 Ops · Owner only: dashboards, superuser and the owner's own files · Absorbs T049, T103 and the open steps of T033, T041 and T105
@@ -39,12 +29,6 @@ Ops · Owner only: dashboards, superuser and the owner's own files · Absorbs T0
 Scoring · Found by T143 (2026-12-16) · With band targets on, bracket 5 cEDH aims at fewer lands and basics but keeps every group's colour-source minimums, so 26 of the 31 checklist lines worse by 2+ builds were colour sources at 5 cEDH (worst: ManaBox, White sources 18 → 12 of 25)
 
 - [ ] Colour-source minimums read the asked group's land count (or the group's own sources), behind the band-targets switch, judged by the Build checklist
-
-### T146: Set-mates lead Add from a collection
-
-Scoring · Found by T145 (2026-12-15) · On Gwen Stacy's bracket 3 build from the ManaBox collection, the top 9 adds are Spider-Man set cards that 1 to 5% of her decks at bracket 3 and above play. Without pairs they rank 5th to 36th. 4 of the top 15 (Web Up, Whoosh!, Doc Ock, Sinister Scientist, Beetle, Legacy Criminal) are played by none of those decks. Read with the v2 row and no EASE, so check it against the live Add ranking first
-
-- [ ] Release the owner-approved 1% Add pair gate after the web deployment. The owner waived the holdout regression following the December bracket changes. Verify production at bracket 3 with the ManaBox collection for Gwen Stacy // Ghost-Spider and Rin and Seri, Inseparable before closing. Keep Build's settings unchanged.
 
 ### T130: Combos at 100 cards
 
