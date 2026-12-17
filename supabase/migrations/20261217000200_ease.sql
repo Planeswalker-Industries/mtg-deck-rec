@@ -51,9 +51,12 @@ begin
   if m.links is not null and m.links is distinct from (cfg->>'links')::integer then return '{}'::jsonb; end if;
   return jsonb_build_object('ease', jsonb_build_object(
     'format', 1, 'colour', m.color_identity is not null, 'card_ids', m.card_ids,
+    -- One row per model card in the deck as clamped here; null weights mark a stored row that is missing.
     'rows', coalesce((
-      select jsonb_agg(jsonb_build_array(w.card_id, encode(w.weights, 'base64')) order by w.card_id)
-      from public.ease_weights w where w.model_id = m.id and w.card_id = any(p_deck)
+      select jsonb_agg(jsonb_build_array(i.card_id, encode(w.weights, 'base64')) order by i.card_id)
+      from unnest(m.card_ids) as i(card_id)
+      left join public.ease_weights w on w.model_id = m.id and w.card_id = i.card_id
+      where i.card_id = any(p_deck)
     ), '[]'::jsonb)
   ));
 exception when others then

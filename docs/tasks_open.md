@@ -13,9 +13,13 @@ A ticket is a `### Tnnn: Title` heading, one line `Area · note`, then what is l
 
 ### T125: EASE in Add, Swap and Fix
 
-Scoring · Sprint `t125-ease` (plan 2026-12-16), finishing the Codex agent's work; design in the local `docs/plan_files/2026-12-08-ease-serving-design.md`
+Scoring · Code merged switched off (`app_config.ease.enabled` false); the owner's release steps follow the local runbook `X:/mtg_proj/hosted-sync/t125-runbook.md`
 
-- [ ] Sprint end: review, mock build, PR `--base develop`
+- [ ] Hosted backfill: confirm migration `20261217000200` reached hosted, then `cli:hosted precompute-ease` from the main checkout (Claude watches read-only)
+- [ ] Activation: latency check, the v4 row's SQL, `ease.enabled: true`, revalidate `recs`
+- [ ] Production check: Gwen Stacy and Rin and Seri at bracket 3 with the ManaBox collection match the local v4 arm (`t146-add-diagnostic.ts`), then the 24-hour watch
+- [ ] `ease.scheduled: true` for the VPS worker's monthly refresh
+- [ ] Once `20261217000200` is on hosted: let Cuts' `serving_deck_affinity` read skip `deck_ease_payload` (it carries up to 280 KB of rows Cuts ignore for a colour-model deck, about 7 ms); a new argument before then breaks previews on `main`'s schema
 
 ### T123: Owner chores
 

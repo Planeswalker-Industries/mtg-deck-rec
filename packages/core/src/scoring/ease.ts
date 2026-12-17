@@ -328,7 +328,11 @@ export function packedEaseScores(
   return sumPackedRows(Array.from(model.items), packedEaseRows(model, visible, links, removed), links);
 }
 
-/** JSON null is an authoritative miss. A missing field or incomplete row set is a serving failure. */
+/**
+ * JSON null is an authoritative miss. A missing field, a row outside the model or the deck, or a row with null weights
+ * (the model holds the card but its stored row is gone) is a serving failure. The server sends one row per model card
+ * in the deck as it clamped it (`serving_limits.deckCards`), so cards past the clamp are absent, not missing.
+ */
 export function decodeEaseScores(payload: unknown, visible: readonly number[], links: number) {
   if (payload === null) return null;
   const p = payload as { format: unknown; colour: unknown; card_ids: unknown; rows: unknown };
@@ -346,17 +350,24 @@ export function decodeEaseScores(payload: unknown, visible: readonly number[], l
   )
     throw new Error('Invalid EASE payload');
   const deck = new Set(visible);
-  const expected = new Set<number>(p.card_ids.filter((id) => deck.has(id)));
+  const items = new Set<number>(p.card_ids);
   const rows = new Map<number, Uint8Array>();
   for (const row of p.rows) {
-    if (!Array.isArray(row) || row.length !== 2 || !expected.delete(row[0]) || typeof row[1] !== 'string')
+    if (
+      !Array.isArray(row) ||
+      row.length !== 2 ||
+      !items.has(row[0]) ||
+      !deck.has(row[0]) ||
+      rows.has(row[0]) ||
+      (row[1] !== null && typeof row[1] !== 'string')
+    )
       throw new Error('Unexpected EASE source');
+    if (row[1] === null) throw new Error('Missing EASE rows');
     rows.set(
       row[0],
       Uint8Array.from(atob(row[1]), (c) => c.charCodeAt(0)),
     );
   }
-  if (expected.size) throw new Error('Missing EASE rows');
   return { colour: p.colour, scores: sumPackedRows(p.card_ids, rows, p.colour ? null : links) };
 }
 

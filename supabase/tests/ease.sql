@@ -197,6 +197,14 @@ select chk('rows stop at the deck clamp, as the pairs do',
   = (select array_agg(v order by v) from unnest(array[:z, :x]) v));
 update public.app_config set value = jsonb_set(value, '{deckCards}', '250') where key = 'serving_limits';
 
+savepoint missing_row;
+delete from public.ease_weights w using public.ease_models m
+  where w.model_id = m.id and m.commander_key_id = :key1 and w.card_id = :y;
+select chk('a model card in the deck with no stored row comes back with null weights',
+  (public.serving_deck_affinity(array[:cmd1], array[:x, :y]) -> 'ease' -> 'rows')
+  = jsonb_build_array(jsonb_build_array(:x, encode('\x0101'::bytea, 'base64')), jsonb_build_array(:y, null)));
+rollback to savepoint missing_row;
+
 update public.app_config set value = value || '{"links": 25}' where key = 'ease';
 select chk('{} when the commander model''s links differ from the settings''',
   public.deck_ease_payload(:key1, :mask1::smallint, array[:x]) = '{}'::jsonb

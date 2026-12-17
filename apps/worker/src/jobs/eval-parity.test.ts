@@ -190,6 +190,11 @@ const packed = {
 };
 it.each([
   { name: 'malformed row', payload: { ...packed, rows: [[1, '!']] }, override: {} },
+  {
+    name: 'model card with no stored row',
+    payload: { ...packed, rows: packed.rows.map((r) => (r[0] === 1 ? [1, null] : r)) },
+    override: {},
+  },
   { name: 'missing EASE field', payload: undefined, override: {} },
   { name: 'link count mismatch', payload: packed, override: { links: 25 } },
   { name: 'neutral mismatch', payload: packed, override: { neutralQuantile: 0.5 } },
@@ -201,6 +206,23 @@ it.each([
     expect(result.easeFor).toBeUndefined();
     expect(logError).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ area: 'recs.ease', context: { step } }));
   }
+});
+
+it('scores from the server-clamped deck without a ticket when cards past the clamp have no row', () => {
+  vi.mocked(logError).mockClear();
+  // The server clamps the deck to `serving_limits.deckCards`; here it kept card 10 and dropped card 1.
+  const clamped = { ...packed, rows: packed.rows.filter((r) => r[0] === 10) };
+  const app = selectDeckScoring(enabled, 'add', clamped, visible).easeFor!(candidates);
+  const onlyKept = evalEaseContext(
+    { model, colour: false, copies: neighbourIndex(training) },
+    [10],
+    candidates,
+    ease.links,
+    ease.neutralQuantile,
+    [],
+  );
+  expect(candidates.map((id) => app.input(id))).toEqual(candidates.map((id) => onlyKept.input(id)));
+  expect(logError).not.toHaveBeenCalled();
 });
 
 it('reports a missing deck row only when enabled', () => {
