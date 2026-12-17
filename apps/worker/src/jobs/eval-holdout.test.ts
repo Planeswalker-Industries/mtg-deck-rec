@@ -2,7 +2,16 @@ import { describe, expect, it } from 'vitest';
 import { parseBracketRules } from '@mtg/core/commander';
 import { easeModelOf, easeGram, invertSpdInPlace, neighbourIndex } from '@mtg/core/scoring';
 import type { BracketData } from '../lib/bracket-data';
-import { evalEaseModels, nearCopies, evalEaseContext, newEaseCoverage, reportEaseCoverage } from './eval-ease';
+import {
+  evalEaseModels,
+  nearCopies,
+  evalEaseContext,
+  newEaseCoverage,
+  reportEaseCoverage,
+  easeCoverageCheck,
+  withEaseCoverage,
+  rankerExportDecision,
+} from './eval-ease';
 import { TOPDECK_SOURCE, type CatalogCard } from '../lib/corpus';
 import {
   aggregate,
@@ -24,6 +33,27 @@ const DECKS = [
 const JACCARD = 0.6;
 
 describe('v4 candidate coverage', () => {
+  const healthy = { own: 1, colour: 0, none: 0, neutral: 0 };
+  const failed = { ...healthy, neutral: 1 };
+  it('fails a passing holdout gate when the candidate has no model-backed reads', () => {
+    const gate = { pass: true, difference: { mean: 1, low: 1, high: 1, halfWidth: 0 }, checks: [] };
+    const result = withEaseCoverage(gate, undefined, easeCoverageCheck('Holdout', failed));
+    expect(result.pass).toBe(false);
+    expect(result.checks).toEqual([
+      { name: 'EASE coverage', pass: false, detail: expect.stringContaining('FAIL: Every model read was neutral') },
+    ]);
+    expect(withEaseCoverage(gate, undefined)).toEqual(gate);
+    expect(withEaseCoverage({ ...gate, pass: false }, easeCoverageCheck('Holdout', healthy)).pass).toBe(false);
+  });
+  it('blocks every ranker export after a failed Fit, including restored checkpoint counts', () => {
+    const restored = structuredClone({ fitReads: failed, reads: healthy });
+    const result = rankerExportDecision(restored.fitReads, restored.reads);
+    expect(result.allowExport).toBe(false);
+    expect(result.lines[0]).toMatch(/Fit EASE .*FAIL/);
+    expect(rankerExportDecision(healthy, healthy).allowExport).toBe(true);
+    expect(rankerExportDecision(healthy, newEaseCoverage()).allowExport).toBe(false);
+    expect(rankerExportDecision(healthy, healthy, failed).allowExport).toBe(false);
+  });
   function failedReport(reads: ReturnType<typeof newEaseCoverage>) {
     const previous = process.exitCode;
     try {

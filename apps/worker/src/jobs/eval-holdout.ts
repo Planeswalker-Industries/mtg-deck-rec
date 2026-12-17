@@ -111,7 +111,15 @@ import {
 } from '@mtg/core/scoring';
 import { DATA_DIR } from '../lib/config';
 import { EasePool } from '../lib/ease-pool';
-import { newEaseCoverage, reportEaseCoverage, evalEaseContext, evalEaseModels, nearCopies, NO_EVAL_EASE } from './eval-ease';
+import {
+  newEaseCoverage,
+  easeCoverageCheck,
+  withEaseCoverage,
+  evalEaseContext,
+  evalEaseModels,
+  nearCopies,
+  NO_EVAL_EASE,
+} from './eval-ease';
 import {
   loadCatalog,
   loadCorpusConfig,
@@ -1618,7 +1626,7 @@ interface DeckGrade {
 }
 
 interface RunResult {
-  easeReport?: string;
+  easeReport?: ReturnType<typeof easeCoverageCheck>;
   /** Per commander key, from its graded player decks: what the summary and the gate read. */
   commanders: Map<string, CommanderResult>;
   /** Every graded deck by id, TopDeck's included: what the slice tables read. */
@@ -1848,7 +1856,7 @@ async function gradeArm(
   }
 
   return {
-    easeReport: ease ? reportEaseCoverage('Holdout', coverage) : undefined,
+    easeReport: ease ? easeCoverageCheck('Holdout', coverage) : undefined,
     commanders,
     perDeck,
     decksGraded,
@@ -2365,7 +2373,7 @@ export async function evalHoldout({
       `Run ${new Date().toISOString()}: seed ${e.seed}, ${timeSplit ? `every deck updated after the EDHREC snapshot (${snapshot}) held out` : `${pct(e.holdoutShare)} held out`}, ${e.hiddenCards} cards hidden, recall@${e.recallAt}, ` +
         `${e.injectedCuts} planted, precision@${e.cutPrecisionAt}, ${e.bootstrapResamples} resamples.`,
     ];
-    if (baseline.easeReport) extras.push(baseline.easeReport);
+    if (baseline.easeReport) extras.push(baseline.easeReport.detail);
     const rankers = [`today's settings ${rankerOf(baseSettings.scoring)}`];
     const trainingLines = [`today's settings ${arm.decks.toLocaleString('en-US')} (${arm.bySource})`];
 
@@ -2411,25 +2419,29 @@ export async function evalHoldout({
       // check must compare the same commanders.
       for (const [key, c] of graded.commanders) c.bucket = baseline.commanders.get(key)?.bucket ?? c.bucket;
       candidate = graded;
-      if (graded.easeReport) extras.push(graded.easeReport);
+      if (graded.easeReport) extras.push(graded.easeReport.detail);
       const candidateSummary = summarize('Candidate', graded, order, e, sections);
       summaries.push(candidateSummary);
       // Player decks only: `commanders` holds no TopDeck deck, which the slice tables report apart.
       const keys = order.filter((k) => graded.commanders.has(k));
-      const gate = evaluateGate({
-        baselineRecall: keys.map((k) => baseline.commanders.get(k)?.addRecall ?? 0),
-        candidateRecall: keys.map((k) => graded.commanders.get(k)?.addRecall ?? 0),
-        buckets: summaries[0]!.buckets.map((b) => ({
-          bucket: b.bucket,
-          baseline: b.addRecall,
-          candidateMean: candidateSummary.buckets.find((c) => c.bucket === b.bucket)?.addRecall.mean ?? 0,
-        })),
-        ...deepPairs(baseline, graded, keys),
-        resamples: e.bootstrapResamples,
-        seed: e.seed,
-        minCommanders: e.minCommanders,
-        bar: noHarm ? 'no-harm' : 'rise',
-      });
+      const gate = withEaseCoverage(
+        evaluateGate({
+          baselineRecall: keys.map((k) => baseline.commanders.get(k)?.addRecall ?? 0),
+          candidateRecall: keys.map((k) => graded.commanders.get(k)?.addRecall ?? 0),
+          buckets: summaries[0]!.buckets.map((b) => ({
+            bucket: b.bucket,
+            baseline: b.addRecall,
+            candidateMean: candidateSummary.buckets.find((c) => c.bucket === b.bucket)?.addRecall.mean ?? 0,
+          })),
+          ...deepPairs(baseline, graded, keys),
+          resamples: e.bootstrapResamples,
+          seed: e.seed,
+          minCommanders: e.minCommanders,
+          bar: noHarm ? 'no-harm' : 'rise',
+        }),
+        baseline.easeReport,
+        graded.easeReport,
+      );
       gateLines = [
         `## Gate (held-out player decks, ${split}; the regression fixtures are the fourth check, run separately): ${gate.pass ? 'PASS' : 'FAIL'} (${noHarm ? 'no-harm bar: recall holds' : 'rise bar: recall rises'})`,
         '',
@@ -2453,6 +2465,7 @@ export async function evalHoldout({
     const stamp = new Date().toISOString().replace(/[:.]/g, '-');
     writeFileSync(path.join(dir, `eval-${stamp}.md`), report);
     writeFileSync(path.join(dir, `eval-${stamp}.json`), JSON.stringify({ summaries, slices, extras, gate: gateLines }, null, 2));
+    if (baseline.easeReport?.pass === false) process.exitCode = 1;
     console.log(report);
     console.log(`eval:holdout: report in ${dir} (${Math.round((Date.now() - started) / MS_PER_SECOND)} s).`);
   } finally {

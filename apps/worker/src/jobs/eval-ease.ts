@@ -4,6 +4,7 @@ import {
   packedEaseScores,
   quantileEaseScore,
   type EaseContext,
+  type GateResult,
   type EaseModel,
   type EaseOptions,
   type NeighbourIndex,
@@ -79,19 +80,31 @@ export function nearCopies(index: NeighbourIndex, cards: readonly number[], jacc
 export const newEaseCoverage = () => ({ own: 0, colour: 0, none: 0, neutral: 0 });
 export type EaseCoverage = ReturnType<typeof newEaseCoverage>;
 
-export function reportEaseCoverage(label: string, counts: EaseCoverage): string {
+export function easeCoverageCheck(label: string, counts: EaseCoverage) {
   const { own, colour, none, neutral } = counts;
   const line = label + ' EASE candidate reads: own ' + own + ', colour ' + colour + ', none ' + none + ', neutral ' + neutral + '.';
   const failure = !own && !colour ? 'No model supplied a feature.' : own + colour === neutral ? 'Every model read was neutral.' : null;
-  if (failure) {
-    // Let all arms finish and their reports flush before the CLI exits unsuccessfully.
-    process.exitCode = 1;
-    const failed = line + ' FAIL: ' + failure;
-    console.log(failed);
-    return failed;
-  }
-  console.log(line);
-  return line;
+  return { name: 'EASE coverage', pass: failure === null, detail: failure ? line + ' FAIL: ' + failure : line };
+}
+
+/** Journey reports have no holdout gate. Finish writing all arms before the CLI exits. */
+export function reportEaseCoverage(label: string, counts: EaseCoverage): string {
+  const check = easeCoverageCheck(label, counts);
+  if (!check.pass) process.exitCode = 1;
+  console.log(check.detail);
+  return check.detail;
+}
+
+export function withEaseCoverage(gate: GateResult, ...checks: (ReturnType<typeof easeCoverageCheck> | undefined)[]): GateResult {
+  const required = checks.filter((check) => check !== undefined);
+  return { ...gate, pass: gate.pass && required.every((check) => check.pass), checks: [...gate.checks, ...required] };
+}
+
+/** Check raw counts again on resume. No fitted row can be released from an invalid run. */
+export function rankerExportDecision(fit: EaseCoverage, grade: EaseCoverage, stale?: EaseCoverage) {
+  const checks = [easeCoverageCheck('Fit', fit), easeCoverageCheck('Grade', grade)];
+  if (stale) checks.push(easeCoverageCheck('Stale', stale));
+  return { allowExport: checks.every((check) => check.pass), lines: checks.map((check) => check.detail) };
 }
 
 export function evalEaseContext(
