@@ -2,7 +2,16 @@ import { describe, expect, it } from 'vitest';
 import { parseBracketRules } from '@mtg/core/commander';
 import { easeModelOf, easeGram, invertSpdInPlace, neighbourIndex } from '@mtg/core/scoring';
 import type { BracketData } from '../lib/bracket-data';
-import { evalEaseModels, nearCopies, evalEaseContext, newEaseCoverage, reportEaseCoverage } from './eval-ease';
+import {
+  evalEaseModels,
+  nearCopies,
+  evalEaseContext,
+  newEaseCoverage,
+  reportEaseCoverage,
+  easeCoverageCheck,
+  withEaseCoverage,
+  rankerExportDecision,
+} from './eval-ease';
 import { TOPDECK_SOURCE, type CatalogCard } from '../lib/corpus';
 import {
   aggregate,
@@ -24,17 +33,50 @@ const DECKS = [
 const JACCARD = 0.6;
 
 describe('v4 candidate coverage', () => {
+  const healthy = { own: 1, colour: 0, none: 0, neutral: 0 };
+  const failed = { ...healthy, neutral: 1 };
+  it('fails a passing holdout gate when the candidate has no model-backed reads', () => {
+    const gate = { pass: true, difference: { mean: 1, low: 1, high: 1, halfWidth: 0 }, checks: [] };
+    const result = withEaseCoverage(gate, undefined, easeCoverageCheck('Holdout', failed));
+    expect(result.pass).toBe(false);
+    expect(result.checks).toEqual([
+      { name: 'EASE coverage', pass: false, detail: expect.stringContaining('FAIL: Every model read was neutral') },
+    ]);
+    expect(withEaseCoverage(gate, undefined)).toEqual(gate);
+    expect(withEaseCoverage({ ...gate, pass: false }, easeCoverageCheck('Holdout', healthy)).pass).toBe(false);
+  });
+  it('blocks every ranker export after a failed Fit, including restored checkpoint counts', () => {
+    const restored = structuredClone({ fitReads: failed, reads: healthy });
+    const result = rankerExportDecision(restored.fitReads, restored.reads);
+    expect(result.allowExport).toBe(false);
+    expect(result.lines[0]).toMatch(/Fit EASE .*FAIL/);
+    expect(rankerExportDecision(healthy, healthy).allowExport).toBe(true);
+    expect(rankerExportDecision(healthy, newEaseCoverage()).allowExport).toBe(false);
+    expect(rankerExportDecision(healthy, healthy, failed).allowExport).toBe(false);
+  });
+  function failedReport(reads: ReturnType<typeof newEaseCoverage>) {
+    const previous = process.exitCode;
+    try {
+      process.exitCode = 0;
+      const report = reportEaseCoverage('Add', reads);
+      expect(process.exitCode).toBe(1);
+      expect(report).toContain('none 1');
+      return report;
+    } finally {
+      process.exitCode = previous;
+    }
+  }
   it('rejects missing models and all-neutral reads, but counts known sparse zeroes', () => {
     const reads = newEaseCoverage();
     evalEaseContext(null, [], [1], 1, 0.9, [], reads).input(1);
     expect(reads.none).toBe(1);
-    expect(() => reportEaseCoverage('Add', reads)).toThrow('No model');
+    expect(failedReport(reads)).toContain('FAIL: No model');
     const gram = easeGram(DECKS, { lambdaShare: 0.25, minSupport: 1, maxItems: 10 })!;
     invertSpdInPlace(gram.g, gram.n);
     const fitted = { model: easeModelOf(gram, gram.g), colour: false, copies: neighbourIndex(DECKS) };
     const context = evalEaseContext(fitted, [1], [99, 9], 1, 0.9, [], reads);
     context.input(99);
-    expect(() => reportEaseCoverage('Add', reads)).toThrow('Every model read was neutral');
+    expect(failedReport(reads)).toContain('FAIL: Every model read was neutral');
     expect(context.input(9)?.own).toBe(0);
     expect(reportEaseCoverage('Add', reads)).toContain('own 2, colour 0, none 1, neutral 1');
   });

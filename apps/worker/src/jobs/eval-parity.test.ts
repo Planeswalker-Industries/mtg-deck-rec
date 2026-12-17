@@ -3,6 +3,9 @@ import {
   byStaple,
   fitEase,
   learnedAddFeatures,
+  learnedAddBreakdown,
+  LEARNED_ADD_FEATURES_V2,
+  rankSwaps,
   LEARNED_ADD_FEATURES_V4,
   neighbourIndex,
   packedEaseRows,
@@ -13,13 +16,16 @@ import {
   type RankCorpus,
   type LearnedRanker,
 } from '@mtg/core/scoring';
-import * as features from '../../../../packages/core/src/scoring/learned-adds';
+
 import { TEST_CORPUS_SETTINGS, TEST_SCORING } from '../../../../packages/core/src/scoring/test-config';
+import { logError } from '../../../web/src/lib/server/error-log';
 import { selectDeckScoring } from '../../../web/src/lib/server/scoring-config';
 import { evalEaseContext } from './eval-ease';
 import { contextFor, suggestedAdds, type EvalDeck, type SetModel, type Data, type Settings } from './eval-holdout';
 import { fittedAddInputs } from './eval-ranker';
 
+// Mock the defining module so the barrel export and rank.ts observe the same spy.
+vi.mock('../../../../packages/core/src/scoring/learned-adds', { spy: true });
 vi.mock('../../../web/src/lib/server/error-log', () => ({ logError: vi.fn() }));
 
 // Synthetic row isolates the pair and model columns. The test compares every input before scoring.
@@ -125,7 +131,7 @@ it.each(['own', 'global'] as const)(
     };
     const app = selectDeckScoring({ scoring, ease: { ...ease, enabled: true }, deckLearned: learned }, 'add', payload, visible);
     expect(app.scoring.learned?.version).toBe(4);
-    const spy = vi.spyOn(features, 'learnedAddBreakdown');
+    const spy = vi.mocked(learnedAddBreakdown).mockClear();
     try {
       const read = () => spy.mock.calls.map(([x]) => Array.from(x));
       const served = rankAdds({
@@ -159,7 +165,112 @@ it.each(['own', 'global'] as const)(
       const pair = names.indexOf('pair affinity');
       expect(read()[0]![pair]).toBeGreaterThan(vectors[0]![pair]!);
     } finally {
-      spy.mockRestore();
+      spy.mockClear();
     }
   },
 );
+
+const baseNames = [...LEARNED_ADD_FEATURES_V2];
+const base: LearnedRanker = {
+  version: 2,
+  features: baseNames,
+  weights: baseNames.map(() => 0),
+  mean: baseNames.map(() => 0),
+  scale: baseNames.map(() => 1),
+  calibration: learned.calibration,
+  params: learned.params,
+  fittedOn: 'synthetic baseline',
+};
+const enabled = { scoring: { ...scoring, learned: base }, ease: { ...ease, enabled: true }, deckLearned: learned };
+const packed = {
+  format: 1,
+  colour: false,
+  card_ids: Array.from(model.items),
+  rows: [...packedEaseRows(model, visible, ease.links)].map(([id, row]) => [id, Buffer.from(row).toString('base64')]),
+};
+it.each([
+  { name: 'malformed row', payload: { ...packed, rows: [[1, '!']] }, override: {} },
+  { name: 'missing EASE field', payload: undefined, override: {} },
+  { name: 'link count mismatch', payload: packed, override: { links: 25 } },
+  { name: 'neutral mismatch', payload: packed, override: { neutralQuantile: 0.5 } },
+])('uses v2 and opens one recs.ease ticket for $name', ({ payload, override }) => {
+  for (const step of ['add', 'fix', 'swap'] as const) {
+    vi.mocked(logError).mockClear();
+    const result = selectDeckScoring({ ...enabled, ease: { ...enabled.ease, ...override } }, step, payload, visible);
+    expect(result.scoring.learned).toBe(base);
+    expect(result.easeFor).toBeUndefined();
+    expect(logError).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ area: 'recs.ease', context: { step } }));
+  }
+});
+
+it('reports a missing deck row only when enabled', () => {
+  vi.mocked(logError).mockClear();
+  const result = selectDeckScoring({ ...enabled, deckLearned: undefined }, 'add', packed, visible);
+  expect(result.scoring.learned).toBe(base);
+  expect(logError).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ area: 'recs.ease' }));
+});
+
+it('keeps v2 Add and the Swap and Fix blends when disabled or absent', () => {
+  vi.mocked(logError).mockClear();
+  for (const config of [undefined, { ...ease, enabled: false }]) {
+    for (const step of ['add', 'swap', 'fix'] as const) {
+      const result = selectDeckScoring({ ...enabled, ease: config }, step, undefined, visible);
+      expect(result.scoring.learned).toBe(step === 'add' ? base : null);
+      expect(result.easeFor).toBeUndefined();
+    }
+  }
+  expect(logError).not.toHaveBeenCalled();
+});
+
+it('keeps explicit zeroes for a valid lookup with no model', () => {
+  vi.mocked(logError).mockClear();
+  expect(selectDeckScoring(enabled, 'add', null, visible).easeFor?.(candidates).input(2)).toEqual({ own: 0, colour: 0 });
+  expect(logError).not.toHaveBeenCalled();
+});
+
+it('omits the outgoing Swap target from EASE while preserving the remaining deck', () => {
+  const target = 1;
+  const selected = selectDeckScoring(enabled, 'swap', packed, visible, target);
+  const remaining = evalEaseContext(
+    { model, colour: false, copies: neighbourIndex(training) },
+    [10],
+    candidates,
+    ease.links,
+    ease.neutralQuantile,
+    [],
+  );
+  const full = selectDeckScoring(enabled, 'add', packed, visible).easeFor!(candidates);
+  const expected = candidates.map((id) => remaining.input(id));
+  expect(candidates.map((id) => full.input(id))).not.toEqual(expected);
+  const reads = vi.fn<typeof remaining.input>();
+  const result = rankSwaps(
+    {
+      target: cards.get(target)!,
+      corpus,
+      candidates: candidates.map((cardId) => ({
+        cardId,
+        card: cards.get(cardId)!,
+        tagSimilarity: 1,
+        stapleScore: 0,
+        functionalTwin: false,
+        matchedTags: [],
+        rates: rates(cardId),
+      })),
+    },
+    {
+      context: contextFor(deck, visible, asked.bracket),
+      limit: candidates.length,
+      ownedBoost: 0,
+      scoring: selected.scoring,
+      learned: selected.scoring.learned,
+      month: deck.month,
+      easeFor: (ids) => {
+        const actual = selected.easeFor!(ids);
+        reads.mockImplementation(actual.input);
+        return { input: reads };
+      },
+    },
+  );
+  expect(result.suggestions).toHaveLength(candidates.length);
+  expect(reads.mock.results.map((r) => r.value)).toEqual(expected);
+});

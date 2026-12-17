@@ -70,7 +70,10 @@ async function main() {
   const deckRow = parseLearnedRanker(values.get("learned_ranker_deck"));
   const deckModel = deckRow?.version ?? null;
   const gate = process.env.T146_ADD_GATE === "1";
-  await cachedConfig("scoring", async () => config);
+  // This diagnostic compares the T146 v2 arms, even after the deck ranker is enabled.
+  const cacheBaseline = (scoring: typeof config) =>
+    cachedConfig("scoring", async () => ({ scoring, ease: undefined, deckLearned: undefined }));
+  await cacheBaseline(config);
   const model = config.learned?.version ?? null;
   process.stderr.write(`Hosted learned_ranker version: ${model}; learned_ranker_deck version: ${deckModel}\n`);
   if (deckRow?.version === 4) process.stderr.write(`V4 provenance: ${deckRow.fittedOn}; ${JSON.stringify(deckRow.ease)}\n`);
@@ -145,12 +148,12 @@ async function main() {
           });
           assert.equal(gatedConfig.affinity.addPairGatePlayedMin, 0.01, "Candidate switch did not load");
           dropCachedConfig("scoring");
-          await cachedConfig("scoring", async () => gatedConfig);
+          await cacheBaseline(gatedConfig);
           try {
             return ranked(await getAddSuggestions(db, { context, collection, limitPerCategory: Number.MAX_SAFE_INTEGER }));
           } finally {
             dropCachedConfig("scoring");
-            await cachedConfig("scoring", async () => config);
+            await cacheBaseline(config);
           }
         })()
       : null;

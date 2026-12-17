@@ -67,7 +67,7 @@ import {
 import { EasePool } from '../lib/ease-pool';
 import {
   newEaseCoverage,
-  reportEaseCoverage,
+  rankerExportDecision,
   type EaseCoverage,
   evalEaseContext,
   evalEaseModels,
@@ -1230,7 +1230,7 @@ type FittedModel = (typeof MODELS)[number] & { columns: number[]; fit: LogitFit 
 interface Checkpoint {
   reads: EaseCoverage;
   staleReads: EaseCoverage;
-  fitReport: string;
+  fitReads: EaseCoverage;
   signature: string;
   fitGraded: number;
   models: FittedModel[];
@@ -2075,7 +2075,7 @@ export async function evalRanker({
     without: pinned,
     // The v2 inputs: band counts from the tally's own rule and each deck's asked bracket (T114).
     ...(bandMatched ? { bandMatched } : {}),
-    counting: 'bands-v2-ease-reads',
+    counting: 'bands-v2-ease-fit-counts',
   });
   const checkpointFile = path.join(
     DATA_DIR,
@@ -2130,7 +2130,7 @@ export async function evalRanker({
   let appRanker: LearnedRanker | null = checkpoint?.appRanker ?? null;
   let pinnedRanker: LearnedRanker | null = checkpoint?.pinnedRanker ?? null;
   let easeRanker: LearnedRanker | null = checkpoint?.easeRanker ?? null;
-  let fitReport = checkpoint?.fitReport ?? '';
+  const fitReads = checkpoint?.fitReads ?? world.ease.reads;
   if (!checkpoint) {
     // Fit set: candidates and features, kept for fitting, then let go.
     const fitGroups: RankGroup[] = [];
@@ -2150,7 +2150,6 @@ export async function evalRanker({
           });
       }),
     );
-    fitReport = reportEaseCoverage('Fit', world.ease.reads);
     appRanker = clock.time('fitting', () =>
       exportedRanker(appGroups, world.appDims, snapshot.takenAt, heldAfter, world.spec.params, config.countTopdeckDecks),
     );
@@ -2221,7 +2220,7 @@ export async function evalRanker({
       saveCheckpoint(checkpointFile, {
         reads,
         staleReads,
-        fitReport,
+        fitReads,
         signature,
         fitGraded,
         models,
@@ -2400,12 +2399,12 @@ export async function evalRanker({
 
   const summaries = summarizeArms(grader, e);
   const bucketNames = Object.keys(summaries[0]?.buckets ?? {}).sort();
+  const decision = rankerExportDecision(fitReads, reads, staleKeep ? staleReads : undefined);
   const lines = [
     '# Learned ranker experiment',
     '',
-    fitReport,
-    reportEaseCoverage('Grade', reads),
-    ...(staleKeep ? [reportEaseCoverage('Stale', staleReads)] : []),
+    ...(!decision.allowExport ? ['FAIL: EASE coverage. No model or SQL exports were written.', ''] : []),
+    ...decision.lines,
     '',
     `Run ${new Date().toISOString()} on the ${snapshot.remote ? 'hosted' : 'local'} snapshot of ${snapshot.takenAt}: ${deckCount} decks; ` +
       `held out every deck updated after ${heldAfter}, ${final ? 'final' : 'development'} half (${evalGraded} graded of ${heldOutCount}); weights fitted on ${fitGraded} older decks; ` +
@@ -2465,20 +2464,22 @@ export async function evalRanker({
       `${Math.round(pool.busyMs / MS_PER_SECOND)} s inverting over ${pool.size} workers.`,
     '',
   );
-  const exportStamp = new Date().toISOString().replace(/[:.]/g, '-');
-  const exported = writeExport(ranker, exportStamp, bandMatched ? 'band' : '');
-  lines.push(`Exported weights: ${exported.json}; SQL for app_config.learned_ranker: ${exported.sql}.`, '');
-  if (pinnedRanker) {
-    const variant = writeExport(pinnedRanker, exportStamp, `without-${pinnedSlug(LEARNED_ADD_FEATURES_V2, pinned)}`);
-    const rollback = writeRollback(snapshot.learnedRanker, exportStamp);
-    lines.push(`"${pinnedArm}" row: ${variant.json}; SQL: ${variant.sql}; rollback to the snapshot's live row: ${rollback}.`, '');
-  }
-  if (easeRanker) {
-    // The v4 row for the journey test (`--journey --ease-row`): JSON only, never SQL (nothing serves EASE yet).
-    const file = path.join(DATA_DIR, 'eval-cache', `learned-ranker-v4-ease${easeLinks ? `-top${easeLinks}` : ''}-${exportStamp}.json`);
-    mkdirSync(path.dirname(file), { recursive: true });
-    writeFileSync(file, JSON.stringify(easeRanker, null, 2));
-    lines.push(`v4 row, v2 + EASE (evaluation only, for \`--journey --ease-row\`): ${file}.`, '');
+  if (decision.allowExport) {
+    const exportStamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const exported = writeExport(ranker, exportStamp, bandMatched ? 'band' : '');
+    lines.push(`Exported weights: ${exported.json}; SQL for app_config.learned_ranker: ${exported.sql}.`, '');
+    if (pinnedRanker) {
+      const variant = writeExport(pinnedRanker, exportStamp, `without-${pinnedSlug(LEARNED_ADD_FEATURES_V2, pinned)}`);
+      const rollback = writeRollback(snapshot.learnedRanker, exportStamp);
+      lines.push(`"${pinnedArm}" row: ${variant.json}; SQL: ${variant.sql}; rollback to the snapshot's live row: ${rollback}.`, '');
+    }
+    if (easeRanker) {
+      // The v4 row for the journey test (`--journey --ease-row`): JSON only, never SQL (nothing serves EASE yet).
+      const file = path.join(DATA_DIR, 'eval-cache', `learned-ranker-v4-ease${easeLinks ? `-top${easeLinks}` : ''}-${exportStamp}.json`);
+      mkdirSync(path.dirname(file), { recursive: true });
+      writeFileSync(file, JSON.stringify(easeRanker, null, 2));
+      lines.push(`v4 row, v2 + EASE (evaluation only, for \`--journey --ease-row\`): ${file}.`, '');
+    }
   }
   const report = lines.join('\n');
   const dir = path.join(DATA_DIR, 'reports');
@@ -2490,6 +2491,7 @@ export async function evalRanker({
     JSON.stringify(
       {
         summaries,
+        coverage: decision,
         models: models.map((m) => ({
           name: m.name,
           features: m.columns.map((i) => FEATURES[i]?.name),
@@ -2502,6 +2504,7 @@ export async function evalRanker({
       2,
     ),
   );
+  if (!decision.allowExport) process.exitCode = 1;
   if (checkpointFile) rmSync(checkpointFile, { force: true });
   await pool.close();
   console.log(report);
