@@ -12,6 +12,7 @@ import {
   type SwapPool,
   type SwapPoolCandidate,
 } from './rank';
+import { pmiIndex } from './affinity';
 import { comboResultWeight } from './combos';
 import { rankCompanionOf } from './companion';
 import { LEARNED_ADD_FEATURES_V2, LEARNED_ADD_FEATURES_V4, type LearnedRanker } from './learned-adds';
@@ -120,6 +121,66 @@ const addsWith = (owned: [number, number][], builtDecks: BuiltDeck[] = [], mode:
     standIns: cards,
     limitPerCategory: 10,
   });
+
+describe('rankAdds pair gate (T146)', () => {
+  const bandedCorpus: RankCorpus = { ...corpus, bandDeckCounts: [300, 150, 50, 50] };
+  const lowBand: CardPlayRates = { ...rates(0.2), bandDecksWith: [100, 0, 0, 0] };
+  const higherBands: CardPlayRates = { ...rates(0.2), bandDecksWith: [0, 0, 5, 20] };
+  const anchors = new Map([[1, higherBands], [10, lowBand]]);
+  const pairs = pmiIndex([[1, 2, 20], [1, 3, 5], [10, 3, 20]]);
+  const emptyPairs = pmiIndex([]);
+  const scoreByAffinity = {
+    ...TEST_SCORING,
+    weights: { ...TEST_SCORING.weights, add: { ...TEST_SCORING.weights.add, corpus: 0, role: 0, deck: 1 } },
+  };
+  const adds = (source: 'own' | 'global', overrides: Partial<Parameters<typeof rankAdds>[0]> = {}) =>
+    rankAdds({
+      context: { ...context('first', [1, 10]), ownership: null },
+      poolIds: [3],
+      cards,
+      rates: new Map([[2, lowBand], [3, higherBands]]),
+      deckRates: anchors,
+      roles: new Map(),
+      corpus: bandedCorpus,
+      roleTargets: [],
+      roleTags: new Map(),
+      ownedBoost: 0,
+      scoring: { ...scoreByAffinity, affinity: { ...scoreByAffinity.affinity, addPairGatePlayedMin: 0.1 } },
+      availability: null,
+      affinity: {
+        lifts: { own: source === 'own' ? pairs : emptyPairs, global: source === 'global' ? pairs : emptyPairs },
+        weights: new Map([[1, { rate: 0.2, keyDecks: 50 }], [10, { rate: 0.2, keyDecks: 50 }]]),
+        neighbours: [2],
+      },
+      limitPerCategory: 10,
+      ...overrides,
+    }).groups.flatMap((group) => group.suggestions);
+
+  it.each(['own', 'global'] as const)('gates both endpoints of %s pairs at the asked band and higher', (source) => {
+    const suggestions = adds(source);
+    expect(suggestions.map((s) => s.card.id)).toEqual([3, 2]);
+    expect(suggestions[0]?.pairedWith).toEqual([1]);
+    expect(suggestions[0]?.score.components.deck).toBeGreaterThan(0);
+    expect(suggestions[1]?.pairedWith).toBeUndefined();
+    expect(suggestions[1]?.score.components.deck).toBe(0);
+  });
+
+  it('keeps ungated scores when the threshold or deck rates are absent', () => {
+    const ungated = adds('own', { scoring: scoreByAffinity });
+    expect(ungated.find((s) => s.card.id === 2)?.pairedWith).toEqual([1]);
+    expect(ungated.find((s) => s.card.id === 3)?.pairedWith).toEqual([10, 1]);
+    expect(adds('own', { deckRates: null })).toEqual(ungated);
+  });
+
+  it('uses all-bracket rates for sparse bands and skips the gate for thin commanders', () => {
+    const ungated = adds('global', { scoring: scoreByAffinity });
+    const sparseBands: RankCorpus = { ...bandedCorpus, bandDeckCounts: [470, 10, 10, 10] };
+    expect(adds('global', { corpus: sparseBands })).toEqual(ungated);
+    expect(adds('global', { corpus: { ...bandedCorpus, effectiveDeckCount: 10 } }).map((s) => s.pairedWith)).toEqual(
+      ungated.map((s) => s.pairedWith),
+    );
+  });
+});
 
 describe('rankAdds with a collection (T059)', () => {
   it("suggests only what the collection supplies in 'only' mode, and lists better unowned cards to buy", () => {

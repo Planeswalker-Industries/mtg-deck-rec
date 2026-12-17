@@ -134,6 +134,11 @@ export const scoringConfigSchema = z.object({
     lowAffinityCuts: z.boolean(),
     /** Cards the deck's strongest pairs point to, added to the add pool. */
     neighbours: z.int().min(0),
+    /**
+     * Add pair gate (T146): both cards in an own or global pair must reach this played rate in the asked band
+     * or higher. Uses the Build pair gate's fallbacks for thin or missing data. Absent: no Add gate.
+     */
+    addPairGatePlayedMin: share.optional(),
   }),
   /** Building a deck from a commander and a bracket (T063). Builds rank by `weights.add`, the one marginal-value function. */
   build: z.object({
