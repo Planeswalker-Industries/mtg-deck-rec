@@ -9,7 +9,9 @@
  *   cd apps/web && yarn tsx --env-file=.env.local scripts/search-parity-check.ts
  *
  * Against a deployment, with env files holding its Supabase URL, publishable key and the search API's URL and read
- * token (read-only: nothing here writes, and the sections that ask the index directly never open an error ticket):
+ * token. Nothing here writes, provided the env files hold no `SUPABASE_SECRET_KEY`: sections 1-3 read through
+ * `fromIndex`, which opens an error ticket when the index fails and that key is set (sections 4-5 ask the index
+ * directly and never do):
  *   cd apps/web && yarn tsx --env-file=.env.hosted --env-file=../worker/.env.hosted.readonly scripts/search-parity-check.ts
  */
 import { CURVE_TOP_MANA_VALUE } from "@mtg/core/journey";
@@ -231,6 +233,7 @@ async function main() {
   ]);
   if (bigErr ?? smallErr) throw new Error((bigErr ?? smallErr)!.message);
   const sampledKeys = [...biggest, ...smallest];
+  check("commander keys sampled", sampledKeys.length > 0, `${sampledKeys.length} keys from commander_stats`);
   for (const { commander_key_id: keyId, deck_count: decks } of sampledKeys) {
     const label = `commander cards for key ${keyId} (${decks} deck${decks === 1 ? "" : "s"})`;
     // Read past the cut-off so the rows tied with it are in hand. The column is `real`, so the tie group is found by
@@ -265,7 +268,7 @@ async function main() {
     const missing = [...expected].filter((id) => !got.includes(id));
     check(
       label,
-      extra.length === 0 && missing.length === 0,
+      expected.size > 0 && extra.length === 0 && missing.length === 0,
       `${expected.size - missing.length}/${expected.size} agreed outside a tie group of ${tied.size}` +
         (extra.length + missing.length === 0
           ? ""
@@ -305,7 +308,13 @@ async function main() {
       slugs.length > 0 && misses.length === 0,
       `${slugs.length - misses.length}/${slugs.length} slugs found${misses.length ? `, first miss: ${misses[0]?.slug}` : ""}`,
     );
-    const phantom = await index.pageExists(kind, MADE_UP_SLUG);
+    let phantom: boolean;
+    try {
+      phantom = await index.pageExists(kind, MADE_UP_SLUG);
+    } catch (err) {
+      check(`a made-up ${kind} page does not`, false, `the index failed: ${err instanceof Error ? err.message : String(err)}`);
+      continue;
+    }
     check(`a made-up ${kind} page does not`, !phantom, phantom ? `the index says "${MADE_UP_SLUG}" exists` : `"${MADE_UP_SLUG}" is a miss`);
   }
 

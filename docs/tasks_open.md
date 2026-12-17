@@ -11,12 +11,6 @@ A ticket is a `### Tnnn: Title` heading, one line `Area · note`, then what is l
 
 ## Now
 
-### T124: Hosted checks
-
-Ops · Claude, with the read-only role and production · Sprint `hosted-checks` (plan 2026-12-16); absorbs the open checks of T032, T033 and the error-tickets build
-
-- [ ] Sprint end: review, mock build, PR `--base develop`
-
 ### T123: Owner chores
 
 Ops · Owner only: dashboards, superuser and the owner's own files · Absorbs T049, T103 and the open steps of T033, T041 and T105

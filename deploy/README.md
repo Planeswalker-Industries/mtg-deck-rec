@@ -98,7 +98,9 @@ POST https://api.github.com/repos/Planeswalker-Industries/mtg-deck-rec/actions/w
 (2026-11-25), with the nightly syncs in between: 35,125 cards, 5,700 commanders, 4,611 tags and 5,760,668
 commander_cards documents. `/metrics.json` gave `typesense_memory_resident_bytes` 1.90 GB and
 `typesense_memory_allocated_bytes` 1.38 GB; `docker stats` gave 1.83 GiB of the 4 GiB cap. commander_cards drives
-the size and grows with the corpus, so check again after a rebuild and raise the cap before resident memory nears it.
+the size and grows with the corpus. A `--rebuild` builds each new collection while the old one is still loaded, so
+it peaks near twice the resident size (about 3.5 GiB now): keep the cap above twice the resident memory, and check
+again after each rebuild.
 To read the metrics without printing the key, run inside the container (the image has no curl):
 `K=$(tr '\0' '\n' </proc/1/cmdline | sed -n 's/^--api-key=//p')`, then send a `GET /metrics.json` over bash
 `/dev/tcp/127.0.0.1/8108` with an `X-TYPESENSE-API-KEY: $K` header.
