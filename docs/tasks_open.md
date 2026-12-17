@@ -15,7 +15,6 @@ A ticket is a `### Tnnn: Title` heading, one line `Area · note`, then what is l
 
 Scoring · Sprint `t125-ease` (plan 2026-12-16), finishing the Codex agent's work; design in the local `docs/plan_files/2026-12-08-ease-serving-design.md`
 
-- [ ] Refit v4 with the gate on the development half; activation and rollback SQL
 - [ ] Serving: switched off matches today exactly; Add, Swap and Fix read v4 when on; failures fall back with a ticket
 - [ ] Final qualification: `eval:holdout`, final-half ranker, journey, `regress`, the Gwen and Rin and Seri comparison
 - [ ] Speed gate (warm p95 +15%, cold affinity +100 ms, cold end-to-end +20%) and the release runbook
