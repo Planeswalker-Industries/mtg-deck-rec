@@ -21,7 +21,6 @@ import { COLOR_ORDER } from '../formats/commander/color-identity';
 import {
   bracketSignals,
   CEDH_BAND_INDEX,
-  BRACKET_BANDS,
   askedBandOf,
   type BracketBand,
   CEDH_BRACKET,
@@ -40,9 +39,9 @@ import {
 } from '../formats/commander/bracket';
 import { COMMANDER_DECK_SIZE } from '../formats/commander/validate';
 import { cardCategory, roleGap, roleShortfalls } from './add';
-import { affinityTracker, deckAffinity, gatePairs, type DeckCardWeight, type PairLifts } from './affinity';
+import { affinityTracker, deckAffinity, type DeckCardWeight, type PairLifts } from './affinity';
 import type { ScoringConfig } from './config';
-import { commanderShare, corpusComponent, neutralCorpusValue, shrunkInclusion, type BracketBandCounts } from './corpus';
+import { commanderShare, corpusComponent, neutralCorpusValue, shrunkInclusion } from './corpus';
 import { effectiveCapUsd, withinBudget } from './budget';
 import { bracketExclusions, overBracket, supportsFinish, winRoutes, type WinPlan, type DeckBracketFacts } from './combos';
 import type { RoleTarget } from './cut';
@@ -76,7 +75,10 @@ import {
   type RankCorpus,
 } from './rank';
 import { groupCorpus } from './groups';
+import { gatePairLifts } from './pair-gate';
 import { blendScore } from './swap';
+
+export { pairGateRate } from './pair-gate';
 
 /**
  * Build a deck from a commander and a bracket (T063). A pure function over loaded rows, so
@@ -188,42 +190,6 @@ export function landTargets(corpus: RankCorpus, identityMask: number, scoring: S
 }
 
 /**
- * A card's played rate for the pair gate: its inclusion under the commander over every bracket (none known reads as 0),
- * or with `bands` 'askedOrHigher' (`build.pairGateBands`, T145) its share of the commander's decks in `band` and every band
- * above it, unsmoothed. Band counts are whole, so each band's decks are scaled by the share of the commander's counted
- * decks that could have run the card (its evidence's `commanderDeckCount`: updated since its release; the rates'
- * own count adds the EDHREC prior's strength), or a new set's cards would read
- * low. The band read falls back to every bracket when the bands hold no decks or under `minDecks` (counted whole: a
- * scaled count under it would send a commander near the bar back to every bracket for most cards), when no decks could
- * have run the card, or when the commander's or the card's band counts are unknown.
- */
-export function pairGateRate(
-  rates: ReadonlyMap<number, CardPlayRates>,
-  corpus: Pick<RankCorpus, 'settings' | 'bandDeckCounts'>,
-  bands: ScoringConfig['build']['pairGateBands'],
-  band: BracketBand,
-): (id: number) => number {
-  const all = (id: number) => rates.get(id)?.commanderRate?.inclusion ?? 0;
-  const counts = corpus.bandDeckCounts;
-  if (bands !== 'askedOrHigher' || !counts) return all;
-  const from = BRACKET_BANDS.indexOf(band);
-  const above = (row: BracketBandCounts) => row.slice(from).reduce((sum, n) => sum + n, 0);
-  // The counted bands sum to the decks behind a rate; cedh holds TopDeck's decks beside them.
-  const counted = counts.slice(0, CEDH_BAND_INDEX).reduce((sum, n) => sum + n, 0);
-  const decks = above(counts);
-  // No decks at all (minDecks 0 lets an empty band set through) reads every bracket rather than dividing by zero.
-  if (decks <= 0 || decks < corpus.settings.minDecks || counted <= 0) return all;
-  return (id) => {
-    const card = rates.get(id);
-    const withCard = card?.bandDecksWith;
-    if (!withCard) return all(id);
-    const eligible = card?.evidence.scope === 'commander' ? card.evidence.commanderDeckCount : 0;
-    const couldRun = decks * Math.min(1, eligible / counted);
-    return couldRun > 0 ? above(withCard) / couldRun : all(id);
-  };
-}
-
-/**
  * The pairs a build reads behind the pair gate (`build.pairGatePlayedMin`, T127): an all-deck pair only when both its
  * cards reach the threshold by their played rate (`pairGateRate`, read at `band`). The commander's own pairs always
  * count unless `build.pairGateOwnPairs` gates them the same way (T145). No gate when none is set, or for a commander
@@ -236,11 +202,8 @@ export function gatedLifts(
   scoring: ScoringConfig,
   band: BracketBand,
 ): PairLifts {
-  const min = scoring.build.pairGatePlayedMin;
-  if (min === undefined || corpus.effectiveDeckCount < corpus.settings.minDecks) return lifts;
-  const rate = pairGateRate(rates, corpus, scoring.build.pairGateBands, band);
-  const pass = (id: number) => rate(id) >= min;
-  return { own: scoring.build.pairGateOwnPairs ? gatePairs(lifts.own, pass) : lifts.own, global: gatePairs(lifts.global, pass) };
+  const { pairGatePlayedMin, pairGateBands, pairGateOwnPairs } = scoring.build;
+  return gatePairLifts(lifts, rates, corpus, pairGatePlayedMin, pairGateBands, band, pairGateOwnPairs);
 }
 
 /** Pair data for a build: the pairs among its candidates and every candidate's weight. */

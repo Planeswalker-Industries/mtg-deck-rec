@@ -70,6 +70,7 @@ import {
   type LearnedRanker,
   type LearnedV2Input,
 } from './learned-adds';
+import { gatePairLifts } from './pair-gate';
 import { blendScore, manaValueProximity } from './swap';
 
 /**
@@ -613,6 +614,7 @@ export function rankAdds({
   poolIds,
   cards,
   rates,
+  deckRates = null,
   roles,
   corpus,
   roleTargets,
@@ -638,6 +640,8 @@ export function rankAdds({
   /** The pool's cards. */
   cards: ReadonlyMap<number, RankCard>;
   rates: ReadonlyMap<number, CardPlayRates>;
+  /** Play rates for the deck's cards, used by the Add pair gate. */
+  deckRates?: ReadonlyMap<number, CardPlayRates> | null;
   /** The deck's main cards' roles and the pool's. */
   roles: ReadonlyMap<number, readonly string[]>;
   corpus: RankCorpus;
@@ -689,9 +693,10 @@ export function rankAdds({
   // The mana component: read only while it has a weight, so a request doesn't pay for the mana base otherwise.
   const manaFixFor = manaFixer(context, cards, deckCards, scoring);
 
+  const askedBand = askedBandOf(context.bracket, context.competitive);
   const corpusOf = (cardId: number) => {
     const r = rates.get(cardId);
-    const b = blendPlayRates(cards.get(cardId), r, corpus, askedBandOf(context.bracket, context.competitive), scoring);
+    const b = blendPlayRates(cards.get(cardId), r, corpus, askedBand, scoring);
     const corpusScore = corpusComponent(
       {
         commanderRate: b?.commanderRate ?? null,
@@ -710,8 +715,13 @@ export function rankAdds({
   const scoredPool = poolWithNeighbours.filter((id) => !excluded.has(id)).map(corpusOf);
   const mainIds = mainDeckIds(context);
   const deckIds = new Set<number>([...context.deck.commanders, ...mainIds]);
+  const pairMin = scoring.affinity.addPairGatePlayedMin;
+  const lifts =
+    affinity && deckRates && pairMin !== undefined
+      ? gatePairLifts(affinity.lifts, new Map([...rates, ...deckRates]), corpus, pairMin, 'askedOrHigher', askedBand, true)
+      : affinity?.lifts;
   const affinityOf = (cardId: number) =>
-    affinity ? deckAffinity(cardId, mainIds, affinity.lifts, affinity.weights, scoring.affinity) : null;
+    affinity && lifts ? deckAffinity(cardId, mainIds, lifts, affinity.weights, scoring.affinity) : null;
   // Cards too new for play data score like a typical candidate: not buried for being new, not promoted either.
   const neutralCorpus = neutralCorpusValue(
     scoredPool.flatMap((p) => (p.corpusScore ? [p.corpusScore.value] : [])),
