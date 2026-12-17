@@ -214,6 +214,7 @@ interface AffinityValue {
   global?: [number, number, number][];
   cards?: [number, number, number][];
   neighbours?: ServingCard[];
+  ease?: unknown;
 }
 
 /**
@@ -239,7 +240,7 @@ function deckAffinityRead(
   });
 }
 
-function affinityOf(data: unknown): { affinity: AffinityInput; neighbourCards: ServingCard[] } {
+function affinityOf(data: unknown): { affinity: AffinityInput; neighbourCards: ServingCard[]; ease: unknown } {
   const value = (data ?? {}) as AffinityValue;
   const neighbourCards = (value.neighbours ?? []).filter((c) => c.card_id !== null);
   return {
@@ -249,6 +250,7 @@ function affinityOf(data: unknown): { affinity: AffinityInput; neighbourCards: S
       neighbours: neighbourCards.flatMap((c) => (c.card_id === null ? [] : [c.card_id])),
     },
     neighbourCards,
+    ease: value.ease,
   };
 }
 
@@ -257,10 +259,11 @@ export async function loadDeckAffinity(
   db: PublicClient,
   cardIds: readonly number[],
   commanderIds: readonly number[],
-): Promise<AffinityInput> {
+): Promise<{ affinity: AffinityInput; ease: unknown }> {
   const { data, error } = await deckAffinityRead(db, { cardIds, commanderIds, neighbours: 0 });
   if (error) throw new Error(`Loading card pairs failed: ${error.message}`);
-  return affinityOf(data).affinity;
+  const { affinity, ease } = affinityOf(data);
+  return { affinity, ease };
 }
 
 /** The deck's complete combos, for deck analysis. */
@@ -294,6 +297,8 @@ export interface ServedAdds {
   deckCards: Map<number, RankCard>;
   /** Card pairs for the deck (T064); the cards they point to are in `pool`. */
   affinity: AffinityInput;
+  /** Optional EASE model rows from the same affinity read. */
+  ease: unknown;
   /**
    * With `deckRates`: the deck's main cards and its commanders with their play rates and roles, as cuts read them
    * (`loadServedCuts`). Fix scores the deck's cards from this, in the round adds already make. Null otherwise.
@@ -372,7 +377,7 @@ export async function loadServedAdds(
   if (combosResult.error) throw new Error(`Loading the deck's combos failed: ${combosResult.error.message}`);
   const { combos, missingCards } = combosOf(combosResult.data ?? []);
   if (affinityResult.error) throw new Error(`Loading card pairs failed: ${affinityResult.error.message}`);
-  const { affinity, neighbourCards } = affinityOf(affinityResult.data);
+  const { affinity, neighbourCards, ease } = affinityOf(affinityResult.data);
   if (deckRolesResult.error) throw new Error(`Loading card roles failed: ${deckRolesResult.error.message}`);
   if (commandersResult.error) throw new Error(`Loading commanders failed: ${commandersResult.error.message}`);
 
@@ -412,6 +417,7 @@ export async function loadServedAdds(
     combos,
     deckCards: new Map([...deckRows].map(([id, row]) => [id, rankCardOf(row)])),
     affinity,
+    ease,
   };
 }
 

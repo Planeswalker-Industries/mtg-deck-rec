@@ -286,8 +286,8 @@ export function learnedV2Input(
  * nonland card's breakdown from its play rates, its deck affinity (passed in: it moves as a build grows) and its card
  * facts, and null for a land or without a learned ranker, where the blend scores instead. An unknown card's rates are
  * the median of the candidates' known ones. A v2 ranker also reads the bracket asked for, the band counts and the
- * card's age against `asked.month`, which it requires. A v4 ranker (T125, evaluation only) reads the deck's EASE scores (`asked.ease`), which it requires; while
- * the deck has nothing to score from, they sit at the fit's mean and carry no weight.
+ * card's age against `asked.month`, which it requires. A v4 ranker (T125) reads the deck's EASE scores (`asked.ease`),
+ * which it requires. A null input reads the fit's mean.
  */
 export function learnedScorer(
   ranker: LearnedRanker | null,
@@ -631,6 +631,7 @@ export function rankAdds({
   month = null,
   companion = null,
   ease = null,
+  easeFor,
   limitPerCategory,
 }: {
   canAdd?: (id: number) => boolean;
@@ -674,8 +675,10 @@ export function rankAdds({
   month?: string | null;
   /** The deck's companion (T126): cards that break its condition are never suggested, combo completions included. */
   companion?: RankCompanion | null;
-  /** The deck's EASE scores, for a v4 learned ranker (T125, evaluation only), which requires them. */
+  /** The deck's EASE inputs, required by a v4 learned ranker (T125). */
   ease?: EaseContext | null;
+  /** Builds EASE inputs using the nonland candidates in this request for the neutral quantile. */
+  easeFor?: (candidates: readonly number[]) => EaseContext;
   limitPerCategory: number;
 }): AddRanking {
   const only = availability !== null && ownedOnly(context);
@@ -744,7 +747,18 @@ export function rankAdds({
     cards,
     corpus,
     staples,
-    { bracket: context.bracket, competitive: context.competitive, month, ease },
+    {
+      bracket: context.bracket,
+      competitive: context.competitive,
+      month,
+      ease:
+        easeFor?.(
+          scoredPool.flatMap(({ cardId }) => {
+            const card = cards.get(cardId);
+            return card && !isFrontLand(card.summary.typeLine) ? [cardId] : [];
+          }),
+        ) ?? ease,
+    },
   );
   const scoreOne = ({ cardId, rates: r, corpusScore }: ReturnType<typeof corpusOf>) => {
     const card = cards.get(cardId);
@@ -904,6 +918,30 @@ function mergeCandidates(first: readonly SwapPoolCandidate[], second: readonly S
 const SWAP_RUNGS: readonly SwapMatch[] = ['tags', 'role', 'slot'];
 const rungOf = (c: Pick<SwapPoolCandidate, 'match'>): SwapMatch => (c.match === 'role' || c.match === 'slot' ? c.match : 'tags');
 
+/**
+ * A swap list under a deck ranker (T125): each rung in the blend's order, then the slots its learned-scored cards
+ * (nonlands) held refilled in the learned order. Lands keep the blend's places, since the two scores are on
+ * different scales.
+ */
+function learnedInBlendSlots<T extends { suggestion: SwapSuggestion; blend: ScoreBreakdown; learned: boolean }>(
+  items: readonly T[],
+  byKey: (score: (s: T) => number) => (a: T, b: T) => number,
+): SwapSuggestion[] {
+  // A twin can show as another candidate's card: each order keeps one copy of a shown card before the slots are
+  // filled, so a later duplicate can't shift a land's place.
+  const onceShown = (ordered: readonly T[]) => {
+    const seen = new Set<number>();
+    return ordered.filter((s) => !seen.has(s.suggestion.card.id) && seen.add(s.suggestion.card.id));
+  };
+  return SWAP_RUNGS.flatMap((rung) => {
+    const inRung = items.filter((s) => s.suggestion.match === rung);
+    const blendOrder = onceShown([...inRung].sort(byKey((s) => s.blend.total)));
+    const learnedOrder = onceShown(inRung.filter((s) => s.learned).sort(byKey((s) => s.suggestion.score.total)));
+    let next = 0;
+    return blendOrder.map((s) => (s.learned ? (learnedOrder[next++] ?? s) : s).suggestion);
+  });
+}
+
 /** Each rung best first; a lower rung joins only while the rungs above give fewer than `min`. */
 function ladder(sorted: readonly SwapSuggestion[], min: number): SwapSuggestion[] {
   const out: SwapSuggestion[] = [];
@@ -935,6 +973,9 @@ export function rankSwaps(
     excluded = NO_EXCLUSIONS,
     affinity = null,
     companion = null,
+    learned = null,
+    month = null,
+    easeFor,
   }: {
     context: RecContext;
     limit: number;
@@ -954,6 +995,12 @@ export function rankSwaps(
     excluded?: ReadonlySet<number>;
     /** Card pairs for the deck (T064): a replacement's `deck` component, against the deck without the target. */
     affinity?: AffinityInput | null;
+    /** A deck ranker for this Swap request. Static alternatives use the blend. */
+    learned?: LearnedRanker | null;
+    /** The current month for card ages in the learned scorer. */
+    month?: string | null;
+    /** EASE inputs from the deck without the target, with neutral over its nonland candidates. */
+    easeFor?: (candidates: readonly number[]) => EaseContext;
     /** The deck's companion (T126): replacements that break its condition are left out. */
     companion?: RankCompanion | null;
   },
@@ -973,6 +1020,21 @@ export function rankSwaps(
   );
   const owns = ownsWith(availability);
   const deckWithoutTarget = mainDeckIds(context).filter((id) => id !== target.id);
+  const learnedScore =
+    learned &&
+    learnedScorer(
+      learned,
+      candidates,
+      new Map(candidates.map(({ cardId, card }) => [cardId, card])),
+      pool.corpus,
+      new Map(candidates.map(({ cardId, stapleScore }) => [cardId, stapleScore])),
+      {
+        bracket: context.bracket,
+        competitive: context.competitive,
+        month,
+        ease: easeFor?.(candidates.flatMap(({ cardId, card }) => (isFrontLand(card.summary.typeLine) ? [] : [cardId]))),
+      },
+    );
 
   // undefined: no corpus loaded at all. null: too new to judge by play rates.
   const corpusScores = new Map(
@@ -1038,20 +1100,40 @@ export function rankSwaps(
         corpusScore ? { ...baseWeights, corpus: baseWeights.corpus * corpusScore.weightScale } : baseWeights,
       ),
     };
-    return [{ suggestion, supplied: owning.supplied }];
+    // A deck ranker scores nonlands only; a land keeps the blend, so the two kinds never share one scale (T125).
+    const learned = learnedScore?.(c.cardId, deck?.value ?? null) ?? null;
+    return [
+      {
+        suggestion: learned ? { ...suggestion, score: learned } : suggestion,
+        blend: suggestion.score,
+        learned: learned !== null,
+        supplied: owning.supplied,
+      },
+    ];
   });
-  const sorted = (only ? scored.filter((s) => s.supplied) : scored)
-    .map((s) => s.suggestion)
-    .sort((a, b) => rankKey(b.score.total, b.owned !== null, ownedBoost) - rankKey(a.score.total, a.owned !== null, ownedBoost));
+  type Scored = (typeof scored)[number];
+  const byKey = (score: (s: Scored) => number) => (a: Scored, b: Scored) =>
+    rankKey(score(b), b.suggestion.owned !== null, ownedBoost) - rankKey(score(a), a.suggestion.owned !== null, ownedBoost);
+  const kept = only ? scored.filter((s) => s.supplied) : scored;
+  const sorted = learnedScore
+    ? learnedInBlendSlots(kept, byKey)
+    : [...kept].sort(byKey((s) => s.suggestion.score.total)).map((s) => s.suggestion);
   const listed = onceEach(ladder(sorted, scoring.swap.ladderMinSuggestions));
   const suggestions = listed.slice(0, limit);
 
   const result: SwapResult = { mode, target, confidence: pool.corpus.confidence, suggestions };
   if (only) {
-    const best = listed.reduce((max, s) => Math.max(max, s.score.total), 0);
+    // Each unowned card is measured against the best listed card scored on its own scale (learned or blend).
+    const learnedIds = new Set(kept.filter((s) => s.learned).map((s) => s.suggestion));
+    const best = (learned: boolean) => listed.reduce((max, s) => (learnedIds.has(s) === learned ? Math.max(max, s.score.total) : max), 0);
     // The buy list stays on the tags rung: a looser match is not worth buying for.
-    const unowned: SwapSuggestion[] = scored.filter((s) => !s.supplied && s.suggestion.match === 'tags').map((s) => s.suggestion);
-    const list: BuySwapSuggestion[] = buyList(unowned, () => best, scoring.collection);
+    const unowned = scored.filter((s) => !s.supplied && s.suggestion.match === 'tags');
+    const scaleOf = new Map(unowned.map((s) => [s.suggestion, s.learned]));
+    const list: BuySwapSuggestion[] = buyList(
+      unowned.map((s) => s.suggestion),
+      (s) => best(scaleOf.get(s) ?? false),
+      scoring.collection,
+    );
     result.buyList = list;
   }
   if (suggestions.length === 0) result.emptyReason = only ? 'NOTHING_OWNED_FITS' : 'NO_CANDIDATES';

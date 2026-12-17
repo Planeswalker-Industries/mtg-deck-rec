@@ -233,6 +233,7 @@ export const ADMIN_SYNC_JOBS = [
   "precompute_pairs",
   "precompute_global_pairs",
   "topdeck_entries",
+  "precompute_ease",
 ] as const;
 
 /**

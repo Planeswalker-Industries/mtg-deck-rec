@@ -279,6 +279,15 @@ card pair is a further typed array outside the heap (22,583 cards in 50 or more 
 with the square of the card count, so the need grows as the corpus does. If the logs show `heap out of memory`, raise
 both variables together and keep the container limit at least 1.2 GB above the heap.
 
+**EASE models (T125).** `precompute-ease` fits one model per commander with at least `minDecks` decks and one per
+colour identity (`app_config.ease`). Once `scheduled` is true the worker refreshes them every `refreshDays`, in the
+background slot it shares with the global pair count, so the two never run together. Measured on the dev PC on
+2026-12-16 with two fit workers (`MAX_FIT_WORKERS`), over 3,437 models from 497,140 decks: a full refit (a `generation`
+bump) took about 18 minutes and peaked at 516 MiB for the whole process; a check with nothing changed took about 30 s.
+Expect both to take longer on the VPS and over the pooler. The weights take about 700 MB in `ease_weights` (2.3 million
+rows). A refit writes only the rows whose bytes changed. A stop takes effect between models, and the models it didn't
+reach stay due for the next run; Ctrl-C on `cli precompute-ease` stops the same way.
+
 ### Deploy checklist (Dokploy)
 
 1. **The search API runs with its crawl secrets.** On the VPS, `curl 127.0.0.1:8090/v1/health` answers
