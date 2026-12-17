@@ -140,6 +140,9 @@ const learnedEaseParamsSchema = z.object({
   minSupport: z.number().int().positive(),
   /** Commanders with fewer training decks than this read their colour identity's model. */
   minDecks: z.number().int().positive(),
+  /** Stored own links per card and candidate quantile used by this fit. */
+  links: z.number().int().positive().optional(),
+  neutralQuantile: finite.min(0).max(1).optional(),
 });
 export type LearnedEaseParams = z.infer<typeof learnedEaseParamsSchema>;
 

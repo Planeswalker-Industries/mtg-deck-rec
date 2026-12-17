@@ -35,24 +35,28 @@ export class EasePool {
   private readonly running = new Map<number, Job>();
   private readonly workers: Worker[];
   private next = 0;
+  private failure: Error | null = null;
   /** Time the workers spent inverting, summed over workers, for the report. */
   busyMs = 0;
 
-  constructor(size = Math.max(MIN_WORKERS, os.availableParallelism() - RESERVED_CORES)) {
+  static recommendedSize(): number {
+    return Math.max(MIN_WORKERS, os.availableParallelism() - RESERVED_CORES);
+  }
+
+  constructor(size = EasePool.recommendedSize()) {
     this.workers = Array.from({ length: size }, () => {
       const worker = new Worker(WORKER_SOURCE, { eval: true });
       worker.unref();
       worker.on('message', ({ id, buffer }: { id: number; buffer: ArrayBuffer }) => {
+        if (this.failure) return;
         const job = this.running.get(id);
         this.running.delete(id);
         this.idle.push(worker);
         this.pump();
         job?.resolve(new Float64Array(buffer));
       });
-      worker.on('error', (error) => {
-        for (const job of this.running.values()) job.reject(error);
-        this.running.clear();
-      });
+      worker.on('error', (error) => this.fail(error));
+      worker.on('exit', (code) => this.fail(new Error(`EASE worker stopped unexpectedly (exit ${code})`)));
       return worker;
     });
     this.idle.push(...this.workers);
@@ -64,6 +68,7 @@ export class EasePool {
 
   /** The inverse of an SPD matrix; the matrix's buffer moves to the worker, so `g` is unusable after the call. */
   invert(g: Float64Array, n: number): Promise<Float64Array> {
+    if (this.failure) return Promise.reject(this.failure);
     return new Promise((resolve, reject) => {
       const started = performance.now();
       this.queue.push({
@@ -97,7 +102,17 @@ export class EasePool {
     }
   }
 
+  private fail(error: Error): void {
+    if (this.failure) return;
+    this.failure = error;
+    for (const job of this.running.values()) job.reject(error);
+    for (const job of this.queue) job.reject(error);
+    this.running.clear();
+    this.queue.length = 0;
+  }
+
   async close(): Promise<void> {
+    this.fail(new Error('EASE worker pool closed'));
     await Promise.all(this.workers.map((w) => w.terminate()));
   }
 }

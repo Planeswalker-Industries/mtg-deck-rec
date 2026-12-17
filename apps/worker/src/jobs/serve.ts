@@ -19,6 +19,7 @@ import { requestAdminAlerts } from '../lib/web-app';
 import { collate } from './collate';
 import { checkIn, serveLookups, triggerCrawl } from './lookups';
 import { precomputeBaseline, precomputeCommanders } from './precompute-commanders';
+import { precomputeEase, scheduledEase } from './precompute-ease';
 import { precomputeGlobalPairs, precomputePairs } from './precompute-pairs';
 import { precomputeScores, scoreSettingsChanged } from './precompute-scores';
 import { precomputeSubstitutes } from './precompute-substitutes';
@@ -92,10 +93,11 @@ const NO_REQUESTS: RunRequests = { duties: new Set(), crawls: [] };
  * Takes every waiting ask from `public.worker_requests`, marking each picked so it runs once. A database without the
  * table yet (the worker can deploy before its migration) or a failed read means no asks this pass.
  */
-async function takeRunRequests(sql: Sql): Promise<RunRequests> {
+async function takeRunRequests(sql: Sql, deferGlobalPairs: boolean): Promise<RunRequests> {
   try {
     const rows = await sql<{ duty: string }[]>`
-      update public.worker_requests set picked_at = now() where picked_at is null returning duty
+      update public.worker_requests set picked_at = now()
+      where picked_at is null and (not ${deferGlobalPairs} or duty <> 'global_pairs') returning duty
     `;
     const duties = new Set<WorkerDuty>();
     const crawls: string[] = [];
@@ -299,6 +301,7 @@ async function due(name: string, check: () => Promise<boolean>): Promise<boolean
  * - the card pairs (T064) of keys whose stats moved, after each collation, and the corpus's every `globalPairsEveryDays`;
  * - an EDHREC fetch every `edhrecEveryDays`, in the background, since it takes hours and lookups must not wait on it;
  *   the corpus's card pairs run in the background too, since the count holds the loop for minutes;
+ * - a scheduled EASE refresh in the background, sharing the rebuild slot with the corpus's card pairs;
  * - a TopDeck sync every `topdeckEveryDays` (T113), in the background like EDHREC (paced by app_config.topdeck), skipped
  *   while the worker has no TopDeck key. Its decks reach the corpus at the next collation.
  *
@@ -309,8 +312,10 @@ async function due(name: string, check: () => Promise<boolean>): Promise<boolean
 export async function serve({ once = false }: { once?: boolean } = {}): Promise<void> {
   const sql = connect();
   let stopping = false;
+  const easeStop = new AbortController();
   const stop = () => {
     stopping = true;
+    easeStop.abort();
     console.log('worker: stopping after the duty in hand');
     // A duty that outlasts the deadline is cut off, but its runs are closed first, so the next worker need not wait
     // out the stale-heartbeat window before it can start those jobs again.
@@ -338,6 +343,7 @@ export async function serve({ once = false }: { once?: boolean } = {}): Promise<
   let topdeck: Promise<void> | null = null;
   let topdeckKeyMissingLogged = false;
   let globalPairs: Promise<void> | null = null;
+  let ease: Promise<void> | null = null;
   let lastCollate = 0;
   let lastAlerts = 0;
   let substitutesPending = false;
@@ -348,7 +354,7 @@ export async function serve({ once = false }: { once?: boolean } = {}): Promise<
       const schedule = await loadSchedule(sql);
       await duty('check-in', () => checkIn(sql));
       await duty('deck lookups', () => serveLookups(sql));
-      const asked = await takeRunRequests(sql);
+      const asked = await takeRunRequests(sql, ease !== null || globalPairs !== null);
       await duty('daily crawl', () => dailyCrawls(sql, schedule));
       // An ask starts the crawl at once: no wait for the hour, and no gap after another trigger.
       for (const source of asked.crawls) await duty(`${source} crawl`, () => triggerCrawl(source, 0));
@@ -376,7 +382,11 @@ export async function serve({ once = false }: { once?: boolean } = {}): Promise<
         await duty('combo pieces', () => precomputeCombos(sql), { announce: true });
         await duty('card pairs', () => precomputePairs(sql), { announce: true });
       }
-      if (!globalPairs && (asked.duties.has('global_pairs') || (await due('corpus card pairs', () => globalPairsDue(sql, schedule))))) {
+      if (
+        !ease &&
+        !globalPairs &&
+        (asked.duties.has('global_pairs') || (await due('corpus card pairs', () => globalPairsDue(sql, schedule))))
+      ) {
         globalPairs = duty('corpus card pairs', () => precomputeGlobalPairs(sql, { rerun: true }), {
           announce: true,
           background: true,
@@ -384,6 +394,21 @@ export async function serve({ once = false }: { once?: boolean } = {}): Promise<
           globalPairs = null;
         });
         if (once) await globalPairs;
+      }
+      if (!stopping && !globalPairs && !ease) {
+        const settings = await scheduledEase(sql, schedule.retryHours).catch((error: unknown) => {
+          console.error('worker: checking whether EASE is due failed:', error);
+          return null;
+        });
+        if (settings) {
+          ease = duty('EASE models', () => precomputeEase(sql, { settings, signal: easeStop.signal }), {
+            announce: true,
+            background: true,
+          }).finally(() => {
+            ease = null;
+          });
+          if (once) await ease;
+        }
       }
       if (!edhrec && !once && (asked.duties.has('edhrec') || (await due('the EDHREC fetch', () => edhrecDue(sql, schedule))))) {
         edhrec = duty('EDHREC fetch', () => syncEdhrec(), { announce: true, background: true }).finally(() => {
@@ -412,6 +437,10 @@ export async function serve({ once = false }: { once?: boolean } = {}): Promise<
   } finally {
     // The corpus's pair count finishes its transaction well inside the stop grace period; an EDHREC fetch keeps its pages.
     if (globalPairs) await globalPairs;
+    if (ease) {
+      easeStop.abort();
+      await ease;
+    }
     // An EDHREC fetch or TopDeck sync still under way keeps what it wrote; its run is closed here and retried after retryHours.
     await abandonOpenRuns(sql, SHUTDOWN_REASON).catch((err: unknown) => console.error('worker: closing the open runs failed:', err));
     clearInterval(heartbeat);

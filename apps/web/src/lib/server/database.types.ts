@@ -1426,6 +1426,83 @@ export type Database = {
           },
         ]
       }
+      ease_models: {
+        Row: {
+          card_ids: number[]
+          checked_at: string
+          color_identity: number | null
+          commander_key_id: number | null
+          deck_hash: string
+          fitted_at: string
+          generation: number
+          id: number
+          links: number | null
+        }
+        Insert: {
+          card_ids: number[]
+          checked_at?: string
+          color_identity?: number | null
+          commander_key_id?: number | null
+          deck_hash: string
+          fitted_at?: string
+          generation: number
+          id?: never
+          links?: number | null
+        }
+        Update: {
+          card_ids?: number[]
+          checked_at?: string
+          color_identity?: number | null
+          commander_key_id?: number | null
+          deck_hash?: string
+          fitted_at?: string
+          generation?: number
+          id?: never
+          links?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ease_models_commander_key_id_fkey"
+            columns: ["commander_key_id"]
+            isOneToOne: true
+            referencedRelation: "commander_keys"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      ease_weights: {
+        Row: {
+          card_id: number
+          model_id: number
+          weights: string
+        }
+        Insert: {
+          card_id: number
+          model_id: number
+          weights: string
+        }
+        Update: {
+          card_id?: number
+          model_id?: number
+          weights?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ease_weights_card_id_fkey"
+            columns: ["card_id"]
+            isOneToOne: false
+            referencedRelation: "cards"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ease_weights_model_id_fkey"
+            columns: ["model_id"]
+            isOneToOne: false
+            referencedRelation: "ease_models"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       error_events: {
         Row: {
           detail: Json
@@ -2999,6 +3076,7 @@ export type Database = {
         Returns: string
       }
       collection_entries_of: { Args: { p_user_id: string }; Returns: Json }
+      collection_share_status: { Args: { p_code: string }; Returns: string }
       collection_shown_printings: {
         Args: { p_card_ids: number[]; p_user_id: string }
         Returns: {
@@ -3006,7 +3084,6 @@ export type Database = {
           printing_id: string
         }[]
       }
-      collection_share_status: { Args: { p_code: string }; Returns: string }
       commander_collector_online: { Args: never; Returns: boolean }
       commander_request_config: { Args: never; Returns: Json }
       commander_request_json: {
@@ -3108,6 +3185,10 @@ export type Database = {
       }
       crawl_used_today: { Args: { p_source: string }; Returns: number }
       deck_build_info: { Args: { p_deck_id: string }; Returns: Json }
+      deck_ease_payload: {
+        Args: { p_deck: number[]; p_key: number; p_mask: number }
+        Returns: Json
+      }
       deck_public_locked: { Args: { p_deck_id: string }; Returns: boolean }
       delete_my_account: { Args: never; Returns: undefined }
       duplicate_deck: {
@@ -3539,6 +3620,7 @@ export type Database = {
         | "precompute_pairs"
         | "precompute_global_pairs"
         | "topdeck_entries"
+        | "precompute_ease"
       sync_status:
         | "running"
         | "succeeded"
@@ -3752,6 +3834,7 @@ export const Constants = {
         "precompute_pairs",
         "precompute_global_pairs",
         "topdeck_entries",
+        "precompute_ease",
       ],
       sync_status: [
         "running",

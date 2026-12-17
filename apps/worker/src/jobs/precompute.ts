@@ -1,12 +1,23 @@
 import { connect } from '../lib/db';
 import { precomputeBaseline, precomputeCommanders } from './precompute-commanders';
+import { precomputeEase } from './precompute-ease';
 import { precomputeGlobalPairs, precomputePairs } from './precompute-pairs';
 import { precomputeScores, scoreSettingsChanged } from './precompute-scores';
 import { precomputeSubstitutes } from './precompute-substitutes';
 import { precomputeCombos, precomputeRoles } from './precompute-tables';
 
 /** The precompute worker's parts (T055), in the order a run takes them. */
-export const PRECOMPUTE_PARTS = ['commanders', 'baseline', 'scores', 'substitutes', 'roles', 'combos', 'pairs', 'global-pairs'] as const;
+export const PRECOMPUTE_PARTS = [
+  'commanders',
+  'baseline',
+  'scores',
+  'substitutes',
+  'roles',
+  'combos',
+  'pairs',
+  'global-pairs',
+  'ease',
+] as const;
 export type PrecomputePart = (typeof PRECOMPUTE_PARTS)[number];
 
 /** What runs when no part is named: everything that skips itself while its inputs haven't moved. */
@@ -22,9 +33,10 @@ export async function precompute({
   parts,
   full = false,
   force = false,
-}: { parts?: PrecomputePart[]; full?: boolean; force?: boolean } = {}): Promise<void> {
+  signal,
+}: { parts?: PrecomputePart[]; full?: boolean; force?: boolean; signal?: AbortSignal } = {}): Promise<void> {
   const sql = connect();
-  const wanted = parts ?? (full ? [...PRECOMPUTE_PARTS] : [...SELF_SKIPPING]);
+  const wanted = parts ?? (full ? PRECOMPUTE_PARTS.filter((part) => part !== 'ease') : SELF_SKIPPING);
   try {
     for (const part of PRECOMPUTE_PARTS) {
       if (!wanted.includes(part)) continue;
@@ -52,6 +64,9 @@ export async function precompute({
           break;
         case 'pairs':
           await precomputePairs(sql, { full, force });
+          break;
+        case 'ease':
+          await precomputeEase(sql, { force: force || full, ...(signal ? { signal } : {}) });
           break;
         case 'global-pairs':
           if ((await precomputeGlobalPairs(sql, { force: force || full })) === 'failed_sanity') return;

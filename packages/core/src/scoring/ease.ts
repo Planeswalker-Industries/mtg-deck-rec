@@ -1,10 +1,11 @@
+/// <reference lib="es2025.float16" />
 /**
  * EASE (Steck, "Embarrassingly Shallow Autoencoders for Sparse Data", WWW 2019): an item-item linear model fitted in
  * closed form on one commander's decks. With G = XᵀX + λI over the decks' card sets and P = G⁻¹, the weight from card i
  * to card j is B_ij = −P_ij / P_jj (B_jj = 0), and a deck's score for card j is Σ_{i in deck} B_ij. Unlike pair lift,
  * which adds each pair's association on its own, the regression discounts cards that say the same thing as each other.
  *
- * Measured in eval:ranker and eval:holdout's cuts (T125); nothing serves it. A commander with too few decks of its own borrows a model fitted on
+ * A commander with too few decks of its own borrows a model fitted on
  * every deck of its colour identity.
  */
 
@@ -205,6 +206,7 @@ export function prunedEaseScores(
   visible: readonly number[],
   keep: readonly number[],
   removed: readonly (readonly number[])[] = [],
+  encode?: (source: number, weights: Float64Array, strongest: number[]) => void,
 ): Map<number, Map<number, number>> {
   const { n, p, items } = model;
   const { query, diag, updates } = downdate(model, visible, removed);
@@ -225,11 +227,15 @@ export function prunedEaseScores(
       weights[j] = j === i ? 0 : -weights[j]! / diag[j]!;
       sizes[j] = j === i ? -1 : Math.abs(weights[j]!);
     }
-    if (most === 0) continue;
+    if (most === 0) {
+      encode?.(i, weights, []);
+      continue;
+    }
     const floor = Float64Array.from(sizes).sort()[n - most]!;
     const strongest: number[] = [];
     for (let j = 0; j < n; j++) if (sizes[j]! >= floor && j !== i) strongest.push(j);
     strongest.sort((a, b) => sizes[b]! - sizes[a]! || a - b);
+    encode?.(i, weights, strongest.slice(0, most));
     for (const [k, sums] of out) for (const j of strongest.slice(0, k)) sums[j]! += weights[j]!;
   }
   return new Map(
@@ -247,6 +253,122 @@ export function prunedEaseScores(
  */
 export interface EaseContext {
   input(cardId: number): LearnedEaseInput | null;
+}
+
+// Format 1 uses little-endian binary16 values, preceded by a uint16 destination for sparse rows.
+const HALF_BYTES = Uint16Array.BYTES_PER_ELEMENT;
+const LINK_BYTES = HALF_BYTES * 2;
+const EASE_FORMAT = 1;
+
+export function packedEaseRows(
+  model: EaseModel,
+  visible: readonly number[],
+  links: number | null,
+  removed: readonly (readonly number[])[] = [],
+): Map<number, Uint8Array> {
+  const rows = new Map<number, Uint8Array>();
+  prunedEaseScores(model, visible, links === null ? [] : [links], removed, (i, weights, strongest) => {
+    const dense = links === null;
+    const bytes = new Uint8Array(dense ? model.n * HALF_BYTES : strongest.length * LINK_BYTES);
+    const view = new DataView(bytes.buffer);
+    let offset = 0;
+    for (let pos = 0; pos < (dense ? model.n : strongest.length); pos++) {
+      const j = dense ? pos : strongest[pos]!;
+      if (!dense) {
+        view.setUint16(offset, j, true);
+        offset += HALF_BYTES;
+      }
+      view.setFloat16(offset, weights[j]!, true);
+      if (!Number.isFinite(view.getFloat16(offset, true))) throw new Error('Invalid EASE weight');
+      offset += HALF_BYTES;
+    }
+    rows.set(model.items[i]!, bytes);
+  });
+  return rows;
+}
+
+function sumPackedRows(items: readonly number[], rows: Map<number, Uint8Array>, links: number | null) {
+  const scores = new Map<number, number>();
+  const sums = new Float64Array(items.length);
+  const stride = links === null ? HALF_BYTES : LINK_BYTES;
+  const count = links === null ? items.length : Math.min(links, items.length - 1);
+  const seen = new Int32Array(items.length);
+  let rowNumber = 0;
+  for (const [source, bytes] of rows) {
+    rowNumber++;
+    if (bytes.length !== count * stride) throw new Error('Invalid EASE row length');
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    for (let k = 0; k < count; k++) {
+      const j = links === null ? k : view.getUint16(k * stride, true);
+      const weight = view.getFloat16((k + 1) * stride - HALF_BYTES, true);
+      if (
+        j >= items.length ||
+        seen[j] === rowNumber ||
+        !Number.isFinite(weight) ||
+        (items[j] === source && (links !== null || weight !== 0))
+      )
+        throw new Error('Invalid EASE link');
+      seen[j] = rowNumber;
+      sums[j]! += weight;
+    }
+  }
+  items.forEach((id, j) => {
+    if (!rows.has(id)) scores.set(id, sums[j]!);
+  });
+  return scores;
+}
+
+/** Evaluation uses the same wire precision after removing near copies from the inverse. */
+export function packedEaseScores(
+  model: EaseModel,
+  visible: readonly number[],
+  links: number | null,
+  removed: readonly (readonly number[])[] = [],
+): Map<number, number> {
+  return sumPackedRows(Array.from(model.items), packedEaseRows(model, visible, links, removed), links);
+}
+
+/**
+ * JSON null is an authoritative miss. A missing field, a row outside the model or the deck, or a row with null weights
+ * (the model holds the card but its stored row is gone) is a serving failure. The server sends one row per model card
+ * in the deck as it clamped it (`serving_limits.deckCards`), so cards past the clamp are absent, not missing.
+ */
+export function decodeEaseScores(payload: unknown, visible: readonly number[], links: number) {
+  if (payload === null) return null;
+  const p = payload as { format: unknown; colour: unknown; card_ids: unknown; rows: unknown };
+  if (
+    p?.format !== EASE_FORMAT ||
+    typeof p.colour !== 'boolean' ||
+    !Array.isArray(p.card_ids) ||
+    !p.card_ids.length ||
+    p.card_ids.length > EASE_MAX_ITEMS ||
+    !p.card_ids.every(Number.isSafeInteger) ||
+    new Set(p.card_ids).size !== p.card_ids.length ||
+    !Array.isArray(p.rows) ||
+    !Number.isInteger(links) ||
+    links <= 0
+  )
+    throw new Error('Invalid EASE payload');
+  const deck = new Set(visible);
+  const items = new Set<number>(p.card_ids);
+  const rows = new Map<number, Uint8Array>();
+  for (const row of p.rows) {
+    if (
+      !Array.isArray(row) ||
+      row.length !== 2 ||
+      !items.has(row[0]) ||
+      !deck.has(row[0]) ||
+      rows.has(row[0]) ||
+      (row[1] !== null && typeof row[1] !== 'string')
+    )
+      throw new Error('Unexpected EASE source');
+    if (row[1] === null) throw new Error('Missing EASE rows');
+    rows.set(
+      row[0],
+      Uint8Array.from(atob(row[1]), (c) => c.charCodeAt(0)),
+    );
+  }
+  return { colour: p.colour, scores: sumPackedRows(p.card_ids, rows, p.colour ? null : links) };
 }
 
 /**

@@ -1,6 +1,6 @@
 import type { CollectionCopies } from "@mtg/core/collection";
 import type { CardSummary, RecContext, SwapResult } from "@mtg/core/contract";
-import { bracketExclusions, mainDeckIds, ownedOnly, rankSwaps, type SwapPool } from "@mtg/core/scoring";
+import { bracketExclusions, mainDeckIds, monthOf, ownedOnly, rankSwaps, type SwapPool } from "@mtg/core/scoring";
 import { cacheLife, cacheTag } from "next/cache";
 import { loadCardAlternatives, loadCardPage, type CardAlternatives, type CardPageData } from "./card-page";
 import { loadCommanderPage, type CommanderPage } from "./commander-page";
@@ -21,7 +21,7 @@ import {
   swapWithRoles,
   withCandidateRulesText,
 } from "./recs";
-import { loadScoringConfig } from "./scoring-config";
+import { loadDeckScoringConfig, selectDeckScoring } from "./scoring-config";
 import { loadDeckAffinity } from "./serving";
 import { createPublicClient, type PublicClient } from "./supabase";
 
@@ -133,13 +133,14 @@ export async function getCachedSwapSuggestions(
   // The twin groups behind availability are cached per instance, so this rarely costs a read; the stand-ins' rows go out
   // with the rest, as on the uncached path, so an owned twin counts as owned here too.
   const available = await availabilityFor(db, collection);
-  const [pool, ownedBoost, scoring, standIns, bracket, affinity, deckCompanion] = await Promise.all([
+  const mainIds = mainDeckIds(context);
+  const [pool, ownedBoost, settings, standIns, bracket, deckAffinity, deckCompanion] = await Promise.all([
     cachedOpenPool(db, targetCardId, context.deck.commanders, context.includeGameChangers),
     loadOwnedBoost(db, context),
-    loadScoringConfig(),
+    loadDeckScoringConfig(),
     loadStandIns(db, available),
     loadBracketBasics(db),
-    loadDeckAffinity(db, mainDeckIds(context), context.deck.commanders),
+    loadDeckAffinity(db, mainIds, context.deck.commanders),
     loadCompanion(db, context),
   ]);
   if (!pool) throw new NotFoundError(`Card ${targetCardId} is not in the catalog.`);
@@ -150,6 +151,7 @@ export async function getCachedSwapSuggestions(
     deckCompanion,
     pool.candidates.map((c) => c.cardId),
   );
+  const { scoring, easeFor } = selectDeckScoring(settings, "swap", deckAffinity.ease, mainIds, targetCardId);
   return swapWithRoles(
     rankSwaps(pool, {
       catalog: bracket.catalog,
@@ -161,7 +163,10 @@ export async function getCachedSwapSuggestions(
       availability: available,
       standIns,
       excluded,
-      affinity,
+      affinity: deckAffinity.affinity,
+      learned: scoring.learned,
+      month: monthOf(new Date()),
+      easeFor,
       companion,
     }),
     pool,

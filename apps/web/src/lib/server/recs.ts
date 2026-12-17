@@ -63,7 +63,7 @@ import { fetchFrontRulesText } from "./card-rules";
 import { commanderKeyCounts } from "./corpus";
 import { deckStatTargets } from "./deck";
 import { loadStatInputs, type StatInputs } from "./deck-stats";
-import { loadScoringConfig } from "./scoring-config";
+import { loadDeckScoringConfig, loadScoringConfig, selectDeckScoring } from "./scoring-config";
 import { loadDeckCombos, loadDeckAffinity, loadServedAdds, loadServedBuild, loadServedCuts, loadServedSwapPool } from "./serving";
 import type { PublicClient } from "./supabase";
 
@@ -301,7 +301,8 @@ export async function getSwapSuggestions(
 ): Promise<SwapResult> {
   const available = await availabilityFor(db, collection);
   const only = available !== null && ownedOnly(context);
-  const [pool, open, standIns, ownedBoost, scoring, bracket, affinity, deckCompanion] = await Promise.all([
+  const mainIds = mainDeckIds(context);
+  const [pool, open, standIns, ownedBoost, settings, bracket, deckAffinity, deckCompanion] = await Promise.all([
     loadSwapPool(db, {
       targetCardId,
       commanderIds: context.deck.commanders,
@@ -313,9 +314,9 @@ export async function getSwapSuggestions(
     only ? buyPool(db, targetCardId, context.deck.commanders, context.includeGameChangers) : Promise.resolve(null),
     loadStandIns(db, available),
     loadOwnedBoost(db, context),
-    loadScoringConfig(),
+    loadDeckScoringConfig(),
     loadBracketBasics(db),
-    loadDeckAffinity(db, mainDeckIds(context), context.deck.commanders),
+    loadDeckAffinity(db, mainIds, context.deck.commanders),
     loadCompanion(db, context),
   ]);
   if (!pool) throw new NotFoundError(`Card ${targetCardId} is not in the catalog.`);
@@ -325,6 +326,7 @@ export async function getSwapSuggestions(
     deckCompanion,
     [...pool.candidates, ...(open?.candidates ?? [])].map((c) => c.cardId),
   );
+  const { scoring, easeFor } = selectDeckScoring(settings, "swap", deckAffinity.ease, mainIds, targetCardId);
   return swapWithRoles(
     rankSwaps(pool, {
       catalog: bracket.catalog,
@@ -337,7 +339,10 @@ export async function getSwapSuggestions(
       standIns,
       buyPool: open,
       excluded,
-      affinity,
+      affinity: deckAffinity.affinity,
+      learned: scoring.learned,
+      month: monthOf(new Date()),
+      easeFor,
       companion,
     }),
     pool,
@@ -408,17 +413,18 @@ export async function getAddSuggestions(
   const only = available !== null && ownedOnly(context);
   // Lines opened to buying stop at their targets, so a request with any reads Deck stats' inputs in the same round.
   const buying = only && (context.buyFor?.length ?? 0) > 0;
-  const scoringPromise = loadScoringConfig();
-  const [served, standIns, roleTargets, roleTags, ownedBoost, scoring, bracket, statInputs, deckCompanion] = await Promise.all([
+  const mainIds = mainDeckIds(context);
+  const scoringPromise = loadDeckScoringConfig();
+  const [served, standIns, roleTargets, roleTags, ownedBoost, settings, bracket, statInputs, deckCompanion] = await Promise.all([
     scoringPromise.then((settings) =>
       loadServedAdds(db, {
         commanderIds: context.deck.commanders,
-        mainIds: mainDeckIds(context),
+        mainIds,
         exclude: [...new Set([...deckIds, ...excludeCardIds])],
         allowGameChangers: context.includeGameChangers,
         owned: only ? available.poolIds() : null,
         limit: ADD_POOL_SIZE,
-        deckRates: settings.affinity.addPairGatePlayedMin !== undefined,
+        deckRates: settings.scoring.affinity.addPairGatePlayedMin !== undefined,
       }),
     ),
     loadStandIns(db, available),
@@ -457,7 +463,9 @@ export async function getAddSuggestions(
         )
       : buyLines(context.buyFor, deckColours);
   const companion = await withCandidateRulesText(db, deckCompanion, served.pool.rows.keys());
+  const { scoring, easeFor } = selectDeckScoring(settings, "add", served.ease, mainIds);
   const { groups, buyList, combos, unpricedSkipped } = rankAdds({
+    easeFor,
     canAdd: changeGuard(mainCopies(context), context.deck.commanders, context.bracket, { ...bracket, combos: served.combos }),
     context,
     poolIds: served.poolIds,
@@ -645,7 +653,7 @@ export async function getFix(
   const deckIds = [...new Set([...context.deck.commanders, ...context.deck.cards.map((c) => c.cardId)])];
   const available = await availabilityFor(db, collection);
   const only = available !== null && ownedOnly(context);
-  const [adds, basicLands, standIns, roleTargets, roleTags, scoring, bracket, ownedBoost, deckCompanion] = await Promise.all([
+  const [adds, basicLands, standIns, roleTargets, roleTags, settings, bracket, ownedBoost, deckCompanion] = await Promise.all([
     loadServedAdds(db, {
       commanderIds: context.deck.commanders,
       mainIds,
@@ -659,15 +667,14 @@ export async function getFix(
     loadStandIns(db, available),
     loadRoleTargets(db),
     loadRoleTags(db),
-    // Fix weighs an add's score against a deck card's play score, a balance struck with the blend's scale. The learned
-    // add score (`scoring.learned`) hasn't been checked against it, so Fix keeps the blend until it has.
-    loadScoringConfig().then((loaded) => ({ ...loaded, learned: null })),
+    loadDeckScoringConfig(),
     loadBracketBasics(db),
     // In 'first' mode Fix brings an owned card in ahead of an unowned one that scores a little higher, as Add does.
     loadOwnedBoost(db, context),
     loadCompanion(db, context),
   ]);
   const { corpus } = adds;
+  const scoring = settings.scoring;
   const cuts = adds.deck;
   if (!cuts) throw new Error("Fix's read came back without the deck's play rates.");
   const deckColours = deckColoursOf(adds.commanderRows.values());
@@ -699,8 +706,11 @@ export async function getFix(
   });
 
   const roles = new Map([...adds.deckRoles, ...adds.pool.roles]);
+  const deckScoring = selectDeckScoring(settings, "fix", adds.ease, mainIds);
   const ranked = corpus.available
     ? rankAdds({
+        ...deckScoring,
+        month: monthOf(new Date()),
         context,
         poolIds: adds.poolIds,
         cards: rankCards(adds.pool.rows),
@@ -710,7 +720,6 @@ export async function getFix(
         roleTargets,
         roleTags,
         ownedBoost,
-        scoring,
         availability: available,
         standIns,
         bracketFacts: { ...bracket, combos: adds.combos },
