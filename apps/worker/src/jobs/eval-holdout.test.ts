@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { parseBracketRules } from '@mtg/core/commander';
 import { easeModelOf, easeGram, invertSpdInPlace, neighbourIndex } from '@mtg/core/scoring';
 import type { BracketData } from '../lib/bracket-data';
-import { evalEaseModels, nearCopies } from './eval-ease';
+import { evalEaseModels, nearCopies, evalEaseContext, newEaseCoverage, reportEaseCoverage } from './eval-ease';
 import { TOPDECK_SOURCE, type CatalogCard } from '../lib/corpus';
 import {
   aggregate,
@@ -22,6 +22,23 @@ const DECKS = [
 ];
 /** Jaccard at which 3 shared cards of 5 in all (0.6) count as a near copy. */
 const JACCARD = 0.6;
+
+describe('v4 candidate coverage', () => {
+  it('rejects missing models and all-neutral reads, but counts known sparse zeroes', () => {
+    const reads = newEaseCoverage();
+    evalEaseContext(null, [], [1], 1, 0.9, [], reads).input(1);
+    expect(reads.none).toBe(1);
+    expect(() => reportEaseCoverage('Add', reads)).toThrow('No model');
+    const gram = easeGram(DECKS, { lambdaShare: 0.25, minSupport: 1, maxItems: 10 })!;
+    invertSpdInPlace(gram.g, gram.n);
+    const fitted = { model: easeModelOf(gram, gram.g), colour: false, copies: neighbourIndex(DECKS) };
+    const context = evalEaseContext(fitted, [1], [99, 9], 1, 0.9, [], reads);
+    context.input(99);
+    expect(() => reportEaseCoverage('Add', reads)).toThrow('Every model read was neutral');
+    expect(context.input(9)?.own).toBe(0);
+    expect(reportEaseCoverage('Add', reads)).toContain('own 2, colour 0, none 1, neutral 1');
+  });
+});
 
 describe('nearCopies', () => {
   const index = neighbourIndex(DECKS);
@@ -67,6 +84,14 @@ describe('nearCopies', () => {
 
     const fallback = await fit(decks[0]!.key, identity);
     expect(fallback?.colour).toBe(true);
+    const reads = newEaseCoverage();
+    const context = evalEaseContext(fallback, [1], [2, 99], 1, 0.9, [], reads);
+    const feature = context.input(2);
+    expect(feature?.own).toBe(0);
+    expect(feature?.colour).toBeGreaterThan(0);
+    context.input(99);
+    expect(reads).toEqual({ own: 0, colour: 2, none: 0, neutral: 1 });
+    expect(reportEaseCoverage('Journey', reads)).toContain('colour 2');
     expect(nearCopies(fallback!.copies, DECKS[0]!, JACCARD)).toEqual(DECKS.slice(0, 2));
     expect(nearCopies(fallback!.copies, DECKS[2]!, JACCARD)).toEqual([]);
   });

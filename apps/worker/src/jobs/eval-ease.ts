@@ -75,19 +75,45 @@ export function nearCopies(index: NeighbourIndex, cards: readonly number[], jacc
   return copies;
 }
 
+/** Count actual candidate feature reads, excluding the EASE-only journey control. Neutral is a subset of own/colour. */
+export const newEaseCoverage = () => ({ own: 0, colour: 0, none: 0, neutral: 0 });
+export type EaseCoverage = ReturnType<typeof newEaseCoverage>;
+
+export function reportEaseCoverage(label: string, counts: EaseCoverage): string {
+  const { own, colour, none, neutral } = counts;
+  const line = label + ' EASE candidate reads: own ' + own + ', colour ' + colour + ', none ' + none + ', neutral ' + neutral + '.';
+  if (!own && !colour) throw new Error(line + ' No model supplied a feature.');
+  if (own + colour === neutral) throw new Error(line + ' Every model read was neutral.');
+  console.log(line);
+  return line;
+}
+
 export function evalEaseContext(
-  fitted: EvalEaseModel,
+  fitted: EvalEaseModel | null,
   visible: readonly number[],
   candidates: readonly number[],
   links: number | null,
   quantile: number | null,
   removed: readonly (readonly number[])[],
+  coverage?: EaseCoverage,
 ): EaseContext {
+  if (!fitted)
+    return {
+      input: (id) => {
+        if (coverage) coverage.none++;
+        return NO_EVAL_EASE.input(id);
+      },
+    };
   const scores = packedEaseScores(fitted.model, visible, fitted.colour ? null : links, removed);
   const neutral = quantile === null ? neutralEaseScore(scores) : quantileEaseScore(scores, candidates, quantile);
   return {
     input: (id) => {
-      const value = scores.get(id) ?? neutral;
+      const score = scores.get(id);
+      if (coverage) {
+        coverage[fitted.colour ? 'colour' : 'own']++;
+        if (score === undefined) coverage.neutral++;
+      }
+      const value = score ?? neutral;
       return fitted.colour ? { own: 0, colour: value } : { own: value, colour: 0 };
     },
   };

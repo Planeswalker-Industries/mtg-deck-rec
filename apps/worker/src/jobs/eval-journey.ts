@@ -16,7 +16,15 @@ import type { BracketData } from '../lib/bracket-data';
 import { DATA_DIR } from '../lib/config';
 import type { Sql } from '../lib/db';
 import { EasePool } from '../lib/ease-pool';
-import { evalEaseContext, evalEaseModels, nearCopies, NO_EVAL_EASE, type EvalEaseModel } from './eval-ease';
+import {
+  evalEaseContext,
+  evalEaseModels,
+  nearCopies,
+  newEaseCoverage,
+  reportEaseCoverage,
+  type EaseCoverage,
+  type EvalEaseModel,
+} from './eval-ease';
 import {
   aggregate,
   buildTraining,
@@ -52,7 +60,7 @@ import {
  * **Fix.** The repair check (`repairDeck`, T085): some role cards go out for basic lands and Fix plans its moves, its
  * adds ranked by the blend (as the app's Fix ranks them), the v2 row, or the v4 row (v2 + EASE).
  *
- * Graded: held-out player decks whose commander has its own EASE model (the v4 row's deck floor) over the base decks.
+ * Graded: held-out player decks including commanders below the own-model floor, using exact-colour fallback.
  */
 
 /** Graded decks: as many as the rebuild test grades, a few-point interval over commanders. */
@@ -243,6 +251,8 @@ async function journey(input: JourneyInput, pool: EasePool): Promise<string> {
 
   const swapRows: { key: string; grades: Partial<Record<SwapArm, SwapGrade>> | null }[] = [];
   const fixRows: { key: string; grades: Partial<Record<FixArm, RepairGrade>> & Record<'blend' | 'v2', RepairGrade> }[] = [];
+  const swapReads = { v4: newEaseCoverage(), pruned: newEaseCoverage() };
+  const fixReads = { v4: newEaseCoverage(), pruned: newEaseCoverage() };
   let easeModels = 0;
   let nearCopiesRemoved = 0;
   let fallbackDecks = 0;
@@ -272,8 +282,8 @@ async function journey(input: JourneyInput, pool: EasePool): Promise<string> {
     for (const deck of group) {
       const removed = model ? nearCopies(model.copies, deck.cardIds, input.nearDuplicate) : [];
       nearCopiesRemoved += removed.length;
-      for (const c of casesByDeck.get(deck.id) ?? []) swapRows.push({ key, grades: gradeSwap(c, set, model, removed, input) });
-      const fix = gradeFix(deck, set, model, removed, input);
+      for (const c of casesByDeck.get(deck.id) ?? []) swapRows.push({ key, grades: gradeSwap(c, set, model, removed, input, swapReads) });
+      const fix = gradeFix(deck, set, model, removed, input, fixReads);
       if (fix) fixRows.push({ key, grades: fix });
       if (++done % PROGRESS_EVERY_DECKS === 0) console.log(`eval:ranker --journey: ${done} of ${graded.length} decks graded.`);
     }
@@ -291,6 +301,8 @@ async function journey(input: JourneyInput, pool: EasePool): Promise<string> {
     fallbackDecks,
     modelFreeDecks,
   });
+  lines.push('', reportEaseCoverage('Swap', swapReads.v4), reportEaseCoverage('Fix', fixReads.v4));
+  if (input.pruned) lines.push(reportEaseCoverage('Pruned Swap', swapReads.pruned), reportEaseCoverage('Pruned Fix', fixReads.pruned));
   lines.push('', `Time: ${timings(clock.ms)}.`, '');
   const text = lines.join('\n');
   const dir = path.join(DATA_DIR, 'reports');
@@ -427,6 +439,7 @@ function gradeSwap(
   model: EvalEaseModel | null,
   removed: readonly (readonly number[])[],
   input: JourneyInput,
+  coverage: { v4: EaseCoverage; pruned: EaseCoverage },
 ): Partial<Record<SwapArm, SwapGrade>> | null {
   const { data, brackets, blendScoring } = input;
   const target = data.cards.get(c.standIn)!;
@@ -454,9 +467,9 @@ function gradeSwap(
   // EASE from the deck without the target: X's deck minus X is Y's deck minus Y.
   const visible = c.deck.cardIds.filter((id) => id !== c.answer);
   const v4 = easeSettings(input.v4Scoring, input.easeNeutral);
-  const easeFor = (scoring: ScoringConfig, links: number | null) => (ids: readonly number[]) => {
+  const easeFor = (scoring: ScoringConfig, links: number | null, reads?: EaseCoverage) => (ids: readonly number[]) => {
     const { neutral } = easeSettings(scoring, input.easeNeutral);
-    return model ? evalEaseContext(model, visible, ids, links, neutral, removed) : NO_EVAL_EASE;
+    return evalEaseContext(model, visible, ids, links, neutral, removed, reads);
   };
   const ease = easeFor(input.v4Scoring, v4.links)(today);
   const easeOrder = rerank(listed, (id) => {
@@ -472,7 +485,9 @@ function gradeSwap(
       affinity,
       learned: scoring.learned ?? null,
       month: c.deck.month,
-      ...(scoring.learned?.version === 4 ? { easeFor: easeFor(scoring, links) } : {}),
+      ...(scoring.learned?.version === 4
+        ? { easeFor: easeFor(scoring, links, scoring === input.v4Scoring ? coverage.v4 : coverage.pruned) }
+        : {}),
     }).suggestions.map((suggestion) => suggestion.card.id as number);
 
   const orders: Partial<Record<SwapArm, number[]>> = {
@@ -492,12 +507,21 @@ function gradeFix(
   model: EvalEaseModel | null,
   removed: readonly (readonly number[])[],
   input: JourneyInput,
+  coverage: { v4: EaseCoverage; pruned: EaseCoverage },
 ): (Partial<Record<FixArm, RepairGrade>> & Record<'blend' | 'v2', RepairGrade>) | null {
   const { data, brackets, settings } = input;
   const v4 = easeSettings(input.v4Scoring, input.easeNeutral);
   const easeFor = (scoring: ScoringConfig, links: number | null) => (visible: readonly number[], candidates: readonly number[]) => {
     const { neutral } = easeSettings(scoring, input.easeNeutral);
-    return model ? evalEaseContext(model, visible, candidates, links, neutral, removed) : NO_EVAL_EASE;
+    return evalEaseContext(
+      model,
+      visible,
+      candidates,
+      links,
+      neutral,
+      removed,
+      scoring === input.v4Scoring ? coverage.v4 : coverage.pruned,
+    );
   };
   const blend = repairDeck(deck, set, { ...settings, scoring: input.blendScoring }, data, brackets);
   if (!blend) return null;

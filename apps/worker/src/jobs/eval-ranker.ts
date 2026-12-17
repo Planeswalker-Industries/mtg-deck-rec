@@ -65,7 +65,15 @@ import {
   type EaseOptions,
 } from '@mtg/core/scoring';
 import { EasePool } from '../lib/ease-pool';
-import { evalEaseContext, evalEaseModels, nearCopies, type EvalEaseModel } from './eval-ease';
+import {
+  newEaseCoverage,
+  reportEaseCoverage,
+  type EaseCoverage,
+  evalEaseContext,
+  evalEaseModels,
+  nearCopies,
+  type EvalEaseModel,
+} from './eval-ease';
 import { DATA_DIR } from '../lib/config';
 import { loadScoringRows, readSnapshot, SNAPSHOT_VERSION, withLearned, type Snapshot, type SnapshotContent } from '../lib/eval-snapshot';
 import { keptColumns, parsePinned, pinnedArmName, pinnedNames, pinnedSlug, widenFit } from '../lib/ranker-pins';
@@ -731,6 +739,8 @@ interface KeyContext {
 }
 
 interface EaseFitting {
+  reads: EaseCoverage;
+  staleReads: EaseCoverage;
   workerCount: number;
   fresh: ReturnType<typeof evalEaseModels>;
   stale: ReturnType<typeof evalEaseModels> | null;
@@ -935,11 +945,13 @@ function deckCase(world: World, ctx: KeyContext, deck: EvalDeck, askDeclared: bo
   const ease25Of = easeInput(pruned?.get(EASE_PRUNED_LINKS.top25));
   const easeColourOf = easeInput(easeColour);
   const rowLinks = world.ease?.links ?? null;
-  const rowEase = fresh ? evalEaseContext(fresh, visible, easeCandidates, rowLinks, neutralQuantile, copies) : null;
+  const rowEase = evalEaseContext(fresh, visible, easeCandidates, rowLinks, neutralQuantile, copies, world.ease?.reads);
   const staleKeep = world.ease?.staleKeep;
   const staleCopies =
     stale && staleKeep ? nearCopies(stale.copies, deck.cardIds, world.nearDuplicate).map((copy) => copy.filter(staleKeep)) : [];
-  const staleEase = stale ? evalEaseContext(stale, visible, easeCandidates, rowLinks, neutralQuantile, staleCopies) : null;
+  const staleEase = staleKeep
+    ? evalEaseContext(stale, visible, easeCandidates, rowLinks, neutralQuantile, staleCopies, world.ease?.staleReads)
+    : null;
   const noEase = { own: 0, colour: 0 };
   for (const id of voted.slice(0, VOTE_CANDIDATES)) push(id);
   for (const id of ctx.similarCandidates) push(id);
@@ -1059,6 +1071,32 @@ function deckCase(world: World, ctx: KeyContext, deck: EvalDeck, askDeclared: bo
     f(IX['completes combos'], Math.log1p(combos));
   });
   writeBracketColumns(world, inputs, features, bracket);
+  const appInputs = fittedAddInputs(today, easeCandidates, visible, model, settings, data, asked, affinity, rowEase);
+  const appFeatures = new Float32Array(today.length * world.appDims);
+  writeAppFeatures(world, appInputs, appFeatures, bracket);
+  const app = {
+    ids: today,
+    inputs: appInputs,
+    features: appFeatures,
+    todayTotals: Float64Array.from(today, (id) => todayTotal.get(id) ?? Number.NaN),
+    staleEase: staleKeep ? today.map((id): LearnedEaseInput => staleEase?.input(id) ?? noEase) : null,
+  };
+  return { deck, hidden, today, todayAll, candidates, features, declared, estimated, inputs, app };
+}
+
+/** The export fits only today's returned rows, with neutral values computed over the entire scored pool. */
+export function fittedAddInputs(
+  today: readonly number[],
+  easeCandidates: readonly number[],
+  visible: readonly number[],
+  model: SetModel,
+  settings: Settings,
+  data: Data,
+  asked: { bracket: Bracket; month: string },
+  affinity: ReturnType<SetModel['affinityFor']>,
+  rowEase: ReturnType<typeof evalEaseContext>,
+): LearnedAddInput[] {
+  const { bracket } = asked;
   // Match the serving scorer's neutral rates and pair gate before selecting the rows used for the fit.
   const appNeutral = neutralRateLogits(
     easeCandidates.flatMap((id) => {
@@ -1079,7 +1117,7 @@ function deckCase(world: World, ctx: KeyContext, deck: EvalDeck, askDeclared: bo
           true,
         )
       : affinity?.lifts;
-  const appInputs = today.map((id): LearnedAddInput => {
+  return today.map((id): LearnedAddInput => {
     const card = data.cards.get(id)!;
     const pull = affinity && appLifts ? deckAffinity(id, visible, appLifts, affinity.weights, settings.scoring.affinity) : null;
     return {
@@ -1092,19 +1130,9 @@ function deckCase(world: World, ctx: KeyContext, deck: EvalDeck, askDeclared: bo
       typeLine: card.summary.typeLine,
       v2: learnedV2Input(card, model.rates(id), model.corpus, asked),
       // The v4 row's columns, as the experiment's "ease" and "ease colour fallback" (near copies downdated out).
-      ease: rowEase?.input(id) ?? noEase,
+      ease: rowEase.input(id) ?? { own: 0, colour: 0 },
     };
   });
-  const appFeatures = new Float32Array(today.length * world.appDims);
-  writeAppFeatures(world, appInputs, appFeatures, bracket);
-  const app = {
-    ids: today,
-    inputs: appInputs,
-    features: appFeatures,
-    todayTotals: Float64Array.from(today, (id) => todayTotal.get(id) ?? Number.NaN),
-    staleEase: staleKeep ? today.map((id): LearnedEaseInput => staleEase?.input(id) ?? noEase) : null,
-  };
-  return { deck, hidden, today, todayAll, candidates, features, declared, estimated, inputs, app };
 }
 
 /** A card's app features (`learnedAddFeatures`, at the app matrix's version) with the bracket asked for set to `bracket`. */
@@ -1200,6 +1228,9 @@ type FittedModel = (typeof MODELS)[number] & { columns: number[]; fit: LogitFit 
 
 /** A run's progress: its fitted models, then the commander keys graded so far and their grades. */
 interface Checkpoint {
+  reads: EaseCoverage;
+  staleReads: EaseCoverage;
+  fitReport: string;
   signature: string;
   fitGraded: number;
   models: FittedModel[];
@@ -2044,7 +2075,7 @@ export async function evalRanker({
     without: pinned,
     // The v2 inputs: band counts from the tally's own rule and each deck's asked bracket (T114).
     ...(bandMatched ? { bandMatched } : {}),
-    counting: 'bands-v2',
+    counting: 'bands-v2-ease-reads',
   });
   const checkpointFile = path.join(
     DATA_DIR,
@@ -2070,6 +2101,8 @@ export async function evalRanker({
     : null;
   const fitOptions = { ...easeOptions, minDecks: EASE_MIN_DECKS };
   world.ease = {
+    reads: newEaseCoverage(),
+    staleReads: newEaseCoverage(),
     workerCount: pool.size,
     fresh: evalEaseModels(pool, world.trainingDecks, fitOptions),
     stale: staleKeep ? evalEaseModels(pool, world.trainingDecks, fitOptions, staleKeep) : null,
@@ -2097,6 +2130,7 @@ export async function evalRanker({
   let appRanker: LearnedRanker | null = checkpoint?.appRanker ?? null;
   let pinnedRanker: LearnedRanker | null = checkpoint?.pinnedRanker ?? null;
   let easeRanker: LearnedRanker | null = checkpoint?.easeRanker ?? null;
+  let fitReport = checkpoint?.fitReport ?? '';
   if (!checkpoint) {
     // Fit set: candidates and features, kept for fitting, then let go.
     const fitGroups: RankGroup[] = [];
@@ -2116,6 +2150,7 @@ export async function evalRanker({
           });
       }),
     );
+    fitReport = reportEaseCoverage('Fit', world.ease.reads);
     appRanker = clock.time('fitting', () =>
       exportedRanker(appGroups, world.appDims, snapshot.takenAt, heldAfter, world.spec.params, config.countTopdeckDecks),
     );
@@ -2168,6 +2203,8 @@ export async function evalRanker({
 
   // Held-out decks: every arm on the same decks and hidden cards. Today ranks its own list; the learned arms rank the
   // wider candidate set, except the one that re-ranks today's list alone.
+  const reads = (world.ease.reads = checkpoint?.reads ?? newEaseCoverage());
+  const staleReads = (world.ease.staleReads = checkpoint?.staleReads ?? newEaseCoverage());
   const grader: Grader = checkpoint?.grader ?? {
     arms: new Map(),
     buckets: new Map(),
@@ -2182,6 +2219,9 @@ export async function evalRanker({
   const save = () => {
     if (checkpointFile)
       saveCheckpoint(checkpointFile, {
+        reads,
+        staleReads,
+        fitReport,
         signature,
         fitGraded,
         models,
@@ -2362,6 +2402,10 @@ export async function evalRanker({
   const bucketNames = Object.keys(summaries[0]?.buckets ?? {}).sort();
   const lines = [
     '# Learned ranker experiment',
+    '',
+    fitReport,
+    reportEaseCoverage('Grade', reads),
+    ...(staleKeep ? [reportEaseCoverage('Stale', staleReads)] : []),
     '',
     `Run ${new Date().toISOString()} on the ${snapshot.remote ? 'hosted' : 'local'} snapshot of ${snapshot.takenAt}: ${deckCount} decks; ` +
       `held out every deck updated after ${heldAfter}, ${final ? 'final' : 'development'} half (${evalGraded} graded of ${heldOutCount}); weights fitted on ${fitGraded} older decks; ` +

@@ -111,7 +111,7 @@ import {
 } from '@mtg/core/scoring';
 import { DATA_DIR } from '../lib/config';
 import { EasePool } from '../lib/ease-pool';
-import { evalEaseContext, evalEaseModels, nearCopies, NO_EVAL_EASE } from './eval-ease';
+import { newEaseCoverage, reportEaseCoverage, evalEaseContext, evalEaseModels, nearCopies, NO_EVAL_EASE } from './eval-ease';
 import {
   loadCatalog,
   loadCorpusConfig,
@@ -1083,9 +1083,7 @@ export function suggestedAdds(
     cards,
     rates,
     deckRates:
-      !asked.repair && settings.scoring.affinity.addPairGatePlayedMin !== undefined
-        ? new Map(visible.map((id) => [id, model.rates(id)]))
-        : null,
+      !asked.repair && scoring.affinity.addPairGatePlayedMin !== undefined ? new Map(visible.map((id) => [id, model.rates(id)])) : null,
     roles,
     corpus: model.corpus,
     roleTargets: data.roleTargets,
@@ -1620,6 +1618,7 @@ interface DeckGrade {
 }
 
 interface RunResult {
+  easeReport?: string;
   /** Per commander key, from its graded player decks: what the summary and the gate read. */
   commanders: Map<string, CommanderResult>;
   /** Every graded deck by id, TopDeck's included: what the slice tables read. */
@@ -1672,6 +1671,7 @@ async function gradeArm(
   let addHits = 0;
   let stapleHits = 0;
   const ease = settings.deckScoring?.learned?.version === 4 ? settings.deckScoring.learned.ease : null;
+  const coverage = newEaseCoverage();
   const fit = pool && ease ? evalEaseModels(pool, trainingDecks, { ...ease, lambdaShare: ease.ridgeShare }) : null;
   const groups = [...heldByKey];
   const fitting = new Map<string, ReturnType<NonNullable<typeof fit>>>();
@@ -1685,10 +1685,9 @@ async function gradeArm(
     fitting.delete(key);
     const easeFor = (deck: EvalDeck): Asked['easeFor'] => {
       if (!ease) return null;
-      if (!fitted) return () => NO_EVAL_EASE;
-      const copies = nearCopies(fitted.copies, deck.cardIds, NEAR_DUPLICATE_JACCARD);
+      const copies = fitted ? nearCopies(fitted.copies, deck.cardIds, NEAR_DUPLICATE_JACCARD) : [];
       return (visible, candidates) =>
-        evalEaseContext(fitted, visible, candidates, ease.links ?? null, ease.neutralQuantile ?? null, copies);
+        evalEaseContext(fitted ?? null, visible, candidates, ease.links ?? null, ease.neutralQuantile ?? null, copies, coverage);
     };
     const model = clock.time('models', () => setModel(held[0]?.commanderIds ?? [], training, settings, data));
     // The commander's own pairs are counted on first use: here, so their time shows apart from the rankings'.
@@ -1849,6 +1848,7 @@ async function gradeArm(
   }
 
   return {
+    easeReport: ease ? reportEaseCoverage('Holdout', coverage) : undefined,
     commanders,
     perDeck,
     decksGraded,
@@ -2365,6 +2365,7 @@ export async function evalHoldout({
       `Run ${new Date().toISOString()}: seed ${e.seed}, ${timeSplit ? `every deck updated after the EDHREC snapshot (${snapshot}) held out` : `${pct(e.holdoutShare)} held out`}, ${e.hiddenCards} cards hidden, recall@${e.recallAt}, ` +
         `${e.injectedCuts} planted, precision@${e.cutPrecisionAt}, ${e.bootstrapResamples} resamples.`,
     ];
+    if (baseline.easeReport) extras.push(baseline.easeReport);
     const rankers = [`today's settings ${rankerOf(baseSettings.scoring)}`];
     const trainingLines = [`today's settings ${arm.decks.toLocaleString('en-US')} (${arm.bySource})`];
 
@@ -2410,6 +2411,7 @@ export async function evalHoldout({
       // check must compare the same commanders.
       for (const [key, c] of graded.commanders) c.bucket = baseline.commanders.get(key)?.bucket ?? c.bucket;
       candidate = graded;
+      if (graded.easeReport) extras.push(graded.easeReport);
       const candidateSummary = summarize('Candidate', graded, order, e, sections);
       summaries.push(candidateSummary);
       // Player decks only: `commanders` holds no TopDeck deck, which the slice tables report apart.
