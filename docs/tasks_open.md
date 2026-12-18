@@ -1,6 +1,6 @@
 # Open tasks
 
-Open work, most important first: the order is the priority. Importance is what a ticket does for players' experience and for affiliate conversions. A ticket holds only what is left to do. No checked boxes, state snapshots or history: git has those. A closed ticket becomes one sentence in [`tasks_closed.md`](tasks_closed.md). Ids are never reused; the next new id is T153. The admin panel's Tickets screen (`/admin/tickets`) reads both files, so keep the shapes below.
+Open work, most important first: the order is the priority. Importance is what a ticket does for players' experience and for affiliate conversions. A ticket holds only what is left to do. No checked boxes, state snapshots or history: git has those. A closed ticket becomes one sentence in [`tasks_closed.md`](tasks_closed.md). Ids are never reused; the next new id is T154. The admin panel's Tickets screen (`/admin/tickets`) reads both files, so keep the shapes below.
 
 - **Now**: in progress or next up.
 - **Next**: ready, after Now.
@@ -10,6 +10,37 @@ Open work, most important first: the order is the priority. Importance is what a
 A ticket is a `### Tnnn: Title` heading, one line `Area · note`, then what is left as `- [ ]` items or a short paragraph.
 
 ## Now
+
+### T153: One source of truth
+
+Codebase · Owner, 2026-12-18 · Each fact has one place that decides it; a copy that has to stay (Go, SQL, hex) is compared by `yarn lint`
+
+- [ ] One deck cap: 250 in request validation as in the database, and a mirror check in `scripts/check-rules.mjs` for values written in two places
+- [ ] A land is a land: `cardCategory`, Deck stats and the deck groups test Land first, in TypeScript and in `public.card_category`
+- [ ] The deck ranker row is used only when every EASE setting it was fitted on matches `app_config.ease`
+- [ ] Hosted's `app_config` is the live value: the rule in `supabase/CLAUDE.md` and a read-only script that lists the keys that differ
+- [ ] The crawl hour's seed matches hosted (8 UTC)
+- [ ] The scoring-gate rule in CLAUDE.md and the admin Scoring weights editor say the same thing
+- [ ] The evaluations read the Tagger tag ids the site reads from `app_config`
+- [ ] Typesense's memory default matches the runbook (4g)
+- [ ] One `defaultIncludeGameChangers`, checked against the bracket rules row
+- [ ] A card's release date: the unread `released` field goes if nothing reads it, and CLAUDE.md says what the code does
+- [ ] Drop `decks.include_in_corpus` and its index, after a third check that nothing reads them
+- [ ] Input limits: one TypeScript constant each, mirrored against the database's value
+- [ ] One schema for `app_config.worker`, read by the worker, the admin screen and the substitutes job
+- [ ] Pool sizes: one constant each, imported by the app and the evaluation
+- [ ] Remove the unscheduled scrape cron routes and their check scripts; the worker starts every crawl
+- [ ] The runbook says when the worker and the search API redeploy
+- [ ] Drop the retired rec functions, `rec_timeouts` and the `app_config.recs` row, after a repeat check that nothing calls them
+- [ ] Delete `apps/worker/src/lib/endpoints.env` and `formulas.env`
+- [ ] One User-Agent constant in core, the Go copy mirrored
+- [ ] Deck size, opening hand, basic land names and the default bracket: one constant each
+- [ ] Search's shared facts (collection names, colour letters, the 7+ bar, the type list, the loose name key) are mirrored
+- [ ] Colour tokens: mana fills become tokens, hex copies are mirrored against `globals.css`
+- [ ] Delete the generic compose set; `deploy/dokploy/` and `docker-compose.search.yml` remain, and the runbook describes only those
+- [ ] Derived copies (Game Changers, deck summary columns, the ticket list, retention periods in prose) each have a stated owner
+- [ ] CLAUDE.md's worker job list can't fall behind the CLI
+- [ ] The runbook's variable tables and opening line match the compose files
 
 ### T140: Buy the gap to the bracket
 

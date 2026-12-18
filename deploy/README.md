@@ -87,10 +87,12 @@ Actions: read and write):
 
 ```
 POST https://api.github.com/repos/Planeswalker-Industries/mtg-deck-rec/actions/workflows/search-index.yml/dispatches
-{ "ref": "develop", "inputs": { "rebuild": "true" } }
+{ "ref": "main", "inputs": { "rebuild": "true" } }
 ```
 
-`"true"` is a string: `workflow_dispatch` inputs are strings over the API. A `204` means it started. Or by hand:
+`"true"` is a string: `workflow_dispatch` inputs are strings over the API. A `204` means it started. The job checks out
+`main` whichever `ref` starts it, so it always indexes with released code. Or by hand from a checkout of the released
+commit:
 `SEARCH_API_URL=https://<host> SEARCH_API_ADMIN_TOKEN=... yarn workspace @mtg/worker cli:hosted sync:typesense --rebuild`.
 
 **Memory.** Typesense holds the whole index in RAM, so set `TYPESENSE_MEM_LIMIT` in `deploy/typesense/.env` to
