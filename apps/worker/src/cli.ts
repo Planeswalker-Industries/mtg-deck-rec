@@ -73,7 +73,7 @@ Commands:
                             gate) in a run without the builds section stops after reading it: nothing graded reads them.
                             Exits 1 when the gate fails. Report in MTG_DATA_DIR/reports; reads only
   eval:ranker --snapshot file | --from file [--held-after YYYY-MM] [--fit-decks N] [--eval-decks N] [--guard J]
-              [--final] [--bracket-test] [--count-topdeck] [--rebuild [--rebuild-decks N] [--collections file] [--pair-gate | --live]]
+              [--final] [--bracket-test] [--count-topdeck] [--rebuild [--rebuild-decks N] [--collections file] [--pair-gate | --live [--health score.json]]]
               [--band-matched] [--band-targets] [--bracket-builds --collections file [--also "name|name"] [--checklist-against file]
                 [--pair-gate-at share] [--played-band asked]]
               [--without "feature[,feature…]"] [--row file.json]
@@ -94,7 +94,9 @@ Commands:
                             above, own pairs gated) at each candidate threshold, with the pick rule's threshold.
                             With --live (T132) the arms are Build's two scorers, the blend and the learned row, each
                             built as the site builds: the live pair gate, the asked bracket group's targets
-                            (--band-targets is implied) and the power limit; no verdict.
+                            (--band-targets is implied) and the power limit; no verdict. --health score.json (a row
+                            from eval:health --fit) also reads every build and each graded deck by the deck-health
+                            checks and that score: the report opens with which scorer's builds work better per mode.
                             --band-matched fits bracket-specific play rates. With --bracket-builds, it enables the
                             matched blend and the exclusive power ceiling. Supply the fitted v2 with --row.
                             --bracket-builds runs the bracket check (T139) on the same split: the base's 50
@@ -350,6 +352,7 @@ async function main(): Promise<void> {
         ...(flagValue(args, '--checklist-against') ? { checklistAgainst: flagValue(args, '--checklist-against') } : {}),
         pairGate: args.includes('--pair-gate'),
         liveBuilds: args.includes('--live'),
+        ...(flagValue(args, '--health') ? { healthFile: flagValue(args, '--health') } : {}),
         ...(pairGateAt !== undefined ? { pairGateAt } : {}),
         playedBand,
         ...(flagValue(args, '--also')

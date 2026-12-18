@@ -11,6 +11,7 @@ import {
   healthReader,
   holdsUp,
   SAME_THING_MIN_CORRELATION,
+  shareCell,
   testCheck,
   verdicts,
   type CheckCorrelation,
@@ -19,7 +20,6 @@ import {
   type CheckValues,
   type CommanderPairs,
   type HealthPair,
-  type PairShare,
   type TestsPassed,
   type Verdict,
 } from './deck-health';
@@ -92,8 +92,6 @@ const MS_PER_MINUTE = 60_000;
 const SEED_SALT = 'health';
 const count = (n: number) => n.toLocaleString('en-US');
 const percent = (share: number) => `${(share * 100).toFixed(0)}%`;
-const shareCell = (share: PairShare) =>
-  share.commanders === 0 ? 'none' : `${percent(share.mean)} (${percent(share.low)}–${percent(share.high)})`;
 const meanOf = (values: readonly number[]) => (values.length === 0 ? 0 : values.reduce((a, b) => a + b, 0) / values.length);
 
 export interface HealthRun {
@@ -502,6 +500,16 @@ export function finalCheckTable(checks: readonly FinalCheck[]): string[] {
 /** A final run's result is kept beside its row under this ending; while one is there the final half is not read again. */
 const FINAL_RESULT_SUFFIX = '.final.json';
 const finalFileOf = (scoreFile: string) => scoreFile.replace(/\.json$/, FINAL_RESULT_SUFFIX);
+
+/**
+ * The final run's result for a row, as `judgeFinal` kept it beside the row; null when the row was never judged there.
+ * This reads the kept figures, never the final half itself.
+ */
+export function finalResultOf(scoreFile: string): ScoreResult | null {
+  const finalFile = finalFileOf(scoreFile);
+  if (finalFile === scoreFile || !existsSync(finalFile)) return null;
+  return (JSON.parse(readFileSync(finalFile, 'utf8')) as { score: ScoreResult }).score;
+}
 
 /**
  * `--final --score row`: the final half, read once. The row and the kept checks were fixed on the development half;

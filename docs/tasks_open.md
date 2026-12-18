@@ -25,7 +25,6 @@ Scoring · Code merged switched off (`app_config.ease.enabled` false); the owner
 
 Scoring · Owner, 2026-12-09 and 2026-12-17 · The yardstick T129 and T133 wait for: which of two decks for a commander works better, without asking which looks more like players' decks. Offline only; the site, the contract and the database don't change. Recovery is a guard
 
-- [ ] Build's two live scorers (the blend and the learned row) compared on the checks and the score, from collections and from all cards: is T129 worth resuming
 - [ ] Sprint end: review, T129, T131 and T133 updated with what the checks showed, PR
 
 ### T123: Owner chores

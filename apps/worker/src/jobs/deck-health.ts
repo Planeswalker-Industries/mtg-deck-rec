@@ -162,16 +162,23 @@ export interface CheckResult {
 
 const meanOf = (values: readonly number[]) => values.reduce((a, b) => a + b, 0) / values.length;
 
-/** The share of pairs whose favoured deck reads better, each commander with a pair counting once. */
-function pairShare(
-  check: HealthCheck & { key: CheckKey },
-  commanders: readonly CommanderPairs[],
-  pairsOf: (commander: CommanderPairs) => readonly HealthPair[],
+/** A share as a report's cell: the mean with its interval, or "none" without a pair. */
+export const shareCell = (share: PairShare) => {
+  const cell = (part: number) => `${(part * 100).toFixed(0)}%`;
+  return share.commanders === 0 ? 'none' : `${cell(share.mean)} (${cell(share.low)}–${cell(share.high)})`;
+};
+
+/**
+ * The share of pairs whose favoured deck reads better on `check`. `groups` holds each commander's pairs (or each
+ * collection's): a group with a pair counts once, whatever its number of pairs.
+ */
+export function pairShare<K extends string>(
+  check: HealthCheck & { key: K },
+  groups: readonly (readonly { favoured: Readonly<Record<K, number>>; other: Readonly<Record<K, number>> }[])[],
   resamples: number,
   seed: number,
 ): PairShare {
-  const shares = commanders
-    .map(pairsOf)
+  const shares = groups
     .filter((pairs) => pairs.length > 0)
     .map((pairs) => meanOf(pairs.map((pair) => readsBetter(check, pair.favoured[check.key], pair.other[check.key]))));
   return { ...bootstrapMean(shares, resamples, seed), commanders: shares.length };
@@ -184,9 +191,22 @@ export function testCheck(
   resamples: number,
   seed: number,
 ): CheckResult {
-  const upgrades = pairShare(check, commanders, (c) => c.upgrades, resamples, seed);
+  const upgrades = pairShare(
+    check,
+    commanders.map((c) => c.upgrades),
+    resamples,
+    seed,
+  );
   const damage = Object.fromEntries(
-    DAMAGE_KINDS.map((kind) => [kind, pairShare(check, commanders, (c) => c.damage[kind], resamples, seed)]),
+    DAMAGE_KINDS.map((kind) => [
+      kind,
+      pairShare(
+        check,
+        commanders.map((c) => c.damage[kind]),
+        resamples,
+        seed,
+      ),
+    ]),
   ) as Record<DamageKind, PairShare>;
   return {
     key: check.key,
