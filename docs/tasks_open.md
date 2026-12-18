@@ -119,29 +119,6 @@ Every worker's settings (`app_config.worker`, `app_config.topdeck`, `app_config.
 
 ## Waiting
 
-### T044: Moxfield crawl access
-
-Data · Waiting on Moxfield to grant a path
-
-The adapter (`services/search-api/internal/moxfield/`) is built and seeded disabled after Cloudflare's 403 from the VPS (2026-09-22). A block is obeyed, not worked around.
-
-- [ ] Moxfield grants a path, a VPS probe returns 2xx, the parsers are pinned to live fixtures, and `disabled` is cleared
-
-### T034: Lazy rendering for large collections
-
-Frontend / Performance · Tabled (owner, 2026-09-21) until real collections grow
-
-`/collection` renders every card in every open group (`collection-view.tsx`, `pocket-grid.tsx`): 729 cards load in about 0.6 s.
-
-- [ ] Measure a synthetic 10,000-card collection: load, a search keystroke, a colour toggle
-- [ ] `content-visibility: auto` per group first; "Show N more" past about 100 cards a group if needed; virtualise only if that fails
-
-### T003: Deck report link destination
-
-Product · Shelved until the public release (owner, 2026-10-19); don't raise it before then
-
-The Report link on deck pages opens the signed-in `/feedback` form. Decide whether signed-out visitors need another way to report a deck for the public release.
-
 ## Later
 
 - **T121** How we measure a better recommendation (owner 2026-12-05): decide what "better" means before any ranking sprint (swipe accept rates once traffic allows, a blind review through `/rate`, deck revisions, tournament results). Measure the two journeys players take (a complete pasted deck to improve; a collection building a deck) with the half-finished-deck hold-out kept as a harm guard only; keep deck revisions in the corpus (schema change, owner approval) for a revision test of cuts and swaps; keep near-duplicates of a graded deck out of the rebuild test; pair affinity as on-plan and off-plan learned features.
