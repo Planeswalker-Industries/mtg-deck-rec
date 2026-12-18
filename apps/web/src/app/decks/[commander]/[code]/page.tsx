@@ -12,6 +12,7 @@ import { HEADER_SECONDARY } from "@/components/decks/deck-header-buttons";
 import { DeckExport } from "@/components/decks/deck-export";
 import { DeckBuilt } from "@/components/decks/deck-built";
 import { DeckVisibility } from "@/components/decks/deck-visibility";
+import { RememberDeckOpen } from "@/components/decks/remember-deck-open";
 import { SavedDeckOwnershipProvider } from "@/components/decks/saved-deck-ownership";
 import { SavedDeckShopping } from "@/components/decks/saved-deck-shopping";
 import { ArtPortraitHeader } from "@/components/ui/art-portrait-header";
@@ -90,6 +91,7 @@ async function DeckDetails({ params, searchParams }: PageProps<"/decks/[commande
 
   return (
     <article className={SHEET_STACK}>
+      {deck.isOwner && <RememberDeckOpen code={deck.code} />}
       {/* The viewer's collection, read once: the header's Assemble seal and the shopping list both follow it. */}
       <SavedDeckOwnershipProvider
         deckId={deck.id}

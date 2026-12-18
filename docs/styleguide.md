@@ -15,7 +15,7 @@ the primitive, not the call site.
 | --- | --- | --- |
 | A page section | `Sheet` (`ui/sheet.tsx`) | the raw `sheet` class, a bordered `div` |
 | Sheets one under another | `SHEET_STACK` | `flex flex-col gap-5` |
-| A panel sliding in over the page | `Drawer` (`ui/drawer.tsx`); `paper` when it carries a step of the page itself (the deck lookup) | a fixed `div` |
+| A panel sliding in over the page | `Drawer` (`ui/drawer.tsx`); `paper` when it carries a step of the page itself (the deck lookup); `below` for a top drawer that slides out from under the header (Recent decks) | a fixed `div` |
 | A question or an explanation over the page | `Dialog` (`ui/dialog.tsx`) | a Radix `Dialog` styled by hand |
 | A short tip on a value or an icon (a price's date, a count's meaning) | `Tip` (`ui/tip.tsx`) | a Radix `Popover` styled by hand |
 | A control's label that explains the control | `HintLabel` (`ui/hint-label.tsx`) | a `DialogTrigger` with `HINT_TEXT` |
