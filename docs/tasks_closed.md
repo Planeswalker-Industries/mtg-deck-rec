@@ -12,6 +12,7 @@ One sentence each, so the gaps in the numbering have a reason. Ticket ids are ne
 
 - **T001** Remove local test seed data (2026-09-21): kept, because `seed.sql` refuses to run on a database with other accounts.
 - **T002** Configure hosted Supabase Auth (2026-10-20): the dashboard steps are done; the email and kill-switch checks moved to T033.
+- **T003** Deck report link destination (2026-12-18): cancelled by the owner; the Report link stays on the signed-in `/feedback` form.
 - **T004** Privacy policy and account deletion (2026-09-21): `/privacy` and `delete_my_account()` shipped.
 - **T005** WotC Fan Content Policy disclaimer (2026-09-21): the footer links to the policy.
 - **T006** Wire votes into swap scoring (2026-10-20): merged into T014, which runs the eval first.
@@ -35,6 +36,7 @@ One sentence each, so the gaps in the numbering have a reason. Ticket ids are ne
 - **T031** Compare our synergy against EDHREC's (2026-10-07): `eval:holdout` reports EDHREC agreement on every run.
 - **T032** Search index checks (2026-12-06): the index has been live since 2026-09-23; its parity and RAM checks moved to T124.
 - **T033** Custom domain and SMTP (2026-12-06): `www.spellchasm.com` serves the app with the apex redirecting to it, and sign-in mail goes through Resend from `mail.spellchasm.com` with the emailed code back on `/sign-in`; Google's branding moved to T123 and the kill-switch check to T124.
+- **T034** Lazy rendering for large collections (2026-12-18): cancelled by the owner; `/collection` still renders every card in an open group.
 - **T035** Deck aggregation pipeline and card graph (2026-10-07): shipped as T053–T065 in PR #140.
 - **T036** Deck crawls (2026-09-28): the crawl engine and the Archidekt source deployed.
 - **T037** Tune the owned-first boost (2026-10-20): moot while the buy list is shelved; T069 keeps the owned-only default and the retune for when it returns.
@@ -43,6 +45,7 @@ One sentence each, so the gaps in the numbering have a reason. Ticket ids are ne
 - **T040** Drop the unused `rec_add_candidates(p_deck_count)` overload (2026-10-07): folded into T067.
 - **T041** Reclaim dead space on hosted (2026-12-06): the owner's `vacuum full` moved to T123.
 - **T042** Make the daily crawl cron produce runs (2026-10-07): a run has started in the cron's hour every day since 2026-10-02.
+- **T044** Moxfield crawl access (2026-12-18): cancelled by the owner; the adapter stays seeded disabled after Cloudflare's 403.
 - **T045** Design the deck analysis display (2026-10-20): Deck stats P1 released in PR #143 and signed off by the owner.
 - **T046** Mana base analysis (2026-11-02): Deck stats' Colours group checks coloured sources against Frank Karsten's 2022 tables, with on-curve odds per card and mana by turn (contract v32).
 - **T047** Combo detection in the bracket estimate (2026-10-07): built as T060.
