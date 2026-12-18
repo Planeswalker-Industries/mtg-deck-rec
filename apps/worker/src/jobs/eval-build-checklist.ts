@@ -167,6 +167,59 @@ export interface GradeInput {
   owned?: ReadonlySet<number>;
 }
 
+/** The Tagger tags a card's answers are read from. */
+const ANSWER_TAGS = [
+  'removal',
+  'removalCreature',
+  'removalArtifact',
+  'removalEnchantment',
+  'removalPermanent',
+  'hateGraveyard',
+  'counterspell',
+] as const satisfies readonly (keyof typeof TAG)[];
+
+/** Their Tagger ids: a snapshot must hold every one for `interactionReader`. */
+export const ANSWER_TAG_IDS: Readonly<Record<(typeof ANSWER_TAGS)[number], string>> = Object.fromEntries(
+  ANSWER_TAGS.map((key) => [key, TAG[key]]),
+) as Record<(typeof ANSWER_TAGS)[number], string>;
+
+/** What a card's answers are read from: the snapshot's Tagger tags and keywords, and the card's type line. */
+export interface InteractionInput {
+  data: Pick<Data, 'cards' | 'nonland'>;
+  cardTags: ReadonlyMap<number, readonly number[]>;
+  tagIds: readonly string[];
+  keywords: ReadonlyMap<number, readonly string[]>;
+}
+
+/**
+ * What each spell answers, by kind, from its Tagger tags: creatures, artifacts and enchantments it removes, graveyards,
+ * spells it counters, and whether it does so at instant speed (an instant, or flash). A land answers nothing.
+ */
+export function interactionReader(input: InteractionInput): (id: number) => InteractionKind[] {
+  const index = Object.fromEntries(
+    ANSWER_TAGS.map((key) => {
+      const at = input.tagIds.indexOf(TAG[key]);
+      if (at < 0) throw new Error(`Build checklist: the snapshot has no Tagger tag ${TAG[key]}.`);
+      return [key, at];
+    }),
+  ) as Record<(typeof ANSWER_TAGS)[number], number>;
+  const has = (id: number, tag: (typeof ANSWER_TAGS)[number]) => input.cardTags.get(id)?.includes(index[tag]) ?? false;
+  const instantSpeed = (id: number) =>
+    /\bInstant\b/.test(input.data.cards.get(id)?.summary.typeLine ?? '') || (input.keywords.get(id) ?? []).includes(FLASH_KEYWORD);
+  return (id) => {
+    if (!input.data.nonland.has(id)) return [];
+    const kinds: InteractionKind[] = [];
+    const permanent = has(id, 'removalPermanent');
+    if (permanent || has(id, 'removalCreature')) kinds.push('creature');
+    if (permanent || has(id, 'removalArtifact')) kinds.push('artifact');
+    if (permanent || has(id, 'removalEnchantment')) kinds.push('enchantment');
+    if (has(id, 'hateGraveyard')) kinds.push('graveyard');
+    if (has(id, 'counterspell')) kinds.push('counterspell');
+    if ((has(id, 'removal') || has(id, 'counterspell')) && instantSpeed(id)) kinds.push('instantSpeed');
+    return kinds;
+  };
+}
+
 export function checklistGrader(input: GraderInput) {
   const { data, brackets, settings } = input;
   const tagIndex = (id: string) => {
@@ -181,20 +234,7 @@ export function checklistGrader(input: GraderInput) {
   const isWipe = (id: number) => isNonland(id) && has(id, 'sweeper');
   // Lands that always enter tapped, as Build reads them (`landEntryOf`).
   const isTapland = (id: number) => !isNonland(id) && has(id, 'tapland') && !has(id, 'conditionalTapland');
-  const instantSpeed = (id: number) =>
-    /\bInstant\b/.test(data.cards.get(id)?.summary.typeLine ?? '') || (input.keywords.get(id) ?? []).includes(FLASH_KEYWORD);
-  const interactionOf = (id: number): InteractionKind[] => {
-    if (!isNonland(id)) return [];
-    const kinds: InteractionKind[] = [];
-    const permanent = has(id, 'removalPermanent');
-    if (permanent || has(id, 'removalCreature')) kinds.push('creature');
-    if (permanent || has(id, 'removalArtifact')) kinds.push('artifact');
-    if (permanent || has(id, 'removalEnchantment')) kinds.push('enchantment');
-    if (has(id, 'hateGraveyard')) kinds.push('graveyard');
-    if (has(id, 'counterspell')) kinds.push('counterspell');
-    if ((has(id, 'removal') || has(id, 'counterspell')) && instantSpeed(id)) kinds.push('instantSpeed');
-    return kinds;
-  };
+  const interactionOf = interactionReader(input);
 
   const summaryOf = (id: number): CardSummary => {
     const card = data.cards.get(id);
@@ -246,14 +286,14 @@ export function checklistGrader(input: GraderInput) {
   const typicalTypeProfile = perDeckOf(typicalShape.typeCounts, playerBase.length);
 
   /**
-   * The same targets per bracket group, as the app serves them (T143): Deck stats' targets from the core blend over the
-   * set's training groups (`servedTargets`), each group's lines laid over today's; a group too small to move them reads
-   * today's exactly. The groups come from training decks only (the set model's), whatever the switch.
+   * Deck stats' targets for the set as the app's own `statTargetsFor` makes them (`servedTargets`): the overall lines
+   * blended toward typical decks, and each bracket group's. The groups come from training decks only (the set model's),
+   * whatever the switch.
    */
-  function bandTargetsFor(model: SetModel, today: StatTargets, decks: readonly EvalDeck[]): Map<BracketBand, StatTargets> {
+  function servedFor(model: SetModel, decks: readonly EvalDeck[]): StatTargets {
     const shape = { curveCounts: {} as Record<string, number>, typeCounts: {} as Record<string, number>, lands: 0 };
     for (const d of decks) for (const id of d.cardIds) tallyShape(shape, data.catalog.get(id));
-    const served = servedTargets({
+    return servedTargets({
       model,
       genericRoles: data.roleTargets,
       typicalCurve,
@@ -262,7 +302,14 @@ export function checklistGrader(input: GraderInput) {
       build: input.buildSettings.scoring.build,
       brackets,
     });
-    return groupTargetsOver(today, served);
+  }
+
+  /**
+   * The same targets per bracket group, as the app serves them (T143): each served group's lines laid over today's; a
+   * group too small to move them reads today's exactly.
+   */
+  function bandTargetsFor(model: SetModel, today: StatTargets, decks: readonly EvalDeck[]): Map<BracketBand, StatTargets> {
+    return groupTargetsOver(today, servedFor(model, decks));
   }
 
   /** The legality check's issue codes: the validator's (its Game Changer count is a limit line), and unowned cards. */
@@ -374,6 +421,7 @@ export function checklistGrader(input: GraderInput) {
 
   return {
     targetsFor,
+    servedFor,
     bandTargetsFor,
     grade,
     gradePlayerDeck,
