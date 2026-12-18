@@ -20,8 +20,9 @@ import type { TestDeck } from './eval-precons';
  * conditions (a land that may enter tapped enters untapped; "activate only if" makes one mana), haste, and a land's own
  * search that costs mana. X is paid as 0 and {2/W} as its colour. A land search happens once, when its card is cast or
  * its land played; one that costs mana to use is paid with the card. Mana a card's text doesn't spell out (Gaea's
- * Cradle, a Treasure maker) is one mana a turn. The player is a fixed, simple one: mana first, then the commanders, then
- * the dearest spell the mana pays for.
+ * Cradle, a Treasure maker) is one mana a turn. Overstated: a permanent that doesn't untap by itself (Mana Vault, Grim
+ * Monolith) makes its mana every turn, and a land that costs lands (Lotus Field) costs none. The player is a fixed,
+ * simple one: mana first, then the commanders, then the dearest spell the mana pays for.
  */
 
 /** Turns played: an eight-mana commander on curve is still cast, and the outcomes read no turn past the sixth. */

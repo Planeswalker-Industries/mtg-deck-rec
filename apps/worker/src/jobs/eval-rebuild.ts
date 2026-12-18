@@ -1079,7 +1079,9 @@ export function runRebuild(input: RebuildInput): string {
     );
   else if (input.pairGate) lines.push(...pickLines());
   else lines.push(...verdictLines());
-  lines.push('', `Time: ${timings(clock.ms)}.`, '');
+  // The health readings are timed inside the builds and the collections they belong to.
+  const healthTimed = clock.ms.health === undefined ? '' : ' (health is part of builds and collections)';
+  lines.push('', `Time: ${timings(clock.ms)}${healthTimed}.`, '');
   const report = [...head, ...answer, ...lines].join('\n');
   const dir = path.join(DATA_DIR, 'reports');
   mkdirSync(dir, { recursive: true });

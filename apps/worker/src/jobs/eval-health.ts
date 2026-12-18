@@ -72,6 +72,8 @@ import {
  * half's commanders are left out before any of their decks is looked at.
  */
 
+/** Where `--fit` writes a row and `--final` its result: one folder, so one place says whether the final half was read. */
+const SCORE_DIR = path.join(DATA_DIR, 'eval-cache');
 /** The half the checks and the score's weights are chosen on. The final half is read once, by `--final`. */
 const CHOSEN_ON: PreconHalf = 'development';
 /** The values file's shape; a file of another shape is refused. */
@@ -404,7 +406,7 @@ export function fitHealth(options: HealthOptions): string {
     perCommander,
     developmentTests: HEALTH_CHECKS.map((check) => testsOf(testCheck(check, run.commanders, resamples, seed))),
   };
-  const rowFile = path.join(DATA_DIR, 'eval-cache', `health-score-${at}.json`);
+  const rowFile = path.join(SCORE_DIR, `health-score-${at}.json`);
   mkdirSync(path.dirname(rowFile), { recursive: true });
   writeFileSync(rowFile, JSON.stringify(row, null, 2));
 
@@ -526,7 +528,9 @@ export function judgeFinal(options: HealthOptions & { scoreFile: string }): stri
   if (row.perCommander !== null) throw new Error("eval:health --final: the score's row comes from a timing run (--per-commander).");
   const finalFile = finalFileOf(scoreFile);
   if (finalFile === scoreFile) throw new Error('eval:health --final: --score names a .json row written by --fit.');
-  // Read once means once: another row doesn't earn another look.
+  // Read once means once: another row doesn't earn another look, and neither does a copy of the row in another folder.
+  if (path.relative(SCORE_DIR, path.dirname(path.resolve(scoreFile))) !== '')
+    throw new Error(`eval:health --final: --score names a row in ${SCORE_DIR}, where --fit writes it.`);
   const already = readdirSync(path.dirname(finalFile)).filter((name) => name.endsWith(FINAL_RESULT_SUFFIX));
   if (already.length > 0)
     throw new Error(`eval:health --final: the final half was already read; its result is in ${already.join(', ')} beside the row.`);
