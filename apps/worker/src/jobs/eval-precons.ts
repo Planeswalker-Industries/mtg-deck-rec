@@ -557,13 +557,21 @@ export function countPrecons({ snapshotIn, setsFile, splitFile }: { snapshotIn: 
     console.log(`  damaged copies: ${DAMAGE_KINDS.map((kind) => `${DAMAGE_LABELS[kind]} ${count(made.get(kind) ?? 0)}`).join(', ')}`);
     for (const [reason, n] of [...refused].sort(([, a], [, b]) => b - a)) console.log(`  not done, ${reason}: ${count(n)}`);
   }
-  if (splitFile) {
-    const differences = splitDifferences(precons, JSON.parse(readFileSync(splitFile, 'utf8')) as SplitFile);
-    console.log(
-      `split against ${path.basename(splitFile)}: ${differences.otherHalf.length} commanders in the other half, ` +
-        `${differences.onlyHere.length} only in this snapshot, ${differences.onlySaved.length} only in the saved file.`,
+  if (splitFile) console.log(checkSplit(precons, splitFile));
+}
+
+/**
+ * Checks the precons' halves against a saved split and says how they compare; fails when a commander changed half, since
+ * the final half is then no longer clean.
+ */
+export function checkSplit(precons: readonly Pick<Precon, 'key' | 'half'>[], splitFile: string): string {
+  const differences = splitDifferences(precons, JSON.parse(readFileSync(splitFile, 'utf8')) as SplitFile);
+  if (differences.otherHalf.length > 0)
+    throw new Error(
+      `${differences.otherHalf.length} commanders are in the other half than ${path.basename(splitFile)} says; the final half is no longer clean.`,
     );
-    if (differences.otherHalf.length > 0)
-      throw new Error('eval:precons: the split differs from the saved file; the final half is no longer clean.');
-  }
+  return (
+    `split against ${path.basename(splitFile)}: no commander in the other half, ` +
+    `${differences.onlyHere.length} only in this snapshot, ${differences.onlySaved.length} only in the saved file.`
+  );
 }

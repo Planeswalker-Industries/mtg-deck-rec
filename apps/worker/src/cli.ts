@@ -2,6 +2,7 @@ import { randomInt } from 'node:crypto';
 import { aggregateCorpus } from './jobs/aggregate-corpus';
 import { collate, COLLATE_SOURCES, type CollateSource } from './jobs/collate';
 import { readCollections } from './jobs/eval-collections';
+import { evalHealth } from './jobs/eval-health';
 import { evalHoldout } from './jobs/eval-holdout';
 import { countPrecons, readPreconSets } from './jobs/eval-precons';
 import { evalRanker } from './jobs/eval-ranker';
@@ -145,6 +146,12 @@ Commands:
                             hold unchanged, its cards from one Commander set), players' upgraded versions and damaged
                             copies of both, and prints counts per half of commanders, nothing else. --split checks the
                             halves against a saved split and fails when a commander changed half
+  eval:health --from file --precon-sets file [--split file] [--per-commander N]
+                            The deck-health checks' tests (T132), on the development half of the precon commanders: each
+                            candidate check (simulated opening turns, shared theme, answers; no play rates) against
+                            damaged copies and against players' upgraded precons, and which checks stay. The final half
+                            is not read. --per-commander caps the upgraded decks per commander (a timing run). About 25
+                            minutes; run with NODE_OPTIONS=--max-old-space-size=10000. Report in MTG_DATA_DIR/reports
   eval:review-builds --left panel.txt --right panel.txt --commanders "name|name" --asks "3|4|5, switch off"
                      [--mode collection] [--seed N] [--left-label text] [--right-label text] [--name file]
                             The blind review (T145): two --bracket-builds --also panels of the same commanders under
@@ -256,6 +263,24 @@ async function main(): Promise<void> {
       }
       if (!setsFile) throw new Error('eval:precons --from needs --precon-sets <file> (written by eval:precons alone).');
       countPrecons({ snapshotIn: preconsFrom, setsFile, ...(splitFile ? { splitFile } : {}) });
+      return;
+    }
+    case 'eval:health': {
+      const healthFrom = flagValue(args, '--from');
+      const setsFile = flagValue(args, '--precon-sets');
+      const splitFile = flagValue(args, '--split');
+      const perCommander = flagValue(args, '--per-commander');
+      if (!healthFrom || !setsFile) throw new Error('eval:health needs --from <snapshot> and --precon-sets <file>.');
+      if (args.includes('--final'))
+        throw new Error('eval:health reads the development half only; the final half is read once, by the fitted score.');
+      if (perCommander !== undefined && !(Number.isInteger(Number(perCommander)) && Number(perCommander) > 0))
+        throw new Error('eval:health: --per-commander takes a whole number above 0.');
+      evalHealth({
+        snapshotIn: healthFrom,
+        setsFile,
+        ...(splitFile ? { splitFile } : {}),
+        ...(perCommander !== undefined ? { perCommander: Number(perCommander) } : {}),
+      });
       return;
     }
     case 'eval:ranker': {
