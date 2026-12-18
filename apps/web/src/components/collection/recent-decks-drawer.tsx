@@ -22,6 +22,10 @@ const DRAWER_ID = "recent-decks-drawer";
 const NAME = "Recent decks";
 /** The bar's slide out from under the header once the page has loaded: long enough to be seen, short enough not to wait on. */
 const REVEAL_S = 0.35;
+/** How far the bar eases down under a mouse, inviting the pull: enough to see it move, a quarter of the bar or so. */
+const PEEK_PX = 6;
+/** The ease down under the mouse: quicker than the reveal, as an answer to the pointer. */
+const PEEK_S = 0.2;
 
 /**
  * Whether the page under the bar has finished loading. Until it has, the bar waits tucked behind the header, then
@@ -60,13 +64,18 @@ export function RecentDecksDrawer({ decks }: { decks: SavedDeckSummary[] }) {
         Flush under the header and as wide (out of the page column to the window's edges; the root clips the overflow).
         The strip is half a touch target tall; its button is a whole one, reaching down into the gap under it. The box
         keeps the strip's place and clips only above its top edge, the header's foot: the strip waits up there, hidden,
-        while its button's reach below stays clear. Out of reach while it waits.
+        while its button's reach below stays clear. Out of reach while it waits. Under a mouse it eases down a little,
+        and back up when the mouse leaves: its paper runs PEEK_PX higher than the box, behind the header, so easing
+        down never opens a gap under the header.
       */}
       <div ref={barRef} inert={!ready} className="relative z-10 -mt-4 mx-[calc(50%-50vw)] h-5.5 [clip-path:inset(0_0_-3rem_0)] sm:h-4">
         <motion.div
-          className="paper-ground relative h-full border-b-2 border-brass"
+          className="paper-ground absolute inset-x-0 bottom-0 border-b-2 border-brass"
+          style={{ top: -PEEK_PX }}
           initial={false}
           animate={{ y: ready ? 0 : "-100%" }}
+          // Motion's hover is the mouse's alone: a tap never sets it off.
+          whileHover={ready && !reduce ? { y: PEEK_PX, transition: { duration: PEEK_S, ease: "easeOut" } } : undefined}
           transition={reduce ? { duration: 0 } : { duration: REVEAL_S, ease: "easeOut" }}
         >
           <button
@@ -75,7 +84,8 @@ export function RecentDecksDrawer({ decks }: { decks: SavedDeckSummary[] }) {
             aria-expanded={open}
             // The drawer is only in the document while open, so the reference is too.
             aria-controls={open ? DRAWER_ID : undefined}
-            className="absolute inset-x-0 top-0 flex h-11 cursor-pointer touch-none items-start justify-center focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-primary sm:h-8"
+            style={{ top: PEEK_PX }}
+            className="absolute inset-x-0 flex h-11 cursor-pointer touch-none items-start justify-center focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-primary sm:h-8"
             onPointerDown={(e) => {
               // Captured, so a mouse drag that leaves the bar still ends here.
               e.currentTarget.setPointerCapture(e.pointerId);
