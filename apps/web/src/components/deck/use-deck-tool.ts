@@ -23,7 +23,7 @@ import type {
 } from "@mtg/core/contract";
 import { isTournament, needsCommanderPick } from "@mtg/core/commander";
 import { withCommanders } from "@mtg/core/parse";
-import { deckDiff, deckPrintings, listedPrintings, type ListedPrinting } from "@mtg/core/journey";
+import { deckDiff, deckPrintings, deckSize, listedPrintings, phasesFor, type ListedPrinting } from "@mtg/core/journey";
 import { budgetForSetting, requestBudget, settingForBudget } from "@mtg/core/scoring";
 import { ownedCounts } from "@mtg/core/collection";
 import { mockDecklistText } from "@mtg/core/mocks";
@@ -47,6 +47,12 @@ export interface SwapState {
 }
 
 const toAsync = <T>(r: Result<T>): Async<T> => (r.ok ? { status: "ready", data: r.data } : { status: "error", message: r.error.message });
+
+/**
+ * Whether a deck's round has a Cut step (a deck over 100), the one step that reads the tool's cut list. Without one the
+ * cuts aren't asked for and the cut state stays idle; the Swap step asks for its own.
+ */
+const hasCutStep = (deck: DeckInput) => phasesFor(deckSize(deck)).includes("cut");
 
 /** A lone link in the decklist box is imported instead of parsed. */
 const DECK_LINK = /^https?:\/\/\S+$/i;
@@ -381,16 +387,22 @@ export function useDeckTool(
       ? buildContext(analysis, bracketOverride, ownership, statChoices, budget, competitive)
       : null;
 
+  /** Loads the cut list for a deck with a Cut step; for any other, records the settings and leaves the cut state idle. */
   async function loadCuts(ctx: RecContext, collection: CollectionUse | null) {
     const id = ++recsRequest.current;
     suggestedWith.current = collectionKey(collection);
+    if (!hasCutStep(ctx.deck)) {
+      setCut({ status: "idle" });
+      return;
+    }
     setCut({ status: "loading" });
     const r = await getApis().recs.cut({ context: ctx });
     if (id === recsRequest.current) setCut(toAsync(r));
   }
 
   /**
-   * The same deck under new settings: reloads the cuts (unless the deckbuilder has them waiting for Upgrade) and tells
+   * The same deck under new settings: reloads the cuts (unless they're idle: the deckbuilder has them waiting for
+   * Upgrade, or the deck has no Cut step) and tells
    * whatever builds on the tool.
    */
   function reloadFor(ctx: RecContext, collection: CollectionUse | null, change: ContextChange) {
@@ -581,10 +593,10 @@ export function useDeckTool(
 
   /**
    * Loads the cuts a deckbuilder edit left waiting (`recs: false`), for when the player goes back to Upgrade. Does
-   * nothing when they are already loaded or loading.
+   * nothing when they are already loaded or loading, or the deck has no Cut step.
    */
   function ensureCuts() {
-    if (analysis && context && cut.status === "idle") void loadCuts(context, ownership);
+    if (analysis && context && cut.status === "idle" && hasCutStep(context.deck)) void loadCuts(context, ownership);
   }
 
   /**
@@ -623,10 +635,12 @@ export function useDeckTool(
     setAnalysis(analyzed.data);
     const ctx = contextFor(analyzed.data, bracketOverride, ownership);
     suggestedWith.current = ownershipKey;
-    setCut({ status: "loading" });
-    const [cutResult] = await Promise.all([recs.cut({ context: ctx }), onStage("cuts")]);
+    // A deck with no Cut step still shows the "cuts" stage; it only asks for no cut list.
+    const cutsAsked = hasCutStep(ctx.deck);
+    setCut(cutsAsked ? { status: "loading" } : { status: "idle" });
+    const [cutResult] = await Promise.all([cutsAsked ? recs.cut({ context: ctx }) : null, onStage("cuts")]);
     if (id !== recsRequest.current) return analyzed.data;
-    setCut(toAsync(cutResult));
+    if (cutResult) setCut(toAsync(cutResult));
     await Promise.all([contextChange.current?.(ctx, { kind: "playRates" }), onStage("adds")]);
     return analyzed.data;
   }

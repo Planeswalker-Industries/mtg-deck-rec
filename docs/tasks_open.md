@@ -11,16 +11,6 @@ A ticket is a `### Tnnn: Title` heading, one line `Area · note`, then what is l
 
 ## Now
 
-### T125: EASE in Add, Swap and Fix
-
-Scoring · Code merged switched off (`app_config.ease.enabled` false); the owner's release steps follow the local runbook `X:/mtg_proj/hosted-sync/t125-runbook.md`
-
-- [ ] Hosted backfill: confirm migration `20261217000200` reached hosted, then `cli:hosted precompute-ease` from the main checkout (Claude watches read-only)
-- [ ] Activation: latency check, the v4 row's SQL, `ease.enabled: true`, revalidate `recs`
-- [ ] Production check: Gwen Stacy and Rin and Seri at bracket 3 with the ManaBox collection match the local v4 arm (`t146-add-diagnostic.ts`), then the 24-hour watch
-- [ ] `ease.scheduled: true` for the VPS worker's monthly refresh
-- [ ] Once `20261217000200` is on hosted: let Cuts' `serving_deck_affinity` read skip `deck_ease_payload` (it carries up to 280 KB of rows Cuts ignore for a colour-model deck, about 7 ms); a new argument before then breaks previews on `main`'s schema
-
 ### T140: Buy the gap to the bracket
 
 Build · Owner, 2026-12-12 (pinned) · Builds on T139's lift cards (`liftIds`) and the under-bracket alert, whose Fix Now shows the top lift cards today, which can still land under the bracket
@@ -52,9 +42,8 @@ Backend / Performance · Absorbs T039
 
 Card pairs cost most: `serving_deck_affinity` is the slowest and largest read of an add.
 
-- [ ] Skip the card-pairs read for cuts while `affinity.lowAffinityCuts` is off, and for swaps while their `deck` weight is 0
+- [ ] Skip the card pairs for swaps while their `deck` weight is 0 (Swap still needs the EASE rows that read carries, so `serving_deck_affinity` needs a way to return them alone); the same argument lets Cuts skip `deck_ease_payload` if `affinity.lowAffinityCuts` is ever switched on
 - [ ] Compare Fix's hosted p95 with Add's (locally Fix runs within about 10% of Add and sends about 30 KB gzipped)
-- [ ] The deck tool still asks for cuts on every analysis; only a deck over 100 has a Cut step, so a deck at or under 100 can skip that read
 - [ ] Skip `serving_commander_profile` while `skeleton.edhrecPrior` is off
 - [ ] The swap ladder's slot rung reads every legal card when there is no collection: about 300 ms locally for a card with no tags (Doc Ock, Sinister Scientist), cached for hours; an index or a stored card category would bring it down
 - [ ] Send an add only the pairs that point at its pool and neighbours, each card's row once; or cache each card's corpus pairs for days
@@ -133,15 +122,6 @@ The admin Settings screen (`apps/web/src/lib/admin/settings.ts`) edits `app_conf
 ## Next
 
 ## Waiting
-
-### T129: A learned scorer for collection Builds
-
-Scoring · Paused by the owner (2026-12-17); resumes when the owner says so
-
-T132's checks work, but they show no clear difference between Build's two live scorers from a binder or from real collections, so this ticket's condition is not shown met; a scorer fitted for collection Builds was not tried. Recovery stays a guard only: the held-out decks predate the 2026-12-14 bracket rules, they are what a scorer is fitted on, and recovery measures likeness to players' decks, not quality. EASE stays out of the greedy build; it enters through T133's second pass.
-
-- [ ] Fit the blend's own weights (a Build-only setting) on rebuilt decks, judged by T132's checks (`eval:ranker --rebuild --live --health`), owned-only builds from real collections first
-- [ ] Only if clear room is left: the pick-by-pick scorer in the local plan `docs/plan_files/2026-12-17-t129-build-ranker.md`, which has to beat the fitted blend
 
 ## Later
 
