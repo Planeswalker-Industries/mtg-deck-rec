@@ -22,32 +22,41 @@ const NAME = "Recent decks";
 
 /**
  * The player's last opened decks, in a drawer pulled down from a slim bar under the header: the Deck stats bar turned
- * upside down. Closed on every visit; a tap or a swipe down opens it, and its handle row closes it (tap, or swipe up).
+ * upside down. Both run the header's full width on the sheets' paper, and the drawer slides out from beneath the
+ * header (the bar's top, measured on opening) rather than over it. Closed on every visit; a tap or a swipe down opens
+ * it, and its handle row closes it (tap, or swipe up).
  * `decks` are the player's own, read fresh on the server; this browser only says which were opened last, read when the
  * drawer opens so the server's markup and the first render agree.
  */
 export function RecentDecksDrawer({ decks }: { decks: SavedDeckSummary[] }) {
   const [open, setOpen] = useState(false);
   const [shown, setShown] = useState<SavedDeckSummary[]>([]);
+  const [below, setBelow] = useState(0);
+  const barRef = useRef<HTMLDivElement>(null);
   const startY = useRef<number | null>(null);
   const swiped = useRef(false);
 
   const openDrawer = () => {
     setShown(pickRecentDecks(decks, readRecentDeckCodes(), RECENT_DECKS_SHOWN));
+    // The header scrolls away with the page: once the bar has gone above the window, the drawer hangs from its top.
+    setBelow(Math.max(0, barRef.current?.getBoundingClientRect().top ?? 0));
     setOpen(true);
   };
 
   return (
     <>
-      {/* Flush under the header, across the page column (and the whole screen on phones, as a sheet). */}
-      <div className="-mt-4 border-x border-b border-seam bg-sleeve max-sm:-mx-4 max-sm:border-x-0">
+      {/*
+        Flush under the header and as wide (out of the page column to the window's edges; the root clips the overflow).
+        The strip is half a touch target tall; its button is a whole one, reaching down into the gap under it.
+      */}
+      <div ref={barRef} className="paper-ground relative z-10 -mt-4 mx-[calc(50%-50vw)] h-5.5 border-b border-seam sm:h-4">
         <button
           type="button"
           aria-label={NAME}
           aria-expanded={open}
           // The drawer is only in the document while open, so the reference is too.
           aria-controls={open ? DRAWER_ID : undefined}
-          className="flex min-h-11 w-full cursor-pointer touch-none items-center justify-center focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary sm:min-h-8"
+          className="absolute inset-x-0 top-0 flex h-11 cursor-pointer touch-none items-start justify-center focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-primary sm:h-8"
           onPointerDown={(e) => {
             // Captured, so a mouse drag that leaves the bar still ends here.
             e.currentTarget.setPointerCapture(e.pointerId);
@@ -68,20 +77,24 @@ export function RecentDecksDrawer({ decks }: { decks: SavedDeckSummary[] }) {
             if (!skip) openDrawer();
           }}
         >
-          <ChevronDown aria-hidden className="size-5 text-primary" />
+          <span className="flex h-5.5 items-center sm:h-4">
+            <ChevronDown aria-hidden className="size-4 text-primary" />
+          </span>
         </button>
       </div>
       <Drawer closeOnBack open={open} onOpenChange={setOpen}>
         <DrawerContent
           id={DRAWER_ID}
           side="top"
+          paper
+          below={below}
           showCloseButton={false}
           aria-describedby={undefined}
-          className="mx-auto w-full max-w-xl gap-0 rounded-b-2xl p-0"
+          className="gap-0 p-0"
         >
           <DrawerTitle className="sr-only">{NAME}</DrawerTitle>
           {/* The container is the drawer's width, so the row knows whether a second deck fits beside the first. */}
-          <div className="@container px-4 pt-[calc(1rem+env(safe-area-inset-top))] pb-4">
+          <div className="page-column @container py-4">
             <ul className="grid grid-cols-1 gap-3 @min-[22rem]:grid-cols-2">
               {shown.map((deck, i) => (
                 // The second deck only where two fit side by side.
@@ -94,7 +107,7 @@ export function RecentDecksDrawer({ decks }: { decks: SavedDeckSummary[] }) {
           <button
             type="button"
             aria-label={`Close ${NAME.toLowerCase()}`}
-            className="flex min-h-11 w-full shrink-0 cursor-pointer touch-none items-center justify-center rounded-b-2xl border-t border-seam focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
+            className="flex min-h-11 w-full shrink-0 cursor-pointer touch-none items-center justify-center border-t border-seam focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
             onPointerDown={(e) => {
               e.currentTarget.setPointerCapture(e.pointerId);
               startY.current = e.clientY;
