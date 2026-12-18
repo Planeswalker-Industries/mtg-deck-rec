@@ -371,7 +371,7 @@ select must_fail('anon cannot write scores', 'delete from public.commander_card_
 select must_fail('anon cannot read a derived pair''s pool (T070)', 'select count(*) from public.commander_pair_pool', 'permission denied');
 select must_fail('anon cannot read a derived pair''s EDHREC listings', 'select count(*) from public.commander_card_priors', 'permission denied');
 select must_fail('anon cannot write substitutes', 'delete from public.card_substitutes', 'permission denied');
-select must_fail('anon cannot read combo pieces before T060 opens them', 'select count(*) from public.spellbook_combo_pieces', 'permission denied');
+select must_fail('anon cannot read combo pieces', 'select count(*) from public.spellbook_combo_pieces', 'permission denied');
 select must_fail('anon cannot read the precompute state', 'select count(*) from public.precompute_state', 'permission denied');
 select must_fail('anon cannot read the substitute build state', 'select count(*) from public.substitute_targets', 'permission denied');
 select must_fail('anon cannot run the precompute similarity', 'select count(*) from public.precompute_substitutes(1, 1)', 'permission denied');
