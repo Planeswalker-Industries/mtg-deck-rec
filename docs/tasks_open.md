@@ -1,6 +1,6 @@
 # Open tasks
 
-Open work, most important first: the order is the priority. A ticket holds only what is left to do. No checked boxes, state snapshots or history: git has those. A closed ticket becomes one sentence in [`tasks_closed.md`](tasks_closed.md). Ids are never reused; the next new id is T152. The admin panel's Tickets screen (`/admin/tickets`) reads both files, so keep the shapes below.
+Open work, most important first: the order is the priority. A ticket holds only what is left to do. No checked boxes, state snapshots or history: git has those. A closed ticket becomes one sentence in [`tasks_closed.md`](tasks_closed.md). Ids are never reused; the next new id is T153. The admin panel's Tickets screen (`/admin/tickets`) reads both files, so keep the shapes below.
 
 - **Now**: in progress or next up.
 - **Next**: ready, after Now.
@@ -20,17 +20,6 @@ Scoring · Code merged switched off (`app_config.ease.enabled` false); the owner
 - [ ] Production check: Gwen Stacy and Rin and Seri at bracket 3 with the ManaBox collection match the local v4 arm (`t146-add-diagnostic.ts`), then the 24-hour watch
 - [ ] `ease.scheduled: true` for the VPS worker's monthly refresh
 - [ ] Once `20261217000200` is on hosted: let Cuts' `serving_deck_affinity` read skip `deck_ease_payload` (it carries up to 280 KB of rows Cuts ignore for a colour-model deck, about 7 ms); a new argument before then breaks previews on `main`'s schema
-
-### T123: Owner chores
-
-Ops · Owner only: dashboards, superuser and the owner's own files · Absorbs T049, T103 and the open steps of T033, T041 and T105
-
-- [ ] Google's account chooser says "Spell Chasm": verify `spellchasm.com` in Google Search Console as a Domain property (DNS TXT at Namecheap), then Google Auth Platform → Branding (name, logo, home page and privacy URLs on `https://www.spellchasm.com`, authorized domain `spellchasm.com`) and submit it for verification
-- [ ] Vercel usage since PR #245 (2026-11-24): `vercel usage --scope steve-briscoes-projects --from 2026-11-24 --to 2026-11-27 --breakdown daily` against 2026-11-23 (FDT $2.08, FOT $1.11; that baseline includes AhrefsBot, blocked since 2026-11-24); if FDT is still high, `vercel metrics vercel.request.fdt_total_bytes -a sum --group-by route`
-- [ ] Reply to feedback report 2 ("my collection won't import") from `/admin/reports`: not reproduced, and their four replace imports since have saved (T027)
-- [ ] `vacuum full` on hosted `printings` (166 MB against 56 MB locally) and `search_index_queue` (199 MB with no rows) at a quiet time, since it locks the table; note the sizes before and after (database 3,305 MB on 2026-10-20)
-- [ ] Re-export the How it works MP4s in `apps/web/public/home` with `-movflags +faststart -an` (each has its index at the end and an empty audio track, so Safari reads the end of the file first); `-an` on the WebMs too
-- [ ] `EMAIL_FROM` and `MAILPIT_URL=http://127.0.0.1:56324` in `apps/web/.env.local`, so the reply test in `e2e/feedback.spec.ts` runs instead of skipping
 
 ## Next
 
@@ -175,3 +164,4 @@ The Report link on deck pages opens the signed-in `/feedback` form. Decide wheth
 - **T018** Precon import, after checking that MTGJSON's license allows it.
 - **T021** Retune `app_config.corpus.partnerPoolWeight` (0.25, set on 4 pairs) when more pair data exists, through `eval:holdout`.
 - **T022** Play rate lifts weak tag matches (Reliquary Tower tops Sea Gate Restoration's swaps at a 0.65 tag score): try a tag floor or play-rate dampening against the regression fixtures.
+- **T152** Re-export the How it works videos in `apps/web/public/home`: the MP4s with `-movflags +faststart -an` (each has its index at the end and an empty audio track, so Safari reads the end of the file first), and `-an` on the WebMs.
