@@ -79,7 +79,8 @@ function RowButton({ label, onClick, tone, children }: { label: string; onClick:
 /**
  * A card plate: one card as a strip, in the deckbuilder's decklist and on Done. The name and its cost sit over the
  * card's art, which fades in from the right, and what can be done to it sits at the end. Pointing at the plate (or
- * focusing it) floats the whole card beside it; pressing it enlarges the card, or selects it where the plate is a choice
+ * focusing it) floats the whole card beside it; pressing it enlarges the card (whose press opens `href`, the card's
+ * page), or selects it where the plate is a choice
  * (`onSelect`). Without actions it is read-only, as on Done. `mark` edges it in the job's colour: a card cut (struck
  * through, unless `struck` is false) or added. Plates a visitor's action brings cascade in as they come into view
  * (`usePlateCascade`).
@@ -103,7 +104,10 @@ export function CardPlate({
   className,
   tourTarget,
   printings,
+  href,
 }: {
+  /** The card's page, opened from the enlarged card (not where the plate is a choice, `onSelect`). */
+  href?: string | undefined;
   /** Printings the enlarged card flips through (the collection's owned printings). */
   printings?: (() => ZoomPrintings | undefined) | undefined;
   /** The plate's `data-tour` id, for the tours: on the part a tap selects or enlarges, never the row's buttons. */
@@ -273,6 +277,7 @@ export function CardPlate({
           hover={false}
           tourTarget={tourTarget}
           printings={printings}
+          href={href}
           // A row doesn't lift under the pointer like a loose card: the floating preview is its hover.
           className={cn(PLATE_AREA, "[@media(hover:hover)]:hover:translate-y-0")}
         >

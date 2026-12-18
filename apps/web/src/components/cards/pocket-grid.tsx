@@ -21,7 +21,10 @@ export interface PocketItem {
    * the upper part of the image, clear of the artist line.
    */
   mark?: "cut" | "add";
-  /** Makes the pocket a link, e.g. to the card's page. */
+  /**
+   * The card's page. In a `zoomable` grid a press enlarges the card and the enlarged card links here (its magnifier
+   * stays, as a sign); otherwise the pocket itself is the link.
+   */
   href?: string;
   /** Marks the card as owned (`OwnedCorner`); set only where owned and unowned cards mix. */
   owned?: boolean;
@@ -138,8 +141,9 @@ export function PocketGrid({
   label: string;
   onSelect?: (card: CardSummary) => void;
   /**
-   * Lets each card be enlarged. A pocket that selects or links keeps that press and gets a magnifier; a plain one is
-   * enlarged by pressing the card itself. Hover works on both.
+   * Lets each card be enlarged. A pocket that selects keeps that press and gets a magnifier button; any other is
+   * enlarged by pressing the card itself, and one with an `href` opens its page from the enlarged card. Hover works on
+   * all of them.
    */
   zoomable?: boolean;
 }) {
@@ -178,7 +182,7 @@ export function PocketGrid({
             >
               {content}
             </button>
-          ) : item.href ? (
+          ) : item.href && !zoomable ? (
             <Link
               href={item.href as Route}
               data-tour={item.tourTarget}
@@ -187,12 +191,20 @@ export function PocketGrid({
               {content}
             </Link>
           ) : (
-            <div className="p-1">{content}</div>
+            <div className={cn("p-1", item.href && "rounded-lg transition-colors hover:bg-sleeve/70")}>{content}</div>
           );
           return (
             <li key={item.href ?? item.card.id} className="min-w-0">
               {zoomable ? (
-                <ZoomableCard card={item.card} trigger={onSelect || item.href ? "icon" : "tap"} printings={item.printings}>
+                <ZoomableCard
+                  card={item.card}
+                  trigger={onSelect ? "icon" : "tap"}
+                  printings={item.printings}
+                  href={onSelect ? undefined : item.href}
+                  magnifier={!onSelect && item.href !== undefined}
+                  tourTarget={onSelect ? undefined : item.tourTarget}
+                  className="rounded-lg"
+                >
                   {pocket}
                 </ZoomableCard>
               ) : (

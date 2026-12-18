@@ -455,6 +455,7 @@ function CollectionBrowser({
                     quantity={item.quantity}
                     printings={() => printingsFor(item, onChoosePrinting)}
                     trailing={<PlatePrinting item={item} />}
+                    href={`/card/${item.catalogCard.slug}`}
                   />
                 ))}
               </ul>

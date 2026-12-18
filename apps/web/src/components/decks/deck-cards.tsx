@@ -122,7 +122,7 @@ export function DeckCards({
             {view === "plates" ? (
               <ul aria-label={cardCategoryLabel[group.category]} className="grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
                 {group.cards.map(({ card, quantity }) => (
-                  <CardPlate key={card.id} card={card} quantity={quantity} />
+                  <CardPlate key={card.id} card={card} quantity={quantity} href={`/card/${card.slug}`} />
                 ))}
               </ul>
             ) : (

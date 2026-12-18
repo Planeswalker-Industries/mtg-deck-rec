@@ -1,14 +1,17 @@
 "use client";
 
-import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { ChevronLeft, ChevronRight, X, ZoomIn } from "lucide-react";
+import type { Route } from "next";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { ArrowRight, ChevronLeft, ChevronRight, X, ZoomIn } from "lucide-react";
 import type { CardSummary } from "@mtg/core/contract";
 import { cn } from "cn";
 import { useShownCard } from "./card-printings";
 import { DealtCard } from "./dealt-card";
 import { displayName } from "@/lib/cards";
-import { useCloseOnBack } from "@/lib/close-on-back";
+import { leaveOverlays, useCloseOnBack } from "@/lib/close-on-back";
 import { FOCUS_RING, FOCUS_RING_ON_DARK } from "@/lib/constants";
 
 /** How long a mouse has to rest on a card before it opens by itself. */
@@ -21,6 +24,15 @@ const DISMISS_CLICK_GRACE_MS = 400;
 
 /** A horizontal drag at least this long on the enlarged card flips to the next printing, not a tap that closes it. */
 const SWIPE_MIN_PX = 40;
+
+/**
+ * The magnifier in a card's top-left corner: an onyx dot with a brass glass, as on the wood (espresso, `--primary`,
+ * would vanish on the dark ground). Always shown where there is no hover (touch); a mouse reveals it on hover.
+ */
+const MAGNIFIER = cn(
+  "absolute top-2 left-2 z-10 flex size-8 items-center justify-center rounded-full bg-(--wood-bar)/80 text-(--wood-link)",
+  "[@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/zoom:opacity-100",
+);
 
 /** One printing the enlarged card can show: the card as that printing, and the line under it saying which it is. */
 export interface ZoomPrinting {
@@ -62,6 +74,9 @@ export function isCardZoomEvent(event: { target: EventTarget | null }): boolean 
  *   in its top-left corner opens it instead. Put it around the whole pressable pocket, not inside it: the magnifier is a
  *   button of its own and can't sit inside another.
  *
+ * `href` is the card's page. A card with one enlarges like any other, and its page opens from the enlarged card: a
+ * press on the art, or the Card page button beside Close.
+ *
  * The enlarged card fills a dimmed layer over everything, so the press that dismisses it can't reach the card
  * underneath and swipe it by accident. Arrow keys and Escape are swallowed while it's up, for the same reason.
  */
@@ -74,10 +89,19 @@ export function ZoomableCard({
   hover = true,
   tourTarget,
   printings,
+  href,
+  magnifier = false,
 }: {
   card: CardSummary;
   children: ReactNode;
   className?: string;
+  /** The card's page, opened from the enlarged card (pressed open, not the hover preview). */
+  href?: string | undefined;
+  /**
+   * Shows the magnifier on a `"tap"` card too, as a sign only: a press on it enlarges the card like a press anywhere
+   * else on it. For a pocket among pockets with their own press, which show the magnifier as a button.
+   */
+  magnifier?: boolean;
   /** The card's `data-tour` id, for the tours (tap trigger only). */
   tourTarget?: string | undefined;
   trigger?: "tap" | "icon";
@@ -159,6 +183,7 @@ export function ZoomableCard({
             // A pressable card: blue focus ring and a slight lift under a mouse, never blue on the card itself.
             "cursor-zoom-in transition-transform duration-180 ease-table [@media(hover:hover)]:hover:-translate-y-0.5",
             FOCUS_RING,
+            magnifier && "group/zoom relative",
             className,
           )}
           {...hoverHandlers}
@@ -171,6 +196,11 @@ export function ZoomableCard({
           }}
         >
           {children}
+          {magnifier && (
+            <span aria-hidden className={cn(MAGNIFIER, "pointer-events-none [@media(hover:hover)]:group-focus-visible/zoom:opacity-100")}>
+              <ZoomIn className="size-4" />
+            </span>
+          )}
         </div>
       ) : (
         <div className={cn("group/zoom relative", className)} {...hoverHandlers}>
@@ -190,12 +220,11 @@ export function ZoomableCard({
               setOpen("press");
             }}
             className={cn(
-              // An onyx dot with a brass glass, as on the wood: espresso (`--primary`) would vanish on the dark ground.
-              "absolute top-2 left-2 z-10 flex size-8 items-center justify-center rounded-full bg-(--wood-bar)/80 text-(--wood-link)",
+              MAGNIFIER,
               // A 44 px touch target around the 32 px dot, so the dot stays small over the card name.
               "after:absolute after:-inset-1.5 after:content-['']",
               FOCUS_RING_ON_DARK,
-              "[@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/zoom:opacity-100 [@media(hover:hover)]:focus-visible:opacity-100",
+              "[@media(hover:hover)]:focus-visible:opacity-100",
             )}
           >
             <ZoomIn aria-hidden className="size-4" />
@@ -209,6 +238,7 @@ export function ZoomableCard({
           face={face}
           passThrough={openBy === "hover"}
           printings={openBy === "press" ? printings?.() : undefined}
+          href={openBy === "press" ? href : undefined}
           onClose={(byPointer) => setOpen(null, byPointer)}
         />
       )}
@@ -219,7 +249,8 @@ export function ZoomableCard({
 /**
  * The enlarged card on its dimmed layer, put in the body. A press on the layer closes it; the press is swallowed so it
  * never reaches the card underneath. `footer` takes the Close button's place (a tap anywhere else closes), and presses
- * inside it stay there. `passThrough` is the hover-opened copy, which lets the pointer through.
+ * inside it stay there. `passThrough` is the hover-opened copy, which lets the pointer through. `href` makes the card
+ * itself a link to its page, with a Card page button beside Close; ctrl- or cmd-click opens it in a new tab as usual.
  */
 export function CardZoomLayer({
   card,
@@ -227,12 +258,15 @@ export function CardZoomLayer({
   passThrough = false,
   footer,
   printings,
+  href,
   onClose,
 }: {
   card: CardSummary;
   face?: "front" | "back";
   passThrough?: boolean;
   footer?: ReactNode;
+  /** The card's page: pressing the enlarged card opens it. Ignored on the hover-opened copy, which no press reaches. */
+  href?: string | undefined;
   printings?: ZoomPrintings | undefined;
   /** `byPointer`: closed by a press, whose leftover click must not reopen the card. */
   onClose: (byPointer: boolean) => void;
@@ -243,6 +277,8 @@ export function CardZoomLayer({
   const showing = flippable ? (options[index] ?? options[0]) : undefined;
   // Inside a CardPrintings scope, the printing it names (v51), unless the zoom flips through printings of its own.
   const scoped = useShownCard(card);
+  const router = useRouter();
+  const pageHref = passThrough ? undefined : href;
   const shownCard = showing?.card ?? scoped;
   const name = displayName(card);
   // Closing hands the printing showing to onPick first, whichever way it closes (a press, Escape, Back).
@@ -291,6 +327,34 @@ export function CardZoomLayer({
     }
     close.current(true);
   };
+  /**
+   * A press on the card or the Card page button: it never reaches the layer, which would close the card. A plain click
+   * replaces the enlarged card's history entry with the card's page, so Back returns to the list; a click that opens a
+   * new tab is left to the browser, and the card stays up. A mouse swipe that flipped the printing is no press.
+   */
+  const openPage = (e: MouseEvent<HTMLAnchorElement>) => {
+    e.stopPropagation();
+    if (swiped.current) {
+      swiped.current = false;
+      e.preventDefault();
+      return;
+    }
+    if (pageHref === undefined || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    leaveOverlays(() => router.replace(pageHref as Route));
+  };
+  const enlarged = (
+    <DealtCard
+      key={shownCard.images?.front.large ?? shownCard.id}
+      card={shownCard}
+      face={face}
+      variant="large"
+      alt={`${name}, enlarged`}
+      sizes="(max-width: 480px) 90vw, 384px"
+      eager
+      alwaysTurn
+    />
+  );
   // Into the body: the swipe view animates cards with transforms, and a transformed ancestor would make this "fixed"
   // layer cover only the card itself, letting a dismissing press through to whatever sits below.
   return createPortal(
@@ -334,16 +398,21 @@ export function CardZoomLayer({
               flippable ? "w-[min(72vw,24rem)]" : "w-[min(90vw,24rem)]",
             )}
           >
-            <DealtCard
-              key={shownCard.images?.front.large ?? shownCard.id}
-              card={shownCard}
-              face={face}
-              variant="large"
-              alt={`${name}, enlarged`}
-              sizes="(max-width: 480px) 90vw, 384px"
-              eager
-              alwaysTurn
-            />
+            {pageHref === undefined ? (
+              enlarged
+            ) : (
+              // Keyboard users reach the page through the Card page button; this is the same link for a pointer.
+              <Link
+                href={pageHref as Route}
+                tabIndex={-1}
+                aria-label={`${name} card page`}
+                draggable={false}
+                onClick={openPage}
+                className="block cursor-pointer"
+              >
+                {enlarged}
+              </Link>
+            )}
           </div>
           {flippable && <FlipButton label="Next printing" onFlip={() => step(1)} icon={ChevronRight} />}
         </div>
@@ -362,14 +431,18 @@ export function CardZoomLayer({
           </div>
         ) : (
           !passThrough && (
-            <button
-              type="button"
-              onClick={dismiss}
-              className={`${FOCUS_RING_ON_DARK} flex items-center gap-1.5 rounded-full bg-(--wood-bar)/80 px-3 py-1.5 text-sm text-(--wood-link)`}
-            >
-              <X aria-hidden className="size-4" />
-              Close
-            </button>
+            <div className="flex items-center gap-2">
+              <button type="button" onClick={dismiss} className={LAYER_BUTTON}>
+                <X aria-hidden className="size-4" />
+                Close
+              </button>
+              {pageHref !== undefined && (
+                <Link href={pageHref as Route} onClick={openPage} className={LAYER_BUTTON}>
+                  Card page
+                  <ArrowRight aria-hidden className="size-4" />
+                </Link>
+              )}
+            </div>
           )
         )}
       </div>
@@ -377,6 +450,16 @@ export function CardZoomLayer({
     document.body,
   );
 }
+
+/**
+ * Close and Card page under the enlarged card: brass on an onyx pill, as on the wood. The pill is 32 px tall; the
+ * stretched `after:` keeps a 44 px touch target without making it bigger.
+ */
+const LAYER_BUTTON = cn(
+  FOCUS_RING_ON_DARK,
+  "relative flex items-center gap-1.5 rounded-full bg-(--wood-bar)/80 px-3 py-1.5 text-sm text-(--wood-link)",
+  "after:absolute after:inset-x-0 after:-inset-y-1.5 after:content-['']",
+);
 
 /** A ‹ or › beside the enlarged card: an onyx dot with a brass chevron, as the magnifier, a full touch target. */
 function FlipButton({ label, onFlip, icon: Icon }: { label: string; onFlip: () => void; icon: typeof ChevronLeft }) {
