@@ -259,11 +259,11 @@ interface ShortfallBlame {
 }
 
 /**
- * Why a Build fell under its bracket (owner, 2026-12-18): each cause is named, and under it what that cause kept out.
- * The rules give two ways to a bracket a build can be short of: a combo at that bracket (Build's one-card-short combos
- * the bracket allows, so one piece each) and more Game Changers than the bracket below allows. The collection is
- * blamed unless the same search without it fell short too (T139); the budget when one applied; the Game Changers
- * switch when it was off. With none of those, the commander's card pool: what its decks play stops short.
+ * Why a Build fell under its bracket (owner, 2026-12-18): one of three causes, each with what it kept out, a few words
+ * a line. The rules give two ways to a bracket a build can be short of: a combo at that bracket (Build's
+ * one-card-short combos the bracket allows) and more Game Changers than the bracket below allows. The collection is
+ * blamed unless the same search without it fell short too (T139); the budget when one applied; otherwise the
+ * commander's play data, the decks the build learns from. Game Changers switched off is a line of the first cause.
  */
 function shortfallBlames(
   result: BuildResult,
@@ -275,34 +275,36 @@ function shortfallBlames(
   // Game Changers lift a deck only past a finite limit of the bracket below: bracket 5 has none to pass.
   const below = limits && bracket > 1 ? gameChangerLimit((bracket - 1) as Bracket, limits) : Number.POSITIVE_INFINITY;
   const gameChangersShort = Number.isFinite(below) ? Math.max(0, below + 1 - signals.gameChangerCount) : 0;
+  const wantsGameChangers = gameChangersShort > 0 && request.includeGameChangers;
   const comboShort = (signals.comboBracket ?? 0) < bracket;
   // Combos one card short that would reach the bracket (template pieces can't be checked, so they don't count).
   const nearCombos = comboShort ? result.combos.filter((c) => c.minBracket >= bracket && c.alsoNeeded.length === 0) : [];
   const unowned = nearCombos.filter((c) => !c.owned);
+  const missingGameChangers = `Missing ${count(gameChangersShort, "Game Changer")}`;
   const blames: ShortfallBlame[] = [];
 
   if (request.collection && !(s && s.unrestricted !== null && s.unrestricted < bracket)) {
     const lines: string[] = [];
-    if (comboShort) lines.push(unowned.length ? "Combo piece not owned" : "No relevant Combos");
-    if (gameChangersShort > 0 && request.includeGameChangers) lines.push("Too few Game Changers");
-    blames.push({ blame: "Insufficient collection", lines });
+    if (comboShort) lines.push(unowned.length ? `Missing ${count(unowned.length, "Combo")}` : "No owned Combos");
+    if (wantsGameChangers) lines.push(signals.gameChangerCount === 0 ? "No Game Changers Owned" : missingGameChangers);
+    blames.push({ blame: "Insufficient Collection", lines });
   }
   if (s?.budgeted) {
     const lines: string[] = [];
-    if (gameChangersShort > 0 && request.includeGameChangers) lines.push(`${count(gameChangersShort, "Game Changer")} over budget`);
-    if (nearCombos.length) lines.push("Combo piece over budget");
-    blames.push({ blame: BUDGET_SHORT_TITLE, lines });
+    if (wantsGameChangers) lines.push("Cannot afford Game Changers");
+    if (nearCombos.length) lines.push("Cannot afford Combo");
+    blames.push({ blame: "Low Budget", lines });
   }
-  if (!request.includeGameChangers && gameChangersShort > 0)
-    blames.push({ blame: "Game Changers excluded", lines: [`${count(gameChangersShort, "Game Changer")} needed`] });
   if (!blames.length) {
     const lines: string[] = [];
-    if (comboShort && !nearCombos.length) lines.push("No relevant Combos");
-    if (gameChangersShort > 0) lines.push("Too few Game Changers");
-    if (!lines.length) lines.push("Card power too low");
-    blames.push({ blame: result.confidence === "full" ? "Commander’s card pool" : "Rarely played commander", lines });
+    if (comboShort) lines.push(nearCombos.length ? `Missing ${count(nearCombos.length, "Combo")}` : "No played Combos");
+    if (wantsGameChangers) lines.push(missingGameChangers);
+    blames.push({ blame: "Low Play Data", lines });
   }
-  if (s && s.openSlots > 0) blames[0]!.lines.push("Too few cards");
+  const first = blames[0]!;
+  if (!request.includeGameChangers && gameChangersShort > 0) first.lines.push("Game Changers excluded");
+  if (s && s.openSlots > 0) first.lines.push("Not enough Cards");
+  if (!first.lines.length) first.lines.push("Card power too low");
   return blames;
 }
 
@@ -552,7 +554,7 @@ function FixDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent onCloseAutoFocus={onCloseAutoFocus}>
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
+          <DialogTitle className="flex items-center justify-center gap-2">
             <TriangleAlert aria-hidden className="size-5 shrink-0 text-warning" />
             Sub Bracket {asked}
           </DialogTitle>
