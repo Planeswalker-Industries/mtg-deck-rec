@@ -37,8 +37,8 @@ export const buildCommanderHref = (slug: string) => `${BUILD_DECK_HREF}&${BUILD_
 
 /** The homepage's Popular Commanders count visitors over this window: long enough for a quiet week, short enough to follow a new set. */
 export const HOME_SHOWCASE_DAYS = 30;
-/** Plates per column in Commanders & Decks: three fill a desktop column and a phone strip without scrolling. */
-export const HOME_SHOWCASE_SIZE = 3;
+/** Rows per column in Commanders & Decks: six one-tap rows fit beside the Highlight on desktop and in the phone strip's old height. */
+export const HOME_SHOWCASE_SIZE = 6;
 
 /**
  * The bracket the start form (T091) and a build aim for until the player picks another: 3, Clash, where most decks at

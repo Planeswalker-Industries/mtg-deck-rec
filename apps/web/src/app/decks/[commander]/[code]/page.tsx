@@ -86,7 +86,6 @@ async function DeckDetails({ params, searchParams }: PageProps<"/decks/[commande
     return { art: card.images?.front.artCrop, credit: artist ? { cardName: displayName(card), cardSlug: card.slug, artist } : null };
   });
   const deckPath = `/decks/${deck.commanderSlug}/${deck.code}`;
-  const { builtCount } = deck.build;
   const assembleHref = `${deckPath}/assemble` as Route;
 
   return (
@@ -181,11 +180,6 @@ async function DeckDetails({ params, searchParams }: PageProps<"/decks/[commande
             <>
               <DeckVisibility key="public" deckId={deck.id} isPublic={deck.isPublic} lock={deck.build.publicLocked ? "owner" : undefined} />
               <DeckBuilt key="built" deckId={deck.id} isBuilt={deck.isBuilt} />
-              {builtCount > 0 && (
-                <span key="built-count" className="text-sm text-muted-foreground lining-nums">
-                  Built <span className="font-mono">{builtCount}</span> {builtCount === 1 ? "time" : "times"}
-                </span>
-              )}
             </>
           ) : (
             // Signed in: Public is the owner's, shown locked. Building it is Assemble's BUILT!, which makes a copy.

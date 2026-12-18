@@ -1,10 +1,14 @@
+import { HOME_SHOWCASE_SIZE } from "../src/lib/constants";
+import { FEATURED_DECKS } from "../src/lib/featured-decks";
 import { expect, test } from "./fixtures";
 
-test("Commanders & Decks shows three Popular Commanders and the Highlight's seal", async ({ page }) => {
+test("Commanders & Decks shows the Popular Commanders and the Highlight's seal", async ({ page }) => {
   await page.goto("/");
   const region = page.getByRole("region", { name: "Commanders & Decks" });
   const plates = region.getByRole("list", { name: "Popular Commanders" }).getByRole("button");
-  await expect(plates).toHaveCount(3, { timeout: 10_000 });
+  // A full column with play data; with none (CI's empty database, the mocks) the featured commanders, fewer than that.
+  await expect(plates.first()).toBeVisible({ timeout: 10_000 });
+  expect([HOME_SHOWCASE_SIZE, Math.min(HOME_SHOWCASE_SIZE, FEATURED_DECKS.length)]).toContain(await plates.count());
   await expect(plates.first()).toHaveAttribute("aria-current", "true");
   await expect(region.getByRole("link", { name: /^Build with this Commander/ })).toHaveAttribute("href", /\/deck\?.*commander=/);
 });
