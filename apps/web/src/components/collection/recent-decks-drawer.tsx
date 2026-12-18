@@ -64,7 +64,7 @@ export function RecentDecksDrawer({ decks }: { decks: SavedDeckSummary[] }) {
       */}
       <div ref={barRef} inert={!ready} className="relative z-10 -mt-4 mx-[calc(50%-50vw)] h-5.5 [clip-path:inset(0_0_-3rem_0)] sm:h-4">
         <motion.div
-          className="paper-ground relative h-full border-b border-seam"
+          className="paper-ground relative h-full border-b-2 border-brass"
           initial={false}
           animate={{ y: ready ? 0 : "-100%" }}
           transition={reduce ? { duration: 0 } : { duration: REVEAL_S, ease: "easeOut" }}
