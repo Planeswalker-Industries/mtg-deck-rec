@@ -166,7 +166,7 @@ function entryCards(cards: Map<number, CardSummary>, commander1: number, command
  * Never throws: the homepage renders with the database down and CI has no catalog. A null client (no configuration)
  * or a failed read returns the fixture commanders (with their cards when the catalog still answers) and an empty
  * Latest; a failed read is logged as a warning. An entry
- * whose card the catalog didn't return is dropped, and Popular tops up from the fixture so it still shows three.
+ * whose card the catalog didn't return is dropped, and Popular tops up from the fixture so it still fills its column.
  */
 export async function loadHomeShowcase(db: PublicClient | null): Promise<HomeShowcase> {
   if (!db) return fixtureShowcase();

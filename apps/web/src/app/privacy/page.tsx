@@ -51,7 +51,7 @@ export default function PrivacyPage() {
             The deck&apos;s name and its cards. The text you pasted is not kept. New decks are public, so anyone with the link can see them;
             you can make a deck private from its page. Decklists are stored, deleted, and/or used as necessary for statistics, sharing,
             and/or other purposes directly tied to the improvement of the platform. When other players copy your deck, it stays public while
-            their copy exists, and its page shows you how many did (&quot;Built N times&quot;) as a count only, never who.
+            their copy exists.
           </Item>
           <Item term="Your collection">
             If you import a collection while signed in: each card, and the printing, finish, condition and language when your file includes

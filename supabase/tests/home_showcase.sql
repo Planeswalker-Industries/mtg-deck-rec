@@ -39,8 +39,9 @@ language sql as $$
   where label = p_label;
 $$;
 
--- Fixture keys: five single commanders and one pair, each with corpus stats and live cards. Their deck counts are set
--- above every other key's, so the corpus fill is theirs: a 50, b 40, c 30, d 20, p 10 over the corpus maximum.
+-- Fixture keys: seven single commanders and one pair, each with corpus stats and live cards. Their deck counts are set
+-- above every other key's (e excepted), so the corpus fill is theirs: a 50, b 40, c 30, d 20, p 10, f 8, g 6 over the
+-- corpus maximum; g is the seventh and never shows unless a visitor brings it in.
 create temp view live_keys as
   select k.* from public.commander_keys k
   join public.commander_stats s on s.commander_key_id = k.id
@@ -53,25 +54,31 @@ select
   (select id from live_keys where commander_2 is null order by id offset 2 limit 1) as kc,
   (select id from live_keys where commander_2 is null order by id offset 3 limit 1) as kd,
   (select id from live_keys where commander_2 is null order by id offset 4 limit 1) as ke,
+  (select id from live_keys where commander_2 is null order by id offset 5 limit 1) as kf,
+  (select id from live_keys where commander_2 is null order by id offset 6 limit 1) as kg,
   (select id from live_keys where commander_2 is not null order by id limit 1) as kp,
   (select min(c.id) from public.cards c
     where c.deleted_at is null and c.can_be_commander
       and not exists (select 1 from public.commander_keys k where k.commander_1 = c.id or k.commander_2 = c.id)) as keyless,
   (select id from auth.users order by created_at limit 1) as owner
 \gset
-select chk('fixtures resolve', :'ka' <> '' and :'kb' <> '' and :'kc' <> '' and :'kd' <> '' and :'ke' <> '' and :'kp' <> ''
+select chk('fixtures resolve', :'ka' <> '' and :'kb' <> '' and :'kc' <> '' and :'kd' <> '' and :'ke' <> '' and :'kf' <> '' and :'kg' <> '' and :'kp' <> ''
   and :'keyless' <> '' and :'owner' <> '');
 select
   (select slug from public.commander_keys where id = :ka) as sa,
   (select slug from public.commander_keys where id = :kb) as sb,
   (select slug from public.commander_keys where id = :kc) as sc,
   (select slug from public.commander_keys where id = :kd) as sd,
+  (select slug from public.commander_keys where id = :kf) as sf,
+  (select slug from public.commander_keys where id = :kg) as sg,
   (select slug from public.commander_keys where id = :kp) as sp,
   (select commander_1 from public.commander_keys where id = :ka) as ca,
   (select commander_1 from public.commander_keys where id = :kb) as cb,
   (select commander_1 from public.commander_keys where id = :kc) as cc,
   (select commander_1 from public.commander_keys where id = :kd) as cd,
   (select commander_1 from public.commander_keys where id = :ke) as ce,
+  (select commander_1 from public.commander_keys where id = :kf) as cf,
+  (select commander_1 from public.commander_keys where id = :kg) as cg,
   (select commander_1 from public.commander_keys where id = :kp) as plo,
   (select commander_2 from public.commander_keys where id = :kp) as phi
 \gset
@@ -80,6 +87,8 @@ update public.commander_stats set deck_count = :top + 40 where commander_key_id 
 update public.commander_stats set deck_count = :top + 30 where commander_key_id = :kc;
 update public.commander_stats set deck_count = :top + 20 where commander_key_id = :kd;
 update public.commander_stats set deck_count = :top + 10 where commander_key_id = :kp;
+update public.commander_stats set deck_count = :top + 8 where commander_key_id = :kf;
+update public.commander_stats set deck_count = :top + 6 where commander_key_id = :kg;
 
 -- A clean slate for both columns.
 delete from public.rec_events;
@@ -93,9 +102,9 @@ returns void language sql as $$
 $$;
 
 -- === Popular ===
--- No app events: the corpus's top three.
+-- No app events: the corpus's top six.
 select call_as_anon('empty');
-select chk('no events: corpus top three', slugs('empty', 'popular') = array[:'sa', :'sb', :'sc'], (select v::text from res where label = 'empty'));
+select chk('no events: corpus top six', slugs('empty', 'popular') = array[:'sa', :'sb', :'sc', :'sd', :'sp', :'sf'], (select v::text from res where label = 'empty'));
 select chk('corpus fill counts zero visitors',
   (select bool_and((x ->> 'visitors')::int = 0) from res, jsonb_array_elements(v -> 'popular') x where label = 'empty'));
 select chk('deckCount is the corpus count',
@@ -104,7 +113,7 @@ select chk('deckCount is the corpus count',
 -- One app key, from one visitor's many lists: it leads with one visitor, the corpus fills the rest.
 select ev('v:one', array[:cd]), ev('v:one', array[:cd]), ev('v:one', array[:cd], '2 days');
 select call_as_anon('one');
-select chk('one app key leads, corpus fills', slugs('one', 'popular') = array[:'sd', :'sa', :'sb'], (select v::text from res where label = 'one'));
+select chk('one app key leads, corpus fills', slugs('one', 'popular') = array[:'sd', :'sa', :'sb', :'sc', :'sp', :'sf'], (select v::text from res where label = 'one'));
 select chk('a visitor counts once', (select (v -> 'popular' -> 0 ->> 'visitors')::int from res where label = 'one') = 1);
 
 -- A pair given in reverse order matches its key; `{}`, unknown ids, decisions and old rows count for nothing.
@@ -114,7 +123,7 @@ select ev('v:u' || g, array[-1]) from generate_series(1, 5) g;
 select ev('v:x' || g, array[:ce], '1 hour', 'accepted') from generate_series(1, 5) g;
 select ev('v:o' || g, array[:ce], '40 days') from generate_series(1, 5) g;
 select call_as_anon('pair');
-select chk('reversed pair matches its key', slugs('pair', 'popular') = array[:'sp', :'sd', :'sa'], (select v::text from res where label = 'pair'));
+select chk('reversed pair matches its key', slugs('pair', 'popular') = array[:'sp', :'sd', :'sa', :'sb', :'sc', :'sf'], (select v::text from res where label = 'pair'));
 select chk('pair entry names both commanders',
   (select (v -> 'popular' -> 0 ->> 'commander1')::int = :plo and (v -> 'popular' -> 0 ->> 'commander2')::int = :phi
      and (v -> 'popular' -> 0 ->> 'visitors')::int = 2 from res where label = 'pair'));
@@ -130,18 +139,18 @@ select chk('60 days: the 40-day visitors lead',
   (select v -> 'popular' -> 0 ->> 'visitors' from res where label = 'sixty') = '5');
 select chk('p_days clamps to 90 days',
   (select v -> 'popular' -> 0 ->> 'visitors' from res where label = 'clamp_high') = '5');
-select chk('p_days clamps to 1 day', slugs('clamp_low', 'popular') = array[:'sp', :'sd', :'sa'], (select v::text from res where label = 'clamp_low'));
+select chk('p_days clamps to 1 day', slugs('clamp_low', 'popular') = array[:'sp', :'sd', :'sa', :'sb', :'sc', :'sf'], (select v::text from res where label = 'clamp_low'));
 
--- Ties by deck count: b and c each gain one visitor, tying d; four app keys, three shown.
-select ev('v:b', array[:cb]), ev('v:c', array[:cc]);
+-- Ties by deck count: b, c and g each gain one visitor, tying d; six app keys and a's corpus count for six places.
+select ev('v:b', array[:cb]), ev('v:c', array[:cc]), ev('v:g', array[:cg]);
 select call_as_anon('ties');
-select chk('ties by deck count, at most three', slugs('ties', 'popular') = array[:'sp', :'sb', :'sc'], (select v::text from res where label = 'ties'));
--- Equal visitors and equal deck counts: by slug.
+select chk('ties by deck count, at most six', slugs('ties', 'popular') = array[:'sp', :'sb', :'sc', :'sd', :'sg', :'sa'], (select v::text from res where label = 'ties'));
+-- Equal visitors and equal deck counts: by slug (g, one visitor at 6 over, stays ahead of the three at 5 over).
 update public.commander_stats set deck_count = :top + 5 where commander_key_id in (:kb, :kc, :kd);
 select call_as_anon('slug_ties');
 select chk('then by slug',
-  slugs('slug_ties', 'popular') = array[:'sp'] || (select array_agg(s order by s) from unnest(array[:'sb', :'sc', :'sd']) s)
-  [1:2], (select v::text from res where label = 'slug_ties'));
+  slugs('slug_ties', 'popular') = array[:'sp', :'sg'] || (select array_agg(s order by s) from unnest(array[:'sb', :'sc', :'sd']) s)
+  || array[:'sa'], (select v::text from res where label = 'slug_ties'));
 
 select chk('popular items carry only the designed fields',
   (select bool_and((select array_agg(k order by k) from jsonb_object_keys(x) k) = array['commander1', 'commander2', 'deckCount', 'slug', 'visitors'])
@@ -166,10 +175,13 @@ select deck('deckShort001', :cc, null, '10 minutes', true, 99);
 select deck('deckNoCmdr01', null, null, '5 minutes');
 select deck('deckPairRev1', :phi, :plo, '3 hours');
 select deck('deckD0000001', :cd, null, '4 hours');
+select deck('deckE0000001', :ce, null, '5 hours');
+select deck('deckF0000001', :cf, null, '6 hours');
+select deck('deckG0000001', :cg, null, '7 hours');
 select call_as_anon('latest');
-select chk('newest per commander, newest first, at most three',
+select chk('newest per commander, newest first, at most six',
   (select array_agg(x ->> 'code' order by o) from res, jsonb_array_elements(v -> 'latest') with ordinality e(x, o)
-   where label = 'latest') = array['deckKeyless1', 'deckAnewer01', 'deckPairRev1'],
+   where label = 'latest') = array['deckKeyless1', 'deckAnewer01', 'deckPairRev1', 'deckD0000001', 'deckE0000001', 'deckF0000001'],
   (select v -> 'latest' from res where label = 'latest')::text);
 select chk('a commander with no corpus key has no slug',
   (select v -> 'latest' -> 0 -> 'slug' = 'null'::jsonb from res where label = 'latest'));
