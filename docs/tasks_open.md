@@ -11,12 +11,6 @@ A ticket is a `### Tnnn: Title` heading, one line `Area · note`, then what is l
 
 ## Now
 
-### T125: EASE in Add, Swap and Fix
-
-Scoring · EASE is live on hosted; what is left is the Cuts read it made heavier
-
-- [ ] Sprint end: review, mock build, the deck journey and deck tool e2e specs, PR
-
 ### T140: Buy the gap to the bracket
 
 Build · Owner, 2026-12-12 (pinned) · Builds on T139's lift cards (`liftIds`) and the under-bracket alert, whose Fix Now shows the top lift cards today, which can still land under the bracket
@@ -128,15 +122,6 @@ The admin Settings screen (`apps/web/src/lib/admin/settings.ts`) edits `app_conf
 ## Next
 
 ## Waiting
-
-### T129: A learned scorer for collection Builds
-
-Scoring · Paused by the owner (2026-12-17); resumes when the owner says so
-
-T132's checks work, but they show no clear difference between Build's two live scorers from a binder or from real collections, so this ticket's condition is not shown met; a scorer fitted for collection Builds was not tried. Recovery stays a guard only: the held-out decks predate the 2026-12-14 bracket rules, they are what a scorer is fitted on, and recovery measures likeness to players' decks, not quality. EASE stays out of the greedy build; it enters through T133's second pass.
-
-- [ ] Fit the blend's own weights (a Build-only setting) on rebuilt decks, judged by T132's checks (`eval:ranker --rebuild --live --health`), owned-only builds from real collections first
-- [ ] Only if clear room is left: the pick-by-pick scorer in the local plan `docs/plan_files/2026-12-17-t129-build-ranker.md`, which has to beat the fitted blend
 
 ## Later
 

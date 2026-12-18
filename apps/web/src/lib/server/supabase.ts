@@ -5,9 +5,9 @@ export type PublicClient = SupabaseClient<Database>;
 
 /**
  * Server-side client with the publishable key: reads public catalog data through RLS.
- * No session: the deck tool works without an account.
+ * No session: the deck tool works without an account. `fetch` lets a script watch the client's requests.
  */
-export function createPublicClient(): PublicClient {
+export function createPublicClient(fetch?: typeof globalThis.fetch): PublicClient {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
   if (!url || !key) {
@@ -15,5 +15,8 @@ export function createPublicClient(): PublicClient {
       "Supabase isn't configured: set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY (see apps/web/.env.example).",
     );
   }
-  return createClient<Database>(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
+  return createClient<Database>(url, key, {
+    auth: { persistSession: false, autoRefreshToken: false },
+    ...(fetch ? { global: { fetch } } : {}),
+  });
 }

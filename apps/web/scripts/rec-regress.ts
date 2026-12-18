@@ -8,7 +8,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { gzipSync } from "node:zlib";
-import { createClient } from "@supabase/supabase-js";
 import { sessionCopies, type CollectionCopies } from "@mtg/core/collection";
 import { defaultIncludeGameChangers } from "@mtg/core/commander";
 import type {
@@ -40,7 +39,6 @@ import {
 } from "@mtg/core/journey";
 import { resolveCollectionRows } from "../src/lib/server/collections";
 import { analyzeDeckById, resolveDecklist } from "../src/lib/server/deck";
-import type { Database } from "../src/lib/server/database.types";
 import { getAddSuggestions, getBuild, getCutSuggestions, getFix, getSwapSuggestions } from "../src/lib/server/recs";
 import { loadScoringConfig } from "../src/lib/server/scoring-config";
 import { createPublicClient, type PublicClient } from "../src/lib/server/supabase";
@@ -157,18 +155,10 @@ async function loadCollection(
 
 /** A public client like the app's that counts its card-pairs reads. */
 function affinityCountingClient(): { db: PublicClient; reads: () => number } {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
-  if (!url || !key) throw new Error("Supabase isn't configured: set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY");
   let reads = 0;
-  const db = createClient<Database>(url, key, {
-    auth: { persistSession: false, autoRefreshToken: false },
-    global: {
-      fetch(input, init) {
-        if (String(input).endsWith(AFFINITY_RPC_PATH)) reads++;
-        return fetch(input, init);
-      },
-    },
+  const db = createPublicClient((input, init) => {
+    if (String(input).endsWith(AFFINITY_RPC_PATH)) reads++;
+    return fetch(input, init);
   });
   return { db, reads: () => reads };
 }

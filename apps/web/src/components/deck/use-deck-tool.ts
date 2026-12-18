@@ -401,7 +401,8 @@ export function useDeckTool(
   }
 
   /**
-   * The same deck under new settings: reloads the cuts (unless the deckbuilder has them waiting for Upgrade) and tells
+   * The same deck under new settings: reloads the cuts (unless they're idle: the deckbuilder has them waiting for
+   * Upgrade, or the deck has no Cut step) and tells
    * whatever builds on the tool.
    */
   function reloadFor(ctx: RecContext, collection: CollectionUse | null, change: ContextChange) {
