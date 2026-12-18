@@ -24,6 +24,7 @@ import {
 import { fetchCardsById, pricesCheckedAt, rankCardOf, withPriceCheck, type CardRow } from "./cards";
 import { loadCommanderCorpus, loadIdentityMonths, type CardCorpus, type CommanderCorpus } from "./corpus";
 import type { Database } from "./database.types";
+import { loadScoringConfig } from "./scoring-config";
 import type { PublicClient } from "./supabase";
 
 /**
@@ -560,27 +561,33 @@ export async function loadServedBuild(
   };
 }
 
-/** What cut suggestions need, read in one round: the deck's cards with their play rates and roles. */
+/**
+ * What cut suggestions need, read in one round: the deck's cards with their play rates and roles. The card pairs are
+ * read only while `scoring.affinity.lowAffinityCuts` is on, the one cut rule that uses them; `affinity` is null
+ * otherwise. The switch comes from the per-instance settings cache, inside the round.
+ */
 export async function loadServedCuts(
   db: PublicClient,
   input: { commanderIds: readonly number[]; mainIds: readonly number[] },
-): Promise<ServedCards & { corpus: CommanderCorpus; combos: ComboFacts[]; affinity: AffinityInput }> {
+): Promise<ServedCards & { corpus: CommanderCorpus; combos: ComboFacts[]; affinity: AffinityInput | null }> {
   const commanderIds = [...input.commanderIds];
   const [cardsResult, combosResult, affinityResult, corpus, identityMonths, checkedAt] = await Promise.all([
     db.rpc("serving_cards", { p_commander_ids: commanderIds, p_card_ids: [...input.mainIds, ...commanderIds] }),
     deckCombosRead(db, { cardIds: input.mainIds, commanderIds, near: false }),
-    deckAffinityRead(db, { cardIds: input.mainIds, commanderIds, neighbours: 0 }),
+    loadScoringConfig().then((scoring) =>
+      scoring.affinity.lowAffinityCuts ? deckAffinityRead(db, { cardIds: input.mainIds, commanderIds, neighbours: 0 }) : null,
+    ),
     loadCommanderCorpus(db, commanderIds),
     loadIdentityMonths(db),
     pricesCheckedAt(db),
   ]);
   if (cardsResult.error) throw new Error(`Loading the deck's cards failed: ${cardsResult.error.message}`);
   if (combosResult.error) throw new Error(`Loading the deck's combos failed: ${combosResult.error.message}`);
-  if (affinityResult.error) throw new Error(`Loading card pairs failed: ${affinityResult.error.message}`);
+  if (affinityResult?.error) throw new Error(`Loading card pairs failed: ${affinityResult.error.message}`);
   return {
     corpus,
     combos: combosOf(combosResult.data ?? []).combos,
-    affinity: affinityOf(affinityResult.data).affinity,
+    affinity: affinityResult ? affinityOf(affinityResult.data).affinity : null,
     ...servedCards(asCards(cardsResult.data), corpus, identityMonths, checkedAt),
   };
 }

@@ -8,9 +8,22 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { gzipSync } from "node:zlib";
+import { createClient } from "@supabase/supabase-js";
 import { sessionCopies, type CollectionCopies } from "@mtg/core/collection";
 import { defaultIncludeGameChangers } from "@mtg/core/commander";
-import type { Bracket, CardId, CardSummary, CutReason, DeckAnalysis, DeckInput, OwnedInfo, OwnershipInput, RecBudget, RecContext, SwapMatch } from "@mtg/core/contract";
+import type {
+  Bracket,
+  CardId,
+  CardSummary,
+  CutReason,
+  DeckAnalysis,
+  DeckInput,
+  OwnedInfo,
+  OwnershipInput,
+  RecBudget,
+  RecContext,
+  SwapMatch,
+} from "@mtg/core/contract";
 import {
   applyCard,
   buildTally,
@@ -27,7 +40,9 @@ import {
 } from "@mtg/core/journey";
 import { resolveCollectionRows } from "../src/lib/server/collections";
 import { analyzeDeckById, resolveDecklist } from "../src/lib/server/deck";
+import type { Database } from "../src/lib/server/database.types";
 import { getAddSuggestions, getBuild, getCutSuggestions, getFix, getSwapSuggestions } from "../src/lib/server/recs";
+import { loadScoringConfig } from "../src/lib/server/scoring-config";
 import { createPublicClient, type PublicClient } from "../src/lib/server/supabase";
 
 interface TopExpectation {
@@ -80,6 +95,8 @@ const TIMED_RUNS = 5;
 /** Scores are rounded to three places: closer than this is the same score. */
 const SCORE_EPSILON = 0.0005;
 const BYTES_PER_KB = 1024;
+/** The card-pairs read's PostgREST path: cuts make it only while `scoring.affinity.lowAffinityCuts` is on. */
+const AFFINITY_RPC_PATH = "/rpc/serving_deck_affinity";
 /** A response's size as JSON in whole kilobytes, gzipped as the host sends it: what a phone downloads. */
 const jsonKb = (value: unknown) => Math.round(gzipSync(JSON.stringify(value)).byteLength / BYTES_PER_KB);
 
@@ -111,7 +128,10 @@ function overBudget(cards: readonly { card: CardSummary; owned: OwnedInfo | null
 }
 
 /** A collection file ("N Name" a line) as the request and the server read it, resolved by the app's own import. */
-async function loadCollection(db: PublicClient, file: string): Promise<{ ownership: OwnershipInput; copies: CollectionCopies; unresolved: string[] }> {
+async function loadCollection(
+  db: PublicClient,
+  file: string,
+): Promise<{ ownership: OwnershipInput; copies: CollectionCopies; unresolved: string[] }> {
   const rows = readFileSync(file, "utf8")
     .split(/\r?\n/)
     .flatMap((line, rowNo) => {
@@ -135,6 +155,24 @@ async function loadCollection(db: PublicClient, file: string): Promise<{ ownersh
   };
 }
 
+/** A public client like the app's that counts its card-pairs reads. */
+function affinityCountingClient(): { db: PublicClient; reads: () => number } {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+  if (!url || !key) throw new Error("Supabase isn't configured: set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY");
+  let reads = 0;
+  const db = createClient<Database>(url, key, {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: {
+      fetch(input, init) {
+        if (String(input).endsWith(AFFINITY_RPC_PATH)) reads++;
+        return fetch(input, init);
+      },
+    },
+  });
+  return { db, reads: () => reads };
+}
+
 /** The median of a few timed runs, in milliseconds. */
 async function medianMs(run: () => Promise<unknown>): Promise<number> {
   const times: number[] = [];
@@ -148,7 +186,12 @@ async function medianMs(run: () => Promise<unknown>): Promise<number> {
 
 /** A Deck stats line's label by its key, for the lines Fix names. */
 function lineLabels(report: DeckStatsReport): Map<string, string> {
-  return new Map([...report.stats.map((s) => [s.key, s.label] as const), ["curve", "Curve"], ["bracket", "Bracket"], ["legal", "Legal cards"]]);
+  return new Map([
+    ...report.stats.map((s) => [s.key, s.label] as const),
+    ["curve", "Curve"],
+    ["bracket", "Bracket"],
+    ["legal", "Legal cards"],
+  ]);
 }
 
 async function runFixture(file: string, fixture: FixtureFile): Promise<Check[]> {
@@ -158,7 +201,12 @@ async function runFixture(file: string, fixture: FixtureFile): Promise<Check[]> 
   const db = createPublicClient();
   const owned = fixture.collectionFile ? await loadCollection(db, path.resolve(path.dirname(file), fixture.collectionFile)) : null;
   const collection = owned?.copies ?? null;
-  if (owned) check("collection resolves", true, `${owned.copies.owned.size} cards; ${owned.unresolved.length} unresolved${owned.unresolved.length > 0 ? `: ${owned.unresolved.slice(0, 8).join(", ")}` : ""}`);
+  if (owned)
+    check(
+      "collection resolves",
+      true,
+      `${owned.copies.owned.size} cards; ${owned.unresolved.length} unresolved${owned.unresolved.length > 0 ? `: ${owned.unresolved.slice(0, 8).join(", ")}` : ""}`,
+    );
 
   const parsed = await resolveDecklist(db, text);
   const unresolved = parsed.lines.filter((l) => l.resolution.status !== "resolved");
@@ -201,7 +249,11 @@ async function runFixture(file: string, fixture: FixtureFile): Promise<Check[]> 
   const budgetHolds = (what: string, cards: readonly { card: CardSummary; owned: OwnedInfo | null }[], limit = cap) => {
     if (limit === null) return;
     const over = overBudget(cards, limit);
-    check(`${what} keeps to the $${limit} budget`, over.length === 0, over.length === 0 ? `${cards.length} cards` : over.slice(0, 8).join(", "));
+    check(
+      `${what} keeps to the $${limit} budget`,
+      over.length === 0,
+      over.length === 0 ? `${cards.length} cards` : over.slice(0, 8).join(", "),
+    );
   };
 
   // A build fixture goes on with the deck the builder makes from the collection.
@@ -220,13 +272,29 @@ async function runFixture(file: string, fixture: FixtureFile): Promise<Check[]> 
     collectionGaps = built.feasibility.collectionGaps;
     const f = built.feasibility;
     check("build", true, `${f.filled} filled, ${f.filledByValue} bought, ${f.open} open; gaps: ${collectionGaps.join(", ") || "none"}`);
-    budgetHolds("build", built.groups.flatMap((g) => g.cards), fixture.budget?.cardCapUsd ?? null);
+    budgetHolds(
+      "build",
+      built.groups.flatMap((g) => g.cards),
+      fixture.budget?.cardCapUsd ?? null,
+    );
     const spend = fixture.budget?.spendLeftUsd;
-    if (spend !== undefined) check(`build spends at most $${spend}`, (built.fillCost?.usd ?? 0) <= spend, `$${built.fillCost?.usd ?? 0} on ${built.fillCost?.cards ?? 0} cards`);
+    if (spend !== undefined)
+      check(
+        `build spends at most $${spend}`,
+        (built.fillCost?.usd ?? 0) <= spend,
+        `$${built.fillCost?.usd ?? 0} on ${built.fillCost?.cards ?? 0} cards`,
+      );
   }
 
   if (cut) {
-    const result = await getCutSuggestions(db, { context, collection, limit: 40 });
+    const counted = affinityCountingClient();
+    const result = await getCutSuggestions(counted.db, { context, collection, limit: 40 });
+    const pairsOn = (await loadScoringConfig()).affinity.lowAffinityCuts;
+    check(
+      `cut reads the card pairs only while lowAffinityCuts is on (${pairsOn ? "on" : "off"})`,
+      counted.reads() === (pairsOn ? 1 : 0),
+      `${counted.reads()} reads`,
+    );
     const cards = result.suggestions.map((s) => s.card);
     for (const name of cut.include ?? []) check(`cut suggests ${name}`, rankOf(cards, name) > 0, describeRank(rankOf(cards, name)));
     for (const name of cut.exclude ?? []) check(`cut leaves ${name} alone`, rankOf(cards, name) === 0, describeRank(rankOf(cards, name)));
@@ -240,13 +308,24 @@ async function runFixture(file: string, fixture: FixtureFile): Promise<Check[]> 
     const result = await getAddSuggestions(db, { context, collection, limitPerCategory: 30 });
     for (const { card, top } of add.includeTop ?? []) {
       const group = result.groups.find((g) => g.suggestions.some((s) => sameCard(s.card, card)));
-      const rank = group ? rankOf(group.suggestions.map((s) => s.card), card) : 0;
-      check(`add has ${card} in its group's top ${top}`, rank > 0 && rank <= top, rank > 0 ? `#${rank} in ${group?.category}` : "not suggested");
+      const rank = group
+        ? rankOf(
+            group.suggestions.map((s) => s.card),
+            card,
+          )
+        : 0;
+      check(
+        `add has ${card} in its group's top ${top}`,
+        rank > 0 && rank <= top,
+        rank > 0 ? `#${rank} in ${group?.category}` : "not suggested",
+      );
     }
     const all = result.groups.flatMap((g) => g.suggestions.map((s) => s.card));
-    for (const name of add.exclude ?? []) check(`add leaves out ${name}`, rankOf(all, name) === 0, rankOf(all, name) > 0 ? "suggested" : "not suggested");
+    for (const name of add.exclude ?? [])
+      check(`add leaves out ${name}`, rankOf(all, name) === 0, rankOf(all, name) > 0 ? "suggested" : "not suggested");
     budgetHolds("add", [...result.groups.flatMap((g) => g.suggestions), ...(result.buyList ?? []), ...(result.combos ?? [])]);
-    if (cap !== null) check("add counts the unpriced cards it skipped", result.unpricedSkipped !== undefined, `${result.unpricedSkipped ?? "not"} counted`);
+    if (cap !== null)
+      check("add counts the unpriced cards it skipped", result.unpricedSkipped !== undefined, `${result.unpricedSkipped ?? "not"} counted`);
   }
 
   for (const swap of swaps ?? []) {
@@ -259,7 +338,11 @@ async function runFixture(file: string, fixture: FixtureFile): Promise<Check[]> 
     const cards = result.suggestions.map((s) => s.card);
     budgetHolds(`${swap.target} replacements`, [...result.suggestions, ...(result.buyList ?? [])]);
     if (swap.minSuggestions !== undefined) {
-      check(`${swap.target} has at least ${swap.minSuggestions} replacements`, result.suggestions.length >= swap.minSuggestions, `${result.suggestions.length}`);
+      check(
+        `${swap.target} has at least ${swap.minSuggestions} replacements`,
+        result.suggestions.length >= swap.minSuggestions,
+        `${result.suggestions.length}`,
+      );
     }
     if (swap.match) {
       const rungs = swap.match;
@@ -294,7 +377,12 @@ async function runFixture(file: string, fixture: FixtureFile): Promise<Check[]> 
     });
     const commanders = analysis.commanderKey.commanders.map((c) => toTallyCard(c, analysis.cardRoles[c.id] ?? []));
     const tally = buildTally(entries, commanders);
-    const bracketInput: BracketInput = { chosen: bracket, signals: analysis.bracketSignals, combos: analysis.combos, overBracketAdds: new Map() };
+    const bracketInput: BracketInput = {
+      chosen: bracket,
+      signals: analysis.bracketSignals,
+      combos: analysis.combos,
+      overBracketAdds: new Map(),
+    };
     const input: FixInput = {
       tally,
       targets,
@@ -311,7 +399,10 @@ async function runFixture(file: string, fixture: FixtureFile): Promise<Check[]> 
     const moves = planFixes(input);
     const spend = fixture.budget?.spendLeftUsd;
     if (spend !== undefined) {
-      const total = moves.reduce((sum, m) => sum + (inCards.get(m.in.id)?.owned === null && !isBasicLand(m.in) ? (m.in.price?.usd ?? 0) : 0), 0);
+      const total = moves.reduce(
+        (sum, m) => sum + (inCards.get(m.in.id)?.owned === null && !isBasicLand(m.in) ? (m.in.price?.usd ?? 0) : 0),
+        0,
+      );
       check(`fix plan spends at most $${spend}`, total <= spend + SCORE_EPSILON, `$${Math.round(total * 100) / 100}`);
     }
     const fixed = buildTally(entries, commanders);
@@ -325,7 +416,10 @@ async function runFixture(file: string, fixture: FixtureFile): Promise<Check[]> 
     const label = (line: string) => labels.get(line) ?? line;
     const left = fixLines({ ...input, tally: fixed, addedIds: moves.map((m) => m.in.id) });
     const bought = result.pool.ins.filter((c) => c.buyFor !== undefined).length;
-    const [fixMs, addMs] = [await medianMs(() => getFix(db, { context, collection })), await medianMs(() => getAddSuggestions(db, { context, collection }))];
+    const [fixMs, addMs] = [
+      await medianMs(() => getFix(db, { context, collection })),
+      await medianMs(() => getAddSuggestions(db, { context, collection })),
+    ];
     const addKb = jsonKb(await getAddSuggestions(db, { context, collection }));
     checks.push({
       name: "fix plan",
@@ -335,10 +429,15 @@ async function runFixture(file: string, fixture: FixtureFile): Promise<Check[]> 
         `(${bought} to buy), ${result.pool.deck.length} out; Fix ${fixMs} ms and ${jsonKb(result)} KB gzipped, Add ${addMs} ms and ${addKb} KB (median of ${TIMED_RUNS})`,
       notes: moves.map((move) => `${label(move.line)}: ${move.out.name} → ${move.in.name}`),
     });
-    const lineOk = (name: string) => (name === "Curve" ? after.curve.ok : name === "Bracket" ? after.bracket.ok : after.stats.find((s) => s.label === name)?.ok);
+    const lineOk = (name: string) =>
+      name === "Curve" ? after.curve.ok : name === "Bracket" ? after.bracket.ok : after.stats.find((s) => s.label === name)?.ok;
     for (const name of fix.inLine ?? []) {
       const stat = after.stats.find((s) => s.label === name);
-      check(`fix leaves ${name} in line`, lineOk(name) === true, stat ? `${stat.value} against ${stat.target}` : lineOk(name) === undefined ? "no such line" : "");
+      check(
+        `fix leaves ${name} in line`,
+        lineOk(name) === true,
+        stat ? `${stat.value} against ${stat.target}` : lineOk(name) === undefined ? "no such line" : "",
+      );
     }
     // Fix reads the deck's cards in adds' round, not cuts': the two must still score a card the same.
     const cuts = await getCutSuggestions(db, { context, collection, limit: context.deck.cards.length });
@@ -346,7 +445,9 @@ async function runFixture(file: string, fixture: FixtureFile): Promise<Check[]> 
     check(
       "fix scores the deck's cards as cuts do",
       differing.length === 0,
-      differing.length === 0 ? `${cuts.suggestions.length} cards with a reason to cut` : differing.map((s) => `${s.card.name}: cut ${s.cutScore}, fit ${deckCards.get(s.card.id)?.score}`).join("; "),
+      differing.length === 0
+        ? `${cuts.suggestions.length} cards with a reason to cut`
+        : differing.map((s) => `${s.card.name}: cut ${s.cutScore}, fit ${deckCards.get(s.card.id)?.score}`).join("; "),
     );
     if (fix.noMove) check("fix offers no move", moves.length === 0, `${moves.length} moves`);
     check(
@@ -356,7 +457,11 @@ async function runFixture(file: string, fixture: FixtureFile): Promise<Check[]> 
     );
     if (fix.gapsAsked) {
       const unasked = left.filter((l) => !collectionGaps.includes(l.line));
-      check("the build asks about every line Fix can't bring in", unasked.length === 0, unasked.map((l) => label(l.line)).join(", ") || "all asked");
+      check(
+        "the build asks about every line Fix can't bring in",
+        unasked.length === 0,
+        unasked.map((l) => label(l.line)).join(", ") || "all asked",
+      );
     }
   }
   return checks;

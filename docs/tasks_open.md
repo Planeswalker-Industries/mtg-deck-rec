@@ -13,13 +13,9 @@ A ticket is a `### Tnnn: Title` heading, one line `Area · note`, then what is l
 
 ### T125: EASE in Add, Swap and Fix
 
-Scoring · Code merged switched off (`app_config.ease.enabled` false); the owner's release steps follow the local runbook `X:/mtg_proj/hosted-sync/t125-runbook.md`
+Scoring · EASE is live on hosted; what is left is the Cuts read it made heavier
 
-- [ ] Hosted backfill: confirm migration `20261217000200` reached hosted, then `cli:hosted precompute-ease` from the main checkout (Claude watches read-only)
-- [ ] Activation: latency check, the v4 row's SQL, `ease.enabled: true`, revalidate `recs`
-- [ ] Production check: Gwen Stacy and Rin and Seri at bracket 3 with the ManaBox collection match the local v4 arm (`t146-add-diagnostic.ts`), then the 24-hour watch
-- [ ] `ease.scheduled: true` for the VPS worker's monthly refresh
-- [ ] Once `20261217000200` is on hosted: let Cuts' `serving_deck_affinity` read skip `deck_ease_payload` (it carries up to 280 KB of rows Cuts ignore for a colour-model deck, about 7 ms); a new argument before then breaks previews on `main`'s schema
+- [ ] Sprint end: review, mock build, the deck journey and deck tool e2e specs, PR
 
 ### T123: Owner chores
 
@@ -77,9 +73,8 @@ Backend / Performance · Absorbs T039
 
 2026-10-07: adds 212/243 → 306/400 ms at p50/p95; card pairs cost most, `serving_deck_affinity` 174 ms and 253 KB for an add.
 
-- [ ] Skip the card-pairs read for cuts while `affinity.lowAffinityCuts` is off, and for swaps while their `deck` weight is 0
+- [ ] Skip the card pairs for swaps while their `deck` weight is 0 (Swap still needs the EASE rows that read carries, so `serving_deck_affinity` needs a way to return them alone); the same argument lets Cuts skip `deck_ease_payload` if `affinity.lowAffinityCuts` is ever switched on
 - [ ] Compare Fix's hosted p95 with Add's (locally Fix runs within about 10% of Add and sends about 30 KB gzipped)
-- [ ] The deck tool still asks for cuts on every analysis; only a deck over 100 has a Cut step, so a deck at or under 100 can skip that read
 - [ ] Skip `serving_commander_profile` while `skeleton.edhrecPrior` is off
 - [ ] The swap ladder's slot rung reads every legal card when there is no collection: about 300 ms locally for a card with no tags (Doc Ock, Sinister Scientist), cached for hours; an index or a stored card category would bring it down
 - [ ] Send an add only the pairs that point at its pool and neighbours, each card's row once; or cache each card's corpus pairs for days
