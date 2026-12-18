@@ -476,9 +476,9 @@ function BracketWarning({
 }
 
 /**
- * Fix Now's modal: why the build fell short, what the fix costs (its cards behind a dropdown, two and a half plates tall
- * so the cut plate says it scrolls) and the bracket it brings the deck to. Approve adds the cards; Dismiss closes it, the
- * alert stays.
+ * Fix Now's modal: why the build fell short, what the fix costs (its cards in a dropdown that opens expanded (owner,
+ * 2026-12-18), two and a half plates tall so the cut plate says it scrolls) and the bracket it brings the deck to.
+ * Approve adds the cards; Dismiss closes it, the alert stays.
  */
 function FixDialog({
   open,
@@ -510,7 +510,7 @@ function FixDialog({
           <DialogDescription>{reason}</DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-3 text-sm">
-          <details className="group/cards border-t border-seam pt-1">
+          <details open className="group/cards border-t border-seam pt-1">
             <summary className={cn(DISCLOSURE, "min-h-11")}>
               Add {count(offer.cards.length, "card")} · <span className="font-mono">{formatUsd(offer.usd)}</span>
               <span className="text-xs font-normal text-muted-foreground">{asOfSuffix(quoteAsOf(offer.cards))}</span>
