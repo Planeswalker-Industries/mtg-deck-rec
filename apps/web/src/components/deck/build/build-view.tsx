@@ -283,27 +283,26 @@ function shortfallBlames(
 
   if (request.collection && !(s && s.unrestricted !== null && s.unrestricted < bracket)) {
     const lines: string[] = [];
-    if (comboShort) lines.push(unowned.length ? `${count(1, "combo piece")} not owned` : "No relevant combos found");
-    if (gameChangersShort > 0 && request.includeGameChangers) lines.push("Not enough Game Changers found");
+    if (comboShort) lines.push(unowned.length ? "Combo piece not owned" : "No relevant Combos");
+    if (gameChangersShort > 0 && request.includeGameChangers) lines.push("Too few Game Changers");
     blames.push({ blame: "Insufficient collection", lines });
   }
   if (s?.budgeted) {
     const lines: string[] = [];
-    if (gameChangersShort > 0 && request.includeGameChangers)
-      lines.push(`Increase budget to afford ${count(gameChangersShort, "Game Changer")}`);
-    if (nearCombos.length) lines.push(`Increase budget to afford ${count(1, "combo piece")}`);
+    if (gameChangersShort > 0 && request.includeGameChangers) lines.push(`${count(gameChangersShort, "Game Changer")} over budget`);
+    if (nearCombos.length) lines.push("Combo piece over budget");
     blames.push({ blame: BUDGET_SHORT_TITLE, lines });
   }
   if (!request.includeGameChangers && gameChangersShort > 0)
-    blames.push({ blame: "Game Changers excluded", lines: [`Allow them to add ${count(gameChangersShort, "Game Changer")}`] });
+    blames.push({ blame: "Game Changers excluded", lines: [`${count(gameChangersShort, "Game Changer")} needed`] });
   if (!blames.length) {
     const lines: string[] = [];
-    if (comboShort && !nearCombos.length) lines.push("No relevant combos found");
-    if (gameChangersShort > 0) lines.push("Not enough Game Changers played with this commander");
-    if (!lines.length) lines.push(`Card power below bracket ${bracket}`);
+    if (comboShort && !nearCombos.length) lines.push("No relevant Combos");
+    if (gameChangersShort > 0) lines.push("Too few Game Changers");
+    if (!lines.length) lines.push("Card power too low");
     blames.push({ blame: result.confidence === "full" ? "Commander’s card pool" : "Rarely played commander", lines });
   }
-  if (s && s.openSlots > 0) blames[0]!.lines.push("Not enough cards to fill the deck");
+  if (s && s.openSlots > 0) blames[0]!.lines.push("Too few cards");
   return blames;
 }
 
@@ -558,23 +557,21 @@ function FixDialog({
             Sub Bracket {asked}
           </DialogTitle>
           <DialogDescription asChild>
-            <ul aria-label="Why it fell short" className="flex flex-col gap-2">
+            <div className="flex flex-col gap-3">
               {blames.map(({ blame, lines }) => (
-                <li key={blame}>
-                  <span className="flex items-center gap-2 font-semibold text-foreground">
-                    <X aria-hidden className="size-4 shrink-0 text-destructive" strokeWidth={2.5} />
-                    {blame}
-                  </span>
-                  {lines.length > 0 && (
-                    <ul className="ml-6 list-disc pl-4">
-                      {lines.map((line) => (
-                        <li key={line}>{line}</li>
-                      ))}
-                    </ul>
-                  )}
-                </li>
+                <section key={blame} aria-label={blame}>
+                  <h3 className="border-b border-seam pb-1 font-semibold text-foreground">{blame}</h3>
+                  <ul className="flex flex-col gap-0.5 pt-1.5">
+                    {lines.map((line) => (
+                      <li key={line} className="flex items-center gap-2">
+                        <X aria-hidden className="size-4 shrink-0 text-destructive" strokeWidth={2.5} />
+                        {line}
+                      </li>
+                    ))}
+                  </ul>
+                </section>
               ))}
-            </ul>
+            </div>
           </DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-3 text-sm">
