@@ -1,8 +1,9 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { createContext, useContext, useRef, useState } from "react";
 import Link from "next/link";
 import { ChevronDown, ChevronUp } from "lucide-react";
+import { motion, useReducedMotion } from "motion/react";
 import type { SavedDeckSummary } from "@mtg/core/contract";
 import { cn } from "cn";
 import { CARD_BACK_SRC, DeckStack, deckHref } from "@/components/decks/deck-tile";
@@ -19,6 +20,14 @@ const SWIPE_CLOSE_PX = 48;
 const DRAWER_ID = "recent-decks-drawer";
 /** Its name for assistive tech only (owner, 2026-12-18): on screen the bar is a chevron and nothing else. */
 const NAME = "Recent decks";
+/** The bar's slide out from under the header once the page has loaded: long enough to be seen, short enough not to wait on. */
+const REVEAL_S = 0.35;
+
+/**
+ * Whether the page under the bar has finished loading. Until it has, the bar waits tucked behind the header, then
+ * slides into view (owner, 2026-12-18). The collection page provides it; anywhere else the bar simply shows.
+ */
+export const RecentDecksReady = createContext(true);
 
 /**
  * The player's last opened decks, in a drawer pulled down from a slim bar under the header: the Deck stats bar turned
@@ -33,6 +42,8 @@ export function RecentDecksDrawer({ decks }: { decks: SavedDeckSummary[] }) {
   const [shown, setShown] = useState<SavedDeckSummary[]>([]);
   const [below, setBelow] = useState(0);
   const barRef = useRef<HTMLDivElement>(null);
+  const ready = useContext(RecentDecksReady);
+  const reduce = useReducedMotion();
   const startY = useRef<number | null>(null);
   const swiped = useRef(false);
 
@@ -47,40 +58,49 @@ export function RecentDecksDrawer({ decks }: { decks: SavedDeckSummary[] }) {
     <>
       {/*
         Flush under the header and as wide (out of the page column to the window's edges; the root clips the overflow).
-        The strip is half a touch target tall; its button is a whole one, reaching down into the gap under it.
+        The strip is half a touch target tall; its button is a whole one, reaching down into the gap under it. The box
+        keeps the strip's place and clips only above its top edge, the header's foot: the strip waits up there, hidden,
+        while its button's reach below stays clear. Out of reach while it waits.
       */}
-      <div ref={barRef} className="paper-ground relative z-10 -mt-4 mx-[calc(50%-50vw)] h-5.5 border-b border-seam sm:h-4">
-        <button
-          type="button"
-          aria-label={NAME}
-          aria-expanded={open}
-          // The drawer is only in the document while open, so the reference is too.
-          aria-controls={open ? DRAWER_ID : undefined}
-          className="absolute inset-x-0 top-0 flex h-11 cursor-pointer touch-none items-start justify-center focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-primary sm:h-8"
-          onPointerDown={(e) => {
-            // Captured, so a mouse drag that leaves the bar still ends here.
-            e.currentTarget.setPointerCapture(e.pointerId);
-            startY.current = e.clientY;
-            swiped.current = false;
-          }}
-          onPointerUp={(e) => {
-            if (startY.current !== null && e.clientY - startY.current > SWIPE_OPEN_PX) {
-              swiped.current = true;
-              openDrawer();
-            }
-            startY.current = null;
-          }}
-          onClick={(e) => {
-            // The click a mouse swipe ends with is skipped; a key's click (detail 0) never is, and clears the flag.
-            const skip = swiped.current && e.detail > 0;
-            swiped.current = false;
-            if (!skip) openDrawer();
-          }}
+      <div ref={barRef} inert={!ready} className="relative z-10 -mt-4 mx-[calc(50%-50vw)] h-5.5 [clip-path:inset(0_0_-3rem_0)] sm:h-4">
+        <motion.div
+          className="paper-ground relative h-full border-b border-seam"
+          initial={false}
+          animate={{ y: ready ? 0 : "-100%" }}
+          transition={reduce ? { duration: 0 } : { duration: REVEAL_S, ease: "easeOut" }}
         >
-          <span className="flex h-5.5 items-center sm:h-4">
-            <ChevronDown aria-hidden className="size-4 text-primary" />
-          </span>
-        </button>
+          <button
+            type="button"
+            aria-label={NAME}
+            aria-expanded={open}
+            // The drawer is only in the document while open, so the reference is too.
+            aria-controls={open ? DRAWER_ID : undefined}
+            className="absolute inset-x-0 top-0 flex h-11 cursor-pointer touch-none items-start justify-center focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-primary sm:h-8"
+            onPointerDown={(e) => {
+              // Captured, so a mouse drag that leaves the bar still ends here.
+              e.currentTarget.setPointerCapture(e.pointerId);
+              startY.current = e.clientY;
+              swiped.current = false;
+            }}
+            onPointerUp={(e) => {
+              if (startY.current !== null && e.clientY - startY.current > SWIPE_OPEN_PX) {
+                swiped.current = true;
+                openDrawer();
+              }
+              startY.current = null;
+            }}
+            onClick={(e) => {
+              // The click a mouse swipe ends with is skipped; a key's click (detail 0) never is, and clears the flag.
+              const skip = swiped.current && e.detail > 0;
+              swiped.current = false;
+              if (!skip) openDrawer();
+            }}
+          >
+            <span className="flex h-5.5 items-center sm:h-4">
+              <ChevronDown aria-hidden className="size-4 text-primary" />
+            </span>
+          </button>
+        </motion.div>
       </div>
       <Drawer closeOnBack open={open} onOpenChange={setOpen}>
         <DrawerContent

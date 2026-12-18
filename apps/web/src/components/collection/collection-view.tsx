@@ -29,6 +29,7 @@ import { formatUsd } from "@/lib/format";
 import { AddToCollection, EditableCards } from "./collection-edit";
 import { CollectionHeader, CollectionOwnerActions, CollectionSettings, saveCollectionArt } from "./collection-header";
 import { printingLabel, withPrinting, zoomPrintings, type CollectionViewItem } from "./collection-item";
+import { RecentDecksReady } from "./recent-decks-drawer";
 import { useCollectionSharing } from "./collection-sharing";
 import { CollectionToast } from "./collection-toast";
 import { useCollectionEditor } from "./use-collection-editor";
@@ -52,11 +53,13 @@ function toSetFilter(value: string): SetFilter {
   return { kind: "all" };
 }
 
-export function CollectionView() {
+/** `top`: what sits above the collection under the header (the Recent decks bar), told when the collection has loaded. */
+export function CollectionView({ top }: { top?: ReactNode }) {
   const view = useCollectionView();
 
   return (
     <div className={SHEET_STACK}>
+      <RecentDecksReady value={view.status !== "loading"}>{top}</RecentDecksReady>
       {view.status === "loading" && (
         <Sheet as="div" className="flex flex-col gap-4">
           <Heading />
