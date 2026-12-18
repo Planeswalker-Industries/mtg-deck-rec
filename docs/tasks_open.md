@@ -25,7 +25,6 @@ Scoring · Code merged switched off (`app_config.ease.enabled` false); the owner
 
 Scoring · Owner, 2026-12-09 and 2026-12-17 · The yardstick T129 and T133 wait for: which of two decks for a commander works better, without asking which looks more like players' decks. Offline only; the site, the contract and the database don't change. Recovery is a guard
 
-- [ ] Stock precons (a list several players hold unchanged, its cards from one Commander set), players' upgraded versions and deliberately damaged copies, in a development and a final half of commanders
 - [ ] An opening-turns simulation: lands on time, colours, early plays and the turn the commander is cast
 - [ ] The checks (simulation, shared theme, answers to threats; no play rates) tested on the development half: one stays only if it catches damaged decks or favours upgraded precons over stock
 - [ ] One fitted score over the checks that stayed, judged once on the final half: the upgraded deck over stock at least 60% of the time, the intact deck over a damaged copy at least 90%, or the score is dropped. It only judges; Build never reads it

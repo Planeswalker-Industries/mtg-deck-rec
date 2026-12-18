@@ -3,6 +3,7 @@ import { aggregateCorpus } from './jobs/aggregate-corpus';
 import { collate, COLLATE_SOURCES, type CollateSource } from './jobs/collate';
 import { readCollections } from './jobs/eval-collections';
 import { evalHoldout } from './jobs/eval-holdout';
+import { countPrecons, readPreconSets } from './jobs/eval-precons';
 import { evalRanker } from './jobs/eval-ranker';
 import { reviewBuilds } from './jobs/eval-review-builds';
 import { importGameChangers } from './jobs/import-game-changers';
@@ -136,6 +137,14 @@ Commands:
                             collections and a ManaBox export, as card ids under neutral names, into
                             MTG_DATA_DIR/eval-cache/collections-<date>.json. Run against hosted with the read-only role
                             (tsx --env-file=.env.hosted.readonly src/cli.ts eval:collections …); reads only
+  eval:precons [--from file --precon-sets file [--split file]]
+                            The deck-health test pairs (T132). Alone: which Commander sets each card is printed in, into
+                            MTG_DATA_DIR/eval-cache/precon-sets-<date>.json (run against the database the snapshot came
+                            from: tsx --env-file=.env.hosted.readonly src/cli.ts eval:precons); reads only. With --from
+                            (an eval:ranker snapshot) and --precon-sets: finds the stock precons (a list several players
+                            hold unchanged, its cards from one Commander set), players' upgraded versions and damaged
+                            copies of both, and prints counts per half of commanders, nothing else. --split checks the
+                            halves against a saved split and fails when a commander changed half
   eval:review-builds --left panel.txt --right panel.txt --commanders "name|name" --asks "3|4|5, switch off"
                      [--mode collection] [--seed N] [--left-label text] [--right-label text] [--name file]
                             The blind review (T145): two --bracket-builds --also panels of the same commanders under
@@ -234,6 +243,19 @@ async function main(): Promise<void> {
     case 'eval:collections': {
       const manabox = flagValue(args, '--manabox');
       await readCollections(manabox ? { manabox } : {});
+      return;
+    }
+    case 'eval:precons': {
+      const preconsFrom = flagValue(args, '--from');
+      const setsFile = flagValue(args, '--precon-sets');
+      const splitFile = flagValue(args, '--split');
+      if (!preconsFrom) {
+        if (setsFile || splitFile) throw new Error('eval:precons: --precon-sets and --split go with --from <snapshot>.');
+        await readPreconSets();
+        return;
+      }
+      if (!setsFile) throw new Error('eval:precons --from needs --precon-sets <file> (written by eval:precons alone).');
+      countPrecons({ snapshotIn: preconsFrom, setsFile, ...(splitFile ? { splitFile } : {}) });
       return;
     }
     case 'eval:ranker': {
