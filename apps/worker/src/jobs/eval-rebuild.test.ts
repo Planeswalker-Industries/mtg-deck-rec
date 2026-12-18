@@ -1,12 +1,25 @@
 import { describe, expect, it } from 'vitest';
-import { parseBracketRules } from '@mtg/core/commander';
-import type { ScoreBreakdown, ScoreComponent } from '@mtg/core/contract';
+import { BRACKET_BANDS, parseBracketRules, type BracketBand, type PowerCuts } from '@mtg/core/commander';
+import type { Bracket, ScoreBreakdown, ScoreComponent, StatTargets } from '@mtg/core/contract';
+import { targetsAtBracket } from '@mtg/core/journey';
 import { gatedLifts, pmiIndex, type CardPlayRates, type Interval, type ScoringConfig } from '@mtg/core/scoring';
 import type { BracketData } from '../lib/bracket-data';
 import type { CatalogCard } from '../lib/corpus';
+import { siteBuilds } from './eval-bracket-builds';
 import { chooseCommanders, jaccard } from './eval-collections';
-import { aggregate, buildTraining, collectionPool, setModel, type Data, type EvalDeck, type Settings } from './eval-holdout';
 import {
+  aggregate,
+  buildTraining,
+  collectionPool,
+  setModel,
+  type buildFor,
+  type Data,
+  type EvalDeck,
+  type SetModel,
+  type Settings,
+} from './eval-holdout';
+import {
+  armBuilder,
   armScoring,
   CARRIED_PLAYED_MAX,
   LIVE_SCORERS,
@@ -28,6 +41,8 @@ import {
   drawDonors,
   isPairingOnly,
   LEVER_ARMS,
+  LIVE_ARMS,
+  LIVE_PAIR_GATE_MIN,
   minorityDecks,
   PAIR_PLAYED_MIN,
   SHAPE_TOLERANCE,
@@ -36,6 +51,7 @@ import {
   verdictFor,
   wellPlayedLost,
   type ArmEvidence,
+  type CommanderWorld,
 } from './eval-rebuild';
 
 const WUB = 0b00111;
@@ -183,7 +199,7 @@ describe('arm scoring', () => {
       ...scoring,
       build: { ...scoring.build, pairGatePlayedMin: 0.05, pairGateBands: 'askedOrHigher', pairGateOwnPairs: true },
     } as ScoringConfig;
-    for (const arm of [...PAIR_GATE_ARMS, ...LEVER_ARMS]) {
+    for (const arm of [...PAIR_GATE_ARMS, ...LEVER_ARMS, ...LIVE_ARMS]) {
       const build = armScoring(banded, arm.scorer, arm.gate).build;
       expect(build).toMatchObject(pairGateKeys(arm.gate));
       expect(build.pairGateBands).toBeDefined();
@@ -214,12 +230,148 @@ describe('arm scoring', () => {
       });
   });
 
+  it("sets hosted's gate on each live arm, all three keys, whatever gate the snapshot holds (T132)", () => {
+    expect(LIVE_ARMS.map((a) => [a.id, a.scorer])).toEqual([
+      ['blend', 'blend'],
+      ['learned', 'learned'],
+    ]);
+    const snapshots = [
+      scoring,
+      // The gate before T145, as the 2026-12-15 snapshot holds it: one key, the others unset.
+      { ...scoring, build: { ...scoring.build, pairGatePlayedMin: PAIR_PLAYED_MIN } },
+      { ...scoring, build: { ...scoring.build, pairGatePlayedMin: 0.05, pairGateBands: 'all', pairGateOwnPairs: false } },
+    ] as ScoringConfig[];
+    for (const snapshot of snapshots)
+      for (const arm of LIVE_ARMS) {
+        const build = armScoring(snapshot, arm.scorer, arm.gate).build;
+        expect(build.pairGatePlayedMin).toBe(LIVE_PAIR_GATE_MIN);
+        expect(build.pairGateBands).toBe('askedOrHigher');
+        expect(build.pairGateOwnPairs).toBe(true);
+        expect(build.scorer).toEqual({ collection: arm.scorer, allCards: arm.scorer });
+      }
+  });
+
   it('freezes three arms: v2, v2 with the gate, the blend with the gate', () => {
     expect(LEVER_ARMS.map((a) => [a.id, a.scorer, a.gate])).toEqual([
       ['v2', 'learned', 'none'],
       ['v2+gate', 'learned', 'played'],
       ['blend+gate', 'blend', 'played'],
     ]);
+  });
+});
+
+describe('the live arms build as the site builds (T132)', () => {
+  const targets = (label: string) => ({ label }) as unknown as StatTargets;
+  const today = targets('today');
+  const bandTargets = new Map<BracketBand, StatTargets>(BRACKET_BANDS.map((band) => [band, targets(band)]));
+  const cuts: PowerCuts = { 2: 0.02, 3: 0.05, 4: 0.08, 5: 0.4 };
+  const cedhRate = () => 0.1;
+  /** The app's targets for a set (`statTargetsFor`): overall lines, and a group's own for the mid and high groups only. */
+  const lines = (lands: number) => ({ lands, basicLands: lands - 20, roles: [], curve: [lands], types: [] });
+  const served = {
+    source: 'blended',
+    label: 'overall',
+    ...lines(37),
+    colourSourceCap: null,
+    groups: { mid: { source: 'commander', label: 'mid', ...lines(36) }, high: { source: 'commander', label: 'high', ...lines(34) } },
+  } as unknown as StatTargets;
+  // The snapshot's gate, which no live build may read, and hosted's two corpus switches.
+  const scoring = {
+    build: { pairGatePlayedMin: PAIR_PLAYED_MIN },
+    corpus: { bandTargets: true, bandMatched: true },
+  } as unknown as ScoringConfig;
+  const settings = { scoring } as unknown as Settings;
+  const data = {} as Data;
+  const brackets = {} as BracketData;
+  const world: CommanderWorld = { commanderIds: [1], set: {} as SetModel, played: () => 0, sets: { targets: today, bandTargets } };
+  const MONTH = '2026-10';
+  const calls: Parameters<typeof buildFor>[] = [];
+  const build = ((...args: Parameters<typeof buildFor>) => {
+    calls.push(args);
+    return {};
+  }) as unknown as typeof buildFor;
+  const site = siteBuilds({
+    data,
+    brackets,
+    grader: { targetsFor: () => today, servedFor: () => served, bandTargetsFor: () => bandTargets },
+    cuts,
+    cedhRate,
+    build,
+  });
+  const buildArm = armBuilder({ settings, data, brackets, site });
+  /** The one `buildFor` call a build made. */
+  const only = (run: () => unknown) => {
+    calls.length = 0;
+    run();
+    expect(calls).toHaveLength(1);
+    const [commanderIds, bracket, model, used, , , month, owned, options] = calls[0]!;
+    return { commanderIds, bracket, model, used, month, owned, options };
+  };
+
+  it("each live arm reaches buildFor with its scorer, hosted's gate, the asked group's targets and the power limit", () => {
+    for (const arm of LIVE_ARMS) {
+      const call = only(() => buildArm(arm, world, undefined, 3, MONTH));
+      expect(call).toMatchObject({ commanderIds: [1], bracket: 3, model: world.set, month: MONTH, owned: undefined });
+      expect(call.used.scoring.build).toEqual({
+        scorer: { collection: arm.scorer, allCards: arm.scorer },
+        pairGatePlayedMin: LIVE_PAIR_GATE_MIN,
+        pairGateBands: 'askedOrHigher',
+        pairGateOwnPairs: true,
+      });
+      expect(call.options?.statTargets).toBe(bandTargets.get('mid'));
+      expect(call.options?.powerLimit).toEqual({ cuts, ceiling: cuts[4], target: cuts[3], rate: cedhRate });
+      expect(call.options).not.toHaveProperty('competitive');
+    }
+  });
+
+  it("hands Build the targets the app's own targetsAtBracket picks at every bracket, the overall lines for a group left out", () => {
+    const sets = site.servedTargetsOf(world.set, []);
+    expect(sets.targets).toBe(served);
+    expect(sets.bandTargets.get('low')).toBe(served);
+    for (const bracket of [1, 2, 3, 4, 5] as Bracket[]) {
+      const call = only(() => buildArm(LIVE_ARMS[0]!, { ...world, sets }, undefined, bracket, MONTH));
+      expect(call.options?.statTargets).toEqual(targetsAtBracket(served, bracket, false));
+    }
+    expect(targetsAtBracket(served, 3, false).lands).toBe(36);
+  });
+
+  it('a collection build and the build reading no pairs go the same way', () => {
+    const owned = new Set([5, 6]);
+    const call = only(() => buildArm({ scorer: 'blend', gate: 'none' }, world, owned, 2, MONTH, { pairs: false }));
+    expect(call.owned).toBe(owned);
+    expect(call.options).toMatchObject({ pairs: false, statTargets: bandTargets.get('low') });
+    // Bracket 2 aims at no cEDH share and stays under bracket 3's cut.
+    expect(call.options?.powerLimit).toMatchObject({ ceiling: cuts[3], target: 0 });
+  });
+
+  it("a deck our rules read at 5 is built Unlimited: bracket 4's share, no ceiling, the high group's targets", () => {
+    const call = only(() => buildArm(LIVE_ARMS[0]!, world, undefined, 5, MONTH));
+    expect(call.options?.statTargets).toBe(bandTargets.get('high'));
+    expect(call.options?.powerLimit).toMatchObject({ ceiling: Infinity, target: cuts[4] });
+    expect(call.options).not.toHaveProperty('competitive');
+  });
+
+  it("reads today's targets and no power limit with the corpus switches off", () => {
+    const off = { scoring: { ...scoring, corpus: {} } } as unknown as Settings;
+    const call = only(() => armBuilder({ settings: off, data, brackets, site })(LIVE_ARMS[0]!, world, undefined, 3, MONTH));
+    expect(call.options?.statTargets).toBe(today);
+    expect(call.options).not.toHaveProperty('powerLimit');
+  });
+
+  it('without the site set-up an arm builds as before: no targets, no power limit', () => {
+    const frozen = armBuilder({ settings, data, brackets, site: null, build });
+    for (const arm of [...LEVER_ARMS, ...PAIR_GATE_ARMS]) {
+      const call = only(() => frozen(arm, world, undefined, 3, MONTH));
+      expect(call.options).toEqual({});
+      expect(call.used.scoring.build).toMatchObject(pairGateKeys(arm.gate));
+    }
+    expect(only(() => frozen({ scorer: 'learned', gate: 'none' }, world, undefined, 3, MONTH, { pairs: false })).options).toEqual({
+      pairs: false,
+    });
+  });
+
+  it('refuses a live build for a commander set without targets', () => {
+    expect(() => buildArm(LIVE_ARMS[0]!, { ...world, sets: null }, undefined, 3, MONTH)).toThrow(/Deck stats targets/);
   });
 });
 

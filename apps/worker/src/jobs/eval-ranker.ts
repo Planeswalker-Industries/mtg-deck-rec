@@ -1757,6 +1757,7 @@ export async function evalRanker({
   also,
   checklistAgainst,
   pairGate = false,
+  liveBuilds = false,
   pairGateAt,
   playedBand = 'all',
   journey = false,
@@ -1824,6 +1825,12 @@ export async function evalRanker({
   checklistAgainst?: string;
   /** With `rebuild`: the pair gate's arms and pick (T145) in place of the scorer arms. */
   pairGate?: boolean;
+  /**
+   * With `rebuild`: Build's two scorers built as the site builds (T132), in place of the scorer arms: the live pair gate,
+   * the asked bracket group's targets and the power limit. Turns `scoring.corpus`'s `bandTargets` and `bandMatched` on
+   * for the run, as hosted has them.
+   */
+  liveBuilds?: boolean;
   /** With `bracketBuilds`: build with the band gate at this threshold, own pairs gated (T145). */
   pairGateAt?: number;
   /**
@@ -1859,6 +1866,7 @@ export async function evalRanker({
   }
   if (!snapshotIn) throw new Error('eval:ranker takes --snapshot <file> (read the database) or --from <file> (run on a snapshot).');
   if (!/^\d{4}-\d{2}$/.test(heldAfter)) throw new Error('--held-after takes YYYY-MM.');
+  if (liveBuilds && (!rebuild || pairGate)) throw new Error('eval:ranker --live goes with --rebuild, and not with --pair-gate.');
   const pinned = without === undefined ? [] : parsePinned(without, LEARNED_ADD_FEATURES_V2);
   const pinnedArm = pinnedArmName(LEARNED_ADD_FEATURES_V2, pinned);
   const clock = startClock();
@@ -1869,7 +1877,8 @@ export async function evalRanker({
   // calibrated onto its totals, as every learned row has been, so their scale stays the one the owned boost, the buy
   // list's margin and the build's floors were set on.
   const scoring = parseScoringConfig(snapshot.scoring);
-  if (bandTargets) scoring.corpus.bandTargets = true;
+  if (bandTargets || liveBuilds) scoring.corpus.bandTargets = true;
+  if (liveBuilds) scoring.corpus.bandMatched = true;
   const config: CorpusConfig = { ...snapshot.config, countTopdeckDecks: countTopdeck || snapshot.config.countTopdeckDecks };
   const settings: Settings = {
     pairs: parsePairSettings(snapshot.pairs),
@@ -2022,7 +2031,8 @@ export async function evalRanker({
     const learned = withLearned(snapshot.scoring, candidateRow ?? snapshot.learnedRanker);
     if (!learned?.learned) throw new Error('eval:ranker --rebuild: the snapshot has no learned_ranker row for the v2 arm.');
     const learnedScoring = parseScoringConfig(learned);
-    if (bandTargets) learnedScoring.corpus.bandTargets = true;
+    if (bandTargets || liveBuilds) learnedScoring.corpus.bandTargets = true;
+    if (liveBuilds) learnedScoring.corpus.bandMatched = true;
     const file = runRebuild({
       data,
       brackets,
@@ -2033,14 +2043,16 @@ export async function evalRanker({
       learnedScoring,
       cardTags: content.cardTags,
       tagIds: content.tagIds,
+      keywords: content.keywords,
       ...(rebuildDecks ? { decks: rebuildDecks } : {}),
       ...(collections ? { collections: loadCollections(collections) } : {}),
       final,
       pairGate,
+      live: liveBuilds,
       describe:
         `Run ${new Date().toISOString()} on the ${snapshot.remote ? 'hosted' : 'local'} snapshot of ${snapshot.takenAt}: decks updated after ${heldAfter} held out; ` +
         `every rate, pair and donor deck from ${base.length} base decks (${baseBySource}; TopDeck ${config.countTopdeckDecks ? 'counted' : 'not counted'}), ` +
-        `the ${fit.length} fit decks left out. Bracket group targets: ${bandTargets ? 'on' : 'off'}. v2 is ${rowFile ? `the row from ${rowFile}` : "the snapshot's learned row"} (${learnedScoring.learned?.fittedOn ?? 'no fit note'}).`,
+        `the ${fit.length} fit decks left out. Bracket group targets: ${bandTargets || liveBuilds ? 'on' : 'off'}. v2 is ${rowFile ? `the row from ${rowFile}` : "the snapshot's learned row"} (${learnedScoring.learned?.fittedOn ?? 'no fit note'}).`,
     });
     console.log(`eval:ranker --rebuild: report in ${file} (${Math.round((Date.now() - started) / MS_PER_SECOND)} s).`);
     return;

@@ -246,14 +246,14 @@ export function checklistGrader(input: GraderInput) {
   const typicalTypeProfile = perDeckOf(typicalShape.typeCounts, playerBase.length);
 
   /**
-   * The same targets per bracket group, as the app serves them (T143): Deck stats' targets from the core blend over the
-   * set's training groups (`servedTargets`), each group's lines laid over today's; a group too small to move them reads
-   * today's exactly. The groups come from training decks only (the set model's), whatever the switch.
+   * Deck stats' targets for the set as the app's own `statTargetsFor` makes them (`servedTargets`): the overall lines
+   * blended toward typical decks, and each bracket group's. The groups come from training decks only (the set model's),
+   * whatever the switch.
    */
-  function bandTargetsFor(model: SetModel, today: StatTargets, decks: readonly EvalDeck[]): Map<BracketBand, StatTargets> {
+  function servedFor(model: SetModel, decks: readonly EvalDeck[]): StatTargets {
     const shape = { curveCounts: {} as Record<string, number>, typeCounts: {} as Record<string, number>, lands: 0 };
     for (const d of decks) for (const id of d.cardIds) tallyShape(shape, data.catalog.get(id));
-    const served = servedTargets({
+    return servedTargets({
       model,
       genericRoles: data.roleTargets,
       typicalCurve,
@@ -262,7 +262,14 @@ export function checklistGrader(input: GraderInput) {
       build: input.buildSettings.scoring.build,
       brackets,
     });
-    return groupTargetsOver(today, served);
+  }
+
+  /**
+   * The same targets per bracket group, as the app serves them (T143): each served group's lines laid over today's; a
+   * group too small to move them reads today's exactly.
+   */
+  function bandTargetsFor(model: SetModel, today: StatTargets, decks: readonly EvalDeck[]): Map<BracketBand, StatTargets> {
+    return groupTargetsOver(today, servedFor(model, decks));
   }
 
   /** The legality check's issue codes: the validator's (its Game Changer count is a limit line), and unowned cards. */
@@ -374,6 +381,7 @@ export function checklistGrader(input: GraderInput) {
 
   return {
     targetsFor,
+    servedFor,
     bandTargetsFor,
     grade,
     gradePlayerDeck,

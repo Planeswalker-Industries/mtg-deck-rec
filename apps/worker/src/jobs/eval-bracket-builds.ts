@@ -7,8 +7,10 @@ import {
   deckBracket,
   isCheckedComplete,
   powerBracket,
+  powerCeiling,
   powerCutsFrom,
   POWER_GROUPS,
+  type BracketBand,
   type ComboIndex,
   type PowerCuts,
   type PowerGroup,
@@ -33,7 +35,7 @@ import {
   type BuildChecklist,
   type ChecklistSummary,
 } from './build-checklist';
-import { checklistGrader, STRATUM_TITLE, strataOf, type PlayedBand, type Stratum } from './eval-build-checklist';
+import { checklistGrader, groupTargetsOver, STRATUM_TITLE, strataOf, type PlayedBand, type Stratum } from './eval-build-checklist';
 import {
   anchoredBrackets,
   aggregate,
@@ -48,8 +50,11 @@ import {
   startClock,
   timings,
   trainingPairs,
+  type BuildOptions,
+  type Clock,
   type Data,
   type EvalDeck,
+  type SetModel,
   type Settings,
 } from './eval-holdout';
 
@@ -78,10 +83,14 @@ const LAND_TUTOR_TAG_ID = 'cc2644e4-57c6-46f7-a69c-0cd82dbf2e9d';
 /** The group a player deck's rules reading of 5 counts in: the high group, as the corpus counts it (`bandOf`). */
 const HIGH_GROUP: PowerGroup = 4;
 
-/** What a Build is asked for: brackets 2 to 4, then 5 with the Tournament (cEDH) switch on and with it off (v49). */
-interface Ask {
-  bracket: PowerGroup;
+/** What a Build is asked for: a bracket, and at 5 the Tournament (cEDH) switch (v49). */
+export interface BuildAsk {
+  bracket: Bracket;
   competitive: boolean;
+}
+/** The check's asks: brackets 2 to 4, then 5 with the switch on and with it off. */
+interface Ask extends BuildAsk {
+  bracket: PowerGroup;
   label: string;
 }
 const ASKS: readonly Ask[] = [
@@ -122,6 +131,108 @@ export function completeCombos(ids: ReadonlySet<number>, commanders: ReadonlySet
     }
   }
   return seen.size;
+}
+
+/**
+ * The power reading's calibration, from the base side alone (T139): each card's cEDH rate over TopDeck's base decks, and
+ * the cut points, the median share of the base's player decks per rules group and of TopDeck's for 5.
+ */
+export function powerCalibration(input: {
+  data: Data;
+  /** Anchored to the base side (`anchoredBrackets`): every base deck is read. */
+  brackets: BracketData;
+  base: readonly EvalDeck[];
+  topdeckBase: readonly EvalDeck[];
+  clock: Clock;
+}) {
+  const { data, brackets, clock } = input;
+  const isNonland = (id: number) => data.nonland.has(id);
+  const isGameChanger = (id: number) => data.gameChangers.has(id);
+  const rates = clock.time('cedh', () => cedhRates(input.topdeckBase, (id) => data.facts.get(id)?.identity));
+  const cedhRate = (id: number) => rates.get(id) ?? 0;
+  const shareOf = (cardIds: readonly number[]) => competitiveShare(cardIds.filter(isNonland), cedhRate);
+  const rulesOf = (cardIds: readonly number[], commanderIds: readonly number[]) =>
+    deckBracket(cardIds, commanderIds, brackets.combosByCard, isGameChanger, brackets.cards, brackets.rules);
+  const groupShares: Record<PowerGroup, number[]> = { 2: [], 3: [], 4: [], 5: [] };
+  const decks = clock.time('cuts', () =>
+    [...input.base.filter(isPlayerDeck), ...input.topdeckBase].map((d) => {
+      const rules = d.source === TOPDECK_SOURCE ? rulesOf(d.cardIds, d.commanderIds) : estimateDeck(d, data, brackets);
+      // Only TopDeck's decks make the tournament group; a player deck our rules read at 5 is a high-group deck.
+      const group = (d.source === TOPDECK_SOURCE ? 5 : Math.min(rules, HIGH_GROUP)) as PowerGroup;
+      const share = shareOf(d.cardIds);
+      groupShares[group].push(share);
+      return { d, group, rules, share };
+    }),
+  );
+  return { rates, cedhRate, shareOf, rulesOf, cuts: powerCutsFrom(groupShares), decks };
+}
+
+/** A commander set's Deck stats targets: today's, and per bracket group. */
+export interface TargetSets {
+  targets: StatTargets;
+  bandTargets: ReadonlyMap<BracketBand, StatTargets>;
+}
+
+export interface SiteBuildsInput {
+  data: Data;
+  brackets: BracketData;
+  /** Deck stats' targets as the app serves them (`checklistGrader`). */
+  grader: Pick<ReturnType<typeof checklistGrader>, 'targetsFor' | 'servedFor' | 'bandTargetsFor'>;
+  /** The base side's cut points and cEDH rates (`powerCalibration`). */
+  cuts: PowerCuts;
+  cedhRate: (id: number) => number;
+  /** `buildFor`, or a stand-in under test. */
+  build?: typeof buildFor;
+}
+
+/**
+ * Builds as the app makes them (`getBuild`), for the bracket check and the rebuild test's live arms: aimed at the Deck
+ * stats targets the app passes Build, and held under the power limit `buildDeck` works out from the stored cut points.
+ */
+export function siteBuilds(input: SiteBuildsInput) {
+  const { data, brackets, grader, cuts, cedhRate } = input;
+  const build = input.build ?? buildFor;
+  /** A set's targets as the Build checklist grades them, today's and per bracket group, worked out once per set. */
+  const targetsOf = (model: SetModel, decks: readonly EvalDeck[]): TargetSets => {
+    const targets = grader.targetsFor(model, decks);
+    return { targets, bandTargets: grader.bandTargetsFor(model, targets, decks) };
+  };
+  /**
+   * A set's targets as the app hands them to Build (`statTargetsFor`, then `targetsAtBracket` per group). They differ
+   * from `targetsOf` only where a bracket group is too small for its own lines: the app then reads its overall lines,
+   * curve and types blended toward typical decks, where the checklist's today reads the commander's own curve.
+   */
+  const servedTargetsOf = (model: SetModel, decks: readonly EvalDeck[]): TargetSets => {
+    const targets = grader.servedFor(model, decks);
+    return { targets, bandTargets: groupTargetsOver(targets, targets) };
+  };
+  /**
+   * One build under `settings`: today's targets, or with `scoring.corpus.bandTargets` on the asked bracket's group's,
+   * as the app passes Build `targetsAtBracket` (T143); with `scoring.corpus.bandMatched` on, the power limit (T139).
+   */
+  const buildAt = (
+    commanderIds: readonly number[],
+    model: SetModel,
+    ask: BuildAsk,
+    sets: TargetSets,
+    settings: Settings,
+    month: string,
+    owned?: ReadonlySet<number>,
+    options: Pick<BuildOptions, 'pairs'> = {},
+  ) => {
+    const { bracket: asked, competitive } = ask;
+    const { corpus } = settings.scoring;
+    const targets = corpus.bandTargets ? (sets.bandTargets.get(askedBandOf(asked, competitive)) ?? sets.targets) : sets.targets;
+    // As `buildDeck` aims: Unlimited (5, switch off) at bracket 4's share with no ceiling, tournament play at 5's.
+    const target = asked <= 2 ? 0 : (cuts[asked === 5 && !competitive ? HIGH_GROUP : (asked as PowerGroup)] ?? 0);
+    return build(commanderIds, asked, model, settings, data, brackets, month, owned, {
+      ...options,
+      statTargets: targets,
+      ...(competitive ? { competitive } : {}),
+      ...(corpus.bandMatched ? { powerLimit: { cuts, ceiling: powerCeiling(asked, cuts), target, rate: cedhRate } } : {}),
+    });
+  };
+  return { targetsOf, servedTargetsOf, buildAt };
 }
 
 export interface BracketBuildsInput {
@@ -189,14 +300,21 @@ export function runBracketBuilds(input: BracketBuildsInput): string {
     return isNonland(id) && !!tags && tags.includes(tutorIndex) && !tags.includes(landTutorIndex);
   };
 
-  const rates = clock.time('cedh', () => cedhRates(input.topdeckBase, (id) => data.facts.get(id)?.identity));
-  const cedhRate = (id: number) => rates.get(id) ?? 0;
-  const shareOf = (cardIds: readonly number[]) => competitiveShare(cardIds.filter(isNonland), cedhRate);
-  const rulesOf = (cardIds: readonly number[], commanderIds: readonly number[]) =>
-    deckBracket(cardIds, commanderIds, brackets.combosByCard, isGameChanger, brackets.cards, brackets.rules);
-
-  // The cut points: the median share of the base's player decks per rules group, and of TopDeck's for 5.
-  const groupShares: Record<PowerGroup, number[]> = { 2: [], 3: [], 4: [], 5: [] };
+  // cEDH rates and the cut points, from the base side.
+  const {
+    rates,
+    cedhRate,
+    shareOf,
+    rulesOf,
+    cuts,
+    decks: corpusDecks,
+  } = powerCalibration({
+    data,
+    brackets,
+    base,
+    topdeckBase: input.topdeckBase,
+    clock,
+  });
   const corpusRows: Record<PowerGroup, DeckReading[]> = { 2: [], 3: [], 4: [], 5: [] };
   const signalsOf = (d: EvalDeck) => {
     const ids = new Set([...d.commanderIds, ...d.cardIds]);
@@ -206,18 +324,6 @@ export function runBracketBuilds(input: BracketBuildsInput): string {
       combos: completeCombos(ids, new Set(d.commanderIds), brackets.combosByCard),
     };
   };
-  const corpusDecks = clock.time('cuts', () => {
-    const decks = [...base.filter(isPlayerDeck), ...input.topdeckBase].map((d) => {
-      const rules = d.source === TOPDECK_SOURCE ? rulesOf(d.cardIds, d.commanderIds) : estimateDeck(d, data, brackets);
-      // Only TopDeck's decks make the tournament group; a player deck our rules read at 5 is a high-group deck.
-      const group = (d.source === TOPDECK_SOURCE ? 5 : Math.min(rules, HIGH_GROUP)) as PowerGroup;
-      const share = shareOf(d.cardIds);
-      groupShares[group].push(share);
-      return { d, group, rules, share };
-    });
-    return decks;
-  });
-  const cuts = powerCutsFrom(groupShares);
   console.log('Calibrated power cuts', JSON.stringify(cuts));
   const read = (cardIds: readonly number[], commanderIds: readonly number[]): DeckReading => {
     const rules = rulesOf(cardIds, commanderIds);
@@ -280,40 +386,16 @@ export function runBracketBuilds(input: BracketBuildsInput): string {
   });
   const checklists: { group: 'top' | Stratum; mode: string; ask: string; checklist: BuildChecklist }[] = [];
   const yardstick: BuildChecklist[] = [];
-  /**
-   * A build as the app makes one, aiming for the same Deck stats targets the checklist grades it against: today's, or
-   * with `scoring.corpus.bandTargets` on the asked bracket's group's, as the app passes Build `targetsAtBracket` (T143).
-   */
-  const buildAt = (
-    commanderIds: readonly number[],
-    model: ReturnType<typeof setModel>,
-    ask: Ask,
-    sets: ReturnType<typeof targetsOf>,
-    owned?: ReadonlySet<number>,
-  ) => {
-    // As `buildDeck` aims: Unlimited (5, switch off) at bracket 4's share with no ceiling, tournament play at 5's.
-    const { bracket: asked, competitive } = ask;
-    const targets = input.scoring.corpus.bandTargets
-      ? (sets.bandTargets.get(askedBandOf(asked, competitive)) ?? sets.targets)
-      : sets.targets;
-    const ceiling = asked === 5 ? null : cuts[(asked + 1) as PowerGroup];
-    const target = asked === 2 ? 0 : (cuts[asked === 5 && !competitive ? HIGH_GROUP : asked] ?? 0);
-    return buildFor(commanderIds, asked, model, buildSettings, data, brackets, month, owned, {
-      statTargets: targets,
-      ...(competitive ? { competitive } : {}),
-      ...(input.scoring.corpus.bandMatched ? { powerLimit: { cuts, ceiling: ceiling ?? Infinity, target, rate: cedhRate } } : {}),
-    });
-  };
-  /** A set's targets, today's and per bracket group, worked out once per set. */
-  const targetsOf = (model: ReturnType<typeof setModel>, decks: readonly EvalDeck[]) => {
-    const targets = grader.targetsFor(model, decks);
-    return { targets, bandTargets: grader.bandTargetsFor(model, targets, decks) };
-  };
+  // Builds as the app makes them, aiming for the same Deck stats targets the checklist grades them against.
+  const site = siteBuilds({ data, brackets, grader, cuts, cedhRate });
+  const { targetsOf } = site;
+  const buildAt = (commanderIds: readonly number[], model: SetModel, ask: Ask, sets: TargetSets, owned?: ReadonlySet<number>) =>
+    site.buildAt(commanderIds, model, ask, sets, buildSettings, month, owned);
   const gradeBuild = (
     name: string,
     commanderIds: readonly number[],
-    model: ReturnType<typeof setModel>,
-    sets: ReturnType<typeof targetsOf>,
+    model: SetModel,
+    sets: TargetSets,
     ask: Ask,
     built: ReturnType<typeof buildFor>,
     owned?: ReadonlySet<number>,
