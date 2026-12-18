@@ -252,42 +252,59 @@ function fitSummary(listCopies: number, removed: number, added: number): string 
   return `Kept ${kept} of the list's ${listCopies} cards. ${count(removed, "card")} you don't own ${removed === 1 ? "was" : "were"} swapped for ${count(added, "card")} from your collection.`;
 }
 
+/** One cause a Build fell under its bracket, and what it kept out: "Insufficient budget", then its lines. */
+interface ShortfallBlame {
+  blame: string;
+  lines: string[];
+}
+
 /**
- * Why a Build fell under its bracket (owner, 2026-12-18), as short lines. First the routes the rules give to the bracket,
- * each one the build missed: a combo at that bracket, more Game Changers than the bracket below allows, and the power
- * reading. Then what held it back: the collection (named only when the same search without it reached the bracket with
- * cards it lacks, T139), the request's limits, or the commander's own data. `shortfall.reason` says it at length.
+ * Why a Build fell under its bracket (owner, 2026-12-18): each cause is named, and under it what that cause kept out.
+ * The rules give two ways to a bracket a build can be short of: a combo at that bracket (Build's one-card-short combos
+ * the bracket allows, so one piece each) and more Game Changers than the bracket below allows. The collection is
+ * blamed unless the same search without it fell short too (T139); the budget when one applied; the Game Changers
+ * switch when it was off. With none of those, the commander's card pool: what its decks play stops short.
  */
-function shortfallReasons(
+function shortfallBlames(
   result: BuildResult,
   bracket: Bracket,
   request: { collection: boolean; includeGameChangers: boolean },
   limits: Pick<BracketLimits, "gameChangerLimits"> | null,
-): { routes: string[]; limits: string[] } {
-  const signals = result.bracketSignals;
-  const routes: string[] = [];
-  if ((signals.comboBracket ?? 0) < bracket) routes.push("No valid combos found");
+): ShortfallBlame[] {
+  const { bracketSignals: signals, shortfall: s } = result;
   // Game Changers lift a deck only past a finite limit of the bracket below: bracket 5 has none to pass.
   const below = limits && bracket > 1 ? gameChangerLimit((bracket - 1) as Bracket, limits) : Number.POSITIVE_INFINITY;
-  if (Number.isFinite(below) && signals.gameChangerCount <= below)
-    routes.push(
-      !request.includeGameChangers
-        ? "Game Changers excluded"
-        : request.collection
-          ? "Insufficient Game Changers owned"
-          : "Insufficient Game Changers",
-    );
-  if ((signals.powerBracket ?? bracket) < bracket) routes.push(`Card power below bracket ${bracket}`);
-  const s = result.shortfall;
-  const held: string[] = [];
-  if (s) {
-    if (s.unrestricted !== null && s.unrestricted >= bracket && s.missingIds.length > 0) held.push("Insufficient collection options");
-    if (s.excludesGameChangers && !routes.includes("Game Changers excluded")) held.push("Game Changers excluded");
-    if (s.budgeted) held.push(BUDGET_SHORT_TITLE);
-    if (s.openSlots > 0) held.push("Not enough cards to fill the deck");
+  const gameChangersShort = Number.isFinite(below) ? Math.max(0, below + 1 - signals.gameChangerCount) : 0;
+  const comboShort = (signals.comboBracket ?? 0) < bracket;
+  // Combos one card short that would reach the bracket (template pieces can't be checked, so they don't count).
+  const nearCombos = comboShort ? result.combos.filter((c) => c.minBracket >= bracket && c.alsoNeeded.length === 0) : [];
+  const unowned = nearCombos.filter((c) => !c.owned);
+  const blames: ShortfallBlame[] = [];
+
+  if (request.collection && !(s && s.unrestricted !== null && s.unrestricted < bracket)) {
+    const lines: string[] = [];
+    if (comboShort) lines.push(unowned.length ? `${count(1, "combo piece")} not owned` : "No relevant combos found");
+    if (gameChangersShort > 0 && request.includeGameChangers) lines.push("Not enough Game Changers found");
+    blames.push({ blame: "Insufficient collection", lines });
   }
-  if (result.confidence !== "full") held.push("Rarely played commander");
-  return { routes, limits: held };
+  if (s?.budgeted) {
+    const lines: string[] = [];
+    if (gameChangersShort > 0 && request.includeGameChangers)
+      lines.push(`Increase budget to afford ${count(gameChangersShort, "Game Changer")}`);
+    if (nearCombos.length) lines.push(`Increase budget to afford ${count(1, "combo piece")}`);
+    blames.push({ blame: BUDGET_SHORT_TITLE, lines });
+  }
+  if (!request.includeGameChangers && gameChangersShort > 0)
+    blames.push({ blame: "Game Changers excluded", lines: [`Allow them to add ${count(gameChangersShort, "Game Changer")}`] });
+  if (!blames.length) {
+    const lines: string[] = [];
+    if (comboShort && !nearCombos.length) lines.push("No relevant combos found");
+    if (gameChangersShort > 0) lines.push("Not enough Game Changers played with this commander");
+    if (!lines.length) lines.push(`Card power below bracket ${bracket}`);
+    blames.push({ blame: result.confidence === "full" ? "Commander’s card pool" : "Rarely played commander", lines });
+  }
+  if (s && s.openSlots > 0) blames[0]!.lines.push("Not enough cards to fill the deck");
+  return blames;
 }
 
 /** The newest price date among the quoted cards, for the fix's total. */
@@ -363,14 +380,14 @@ function BracketWarning({
   const offer = current?.offer ?? null;
   // Still asking Build whether a fix exists: the button holds its place, so nothing jumps when the answer lands.
   const finding = !approved && !tournament && !current;
-  const reasons = shortfallReasons(
+  const blames = shortfallBlames(
     result,
     context.bracket,
     { collection: state.fromCollection, includeGameChangers: context.includeGameChangers },
     limits,
   );
-  // The alert has room for one line: what held the build back, else the first route it missed.
-  const reason = reasons.limits[0] ?? reasons.routes[0] ?? "Couldn’t reach the target";
+  // The alert has room for one line: the first cause.
+  const reason = blames[0]?.blame ?? "Couldn’t reach the target";
   // No fix reaches the bracket within the budget: the alert asks for a larger one (owner, 2026-12-15), unless the
   // Game Changers switch is what holds the build back.
   const shortfall = result.shortfall;
@@ -487,7 +504,7 @@ function BracketWarning({
           onOpenChange={setFixOpen}
           offer={offer}
           asked={context.bracket}
-          reasons={[...reasons.routes, ...reasons.limits]}
+          blames={blames}
           disabled={disabled}
           onCloseAutoFocus={(e) => {
             // Radix has no trigger to return to (the modal opens from state): send focus on by hand.
@@ -517,7 +534,7 @@ function FixDialog({
   onOpenChange,
   offer,
   asked,
-  reasons,
+  blames,
   disabled,
   onFix,
   onCloseAutoFocus,
@@ -526,8 +543,8 @@ function FixDialog({
   onOpenChange: (open: boolean) => void;
   offer: PowerOffer;
   asked: Bracket;
-  /** Why the build fell short, one line each (`shortfallReasons`). */
-  reasons: readonly string[];
+  /** Why the build fell short: each cause and what it kept out (`shortfallBlames`). */
+  blames: readonly ShortfallBlame[];
   disabled: boolean;
   onFix: () => void;
   onCloseAutoFocus: (event: Event) => void;
@@ -541,11 +558,20 @@ function FixDialog({
             Sub Bracket {asked}
           </DialogTitle>
           <DialogDescription asChild>
-            <ul aria-label="Why it fell short" className="flex flex-col gap-1">
-              {reasons.map((line) => (
-                <li key={line} className="flex items-center gap-2">
-                  <X aria-hidden className="size-4 shrink-0 text-destructive" strokeWidth={2.5} />
-                  {line}
+            <ul aria-label="Why it fell short" className="flex flex-col gap-2">
+              {blames.map(({ blame, lines }) => (
+                <li key={blame}>
+                  <span className="flex items-center gap-2 font-semibold text-foreground">
+                    <X aria-hidden className="size-4 shrink-0 text-destructive" strokeWidth={2.5} />
+                    {blame}
+                  </span>
+                  {lines.length > 0 && (
+                    <ul className="ml-6 list-disc pl-4">
+                      {lines.map((line) => (
+                        <li key={line}>{line}</li>
+                      ))}
+                    </ul>
+                  )}
                 </li>
               ))}
             </ul>
