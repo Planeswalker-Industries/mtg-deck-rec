@@ -43,5 +43,7 @@ export function useBuildStats(result: BuildResult | null, decklist: string | nul
   const stats = useDeckStats({ analysis, entries, bracket, competitive });
   // The analysis's lift cards: undefined while it runs, none when it failed, so a power offer can go ahead without them.
   const liftIds = analysed?.text === decklist ? (analysed.analysis?.bracketSignals.liftIds ?? NO_LIFTS) : undefined;
-  return { stats, liftIds };
+  // The bracket limits the analysis read, for the Sub Bracket alert's reasons; null until it is in.
+  const bracketLimits = analysis?.statTargets?.bracketLimits ?? null;
+  return { stats, liftIds, bracketLimits };
 }

@@ -4,9 +4,9 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type Reac
 import { motion, useReducedMotion } from "motion/react";
 import Link from "next/link";
 import type { Route } from "next";
-import { ChevronDown, CircleCheck, CircleHelp, Info, LoaderCircle, TriangleAlert } from "lucide-react";
-import type { Bracket, BuildResult, CardId, CardSummary, StatChoice, StatChoices } from "@mtg/core/contract";
-import { CEDH_BRACKET, isTournament, limitOver, limitUseText, underBracket } from "@mtg/core/commander";
+import { ChevronDown, CircleCheck, CircleHelp, Info, LoaderCircle, TriangleAlert, X } from "lucide-react";
+import type { Bracket, BracketLimits, BuildResult, CardId, CardSummary, StatChoice, StatChoices } from "@mtg/core/contract";
+import { CEDH_BRACKET, gameChangerLimit, isTournament, limitOver, limitUseText, underBracket } from "@mtg/core/commander";
 import { CURVE_LINE, cardsShort, deckDiff, shortOfTarget, sortCards, type CardSort, type StatLine } from "@mtg/core/journey";
 import { PriceTag } from "@/components/cards/buy-price";
 import {
@@ -253,19 +253,41 @@ function fitSummary(listCopies: number, removed: number, added: number): string 
 }
 
 /**
- * Why a Build fell under its bracket, in a few words: the strongest evidence first. Collection is named only when the
- * same search without the collection reached the bracket with cards the collection lacks (T139); the rest name a limit
- * the request set, or the commander's own data. `shortfall.reason` says it at length.
+ * Why a Build fell under its bracket (owner, 2026-12-18), as short lines. First the routes the rules give to the bracket,
+ * each one the build missed: a combo at that bracket, more Game Changers than the bracket below allows, and the power
+ * reading. Then what held it back: the collection (named only when the same search without it reached the bracket with
+ * cards it lacks, T139), the request's limits, or the commander's own data. `shortfall.reason` says it at length.
  */
-function shortfallReason(result: BuildResult, bracket: Bracket): string {
+function shortfallReasons(
+  result: BuildResult,
+  bracket: Bracket,
+  request: { collection: boolean; includeGameChangers: boolean },
+  limits: Pick<BracketLimits, "gameChangerLimits"> | null,
+): { routes: string[]; limits: string[] } {
+  const signals = result.bracketSignals;
+  const routes: string[] = [];
+  if ((signals.comboBracket ?? 0) < bracket) routes.push("No valid combos found");
+  // Game Changers lift a deck only past a finite limit of the bracket below: bracket 5 has none to pass.
+  const below = limits && bracket > 1 ? gameChangerLimit((bracket - 1) as Bracket, limits) : Number.POSITIVE_INFINITY;
+  if (Number.isFinite(below) && signals.gameChangerCount <= below)
+    routes.push(
+      !request.includeGameChangers
+        ? "Game Changers excluded"
+        : request.collection
+          ? "Insufficient Game Changers owned"
+          : "Insufficient Game Changers",
+    );
+  if ((signals.powerBracket ?? bracket) < bracket) routes.push(`Card power below bracket ${bracket}`);
   const s = result.shortfall;
-  if (!s) return "Couldn’t reach the target";
-  if (s.unrestricted !== null && s.unrestricted >= bracket && s.missingIds.length > 0) return "Insufficient collection options";
-  if (s.excludesGameChangers) return "Game Changers excluded";
-  if (s.budgeted) return BUDGET_SHORT_TITLE;
-  if (result.confidence !== "full") return "Rarely played commander";
-  if (s.openSlots > 0) return "Not enough cards to fill the deck";
-  return "Commander’s card pool tops out";
+  const held: string[] = [];
+  if (s) {
+    if (s.unrestricted !== null && s.unrestricted >= bracket && s.missingIds.length > 0) held.push("Insufficient collection options");
+    if (s.excludesGameChangers && !routes.includes("Game Changers excluded")) held.push("Game Changers excluded");
+    if (s.budgeted) held.push(BUDGET_SHORT_TITLE);
+    if (s.openSlots > 0) held.push("Not enough cards to fill the deck");
+  }
+  if (result.confidence !== "full") held.push("Rarely played commander");
+  return { routes, limits: held };
 }
 
 /** The newest price date among the quoted cards, for the fix's total. */
@@ -285,12 +307,15 @@ const quoteAsOf = (cards: readonly CardSummary[]) =>
 function BracketWarning({
   state,
   analysisIds,
+  limits,
   onInclude,
   onGone,
   disabled,
 }: {
   state: Extract<BuildState, { status: "ready" }>;
   analysisIds: CardId[] | undefined;
+  /** The bracket limits the built deck's analysis read: null until it is in. */
+  limits: BracketLimits | null;
   onInclude: (offer: PowerOffer) => void;
   /** Where focus goes once the alert closes (dismissed, or approved and gone): the alert can't keep it. */
   onGone: () => void;
@@ -338,7 +363,14 @@ function BracketWarning({
   const offer = current?.offer ?? null;
   // Still asking Build whether a fix exists: the button holds its place, so nothing jumps when the answer lands.
   const finding = !approved && !tournament && !current;
-  const reason = shortfallReason(result, context.bracket);
+  const reasons = shortfallReasons(
+    result,
+    context.bracket,
+    { collection: state.fromCollection, includeGameChangers: context.includeGameChangers },
+    limits,
+  );
+  // The alert has room for one line: what held the build back, else the first route it missed.
+  const reason = reasons.limits[0] ?? reasons.routes[0] ?? "Couldn’t reach the target";
   // No fix reaches the bracket within the budget: the alert asks for a larger one (owner, 2026-12-15), unless the
   // Game Changers switch is what holds the build back.
   const shortfall = result.shortfall;
@@ -455,7 +487,7 @@ function BracketWarning({
           onOpenChange={setFixOpen}
           offer={offer}
           asked={context.bracket}
-          reason={reason}
+          reasons={[...reasons.routes, ...reasons.limits]}
           disabled={disabled}
           onCloseAutoFocus={(e) => {
             // Radix has no trigger to return to (the modal opens from state): send focus on by hand.
@@ -485,7 +517,7 @@ function FixDialog({
   onOpenChange,
   offer,
   asked,
-  reason,
+  reasons,
   disabled,
   onFix,
   onCloseAutoFocus,
@@ -494,7 +526,8 @@ function FixDialog({
   onOpenChange: (open: boolean) => void;
   offer: PowerOffer;
   asked: Bracket;
-  reason: string;
+  /** Why the build fell short, one line each (`shortfallReasons`). */
+  reasons: readonly string[];
   disabled: boolean;
   onFix: () => void;
   onCloseAutoFocus: (event: Event) => void;
@@ -507,7 +540,16 @@ function FixDialog({
             <TriangleAlert aria-hidden className="size-5 shrink-0 text-warning" />
             Sub Bracket {asked}
           </DialogTitle>
-          <DialogDescription>{reason}</DialogDescription>
+          <DialogDescription asChild>
+            <ul aria-label="Why it fell short" className="flex flex-col gap-1">
+              {reasons.map((line) => (
+                <li key={line} className="flex items-center gap-2">
+                  <X aria-hidden className="size-4 shrink-0 text-destructive" strokeWidth={2.5} />
+                  {line}
+                </li>
+              ))}
+            </ul>
+          </DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-3 text-sm">
           <details open className="group/cards border-t border-seam pt-1">
@@ -761,7 +803,12 @@ export function BuildView({
   // The built deck graded by Deck stats, the report Add reads after Next Steps; shown once the analysis is in.
   const ready = state.status === "ready" ? state : null;
   const builtList = useMemo(() => (ready ? buildDecklist(ready.result) : null), [ready]);
-  const { stats, liftIds } = useBuildStats(ready?.result ?? null, builtList, state.request.bracket, state.request.competitive);
+  const { stats, liftIds, bracketLimits } = useBuildStats(
+    ready?.result ?? null,
+    builtList,
+    state.request.bracket,
+    state.request.competitive,
+  );
   const cartInput = useMemo(
     () => (ready ? buildCart(ready.result, ready.fromCollection ? ownedCopies : null) : NO_CART),
     [ready, ownedCopies],
@@ -905,6 +952,7 @@ export function BuildView({
           <BracketWarning
             state={state}
             analysisIds={liftIds}
+            limits={bracketLimits}
             onInclude={onInclude}
             onGone={() => nextSteps.current?.focus()}
             disabled={opening !== null}
