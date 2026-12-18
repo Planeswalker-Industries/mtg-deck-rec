@@ -2,7 +2,7 @@ import { randomInt } from 'node:crypto';
 import { aggregateCorpus } from './jobs/aggregate-corpus';
 import { collate, COLLATE_SOURCES, type CollateSource } from './jobs/collate';
 import { readCollections } from './jobs/eval-collections';
-import { evalHealth } from './jobs/eval-health';
+import { evalHealth, fitHealth, judgeFinal } from './jobs/eval-health';
 import { evalHoldout } from './jobs/eval-holdout';
 import { countPrecons, readPreconSets } from './jobs/eval-precons';
 import { evalRanker } from './jobs/eval-ranker';
@@ -146,12 +146,20 @@ Commands:
                             hold unchanged, its cards from one Commander set), players' upgraded versions and damaged
                             copies of both, and prints counts per half of commanders, nothing else. --split checks the
                             halves against a saved split and fails when a commander changed half
-  eval:health --from file --precon-sets file [--split file] [--per-commander N]
+  eval:health --from file --precon-sets file [--split file] [--per-commander N] [--values file]
+              [--fit | --final --score file]
                             The deck-health checks' tests (T132), on the development half of the precon commanders: each
                             candidate check (simulated opening turns, shared theme, answers; no play rates) against
                             damaged copies and against players' upgraded precons, and which checks stay. The final half
-                            is not read. --per-commander caps the upgraded decks per commander (a timing run). About 25
-                            minutes; run with NODE_OPTIONS=--max-old-space-size=10000. Report in MTG_DATA_DIR/reports
+                            is not read. --per-commander caps the upgraded decks per commander (a timing run). --values
+                            keeps the development half's check values in that file (under MTG_DATA_DIR/eval-cache) and
+                            reads them from it when it is there, with no game simulated. --fit fits the health score on
+                            the development half, judges it by folds of commanders and writes its row to
+                            MTG_DATA_DIR/eval-cache/health-score-<stamp>.json (weights in no report). --final --score
+                            <that row> --split <saved split> reads the final half, once: the row against its bar and
+                            each kept check against its tests; a second run is refused. About 25
+                            minutes a half; run with NODE_OPTIONS=--max-old-space-size=10000. Report in
+                            MTG_DATA_DIR/reports
   eval:review-builds --left panel.txt --right panel.txt --commanders "name|name" --asks "3|4|5, switch off"
                      [--mode collection] [--seed N] [--left-label text] [--right-label text] [--name file]
                             The blind review (T145): two --bracket-builds --also panels of the same commanders under
@@ -270,17 +278,25 @@ async function main(): Promise<void> {
       const setsFile = flagValue(args, '--precon-sets');
       const splitFile = flagValue(args, '--split');
       const perCommander = flagValue(args, '--per-commander');
+      const valuesFile = flagValue(args, '--values');
+      const scoreFile = flagValue(args, '--score');
+      const fit = args.includes('--fit');
+      const final = args.includes('--final');
       if (!healthFrom || !setsFile) throw new Error('eval:health needs --from <snapshot> and --precon-sets <file>.');
-      if (args.includes('--final'))
-        throw new Error('eval:health reads the development half only; the final half is read once, by the fitted score.');
+      if (final && fit) throw new Error('eval:health: --fit fits on the development half and --final only judges; one of them.');
+      if (final !== (scoreFile !== undefined)) throw new Error('eval:health: --final and --score <row written by --fit> go together.');
       if (perCommander !== undefined && !(Number.isInteger(Number(perCommander)) && Number(perCommander) > 0))
         throw new Error('eval:health: --per-commander takes a whole number above 0.');
-      evalHealth({
+      const options = {
         snapshotIn: healthFrom,
         setsFile,
         ...(splitFile ? { splitFile } : {}),
         ...(perCommander !== undefined ? { perCommander: Number(perCommander) } : {}),
-      });
+        ...(valuesFile ? { valuesFile } : {}),
+      };
+      if (final && scoreFile) judgeFinal({ ...options, scoreFile });
+      else if (fit) fitHealth(options);
+      else evalHealth(options);
       return;
     }
     case 'eval:ranker': {

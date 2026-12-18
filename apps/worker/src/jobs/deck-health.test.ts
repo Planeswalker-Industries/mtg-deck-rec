@@ -3,6 +3,7 @@ import {
   checkCorrelations,
   HEALTH_CHECKS,
   healthReader,
+  holdsUp,
   instantAnswersReader,
   rankCorrelation,
   readsBetter,
@@ -229,6 +230,20 @@ describe('the two tests (T132)', () => {
     expect(result.favoursUpgrades).toBe(false);
     const low = Array.from({ length: 12 }, (_, i) => commander(`c${i}`, { upgrades: themePairs(53, 0, 47) }));
     expect(testCheck(check('theme'), low, RESAMPLES, SEED).favoursUpgrades).toBe(false);
+  });
+});
+
+describe('holding up on other commanders (T132)', () => {
+  const passed = (favoursUpgrades: boolean, catches: DamageKind[] = []) => ({ key: 'theme' as const, favoursUpgrades, catches });
+
+  it('needs a test passed before to be passed again', () => {
+    expect(holdsUp(passed(true), passed(true))).toBe(true);
+    // Another kind of damage is still the catches-damage test.
+    expect(holdsUp(passed(false, ['random']), passed(false, ['fewLands']))).toBe(true);
+    expect(holdsUp(passed(true, ['random']), passed(false, ['random']))).toBe(true);
+    expect(holdsUp(passed(true), passed(false, ['random']))).toBe(false);
+    expect(holdsUp(passed(false, ['random']), passed(true))).toBe(false);
+    expect(holdsUp(passed(false), passed(true, ['random']))).toBe(false);
   });
 });
 

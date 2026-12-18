@@ -197,6 +197,17 @@ export function testCheck(
   };
 }
 
+/** The tests a check passed on one half of the commanders. */
+export type TestsPassed = Pick<CheckResult, 'key' | 'favoursUpgrades' | 'catches'>;
+
+/**
+ * Whether a kept check holds up on commanders it wasn't chosen on: it passes again a test it passed before (it favoured
+ * upgrades and still does, or it caught a kind of damage and still catches one). A test it only passes now doesn't count.
+ */
+export function holdsUp(before: TestsPassed, after: TestsPassed): boolean {
+  return (before.favoursUpgrades && after.favoursUpgrades) || (before.catches.length > 0 && after.catches.length > 0);
+}
+
 /** Each value's rank from 1, ties sharing the mean of their places. */
 function ranks(values: readonly number[]): number[] {
   const order = values.map((_, i) => i).sort((a, b) => (values[a] ?? 0) - (values[b] ?? 0));
