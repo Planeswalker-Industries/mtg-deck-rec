@@ -435,7 +435,7 @@ function describe(deck: SavedDeckSummary): string {
 }
 
 /** The commander segment is decoration; the code is what resolves the deck. */
-function deckHref(deck: SavedDeckSummary): Route {
+export function deckHref(deck: Pick<SavedDeckSummary, "code" | "commanderKey">): Route {
   const commander = deck.commanderKey.commanders[0]?.slug ?? "deck";
   return `/decks/${commander}/${deck.code}` as Route;
 }

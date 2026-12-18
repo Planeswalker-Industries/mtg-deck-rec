@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { DeckAssemble } from "@/components/decks/deck-assemble";
+import { RememberDeckOpen } from "@/components/decks/remember-deck-open";
 import { ASSEMBLE_BUILT_PARAM, ASSEMBLE_BUILT_VALUE } from "@/lib/constants";
 import { createAuthClient, getCurrentUser } from "@/lib/server/auth";
 import { loadDeckPage } from "@/lib/server/deck-page";
@@ -47,18 +48,21 @@ async function Assemble({ params, searchParams }: PageProps<"/decks/[commander]/
   if (!deck) notFound();
 
   return (
-    <DeckAssemble
-      code={deck.code}
-      commanderSlug={deck.commanderSlug}
-      name={deck.name}
-      commanders={deck.commanders}
-      companion={deck.companion}
-      groups={deck.groups}
-      deckId={deck.id}
-      isOwner={deck.isOwner}
-      alreadyBuilt={deck.isOwner && deck.isBuilt}
-      signedIn={user !== null}
-      resumeBuilt={query[ASSEMBLE_BUILT_PARAM] === ASSEMBLE_BUILT_VALUE}
-    />
+    <>
+      {deck.isOwner && <RememberDeckOpen code={deck.code} />}
+      <DeckAssemble
+        code={deck.code}
+        commanderSlug={deck.commanderSlug}
+        name={deck.name}
+        commanders={deck.commanders}
+        companion={deck.companion}
+        groups={deck.groups}
+        deckId={deck.id}
+        isOwner={deck.isOwner}
+        alreadyBuilt={deck.isOwner && deck.isBuilt}
+        signedIn={user !== null}
+        resumeBuilt={query[ASSEMBLE_BUILT_PARAM] === ASSEMBLE_BUILT_VALUE}
+      />
+    </>
   );
 }
