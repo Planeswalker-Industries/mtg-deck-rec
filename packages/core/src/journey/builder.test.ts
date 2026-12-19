@@ -172,13 +172,29 @@ describe('deckSaveRows', () => {
 
   it("carries the list's printings, null for a card the list names none for", () => {
     const sol = '0afa0e33-4804-4b00-b625-c2d6b61090fc' as PrintingId;
-    const rows = deckSaveRows(
-      { commanders: [LIESA], cards: [{ cardId: 2 as CardId, quantity: 1, section: 'main' }] },
-      [{ cardId: 2 as CardId, printingId: sol }],
-    );
+    const rows = deckSaveRows({ commanders: [LIESA], cards: [{ cardId: 2 as CardId, quantity: 1, section: 'main' }] }, [
+      { cardId: 2 as CardId, printingId: sol },
+    ]);
     expect(rows).toEqual([
       { cardId: LIESA, quantity: 1, section: 'commander', printingId: null },
       { cardId: 2, quantity: 1, section: 'main', printingId: sol },
     ]);
+  });
+
+  it('says on every row whether the app placed the card, and nothing without the list', () => {
+    const deck: DeckInput = {
+      commanders: [LIESA],
+      cards: [
+        { cardId: 2 as CardId, quantity: 1, section: 'main' },
+        { cardId: 3 as CardId, quantity: 1, section: 'main' },
+      ],
+    };
+    expect(deckSaveRows(deck, undefined, [2 as CardId])).toEqual([
+      { cardId: LIESA, quantity: 1, section: 'commander', appPlaced: false },
+      { cardId: 2, quantity: 1, section: 'main', appPlaced: true },
+      { cardId: 3, quantity: 1, section: 'main', appPlaced: false },
+    ]);
+    expect(deckSaveRows(deck, undefined, []).every((row) => row.appPlaced === false)).toBe(true);
+    expect(deckSaveRows(deck).some((row) => 'appPlaced' in row)).toBe(false);
   });
 });

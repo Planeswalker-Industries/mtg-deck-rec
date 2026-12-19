@@ -1259,6 +1259,7 @@ export type Database = {
       }
       deck_cards: {
         Row: {
+          app_placed: boolean
           card_id: number
           deck_id: string
           printing_from_list: boolean
@@ -1267,6 +1268,7 @@ export type Database = {
           section: string
         }
         Insert: {
+          app_placed?: boolean
           card_id: number
           deck_id: string
           printing_from_list?: boolean
@@ -1275,6 +1277,7 @@ export type Database = {
           section: string
         }
         Update: {
+          app_placed?: boolean
           card_id?: number
           deck_id?: string
           printing_from_list?: boolean

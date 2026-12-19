@@ -231,5 +231,9 @@
  * v53 (2026-12-18): `CardSummary.released` is gone (T153; owner approved 2026-12-18). Nothing read it: the app, the
  * mocks, the e2e specs, the scripts and the search mappers only ever wrote it, and it was dated by
  * `cards.released_at` (a card's representative printing, often its latest), not by the first printing. Removal.
+ *
+ * v54 (2026-12-19): the cards the app placed (T135; owner approved 2026-12-19). `saveDeck` takes optional `appPlaced`
+ * (the deck's cards Build, Fix Now or Fix's batch Apply placed and the player never chose one by one; absent keeps the
+ * stored marks), and play rates count a saved deck only through its other cards. Additive.
  */
-export const CONTRACT_VERSION = 53;
+export const CONTRACT_VERSION = 54;

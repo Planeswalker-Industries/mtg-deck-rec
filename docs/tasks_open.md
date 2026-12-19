@@ -11,6 +11,27 @@ A ticket is a `### Tnnn: Title` heading, one line `Area · note`, then what is l
 
 ## Now
 
+### T135: Player input only
+
+Recommendations · Owner, 2026-12-09 and 2026-12-19: the app logs every card of a build as accepted, and a saved deck counts in play rates whoever placed its cards; only a player's own choices are evidence. Phase A of the Card Grade sprint
+
+- [ ] **The deck tool:** every save names the cards Build, Fix Now or Auto-Fix placed and the player never chose one by one
+- [ ] **Play rates:** the collator copies the marked ids to `corpus.decks`, every card count leaves them out, and Deck stats targets skip a deck holding any
+- [ ] **A fresh log:** Build's acceptance logs no per-card choice; existing decks Build made are marked from the logged accepts, then every `rec_events` row is deleted after a backup; admin Trends reports no accept rate for Build; `profiles.cards_judged` counts a signed-in player's accepts and declines and shows in the admin user list; `/privacy` says only the cards a player chose feed play rates
+
+### T131: Card grade
+
+Scoring · Owner, 2026-12-09 and 2026-12-19: one fitted grade per card for a commander at a bracket, and Build uses it per mode where its builds read better on the deck-health checks. Phase B of the Card Grade sprint
+
+- [ ] **Inputs:** efficiency per job (a job is a functional Tagger tag), jobs done at once, the lowest-priced printing's price as a sign of strength, and plan fit; a probe of which of them separate the stock cards precon upgraders keep from the ones they cut
+- [ ] **Two fits:** learned row v5 (v2's columns, then the grade's) fitted on cards hidden from player decks, and again pooled with kept-against-cut stock cards of upgraded precons, with no play-rate, printing or age column read there
+- [ ] **Development half:** `eval:ranker --rebuild --live --health` builds with both rows beside the blend and v2 in the three modes; one arm per mode is frozen
+- [ ] **Final half, read once:** a mode passes when the grade's builds read better than its live scorer's with the interval clear of an even split; guards are the Build checklist, the bracket check, recovery within 1 point of v2's and `eval:holdout --only builds`; if no mode passes the grade's code leaves the branch
+- [ ] **The owner's page and the serving design:** a card-image page of what the grade changes, for information; the schema that serves its inputs, approved by the owner before it is built
+- [ ] **Serve the inputs:** the migration and the precompute as approved, through the existing serving round, with parity between the request's numbers and the fit's
+- [ ] **Build's switch:** a `scoring.build.scorer` value and a row key read only by Build, the release SQL with its rollback and runbook, and the owner's price sentence on `/privacy` when the row reads price
+- [ ] **Sprint end:** two squashed commits on `card-grade`, one review per commit, the mock build, the touched e2e specs and the tour check
+
 ### T130: Combos at 100 cards
 
 Deck journey · Owner, 2026-12-09: Combos stays when the deck is full; adding a combo card then needs a card to come out
@@ -75,13 +96,6 @@ Scoring · Owner, 2026-12-16 · Gwen's bracket 4 build from a collection brings 
 
 - [ ] Gate on a confidence bound of the share (one deck in 65 fails, 3 or 4 pass) rather than the raw share, behind a switch, judged by the rebuild test and a blind review as T145 was. Apply the same rule to Add's gate
 
-### T135: Rec events log Build's picks as accepted
-
-Recommendations · Owner, 2026-12-09: the app logs every card of a prebuilt deck as accepted, so add, swap and Fix accept rates can't be read; automated picks are never to be logged, only a player's own choices
-
-- [ ] Find where a built or prebuilt deck's cards are recorded as accepted (`record_rec_event` callers) and stop it; check that swipes, swaps and Fix moves still log the player's choices
-- [ ] Mark or clear the wrongly logged rows so accept rates read true (a schema or data change, owner approval)
-
 ### T147: Colour sources per bracket group
 
 Scoring · Found by T143 (2026-12-16) · With band targets on, bracket 5 cEDH aims at fewer lands and basics but keeps every group's colour-source minimums, so 26 of the 31 checklist lines worse by 2+ builds were colour sources at 5 cEDH (worst: ManaBox, White sources 18 → 12 of 25)
@@ -130,7 +144,6 @@ The admin Settings screen (`apps/web/src/lib/admin/settings.ts`) edits `app_conf
 
 - **T018** Precon import, after checking that MTGJSON's license allows it.
 - **T121** How we measure a better recommendation (owner 2026-12-05): decide what "better" means before any ranking sprint (swipe accept rates once traffic allows, a blind review through `/rate`, deck revisions, tournament results). Measure the two journeys players take (a complete pasted deck to improve; a collection building a deck) with the half-finished-deck hold-out kept as a harm guard only; keep deck revisions in the corpus (schema change, owner approval) for a revision test of cuts and swaps; keep near-duplicates of a graded deck out of the rebuild test; pair affinity as on-plan and off-plan learned features.
-- **T131** Card grade (owner 2026-12-09): one grade per card for a commander from popularity, efficiency against Tagger role peers, salt (Game Changers, bracket rules), price per improvement and plan fit; every legal card graded in tiers (own data, then colour identity, similar commanders and tags); weights fitted and gated, a new input at weight 0. From T132 (2026-12-18): what players' upgraded precons have over the stock list is earlier plays (a play by turn 2 in 70% of pairs, mana spent by turn 3 in 63%), more shared theme (57%) and more instant-speed answers (58%), which speaks for the efficiency and plan-fit inputs; judge a grade by whether builds made with it read better on `eval:ranker --rebuild --live --health`, recovery as a guard.
 - **T133** Deck score and a second Build pass, after T131 and T132: card grades plus pairs, EASE and the plan and role bands; after the greedy build, swap passes that raise the deck score, reported card by card and graded on T132's checks and the rebuild test (`eval:ranker --rebuild --live --health <row>`, the row from `eval:health --fit`). The score Build aims for is fitted here; T132's score only judges and Build never reads it (owner 2026-12-17). What T132 leaves (2026-12-18): its score tells a damaged deck from an intact one in 98% of pairs but an upgraded precon from stock in only 67%, so between two intact builds read a share near 50% as no difference; the baseline to beat is today's builds, which already score above the player's own deck in 59% to 72% of pairs and differ between the two live scorers by a small lean at most (the learned row's read better on the early turns and instant-speed answers, the blend's on shared theme from a binder); and T132's final half of precon commanders is spent, so a score fitted here needs its own commanders kept aside. Owner, 2026-12-15 (from T144): also try build-then-repair, filling by score with the power package (win route, Game Changers) locked and no card-type or curve quotas, then Fix's engine swapping the weakest cards until types and curve are in range; compare with T144's power-first order on the checklist and bracket reach.
 - **T134** Build intent under advanced filters (owner 2026-12-09): Build guesses the plan from the commander (T122's plan model, in the gitignored `experiments/plans-t122/`) and says which; advanced filters let the player pick plan, bracket and budget, read by T131's fit and price inputs.
 - **T137** Board wipes in Build (owner, 2026-12-09): at least one board wipe is standard in a Commander deck, but Build's roles are Ramp, Card advantage, Removal and Protection, and wipes count as Removal. First measure how often builds from the rebuild test hold no wipe (the owner expects play rate fills it anyway); only if many do, add a wipe role or band (target from the commander's decks) and grade it on the rebuild test.
