@@ -24,8 +24,9 @@ import (
 	"github.com/Planeswalker-Industries/mtg-deck-rec/services/search-api/internal/typesense"
 )
 
-// Collection names, matching packages/core/src/search/documents.ts. Read endpoints name their own collection, so a
-// caller can never reach one it was not meant to.
+// Collection names, the same as packages/core/src/search/documents.ts's: `yarn lint` fails when they differ (the
+// search-collections row in scripts/check-rules.mjs MIRRORS). Read endpoints name their own collection, so a caller
+// can never reach one it was not meant to.
 const (
 	cardsCollection          = "cards"
 	tagsCollection           = "tags"
@@ -42,7 +43,8 @@ var slugShape = regexp.MustCompile(`^[a-z0-9-]{1,120}$`)
 
 // The card types and the legendary supertype, spelled exactly as cardTypes in @mtg/core writes them into card_types.
 // A closed set rather than a general shape: the filter is built into a query string, and the only values that can
-// match anything are these nine.
+// match anything are these nine. `yarn lint` fails when they differ from cardTypes's or public.card_types's (the
+// card-types row in scripts/check-rules.mjs MIRRORS).
 var categoryShape = regexp.MustCompile(`^(legendary|creature|planeswalker|battle|instant|sorcery|artifact|enchantment|land)$`)
 
 type Server struct {

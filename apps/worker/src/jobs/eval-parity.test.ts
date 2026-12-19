@@ -73,7 +73,6 @@ const cards = new Map(
         typeLine: 'Artifact',
         manaValue: 2,
         gameChanger: false,
-        released: true,
         keywords: [],
         price: null,
       },

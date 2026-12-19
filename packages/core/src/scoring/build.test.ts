@@ -29,7 +29,6 @@ function card(id: number, name: string, typeLine: string, opts: Partial<CardSumm
     colorIdentity: 'W',
     images: null,
     gameChanger: false,
-    released: true,
     keywords: [],
     price: { usd: 1, finish: 'nonfoil', asOf: '2026-10-06T00:00:00Z' as IsoDateTime, source: 'scryfall' },
     ...rest,

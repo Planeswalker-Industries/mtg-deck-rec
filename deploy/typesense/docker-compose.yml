@@ -71,7 +71,8 @@ services:
 
     # Typesense holds its index in RAM. The cap is a guard against one runaway collection taking the whole box down
     # with the rest of what the VPS runs; raise it as commander_cards grows (see the sizing note in the runbook).
-    mem_limit: ${TYPESENSE_MEM_LIMIT:-1g}
+    # 4g holds a --rebuild today; a value in the environment wins over this default.
+    mem_limit: ${TYPESENSE_MEM_LIMIT:-4g}
 
     logging:
       driver: json-file

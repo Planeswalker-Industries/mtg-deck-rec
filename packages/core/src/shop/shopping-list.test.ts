@@ -18,7 +18,6 @@ const summary = (id: number, name: string, typeLine: string, usd: number | null,
   colorIdentity: 'G',
   images: null,
   gameChanger: false,
-  released: true,
   keywords: [],
   price: usd === null ? null : { usd, finish: 'nonfoil', asOf, source: 'scryfall' },
 });
@@ -68,16 +67,17 @@ describe('shoppingList', () => {
   it('lists the whole deck in deck scope, never the basics', () => {
     const list = shoppingList({ entries, missing: null, roundIds: [], scope: 'deck' });
     expect(ids(list)).toEqual([
-      ['creature', ['Elf Lord', 'Elf', 'Dryad Arbor']],
+      ['creature', ['Elf Lord', 'Elf']],
       ['instant', ['Bolt']],
       ['artifact', ['Ring']],
-      ['land', ['Grove']],
+      ['land', ['Dryad Arbor', 'Grove']],
     ]);
   });
 
   it('puts the round cards first in their order, then deck order', () => {
-    const list = shoppingList({ entries, missing: null, roundIds: [dryad.id, elf.id], scope: 'deck' });
-    expect(list.groups[0]?.lines.map((l) => l.card.name)).toEqual(['Dryad Arbor', 'Elf', 'Elf Lord']);
+    const list = shoppingList({ entries, missing: null, roundIds: [grove.id, dryad.id, elf.id], scope: 'deck' });
+    expect(list.groups[0]?.lines.map((l) => l.card.name)).toEqual(['Elf', 'Elf Lord']);
+    expect(list.groups.at(-1)?.lines.map((l) => l.card.name)).toEqual(['Grove', 'Dryad Arbor']);
   });
 
   it('totals priced copies in whole cents and counts the unpriced apart', () => {

@@ -30,13 +30,19 @@ import { PageHero } from "@/components/ui/page-hero";
 import { COLLECTION_MAX_IMPORT_ROWS, MAX_COLLECTION_PASTE_CHARS, SEAL_BUTTON, SEAL_OUTLINE_BUTTON, TEXT_LINK } from "@/lib/constants";
 import { ErrorText } from "@/components/ui/error-text";
 import { TextLimitCount, useTextLimit } from "@/components/ui/text-limit";
-import { clearCollection, collectionTotals, MAX_UNMATCHED_KEPT, saveCollection, type UnmatchedLine } from "@/lib/collection-store";
+import {
+  BROWSER_COLLECTION_DAYS,
+  clearCollection,
+  collectionTotals,
+  MAX_UNMATCHED_KEPT,
+  saveCollection,
+  type UnmatchedLine,
+} from "@/lib/collection-store";
 import { notifyCollectionChanged, useCollectionSource, type PendingMove } from "./use-collection-source";
 import { useCollectionParser } from "./use-collection-parser";
 import { reportClientError } from "@/lib/client-error-report";
+import { MAX_COLLECTION_ROWS_PER_CALL } from "@mtg/core/schemas";
 
-/** The server accepts at most this many rows per call (it chunks matching internally under PostgREST's row cap). */
-const ROWS_PER_CALL = 2_000;
 const UNMATCHED_SHOWN = 50;
 
 const PLACEHOLDER = `4 Sol Ring (C21) 263
@@ -174,14 +180,14 @@ export function CollectionTool() {
     const unresolved: UnresolvedCollectionRow[] = [];
     let catalogEpoch = "";
     setProgress({ label: "Matching cards", done: 0, total: rows.length });
-    for (let start = 0; start < rows.length; start += ROWS_PER_CALL) {
-      const result = await getApis().actions.resolveCollectionRows({ rows: rows.slice(start, start + ROWS_PER_CALL) });
+    for (let start = 0; start < rows.length; start += MAX_COLLECTION_ROWS_PER_CALL) {
+      const result = await getApis().actions.resolveCollectionRows({ rows: rows.slice(start, start + MAX_COLLECTION_ROWS_PER_CALL) });
       if (!current()) return;
       if (!result.ok) return importFailed(result.error.message);
       resolved.push(...result.data.resolved);
       unresolved.push(...result.data.unresolved);
       catalogEpoch = result.data.catalogEpoch;
-      setProgress({ label: "Matching cards", done: Math.min(start + ROWS_PER_CALL, rows.length), total: rows.length });
+      setProgress({ label: "Matching cards", done: Math.min(start + MAX_COLLECTION_ROWS_PER_CALL, rows.length), total: rows.length });
     }
     if (resolved.length === 0) {
       return importFailed("None of those lines matched a card, so nothing was imported. Check the card names and try again.");
@@ -257,13 +263,13 @@ export function CollectionTool() {
     let importId: string | null = null;
     let totals: CollectionTotals | null = null;
     setProgress({ label: "Saving to your account", done: 0, total: rows.length });
-    for (let start = 0; start < rows.length; start += ROWS_PER_CALL) {
+    for (let start = 0; start < rows.length; start += MAX_COLLECTION_ROWS_PER_CALL) {
       const result = await getApis().actions.saveCollectionBatch({
         importId,
         sourceApp: "text",
         mode: hasCollection ? mode : "replace",
-        rows: rows.slice(start, start + ROWS_PER_CALL),
-        final: start + ROWS_PER_CALL >= rows.length,
+        rows: rows.slice(start, start + MAX_COLLECTION_ROWS_PER_CALL),
+        final: start + MAX_COLLECTION_ROWS_PER_CALL >= rows.length,
       });
       if (!current()) return false;
       if (!result.ok) {
@@ -272,7 +278,11 @@ export function CollectionTool() {
       }
       importId = result.data.importId;
       totals = result.data.totals;
-      setProgress({ label: "Saving to your account", done: Math.min(start + ROWS_PER_CALL, rows.length), total: rows.length });
+      setProgress({
+        label: "Saving to your account",
+        done: Math.min(start + MAX_COLLECTION_ROWS_PER_CALL, rows.length),
+        total: rows.length,
+      });
     }
     // The final batch committed: the collection is in the account from here on.
     savedRun.current = importRun.current;
@@ -327,7 +337,7 @@ export function CollectionTool() {
               ) : (
                 <>
                   {" "}
-                  It stays in this browser for 7 days.{" "}
+                  It stays in this browser for {BROWSER_COLLECTION_DAYS} days.{" "}
                   <Link href="/sign-in?next=/collection/import" className={LINK}>
                     Sign in
                   </Link>{" "}

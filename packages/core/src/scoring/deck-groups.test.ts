@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { CardId, CardSummary, TagId, TagRef } from '../contract';
+import { cardCategory } from './add';
+import { statCardType } from './curve';
 import { groupDeck, type DeckEntry } from './deck-groups';
 
 const card = (id: number, name: string, typeLine: string, keywords: string[] = []): CardSummary => ({
@@ -13,7 +15,6 @@ const card = (id: number, name: string, typeLine: string, keywords: string[] = [
   colorIdentity: 'W',
   images: null,
   gameChanger: false,
-  released: true,
   price: null,
   keywords,
 });
@@ -24,18 +25,12 @@ const entry = (c: CardSummary, quantity = 1): DeckEntry => ({ card: c, quantity 
 
 describe('groupDeck by type', () => {
   it('splits Legendary Creature out from Creature', () => {
-    const groups = groupDeck(
-      [entry(card(1, 'Liesa', 'Legendary Creature — Angel')), entry(card(2, 'Bear', 'Creature — Bear'))],
-      'type',
-    );
+    const groups = groupDeck([entry(card(1, 'Liesa', 'Legendary Creature — Angel')), entry(card(2, 'Bear', 'Creature — Bear'))], 'type');
     expect(groups.map((g) => g.label)).toEqual(['Legendary Creature', 'Creature']);
   });
 
   it('keeps the decklist order and counts copies, not cards', () => {
-    const groups = groupDeck(
-      [entry(card(1, 'Plains', 'Basic Land — Plains'), 10), entry(card(2, 'Bolt', 'Instant'))],
-      'type',
-    );
+    const groups = groupDeck([entry(card(1, 'Plains', 'Basic Land — Plains'), 10), entry(card(2, 'Bolt', 'Instant'))], 'type');
     expect(groups.map((g) => [g.label, g.count])).toEqual([
       ['Instant', 1],
       ['Land', 10],
@@ -45,6 +40,27 @@ describe('groupDeck by type', () => {
   it('uses the front face of a double-faced card', () => {
     const groups = groupDeck([entry(card(1, 'Sea Gate', 'Sorcery // Land'))], 'type');
     expect(groups[0]?.label).toBe('Sorcery');
+  });
+
+  it('groups a land plus another type under Land, as cardCategory and Deck stats file it', () => {
+    const cards = [
+      card(1, "Urza's Saga", "Enchantment Land — Urza's Saga"),
+      card(2, 'Seat of the Synod', 'Artifact Land'),
+      card(3, 'Dryad Arbor', 'Land Creature — Forest Dryad'),
+      card(4, "Emeria's Call", 'Sorcery // Land'),
+    ];
+    const labelOf = new Map(
+      groupDeck(
+        cards.map((c) => entry(c)),
+        'type',
+      ).flatMap((g) => g.entries.map((e) => [e.card.name, g.label])),
+    );
+    expect(cards.map((c) => [labelOf.get(c.name), cardCategory(c.typeLine), statCardType(c.typeLine)])).toEqual([
+      ['Land', 'land', null],
+      ['Land', 'land', null],
+      ['Land', 'land', null],
+      ['Sorcery', 'sorcery', 'sorcery'],
+    ]);
   });
 
   it('puts an unrecognised type in Other rather than dropping it', () => {
@@ -60,10 +76,7 @@ describe('groupDeck by keyword', () => {
   });
 
   it('collects cards with no keyword rather than dropping them', () => {
-    const groups = groupDeck(
-      [entry(card(1, 'Flier', 'Creature', ['Flying'])), entry(card(2, 'Sol Ring', 'Artifact'))],
-      'keyword',
-    );
+    const groups = groupDeck([entry(card(1, 'Flier', 'Creature', ['Flying'])), entry(card(2, 'Sol Ring', 'Artifact'))], 'keyword');
     expect(groups.map((g) => g.label)).toEqual(['Flying', 'No keyword']);
     expect(groups.at(-1)?.entries).toHaveLength(1);
   });

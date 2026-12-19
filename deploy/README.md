@@ -58,11 +58,11 @@ all or nothing — with any of them empty the crawl endpoints answer 503 and sea
 | Secret | Held by | Can |
 |---|---|---|
 | `SUPABASE_SERVICE_ROLE_KEY` | the VPS, never Vercel | everything in the database — it bypasses RLS. Narrowing this to a dedicated role is open work (T043) |
-| `SEARCH_API_CRON_TOKEN` | the VPS and Vercel | trigger a scrape, read a crawl's status |
-| `CRON_SECRET` | **Vercel only** | nothing here — it is what the web app's cron route checks on the way in |
+| `SEARCH_API_CRON_TOKEN` | the VPS only (the search API and the worker) | trigger a scrape, read a crawl's status |
+| `CRON_SECRET` | **Vercel only** | nothing here — it is what the web app's cron route (`/api/cron/admin-alerts`) checks on the way in; no cron route starts a crawl |
 
 `SUPABASE_URL` goes beside them and is not a secret. `SEARCH_API_CRON_TOKEN` is the second duplicated value, for the
-same reason as the Typesense key: one side presents it, the other checks it.
+same reason as the Typesense key: the worker presents it, the search API checks it.
 
 ## Order to stand it up
 
@@ -95,8 +95,9 @@ POST https://api.github.com/repos/Planeswalker-Industries/mtg-deck-rec/actions/w
 commit:
 `SEARCH_API_URL=https://<host> SEARCH_API_ADMIN_TOKEN=... yarn workspace @mtg/worker cli:hosted sync:typesense --rebuild`.
 
-**Memory.** Typesense holds the whole index in RAM, so set `TYPESENSE_MEM_LIMIT` in `deploy/typesense/.env` to
-`4g`. At `1g` a rebuild runs out of memory. Measured on 2026-12-16, three weeks after the last `--rebuild`
+**Memory.** Typesense holds the whole index in RAM. The compose files default `TYPESENSE_MEM_LIMIT` to `4g`; a
+value set in the app's environment wins over the default, so raise it there as the index grows. At `1g` a rebuild
+runs out of memory. Measured on 2026-12-16, three weeks after the last `--rebuild`
 (2026-11-25), with the nightly syncs in between: 35,125 cards, 5,700 commanders, 4,611 tags and 5,760,668
 commander_cards documents. `/metrics.json` gave `typesense_memory_resident_bytes` 1.90 GB and
 `typesense_memory_allocated_bytes` 1.38 GB; `docker stats` gave 1.83 GiB of the 4 GiB cap. commander_cards drives
@@ -295,7 +296,7 @@ reach stay due for the next run; Ctrl-C on `cli precompute-ease` stops the same 
 1. **The search API runs with its crawl secrets.** On the VPS, `curl 127.0.0.1:8090/v1/health` answers
    `{"ok":true}`, and the search-api app has `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` and `SEARCH_API_CRON_TOKEN`.
 2. **There is room.** `free -h` and `docker stats --no-stream` on the VPS: the worker may take up to 3 GB, beside
-   Typesense's 1 GB.
+   Typesense's cap (`TYPESENSE_MEM_LIMIT`: 4 GB by default, more if the app's environment sets it).
 3. **Create a Compose app** for the repo, branch `main`, compose path `deploy/dokploy/worker.yml`. Add no domain.
 4. **Set its environment:**
 
@@ -324,8 +325,10 @@ reach stay due for the next run; Ctrl-C on `cli precompute-ease` stops the same 
 7. **Watch memory during the global pair count:** `docker stats mtg-worker --no-stream`. See *Memory* above if it
    runs out.
 
-Dokploy redeploys the worker on every merge to `main`. A stop lets the duty in hand finish within 45 s; past that the
+The worker redeploys when a merge to `main` changes what its image is built from: `.github/workflows/worker-deploy.yml`
+lists the paths and calls the Dokploy app's deploy webhook (the app's own Watch Paths stay empty). The search API
+redeploys the same way through `search-api-deploy.yml`. A merge that touches neither list redeploys nothing. A stop lets the duty in hand finish within 45 s; past that the
 worker closes the runs it has open as `abandoned` and exits, before Docker's 60 s kill. The schedule
 is read from the database, so a restarted worker neither repeats nor skips work, and an interrupted EDHREC fetch is
-retried after `retryHours`. Once the worker has started the daily crawls for two days, the Vercel cron
-(`apps/web/vercel.json`, `/api/cron/*-scrape`) goes.
+retried after `retryHours`. Only the worker starts a crawl: Vercel's cron (`apps/web/vercel.json`) runs
+`/api/cron/admin-alerts` and nothing else.

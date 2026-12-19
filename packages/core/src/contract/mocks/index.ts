@@ -57,14 +57,14 @@ import { DEFAULT_UPGRADES_LIMIT, pickUpgrades } from '../../shop/upgrades';
 import { effectiveCapUsd, withinBudget } from '../../scoring/budget';
 import { cardTypes } from '../../scoring/add';
 import { canBeCommander } from '../../formats/commander/eligibility';
-import { needsCommanderPick } from '../../formats/commander/validate';
+import { COMMANDER_DECK_SIZE, needsCommanderPick } from '../../formats/commander/validate';
 import { companionBreaks, companionRule, companionTest, type CompanionCardFacts } from '../../formats/commander/companion';
 import { CURVE_TOP_MANA_VALUE } from '../../journey/deck-stats';
 import { deckSaveRows } from '../../journey/builder';
 import { decklistText } from '../../parse/decklist-export';
 import { cardQuantity, setCardQuantity } from '../../collection/edit';
 import { deckCoverage, sessionCopies, type CollectionCopies } from '../../collection';
-import { deckCoverageInputSchema, parseInput } from '../schemas';
+import { deckCoverageInputSchema, MAX_COLLECTION_ROWS_PER_CALL, parseInput } from '../schemas';
 import {
   frontFaceName,
   MOCK_AS_OF,
@@ -466,7 +466,9 @@ const analyze = (deck: DeckInput): DeckAnalysis => {
   }
   issues.push(...mockCompanionIssues(deck, commanders));
   const size = deck.commanders.length + deck.cards.filter((c) => c.section === 'main').reduce((n, c) => n + c.quantity, 0);
-  if (size !== 100) issues.push({ code: 'WRONG_DECK_SIZE', message: `Deck has ${size} cards; Commander decks have 100.` });
+  if (size !== COMMANDER_DECK_SIZE) {
+    issues.push({ code: 'WRONG_DECK_SIZE', message: `Deck has ${size} cards; Commander decks have ${COMMANDER_DECK_SIZE}.` });
+  }
   const estimatedBracket: Bracket = gameChangerIds.length === 0 ? 2 : gameChangerIds.length <= 3 ? 3 : 4;
   const analysis: DeckAnalysis = {
     deck,
@@ -756,7 +758,7 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
         const owned = ownedIds(context.ownership);
         const commanders = context.deck.commanders.map(getCard);
         const identity = unionIdentity(commanders);
-        const slots = 100 - commanders.length;
+        const slots = COMMANDER_DECK_SIZE - commanders.length;
         const kept = [...new Set(context.deck.cards.filter((e) => e.section === 'main').map((e) => e.cardId))]
           .map(getCard)
           .filter((c) => !isBasicLand(c));
@@ -1116,7 +1118,9 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
     },
 
     async resolveCollectionRows({ rows }) {
-      if (rows.length > 2000) return delay(fail('PAYLOAD_TOO_LARGE', 'Send at most 2,000 rows per call.'));
+      if (rows.length > MAX_COLLECTION_ROWS_PER_CALL) {
+        return delay(fail('PAYLOAD_TOO_LARGE', `Send at most ${MAX_COLLECTION_ROWS_PER_CALL.toLocaleString('en-US')} rows per call.`));
+      }
       const resolved: ResolvedCollectionRow[] = [];
       const unresolved: UnresolvedCollectionRow[] = [];
       for (const row of rows) {

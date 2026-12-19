@@ -1,18 +1,37 @@
 import { describe, expect, it } from 'vitest';
 import { TEST_SCORING } from './test-config';
-import { cardCategory, cardTypes, roleGap, roleShortfalls } from './add';
+import { CATEGORY_PRECEDENCE, cardCategory, cardTypes, isFrontLand, roleGap, roleShortfalls, TYPE_FILTERS } from './add';
 import { blendScore } from './swap';
 
 describe('cardCategory', () => {
   it('files multi-type cards by precedence and reads only the front face and card types', () => {
     expect(cardCategory('Artifact Creature — Golem')).toBe('creature');
-    expect(cardCategory('Land Creature — Forest Dryad')).toBe('creature');
     expect(cardCategory('Legendary Planeswalker — Jace')).toBe('planeswalker');
     expect(cardCategory('Kindred Instant — Goblin')).toBe('instant');
     expect(cardCategory('Creature — Human Sorcerer')).toBe('creature');
     expect(cardCategory('Sorcery // Land')).toBe('sorcery');
     expect(cardCategory('Enchantment — Aura')).toBe('enchantment');
     expect(cardCategory('Legendary Land')).toBe('land');
+  });
+
+  it('files a land plus another type under land, as the rules play it, and a spell with a land back face as the spell', () => {
+    // Urza's Saga, an artifact land (Seat of the Synod), Dryad Arbor, and Emeria's Call.
+    expect(cardCategory("Enchantment Land — Urza's Saga")).toBe('land');
+    expect(cardCategory('Artifact Land')).toBe('land');
+    expect(cardCategory('Land Creature — Forest Dryad')).toBe('land');
+    expect(cardCategory('Sorcery // Land')).toBe('sorcery');
+    expect(["Enchantment Land — Urza's Saga", 'Artifact Land', 'Land Creature — Forest Dryad', 'Sorcery // Land'].map(isFrontLand)).toEqual(
+      [true, true, true, false],
+    );
+  });
+
+  it('picks among the same card types the type filter offers, legendary aside', () => {
+    expect([...CATEGORY_PRECEDENCE].sort()).toEqual(TYPE_FILTERS.filter((type) => type !== 'legendary').sort());
+  });
+
+  it('files every card type the type filter offers under itself', () => {
+    const categories = TYPE_FILTERS.filter((type) => type !== 'legendary');
+    expect(categories.map((type) => cardCategory(type[0]!.toUpperCase() + type.slice(1)))).toEqual(categories);
   });
 });
 

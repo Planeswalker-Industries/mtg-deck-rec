@@ -3,6 +3,11 @@
  * check that says the index is telling the truth; `search-index-check.ts` is the one that says the app survives
  * without it.
  *
+ * The values the Go service, the TypeScript client and the SQL fallback share (collection names, colour letters, the
+ * 7+ bar, the type list, the loose name key) are held together by `yarn lint`; this script checks the data and the
+ * logic, and nothing runs it for you. Run it after a change to how the index is built or read (a document field, a
+ * filter, the ranking, `sync:typesense`) or to the Postgres function it falls back to, and after a `--rebuild`.
+ *
  * Needs the local Supabase stack with a synced catalog, and a built index behind a running search API:
  *   docker compose -f ../../docker-compose.search.yml up -d
  *   yarn workspace @mtg/worker cli sync:typesense --rebuild

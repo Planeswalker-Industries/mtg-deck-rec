@@ -25,7 +25,7 @@ import type {
   TagRef,
 } from '../contract';
 import { isOwnedStatus, type Availability } from '../collection/availability';
-import { fitsIdentity, gameChangerLimit } from '../formats/commander';
+import { COMMANDER_DECK_SIZE, fitsIdentity, gameChangerLimit } from '../formats/commander';
 import { maskToIdentity } from '../formats/commander/color-identity';
 import { linesBoughtFor, type BuyLines } from '../journey/buy-for';
 import { toTallyCard } from '../journey/deck-tally';
@@ -167,8 +167,22 @@ export interface AffinityInput {
   neighbours: readonly number[];
 }
 
-/** How many widely played candidates a request scores before grouping cards to add (the app and the evaluation). */
+/**
+ * How many widely played candidates a request scores before grouping cards to add (the app and the evaluation). The
+ * seed of `app_config.serving_limits.poolCards` and the serving functions' `p_limit` default mirror it.
+ */
 export const ADD_POOL_SIZE = 400;
+
+/** How many tag-similar candidates one deck's swap read returns before blending and trimming (the app and the evaluation). */
+export const SWAP_POOL_SIZE = 120;
+
+/**
+ * The swap pool shared across decks (cached per card) can't leave out any one deck's cards up front, so it reads a
+ * whole deck more: its first `SWAP_POOL_SIZE` past any deck's own cards are always there. It is also the default depth
+ * of each card's stored substitutes, which then reproduce every collection-less swap list (migration 20261006000100);
+ * the seed of `app_config.precompute.substitutesDepth` mirrors it.
+ */
+export const SHARED_SWAP_POOL = SWAP_POOL_SIZE + COMMANDER_DECK_SIZE;
 
 /** Card-to-add groups in display order. */
 export const ADD_CATEGORIES: readonly CardCategory[] = [
@@ -184,7 +198,6 @@ export const ADD_CATEGORIES: readonly CardCategory[] = [
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 const round3 = (n: number) => Math.round(n * 1000) / 1000;
-const frontType = (typeLine: string) => typeLine.split(' // ')[0] ?? typeLine;
 
 /** No owned twins loaded: a card only an owned twin could supply counts as unowned. */
 const NO_STAND_INS: ReadonlyMap<number, RankCard> = new Map();
@@ -509,7 +522,7 @@ export function rankCuts({
         {
           cardId: card.summary.id,
           manaValue: card.summary.manaValue,
-          isLand: /\bLand\b/.test(frontType(card.summary.typeLine)),
+          isLand: isFrontLand(card.summary.typeLine),
           isCommanderLegal: card.legal,
           withinIdentity: context.deck.commanders.length === 0 || fitsIdentity(card.colorIdentity, identityMask),
           gameChanger: card.summary.gameChanger,

@@ -349,6 +349,20 @@ select chk('with no commander and no mask the lower rungs are colourless',
   not exists (select 1 from public.serving_swap_candidates(:blue1, '{}', '{}', true, null, 10) f where f.rung > 1 and (f.card).color_identity <> 0));
 select chk('the ladder is configured', (select value -> 'swap' ? 'ladderMinSuggestions' and value -> 'swap' ? 'slotManaValueRange' from public.app_config where key = 'scoring'));
 
+-- A land plus another type (an artifact land) files as a land (T153), so its slot rung offers lands, read through
+-- cards_slot_pool as before. Its substitutes and roles are cleared so the rung opens.
+select id as artland from public.cards
+where deleted_at is null and legal_commander = 'legal' and not game_changer and type_line like 'Artifact Land%'
+order by id limit 1 \gset
+delete from public.card_substitutes where card_id = :artland;
+delete from public.card_roles where card_id = :artland;
+create temp table land_slots as
+  select rung, (card).type_line as type_line, (card).is_basic_land as is_basic_land
+  from public.serving_swap_candidates(:artland, '{}', '{}', true, null, 10, 31::smallint);
+select chk('an artifact land''s slot rung offers lands, never basics',
+  (select count(*) > 0 and bool_and(public.card_category(type_line) = 'land' and not is_basic_land) from land_slots where rung = 3)
+  and public.card_category((select type_line from public.cards where id = :artland)) = 'land');
+
 -- === access ===
 set local role anon;
 select chk('anon reads scores, partner totals, substitutes and roles',

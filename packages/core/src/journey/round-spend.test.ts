@@ -14,7 +14,6 @@ const card = (id: number, typeLine: string, usd: number | null): CardSummary => 
   colorIdentity: 'W',
   images: null,
   gameChanger: false,
-  released: true,
   keywords: [],
   price: usd === null ? null : { usd, finish: 'nonfoil', asOf: '2026-11-15T00:00:00Z' as IsoDateTime, source: 'scryfall' },
 });
@@ -39,7 +38,10 @@ describe('roundSpendUsd', () => {
 });
 
 describe('missingSpendUsd', () => {
-  const owned = new Map([[20 as CardId, 1], [21 as CardId, 4]]);
+  const owned = new Map([
+    [20 as CardId, 1],
+    [21 as CardId, 4],
+  ]);
 
   it('prices only the copies the collection lacks, basics and unpriced cards free', () => {
     const entries = [

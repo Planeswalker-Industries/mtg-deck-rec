@@ -1,4 +1,5 @@
 import type { CardSummary, IsoDateTime } from '../contract';
+import { isFrontLand } from '../scoring/add';
 import { groupDeck, type DeckEntry } from '../scoring/deck-groups';
 
 /** The mana curve's last bar collects everything at this mana value or above, as deckbuilders usually draw it. */
@@ -22,8 +23,6 @@ export interface DeckStats {
   /** The newest price date among the cards, for the as-of line every price needs. */
   priceAsOf: IsoDateTime | null;
 }
-
-const isLand = (card: CardSummary) => /\bLand\b/.test(card.typeLine.split(' // ')[0] ?? card.typeLine);
 
 /**
  * Figures a deck review compares before and after: size, curve, card types, Game Changers and price. `besides` are the
@@ -50,7 +49,7 @@ export function deckStats(entries: readonly DeckEntry[], besides: readonly DeckE
   for (const { card, quantity } of entries) {
     cards += quantity;
     if (card.gameChanger) gameChangers += quantity;
-    if (isLand(card)) {
+    if (isFrontLand(card.typeLine)) {
       lands += quantity;
       continue;
     }

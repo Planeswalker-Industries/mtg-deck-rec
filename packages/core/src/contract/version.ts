@@ -222,5 +222,14 @@
  * `printingId` (the printing its set code and collector number name); `saveDeck` takes optional `printings`
  * (DeckPrinting: the printings the list names; absent keeps the stored ones), and the server gives every other card
  * the saver's collection printing. `SavedDeckContents.text` writes a listed printing back onto its line. Additive.
+ *
+ * v52 (2026-12-18): one deck cap (T153; owner approved 2026-12-18). A deck lists at most 250 cards in every request
+ * (`MAX_DECK_ENTRIES`, was 400), the number `save_deck` and the serving functions already held: a list of 251 to 400
+ * lines used to pass validation, be read short and fail to save. A longer list is refused with the same message.
+ * `MAX_ADD_EXCLUDE` keeps its 400 as its own bound. Narrowing.
+ *
+ * v53 (2026-12-18): `CardSummary.released` is gone (T153; owner approved 2026-12-18). Nothing read it: the app, the
+ * mocks, the e2e specs, the scripts and the search mappers only ever wrote it, and it was dated by
+ * `cards.released_at` (a card's representative printing, often its latest), not by the first printing. Removal.
  */
-export const CONTRACT_VERSION = 51;
+export const CONTRACT_VERSION = 53;

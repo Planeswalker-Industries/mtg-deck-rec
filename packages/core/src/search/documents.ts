@@ -13,16 +13,16 @@
 
 import type { CardCategory, CardTypeFilter } from '../contract';
 
-export const CARDS_COLLECTION = "cards";
-export const TAGS_COLLECTION = "tags";
-export const COMMANDERS_COLLECTION = "commanders";
-export const COMMANDER_CARDS_COLLECTION = "commander_cards";
+export const CARDS_COLLECTION = 'cards';
+export const TAGS_COLLECTION = 'tags';
+export const COMMANDERS_COLLECTION = 'commanders';
+export const COMMANDER_CARDS_COLLECTION = 'commander_cards';
 
 export const COLLECTIONS = [CARDS_COLLECTION, TAGS_COLLECTION, COMMANDERS_COLLECTION, COMMANDER_CARDS_COLLECTION] as const;
 export type CollectionName = (typeof COLLECTIONS)[number];
 
 /** Colour letters in the order the rest of the app uses. The index filters on these, not on the bitmask. */
-export const COLOR_LETTERS = ["W", "U", "B", "R", "G"] as const;
+export const COLOR_LETTERS = ['W', 'U', 'B', 'R', 'G'] as const;
 export type ColorLetter = (typeof COLOR_LETTERS)[number];
 
 /** W=1 U=2 B=4 R=8 G=16, the same bitmask `cards.color_identity` stores. */
@@ -62,8 +62,8 @@ export interface CardDocument {
   type_line: string;
   /**
    * The deck-grouping category the type line resolves to (`cardCategory`), stored rather than derived because a
-   * filter cannot run a precedence rule: an artifact creature files under creature and an artifact land under
-   * artifact, which no substring match on `type_line` can express. It is the field that lets the deckbuilder's
+   * filter cannot run a precedence rule: an artifact land files under land and an artifact creature under creature,
+   * which no substring match on `type_line` can express. It is the field that lets the deckbuilder's
    * filtered search run here instead of in Postgres.
    */
   card_category: CardCategory;
@@ -208,97 +208,97 @@ export interface CollectionSchema {
  */
 export const CARD_SCHEMA: CollectionSchema = {
   name: CARDS_COLLECTION,
-  default_sorting_field: "commander_deck_count",
-  token_separators: ["-", "/"],
+  default_sorting_field: 'commander_deck_count',
+  token_separators: ['-', '/'],
   fields: [
-    { name: "card_id", type: "int32" },
-    { name: "oracle_id", type: "string", index: false, optional: true },
+    { name: 'card_id', type: 'int32' },
+    { name: 'oracle_id', type: 'string', index: false, optional: true },
     // `sort: true` because a browse orders by play rate and breaks ties on the name, exactly as the Postgres
     // fallback does. Without a deterministic tiebreak the thousands of cards sharing rate 0 come back in whatever
     // order the engine happens to hold them, and paging past them would repeat and skip cards.
-    { name: "name", type: "string", sort: true, infix: true },
-    { name: "name_normalized", type: "string" },
-    { name: "names", type: "string[]", infix: true },
-    { name: "name_head", type: "string[]" },
+    { name: 'name', type: 'string', sort: true, infix: true },
+    { name: 'name_normalized', type: 'string' },
+    { name: 'names', type: 'string[]', infix: true },
+    { name: 'name_head', type: 'string[]' },
     // Indexed because `proxy.ts` resolves a URL segment to a page through it on every card page view.
-    { name: "slug", type: "string" },
-    { name: "type_line", type: "string" },
-    { name: "card_category", type: "string", facet: true },
-    { name: "card_types", type: "string[]", facet: true },
-    { name: "mana_value", type: "float" },
-    { name: "color_identity", type: "int32", index: false, optional: true },
-    { name: "colors", type: "string[]", facet: true },
-    { name: "keywords", type: "string[]", facet: true },
-    { name: "tag_ids", type: "string[]", facet: true },
-    { name: "tag_depths", type: "int32[]", index: false, optional: true },
-    { name: "game_changer", type: "bool" },
-    { name: "is_basic_land", type: "bool" },
-    { name: "legal_commander", type: "string", facet: true },
-    { name: "can_be_commander", type: "bool" },
-    { name: "partner_kind", type: "string", index: false, optional: true },
-    { name: "partner_qualifier", type: "string", index: false, optional: true },
-    { name: "copy_limit", type: "int32", index: false, optional: true },
-    { name: "artist", type: "string", index: false, optional: true },
-    { name: "mana_cost", type: "string", index: false, optional: true },
-    { name: "produced_mana", type: "string[]", index: false, optional: true },
-    { name: "fetchable_mana", type: "string[]", index: false, optional: true },
-    { name: "fetchable_basic_only", type: "bool", index: false, optional: true },
-    { name: "layout", type: "string", index: false, optional: true },
-    { name: "images_json", type: "string", index: false, optional: true },
-    { name: "released_at", type: "string", index: false, optional: true },
-    { name: "first_printed_at", type: "string", index: false, optional: true },
-    { name: "reference_price_usd", type: "float", optional: true },
-    { name: "reference_price_finish", type: "string", index: false, optional: true },
-    { name: "prices_as_of", type: "string", index: false, optional: true },
-    { name: "staple_score", type: "float" },
-    { name: "has_baseline", type: "bool" },
-    { name: "baseline_rate", type: "float" },
-    { name: "baseline_decks_with", type: "int32" },
-    { name: "baseline_eligible_decks", type: "int32" },
-    { name: "commander_deck_count", type: "int32" },
-    { name: "updated_at", type: "int64" },
+    { name: 'slug', type: 'string' },
+    { name: 'type_line', type: 'string' },
+    { name: 'card_category', type: 'string', facet: true },
+    { name: 'card_types', type: 'string[]', facet: true },
+    { name: 'mana_value', type: 'float' },
+    { name: 'color_identity', type: 'int32', index: false, optional: true },
+    { name: 'colors', type: 'string[]', facet: true },
+    { name: 'keywords', type: 'string[]', facet: true },
+    { name: 'tag_ids', type: 'string[]', facet: true },
+    { name: 'tag_depths', type: 'int32[]', index: false, optional: true },
+    { name: 'game_changer', type: 'bool' },
+    { name: 'is_basic_land', type: 'bool' },
+    { name: 'legal_commander', type: 'string', facet: true },
+    { name: 'can_be_commander', type: 'bool' },
+    { name: 'partner_kind', type: 'string', index: false, optional: true },
+    { name: 'partner_qualifier', type: 'string', index: false, optional: true },
+    { name: 'copy_limit', type: 'int32', index: false, optional: true },
+    { name: 'artist', type: 'string', index: false, optional: true },
+    { name: 'mana_cost', type: 'string', index: false, optional: true },
+    { name: 'produced_mana', type: 'string[]', index: false, optional: true },
+    { name: 'fetchable_mana', type: 'string[]', index: false, optional: true },
+    { name: 'fetchable_basic_only', type: 'bool', index: false, optional: true },
+    { name: 'layout', type: 'string', index: false, optional: true },
+    { name: 'images_json', type: 'string', index: false, optional: true },
+    { name: 'released_at', type: 'string', index: false, optional: true },
+    { name: 'first_printed_at', type: 'string', index: false, optional: true },
+    { name: 'reference_price_usd', type: 'float', optional: true },
+    { name: 'reference_price_finish', type: 'string', index: false, optional: true },
+    { name: 'prices_as_of', type: 'string', index: false, optional: true },
+    { name: 'staple_score', type: 'float' },
+    { name: 'has_baseline', type: 'bool' },
+    { name: 'baseline_rate', type: 'float' },
+    { name: 'baseline_decks_with', type: 'int32' },
+    { name: 'baseline_eligible_decks', type: 'int32' },
+    { name: 'commander_deck_count', type: 'int32' },
+    { name: 'updated_at', type: 'int64' },
   ],
 };
 
 export const TAG_SCHEMA: CollectionSchema = {
   name: TAGS_COLLECTION,
   fields: [
-    { name: "slug", type: "string" },
-    { name: "label", type: "string" },
-    { name: "idf", type: "float" },
-    { name: "disabled", type: "bool" },
-    { name: "updated_at", type: "int64" },
+    { name: 'slug', type: 'string' },
+    { name: 'label', type: 'string' },
+    { name: 'idf', type: 'float' },
+    { name: 'disabled', type: 'bool' },
+    { name: 'updated_at', type: 'int64' },
   ],
 };
 
 export const COMMANDER_SCHEMA: CollectionSchema = {
   name: COMMANDERS_COLLECTION,
-  default_sorting_field: "deck_count",
+  default_sorting_field: 'deck_count',
   fields: [
-    { name: "key_id", type: "int32" },
-    { name: "slug", type: "string" },
-    { name: "name", type: "string" },
-    { name: "names", type: "string[]" },
-    { name: "commander_ids", type: "int32[]" },
-    { name: "color_identity", type: "int32", index: false, optional: true },
-    { name: "colors", type: "string[]", facet: true },
-    { name: "deck_count", type: "int32" },
-    { name: "updated_at", type: "int64" },
+    { name: 'key_id', type: 'int32' },
+    { name: 'slug', type: 'string' },
+    { name: 'name', type: 'string' },
+    { name: 'names', type: 'string[]' },
+    { name: 'commander_ids', type: 'int32[]' },
+    { name: 'color_identity', type: 'int32', index: false, optional: true },
+    { name: 'colors', type: 'string[]', facet: true },
+    { name: 'deck_count', type: 'int32' },
+    { name: 'updated_at', type: 'int64' },
   ],
 };
 
 export const COMMANDER_CARD_SCHEMA: CollectionSchema = {
   name: COMMANDER_CARDS_COLLECTION,
-  default_sorting_field: "inclusion_shrunk",
+  default_sorting_field: 'inclusion_shrunk',
   fields: [
-    { name: "key_id", type: "int32" },
-    { name: "card_id", type: "int32" },
-    { name: "decks_with", type: "int32" },
-    { name: "inclusion_shrunk", type: "float" },
-    { name: "synergy", type: "float" },
-    { name: "colors", type: "string[]", facet: true },
-    { name: "game_changer", type: "bool" },
-    { name: "updated_at", type: "int64" },
+    { name: 'key_id', type: 'int32' },
+    { name: 'card_id', type: 'int32' },
+    { name: 'decks_with', type: 'int32' },
+    { name: 'inclusion_shrunk', type: 'float' },
+    { name: 'synergy', type: 'float' },
+    { name: 'colors', type: 'string[]', facet: true },
+    { name: 'game_changer', type: 'bool' },
+    { name: 'updated_at', type: 'int64' },
   ],
 };
 
@@ -314,7 +314,7 @@ export const SCHEMAS: Record<CollectionName, CollectionSchema> = {
  * `(c.color_identity & ~p_identity_mask) = 0`. Colourless fits everything, so an empty `colors` array always passes,
  * and a five-colour deck excludes nothing and needs no filter at all.
  */
-export function identityFilter(identityMask: number, field = "colors"): string | null {
+export function identityFilter(identityMask: number, field = 'colors'): string | null {
   const disallowed = COLOR_LETTERS.filter((_, i) => (identityMask & (1 << i)) === 0);
-  return disallowed.length === 0 ? null : `${field}:!=[${disallowed.join(",")}]`;
+  return disallowed.length === 0 ? null : `${field}:!=[${disallowed.join(',')}]`;
 }

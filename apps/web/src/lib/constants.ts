@@ -42,7 +42,8 @@ export const HOME_SHOWCASE_SIZE = 6;
 
 /**
  * The bracket the start form (T091) and a build aim for until the player picks another: 3, Clash, where most decks at
- * a casual table sit.
+ * a casual table sit. Not `MID_BAND_BRACKET` (@mtg/core/commander): that is how the corpus bands its counts, a separate
+ * fact that is also 3 today; a different default must not regroup the counts, nor new bands move the default.
  */
 export const DEFAULT_START_BRACKET = 3;
 export const BUILD_DEFAULT_BRACKET = DEFAULT_START_BRACKET;
@@ -163,9 +164,8 @@ export const NATIVE_SELECT = `${FOCUS_RING} min-h-11 rounded-lg border border-pr
 /** The site's name as link previews and the title template show it. */
 export const SITE_NAME = "Spell Chasm";
 
-/** Identifies the app honestly on every outbound request (the worker sends the same). */
-export const USER_AGENT =
-  "SpellChasm/0.1 (+https://spellchasm.com; https://github.com/Planeswalker-Industries/mtg-deck-rec; contact@spellchasm.com)";
+/** Identifies the app honestly on every outbound request; defined once in core, which the worker reads too. */
+export { USER_AGENT } from "@mtg/core";
 
 /** Share preview image size: the 1.91:1 size Open Graph and X large cards render without cropping. */
 export const OG_IMAGE_SIZE = { width: 1200, height: 630 } as const;

@@ -1,3 +1,5 @@
+import { SHARED_SWAP_POOL } from '@mtg/core/scoring';
+import { workerSchedule, type StoredWorkerSchedule } from '@mtg/core/worker';
 import { reserve, type Sql } from '../lib/db';
 import { copyRows } from '../lib/serving';
 import { finishRun, heartbeat, startRun, type SyncMetrics } from '../lib/sync-runs';
@@ -25,9 +27,7 @@ const BATCH_TARGETS = 64;
  */
 const PARALLEL_LISTS = 2;
 /** The depth when app_config.precompute has none: the shared swap pool's (migration 20261006000100 says why). */
-const DEFAULT_DEPTHS = { substitutesDepth: 220 };
-/** Days between rebuilds of an unchanged list when app_config.worker has none: what they catch moves little (owner, 2026-11-19). */
-const DEFAULT_REBUILD_DAYS = 60;
+const DEFAULT_DEPTHS = { substitutesDepth: SHARED_SWAP_POOL };
 /**
  * A first batch where more than this share of the cards that had substitutes come back with none stops the run: that
  * is a broken tag config or hierarchy, not a week of tag edits.
@@ -53,11 +53,11 @@ interface Depths {
 async function loadDepths(sql: Sql): Promise<{ depths: Depths; rebuildDays: number }> {
   const [precompute, worker] = await Promise.all([
     sql<{ value: Partial<Depths> }[]>`select value from public.app_config where key = 'precompute'`,
-    sql<{ value: { substitutesRebuildDays?: number } }[]>`select value from public.app_config where key = 'worker'`,
+    sql<{ value: StoredWorkerSchedule }[]>`select value from public.app_config where key = 'worker'`,
   ]);
   return {
     depths: { ...DEFAULT_DEPTHS, ...precompute[0]?.value },
-    rebuildDays: worker[0]?.value.substitutesRebuildDays ?? DEFAULT_REBUILD_DAYS,
+    rebuildDays: workerSchedule(worker[0]?.value).substitutesRebuildDays,
   };
 }
 

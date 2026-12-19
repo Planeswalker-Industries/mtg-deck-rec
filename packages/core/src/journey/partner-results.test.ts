@@ -13,7 +13,6 @@ const card = (id: number, name: string, colorIdentity: string, over: Partial<Car
   colorIdentity,
   images: null,
   gameChanger: false,
-  released: true,
   keywords: [],
   price: null,
   ...over,

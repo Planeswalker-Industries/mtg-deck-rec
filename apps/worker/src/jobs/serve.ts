@@ -8,8 +8,9 @@ import {
 } from '@mtg/core/crawl';
 import {
   crawlDutySource,
-  DEFAULT_WORKER_SCHEDULE,
   WORKER_DUTIES,
+  workerSchedule,
+  type StoredWorkerSchedule,
   type WorkerDuty,
   type WorkerSchedule as Schedule,
 } from '@mtg/core/worker';
@@ -77,8 +78,8 @@ function abandonAndExit(sql: Sql, reason: string): void {
 }
 
 async function loadSchedule(sql: Sql): Promise<Schedule> {
-  const [row] = await sql<{ value: Partial<Schedule> }[]>`select value from public.app_config where key = 'worker'`;
-  return { ...DEFAULT_WORKER_SCHEDULE, ...row?.value };
+  const [row] = await sql<{ value: StoredWorkerSchedule }[]>`select value from public.app_config where key = 'worker'`;
+  return workerSchedule(row?.value);
 }
 
 /** What an admin asked to run now (the admin home's Run now): the worker's own duties, and crawl sources. */

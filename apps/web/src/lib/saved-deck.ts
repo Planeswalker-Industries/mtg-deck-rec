@@ -30,7 +30,10 @@ interface StoredDeck extends SavedDeck {
 }
 
 const STORAGE_KEY = "mtg-deck-rec:last-deck";
-const MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+/** Days a signed-out visitor's last deck stays in this browser. /privacy prints this number. */
+export const SAVED_DECK_DAYS = 30;
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+const MAX_AGE_MS = SAVED_DECK_DAYS * MS_PER_DAY;
 const MAX_TEXT_CHARS = 20_000;
 /** Deck codes are 8 to 32 letters and digits (`openSavedDeckInputSchema`); anything longer isn't one. */
 const MAX_DECK_CODE_CHARS = 32;

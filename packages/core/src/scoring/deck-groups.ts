@@ -1,4 +1,5 @@
 import type { CardSummary, TagRef } from '../contract';
+import { isFrontLand } from './add';
 
 /** How the deck workspace groups a deck. */
 export type DeckGrouping = 'type' | 'keyword' | 'tag';
@@ -32,8 +33,12 @@ const TYPE_ORDER = [
   'Land',
 ] as const;
 
-/** The front face decides, matching how a decklist reads a double-faced card. */
+/**
+ * The front face decides, matching how a decklist reads a double-faced card. A land is a land first (`isFrontLand`), as
+ * cardCategory files it: Urza's Saga and Dryad Arbor group under Land.
+ */
 function typeLabel(card: CardSummary): string {
+  if (isFrontLand(card.typeLine)) return 'Land';
   const front = card.typeLine.split(' // ')[0] ?? card.typeLine;
   const types = front.split('—')[0] ?? front;
   const legendaryCreature = /\bLegendary\b/.test(types) && /\bCreature\b/.test(types);
@@ -77,10 +82,7 @@ export function groupDeck(
   const byLabel = new Map<string, DeckEntry[]>();
   const without: DeckEntry[] = [];
   for (const entry of entries) {
-    const labels =
-      grouping === 'keyword'
-        ? entry.card.keywords
-        : (tagsByCardId.get(entry.card.id) ?? []).map((t) => t.label);
+    const labels = grouping === 'keyword' ? entry.card.keywords : (tagsByCardId.get(entry.card.id) ?? []).map((t) => t.label);
     const unique = [...new Set(labels)];
     if (unique.length === 0) {
       without.push(entry);

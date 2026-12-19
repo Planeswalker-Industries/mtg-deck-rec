@@ -3,10 +3,10 @@ import type { DeckBudget, DeckInput, StatChoices } from './decks';
 import type { ApiError, Result } from './errors';
 import type { CardId, CommanderKeyId, DeckId, PrintingId, TagId } from './ids';
 import type { OwnershipInput, RecBudget, RecContext, RecEvent, ScoreComponent, VoteContext } from './recs';
-import type { CardTypeFilter } from './cards';
 import type { ClientErrorReport } from './client-errors';
 import type { JourneyStartKind } from './transport';
 import { CURVE_TOP_MANA_VALUE } from '../journey/deck-stats';
+import { TYPE_FILTERS } from '../scoring/add';
 import {
   ERROR_AREA_PATTERN,
   MAX_ERROR_AREA_CHARS,
@@ -27,16 +27,35 @@ import {
 export type InputSchema<T> = z.ZodType<T>;
 
 export const MAX_DECKLIST_CHARS = 20_000;
-export const MAX_DECK_ENTRIES = 400;
+/**
+ * The most lines a deck can list, in every layer: the seeds of app_config.decks.maxCards (save_deck refuses more) and
+ * app_config.serving_limits.deckCards (the serving functions read no more) hold the same number, and `yarn check:rules`
+ * fails when the three differ (the deck-cap mirror in scripts/check-rules.mjs).
+ */
+export const MAX_DECK_ENTRIES = 250;
+/**
+ * Owned cards a session request may send: card ids, one per card. Not the same bound as
+ * app_config.collections.maxEntries (100,000), which counts an account's collection rows, one per printing, finish,
+ * condition and language, so the two are different units and stay separate numbers.
+ */
 export const MAX_OWNED_CARDS = 60_000;
-/** Cards an add request may leave out: a round can pass on at most as many cards as a deck can list. */
-export const MAX_ADD_EXCLUDE = MAX_DECK_ENTRIES;
+/** Cards an add request may leave out. Its own bound, not the deck cap: a round may pass on more cards than a deck lists. */
+export const MAX_ADD_EXCLUDE = 400;
 const MAX_URL_CHARS = 2_000;
-/** Deck stats lines a deck can hold a choice for, or open to buying. Mirrors save_deck's check: about twice the lines Deck stats shows. */
+/**
+ * Deck stats lines a deck can hold a choice for, or open to buying: about twice the lines Deck stats shows. save_deck's
+ * fallback for app_config.decks.maxStatChoices holds the same number (the stat-choices mirror in scripts/check-rules.mjs).
+ */
 export const MAX_STAT_CHOICES = 32;
-/** A line key is a role's tag id (a UUID), a card type, 'curve', 'lands', 'basicLands' or 'sources:B'. */
+/**
+ * A line key is a role's tag id (a UUID), a card type, 'curve', 'lands', 'basicLands' or 'sources:B'. save_deck's
+ * fallback for app_config.decks.maxStatChoiceKeyChars holds the same number (the stat-key-chars mirror).
+ */
 const MAX_STAT_LINE_KEY_CHARS = 64;
-/** Most copies of one card a collection can hold, matching collection_items.quantity's check. */
+/**
+ * Most copies of one card a collection can hold: collection_items.quantity's check, and the caps in
+ * commit_collection_import and set_collection_card_quantity (the card-copies mirror in scripts/check-rules.mjs).
+ */
 export const MAX_CARD_COPIES = 100_000;
 const MAX_COPIES = 250;
 /** A feedback report's length, matching feedback_reports.message's check. */
@@ -105,7 +124,8 @@ export const statChoicesSchema: InputSchema<StatChoices> = z
 
 /**
  * Largest dollar amount a budget field takes. A budget only narrows results, so this is an input sanity bound, not an
- * anti-abuse threshold (which would live in app_config): far above any Commander deck's cost.
+ * anti-abuse threshold (which would live in app_config): far above any Commander deck's cost. save_deck's fallback for
+ * app_config.decks.maxBudgetUsd holds the same number (the budget-bound mirror in scripts/check-rules.mjs).
  */
 export const MAX_BUDGET_USD = 100_000;
 
@@ -310,19 +330,6 @@ export const castVoteInputSchema = z
     path: ['replacementCardId'],
   });
 
-/** Every CardTypeFilter, as the literal tuple z.enum needs. */
-const CARD_TYPE_FILTERS = [
-  'legendary',
-  'creature',
-  'planeswalker',
-  'battle',
-  'instant',
-  'sorcery',
-  'artifact',
-  'enchantment',
-  'land',
-] as const satisfies readonly CardTypeFilter[];
-
 export const MAX_SEARCH_QUERY_CHARS = 100;
 export const MAX_SEARCH_LIMIT = 20;
 /** How deep the deckbuilder's "more" button can page a filtered search: thirty pages of the maximum. */
@@ -390,8 +397,8 @@ export const searchCardsInputSchema = z
         .optional(),
       // One entry per type or cost at most, so the lists are bounded by the closed sets they draw from.
       cardTypes: z
-        .array(z.enum(CARD_TYPE_FILTERS, { error: 'Invalid card type.' }))
-        .max(CARD_TYPE_FILTERS.length, 'Too many card types.')
+        .array(z.enum(TYPE_FILTERS, { error: 'Invalid card type.' }))
+        .max(TYPE_FILTERS.length, 'Too many card types.')
         .optional(),
       manaValues: z
         .array(z.int().min(0).max(CURVE_TOP_MANA_VALUE, 'Invalid mana value.'))
@@ -434,6 +441,10 @@ export const dealRaterCardsInputSchema = z
   )
   .refine((input) => (input.commanderIds === undefined) !== (input.commanderSlug === undefined), { message: 'Pick a commander.' });
 
+/**
+ * Collection rows one call matches or saves (the server chunks matching under PostgREST's row cap). save_collection_rows
+ * refuses a larger batch (the collection-rows-per-call mirror in scripts/check-rules.mjs).
+ */
 export const MAX_COLLECTION_ROWS_PER_CALL = 2_000;
 /** A card name in a collection row: the longest printed name is under 150, so 200 leaves room for odd spellings. */
 export const MAX_COLLECTION_NAME_CHARS = 200;
@@ -501,7 +512,11 @@ export const saveCollectionBatchInputSchema = z.object(
  * Validates untrusted input against a schema. Text or lists over their size limit are PAYLOAD_TOO_LARGE; anything else
  * invalid is VALIDATION. The first problem becomes the message, and every problem is listed by field.
  */
-/** Mirrors app_config.decks.maxNameChars. The database is the authority; this is the friendly refusal. */
+/**
+ * Mirrors app_config.decks.maxNameChars. The database is the authority; this is the friendly refusal. The seed, the
+ * fallbacks in save_deck, copy_deck, duplicate_deck and admin_rename_deck, and decks.name's check hold the same number
+ * (the deck-name mirror in scripts/check-rules.mjs).
+ */
 export const MAX_DECK_NAME_CHARS = 80;
 
 const deckName = z

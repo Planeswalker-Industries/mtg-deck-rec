@@ -1,5 +1,5 @@
 import { dispatchAdminAlerts } from "@/lib/server/admin-alerts";
-import { isAuthorizedCron } from "@/lib/server/crawl-cron";
+import { isAuthorizedCron } from "@/lib/server/cron-auth";
 import { logError } from "@/lib/server/error-log";
 
 /**

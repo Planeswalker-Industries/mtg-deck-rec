@@ -43,19 +43,54 @@ import {
  * The pure grading is `build-checklist.ts`.
  */
 
+/*
+ * Tagger tags the site reads from app_config. A snapshot holds no such row, so each is a copy of its row's seed, held to
+ * it by a mirror row in scripts/check-rules.mjs (the tap-land pair is `TAPLAND_TAG_ID` and its partner in eval-holdout).
+ */
+/** Tagger "removal": app_config.deck_role_targets' Removal role (`swap_recommendations` migration; mirror `removal-tag`). */
+const REMOVAL_TAG_ID = '444f824c-f910-4530-9dbe-ede7a84cd7f9';
+/**
+ * Tagger "sweeper": the first mode of app_config.functional_tag_exclusive_groups' first group, against spot removal
+ * (`exclusive_tag_modes` migration; mirror `sweeper-tag`).
+ */
+const SWEEPER_TAG_ID = '3fb7e4fd-5304-4120-b7c4-8a89f70ad3f0';
+
+/**
+ * Tagger tags only the evaluations read: no app_config row holds them for this meaning, so they live here alone. (The
+ * counterspell and tutor ids are also among app_config.functional_tag_roots, the similarity roots, which mean nothing
+ * about counting.)
+ */
+export const EVAL_ONLY_TAG_IDS = {
+  /** "removal-creature": the checklist's creature answers; the site counts removal as one role. */
+  removalCreature: 'd91e421d-ff87-4aad-a4bf-5aefc51252b6',
+  /** "removal-artifact": the checklist's artifact answers; the site counts removal as one role. */
+  removalArtifact: 'ea1ae714-3500-481b-9bdd-f33c57db8678',
+  /** "removal-enchantment": the checklist's enchantment answers; the site counts removal as one role. */
+  removalEnchantment: 'ecee5d4b-f573-4ec8-b918-ad134873005e',
+  /** Answers any permanent type: counts for creatures, artifacts and enchantments; only the checklist splits answers. */
+  removalPermanent: 'f6cdebcf-d2e3-4b56-8443-e6eca8ac9873',
+  /** "hate-graveyard": the checklist's graveyard answers; no site role counts them. */
+  hateGraveyard: '486b89e1-bd1c-4cbc-8aaf-5e9249478650',
+  /** "counterspell": the checklist's counterspells; no site role counts them. */
+  counterspell: '690fc968-48ba-4854-a948-3db6bf19d3a9',
+  /** "tutor": a card under it (or any tag below it) searches the library; only the bracket check's power reading counts it. */
+  tutor: 'c768d2ec-3264-4a90-a98f-bea8467857d3',
+  /** "tutor-land", below `tutor`: land searches (Cultivate) are ramp, not the tutors the bracket check's power counts. */
+  landTutor: 'cc2644e4-57c6-46f7-a69c-0cd82dbf2e9d',
+} as const;
+
 /** Tagger tags (functional, parents through the hierarchy) the checklist counts by. */
 const TAG = {
-  sweeper: '3fb7e4fd-5304-4120-b7c4-8a89f70ad3f0',
+  sweeper: SWEEPER_TAG_ID,
   tapland: TAPLAND_TAG_ID,
   conditionalTapland: CONDITIONAL_TAPLAND_TAG_ID,
-  removal: '444f824c-f910-4530-9dbe-ede7a84cd7f9',
-  removalCreature: 'd91e421d-ff87-4aad-a4bf-5aefc51252b6',
-  removalArtifact: 'ea1ae714-3500-481b-9bdd-f33c57db8678',
-  removalEnchantment: 'ecee5d4b-f573-4ec8-b918-ad134873005e',
-  /** Answers any permanent type: counts for creatures, artifacts and enchantments. */
-  removalPermanent: 'f6cdebcf-d2e3-4b56-8443-e6eca8ac9873',
-  hateGraveyard: '486b89e1-bd1c-4cbc-8aaf-5e9249478650',
-  counterspell: '690fc968-48ba-4854-a948-3db6bf19d3a9',
+  removal: REMOVAL_TAG_ID,
+  removalCreature: EVAL_ONLY_TAG_IDS.removalCreature,
+  removalArtifact: EVAL_ONLY_TAG_IDS.removalArtifact,
+  removalEnchantment: EVAL_ONLY_TAG_IDS.removalEnchantment,
+  removalPermanent: EVAL_ONLY_TAG_IDS.removalPermanent,
+  hateGraveyard: EVAL_ONLY_TAG_IDS.hateGraveyard,
+  counterspell: EVAL_ONLY_TAG_IDS.counterspell,
 } as const;
 /** Scryfall's keyword for a spell cast at instant speed beside instants. */
 const FLASH_KEYWORD = 'flash';

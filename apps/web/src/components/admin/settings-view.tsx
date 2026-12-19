@@ -192,9 +192,9 @@ function SettingEditor({
         <p className="flex max-w-prose items-start gap-1.5 text-sm">
           <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" />
           <span>
-            <span className="font-semibold text-warning">Evaluate first.</span> Every scoring change goes through{" "}
-            <code className="font-mono">cli eval:holdout</code> and its gate, and a new component ships at weight 0 until it passes. This
-            screen doesn&apos;t run the gate: save only weights that already passed it.
+            <span className="font-semibold text-warning">This skips the gate.</span> A planned scoring change goes through{" "}
+            <code className="font-mono">cli eval:holdout</code> and its gate. A change saved here is logged and live within a minute: use it
+            for an urgent correction, then put it through the gate.
           </span>
         </p>
       )}

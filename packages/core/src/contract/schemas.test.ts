@@ -74,6 +74,8 @@ describe('recContextSchema', () => {
     const cards = Array.from({ length: MAX_DECK_ENTRIES + 1 }, (_, i) => ({ cardId: i + 1, quantity: 1, section: 'main' }));
     const r = parseInput(recContextSchema, context({ deck: { commanders: [1], cards } }));
     expect(!r.ok && r.error.code).toBe('PAYLOAD_TOO_LARGE');
+    expect(!r.ok && r.error.message).toBe('A deck can list at most 250 cards.');
+    expect(parseInput(recContextSchema, context({ deck: { commanders: [1], cards: cards.slice(0, MAX_DECK_ENTRIES) } })).ok).toBe(true);
   });
 
   it('keeps too many copies a validation error', () => {

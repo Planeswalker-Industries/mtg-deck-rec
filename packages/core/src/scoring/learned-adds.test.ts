@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  EASE_FIT_KEYS,
   LEARNED_ADD_FEATURES,
   LEARNED_ADD_FEATURES_V2,
   LEARNED_ADD_FEATURES_V4,
+  easeFitMismatch,
   learnedAddBreakdown,
   learnedAddFeatures,
   learnedLinearScore,
@@ -10,7 +12,9 @@ import {
   parseLearnedRanker,
   rateLogits,
   monthOf,
+  type EaseFitKey,
   type LearnedAddInput,
+  type LearnedEaseParams,
   type LearnedRanker,
   type LearnedV2Input,
   type LearnedV2Params,
@@ -321,5 +325,38 @@ describe('learned ranker v4 (EASE, T125)', () => {
 
   it('refuses to compute v4 features without the EASE inputs', () => {
     expect(() => learnedAddFeatures(input({ v2: v2() }), { version: 4, params: PARAMS })).toThrow(/EASE/);
+  });
+});
+
+describe('easeFitMismatch', () => {
+  const fitted: LearnedEaseParams = { ridgeShare: 0.25, maxItems: 1000, minSupport: 2, minDecks: 20, links: 50, neutralQuantile: 0.9 };
+  const changed: Record<EaseFitKey, number> = {
+    ridgeShare: 0.5,
+    maxItems: 500,
+    minSupport: 3,
+    minDecks: 10,
+    links: 25,
+    neutralQuantile: 0.5,
+  };
+
+  it('finds no difference when every setting matches', () => {
+    expect(easeFitMismatch(fitted, { ...fitted })).toBeNull();
+  });
+
+  it.each(EASE_FIT_KEYS)('names %s when it alone differs', (key) => {
+    expect(easeFitMismatch(fitted, { ...fitted, [key]: changed[key] })).toBe(key);
+  });
+
+  it.each(EASE_FIT_KEYS)('names %s when the live settings lack it', (key) => {
+    const live: Partial<Record<EaseFitKey, number>> = { ...fitted };
+    delete live[key];
+    expect(easeFitMismatch(fitted, live)).toBe(key);
+  });
+
+  it('names links or neutralQuantile when the row was fitted without it', () => {
+    const { links: _links, ...noLinks } = fitted;
+    expect(easeFitMismatch(noLinks, fitted)).toBe('links');
+    const { neutralQuantile: _neutral, ...noNeutral } = fitted;
+    expect(easeFitMismatch(noNeutral, fitted)).toBe('neutralQuantile');
   });
 });

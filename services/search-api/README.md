@@ -83,7 +83,7 @@ VPS the two run as separate compose files; see [`deploy/README.md`](../../deploy
 | `SEARCH_API_ADMIN_TOKEN` | — | required; the worker's, must differ |
 | `SUPABASE_URL` | — | the deck crawls; `https://<ref>.supabase.co` |
 | `SUPABASE_SERVICE_ROLE_KEY` | — | the deck crawls; the web app calls the same value `SUPABASE_SECRET_KEY` |
-| `SEARCH_API_CRON_TOKEN` | — | the deck crawls; what the web app's cron route sends |
+| `SEARCH_API_CRON_TOKEN` | — | the deck crawls; what the worker sends to start one |
 
 The last three are optional and all-or-nothing: with any of them empty the crawl endpoints answer 503 and everything
 else is unaffected. They are the only ones that reach outside the VPS's own stack, and the service-role key belongs

@@ -1350,7 +1350,6 @@ export type Database = {
           created_at: string
           family_id: string | null
           id: string
-          include_in_corpus: boolean
           is_built: boolean
           is_public: boolean
           name: string
@@ -1372,7 +1371,6 @@ export type Database = {
           created_at?: string
           family_id?: string | null
           id?: string
-          include_in_corpus?: boolean
           is_built?: boolean
           is_public?: boolean
           name: string
@@ -1394,7 +1392,6 @@ export type Database = {
           created_at?: string
           family_id?: string | null
           id?: string
-          include_in_corpus?: boolean
           is_built?: boolean
           is_public?: boolean
           name?: string

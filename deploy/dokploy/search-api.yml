@@ -14,7 +14,7 @@
 # Three more turn the deck crawls on, all or nothing:
 #   SUPABASE_URL               https://<ref>.supabase.co
 #   SUPABASE_SERVICE_ROLE_KEY  the service-role key — VPS only, never Vercel
-#   SEARCH_API_CRON_TOKEN      the token the web app's cron route sends; same value on Vercel
+#   SEARCH_API_CRON_TOKEN      the token the worker sends to start a crawl; same value on the worker app
 #
 # Give **this** app the domain, on container port 8080. Typesense gets none.
 #

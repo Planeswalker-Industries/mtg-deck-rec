@@ -50,7 +50,9 @@ services:
       retries: 3
       start_period: 20s
 
-    mem_limit: ${TYPESENSE_MEM_LIMIT:-1g}
+    # Typesense holds its index in RAM and a --rebuild peaks near twice the resident size: 4g holds one today (the
+    # runbook's Memory note has the measurements). A value in the app's environment wins over this default.
+    mem_limit: ${TYPESENSE_MEM_LIMIT:-4g}
 
     logging:
       driver: json-file

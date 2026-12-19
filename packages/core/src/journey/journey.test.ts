@@ -35,7 +35,6 @@ const card = (id: number, overrides: Partial<CardSummary> = {}): CardSummary => 
   colorIdentity: 'G',
   images: null,
   gameChanger: false,
-  released: true,
   price: null,
   keywords: [],
   ...overrides,

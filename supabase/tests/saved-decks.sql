@@ -45,7 +45,6 @@ select chk('control chars and padding stripped from name',
 select chk('public by default', (select is_public from public.decks where id = :'deck_a'));
 select chk('commander denormalised', (select commander_1 = :cmd and commander_2 is null from public.decks where id = :'deck_a'));
 select chk('card_count counted', (select card_count = 3 from public.decks where id = :'deck_a'));
-select chk('legal deck feeds corpus', (select include_in_corpus from public.decks where id = :'deck_a'));
 select chk('colour identity set', (select color_identity > 0 from public.decks where id = :'deck_a'));
 select chk('cards stored', (select count(*) = 3 from public.deck_cards where deck_id = :'deck_a'));
 
@@ -145,7 +144,6 @@ select chk('rename works', (select name = 'Final Name' from public.decks where i
 
 select public.set_deck_visibility(:'deck_a', false);
 select chk('visibility toggles', (select is_public = false from public.decks where id = :'deck_a'));
-select chk('private deck still feeds corpus', (select include_in_corpus from public.decks where id = :'deck_a'));
 
 select public.duplicate_deck(:'deck_a', null) as deck_copy \gset
 select chk('duplicate creates a second deck', (select count(*) = 2 from public.decks where user_id = '11111111-1111-1111-1111-111111111111'));

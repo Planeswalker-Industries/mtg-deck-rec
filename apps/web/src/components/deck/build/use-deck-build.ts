@@ -14,13 +14,12 @@ import type {
   StatChoices,
 } from "@mtg/core/contract";
 import type { PowerOffer } from "./power-offer";
-import { isTournament } from "@mtg/core/commander";
+import { defaultIncludeGameChangers, isTournament } from "@mtg/core/commander";
 import { requestBudget } from "@mtg/core/scoring";
 import { decklistCsv, decklistText, type DeckExportEntry } from "@mtg/core/parse";
 import type { ShoppingLine } from "@mtg/core/shop";
 import { getApis } from "@/lib/api/client";
 import { recordDecisions, recordShown, type RecBatch } from "@/lib/rec-events";
-import { defaultIncludeGameChangers } from "@/lib/labels";
 
 /**
  * What to build: the commanders and the bracket, and, when fitting a pasted list to the collection, the list

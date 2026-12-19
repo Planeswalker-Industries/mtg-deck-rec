@@ -1,26 +1,58 @@
 /**
- * The worker's schedule (`app_config.worker`), shared by the worker that keeps it and the admin home that shows when
- * each duty runs next, and the duties an admin may ask it to run now (`public.worker_requests`).
+ * The worker's schedule (`app_config.worker`), shared by the worker that keeps it, the substitutes job, the admin
+ * Settings screen that edits it and the admin home that shows when each duty runs next, and the duties an admin may ask
+ * it to run now (`public.worker_requests`).
  */
 
+import { z } from 'zod';
 import { DEFAULT_CRAWL_RESUME_MINUTES, DEFAULT_CRAWL_RESUMES_PER_DAY } from '../crawl/schedule';
 
-/** app_config.worker; every value has a default, so a missing key never stops the worker. */
-export interface WorkerSchedule {
-  pollSeconds: number;
-  crawlHourUtc: number;
-  crawlSources: string[];
-  collateEveryMinutes: number;
-  baselineHourUtc: number;
-  edhrecEveryDays: number;
-  topdeckEveryDays: number;
-  globalPairsEveryDays: number;
-  retryHours: number;
+const HOURS_PER_DAY = 24;
+const MINUTES_PER_HOUR = 60;
+const LAST_HOUR_UTC = HOURS_PER_DAY - 1;
+/** A day in seconds: the longest pause between passes worth allowing. */
+const MAX_POLL_SECONDS = 86_400;
+/** A month in hours: the slowest worker cadence worth naming in hours. */
+const MAX_HOURS = 720;
+/** A year in days: no duty waits longer between runs. */
+const MAX_DAYS = 365;
+
+const int = (min: number, max: number) => z.int().min(min).max(max);
+const hourUtc = int(0, LAST_HOUR_UTC);
+const days = int(1, MAX_DAYS);
+
+const workerScheduleFields = z.object({
+  /** Seconds between passes while there is nothing to do. */
+  pollSeconds: int(1, MAX_POLL_SECONDS),
+  crawlHourUtc: hourUtc,
+  crawlSources: z
+    .array(z.string().regex(/^[a-z]+$/, 'A source is its lower-case name, like archidekt.'))
+    .refine((list) => new Set(list).size === list.length, 'Name each source once.'),
+  collateEveryMinutes: int(1, MAX_HOURS * MINUTES_PER_HOUR),
+  baselineHourUtc: hourUtc,
+  edhrecEveryDays: days,
+  topdeckEveryDays: days,
+  globalPairsEveryDays: days,
+  retryHours: int(1, MAX_HOURS),
   /** After a failed crawl run, wait this long before starting another with what is left of the day. */
-  crawlResumeMinutes: number;
+  crawlResumeMinutes: int(1, HOURS_PER_DAY * MINUTES_PER_HOUR),
   /** Follow a failed crawl run with another at most this many times a day. */
-  crawlResumesPerDay: number;
-}
+  crawlResumesPerDay: int(0, HOURS_PER_DAY),
+  /** Days before an unchanged substitute list is rebuilt anyway (apps/worker precompute-substitutes.ts). */
+  substitutesRebuildDays: days,
+});
+
+/**
+ * What a stored `app_config.worker` value must pass (the admin Settings screen checks an edit against it). Every key is
+ * optional, since each has a default; a key it doesn't name is kept by the editor and ignored by the worker.
+ */
+export const workerScheduleSchema = workerScheduleFields.partial();
+
+/** app_config.worker with every default filled in; every value has one, so a missing key never stops the worker. */
+export type WorkerSchedule = z.infer<typeof workerScheduleFields>;
+
+/** A stored app_config.worker value as the worker reads it: any key may be missing, or null. */
+export type StoredWorkerSchedule = { [K in keyof WorkerSchedule]?: WorkerSchedule[K] | null };
 
 export const DEFAULT_WORKER_SCHEDULE: WorkerSchedule = {
   pollSeconds: 5,
@@ -36,7 +68,21 @@ export const DEFAULT_WORKER_SCHEDULE: WorkerSchedule = {
   retryHours: 6,
   crawlResumeMinutes: DEFAULT_CRAWL_RESUME_MINUTES,
   crawlResumesPerDay: DEFAULT_CRAWL_RESUMES_PER_DAY,
+  // What a rebuild of an unchanged list catches moves little (owner, 2026-11-19; migration 20261119000100).
+  substitutesRebuildDays: 60,
 };
+
+/**
+ * The schedule a stored app_config.worker value gives: each value it sets, and the default for each key it leaves out
+ * or sets to null. It doesn't check bounds: the admin Settings screen refuses a value `workerScheduleSchema` refuses.
+ */
+export function workerSchedule(stored: StoredWorkerSchedule | null | undefined): WorkerSchedule {
+  const schedule: Record<string, unknown> = { ...DEFAULT_WORKER_SCHEDULE };
+  for (const [key, value] of Object.entries(stored ?? {})) {
+    if (value !== null && value !== undefined) schedule[key] = value;
+  }
+  return schedule as WorkerSchedule;
+}
 
 /** The worker's own duties an admin can ask for; a crawl source's run is `crawl:<source>` (crawlDuty). */
 export const WORKER_DUTIES = ['collate', 'baseline', 'scores', 'global_pairs', 'edhrec', 'topdeck'] as const;
@@ -127,7 +173,7 @@ export function nextWorkerRuns(
   facts: WorkerScheduleFacts,
   now: number,
 ): { duties: Record<WorkerDuty, NextRun>; crawls: Record<string, NextRun> } {
-  const schedule = { ...DEFAULT_WORKER_SCHEDULE, ...facts.schedule };
+  const schedule = workerSchedule(facts.schedule);
   const job = (name: string) => facts.jobs[name] ?? { lastStartedAt: null, lastSucceededAt: null };
   const crawls: Record<string, NextRun> = {};
   for (const [source, crawl] of Object.entries(facts.crawls)) {
