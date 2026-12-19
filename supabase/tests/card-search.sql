@@ -9,12 +9,16 @@ language sql as $$ insert into t values (p_name, coalesce(p_ok, false), p_detail
 
 -- W=1 U=2 B=4 R=8 G=16
 select chk('artifact creatures file as creatures', public.card_category('Artifact Creature — Golem') = 'creature');
-select chk('artifact lands file as artifacts', public.card_category('Artifact Land') = 'artifact');
+select chk('a land plus another type files as a land (T153): an artifact land, Urza''s Saga, Dryad Arbor',
+  public.card_category('Artifact Land') = 'land' and public.card_category('Enchantment Land — Urza''s Saga') = 'land'
+  and public.card_category('Land Creature — Forest Dryad') = 'land');
+select chk('a spell with a land back face files as its spell', public.card_category('Sorcery // Land') = 'sorcery');
 select chk('a double-faced card files by its front', public.card_category('Creature — Human // Land') = 'creature');
 select chk('the subtype line is ignored', public.card_category('Enchantment — Aura Curse') = 'enchantment');
 
 select chk('an artifact creature is both types', public.card_types('Artifact Creature — Golem') = array['creature', 'artifact']);
 select chk('card types read the front face only', public.card_types('Creature — Human // Land') = array['creature']);
+select chk('the type filter still lists a land creature under both', public.card_types('Land Creature — Forest Dryad') = array['creature', 'land']);
 select chk('card types ignore subtypes', public.card_types('Enchantment — Aura Curse') = array['enchantment']);
 
 select chk('results stay inside the colours (Orzhov)',

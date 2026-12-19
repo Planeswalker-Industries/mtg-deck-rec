@@ -1,5 +1,9 @@
 import { CURVE_TOP_MANA_VALUE } from '../journey/deck-stats';
+import { isFrontLand } from './add';
 import { commanderShare, type CorpusThresholds } from './corpus';
+
+// The land test is add.ts's (it shares cardCategory's rule); kept importable from here, where most readers take it.
+export { isFrontLand };
 
 /**
  * The learned skeleton (T062): how many nonland cards a commander's decks run at each
@@ -14,12 +18,10 @@ const clamp01 = (n: number) => Math.min(1, Math.max(0, n));
 /** The curve bucket of a mana value: whole mana values, everything from CURVE_TOP_MANA_VALUE up in the last one. */
 export const curveBucket = (manaValue: number): string => String(Math.min(CURVE_TOP_MANA_VALUE, Math.max(0, Math.floor(manaValue))));
 
-/** Whether a card's front face is a land (a modal land on its back doesn't make it one), as the deck groups read it. */
-export const isFrontLand = (typeLine: string): boolean => /\bLand\b/.test(typeLine.split(' // ')[0] ?? typeLine);
-
 /**
- * The card types Deck stats counts (T071), in decklist order. A card counts once, as the first type its front face has,
- * the order the deck groups use: an artifact creature is a creature, an artifact enchantment an artifact.
+ * The card types Deck stats counts (T071), in decklist order. A card counts once: a land (`isFrontLand`) not at all, any
+ * other card as the first of these its front face has, the order the deck groups use: an artifact creature is a
+ * creature, an artifact enchantment an artifact.
  */
 export const STAT_CARD_TYPES = [
   { key: 'creature', name: 'Creature', label: 'Creatures' },
@@ -91,7 +93,10 @@ export interface ProfilePrior {
  * what decks hold (45 nonland cards against our decks' 64, locally on 2026-10-06). The curve is scaled to
  * `nonlandCards` and the roles by the same factor, keeping their shape.
  */
-export function scaledPrior(raw: { roles: Profile; curve: Profile }, nonlandCards: number): { roles: Record<string, number>; curve: Record<string, number> } {
+export function scaledPrior(
+  raw: { roles: Profile; curve: Profile },
+  nonlandCards: number,
+): { roles: Record<string, number>; curve: Record<string, number> } {
   const total = Object.values(raw.curve).reduce((sum, n) => sum + n, 0);
   const factor = total > 0 ? nonlandCards / total : 1;
   const scale = (profile: Profile) => Object.fromEntries(Object.entries(profile).map(([k, v]) => [k, Math.round(v * factor * 100) / 100]));

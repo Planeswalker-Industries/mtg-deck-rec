@@ -47,15 +47,16 @@ const POPOVER_MIN_WIDTH_PX = 640;
 
 /**
  * The colour wheel's wedges, clockwise from the top: WUBRG round the wheel as on the colour pie, with Colorless at the
- * bottom between Black and Red. Each colour is the pie's own pastel, mixed a little into the paper so it melds.
+ * bottom between Black and Red. Each colour is the pie's own pastel (the `--mana-*` tokens), mixed a little into the
+ * paper so it melds.
  */
 export const WHEEL_COLORS: readonly { key: ManaColor | "C"; fill: string }[] = [
-  { key: "W", fill: "color-mix(in oklch, #fbf6d2 85%, var(--paper))" },
-  { key: "U", fill: "color-mix(in oklch, #a9d6f2 85%, var(--paper))" },
-  { key: "B", fill: "color-mix(in oklch, #c9c0bb 85%, var(--paper))" },
-  { key: "C", fill: "color-mix(in oklch, #ddd4c8 85%, var(--paper))" },
-  { key: "R", fill: "color-mix(in oklch, #eeab92 85%, var(--paper))" },
-  { key: "G", fill: "color-mix(in oklch, #a3cfab 85%, var(--paper))" },
+  { key: "W", fill: "color-mix(in oklch, var(--mana-w) 85%, var(--paper))" },
+  { key: "U", fill: "color-mix(in oklch, var(--mana-u) 85%, var(--paper))" },
+  { key: "B", fill: "color-mix(in oklch, var(--mana-b) 85%, var(--paper))" },
+  { key: "C", fill: "color-mix(in oklch, var(--mana-c) 85%, var(--paper))" },
+  { key: "R", fill: "color-mix(in oklch, var(--mana-r) 85%, var(--paper))" },
+  { key: "G", fill: "color-mix(in oklch, var(--mana-g) 85%, var(--paper))" },
 ];
 /** Every mana value wedge: a brass wash on the paper. */
 export const MANA_WEDGE_FILL = "color-mix(in oklch, var(--brass-light) 55%, var(--paper))";

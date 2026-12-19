@@ -1,6 +1,6 @@
 import type { CollectionCopies } from "@mtg/core/collection";
 import type { CardSummary, RecContext, SwapResult } from "@mtg/core/contract";
-import { bracketExclusions, mainDeckIds, monthOf, ownedOnly, rankSwaps, type SwapPool } from "@mtg/core/scoring";
+import { bracketExclusions, mainDeckIds, monthOf, ownedOnly, rankSwaps, SHARED_SWAP_POOL, type SwapPool } from "@mtg/core/scoring";
 import { cacheLife, cacheTag } from "next/cache";
 import { loadCardAlternatives, loadCardPage, type CardAlternatives, type CardPageData } from "./card-page";
 import { loadCommanderPage, type CommanderPage } from "./commander-page";
@@ -16,7 +16,6 @@ import {
   loadOwnedBoost,
   loadSwapPool,
   NotFoundError,
-  SHARED_SWAP_POOL,
   swapGuard,
   swapWithRoles,
   withCandidateRulesText,

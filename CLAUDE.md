@@ -6,6 +6,7 @@ Live at https://www.spellchasm.com (the apex redirects to it; the Vercel project
 
 - **Repo:** `Planeswalker-Industries/mtg-deck-rec`, public. In-app links and the search API's Go module path use that address; User-Agent strings are `SpellChasm/0.1` with the domain, that address and `contact@spellchasm.com`, so a site's maintainers can reach the owner.
 - **Branches:** start every branch from `develop` and open PRs with `--base develop`. `main` is merged from `develop` by the owner; it is what Vercel production, the Supabase GitHub integration and `worker-deploy.yml` (the VPS worker, once hosted has its migrations) deploy.
+- **Code that writes to hosted:** `main`'s. The daily and dispatched workflows (`sync.yml`, `search-index.yml`, `db-push.yml`) check out `main` whatever branch starts them, and the VPS worker deploys from it; `cli:hosted` runs the checkout it is started from, which must hold the released commit.
 
 ## Commands
 
@@ -29,8 +30,9 @@ yarn workspace @mtg/web e2e [spec]               # Playwright on a production bu
 yarn workspace @mtg/web smoke                    # read-only Playwright check of production (E2E_BASE_URL for another deploy); no sign-in, fails on writes
 yarn workspace @mtg/web regress [dir]            # recommendation fixtures (default $MTG_DATA_DIR/regression; never in the repo)
 yarn workspace @mtg/web tsx --env-file=.env.local scripts/dev-sign-in.ts anon   # from apps/web: sign-in link for a local account
+yarn workspace @mtg/web tsx --env-file=../worker/.env.hosted.readonly scripts/config-parity-check.ts   # from apps/web: app_config keys, local against hosted (read-only role): same, differs or missing; private rows show no values
 
-yarn workspace @mtg/worker cli <job>             # bulk:download, sync:catalog, sync:printings, sync:tags, sync:spellbook, sync:edhrec, sync:topdeck, sync:typesense [--rebuild], collate, aggregate:corpus, precompute, eval:holdout, eval:ranker, serve
+yarn workspace @mtg/worker cli <job>             # no job: prints every command (the list in apps/worker/src/cli.ts decides). Most used: bulk:download, sync:catalog, sync:printings, sync:tags, sync:spellbook, sync:edhrec, sync:topdeck, sync:typesense [--rebuild], collate, aggregate:corpus, precompute, eval:holdout, eval:ranker [--rebuild --live --health <row>], eval:precons, eval:health, serve
 yarn workspace @mtg/worker cli:hosted <job>      # the same against hosted (apps/worker/.env.hosted); plain `cli` is always local
 update public.substitute_targets set tags_hash = '';   # SQL, after a set release: the worker rebuilds every substitute list (otherwise every 60 days)
 
@@ -69,14 +71,14 @@ Web and UI rules are in [`apps/web/CLAUDE.md`](apps/web/CLAUDE.md), SQL and migr
 - A reply to a feedback report is emailed by the server, which reads the sender's address with the service role (`feedback_report_recipient`); an admin never sees a player's email.
 - Deck URLs carry `decks.code` (random), never anything derived from the name.
 - Every network input is validated by the zod schemas in `@mtg/core/schemas`. Rate limits live in `app_config.rate_limits`; the visitor key is a salted hash of the first `x-forwarded-for` address.
-- Every scoring change goes through `cli eval:holdout` and its gate; a new score component ships at weight 0 until it passes.
+- A planned scoring change goes through `cli eval:holdout` and its gate; a new score component ships at weight 0 until it passes. The admin Scoring weights editor is an audited lever for an urgent correction: a change made there skips the gate and is put through it afterwards.
 
 ## Domain conventions
 
 - `CardId` is an int surrogate 1:1 with Scryfall `oracle_id`. Decks and recommendations are oracle-level; collections are printing-level (`PrintingId` = Scryfall card id). Printings are English only.
 - Rules-identical cards with different names stay separate cards (singleton is by name), linked through `cards.equivalence_base_id`.
 - Tagger tags are keyed by UUID, never slug or label. Bulk data holds only direct taggings; parents come through the hierarchy.
-- A card's release month comes from `card_stats.first_printed_at`, never `cards.released_at`.
+- A card's release month is its first printing's (`card_stats.first_printed_at`). `cards.released_at` dates a card by its representative printing, often the latest: read it only as the fallback for a card with no printing row yet (`coalesce(first_printed_at, released_at)`).
 
 ## Coding policy
 

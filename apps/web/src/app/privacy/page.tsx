@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { BROWSER_COLLECTION_DAYS } from "@/lib/collection-store";
 import { TEXT_LINK, PAGE_TITLE, SECTION_TITLE } from "@/lib/constants";
+import { SAVED_DECK_DAYS } from "@/lib/saved-deck";
 import { Sheet } from "@/components/ui/sheet";
 
 export const metadata: Metadata = {
@@ -51,7 +53,7 @@ export default function PrivacyPage() {
             The deck&apos;s name and its cards. The text you pasted is not kept. New decks are public, so anyone with the link can see them;
             you can make a deck private from its page. Decklists are stored, deleted, and/or used as necessary for statistics, sharing,
             and/or other purposes directly tied to the improvement of the platform. When other players copy your deck, it stays public while
-            their copy exists, and its page shows you how many did (&quot;Built N times&quot;) as a count only, never who.
+            their copy exists.
           </Item>
           <Item term="Your collection">
             If you import a collection while signed in: each card, and the printing, finish, condition and language when your file includes
@@ -104,9 +106,10 @@ export default function PrivacyPage() {
 
       <Section title="What stays in your browser">
         <p>
-          Signed out, your last deck is kept in your browser for 30 days and an imported collection for 7 days, so you can pick up where you
-          left off. A few settings (like &quot;only cards I own&quot;) are remembered the same way. None of it is sent to us until you use
-          it. Clear it with your browser&apos;s site data settings, or the Clear button in the deck tool.
+          Signed out, your last deck is kept in your browser for {SAVED_DECK_DAYS} days and an imported collection for{" "}
+          {BROWSER_COLLECTION_DAYS} days, so you can pick up where you left off. A few settings (like &quot;only cards I own&quot;) are
+          remembered the same way. None of it is sent to us until you use it. Clear it with your browser&apos;s site data settings, or the
+          Clear button in the deck tool.
         </p>
         <p>
           The only cookies we set keep you signed in. We use no advertising or analytics cookies, and apart from the analytics below no

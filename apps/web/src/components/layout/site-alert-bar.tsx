@@ -22,9 +22,10 @@ const LEVEL_CHIP: Record<SiteAlertLevel, string> = {
  * The site alert: one line on the onyx bar under the site header, its level's icon and word in a chip at the left and
  * the text running past like a news ticker, paused while hovered. The track repeats the text with a wide gap so the
  * loop is seamless at any screen width; only the first copy is read out. With reduced motion the line stands still and
- * wraps, so none of it is cut off.
+ * wraps, so none of it is cut off. With `inColumn` (the live bar under the header) the bar stays full width but, from sm,
+ * the chip and the line sit in the site column, so they line up with the header and the page.
  */
-export function SiteAlertBar({ alert, className }: { alert: SiteAlert; className?: string }) {
+export function SiteAlertBar({ alert, className, inColumn = false }: { alert: SiteAlert; className?: string; inColumn?: boolean }) {
   const Icon = LEVEL_ICON[alert.level];
   const unitCh = alert.text.length + TICKER_GAP_CH;
   const copies = Math.ceil(TICKER_FILL_CH / unitCh) + 1;
@@ -39,27 +40,29 @@ export function SiteAlertBar({ alert, className }: { alert: SiteAlert; className
       aria-label="Site alert"
       className={cn("flex min-h-9 items-stretch border-b border-(--wood-bar-rule) bg-(--wood-bar)", className)}
     >
-      <span className={cn("flex shrink-0 items-center gap-1.5 px-3 text-sm font-semibold text-(--paper)", LEVEL_CHIP[alert.level])}>
-        <Icon aria-hidden className="size-4" />
-        {SITE_ALERT_LABEL[alert.level]}
-      </span>
-      <div className="flex min-w-0 flex-1 items-center overflow-hidden">
-        <div
-          style={track}
-          className="flex w-max animate-site-alert hover:[animation-play-state:paused] motion-reduce:w-auto motion-reduce:animate-none"
-        >
-          {Array.from({ length: copies }, (_, i) => (
-            <span
-              key={i}
-              aria-hidden={i > 0 || undefined}
-              className={cn(
-                "shrink-0 py-1.5 pr-(--ticker-gap) pl-3 text-sm whitespace-nowrap text-(--wood-ink) motion-reduce:shrink motion-reduce:pr-3 motion-reduce:whitespace-normal",
-                i > 0 && "motion-reduce:hidden",
-              )}
-            >
-              {alert.text}
-            </span>
-          ))}
+      <div className={cn("flex w-full min-w-0 items-stretch", inColumn && "sm:page-column")}>
+        <span className={cn("flex shrink-0 items-center gap-1.5 px-3 text-sm font-semibold text-(--paper)", LEVEL_CHIP[alert.level])}>
+          <Icon aria-hidden className="size-4" />
+          {SITE_ALERT_LABEL[alert.level]}
+        </span>
+        <div className="flex min-w-0 flex-1 items-center overflow-hidden">
+          <div
+            style={track}
+            className="flex w-max animate-site-alert hover:[animation-play-state:paused] motion-reduce:w-auto motion-reduce:animate-none"
+          >
+            {Array.from({ length: copies }, (_, i) => (
+              <span
+                key={i}
+                aria-hidden={i > 0 || undefined}
+                className={cn(
+                  "shrink-0 py-1.5 pr-(--ticker-gap) pl-3 text-sm whitespace-nowrap text-(--wood-ink) motion-reduce:shrink motion-reduce:pr-3 motion-reduce:whitespace-normal",
+                  i > 0 && "motion-reduce:hidden",
+                )}
+              >
+                {alert.text}
+              </span>
+            ))}
+          </div>
         </div>
       </div>
     </aside>

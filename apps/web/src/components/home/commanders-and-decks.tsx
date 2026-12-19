@@ -29,8 +29,8 @@ const AUTO_ADVANCE_MS = 7_000;
 
 /** The Highlight's plate: a third to 40% of the sheet from `xl`, half of it from `lg`, the full width below it. */
 const HIGHLIGHT_ART_SIZES = "(min-width: 1280px) 40vw, (min-width: 1024px) 50vw, 100vw";
-/** A row's thumbnail: 6 rem up to `xl`, 5 rem in the narrow `xl` columns, 7 rem (112 px) from `2xl`. */
-const THUMB_ART_SIZES = "112px";
+/** A row's thumbnail: 3 rem, 4 rem (64 px) from `2xl`. */
+const THUMB_ART_SIZES = "64px";
 
 /** The keys that move between Popular rows (the column runs down, but either axis reads naturally). */
 const PREVIOUS_KEYS = new Set(["ArrowUp", "ArrowLeft"]);
@@ -54,8 +54,8 @@ const useColumns = () =>
 
 /** The focus ring; inset below `xl`, where the swipe strip's scroll box would clip it at a pane's edge. */
 const STRIP_FOCUS_RING = `${FOCUS_RING} max-xl:focus-visible:-outline-offset-2`;
-/** A row's pressable area: ink text, the espresso wash on hover, the focus ring. */
-const ROW_PRESS = `flex min-h-11 min-w-0 flex-1 items-center gap-3 p-2 text-left transition-colors hover:bg-primary/10 ${STRIP_FOCUS_RING}`;
+/** A row's pressable area: one tap's height, ink text, the espresso wash on hover, the focus ring. Six rows fit where three larger ones stood. */
+const ROW_PRESS = `flex min-h-11 min-w-0 flex-1 items-center gap-3 px-2 py-1 text-left transition-colors hover:bg-primary/10 ${STRIP_FOCUS_RING}`;
 /** The row in the Highlight: `TOGGLE_ON`'s thick espresso edge, without its espresso text (the name stays ink). */
 const ROW_SELECTED = "ring-3 ring-inset ring-primary";
 
@@ -70,13 +70,13 @@ const LISTS = [
  * beside Popular Commanders and Latest Decks, in equal thirds from `xl` and about 4 : 3 : 3 from `2xl`, separated by
  * seams on the one sheet.
  *
- * A Popular row loads its commander into the Highlight (the arrow keys move between them); its Build link goes
- * straight to the build page. A Latest row opens its deck's page. The Highlight cycles through the Popular commanders
+ * A Popular row loads its commander into the Highlight (the arrow keys move between them), whose seal builds with it.
+ * A Latest row opens its deck's page. The Highlight cycles through the Popular commanders
  * every 7 s, paused on hover and focus and off with reduced motion; the first row chosen stops it for the visit.
  *
  * Below `xl` the two lists sit side by side on a scroll-snap strip under "Popular" and "Latest" tabs: a swipe moves the
  * selected tab, a tab scrolls its pane in. The strip is under the Highlight on phones and tablets, beside it from `lg`
- * (three columns there would clip the names and deck counts under the Build buttons). From `xl` the strip and its
+ * (three columns there would squeeze the names). From `xl` the strip and its
  * wrapper are `display: contents`, so the same two columns are the grid's own items and nothing renders twice.
  */
 export function CommandersAndDecks({ popular, latest }: { popular: ShowcaseCommander[]; latest: ShowcaseDeck[] }) {
@@ -226,7 +226,7 @@ export function CommandersAndDecks({ popular, latest }: { popular: ShowcaseComma
             ) : (
               <ul aria-labelledby={ids[1]!.heading} className="flex flex-col divide-y divide-seam border-y border-seam">
                 {latest.map((deck) => (
-                  <li key={deck.code} className="flex py-1">
+                  <li key={deck.code} className="flex">
                     <Link href={deck.href} aria-label={`Open the ${deck.name} deck`} className={ROW_PRESS}>
                       <RowBody
                         name={deck.name}
@@ -329,8 +329,7 @@ function Column({
 
 /**
  * The Popular rows. Each row's button loads its commander into the Highlight (`aria-current` and the thick espresso
- * edge mark the one shown); the Build link beside it, never inside it, goes to the build page. The arrow keys move
- * between the rows.
+ * edge mark the one shown), and the Highlight's seal builds with it. The arrow keys move between the rows.
  */
 function PopularRows({
   popular,
@@ -357,37 +356,25 @@ function PopularRows({
   return (
     <ul aria-labelledby={headingId} className="flex flex-col divide-y divide-seam border-y border-seam">
       {popular.map((commander, index) => (
-        <li key={commander.slug} className="py-1">
-          <div className={cn("flex items-center gap-2 pr-2", selected === index && ROW_SELECTED)}>
-            <button
-              ref={(el) => {
-                rowRefs.current[index] = el;
-              }}
-              type="button"
-              aria-label={`Show ${commander.name}`}
-              aria-current={selected === index}
-              onClick={() => onChoose(index)}
-              onKeyDown={(event) => onKeyDown(event, index)}
-              className={ROW_PRESS}
-            >
-              <RowBody
-                name={commander.name}
-                card={commander.card}
-                identity={commander.colorIdentity}
-                detail={commander.deckCount !== null ? formatDeckCount(commander.deckCount) : null}
-              />
-            </button>
-            <Link
-              href={commander.href}
-              aria-label={`Build with ${commander.name}`}
-              className={cn(
-                "flex min-h-11 shrink-0 items-center rounded-md border border-primary px-3 text-sm font-semibold text-primary transition-colors hover:bg-primary/10",
-                STRIP_FOCUS_RING,
-              )}
-            >
-              Build
-            </Link>
-          </div>
+        <li key={commander.slug} className="flex">
+          <button
+            ref={(el) => {
+              rowRefs.current[index] = el;
+            }}
+            type="button"
+            aria-label={`Show ${commander.name}`}
+            aria-current={selected === index}
+            onClick={() => onChoose(index)}
+            onKeyDown={(event) => onKeyDown(event, index)}
+            className={cn(ROW_PRESS, selected === index && ROW_SELECTED)}
+          >
+            <RowBody
+              name={commander.name}
+              card={commander.card}
+              identity={commander.colorIdentity}
+              detail={commander.deckCount !== null ? formatDeckCount(commander.deckCount) : null}
+            />
+          </button>
         </li>
       ))}
     </ul>
@@ -399,11 +386,13 @@ function RowBody({ name, card, identity, detail }: { name: string; card: CardSum
   const art = card?.images?.front.artCrop;
   return (
     <>
-      <span className="relative aspect-[4/3] w-24 shrink-0 overflow-hidden border border-brass bg-muted xl:w-20 2xl:w-28">
+      <span className="relative aspect-[4/3] w-12 shrink-0 overflow-hidden border border-brass bg-muted 2xl:w-16">
         {art && <Image src={art} alt="" fill unoptimized sizes={THUMB_ART_SIZES} className="object-cover object-[center_25%]" />}
       </span>
-      <span className="flex min-w-0 flex-1 flex-col gap-1.5">
-        <span className="line-clamp-2 leading-snug font-semibold">{name}</span>
+      <span className="flex min-w-0 flex-1 flex-col gap-1">
+        <span title={name} className="truncate text-sm leading-tight font-semibold">
+          {name}
+        </span>
         <span className="flex items-center gap-x-2">
           <ColorIdentity identity={identity} className="shrink-0 [&_img]:size-3.5" />
           {detail && (

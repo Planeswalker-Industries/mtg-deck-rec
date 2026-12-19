@@ -85,7 +85,10 @@ export function deckFromLines(lines: readonly ResolvedLine[]): DeckInput {
  * The printings lines name by set code and collector number (v51), by line number, through the collection import's
  * matcher. Art only, so a failed lookup is a warning and the lines resolve without printings.
  */
-async function linePrintings(db: PublicClient, lines: readonly ParsedLine[]): Promise<Map<number, { printingId: PrintingId; cardId: number }>> {
+async function linePrintings(
+  db: PublicClient,
+  lines: readonly ParsedLine[],
+): Promise<Map<number, { printingId: PrintingId; cardId: number }>> {
   const named = lines.filter((l) => l.setCode && l.collectorNumber);
   const found = new Map<number, { printingId: PrintingId; cardId: number }>();
   if (named.length === 0) return found;
@@ -93,7 +96,13 @@ async function linePrintings(db: PublicClient, lines: readonly ParsedLine[]): Pr
     p_rows: named.map((l) => ({ rowNo: l.lineNo, setCode: l.setCode, collectorNumber: l.collectorNumber })),
   });
   if (error) {
-    logError({ area: "deck.linePrintings", error, level: "warning", shown: "The deck shows default art.", context: { lines: named.length } });
+    logError({
+      area: "deck.linePrintings",
+      error,
+      level: "warning",
+      shown: "The deck shows default art.",
+      context: { lines: named.length },
+    });
     return found;
   }
   for (const m of data ?? []) {
@@ -108,10 +117,7 @@ export async function resolveDecklist(db: PublicClient, text: string): Promise<P
   const inputs = [...new Set(lines.map((l) => normalizeName(l.name)))];
   if (inputs.length === 0) return { lines: [], analysis: null };
 
-  const [{ data, error }, printings] = await Promise.all([
-    db.rpc("resolve_card_names", { p_names: inputs }),
-    linePrintings(db, lines),
-  ]);
+  const [{ data, error }, printings] = await Promise.all([db.rpc("resolve_card_names", { p_names: inputs }), linePrintings(db, lines)]);
   if (error) throw new Error(`Resolving card names failed: ${error.message}`);
   const matches = (data ?? []) as NameMatch[];
 
@@ -121,13 +127,11 @@ export async function resolveDecklist(db: PublicClient, text: string): Promise<P
     db,
     matches.map((m) => m.card_id),
   );
-  const today = new Date().toISOString().slice(0, 10);
-
   const lineResolutions: ResolvedLine[] = lines.map((line) => {
     const candidates = (byInput.get(normalizeName(line.name)) ?? []).filter((m) => cards.has(m.card_id)).sort((a, b) => a.rank - b.rank);
     const summaries = candidates.flatMap((m) => {
       const row = cards.get(m.card_id);
-      return row ? [toCardSummary(row, today)] : [];
+      return row ? [toCardSummary(row)] : [];
     });
     const best = candidates[0];
     const bestCard = summaries[0];
@@ -161,7 +165,7 @@ export async function resolveDecklist(db: PublicClient, text: string): Promise<P
     loadStatInputs(db, deck.commanders, [...deck.commanders, ...deck.cards.map((c) => c.cardId)]),
     loadCompanionRulesText(db, deck, cards),
   ]);
-  return { lines: resolved, analysis: analyzeDeck(deck, cards, bracket, today, corpus, stats, rulesText) };
+  return { lines: resolved, analysis: analyzeDeck(deck, cards, bracket, corpus, stats, rulesText) };
 }
 
 /** What the bracket estimate reads beyond the cards (T060): the rules, the cards they watch, the deck's combos. */
@@ -234,7 +238,6 @@ export function analyzeDeck(
   deck: DeckInput,
   cards: ReadonlyMap<number, CardRow>,
   bracket: DeckBracket,
-  today = new Date().toISOString().slice(0, 10),
   corpus: CommanderCorpus | null = null,
   stats: StatInputs | null = null,
   /** From `loadCompanionRulesText`: the rules text a companion's condition reads. */
@@ -289,7 +292,7 @@ export function analyzeDeck(
     commanderKey: {
       id: (corpus?.keyId ?? null) as CommanderKeyId | null,
       slug: corpus?.slug ?? null,
-      commanders: commanderRows.map((r) => toCardSummary(r, today)),
+      commanders: commanderRows.map((r) => toCardSummary(r)),
       ...commanderKeyCounts(corpus),
     },
     estimatedBracket,
@@ -308,7 +311,7 @@ export function analyzeDeck(
     analysis.commanderCandidates = [...ids]
       .map(row)
       .filter((r) => r.can_be_commander)
-      .map((r) => toCardSummary(r, today));
+      .map((r) => toCardSummary(r));
   }
   return analysis;
 }
@@ -323,5 +326,5 @@ export async function analyzeDeckById(db: PublicClient, deck: DeckInput): Promis
     loadStatInputs(db, deck.commanders, cardIds),
   ]);
   const rulesText = await loadCompanionRulesText(db, deck, cards);
-  return analyzeDeck(deck, cards, bracket, undefined, corpus, stats, rulesText);
+  return analyzeDeck(deck, cards, bracket, corpus, stats, rulesText);
 }

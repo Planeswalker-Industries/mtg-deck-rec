@@ -73,7 +73,7 @@ export function DeckOriginal({
     view === "plates" ? (
       <ul aria-label={label} className="flex flex-col gap-1.5">
         {list.map(({ card, quantity }) => (
-          <CardPlate key={card.id} card={card} quantity={quantity} mark={mark} />
+          <CardPlate key={card.id} card={card} quantity={quantity} mark={mark} href={`/card/${card.slug}`} />
         ))}
       </ul>
     ) : (

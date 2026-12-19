@@ -56,7 +56,7 @@ const FIRES = [
     "no-restricted-syntax",
     "CRON_SECRET",
   ],
-  ["src/lib/server/crawl-cron.ts", 'export const f = (ua) => ua.startsWith("vercel-cron");', "no-restricted-syntax", "CRON_SECRET"],
+  ["src/lib/server/cron-auth.ts", 'export const f = (ua) => ua.startsWith("vercel-cron");', "no-restricted-syntax", "CRON_SECRET"],
   ["src/lib/server/cards.ts", "export const f = (card) => card.edhrecRank;", "no-restricted-syntax", "edhrec_rank"],
   ["src/lib/server/cards.ts", 'export const col = "edhrec_rank";', "no-restricted-syntax", "edhrec_rank"],
 ];
@@ -81,10 +81,9 @@ const QUIET = [
   ],
   ["src/components/x.tsx", 'export const X = () => <div>{/* Never "plays like N" (owner): say where the deck stands. */}</div>;'],
   [
-    "src/lib/server/crawl-cron.ts",
+    "src/lib/server/cron-auth.ts",
     "/** `x-vercel-cron-schedule` and the `vercel-cron` user agent are ordinary inbound headers. */\nexport const x = 1;",
   ],
-  ["scripts/archidekt-cron-check.ts", 'export const h = { "x-vercel-cron-schedule": "15 10 * * *", "user-agent": "vercel-cron/1.0" };'],
 ];
 
 for (const [file, code, rule, word] of FIRES) {

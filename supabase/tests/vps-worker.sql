@@ -61,6 +61,9 @@ select chk('the worker''s schedule is configured',
           and (value ? 'edhrecEveryDays') and (value ? 'retryHours')
           and value -> 'crawlSources' = '["archidekt"]'::jsonb
      from public.app_config where key = 'worker'));
+select chk('the daily crawl starts at 8 UTC, as on hosted and in DEFAULT_WORKER_SCHEDULE',
+  (select value -> 'crawlHourUtc' = '8'::jsonb from public.app_config where key = 'worker'),
+  (select coalesce(value ->> 'crawlHourUtc', 'missing') from public.app_config where key = 'worker'));
 select chk('a lookup waits a bounded time for the crawl',
   (select (value ->> 'visitTimeoutMinutes')::int > 0 and (value ->> 'crawlTriggerMinutes')::int > 0
      from public.app_config where key = 'commander_requests'));

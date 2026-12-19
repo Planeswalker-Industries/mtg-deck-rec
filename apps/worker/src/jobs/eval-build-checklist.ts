@@ -43,19 +43,54 @@ import {
  * The pure grading is `build-checklist.ts`.
  */
 
+/*
+ * Tagger tags the site reads from app_config. A snapshot holds no such row, so each is a copy of its row's seed, held to
+ * it by a mirror row in scripts/check-rules.mjs (the tap-land pair is `TAPLAND_TAG_ID` and its partner in eval-holdout).
+ */
+/** Tagger "removal": app_config.deck_role_targets' Removal role (`swap_recommendations` migration; mirror `removal-tag`). */
+const REMOVAL_TAG_ID = '444f824c-f910-4530-9dbe-ede7a84cd7f9';
+/**
+ * Tagger "sweeper": the first mode of app_config.functional_tag_exclusive_groups' first group, against spot removal
+ * (`exclusive_tag_modes` migration; mirror `sweeper-tag`).
+ */
+const SWEEPER_TAG_ID = '3fb7e4fd-5304-4120-b7c4-8a89f70ad3f0';
+
+/**
+ * Tagger tags only the evaluations read: no app_config row holds them for this meaning, so they live here alone. (The
+ * counterspell and tutor ids are also among app_config.functional_tag_roots, the similarity roots, which mean nothing
+ * about counting.)
+ */
+export const EVAL_ONLY_TAG_IDS = {
+  /** "removal-creature": the checklist's creature answers; the site counts removal as one role. */
+  removalCreature: 'd91e421d-ff87-4aad-a4bf-5aefc51252b6',
+  /** "removal-artifact": the checklist's artifact answers; the site counts removal as one role. */
+  removalArtifact: 'ea1ae714-3500-481b-9bdd-f33c57db8678',
+  /** "removal-enchantment": the checklist's enchantment answers; the site counts removal as one role. */
+  removalEnchantment: 'ecee5d4b-f573-4ec8-b918-ad134873005e',
+  /** Answers any permanent type: counts for creatures, artifacts and enchantments; only the checklist splits answers. */
+  removalPermanent: 'f6cdebcf-d2e3-4b56-8443-e6eca8ac9873',
+  /** "hate-graveyard": the checklist's graveyard answers; no site role counts them. */
+  hateGraveyard: '486b89e1-bd1c-4cbc-8aaf-5e9249478650',
+  /** "counterspell": the checklist's counterspells; no site role counts them. */
+  counterspell: '690fc968-48ba-4854-a948-3db6bf19d3a9',
+  /** "tutor": a card under it (or any tag below it) searches the library; only the bracket check's power reading counts it. */
+  tutor: 'c768d2ec-3264-4a90-a98f-bea8467857d3',
+  /** "tutor-land", below `tutor`: land searches (Cultivate) are ramp, not the tutors the bracket check's power counts. */
+  landTutor: 'cc2644e4-57c6-46f7-a69c-0cd82dbf2e9d',
+} as const;
+
 /** Tagger tags (functional, parents through the hierarchy) the checklist counts by. */
 const TAG = {
-  sweeper: '3fb7e4fd-5304-4120-b7c4-8a89f70ad3f0',
+  sweeper: SWEEPER_TAG_ID,
   tapland: TAPLAND_TAG_ID,
   conditionalTapland: CONDITIONAL_TAPLAND_TAG_ID,
-  removal: '444f824c-f910-4530-9dbe-ede7a84cd7f9',
-  removalCreature: 'd91e421d-ff87-4aad-a4bf-5aefc51252b6',
-  removalArtifact: 'ea1ae714-3500-481b-9bdd-f33c57db8678',
-  removalEnchantment: 'ecee5d4b-f573-4ec8-b918-ad134873005e',
-  /** Answers any permanent type: counts for creatures, artifacts and enchantments. */
-  removalPermanent: 'f6cdebcf-d2e3-4b56-8443-e6eca8ac9873',
-  hateGraveyard: '486b89e1-bd1c-4cbc-8aaf-5e9249478650',
-  counterspell: '690fc968-48ba-4854-a948-3db6bf19d3a9',
+  removal: REMOVAL_TAG_ID,
+  removalCreature: EVAL_ONLY_TAG_IDS.removalCreature,
+  removalArtifact: EVAL_ONLY_TAG_IDS.removalArtifact,
+  removalEnchantment: EVAL_ONLY_TAG_IDS.removalEnchantment,
+  removalPermanent: EVAL_ONLY_TAG_IDS.removalPermanent,
+  hateGraveyard: EVAL_ONLY_TAG_IDS.hateGraveyard,
+  counterspell: EVAL_ONLY_TAG_IDS.counterspell,
 } as const;
 /** Scryfall's keyword for a spell cast at instant speed beside instants. */
 const FLASH_KEYWORD = 'flash';
@@ -167,6 +202,59 @@ export interface GradeInput {
   owned?: ReadonlySet<number>;
 }
 
+/** The Tagger tags a card's answers are read from. */
+const ANSWER_TAGS = [
+  'removal',
+  'removalCreature',
+  'removalArtifact',
+  'removalEnchantment',
+  'removalPermanent',
+  'hateGraveyard',
+  'counterspell',
+] as const satisfies readonly (keyof typeof TAG)[];
+
+/** Their Tagger ids: a snapshot must hold every one for `interactionReader`. */
+export const ANSWER_TAG_IDS: Readonly<Record<(typeof ANSWER_TAGS)[number], string>> = Object.fromEntries(
+  ANSWER_TAGS.map((key) => [key, TAG[key]]),
+) as Record<(typeof ANSWER_TAGS)[number], string>;
+
+/** What a card's answers are read from: the snapshot's Tagger tags and keywords, and the card's type line. */
+export interface InteractionInput {
+  data: Pick<Data, 'cards' | 'nonland'>;
+  cardTags: ReadonlyMap<number, readonly number[]>;
+  tagIds: readonly string[];
+  keywords: ReadonlyMap<number, readonly string[]>;
+}
+
+/**
+ * What each spell answers, by kind, from its Tagger tags: creatures, artifacts and enchantments it removes, graveyards,
+ * spells it counters, and whether it does so at instant speed (an instant, or flash). A land answers nothing.
+ */
+export function interactionReader(input: InteractionInput): (id: number) => InteractionKind[] {
+  const index = Object.fromEntries(
+    ANSWER_TAGS.map((key) => {
+      const at = input.tagIds.indexOf(TAG[key]);
+      if (at < 0) throw new Error(`Build checklist: the snapshot has no Tagger tag ${TAG[key]}.`);
+      return [key, at];
+    }),
+  ) as Record<(typeof ANSWER_TAGS)[number], number>;
+  const has = (id: number, tag: (typeof ANSWER_TAGS)[number]) => input.cardTags.get(id)?.includes(index[tag]) ?? false;
+  const instantSpeed = (id: number) =>
+    /\bInstant\b/.test(input.data.cards.get(id)?.summary.typeLine ?? '') || (input.keywords.get(id) ?? []).includes(FLASH_KEYWORD);
+  return (id) => {
+    if (!input.data.nonland.has(id)) return [];
+    const kinds: InteractionKind[] = [];
+    const permanent = has(id, 'removalPermanent');
+    if (permanent || has(id, 'removalCreature')) kinds.push('creature');
+    if (permanent || has(id, 'removalArtifact')) kinds.push('artifact');
+    if (permanent || has(id, 'removalEnchantment')) kinds.push('enchantment');
+    if (has(id, 'hateGraveyard')) kinds.push('graveyard');
+    if (has(id, 'counterspell')) kinds.push('counterspell');
+    if ((has(id, 'removal') || has(id, 'counterspell')) && instantSpeed(id)) kinds.push('instantSpeed');
+    return kinds;
+  };
+}
+
 export function checklistGrader(input: GraderInput) {
   const { data, brackets, settings } = input;
   const tagIndex = (id: string) => {
@@ -181,20 +269,7 @@ export function checklistGrader(input: GraderInput) {
   const isWipe = (id: number) => isNonland(id) && has(id, 'sweeper');
   // Lands that always enter tapped, as Build reads them (`landEntryOf`).
   const isTapland = (id: number) => !isNonland(id) && has(id, 'tapland') && !has(id, 'conditionalTapland');
-  const instantSpeed = (id: number) =>
-    /\bInstant\b/.test(data.cards.get(id)?.summary.typeLine ?? '') || (input.keywords.get(id) ?? []).includes(FLASH_KEYWORD);
-  const interactionOf = (id: number): InteractionKind[] => {
-    if (!isNonland(id)) return [];
-    const kinds: InteractionKind[] = [];
-    const permanent = has(id, 'removalPermanent');
-    if (permanent || has(id, 'removalCreature')) kinds.push('creature');
-    if (permanent || has(id, 'removalArtifact')) kinds.push('artifact');
-    if (permanent || has(id, 'removalEnchantment')) kinds.push('enchantment');
-    if (has(id, 'hateGraveyard')) kinds.push('graveyard');
-    if (has(id, 'counterspell')) kinds.push('counterspell');
-    if ((has(id, 'removal') || has(id, 'counterspell')) && instantSpeed(id)) kinds.push('instantSpeed');
-    return kinds;
-  };
+  const interactionOf = interactionReader(input);
 
   const summaryOf = (id: number): CardSummary => {
     const card = data.cards.get(id);
@@ -246,14 +321,14 @@ export function checklistGrader(input: GraderInput) {
   const typicalTypeProfile = perDeckOf(typicalShape.typeCounts, playerBase.length);
 
   /**
-   * The same targets per bracket group, as the app serves them (T143): Deck stats' targets from the core blend over the
-   * set's training groups (`servedTargets`), each group's lines laid over today's; a group too small to move them reads
-   * today's exactly. The groups come from training decks only (the set model's), whatever the switch.
+   * Deck stats' targets for the set as the app's own `statTargetsFor` makes them (`servedTargets`): the overall lines
+   * blended toward typical decks, and each bracket group's. The groups come from training decks only (the set model's),
+   * whatever the switch.
    */
-  function bandTargetsFor(model: SetModel, today: StatTargets, decks: readonly EvalDeck[]): Map<BracketBand, StatTargets> {
+  function servedFor(model: SetModel, decks: readonly EvalDeck[]): StatTargets {
     const shape = { curveCounts: {} as Record<string, number>, typeCounts: {} as Record<string, number>, lands: 0 };
     for (const d of decks) for (const id of d.cardIds) tallyShape(shape, data.catalog.get(id));
-    const served = servedTargets({
+    return servedTargets({
       model,
       genericRoles: data.roleTargets,
       typicalCurve,
@@ -262,7 +337,14 @@ export function checklistGrader(input: GraderInput) {
       build: input.buildSettings.scoring.build,
       brackets,
     });
-    return groupTargetsOver(today, served);
+  }
+
+  /**
+   * The same targets per bracket group, as the app serves them (T143): each served group's lines laid over today's; a
+   * group too small to move them reads today's exactly.
+   */
+  function bandTargetsFor(model: SetModel, today: StatTargets, decks: readonly EvalDeck[]): Map<BracketBand, StatTargets> {
+    return groupTargetsOver(today, servedFor(model, decks));
   }
 
   /** The legality check's issue codes: the validator's (its Game Changer count is a limit line), and unowned cards. */
@@ -374,6 +456,7 @@ export function checklistGrader(input: GraderInput) {
 
   return {
     targetsFor,
+    servedFor,
     bandTargetsFor,
     grade,
     gradePlayerDeck,

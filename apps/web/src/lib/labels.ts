@@ -145,8 +145,3 @@ export function confidenceMessage(confidence: CorpusConfidence, key: DeckCounts)
       return `Based on what each card does. ${fewDecksPhrase(key)}.`;
   }
 }
-
-/** Game Changers are off by default for brackets 1–2 and on for 3–5. */
-export function defaultIncludeGameChangers(bracket: Bracket): boolean {
-  return bracket >= 3;
-}

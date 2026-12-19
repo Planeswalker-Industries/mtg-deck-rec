@@ -48,6 +48,8 @@ import {
   rankCuts,
   rankCompanionOf,
   rankSwaps,
+  SHARED_SWAP_POOL,
+  SWAP_POOL_SIZE,
   type BasicColour,
   type RankCard,
   type RankCompanion,
@@ -72,10 +74,6 @@ import type { PublicClient } from "./supabase";
  * the weights in `app_config.scoring`. Keep `next/cache` out of this file, so scripts can run it outside Next.js.
  */
 
-/** How many tag-similar candidates the database returns before blending and trimming. */
-const CANDIDATE_POOL = 120;
-/** A pool shared across decks can't leave out any one deck's cards up front, so it holds more candidates. */
-export const SHARED_SWAP_POOL = CANDIDATE_POOL + 100;
 export const MAX_SWAP_LIMIT = 20;
 /** Replacements shown when a request names no limit. */
 export const DEFAULT_SWAP_LIMIT = 10;
@@ -309,7 +307,7 @@ export async function getSwapSuggestions(
       includeGameChangers: context.includeGameChangers,
       excludeIds: [...new Set([...context.deck.commanders, ...context.deck.cards.map((c) => c.cardId)])],
       ownedIds: only ? available.poolIds() : null,
-      poolSize: CANDIDATE_POOL,
+      poolSize: SWAP_POOL_SIZE,
     }),
     only ? buyPool(db, targetCardId, context.deck.commanders, context.includeGameChangers) : Promise.resolve(null),
     loadStandIns(db, available),

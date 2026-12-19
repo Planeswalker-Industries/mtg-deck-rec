@@ -2,7 +2,8 @@ name: Push database migrations
 
 # Applies supabase/migrations to the hosted database. Run it from the Actions tab (or `gh workflow run db-push.yml`)
 # after adding the DATABASE_URL repository secret: the Supabase session pooler connection string, password included
-# (URL-encode special characters in the password).
+# (URL-encode special characters in the password). It checks out main whatever branch it is dispatched on: hosted's
+# schema comes from main only.
 on:
   workflow_dispatch:
 
@@ -21,6 +22,8 @@ jobs:
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main
 
       - uses: supabase/setup-cli@v1
         with:

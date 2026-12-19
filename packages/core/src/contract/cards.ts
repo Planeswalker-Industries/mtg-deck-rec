@@ -59,8 +59,6 @@ export interface CardSummary {
   /** null when Scryfall has no image for the card */
   images: CardImages | null;
   gameChanger: boolean;
-  /** false for preview cards from unreleased sets */
-  released: boolean;
   /** Scryfall rules keywords (Deathtouch, Menace). Empty for most cards. Not Tagger tags: those come from cardTags. */
   keywords: string[];
   /** The colours of mana it can add, WUBRGC letters in that order (Scryfall produced_mana, both faces). Absent: none. */

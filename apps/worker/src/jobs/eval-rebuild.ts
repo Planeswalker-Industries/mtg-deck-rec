@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { askedBandOf } from '@mtg/core/commander';
+import { askedBandOf, POWER_GROUPS } from '@mtg/core/commander';
 import type { Bracket, ScoreBreakdown, ScoreComponent } from '@mtg/core/contract';
 import {
   ADD_POOL_SIZE,
@@ -18,9 +18,13 @@ import {
 } from '@mtg/core/scoring';
 import type { BracketData } from '../lib/bracket-data';
 import { DATA_DIR } from '../lib/config';
+import { powerCalibration, siteBuilds, type TargetSets } from './eval-bracket-builds';
+import { checklistGrader } from './eval-build-checklist';
 import { chooseCommanders, type CollectionsFile } from './eval-collections';
+import { testDeckOf } from './eval-precons';
 import {
   aggregate,
+  anchoredBrackets,
   buildFor,
   buildTraining,
   collectionPool,
@@ -28,6 +32,7 @@ import {
   gradeBuild,
   groupBy,
   isPlayerDeck,
+  landEntryOf,
   mean,
   pct,
   roleCounts,
@@ -36,12 +41,25 @@ import {
   startClock,
   timings,
   trainingPairs,
+  type BuildOptions,
   type Built,
   type Data,
   type EvalDeck,
   type SetModel,
   type Settings,
 } from './eval-holdout';
+import type { HealthScoreRow, ScoreResult } from './health-score';
+import {
+  brokenRules,
+  buildReader,
+  builtDeck,
+  healthReport,
+  REREAD_EVERY_ROWS,
+  type HealthArm,
+  type HealthMode,
+  type HealthRow,
+  type Reading,
+} from './rebuild-health';
 
 /**
  * The rebuild test (`cli eval:ranker --rebuild`, T122, T127): which scorer builds the better deck, in each of Build's two
@@ -67,6 +85,12 @@ import {
  *
  * With `--pair-gate` (T145) the arms are the pair gate's instead (`PAIR_GATE_ARMS`): today's live gate against the band
  * gate at each of `PAIR_GATE_CANDIDATES`, all with hosted's scorer per mode, and `pickGate` chooses the threshold.
+ *
+ * With `--live` (T132) the arms are Build's two scorers, each for both modes (`LIVE_ARMS`), and every build is made as
+ * the site makes one (`siteBuilds`, shared with the bracket check): the live pair gate, Deck stats' targets for the
+ * asked bracket's group and the power limit. No verdict: the tables are the guard beside the deck-health checks. With
+ * `--health` too, every build and each graded deck are read by those checks and the fitted score (`rebuild-health.ts`),
+ * and the report opens with which scorer's builds work better.
  *
  * Every rate, pair and donor deck comes from the base alone; the graded deck never feeds its own statistics. Reads only;
  * the report holds aggregates, never a decklist or a collection.
@@ -113,6 +137,10 @@ const COLLECTION_BRACKET: Bracket = 3;
  * gate) up to a few decks in a 100-deck commander's.
  */
 export const PAIR_GATE_CANDIDATES: readonly number[] = [0.005, 0.01, 0.02];
+/** Hosted's pair gate threshold (`scoring.build.pairGatePlayedMin`, read 2026-12-17): T145's pick among the candidates. */
+export const LIVE_PAIR_GATE_MIN = 0.01;
+/** The day hosted's Build settings were read for the live arms: the report says how old its picture of the site is. */
+const LIVE_SETTINGS_READ = '2026-12-17';
 /** Rarely played at the bracket: by under one in a hundred of the commander's decks at or above the bracket asked (T145). */
 export const CARRIED_PLAYED_MAX = 0.01;
 
@@ -462,6 +490,18 @@ export const PAIR_GATE_ARMS: readonly LeverArm[] = [
   })),
 ];
 
+/** Hosted's pair gate (read 2026-12-17): the band gate at `LIVE_PAIR_GATE_MIN`, own pairs gated. */
+export const LIVE_GATE: PairGate = { bandMin: LIVE_PAIR_GATE_MIN };
+
+/**
+ * The live arms (`--live`, T132): Build's two scorers, each for both modes, under hosted's gate. The blend comes first
+ * as the base the learned row is read against.
+ */
+export const LIVE_ARMS: readonly LeverArm[] = [
+  { id: 'blend', label: 'blend', scorer: 'blend', gate: LIVE_GATE },
+  { id: 'learned', label: 'learned row (v2)', scorer: 'learned', gate: LIVE_GATE },
+];
+
 /** An arm's scorer in one of Build's modes. */
 const scorerIn = (arm: LeverArm, mode: Mode): Scorer => (typeof arm.scorer === 'string' ? arm.scorer : arm.scorer[mode]);
 
@@ -515,11 +555,49 @@ interface DeckRow {
 }
 
 /** One commander's pieces, shared by every build for it. */
-interface CommanderWorld {
+export interface CommanderWorld {
   commanderIds: readonly number[];
   set: SetModel;
   /** The smoothed commander rate the gate and diagnostics read. */
   played: (id: number) => number;
+  /** Deck stats' targets for the set, today's and per bracket group: only the live arms aim at them. */
+  sets: TargetSets | null;
+}
+
+export interface ArmBuildInput {
+  /** The run's settings with today's learned row folded in: each arm sets its scorer and gate over them. */
+  settings: Settings;
+  data: Data;
+  brackets: BracketData;
+  /**
+   * The site's build set-up (`--live`): the asked bracket group's targets and the power limit. Null builds as the frozen
+   * arms did: lands and roles only, no power limit.
+   */
+  site: Pick<ReturnType<typeof siteBuilds>, 'buildAt'> | null;
+  /** `buildFor`, or a stand-in under test. */
+  build?: typeof buildFor;
+}
+
+/**
+ * How one arm's deck is built for a commander: from `owned` only, or from every card without it. A graded deck never
+ * asks for tournament play, so a bracket of 5 is Unlimited.
+ */
+export function armBuilder(input: ArmBuildInput) {
+  const { data, brackets, site } = input;
+  const build = input.build ?? buildFor;
+  return (
+    arm: Pick<LeverArm, 'scorer' | 'gate'>,
+    world: CommanderWorld,
+    owned: ReadonlySet<number> | undefined,
+    bracket: Bracket,
+    month: string,
+    options: Pick<BuildOptions, 'pairs'> = {},
+  ) => {
+    const settings: Settings = { ...input.settings, scoring: armScoring(input.settings.scoring, arm.scorer, arm.gate) };
+    if (!site) return build(world.commanderIds, bracket, world.set, settings, data, brackets, month, owned, options);
+    if (!world.sets) throw new Error('eval:ranker --rebuild --live: a commander set without Deck stats targets.');
+    return site.buildAt(world.commanderIds, world.set, { bracket, competitive: false }, world.sets, settings, month, owned, options);
+  };
 }
 
 /**
@@ -576,7 +654,29 @@ export interface RebuildInput {
   final: boolean;
   /** The pair gate's arms and pick (`--pair-gate`, T145) in place of the scorer arms and verdict (T127). */
   pairGate?: boolean;
+  /** The live arms, built as the site builds (`--live`, T132), in place of the scorer arms and verdict. */
+  live?: boolean;
+  /** Scryfall keywords by card, lower case: the Build checklist's instant-speed reading (the live arms' grader). */
+  keywords: ReadonlyMap<number, readonly string[]>;
+  /** With `live`: every build and each graded deck read by the deck-health checks and the score (`--health`, T132). */
+  health?: RebuildHealthInput;
 }
+
+export interface RebuildHealthInput {
+  /** The fitted score's row (`loadHealthScore`) and its file's name. */
+  row: HealthScoreRow;
+  rowName: string;
+  /** The row against its bar on the final half (`finalResultOf`); null when it was never judged there. */
+  trust: ScoreResult | null;
+  /** Oracle text by card, lower case (`SnapshotContent.text`): the simulation reads how much mana a card makes from it. */
+  text: ReadonlyMap<number, string>;
+}
+
+/** The live arms as the health report's sentences name them, the blend first: every pair reads it against the learned row. */
+const HEALTH_ARMS: readonly [HealthArm, HealthArm] = [
+  { id: 'blend', name: 'the blend' },
+  { id: 'learned', name: 'the learned row' },
+];
 
 /** Runs the rebuild test and writes `rebuild-<time>.md` under MTG_DATA_DIR/reports; returns the report's path. */
 export function runRebuild(input: RebuildInput): string {
@@ -584,10 +684,12 @@ export function runRebuild(input: RebuildInput): string {
   const e = settings.eval;
   const clock = startClock();
   const learnedSettings: Settings = { ...settings, scoring: input.learnedScoring };
-  const arms = input.pairGate ? PAIR_GATE_ARMS : LEVER_ARMS;
-  // The arm every other is read against: v2 for the scorer arms, live for the pair gate's.
+  if (input.live && input.pairGate) throw new Error('eval:ranker --rebuild: --live and --pair-gate are different arms; pick one.');
+  if (input.health && !input.live) throw new Error("eval:ranker --rebuild: --health reads the live arms' builds; it goes with --live.");
+  const arms = input.live ? LIVE_ARMS : input.pairGate ? PAIR_GATE_ARMS : LEVER_ARMS;
+  // The arm every other is read against: v2 for the scorer arms, live for the pair gate's, the blend for the live arms.
   const baseArm = arms[0]!;
-  const baseName = input.pairGate ? 'live' : 'v2';
+  const baseName = input.live ? 'blend' : input.pairGate ? 'live' : 'v2';
   const isNonland = (id: number) => data.nonland.has(id);
   const roleTags = new Set(data.roleTargets.map((t) => t.roleId));
   const roleIndexes = new Set(input.tagIds.flatMap((id, i) => (roleTags.has(id) ? [i] : [])));
@@ -602,23 +704,40 @@ export function runRebuild(input: RebuildInput): string {
   const donors = donorIndex(base);
   console.log(`eval:ranker --rebuild: ${graded.length} decks graded of ${eligible.length} eligible (${heldOut.length} held out).`);
 
-  const worldOf = (commanderIds: readonly number[]): CommanderWorld => {
+  // The live arms' set-up, as the bracket check's: cut points and cEDH rates from the base side, targets as the app serves them.
+  const liveSetup = input.live ? siteSetup() : null;
+  // The deck-health reading of every build (`--health`): the checks' own data, which holds no rate, count or target.
+  const healthRead = input.health
+    ? buildReader(
+        {
+          cards: data.cards,
+          mana: data.mana,
+          basics: data.basics,
+          nonland: data.nonland,
+          text: input.health.text,
+          tapped: (data.landEntry ?? landEntryOf(data, input.cardTags, input.tagIds)).tapped,
+          tagIds: input.tagIds,
+          cardTags: input.cardTags,
+          keywords: input.keywords,
+        },
+        input.health.row,
+        e.seed,
+      )
+    : null;
+  const healthRows: Record<Mode | 'real', HealthRow[]> = { collection: [], allCards: [], real: [] };
+  const targetSets = new Map<string, TargetSets>();
+  const worldOf = (commanderIds: readonly number[], key: string): CommanderWorld => {
     const set = setModel(commanderIds, training, settings, data);
-    return { commanderIds, set, played: (id) => playedRateOf(set.rates(id)) };
+    let sets = targetSets.get(key) ?? null;
+    if (liveSetup && !sets) {
+      sets = liveSetup.site.servedTargetsOf(set, (trainingDecks.get(key) ?? []).filter(isPlayerDeck));
+      targetSets.set(key, sets);
+    }
+    return { commanderIds, set, played: (id) => playedRateOf(set.rates(id)), sets };
   };
 
   /** One arm's build for a commander: from `owned` only, or from every card without it. */
-  const buildArm = (arm: LeverArm, world: CommanderWorld, owned: ReadonlySet<number> | undefined, bracket: Bracket, month: string) =>
-    buildFor(
-      world.commanderIds,
-      bracket,
-      world.set,
-      { ...learnedSettings, scoring: armScoring(learnedSettings.scoring, arm.scorer, arm.gate) },
-      data,
-      brackets,
-      month,
-      owned,
-    );
+  const buildArm = armBuilder({ settings: learnedSettings, data, brackets, site: liveSetup?.site ?? null });
   /**
    * Every arm's build for a commander in one mode, and per scorer the same build reading no pairs: the gate only filters
    * pairs, so arms sharing a scorer share it.
@@ -630,10 +749,7 @@ export function runRebuild(input: RebuildInput): string {
       const scorer = scorerIn(arm, mode);
       let built = withoutPairs.get(scorer);
       if (!built) {
-        const scoring = armScoring(learnedSettings.scoring, scorer, 'none');
-        built = buildFor(world.commanderIds, bracket, world.set, { ...learnedSettings, scoring }, data, brackets, month, owned, {
-          pairs: false,
-        });
+        built = buildArm({ scorer, gate: 'none' }, world, owned, bracket, month, { pairs: false });
         withoutPairs.set(scorer, built);
       }
       return built;
@@ -641,10 +757,73 @@ export function runRebuild(input: RebuildInput): string {
     return { results, baseBuilt: results.get(baseArm.id)!, noPairsFor };
   };
 
+  /**
+   * One pool's two builds as the health section reads them (`--health`): each arm's build through the checks, the Build
+   * checklist and our bracket rules. `where` names the pool (a mode, or "real") and `id` whose it is: the games' seeds.
+   */
+  const readBuilds = (
+    where: Mode | 'real',
+    group: string,
+    id: string,
+    world: CommanderWorld,
+    asked: Bracket,
+    results: ReturnType<typeof buildArms>['results'],
+    owned: ReadonlySet<number> | undefined,
+    own: Reading | null,
+  ) => {
+    if (!healthRead || !liveSetup || !world.sets) return;
+    const rows = healthRows[where];
+    const sets = world.sets;
+    const builtBy = (arm: HealthArm) => results.get(arm.id)!;
+    const first = builtBy(HEALTH_ARMS[0]);
+    const firstNonland = [...first.nonbasic].filter(isNonland);
+    const arms = Object.fromEntries(
+      HEALTH_ARMS.map((arm) => {
+        const built = builtBy(arm);
+        const checklist = liveSetup.grader.grade({
+          name: '',
+          commanderIds: world.commanderIds,
+          cardIds: [...built.nonbasic],
+          basicEntries: built.basicEntries,
+          asked,
+          competitive: false,
+          ...sets,
+          model: world.set,
+          winRoute: built.winPlan !== null && built.winPlan !== undefined,
+          openSlots: built.open ?? 0,
+          ...(owned ? { owned } : {}),
+        });
+        return [
+          arm.id,
+          {
+            reading: healthRead(builtDeck(world.commanderIds, built, data.basics), `${where}:${arm.id}`, id),
+            brokenRules: brokenRules(checklist),
+            reach: built.estimate - asked,
+          },
+        ];
+      }),
+    );
+    rows.push({
+      group,
+      arms,
+      own,
+      shared:
+        firstNonland.length === 0
+          ? 0
+          : firstNonland.filter((card) => builtBy(HEALTH_ARMS[1]).nonbasic.has(card)).length / firstNonland.length,
+      again:
+        rows.length % REREAD_EVERY_ROWS === 0
+          ? healthRead(builtDeck(world.commanderIds, first, data.basics), `${where}:${HEALTH_ARMS[0].id}:again`, id)
+          : null,
+    });
+  };
+
   const rows: Record<Mode, DeckRow[]> = { collection: [], allCards: [] };
+  // Live arms: graded decks whose asked bracket's group has its own target lines; the others read the overall ones.
+  let groupAimed = 0;
   clock.time('builds', () => {
     for (const [key, group] of groupBy(graded, (d) => d.key)) {
-      const world = worldOf(group[0]?.commanderIds ?? []);
+      const world = worldOf(group[0]?.commanderIds ?? [], key);
       const rate = (id: number) => commanderRateOf(world.set.rates(id));
       const staples = world.set.colours.filter(isNonland).slice(0, BINDER_STAPLES);
 
@@ -655,7 +834,10 @@ export function runRebuild(input: RebuildInput): string {
         const drawn = drawDonors(deck, donors, BINDER_DONOR_DECKS, e.seed);
         const binder = binderFor(deck, drawn, staples, isNonland);
         const bracket = estimateDeck(deck, data, brackets);
+        if (world.sets && world.sets.bandTargets.get(askedBandOf(bracket, false)) !== world.sets.targets) groupAimed++;
         const own = new Set(deck.cardIds);
+        // The player's own deck through the checks, once: both modes' builds are read against it.
+        const ownReading = healthRead ? clock.time('health', () => healthRead(testDeckOf(deck, data), 'own', deck.id)) : null;
         const grade = (built: Built, baseBuilt: Built, withoutPairs: Built | null): ArmGrade => {
           const builtNonland = [...built.nonbasic].filter(isNonland);
           const share = (ids: readonly number[]) => ids.filter((id) => built.nonbasic.has(id)).length / ids.length;
@@ -680,6 +862,7 @@ export function runRebuild(input: RebuildInput): string {
         for (const mode of MODES) {
           const owned = mode === 'collection' ? binder.collection : undefined;
           const { results, baseBuilt, noPairsFor } = buildArms(mode, world, owned, bracket, deck.month);
+          clock.time('health', () => readBuilds(mode, key, deck.id, world, bracket, results, owned, ownReading));
           const grades: Record<string, ArmGrade> = {};
           for (const arm of arms) grades[arm.id] = grade(results.get(arm.id)!, baseBuilt, noPairsFor(arm));
           if (mode === 'collection') {
@@ -731,28 +914,48 @@ export function runRebuild(input: RebuildInput): string {
   const baseRecovery = summaries.collection.arms[baseArm.id]!.recovery.mean;
   const valid = control < baseRecovery;
   const half = input.final ? 'final' : 'development';
-  const lines = [
-    input.pairGate ? '# Rebuild test: the pair gate by bracket' : '# Rebuild test: Build scorer per mode',
+  // The title and whether the run is valid; with `--health` the answer follows them, ahead of everything else.
+  const head = [
+    input.live
+      ? "# Rebuild test: Build's two scorers, built as the site builds"
+      : input.pairGate
+        ? '# Rebuild test: the pair gate by bracket'
+        : '# Rebuild test: Build scorer per mode',
     '',
     valid
       ? `**Valid:** in the binder pass the contrarian control keeps ${pct(control)} of the decks' nonland cards, below ${baseName}'s ${pct(baseRecovery)}.`
       : `**Invalid:** in the binder pass the contrarian control keeps ${pct(control)} of the decks' nonland cards, not below ${baseName}'s ${pct(baseRecovery)}. Fix the binder before reading anything else.`,
     '',
+  ];
+  const lines = [
     `${input.describe} Graded: ${binderRows.length} held-out player decks of the ${half} half whose commander has at least ` +
       `${REBUILD_MIN_COMMANDER_DECKS} base decks (${eligible.length} eligible, sampled by seed), ${new Set(binderRows.map((r) => r.key)).size} commanders. EDHREC off.`,
     '',
-    input.pairGate
-      ? `${arms.length} arms, each with hosted's scorer per mode (the blend from a collection, v2 from all cards) through Build's own settings ` +
-        `(\`app_config.scoring.build\`): **live**, today's gate (\`pairGatePlayedMin\` at ${pct(PAIR_PLAYED_MIN)}: an all-deck pair counts only when ` +
-        `both its cards are played at least that much by the commander's decks of every bracket; its own pairs always count), and the **band gate** ` +
-        `(T145) at ${PAIR_GATE_CANDIDATES.map(pct).join(', ')}: a pair counts only when both its cards reach the threshold among the commander's decks ` +
-        `in the asked bracket's band and every band above it (TopDeck's tournament decks included; brackets 1–2 read every band, and every bracket ` +
-        `counts again when those bands hold under minDecks decks), its own pairs gated the same way. A commander under minDecks effective decks is ` +
-        `never gated.`
-      : `Three arms, frozen before the final half: v2 (the snapshot's learned row), v2 + gate, and blend + gate (the hand-weighted blend, no learned ` +
-        `row). Each runs through Build's own settings (\`app_config.scoring.build\`): the scorer named for both modes, and the pair gate. With the gate ` +
-        `(\`pairGatePlayedMin\` at ${pct(PAIR_PLAYED_MIN)}) an all-deck pair counts only when both its cards are played at least that much under the ` +
-        `commander; the commander's own pairs always count, and a commander under minDecks effective decks is never gated.`,
+    liveSetup
+      ? `Two arms, Build's two scorers, each named for both modes: the **blend** (the hand-weighted blend, hosted's scorer from a collection) and the ` +
+        `**learned row** (v2, hosted's from all cards). Both build as the site does (hosted \`scoring.build\` and \`scoring.corpus\`, read ` +
+        `${LIVE_SETTINGS_READ}), through the set-up the bracket check uses. **The live pair gate** (\`pairGatePlayedMin\` at ` +
+        `${pct(LIVE_PAIR_GATE_MIN)}, \`pairGateBands\` askedOrHigher, \`pairGateOwnPairs\` on): a pair, the commander's own included, counts only ` +
+        `when both its cards reach the threshold among the commander's decks in the asked bracket's band and every band above it; a commander ` +
+        `under minDecks effective decks is never gated. **Deck stats' targets** for the asked bracket's group (\`bandTargets\`), from the app's own ` +
+        `\`statTargetsFor\` and \`targetsAtBracket\` over the commander's base player decks: Build aims its lands and roles at the group and keeps ` +
+        `card types and the curve inside the targets' bands. ${groupAimed} of the ${binderRows.length} graded decks' builds read their group's own ` +
+        `lines; for the rest the group holds too few decks and the overall lines stand in, blended toward typical decks, as on the site. ` +
+        `**The power limit** ` +
+        `(\`bandMatched\`): a build's mean cEDH rate stays under the next bracket's cut point and aims for its own; the rates ` +
+        `(${liveSetup.ratedCards.toLocaleString('en-US')} cards) and the cut points (${liveSetup.cutsText}) come from the base side only.`
+      : input.pairGate
+        ? `${arms.length} arms, each with hosted's scorer per mode (the blend from a collection, v2 from all cards) through Build's own settings ` +
+          `(\`app_config.scoring.build\`): **live**, today's gate (\`pairGatePlayedMin\` at ${pct(PAIR_PLAYED_MIN)}: an all-deck pair counts only when ` +
+          `both its cards are played at least that much by the commander's decks of every bracket; its own pairs always count), and the **band gate** ` +
+          `(T145) at ${PAIR_GATE_CANDIDATES.map(pct).join(', ')}: a pair counts only when both its cards reach the threshold among the commander's decks ` +
+          `in the asked bracket's band and every band above it (TopDeck's tournament decks included; brackets 1–2 read every band, and every bracket ` +
+          `counts again when those bands hold under minDecks decks), its own pairs gated the same way. A commander under minDecks effective decks is ` +
+          `never gated.`
+        : `Three arms, frozen before the final half: v2 (the snapshot's learned row), v2 + gate, and blend + gate (the hand-weighted blend, no learned ` +
+          `row). Each runs through Build's own settings (\`app_config.scoring.build\`): the scorer named for both modes, and the pair gate. With the gate ` +
+          `(\`pairGatePlayedMin\` at ${pct(PAIR_PLAYED_MIN)}) an all-deck pair counts only when both its cards are played at least that much under the ` +
+          `commander; the commander's own pairs always count, and a commander under minDecks effective decks is never gated.`,
     '',
     `Each deck is rebuilt for its commander at its estimated bracket twice. **From a collection**: its own cards, the nonland cards of up to ` +
       `${BINDER_DONOR_DECKS} base player decks of its colours under other commanders (${mean(binderRows.map((r) => r.donors)).toFixed(1)} on average), and ` +
@@ -809,6 +1012,52 @@ export function runRebuild(input: RebuildInput): string {
     real = pass.counts;
   }
 
+  // Deck health (`--health`): the two scorers' builds on the checks and the score, in each mode, with the guards beside them.
+  let answer: string[] = [];
+  if (input.health) {
+    const recoveryOf = (mode: Mode) =>
+      Object.fromEntries(
+        HEALTH_ARMS.map(({ id }) => {
+          const arm = summaries[mode].arms[id]!;
+          return [id, { recovery: interval(arm.recovery), distinctive: interval(arm.distinctive) }];
+        }),
+      );
+    const binder: HealthMode = {
+      title: 'Build from a collection: the binder pass',
+      words: 'from a binder',
+      over: 'commanders',
+      fromCollection: true,
+      rows: healthRows.collection,
+      recovery: recoveryOf('collection'),
+    };
+    const realCollections: HealthMode = {
+      title: 'Build from a collection: real collections',
+      words: 'from real collections',
+      over: 'collections',
+      fromCollection: true,
+      rows: healthRows.real,
+      recovery: null,
+    };
+    const allCards: HealthMode = {
+      title: 'Build from all cards',
+      words: 'from all cards',
+      over: 'commanders',
+      fromCollection: false,
+      rows: healthRows.allCards,
+      recovery: recoveryOf('allCards'),
+    };
+    const parts = healthReport({
+      arms: HEALTH_ARMS,
+      modes: [binder, ...(input.collections ? [realCollections] : []), allCards],
+      score: input.health.row,
+      rowName: input.health.rowName,
+      trust: input.health.trust,
+      eval: e,
+    });
+    answer = parts.answer;
+    lines.push(...parts.section);
+  }
+
   const shapeVsBase = (mode: Mode, id: string): ShapeDiff => {
     const a = summaries[mode].arms[id]!;
     const b = summaries[mode].arms[baseArm.id]!;
@@ -819,10 +1068,21 @@ export function runRebuild(input: RebuildInput): string {
       curve: a.curveError - b.curveError,
     };
   };
-  if (input.pairGate) lines.push(...pickLines());
+  if (input.live)
+    lines.push(
+      '',
+      `## Reading (${half} half)`,
+      '',
+      "No verdict rule here. Recovery asks how much of a player's deck comes back, which rewards the scorer that copies the crowd: these tables " +
+        'are the guard beside the deck-health checks (T132), not the judge. In the real-collection table the role, land and basic errors are ' +
+        "measured against the commander's targets over every bracket, while both arms aim at the asked bracket's group's.",
+    );
+  else if (input.pairGate) lines.push(...pickLines());
   else lines.push(...verdictLines());
-  lines.push('', `Time: ${timings(clock.ms)}.`, '');
-  const report = lines.join('\n');
+  // The health readings are timed inside the builds and the collections they belong to.
+  const healthTimed = clock.ms.health === undefined ? '' : ' (health is part of builds and collections)';
+  lines.push('', `Time: ${timings(clock.ms)}${healthTimed}.`, '');
+  const report = [...head, ...answer, ...lines].join('\n');
   const dir = path.join(DATA_DIR, 'reports');
   mkdirSync(dir, { recursive: true });
   const file = path.join(dir, `rebuild-${new Date().toISOString().replace(/[:.]/g, '-')}.md`);
@@ -841,6 +1101,40 @@ export function runRebuild(input: RebuildInput): string {
   );
   console.log(report);
   return file;
+
+  /** What the live arms build through; refuses a scoring that isn't set as hosted's is. */
+  function siteSetup() {
+    for (const { corpus } of [settings.scoring, input.learnedScoring])
+      if (!corpus.bandTargets || !corpus.bandMatched)
+        throw new Error('eval:ranker --rebuild --live: scoring.corpus needs bandTargets and bandMatched on, as hosted has them.');
+    const power = powerCalibration({
+      data,
+      brackets: anchoredBrackets(brackets, base),
+      base,
+      topdeckBase: input.topdeckBase,
+      clock,
+    });
+    const grader = clock.time('targets', () =>
+      checklistGrader({
+        data,
+        brackets,
+        base,
+        settings,
+        buildSettings: learnedSettings,
+        cardTags: input.cardTags,
+        tagIds: input.tagIds,
+        keywords: input.keywords,
+        playedMin: LIVE_PAIR_GATE_MIN,
+        playedBand: 'asked',
+      }),
+    );
+    return {
+      grader,
+      site: siteBuilds({ data, brackets, grader, cuts: power.cuts, cedhRate: power.cedhRate }),
+      ratedCards: power.rates.size,
+      cutsText: POWER_GROUPS.map((g) => `bracket ${g} ${power.cuts[g] === null ? 'none' : pct(power.cuts[g])}`).join(', '),
+    };
+  }
 
   /** The scorer arms' verdict (T127). */
   function verdictLines(): string[] {
@@ -958,10 +1252,13 @@ export function runRebuild(input: RebuildInput): string {
       if (chosen.length === 0) unsupported++;
       for (const key of chosen) {
         const deck = firstDeck(key);
-        const world = worldOf(deck.commanderIds);
+        const world = worldOf(deck.commanderIds, key);
         const targets = roleTargetsFor(data.roleTargets, world.set.corpus, settings.scoring.skeleton.edhrecPrior);
         const land = landTargets(world.set.corpus, world.set.mask, settings.scoring);
         const { results, baseBuilt, noPairsFor } = buildArms('collection', world, owned, COLLECTION_BRACKET, month);
+        clock.time('health', () =>
+          readBuilds('real', collection.name, `${collection.name}:${key}`, world, COLLECTION_BRACKET, results, owned, null),
+        );
         const baseNonland = [...baseBuilt.nonbasic].filter(isNonland);
         const grades: Record<string, CollectionGrade> = {};
         for (const arm of arms) {

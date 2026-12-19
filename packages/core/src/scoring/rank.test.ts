@@ -33,7 +33,6 @@ function card(id: number, name: string, typeLine: string, usd: number | null = 1
     colorIdentity: 'W',
     images: null,
     gameChanger: false,
-    released: true,
     keywords: [],
     price: usd === null ? null : { usd, finish: 'nonfoil', asOf: '2026-10-06T00:00:00Z' as IsoDateTime, source: 'scryfall' },
   };

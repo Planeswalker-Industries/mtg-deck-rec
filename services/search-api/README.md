@@ -76,14 +76,14 @@ VPS the two run as separate compose files; see [`deploy/README.md`](../../deploy
 
 | Variable | Default | |
 |---|---|---|
-| `SEARCH_API_ADDR` | `:8080` | inside the container, so it cannot collide with a host service; the compose files set it from `SEARCH_API_CONTAINER_PORT` |
+| `SEARCH_API_ADDR` | `:8080` | inside the container, so it cannot collide with a host service; the local compose file sets it from `SEARCH_API_CONTAINER_PORT`, the Dokploy files to `:8080` |
 | `TYPESENSE_URL` | `http://typesense:8108` | by service name on the private network |
 | `TYPESENSE_ADMIN_KEY` | — | required |
 | `SEARCH_API_TOKEN` | — | required; the web app's |
 | `SEARCH_API_ADMIN_TOKEN` | — | required; the worker's, must differ |
 | `SUPABASE_URL` | — | the deck crawls; `https://<ref>.supabase.co` |
 | `SUPABASE_SERVICE_ROLE_KEY` | — | the deck crawls; the web app calls the same value `SUPABASE_SECRET_KEY` |
-| `SEARCH_API_CRON_TOKEN` | — | the deck crawls; what the web app's cron route sends |
+| `SEARCH_API_CRON_TOKEN` | — | the deck crawls; what the worker sends to start one |
 
 The last three are optional and all-or-nothing: with any of them empty the crawl endpoints answer 503 and everything
 else is unaffected. They are the only ones that reach outside the VPS's own stack, and the service-role key belongs

@@ -44,6 +44,7 @@ import {
   globalPairs,
   identityBaselineDecks,
   isDerivedPair,
+  isFrontLand,
   isHeldOut,
   keyPairs,
   landTargets,
@@ -321,9 +322,13 @@ function manaFieldsOf(d: ManaRow): ManaFields {
   };
 }
 
-/** Tagger "tapland": non-basic lands that come into play tapped (`land_entry` in app_config holds the same id). */
+/*
+ * The site reads these two from app_config.land_entry; a snapshot holds no such row, so they are copies of its seed
+ * (`20261215000100_land_entry.sql`), held to it by the `land-entry-*` mirror rows in scripts/check-rules.mjs.
+ */
+/** Tagger "tapland": non-basic lands that come into play tapped (app_config.land_entry.tappedTagId). */
 export const TAPLAND_TAG_ID = '66cf0e37-bf81-4ef6-9b07-f319f44efe7c';
-/** Tagger "conditional-tapland": lands that enter tapped or untapped by a condition (shock, check, fast lands). */
+/** Tagger "conditional-tapland": lands that enter tapped or untapped by a condition (app_config.land_entry.conditionalTagId). */
 export const CONDITIONAL_TAPLAND_TAG_ID = 'f45f1a50-c48d-4312-87b0-ef7fd4b43852';
 
 /**
@@ -479,7 +484,6 @@ const setKeyOf = (commanderIds: readonly number[]) => {
 };
 
 export const seedFor = (seed: number, salt: string, id: string) => Math.floor(stableUnit(`${seed}:${salt}:${id}`) * UINT32_RANGE);
-export const frontIsLand = (typeLine: string) => /\bLand\b/.test(typeLine.split(' // ')[0] ?? typeLine);
 /** Decks players built: every source but TopDeck's tournament lists. The gate and v2's fit read only these (T116). */
 export const isPlayerSource = (source: string) => source !== TOPDECK_SOURCE;
 export const isPlayerDeck = (deck: Pick<EvalDeck, 'source'>) => isPlayerSource(deck.source);
@@ -536,12 +540,11 @@ export async function loadData(sql: Sql, config: CorpusConfig): Promise<Data> {
       colorIdentity: maskToIdentity(c.colorIdentity),
       images: null,
       gameChanger: d.game_changer,
-      released: true,
       keywords: [],
       price: null,
     };
     cards.set(d.id, { summary, colorIdentity: c.colorIdentity, legal: c.legal, isBasicLand: c.isBasicLand });
-    if (!frontIsLand(d.type_line)) nonland.add(d.id);
+    if (!isFrontLand(d.type_line)) nonland.add(d.id);
     if (d.game_changer) gameChangers.add(d.id);
     facts.set(d.id, { identity: c.colorIdentity, releaseMonth: c.releaseMonth });
   }
@@ -1508,7 +1511,7 @@ export function repairDeck(
   const basicsFor = (count: number, cardIds: readonly number[]) => {
     const symbols = new Map<string, number>();
     for (const id of [...deck.commanderIds, ...cardIds]) {
-      if (frontIsLand(summaryOf(id).typeLine)) continue;
+      if (isFrontLand(summaryOf(id).typeLine)) continue;
       for (const [colour, n] of manaSymbols(summaryOf(id).manaCost)) symbols.set(colour, (symbols.get(colour) ?? 0) + n);
     }
     return [...splitBasics(count, model.mask, symbols)].flatMap(([colour, quantity]) => {

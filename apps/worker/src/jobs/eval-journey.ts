@@ -7,6 +7,7 @@ import {
   rankSwaps,
   sample,
   seededRandom,
+  SWAP_POOL_SIZE,
   type Interval,
   type ScoringConfig,
   type SwapPool,
@@ -69,8 +70,6 @@ const JOURNEY_DECKS = 2000;
 const SWAP_CASES_PER_DECK = 2;
 /** Substitutes of Y read to find its stand-in: the closest few are almost always enough. */
 const STAND_IN_DEPTH = 40;
-/** The swap pool's size, as the app reads it (`CANDIDATE_POOL` in recs.ts). */
-const SWAP_POOL_SIZE = 120;
 /** Pool reads in flight at once: the local database's connection pool. */
 const POOL_READS_IN_FLIGHT = 4;
 /** A pool read takes about 100 ms; a progress line every this many. */

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { SavedDeckEditor } from "@/components/deckbuilder/saved-deck-editor";
+import { RememberDeckOpen } from "@/components/decks/remember-deck-open";
 import { createAuthClient, getCurrentUser } from "@/lib/server/auth";
 import { loadDeckForEdit } from "@/lib/server/saved-decks";
 
@@ -39,16 +40,20 @@ async function Editor({ params }: Pick<PageProps<"/decks/[commander]/[code]/edit
   const commanderSlug = deck.cards.find((c) => c.id === lead)?.slug ?? commander;
 
   return (
-    <SavedDeckEditor
-      deckId={deck.deckId}
-      code={deck.code}
-      commanderSlug={commanderSlug}
-      name={deck.name}
-      bracket={deck.bracket}
-      competitive={deck.competitive}
-      deck={deck.deck}
-      cards={deck.cards}
-      artists={deck.artists}
-    />
+    <>
+      {/* Owner-only, so every visit here is the owner's. */}
+      <RememberDeckOpen code={deck.code} />
+      <SavedDeckEditor
+        deckId={deck.deckId}
+        code={deck.code}
+        commanderSlug={commanderSlug}
+        name={deck.name}
+        bracket={deck.bracket}
+        competitive={deck.competitive}
+        deck={deck.deck}
+        cards={deck.cards}
+        artists={deck.artists}
+      />
+    </>
   );
 }

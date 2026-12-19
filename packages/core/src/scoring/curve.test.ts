@@ -88,7 +88,6 @@ describe('the skeleton in ranking (T062)', () => {
       colorIdentity: 'G',
       images: null,
       gameChanger: false,
-      released: true,
       keywords: [],
       price: { usd: 1, finish: 'nonfoil', asOf: '2026-10-06T00:00:00Z' as IsoDateTime, source: 'scryfall' },
     };

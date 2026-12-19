@@ -1,10 +1,9 @@
 # The search API, for Dokploy. Point a Compose app at `deploy/dokploy/search-api.yml`.
 #
-# Same container as deploy/search-api/, with the shared network **hardcoded** to Dokploy's own rather than
-# assembled from variables — compose interpolates the `networks:` block from a `.env` beside the compose file or
-# from the shell, not from a `.env` at the repo root, so a panel variable that does not land in the right place
-# leaves the network at its default and the deploy fails with "network ... not found". There is no variable here to
-# get wrong.
+# The shared network is **hardcoded** to Dokploy's own rather than assembled from variables — compose interpolates
+# the `networks:` block from a `.env` beside the compose file or from the shell, not from a `.env` at the repo root,
+# so a panel variable that does not land in the right place leaves the network at its default and the deploy fails
+# with "network ... not found". There is no variable here to get wrong.
 #
 # Set three variables on this app:
 #   TYPESENSE_ADMIN_KEY      the same value as the Typesense app
@@ -14,7 +13,7 @@
 # Three more turn the deck crawls on, all or nothing:
 #   SUPABASE_URL               https://<ref>.supabase.co
 #   SUPABASE_SERVICE_ROLE_KEY  the service-role key — VPS only, never Vercel
-#   SEARCH_API_CRON_TOKEN      the token the web app's cron route sends; same value on Vercel
+#   SEARCH_API_CRON_TOKEN      the token the worker sends to start a crawl; same value on the worker app
 #
 # Give **this** app the domain, on container port 8080. Typesense gets none.
 #
@@ -31,6 +30,7 @@ services:
     container_name: search-api
     build:
       context: ../../services/search-api
+    # Built on the VPS from the repo by default. Set SEARCH_API_IMAGE to a registry tag if you build it elsewhere.
     image: ${SEARCH_API_IMAGE:-mtg-search-api:local}
     restart: unless-stopped
     # Docker's default is ten seconds from SIGTERM to SIGKILL, which is less than this process asks for: Fiber waits
@@ -40,7 +40,8 @@ services:
 
     environment:
       SEARCH_API_ADDR: ":8080"
-      # By the alias the Typesense app publishes on the shared network.
+      # By the alias the Typesense app publishes on the shared network. Never a public URL: that would defeat the
+      # point of this service.
       TYPESENSE_URL: "http://typesense:8108"
       TYPESENSE_ADMIN_KEY: "${TYPESENSE_ADMIN_KEY:?set TYPESENSE_ADMIN_KEY on this app — the same value the Typesense app uses}"
       SEARCH_API_TOKEN: "${SEARCH_API_TOKEN:?set SEARCH_API_TOKEN on this app — the web app's read token}"

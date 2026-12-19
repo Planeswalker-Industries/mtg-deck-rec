@@ -379,6 +379,18 @@
   --cat-planeswalker: #7451a3;
   --cat-battle: #3d7f4b;
 
+  /* The Colors wheel's wedges, W U B C R G: the colour pie's own pastels (outside the palette), which the wheel mixes a
+     little into the paper. */
+  --mana-w: #fbf6d2;
+  --mana-u: #a9d6f2;
+  --mana-b: #c9c0bb;
+  --mana-c: #ddd4c8;
+  --mana-r: #eeab92;
+  --mana-g: #a3cfab;
+  /* The gold multicolour pip, as the colour pie's own "M" symbol (outside the palette): its edge and the sheen across it. */
+  --mana-gold: #cca651;
+  --mana-gold-sheen: #e2d7c3;
+
   /* Status: red is an error, an over-target count or a cut; green is good or an add; amber is a warning. Never
      espresso, which only marks what can be pressed. Each comes with an icon and a word. */
   --destructive: var(--cut);

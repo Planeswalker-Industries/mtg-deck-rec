@@ -233,21 +233,25 @@ function CurveRows({
         )}
         <span className="ml-auto">Mana value</span>
       </p>
-      <table className="sr-only">
-        <caption>Mana curve against the target</caption>
-        <tbody>
-          {bars.map((b, i) => (
-            <tr key={b.manaValue}>
-              <th scope="row">Mana value {barLabel(b.manaValue, i === lastIndex)}</th>
-              <td>
-                {b.value} of {Math.round(b.target)}
-                {b.start !== b.value && ` (was ${b.start})`}
-                {moved[i] !== 0 && `, ${b.value + moved[i]!} with this card`}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      {/* sr-only on a wrapper, not the table: a table's caption sits outside the box the clip hides, and some desktop
+          browsers drew it over the curve's status row, fixed to the rail (owner, 2026-12-18). */}
+      <div className="sr-only">
+        <table>
+          <caption>Mana curve against the target</caption>
+          <tbody>
+            {bars.map((b, i) => (
+              <tr key={b.manaValue}>
+                <th scope="row">Mana value {barLabel(b.manaValue, i === lastIndex)}</th>
+                <td>
+                  {b.value} of {Math.round(b.target)}
+                  {b.start !== b.value && ` (was ${b.start})`}
+                  {moved[i] !== 0 && `, ${b.value + moved[i]!} with this card`}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

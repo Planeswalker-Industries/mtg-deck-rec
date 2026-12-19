@@ -28,11 +28,21 @@ function onPopState(event: PopStateEvent) {
 }
 
 /**
+ * Follows a link out of an open overlay (the enlarged card's page). The open overlays let go of their history entries
+ * without stepping back, so their unmounting never races the navigation, and `navigate` should replace the topmost one:
+ * Back from the new page then lands on the page the overlay was opened over.
+ */
+export function leaveOverlays(navigate: () => void) {
+  openOverlays.length = 0;
+  navigate();
+}
+
+/**
  * Makes the browser's Back button close an overlay (an enlarged card, a sheet) instead of leaving the page. While
  * `open`, the overlay holds a history entry at the same URL: Next copies its router state onto it, so nothing
  * navigates. Back closes the topmost overlay only; closing it any other way drops its entry again.
  *
- * Only for overlays with no links inside: a link that navigates while closing one would race the `history.back()`.
+ * A link inside one navigates through `leaveOverlays`: closing the overlay as it went would race its `history.back()`.
  */
 export function useCloseOnBack(open: boolean, onClose: () => void) {
   const close = useRef(onClose);

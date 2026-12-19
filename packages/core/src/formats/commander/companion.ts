@@ -1,4 +1,5 @@
 import type { CardId } from '../../contract';
+import { isFrontLand } from '../../scoring/add';
 
 /**
  * Companion deckbuilding conditions (Ikoria's ten; eight can be one in Commander). In Commander the commander is part of
@@ -190,7 +191,6 @@ function frontTypes(typeLine: string): { types: Set<CompanionCardType>; subtypes
   return { types, subtypes: right.split(/\s+/).filter(Boolean) };
 }
 
-const isLand = (card: CompanionCardFacts) => frontTypes(card.typeLine).types.has('Land');
 const isPermanent = (card: CompanionCardFacts) => [...frontTypes(card.typeLine).types].some((t) => PERMANENT_TYPES.has(t));
 
 /** A mana cost repeats a symbol: {R}{R}, {R/G}{R/G}, {X}{X}. Each half of a split card is read on its own. */
@@ -237,9 +237,9 @@ export interface CompanionDeck {
  * would break the condition). When the commanders share none, among every type. Null with no nonland cards.
  */
 export function umoriSharedType(deck: CompanionDeck): CompanionCardType | null {
-  const nonland = [...deck.commanders, ...deck.cards].filter((c) => !isLand(c));
+  const nonland = [...deck.commanders, ...deck.cards].filter((c) => !isFrontLand(c.typeLine));
   if (nonland.length === 0) return null;
-  const commanderTypes = deck.commanders.filter((c) => !isLand(c)).map((c) => frontTypes(c.typeLine).types);
+  const commanderTypes = deck.commanders.filter((c) => !isFrontLand(c.typeLine)).map((c) => frontTypes(c.typeLine).types);
   const shared = CARD_TYPES.filter((t) => t !== 'Land' && commanderTypes.every((types) => types.has(t)));
   const candidates = shared.length > 0 ? shared : CARD_TYPES.filter((t) => t !== 'Land');
   const count = (t: CompanionCardType) => nonland.filter((c) => frontTypes(c.typeLine).types.has(t)).length;
@@ -255,9 +255,9 @@ export function companionTest(rule: CompanionRule, deck: CompanionDeck): (card: 
     case 'gyruda':
       return (c) => c.manaValue % 2 !== 0;
     case 'obosh':
-      return (c) => !isLand(c) && c.manaValue % 2 === 0;
+      return (c) => !isFrontLand(c.typeLine) && c.manaValue % 2 === 0;
     case 'keruga':
-      return (c) => !isLand(c) && c.manaValue < KERUGA_MIN_MANA_VALUE;
+      return (c) => !isFrontLand(c.typeLine) && c.manaValue < KERUGA_MIN_MANA_VALUE;
     case 'lurrus':
       return (c) => isPermanent(c) && c.manaValue > LURRUS_MAX_MANA_VALUE;
     case 'jegantha':
@@ -269,7 +269,7 @@ export function companionTest(rule: CompanionRule, deck: CompanionDeck): (card: 
       };
     case 'umori': {
       const shared = umoriSharedType(deck);
-      return (c) => shared !== null && !isLand(c) && !frontTypes(c.typeLine).types.has(shared);
+      return (c) => shared !== null && !isFrontLand(c.typeLine) && !frontTypes(c.typeLine).types.has(shared);
     }
     case 'zirda':
       return (c) => isPermanent(c) && !hasActivatedAbility(c);

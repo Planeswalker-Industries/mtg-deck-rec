@@ -21,7 +21,7 @@ const crawlDrainTimeout = 20 * time.Second
 const crawlPreflightTimeout = 10 * time.Second
 
 // crawlScrape kicks off a crawl for the named source and answers without waiting for it. The crawl runs in the
-// background: a backfill can take hours, and the web app's cron function must not wait on the crawl's lifetime.
+// background: a backfill can take hours, and the worker that starts it must not wait on the crawl's lifetime.
 //
 // What it does *not* do is answer before it knows the crawl can start. The 202 means "a crawl began", so it is
 // preceded by one read against the crawl's database — the same read the run makes first. Everything after that point

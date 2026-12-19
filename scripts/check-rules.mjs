@@ -3,7 +3,11 @@
 // rules for new migrations. Node built-ins only, so it runs before `yarn install` has anything to offer and in CI's
 // Lint step through the root `lint` script. Prints one line per finding and exits 1 when there is any.
 //
-// The pure parts (`findBannedStrings`, `checkMigrations`, `blankSql`) are exported for scripts/check-rules.test.mjs.
+// It also holds the mirror check (T153): a value that must be written in more than one place (Go beside TypeScript,
+// SQL beside zod, hex beside CSS) is a row in `MIRRORS`, and the copies are compared here.
+//
+// The pure parts (`findBannedStrings`, `checkMigrations`, `checkMirrors`, `blankSql`) are exported for
+// scripts/check-rules.test.mjs.
 
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
@@ -361,6 +365,680 @@ export function checkMigrations(files, after = MIGRATION_CHECK_AFTER) {
 
 const fileName = (path) => path.slice(path.lastIndexOf("/") + 1);
 
+// --- Mirrors ----------------------------------------------------------------------------------------------------
+
+const SECONDS_PER_MINUTE = 60;
+const MINUTES_PER_HOUR = 60;
+/** Seconds in each Go `time` unit a mirrored duration is written in. */
+const GO_UNIT_SECONDS = { Hour: MINUTES_PER_HOUR * SECONDS_PER_MINUTE, Minute: SECONDS_PER_MINUTE, Second: 1 };
+
+/** A Go duration (`8 * time.Hour`, `time.Second`) as whole seconds in text; anything else as it is, so it differs. */
+export function goDurationSeconds(capture) {
+  const match = /^(?:([\d_]+) \* )?time\.(Hour|Minute|Second)$/.exec(capture.trim());
+  if (!match) return capture.trim();
+  return String(Number((match[1] ?? "1").replaceAll("_", "")) * GO_UNIT_SECONDS[match[2]]);
+}
+
+/** A product of whole numbers (`8 * 60 * 60`) as its value in text; anything else as it is, so it differs. */
+export function productOf(capture) {
+  const factors = capture.split("*").map((factor) => factor.trim().replaceAll("_", ""));
+  return factors.every((factor) => /^\d+$/.test(factor))
+    ? String(factors.reduce((total, factor) => total * Number(factor), 1))
+    : capture.trim();
+}
+
+/**
+ * A normalize for a constant written as a sum of others (`SWAP_POOL_SIZE + COMMANDER_DECK_SIZE`): its value in text,
+ * each name read from `export const NAME = <number>;` in `files` (its `reads`, through the check's `read`). Anything
+ * it can't resolve stays as it is, so it differs.
+ */
+export function constantSum(files) {
+  const normalize = (capture, read) => {
+    const texts = files.map(read);
+    const terms = capture.split("+").map((term) => {
+      const name = term.trim();
+      if (/^\d[\d_]*$/.test(name)) return Number(normalizeCapture(name));
+      if (!/^[A-Z][A-Z0-9_]*$/.test(name)) return Number.NaN;
+      const pattern = new RegExp(`^export const ${name}(?:: \\w+)? = ([\\d_]+);`, "m");
+      const value = texts.map((text) => pattern.exec(text)?.[1]).find((found) => found !== undefined);
+      return value === undefined ? Number.NaN : Number(normalizeCapture(value));
+    });
+    return terms.every(Number.isFinite) ? String(terms.reduce((total, term) => total + term, 0)) : capture.trim();
+  };
+  return Object.assign(normalize, { reads: files });
+}
+
+const HEX_SHORT = /^#([0-9a-f])([0-9a-f])([0-9a-f])$/;
+const HEX_LONG = /^#[0-9a-f]{6}$/;
+const CHANNEL_TRIPLE = /^(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})$/;
+const CHANNEL_MAX = 255;
+const HEX_RADIX = 16;
+const HEX_PAIR = 2;
+
+/**
+ * An opaque colour as lowercase `#rrggbb`, however it is written: `#RGB`, `#rrggbb`, or the three decimal channels of
+ * an `rgb()` or `rgba()` (`119, 84, 34`), which a pattern captures without the alpha, so a copy at some opacity compares
+ * by its colour. Anything else (a named colour, `#rrggbbaa`, a channel over 255) stays as it is, so it differs.
+ */
+export function hexColour(capture) {
+  const text = capture.trim().toLowerCase();
+  const short = HEX_SHORT.exec(text);
+  if (short)
+    return `#${short
+      .slice(1)
+      .map((digit) => digit + digit)
+      .join("")}`;
+  if (HEX_LONG.test(text)) return text;
+  const channels = CHANNEL_TRIPLE.exec(text)?.slice(1).map(Number);
+  if (!channels || channels.some((channel) => channel > CHANNEL_MAX)) return capture.trim();
+  return `#${channels.map((channel) => channel.toString(HEX_RADIX).padStart(HEX_PAIR, "0")).join("")}`;
+}
+
+const LIST_ITEM = /"([^"]*)"|'([^']*)'|\.\.\.([A-Za-z_]\w*)/g;
+
+/**
+ * A normalize for a list, however a language writes it: quoted strings (`["W", "U"]`, `array['a', 'b']`) or, with no
+ * quotes at all, a regex alternation (`a|b`). Its items joined by commas, in order, or `sorted` where only membership
+ * counts. A `...NAME` spread takes the items of `const NAME … = [ … ];` in `spreadsFrom` (its `reads`, through the
+ * check's `read`). A spread it can't resolve leaves the text as it is, so it differs.
+ */
+export function listOf({ sorted = false, spreadsFrom = [] } = {}) {
+  const normalize = (capture, read) => {
+    const texts = spreadsFrom.map(read);
+    const itemsOf = (text, seen) => {
+      const items = [];
+      for (const [, double, single, spread] of text.matchAll(LIST_ITEM)) {
+        if (spread === undefined) {
+          items.push(double ?? single);
+          continue;
+        }
+        const declared = new RegExp(`^(?:export )?const ${spread}\\b[^=]*=\\s*\\[([^\\]]*)\\]`, "m");
+        const body = seen.has(spread) ? undefined : texts.map((source) => declared.exec(source)?.[1]).find((found) => found !== undefined);
+        const resolved = body === undefined ? undefined : itemsOf(body, new Set([...seen, spread]));
+        if (resolved === undefined) return undefined;
+        items.push(...resolved);
+      }
+      return items;
+    };
+    const quoted = capture.match(LIST_ITEM) !== null;
+    const items = quoted ? itemsOf(capture, new Set()) : capture.split("|").map((item) => item.trim());
+    if (items === undefined) return capture.trim();
+    return (sorted ? [...items].sort() : items).join(",");
+  };
+  return Object.assign(normalize, { reads: spreadsFrom });
+}
+
+const GLOBALS_CSS = "apps/web/src/app/globals.css";
+const ADMIN_THEME = "apps/web/src/components/admin/theme.ts";
+const SHARE_PLATE = "apps/web/src/lib/server/share-plate.tsx";
+/** A quoted hex value, for `colourEntry`. */
+const HEX_VALUE = String.raw`"(#[0-9A-Fa-f]+)"`;
+/** A quoted `rgba(r, g, b, a)`, for `colourEntry`: the channels are compared, the alpha is the copy's own. */
+const RGBA_CHANNELS = String.raw`"rgba\((\d+, \d+, \d+), [\d.]+\)"`;
+
+/**
+ * One entry of a `const NAME = { … }` object of colours, matched inside that object only (a lookbehind, so a finding
+ * names the entry's line). `value` is the entry's value with one capture: a quoted hex unless given.
+ */
+const colourEntry = (file, object, key, value = HEX_VALUE) => ({
+  file,
+  pattern: new RegExp(String.raw`(?<=^const ${object}\b[^=]*= \{[^}]*?^\s*)${key}: ${value}`, "m"),
+  normalize: hexColour,
+});
+/** A mirror row for a colour token: its hex in globals.css decides it, and `copies` write it out. */
+const colourRow = (token, what, copies) => ({
+  id: `colour-${token}`,
+  what: `--${token}, ${what}`,
+  places: [{ file: GLOBALS_CSS, pattern: new RegExp(String.raw`^\s*--${token}: (#[0-9A-Fa-f]+);`, "m"), normalize: hexColour }, ...copies],
+});
+
+/**
+ * Mirrors: one value written in more than one place because the places can't import each other. A row names the value
+ * (`id`, and `what` it is in plain words) and its `places`, the first of which decides it (the owner). A place is:
+ *
+ * - `{ file, pattern }`: the first match of `pattern` in that file;
+ * - `{ migration: pattern, definition }`: for a value inside a function or a table. `definition` (`sqlFunction(name)`,
+ *   `sqlTable(name)`) finds the newest migration that defines it, and `pattern` must match inside that one statement:
+ *   a function re-created with the value written another way, or without it, is a finding, never a read of the old one;
+ * - `{ migration: pattern }`: for a seed, which no statement owns. The last match in the newest migration the pattern
+ *   matches at all. A later migration that writes the value in another shape is invisible to it: widen the pattern
+ *   when one does.
+ *
+ * SQL comments are left out of both, inside function bodies too. Every pattern has exactly one capture group, the value. Captures are compared as
+ * text after `normalizeCapture` (so `60_000` equals `60000`); a place whose copy is spelled differently (a quoted list,
+ * a duration, a hex colour's case) gives its own `normalize(capture, read)`. `read(path)` is the text of a file the
+ * check holds, for a normalize that follows a name to its value: list those files as the function's `reads` so the
+ * check loads them, and never open a file from a normalize. A pattern that matches nothing is a finding too: a mirror
+ * that stops looking is worse than none.
+ */
+export const MIRRORS = [
+  {
+    id: "deck-cap",
+    what: "the most lines a deck can list",
+    places: [
+      { file: "packages/core/src/contract/schemas.ts", pattern: /^export const MAX_DECK_ENTRIES = ([\d_]+);/m },
+      // The seeds of app_config.decks.maxCards (save_deck's cap) and app_config.serving_limits.deckCards (the serving clamp).
+      { migration: /"maxCards":\s*(\d+)/ },
+      { migration: /"deckCards":\s*(\d+)/ },
+      // save_deck's fallback for a missing decks row.
+      { migration: /->> 'maxCards'\)::integer, (\d+)\)/, definition: sqlFunction("save_deck") },
+    ],
+  },
+  {
+    id: "add-pool",
+    what: "how many widely played candidates a request scores before grouping cards to add",
+    places: [
+      { file: "packages/core/src/scoring/rank.ts", pattern: /^export const ADD_POOL_SIZE = ([\d_]+);/m },
+      // The seed of app_config.serving_limits.poolCards, the most pool cards a serving read returns.
+      { migration: /"poolCards":\s*(\d+)/ },
+      // The p_limit defaults of serving_build_pool and serving_add_pool.
+      { migration: /\bp_limit integer default (\d+)/, definition: sqlFunction("serving_build_pool") },
+      { migration: /\bp_limit integer default (\d+)/, definition: sqlFunction("serving_add_pool") },
+    ],
+  },
+  {
+    id: "substitutes-depth",
+    what: "the shared swap pool: how many substitutes a card stores per colour identity",
+    places: [
+      {
+        file: "packages/core/src/scoring/rank.ts",
+        pattern: /^export const SHARED_SWAP_POOL = ([\w +]+);/m,
+        normalize: constantSum(["packages/core/src/scoring/rank.ts", "packages/core/src/formats/commander/validate.ts"]),
+      },
+      // The seed of app_config.precompute.substitutesDepth (precompute-substitutes.ts falls back to the constant).
+      { migration: /"substitutesDepth":\s*(\d+)/ },
+    ],
+  },
+  {
+    id: "deck-size",
+    what: "the cards in a Commander deck, commanders included",
+    places: [
+      { file: "packages/core/src/formats/commander/validate.ts", pattern: /^export const COMMANDER_DECK_SIZE = ([\d_]+);/m },
+      // The crawl's adapters: a list of any other size is not a Commander deck and is skipped.
+      { file: "services/search-api/internal/archidekt/deck.go", pattern: /^const deckSize = (\d+)$/m },
+      { file: "services/search-api/internal/moxfield/deck.go", pattern: /^const deckSize = (\d+)$/m },
+      // home_showcase lists only complete decks among the latest.
+      { migration: /\bc_deck_cards constant integer := (\d+);/, definition: sqlFunction("home_showcase") },
+    ],
+  },
+  {
+    id: "game-changers-from",
+    what: "the lowest bracket offered Game Changers by default",
+    places: [
+      { file: "packages/core/src/formats/commander/bracket.ts", pattern: /^export const GAME_CHANGERS_FROM_BRACKET: Bracket = (\d+);/m },
+      // The SQL test that holds app_config.brackets.gameChangerLimits to it: none allowed below, some from it.
+      { file: "supabase/tests/bracket-rules.sql", pattern: /^\\set game_changers_from (\d+)$/m },
+    ],
+  },
+  {
+    id: "crawl-hour",
+    what: "the hour (UTC) the daily crawl starts",
+    places: [
+      { file: "packages/core/src/worker/index.ts", pattern: /^\s*crawlHourUtc: (\d+),/m },
+      // The seed of app_config.worker.crawlHourUtc: `'crawlHourUtc', 10` (the first seed) or `'{crawlHourUtc}', '8'` (jsonb_set).
+      { migration: /'\{?crawlHourUtc\}?',\s*'?(\d+)/ },
+    ],
+  },
+  {
+    id: "crawl-run-duration",
+    what: "the crawl's daily allowance when app_config.<source> has no runMinutes, in seconds",
+    places: [
+      {
+        file: "packages/core/src/crawl/schedule.ts",
+        pattern: /^export const DEFAULT_CRAWL_RUN_MINUTES = ([\d_]+);/m,
+        normalize: (capture) => String(Number(normalizeCapture(capture)) * SECONDS_PER_MINUTE),
+      },
+      // The crawl's own fallback, which it runs to when the row has none.
+      { file: "services/search-api/internal/crawl/policy.go", pattern: /^\s*fallbackRunDuration = (.+)$/m, normalize: goDurationSeconds },
+    ],
+  },
+  {
+    id: "crawl-stale-claim",
+    what: "how long a crawl's claim stays live when app_config.<source> has no staleClaimSeconds, in seconds",
+    places: [
+      {
+        file: "packages/core/src/crawl/schedule.ts",
+        pattern: /^export const DEFAULT_CRAWL_STALE_CLAIM_SECONDS = ([\d_ *]+);/m,
+        normalize: productOf,
+      },
+      // The crawl's own fallback, by which it takes a claim over.
+      { file: "services/search-api/internal/crawl/policy.go", pattern: /^\s*fallbackStaleClaim = (.+)$/m, normalize: goDurationSeconds },
+    ],
+  },
+  {
+    id: "user-agent",
+    what: "the User-Agent every outbound request sends",
+    places: [
+      { file: "packages/core/src/index.ts", pattern: /^export const USER_AGENT =\s*'([^']*)';/m },
+      // The Go crawl's copy, which colly sends to Archidekt.
+      { file: "services/search-api/internal/crawl/fetcher.go", pattern: /^const userAgent = "([^"]*)"$/m },
+    ],
+  },
+  {
+    id: "deck-name",
+    what: "the longest deck name",
+    places: [
+      { file: "packages/core/src/contract/schemas.ts", pattern: /^export const MAX_DECK_NAME_CHARS = ([\d_]+);/m },
+      // The seed of app_config.decks.maxNameChars.
+      { migration: /"maxNameChars":\s*(\d+)/ },
+      // Each function's fallback for a missing decks row. One place per function on purpose: they share the literal's
+      // shape, and each is re-created on its own.
+      { migration: /config ->> 'maxNameChars'\)::integer, (\d+)\)/, definition: sqlFunction("save_deck") },
+      { migration: /config ->> 'maxNameChars'\)::integer, (\d+)\)/, definition: sqlFunction("copy_deck") },
+      { migration: /config ->> 'maxNameChars'\)::integer, (\d+)\)/, definition: sqlFunction("duplicate_deck") },
+      {
+        migration: /'maxNameChars'\)::integer from public\.app_config where key = 'decks'\), (\d+)\)/,
+        definition: sqlFunction("rename_deck"),
+      },
+      {
+        migration: /'maxNameChars'\)::integer from public\.app_config where key = 'decks'\), (\d+)\)/,
+        definition: sqlFunction("admin_rename_deck"),
+      },
+      // decks.name's check.
+      { migration: /\bname text not null check \(char_length\(name\) between 1 and (\d+)\)/, definition: sqlTable("decks") },
+    ],
+  },
+  {
+    id: "budget-bound",
+    what: "the largest dollar amount a budget field takes",
+    places: [
+      { file: "packages/core/src/contract/schemas.ts", pattern: /^export const MAX_BUDGET_USD = ([\d_]+);/m },
+      // save_deck's fallback for app_config.decks.maxBudgetUsd (no migration seeds it).
+      { migration: /'maxBudgetUsd'\)::numeric, (\d+)\)/, definition: sqlFunction("save_deck") },
+    ],
+  },
+  {
+    id: "stat-choices",
+    what: "the most Deck stats choices a deck holds",
+    places: [
+      { file: "packages/core/src/contract/schemas.ts", pattern: /^export const MAX_STAT_CHOICES = ([\d_]+);/m },
+      // save_deck's fallback for app_config.decks.maxStatChoices (no migration seeds it).
+      { migration: /'maxStatChoices'\)::integer, (\d+)\)/, definition: sqlFunction("save_deck") },
+    ],
+  },
+  {
+    id: "stat-key-chars",
+    what: "the longest Deck stats line key",
+    places: [
+      { file: "packages/core/src/contract/schemas.ts", pattern: /^const MAX_STAT_LINE_KEY_CHARS = ([\d_]+);/m },
+      // save_deck's fallback for app_config.decks.maxStatChoiceKeyChars (no migration seeds it).
+      { migration: /'maxStatChoiceKeyChars'\)::integer, (\d+)\)/, definition: sqlFunction("save_deck") },
+    ],
+  },
+  {
+    id: "card-copies",
+    what: "the most copies of one card a collection holds",
+    places: [
+      { file: "packages/core/src/contract/schemas.ts", pattern: /^export const MAX_CARD_COPIES = ([\d_]+);/m },
+      // The quantity checks of collection_items and of the import staging rows.
+      { migration: /\bquantity integer not null check \(quantity between 1 and (\d+)\)/, definition: sqlTable("collection_items") },
+      { migration: /\bquantity integer not null check \(quantity between 1 and (\d+)\)/, definition: sqlTable("collection_import_rows") },
+      // The caps in commit_collection_import and set_collection_card_quantity.
+      { migration: /quantity_cap_copies constant integer := (\d+);/, definition: sqlFunction("commit_collection_import") },
+      { migration: /if wanted > (\d+) then/, definition: sqlFunction("set_collection_card_quantity") },
+    ],
+  },
+  {
+    id: "collection-rows-per-call",
+    what: "the most collection rows one call sends",
+    places: [
+      { file: "packages/core/src/contract/schemas.ts", pattern: /^export const MAX_COLLECTION_ROWS_PER_CALL = ([\d_]+);/m },
+      // save_collection_rows refuses a larger batch.
+      { migration: /if batch_size > (\d+) then/, definition: sqlFunction("save_collection_rows") },
+    ],
+  },
+  {
+    id: "import-rows",
+    what: "the most rows one collection import carries",
+    places: [
+      { file: "apps/web/src/lib/constants.ts", pattern: /^export const COLLECTION_MAX_IMPORT_ROWS = ([\d_]+);/m },
+      // The seed of app_config.collections.maxImportRows, and save_collection_rows's fallback for it.
+      { migration: /"maxImportRows":\s*(\d+)/ },
+      {
+        migration: /'maxImportRows'\)::integer from public\.app_config where key = 'collections'\), (\d+)\)/,
+        definition: sqlFunction("save_collection_rows"),
+      },
+    ],
+  },
+  {
+    id: "site-alert-chars",
+    what: "the longest site alert",
+    places: [
+      { file: "apps/web/src/lib/constants.ts", pattern: /^export const SITE_ALERT_MAX_CHARS = ([\d_]+);/m },
+      // admin_set_site_alert's check and its message.
+      { migration: /if char_length\(v_text\) > (\d+) then/, definition: sqlFunction("admin_set_site_alert") },
+      { migration: /'An alert is at most (\d+) characters\.'/, definition: sqlFunction("admin_set_site_alert") },
+    ],
+  },
+  {
+    id: "search-collections",
+    what: "the search index's four collection names",
+    places: [
+      // In order, so each name pairs with its constant: cards, tags, commanders, commander_cards.
+      {
+        file: "packages/core/src/search/documents.ts",
+        // The four `export const <NAME>_COLLECTION = '…';` lines, one after the other, in either quote.
+        pattern: new RegExp(
+          `^(${["CARDS", "TAGS", "COMMANDERS", "COMMANDER_CARDS"]
+            .map((name) => `export const ${name}_COLLECTION = ["'][^"']*["'];`)
+            .join("\\s*")})`,
+          "m",
+        ),
+        normalize: listOf(),
+      },
+      // The search API's read endpoints name their own collection.
+      {
+        file: "services/search-api/internal/api/server.go",
+        // The four `<name>Collection = "…"` lines of its const block.
+        pattern: new RegExp(
+          `^\\s*(${["cards", "tags", "commanders", "commanderCards"].map((name) => `${name}Collection\\s*= "[^"]*"`).join("\\s*")})`,
+          "m",
+        ),
+        normalize: listOf(),
+      },
+    ],
+  },
+  {
+    id: "search-color-letters",
+    what: "the colour letters the index filters on",
+    places: [
+      // The order is the bitmask's here; the Go side only asks which letters a deck lacks, so membership is compared.
+      {
+        file: "packages/core/src/search/documents.ts",
+        pattern: /^export const COLOR_LETTERS = (\[[^\]]*\]) as const;/m,
+        normalize: listOf({ sorted: true }),
+      },
+      {
+        file: "services/search-api/internal/api/read.go",
+        pattern: /^var colorLetters = \[\.\.\.\]string(\{[^}]*\})$/m,
+        normalize: listOf({ sorted: true }),
+      },
+    ],
+  },
+  {
+    id: "curve-top",
+    what: "the mana value the curve's last bar starts at (the deckbuilder's 7+)",
+    places: [
+      { file: "packages/core/src/journey/deck-stats.ts", pattern: /^export const CURVE_TOP_MANA_VALUE = ([\d_]+);/m },
+      // The index's bar filter, and the Postgres fallback's default (the app passes the constant).
+      { file: "services/search-api/internal/api/read.go", pattern: /^const manaValueTop = (\d+)$/m },
+      { migration: /\bp_mana_value_top integer default (\d+)/, definition: sqlFunction("search_cards_filtered") },
+    ],
+  },
+  {
+    id: "card-types",
+    what: "the types the deckbuilder's type filter matches (the legendary supertype and the eight card types)",
+    places: [
+      // cardTypes writes the index's card_types; both sides only test membership, so the order is not compared.
+      {
+        file: "packages/core/src/scoring/add.ts",
+        pattern: /^export const TYPE_FILTERS = (\[[^\]]*\]) as const satisfies readonly CardTypeFilter\[\];/m,
+        normalize: listOf({ sorted: true }),
+      },
+      // The Postgres fallback's public.card_types, and the search API's closed set of filter values.
+      { migration: /\bunnest\(array(\[[^\]]*\])\)/, definition: sqlFunction("card_types"), normalize: listOf({ sorted: true }) },
+      {
+        file: "services/search-api/internal/api/server.go",
+        pattern: /^var categoryShape = regexp\.MustCompile\(`\^\(([a-z|]+)\)\$`\)$/m,
+        normalize: listOf({ sorted: true }),
+      },
+    ],
+  },
+  {
+    id: "card-category",
+    what: "the order a card's one category is picked in, land first: the deck groups, the shopping list, the slot rung",
+    places: [
+      // cardCategory writes the index's card_category; the first type in the list that the front face has wins.
+      {
+        file: "packages/core/src/scoring/add.ts",
+        pattern: /^export const CATEGORY_PRECEDENCE: readonly CardCategory\[\] = (\[[^\]]*\]);/m,
+        normalize: listOf(),
+      },
+      // The Postgres twin, which cards_slot_pool is built on. Compared in order: the first match wins here too.
+      { migration: /\bunnest\(array(\[[^\]]*\])\)/, definition: sqlFunction("card_category"), normalize: listOf() },
+    ],
+  },
+  {
+    id: "loose-name-key",
+    what: "what a loose name key strips from a normalized name",
+    places: [
+      // The text of the pattern: `[^a-z0-9]+` reads the same in JavaScript and in Postgres's regex dialect.
+      { file: "packages/core/src/parse/name-resolver.ts", pattern: /^const LOOSE_KEY_PATTERN = \/(.+)\/g;$/m },
+      // card_names.name_loose, the stored key. An `alter table … add column` defines it, not card_names's
+      // `create table`, and sqlTable has no twin for that, so the definition names the statement itself.
+      {
+        migration: /\bname_loose text generated always as \(regexp_replace\(name_normalized, '([^']*)', '', 'g'\)\)/,
+        definition: /alter table public\.card_names\s+add column name_loose\b/,
+      },
+      // The keys resolve_card_names, search_cards and search_cards_filtered make from what was typed, to meet it.
+      { migration: /\bcn\.name_loose = regexp_replace\(u\.input, '([^']*)', '', 'g'\)/, definition: sqlFunction("resolve_card_names") },
+      { migration: /\bregexp_replace\(p_query, '([^']*)', '', 'g'\) as loose/, definition: sqlFunction("search_cards") },
+      {
+        migration: /\bloose text := regexp_replace\(coalesce\(p_query, ''\), '([^']*)', '', 'g'\)/,
+        definition: sqlFunction("search_cards_filtered"),
+      },
+    ],
+  },
+  // Tagger tag ids the site reads from app_config and the evaluations, which run from snapshots without that row, copy.
+  // The owner is the row's seed: hosted's row is the live value, which no file can check.
+  {
+    id: "land-entry-tapped-tag",
+    what: "Tagger's tapland tag: lands that always enter tapped",
+    places: [
+      // The seed of app_config.land_entry.tappedTagId, which serving_build_pool reads.
+      { migration: /'tappedTagId',\s*'([0-9a-f-]{36})'/ },
+      { file: "apps/worker/src/jobs/eval-holdout.ts", pattern: /^export const TAPLAND_TAG_ID = '([0-9a-f-]{36})';/m },
+    ],
+  },
+  {
+    id: "land-entry-conditional-tag",
+    what: "Tagger's conditional-tapland tag: lands that may enter untapped",
+    places: [
+      // The seed of app_config.land_entry.conditionalTagId, which serving_build_pool reads.
+      { migration: /'conditionalTagId',\s*'([0-9a-f-]{36})'/ },
+      { file: "apps/worker/src/jobs/eval-holdout.ts", pattern: /^export const CONDITIONAL_TAPLAND_TAG_ID = '([0-9a-f-]{36})';/m },
+    ],
+  },
+  {
+    id: "removal-tag",
+    what: "Tagger's removal tag, the Removal role",
+    places: [
+      // The seed of app_config.deck_role_targets' Removal role, which card_roles and Deck stats read.
+      { migration: /"tagId":\s*"([0-9a-f-]{36})",\s*"label":\s*"Removal"/ },
+      { file: "apps/worker/src/jobs/eval-build-checklist.ts", pattern: /^const REMOVAL_TAG_ID = '([0-9a-f-]{36})';/m },
+    ],
+  },
+  {
+    id: "sweeper-tag",
+    what: "Tagger's sweeper tag, the board-wipe mode exclusive of spot removal",
+    places: [
+      // The first mode of the first group in the seed of app_config.functional_tag_exclusive_groups (swap candidates); a
+      // lookbehind, so a finding names the id's line.
+      {
+        migration:
+          /(?<='functional_tag_exclusive_groups',\s*jsonb_build_object\(\s*'penalty',\s*[\d.]+,\s*'groups',\s*jsonb_build_array\(\s*jsonb_build_array\(\s*)'([0-9a-f-]{36})'/,
+      },
+      { file: "apps/worker/src/jobs/eval-build-checklist.ts", pattern: /^const SWEEPER_TAG_ID = '([0-9a-f-]{36})';/m },
+    ],
+  },
+  // Colour tokens that code outside CSS writes out: Material UI does colour maths on its palette (admin/theme.ts),
+  // Satori reads no CSS variables (the share plate), and the browser's theme-color is a meta tag (layout.tsx). The
+  // share plate's `vignette` (the body's edge darkening, a literal in globals.css's body background) and `shadow` (plain
+  // black) copy no token, so no row checks them.
+  colourRow("paper", "the sheet", [colourEntry(ADMIN_THEME, "PALETTE", "paper"), colourEntry(SHARE_PLATE, "COLOURS", "paper")]),
+  colourRow("paper-raised", "tiles, inputs and popovers on a sheet", [colourEntry(ADMIN_THEME, "PALETTE", "paperRaised")]),
+  colourRow("paper-recessed", "muted fills on a sheet", [colourEntry(ADMIN_THEME, "PALETTE", "paperRecessed")]),
+  colourRow("ink", "the text", [colourEntry(ADMIN_THEME, "PALETTE", "ink")]),
+  colourRow("ink-soft", "secondary text", [colourEntry(ADMIN_THEME, "PALETTE", "inkSoft")]),
+  colourRow("espresso", "the one interactive colour on paper", [colourEntry(ADMIN_THEME, "PALETTE", "espresso")]),
+  colourRow("cut", "the cut and error red", [colourEntry(ADMIN_THEME, "PALETTE", "cut")]),
+  colourRow("add", "the add and success green", [colourEntry(ADMIN_THEME, "PALETTE", "add")]),
+  colourRow("replace", "the swap slate", [colourEntry(ADMIN_THEME, "PALETTE", "replace")]),
+  colourRow("brass-deep", "a sheet's aged rim and the amber of warnings", [
+    colourEntry(ADMIN_THEME, "PALETTE", "warning"),
+    colourEntry(SHARE_PLATE, "COLOURS", "brassDeep"),
+    colourEntry(SHARE_PLATE, "COLOURS", "rim", RGBA_CHANNELS),
+  ]),
+  colourRow("brass", "the gilt: frames, rims and rules", [
+    colourEntry(SHARE_PLATE, "COLOURS", "brass"),
+    colourEntry(SHARE_PLATE, "COLOURS", "rimGlow", RGBA_CHANNELS),
+  ]),
+  colourRow("brass-light", "the gilt's highlight", [colourEntry(SHARE_PLATE, "COLOURS", "brassLight")]),
+  colourRow("wood", "the walnut's base", [colourEntry(SHARE_PLATE, "COLOURS", "wood")]),
+  colourRow("wood-bar", "the dark bar over the wood (onyx 950)", [
+    colourEntry(SHARE_PLATE, "COLOURS", "artGround"),
+    colourEntry(SHARE_PLATE, "COLOURS", "artShadow", RGBA_CHANNELS),
+    { file: "apps/web/src/app/layout.tsx", pattern: /^const THEME_COLOR = "(#[0-9A-Fa-f]+)";/m, normalize: hexColour },
+  ]),
+];
+
+/** A capture as it is compared: trimmed, and a number without its digit separators. */
+export function normalizeCapture(capture) {
+  const text = capture.trim();
+  return /^\d[\d_]*$/.test(text) ? text.replaceAll("_", "") : text;
+}
+
+/**
+ * The pattern for the statement that defines a public SQL function, for a migration place's `definition`. Any case and
+ * any spacing: a definition written `CREATE OR REPLACE FUNCTION`, or with its `(` on the next line, is still the newest.
+ */
+export function sqlFunction(name) {
+  return new RegExp(`create\\s+(?:or\\s+replace\\s+)?function\\s+public\\.${name}\\s*\\(`, "i");
+}
+/** The pattern for the statement that creates a public table, for a migration place's `definition`; any case and spacing. */
+export function sqlTable(name) {
+  return new RegExp(`create\\s+table\\s+(?:if\\s+not\\s+exists\\s+)?public\\.${name}\\s*\\(`, "i");
+}
+
+/**
+ * The SQL with every comment replaced by spaces, inside function bodies too (`blankSql` with `keepLiterals` steps over
+ * a dollar-quoted body whole, comments and all), so a value a comment remembers is never read as the value that runs.
+ * String literals stay; newlines and length are kept, so offsets still give line numbers.
+ */
+export function blankSqlComments(sql) {
+  const out = sql.split("");
+  const blank = (from, to) => {
+    for (let index = from; index < to; index++) if (out[index] !== "\n") out[index] = " ";
+  };
+  let index = 0;
+  while (index < sql.length) {
+    const rest = sql.slice(index, index + 2);
+    if (rest === "--") {
+      const end = sql.indexOf("\n", index);
+      const stop = end === -1 ? sql.length : end;
+      blank(index, stop);
+      index = stop;
+    } else if (rest === "/*") {
+      const end = sql.indexOf("*/", index + 2);
+      const stop = end === -1 ? sql.length : end + 2;
+      blank(index, stop);
+      index = stop;
+    } else if (sql[index] === "'") {
+      // A string literal, with '' for a quote inside it: a `--` in one is text, not a comment.
+      let stop = index + 1;
+      while (stop < sql.length) {
+        if (sql[stop] === "'" && sql[stop + 1] === "'") stop += 2;
+        else if (sql[stop] === "'") break;
+        else stop++;
+      }
+      index = stop + 1;
+    } else {
+      index++;
+    }
+  }
+  return out.join("");
+}
+
+const withoutGlobal = (pattern) => new RegExp(pattern.source, pattern.flags.replace("g", ""));
+const withGlobal = (pattern) => new RegExp(pattern.source, pattern.flags.includes("g") ? pattern.flags : `${pattern.flags}g`);
+
+/** Where one place's value is: `{ path, line, value }`, or `{ path, line, problem }` when it can't be read. */
+function readMirrorPlace(place, texts, migrations) {
+  const pattern = place.file ? place.pattern : place.migration;
+  const read = (path) => texts.get(path) ?? "";
+  // `text` is what the match was made in and `from` where that text starts in the file, for the line number.
+  const valueOf = (path, text, match, from = 0) => {
+    const line = lineAt(text, from + match.index);
+    if (match[1] === undefined) return { path, line, problem: "its pattern has no capture group" };
+    return { path, line, value: (place.normalize ?? normalizeCapture)(match[1], read) };
+  };
+  if (place.file) {
+    const text = texts.get(place.file);
+    if (text === undefined) return { path: place.file, line: 1, problem: "the file is gone" };
+    const match = withoutGlobal(pattern).exec(text);
+    return match ? valueOf(place.file, text, match) : { path: place.file, line: 1, problem: `nothing here matches ${pattern}` };
+  }
+  if (place.definition) {
+    const defining = withGlobal(place.definition);
+    for (const { path, text } of migrations) {
+      const sql = blankSqlComments(text);
+      const starts = [...sql.matchAll(defining)];
+      if (starts.length === 0) continue;
+      // The defining statement runs to its `;`: with bodies and literals blanked, the first one after it starts.
+      const from = starts[starts.length - 1].index;
+      const end = blankSql(text).indexOf(";", from);
+      const match = withoutGlobal(pattern).exec(sql.slice(from, end === -1 ? sql.length : end));
+      if (match) return valueOf(path, sql, match, from);
+      return {
+        path,
+        line: lineAt(sql, from),
+        problem: `the newest statement matching ${place.definition} holds nothing matching ${pattern}`,
+      };
+    }
+    return { path: MIGRATIONS_DIR, line: 1, problem: `no migration matches ${place.definition}` };
+  }
+  const everywhere = withGlobal(pattern);
+  for (const { path, text } of migrations) {
+    const sql = blankSqlComments(text);
+    const matches = [...sql.matchAll(everywhere)];
+    if (matches.length > 0) return valueOf(path, sql, matches[matches.length - 1]);
+  }
+  return { path: MIGRATIONS_DIR, line: 1, problem: `no migration matches ${pattern}` };
+}
+
+/**
+ * Findings of the mirror rows: `{ path, line, rule: "mirror", message }`. `files` holds every file a row names and
+ * the migrations, as `{ path, text }`. A place that can't be read is a finding; so is each place whose value differs
+ * from the owner's, naming both.
+ */
+export function checkMirrors(mirrors, files) {
+  const texts = new Map(files.map(({ path, text }) => [path, text]));
+  const newestFirst = files
+    .filter(({ path }) => path.startsWith(MIGRATIONS_DIR) && path.endsWith(".sql"))
+    .sort((a, b) => (fileName(a.path) < fileName(b.path) ? 1 : -1));
+  const findings = [];
+  for (const { id, what, places } of mirrors) {
+    const found = places.map((place) => readMirrorPlace(place, texts, newestFirst));
+    for (const { path, line, problem } of found.filter((place) => place.problem)) {
+      findings.push({
+        path,
+        line,
+        rule: "mirror",
+        message: `${id} (${what}): ${problem}. The value moved or was renamed: point the row in scripts/check-rules.mjs MIRRORS at where it is now`,
+      });
+    }
+    const [owner, ...copies] = found;
+    if (owner.problem) continue;
+    for (const copy of copies) {
+      if (copy.problem || copy.value === owner.value) continue;
+      findings.push({
+        path: copy.path,
+        line: copy.line,
+        rule: "mirror",
+        message: `${id} (${what}): ${copy.value} here, ${owner.value} at ${owner.path}:${owner.line}, which decides it. Make them the same (a database value changes by a new migration)`,
+      });
+    }
+  }
+  return findings;
+}
+
+/** The files the mirror rows name, migrations aside: each place's own file and the files its `normalize` reads. */
+export const mirrorFiles = (mirrors) => [
+  ...new Set(
+    mirrors.flatMap(({ places }) => places.flatMap((place) => [...(place.file ? [place.file] : []), ...(place.normalize?.reads ?? [])])),
+  ),
+];
+
 // Room for `git ls-files` on a repo many times this one's size; Node's default (1 MiB) is too small already.
 const GIT_LS_FILES_MAX_BYTES = 64 * 1024 * 1024;
 
@@ -389,6 +1067,10 @@ function main() {
     .filter((path) => path.startsWith(MIGRATIONS_DIR) && path.endsWith(".sql") && !path.slice(MIGRATIONS_DIR.length).includes("/"))
     .map((path) => ({ path, text: read(path) }));
   findings.push(...checkMigrations(migrations));
+  const mirrored = mirrorFiles(MIRRORS)
+    .filter((path) => existsSync(join(root, path)))
+    .map((path) => ({ path, text: read(path) }));
+  findings.push(...checkMirrors(MIRRORS, [...mirrored, ...migrations]));
 
   for (const { path, line, rule, message } of findings) console.log(`${path}:${line}  ${rule}  ${message}`);
   if (findings.length > 0) process.exitCode = 1;

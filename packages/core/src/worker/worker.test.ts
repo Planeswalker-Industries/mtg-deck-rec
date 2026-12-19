@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { crawlDuty, crawlDutySource, nextDailyRun, nextIntervalRun, nextWorkerRuns, WORKER_DUTIES, WORKER_REQUEST_DUTY } from './index';
+import {
+  crawlDuty,
+  crawlDutySource,
+  DEFAULT_WORKER_SCHEDULE,
+  nextDailyRun,
+  nextIntervalRun,
+  nextWorkerRuns,
+  WORKER_DUTIES,
+  WORKER_REQUEST_DUTY,
+  workerSchedule,
+  workerScheduleSchema,
+} from './index';
 
 const NOW = Date.parse('2026-11-25T12:00:00Z');
 
@@ -99,5 +110,55 @@ describe('duties', () => {
     expect(WORKER_DUTIES).toContain('topdeck');
     for (const duty of ['', 'crawl:', 'Collate', 'topdecks', 'collate; drop table', 'crawl:Archidekt'])
       expect(WORKER_REQUEST_DUTY.test(duty), duty).toBe(false);
+  });
+});
+
+describe('workerScheduleSchema', () => {
+  // app_config.worker as the migrations leave it (supabase/migrations, through 20261218000200_crawl_hour_seed.sql).
+  const SEEDED = {
+    retryHours: 6,
+    pollSeconds: 5,
+    crawlHourUtc: 8,
+    crawlSources: ['archidekt'],
+    baselineHourUtc: 4,
+    edhrecEveryDays: 7,
+    topdeckEveryDays: 7,
+    crawlResumeMinutes: 10,
+    crawlResumesPerDay: 3,
+    collateEveryMinutes: 30,
+    globalPairsEveryDays: 7,
+    substitutesRebuildDays: 60,
+  };
+
+  it('accepts the seeded row, which is the defaults', () => {
+    expect(workerScheduleSchema.safeParse(SEEDED).success).toBe(true);
+    expect(workerSchedule(SEEDED)).toEqual(DEFAULT_WORKER_SCHEDULE);
+    expect(workerScheduleSchema.safeParse(DEFAULT_WORKER_SCHEDULE).success).toBe(true);
+  });
+  it('accepts a partial row, and the worker fills the rest from the defaults', () => {
+    expect(workerScheduleSchema.safeParse({ crawlHourUtc: 14 }).success).toBe(true);
+    expect(workerScheduleSchema.safeParse({}).success).toBe(true);
+    expect(workerSchedule({ crawlHourUtc: 14, substitutesRebuildDays: null })).toEqual({ ...DEFAULT_WORKER_SCHEDULE, crawlHourUtc: 14 });
+    expect(workerSchedule(undefined)).toEqual(DEFAULT_WORKER_SCHEDULE);
+  });
+  it('does not refuse a key it does not name: the editor keeps it as it is', () => {
+    const parsed = workerScheduleSchema.safeParse({ ...SEEDED, someLaterKey: 1 });
+    expect(parsed.success).toBe(true);
+  });
+  it('refuses a value out of bounds, naming the key', () => {
+    for (const [key, value] of [
+      ['crawlHourUtc', 24],
+      ['pollSeconds', 0],
+      ['crawlResumesPerDay', 25],
+      ['substitutesRebuildDays', 366],
+      ['retryHours', 1.5],
+      ['crawlSources', ['archidekt', 'archidekt']],
+      ['crawlSources', ['Archidekt']],
+    ] as const) {
+      const parsed = workerScheduleSchema.safeParse({ ...SEEDED, [key]: value });
+      expect(parsed.success, key).toBe(false);
+      expect(parsed.error?.issues[0]?.path[0], key).toBe(key);
+    }
+    expect(workerScheduleSchema.safeParse({ ...SEEDED, crawlResumesPerDay: 0 }).success).toBe(true);
   });
 });

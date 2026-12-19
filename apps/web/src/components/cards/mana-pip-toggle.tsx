@@ -42,8 +42,8 @@ export function ManaSymbol({ symbol }: { symbol: string }) {
 }
 
 /** The gold multicolour pip: a gold disc with a sheen across it, ringed in black, as the colour pie's own "M" symbol. */
-const GOLD_EDGE = "#cca651";
-const GOLD_SHEEN = "#e2d7c3";
+const GOLD_EDGE = "var(--mana-gold)";
+const GOLD_SHEEN = "var(--mana-gold-sheen)";
 /** The ring's middle radius and width, on a disc of radius 256. */
 const GOLD_RING_R = 167.75;
 const GOLD_RING_W = 55.5;

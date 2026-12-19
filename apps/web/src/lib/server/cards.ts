@@ -60,8 +60,6 @@ const PARTNER_KINDS: ReadonlySet<string> = new Set<PartnerKind>([
 ]);
 const isPartnerKind = (kind: string | null): kind is PartnerKind => kind !== null && PARTNER_KINDS.has(kind);
 
-const todayIso = () => new Date().toISOString().slice(0, 10);
-
 const toFinish = (finish: string | null): Finish => (finish === "foil" || finish === "etched" ? finish : "nonfoil");
 
 /** The mana fields CardSummary carries only when they say something (T046). */
@@ -75,7 +73,7 @@ function manaFields(row: CardRow): Pick<CardSummary, "producedMana" | "findsMana
   };
 }
 
-export function toCardSummary(row: CardRow, today = todayIso()): CardSummary {
+export function toCardSummary(row: CardRow): CardSummary {
   return {
     id: row.id as CardId,
     oracleId: row.oracle_id as OracleId,
@@ -87,7 +85,6 @@ export function toCardSummary(row: CardRow, today = todayIso()): CardSummary {
     colorIdentity: maskToIdentity(row.color_identity),
     images: row.images as CardImages | null,
     gameChanger: row.game_changer,
-    released: row.released_at === null || row.released_at <= today,
     keywords: row.keywords ?? [],
     ...manaFields(row),
     ...(row.layout ? { layout: row.layout } : {}),

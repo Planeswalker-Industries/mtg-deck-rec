@@ -366,8 +366,14 @@ test("a build under its bracket offers Fix Now, and Approve adds the cards", asy
   await expect(fixNow).not.toHaveAttribute("aria-disabled", "true", { timeout: 30_000 });
   await fixNow.click();
   const modal = page.getByRole("dialog", { name: "Sub Bracket 4" });
-  await modal.getByText(/^Add \d+ cards? ·/).click();
-  await expect(modal.getByRole("list", { name: "Cards to add" })).toBeVisible();
+  // The card list opens expanded (T140); its summary folds it and opens it again.
+  const cards = modal.getByRole("list", { name: "Cards to add" });
+  await expect(cards).toBeVisible();
+  const summary = modal.getByText(/^Add \d+ cards? ·/);
+  await summary.click();
+  await expect(cards).toBeHidden();
+  await summary.click();
+  await expect(cards).toBeVisible();
   await expect(modal.getByText(/^Brings deck to bracket \d!$/)).toBeVisible();
 
   // Dismiss closes the modal and keeps the alert, with focus back on Fix Now.

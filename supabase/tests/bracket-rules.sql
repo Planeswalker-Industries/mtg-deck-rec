@@ -20,6 +20,15 @@ select chk('the bracket rules hold the December 2026 limits',
           and value -> 'extraTurnTagIds' ? '03b17ebf-f5d3-4063-bfd4-1ae156a16a8f'
           and is_public
      from public.app_config where key = 'brackets'));
+
+-- Game Changers are offered from this bracket by default: core's GAME_CHANGERS_FROM_BRACKET (the game-changers-from
+-- mirror in scripts/check-rules.mjs keeps this number equal to it). The rules must allow none below it and some from
+-- it; a bracket the row leaves out has no limit.
+\set game_changers_from 3
+select chk('Game Changers: the rules allow none below the default bracket and some from it',
+  (select bool_and(case when b < :game_changers_from then coalesce((value -> 'gameChangerLimits' ->> b::text)::int, 1) = 0
+                        else coalesce((value -> 'gameChangerLimits' ->> b::text)::int, 1) > 0 end)
+     from public.app_config cross join generate_series(1, 5) as b where key = 'brackets'));
 select chk('collate holds every two-piece combo at twoCardComboFromBracket or above',
   not exists (
     select 1 from corpus.spellbook_combos c, public.app_config a

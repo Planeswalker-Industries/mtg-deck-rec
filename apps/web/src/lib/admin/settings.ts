@@ -1,4 +1,6 @@
+import { COMMANDER_DECK_SIZE } from "@mtg/core/commander";
 import { scoringConfigSchema } from "@mtg/core/scoring";
+import { workerScheduleSchema } from "@mtg/core/worker";
 import { z } from "zod";
 
 /**
@@ -14,12 +16,8 @@ const MINUTES_PER_HOUR = 60;
 const LAST_HOUR_UTC = HOURS_PER_DAY - 1;
 /** A day in seconds, the longest rate-limit window: budgets are per minute or per hour today. */
 const MAX_WINDOW_SECONDS = 86_400;
-/** A month in hours: the alert lookback and the slowest worker cadence worth naming in hours. */
+/** A month in hours: the longest alert lookback, stuck run or silent worker worth naming. */
 const MAX_HOURS = 720;
-/** A year in days: no duty waits longer between runs. */
-const MAX_DAYS = 365;
-/** A Commander deck is 100 cards: the serving functions must take at least a whole deck. */
-const COMMANDER_DECK_CARDS = 100;
 /**
  * The most cards an anonymous caller may send to the serving functions. These clamps protect the database from large
  * reads, so a value far past today's (250 and 400) defeats them.
@@ -30,33 +28,14 @@ const MAX_RATE_LIMIT = 100_000;
 
 const int = (min: number, max: number) => z.int().min(min).max(max);
 const hourUtc = int(0, LAST_HOUR_UTC);
-const days = int(1, MAX_DAYS);
-
-const workerSchema = z
-  .object({
-    pollSeconds: int(1, MAX_WINDOW_SECONDS),
-    crawlHourUtc: hourUtc,
-    crawlSources: z
-      .array(z.string().regex(/^[a-z]+$/, "A source is its lower-case name, like archidekt."))
-      .refine((list) => new Set(list).size === list.length, "Name each source once."),
-    collateEveryMinutes: int(1, MAX_HOURS * MINUTES_PER_HOUR),
-    baselineHourUtc: hourUtc,
-    edhrecEveryDays: days,
-    topdeckEveryDays: days,
-    globalPairsEveryDays: days,
-    retryHours: int(1, MAX_HOURS),
-    crawlResumeMinutes: int(1, HOURS_PER_DAY * MINUTES_PER_HOUR),
-    crawlResumesPerDay: int(0, HOURS_PER_DAY),
-    substitutesRebuildDays: days,
-  })
-  .partial();
 
 const rateLimitsSchema = z.record(
   z.string().regex(/^[a-z_]+$/),
   z.object({ limit: int(1, MAX_RATE_LIMIT), windowSeconds: int(1, MAX_WINDOW_SECONDS) }),
 );
 
-const servingLimitsSchema = z.object({ deckCards: int(COMMANDER_DECK_CARDS, MAX_SERVING_CARDS), poolCards: int(1, MAX_SERVING_CARDS) });
+/** The serving functions must take at least a whole deck. */
+const servingLimitsSchema = z.object({ deckCards: int(COMMANDER_DECK_SIZE, MAX_SERVING_CARDS), poolCards: int(1, MAX_SERVING_CARDS) });
 
 const adminAlertsSchema = z
   .object({
@@ -72,7 +51,7 @@ export const ADMIN_SETTINGS = {
   worker: {
     label: "Worker schedule",
     about: "When the worker runs each duty. It reads these on every pass.",
-    schema: workerSchema,
+    schema: workerScheduleSchema,
   },
   "scoring.weights": {
     label: "Scoring weights",

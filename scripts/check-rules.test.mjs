@@ -4,7 +4,24 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { blankSql, checkMigrations, findBannedStrings, normalizeArgs } from "./check-rules.mjs";
+import {
+  MIRRORS,
+  blankSql,
+  blankSqlComments,
+  checkMigrations,
+  checkMirrors,
+  constantSum,
+  findBannedStrings,
+  goDurationSeconds,
+  hexColour,
+  listOf,
+  mirrorFiles,
+  normalizeArgs,
+  normalizeCapture,
+  productOf,
+  sqlFunction,
+  sqlTable,
+} from "./check-rules.mjs";
 
 const rulesOf = (findings) => findings.map((finding) => finding.rule);
 
@@ -259,5 +276,242 @@ describe("checkMigrations: enable_nestloop", () => {
   it("reads files in version order whatever order they come in", () => {
     const later = migration(NEW, "create or replace function public.f(p_a integer) returns int language sql as $$ select 2 $$;");
     assert.deepEqual(rulesOf(checkMigrations([later, migration(OLD, granted(setOff))], AFTER)), ["migration-nestloop"]);
+  });
+});
+
+describe("checkMirrors", () => {
+  const CAP_FILE = "packages/core/src/cap.ts";
+  const mirror = (...places) => [{ id: "cap", what: "the cap", places }];
+  const owner = { file: CAP_FILE, pattern: /^export const CAP = ([\d_]+);/m };
+  const seed = { migration: /"cap":\s*(\d+)/ };
+  const capFile = (value) => ({ path: CAP_FILE, text: `// The cap.\nexport const CAP = ${value};\n` });
+  const seedOf = (version, value) =>
+    migration(version, `insert into public.app_config (key, value)\nvalues ('caps', '{"cap": ${value}}'::jsonb);`);
+
+  it("passes when every place holds the same value", () => {
+    assert.deepEqual(checkMirrors(mirror(owner, seed), [capFile("250"), seedOf(OLD, 250)]), []);
+    assert.deepEqual(checkMirrors(mirror(owner, seed), [capFile("60_000"), seedOf(OLD, 60000)]), []);
+  });
+
+  it("names both places when a copy differs from the owner", () => {
+    const findings = checkMirrors(mirror(owner, seed), [capFile("251"), seedOf(OLD, 250)]);
+    assert.equal(findings.length, 1);
+    const [finding] = findings;
+    assert.equal(finding.rule, "mirror");
+    assert.equal(finding.path, `supabase/migrations/${OLD}_x.sql`);
+    assert.equal(finding.line, 2);
+    assert.match(finding.message, /^cap \(the cap\): 250 here, 251 at packages\/core\/src\/cap\.ts:2,/);
+  });
+
+  it("reports every copy that differs, each against the owner", () => {
+    const second = { file: "services/search-api/cap.go", pattern: /const cap = (\d+)/ };
+    const files = [capFile("250"), seedOf(OLD, 300), { path: second.file, text: "const cap = 400\n" }];
+    assert.deepEqual(
+      checkMirrors(mirror(owner, seed, second), files).map((finding) => finding.path),
+      [`supabase/migrations/${OLD}_x.sql`, "services/search-api/cap.go"],
+    );
+  });
+
+  it("fails when a pattern matches nothing, in a file or in every migration", () => {
+    const renamed = { path: CAP_FILE, text: "export const LIMIT = 250;\n" };
+    const [inFile] = checkMirrors(mirror(owner, seed), [renamed, seedOf(OLD, 250)]);
+    assert.equal(inFile.path, CAP_FILE);
+    assert.match(inFile.message, /nothing here matches/);
+    const [inMigrations] = checkMirrors(mirror(owner, seed), [capFile("250"), migration(OLD, "select 1;")]);
+    assert.equal(inMigrations.path, "supabase/migrations/");
+    assert.match(inMigrations.message, /no migration matches/);
+  });
+
+  it("fails when a named file is gone or a pattern captures nothing", () => {
+    const [gone] = checkMirrors(mirror(owner, seed), [seedOf(OLD, 250)]);
+    assert.equal(gone.path, CAP_FILE);
+    assert.match(gone.message, /the file is gone/);
+    const bare = { file: CAP_FILE, pattern: /^export const CAP = [\d_]+;/m };
+    assert.match(checkMirrors(mirror(bare, seed), [capFile("250"), seedOf(OLD, 250)])[0].message, /no capture group/);
+  });
+
+  it("reads a migration place from the newest migration that matches, and its last match there", () => {
+    const files = [capFile("300"), seedOf(NEW, 300), seedOf(OLD, 250), migration("20261218000000", "select 1;")];
+    assert.deepEqual(checkMirrors(mirror(owner, seed), files), []);
+    const twice = migration(NEW, `update t set value = '{"cap": 250}';\nupdate t set value = '{"cap": 300}';`);
+    assert.deepEqual(checkMirrors(mirror(owner, seed), [capFile("300"), twice, seedOf(OLD, 250)]), []);
+    assert.equal(checkMirrors(mirror(owner, seed), [capFile("250"), twice, seedOf(OLD, 250)])[0].line, 2);
+  });
+
+  it("reads a place with a definition from the newest statement that defines it, and nowhere else", () => {
+    const body = (cap) =>
+      `create or replace function public.save_thing(p integer)\nreturns void language plpgsql as $$\nbegin\n  if p > ${cap} then raise exception 'TOO_MANY; really'; end if;\nend;\n$$;`;
+    const inFunction = { migration: /if p > (\d+) then/, definition: sqlFunction("save_thing") };
+    assert.deepEqual(checkMirrors(mirror(owner, inFunction), [capFile("300"), migration(NEW, body(300)), migration(OLD, body(250))]), []);
+    const [differs] = checkMirrors(mirror(owner, inFunction), [
+      capFile("250"),
+      migration(NEW, `select 1;\n${body(300)}`),
+      migration(OLD, body(250)),
+    ]);
+    assert.equal(differs.path, `supabase/migrations/${NEW}_x.sql`);
+    assert.equal(differs.line, 5);
+
+    // Re-created with the cap read from a setting: the old literal is not what runs any more.
+    const moved = migration(NEW, "create or replace function public.save_thing(p integer)\nreturns void language sql as $$ select 1 $$;");
+    const [stale] = checkMirrors(mirror(owner, inFunction), [capFile("250"), moved, migration(OLD, body(250))]);
+    assert.equal(stale.path, `supabase/migrations/${NEW}_x.sql`);
+    assert.match(stale.message, /newest statement matching .*save_thing.* holds nothing matching/);
+
+    // The same literal in the next statement belongs to another function.
+    const neighbour = migration(NEW, `${moved.text}\n${body(250).replace("save_thing", "other_thing")}`);
+    assert.match(checkMirrors(mirror(owner, inFunction), [capFile("250"), neighbour])[0].message, /holds nothing matching/);
+
+    const [undefinedYet] = checkMirrors(mirror(owner, inFunction), [capFile("250"), migration(OLD, "select 1;")]);
+    assert.equal(undefinedYet.path, "supabase/migrations/");
+    assert.match(undefinedYet.message, /no migration matches .*save_thing/);
+  });
+
+  it("reads a table's check through sqlTable", () => {
+    const table = migration(
+      OLD,
+      "create table public.things (\n  id integer primary key,\n  n integer not null check (n between 1 and 250)\n);\ncreate table public.others (n integer check (n between 1 and 9));",
+    );
+    const inTable = { migration: /check \(n between 1 and (\d+)\)/, definition: sqlTable("things") };
+    assert.deepEqual(checkMirrors(mirror(owner, inTable), [capFile("250"), table]), []);
+    assert.equal(checkMirrors(mirror(owner, inTable), [capFile("251"), table])[0].line, 3);
+  });
+
+  it("hands a normalize the files the check holds, and loads the ones it says it reads", () => {
+    const follow = Object.assign((capture, read) => /export const BASE = (\d+);/.exec(read("packages/core/src/base.ts"))?.[1] ?? capture, {
+      reads: ["packages/core/src/base.ts"],
+    });
+    const named = { file: CAP_FILE, pattern: /^export const CAP = (\w+);/m, normalize: follow };
+    const files = [capFile("BASE"), { path: "packages/core/src/base.ts", text: "export const BASE = 250;\n" }, seedOf(OLD, 250)];
+    assert.deepEqual(checkMirrors(mirror(named, seed), files), []);
+    assert.match(checkMirrors(mirror(named, seed), [capFile("BASE"), seedOf(OLD, 250)])[0].message, /250 here, BASE at/);
+    assert.deepEqual(mirrorFiles(mirror(named, seed)), [CAP_FILE, "packages/core/src/base.ts"]);
+  });
+
+  it("leaves a migration's comments out", () => {
+    const commented = migration(NEW, `-- was '{"cap": 400}' once\nselect 1;`);
+    assert.deepEqual(checkMirrors(mirror(owner, seed), [capFile("250"), commented, seedOf(OLD, 250)]), []);
+  });
+
+  it("leaves comments inside a function body out, so the value that runs is the one read", () => {
+    // The body remembers the old cap in a comment above the line that now holds 400.
+    const body =
+      "create or replace function public.save_thing(p integer)\nreturns void language plpgsql as $$\nbegin\n  -- was: if p > 250 then\n  /* and before that: if p > 250 then */\n  if p > 400 then raise exception 'TOO_MANY -- really'; end if;\nend;\n$$;";
+    const inFunction = { migration: /if p > (\d+) then/, definition: sqlFunction("save_thing") };
+    const [finding] = checkMirrors(mirror(owner, inFunction), [capFile("250"), migration(NEW, body)]);
+    assert.match(finding.message, /^cap \(the cap\): 400 here, 250 at/);
+    assert.equal(finding.line, 6);
+    // The same through a plain migration place, which reads the last match in the file.
+    const plain = { migration: /if p > (\d+) then/ };
+    const trailing = `${body}\n-- if p > 250 then`;
+    assert.match(checkMirrors(mirror(owner, plain), [capFile("250"), migration(NEW, trailing)])[0].message, /400 here, 250 at/);
+  });
+
+  it("keeps a string literal that looks like a comment, and the length of what it blanks", () => {
+    const sql = "select '-- not a comment', 'it''s' -- a comment\n/* gone */ from t;";
+    const blanked = blankSqlComments(sql);
+    assert.equal(blanked.length, sql.length);
+    assert.equal(blanked, "select '-- not a comment', 'it''s'             \n           from t;");
+  });
+
+  it("finds a definition however its keywords are cased or spaced", () => {
+    const shouting = migration(
+      NEW,
+      "CREATE OR REPLACE FUNCTION public.save_thing\n  (p integer)\nRETURNS void LANGUAGE plpgsql AS $$\nbegin\n  if p > 400 then raise exception 'TOO_MANY'; end if;\nend;\n$$;",
+    );
+    const quiet = migration(
+      OLD,
+      "create or replace function public.save_thing(p integer)\nreturns void language plpgsql as $$\nbegin\n  if p > 250 then raise exception 'TOO_MANY'; end if;\nend;\n$$;",
+    );
+    const inFunction = { migration: /if p > (\d+) then/, definition: sqlFunction("save_thing") };
+    const [finding] = checkMirrors(mirror(owner, inFunction), [capFile("250"), shouting, quiet]);
+    assert.equal(finding.path, `supabase/migrations/${NEW}_x.sql`);
+    assert.match(finding.message, /400 here, 250 at/);
+    const table = migration(NEW, "CREATE TABLE IF NOT EXISTS public.things(\n  n integer check (n between 1 and 400)\n);");
+    const inTable = { migration: /check \(n between 1 and (\d+)\)/, definition: sqlTable("things") };
+    assert.match(checkMirrors(mirror(owner, inTable), [capFile("250"), table])[0].message, /400 here, 250 at/);
+    // A longer name that only starts the same is another function.
+    assert.equal(sqlFunction("save_thing").test("create function public.save_thing_v2(p integer)"), false);
+  });
+
+  it("compares through a place's own normalize", () => {
+    const hex = { file: "apps/web/src/theme.ts", pattern: /gold: "(#[0-9A-Fa-f]{6})"/, normalize: (value) => value.toLowerCase() };
+    const token = { file: "apps/web/src/app/globals.css", pattern: /--gold: (#[0-9a-f]{6});/ };
+    const files = [
+      { path: token.file, text: ":root { --gold: #c9a227; }" },
+      { path: hex.file, text: 'export const palette = { gold: "#C9A227" };' },
+    ];
+    assert.deepEqual(checkMirrors(mirror(token, hex), files), []);
+    assert.equal(normalizeCapture(" 100_000 "), "100000");
+    assert.equal(normalizeCapture("v1_cards"), "v1_cards");
+  });
+
+  it("reads a Go duration and a product of numbers as one number, and leaves any other text to differ", () => {
+    assert.equal(goDurationSeconds("6 * time.Hour"), "21600");
+    assert.equal(goDurationSeconds(" 90 * time.Minute "), "5400");
+    assert.equal(goDurationSeconds("time.Second"), "1");
+    assert.equal(goDurationSeconds("6 * hours"), "6 * hours");
+    assert.equal(productOf("8 * 60 * 60"), "28800");
+    assert.equal(productOf("1_000 * 60"), "60000");
+    assert.equal(productOf("8 * HOUR"), "8 * HOUR");
+  });
+
+  it("reads a sum of named constants from the files it reads, and leaves a name it can't find to differ", () => {
+    const files = new Map([
+      ["a.ts", "export const POOL = 120;\n"],
+      ["b.ts", "export const DECK_SIZE: number = 1_00;\n"],
+    ]);
+    const read = (path) => files.get(path) ?? "";
+    const sum = constantSum(["a.ts", "b.ts"]);
+    assert.deepEqual(sum.reads, ["a.ts", "b.ts"]);
+    assert.equal(sum("POOL + DECK_SIZE", read), "220");
+    assert.equal(sum("POOL + 5", read), "125");
+    assert.equal(sum("POOL + MISSING", read), "POOL + MISSING");
+    assert.equal(sum("POOL * 2", read), "POOL * 2");
+  });
+
+  it("reads a list however it is written, resolves spreads from the files it reads, and leaves an unknown one to differ", () => {
+    const files = new Map([["a.ts", "const TYPES: readonly Kind[] = [\n  'creature',\n  'land',\n];\n"]]);
+    const read = (path) => files.get(path) ?? "";
+    assert.equal(listOf()('["W", "U", "B"]', read), "W,U,B");
+    assert.equal(listOf()("array['legendary', 'creature']", read), "legendary,creature");
+    assert.equal(listOf()('{"W", "U"}', read), "W,U");
+    assert.equal(listOf()("legendary|creature|land", read), "legendary,creature,land");
+    assert.equal(listOf({ sorted: true })('["W", "U", "B"]', read), "B,U,W");
+    assert.deepEqual(listOf().reads, []);
+    const spread = listOf({ sorted: true, spreadsFrom: ["a.ts"] });
+    assert.deepEqual(spread.reads, ["a.ts"]);
+    assert.equal(spread("['legendary', ...TYPES]", read), "creature,land,legendary");
+    assert.equal(spread("['legendary', ...MISSING]", read), "['legendary', ...MISSING]");
+  });
+
+  it("reads a colour as #rrggbb from a hex in any case or length, or from rgb channels, and leaves anything else to differ", () => {
+    assert.equal(hexColour("#F4E8D7"), "#f4e8d7");
+    assert.equal(hexColour(" #FfF "), "#ffffff");
+    assert.equal(hexColour("119, 84, 34"), "#775422");
+    assert.equal(hexColour("0,0,0"), "#000000");
+    assert.equal(hexColour("256, 0, 0"), "256, 0, 0");
+    assert.equal(hexColour("#f4e8d780"), "#f4e8d780");
+    assert.equal(hexColour("oklch(0.9 0.02 80)"), "oklch(0.9 0.02 80)");
+    const token = { file: "apps/web/src/app/globals.css", pattern: /--rim: (#[0-9a-f]+);/, normalize: hexColour };
+    const rgba = { file: "apps/web/src/plate.tsx", pattern: /rim: "rgba\((\d+, \d+, \d+), [\d.]+\)"/, normalize: hexColour };
+    const plate = (channels) => ({ path: rgba.file, text: `const C = { rim: "rgba(${channels}, 0.25)" };` });
+    const css = { path: token.file, text: ":root { --rim: #775422; }" };
+    assert.deepEqual(checkMirrors(mirror(token, rgba), [css, plate("119, 84, 34")]), []);
+    assert.match(checkMirrors(mirror(token, rgba), [css, plate("119, 84, 35")])[0].message, /#775423 here, #775422 at/);
+  });
+
+  it("holds well-formed rows: an id, what the value is, and at least two places with one pattern each", () => {
+    assert.equal(new Set(MIRRORS.map((row) => row.id)).size, MIRRORS.length);
+    for (const row of MIRRORS) {
+      assert.ok(row.id && row.what, `a mirror row needs an id and a what: ${JSON.stringify(row)}`);
+      assert.ok(row.places.length >= 2, `${row.id} needs at least two places`);
+      for (const place of row.places) {
+        assert.ok(
+          place.file ? place.pattern instanceof RegExp && !place.migration : place.migration instanceof RegExp,
+          `${row.id}: a place is { file, pattern } or { migration }`,
+        );
+      }
+    }
+    assert.ok(mirrorFiles(MIRRORS).includes("packages/core/src/contract/schemas.ts"));
   });
 });

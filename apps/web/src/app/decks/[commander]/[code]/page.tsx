@@ -12,6 +12,7 @@ import { HEADER_SECONDARY } from "@/components/decks/deck-header-buttons";
 import { DeckExport } from "@/components/decks/deck-export";
 import { DeckBuilt } from "@/components/decks/deck-built";
 import { DeckVisibility } from "@/components/decks/deck-visibility";
+import { RememberDeckOpen } from "@/components/decks/remember-deck-open";
 import { SavedDeckOwnershipProvider } from "@/components/decks/saved-deck-ownership";
 import { SavedDeckShopping } from "@/components/decks/saved-deck-shopping";
 import { ArtPortraitHeader } from "@/components/ui/art-portrait-header";
@@ -86,11 +87,11 @@ async function DeckDetails({ params, searchParams }: PageProps<"/decks/[commande
     return { art: card.images?.front.artCrop, credit: artist ? { cardName: displayName(card), cardSlug: card.slug, artist } : null };
   });
   const deckPath = `/decks/${deck.commanderSlug}/${deck.code}`;
-  const { builtCount } = deck.build;
   const assembleHref = `${deckPath}/assemble` as Route;
 
   return (
     <article className={SHEET_STACK}>
+      {deck.isOwner && <RememberDeckOpen code={deck.code} />}
       {/* The viewer's collection, read once: the header's Assemble seal and the shopping list both follow it. */}
       <SavedDeckOwnershipProvider
         deckId={deck.id}
@@ -181,11 +182,6 @@ async function DeckDetails({ params, searchParams }: PageProps<"/decks/[commande
             <>
               <DeckVisibility key="public" deckId={deck.id} isPublic={deck.isPublic} lock={deck.build.publicLocked ? "owner" : undefined} />
               <DeckBuilt key="built" deckId={deck.id} isBuilt={deck.isBuilt} />
-              {builtCount > 0 && (
-                <span key="built-count" className="text-sm text-muted-foreground lining-nums">
-                  Built <span className="font-mono">{builtCount}</span> {builtCount === 1 ? "time" : "times"}
-                </span>
-              )}
             </>
           ) : (
             // Signed in: Public is the owner's, shown locked. Building it is Assemble's BUILT!, which makes a copy.

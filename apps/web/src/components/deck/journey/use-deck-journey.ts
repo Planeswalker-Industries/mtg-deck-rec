@@ -43,7 +43,7 @@ import {
   type JourneyPhase,
   type JourneyState,
 } from "@mtg/core/journey";
-import { byStaple, ownedOnly, type DeckEntry } from "@mtg/core/scoring";
+import { byStaple, isFrontLand, ownedOnly, type DeckEntry } from "@mtg/core/scoring";
 import { getApis } from "@/lib/api/client";
 import { loadJourney, saveJourney } from "@/lib/saved-deck";
 import { recordDecision, recordDecisions, recordShown, type RecBatch, type RecDecision } from "@/lib/rec-events";
@@ -97,8 +97,6 @@ function protectedPiecesOf(s: JourneyState, combos: readonly CompletedCombo[]): 
   }
   return pieces;
 }
-
-const isLand = (card: CardSummary) => /\bLand\b/.test(card.typeLine.split(" // ")[0] ?? card.typeLine);
 
 /**
  * A list asked for this round, with the key of the deck it was made for: shown again rather than asked for again while
@@ -161,7 +159,7 @@ function tallyOf(analysis: DeckAnalysis, entries: readonly DeckEntry[]): DeckTal
 function addOrder(suggestions: readonly AddSuggestion[], landsShort: boolean): AddSuggestion[] {
   return [...suggestions].sort(
     (a, b) =>
-      Number(landsShort && isLand(b.card)) - Number(landsShort && isLand(a.card)) ||
+      Number(landsShort && isFrontLand(b.card.typeLine)) - Number(landsShort && isFrontLand(a.card.typeLine)) ||
       b.score.total - a.score.total ||
       byStaple(a.score, b.score),
   );
@@ -332,7 +330,7 @@ export function useDeckJourney({
   /** Copies of lands in a deck. */
   const lands = (d: typeof deck) =>
     entriesOf(d)
-      .filter((e) => isLand(e.card))
+      .filter((e) => isFrontLand(e.card.typeLine))
       .reduce((n, e) => n + e.quantity, 0);
   const commanders = useMemo(
     () =>

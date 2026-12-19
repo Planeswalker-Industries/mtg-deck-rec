@@ -6,6 +6,8 @@ name: Search index
 # Node — so this adds a button rather than a service. The daily sync drains the queue on its own; this is for the
 # first build, and for the times you want one without waiting for tomorrow.
 #
+# It checks out main whatever branch it is dispatched on: it writes to hosted, whose schema comes from main.
+#
 # Triggerable three ways:
 #   * the Actions tab, "Run workflow"
 #   * the GitHub API, which is what makes it a Postman request (see deploy/README.md)
@@ -43,7 +45,10 @@ jobs:
       SEARCH_API_ADMIN_TOKEN: ${{ secrets.SEARCH_API_ADMIN_TOKEN }}
       REBUILD: ${{ inputs.rebuild && '--rebuild' || '' }}
     steps:
+      # main, not the dispatched branch: see the header.
       - uses: actions/checkout@v4
+        with:
+          ref: main
 
       - uses: actions/setup-node@v4
         with:
