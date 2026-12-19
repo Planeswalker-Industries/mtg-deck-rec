@@ -21,7 +21,6 @@ Built on the sprint branch; the release then runs `cli:hosted collate --force --
 
 Scoring · Owner, 2026-12-09 and 2026-12-19: one fitted grade per card for a commander at a bracket, and Build uses it per mode where its builds read better on the deck-health checks. Phase B of the Card Grade sprint
 
-- [ ] **Inputs:** efficiency per job (a job is a functional Tagger tag), jobs done at once, the lowest-priced printing's price as a sign of strength, and plan fit; a probe of which of them separate the stock cards precon upgraders keep from the ones they cut
 - [ ] **Two fits:** learned row v5 (v2's columns, then the grade's) fitted on cards hidden from player decks, and again pooled with kept-against-cut stock cards of upgraded precons, with no play-rate, printing or age column read there
 - [ ] **Development half:** `eval:ranker --rebuild --live --health` builds with both rows beside the blend and v2 in the three modes; one arm per mode is frozen
 - [ ] **Final half, read once:** a mode passes when the grade's builds read better than its live scorer's with the interval clear of an even split; guards are the Build checklist, the bracket check, recovery within 1 point of v2's and `eval:holdout --only builds`; if no mode passes the grade's code leaves the branch
