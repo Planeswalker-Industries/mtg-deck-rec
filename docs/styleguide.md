@@ -169,9 +169,9 @@ layer such as the tour's bubble or the phone filter panel, sets its own edges.
 | The focus mark on something pressable that isn't a `Button` | `FOCUS_RING`; on a dark ground outside the `wood` scope (the card zoom, the phone filters dot) `FOCUS_RING_ON_DARK` | `focus-visible:outline-2 …` by hand |
 
 - **Buttons.** Variants: `default` (solid espresso, for primary actions named as such), `outline` (every other text
-  button, the Colors/Cost wheel triggers included, one height: 44 px on phones), `ghost` (quiet and icon actions), `destructive` (Delete and Remove), `link`.
-  Sizes with 44 px on phones: `lg`, `icon-lg`; 44 px everywhere: `icon-xl` (the header and the bars). Check for an
-  existing style before adding a kind of button.
+  button, the Colors/Cost wheel triggers included, one height: 44 px on phones), `ghost` (quiet and icon actions),
+  `destructive` (Delete and Remove), `link`. Sizes with 44 px on phones: `lg`, `icon-lg`; 44 px everywhere: `icon-xl`
+  (the header and the bars). Check for an existing style before adding a kind of button.
 - **Selected state**: an espresso edge, never a fill. `TOGGLE_ON` and `PILL_ON` draw an inset ring; `SegmentedControl`
   draws the chosen option on a lighter paper patch with a thick espresso bar along its foot. The journey stepper's
   Fix/Swap/Finish tabs keep their own look.
@@ -210,7 +210,7 @@ glyphs use their own components.
 ### Layers
 
 The stack for anything fixed or sticky. Inside a component's own stacking context, `z-10` and `z-20` order its parts.
-Values off this table and arbitrary `z-[…]` values are not allowed (lint).
+Values off this table, `z-[…]` and `z-(…)` are not allowed (lint).
 
 | `z-` | What |
 | --- | --- |
