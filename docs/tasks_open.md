@@ -11,13 +11,6 @@ A ticket is a `### Tnnn: Title` heading, one line `Area · note`, then what is l
 
 ## Now
 
-### T140: Buy the gap to the bracket
-
-Build · Owner, 2026-12-12 (pinned) · Builds on T139's lift cards (`liftIds`) and the under-bracket alert, whose Fix Now shows the top lift cards today, which can still land under the bracket
-
-- [ ] When a collection Build asked for a higher bracket can't reach it, offer the singles that would lift it (Game Changers, tutors, a combo's missing pieces the player lacks, e.g. Jeska's Will for Gwen Stacy) as a purchase list with prices
-- [ ] The alert's Fix Now offers the lowest-cost verified set that reaches the asked bracket
-
 ### T130: Combos at 100 cards
 
 Deck journey · Owner, 2026-12-09: Combos stays when the deck is full; adding a combo card then needs a card to come out
