@@ -1434,7 +1434,12 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
             . Edit the decklist to change it here.
           </p>
         )}
-        {tool.parse.status === "error" && <PanelError message={tool.parse.message} />}
+        {tool.parse.status === "error" && (
+          // On a sheet of its own: this sits between the form and the round, where a bare alert lies on the walnut.
+          <Sheet as="div" padding="compact">
+            <PanelError message={tool.parse.message} />
+          </Sheet>
+        )}
         <ResolutionIssues
           unresolved={tool.unresolvedLines}
           issues={analysis?.issues ?? []}
