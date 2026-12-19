@@ -72,10 +72,11 @@ async function* decksOf(sql: Sql, batch: readonly Dirty[]): AsyncGenerator<Corpu
       month: string;
       content_hash: string;
       basic_lands: number;
+      app_placed_card_ids: number[] | null;
     }[]
   >`
     select d.source, d.source_deck_id, d.commander_card_ids, d.card_ids, to_char(d.updated_month, 'YYYY-MM') as month,
-           encode(d.content_hash, 'hex') as content_hash, d.basic_lands
+           encode(d.content_hash, 'hex') as content_hash, d.basic_lands, d.app_placed_card_ids
     from unnest(${batch.map((b) => b.commander_1)}::int[], ${batch.map((b) => b.commander_2)}::int[]) as k (c1, c2)
     join corpus.decks d on d.commander_card_ids = (case when k.c2 = 0 then array[k.c1] else array[k.c1, k.c2] end)
     order by d.id
@@ -89,6 +90,7 @@ async function* decksOf(sql: Sql, batch: readonly Dirty[]): AsyncGenerator<Corpu
       month: r.month,
       contentHash: r.content_hash,
       basicLands: r.basic_lands,
+      appPlacedIds: r.app_placed_card_ids,
     };
   }
 }

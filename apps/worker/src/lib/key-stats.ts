@@ -2,8 +2,10 @@ import type { ReservedSql } from './db';
 import type { Bracket } from '@mtg/core/contract';
 import type { BracketData } from './bracket-data';
 import {
+  countedCardIds,
   decksSinceRelease,
   EXCLUSIONS,
+  hasAppPlaced,
   IDENTITIES,
   resolveDeck,
   shrunkInclusion,
@@ -70,10 +72,15 @@ export function addBands(total: BandCounts, bands: Readonly<BandCounts>): void {
 export const bracketCountsJson = (bands: readonly number[] | null): string =>
   JSON.stringify(bands ? Object.fromEntries(BRACKET_BANDS.map((band, i) => [band, bands[i] ?? 0])) : {});
 
-/** A set of decks' shape: roles, curve, types and lands, summed over its decks. */
+/**
+ * A set of decks' shape: roles, curve, types and lands, summed over its profiled decks. A player's deck holding a card
+ * the app placed counts in `decks` but not in the shape (T135): Build's choices never set Deck stats' targets.
+ */
 export interface BandShape {
   decks: number;
-  /** Role tag id → cards in that role, summed over the decks. */
+  /** The decks the shape sums over: `decks` less those holding a card the app placed. Its averages divide by this. */
+  profiled: number;
+  /** Role tag id → cards in that role, summed over the profiled decks. */
   roleCounts: Record<string, number>;
   /** Curve bucket ('0' to '7') → nonland cards there, summed over the decks (T062). */
   curveCounts: Record<string, number>;
@@ -85,7 +92,15 @@ export interface BandShape {
 }
 
 /** A shape before its first deck. */
-const emptyShape = (): BandShape => ({ decks: 0, roleCounts: {}, curveCounts: {}, typeCounts: {}, lands: 0, basicLands: 0 });
+const emptyShape = (): BandShape => ({
+  decks: 0,
+  profiled: 0,
+  roleCounts: {},
+  curveCounts: {},
+  typeCounts: {},
+  lands: 0,
+  basicLands: 0,
+});
 
 /** The key's counted decks' shape (its own fields), and each bracket group's beside it. */
 export interface KeyAggregate extends BandShape {
@@ -108,7 +123,7 @@ export interface KeyAggregate extends BandShape {
   /**
    * card id → counted decks running it, packed per counted band (`unpackBands`). A card counts only in decks updated in
    * or after its first-printing month, so a preview some decks ran early can't read past 100% of the decks it could
-   * have been in.
+   * have been in, and never in a player's deck where the app placed it (`countedCardIds`).
    */
   cards: Map<number, number>;
   /** card id → the key's TopDeck decks running it, from its first-printing month on as `cards`; empty without any. */
@@ -164,6 +179,7 @@ export async function tallyDecks(
       continue;
     }
     const { key, commanders, identity, month, cardIds } = resolved.deck;
+    const appPlacedIds = deck.appPlacedIds ?? null;
     let aggregate = keys.get(key);
     if (!aggregate) keys.set(key, (aggregate = emptyAggregate(commanders, identity)));
     if (deck.source === TOPDECK_SOURCE) countCedhDeck(aggregate, { month, cardIds, basicLands: deck.basicLands }, catalog, rolesByCard);
@@ -176,7 +192,14 @@ export async function tallyDecks(
       continue;
     }
     const bracket = deckBracketOf(deck.source, cardIds, deck.commanderIds, brackets, isGameChanger);
-    countDeck(aggregate, key, { month, cardIds, basicLands: deck.basicLands, source: deck.source }, bracket, catalog, rolesByCard);
+    countDeck(
+      aggregate,
+      key,
+      { month, cardIds, appPlacedIds, basicLands: deck.basicLands, source: deck.source },
+      bracket,
+      catalog,
+      rolesByCard,
+    );
     eligibleDecks++;
   }
   // A key with cEDH decks alone has none counted: it gets no stats.
@@ -214,13 +237,20 @@ export function deckBracketOf(
 
 /**
  * Adds one deck to its key's counts, in its bracket's band, and to that band's shape. A card counts only when the deck
- * was updated in or after the card's first-printing month. The tally and the evaluation both count through here, so
- * they agree.
+ * was updated in or after the card's first-printing month, and never where the app placed it; a deck holding a card the
+ * app placed counts as a deck but adds nothing to the shapes (T135). The bracket comes from the whole deck. The tally
+ * and the evaluation both count through here, so they agree.
  */
 export function countDeck(
   aggregate: KeyAggregate,
   key: string,
-  deck: { source: string; month: string; cardIds: Iterable<number>; basicLands: number },
+  deck: {
+    source: string;
+    month: string;
+    cardIds: Iterable<number>;
+    appPlacedIds?: readonly number[] | null;
+    basicLands: number;
+  },
   bracket: Bracket,
   catalog: ReadonlyMap<number, CatalogCard>,
   rolesByCard: ReadonlyMap<number, readonly string[]>,
@@ -231,12 +261,15 @@ export function countDeck(
   const unit = BAND_UNITS[band] ?? 0;
   const bandShape = aggregate.bandShapes[band] as BandShape;
   aggregate.bands[band as 0 | 1 | 2]++;
+  aggregate.decks++;
+  bandShape.decks++;
   bump(aggregate.sources, deck.source);
   bump(aggregate.months, deck.month);
-  for (const id of deck.cardIds) {
+  for (const id of countedCardIds(deck)) {
     const releaseMonth = catalog.get(id)?.releaseMonth ?? null;
     if (releaseMonth === null || deck.month >= releaseMonth) aggregate.cards.set(id, (aggregate.cards.get(id) ?? 0) + unit);
   }
+  if (hasAppPlaced(deck)) return;
   addToShape(aggregate, deck, catalog, rolesByCard);
   addToShape(bandShape, deck, catalog, rolesByCard);
 }
@@ -248,7 +281,7 @@ function addToShape(
   catalog: ReadonlyMap<number, CatalogCard>,
   rolesByCard: ReadonlyMap<number, readonly string[]>,
 ): void {
-  shape.decks++;
+  shape.profiled++;
   for (const id of deck.cardIds) {
     for (const role of rolesByCard.get(id) ?? []) bump(shape.roleCounts, role);
     tallyShape(shape, catalog.get(id));
@@ -268,6 +301,7 @@ export function countCedhDeck(
   rolesByCard: ReadonlyMap<number, readonly string[]>,
 ): void {
   aggregate.bands[CEDH_INDEX as 3]++;
+  (aggregate.bandShapes[CEDH_INDEX] as BandShape).decks++;
   for (const id of deck.cardIds) {
     const releaseMonth = catalog.get(id)?.releaseMonth ?? null;
     if (releaseMonth === null || deck.month >= releaseMonth) aggregate.cedhCards.set(id, (aggregate.cedhCards.get(id) ?? 0) + 1);
@@ -370,13 +404,13 @@ export interface CardStatRow {
 /** A shape's per-deck averages, to two places: what commander_stats and commander_band_stats hold, parsed. */
 function shapeAverages(shape: BandShape): Omit<KeyGroupStats, 'band' | 'deckCount'> & { landCount: number; basicLandCount: number } {
   const average = (counts: Record<string, number>) =>
-    Object.fromEntries(Object.entries(counts).map(([entry, cards]) => [entry, perDeck(cards, shape.decks)]));
+    Object.fromEntries(Object.entries(counts).map(([entry, cards]) => [entry, perDeck(cards, shape.profiled)]));
   return {
     roleProfile: average(shape.roleCounts),
     curveProfile: average(Object.fromEntries(Object.entries(shape.curveCounts).sort(([x], [y]) => Number(x) - Number(y)))),
     typeProfile: average(shape.typeCounts),
-    landCount: perDeck(shape.lands, shape.decks),
-    basicLandCount: perDeck(shape.basicLands, shape.decks),
+    landCount: perDeck(shape.lands, shape.profiled),
+    basicLandCount: perDeck(shape.basicLands, shape.profiled),
   };
 }
 

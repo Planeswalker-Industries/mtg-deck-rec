@@ -212,7 +212,7 @@ async function fitModel(
 ): Promise<FitResult> {
   const target = key.commanders === null ? db`color_identity = ${key.identity}` : db`commander_card_ids = ${key.commanders}::int[]`;
   const rows = await db<DeckRow[]>`
-    select card_ids, encode(content_hash, 'hex') as content_hash, source
+    select corpus.counted_card_ids(card_ids, app_placed_card_ids) as card_ids, encode(content_hash, 'hex') as content_hash, source
     from corpus.decks where ${target} and source <> all(${excludeSources}::text[])
     order by id
   `;
