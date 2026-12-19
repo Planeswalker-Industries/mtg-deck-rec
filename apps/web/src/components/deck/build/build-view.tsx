@@ -1125,7 +1125,7 @@ export function BuildView({
       </Dialog>
       {(fromCollection || budgetShort) && open > 0 && (
         // The buy side is shelved. The slot it will fill stays visible, honestly empty.
-        <Sheet as="aside" aria-labelledby="build-open-slots" className="max-sm:py-2">
+        <Sheet as="aside" aria-labelledby="build-open-slots" padding="phoneBar">
           {/* Phones keep the panel to its heading; what the slots mean waits behind the (?). */}
           <div className="flex items-center justify-between gap-2">
             <h2 id="build-open-slots" className="font-semibold max-sm:text-sm">

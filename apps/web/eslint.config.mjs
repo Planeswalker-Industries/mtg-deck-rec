@@ -52,7 +52,25 @@ const SRC_SYNTAX = [
   ),
   { selector: "Identifier[name=/^edhrec_?rank$/i]", message: EDHREC_RANK_MESSAGE },
   ...textNodes("/^edhrec_?rank$/i", EDHREC_RANK_MESSAGE),
+  // The layer stack in docs/styleguide.md: z-10 to z-70 in steps of ten, never an arbitrary z-[…].
+  ...textNodes(
+    String.raw`/(^|[\s:!])-?z-(\[|(?!(10|20|30|40|50|60|70)(\s|$))\d)/`,
+    "Use a step of the layer stack (z-10 to z-70, docs/styleguide.md Layers); other z values and z-[…] are not allowed.",
+  ),
+  // A Sheet's padding is its `padding` prop; with padding="none" the content sets its own edges.
+  ...["Literal[value=/(^|[\\s:!])(p[xytblrse]?-|bg-)/]", "TemplateElement[value.raw=/(^|[\\s:!])(p[xytblrse]?-|bg-)/]"].map((node) => ({
+    selector: `JSXOpeningElement[name.name='Sheet']:not(:has(JSXAttribute[name.name='padding'][value.value='none'])) > JSXAttribute[name.name='className'] ${node}`,
+    message:
+      "className on a Sheet never sets padding or a background: pick its `padding` step, or add one in ui/sheet.tsx (docs/styleguide.md).",
+  })),
 ];
+
+// The heading face belongs to the class recipes in lib/constants.ts, the one file exempt from this rule.
+const HEADING_FACE_SYNTAX = textNodes(
+  String.raw`/(^|[\s:!])font-heading(\s|$)/`,
+  "Use a heading recipe from lib/constants.ts (PAGE_TITLE, SECTION_TITLE, SEAL_LABEL …) instead of font-heading by hand (docs/styleguide.md Type).",
+);
+const CONSTANTS_FILE = "src/lib/constants.ts";
 
 const APP_SYNTAX = [
   ...SRC_SYNTAX,
@@ -69,12 +87,16 @@ const eslintConfig = defineConfig([
     files: SRC_FILES,
     rules: {
       "no-restricted-imports": ["error", { paths: [GOOGLE_FONTS_IMPORT] }],
-      "no-restricted-syntax": ["error", ...SRC_SYNTAX],
+      "no-restricted-syntax": ["error", ...SRC_SYNTAX, ...HEADING_FACE_SYNTAX],
     },
   },
   {
     files: APP_FILES,
-    rules: { "no-restricted-syntax": ["error", ...APP_SYNTAX] },
+    rules: { "no-restricted-syntax": ["error", ...APP_SYNTAX, ...HEADING_FACE_SYNTAX] },
+  },
+  {
+    files: [CONSTANTS_FILE],
+    rules: { "no-restricted-syntax": ["error", ...SRC_SYNTAX] },
   },
   {
     files: OUTSIDE_NEXT_FILES,

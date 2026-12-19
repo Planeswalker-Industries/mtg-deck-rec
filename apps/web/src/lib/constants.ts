@@ -82,6 +82,12 @@ export const PAGE_TITLE = "font-heading text-2xl leading-tight font-semibold tra
 export const SECTION_TITLE = "font-heading text-xl leading-tight font-semibold tracking-tight";
 export const SUBSECTION_TITLE = "font-heading text-lg leading-tight font-semibold";
 export const LABEL_TITLE = "text-sm font-semibold";
+/** The homepage hero's headline, the site's one display heading. */
+export const DISPLAY_TITLE = "font-heading text-3xl font-semibold tracking-tight xl:text-4xl";
+/** A seal's label in the heading face, for a seal-shaped link that lays out its own label and the line under it. */
+export const SEAL_LABEL = "font-heading text-lg font-semibold";
+/** The deck score's level word beside its ring, the heading face at the page title's size. */
+export const SCORE_WORD = "font-heading text-2xl leading-tight font-semibold";
 
 /** Disclosure beside TCGplayer links, shown only when the deploy has a tracking link (`affiliateOn()`). */
 export const AFFILIATE_DISCLOSURE = "TCGplayer links help pay for the servers.";
@@ -125,7 +131,7 @@ export const TIP_TEXT = "underline decoration-foreground/60 decoration-dotted de
 export const LABELLED_ICON = "h-11 min-w-11 flex-col gap-0.5 px-2 text-xs leading-none";
 
 /** The shape both seals share: the heading face, a 44 px target. */
-const SEAL_SHAPE = `group inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-4 py-2 font-heading text-lg font-semibold transition-colors ${FOCUS_RING}`;
+const SEAL_SHAPE = `group inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-4 py-2 ${SEAL_LABEL} transition-colors ${FOCUS_RING}`;
 
 /**
  * The wax seal (the `seal` utility): a page's one main action, as on the homepage. Solid espresso with a brass rim.
