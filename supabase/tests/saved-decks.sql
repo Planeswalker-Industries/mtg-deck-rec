@@ -46,6 +46,11 @@ select chk('public by default', (select is_public from public.decks where id = :
 select chk('commander denormalised', (select commander_1 = :cmd and commander_2 is null from public.decks where id = :'deck_a'));
 select chk('card_count counted', (select card_count = 3 from public.decks where id = :'deck_a'));
 select chk('colour identity set', (select color_identity > 0 from public.decks where id = :'deck_a'));
+-- The collator's rule decides corpus membership; decks no longer carries a flag for it (T153).
+select chk('the corpus flag column is gone (T153)',
+  not exists (select 1 from pg_attribute
+              where attrelid = 'public.decks'::regclass and attname = 'include_in_corpus' and not attisdropped));
+select chk('the corpus flag index is gone (T153)', to_regclass('public.decks_corpus') is null);
 select chk('cards stored', (select count(*) = 3 from public.deck_cards where deck_id = :'deck_a'));
 
 -- Re-saving identical cards must not churn rows.

@@ -33,6 +33,14 @@ export const MAX_DECKLIST_CHARS = 20_000;
  * fails when the three differ (the deck-cap mirror in scripts/check-rules.mjs).
  */
 export const MAX_DECK_ENTRIES = 250;
+/** What a player reads when a list is over the cap, wherever it is refused. */
+export const DECK_TOO_LONG_MESSAGE = `A deck can list at most ${MAX_DECK_ENTRIES} cards.`;
+/**
+ * The refusal for a resolved list over the cap, or null. A paste or an import answers with it at once, so the player
+ * reads it where the list went in, not at the first request that sends the deck (owner, 2026-12-19).
+ */
+export const deckTooLong = (deck: DeckInput): ApiError | null =>
+  deck.cards.length > MAX_DECK_ENTRIES ? { code: 'PAYLOAD_TOO_LARGE', message: DECK_TOO_LONG_MESSAGE } : null;
 /**
  * Owned cards a session request may send: card ids, one per card. Not the same bound as
  * app_config.collections.maxEntries (100,000), which counts an account's collection rows, one per printing, finish,
@@ -86,7 +94,7 @@ export const deckInputSchema: InputSchema<DeckInput> = z.object(
           section: z.enum(['commander', 'main', 'sideboard', 'maybeboard', 'companion']),
         }),
       )
-      .max(MAX_DECK_ENTRIES, `A deck can list at most ${MAX_DECK_ENTRIES} cards.`),
+      .max(MAX_DECK_ENTRIES, DECK_TOO_LONG_MESSAGE),
   },
   { error: "That deck isn't valid." },
 );
@@ -540,7 +548,7 @@ export const saveDeckInputSchema = z.object(
     /** v51: the printings the list names; at most one per deck entry. */
     printings: z
       .array(z.object({ cardId: cardId('Invalid card in the deck.'), printingId: printingId('That printing is not valid.') }))
-      .max(MAX_DECK_ENTRIES, `A deck can list at most ${MAX_DECK_ENTRIES} cards.`)
+      .max(MAX_DECK_ENTRIES, DECK_TOO_LONG_MESSAGE)
       .optional(),
   },
   request,

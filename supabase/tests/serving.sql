@@ -405,6 +405,12 @@ reset role;
 select chk('the EDHREC prior is configured by its cap, and the old share and function are gone',
   (select value ? 'edhrecPriorCap' and not value ? 'externalPriorShare' from public.app_config where key = 'corpus')
   and to_regprocedure('public.edhrec_card_priors(integer[],integer[])') is null);
+select chk('the retired rec functions are gone (T081)',
+  not exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+              where n.nspname = 'public'
+                and p.proname in ('rec_add_candidates', 'rec_swap_candidates', 'rec_card_roles', 'log_rec_timeout')));
+select chk('the rec timeout log is gone (T081)', to_regclass('public.rec_timeouts') is null);
+select chk('the serving reads switch is gone (T081)', not exists (select 1 from public.app_config where key = 'recs'));
 select chk('the scoring weights are configured and private',
   (select value ? 'weights' and value ? 'corpus' and value ? 'swap' and value ? 'cuts' and not is_public
      from public.app_config where key = 'scoring'));

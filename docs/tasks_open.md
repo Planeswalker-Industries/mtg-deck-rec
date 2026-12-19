@@ -11,14 +11,6 @@ A ticket is a `### Tnnn: Title` heading, one line `Area · note`, then what is l
 
 ## Now
 
-### T153: One source of truth
-
-Codebase · Owner, 2026-12-18 · Each fact has one place that decides it; a copy that has to stay (Go, SQL, hex) is compared by `yarn lint`
-
-- [ ] Drop the retired rec functions, `rec_timeouts` and the `app_config.recs` row, after a repeat check that nothing calls them
-- [ ] Delete the generic compose set; `deploy/dokploy/` and `docker-compose.search.yml` remain, and the runbook describes only those
-- [ ] The runbook's variable tables and opening line match the compose files
-
 ### T140: Buy the gap to the bracket
 
 Build · Owner, 2026-12-12 (pinned) · Builds on T139's lift cards (`liftIds`) and the under-bracket alert, whose Fix Now shows the top lift cards today, which can still land under the bracket
@@ -100,9 +92,9 @@ Database · Absorbs T030 and T067
 - [ ] `card_substitutes` holds one row per pair and is among the three largest tables: one row per card with id and similarity arrays is about a tenth of the size, and the depth (220) no longer binds
 - [ ] `rec_events` retention: the owner picks a period, `/privacy` says it, a worker job purges
 - [ ] The global pair count peaks at about 1.1 GB locally and grows with the corpus: count in row blocks with a bounded top list per card, or raise `globalMinDecks`
-- [ ] Drop the retired rec functions: a migration drops `rec_add_candidates` (both overloads), `rec_swap_candidates`, `rec_card_roles`, `log_rec_timeout`, `rec_timeouts` and the `app_config.recs` row, and `supabase/tests/serving.sql` checks they're gone (no rollback to before PR #140 is wanted)
 - [ ] `search_index_queue` keeps its indexes at full size after the queue drains (480 MB on hosted with no rows, 2026-12-18): reindex it on hosted (an owner step) and keep it from growing back
 - [ ] Invalid commander-pair keys: `commander_keys` rows that aren't a legal pair and have no `commander_stats` row render empty commander pages; delete them or mark them missing for pages and `proxy.ts`, writing only those rows, and stop `aggregate:corpus` creating them
+- [ ] Leftovers of the T153 drops, for the next migration that re-creates each function: `save_deck` still computes `legal`, which nothing reads since `decks.include_in_corpus` went; `serving_swap_candidates` carries a comment naming the dropped `rec_swap_candidates`
 
 ### T043: A crawl database role that is not `service_role`
 

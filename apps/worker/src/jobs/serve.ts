@@ -45,7 +45,7 @@ const CRAWL_RETRY_MINUTES = 10;
 const SUBSTITUTES_BUDGET_MS = 2 * MS_PER_MINUTE;
 /**
  * How long a stop waits for the duty in hand before closing its runs and exiting. Docker kills the container 60 s
- * after SIGTERM (stop_grace_period in deploy/dokploy/worker.yml and deploy/worker/), so this leaves time to close them.
+ * after SIGTERM (stop_grace_period in deploy/dokploy/worker.yml), so this leaves time to close them.
  */
 const SHUTDOWN_DEADLINE_MS = 45_000;
 const SHUTDOWN_REASON = 'stopped when the worker shut down';
@@ -289,8 +289,8 @@ async function due(name: string, check: () => Promise<boolean>): Promise<boolean
 }
 
 /**
- * The VPS worker's one long-running process (deploy/worker/, T066). Every `pollSeconds` it serves the deck lookups,
- * then runs whatever app_config.worker says is due:
+ * The VPS worker's one long-running process (deploy/dokploy/worker.yml, T066). Every `pollSeconds` it serves the deck
+ * lookups, then runs whatever app_config.worker says is due:
  *
  * - whatever an admin asked to run now (`public.worker_requests`, the admin home's Run now), on this pass;
  * - each source's daily crawl, started through the search API at `crawlHourUtc` (T042);

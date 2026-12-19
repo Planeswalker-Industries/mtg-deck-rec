@@ -64,7 +64,7 @@ import { deckSaveRows } from '../../journey/builder';
 import { decklistText } from '../../parse/decklist-export';
 import { cardQuantity, setCardQuantity } from '../../collection/edit';
 import { deckCoverage, sessionCopies, type CollectionCopies } from '../../collection';
-import { deckCoverageInputSchema, MAX_COLLECTION_ROWS_PER_CALL, parseInput } from '../schemas';
+import { deckCoverageInputSchema, deckTooLong, MAX_COLLECTION_ROWS_PER_CALL, parseInput } from '../schemas';
 import {
   frontFaceName,
   MOCK_AS_OF,
@@ -1097,7 +1097,10 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
       if (text.length > 20_000) return delay(fail('PAYLOAD_TOO_LARGE', 'Decklist exceeds 20 KB.'));
       const lines = mockParse(text);
       const resolved = lines.every((l) => l.resolution.status === 'resolved');
-      return delay(ok({ lines, analysis: resolved ? analyzeWithLookups(deckFromLines(lines)) : null }));
+      const deck = resolved ? deckFromLines(lines) : null;
+      const tooLong = deck && deckTooLong(deck);
+      if (tooLong) return delay({ ok: false, error: tooLong });
+      return delay(ok({ lines, analysis: deck ? analyzeWithLookups(deck) : null }));
     },
 
     async importDeckFromUrl({ url }) {

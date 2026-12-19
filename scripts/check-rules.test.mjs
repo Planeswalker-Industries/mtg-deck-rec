@@ -7,6 +7,7 @@ import { describe, it } from "node:test";
 import {
   MIRRORS,
   blankSql,
+  blankSqlComments,
   checkMigrations,
   checkMirrors,
   constantSum,
@@ -389,6 +390,47 @@ describe("checkMirrors", () => {
   it("leaves a migration's comments out", () => {
     const commented = migration(NEW, `-- was '{"cap": 400}' once\nselect 1;`);
     assert.deepEqual(checkMirrors(mirror(owner, seed), [capFile("250"), commented, seedOf(OLD, 250)]), []);
+  });
+
+  it("leaves comments inside a function body out, so the value that runs is the one read", () => {
+    // The body remembers the old cap in a comment above the line that now holds 400.
+    const body =
+      "create or replace function public.save_thing(p integer)\nreturns void language plpgsql as $$\nbegin\n  -- was: if p > 250 then\n  /* and before that: if p > 250 then */\n  if p > 400 then raise exception 'TOO_MANY -- really'; end if;\nend;\n$$;";
+    const inFunction = { migration: /if p > (\d+) then/, definition: sqlFunction("save_thing") };
+    const [finding] = checkMirrors(mirror(owner, inFunction), [capFile("250"), migration(NEW, body)]);
+    assert.match(finding.message, /^cap \(the cap\): 400 here, 250 at/);
+    assert.equal(finding.line, 6);
+    // The same through a plain migration place, which reads the last match in the file.
+    const plain = { migration: /if p > (\d+) then/ };
+    const trailing = `${body}\n-- if p > 250 then`;
+    assert.match(checkMirrors(mirror(owner, plain), [capFile("250"), migration(NEW, trailing)])[0].message, /400 here, 250 at/);
+  });
+
+  it("keeps a string literal that looks like a comment, and the length of what it blanks", () => {
+    const sql = "select '-- not a comment', 'it''s' -- a comment\n/* gone */ from t;";
+    const blanked = blankSqlComments(sql);
+    assert.equal(blanked.length, sql.length);
+    assert.equal(blanked, "select '-- not a comment', 'it''s'             \n           from t;");
+  });
+
+  it("finds a definition however its keywords are cased or spaced", () => {
+    const shouting = migration(
+      NEW,
+      "CREATE OR REPLACE FUNCTION public.save_thing\n  (p integer)\nRETURNS void LANGUAGE plpgsql AS $$\nbegin\n  if p > 400 then raise exception 'TOO_MANY'; end if;\nend;\n$$;",
+    );
+    const quiet = migration(
+      OLD,
+      "create or replace function public.save_thing(p integer)\nreturns void language plpgsql as $$\nbegin\n  if p > 250 then raise exception 'TOO_MANY'; end if;\nend;\n$$;",
+    );
+    const inFunction = { migration: /if p > (\d+) then/, definition: sqlFunction("save_thing") };
+    const [finding] = checkMirrors(mirror(owner, inFunction), [capFile("250"), shouting, quiet]);
+    assert.equal(finding.path, `supabase/migrations/${NEW}_x.sql`);
+    assert.match(finding.message, /400 here, 250 at/);
+    const table = migration(NEW, "CREATE TABLE IF NOT EXISTS public.things(\n  n integer check (n between 1 and 400)\n);");
+    const inTable = { migration: /check \(n between 1 and (\d+)\)/, definition: sqlTable("things") };
+    assert.match(checkMirrors(mirror(owner, inTable), [capFile("250"), table])[0].message, /400 here, 250 at/);
+    // A longer name that only starts the same is another function.
+    assert.equal(sqlFunction("save_thing").test("create function public.save_thing_v2(p integer)"), false);
   });
 
   it("compares through a place's own normalize", () => {

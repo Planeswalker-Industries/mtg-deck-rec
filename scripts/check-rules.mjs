@@ -504,7 +504,7 @@ const colourRow = (token, what, copies) => ({
  *   matches at all. A later migration that writes the value in another shape is invisible to it: widen the pattern
  *   when one does.
  *
- * SQL comments are left out of both. Every pattern has exactly one capture group, the value. Captures are compared as
+ * SQL comments are left out of both, inside function bodies too. Every pattern has exactly one capture group, the value. Captures are compared as
  * text after `normalizeCapture` (so `60_000` equals `60000`); a place whose copy is spelled differently (a quoted list,
  * a duration, a hex colour's case) gives its own `normalize(capture, read)`. `read(path)` is the text of a file the
  * check holds, for a normalize that follows a name to its value: list those files as the function's `reads` so the
@@ -898,13 +898,55 @@ export function normalizeCapture(capture) {
   return /^\d[\d_]*$/.test(text) ? text.replaceAll("_", "") : text;
 }
 
-/** The pattern for the statement that defines a public SQL function, for a migration place's `definition`. */
+/**
+ * The pattern for the statement that defines a public SQL function, for a migration place's `definition`. Any case and
+ * any spacing: a definition written `CREATE OR REPLACE FUNCTION`, or with its `(` on the next line, is still the newest.
+ */
 export function sqlFunction(name) {
-  return new RegExp(`create (?:or replace )?function public\\.${name}\\(`);
+  return new RegExp(`create\\s+(?:or\\s+replace\\s+)?function\\s+public\\.${name}\\s*\\(`, "i");
 }
-/** The pattern for the statement that creates a public table, for a migration place's `definition`. */
+/** The pattern for the statement that creates a public table, for a migration place's `definition`; any case and spacing. */
 export function sqlTable(name) {
-  return new RegExp(`create table public\\.${name} \\(`);
+  return new RegExp(`create\\s+table\\s+(?:if\\s+not\\s+exists\\s+)?public\\.${name}\\s*\\(`, "i");
+}
+
+/**
+ * The SQL with every comment replaced by spaces, inside function bodies too (`blankSql` with `keepLiterals` steps over
+ * a dollar-quoted body whole, comments and all), so a value a comment remembers is never read as the value that runs.
+ * String literals stay; newlines and length are kept, so offsets still give line numbers.
+ */
+export function blankSqlComments(sql) {
+  const out = sql.split("");
+  const blank = (from, to) => {
+    for (let index = from; index < to; index++) if (out[index] !== "\n") out[index] = " ";
+  };
+  let index = 0;
+  while (index < sql.length) {
+    const rest = sql.slice(index, index + 2);
+    if (rest === "--") {
+      const end = sql.indexOf("\n", index);
+      const stop = end === -1 ? sql.length : end;
+      blank(index, stop);
+      index = stop;
+    } else if (rest === "/*") {
+      const end = sql.indexOf("*/", index + 2);
+      const stop = end === -1 ? sql.length : end + 2;
+      blank(index, stop);
+      index = stop;
+    } else if (sql[index] === "'") {
+      // A string literal, with '' for a quote inside it: a `--` in one is text, not a comment.
+      let stop = index + 1;
+      while (stop < sql.length) {
+        if (sql[stop] === "'" && sql[stop + 1] === "'") stop += 2;
+        else if (sql[stop] === "'") break;
+        else stop++;
+      }
+      index = stop + 1;
+    } else {
+      index++;
+    }
+  }
+  return out.join("");
 }
 
 const withoutGlobal = (pattern) => new RegExp(pattern.source, pattern.flags.replace("g", ""));
@@ -929,7 +971,7 @@ function readMirrorPlace(place, texts, migrations) {
   if (place.definition) {
     const defining = withGlobal(place.definition);
     for (const { path, text } of migrations) {
-      const sql = blankSql(text, { keepLiterals: true });
+      const sql = blankSqlComments(text);
       const starts = [...sql.matchAll(defining)];
       if (starts.length === 0) continue;
       // The defining statement runs to its `;`: with bodies and literals blanked, the first one after it starts.
@@ -947,7 +989,7 @@ function readMirrorPlace(place, texts, migrations) {
   }
   const everywhere = withGlobal(pattern);
   for (const { path, text } of migrations) {
-    const sql = blankSql(text, { keepLiterals: true });
+    const sql = blankSqlComments(text);
     const matches = [...sql.matchAll(everywhere)];
     if (matches.length > 0) return valueOf(path, sql, matches[matches.length - 1]);
   }
