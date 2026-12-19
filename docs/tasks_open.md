@@ -15,7 +15,7 @@ A ticket is a `### Tnnn: Title` heading, one line `Area · note`, then what is l
 
 Recommendations · Owner, 2026-12-09 and 2026-12-19: the app logs every card of a build as accepted, and a saved deck counts in play rates whoever placed its cards; only a player's own choices are evidence. Phase A of the Card Grade sprint
 
-- [ ] **A fresh log:** Build's acceptance logs no per-card choice; existing decks Build made are marked from the logged accepts, then every `rec_events` row is deleted after a backup; admin Trends reports no accept rate for Build; `profiles.cards_judged` counts a signed-in player's accepts and declines and shows in the admin user list; `/privacy` says only the cards a player chose feed play rates
+Built on the sprint branch; the release then runs `cli:hosted collate --force --only user` once, so the corpus reads the marks the migration backfills (the owner runs it).
 
 ### T131: Card grade
 

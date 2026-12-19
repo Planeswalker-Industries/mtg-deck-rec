@@ -50,6 +50,7 @@ insert into public.decks (id, user_id, name, is_public, card_count)
 values
   ('dddddddd-0000-4000-8000-0000000000d1', 'bbbbbbbb-0000-4000-8000-0000000000d1', 'Deck one', false, 1),
   ('dddddddd-0000-4000-8000-0000000000d2', 'bbbbbbbb-0000-4000-8000-0000000000d1', 'Deck two', false, 1);
+update public.profiles set cards_judged = 7 where id = 'bbbbbbbb-0000-4000-8000-0000000000d1';
 
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"aaaaaaaa-0000-4000-8000-0000000000d1"}';
@@ -58,11 +59,20 @@ select chk('a page counts its own rows'' decks',
 select chk('sorting by decks puts the player with the most first',
   (select bool_and(deck_count >= coalesce(prev, deck_count)) from (
      select deck_count, lag(deck_count) over (order by ord desc) as prev
-     from public.admin_list_users(p_sort => 'deck_count', p_ascending => false, p_limit => 200) with ordinality as x(id, email, display_name, is_admin, admin_note, admin_since, created_at, last_seen_at, email_confirmed_at, banned_until, deck_count, collection_count, journey_count, total_count, ord)
+     from public.admin_list_users(p_sort => 'deck_count', p_ascending => false, p_limit => 200) with ordinality as x(id, email, display_name, is_admin, admin_note, admin_since, created_at, last_seen_at, email_confirmed_at, banned_until, deck_count, collection_count, journey_count, cards_judged, total_count, ord)
    ) s));
 select chk('the total counts every match, not the page',
   (select bool_and(total_count >= 2) from public.admin_list_users(p_search => 'dash-', p_limit => 1))
   and (select count(*) = 1 from public.admin_list_users(p_search => 'dash-', p_limit => 1)));
+select chk('the list shows the cards a player judged',
+  (select cards_judged = 7 from public.admin_list_users(p_search => 'dash-player@test.invalid')));
+select chk('sorting by cards judged puts the player with the most first',
+  (select bool_and(cards_judged <= coalesce(prev, cards_judged)) from (
+     select cards_judged, lag(cards_judged) over (order by ord) as prev
+     from public.admin_list_users(p_sort => 'cards_judged', p_ascending => false, p_limit => 200) with ordinality as x(id, email, display_name, is_admin, admin_note, admin_since, created_at, last_seen_at, email_confirmed_at, banned_until, deck_count, collection_count, journey_count, cards_judged, total_count, ord)
+   ) s)
+  and (select email from public.admin_list_users(p_search => 'dash-', p_sort => 'cards_judged', p_ascending => false, p_limit => 1))
+      = 'dash-player@test.invalid');
 select chk('paging by email returns the next row, not the same one',
   (select email from public.admin_list_users(p_search => 'dash-', p_sort => 'email', p_ascending => true, p_limit => 1))
   <> (select email from public.admin_list_users(p_search => 'dash-', p_sort => 'email', p_ascending => true, p_offset => 1, p_limit => 1)));
@@ -84,7 +94,7 @@ select chk('last seen follows the session refresh, not the old sign-in',
 select chk('sorting by last seen puts the most recent first',
   (select bool_and(last_seen_at <= coalesce(prev, last_seen_at)) from (
      select last_seen_at, lag(last_seen_at) over (order by ord) as prev
-     from public.admin_list_users(p_sort => 'last_seen_at', p_ascending => false, p_limit => 200) with ordinality as x(id, email, display_name, is_admin, admin_note, admin_since, created_at, last_seen_at, email_confirmed_at, banned_until, deck_count, collection_count, journey_count, total_count, ord)
+     from public.admin_list_users(p_sort => 'last_seen_at', p_ascending => false, p_limit => 200) with ordinality as x(id, email, display_name, is_admin, admin_note, admin_since, created_at, last_seen_at, email_confirmed_at, banned_until, deck_count, collection_count, journey_count, cards_judged, total_count, ord)
      where last_seen_at is not null
    ) s));
 select refused('no API role calls the last-seen helper directly',
@@ -248,7 +258,11 @@ values
   ('v:trend-a', gen_random_uuid(), 'accepted', 'add', array[1], 0, 'none', now() - interval '2 days'),
   ('v:trend-a', gen_random_uuid(), 'accepted', 'add', array[1], 0, 'none', now() - interval '2 days'),
   ('v:trend-b', gen_random_uuid(), 'declined', 'cut', array[1], 0, 'none', now() - interval '2 days'),
-  ('v:trend-c', gen_random_uuid(), 'accepted', 'swap', array[1], 0, 'none', now() - interval '200 days');
+  ('v:trend-c', gen_random_uuid(), 'accepted', 'swap', array[1], 0, 'none', now() - interval '200 days'),
+  -- A build's acceptance as the app logged it before T135: Builds report lists shown and no decisions.
+  ('v:trend-d', gen_random_uuid(), 'accepted', 'build', array[1], 0, 'none', now() - interval '2 days');
+insert into public.rec_events (voter_key, batch_id, kind, mode, card_ids, collection, created_at)
+values ('v:trend-d', gen_random_uuid(), 'shown', 'build', array[1, 2], 'none', now() - interval '2 days');
 -- What the funnel should say, counted directly (the API role can't read rec_events).
 create temp table trend_expect as
   select count(distinct voter_key)::int as takers from public.rec_events
@@ -271,6 +285,10 @@ select chk('decisions land on their UTC day',
    where x->>'day' = (((now() - interval '2 days') at time zone 'utc')::date)::text));
 select chk('a mode narrows the suggestion counts',
   (select coalesce(sum((x->>'declined')::int), 0) = 0 from jsonb_array_elements(public.admin_daily_trends(7, 'add')->'series') x));
+select chk('Builds report lists shown and no decisions',
+  (select sum((x->>'listsShown')::int) >= 1 and sum((x->>'accepted')::int + (x->>'declined')::int) = 0
+   from jsonb_array_elements(public.admin_daily_trends(7, 'build')->'series') x)
+  and (public.admin_daily_trends(7, 'build')->'funnel'->>'takers')::int = 0);
 select chk('a visitor who took two suggestions counts once in the funnel',
   (select (public.admin_daily_trends(7, 'add')->'funnel'->>'takers')::int = takers and takers >= 1 from trend_expect));
 reset role;

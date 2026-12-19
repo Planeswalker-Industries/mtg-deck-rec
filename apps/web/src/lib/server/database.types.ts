@@ -1944,18 +1944,21 @@ export type Database = {
       }
       profiles: {
         Row: {
+          cards_judged: number
           created_at: string
           display_name: string | null
           id: string
           updated_at: string
         }
         Insert: {
+          cards_judged?: number
           created_at?: string
           display_name?: string | null
           id: string
           updated_at?: string
         }
         Update: {
+          cards_judged?: number
           created_at?: string
           display_name?: string | null
           id?: string
@@ -2863,6 +2866,7 @@ export type Database = {
           admin_note: string
           admin_since: string
           banned_until: string
+          cards_judged: number
           collection_count: number
           created_at: string
           deck_count: number

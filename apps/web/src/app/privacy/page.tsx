@@ -12,7 +12,7 @@ export const metadata: Metadata = {
   alternates: { canonical: "/privacy" },
 };
 
-const UPDATED = "4 December 2026";
+const UPDATED = "19 December 2026";
 
 // Boilerplate drafted 2026-09-21 from how the app actually stores data; the owner's decisions are the retention of a
 // deleted account's email (abuse prevention) and the use of submitted data (recommendations only, never sold). The
@@ -67,9 +67,11 @@ export default function PrivacyPage() {
           </Item>
           <Item term="Suggestions you see">
             When the deck tool shows you cards to add, cut or swap, we record which cards it showed and in what order, and which ones you
-            took or passed on, with the deck&apos;s commander and bracket. It tells us how good our suggestions are. It is kept like votes:
-            with your account if you are signed in, otherwise with the salted hash below, and there is no setting to turn it off. The
-            homepage shows how many visitors built or tuned a deck with each popular commander, as a count only.
+            took or passed on, with the deck&apos;s commander and bracket. For a deck it builds, we record only the cards it showed. It
+            tells us how good our suggestions are. It is kept like votes: with your account if you are signed in, otherwise with the salted
+            hash below, and there is no setting to turn it off. If you are signed in, your account also keeps a count of the cards you took
+            or passed on, which the site&apos;s admins see. The homepage shows how many visitors built or tuned a deck with each popular
+            commander, as a count only.
           </Item>
           <Item term="How often you use the deck tool">
             Each time you start a round from a pasted deck or a commander&apos;s build, we add one to a count: a site-wide count per hour,
@@ -148,9 +150,10 @@ export default function PrivacyPage() {
       <Section title="How we use it">
         <p>
           Anything you submit — decks, collections, votes and lookups — becomes part of how the site works and is used to improve its
-          recommendations. For example, complete saved decks feed the play rates shown on card and commander pages, and votes tell us which
-          replacements are good ones. Private decks are hidden from other people but still count toward those statistics, which are totals
-          with no names attached.
+          recommendations. For example, the cards you chose yourself in complete saved decks feed the play rates shown on card and commander
+          pages (cards the site placed for you, such as a build&apos;s picks, don&apos;t count), and votes tell us which replacements are
+          good ones. Private decks are hidden from other people but still count toward those statistics, which are totals with no names
+          attached.
         </p>
         <p>
           That is the only thing we use it for. We do not sell your data, rent it, share it with advertisers, or use it for any other

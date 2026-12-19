@@ -292,7 +292,7 @@ export const recEventInputSchema: InputSchema<RecEvent> = z
     path: ['position'],
   });
 
-/** The most events one recordRecEvents call carries: a build's 99 cards plus margin, one event each. */
+/** The most events one recordRecEvents call carries, one per card: a full list's decisions (`MAX_REC_EVENT_CARDS`). */
 export const MAX_REC_EVENTS_PER_CALL = 120;
 
 /** Matching journey_starts_hourly.kind's check. */

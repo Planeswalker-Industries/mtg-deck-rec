@@ -1209,11 +1209,9 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
             onChoice={deckBuild.choose}
             onInclude={deckBuild.include}
             onUpgrade={async (text, statChoices) => {
-              deckBuild.accept();
               await openBuilt(text, "upgrade", statChoices);
             }}
             onSave={async (text, statChoices) => {
-              deckBuild.accept();
               await saveBuilt(text, statChoices);
             }}
             onPickAnother={() => {
