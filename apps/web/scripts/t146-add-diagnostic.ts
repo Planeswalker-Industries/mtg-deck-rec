@@ -10,6 +10,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createClient } from "@supabase/supabase-js";
 import postgres from "postgres";
+import { USER_AGENT } from "@mtg/core";
 import { sessionCopies } from "@mtg/core/collection";
 import { defaultIncludeGameChangers } from "@mtg/core/commander";
 import type { AddResult, AddSuggestion, CardId, RecContext } from "@mtg/core/contract";
@@ -128,7 +129,7 @@ async function main() {
       }),
       fetch("https://www.spellchasm.com/api/recs/add", {
         method: "POST",
-        headers: { "content-type": "application/json", "user-agent": "SpellChasm/0.1 hosted Add check" },
+        headers: { "content-type": "application/json", "user-agent": USER_AGENT },
         body: JSON.stringify({ context, limitPerCategory: apiLimit }),
       })
         .then(async (res) => ({ status: res.status, body: (await res.json()) as { ok: boolean; data?: AddResult; error?: unknown } }))

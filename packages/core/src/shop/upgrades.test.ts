@@ -15,7 +15,6 @@ const card = (id: number, name: string, usd: number | null = null): CardSummary 
   colorIdentity: 'W',
   images: null,
   gameChanger: false,
-  released: true,
   keywords: [],
   price: usd === null ? null : { usd, finish: 'nonfoil', asOf: AS_OF, source: 'scryfall' },
 });

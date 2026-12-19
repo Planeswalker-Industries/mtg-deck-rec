@@ -1,3 +1,5 @@
+import { isFrontLand } from '../scoring/add';
+
 /**
  * How a card coming in compares with the card going out, as a few short marks shown under the pair in Fix and Swap
  * ("Cost" up, "Speed" up, "Popular"). The arrow says which way the thing moves, the tone whether that is good. Pure:
@@ -38,8 +40,8 @@ type Speed = 0 | 1 | 2;
 
 /** 2 for instant speed (an instant, or flash), 1 for sorcery speed, 0 for a land, which isn't cast. */
 function speedOf(card: CompareCard): Speed {
+  if (isFrontLand(card.typeLine)) return 0;
   const front = card.typeLine.split(' // ')[0] ?? card.typeLine;
-  if (/\bLand\b/.test(front)) return 0;
   if (/\bInstant\b/.test(front) || card.keywords.includes('Flash')) return 2;
   return 1;
 }

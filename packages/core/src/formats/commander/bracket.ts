@@ -2,9 +2,16 @@ import { z } from 'zod';
 import type { Bracket, BracketLimits, BracketSignals, CardId, ComboRef, DeckCombo, GameChangerCategory } from '../../contract';
 import { fitsIdentity } from './color-identity';
 
-/** Game Changers are excluded from suggestions by default for brackets 1–2 and included for 3–5. */
+/**
+ * The lowest bracket that is offered Game Changers by default: the first whose rules allow any
+ * (app_config.brackets.gameChangerLimits allows none at 1 and 2). supabase/tests/bracket-rules.sql checks the row
+ * against this number, and the game-changers-from mirror in scripts/check-rules.mjs keeps the two numbers equal.
+ */
+export const GAME_CHANGERS_FROM_BRACKET: Bracket = 3;
+
+/** Game Changers are excluded from suggestions by default below GAME_CHANGERS_FROM_BRACKET and included from it. */
 export function defaultIncludeGameChangers(bracket: Bracket): boolean {
-  return bracket >= 3;
+  return bracket >= GAME_CHANGERS_FROM_BRACKET;
 }
 
 /** The brackets an estimate can land in below the top, lowest first: 1 against 2 depends on intent. */
@@ -504,7 +511,10 @@ export type BracketBand = (typeof BRACKET_BANDS)[number];
 export const CEDH_BAND_INDEX = BRACKET_BANDS.indexOf('cedh');
 /** Brackets up to this one share the low band (1 and 2 have few decks apart). */
 const LOW_BAND_MAX_BRACKET = 2;
-/** The one bracket of the middle band. */
+/**
+ * The one bracket of the middle band. Not the app's default bracket (`DEFAULT_START_BRACKET`, apps/web): that is a
+ * product choice for a new player, this is how counts are grouped; both are 3 today without one deciding the other.
+ */
 export const MID_BAND_BRACKET = 3;
 /** The bracket whose asked band is `cedh`: tournament play. */
 export const CEDH_BRACKET: Bracket = 5;

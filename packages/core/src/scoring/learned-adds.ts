@@ -146,6 +146,18 @@ const learnedEaseParamsSchema = z.object({
 });
 export type LearnedEaseParams = z.infer<typeof learnedEaseParamsSchema>;
 
+/** Every EASE setting a v4 row's fit and `app_config.ease` both hold; the row serves only while all of them agree. */
+export const EASE_FIT_KEYS = ['ridgeShare', 'maxItems', 'minSupport', 'minDecks', 'links', 'neutralQuantile'] as const;
+export type EaseFitKey = (typeof EASE_FIT_KEYS)[number];
+
+/**
+ * The first EASE setting where the row's fit (`fitted`) and the live settings (`app_config.ease`) differ, or null when
+ * they are the same fit. A key missing on either side differs from one that is set.
+ */
+export function easeFitMismatch(fitted: LearnedEaseParams, live: Readonly<Partial<Record<EaseFitKey, number>>>): EaseFitKey | null {
+  return EASE_FIT_KEYS.find((key) => fitted[key] !== live[key]) ?? null;
+}
+
 /** What every row version holds. */
 const rowShape = {
   features: z.array(z.string()),

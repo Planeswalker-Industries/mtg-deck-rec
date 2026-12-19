@@ -24,6 +24,7 @@ import {
   commanderInputSchema,
   commanderRequestInputSchema,
   deckCoverageInputSchema,
+  deckTooLong,
   importDeckInputSchema,
   parseDeckInputSchema,
   parseInput,
@@ -84,7 +85,9 @@ export async function parseDeckAction(input: { text: string }): Promise<Result<P
   try {
     const { db, limited } = await begin("deck");
     if (limited) return limited;
-    return { ok: true, data: await resolveDecklist(db, parsed.data.text) };
+    const resolved = await resolveDecklist(db, parsed.data.text);
+    const tooLong = resolved.analysis && deckTooLong(resolved.analysis.deck);
+    return tooLong ? { ok: false, error: tooLong } : { ok: true, data: resolved };
   } catch (err) {
     return unavailable("deck.parseDeck", err);
   }
@@ -118,7 +121,12 @@ export async function importDeckFromUrlAction(input: { url: string }): Promise<R
 
   let body: unknown;
   try {
-    const fetched = await fetchShareLink(scope.db, { source: "archidekt", url: `https://archidekt.com/api/decks/${id}/`, expects: "json", what: "deck" });
+    const fetched = await fetchShareLink(scope.db, {
+      source: "archidekt",
+      url: `https://archidekt.com/api/decks/${id}/`,
+      expects: "json",
+      what: "deck",
+    });
     if (!fetched.ok) return { ok: false, error: fetched.error };
     body = JSON.parse(fetched.body);
   } catch (err) {
@@ -130,6 +138,8 @@ export async function importDeckFromUrlAction(input: { url: string }): Promise<R
   if (!decklist) return failure("UPSTREAM_UNAVAILABLE", "Archidekt didn't send a deck we could read. Paste the decklist instead.");
   try {
     const resolved = await resolveDecklist(scope.db, decklist.text);
+    const tooLong = resolved.analysis && deckTooLong(resolved.analysis.deck);
+    if (tooLong) return { ok: false, error: tooLong };
     return { ok: true, data: { ...resolved, source: "archidekt", sourceUrl: `https://archidekt.com/decks/${id}` } };
   } catch (err) {
     return unavailable("deck.importDeckFromUrl", err);

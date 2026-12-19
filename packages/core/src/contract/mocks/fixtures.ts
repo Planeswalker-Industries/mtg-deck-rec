@@ -110,7 +110,6 @@ export const mockCards: CardSummary[] = scryfall.cards.map((c, i) => ({
   colorIdentity: c.colorIdentity,
   images: c.images,
   gameChanger: c.gameChanger,
-  released: true,
   keywords: c.keywords ?? [],
   ...(isCompanionCard(c.keywords ?? []) ? { companion: true as const } : {}),
   ...MANA_BY_NAME[c.name],

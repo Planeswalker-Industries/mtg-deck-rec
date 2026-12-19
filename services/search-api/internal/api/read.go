@@ -47,16 +47,21 @@ const (
 	builderLegalFilter = "legal_commander:=legal"
 )
 
-// The mana curve's last bar means "this much or more", matching the deckbuilder's 7+ pill and p_mana_value_top in
-// search_cards_filtered.
+// The mana curve's last bar means "this much or more": the deckbuilder's 7+ pill (CURVE_TOP_MANA_VALUE in @mtg/core)
+// and p_mana_value_top in search_cards_filtered. `yarn lint` fails when they differ (the curve-top row in
+// scripts/check-rules.mjs MIRRORS).
 const manaValueTop = 7
 
+// COLOR_LETTERS in @mtg/core/search; `yarn lint` fails when the letters differ (the search-color-letters row in
+// scripts/check-rules.mjs MIRRORS).
 var colorLetters = [...]string{"W", "U", "B", "R", "G"}
 
 // identityFilter is the Typesense spelling of Postgres's `(color_identity & ~mask) = 0`: a card may not carry a colour
 // the deck's identity lacks. Typesense has no bitwise operators, so the filter names the colours that are *not*
 // allowed. Colourless fits every deck, so an empty `colors` array always passes, and a five-colour deck excludes
-// nothing and needs no filter at all. Mirrors identityFilter() in @mtg/core/search.
+// nothing and needs no filter at all. The Go twin of identityFilter() in @mtg/core/search: the letters are checked by
+// `yarn lint`, the logic only by apps/web/scripts/search-parity-check.ts, run by hand, so a change here goes into the
+// TypeScript one too (and the reverse).
 func identityFilter(colors string) string {
 	allowed := map[string]bool{}
 	for _, letter := range strings.Split(strings.ToUpper(colors), "") {

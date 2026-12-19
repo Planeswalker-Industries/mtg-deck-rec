@@ -35,7 +35,15 @@ import {
   type BuildChecklist,
   type ChecklistSummary,
 } from './build-checklist';
-import { checklistGrader, groupTargetsOver, STRATUM_TITLE, strataOf, type PlayedBand, type Stratum } from './eval-build-checklist';
+import {
+  checklistGrader,
+  EVAL_ONLY_TAG_IDS,
+  groupTargetsOver,
+  STRATUM_TITLE,
+  strataOf,
+  type PlayedBand,
+  type Stratum,
+} from './eval-build-checklist';
 import {
   anchoredBrackets,
   aggregate,
@@ -75,10 +83,6 @@ import {
 
 /** Commanders built: the base's most-decked, enough to span colours and plans without one commander outweighing the rest. */
 export const BRACKET_BUILD_COMMANDERS = 50;
-/** Tagger's `tutor` tag: a card under it (or any tag below it) searches the library. */
-const TUTOR_TAG_ID = 'c768d2ec-3264-4a90-a98f-bea8467857d3';
-/** Tagger's `tutor-land`, below `tutor`: land searches (Cultivate) are ramp, not the tutors power counts. */
-const LAND_TUTOR_TAG_ID = 'cc2644e4-57c6-46f7-a69c-0cd82dbf2e9d';
 
 /** The group a player deck's rules reading of 5 counts in: the high group, as the corpus counts it (`bandOf`). */
 const HIGH_GROUP: PowerGroup = 4;
@@ -292,8 +296,8 @@ export function runBracketBuilds(input: BracketBuildsInput): string {
   const clock = startClock();
   const isNonland = (id: number) => data.nonland.has(id);
   const isGameChanger = (id: number) => data.gameChangers.has(id);
-  const tutorIndex = input.tagIds.indexOf(TUTOR_TAG_ID);
-  const landTutorIndex = input.tagIds.indexOf(LAND_TUTOR_TAG_ID);
+  const tutorIndex = input.tagIds.indexOf(EVAL_ONLY_TAG_IDS.tutor);
+  const landTutorIndex = input.tagIds.indexOf(EVAL_ONLY_TAG_IDS.landTutor);
   if (tutorIndex < 0) throw new Error('eval:ranker --bracket-builds: the snapshot has no Tagger tutor tag.');
   const isTutor = (id: number) => {
     const tags = input.cardTags.get(id);

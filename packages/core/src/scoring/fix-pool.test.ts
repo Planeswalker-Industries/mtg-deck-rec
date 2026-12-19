@@ -17,7 +17,6 @@ const summary = (id: number, name: string, typeLine: string, over: Partial<CardS
   colorIdentity: 'G',
   images: null,
   gameChanger: false,
-  released: true,
   keywords: [],
   price: null,
   ...over,

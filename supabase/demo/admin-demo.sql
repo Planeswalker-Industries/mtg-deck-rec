@@ -120,7 +120,7 @@ where public.platform_admins.note is distinct from excluded.note;
 -- Decks
 -- ---------------------------------------------------------------------------
 -- Built through save_deck rather than by inserting rows, so they come out exactly like decks somebody saved: the
--- commander, colour identity, card count and corpus flag are all derived by the function. It reads auth.uid() from
+-- commander, colour identity and card count are all derived by the function. It reads auth.uid() from
 -- the request.jwt.claims setting, which is the only thing that has to be faked — it is security definer, so there
 -- is no need to change role on top of that.
 --

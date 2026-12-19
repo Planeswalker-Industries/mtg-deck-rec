@@ -1,7 +1,7 @@
 import type { CardId, ResolvedCollectionRow, UnresolvedCollectionRow } from "@mtg/core/contract";
 
 /**
- * A collection imported without an account, kept in this browser's IndexedDB for 7 days (localStorage can't hold tens
+ * A collection imported without an account, kept in this browser's IndexedDB for BROWSER_COLLECTION_DAYS (localStorage can't hold tens
  * of thousands of rows). Nothing is sent to the server except card ids when the deck tool asks for owned-only
  * suggestions.
  */
@@ -26,7 +26,10 @@ export interface StoredCollection {
 const DB_NAME = "mtg-deck-rec";
 const STORE = "collection";
 const KEY = "current";
-const TTL_MS = 7 * 24 * 60 * 60 * 1000;
+/** Days a collection imported without an account stays in this browser. /privacy and the import page print this number. */
+export const BROWSER_COLLECTION_DAYS = 7;
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+const TTL_MS = BROWSER_COLLECTION_DAYS * MS_PER_DAY;
 export const MAX_UNMATCHED_KEPT = 500;
 
 function openDatabase(): Promise<IDBDatabase> {
@@ -90,7 +93,10 @@ export async function saveCollection(
   const previous = mode === "merge" ? await loadCollection() : null;
   const now = Date.now();
   const stored: StoredCollection = {
-    version: 1, importedAt: now, expiresAt: now + TTL_MS, ...collection,
+    version: 1,
+    importedAt: now,
+    expiresAt: now + TTL_MS,
+    ...collection,
     rows: [...(previous?.rows ?? []), ...collection.rows],
     unmatched: [...(previous?.unmatched ?? []), ...collection.unmatched].slice(0, MAX_UNMATCHED_KEPT),
     unmatchedCount: (previous?.unmatchedCount ?? 0) + collection.unmatchedCount,

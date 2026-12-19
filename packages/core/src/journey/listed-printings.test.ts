@@ -21,7 +21,6 @@ const card = (id: CardId, name: string, overrides: Partial<CardSummary> = {}): C
   colorIdentity: '',
   images: null,
   gameChanger: false,
-  released: true,
   price: null,
   keywords: [],
   ...overrides,

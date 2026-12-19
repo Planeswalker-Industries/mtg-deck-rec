@@ -1,5 +1,6 @@
 import {
   decodeEaseScores,
+  easeFitMismatch,
   parseLearnedRanker,
   parseScoringConfig,
   quantileEaseScore,
@@ -17,9 +18,17 @@ const LEARNED_KEY = "learned_ranker";
 const DECK_LEARNED_KEY = "learned_ranker_deck";
 const EASE_KEY = "ease";
 
+/**
+ * The `app_config.ease` settings the app serves with. The four fit-only settings are optional here: `easeFitMismatch`
+ * names one that is missing, so the ticket says which.
+ */
 const easeSettingsSchema = z.object({
   links: z.number().int().positive(),
   neutralQuantile: z.number().min(0).max(1),
+  ridgeShare: z.number().optional(),
+  maxItems: z.number().optional(),
+  minSupport: z.number().optional(),
+  minDecks: z.number().optional(),
 });
 
 function loadScoringRows() {
@@ -68,8 +77,12 @@ export function selectDeckScoring(
   try {
     const settings = easeSettingsSchema.parse(ease);
     const learned = parseLearnedRanker(deckLearned);
-    if (learned?.version !== 4 || learned.ease.links !== settings.links || learned.ease.neutralQuantile !== settings.neutralQuantile) {
-      throw new Error("The deck ranker's EASE settings do not match app_config.ease");
+    if (learned?.version !== 4) throw new Error("The deck ranker's EASE settings do not match app_config.ease");
+    const differs = easeFitMismatch(learned.ease, settings);
+    if (differs) {
+      throw new Error(
+        `The deck ranker's EASE setting ${differs} (${learned.ease[differs]}) does not match app_config.ease (${settings[differs]})`,
+      );
     }
     // Swap shares the full-deck pair read, but its EASE features score without the outgoing card.
     if (omitCardId !== undefined && payload && typeof payload === "object" && "rows" in payload && Array.isArray(payload.rows)) {

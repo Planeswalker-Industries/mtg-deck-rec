@@ -16,6 +16,7 @@ import {
   addInputSchema,
   castVoteInputSchema,
   deckBudgetSchema,
+  deckTooLong,
   commanderRequestInputSchema,
   parseDeckInputSchema,
   parseInput,
@@ -32,6 +33,8 @@ import {
   swapInputSchema,
   upgradesInputSchema,
 } from './schemas';
+import type { DeckInput } from './decks';
+import type { CardId } from './ids';
 
 const context = (overrides: Record<string, unknown> = {}) => ({
   deck: { commanders: [1], cards: [{ cardId: 2, quantity: 1, section: 'main' }] },
@@ -74,6 +77,14 @@ describe('recContextSchema', () => {
     const cards = Array.from({ length: MAX_DECK_ENTRIES + 1 }, (_, i) => ({ cardId: i + 1, quantity: 1, section: 'main' }));
     const r = parseInput(recContextSchema, context({ deck: { commanders: [1], cards } }));
     expect(!r.ok && r.error.code).toBe('PAYLOAD_TOO_LARGE');
+    expect(!r.ok && r.error.message).toBe('A deck can list at most 250 cards.');
+    // A paste or an import refuses the same list with the same words, before any request sends it.
+    expect(deckTooLong({ commanders: [1 as CardId], cards: cards as DeckInput['cards'] })).toEqual({
+      code: 'PAYLOAD_TOO_LARGE',
+      message: 'A deck can list at most 250 cards.',
+    });
+    expect(deckTooLong({ commanders: [1 as CardId], cards: cards.slice(0, MAX_DECK_ENTRIES) as DeckInput['cards'] })).toBeNull();
+    expect(parseInput(recContextSchema, context({ deck: { commanders: [1], cards: cards.slice(0, MAX_DECK_ENTRIES) } })).ok).toBe(true);
   });
 
   it('keeps too many copies a validation error', () => {

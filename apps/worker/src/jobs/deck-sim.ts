@@ -1,5 +1,5 @@
 import { KEEP_MAX_LANDS, KEEP_MIN_LANDS, OPENING_HAND_CARDS } from '@mtg/core/journey';
-import { seededRandom } from '@mtg/core/scoring';
+import { isFrontLand, seededRandom } from '@mtg/core/scoring';
 import type { Data } from './eval-holdout';
 import type { TestDeck } from './eval-precons';
 
@@ -33,7 +33,10 @@ const FREE_MULLIGANS = 1;
 const MAX_MULLIGANS = 3;
 /** A hand that must put cards back keeps this many lands and puts the rest back before its spells. */
 const LANDS_KEPT_ON_BOTTOMING = 3;
-/** The maximum hand size at the end of a turn (CR 402.2). */
+/**
+ * The maximum hand size at the end of a turn (CR 402.2). Not `OPENING_HAND_CARDS`: a separate rule that happens to be
+ * seven too (Reliquary Tower changes this one, not the opening draw).
+ */
 const MAX_HAND_CARDS = 7;
 /** A land drop missed on any turn up to this one counts: four lands on time is what most curves are built on. */
 export const LAND_DROP_TURNS = 4;
@@ -246,7 +249,7 @@ function readSearch(text: string, source: CardSource): { search: SimSearch; acti
 export function readCard(source: CardSource): SimCard {
   const faces = source.typeLine.split(' // ');
   const front = faces[0] ?? source.typeLine;
-  const land = /\bLand\b/.test(front);
+  const land = isFrontLand(source.typeLine);
   const backIsLand = !land && faces.slice(1).some((face) => /\bLand\b/.test(face));
   const landBack = backIsLand && (source.layout === undefined || source.layout === 'modal_dfc');
   // A card that transforms into a land makes its mana only once it has flipped: none here.

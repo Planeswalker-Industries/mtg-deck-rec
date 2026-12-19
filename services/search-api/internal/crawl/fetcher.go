@@ -15,7 +15,8 @@ import (
 	"github.com/gocolly/colly/v2"
 )
 
-// The app's honest request identity, matching apps/worker/src/lib/config.ts. Never rotated or spoofed.
+// The app's honest request identity: a copy of USER_AGENT in packages/core/src/index.ts, kept equal by the user-agent
+// mirror in scripts/check-rules.mjs. Never rotated or spoofed.
 const userAgent = "SpellChasm/0.1 (+https://spellchasm.com; https://github.com/Planeswalker-Industries/mtg-deck-rec; contact@spellchasm.com)"
 
 const (

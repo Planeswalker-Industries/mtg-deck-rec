@@ -11,7 +11,8 @@
  * Run by hand; output is reviewed and committed. Never runs in CI or at build time.
  */
 import { writeFileSync } from "node:fs";
-import { cardCategory } from "@mtg/core/scoring";
+import { COMMANDER_DECK_SIZE } from "@mtg/core/commander";
+import { BASIC_LAND_NAMES, cardCategory } from "@mtg/core/scoring";
 import type { CardCategory } from "@mtg/core/contract";
 import { createPublicClient } from "../src/lib/server/supabase";
 
@@ -26,13 +27,9 @@ const CATEGORY_ORDER: readonly CardCategory[] = [
   "land",
 ];
 
-const TARGET_SIZE = 100;
 const TOP_COMMANDERS = 3;
 const LAND_TARGET = 36;
 const MAX_NONBASIC_LANDS = 24;
-
-/** Basic land per color bit (W=0, U=1, B=2, R=3, G=4). */
-const BASIC_LANDS = ["Plains", "Island", "Swamp", "Mountain", "Forest"] as const;
 
 interface CardRow {
   id: number;
@@ -165,22 +162,22 @@ async function main() {
     const nonlandPool = ranked.filter((c) => cardCategory(c.type_line) !== "land");
     const landPool = ranked.filter((c) => cardCategory(c.type_line) === "land" && !c.is_basic_land);
 
-    const nonlands = nonlandPool.slice(0, TARGET_SIZE - 1 - LAND_TARGET);
-    const landTarget = TARGET_SIZE - 1 - nonlands.length;
+    const nonlands = nonlandPool.slice(0, COMMANDER_DECK_SIZE - 1 - LAND_TARGET);
+    const landTarget = COMMANDER_DECK_SIZE - 1 - nonlands.length;
     const nonbasicLands = landPool.slice(0, Math.min(MAX_NONBASIC_LANDS, landTarget));
     const basicsNeeded = landTarget - nonbasicLands.length;
 
     const bits = identityBits(key.color_identity);
     const basics: { name: string; count: number }[] = [];
     if (bits.length === 0) {
-      if (basicsNeeded > 0) basics.push({ name: "Wastes", count: basicsNeeded });
+      if (basicsNeeded > 0) basics.push({ name: BASIC_LAND_NAMES.C, count: basicsNeeded });
     } else {
       const per = Math.floor(basicsNeeded / bits.length);
       let extra = basicsNeeded - per * bits.length;
       for (const bit of bits) {
         const count = per + (extra > 0 ? 1 : 0);
         if (extra > 0) extra--;
-        if (count > 0) basics.push({ name: BASIC_LANDS[bit]!, count });
+        if (count > 0) basics.push({ name: BASIC_LAND_NAMES[COLOR_OF_BIT[1 << bit]!], count });
       }
     }
 
@@ -204,8 +201,8 @@ async function main() {
     for (const basic of basics) colorCounts.C += basic.count;
 
     const total = deckCards.length + basics.reduce((sum, b) => sum + b.count, 0);
-    if (total !== TARGET_SIZE) {
-      console.error(`${commander.name}: built ${total} cards, expected ${TARGET_SIZE}. Skipping.`);
+    if (total !== COMMANDER_DECK_SIZE) {
+      console.error(`${commander.name}: built ${total} cards, expected ${COMMANDER_DECK_SIZE}. Skipping.`);
       continue;
     }
 

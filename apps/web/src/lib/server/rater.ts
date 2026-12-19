@@ -1,4 +1,5 @@
 import type { CardSummary, CommanderKeyId, RaterDeal } from "@mtg/core/contract";
+import { isFrontLand } from "@mtg/core/scoring";
 import { toCardSummary } from "./cards";
 import { commanderKeyCounts } from "./corpus";
 import { NotFoundError } from "./recs";
@@ -8,8 +9,6 @@ import type { PublicClient } from "./supabase";
 /** Cards considered per commander, most played first; the rater deals rounds from these at random. */
 const DEAL_POOL = 80;
 const DEAL_SIZE = 40;
-
-const isLand = (typeLine: string) => /\bLand\b/.test(typeLine.split(" // ")[0] ?? typeLine);
 
 /**
  * Cards for the standalone rater: what the commander's decks play most (the same play-rate ordering as cards to add,
@@ -42,7 +41,7 @@ export async function dealRaterCards(
   const cards = poolIds
     .flatMap((id): CardSummary[] => {
       const row = poolRows.get(id);
-      return row && !isLand(row.type_line) ? [toCardSummary(row)] : [];
+      return row && !isFrontLand(row.type_line) ? [toCardSummary(row)] : [];
     })
     .slice(0, DEAL_SIZE);
 

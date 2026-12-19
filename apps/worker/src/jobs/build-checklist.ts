@@ -12,6 +12,7 @@ import {
 } from '@mtg/core/commander';
 import type { Bracket, StatTargets } from '@mtg/core/contract';
 import { CURVE_LINE, gradeDeck, type BracketInput, type DeckTally, type StatGroup } from '@mtg/core/journey';
+import { isFrontLand } from '@mtg/core/scoring';
 
 /**
  * The Build checklist (T142): what a build holds against the rules and Deck stats' targets, never which cards older
@@ -212,7 +213,7 @@ export function checkBuild(input: ChecklistInput): BuildChecklist {
   const interaction = Object.fromEntries(INTERACTION_KINDS.map((k) => [k, 0])) as Record<InteractionKind, number>;
   for (const e of main) for (const kind of input.interactionOf(e.card.id)) interaction[kind] += e.quantity;
   // The main deck holds no commander; a card whose front face is a land counts as a land, as the tally counts it.
-  const nonland = main.filter((e) => !/\bLand\b/.test(e.card.typeLine.split(' // ')[0] ?? e.card.typeLine));
+  const nonland = main.filter((e) => !isFrontLand(e.card.typeLine));
   return {
     name: input.name,
     lines,

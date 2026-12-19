@@ -6,9 +6,7 @@ import { clearCollection, loadCollection } from "@/lib/collection-store";
 import { withCollectionWrite } from "@/lib/collection-lock";
 import { setBrowserMoveFailed } from "./use-collection-source";
 import { reportClientError } from "@/lib/client-error-report";
-
-/** The server saves at most this many rows per call. */
-const ROWS_PER_CALL = 2_000;
+import { MAX_COLLECTION_ROWS_PER_CALL } from "@mtg/core/schemas";
 
 async function moveToAccount() {
   // Read inside the lock: a replacement committed in another tab first has already removed the browser copy.
@@ -16,13 +14,13 @@ async function moveToAccount() {
   if (!local || local.rows.length === 0) return;
 
   let importId: string | null = null;
-  for (let start = 0; start < local.rows.length; start += ROWS_PER_CALL) {
+  for (let start = 0; start < local.rows.length; start += MAX_COLLECTION_ROWS_PER_CALL) {
     const result = await getApis().actions.saveCollectionBatch({
       importId,
       sourceApp: "text",
       mode: "merge",
-      rows: local.rows.slice(start, start + ROWS_PER_CALL),
-      final: start + ROWS_PER_CALL >= local.rows.length,
+      rows: local.rows.slice(start, start + MAX_COLLECTION_ROWS_PER_CALL),
+      final: start + MAX_COLLECTION_ROWS_PER_CALL >= local.rows.length,
     });
     if (!result.ok) {
       setBrowserMoveFailed(true);

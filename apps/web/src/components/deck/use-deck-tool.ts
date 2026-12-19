@@ -21,7 +21,7 @@ import type {
   StatChoices,
   SwapResult,
 } from "@mtg/core/contract";
-import { isTournament, needsCommanderPick } from "@mtg/core/commander";
+import { defaultIncludeGameChangers, isTournament, needsCommanderPick } from "@mtg/core/commander";
 import { withCommanders } from "@mtg/core/parse";
 import { deckDiff, deckPrintings, deckSize, listedPrintings, phasesFor, type ListedPrinting } from "@mtg/core/journey";
 import { budgetForSetting, requestBudget, settingForBudget } from "@mtg/core/scoring";
@@ -32,7 +32,6 @@ import { getApis } from "@/lib/api/client";
 import { ANY_DEFAULT_BUDGET, readBudgetPref } from "@/lib/budget-prefs";
 import { displayName } from "@/lib/cards";
 import { DEFAULT_START_BRACKET } from "@/lib/constants";
-import { defaultIncludeGameChangers } from "@/lib/labels";
 import { clearSavedDeck, loadSavedDeck, saveDeck, updateSavedDeck, type SavedDeck } from "@/lib/saved-deck";
 import { SAMPLE_DECKLIST } from "@/lib/sample-deck";
 

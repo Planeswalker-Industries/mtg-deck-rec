@@ -3,13 +3,14 @@
 import { useEffect, useState } from "react";
 import Image from "next/image";
 import type { CardSummary } from "@mtg/core/contract";
+import { BASIC_LAND_NAMES } from "@mtg/core/scoring";
 import { cn } from "cn";
 import { MANA_SYMBOL_URL } from "@/components/deck/color-identity";
 import { getApis } from "@/lib/api/client";
 import { PHONE_HIT_AREA, FOCUS_RING } from "@/lib/constants";
 
-/** The basic land each colour makes; a colourless commander's is Wastes. */
-const BASIC_LANDS: Record<string, string> = { W: "Plains", U: "Island", B: "Swamp", R: "Mountain", G: "Forest", C: "Wastes" };
+/** The basic land each colour makes, looked up by an identity letter; a colourless commander's is Wastes. */
+const BASIC_LANDS: Readonly<Record<string, string>> = BASIC_LAND_NAMES;
 /** Enough results for the basic to come back beside its snow-covered and other same-named cousins. */
 const LOOKUP_LIMIT = 5;
 /** Intrinsic size of the mana symbol inside the button. */

@@ -38,7 +38,7 @@ type ServingCard = Database["public"]["CompositeTypes"]["serving_card"];
 
 /**
  * PostgREST's row cap (`[api] max_rows`, 1000 locally and hosted). A deck's card roles page by it: an analysis takes
- * up to MAX_DECK_ENTRIES (400) cards at up to four tracked roles each, which can pass it.
+ * up to MAX_DECK_ENTRIES cards at up to four tracked roles each, which can fill a page.
  */
 const CARD_ROLE_PAGE_ROWS = 1000;
 

@@ -2,8 +2,9 @@ name: Daily syncs
 
 # Daily Scryfall catalog, printings and tag syncs, and the Commander Spellbook combo sync, against the hosted database.
 # Disabled until the repository variable SYNC_ENABLED is "true"; the Spellbook step also needs SPELLBOOK_SYNC_ENABLED
-# set to "true", which waits until the spellbook schema has reached hosted (scheduled runs use develop's code, and a
-# migration only reaches hosted from main). Secrets:
+# set to "true", which waits until the spellbook schema has reached hosted.
+# The jobs check out main whatever branch starts them: GitHub runs a schedule from the default branch (develop), but
+# hosted's schema comes from main, so only main's code may write to it. Secrets:
 #   DATABASE_URL       Supabase session pooler connection string (IPv4; the jobs use temp tables, so not the transaction pooler)
 #   WEB_APP_URL        the deployed site, so finished syncs refresh its cached pages
 #   REVALIDATE_SECRET  the web app's REVALIDATE_SECRET
@@ -39,7 +40,10 @@ jobs:
       SEARCH_API_ADMIN_TOKEN: ${{ secrets.SEARCH_API_ADMIN_TOKEN }}
       FORCE: ${{ inputs.force && '--force' || '' }}
     steps:
+      # main, not the branch that triggered the run: see the header.
       - uses: actions/checkout@v4
+        with:
+          ref: main
 
       - uses: actions/setup-node@v4
         with:
