@@ -47,14 +47,14 @@ psql isn't installed locally; use the `docker exec` form above. CI (`.github/wor
 [`docs/architecture.md`](docs/architecture.md) maps the system: what runs where, the data layers and the jobs that write them, the path of each recommendation request, and the module map. Read it before work that crosses packages; update it in the same change as anything it names. The rules it rests on:
 
 - `packages/core/src/contract/` is the frontend/backend contract and the source of truth for API shapes. The web app reaches it only through `getApis()` (`apps/web/src/lib/api/client.ts`). A contract change bumps `CONTRACT_VERSION` (`contract/version.ts`, changelog comment per version) and needs frontend and backend approval.
-- `packages/core` holds the pure, tested logic shared by the app, the worker and the evaluation; no I/O.
+- `packages/core` holds the pure, tested logic shared by the app, the worker and the evaluation: no database access, and one network client (`search/client.ts`).
 - **Data layers:** raw private schema per source → `corpus` (written only by `cli collate`) → `public` serving tables (written only by the precompute worker or `aggregate:corpus`). Each layer reads only the one before it; none of the private schemas is exposed to PostgREST.
 - **Requests score nothing in SQL.** Recommendations read the serving tables through the `serving_*` functions in one round, then rank in TypeScript (`@mtg/core/scoring`). A new input goes into those functions or the cached settings, never into a read ahead of them.
 - **The search index is an optimisation, never a dependency.** `fromIndex` falls back to Postgres when the index is unset, slow or broken. A new index field needs `sync:typesense --rebuild`. Recommendations, collection matching and anything a user owns stay in Postgres.
 
 ## Rules
 
-Web and UI rules are in [`apps/web/CLAUDE.md`](apps/web/CLAUDE.md), SQL and migration rules in [`supabase/CLAUDE.md`](supabase/CLAUDE.md). Mechanical bans are checks, not prose: `yarn lint` runs ESLint in `apps/web` and `scripts/check-rules.mjs` across the repo, and each message says what to do instead.
+Web rules are in [`apps/web/CLAUDE.md`](apps/web/CLAUDE.md), UI rules in [`docs/styleguide.md`](docs/styleguide.md), SQL and migration rules in [`supabase/CLAUDE.md`](supabase/CLAUDE.md). Mechanical bans are checks, not prose: `yarn lint` runs ESLint in `apps/web` and `scripts/check-rules.mjs` across the repo, and each message says what to do instead.
 
 ### Database
 

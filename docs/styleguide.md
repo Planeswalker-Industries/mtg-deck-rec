@@ -49,6 +49,7 @@ layer inside it. `globals.css` holds every value, with its palette step named in
 | `replace` | Slate: swaps and substitutes |
 | `warning`, `gc` | Amber: warnings, Game Changer marks |
 | `cat-*` | The card-type chart palette |
+| `--scrim` | Dimming behind a dialog or a drawer (built into both) |
 
 - **Espresso means pressable**, and every priority control shows it at rest, not only on hover: `outline` buttons an
   espresso border and text, `ghost` and icon buttons espresso text, toggles and pills espresso text.
@@ -132,7 +133,7 @@ Space siblings with `gap` on a flex or grid parent. Margins are for optical nudg
 | A part inside a control (a segment, a menu item), a small thumbnail | `rounded-md` |
 | A dialog / a phone drawer's top | `rounded-xl` / `rounded-t-2xl` (built in) |
 | A pill, a chip, a ring, an avatar | `rounded-full` |
-| A card image | `CARD_SHAPE`; `CARD_CORNERS` for the corners alone |
+| A card image or a card-sized placeholder | `CARD_SHAPE`; `CARD_CORNERS` for the corners alone; never `aspect-[488/680] rounded-[…]` by hand |
 
 ## 3. Primitives
 
@@ -151,7 +152,7 @@ Space siblings with `gap` on a flex or grid parent. Margins are for optical nudg
 | Something only the browser can render (a portal, a window read) | [`useIsClient()`](../apps/web/src/lib/use-is-client.ts) | a `useSyncExternalStore` copy |
 
 `className` on a `Sheet` never sets padding or a background (lint). With `padding="none"` the content, or a floating
-layer such as the tour's bubble, sets its own edges.
+layer such as the tour's bubble or the phone filter panel, sets its own edges.
 
 ### Actions and fields
 
@@ -165,10 +166,10 @@ layer such as the tour's bubble, sets its own edges.
 | A toggle pill / a toggle segment | `PILL_OFF` / `PILL_ON`; `TOGGLE_OFF` / `TOGGLE_ON` | a fill for the selected state |
 | A text link / an artist credit | `TEXT_LINK` / `CREDIT_LINK` | `underline text-primary` by hand |
 | A text field, a select, a switch | [`Input`](../apps/web/src/components/ui/input.tsx), [`Textarea`](../apps/web/src/components/ui/textarea.tsx), [`Select`](../apps/web/src/components/ui/select.tsx), [`Switch`](../apps/web/src/components/ui/switch.tsx) | a native control, except the admin's `NATIVE_SELECT` |
-| The focus mark on something pressable that isn't a `Button` | `FOCUS_RING`; on a dark ground outside the `wood` scope `FOCUS_RING_ON_DARK` | `focus-visible:outline-2 …` by hand |
+| The focus mark on something pressable that isn't a `Button` | `FOCUS_RING`; on a dark ground outside the `wood` scope (the card zoom, the phone filters dot) `FOCUS_RING_ON_DARK` | `focus-visible:outline-2 …` by hand |
 
 - **Buttons.** Variants: `default` (solid espresso, for primary actions named as such), `outline` (every other text
-  button, one height: 44 px on phones), `ghost` (quiet and icon actions), `destructive` (Delete and Remove), `link`.
+  button, the Colors/Cost wheel triggers included, one height: 44 px on phones), `ghost` (quiet and icon actions), `destructive` (Delete and Remove), `link`.
   Sizes with 44 px on phones: `lg`, `icon-lg`; 44 px everywhere: `icon-xl` (the header and the bars). Check for an
   existing style before adding a kind of button.
 - **Selected state**: an espresso edge, never a fill. `TOGGLE_ON` and `PILL_ON` draw an inset ring; `SegmentedControl`
@@ -193,7 +194,7 @@ layer such as the tour's bubble, sets its own edges.
 | A boxed notice inside a sheet | [`Alert`](../apps/web/src/components/ui/alert.tsx), `warning` or `destructive` | a tinted `p` with an icon |
 | A one-line error under a control | [`ErrorText`](../apps/web/src/components/ui/error-text.tsx) | red text without an icon |
 | A loading block | [`Skeleton`](../apps/web/src/components/ui/skeleton.tsx), shaped like what comes | a grey `div` |
-| A job's progress | [`ProgressBar`](../apps/web/src/components/ui/progress-bar.tsx): an ink track, or a sweep when the length is unknown | a coloured bar |
+| A job's progress | [`ProgressBar`](../apps/web/src/components/ui/progress-bar.tsx): an ink fill, or a sweep when the length is unknown | a coloured bar |
 | A guided first visit | [`TourProvider`](../apps/web/src/components/tour/tour-provider.tsx) | a one-off overlay |
 
 Explanations open on tap, click and keyboard; hover is a desktop convenience, never the only way in. An empty state says
@@ -216,7 +217,7 @@ Values off this table and arbitrary `z-[…]` values are not allowed (lint).
 | 10 | a sticky row inside a sheet |
 | 20 | a sticky bar (filters, Next) |
 | 30 | the deck bar |
-| 40 | the docked Deck stats footer |
+| 40 | the docked Deck stats footer; the floating filter button and its panel |
 | 50 | dialogs, drawers, tips, toasts, menus |
 | 60 | above an open overlay: the tour, a card's press preview, the shuffle, the paste-limit note |
 | 70 | the card zoom, which opens from any layer |
@@ -227,7 +228,7 @@ Values off this table and arbitrary `z-[…]` values are not allowed (lint).
 | --- | --- |
 | `duration-100` | an overlay's or a menu's fade |
 | `duration-180 ease-table` | colour and lift (the `Button`'s) |
-| `duration-200` | a drawer's slide |
+| `duration-200` | a slide (a drawer, a tray) and content fading in place |
 | `duration-500` | a value moving (a progress bar's width, a ring's stroke) |
 
 Anything longer is a named animation in `globals.css`. `prefers-reduced-motion` stops all of them there; motion code
@@ -243,48 +244,40 @@ around it uses the shared language.
 | [`CardImage`](../apps/web/src/components/cards/card-image.tsx) | A printing's image at its printed aspect ratio, with the resolution picked for its width |
 | [`CardPlate`](../apps/web/src/components/cards/card-plate.tsx) | A horizontal art plate with the card's name; deals onto the table (below) |
 | [`CommanderPlate`](../apps/web/src/components/cards/commander-plate.tsx) | A commander known by art and name |
-| [`DeckBuilder`](../apps/web/src/components/deckbuilder/deck-builder.tsx) | The deck workspace: search and collection filters, candidates, deck lists, views, deck state |
-| [`CollectionView`](../apps/web/src/components/collection/collection-view.tsx) | Collection cards, ownership, counts, filters and views |
-| [`DeckTool`](../apps/web/src/components/deck/deck-tool.tsx), [`journey/`](../apps/web/src/components/deck/journey/) | Build and improve: the Fix/Swap/Finish steps, recommendations, swipes |
-| [`Upgrades`](../apps/web/src/components/deck/journey/upgrades.tsx) | Recommendations in their Cut / Add / Replace roles |
-| [`deck-stats/`](../apps/web/src/components/deck/deck-stats/) | Targets, score, budget and distributions |
-| [`StatRing`](../apps/web/src/components/deck/deck-stats/stat-ring.tsx), [`ScoreRing`](../apps/web/src/components/deck/deck-stats/score-ring.tsx) | A stat's ring (red far short, amber short, green in range with a darker second lap, red over, each with its count and icon); the score ring, a segment per stat in the level's colour around the level's icon |
-| [`DeckStatsFooter`](../apps/web/src/components/deck/deck-stats/deck-stats-footer.tsx) | The docked bar on phones and the full stats sheet |
-| [`decks/`](../apps/web/src/components/decks/) | Saved deck pages: identity, contents, Assemble, the shopping list |
+| [`StatRing`](../apps/web/src/components/deck/deck-stats/stat-ring.tsx), [`ScoreRing`](../apps/web/src/components/deck/deck-stats/score-ring.tsx) | A stat's ring (red far short, amber short, green in range with a darker second lap, red over, each with its count and icon); the score ring, a segment per stat in the level's colour around the level's icon, beside its count |
+| [`DeckStatsFooter`](../apps/web/src/components/deck/deck-stats/deck-stats-footer.tsx) | The docked bar on phones and tablets, and the full stats sheet |
 
 - **Card images** are hotlinked from Scryfall `unoptimized`. Pick a `variant` at least twice the rendered width: `small`
   only for thumbnails up to 73 px, `normal` for every grid, `large` above 244 px.
 - **Never cover the lower part of a card**: the artist and copyright line stays visible.
-- **Art never sits behind body copy at full strength.** Opening screens frame it (`ArtPlate`); card and commander pages
-  lay it thin across the first sheet (`ArtHeader`); saved decks frame a plate beside the copy (`ArtPortraitHeader`).
+- **Art never sits behind body copy at full strength**: use the art primitives (Layout, above).
 - Light text over art: `text-(--wood-ink) text-on-art` on `bg-(--wood-bar)`; a red or green chip there gets `paper`.
 - Artist credits are muted (`CREDIT_LINK` on paper, [`ArtCredit`](../apps/web/src/components/ui/art-credit.tsx) over
   art), never espresso, in the bottom right corner of the art they credit.
 - Recommendations wear their job's colour: Cut red, Add green, Replace slate.
 - Progress bars are ink; the rings above are the one place a stat is coloured by how close it is to target.
 - **Card plates cascade** as they come into view (`usePlateCascade`, the `plate-cascade` keyframes): each flips down like
-  a departures-board flap, lifts, slaps onto the table and settles, a beat after the plate above it. Plates in the
+  a departures-board flap, lifts, slaps onto the table and settles, 55 ms after the plate above it. Plates in the
   server's HTML are already on screen and stay put; anything a visitor's action brings (a build, the List toggle, a card
   added) cascades. Screenshot recipes run with reduced motion, so full-page shots show every plate.
 
 ## 5. Copy and numbers
 
 - Keep copy short: a meaningful heading, an action label a player recognises, plain feedback, the credits required.
-  Long names wrap within the layout.
 - **Prices.** Totals and standalone prices show their as-of date. A single card's price beside a suggestion or in a list
   is just "$4.29", with a dotted underline that opens its date. The docked Deck stats bar has no room for the date: it
   goes in its accessible name, and the sheet's Budget line shows it. No "~" before a price (it reads as a minus in DM
   Mono). Never "cheap" (lint): "lower cost" or "better price".
-- Show supplied values as they are, with their qualifiers.
 - A low play rate reads "rarely played with this commander", never as wrong.
 - Never show the estimated bracket as "plays like N" (lint): say where the deck stands against the bracket asked.
 
 ## 6. Composition and checking
 
-- Mobile first. Sheets reach the phone's edges; `inset` keeps the wood beside a sheet in a narrower column.
+- Mobile first.
 - **On a phone at 390×844, the swipe view's ✓ and ✕ stay on screen without scrolling.** Re-measure after adding
   anything above the swipe card or changing the Deck stats footer.
-- Keep the space the deck bar, the docked footer and sticky controls reserve, and the layer stack above.
+- A sticky bar clears the deck bar and the docked footer: `top-[var(--deck-bar-height,0px)]`,
+  `bottom-[var(--deck-stats-dock,0px)]`.
 - Check a change to a shared primitive at its call sites: phone and desktop, keyboard focus, its states, reduced motion.
 
 ## 7. Admin

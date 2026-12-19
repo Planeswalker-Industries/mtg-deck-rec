@@ -11,10 +11,11 @@ things are. When it and the code disagree, the code wins and this file is fixed 
 | `apps/web` (Next.js) | Vercel, functions in `cle1` | `main` (production), any branch (preview) |
 | Postgres + auth (Supabase) | Supabase hosted, `us-east-2` | `main`'s migrations, through the Supabase GitHub integration; `db-push.yml` as the fallback |
 | `apps/worker` (`cli serve`) | VPS, Docker under Dokploy | `main`, through `worker-deploy.yml` |
-| `services/search-api` (Go) + Typesense | VPS, Docker under Dokploy | `main` (`deploy/README.md`) |
-| Daily syncs (`sync.yml`, `search-index.yml`) | GitHub Actions | check out `main` whatever branch starts them |
+| `services/search-api` (Go) + Typesense | VPS, Docker under Dokploy | `main`, through `search-api-deploy.yml` |
+| Daily syncs (`sync.yml`); the dispatched index rebuild (`search-index.yml`) | GitHub Actions | check out `main` whatever branch starts them |
 
-`packages/core` is shared by the web app and the worker; it holds no I/O.
+`packages/core` is shared by the web app and the worker. It holds no database access; its one network client is
+`search/client.ts`.
 
 ## Data layers
 
@@ -32,53 +33,56 @@ things are. When it and the code disagree, the code wins and this file is fixed 
 ```
 
 - **Raw schemas** (`archidekt`, `topdeck`, `edhrec`, `spellbook`; `moxfield`, switched off) hold one source each, written only by that source's
-  sync or crawl. None is exposed to PostgREST.
+  sync or crawl. `crawl` holds the Go crawl's runs, queue and state.
 - **`corpus`** is the merged, deduplicated view of the decklists and combos, written only by `cli collate`. It marks
   the commanders whose numbers changed in `corpus.dirty_commanders`.
 - **`public` serving tables** are what requests read, written only by `aggregate:corpus` and the precompute jobs:
 
 | Job (`apps/worker/src/jobs/`) | Writes |
 | --- | --- |
-| `aggregate-corpus.ts` | `card_stats`, `commander_stats`, `commander_card_stats`, `commander_keys` |
-| `precompute-commanders.ts` | `commander_card_stats` for dirty commanders |
+| `aggregate-corpus.ts` | The full rebuild: `commander_keys`, `commander_stats`, `commander_band_stats`, `commander_card_stats`, `card_global_stats`, `corpus_identity_stats`, then every score |
+| `precompute-commanders.ts` | The same per-commander rows for dirty commanders, then their scores; nightly, the baseline (`card_global_stats`, `corpus_identity_stats`) |
 | `precompute-scores.ts` | `commander_card_scores`, `commander_card_priors`, `commander_pair_pool`, `commander_sets`, `partner_card_totals` |
 | `precompute-pairs.ts` | `card_pairs`, `commander_card_pairs` |
 | `precompute-ease.ts` | `ease_models`, `ease_weights` |
 | `precompute-substitutes.ts` | `card_substitutes`, `substitute_targets` |
 | `precompute-tables.ts` | `card_roles`, `spellbook_combo_details`, `spellbook_combo_pieces` |
 
-  Each writes only the rows that changed and records its progress in `precompute_state`.
-- **The catalog** (`cards`, `card_names`, `printings`, `sets`, `tags`, `tag_edges`, `card_tags`) comes straight from
-  Scryfall's bulk files and the Tagger export.
+  Each writes only the rows that changed; the scores, pairs, substitutes and tables jobs record their progress in
+  `precompute_state`.
+- **The catalog** (`cards`, `card_names`, `printings`, `sets`, `card_stats`, `tags`, `tag_edges`, `card_tags`) comes
+  straight from Scryfall's bulk files and the Tagger export (`card_stats` from `sync:printings`).
 - **Player data** (decks, collections, votes, `rec_events`, feedback) is written through security-definer functions
   keyed on `auth.uid()`.
 - **`app_config`** holds every tunable: scoring weights, the fitted ranker rows, rate limits, the worker's schedule.
-  A migration seeds a key; hosted's row is the live value.
 - **Typesense** mirrors the catalog for search. `sync:typesense` fills it from `search_index_queue`; only
   `services/search-api` talks to it.
 
 ## The worker
 
-`cli serve` is one loop on the VPS, on the schedule in `app_config.worker` (`packages/core/src/worker`): the daily
-crawl trigger, `collate` every half hour, the precompute jobs over dirty commanders, the weekly EDHREC, TopDeck and
-global card-pair passes, and substitute rebuilds in slices. Each job also runs alone as `yarn workspace @mtg/worker cli
-<job>`. The `eval:*` jobs are offline harnesses that gate scoring changes; they write reports, never serving rows.
+`cli serve` is one loop on the VPS, on the schedule in `app_config.worker` (defaults in `packages/core/src/worker`):
+deck lookups every pass, the daily crawl trigger, `collate` and the per-commander precompute every
+`collateEveryMinutes`, the nightly baseline, substitute rebuilds in slices, and in the background the EDHREC, TopDeck,
+global card-pair and EASE passes. Each job also runs alone as `yarn workspace @mtg/worker cli <job>`. The `eval:*` jobs
+are offline harnesses that gate scoring changes; they write reports (and `eval:ranker` the fitted row as SQL), never
+serving rows.
 
 ## A recommendation request
 
 The browser calls `getApis()` (`apps/web/src/lib/api/client.ts`), which posts to a route handler. Every recs route goes
 through `handleRecsRequest` (`lib/server/recs-route.ts`): zod validation (`@mtg/core/schemas`), the rate limit, the
-visitor's collection, then the step's function in `lib/server/recs.ts`. That function sends every read at once
-(`lib/server/serving.ts`, one round of `serving_*` calls), then ranks in TypeScript with `@mtg/core/scoring`.
+visitor's collection, then the step's function in `lib/server/recs.ts` (swap through `recs-cache.ts`, upgrades in
+`upgrades.ts`). That function sends every read at once (`lib/server/serving.ts`, one round of `serving_*` calls), then
+ranks in TypeScript with `@mtg/core/scoring`.
 
 | Step (`POST /api/recs/…`) | Reads | Ranks with | Scoring rows |
 | --- | --- | --- | --- |
-| `add` | `serving_add_pool` (with the deck's EASE rows) | `rankAdds`, `rankCards` | `scoring`; `learned_ranker_deck` with EASE when `ease.enabled` |
+| `add` | `serving_add_pool`, `serving_deck_affinity` (pairs and the deck's EASE rows), `serving_deck_combos`, `serving_cards` | `rankAdds` | `scoring` + `learned_ranker`; with `ease.enabled`, `learned_ranker_deck` + EASE |
 | `cut` | `serving_cards` | `rankCuts` | `scoring` |
-| `swap` | `serving_swap_candidates`, `serving_deck_affinity`, `serving_cards` | `rankSwaps`, then `swapGuard` | as `add`, EASE scored without the outgoing card |
-| `fix` | `serving_add_pool`, `serving_deck_combos` | `rankCuts`, `rankAdds`, `fixPool` | as `add` |
+| `swap` | `serving_swap_candidates`, `serving_deck_affinity`, `serving_cards` | `rankSwaps`, with `swapGuard` (which reads `serving_deck_combos`) as its bracket check | `scoring` alone; with `ease.enabled`, `learned_ranker_deck` + EASE, scored without the outgoing card |
+| `fix` | as `add` | `rankCuts`, `rankAdds`, `fixPool` | `scoring` alone; with `ease.enabled`, `learned_ranker_deck` + EASE |
 | `build` | `serving_build_pool` | `buildDeck` (`scoring/build.ts`) | `scoring.build.scorer` per mode (collection, all cards); `learned_ranker` |
-| `upgrades` | the cached cuts and swaps (`recs-cache.ts`) | `pickUpgrades` (`@mtg/core/shop`) | as `swap` |
+| `upgrades` | the `cut` step, then each weak card's cached `swap` (two rounds) | `pickUpgrades` (`@mtg/core/shop`) | as `cut` and `swap` |
 
 `selectDeckScoring` (`lib/server/scoring-config.ts`) picks the row for Add, Swap and Fix and falls back to the base
 learned row, with an error ticket, when the EASE settings don't match. The settings are cached per server instance for

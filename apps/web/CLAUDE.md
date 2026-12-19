@@ -8,7 +8,7 @@ APIs differ from older versions. Read `node_modules/next/dist/docs/` before writ
 
 - `cacheComponents: true`: request-time reads (`useSearchParams`, `params`, cookies) sit inside `<Suspense>`. Pair every `use cache` with `cacheLife`. `revalidateTag` takes a profile argument. `proxy.ts` replaces `middleware.ts`.
 - `notFound()` or `redirect()` inside `<Suspense>` runs after the shell streamed (200, or a stranded loading page). Real 404s and redirects happen in `proxy.ts`.
-- Recommendations are Route Handlers (`POST /api/recs/{swap,add,cut,build,fix}`) because Server Actions dispatch serially; everything else is a Server Action.
+- Recommendations are Route Handlers (`POST /api/recs/{swap,add,cut,build,fix,upgrades}`) because Server Actions dispatch serially; everything else is a Server Action.
 - Cron routes are authorized by `CRON_SECRET` only.
 - **Every failure opens an error ticket** (`/admin/errors`): on the server `logError` (`lib/server/error-log.ts`); in the browser `reportClientError` (`lib/client-error-report.ts`) for what only the browser sees. Give it a dotted `area`, the code and message the visitor got, and `context` of plain facts (sizes, ids, steps), never what the player typed or pasted. A refusal that isn't a bug (a rate limit, a blocked source) is `level: "warning"`; validation errors aren't logged.
 - Production builds need a reachable Supabase (`next build` prerenders `/sitemap.xml`). Keep build-time prerendering away from queries that grow with the catalog.
