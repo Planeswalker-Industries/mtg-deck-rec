@@ -181,7 +181,7 @@ describe('deckSaveRows', () => {
     ]);
   });
 
-  it('says on every row whether the app placed the card, and nothing without the list', () => {
+  it('marks the main cards the save knows of, and leaves the rest to keep their flags', () => {
     const deck: DeckInput = {
       commanders: [LIESA],
       cards: [
@@ -189,12 +189,12 @@ describe('deckSaveRows', () => {
         { cardId: 3 as CardId, quantity: 1, section: 'main' },
       ],
     };
-    expect(deckSaveRows(deck, undefined, [2 as CardId])).toEqual([
-      { cardId: LIESA, quantity: 1, section: 'commander', appPlaced: false },
+    expect(deckSaveRows(deck, undefined, { app: [2 as CardId, LIESA], player: [3 as CardId] })).toEqual([
+      { cardId: LIESA, quantity: 1, section: 'commander' },
       { cardId: 2, quantity: 1, section: 'main', appPlaced: true },
       { cardId: 3, quantity: 1, section: 'main', appPlaced: false },
     ]);
-    expect(deckSaveRows(deck, undefined, []).every((row) => row.appPlaced === false)).toBe(true);
+    expect(deckSaveRows(deck, undefined, { app: [2 as CardId] }).find((row) => row.cardId === 3)).not.toHaveProperty('appPlaced');
     expect(deckSaveRows(deck).some((row) => 'appPlaced' in row)).toBe(false);
   });
 });

@@ -233,7 +233,8 @@
  * `cards.released_at` (a card's representative printing, often its latest), not by the first printing. Removal.
  *
  * v54 (2026-12-19): the cards the app placed (T135; owner approved 2026-12-19). `saveDeck` takes optional `appPlaced`
- * (the deck's cards Build, Fix Now or Fix's batch Apply placed and the player never chose one by one; absent keeps the
- * stored marks), and play rates count a saved deck only through its other cards. Additive.
+ * (the deck's cards Build, Fix Now or Fix's batch Apply placed and the player never chose one by one) and
+ * `playerChosen` (cards the player chose one by one); a card in neither keeps its stored mark. Play rates count a
+ * saved deck only through its unmarked cards. Additive.
  */
 export const CONTRACT_VERSION = 54;

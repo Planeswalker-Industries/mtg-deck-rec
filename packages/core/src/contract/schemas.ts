@@ -551,14 +551,18 @@ export const saveDeckInputSchema = z
         .array(z.object({ cardId: cardId('Invalid card in the deck.'), printingId: printingId('That printing is not valid.') }))
         .max(MAX_DECK_ENTRIES, DECK_TOO_LONG_MESSAGE)
         .optional(),
-      /** v54: the cards the app placed; each one is a card of the deck. */
+      /** v54: the cards the app placed, and those the player chose; each one is a card of the deck, in one list. */
       appPlaced: z.array(cardId('Invalid card in the deck.')).max(MAX_DECK_ENTRIES, DECK_TOO_LONG_MESSAGE).optional(),
+      playerChosen: z.array(cardId('Invalid card in the deck.')).max(MAX_DECK_ENTRIES, DECK_TOO_LONG_MESSAGE).optional(),
     },
     request,
   )
-  .refine((input) => input.appPlaced === undefined || input.appPlaced.every((id) => input.deck.cards.some((c) => c.cardId === id)), {
-    error: 'Invalid card in the deck.',
-  });
+  .refine(
+    (input) =>
+      [...(input.appPlaced ?? []), ...(input.playerChosen ?? [])].every((id) => input.deck.cards.some((c) => c.cardId === id)) &&
+      !(input.appPlaced ?? []).some((id) => input.playerChosen?.includes(id)),
+    { error: 'Invalid card in the deck.' },
+  );
 
 export const setCollectionCardQuantityInputSchema = z.object(
   {

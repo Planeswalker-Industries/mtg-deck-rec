@@ -315,14 +315,15 @@ export async function saveDeck(
     budget?: DeckBudget;
     printings?: DeckPrinting[];
     appPlaced?: CardId[];
+    playerChosen?: CardId[];
   },
 ): Promise<{ deckId: DeckId; code: string }> {
   const { data, error } = await db.rpc("save_deck", {
     p_deck_id: input.deckId ?? undefined,
     p_name: input.name,
-    // With the list's printings every row says which it names (null for none); save_deck picks the rest's. With the
-    // app's cards every row says whether it is one; without, save_deck keeps the stored marks.
-    p_cards: deckSaveRows(input.deck, input.printings, input.appPlaced),
+    // With the list's printings every row says which it names (null for none); save_deck picks the rest's. The rows of
+    // the app's cards and the player's own say which they are; the rest keep their stored marks.
+    p_cards: deckSaveRows(input.deck, input.printings, { app: input.appPlaced, player: input.playerChosen }),
     p_bracket: input.bracket ?? undefined,
     // Sent only when the player made choices: a save without them keeps the stored ones.
     ...(input.statChoices === undefined ? {} : { p_stat_choices: input.statChoices }),

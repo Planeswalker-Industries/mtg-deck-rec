@@ -23,7 +23,17 @@ import type {
 } from "@mtg/core/contract";
 import { defaultIncludeGameChangers, isTournament, needsCommanderPick } from "@mtg/core/commander";
 import { withCommanders } from "@mtg/core/parse";
-import { deckDiff, deckPrintings, deckSize, listedPrintings, phasesFor, type ListedPrinting } from "@mtg/core/journey";
+import {
+  NO_PLACEMENT,
+  deckDiff,
+  deckPrintings,
+  deckSize,
+  listedPrintings,
+  phasesFor,
+  placementIn,
+  type DeckPlacement,
+  type ListedPrinting,
+} from "@mtg/core/journey";
 import { budgetForSetting, requestBudget, settingForBudget } from "@mtg/core/scoring";
 import { ownedCounts } from "@mtg/core/collection";
 import { mockDecklistText } from "@mtg/core/mocks";
@@ -80,6 +90,8 @@ export interface SubmitOptions {
   keepOrigin?: boolean;
   recs?: boolean;
   persist?: boolean;
+  /** Who placed the deck's cards (T135): a build's picks taken into the tool, or a round's result. */
+  placement?: DeckPlacement;
 }
 
 /**
@@ -318,6 +330,14 @@ export function useDeckTool(
    * in the same analysis write it too, rather than the deck the round started from. A new analysis clears it.
    */
   const roundDeckRef = useRef<DeckInput | null>(null);
+  /**
+   * What the tool knows of who placed the deck's cards (T135), which every save sends: a build's picks or a round's
+   * result as given, kept through a deckbuilder edit, the remembered deck's on a replay, and nothing for any other new
+   * deck (a paste, an opened account deck, whose stored marks the server keeps). A ref: submit() persists with it.
+   */
+  const placementRef = useRef<DeckPlacement>(NO_PLACEMENT);
+  /** The placement of `roundDeckRef`'s deck, as the round worked it out. Cleared with it. */
+  const roundPlacementRef = useRef<DeckPlacement | null>(null);
   const saveRequest = useRef(0);
   /** The write auto-save has in flight, so a caller can wait for the account to have the deck before leaving. */
   const pendingSave = useRef<Promise<void>>(Promise.resolve());
@@ -463,6 +483,7 @@ export function useDeckTool(
       ...(changedBudget ? { budget: changedBudget } : {}),
       ...(changedCompetitive === undefined ? {} : { competitive: changedCompetitive }),
       printings: deckPrintings(cards, listedRef.current),
+      ...placementIn(roundPlacementRef.current ?? placementRef.current, cards),
     });
     if (!r.ok && changedBudget && storedBudget.current === budgetKey(changedBudget)) storedBudget.current = storedBefore;
     if (!r.ok && changedCompetitive !== undefined && storedCompetitive.current === changedCompetitive)
@@ -507,7 +528,7 @@ export function useDeckTool(
    */
   async function submit(
     restore?: SavedDeck,
-    { keepOrigin = false, recs = true, persist: writeBack = true }: SubmitOptions = {},
+    { keepOrigin = false, recs = true, persist: writeBack = true, placement }: SubmitOptions = {},
   ): Promise<SubmitOutcome> {
     // Analyzing the remembered deck untouched keeps the choices it was saved with.
     const replay = restore ?? (restored !== null && restored.text === text ? restored : undefined);
@@ -548,6 +569,8 @@ export function useDeckTool(
     setLines(r.data.lines);
     listedRef.current = listedPrintings(r.data.lines);
     roundDeckRef.current = null;
+    roundPlacementRef.current = null;
+    placementRef.current = placement ?? (keepOrigin ? placementRef.current : (replay?.placement ?? NO_PLACEMENT));
     setAnalysis(r.data.analysis);
     setBracketOverride(bracket);
     // The same deck carries its name and its stat choices through a journey's result and a replay of the remembered
@@ -570,6 +593,7 @@ export function useDeckTool(
       statChoices: choices,
       ...(kept ? { budget: kept } : {}),
       competitive: competitiveRef.current,
+      placement: placementRef.current,
       // A list analyzed over an open account deck is written to it, so the remembered deck is that one.
       ...(openDeckRef.current ? { accountCode: openDeckRef.current.code } : {}),
     });
@@ -631,6 +655,7 @@ export function useDeckTool(
     // A newer deck or setting change owns the panels now; the analysis still tells the caller what the lookup found.
     if (id !== recsRequest.current) return analyzed.data;
     roundDeckRef.current = null;
+    roundPlacementRef.current = null;
     setAnalysis(analyzed.data);
     const ctx = contextFor(analyzed.data, bracketOverride, ownership);
     suggestedWith.current = ownershipKey;
@@ -644,10 +669,16 @@ export function useDeckTool(
     return analyzed.data;
   }
 
-  /** Puts a decklist the tool produced (a journey's result, a deckbuilder edit) in the box and analyzes it, keeping the player's settings. */
-  function commitText(nextText: string, { recs = true }: { recs?: boolean } = {}): Promise<SubmitOutcome> {
+  /**
+   * Puts a decklist the tool produced (a journey's result, a deckbuilder edit) in the box and analyzes it, keeping the
+   * player's settings. `placement`: who placed the result's cards, for a round's result.
+   */
+  function commitText(
+    nextText: string,
+    { recs = true, placement }: { recs?: boolean; placement?: DeckPlacement } = {},
+  ): Promise<SubmitOutcome> {
     setText(nextText);
-    return submit({ text: nextText, bracketOverride, importedFrom: null }, { keepOrigin: true, recs });
+    return submit({ text: nextText, bracketOverride, importedFrom: null }, { keepOrigin: true, recs, ...(placement ? { placement } : {}) });
   }
 
   /**
@@ -681,6 +712,8 @@ export function useDeckTool(
     setLines([]);
     listedRef.current = new Map();
     roundDeckRef.current = null;
+    roundPlacementRef.current = null;
+    placementRef.current = NO_PLACEMENT;
     setAnalysis(null);
     setImportedFrom(null);
     setBracketOverride(null);
@@ -802,9 +835,10 @@ export function useDeckTool(
    * Writes the round's deck to the open account deck while the round goes on (Buy in Deck stats, owner 2026-11-18).
    * The open deck's status shows the write, as for any auto-save.
    */
-  function saveRoundDeck(deck: DeckInput) {
+  function saveRoundDeck(deck: DeckInput, placement: DeckPlacement) {
     if (!analysis || !openDeckRef.current) return;
     roundDeckRef.current = deck;
+    roundPlacementRef.current = placement;
     pendingSave.current = persist(analysis, bracketOverride);
   }
 
@@ -826,6 +860,10 @@ export function useDeckTool(
     closeSavedDeck,
     trackSavedDeck,
     saveRoundDeck,
+    /** What the tool knows of who placed the deck's cards before this round (T135), for a save in an event handler. */
+    carriedPlacement: () => placementRef.current,
+    /** That, for the cards of `deck`: what a save of the deck the tool holds sends. */
+    placementFor: (deck: DeckInput) => placementIn(placementRef.current, deck),
     /** The name the player gave a deck not saved yet; null while it goes by its commanders. */
     deckName,
     renameDeck,

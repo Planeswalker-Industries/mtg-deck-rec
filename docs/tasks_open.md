@@ -15,7 +15,6 @@ A ticket is a `### Tnnn: Title` heading, one line `Area · note`, then what is l
 
 Recommendations · Owner, 2026-12-09 and 2026-12-19: the app logs every card of a build as accepted, and a saved deck counts in play rates whoever placed its cards; only a player's own choices are evidence. Phase A of the Card Grade sprint
 
-- [ ] **The deck tool:** every save names the cards Build, Fix Now or Auto-Fix placed and the player never chose one by one
 - [ ] **Play rates:** the collator copies the marked ids to `corpus.decks`, every card count leaves them out, and Deck stats targets skip a deck holding any
 - [ ] **A fresh log:** Build's acceptance logs no per-card choice; existing decks Build made are marked from the logged accepts, then every `rec_events` row is deleted after a backup; admin Trends reports no accept rate for Build; `profiles.cards_judged` counts a signed-in player's accepts and declines and shows in the admin user list; `/privacy` says only the cards a player chose feed play rates
 

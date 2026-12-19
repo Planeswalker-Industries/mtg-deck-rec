@@ -186,10 +186,13 @@ export interface ActionsApi {
     printings?: DeckPrinting[];
     /**
      * v54: the cards of this deck the app placed and the player never chose one by one (Build's picks, Fix Now's
-     * rebuild, Fix's batch Apply). Play rates leave them out. Sent, it is the whole deck's: every other card is the
-     * player's. Leave it out from a save that doesn't know (the saved-deck editor) to keep the stored marks.
+     * rebuild, Fix's batch Apply). Play rates leave them out. With `playerChosen`, the cards the player chose one by
+     * one, it is what the save knows: a card in neither keeps its stored mark (a new card is the player's). Leave both
+     * out from a save that knows nothing of them (the saved-deck editor).
      */
     appPlaced?: CardId[];
+    /** v54: cards of this deck the player chose one by one, which lose any mark; never one of `appPlaced`. */
+    playerChosen?: CardId[];
   }): Promise<Result<{ deckId: DeckId; code: string }>>;
   /** The caller's own saved deck, as decklist text to go on editing. NOT_FOUND for anyone else's. */
   openSavedDeck(input: { code: string }): Promise<Result<SavedDeckContents>>;
