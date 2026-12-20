@@ -237,10 +237,10 @@ export default function PrivacyPage() {
           <a href="https://scryfall.com" className={TEXT_LINK}>
             Scryfall
           </a>
-          . Card roles come from the Scryfall Tagger project. Prices are Scryfall&apos;s estimates for each card&apos;s lowest-priced
-          printing, as of the date shown with them, and may be out of date: every price shown is that estimate, except the Mana Pool and
-          Card Kingdom totals in a Buy button&apos;s list, which come from the price lists those stores publish, read every hour. The store
-          you buy from shows the final price.
+          . Card roles come from the Scryfall Tagger project. TCGplayer prices are Scryfall&apos;s estimates for each card&apos;s
+          lowest-priced printing. If you pick Mana Pool or Card Kingdom as your store, prices come from the price lists those stores
+          publish, read every hour; a card your store doesn&apos;t list shows TCGplayer&apos;s estimate, or the other store&apos;s. Every
+          price is as of the date shown with it and may be out of date. The store you buy from shows the final price.
         </p>
         <p>
           Deck statistics come from decks shared publicly on{" "}

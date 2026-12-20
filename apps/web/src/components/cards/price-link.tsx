@@ -8,8 +8,9 @@ import { cardBuyLink } from "@/lib/affiliate";
 import { formatUsd, fromPrice } from "@/lib/format";
 
 /**
- * A card's price under it in a grid, as a small outline button that buys it: one copy at the store the visitor picked
- * (or the lowest price), with the store list on its chevron like every Buy (owner, 2026-12-20). TCGplayer opens the
+ * A card's price under it in a grid, as a small outline button that buys it: one copy at the store the visitor picked,
+ * TCGplayer by default, the next store that lists it when that one doesn't, with the store list on its chevron like
+ * every Buy (owner, 2026-12-20). TCGplayer opens the
  * card's product page. Without a price, the plain "no price" text instead. Sits outside the card's own pocket, which
  * is a link or enlarges the card (`PocketItem.footer`). A client component so a server page sends four props, not the
  * button's long class list once per card; the page carries the affiliate disclosure once, in its footer.
@@ -30,6 +31,7 @@ export function PriceLink({
   return (
     <BuyButtons
       compact
+      single
       lines={lines}
       tcgplayerHref={cardBuyLink(name, productId)}
       label={(_store, totalUsd) => (totalUsd === null ? fromPrice(price) : <BuyTotal usd={totalUsd} />)}

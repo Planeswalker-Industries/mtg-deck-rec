@@ -114,3 +114,36 @@ export function useStorePrices(ids: readonly CardId[], enabled: boolean): StoreP
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, seen]);
 }
+
+/** One card's prices at the stores other than TCGplayer, each with its list's date. */
+export type CardStorePrices = ReadonlyMap<PricedStore, { usd: number; asOf: IsoDateTime }>;
+
+const NO_STORE_PRICES: CardStorePrices = new Map();
+
+/**
+ * Each card's prices at the other stores, for showing a price per card (owner, 2026-12-20): asks for `ids` like
+ * `useStorePrices`, and returns a lookup that has nothing for a card until its prices arrive (it shows TCGplayer's
+ * meanwhile). `enabled` false asks for nothing.
+ */
+export function useStorePriceLookup(ids: readonly CardId[], enabled: boolean): (id: CardId) => CardStorePrices {
+  const seen = useSyncExternalStore(subscribe, snapshot, snapshot);
+  const key = enabled ? [...new Set(ids)].sort((a, b) => a - b).join(",") : "";
+  useEffect(() => {
+    if (key) request(key.split(",").map((id) => Number(id) as CardId));
+  }, [key]);
+  return useMemo(() => {
+    if (!enabled) return () => NO_STORE_PRICES;
+    return (id: CardId) => {
+      const held = cache.get(id);
+      if (!held) return NO_STORE_PRICES;
+      const prices = new Map<PricedStore, { usd: number; asOf: IsoDateTime }>();
+      for (const [store, usd] of held) {
+        const listDate = asOf.get(store);
+        if (listDate) prices.set(store, { usd, asOf: listDate });
+      }
+      return prices;
+    };
+    // `seen` is the cache's version: a change to it is what makes the cached prices worth reading again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enabled, seen]);
+}

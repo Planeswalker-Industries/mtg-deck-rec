@@ -67,3 +67,35 @@ export function pickStore(totals: readonly StoreTotal[], preferred: AffiliateSto
   }
   return best?.store ?? 'tcgplayer';
 }
+
+/** A price as a card shows it: which store's, how much, and as of when. */
+export interface ShownPrice {
+  store: AffiliateStore;
+  usd: number;
+  asOf: IsoDateTime;
+}
+
+/**
+ * The stores a card's shown price is read from, in turn (owner, 2026-12-20): the visitor's store, TCGplayer when they
+ * haven't picked one; then TCGplayer, then the other stores that are on, for a card the first doesn't list.
+ */
+export function priceOrder(on: readonly AffiliateStore[], preferred: AffiliateStore | null): AffiliateStore[] {
+  const first: AffiliateStore = preferred && on.includes(preferred) ? preferred : 'tcgplayer';
+  return [first, ...(['tcgplayer', ...on] as AffiliateStore[]).filter((store, i, all) => store !== first && all.indexOf(store) === i)];
+}
+
+/**
+ * A card's shown price: the first store in `order` that prices it. `tcgplayer` is the card's own estimate (Scryfall's);
+ * `stores` the other stores' prices for it, each with its list's date. Null when no store prices the card.
+ */
+export function shownPrice(
+  order: readonly AffiliateStore[],
+  tcgplayer: { usd: number; asOf: IsoDateTime } | null | undefined,
+  stores: ReadonlyMap<AffiliateStore, { usd: number; asOf: IsoDateTime }>,
+): ShownPrice | null {
+  for (const store of order) {
+    const price = store === 'tcgplayer' ? tcgplayer : stores.get(store);
+    if (price) return { store, usd: price.usd, asOf: price.asOf };
+  }
+  return null;
+}

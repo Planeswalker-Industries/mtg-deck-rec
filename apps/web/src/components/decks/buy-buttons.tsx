@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
 import type { AffiliateStore } from "@mtg/core/contract";
-import { pickStore, storeTotals, type BuyLine, type StoreTotal } from "@mtg/core/shop";
+import { pickStore, priceOrder, storeTotals, type BuyLine, type StoreTotal } from "@mtg/core/shop";
 import { cn } from "cn";
 import { buttonVariants } from "@/components/ui/button";
 import {
@@ -18,7 +18,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { ErrorText } from "@/components/ui/error-text";
 import { affiliateOn, OUTBOUND, STORE_LOGOS, STORE_NAMES, storeCarts, storesOn } from "@/lib/affiliate";
-import { AFFILIATE_DISCLOSURE, FOCUS_RING, SEAL_BUTTON, TEXT_LINK } from "@/lib/constants";
+import { AFFILIATE_DISCLOSURE, FOCUS_RING, PHONE_HIT_AREA, SEAL_BUTTON, TEXT_LINK } from "@/lib/constants";
 import { asOfSuffix, formatAsOf, formatUsd } from "@/lib/format";
 import { setAffiliatePreferred, useAffiliatePreferred } from "@/lib/store-preference";
 import { useStorePrices } from "@/lib/store-prices";
@@ -126,6 +126,10 @@ function FitLabel({
   );
 }
 
+/** A 44 px touch target for the compact chevron on phones, reaching right from its left edge rather than centred. */
+const CHEVRON_HIT_AREA =
+  "relative max-sm:after:absolute max-sm:after:top-1/2 max-sm:after:left-0 max-sm:after:h-11 max-sm:after:w-11 max-sm:after:-translate-y-1/2 max-sm:after:content-['']";
+
 /**
  * The split Buy's parts: the seal and the solid button share one, a card's price in a grid has its own. Each half lights with a wash rather than a new fill, so the seal's brass rim (an
  * inset shadow on the shell) still shows under the pointer; the shell keeps its own colour.
@@ -137,6 +141,9 @@ function FitLabel({
 const FULL_LOOK = {
   shell: "hover:bg-primary max-sm:min-h-12 max-sm:flex-auto",
   label: "px-4 max-sm:px-2.5",
+  // Each half is already a 44 px target inside the 48 px shell.
+  labelHit: "",
+  chevronHit: "",
   half: "transition-colors hover:bg-primary-foreground/10",
   seam: "my-2 bg-brass/70",
   chevron: "w-11",
@@ -145,11 +152,21 @@ const FULL_LOOK = {
 const COMPACT_LOOK = {
   shell: "hover:bg-transparent",
   label: "px-2",
+  // The halves are too small to tap on a phone: the price gets a 44 px-tall area, the narrow chevron a 44 px one that
+  // reaches out to the right (where a grid card has room), so the two never overlap.
+  labelHit: PHONE_HIT_AREA,
+  chevronHit: CHEVRON_HIT_AREA,
   half: "transition-colors hover:bg-primary/10",
   seam: "my-1 bg-primary/30",
   chevron: "w-6",
   icon: "size-3.5",
 };
+
+/** The store a single card's Buy opens on: the first in `order` that prices it, else the first (it shows "—"). */
+function singleCardStore(totals: readonly StoreTotal[], order: readonly AffiliateStore[]): AffiliateStore {
+  const pricing = order.find((store) => knownTotal(totals.find((t) => t.store === store)) !== null);
+  return pricing ?? order[0] ?? "tcgplayer";
+}
 
 /**
  * A store's total, or null when there is none to say: its prices aren't known yet, or it has none of the cart's cards
@@ -188,6 +205,7 @@ export function BuyButtons({
   saved = { status: "idle" },
   seal = false,
   compact = false,
+  single = false,
   label,
   linkName,
   tcgplayerHref,
@@ -203,6 +221,11 @@ export function BuyButtons({
   seal?: boolean;
   /** A card's price under it in a grid: a small outline button whose words are the total alone. */
   compact?: boolean;
+  /**
+   * One card, priced as every card on the site is (owner, 2026-12-20): Buy opens on the visitor's store, TCGplayer by
+   * default, or the next store that lists the card. A cart instead opens on the visitor's store or the lowest total.
+   */
+  single?: boolean;
   /**
    * One cart's words (a split cart's buttons each say which cart they are). By default "Buy on <store> · <total>" when
    * there is a choice of stores, and "Buy on TCGplayer" when there isn't (the total sits beside it).
@@ -228,7 +251,7 @@ export function BuyButtons({
   // Only a choice of stores needs the visitor's pick: with TCGplayer alone, Buy asks the server nothing.
   const preferred = useAffiliatePreferred(choosing);
   const totals = useMemo(() => storeTotals(lines, stores, prices), [lines, stores, prices]);
-  const store = pickStore(totals, preferred);
+  const store = single ? singleCardStore(totals, priceOrder(stores, preferred)) : pickStore(totals, preferred);
   const carts = useMemo(
     () => (store === "tcgplayer" && tcgplayerHref ? [tcgplayerHref] : storeCarts(store, lines)),
     [store, lines, tcgplayerHref],
@@ -282,9 +305,13 @@ export function BuyButtons({
             <div
               key={href}
               // The halves light up on their own, so the shell keeps its colour under the pointer.
-              className={cn(shape, "max-w-full min-w-0 items-stretch gap-0 p-0", look.shell)}
+              // The button's own phone touch area would sit over both halves and swallow their taps: each half has its own.
+              className={cn(shape, "max-w-full min-w-0 items-stretch gap-0 p-0 max-sm:after:hidden", look.shell)}
             >
-              {link(cn("flex min-w-0 flex-auto items-center rounded-l-[inherit]", look.label, look.half, FOCUS_RING), !compact)}
+              {link(
+                cn("flex min-w-0 flex-auto items-center rounded-l-[inherit]", look.label, look.half, look.labelHit, FOCUS_RING),
+                !compact,
+              )}
               {/* The seam: a line between the label and the chevron, as the deck bar's plates are seamed. */}
               <span aria-hidden className={cn("w-px shrink-0", look.seam)} />
               <StoreMenu
@@ -293,7 +320,7 @@ export function BuyButtons({
                 loading={loading}
                 align={align}
                 name={name}
-                trigger={cn(look.chevron, look.half)}
+                trigger={cn(look.chevron, look.half, look.chevronHit)}
                 icon={look.icon}
               />
             </div>

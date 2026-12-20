@@ -305,7 +305,7 @@ export function SwipeRater({
               note={
                 <>
                   {/* A replacement to buy shows its price (owner, 2026-11-18); owned ones and the rater's don't. */}
-                  {!inRater && candidate.owned === null && <BuyPrice price={candidate.card.price} />}
+                  {!inRater && candidate.owned === null && <BuyPrice price={candidate.card.price} cardId={candidate.card.id} />}
                   {candidate.functionalTwin ? (
                     <span className="font-drama text-sm text-foreground/85 italic">
                       Same rules as {targetName}, under a different name.

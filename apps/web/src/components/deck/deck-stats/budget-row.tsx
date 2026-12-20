@@ -188,10 +188,10 @@ export function BudgetButton({ money }: { money: RoundBudget }) {
                       overCap(card, budget) ? (
                         <span className="mx-1 inline-flex items-center gap-1.5 text-xs whitespace-nowrap">
                           <OverCapMark />
-                          <PriceTag price={card.price} className="text-warning" />
+                          <PriceTag price={card.price} cardId={card.id} className="text-warning" />
                         </span>
                       ) : (
-                        <PriceTag price={card.price} className="mx-1 text-xs whitespace-nowrap" />
+                        <PriceTag price={card.price} cardId={card.id} className="mx-1 text-xs whitespace-nowrap" />
                       )
                     }
                   />

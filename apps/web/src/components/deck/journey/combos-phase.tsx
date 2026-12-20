@@ -51,7 +51,7 @@ function ComboEntry({
       <a href={combo.url} target="_blank" rel="noreferrer" className={cn(TEXT_LINK, PHONE_HIT_AREA, "w-fit text-xs leading-snug")}>
         {viaLine(combo, names)}
       </a>
-      {priced && <PriceTag price={combo.card.price} className="w-fit text-xs" />}
+      {priced && <PriceTag price={combo.card.price} cardId={combo.card.id} className="w-fit text-xs" />}
       <Button
         type="button"
         size="sm"

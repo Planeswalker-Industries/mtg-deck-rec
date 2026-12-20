@@ -15,7 +15,7 @@ import { ArtHeader } from "@/components/ui/art-header";
 import { ErrorText } from "@/components/ui/error-text";
 import { buttonVariants } from "@/components/ui/button";
 import { displayName } from "@/lib/cards";
-import { asOfSuffix, fromPrice } from "@/lib/format";
+import { fromPrice } from "@/lib/format";
 import { emptySwapMessage } from "@/lib/labels";
 import { CARD_PAGE_ALTERNATIVES } from "@/lib/server/card-page";
 import { logError } from "@/lib/server/error-log";
@@ -168,15 +168,12 @@ async function CardDetails({ params }: Pick<PageProps<"/card/[slug]">, "params">
               )}
               <li className="flex flex-wrap items-center gap-2">
                 {card.price ? (
-                  <>
-                    <CardBuy
-                      cardId={card.id}
-                      name={card.name}
-                      usd={card.price.usd}
-                      tcgplayerHref={cardBuyLink(card.name, tcgplayerProductIds[card.id])}
-                    />
-                    <span className="font-mono text-muted-foreground">{asOfSuffix(card.price.asOf)}</span>
-                  </>
+                  <CardBuy
+                    cardId={card.id}
+                    name={card.name}
+                    price={card.price}
+                    tcgplayerHref={cardBuyLink(card.name, tcgplayerProductIds[card.id])}
+                  />
                 ) : (
                   <span className="font-mono">{fromPrice(card.price)}</span>
                 )}

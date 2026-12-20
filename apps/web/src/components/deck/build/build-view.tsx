@@ -26,6 +26,7 @@ import { BuyButtons, CartTotal, type BuySaveState } from "@/components/decks/buy
 import { UnsavedDeckExport } from "@/components/decks/deck-export";
 import { DeckViewToggle, SortMenu, useCardSort, useDeckView, type DeckView } from "@/components/decks/deck-view";
 import { useShoppingCart } from "@/components/decks/use-shopping-cart";
+import { useShownPrices } from "@/lib/shown-prices";
 import { preparePowerOffer, type PowerOffer } from "./power-offer";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { TopDeckCredit } from "../topdeck-credit";
@@ -50,7 +51,8 @@ import {
   FOCUS_RING,
   PLATE_COLUMNS,
 } from "@/lib/constants";
-import { asOfSuffix, formatUsd, fromPrice } from "@/lib/format";
+import { asOfSuffix, formatUsd } from "@/lib/format";
+import type { ShownPrice } from "@mtg/core/shop";
 import { ShuffleDeck } from "../shuffle-deck";
 import { ScoreExplainer } from "../score-explainer";
 import { buildCart, buildCards, buildDecklist, buildDecklistCsv, buildEntries, type BuildRequest, type BuildState } from "./use-deck-build";
@@ -127,6 +129,9 @@ const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString(
  * What the build managed, in a few words: how many slots the collection filled, or the budget when it fell short (the
  * open ones get their own panel).
  */
+/** A card bought to fill a line, as its note says it: "$1.10", or "no price". */
+const notOwnedPrice = (price: ShownPrice | null): string => (price ? formatUsd(price.usd) : "no price");
+
 function summary(result: BuildResult, fromCollection: boolean, budgetShort: boolean): string {
   const { slots, filled } = result.feasibility;
   if (budgetShort) return `${filled} of ${slots} cards`;
@@ -587,7 +592,14 @@ function FixDialog({
             </summary>
             <ul aria-label="Cards to add" className="max-h-27.5 divide-y divide-seam overflow-y-auto border-y border-seam sm:max-h-22.5">
               {offer.cards.map((card) => (
-                <CardPlate key={card.id} card={card} quantity={1} slim showCost={false} trailing={<PriceTag price={card.price} lower />} />
+                <CardPlate
+                  key={card.id}
+                  card={card}
+                  quantity={1}
+                  slim
+                  showCost={false}
+                  trailing={<PriceTag price={card.price} cardId={card.id} lower />}
+                />
               ))}
             </ul>
           </details>
@@ -671,7 +683,16 @@ function BuildCards({
                     showCost: false,
                     trailing: <span className="px-1 font-mono text-xs whitespace-nowrap text-muted-foreground">{note}</span>,
                   }
-                : { trailing: <PriceTag price={card.price} lower className="mx-1 text-xs whitespace-nowrap text-muted-foreground" /> })}
+                : {
+                    trailing: (
+                      <PriceTag
+                        price={card.price}
+                        cardId={card.id}
+                        lower
+                        className="mx-1 text-xs whitespace-nowrap text-muted-foreground"
+                      />
+                    ),
+                  })}
             />
           ))}
         </ul>
@@ -846,6 +867,9 @@ export function BuildView({
     [ready, ownedCopies],
   );
   const cart = useShoppingCart({ ...cartInput, roundIds: NO_ROUND, scopeToggle: false });
+  // The built cards' prices as every card shows them (the visitor's store), for the "Not owned · $1.10" notes.
+  const builtForPrices = useMemo(() => (ready ? ready.result.groups.flatMap((g) => g.cards.map((c) => c.card)) : []), [ready]);
+  const shownPriceOf = useShownPrices(builtForPrices);
   // The budget left slots open with nothing but the player's money to fill them from.
   const budgetShort = ready !== null && !ready.fromCollection && ready.request.budget !== undefined && ready.result.feasibility.open > 0;
   /** The build result whose shortfall popup was closed: a new build asks again. */
@@ -971,7 +995,7 @@ export function BuildView({
   const buying = cart.buyLines.length > 0 && (cart.list?.count ?? 0) > 0;
   // A card bought for a line the player opened says so, with its price; the date is on the cart's line.
   const noteFor = (c: (typeof result.groups)[number]["cards"][number]): { note: string } | Record<string, never> =>
-    c.origin === "fill" ? { note: `Not owned · ${fromPrice(c.card.price, { lower: true })}` } : {};
+    c.origin === "fill" ? { note: `Not owned · ${notOwnedPrice(shownPriceOf(c.card))}` } : {};
 
   return (
     <section aria-label="Your built deck" className="flex flex-col gap-6">

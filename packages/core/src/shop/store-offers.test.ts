@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AffiliateStore, CardId, StorePrices } from '../contract';
-import { pickStore, storeTotals, type BuyLine, type StoreTotal } from './store-offers';
+import { pickStore, priceOrder, shownPrice, storeTotals, type BuyLine, type StoreTotal } from './store-offers';
 
 const ALL: AffiliateStore[] = ['tcgplayer', 'manapool', 'cardkingdom'];
 const lines: BuyLine[] = [
@@ -87,5 +87,40 @@ describe('pickStore', () => {
 
   it('gives a tie to the earlier store', () => {
     expect(pickStore([total('tcgplayer', 9), total('cardkingdom', 9)], null)).toBe('tcgplayer');
+  });
+});
+
+describe('priceOrder', () => {
+  it('starts with TCGplayer when no store is picked, then the others', () => {
+    expect(priceOrder(['tcgplayer', 'manapool', 'cardkingdom'], null)).toEqual(['tcgplayer', 'manapool', 'cardkingdom']);
+  });
+
+  it('starts with the picked store, then TCGplayer, then the rest', () => {
+    expect(priceOrder(['tcgplayer', 'manapool', 'cardkingdom'], 'cardkingdom')).toEqual(['cardkingdom', 'tcgplayer', 'manapool']);
+  });
+
+  it('ignores a pick that is off on this deploy, and lists only stores that are on', () => {
+    expect(priceOrder(['tcgplayer', 'manapool'], 'cardkingdom')).toEqual(['tcgplayer', 'manapool']);
+    expect(priceOrder(['tcgplayer'], null)).toEqual(['tcgplayer']);
+  });
+});
+
+describe('shownPrice', () => {
+  const AS_OF_TCG = '2026-12-19T00:00:00.000Z';
+  const tcg = { usd: 1.23, asOf: AS_OF_TCG };
+  const stores = new Map<AffiliateStore, { usd: number; asOf: string }>([['manapool', { usd: 1.04, asOf: AS_OF }]]);
+
+  it("shows the first store in turn that prices the card, with that store's date", () => {
+    expect(shownPrice(['manapool', 'tcgplayer'], tcg, stores)).toEqual({ store: 'manapool', usd: 1.04, asOf: AS_OF });
+    expect(shownPrice(['tcgplayer', 'manapool'], tcg, stores)).toEqual({ store: 'tcgplayer', usd: 1.23, asOf: AS_OF_TCG });
+  });
+
+  it("falls back to the next store when the first doesn't list the card", () => {
+    expect(shownPrice(['cardkingdom', 'tcgplayer', 'manapool'], tcg, stores)?.store).toBe('tcgplayer');
+    expect(shownPrice(['tcgplayer', 'manapool'], null, stores)?.store).toBe('manapool');
+  });
+
+  it('is null when no store prices the card', () => {
+    expect(shownPrice(['tcgplayer', 'manapool'], null, new Map())).toBeNull();
   });
 });

@@ -80,7 +80,7 @@ function Why({
         </span>
       ) : (
         // Inside a pocket that adds its card (the list), the price is plain text; the intro gives the date.
-        <PriceTag price={card.price} interactive={!counts} />
+        <PriceTag price={card.price} cardId={card.id} interactive={!counts} />
       )}
     </span>
   );

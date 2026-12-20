@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import type { CardId, IsoDateTime } from "@mtg/core/contract";
 import { cartLines, cartTotal, shoppingList, type BuyLine, type ShoppingLine, type ShoppingList } from "@mtg/core/shop";
+import { useShownPrices } from "@/lib/shown-prices";
 
 export type CartScope = "round" | "deck";
 
@@ -77,6 +78,10 @@ export function useShoppingCart({
   // Until the player picks, the scope follows the round: a round that put nothing in has nothing to buy in round scope.
   const scope: CartScope = picked ?? defaultScope ?? (stableRoundIds.length > 0 ? "round" : "deck");
 
+  // Totals add the prices the cards show (the visitor's store, owner 2026-12-20), so the cart, Deck stats and the
+  // Budget line agree with the lines on screen. Buy's own per-store totals still start from the cards' estimates.
+  const entryCards = useMemo(() => entries.map((e) => e.card), [entries]);
+  const shownPriceOf = useShownPrices(entryCards);
   const list = useMemo(() => {
     if (missing === undefined) return null;
     const gone = new Set(removed);
@@ -85,8 +90,9 @@ export function useShoppingCart({
       missing,
       roundIds: stableRoundIds,
       scope: scopeToggle ? scope : "deck",
+      priceOf: shownPriceOf,
     });
-  }, [entries, missing, stableRoundIds, scope, scopeToggle, removed]);
+  }, [entries, missing, stableRoundIds, scope, scopeToggle, removed, shownPriceOf]);
   const lines = useMemo(() => list?.groups.flatMap((g) => g.lines) ?? [], [list]);
   const buyLines = useMemo(() => (list ? cartLines(list) : []), [list]);
   const lastId = removed[removed.length - 1];

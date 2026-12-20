@@ -232,7 +232,7 @@ export function ShoppingList({
                 onSwipeAway={() => remove(card.id)}
                 trailing={
                   <>
-                    <PriceTag price={card.price} className="mx-1 text-xs whitespace-nowrap text-muted-foreground" />
+                    <PriceTag price={card.price} cardId={card.id} className="mx-1 text-xs whitespace-nowrap text-muted-foreground" />
                     <RemoveButton name={displayName(card)} coarse={coarse} onRemove={() => remove(card.id)} />
                   </>
                 }

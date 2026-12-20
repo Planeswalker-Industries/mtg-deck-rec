@@ -312,7 +312,8 @@ around it uses the shared language.
 - **Prices.** Totals and standalone prices show their as-of date. A single card's price beside a suggestion or in a list
   is just "$4.29", with a dotted underline that opens its date. The docked Deck stats bar has no room for the date: it
   goes in its accessible name, and the sheet's Budget line shows it. A store's total in Buy's list carries its price
-  list's date in the row's note; TCGplayer's date is the cart's, beside Buy. No "~" before a price (it reads as a minus in DM
+  list's date in the row's note; TCGplayer's date is the cart's, beside Buy. A card's price is the visitor's store's
+  (`PriceTag` with `cardId`), and its tip names the store when it isn't TCGplayer. No "~" before a price (it reads as a minus in DM
   Mono). Never "cheap" (lint): "lower cost" or "better price".
 - A low play rate reads "rarely played with this commander", never as wrong.
 - Never show the estimated bracket as "plays like N" (lint): say where the deck stands against the bracket asked.

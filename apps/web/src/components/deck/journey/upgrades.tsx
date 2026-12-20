@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { RecContext, UpgradeSuggestion } from "@mtg/core/contract";
 import { isTournament } from "@mtg/core/commander";
 import { cartLines, shoppingList } from "@mtg/core/shop";
+import { useShownPrices } from "@/lib/shown-prices";
 import { cn } from "cn";
 import { BuyButtons, type BuySaveState } from "@/components/decks/buy-buttons";
 import { CardPlate } from "@/components/cards/card-plate";
@@ -49,10 +50,19 @@ export function Upgrades({
     // Once per Finish: the deck it was read for is the one on screen until Finish closes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  // The upgrades as a shopping list, so their total and cart are counted as every other cart is.
+  // The upgrades as a shopping list, so their total and cart are counted as every other cart is, at the prices shown.
+  const upgradeCards = useMemo(() => upgrades.map((u) => u.card), [upgrades]);
+  const shownPriceOf = useShownPrices(upgradeCards);
   const list = useMemo(
-    () => shoppingList({ entries: upgrades.map((u) => ({ card: u.card, quantity: 1 })), missing: null, roundIds: [], scope: "deck" }),
-    [upgrades],
+    () =>
+      shoppingList({
+        entries: upgradeCards.map((card) => ({ card, quantity: 1 })),
+        missing: null,
+        roundIds: [],
+        scope: "deck",
+        priceOf: shownPriceOf,
+      }),
+    [upgradeCards, shownPriceOf],
   );
   const buyLines = useMemo(() => cartLines(list), [list]);
   if (upgrades.length === 0) return null;
@@ -99,7 +109,7 @@ export function Upgrades({
                 mark="add"
                 showCost={false}
                 slim
-                trailing={<PriceTag price={u.card.price} className="text-sm" />}
+                trailing={<PriceTag price={u.card.price} cardId={u.card.id} className="text-sm" />}
               />
             ))}
           </ul>
