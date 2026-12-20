@@ -25,8 +25,14 @@ describe('cardKingdomPriceList', () => {
     expect(list.malformed).toBe(0);
   });
 
+  it('leaves out SKUs with no Scryfall id without counting them as unreadable', () => {
+    const list = ck([sku({ scryfall_id: null }), sku({ scryfall_id: '' }), sku({ scryfall_id: undefined }), sku({})]);
+    expect(list).toMatchObject({ rows: 4, malformed: 0 });
+    expect(list.prices.size).toBe(1);
+  });
+
   it('counts rows it cannot read', () => {
-    const list = ck([sku({ scryfall_id: null }), sku({ scryfall_id: 'nope' }), sku({ price_retail: 'free' }), sku({})]);
+    const list = ck([sku({ scryfall_id: 'nope' }), sku({ price_retail: 'free' }), sku({ scryfall_id: 42 }), sku({})]);
     expect(list).toMatchObject({ rows: 4, malformed: 3 });
     expect(list.prices.size).toBe(1);
   });

@@ -2,7 +2,7 @@
 
 import type { Route } from "next";
 import Link from "next/link";
-import { useMemo } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import type { AffiliateStore } from "@mtg/core/contract";
 import { pickStore, storeTotals, type BuyLine, type StoreTotal } from "@mtg/core/shop";
@@ -42,6 +42,39 @@ export type BuyLabel = (store: string, totalUsd: number | null) => string;
 
 /** "Buy on Card Kingdom · $180.20", or "Buy on Mana Pool" while its total is unknown. */
 const defaultLabel: BuyLabel = (store, totalUsd) => (totalUsd === null ? `Buy on ${store}` : `Buy on ${store} · ${formatUsd(totalUsd)}`);
+
+/** The words when the label doesn't fit the button (owner, 2026-12-20): "Buy Card Kingdom · $1,234.56". */
+const shortLabel: BuyLabel = (store, totalUsd) => (totalUsd === null ? `Buy ${store}` : `Buy ${store} · ${formatUsd(totalUsd)}`);
+
+/**
+ * The split Buy's label: the full words while they fit on one line, else the short ones (only if shorter), and those
+ * cut with an ellipsis if even they don't. An invisible copy of the full words is measured against the room the label
+ * has, again whenever the button changes size, so the switch never flickers between the two.
+ */
+function FitLabel({ full, short }: { full: string; short: string }) {
+  const room = useRef<HTMLSpanElement>(null);
+  const probe = useRef<HTMLSpanElement>(null);
+  const [fits, setFits] = useState(true);
+  const fallback = short.length < full.length ? short : full;
+  useLayoutEffect(() => {
+    const box = room.current;
+    const copy = probe.current;
+    if (!box || !copy || fallback === full) return;
+    const check = () => setFits(copy.offsetWidth <= box.clientWidth);
+    check();
+    const observer = new ResizeObserver(check);
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, [full, fallback]);
+  return (
+    <span ref={room} className="relative min-w-0 truncate">
+      <span ref={probe} aria-hidden className="invisible absolute top-0 left-0 whitespace-nowrap">
+        {full}
+      </span>
+      {fits ? full : fallback}
+    </span>
+  );
+}
 
 /**
  * Each half of the split Buy: it lights with a pale wash rather than a new fill, so the seal's brass rim (an inset
@@ -122,13 +155,15 @@ export function BuyButtons({
       : label
         ? label(name, total)
         : defaultLabel(name, choosing ? total : null);
+  // The split Buy's words when its full label doesn't fit: one cart only (a split cart's words name the cart).
+  const shortWords = carts.length > 1 ? words(carts.length - 1) : shortLabel(name, total);
   return (
     <div data-tour={tour && `${tour}.buy`} className={cn("flex flex-col gap-1", align === "end" ? "items-end" : "items-start", className)}>
       <div className={cn("flex flex-wrap gap-2", align === "end" && "justify-end")}>
         {carts.map((href, i) => {
-          const link = (classes: string) => (
+          const link = (classes: string, fit = false) => (
             <a key={href} href={href} {...OUTBOUND} onClick={onBuy} className={classes}>
-              {words(i)}
+              {fit ? <FitLabel full={words(i)} short={shortWords} /> : words(i)}
             </a>
           );
           // With a choice of stores, the last cart's button carries the chevron: one button, a seam between the two.
@@ -138,9 +173,9 @@ export function BuyButtons({
               key={href}
               // The halves light up on their own, so the shell keeps its colour under the pointer. On phones it stands
               // 48 px, so each half inside the border is still a 44 px target.
-              className={cn(shape, "items-stretch gap-0 p-0 hover:bg-primary max-sm:min-h-12 max-sm:flex-1")}
+              className={cn(shape, "max-w-full min-w-0 items-stretch gap-0 p-0 hover:bg-primary max-sm:min-h-12 max-sm:flex-1")}
             >
-              {link(cn("flex flex-1 items-center justify-center gap-2 rounded-l-[inherit] px-4 whitespace-nowrap", SPLIT_HALF, FOCUS_RING))}
+              {link(cn("flex min-w-0 flex-1 items-center justify-center rounded-l-[inherit] px-4", SPLIT_HALF, FOCUS_RING), true)}
               {/* The seam: a brass line between the label and the chevron, as the deck bar's plates are seamed. */}
               <span aria-hidden className="my-2 w-px shrink-0 bg-brass/70" />
               <StoreMenu store={store} totals={totals} loading={loading} align={align} name={name} />

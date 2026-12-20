@@ -56,6 +56,9 @@ export function cardKingdomPriceList(json: unknown): StorePriceList {
     const id = row?.scryfall_id;
     const usd = Number(row?.price_retail);
     const stock = Number(row?.qty_retail);
+    // A SKU with no Scryfall id (about 0.4% of the list: sealed odds and ends, tokens) is not a card we sell; leaving
+    // it out here keeps the sanity gate's unreadable share for rows of the wrong shape.
+    if (row && (id === null || id === undefined || id === '')) continue;
     if (!row || typeof id !== 'string' || !SCRYFALL_ID.test(id) || !Number.isFinite(usd) || usd < 0 || !Number.isFinite(stock)) {
       malformed++;
       continue;
