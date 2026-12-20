@@ -1,0 +1,122 @@
+"use client";
+
+import { useEffect, useId, useRef, useState } from "react";
+import type { CardId, CardSummary } from "@mtg/core/contract";
+import { PocketGrid, type PocketItem } from "@/components/cards/pocket-grid";
+import { Sheet } from "@/components/ui/sheet";
+import { getApis } from "@/lib/api/client";
+import { displayName } from "@/lib/cards";
+import { BUILD_POPULAR_TILES, buildCommanderHref, SECTION_TITLE } from "@/lib/constants";
+import { formatDeckCount } from "@/lib/labels";
+import type { BuildPopular, PopularCommander } from "@/lib/server/commander-index";
+import { readCollectionMode } from "./use-deck-tool";
+
+/** Fewer popular commanders owned than this and the section keeps the most-built list: two tiles read as a gap. */
+const MIN_OWNED_TILES = 3;
+
+/** One tile: the key's address, its commanders (the first one's card shows) and its deck count. */
+interface Tile {
+  slug: string;
+  commanders: CardSummary[];
+  deckCount: number;
+}
+
+const tileOf = (entry: PopularCommander): Tile => ({
+  slug: entry.slug,
+  commanders: entry.partnerCard ? [entry.card, entry.partnerCard] : [entry.card],
+  deckCount: entry.deckCount,
+});
+
+/**
+ * The build start's Popular commanders: the most-built commanders (the /commanders hub's order), each a real link to
+ * Build with it picked, so the page's HTML carries them for crawlers. A plain click picks the commander, or both of a
+ * pair, in place (`onPick`), the way a `?commander=` link does.
+ *
+ * A player whose collection was on at their last visit ("Use my collection", remembered in this browser) sees the
+ * most-built commanders they own every card of instead, once their collection's copies are in (`owned`). That is
+ * decided once per page load: flipping the switch afterwards leaves the tiles as they are. With fewer than
+ * `MIN_OWNED_TILES` owned, the most-built list stays.
+ *
+ * Stays mounted while the picker shows a pick or a build (`shown` false), so the decision survives a Change.
+ */
+export function PopularCommanders({
+  popular,
+  owned,
+  shown,
+  onPick,
+}: {
+  popular: BuildPopular;
+  /** The collection's copies per card; null while they load and without a collection. */
+  owned: ReadonlyMap<CardId, number> | null;
+  shown: boolean;
+  onPick: (commanders: CardSummary[]) => void;
+}) {
+  const headingId = useId();
+  // The setting as this page load found it; only ever read in the effect below, after hydration.
+  const [collectionAtLoad] = useState(() => readCollectionMode() !== "off");
+  const [ownedTiles, setOwnedTiles] = useState<Tile[] | null>(null);
+  const decided = useRef(false);
+
+  useEffect(() => {
+    if (decided.current || owned === null) return;
+    decided.current = true;
+    if (!collectionAtLoad) return;
+    const keys = popular.pool.filter((key) => key.ids.every((id) => (owned.get(id) ?? 0) > 0)).slice(0, BUILD_POPULAR_TILES);
+    if (keys.length < MIN_OWNED_TILES) return;
+    // The default tiles' cards are here already; the rest come in one read.
+    const cards = new Map(
+      popular.commanders
+        .flatMap(tileOf)
+        .flatMap((tile) => tile.commanders)
+        .map((card) => [card.id, card]),
+    );
+    const missing = [...new Set(keys.flatMap((key) => key.ids))].filter((id) => !cards.has(id));
+    void (async () => {
+      if (missing.length > 0) {
+        const result = await getApis()
+          .catalog.collectionCards({ cardIds: missing, setCodes: [] })
+          .catch(() => null);
+        // The most-built list stays when the cards can't be read.
+        if (!result?.ok) return;
+        for (const { card } of result.data.cards) cards.set(card.id, card);
+      }
+      const tiles = keys.flatMap((key): Tile[] => {
+        const commanders = key.ids.map((id) => cards.get(id));
+        return commanders.every((card): card is CardSummary => card !== undefined)
+          ? [{ slug: key.slug, commanders, deckCount: key.deckCount }]
+          : [];
+      });
+      if (tiles.length >= MIN_OWNED_TILES) setOwnedTiles(tiles);
+    })();
+  }, [owned, collectionAtLoad, popular]);
+
+  const tiles = ownedTiles ?? popular.commanders.map(tileOf);
+  if (!shown || tiles.length === 0) return null;
+  const byHref = new Map(tiles.map((tile) => [buildCommanderHref(tile.slug) as string, tile]));
+  const items = tiles.map((tile): PocketItem => ({
+    card: tile.commanders[0]!,
+    href: buildCommanderHref(tile.slug),
+    caption: (
+      <span className="flex flex-col items-start gap-0.5">
+        {tile.commanders[1] && <span>with {displayName(tile.commanders[1])}</span>}
+        <span className="font-mono text-muted-foreground">{formatDeckCount(tile.deckCount)}</span>
+      </span>
+    ),
+  }));
+
+  return (
+    <Sheet aria-labelledby={headingId} className="flex flex-col gap-2">
+      <h2 id={headingId} className={SECTION_TITLE}>
+        {ownedTiles ? "Popular in your collection" : "Popular commanders"}
+      </h2>
+      <PocketGrid
+        label={ownedTiles ? "Most built commanders you own" : "Most built commanders"}
+        items={items}
+        onFollow={(item) => {
+          const tile = item.href === undefined ? undefined : byHref.get(item.href);
+          if (tile) onPick(tile.commanders);
+        }}
+      />
+    </Sheet>
+  );
+}

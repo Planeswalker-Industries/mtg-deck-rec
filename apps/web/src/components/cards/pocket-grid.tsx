@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import type { MouseEvent, ReactNode } from "react";
 import type { CardSummary } from "@mtg/core/contract";
 import { Check, X } from "lucide-react";
 import { cn } from "cn";
@@ -105,6 +105,9 @@ function MarkedImage({
   );
 }
 
+/** A click a page may take over: the main button alone, no key held (those open a tab or a window, as on any link). */
+const plainClick = (event: MouseEvent) => event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
+
 /** A found card's image (Assemble): faded and grey, its artist line still readable. */
 const FOUND_IMAGE = "opacity-50 grayscale";
 
@@ -142,11 +145,18 @@ export function PocketGrid({
   items,
   label,
   onSelect,
+  onFollow,
   zoomable = false,
 }: {
   items: PocketItem[];
   label: string;
   onSelect?: (card: CardSummary) => void;
+  /**
+   * Takes over a plain click on a linked pocket, which then stays a real link for crawlers and for a new tab: the build
+   * start's Popular commanders pick their commander in place rather than load the address. Not prefetched, as it is
+   * rarely followed. Not with `onSelect` or `zoomable`.
+   */
+  onFollow?: (item: PocketItem) => void;
   /**
    * Lets each card be enlarged. A pocket that selects keeps that press and gets a magnifier button; any other is
    * enlarged by pressing the card itself, and one with an `href` opens its page from the enlarged card. Hover works on
@@ -204,6 +214,14 @@ export function PocketGrid({
             <Link
               href={item.href as Route}
               data-tour={item.tourTarget}
+              {...(onFollow && {
+                prefetch: false,
+                onClick: (event: MouseEvent<HTMLAnchorElement>) => {
+                  if (!plainClick(event)) return;
+                  event.preventDefault();
+                  onFollow(item);
+                },
+              })}
               className={`${FOCUS_RING} block rounded-lg p-1 transition-[background-color,transform] duration-180 ease-table hover:-translate-y-0.5 hover:bg-sleeve/70`}
             >
               {content}

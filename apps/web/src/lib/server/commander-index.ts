@@ -1,5 +1,5 @@
 import { maskToIdentity } from "@mtg/core/commander";
-import type { CardSummary, ColorIdentity } from "@mtg/core/contract";
+import type { CardId, CardSummary, ColorIdentity } from "@mtg/core/contract";
 import { displayName } from "../cards";
 import { fetchCardsById, toCardSummary } from "./cards";
 import type { PublicClient } from "./supabase";
@@ -9,6 +9,11 @@ import { INDEX_LETTERS, indexLetterOf, type IndexLetter } from "../commander-let
 const PAGE_ROWS = 1000;
 /** Commanders on the /commanders grid: four rows of six on a desktop, enough to be a hub without a long scroll. */
 export const POPULAR_COMMANDERS = 24;
+/**
+ * Commander keys the build start's Popular commanders looks through for the ones a collection owns: deep enough that a
+ * modest collection still finds a row's worth, small enough to ride along in the page (ids and counts only).
+ */
+const BUILD_POPULAR_POOL = 100;
 
 /** One commander key (a commander, or a pair) with a page. */
 export interface CommanderIndexEntry {
@@ -21,16 +26,36 @@ export interface CommanderIndexEntry {
   computedAt: string;
   /** The first commander's card, whose image stands for the key. */
   leadId: number;
+  /** The second commander's card, for a pair. */
+  partnerId: number | null;
   /** The second commander's front-face name, for a pair. */
   partner: string | null;
 }
 
-/** A popular commander's tile: the first commander's card, its partner's name, its deck count. */
+/** A popular commander's tile: the first commander's card, its partner's name and card, its deck count. */
 export interface PopularCommander {
   slug: string;
   card: CardSummary;
   partner: string | null;
+  partnerCard: CardSummary | null;
   deckCount: number;
+}
+
+/** A most-built commander key by its commanders' card ids alone, for matching against a collection. */
+export interface PopularKey {
+  slug: string;
+  /** Every commander of the key: one, or both of a pair. */
+  ids: CardId[];
+  deckCount: number;
+}
+
+/**
+ * The build start's Popular commanders: the /commanders hub's most-built keys with their cards (the tiles everyone
+ * sees), and a deeper pool of keys by card id, from which a collection's tiles are the ones it owns.
+ */
+export interface BuildPopular {
+  commanders: PopularCommander[];
+  pool: PopularKey[];
 }
 
 /** "A // B" names show their front face, as on every other page. */
@@ -77,7 +102,7 @@ export async function loadCommanderIndex(db: PublicClient): Promise<CommanderInd
     const { data, error } = await db
       .from("commander_keys")
       .select(
-        "slug, color_identity, commander_1, c1:cards!commander_keys_commander_1_fkey(name), c2:cards!commander_keys_commander_2_fkey(name), commander_stats!inner(deck_count, computed_at)",
+        "slug, color_identity, commander_1, commander_2, c1:cards!commander_keys_commander_1_fkey(name), c2:cards!commander_keys_commander_2_fkey(name), commander_stats!inner(deck_count, computed_at)",
       )
       .gt("commander_stats.deck_count", 0)
       .order("slug")
@@ -94,6 +119,7 @@ export async function loadCommanderIndex(db: PublicClient): Promise<CommanderInd
         deckCount: row.commander_stats.deck_count,
         computedAt: row.commander_stats.computed_at,
         leadId: row.commander_1,
+        partnerId: row.commander_2,
         partner: row.c2 ? frontName(row.c2.name) : null,
       });
     }
@@ -101,15 +127,33 @@ export async function loadCommanderIndex(db: PublicClient): Promise<CommanderInd
   }
 }
 
-/** The most-built commander keys with their first commander's card, for the /commanders grid. */
+/** Every commander of a key, the first one first. */
+const keyIds = (entry: CommanderIndexEntry): CardId[] =>
+  (entry.partnerId === null ? [entry.leadId] : [entry.leadId, entry.partnerId]).map((id) => id as CardId);
+
+/**
+ * The most-built commander keys with their commanders' cards, for the /commanders grid and the build start. A key
+ * whose card the catalog no longer has is left out.
+ */
 export async function loadPopularCommanders(db: PublicClient, entries: readonly CommanderIndexEntry[]): Promise<PopularCommander[]> {
   const top = topByDeckCount(entries, POPULAR_COMMANDERS);
-  const rows = await fetchCardsById(
-    db,
-    top.map((entry) => entry.leadId),
-  );
+  const rows = await fetchCardsById(db, top.flatMap(keyIds));
   return top.flatMap((entry): PopularCommander[] => {
     const row = rows.get(entry.leadId);
-    return row ? [{ slug: entry.slug, card: toCardSummary(row), partner: entry.partner, deckCount: entry.deckCount }] : [];
+    const partnerRow = entry.partnerId === null ? null : rows.get(entry.partnerId);
+    if (!row || partnerRow === undefined) return [];
+    return [
+      {
+        slug: entry.slug,
+        card: toCardSummary(row),
+        partner: entry.partner,
+        partnerCard: partnerRow && toCardSummary(partnerRow),
+        deckCount: entry.deckCount,
+      },
+    ];
   });
 }
+
+/** The most-built commander keys by card id, for the build start's collection tiles (`BuildPopular.pool`). */
+export const popularKeys = (entries: readonly CommanderIndexEntry[]): PopularKey[] =>
+  topByDeckCount(entries, BUILD_POPULAR_POOL).map((entry) => ({ slug: entry.slug, ids: keyIds(entry), deckCount: entry.deckCount }));

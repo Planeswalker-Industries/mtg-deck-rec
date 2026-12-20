@@ -63,6 +63,8 @@ import { readBudgetPref, writeBudgetPref, type BudgetPrefMode } from "@/lib/budg
 import { updateSavedDeck } from "@/lib/saved-deck";
 import { asOfSuffix, formatUsd } from "@/lib/format";
 import { SelectedCommander } from "./selected-commander";
+import type { BuildPopular } from "@/lib/server/commander-index";
+import { PopularCommanders } from "./popular-commanders";
 import { TopDeckCredit } from "./topdeck-credit";
 import { BuildView, OPENING_COPY } from "./build/build-view";
 import { buildEntries, useDeckBuild, type BuildState } from "./build/use-deck-build";
@@ -188,7 +190,7 @@ interface BuiltForBuy {
  * collection import), which carries on with the deck. The deck they left stays in this browser's storage for the
  * decklist box, and a saved one stays in their account.
  */
-export function DeckTool({ prefill }: { prefill: CardSummary[] | null }) {
+export function DeckTool({ prefill, popular }: { prefill: CardSummary[] | null; popular: BuildPopular | null }) {
   const { bfcacheId } = useRouter();
   const resumeRound = useSearchParams().get(RESUME_PARAM) === RESUME_ROUND;
   const [session, setSession] = useState(bfcacheId);
@@ -197,11 +199,14 @@ export function DeckTool({ prefill }: { prefill: CardSummary[] | null }) {
     setSeenNavigation(bfcacheId);
     if (!resumeRound) setSession(bfcacheId);
   }
-  return <DeckToolSession key={session} prefill={prefill} />;
+  return <DeckToolSession key={session} prefill={prefill} popular={popular} />;
 }
 
-/** `prefill`: the commanders a `/build?commander=<slug>` link names, resolved on the server; null without one. */
-function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
+/**
+ * `prefill`: the commanders a `/build?commander=<slug>` link names, resolved on the server; null without one.
+ * `popular`: Build's Popular commanders (`PopularCommanders`); null on Upgrade.
+ */
+function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; popular: BuildPopular | null }) {
   // ?deck=<code> opens one of the signed-in player's saved decks instead of the deck from their last visit.
   // ?commander=<slug> opens a featured deck from the landing page carousel.
   // /build builds a deck for a commander picked by name (from the collection when there is one); there,
@@ -240,14 +245,23 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
   const [pickFrom, setPickFrom] = useState<"owned" | "any">("owned");
   /** The commanders picked on the build start (both partners of a pair from a link); Build deck builds them. */
   const [picked, setPicked] = useState<CardSummary[] | null>(prefill && prefill.length > 0 ? prefill : null);
+  /** The last commanders a link picked: the `?commander=` prefill, or a Popular commanders tile. */
+  const linkedPick = useRef<CardSummary[] | null>(prefill);
   /**
    * A linked commander the collection doesn't hold switches the picker to Any commander for this pick, so the plate
-   * isn't left under "From my collection". The collection setting itself stays as it is. Checked once, when the
-   * collection is known.
+   * isn't left under "From my collection". The collection setting itself stays as it is. Checked once per linked pick,
+   * when the collection is known.
    */
   const prefillChecked = useRef(false);
+  /** A Popular commanders tile picks its commanders as its link would have, without loading the page again. */
+  function pickLinked(commanders: CardSummary[]) {
+    linkedPick.current = commanders;
+    prefillChecked.current = false;
+    setPicked(commanders);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
   useEffect(() => {
-    if (prefillChecked.current || !picked || picked !== prefill || !tool.ownedOnly) return;
+    if (prefillChecked.current || !picked || picked !== linkedPick.current || !tool.ownedOnly) return;
     prefillChecked.current = true;
     const ownedOnly = tool.ownedOnly;
     void Promise.all(
@@ -259,7 +273,7 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
     ).then((owned) => {
       if (owned.some((o) => !o)) setPickFrom("any");
     });
-  }, [picked, prefill, tool.ownedOnly]);
+  }, [picked, tool.ownedOnly]);
   /** "Use my collection", one setting for both start screens and the round after them; off without a collection. */
   const collectionOn = tool.collectionMode !== null && tool.collectionMode !== "off";
   /**
@@ -1422,6 +1436,14 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
             </div>
           </PageHero>
         ) : null}
+        {popular && (
+          <PopularCommanders
+            popular={popular}
+            owned={copies}
+            shown={showPicker && !picked && deckBuild.state.status === "idle"}
+            onPick={pickLinked}
+          />
+        )}
         {resuming && signedIn && (
           <p role="status" className="text-sm text-muted-foreground">
             Saving your deck to your new account…
