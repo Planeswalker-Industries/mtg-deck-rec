@@ -2,7 +2,8 @@ import type { AddSuggestion, CardCategory, CardSummary, CommanderKeyId, Commande
 import { blendScore, cardCategory, commanderCorpusScore } from "@mtg/core/scoring";
 import { fetchCardsById, toCardSummary, type CardRow } from "./cards";
 import { fromIndex } from "./search-index";
-import { commanderKeyCounts, loadCommanderCorpus, type CardCorpus, type CommanderCorpus } from "./corpus";
+import { commanderKeyCounts, loadCommanderCorpus, loadCorpusConfig, type CardCorpus, type CommanderCorpus } from "./corpus";
+import { indexedByDecks } from "./indexing";
 import { loadRoleTags, loadRoleTargets } from "./recs";
 import { loadServedCards, loadServedDeckPool } from "./serving";
 import { loadScoringConfig } from "./scoring-config";
@@ -56,6 +57,8 @@ export type CommanderPage = CommanderPageData & {
   artists: Record<number, string | null>;
   /** TCGplayer product id per shown card id (its cheapest printing), for the price links; missing ones link a search. */
   tcgplayerProductIds: Record<number, number>;
+  /** Whether the page asks to be indexed: these commanders lead enough decks of their own (`indexedByDecks`). */
+  indexed: boolean;
 };
 
 export async function loadCommanderPage(db: PublicClient, slug: string): Promise<CommanderPage | null> {
@@ -68,13 +71,14 @@ export async function loadCommanderPage(db: PublicClient, slug: string): Promise
   if (!key) return null;
 
   const commanderIds = key.commander_2 === null ? [key.commander_1] : [key.commander_1, key.commander_2];
-  const [corpus, commanderRows, roleTargets, roleTags, statsResult, scoring] = await Promise.all([
+  const [corpus, commanderRows, roleTargets, roleTags, statsResult, scoring, corpusConfig] = await Promise.all([
     loadCommanderCorpus(db, commanderIds),
     fetchCardsById(db, commanderIds),
     loadRoleTargets(db),
     loadRoleTags(db),
     db.from("commander_stats").select("computed_at").eq("commander_key_id", key.id).maybeSingle(),
     loadScoringConfig(),
+    loadCorpusConfig(db),
   ]);
   if (statsResult.error) throw new Error(`Loading commander stats failed: ${statsResult.error.message}`);
   // Borrowed decks only fill in: a page for commanders nobody has run together would describe other decks.
@@ -151,6 +155,8 @@ export async function loadCommanderPage(db: PublicClient, slug: string): Promise
   return {
     artists,
     tcgplayerProductIds: Object.fromEntries(productIds),
+    // The sitemap's rule: the key's own decks (`commander_stats.deck_count`), never borrowed ones.
+    indexed: indexedByDecks(corpus.ownDeckCount, corpusConfig.settings),
     key: keyRef,
     top: {
       mode: "collection_less",

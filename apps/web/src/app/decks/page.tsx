@@ -8,6 +8,7 @@ import { createAuthClient, getCurrentUser } from "@/lib/server/auth";
 import { listMyDecks } from "@/lib/server/saved-decks";
 import { BUILD_DECK_HREF, SEAL_BUTTON, SEAL_OUTLINE_BUTTON, PAGE_TITLE, SECTION_TITLE } from "@/lib/constants";
 import { Sheet, SHEET_STACK } from "@/components/ui/sheet";
+import { PageLoading } from "@/components/ui/page-loading";
 
 export const metadata: Metadata = {
   title: "My decks",
@@ -35,7 +36,7 @@ export default function DecksPage() {
         </div>
         {/* The two ways to a new deck, side by side: bring a list, or start from a commander. */}
         <div className="flex flex-wrap gap-2">
-          <Link href="/deck" className={SEAL_OUTLINE_BUTTON}>
+          <Link href="/upgrade" className={SEAL_OUTLINE_BUTTON}>
             Paste a decklist
           </Link>
           <Link href={BUILD_DECK_HREF as Route} className={SEAL_BUTTON}>
@@ -44,13 +45,7 @@ export default function DecksPage() {
         </div>
       </Sheet>
       <Sheet aria-label="Saved decks" className="flex flex-col gap-4">
-        <Suspense
-          fallback={
-            <p role="status" className="text-sm text-muted-foreground">
-              Loading your decks…
-            </p>
-          }
-        >
+        <Suspense fallback={<PageLoading shape="grid" label="Loading your decks" inSheet />}>
           <SavedDecks />
         </Suspense>
       </Sheet>

@@ -177,9 +177,18 @@ export function TourProvider({ children }: { children: ReactNode }) {
       if (!current || current.id !== runId || current.index !== runIndex || current.ready) return;
       if (stepReady(step)) setRun({ ...current, ready: true, shown: true });
     };
-    // A frame first, so the page that asked has painted.
-    const frame = requestAnimationFrame(check);
-    const observer = new MutationObserver(check);
+    // A frame first, so the page that asked has painted. After that, one check a frame however many changes come: the
+    // check reads layout, and a page rendering a long list changes the DOM many times a frame.
+    let frame = 0;
+    const checkInFrame = () => {
+      frame = 0;
+      check();
+    };
+    const queueCheck = () => {
+      if (frame === 0) frame = requestAnimationFrame(checkInFrame);
+    };
+    queueCheck();
+    const observer = new MutationObserver(queueCheck);
     observer.observe(document.body, {
       childList: true,
       subtree: true,

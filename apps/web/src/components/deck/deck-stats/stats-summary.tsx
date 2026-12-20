@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { ArrowDown, ArrowUp, Check, CircleAlert, TriangleAlert, X } from "lucide-react";
 import { BRACKET_LINE, CURVE_LINE, statRing, towardTarget, type DeckStatsReport } from "@mtg/core/journey";
 import { cn } from "cn";
-import { LABEL_TITLE } from "@/lib/constants";
+import { LABEL_TITLE, SCORE_WORD } from "@/lib/constants";
 import { LEVEL } from "./level";
 import { ScoreRing } from "./score-ring";
 import { offWords } from "./stat-ring";
@@ -163,7 +163,7 @@ export function StatsSummary({
         <span data-tour="deck-stats.score" className="flex min-w-0 flex-1 items-center gap-4">
           <ScoreRing level={report.level} okCount={report.okCount} total={report.total} size="hero" after={after?.okCount} />
           <span className="flex min-w-0 flex-col gap-0.5">
-            <span className={cn("font-heading text-2xl leading-tight font-semibold", text)}>{word}</span>
+            <span className={cn(SCORE_WORD, text)}>{word}</span>
             <span className="text-sm">
               <span className="font-mono">{report.okCount}</span> of <span className="font-mono">{report.total}</span> stats on target
             </span>

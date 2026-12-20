@@ -2,12 +2,12 @@
 
 import type { Route } from "next";
 import Link from "next/link";
-import { usePathname, useSearchParams } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { Fragment, Suspense, type ReactNode } from "react";
 import { Menu, X } from "lucide-react";
 import { cn } from "cn";
 import { Drawer, DrawerClose, DrawerContent, DrawerDescription, DrawerTitle, DrawerTrigger } from "@/components/ui/drawer";
-import { BUILD_DECK_HREF, DECK_START_PARAM, TEXT_LINK, SECTION_TITLE } from "@/lib/constants";
+import { BUILD_DECK_HREF, TEXT_LINK, SECTION_TITLE, UPGRADE_DECK_HREF } from "@/lib/constants";
 import { buttonVariants } from "@/components/ui/button";
 
 /** The menu's sections, in order, with a seam between each: the two ways in, the player's own things, the admin area. */
@@ -34,14 +34,21 @@ interface NavItem {
  */
 const NAV_ITEMS: readonly NavItem[] = [
   {
-    href: BUILD_DECK_HREF as Route,
+    href: BUILD_DECK_HREF,
     label: "Build a Commander",
     short: "Build Commander",
     hint: "Pick a commander, get a deck",
     group: "start",
     accountOnly: false,
   },
-  { href: "/deck", label: "Upgrade a Deck", short: "Upgrade Deck", hint: "Cards to add, cut and swap", group: "start", accountOnly: false },
+  {
+    href: UPGRADE_DECK_HREF,
+    label: "Upgrade a Deck",
+    short: "Upgrade Deck",
+    hint: "Cards to add, cut and swap",
+    group: "start",
+    accountOnly: false,
+  },
   { href: "/collection", label: "My Collection", hint: "The cards you own", group: "mine", accountOnly: false },
   { href: "/decks", label: "My Decks", hint: "The decks you have saved", group: "mine", accountOnly: true },
 ];
@@ -56,24 +63,21 @@ const ICON_BUTTON = buttonVariants({ variant: "ghost", size: "icon-xl" });
 
 /**
  * The item for the page you are on: the one whose path holds the current path most closely (Errors over Admin on
- * /admin/errors), with the same `start` as the address, so Build a Commander and Upgrade a Deck, both on /deck, never
- * mark together.
+ * /admin/errors).
  */
-function currentHref(items: readonly NavItem[], pathname: string | null, start: string | null): Route | null {
+function currentHref(items: readonly NavItem[], pathname: string | null): Route | null {
   if (pathname === null) return null;
-  let best: { href: Route; path: string } | null = null;
+  let best: Route | null = null;
   for (const item of items) {
-    const [path = "", query = ""] = item.href.split("?");
-    const onPath = pathname === path || pathname.startsWith(`${path}/`);
-    const sameStart = new URLSearchParams(query).get(DECK_START_PARAM) === start;
-    if (onPath && sameStart && (best === null || path.length > best.path.length)) best = { href: item.href, path };
+    const onPath = pathname === item.href || pathname.startsWith(`${item.href}/`);
+    if (onPath && (best === null || item.href.length > best.length)) best = item.href;
   }
-  return best?.href ?? null;
+  return best;
 }
 
 /** The current item from the address. Request data, so callers sit inside <Suspense> or mount only in the browser. */
 function useCurrentHref(items: readonly NavItem[]) {
-  return currentHref(items, usePathname(), useSearchParams().get(DECK_START_PARAM));
+  return currentHref(items, usePathname());
 }
 
 /** Items split into their sections, in order, skipping empty ones. */

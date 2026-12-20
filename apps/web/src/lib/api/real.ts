@@ -60,7 +60,7 @@ const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 
 /**
  * A recommendation request, tried up to `RECS_ATTEMPTS` times while the answer is UPSTREAM_UNAVAILABLE (a cold
- * database's timeout, a dropped connection). The shuffling deck says "Warming up" during the retries (`warm-up.ts`),
+ * database's timeout, a dropped connection). The shuffling deck runs its warming-up lines during the retries (`warm-up.ts`),
  * and the route opens an error ticket only for the last try, so the visitor sees an error only when every try failed.
  */
 async function post<T>(path: string, input: unknown): Promise<Result<T>> {

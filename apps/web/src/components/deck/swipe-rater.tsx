@@ -11,14 +11,14 @@ import { useBrowseSwipe } from "@/components/cards/use-browse-swipe";
 import { DecisionButtons } from "@/components/cards/card-panel";
 import { BrowseCount, MOVE_PAIR_GRID, MoveCard, SwapMark } from "@/components/cards/move-card";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
 import { displayName } from "@/lib/cards";
 import { useCardRules } from "@/lib/card-rules";
-import { CARD_IMAGES_AHEAD, CARD_SHAPE } from "@/lib/constants";
+import { CARD_IMAGES_AHEAD } from "@/lib/constants";
 import { StatChips, compareCardOf } from "./deck-stats/stat-chips";
 import { useStatPreview } from "./deck-stats/stat-preview";
 import { cutReasonShortLabel, emptySwapMessage } from "@/lib/labels";
 import { PanelError } from "./panel-state";
+import { CardBack } from "./card-back";
 import { ShuffleDeck } from "./shuffle-deck";
 import { useSwipeRater, type Candidates, type PickedSwap, type RaterTarget, type SwipeMode, type SwipeVote } from "./use-swipe-rater";
 
@@ -244,7 +244,7 @@ export function SwipeRater({
             {/* As tall as the word row (and the rater's count row) on the card going in, so both sides stay level. */}
             <div aria-hidden className="min-h-11" />
             {inRater && <div aria-hidden className="-my-1.5 min-h-11" />}
-            <Skeleton className={`${CARD_SHAPE} w-full max-w-28 bg-seam sm:max-w-52`} />
+            <CardBack sizes="(min-width: 640px) 208px, 112px" eager className="max-w-28 sm:max-w-52" />
           </div>
         </div>
       ) : loaded.status === "error" || !candidate ? (

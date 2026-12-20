@@ -1,3 +1,5 @@
+"use client";
+
 import type { PriceEstimate } from "@mtg/core/contract";
 import { cn } from "cn";
 import { buttonVariants } from "@/components/ui/button";
@@ -7,7 +9,8 @@ import { fromPrice } from "@/lib/format";
 /**
  * A card's price under it in a grid, as a small outline button that buys it on TCGplayer (through the affiliate link
  * when it is on). Without a price, the plain "no price" text instead. Sits outside the card's own pocket, which is a
- * link or enlarges the card (`PocketItem.footer`).
+ * link or enlarges the card (`PocketItem.footer`). A client component so a server page sends the three props, not the
+ * button's long class list once per card.
  */
 export function PriceLink({
   name,

@@ -2,7 +2,7 @@ import { expect, finishCollectionEdits, test, type Page } from "./fixtures";
 
 async function editCopies(page: Page) {
   await page.goto("/collection/import");
-  await page.getByLabel("Collection import").fill("2 Sol Ring\n1 Arcane Signet");
+  await page.getByLabel("Collection import", { exact: true }).fill("2 Sol Ring\n1 Arcane Signet");
   await page.getByRole("button", { name: "Import collection" }).click();
   await page.getByRole("region", { name: "Saved collection" }).getByRole("link", { name: "Browse your collection" }).click();
   await page.getByRole("button", { name: "Edit collection" }).click({ timeout: 30_000 });

@@ -300,7 +300,7 @@ export function SavedDeckEditor({
         <SavedDeckCoverage deck={liveDeck} deckId={deckId} />
       </div>
       <div className="flex flex-wrap gap-2">
-        <Link href={{ pathname: "/deck", query: { deck: code } }} className={SEAL_BUTTON}>
+        <Link href={{ pathname: "/upgrade", query: { deck: code } }} className={SEAL_BUTTON}>
           Upgrade this deck
         </Link>
         <Link href={`/decks/${commanderSlug}/${code}` as Route} className={SEAL_OUTLINE_BUTTON}>

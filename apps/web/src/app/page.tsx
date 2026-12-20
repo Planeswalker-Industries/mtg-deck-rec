@@ -1,5 +1,5 @@
 import Link from "next/link";
-import type { Route } from "next";
+import type { Metadata, Route } from "next";
 import { Suspense } from "react";
 import { ArrowRight, Compass, ScrollText } from "lucide-react";
 import { cn } from "cn";
@@ -9,11 +9,19 @@ import { CommandersAndDecks } from "@/components/home/commanders-and-decks";
 import { HowItWorks } from "@/components/home/how-it-works";
 import { Sheet, SHEET_STACK } from "@/components/ui/sheet";
 import { getHomeShowcase } from "@/lib/server/recs-cache";
-import { BUILD_DECK_HREF, HOME_SHOWCASE_SIZE, SECTION_TITLE, FOCUS_RING } from "@/lib/constants";
+import { BUILD_DECK_HREF, DISPLAY_TITLE, FOCUS_RING, HOME_SHOWCASE_SIZE, SEAL_LABEL, SECTION_TITLE } from "@/lib/constants";
+import { HOME_TITLE, SITE_DESCRIPTION } from "@/lib/seo-text";
 
 /*
  * The homepage (2026-11-20): sheets of cream paper on a walnut table, in dark ink, espresso and muted brass.
  */
+
+export const metadata: Metadata = {
+  // Absolute: the title already leads with the brand, so the layout's " | Spell Chasm" would repeat it.
+  title: { absolute: HOME_TITLE },
+  description: SITE_DESCRIPTION,
+  alternates: { canonical: "/" },
+};
 
 /**
  * The two ways in. The commander path is the wax seal; the decklist path its brass-edged partner. `short` is the label
@@ -33,7 +41,7 @@ const STARTS: { label: string; short: string; sub: string; href: Route; icon: ty
     label: "Improve Decklist",
     short: "Improve Decklist",
     sub: "Paste a list for instant upgrades!",
-    href: "/deck",
+    href: "/upgrade",
     icon: ScrollText,
     seal: false,
   },
@@ -61,10 +69,8 @@ function StartButtons({ compact = false, className }: { compact?: boolean; class
           >
             <start.icon aria-hidden className={cn("size-6 shrink-0", compact && FULL_ONLY)} strokeWidth={1.5} />
             <span className="flex min-w-0 flex-1 flex-col leading-tight">
-              <span className={cn("font-heading text-lg font-semibold", compact && FULL_ONLY)}>{start.label}</span>
-              {compact && (
-                <span className="hidden font-heading text-lg font-semibold whitespace-nowrap lg:max-xl:inline">{start.short}</span>
-              )}
+              <span className={cn(SEAL_LABEL, compact && FULL_ONLY)}>{start.label}</span>
+              {compact && <span className={cn(SEAL_LABEL, "hidden whitespace-nowrap lg:max-xl:inline")}>{start.short}</span>}
               <span className={cn("text-xs", start.seal ? "text-(--paper-recessed)" : "text-muted-foreground", compact && FULL_ONLY)}>
                 {start.sub}
               </span>
@@ -100,12 +106,13 @@ function Hero() {
         />
 
         <div className="relative z-20">
-          <h1 id="hero" className="font-heading text-3xl font-semibold tracking-tight xl:text-4xl">
+          <h1 id="hero" className={DISPLAY_TITLE}>
             Build better decks.
             <span className="block text-primary">Spend less.</span>
           </h1>
           <p className="mt-3 max-w-md text-base text-muted-foreground md:text-lg">
-            Build around a commander, improve an existing list, and find swaps from cards already owned.
+            Build Magic: The Gathering Commander (EDH) decks around any commander, improve an existing list, and find swaps from cards
+            already owned.
           </p>
 
           <StartButtons compact className="mt-6" />

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CHUNK_RELOAD_WINDOW_MS,
+  MAX_CHUNK_RELOADS,
   MAX_ERROR_CONTEXT_KEYS,
   MAX_ERROR_DETAIL_BYTES,
   MAX_ERROR_MESSAGE_CHARS,
@@ -7,6 +9,8 @@ import {
   describeError,
   errorFingerprintSource,
   fitErrorDetail,
+  isChunkLoadError,
+  nextChunkReload,
   normalizeErrorMessage,
   redactPersonalData,
   sitePath,
@@ -135,5 +139,42 @@ describe('redactPersonalData', () => {
   it('takes email addresses out', () => {
     expect(redactPersonalData('Email address "player.one+mtg@example.co.uk" is invalid')).toBe('Email address "<email>" is invalid');
     expect(redactPersonalData('no address here @ all')).toBe('no address here @ all');
+  });
+});
+
+describe('isChunkLoadError', () => {
+  it('knows a chunk that failed to load', () => {
+    const turbopack = Object.assign(new Error('Failed to load chunk /_next/static/immutable/chunks/269bhp5u2fa-n.js from module 964893'), {
+      name: 'ChunkLoadError',
+    });
+    expect(isChunkLoadError(turbopack)).toBe(true);
+    expect(isChunkLoadError(new Error('Loading chunk 412 failed.'))).toBe(true);
+    expect(isChunkLoadError(new TypeError('Failed to fetch dynamically imported module: https://x/a.js'))).toBe(true);
+  });
+
+  it('leaves every other error alone', () => {
+    expect(isChunkLoadError(new Error('Cannot read properties of undefined'))).toBe(false);
+    expect(isChunkLoadError('Failed to load chunk')).toBe(false);
+    expect(isChunkLoadError(null)).toBe(false);
+  });
+});
+
+describe('nextChunkReload', () => {
+  const t0 = 1_000_000;
+
+  it(`reloads ${MAX_CHUNK_RELOADS} times in a row, then stops`, () => {
+    let state = nextChunkReload(null, '/deck', t0);
+    expect(state).toEqual({ path: '/deck', count: 1, at: t0 });
+    for (let i = 2; i <= MAX_CHUNK_RELOADS; i++) {
+      state = nextChunkReload(state, '/deck', t0 + i);
+      expect(state?.count).toBe(i);
+    }
+    expect(nextChunkReload(state, '/deck', t0 + MAX_CHUNK_RELOADS + 1)).toBeNull();
+  });
+
+  it('starts again on another page or after a quiet spell', () => {
+    const spent = { path: '/deck', count: MAX_CHUNK_RELOADS, at: t0 };
+    expect(nextChunkReload(spent, '/build', t0 + 1)?.count).toBe(1);
+    expect(nextChunkReload(spent, '/deck', t0 + CHUNK_RELOAD_WINDOW_MS + 1)?.count).toBe(1);
   });
 });

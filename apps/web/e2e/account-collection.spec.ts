@@ -33,7 +33,7 @@ test("a collection imported before signing in moves to the account and drives ow
   const copies = summary.locator("dd").nth(1);
 
   await page.goto("/collection/import");
-  await page.getByLabel("Collection import").fill("3 Sol Ring");
+  await page.getByLabel("Collection import", { exact: true }).fill("3 Sol Ring");
   await page.getByRole("button", { name: "Import collection" }).click();
   await expect(summary.getByText(/Saved in this browser until/)).toBeVisible({ timeout: 30_000 });
 
@@ -45,7 +45,7 @@ test("a collection imported before signing in moves to the account and drives ow
   await page.reload();
   await expect(summary.getByText(/Saved to your account/)).toBeVisible({ timeout: 30_000 });
 
-  await page.goto("/deck");
+  await page.goto("/upgrade");
   await page.getByRole("button", { name: "Use sample deck" }).click();
   await page.getByRole("button", { name: "Analyze deck" }).click();
   const recs = page.getByRole("region", { name: "Recommendations" });
@@ -87,7 +87,7 @@ test("a collection imported before signing in moves to the account and drives ow
 test("edits an account collection by hand, and the edits stay", async ({ page, request }) => {
   test.skip(!mailpit, "needs the local mail catcher (E2E_MAILPIT_URL)");
   await signIn(page, request, `e2e-edit-collection-${Date.now()}@example.com`, "/collection/import");
-  await page.getByLabel("Collection import").fill("2 Sol Ring");
+  await page.getByLabel("Collection import", { exact: true }).fill("2 Sol Ring");
   await page.getByRole("button", { name: /Import collection|Replace collection/ }).click();
   const summary = page.getByRole("region", { name: "Saved collection" });
   await expect(summary.getByText(/Saved to your account/)).toBeVisible({ timeout: 30_000 });
@@ -110,7 +110,7 @@ test("an old browser sync cannot restore rows after an explicit account replacem
   test.skip(!mailpit, "needs the local mail catcher (E2E_MAILPIT_URL)");
   test.setTimeout(SYNC_TEST_TIMEOUT_MS);
   await page.goto("/collection/import");
-  await page.getByLabel("Collection import").fill(`${STALE_BROWSER_COPIES} Sol Ring`);
+  await page.getByLabel("Collection import", { exact: true }).fill(`${STALE_BROWSER_COPIES} Sol Ring`);
   await page.getByRole("button", { name: "Import collection", exact: true }).click();
   await expect(page.getByRole("region", { name: "Saved collection" })).toBeVisible({ timeout: SYNC_WAIT_MS });
 
@@ -146,7 +146,7 @@ test("an old browser sync cannot restore rows after an explicit account replacem
     await held;
     // A second tab asks for a replacement while the first tab's move is held: it queues behind the move.
     const replacement = await context.newPage();
-    await replacement.goto("/collection/import?next=%2Fdeck");
+    await replacement.goto("/collection/import?next=%2Fupgrade");
     await replacement.getByRole("radio", { name: "Replace my collection", exact: true }).check();
     await replacement.getByLabel("Replace with a new export").fill(`${REPLACEMENT_COPIES} Arcane Signet`);
     await replacement.getByRole("button", { name: "Replace collection", exact: true }).click();
@@ -178,7 +178,7 @@ test("a failed move to the account says so, keeps the browser copy, and the next
   test.setTimeout(SYNC_TEST_TIMEOUT_MS);
   const summary = page.getByRole("region", { name: "Saved collection" });
   await page.goto("/collection/import");
-  await page.getByLabel("Collection import").fill(`${STALE_BROWSER_COPIES} Sol Ring`);
+  await page.getByLabel("Collection import", { exact: true }).fill(`${STALE_BROWSER_COPIES} Sol Ring`);
   await page.getByRole("button", { name: "Import collection", exact: true }).click();
   await expect(summary).toBeVisible({ timeout: SYNC_WAIT_MS });
 
@@ -207,17 +207,17 @@ test("Upload a collection's return: an account with a collection goes straight b
 }) => {
   test.skip(!mailpit, "needs the local mail catcher (E2E_MAILPIT_URL)");
   test.setTimeout(SYNC_TEST_TIMEOUT_MS);
-  const returnPath = `/collection/import?next=${encodeURIComponent("/deck")}&ifEmpty=1`;
+  const returnPath = `/collection/import?next=${encodeURIComponent("/upgrade")}&ifEmpty=1`;
 
   // A new account has nothing yet, so the import page stays.
   // signIn waits for a bare path, so it lands on the import page and the return path is opened from there.
   await signIn(page, request, `e2e-ifempty-${Date.now()}@example.com`, "/collection/import");
   await page.goto(returnPath);
-  await expect(page.getByLabel("Collection import")).toBeVisible({ timeout: SYNC_WAIT_MS });
+  await expect(page.getByLabel("Collection import", { exact: true })).toBeVisible({ timeout: SYNC_WAIT_MS });
   expect(new URL(page.url()).pathname).toBe("/collection/import");
 
   // Importing here stays to show how it went, even with ifEmpty.
-  await page.getByLabel("Collection import").fill("1 Sol Ring");
+  await page.getByLabel("Collection import", { exact: true }).fill("1 Sol Ring");
   await page.getByRole("button", { name: "Import collection" }).click();
   const summary = page.getByRole("region", { name: "Saved collection" });
   await expect(summary.getByText(/Saved to your account/)).toBeVisible({ timeout: SYNC_WAIT_MS });
@@ -225,5 +225,5 @@ test("Upload a collection's return: an account with a collection goes straight b
 
   // Coming back with a collection in the account goes straight on to `next`.
   await page.goto(returnPath);
-  await page.waitForURL((url) => url.pathname === "/deck", { timeout: SYNC_WAIT_MS });
+  await page.waitForURL((url) => url.pathname === "/upgrade", { timeout: SYNC_WAIT_MS });
 });

@@ -25,15 +25,22 @@ export const MAX_DECK_FILE_BYTES = 1024 * 1024;
 export const DECK_BAR_HEIGHT_VAR = "--deck-bar-height";
 
 /**
- * `/deck?start=build` opens the deck tool on a commander picker instead of the decklist box; the picked commander gets
- * a built deck (`BuildView`). The links that start a deck from nothing ("Build a deck") use it.
+ * The deck tool's two starts, each on its own indexable address (T154): Build opens on a commander picker and the
+ * picked commander gets a built deck (`BuildView`); Upgrade opens on the decklist box. The links that start a deck from
+ * nothing ("Build a deck") use Build. Both are rewritten to the one page, `app/deck/page.tsx`, with
+ * `?tool=build|upgrade` (next.config.ts), so the tool stays mounted when a build moves on to Upgrade. A visitor's own
+ * `/deck` and `/deck?start=build` redirect to them (`proxy.ts`).
  */
-export const DECK_START_PARAM = "start";
-export const DECK_START_BUILD = "build";
-export const BUILD_DECK_HREF = `/deck?${DECK_START_PARAM}=${DECK_START_BUILD}`;
-/** With `start=build`, `commander=<key slug>` opens the build start with that commander (or pair) already picked. */
+export const BUILD_DECK_HREF = "/build";
+export const UPGRADE_DECK_HREF = "/upgrade";
+export const DECK_TOOL_PARAM = "tool";
+export const DECK_TOOL_BUILD = "build";
+export const DECK_TOOL_UPGRADE = "upgrade";
+/** On Build, `commander=<key slug>` opens the picker with that commander (or pair) already picked. */
 export const BUILD_COMMANDER_PARAM = "commander";
-export const buildCommanderHref = (slug: string) => `${BUILD_DECK_HREF}&${BUILD_COMMANDER_PARAM}=${encodeURIComponent(slug)}` as Route;
+export const buildCommanderHref = (slug: string) => `${BUILD_DECK_HREF}?${BUILD_COMMANDER_PARAM}=${encodeURIComponent(slug)}` as Route;
+/** The build start's Popular commanders tiles: whole rows at three, four and six across. */
+export const BUILD_POPULAR_TILES = 12;
 
 /** The homepage's Popular Commanders count visitors over this window: long enough for a quiet week, short enough to follow a new set. */
 export const HOME_SHOWCASE_DAYS = 30;
@@ -82,6 +89,12 @@ export const PAGE_TITLE = "font-heading text-2xl leading-tight font-semibold tra
 export const SECTION_TITLE = "font-heading text-xl leading-tight font-semibold tracking-tight";
 export const SUBSECTION_TITLE = "font-heading text-lg leading-tight font-semibold";
 export const LABEL_TITLE = "text-sm font-semibold";
+/** The homepage hero's headline, the site's one display heading. */
+export const DISPLAY_TITLE = "font-heading text-3xl font-semibold tracking-tight xl:text-4xl";
+/** A seal's label in the heading face, for a seal-shaped link that lays out its own label and the line under it. */
+export const SEAL_LABEL = "font-heading text-lg font-semibold";
+/** The deck score's level word beside its ring, the heading face at the page title's size. */
+export const SCORE_WORD = "font-heading text-2xl leading-tight font-semibold";
 
 /** Disclosure beside TCGplayer links, shown only when the deploy has a tracking link (`affiliateOn()`). */
 export const AFFILIATE_DISCLOSURE = "TCGplayer links help pay for the servers.";
@@ -125,7 +138,7 @@ export const TIP_TEXT = "underline decoration-foreground/60 decoration-dotted de
 export const LABELLED_ICON = "h-11 min-w-11 flex-col gap-0.5 px-2 text-xs leading-none";
 
 /** The shape both seals share: the heading face, a 44 px target. */
-const SEAL_SHAPE = `group inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-4 py-2 font-heading text-lg font-semibold transition-colors ${FOCUS_RING}`;
+const SEAL_SHAPE = `group inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-4 py-2 ${SEAL_LABEL} transition-colors ${FOCUS_RING}`;
 
 /**
  * The wax seal (the `seal` utility): a page's one main action, as on the homepage. Solid espresso with a brass rim.
@@ -157,6 +170,10 @@ export const PILL_ON = `border-primary ${TOGGLE_OFF} ring-2 ring-inset ring-prim
 /** A Magic card's shape: Scryfall's 488 × 680 image, its corners rounded as on the printed card. */
 export const CARD_CORNERS = "rounded-[4.75%/3.4%]";
 export const CARD_SHAPE = `aspect-[488/680] ${CARD_CORNERS}`;
+/** A pocket grid's columns (`PocketGrid`, `PocketGridLoading`, `PageLoading`): they answer to the container, 3 to 6 across. */
+export const GRID_COLUMNS = "grid grid-cols-3 gap-x-2 gap-y-4 @md:grid-cols-4 @xl:grid-cols-5 @3xl:grid-cols-6";
+/** A card list's columns, one plate a card (the List view of a deck, a collection, a build and Assemble; `PageLoading`). */
+export const PLATE_COLUMNS = "grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3";
 
 /** A native <select> (the admin's filters): espresso like a toggle, 44 px on phones, compact from sm. */
 export const NATIVE_SELECT = `${FOCUS_RING} min-h-11 rounded-lg border border-primary bg-sleeve px-3 text-sm text-primary sm:min-h-9`;

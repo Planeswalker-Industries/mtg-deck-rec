@@ -10,6 +10,7 @@ import { buttonVariants } from "@/components/ui/button";
 import Link from "next/link";
 import { Sheet } from "@/components/ui/sheet";
 import { PAGE_TITLE } from "@/lib/constants";
+import { PageLoading } from "@/components/ui/page-loading";
 
 export const metadata: Metadata = {
   title: "Your account",
@@ -22,13 +23,7 @@ export default function AccountPage() {
       <h1 id="account-heading" className={PAGE_TITLE}>
         Your account
       </h1>
-      <Suspense
-        fallback={
-          <p role="status" className="text-sm text-muted-foreground">
-            Loading your account…
-          </p>
-        }
-      >
+      <Suspense fallback={<PageLoading shape="form" label="Loading your account" inSheet />}>
         <AccountDetails />
       </Suspense>
     </Sheet>

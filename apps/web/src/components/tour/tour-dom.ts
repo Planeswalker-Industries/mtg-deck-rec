@@ -18,8 +18,9 @@ const LAYERS =
  * stats' docked bar on phones, its rail on desktop; the other is display: none).
  */
 export const targetElement = (target: string) =>
-  [...document.querySelectorAll<HTMLElement>(`[data-tour="${CSS.escape(target)}"]`)].find((element) => element.getClientRects().length > 0) ??
-  null;
+  [...document.querySelectorAll<HTMLElement>(`[data-tour="${CSS.escape(target)}"]`)].find(
+    (element) => element.getClientRects().length > 0,
+  ) ?? null;
 
 /** The element a step lights now, and its text: its own target, else the first stand-in on the page. */
 export interface LiveTarget extends TourTarget {
@@ -34,8 +35,13 @@ export function liveTarget(step: TourStep): LiveTarget | null {
   return null;
 }
 
-/** Whether an open layer that doesn't hold the element sits over the page (a dialog lets its own contents through). */
-export const covered = (element: Element) => [...document.querySelectorAll(LAYERS)].some((layer) => !layer.contains(element));
+/**
+ * Whether an open layer that doesn't hold the element sits over the page (a dialog lets its own contents through). A
+ * layer with no box is not on screen: a page the router keeps hidden (a collection left while still loading) holds its
+ * loader in the document, and it must not hold every other page's tours.
+ */
+export const covered = (element: Element) =>
+  [...document.querySelectorAll(LAYERS)].some((layer) => layer.getClientRects().length > 0 && !layer.contains(element));
 
 /** A step can show once its element is on the page and nothing the player opened covers it. */
 export function stepReady(step: TourStep): boolean {

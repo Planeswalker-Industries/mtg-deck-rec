@@ -1,7 +1,7 @@
 "use client";
 
-import { useMemo, useState, type ReactNode } from "react";
-import type { DeckId } from "@mtg/core/contract";
+import { useDeferredValue, useMemo, useState, type ReactNode } from "react";
+import type { CardCategory, DeckId } from "@mtg/core/contract";
 import { cn } from "cn";
 import { sortCards } from "@mtg/core/journey";
 import {
@@ -13,20 +13,35 @@ import {
   type CardFilterValue,
 } from "@/components/cards/card-filters";
 import { CardPlate } from "@/components/cards/card-plate";
+import { CollapsibleGroup } from "@/components/cards/collapsible-group";
+import { PlateScope } from "@/components/cards/plate-scope";
+import { usePlatePresence, type PresentGroup } from "@/components/cards/use-plate-presence";
 import { PocketGrid } from "@/components/cards/pocket-grid";
 import { DeckOriginal } from "@/components/decks/deck-original";
 import { useCardSort, useDeckView } from "@/components/decks/deck-view";
 import { Button } from "@/components/ui/button";
 import type { DeckPageData } from "@/lib/server/deck-page";
 import { cardCategoryLabel } from "@/lib/labels";
+import { PLATE_COLUMNS } from "@/lib/constants";
 import { Sheet } from "@/components/ui/sheet";
-import { SECTION_TITLE } from "@/lib/constants";
+
+type DeckGroup = DeckPageData["groups"][number];
+type DeckEntry = DeckGroup["cards"][number];
+const groupKeyOf = (group: DeckGroup) => group.category;
+const cardsOf = (group: DeckGroup) => group.cards;
+const cardKeyOf = (entry: DeckEntry) => entry.card.id;
+/** The image view shows the filter's result at once: nothing there erases. */
+const atOnce = (group: DeckGroup): PresentGroup<DeckGroup, DeckEntry> => ({
+  group,
+  entries: group.cards.map((entry) => ({ entry, leaving: false, gone: () => {} })),
+});
 
 /**
  * A saved deck's cards: the 99 by type, then the changes from the original when there are any. A toolbar strip with
  * the export icons (the owner's deck switches, `settings`, in a row above them), then the shared filters (Colors and
  * Cost, with Images/List and Sort, remembered in this browser) and the shown count. The filters narrow the 99, not the
- * changes from the original.
+ * changes from the original. Each type folds from its heading (`CollapsibleGroup`), and stays folded while filters
+ * hide it and bring it back.
  */
 export function DeckCards({
   deckId,
@@ -56,18 +71,27 @@ export function DeckCards({
 }) {
   const [view, setView] = useDeckView();
   const [sort, setSort] = useCardSort("deck");
+  const [collapsed, setCollapsed] = useState<ReadonlySet<CardCategory>>(new Set());
   const [filters, setFilters] = useState<CardFilterValue>(EMPTY_CARD_FILTERS);
+  // The filter bar answers at once; the list follows at a lower priority, rendered between frames.
+  const listFilters = useDeferredValue(filters);
+  const listSort = useDeferredValue(sort);
+  // A change the list hasn't rendered yet: its groups' headings wait for it, as they do for the motion it brings.
+  const listPending = listFilters !== filters || listSort !== sort;
   const pips = useMemo(() => deckPips(groups.flatMap((group) => group.cards.map((entry) => entry.card))), [groups]);
   const total = groups.reduce((n, group) => n + group.cards.reduce((m, c) => m + c.quantity, 0), 0);
   const sorted = useMemo(
     () =>
       groups.flatMap((group) => {
-        const cards = group.cards.filter((entry) => matchesCardFilters(entry.card, "", filters));
-        return cards.length > 0 ? [{ ...group, cards: sortCards(cards, sort, (entry) => entry.card) }] : [];
+        const cards = group.cards.filter((entry) => matchesCardFilters(entry.card, "", listFilters));
+        return cards.length > 0 ? [{ ...group, cards: sortCards(cards, listSort, (entry) => entry.card) }] : [];
       }),
-    [groups, sort, filters],
+    [groups, listSort, listFilters],
   );
   const shown = sorted.reduce((n, group) => n + group.cards.reduce((m, c) => m + c.quantity, 0), 0);
+  // As plates, the cards a filter hides erase before the groups take their new shape.
+  const present = usePlatePresence(sorted, groupKeyOf, cardsOf, cardKeyOf, (group) => view === "plates" && !collapsed.has(group.category));
+  const shownGroups = view === "plates" ? present : sorted.map(atOnce);
 
   return (
     <>
@@ -97,48 +121,60 @@ export function DeckCards({
         />
       )}
 
-      {groups.length === 0 ? (
-        <Sheet as="p" className="text-muted-foreground">
-          This deck has no cards yet.
-        </Sheet>
-      ) : sorted.length === 0 ? (
-        <Sheet as="div" className="flex flex-col items-start gap-2">
-          <p>No cards in this deck match those filters.</p>
-          {hasCardFilters(filters) && (
-            <Button type="button" variant="outline" onClick={() => setFilters(EMPTY_CARD_FILTERS)}>
-              Clear filters
-            </Button>
-          )}
-        </Sheet>
-      ) : (
-        sorted.map((group) => (
-          <Sheet padding="wide" key={group.category} aria-labelledby={`group-${group.category}`} className="flex flex-col gap-3">
-            <h2 id={`group-${group.category}`} className={SECTION_TITLE}>
-              {cardCategoryLabel[group.category]}{" "}
-              <span className="text-base font-normal text-muted-foreground font-mono">
-                {group.cards.reduce((n, c) => n + c.quantity, 0)}
-              </span>
-            </h2>
-            {view === "plates" ? (
-              <ul aria-label={cardCategoryLabel[group.category]} className="grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
-                {group.cards.map(({ card, quantity }) => (
-                  <CardPlate key={card.id} card={card} quantity={quantity} href={`/card/${card.slug}`} />
-                ))}
-              </ul>
-            ) : (
-              <PocketGrid
-                zoomable
-                label={cardCategoryLabel[group.category]}
-                items={group.cards.map((entry) => ({
-                  card: entry.card,
-                  href: `/card/${entry.card.slug}`,
-                  caption: entry.quantity > 1 ? <span className="font-mono">×{entry.quantity}</span> : undefined,
-                }))}
-              />
+      <PlateScope active={view === "plates"}>
+        {groups.length === 0 ? (
+          <Sheet as="p" className="text-muted-foreground">
+            This deck has no cards yet.
+          </Sheet>
+        ) : shownGroups.length === 0 ? (
+          <Sheet as="div" className="flex flex-col items-start gap-2">
+            <p>No cards in this deck match those filters.</p>
+            {hasCardFilters(filters) && (
+              <Button type="button" variant="outline" onClick={() => setFilters(EMPTY_CARD_FILTERS)}>
+                Clear filters
+              </Button>
             )}
           </Sheet>
-        ))
-      )}
+        ) : (
+          shownGroups.map(({ group, entries }) => (
+            <CollapsibleGroup
+              pending={listPending}
+              key={group.category}
+              id={`group-${group.category}`}
+              padding="wide"
+              label={cardCategoryLabel[group.category]}
+              count={entries.reduce((n, e) => n + (e.leaving ? 0 : e.entry.quantity), 0)}
+              open={!collapsed.has(group.category)}
+              onToggle={() =>
+                setCollapsed((prev) => {
+                  const next = new Set(prev);
+                  if (next.has(group.category)) next.delete(group.category);
+                  else next.add(group.category);
+                  return next;
+                })
+              }
+            >
+              {view === "plates" ? (
+                <ul aria-label={cardCategoryLabel[group.category]} className={PLATE_COLUMNS}>
+                  {entries.map(({ entry: { card, quantity }, leaving, gone }) => (
+                    <CardPlate key={card.id} card={card} quantity={quantity} href={`/card/${card.slug}`} leaving={leaving} onGone={gone} />
+                  ))}
+                </ul>
+              ) : (
+                <PocketGrid
+                  zoomable
+                  label={cardCategoryLabel[group.category]}
+                  items={entries.map(({ entry }) => ({
+                    card: entry.card,
+                    href: `/card/${entry.card.slug}`,
+                    caption: entry.quantity > 1 ? <span className="font-mono">×{entry.quantity}</span> : undefined,
+                  }))}
+                />
+              )}
+            </CollapsibleGroup>
+          ))
+        )}
+      </PlateScope>
 
       {original && (
         <DeckOriginal

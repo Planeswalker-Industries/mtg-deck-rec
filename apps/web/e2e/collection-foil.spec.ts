@@ -9,7 +9,7 @@ const STILL_HOLD_MS = 380;
 
 async function importFoils(page: Page) {
   await page.goto("/collection/import");
-  await page.getByLabel("Collection import").fill("3 Sol Ring *F*\n1 Sol Ring\n1 Arcane Signet *E*");
+  await page.getByLabel("Collection import", { exact: true }).fill("3 Sol Ring *F*\n1 Sol Ring\n1 Arcane Signet *E*");
   await page.getByRole("button", { name: "Import collection" }).click();
   await page.getByRole("link", { name: "Browse your collection" }).click({ timeout: 30_000 });
   await expect(page.getByRole("list", { name: "Artifacts" }).getByText("Foil")).toBeVisible({ timeout: 30_000 });
@@ -83,7 +83,7 @@ test.describe("touch", () => {
 
 test("the collection zoom keeps keyboard focus and shows both faces of a foil", async ({ page }) => {
   await page.goto("/collection/import");
-  await page.getByLabel("Collection import").fill("1 Sea Gate Restoration *F*");
+  await page.getByLabel("Collection import", { exact: true }).fill("1 Sea Gate Restoration *F*");
   await page.getByRole("button", { name: "Import collection" }).click();
   await page.getByRole("link", { name: "Browse your collection" }).click({ timeout: 30_000 });
   const trigger = page.getByRole("button", { name: /Enlarge Sea Gate Restoration/ });
@@ -107,7 +107,7 @@ test("the collection zoom keeps keyboard focus and shows both faces of a foil", 
 test("a chosen finish survives a reload when both copies share the same printing", async ({ page }) => {
   test.skip(!process.env.E2E_LOCAL_DATA, "uses a catalog printing with both finishes");
   await page.goto("/collection/import");
-  await page.getByLabel("Collection import").fill("1 Sol Ring (WHO) 245 *F*\n2 Sol Ring (WHO) 245");
+  await page.getByLabel("Collection import", { exact: true }).fill("1 Sol Ring (WHO) 245 *F*\n2 Sol Ring (WHO) 245");
   await page.getByRole("button", { name: "Import collection" }).click();
   await page.getByRole("link", { name: "Browse your collection" }).click({ timeout: 30_000 });
   const trigger = page.getByRole("button", { name: "Enlarge Sol Ring" });
