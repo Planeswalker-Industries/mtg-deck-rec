@@ -67,6 +67,27 @@ import {
   quantileEaseScore,
   prunedEaseScores,
   type EaseOptions,
+  commanderFit,
+  commanderTagVector,
+  commanderTribes,
+  commanderVector,
+  creatureSubtypes,
+  creatureTypeIdf,
+  creatureTypes,
+  findJobs,
+  gradeReader,
+  keywordNamer,
+  SIMILAR_MIN_DECKS,
+  similarKeys,
+  similarRate,
+  tagLift,
+  typePattern,
+  type CommanderFit,
+  type CommanderFitContext,
+  type CommanderTribes,
+  type CreatureTypes,
+  type GradeInputs,
+  type GradeTagStats,
 } from '@mtg/core/scoring';
 import { EasePool } from '../lib/ease-pool';
 import {
@@ -82,7 +103,7 @@ import { DATA_DIR } from '../lib/config';
 import { loadScoringRows, readSnapshot, SNAPSHOT_VERSION, withLearned, type Snapshot, type SnapshotContent } from '../lib/eval-snapshot';
 import { keptColumns, parsePinned, pinnedArmName, pinnedNames, pinnedSlug, widenFit } from '../lib/ranker-pins';
 import { loadBracketData, type BracketData } from '../lib/bracket-data';
-import { loadCorpusConfig, TOPDECK_SOURCE, type CorpusConfig } from '../lib/corpus';
+import { countedCardIds, loadCorpusConfig, TOPDECK_SOURCE, type CorpusConfig } from '../lib/corpus';
 import { connect, DATABASE_URL, reserve, type Sql } from '../lib/db';
 import { decksWithOf } from '../lib/key-stats';
 import { loadPairPoolDepth } from '../lib/serving';
@@ -144,8 +165,8 @@ import {
   signsAndRanks,
   zeroPreconColumns,
 } from './eval-grade';
+import { gradeParity as runGradeParity } from './eval-grade-parity';
 import { findPrecons, loadPreconSets, type Precon } from './eval-precons';
-import { findJobs, gradeReader, type GradeInputs } from './grade-inputs';
 
 /**
  * `cli eval:ranker`: can a ranker whose weights are fitted from data, over signals beyond play rates (Tagger tags,
@@ -194,16 +215,10 @@ const VOTE_NEIGHBOURS = 25;
  * lowers it to test how much an author's own variants of a deck flatter the vote (decks carry no author).
  */
 const DEFAULT_NEAR_DUPLICATE_JACCARD = 0.9;
-/** Similar commanders whose decks lend their play rates: a vote broad enough to be stable, narrow enough to stay similar. */
-const SIMILAR_COMMANDERS = 20;
-/** Fewest base decks for a commander to lend its rates: below this its own rates are noise. */
-const SIMILAR_MIN_DECKS = 20;
 /** Candidates each extra source adds beyond today's pool. */
 const COLOUR_CANDIDATES = 300;
 const VOTE_CANDIDATES = 300;
 const SIMILAR_CANDIDATES = 300;
-/** Nonland slots of prior toward the corpus-wide tag shares: about two decks' worth, so one deck can't swing a profile. */
-const TAG_PRIOR_SLOTS = 130;
 /** Decks of prior toward a card's overall rate when tilting it by bracket (the v2 row's `tiltPriorDecks`). */
 const BRACKET_PRIOR_DECKS = 100;
 /** A card this many months old or younger is new: the corpus has barely caught up with it. */
@@ -238,7 +253,6 @@ const LOGIT_OPTIONS = {
  * Creature types of more than one word. Type lines separate subtypes with spaces, so these are read whole first: split
  * apart, "Time Lord" would make "time" a type that nearly every commander's text names.
  */
-const MULTI_WORD_CREATURE_TYPES = ['Time Lord'];
 /** Features that are the same for every candidate of a deck: they rank nothing alone, so they get no "alone" row. */
 const CONSTANT_IN_DECK = new Set<string>(['commander decks (log)']);
 
@@ -484,40 +498,6 @@ const logit = (p: number) => {
   return Math.log(q / (1 - q));
 };
 
-const CREATURE_TYPES = /\b(Creature|Kindred|Tribal)\b/;
-
-/** Creature subtypes on any face, lower case. */
-function creatureSubtypes(typeLine: string): string[] {
-  const out = new Set<string>();
-  for (const face of typeLine.split(' // ')) {
-    const [types, subtypes] = face.split('—');
-    if (!subtypes || !CREATURE_TYPES.test(types ?? '')) continue;
-    let rest = subtypes;
-    for (const t of MULTI_WORD_CREATURE_TYPES) {
-      const whole = new RegExp(`\\b${t}\\b`, 'g');
-      if (whole.test(rest)) out.add(t.toLowerCase());
-      rest = rest.replace(whole, ' ');
-    }
-    for (const s of rest.trim().split(/\s+/)) if (s) out.add(s.toLowerCase());
-  }
-  return [...out];
-}
-
-const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
-/** A pattern for a creature type in oracle text, plural forms included (Elf, Elves; Fox, Foxes; Faerie, Faeries). */
-function typePattern(types: readonly string[]): RegExp | null {
-  if (types.length === 0) return null;
-  const forms = types.flatMap((t) => {
-    const e = escape(t);
-    const out = [e, `${e}s`, `${e}es`];
-    if (t.endsWith('f')) out.push(`${escape(t.slice(0, -1))}ves`);
-    if (t.endsWith('y')) out.push(`${escape(t.slice(0, -1))}ies`);
-    return out;
-  });
-  return new RegExp(`\\b(${forms.join('|')})\\b`);
-}
-
 /** Everything about the base decks the features read beyond the play rates. */
 interface World {
   data: Data;
@@ -537,18 +517,15 @@ interface World {
    * reads 100% on the raw rate.
    */
   safeBaseline: (cardId: number) => number;
-  /** Inverse document frequency of each tag over tagged cards. */
-  tagIdf: Float64Array;
-  /** Each tag's share of nonland slots over every base deck. */
-  tagShare: Float64Array;
+  /** Inverse document frequency of each tag over tagged cards, and each tag's share of nonland slots over every base deck. */
+  tagStats: GradeTagStats;
   /** Per commander key, nonland slots per tag and in all. */
   keyTags: Map<string, { slots: number; counts: Float32Array }>;
   subtypes: Map<number, string[]>;
-  /** Creature subtype → inverse frequency over creature cards. */
-  subtypeIdf: Map<string, number>;
+  /** Creature subtype → inverse frequency over creature cards, and the pattern for any of them in oracle text. */
+  types: CreatureTypes;
   /** Creature subtype → share of creature slots over the base decks. */
   subtypeShare: Map<string, number>;
-  typePatternAll: RegExp | null;
   /**
    * How the v2 features are computed (the exported row's params). Every band count comes from the training's own
    * tally (`aggregate`), each base deck in the band of our estimate of its bracket, never a declared one.
@@ -590,16 +567,11 @@ function buildWorld(
   for (let t = 0; t < tags; t++) tagIdf[t] = Math.log(content.cardTags.size / Math.max(1, cardsWithTag[t] ?? 0));
 
   const subtypes = new Map<number, string[]>();
-  const subtypeCards = new Map<string, number>();
-  let creatureCards = 0;
   for (const [id, card] of data.cards) {
     const s = creatureSubtypes(card.summary.typeLine);
-    if (s.length === 0) continue;
-    subtypes.set(id, s);
-    creatureCards++;
-    for (const t of s) subtypeCards.set(t, (subtypeCards.get(t) ?? 0) + 1);
+    if (s.length > 0) subtypes.set(id, s);
   }
-  const subtypeIdf = new Map([...subtypeCards].map(([t, n]) => [t, Math.log(creatureCards / n)]));
+  const types = creatureTypes(creatureTypeIdf([...data.cards.values()].map((c) => c.summary.typeLine)));
 
   const keyTags = new Map<string, { slots: number; counts: Float32Array }>();
   const globalTags = new Float64Array(tags);
@@ -609,7 +581,8 @@ function buildWorld(
   for (const deck of base) {
     let profile = keyTags.get(deck.key);
     if (!profile) keyTags.set(deck.key, (profile = { slots: 0, counts: new Float32Array(tags) }));
-    for (const id of deck.cardIds) {
+    // The cards the deck's owner chose: a card the app placed counts toward no profile (T135).
+    for (const id of countedCardIds(deck)) {
       if (!data.nonland.has(id)) continue;
       profile.slots++;
       globalSlots++;
@@ -642,13 +615,11 @@ function buildWorld(
       const b = training.baseline.get(cardId);
       return b && b.eligibleDecks >= settings.corpus.minDecks ? b.rate : 0;
     },
-    tagIdf,
-    tagShare,
+    tagStats: { idf: (t) => tagIdf[t] ?? 0, share: (t) => tagShare[t] ?? 0 },
     keyTags,
     subtypes,
-    subtypeIdf,
+    types,
     subtypeShare,
-    typePatternAll: typePattern([...subtypeCards.keys()]),
     spec: {
       version: 2,
       params: {
@@ -666,7 +637,7 @@ function buildWorld(
     if (a.decks >= SIMILAR_MIN_DECKS)
       world.keyVectors.set(
         key,
-        commanderVector(
+        commanderVectorOf(
           world,
           a.commanders.map((c) => c.id),
         ),
@@ -675,74 +646,20 @@ function buildWorld(
 }
 
 /** Creature types the commanders are, and those their text names. */
-function commanderTribes(world: World, commanderIds: readonly number[]): { own: Set<string>; named: Set<string> } {
-  const own = new Set(commanderIds.flatMap((id) => world.subtypes.get(id) ?? []));
-  const named = new Set<string>();
-  const pattern = world.typePatternAll;
-  if (pattern) {
-    const global = new RegExp(pattern.source, 'g');
-    for (const id of commanderIds) for (const m of (world.content.text.get(id) ?? '').matchAll(global)) named.add(singular(m[0], world));
-  }
-  return { own, named };
-}
-
-/** The creature type a plural form in oracle text stands for. */
-function singular(word: string, world: World): string {
-  if (world.subtypeIdf.has(word)) return word;
-  for (const [suffix, replace] of [
-    ['ves', 'f'],
-    ['ies', 'y'],
-    ['es', ''],
-    ['s', ''],
-  ] as const) {
-    if (word.endsWith(suffix)) {
-      const s = word.slice(0, -suffix.length) + replace;
-      if (world.subtypeIdf.has(s)) return s;
-    }
-  }
-  return word;
-}
+const commanderTribesOf = (world: World, commanderIds: readonly number[]): CommanderTribes =>
+  commanderTribes(
+    commanderIds.map((id) => ({ typeLine: world.data.cards.get(id)?.summary.typeLine ?? '', text: world.content.text.get(id) ?? '' })),
+    world.types,
+  );
 
 /** A commander set's content: its tags, creature types and the types its text names, each by inverse frequency. */
-function commanderVector(world: World, commanderIds: readonly number[]): Map<string, number> {
-  const v = new Map<string, number>();
-  for (const id of commanderIds) for (const t of world.content.cardTags.get(id) ?? []) v.set(`t${t}`, world.tagIdf[t] ?? 0);
-  const { own, named } = commanderTribes(world, commanderIds);
-  for (const s of own) v.set(`s${s}`, world.subtypeIdf.get(s) ?? 0);
-  for (const s of named) v.set(`n${s}`, world.subtypeIdf.get(s) ?? 0);
-  return v;
-}
-
-function cosine(a: ReadonlyMap<string, number>, b: ReadonlyMap<string, number>): number {
-  let dot = 0;
-  let na = 0;
-  let nb = 0;
-  for (const [k, x] of a) {
-    na += x * x;
-    const y = b.get(k);
-    if (y !== undefined) dot += x * y;
-  }
-  for (const y of b.values()) nb += y * y;
-  return na > 0 && nb > 0 ? dot / Math.sqrt(na * nb) : 0;
-}
-
-/**
- * A tag profile's lift for a card: the idf-weighted mean over the card's tags of ln(share here / share everywhere), the
- * profile's shares smoothed toward the corpus-wide ones by `TAG_PRIOR_SLOTS`. 0 for an untagged card.
- */
-function tagLift(world: World, tags: readonly number[], counts: ArrayLike<number>, slots: number): number {
-  let weighted = 0;
-  let total = 0;
-  for (const t of tags) {
-    const g = world.tagShare[t] ?? 0;
-    if (g <= 0) continue;
-    const share = ((counts[t] ?? 0) + TAG_PRIOR_SLOTS * g) / (slots + TAG_PRIOR_SLOTS);
-    const idf = world.tagIdf[t] ?? 0;
-    weighted += idf * Math.log(share / g);
-    total += idf;
-  }
-  return total > 0 ? weighted / total : 0;
-}
+const commanderVectorOf = (world: World, commanderIds: readonly number[]): Map<string, number> =>
+  commanderVector(
+    commanderIds.map((id) => world.content.cardTags.get(id) ?? []),
+    world.tagStats,
+    commanderTribesOf(world, commanderIds),
+    world.types,
+  );
 
 /** What every deck of one commander key shares: its play rates, neighbours, similar commanders and content. */
 interface KeyContext {
@@ -756,19 +673,11 @@ interface KeyContext {
    * every training deck of its colour identity.
    */
   ease: { fresh: EvalEaseModel | null; stale: EvalEaseModel | null };
-  /** card → similar commanders' rate (smoothed, not yet a logit), for cards any of them could run. */
-  similarRate: (cardId: number) => number;
   similarCandidates: number[];
-  similarTags: { slots: number; counts: Float64Array };
-  ownTags: { slots: number; counts: ArrayLike<number> };
-  commanderTagVector: Map<number, number>;
-  /** The length of `commanderTagVector`. */
-  commanderNorm: number;
-  tribes: { own: Set<string>; named: Set<string> };
+  /** What the commanders lend every card's fit to them: tag profiles, tribes, keywords, similar commanders' rate. */
+  fit: CommanderFitContext;
+  /** `typePattern` over the commanders' own and named types: the card's text names one of them. */
   namedPattern: RegExp | null;
-  commanderText: string;
-  /** Whether the commanders' text names a keyword, on word boundaries ("flash" is not "flashback"). */
-  namesKeyword: (keyword: string) => boolean;
   roleTargets: ReturnType<typeof roleTargetsFor>;
   curve: ReturnType<typeof curveTargetsFor>;
   bucket: string;
@@ -806,27 +715,15 @@ async function easeModels(world: World, key: string, identity: number): Promise<
 function keyContext(world: World, key: string, commanderIds: number[], ease: KeyContext['ease']): KeyContext {
   const { data, training, settings, content } = world;
   const model = setModel(commanderIds, training, settings, data);
-  const vector = world.keyVectors.get(key) ?? commanderVector(world, commanderIds);
-  const similar = [...world.keyVectors]
-    .filter(([k]) => k !== key)
-    .map(([k, v]) => ({ key: k, w: cosine(vector, v) }))
-    .filter((s) => s.w > 0)
-    .sort((a, b) => b.w - a.w || a.key.localeCompare(b.key))
-    .slice(0, SIMILAR_COMMANDERS)
-    .map((s) => ({ ...s, a: training.aggregates.get(s.key)! }));
+  const vector = world.keyVectors.get(key) ?? commanderVectorOf(world, commanderIds);
+  const similar = similarKeys(vector, world.keyVectors, key).map((s) => ({ key: s.key, w: s.weight, a: training.aggregates.get(s.key)! }));
   const alpha = settings.corpus.shrinkAlpha;
-  const similarRate = (cardId: number) => {
-    const identity = data.catalog.get(cardId)?.colorIdentity ?? 0;
-    const p = world.safeBaseline(cardId);
-    let num = 0;
-    let den = 0;
-    for (const s of similar) {
-      if ((identity & ~s.a.identity) !== 0) continue;
-      num += (s.w * (decksWithOf(s.a.cards.get(cardId) ?? 0) + alpha * p)) / (s.a.decks + alpha);
-      den += s.w;
-    }
-    return den > 0 ? num / den : p;
-  };
+  const similarLenders = similar.map((s) => ({
+    weight: s.w,
+    decks: s.a.decks,
+    identity: s.a.identity,
+    decksWith: (cardId: number) => decksWithOf(s.a.cards.get(cardId) ?? 0),
+  }));
   const votes = new Map<number, number>();
   for (const s of similar)
     for (const [id, packed] of s.a.cards) votes.set(id, (votes.get(id) ?? 0) + (s.w * decksWithOf(packed)) / s.a.decks);
@@ -843,11 +740,12 @@ function keyContext(world: World, key: string, commanderIds: number[], ease: Key
     for (let t = 0; t < p.counts.length; t++) similarTags.counts[t] = (similarTags.counts[t] ?? 0) + s.w * (p.counts[t] ?? 0);
   }
   const ownTags = world.keyTags.get(key) ?? { slots: 0, counts: new Float32Array(content.tagIds.length) };
-  const commanderTagVector = new Map<number, number>();
-  for (const id of commanderIds) for (const t of content.cardTags.get(id) ?? []) commanderTagVector.set(t, world.tagIdf[t] ?? 0);
-  const tribes = commanderTribes(world, commanderIds);
+  const commanderTags = commanderTagVector(
+    commanderIds.map((id) => content.cardTags.get(id) ?? []),
+    world.tagStats,
+  );
+  const tribes = commanderTribesOf(world, commanderIds);
   const commanderText = commanderIds.map((id) => content.text.get(id) ?? '').join(' ');
-  const keywordMemo = new Map<string, boolean>();
   return {
     key,
     commanderIds,
@@ -855,68 +753,42 @@ function keyContext(world: World, key: string, commanderIds: number[], ease: Key
     model,
     neighbours: neighbourIndex((world.trainingDecks.get(key) ?? []).map((d) => d.cardIds)),
     ease,
-    similarRate,
     similarCandidates,
-    similarTags,
-    ownTags,
-    commanderTagVector,
-    commanderNorm: Math.sqrt([...commanderTagVector.values()].reduce((s, x) => s + x * x, 0)),
-    tribes,
-    namedPattern: typePattern([...tribes.own, ...tribes.named]),
-    commanderText,
-    namesKeyword: (keyword) => {
-      let named = keywordMemo.get(keyword);
-      if (named === undefined) keywordMemo.set(keyword, (named = new RegExp(`\\b${escape(keyword)}\\b`).test(commanderText)));
-      return named;
+    fit: {
+      stats: world.tagStats,
+      types: world.types,
+      ownTags,
+      similarTags,
+      commanderTags: commanderTags.vector,
+      commanderNorm: commanderTags.norm,
+      tribes,
+      namesKeyword: keywordNamer(commanderText),
+      similarRate: (cardId) =>
+        similarRate(cardId, data.catalog.get(cardId)?.colorIdentity ?? 0, world.safeBaseline(cardId), similarLenders, alpha),
     },
+    namedPattern: typePattern([...tribes.own, ...tribes.named]),
     roleTargets: roleTargetsFor(data.roleTargets, model.corpus, settings.scoring.skeleton.edhrecPrior),
     curve: curveTargetsFor(model.corpus, settings.scoring),
     bucket: sizeBucket(training.aggregates.get(key)?.decks ?? 0, settings.eval.bucketMinDecks),
   };
 }
 
-/** What a card reads of the commander alone: the grade's commander-fit and similar-commander columns (T131). */
-type CommanderFit = Pick<
-  LearnedGradeInput,
-  | 'commanderTagProfile'
-  | 'commanderTagsCosine'
-  | 'untagged'
-  | 'commanderTribe'
-  | 'namesCommanderTribe'
-  | 'commanderKeywords'
-  | 'similarRateLogit'
-  | 'similarTags'
->;
-
 /**
- * A card's fit to the commander, before the rest of the deck is known: its tags against the commander's decks' and the
- * commanders' own, its creature types and keywords against theirs, and similar commanders' play and tags. The experiment's
- * columns of those names and the card grade's read this one function.
+ * A card's fit to the commander, before the rest of the deck is known (`commanderFit`): the experiment's columns of those
+ * names and the card grade's read this one function.
  */
 function commanderFitOf(world: World, ctx: KeyContext, id: number): CommanderFit {
   const { content } = world;
-  const tags = content.cardTags.get(id) ?? [];
-  let dot = 0;
-  let norm = 0;
-  for (const t of tags) {
-    const idf = world.tagIdf[t] ?? 0;
-    norm += idf * idf;
-    dot += idf * (ctx.commanderTagVector.get(t) ?? 0);
-  }
-  // The rarest creature type the card shares with the commanders' own or named types: Human says little, Spider a lot.
-  let shared = 0;
-  for (const s of world.subtypes.get(id) ?? [])
-    if (ctx.tribes.own.has(s) || ctx.tribes.named.has(s)) shared = Math.max(shared, world.subtypeIdf.get(s) ?? 0);
-  return {
-    similarRateLogit: logit(ctx.similarRate(id)),
-    similarTags: tagLift(world, tags, ctx.similarTags.counts, ctx.similarTags.slots),
-    commanderTagProfile: tagLift(world, tags, ctx.ownTags.counts, ctx.ownTags.slots),
-    commanderTagsCosine: norm > 0 && ctx.commanderNorm > 0 ? dot / Math.sqrt(norm) / ctx.commanderNorm : 0,
-    untagged: tags.length === 0 ? 1 : 0,
-    commanderTribe: shared,
-    namesCommanderTribe: ctx.namedPattern && ctx.namedPattern.test(content.text.get(id) ?? '') ? 1 : 0,
-    commanderKeywords: Math.log1p((content.keywords.get(id) ?? []).filter(ctx.namesKeyword).length),
-  };
+  return commanderFit(
+    id,
+    {
+      tags: content.cardTags.get(id) ?? [],
+      subtypes: world.subtypes.get(id) ?? [],
+      namesTribe: ctx.namedPattern?.test(content.text.get(id) ?? '') ?? false,
+      keywords: content.keywords.get(id) ?? [],
+    },
+    ctx.fit,
+  );
 }
 
 /** A card's v5 grade inputs under the commander (T131); needs `world.grade`. */
@@ -1169,7 +1041,7 @@ function deckCase(world: World, ctx: KeyContext, deck: EvalDeck, askDeclared: bo
     f(IX['similar commanders rate (logit)'], fitTo.similarRateLogit);
     f(IX['similar commanders tags'], fitTo.similarTags);
     f(IX['commander tag profile'], fitTo.commanderTagProfile);
-    f(IX['deck tag profile'], tagLift(world, content.cardTags.get(id) ?? [], deckTags, deckSlots));
+    f(IX['deck tag profile'], tagLift(content.cardTags.get(id) ?? [], { slots: deckSlots, counts: deckTags }, world.tagStats));
     f(IX['commander tags cosine'], fitTo.commanderTagsCosine);
     f(IX.untagged, fitTo.untagged);
     f(IX['commander tribe'], fitTo.commanderTribe);
@@ -2253,6 +2125,7 @@ export async function evalRanker({
   gradePick,
   again = false,
   gradePage = false,
+  gradeParity = false,
 }: {
   /**
    * Writes the graded sample's deck ids (the rebuild test's, the journey's, or the recall's, as the other flags pick)
@@ -2273,6 +2146,11 @@ export async function evalRanker({
    * a Build (`eval-grade-page.ts`, T131 Task 9) in place of the bracket check.
    */
   gradePage?: boolean;
+  /**
+   * With a snapshot of the local database and `gradeDataFile` read from it: the grade columns a Build request computes
+   * from `serving_grade_inputs` against the fit's, every counted deck the base (`eval-grade-parity.ts`, T131 Task 10).
+   */
+  gradeParity?: boolean;
   /**
    * With `rebuild`, `liveBuilds` and `healthFile`: v5 row files (`--grade`'s H and HU) built beside today's two scorers,
    * each paired against the mode's live scorer on deck health (T131 Task 7); needs `gradeDataFile`.
@@ -2423,6 +2301,41 @@ export async function evalRanker({
     sections: new Set(),
   };
   const e = settings.eval;
+
+  if (gradeParity) {
+    if (!gradeDataFile) throw new Error('eval:grade --parity needs --grade-data.');
+    if (snapshot.remote) throw new Error('eval:grade --parity compares with the local database: take a snapshot of it.');
+    // The precompute's base: every deck the stats count. TopDeck's fill only the cedh groups, which the grade never reads.
+    const world = clock.time('world', () =>
+      buildWorld(
+        data,
+        content,
+        brackets,
+        countedDecks(data.decks, config),
+        data.decks.filter((d) => d.source === TOPDECK_SOURCE),
+        settings,
+        nearDuplicate,
+        { lambdaShare: easeRidge, minSupport: EASE_MIN_SUPPORT, maxItems: easeCards },
+      ),
+    );
+    gradeWorld(world, data, content, gradeDataFile);
+    const sql = connect();
+    try {
+      const result = await runGradeParity({
+        sql,
+        inputsFor: (key, commanderIds) => gradeInputsFor(world, key, commanderIds),
+        shrinkAlpha: settings.corpus.shrinkAlpha,
+        describe:
+          `Run ${new Date().toISOString()}: the local snapshot of ${snapshot.takenAt} (${countedDecks(data.decks, config).length} counted decks) ` +
+          `against ${DATABASE_URL.replace(/\/\/[^@]*@/, '//')}, prices and tags from ${path.basename(gradeDataFile)}.`,
+      });
+      console.log(`eval:grade --parity: ${result.pairs} pairs, ${result.failures} disagreeing columns; report in ${result.file}.`);
+      if (result.failures > 0) process.exitCode = 1;
+    } finally {
+      await sql.end();
+    }
+    return;
+  }
 
   const runModels = MODELS;
   const { fit, base, graded, heldOutCount, deckCount, baseBySource } = splitDecks(

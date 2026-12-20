@@ -1,6 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import { THEME_TAG_MAX_CARDS, THEME_TAG_MIN_CARDS } from './deck-health';
 import {
+  THEME_TAG_MAX_CARDS,
+  THEME_TAG_MIN_CARDS,
+  commanderFit,
+  commanderTagVector,
+  commanderTribes,
+  creatureSubtypes,
+  creatureTypes,
+  EMPTY_TAG_PROFILE,
+  keywordNamer,
+  namedTypesOf,
+  similarKeys,
+  similarRate,
+  singleTypePatterns,
+  TAG_PRIOR_SLOTS,
+  tagLift,
+  typePattern,
   findJobs,
   gradeReader,
   NO_GRADE_INPUTS,
@@ -11,7 +26,7 @@ import {
   separateJobs,
   weightedMedian,
   type GradeCard,
-} from './grade-inputs';
+} from './grade';
 
 const RED = 8;
 const GREEN = 16;
@@ -193,5 +208,106 @@ describe('playRates', () => {
   it('reads 0 where fewer than minDecks could have run the card', () => {
     const rates = playRates([{ identity: RED | GREEN, month: '2024-03', cardIds: [2] }], cards, 2);
     expect(rates.has(2)).toBe(false);
+  });
+});
+
+describe('the commander fit', () => {
+  const stats = { idf: (t: number) => [1, 2, 0.5][t] ?? 0, share: (t: number) => [0.1, 0.01, 0][t] ?? 0 };
+
+  it("tagLift reads a profile's shares against the corpus's, smoothed by TAG_PRIOR_SLOTS", () => {
+    const profile = { slots: 1000, counts: [300, 10] };
+    const lift0 = Math.log((300 + TAG_PRIOR_SLOTS * 0.1) / (1000 + TAG_PRIOR_SLOTS) / 0.1);
+    const lift1 = Math.log((10 + TAG_PRIOR_SLOTS * 0.01) / (1000 + TAG_PRIOR_SLOTS) / 0.01);
+    expect(tagLift([0, 1], profile, stats)).toBeCloseTo((1 * lift0 + 2 * lift1) / 3);
+    // A tag no deck runs (share 0) counts nothing; no tags reads 0; an empty profile reads the corpus, lift 0.
+    expect(tagLift([2], profile, stats)).toBe(0);
+    expect(tagLift([], profile, stats)).toBe(0);
+    expect(tagLift([0, 1], EMPTY_TAG_PROFILE, stats)).toBeCloseTo(0);
+  });
+
+  it('reads creature types from any face, multi-word types whole', () => {
+    expect(creatureSubtypes('Legendary Creature — Elf Druid')).toEqual(['elf', 'druid']);
+    expect(creatureSubtypes('Creature — Time Lord Doctor')).toEqual(['time lord', 'doctor']);
+    expect(creatureSubtypes('Instant — Adventure // Creature — Human Knight')).toEqual(['human', 'knight']);
+    expect(creatureSubtypes('Artifact — Equipment')).toEqual([]);
+  });
+
+  it('a card names a set of types exactly when it names one of them alone', () => {
+    const types = ['elf', 'wolf', 'faerie', 'fox', 'time lord'];
+    const patterns = singleTypePatterns(types);
+    for (const text of [
+      'other elves you control',
+      'create a 2/2 wolf',
+      'wolves and foxes',
+      'a self-reliant elfin',
+      'time lords travel',
+      'faeries',
+    ]) {
+      const named = namedTypesOf(text, patterns);
+      for (const subset of [['elf'], ['wolf', 'fox'], ['faerie'], ['time lord', 'elf']])
+        expect(typePattern(subset)!.test(text)).toBe(subset.some((t) => named.includes(t)));
+    }
+    expect(namedTypesOf('wolves and foxes', patterns)).toEqual(['wolf', 'fox']);
+  });
+
+  it("finds the commanders' own and named tribes, plurals as their type", () => {
+    const types = creatureTypes([
+      ['elf', 2],
+      ['wolf', 3],
+      ['faerie', 4],
+    ]);
+    const tribes = commanderTribes([{ typeLine: 'Legendary Creature — Elf Warrior', text: 'other wolves and faeries you control' }], types);
+    expect([...tribes.own]).toEqual(['elf', 'warrior']);
+    expect([...tribes.named].sort()).toEqual(['faerie', 'wolf']);
+  });
+
+  it('similarKeys leaves out the set itself, ranks by cosine and breaks ties by key', () => {
+    const v = (entries: [string, number][]) => new Map(entries);
+    const mine = v([['t1', 1]]);
+    const keys: [string, Map<string, number>][] = [
+      ['5', v([['t1', 1]])],
+      ['3', v([['t1', 1]])],
+      ['9', v([['t2', 1]])],
+      [
+        '7',
+        v([
+          ['t1', 1],
+          ['t2', 1],
+        ]),
+      ],
+    ];
+    expect(similarKeys(mine, keys, '5').map((s) => s.key)).toEqual(['3', '7']);
+    expect(similarKeys(mine, keys, null).map((s) => s.key)).toEqual(['3', '5', '7']);
+  });
+
+  it('similarRate shrinks each key toward the baseline and skips keys whose colours forbid the card', () => {
+    const keys = [
+      { weight: 0.5, decks: 80, identity: RED, decksWith: () => 40 },
+      { weight: 0.5, decks: 30, identity: GREEN, decksWith: () => 30 },
+    ];
+    expect(similarRate(1, RED, 0.1, keys, 20)).toBeCloseTo((0.5 * (40 + 20 * 0.1)) / (80 + 20) / 0.5);
+    expect(similarRate(1, RED | GREEN, 0.1, keys, 20)).toBe(0.1);
+  });
+
+  it('commanderFit reads the cosine, tribe, keywords and an untagged card', () => {
+    const commander = commanderTagVector([[0, 1]], stats);
+    const ctx = {
+      stats,
+      types: { idf: new Map([['elf', 2.5]]) },
+      ownTags: EMPTY_TAG_PROFILE,
+      similarTags: EMPTY_TAG_PROFILE,
+      commanderTags: commander.vector,
+      commanderNorm: commander.norm,
+      tribes: { own: new Set(['elf']), named: new Set<string>() },
+      namesKeyword: keywordNamer('creatures you control have flying'),
+      similarRate: () => 0.5,
+    };
+    const fit = commanderFit(1, { tags: [1], subtypes: ['elf'], namesTribe: true, keywords: ['flying', 'flash'] }, ctx);
+    expect(fit.commanderTagsCosine).toBeCloseTo(2 / Math.sqrt(5));
+    expect(fit.commanderTribe).toBe(2.5);
+    expect(fit.namesCommanderTribe).toBe(1);
+    expect(fit.commanderKeywords).toBeCloseTo(Math.log(2));
+    expect(fit.similarRateLogit).toBeCloseTo(0);
+    expect(commanderFit(2, { tags: [], subtypes: [], namesTribe: false, keywords: [] }, ctx).untagged).toBe(1);
   });
 });

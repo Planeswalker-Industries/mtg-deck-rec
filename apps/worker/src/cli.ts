@@ -53,7 +53,7 @@ Commands:
   precompute [--part name,...] [--full] [--force]
                             The serving tables the recommendations read (T055): commanders (stats and scores of
                             commanders whose decks changed), baseline (the nightly baseline, then every score),
-                            scores, substitutes, roles, combos. Default: every part, each only if its inputs moved
+                            grade (the card grade's inputs, after the baseline), scores, substitutes, roles, combos. Default: every part, each only if its inputs moved
                             (--full: rebuild every substitute list and score; --force: past the sanity gates)
   precompute-ease [--force]  Check due EASE models and fit changes. --force checks every model now. Ctrl-C stops
                             between models; the next run takes the rest.
@@ -185,6 +185,7 @@ Commands:
                             MTG_DATA_DIR/reports
   eval:grade --data-out | --from file --precon-sets file --grade-data file --probe
              | --from file --row v5.json --grade-data file --page
+             | --from local-snapshot --grade-data local-file --parity
                             The card grade's inputs (T131). --data-out: each card's lowest-priced regular printing,
                             the functional tags' hierarchy and labels, into MTG_DATA_DIR/eval-cache/grade-data-<date>.json
                             (run against the database the snapshot came from: tsx --env-file=.env.hosted.readonly
@@ -193,7 +194,10 @@ Commands:
                             with an interval over commanders. --page: the owner's page of what a v5 row changes in a
                             Build (T131): ten commander sets from every card at brackets 3 and 4, as hosted builds and
                             with the row, the cards only one build holds with images, jobs, mana value and lowest
-                            price; MTG_DATA_DIR/reports/grade-page-<time>.html. Report in MTG_DATA_DIR/reports
+                            price; MTG_DATA_DIR/reports/grade-page-<time>.html. --parity: on a snapshot of the local
+                            database (every counted deck the base) and --data-out read from it, the grade columns a
+                            Build request computes from serving_grade_inputs against the fit's, 200 pairs; fails on a
+                            difference over 1e-6. Report in MTG_DATA_DIR/reports
   eval:review-builds --left panel.txt --right panel.txt --commanders "name|name" --asks "3|4|5, switch off"
                      [--mode collection] [--seed N] [--left-label text] [--right-label text] [--name file]
                             The blind review (T145): two --bracket-builds --also panels of the same commanders under
@@ -329,7 +333,13 @@ async function main(): Promise<void> {
         });
         return;
       }
-      if (!args.includes('--probe')) throw new Error('eval:grade: --data-out, --probe or --page.');
+      if (args.includes('--parity')) {
+        if (!gradeFrom || !dataFile)
+          throw new Error('eval:grade --parity needs --from <snapshot of the local database> and --grade-data <file read from it>.');
+        await evalRanker({ snapshotIn: gradeFrom, gradeDataFile: dataFile, gradeParity: true });
+        return;
+      }
+      if (!args.includes('--probe')) throw new Error('eval:grade: --data-out, --probe, --page or --parity.');
       if (!gradeFrom || !setsFile || !dataFile)
         throw new Error('eval:grade --probe needs --from <snapshot>, --precon-sets <file> and --grade-data <file>.');
       probeGrade({ snapshotIn: gradeFrom, setsFile, dataFile });

@@ -21,6 +21,7 @@ const TAGS_BY_JOB: Record<SyncJob, CacheTag[]> = {
   precompute_pairs: [], // so are card pairs
   precompute_global_pairs: [],
   precompute_ease: [], // EASE weights are read per request
+  precompute_grade: [], // the grade's inputs are read per request
   topdeck_entries: [], // raw: nothing the web app caches reads it
 };
 

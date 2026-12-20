@@ -1,6 +1,7 @@
 import { connect } from '../lib/db';
 import { precomputeBaseline, precomputeCommanders } from './precompute-commanders';
 import { precomputeEase } from './precompute-ease';
+import { precomputeGrade } from './precompute-grade';
 import { precomputeGlobalPairs, precomputePairs } from './precompute-pairs';
 import { precomputeScores, scoreSettingsChanged } from './precompute-scores';
 import { precomputeSubstitutes } from './precompute-substitutes';
@@ -10,6 +11,7 @@ import { precomputeCombos, precomputeRoles } from './precompute-tables';
 export const PRECOMPUTE_PARTS = [
   'commanders',
   'baseline',
+  'grade',
   'scores',
   'substitutes',
   'roles',
@@ -26,8 +28,8 @@ const SELF_SKIPPING: readonly PrecomputePart[] = ['commanders', 'scores', 'subst
 /**
  * `cli precompute`. Without `--part`, the parts that skip themselves when their inputs haven't moved: the commanders
  * queued as dirty, scores if app_config.corpus changed, substitutes that are due, roles and combo pieces if their
- * inputs moved, and the card pairs of keys whose stats moved. `full` adds the nightly baseline and the corpus's pairs
- * and rebuilds every score, substitute list, role, combo piece and key's pairs.
+ * inputs moved, and the card pairs of keys whose stats moved. `full` adds the nightly baseline, the card grade's inputs
+ * and the corpus's pairs, and rebuilds every score, substitute list, role, combo piece and key's pairs.
  */
 export async function precompute({
   parts,
@@ -48,6 +50,10 @@ export async function precompute({
         case 'baseline':
           // The baseline ends with every score, so a separate scores part would only repeat it.
           if ((await precomputeBaseline(sql, { force })) === 'failed_sanity') return;
+          break;
+        case 'grade':
+          // The card grade's inputs (T131), weighted by the baseline just written.
+          await precomputeGrade(sql);
           break;
         case 'scores':
           if (wanted.includes('baseline')) break;

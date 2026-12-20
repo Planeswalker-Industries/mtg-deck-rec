@@ -9,12 +9,15 @@ import {
   commanderShare,
   derivedPairRowSums,
   identityBaselineDecks,
+  mergeGradePayloads,
+  parseGradePayload,
   partnerRowSums,
   pmiIndex,
   servedCardRates,
   type AffinityInput,
   type BasicColour,
   type BuildAffinity,
+  type GradePayload,
   type LandEntry,
   type RankCard,
   type RowSums,
@@ -437,6 +440,8 @@ export interface ServedBuild {
   basics: Map<BasicColour, RankCard>;
   /** Which of the pool's and the deck's lands enter tapped, always or maybe (Tagger, T144). */
   landEntry: LandEntry;
+  /** The card grade's inputs for every card the build may place (T131), when the load asked for them. */
+  grade: GradePayload | null;
 }
 
 interface BuildPoolValue {
@@ -450,6 +455,8 @@ interface BuildPoolValue {
   /** Lands that always enter tapped, and lands that may (T144). */
   tapped?: number[];
   mayTap?: number[];
+  /** `serving_grade_inputs` over the round's cards, with `p_grade` (T131). */
+  grade?: unknown;
 }
 
 export async function loadServedBuild(
@@ -461,6 +468,8 @@ export async function loadServedBuild(
     allowGameChangers: boolean;
     owned: readonly number[] | null;
     limit: number;
+    /** Also read the card grade's inputs (T131), for a build scored by a v5 row. Off, the round is as before. */
+    grade?: boolean;
   },
 ): Promise<ServedBuild> {
   const commanderIds = [...input.commanderIds];
@@ -473,6 +482,8 @@ export async function loadServedBuild(
       p_basic_names: Object.values(BASIC_LAND_NAMES),
       p_limit: input.limit,
       ...(input.owned ? { p_owned: [...input.owned] } : {}),
+      // Left out when off, so this code reads `main`'s older function too.
+      ...(input.grade ? { p_grade: true } : {}),
     }),
     db.rpc("serving_cards", { p_commander_ids: commanderIds, p_card_ids: [...commanderIds, ...input.keptIds] }),
     loadCommanderCorpus(db, commanderIds),
@@ -500,6 +511,7 @@ export async function loadServedBuild(
   };
   const ownCards = order("own");
   let extraCombos: ComboFacts[] = [];
+  let grade = input.grade && value.grade !== undefined ? parseGradePayload(value.grade) : null;
   if (input.tournament && !input.owned) {
     const catalog = await loadPowerCatalog(db);
     const mask = commanderIds.reduce((bits, id) => bits | (catalog.get(id)?.identity ?? 0), 0);
@@ -515,13 +527,16 @@ export async function loadServedBuild(
     const known = new Set(ownCards.map((c) => c.card_id));
     const extra = ids.filter((id) => !known.has(id));
     if (extra.length) {
-      const [result, combos] = await Promise.all([
+      const [result, combos, extraGrade] = await Promise.all([
         db.rpc("serving_cards", { p_commander_ids: commanderIds, p_card_ids: extra }),
         loadDeckCombos(db, [...input.keptIds, ...ownCards.map((c) => c.card_id ?? 0), ...extra], commanderIds),
+        grade ? db.rpc("serving_grade_inputs", { p_commander_ids: commanderIds, p_card_ids: extra }) : null,
       ]);
       if (result.error) throw new Error(result.error.message);
+      if (extraGrade?.error) throw new Error(`Loading the extra cards' grade inputs failed: ${extraGrade.error.message}`);
       ownCards.push(...asCards(result.data));
       extraCombos = combos;
+      if (grade && extraGrade) grade = mergeGradePayloads(grade, parseGradePayload(extraGrade.data));
     }
   }
   const openCards = input.owned ? order("open") : [];
@@ -558,6 +573,7 @@ export async function loadServedBuild(
     },
     basics,
     landEntry: { tapped: new Set(value.tapped ?? []), mayTap: new Set(value.mayTap ?? []) },
+    grade,
   };
 }
 
