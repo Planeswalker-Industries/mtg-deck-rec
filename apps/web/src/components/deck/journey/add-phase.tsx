@@ -16,7 +16,8 @@ import { ErrorText } from "@/components/ui/error-text";
 import { PHONE_HIT_AREA, PILL_OFF, PILL_ON } from "@/lib/constants";
 import { PriceTag } from "@/components/cards/buy-price";
 import { formatAsOf, formatPercent } from "@/lib/format";
-import { PanelError, PanelLoading } from "../panel-state";
+import { PanelError } from "../panel-state";
+import { ShuffleDeck } from "../shuffle-deck";
 import { CombosPhase } from "./combos-phase";
 import { NextBar, PhaseIntro, StepStatus } from "./journey-stepper";
 import { StepDone } from "./step-done";
@@ -273,7 +274,7 @@ export function AddPhase({
   const body = (() => {
     // A full deck has nothing to add: Add moves on (to Combos when there are any).
     if (room === 0) return <StepDone journey={journey} message="The deck is at 100." onNext={toNext} />;
-    if (addState.status === "loading" || addState.status === "idle") return <PanelLoading label="Finding cards to add" />;
+    if (addState.status === "loading" || addState.status === "idle") return <ShuffleDeck label="Finding cards to add" />;
     if (addState.status === "error") return <PanelError message={addState.message} />;
     if (queue.length === 0)
       return <RunOut journey={journey} open={open} onNext={toNext} nextLabel={nextLabel} onShowUnowned={onShowUnowned} />;

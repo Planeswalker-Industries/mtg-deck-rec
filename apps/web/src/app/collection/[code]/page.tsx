@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { SharedCollectionView } from "@/components/collection/collection-view";
 import { getSharedCollectionCopies } from "@/lib/server/recs-cache";
 import { shareMetadata } from "@/lib/share-metadata";
+import { PageLoading } from "@/components/ui/page-loading";
 
 /** Never indexed: a collection is shared by its link, not found through search. */
 const ROBOTS: Metadata["robots"] = { index: false, follow: false };
@@ -23,13 +24,7 @@ export async function generateMetadata({ params }: PageProps<"/collection/[code]
 
 export default function SharedCollectionPage({ params }: PageProps<"/collection/[code]">) {
   return (
-    <Suspense
-      fallback={
-        <p role="status" className="text-sm text-muted-foreground">
-          Loading collection…
-        </p>
-      }
-    >
+    <Suspense fallback={<PageLoading shape="grid" label="Loading collection" />}>
       <SharedCollection params={params} />
     </Suspense>
   );

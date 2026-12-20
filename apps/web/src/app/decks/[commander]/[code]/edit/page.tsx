@@ -5,6 +5,7 @@ import { SavedDeckEditor } from "@/components/deckbuilder/saved-deck-editor";
 import { RememberDeckOpen } from "@/components/decks/remember-deck-open";
 import { createAuthClient, getCurrentUser } from "@/lib/server/auth";
 import { loadDeckForEdit } from "@/lib/server/saved-decks";
+import { PageLoading } from "@/components/ui/page-loading";
 
 /**
  * The deckbuilder for one of the signed-in player's saved decks. Owner-only: anyone else, and a deck that doesn't
@@ -18,13 +19,7 @@ export const metadata: Metadata = {
 
 export default function EditDeckPage({ params }: PageProps<"/decks/[commander]/[code]/edit">) {
   return (
-    <Suspense
-      fallback={
-        <p role="status" className="text-sm text-muted-foreground">
-          Loading deck…
-        </p>
-      }
-    >
+    <Suspense fallback={<PageLoading shape="art" label="Loading deck" />}>
       <Editor params={params} />
     </Suspense>
   );

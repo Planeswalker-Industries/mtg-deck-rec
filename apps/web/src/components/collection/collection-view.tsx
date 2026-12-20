@@ -21,6 +21,7 @@ import { PocketGrid } from "@/components/cards/pocket-grid";
 import { useCardSort, useDeckView } from "@/components/decks/deck-view";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { PageHero } from "@/components/ui/page-hero";
+import { PageLoading } from "@/components/ui/page-loading";
 import { PageTour } from "@/components/tour/page-tour";
 import { COLLECTION_VISTA } from "@/lib/landing-art";
 import { ProgressBar } from "@/components/ui/progress-bar";
@@ -61,17 +62,9 @@ export function CollectionView({ top }: { top?: ReactNode }) {
     <div className={SHEET_STACK}>
       <RecentDecksReady value={view.status !== "loading"}>{top}</RecentDecksReady>
       {view.status === "loading" && (
-        <Sheet as="div" className="flex flex-col gap-4">
-          <Heading />
-          <div className="flex max-w-md flex-col gap-1.5" aria-live="polite">
-            <p className="text-sm tabular-nums">
-              {view.total === 0
-                ? "Loading your collection…"
-                : `Loading your collection: ${count(view.loaded)} of ${count(view.total)} cards`}
-            </p>
-            <ProgressBar value={view.total === 0 ? 0 : Math.round((view.loaded / view.total) * 100)} label="Loading your collection" />
-          </div>
-        </Sheet>
+        <PageLoading shape="grid" label="Loading your collection">
+          <LoadProgress loaded={view.loaded} total={view.total} label="Loading your collection" />
+        </PageLoading>
       )}
       {view.status === "error" && (
         <Sheet as="div" className="flex flex-col gap-4">
@@ -129,6 +122,19 @@ function EmptyView({ signedIn }: { signedIn: boolean }) {
   );
 }
 
+/** A collection load's count and bar, under the shuffle's label once the size is known. */
+function LoadProgress({ loaded, total, label }: { loaded: number; total: number; label: string }) {
+  if (total === 0) return null;
+  return (
+    <>
+      <p className="tabular-nums">
+        {count(loaded)} of {count(total)} cards
+      </p>
+      <ProgressBar value={Math.round((loaded / total) * 100)} label={label} className="w-48" />
+    </>
+  );
+}
+
 function Heading({ children = "My collection" }: { children?: ReactNode }) {
   return <h1 className={PAGE_TITLE}>{children}</h1>;
 }
@@ -141,15 +147,9 @@ export function SharedCollectionView({ code }: { code: string }) {
   return (
     <div className={SHEET_STACK}>
       {view.status === "loading" && (
-        <Sheet as="div" className="flex flex-col gap-4">
-          <Heading>{heading}</Heading>
-          <div className="flex max-w-md flex-col gap-1.5" aria-live="polite">
-            <p className="text-sm tabular-nums">
-              {view.total === 0 ? "Loading the collection…" : `Loading the collection: ${count(view.loaded)} of ${count(view.total)} cards`}
-            </p>
-            <ProgressBar value={view.total === 0 ? 0 : Math.round((view.loaded / view.total) * 100)} label="Loading the collection" />
-          </div>
-        </Sheet>
+        <PageLoading shape="grid" label="Loading the collection">
+          <LoadProgress loaded={view.loaded} total={view.total} label="Loading the collection" />
+        </PageLoading>
       )}
       {view.status === "error" && (
         <Sheet as="div" className="flex flex-col gap-4">

@@ -105,7 +105,7 @@ function MarkedImage({
 const FOUND_IMAGE = "opacity-50 grayscale";
 
 /** The grid's columns, shared with its loading state so the backs sit where the cards will land. */
-const GRID_COLUMNS = "grid grid-cols-3 gap-x-2 gap-y-4 @md:grid-cols-4 @xl:grid-cols-5 @3xl:grid-cols-6";
+export const GRID_COLUMNS = "grid grid-cols-3 gap-x-2 gap-y-4 @md:grid-cols-4 @xl:grid-cols-5 @3xl:grid-cols-6";
 
 /**
  * A pocket grid still loading: card backs in the pockets the cards will fill. Each card then arrives face down too

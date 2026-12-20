@@ -7,6 +7,7 @@ import { ASSEMBLE_BUILT_PARAM, ASSEMBLE_BUILT_VALUE } from "@/lib/constants";
 import { createAuthClient, getCurrentUser } from "@/lib/server/auth";
 import { loadDeckPage } from "@/lib/server/deck-page";
 import { createPublicClient } from "@/lib/server/supabase";
+import { PageLoading } from "@/components/ui/page-loading";
 
 /** Never indexed, like the deck page it belongs to: it is for the player at the table, not for search results. */
 const ROBOTS: Metadata["robots"] = { index: false, follow: false };
@@ -29,13 +30,7 @@ export async function generateMetadata({ params }: PageProps<"/decks/[commander]
  */
 export default function AssemblePage({ params, searchParams }: PageProps<"/decks/[commander]/[code]/assemble">) {
   return (
-    <Suspense
-      fallback={
-        <p role="status" className="text-sm text-muted-foreground">
-          Loading deck…
-        </p>
-      }
-    >
+    <Suspense fallback={<PageLoading shape="art" label="Loading deck" />}>
       <Assemble params={params} searchParams={searchParams} />
     </Suspense>
   );
