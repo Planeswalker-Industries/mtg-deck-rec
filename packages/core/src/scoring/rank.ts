@@ -67,6 +67,7 @@ import {
   learnedAddFeatures,
   neutralRateLogits,
   rateLogits,
+  type LearnedGradeInput,
   type LearnedRanker,
   type LearnedV2Input,
 } from './learned-adds';
@@ -294,13 +295,17 @@ export function learnedV2Input(
   };
 }
 
+/** A card's grade inputs under the deck's commanders (`LearnedGradeInput`), for a v5 learned ranker. */
+export type GradeInputsOf = (cardId: number) => LearnedGradeInput;
+
 /**
  * The learned add score for a deck's candidates (`scoring.learned`, `learned-adds.ts`): a scorer that returns a
  * nonland card's breakdown from its play rates, its deck affinity (passed in: it moves as a build grows) and its card
  * facts, and null for a land or without a learned ranker, where the blend scores instead. An unknown card's rates are
  * the median of the candidates' known ones. A v2 ranker also reads the bracket asked for, the band counts and the
  * card's age against `asked.month`, which it requires. A v4 ranker (T125) reads the deck's EASE scores (`asked.ease`),
- * which it requires. A null input reads the fit's mean.
+ * which it requires. A null input reads the fit's mean. A v5 ranker (T131, the card grade) reads each card's grade
+ * inputs under the commander (`asked.grade`), which it requires: the caller computes them as the fit did.
  */
 export function learnedScorer(
   ranker: LearnedRanker | null,
@@ -308,12 +313,20 @@ export function learnedScorer(
   cards: ReadonlyMap<number, RankCard>,
   corpus: Pick<RankCorpus, 'effectiveDeckCount'> & BandCorpus,
   staples: ReadonlyMap<number, number> | null | undefined,
-  asked: { bracket: number; competitive?: boolean; month?: string | null; ease?: EaseContext | null },
+  asked: {
+    bracket: number;
+    competitive?: boolean;
+    month?: string | null;
+    ease?: EaseContext | null;
+    grade?: GradeInputsOf | null;
+  },
 ): ((cardId: number, affinity: number | null) => ScoreBreakdown | null) | null {
   if (!ranker) return null;
   const month = asked.month ?? null;
   if (ranker.version !== 1 && month === null) throw new Error(`learned ranker v${ranker.version} needs the current month`);
   if (ranker.version === 4 && !asked.ease) throw new Error('learned ranker v4 needs the EASE inputs');
+  const grade = ranker.version === 5 ? (asked.grade ?? null) : null;
+  if (ranker.version === 5 && !grade) throw new Error('learned ranker v5 needs the grade inputs');
   const easeAtMean = ranker.version === 4 ? { own: ranker.mean[EASE_OWN_COLUMN] ?? 0, colour: ranker.mean[EASE_COLOUR_COLUMN] ?? 0 } : null;
   const scored = (cardId: number) => {
     const card = cards.get(cardId);
@@ -341,6 +354,7 @@ export function learnedScorer(
         typeLine: card.summary.typeLine,
         v2: month === null ? undefined : learnedV2Input(card, r, corpus, { bracket: asked.bracket, competitive: asked.competitive, month }),
         ease: easeAtMean ? (asked.ease?.input(cardId) ?? easeAtMean) : undefined,
+        grade: grade ? grade(cardId) : undefined,
       },
       ranker,
     );

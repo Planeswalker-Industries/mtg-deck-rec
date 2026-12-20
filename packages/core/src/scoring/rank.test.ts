@@ -3,6 +3,8 @@ import { availability, type BuiltDeck } from '../collection/availability';
 import type { CardId, CardSummary, DeckId, IsoDateTime, OracleId, RecContext } from '../contract';
 import { buyLines, type BuyLines } from '../journey/buy-for';
 import {
+  learnedScorer,
+  learnedV2Input,
   rankAdds,
   rankCuts,
   rankSwaps,
@@ -15,7 +17,18 @@ import {
 import { pmiIndex } from './affinity';
 import { comboResultWeight } from './combos';
 import { rankCompanionOf } from './companion';
-import { LEARNED_ADD_FEATURES_V2, LEARNED_ADD_FEATURES_V4, type LearnedRanker } from './learned-adds';
+import {
+  LEARNED_ADD_FEATURES_V2,
+  LEARNED_ADD_FEATURES_V4,
+  LEARNED_ADD_FEATURES_V5,
+  LEARNED_GRADE_FEATURES,
+  learnedAddBreakdown,
+  learnedAddFeatures,
+  neutralRateLogits,
+  rateLogits,
+  type LearnedGradeInput,
+  type LearnedRanker,
+} from './learned-adds';
 import { TEST_CORPUS_SETTINGS, TEST_SCORING } from './test-config';
 
 const WHITE = 1;
@@ -342,6 +355,129 @@ describe('rankAdds with a learned ranker v2 (T114)', () => {
     expect(() => adds(3, null)).toThrow(/month/);
   });
 });
+
+describe('the card grade in a learned ranker v5 (T131)', () => {
+  const dims = LEARNED_ADD_FEATURES_V5.length;
+  // Every column weighted, each differently, so a column read from the wrong input would move the score.
+  const weights = Array.from({ length: dims }, (_, j) => (j % 3 === 0 ? 1 : -0.5) / (j + 1));
+  const learned: LearnedRanker = {
+    version: 5,
+    features: [...LEARNED_ADD_FEATURES_V5],
+    weights,
+    mean: Array.from({ length: dims }, (_, j) => j / 10),
+    scale: Array.from({ length: dims }, (_, j) => 1 + j / 7),
+    calibration: { slope: 1.3, intercept: -0.2 },
+    params: { tiltPriorDecks: 100, commanderBandPriorDecks: 20, newCardMonths: 6, bandMatched: true },
+    fittedOn: 'test',
+  };
+  const MONTH = '2026-12';
+  const pool = [ring, signet, vessel];
+  const poolRates = new Map(pool.map((c, i) => [c.summary.id as number, rates(0.1 + i / 5)]));
+  const cards = new Map(pool.map((c) => [c.summary.id as number, c]));
+  /** A card's grade inputs as the fit reads them for this commander: distinct per card and per column. */
+  const gradeOf = (cardId: number): LearnedGradeInput => {
+    const values = LEARNED_GRADE_FEATURES.map((_, i) => (cardId + 1) * (i + 2) * 0.01);
+    return {
+      efficiencyBest: values[0]!,
+      efficiencyMean: values[1]!,
+      jobShare: values[2]!,
+      jobsAtOnce: values[3]!,
+      noJob: values[4]!,
+      logPrice: values[5]!,
+      noPrice: values[6]!,
+      commanderTagProfile: values[7]!,
+      commanderTagsCosine: values[8]!,
+      untagged: values[9]!,
+      commanderTribe: values[10]!,
+      namesCommanderTribe: values[11]!,
+      commanderKeywords: values[12]!,
+      similarRateLogit: values[13]!,
+      similarTags: values[14]!,
+    };
+  };
+  const scorer = (grade: ((cardId: number) => LearnedGradeInput) | null) =>
+    learnedScorer(
+      learned,
+      pool.map((c) => ({ cardId: c.summary.id as number, rates: poolRates.get(c.summary.id as number) ?? null })),
+      cards,
+      corpus,
+      null,
+      { bracket: 3, month: MONTH, grade },
+    );
+
+  it('needs the grade inputs', () => {
+    expect(() => scorer(null)).toThrow(/grade/);
+  });
+
+  it("scores a card on the same columns the fit computed for it under the commander: Build's and the fit's are equal", () => {
+    const score = scorer(gradeOf)!;
+    const neutral = neutralRateLogits(pool.flatMap((c) => [rateLogits(poolRates.get(c.summary.id as number)!)!]));
+    for (const c of pool) {
+      const id = c.summary.id as number;
+      const r = poolRates.get(id)!;
+      // As the fit builds a candidate's row (`eval-ranker.ts`): the same v2 inputs, the same grade inputs.
+      const fitted = learnedAddFeatures(
+        {
+          rates: rateLogits(r),
+          neutral,
+          effectiveDeckCount: corpus.effectiveDeckCount,
+          affinity: 0.3,
+          staple: 0,
+          manaValue: c.summary.manaValue,
+          typeLine: c.summary.typeLine,
+          v2: learnedV2Input(c, r, corpus, { bracket: 3, month: MONTH }),
+          grade: gradeOf(id),
+        },
+        learned,
+      );
+      expect(LEARNED_GRADE_FEATURES.map((_, i) => fitted[LEARNED_ADD_FEATURES_V2.length + i])).toEqual(
+        LEARNED_GRADE_FEATURES.map((f) => gradeOf(id)[GRADE_KEYS[f]]),
+      );
+      expect(score(id, 0.3)).toEqual(learnedAddBreakdown(fitted, learned));
+    }
+  });
+
+  it('ranks by the grade: a row weighting price alone orders the cards by the price the inputs give', () => {
+    const priceOnly: LearnedRanker = {
+      ...learned,
+      weights: LEARNED_ADD_FEATURES_V5.map((f) => (f === 'price (log)' ? 1 : 0)),
+      mean: new Array<number>(dims).fill(0),
+      scale: new Array<number>(dims).fill(1),
+    };
+    const order = (logPrice: (cardId: number) => number) => {
+      const score = learnedScorer(
+        priceOnly,
+        pool.map((c) => ({ cardId: c.summary.id as number, rates: null })),
+        cards,
+        corpus,
+        null,
+        { bracket: 3, month: MONTH, grade: (id) => ({ ...gradeOf(id), logPrice: logPrice(id) }) },
+      )!;
+      return pool.map((c) => c.summary.id as number).sort((a, b) => score(b, null)!.total - score(a, null)!.total);
+    };
+    expect(order((id) => id)).toEqual([3, 2, 1]);
+    expect(order((id) => -id)).toEqual([1, 2, 3]);
+  });
+});
+
+/** Each grade column's input, as `learned-adds.ts` maps them. */
+const GRADE_KEYS: Record<(typeof LEARNED_GRADE_FEATURES)[number], keyof LearnedGradeInput> = {
+  'efficiency, best job': 'efficiencyBest',
+  'efficiency, mean over jobs': 'efficiencyMean',
+  'job share at its mana value': 'jobShare',
+  'separate jobs (log)': 'jobsAtOnce',
+  'no job': 'noJob',
+  'price (log)': 'logPrice',
+  'no price': 'noPrice',
+  'commander tag profile': 'commanderTagProfile',
+  'commander tags cosine': 'commanderTagsCosine',
+  untagged: 'untagged',
+  'commander tribe': 'commanderTribe',
+  'names commander tribe': 'namesCommanderTribe',
+  'commander keywords': 'commanderKeywords',
+  'similar commanders rate (logit)': 'similarRateLogit',
+  'similar commanders tags': 'similarTags',
+};
 
 describe('deck suggestions with a learned ranker v4 (T125)', () => {
   const dims = LEARNED_ADD_FEATURES_V4.length;

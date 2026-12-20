@@ -107,6 +107,7 @@ import {
   type ScoringConfig,
   type SourceDeckTotals,
   type WeightedSampler,
+  type GradeInputsOf,
   type LandEntry,
   type GroupProfile,
 } from '@mtg/core/scoring';
@@ -1321,6 +1322,8 @@ export interface BuildOptions {
   statTargets?: StatTargets;
   /** Which lands enter tapped (`BuildInput.landEntry`, T144), as the app serves them. */
   landEntry?: LandEntry;
+  /** Each card's grade inputs under the commanders (`BuildInput.gradeInputs`, T131): a v5 learned row reads them. */
+  gradeInputs?: GradeInputsOf;
 }
 
 /**
@@ -1397,6 +1400,7 @@ export function buildFor(
     basics: basicLands,
     staples: data.staples,
     month,
+    ...(options.gradeInputs ? { gradeInputs: options.gradeInputs } : {}),
     ...(options.powerLimit ? { powerLimit: options.powerLimit } : {}),
     ...(options.roleFill ? { roleFill: options.roleFill } : {}),
     ...(options.statTargets ? { statTargets: options.statTargets } : {}),

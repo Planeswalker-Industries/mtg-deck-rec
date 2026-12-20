@@ -71,6 +71,7 @@ import {
   stapleOf,
   roleTargetsFor,
   type CardPlayRates,
+  type GradeInputsOf,
   type RankCard,
   type RankCorpus,
 } from './rank';
@@ -271,6 +272,11 @@ export interface BuildInput {
   /** The current month, 'YYYY-MM' (`monthOf`): cards' ages for a v2 learned ranker, which requires it. */
   month?: string | null;
   /**
+   * Each candidate's card grade inputs under these commanders (T131): a v5 learned ranker reads them, and requires them
+   * when the mode's scorer is the learned row. Other rows and the blend never call it.
+   */
+  gradeInputs?: GradeInputsOf | null;
+  /**
    * How far role quotas fill (T122, evaluation only): 'target' (the default) to the rounded target, 'lowEdge' only to the
    * low edge of the role's band, as card types and curve bars fill; the greedy fill decides the rest.
    */
@@ -424,7 +430,7 @@ export function buildDeck(input: BuildInput): BuildRanking {
     cards,
     corpus,
     input.staples,
-    { bracket, competitive: context.competitive, month: input.month },
+    { bracket, competitive: context.competitive, month: input.month, grade: input.gradeInputs ?? null },
   );
 
   /** m(c | deck): the add score against a deck's role shortfalls, curve and affinity. */

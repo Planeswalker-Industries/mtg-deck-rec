@@ -74,7 +74,7 @@ Commands:
                             gate) in a run without the builds section stops after reading it: nothing graded reads them.
                             Exits 1 when the gate fails. Report in MTG_DATA_DIR/reports; reads only
   eval:ranker --snapshot file | --from file [--held-after YYYY-MM] [--fit-decks N] [--eval-decks N] [--guard J]
-              [--final] [--bracket-test] [--count-topdeck] [--rebuild [--rebuild-decks N] [--collections file] [--pair-gate | --live [--health score.json]]]
+              [--final] [--bracket-test] [--count-topdeck] [--rebuild [--rebuild-decks N] [--collections file] [--pair-gate | --live [--health score.json [--grade-rows h.json,hu.json --grade-data file]]]]
               [--band-matched] [--band-targets] [--bracket-builds --collections file [--also "name|name"] [--checklist-against file]
                 [--pair-gate-at share] [--played-band asked]]
               [--without "feature[,feature…]"] [--row file.json]
@@ -133,6 +133,10 @@ Commands:
                             cards, HU pooled with upgraded precons' kept stock spells (--precon-sets; play-reading
                             columns at 0), with --grade-data from eval:grade --data-out. Reports recall beside the
                             live v2 row and each weight's sign and rank (never values); rows go to eval-cache only.
+                            --grade-rows (with --rebuild --live --health and --grade-data, T131) builds with each v5
+                            row beside the blend and v2, every card's grade inputs as the fit computed them, pairs
+                            each row's builds against the mode's live scorer on the health score and names the row
+                            each mode picks (or none) by the rule in the report.
                             --ease-links N fits and exports the v4 row on EASE pruned to each card's top N links
                             (the colour fallback stays full), as a table of top links would serve it.
                             --ease-ridge sets EASE's ridge as a share of a commander's training decks, --ease-cards its
@@ -392,6 +396,13 @@ async function main(): Promise<void> {
         journey: args.includes('--journey'),
         gradeFits: args.includes('--grade'),
         ...(flagValue(args, '--grade-data') ? { gradeDataFile: flagValue(args, '--grade-data') } : {}),
+        ...(flagValue(args, '--grade-rows')
+          ? {
+              gradeRowFiles: flagValue(args, '--grade-rows')!
+                .split(',')
+                .map((f) => f.trim()),
+            }
+          : {}),
         ...(flagValue(args, '--precon-sets') ? { preconSetsFile: flagValue(args, '--precon-sets') } : {}),
         ...(flagValue(args, '--swap-pick') ? { swapPick: flagValue(args, '--swap-pick') } : {}),
         ...(flagValue(args, '--fix-pick') ? { fixPick: flagValue(args, '--fix-pick') } : {}),

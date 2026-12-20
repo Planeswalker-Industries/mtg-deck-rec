@@ -2,7 +2,17 @@ import { describe, expect, it } from 'vitest';
 import { BRACKET_BANDS, parseBracketRules, type BracketBand, type PowerCuts } from '@mtg/core/commander';
 import type { Bracket, ScoreBreakdown, ScoreComponent, StatTargets } from '@mtg/core/contract';
 import { targetsAtBracket } from '@mtg/core/journey';
-import { gatedLifts, pmiIndex, type CardPlayRates, type Interval, type ScoringConfig } from '@mtg/core/scoring';
+import {
+  gatedLifts,
+  LEARNED_ADD_FEATURES_V2,
+  LEARNED_ADD_FEATURES_V5,
+  pmiIndex,
+  type CardPlayRates,
+  type GradeInputsOf,
+  type Interval,
+  type LearnedRanker,
+  type ScoringConfig,
+} from '@mtg/core/scoring';
 import type { BracketData } from '../lib/bracket-data';
 import type { CatalogCard } from '../lib/corpus';
 import { siteBuilds } from './eval-bracket-builds';
@@ -21,6 +31,11 @@ import {
 import {
   armBuilder,
   armScoring,
+  GRADE_RECOVERY_GUARD,
+  gradeArms,
+  pickGradeArm,
+  type GradeArmEvidence,
+  type GradePoolEvidence,
   CARRIED_PLAYED_MAX,
   LIVE_SCORERS,
   PAIR_GATE_ARMS,
@@ -372,6 +387,117 @@ describe('the live arms build as the site builds (T132)', () => {
 
   it('refuses a live build for a commander set without targets', () => {
     expect(() => buildArm(LIVE_ARMS[0]!, { ...world, sets: null }, undefined, 3, MONTH)).toThrow(/Deck stats targets/);
+  });
+
+  describe("the card grade's arms (T131)", () => {
+    const row = (version: 2 | 5, fittedOn: string): LearnedRanker => {
+      const features = version === 5 ? [...LEARNED_ADD_FEATURES_V5] : [...LEARNED_ADD_FEATURES_V2];
+      const zeros = () => new Array<number>(features.length).fill(0);
+      return {
+        version,
+        features,
+        weights: zeros(),
+        mean: zeros(),
+        scale: features.map(() => 1),
+        calibration: { slope: 1, intercept: 0 },
+        params: { tiltPriorDecks: 100, commanderBandPriorDecks: 20, newCardMonths: 6, bandMatched: true },
+        fittedOn,
+      } as LearnedRanker;
+    };
+    const h = row(5, 'H');
+    const hu = row(5, 'HU');
+    const arms = gradeArms([
+      { id: 'h', label: 'H', learned: h },
+      { id: 'hu', label: 'HU', learned: hu },
+    ]);
+    /** The commander's grade inputs, as `gradeInputOf` would give them: one reader per commander set. */
+    const inputs: GradeInputsOf = () => {
+      throw new Error('not read in a stand-in build');
+    };
+    const graded: CommanderWorld = { ...world, grade: inputs };
+
+    it("builds the blend and v2 as the live arms do, then each row with the learned scorer under hosted's gate", () => {
+      expect(arms.slice(0, 2)).toEqual([...LIVE_ARMS]);
+      expect(arms.slice(2).map((arm) => [arm.id, arm.scorer, arm.learned])).toEqual([
+        ['h', 'learned', h],
+        ['hu', 'learned', hu],
+      ]);
+      for (const arm of arms) expect(arm.gate).toEqual(LIVE_ARMS[0]!.gate);
+    });
+
+    it("hands Build the arm's own row and the commander's grade inputs; today's scorers get neither", () => {
+      for (const arm of arms.slice(2)) {
+        const call = only(() => buildArm(arm, graded, undefined, 3, MONTH));
+        expect(call.used.scoring.learned).toBe(arm.learned);
+        expect(call.options?.gradeInputs).toBe(inputs);
+        expect(call.used.scoring.build).toEqual(only(() => buildArm(LIVE_ARMS[1]!, graded, undefined, 3, MONTH)).used.scoring.build);
+      }
+      for (const arm of LIVE_ARMS) {
+        const call = only(() => buildArm(arm, graded, undefined, 3, MONTH));
+        expect(call.used.scoring.learned).toBe(scoring.learned);
+        expect(call.options).not.toHaveProperty('gradeInputs');
+      }
+    });
+
+    it('keeps the grade inputs on the build that reads no pairs, and refuses a grade row without them', () => {
+      const call = only(() => buildArm({ scorer: 'learned', gate: 'none', learned: h }, graded, new Set([5]), 3, MONTH, { pairs: false }));
+      expect(call.options).toMatchObject({ pairs: false, gradeInputs: inputs });
+      expect(() => buildArm(arms[2]!, world, undefined, 3, MONTH)).toThrow(/grade inputs/);
+      expect(() => buildArm({ ...arms[2]!, learned: row(2, 'v2') }, world, undefined, 3, MONTH)).not.toThrow();
+    });
+  });
+});
+
+describe("the grade arm's pick per mode (T131)", () => {
+  const share = (low: number, high: number, commanders = 100) => ({
+    mean: (low + high) / 2,
+    low,
+    high,
+    halfWidth: (high - low) / 2,
+    commanders,
+  });
+  const pool = (low: number, high: number, over: Partial<GradePoolEvidence> = {}): GradePoolEvidence => ({
+    words: 'from a binder',
+    share: share(low, high),
+    brokenRules: 0.1,
+    liveBrokenRules: 0.1,
+    ...over,
+  });
+  const arm = (id: string, pools: GradePoolEvidence[], recoveryVsV2 = 0): GradeArmEvidence => ({
+    id,
+    label: id.toUpperCase(),
+    pools,
+    recoveryVsV2,
+  });
+
+  it('takes an arm whose builds read better in one pool and worse in none, the higher share between two', () => {
+    expect(pickGradeArm([arm('h', [pool(0.52, 0.6), pool(0.45, 0.58, { words: 'from real collections' })])]).pick).toBe('h');
+    expect(pickGradeArm([arm('h', [pool(0.52, 0.6)]), arm('hu', [pool(0.55, 0.65)])]).pick).toBe('hu');
+    expect(pickGradeArm([arm('h', [pool(0.52, 0.6)]), arm('hu', [pool(0.52, 0.6)])]).pick).toBe('h');
+  });
+
+  it('keeps the live scorer when no interval lies clear above an even split, or a pool reads worse', () => {
+    const none = pickGradeArm([
+      arm('h', [pool(0.48, 0.56)]),
+      arm('hu', [pool(0.55, 0.65), pool(0.4, 0.48, { words: 'from real collections' })]),
+    ]);
+    expect(none.pick).toBeNull();
+    expect(none.reasons.join('. ')).toContain('H: its builds read better clearly nowhere');
+    expect(none.reasons.join('. ')).toContain('HU: from real collections its builds read worse');
+  });
+
+  it('drops an arm past a guard: recovery more than a point under v2, or more broken rules than the live scorer', () => {
+    expect(GRADE_RECOVERY_GUARD).toBe(0.01);
+    expect(pickGradeArm([arm('h', [pool(0.55, 0.65)], -0.011)]).pick).toBeNull();
+    expect(pickGradeArm([arm('h', [pool(0.55, 0.65)], -0.009)]).pick).toBe('h');
+    const broken = pickGradeArm([arm('h', [pool(0.55, 0.65, { brokenRules: 0.2 })])]);
+    expect(broken.pick).toBeNull();
+    expect(broken.reasons[0]).toContain('0.20 broken rules per build against 0.10');
+  });
+
+  it('reads a pool without builds as no evidence', () => {
+    expect(pickGradeArm([arm('h', [pool(0.55, 0.65), pool(0.2, 0.3, { share: share(0.2, 0.3, 0) })])]).pick).toBe('h');
+    expect(pickGradeArm([arm('h', [])]).reasons[0]).toContain('no paired builds');
   });
 });
 

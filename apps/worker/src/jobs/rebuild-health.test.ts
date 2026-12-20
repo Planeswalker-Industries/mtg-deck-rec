@@ -236,6 +236,45 @@ describe('the health report', () => {
     expect(text).toContain('| A play by turn 2 * | higher | 0.61 | 0.52 | 0.55 |');
   });
 
+  it("reads a mode's own pair where it names one (T131's grade rows), and leaves T129 out when asked", () => {
+    const H: HealthArm = { id: 'h', name: 'the H row' };
+    // The H row's builds against the learned row's: better for every commander.
+    const allCards = mode(
+      groups.map((group) => ({
+        group,
+        arms: { h: build({ score: 1 }), learned: build({ score: 0 }) },
+        own: null,
+        shared: 0.8,
+        again: null,
+      })),
+      {
+        title: 'Build from all cards: the H row against the learned row',
+        words: 'from all cards, the H row',
+        fromCollection: false,
+        arms: [H, ARMS[1]],
+      },
+    );
+    const { answer, section, results } = healthReport({
+      arms: [
+        { id: 'grade', name: 'the grade row' },
+        { id: 'live', name: "the mode's live scorer" },
+      ],
+      modes: [allCards],
+      score: { checks: ['playBy2'], fittedOn: 'a test fit' },
+      rowName: 'health-score-test.json',
+      trust,
+      eval: EVAL,
+      heading: 'the grade rows',
+      t129: false,
+    });
+    expect(results[0]?.answer).toBe('first');
+    expect(answer.join('\n')).toContain('**From all cards, the H row: the H row builds the better-working deck.**');
+    expect(answer.join('\n')).not.toContain('T129');
+    expect(section).toContain('## Deck health: the grade rows on the checks');
+    expect(section.join('\n')).toContain("The learned row's build holds 80% of the nonland cards in the H row's");
+    expect(section.join('\n')).toContain("| The H row's build reads better than the learned row's |");
+  });
+
   it('shows the guards per scorer, and recovery only where there is an answer key', () => {
     const lines = report([binder, real]).section;
     expect(lines).toContain('| The blend | 46.9% (46.0%–47.8%) | 21.6% | 1.00 | 100% | 0% | 100% | 0% |');

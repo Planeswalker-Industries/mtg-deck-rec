@@ -222,7 +222,7 @@ export function siteBuilds(input: SiteBuildsInput) {
     settings: Settings,
     month: string,
     owned?: ReadonlySet<number>,
-    options: Pick<BuildOptions, 'pairs'> = {},
+    options: Pick<BuildOptions, 'pairs' | 'gradeInputs'> = {},
   ) => {
     const { bracket: asked, competitive } = ask;
     const { corpus } = settings.scoring;

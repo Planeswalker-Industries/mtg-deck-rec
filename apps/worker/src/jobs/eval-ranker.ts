@@ -116,7 +116,7 @@ import {
 } from './eval-holdout';
 import { loadCollections } from './eval-collections';
 import { finalResultOf } from './eval-health';
-import { pairGateKeys, runRebuild } from './eval-rebuild';
+import { pairGateKeys, runRebuild, type GradeRow, type RebuildGradeInput } from './eval-rebuild';
 import { loadHealthScore } from './health-score';
 import { runBracketBuilds } from './eval-bracket-builds';
 import { runJourney } from './eval-journey';
@@ -909,6 +909,51 @@ function commanderFitOf(world: World, ctx: KeyContext, id: number): CommanderFit
 function gradeInputOf(world: World, ctx: KeyContext, id: number): LearnedGradeInput {
   if (!world.grade) throw new Error('eval:ranker: the grade inputs need --grade-data.');
   return { ...world.grade.read(id, ctx.model.mask), ...commanderFitOf(world, ctx, id) };
+}
+
+/** No EASE models: the grade's inputs never read them. */
+const NO_EASE: KeyContext['ease'] = { fresh: null, stale: null };
+
+/**
+ * A commander set's grade inputs for Build (the rebuild test's grade arms, T131): `gradeInputOf`, the function the fit
+ * computed its columns with, over the same world, each card's read once.
+ */
+function gradeInputsFor(world: World, key: string, commanderIds: readonly number[]): (cardId: number) => LearnedGradeInput {
+  const ctx = keyContext(world, key, [...commanderIds], NO_EASE);
+  const known = new Map<number, LearnedGradeInput>();
+  return (id) => {
+    let inputs = known.get(id);
+    if (!inputs) known.set(id, (inputs = gradeInputOf(world, ctx, id)));
+    return inputs;
+  };
+}
+
+/**
+ * Sets the world up for the card grade's inputs (T131), as the fit was: the play-rate columns band-matched (T139), the
+ * jobs, the colour baselines and the prices from `cli eval:grade --data-out`. Returns the jobs for the report.
+ */
+function gradeWorld(world: World, data: Data, content: SnapshotContent, gradeDataFile: string): ReturnType<typeof findJobs> {
+  world.spec.params.bandMatched = true;
+  const gradeData = loadGradeData(gradeDataFile);
+  const cards = gradeCards(data);
+  const jobs = findJobs({ tagIds: content.tagIds, cardTags: content.cardTags, ancestors: gradeData.ancestors }, cards);
+  const play = new Map<number, number>();
+  for (const id of data.cards.keys()) {
+    const rate = world.safeBaseline(id);
+    if (rate > 0) play.set(id, rate);
+  }
+  world.grade = { read: gradeReader({ cards, jobs, play, prices: gradeData.prices }) };
+  world.appVersion = 5;
+  world.appDims = LEARNED_ADD_FEATURES_V5.length;
+  return jobs;
+}
+
+/** A grade row file's arm: H or HU by its file name (`learned-ranker-v5-<id>-<time>.json`), its row validated as v5. */
+function gradeRowOf(file: string, scoring: Record<string, unknown>, index: number): GradeRow {
+  const learned = parseScoringConfig(withLearned(scoring, JSON.parse(readFileSync(file, 'utf8')))).learned;
+  if (learned?.version !== 5) throw new Error(`eval:ranker --grade-rows: ${file} is not a version 5 learned row.`);
+  const id = /-v5-([a-z]+)-/.exec(path.basename(file))?.[1] ?? `grade${index + 1}`;
+  return { id, label: id.toUpperCase(), learned };
 }
 
 /** One graded deck: its hidden cards, today's ranking, the candidates and their features. */
@@ -2128,7 +2173,13 @@ export async function evalRanker({
   gradeFits = false,
   gradeDataFile,
   preconSetsFile,
+  gradeRowFiles,
 }: {
+  /**
+   * With `rebuild`, `liveBuilds` and `healthFile`: v5 row files (`--grade`'s H and HU) built beside today's two scorers,
+   * each paired against the mode's live scorer on deck health (T131 Task 7); needs `gradeDataFile`.
+   */
+  gradeRowFiles?: readonly string[];
   /** The card grade's fits (T131 Task 6), in place of the ranker experiment: rows H and HU, graded on the development half. */
   gradeFits?: boolean;
   /** With `gradeFits`: the file from `cli eval:grade --data-out` (prices and the functional tags' hierarchy). */
@@ -2233,6 +2284,7 @@ export async function evalRanker({
   if (!/^\d{4}-\d{2}$/.test(heldAfter)) throw new Error('--held-after takes YYYY-MM.');
   if (liveBuilds && (!rebuild || pairGate)) throw new Error('eval:ranker --live goes with --rebuild, and not with --pair-gate.');
   if (healthFile && !liveBuilds) throw new Error('eval:ranker --health goes with --rebuild --live.');
+  if (gradeRowFiles && !healthFile) throw new Error('eval:ranker --grade-rows goes with --rebuild --live --health.');
   if (gradeFits && (!gradeDataFile || !preconSetsFile)) throw new Error('eval:ranker --grade needs --grade-data and --precon-sets.');
   if (gradeFits && (final || rebuild || journey || bracketBuilds || bracketTest))
     throw new Error('eval:ranker --grade fits and grades on the development half alone (the final half is read once, in Task 8).');
@@ -2404,6 +2456,25 @@ export async function evalRanker({
     const learnedScoring = parseScoringConfig(learned);
     if (bandTargets || liveBuilds) learnedScoring.corpus.bandTargets = true;
     if (liveBuilds) learnedScoring.corpus.bandMatched = true;
+    // The grade rows (T131): the world the fit read their inputs from, over the same base; its training serves the builds.
+    let grade: RebuildGradeInput | null = null;
+    let gradeTraining: Training | undefined;
+    if (gradeRowFiles) {
+      if (!gradeDataFile) throw new Error('eval:ranker --grade-rows needs --grade-data, the file the rows were fitted with.');
+      const world = clock.time('world', () =>
+        buildWorld(data, content, brackets, base, topdeck.base, settings, nearDuplicate, {
+          lambdaShare: easeRidge,
+          minSupport: EASE_MIN_SUPPORT,
+          maxItems: easeCards,
+        }),
+      );
+      gradeWorld(world, data, content, gradeDataFile);
+      gradeTraining = world.training;
+      grade = {
+        rows: gradeRowFiles.map((file, i) => gradeRowOf(file, snapshot.scoring, i)),
+        inputsFor: (commanderIds, key) => gradeInputsFor(world, key, commanderIds),
+      };
+    }
     const file = runRebuild({
       data,
       brackets,
@@ -2420,6 +2491,8 @@ export async function evalRanker({
       final,
       pairGate,
       live: liveBuilds,
+      ...(grade ? { grade } : {}),
+      ...(gradeTraining ? { training: gradeTraining } : {}),
       ...(healthFile
         ? {
             health: {
@@ -2433,7 +2506,10 @@ export async function evalRanker({
       describe:
         `Run ${new Date().toISOString()} on the ${snapshot.remote ? 'hosted' : 'local'} snapshot of ${snapshot.takenAt}: decks updated after ${heldAfter} held out; ` +
         `every rate, pair and donor deck from ${base.length} base decks (${baseBySource}; TopDeck ${config.countTopdeckDecks ? 'counted' : 'not counted'}), ` +
-        `the ${fit.length} fit decks left out. Bracket group targets: ${bandTargets || liveBuilds ? 'on' : 'off'}. v2 is ${rowFile ? `the row from ${rowFile}` : "the snapshot's learned row"} (${learnedScoring.learned?.fittedOn ?? 'no fit note'}).`,
+        `the ${fit.length} fit decks left out. Bracket group targets: ${bandTargets || liveBuilds ? 'on' : 'off'}. v2 is ${rowFile ? `the row from ${rowFile}` : "the snapshot's learned row"} (${learnedScoring.learned?.fittedOn ?? 'no fit note'}).` +
+        (grade
+          ? ` Grade rows: ${grade.rows.map((row, i) => `${row.label} from ${path.basename(gradeRowFiles?.[i] ?? '')}`).join(', ')}; their inputs from ${path.basename(gradeDataFile ?? '')} over the same base decks.`
+          : ''),
     });
     console.log(`eval:ranker --rebuild: report in ${file} (${Math.round((Date.now() - started) / MS_PER_SECOND)} s).`);
     return;
@@ -2447,18 +2523,7 @@ export async function evalRanker({
       }),
     );
     // As the live v2 row was fitted: the play-rate columns read the asked bracket's group (T139).
-    world.spec.params.bandMatched = true;
-    const gradeData = loadGradeData(gradeDataFile);
-    const cards = gradeCards(data);
-    const jobs = findJobs({ tagIds: content.tagIds, cardTags: content.cardTags, ancestors: gradeData.ancestors }, cards);
-    const play = new Map<number, number>();
-    for (const id of data.cards.keys()) {
-      const rate = world.safeBaseline(id);
-      if (rate > 0) play.set(id, rate);
-    }
-    world.grade = { read: gradeReader({ cards, jobs, play, prices: gradeData.prices }) };
-    world.appVersion = 5;
-    world.appDims = LEARNED_ADD_FEATURES_V5.length;
+    const jobs = gradeWorld(world, data, content, gradeDataFile);
     const file = await gradeRun({
       snapshot,
       world,

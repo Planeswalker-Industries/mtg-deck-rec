@@ -5,7 +5,7 @@ import { buildTally, CURVE_LINE, gradeDeck, STAT_TOLERANCE_SHARE, toTallyCard } 
 import { planFixes, type FixCard } from '../journey/fix';
 import { affinityTracker, deckAffinity, gatePairs, pmiIndex } from './affinity';
 import { buildDeck, gatedLifts, landTargets, manaSymbols, pairGateRate, splitBasics, type BasicColour, type BuildInput } from './build';
-import { LEARNED_ADD_FEATURES_V2, type LearnedRanker } from './learned-adds';
+import { LEARNED_ADD_FEATURES_V2, LEARNED_ADD_FEATURES_V5, type LearnedGradeInput, type LearnedRanker } from './learned-adds';
 import { rankAdds, type CardPlayRates, type RankCard, type RankCorpus } from './rank';
 import type { BracketBandCounts } from './corpus';
 import { scoringConfigSchema, type ScoringConfig } from './config';
@@ -333,6 +333,70 @@ describe('buildDeck', () => {
     const scoring = { ...TEST_SCORING, learned };
     expect(() => buildDeck(input({ scoring }))).toThrow(/month/);
     expect(buildDeck(input({ scoring, month: '2026-12' })).feasibility.filled).toBe(99);
+  });
+
+  describe('with a learned ranker v5, the card grade (T131)', () => {
+    const dims = LEARNED_ADD_FEATURES_V5.length;
+    /** A row that reads price alone: the build follows whatever price the grade inputs give. */
+    const learned: LearnedRanker = {
+      version: 5,
+      features: [...LEARNED_ADD_FEATURES_V5],
+      weights: LEARNED_ADD_FEATURES_V5.map((f) => (f === 'price (log)' ? 1 : 0)),
+      mean: new Array<number>(dims).fill(0),
+      scale: new Array<number>(dims).fill(1),
+      calibration: { slope: 1, intercept: 0 },
+      params: { tiltPriorDecks: 100, commanderBandPriorDecks: 20, newCardMonths: 6 },
+      fittedOn: 'test',
+    };
+    const scoring = { ...TEST_SCORING, learned };
+    const month = '2026-12';
+    const LAST_SPELL = 80;
+    /** Grade inputs that say nothing about a card: no job, no price, no fit to the commander. */
+    const nothing: LearnedGradeInput = {
+      efficiencyBest: 0,
+      efficiencyMean: 0,
+      jobShare: 0,
+      jobsAtOnce: 0,
+      noJob: 1,
+      logPrice: 0,
+      noPrice: 1,
+      commanderTagProfile: 0,
+      commanderTagsCosine: 0,
+      untagged: 1,
+      commanderTribe: 0,
+      namesCommanderTribe: 0,
+      commanderKeywords: 0,
+      similarRateLogit: 0,
+      similarTags: 0,
+    };
+    const asked: number[] = [];
+    const priced =
+      (logPrice: (id: number) => number) =>
+      (id: number): LearnedGradeInput => {
+        asked.push(id);
+        return { ...nothing, logPrice: logPrice(id), noPrice: 0 };
+      };
+
+    it('needs the grade inputs when the mode scores with the row, and never reads them under the blend', () => {
+      expect(() => buildDeck(input({ scoring, month }))).toThrow(/grade/);
+      const blend = { ...scoring, build: { ...scoring.build, scorer: { collection: 'blend', allCards: 'blend' } } } as ScoringConfig;
+      asked.length = 0;
+      expect(buildDeck(input({ scoring: blend, month, gradeInputs: priced((id) => id) }))).toEqual(
+        buildDeck(input({ scoring: { ...blend, learned: null }, month })),
+      );
+      expect(asked).toEqual([]);
+    });
+
+    it("builds from the grade: the inputs decide which spells make it, and only the pool's cards are asked", () => {
+      asked.length = 0;
+      const high = deckIds(buildDeck(input({ scoring, month, gradeInputs: priced((id) => id) })));
+      const pool = new Set([...spells, ...lands].map((c) => c.summary.id as number));
+      expect(asked.length).toBeGreaterThan(0);
+      for (const id of asked) expect(pool.has(id)).toBe(true);
+      const low = deckIds(buildDeck(input({ scoring, month, gradeInputs: priced((id) => -id) })));
+      expect(high).toContain(LAST_SPELL);
+      expect(low).not.toContain(LAST_SPELL);
+    });
   });
 
   describe('role quotas to the low edge (T122)', () => {
