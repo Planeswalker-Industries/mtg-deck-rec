@@ -1,4 +1,4 @@
--- Store prices and the player's store (20261220000200_store_prices.sql): a signed-in player sets and reads only their
+-- Store prices and the player's store (20261220000400_store_prices.sql): a signed-in player sets and reads only their
 -- own affiliate_preferred; signed out, nobody can; an unknown store is refused. Anyone reads a cart's store prices
 -- through serving_store_prices, never the table itself, and each store's as-of is its last successful sync's. Runs in
 -- a transaction and rolls back.

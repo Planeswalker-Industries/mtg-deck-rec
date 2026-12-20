@@ -56,6 +56,7 @@ import type {
   AdminGameChangerList,
   AdminGameChangerCategory,
 } from "@/lib/admin/types";
+import { ADMIN_SHOWN_ONLY_MODES } from "@/lib/admin/types";
 import { createAuthClient, getCurrentUser, type CurrentUser } from "./auth";
 import { fetchCardsById, toCardSummary } from "./cards";
 import { forgetBracketCards } from "./brackets";
@@ -213,6 +214,7 @@ function toAdminUser(row: Database["public"]["Functions"]["admin_list_users"]["R
     deckCount: row.deck_count,
     collectionCount: row.collection_count,
     journeyCount: row.journey_count,
+    cardsJudged: row.cards_judged,
   };
 }
 
@@ -304,16 +306,17 @@ export async function listAdminAcceptRates(db: AuthedClient, input: ListAdminAcc
   });
   if (error) throw asAdminError(error);
   return (data ?? []).map((row) => {
+    const mode = row.mode as AdminRecMode;
     const shown = Number(row.shown);
     const accepted = Number(row.accepted);
     return {
       id: `${row.mode}:${row.position}`,
-      mode: row.mode as AdminRecMode,
+      mode,
       position: row.position,
       shown,
       accepted,
       declined: Number(row.declined),
-      acceptRate: shown > 0 ? accepted / shown : null,
+      acceptRate: shown > 0 && !ADMIN_SHOWN_ONLY_MODES.includes(mode) ? accepted / shown : null,
     };
   });
 }

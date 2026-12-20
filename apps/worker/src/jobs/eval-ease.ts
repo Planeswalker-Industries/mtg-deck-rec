@@ -9,6 +9,7 @@ import {
   type EaseOptions,
   type NeighbourIndex,
 } from '@mtg/core/scoring';
+import { countedCardIds } from '../lib/corpus';
 import type { EasePool } from '../lib/ease-pool';
 import type { EvalDeck } from './eval-holdout';
 
@@ -20,7 +21,10 @@ export interface EvalEaseModel {
   copies: NeighbourIndex;
 }
 
-/** Train own and exact-identity fallback models on the same deck lists used to find near copies. */
+/**
+ * Train own and exact-identity fallback models on the cards players chose (as the precompute fits them through
+ * `corpus.counted_card_ids`); near copies are found on the whole lists.
+ */
 export function evalEaseModels(
   pool: Pick<EasePool, 'fit'>,
   byCommander: ReadonlyMap<string, readonly EvalDeck[]>,
@@ -37,7 +41,10 @@ export function evalEaseModels(
   }
   const colourModels = new Map<number, Promise<EvalEaseModel | null>>();
   const fit = async (decks: readonly EvalDeck[], colour: boolean): Promise<EvalEaseModel | null> => {
-    const cards = decks.map((deck) => (keep ? deck.cardIds.filter(keep) : deck.cardIds));
+    const cards = decks.map((deck) => {
+      const counted = countedCardIds(deck);
+      return keep ? counted.filter(keep) : counted;
+    });
     const model = await pool.fit(cards, options);
     return model ? { model, colour, copies: neighbourIndex(decks.map((deck) => deck.cardIds)) } : null;
   };

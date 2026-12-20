@@ -407,11 +407,11 @@ export function useFix({
     },
     /** Every move left, each found on the deck as the ones before leave it: what Auto-Fix previews. */
     plan: (): FixMove[] => (input ? planFixes(input) : []),
-    /** Makes the chosen moves as one choice, and reads the pool again for the deck they leave. */
+    /** Makes the chosen moves as one choice, and reads the pool again for the deck they leave. Their cards are the app's. */
     canApplyPlan: (moves: readonly FixMove[]) => !!input && fixSelectionAllowed(input, moves),
     applyPlan: (moves: readonly FixMove[]) => {
       if (!input || moves.length === 0 || !fixSelectionAllowed(input, moves)) return;
-      journey.dispatch(...moves.map((m) => ({ type: "fix" as const, move: m })));
+      journey.dispatch(...moves.map((m) => ({ type: "fix" as const, move: { ...m, auto: true as const } })));
       setGeneration((g) => g + 1);
     },
     /** Opens Fix at a line (Deck stats' and Finish's "Fix"); pairs skipped earlier are offered again. */

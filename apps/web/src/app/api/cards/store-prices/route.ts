@@ -11,7 +11,7 @@ import { logError } from "@/lib/server/error-log";
 const STORE_PRICES_CACHE_SECONDS = 600;
 
 /**
- * POST /api/cards/store-prices (v54): Mana Pool's and Card Kingdom's prices for a cart's cards, for the Buy dropdown's
+ * POST /api/cards/store-prices (v55): Mana Pool's and Card Kingdom's prices for a cart's cards, for the Buy dropdown's
  * totals. A POST like /api/cards/rules, since a cart's ids do not belong in a URL; the answer is the same for everyone.
  */
 export async function POST(request: Request): Promise<Response> {

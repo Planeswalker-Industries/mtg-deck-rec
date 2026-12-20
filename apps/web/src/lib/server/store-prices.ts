@@ -5,7 +5,7 @@ import type { PublicClient } from "./supabase";
 
 type AuthClient = Awaited<ReturnType<typeof createAuthClient>>;
 
-// Store prices and the visitor's store (v54): what the Buy dropdown totals a cart with, and the store it opens on.
+// Store prices and the visitor's store (v55): what the Buy dropdown totals a cart with, and the store it opens on.
 
 const PRICED_STORES: readonly PricedStore[] = ["manapool", "cardkingdom"];
 

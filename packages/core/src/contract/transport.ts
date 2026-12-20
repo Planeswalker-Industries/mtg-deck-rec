@@ -108,7 +108,7 @@ export interface CatalogApi {
    */
   collectionCards(input: { cardIds: CardId[]; setCodes: string[]; printingIds?: PrintingId[] }): Promise<Result<CollectionCardsResult>>;
   /**
-   * v54. Mana Pool's and Card Kingdom's prices for a cart's cards (≤ 250, a deck's cap), so Buy can total the cart at
+   * v55. Mana Pool's and Card Kingdom's prices for a cart's cards (≤ 250, a deck's cap), so Buy can total the cart at
    * each store and see which cards one lacks. Every store is listed, with no prices before its first sync. Works
    * without an account; the same answer for everyone.
    */
@@ -191,6 +191,15 @@ export interface ActionsApi {
      * printing, chosen by the server.
      */
     printings?: DeckPrinting[];
+    /**
+     * v54: the cards of this deck the app placed and the player never chose one by one (Build's picks, Fix Now's
+     * rebuild, Fix's batch Apply). Play rates leave them out. With `playerChosen`, the cards the player chose one by
+     * one, it is what the save knows: a card in neither keeps its stored mark (a new card is the player's). Leave both
+     * out from a save that knows nothing of them (the saved-deck editor).
+     */
+    appPlaced?: CardId[];
+    /** v54: cards of this deck the player chose one by one, which lose any mark; never one of `appPlaced`. */
+    playerChosen?: CardId[];
   }): Promise<Result<{ deckId: DeckId; code: string }>>;
   /** The caller's own saved deck, as decklist text to go on editing. NOT_FOUND for anyone else's. */
   openSavedDeck(input: { code: string }): Promise<Result<SavedDeckContents>>;
@@ -243,11 +252,11 @@ export interface ActionsApi {
   reportClientError(input: ClientErrorReport): Promise<Result<null>>;
 
   /**
-   * v54. The store the visitor last picked in the Buy dropdown. Signed out, `{ signedIn: false, store: null }` at no
+   * v55. The store the visitor last picked in the Buy dropdown. Signed out, `{ signedIn: false, store: null }` at no
    * database cost: the browser remembers their pick instead.
    */
   getMyAffiliatePreferred(): Promise<Result<AffiliatePreference>>;
-  /** v54. Authenticated. Remembers the store the signed-in visitor picked in the Buy dropdown. */
+  /** v55. Authenticated. Remembers the store the signed-in visitor picked in the Buy dropdown. */
   setMyAffiliatePreferred(input: { store: AffiliateStore }): Promise<Result<null>>;
 
   /**

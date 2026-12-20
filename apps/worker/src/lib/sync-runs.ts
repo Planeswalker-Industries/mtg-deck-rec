@@ -21,6 +21,7 @@ export type SyncJob =
   | 'precompute_pairs'
   | 'precompute_global_pairs'
   | 'precompute_ease'
+  | 'precompute_grade'
   | 'topdeck_entries'
   | 'manapool_prices'
   | 'cardkingdom_prices';

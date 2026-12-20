@@ -6,7 +6,7 @@ import { MAX_DECK_ENTRIES } from "@mtg/core/schemas";
 import { getApis } from "@/lib/api/client";
 
 /**
- * Mana Pool's and Card Kingdom's prices for the cards in a cart (v54), fetched once per card per page load and shared
+ * Mana Pool's and Card Kingdom's prices for the cards in a cart (v55), fetched once per card per page load and shared
  * by every Buy on the page. A card a store lacks is remembered as lacking, so it isn't asked for again.
  */
 const PRICED_STORES: readonly PricedStore[] = ["manapool", "cardkingdom"];

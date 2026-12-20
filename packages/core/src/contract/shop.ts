@@ -1,6 +1,6 @@
 import type { CardId, IsoDateTime } from './ids';
 
-/** The stores a Buy can send a cart to (v54). TCGplayer's prices are Scryfall's estimates on each card. */
+/** The stores a Buy can send a cart to (v55). TCGplayer's prices are Scryfall's estimates on each card. */
 export type AffiliateStore = 'tcgplayer' | 'manapool' | 'cardkingdom';
 
 /** The stores whose own price lists the worker reads (`store_prices`). */

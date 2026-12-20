@@ -21,6 +21,7 @@ import { collate } from './collate';
 import { checkIn, serveLookups, triggerCrawl } from './lookups';
 import { precomputeBaseline, precomputeCommanders } from './precompute-commanders';
 import { precomputeEase, scheduledEase } from './precompute-ease';
+import { precomputeGrade } from './precompute-grade';
 import { precomputeGlobalPairs, precomputePairs } from './precompute-pairs';
 import { precomputeScores, scoreSettingsChanged } from './precompute-scores';
 import { precomputeSubstitutes } from './precompute-substitutes';
@@ -317,7 +318,7 @@ async function due(name: string, check: () => Promise<boolean>): Promise<boolean
  * - a collation every `collateEveryMinutes` (a pass with nothing new records nothing), then the precompute worker's
  *   checks (T055): the stats and scores of commanders whose decks changed, substitute lists that are due (a few
  *   minutes at a time, carried on in the next pass), card roles and combo pieces if their inputs moved;
- * - the nightly baseline at `baselineHourUtc`, which ends by re-scoring every commander;
+ * - the nightly baseline at `baselineHourUtc`, which ends by re-scoring every commander, then the card grade's inputs;
  * - every score again whenever app_config.corpus changes;
  * - the card pairs (T064) of keys whose stats moved, after each collation, and the corpus's every `globalPairsEveryDays`;
  * - an EDHREC fetch every `edhrecEveryDays`, in the background, since it takes hours and lookups must not wait on it;
@@ -387,8 +388,11 @@ export async function serve({ once = false }: { once?: boolean } = {}): Promise<
         await duty('collation', () => collate(), { announce: true });
         await duty('commander stats', () => precomputeCommanders(sql), { announce: true });
       }
-      if (asked.duties.has('baseline') || (await due('the nightly baseline', () => baselineDue(sql, schedule))))
+      if (asked.duties.has('baseline') || (await due('the nightly baseline', () => baselineDue(sql, schedule)))) {
         await duty('nightly baseline', () => precomputeBaseline(sql), { announce: true });
+        // The card grade's inputs (T131) weight each job by the colour baselines just written.
+        await duty('card grade inputs', () => precomputeGrade(sql), { announce: true });
+      }
       if (asked.duties.has('scores') || (await due('scores', () => scoreSettingsChanged(sql))))
         await duty('scores', () => precomputeScores({ sql }), { announce: true });
       if (collating || substitutesPending) {

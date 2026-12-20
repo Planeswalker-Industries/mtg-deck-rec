@@ -51,7 +51,7 @@ export async function deleteAccountAction(input: { confirmation: string }): Prom
   }
 }
 
-/** The Buy dropdown's store for this visitor (v54). Signed out costs no database call: the browser keeps their pick. */
+/** The Buy dropdown's store for this visitor (v55). Signed out costs no database call: the browser keeps their pick. */
 export async function getMyAffiliatePreferredAction(): Promise<Result<AffiliatePreference>> {
   try {
     const db = await createAuthClient();
@@ -66,7 +66,7 @@ export async function getMyAffiliatePreferredAction(): Promise<Result<AffiliateP
   }
 }
 
-/** Remembers the store the signed-in visitor picked in the Buy dropdown (v54). */
+/** Remembers the store the signed-in visitor picked in the Buy dropdown (v55). */
 export async function setMyAffiliatePreferredAction(input: unknown): Promise<Result<null>> {
   const parsed = parseInput(setAffiliatePreferredInputSchema, input);
   if (!parsed.ok) return parsed;

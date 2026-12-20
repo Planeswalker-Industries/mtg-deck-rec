@@ -6,7 +6,7 @@ import { AFFILIATE_STORES } from "@mtg/core/schemas";
 import { getApis } from "@/lib/api/client";
 
 /**
- * The store a visitor last picked in the Buy dropdown (v54). Signed in, it is kept on their account
+ * The store a visitor last picked in the Buy dropdown (v55). Signed in, it is kept on their account
  * (`profiles.affiliate_preferred`) and follows them between browsers; signed out, this browser remembers it. A pick
  * made signed out is carried to the account the first time they are seen signed in without one.
  */

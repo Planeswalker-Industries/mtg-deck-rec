@@ -2,6 +2,7 @@ import { randomInt } from 'node:crypto';
 import { aggregateCorpus } from './jobs/aggregate-corpus';
 import { collate, COLLATE_SOURCES, type CollateSource } from './jobs/collate';
 import { readCollections } from './jobs/eval-collections';
+import { probeGrade, readGradeData } from './jobs/eval-grade';
 import { evalHealth, fitHealth, judgeFinal } from './jobs/eval-health';
 import { evalHoldout } from './jobs/eval-holdout';
 import { countPrecons, readPreconSets } from './jobs/eval-precons';
@@ -56,7 +57,7 @@ Commands:
   precompute [--part name,...] [--full] [--force]
                             The serving tables the recommendations read (T055): commanders (stats and scores of
                             commanders whose decks changed), baseline (the nightly baseline, then every score),
-                            scores, substitutes, roles, combos. Default: every part, each only if its inputs moved
+                            grade (the card grade's inputs, after the baseline), scores, substitutes, roles, combos. Default: every part, each only if its inputs moved
                             (--full: rebuild every substitute list and score; --force: past the sanity gates)
   precompute-ease [--force]  Check due EASE models and fit changes. --force checks every model now. Ctrl-C stops
                             between models; the next run takes the rest.
@@ -77,13 +78,16 @@ Commands:
                             gate) in a run without the builds section stops after reading it: nothing graded reads them.
                             Exits 1 when the gate fails. Report in MTG_DATA_DIR/reports; reads only
   eval:ranker --snapshot file | --from file [--held-after YYYY-MM] [--fit-decks N] [--eval-decks N] [--guard J]
-              [--final] [--bracket-test] [--count-topdeck] [--rebuild [--rebuild-decks N] [--collections file] [--pair-gate | --live [--health score.json]]]
+              [--final] [--bracket-test] [--count-topdeck] [--rebuild [--rebuild-decks N] [--collections file] [--pair-gate | --live [--health score.json [--grade-rows h.json,hu.json --grade-data file
+                [--final --grade-pick collection=hu,allCards=hu --leave-out ids.json [--again]]]]]]
+              [--sample-out ids.json [--sample-min N]]
               [--band-matched] [--band-targets] [--bracket-builds --collections file [--also "name|name"] [--checklist-against file]
                 [--pair-gate-at share] [--played-band asked]]
               [--without "feature[,feature…]"] [--row file.json]
               [--journey --ease-row v4.json [--ease-row-pruned v4.json --ease-links N] [--rebuild-decks N]
               [--swap-pick arm] [--fix-pick arm]]
               [--ease-ridge share] [--ease-cards N] [--ease-stale-from YYYY-MM] [--ease-neutral q] [--ease-links N]
+              [--grade --grade-data file --precon-sets file]
                             The learned-ranker experiment: --snapshot reads the database once into a file; --from
                             grades every signal alone and conditional logits fitted on older decks against today's
                             ranking, on decks updated after --held-after (half of them; --final grades the other
@@ -131,6 +135,23 @@ Commands:
                             row and the v4 row). --swap-pick and --fix-pick (with --final) name the arms the
                             development half chose. --ease-row-pruned (with --ease-links N) adds a v4 row fitted
                             on pruned EASE as its own arm (T125 Task 9).
+                            --grade (T131) fits the card grade's two v5 rows on the development half: H on hidden
+                            cards, HU pooled with upgraded precons' kept stock spells (--precon-sets; play-reading
+                            columns at 0), with --grade-data from eval:grade --data-out. Reports recall beside the
+                            live v2 row and each weight's sign and rank (never values); rows go to eval-cache only.
+                            --grade-rows (with --rebuild --live --health and --grade-data, T131) builds with each v5
+                            row beside the blend and v2, every card's grade inputs as the fit computed them, pairs
+                            each row's builds against the mode's live scorer on the health score and names the row
+                            each mode picks (or none) by the rule in the report. With --final, --grade-pick names
+                            the arm each mode froze (or none) and only those build; the verdict per mode follows.
+                            The final half is read once (MTG_DATA_DIR/eval-cache/final-reads.json): a second read
+                            needs --again, which the report records. --leave-out (with --rebuild) never draws the
+                            decks a --sample-out file lists, and draws the rest fresh.
+                            --sample-out writes the deck ids the run would grade (the rebuild test's, the journey's,
+                            or with neither the recall's) into a file under MTG_DATA_DIR, beside those already
+                            there, and stops: how a half's earlier reads are listed. --sample-min N (with
+                            --journey) is the commander floor older journey runs sampled with.
+                            --bracket-builds --row takes a v5 row too (with --grade-data): both modes build with it.
                             --ease-links N fits and exports the v4 row on EASE pruned to each card's top N links
                             (the colour fallback stays full), as a table of top links would serve it.
                             --ease-ridge sets EASE's ridge as a share of a commander's training decks, --ease-cards its
@@ -166,6 +187,21 @@ Commands:
                             each kept check against its tests; a second run is refused. About 25
                             minutes a half; run with NODE_OPTIONS=--max-old-space-size=10000. Report in
                             MTG_DATA_DIR/reports
+  eval:grade --data-out | --from file --precon-sets file --grade-data file --probe
+             | --from file --row v5.json --grade-data file --page
+             | --from local-snapshot --grade-data local-file --parity
+                            The card grade's inputs (T131). --data-out: each card's lowest-priced regular printing,
+                            the functional tags' hierarchy and labels, into MTG_DATA_DIR/eval-cache/grade-data-<date>.json
+                            (run against the database the snapshot came from: tsx --env-file=.env.hosted.readonly
+                            src/cli.ts eval:grade --data-out); one read-only transaction. --probe: on the development
+                            half of precon commanders, the share of kept-against-cut stock spells each input favours,
+                            with an interval over commanders. --page: the owner's page of what a v5 row changes in a
+                            Build (T131): ten commander sets from every card at brackets 3 and 4, as hosted builds and
+                            with the row, the cards only one build holds with images, jobs, mana value and lowest
+                            price; MTG_DATA_DIR/reports/grade-page-<time>.html. --parity: on a snapshot of the local
+                            database (every counted deck the base) and --data-out read from it, the grade columns a
+                            Build request computes from serving_grade_inputs against the fit's, 200 pairs; fails on a
+                            difference over 1e-6. Report in MTG_DATA_DIR/reports
   eval:review-builds --left panel.txt --right panel.txt --commanders "name|name" --asks "3|4|5, switch off"
                      [--mode collection] [--seed N] [--left-label text] [--right-label text] [--name file]
                             The blind review (T145): two --bracket-builds --also panels of the same commanders under
@@ -286,6 +322,40 @@ async function main(): Promise<void> {
       countPrecons({ snapshotIn: preconsFrom, setsFile, ...(splitFile ? { splitFile } : {}) });
       return;
     }
+    case 'eval:grade': {
+      if (args.includes('--data-out')) {
+        await readGradeData();
+        return;
+      }
+      const gradeFrom = flagValue(args, '--from');
+      const setsFile = flagValue(args, '--precon-sets');
+      const dataFile = flagValue(args, '--grade-data');
+      if (args.includes('--page')) {
+        const rowFile = flagValue(args, '--row');
+        if (!gradeFrom || !rowFile || !dataFile)
+          throw new Error('eval:grade --page needs --from <snapshot>, --row <v5 row> and --grade-data <file>.');
+        await evalRanker({
+          snapshotIn: gradeFrom,
+          rowFile,
+          gradeDataFile: dataFile,
+          bracketBuilds: true,
+          liveBuilds: true,
+          gradePage: true,
+        });
+        return;
+      }
+      if (args.includes('--parity')) {
+        if (!gradeFrom || !dataFile)
+          throw new Error('eval:grade --parity needs --from <snapshot of the local database> and --grade-data <file read from it>.');
+        await evalRanker({ snapshotIn: gradeFrom, gradeDataFile: dataFile, gradeParity: true });
+        return;
+      }
+      if (!args.includes('--probe')) throw new Error('eval:grade: --data-out, --probe, --page or --parity.');
+      if (!gradeFrom || !setsFile || !dataFile)
+        throw new Error('eval:grade --probe needs --from <snapshot>, --precon-sets <file> and --grade-data <file>.');
+      probeGrade({ snapshotIn: gradeFrom, setsFile, dataFile });
+      return;
+    }
     case 'eval:health': {
       const healthFrom = flagValue(args, '--from');
       const setsFile = flagValue(args, '--precon-sets');
@@ -374,6 +444,21 @@ async function main(): Promise<void> {
             }
           : {}),
         journey: args.includes('--journey'),
+        gradeFits: args.includes('--grade'),
+        ...(flagValue(args, '--grade-data') ? { gradeDataFile: flagValue(args, '--grade-data') } : {}),
+        ...(flagValue(args, '--grade-rows')
+          ? {
+              gradeRowFiles: flagValue(args, '--grade-rows')!
+                .split(',')
+                .map((f) => f.trim()),
+            }
+          : {}),
+        ...(flagValue(args, '--precon-sets') ? { preconSetsFile: flagValue(args, '--precon-sets') } : {}),
+        ...(flagValue(args, '--grade-pick') ? { gradePick: flagValue(args, '--grade-pick') } : {}),
+        again: args.includes('--again'),
+        ...(flagValue(args, '--leave-out') ? { leaveOutFile: flagValue(args, '--leave-out') } : {}),
+        ...(flagValue(args, '--sample-out') ? { sampleOut: flagValue(args, '--sample-out') } : {}),
+        ...(number('--sample-min') !== undefined ? { sampleMin: number('--sample-min') } : {}),
         ...(flagValue(args, '--swap-pick') ? { swapPick: flagValue(args, '--swap-pick') } : {}),
         ...(flagValue(args, '--fix-pick') ? { fixPick: flagValue(args, '--fix-pick') } : {}),
         ...(flagValue(args, '--without') ? { without: flagValue(args, '--without') } : {}),
