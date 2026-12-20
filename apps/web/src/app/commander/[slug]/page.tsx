@@ -15,6 +15,7 @@ import { displayName } from "@/lib/cards";
 import { formatAsOf, formatPercent } from "@/lib/format";
 import { cardCategoryLabel, fewDecksPhrase } from "@/lib/labels";
 import { getCommanderPage, getCorpusCredits } from "@/lib/server/recs-cache";
+import { commanderDescription, commanderTitle } from "@/lib/seo-text";
 import { shareMetadata } from "@/lib/share-metadata";
 import { NOT_INDEXED } from "@/lib/server/indexing";
 import { AFFILIATE_DISCLOSURE, SEAL_BUTTON, buildCommanderHref, PAGE_TITLE, SECTION_TITLE } from "@/lib/constants";
@@ -29,18 +30,20 @@ export async function generateMetadata({ params }: PageProps<"/commander/[slug]"
   const { slug } = await params;
   const page = await getCommanderPage(slug);
   if (!page) return { title: "Commander not found", robots: { index: false, follow: true } };
-  const names = page.key.commanders.map((c) => c.name).join(" and ");
-  const title = `${names} decks`;
-  // Below the indexing bar the count is small enough to undersell the page, so it isn't quoted.
-  const decks = page.indexed ? `${page.key.deckCount.toLocaleString("en-US")} ${names}` : names;
-  const description = `The cards ${decks} Commander decks run most, by card type, and how much ramp, card advantage, removal and protection they play.`;
+  const names = page.key.commanders.map(displayName).join(" and ");
+  const description = commanderDescription({
+    names,
+    roles: page.roleProfile.map((r) => ({ label: r.tag.label, avgPerDeck: r.avgPerDeck })),
+    // Below the indexing bar the count is small enough to undersell the page, so it isn't quoted.
+    deckCount: page.indexed ? page.key.deckCount : null,
+  });
   return {
-    title,
+    title: { absolute: commanderTitle(names) },
     description,
     ...(!page.indexed && { robots: NOT_INDEXED }),
     alternates: { canonical: `/commander/${slug}` },
-    // The plate comes from ./opengraph-image.tsx.
-    ...shareMetadata({ title, description, image: "opengraph-image" }),
+    // The plate comes from ./opengraph-image.tsx. The preview keeps the plain "… decks": the image already says the rest.
+    ...shareMetadata({ title: `${names} decks`, description, image: "opengraph-image" }),
   };
 }
 
@@ -98,6 +101,7 @@ async function CommanderDetails({ params }: Pick<PageProps<"/commander/[slug]">,
               </h1>
               <p className="mt-2 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
                 <ColorIdentity identity={identity} />
+                Commander (EDH) deck stats
               </p>
             </div>
             {key.confidence !== "full" && (

@@ -13,6 +13,7 @@ import { isIndexLetter, type IndexLetter } from "@/lib/commander-letters";
 import { groupByLetter, letterCounts } from "@/lib/server/commander-index";
 import { getCommanderIndex, getCorpusCredits } from "@/lib/server/recs-cache";
 import { NOT_INDEXED } from "@/lib/server/indexing";
+import { fitTitle } from "@/lib/seo-text";
 import { shareMetadata } from "@/lib/share-metadata";
 
 /** "starting with A", or for the "#" bucket "starting with a number or symbol". */
@@ -27,7 +28,8 @@ export async function generateMetadata({ params }: PageProps<"/commanders/[lette
   // A letter with no commanders yet is an empty list: out of the index (the sitemap leaves it out too).
   const empty = letterCounts((await getCommanderIndex()).map((entry) => entry.slug))[letter] === 0;
   return {
-    title,
+    // The "#" bucket's longer name leaves no room for the brand.
+    title: { absolute: fitTitle(`Commanders starting with ${startingWith(letter)}`, [": EDH deck stats"]) },
     description,
     ...(empty && { robots: NOT_INDEXED }),
     alternates: { canonical: commandersLetterHref(letter) },

@@ -1,6 +1,12 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { SEAL_BUTTON, SEAL_OUTLINE_BUTTON, PAGE_TITLE } from "@/lib/constants";
 import { Sheet } from "@/components/ui/sheet";
+
+export const metadata: Metadata = {
+  title: "Page not found",
+  description: "Nothing lives at this address. Look up a card or commander, or paste a decklist for recommendations.",
+};
 
 export default function NotFound() {
   return (
