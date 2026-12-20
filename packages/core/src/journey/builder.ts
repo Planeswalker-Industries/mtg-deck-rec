@@ -111,6 +111,8 @@ export type DeckSaveRow = {
   section: 'commander' | 'companion' | 'main';
   /** v51: the printing the list names, null for none; absent when the save doesn't know the list's printings. */
   printingId?: PrintingId | null;
+  /** v54: whether the app placed this card; absent when the save doesn't know, and save_deck keeps the stored flag. */
+  appPlaced?: boolean;
 };
 
 /** A stored `deck_cards.section` read back as a deck section; anything unknown is the main deck. */
@@ -125,9 +127,15 @@ export function savedSection(section: string): DeckSaveRow['section'] {
  * save_deck does. Sideboard and maybeboard are left out.
  *
  * With `printings` (the list's, v51), every row carries its card's listed printing or null, which tells save_deck the
- * list names none; without, rows carry no printing and save_deck keeps the stored ones.
+ * list names none; without, rows carry no printing and save_deck keeps the stored ones. A card in `placement.app` (v54)
+ * is marked placed by the app and one in `placement.player` unmarked (save_deck marks main cards only); any other row
+ * carries no flag, and save_deck keeps the stored one.
  */
-export function deckSaveRows(deck: DeckInput, printings?: readonly DeckPrinting[]): DeckSaveRow[] {
+export function deckSaveRows(
+  deck: DeckInput,
+  printings?: readonly DeckPrinting[],
+  placement: { app?: readonly CardId[] | undefined; player?: readonly CardId[] | undefined } = {},
+): DeckSaveRow[] {
   const rows = new Map<string, DeckSaveRow>();
   const put = (cardId: CardId, section: DeckSaveRow['section'], quantity: number) => {
     const key = `${section}:${cardId}`;
@@ -141,7 +149,15 @@ export function deckSaveRows(deck: DeckInput, printings?: readonly DeckPrinting[
   for (const c of deck.cards) {
     if (c.section === 'commander' || c.section === 'main') put(c.cardId, c.section, c.quantity);
   }
-  if (!printings) return [...rows.values()];
-  const listed = new Map(printings.map((p) => [p.cardId, p.printingId]));
-  return [...rows.values()].map((row) => ({ ...row, printingId: listed.get(row.cardId) ?? null }));
+  const listed = printings && new Map(printings.map((p) => [p.cardId, p.printingId]));
+  const app = new Set(placement.app);
+  const player = new Set(placement.player);
+  return [...rows.values()].map((row) => {
+    const known = row.section === 'main' && (app.has(row.cardId) || player.has(row.cardId));
+    return {
+      ...row,
+      ...(listed ? { printingId: listed.get(row.cardId) ?? null } : {}),
+      ...(known ? { appPlaced: app.has(row.cardId) } : {}),
+    };
+  });
 }

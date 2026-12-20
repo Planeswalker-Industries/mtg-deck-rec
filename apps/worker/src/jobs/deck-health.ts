@@ -1,4 +1,4 @@
-import { bootstrapMean, type Interval } from '@mtg/core/scoring';
+import { bootstrapMean, THEME_TAG_MAX_CARDS, THEME_TAG_MIN_CARDS, type Interval } from '@mtg/core/scoring';
 import { simDecks, simulate, type SimData, type SimOutcomes } from './deck-sim';
 import { interactionReader } from './eval-build-checklist';
 import type { Data } from './eval-holdout';
@@ -18,10 +18,8 @@ import { DAMAGE_KINDS, DAMAGE_LABELS, type DamageKind, type TestDeck } from './e
  * A check that passes neither is dropped; of two that say the same thing, the better-tested one stays.
  */
 
-/** A tag on fewer cards than this names a card or two, not a theme a deck can be built on. */
-export const THEME_TAG_MIN_CARDS = 30;
-/** A tag on more cards than this is what cards in general do (a creature, a triggered ability): sharing it says nothing. */
-export const THEME_TAG_MAX_CARDS = 2500;
+/** The theme tag bounds live beside the card grade's jobs, which share them (`@mtg/core/scoring` `grade.ts`). */
+export { THEME_TAG_MAX_CARDS, THEME_TAG_MIN_CARDS };
 
 /** Catches damage: the intact deck reads better than its damaged copy at least this often (plan, owner 2026-12-17). */
 export const CATCHES_DAMAGE_MIN_SHARE = 0.9;

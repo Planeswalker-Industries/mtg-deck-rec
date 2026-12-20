@@ -3,9 +3,20 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import type { Route } from "next";
-import type { Bracket, CardId, CardSummary, DeckAnalysis, DeckBudget, DeckId, DeckInput, DeckPrinting, StatChoices } from "@mtg/core/contract";
+import type {
+  Bracket,
+  CardId,
+  CardSummary,
+  DeckAnalysis,
+  DeckBudget,
+  DeckId,
+  DeckInput,
+  DeckPrinting,
+  StatChoices,
+} from "@mtg/core/contract";
 import { collectionShortfall, type CollectionShortfall } from "@mtg/core/collection";
 import { MAX_DECK_NAME_CHARS } from "@mtg/core/schemas";
+import type { DeckPlacement } from "@mtg/core/journey";
 import type { CollectionSource } from "@/components/collection/use-collection-source";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -57,10 +68,13 @@ export function SaveDeckButton({
   budget,
   competitive,
   printingsFor,
+  placementFor,
   onCancel,
 }: {
   /** The printings the decklist names for a deck (v51), read as the save goes out. */
   printingsFor?: ((deck: DeckInput) => DeckPrinting[]) | undefined;
+  /** Who placed a deck's cards (T135), read as the save goes out. */
+  placementFor?: ((deck: DeckInput) => DeckPlacement) | undefined;
   /** The player's budget (T091), saved with the deck for its owner. */
   budget?: DeckBudget | undefined;
   /** The Tournament (cEDH) switch (v49), saved with the deck. */
@@ -100,7 +114,17 @@ export function SaveDeckButton({
 
   /** Keeps the deck for after sign-in and goes there. */
   function signInToSave(deckName: string, deck: DeckInput) {
-    stashPendingSave({ name: deckName, deck, bracket, original, statChoices, budget, competitive, printings: printingsFor?.(deck) });
+    stashPendingSave({
+      name: deckName,
+      deck,
+      bracket,
+      original,
+      statChoices,
+      budget,
+      competitive,
+      printings: printingsFor?.(deck),
+      placement: placementFor?.(deck),
+    });
     router.push(signInToSaveHref() as Route);
   }
 
@@ -131,6 +155,7 @@ export function SaveDeckButton({
       // A new deck starts off, so only an on switch needs sending.
       ...(competitive ? { competitive: true } : {}),
       ...(printingsFor ? { printings: printingsFor(deck) } : {}),
+      ...placementFor?.(deck),
     });
     setBusy(false);
     if (result.ok) {

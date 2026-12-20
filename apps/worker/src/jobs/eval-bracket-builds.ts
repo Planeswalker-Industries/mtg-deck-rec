@@ -17,7 +17,7 @@ import {
 } from '@mtg/core/commander';
 import { CURVE_CARDS_OFF_MAX } from '@mtg/core/journey';
 import type { Bracket, StatTargets } from '@mtg/core/contract';
-import type { ScoringConfig } from '@mtg/core/scoring';
+import type { GradeInputsOf, ScoringConfig } from '@mtg/core/scoring';
 import type { BracketData } from '../lib/bracket-data';
 import { DATA_DIR } from '../lib/config';
 import { TOPDECK_SOURCE } from '../lib/corpus';
@@ -222,7 +222,7 @@ export function siteBuilds(input: SiteBuildsInput) {
     settings: Settings,
     month: string,
     owned?: ReadonlySet<number>,
-    options: Pick<BuildOptions, 'pairs'> = {},
+    options: Pick<BuildOptions, 'pairs' | 'gradeInputs'> = {},
   ) => {
     const { bracket: asked, competitive } = ask;
     const { corpus } = settings.scoring;
@@ -271,6 +271,8 @@ export interface BracketBuildsInput {
   playedMin: number;
   /** Where that bar reads a card's rate: every bracket, or the asked bracket's band and above (T145). */
   playedBand: PlayedBand;
+  /** With a v5 learned row (T131): each card's grade inputs under a commander set, which its builds read. */
+  gradeInputs?: (key: string, commanderIds: readonly number[]) => GradeInputsOf;
   describe: string;
 }
 
@@ -393,8 +395,24 @@ export function runBracketBuilds(input: BracketBuildsInput): string {
   // Builds as the app makes them, aiming for the same Deck stats targets the checklist grades them against.
   const site = siteBuilds({ data, brackets, grader, cuts, cedhRate });
   const { targetsOf } = site;
-  const buildAt = (commanderIds: readonly number[], model: SetModel, ask: Ask, sets: TargetSets, owned?: ReadonlySet<number>) =>
-    site.buildAt(commanderIds, model, ask, sets, buildSettings, month, owned);
+  const buildAt = (
+    key: string,
+    commanderIds: readonly number[],
+    model: SetModel,
+    ask: Ask,
+    sets: TargetSets,
+    owned?: ReadonlySet<number>,
+  ) =>
+    site.buildAt(
+      commanderIds,
+      model,
+      ask,
+      sets,
+      buildSettings,
+      month,
+      owned,
+      input.gradeInputs ? { gradeInputs: input.gradeInputs(key, commanderIds) } : {},
+    );
   const gradeBuild = (
     name: string,
     commanderIds: readonly number[],
@@ -436,7 +454,7 @@ export function runBracketBuilds(input: BracketBuildsInput): string {
         const { bracket: asked, competitive } = ask;
         for (const mode of ['allCards', 'collection'] as const) {
           const owned = mode === 'collection' ? input.collection : undefined;
-          const built = buildAt(commanderIds, model, ask, sets, owned);
+          const built = buildAt(key, commanderIds, model, ask, sets, owned);
           const cardIds = [...built.nonbasic];
           if (input.scoring.corpus.bandMatched && built.estimate !== read(cardIds, commanderIds).shown)
             throw new Error('Build and independent reading differ for ' + names.get(key));
@@ -507,7 +525,7 @@ export function runBracketBuilds(input: BracketBuildsInput): string {
               model,
               sets,
               ask,
-              buildAt(commanderIds, model, ask, sets, binder.ids),
+              buildAt(key, commanderIds, model, ask, sets, binder.ids),
               binder.ids,
             ),
           });
@@ -530,7 +548,7 @@ export function runBracketBuilds(input: BracketBuildsInput): string {
                 model,
                 sets,
                 ask,
-                buildAt(commanderIds, model, ask, sets, owned),
+                buildAt(key, commanderIds, model, ask, sets, owned),
                 owned,
               ),
             });

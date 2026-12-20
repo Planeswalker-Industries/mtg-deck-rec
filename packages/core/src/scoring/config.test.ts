@@ -18,8 +18,19 @@ describe('scoring config', () => {
     expect(() => parseScoringConfig(broken)).toThrow(/app_config.scoring/);
   });
 
+  it("reads Build's grade switch per mode (T131), absent as off, and refuses one that isn't yes or no", () => {
+    const grade = { collection: true, allCards: false };
+    expect(parseScoringConfig({ ...TEST_SCORING, build: { ...TEST_SCORING.build, grade } }).build.grade).toEqual(grade);
+    expect(parseScoringConfig(TEST_SCORING).build.grade).toBeUndefined();
+    expect(() =>
+      parseScoringConfig({ ...TEST_SCORING, build: { ...TEST_SCORING.build, grade: { collection: 'yes', allCards: false } } }),
+    ).toThrow(/app_config.scoring/);
+  });
+
   it("reads app_config.corpus's scoring settings and ignores the other jobs' keys", () => {
-    expect(parseCorpusSettings({ ...TEST_CORPUS_SETTINGS, collateMaxRemovedShare: 0.1, maxUnresolvedCards: 3 })).toEqual(TEST_CORPUS_SETTINGS);
+    expect(parseCorpusSettings({ ...TEST_CORPUS_SETTINGS, collateMaxRemovedShare: 0.1, maxUnresolvedCards: 3 })).toEqual(
+      TEST_CORPUS_SETTINGS,
+    );
     const { severeSynergyScore: _severe, ...withoutSevere } = TEST_CORPUS_SETTINGS;
     expect(() => parseCorpusSettings(withoutSevere)).toThrow(/app_config.corpus/);
   });

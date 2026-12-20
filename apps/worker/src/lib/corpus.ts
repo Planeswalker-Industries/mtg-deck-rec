@@ -76,7 +76,27 @@ export interface CorpusDeck {
    * out): a yardstick for our estimate, never a score.
    */
   declaredBracket?: number | null;
+  /**
+   * A player's saved deck: the cards of `cardIds` the app placed (Build, Fix Now, Fix's batch Apply, a copied deck),
+   * which card counts leave out (`countedCardIds`); null or absent when none.
+   */
+  appPlacedIds?: readonly number[] | null;
 }
+
+/**
+ * The cards a deck counts toward play rates: its cards without the ones the app placed, as `corpus.counted_card_ids`
+ * gives them to the SQL readers. Deck-level facts (the bracket estimate, the content hash) read `cardIds` whole.
+ */
+export function countedCardIds(deck: { cardIds: Iterable<number>; appPlacedIds?: readonly number[] | null }): readonly number[] {
+  const placed = deck.appPlacedIds;
+  // No marks (nearly every deck): the deck's own list, not a copy, since the evaluation runs this over the whole corpus.
+  if (!placed?.length) return Array.isArray(deck.cardIds) ? (deck.cardIds as readonly number[]) : [...deck.cardIds];
+  const skip = new Set(placed);
+  return [...deck.cardIds].filter((id) => !skip.has(id));
+}
+
+/** A deck holds a card the app placed: Deck stats' shapes (roles, curve, types, lands) leave the whole deck out. */
+export const hasAppPlaced = (deck: { appPlacedIds?: readonly number[] | null }): boolean => (deck.appPlacedIds?.length ?? 0) > 0;
 
 /**
  * Why the aggregate skips a collated deck: the corpus rule's commander half, or what changed in the catalog since the
@@ -212,10 +232,11 @@ export async function* loadCorpusDecks(
       content_hash: string;
       basic_lands: number;
       declared_bracket: number | null;
+      app_placed_card_ids: number[] | null;
     }[]
   >`
     select source, source_deck_id, commander_card_ids, card_ids, to_char(updated_month, 'YYYY-MM') as month,
-           encode(content_hash, 'hex') as content_hash, basic_lands, declared_bracket
+           encode(content_hash, 'hex') as content_hash, basic_lands, declared_bracket, app_placed_card_ids
     from corpus.decks
     where source <> all (${excludeSources as string[]}::text[])
     order by id
@@ -231,6 +252,7 @@ export async function* loadCorpusDecks(
         contentHash: r.content_hash,
         basicLands: r.basic_lands,
         declaredBracket: r.declared_bracket,
+        appPlacedIds: r.app_placed_card_ids,
       };
     }
   }

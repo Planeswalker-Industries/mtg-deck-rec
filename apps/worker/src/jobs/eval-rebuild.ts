@@ -13,7 +13,9 @@ import {
   seededRandom,
   type CardPlayRates,
   type EvalConfig,
+  type GradeInputsOf,
   type Interval,
+  type LearnedRanker,
   type ScoringConfig,
 } from '@mtg/core/scoring';
 import type { BracketData } from '../lib/bracket-data';
@@ -47,17 +49,22 @@ import {
   type EvalDeck,
   type SetModel,
   type Settings,
+  type Training,
 } from './eval-holdout';
+import type { PairShare } from './deck-health';
 import type { HealthScoreRow, ScoreResult } from './health-score';
 import {
+  answerOf,
   brokenRules,
   buildReader,
   builtDeck,
   healthReport,
   REREAD_EVERY_ROWS,
+  type BuildHealth,
   type HealthArm,
   type HealthMode,
   type HealthRow,
+  type ModeResult,
   type Reading,
 } from './rebuild-health';
 
@@ -110,6 +117,11 @@ export const BINDER_STAPLES = 150;
 const MINORITY_SHARE = 0.25;
 /** Graded-deck sample and donor draws come from the seed, so every run sees the same. */
 const SAMPLE_SALT = 'rebuild-sample';
+/**
+ * A sample that leaves out the decks earlier runs of the half read (`--leave-out`, T131 Task 8) draws with its own salt,
+ * so it is a fresh draw and not the remainder of the old one.
+ */
+const FRESH_SAMPLE_SALT = 'rebuild-sample-fresh';
 const DONOR_SALT = 'rebuild-donor';
 /** Decks between progress lines. */
 const PROGRESS_EVERY_DECKS = 100;
@@ -462,6 +474,122 @@ export function pickGate(arms: readonly GateEvidence[]): GatePick {
   return { min: best?.min ?? null, reasons };
 }
 
+/**
+ * How far a grade arm's recovery may fall under v2's before it is out (T131's guard, owner 2026-12-19): one point, as a
+ * share. Recovery rewards copying the crowd, so it guards and never judges.
+ */
+export const GRADE_RECOVERY_GUARD = 0.01;
+
+/** One pool's evidence for a grade arm against the mode's live scorer. */
+export interface GradePoolEvidence {
+  /** As a sentence names the pool: "from a binder". */
+  words: string;
+  /** The share of paired builds where the grade arm's build reads better than the live scorer's on the health score. */
+  share: PairShare;
+  /** Broken Build checklist rules per build: the grade arm's, and the live scorer's on the same pools. */
+  brokenRules: number;
+  liveBrokenRules: number;
+}
+
+/** A grade arm's evidence in one of Build's modes. */
+export interface GradeArmEvidence {
+  id: string;
+  label: string;
+  /** From a collection the binder and the real collections; from all cards one pool. */
+  pools: readonly GradePoolEvidence[];
+  /** Mean recovery, the arm's less v2's (a share): from a collection the binder pass's. */
+  recoveryVsV2: number;
+}
+
+export interface GradePick {
+  /** The arm picked, or null: the mode keeps its live scorer. */
+  pick: string | null;
+  reasons: string[];
+}
+
+/**
+ * The grade arm for one of Build's modes (T131 Task 7, written before the run that applies it): an arm qualifies when its
+ * builds read better than the live scorer's on the health score in at least one pool (the interval clear above an even
+ * split) and worse in none (no interval clear below it), its recovery is no more than `GRADE_RECOVERY_GUARD` under v2's,
+ * and in no pool its builds break more Build checklist rules per build than the live scorer's. The qualifying arm with
+ * the highest mean share over its pools wins, ties to the first listed. None qualifies: the mode keeps its live scorer.
+ */
+export function pickGradeArm(arms: readonly GradeArmEvidence[]): GradePick {
+  const reasons: string[] = [];
+  const qualified: { id: string; share: number }[] = [];
+  for (const arm of arms) {
+    const pools = arm.pools.filter((pool) => pool.share.commanders > 0);
+    const fails: string[] = [];
+    if (pools.length === 0) fails.push('no paired builds');
+    const better = pools.filter((pool) => answerOf(pool.share) === 'first');
+    const worse = pools.filter((pool) => answerOf(pool.share) === 'second');
+    if (pools.length > 0 && better.length === 0)
+      fails.push('its builds read better clearly nowhere (every interval holds 50% or lies under it)');
+    for (const pool of worse) fails.push(`${pool.words} its builds read worse (${shareText(pool.share)})`);
+    if (arm.recoveryVsV2 < -GRADE_RECOVERY_GUARD)
+      fails.push(`recovery ${(arm.recoveryVsV2 * 100).toFixed(1)} points against v2's, past the ${GRADE_RECOVERY_GUARD * 100}-point guard`);
+    for (const pool of pools)
+      if (pool.brokenRules > pool.liveBrokenRules)
+        fails.push(`${pool.words} ${pool.brokenRules.toFixed(2)} broken rules per build against ${pool.liveBrokenRules.toFixed(2)}`);
+    const shares = pools.map((pool) => `${pool.words} ${shareText(pool.share)}`).join(', ');
+    if (fails.length === 0) {
+      qualified.push({ id: arm.id, share: mean(pools.map((pool) => pool.share.mean)) });
+      reasons.push(`${arm.label}: qualifies (${shares})`);
+    } else reasons.push(`${arm.label}: ${fails.join('; ')}`);
+  }
+  // A stable sort keeps the listed order among equal shares.
+  const best = [...qualified].sort((a, b) => b.share - a.share)[0];
+  return { pick: best?.id ?? null, reasons };
+}
+
+const shareText = (share: PairShare) => `${pct(share.mean)}, ${pct(share.low)}–${pct(share.high)}`;
+
+/** The grade arm each of Build's modes froze for the final half (`--grade-pick`), or null: the mode keeps its live scorer. */
+export type GradePicks = Record<Mode, string | null>;
+
+/** The word `--grade-pick` takes for a mode that froze no arm. */
+const NO_PICK = 'none';
+
+/**
+ * Reads `--grade-pick collection=hu,allCards=hu` (`none` for a mode that froze no arm): both modes, each once, each a row
+ * the run was given.
+ */
+export function parseGradePicks(text: string, rowIds: readonly string[]): GradePicks {
+  const picks: Partial<GradePicks> = {};
+  for (const part of text.split(',')) {
+    const [mode, id] = part.split('=').map((s) => s.trim());
+    if (!mode || !id || !(MODES as readonly string[]).includes(mode))
+      throw new Error(`--grade-pick takes collection=<row>,allCards=<row> (or ${NO_PICK}); got "${part}".`);
+    if ((mode as Mode) in picks) throw new Error(`--grade-pick names ${mode} twice.`);
+    if (id !== NO_PICK && !rowIds.includes(id)) throw new Error(`--grade-pick: no grade row "${id}" (rows: ${rowIds.join(', ')}).`);
+    picks[mode as Mode] = id === NO_PICK ? null : id;
+  }
+  for (const mode of MODES) if (!(mode in picks)) throw new Error(`--grade-pick names no arm for ${mode} (use ${mode}=${NO_PICK}).`);
+  return picks as GradePicks;
+}
+
+/**
+ * The graded sample: held-out decks whose commander has at least `REBUILD_MIN_COMMANDER_DECKS` base decks, `count` of
+ * them drawn by seed. With `leaveOut` (the deck ids earlier runs of this half read) those decks are never drawn, and the
+ * draw takes its own salt.
+ */
+export function rebuildSample(
+  heldOut: readonly EvalDeck[],
+  baseDecks: (key: string) => number,
+  seed: number,
+  count: number,
+  leaveOut: ReadonlySet<string> | null = null,
+): { eligible: EvalDeck[]; graded: EvalDeck[]; leftOut: number } {
+  const enough = heldOut.filter((d) => baseDecks(d.key) >= REBUILD_MIN_COMMANDER_DECKS);
+  const eligible = leaveOut ? enough.filter((d) => !leaveOut.has(d.id)) : enough;
+  const salt = leaveOut ? FRESH_SAMPLE_SALT : SAMPLE_SALT;
+  return {
+    eligible,
+    graded: sample(eligible, count, seededRandom(seedFor(seed, salt, 'graded'))),
+    leftOut: enough.length - eligible.length,
+  };
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // The run
 
@@ -470,6 +598,11 @@ export interface LeverArm {
   label: string;
   scorer: Scorer | BuildScorers;
   gate: PairGate;
+  /**
+   * The arm's own learned row, in place of the run's (T131's grade rows): a v5 row builds with the commander's grade
+   * inputs (`CommanderWorld.grade`).
+   */
+  learned?: LearnedRanker;
 }
 
 /** The three arms frozen for the final half (T127, Task 2), in report order; the contrarian control follows them in the binder pass. */
@@ -500,6 +633,22 @@ export const LIVE_GATE: PairGate = { bandMin: LIVE_PAIR_GATE_MIN };
 export const LIVE_ARMS: readonly LeverArm[] = [
   { id: 'blend', label: 'blend', scorer: 'blend', gate: LIVE_GATE },
   { id: 'learned', label: 'learned row (v2)', scorer: 'learned', gate: LIVE_GATE },
+];
+
+/** A fitted card grade row (`eval:ranker --grade`, T131): its arm's id and label, and the row. */
+export interface GradeRow {
+  id: string;
+  label: string;
+  learned: LearnedRanker;
+}
+
+/**
+ * The grade arms (`--grade-rows`, T131): today's two scorers as the live arms build them, the blend first as the base,
+ * then each grade row with the learned scorer in both modes, under the same gate, targets and power limit.
+ */
+export const gradeArms = (rows: readonly GradeRow[]): LeverArm[] => [
+  ...LIVE_ARMS,
+  ...rows.map((row): LeverArm => ({ id: row.id, label: row.label, scorer: 'learned', gate: LIVE_GATE, learned: row.learned })),
 ];
 
 /** An arm's scorer in one of Build's modes. */
@@ -562,6 +711,8 @@ export interface CommanderWorld {
   played: (id: number) => number;
   /** Deck stats' targets for the set, today's and per bracket group: only the live arms aim at them. */
   sets: TargetSets | null;
+  /** Each card's grade inputs under these commanders (T131), as the fit computed them: a v5 arm's build reads them. */
+  grade?: GradeInputsOf | null;
 }
 
 export interface ArmBuildInput {
@@ -586,14 +737,17 @@ export function armBuilder(input: ArmBuildInput) {
   const { data, brackets, site } = input;
   const build = input.build ?? buildFor;
   return (
-    arm: Pick<LeverArm, 'scorer' | 'gate'>,
+    arm: Pick<LeverArm, 'scorer' | 'gate' | 'learned'>,
     world: CommanderWorld,
     owned: ReadonlySet<number> | undefined,
     bracket: Bracket,
     month: string,
-    options: Pick<BuildOptions, 'pairs'> = {},
+    pairs: Pick<BuildOptions, 'pairs'> = {},
   ) => {
-    const settings: Settings = { ...input.settings, scoring: armScoring(input.settings.scoring, arm.scorer, arm.gate) };
+    const scoring = armScoring(input.settings.scoring, arm.scorer, arm.gate);
+    const settings: Settings = { ...input.settings, scoring: arm.learned ? { ...scoring, learned: arm.learned } : scoring };
+    if (arm.learned?.version === 5 && !world.grade) throw new Error('eval:ranker --rebuild: a grade row needs the grade inputs.');
+    const options = arm.learned?.version === 5 && world.grade ? { ...pairs, gradeInputs: world.grade } : pairs;
     if (!site) return build(world.commanderIds, bracket, world.set, settings, data, brackets, month, owned, options);
     if (!world.sets) throw new Error('eval:ranker --rebuild --live: a commander set without Deck stats targets.');
     return site.buildAt(world.commanderIds, world.set, { bracket, competitive: false }, world.sets, settings, month, owned, options);
@@ -660,6 +814,25 @@ export interface RebuildInput {
   keywords: ReadonlyMap<number, readonly string[]>;
   /** With `live`: every build and each graded deck read by the deck-health checks and the score (`--health`, T132). */
   health?: RebuildHealthInput;
+  /**
+   * With `live` and `health`: the card grade's rows built beside today's two scorers (`--grade-rows`, T131), each paired
+   * on the health score against the mode's live scorer, and the arm per mode the development half picks.
+   */
+  grade?: RebuildGradeInput;
+  /** The base side's training (rates and pairs), already built from `base` (the grade's world): not built again. */
+  training?: Training;
+  /** Deck ids earlier runs of this half read (`--leave-out`): never drawn, and the draw is fresh. */
+  leaveOut?: { ids: ReadonlySet<string>; file: string };
+  /** With `grade` on the final half: the arm each mode froze on the development half (`--grade-pick`). */
+  gradePicks?: GradePicks;
+  /** With `gradePicks`: the time of an earlier read of this final half, when `--again` reads it a second time. */
+  readBefore?: string;
+}
+
+export interface RebuildGradeInput {
+  rows: readonly GradeRow[];
+  /** A commander set's grade inputs, through the one function the fit computed its columns with (`gradeInputOf`). */
+  inputsFor: (commanderIds: readonly number[], key: string) => GradeInputsOf;
 }
 
 export interface RebuildHealthInput {
@@ -677,6 +850,8 @@ const HEALTH_ARMS: readonly [HealthArm, HealthArm] = [
   { id: 'blend', name: 'the blend' },
   { id: 'learned', name: 'the learned row' },
 ];
+/** The live arm a scorer names. */
+const healthArmOf = (scorer: Scorer): HealthArm => HEALTH_ARMS.find((arm) => arm.id === scorer)!;
 
 /** Runs the rebuild test and writes `rebuild-<time>.md` under MTG_DATA_DIR/reports; returns the report's path. */
 export function runRebuild(input: RebuildInput): string {
@@ -686,7 +861,10 @@ export function runRebuild(input: RebuildInput): string {
   const learnedSettings: Settings = { ...settings, scoring: input.learnedScoring };
   if (input.live && input.pairGate) throw new Error('eval:ranker --rebuild: --live and --pair-gate are different arms; pick one.');
   if (input.health && !input.live) throw new Error("eval:ranker --rebuild: --health reads the live arms' builds; it goes with --live.");
-  const arms = input.live ? LIVE_ARMS : input.pairGate ? PAIR_GATE_ARMS : LEVER_ARMS;
+  if (input.grade && !input.health)
+    throw new Error('eval:ranker --rebuild: --grade-rows are judged on deck health; they go with --live --health.');
+  const grade = input.grade ?? null;
+  const arms = grade ? gradeArms(grade.rows) : input.live ? LIVE_ARMS : input.pairGate ? PAIR_GATE_ARMS : LEVER_ARMS;
   // The arm every other is read against: v2 for the scorer arms, live for the pair gate's, the blend for the live arms.
   const baseArm = arms[0]!;
   const baseName = input.live ? 'blend' : input.pairGate ? 'live' : 'v2';
@@ -696,11 +874,16 @@ export function runRebuild(input: RebuildInput): string {
   const tagsOf = (id: number) => (input.cardTags.get(id) ?? []).filter((t) => !roleIndexes.has(t));
   const manaValue = (id: number) => data.cards.get(id)?.summary.manaValue ?? 0;
 
-  const training = clock.time('rates', () => buildTraining(aggregate(base, data, brackets, input.topdeckBase), data));
   const trainingDecks = groupBy(base, (d) => d.key);
-  training.pairs = clock.time('pairs', () => trainingPairs(base, trainingDecks, data, settings.pairs));
-  const eligible = heldOut.filter((d) => (trainingDecks.get(d.key)?.length ?? 0) >= REBUILD_MIN_COMMANDER_DECKS);
-  const graded = sample(eligible, input.decks ?? REBUILD_DECKS, seededRandom(seedFor(e.seed, SAMPLE_SALT, 'graded')));
+  const training = input.training ?? clock.time('rates', () => buildTraining(aggregate(base, data, brackets, input.topdeckBase), data));
+  if (!input.training) training.pairs = clock.time('pairs', () => trainingPairs(base, trainingDecks, data, settings.pairs));
+  const { eligible, graded, leftOut } = rebuildSample(
+    heldOut,
+    (key) => trainingDecks.get(key)?.length ?? 0,
+    e.seed,
+    input.decks ?? REBUILD_DECKS,
+    input.leaveOut?.ids ?? null,
+  );
   const donors = donorIndex(base);
   console.log(`eval:ranker --rebuild: ${graded.length} decks graded of ${eligible.length} eligible (${heldOut.length} held out).`);
 
@@ -724,7 +907,23 @@ export function runRebuild(input: RebuildInput): string {
         e.seed,
       )
     : null;
-  const healthRows: Record<Mode | 'real', HealthRow[]> = { collection: [], allCards: [], real: [] };
+  /**
+   * The pairs each pool's health rows read, first against second: the blend against the learned row, or (`--grade-rows`)
+   * each grade row against the mode's live scorer (`LIVE_SCORERS`).
+   */
+  const gradeHealth = grade ? grade.rows.map((row): HealthArm => ({ id: row.id, name: `the ${row.label} row` })) : [];
+  const liveHealthArm = (where: Mode | 'real') => healthArmOf(LIVE_SCORERS[where === 'real' ? 'collection' : where]);
+  const healthPairs = (where: Mode | 'real'): readonly (readonly [HealthArm, HealthArm])[] =>
+    grade ? gradeHealth.map((arm) => [arm, liveHealthArm(where)] as const) : [HEALTH_ARMS];
+  /** One list of health rows per pool and pair: the pool alone for the live arms, with the first arm's id for the grade's. */
+  const healthRows = new Map<string, HealthRow[]>();
+  const rowsKey = (where: Mode | 'real', first: HealthArm) => (grade ? `${where}:${first.id}` : where);
+  const healthRowsOf = (where: Mode | 'real', first: HealthArm) => {
+    const key = rowsKey(where, first);
+    let rows = healthRows.get(key);
+    if (!rows) healthRows.set(key, (rows = []));
+    return rows;
+  };
   const targetSets = new Map<string, TargetSets>();
   const worldOf = (commanderIds: readonly number[], key: string): CommanderWorld => {
     const set = setModel(commanderIds, training, settings, data);
@@ -733,7 +932,7 @@ export function runRebuild(input: RebuildInput): string {
       sets = liveSetup.site.servedTargetsOf(set, (trainingDecks.get(key) ?? []).filter(isPlayerDeck));
       targetSets.set(key, sets);
     }
-    return { commanderIds, set, played: (id) => playedRateOf(set.rates(id)), sets };
+    return { commanderIds, set, played: (id) => playedRateOf(set.rates(id)), sets, grade: grade?.inputsFor(commanderIds, key) ?? null };
   };
 
   /** One arm's build for a commander: from `owned` only, or from every card without it. */
@@ -744,13 +943,16 @@ export function runRebuild(input: RebuildInput): string {
    */
   const buildArms = (mode: Mode, world: CommanderWorld, owned: ReadonlySet<number> | undefined, bracket: Bracket, month: string) => {
     const results = new Map(arms.map((arm) => [arm.id, buildArm(arm, world, owned, bracket, month)] as const));
-    const withoutPairs = new Map<Scorer, Built>();
+    // Keyed by scorer, and by row where an arm carries its own: a grade row's build without pairs is its own.
+    const withoutPairs = new Map<string, Built>();
     const noPairsFor = (arm: LeverArm) => {
       const scorer = scorerIn(arm, mode);
-      let built = withoutPairs.get(scorer);
+      const own = scorer === 'learned' && arm.learned ? arm.learned : null;
+      const key = own ? `${scorer}:${arm.id}` : scorer;
+      let built = withoutPairs.get(key);
       if (!built) {
-        built = buildArm({ scorer, gate: 'none' }, world, owned, bracket, month, { pairs: false });
-        withoutPairs.set(scorer, built);
+        built = buildArm({ scorer, gate: 'none', ...(own ? { learned: own } : {}) }, world, owned, bracket, month, { pairs: false });
+        withoutPairs.set(key, built);
       }
       return built;
     };
@@ -772,50 +974,50 @@ export function runRebuild(input: RebuildInput): string {
     own: Reading | null,
   ) => {
     if (!healthRead || !liveSetup || !world.sets) return;
-    const rows = healthRows[where];
     const sets = world.sets;
-    const builtBy = (arm: HealthArm) => results.get(arm.id)!;
-    const first = builtBy(HEALTH_ARMS[0]);
-    const firstNonland = [...first.nonbasic].filter(isNonland);
-    const arms = Object.fromEntries(
-      HEALTH_ARMS.map((arm) => {
-        const built = builtBy(arm);
-        const checklist = liveSetup.grader.grade({
-          name: '',
-          commanderIds: world.commanderIds,
-          cardIds: [...built.nonbasic],
-          basicEntries: built.basicEntries,
-          asked,
-          competitive: false,
-          ...sets,
-          model: world.set,
-          winRoute: built.winPlan !== null && built.winPlan !== undefined,
-          openSlots: built.open ?? 0,
-          ...(owned ? { owned } : {}),
-        });
-        return [
-          arm.id,
-          {
-            reading: healthRead(builtDeck(world.commanderIds, built, data.basics), `${where}:${arm.id}`, id),
-            brokenRules: brokenRules(checklist),
-            reach: built.estimate - asked,
-          },
-        ];
-      }),
-    );
-    rows.push({
-      group,
-      arms,
-      own,
-      shared:
-        firstNonland.length === 0
-          ? 0
-          : firstNonland.filter((card) => builtBy(HEALTH_ARMS[1]).nonbasic.has(card)).length / firstNonland.length,
-      again:
-        rows.length % REREAD_EVERY_ROWS === 0
-          ? healthRead(builtDeck(world.commanderIds, first, data.basics), `${where}:${HEALTH_ARMS[0].id}:again`, id)
-          : null,
-    });
+    // Each arm's build is read once per pool, whichever pairs it joins: its games' seeds name the pool and the arm.
+    const read = new Map<string, BuildHealth>();
+    const healthOf = (arm: HealthArm): BuildHealth => {
+      const known = read.get(arm.id);
+      if (known) return known;
+      const built = results.get(arm.id)!;
+      const checklist = liveSetup.grader.grade({
+        name: '',
+        commanderIds: world.commanderIds,
+        cardIds: [...built.nonbasic],
+        basicEntries: built.basicEntries,
+        asked,
+        competitive: false,
+        ...sets,
+        model: world.set,
+        winRoute: built.winPlan !== null && built.winPlan !== undefined,
+        openSlots: built.open ?? 0,
+        ...(owned ? { owned } : {}),
+      });
+      const health: BuildHealth = {
+        reading: healthRead(builtDeck(world.commanderIds, built, data.basics), `${where}:${arm.id}`, id),
+        brokenRules: brokenRules(checklist),
+        reach: built.estimate - asked,
+      };
+      read.set(arm.id, health);
+      return health;
+    };
+    for (const [first, second] of healthPairs(where)) {
+      const rows = healthRowsOf(where, first);
+      const firstBuilt = results.get(first.id)!;
+      const firstNonland = [...firstBuilt.nonbasic].filter(isNonland);
+      const secondBuilt = results.get(second.id)!;
+      rows.push({
+        group,
+        arms: { [first.id]: healthOf(first), [second.id]: healthOf(second) },
+        own,
+        shared: firstNonland.length === 0 ? 0 : firstNonland.filter((card) => secondBuilt.nonbasic.has(card)).length / firstNonland.length,
+        again:
+          rows.length % REREAD_EVERY_ROWS === 0
+            ? healthRead(builtDeck(world.commanderIds, firstBuilt, data.basics), `${where}:${first.id}:again`, id)
+            : null,
+      });
+    }
   };
 
   const rows: Record<Mode, DeckRow[]> = { collection: [], allCards: [] };
@@ -929,7 +1131,11 @@ export function runRebuild(input: RebuildInput): string {
   ];
   const lines = [
     `${input.describe} Graded: ${binderRows.length} held-out player decks of the ${half} half whose commander has at least ` +
-      `${REBUILD_MIN_COMMANDER_DECKS} base decks (${eligible.length} eligible, sampled by seed), ${new Set(binderRows.map((r) => r.key)).size} commanders. EDHREC off.`,
+      `${REBUILD_MIN_COMMANDER_DECKS} base decks (${eligible.length} eligible, sampled by seed), ${new Set(binderRows.map((r) => r.key)).size} commanders. EDHREC off.` +
+      (input.leaveOut
+        ? ` A fresh sample: ${leftOut.toLocaleString('en-US')} eligible decks that earlier runs of this half read (${path.basename(input.leaveOut.file)}) left out, the rest drawn with a new salt.`
+        : '') +
+      (input.readBefore ? ` **A second read of this final half (\`--again\`); the first was ${input.readBefore}.**` : ''),
     '',
     liveSetup
       ? `Two arms, Build's two scorers, each named for both modes: the **blend** (the hand-weighted blend, hosted's scorer from a collection) and the ` +
@@ -943,7 +1149,12 @@ export function runRebuild(input: RebuildInput): string {
         `lines; for the rest the group holds too few decks and the overall lines stand in, blended toward typical decks, as on the site. ` +
         `**The power limit** ` +
         `(\`bandMatched\`): a build's mean cEDH rate stays under the next bracket's cut point and aims for its own; the rates ` +
-        `(${liveSetup.ratedCards.toLocaleString('en-US')} cards) and the cut points (${liveSetup.cutsText}) come from the base side only.`
+        `(${liveSetup.ratedCards.toLocaleString('en-US')} cards) and the cut points (${liveSetup.cutsText}) come from the base side only.` +
+        (grade
+          ? ` **The card grade's rows** (T131) build beside them: ${grade.rows.map((row) => row.label).join(' and ')}, each a v5 learned row ` +
+            `with the learned scorer in both modes, under the same gate, targets and power limit. Each card's grade inputs under the ` +
+            `commander come from the function the fit computed its columns with (\`gradeInputOf\`), over the same base decks.`
+          : '')
       : input.pairGate
         ? `${arms.length} arms, each with hosted's scorer per mode (the blend from a collection, v2 from all cards) through Build's own settings ` +
           `(\`app_config.scoring.build\`): **live**, today's gate (\`pairGatePlayedMin\` at ${pct(PAIR_PLAYED_MIN)}: an all-deck pair counts only when ` +
@@ -1012,49 +1223,66 @@ export function runRebuild(input: RebuildInput): string {
     real = pass.counts;
   }
 
-  // Deck health (`--health`): the two scorers' builds on the checks and the score, in each mode, with the guards beside them.
+  // Deck health (`--health`): the two scorers' builds on the checks and the score, in each mode, with the guards beside them;
+  // with `--grade-rows`, each grade row's against the mode's live scorer.
   let answer: string[] = [];
   if (input.health) {
-    const recoveryOf = (mode: Mode) =>
+    const recoveryOf = (mode: Mode, ids: readonly string[]) =>
       Object.fromEntries(
-        HEALTH_ARMS.map(({ id }) => {
+        ids.map((id) => {
           const arm = summaries[mode].arms[id]!;
           return [id, { recovery: interval(arm.recovery), distinctive: interval(arm.distinctive) }];
         }),
       );
-    const binder: HealthMode = {
-      title: 'Build from a collection: the binder pass',
-      words: 'from a binder',
-      over: 'commanders',
-      fromCollection: true,
-      rows: healthRows.collection,
-      recovery: recoveryOf('collection'),
-    };
-    const realCollections: HealthMode = {
-      title: 'Build from a collection: real collections',
-      words: 'from real collections',
-      over: 'collections',
-      fromCollection: true,
-      rows: healthRows.real,
-      recovery: null,
-    };
-    const allCards: HealthMode = {
-      title: 'Build from all cards',
-      words: 'from all cards',
-      over: 'commanders',
-      fromCollection: false,
-      rows: healthRows.allCards,
-      recovery: recoveryOf('allCards'),
+    const modesFor = (pair: readonly [HealthArm, HealthArm] | null): HealthMode[] => {
+      const [first] = pair ?? HEALTH_ARMS;
+      const armsIn = (where: Mode | 'real') => (pair ? ([first, liveHealthArm(where)] as const) : HEALTH_ARMS);
+      const against = (where: Mode | 'real') => (pair ? `: ${first.name} against ${liveHealthArm(where).name}` : '');
+      const ids = (where: Mode | 'real') => armsIn(where).map((arm) => arm.id);
+      const binder: HealthMode = {
+        title: `Build from a collection: the binder pass${against('collection')}`,
+        words: pair ? `from a binder, ${first.name}` : 'from a binder',
+        over: 'commanders',
+        fromCollection: true,
+        rows: healthRows.get(rowsKey('collection', first)) ?? [],
+        recovery: recoveryOf('collection', ids('collection')),
+        ...(pair ? { arms: armsIn('collection') } : {}),
+      };
+      const realCollections: HealthMode = {
+        title: `Build from a collection: real collections${against('real')}`,
+        words: pair ? `from real collections, ${first.name}` : 'from real collections',
+        over: 'collections',
+        fromCollection: true,
+        rows: healthRows.get(rowsKey('real', first)) ?? [],
+        recovery: null,
+        ...(pair ? { arms: armsIn('real') } : {}),
+      };
+      const allCards: HealthMode = {
+        title: `${MODE_TITLE.allCards}${against('allCards')}`,
+        words: pair ? `from all cards, ${first.name}` : 'from all cards',
+        over: 'commanders',
+        fromCollection: false,
+        rows: healthRows.get(rowsKey('allCards', first)) ?? [],
+        recovery: recoveryOf('allCards', ids('allCards')),
+        ...(pair ? { arms: armsIn('allCards') } : {}),
+      };
+      return [binder, ...(input.collections ? [realCollections] : []), allCards];
     };
     const parts = healthReport({
-      arms: HEALTH_ARMS,
-      modes: [binder, ...(input.collections ? [realCollections] : []), allCards],
+      arms: grade
+        ? [
+            { id: 'grade', name: 'the grade row' },
+            { id: 'live', name: "the mode's live scorer" },
+          ]
+        : HEALTH_ARMS,
+      modes: grade ? gradeHealth.flatMap((arm) => modesFor([arm, liveHealthArm('collection')])) : modesFor(null),
       score: input.health.row,
       rowName: input.health.rowName,
       trust: input.health.trust,
       eval: e,
+      ...(grade ? { heading: "the grade rows against each mode's live scorer", t129: false } : {}),
     });
-    answer = parts.answer;
+    answer = grade ? [...gradePickLines(parts.results), ...parts.answer] : parts.answer;
     lines.push(...parts.section);
   }
 
@@ -1134,6 +1362,92 @@ export function runRebuild(input: RebuildInput): string {
       ratedCards: power.rates.size,
       cutsText: POWER_GROUPS.map((g) => `bracket ${g} ${power.cuts[g] === null ? 'none' : pct(power.cuts[g])}`).join(', '),
     };
+  }
+
+  /**
+   * The grade arm each of Build's modes picks (`pickGradeArm`), from the health results: frozen in the plan before any
+   * final-half deck is read.
+   */
+  function gradePickLines(results: readonly ModeResult[]): string[] {
+    if (!grade) return [];
+    const resultOf = (armId: string, where: Mode | 'real') =>
+      results.find(
+        (r) =>
+          r.mode.arms?.[0].id === armId &&
+          (where === 'real'
+            ? r.mode.over === 'collections'
+            : r.mode.over === 'commanders' && r.mode.fromCollection === (where === 'collection')),
+      ) ?? null;
+    const brokenOf = (rows: readonly HealthRow[], id: string) => mean(rows.flatMap((row) => row.arms[id]?.brokenRules ?? []));
+    const evidence = (mode: Mode): GradeArmEvidence[] =>
+      gradeHealth.map((arm) => {
+        const wheres: (Mode | 'real')[] = mode === 'collection' ? ['collection', 'real'] : ['allCards'];
+        const pools = wheres.flatMap((where): GradePoolEvidence[] => {
+          const result = resultOf(arm.id, where);
+          if (!result) return [];
+          const live = liveHealthArm(where);
+          return [
+            {
+              words: result.mode.words.replace(`, ${arm.name}`, ''),
+              share: result.measures[0]!.arms,
+              brokenRules: brokenOf(result.mode.rows, arm.id),
+              liveBrokenRules: brokenOf(result.mode.rows, live.id),
+            },
+          ];
+        });
+        const label = grade.rows.find((row) => row.id === arm.id)!.label;
+        const recoveryVsV2 = summaries[mode].arms[arm.id]!.recovery.mean - summaries[mode].arms[HEALTH_ARMS[1].id]!.recovery.mean;
+        return { id: arm.id, label, pools, recoveryVsV2 };
+      });
+    const out = [
+      `## The pick per mode (${half} half${input.final ? '' : ': frozen before the final half is read'})`,
+      '',
+      `The rule (T131 Task 7, written before this run): a grade row qualifies in a mode when its builds read better than the mode's live ` +
+        `scorer's on the health score in at least one pool, the interval clear above 50%, and worse in none (from a collection the binder ` +
+        `and the real collections are the pools); its recovery is no more than ${GRADE_RECOVERY_GUARD * 100} point under v2's; and in no ` +
+        `pool do its builds break more Build checklist rules per build than the live scorer's. The qualifying row with the highest mean ` +
+        `share wins; none qualifies, the mode keeps its live scorer (${healthArmOf(LIVE_SCORERS.collection).name} from a collection, ` +
+        `${healthArmOf(LIVE_SCORERS.allCards).name} from all cards).`,
+      '',
+    ];
+    if (input.final && input.gradePicks) return verdictOnFinal(input.gradePicks, evidence);
+    for (const mode of MODES) {
+      const { pick, reasons } = pickGradeArm(evidence(mode));
+      const picked = pick ? grade.rows.find((row) => row.id === pick)!.label : null;
+      out.push(`- **${MODE_TITLE[mode]}: ${picked ? `${picked}` : 'none, the live scorer stays'}.** ${reasons.join('. ')}.`);
+    }
+    out.push('');
+    return out;
+  }
+
+  /**
+   * The final half's verdict (T131 Task 8): each mode's frozen arm read by the same rule, alone. It passes when its
+   * builds read better than the live scorer's in one pool and worse in none, within the recovery and checklist guards.
+   */
+  function verdictOnFinal(picks: GradePicks, evidence: (mode: Mode) => GradeArmEvidence[]): string[] {
+    const out = [
+      '## The verdict per mode (final half, read once)',
+      '',
+      `Each mode's arm was frozen on the development half before this run. It passes when its builds read better than the mode's live ` +
+        `scorer's on the health score in at least one pool, the interval clear above 50%, and worse in none (from a collection the binder ` +
+        `and the real collections); its recovery is no more than ${GRADE_RECOVERY_GUARD * 100} point under v2's; and in no pool do its ` +
+        `builds break more Build checklist rules per build than the live scorer's. Otherwise the mode keeps its live scorer.`,
+      '',
+    ];
+    for (const mode of MODES) {
+      const id = picks[mode];
+      const arm = id ? evidence(mode).find((a) => a.id === id) : undefined;
+      if (!id || !arm) {
+        out.push(`- **${MODE_TITLE[mode]}: the live scorer stays.** No grade arm was frozen for this mode.`);
+        continue;
+      }
+      const { pick, reasons } = pickGradeArm([arm]);
+      out.push(
+        `- **${MODE_TITLE[mode]}: ${pick ? `${arm.label} passes` : `the live scorer stays (${arm.label} does not pass)`}.** ${reasons.join('. ')}.`,
+      );
+    }
+    out.push('');
+    return out;
   }
 
   /** The scorer arms' verdict (T127). */

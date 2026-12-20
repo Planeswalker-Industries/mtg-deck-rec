@@ -103,14 +103,21 @@ select must_fail('only known sources reach the corpus',
          'edhrec', 'zz-layers-edhrec', array[:sol], array[:sol], '2026-10-01', '\x00'),
   'check');
 
+select must_fail('a crawled deck carries no app-placed cards (T135)',
+  format('insert into corpus.decks (source, source_deck_id, commander_card_ids, color_identity, card_ids, basic_lands, updated_month, content_hash, app_placed_card_ids) values (%L, %L, %L, 0, %L, 0, %L, %L, %L)',
+         'archidekt', 'zz-layers-placed', array[:sol], array[:sol], '2026-10-01', '\x00', array[:sol]),
+  'decks_app_placed_user_only');
+
 -- A player's deck leaves the corpus the moment the deck is deleted.
 insert into auth.users (id, instance_id, aud, role, email, encrypted_password, created_at, updated_at)
 values ('eeeeeeee-0000-4000-8000-000000000001', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated',
         'layers-player@test.invalid', '', now(), now());
 insert into public.decks (user_id, name) values ('eeeeeeee-0000-4000-8000-000000000001', 'zz layers deck')
 returning id as user_deck \gset
-insert into corpus.decks (source, source_deck_id, user_deck_id, commander_card_ids, color_identity, card_ids, basic_lands, updated_month, content_hash)
-values ('user', :'user_deck', :'user_deck', array[:sol], 0, array[:sol], 0, '2026-10-01', '\x00');
+insert into corpus.decks (source, source_deck_id, user_deck_id, commander_card_ids, color_identity, card_ids, basic_lands, updated_month, content_hash, app_placed_card_ids)
+values ('user', :'user_deck', :'user_deck', array[:sol], 0, array[:sol], 0, '2026-10-01', '\x00', array[:sol]);
+select chk('a player''s deck may carry the cards the app placed',
+  exists (select 1 from corpus.decks where source = 'user' and source_deck_id = :'user_deck' and app_placed_card_ids = array[:sol]));
 delete from public.decks where id = :'user_deck';
 select chk('deleting a player''s deck removes it from the corpus',
   not exists (select 1 from corpus.decks where source = 'user' and source_deck_id = :'user_deck'));
