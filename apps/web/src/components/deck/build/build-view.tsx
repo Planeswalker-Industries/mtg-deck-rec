@@ -47,6 +47,7 @@ import {
   PAGE_TITLE,
   SECTION_TITLE,
   FOCUS_RING,
+  PLATE_COLUMNS,
 } from "@/lib/constants";
 import { asOfSuffix, formatUsd, fromPrice } from "@/lib/format";
 import { ShuffleDeck } from "../shuffle-deck";
@@ -653,7 +654,7 @@ function BuildCards({
   const entries = sortCards(unsorted, sort, (e) => e.card);
   if (view === "plates") {
     return (
-      <ul aria-label={label} className="grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
+      <ul aria-label={label} className={PLATE_COLUMNS}>
         {entries.map(({ card, quantity, note }) => (
           <CardPlate
             key={card.id}

@@ -37,6 +37,7 @@ import {
   PHONE_HIT_AREA,
   SEAL_BUTTON,
   PAGE_TITLE,
+  PLATE_COLUMNS,
 } from "@/lib/constants";
 import type { DeckPageData } from "@/lib/server/deck-page";
 import { cardCategoryLabel } from "@/lib/labels";
@@ -333,7 +334,7 @@ export function DeckAssemble({
             onToggle={() => toggleGroup(group.key)}
           >
             {view === "plates" ? (
-              <ul aria-label={group.label} className="grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
+              <ul aria-label={group.label} className={PLATE_COLUMNS}>
                 {group.entries.map(({ card, quantity }) => (
                   <CardPlate
                     key={card.id}

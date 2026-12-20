@@ -9,7 +9,7 @@ import { CardBack } from "@/components/deck/card-back";
 import { DealtCard } from "./dealt-card";
 import { ZoomableCard, type ZoomPrintings } from "./card-zoom";
 import { OwnedCorner } from "./owned-corner";
-import { FOCUS_RING } from "@/lib/constants";
+import { FOCUS_RING, GRID_COLUMNS } from "@/lib/constants";
 
 export interface PocketItem {
   card: CardSummary;
@@ -103,9 +103,6 @@ function MarkedImage({
 
 /** A found card's image (Assemble): faded and grey, its artist line still readable. */
 const FOUND_IMAGE = "opacity-50 grayscale";
-
-/** The grid's columns, shared with its loading state so the backs sit where the cards will land. */
-export const GRID_COLUMNS = "grid grid-cols-3 gap-x-2 gap-y-4 @md:grid-cols-4 @xl:grid-cols-5 @3xl:grid-cols-6";
 
 /**
  * A pocket grid still loading: card backs in the pockets the cards will fill. Each card then arrives face down too

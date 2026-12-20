@@ -37,7 +37,7 @@ import { useCollectionEditor } from "./use-collection-editor";
 import { useCollectionView, useSharedCollectionView } from "./use-collection-view";
 import { ErrorText } from "@/components/ui/error-text";
 import { Sheet, SHEET_STACK } from "@/components/ui/sheet";
-import { PAGE_TITLE, SECTION_TITLE } from "@/lib/constants";
+import { PAGE_TITLE, PLATE_COLUMNS, SECTION_TITLE } from "@/lib/constants";
 
 const ALL_SETS = "all";
 const OTHER_SETS = "other";
@@ -63,7 +63,7 @@ export function CollectionView({ top }: { top?: ReactNode }) {
       <RecentDecksReady value={view.status !== "loading"}>{top}</RecentDecksReady>
       {view.status === "loading" && (
         <PageLoading shape="grid" label="Loading your collection" view="collection">
-          <LoadProgress loaded={view.loaded} total={view.total} label="Loading your collection" />
+          <LoadProgress loaded={view.loaded} total={view.total} />
         </PageLoading>
       )}
       {view.status === "error" && (
@@ -123,14 +123,14 @@ function EmptyView({ signedIn }: { signedIn: boolean }) {
 }
 
 /** A collection load's count and bar, under the shuffle's label once the size is known. */
-function LoadProgress({ loaded, total, label }: { loaded: number; total: number; label: string }) {
+function LoadProgress({ loaded, total }: { loaded: number; total: number }) {
   if (total === 0) return null;
   return (
     <>
       <p className="tabular-nums">
         {count(loaded)} of {count(total)} cards
       </p>
-      <ProgressBar value={Math.round((loaded / total) * 100)} label={label} className="w-48" />
+      <ProgressBar value={Math.round((loaded / total) * 100)} label="Cards loaded" className="w-48" />
     </>
   );
 }
@@ -148,7 +148,7 @@ export function SharedCollectionView({ code }: { code: string }) {
     <div className={SHEET_STACK}>
       {view.status === "loading" && (
         <PageLoading shape="grid" label="Loading the collection" view="collection">
-          <LoadProgress loaded={view.loaded} total={view.total} label="Loading the collection" />
+          <LoadProgress loaded={view.loaded} total={view.total} />
         </PageLoading>
       )}
       {view.status === "error" && (
@@ -450,7 +450,7 @@ function CollectionBrowser({
             {editableCards ? (
               editableCards(COLLECTION_GROUP_LABELS[group], groupItems)
             ) : view === "plates" ? (
-              <ul aria-label={COLLECTION_GROUP_LABELS[group]} className="grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
+              <ul aria-label={COLLECTION_GROUP_LABELS[group]} className={PLATE_COLUMNS}>
                 {groupItems.map((item) => (
                   <CardPlate
                     key={item.catalogCard.id}

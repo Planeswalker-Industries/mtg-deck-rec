@@ -1,16 +1,19 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type CSSProperties, type ReactNode } from "react";
 import { cn } from "cn";
-import { GRID_COLUMNS } from "@/components/cards/pocket-grid";
 import { ShuffleStack } from "@/components/deck/shuffle-deck";
 import { useDeckView, type DeckViewPage } from "@/components/decks/deck-view";
 import { Sheet, SHEET_STACK } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
-import { CARD_SHAPE } from "@/lib/constants";
+import { CARD_SHAPE, GRID_COLUMNS, PLATE_COLUMNS } from "@/lib/constants";
 
-/** How long the shuffle holds back before it fades in: `--animate-page-loading-in`'s delay in globals.css. */
+/** How long the shuffle holds back before it fades in: a quick load shows only the outline, never a flash of cards. */
 const SHOW_DELAY_MS = 250;
+/** The fade in after the hold: short, so the shuffle reads as arriving rather than blinking on. */
+const FADE_MS = 200;
+/** The layer's fade (keyframes `page-loading-in`, globals.css): in CSS, so it runs from the server's HTML unhydrated. */
+const FADE_IN: CSSProperties = { animation: `page-loading-in ${FADE_MS}ms ease-out ${SHOW_DELAY_MS}ms both` };
 /**
  * A loader that mounts this soon after one that had shown went away is the same wait handed on (a page's server
  * fallback giving way to its browser load): it shows at once, so the shuffle doesn't blink out and back.
@@ -20,9 +23,7 @@ const HANDOFF_MS = 500;
 const GRID_POCKETS = 18;
 /** The list outline's plates: a phone's screen of them in one column, a few rows at three across. */
 const LIST_PLATES = 24;
-/** A card list's columns, as the collection and deck pages lay their plates (`deck-cards.tsx`, `collection-view.tsx`). */
-const PLATE_COLUMNS = "grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3";
-/** The form outline's fields under its big box. */
+/** The form outline's fields. */
 const FORM_FIELDS = 3;
 
 /** When a loader that had shown its shuffle last went away (the page clock), or never. */
@@ -63,12 +64,12 @@ function Cards({ plates }: { plates: boolean }) {
   );
 }
 
-function FormBody() {
+/** `box`: the page's big box, a decklist to paste or a file to drop (the deck tool, an import); not on a small form. */
+function FormBody({ box }: { box: boolean }) {
   return (
     <div className="flex flex-col gap-4">
       <Block className="h-4 w-2/3" />
-      {/* The page's big box: a decklist to paste, a file to drop. */}
-      <Block className="h-96 w-full" />
+      {box && <Block className="h-96 w-full" />}
       {Array.from({ length: FORM_FIELDS }, (_, i) => (
         <Block key={i} className="h-11 w-full" />
       ))}
@@ -118,7 +119,7 @@ function Outline({ shape, plates }: { shape: PageLoadingShape; plates: boolean }
   return (
     <Sheet as="div" className="flex flex-col gap-4">
       <Block className="h-8 w-1/2" />
-      <FormBody />
+      <FormBody box />
     </Sheet>
   );
 }
@@ -129,7 +130,9 @@ function Outline({ shape, plates }: { shape: PageLoadingShape; plates: boolean }
  * load shows only the outline. The layer lets every tap through, so the header and its links stay in reach while the
  * page loads.
  *
- * `inSheet` draws the outline's body alone, for a wait inside a sheet that already holds the page's heading. `view`
+ * `inSheet` draws the outline's body alone, for a wait inside a sheet that already holds the page's heading. The sheet
+ * isolates its stacking, so the shade layers inside it: fine while that sheet is the page's last, as on the account,
+ * feedback and My decks pages, but a sheet after it would paint over the shade. `view`
  * names the page whose Images or List choice (`useDeckView`) the outline's cards follow; without it they are images.
  * `children` sit under the label: a count and a bar for a load that knows its length (the collection).
  */
@@ -149,17 +152,16 @@ export function PageLoading({
   // The server and the first render show the page's default view; the player's own choice follows at once.
   const [remembered] = useDeckView(view);
   const plates = view !== undefined && remembered === "plates";
-  const body = shape === "form" ? <FormBody /> : <Cards plates={plates} />;
-  // A hand-off from a loader that had already shown: no hold, no fade. Read once, in the browser only.
-  const [handedOn] = useState(
-    () => typeof performance !== "undefined" && lastShownGoneAt !== null && performance.now() - lastShownGoneAt < HANDOFF_MS,
-  );
+  const body = shape === "form" ? <FormBody box={false} /> : <Cards plates={plates} />;
+  const labelId = useId();
+  // A hand-off from a loader that had fully shown: no hold, no fade. On the server nothing has gone yet, so false.
+  const [handedOn] = useState(() => lastShownGoneAt !== null && performance.now() - lastShownGoneAt < HANDOFF_MS);
 
   useEffect(() => {
     const mountedAt = performance.now();
     return () => {
       const goneAt = performance.now();
-      if (handedOn || goneAt - mountedAt >= SHOW_DELAY_MS) lastShownGoneAt = goneAt;
+      if (handedOn || goneAt - mountedAt >= SHOW_DELAY_MS + FADE_MS) lastShownGoneAt = goneAt;
     };
   }, [handedOn]);
 
@@ -170,17 +172,17 @@ export function PageLoading({
       </div>
       <div
         role="status"
-        aria-label={label}
+        aria-labelledby={labelId}
         // A tour waits behind it (`tour-dom.ts`): nothing on the page is ready to explain yet.
         data-shuffle
-        className={cn(
-          "pointer-events-none fixed inset-0 z-30 flex flex-col items-center justify-center gap-4 bg-(--scrim)",
-          !handedOn && "animate-page-loading-in",
-        )}
+        className="pointer-events-none fixed inset-0 z-30 flex flex-col items-center justify-center gap-4 bg-(--scrim)"
+        style={handedOn ? undefined : FADE_IN}
       >
-        <ShuffleStack synced />
+        <ShuffleStack />
         <div className="flex max-w-xs flex-col items-center gap-1.5 rounded-lg border border-seam bg-sleeve px-4 py-2 text-center text-sm shadow-lift">
-          <p className="font-semibold">{label}</p>
+          <p id={labelId} className="font-semibold">
+            {label}
+          </p>
           {children}
         </div>
       </div>

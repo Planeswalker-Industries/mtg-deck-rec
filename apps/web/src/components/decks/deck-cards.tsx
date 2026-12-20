@@ -20,7 +20,7 @@ import { Button } from "@/components/ui/button";
 import type { DeckPageData } from "@/lib/server/deck-page";
 import { cardCategoryLabel } from "@/lib/labels";
 import { Sheet } from "@/components/ui/sheet";
-import { SECTION_TITLE } from "@/lib/constants";
+import { PLATE_COLUMNS, SECTION_TITLE } from "@/lib/constants";
 
 /**
  * A saved deck's cards: the 99 by type, then the changes from the original when there are any. A toolbar strip with
@@ -120,7 +120,7 @@ export function DeckCards({
               </span>
             </h2>
             {view === "plates" ? (
-              <ul aria-label={cardCategoryLabel[group.category]} className="grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
+              <ul aria-label={cardCategoryLabel[group.category]} className={PLATE_COLUMNS}>
                 {group.cards.map(({ card, quantity }) => (
                   <CardPlate key={card.id} card={card} quantity={quantity} href={`/card/${card.slug}`} />
                 ))}

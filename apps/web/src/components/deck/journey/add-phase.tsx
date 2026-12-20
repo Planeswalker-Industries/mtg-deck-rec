@@ -7,7 +7,8 @@ import type { AddSuggestion, CardSummary } from "@mtg/core/contract";
 import { shortOfTarget, type StatLine } from "@mtg/core/journey";
 import { cn } from "cn";
 import type { Route } from "next";
-import { PocketGrid } from "@/components/cards/pocket-grid";
+import { CardPanelLoading } from "@/components/cards/card-panel";
+import { PocketGrid, PocketGridLoading } from "@/components/cards/pocket-grid";
 import { PageTour } from "@/components/tour/page-tour";
 import { tourPending } from "@/lib/tour-store";
 import { useChipsFor } from "../deck-stats/stat-preview";
@@ -237,6 +238,10 @@ export function AddPhase({
   // some to show (owner, 2026-11-24). Off once the player answers a card.
   const chipsFor = useChipsFor();
   const [tourFirst, setTourFirst] = useState(() => tourPending("add"));
+  // The step's first list shuffles, as a page load does; the reload after each choice waits on a card back instead
+  // (owner, 2026-12-19: shuffling is for page loads, one card loading shows its back).
+  const [dealt, setDealt] = useState(false);
+  if (!dealt && addState.status === "ready") setDealt(true);
   const onClearFilter = () => changeFilter(null);
   const adds = journey.state?.adds ?? [];
   const open = journey.openSlots;
@@ -274,7 +279,16 @@ export function AddPhase({
   const body = (() => {
     // A full deck has nothing to add: Add moves on (to Combos when there are any).
     if (room === 0) return <StepDone journey={journey} message="The deck is at 100." onNext={toNext} />;
-    if (addState.status === "loading" || addState.status === "idle") return <ShuffleDeck label="Finding cards to add" />;
+    if (addState.status === "loading" || addState.status === "idle") {
+      if (!dealt) return <ShuffleDeck label="Finding cards to add" />;
+      return view === "list" ? (
+        <PocketGridLoading count={LIST_SUGGESTIONS} label="Finding cards to add" />
+      ) : (
+        <div className="mx-auto w-full max-w-2xl">
+          <CardPanelLoading label="Finding cards to add" />
+        </div>
+      );
+    }
     if (addState.status === "error") return <PanelError message={addState.message} />;
     if (queue.length === 0)
       return <RunOut journey={journey} open={open} onNext={toNext} nextLabel={nextLabel} onShowUnowned={onShowUnowned} />;
