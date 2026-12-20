@@ -23,7 +23,7 @@ import { getCardAlternatives, getCardPage, getCorpusCredits } from "@/lib/server
 import { cardDescription, cardTitle } from "@/lib/seo-text";
 import { shareMetadata } from "@/lib/share-metadata";
 import { NOT_INDEXED } from "@/lib/server/indexing";
-import { AFFILIATE_DISCLOSURE, SEAL_BUTTON, TEXT_LINK, LABEL_TITLE, PAGE_TITLE, SECTION_TITLE } from "@/lib/constants";
+import { AFFILIATE_DISCLOSURE, SEAL_BUTTON, TEXT_LINK, LABEL_TITLE, PAGE_TITLE, SECTION_TITLE, UPGRADE_DECK_HREF } from "@/lib/constants";
 import { affiliateOn, cardBuyLink, OUTBOUND } from "@/lib/affiliate";
 import { PriceLink } from "@/components/cards/price-link";
 import { DeckSources } from "@/components/cards/deck-sources";
@@ -203,6 +203,12 @@ async function CardDetails({ params }: Pick<PageProps<"/card/[slug]">, "params">
               {commanderSlug && (
                 <Link href={`/commander/${commanderSlug}`} className={cn(buttonVariants({ variant: "outline" }), "bg-background/70")}>
                   {name} as a commander
+                </Link>
+              )}
+              {/* A card Commander bans can't go in a deck, so only a legal one offers it. */}
+              {card.legalCommander === "legal" && (
+                <Link href={UPGRADE_DECK_HREF} className={cn(TEXT_LINK, "inline-flex min-h-11 items-center sm:min-h-0")}>
+                  Upgrade a deck with {name}
                 </Link>
               )}
               <a href={card.scryfallUri} className={cn(TEXT_LINK, "inline-flex min-h-11 items-center sm:min-h-0")}>

@@ -20,6 +20,7 @@ import { cn } from "cn";
 import { ColorIdentity } from "@/components/deck/color-identity";
 import { ArtPlate } from "@/components/ui/art-plate";
 import { SEAL_BUTTON, SECTION_TITLE, FOCUS_RING, TEXT_LINK } from "@/lib/constants";
+import { buildCommanderLinkText } from "@/lib/cards";
 import { formatAge, formatDeckCount } from "@/lib/labels";
 import type { ShowcaseCommander, ShowcaseDeck } from "@/lib/server/home-showcase";
 import { useIsClient } from "@/lib/use-is-client";
@@ -303,7 +304,8 @@ function Highlight({ commander, showArt }: { commander: ShowcaseCommander; showA
       </div>
 
       <Link href={commander.href} className={cn(SEAL_BUTTON, "w-full")}>
-        Build with this Commander
+        {/* A fixture entry the catalog didn't supply has its name alone. */}
+        {buildCommanderLinkText(card ? [card, ...(commander.partner ? [commander.partner] : [])] : [commander])}
         <ArrowRight aria-hidden className="size-4 transition-transform group-hover:translate-x-0.5" />
       </Link>
     </div>

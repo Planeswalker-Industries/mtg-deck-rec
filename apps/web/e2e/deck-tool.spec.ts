@@ -420,7 +420,7 @@ test("a tournament build under bracket 5 says it is as close as it gets, with Di
 test("commander page builds its commander", async ({ page }) => {
   test.skip(!process.env.E2E_LOCAL_DATA, "commander pages need the corpus (E2E_LOCAL_DATA)");
   await page.goto("/commander/liesa-forgotten-archangel");
-  await page.getByRole("link", { name: "Build this Commander" }).click();
+  await page.getByRole("link", { name: "Build a Liesa deck" }).click();
   await expect(page).toHaveURL(/\/build\?commander=liesa-forgotten-archangel/);
   // The plate shows the linked commander in place of the search box, ready to build. Next keeps the commander page
   // mounted but hidden, its heading and art credit carrying the name too, so only the shown plate counts.
