@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { memo, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import Image from "next/image";
 import { Check, Crown, Minus, Plus, Repeat2, Trash2 } from "lucide-react";
@@ -8,7 +8,7 @@ import type { CardSummary } from "@mtg/core/contract";
 import { cn } from "cn";
 import { useShownCard } from "./card-printings";
 import { DealtCard } from "./dealt-card";
-import { usePlateCascade } from "./use-plate-cascade";
+import { usePlateInk } from "./use-plate-ink";
 import { ZoomableCard, type ZoomPrintings } from "@/components/cards/card-zoom";
 import { ManaCost } from "@/components/cards/mana-cost";
 import { displayName } from "@/lib/cards";
@@ -82,10 +82,11 @@ function RowButton({ label, onClick, tone, children }: { label: string; onClick:
  * focusing it) floats the whole card beside it; pressing it enlarges the card (whose press opens `href`, the card's
  * page), or selects it where the plate is a choice
  * (`onSelect`). Without actions it is read-only, as on Done. `mark` edges it in the job's colour: a card cut (struck
- * through, unless `struck` is false) or added. Plates a visitor's action brings cascade in as they come into view
- * (`usePlateCascade`).
+ * through, unless `struck` is false) or added. Plates a visitor's action brings are painted in with an ink brush as
+ * they come into view (`usePlateInk`). Memoised: in a long list only the plates whose own props changed re-render, so a
+ * list passes stable callbacks (`usePlatePresence`'s `gone`, `useKeyedCallback`).
  */
-export function CardPlate({
+export const CardPlate = memo(function CardPlate({
   card,
   quantity,
   commander = false,
@@ -105,7 +106,12 @@ export function CardPlate({
   tourTarget,
   printings,
   href,
+  leaving = false,
+  onGone,
 }: {
+  /** A filter hid it: it erases where it stands, then `onGone` (`usePlatePresence`). Shown again, it paints back in. */
+  leaving?: boolean;
+  onGone?: (() => void) | undefined;
   /** The card's page, opened from the enlarged card (not where the plate is a choice, `onSelect`). */
   href?: string | undefined;
   /** Printings the enlarged card flips through (the collection's owned printings). */
@@ -144,7 +150,7 @@ export function CardPlate({
   const [preview, setPreview] = useState<{ top: number; left: number } | null>(null);
   const drag = useRef<{ pointerId: number; x: number; y: number } | null>(null);
   const [dragX, setDragX] = useState(0);
-  usePlateCascade(row);
+  const ink = usePlateInk(row, card, art, leaving, onGone);
 
   const swipeHandlers = onSwipeAway
     ? {
@@ -207,6 +213,7 @@ export function CardPlate({
       {art && (
         <span
           aria-hidden
+          data-ink-art
           className={cn(
             "pointer-events-none absolute inset-y-0 right-0 w-3/5 [mask-image:linear-gradient(to_right,transparent,black_55%)]",
             found && FOUND_ART,
@@ -223,7 +230,9 @@ export function CardPlate({
       )}
       <span className={cn("relative flex min-w-0 items-center gap-2 text-on-art", found ? FOUND_INK : "text-(--wood-ink)")}>
         {quantity > 1 && <span className="shrink-0 font-mono text-sm tabular-nums">{quantity}×</span>}
-        <span className={cn("truncate text-sm font-semibold", struck && "line-through decoration-cut decoration-2")}>{name}</span>
+        <span data-ink-name className={cn("truncate text-sm font-semibold", struck && "line-through decoration-cut decoration-2")}>
+          {name}
+        </span>
         {commander && <Crown aria-label="Commander" className="size-4 shrink-0 text-(--wood-ink)/80" />}
         {showCost && <ManaCost cost={card.manaCost} className="text-sm" />}
         {card.gameChanger && (
@@ -239,6 +248,8 @@ export function CardPlate({
   return (
     <li
       ref={row}
+      // Erasing (a filter hid it): blank paper, not something to press, focus or read out.
+      inert={leaving}
       className={cn(
         "group/row relative grid overflow-hidden rounded-lg border bg-sleeve",
         slim ? "h-11 sm:h-9" : "h-12",
@@ -285,7 +296,7 @@ export function CardPlate({
         </ZoomableCard>
       )}
       {hasActions && (
-        <div className="flex items-center gap-0.5 border-l border-seam bg-sleeve px-1">
+        <div data-ink-actions className="flex items-center gap-0.5 border-l border-seam bg-sleeve px-1">
           {onQuantity && (
             <>
               <RowButton label={`One fewer ${name}`} onClick={() => onQuantity(quantity - 1)}>
@@ -323,6 +334,7 @@ export function CardPlate({
           </div>,
           document.body,
         )}
+      {ink}
     </li>
   );
-}
+});

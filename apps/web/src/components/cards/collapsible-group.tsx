@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
 import { cn } from "cn";
+import { PlateScope } from "@/components/cards/plate-scope";
 import { Sheet, type SheetPadding } from "@/components/ui/sheet";
 import { SECTION_TITLE, FOCUS_RING } from "@/lib/constants";
 
@@ -31,7 +32,7 @@ export function CollapsibleGroup({
   children: ReactNode;
 }) {
   return (
-    <Sheet padding={padding} aria-labelledby={`${id}-heading`} className="flex flex-col gap-2">
+    <Sheet data-plate-panel padding={padding} aria-labelledby={`${id}-heading`} className="flex flex-col gap-2">
       <h2 id={`${id}-heading`}>
         <button
           type="button"
@@ -45,7 +46,8 @@ export function CollapsibleGroup({
           {count !== undefined && <span className="font-mono text-base font-normal text-muted-foreground">{count}</span>}
         </button>
       </h2>
-      {open && <div id={id}>{children}</div>}
+      {/* A closed group's plates go with it, not erased over the groups that move up. */}
+      <PlateScope active={open}>{open && <div id={id}>{children}</div>}</PlateScope>
     </Sheet>
   );
 }

@@ -15,6 +15,9 @@ import {
 import { sortCards } from "@mtg/core/journey";
 import { CardFilters, EMPTY_CARD_FILTERS, hasCardFilters, matchesCardFilters, type CardFilterValue } from "@/components/cards/card-filters";
 import { CardPlate } from "@/components/cards/card-plate";
+import { PlateScope } from "@/components/cards/plate-scope";
+import { usePlatePresence } from "@/components/cards/use-plate-presence";
+import { useKeyedCallback } from "@/components/cards/use-keyed-callback";
 import type { ZoomPrintings } from "@/components/cards/card-zoom";
 import { CollapsibleGroup } from "@/components/cards/collapsible-group";
 import { PocketGrid } from "@/components/cards/pocket-grid";
@@ -325,14 +328,18 @@ function CollectionBrowser({
   const [collapsed, setCollapsed] = useState<ReadonlySet<CollectionGroup>>(new Set());
   const [view, setView] = useDeckView("collection");
   const [sort, setSort] = useCardSort("collection");
+  // The filter bar answers at once; the list follows at a lower priority, rendered between frames.
+  const listFilters = useDeferredValue(filters);
+  const listSetValue = useDeferredValue(setValue);
+  const listSort = useDeferredValue(sort);
 
   const majorSets = useMemo(() => majorSetsNewestFirst(sets), [sets]);
   const majorCodes = useMemo(() => new Set(majorSets.map((s) => s.code)), [majorSets]);
   const hasOtherSets = useMemo(() => items.some((i) => i.setCodes.some((code) => !majorCodes.has(code))), [items, majorCodes]);
 
   const groups = useMemo(() => {
-    const setFilter = toSetFilter(setValue);
-    const matching = { ...filters, query: deferredQuery };
+    const setFilter = toSetFilter(listSetValue);
+    const matching = { ...listFilters, query: deferredQuery };
     const byGroup = new Map<CollectionGroup, CollectionViewItem[]>();
     for (const item of items) {
       if (!matchesSet(item.setCodes, setFilter, majorCodes)) continue;
@@ -344,11 +351,34 @@ function CollectionBrowser({
     }
     return COLLECTION_GROUPS.flatMap((group) => {
       const inGroup = byGroup.get(group);
-      return inGroup ? [{ group, items: sortCards(inGroup, sort, (item) => item.card) }] : [];
+      return inGroup ? [{ group, items: sortCards(inGroup, listSort, (item) => item.card) }] : [];
     });
-  }, [items, filters, setValue, majorCodes, deferredQuery, sort]);
+  }, [items, listFilters, listSetValue, majorCodes, deferredQuery, listSort]);
 
   const shown = groups.reduce((n, g) => n + g.items.length, 0);
+  // Stable per item, so only the plates whose own state changed re-render (`CardPlate` is memoised).
+  const printingsOf = useKeyedCallback((item: CollectionViewItem) => printingsFor(item, onChoosePrinting));
+  const [trailing] = useState(() => new WeakMap<CollectionViewItem, ReactNode>());
+  const trailingOf = (item: CollectionViewItem) => {
+    let node = trailing.get(item);
+    if (!node) {
+      node = <PlatePrinting item={item} />;
+      trailing.set(item, node);
+    }
+    return node;
+  };
+  // As plates, the cards a filter hides erase before the groups take their new shape.
+  const present = usePlatePresence(
+    groups,
+    (g) => g.group,
+    (g) => g.items,
+    (item) => item.catalogCard.id,
+    (g) => view === "plates" && !editableCards && !collapsed.has(g.group),
+  );
+  const visibleGroups =
+    view === "plates" && !editableCards
+      ? present
+      : groups.map((g) => ({ group: g, entries: g.items.map((entry) => ({ entry, leaving: false, gone: () => {} })) }));
   const filtering = hasCardFilters(filters) || setValue !== ALL_SETS;
   const allCollapsed = groups.length > 0 && groups.every((g) => collapsed.has(g.group));
 
@@ -430,58 +460,62 @@ function CollectionBrowser({
         }
       />
 
-      {groups.length === 0 ? (
-        <Sheet as="div" className="flex flex-col items-start gap-2">
-          <p>No cards in {whose} collection match those filters.</p>
-          <Button type="button" variant="outline" onClick={clearFilters}>
-            Clear filters
-          </Button>
-        </Sheet>
-      ) : (
-        groups.map(({ group, items: groupItems }) => (
-          <CollapsibleGroup
-            key={group}
-            id={`collection-${group}`}
-            label={COLLECTION_GROUP_LABELS[group]}
-            count={count(groupItems.length)}
-            open={!collapsed.has(group)}
-            onToggle={() => toggleGroup(group)}
-          >
-            {editableCards ? (
-              editableCards(COLLECTION_GROUP_LABELS[group], groupItems)
-            ) : view === "plates" ? (
-              <ul aria-label={COLLECTION_GROUP_LABELS[group]} className="grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
-                {groupItems.map((item) => (
-                  <CardPlate
-                    key={item.catalogCard.id}
-                    card={item.card}
-                    quantity={item.quantity}
-                    printings={() => printingsFor(item, onChoosePrinting)}
-                    trailing={<PlatePrinting item={item} />}
-                    href={`/card/${item.catalogCard.slug}`}
-                  />
-                ))}
-              </ul>
-            ) : (
-              <PocketGrid
-                zoomable
-                label={COLLECTION_GROUP_LABELS[group]}
-                items={groupItems.map((item) => ({
-                  card: item.card,
-                  href: `/card/${item.catalogCard.slug}`,
-                  printings: () => printingsFor(item, onChoosePrinting),
-                  caption: (
-                    <span className="flex flex-wrap gap-x-2 text-muted-foreground">
-                      {item.quantity > 1 && <span className="font-mono">×{item.quantity}</span>}
-                      <Price item={item} />
-                    </span>
-                  ),
-                }))}
-              />
-            )}
-          </CollapsibleGroup>
-        ))
-      )}
+      <PlateScope active={view === "plates" && !editableCards}>
+        {visibleGroups.length === 0 ? (
+          <Sheet as="div" className="flex flex-col items-start gap-2">
+            <p>No cards in {whose} collection match those filters.</p>
+            <Button type="button" variant="outline" onClick={clearFilters}>
+              Clear filters
+            </Button>
+          </Sheet>
+        ) : (
+          visibleGroups.map(({ group: { group, items: groupItems }, entries }) => (
+            <CollapsibleGroup
+              key={group}
+              id={`collection-${group}`}
+              label={COLLECTION_GROUP_LABELS[group]}
+              count={count(groupItems.length)}
+              open={!collapsed.has(group)}
+              onToggle={() => toggleGroup(group)}
+            >
+              {editableCards ? (
+                editableCards(COLLECTION_GROUP_LABELS[group], groupItems)
+              ) : view === "plates" ? (
+                <ul aria-label={COLLECTION_GROUP_LABELS[group]} className="grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
+                  {entries.map(({ entry: item, leaving, gone }) => (
+                    <CardPlate
+                      key={item.catalogCard.id}
+                      leaving={leaving}
+                      onGone={gone}
+                      card={item.card}
+                      quantity={item.quantity}
+                      printings={printingsOf(item)}
+                      trailing={trailingOf(item)}
+                      href={`/card/${item.catalogCard.slug}`}
+                    />
+                  ))}
+                </ul>
+              ) : (
+                <PocketGrid
+                  zoomable
+                  label={COLLECTION_GROUP_LABELS[group]}
+                  items={groupItems.map((item) => ({
+                    card: item.card,
+                    href: `/card/${item.catalogCard.slug}`,
+                    printings: () => printingsFor(item, onChoosePrinting),
+                    caption: (
+                      <span className="flex flex-wrap gap-x-2 text-muted-foreground">
+                        {item.quantity > 1 && <span className="font-mono">×{item.quantity}</span>}
+                        <Price item={item} />
+                      </span>
+                    ),
+                  }))}
+                />
+              )}
+            </CollapsibleGroup>
+          ))
+        )}
+      </PlateScope>
     </>
   );
 }
