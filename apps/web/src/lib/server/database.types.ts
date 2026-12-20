@@ -3462,7 +3462,6 @@ export type Database = {
         Returns: undefined
       }
       shared_collection: { Args: { p_code: string }; Returns: Json }
-      sitemap_slugs: { Args: never; Returns: Json }
       start_collection_import: {
         Args: { p_mode: string; p_source_app: string }
         Returns: number
