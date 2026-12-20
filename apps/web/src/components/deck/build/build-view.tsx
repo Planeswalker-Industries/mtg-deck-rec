@@ -18,6 +18,7 @@ import {
   type CardFilterValue,
 } from "@/components/cards/card-filters";
 import { CardPlate } from "@/components/cards/card-plate";
+import { PlateScope } from "@/components/cards/plate-scope";
 import { CardZoomLayer } from "@/components/cards/card-zoom";
 import { CommanderPlate } from "@/components/cards/commander-plate";
 import { PocketGrid } from "@/components/cards/pocket-grid";
@@ -653,25 +654,27 @@ function BuildCards({
   const entries = sortCards(unsorted, sort, (e) => e.card);
   if (view === "plates") {
     return (
-      <ul aria-label={label} className="grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
-        {entries.map(({ card, quantity, note }) => (
-          <CardPlate
-            key={card.id}
-            card={card}
-            quantity={quantity}
-            mark={mark}
-            onSelect={onSelect ? () => onSelect(card.id) : undefined}
-            // The note goes at the end of the row, as the shopping list puts its prices; the mana cost makes room for it.
-            // Every other card shows its price there (T102), a copy's price for a stack of basics.
-            {...(note !== undefined
-              ? {
-                  showCost: false,
-                  trailing: <span className="px-1 font-mono text-xs whitespace-nowrap text-muted-foreground">{note}</span>,
-                }
-              : { trailing: <PriceTag price={card.price} lower className="mx-1 text-xs whitespace-nowrap text-muted-foreground" /> })}
-          />
-        ))}
-      </ul>
+      <PlateScope>
+        <ul aria-label={label} className="grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
+          {entries.map(({ card, quantity, note }) => (
+            <CardPlate
+              key={card.id}
+              card={card}
+              quantity={quantity}
+              mark={mark}
+              onSelect={onSelect ? () => onSelect(card.id) : undefined}
+              // The note goes at the end of the row, as the shopping list puts its prices; the mana cost makes room for it.
+              // Every other card shows its price there (T102), a copy's price for a stack of basics.
+              {...(note !== undefined
+                ? {
+                    showCost: false,
+                    trailing: <span className="px-1 font-mono text-xs whitespace-nowrap text-muted-foreground">{note}</span>,
+                  }
+                : { trailing: <PriceTag price={card.price} lower className="mx-1 text-xs whitespace-nowrap text-muted-foreground" /> })}
+            />
+          ))}
+        </ul>
+      </PlateScope>
     );
   }
   return (
