@@ -1,5 +1,6 @@
 import type { NextConfig } from "next";
 import { HTML_LIMITED_BOT_UA_RE } from "next/dist/shared/lib/router/utils/html-bots";
+import { BUILD_DECK_HREF, DECK_TOOL_BUILD, DECK_TOOL_PARAM, DECK_TOOL_UPGRADE, UPGRADE_DECK_HREF } from "./src/lib/constants";
 
 // 31 days: public files keep their name only while their content stays the same; a changed image gets a new name.
 const IMAGE_CACHE_TTL_S = 2_678_400;
@@ -23,6 +24,19 @@ const nextConfig: NextConfig = {
   // app's folder, so the files are named for the route's trace.
   outputFileTracingIncludes: {
     "/api/admin/tickets": ["../../docs/tasks_open.md", "../../docs/tasks_closed.md"],
+  },
+  // The deck tool's two addresses are one page (app/deck/page.tsx), told apart by `tool`; the visitor's own query
+  // merges in. One page segment behind both keeps the tool mounted when a build moves on from /build to /upgrade. Before
+  // the filesystem, and after the proxy, which sees the visitor's address (and redirects a visitor's own /deck).
+  async rewrites() {
+    return {
+      beforeFiles: [
+        { source: BUILD_DECK_HREF, destination: `/deck?${DECK_TOOL_PARAM}=${DECK_TOOL_BUILD}` },
+        { source: UPGRADE_DECK_HREF, destination: `/deck?${DECK_TOOL_PARAM}=${DECK_TOOL_UPGRADE}` },
+      ],
+      afterFiles: [],
+      fallback: [],
+    };
   },
   images: {
     // Scryfall images are hotlinked `unoptimized` (browsers fetch them from Scryfall, so they cost no Vercel transfer).

@@ -479,7 +479,7 @@ test("the bare tool pages are indexable; with a query they are noindex, canonica
   for (const path of ["/build", "/upgrade"]) {
     await page.goto(path);
     await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", new RegExp(`${path}$`));
-    await expect(page.getByRole("heading", { level: 2, name: /^How the / })).toBeVisible();
+    await expect(page.locator("#tool-about")).toHaveText(/^How the /);
     expect(await page.locator('meta[name="robots"]').count(), path).toBe(0);
   }
   await page.goto("/build?commander=not-a-commander");

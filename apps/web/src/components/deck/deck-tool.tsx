@@ -891,10 +891,9 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
     if (!outcome.parsed) return false;
     deckBuild.reset();
     setPicked(null);
-    // Off the picker's address: a refresh now offers this deck back, instead of the commander picker. The native
-    // history call changes the address without a navigation, which to another page would start a new tool and lose
-    // this deck; Next keeps usePathname in step with it.
-    if (buildStart) window.history.replaceState(null, "", UPGRADE_DECK_HREF);
+    // Off the picker's address: a refresh now offers this deck back, instead of the commander picker. Both addresses
+    // are the one deck page (next.config.ts rewrites), so the tool stays mounted.
+    if (buildStart) router.replace(UPGRADE_DECK_HREF, { scroll: false });
     setEditing(false);
     setMode(next);
     if (next === "upgrade" && outcome.analysis) setOpeningRound(true);
