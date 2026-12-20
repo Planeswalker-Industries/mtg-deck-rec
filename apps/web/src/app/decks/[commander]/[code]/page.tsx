@@ -58,7 +58,7 @@ export async function generateMetadata({ params }: PageProps<"/decks/[commander]
 
 export default function DeckPage({ params, searchParams }: PageProps<"/decks/[commander]/[code]">) {
   return (
-    <Suspense fallback={<PageLoading shape="art" label="Loading deck" />}>
+    <Suspense fallback={<PageLoading shape="art" label="Loading deck" view="deck" />}>
       <DeckDetails params={params} searchParams={searchParams} />
     </Suspense>
   );

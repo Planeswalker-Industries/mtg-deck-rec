@@ -62,7 +62,7 @@ export function CollectionView({ top }: { top?: ReactNode }) {
     <div className={SHEET_STACK}>
       <RecentDecksReady value={view.status !== "loading"}>{top}</RecentDecksReady>
       {view.status === "loading" && (
-        <PageLoading shape="grid" label="Loading your collection">
+        <PageLoading shape="grid" label="Loading your collection" view="collection">
           <LoadProgress loaded={view.loaded} total={view.total} label="Loading your collection" />
         </PageLoading>
       )}
@@ -147,7 +147,7 @@ export function SharedCollectionView({ code }: { code: string }) {
   return (
     <div className={SHEET_STACK}>
       {view.status === "loading" && (
-        <PageLoading shape="grid" label="Loading the collection">
+        <PageLoading shape="grid" label="Loading the collection" view="collection">
           <LoadProgress loaded={view.loaded} total={view.total} label="Loading the collection" />
         </PageLoading>
       )}

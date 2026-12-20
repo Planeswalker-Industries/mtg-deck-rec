@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { cn } from "cn";
 import { GRID_COLUMNS } from "@/components/cards/pocket-grid";
 import { ShuffleStack } from "@/components/deck/shuffle-deck";
+import { useDeckView, type DeckViewPage } from "@/components/decks/deck-view";
 import { Sheet, SHEET_STACK } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { CARD_SHAPE } from "@/lib/constants";
@@ -17,7 +18,11 @@ const SHOW_DELAY_MS = 250;
 const HANDOFF_MS = 500;
 /** The grid outline's pockets: two rows at six across, enough to fill a phone's screen at three. */
 const GRID_POCKETS = 18;
-/** The form outline's fields. */
+/** The list outline's plates: a phone's screen of them in one column, a few rows at three across. */
+const LIST_PLATES = 24;
+/** A card list's columns, as the collection and deck pages lay their plates (`deck-cards.tsx`, `collection-view.tsx`). */
+const PLATE_COLUMNS = "grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3";
+/** The form outline's fields under its big box. */
 const FORM_FIELDS = 3;
 
 /** When a loader that had shown its shuffle last went away (the page clock), or never. */
@@ -36,7 +41,17 @@ function Block({ className }: { className?: string }) {
   return <Skeleton className={cn("bg-seam", className)} />;
 }
 
-function GridBody() {
+/** The cards as the page will show them: whole images in pockets, or one plate a card (the player's List view). */
+function Cards({ plates }: { plates: boolean }) {
+  if (plates) {
+    return (
+      <div className={PLATE_COLUMNS}>
+        {Array.from({ length: LIST_PLATES }, (_, i) => (
+          <Block key={i} className="h-12 w-full" />
+        ))}
+      </div>
+    );
+  }
   return (
     <div className="@container">
       <div className={GRID_COLUMNS}>
@@ -52,6 +67,8 @@ function FormBody() {
   return (
     <div className="flex flex-col gap-4">
       <Block className="h-4 w-2/3" />
+      {/* The page's big box: a decklist to paste, a file to drop. */}
+      <Block className="h-96 w-full" />
       {Array.from({ length: FORM_FIELDS }, (_, i) => (
         <Block key={i} className="h-11 w-full" />
       ))}
@@ -60,10 +77,8 @@ function FormBody() {
   );
 }
 
-const BODY: Record<PageLoadingShape, () => ReactNode> = { grid: GridBody, art: GridBody, form: FormBody };
-
 /** The outline as the page's own sheets: an opening sheet with its title, then the body's sheets. */
-function Outline({ shape }: { shape: PageLoadingShape }) {
+function Outline({ shape, plates }: { shape: PageLoadingShape; plates: boolean }) {
   if (shape === "grid") {
     return (
       <>
@@ -77,7 +92,7 @@ function Outline({ shape }: { shape: PageLoadingShape }) {
         </Sheet>
         <Sheet as="div" className="flex flex-col gap-4">
           <Block className="h-7 w-40" />
-          <GridBody />
+          <Cards plates={plates} />
         </Sheet>
       </>
     );
@@ -95,7 +110,7 @@ function Outline({ shape }: { shape: PageLoadingShape }) {
         </Sheet>
         <Sheet as="div" className="flex flex-col gap-4">
           <Block className="h-7 w-40" />
-          <GridBody />
+          <Cards plates={plates} />
         </Sheet>
       </>
     );
@@ -113,20 +128,27 @@ function Outline({ shape }: { shape: PageLoadingShape }) {
  * it. The shuffle holds back a quarter second, so a quick load shows only the outline. The shuffle's layer lets every
  * tap through, so the header and its links stay in reach while the page loads.
  *
- * `inSheet` draws the outline's body alone, for a wait inside a sheet that already holds the page's heading.
+ * `inSheet` draws the outline's body alone, for a wait inside a sheet that already holds the page's heading. `view`
+ * names the page whose Images or List choice (`useDeckView`) the outline's cards follow; without it they are images.
  * `children` sit under the label: a count and a bar for a load that knows its length (the collection).
  */
 export function PageLoading({
   shape,
   label,
   inSheet = false,
+  view,
   children,
 }: {
   shape: PageLoadingShape;
   label: string;
   inSheet?: boolean;
+  view?: DeckViewPage;
   children?: ReactNode;
 }) {
+  // The server and the first render show the page's default view; the player's own choice follows at once.
+  const [remembered] = useDeckView(view);
+  const plates = view !== undefined && remembered === "plates";
+  const body = shape === "form" ? <FormBody /> : <Cards plates={plates} />;
   // A hand-off from a loader that had already shown: no hold, no fade. Read once, in the browser only.
   const [handedOn] = useState(
     () => typeof performance !== "undefined" && lastShownGoneAt !== null && performance.now() - lastShownGoneAt < HANDOFF_MS,
@@ -140,12 +162,10 @@ export function PageLoading({
     };
   }, [handedOn]);
 
-  const Body = BODY[shape];
-
   return (
     <>
       <div aria-hidden className={cn("pointer-events-none select-none", !inSheet && SHEET_STACK)}>
-        {inSheet ? <Body /> : <Outline shape={shape} />}
+        {inSheet ? body : <Outline shape={shape} plates={plates} />}
       </div>
       <div
         role="status"

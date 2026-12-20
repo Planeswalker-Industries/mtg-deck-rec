@@ -30,7 +30,7 @@ export async function generateMetadata({ params }: PageProps<"/decks/[commander]
  */
 export default function AssemblePage({ params, searchParams }: PageProps<"/decks/[commander]/[code]/assemble">) {
   return (
-    <Suspense fallback={<PageLoading shape="art" label="Loading deck" />}>
+    <Suspense fallback={<PageLoading shape="art" label="Loading deck" view="assemble" />}>
       <Assemble params={params} searchParams={searchParams} />
     </Suspense>
   );

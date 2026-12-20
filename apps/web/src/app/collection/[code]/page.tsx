@@ -24,7 +24,7 @@ export async function generateMetadata({ params }: PageProps<"/collection/[code]
 
 export default function SharedCollectionPage({ params }: PageProps<"/collection/[code]">) {
   return (
-    <Suspense fallback={<PageLoading shape="grid" label="Loading collection" />}>
+    <Suspense fallback={<PageLoading shape="grid" label="Loading collection" view="collection" />}>
       <SharedCollection params={params} />
     </Suspense>
   );
