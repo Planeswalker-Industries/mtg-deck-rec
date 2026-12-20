@@ -17,6 +17,7 @@ import { CardFilters, EMPTY_CARD_FILTERS, hasCardFilters, matchesCardFilters, ty
 import { CardPlate } from "@/components/cards/card-plate";
 import { PlateScope, usePlateMotionBusy } from "@/components/cards/plate-scope";
 import { usePlatePresence } from "@/components/cards/use-plate-presence";
+import { FIRST_SCREEN_PLATES, FIRST_SCREEN_POCKETS, PlateInFrames } from "@/components/cards/plate-in-frames";
 import { useKeyedCallback } from "@/components/cards/use-keyed-callback";
 import type { ZoomPrintings } from "@/components/cards/card-zoom";
 import { CollapsibleGroup } from "@/components/cards/collapsible-group";
@@ -382,6 +383,12 @@ function CollectionBrowser({
       ? present
       : groups.map((g) => ({ group: g, entries: g.items.map((entry) => ({ entry, leaving: false, gone: () => {} })) }));
   const filtering = hasCardFilters(filters) || setValue !== ALL_SETS;
+  // How many cards the open groups above each group show: the first screen's mount at once, the rest a few a frame.
+  const cardsAbove = new Map<CollectionGroup, number>();
+  visibleGroups.reduce((above, { group: g, entries }) => {
+    cardsAbove.set(g.group, above);
+    return collapsed.has(g.group) ? above : above + entries.length;
+  }, 0);
   const allCollapsed = groups.length > 0 && groups.every((g) => collapsed.has(g.group));
   const motionBusy = usePlateMotionBusy() || listPending;
 
@@ -488,22 +495,30 @@ function CollectionBrowser({
                 editableCards(COLLECTION_GROUP_LABELS[group], groupItems)
               ) : view === "plates" ? (
                 <ul aria-label={COLLECTION_GROUP_LABELS[group]} className={PLATE_COLUMNS}>
-                  {entries.map(({ entry: item, leaving, gone }) => (
-                    <CardPlate
+                  {entries.map(({ entry: item, leaving, gone }, index) => (
+                    // A large collection's plates mount a few a frame after the first screen, never all in one task.
+                    <PlateInFrames
                       key={item.catalogCard.id}
+                      immediate={(cardsAbove.get(group) ?? 0) + index < FIRST_SCREEN_PLATES}
                       leaving={leaving}
                       onGone={gone}
-                      card={item.card}
-                      quantity={item.quantity}
-                      printings={printingsOf(item)}
-                      trailing={trailingOf(item)}
-                      href={`/card/${item.catalogCard.slug}`}
-                    />
+                    >
+                      <CardPlate
+                        leaving={leaving}
+                        onGone={gone}
+                        card={item.card}
+                        quantity={item.quantity}
+                        printings={printingsOf(item)}
+                        trailing={trailingOf(item)}
+                        href={`/card/${item.catalogCard.slug}`}
+                      />
+                    </PlateInFrames>
                   ))}
                 </ul>
               ) : (
                 <PocketGrid
                   zoomable
+                  immediateCount={Math.max(0, FIRST_SCREEN_POCKETS - (cardsAbove.get(group) ?? 0))}
                   label={COLLECTION_GROUP_LABELS[group]}
                   items={groupItems.map((item) => ({
                     card: item.card,
