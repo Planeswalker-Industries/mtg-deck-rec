@@ -77,7 +77,7 @@ export async function saveDeckAction(input: Parameters<ActionsApi["saveDeck"]>[0
 
 /**
  * Reopens one of the caller's decks in the tool. A read, but a Server Action rather than a page read: the tool is a
- * client component that decides what to open after it mounts, and /deck stays a static shell.
+ * client component that decides what to open after it mounts, and /upgrade stays a static shell.
  */
 export async function openSavedDeckAction(input: Parameters<ActionsApi["openSavedDeck"]>[0]): ReturnType<ActionsApi["openSavedDeck"]> {
   const parsed = parseInput(openSavedDeckInputSchema, input);

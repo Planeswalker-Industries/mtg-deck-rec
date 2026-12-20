@@ -8,17 +8,19 @@ import { expect, test, type Page } from "@playwright/test";
  */
 
 /**
- * Pages whose load sends one Server Action with no arguments: the deck tool asks `getAccountCollectionAction` whether
- * the visitor is signed in. For a signed-out visitor it reads only the session cookie, so it touches no database.
+ * Pages whose load sends one Server Action with no arguments: the deck tool (Build, Upgrade) asks
+ * `getAccountCollectionAction` whether the visitor is signed in. For a signed-out visitor it reads only the session
+ * cookie, so it touches no database.
  */
-const LOAD_ACTION_PATHS = new Set(["/deck"]);
+const LOAD_ACTION_PATHS = new Set(["/build", "/upgrade"]);
 
 /** Cold serverless starts on production can take several seconds per page. */
 const PAGE_TIMEOUT_MS = 30_000;
 
 const PAGES = [
   { path: "/", heading: "Build better decks." },
-  { path: "/deck", heading: null },
+  { path: "/build", heading: null },
+  { path: "/upgrade", heading: null },
   { path: "/card/sol-ring", heading: "Sol Ring" },
   { path: "/commander/liesa-forgotten-archangel", heading: "Liesa, Forgotten Archangel" },
   { path: "/privacy", heading: null },
@@ -86,7 +88,7 @@ test("the card page links its price to TCGplayer", async ({ page }) => {
 });
 
 test("the deck tool offers the decklist box", async ({ page }) => {
-  await page.goto("/deck", { timeout: PAGE_TIMEOUT_MS });
+  await page.goto("/upgrade", { timeout: PAGE_TIMEOUT_MS });
   await expect(page.getByRole("textbox", { name: "Decklist" })).toBeVisible({ timeout: PAGE_TIMEOUT_MS });
   await expect(page.getByRole("button", { name: "Analyze deck", exact: true })).toBeVisible();
 });

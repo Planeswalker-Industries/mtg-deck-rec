@@ -129,7 +129,7 @@ async function DeckDetails({ params, searchParams }: PageProps<"/decks/[commande
                   <Link href={`${deckPath}/edit` as Route} className={HEADER_SECONDARY}>
                     Edit
                   </Link>
-                  <Link href={{ pathname: "/deck", query: { deck: deck.code } }} className={HEADER_SECONDARY}>
+                  <Link href={{ pathname: "/upgrade", query: { deck: deck.code } }} className={HEADER_SECONDARY}>
                     Upgrade
                   </Link>
                   {query[DECK_EDIT_PARAM] === DECK_EDIT_VALUE && <OwnerEditResume deckId={deck.id} deckPath={deckPath} />}

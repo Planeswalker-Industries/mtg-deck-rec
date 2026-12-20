@@ -45,7 +45,7 @@ test("a collection imported before signing in moves to the account and drives ow
   await page.reload();
   await expect(summary.getByText(/Saved to your account/)).toBeVisible({ timeout: 30_000 });
 
-  await page.goto("/deck");
+  await page.goto("/upgrade");
   await page.getByRole("button", { name: "Use sample deck" }).click();
   await page.getByRole("button", { name: "Analyze deck" }).click();
   const recs = page.getByRole("region", { name: "Recommendations" });
@@ -207,7 +207,7 @@ test("Upload a collection's return: an account with a collection goes straight b
 }) => {
   test.skip(!mailpit, "needs the local mail catcher (E2E_MAILPIT_URL)");
   test.setTimeout(SYNC_TEST_TIMEOUT_MS);
-  const returnPath = `/collection/import?next=${encodeURIComponent("/deck")}&ifEmpty=1`;
+  const returnPath = `/collection/import?next=${encodeURIComponent("/upgrade")}&ifEmpty=1`;
 
   // A new account has nothing yet, so the import page stays.
   // signIn waits for a bare path, so it lands on the import page and the return path is opened from there.
@@ -225,5 +225,5 @@ test("Upload a collection's return: an account with a collection goes straight b
 
   // Coming back with a collection in the account goes straight on to `next`.
   await page.goto(returnPath);
-  await page.waitForURL((url) => url.pathname === "/deck", { timeout: SYNC_WAIT_MS });
+  await page.waitForURL((url) => url.pathname === "/upgrade", { timeout: SYNC_WAIT_MS });
 });

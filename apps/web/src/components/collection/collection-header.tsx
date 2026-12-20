@@ -177,7 +177,7 @@ export function CollectionOwnerActions({ editing, onToggleEditing }: { editing: 
   }
   return (
     <>
-      <Link href="/deck" className={SEAL_BUTTON}>
+      <Link href="/upgrade" className={SEAL_BUTTON}>
         Use in the deck tool
       </Link>
       <Button type="button" size="lg" variant="outline" aria-pressed={false} onClick={onToggleEditing}>

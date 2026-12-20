@@ -12,7 +12,7 @@ export default function NotFound() {
         Nothing lives at this address. Check the spelling of the card or commander, or paste your decklist to get recommendations.
       </p>
       <div className="flex flex-wrap gap-2">
-        <Link href="/deck" className={SEAL_BUTTON}>
+        <Link href="/upgrade" className={SEAL_BUTTON}>
           Upgrade a deck
         </Link>
         <Link href="/" className={SEAL_OUTLINE_BUTTON}>

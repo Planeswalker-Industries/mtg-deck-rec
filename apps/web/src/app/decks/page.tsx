@@ -35,7 +35,7 @@ export default function DecksPage() {
         </div>
         {/* The two ways to a new deck, side by side: bring a list, or start from a commander. */}
         <div className="flex flex-wrap gap-2">
-          <Link href="/deck" className={SEAL_OUTLINE_BUTTON}>
+          <Link href="/upgrade" className={SEAL_OUTLINE_BUTTON}>
             Paste a decklist
           </Link>
           <Link href={BUILD_DECK_HREF as Route} className={SEAL_BUTTON}>

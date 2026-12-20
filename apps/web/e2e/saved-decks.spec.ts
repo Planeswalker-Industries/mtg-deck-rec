@@ -45,7 +45,7 @@ test("saves a deck with its last edit, the deckbuilder saves every change, and t
   await expect(page.getByRole("heading", { name: "No decks saved yet." })).toBeVisible();
 
   // Build a deck in the tool and save it.
-  await page.goto("/deck");
+  await page.goto("/upgrade");
   await page.getByRole("button", { name: "Use sample deck" }).click();
   await page.getByRole("button", { name: "Analyze deck" }).click();
   await page
@@ -111,7 +111,7 @@ test("a saved deck has its own page, and hiding it keeps strangers out", async (
   const email = `deckpage-${Date.now()}@test.invalid`;
   await signIn(page, request, email, "/decks");
 
-  await page.goto("/deck");
+  await page.goto("/upgrade");
   await page.getByRole("button", { name: "Use sample deck" }).click();
   await page.getByRole("button", { name: "Analyze deck" }).click();
   await page
@@ -194,7 +194,7 @@ test("reopens a saved deck in the tool, and edits go back to it", async ({ page,
   const email = `reopen-${Date.now()}@test.invalid`;
   await signIn(page, request, email, "/decks");
 
-  await page.goto("/deck");
+  await page.goto("/upgrade");
   await page.getByRole("button", { name: "Use sample deck" }).click();
   const decklist = await page.getByRole("textbox", { name: "Decklist" }).inputValue();
   await page.getByRole("button", { name: "Analyze deck" }).click();
@@ -211,7 +211,7 @@ test("reopens a saved deck in the tool, and edits go back to it", async ({ page,
   await page.goto("/decks");
   await page.getByRole("listitem").first().hover();
   await page.getByRole("link", { name: /^Upgrade .* in the deck tool$/ }).click();
-  await page.waitForURL(/\/deck\?deck=[A-Za-z0-9]{8,32}$/);
+  await page.waitForURL(/\/upgrade\?deck=[A-Za-z0-9]{8,32}$/);
 
   await expect(savedDeckMenu(page)).toHaveAccessibleName("Saved deck: Saved", { timeout: 60_000 });
   // The deck came back analysed, not as an empty box.
@@ -248,7 +248,7 @@ test("saving a journey's result keeps the original, which the deck page compares
   await signIn(page, request, email, "/decks");
 
   // A short Chulane deck with one off-colour card, which Fix trades out first.
-  await page.goto("/deck");
+  await page.goto("/upgrade");
   await page
     .getByRole("textbox", { name: "Decklist" })
     .fill(
@@ -310,7 +310,7 @@ test("saving asks to add the cards the collection lacks, and explicit add adds t
   const summary = page.getByRole("region", { name: "Saved collection" });
   await expect(summary.getByText(/Saved to your account/)).toBeVisible({ timeout: 30_000 });
 
-  await page.goto("/deck");
+  await page.goto("/upgrade");
   await page.getByRole("button", { name: "Use sample deck" }).click();
   await page.getByRole("button", { name: "Analyze deck" }).click();
   await page
@@ -337,7 +337,7 @@ test("a saved deck shows its owner's collection coverage in its deckbuilder, not
   await page.getByRole("button", { name: "Import collection", exact: true }).click();
   await expect(page.getByText(/Saved to your account/)).toBeVisible({ timeout: 30_000 });
 
-  await page.goto("/deck");
+  await page.goto("/upgrade");
   await page.getByRole("button", { name: "Use sample deck" }).click();
   await page.getByRole("button", { name: "Analyze deck" }).click();
   await page
@@ -366,7 +366,7 @@ test("a saved deck page offers its missing cards to buy", async ({ page, request
   await page.getByRole("button", { name: "Import collection", exact: true }).click();
   await expect(page.getByText(/Saved to your account/)).toBeVisible({ timeout: 30_000 });
 
-  await page.goto("/deck");
+  await page.goto("/upgrade");
   await page.getByRole("button", { name: "Use sample deck" }).click();
   await page.getByRole("button", { name: "Analyze deck" }).click();
   await page

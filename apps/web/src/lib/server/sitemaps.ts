@@ -1,4 +1,5 @@
 import { INDEX_LETTERS, indexLetterOf } from "@/lib/commander-letters";
+import { BUILD_DECK_HREF, UPGRADE_DECK_HREF } from "@/lib/constants";
 import { SITE_URL } from "@/lib/site";
 import type { CommanderIndexEntry } from "./commander-index";
 import type { IndexedCard } from "./indexing";
@@ -39,8 +40,9 @@ function latest(times: readonly (string | undefined)[]): string | undefined {
 }
 
 /**
- * The indexable pages that aren't cards or commanders: the home page, /privacy, /commanders and every letter page with
- * commanders (a letter with none is noindex). A letter page changes when one of its commanders' stats do.
+ * The indexable pages that aren't cards or commanders: the home page, the deck tool's two starts (Build, Upgrade),
+ * /privacy, /commanders and every letter page with commanders (a letter with none is noindex). A letter page changes
+ * when one of its commanders' stats do.
  */
 function pageEntries(index: readonly CommanderIndexEntry[]): SitemapEntry[] {
   const byLetter = new Map<string, string[]>();
@@ -52,7 +54,14 @@ function pageEntries(index: readonly CommanderIndexEntry[]): SitemapEntry[] {
     const times = byLetter.get(letter);
     return times ? [{ path: `/commanders/${letter}`, lastModified: latest(times) }] : [];
   });
-  return [{ path: "" }, { path: "/privacy" }, { path: "/commanders", lastModified: latest(index.map((e) => e.computedAt)) }, ...letters];
+  return [
+    { path: "" },
+    { path: BUILD_DECK_HREF },
+    { path: UPGRADE_DECK_HREF },
+    { path: "/privacy" },
+    { path: "/commanders", lastModified: latest(index.map((e) => e.computedAt)) },
+    ...letters,
+  ];
 }
 
 /** A section as files: "<section>.xml", or "<section>-1.xml", "<section>-2.xml"… once it passes Google's cap. */

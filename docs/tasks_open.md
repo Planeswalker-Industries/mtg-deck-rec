@@ -57,7 +57,6 @@ Deck pages are `noindex` today (`robots` in `apps/web/src/app/decks/[commander]/
 Product / SEO · Audit of the live site, 2026-12-19 (`X:\mtg_proj\seo\seo-audit-2026-12-19.md`, local)
 
 - [ ] **Titles and descriptions:** home title is the brand alone; none of home, card or commander pages says "MTG", "EDH" or "Magic: The Gathering"; card descriptions start with raw oracle text ("{T}: Add {C}{C}.")
-- [ ] **Index the tools:** `/deck` and Build are `noindex`; give them a canonical, a keyword title and server-rendered copy, `noindex` only with deck state in the query
 - [ ] **Mobile LCP 6.6–7.8 s (lab):** the art header's image isn't discoverable from the first HTML (behind Suspense, no `fetchpriority`); commander pages send 690 KB of HTML and 4 MB in all
 - [ ] **Structured data:** WebSite and Organization on home, BreadcrumbList on commander pages (matching their Commanders / letter trail); never Product or Offer for affiliate prices
 - [ ] Home canonical; card image alt text (the card's name); saved deck pages `noindex, follow` until T028; the ticker's five copies of its text; mixed-case `/COMMANDER/...` paths answer 200 "not found"
