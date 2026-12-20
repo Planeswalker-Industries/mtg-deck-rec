@@ -2,7 +2,7 @@
 
 import type { Route } from "next";
 import Link from "next/link";
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
 import type { AffiliateStore } from "@mtg/core/contract";
 import { pickStore, storeTotals, type BuyLine, type StoreTotal } from "@mtg/core/shop";
@@ -38,40 +38,80 @@ export interface RoundBuy {
 }
 
 /** A Buy's words for one cart at a store, given the store's name and its total (null while unknown). */
-export type BuyLabel = (store: string, totalUsd: number | null) => string;
-
-/** "Buy on Card Kingdom · $180.20", or "Buy on Mana Pool" while its total is unknown. */
-const defaultLabel: BuyLabel = (store, totalUsd) => (totalUsd === null ? `Buy on ${store}` : `Buy on ${store} · ${formatUsd(totalUsd)}`);
-
-/** The words when the label doesn't fit the button (owner, 2026-12-20): "Buy Card Kingdom · $1,234.56". */
-const shortLabel: BuyLabel = (store, totalUsd) => (totalUsd === null ? `Buy ${store}` : `Buy ${store} · ${formatUsd(totalUsd)}`);
+export type BuyLabel = (store: string, totalUsd: number | null) => ReactNode;
 
 /**
- * The split Buy's label: the full words while they fit on one line, else the short ones (only if shorter), and those
- * cut with an ellipsis if even they don't. An invisible copy of the full words is measured against the room the label
- * has, again whenever the button changes size, so the switch never flickers between the two.
+ * A total inside a Buy's words: a price, so DM Mono at its one weight like every other, not the label's semibold
+ * (style guide, Foundations), at the label's own size.
  */
-function FitLabel({ full, short }: { full: string; short: string }) {
+export function BuyTotal({ usd }: { usd: number }) {
+  return <span className="font-mono font-normal">{formatUsd(usd)}</span>;
+}
+
+/** "Buy on Card Kingdom · $180.20", or "Buy on Mana Pool" while its total is unknown. */
+const defaultLabel: BuyLabel = (store, totalUsd) =>
+  totalUsd === null ? (
+    `Buy on ${store}`
+  ) : (
+    <>
+      Buy on {store} · <BuyTotal usd={totalUsd} />
+    </>
+  );
+
+/** The words when the label doesn't fit the button (owner, 2026-12-20): "Buy Card Kingdom · $1,234.56". */
+const shortLabel: BuyLabel = (store, totalUsd) =>
+  totalUsd === null ? (
+    `Buy ${store}`
+  ) : (
+    <>
+      Buy {store} · <BuyTotal usd={totalUsd} />
+    </>
+  );
+
+/** How the split Buy's label is set: the full words, the short ones, or the short ones a text size down. */
+type LabelFit = "full" | "short" | "small";
+
+/**
+ * The split Buy's label: the full words while they fit on one line, else the short ones, else the short ones a text
+ * size down (a 320 px phone), cut with an ellipsis only if even that doesn't fit. A custom label or a split cart's words
+ * have no short form and are cut straight away. Invisible copies of each are measured against the room the label has,
+ * again whenever the button changes size.
+ */
+function FitLabel({ full, short, small }: { full: ReactNode; short: ReactNode | null; small: string }) {
   const room = useRef<HTMLSpanElement>(null);
-  const probe = useRef<HTMLSpanElement>(null);
-  const [fits, setFits] = useState(true);
-  const fallback = short.length < full.length ? short : full;
+  const fullCopy = useRef<HTMLSpanElement>(null);
+  const shortCopy = useRef<HTMLSpanElement>(null);
+  const [fit, setFit] = useState<LabelFit>("full");
+  const hasShort = short !== null;
   useLayoutEffect(() => {
     const box = room.current;
-    const copy = probe.current;
-    if (!box || !copy || fallback === full) return;
-    const check = () => setFits(copy.offsetWidth <= box.clientWidth);
+    const longWords = fullCopy.current;
+    const shortWords = shortCopy.current;
+    if (!box || !longWords || !shortWords || !hasShort) return;
+    // The box fills the label's room (not its own words), so it grows and shrinks with the button; sub-pixel widths, so
+    // a label that just fits isn't taken for one that doesn't.
+    const check = () => {
+      const width = box.getBoundingClientRect().width;
+      if (longWords.getBoundingClientRect().width <= width) setFit("full");
+      else if (shortWords.getBoundingClientRect().width <= width) setFit("short");
+      else setFit("small");
+    };
     check();
     const observer = new ResizeObserver(check);
     observer.observe(box);
     return () => observer.disconnect();
-  }, [full, fallback]);
+    // The words change with the store and its total, so a new total is measured again.
+  }, [full, hasShort]);
   return (
-    <span ref={room} className="relative min-w-0 truncate">
-      <span ref={probe} aria-hidden className="invisible absolute top-0 left-0 whitespace-nowrap">
+    <span ref={room} className="relative min-w-0 flex-auto truncate text-center">
+      {/* The copies keep the button's own size, so the small setting below never changes what is measured. */}
+      <span ref={fullCopy} aria-hidden className="invisible absolute top-0 left-0 whitespace-nowrap">
         {full}
       </span>
-      {fits ? full : fallback}
+      <span ref={shortCopy} aria-hidden className="invisible absolute top-0 left-0 whitespace-nowrap">
+        {short}
+      </span>
+      <span className={cn(fit === "small" && small)}>{fit === "full" || !hasShort ? full : short}</span>
     </span>
   );
 }
@@ -155,15 +195,16 @@ export function BuyButtons({
       : label
         ? label(name, total)
         : defaultLabel(name, choosing ? total : null);
-  // The split Buy's words when its full label doesn't fit: one cart only (a split cart's words name the cart).
-  const shortWords = carts.length > 1 ? words(carts.length - 1) : shortLabel(name, total);
+  // The split Buy's words when its full label doesn't fit: the default label only (a custom label and a split cart's
+  // words keep themselves, cut with an ellipsis).
+  const shortWords = carts.length > 1 || label ? null : shortLabel(name, total);
   return (
     <div data-tour={tour && `${tour}.buy`} className={cn("flex flex-col gap-1", align === "end" ? "items-end" : "items-start", className)}>
       <div className={cn("flex flex-wrap gap-2", align === "end" && "justify-end")}>
         {carts.map((href, i) => {
           const link = (classes: string, fit = false) => (
             <a key={href} href={href} {...OUTBOUND} onClick={onBuy} className={classes}>
-              {fit ? <FitLabel full={words(i)} short={shortWords} /> : words(i)}
+              {fit ? <FitLabel full={words(i)} short={shortWords} small={seal ? "text-base" : "text-xs"} /> : words(i)}
             </a>
           );
           // With a choice of stores, the last cart's button carries the chevron: one button, a seam between the two.
@@ -173,9 +214,9 @@ export function BuyButtons({
               key={href}
               // The halves light up on their own, so the shell keeps its colour under the pointer. On phones it stands
               // 48 px, so each half inside the border is still a 44 px target.
-              className={cn(shape, "max-w-full min-w-0 items-stretch gap-0 p-0 hover:bg-primary max-sm:min-h-12 max-sm:flex-1")}
+              className={cn(shape, "max-w-full min-w-0 items-stretch gap-0 p-0 hover:bg-primary max-sm:min-h-12 max-sm:flex-auto")}
             >
-              {link(cn("flex min-w-0 flex-1 items-center justify-center rounded-l-[inherit] px-4", SPLIT_HALF, FOCUS_RING), true)}
+              {link(cn("flex min-w-0 flex-auto items-center rounded-l-[inherit] px-4 max-sm:px-2.5", SPLIT_HALF, FOCUS_RING), true)}
               {/* The seam: a brass line between the label and the chevron, as the deck bar's plates are seamed. */}
               <span aria-hidden className="my-2 w-px shrink-0 bg-brass/70" />
               <StoreMenu store={store} totals={totals} loading={loading} align={align} name={name} />
@@ -223,10 +264,14 @@ function StoreMenu({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
+        {/*
+          A fixed 44 px, near square at every height: a width taken from the height (aspect-square) is unknown when the
+          button sizes itself to its words, which cut the label 2 px short on phones.
+        */}
         <button
           type="button"
           aria-label={`Choose a store (buying on ${name})`}
-          className={cn("flex aspect-square min-w-11 shrink-0 items-center justify-center rounded-r-[inherit]", SPLIT_HALF, FOCUS_RING)}
+          className={cn("flex w-11 shrink-0 items-center justify-center rounded-r-[inherit]", SPLIT_HALF, FOCUS_RING)}
         >
           <ChevronDown aria-hidden className="size-5" />
         </button>

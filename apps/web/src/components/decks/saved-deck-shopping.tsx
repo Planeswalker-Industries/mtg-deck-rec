@@ -3,7 +3,7 @@
 import Link from "next/link";
 import type { Route } from "next";
 import type { CardId, DeckId } from "@mtg/core/contract";
-import { formatUsd } from "@/lib/format";
+import { BuyTotal, type BuyLabel } from "./buy-buttons";
 import { SEAL_BUTTON, SEAL_OUTLINE_BUTTON } from "@/lib/constants";
 import { ShoppingList } from "./shopping-list";
 import { useSavedDeckOwnership } from "./saved-deck-ownership";
@@ -31,8 +31,14 @@ export function SavedDeckShopping({ deckId, assembleHref }: { deckId: DeckId; /*
   // A viewer with a collection whose coverage read failed gets the neutral copy, never "Upload your collection".
   const hasCollection = source.kind === "account" || source.kind === "browser";
   // The seal says what the cart costs at the store it opens: "$194.69 on TCGplayer".
-  const buyLabel = (store: string, totalUsd: number | null) =>
-    totalUsd === null ? `Buy on ${store}` : `${formatUsd(totalUsd)} on ${store}`;
+  const buyLabel: BuyLabel = (store, totalUsd) =>
+    totalUsd === null ? (
+      `Buy on ${store}`
+    ) : (
+      <>
+        <BuyTotal usd={totalUsd} /> on {store}
+      </>
+    );
   const assemble = (alone: boolean) => (
     <Link href={assembleHref} className={alone ? SEAL_BUTTON : SEAL_OUTLINE_BUTTON}>
       Assemble
