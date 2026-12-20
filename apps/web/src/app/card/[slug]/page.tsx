@@ -19,6 +19,7 @@ import { emptySwapMessage } from "@/lib/labels";
 import { CARD_PAGE_ALTERNATIVES } from "@/lib/server/card-page";
 import { logError } from "@/lib/server/error-log";
 import { getCardAlternatives, getCardPage, getCorpusCredits } from "@/lib/server/recs-cache";
+import { cardDescription, cardTitle } from "@/lib/seo-text";
 import { shareMetadata } from "@/lib/share-metadata";
 import { NOT_INDEXED } from "@/lib/server/indexing";
 import { AFFILIATE_DISCLOSURE, SEAL_BUTTON, TEXT_LINK, LABEL_TITLE, PAGE_TITLE, SECTION_TITLE } from "@/lib/constants";
@@ -42,19 +43,24 @@ export async function generateMetadata({ params }: PageProps<"/card/[slug]">): P
   const { slug } = await params;
   const page = await getCardPage(slug);
   if (!page) return { title: "Card not found", robots: { index: false, follow: true } };
-  const rules = (page.card.faces?.map((f) => f.oracleText).join(" // ") ?? page.card.oracleText ?? "").replace(/\s+/g, " ").trim();
-  const summary = rules.length > 140 ? `${rules.slice(0, 139)}…` : rules;
-  const title = page.card.name;
-  const description = `${summary} Cards that do the same job in Commander, and the commanders whose decks run it most.`.trim();
-  // Previews say what the page covers, without the rules text: its mana symbols show as raw "{T}" (owner, 2026-11-22).
-  const shareDescription = `The commanders whose decks play ${displayName(page.card)} most, and cards that do the same job in Commander.`;
+  const { card, playedWith } = page;
+  const name = displayName(card);
+  const [top] = playedWith;
+  // No rules text in either description: its mana symbols show as raw "{T}" (owner, 2026-11-22).
+  const description = cardDescription({
+    name,
+    legality: card.legalCommander,
+    gameChanger: card.gameChanger,
+    topCommander: top ? { names: top.commanders.map(displayName).join(" and "), inclusionRate: top.inclusionRate } : null,
+  });
+  const shareDescription = `The commanders whose decks play ${name} most, and cards that do the same job in Commander.`;
   return {
-    title,
+    title: { absolute: cardTitle(name) },
     description,
     ...(!page.indexed && { robots: NOT_INDEXED }),
     alternates: { canonical: `/card/${slug}` },
-    // The plate comes from ./opengraph-image.tsx.
-    ...shareMetadata({ title, description: shareDescription, image: "opengraph-image" }),
+    // The plate comes from ./opengraph-image.tsx. The preview keeps the plain name: the image already says the rest.
+    ...shareMetadata({ title: card.name, description: shareDescription, image: "opengraph-image" }),
   };
 }
 
