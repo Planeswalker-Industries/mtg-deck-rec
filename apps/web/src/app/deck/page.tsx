@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Suspense, type ReactNode } from "react";
+import { Suspense } from "react";
 import { DeckTool } from "@/components/deck/deck-tool";
 import { ToolAbout } from "@/components/deck/tool-about";
 import { SHEET_STACK } from "@/components/ui/sheet";
@@ -24,22 +24,11 @@ const TOOLS = {
     description:
       "Build an MTG Commander deck around any commander, at your bracket and budget. Picks follow what real EDH decks play, and can come from cards you own.",
     aboutTitle: "How the deck builder works",
-    about: (
-      <>
-        <p>
-          Pick any commander, or a partner pair, and the bracket your table plays at. Set a limit per card and a total to spend, and the
-          build keeps to them.
-        </p>
-        <p>
-          You get a full 100-card Commander (EDH) deck, built around what your commander does, with the lands, ramp, card draw and removal
-          every deck needs. Cards are ranked by how often real decks with that commander play them.
-        </p>
-        <p>
-          Build from your collection and it picks from the cards you own; you decide whether it may fill the gaps with cards to buy. Then
-          tune the deck with adds, cuts and swaps, buy what&apos;s missing, or save it to your account.
-        </p>
-      </>
-    ),
+    about: [
+      "Pick any commander or partner pair, a bracket and a budget.",
+      "Get 100 cards, with lands, ramp, draw and removal, ranked by what real decks with that commander play.",
+      "Build from your collection, then tune it with adds, cuts and swaps.",
+    ],
   },
   upgrade: {
     href: UPGRADE_DECK_HREF,
@@ -47,25 +36,13 @@ const TOOLS = {
     description:
       "Paste a Magic: The Gathering Commander decklist for cards to add, cut and swap, ranked by what real EDH decks play. Use cards you own, find lower-cost swaps.",
     aboutTitle: "How the upgrade tool works",
-    about: (
-      <>
-        <p>
-          Paste a Commander (EDH) decklist, or a link to a public Archidekt deck. Spell Chasm reads the commander and every card, then takes
-          you through the deck a step at a time.
-        </p>
-        <p>
-          Add suggests the cards your deck is missing, Cut points to the ones rarely played with your commander, and Swap offers
-          replacements that do the same job. Every suggestion is ranked by how often real decks with your commander play it and by what the
-          card does, and shows its price.
-        </p>
-        <p>
-          Import your collection and the suggestions lean on the cards you already own. Set a limit per card or for the whole deck to keep
-          every upgrade at a price that suits you.
-        </p>
-      </>
-    ),
+    about: [
+      "Paste a Commander decklist or a public Archidekt link.",
+      "Get cards to add and cut, and swaps that do the same job, ranked by what real decks with your commander play.",
+      "Import your collection to use cards you own, and set a budget.",
+    ],
   },
-} satisfies Record<string, { href: string; title: string; description: string; aboutTitle: string; about: ReactNode }>;
+} satisfies Record<string, { href: string; title: string; description: string; aboutTitle: string; about: readonly string[] }>;
 
 /** The start the rewrite named; Upgrade for anything else. */
 const toolOf = (query: Query) => (query[DECK_TOOL_PARAM] === DECK_TOOL_BUILD ? TOOLS.build : TOOLS.upgrade);
@@ -111,15 +88,11 @@ export default function DeckPage({ searchParams }: PageProps<"/deck">) {
 
 async function ToolAboutEntry({ searchParams }: Pick<PageProps<"/deck">, "searchParams">) {
   const tool = toolOf(await searchParams);
-  return (
-    <ToolAbout id="tool-about" title={tool.aboutTitle}>
-      {tool.about}
-    </ToolAbout>
-  );
+  return <ToolAbout id="tool-about" title={tool.aboutTitle} lines={tool.about} />;
 }
 
 /**
- * On Build, `?commander=<slug>` (a commander page's "Build this Commander") opens the picker with that commander, or
+ * On Build, `?commander=<slug>` (a commander page's build seal) opens the picker with that commander, or
  * both partners of a pair, already picked. The slug is resolved here, from the cached commander page, so the picker
  * opens filled rather than filling in after a client request. An unknown slug, or a failed read, leaves the picker
  * empty: the prefill is a convenience, never a reason for the deck tool not to open.

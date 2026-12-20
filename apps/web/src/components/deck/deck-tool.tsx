@@ -205,7 +205,7 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
   // ?deck=<code> opens one of the signed-in player's saved decks instead of the deck from their last visit.
   // ?commander=<slug> opens a featured deck from the landing page carousel.
   // /build builds a deck for a commander picked by name (from the collection when there is one); there,
-  // ?commander=<slug> picks that commander for them (a commander page's "Build this Commander"). Read from the address,
+  // ?commander=<slug> picks that commander for them (a commander page's build seal). Read from the address,
   // not the page, so leaving the picker's address after a build (`openBuilt`) leaves the picker too.
   const searchParams = useSearchParams();
   const openCode = searchParams.get("deck");
@@ -1179,7 +1179,7 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
             heading="Choose commander"
             slimArt
             tour="build-start"
-            aside="We'll deal you a deck."
+            aside="Pick any commander. Get a 100-card deck at your bracket and budget."
             intro={
               <>
                 {source.kind === "none" && (
@@ -1274,13 +1274,12 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
             id="deck-input-heading"
             heading="Upgrade a deck"
             tour="deck-start"
-            aside="From the best cards online, or with cards you already own."
+            aside="Paste a Commander decklist. Get cards to add, cut and swap."
             intro={
               <>
                 {/* Phones go straight to the choice and the box: the heading says enough there. */}
                 <p className="max-sm:hidden">
-                  Paste a Commander decklist or a link to a public Archidekt deck. We&apos;ll go through it a card at a time: what to cut,
-                  what to add, and replacements that do the same job.
+                  A link to a public Archidekt deck works too. We&apos;ll go through the deck a card at a time.
                 </p>
                 {tool.showsRestoredDeck && (
                   <p className="text-sm text-muted-foreground">

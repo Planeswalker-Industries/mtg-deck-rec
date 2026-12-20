@@ -11,7 +11,7 @@ import { indexLetterOf } from "@/lib/commander-letters";
 import { PocketGrid } from "@/components/cards/pocket-grid";
 import { GameChangerBadge } from "@/components/deck/card-label";
 import { ColorIdentity } from "@/components/deck/color-identity";
-import { displayName } from "@/lib/cards";
+import { buildCommanderLinkText, displayName } from "@/lib/cards";
 import { formatAsOf, formatPercent } from "@/lib/format";
 import { cardCategoryLabel, fewDecksPhrase } from "@/lib/labels";
 import { getCommanderPage, getCorpusCredits } from "@/lib/server/recs-cache";
@@ -109,7 +109,7 @@ async function CommanderDetails({ params }: Pick<PageProps<"/commander/[slug]">,
             )}
             {/* The commander page's main action, the wax seal: build this commander (or pair) a deck. */}
             <Link href={buildCommanderHref(slug)} className={cn(SEAL_BUTTON, "w-fit")}>
-              Build this Commander
+              {buildCommanderLinkText(key.commanders)}
               <ArrowRight aria-hidden className="size-4 shrink-0 transition-transform group-hover:translate-x-0.5" />
             </Link>
           </header>
