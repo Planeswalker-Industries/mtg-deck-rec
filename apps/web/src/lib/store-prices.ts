@@ -31,12 +31,27 @@ const subscribe = (listener: () => void) => {
 };
 const snapshot = () => version;
 
+/** Cards asked for since the last read went out, gathered so a page of grid buttons makes one request, not one each. */
+const queued = new Set<CardId>();
+let flushScheduled = false;
+
 /**
- * Asks for the cards not yet held or on their way, a deck's worth at a time. A failed read is noted, so the list stops
- * saying it is checking; the cards are asked for again the next time a Buy that needs them mounts.
+ * Asks for the cards not yet held or on their way. Requests made in the same moment (every price button in a grid
+ * mounts together) are gathered and sent as one read, a deck's worth at a time. A failed read is noted, so the list
+ * stops saying it is checking; the cards are asked for again the next time a Buy that needs them mounts.
  */
 function request(ids: readonly CardId[]) {
-  const missing = [...new Set(ids)].filter((id) => !cache.has(id) && !pending.has(id));
+  for (const id of ids) if (!cache.has(id) && !pending.has(id)) queued.add(id);
+  if (queued.size === 0 || flushScheduled) return;
+  flushScheduled = true;
+  // After this render's effects have all run, so every button that mounted with it is in the batch.
+  setTimeout(flush, 0);
+}
+
+function flush() {
+  flushScheduled = false;
+  const missing = [...queued];
+  queued.clear();
   for (let at = 0; at < missing.length; at += MAX_DECK_ENTRIES) {
     const batch = missing.slice(at, at + MAX_DECK_ENTRIES);
     for (const id of batch) {

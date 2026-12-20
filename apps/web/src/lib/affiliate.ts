@@ -86,18 +86,5 @@ export function storeCarts(store: AffiliateStore, lines: readonly CartLine[]): s
   return store === "manapool" ? manaPoolCarts(lines, code) : cardKingdomCarts(lines, code);
 }
 
-/** A store other than TCGplayer, one link per cart, for the card page's single copy. */
-export interface StoreCart {
-  store: string;
-  href: string;
-}
-
-/** Links to the stores other than TCGplayer that are on, one copy of one card in each. */
-export function otherStoreCarts(lines: readonly CartLine[]): StoreCart[] {
-  return storesOn()
-    .filter((store) => store !== "tcgplayer")
-    .flatMap((store) => storeCarts(store, lines).map((href) => ({ store: STORE_NAMES[store], href })));
-}
-
 /** Every outbound store link opens in a new tab and is marked as paid. */
 export const OUTBOUND = { target: "_blank", rel: "sponsored noopener" } as const;

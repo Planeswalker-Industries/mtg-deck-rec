@@ -127,13 +127,36 @@ function FitLabel({
 }
 
 /**
- * Each half of the split Buy: it lights with a pale wash rather than a new fill, so the seal's brass rim (an inset
- * shadow on the shell) still shows under the pointer.
+ * The split Buy's parts: the seal and the solid button share one, a card's price in a grid has its own. Each half lights with a wash rather than a new fill, so the seal's brass rim (an
+ * inset shadow on the shell) still shows under the pointer; the shell keeps its own colour.
+ * - seal and solid: on phones the shell stands 48 px, so each half inside the border is still a 44 px target; the
+ *   chevron is a fixed 44 px (a width taken from the height is unknown when the button sizes itself to its words, and
+ *   cut the label 2 px short); a brass seam.
+ * - compact (a card's price in a grid): the outline button's own height, a narrow chevron, an ink seam.
  */
-const SPLIT_HALF = "transition-colors hover:bg-primary-foreground/10";
+const FULL_LOOK = {
+  shell: "hover:bg-primary max-sm:min-h-12 max-sm:flex-auto",
+  label: "px-4 max-sm:px-2.5",
+  half: "transition-colors hover:bg-primary-foreground/10",
+  seam: "my-2 bg-brass/70",
+  chevron: "w-11",
+  icon: "size-5",
+};
+const COMPACT_LOOK = {
+  shell: "hover:bg-transparent",
+  label: "px-2",
+  half: "transition-colors hover:bg-primary/10",
+  seam: "my-1 bg-primary/30",
+  chevron: "w-6",
+  icon: "size-3.5",
+};
 
-/** A store's total, or null when the dropdown can't say it yet. */
-const knownTotal = (total: StoreTotal | undefined): number | null => (total?.priced ? total.totalUsd : null);
+/**
+ * A store's total, or null when there is none to say: its prices aren't known yet, or it has none of the cart's cards
+ * (a single card it doesn't stock would otherwise read "$0.00").
+ */
+const knownTotal = (total: StoreTotal | undefined): number | null =>
+  total?.priced && !(total.totalUsd === 0 && total.missing > 0) ? total.totalUsd : null;
 
 /**
  * What a store row says under its name: that its prices are on their way, or the copies it can't supply and the date
@@ -154,15 +177,21 @@ function storeNote(total: StoreTotal, loading: boolean): string | null {
  * when signed in, in this browser otherwise). Without a pick, Buy opens on the lowest total among the stores that
  * have every card, else TCGplayer. One button per cart when a store needs several ("(1 of 2)"), nothing at all when
  * there is nothing to buy (no greyed Buy), and under it what became of the save a signed-in press makes and the
- * affiliate disclosure, so every Buy carries it. Every button is at least 44 px tall on phones. `seal` makes it the
- * page's main action; otherwise it is the solid primary button.
+ * affiliate disclosure, so every Buy carries it (a page that says it once in its footer turns it off). Every button
+ * is at least 44 px tall on phones. `seal` makes it the page's main action; `compact` is a card's price under it in a
+ * grid (an outline button reading the total); otherwise it is the solid primary button. A single card can send
+ * TCGplayer to its product page (`tcgplayerHref`) instead of a Mass Entry cart.
  */
 export function BuyButtons({
   lines,
   onBuy,
   saved = { status: "idle" },
   seal = false,
+  compact = false,
   label,
+  linkName,
+  tcgplayerHref,
+  disclose = true,
   align = "start",
   className,
   tour,
@@ -172,11 +201,19 @@ export function BuyButtons({
   onBuy?: () => void;
   saved?: BuySaveState;
   seal?: boolean;
+  /** A card's price under it in a grid: a small outline button whose words are the total alone. */
+  compact?: boolean;
   /**
    * One cart's words (a split cart's buttons each say which cart they are). By default "Buy on <store> · <total>" when
    * there is a choice of stores, and "Buy on TCGplayer" when there isn't (the total sits beside it).
    */
   label?: BuyLabel;
+  /** The link's accessible name, where its words alone don't say what it buys ("$0.99 for Fellwar Stone on TCGplayer"). */
+  linkName?: (store: string, totalUsd: number | null) => string;
+  /** TCGplayer's page for a single card (its product page, or a search), sent instead of a Mass Entry cart. */
+  tcgplayerHref?: string;
+  /** False where the page carries the affiliate disclosure once for all its links (the card and commander pages). */
+  disclose?: boolean;
   /** Which side the buttons and the save line sit on. */
   align?: "start" | "end";
   className?: string;
@@ -192,12 +229,20 @@ export function BuyButtons({
   const preferred = useAffiliatePreferred(choosing);
   const totals = useMemo(() => storeTotals(lines, stores, prices), [lines, stores, prices]);
   const store = pickStore(totals, preferred);
-  const carts = useMemo(() => storeCarts(store, lines), [store, lines]);
+  const carts = useMemo(
+    () => (store === "tcgplayer" && tcgplayerHref ? [tcgplayerHref] : storeCarts(store, lines)),
+    [store, lines, tcgplayerHref],
+  );
   if (lines.length === 0 || carts.length === 0) return null;
 
   const name = STORE_NAMES[store];
   const total = knownTotal(totals.find((t) => t.store === store));
-  const shape = seal ? SEAL_BUTTON : cn(buttonVariants({ size: "lg" }), "lit");
+  const shape = seal
+    ? SEAL_BUTTON
+    : compact
+      ? cn(buttonVariants({ variant: "outline", size: "sm" }), "font-mono")
+      : cn(buttonVariants({ size: "lg" }), "lit");
+  const look = compact ? COMPACT_LOOK : FULL_LOOK;
   const words = (i: number) =>
     // Split carts can't each carry the whole list.
     carts.length > 1
@@ -218,7 +263,7 @@ export function BuyButtons({
       <div className={cn("flex max-w-full flex-wrap gap-2", align === "end" && "justify-end")}>
         {carts.map((href, i) => {
           const link = (classes: string, fit = false) => (
-            <a key={href} href={href} {...OUTBOUND} onClick={onBuy} className={classes}>
+            <a key={href} href={href} {...OUTBOUND} onClick={onBuy} aria-label={linkName?.(name, total)} className={classes}>
               {fit ? (
                 <FitLabel
                   full={words(i)}
@@ -236,14 +281,21 @@ export function BuyButtons({
           return (
             <div
               key={href}
-              // The halves light up on their own, so the shell keeps its colour under the pointer. On phones it stands
-              // 48 px, so each half inside the border is still a 44 px target.
-              className={cn(shape, "max-w-full min-w-0 items-stretch gap-0 p-0 hover:bg-primary max-sm:min-h-12 max-sm:flex-auto")}
+              // The halves light up on their own, so the shell keeps its colour under the pointer.
+              className={cn(shape, "max-w-full min-w-0 items-stretch gap-0 p-0", look.shell)}
             >
-              {link(cn("flex min-w-0 flex-auto items-center rounded-l-[inherit] px-4 max-sm:px-2.5", SPLIT_HALF, FOCUS_RING), true)}
-              {/* The seam: a brass line between the label and the chevron, as the deck bar's plates are seamed. */}
-              <span aria-hidden className="my-2 w-px shrink-0 bg-brass/70" />
-              <StoreMenu store={store} totals={totals} loading={loading} align={align} name={name} />
+              {link(cn("flex min-w-0 flex-auto items-center rounded-l-[inherit]", look.label, look.half, FOCUS_RING), !compact)}
+              {/* The seam: a line between the label and the chevron, as the deck bar's plates are seamed. */}
+              <span aria-hidden className={cn("w-px shrink-0", look.seam)} />
+              <StoreMenu
+                store={store}
+                totals={totals}
+                loading={loading}
+                align={align}
+                name={name}
+                trigger={cn(look.chevron, look.half)}
+                icon={look.icon}
+              />
             </div>
           );
         })}
@@ -262,7 +314,7 @@ export function BuyButtons({
         </p>
       )}
       {saved.status === "error" && <ErrorText>{`Not saved: ${saved.message}`}</ErrorText>}
-      {affiliateOn() && <p className="text-xs text-muted-foreground">{AFFILIATE_DISCLOSURE}</p>}
+      {disclose && affiliateOn() && <p className="text-xs text-muted-foreground">{AFFILIATE_DISCLOSURE}</p>}
     </div>
   );
 }
@@ -278,12 +330,18 @@ function StoreMenu({
   loading,
   align,
   name,
+  trigger,
+  icon,
 }: {
   store: AffiliateStore;
   totals: readonly StoreTotal[];
   loading: boolean;
   align: "start" | "end";
   name: string;
+  /** The chevron's width and hover, for the Buy it sits on. */
+  trigger: string;
+  /** The chevron icon's size. */
+  icon: string;
 }) {
   return (
     <DropdownMenu>
@@ -295,9 +353,9 @@ function StoreMenu({
         <button
           type="button"
           aria-label={`Choose a store (buying on ${name})`}
-          className={cn("flex w-11 shrink-0 items-center justify-center rounded-r-[inherit]", SPLIT_HALF, FOCUS_RING)}
+          className={cn("flex shrink-0 items-center justify-center rounded-r-[inherit]", trigger, FOCUS_RING)}
         >
-          <ChevronDown aria-hidden className="size-5" />
+          <ChevronDown aria-hidden className={icon} />
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent

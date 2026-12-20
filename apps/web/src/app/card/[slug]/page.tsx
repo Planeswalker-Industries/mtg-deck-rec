@@ -23,8 +23,9 @@ import { getCardAlternatives, getCardPage, getCorpusCredits } from "@/lib/server
 import { cardDescription, cardTitle } from "@/lib/seo-text";
 import { shareMetadata } from "@/lib/share-metadata";
 import { NOT_INDEXED } from "@/lib/server/indexing";
-import { AFFILIATE_DISCLOSURE, SEAL_BUTTON, TEXT_LINK, LABEL_TITLE, PAGE_TITLE, SECTION_TITLE, UPGRADE_DECK_HREF } from "@/lib/constants";
-import { affiliateOn, cardBuyLink, otherStoreCarts, OUTBOUND } from "@/lib/affiliate";
+import { AFFILIATE_DISCLOSURE, TEXT_LINK, LABEL_TITLE, PAGE_TITLE, SECTION_TITLE, UPGRADE_DECK_HREF } from "@/lib/constants";
+import { affiliateOn, cardBuyLink } from "@/lib/affiliate";
+import { CardBuy } from "@/components/cards/card-buy";
 import { PriceLink } from "@/components/cards/price-link";
 import { DeckSources } from "@/components/cards/deck-sources";
 import { Sheet, SHEET_STACK } from "@/components/ui/sheet";
@@ -168,23 +169,18 @@ async function CardDetails({ params }: Pick<PageProps<"/card/[slug]">, "params">
               <li className="flex flex-wrap items-center gap-2">
                 {card.price ? (
                   <>
-                    <a href={cardBuyLink(card.name, tcgplayerProductIds[card.id])} {...OUTBOUND} className={SEAL_BUTTON}>
-                      <span className="font-mono">{fromPrice(card.price)}</span> on TCGplayer
-                    </a>
+                    <CardBuy
+                      cardId={card.id}
+                      name={card.name}
+                      usd={card.price.usd}
+                      tcgplayerHref={cardBuyLink(card.name, tcgplayerProductIds[card.id])}
+                    />
                     <span className="font-mono text-muted-foreground">{asOfSuffix(card.price.asOf)}</span>
                   </>
                 ) : (
                   <span className="font-mono">{fromPrice(card.price)}</span>
                 )}
               </li>
-              {/* The other stores that are on, one copy in each one's cart; the price shown is TCGplayer's. */}
-              {otherStoreCarts([{ name: card.name, quantity: 1 }]).map((cart) => (
-                <li key={cart.store}>
-                  <a href={cart.href} {...OUTBOUND} className={cn(TEXT_LINK, "inline-flex min-h-11 items-center sm:min-h-0")}>
-                    Buy at {cart.store}
-                  </a>
-                </li>
-              ))}
             </ul>
 
             {card.tags.length > 0 && (
@@ -287,7 +283,7 @@ async function SimilarCards({ card, identityMask, name }: { card: CardSummary; i
                 ),
               }
             : {}),
-          footer: <PriceLink name={s.card.name} price={s.card.price} productId={tcgplayerProductIds[s.card.id]} />,
+          footer: <PriceLink cardId={s.card.id} name={s.card.name} price={s.card.price} productId={tcgplayerProductIds[s.card.id]} />,
         };
       })}
     />
