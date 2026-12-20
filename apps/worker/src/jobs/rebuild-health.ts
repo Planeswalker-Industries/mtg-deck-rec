@@ -139,6 +139,8 @@ export interface HealthMode {
   rows: readonly HealthRow[];
   /** Recovery and distinctive recovery per arm id, as the run's own tables show them; null where there is no answer key. */
   recovery: Readonly<Record<string, { recovery: string; distinctive: string }>> | null;
+  /** The two arms this mode's pairs read, first against second, where they are not the report's (`HealthReportInput.arms`). */
+  arms?: readonly [HealthArm, HealthArm];
 }
 
 /** Which arm's builds read better on a measure: the first, the second, or neither clearly. */
@@ -231,8 +233,12 @@ export function readMode(mode: HealthMode, arms: readonly [HealthArm, HealthArm]
 }
 
 export interface HealthReportInput {
-  /** The two scorers; every pair reads the first against the second. */
+  /** The two scorers; every pair reads the first against the second, unless its mode names its own (`HealthMode.arms`). */
   arms: readonly [HealthArm, HealthArm];
+  /** The section's heading after "Deck health: ": "Build's two scorers" by default. */
+  heading?: string;
+  /** Whether the answer says what it means for T129 (Build's two scorers); on by default. */
+  t129?: boolean;
   /** In report order. */
   modes: readonly HealthMode[];
   /** The score's row: the checks it reads and what it was fitted on. No weight is read here. */
@@ -382,16 +388,16 @@ function guardTable(result: ModeResult, arms: readonly [HealthArm, HealthArm]): 
 export function healthReport(input: HealthReportInput): { answer: string[]; section: string[]; results: ModeResult[] } {
   const { arms, score } = input;
   const [a, b] = arms;
-  const results = input.modes.map((mode) => readMode(mode, arms, input.eval));
+  const armsOf = (mode: HealthMode) => mode.arms ?? arms;
+  const results = input.modes.map((mode) => readMode(mode, armsOf(mode), input.eval));
   const inScore = new Set<string>(score.checks);
   const labelOf = (key: string) => HEALTH_CHECKS.find((check) => check.key === key)?.label ?? key;
   const answer = [
     '## The answer: which scorer builds the better-working deck',
     '',
-    ...results.map((result) => answerLine(result, arms)),
+    ...results.map((result) => answerLine(result, armsOf(result.mode))),
     '',
-    t129Line(results),
-    '',
+    ...(input.t129 === false ? [] : [t129Line(results), '']),
     trustLine(input.trust),
     '',
     'The tables behind this are under "Deck health" below; the recovery tables before it are the guard, not the judge.',
@@ -399,7 +405,7 @@ export function healthReport(input: HealthReportInput): { answer: string[]; sect
   ];
   const section = [
     '',
-    "## Deck health: Build's two scorers on the checks",
+    `## Deck health: ${input.heading ?? "Build's two scorers"} on the checks`,
     '',
     `Every build of both scorers, and each graded deck as its player built it, is read by the ${HEALTH_CHECKS.length} kept deck-health ` +
       `checks and by the fitted score (${input.rowName}: ${score.fittedOn}), which reads ${score.checks.length} of them (marked *): ` +
@@ -427,14 +433,15 @@ export function healthReport(input: HealthReportInput): { answer: string[]; sect
       section.push('No builds to read.');
       continue;
     }
+    const [first, second] = armsOf(mode);
     section.push(
-      `${capital(b.name)}'s build holds ${whole(meanOf(mode.rows.map((row) => row.shared)))} of the nonland cards in ${a.name}'s, on average. ` +
+      `${capital(second.name)}'s build holds ${whole(meanOf(mode.rows.map((row) => row.shared)))} of the nonland cards in ${first.name}'s, on average. ` +
         `${count(reread)} builds were read a second time.` +
         (mode.rows.some((row) => row.own !== null) ? '' : " No player's deck to compare with: the collection has no answer key."),
       '',
-      ...measureTable(result, arms, inScore),
+      ...measureTable(result, armsOf(mode), inScore),
       '',
-      ...guardTable(result, arms),
+      ...guardTable(result, armsOf(mode)),
     );
   }
   return { answer, section, results };

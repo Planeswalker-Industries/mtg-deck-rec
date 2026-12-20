@@ -24,5 +24,7 @@ export * from './budget';
 export * from './neighbours';
 export * from './learned';
 export * from './learned-adds';
+export * from './grade';
+export * from './grade-served';
 export * from './ease';
 export { gatePairLifts } from './pair-gate';

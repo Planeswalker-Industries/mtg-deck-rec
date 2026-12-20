@@ -71,6 +71,7 @@ import {
   stapleOf,
   roleTargetsFor,
   type CardPlayRates,
+  type GradeInputsOf,
   type RankCard,
   type RankCorpus,
 } from './rank';
@@ -271,6 +272,12 @@ export interface BuildInput {
   /** The current month, 'YYYY-MM' (`monthOf`): cards' ages for a v2 learned ranker, which requires it. */
   month?: string | null;
   /**
+   * Each candidate's card grade inputs under these commanders (T131): a v5 row reads them. With the mode's `build.grade`
+   * on they turn the grade's row on, and without them the mode keeps its scorer; a v5 `learned` row (evaluations)
+   * requires them. Other rows and the blend never call it.
+   */
+  gradeInputs?: GradeInputsOf | null;
+  /**
    * How far role quotas fill (T122, evaluation only): 'target' (the default) to the rounded target, 'lowEdge' only to the
    * low edge of the role's band, as card types and curve bars fill; the greedy fill decides the rest.
    */
@@ -415,16 +422,19 @@ export function buildDeck(input: BuildInput): BuildRanking {
     scoring.corpus,
   );
 
-  // The learned add score (`scoring.learned`) for nonland cards, when a ranker is set and the mode's scorer
-  // (`build.scorer`) doesn't ask for the blend; the blend otherwise.
-  const scorer = scoring.build.scorer?.[fromCollection ? 'collection' : 'allCards'] ?? 'learned';
+  // Nonland cards score by the card grade's row (`buildLearned`) when the mode's switch (`build.grade`) is on and the
+  // request carried the grade's inputs; else by the learned add score (`scoring.learned`), when a ranker is set and the
+  // mode's scorer (`build.scorer`) doesn't ask for the blend; the blend otherwise.
+  const mode = fromCollection ? 'collection' : 'allCards';
+  const scorer = scoring.build.scorer?.[mode] ?? 'learned';
+  const graded = scoring.build.grade?.[mode] === true && input.gradeInputs ? (scoring.buildLearned ?? null) : null;
   const learned = learnedScorer(
-    scorer === 'blend' ? null : (scoring.learned ?? null),
+    graded ?? (scorer === 'blend' ? null : (scoring.learned ?? null)),
     [...new Set([...input.poolIds, ...(input.fillIds ?? [])])].map((cardId) => ({ cardId, rates: rates.get(cardId) ?? null })),
     cards,
     corpus,
     input.staples,
-    { bracket, competitive: context.competitive, month: input.month },
+    { bracket, competitive: context.competitive, month: input.month, grade: input.gradeInputs ?? null },
   );
 
   /** m(c | deck): the add score against a deck's role shortfalls, curve and affinity. */

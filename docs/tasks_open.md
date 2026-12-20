@@ -1,6 +1,6 @@
 # Open tasks
 
-Open work, most important first: the order is the priority. Importance is what a ticket does for players' experience and for affiliate conversions. A ticket holds only what is left to do. No checked boxes, state snapshots or history: git has those. A closed ticket becomes one sentence in [`tasks_closed.md`](tasks_closed.md). Ids are never reused; the next new id is T155. The admin panel's Tickets screen (`/admin/tickets`) reads both files, so keep the shapes below.
+Open work, most important first: the order is the priority. Importance is what a ticket does for players' experience and for affiliate conversions. A ticket holds only what is left to do. No checked boxes, state snapshots or history: git has those. A closed ticket becomes one sentence in [`tasks_closed.md`](tasks_closed.md). Ids are never reused; the next new id is T156. The admin panel's Tickets screen (`/admin/tickets`) reads both files, so keep the shapes below.
 
 - **Now**: in progress or next up.
 - **Next**: ready, after Now.
@@ -10,19 +10,6 @@ Open work, most important first: the order is the priority. Importance is what a
 A ticket is a `### Tnnn: Title` heading, one line `Area · note`, then what is left as `- [ ]` items or a short paragraph.
 
 ## Now
-
-### T131: Card grade
-
-Scoring · Owner, 2026-12-09 and 2026-12-19: one fitted grade per card for a commander at a bracket, and Build uses it per mode where its builds read better on the deck-health checks. Phase B of the Card Grade sprint
-
-- [ ] **Inputs:** efficiency per job (a job is a functional Tagger tag), jobs done at once, the lowest-priced printing's price as a sign of strength, and plan fit; a probe of which of them separate the stock cards precon upgraders keep from the ones they cut
-- [ ] **Two fits:** learned row v5 (v2's columns, then the grade's) fitted on cards hidden from player decks, and again pooled with kept-against-cut stock cards of upgraded precons, with no play-rate, printing or age column read there
-- [ ] **Development half:** `eval:ranker --rebuild --live --health` builds with both rows beside the blend and v2 in the three modes; one arm per mode is frozen
-- [ ] **Final half, read once:** a mode passes when the grade's builds read better than its live scorer's with the interval clear of an even split; guards are the Build checklist, the bracket check, recovery within 1 point of v2's and `eval:holdout --only builds`; if no mode passes the grade's code leaves the branch
-- [ ] **The owner's page and the serving design:** a card-image page of what the grade changes, for information; the schema that serves its inputs, approved by the owner before it is built
-- [ ] **Serve the inputs:** the migration and the precompute as approved, through the existing serving round, with parity between the request's numbers and the fit's
-- [ ] **Build's switch:** a `scoring.build.scorer` value and a row key read only by Build, the release SQL with its rollback and runbook, and the owner's price sentence on `/privacy` when the row reads price
-- [ ] **Sprint end:** two squashed commits on `card-grade`, one review per commit, the mock build, the touched e2e specs and the tour check
 
 ### T130: Combos at 100 cards
 
@@ -136,6 +123,7 @@ The admin Settings screen (`apps/web/src/lib/admin/settings.ts`) edits `app_conf
 - **T018** Precon import, after checking that MTGJSON's license allows it.
 - **T121** How we measure a better recommendation (owner 2026-12-05): decide what "better" means before any ranking sprint (swipe accept rates once traffic allows, a blind review through `/rate`, deck revisions, tournament results). Measure the two journeys players take (a complete pasted deck to improve; a collection building a deck) with the half-finished-deck hold-out kept as a harm guard only; keep deck revisions in the corpus (schema change, owner approval) for a revision test of cuts and swaps; keep near-duplicates of a graded deck out of the rebuild test; pair affinity as on-plan and off-plan learned features.
 - **T133** Deck score and a second Build pass, after T131 and T132: card grades plus pairs, EASE and the plan and role bands; after the greedy build, swap passes that raise the deck score, reported card by card and graded on T132's checks and the rebuild test (`eval:ranker --rebuild --live --health <row>`, the row from `eval:health --fit`). The score Build aims for is fitted here; T132's score only judges and Build never reads it (owner 2026-12-17). What T132 leaves (2026-12-18): its score tells a damaged deck from an intact one in 98% of pairs but an upgraded precon from stock in only 67%, so between two intact builds read a share near 50% as no difference; the baseline to beat is today's builds, which already score above the player's own deck in 59% to 72% of pairs and differ between the two live scorers by a small lean at most (the learned row's read better on the early turns and instant-speed answers, the blend's on shared theme from a binder); and T132's final half of precon commanders is spent, so a score fitted here needs its own commanders kept aside. Owner, 2026-12-15 (from T144): also try build-then-repair, filling by score with the power package (win route, Game Changers) locked and no card-type or curve quotas, then Fix's engine swapping the weakest cards until types and curve are in range; compare with T144's power-first order on the checklist and bracket reach.
+- **T155** Card grade refit (from T131's review, 2026-12-20): the shipped HU row was fitted with `game changer × bracket` read in precon kept-against-cut groups, whose bracket the kept stock cards help set; the fit now zeroes it there (`PRECON_ZEROED_FEATURES`). Refit HU with it at the grade's next refit and judge the new row on the rebuild test before it replaces the shipped one (HU's weight on that column came out about a third of H's, which reads no precons).
 - **T134** Build intent under advanced filters (owner 2026-12-09): Build guesses the plan from the commander (T122's plan model, in the gitignored `experiments/plans-t122/`) and says which; advanced filters let the player pick plan, bracket and budget, read by T131's fit and price inputs.
 - **T137** Board wipes in Build (owner, 2026-12-09): at least one board wipe is standard in a Commander deck, but Build's roles are Ramp, Card advantage, Removal and Protection, and wipes count as Removal. First measure how often builds from the rebuild test hold no wipe (the owner expects play rate fills it anyway); only if many do, add a wipe role or band (target from the commander's decks) and grade it on the rebuild test.
 - **T017** Favorite cards or decks for quick access.

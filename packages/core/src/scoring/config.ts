@@ -159,6 +159,11 @@ export const scoringConfigSchema = z.object({
      */
     scorer: z.object({ collection: buildScorerSchema, allCards: buildScorerSchema }).optional(),
     /**
+     * Whether Build scores nonland cards with the card grade's row (`buildLearned`, T131), per mode. On, a request that
+     * gets the row and the grade's inputs uses it; one that doesn't falls back to `scorer`. Absent: off in both.
+     */
+    grade: z.object({ collection: z.boolean(), allCards: z.boolean() }).optional(),
+    /**
      * The pair gate (T127): an all-deck pair counts in a build only when both its cards reach this inclusion under the
      * commander; the commander's own pairs always count, and a commander under `minDecks` effective decks is never
      * gated. Absent: no gate.
@@ -190,6 +195,11 @@ export const scoringConfigSchema = z.object({
    * `app_config.learned_ranker`, which the loaders fold in here. Absent, adds and builds use `weights.add`.
    */
   learned: learnedRankerSchema.nullable().optional(),
+  /**
+   * The card grade's row (T131), from `app_config.learned_ranker_build`: folded in by Build's loader alone and read only
+   * by `buildDeck`, for a mode whose `build.grade` is on, with the grade's inputs. Adds, swaps, fixes and cuts never see it.
+   */
+  buildLearned: learnedRankerSchema.nullable().optional(),
 });
 
 export type ScoringConfig = z.infer<typeof scoringConfigSchema>;

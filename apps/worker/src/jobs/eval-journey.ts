@@ -85,6 +85,21 @@ const EASE_LOOKAHEAD_PER_WORKER = 2;
 const PROGRESS_EVERY_DECKS = 100;
 const SAMPLE_SALT = 'journey-sample';
 const CASE_SALT = 'journey-swap';
+
+/**
+ * The journey's graded sample: `count` held-out decks drawn by seed. `minBaseDecks` keeps only commanders with that many
+ * base decks: 0 today; the runs of 2026-12-10 drew with the v4 row's own-model floor (`--sample-out --sample-min`).
+ */
+export function journeySample(
+  heldOut: readonly EvalDeck[],
+  baseDecks: (key: string) => number,
+  seed: number,
+  count: number = JOURNEY_DECKS,
+  minBaseDecks = 0,
+): { eligible: EvalDeck[]; graded: EvalDeck[] } {
+  const eligible = minBaseDecks > 0 ? heldOut.filter((d) => baseDecks(d.key) >= minBaseDecks) : [...heldOut];
+  return { eligible, graded: sample(eligible, count, seededRandom(seedFor(seed, SAMPLE_SALT, 'graded'))) };
+}
 /** The rung order the app's ladder lists (`SWAP_RUNGS` in rank.ts). */
 const RUNG_ORDER: readonly SwapMatch[] = ['tags', 'role', 'slot'];
 /** serving_swap_candidates' rung numbers. */
@@ -239,8 +254,7 @@ async function journey(input: JourneyInput, pool: EasePool): Promise<string> {
   const training = clock.time('rates', () => buildTraining(aggregate(base, data, brackets, input.topdeckBase), data));
   const trainingDecks = groupBy(base, (d) => d.key);
   training.pairs = clock.time('pairs', () => trainingPairs(base, trainingDecks, data, settings.pairs));
-  const eligible = heldOut;
-  const graded = sample(eligible, input.decks ?? JOURNEY_DECKS, seededRandom(seedFor(e.seed, SAMPLE_SALT, 'graded')));
+  const { eligible, graded } = journeySample(heldOut, () => 0, e.seed, input.decks ?? JOURNEY_DECKS);
   console.log(`eval:ranker --journey: ${graded.length} decks graded of ${eligible.length} eligible (${heldOut.length} held out).`);
 
   const poolsFrom = performance.now();

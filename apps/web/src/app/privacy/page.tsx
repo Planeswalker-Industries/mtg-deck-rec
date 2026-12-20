@@ -12,11 +12,12 @@ export const metadata: Metadata = {
   alternates: { canonical: "/privacy" },
 };
 
-const UPDATED = "19 December 2026";
+const UPDATED = "20 December 2026";
 
 // Boilerplate drafted 2026-09-21 from how the app actually stores data; the owner's decisions are the retention of a
 // deleted account's email (abuse prevention) and the use of submitted data (recommendations only, never sold). The
-// TCGplayer affiliate links (2026-11-14) fund the servers only and never steer suggestions. Keep it in step with the
+// TCGplayer affiliate links (2026-11-14) fund the servers only and never steer suggestions. The price sentence is the
+// owner's, word for word (2026-12-19), for Build's card grade, which reads the lowest price as a sign of strength (T131). Keep it in step with the
 // code: a new table holding personal data, a new processor, a new cookie or a new tracking script means an edit here.
 export default function PrivacyPage() {
   return (
@@ -144,6 +145,10 @@ export default function PrivacyPage() {
         <p>
           Affiliate links never decide which cards we suggest, how they rank or which ones show a price. Buying is always optional: you can
           copy your decklist and shop anywhere you like.
+        </p>
+        <p>
+          Card prices alone NEVER influence whether or not we show a card to users. The lowest cost pricing is accounted for to separate
+          high power demand cards from their overpriced collector&apos;s counterparts. We use prices to influence deck power, NEVER profits.
         </p>
       </Section>
 
