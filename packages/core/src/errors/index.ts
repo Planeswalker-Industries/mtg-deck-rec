@@ -188,6 +188,41 @@ export function sitePath(value: string | null | undefined): string | undefined {
 }
 
 /**
+ * Reloads a page gets, one after another, when a script chunk fails to load, before its error panel shows. A dropped
+ * download (a crawler's renderer, a phone losing signal) or a deploy that replaced the page's scripts mid-visit clears
+ * on a fresh load; three tries is enough for a passing blip without looping on a chunk that is really gone.
+ */
+export const MAX_CHUNK_RELOADS = 3;
+/** Reloads further apart than this are separate failures, so the count starts again; a reload takes seconds. */
+export const CHUNK_RELOAD_WINDOW_MS = 60_000;
+
+/** The reloads already made for a page's failed chunk, and when the last one started. */
+export interface ChunkReloads {
+  path: string;
+  count: number;
+  at: number;
+}
+
+const CHUNK_LOAD_MESSAGE =
+  /Failed to load chunk|Loading chunk .+ failed|Failed to fetch dynamically imported module|Importing a module script failed/i;
+
+/** True for a script chunk that didn't load (Turbopack's and webpack's ChunkLoadError, a failed dynamic import). */
+export function isChunkLoadError(err: unknown): boolean {
+  if (!(err instanceof Error)) return false;
+  return err.name === 'ChunkLoadError' || CHUNK_LOAD_MESSAGE.test(err.message);
+}
+
+/**
+ * The record to keep before reloading `path` once more, or null when its reloads are used up. Earlier reloads count
+ * only on the same path and within CHUNK_RELOAD_WINDOW_MS of the last one.
+ */
+export function nextChunkReload(prev: ChunkReloads | null, path: string, now: number): ChunkReloads | null {
+  const recent = prev !== null && prev.path === path && now - prev.at <= CHUNK_RELOAD_WINDOW_MS;
+  const count = recent ? prev.count : 0;
+  return count >= MAX_CHUNK_RELOADS ? null : { path, count: count + 1, at: now };
+}
+
+/**
  * Detail that fits error_events.detail's size check: drops the bulkiest parts first (causes' stacks, then the stack,
  * then the causes, then the context), and as a last resort keeps only a note that it was cut.
  */
