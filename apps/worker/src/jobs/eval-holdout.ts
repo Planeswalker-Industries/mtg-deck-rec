@@ -122,6 +122,8 @@ import {
   NO_EVAL_EASE,
 } from './eval-ease';
 import {
+  countedCardIds,
+  hasAppPlaced,
   loadCatalog,
   loadCorpusConfig,
   loadCorpusDecks,
@@ -258,6 +260,11 @@ export interface EvalDeck {
   month: string;
   /** Non-basic cards in the 99. */
   cardIds: number[];
+  /**
+   * A player's saved deck: the cards of `cardIds` the app placed, which training counts leave out as the tally does
+   * (`countDeck`). Absent from a snapshot taken before T135, and when none.
+   */
+  appPlacedIds?: number[];
   basicLands: number;
   /** Over commanders and cards (hex): the same deck posted on two sites has the same hash. */
   contentHash: string;
@@ -582,6 +589,7 @@ export async function loadData(sql: Sql, config: CorpusConfig): Promise<Data> {
       identity: resolved.deck.identity,
       month: resolved.deck.month,
       cardIds: [...resolved.deck.cardIds],
+      ...(deck.appPlacedIds?.length ? { appPlacedIds: [...deck.appPlacedIds] } : {}),
       basicLands: deck.basicLands,
       contentHash: deck.contentHash,
     });
@@ -816,13 +824,19 @@ export function setModel(commanderIds: readonly number[], training: Training, se
   const curveTotals: Record<string, number> = {};
   let landTotal = 0;
   let basicTotal = 0;
+  // Decks of sources with no profiled deck (T135): their land counts are unknown, and the request's average skips them.
+  let unprofiledDecks = 0;
   for (const source of picked.sources) {
     const a = training.aggregates.get(training.keyByIndex.get(source.id) ?? '');
     if (!a) continue;
-    landTotal += a.lands * source.weight;
-    basicTotal += a.basicLands * source.weight;
-    for (const [role, n] of Object.entries(a.roleCounts)) roleTotals[role] = (roleTotals[role] ?? 0) + n * source.weight;
-    for (const [bucket, n] of Object.entries(a.curveCounts)) curveTotals[bucket] = (curveTotals[bucket] ?? 0) + n * source.weight;
+    // A key's shape sums its profiled decks only (T135), and the app weights its averages by the key's whole deck count.
+    // With every deck profiled the weight is the source's own, to the last bit.
+    const shapeWeight = a.profiled === a.decks ? source.weight : a.profiled > 0 ? (source.weight * a.decks) / a.profiled : 0;
+    if (a.profiled === 0) unprofiledDecks += source.deckCount * source.weight;
+    landTotal += a.lands * shapeWeight;
+    basicTotal += a.basicLands * shapeWeight;
+    for (const [role, n] of Object.entries(a.roleCounts)) roleTotals[role] = (roleTotals[role] ?? 0) + n * shapeWeight;
+    for (const [bucket, n] of Object.entries(a.curveCounts)) curveTotals[bucket] = (curveTotals[bucket] ?? 0) + n * shapeWeight;
     for (const [card, packed] of a.cards) {
       const bands = cardBands(a, card, packed);
       const dw = bands[0] + bands[1] + bands[2];
@@ -900,6 +914,8 @@ export function setModel(commanderIds: readonly number[], training: Training, se
         .slice(0, depth)
     : baselineOrder(training, mask, data);
 
+  // With every source profiled, the effective deck count itself, to the last bit.
+  const landDecks = unprofiledDecks > 0 ? picked.effectiveDeckCount - unprofiledDecks : picked.effectiveDeckCount;
   const perDeck = (totals: Record<string, number>) =>
     Object.fromEntries(Object.entries(totals).map(([k, total]) => [k, total / Math.max(picked.effectiveDeckCount, 1)]));
   // EDHREC's profiles for the set's page (T062), whenever it has one; the scoring decides whether they count.
@@ -921,8 +937,8 @@ export function setModel(commanderIds: readonly number[], training: Training, se
       effectiveDeckCount: picked.effectiveDeckCount,
       roleProfile: perDeck(roleTotals),
       curveProfile: perDeck(curveTotals),
-      landCount: picked.effectiveDeckCount > 0 ? landTotal / picked.effectiveDeckCount : null,
-      basicLandCount: picked.effectiveDeckCount > 0 ? basicTotal / picked.effectiveDeckCount : null,
+      landCount: landDecks > 0 ? landTotal / landDecks : null,
+      basicLandCount: landDecks > 0 ? basicTotal / landDecks : null,
       // As the request sums commander_stats.bracket_counts over the sources, and corpus_identity_stats over identities.
       bandDeckCounts: sourcesBandCounts(
         picked.sources,
@@ -959,7 +975,10 @@ export function setModel(commanderIds: readonly number[], training: Training, se
 const EMPTY_PMI: PmiIndex = new Map();
 const pmiOf = (rows: readonly PairRow[]) => pmiIndex(rows.map((r) => [r.cardA, r.cardB, r.lift] as const));
 
-/** Card pairs counted from training decks, as the precompute worker counts them from all of them. */
+/**
+ * Card pairs counted from training decks, as the precompute worker counts them from all of them: through the cards
+ * players chose (`corpus.counted_card_ids` there, `countedCardIds` here).
+ */
 export function trainingPairs(
   train: readonly EvalDeck[],
   trainingDecks: Map<string, EvalDeck[]>,
@@ -968,7 +987,7 @@ export function trainingPairs(
 ): NonNullable<Training['pairs']> {
   const global = pmiOf(
     globalPairs(
-      train.map((d) => ({ cardIds: d.cardIds, identity: d.identity })),
+      train.map((d) => ({ cardIds: countedCardIds(d), identity: d.identity })),
       (id) => data.catalog.get(id)?.colorIdentity ?? 0,
       settings,
     ),
@@ -980,7 +999,10 @@ export function trainingPairs(
   return {
     global,
     ownFor: (key) => {
-      if (own?.key !== key) own = { key, index: pmiOf(keyPairs(trainingDecks.get(key) ?? [], releaseMonth, settings)) };
+      if (own?.key !== key) {
+        const decks = (trainingDecks.get(key) ?? []).map((d) => (hasAppPlaced(d) ? { ...d, cardIds: [...countedCardIds(d)] } : d));
+        own = { key, index: pmiOf(keyPairs(decks, releaseMonth, settings)) };
+      }
       return own.index;
     },
   };

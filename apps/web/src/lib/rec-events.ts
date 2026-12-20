@@ -4,7 +4,8 @@ import { getApis } from "@/lib/api/client";
 
 /**
  * The live accept rate (T065): the deck tool records each suggestion list it shows and what the player does with its
- * cards. Fire and forget: a failed or rate-limited event never reaches the player.
+ * cards. A build records only the list shown: its cards are the app's picks, not the player's choices (T135). Fire and
+ * forget: a failed or rate-limited event never reaches the player.
  */
 
 /** A list as recorded: its batch id and its cards in the order shown, which decisions take their position from. */
@@ -76,7 +77,7 @@ export interface RecDecision {
   score?: ScoreBreakdown;
 }
 
-/** Records many decisions on one recorded list in one call (a build's acceptance, a Cut step); unshown cards are skipped. */
+/** Records many decisions on one recorded list in one call (a Cut step); unshown cards are skipped. Build logs none (T135). */
 export function recordDecisions(batch: RecBatch, decisions: readonly RecDecision[], context: RecContext): void {
   const events = decisions
     .map((d) => decisionEvent(batch, d.cardId, d.accepted, context, d.score))

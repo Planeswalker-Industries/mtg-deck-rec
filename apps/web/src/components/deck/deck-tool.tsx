@@ -7,6 +7,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { GalleryHorizontalEnd, List, TriangleAlert } from "lucide-react";
 import type {
   Bracket,
+  BuildResult,
   CardId,
   CardSummary,
   DeckAnalysis,
@@ -24,8 +25,11 @@ import {
   builtBuys,
   deckKey,
   missingSpendUsd,
+  placementIn,
+  placementOf,
   toTallyCard,
   withSpent,
+  type DeckPlacement,
   type JourneyPhase,
   type StatLine,
 } from "@mtg/core/journey";
@@ -181,7 +185,15 @@ interface BuiltForBuy {
   /** The Tournament (cEDH) switch the build was made with. */
   competitive: boolean;
   budget: DeckBudget | undefined;
+  /** The build's picks, the app's cards (T135). */
+  placement: DeckPlacement;
 }
+
+/** A build's picks as the app's cards (T135): kept cards were the player's, and basic lands are never marked. */
+const builtPlacement = (result: Pick<BuildResult, "groups">): DeckPlacement => ({
+  appPlaced: builtBuys(result).map((c) => c.id),
+  playerChosen: [],
+});
 
 /**
  * Next keeps this page alive while the player is elsewhere (Activity), so a link to the tool would land back on the
@@ -607,7 +619,7 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
     restoreStarted.current = true;
 
     if (featured) {
-      void tool.submit({ text: featured.decklist, bracketOverride: null, importedFrom: null }).then((outcome) => {
+      void tool.submit({ text: featured.decklist, bracketOverride: null, importedFrom: null }, { appListed: true }).then((outcome) => {
         if (outcome.parsed) {
           setEditing(false);
           checkLookup(outcome.analysis);
@@ -663,6 +675,7 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
             ...(pending.budget ? { budget: pending.budget } : {}),
             ...(pending.competitive ? { competitive: true } : {}),
             ...(pending.printings ? { printings: pending.printings } : {}),
+            ...pending.placement,
           })
         : Promise.resolve(null)
     ).then((r) => {
@@ -909,7 +922,7 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
     });
     const outcome = await tool.submit(
       { text, bracketOverride: bracket, competitive: request.competitive ?? false, importedFrom: null, statChoices },
-      { recs: next === "upgrade" },
+      { recs: next === "upgrade", placement: builtPlacement(result) },
     );
     if (!outcome.parsed) return false;
     deckBuild.reset();
@@ -959,6 +972,15 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
   }
 
   /**
+   * Who placed the cards of the round's deck (T135): what the tool knew before the round, with the round's own moves.
+   * For saves in event handlers; the deck tool's every save sends it.
+   */
+  function roundPlacement(): DeckPlacement {
+    const carried = tool.carriedPlacement();
+    return journey.state ? placementOf(journey.state, carried) : carried;
+  }
+
+  /**
    * Ends a journey round by saving: the result goes in the decklist and is analyzed, which starts a new round at Add,
    * then the editor opens: an open account deck has just been written back by the analysis, and a deck that isn't
    * saved yet gets the name form. (Finish's Re-analyze went, owner 2026-11-24: it read as a second Start over.)
@@ -968,7 +990,7 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
     const text = journey.resultText();
     if (text === null) return;
     setCommitting(true);
-    const outcome = await tool.commitText(text);
+    const outcome = await tool.commitText(text, { placement: roundPlacement() });
     setCommitting(false);
     if (!outcome.parsed) return;
     // An open deck was just written back by the analysis; once that lands, its editor has the result.
@@ -984,7 +1006,9 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
 
   /**
    * Save as copy: the round's result as a new deck, leaving the open one as it is. The round goes on; the copy is a
-   * link away. Saving never touches the collection.
+   * link away. Saving never touches the collection. The copy starts as a duplicate of the open deck, which carries the
+   * marks of the cards the app placed (T135; the tool doesn't hold them for a reopened deck), and its visibility; the
+   * round's result is then saved into it. Should that save fail, the duplicate stays as the open deck was.
    */
   async function saveCopy() {
     const deck = journey.deck;
@@ -992,7 +1016,14 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
     if (!deck || !open || !analysis) return;
     setCopy({ status: "saving" });
     const name = `${open.name} (copy)`.slice(0, MAX_DECK_NAME_CHARS);
-    const result = await getApis().actions.saveDeck({
+    const { actions } = getApis();
+    const duplicate = await actions.duplicateDeck({ deckId: open.deckId, name });
+    if (!duplicate.ok) {
+      setCopy({ status: "error", message: duplicate.error.message });
+      return;
+    }
+    const result = await actions.saveDeck({
+      deckId: duplicate.data.deckId,
       name,
       deck,
       isPublic: true,
@@ -1002,6 +1033,7 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
       statChoices: tool.statChoices,
       ...(tool.budget ? { budget: tool.budget } : {}),
       printings: tool.printingsFor(deck),
+      ...placementIn(roundPlacement(), deck),
     });
     setCopy(result.ok ? { status: "saved", name, href: editorUrl(result.data.code) } : { status: "error", message: result.error.message });
   }
@@ -1032,6 +1064,7 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
         original: built.deck,
         statChoices: built.statChoices,
         ...(built.budget ? { budget: built.budget } : {}),
+        placement: built.placement,
       });
       return;
     }
@@ -1039,7 +1072,7 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
     if (!deck || !analysis) return;
     if (tool.openDeck) {
       setBoughtOpen(true);
-      tool.saveRoundDeck(deck);
+      tool.saveRoundDeck(deck, roundPlacement());
       return;
     }
     await writeBuyDeck(commandersOf(analysis), tool.deckName ?? suggestedDeckName(analysis), undefined, {
@@ -1049,6 +1082,7 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
       original: analysis.deck,
       statChoices: tool.statChoices,
       ...(tool.budget ? { budget: tool.budget } : {}),
+      placement: placementIn(roundPlacement(), deck),
     });
   }
 
@@ -1064,16 +1098,19 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
       original: DeckInput;
       statChoices: StatChoices;
       budget?: DeckBudget;
+      placement: DeckPlacement;
     },
   ) {
     const earlier = buyDeck.current?.commanders === commanders ? buyDeck.current : null;
     const name = earlier?.name ?? fallbackName.slice(0, MAX_DECK_NAME_CHARS);
     setBuySave({ commanders, state: { status: "saving" } });
+    const { placement, ...rest } = fields;
     const result = await getApis().actions.saveDeck({
       ...(earlier ? { deckId: earlier.deckId } : {}),
       name,
       isPublic: true,
-      ...fields,
+      ...rest,
+      ...placement,
     });
     if (!result.ok) {
       setBuySave({ commanders, state: { status: "error", message: result.error.message } });
@@ -1097,6 +1134,7 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
       bracket: ready.request.bracket,
       competitive: ready.request.competitive ?? false,
       budget: ready.upgrade?.budget ?? ready.request.budget,
+      placement: builtPlacement(ready.result),
     });
   }
 
@@ -1180,11 +1218,9 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
             onChoice={deckBuild.choose}
             onInclude={deckBuild.include}
             onUpgrade={async (text, statChoices) => {
-              deckBuild.accept();
               await openBuilt(text, "upgrade", statChoices);
             }}
             onSave={async (text, statChoices) => {
-              deckBuild.accept();
               await saveBuilt(text, statChoices);
             }}
             onPickAnother={() => {
@@ -1541,6 +1577,7 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
                     budget={tool.budget}
                     competitive={tool.competitive}
                     printingsFor={tool.printingsFor}
+                    placementFor={tool.placementFor}
                     onCancel={() => {
                       setSaveAsked(false);
                       backToUpgrade();

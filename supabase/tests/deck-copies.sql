@@ -1,6 +1,7 @@
 -- Where a copy came from (T110, migration 20261130000100): duplicate_deck records copied_from without
 -- copied_from_player, and an owner's delete is a real delete that leaves another player's copy whole (its cards,
--- copied_from null, copied_from_player still true). Runs in a transaction and rolls back, so it leaves nothing behind.
+-- copied_from null, copied_from_player still true). A copy marks
+-- its main cards app-placed (T135, migration 20261219000100). Runs in a transaction and rolls back, so it leaves nothing behind.
 \set ON_ERROR_STOP on
 begin;
 
@@ -42,6 +43,15 @@ select chk('an original points at nothing',
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"22222222-2222-2222-2222-222222222222"}';
 select id as copy_b from public.copy_deck(:'deck_s') \gset
+reset role;
+-- T135: the copier chose the deck, not its cards, so play rates leave every main card out.
+select chk('a copy marks every main card the app''s',
+  (select bool_and(app_placed) from public.deck_cards where deck_id = :'copy_b' and section = 'main'));
+select chk('but never the commander',
+  (select not bool_or(app_placed) from public.deck_cards where deck_id = :'copy_b' and section = 'commander'));
+select chk('the source''s cards stay unmarked',
+  (select not bool_or(app_placed) from public.deck_cards where deck_id = :'deck_s'));
+set local role authenticated;
 set local request.jwt.claims = '{"sub":"11111111-1111-1111-1111-111111111111"}';
 delete from public.decks where id = :'deck_s';
 reset role;

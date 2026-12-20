@@ -67,6 +67,7 @@ Web rules are in [`apps/web/CLAUDE.md`](apps/web/CLAUDE.md), UI rules in [`docs/
 - **Never test account deletion**, locally or hosted: no script or test calls `delete_my_account`.
 - New decks are public, so a deck is only created when the player explicitly saves. `listMyDecks` must filter by `user_id` explicitly (RLS alone would list every public deck). Saving a deck never changes the collection.
 - Hiding a deck does not remove it from the aggregates; the visibility control and `/privacy` must say so.
+- **Player input only.** `rec_events` log a player's own one-by-one card choices; automated picks (Build, Fix Now, Auto-Fix) log none, and a new event kind needs a stated gain for recommendations at small storage cost. A saved deck counts toward play rates only through the cards its owner chose: cards the app placed and the cards of copied and featured decks are `deck_cards.app_placed`, and every reader that counts cards from `corpus.decks` goes through `corpus.counted_card_ids` (`countedCardIds` in the worker).
 - A reply to a feedback report is emailed by the server, which reads the sender's address with the service role (`feedback_report_recipient`); an admin never sees a player's email.
 - Deck URLs carry `decks.code` (random), never anything derived from the name.
 - Every network input is validated by the zod schemas in `@mtg/core/schemas`. Rate limits live in `app_config.rate_limits`; the visitor key is a salted hash of the first `x-forwarded-for` address.
