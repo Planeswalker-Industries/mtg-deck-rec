@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState, type ReactNode } from "react";
-import type { DeckId } from "@mtg/core/contract";
+import type { CardCategory, DeckId } from "@mtg/core/contract";
 import { cn } from "cn";
 import { sortCards } from "@mtg/core/journey";
 import {
@@ -13,6 +13,7 @@ import {
   type CardFilterValue,
 } from "@/components/cards/card-filters";
 import { CardPlate } from "@/components/cards/card-plate";
+import { CollapsibleGroup } from "@/components/cards/collapsible-group";
 import { PocketGrid } from "@/components/cards/pocket-grid";
 import { DeckOriginal } from "@/components/decks/deck-original";
 import { useCardSort, useDeckView } from "@/components/decks/deck-view";
@@ -20,13 +21,13 @@ import { Button } from "@/components/ui/button";
 import type { DeckPageData } from "@/lib/server/deck-page";
 import { cardCategoryLabel } from "@/lib/labels";
 import { Sheet } from "@/components/ui/sheet";
-import { SECTION_TITLE } from "@/lib/constants";
 
 /**
  * A saved deck's cards: the 99 by type, then the changes from the original when there are any. A toolbar strip with
  * the export icons (the owner's deck switches, `settings`, in a row above them), then the shared filters (Colors and
  * Cost, with Images/List and Sort, remembered in this browser) and the shown count. The filters narrow the 99, not the
- * changes from the original.
+ * changes from the original. Each type folds from its heading (`CollapsibleGroup`), and stays folded while filters
+ * hide it and bring it back.
  */
 export function DeckCards({
   deckId,
@@ -56,6 +57,7 @@ export function DeckCards({
 }) {
   const [view, setView] = useDeckView();
   const [sort, setSort] = useCardSort("deck");
+  const [collapsed, setCollapsed] = useState<ReadonlySet<CardCategory>>(new Set());
   const [filters, setFilters] = useState<CardFilterValue>(EMPTY_CARD_FILTERS);
   const pips = useMemo(() => deckPips(groups.flatMap((group) => group.cards.map((entry) => entry.card))), [groups]);
   const total = groups.reduce((n, group) => n + group.cards.reduce((m, c) => m + c.quantity, 0), 0);
@@ -112,13 +114,22 @@ export function DeckCards({
         </Sheet>
       ) : (
         sorted.map((group) => (
-          <Sheet padding="wide" key={group.category} aria-labelledby={`group-${group.category}`} className="flex flex-col gap-3">
-            <h2 id={`group-${group.category}`} className={SECTION_TITLE}>
-              {cardCategoryLabel[group.category]}{" "}
-              <span className="text-base font-normal text-muted-foreground font-mono">
-                {group.cards.reduce((n, c) => n + c.quantity, 0)}
-              </span>
-            </h2>
+          <CollapsibleGroup
+            key={group.category}
+            id={`group-${group.category}`}
+            padding="wide"
+            label={cardCategoryLabel[group.category]}
+            count={group.cards.reduce((n, c) => n + c.quantity, 0)}
+            open={!collapsed.has(group.category)}
+            onToggle={() =>
+              setCollapsed((prev) => {
+                const next = new Set(prev);
+                if (next.has(group.category)) next.delete(group.category);
+                else next.add(group.category);
+                return next;
+              })
+            }
+          >
             {view === "plates" ? (
               <ul aria-label={cardCategoryLabel[group.category]} className="grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
                 {group.cards.map(({ card, quantity }) => (
@@ -136,7 +147,7 @@ export function DeckCards({
                 }))}
               />
             )}
-          </Sheet>
+          </CollapsibleGroup>
         ))
       )}
 
