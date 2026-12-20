@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { ArrowLeftRight, ChevronLeft } from "lucide-react";
 import type { CardId, CardSummary, CommanderKeyId, RecContext } from "@mtg/core/contract";
 import { compareCards } from "@mtg/core/journey";
 import { ownedOnly, swapMatchLabel } from "@mtg/core/scoring";
 import { BuyPrice } from "@/components/cards/buy-price";
+import { useShownPrices } from "@/lib/shown-prices";
 import { usePreloadCardImages } from "@/components/cards/dealt-card";
 import { useBrowseSwipe } from "@/components/cards/use-browse-swipe";
 import { DecisionButtons } from "@/components/cards/card-panel";
@@ -132,6 +133,12 @@ export function SwipeRater({
     tourTarget: inRater ? undefined : "swap.in",
   });
   const upcoming = loaded?.status === "ready" ? loaded.suggestions.slice(0, PREFETCH_CANDIDATES + 1).map((s) => s.card.id) : [];
+  // Every replacement's store price in one request as the list arrives, rather than one as each card is dealt.
+  const priceCards = useMemo(
+    () => (!inRater && loaded?.status === "ready" ? loaded.suggestions.map((s) => s.card) : []),
+    [inRater, loaded],
+  );
+  useShownPrices(priceCards);
   const nextTarget = targets[rater.targetIndex + 1]?.card.id;
   const rulesFor = useCardRules([...(target ? [target.card.id] : []), ...upcoming, ...(nextTarget === undefined ? [] : [nextTarget])]);
   useStatPreview(candidate?.card ?? null, candidate && target ? target.card : null);

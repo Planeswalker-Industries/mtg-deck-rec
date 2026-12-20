@@ -598,7 +598,8 @@ function FixDialog({
                   quantity={1}
                   slim
                   showCost={false}
-                  trailing={<PriceTag price={card.price} cardId={card.id} lower />}
+                  // The offer is priced against the budget, so its cards show TCGplayer's estimates, as its total does.
+                  trailing={<PriceTag price={card.price} lower />}
                 />
               ))}
             </ul>

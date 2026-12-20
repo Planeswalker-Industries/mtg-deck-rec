@@ -56,9 +56,10 @@ export default function PrivacyPage() {
             provider stores with the account. We also keep the display name you choose, and when you signed up and last signed in.
           </Item>
           <Item term="The store you buy from">
-            When you pick a store in a Buy button&apos;s list, we remember it so Buy opens on it next time: with your account if you are
-            signed in, otherwise in your browser. Until you pick one, Buy opens on the store with the lowest total that has every card in
-            stock. Which store you pick never changes which cards we suggest.
+            When you pick a store in a Buy button&apos;s list, we remember it so Buy opens on it next time and card prices come from it:
+            with your account if you are signed in, otherwise in your browser. Until you pick one, card prices are TCGplayer&apos;s, a
+            single card&apos;s Buy opens on TCGplayer, and a deck&apos;s Buy opens on the store with the lowest total that has every card in
+            stock. Which store you pick never changes which cards we suggest, and budgets are always counted in TCGplayer&apos;s prices.
           </Item>
           <Item term="Decks you save">
             The deck&apos;s name and its cards. The text you pasted is not kept. New decks are public, so anyone with the link can see them;

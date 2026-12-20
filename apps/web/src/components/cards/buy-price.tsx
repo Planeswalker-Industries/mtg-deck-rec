@@ -52,9 +52,12 @@ export function PriceTag({
  * so it gets noticed, never larger than the card's name.
  */
 export function BuyPrice({ price, cardId, className }: { price: PriceEstimate | null | undefined; cardId?: CardId; className?: string }) {
+  // Muted only when no store prices the card: one TCGplayer doesn't estimate may still have a store's price.
+  const shown = useShownPrice(cardId === undefined ? null : { id: cardId, price });
+  const priced = cardId === undefined ? Boolean(price) : shown !== null;
   return (
     <p className={cn("text-center text-sm", className)}>
-      <PriceTag price={price} cardId={cardId} className={price ? "text-foreground" : "text-muted-foreground"} />
+      <PriceTag price={price} cardId={cardId} className={priced ? "text-foreground" : "text-muted-foreground"} />
     </p>
   );
 }
