@@ -185,7 +185,11 @@ export function SavedDeckEditor({
   // art and credit (`CardSummary.artist`). Uncredited art is never shown.
   const arts = plateCards(builder.commanders, builder.companion).map((card) => {
     const artist = card.artist ?? artists[card.id] ?? null;
-    return { art: card.images?.front.artCrop, credit: artist ? { cardName: displayName(card), cardSlug: card.slug, artist } : null };
+    return {
+      card,
+      art: card.images?.front.artCrop,
+      credit: artist ? { cardName: displayName(card), cardSlug: card.slug, artist } : null,
+    };
   });
   const headerBody = (
     <>

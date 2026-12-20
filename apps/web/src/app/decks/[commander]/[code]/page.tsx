@@ -84,7 +84,11 @@ async function DeckDetails({ params, searchParams }: PageProps<"/decks/[commande
   // The commanders and the companion share the plate evenly (T126), each credited.
   const arts = plateCards(deck.commanders, deck.companion).map((card) => {
     const artist = deck.artists[card.id];
-    return { art: card.images?.front.artCrop, credit: artist ? { cardName: displayName(card), cardSlug: card.slug, artist } : null };
+    return {
+      card,
+      art: card.images?.front.artCrop,
+      credit: artist ? { cardName: displayName(card), cardSlug: card.slug, artist } : null,
+    };
   });
   const deckPath = `/decks/${deck.commanderSlug}/${deck.code}`;
   const assembleHref = `${deckPath}/assemble` as Route;

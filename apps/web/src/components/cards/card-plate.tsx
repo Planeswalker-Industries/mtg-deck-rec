@@ -1,25 +1,17 @@
 "use client";
 
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { createPortal } from "react-dom";
+import { useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import Image from "next/image";
 import { Check, Crown, Minus, Plus, Repeat2, Trash2 } from "lucide-react";
 import type { CardSummary } from "@mtg/core/contract";
 import { cn } from "cn";
 import { useShownCard } from "./card-printings";
-import { DealtCard } from "./dealt-card";
+import { useCardHoverPreview } from "./card-hover-preview";
 import { usePlateCascade } from "./use-plate-cascade";
 import { ZoomableCard, type ZoomPrintings } from "@/components/cards/card-zoom";
 import { ManaCost } from "@/components/cards/mana-cost";
 import { displayName } from "@/lib/cards";
-import { CARD_CORNERS } from "@/lib/constants";
 
-/** The floating card shown beside a hovered row: the `normal` image's own width at half size, so it stays sharp. */
-const PREVIEW_WIDTH_PX = 244;
-/** Scryfall cards are 488×680; the preview keeps that shape. */
-const PREVIEW_HEIGHT_PX = Math.round((PREVIEW_WIDTH_PX * 680) / 488);
-/** Space between the row and the floating card, and between the card and the window edge. */
-const PREVIEW_GAP_PX = 12;
 /**
  * The plate's pressable area, either way (enlarge, or select): onyx under the art, so the name reads in light ink over
  * the painting and where it fades out alike. The actions cell beside it stays paper.
@@ -33,24 +25,8 @@ const FOUND_ART = "opacity-30 grayscale";
  */
 const FOUND_INK = "text-(--wood-ink)/70";
 
-/** A pointer passing over the list shouldn't flicker a card up for every row it crosses. */
-const PREVIEW_DELAY_MS = 120;
 /** A finger dragging a row left this far removes it (`onSwipeAway`): about a third of a phone-width row. */
 const SWIPE_AWAY_PX = 96;
-
-/**
- * Where the preview goes: to the left of the row (the decklist is the right half, so the card lands over the search
- * side), or to its right when there is no room, and never past the top or bottom of the window.
- */
-function previewPosition(row: DOMRect): { top: number; left: number } {
-  const left =
-    row.left - PREVIEW_WIDTH_PX - PREVIEW_GAP_PX >= PREVIEW_GAP_PX
-      ? row.left - PREVIEW_WIDTH_PX - PREVIEW_GAP_PX
-      : row.right + PREVIEW_GAP_PX;
-  const centred = row.top + row.height / 2 - PREVIEW_HEIGHT_PX / 2;
-  const top = Math.min(Math.max(centred, PREVIEW_GAP_PX), window.innerHeight - PREVIEW_HEIGHT_PX - PREVIEW_GAP_PX);
-  return { top, left };
-}
 
 /** A round icon button on a row: blue (red for Remove), dimmed until the row is pointed at. */
 function RowButton({ label, onClick, tone, children }: { label: string; onClick: () => void; tone?: "cut"; children: ReactNode }) {
@@ -140,11 +116,10 @@ export function CardPlate({
   // Inside a CardPrintings scope, the printing it names (v51).
   const art = useShownCard(card).images?.front.artCrop;
   const row = useRef<HTMLLIElement>(null);
-  const timer = useRef<number | null>(null);
-  const [preview, setPreview] = useState<{ top: number; left: number } | null>(null);
   const drag = useRef<{ pointerId: number; x: number; y: number } | null>(null);
   const [dragX, setDragX] = useState(0);
   usePlateCascade(row);
+  const preview = useCardHoverPreview(card, row);
 
   const swipeHandlers = onSwipeAway
     ? {
@@ -175,32 +150,6 @@ export function CardPlate({
         },
       }
     : {};
-
-  function clearTimer() {
-    if (timer.current !== null) window.clearTimeout(timer.current);
-    timer.current = null;
-  }
-
-  function show(delay: number) {
-    clearTimer();
-    timer.current = window.setTimeout(() => {
-      if (row.current) setPreview(previewPosition(row.current.getBoundingClientRect()));
-    }, delay);
-  }
-
-  function hide() {
-    clearTimer();
-    setPreview(null);
-  }
-
-  // The card is placed once, where the row was; a scroll moves the row out from under it, so it goes.
-  useEffect(() => {
-    if (!preview) return;
-    const close = () => setPreview(null);
-    window.addEventListener("scroll", close, { capture: true, passive: true });
-    return () => window.removeEventListener("scroll", close, { capture: true });
-  }, [preview]);
-  useEffect(() => clearTimer, []);
 
   const plate = (
     <>
@@ -251,12 +200,7 @@ export function CardPlate({
       )}
       style={dragX !== 0 ? { transform: `translateX(${dragX}px)` } : undefined}
       {...swipeHandlers}
-      onPointerEnter={(e) => e.pointerType === "mouse" && show(PREVIEW_DELAY_MS)}
-      onPointerLeave={hide}
-      onPointerDown={hide}
-      // Keyboard users get the same preview when they reach the row, not when a click focuses one of its buttons.
-      onFocus={(e) => e.target.matches(":focus-visible") && show(0)}
-      onBlur={hide}
+      {...preview.handlers}
     >
       {onSelect ? (
         <button
@@ -312,17 +256,7 @@ export function CardPlate({
           {trailing}
         </div>
       )}
-      {preview &&
-        createPortal(
-          <div
-            aria-hidden
-            className={`pointer-events-none fixed z-60 ${CARD_CORNERS} shadow-lift`}
-            style={{ top: preview.top, left: preview.left, width: PREVIEW_WIDTH_PX }}
-          >
-            <DealtCard card={card} variant="normal" alt="" sizes={`${PREVIEW_WIDTH_PX}px`} eager alwaysTurn />
-          </div>,
-          document.body,
-        )}
+      {preview.layer}
     </li>
   );
 }
