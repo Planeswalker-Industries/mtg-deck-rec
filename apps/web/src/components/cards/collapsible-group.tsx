@@ -3,13 +3,13 @@
 import type { ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
 import { cn } from "cn";
-import { Sheet } from "@/components/ui/sheet";
+import { Sheet, type SheetPadding } from "@/components/ui/sheet";
 import { SECTION_TITLE, FOCUS_RING } from "@/lib/constants";
 
 /**
  * One group of cards as its own sheet (no paper on paper), with a heading that opens and closes it. Controlled: the
  * page keeps which groups are closed, so a group filtered away and back keeps its state. `count` sits beside the label
- * (how many cards, or how many are left).
+ * (how many cards, or how many are left). The saved deck page folds its types with it too, at its own `wide` padding.
  */
 export function CollapsibleGroup({
   id,
@@ -17,6 +17,7 @@ export function CollapsibleGroup({
   count,
   open,
   onToggle,
+  padding = "page",
   children,
 }: {
   /** Unique on the page; the heading and the body take ids from it. */
@@ -25,10 +26,12 @@ export function CollapsibleGroup({
   count?: ReactNode;
   open: boolean;
   onToggle: () => void;
+  /** The sheet's padding step: the page's own sections' (`wide` on the saved deck page). */
+  padding?: SheetPadding;
   children: ReactNode;
 }) {
   return (
-    <Sheet aria-labelledby={`${id}-heading`} className="flex flex-col gap-2">
+    <Sheet padding={padding} aria-labelledby={`${id}-heading`} className="flex flex-col gap-2">
       <h2 id={`${id}-heading`}>
         <button
           type="button"

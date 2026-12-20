@@ -694,7 +694,10 @@ function BuildCards({
 }
 
 /** The list's cards and the build's, side by side as what went out and what came in. */
-/** A section of the built deck that folds from its heading; every one starts open. */
+/**
+ * A section of the built deck that folds from its heading; every one starts open. A seam closes each one, open or
+ * folded, so the groups read apart on the one sheet; the sheet's own edge closes the last.
+ */
 function BuildSection({
   id,
   title,
@@ -710,7 +713,7 @@ function BuildSection({
   children: ReactNode;
 }) {
   return (
-    <section aria-labelledby={id} data-tour={tour}>
+    <section aria-labelledby={id} data-tour={tour} className="border-b border-seam pb-3 last:border-b-0 last:pb-0">
       <details open className="group/section">
         <summary
           className={`${FOCUS_RING} flex min-h-11 cursor-pointer list-none items-center gap-2 marker:content-none [&::-webkit-details-marker]:hidden`}
