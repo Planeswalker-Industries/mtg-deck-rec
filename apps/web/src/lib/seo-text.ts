@@ -97,8 +97,8 @@ const NOT_PLAYABLE: Record<Exclude<CommanderLegality, "legal">, string> = {
 
 /**
  * A card page's description: cards that do the same job, whether it is a Game Changer, then the commanders that play
- * it most, led by the one whose decks run it most often (a share of that commander's decks, not of all decks: "100%
- * of decks" alone read as every deck in the corpus).
+ * it most, led by the one whose decks run it most often. The share is of that commander's decks, said with "whose
+ * decks" so it can't read as the corpus's decks, or as the card's own decks (which would always be 100%).
  */
 export function cardDescription(o: {
   name: string;
@@ -116,7 +116,7 @@ export function cardDescription(o: {
     o.gameChanger ? ["On the Game Changers list."] : [],
     top
       ? [
-          `The commanders that play it most, led by ${top.names} (in ${formatPercent(top.inclusionRate)} of its decks).`,
+          `The commanders that play it most, led by ${top.names}, whose decks run it ${formatPercent(top.inclusionRate)} of the time.`,
           "The commanders that play it most.",
         ]
       : [],
