@@ -3,7 +3,7 @@
 import { useLayoutEffect, useRef, type CSSProperties } from "react";
 import { cn } from "cn";
 import { ProgressBar } from "@/components/ui/progress-bar";
-import { WARMING_UP_LABEL, useWarmingUp } from "@/lib/api/warm-up";
+import { WARMING_UP_LABEL, useWarmingUpPhrase } from "@/lib/api/warm-up";
 import { CardBack } from "./card-back";
 
 const CARDS = 5;
@@ -30,7 +30,8 @@ const SPLIT_TILT_DEG = 10;
  * underneath can be tapped or swiped by accident. It lasts only as long as the work takes; with reduced motion it's a
  * still, fanned stack. `detail` is one sentence under the label on what is happening; `loader` adds a sweeping pill
  * bar for work with no steps to count. While a recommendation request is being retried (`warm-up.ts`) the label says
- * "Warming up" instead, so a slow first load reads as work in progress, not as a fault.
+ * a run of warming-up lines instead ("Stacking the deck…"), so a slow first load reads as work in progress, not as a
+ * fault; its accessible name says "Warming up" once.
  */
 export function ShuffleDeck({
   label,
@@ -45,13 +46,15 @@ export function ShuffleDeck({
   id?: string;
   className?: string;
 }) {
-  const shown = useWarmingUp() ? WARMING_UP_LABEL : label;
+  const phrase = useWarmingUpPhrase();
+  const shown = phrase ?? label;
+  const name = phrase ? WARMING_UP_LABEL : label;
 
   return (
     <div
       id={id}
       role="status"
-      aria-label={shown}
+      aria-label={name}
       // A tour waits behind it (`tour-dom.ts`): nothing on the page is ready to explain yet.
       data-shuffle
       className={cn(
@@ -60,9 +63,12 @@ export function ShuffleDeck({
       )}
     >
       <ShuffleStack />
-      <p className="text-sm font-semibold text-muted-foreground">{shown}</p>
+      {/* Hidden from screen readers: the layer's name says it once, not a new line every few seconds. */}
+      <p aria-hidden className="text-sm font-semibold text-muted-foreground">
+        {shown}
+      </p>
       {detail && <p className="max-w-xs text-center text-sm text-muted-foreground">{detail}</p>}
-      {loader && <ProgressBar value={null} label={shown} className="w-48" />}
+      {loader && <ProgressBar value={null} label={name} className="w-48" />}
     </div>
   );
 }

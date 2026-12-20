@@ -6,7 +6,7 @@ import type { CardFace, CardRules, CardSummary } from "@mtg/core/contract";
 import { cn } from "cn";
 import { CardBack } from "@/components/deck/card-back";
 import { Skeleton } from "@/components/ui/skeleton";
-import { WARMING_UP_LABEL, useWarmingUp } from "@/lib/api/warm-up";
+import { WARMING_UP_LABEL, useWarmingUpPhrase } from "@/lib/api/warm-up";
 import { displayName } from "@/lib/cards";
 import { ZoomableCard } from "./card-zoom";
 import { DealtCard } from "./dealt-card";
@@ -210,16 +210,20 @@ export function DecisionButtons({
  * faint lines beside it, so the panel keeps its place. Only a step's first load shuffles; one card waits face down.
  */
 export function CardPanelLoading({ label }: { label: string }) {
-  // A retried request (a cold database, `warm-up.ts`) says so, as the shuffle does, so a long wait reads as work.
-  const warming = useWarmingUp();
+  // A retried request (a cold database, `warm-up.ts`) runs the shuffle's warming-up lines, so a long wait reads as work.
+  const phrase = useWarmingUpPhrase();
   return (
-    <div role="status" aria-label={warming ? WARMING_UP_LABEL : label} className={PANEL_COLUMNS}>
+    <div role="status" aria-label={phrase ? WARMING_UP_LABEL : label} className={PANEL_COLUMNS}>
       <CardBack sizes={PANEL_CARD_SIZES} eager />
       <div className="flex flex-col gap-1.5 pt-0.5">
         {Array.from({ length: LOADING_LINES }, (_, i) => (
           <Skeleton aria-hidden key={i} className={cn("h-3.5 bg-seam", i === LOADING_LINES - 1 ? "w-2/3" : "w-full")} />
         ))}
-        {warming && <p className="text-sm text-muted-foreground">{WARMING_UP_LABEL}</p>}
+        {phrase && (
+          <p aria-hidden className="text-sm text-muted-foreground">
+            {phrase}
+          </p>
+        )}
       </div>
     </div>
   );
