@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Interval } from '@mtg/core/scoring';
-import { pickStandIn, positionOf, rerank, stepVerdict, swapGrade, type Listed } from './eval-journey';
+import type { EvalDeck } from './eval-holdout';
+import { journeySample, pickStandIn, positionOf, rerank, stepVerdict, swapGrade, type Listed } from './eval-journey';
 
 const FLOOR = 0.5;
 const interval = (mean: number, low: number, high: number): Interval => ({ mean, low, high, halfWidth: (high - low) / 2 });
@@ -62,5 +63,18 @@ describe('stepVerdict', () => {
     expect(stepVerdict(interval(0.02, -0.01, 0.05), []).go).toBe(false);
     const worse = stepVerdict(interval(0.02, 0.01, 0.03), [{ name: 'hit@3', worse: true }]);
     expect(worse).toEqual({ go: false, reasons: ['hit@3 got worse'] });
+  });
+});
+
+describe('journeySample', () => {
+  const decks = Array.from({ length: 30 }, (_, i) => ({ id: `archidekt:${i}`, key: i < 10 ? 'thin' : 'deep' }) as EvalDeck);
+  const baseDecks = (key: string) => (key === 'thin' ? 5 : 40);
+
+  it('draws from every held-out deck today, and from commanders over a floor when one is named', () => {
+    expect(journeySample(decks, baseDecks, 3, 5).eligible).toHaveLength(30);
+    const floored = journeySample(decks, baseDecks, 3, 5, 20);
+    expect(floored.eligible).toHaveLength(20);
+    expect(floored.graded.every((d) => d.key === 'deep')).toBe(true);
+    expect(journeySample(decks, baseDecks, 3, 5).graded).toEqual(journeySample(decks, baseDecks, 3, 5).graded);
   });
 });

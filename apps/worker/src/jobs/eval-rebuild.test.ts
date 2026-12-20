@@ -34,6 +34,9 @@ import {
   GRADE_RECOVERY_GUARD,
   gradeArms,
   pickGradeArm,
+  parseGradePicks,
+  rebuildSample,
+  REBUILD_MIN_COMMANDER_DECKS,
   type GradeArmEvidence,
   type GradePoolEvidence,
   CARRIED_PLAYED_MAX,
@@ -498,6 +501,42 @@ describe("the grade arm's pick per mode (T131)", () => {
   it('reads a pool without builds as no evidence', () => {
     expect(pickGradeArm([arm('h', [pool(0.55, 0.65), pool(0.2, 0.3, { share: share(0.2, 0.3, 0) })])]).pick).toBe('h');
     expect(pickGradeArm([arm('h', [])]).reasons[0]).toContain('no paired builds');
+  });
+});
+
+describe("the final half's frozen picks and fresh sample (T131 Task 8)", () => {
+  it('reads one arm or none per mode, both modes named once, each a row the run has', () => {
+    expect(parseGradePicks('collection=hu,allCards=hu', ['h', 'hu'])).toEqual({ collection: 'hu', allCards: 'hu' });
+    expect(parseGradePicks('allCards=h, collection=none', ['h', 'hu'])).toEqual({ collection: null, allCards: 'h' });
+    expect(() => parseGradePicks('collection=hu', ['h', 'hu'])).toThrow('no arm for allCards');
+    expect(() => parseGradePicks('collection=x,allCards=hu', ['h', 'hu'])).toThrow('no grade row "x"');
+    expect(() => parseGradePicks('collection=h,collection=hu,allCards=hu', ['h', 'hu'])).toThrow('twice');
+    expect(() => parseGradePicks('binder=h,allCards=hu', ['h', 'hu'])).toThrow('--grade-pick takes');
+  });
+
+  const big = deck().key;
+  const held = Array.from({ length: 200 }, () => deck({ commanderIds: [Number(big)] }));
+  const thin = deck();
+  const baseDecks = (key: string) => (key === big ? REBUILD_MIN_COMMANDER_DECKS : REBUILD_MIN_COMMANDER_DECKS - 1);
+
+  it('draws the same sample every run, from commanders with enough base decks', () => {
+    const a = rebuildSample([...held, thin], baseDecks, 7, 50);
+    expect(a.eligible).toHaveLength(held.length);
+    expect(a.graded).toHaveLength(50);
+    expect(rebuildSample([...held, thin], baseDecks, 7, 50).graded).toEqual(a.graded);
+    expect(a.leftOut).toBe(0);
+  });
+
+  it('never draws a deck an earlier read listed, and draws the rest fresh', () => {
+    const before = rebuildSample(held, baseDecks, 7, 50).graded;
+    const leaveOut = new Set(before.map((d) => d.id));
+    const fresh = rebuildSample(held, baseDecks, 7, 50, leaveOut);
+    expect(fresh.leftOut).toBe(50);
+    expect(fresh.graded).toHaveLength(50);
+    expect(fresh.graded.some((d) => leaveOut.has(d.id))).toBe(false);
+    // A fresh salt: not the old draw's next 50 from the same shuffle.
+    const remainder = rebuildSample(held, baseDecks, 7, 100).graded.slice(50);
+    expect(fresh.graded.map((d) => d.id)).not.toEqual(remainder.map((d) => d.id));
   });
 });
 

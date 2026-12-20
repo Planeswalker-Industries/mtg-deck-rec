@@ -117,6 +117,11 @@ export const BINDER_STAPLES = 150;
 const MINORITY_SHARE = 0.25;
 /** Graded-deck sample and donor draws come from the seed, so every run sees the same. */
 const SAMPLE_SALT = 'rebuild-sample';
+/**
+ * A sample that leaves out the decks earlier runs of the half read (`--leave-out`, T131 Task 8) draws with its own salt,
+ * so it is a fresh draw and not the remainder of the old one.
+ */
+const FRESH_SAMPLE_SALT = 'rebuild-sample-fresh';
 const DONOR_SALT = 'rebuild-donor';
 /** Decks between progress lines. */
 const PROGRESS_EVERY_DECKS = 100;
@@ -539,6 +544,52 @@ export function pickGradeArm(arms: readonly GradeArmEvidence[]): GradePick {
 
 const shareText = (share: PairShare) => `${pct(share.mean)}, ${pct(share.low)}–${pct(share.high)}`;
 
+/** The grade arm each of Build's modes froze for the final half (`--grade-pick`), or null: the mode keeps its live scorer. */
+export type GradePicks = Record<Mode, string | null>;
+
+/** The word `--grade-pick` takes for a mode that froze no arm. */
+const NO_PICK = 'none';
+
+/**
+ * Reads `--grade-pick collection=hu,allCards=hu` (`none` for a mode that froze no arm): both modes, each once, each a row
+ * the run was given.
+ */
+export function parseGradePicks(text: string, rowIds: readonly string[]): GradePicks {
+  const picks: Partial<GradePicks> = {};
+  for (const part of text.split(',')) {
+    const [mode, id] = part.split('=').map((s) => s.trim());
+    if (!mode || !id || !(MODES as readonly string[]).includes(mode))
+      throw new Error(`--grade-pick takes collection=<row>,allCards=<row> (or ${NO_PICK}); got "${part}".`);
+    if ((mode as Mode) in picks) throw new Error(`--grade-pick names ${mode} twice.`);
+    if (id !== NO_PICK && !rowIds.includes(id)) throw new Error(`--grade-pick: no grade row "${id}" (rows: ${rowIds.join(', ')}).`);
+    picks[mode as Mode] = id === NO_PICK ? null : id;
+  }
+  for (const mode of MODES) if (!(mode in picks)) throw new Error(`--grade-pick names no arm for ${mode} (use ${mode}=${NO_PICK}).`);
+  return picks as GradePicks;
+}
+
+/**
+ * The graded sample: held-out decks whose commander has at least `REBUILD_MIN_COMMANDER_DECKS` base decks, `count` of
+ * them drawn by seed. With `leaveOut` (the deck ids earlier runs of this half read) those decks are never drawn, and the
+ * draw takes its own salt.
+ */
+export function rebuildSample(
+  heldOut: readonly EvalDeck[],
+  baseDecks: (key: string) => number,
+  seed: number,
+  count: number,
+  leaveOut: ReadonlySet<string> | null = null,
+): { eligible: EvalDeck[]; graded: EvalDeck[]; leftOut: number } {
+  const enough = heldOut.filter((d) => baseDecks(d.key) >= REBUILD_MIN_COMMANDER_DECKS);
+  const eligible = leaveOut ? enough.filter((d) => !leaveOut.has(d.id)) : enough;
+  const salt = leaveOut ? FRESH_SAMPLE_SALT : SAMPLE_SALT;
+  return {
+    eligible,
+    graded: sample(eligible, count, seededRandom(seedFor(seed, salt, 'graded'))),
+    leftOut: enough.length - eligible.length,
+  };
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // The run
 
@@ -770,6 +821,12 @@ export interface RebuildInput {
   grade?: RebuildGradeInput;
   /** The base side's training (rates and pairs), already built from `base` (the grade's world): not built again. */
   training?: Training;
+  /** Deck ids earlier runs of this half read (`--leave-out`): never drawn, and the draw is fresh. */
+  leaveOut?: { ids: ReadonlySet<string>; file: string };
+  /** With `grade` on the final half: the arm each mode froze on the development half (`--grade-pick`). */
+  gradePicks?: GradePicks;
+  /** With `gradePicks`: the time of an earlier read of this final half, when `--again` reads it a second time. */
+  readBefore?: string;
 }
 
 export interface RebuildGradeInput {
@@ -820,8 +877,13 @@ export function runRebuild(input: RebuildInput): string {
   const trainingDecks = groupBy(base, (d) => d.key);
   const training = input.training ?? clock.time('rates', () => buildTraining(aggregate(base, data, brackets, input.topdeckBase), data));
   if (!input.training) training.pairs = clock.time('pairs', () => trainingPairs(base, trainingDecks, data, settings.pairs));
-  const eligible = heldOut.filter((d) => (trainingDecks.get(d.key)?.length ?? 0) >= REBUILD_MIN_COMMANDER_DECKS);
-  const graded = sample(eligible, input.decks ?? REBUILD_DECKS, seededRandom(seedFor(e.seed, SAMPLE_SALT, 'graded')));
+  const { eligible, graded, leftOut } = rebuildSample(
+    heldOut,
+    (key) => trainingDecks.get(key)?.length ?? 0,
+    e.seed,
+    input.decks ?? REBUILD_DECKS,
+    input.leaveOut?.ids ?? null,
+  );
   const donors = donorIndex(base);
   console.log(`eval:ranker --rebuild: ${graded.length} decks graded of ${eligible.length} eligible (${heldOut.length} held out).`);
 
@@ -1069,7 +1131,11 @@ export function runRebuild(input: RebuildInput): string {
   ];
   const lines = [
     `${input.describe} Graded: ${binderRows.length} held-out player decks of the ${half} half whose commander has at least ` +
-      `${REBUILD_MIN_COMMANDER_DECKS} base decks (${eligible.length} eligible, sampled by seed), ${new Set(binderRows.map((r) => r.key)).size} commanders. EDHREC off.`,
+      `${REBUILD_MIN_COMMANDER_DECKS} base decks (${eligible.length} eligible, sampled by seed), ${new Set(binderRows.map((r) => r.key)).size} commanders. EDHREC off.` +
+      (input.leaveOut
+        ? ` A fresh sample: ${leftOut.toLocaleString('en-US')} eligible decks that earlier runs of this half read (${path.basename(input.leaveOut.file)}) left out, the rest drawn with a new salt.`
+        : '') +
+      (input.readBefore ? ` **A second read of this final half (\`--again\`); the first was ${input.readBefore}.**` : ''),
     '',
     liveSetup
       ? `Two arms, Build's two scorers, each named for both modes: the **blend** (the hand-weighted blend, hosted's scorer from a collection) and the ` +
@@ -1344,10 +1410,41 @@ export function runRebuild(input: RebuildInput): string {
         `${healthArmOf(LIVE_SCORERS.allCards).name} from all cards).`,
       '',
     ];
+    if (input.final && input.gradePicks) return verdictOnFinal(input.gradePicks, evidence);
     for (const mode of MODES) {
       const { pick, reasons } = pickGradeArm(evidence(mode));
       const picked = pick ? grade.rows.find((row) => row.id === pick)!.label : null;
       out.push(`- **${MODE_TITLE[mode]}: ${picked ? `${picked}` : 'none, the live scorer stays'}.** ${reasons.join('. ')}.`);
+    }
+    out.push('');
+    return out;
+  }
+
+  /**
+   * The final half's verdict (T131 Task 8): each mode's frozen arm read by the same rule, alone. It passes when its
+   * builds read better than the live scorer's in one pool and worse in none, within the recovery and checklist guards.
+   */
+  function verdictOnFinal(picks: GradePicks, evidence: (mode: Mode) => GradeArmEvidence[]): string[] {
+    const out = [
+      '## The verdict per mode (final half, read once)',
+      '',
+      `Each mode's arm was frozen on the development half before this run. It passes when its builds read better than the mode's live ` +
+        `scorer's on the health score in at least one pool, the interval clear above 50%, and worse in none (from a collection the binder ` +
+        `and the real collections); its recovery is no more than ${GRADE_RECOVERY_GUARD * 100} point under v2's; and in no pool do its ` +
+        `builds break more Build checklist rules per build than the live scorer's. Otherwise the mode keeps its live scorer.`,
+      '',
+    ];
+    for (const mode of MODES) {
+      const id = picks[mode];
+      const arm = id ? evidence(mode).find((a) => a.id === id) : undefined;
+      if (!id || !arm) {
+        out.push(`- **${MODE_TITLE[mode]}: the live scorer stays.** No grade arm was frozen for this mode.`);
+        continue;
+      }
+      const { pick, reasons } = pickGradeArm([arm]);
+      out.push(
+        `- **${MODE_TITLE[mode]}: ${pick ? `${arm.label} passes` : `the live scorer stays (${arm.label} does not pass)`}.** ${reasons.join('. ')}.`,
+      );
     }
     out.push('');
     return out;

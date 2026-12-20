@@ -74,7 +74,9 @@ Commands:
                             gate) in a run without the builds section stops after reading it: nothing graded reads them.
                             Exits 1 when the gate fails. Report in MTG_DATA_DIR/reports; reads only
   eval:ranker --snapshot file | --from file [--held-after YYYY-MM] [--fit-decks N] [--eval-decks N] [--guard J]
-              [--final] [--bracket-test] [--count-topdeck] [--rebuild [--rebuild-decks N] [--collections file] [--pair-gate | --live [--health score.json [--grade-rows h.json,hu.json --grade-data file]]]]
+              [--final] [--bracket-test] [--count-topdeck] [--rebuild [--rebuild-decks N] [--collections file] [--pair-gate | --live [--health score.json [--grade-rows h.json,hu.json --grade-data file
+                [--final --grade-pick collection=hu,allCards=hu --leave-out ids.json [--again]]]]]]
+              [--sample-out ids.json [--sample-min N]]
               [--band-matched] [--band-targets] [--bracket-builds --collections file [--also "name|name"] [--checklist-against file]
                 [--pair-gate-at share] [--played-band asked]]
               [--without "feature[,feature…]"] [--row file.json]
@@ -136,7 +138,16 @@ Commands:
                             --grade-rows (with --rebuild --live --health and --grade-data, T131) builds with each v5
                             row beside the blend and v2, every card's grade inputs as the fit computed them, pairs
                             each row's builds against the mode's live scorer on the health score and names the row
-                            each mode picks (or none) by the rule in the report.
+                            each mode picks (or none) by the rule in the report. With --final, --grade-pick names
+                            the arm each mode froze (or none) and only those build; the verdict per mode follows.
+                            The final half is read once (MTG_DATA_DIR/eval-cache/final-reads.json): a second read
+                            needs --again, which the report records. --leave-out (with --rebuild) never draws the
+                            decks a --sample-out file lists, and draws the rest fresh.
+                            --sample-out writes the deck ids the run would grade (the rebuild test's, the journey's,
+                            or with neither the recall's) into a file under MTG_DATA_DIR, beside those already
+                            there, and stops: how a half's earlier reads are listed. --sample-min N (with
+                            --journey) is the commander floor older journey runs sampled with.
+                            --bracket-builds --row takes a v5 row too (with --grade-data): both modes build with it.
                             --ease-links N fits and exports the v4 row on EASE pruned to each card's top N links
                             (the colour fallback stays full), as a table of top links would serve it.
                             --ease-ridge sets EASE's ridge as a share of a commander's training decks, --ease-cards its
@@ -404,6 +415,11 @@ async function main(): Promise<void> {
             }
           : {}),
         ...(flagValue(args, '--precon-sets') ? { preconSetsFile: flagValue(args, '--precon-sets') } : {}),
+        ...(flagValue(args, '--grade-pick') ? { gradePick: flagValue(args, '--grade-pick') } : {}),
+        again: args.includes('--again'),
+        ...(flagValue(args, '--leave-out') ? { leaveOutFile: flagValue(args, '--leave-out') } : {}),
+        ...(flagValue(args, '--sample-out') ? { sampleOut: flagValue(args, '--sample-out') } : {}),
+        ...(number('--sample-min') !== undefined ? { sampleMin: number('--sample-min') } : {}),
         ...(flagValue(args, '--swap-pick') ? { swapPick: flagValue(args, '--swap-pick') } : {}),
         ...(flagValue(args, '--fix-pick') ? { fixPick: flagValue(args, '--fix-pick') } : {}),
         ...(flagValue(args, '--without') ? { without: flagValue(args, '--without') } : {}),

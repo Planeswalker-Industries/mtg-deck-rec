@@ -27,6 +27,7 @@ import {
   rateLogits,
   type LearnedAddInput,
   type LearnedEaseInput,
+  type GradeInputsOf,
   type LearnedGradeInput,
   type LearnedEaseParams,
   EASE_COLOUR_COLUMN,
@@ -116,10 +117,21 @@ import {
 } from './eval-holdout';
 import { loadCollections } from './eval-collections';
 import { finalResultOf } from './eval-health';
-import { pairGateKeys, runRebuild, type GradeRow, type RebuildGradeInput } from './eval-rebuild';
+import {
+  LIVE_GATE,
+  LIVE_PAIR_GATE_MIN,
+  LIVE_SCORERS,
+  pairGateKeys,
+  parseGradePicks,
+  REBUILD_DECKS,
+  rebuildSample,
+  runRebuild,
+  type GradeRow,
+  type RebuildGradeInput,
+} from './eval-rebuild';
 import { loadHealthScore } from './health-score';
 import { runBracketBuilds } from './eval-bracket-builds';
-import { runJourney } from './eval-journey';
+import { journeySample, runJourney } from './eval-journey';
 import {
   assertDisjoint,
   balancedPreconDecks,
@@ -1852,6 +1864,65 @@ function splitDecks(
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
+// The final half's earlier reads (T131 Task 8)
+
+/** A `--sample-out` file: the deck ids earlier runs of a half graded, and the runs they came from. */
+interface SampleIdsFile {
+  runs: { test: string; snapshot: string; half: string; eligible: number; graded: number }[];
+  ids: string[];
+}
+
+/** A path under MTG_DATA_DIR, or an error: the file lists third-party deck ids. */
+function insideDataDir(file: string, flag: string): string {
+  const resolved = path.resolve(file);
+  if (!resolved.toLowerCase().startsWith(path.resolve(DATA_DIR).toLowerCase() + path.sep))
+    throw new Error(`${flag} must name a file under MTG_DATA_DIR (${DATA_DIR}): it lists third-party deck ids.`);
+  return resolved;
+}
+
+/** Adds one run's graded deck ids to a `--sample-out` file (made when missing). */
+function writeSampleIds(file: string, run: SampleIdsFile['runs'][number], graded: readonly EvalDeck[]): void {
+  const target = insideDataDir(file, '--sample-out');
+  const prior: SampleIdsFile = existsSync(target) ? (JSON.parse(readFileSync(target, 'utf8')) as SampleIdsFile) : { runs: [], ids: [] };
+  const ids = new Set([...prior.ids, ...graded.map((d) => d.id)]);
+  const runs = [...prior.runs, run];
+  mkdirSync(path.dirname(target), { recursive: true });
+  writeFileSync(target, JSON.stringify({ runs, ids: [...ids].sort() }, null, 1));
+  console.log(
+    `eval:ranker --sample-out: ${run.test} on the ${run.half} half of ${run.snapshot}: ${graded.length} decks graded of ${run.eligible} eligible; ` +
+      `${target} now lists ${ids.size} decks from ${runs.length} runs.`,
+  );
+}
+
+/** The deck ids a `--sample-out` file lists. */
+function loadSampleIds(file: string): Set<string> {
+  const parsed = JSON.parse(readFileSync(file, 'utf8')) as Partial<SampleIdsFile>;
+  if (!Array.isArray(parsed.ids)) throw new Error(`--leave-out: ${file} is not a --sample-out file.`);
+  return new Set(parsed.ids);
+}
+
+/** Where each final-half read of the grade is recorded: a second read needs `--again`. */
+const FINAL_READS_FILE = path.join(DATA_DIR, 'eval-cache', 'final-reads.json');
+
+/**
+ * Records a read of a final half under `key` and returns the time of an earlier one: refuses a second read unless
+ * `again`, so the final half is read once and a second read is on the record.
+ */
+function claimFinalRead(key: string, note: string, again: boolean): string | null {
+  const reads = existsSync(FINAL_READS_FILE)
+    ? (JSON.parse(readFileSync(FINAL_READS_FILE, 'utf8')) as { key: string; at: string; note: string }[])
+    : [];
+  const earlier = reads.find((r) => r.key === key) ?? null;
+  if (earlier && !again)
+    throw new Error(
+      `eval:ranker: this final half was read at ${earlier.at} (${earlier.note}); it is read once. --again reads it a second time, and the report says so.`,
+    );
+  mkdirSync(path.dirname(FINAL_READS_FILE), { recursive: true });
+  writeFileSync(FINAL_READS_FILE, JSON.stringify([...reads, { key, at: new Date().toISOString(), note }], null, 1));
+  return earlier?.at ?? null;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
 // The card grade (T131 Task 6)
 
 const V5_FEATURES: readonly string[] = LEARNED_ADD_FEATURES_V5;
@@ -2174,7 +2245,26 @@ export async function evalRanker({
   gradeDataFile,
   preconSetsFile,
   gradeRowFiles,
+  sampleOut,
+  sampleMin,
+  leaveOutFile,
+  gradePick,
+  again = false,
 }: {
+  /**
+   * Writes the graded sample's deck ids (the rebuild test's, the journey's, or the recall's, as the other flags pick)
+   * into this file under MTG_DATA_DIR, beside any already there, and stops before any build: how the decks earlier runs
+   * of a half read are listed for `leaveOutFile` (T131 Task 8).
+   */
+  sampleOut?: string;
+  /** With `sampleOut` and `journey`: the commander floor that journey run sampled with (the 2026-12-10 runs: 20). */
+  sampleMin?: number;
+  /** With `rebuild`: a `sampleOut` file whose decks are never drawn; the sample is then a fresh draw. */
+  leaveOutFile?: string;
+  /** With `final` and `gradeRowFiles`: the arm per mode the development half froze, `collection=hu,allCards=hu`. */
+  gradePick?: string;
+  /** With `gradePick`: reads the final half a second time; the report says so. */
+  again?: boolean;
   /**
    * With `rebuild`, `liveBuilds` and `healthFile`: v5 row files (`--grade`'s H and HU) built beside today's two scorers,
    * each paired against the mode's live scorer on deck health (T131 Task 7); needs `gradeDataFile`.
@@ -2282,12 +2372,23 @@ export async function evalRanker({
   }
   if (!snapshotIn) throw new Error('eval:ranker takes --snapshot <file> (read the database) or --from <file> (run on a snapshot).');
   if (!/^\d{4}-\d{2}$/.test(heldAfter)) throw new Error('--held-after takes YYYY-MM.');
-  if (liveBuilds && (!rebuild || pairGate)) throw new Error('eval:ranker --live goes with --rebuild, and not with --pair-gate.');
+  if (liveBuilds && !(rebuild || bracketBuilds)) throw new Error('eval:ranker --live goes with --rebuild or --bracket-builds.');
+  if (liveBuilds && pairGate) throw new Error('eval:ranker --live and --pair-gate are different arms; pick one.');
+  if (liveBuilds && bracketBuilds && pairGateAt !== undefined)
+    throw new Error('eval:ranker --bracket-builds --live builds with the live gate; leave out --pair-gate-at.');
   if (healthFile && !liveBuilds) throw new Error('eval:ranker --health goes with --rebuild --live.');
   if (gradeRowFiles && !healthFile) throw new Error('eval:ranker --grade-rows goes with --rebuild --live --health.');
   if (gradeFits && (!gradeDataFile || !preconSetsFile)) throw new Error('eval:ranker --grade needs --grade-data and --precon-sets.');
   if (gradeFits && (final || rebuild || journey || bracketBuilds || bracketTest))
     throw new Error('eval:ranker --grade fits and grades on the development half alone (the final half is read once, in Task 8).');
+  if (gradePick && !(final && gradeRowFiles)) throw new Error('eval:ranker --grade-pick goes with --final and --grade-rows.');
+  if (final && gradeRowFiles && !(gradePick && leaveOutFile))
+    throw new Error(
+      'eval:ranker --final --grade-rows needs --grade-pick (the arms the development half froze) and --leave-out (the decks earlier runs of the final half read).',
+    );
+  if (again && !gradePick) throw new Error('eval:ranker --again goes with --final --grade-pick.');
+  if (leaveOutFile && !rebuild) throw new Error('eval:ranker --leave-out goes with --rebuild.');
+  if (sampleMin !== undefined && !(sampleOut && journey)) throw new Error('eval:ranker --sample-min goes with --sample-out --journey.');
   const pinned = without === undefined ? [] : parsePinned(without, LEARNED_ADD_FEATURES_V2);
   const pinnedArm = pinnedArmName(LEARNED_ADD_FEATURES_V2, pinned);
   const clock = startClock();
@@ -2330,6 +2431,28 @@ export async function evalRanker({
   // TopDeck's decks whatever the config counts, split as `splitDecks` splits: the base side fills every rate's cedh group
   // (T139); the bracket check also reads cEDH rates from it and recovery at 5 from the held-out side.
   const topdeck = topdeckSplit(data, heldAfter);
+  if (sampleOut) {
+    const baseDecks = groupBy(base, (d) => d.key);
+    const count = (key: string) => baseDecks.get(key)?.length ?? 0;
+    // The rebuild and journey tests drew from every held-out deck of the half (`graded` here); the recall from `graded`.
+    const drawn = rebuild
+      ? rebuildSample(graded, count, e.seed, rebuildDecks ?? REBUILD_DECKS)
+      : journey
+        ? journeySample(graded, count, e.seed, rebuildDecks, sampleMin)
+        : { eligible: graded, graded };
+    writeSampleIds(
+      sampleOut,
+      {
+        test: rebuild ? 'rebuild' : journey ? 'journey' : 'recall',
+        snapshot: snapshot.takenAt,
+        half: final ? 'final' : 'development',
+        eligible: rebuild || journey ? drawn.eligible.length : heldOutCount,
+        graded: drawn.graded.length,
+      },
+      drawn.graded,
+    );
+    return;
+  }
   // Memory: the run never reads the full deck list again (the base holds its own filtered copies), nor EDHREC's pages
   // (off in every arm) or, outside the build tests, the mana fields. Dropping them frees about a gigabyte of heap.
   data.decks = [];
@@ -2414,11 +2537,33 @@ export async function evalRanker({
     const learned = withLearned(snapshot.scoring, candidateRow ?? snapshot.learnedRanker);
     if (!learned?.learned) throw new Error('eval:ranker --bracket-builds: no learned row (the snapshot has none and no --row).');
     const buildScoring = parseScoringConfig(learned);
-    if (bandMatched) buildScoring.corpus.bandMatched = true;
-    if (bandTargets) buildScoring.corpus.bandTargets = true;
-    // The checklist's bar is the snapshot's own gate, read before `--pair-gate-at` moves Build's (T145).
+    if (bandMatched || liveBuilds) buildScoring.corpus.bandMatched = true;
+    if (bandTargets || liveBuilds) buildScoring.corpus.bandTargets = true;
+    // The checklist's bar is the snapshot's own gate, read before `--pair-gate-at` or `--live` moves Build's (T145).
     const playedMin = buildScoring.build.pairGatePlayedMin ?? 0;
+    // `--live`: Build's scorer per mode and pair gate as hosted has them, whatever the snapshot's settings say.
+    if (liveBuilds) buildScoring.build = { ...buildScoring.build, scorer: { ...LIVE_SCORERS }, ...pairGateKeys(LIVE_GATE) };
     if (pairGateAt !== undefined) buildScoring.build = { ...buildScoring.build, ...pairGateKeys({ bandMin: pairGateAt }) };
+    // A grade row (v5, T131) builds both modes, as the rebuild test's grade arms do, from the inputs it was fitted on.
+    let gradeInputs: ((key: string, commanderIds: readonly number[]) => GradeInputsOf) | undefined;
+    if (buildScoring.learned?.version === 5) {
+      if (!gradeDataFile) throw new Error('eval:ranker --bracket-builds --row: a v5 row needs --grade-data, the file it was fitted with.');
+      buildScoring.build = { ...buildScoring.build, scorer: { collection: 'learned', allCards: 'learned' } };
+      const world = clock.time('world', () =>
+        buildWorld(data, content, brackets, base, topdeck.base, settings, nearDuplicate, {
+          lambdaShare: easeRidge,
+          minSupport: EASE_MIN_SUPPORT,
+          maxItems: easeCards,
+        }),
+      );
+      gradeWorld(world, data, content, gradeDataFile);
+      const byKey = new Map<string, GradeInputsOf>();
+      gradeInputs = (key, commanderIds) => {
+        let inputs = byKey.get(key);
+        if (!inputs) byKey.set(key, (inputs = gradeInputsFor(world, key, commanderIds)));
+        return inputs;
+      };
+    }
     const file = runBracketBuilds({
       data,
       brackets,
@@ -2437,11 +2582,17 @@ export async function evalRanker({
       ...(checklistAgainst ? { checklistAgainst } : {}),
       playedMin,
       playedBand,
+      ...(gradeInputs ? { gradeInputs } : {}),
       describe:
         `Run ${new Date().toISOString()} on the ${snapshot.remote ? 'hosted' : 'local'} snapshot of ${snapshot.takenAt}: decks updated after ${heldAfter} held out; ` +
         `every rate, pair and cut point from ${base.length} base decks (${baseBySource}; TopDeck ${config.countTopdeckDecks ? 'counted' : 'not counted'} in the rates). ` +
         `Band-matched blend and Build ceiling: ${bandMatched ? 'on' : 'off'}. Bracket group targets: ${bandTargets ? 'on' : 'off'}. Learned row: ${rowFile ? `the row from ${rowFile}` : "the snapshot's"} (${buildScoring.learned?.fittedOn ?? 'no fit note'}). ` +
-        `Pair gate: ${pairGateAt === undefined ? "the snapshot's" : `the band gate at ${pairGateAt}, own pairs gated`}. ` +
+        (gradeInputs
+          ? `It is a card grade row (v5): the learned scorer builds both modes, each card's grade inputs from ${path.basename(gradeDataFile ?? '')} over the base decks. `
+          : '') +
+        (liveBuilds
+          ? `Built as hosted builds (\`--live\`): ${gradeInputs ? 'the grade row in both modes' : 'the blend from a collection and the learned row from all cards'}, the band gate at ${LIVE_PAIR_GATE_MIN}, own pairs gated, band-matched and group targets on. `
+          : `Pair gate: ${pairGateAt === undefined ? "the snapshot's" : `the band gate at ${pairGateAt}, own pairs gated`}. `) +
         `"Almost never played" reads ${playedBand === 'asked' ? "the asked bracket's band and above" : 'every bracket'}. EDHREC off.`,
     });
     console.log(`eval:ranker --bracket-builds: report in ${file} (${Math.round((Date.now() - started) / MS_PER_SECOND)} s).`);
@@ -2459,6 +2610,9 @@ export async function evalRanker({
     // The grade rows (T131): the world the fit read their inputs from, over the same base; its training serves the builds.
     let grade: RebuildGradeInput | null = null;
     let gradeTraining: Training | undefined;
+    let gradePicks: ReturnType<typeof parseGradePicks> | undefined;
+    /** Each grade row's file, by the row's id: on the final half only the picked rows build. */
+    const gradeFileOf = new Map<string, string>();
     if (gradeRowFiles) {
       if (!gradeDataFile) throw new Error('eval:ranker --grade-rows needs --grade-data, the file the rows were fitted with.');
       const world = clock.time('world', () =>
@@ -2470,11 +2624,23 @@ export async function evalRanker({
       );
       gradeWorld(world, data, content, gradeDataFile);
       gradeTraining = world.training;
+      const rows = gradeRowFiles.map((file, i) => gradeRowOf(file, snapshot.scoring, i));
+      for (const [i, row] of rows.entries()) gradeFileOf.set(row.id, gradeRowFiles[i]!);
+      gradePicks = gradePick
+        ? parseGradePicks(
+            gradePick,
+            rows.map((row) => row.id),
+          )
+        : undefined;
+      const picked = gradePicks ? new Set(Object.values(gradePicks)) : null;
       grade = {
-        rows: gradeRowFiles.map((file, i) => gradeRowOf(file, snapshot.scoring, i)),
+        // On the final half only the frozen arms build.
+        rows: picked ? rows.filter((row) => picked.has(row.id)) : rows,
         inputsFor: (commanderIds, key) => gradeInputsFor(world, key, commanderIds),
       };
     }
+    const leaveOut = leaveOutFile ? { ids: loadSampleIds(leaveOutFile), file: leaveOutFile } : null;
+    const readBefore = gradePicks ? claimFinalRead(`grade:${snapshot.takenAt}:${heldAfter}`, `--grade-pick ${gradePick}`, again) : null;
     const file = runRebuild({
       data,
       brackets,
@@ -2493,6 +2659,9 @@ export async function evalRanker({
       live: liveBuilds,
       ...(grade ? { grade } : {}),
       ...(gradeTraining ? { training: gradeTraining } : {}),
+      ...(leaveOut ? { leaveOut } : {}),
+      ...(gradePicks ? { gradePicks } : {}),
+      ...(readBefore ? { readBefore } : {}),
       ...(healthFile
         ? {
             health: {
@@ -2508,7 +2677,7 @@ export async function evalRanker({
         `every rate, pair and donor deck from ${base.length} base decks (${baseBySource}; TopDeck ${config.countTopdeckDecks ? 'counted' : 'not counted'}), ` +
         `the ${fit.length} fit decks left out. Bracket group targets: ${bandTargets || liveBuilds ? 'on' : 'off'}. v2 is ${rowFile ? `the row from ${rowFile}` : "the snapshot's learned row"} (${learnedScoring.learned?.fittedOn ?? 'no fit note'}).` +
         (grade
-          ? ` Grade rows: ${grade.rows.map((row, i) => `${row.label} from ${path.basename(gradeRowFiles?.[i] ?? '')}`).join(', ')}; their inputs from ${path.basename(gradeDataFile ?? '')} over the same base decks.`
+          ? ` Grade rows: ${grade.rows.map((row) => `${row.label} from ${path.basename(gradeFileOf.get(row.id) ?? '')}`).join(', ')}; their inputs from ${path.basename(gradeDataFile ?? '')} over the same base decks.`
           : ''),
     });
     console.log(`eval:ranker --rebuild: report in ${file} (${Math.round((Date.now() - started) / MS_PER_SECOND)} s).`);

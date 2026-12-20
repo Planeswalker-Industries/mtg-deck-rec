@@ -21,7 +21,6 @@ Built on the sprint branch; the release then runs `cli:hosted collate --force --
 
 Scoring · Owner, 2026-12-09 and 2026-12-19: one fitted grade per card for a commander at a bracket, and Build uses it per mode where its builds read better on the deck-health checks. Phase B of the Card Grade sprint
 
-- [ ] **Final half, read once:** a mode passes when the grade's builds read better than its live scorer's with the interval clear of an even split; guards are the Build checklist, the bracket check, recovery within 1 point of v2's and `eval:holdout --only builds`; if no mode passes the grade's code leaves the branch
 - [ ] **The owner's page and the serving design:** a card-image page of what the grade changes, for information; the schema that serves its inputs, approved by the owner before it is built
 - [ ] **Serve the inputs:** the migration and the precompute as approved, through the existing serving round, with parity between the request's numbers and the fit's
 - [ ] **Build's switch:** a `scoring.build.scorer` value and a row key read only by Build, the release SQL with its rollback and runbook, and the owner's price sentence on `/privacy` when the row reads price
