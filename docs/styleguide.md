@@ -2,7 +2,8 @@
 
 **Theme:** sitting at a walnut kitchen table, sorting a Magic collection with a friend. Cream paper, dark ink, warm
 espresso, restrained brass, familiar cards and practical controls. The interface gives the player room to think, makes
-the next action clear and lets the card art carry the visual interest.
+the next action clear and lets the card art carry the visual interest. Card first, with a plain-words reason beside
+it; never a stat table as the main view.
 
 This file is the one home for how the web app looks and reads. `apps/web/CLAUDE.md` holds the web app's other rules.
 Read this file before any UI change, and change it in the same change as a new primitive or a new recurring pattern.
@@ -102,6 +103,7 @@ layer inside it. `globals.css` holds every value, with its palette step named in
   (`bg-sleeve`) or a nested sheet. A bordered box inside a sheet (a `details`, a choice list) has no fill.
 - **A sheet never scrolls itself**: its paper is a `::before` layer that would scroll away. A scrolling sheet is a
   `padding="none"` sheet holding a scroll `div`.
+- An icon, a badge or an ornament does a job for the player; nothing is there only to decorate.
 - Resting surfaces have no shadow (a sheet's own shadow on the wood excepted). `shadow-lift` is for what is held above
   the page and for cards in hand.
 
@@ -161,6 +163,7 @@ layer such as the tour's bubble or the phone filter panel, sets its own edges.
 | A page's main action | `SEAL_BUTTON`; the actions beside it `SEAL_OUTLINE_BUTTON`, same height and shape | a filled `Button` |
 | Any other button | [`Button`](../apps/web/src/components/ui/button.tsx); `buttonVariants({ variant, size })` on a link or a Radix trigger | a `button` with its own classes |
 | An icon action with its word under it (Undo, Start over, Copy, Download, Filter) | a ghost `Button` with `LABELLED_ICON` | an icon alone |
+| Filters over a card list | [`CardFilters`](../apps/web/src/components/cards/card-filters.tsx): colour and mana value as the Colors and Cost wheels ([`FilterWheel`](../apps/web/src/components/cards/filter-wheel.tsx)); on screen the mana value filter is "Cost" | pip rows, a second filter bar |
 | A pressable tile (a card, a deck, a row) | a `button` or link with `FOCUS_RING` | a `div` with `onClick` |
 | One of a few options side by side (Images/List, swipe/list, the cart's views) | [`SegmentedControl`](../apps/web/src/components/ui/segmented-control.tsx) | `aria-pressed` buttons in a `div` |
 | A toggle pill / a toggle segment | `PILL_OFF` / `PILL_ON`; `TOGGLE_OFF` / `TOGGLE_ON` | a fill for the selected state |
@@ -251,6 +254,8 @@ around it uses the shared language.
   only for thumbnails up to 73 px, `normal` for every grid, `large` above 244 px.
 - **Never cover the lower part of a card**: the artist and copyright line stays visible.
 - **Art never sits behind body copy at full strength**: use the art primitives (Layout, above).
+- **Never stretch art.** A Scryfall art crop is about 626 px wide, so a framed plate is never wider than 24rem. Only
+  `ArtHeader`, laid thin and faded, runs art across a whole sheet.
 - Light text over art: `text-(--wood-ink) text-on-art` on `bg-(--wood-bar)`; a red or green chip there gets `paper`.
 - Artist credits are muted (`CREDIT_LINK` on paper, [`ArtCredit`](../apps/web/src/components/ui/art-credit.tsx) over
   art), never espresso, in the bottom right corner of the art they credit.
@@ -261,9 +266,32 @@ around it uses the shared language.
   server's HTML are already on screen and stay put; anything a visitor's action brings (a build, the List toggle, a card
   added) cascades. Screenshot recipes run with reduced motion, so full-page shots show every plate.
 
-## 5. Copy and numbers
+## 5. The journey, swipes and tours
+
+- **A swipe browses, a tap decides.** A sideways swipe (or an arrow key) shows the next or previous card and decides
+  nothing; the ✓ and ✕, or the step's own buttons, decide.
+- **On a phone at 390×844, the swipe view's ✓ and ✕ stay on screen without scrolling.** Re-measure after adding
+  anything above the swipe card or changing the Deck stats footer.
+- **No empty "Next" screens.** A step with nothing left to do moves on by itself while it is the furthest step reached
+  (`StepDone`); reopened through the stepper, it says so in one line, with no button. An empty step shows no budget
+  warning. A screen that holds a real choice stays.
+- **Tours** ([`lib/tours.ts`](../apps/web/src/lib/tours.ts), which also sets the capitals for key words):
+  - A page that explains itself gets no tour.
+  - Steps run top to bottom and light one element, never a whole sheet.
+  - At most two prompts per element, only for features the player hasn't met yet, with the finishing action last.
+  - Each tour is a chapter: the one before hands over ("TAP ADD to start!"), and the next opens with "NICE!".
+  - A bubble is a line or two.
+
+## 6. Copy and numbers
 
 - Keep copy short: a meaningful heading, an action label a player recognises, plain feedback, the credits required.
+  - Headings and buttons are a few words: "CUT Lands?", not "Make room with lands?".
+  - A warning is a short title with its icon, then one line and the choices: "Insufficient budget".
+  - An error states the limit or the problem and the next step: "Character limit (20,000) exceeded. Try again."
+  - Reasons sit under a header naming the cause ("Insufficient Collection"), one per line with its mark, 3 or 4 words
+    each: "Missing 3 Game Changers".
+  - Text a page must carry but few will read (the aggregates disclosure) goes behind a (?) dialog.
+  - "Combos" takes a capital C.
 - **Prices.** Totals and standalone prices show their as-of date. A single card's price beside a suggestion or in a list
   is just "$4.29", with a dotted underline that opens its date. The docked Deck stats bar has no room for the date: it
   goes in its accessible name, and the sheet's Budget line shows it. No "~" before a price (it reads as a minus in DM
@@ -271,22 +299,20 @@ around it uses the shared language.
 - A low play rate reads "rarely played with this commander", never as wrong.
 - Never show the estimated bracket as "plays like N" (lint): say where the deck stands against the bracket asked.
 
-## 6. Composition and checking
+## 7. Composition and checking
 
 - Mobile first.
-- **On a phone at 390×844, the swipe view's ✓ and ✕ stay on screen without scrolling.** Re-measure after adding
-  anything above the swipe card or changing the Deck stats footer.
 - A sticky bar clears the deck bar and the docked footer: `top-[var(--deck-bar-height,0px)]`,
   `bottom-[var(--deck-stats-dock,0px)]`.
 - Check a change to a shared primitive at its call sites: phone and desktop, keyboard focus, its states, reduced motion.
 
-## 7. Admin
+## 8. Admin
 
 The admin area (React Admin on Material UI) follows the same rules. `components/admin/theme.ts` maps the tokens onto
 Material UI for React Admin's own lists and forms; what the admin views draw themselves uses the primitives above
 (`SegmentedControl` for filters, `NATIVE_SELECT` for native selects, the title constants for headings).
 
-## 8. Adding a primitive
+## 9. Adding a primitive
 
 1. Put it in `components/ui/` (a component) or `lib/constants.ts` (a class string), with a doc comment saying what it is
    for and when not to use it.
