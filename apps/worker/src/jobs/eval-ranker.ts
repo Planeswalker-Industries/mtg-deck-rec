@@ -17,6 +17,7 @@ import {
   LEARNED_ADD_FEATURES,
   LEARNED_ADD_FEATURES_V2,
   LEARNED_ADD_FEATURES_V4,
+  LEARNED_ADD_FEATURES_V5,
   learnedFeatureList,
   learnedAddFeatures,
   learnedLinearScore,
@@ -26,6 +27,7 @@ import {
   rateLogits,
   type LearnedAddInput,
   type LearnedEaseInput,
+  type LearnedGradeInput,
   type LearnedEaseParams,
   EASE_COLOUR_COLUMN,
   EASE_OWN_COLUMN,
@@ -118,6 +120,18 @@ import { pairGateKeys, runRebuild } from './eval-rebuild';
 import { loadHealthScore } from './health-score';
 import { runBracketBuilds } from './eval-bracket-builds';
 import { runJourney } from './eval-journey';
+import {
+  assertDisjoint,
+  balancedPreconDecks,
+  gradeCards,
+  loadGradeData,
+  PRECON_ZEROED_FEATURES,
+  preconFitDecks,
+  signsAndRanks,
+  zeroPreconColumns,
+} from './eval-grade';
+import { findPrecons, loadPreconSets, type Precon } from './eval-precons';
+import { findJobs, gradeReader, type GradeInputs } from './grade-inputs';
 
 /**
  * `cli eval:ranker`: can a ranker whose weights are fitted from data, over signals beyond play rates (Tagger tags,
@@ -529,11 +543,14 @@ interface World {
   /** Content vectors of commander keys, for similar commanders. */
   keyVectors: Map<string, Map<string, number>>;
   /**
-   * The app matrix's feature version, 4 (v2's columns, then the deck's EASE scores for the v4 row, T125), and its width.
-   * v2's columns come first, so the v2 rows read the matrix's first columns.
+   * The app matrix's feature version, 4 (v2's columns, then the deck's EASE scores for the v4 row, T125), or 5 for the
+   * card grade's fits (v2's columns, then the grade's, T131), and its width. v2's columns come first, so the v2 rows read
+   * the matrix's first columns.
    */
-  appVersion: 4;
+  appVersion: 4 | 5;
   appDims: number;
+  /** The card grade's job, efficiency and price inputs (`grade-inputs.ts`), for a v5 app matrix; null otherwise. */
+  grade: { read: (cardId: number, identity: number) => GradeInputs } | null;
 }
 
 type Band = CountedBand;
@@ -629,6 +646,7 @@ function buildWorld(
     keyVectors: new Map(),
     appVersion: 4,
     appDims: learnedFeatureList(4).length,
+    grade: null,
   };
   for (const [key, a] of training.aggregates)
     if (a.decks >= SIMILAR_MIN_DECKS)
@@ -730,6 +748,8 @@ interface KeyContext {
   similarTags: { slots: number; counts: Float64Array };
   ownTags: { slots: number; counts: ArrayLike<number> };
   commanderTagVector: Map<number, number>;
+  /** The length of `commanderTagVector`. */
+  commanderNorm: number;
   tribes: { own: Set<string>; named: Set<string> };
   namedPattern: RegExp | null;
   commanderText: string;
@@ -826,6 +846,7 @@ function keyContext(world: World, key: string, commanderIds: number[], ease: Key
     similarTags,
     ownTags,
     commanderTagVector,
+    commanderNorm: Math.sqrt([...commanderTagVector.values()].reduce((s, x) => s + x * x, 0)),
     tribes,
     namedPattern: typePattern([...tribes.own, ...tribes.named]),
     commanderText,
@@ -838,6 +859,56 @@ function keyContext(world: World, key: string, commanderIds: number[], ease: Key
     curve: curveTargetsFor(model.corpus, settings.scoring),
     bucket: sizeBucket(training.aggregates.get(key)?.decks ?? 0, settings.eval.bucketMinDecks),
   };
+}
+
+/** What a card reads of the commander alone: the grade's commander-fit and similar-commander columns (T131). */
+type CommanderFit = Pick<
+  LearnedGradeInput,
+  | 'commanderTagProfile'
+  | 'commanderTagsCosine'
+  | 'untagged'
+  | 'commanderTribe'
+  | 'namesCommanderTribe'
+  | 'commanderKeywords'
+  | 'similarRateLogit'
+  | 'similarTags'
+>;
+
+/**
+ * A card's fit to the commander, before the rest of the deck is known: its tags against the commander's decks' and the
+ * commanders' own, its creature types and keywords against theirs, and similar commanders' play and tags. The experiment's
+ * columns of those names and the card grade's read this one function.
+ */
+function commanderFitOf(world: World, ctx: KeyContext, id: number): CommanderFit {
+  const { content } = world;
+  const tags = content.cardTags.get(id) ?? [];
+  let dot = 0;
+  let norm = 0;
+  for (const t of tags) {
+    const idf = world.tagIdf[t] ?? 0;
+    norm += idf * idf;
+    dot += idf * (ctx.commanderTagVector.get(t) ?? 0);
+  }
+  // The rarest creature type the card shares with the commanders' own or named types: Human says little, Spider a lot.
+  let shared = 0;
+  for (const s of world.subtypes.get(id) ?? [])
+    if (ctx.tribes.own.has(s) || ctx.tribes.named.has(s)) shared = Math.max(shared, world.subtypeIdf.get(s) ?? 0);
+  return {
+    similarRateLogit: logit(ctx.similarRate(id)),
+    similarTags: tagLift(world, tags, ctx.similarTags.counts, ctx.similarTags.slots),
+    commanderTagProfile: tagLift(world, tags, ctx.ownTags.counts, ctx.ownTags.slots),
+    commanderTagsCosine: norm > 0 && ctx.commanderNorm > 0 ? dot / Math.sqrt(norm) / ctx.commanderNorm : 0,
+    untagged: tags.length === 0 ? 1 : 0,
+    commanderTribe: shared,
+    namesCommanderTribe: ctx.namedPattern && ctx.namedPattern.test(content.text.get(id) ?? '') ? 1 : 0,
+    commanderKeywords: Math.log1p((content.keywords.get(id) ?? []).filter(ctx.namesKeyword).length),
+  };
+}
+
+/** A card's v5 grade inputs under the commander (T131); needs `world.grade`. */
+function gradeInputOf(world: World, ctx: KeyContext, id: number): LearnedGradeInput {
+  if (!world.grade) throw new Error('eval:ranker: the grade inputs need --grade-data.');
+  return { ...world.grade.read(id, ctx.model.mask), ...commanderFitOf(world, ctx, id) };
 }
 
 /** One graded deck: its hidden cards, today's ranking, the candidates and their features. */
@@ -985,7 +1056,6 @@ function deckCase(world: World, ctx: KeyContext, deck: EvalDeck, askDeclared: bo
       data.cards.has(id) ? [{ manaValue: data.cards.get(id)!.summary.manaValue, isLand: !data.nonland.has(id) }] : [],
     ),
   );
-  const commanderNorm = Math.sqrt([...ctx.commanderTagVector.values()].reduce((s, x) => s + x * x, 0));
   const confidence = Math.log1p(model.corpus.effectiveDeckCount);
 
   const features = new Float32Array(candidates.length * DIMS);
@@ -1036,31 +1106,21 @@ function deckCase(world: World, ctx: KeyContext, deck: EvalDeck, askDeclared: bo
     f(IX['staple score'], data.staples.get(id) ?? 0);
     const category = CATEGORY_FEATURES[cardCategory(card.summary.typeLine)];
     if (category !== undefined) f(category, 1);
-    f(IX['similar commanders rate (logit)'], logit(ctx.similarRate(id)));
-    const tags = content.cardTags.get(id) ?? [];
-    f(IX['similar commanders tags'], tagLift(world, tags, ctx.similarTags.counts, ctx.similarTags.slots));
-    f(IX['commander tag profile'], tagLift(world, tags, ctx.ownTags.counts, ctx.ownTags.slots));
-    f(IX['deck tag profile'], tagLift(world, tags, deckTags, deckSlots));
-    let dot = 0;
-    let norm = 0;
-    for (const t of tags) {
-      const idf = world.tagIdf[t] ?? 0;
-      norm += idf * idf;
-      dot += idf * (ctx.commanderTagVector.get(t) ?? 0);
-    }
-    f(IX['commander tags cosine'], norm > 0 && commanderNorm > 0 ? dot / Math.sqrt(norm) / commanderNorm : 0);
-    f(IX.untagged, tags.length === 0 ? 1 : 0);
+    const fitTo = commanderFitOf(world, ctx, id);
+    f(IX['similar commanders rate (logit)'], fitTo.similarRateLogit);
+    f(IX['similar commanders tags'], fitTo.similarTags);
+    f(IX['commander tag profile'], fitTo.commanderTagProfile);
+    f(IX['deck tag profile'], tagLift(world, content.cardTags.get(id) ?? [], deckTags, deckSlots));
+    f(IX['commander tags cosine'], fitTo.commanderTagsCosine);
+    f(IX.untagged, fitTo.untagged);
+    f(IX['commander tribe'], fitTo.commanderTribe);
+    f(IX['names commander tribe'], fitTo.namesCommanderTribe);
     const subtypes = world.subtypes.get(id) ?? [];
-    // The rarest creature type the card shares with the commanders' own or named types: Human says little, Spider a lot.
-    let shared = 0;
-    for (const s of subtypes) if (ctx.tribes.own.has(s) || ctx.tribes.named.has(s)) shared = Math.max(shared, world.subtypeIdf.get(s) ?? 0);
-    f(IX['commander tribe'], shared);
-    f(IX['names commander tribe'], ctx.namedPattern && ctx.namedPattern.test(content.text.get(id) ?? '') ? 1 : 0);
     let tribe = 0;
     for (const s of subtypes)
       tribe = Math.max(tribe, (deckCreatures > 0 ? (deckSubtypes.get(s) ?? 0) / deckCreatures : 0) - (world.subtypeShare.get(s) ?? 0));
     f(IX['deck tribe'], tribe);
-    f(IX['commander keywords'], Math.log1p((content.keywords.get(id) ?? []).filter(ctx.namesKeyword).length));
+    f(IX['commander keywords'], fitTo.commanderKeywords);
     let combos = 0;
     for (const c of brackets.combosByCard.get(id) ?? []) {
       if (
@@ -1074,6 +1134,7 @@ function deckCase(world: World, ctx: KeyContext, deck: EvalDeck, askDeclared: bo
   });
   writeBracketColumns(world, inputs, features, bracket);
   const appInputs = fittedAddInputs(today, easeCandidates, visible, model, settings, data, asked, affinity, rowEase);
+  if (world.grade) appInputs.forEach((input, row) => (input.grade = gradeInputOf(world, ctx, today[row]!)));
   const appFeatures = new Float32Array(today.length * world.appDims);
   writeAppFeatures(world, appInputs, appFeatures, bracket);
   const app = {
@@ -1485,13 +1546,14 @@ function exportedRanker(
   heldAfter: string,
   params: LearnedV2Params,
   countsTopdeck: boolean,
-  /** The columns after v2's: the deck's EASE scores (v4); none for a v2 row. */
-  tail: { ease: LearnedEaseParams } | null = null,
+  /** The columns after v2's: the deck's EASE scores (v4) or the card grade's (v5); none for a v2 row. */
+  tail: { ease: LearnedEaseParams } | { grade: true } | null = null,
   note = '',
   pinned: readonly number[] = [],
 ): LearnedRanker {
-  const ease = tail?.ease ?? null;
-  const features = ease ? LEARNED_ADD_FEATURES_V4 : LEARNED_ADD_FEATURES_V2;
+  const ease = tail && 'ease' in tail ? tail.ease : null;
+  const grade = tail !== null && 'grade' in tail;
+  const features = ease ? LEARNED_ADD_FEATURES_V4 : grade ? LEARNED_ADD_FEATURES_V5 : LEARNED_ADD_FEATURES_V2;
   const dims = features.length;
   // A pinned feature's column is left out of the solve, so the other weights re-fit without it; the row then holds it
   // at weight 0 (`widenFit`).
@@ -1505,7 +1567,9 @@ function exportedRanker(
   };
   const draft: LearnedRanker = ease
     ? { version: 4, ...shared, features: [...LEARNED_ADD_FEATURES_V4], ease }
-    : { version: 2, ...shared, features: [...LEARNED_ADD_FEATURES_V2] };
+    : grade
+      ? { version: 5, ...shared, features: [...LEARNED_ADD_FEATURES_V5] }
+      : { version: 2, ...shared, features: [...LEARNED_ADD_FEATURES_V2] };
   let n = 0;
   let sx = 0;
   let sy = 0;
@@ -1742,6 +1806,290 @@ function splitDecks(
   };
 }
 
+// ---------------------------------------------------------------------------------------------------------------------
+// The card grade (T131 Task 6)
+
+const V5_FEATURES: readonly string[] = LEARNED_ADD_FEATURES_V5;
+const v5Columns = (names: readonly string[]) =>
+  names.map((n) => {
+    const column = V5_FEATURES.indexOf(n);
+    if (column < 0) throw new Error(`eval:ranker --grade: "${n}" is not a v5 feature.`);
+    return column;
+  });
+/** The grade's columns by what they read, for the ladder: what a card does and costs; its fit to the commander; similar commanders. */
+const GRADE_JOB_PRICE = [
+  'efficiency, best job',
+  'efficiency, mean over jobs',
+  'job share at its mana value',
+  'separate jobs (log)',
+  'no job',
+  'price (log)',
+  'no price',
+];
+const GRADE_COMMANDER_FIT = [
+  'commander tag profile',
+  'commander tags cosine',
+  'untagged',
+  'commander tribe',
+  'names commander tribe',
+  'commander keywords',
+];
+const GRADE_SIMILAR = ['similar commanders rate (logit)', 'similar commanders tags'];
+/** Held at 0 in every grade row, as in the live v2 row: the corpus lags a new card, so the fit reads it as a penalty. */
+const GRADE_PINNED = ['new card'];
+const PRICE_FEATURE = 'price (log)';
+const GRADE_LIVE_ARM = 'live v2 row';
+const GRADE_H_ARM = 'H: v5, hidden cards';
+const GRADE_HU_ARM = 'HU: v5, hidden cards + upgraded precons';
+/** The mode-1 stand-in: every candidate's pair affinity the same, so only what the card is and the commander count. */
+const COMMANDER_ONLY = ' · commander only';
+
+const pinnedOf = (names: readonly string[]) => [...new Set(v5Columns([...GRADE_PINNED, ...names]))].sort((a, b) => a - b);
+const byScore = (ids: readonly number[], scores: readonly number[]) =>
+  ids
+    .map((id, row) => ({ id, s: scores[row] ?? 0 }))
+    .sort((a, b) => b.s - a.s || a.id - b.id)
+    .map((x) => x.id);
+
+/**
+ * Fits the card grade's two rows and grades them (T131 Task 6). H: the conditional logit on cards hidden from the fit
+ * decks, on today's list, as the live v2 row was fitted (band-matched, "new card" at 0), over v2's columns and the
+ * grade's. HU: the same groups pooled with one group per upgraded precon of the development half (its stock spells, the
+ * kept ones positive, every play-reading column at 0), drawn so both carry as many positives. Each row's hidden-card
+ * recall on the development half, beside the live v2 row's, with the deck (Add's stand-in) and from the commander alone
+ * (Build's). Weights reach the report as signs and ranks only. Returns the report's path.
+ */
+async function gradeRun({
+  snapshot,
+  world,
+  fit,
+  graded,
+  base,
+  precons,
+  heldAfter,
+  countsTopdeck,
+  describe,
+}: {
+  snapshot: Snapshot;
+  world: World;
+  fit: readonly EvalDeck[];
+  graded: readonly EvalDeck[];
+  base: readonly EvalDeck[];
+  precons: readonly Precon[];
+  heldAfter: string;
+  countsTopdeck: boolean;
+  describe: string;
+}): Promise<string> {
+  const { data, brackets } = world;
+  const e = world.settings.eval;
+  const dims = world.appDims;
+  const params = world.spec.params;
+
+  // The hidden-card groups, on today's list.
+  const appGroups: AppGroup[] = [];
+  const fitGraded = await forEachCase(world, fit, (c) => {
+    const hidden = new Set(c.hidden);
+    const positives = c.app.ids.flatMap((id, row) => (hidden.has(id) ? [row] : []));
+    if (positives.length > 0) appGroups.push({ features: c.app.features, rows: c.app.ids.length, positives, totals: c.app.todayTotals });
+  });
+  const hiddenPositives = appGroups.reduce((n, g) => n + g.positives.length, 0);
+
+  // The precon groups: development half, decks in the base only, drawn to as many positives.
+  const eligible = preconFitDecks(precons, new Set(base.map((d) => d.id)));
+  const stockSpells = (precon: Precon) => [
+    ...new Set(precon.stock.cardIds.filter((id) => data.nonland.has(id) && data.cards.has(id) && !precon.commanderIds.includes(id))),
+  ];
+  const keptOf = (spells: readonly number[], deck: EvalDeck) => {
+    const held = new Set(deck.cardIds);
+    return spells.filter((id) => held.has(id)).length;
+  };
+  const drawn = balancedPreconDecks(
+    new Map([...eligible].map(([key, { precon, decks }]) => [key, decks.map((d) => ({ id: d.id, kept: keptOf(stockSpells(precon), d) }))])),
+    hiddenPositives,
+    e.seed,
+  );
+  const drawnIds = new Set(drawn.ids);
+  assertDisjoint({ fit: new Set(fit.map((d) => d.id)), graded: new Set(graded.map((d) => d.id)), precon: drawnIds });
+  if (precons.some((p) => p.half !== 'development' && eligible.has(p.key)))
+    throw new Error('eval:ranker --grade: a final-half precon was drawn.');
+  const preconGroups: AppGroup[] = [];
+  let preconCommanders = 0;
+  for (const [key, { precon, decks }] of eligible) {
+    const chosen = decks.filter((d) => drawnIds.has(d.id));
+    if (chosen.length === 0) continue;
+    preconCommanders++;
+    const ctx = keyContext(world, key, precon.commanderIds, { fresh: null, stale: null });
+    const spells = stockSpells(precon);
+    const cardsOf = spells.map((id) => ({
+      id,
+      card: data.cards.get(id)!,
+      rates: ctx.model.rates(id),
+      grade: gradeInputOf(world, ctx, id),
+    }));
+    for (const deck of chosen) {
+      // The bracket asked is the upgraded deck's, as a hidden-card group asks its deck's.
+      const asked = { bracket: estimateDeck(deck, data, brackets), month: deck.month };
+      const features = new Float32Array(spells.length * dims);
+      cardsOf.forEach(({ id, card, rates, grade: gradeInput }, row) => {
+        const input: LearnedAddInput = {
+          rates: rateLogits(rates),
+          neutral: { pop: 0, base: 0 },
+          effectiveDeckCount: ctx.model.corpus.effectiveDeckCount,
+          affinity: null,
+          staple: data.staples.get(id) ?? 0,
+          manaValue: card.summary.manaValue,
+          typeLine: card.summary.typeLine,
+          v2: learnedV2Input(card, rates, ctx.model.corpus, asked),
+          grade: gradeInput,
+        };
+        features.set(appFeaturesAt(world, input, asked.bracket), row * dims);
+      });
+      zeroPreconColumns(features, spells.length, dims);
+      const held = new Set(deck.cardIds);
+      const positives = spells.flatMap((id, row) => (held.has(id) ? [row] : []));
+      if (positives.length > 0 && positives.length < spells.length)
+        preconGroups.push({ features, rows: spells.length, positives, totals: new Float64Array(spells.length).fill(Number.NaN) });
+    }
+  }
+  const preconPositives = preconGroups.reduce((n, g) => n + g.positives.length, 0);
+
+  // The fits.
+  const fitRow = (groups: readonly AppGroup[], pinned: readonly number[], note: string) =>
+    exportedRanker(groups, dims, snapshot.takenAt, heldAfter, params, countsTopdeck, { grade: true }, note, pinned);
+  const h = fitRow(appGroups, pinnedOf([]), ', grade H');
+  const hu = fitRow([...appGroups, ...preconGroups], pinnedOf([]), `, grade HU: plus ${preconGroups.length} upgraded precons`);
+  const ladder: { name: string; ranker: LearnedRanker }[] = [
+    {
+      name: 'H ladder: v2 columns only (a refit)',
+      ranker: fitRow(appGroups, pinnedOf([...GRADE_JOB_PRICE, ...GRADE_COMMANDER_FIT, ...GRADE_SIMILAR]), ''),
+    },
+    { name: 'H ladder: + jobs and price', ranker: fitRow(appGroups, pinnedOf([...GRADE_COMMANDER_FIT, ...GRADE_SIMILAR]), '') },
+    { name: 'H ladder: + commander fit', ranker: fitRow(appGroups, pinnedOf(GRADE_SIMILAR), '') },
+  ];
+  const noPlay = fitRow(appGroups, pinnedOf(PRECON_ZEROED_FEATURES), '');
+  const preconPinned = pinnedOf(PRECON_ZEROED_FEATURES);
+  const preconKept = keptColumns(dims, preconPinned);
+  const preconAlone =
+    preconGroups.length > 0
+      ? widenFit(
+          dims,
+          preconKept,
+          (() => {
+            const f = fitConditionalLogit(preconGroups, dims, LOGIT_OPTIONS, preconKept);
+            return { weights: f.weights, mean: f.scaler.mean, scale: f.scaler.scale };
+          })(),
+        ).weights
+      : null;
+  appGroups.length = 0;
+  preconGroups.length = 0;
+
+  // Hidden-card recall on the development half: today's list ranked by each row, with the deck and from the commander.
+  const live = parseLearnedRanker(snapshot.learnedRanker);
+  if (live?.version !== 2) throw new Error("eval:ranker --grade: the snapshot's learned row is not v2.");
+  const arms: { name: string; ranker: LearnedRanker }[] = [{ name: GRADE_H_ARM, ranker: h }, { name: GRADE_HU_ARM, ranker: hu }, ...ladder];
+  const affinityColumn = V5_FEATURES.indexOf('pair affinity');
+  const grader: Grader = { arms: new Map(), buckets: new Map(), thin: new Set(), coverage: { candidates: [], today: [] } };
+  const gradedNow = await forEachCase(world, graded, (c, ctx) => {
+    const rows = c.app.ids.length;
+    const rankings = new Map<string, readonly number[]>([[TODAY, c.today]]);
+    for (const alone of [false, true]) {
+      const suffix = alone ? COMMANDER_ONLY : '';
+      const liveScores = c.app.inputs.map((input) =>
+        learnedLinearScore(learnedAddFeatures(alone ? { ...input, affinity: null } : input, live), live),
+      );
+      rankings.set(GRADE_LIVE_ARM + suffix, byScore(c.app.ids, liveScores));
+      for (const arm of arms) {
+        const scores: number[] = [];
+        for (let row = 0; row < rows; row++) {
+          const x = Float64Array.from(c.app.features.subarray(row * dims, (row + 1) * dims));
+          if (alone) x[affinityColumn] = 0;
+          scores.push(learnedLinearScore(x, arm.ranker));
+        }
+        rankings.set(arm.name + suffix, byScore(c.app.ids, scores));
+      }
+    }
+    grade(grader, world, c, ctx, rankings);
+  });
+
+  // The report.
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const withDeck = new Map(summarizeArms(grader, e, GRADE_LIVE_ARM).map((x) => [x.arm, x]));
+  const alone = new Map(summarizeArms(grader, e, GRADE_LIVE_ARM + COMMANDER_ONLY).map((x) => [x.arm, x]));
+  const armNames = [GRADE_LIVE_ARM, ...arms.map((a) => a.name)];
+  const recallRow = (name: string) => {
+    const d = withDeck.get(name);
+    const a = alone.get(name + COMMANDER_ONLY);
+    const cell = (x: ArmSummary | undefined, reference: boolean) =>
+      x ? `${interval(x.recall)} | ${reference ? '' : signed(x.vsToday)}` : ' | ';
+    return `| ${name} | ${cell(d, name === GRADE_LIVE_ARM)} | ${cell(a, name === GRADE_LIVE_ARM)} |`;
+  };
+  const weightRows: { name: string; weights: ArrayLike<number> | null }[] = [
+    { name: 'H', weights: h.weights },
+    { name: 'HU', weights: hu.weights },
+    { name: 'H, no play-reading column', weights: noPlay.weights },
+    { name: 'precon groups alone', weights: preconAlone },
+  ];
+  const marks = weightRows.map((r) => (r.weights ? signsAndRanks(r.weights) : null));
+  const markOf = (m: ReturnType<typeof signsAndRanks>[number] | undefined) => (!m || m.rank === null ? '0' : `${m.sign}${m.rank}`);
+  const priceColumn = V5_FEATURES.indexOf(PRICE_FEATURE);
+  const priceLine = weightRows
+    .map((r, i) => {
+      const m = marks[i]?.[priceColumn];
+      return `${r.name}: ${!m || m.rank === null ? 'no weight' : `${m.sign === '+' ? 'positive' : 'negative'}, rank ${m.rank} of ${marks[i]!.filter((x) => x.rank !== null).length}`}`;
+    })
+    .join('; ');
+  const rowFile = (label: string, ranker: LearnedRanker) => {
+    const file = path.join(DATA_DIR, 'eval-cache', `learned-ranker-v5-${label}-${stamp}.json`);
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, JSON.stringify(ranker, null, 2));
+    return file;
+  };
+  const hFile = rowFile('h', h);
+  const huFile = rowFile('hu', hu);
+  const lines = [
+    '# Card grade fits (T131 Task 6)',
+    '',
+    describe,
+    '',
+    `Evidence: ${fitGraded.toLocaleString('en-US')} fit decks give ${hiddenPositives.toLocaleString('en-US')} hidden cards on today's list (H). ` +
+      `HU adds ${drawn.ids.length.toLocaleString('en-US')} upgraded precons of ${preconCommanders} development-half commanders, ` +
+      `${preconPositives.toLocaleString('en-US')} kept stock spells (drawn one deck per commander in turn up to H's count; ` +
+      `${[...eligible.values()].reduce((n, x) => n + x.decks.length, 0).toLocaleString('en-US')} were eligible: in the base, so never a fit or held-out deck). ` +
+      `In precon rows these columns are 0: ${PRECON_ZEROED_FEATURES.join(', ')}. The fit, graded and precon decks share no id; no final-half precon is read.`,
+    '',
+    `## Hidden-card recall, development half (${gradedNow.toLocaleString('en-US')} decks)`,
+    '',
+    `Recall@${e.recallAt} of today's nonland list re-ranked by each row, mean over commanders with its 95% interval; "vs live" is the paired ` +
+      `difference in points against the live v2 row in the same mode. "With the deck" reads pair affinity (a complete deck asking for adds); ` +
+      `"commander only" holds it the same for every card (a build from the commander, before its cards are known). Recall is a guard, not the judge.`,
+    '',
+    `| Row | With the deck | vs live | Commander only | vs live |`,
+    '|---|---|---|---|---|',
+    ...armNames.map(recallRow),
+    `| today's blend | ${withDeck.get(TODAY) ? interval(withDeck.get(TODAY)!.recall) : ''} | ${withDeck.get(TODAY) ? signed(withDeck.get(TODAY)!.vsToday) : ''} | | |`,
+    '',
+    '## Weights: sign and rank only',
+    '',
+    "Each cell is the sign of the weight on the standardised feature and its rank by size among the row's weights that are not 0 (1 is the largest). " +
+      '"0": held at 0 (pinned, or zeroed in every row of the fit). No value leaves the row files.',
+    '',
+    `| Feature | ${weightRows.map((r) => r.name).join(' | ')} |`,
+    `|---|${weightRows.map(() => '---|').join('')}`,
+    ...V5_FEATURES.map((f, j) => `| ${f} | ${marks.map((m) => (m ? markOf(m[j]) : 'n/a')).join(' | ')} |`),
+    '',
+    `Price's weight: ${priceLine}.`,
+    '',
+    `Rows (never in git): H ${hFile}; HU ${huFile}.`,
+    '',
+  ];
+  const dir = path.join(DATA_DIR, 'reports');
+  mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, `ranker-grade-${stamp}.md`);
+  writeFileSync(file, lines.join('\n'));
+  console.log(lines.join('\n'));
+  return file;
+}
+
 export async function evalRanker({
   snapshotOut,
   snapshotIn,
@@ -1777,7 +2125,16 @@ export async function evalRanker({
   easeNeutral,
   easeLinks,
   easeRowPrunedFile,
+  gradeFits = false,
+  gradeDataFile,
+  preconSetsFile,
 }: {
+  /** The card grade's fits (T131 Task 6), in place of the ranker experiment: rows H and HU, graded on the development half. */
+  gradeFits?: boolean;
+  /** With `gradeFits`: the file from `cli eval:grade --data-out` (prices and the functional tags' hierarchy). */
+  gradeDataFile?: string;
+  /** With `gradeFits`: the file from `cli eval:precons` (which Commander sets print each card), for the precon groups. */
+  preconSetsFile?: string;
   /**
    * Features (names from the v2 list, comma-separated) held at 0 in an extra exported row: their columns are left out of
    * the solve, so the other weights re-fit. Graded beside "app v2" and written as its own JSON and SQL, with a rollback.
@@ -1876,6 +2233,9 @@ export async function evalRanker({
   if (!/^\d{4}-\d{2}$/.test(heldAfter)) throw new Error('--held-after takes YYYY-MM.');
   if (liveBuilds && (!rebuild || pairGate)) throw new Error('eval:ranker --live goes with --rebuild, and not with --pair-gate.');
   if (healthFile && !liveBuilds) throw new Error('eval:ranker --health goes with --rebuild --live.');
+  if (gradeFits && (!gradeDataFile || !preconSetsFile)) throw new Error('eval:ranker --grade needs --grade-data and --precon-sets.');
+  if (gradeFits && (final || rebuild || journey || bracketBuilds || bracketTest))
+    throw new Error('eval:ranker --grade fits and grades on the development half alone (the final half is read once, in Task 8).');
   const pinned = without === undefined ? [] : parsePinned(without, LEARNED_ADD_FEATURES_V2);
   const pinnedArm = pinnedArmName(LEARNED_ADD_FEATURES_V2, pinned);
   const clock = startClock();
@@ -1913,6 +2273,8 @@ export async function evalRanker({
     e.seed,
     bracketTest,
   );
+  // The precon commanders, read before the full deck list is let go: the grade's HU fit learns from their upgrades.
+  const precons = gradeFits && preconSetsFile ? findPrecons(data.decks, loadPreconSets(preconSetsFile), data) : [];
   // TopDeck's decks whatever the config counts, split as `splitDecks` splits: the base side fills every rate's cedh group
   // (T139); the bracket check also reads cEDH rates from it and recovery at 5 from the held-out side.
   const topdeck = topdeckSplit(data, heldAfter);
@@ -2074,6 +2436,46 @@ export async function evalRanker({
         `the ${fit.length} fit decks left out. Bracket group targets: ${bandTargets || liveBuilds ? 'on' : 'off'}. v2 is ${rowFile ? `the row from ${rowFile}` : "the snapshot's learned row"} (${learnedScoring.learned?.fittedOn ?? 'no fit note'}).`,
     });
     console.log(`eval:ranker --rebuild: report in ${file} (${Math.round((Date.now() - started) / MS_PER_SECOND)} s).`);
+    return;
+  }
+  if (gradeFits && gradeDataFile) {
+    const world = clock.time('world', () =>
+      buildWorld(data, content, brackets, base, topdeck.base, settings, nearDuplicate, {
+        lambdaShare: easeRidge,
+        minSupport: EASE_MIN_SUPPORT,
+        maxItems: easeCards,
+      }),
+    );
+    // As the live v2 row was fitted: the play-rate columns read the asked bracket's group (T139).
+    world.spec.params.bandMatched = true;
+    const gradeData = loadGradeData(gradeDataFile);
+    const cards = gradeCards(data);
+    const jobs = findJobs({ tagIds: content.tagIds, cardTags: content.cardTags, ancestors: gradeData.ancestors }, cards);
+    const play = new Map<number, number>();
+    for (const id of data.cards.keys()) {
+      const rate = world.safeBaseline(id);
+      if (rate > 0) play.set(id, rate);
+    }
+    world.grade = { read: gradeReader({ cards, jobs, play, prices: gradeData.prices }) };
+    world.appVersion = 5;
+    world.appDims = LEARNED_ADD_FEATURES_V5.length;
+    const file = await gradeRun({
+      snapshot,
+      world,
+      fit,
+      graded,
+      base,
+      precons,
+      heldAfter,
+      countsTopdeck: config.countTopdeckDecks,
+      describe:
+        `Run ${new Date().toISOString()} on the ${snapshot.remote ? 'hosted' : 'local'} snapshot of ${snapshot.takenAt}: decks updated after ${heldAfter} held out, ` +
+        `development half (${graded.length.toLocaleString('en-US')} graded of ${heldOutCount.toLocaleString('en-US')}); every rate, pair, tag profile and job median ` +
+        `from ${base.length.toLocaleString('en-US')} base decks (${baseBySource}; TopDeck ${config.countTopdeckDecks ? 'counted' : 'not counted'}). ` +
+        `${jobs.isJob.size.toLocaleString('en-US')} jobs; prices and the tag hierarchy from ${path.basename(gradeDataFile)}; precons from ${path.basename(preconSetsFile ?? '')}. ` +
+        `EDHREC off. Seed ${e.seed}.`,
+    });
+    console.log(`eval:ranker --grade: report in ${file} (${Math.round((Date.now() - started) / MS_PER_SECOND)} s).`);
     return;
   }
   // A checkpoint per run setting: the snapshot, the split, the guard, the features and the models.

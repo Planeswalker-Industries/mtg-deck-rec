@@ -81,6 +81,7 @@ Commands:
               [--journey --ease-row v4.json [--ease-row-pruned v4.json --ease-links N] [--rebuild-decks N]
               [--swap-pick arm] [--fix-pick arm]]
               [--ease-ridge share] [--ease-cards N] [--ease-stale-from YYYY-MM] [--ease-neutral q] [--ease-links N]
+              [--grade --grade-data file --precon-sets file]
                             The learned-ranker experiment: --snapshot reads the database once into a file; --from
                             grades every signal alone and conditional logits fitted on older decks against today's
                             ranking, on decks updated after --held-after (half of them; --final grades the other
@@ -128,6 +129,10 @@ Commands:
                             row and the v4 row). --swap-pick and --fix-pick (with --final) name the arms the
                             development half chose. --ease-row-pruned (with --ease-links N) adds a v4 row fitted
                             on pruned EASE as its own arm (T125 Task 9).
+                            --grade (T131) fits the card grade's two v5 rows on the development half: H on hidden
+                            cards, HU pooled with upgraded precons' kept stock spells (--precon-sets; play-reading
+                            columns at 0), with --grade-data from eval:grade --data-out. Reports recall beside the
+                            live v2 row and each weight's sign and rank (never values); rows go to eval-cache only.
                             --ease-links N fits and exports the v4 row on EASE pruned to each card's top N links
                             (the colour fallback stays full), as a table of top links would serve it.
                             --ease-ridge sets EASE's ridge as a share of a commander's training decks, --ease-cards its
@@ -385,6 +390,9 @@ async function main(): Promise<void> {
             }
           : {}),
         journey: args.includes('--journey'),
+        gradeFits: args.includes('--grade'),
+        ...(flagValue(args, '--grade-data') ? { gradeDataFile: flagValue(args, '--grade-data') } : {}),
+        ...(flagValue(args, '--precon-sets') ? { preconSetsFile: flagValue(args, '--precon-sets') } : {}),
         ...(flagValue(args, '--swap-pick') ? { swapPick: flagValue(args, '--swap-pick') } : {}),
         ...(flagValue(args, '--fix-pick') ? { fixPick: flagValue(args, '--fix-pick') } : {}),
         ...(flagValue(args, '--without') ? { without: flagValue(args, '--without') } : {}),

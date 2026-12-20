@@ -1,12 +1,12 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { bootstrapMean, parseEvalConfig, type Interval } from '@mtg/core/scoring';
+import { bootstrapMean, LEARNED_ADD_FEATURES_V5, parseEvalConfig, type Interval, type LearnedAddFeature } from '@mtg/core/scoring';
 import { maskToColors } from '@mtg/core/search';
 import { DATA_DIR } from '../lib/config';
 import { connect } from '../lib/db';
 import { readSnapshot } from '../lib/eval-snapshot';
 import { THEME_TAG_MAX_CARDS, THEME_TAG_MIN_CARDS } from './deck-health';
-import { countedDecks, type Data, type EvalDeck } from './eval-holdout';
+import { countedDecks, seedFor, type Data, type EvalDeck } from './eval-holdout';
 import { findPrecons, loadPreconSets, type Precon } from './eval-precons';
 import {
   findJobs,
@@ -28,6 +28,9 @@ import {
  * `--probe` asks whether the inputs separate the stock cards players keep in an upgraded precon from the ones they cut,
  * on the development half of precon commanders only (the final half is spent on the judge, T132). Every card in such a
  * pair came in the box, so being in a precon counts for neither side.
+ *
+ * The fits (Task 6, `cli eval:ranker --grade`) read the helpers below: HU pools the hidden-card groups with one group per
+ * upgraded precon of the development half, its stock spells as rows and the kept ones as positives.
  */
 
 /** Its run's worked example: a card doing two separate jobs (the design's "same job is not similar job"). */
@@ -36,6 +39,115 @@ const WORKED_EXAMPLE = "Jeska's Will";
 const EXAMPLE_PEERS = 5;
 /** A share of pairs this far from an even split either way is where an input starts to separate kept from cut. */
 const EVEN_SPLIT = 0.5;
+/** The salt of the precon decks' draw order for HU, so every run draws the same decks. */
+const PRECON_DRAW_SALT = 'grade-precon-draw';
+
+/**
+ * The v5 columns a precon group's rows hold at 0: every one that reads a card's play (its rates, staple score, age, the
+ * bracket groups' play, its share of its job, the commander's and similar commanders' decks) or the deck's other cards
+ * (pair affinity). Among stock cards these nearly equal the keep rate (0.92), so they would give the answer away; at 0
+ * in every row of a group they cancel, and the group teaches only what a card is and does.
+ */
+export const PRECON_ZEROED_FEATURES: readonly LearnedAddFeature[] = [
+  'commander rate (logit)',
+  'colour baseline (logit)',
+  'commander rate × decks',
+  'baseline × decks',
+  'play rate unknown',
+  'pair affinity',
+  'staple score',
+  'card age (log months)',
+  'new card',
+  'bracket tilt',
+  'commander bracket lift',
+  'job share at its mana value',
+  'commander tag profile',
+  'similar commanders rate (logit)',
+  'similar commanders tags',
+];
+const V5: readonly string[] = LEARNED_ADD_FEATURES_V5;
+/** Their columns in a v5 row. */
+export const PRECON_ZEROED_COLUMNS: readonly number[] = PRECON_ZEROED_FEATURES.map((f) => {
+  const column = V5.indexOf(f);
+  if (column < 0) throw new Error(`eval-grade: "${f}" is not a v5 feature.`);
+  return column;
+});
+
+/** Sets the zeroed columns of every row (`stride` features each) to 0, in place. */
+export function zeroPreconColumns(features: Float32Array, rows: number, stride: number): void {
+  for (let row = 0; row < rows; row++) for (const column of PRECON_ZEROED_COLUMNS) features[row * stride + column] = 0;
+}
+
+/**
+ * The upgraded decks HU may learn from, per precon commander key: the development half's commanders only (the final half
+ * is the judge's), and only decks in the fit's base, so never a fit deck or a held-out deck of either half.
+ */
+export function preconFitDecks(
+  precons: readonly Precon[],
+  baseIds: ReadonlySet<string>,
+): Map<string, { precon: Precon; decks: EvalDeck[] }> {
+  const out = new Map<string, { precon: Precon; decks: EvalDeck[] }>();
+  for (const precon of precons) {
+    if (precon.half !== 'development') continue;
+    const decks = precon.upgraded.filter((d) => baseIds.has(d.id));
+    if (decks.length > 0) out.set(precon.key, { precon, decks });
+  }
+  return out;
+}
+
+/**
+ * Draws upgraded decks until their kept cards reach `target`, the hidden-card groups' positives, so both kinds of
+ * evidence weigh the same: one deck per commander in turn (key order), each commander's decks in an order drawn from
+ * `seed`, so a much-upgraded precon doesn't outweigh the rest. Every deck when they hold fewer.
+ */
+export function balancedPreconDecks(
+  byCommander: ReadonlyMap<string, readonly { id: string; kept: number }[]>,
+  target: number,
+  seed: number,
+): { ids: string[]; positives: number } {
+  const queues = [...byCommander]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([, decks]) =>
+      [...decks].sort((x, y) => seedFor(seed, PRECON_DRAW_SALT, x.id) - seedFor(seed, PRECON_DRAW_SALT, y.id) || x.id.localeCompare(y.id)),
+    );
+  const ids: string[] = [];
+  let positives = 0;
+  for (let turn = 0; positives < target && queues.some((q) => turn < q.length); turn++)
+    for (const queue of queues) {
+      const deck = queue[turn];
+      if (!deck || positives >= target) continue;
+      ids.push(deck.id);
+      positives += deck.kept;
+    }
+  return { ids, positives };
+}
+
+/** Throws unless no two of the named deck sets share an id. */
+export function assertDisjoint(sets: Readonly<Record<string, ReadonlySet<string>>>): void {
+  const names = Object.keys(sets);
+  for (let i = 0; i < names.length; i++)
+    for (let j = i + 1; j < names.length; j++) {
+      const a = sets[names[i] ?? ''] ?? new Set<string>();
+      const b = sets[names[j] ?? ''] ?? new Set<string>();
+      const shared = [...a].filter((id) => b.has(id)).length;
+      if (shared > 0) throw new Error(`eval:ranker --grade: ${shared} decks are both ${names[i]} and ${names[j]} decks.`);
+    }
+}
+
+/**
+ * A row's weights as the report gives them, never their values (the repo is public, and so are reports' numbers): each
+ * feature's sign and its rank by size among the weights that aren't 0. Weights are on standardised features, so sizes
+ * compare.
+ */
+export function signsAndRanks(weights: ArrayLike<number>): { sign: '+' | '−' | '0'; rank: number | null }[] {
+  const values = Array.from(weights);
+  const order = values
+    .map((w, i) => ({ w: Math.abs(w), i }))
+    .filter((x) => x.w > 0)
+    .sort((a, b) => b.w - a.w || a.i - b.i);
+  const rank = new Map(order.map((x, r) => [x.i, r + 1]));
+  return values.map((w, i) => ({ sign: w > 0 ? '+' : w < 0 ? '−' : '0', rank: rank.get(i) ?? null }));
+}
 
 export interface GradeDataFile {
   takenAt: string;

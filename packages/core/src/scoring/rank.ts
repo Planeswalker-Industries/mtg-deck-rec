@@ -312,8 +312,7 @@ export function learnedScorer(
 ): ((cardId: number, affinity: number | null) => ScoreBreakdown | null) | null {
   if (!ranker) return null;
   const month = asked.month ?? null;
-  if ((ranker.version === 2 || ranker.version === 4) && month === null)
-    throw new Error(`learned ranker v${ranker.version} needs the current month`);
+  if (ranker.version !== 1 && month === null) throw new Error(`learned ranker v${ranker.version} needs the current month`);
   if (ranker.version === 4 && !asked.ease) throw new Error('learned ranker v4 needs the EASE inputs');
   const easeAtMean = ranker.version === 4 ? { own: ranker.mean[EASE_OWN_COLUMN] ?? 0, colour: ranker.mean[EASE_COLOUR_COLUMN] ?? 0 } : null;
   const scored = (cardId: number) => {
