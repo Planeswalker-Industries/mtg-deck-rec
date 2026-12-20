@@ -11,7 +11,7 @@ APIs differ from older versions. Read `node_modules/next/dist/docs/` before writ
 - Recommendations are Route Handlers (`POST /api/recs/{swap,add,cut,build,fix,upgrades}`) because Server Actions dispatch serially; everything else is a Server Action.
 - Cron routes are authorized by `CRON_SECRET` only.
 - **Every failure opens an error ticket** (`/admin/errors`): on the server `logError` (`lib/server/error-log.ts`); in the browser `reportClientError` (`lib/client-error-report.ts`) for what only the browser sees. Give it a dotted `area`, the code and message the visitor got, and `context` of plain facts (sizes, ids, steps), never what the player typed or pasted. A refusal that isn't a bug (a rate limit, a blocked source) is `level: "warning"`; validation errors aren't logged.
-- Production builds need a reachable Supabase (`next build` prerenders `/sitemap.xml`). Keep build-time prerendering away from queries that grow with the catalog.
+- Production builds need a reachable Supabase. Keep build-time prerendering away from queries that grow with the catalog: the sitemaps (`/sitemap.xml` and its `/sitemap-*.xml` files, rewritten to `app/sitemaps/[file]`) are route handlers that wait for a request (`connection()`) for that reason.
 
 ## UI
 

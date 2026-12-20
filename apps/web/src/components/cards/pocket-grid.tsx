@@ -1,4 +1,6 @@
-import type { ReactNode } from "react";
+"use client";
+
+import type { MouseEvent, ReactNode } from "react";
 import type { CardSummary } from "@mtg/core/contract";
 import { Check, X } from "lucide-react";
 import { cn } from "cn";
@@ -9,7 +11,7 @@ import { CardBack } from "@/components/deck/card-back";
 import { DealtCard } from "./dealt-card";
 import { ZoomableCard, type ZoomPrintings } from "./card-zoom";
 import { OwnedCorner } from "./owned-corner";
-import { FOCUS_RING, GRID_COLUMNS } from "@/lib/constants";
+import { FOCUS_RING, GRID_COLUMNS, PHONE_HIT_AREA } from "@/lib/constants";
 
 export interface PocketItem {
   card: CardSummary;
@@ -22,8 +24,8 @@ export interface PocketItem {
    */
   mark?: "cut" | "add";
   /**
-   * The card's page. In a `zoomable` grid a press enlarges the card and the enlarged card links here (its magnifier
-   * stays, as a sign); otherwise the pocket itself is the link.
+   * The card's page. In a `zoomable` grid a press on the image enlarges the card (its magnifier stays, as a sign), and
+   * both the name under it and the enlarged card link here; otherwise the pocket itself is the link.
    */
   href?: string;
   /** Marks the card as owned (`OwnedCorner`); set only where owned and unowned cards mix. */
@@ -42,8 +44,9 @@ const GRID_SIZES = "(min-width: 1024px) 160px, (min-width: 640px) 25vw, 33vw";
 
 /**
  * Pockets are up to 160 CSS px wide, 320 device px on a 2x desktop screen: `small` (146 px) is blurry there, so the grid
- * takes `normal` (488 px, owner 2026-11-22). Images load lazily, so a long deck page fetches only what scrolls into view.
- * Enlarging one (`zoomable`) fetches `large`.
+ * takes `normal` (488 px, owner 2026-11-22). A pocket's face loads only once it comes near the window
+ * (`DealtCard`'s `deferUntilNear`), so a long page fetches only what is about to scroll into view. Enlarging one
+ * (`zoomable`) fetches `large`.
  */
 const GRID_VARIANT = "normal";
 
@@ -59,14 +62,17 @@ function MarkedImage({
   owned,
   found,
   belowZoom,
+  deferFace,
 }: {
   card: CardSummary;
   mark: "cut" | "add" | undefined;
   owned: boolean;
   found: boolean;
   belowZoom: boolean;
+  deferFace: boolean;
 }) {
-  if (!mark && !owned && !found) return <DealtCard card={card} variant={GRID_VARIANT} alt="" sizes={GRID_SIZES} />;
+  if (!mark && !owned && !found)
+    return <DealtCard card={card} variant={GRID_VARIANT} alt="" sizes={GRID_SIZES} deferUntilNear={deferFace} />;
   const Icon = mark === "cut" ? X : Check;
   return (
     <span className="relative block">
@@ -75,6 +81,7 @@ function MarkedImage({
         variant={GRID_VARIANT}
         alt=""
         sizes={GRID_SIZES}
+        deferUntilNear={deferFace}
         className={cn(mark && MARK_GLOW[mark], mark === "cut" && "saturate-50", found && FOUND_IMAGE)}
       />
       {owned && <OwnedCorner belowZoom={belowZoom} />}
@@ -100,6 +107,9 @@ function MarkedImage({
     </span>
   );
 }
+
+/** A click a page may take over: the main button alone, no key held (those open a tab or a window, as on any link). */
+const plainClick = (event: MouseEvent) => event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
 
 /** A found card's image (Assemble): faded and grey, its artist line still readable. */
 const FOUND_IMAGE = "opacity-50 grayscale";
@@ -127,44 +137,73 @@ export function PocketGridLoading({ count, label }: { count: number; label: stri
  *
  * The columns answer to the **container**, not the viewport: the deck workspace puts this grid in a middle column
  * roughly half the page wide, where viewport breakpoints would have asked for six cards in the room for four.
+ *
+ * A client component even on server pages: the page then sends only the items, and each pocket's markup is drawn in
+ * the browser, not repeated in the page's payload beside its HTML (a commander page holds about ninety pockets).
  */
 export function PocketGrid({
   items,
   label,
   onSelect,
+  onFollow,
   zoomable = false,
+  deferFaces = false,
 }: {
   items: PocketItem[];
   label: string;
   onSelect?: (card: CardSummary) => void;
+  /**
+   * Takes over a plain click on a linked pocket, which then stays a real link for crawlers and for a new tab: the build
+   * start's Popular commanders pick their commander in place rather than load the address. Not prefetched, as it is
+   * rarely followed. Not with `onSelect` or `zoomable`.
+   */
+  onFollow?: (item: PocketItem) => void;
   /**
    * Lets each card be enlarged. A pocket that selects keeps that press and gets a magnifier button; any other is
    * enlarged by pressing the card itself, and one with an `href` opens its page from the enlarged card. Hover works on
    * all of them.
    */
   zoomable?: boolean;
+  /**
+   * Requests each face only as it comes near the window (`DealtCard`'s `deferUntilNear`): for the long public card and
+   * commander pages, whose main art must not wait behind screens of cards. Off elsewhere: inside a scrolling panel the
+   * window's margin doesn't reach, and the browser's own lazy loading fetches ahead better there.
+   */
+  deferFaces?: boolean;
 }) {
   return (
     <div className="@container">
       <ul aria-label={label} className={GRID_COLUMNS}>
         {items.map((item) => {
-          const content = (
+          const image = (
+            <MarkedImage
+              card={item.card}
+              mark={item.mark}
+              owned={item.owned ?? false}
+              found={item.found ?? false}
+              // Pressable zoomable pockets put the magnifier in the image's top-left corner.
+              belowZoom={zoomable && (onSelect !== undefined || item.href !== undefined)}
+              deferFace={deferFaces}
+            />
+          );
+          const name = (
             <>
-              <MarkedImage
-                card={item.card}
-                mark={item.mark}
-                owned={item.owned ?? false}
-                found={item.found ?? false}
-                // Pressable zoomable pockets put the magnifier in the image's top-left corner.
-                belowZoom={zoomable && (onSelect !== undefined || item.href !== undefined)}
-              />
-              <span className={cn("mt-1.5 line-clamp-2 text-sm leading-tight font-semibold", item.found && "text-muted-foreground")}>
-                {item.found && <span className="sr-only">Found: </span>}
-                {displayName(item.card)}
-              </span>
-              {item.caption && <span className="mt-0.5 block text-xs leading-snug">{item.caption}</span>}
+              {item.found && <span className="sr-only">Found: </span>}
+              {displayName(item.card)}
             </>
           );
+          const nameText = cn("line-clamp-2 text-sm leading-tight font-semibold", item.found && "text-muted-foreground");
+          const caption = item.caption && <span className="mt-0.5 block text-xs leading-snug">{item.caption}</span>;
+          const content = (
+            <>
+              {image}
+              <span className={cn("mt-1.5", nameText)}>{name}</span>
+              {caption}
+            </>
+          );
+          // A zoomable pocket with a page: the image enlarges, and the name under it is the page's link, so the page
+          // is a plain <a href> that crawlers can follow (the enlarged card's link exists only after a press).
+          const linkedZoom = zoomable && !onSelect && item.href !== undefined;
           const pocket = onSelect ? (
             <button
               type="button"
@@ -183,6 +222,14 @@ export function PocketGrid({
             <Link
               href={item.href as Route}
               data-tour={item.tourTarget}
+              {...(onFollow && {
+                prefetch: false,
+                onClick: (event: MouseEvent<HTMLAnchorElement>) => {
+                  if (!plainClick(event)) return;
+                  event.preventDefault();
+                  onFollow(item);
+                },
+              })}
               className={`${FOCUS_RING} block rounded-lg p-1 transition-[background-color,transform] duration-180 ease-table hover:-translate-y-0.5 hover:bg-sleeve/70`}
             >
               {content}
@@ -192,7 +239,32 @@ export function PocketGrid({
           );
           return (
             <li key={item.href ?? item.card.id} className="min-w-0">
-              {zoomable ? (
+              {linkedZoom ? (
+                <div className="rounded-lg p-1 transition-colors hover:bg-sleeve/70">
+                  <ZoomableCard
+                    card={item.card}
+                    printings={item.printings}
+                    href={item.href}
+                    magnifier
+                    tourTarget={item.tourTarget}
+                    className="rounded-lg"
+                  >
+                    {image}
+                  </ZoomableCard>
+                  {/*
+                    No prefetch: a collection grid holds thousands of these, and each prefetch runs the proxy's page
+                    check. The clamp sits on the inner span: on the link its overflow would clip the phone hit area.
+                  */}
+                  <Link
+                    href={item.href as Route}
+                    prefetch={false}
+                    className={cn("group/name mt-1.5 block w-fit rounded-sm", PHONE_HIT_AREA, FOCUS_RING)}
+                  >
+                    <span className={cn(nameText, "underline-offset-2 group-hover/name:underline")}>{name}</span>
+                  </Link>
+                  {caption}
+                </div>
+              ) : zoomable ? (
                 <ZoomableCard
                   card={item.card}
                   trigger={onSelect ? "icon" : "tap"}

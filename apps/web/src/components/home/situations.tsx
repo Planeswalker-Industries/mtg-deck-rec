@@ -10,7 +10,7 @@ import { BUILD_DECK_HREF, SECTION_TITLE } from "@/lib/constants";
  */
 const STARTS: { label: string; href: Route; variant: "default" | "outline" }[] = [
   { label: "Choose Commander", href: BUILD_DECK_HREF as Route, variant: "default" },
-  { label: "Improve Decklist", href: "/deck", variant: "outline" },
+  { label: "Improve Decklist", href: "/upgrade", variant: "outline" },
 ];
 
 /** A thin ribbon across the page: the prompt, then the starting points. On a phone the buttons share one row. */

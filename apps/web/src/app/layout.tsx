@@ -8,6 +8,7 @@ import { SiteHeader } from "@/components/layout/site-header";
 import { TourProvider } from "@/components/tour/tour-provider";
 import { PasteLimitBubble } from "@/components/ui/paste-limit";
 import { DEFAULT_OG_IMAGE, SITE_NAME } from "@/lib/constants";
+import { SITE_DESCRIPTION } from "@/lib/seo-text";
 import { SITE_URL } from "@/lib/site";
 import { body, drama, heading, mono } from "./fonts";
 import "./globals.css";
@@ -15,8 +16,7 @@ import "./globals.css";
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   title: { default: SITE_NAME, template: `%s | ${SITE_NAME}` },
-  description:
-    "Commander deck recommendations built from the cards you already own. Import your collection, improve a deck, or swap into popular lists and skip the expensive singles.",
+  description: SITE_DESCRIPTION,
   // No title or description here: link previews fall back to each page's own <title> and description.
   openGraph: { siteName: SITE_NAME, type: "website", images: [DEFAULT_OG_IMAGE] },
   twitter: { card: "summary_large_image", images: [DEFAULT_OG_IMAGE.url] },
@@ -35,10 +35,18 @@ export const viewport: Viewport = {
   colorScheme: "only light",
 };
 
+/**
+ * The sheets' paper tile (globals.css, `.sheet`). Every page opens on a sheet, and on a phone the paper is often its
+ * largest paint, but only the stylesheet names the tile: preloaded, the browser fetches it from the first bytes of HTML.
+ * A <link> React hoists into <head>, not `preload()`, which only reaches the RSC payload of a prerendered shell.
+ */
+const PAPER_TEXTURE = "/textures/paper.webp";
+
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en" className={`${body.variable} ${heading.variable} ${drama.variable} ${mono.variable} h-full`}>
       <body className="flex min-h-full flex-col">
+        <link rel="preload" href={PAPER_TEXTURE} as="image" fetchPriority="high" />
         <TourProvider>
           <SiteHeader />
           <SiteAlert />

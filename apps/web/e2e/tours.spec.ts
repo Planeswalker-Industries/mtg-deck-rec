@@ -95,7 +95,7 @@ test("blocked storage still renders the switch", async ({ page, request }) => {
 });
 
 // The build start's tour (`lib/tours.ts`), on the mock catalog: no collection, so step 3 lights the import link.
-const BUILD_START = "/deck?start=build";
+const BUILD_START = "/build";
 /** Longer than the provider's wait for a step's element, so a tour that would show has shown. */
 const TOUR_SETTLE_MS = 2_500;
 /** The lit hole's reach past its element (`TOUR_CUTOUT_PAD_PX`). */
@@ -194,7 +194,7 @@ test("the scrim ignores taps", async ({ page }) => {
   await expect(spend).toHaveValue(value);
   await expect(spend).not.toBeFocused();
   await expect(tour(page)).toContainText("IMPORT your COLLECTION first");
-  await expect(page).toHaveURL(/[?&]start=build/);
+  await expect(page).toHaveURL(/\/build(\?|$)/);
 });
 
 test("Esc ends the tour", async ({ page }) => {
@@ -262,7 +262,7 @@ test("tours off: no overlay", async ({ page }) => {
 });
 
 // The paste screen's tour (`deck-start`), without a collection: Bracket and Analyze deck move on when tapped, the rest on ›.
-const DECK_START = "/deck";
+const DECK_START = "/upgrade";
 const DECK_START_TARGETS = [
   "deck-start.heading",
   "deck-start.import",

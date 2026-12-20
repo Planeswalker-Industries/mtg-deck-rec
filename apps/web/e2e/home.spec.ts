@@ -10,14 +10,14 @@ test("Commanders & Decks shows the Popular Commanders and the Highlight's seal",
   await expect(plates.first()).toBeVisible({ timeout: 10_000 });
   expect([HOME_SHOWCASE_SIZE, Math.min(HOME_SHOWCASE_SIZE, FEATURED_DECKS.length)]).toContain(await plates.count());
   await expect(plates.first()).toHaveAttribute("aria-current", "true");
-  await expect(region.getByRole("link", { name: /^Build with this Commander/ })).toHaveAttribute("href", /\/deck\?.*commander=/);
+  await expect(region.getByRole("link", { name: /^Build (an? .+ deck|this Commander)/ })).toHaveAttribute("href", /\/build\?commander=/);
 });
 
 test("tapping a Popular plate moves the Highlight and its seal", async ({ page }) => {
   await page.goto("/");
   const region = page.getByRole("region", { name: "Commanders & Decks" });
   const plates = region.getByRole("list", { name: "Popular Commanders" }).getByRole("button");
-  const seal = region.getByRole("link", { name: /^Build with this Commander/ });
+  const seal = region.getByRole("link", { name: /^Build (an? .+ deck|this Commander)/ });
   await expect(plates.first()).toHaveAttribute("aria-current", "true", { timeout: 10_000 });
   const firstHref = await seal.getAttribute("href");
 
@@ -32,7 +32,7 @@ test("the Commander starting point opens the commander picker", async ({ page })
   await page.goto("/");
   // The hero and the closing sheet both carry the pair; the link's name includes its sub line.
   const commander = page.getByRole("link", { name: /^Choose Commander/ }).first();
-  await expect(commander).toHaveAttribute("href", "/deck?start=build");
+  await expect(commander).toHaveAttribute("href", "/build");
 });
 
 test.describe("on a phone", () => {

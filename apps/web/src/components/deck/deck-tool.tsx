@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import type { Route } from "next";
-import { useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { GalleryHorizontalEnd, List, TriangleAlert } from "lucide-react";
 import type {
   Bracket,
@@ -63,6 +63,8 @@ import { readBudgetPref, writeBudgetPref, type BudgetPrefMode } from "@/lib/budg
 import { updateSavedDeck } from "@/lib/saved-deck";
 import { asOfSuffix, formatUsd } from "@/lib/format";
 import { SelectedCommander } from "./selected-commander";
+import type { BuildPopular } from "@/lib/server/commander-index";
+import { PopularCommanders } from "./popular-commanders";
 import { TopDeckCredit } from "./topdeck-credit";
 import { BuildView, OPENING_COPY } from "./build/build-view";
 import { buildEntries, useDeckBuild, type BuildState } from "./build/use-deck-build";
@@ -92,7 +94,7 @@ import { useDeckCoverage } from "./use-deck-coverage";
 import { CommanderPicker } from "@/components/rater/commander-picker";
 import { partnerFieldLabel } from "@/lib/labels";
 import { MAX_DECK_NAME_CHARS, MAX_DECKLIST_CHARS } from "@mtg/core/schemas";
-import { BUILD_DECK_HREF, DECK_START_BUILD, DECK_START_PARAM, MAX_DECK_FILE_BYTES, SEAL_BUTTON, TEXT_LINK } from "@/lib/constants";
+import { BUILD_DECK_HREF, MAX_DECK_FILE_BYTES, SEAL_BUTTON, TEXT_LINK, UPGRADE_DECK_HREF } from "@/lib/constants";
 import { collectionCounts } from "@/lib/deck-collection";
 import { getApis } from "@/lib/api/client";
 import { DECK_TOOL_RETURN_HREF, RESUME_PARAM, RESUME_ROUND, RESUME_SAVE, takePendingSave } from "@/lib/pending-save";
@@ -188,7 +190,7 @@ interface BuiltForBuy {
  * collection import), which carries on with the deck. The deck they left stays in this browser's storage for the
  * decklist box, and a saved one stays in their account.
  */
-export function DeckTool({ prefill }: { prefill: CardSummary[] | null }) {
+export function DeckTool({ prefill, popular }: { prefill: CardSummary[] | null; popular: BuildPopular | null }) {
   const { bfcacheId } = useRouter();
   const resumeRound = useSearchParams().get(RESUME_PARAM) === RESUME_ROUND;
   const [session, setSession] = useState(bfcacheId);
@@ -197,19 +199,23 @@ export function DeckTool({ prefill }: { prefill: CardSummary[] | null }) {
     setSeenNavigation(bfcacheId);
     if (!resumeRound) setSession(bfcacheId);
   }
-  return <DeckToolSession key={session} prefill={prefill} />;
+  return <DeckToolSession key={session} prefill={prefill} popular={popular} />;
 }
 
-/** `prefill`: the commanders a `?start=build&commander=<slug>` link names, resolved on the server; null without one. */
-function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
+/**
+ * `prefill`: the commanders a `/build?commander=<slug>` link names, resolved on the server; null without one.
+ * `popular`: Build's Popular commanders (`PopularCommanders`); null on Upgrade.
+ */
+function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; popular: BuildPopular | null }) {
   // ?deck=<code> opens one of the signed-in player's saved decks instead of the deck from their last visit.
   // ?commander=<slug> opens a featured deck from the landing page carousel.
-  // ?start=build builds a deck for a commander picked by name (from the collection when there is one); with it,
-  // ?commander=<slug> picks that commander for them (a commander page's "Build this Commander").
+  // /build builds a deck for a commander picked by name (from the collection when there is one); there,
+  // ?commander=<slug> picks that commander for them (a commander page's build seal). Read from the address,
+  // not the page, so leaving the picker's address after a build (`openBuilt`) leaves the picker too.
   const searchParams = useSearchParams();
   const openCode = searchParams.get("deck");
   const commanderSlug = searchParams.get("commander");
-  const buildStart = searchParams.get(DECK_START_PARAM) === DECK_START_BUILD;
+  const buildStart = usePathname() === BUILD_DECK_HREF;
   // ?resume=save finishes a save a signed-out player started, now that they have signed in.
   const resumeSave = searchParams.get(RESUME_PARAM) === RESUME_SAVE;
   // ?resume=round is the tool's own way back (a collection import): the last deck is offered even when it is saved.
@@ -228,7 +234,9 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
   const printings = useDeckPrintings(source, tool.listed);
   const lookup = useCommanderLookup(tool.refreshRecommendations);
   const collectionDeckCode = tool.openDeck?.code ?? openCode;
-  const collectionReturnPath = collectionDeckCode ? `/deck?deck=${encodeURIComponent(collectionDeckCode)}` : DECK_TOOL_RETURN_HREF;
+  const collectionReturnPath = collectionDeckCode
+    ? `${UPGRADE_DECK_HREF}?deck=${encodeURIComponent(collectionDeckCode)}`
+    : DECK_TOOL_RETURN_HREF;
   const collectionImportHref = `/collection/import?next=${encodeURIComponent(collectionReturnPath)}` as Route;
   /** The build start's own import link returns to the commander picker. */
   const buildImportHref = `/collection/import?next=${encodeURIComponent(BUILD_DECK_HREF)}` as Route;
@@ -237,14 +245,32 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
   const [pickFrom, setPickFrom] = useState<"owned" | "any">("owned");
   /** The commanders picked on the build start (both partners of a pair from a link); Build deck builds them. */
   const [picked, setPicked] = useState<CardSummary[] | null>(prefill && prefill.length > 0 ? prefill : null);
+  /** The last commanders a link picked: the `?commander=` prefill, or a Popular commanders tile. */
+  const linkedPick = useRef<CardSummary[] | null>(prefill);
   /**
    * A linked commander the collection doesn't hold switches the picker to Any commander for this pick, so the plate
-   * isn't left under "From my collection". The collection setting itself stays as it is. Checked once, when the
-   * collection is known.
+   * isn't left under "From my collection". The collection setting itself stays as it is. Checked once per linked pick,
+   * when the collection is known.
    */
   const prefillChecked = useRef(false);
+  /** A Popular commanders tile picks its commanders as its link would have, without loading the page again. */
+  function pickLinked(commanders: CardSummary[]) {
+    linkedPick.current = commanders;
+    prefillChecked.current = false;
+    focusBuildAfterPick.current = true;
+    setPicked(commanders);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+  /** The tile that was pressed unmounts with the grid; focus goes on to Build deck, the next step, not the page. */
+  const buildButton = useRef<HTMLButtonElement>(null);
+  const focusBuildAfterPick = useRef(false);
   useEffect(() => {
-    if (prefillChecked.current || !picked || picked !== prefill || !tool.ownedOnly) return;
+    if (!focusBuildAfterPick.current || !picked) return;
+    focusBuildAfterPick.current = false;
+    buildButton.current?.focus({ preventScroll: true });
+  }, [picked]);
+  useEffect(() => {
+    if (prefillChecked.current || !picked || picked !== linkedPick.current || !tool.ownedOnly) return;
     prefillChecked.current = true;
     const ownedOnly = tool.ownedOnly;
     void Promise.all(
@@ -256,7 +282,7 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
     ).then((owned) => {
       if (owned.some((o) => !o)) setPickFrom("any");
     });
-  }, [picked, prefill, tool.ownedOnly]);
+  }, [picked, tool.ownedOnly]);
   /** "Use my collection", one setting for both start screens and the round after them; off without a collection. */
   const collectionOn = tool.collectionMode !== null && tool.collectionMode !== "off";
   /**
@@ -564,7 +590,7 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
 
     // ?commander=<slug> loads a featured deck from the landing page carousel; an unknown slug falls through to the
     // remembered deck, same as no slug at all.
-    // With ?start=build the slug names the commander to build instead (resolved on the server into `prefill`).
+    // On /build the slug names the commander to build instead (resolved on the server into `prefill`).
     const featured = !buildStart && commanderSlug !== null ? FEATURED_DECKS.find((d) => d.slug === commanderSlug) : undefined;
     const hasLink = openCode !== null || featured !== undefined;
 
@@ -888,8 +914,9 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
     if (!outcome.parsed) return false;
     deckBuild.reset();
     setPicked(null);
-    // Off the picker's address: a refresh now offers this deck back, instead of the commander picker.
-    if (buildStart) router.replace("/deck" as Route, { scroll: false });
+    // Off the picker's address: a refresh now offers this deck back, instead of the commander picker. Both addresses
+    // are the one deck page (next.config.ts rewrites), so the tool stays mounted.
+    if (buildStart) router.replace(UPGRADE_DECK_HREF, { scroll: false });
     setEditing(false);
     setMode(next);
     if (next === "upgrade" && outcome.analysis) setOpeningRound(true);
@@ -1175,7 +1202,7 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
             heading="Choose commander"
             slimArt
             tour="build-start"
-            aside="We'll deal you a deck."
+            aside="Pick any commander. Get a 100-card deck at your bracket and budget."
             intro={
               <>
                 {source.kind === "none" && (
@@ -1247,6 +1274,7 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
               {/* The page's main action, so the seal. The Bracket and budget are read at the tap, so a change after the pick still counts. */}
               <button
                 type="button"
+                ref={buildButton}
                 data-tour="build-start.build"
                 className={cn(SEAL_BUTTON, "w-full disabled:pointer-events-none disabled:opacity-50 sm:w-auto sm:self-end")}
                 disabled={picked === null || capBlocksSpend(tool.budget)}
@@ -1270,13 +1298,12 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
             id="deck-input-heading"
             heading="Upgrade a deck"
             tour="deck-start"
-            aside="From the best cards online, or with cards you already own."
+            aside="Paste a Commander decklist. Get cards to add, cut and swap."
             intro={
               <>
                 {/* Phones go straight to the choice and the box: the heading says enough there. */}
                 <p className="max-sm:hidden">
-                  Paste a Commander decklist or a link to a public Archidekt deck. We&apos;ll go through it a card at a time: what to cut,
-                  what to add, and replacements that do the same job.
+                  A link to a public Archidekt deck works too. We&apos;ll go through the deck a card at a time.
                 </p>
                 {tool.showsRestoredDeck && (
                   <p className="text-sm text-muted-foreground">
@@ -1418,6 +1445,14 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
             </div>
           </PageHero>
         ) : null}
+        {popular && (
+          <PopularCommanders
+            popular={popular}
+            owned={copies}
+            shown={showPicker && !picked && deckBuild.state.status === "idle"}
+            onPick={pickLinked}
+          />
+        )}
         {resuming && signedIn && (
           <p role="status" className="text-sm text-muted-foreground">
             Saving your deck to your new account…
