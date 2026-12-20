@@ -125,8 +125,9 @@ function Outline({ shape, plates }: { shape: PageLoadingShape; plates: boolean }
 
 /**
  * A page still loading: a faint outline of the page coming, with the shuffling deck dead centre of the window over
- * it. The shuffle holds back a quarter second, so a quick load shows only the outline. The shuffle's layer lets every
- * tap through, so the header and its links stay in reach while the page loads.
+ * it. The shuffle and the dimmed window under it (as `ShuffleDeck` dims it) hold back a quarter second, so a quick
+ * load shows only the outline. The layer lets every tap through, so the header and its links stay in reach while the
+ * page loads.
  *
  * `inSheet` draws the outline's body alone, for a wait inside a sheet that already holds the page's heading. `view`
  * names the page whose Images or List choice (`useDeckView`) the outline's cards follow; without it they are images.
@@ -173,7 +174,7 @@ export function PageLoading({
         // A tour waits behind it (`tour-dom.ts`): nothing on the page is ready to explain yet.
         data-shuffle
         className={cn(
-          "pointer-events-none fixed inset-0 z-30 flex flex-col items-center justify-center gap-4",
+          "pointer-events-none fixed inset-0 z-30 flex flex-col items-center justify-center gap-4 bg-background/80 backdrop-blur-sm",
           !handedOn && "animate-page-loading-in",
         )}
       >
