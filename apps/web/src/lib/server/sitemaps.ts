@@ -121,5 +121,20 @@ export function sitemapIndexXml(files: readonly SitemapFile[]): string {
   return [XML_HEADER, `<sitemapindex xmlns="${SITEMAP_NS}">`, ...sitemaps, "</sitemapindex>"].join("\n");
 }
 
-/** Next's own header for generated sitemaps: always revalidated, since the data behind it is cached on the server. */
-export const SITEMAP_HEADERS = { "Content-Type": "application/xml", "Cache-Control": "public, max-age=0, must-revalidate" };
+/**
+ * How long Vercel's CDN serves a stored sitemap before rebuilding it: an hour. The server's `use cache` doesn't survive
+ * between requests on Vercel, so without this every fetch re-ran the reads behind it (about 2.5 s); Google re-reads a
+ * sitemap every few hours at most, so an hour behind the database changes nothing.
+ */
+const SITEMAP_CDN_FRESH_S = 3_600;
+/** After that, a day in which the stored copy still answers at once while one request rebuilds it in the background. */
+const SITEMAP_CDN_STALE_S = 86_400;
+
+/**
+ * `s-maxage` binds only shared caches (Vercel's CDN), not browsers. A new deployment starts with an empty CDN cache, and
+ * an error response is never stored, so a failed rebuild keeps serving the last good copy.
+ */
+export const SITEMAP_HEADERS = {
+  "Content-Type": "application/xml",
+  "Cache-Control": `public, max-age=0, s-maxage=${SITEMAP_CDN_FRESH_S}, stale-while-revalidate=${SITEMAP_CDN_STALE_S}`,
+};
