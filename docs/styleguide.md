@@ -197,9 +197,10 @@ layer such as the tour's bubble or the phone filter panel, sets its own edges.
 | A message pinned to the foot of the window | [`ToastRegion`, `Toast`](../apps/web/src/components/ui/toast.tsx) | a portal with its own box |
 | A boxed notice inside a sheet | [`Alert`](../apps/web/src/components/ui/alert.tsx), `warning` or `destructive` | a tinted `p` with an icon |
 | A one-line error under a control | [`ErrorText`](../apps/web/src/components/ui/error-text.tsx) | red text without an icon |
-| A page loading | [`PageLoading`](../apps/web/src/components/ui/page-loading.tsx): a faint outline (`grid`, `art` or `form`; `inSheet` inside a sheet that holds the heading; `view` so its cards follow the page's Images or List choice) with the shuffle centred in the window under a shade (the scrim) that still lets taps through | "Loading…" text, a spinner |
+| A page loading | [`PageLoading`](../apps/web/src/components/ui/page-loading.tsx): a faint outline (`grid`, `art` or `form`; `inSheet` inside a sheet that holds the heading; `view` so its cards follow the page's Images or List choice) under the loading shuffle, held a quarter second so a quick load shows only the outline | "Loading…" text, a spinner |
 | A card still loading | the card back (`DealtCard`, `CardBack`), turning over once its image is in | a shuffle, a grey block |
-| A tool thinking (the deck tool's steps) | [`ShuffleDeck`](../apps/web/src/components/deck/shuffle-deck.tsx): the shuffle over a dimmed screen | `PageLoading`, which leaves the page tappable |
+| A tool thinking (Build, the deck tool's steps) | [`ShuffleDeck`](../apps/web/src/components/deck/shuffle-deck.tsx): the loading shuffle | `PageLoading`, which draws a page's outline |
+| Any loading shuffle | `ShuffleDeck`, the one look: the stack centred over a dimmed, blurred window (`bg-background/80 backdrop-blur-sm`), the label as plain muted text under it, nothing over it. It covers the whole window, header included; the page and footer go inert (`data-under-shroud`), the header's links still take a tap. Once shown it stays at least half a second | a box or panel behind the label, a shade of its own, a shuffle drawn inside a sheet |
 | A loading block inside a loaded page | [`Skeleton`](../apps/web/src/components/ui/skeleton.tsx), shaped like what comes | a grey `div` |
 | A job's progress | [`ProgressBar`](../apps/web/src/components/ui/progress-bar.tsx): an ink fill, or a sweep when the length is unknown | a coloured bar |
 | A guided first visit | [`TourProvider`](../apps/web/src/components/tour/tour-provider.tsx) | a one-off overlay |
@@ -223,11 +224,11 @@ Values off this table, `z-[…]` and `z-(…)` are not allowed (lint).
 | --- | --- |
 | 10 | a sticky row inside a sheet |
 | 20 | a sticky bar (filters, Next) |
-| 30 | the deck bar; a page loading's shuffle (`PageLoading`, click-through) |
+| 30 | the deck bar |
 | 40 | the docked Deck stats footer; the floating filter button and its panel |
 | 50 | dialogs, drawers, tips, toasts, menus |
-| 60 | above an open overlay: the tour, a card's press preview, the shuffle, the paste-limit note |
-| 70 | the card zoom, which opens from any layer |
+| 60 | above an open overlay: the tour, a card's press preview, the paste-limit note |
+| 70 | the card zoom, which opens from any layer; the loading shuffle, in <body> after anything open, so nothing shows over it |
 
 ### Motion
 

@@ -51,7 +51,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           <SiteHeader />
           <SiteAlert />
           <AdSlot slot="leaderboard" />
-          <div className="page-column flex flex-1 gap-6 pt-4 pb-10">
+          {/* Inert under a loading shuffle (`ShuffleDeck`), as is the footer; the header stays in reach. */}
+          <div data-under-shroud className="page-column flex flex-1 gap-6 pt-4 pb-10">
             <main className="min-w-0 flex-1">{children}</main>
             <AdSlot slot="rail" />
           </div>
