@@ -7,8 +7,11 @@ import type { IndexedCard } from "./indexing";
 /** Google's cap on URLs in one sitemap file; a section past it splits into numbered files. */
 const MAX_SITEMAP_URLS = 50_000;
 
-/** The folder the section files are served from (`app/sitemaps/[file]/route.ts`); /sitemap.xml is their index. */
-export const SITEMAPS_PATH = "/sitemaps";
+/**
+ * Where a section's file is listed: at the site's root ("/sitemap-cards.xml"), since a sitemap may only list addresses
+ * at or under its own folder. next.config.ts rewrites it to the route that serves it (`app/sitemaps/[file]/route.ts`).
+ */
+export const SITEMAP_FILE_PREFIX = "/sitemap-";
 
 export interface SitemapEntry {
   /** A path on the site, "" for the home page. */
@@ -18,7 +21,7 @@ export interface SitemapEntry {
 }
 
 export interface SitemapFile {
-  /** Its file name under SITEMAPS_PATH, like "cards.xml". */
+  /** Its file name, like "cards.xml"; listed as SITEMAP_FILE_PREFIX + name. */
   name: string;
   entries: SitemapEntry[];
 }
@@ -113,7 +116,7 @@ export function urlsetXml(entries: readonly SitemapEntry[]): string {
 /** The sitemap index: every file, each dated by its latest page. */
 export function sitemapIndexXml(files: readonly SitemapFile[]): string {
   const sitemaps = files.map(
-    (f) => `<sitemap>${locLines(`${SITE_URL}${SITEMAPS_PATH}/${f.name}`, latest(f.entries.map((e) => e.lastModified)))}</sitemap>`,
+    (f) => `<sitemap>${locLines(`${SITE_URL}${SITEMAP_FILE_PREFIX}${f.name}`, latest(f.entries.map((e) => e.lastModified)))}</sitemap>`,
   );
   return [XML_HEADER, `<sitemapindex xmlns="${SITEMAP_NS}">`, ...sitemaps, "</sitemapindex>"].join("\n");
 }

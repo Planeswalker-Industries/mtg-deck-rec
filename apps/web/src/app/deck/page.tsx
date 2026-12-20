@@ -6,6 +6,7 @@ import { SHEET_STACK } from "@/components/ui/sheet";
 import { BUILD_COMMANDER_PARAM, BUILD_DECK_HREF, DECK_TOOL_BUILD, DECK_TOOL_PARAM, UPGRADE_DECK_HREF } from "@/lib/constants";
 import { getBuildPopular, getCommanderPage } from "@/lib/server/recs-cache";
 import { logError } from "@/lib/server/error-log";
+import { RESUME_PARAM } from "@/lib/pending-save";
 import { shareMetadata } from "@/lib/share-metadata";
 import { PageLoading } from "@/components/ui/page-loading";
 
@@ -49,19 +50,25 @@ const TOOLS = {
 const toolOf = (query: Query) => (query[DECK_TOOL_PARAM] === DECK_TOOL_BUILD ? TOOLS.build : TOOLS.upgrade);
 
 /**
- * The bare address is indexable; with anything of the visitor's own in the query (a commander to build, a saved deck
- * to open, a step to resume) it is one visitor's start, so it stays out of the index while its links are followed, and
- * the canonical names the bare address. `tool` is the rewrite's, not the visitor's.
+ * A visitor's own state in the query: a saved deck to open (`?deck=`) or a step to resume (`?resume=`). The address is
+ * then one visitor's, so it stays out of the index.
+ */
+const VISITOR_STATE_PARAMS: readonly string[] = ["deck", RESUME_PARAM];
+
+/**
+ * The canonical always names the bare address. Only a visitor's own state adds noindex: `/build?commander=…` (every
+ * commander page's build link) and tracking parameters keep just the canonical, since noindex with a canonical to
+ * another address sends Google conflicting signals and the links' descriptive words never reach /build.
  */
 export async function generateMetadata({ searchParams }: PageProps<"/deck">): Promise<Metadata> {
   const query = await searchParams;
   const tool = toolOf(query);
-  const ownQuery = Object.keys(query).some((key) => key !== DECK_TOOL_PARAM);
+  const visitorState = Object.keys(query).some((key) => VISITOR_STATE_PARAMS.includes(key));
   return {
     title: tool.title,
     description: tool.description,
     alternates: { canonical: tool.href },
-    ...(ownQuery ? { robots: { index: false, follow: true } } : {}),
+    ...(visitorState ? { robots: { index: false, follow: true } } : {}),
     ...shareMetadata({ title: tool.title, description: tool.description }),
   };
 }

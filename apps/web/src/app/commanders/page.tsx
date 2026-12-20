@@ -69,7 +69,7 @@ async function CommanderLists() {
           <h2 id="popular-heading" className={SECTION_TITLE}>
             Popular
           </h2>
-          <PocketGrid label="Most built commanders" items={items} />
+          <PocketGrid deferFaces label="Most built commanders" items={items} />
         </Sheet>
       )}
       <Sheet padding="wide" aria-labelledby="a-z-heading" className="flex flex-col gap-3">

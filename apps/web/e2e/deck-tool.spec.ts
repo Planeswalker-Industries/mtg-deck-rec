@@ -529,16 +529,21 @@ test("the old /deck addresses redirect to Build and Upgrade, keeping the rest of
   expect(await redirectOf("/deck")).toEqual({ status: 308, to: "/upgrade" });
 });
 
-test("the bare tool pages are indexable; with a query they are noindex, canonical to the bare page", async ({ page }) => {
+test("the tool pages are canonical to the bare page; only a visitor's own state is noindex", async ({ page }) => {
   for (const path of ["/build", "/upgrade"]) {
     await page.goto(path);
     await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", new RegExp(`${path}$`));
     await expect(page.locator("#tool-about")).toHaveText(/^How does the /);
     expect(await page.locator('meta[name="robots"]').count(), path).toBe(0);
   }
+  // A commander page's build link: the canonical alone, so the link's words count for /build.
   await page.goto("/build?commander=not-a-commander");
-  await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", "noindex, follow");
+  expect(await page.locator('meta[name="robots"]').count()).toBe(0);
   await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", /\/build$/);
+  // A step to resume is one visitor's.
+  await page.goto("/upgrade?resume=round");
+  await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", "noindex, follow");
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", /\/upgrade$/);
 });
 
 test("fits a pasted list to the collection: owned cards stay, the rest comes from the collection", async ({ page }) => {

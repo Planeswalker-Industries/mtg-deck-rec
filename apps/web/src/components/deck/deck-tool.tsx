@@ -257,9 +257,18 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
   function pickLinked(commanders: CardSummary[]) {
     linkedPick.current = commanders;
     prefillChecked.current = false;
+    focusBuildAfterPick.current = true;
     setPicked(commanders);
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
+  /** The tile that was pressed unmounts with the grid; focus goes on to Build deck, the next step, not the page. */
+  const buildButton = useRef<HTMLButtonElement>(null);
+  const focusBuildAfterPick = useRef(false);
+  useEffect(() => {
+    if (!focusBuildAfterPick.current || !picked) return;
+    focusBuildAfterPick.current = false;
+    buildButton.current?.focus({ preventScroll: true });
+  }, [picked]);
   useEffect(() => {
     if (prefillChecked.current || !picked || picked !== linkedPick.current || !tool.ownedOnly) return;
     prefillChecked.current = true;
@@ -1265,6 +1274,7 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
               {/* The page's main action, so the seal. The Bracket and budget are read at the tap, so a change after the pick still counts. */}
               <button
                 type="button"
+                ref={buildButton}
                 data-tour="build-start.build"
                 className={cn(SEAL_BUTTON, "w-full disabled:pointer-events-none disabled:opacity-50 sm:w-auto sm:self-end")}
                 disabled={picked === null || capBlocksSpend(tool.budget)}

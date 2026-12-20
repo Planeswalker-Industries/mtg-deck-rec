@@ -33,6 +33,9 @@ const nextConfig: NextConfig = {
       beforeFiles: [
         { source: BUILD_DECK_HREF, destination: `/deck?${DECK_TOOL_PARAM}=${DECK_TOOL_BUILD}` },
         { source: UPGRADE_DECK_HREF, destination: `/deck?${DECK_TOOL_PARAM}=${DECK_TOOL_UPGRADE}` },
+        // A section's sitemap is listed at the root (a sitemap may only list addresses under its own folder) and served
+        // by app/sitemaps/[file]/route.ts (lib/server/sitemaps.ts, SITEMAP_FILE_PREFIX).
+        { source: "/sitemap-:file", destination: "/sitemaps/:file" },
       ],
       afterFiles: [],
       fallback: [],

@@ -62,14 +62,17 @@ function MarkedImage({
   owned,
   found,
   belowZoom,
+  deferFace,
 }: {
   card: CardSummary;
   mark: "cut" | "add" | undefined;
   owned: boolean;
   found: boolean;
   belowZoom: boolean;
+  deferFace: boolean;
 }) {
-  if (!mark && !owned && !found) return <DealtCard card={card} variant={GRID_VARIANT} alt="" sizes={GRID_SIZES} deferUntilNear />;
+  if (!mark && !owned && !found)
+    return <DealtCard card={card} variant={GRID_VARIANT} alt="" sizes={GRID_SIZES} deferUntilNear={deferFace} />;
   const Icon = mark === "cut" ? X : Check;
   return (
     <span className="relative block">
@@ -78,7 +81,7 @@ function MarkedImage({
         variant={GRID_VARIANT}
         alt=""
         sizes={GRID_SIZES}
-        deferUntilNear
+        deferUntilNear={deferFace}
         className={cn(mark && MARK_GLOW[mark], mark === "cut" && "saturate-50", found && FOUND_IMAGE)}
       />
       {owned && <OwnedCorner belowZoom={belowZoom} />}
@@ -144,6 +147,7 @@ export function PocketGrid({
   onSelect,
   onFollow,
   zoomable = false,
+  deferFaces = false,
 }: {
   items: PocketItem[];
   label: string;
@@ -160,6 +164,12 @@ export function PocketGrid({
    * all of them.
    */
   zoomable?: boolean;
+  /**
+   * Requests each face only as it comes near the window (`DealtCard`'s `deferUntilNear`): for the long public card and
+   * commander pages, whose main art must not wait behind screens of cards. Off elsewhere: inside a scrolling panel the
+   * window's margin doesn't reach, and the browser's own lazy loading fetches ahead better there.
+   */
+  deferFaces?: boolean;
 }) {
   return (
     <div className="@container">
@@ -173,6 +183,7 @@ export function PocketGrid({
               found={item.found ?? false}
               // Pressable zoomable pockets put the magnifier in the image's top-left corner.
               belowZoom={zoomable && (onSelect !== undefined || item.href !== undefined)}
+              deferFace={deferFaces}
             />
           );
           const name = (
@@ -181,12 +192,12 @@ export function PocketGrid({
               {displayName(item.card)}
             </>
           );
-          const nameClass = cn("mt-1.5 line-clamp-2 text-sm leading-tight font-semibold", item.found && "text-muted-foreground");
+          const nameText = cn("line-clamp-2 text-sm leading-tight font-semibold", item.found && "text-muted-foreground");
           const caption = item.caption && <span className="mt-0.5 block text-xs leading-snug">{item.caption}</span>;
           const content = (
             <>
               {image}
-              <span className={nameClass}>{name}</span>
+              <span className={cn("mt-1.5", nameText)}>{name}</span>
               {caption}
             </>
           );
@@ -240,13 +251,16 @@ export function PocketGrid({
                   >
                     {image}
                   </ZoomableCard>
-                  {/* No prefetch: a collection grid holds thousands of these, and each prefetch runs the proxy's page check. */}
+                  {/*
+                    No prefetch: a collection grid holds thousands of these, and each prefetch runs the proxy's page
+                    check. The clamp sits on the inner span: on the link its overflow would clip the phone hit area.
+                  */}
                   <Link
                     href={item.href as Route}
                     prefetch={false}
-                    className={cn(nameClass, "w-fit rounded-sm underline-offset-2 hover:underline", PHONE_HIT_AREA, FOCUS_RING)}
+                    className={cn("group/name mt-1.5 block w-fit rounded-sm", PHONE_HIT_AREA, FOCUS_RING)}
                   >
-                    {name}
+                    <span className={cn(nameText, "underline-offset-2 group-hover/name:underline")}>{name}</span>
                   </Link>
                   {caption}
                 </div>

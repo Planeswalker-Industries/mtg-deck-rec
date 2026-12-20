@@ -2,9 +2,11 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import type { CardId, CardSummary } from "@mtg/core/contract";
+import { DeckSources } from "@/components/cards/deck-sources";
 import { PocketGrid, type PocketItem } from "@/components/cards/pocket-grid";
 import { Sheet } from "@/components/ui/sheet";
 import { getApis } from "@/lib/api/client";
+import { reportClientError } from "@/lib/client-error-report";
 import { displayName } from "@/lib/cards";
 import { BUILD_POPULAR_TILES, buildCommanderHref, SECTION_TITLE } from "@/lib/constants";
 import { formatDeckCount } from "@/lib/labels";
@@ -78,9 +80,15 @@ export function PopularCommanders({
       if (missing.length > 0) {
         const result = await getApis()
           .catalog.collectionCards({ cardIds: missing, setCodes: [] })
-          .catch(() => null);
+          .catch((error: unknown) => {
+            reportClientError("deck.popularCommanders", error);
+            return null;
+          });
         // The most-built list stays when the cards can't be read.
-        if (!result?.ok) return;
+        if (!result?.ok) {
+          if (result) reportClientError("deck.popularCommanders", new Error(result.error.message), { code: result.error.code });
+          return;
+        }
         for (const { card } of result.data.cards) cards.set(card.id, card);
       }
       const tiles = keys.flatMap((key): Tile[] => {
@@ -120,6 +128,10 @@ export function PopularCommanders({
           if (tile) onPick(tile.commanders);
         }}
       />
+      {/* The deck counts are corpus data: its sources are credited wherever it shows. */}
+      <p className="text-xs text-muted-foreground">
+        <DeckSources topdeck={popular.topdeck} />
+      </p>
     </Sheet>
   );
 }

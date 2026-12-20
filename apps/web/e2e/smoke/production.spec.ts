@@ -115,12 +115,12 @@ test("robots.txt and the sitemap list the public pages", async ({ request }) => 
   // An index of one file per section.
   const index = await request.get("/sitemap.xml", { timeout: PAGE_TIMEOUT_MS });
   expect(index.status()).toBe(200);
-  expect(await index.text()).toContain("/sitemaps/cards.xml</loc>");
+  expect(await index.text()).toContain("/sitemap-cards.xml</loc>");
 
-  const commanders = await request.get("/sitemaps/commanders.xml", { timeout: PAGE_TIMEOUT_MS });
+  const commanders = await request.get("/sitemap-commanders.xml", { timeout: PAGE_TIMEOUT_MS });
   expect(commanders.status()).toBe(200);
   expect(await commanders.text()).toContain("/commander/");
-  const cards = await request.get("/sitemaps/cards.xml", { timeout: PAGE_TIMEOUT_MS });
+  const cards = await request.get("/sitemap-cards.xml", { timeout: PAGE_TIMEOUT_MS });
   expect(cards.status()).toBe(200);
   expect(await cards.text()).toContain("/card/sol-ring</loc>");
 });

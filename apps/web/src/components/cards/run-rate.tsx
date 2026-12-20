@@ -1,7 +1,7 @@
 import { cn } from "cn";
 import { Tip } from "@/components/ui/tip";
 import { formatPercent } from "@/lib/format";
-import { PHONE_HIT_AREA, TIP_TEXT } from "@/lib/constants";
+import { TIP_TEXT } from "@/lib/constants";
 
 /** The site's word for a card's play rate with a commander (owner, 2026-12-19): short enough for a tile's caption. */
 const RUN_RATE_LABEL = "RunRate";
@@ -23,7 +23,11 @@ export function RunRate({ rate }: { rate: number }) {
   return (
     <span className="text-muted-foreground">
       <span className="font-mono">{formatPercent(rate)}</span>{" "}
-      <Tip content={RUN_RATE_TIP} className={cn(TIP_TEXT, PHONE_HIT_AREA, "rounded-sm")}>
+      {/*
+        No phone hit area: it would cover the card name's link just above, the tile's one-tap way to its page. Positioned,
+        so the word sits over the name link's own hit area where the two meet.
+      */}
+      <Tip content={RUN_RATE_TIP} className={cn(TIP_TEXT, "relative rounded-sm")}>
         {RUN_RATE_LABEL}
       </Tip>
     </span>

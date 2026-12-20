@@ -13,7 +13,7 @@ export const POPULAR_COMMANDERS = 24;
  * Commander keys the build start's Popular commanders looks through for the ones a collection owns: deep enough that a
  * modest collection still finds a row's worth, small enough to ride along in the page (ids and counts only).
  */
-const BUILD_POPULAR_POOL = 100;
+export const BUILD_POPULAR_POOL = 100;
 
 /** One commander key (a commander, or a pair) with a page. */
 export interface CommanderIndexEntry {
@@ -56,6 +56,8 @@ export interface PopularKey {
 export interface BuildPopular {
   commanders: PopularCommander[];
   pool: PopularKey[];
+  /** Whether TopDeck.gg's decks count in the corpus, for the section's credit line (`getCorpusCredits`). */
+  topdeck: boolean;
 }
 
 /** "A // B" names show their front face, as on every other page. */
@@ -125,6 +127,39 @@ export async function loadCommanderIndex(db: PublicClient): Promise<CommanderInd
     }
     if (data.length < PAGE_ROWS) return entries;
   }
+}
+
+/**
+ * The `limit` most-built commander keys, in one read from their stats (the build start needs the top hundred, not the
+ * whole index's five thousand in pages). Same entries as `loadCommanderIndex`.
+ */
+export async function loadMostBuiltCommanders(db: PublicClient, limit: number): Promise<CommanderIndexEntry[]> {
+  const { data, error } = await db
+    .from("commander_stats")
+    .select(
+      "deck_count, computed_at, commander_keys!inner(slug, color_identity, commander_1, commander_2, c1:cards!commander_keys_commander_1_fkey(name), c2:cards!commander_keys_commander_2_fkey(name))",
+    )
+    .gt("deck_count", 0)
+    .order("deck_count", { ascending: false })
+    .limit(limit);
+  if (error) throw new Error(`Loading the most-built commanders failed: ${error.message}`);
+  return data.flatMap((row): CommanderIndexEntry[] => {
+    const key = row.commander_keys;
+    // As in `loadCommanderIndex`: always present, the check only narrows the embed's type.
+    if (!key.c1) return [];
+    return [
+      {
+        slug: key.slug,
+        name: commanderKeyName(key.c1.name, key.c2?.name ?? null),
+        identity: maskToIdentity(key.color_identity),
+        deckCount: row.deck_count,
+        computedAt: row.computed_at,
+        leadId: key.commander_1,
+        partnerId: key.commander_2,
+        partner: key.c2 ? frontName(key.c2.name) : null,
+      },
+    ];
+  });
 }
 
 /** Every commander of a key, the first one first. */

@@ -203,7 +203,7 @@ async function CardDetails({ params }: Pick<PageProps<"/card/[slug]">, "params">
               {/* A card Commander bans can't go in a deck, so only a legal one offers it. */}
               {card.legalCommander === "legal" && (
                 <Link href={UPGRADE_DECK_HREF} className={cn(TEXT_LINK, "inline-flex min-h-11 items-center sm:min-h-0")}>
-                  Upgrade a deck with {name}
+                  Upgrade a Commander deck
                 </Link>
               )}
               <a href={card.scryfallUri} className={cn(TEXT_LINK, "inline-flex min-h-11 items-center sm:min-h-0")}>
@@ -228,7 +228,7 @@ async function CardDetails({ params }: Pick<PageProps<"/card/[slug]">, "params">
           <h2 id="commanders-heading" className={SECTION_TITLE}>
             Popular Commanders for &ldquo;{name}&rdquo;
           </h2>
-          <PocketGrid zoomable label={`Commanders whose decks run ${name}`} items={commanderItems} />
+          <PocketGrid zoomable deferFaces label={`Commanders whose decks run ${name}`} items={commanderItems} />
         </Sheet>
       )}
 
@@ -260,6 +260,7 @@ async function SimilarCards({ card, identityMask, name }: { card: CardSummary; i
     <p className="text-sm">{emptySwapMessage[alternatives.emptyReason ?? "NO_CANDIDATES"]}</p>
   ) : (
     <PocketGrid
+      deferFaces
       zoomable
       label={`Cards similar to ${name}`}
       items={alternatives.suggestions.map((s) => {

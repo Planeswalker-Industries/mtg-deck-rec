@@ -5,7 +5,9 @@ import { cacheLife, cacheTag } from "next/cache";
 import { BUILD_POPULAR_TILES } from "../constants";
 import { loadCardAlternatives, loadCardPage, type CardAlternatives, type CardPageData } from "./card-page";
 import {
+  BUILD_POPULAR_POOL,
   loadCommanderIndex,
+  loadMostBuiltCommanders,
   loadPopularCommanders,
   popularKeys,
   type BuildPopular,
@@ -127,8 +129,11 @@ export async function getBuildPopular(): Promise<BuildPopular> {
   "use cache";
   cacheLife("days");
   cacheTag("catalog", "corpus");
-  const [popular, index] = await Promise.all([getPopularCommanders(), getCommanderIndex()]);
-  return { commanders: popular.slice(0, BUILD_POPULAR_TILES), pool: popularKeys(index) };
+  // The top of the index in one read: Build is a landing page, and a cold instance shouldn't page through every key.
+  const db = createPublicClient();
+  const [top, credits] = await Promise.all([loadMostBuiltCommanders(db, BUILD_POPULAR_POOL), getCorpusCredits()]);
+  const popular = await loadPopularCommanders(db, top);
+  return { commanders: popular.slice(0, BUILD_POPULAR_TILES), pool: popularKeys(top), topdeck: credits.topdeck };
 }
 
 /** Public commander page data. It only changes when the deck corpus is rebuilt (tag "corpus"). */

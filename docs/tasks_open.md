@@ -54,8 +54,9 @@ Deck pages are `noindex` today (`robots` in `apps/web/src/app/decks/[commander]/
 
 ### T154: Search indexing of card and commander pages
 
-Product / SEO · Audit of the live site, 2026-12-19 (`X:\mtg_proj\seo\seo-audit-2026-12-19.md`, local)
+Product / SEO · From an audit of the live site, 2026-12-19
 
+- [ ] **Drop `sitemap_slugs()`** once this ticket's sitemap code is live on `main` (the old sitemap calls it until then, and after an instant rollback): a migration `drop function if exists public.sitemap_slugs();`, no cascade, and its line out of `database.types.ts`. Nothing else calls it, in the repo, locally or on hosted (checked 2026-12-19); keep the partial index `cards_sitemap_slugs`, which the sitemap's card read walks
 - [ ] **Mobile LCP still about 6 s (lab, local build):** what is left is fixed cost, 380 KB of JS and 123 KB of fonts (all five preloaded on every page), and the home hero pile's 20 `normal` images (1.7 MB); commander pages still send 530 KB of HTML (card objects and markup classes); check the Search Console CWV report (field data) before more
 - [ ] **Structured data:** WebSite and Organization on home, BreadcrumbList on commander pages (matching their Commanders / letter trail); never Product or Offer for affiliate prices
 - [ ] Card image alt text (the card's name); saved deck pages `noindex, follow` until T028; the ticker's five copies of its text; mixed-case `/COMMANDER/...` paths answer 200 "not found"

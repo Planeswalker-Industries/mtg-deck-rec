@@ -268,7 +268,12 @@ function Highlight({ commander, showArt }: { commander: ShowcaseCommander; showA
       <h2 className={`${SECTION_TITLE} flex min-h-11 items-center text-balance`}>
         {/* Its commander page, when the corpus has decks of its own (no count or 0 decks: the page would be empty). */}
         {(commander.deckCount ?? 0) > 0 ? (
-          <Link href={`/commander/${commander.slug}`} className={cn("rounded-sm underline-offset-4 hover:underline", FOCUS_RING)}>
+          <Link
+            href={`/commander/${commander.slug}`}
+            // No prefetch: the Highlight changes every few seconds, and each prefetch runs the proxy's page check.
+            prefetch={false}
+            className={cn("rounded-sm underline-offset-4 hover:underline", FOCUS_RING)}
+          >
             {commander.name}
           </Link>
         ) : (
