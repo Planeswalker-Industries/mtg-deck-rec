@@ -163,6 +163,10 @@ export const PILL_ON = `border-primary ${TOGGLE_OFF} ring-2 ring-inset ring-prim
 /** A Magic card's shape: Scryfall's 488 × 680 image, its corners rounded as on the printed card. */
 export const CARD_CORNERS = "rounded-[4.75%/3.4%]";
 export const CARD_SHAPE = `aspect-[488/680] ${CARD_CORNERS}`;
+/** A pocket grid's columns (`PocketGrid`, `PocketGridLoading`, `PageLoading`): they answer to the container, 3 to 6 across. */
+export const GRID_COLUMNS = "grid grid-cols-3 gap-x-2 gap-y-4 @md:grid-cols-4 @xl:grid-cols-5 @3xl:grid-cols-6";
+/** A card list's columns, one plate a card (the List view of a deck, a collection, a build and Assemble; `PageLoading`). */
+export const PLATE_COLUMNS = "grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3";
 
 /** A native <select> (the admin's filters): espresso like a toggle, 44 px on phones, compact from sm. */
 export const NATIVE_SELECT = `${FOCUS_RING} min-h-11 rounded-lg border border-primary bg-sleeve px-3 text-sm text-primary sm:min-h-9`;

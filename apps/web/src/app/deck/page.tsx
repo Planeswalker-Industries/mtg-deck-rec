@@ -4,6 +4,7 @@ import { DeckTool } from "@/components/deck/deck-tool";
 import { BUILD_COMMANDER_PARAM, DECK_START_BUILD, DECK_START_PARAM } from "@/lib/constants";
 import { getCommanderPage } from "@/lib/server/recs-cache";
 import { logError } from "@/lib/server/error-log";
+import { PageLoading } from "@/components/ui/page-loading";
 
 export const metadata: Metadata = {
   title: "Deck tool",
@@ -15,13 +16,7 @@ export const metadata: Metadata = {
 export default function DeckPage({ searchParams }: PageProps<"/deck">) {
   return (
     // The tool reads ?deck=<code> to open a saved deck, and a search param is request-time data under cacheComponents.
-    <Suspense
-      fallback={
-        <p role="status" className="text-sm text-muted-foreground">
-          Loading the deck tool…
-        </p>
-      }
-    >
+    <Suspense fallback={<PageLoading shape="form" label="Loading the deck tool" />}>
       <DeckToolEntry searchParams={searchParams} />
     </Suspense>
   );

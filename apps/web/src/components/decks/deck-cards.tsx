@@ -22,6 +22,7 @@ import { useCardSort, useDeckView } from "@/components/decks/deck-view";
 import { Button } from "@/components/ui/button";
 import type { DeckPageData } from "@/lib/server/deck-page";
 import { cardCategoryLabel } from "@/lib/labels";
+import { PLATE_COLUMNS } from "@/lib/constants";
 import { Sheet } from "@/components/ui/sheet";
 
 type DeckGroup = DeckPageData["groups"][number];
@@ -154,7 +155,7 @@ export function DeckCards({
               }
             >
               {view === "plates" ? (
-                <ul aria-label={cardCategoryLabel[group.category]} className="grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
+                <ul aria-label={cardCategoryLabel[group.category]} className={PLATE_COLUMNS}>
                   {entries.map(({ entry: { card, quantity }, leaving, gone }) => (
                     <CardPlate key={card.id} card={card} quantity={quantity} href={`/card/${card.slug}`} leaving={leaving} onGone={gone} />
                   ))}

@@ -24,6 +24,7 @@ import { PocketGrid } from "@/components/cards/pocket-grid";
 import { useCardSort, useDeckView } from "@/components/decks/deck-view";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { PageHero } from "@/components/ui/page-hero";
+import { PageLoading } from "@/components/ui/page-loading";
 import { PageTour } from "@/components/tour/page-tour";
 import { COLLECTION_VISTA } from "@/lib/landing-art";
 import { ProgressBar } from "@/components/ui/progress-bar";
@@ -39,7 +40,7 @@ import { useCollectionEditor } from "./use-collection-editor";
 import { useCollectionView, useSharedCollectionView } from "./use-collection-view";
 import { ErrorText } from "@/components/ui/error-text";
 import { Sheet, SHEET_STACK } from "@/components/ui/sheet";
-import { PAGE_TITLE, SECTION_TITLE } from "@/lib/constants";
+import { PAGE_TITLE, PLATE_COLUMNS, SECTION_TITLE } from "@/lib/constants";
 
 const ALL_SETS = "all";
 const OTHER_SETS = "other";
@@ -64,17 +65,9 @@ export function CollectionView({ top }: { top?: ReactNode }) {
     <div className={SHEET_STACK}>
       <RecentDecksReady value={view.status !== "loading"}>{top}</RecentDecksReady>
       {view.status === "loading" && (
-        <Sheet as="div" className="flex flex-col gap-4">
-          <Heading />
-          <div className="flex max-w-md flex-col gap-1.5" aria-live="polite">
-            <p className="text-sm tabular-nums">
-              {view.total === 0
-                ? "Loading your collection…"
-                : `Loading your collection: ${count(view.loaded)} of ${count(view.total)} cards`}
-            </p>
-            <ProgressBar value={view.total === 0 ? 0 : Math.round((view.loaded / view.total) * 100)} label="Loading your collection" />
-          </div>
-        </Sheet>
+        <PageLoading shape="grid" label="Loading your collection" view="collection">
+          <LoadProgress loaded={view.loaded} total={view.total} />
+        </PageLoading>
       )}
       {view.status === "error" && (
         <Sheet as="div" className="flex flex-col gap-4">
@@ -132,6 +125,19 @@ function EmptyView({ signedIn }: { signedIn: boolean }) {
   );
 }
 
+/** A collection load's count and bar, under the shuffle's label once the size is known. */
+function LoadProgress({ loaded, total }: { loaded: number; total: number }) {
+  if (total === 0) return null;
+  return (
+    <>
+      <p className="tabular-nums">
+        {count(loaded)} of {count(total)} cards
+      </p>
+      <ProgressBar value={Math.round((loaded / total) * 100)} label="Cards loaded" className="w-48" />
+    </>
+  );
+}
+
 function Heading({ children = "My collection" }: { children?: ReactNode }) {
   return <h1 className={PAGE_TITLE}>{children}</h1>;
 }
@@ -144,15 +150,9 @@ export function SharedCollectionView({ code }: { code: string }) {
   return (
     <div className={SHEET_STACK}>
       {view.status === "loading" && (
-        <Sheet as="div" className="flex flex-col gap-4">
-          <Heading>{heading}</Heading>
-          <div className="flex max-w-md flex-col gap-1.5" aria-live="polite">
-            <p className="text-sm tabular-nums">
-              {view.total === 0 ? "Loading the collection…" : `Loading the collection: ${count(view.loaded)} of ${count(view.total)} cards`}
-            </p>
-            <ProgressBar value={view.total === 0 ? 0 : Math.round((view.loaded / view.total) * 100)} label="Loading the collection" />
-          </div>
-        </Sheet>
+        <PageLoading shape="grid" label="Loading the collection" view="collection">
+          <LoadProgress loaded={view.loaded} total={view.total} />
+        </PageLoading>
       )}
       {view.status === "error" && (
         <Sheet as="div" className="flex flex-col gap-4">
@@ -487,7 +487,7 @@ function CollectionBrowser({
               {editableCards ? (
                 editableCards(COLLECTION_GROUP_LABELS[group], groupItems)
               ) : view === "plates" ? (
-                <ul aria-label={COLLECTION_GROUP_LABELS[group]} className="grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
+                <ul aria-label={COLLECTION_GROUP_LABELS[group]} className={PLATE_COLUMNS}>
                   {entries.map(({ entry: item, leaving, gone }) => (
                     <CardPlate
                       key={item.catalogCard.id}

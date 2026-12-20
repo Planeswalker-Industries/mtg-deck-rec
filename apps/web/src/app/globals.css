@@ -116,6 +116,30 @@
   --animate-blink-bad: blink-bad 1.1s ease-in-out infinite;
   /* The site alert's ticker. The bar sets the real duration from the alert's length, so every alert moves at one speed. */
   --animate-site-alert: site-alert 10s linear infinite;
+  /* The shuffling stack (`ShuffleStack`): one split and settle about every 1.1 s, quick enough to read as busy, slow
+     enough not to look frantic. */
+  --animate-shuffle-split: shuffle-split 1.1s ease-in-out infinite;
+}
+
+/* A shuffling card: out to its split pose a little under halfway through the loop, then back to rest, easing both
+   ways. Each card sets its own poses (`--rest`, `--split`) and delay; reduced motion leaves it at rest. */
+@keyframes shuffle-split {
+  0%,
+  100% {
+    transform: var(--rest);
+  }
+  45% {
+    transform: var(--split);
+  }
+}
+
+@keyframes page-loading-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 /* The piece of a ring a card on screen would change, blinking (owner, 2026-12-16): green when the change is good,
