@@ -31,6 +31,9 @@ function subscribe(listener: () => void) {
   };
 }
 
+/** The label while a recommendation request is on a second or third try: the database is reading from cold. */
+export const WARMING_UP_LABEL = "Warming up";
+
 /** True while any recommendation request is on its second or third try. */
 export function useWarmingUp(): boolean {
   return useSyncExternalStore(

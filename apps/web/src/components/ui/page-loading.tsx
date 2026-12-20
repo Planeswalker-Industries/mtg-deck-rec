@@ -12,8 +12,11 @@ import { CARD_SHAPE, GRID_COLUMNS, PLATE_COLUMNS } from "@/lib/constants";
 const SHOW_DELAY_MS = 250;
 /** The fade in after the hold: short, so the shuffle reads as arriving rather than blinking on. */
 const FADE_MS = 200;
-/** The layer's fade (keyframes `page-loading-in`, globals.css): in CSS, so it runs from the server's HTML unhydrated. */
-const FADE_IN: CSSProperties = { animation: `page-loading-in ${FADE_MS}ms ease-out ${SHOW_DELAY_MS}ms both` };
+/**
+ * The layer's fade (keyframes `page-loading-in`, globals.css), in CSS so it runs from the server's HTML unhydrated.
+ * `delayMs` is what is left of the hold: less, or negative (part way through the fade), for a wait handed on.
+ */
+const fadeIn = (delayMs: number): CSSProperties => ({ animation: `page-loading-in ${FADE_MS}ms ease-out ${delayMs}ms both` });
 /**
  * A loader that mounts this soon after one that had shown went away is the same wait handed on (a page's server
  * fallback giving way to its browser load): it shows at once, so the shuffle doesn't blink out and back.
@@ -26,8 +29,8 @@ const LIST_PLATES = 24;
 /** The form outline's fields. */
 const FORM_FIELDS = 3;
 
-/** When a loader that had shown its shuffle last went away (the page clock), or never. */
-let lastShownGoneAt: number | null = null;
+/** The last loader to go away: when its wait began and when it went (the page clock), or none yet. */
+let lastLoader: { startedAt: number; goneAt: number } | null = null;
 
 /**
  * The kind of page coming, so the outline under the shuffle lies where its parts will land:
@@ -154,16 +157,21 @@ export function PageLoading({
   const plates = view !== undefined && remembered === "plates";
   const body = shape === "form" ? <FormBody box={false} /> : <Cards plates={plates} />;
   const labelId = useId();
-  // A hand-off from a loader that had fully shown: no hold, no fade. On the server nothing has gone yet, so false.
-  const [handedOn] = useState(() => lastShownGoneAt !== null && performance.now() - lastShownGoneAt < HANDOFF_MS);
+  // When this wait began, and what is left of its hold. A loader just gone hands on its start, so the hold and fade
+  // carry on where they were instead of starting over; on the server (and so at hydration) none has gone, so the hold
+  // is whole.
+  const [{ startedAt, delayMs }] = useState(() => {
+    const now = performance.now();
+    if (lastLoader === null || now - lastLoader.goneAt >= HANDOFF_MS) return { startedAt: now, delayMs: SHOW_DELAY_MS };
+    return { startedAt: lastLoader.startedAt, delayMs: SHOW_DELAY_MS - Math.round(now - lastLoader.startedAt) };
+  });
 
-  useEffect(() => {
-    const mountedAt = performance.now();
-    return () => {
-      const goneAt = performance.now();
-      if (handedOn || goneAt - mountedAt >= SHOW_DELAY_MS + FADE_MS) lastShownGoneAt = goneAt;
-    };
-  }, [handedOn]);
+  useEffect(
+    () => () => {
+      lastLoader = { startedAt, goneAt: performance.now() };
+    },
+    [startedAt],
+  );
 
   return (
     <>
@@ -176,7 +184,7 @@ export function PageLoading({
         // A tour waits behind it (`tour-dom.ts`): nothing on the page is ready to explain yet.
         data-shuffle
         className="pointer-events-none fixed inset-0 z-30 flex flex-col items-center justify-center gap-4 bg-(--scrim)"
-        style={handedOn ? undefined : FADE_IN}
+        style={fadeIn(delayMs)}
       >
         <ShuffleStack />
         <div className="flex max-w-xs flex-col items-center gap-1.5 rounded-lg border border-seam bg-sleeve px-4 py-2 text-center text-sm shadow-lift">

@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useRef, type CSSProperties } from "react";
+import { useLayoutEffect, useRef, type CSSProperties } from "react";
 import { cn } from "cn";
 import { ProgressBar } from "@/components/ui/progress-bar";
-import { useWarmingUp } from "@/lib/api/warm-up";
+import { WARMING_UP_LABEL, useWarmingUp } from "@/lib/api/warm-up";
 import { CardBack } from "./card-back";
 
 const CARDS = 5;
@@ -23,9 +23,6 @@ const SPLIT_LIFT_PX = 16;
 const SPLIT_LIFT_STEP_PX = 3;
 /** How far a split card tips toward its side. */
 const SPLIT_TILT_DEG = 10;
-
-/** The label while a recommendation request is on a second or third try: the database is reading from cold. */
-const WARMING_UP_LABEL = "Warming up";
 
 /**
  * A small stack of cards shuffling while the database is working: alternate cards split left and right and settle
@@ -88,13 +85,13 @@ function cardPose(i: number): CSSProperties {
 /**
  * The shuffling stack on its own: five card backs that split left and right and settle back, or a still fanned stack
  * with reduced motion. A CSS animation, so a page's loading fallback shuffles from the server's HTML before (or
- * without) hydrating. Once mounted, every stack's loop is set to the page's clock, so a stack that replaces another (a
- * page handing its loading from the server to the browser, `PageLoading`) carries on the same beat.
+ * without) hydrating. A stack the browser renders sets its loop to the document's clock before it paints, so two such
+ * stacks, one replacing the other, keep the same beat; a fallback that never hydrates keeps its own.
  */
 export function ShuffleStack() {
   const stack = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     // The document timeline's zero: every stack on the page then runs the same loop, each card at its own delay.
     for (const animation of stack.current?.getAnimations({ subtree: true }) ?? []) animation.startTime = 0;
   }, []);

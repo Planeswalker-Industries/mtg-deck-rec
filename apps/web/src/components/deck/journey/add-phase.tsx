@@ -7,7 +7,7 @@ import type { AddSuggestion, CardSummary } from "@mtg/core/contract";
 import { shortOfTarget, type StatLine } from "@mtg/core/journey";
 import { cn } from "cn";
 import type { Route } from "next";
-import { CardPanelLoading } from "@/components/cards/card-panel";
+import { CardPanelLoading, DecisionButtons } from "@/components/cards/card-panel";
 import { PocketGrid, PocketGridLoading } from "@/components/cards/pocket-grid";
 import { PageTour } from "@/components/tour/page-tour";
 import { tourPending } from "@/lib/tour-store";
@@ -284,8 +284,15 @@ export function AddPhase({
       return view === "list" ? (
         <PocketGridLoading count={LIST_SUGGESTIONS} label="Finding cards to add" />
       ) : (
-        <div className="mx-auto w-full max-w-2xl">
+        // The swipe view's own frame, its buttons held off, so nothing under the thumb moves while the next card comes.
+        <div className="mx-auto flex w-full max-w-2xl flex-col gap-3">
           <CardPanelLoading label="Finding cards to add" />
+          <DecisionButtons
+            disabled
+            tone="add"
+            pass={{ word: "Skip", label: "Skip", onClick: () => undefined }}
+            accept={{ word: "Add", label: "Add", onClick: () => undefined }}
+          />
         </div>
       );
     }
