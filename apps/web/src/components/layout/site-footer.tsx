@@ -8,7 +8,7 @@ import { TEXT_LINK } from "@/lib/constants";
  */
 export function SiteFooter() {
   return (
-    // Inert under a loading shuffle (`ShuffleDeck`).
+    // Takes no taps under a loading shuffle (`ShuffleDeck`).
     <footer data-under-shroud className="wood border-t border-(--wood-bar-rule) text-xs text-muted-foreground">
       <div className="page-column flex flex-col gap-1.5 py-4">
         <p className="flex flex-wrap gap-x-4 gap-y-1">

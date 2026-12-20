@@ -39,37 +39,29 @@ const FADE_KEYFRAMES = "page-loading-in";
 const HANDOFF_MS = 500;
 /** Once on screen, a shuffle stays at least this long (owner, 2026-12-20), so a quick answer never flashes it. */
 const MIN_SHOWN_MS = 500;
-/** What the shuffle leaves inert under it: the page and the footer, never the header, whose links stay in reach. */
-const UNDER_SHROUD = "[data-under-shroud]";
-
+/**
+ * Set on <html> while a shuffle is up: globals.css then takes pointer input off the page and footer
+ * (`data-under-shroud`), so nothing there can be tapped or swiped by accident. Never the header, whose links stay in
+ * reach. Pointer input only, as a covering layer would: focus and the keyboard still work.
+ */
+const SHUFFLING_ATTR = "data-shuffling";
 /** The last shuffle to go away: when its wait began and when it went (the page clock), or none yet. */
 let lastShuffle: { startedAt: number; goneAt: number } | null = null;
-/** A copy of a shuffle that went before its half second was up, held on screen until it is, and its release. */
-let lingering: { ghost: HTMLElement; timer: number; release: () => void } | null = null;
-/** How many shuffles hold the page inert (one over another, or a lingering copy). */
-let holding = 0;
-/** What had focus when the page went inert, so it gets it back. */
-let focusBefore: HTMLElement | null = null;
+/** A copy of a shuffle that went before its half second was up, held on screen until it is. */
+let lingering: { ghost: HTMLElement; timer: number } | null = null;
+/** How many shuffles are up (one can sit over another). */
+let up = 0;
 
-/** Makes the page under the shuffle inert, so nothing there can be tapped, swiped or focused; returns its release. */
+/** Takes pointer input off the page under the shuffle; returns its release. */
 function holdPage(): () => void {
-  holding += 1;
-  if (holding === 1) {
-    focusBefore = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    for (const el of document.querySelectorAll<HTMLElement>(UNDER_SHROUD)) el.inert = true;
-  }
+  up += 1;
+  document.documentElement.setAttribute(SHUFFLING_ATTR, "");
   let released = false;
   return () => {
     if (released) return;
     released = true;
-    holding -= 1;
-    if (holding > 0) return;
-    for (const el of document.querySelectorAll<HTMLElement>(UNDER_SHROUD)) el.inert = false;
-    // Inert took focus away; the control the player last used gets it back, unless they have moved on since.
-    if (focusBefore?.isConnected && (document.activeElement === null || document.activeElement === document.body)) {
-      focusBefore.focus({ preventScroll: true });
-    }
-    focusBefore = null;
+    up -= 1;
+    if (up === 0) document.documentElement.removeAttribute(SHUFFLING_ATTR);
   };
 }
 
@@ -78,13 +70,13 @@ function endLinger() {
   if (lingering === null) return;
   window.clearTimeout(lingering.timer);
   lingering.ghost.remove();
-  lingering.release();
   lingering = null;
 }
 
 /**
- * Leaves a still-silent copy of a shuffle that went too soon on screen for what is left of its half second. The copy
- * is outside React, so the page under it can render; it keeps the page inert and the tour waiting (`data-shuffle`).
+ * Leaves a still, silent copy of a shuffle that went too soon on screen for what is left of its half second. The copy
+ * is outside React and only a picture: the page under it is ready, so it takes taps, focus and keys as usual (code that
+ * focuses a control once the wait ends still can). It keeps the tour waiting (`data-shuffle`).
  */
 function linger(layer: HTMLElement, ms: number) {
   endLinger();
@@ -96,14 +88,13 @@ function linger(layer: HTMLElement, ms: number) {
   document.body.append(ghost);
   // The copy's cards start their loop over; the document's clock puts them back on the beat they had.
   for (const animation of ghost.getAnimations({ subtree: true })) animation.startTime = 0;
-  const release = holdPage();
-  lingering = { ghost, release, timer: window.setTimeout(endLinger, ms) };
+  lingering = { ghost, timer: window.setTimeout(endLinger, ms) };
 }
 
 /**
  * The loading shuffle, the one look every wait uses: a small stack of cards shuffling in the middle of a dimmed,
  * blurred window, with its label under it as plain text. It covers everything on screen, and the page and footer
- * under it are inert, so nothing there can be tapped or swiped by accident; the header's links still take a tap. It
+ * under it take no taps or swipes (`SHUFFLING_ATTR`); the header's links still take a tap. It
  * sits in <body> (a portal once hydrated), so no sheet's stacking can paint over it. Once shown it stays at least half
  * a second. With reduced motion it's a still, fanned stack.
  *
@@ -155,7 +146,7 @@ export function ShuffleDeck({
     if (fade) fade.startTime = startedAt.current;
   }, [client, handedOn]);
 
-  // While shown: a copy still lingering gives way, the page goes inert; when it goes, a copy stays out the half second.
+  // While shown: a copy still lingering gives way, the page takes no taps; when it goes, a copy stays out the half second.
   useLayoutEffect(() => {
     endLinger();
     const release = holdPage();
@@ -177,7 +168,7 @@ export function ShuffleDeck({
       aria-label={name}
       // A tour waits behind it (`tour-dom.ts`): nothing on the page is ready to explain yet.
       data-shuffle
-      // Taps fall through to the header; the page under it is inert (`holdPage`).
+      // Taps fall through to the header; the page under it takes none (`holdPage`).
       className="pointer-events-none fixed inset-0 z-70 flex flex-col items-center justify-center gap-4 bg-background/80 backdrop-blur-sm"
       style={hold ? { animation: `${FADE_KEYFRAMES} ${FADE_MS}ms ease-out ${SHOW_DELAY_MS}ms both` } : undefined}
     >
