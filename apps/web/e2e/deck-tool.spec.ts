@@ -1,4 +1,5 @@
 import { test as withoutOfferSkip } from "@playwright/test";
+import { BUILD_POPULAR_TILES } from "../src/lib/constants";
 import { clearBuildBudget, expect, openSwap, test, toDeckbuilder, type Page } from "./fixtures";
 
 /** Tailwind's `lg` breakpoint, where the deckbuilder shows search beside the deck instead of its own tab. */
@@ -427,6 +428,55 @@ test("commander page builds its commander", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Build deck" })).toBeEnabled({ timeout: 30_000 });
   await expect(page.locator("p").getByText("Liesa, Forgotten Archangel", { exact: true }).filter({ visible: true })).toBeVisible();
   await expect(page.getByRole("combobox", { name: "Commander", exact: true })).toHaveCount(0);
+});
+
+test("Build's Popular commanders are links to Build, and a tap picks the commander in place, both of a pair", async ({ page }) => {
+  test.skip(!process.env.E2E_LOCAL_DATA, "Popular commanders need the corpus (E2E_LOCAL_DATA)");
+  await page.goto("/build");
+  const popular = page.getByRole("region", { name: "Popular commanders" });
+  const tiles = popular.getByRole("link");
+  await expect(tiles).toHaveCount(BUILD_POPULAR_TILES);
+  // Real links in the page's HTML, for crawlers and a new tab.
+  for (const href of await tiles.evaluateAll((links) => links.map((link) => link.getAttribute("href")))) {
+    expect(href).toMatch(/^\/build\?commander=[a-z0-9-]+$/);
+  }
+  // A pair's tile: the first commander's name, then "with" its partner.
+  const pair = tiles.filter({ has: page.getByText(/^with /) }).first();
+  const [lead, partner] = (await pair.innerText()).split("\n");
+  await pair.click();
+  await expect(page.getByRole("button", { name: "Build deck" })).toBeEnabled();
+  await expect(page).toHaveURL(/\/build$/);
+  await expect(page.locator("p").getByText(`${lead} and ${partner?.replace(/^with /, "")}`, { exact: true })).toBeVisible();
+  await expect(popular).toHaveCount(0);
+  // Change brings the picker and the tiles back.
+  await page.getByRole("button", { name: "Change" }).click();
+  await expect(page.getByRole("combobox", { name: "Commander", exact: true })).toBeVisible();
+  await expect(tiles).toHaveCount(BUILD_POPULAR_TILES);
+});
+
+test("with a collection, Popular commanders lists the ones it owns, as the setting was when the page loaded", async ({ page }) => {
+  test.skip(!process.env.E2E_LOCAL_DATA, "Popular commanders need the corpus (E2E_LOCAL_DATA)");
+  // Popular commanders, one past the default tiles (its card is read on the page), a pair, and half of another pair.
+  const owned = ["Sam, Loyal Attendant", "Frodo, Adventurous Hobbit", "Kratos, Stoic Father", "The Ur-Dragon", "Krenko, Mob Boss"];
+  await page.goto("/collection/import");
+  await page
+    .getByLabel("Collection import")
+    .fill([...owned, "Atraxa, Praetors' Voice", "Edgar Markov"].map((name) => `1 ${name}`).join("\n"));
+  await page.getByRole("button", { name: "Import collection", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Saved collection" })).toBeVisible({ timeout: 30_000 });
+
+  await page.goto("/build");
+  const mine = page.getByRole("region", { name: "Popular in your collection" });
+  await expect(mine).toBeVisible({ timeout: 30_000 });
+  await expect(mine.getByRole("link")).toHaveCount(5);
+  await expect(mine.getByRole("link", { name: /Edgar Markov/ })).toBeVisible();
+  await expect(mine.getByRole("link", { name: /Kratos/ })).toHaveCount(0);
+  // Turning the collection off leaves the tiles as the page load chose them; the next load follows the setting.
+  await page.getByRole("switch", { name: "Use my collection" }).click();
+  await expect(mine).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("region", { name: "Popular commanders" }).getByRole("link")).toHaveCount(BUILD_POPULAR_TILES);
+  await expect(mine).toHaveCount(0);
 });
 
 test("a build the server can't answer at first says Warming up and tries again", async ({ page }) => {

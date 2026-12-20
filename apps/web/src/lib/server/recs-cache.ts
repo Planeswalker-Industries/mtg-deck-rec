@@ -2,8 +2,16 @@ import type { CollectionCopies } from "@mtg/core/collection";
 import type { CardSummary, RecContext, SwapResult } from "@mtg/core/contract";
 import { bracketExclusions, mainDeckIds, monthOf, ownedOnly, rankSwaps, SHARED_SWAP_POOL, type SwapPool } from "@mtg/core/scoring";
 import { cacheLife, cacheTag } from "next/cache";
+import { BUILD_POPULAR_TILES } from "../constants";
 import { loadCardAlternatives, loadCardPage, type CardAlternatives, type CardPageData } from "./card-page";
-import { loadCommanderIndex, loadPopularCommanders, type CommanderIndexEntry, type PopularCommander } from "./commander-index";
+import {
+  loadCommanderIndex,
+  loadPopularCommanders,
+  popularKeys,
+  type BuildPopular,
+  type CommanderIndexEntry,
+  type PopularCommander,
+} from "./commander-index";
 import { loadCommanderPage, type CommanderPage } from "./commander-page";
 import { loadCorpusConfig, loadTopdeckCounted } from "./corpus";
 import { indexedByDecks, loadIndexedCards, type IndexedCard } from "./indexing";
@@ -112,6 +120,15 @@ export async function getPopularCommanders(): Promise<PopularCommander[]> {
   cacheLife("days");
   cacheTag("catalog", "corpus");
   return loadPopularCommanders(createPublicClient(), await getCommanderIndex());
+}
+
+/** The build start's Popular commanders: the hub's first tiles, and the deeper pool a collection's tiles come from. */
+export async function getBuildPopular(): Promise<BuildPopular> {
+  "use cache";
+  cacheLife("days");
+  cacheTag("catalog", "corpus");
+  const [popular, index] = await Promise.all([getPopularCommanders(), getCommanderIndex()]);
+  return { commanders: popular.slice(0, BUILD_POPULAR_TILES), pool: popularKeys(index) };
 }
 
 /** Public commander page data. It only changes when the deck corpus is rebuilt (tag "corpus"). */

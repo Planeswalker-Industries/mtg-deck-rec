@@ -204,7 +204,7 @@ const budgetKey = (budget: DeckBudget | undefined) => `${budget?.cardCapUsd ?? "
 const COLLECTION_MODE_KEY = "mtg-deck-rec:owned-only";
 const STORED_MODE: Record<string, CollectionMode> = { "1": "only", "0": "off", first: "first", only: "only", off: "off" };
 
-function readCollectionMode(): CollectionMode {
+export function readCollectionMode(): CollectionMode {
   try {
     const stored = typeof window === "undefined" ? null : localStorage.getItem(COLLECTION_MODE_KEY);
     return (stored !== null && STORED_MODE[stored]) || "first";

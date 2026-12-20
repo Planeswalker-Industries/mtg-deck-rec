@@ -39,6 +39,8 @@ export const DECK_TOOL_UPGRADE = "upgrade";
 /** On Build, `commander=<key slug>` opens the picker with that commander (or pair) already picked. */
 export const BUILD_COMMANDER_PARAM = "commander";
 export const buildCommanderHref = (slug: string) => `${BUILD_DECK_HREF}?${BUILD_COMMANDER_PARAM}=${encodeURIComponent(slug)}` as Route;
+/** The build start's Popular commanders tiles: whole rows at three, four and six across. */
+export const BUILD_POPULAR_TILES = 12;
 
 /** The homepage's Popular Commanders count visitors over this window: long enough for a quiet week, short enough to follow a new set. */
 export const HOME_SHOWCASE_DAYS = 30;

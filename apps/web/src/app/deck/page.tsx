@@ -4,7 +4,7 @@ import { DeckTool } from "@/components/deck/deck-tool";
 import { ToolAbout } from "@/components/deck/tool-about";
 import { SHEET_STACK } from "@/components/ui/sheet";
 import { BUILD_COMMANDER_PARAM, BUILD_DECK_HREF, DECK_TOOL_BUILD, DECK_TOOL_PARAM, UPGRADE_DECK_HREF } from "@/lib/constants";
-import { getCommanderPage } from "@/lib/server/recs-cache";
+import { getBuildPopular, getCommanderPage } from "@/lib/server/recs-cache";
 import { logError } from "@/lib/server/error-log";
 import { shareMetadata } from "@/lib/share-metadata";
 
@@ -96,16 +96,27 @@ async function ToolAboutEntry({ searchParams }: Pick<PageProps<"/deck">, "search
  * both partners of a pair, already picked. The slug is resolved here, from the cached commander page, so the picker
  * opens filled rather than filling in after a client request. An unknown slug, or a failed read, leaves the picker
  * empty: the prefill is a convenience, never a reason for the deck tool not to open.
+ *
+ * Build's picker also offers the most-built commanders as links (`PopularCommanders`), read here so they are in the
+ * page's HTML for crawlers. A failed read leaves the section out, for the same reason.
  */
 async function DeckToolEntry({ searchParams }: Pick<PageProps<"/deck">, "searchParams">) {
   const query = await searchParams;
   const commander = query[BUILD_COMMANDER_PARAM];
-  const page =
-    toolOf(query) === TOOLS.build && typeof commander === "string"
-      ? await getCommanderPage(commander).catch((error: unknown) => {
+  const build = toolOf(query) === TOOLS.build;
+  const [page, popular] = await Promise.all([
+    build && typeof commander === "string"
+      ? getCommanderPage(commander).catch((error: unknown) => {
           logError({ area: "deck.page.buildPrefill", error, level: "warning", context: { commander } });
           return null;
         })
-      : null;
-  return <DeckTool prefill={page?.key.commanders ?? null} />;
+      : null,
+    build
+      ? getBuildPopular().catch((error: unknown) => {
+          logError({ area: "deck.page.buildPopular", error, level: "warning" });
+          return null;
+        })
+      : null,
+  ]);
+  return <DeckTool prefill={page?.key.commanders ?? null} popular={popular} />;
 }
