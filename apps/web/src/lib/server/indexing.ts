@@ -19,17 +19,24 @@ export const NOT_INDEXED: Metadata["robots"] = { index: false, follow: true };
 /** PostgREST's max_rows (supabase/config.toml): a longer read comes back cut to this, so the list reads in pages. */
 const PAGE_ROWS = 1000;
 
+/** An indexed card page and when its content last changed. */
+export interface IndexedCard {
+  slug: string;
+  /** The later of the card's catalog change (`cards.updated_at`) and its corpus stats' (`card_global_stats.computed_at`). */
+  lastModified: string;
+}
+
 /**
- * Slugs of the Commander-legal cards whose page is indexed: in at least `fullDecks` corpus decks
- * (`card_global_stats.decks_with`, the count the card page itself checks). Read in pages by slug.
+ * The Commander-legal cards whose page is indexed: in at least `fullDecks` corpus decks (`card_global_stats.decks_with`,
+ * the count the card page itself checks). Read in pages by slug.
  */
-export async function loadIndexedCardSlugs(db: PublicClient, settings: Pick<CorpusSettings, "fullDecks">): Promise<string[]> {
-  const slugs: string[] = [];
+export async function loadIndexedCards(db: PublicClient, settings: Pick<CorpusSettings, "fullDecks">): Promise<IndexedCard[]> {
+  const cards: IndexedCard[] = [];
   let after: string | null = null;
   for (;;) {
     let query = db
       .from("cards")
-      .select("slug, card_global_stats!inner(decks_with)")
+      .select("slug, updated_at, card_global_stats!inner(decks_with, computed_at)")
       .is("deleted_at", null)
       .neq("legal_commander", "not_legal")
       .gte("card_global_stats.decks_with", settings.fullDecks)
@@ -39,9 +46,13 @@ export async function loadIndexedCardSlugs(db: PublicClient, settings: Pick<Corp
     if (after !== null) query = query.gt("slug", after);
     const { data, error } = await query;
     if (error) throw new Error(`Loading indexed card slugs failed: ${error.message}`);
-    for (const row of data) slugs.push(row.slug);
+    for (const row of data) {
+      const { updated_at: updated } = row;
+      const { computed_at: computed } = row.card_global_stats;
+      cards.push({ slug: row.slug, lastModified: Date.parse(computed) > Date.parse(updated) ? computed : updated });
+    }
     const last = data.at(-1);
-    if (data.length < PAGE_ROWS || !last) return slugs;
+    if (data.length < PAGE_ROWS || !last) return cards;
     after = last.slug;
   }
 }

@@ -1,0 +1,113 @@
+import { INDEX_LETTERS, indexLetterOf } from "@/lib/commander-letters";
+import { SITE_URL } from "@/lib/site";
+import type { CommanderIndexEntry } from "./commander-index";
+import type { IndexedCard } from "./indexing";
+
+/** Google's cap on URLs in one sitemap file; a section past it splits into numbered files. */
+const MAX_SITEMAP_URLS = 50_000;
+
+/** The folder the section files are served from (`app/sitemaps/[file]/route.ts`); /sitemap.xml is their index. */
+export const SITEMAPS_PATH = "/sitemaps";
+
+export interface SitemapEntry {
+  /** A path on the site, "" for the home page. */
+  path: string;
+  /** ISO time the page's content last changed; left out where nothing records it (the home page, /privacy). */
+  lastModified?: string;
+}
+
+export interface SitemapFile {
+  /** Its file name under SITEMAPS_PATH, like "cards.xml". */
+  name: string;
+  entries: SitemapEntry[];
+}
+
+/** What the sitemaps are built from (`getSitemapData`). */
+export interface SitemapData {
+  cards: readonly IndexedCard[];
+  /** The indexed commander pages. */
+  commanders: readonly CommanderIndexEntry[];
+  /** Every commander page, for the letter pages (each lists its commanders whatever their deck count). */
+  index: readonly CommanderIndexEntry[];
+}
+
+/** The latest of some ISO times, or undefined when there are none. */
+function latest(times: readonly (string | undefined)[]): string | undefined {
+  let best: string | undefined;
+  for (const time of times) if (time !== undefined && (best === undefined || Date.parse(time) > Date.parse(best))) best = time;
+  return best;
+}
+
+/**
+ * The indexable pages that aren't cards or commanders: the home page, /privacy, /commanders and every letter page with
+ * commanders (a letter with none is noindex). A letter page changes when one of its commanders' stats do.
+ */
+function pageEntries(index: readonly CommanderIndexEntry[]): SitemapEntry[] {
+  const byLetter = new Map<string, string[]>();
+  for (const entry of index) {
+    const letter = indexLetterOf(entry.slug);
+    byLetter.set(letter, [...(byLetter.get(letter) ?? []), entry.computedAt]);
+  }
+  const letters = INDEX_LETTERS.flatMap((letter): SitemapEntry[] => {
+    const times = byLetter.get(letter);
+    return times ? [{ path: `/commanders/${letter}`, lastModified: latest(times) }] : [];
+  });
+  return [{ path: "" }, { path: "/privacy" }, { path: "/commanders", lastModified: latest(index.map((e) => e.computedAt)) }, ...letters];
+}
+
+/** A section as files: "<section>.xml", or "<section>-1.xml", "<section>-2.xml"… once it passes Google's cap. */
+function sectionFiles(section: string, entries: SitemapEntry[]): SitemapFile[] {
+  if (entries.length <= MAX_SITEMAP_URLS) return [{ name: `${section}.xml`, entries }];
+  const files: SitemapFile[] = [];
+  for (let start = 0; start < entries.length; start += MAX_SITEMAP_URLS) {
+    files.push({ name: `${section}-${files.length + 1}.xml`, entries: entries.slice(start, start + MAX_SITEMAP_URLS) });
+  }
+  return files;
+}
+
+/**
+ * The sitemap files, one section each (static pages, commanders, cards), so Search Console reports how much of each
+ * is indexed. Only `lastmod` is given per URL: Google ignores `changefreq` and `priority`.
+ */
+export function sitemapFiles({ cards, commanders, index }: SitemapData): SitemapFile[] {
+  return [
+    ...sectionFiles("pages", pageEntries(index)),
+    ...sectionFiles(
+      "commanders",
+      commanders.map((entry) => ({ path: `/commander/${entry.slug}`, lastModified: entry.computedAt })),
+    ),
+    ...sectionFiles(
+      "cards",
+      cards.map((card) => ({ path: `/card/${card.slug}`, lastModified: card.lastModified })),
+    ),
+  ];
+}
+
+const XML_ESCAPES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" };
+const escapeXml = (text: string) => text.replace(/[&<>"']/g, (c) => XML_ESCAPES[c] ?? c);
+
+const XML_HEADER = '<?xml version="1.0" encoding="UTF-8"?>';
+const SITEMAP_NS = "http://www.sitemaps.org/schemas/sitemap/0.9";
+
+/** `<loc>` and, when known, `<lastmod>` (W3C datetime, as an ISO string in UTC). */
+function locLines(url: string, lastModified: string | undefined): string {
+  const lastmod = lastModified === undefined ? "" : `<lastmod>${new Date(lastModified).toISOString()}</lastmod>`;
+  return `<loc>${escapeXml(url)}</loc>${lastmod}`;
+}
+
+/** One sitemap file as XML. */
+export function urlsetXml(entries: readonly SitemapEntry[]): string {
+  const urls = entries.map((e) => `<url>${locLines(`${SITE_URL}${e.path}`, e.lastModified)}</url>`);
+  return [XML_HEADER, `<urlset xmlns="${SITEMAP_NS}">`, ...urls, "</urlset>"].join("\n");
+}
+
+/** The sitemap index: every file, each dated by its latest page. */
+export function sitemapIndexXml(files: readonly SitemapFile[]): string {
+  const sitemaps = files.map(
+    (f) => `<sitemap>${locLines(`${SITE_URL}${SITEMAPS_PATH}/${f.name}`, latest(f.entries.map((e) => e.lastModified)))}</sitemap>`,
+  );
+  return [XML_HEADER, `<sitemapindex xmlns="${SITEMAP_NS}">`, ...sitemaps, "</sitemapindex>"].join("\n");
+}
+
+/** Next's own header for generated sitemaps: always revalidated, since the data behind it is cached on the server. */
+export const SITEMAP_HEADERS = { "Content-Type": "application/xml", "Cache-Control": "public, max-age=0, must-revalidate" };

@@ -140,7 +140,7 @@ export async function loadCardPage(db: PublicClient, slug: string): Promise<Card
     commanderSlug: (keyStats.data?.deck_count ?? 0) > 0 ? slug : null,
     artist: row.artist,
     tcgplayerProductIds: Object.fromEntries(productIds),
-    // The sitemap's rule (`loadIndexedCardSlugs`): Commander-legal or banned, in enough corpus decks.
+    // The sitemap's rule (`loadIndexedCards`): Commander-legal or banned, in enough corpus decks.
     indexed: row.legal_commander !== "not_legal" && indexedByDecks(globalResult.data?.decks_with ?? 0, corpusConfig.settings),
   };
 }

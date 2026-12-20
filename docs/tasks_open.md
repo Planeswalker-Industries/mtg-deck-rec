@@ -49,14 +49,13 @@ Product / SEO · Decided (owner, 2026-10-20): public decks are indexed, behind a
 Deck pages are `noindex` today (`robots` in `apps/web/src/app/decks/[commander]/[code]/page.tsx`) because deck names are user-written. Only public decks can be indexed: `loadDeckPage` returns null for missing and not-permitted decks alike, and `proxy.ts` 404s both.
 
 - [ ] A name filter: a deck whose name fails it stays `noindex` and out of the sitemap
-- [ ] Other public decks drop `noindex` and join `apps/web/src/app/sitemap.ts`, at today's `/decks/[commander]/[code]` URLs
+- [ ] Other public decks drop `noindex` and join the sitemaps (`apps/web/src/lib/server/sitemaps.ts`, a section of their own), at today's `/decks/[commander]/[code]` URLs
 - [ ] The sitemap's deck list stays off build-time queries that grow with the catalog
 
 ### T154: Search indexing of card and commander pages
 
 Product / SEO · Audit of the live site, 2026-12-19 (`X:\mtg_proj\seo\seo-audit-2026-12-19.md`, local)
 
-- [ ] **Sitemaps:** split with `generateSitemaps()` (static, commanders, cards) so Search Console reports each; `lastModified` from `commander_stats.computed_at` and the card's catalog change; drop `changefreq` and `priority`
 - [ ] **Titles and descriptions:** home title is the brand alone; none of home, card or commander pages says "MTG", "EDH" or "Magic: The Gathering"; card descriptions start with raw oracle text ("{T}: Add {C}{C}.")
 - [ ] **Index the tools:** `/deck` and Build are `noindex`; give them a canonical, a keyword title and server-rendered copy, `noindex` only with deck state in the query
 - [ ] **Mobile LCP 6.6–7.8 s (lab):** the art header's image isn't discoverable from the first HTML (behind Suspense, no `fetchpriority`); commander pages send 690 KB of HTML and 4 MB in all

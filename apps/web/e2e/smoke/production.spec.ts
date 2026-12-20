@@ -49,10 +49,9 @@ async function expectImagesLoaded(page: Page) {
   const images = page.locator('img[src*="cards.scryfall.io"]');
   await expect(images.first()).toBeVisible({ timeout: PAGE_TIMEOUT_MS });
   await expect
-    .poll(
-      () => images.evaluateAll((imgs) => (imgs as HTMLImageElement[]).filter((img) => img.complete && img.naturalWidth === 0).length),
-      { timeout: PAGE_TIMEOUT_MS },
-    )
+    .poll(() => images.evaluateAll((imgs) => (imgs as HTMLImageElement[]).filter((img) => img.complete && img.naturalWidth === 0).length), {
+      timeout: PAGE_TIMEOUT_MS,
+    })
     .toBe(0);
 }
 
@@ -111,9 +110,15 @@ test("robots.txt and the sitemap list the public pages", async ({ request }) => 
   expect(robots.status()).toBe(200);
   expect(await robots.text()).toContain("sitemap.xml");
 
-  const sitemap = await request.get("/sitemap.xml", { timeout: PAGE_TIMEOUT_MS });
-  expect(sitemap.status()).toBe(200);
-  const xml = await sitemap.text();
-  expect(xml).toContain("/commander/");
-  expect(xml).toContain("/card/sol-ring</loc>");
+  // An index of one file per section.
+  const index = await request.get("/sitemap.xml", { timeout: PAGE_TIMEOUT_MS });
+  expect(index.status()).toBe(200);
+  expect(await index.text()).toContain("/sitemaps/cards.xml</loc>");
+
+  const commanders = await request.get("/sitemaps/commanders.xml", { timeout: PAGE_TIMEOUT_MS });
+  expect(commanders.status()).toBe(200);
+  expect(await commanders.text()).toContain("/commander/");
+  const cards = await request.get("/sitemaps/cards.xml", { timeout: PAGE_TIMEOUT_MS });
+  expect(cards.status()).toBe(200);
+  expect(await cards.text()).toContain("/card/sol-ring</loc>");
 });

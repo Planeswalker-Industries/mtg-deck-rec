@@ -6,7 +6,7 @@ import { loadCardAlternatives, loadCardPage, type CardAlternatives, type CardPag
 import { loadCommanderIndex, loadPopularCommanders, type CommanderIndexEntry, type PopularCommander } from "./commander-index";
 import { loadCommanderPage, type CommanderPage } from "./commander-page";
 import { loadCorpusConfig, loadTopdeckCounted } from "./corpus";
-import { indexedByDecks, loadIndexedCardSlugs } from "./indexing";
+import { indexedByDecks, loadIndexedCards, type IndexedCard } from "./indexing";
 import { type HomeShowcase, loadHomeShowcase } from "./home-showcase";
 import { sharedCollection } from "./account-collection";
 import { loadBracketBasics } from "./brackets";
@@ -81,19 +81,20 @@ export async function getCorpusCredits(): Promise<CorpusCredits> {
 }
 
 /**
- * The sitemap's pages: the indexed card and commander pages (`indexedByDecks`, the same rule their pages' robots
- * follow), and every commander slug, which the /commanders letter pages list whatever their deck count.
+ * What the sitemaps list: the indexed card and commander pages (`indexedByDecks`, the same rule their pages' robots
+ * follow) with when each last changed, and the full commander index, which the /commanders letter pages list whatever
+ * their deck count.
  */
-export async function getSitemapSlugs(): Promise<{ cards: string[]; commanders: string[]; listedCommanders: string[] }> {
+export async function getSitemapData(): Promise<{ cards: IndexedCard[]; commanders: CommanderIndexEntry[]; index: CommanderIndexEntry[] }> {
   "use cache";
   cacheLife("days");
   cacheTag("catalog", "corpus");
   const db = createPublicClient();
   const [{ settings }, index] = await Promise.all([loadCorpusConfig(db), getCommanderIndex()]);
   return {
-    cards: await loadIndexedCardSlugs(db, settings),
-    commanders: index.filter((entry) => indexedByDecks(entry.deckCount, settings)).map((entry) => entry.slug),
-    listedCommanders: index.map((entry) => entry.slug),
+    cards: await loadIndexedCards(db, settings),
+    commanders: index.filter((entry) => indexedByDecks(entry.deckCount, settings)),
+    index,
   };
 }
 

@@ -17,6 +17,8 @@ export interface CommanderIndexEntry {
   name: string;
   identity: ColorIdentity;
   deckCount: number;
+  /** When its page's stats were last recomputed (`commander_stats.computed_at`, rewritten only when they change). */
+  computedAt: string;
   /** The first commander's card, whose image stands for the key. */
   leadId: number;
   /** The second commander's front-face name, for a pair. */
@@ -75,7 +77,7 @@ export async function loadCommanderIndex(db: PublicClient): Promise<CommanderInd
     const { data, error } = await db
       .from("commander_keys")
       .select(
-        "slug, color_identity, commander_1, c1:cards!commander_keys_commander_1_fkey(name), c2:cards!commander_keys_commander_2_fkey(name), commander_stats!inner(deck_count)",
+        "slug, color_identity, commander_1, c1:cards!commander_keys_commander_1_fkey(name), c2:cards!commander_keys_commander_2_fkey(name), commander_stats!inner(deck_count, computed_at)",
       )
       .gt("commander_stats.deck_count", 0)
       .order("slug")
@@ -90,6 +92,7 @@ export async function loadCommanderIndex(db: PublicClient): Promise<CommanderInd
         name: commanderKeyName(row.c1.name, row.c2?.name ?? null),
         identity: maskToIdentity(row.color_identity),
         deckCount: row.commander_stats.deck_count,
+        computedAt: row.commander_stats.computed_at,
         leadId: row.commander_1,
         partner: row.c2 ? frontName(row.c2.name) : null,
       });
