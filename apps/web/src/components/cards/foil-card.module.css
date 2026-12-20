@@ -1,0 +1,46 @@
+.surface {
+  position: relative;
+  isolation: isolate;
+  border-radius: 4.75% / 3.4%;
+}
+
+/* Leave the artist line clear. Keep the travelling reflection brightest over the illustration. */
+.surface::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  background:
+    radial-gradient(ellipse at calc(50% + 48% * var(--foil-x, -0.4)) calc(44% + 40% * var(--foil-y, -0.3)), #fff9, transparent 35%),
+    repeating-linear-gradient(116deg, #ff80bb, #ffd071 7%, #80faca 14%, #7bcaff 21%, #b494ff 28%, #ff80bb 35%);
+  background-size:
+    100% 100%,
+    220% 160%;
+  background-position:
+    center,
+    calc(50% + var(--foil-x, 0) * 45%) calc(50% + var(--foil-y, 0) * 50%);
+  mix-blend-mode: color-dodge;
+  opacity: 0.42;
+  mask-image: linear-gradient(#0007, black 18% 48%, #0005 63% 88%, transparent 94%);
+}
+.surface[data-finish="etched"]::after {
+  background-image:
+    repeating-linear-gradient(118deg, #fbe9aa66, transparent 1px 3px),
+    linear-gradient(115deg, #a77b42, #fff1b4 32%, #938676 50%, #ffe7a3 68%, #967440);
+  mix-blend-mode: screen;
+  opacity: 0.36;
+}
+.tilt {
+  max-width: calc(78dvh * 488 / 680);
+  margin-inline: auto;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .tilt {
+    transform: perspective(1050px) rotateX(calc(-10deg * var(--foil-y, 0))) rotateY(calc(12deg * var(--foil-x, 0)));
+    transition: transform 120ms ease-out;
+  }
+  .tilt::after {
+    transition: background-position 120ms ease-out;
+  }
+}

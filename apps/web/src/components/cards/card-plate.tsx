@@ -7,6 +7,8 @@ import { Check, Crown, Minus, Plus, Repeat2, Trash2 } from "lucide-react";
 import type { CardSummary } from "@mtg/core/contract";
 import { cn } from "cn";
 import { useShownCard } from "./card-printings";
+import { FoilCard } from "./foil-card";
+import type { Finish } from "@mtg/core/contract";
 import { DealtCard } from "./dealt-card";
 import { usePlateCascade } from "./use-plate-cascade";
 import { ZoomableCard, type ZoomPrintings } from "@/components/cards/card-zoom";
@@ -103,12 +105,14 @@ export function CardPlate({
   onSwipeAway,
   className,
   tourTarget,
+  finish,
   printings,
   href,
 }: {
   /** The card's page, opened from the enlarged card (not where the plate is a choice, `onSelect`). */
   href?: string | undefined;
   /** Printings the enlarged card flips through (the collection's owned printings). */
+  finish?: Finish | undefined;
   printings?: (() => ZoomPrintings | undefined) | undefined;
   /** The plate's `data-tour` id, for the tours: on the part a tap selects or enlarges, never the row's buttons. */
   tourTarget?: string | undefined;
@@ -276,6 +280,7 @@ export function CardPlate({
           card={card}
           hover={false}
           tourTarget={tourTarget}
+          finish={finish}
           printings={printings}
           href={href}
           // A row doesn't lift under the pointer like a loose card: the floating preview is its hover.
@@ -319,7 +324,9 @@ export function CardPlate({
             className={`pointer-events-none fixed z-60 ${CARD_CORNERS} shadow-lift`}
             style={{ top: preview.top, left: preview.left, width: PREVIEW_WIDTH_PX }}
           >
-            <DealtCard card={card} variant="normal" alt="" sizes={`${PREVIEW_WIDTH_PX}px`} eager alwaysTurn />
+            <FoilCard finish={finish} interactive>
+              <DealtCard card={card} variant="normal" alt="" sizes={`${PREVIEW_WIDTH_PX}px`} eager alwaysTurn />
+            </FoilCard>
           </div>,
           document.body,
         )}

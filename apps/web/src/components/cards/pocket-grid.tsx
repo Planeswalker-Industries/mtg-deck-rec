@@ -6,6 +6,8 @@ import type { Route } from "next";
 import Link from "next/link";
 import { displayName } from "@/lib/cards";
 import { CardBack } from "@/components/deck/card-back";
+import { FoilCard } from "./foil-card";
+import type { Finish } from "@mtg/core/contract";
 import { DealtCard } from "./dealt-card";
 import { ZoomableCard, type ZoomPrintings } from "./card-zoom";
 import { OwnedCorner } from "./owned-corner";
@@ -35,6 +37,7 @@ export interface PocketItem {
   /** The pocket's `data-tour` id, for the tours: on the part a tap selects or follows. */
   tourTarget?: string;
   /** Printings the enlarged card flips through (the collection's owned printings); needs `zoomable`. */
+  finish?: Finish | undefined;
   printings?: () => ZoomPrintings | undefined;
 }
 
@@ -153,14 +156,16 @@ export function PocketGrid({
         {items.map((item) => {
           const content = (
             <>
-              <MarkedImage
-                card={item.card}
-                mark={item.mark}
-                owned={item.owned ?? false}
-                found={item.found ?? false}
-                // Pressable zoomable pockets put the magnifier in the image's top-left corner.
-                belowZoom={zoomable && (onSelect !== undefined || item.href !== undefined)}
-              />
+              <FoilCard finish={item.finish}>
+                <MarkedImage
+                  card={item.card}
+                  mark={item.mark}
+                  owned={item.owned ?? false}
+                  found={item.found ?? false}
+                  // Pressable zoomable pockets put the magnifier in the image's top-left corner.
+                  belowZoom={zoomable && (onSelect !== undefined || item.href !== undefined)}
+                />
+              </FoilCard>
               <span className={cn("mt-1.5 line-clamp-2 text-sm leading-tight font-semibold", item.found && "text-muted-foreground")}>
                 {item.found && <span className="sr-only">Found: </span>}
                 {displayName(item.card)}
@@ -199,6 +204,7 @@ export function PocketGrid({
                 <ZoomableCard
                   card={item.card}
                   trigger={onSelect ? "icon" : "tap"}
+                  finish={item.finish}
                   printings={item.printings}
                   href={onSelect ? undefined : item.href}
                   magnifier={!onSelect && item.href !== undefined}

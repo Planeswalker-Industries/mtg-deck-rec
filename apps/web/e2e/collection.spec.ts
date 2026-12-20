@@ -238,6 +238,39 @@ test("browses a collection by name, color and type", async ({ page }) => {
   await clearCollectionFromPage(page);
 });
 
+test("filters mixed finishes by copy and restores the full card when cleared", async ({ page }) => {
+  await page.goto("/collection/import");
+  await page.getByLabel("Collection import").fill("3 Sol Ring\n2 Sol Ring *F*\n1 Arcane Signet *E*");
+  await page.getByRole("button", { name: "Import collection" }).click();
+  await page.getByRole("link", { name: "Browse your collection" }).click({ timeout: COLLECTION_WAIT_MS });
+  const artifacts = page.getByRole("list", { name: "Artifacts" });
+  await expect(artifacts.getByText("×5")).toBeVisible({ timeout: COLLECTION_WAIT_MS });
+
+  // Copies imported by name can have different finishes even without a printing id.
+  await page.getByRole("button", { name: "Enlarge Sol Ring" }).click();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByText(/Foil · ×2/)).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  await openCollectionFilters(page);
+  const finish = page.getByRole("combobox", { name: "Finish" });
+  await finish.click();
+  await page.getByRole("option", { name: "Foil", exact: true }).click();
+  await expect(artifacts.getByText("×2")).toBeVisible();
+  await expect(artifacts.getByText("Arcane Signet")).toBeHidden();
+  await finish.click();
+  await page.getByRole("option", { name: "Etched" }).click();
+  await expect(artifacts.getByText("Arcane Signet")).toBeVisible();
+  await expect(artifacts.getByText("Sol Ring")).toBeHidden();
+  await finish.click();
+  await page.getByRole("option", { name: "Nonfoil" }).click();
+  await expect(artifacts.getByText("×3")).toBeVisible();
+  await closeCollectionFilters(page);
+  await page.getByRole("button", { name: "Clear filters" }).first().click();
+  await expect(artifacts.getByText("×5")).toBeVisible();
+  await expect(artifacts.getByText("Arcane Signet")).toBeVisible();
+});
+
 test("edits a browser collection by hand, and the edits stay", async ({ page }) => {
   await page.goto("/collection/import");
   await page.getByLabel("Collection import").fill("2 Sol Ring\n1 Chulane, Teller of Tales");

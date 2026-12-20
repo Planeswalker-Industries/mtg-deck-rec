@@ -1,10 +1,19 @@
-import { cardSearchText, ownedPrintings, printingImages, shownPrinting, type OwnedPrinting } from "@mtg/core/collection";
+import {
+  cardSearchText,
+  matchesSet,
+  ownedPrintings,
+  printingImages,
+  shownPrinting,
+  type OwnedPrinting,
+  type SetFilter,
+} from "@mtg/core/collection";
 import type {
   CardSummary,
   CollectionCardDetail,
   CollectionEntry,
   CollectionPrintingCopies,
   CollectionPrintingDetail,
+  Finish,
   IsoDateTime,
   PrintingChoice,
 } from "@mtg/core/contract";
@@ -116,6 +125,32 @@ export function withPrinting(item: CollectionViewItem, choice: PrintingChoice | 
   return derive({ ...item, preferred: choice }, copiesOf(item), detailsOf(item));
 }
 
+/** Restrict the view to copies that satisfy both filters together, keeping the original preference intact. */
+export function matchingCopies(
+  item: CollectionViewItem,
+  finish: Finish | "all",
+  set: SetFilter,
+  majorCodes: ReadonlySet<string>,
+): CollectionViewItem | null {
+  if (finish === "all" && set.kind === "all") return item;
+  // Some older entries have set codes on the card but no details per printing.
+  const checkSet = set.kind !== "all" && item.printings.some((p) => p.setCode !== null);
+  if (!checkSet && !matchesSet(item.setCodes, set, majorCodes)) return null;
+  const printings = item.printings.filter(
+    (p) => (finish === "all" || p.finish === finish) && (!checkSet || (p.setCode !== null && matchesSet([p.setCode], set, majorCodes))),
+  );
+  if (!printings.length) return null;
+  if (printings.length === item.printings.length) return item;
+  const shown = shownPrinting(printings, item.preferred);
+  return {
+    ...item,
+    printings,
+    shown,
+    card: showAs(item.catalogCard, shown),
+    quantity: printings.reduce((n, p) => n + p.quantity, 0),
+  };
+}
+
 /**
  * The item at a new count, as the server's set_collection_card_quantity changes it: copies added go to the copies
  * matched by name alone, copies taken away come from those first, then from the least valuable printings. A reload
@@ -165,7 +200,7 @@ export function withDetail(item: CollectionViewItem, detail: CollectionCardDetai
   return fresh;
 }
 
-const FINISH_LABEL: Record<string, string> = { nonfoil: "", foil: "Foil", etched: "Etched" };
+const FINISH_LABEL: Record<Finish, string> = { nonfoil: "Nonfoil", foil: "Foil", etched: "Etched" };
 
 /** Which printing a copy is, in a few words: "C21 #263 · Foil · ×2 · $4.29". */
 export function printingLabel(p: OwnedPrinting, formatPrice: (usd: number) => string): string {
@@ -174,16 +209,13 @@ export function printingLabel(p: OwnedPrinting, formatPrice: (usd: number) => st
 }
 
 /**
- * The printings the card zoom can flip through: the owned ones with a known printing (copies matched by name alone
- * have no art of their own), each as the card would show, and which is showing now. Fewer than two: nothing to flip.
+ * Even copies matched by name alone can have different finishes. They share the catalog art, and can be
+ * previewed in the zoom, though only a known printing can be saved as a preference.
  */
 export function zoomPrintings(item: CollectionViewItem): { cards: CardSummary[]; printings: OwnedPrinting[]; index: number } | null {
-  const printings = item.printings.filter((p) => p.printingId !== null);
+  const { printings } = item;
   if (printings.length < 2) return null;
-  const cards = printings.map((p) => withPrinting(item, { printingId: p.printingId!, finish: p.finish }).card);
-  const index = Math.max(
-    0,
-    printings.findIndex((p) => p === item.shown || (p.printingId === item.shown?.printingId && p.finish === item.shown?.finish)),
-  );
+  const cards = printings.map((p) => showAs(item.catalogCard, p));
+  const index = item.shown ? printings.indexOf(item.shown) : 0;
   return { cards, printings, index };
 }

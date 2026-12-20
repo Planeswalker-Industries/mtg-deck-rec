@@ -1,0 +1,61 @@
+import { expect, test, type Page } from "./fixtures";
+
+async function importFoils(page: Page) {
+  await page.goto("/collection/import");
+  await page.getByLabel("Collection import").fill("3 Sol Ring *F*\n1 Sol Ring\n1 Arcane Signet *E*");
+  await page.getByRole("button", { name: "Import collection" }).click();
+  await page.getByRole("link", { name: "Browse your collection" }).click({ timeout: 30_000 });
+  await expect(page.getByRole("list", { name: "Artifacts" }).getByText("Foil")).toBeVisible({ timeout: 30_000 });
+  const enlarge = page.getByRole("button", { name: "Enlarge Sol Ring" });
+  if (await page.evaluate(() => navigator.maxTouchPoints > 0)) await enlarge.tap();
+  else await enlarge.click();
+  const dialog = page.getByRole("dialog", { name: "Sol Ring, enlarged" });
+  await expect(dialog.locator('[data-finish="foil"]')).toBeVisible();
+  return dialog;
+}
+
+test("the enlarged foil follows the mouse across the viewport and respects reduced motion", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  const dialog = await importFoils(page);
+  const foil = dialog.locator('[data-finish="foil"]');
+  await page.mouse.move(10, 12);
+  await expect.poll(() => foil.evaluate((el) => parseFloat((el as HTMLElement).style.getPropertyValue("--foil-x")))).toBeLessThan(0);
+  await page.mouse.move(370, 750);
+  await expect.poll(() => foil.evaluate((el) => parseFloat((el as HTMLElement).style.getPropertyValue("--foil-x")))).toBeGreaterThan(0);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(foil).toHaveCSS("transform", "none");
+  await page.keyboard.press("ArrowRight");
+  await expect(foil).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await page.getByRole("button", { name: "Enlarge Arcane Signet" }).click();
+  await expect(page.getByRole("dialog").locator('[data-finish="etched"]')).toBeVisible();
+});
+
+test.describe("touch", () => {
+  test.use({ hasTouch: true, isMobile: true, reducedMotion: "no-preference" });
+  test("holding the backdrop tilts without changing printing, then a quick swipe flips", async ({ page }) => {
+    const dialog = await importFoils(page);
+    const foil = dialog.locator('[data-finish="foil"]');
+    const session = await page.context().newCDPSession(page);
+    const touch = (type: "touchStart" | "touchMove" | "touchEnd", x = 0, y = 0) =>
+      session.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
+    await touch("touchStart", 12, 40);
+    // Cross the hold threshold before dragging across the backdrop.
+    await page.waitForTimeout(400);
+    await touch("touchMove", 330, 160);
+    await expect.poll(() => foil.evaluate((el) => parseFloat((el as HTMLElement).style.getPropertyValue("--foil-x")))).toBeGreaterThan(0);
+    await touch("touchEnd");
+    await expect(foil).toBeVisible();
+    await expect.poll(() => foil.evaluate((el) => (el as HTMLElement).style.getPropertyValue("--foil-x"))).toBe("");
+    await touch("touchStart", 305, 420);
+    await touch("touchMove", 120, 430);
+    // Pause before lifting so Chrome does not interpret the next tap as stopping a fling.
+    await page.waitForTimeout(100);
+    await touch("touchEnd");
+    await expect(foil).toHaveCount(0);
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole("button", { name: "Close" }).tap();
+    await expect(dialog).toBeHidden();
+  });
+});

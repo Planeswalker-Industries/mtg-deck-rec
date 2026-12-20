@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { Minus, Plus, Search, Trash2 } from "lucide-react";
 import type { CardSummary } from "@mtg/core/contract";
 import { MAX_SEARCH_QUERY_CHARS } from "@mtg/core/schemas";
+import { FoilCard } from "@/components/cards/foil-card";
 import { DealtCard } from "@/components/cards/dealt-card";
 import { ZoomableCard } from "@/components/cards/card-zoom";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -74,8 +75,10 @@ export function EditableCards({ label, items, editor }: { label: string; items: 
       {items.map((item) => (
         // A card taken out stays here, faded, until editing is done, so the grid never shifts under the finger.
         <li key={item.catalogCard.id} className={cn("flex min-w-0 flex-col gap-1", item.quantity === 0 && "opacity-50")}>
-          <ZoomableCard card={item.card}>
-            <DealtCard card={item.card} variant="normal" alt="" sizes="(min-width: 1024px) 160px, 30vw" />
+          <ZoomableCard card={item.card} finish={item.shown?.finish}>
+            <FoilCard finish={item.shown?.finish}>
+              <DealtCard card={item.card} variant="normal" alt="" sizes="(min-width: 1024px) 160px, 30vw" />
+            </FoilCard>
           </ZoomableCard>
           <span className="line-clamp-2 text-sm leading-tight font-semibold">
             {item.quantity === 0 && <span className="sr-only">Removed: </span>}

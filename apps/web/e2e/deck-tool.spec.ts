@@ -96,6 +96,44 @@ test("analyzes the sample deck, and the deckbuilder swaps a card for a replaceme
   await expect(sheet).toBeHidden();
   await expect(deckList.getByRole("button", { name: `Remove ${replacement}` })).toBeVisible();
   await expect(deckList.getByRole("button", { name: `Remove ${target}` })).toHaveCount(0);
+  // A swap is one reversible edit, even though it changes two cards.
+  await recs.getByRole("button", { name: /^Undo replacing / }).click();
+  await expect(deckList.getByRole("button", { name: `Remove ${target}` })).toBeVisible();
+  await expect(deckList.getByRole("button", { name: `Remove ${replacement}` })).toHaveCount(0);
+});
+
+test("deck history restores removed cards, respects text undo, and forgets a discarded branch", async ({ page }) => {
+  const recs = await openDeckbuilder(page);
+  const history = recs.getByRole("group", { name: "Deck history" });
+  const undo = history.getByRole("button", { name: /^Undo/ });
+  const redo = history.getByRole("button", { name: /^Redo/ });
+  const deckList = recs.getByRole("region", { name: "Deck list" });
+  const ring = deckList.getByRole("button", { name: "Remove Sol Ring" });
+  const signet = deckList.getByRole("button", { name: "Remove Arcane Signet" });
+  await expect(undo).toBeDisabled();
+  await expect(redo).toBeDisabled();
+  await ring.click();
+  await expect(undo).toHaveAccessibleName("Undo removing Sol Ring");
+  await page.getByRole("textbox", { name: "Deck name" }).press("Control+z");
+  await expect(ring).toHaveCount(0);
+  await undo.click();
+  await expect(ring).toBeVisible();
+  await expect(redo).toHaveAccessibleName("Redo removing Sol Ring");
+  await redo.press("Control+Shift+z");
+  await expect(ring).toHaveCount(0);
+  await undo.press("Control+z");
+  await expect(ring).toBeVisible();
+  await signet.click();
+  await expect(redo).toBeDisabled();
+  await expect(undo).toHaveAccessibleName("Undo removing Arcane Signet");
+  const commanders = deckList.getByRole("list", { name: "Commanders" });
+  const remove = commanders.getByRole("button", { name: /^Remove / }).first();
+  await remove.click();
+  await expect(deckList.getByText(/No commander yet/)).toBeVisible();
+  // Wait past the editor's 1.5s auto-commit. A premature parse would replace the editor with the picker.
+  await page.waitForTimeout(2_000);
+  await undo.click();
+  await expect(remove).toBeVisible();
 });
 
 test("the deckbuilder adds the only search result on Enter, then empties the box for the next card", async ({ page }) => {
@@ -117,6 +155,50 @@ test("the deckbuilder adds the only search result on Enter, then empties the box
   // On a phone the deck list is the other tab, so it is looked for hidden too.
   const deckList = recs.getByRole("region", { name: "Deck list", includeHidden: true });
   await expect(deckList.getByRole("button", { name: `Remove ${name}`, includeHidden: true })).toBeAttached();
+});
+
+test("the search box lets the player choose between matches without guessing or losing focus", async ({ page }) => {
+  const { recs, search } = await openCardSearch(page);
+  const box = search.getByRole("searchbox", { name: "Card name" });
+  const results = search.getByRole("list", { name: "Search results" });
+  await search.getByRole("button", { name: "Creatures" }).click();
+  const additions = results.getByRole("button", { name: /^Add / });
+  await expect(additions.nth(1)).toBeVisible({ timeout: 60_000 });
+  const second = (await additions.nth(1).getAttribute("aria-label"))!.replace(/^Add /, "");
+  await box.press("Enter");
+  await expect(additions.nth(1)).toHaveAccessibleName(`Add ${second}`);
+  await box.press("ArrowDown");
+  await box.press("ArrowDown");
+  const picked = results.locator('[aria-current="true"]');
+  await expect(picked.getByRole("button", { name: `Add ${second}`, exact: true })).toBeVisible();
+  await expect(box).toBeFocused();
+  await box.press("Escape");
+  await expect(picked).toHaveCount(0);
+  await box.press("ArrowUp");
+  await expect(picked).toHaveCount(1);
+  await box.press("ArrowDown");
+  await box.press("ArrowDown");
+  await box.press("Enter");
+  await expect(box).toBeFocused();
+  await expect(search.getByRole("button", { name: "Creatures" })).toHaveAttribute("aria-pressed", "true");
+  const deckList = recs.getByRole("region", { name: "Deck list", includeHidden: true });
+  await expect(deckList.getByRole("button", { name: `Remove ${second}`, includeHidden: true })).toBeAttached();
+});
+
+test("a commander search puts the selected card in the command zone on Enter", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const { recs, search } = await openCardSearch(page);
+  const commanders = recs.getByRole("list", { name: "Commanders", exact: true });
+  const remove = commanders.getByRole("button", { name: /^Remove / }).first();
+  const name = (await remove.getAttribute("aria-label"))!.replace(/^Remove /, "");
+  await remove.click();
+  await expect(commanders).toHaveCount(0);
+  const box = search.getByRole("searchbox", { name: "Card name" });
+  await box.fill(name);
+  await expect(search.getByRole("button", { name: `Make ${name} the commander` })).toBeVisible({ timeout: 60_000 });
+  await box.press("Enter");
+  await expect(commanders.getByRole("button", { name: `Remove ${name}` })).toBeVisible();
+  await expect(box).toHaveValue("");
 });
 
 test("the deckbuilder's land buttons add a basic land in the commander's colours", async ({ page }) => {

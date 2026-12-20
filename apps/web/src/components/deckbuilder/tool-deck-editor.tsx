@@ -62,6 +62,8 @@ export function ToolDeckEditor({
     committedRef.current = onCommitted;
   });
   const analysis = tool.analysis;
+  // The latest parse loses a removed card's printing. Keep it available for Undo until a different list opens.
+  const listed = useRef(tool.listed);
   const initialCards: CardSummary[] = [
     ...tool.lines.flatMap(({ resolution }) => (resolution.status === "resolved" ? [resolution.card] : [])),
     ...(analysis?.commanderKey.commanders ?? []),
@@ -73,8 +75,10 @@ export function ToolDeckEditor({
     onChange: (next, cards) => {
       if (timer.current) clearTimeout(timer.current);
       // A printing a line named stays on it (v51).
-      pending.current = decklistFor(next, (id) => cards.get(id)?.name ?? null, toolRef.current.listed);
-      timer.current = setTimeout(() => void flush(), COMMIT_DEBOUNCE_MS);
+      pending.current = decklistFor(next, (id) => cards.get(id)?.name ?? null, listed.current);
+      // Parsing a list without a commander opens the picker and unmounts this editor. Leave time to
+      // choose a new commander or undo the removal. Save and leaving the editor still flush it.
+      timer.current = next.commanders.length ? setTimeout(() => void flush(), COMMIT_DEBOUNCE_MS) : null;
     },
   });
 
@@ -106,7 +110,5 @@ export function ToolDeckEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  return (
-    <DeckBuilder builder={builder} analysis={analysis} swapContext={tool.context} showIssues={false} collection={collection} />
-  );
+  return <DeckBuilder builder={builder} analysis={analysis} swapContext={tool.context} showIssues={false} collection={collection} />;
 }

@@ -2,7 +2,7 @@
 
 import { useDeferredValue, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
-import type { CardSet, CollectionArt, PrintingChoice } from "@mtg/core/contract";
+import type { CardSet, CollectionArt, Finish, PrintingChoice } from "@mtg/core/contract";
 import {
   COLLECTION_GROUP_LABELS,
   COLLECTION_GROUPS,
@@ -28,7 +28,7 @@ import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, Sele
 import { formatUsd } from "@/lib/format";
 import { AddToCollection, EditableCards } from "./collection-edit";
 import { CollectionHeader, CollectionOwnerActions, CollectionSettings, saveCollectionArt } from "./collection-header";
-import { printingLabel, withPrinting, zoomPrintings, type CollectionViewItem } from "./collection-item";
+import { matchingCopies, printingLabel, withPrinting, zoomPrintings, type CollectionViewItem } from "./collection-item";
 import { RecentDecksReady } from "./recent-decks-drawer";
 import { useCollectionSharing } from "./collection-sharing";
 import { CollectionToast } from "./collection-toast";
@@ -280,7 +280,11 @@ function printingsFor(
   const zoom = zoomPrintings(item);
   if (!zoom) return undefined;
   return {
-    options: zoom.cards.map((card, i) => ({ card, label: printingLabel(zoom.printings[i]!, formatUsd) })),
+    options: zoom.cards.map((card, i) => ({
+      card,
+      finish: zoom.printings[i]!.finish,
+      label: printingLabel(zoom.printings[i]!, formatUsd),
+    })),
     index: zoom.index,
     onPick: (index) => {
       const picked = zoom.printings[index];
@@ -322,6 +326,9 @@ function CollectionBrowser({
   const [filters, setFilters] = useState<CardFilterValue>(EMPTY_CARD_FILTERS);
   const deferredQuery = useDeferredValue(filters.query);
   const [setValue, setSetValue] = useState(ALL_SETS);
+  const [finishValue, setFinishValue] = useState<Finish | "all">("all");
+  // Quantity edits apply to the whole card. Always show the full count until Done editing.
+  const finish = editing ? "all" : finishValue;
   const [collapsed, setCollapsed] = useState<ReadonlySet<CollectionGroup>>(new Set());
   const [view, setView] = useDeckView("collection");
   const [sort, setSort] = useCardSort("collection");
@@ -334,9 +341,12 @@ function CollectionBrowser({
     const setFilter = toSetFilter(setValue);
     const matching = { ...filters, query: deferredQuery };
     const byGroup = new Map<CollectionGroup, CollectionViewItem[]>();
-    for (const item of items) {
-      if (!matchesSet(item.setCodes, setFilter, majorCodes)) continue;
-      if (!matchesCardFilters(item.card, item.searchText, matching)) continue;
+    for (const original of items) {
+      if (!matchesCardFilters(original.card, original.searchText, matching)) continue;
+      const item = editing
+        ? matchesSet(original.setCodes, setFilter, majorCodes) && original
+        : matchingCopies(original, finish, setFilter, majorCodes);
+      if (!item) continue;
       const group = collectionGroup(item.card.typeLine);
       const inGroup = byGroup.get(group);
       if (inGroup) inGroup.push(item);
@@ -346,15 +356,22 @@ function CollectionBrowser({
       const inGroup = byGroup.get(group);
       return inGroup ? [{ group, items: sortCards(inGroup, sort, (item) => item.card) }] : [];
     });
-  }, [items, filters, setValue, majorCodes, deferredQuery, sort]);
+  }, [items, filters, setValue, editing, finish, majorCodes, deferredQuery, sort]);
 
   const shown = groups.reduce((n, g) => n + g.items.length, 0);
-  const filtering = hasCardFilters(filters) || setValue !== ALL_SETS;
+  const filtering = hasCardFilters(filters) || setValue !== ALL_SETS || finish !== "all";
   const allCollapsed = groups.length > 0 && groups.every((g) => collapsed.has(g.group));
 
   function clearFilters() {
     setFilters(EMPTY_CARD_FILTERS);
     setSetValue(ALL_SETS);
+    setFinishValue("all");
+  }
+
+  function choosePrinting(item: CollectionViewItem, choice: PrintingChoice | null) {
+    // A filtered view can omit other finishes. Save against the complete item, including those copies.
+    const original = items.find((i) => i.catalogCard.id === item.catalogCard.id);
+    if (original) onChoosePrinting(original, choice);
   }
 
   function toggleGroup(group: CollectionGroup) {
@@ -407,26 +424,41 @@ function CollectionBrowser({
           )
         }
         slot={
-          <Select value={setValue} onValueChange={setSetValue}>
-            <SelectTrigger aria-label="Set" className="w-full sm:w-64 sm:data-[size=default]:h-11">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={ALL_SETS}>All sets</SelectItem>
-              {majorSets.length > 0 && <SelectSeparator />}
-              {majorSets.map((s) => (
-                <SelectItem key={s.code} value={`${SET_PREFIX}${s.code}`}>
-                  {s.name}
-                </SelectItem>
-              ))}
-              {hasOtherSets && (
-                <>
-                  <SelectSeparator />
-                  <SelectItem value={OTHER_SETS}>Promos, Secret Lair and other printings</SelectItem>
-                </>
-              )}
-            </SelectContent>
-          </Select>
+          <div className="flex min-w-0 items-center gap-2 sm:flex-1 lg:flex-none">
+            <Select value={setValue} onValueChange={setSetValue}>
+              <SelectTrigger aria-label="Set" className="min-w-0 flex-1 sm:data-[size=default]:h-11 lg:w-48 lg:flex-none xl:w-64">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ALL_SETS}>All sets</SelectItem>
+                {majorSets.length > 0 && <SelectSeparator />}
+                {majorSets.map((s) => (
+                  <SelectItem key={s.code} value={`${SET_PREFIX}${s.code}`}>
+                    {s.name}
+                  </SelectItem>
+                ))}
+                {hasOtherSets && (
+                  <>
+                    <SelectSeparator />
+                    <SelectItem value={OTHER_SETS}>Promos, Secret Lair and other printings</SelectItem>
+                  </>
+                )}
+              </SelectContent>
+            </Select>
+            {!editing && (
+              <Select value={finish} onValueChange={(value) => setFinishValue(value as Finish | "all")}>
+                <SelectTrigger aria-label="Finish" className="w-27 sm:data-[size=default]:h-11 md:w-32">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All finishes</SelectItem>
+                  <SelectItem value="foil">Foil</SelectItem>
+                  <SelectItem value="etched">Etched</SelectItem>
+                  <SelectItem value="nonfoil">Nonfoil</SelectItem>
+                </SelectContent>
+              </Select>
+            )}
+          </div>
         }
       />
 
@@ -456,7 +488,8 @@ function CollectionBrowser({
                     key={item.catalogCard.id}
                     card={item.card}
                     quantity={item.quantity}
-                    printings={() => printingsFor(item, onChoosePrinting)}
+                    finish={item.shown?.finish}
+                    printings={() => printingsFor(item, choosePrinting)}
                     trailing={<PlatePrinting item={item} />}
                     href={`/card/${item.catalogCard.slug}`}
                   />
@@ -469,10 +502,12 @@ function CollectionBrowser({
                 items={groupItems.map((item) => ({
                   card: item.card,
                   href: `/card/${item.catalogCard.slug}`,
-                  printings: () => printingsFor(item, onChoosePrinting),
+                  finish: item.shown?.finish,
+                  printings: () => printingsFor(item, choosePrinting),
                   caption: (
                     <span className="flex flex-wrap gap-x-2 text-muted-foreground">
                       {item.quantity > 1 && <span className="font-mono">×{item.quantity}</span>}
+                      <FinishLabel item={item} />
                       <Price item={item} />
                     </span>
                   ),
@@ -486,14 +521,19 @@ function CollectionBrowser({
   );
 }
 
+function FinishLabel({ item }: { item: CollectionViewItem }) {
+  const finish = item.shown?.finish;
+  if (!finish || finish === "nonfoil") return null;
+  return <span>{finish === "foil" ? "Foil" : "Etched"}</span>;
+}
+
 /** A list row's end: the printing it shows (set and finish, from sm up) and one copy's price. */
 function PlatePrinting({ item }: { item: CollectionViewItem }) {
   const p = item.shown;
-  const finish = p?.finish === "foil" ? "Foil" : p?.finish === "etched" ? "Etched" : null;
   return (
     <span className="flex items-center gap-2 px-2 text-sm whitespace-nowrap text-muted-foreground">
       {p?.setCode && <span className="font-mono max-sm:hidden">{p.setCode}</span>}
-      {finish && <span className="max-sm:hidden">{finish}</span>}
+      <FinishLabel item={item} />
       <Price item={item} />
     </span>
   );
