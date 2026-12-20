@@ -11,7 +11,8 @@ import { CardBack } from "@/components/deck/card-back";
 import { DealtCard } from "./dealt-card";
 import { ZoomableCard, type ZoomPrintings } from "./card-zoom";
 import { OwnedCorner } from "./owned-corner";
-import { FOCUS_RING, GRID_COLUMNS, PHONE_HIT_AREA } from "@/lib/constants";
+import { InFrames } from "./plate-in-frames";
+import { CARD_SHAPE, FOCUS_RING, GRID_COLUMNS, PHONE_HIT_AREA } from "@/lib/constants";
 
 export interface PocketItem {
   card: CardSummary;
@@ -148,6 +149,7 @@ export function PocketGrid({
   onFollow,
   zoomable = false,
   deferFaces = false,
+  immediateCount,
 }: {
   items: PocketItem[];
   label: string;
@@ -170,11 +172,16 @@ export function PocketGrid({
    * window's margin doesn't reach, and the browser's own lazy loading fetches ahead better there.
    */
   deferFaces?: boolean;
+  /**
+   * For a long grid (a whole collection): the pockets past this many mount a few a frame (`InFrames`), blank until
+   * their turn, instead of all in one task. Unset, every pocket mounts at once.
+   */
+  immediateCount?: number;
 }) {
   return (
     <div className="@container">
       <ul aria-label={label} className={GRID_COLUMNS}>
-        {items.map((item) => {
+        {items.map((item, index) => {
           const image = (
             <MarkedImage
               card={item.card}
@@ -237,8 +244,9 @@ export function PocketGrid({
           ) : (
             <div className={cn("p-1", item.href && "rounded-lg transition-colors hover:bg-sleeve/70")}>{content}</div>
           );
-          return (
-            <li key={item.href ?? item.card.id} className="min-w-0">
+          const key = item.href ?? item.card.id;
+          const pocketItem = (
+            <li key={key} className="min-w-0">
               {linkedZoom ? (
                 <div className="rounded-lg p-1 transition-colors hover:bg-sleeve/70">
                   <ZoomableCard
@@ -281,6 +289,24 @@ export function PocketGrid({
               )}
               {item.footer && <div className="px-1 text-xs leading-snug">{item.footer}</div>}
             </li>
+          );
+          if (immediateCount === undefined) return pocketItem;
+          // Until its turn, the pocket is its card's room on the paper with the name under it, at about its height: no
+          // image, so a thousand of them cost little.
+          const waiting = (
+            <li aria-hidden data-pocket-placeholder className="min-w-0">
+              <div className="p-1">
+                <div className={cn(CARD_SHAPE, "w-full")} />
+                <span className={cn("mt-1.5", nameText)}>{name}</span>
+                {caption}
+              </div>
+              {item.footer && <div className="px-1 text-xs leading-snug">{item.footer}</div>}
+            </li>
+          );
+          return (
+            <InFrames key={key} immediate={index < immediateCount} waiting={waiting}>
+              {pocketItem}
+            </InFrames>
           );
         })}
       </ul>
