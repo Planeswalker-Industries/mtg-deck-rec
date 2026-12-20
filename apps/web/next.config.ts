@@ -1,17 +1,8 @@
 import type { NextConfig } from "next";
-import { HTML_LIMITED_BOT_UA_RE } from "next/dist/shared/lib/router/utils/html-bots";
 import { BUILD_DECK_HREF, DECK_TOOL_BUILD, DECK_TOOL_PARAM, DECK_TOOL_UPGRADE, UPGRADE_DECK_HREF } from "./src/lib/constants";
 
 // 31 days: public files keep their name only while their content stays the same; a changed image gets a new name.
 const IMAGE_CACHE_TTL_S = 2_678_400;
-
-/**
- * Crawlers that get each page's metadata in <head>, before the body. Next streams generateMetadata's tags into the
- * body for everyone else, Googlebot included (it renders JavaScript), but Google ignores a canonical found in the body
- * and only reads the title and description after its delayed render. Next's own list (which already holds
- * Google-InspectionTool), plus Googlebot.
- */
-const BLOCKING_METADATA_BOTS = new RegExp(`Googlebot|${HTML_LIMITED_BOT_UA_RE.source}`, "i");
 
 const nextConfig: NextConfig = {
   // Public pages must prerender a static shell and stay indexable; uncached reads go behind <Suspense>.
@@ -19,7 +10,9 @@ const nextConfig: NextConfig = {
   typedRoutes: true,
   // `next dev` would otherwise write its own AGENTS.md and CLAUDE.md into apps/web; apps/web/CLAUDE.md is hand-written.
   agentRules: false,
-  htmlLimitedBots: BLOCKING_METADATA_BOTS,
+  // No custom `htmlLimitedBots` (T154): adding Googlebot made Next leave its streamed metadata out, while Vercel still
+  // served it the cached page shell (it bypasses the cache only for Next's own bot list), so Googlebot got no title or
+  // canonical at all. Next's default streams them into the body for Googlebot, which renders the page.
   // The admin Tickets screen reads the repo's ticket list at request time (`lib/server/tickets.ts`), from outside this
   // app's folder, so the files are named for the route's trace.
   outputFileTracingIncludes: {
