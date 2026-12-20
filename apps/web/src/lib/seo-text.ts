@@ -1,6 +1,5 @@
 import type { CommanderLegality } from "@mtg/core/contract";
 import { SITE_NAME } from "@/lib/constants";
-import { formatPercent } from "@/lib/format";
 
 /*
  * Search-result titles and descriptions. Each page leads with its own name, then the words people search with
@@ -96,15 +95,15 @@ const NOT_PLAYABLE: Record<Exclude<CommanderLegality, "legal">, string> = {
 };
 
 /**
- * A card page's description: cards that do the same job, whether it is a Game Changer, then the commanders that play
- * it most, led by the one whose decks run it most often. The share is of that commander's decks, said with "whose
- * decks" so it can't read as the corpus's decks, or as the card's own decks (which would always be 100%).
+ * A card page's description: cards that do the same job, whether it is a Game Changer, then the commander whose decks
+ * run it most often. No percentage: in a snippet a share reads as ambiguous (of every deck, or of the card's own), so
+ * the page's tiles carry the numbers (owner, 2026-12-19). A name too long for the budget leaves the plain wording.
  */
 export function cardDescription(o: {
   name: string;
   legality: CommanderLegality;
   gameChanger: boolean;
-  topCommander: { names: string; inclusionRate: number } | null;
+  topCommander: { names: string } | null;
 }): string {
   const top = o.legality === "legal" ? o.topCommander : null;
   return fitDescription([
@@ -114,11 +113,6 @@ export function cardDescription(o: {
         : `${o.name} is ${NOT_PLAYABLE[o.legality]} in Commander (EDH). Cards that do the same job, with prices.`,
     ],
     o.gameChanger ? ["On the Game Changers list."] : [],
-    top
-      ? [
-          `The commanders that play it most, led by ${top.names}, whose decks run it ${formatPercent(top.inclusionRate)} of the time.`,
-          "The commanders that play it most.",
-        ]
-      : [],
+    top ? [`Most played with ${top.names}.`, "The commanders that play it most."] : [],
   ]);
 }

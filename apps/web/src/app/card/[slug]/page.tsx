@@ -9,12 +9,13 @@ import { Suspense } from "react";
 import { FlippableCardImage } from "@/components/cards/flippable-card-image";
 import { PocketGrid, PocketGridLoading, type PocketItem } from "@/components/cards/pocket-grid";
 import { RulesText } from "@/components/cards/rules-text";
+import { RunRate } from "@/components/cards/run-rate";
 import { GameChangerBadge } from "@/components/deck/card-label";
 import { ArtHeader } from "@/components/ui/art-header";
 import { ErrorText } from "@/components/ui/error-text";
 import { buttonVariants } from "@/components/ui/button";
 import { displayName } from "@/lib/cards";
-import { asOfSuffix, formatPercent, fromPrice } from "@/lib/format";
+import { asOfSuffix, fromPrice } from "@/lib/format";
 import { emptySwapMessage } from "@/lib/labels";
 import { CARD_PAGE_ALTERNATIVES } from "@/lib/server/card-page";
 import { logError } from "@/lib/server/error-log";
@@ -51,7 +52,7 @@ export async function generateMetadata({ params }: PageProps<"/card/[slug]">): P
     name,
     legality: card.legalCommander,
     gameChanger: card.gameChanger,
-    topCommander: top ? { names: top.commanders.map(displayName).join(" and "), inclusionRate: top.inclusionRate } : null,
+    topCommander: top ? { names: top.commanders.map(displayName).join(" and ") } : null,
   });
   const shareDescription = `The commanders whose decks play ${name} most, and cards that do the same job in Commander.`;
   return {
@@ -113,7 +114,7 @@ async function CardDetails({ params }: Pick<PageProps<"/card/[slug]">, "params">
         caption: (
           <span className="flex flex-col items-start gap-0.5">
             {partner && <span>with {displayName(partner)}</span>}
-            <span className="text-muted-foreground font-mono">{formatPercent(entry.inclusionRate)} inclusion</span>
+            <RunRate rate={entry.inclusionRate} />
           </span>
         ),
       },
