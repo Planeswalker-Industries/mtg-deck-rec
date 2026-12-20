@@ -1,0 +1,111 @@
+import { maskToIdentity } from "@mtg/core/commander";
+import type { CardSummary, ColorIdentity } from "@mtg/core/contract";
+import { displayName } from "../cards";
+import { fetchCardsById, toCardSummary } from "./cards";
+import type { PublicClient } from "./supabase";
+import { INDEX_LETTERS, indexLetterOf, type IndexLetter } from "../commander-letters";
+
+/** PostgREST's max_rows (supabase/config.toml): a longer read comes back cut to this, so the index reads in pages. */
+const PAGE_ROWS = 1000;
+/** Commanders on the /commanders grid: four rows of six on a desktop, enough to be a hub without a long scroll. */
+export const POPULAR_COMMANDERS = 24;
+
+/** One commander key (a commander, or a pair) with a page. */
+export interface CommanderIndexEntry {
+  slug: string;
+  /** Front-face names, a pair joined with "and". */
+  name: string;
+  identity: ColorIdentity;
+  deckCount: number;
+  /** The first commander's card, whose image stands for the key. */
+  leadId: number;
+  /** The second commander's front-face name, for a pair. */
+  partner: string | null;
+}
+
+/** A popular commander's tile: the first commander's card, its partner's name, its deck count. */
+export interface PopularCommander {
+  slug: string;
+  card: CardSummary;
+  partner: string | null;
+  deckCount: number;
+}
+
+/** "A // B" names show their front face, as on every other page. */
+const frontName = (name: string) => displayName({ name });
+
+/** A key's name for lists and links: "X", or "X and Y" for a pair. */
+export function commanderKeyName(first: string, second: string | null): string {
+  return second === null ? frontName(first) : `${frontName(first)} and ${frontName(second)}`;
+}
+
+const byName = new Intl.Collator("en", { sensitivity: "base", numeric: true });
+
+/** Each letter's commanders, by name; every letter is present, empty ones included. */
+export function groupByLetter(entries: readonly CommanderIndexEntry[]): Record<IndexLetter, CommanderIndexEntry[]> {
+  const groups = Object.fromEntries(INDEX_LETTERS.map((letter) => [letter, [] as CommanderIndexEntry[]])) as Record<
+    IndexLetter,
+    CommanderIndexEntry[]
+  >;
+  for (const entry of entries) groups[indexLetterOf(entry.slug)].push(entry);
+  for (const letter of INDEX_LETTERS) groups[letter].sort((a, b) => byName.compare(a.name, b.name) || a.slug.localeCompare(b.slug));
+  return groups;
+}
+
+/** How many commanders each letter holds. */
+export function letterCounts(slugs: readonly string[]): Record<IndexLetter, number> {
+  const counts = Object.fromEntries(INDEX_LETTERS.map((letter) => [letter, 0])) as Record<IndexLetter, number>;
+  for (const slug of slugs) counts[indexLetterOf(slug)] += 1;
+  return counts;
+}
+
+/** The most-built commander keys, most decks first; ties by slug so the grid doesn't reshuffle between reads. */
+export function topByDeckCount(entries: readonly CommanderIndexEntry[], limit: number): CommanderIndexEntry[] {
+  return [...entries].sort((a, b) => b.deckCount - a.deckCount || a.slug.localeCompare(b.slug)).slice(0, limit);
+}
+
+/**
+ * Every commander key with at least one deck of its own: the same set as `sitemap_slugs()`, so the index links every
+ * commander page the sitemap lists. Read in pages by slug, the response cap being smaller than the set.
+ */
+export async function loadCommanderIndex(db: PublicClient): Promise<CommanderIndexEntry[]> {
+  const entries: CommanderIndexEntry[] = [];
+  for (let from = 0; ; from += PAGE_ROWS) {
+    const { data, error } = await db
+      .from("commander_keys")
+      .select(
+        "slug, color_identity, commander_1, c1:cards!commander_keys_commander_1_fkey(name), c2:cards!commander_keys_commander_2_fkey(name), commander_stats!inner(deck_count)",
+      )
+      .gt("commander_stats.deck_count", 0)
+      .order("slug")
+      .range(from, from + PAGE_ROWS - 1);
+    if (error) throw new Error(`Loading the commander index failed: ${error.message}`);
+    for (const row of data) {
+      // A required foreign key, so always present (soft-deleted commanders included, as in `sitemap_slugs()`); the
+      // check only narrows the embed's type.
+      if (!row.c1) continue;
+      entries.push({
+        slug: row.slug,
+        name: commanderKeyName(row.c1.name, row.c2?.name ?? null),
+        identity: maskToIdentity(row.color_identity),
+        deckCount: row.commander_stats.deck_count,
+        leadId: row.commander_1,
+        partner: row.c2 ? frontName(row.c2.name) : null,
+      });
+    }
+    if (data.length < PAGE_ROWS) return entries;
+  }
+}
+
+/** The most-built commander keys with their first commander's card, for the /commanders grid. */
+export async function loadPopularCommanders(db: PublicClient, entries: readonly CommanderIndexEntry[]): Promise<PopularCommander[]> {
+  const top = topByDeckCount(entries, POPULAR_COMMANDERS);
+  const rows = await fetchCardsById(
+    db,
+    top.map((entry) => entry.leadId),
+  );
+  return top.flatMap((entry): PopularCommander[] => {
+    const row = rows.get(entry.leadId);
+    return row ? [{ slug: entry.slug, card: toCardSummary(row), partner: entry.partner, deckCount: entry.deckCount }] : [];
+  });
+}

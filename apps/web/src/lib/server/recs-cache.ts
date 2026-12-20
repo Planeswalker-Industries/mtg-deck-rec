@@ -3,6 +3,7 @@ import type { CardSummary, RecContext, SwapResult } from "@mtg/core/contract";
 import { bracketExclusions, mainDeckIds, monthOf, ownedOnly, rankSwaps, SHARED_SWAP_POOL, type SwapPool } from "@mtg/core/scoring";
 import { cacheLife, cacheTag } from "next/cache";
 import { loadCardAlternatives, loadCardPage, type CardAlternatives, type CardPageData } from "./card-page";
+import { loadCommanderIndex, loadPopularCommanders, type CommanderIndexEntry, type PopularCommander } from "./commander-index";
 import { loadCommanderPage, type CommanderPage } from "./commander-page";
 import { loadTopdeckCounted } from "./corpus";
 import { type HomeShowcase, loadHomeShowcase } from "./home-showcase";
@@ -88,6 +89,22 @@ export async function getSitemapSlugs(): Promise<{ cards: string[]; commanders: 
   const value = (data ?? {}) as { cards?: unknown; commanders?: unknown };
   const strings = (list: unknown) => (Array.isArray(list) ? list.filter((s): s is string => typeof s === "string") : []);
   return { cards: strings(value.cards), commanders: strings(value.commanders) };
+}
+
+/** Every commander key with a page, for the /commanders index. Same set and tags as the sitemap's commander slugs. */
+export async function getCommanderIndex(): Promise<CommanderIndexEntry[]> {
+  "use cache";
+  cacheLife("days");
+  cacheTag("catalog", "corpus");
+  return loadCommanderIndex(createPublicClient());
+}
+
+/** The most-built commanders with their cards, for the /commanders grid. */
+export async function getPopularCommanders(): Promise<PopularCommander[]> {
+  "use cache";
+  cacheLife("days");
+  cacheTag("catalog", "corpus");
+  return loadPopularCommanders(createPublicClient(), await getCommanderIndex());
 }
 
 /** Public commander page data. It only changes when the deck corpus is rebuilt (tag "corpus"). */

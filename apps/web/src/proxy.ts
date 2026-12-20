@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { isIndexLetter } from "@/lib/commander-letters";
 import type { Database } from "@/lib/server/database.types";
 import { logError, type RequestFacts } from "@/lib/server/error-log";
 import { fromIndex } from "@/lib/server/search-index";
@@ -7,9 +8,9 @@ import { createPublicClient, type PublicClient } from "@/lib/server/supabase";
 
 /**
  * Runs before pages and route handlers:
- * - Real 404s for card and commander pages. Those pages stream (Cache Components), so a slug they can't find would
- *   otherwise return 200 with noindex. The check only asks whether the page's row exists; database errors are left to
- *   the page.
+ * - Real 404s for card and commander pages, and for a /commanders/<letter> page outside the A–Z index. Those pages
+ *   stream (Cache Components), so a slug they can't find would otherwise return 200 with noindex. The check only asks
+ *   whether the page's row exists; database errors are left to the page.
  * - Keeps a signed-in visitor's session fresh. Server Components can't write cookies, so an expired access token is
  *   refreshed here. Visitors without a session cookie skip this entirely.
  * - The whole status story for /admin: signed-out visitors are redirected to sign in, and a signed-in visitor who
@@ -88,6 +89,11 @@ export async function proxy(request: NextRequest) {
     } catch (err) {
       logError({ area: `proxy.${section}Exists`, error: err, level: "warning" }, proxyFacts(request));
     }
+  }
+
+  // The A–Z index's letter pages: a fixed set, so an unknown one is a real 404 without a query.
+  if (section === "commanders" && slug && !isIndexLetter(slug)) {
+    return NextResponse.rewrite(new URL("/_missing", request.url));
   }
 
   return hasSessionCookie(request) ? refreshSession(request) : NextResponse.next();

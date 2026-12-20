@@ -9,7 +9,7 @@ import { CardBack } from "@/components/deck/card-back";
 import { DealtCard } from "./dealt-card";
 import { ZoomableCard, type ZoomPrintings } from "./card-zoom";
 import { OwnedCorner } from "./owned-corner";
-import { FOCUS_RING } from "@/lib/constants";
+import { FOCUS_RING, PHONE_HIT_AREA } from "@/lib/constants";
 
 export interface PocketItem {
   card: CardSummary;
@@ -22,8 +22,8 @@ export interface PocketItem {
    */
   mark?: "cut" | "add";
   /**
-   * The card's page. In a `zoomable` grid a press enlarges the card and the enlarged card links here (its magnifier
-   * stays, as a sign); otherwise the pocket itself is the link.
+   * The card's page. In a `zoomable` grid a press on the image enlarges the card (its magnifier stays, as a sign), and
+   * both the name under it and the enlarged card link here; otherwise the pocket itself is the link.
    */
   href?: string;
   /** Marks the card as owned (`OwnedCorner`); set only where owned and unowned cards mix. */
@@ -151,23 +151,34 @@ export function PocketGrid({
     <div className="@container">
       <ul aria-label={label} className={GRID_COLUMNS}>
         {items.map((item) => {
-          const content = (
+          const image = (
+            <MarkedImage
+              card={item.card}
+              mark={item.mark}
+              owned={item.owned ?? false}
+              found={item.found ?? false}
+              // Pressable zoomable pockets put the magnifier in the image's top-left corner.
+              belowZoom={zoomable && (onSelect !== undefined || item.href !== undefined)}
+            />
+          );
+          const name = (
             <>
-              <MarkedImage
-                card={item.card}
-                mark={item.mark}
-                owned={item.owned ?? false}
-                found={item.found ?? false}
-                // Pressable zoomable pockets put the magnifier in the image's top-left corner.
-                belowZoom={zoomable && (onSelect !== undefined || item.href !== undefined)}
-              />
-              <span className={cn("mt-1.5 line-clamp-2 text-sm leading-tight font-semibold", item.found && "text-muted-foreground")}>
-                {item.found && <span className="sr-only">Found: </span>}
-                {displayName(item.card)}
-              </span>
-              {item.caption && <span className="mt-0.5 block text-xs leading-snug">{item.caption}</span>}
+              {item.found && <span className="sr-only">Found: </span>}
+              {displayName(item.card)}
             </>
           );
+          const nameClass = cn("mt-1.5 line-clamp-2 text-sm leading-tight font-semibold", item.found && "text-muted-foreground");
+          const caption = item.caption && <span className="mt-0.5 block text-xs leading-snug">{item.caption}</span>;
+          const content = (
+            <>
+              {image}
+              <span className={nameClass}>{name}</span>
+              {caption}
+            </>
+          );
+          // A zoomable pocket with a page: the image enlarges, and the name under it is the page's link, so the page
+          // is a plain <a href> that crawlers can follow (the enlarged card's link exists only after a press).
+          const linkedZoom = zoomable && !onSelect && item.href !== undefined;
           const pocket = onSelect ? (
             <button
               type="button"
@@ -195,7 +206,29 @@ export function PocketGrid({
           );
           return (
             <li key={item.href ?? item.card.id} className="min-w-0">
-              {zoomable ? (
+              {linkedZoom ? (
+                <div className="rounded-lg p-1 transition-colors hover:bg-sleeve/70">
+                  <ZoomableCard
+                    card={item.card}
+                    printings={item.printings}
+                    href={item.href}
+                    magnifier
+                    tourTarget={item.tourTarget}
+                    className="rounded-lg"
+                  >
+                    {image}
+                  </ZoomableCard>
+                  {/* No prefetch: a collection grid holds thousands of these, and each prefetch runs the proxy's page check. */}
+                  <Link
+                    href={item.href as Route}
+                    prefetch={false}
+                    className={cn(nameClass, "w-fit rounded-sm underline-offset-2 hover:underline", PHONE_HIT_AREA, FOCUS_RING)}
+                  >
+                    {name}
+                  </Link>
+                  {caption}
+                </div>
+              ) : zoomable ? (
                 <ZoomableCard
                   card={item.card}
                   trigger={onSelect ? "icon" : "tap"}

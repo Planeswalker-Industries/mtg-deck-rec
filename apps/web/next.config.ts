@@ -1,7 +1,16 @@
 import type { NextConfig } from "next";
+import { HTML_LIMITED_BOT_UA_RE } from "next/dist/shared/lib/router/utils/html-bots";
 
 // 31 days: public files keep their name only while their content stays the same; a changed image gets a new name.
 const IMAGE_CACHE_TTL_S = 2_678_400;
+
+/**
+ * Crawlers that get each page's metadata in <head>, before the body. Next streams generateMetadata's tags into the
+ * body for everyone else, Googlebot included (it renders JavaScript), but Google ignores a canonical found in the body
+ * and only reads the title and description after its delayed render. Next's own list (which already holds
+ * Google-InspectionTool), plus Googlebot.
+ */
+const BLOCKING_METADATA_BOTS = new RegExp(`Googlebot|${HTML_LIMITED_BOT_UA_RE.source}`, "i");
 
 const nextConfig: NextConfig = {
   // Public pages must prerender a static shell and stay indexable; uncached reads go behind <Suspense>.
@@ -9,6 +18,7 @@ const nextConfig: NextConfig = {
   typedRoutes: true,
   // `next dev` would otherwise write its own AGENTS.md and CLAUDE.md into apps/web; apps/web/CLAUDE.md is hand-written.
   agentRules: false,
+  htmlLimitedBots: BLOCKING_METADATA_BOTS,
   // The admin Tickets screen reads the repo's ticket list at request time (`lib/server/tickets.ts`), from outside this
   // app's folder, so the files are named for the route's trace.
   outputFileTracingIncludes: {

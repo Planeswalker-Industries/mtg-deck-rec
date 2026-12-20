@@ -5,6 +5,9 @@ import { Suspense } from "react";
 import { ArrowRight } from "lucide-react";
 import { cn } from "cn";
 import { ArtHeader } from "@/components/ui/art-header";
+import { Breadcrumbs } from "@/components/ui/breadcrumbs";
+import { commandersLetterHref, indexLetterLabel } from "@/components/commanders/letter-index";
+import { indexLetterOf } from "@/lib/commander-letters";
 import { PocketGrid } from "@/components/cards/pocket-grid";
 import { GameChangerBadge } from "@/components/deck/card-label";
 import { ColorIdentity } from "@/components/deck/color-identity";
@@ -65,6 +68,7 @@ async function CommanderDetails({ params }: Pick<PageProps<"/commander/[slug]">,
   const art = lead?.images?.front.artCrop;
 
   const artist = lead ? artists[lead.id] : null;
+  const letter = indexLetterOf(slug);
 
   return (
     <article className={SHEET_STACK}>
@@ -78,6 +82,13 @@ async function CommanderDetails({ params }: Pick<PageProps<"/commander/[slug]">,
         <div className="flex min-w-0 flex-col gap-6">
           <header className="flex flex-col gap-4">
             <div>
+              <Breadcrumbs
+                className="mb-2"
+                crumbs={[
+                  { label: "Commanders", href: "/commanders" },
+                  { label: indexLetterLabel(letter), href: commandersLetterHref(letter) },
+                ]}
+              />
               <h1 id="commander-heading" className={`${PAGE_TITLE} text-balance`}>
                 {names}
               </h1>
@@ -125,6 +136,7 @@ async function CommanderDetails({ params }: Pick<PageProps<"/commander/[slug]">,
             label={`Most played ${cardCategoryLabel[group.category].toLowerCase()}`}
             items={group.suggestions.map((s) => ({
               card: s.card,
+              href: `/card/${s.card.slug}`,
               caption: (
                 <span className="flex flex-col items-start gap-0.5">
                   {s.card.gameChanger && <GameChangerBadge />}

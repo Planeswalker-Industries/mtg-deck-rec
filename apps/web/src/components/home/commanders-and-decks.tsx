@@ -13,13 +13,13 @@ import {
 } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { ArrowRight, ChartNoAxesColumnIncreasing, History, Layers } from "lucide-react";
+import { ArrowRight, ChartNoAxesColumnIncreasing, ChevronRight, History, Layers } from "lucide-react";
 import { useReducedMotion } from "motion/react";
 import type { CardSummary } from "@mtg/core/contract";
 import { cn } from "cn";
 import { ColorIdentity } from "@/components/deck/color-identity";
 import { ArtPlate } from "@/components/ui/art-plate";
-import { SEAL_BUTTON, SECTION_TITLE, FOCUS_RING } from "@/lib/constants";
+import { SEAL_BUTTON, SECTION_TITLE, FOCUS_RING, TEXT_LINK } from "@/lib/constants";
 import { formatAge, formatDeckCount } from "@/lib/labels";
 import type { ShowcaseCommander, ShowcaseDeck } from "@/lib/server/home-showcase";
 import { useIsClient } from "@/lib/use-is-client";
@@ -218,6 +218,10 @@ export function CommandersAndDecks({ popular, latest }: { popular: ShowcaseComma
         >
           <Column {...panelProps(0)} headingId={ids[0]!.heading} title={LISTS[0].title} icon={LISTS[0].icon} className="xl:px-6">
             <PopularRows popular={popular} selected={index} onChoose={choose} headingId={ids[0]!.heading} />
+            <Link href="/commanders" className={cn(TEXT_LINK, "flex min-h-11 w-fit items-center gap-1.5 text-sm")}>
+              All commanders
+              <ArrowRight aria-hidden className="size-4" />
+            </Link>
           </Column>
 
           <Column {...panelProps(1)} headingId={ids[1]!.heading} title={LISTS[1].title} icon={LISTS[1].icon} className="xl:pl-6">
@@ -253,7 +257,16 @@ function Highlight({ commander }: { commander: ShowcaseCommander }) {
   const artist = card?.artist;
   return (
     <div className="flex min-w-0 flex-col gap-3 lg:pr-6">
-      <h2 className={`${SECTION_TITLE} flex min-h-11 items-center text-balance`}>{commander.name}</h2>
+      <h2 className={`${SECTION_TITLE} flex min-h-11 items-center text-balance`}>
+        {/* Its commander page, when the corpus has decks of its own (no count or 0 decks: the page would be empty). */}
+        {(commander.deckCount ?? 0) > 0 ? (
+          <Link href={`/commander/${commander.slug}`} className={cn("rounded-sm underline-offset-4 hover:underline", FOCUS_RING)}>
+            {commander.name}
+          </Link>
+        ) : (
+          commander.name
+        )}
+      </h2>
 
       {art && artist && card ? (
         <ArtPlate
@@ -329,7 +342,8 @@ function Column({
 
 /**
  * The Popular rows. Each row's button loads its commander into the Highlight (`aria-current` and the thick espresso
- * edge mark the one shown), and the Highlight's seal builds with it. The arrow keys move between the rows.
+ * edge mark the one shown), and the Highlight's seal builds with it; the chevron beside a row opens its commander page.
+ * The arrow keys move between the rows.
  */
 function PopularRows({
   popular,
@@ -375,6 +389,20 @@ function PopularRows({
               detail={commander.deckCount !== null ? formatDeckCount(commander.deckCount) : null}
             />
           </button>
+          {/* Beside the row (a link can't sit in its button): the commander's page, when it has decks of its own. */}
+          {(commander.deckCount ?? 0) > 0 && (
+            <Link
+              href={`/commander/${commander.slug}`}
+              prefetch={false}
+              aria-label={`${commander.name} decks`}
+              className={cn(
+                "flex w-11 shrink-0 items-center justify-center text-primary transition-colors hover:bg-primary/10",
+                STRIP_FOCUS_RING,
+              )}
+            >
+              <ChevronRight aria-hidden className="size-5" />
+            </Link>
+          )}
         </li>
       ))}
     </ul>
