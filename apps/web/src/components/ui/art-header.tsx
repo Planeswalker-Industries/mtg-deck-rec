@@ -24,6 +24,9 @@ const ART_FADE_MASK = "[mask-image:linear-gradient(to_bottom,black_35%,rgb(0_0_0
  *
  * An art crop carries no artist line of its own, so without `art` and `credit` the sheet shows no art at all:
  * uncredited art is worse than none. Card art crops are hotlinked from Scryfall, so they pass `unoptimized`.
+ *
+ * The art is the page's largest paint on a phone, so it is preloaded and fetched at high priority, ahead of the card
+ * images further down (Next 16's `priority` no longer sets `fetchpriority`).
  */
 export function ArtHeader({
   art,
@@ -57,7 +60,9 @@ export function ArtHeader({
             alt=""
             fill
             unoptimized
-            priority
+            preload
+            loading="eager"
+            fetchPriority="high"
             sizes="(min-width: 1024px) 80rem, 100vw"
             className={cn("object-cover", position)}
           />

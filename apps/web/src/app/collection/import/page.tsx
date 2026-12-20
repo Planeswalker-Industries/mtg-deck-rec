@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { CollectionTool } from "@/components/collection/collection-tool";
+import { PageLoading } from "@/components/ui/page-loading";
 
 export const metadata: Metadata = {
   title: "Import your collection",
@@ -10,5 +11,9 @@ export const metadata: Metadata = {
 };
 
 export default function CollectionImportPage() {
-  return <Suspense fallback={<p role="status">Loading collection import…</p>}><CollectionTool /></Suspense>;
+  return (
+    <Suspense fallback={<PageLoading shape="form" label="Loading collection import" />}>
+      <CollectionTool />
+    </Suspense>
+  );
 }

@@ -18,6 +18,7 @@ import {
   type CardFilterValue,
 } from "@/components/cards/card-filters";
 import { CardPlate } from "@/components/cards/card-plate";
+import { PlateScope } from "@/components/cards/plate-scope";
 import { CardZoomLayer } from "@/components/cards/card-zoom";
 import { CommanderPlate } from "@/components/cards/commander-plate";
 import { PocketGrid } from "@/components/cards/pocket-grid";
@@ -47,6 +48,7 @@ import {
   PAGE_TITLE,
   SECTION_TITLE,
   FOCUS_RING,
+  PLATE_COLUMNS,
 } from "@/lib/constants";
 import { asOfSuffix, formatUsd, fromPrice } from "@/lib/format";
 import { ShuffleDeck } from "../shuffle-deck";
@@ -653,25 +655,27 @@ function BuildCards({
   const entries = sortCards(unsorted, sort, (e) => e.card);
   if (view === "plates") {
     return (
-      <ul aria-label={label} className="grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
-        {entries.map(({ card, quantity, note }) => (
-          <CardPlate
-            key={card.id}
-            card={card}
-            quantity={quantity}
-            mark={mark}
-            onSelect={onSelect ? () => onSelect(card.id) : undefined}
-            // The note goes at the end of the row, as the shopping list puts its prices; the mana cost makes room for it.
-            // Every other card shows its price there (T102), a copy's price for a stack of basics.
-            {...(note !== undefined
-              ? {
-                  showCost: false,
-                  trailing: <span className="px-1 font-mono text-xs whitespace-nowrap text-muted-foreground">{note}</span>,
-                }
-              : { trailing: <PriceTag price={card.price} lower className="mx-1 text-xs whitespace-nowrap text-muted-foreground" /> })}
-          />
-        ))}
-      </ul>
+      <PlateScope>
+        <ul aria-label={label} className={PLATE_COLUMNS}>
+          {entries.map(({ card, quantity, note }) => (
+            <CardPlate
+              key={card.id}
+              card={card}
+              quantity={quantity}
+              mark={mark}
+              onSelect={onSelect ? () => onSelect(card.id) : undefined}
+              // The note goes at the end of the row, as the shopping list puts its prices; the mana cost makes room for it.
+              // Every other card shows its price there (T102), a copy's price for a stack of basics.
+              {...(note !== undefined
+                ? {
+                    showCost: false,
+                    trailing: <span className="px-1 font-mono text-xs whitespace-nowrap text-muted-foreground">{note}</span>,
+                  }
+                : { trailing: <PriceTag price={card.price} lower className="mx-1 text-xs whitespace-nowrap text-muted-foreground" /> })}
+            />
+          ))}
+        </ul>
+      </PlateScope>
     );
   }
   return (
@@ -694,7 +698,10 @@ function BuildCards({
 }
 
 /** The list's cards and the build's, side by side as what went out and what came in. */
-/** A section of the built deck that folds from its heading; every one starts open. */
+/**
+ * A section of the built deck that folds from its heading; every one starts open. A seam closes each one, open or
+ * folded, so the groups read apart on the one sheet; the sheet's own edge closes the last.
+ */
 function BuildSection({
   id,
   title,
@@ -710,7 +717,7 @@ function BuildSection({
   children: ReactNode;
 }) {
   return (
-    <section aria-labelledby={id} data-tour={tour}>
+    <section aria-labelledby={id} data-tour={tour} className="border-b border-seam pb-3 last:border-b-0 last:pb-0">
       <details open className="group/section">
         <summary
           className={`${FOCUS_RING} flex min-h-11 cursor-pointer list-none items-center gap-2 marker:content-none [&::-webkit-details-marker]:hidden`}
@@ -1125,7 +1132,7 @@ export function BuildView({
       </Dialog>
       {(fromCollection || budgetShort) && open > 0 && (
         // The buy side is shelved. The slot it will fill stays visible, honestly empty.
-        <Sheet as="aside" aria-labelledby="build-open-slots" className="max-sm:py-2">
+        <Sheet as="aside" aria-labelledby="build-open-slots" padding="phoneBar">
           {/* Phones keep the panel to its heading; what the slots mean waits behind the (?). */}
           <div className="flex items-center justify-between gap-2">
             <h2 id="build-open-slots" className="font-semibold max-sm:text-sm">

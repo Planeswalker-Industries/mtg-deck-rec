@@ -15,12 +15,17 @@ import {
 import { sortCards } from "@mtg/core/journey";
 import { CardFilters, EMPTY_CARD_FILTERS, hasCardFilters, matchesCardFilters, type CardFilterValue } from "@/components/cards/card-filters";
 import { CardPlate } from "@/components/cards/card-plate";
+import { PlateScope, usePlateMotionBusy } from "@/components/cards/plate-scope";
+import { usePlatePresence } from "@/components/cards/use-plate-presence";
+import { FIRST_SCREEN_PLATES, FIRST_SCREEN_POCKETS, PlateInFrames } from "@/components/cards/plate-in-frames";
+import { useKeyedCallback } from "@/components/cards/use-keyed-callback";
 import type { ZoomPrintings } from "@/components/cards/card-zoom";
 import { CollapsibleGroup } from "@/components/cards/collapsible-group";
 import { PocketGrid } from "@/components/cards/pocket-grid";
 import { useCardSort, useDeckView } from "@/components/decks/deck-view";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { PageHero } from "@/components/ui/page-hero";
+import { PageLoading } from "@/components/ui/page-loading";
 import { PageTour } from "@/components/tour/page-tour";
 import { COLLECTION_VISTA } from "@/lib/landing-art";
 import { ProgressBar } from "@/components/ui/progress-bar";
@@ -36,7 +41,7 @@ import { useCollectionEditor } from "./use-collection-editor";
 import { useCollectionView, useSharedCollectionView } from "./use-collection-view";
 import { ErrorText } from "@/components/ui/error-text";
 import { Sheet, SHEET_STACK } from "@/components/ui/sheet";
-import { PAGE_TITLE, SECTION_TITLE } from "@/lib/constants";
+import { PAGE_TITLE, PLATE_COLUMNS, SECTION_TITLE } from "@/lib/constants";
 
 const ALL_SETS = "all";
 const OTHER_SETS = "other";
@@ -61,17 +66,9 @@ export function CollectionView({ top }: { top?: ReactNode }) {
     <div className={SHEET_STACK}>
       <RecentDecksReady value={view.status !== "loading"}>{top}</RecentDecksReady>
       {view.status === "loading" && (
-        <Sheet as="div" className="flex flex-col gap-4">
-          <Heading />
-          <div className="flex max-w-md flex-col gap-1.5" aria-live="polite">
-            <p className="text-sm tabular-nums">
-              {view.total === 0
-                ? "Loading your collection…"
-                : `Loading your collection: ${count(view.loaded)} of ${count(view.total)} cards`}
-            </p>
-            <ProgressBar value={view.total === 0 ? 0 : Math.round((view.loaded / view.total) * 100)} label="Loading your collection" />
-          </div>
-        </Sheet>
+        <PageLoading shape="grid" label="Loading your collection" view="collection">
+          <LoadProgress loaded={view.loaded} total={view.total} />
+        </PageLoading>
       )}
       {view.status === "error" && (
         <Sheet as="div" className="flex flex-col gap-4">
@@ -129,6 +126,19 @@ function EmptyView({ signedIn }: { signedIn: boolean }) {
   );
 }
 
+/** A collection load's count and bar, under the shuffle's label once the size is known. */
+function LoadProgress({ loaded, total }: { loaded: number; total: number }) {
+  if (total === 0) return null;
+  return (
+    <>
+      <p className="tabular-nums">
+        {count(loaded)} of {count(total)} cards
+      </p>
+      <ProgressBar value={Math.round((loaded / total) * 100)} label="Cards loaded" className="w-48" />
+    </>
+  );
+}
+
 function Heading({ children = "My collection" }: { children?: ReactNode }) {
   return <h1 className={PAGE_TITLE}>{children}</h1>;
 }
@@ -141,15 +151,9 @@ export function SharedCollectionView({ code }: { code: string }) {
   return (
     <div className={SHEET_STACK}>
       {view.status === "loading" && (
-        <Sheet as="div" className="flex flex-col gap-4">
-          <Heading>{heading}</Heading>
-          <div className="flex max-w-md flex-col gap-1.5" aria-live="polite">
-            <p className="text-sm tabular-nums">
-              {view.total === 0 ? "Loading the collection…" : `Loading the collection: ${count(view.loaded)} of ${count(view.total)} cards`}
-            </p>
-            <ProgressBar value={view.total === 0 ? 0 : Math.round((view.loaded / view.total) * 100)} label="Loading the collection" />
-          </div>
-        </Sheet>
+        <PageLoading shape="grid" label="Loading the collection" view="collection">
+          <LoadProgress loaded={view.loaded} total={view.total} />
+        </PageLoading>
       )}
       {view.status === "error" && (
         <Sheet as="div" className="flex flex-col gap-4">
@@ -325,14 +329,20 @@ function CollectionBrowser({
   const [collapsed, setCollapsed] = useState<ReadonlySet<CollectionGroup>>(new Set());
   const [view, setView] = useDeckView("collection");
   const [sort, setSort] = useCardSort("collection");
+  // The filter bar answers at once; the list follows at a lower priority, rendered between frames.
+  const listFilters = useDeferredValue(filters);
+  const listSetValue = useDeferredValue(setValue);
+  const listSort = useDeferredValue(sort);
+  // A change the list hasn't rendered yet: its groups' headings and Expand all wait for it, as for the motion it brings.
+  const listPending = listFilters !== filters || listSetValue !== setValue || listSort !== sort || deferredQuery !== filters.query;
 
   const majorSets = useMemo(() => majorSetsNewestFirst(sets), [sets]);
   const majorCodes = useMemo(() => new Set(majorSets.map((s) => s.code)), [majorSets]);
   const hasOtherSets = useMemo(() => items.some((i) => i.setCodes.some((code) => !majorCodes.has(code))), [items, majorCodes]);
 
   const groups = useMemo(() => {
-    const setFilter = toSetFilter(setValue);
-    const matching = { ...filters, query: deferredQuery };
+    const setFilter = toSetFilter(listSetValue);
+    const matching = { ...listFilters, query: deferredQuery };
     const byGroup = new Map<CollectionGroup, CollectionViewItem[]>();
     for (const item of items) {
       if (!matchesSet(item.setCodes, setFilter, majorCodes)) continue;
@@ -344,13 +354,43 @@ function CollectionBrowser({
     }
     return COLLECTION_GROUPS.flatMap((group) => {
       const inGroup = byGroup.get(group);
-      return inGroup ? [{ group, items: sortCards(inGroup, sort, (item) => item.card) }] : [];
+      return inGroup ? [{ group, items: sortCards(inGroup, listSort, (item) => item.card) }] : [];
     });
-  }, [items, filters, setValue, majorCodes, deferredQuery, sort]);
+  }, [items, listFilters, listSetValue, majorCodes, deferredQuery, listSort]);
 
   const shown = groups.reduce((n, g) => n + g.items.length, 0);
+  // Stable per item, so only the plates whose own state changed re-render (`CardPlate` is memoised).
+  const printingsOf = useKeyedCallback((item: CollectionViewItem) => printingsFor(item, onChoosePrinting));
+  const [trailing] = useState(() => new WeakMap<CollectionViewItem, ReactNode>());
+  const trailingOf = (item: CollectionViewItem) => {
+    let node = trailing.get(item);
+    if (!node) {
+      node = <PlatePrinting item={item} />;
+      trailing.set(item, node);
+    }
+    return node;
+  };
+  // As plates, the cards a filter hides erase before the groups take their new shape.
+  const present = usePlatePresence(
+    groups,
+    (g) => g.group,
+    (g) => g.items,
+    (item) => item.catalogCard.id,
+    (g) => view === "plates" && !editableCards && !collapsed.has(g.group),
+  );
+  const visibleGroups =
+    view === "plates" && !editableCards
+      ? present
+      : groups.map((g) => ({ group: g, entries: g.items.map((entry) => ({ entry, leaving: false, gone: () => {} })) }));
   const filtering = hasCardFilters(filters) || setValue !== ALL_SETS;
+  // How many cards the open groups above each group show: the first screen's mount at once, the rest a few a frame.
+  const cardsAbove = new Map<CollectionGroup, number>();
+  visibleGroups.reduce((above, { group: g, entries }) => {
+    cardsAbove.set(g.group, above);
+    return collapsed.has(g.group) ? above : above + entries.length;
+  }, 0);
   const allCollapsed = groups.length > 0 && groups.every((g) => collapsed.has(g.group));
+  const motionBusy = usePlateMotionBusy() || listPending;
 
   function clearFilters() {
     setFilters(EMPTY_CARD_FILTERS);
@@ -399,8 +439,10 @@ function CollectionBrowser({
               type="button"
               variant="link"
               size="sm"
-              className="h-auto p-0"
-              onClick={() => setCollapsed(allCollapsed ? new Set() : new Set(groups.map((g) => g.group)))}
+              // Waits out a filter's erase and the list easing into shape, as each group's heading does.
+              aria-disabled={motionBusy || undefined}
+              className="h-auto p-0 aria-disabled:cursor-progress"
+              onClick={() => !motionBusy && setCollapsed(allCollapsed ? new Set() : new Set(groups.map((g) => g.group)))}
             >
               {allCollapsed ? "Expand all" : "Collapse all"}
             </Button>
@@ -430,58 +472,71 @@ function CollectionBrowser({
         }
       />
 
-      {groups.length === 0 ? (
-        <Sheet as="div" className="flex flex-col items-start gap-2">
-          <p>No cards in {whose} collection match those filters.</p>
-          <Button type="button" variant="outline" onClick={clearFilters}>
-            Clear filters
-          </Button>
-        </Sheet>
-      ) : (
-        groups.map(({ group, items: groupItems }) => (
-          <CollapsibleGroup
-            key={group}
-            id={`collection-${group}`}
-            label={COLLECTION_GROUP_LABELS[group]}
-            count={count(groupItems.length)}
-            open={!collapsed.has(group)}
-            onToggle={() => toggleGroup(group)}
-          >
-            {editableCards ? (
-              editableCards(COLLECTION_GROUP_LABELS[group], groupItems)
-            ) : view === "plates" ? (
-              <ul aria-label={COLLECTION_GROUP_LABELS[group]} className="grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
-                {groupItems.map((item) => (
-                  <CardPlate
-                    key={item.catalogCard.id}
-                    card={item.card}
-                    quantity={item.quantity}
-                    printings={() => printingsFor(item, onChoosePrinting)}
-                    trailing={<PlatePrinting item={item} />}
-                    href={`/card/${item.catalogCard.slug}`}
-                  />
-                ))}
-              </ul>
-            ) : (
-              <PocketGrid
-                zoomable
-                label={COLLECTION_GROUP_LABELS[group]}
-                items={groupItems.map((item) => ({
-                  card: item.card,
-                  href: `/card/${item.catalogCard.slug}`,
-                  printings: () => printingsFor(item, onChoosePrinting),
-                  caption: (
-                    <span className="flex flex-wrap gap-x-2 text-muted-foreground">
-                      {item.quantity > 1 && <span className="font-mono">×{item.quantity}</span>}
-                      <Price item={item} />
-                    </span>
-                  ),
-                }))}
-              />
-            )}
-          </CollapsibleGroup>
-        ))
-      )}
+      <PlateScope active={view === "plates" && !editableCards}>
+        {visibleGroups.length === 0 ? (
+          <Sheet as="div" className="flex flex-col items-start gap-2">
+            <p>No cards in {whose} collection match those filters.</p>
+            <Button type="button" variant="outline" onClick={clearFilters}>
+              Clear filters
+            </Button>
+          </Sheet>
+        ) : (
+          visibleGroups.map(({ group: { group, items: groupItems }, entries }) => (
+            <CollapsibleGroup
+              pending={listPending}
+              key={group}
+              id={`collection-${group}`}
+              label={COLLECTION_GROUP_LABELS[group]}
+              count={count(groupItems.length)}
+              open={!collapsed.has(group)}
+              onToggle={() => toggleGroup(group)}
+            >
+              {editableCards ? (
+                editableCards(COLLECTION_GROUP_LABELS[group], groupItems)
+              ) : view === "plates" ? (
+                <ul aria-label={COLLECTION_GROUP_LABELS[group]} className={PLATE_COLUMNS}>
+                  {entries.map(({ entry: item, leaving, gone }, index) => (
+                    // A large collection's plates mount a few a frame after the first screen, never all in one task.
+                    <PlateInFrames
+                      key={item.catalogCard.id}
+                      immediate={(cardsAbove.get(group) ?? 0) + index < FIRST_SCREEN_PLATES}
+                      leaving={leaving}
+                      onGone={gone}
+                    >
+                      <CardPlate
+                        leaving={leaving}
+                        onGone={gone}
+                        card={item.card}
+                        quantity={item.quantity}
+                        printings={printingsOf(item)}
+                        trailing={trailingOf(item)}
+                        href={`/card/${item.catalogCard.slug}`}
+                      />
+                    </PlateInFrames>
+                  ))}
+                </ul>
+              ) : (
+                <PocketGrid
+                  zoomable
+                  immediateCount={Math.max(0, FIRST_SCREEN_POCKETS - (cardsAbove.get(group) ?? 0))}
+                  label={COLLECTION_GROUP_LABELS[group]}
+                  items={groupItems.map((item) => ({
+                    card: item.card,
+                    href: `/card/${item.catalogCard.slug}`,
+                    printings: () => printingsFor(item, onChoosePrinting),
+                    caption: (
+                      <span className="flex flex-wrap gap-x-2 text-muted-foreground">
+                        {item.quantity > 1 && <span className="font-mono">×{item.quantity}</span>}
+                        <Price item={item} />
+                      </span>
+                    ),
+                  }))}
+                />
+              )}
+            </CollapsibleGroup>
+          ))
+        )}
+      </PlateScope>
     </>
   );
 }

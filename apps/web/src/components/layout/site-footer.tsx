@@ -14,6 +14,9 @@ export function SiteFooter() {
           <a href="https://scryfall.com" className={TEXT_LINK}>
             Scryfall
           </a>
+          <Link href="/commanders" className={TEXT_LINK}>
+            Commanders
+          </Link>
           <Link href="/privacy#credits" className={TEXT_LINK}>
             Credits and legal
           </Link>

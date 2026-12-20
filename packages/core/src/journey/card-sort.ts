@@ -20,7 +20,12 @@ const MONO_COLOURS = COLOUR_ORDER.replace('C', '');
 const MULTICOLOR_BUCKET = MONO_COLOURS.length;
 const COLORLESS_BUCKET = MULTICOLOR_BUCKET + 1;
 
-const byName = (a: SortableCard, b: SortableCard) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' });
+/**
+ * One collator for every comparison: `localeCompare` with a locale and options builds a new one each call, which was
+ * made sorting a large collection slow.
+ */
+const NAME_COLLATOR = new Intl.Collator('en', { sensitivity: 'base' });
+const byName = (a: SortableCard, b: SortableCard) => NAME_COLLATOR.compare(a.name, b.name);
 const byCost = (a: SortableCard, b: SortableCard) => a.manaValue - b.manaValue || byName(a, b);
 
 function colourBucket(card: SortableCard): number {
