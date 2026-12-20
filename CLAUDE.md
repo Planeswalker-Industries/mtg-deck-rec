@@ -2,7 +2,7 @@
 
 Spell Chasm (repo `mtg-deck-rec`): a public, Commander-only web app. Paste or import a decklist and get cards to add, cards to cut and functional substitutes, with estimated prices. It works without a collection (ranked by corpus play rate and Scryfall Tagger tags) and with one (the player's collection filters or reorders the candidates).
 
-Live at https://www.spellchasm.com (the apex redirects to it; the Vercel project is still `mtg-app`). Open work: [`docs/tasks_open.md`](docs/tasks_open.md). UI style guide: [`docs/styleguide.md`](docs/styleguide.md). When code and this file disagree, the code wins and this file is fixed.
+Live at https://www.spellchasm.com (the apex redirects to it; the Vercel project is still `mtg-app`). Open work: [`docs/tasks_open.md`](docs/tasks_open.md). Architecture map: [`docs/architecture.md`](docs/architecture.md). UI style guide: [`docs/styleguide.md`](docs/styleguide.md). When code and this file disagree, the code wins and this file is fixed.
 
 - **Repo:** `Planeswalker-Industries/mtg-deck-rec`, public. In-app links and the search API's Go module path use that address; User-Agent strings are `SpellChasm/0.1` with the domain, that address and `contact@spellchasm.com`, so a site's maintainers can reach the owner.
 - **Branches:** start every branch from `develop` and open PRs with `--base develop`. `main` is merged from `develop` by the owner; it is what Vercel production, the Supabase GitHub integration and `worker-deploy.yml` (the VPS worker, once hosted has its migrations) deploy.
@@ -44,18 +44,17 @@ psql isn't installed locally; use the `docker exec` form above. CI (`.github/wor
 
 ## Architecture
 
-- `packages/core/src/contract/` is the frontend/backend contract and the source of truth for API shapes. The web app reaches it only through `getApis()` (`apps/web/src/lib/api/client.ts`): real actions and routes, or `createMockApis()` with `NEXT_PUBLIC_USE_MOCKS=1`. A contract change bumps `CONTRACT_VERSION` (`contract/version.ts`, changelog comment per version) and needs frontend and backend approval.
-- `packages/core` also holds the pure, tested logic shared by the app, the worker and the evaluation: `formats/commander/`, `parse/`, `scoring/`, `journey/`, `collection/`, `search/`.
-- `apps/web`: Next.js 16.3 on Vercel (functions in `cle1`, next to the database in `us-east-2`).
-- `apps/worker`: tsx CLI for syncs, collation and the precompute worker; `cli serve` runs on the VPS on the `app_config.worker` schedule.
-- `services/search-api`: Go (Fiber) on the VPS. The only client of Typesense and the host of the daily deck crawl.
-- **Data layers:** raw private schema per source (`archidekt`, `moxfield`, `topdeck`, `edhrec`, `spellbook`) → `corpus` (written only by `cli collate`) → `public` serving tables (written only by the precompute worker or `aggregate:corpus`). Each layer reads only the one before it; none of the private schemas is exposed to PostgREST.
-- **Requests score nothing in SQL.** Recommendations read the serving tables through the `serving_*` functions in one round, then rank in TypeScript (`@mtg/core/scoring` `rank.ts`). A new input goes into those functions or the cached settings, never into a read ahead of them.
+[`docs/architecture.md`](docs/architecture.md) maps the system: what runs where, the data layers and the jobs that write them, the path of each recommendation request, and the module map. Read it before work that crosses packages; update it in the same change as anything it names. The rules it rests on:
+
+- `packages/core/src/contract/` is the frontend/backend contract and the source of truth for API shapes. The web app reaches it only through `getApis()` (`apps/web/src/lib/api/client.ts`). A contract change bumps `CONTRACT_VERSION` (`contract/version.ts`, changelog comment per version) and needs frontend and backend approval.
+- `packages/core` holds the pure, tested logic shared by the app, the worker and the evaluation: no database access, and one network client (`search/client.ts`).
+- **Data layers:** raw private schema per source → `corpus` (written only by `cli collate`) → `public` serving tables (written only by the precompute worker or `aggregate:corpus`). Each layer reads only the one before it; none of the private schemas is exposed to PostgREST.
+- **Requests score nothing in SQL.** Recommendations read the serving tables through the `serving_*` functions in one round, then rank in TypeScript (`@mtg/core/scoring`). A new input goes into those functions or the cached settings, never into a read ahead of them.
 - **The search index is an optimisation, never a dependency.** `fromIndex` falls back to Postgres when the index is unset, slow or broken. A new index field needs `sync:typesense --rebuild`. Recommendations, collection matching and anything a user owns stay in Postgres.
 
 ## Rules
 
-Web and UI rules are in [`apps/web/CLAUDE.md`](apps/web/CLAUDE.md), SQL and migration rules in [`supabase/CLAUDE.md`](supabase/CLAUDE.md). Mechanical bans are checks, not prose: `yarn lint` runs ESLint in `apps/web` and `scripts/check-rules.mjs` across the repo, and each message says what to do instead.
+Web rules are in [`apps/web/CLAUDE.md`](apps/web/CLAUDE.md), UI rules in [`docs/styleguide.md`](docs/styleguide.md), SQL and migration rules in [`supabase/CLAUDE.md`](supabase/CLAUDE.md). Mechanical bans are checks, not prose: `yarn lint` runs ESLint in `apps/web` and `scripts/check-rules.mjs` across the repo, and each message says what to do instead.
 
 ### Database
 
