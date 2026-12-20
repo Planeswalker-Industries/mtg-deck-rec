@@ -299,6 +299,38 @@ function Price({ item }: { item: CollectionViewItem }) {
   return usd === null || usd === undefined ? null : <span className="font-mono">{formatUsd(usd)}</span>;
 }
 
+/** Count each matching copy at its own finish's price. The displayed printing may be only one of several. */
+function FilteredSubtotal({ groups }: { groups: { items: CollectionViewItem[] }[] }) {
+  const { copies, unpriced, value } = useMemo(() => {
+    let copies = 0;
+    let unpriced = 0;
+    let value = 0;
+    for (const { items } of groups) {
+      for (const item of items) {
+        copies += item.quantity;
+        for (const printing of item.printings) {
+          if (printing.price === null) unpriced += printing.quantity;
+          else value += printing.price * printing.quantity;
+        }
+      }
+    }
+    return { copies, unpriced, value };
+  }, [groups]);
+
+  return (
+    <span>
+      {count(copies)} {copies === 1 ? "copy" : "copies"}
+      {copies > unpriced && (
+        <>
+          {" · "}
+          <span className="font-mono text-foreground">{formatUsd(value)}</span>
+          {unpriced > 0 && ` (${count(unpriced)} unpriced)`}
+        </>
+      )}
+    </span>
+  );
+}
+
 /**
  * A collection's filters and card groups. `owner` words it as the visitor's own; `editableCards`, while editing,
  * replaces each group's grid.
@@ -393,7 +425,7 @@ function CollectionBrowser({
         placeholder="Search by name, type or what it does"
         value={filters}
         onChange={setFilters}
-        count={{ shown, total: items.length }}
+        count={shown ? { shown, total: items.length, details: !editing && <FilteredSubtotal groups={groups} /> } : undefined}
         filtering={filtering}
         onClear={clearFilters}
         sort={sort}
@@ -523,11 +555,14 @@ function CollectionBrowser({
 
 function FinishLabel({ item }: { item: CollectionViewItem }) {
   const finish = item.shown?.finish;
-  if (!finish || finish === "nonfoil") return null;
-  return <span>{finish === "foil" ? "Foil" : "Etched"}</span>;
+  if (finish === "foil" || finish === "etched") return <span>{finish === "foil" ? "Foil" : "Etched"}</span>;
+  // A preferred nonfoil can otherwise hide a foil in the same pocket.
+  const other = item.printings.find((p) => p.finish !== "nonfoil");
+  if (!other) return null;
+  return <span>{other.finish === "foil" ? "Also foil" : "Also etched"}</span>;
 }
 
-/** A list row's end: the printing it shows (set and finish, from sm up) and one copy's price. */
+/** A list row's end: its finish, set from sm up and one copy's price. */
 function PlatePrinting({ item }: { item: CollectionViewItem }) {
   const p = item.shown;
   return (

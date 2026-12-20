@@ -92,7 +92,13 @@ export async function listMyDecks(db: AuthClient, userId: string): Promise<Saved
       rows.flatMap((r) => [r.commander_1, r.commander_2, r.companion[0]?.card_id ?? null].filter((id): id is number => id !== null)),
     ),
   ];
-  const [cards, printings] = await Promise.all([fetchCardsById(db, shownIds), loadTilePrintings(db, rows.map((r) => r.id))]);
+  const [cards, printings] = await Promise.all([
+    fetchCardsById(db, shownIds),
+    loadTilePrintings(
+      db,
+      rows.map((r) => r.id),
+    ),
+  ]);
   // A tile's commanders and companion in the art their deck was saved with (v51).
   const shown = (deckId: string, section: string, id: number): CardSummary | undefined => {
     const card = cards.get(id);
@@ -164,7 +170,15 @@ export async function openSavedDeck(db: AuthClient, code: string, userId: string
     if (!card) return [];
     const printing = printings.get(deckPrintingKey(row.section, row.card_id));
     const listed = printing?.fromList ? { setCode: printing.setCode, collectorNumber: printing.collectorNumber } : {};
-    return [{ name: card.name, quantity: row.quantity, commander: row.section === "commander", companion: row.section === "companion", ...listed }];
+    return [
+      {
+        name: card.name,
+        quantity: row.quantity,
+        commander: row.section === "commander",
+        companion: row.section === "companion",
+        ...listed,
+      },
+    ];
   });
 
   return {
@@ -455,10 +469,12 @@ export async function loadDeckForEdit(db: AuthClient, code: string, userId: stri
       return printing?.fromList ? [{ cardId: row.id as CardId, printingId: printing.printingId }] : [];
     }),
     artists: Object.fromEntries(
-      kept.filter((r) => r.section !== "main").map((r) => {
-        const printing = printings.get(deckPrintingKey(r.section, r.card_id));
-        return [r.card_id, printing ? printing.artist : (found.get(r.card_id)?.artist ?? null)];
-      }),
+      kept
+        .filter((r) => r.section !== "main")
+        .map((r) => {
+          const printing = printings.get(deckPrintingKey(r.section, r.card_id));
+          return [r.card_id, printing ? printing.artist : (found.get(r.card_id)?.artist ?? null)];
+        }),
     ),
   };
 }

@@ -5,12 +5,11 @@ import { createPortal } from "react-dom";
 import type { Route } from "next";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowRight, ChevronLeft, ChevronRight, X, ZoomIn } from "lucide-react";
-import type { CardSummary } from "@mtg/core/contract";
+import { ArrowRight, ChevronLeft, ChevronRight, RotateCcw, X, ZoomIn } from "lucide-react";
+import type { CardSummary, Finish } from "@mtg/core/contract";
 import { cn } from "cn";
 import { useShownCard } from "./card-printings";
 import { FoilCard } from "./foil-card";
-import type { Finish } from "@mtg/core/contract";
 import { DealtCard } from "./dealt-card";
 import { displayName } from "@/lib/cards";
 import { leaveOverlays, useCloseOnBack } from "@/lib/close-on-back";
@@ -291,6 +290,21 @@ export function CardZoomLayer({
   const shownFinish = showing?.finish ?? finish;
   const reflective = shownFinish === "foil" || shownFinish === "etched";
   const shownCard = showing?.card ?? scoped;
+  const [turned, setTurned] = useState(false);
+  const canTurn = collectionZoom && !passThrough && Boolean(shownCard.images?.back);
+  const shownFace = canTurn && turned ? "back" : face;
+  const layer = useRef<HTMLDivElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  // A hover preview leaves focus alone. A collection zoom opened deliberately owns Tab until dismissed.
+  useEffect(() => {
+    if (!collectionZoom || passThrough) return;
+    const previous = document.activeElement;
+    closeButton.current?.focus({ preventScroll: true });
+    return () => {
+      if (previous instanceof HTMLElement && previous.isConnected) previous.focus({ preventScroll: true });
+    };
+  }, [collectionZoom, passThrough]);
+
   const name = displayName(card);
   // Closing hands the printing showing to onPick first, whichever way it closes (a press, Escape, Back).
   const close = useRef(onClose);
@@ -314,7 +328,14 @@ export function CardZoomLayer({
     // Capture, so the swipe view's arrow keys never fire while the enlarged card is up, and Escape closes the card
     // rather than the sheet it was opened over. With printings to flip, the arrow keys flip them.
     function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") close.current(false);
+      if (e.key === "Tab" && collectionZoom && !passThrough) {
+        const controls = layer.current?.querySelectorAll<HTMLElement>('button, a:not([tabindex="-1"])');
+        if (!controls?.length) return;
+        const first = controls[0]!;
+        const last = controls[controls.length - 1]!;
+        if (document.activeElement !== (e.shiftKey ? first : last)) return;
+        (e.shiftKey ? last : first).focus();
+      } else if (e.key === "Escape") close.current(false);
       else if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
       else if ((latest.current.printings?.options.length ?? 0) > 1) stepRef.current(e.key === "ArrowLeft" ? -1 : 1);
       e.stopPropagation();
@@ -327,7 +348,7 @@ export function CardZoomLayer({
       window.removeEventListener("keydown", onKey, true);
       document.body.style.overflow = previousOverflow;
     };
-  }, []);
+  }, [collectionZoom, passThrough]);
   // A hover-opened copy follows the mouse; only a pressed-open card is something Back should close.
   useCloseOnBack(!passThrough, () => close.current(false));
   const dismiss = (e: { stopPropagation: () => void }) => {
@@ -350,9 +371,9 @@ export function CardZoomLayer({
       <DealtCard
         key={shownCard.images?.front.large ?? shownCard.id}
         card={shownCard}
-        face={face}
+        face={shownFace}
         variant="large"
-        alt={`${name}, enlarged`}
+        alt={canTurn && shownFace === "back" ? `${name}, back face, enlarged` : `${name}, enlarged`}
         sizes="(max-width: 480px) 90vw, 384px"
         eager
         alwaysTurn
@@ -363,6 +384,7 @@ export function CardZoomLayer({
   // layer cover only the card itself, letting a dismissing press through to whatever sits below.
   return createPortal(
     <div
+      ref={layer}
       role="dialog"
       aria-modal="true"
       aria-label={`${name}, enlarged`}
@@ -371,7 +393,7 @@ export function CardZoomLayer({
       // layer was covering. The pointer events are swallowed so the card below never starts a drag.
       onPointerDown={(e) => e.stopPropagation()}
       onPointerDownCapture={(e) => {
-        if (!e.isPrimary) return;
+        if (!e.isPrimary || (!reflective && !flippable)) return;
         press.current = { x: e.clientX, y: e.clientY, start: e.timeStamp };
         swiped.current = false;
       }}
@@ -479,11 +501,24 @@ export function CardZoomLayer({
           </div>
         ) : (
           !passThrough && (
-            <div className="flex items-center gap-2">
-              <button type="button" onClick={dismiss} className={LAYER_BUTTON}>
+            <div className={cn("flex items-center gap-2", canTurn && "max-[360px]:[&>*]:px-2")}>
+              <button ref={closeButton} type="button" onClick={dismiss} className={LAYER_BUTTON}>
                 <X aria-hidden className="size-4" />
                 Close
               </button>
+              {canTurn && (
+                <button
+                  type="button"
+                  className={LAYER_BUTTON}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    setTurned(!turned);
+                  }}
+                >
+                  <RotateCcw aria-hidden className="size-4 max-[360px]:hidden" />
+                  {turned ? "Show front" : "Show back"}
+                </button>
+              )}
               {pageHref !== undefined && (
                 <Link href={pageHref as Route} onClick={openPage} className={LAYER_BUTTON}>
                   Card page

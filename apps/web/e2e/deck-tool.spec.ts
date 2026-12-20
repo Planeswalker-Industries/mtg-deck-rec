@@ -1,5 +1,5 @@
 import { test as withoutOfferSkip } from "@playwright/test";
-import { clearBuildBudget, expect, openSwap, test, toDeckbuilder, type Page } from "./fixtures";
+import { clearBuildBudget, deckWith, expect, fillDecklist, openSwap, test, toDeckbuilder, type Page } from "./fixtures";
 
 /** Tailwind's `lg` breakpoint, where the deckbuilder shows search beside the deck instead of its own tab. */
 const LG_BREAKPOINT_PX = 1024;
@@ -8,10 +8,11 @@ const BUDGET_TRY_MS = 1_000;
 /** The tries at the first budget value give up after this long: the collection offer opens within it. */
 const BUDGET_RETRY_MS = 15_000;
 
-/** Analyzes the sample deck and opens the deckbuilder through Save. Returns the recommendations region. */
-async function openDeckbuilder(page: Page) {
+/** Analyzes the supplied list or sample deck and opens the deckbuilder through Save. */
+async function openDeckbuilder(page: Page, decklist?: string) {
   await page.goto("/deck");
-  await page.getByRole("button", { name: "Use sample deck" }).click();
+  if (decklist) await fillDecklist(page, decklist);
+  else await page.getByRole("button", { name: "Use sample deck" }).click();
   await page.getByRole("button", { name: "Analyze deck" }).click();
   const recs = page.getByRole("region", { name: "Recommendations" });
   await expect(recs).toBeVisible({ timeout: 60_000 });
@@ -201,12 +202,35 @@ test("a commander search puts the selected card in the command zone on Enter", a
   await expect(box).toHaveValue("");
 });
 
+test("basic land shortcuts stay legible without symbols and follow the commander's colours", async ({ page }) => {
+  await page.route("https://svgs.scryfall.io/card-symbols/**", (route) => route.abort());
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const recs = await openDeckbuilder(page, deckWith(0));
+  const search = recs.getByRole("region", { name: "Add cards" });
+  const lands = search.getByRole("group", { name: "Add a basic land" });
+  const island = lands.getByRole("button", { name: "Add Island" });
+  await expect(island.locator("img")).toHaveJSProperty("complete", true);
+  await expect(island).toHaveText("U");
+  await expect(lands.getByRole("button", { name: "Add Forest" })).toHaveText("G");
+  await recs
+    .getByRole("list", { name: "Commanders", exact: true })
+    .getByRole("button", { name: /^Remove / })
+    .first()
+    .click();
+  await expect(lands).toHaveCount(0);
+
+  const box = search.getByRole("searchbox", { name: "Card name" });
+  await box.fill("Lurrus of the Dream-Den");
+  await search.getByRole("button", { name: "Make Lurrus of the Dream-Den the commander" }).click();
+  await expect(lands.getByRole("button", { name: "Add Plains" })).toHaveText("W");
+  await expect(lands.getByRole("button", { name: /Island|Forest/ })).toHaveCount(0);
+});
+
 test("the deckbuilder's land buttons add a basic land in the commander's colours", async ({ page }) => {
-  test.skip(!process.env.E2E_LOCAL_DATA, "the mock catalog has no basic lands (E2E_LOCAL_DATA)");
   const { recs, search } = await openCardSearch(page);
   const button = search.getByRole("group", { name: "Add a basic land" }).getByRole("button").first();
   await expect(button).toBeVisible({ timeout: 60_000 });
-  const land = ((await button.getAttribute("aria-label")) ?? "").replace(/^Add a /, "");
+  const land = ((await button.getAttribute("aria-label")) ?? "").replace(/^Add /, "");
   // On a phone the deck list is the other tab, so it is looked for hidden too.
   const deckList = recs.getByRole("region", { name: "Deck list", includeHidden: true });
   const copies = deckList

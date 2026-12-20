@@ -59,3 +59,48 @@ test.describe("touch", () => {
     await expect(dialog).toBeHidden();
   });
 });
+
+test("the collection zoom keeps keyboard focus and shows both faces of a foil", async ({ page }) => {
+  await page.goto("/collection/import");
+  await page.getByLabel("Collection import").fill("1 Sea Gate Restoration *F*");
+  await page.getByRole("button", { name: "Import collection" }).click();
+  await page.getByRole("link", { name: "Browse your collection" }).click({ timeout: 30_000 });
+  const trigger = page.getByRole("button", { name: /Enlarge Sea Gate Restoration/ });
+  await trigger.press("Enter");
+  const dialog = page.getByRole("dialog", { name: /Sea Gate Restoration/ });
+  const close = dialog.getByRole("button", { name: "Close" });
+  await expect(close).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(dialog.getByRole("link", { name: "Card page", exact: true })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(close).toBeFocused();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  await expect(dialog.locator('[data-finish="foil"] img[alt*="back face"]')).toHaveAttribute("src", /\/back\//);
+  await dialog.getByRole("button", { name: "Show front" }).click();
+  await expect(dialog.locator('[data-finish="foil"] img[alt*="enlarged"]')).toHaveAttribute("src", /\/front\//);
+  await page.keyboard.press("Escape");
+  await expect(trigger).toBeFocused();
+});
+
+test("a chosen finish survives a reload when both copies share the same printing", async ({ page }) => {
+  test.skip(!process.env.E2E_LOCAL_DATA, "uses a catalog printing with both finishes");
+  await page.goto("/collection/import");
+  await page.getByLabel("Collection import").fill("1 Sol Ring (WHO) 245 *F*\n2 Sol Ring (WHO) 245");
+  await page.getByRole("button", { name: "Import collection" }).click();
+  await page.getByRole("link", { name: "Browse your collection" }).click({ timeout: 30_000 });
+  const trigger = page.getByRole("button", { name: "Enlarge Sol Ring" });
+  const dialog = page.getByRole("dialog", { name: "Sol Ring, enlarged" });
+  await trigger.press("Enter");
+  await expect(dialog.getByText(/WHO #245/)).toBeVisible();
+  const foil = dialog.locator('[data-finish="foil"]');
+  const startedFoil = (await foil.count()) === 1;
+  await page.keyboard.press("ArrowRight");
+  await expect(foil).toHaveCount(startedFoil ? 0 : 1);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await page.reload();
+  await trigger.press("Enter");
+  await expect(dialog.getByText(/WHO #245/)).toBeVisible();
+  await expect(foil).toHaveCount(startedFoil ? 0 : 1);
+});

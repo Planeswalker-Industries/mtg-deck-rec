@@ -4,11 +4,10 @@ import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, ty
 import { createPortal } from "react-dom";
 import Image from "next/image";
 import { Check, Crown, Minus, Plus, Repeat2, Trash2 } from "lucide-react";
-import type { CardSummary } from "@mtg/core/contract";
+import type { CardSummary, Finish } from "@mtg/core/contract";
 import { cn } from "cn";
 import { useShownCard } from "./card-printings";
 import { FoilCard } from "./foil-card";
-import type { Finish } from "@mtg/core/contract";
 import { DealtCard } from "./dealt-card";
 import { usePlateCascade } from "./use-plate-cascade";
 import { ZoomableCard, type ZoomPrintings } from "@/components/cards/card-zoom";

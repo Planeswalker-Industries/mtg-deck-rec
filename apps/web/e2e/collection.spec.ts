@@ -246,6 +246,7 @@ test("filters mixed finishes by copy and restores the full card when cleared", a
   const artifacts = page.getByRole("list", { name: "Artifacts" });
   await expect(artifacts.getByText("×5")).toBeVisible({ timeout: COLLECTION_WAIT_MS });
 
+  await expect(artifacts.getByText("Also foil")).toBeVisible();
   // Copies imported by name can have different finishes even without a printing id.
   await page.getByRole("button", { name: "Enlarge Sol Ring" }).click();
   await page.keyboard.press("ArrowRight");
@@ -258,16 +259,22 @@ test("filters mixed finishes by copy and restores the full card when cleared", a
   await page.getByRole("option", { name: "Foil", exact: true }).click();
   await expect(artifacts.getByText("×2")).toBeVisible();
   await expect(artifacts.getByText("Arcane Signet")).toBeHidden();
+  const price = await artifacts.getByText(/^\$/).innerText();
+  const twoCopies = (2 * Number(price.slice(1))).toFixed(2);
+  await expect(page.getByText(`2 copies · $${twoCopies}`, { exact: true })).toBeVisible();
   await finish.click();
   await page.getByRole("option", { name: "Etched" }).click();
   await expect(artifacts.getByText("Arcane Signet")).toBeVisible();
   await expect(artifacts.getByText("Sol Ring")).toBeHidden();
+  await expect(page.getByText(/^1 copy · \$/)).toBeVisible();
   await finish.click();
   await page.getByRole("option", { name: "Nonfoil" }).click();
   await expect(artifacts.getByText("×3")).toBeVisible();
+  await expect(page.getByText(/^3 copies · \$/)).toBeVisible();
   await closeCollectionFilters(page);
   await page.getByRole("button", { name: "Clear filters" }).first().click();
   await expect(artifacts.getByText("×5")).toBeVisible();
+  await expect(page.getByText(/^3 copies · \$/)).toBeHidden();
   await expect(artifacts.getByText("Arcane Signet")).toBeVisible();
 });
 

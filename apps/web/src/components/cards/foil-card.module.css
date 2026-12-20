@@ -1,6 +1,7 @@
 .surface {
   position: relative;
   isolation: isolate;
+  aspect-ratio: 488 / 680;
   border-radius: 4.75% / 3.4%;
 }
 

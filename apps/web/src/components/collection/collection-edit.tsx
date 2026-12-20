@@ -1,9 +1,9 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { Minus, Plus, Search, Trash2 } from "lucide-react";
 import type { CardSummary } from "@mtg/core/contract";
-import { MAX_SEARCH_QUERY_CHARS } from "@mtg/core/schemas";
+import { MAX_CARD_COPIES, MAX_SEARCH_QUERY_CHARS } from "@mtg/core/schemas";
 import { FoilCard } from "@/components/cards/foil-card";
 import { DealtCard } from "@/components/cards/dealt-card";
 import { ZoomableCard } from "@/components/cards/card-zoom";
@@ -26,7 +26,51 @@ const RESULT_LIMIT = 12;
 /** 44 px on phones (the touch minimum), 32 px from sm up where a pointer is precise; espresso, so it reads as pressable. */
 const STEP_BUTTON = cn(buttonVariants({ variant: "ghost", size: "icon" }), "max-sm:size-11");
 
-/** Copies of a card, with − and + either side and a way to take the card out entirely. At 0 it offers Add back. */
+/** Commit only a complete number. A temporary blank while retyping should never remove a card. */
+function CopyField({ card, quantity, editor }: { card: CardSummary; quantity: number; editor: CollectionEditor }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const errorId = useId();
+  const invalid = draft !== null && (!/^\d+$/.test(draft) || Number(draft) > MAX_CARD_COPIES);
+  return (
+    <>
+      <Input
+        type="text"
+        inputMode="numeric"
+        enterKeyHint="done"
+        autoComplete="off"
+        aria-label={`${quantity} copies of ${displayName(card)}`}
+        aria-invalid={invalid}
+        aria-describedby={invalid ? errorId : undefined}
+        className="col-span-full px-1 text-center font-mono tabular-nums sm:h-8 sm:text-sm @min-[12.5rem]:col-span-1 sm:@min-[10.25rem]:col-span-1"
+        value={draft ?? String(quantity)}
+        onFocus={(event) => event.currentTarget.select()}
+        onChange={(event) => setDraft(event.currentTarget.value)}
+        onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing) return;
+          if (event.key === "Escape") {
+            event.preventDefault();
+            event.stopPropagation();
+            setDraft(null);
+          } else if (event.key === "Enter") {
+            event.preventDefault();
+            if (!invalid) event.currentTarget.blur();
+          }
+        }}
+        onBlur={() => {
+          if (draft !== null && !invalid && Number(draft) !== quantity) editor.setQuantity(card, Number(draft));
+          setDraft(null);
+        }}
+      />
+      {invalid && (
+        <span id={errorId} role="alert" className="order-last col-span-full text-sm text-destructive">
+          Enter a whole number from 0 to {MAX_CARD_COPIES.toLocaleString("en-US")}.
+        </span>
+      )}
+    </>
+  );
+}
+
+/** A direct count, one-copy adjustments, and a way to take the card out entirely. At 0 it offers Add back. */
 function CopyStepper({ card, quantity, editor }: { card: CardSummary; quantity: number; editor: CollectionEditor }) {
   const name = displayName(card);
   if (quantity === 0) {
@@ -35,7 +79,7 @@ function CopyStepper({ card, quantity, editor }: { card: CardSummary; quantity: 
         type="button"
         size="lg"
         variant="outline"
-        className="h-11 sm:h-8"
+        className="mt-auto h-11 sm:h-8"
         aria-label={`Add ${name} back`}
         onClick={() => editor.setQuantity(card, 1)}
       >
@@ -44,32 +88,43 @@ function CopyStepper({ card, quantity, editor }: { card: CardSummary; quantity: 
     );
   }
   return (
-    <div className="flex items-center sm:gap-0.5">
-      <button type="button" aria-label={`One fewer ${name}`} className={STEP_BUTTON} onClick={() => editor.setQuantity(card, quantity - 1)}>
-        <Minus aria-hidden className="size-4" />
-      </button>
-      <span className="min-w-7 text-center text-sm font-mono" aria-label={`${quantity} copies of ${name}`}>
-        {quantity}
-      </span>
-      <button type="button" aria-label={`One more ${name}`} className={STEP_BUTTON} onClick={() => editor.setQuantity(card, quantity + 1)}>
-        <Plus aria-hidden className="size-4" />
-      </button>
-      {/* Remove is red (destructive), at rest as well as on hover. */}
-      <button
-        type="button"
-        aria-label={`Remove ${name}`}
-        className={cn(STEP_BUTTON, "text-destructive hover:bg-destructive/10")}
-        onClick={() => editor.setQuantity(card, 0)}
-      >
-        <Trash2 aria-hidden className="size-4" />
-      </button>
+    <div className="@container mt-auto">
+      <div className="grid grid-cols-3 items-center justify-items-center gap-y-1 @min-[12.5rem]:grid-cols-[1fr_auto_auto_auto] sm:@min-[10.25rem]:grid-cols-[1fr_auto_auto_auto]">
+        <CopyField card={card} quantity={quantity} editor={editor} />
+        <button
+          type="button"
+          aria-label={`One fewer ${name}`}
+          className={STEP_BUTTON}
+          onClick={() => editor.setQuantity(card, quantity - 1)}
+        >
+          <Minus aria-hidden className="size-4" />
+        </button>
+        <button
+          type="button"
+          aria-label={`One more ${name}`}
+          className={STEP_BUTTON}
+          disabled={quantity >= MAX_CARD_COPIES}
+          onClick={() => editor.setQuantity(card, quantity + 1)}
+        >
+          <Plus aria-hidden className="size-4" />
+        </button>
+        {/* Remove is red (destructive), at rest as well as on hover. */}
+        <button
+          type="button"
+          aria-label={`Remove ${name}`}
+          className={cn(STEP_BUTTON, "text-destructive hover:bg-destructive/10")}
+          onClick={() => editor.setQuantity(card, 0)}
+        >
+          <Trash2 aria-hidden className="size-4" />
+        </button>
+      </div>
     </div>
   );
 }
 
 /** The collection's cards while editing: each with its copies and the controls to change them. */
 export function EditableCards({ label, items, editor }: { label: string; items: CollectionViewItem[]; editor: CollectionEditor }) {
-  // Two across on phones: a card's −, count, + and remove are four 44 px targets, wider than a third of the screen.
+  // Two across on phones: the stepper needs room for three 44 px touch targets.
   return (
     <ul aria-label={label} className="grid grid-cols-2 gap-x-2 gap-y-4 sm:grid-cols-4 lg:grid-cols-6">
       {items.map((item) => (
@@ -143,7 +198,7 @@ export function AddToCollection({ editor }: { editor: CollectionEditor }) {
       </div>
       {message && <p className="text-sm text-muted-foreground">{message}</p>}
       {results && results.length > 0 && (
-        <ul aria-label="Cards to add" className="grid grid-cols-3 gap-x-2 gap-y-4 sm:grid-cols-4 lg:grid-cols-6">
+        <ul aria-label="Cards to add" className="grid grid-cols-2 gap-x-2 gap-y-4 sm:grid-cols-4 lg:grid-cols-6">
           {results.map((card) => {
             const owned = editor.quantityOf(card);
             return (
@@ -157,7 +212,7 @@ export function AddToCollection({ editor }: { editor: CollectionEditor }) {
                     type="button"
                     size="lg"
                     variant="outline"
-                    className="h-11 sm:h-8"
+                    className="mt-auto h-11 sm:h-8"
                     aria-label={`Add ${card.name}`}
                     onClick={() => editor.add(card)}
                   >

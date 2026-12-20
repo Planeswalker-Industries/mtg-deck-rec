@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import type { CardSummary } from "@mtg/core/contract";
+import type { CardSummary, Finish } from "@mtg/core/contract";
 import { Check, X } from "lucide-react";
 import { cn } from "cn";
 import type { Route } from "next";
@@ -7,7 +7,6 @@ import Link from "next/link";
 import { displayName } from "@/lib/cards";
 import { CardBack } from "@/components/deck/card-back";
 import { FoilCard } from "./foil-card";
-import type { Finish } from "@mtg/core/contract";
 import { DealtCard } from "./dealt-card";
 import { ZoomableCard, type ZoomPrintings } from "./card-zoom";
 import { OwnedCorner } from "./owned-corner";
