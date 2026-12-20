@@ -11,8 +11,11 @@ import { formatDeckCount } from "@/lib/labels";
 import type { BuildPopular, PopularCommander } from "@/lib/server/commander-index";
 import { readCollectionMode } from "./use-deck-tool";
 
-/** Fewer popular commanders owned than this and the section keeps the most-built list: two tiles read as a gap. */
-const MIN_OWNED_TILES = 3;
+/**
+ * Fewer popular commanders owned than this and the section keeps the most-built list: fewer than two rows on a phone
+ * reads as a gap (owner, 2026-12-19).
+ */
+const MIN_OWNED_TILES = 6;
 
 /** One tile: the key's address, its commanders (the first one's card shows) and its deck count. */
 interface Tile {

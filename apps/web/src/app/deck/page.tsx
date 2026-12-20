@@ -23,7 +23,7 @@ const TOOLS = {
     title: "Commander (EDH) Deck Builder for Any Commander",
     description:
       "Build an MTG Commander deck around any commander, at your bracket and budget. Picks follow what real EDH decks play, and can come from cards you own.",
-    aboutTitle: "How the deck builder works",
+    aboutTitle: "How does the Build Tool work?",
     about: [
       "Pick any commander or partner pair, a bracket and a budget.",
       "Get 100 cards, with lands, ramp, draw and removal, ranked by what real decks with that commander play.",
@@ -35,7 +35,7 @@ const TOOLS = {
     title: "Commander Deck Upgrade Tool: Add, Cut & Swap",
     description:
       "Paste a Magic: The Gathering Commander decklist for cards to add, cut and swap, ranked by what real EDH decks play. Use cards you own, find lower-cost swaps.",
-    aboutTitle: "How the upgrade tool works",
+    aboutTitle: "How does the Upgrade Tool work?",
     about: [
       "Paste a Commander decklist or a public Archidekt link.",
       "Get cards to add and cut, and swaps that do the same job, ranked by what real decks with your commander play.",

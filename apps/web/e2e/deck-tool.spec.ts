@@ -456,19 +456,20 @@ test("Build's Popular commanders are links to Build, and a tap picks the command
 
 test("with a collection, Popular commanders lists the ones it owns, as the setting was when the page loaded", async ({ page }) => {
   test.skip(!process.env.E2E_LOCAL_DATA, "Popular commanders need the corpus (E2E_LOCAL_DATA)");
-  // Popular commanders, one past the default tiles (its card is read on the page), a pair, and half of another pair.
+  // Six popular commanders (the fewest that replace the default list), one of them past the default tiles (its card is
+  // read on the page), a pair, and half of another pair.
   const owned = ["Sam, Loyal Attendant", "Frodo, Adventurous Hobbit", "Kratos, Stoic Father", "The Ur-Dragon", "Krenko, Mob Boss"];
   await page.goto("/collection/import");
   await page
     .getByLabel("Collection import")
-    .fill([...owned, "Atraxa, Praetors' Voice", "Edgar Markov"].map((name) => `1 ${name}`).join("\n"));
+    .fill([...owned, "Atraxa, Praetors' Voice", "Pantlaza, Sun-Favored", "Edgar Markov"].map((name) => `1 ${name}`).join("\n"));
   await page.getByRole("button", { name: "Import collection", exact: true }).click();
   await expect(page.getByRole("region", { name: "Saved collection" })).toBeVisible({ timeout: 30_000 });
 
   await page.goto("/build");
   const mine = page.getByRole("region", { name: "Popular in your collection" });
   await expect(mine).toBeVisible({ timeout: 30_000 });
-  await expect(mine.getByRole("link")).toHaveCount(5);
+  await expect(mine.getByRole("link")).toHaveCount(6);
   await expect(mine.getByRole("link", { name: /Edgar Markov/ })).toBeVisible();
   await expect(mine.getByRole("link", { name: /Kratos/ })).toHaveCount(0);
   // Turning the collection off leaves the tiles as the page load chose them; the next load follows the setting.
@@ -529,7 +530,7 @@ test("the bare tool pages are indexable; with a query they are noindex, canonica
   for (const path of ["/build", "/upgrade"]) {
     await page.goto(path);
     await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", new RegExp(`${path}$`));
-    await expect(page.locator("#tool-about")).toHaveText(/^How the /);
+    await expect(page.locator("#tool-about")).toHaveText(/^How does the /);
     expect(await page.locator('meta[name="robots"]').count(), path).toBe(0);
   }
   await page.goto("/build?commander=not-a-commander");
