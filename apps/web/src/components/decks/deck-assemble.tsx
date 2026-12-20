@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import type { Route } from "next";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -17,6 +17,9 @@ import {
   type CardFilterValue,
 } from "@/components/cards/card-filters";
 import { CardPlate } from "@/components/cards/card-plate";
+import { PlateScope } from "@/components/cards/plate-scope";
+import { usePlatePresence } from "@/components/cards/use-plate-presence";
+import { useKeyedCallback } from "@/components/cards/use-keyed-callback";
 import { CommanderPlate } from "@/components/cards/commander-plate";
 import { CollapsibleGroup } from "@/components/cards/collapsible-group";
 import { PocketGrid } from "@/components/cards/pocket-grid";
@@ -196,6 +199,12 @@ export function DeckAssemble({
   const [collapsed, setCollapsed] = useState<ReadonlySet<GroupKey>>(new Set());
   const [view, setView] = useDeckView("assemble");
   const [sort, setSort] = useCardSort("assemble");
+  // The filter bar answers at once; the list follows at a lower priority, rendered between frames.
+  const listFilters = useDeferredValue(filters);
+  const listSort = useDeferredValue(sort);
+  const listHideFound = useDeferredValue(hideFound);
+  // A change the list hasn't rendered yet: its groups' headings wait for it, as they do for the motion it brings.
+  const listPending = listFilters !== filters || listSort !== sort || listHideFound !== hideFound;
   const [confirmingReset, setConfirmingReset] = useState(false);
 
   const shownGroups = useMemo(
@@ -203,12 +212,28 @@ export function DeckAssemble({
       allGroups.flatMap((group) => {
         const entries = group.entries.filter(
           // Assemble has no search box, so there is no search text to match.
-          (e) => !(hideFound && found.has(e.card.id)) && matchesCardFilters(e.card, "", filters),
+          (e) => !(listHideFound && found.has(e.card.id)) && matchesCardFilters(e.card, "", listFilters),
         );
-        return entries.length > 0 ? [{ ...group, entries: sortCards(entries, sort, (e) => e.card) }] : [];
+        return entries.length > 0 ? [{ ...group, entries: sortCards(entries, listSort, (e) => e.card) }] : [];
       }),
-    [allGroups, filters, hideFound, found, sort],
+    [allGroups, listFilters, listHideFound, found, listSort],
   );
+
+  // As plates, the cards a filter (or Hide found) hides erase before the groups take their new shape.
+  const present = usePlatePresence(
+    shownGroups,
+    (g) => g.key,
+    (g) => g.entries,
+    (e) => e.card.id,
+    (g) => view === "plates" && !collapsed.has(g.key),
+  );
+  const visibleGroups =
+    view === "plates"
+      ? present
+      : shownGroups.map((group) => ({ group, entries: group.entries.map((entry) => ({ entry, leaving: false, gone: () => {} })) }));
+
+  // One stable select per card, so toggling one card re-renders that plate alone.
+  const selectFor = useKeyedCallback(toggleCard);
 
   function clearFilters() {
     setFilters(EMPTY_CARD_FILTERS);
@@ -317,52 +342,57 @@ export function DeckAssemble({
         }
       />
 
-      {shownGroups.length === 0 ? (
-        <Sheet as="div" className="flex flex-col items-start gap-2">
-          <p>{hideFound && checklist.allFound && !hasCardFilters(filters) ? "Every card is found." : "No cards match those filters."}</p>
-          <Button type="button" variant="outline" className={PHONE_HIT_AREA} onClick={clearFilters}>
-            {hideFound && !hasCardFilters(filters) ? "Show found cards" : "Clear filters"}
-          </Button>
-        </Sheet>
-      ) : (
-        shownGroups.map((group) => (
-          <CollapsibleGroup
-            key={group.key}
-            id={`assemble-${group.key}`}
-            label={group.label}
-            open={!collapsed.has(group.key)}
-            onToggle={() => toggleGroup(group.key)}
-          >
-            {view === "plates" ? (
-              <ul aria-label={group.label} className={PLATE_COLUMNS}>
-                {group.entries.map(({ card, quantity }) => (
-                  <CardPlate
-                    key={card.id}
-                    card={card}
-                    quantity={quantity}
-                    commander={group.key === "commander"}
-                    found={found.has(card.id)}
-                    onSelect={() => toggleCard(card.id)}
-                    tourTarget={card.id === firstCardId ? CARD_TOUR_TARGET : undefined}
-                  />
-                ))}
-              </ul>
-            ) : (
-              <PocketGrid
-                zoomable
-                label={group.label}
-                onSelect={(card) => toggleCard(card.id)}
-                items={group.entries.map(({ card, quantity }) => ({
-                  card,
-                  found: found.has(card.id),
-                  ...(card.id === firstCardId && { tourTarget: CARD_TOUR_TARGET }),
-                  caption: quantity > 1 ? <span className="font-mono">×{quantity}</span> : undefined,
-                }))}
-              />
-            )}
-          </CollapsibleGroup>
-        ))
-      )}
+      <PlateScope active={view === "plates"}>
+        {visibleGroups.length === 0 ? (
+          <Sheet as="div" className="flex flex-col items-start gap-2">
+            <p>{hideFound && checklist.allFound && !hasCardFilters(filters) ? "Every card is found." : "No cards match those filters."}</p>
+            <Button type="button" variant="outline" className={PHONE_HIT_AREA} onClick={clearFilters}>
+              {hideFound && !hasCardFilters(filters) ? "Show found cards" : "Clear filters"}
+            </Button>
+          </Sheet>
+        ) : (
+          visibleGroups.map(({ group, entries }) => (
+            <CollapsibleGroup
+              pending={listPending}
+              key={group.key}
+              id={`assemble-${group.key}`}
+              label={group.label}
+              open={!collapsed.has(group.key)}
+              onToggle={() => toggleGroup(group.key)}
+            >
+              {view === "plates" ? (
+                <ul aria-label={group.label} className={PLATE_COLUMNS}>
+                  {entries.map(({ entry: { card, quantity }, leaving, gone }) => (
+                    <CardPlate
+                      key={card.id}
+                      leaving={leaving}
+                      onGone={gone}
+                      card={card}
+                      quantity={quantity}
+                      commander={group.key === "commander"}
+                      found={found.has(card.id)}
+                      onSelect={selectFor(card.id)}
+                      tourTarget={card.id === firstCardId ? CARD_TOUR_TARGET : undefined}
+                    />
+                  ))}
+                </ul>
+              ) : (
+                <PocketGrid
+                  zoomable
+                  label={group.label}
+                  onSelect={(card) => toggleCard(card.id)}
+                  items={entries.map(({ entry: { card, quantity } }) => ({
+                    card,
+                    found: found.has(card.id),
+                    ...(card.id === firstCardId && { tourTarget: CARD_TOUR_TARGET }),
+                    caption: quantity > 1 ? <span className="font-mono">×{quantity}</span> : undefined,
+                  }))}
+                />
+              )}
+            </CollapsibleGroup>
+          ))
+        )}
+      </PlateScope>
 
       <Dialog open={dialogOpen} onOpenChange={(open) => mark.kind !== "saving" && setDialogOpen(open)}>
         <DialogContent showCloseButton={false}>

@@ -248,7 +248,7 @@ around it uses the shared language.
 | Component | Look and use |
 | --- | --- |
 | [`CardImage`](../apps/web/src/components/cards/card-image.tsx) | A printing's image at its printed aspect ratio, with the resolution picked for its width |
-| [`CardPlate`](../apps/web/src/components/cards/card-plate.tsx) | A horizontal art plate with the card's name; deals onto the table (below) |
+| [`CardPlate`](../apps/web/src/components/cards/card-plate.tsx) | A horizontal art plate with the card's name; painted in with an ink brush (below) |
 | [`CommanderPlate`](../apps/web/src/components/cards/commander-plate.tsx) | A commander known by art and name |
 | [`StatRing`](../apps/web/src/components/deck/deck-stats/stat-ring.tsx), [`ScoreRing`](../apps/web/src/components/deck/deck-stats/score-ring.tsx) | A stat's ring (red far short, amber short, green in range with a darker second lap, red over, each with its count and icon); the score ring, a segment per stat in the level's colour around the level's icon, beside its count |
 | [`DeckStatsFooter`](../apps/web/src/components/deck/deck-stats/deck-stats-footer.tsx) | The docked bar on phones and tablets, and the full stats sheet |
@@ -264,10 +264,22 @@ around it uses the shared language.
   art), never espresso, in the bottom right corner of the art they credit.
 - Recommendations wear their job's colour: Cut red, Add green, Replace slate.
 - Progress bars are ink; the rings above are the one place a stat is coloured by how close it is to target.
-- **Card plates cascade** as they come into view (`usePlateCascade`, the `plate-cascade` keyframes): each flips down like
-  a departures-board flap, lifts, slaps onto the table and settles, 55 ms after the plate above it. Plates in the
-  server's HTML are already on screen and stay put; anything a visitor's action brings (a build, the List toggle, a card
-  added) cascades. Screenshot recipes run with reduced motion, so full-page shots show every plate.
+- **Card plates are painted in** with an ink brush as they come into view (`usePlateInk`, the `ink-*` keyframes): the
+  outline in calligraphy strokes, then the name, the art's own contours and the actions inked inside, then the card's
+  colours blooming out like watercolour (`--pigment-*`) until the plate is exactly as it renders. Every plate in view
+  paints at once, each column as the brush reaches it, left to right. Plates in the server's HTML are already on screen
+  and stay put; anything a visitor's action brings (a build, the List toggle, a card added) is painted. Screenshot
+  recipes run with reduced motion, so full-page shots show every plate.
+- **A filtered or sorted plate list** (`PlateScope`, `usePlatePresence`, `plate-motion`) never jumps. A plate a filter
+  hides erases where it stands, right-hand columns first: its colour drains back into the ink and the strokes wipe four
+  times as fast as they were drawn. The list keeps its shape until the last one is done (or 1.5 s, whichever comes
+  first), then the plates that stay slide to their new places, the lists and their sheets ease to their new heights, an
+  emptied group's sheet folds away and a returning one opens. A plate shown again before it is gone paints back in from
+  where its erase got to; a change during a slide holds it and carries on from there. Wrap a new filtered list of
+  plates in `PlateScope` (`active` false while it shows images), its groups' sheets in `data-plate-panel`, and tell
+  `usePlatePresence` which groups are on the page (`mounted`: not a closed group's). Plates are memoised: give a long
+  list stable callbacks (`useKeyedCallback`) and filter it from deferred values (`useDeferredValue`), so a change
+  re-renders only the plates it touches and never stalls the page.
 
 ## 5. The journey, swipes and tours
 

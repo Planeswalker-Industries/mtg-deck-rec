@@ -41,6 +41,16 @@ const TOP_DEG = -90;
 /** Turning a wedge on pops its icon: up to this size and back, quickly. Turning one off just fades. */
 const POP_SCALE = [1, 1.3, 1];
 const POP_S = 0.28;
+/**
+ * A scroll this soon after the visitor's own wheel, touch or scroll key is theirs, and closes a popover; any other
+ * scroll is the page adjusting itself (scroll anchoring as the filter bar grows a row, the list easing to its new height
+ * as a filter applies) and leaves the wheel open. Long enough for a fling's momentum.
+ */
+const USER_SCROLL_MS = 800;
+/** Keys that scroll the page. Space only from outside the wheel: on a wedge it presses the wedge. */
+const SCROLL_KEYS = new Set(["PageUp", "PageDown", "Home", "End", " ", "ArrowUp", "ArrowDown"]);
+/** The middle mouse button, which starts the browser's autoscroll. */
+const MIDDLE_BUTTON = 1;
 
 /** From this width up (Tailwind's `sm`) a wheel opens as a popover under its button rather than mid-screen. */
 const POPOVER_MIN_WIDTH_PX = 640;
@@ -102,8 +112,8 @@ export interface WheelAnchor {
  * sits in the middle (a toggle or a label). On phones the page dims and the wheel grows out of its button to the middle
  * of the screen; a tap on the dim, Escape or a swipe up or down shrinks it back. As a `popover` (from sm up) it hangs
  * under its button instead (over it when there's no room below), with no dim. `centredOnButton` opens it around its
- * button's middle instead, at every width; a click outside, Escape or scrolling the page closes it. The first wedge takes
- * the focus as it opens.
+ * button's middle instead, at every width; a click outside, Escape or scrolling the page closes it (the
+ * visitor's scrolling, not the page moving itself as a filter applies). The first wedge takes the focus as it opens.
  */
 export function FilterWheel({
   label,
@@ -140,16 +150,52 @@ export function FilterWheel({
   useEffect(() => {
     if (!open) return;
     wheel.current?.querySelector("button")?.focus({ preventScroll: true });
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") close.current();
+    let scrolledAt = -Infinity;
+    // Held while the visitor drags the page's scrollbar, or while the middle button's autoscroll runs.
+    let holding = false;
+    const inWheel = (target: EventTarget | null) => target instanceof Node && Boolean(wheel.current?.contains(target));
+    const scrolling = () => {
+      scrolledAt = performance.now();
     };
-    const onScroll = () => close.current();
+    const onKey = (e: KeyboardEvent) => {
+      holding = false;
+      if (e.key === "Escape") close.current();
+      else if (SCROLL_KEYS.has(e.key) && !(e.key === " " && inWheel(e.target))) scrolling();
+    };
+    // A finger on a wedge jitters a little as it taps; only a touch moving outside the wheel scrolls.
+    const onTouchMove = (e: TouchEvent) => {
+      if (!inWheel(e.target)) scrolling();
+    };
+    // A press on the page's own scrollbar lands on the root element (in browsers that send one); the middle button
+    // starts autoscroll anywhere. Either scrolls until the next press or key.
+    const onPointerDown = (e: PointerEvent) => {
+      holding = e.target === document.documentElement || e.button === MIDDLE_BUTTON;
+    };
+    // Letting go of the scrollbar ends its drag; the middle button's autoscroll runs on until the next press.
+    const onPointerUp = (e: PointerEvent) => {
+      if (e.button !== MIDDLE_BUTTON) holding = false;
+    };
+    // A popover hangs from its button; once the visitor scrolls the page (or a panel it sits in, such as the deck
+    // tool's sidebar), it would hang from nothing. Captured, so a scroll inside any panel reaches it. Only their own
+    // scrolling counts: the page moving itself while a filter applies must not close the wheel being used.
+    const onScroll = () => {
+      if (holding || performance.now() - scrolledAt < USER_SCROLL_MS) close.current();
+    };
+    const passive = { passive: true, capture: true };
     window.addEventListener("keydown", onKey);
-    // A popover hangs from its button; once the page (or a panel it sits in, such as the deck tool's sidebar) scrolls,
-    // it would hang from nothing. Captured, so a scroll inside any panel reaches it.
-    if (popover) document.addEventListener("scroll", onScroll, { passive: true, capture: true });
+    if (popover) {
+      window.addEventListener("wheel", scrolling, passive);
+      window.addEventListener("touchmove", onTouchMove, passive);
+      window.addEventListener("pointerdown", onPointerDown, { capture: true });
+      window.addEventListener("pointerup", onPointerUp, { capture: true });
+      document.addEventListener("scroll", onScroll, passive);
+    }
     return () => {
       window.removeEventListener("keydown", onKey);
+      window.removeEventListener("wheel", scrolling, { capture: true });
+      window.removeEventListener("touchmove", onTouchMove, { capture: true });
+      window.removeEventListener("pointerdown", onPointerDown, { capture: true });
+      window.removeEventListener("pointerup", onPointerUp, { capture: true });
       document.removeEventListener("scroll", onScroll, { capture: true });
     };
   }, [open, popover]);

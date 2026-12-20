@@ -239,66 +239,169 @@
 }
 
 /*
- * A card plate dealt in (`usePlateCascade`), in four beats: it flips down from edge-on like a departures-board flap,
- * rising and growing as it turns, with a long shadow under it (the flip and the lift, 0–36%); hangs for a breath at its
- * highest (36–54%); slaps down, accelerating into the table, squashed a little and its shadow pressed tight (the slap,
- * 54–66%); then rebounds a hair and settles flat (the settle, 66–100%). Each beat sets its own easing: out for the lift,
- * in for the slap so it lands hard, out again for the settle.
+ * A card plate painted in with an ink brush (`usePlateInk`), in three overlapping stages on one plate's timeline
+ * (`--ink-ms` from `--ink-delay`). The plate itself stays put; only how much of it the brush has reached changes.
+ *   1. The outline: calligraphy strokes run round the plate's silhouette (the overlay's `ink-draw` reveals).
+ *   2. The interior: the name written, the art's own contours inked, the actions ringed; ink soaks into the fibres
+ *      around each stroke (`ink-bleed`).
+ *   3. The wash: the plate's real colours bloom out of four drops of pigment (`ink-bloom-1..4`, each a growing soft
+ *      ellipse in the plate's mask), muted at first and reaching full saturation (`ink-tint`), while washes of the
+ *      card's pigments spread just ahead of them (`ink-spread`, `ink-pigment`).
+ * The ink lifts away (`ink-resolve`) and the plate's own paper and border come in (`plate-ink`) as the colour settles,
+ * and the plate ends exactly as it renders. A plate a filter hides plays it all backwards, faster
+ * (`ERASE_SHARE`), from wherever it has got to.
  */
-@keyframes plate-cascade {
-  0% {
-    opacity: 0;
-    transform: perspective(480px) translateY(-2px) rotateX(-88deg) scale(0.98);
-    box-shadow: 0 0 0 0 rgb(19 17 17 / 0);
-    animation-timing-function: cubic-bezier(0.2, 0.7, 0.2, 1);
-  }
-  10% {
-    opacity: 1;
-  }
-  36% {
-    transform: perspective(480px) translateY(-5px) rotateX(0deg) scale(1.05);
-    box-shadow: 0 18px 26px -10px rgb(19 17 17 / 0.5);
-    animation-timing-function: ease-in-out;
-  }
-  54% {
-    transform: perspective(480px) translateY(-6px) rotateX(0deg) scale(1.055);
-    box-shadow: 0 22px 30px -12px rgb(19 17 17 / 0.55);
-    animation-timing-function: cubic-bezier(0.7, 0, 0.9, 0.4);
-  }
-  66% {
-    transform: perspective(480px) translateY(1px) rotateX(0deg) scale(0.975, 0.95);
-    box-shadow: 0 1px 2px 0 rgb(19 17 17 / 0.6);
-    animation-timing-function: cubic-bezier(0.2, 0.7, 0.2, 1);
-  }
-  82% {
-    transform: perspective(480px) translateY(-1px) rotateX(0deg) scale(1.01);
-    box-shadow: 0 3px 6px -3px rgb(19 17 17 / 0.35);
-    animation-timing-function: ease-out;
-  }
-  100% {
-    opacity: 1;
-    transform: none;
-    box-shadow: 0 0 0 0 rgb(19 17 17 / 0);
+@property --ink-bloom-1 {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 0%;
+}
+
+@keyframes ink-bloom-1 {
+  to {
+    --ink-bloom-1: var(--ink-bloom-to);
   }
 }
 
-/* Waiting to scroll into view, and during its step's delay: not there yet. */
-[data-cascade] {
+@property --ink-bloom-2 {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 0%;
+}
+
+@keyframes ink-bloom-2 {
+  to {
+    --ink-bloom-2: var(--ink-bloom-to);
+  }
+}
+
+@property --ink-bloom-3 {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 0%;
+}
+
+@keyframes ink-bloom-3 {
+  to {
+    --ink-bloom-3: var(--ink-bloom-to);
+  }
+}
+
+@property --ink-bloom-4 {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 0%;
+}
+
+@keyframes ink-bloom-4 {
+  to {
+    --ink-bloom-4: var(--ink-bloom-to);
+  }
+}
+
+/* Waiting to scroll into view, and during its column's delay: blank paper. */
+[data-ink] {
   opacity: 0;
 }
 
-/* 680 ms: a quarter second to flip and rise, a breath of hang time, a fast slap and a short settle. The running plate
-   sits above its settled neighbours, so its shadow and its growth fall over them, not under. */
-[data-cascade="run"] {
-  z-index: 1;
-  transform-origin: center;
-  animation: plate-cascade 680ms var(--cascade-delay, 0ms) both;
+/* The plate's own paper and border stay off until the wash is nearly done, then settle to their usual colours. */
+[data-ink="run"] {
+  opacity: 1;
+  animation: plate-ink var(--ink-ms) linear var(--ink-delay) both;
+}
+
+@keyframes plate-ink {
+  0%,
+  68% {
+    background-color: transparent;
+    border-color: transparent;
+  }
+}
+
+/* Everything on the plate shows only where the colour has bloomed, muted until it dries. */
+[data-ink="run"] > :not([data-ink-layer]) {
+  mask-image:
+    radial-gradient(ellipse farthest-corner at var(--ink-at-1), #000 calc(var(--ink-bloom-1) - 40%), transparent var(--ink-bloom-1)),
+    radial-gradient(ellipse farthest-corner at var(--ink-at-2), #000 calc(var(--ink-bloom-2) - 40%), transparent var(--ink-bloom-2)),
+    radial-gradient(ellipse farthest-corner at var(--ink-at-3), #000 calc(var(--ink-bloom-3) - 40%), transparent var(--ink-bloom-3)),
+    radial-gradient(ellipse farthest-corner at var(--ink-at-4), #000 calc(var(--ink-bloom-4) - 40%), transparent var(--ink-bloom-4));
+  animation:
+    ink-bloom-1 var(--ink-bloom-ms) var(--ink-bloom-ease) var(--ink-bloom-1-delay) both,
+    ink-bloom-2 var(--ink-bloom-ms) var(--ink-bloom-ease) var(--ink-bloom-2-delay) both,
+    ink-bloom-3 var(--ink-bloom-ms) var(--ink-bloom-ease) var(--ink-bloom-3-delay) both,
+    ink-bloom-4 var(--ink-bloom-ms) var(--ink-bloom-ease) var(--ink-bloom-4-delay) both,
+    ink-tint var(--ink-ms) linear var(--ink-delay) both;
+}
+
+@keyframes ink-tint {
+  0%,
+  42% {
+    filter: saturate(0.2) sepia(0.25) brightness(1.06);
+    opacity: 0.8;
+  }
+}
+
+/* A brush stroke's reveal: the mask's stroke runs from its start to its end (`--ink-len` is its length plus a cap). */
+@keyframes ink-draw {
+  from {
+    stroke-dashoffset: var(--ink-len);
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes ink-bleed {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes ink-spread {
+  from {
+    transform: scale(0);
+  }
+}
+
+@keyframes ink-pigment {
+  0% {
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.55;
+  }
+  55% {
+    opacity: 0.45;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes ink-resolve {
+  0%,
+  58% {
+    opacity: 1;
+  }
+  92%,
+  100% {
+    opacity: 0;
+  }
 }
 
 @media print {
-  [data-cascade] {
+  [data-ink] {
     opacity: 1;
     animation: none;
+  }
+
+  [data-ink] > * {
+    mask-image: none;
+    animation: none;
+  }
+
+  [data-ink-layer] {
+    display: none;
   }
 }
 
@@ -386,6 +489,18 @@
   --cut: #9b2c1f; /* brick red */
   --add: #2f6b3a; /* green */
   --replace: #4a5643; /* charcoal brown 700: a cool slate, apart from espresso, brick, green and the amber warning */
+
+  /* Ink-wash pigments (`usePlateInk`): the muted colours a card plate blooms in, one per colour of its identity, from
+     the traditional ink painter's box. Only ever washed thin over paper, never text or a fill. */
+  --pigment-w: #c4a25a; /* gamboge */
+  --pigment-u: #4a6584; /* indigo */
+  --pigment-b: #4d4552; /* pine-soot ink, violet-grey */
+  --pigment-r: #b0513b; /* cinnabar */
+  --pigment-g: #5f8160; /* malachite */
+  --pigment-c: #8e6f50; /* ochre, for colourless cards */
+  /* A stroke presses, travels and lifts; a bloom spreads fast while wet, then slows as the paper drinks it. */
+  --ink-brush-ease: cubic-bezier(0.5, 0, 0.25, 1);
+  --ink-bloom-ease: cubic-bezier(0.25, 0.6, 0.35, 1);
 
   /* Deck stats levels (T045): the theme's own status colours, always with an icon and a word. */
   --stat-ok: var(--add);
@@ -528,10 +643,16 @@
     scroll-behavior: auto !important;
   }
 
-  /* The cascade's step delays would still hold plates hidden; plates simply appear. */
-  [data-cascade] {
+  /* A painted plate's column delay would still hold it hidden; plates simply appear. */
+  [data-ink],
+  [data-ink] > * {
     opacity: 1 !important;
+    mask-image: none !important;
     animation: none !important;
+  }
+
+  [data-ink-layer] {
+    display: none;
   }
 }
 
