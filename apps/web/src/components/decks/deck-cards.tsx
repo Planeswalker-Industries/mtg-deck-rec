@@ -75,6 +75,8 @@ export function DeckCards({
   // The filter bar answers at once; the list follows at a lower priority, rendered between frames.
   const listFilters = useDeferredValue(filters);
   const listSort = useDeferredValue(sort);
+  // A change the list hasn't rendered yet: its groups' headings wait for it, as they do for the motion it brings.
+  const listPending = listFilters !== filters || listSort !== sort;
   const pips = useMemo(() => deckPips(groups.flatMap((group) => group.cards.map((entry) => entry.card))), [groups]);
   const total = groups.reduce((n, group) => n + group.cards.reduce((m, c) => m + c.quantity, 0), 0);
   const sorted = useMemo(
@@ -135,6 +137,7 @@ export function DeckCards({
         ) : (
           shownGroups.map(({ group, entries }) => (
             <CollapsibleGroup
+              pending={listPending}
               key={group.category}
               id={`group-${group.category}`}
               padding="wide"
