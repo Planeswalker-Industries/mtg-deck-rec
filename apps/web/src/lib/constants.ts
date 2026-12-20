@@ -25,15 +25,20 @@ export const MAX_DECK_FILE_BYTES = 1024 * 1024;
 export const DECK_BAR_HEIGHT_VAR = "--deck-bar-height";
 
 /**
- * `/deck?start=build` opens the deck tool on a commander picker instead of the decklist box; the picked commander gets
- * a built deck (`BuildView`). The links that start a deck from nothing ("Build a deck") use it.
+ * The deck tool's two starts, each on its own indexable address (T154): Build opens on a commander picker and the
+ * picked commander gets a built deck (`BuildView`); Upgrade opens on the decklist box. The links that start a deck from
+ * nothing ("Build a deck") use Build. Both are rewritten to the one page, `app/deck/page.tsx`, with
+ * `?tool=build|upgrade` (next.config.ts), so the tool stays mounted when a build moves on to Upgrade. A visitor's own
+ * `/deck` and `/deck?start=build` redirect to them (`proxy.ts`).
  */
-export const DECK_START_PARAM = "start";
-export const DECK_START_BUILD = "build";
-export const BUILD_DECK_HREF = `/deck?${DECK_START_PARAM}=${DECK_START_BUILD}`;
-/** With `start=build`, `commander=<key slug>` opens the build start with that commander (or pair) already picked. */
+export const BUILD_DECK_HREF = "/build";
+export const UPGRADE_DECK_HREF = "/upgrade";
+export const DECK_TOOL_PARAM = "tool";
+export const DECK_TOOL_BUILD = "build";
+export const DECK_TOOL_UPGRADE = "upgrade";
+/** On Build, `commander=<key slug>` opens the picker with that commander (or pair) already picked. */
 export const BUILD_COMMANDER_PARAM = "commander";
-export const buildCommanderHref = (slug: string) => `${BUILD_DECK_HREF}&${BUILD_COMMANDER_PARAM}=${encodeURIComponent(slug)}` as Route;
+export const buildCommanderHref = (slug: string) => `${BUILD_DECK_HREF}?${BUILD_COMMANDER_PARAM}=${encodeURIComponent(slug)}` as Route;
 
 /** The homepage's Popular Commanders count visitors over this window: long enough for a quiet week, short enough to follow a new set. */
 export const HOME_SHOWCASE_DAYS = 30;

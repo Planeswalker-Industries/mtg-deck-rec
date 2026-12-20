@@ -88,7 +88,7 @@ export function CollectionTool() {
   useEffect(() => {
     if (!ifEmpty || returnChecked.current || source.kind === "loading") return;
     returnChecked.current = true;
-    if (source.kind === "account") router.replace(safeNextPath(next, "/deck") as Route);
+    if (source.kind === "account") router.replace(safeNextPath(next, "/upgrade") as Route);
   }, [ifEmpty, source.kind, next, router]);
   const parse = useCollectionParser();
   const [text, setText] = useState("");
@@ -576,14 +576,14 @@ function CollectionSummary({
           collection page's settings, behind a confirmation. */}
       <div className="flex flex-wrap items-center gap-2">
         {success && next !== null && (
-          <Link href={safeNextPath(next, "/deck") as Route} className={SEAL_BUTTON}>
+          <Link href={safeNextPath(next, "/upgrade") as Route} className={SEAL_BUTTON}>
             Back to your deck
           </Link>
         )}
         <Link href="/collection" className={success && next !== null ? SEAL_OUTLINE_BUTTON : SEAL_BUTTON}>
           Browse your collection
         </Link>
-        <Link href="/deck" className={buttonVariants({ size: "lg", variant: "outline" })}>
+        <Link href="/upgrade" className={buttonVariants({ size: "lg", variant: "outline" })}>
           Use in the deck tool
         </Link>
       </div>

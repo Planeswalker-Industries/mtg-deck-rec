@@ -40,7 +40,7 @@ const AFTER_DISMISS_GRACE_MS = 500;
 const DECK = deckWith(0);
 
 async function analyzeDeck(page: Page, deck = DECK) {
-  await page.goto("/deck");
+  await page.goto("/upgrade");
   await fillDecklist(page, deck);
   await page.getByRole("button", { name: "Analyze deck" }).click();
   const recs = page.getByRole("region", { name: "Recommendations" });
@@ -56,7 +56,7 @@ async function analyzeDeck(page: Page, deck = DECK) {
 
 /** The "Use sample deck" list analyzed: with real data, Liesa at 100 with five suggested cuts and Sol Ring. */
 async function analyzeSampleDeck(page: Page) {
-  await page.goto("/deck");
+  await page.goto("/upgrade");
   await page.getByRole("button", { name: "Use sample deck" }).click();
   await page.getByRole("button", { name: "Analyze deck" }).click();
   const recs = page.getByRole("region", { name: "Recommendations" });

@@ -45,7 +45,7 @@ test("starts an empty browser collection by name without storing an empty collec
     }
   });
   expect(lifetime).toBe(COLLECTION_TTL_MS);
-  await page.goto("/deck");
+  await page.goto("/upgrade");
   // With a collection, the paste screen starts on upgrading with the cards it holds.
   await expect(page.getByRole("switch", { name: "Use my collection" })).toBeChecked();
 });
@@ -72,7 +72,7 @@ test("adds imports by default, preserves unmatched lines, and replaces only when
   await page.getByLabel("Replace with a new export").fill("1 Chulane, Teller of Tales");
   await page.getByRole("button", { name: "Replace collection", exact: true }).click();
   await expect(summary.getByText("Replaced your collection", { exact: true })).toBeVisible({ timeout: COLLECTION_WAIT_MS });
-  await expect(summary.getByRole("link", { name: "Back to your deck" })).toHaveAttribute("href", "/deck?deck=known-code");
+  await expect(summary.getByRole("link", { name: "Back to your deck" })).toHaveAttribute("href", "/upgrade?deck=known-code");
   await expect(summary.getByText(/didn't match a card/)).toBeHidden();
   await summary.getByRole("link", { name: "Browse your collection" }).click();
   await expect(page.getByRole("list", { name: "Legendary creatures" }).getByText("Chulane, Teller of Tales")).toBeVisible({
@@ -82,8 +82,8 @@ test("adds imports by default, preserves unmatched lines, and replaces only when
 });
 
 test("returns to the initiating deck only after a successful import and rejects unsafe next", async ({ page }) => {
-  await page.goto("/deck");
-  // The tool's own way back carries on with the deck (`?resume=round`); any other link to /deck starts a new one.
+  await page.goto("/upgrade");
+  // The tool's own way back carries on with the deck (`?resume=round`); any other link to /upgrade starts a new one.
   const returnHref = "/collection/import?next=%2Fdeck%3Fresume%3Dround";
   const firstLink = page.getByRole("link", { name: "Import your collection" });
   await expect(firstLink).toHaveAttribute("href", returnHref);
@@ -95,9 +95,9 @@ test("returns to the initiating deck only after a successful import and rejects 
   await page.getByLabel("Collection import").fill("1 Sol Ring");
   await page.getByRole("button", { name: "Import collection", exact: true }).click();
   const back = page.getByRole("link", { name: "Back to your deck" });
-  await expect(back).toHaveAttribute("href", "/deck?resume=round", { timeout: COLLECTION_WAIT_MS });
+  await expect(back).toHaveAttribute("href", "/upgrade?resume=round", { timeout: COLLECTION_WAIT_MS });
   await back.click();
-  await expect(page).toHaveURL(/\/deck\?resume=round$/);
+  await expect(page).toHaveURL(/\/upgrade\?resume=round$/);
   await page.goto("/collection/import?next=https%3A%2F%2Fevil.example");
   await expect(back).toBeHidden();
   await page.getByLabel("Add a new export").fill("1 Definitely Not A Real Card");
@@ -107,7 +107,7 @@ test("returns to the initiating deck only after a successful import and rejects 
   await expect(page.getByRole("region", { name: "Saved collection" }).getByText("1", { exact: true })).toHaveCount(2);
   await page.getByLabel("Add a new export").fill("1 Arcane Signet");
   await page.getByRole("button", { name: "Add to collection", exact: true }).click();
-  await expect(back).toHaveAttribute("href", "/deck", { timeout: COLLECTION_WAIT_MS });
+  await expect(back).toHaveAttribute("href", "/upgrade", { timeout: COLLECTION_WAIT_MS });
 });
 
 test("imports a collection and limits suggestions to owned cards", async ({ page }) => {

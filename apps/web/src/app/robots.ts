@@ -16,7 +16,8 @@ const SHARE_IMAGES = "/*/opengraph-image";
 export default function robots(): MetadataRoute.Robots {
   return {
     rules: [
-      // The deck tool stays crawlable so its noindex is seen; API routes aren't pages.
+      // Pages stay crawlable so a noindex is seen (the deck tool with a query, a letter with no commanders); API routes
+      // aren't pages.
       { userAgent: "*", allow: "/", disallow: "/api/" },
       { userAgent: BLOCKED_BOTS, disallow: "/" },
       { userAgent: SEO_BOTS, disallow: ["/api/", SHARE_IMAGES], crawlDelay: SEO_BOT_CRAWL_DELAY_S },

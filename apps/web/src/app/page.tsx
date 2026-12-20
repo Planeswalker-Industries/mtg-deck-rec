@@ -41,7 +41,7 @@ const STARTS: { label: string; short: string; sub: string; href: Route; icon: ty
     label: "Improve Decklist",
     short: "Improve Decklist",
     sub: "Paste a list for instant upgrades!",
-    href: "/deck",
+    href: "/upgrade",
     icon: ScrollText,
     seal: false,
   },

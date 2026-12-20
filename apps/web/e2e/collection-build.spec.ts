@@ -45,7 +45,7 @@ test("a short collection build: Add runs out, offers singles, then basics for th
   await expect(page.getByRole("region", { name: "Saved collection" })).toBeVisible({ timeout: COLLECTION_WAIT_MS });
 
   // The build takes every owned card it can and leaves the rest open.
-  await page.goto("/deck?start=build");
+  await page.goto("/build");
   await page.getByRole("combobox", { name: "Commander", exact: true }).fill("Chulane");
   await page
     .getByRole("option", { name: /Chulane/ })
@@ -121,7 +121,7 @@ test("a collection build asks about each gap: Allow buying adds cards to buy, Ig
   await page.getByRole("button", { name: "Import collection", exact: true }).click();
   await expect(page.getByRole("region", { name: "Saved collection" })).toBeVisible({ timeout: COLLECTION_WAIT_MS });
 
-  await page.goto("/deck?start=build");
+  await page.goto("/build");
   await page.getByRole("combobox", { name: "Commander", exact: true }).fill("Chulane");
   await page
     .getByRole("option", { name: /Chulane/ })
@@ -199,7 +199,7 @@ test("owned suggestions carry the corner marker where they mix with cards to buy
   await page.getByRole("button", { name: "Import collection", exact: true }).click();
   await expect(page.getByRole("region", { name: "Saved collection" })).toBeVisible({ timeout: COLLECTION_WAIT_MS });
 
-  await page.goto("/deck");
+  await page.goto("/upgrade");
   await fillDecklist(page, ["Commander", "1 Chulane, Teller of Tales", "", "Deck", "1 Sol Ring", "1 Command Tower"].join("\n"));
   await page.getByRole("button", { name: "Analyze deck" }).click();
   const recs = page.getByRole("region", { name: "Recommendations" });
@@ -229,7 +229,7 @@ test("the build start's budget starts at each list's default and remembers what 
   await page.getByRole("button", { name: "Import collection", exact: true }).click();
   await expect(page.getByRole("region", { name: "Saved collection" })).toBeVisible({ timeout: COLLECTION_WAIT_MS });
 
-  await page.goto("/deck?start=build");
+  await page.goto("/build");
   const perCard = page.getByRole("textbox", { name: "Max per card" });
   const spend = page.getByRole("textbox", { name: "Max to spend" });
   const lists = page.getByRole("group", { name: "Which commanders to list" });
@@ -253,7 +253,7 @@ test("the build start's budget starts at each list's default and remembers what 
 });
 
 test("a build with the default budget stays within it", async ({ page }) => {
-  await page.goto("/deck?start=build");
+  await page.goto("/build");
   await page.getByRole("combobox", { name: "Commander", exact: true }).fill("Chulane");
   await page
     .getByRole("option", { name: /Chulane/ })
@@ -272,7 +272,7 @@ test("a build with the default budget stays within it", async ({ page }) => {
 });
 
 test("a built deck shows its bracket estimate, and a card's score on tap", async ({ page }) => {
-  await page.goto("/deck?start=build");
+  await page.goto("/build");
   await page.getByRole("combobox", { name: "Commander", exact: true }).fill("Chulane");
   await page
     .getByRole("option", { name: /Chulane/ })
@@ -297,7 +297,7 @@ test("a built deck shows its bracket estimate, and a card's score on tap", async
 });
 
 test("a refresh after Next Steps offers the deck back with its choices", async ({ page }) => {
-  await page.goto("/deck?start=build");
+  await page.goto("/build");
   await page.getByRole("combobox", { name: "Commander", exact: true }).fill("Chulane");
   await page
     .getByRole("option", { name: /Chulane/ })
@@ -311,7 +311,7 @@ test("a refresh after Next Steps offers the deck back with its choices", async (
 
   const recs = page.getByRole("region", { name: "Recommendations" });
   await expect(recs).toBeVisible({ timeout: RECS_WAIT_MS });
-  await expect(page).toHaveURL(/\/deck$/);
+  await expect(page).toHaveURL(/\/upgrade$/);
   const ask = page.getByRole("dialog", { name: /^Continue with / });
   const steps = recs.getByRole("navigation", { name: "Deck upgrade steps" });
   if ((await steps.getByRole("button").first().innerText()).trim() !== "Add") {
@@ -374,7 +374,7 @@ test("Use my collection off builds from every card, and the paste screen shares 
   await page.getByRole("button", { name: "Import collection", exact: true }).click();
   await expect(page.getByRole("region", { name: "Saved collection" })).toBeVisible({ timeout: COLLECTION_WAIT_MS });
 
-  await page.goto("/deck?start=build");
+  await page.goto("/build");
   const useCollection = page.getByRole("switch", { name: "Use my collection" });
   await expect(useCollection).toBeChecked({ timeout: COLLECTION_WAIT_MS });
   await useCollection.click();
@@ -394,6 +394,6 @@ test("Use my collection off builds from every card, and the paste screen shares 
   await expect(built.getByText("This deck draws on every card, your collection set aside.")).toBeVisible();
 
   // One setting for both start screens.
-  await page.goto("/deck");
+  await page.goto("/upgrade");
   await expect(page.getByRole("switch", { name: "Use my collection" })).not.toBeChecked({ timeout: COLLECTION_WAIT_MS });
 });

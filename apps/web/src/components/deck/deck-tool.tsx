@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import type { Route } from "next";
-import { useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { GalleryHorizontalEnd, List, TriangleAlert } from "lucide-react";
 import type {
   Bracket,
@@ -92,7 +92,7 @@ import { useDeckCoverage } from "./use-deck-coverage";
 import { CommanderPicker } from "@/components/rater/commander-picker";
 import { partnerFieldLabel } from "@/lib/labels";
 import { MAX_DECK_NAME_CHARS, MAX_DECKLIST_CHARS } from "@mtg/core/schemas";
-import { BUILD_DECK_HREF, DECK_START_BUILD, DECK_START_PARAM, MAX_DECK_FILE_BYTES, SEAL_BUTTON, TEXT_LINK } from "@/lib/constants";
+import { BUILD_DECK_HREF, MAX_DECK_FILE_BYTES, SEAL_BUTTON, TEXT_LINK, UPGRADE_DECK_HREF } from "@/lib/constants";
 import { collectionCounts } from "@/lib/deck-collection";
 import { getApis } from "@/lib/api/client";
 import { DECK_TOOL_RETURN_HREF, RESUME_PARAM, RESUME_ROUND, RESUME_SAVE, takePendingSave } from "@/lib/pending-save";
@@ -200,16 +200,17 @@ export function DeckTool({ prefill }: { prefill: CardSummary[] | null }) {
   return <DeckToolSession key={session} prefill={prefill} />;
 }
 
-/** `prefill`: the commanders a `?start=build&commander=<slug>` link names, resolved on the server; null without one. */
+/** `prefill`: the commanders a `/build?commander=<slug>` link names, resolved on the server; null without one. */
 function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
   // ?deck=<code> opens one of the signed-in player's saved decks instead of the deck from their last visit.
   // ?commander=<slug> opens a featured deck from the landing page carousel.
-  // ?start=build builds a deck for a commander picked by name (from the collection when there is one); with it,
-  // ?commander=<slug> picks that commander for them (a commander page's "Build this Commander").
+  // /build builds a deck for a commander picked by name (from the collection when there is one); there,
+  // ?commander=<slug> picks that commander for them (a commander page's "Build this Commander"). Read from the address,
+  // not the page, so leaving the picker's address after a build (`openBuilt`) leaves the picker too.
   const searchParams = useSearchParams();
   const openCode = searchParams.get("deck");
   const commanderSlug = searchParams.get("commander");
-  const buildStart = searchParams.get(DECK_START_PARAM) === DECK_START_BUILD;
+  const buildStart = usePathname() === BUILD_DECK_HREF;
   // ?resume=save finishes a save a signed-out player started, now that they have signed in.
   const resumeSave = searchParams.get(RESUME_PARAM) === RESUME_SAVE;
   // ?resume=round is the tool's own way back (a collection import): the last deck is offered even when it is saved.
@@ -228,7 +229,9 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
   const printings = useDeckPrintings(source, tool.listed);
   const lookup = useCommanderLookup(tool.refreshRecommendations);
   const collectionDeckCode = tool.openDeck?.code ?? openCode;
-  const collectionReturnPath = collectionDeckCode ? `/deck?deck=${encodeURIComponent(collectionDeckCode)}` : DECK_TOOL_RETURN_HREF;
+  const collectionReturnPath = collectionDeckCode
+    ? `${UPGRADE_DECK_HREF}?deck=${encodeURIComponent(collectionDeckCode)}`
+    : DECK_TOOL_RETURN_HREF;
   const collectionImportHref = `/collection/import?next=${encodeURIComponent(collectionReturnPath)}` as Route;
   /** The build start's own import link returns to the commander picker. */
   const buildImportHref = `/collection/import?next=${encodeURIComponent(BUILD_DECK_HREF)}` as Route;
@@ -564,7 +567,7 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
 
     // ?commander=<slug> loads a featured deck from the landing page carousel; an unknown slug falls through to the
     // remembered deck, same as no slug at all.
-    // With ?start=build the slug names the commander to build instead (resolved on the server into `prefill`).
+    // On /build the slug names the commander to build instead (resolved on the server into `prefill`).
     const featured = !buildStart && commanderSlug !== null ? FEATURED_DECKS.find((d) => d.slug === commanderSlug) : undefined;
     const hasLink = openCode !== null || featured !== undefined;
 
@@ -888,8 +891,9 @@ function DeckToolSession({ prefill }: { prefill: CardSummary[] | null }) {
     if (!outcome.parsed) return false;
     deckBuild.reset();
     setPicked(null);
-    // Off the picker's address: a refresh now offers this deck back, instead of the commander picker.
-    if (buildStart) router.replace("/deck" as Route, { scroll: false });
+    // Off the picker's address: a refresh now offers this deck back, instead of the commander picker. Both addresses
+    // are the one deck page (next.config.ts rewrites), so the tool stays mounted.
+    if (buildStart) router.replace(UPGRADE_DECK_HREF, { scroll: false });
     setEditing(false);
     setMode(next);
     if (next === "upgrade" && outcome.analysis) setOpeningRound(true);

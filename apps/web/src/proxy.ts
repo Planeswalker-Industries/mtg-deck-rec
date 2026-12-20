@@ -1,6 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { isIndexLetter } from "@/lib/commander-letters";
+import { BUILD_DECK_HREF, DECK_TOOL_PARAM, UPGRADE_DECK_HREF } from "@/lib/constants";
 import type { Database } from "@/lib/server/database.types";
 import { logError, type RequestFacts } from "@/lib/server/error-log";
 import { fromIndex } from "@/lib/server/search-index";
@@ -16,9 +17,16 @@ import { createPublicClient, type PublicClient } from "@/lib/server/supabase";
  * - The whole status story for /admin: signed-out visitors are redirected to sign in, and a signed-in visitor who
  *   is not a platform admin gets a real 404. Neither can be done from the page, which streams.
  * - Shared collections: a link that isn't shared gets a real 404, and the owner's own link goes to /collection.
+ * - The deck tool's old address, /deck, redirects permanently to Build or Upgrade.
  */
 export async function proxy(request: NextRequest) {
   const [, section, slug] = request.nextUrl.pathname.split("/");
+
+  // The deck tool's old address (until T154): /deck?start=build was Build, the rest of /deck was Upgrade. Permanent,
+  // with the rest of the query kept (?commander=, ?deck=, ?resume=), so bookmarks, indexed links and sign-in returns
+  // land on the new addresses. The proxy sees the visitor's address, before next.config.ts rewrites /build and
+  // /upgrade to this page, so only a visitor's own /deck comes here. Saved decks are /decks, another section.
+  if (section === "deck" && slug === undefined) return legacyDeckToolRedirect(request);
 
   // A deck page a signed-out visitor cannot see should be a real 404, not a 200 with an empty shell, so its id
   // cannot be probed. Only for signed-out visitors: the anon client cannot tell a private deck from a missing one,
@@ -97,6 +105,21 @@ export async function proxy(request: NextRequest) {
   }
 
   return hasSessionCookie(request) ? refreshSession(request) : NextResponse.next();
+}
+
+/** The old deck tool's query: `start=build` opened Build. */
+const LEGACY_START_PARAM = "start";
+const LEGACY_START_BUILD = "build";
+/** Permanent and method-keeping (a 301 may turn a POST into a GET): search engines move the old URL's standing over. */
+const PERMANENT_REDIRECT_STATUS = 308;
+
+function legacyDeckToolRedirect(request: NextRequest): NextResponse {
+  const url = request.nextUrl.clone();
+  url.pathname = url.searchParams.get(LEGACY_START_PARAM) === LEGACY_START_BUILD ? BUILD_DECK_HREF : UPGRADE_DECK_HREF;
+  url.searchParams.delete(LEGACY_START_PARAM);
+  // The rewrites' own parameter, never a visitor's.
+  url.searchParams.delete(DECK_TOOL_PARAM);
+  return NextResponse.redirect(url, PERMANENT_REDIRECT_STATUS);
 }
 
 /**
