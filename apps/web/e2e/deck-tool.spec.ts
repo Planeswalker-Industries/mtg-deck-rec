@@ -461,7 +461,7 @@ test("with a collection, Popular commanders lists the ones it owns, as the setti
   const owned = ["Sam, Loyal Attendant", "Frodo, Adventurous Hobbit", "Kratos, Stoic Father", "The Ur-Dragon", "Krenko, Mob Boss"];
   await page.goto("/collection/import");
   await page
-    .getByLabel("Collection import")
+    .getByLabel("Collection import", { exact: true })
     .fill([...owned, "Atraxa, Praetors' Voice", "Pantlaza, Sun-Favored", "Edgar Markov"].map((name) => `1 ${name}`).join("\n"));
   await page.getByRole("button", { name: "Import collection", exact: true }).click();
   await expect(page.getByRole("region", { name: "Saved collection" })).toBeVisible({ timeout: 30_000 });
@@ -549,7 +549,7 @@ test("the tool pages are canonical to the bare page; only a visitor's own state 
 test("fits a pasted list to the collection: owned cards stay, the rest comes from the collection", async ({ page }) => {
   test.skip(!process.env.E2E_LOCAL_DATA, "matching a collection needs the synced catalog (E2E_LOCAL_DATA)");
   await page.goto("/collection/import");
-  await page.getByLabel("Collection import").fill("1 Liesa, Forgotten Archangel\n1 Arcane Signet\n1 Swords to Plowshares");
+  await page.getByLabel("Collection import", { exact: true }).fill("1 Liesa, Forgotten Archangel\n1 Arcane Signet\n1 Swords to Plowshares");
   await page.getByRole("button", { name: "Import collection", exact: true }).click();
   await expect(page.getByRole("region", { name: "Saved collection" })).toBeVisible({ timeout: 30_000 });
 

@@ -305,7 +305,7 @@ test("saving asks to add the cards the collection lacks, and explicit add adds t
   await signIn(page, request, email, "/decks");
 
   await page.goto("/collection/import");
-  await page.getByLabel("Collection import").fill("1 Arcane Signet");
+  await page.getByLabel("Collection import", { exact: true }).fill("1 Arcane Signet");
   await page.getByRole("button", { name: "Import collection" }).click();
   const summary = page.getByRole("region", { name: "Saved collection" });
   await expect(summary.getByText(/Saved to your account/)).toBeVisible({ timeout: 30_000 });
@@ -333,7 +333,7 @@ test("saving asks to add the cards the collection lacks, and explicit add adds t
 
 test("a saved deck shows its owner's collection coverage in its deckbuilder, not on its page", async ({ page, request }) => {
   await signIn(page, request, `deckcoverage-${Date.now()}@test.invalid`, "/collection/import");
-  await page.getByLabel("Collection import").fill("1 Sol Ring\n1 Command Tower");
+  await page.getByLabel("Collection import", { exact: true }).fill("1 Sol Ring\n1 Command Tower");
   await page.getByRole("button", { name: "Import collection", exact: true }).click();
   await expect(page.getByText(/Saved to your account/)).toBeVisible({ timeout: 30_000 });
 
@@ -362,7 +362,7 @@ test("a saved deck shows its owner's collection coverage in its deckbuilder, not
 
 test("a saved deck page offers its missing cards to buy", async ({ page, request, browser }) => {
   await signIn(page, request, `deckshop-${Date.now()}@test.invalid`, "/collection/import");
-  await page.getByLabel("Collection import").fill("1 Sol Ring\n1 Command Tower");
+  await page.getByLabel("Collection import", { exact: true }).fill("1 Sol Ring\n1 Command Tower");
   await page.getByRole("button", { name: "Import collection", exact: true }).click();
   await expect(page.getByText(/Saved to your account/)).toBeVisible({ timeout: 30_000 });
 

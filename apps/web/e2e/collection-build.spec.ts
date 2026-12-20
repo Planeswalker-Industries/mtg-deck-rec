@@ -40,7 +40,7 @@ test.use({ viewport: { width: 390, height: 844 } });
 
 test("a short collection build: Add runs out, offers singles, then basics for the holes (T076)", async ({ page }) => {
   await page.goto("/collection/import");
-  await page.getByLabel("Collection import").fill(SMALL_COLLECTION);
+  await page.getByLabel("Collection import", { exact: true }).fill(SMALL_COLLECTION);
   await page.getByRole("button", { name: "Import collection", exact: true }).click();
   await expect(page.getByRole("region", { name: "Saved collection" })).toBeVisible({ timeout: COLLECTION_WAIT_MS });
 
@@ -117,7 +117,7 @@ test("a short collection build: Add runs out, offers singles, then basics for th
 
 test("a collection build asks about each gap: Allow buying adds cards to buy, Ignore leaves the line out (T089)", async ({ page }) => {
   await page.goto("/collection/import");
-  await page.getByLabel("Collection import").fill(SMALL_COLLECTION);
+  await page.getByLabel("Collection import", { exact: true }).fill(SMALL_COLLECTION);
   await page.getByRole("button", { name: "Import collection", exact: true }).click();
   await expect(page.getByRole("region", { name: "Saved collection" })).toBeVisible({ timeout: COLLECTION_WAIT_MS });
 
@@ -191,7 +191,7 @@ test("a collection build asks about each gap: Allow buying adds cards to buy, Ig
 
 test("owned suggestions carry the corner marker where they mix with cards to buy, and none in Owned only", async ({ page }) => {
   await page.goto("/collection/import");
-  await page.getByLabel("Collection import").fill(
+  await page.getByLabel("Collection import", { exact: true }).fill(
     // Creatures near the top of Chulane's Add list in the mocks and the real catalog alike, and no Game Changers,
     // which a low bracket leaves out.
     ["1 Chulane, Teller of Tales", "1 Birds of Paradise", "1 Llanowar Elves", "1 Elvish Mystic", "1 Beast Whisperer"].join("\n"),
@@ -225,7 +225,7 @@ test("owned suggestions carry the corner marker where they mix with cards to buy
 
 test("the build start's budget starts at each list's default and remembers what was typed under it", async ({ page }) => {
   await page.goto("/collection/import");
-  await page.getByLabel("Collection import").fill(SMALL_COLLECTION);
+  await page.getByLabel("Collection import", { exact: true }).fill(SMALL_COLLECTION);
   await page.getByRole("button", { name: "Import collection", exact: true }).click();
   await expect(page.getByRole("region", { name: "Saved collection" })).toBeVisible({ timeout: COLLECTION_WAIT_MS });
 
@@ -370,7 +370,7 @@ test("a refresh after Next Steps offers the deck back with its choices", async (
 
 test("Use my collection off builds from every card, and the paste screen shares the setting", async ({ page }) => {
   await page.goto("/collection/import");
-  await page.getByLabel("Collection import").fill(SMALL_COLLECTION);
+  await page.getByLabel("Collection import", { exact: true }).fill(SMALL_COLLECTION);
   await page.getByRole("button", { name: "Import collection", exact: true }).click();
   await expect(page.getByRole("region", { name: "Saved collection" })).toBeVisible({ timeout: COLLECTION_WAIT_MS });
 
