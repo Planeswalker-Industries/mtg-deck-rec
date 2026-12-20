@@ -21,7 +21,6 @@ Built on the sprint branch; the release then runs `cli:hosted collate --force --
 
 Scoring · Owner, 2026-12-09 and 2026-12-19: one fitted grade per card for a commander at a bracket, and Build uses it per mode where its builds read better on the deck-health checks. Phase B of the Card Grade sprint
 
-- [ ] **Build's switch:** a `scoring.build.scorer` value and a row key read only by Build, the release SQL with its rollback and runbook, and the owner's price sentence on `/privacy` when the row reads price
 - [ ] **Sprint end:** two squashed commits on `card-grade`, one review per commit, the mock build, the touched e2e specs and the tour check
 
 ### T130: Combos at 100 cards

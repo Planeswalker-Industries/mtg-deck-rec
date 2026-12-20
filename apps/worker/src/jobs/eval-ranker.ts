@@ -327,6 +327,7 @@ async function takeSnapshot(file: string): Promise<void> {
       config,
       scoring: rows.scoring ?? {},
       learnedRanker: rows.learnedRanker,
+      buildRanker: rows.buildRanker,
       pairs: pairsRow?.value,
       pairPoolDepth,
       data,

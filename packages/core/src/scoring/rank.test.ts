@@ -30,6 +30,7 @@ import {
   type LearnedRanker,
 } from './learned-adds';
 import { TEST_CORPUS_SETTINGS, TEST_SCORING } from './test-config';
+import type { ScoringConfig } from './config';
 
 const WHITE = 1;
 const COMMANDER = 100;
@@ -1433,5 +1434,84 @@ describe('the companion (T126)', () => {
       expect(swapsFor(ctx)).toStrictEqual(swapsFor(ctx, false));
       expect(cutsFor(ctx)).toStrictEqual(cutsFor(ctx, false));
     }
+  });
+});
+
+describe("the card grade's Build row stays out of Add, Fix, Swap and Cuts (T131)", () => {
+  const dims = LEARNED_ADD_FEATURES_V5.length;
+  /** A v5 row: read without the grade's inputs, it throws, so a caller that read it would fail here. */
+  const buildLearned: LearnedRanker = {
+    version: 5,
+    features: [...LEARNED_ADD_FEATURES_V5],
+    weights: new Array<number>(dims).fill(1),
+    mean: new Array<number>(dims).fill(0),
+    scale: new Array<number>(dims).fill(1),
+    calibration: { slope: 1, intercept: 0 },
+    params: { tiltPriorDecks: 100, commanderBandPriorDecks: 20, newCardMonths: 6, grade: { shrinkAlpha: 20, minDecks: 50 } },
+    fittedOn: 'test',
+  };
+  const graded = { ...TEST_SCORING, buildLearned, build: { ...TEST_SCORING.build, grade: { collection: true, allCards: true } } };
+  const owned = availability({ owned: new Map([[3, 1]]), builtDecks: [] }, twins);
+  const adds = (scoring: ScoringConfig, limitPerCategory: number) =>
+    rankAdds({
+      context: context(),
+      poolIds: [1, 2, 3, 4, 10, 11],
+      cards,
+      rates: playRates,
+      roles: new Map(),
+      corpus,
+      roleTargets: [],
+      roleTags: new Map(),
+      ownedBoost: 0,
+      scoring,
+      availability: owned,
+      standIns: cards,
+      month: '2026-12',
+      limitPerCategory,
+    });
+  const swapPool: SwapPool = {
+    target: card(30, 'Mind Stone', 'Artifact'),
+    corpus,
+    candidates: [ring, signet, vessel].map((c) => ({
+      cardId: c.summary.id as number,
+      card: c,
+      tagSimilarity: 0.5,
+      stapleScore: 0.5,
+      functionalTwin: false,
+      matchedTags: [],
+      rates: playRates.get(c.summary.id) ?? null,
+    })),
+  };
+
+  it('Add ranks as without it', () => {
+    expect(adds(graded, 10)).toStrictEqual(adds(TEST_SCORING, 10));
+  });
+
+  it("Fix (Add's every card, the learned row off) ranks as without it", () => {
+    expect(adds({ ...graded, learned: null }, Number.MAX_SAFE_INTEGER)).toStrictEqual(
+      adds({ ...TEST_SCORING, learned: null }, Number.MAX_SAFE_INTEGER),
+    );
+  });
+
+  it('Swap ranks as without it', () => {
+    const swaps = (scoring: ScoringConfig) =>
+      rankSwaps(swapPool, { context: context('only', [30]), limit: 5, ownedBoost: 0, scoring, month: '2026-12' });
+    expect(swaps(graded)).toStrictEqual(swaps(TEST_SCORING));
+  });
+
+  it('Cuts rank as without it', () => {
+    const cuts = (scoring: ScoringConfig) =>
+      rankCuts({
+        context: context('only', [1, 2, 3, 10]),
+        cards,
+        rates: playRates,
+        roles: new Map(),
+        corpus,
+        roleTargets: [],
+        scoring,
+        availability: owned,
+        limit: 10,
+      });
+    expect(cuts(graded)).toStrictEqual(cuts(TEST_SCORING));
   });
 });

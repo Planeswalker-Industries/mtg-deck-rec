@@ -2347,6 +2347,10 @@ export async function evalHoldout({
       sections,
     };
     const e = baseSettings.eval;
+    // The holdout has no card grade inputs (T131): a mode switched to the grade builds here with its fallback scorer.
+    const grade = baseSettings.scoring.build.grade;
+    if (sections.has('builds') && (grade?.collection || grade?.allCards))
+      console.warn("eval:holdout: Build's grade switch is on, and the holdout can't read the grade: builds use each mode's scorer.");
     if (snapshotIn) console.log(`eval:holdout: from the snapshot ${snapshotIn} (${source.takenAt}).`);
     // The time split holds out every deck updated after the EDHREC snapshot; otherwise a seeded share. The snapshot's
     // month is pinned with --snapshot-month: the live one moves with every EDHREC fetch, and after a fetch this month
@@ -2520,7 +2524,7 @@ async function fromDatabase(sql: Sql): Promise<Source> {
   return {
     config,
     // What the app serves: the learned row folded in, when there is one.
-    scoringValue: withLearned(rows.scoring, rows.learnedRanker),
+    scoringValue: withLearned(rows.scoring, rows.learnedRanker, rows.buildRanker),
     pairsValue: pairsRow?.value,
     pairPoolDepth,
     data,
@@ -2549,7 +2553,7 @@ async function fromSnapshot(file: string, builds: boolean): Promise<Source> {
   s.data.landEntry ??= landEntryOf(s.data, s.content.cardTags, s.content.tagIds);
   return {
     config: s.config,
-    scoringValue: withLearned(s.scoring, s.learnedRanker),
+    scoringValue: withLearned(s.scoring, s.learnedRanker, s.buildRanker),
     pairsValue: s.pairs,
     pairPoolDepth: s.pairPoolDepth,
     data: s.data,

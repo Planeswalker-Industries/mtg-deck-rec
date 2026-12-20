@@ -397,6 +397,48 @@ describe('buildDeck', () => {
       expect(high).toContain(LAST_SPELL);
       expect(low).not.toContain(LAST_SPELL);
     });
+
+    describe("Build's switch: the grade's row per mode (`build.grade`)", () => {
+      /** Today's scorer is the blend; the grade's row sits beside it, as the loader folds it in. */
+      const switched = (grade: { collection: boolean; allCards: boolean }): ScoringConfig => ({
+        ...TEST_SCORING,
+        buildLearned: learned,
+        build: { ...TEST_SCORING.build, grade },
+      });
+      const today = (over: Partial<BuildInput> = {}) => buildDeck(input({ scoring: TEST_SCORING, month, ...over }));
+
+      it('builds from the row when the mode is switched on and the inputs came', () => {
+        const on = switched({ collection: false, allCards: true });
+        expect(deckIds(buildDeck(input({ scoring: on, month, gradeInputs: priced((id) => id) })))).toContain(LAST_SPELL);
+        expect(deckIds(buildDeck(input({ scoring: on, month, gradeInputs: priced((id) => -id) })))).not.toContain(LAST_SPELL);
+        expect(buildDeck(input({ scoring: on, month, gradeInputs: priced((id) => id) }))).toEqual(
+          buildDeck(input({ scoring, month, gradeInputs: priced((id) => id) })),
+        );
+      });
+
+      it("keeps the mode's scorer without the inputs, and never asks for them with the mode switched off", () => {
+        expect(buildDeck(input({ scoring: switched({ collection: true, allCards: true }), month }))).toEqual(today());
+        asked.length = 0;
+        expect(
+          buildDeck(input({ scoring: switched({ collection: true, allCards: false }), month, gradeInputs: priced((id) => id) })),
+        ).toEqual(today());
+        expect(asked).toEqual([]);
+      });
+
+      it('reads the switch of the mode the build is in', () => {
+        const owned = availability(
+          { owned: new Map([...spells, ...lands].map((c) => [c.summary.id as number, 1])), builtDecks: [] },
+          new Map(),
+        );
+        const fromCollection = (grade: { collection: boolean; allCards: boolean }, logPrice: (id: number) => number) =>
+          deckIds(buildDeck(input({ scoring: switched(grade), month, availability: owned, gradeInputs: priced(logPrice) })));
+        expect(fromCollection({ collection: true, allCards: false }, (id) => id)).toContain(LAST_SPELL);
+        expect(fromCollection({ collection: true, allCards: false }, (id) => -id)).not.toContain(LAST_SPELL);
+        expect(fromCollection({ collection: false, allCards: true }, (id) => id)).toEqual(
+          fromCollection({ collection: false, allCards: true }, (id) => -id),
+        );
+      });
+    });
   });
 
   describe('role quotas to the low edge (T122)', () => {

@@ -51,6 +51,7 @@ import {
   SHARED_SWAP_POOL,
   SWAP_POOL_SIZE,
   type BasicColour,
+  type GradeInputsOf,
   type RankCard,
   type RankCompanion,
   type RoleTarget,
@@ -65,7 +66,8 @@ import { fetchFrontRulesText } from "./card-rules";
 import { commanderKeyCounts } from "./corpus";
 import { deckStatTargets } from "./deck";
 import { loadStatInputs, type StatInputs } from "./deck-stats";
-import { loadDeckScoringConfig, loadScoringConfig, selectDeckScoring } from "./scoring-config";
+import { gradedBuild, loadBuildScoringConfig, loadDeckScoringConfig, loadScoringConfig, selectDeckScoring } from "./scoring-config";
+import { gradeInputsForBuild } from "./grade-inputs";
 import { loadDeckCombos, loadDeckAffinity, loadServedAdds, loadServedBuild, loadServedCuts, loadServedSwapPool } from "./serving";
 import type { PublicClient } from "./supabase";
 
@@ -513,19 +515,25 @@ export async function getBuild(
   }: { context: RecContext; collection?: CollectionCopies | null; fill?: BuildFill | undefined },
 ): Promise<BuildResult> {
   const available = await availabilityFor(db, collection);
+  const mode = available ? "collection" : "allCards";
+  // Build's scoring first (cached): whether the mode reads the card grade decides what the round carries (T131).
+  const scoringPromise = loadBuildScoringConfig();
   const [served, standIns, roleTargets, roleTags, scoring, bracket, statInputs] = await Promise.all([
-    loadServedBuild(db, {
-      commanderIds: context.deck.commanders,
-      keptIds: mainDeckIds(context),
-      tournament: isTournament(context.bracket, context.competitive),
-      allowGameChangers: context.includeGameChangers,
-      owned: available ? available.poolIds() : null,
-      limit: ADD_POOL_SIZE,
-    }),
+    scoringPromise.then((scoring) =>
+      loadServedBuild(db, {
+        commanderIds: context.deck.commanders,
+        keptIds: mainDeckIds(context),
+        tournament: isTournament(context.bracket, context.competitive),
+        allowGameChangers: context.includeGameChangers,
+        owned: available ? available.poolIds() : null,
+        limit: ADD_POOL_SIZE,
+        ...(gradedBuild(scoring, mode) ? { grade: true } : {}),
+      }),
+    ),
     loadStandIns(db, available),
     loadRoleTargets(db),
     loadRoleTags(db),
-    loadScoringConfig(),
+    scoringPromise,
     loadBracketBasics(db),
     // Deck stats' inputs, so the build meets the check the build page and the journey grade it with.
     loadStatInputs(db, context.deck.commanders, []),
@@ -541,7 +549,12 @@ export async function getBuild(
     }),
     ...commanderKeyCounts(corpus),
   };
-  const run = (source: typeof served, unrestricted = false) =>
+  /** The card grade's inputs for a round, when its mode reads the grade; null falls back to the mode's scorer. */
+  const gradeInputsOf = (source: typeof served, graded: boolean) =>
+    graded && scoring.buildLearned
+      ? gradeInputsForBuild(source.grade, scoring.buildLearned, corpus.settings.shrinkAlpha)
+      : Promise.resolve(null);
+  const run = (source: typeof served, gradeInputs: GradeInputsOf | null, unrestricted = false) =>
     buildDeck({
       includeWinPlan: true,
       context,
@@ -562,6 +575,7 @@ export async function getBuild(
                 allCards: scoring.build.scorer?.collection ?? "learned",
                 collection: scoring.build.scorer?.collection ?? "learned",
               },
+              grade: { allCards: gradedBuild(scoring, "collection"), collection: gradedBuild(scoring, "collection") },
             },
           }
         : scoring,
@@ -575,23 +589,25 @@ export async function getBuild(
       staples: source.cards.staples,
       statTargets,
       month: monthOf(new Date()),
+      gradeInputs,
     });
-  const { winPlan, ...built } = run(served);
+  const { winPlan, ...built } = run(served, await gradeInputsOf(served, gradedBuild(scoring, mode)));
   let shortfall: BuildResult["shortfall"];
   if (underBracket(built.estimatedBracket, context.bracket, built.bracketSignals, context.competitive)) {
-    const comparison = available
-      ? run(
-          await loadServedBuild(db, {
-            commanderIds: context.deck.commanders,
-            keptIds: mainDeckIds(context),
-            allowGameChangers: context.includeGameChangers,
-            owned: null,
-            limit: ADD_POOL_SIZE,
-            tournament: isTournament(context.bracket, context.competitive),
-          }),
-          true,
-        )
+    // Without the collection's limit, scored as the collection's mode is: its scorer, and the grade when it reads it.
+    const graded = gradedBuild(scoring, "collection");
+    const unrestricted = available
+      ? await loadServedBuild(db, {
+          commanderIds: context.deck.commanders,
+          keptIds: mainDeckIds(context),
+          allowGameChangers: context.includeGameChangers,
+          owned: null,
+          limit: ADD_POOL_SIZE,
+          tournament: isTournament(context.bracket, context.competitive),
+          ...(graded ? { grade: true } : {}),
+        })
       : null;
+    const comparison = unrestricted ? run(unrestricted, await gradeInputsOf(unrestricted, graded), true) : null;
     const owned = new Set(available?.poolIds() ?? []);
     const held = new Set(built.groups.flatMap((g) => g.cards.map((c) => c.card.id)));
     const missingIds =

@@ -179,6 +179,21 @@ const learnedV2ParamsSchema = z.object({
 });
 export type LearnedV2Params = z.infer<typeof learnedV2ParamsSchema>;
 
+/**
+ * A v5 row's params: v2's, and the corpus settings its grade columns were fitted under (T131). Build serves the row only
+ * while they equal the live settings; an evaluation's row file may leave them out.
+ */
+const learnedV5ParamsSchema = learnedV2ParamsSchema.extend({
+  grade: z
+    .object({
+      /** `app_config.corpus.shrinkAlpha`: the similar commanders' rate shrinks toward the baseline by it. */
+      shrinkAlpha: positive,
+      /** `app_config.corpus.minDecks`: the colour baseline and the job stats read 0 under it. */
+      minDecks: z.number().int().nonnegative(),
+    })
+    .optional(),
+});
+
 /** The EASE fit a v4 row's weights were fitted on (`EaseOptions` and the deck floor), so the caller fits the same. */
 const learnedEaseParamsSchema = z.object({
   ridgeShare: positive,
@@ -240,7 +255,7 @@ export const learnedRankerSchema = z.discriminatedUnion('version', [
     .object({ version: z.literal(4), ...rowShape, params: learnedV2ParamsSchema, ease: learnedEaseParamsSchema })
     .refine(matchesFeatures(LEARNED_ADD_FEATURES_V4), `the feature list must be exactly: ${LEARNED_ADD_FEATURES_V4.join(', ')}`),
   z
-    .object({ version: z.literal(5), ...rowShape, params: learnedV2ParamsSchema })
+    .object({ version: z.literal(5), ...rowShape, params: learnedV5ParamsSchema })
     .refine(matchesFeatures(LEARNED_ADD_FEATURES_V5), `the feature list must be exactly: ${LEARNED_ADD_FEATURES_V5.join(', ')}`),
 ]);
 
