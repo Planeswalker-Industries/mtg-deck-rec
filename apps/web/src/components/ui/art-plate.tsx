@@ -35,7 +35,17 @@ export function ArtPlate({
         className,
       )}
     >
-      <Image src={src} alt="" fill priority={priority} unoptimized={unoptimized} sizes={sizes} className={cn("object-cover", position)} />
+      <Image
+        src={src}
+        alt=""
+        fill
+        // Next 16's `priority` only preloads: a plate that opens the page is also fetched ahead of what's below it.
+        preload={priority}
+        fetchPriority={priority ? "high" : undefined}
+        unoptimized={unoptimized}
+        sizes={sizes}
+        className={cn("object-cover", position)}
+      />
       <ArtCredit credit={credit} />
     </figure>
   );

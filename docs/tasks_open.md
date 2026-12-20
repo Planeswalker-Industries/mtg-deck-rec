@@ -58,7 +58,7 @@ Product / SEO · Audit of the live site, 2026-12-19 (`X:\mtg_proj\seo\seo-audit-
 
 - [ ] **Titles and descriptions:** home title is the brand alone; none of home, card or commander pages says "MTG", "EDH" or "Magic: The Gathering"; card descriptions start with raw oracle text ("{T}: Add {C}{C}.")
 - [ ] **Index the tools:** `/deck` and Build are `noindex`; give them a canonical, a keyword title and server-rendered copy, `noindex` only with deck state in the query
-- [ ] **Mobile LCP 6.6–7.8 s (lab):** the art header's image isn't discoverable from the first HTML (behind Suspense, no `fetchpriority`); commander pages send 690 KB of HTML and 4 MB in all
+- [ ] **Mobile LCP still about 6 s (lab, local build):** what is left is fixed cost, 380 KB of JS and 123 KB of fonts (all five preloaded on every page), and the home hero pile's 20 `normal` images (1.7 MB); commander pages still send 530 KB of HTML (card objects and markup classes); check the Search Console CWV report (field data) before more
 - [ ] **Structured data:** WebSite and Organization on home, BreadcrumbList on commander pages (matching their Commanders / letter trail); never Product or Offer for affiliate prices
 - [ ] Home canonical; card image alt text (the card's name); saved deck pages `noindex, follow` until T028; the ticker's five copies of its text; mixed-case `/COMMANDER/...` paths answer 200 "not found"
 

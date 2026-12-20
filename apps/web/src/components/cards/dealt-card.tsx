@@ -7,6 +7,7 @@ import { cn } from "cn";
 import { showPrinting, useCardPrintings, useShownCard, type CardPrintingMap } from "./card-printings";
 import { CardBack } from "@/components/deck/card-back";
 import { CardImage } from "./card-image";
+import { useNearViewport } from "@/lib/use-near-viewport";
 
 /** How long a card takes to turn over once its face has loaded: quick enough not to hold up the next swipe. */
 const DEAL_TURN_S = 0.4;
@@ -29,6 +30,12 @@ type DealtCardProps = CardImageProps & {
    * at once, so a page of cards doesn't spin.
    */
   alwaysTurn?: boolean;
+  /**
+   * Requests the face only once the card comes near the window (`useNearViewport`), not when the page loads: for long
+   * grids, so a page's main art isn't waiting behind screens of cards below it. Until then the card lies face down,
+   * and with no script it stays so. Ignored for `eager` cards.
+   */
+  deferUntilNear?: boolean;
 };
 
 /** The image URL a `CardImage` with these props loads, or null where it shows its dashed placeholder. */
@@ -73,23 +80,27 @@ export function DealtCard({ frameClassName, ...props }: DealtCardProps) {
   return <FaceDown key={src} frameClassName={frameClassName} {...props} />;
 }
 
-function FaceDown({ className, frameClassName, sizes, alwaysTurn = false, ...props }: DealtCardProps) {
+function FaceDown({ className, frameClassName, sizes, alwaysTurn = false, deferUntilNear = false, ...props }: DealtCardProps) {
   const image = useRef<HTMLImageElement>(null);
+  const frame = useRef<HTMLDivElement>(null);
+  const near = useNearViewport(frame, !deferUntilNear || props.eager === true);
   /** down: the back shows; turning: the face has loaded and turns over; up: the face showed at once. */
   const [state, setState] = useState<"down" | "turning" | "up">("down");
   const reduceMotion = useReducedMotion() ?? false;
 
   // A cached image is complete before the first paint: show its face with no turn, or turn it at once (`alwaysTurn`).
+  // A deferred face is checked again when it mounts.
   useLayoutEffect(() => {
     const img = image.current;
     if (img?.complete && img.naturalWidth > 0) setState(alwaysTurn ? "turning" : "up");
-  }, [alwaysTurn]);
+  }, [alwaysTurn, near]);
 
   // A face that fails to load turns over too, so its alt text shows rather than a back that never turns.
   const turn = () => setState((s) => (s === "down" ? "turning" : s));
 
   return (
     <motion.div
+      ref={frame}
       data-dealt={state === "down" ? "down" : "up"}
       className={cn("grid", frameClassName)}
       style={{ transformStyle: "preserve-3d", transformPerspective: DEAL_PERSPECTIVE_PX }}
@@ -97,14 +108,16 @@ function FaceDown({ className, frameClassName, sizes, alwaysTurn = false, ...pro
       animate={{ rotateY: state === "down" ? FACE_DOWN_DEG : 0 }}
       transition={{ duration: state === "turning" && !reduceMotion ? DEAL_TURN_S : 0 }}
     >
-      <CardImage
-        {...props}
-        ref={image}
-        sizes={sizes}
-        onLoad={turn}
-        onError={turn}
-        className={cn("backface-hidden [grid-area:1/1]", className)}
-      />
+      {near && (
+        <CardImage
+          {...props}
+          ref={image}
+          sizes={sizes}
+          onLoad={turn}
+          onError={turn}
+          className={cn("backface-hidden [grid-area:1/1]", className)}
+        />
+      )}
       <CardBack sizes={sizes} eager className="shadow-none backface-hidden [grid-area:1/1] [transform:rotateY(180deg)]" />
     </motion.div>
   );

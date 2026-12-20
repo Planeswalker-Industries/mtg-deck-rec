@@ -35,10 +35,18 @@ export const viewport: Viewport = {
   colorScheme: "only light",
 };
 
+/**
+ * The sheets' paper tile (globals.css, `.sheet`). Every page opens on a sheet, and on a phone the paper is often its
+ * largest paint, but only the stylesheet names the tile: preloaded, the browser fetches it from the first bytes of HTML.
+ * A <link> React hoists into <head>, not `preload()`, which only reaches the RSC payload of a prerendered shell.
+ */
+const PAPER_TEXTURE = "/textures/paper.webp";
+
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en" className={`${body.variable} ${heading.variable} ${drama.variable} ${mono.variable} h-full`}>
       <body className="flex min-h-full flex-col">
+        <link rel="preload" href={PAPER_TEXTURE} as="image" fetchPriority="high" />
         <TourProvider>
           <SiteHeader />
           <SiteAlert />

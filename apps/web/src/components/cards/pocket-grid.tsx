@@ -1,3 +1,5 @@
+"use client";
+
 import type { ReactNode } from "react";
 import type { CardSummary } from "@mtg/core/contract";
 import { Check, X } from "lucide-react";
@@ -42,8 +44,9 @@ const GRID_SIZES = "(min-width: 1024px) 160px, (min-width: 640px) 25vw, 33vw";
 
 /**
  * Pockets are up to 160 CSS px wide, 320 device px on a 2x desktop screen: `small` (146 px) is blurry there, so the grid
- * takes `normal` (488 px, owner 2026-11-22). Images load lazily, so a long deck page fetches only what scrolls into view.
- * Enlarging one (`zoomable`) fetches `large`.
+ * takes `normal` (488 px, owner 2026-11-22). A pocket's face loads only once it comes near the window
+ * (`DealtCard`'s `deferUntilNear`), so a long page fetches only what is about to scroll into view. Enlarging one
+ * (`zoomable`) fetches `large`.
  */
 const GRID_VARIANT = "normal";
 
@@ -66,7 +69,7 @@ function MarkedImage({
   found: boolean;
   belowZoom: boolean;
 }) {
-  if (!mark && !owned && !found) return <DealtCard card={card} variant={GRID_VARIANT} alt="" sizes={GRID_SIZES} />;
+  if (!mark && !owned && !found) return <DealtCard card={card} variant={GRID_VARIANT} alt="" sizes={GRID_SIZES} deferUntilNear />;
   const Icon = mark === "cut" ? X : Check;
   return (
     <span className="relative block">
@@ -75,6 +78,7 @@ function MarkedImage({
         variant={GRID_VARIANT}
         alt=""
         sizes={GRID_SIZES}
+        deferUntilNear
         className={cn(mark && MARK_GLOW[mark], mark === "cut" && "saturate-50", found && FOUND_IMAGE)}
       />
       {owned && <OwnedCorner belowZoom={belowZoom} />}
@@ -130,6 +134,9 @@ export function PocketGridLoading({ count, label }: { count: number; label: stri
  *
  * The columns answer to the **container**, not the viewport: the deck workspace puts this grid in a middle column
  * roughly half the page wide, where viewport breakpoints would have asked for six cards in the room for four.
+ *
+ * A client component even on server pages: the page then sends only the items, and each pocket's markup is drawn in
+ * the browser, not repeated in the page's payload beside its HTML (a commander page holds about ninety pockets).
  */
 export function PocketGrid({
   items,
