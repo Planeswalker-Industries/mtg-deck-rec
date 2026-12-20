@@ -184,12 +184,16 @@ Commands:
                             minutes a half; run with NODE_OPTIONS=--max-old-space-size=10000. Report in
                             MTG_DATA_DIR/reports
   eval:grade --data-out | --from file --precon-sets file --grade-data file --probe
+             | --from file --row v5.json --grade-data file --page
                             The card grade's inputs (T131). --data-out: each card's lowest-priced regular printing,
                             the functional tags' hierarchy and labels, into MTG_DATA_DIR/eval-cache/grade-data-<date>.json
                             (run against the database the snapshot came from: tsx --env-file=.env.hosted.readonly
                             src/cli.ts eval:grade --data-out); one read-only transaction. --probe: on the development
                             half of precon commanders, the share of kept-against-cut stock spells each input favours,
-                            with an interval over commanders. Report in MTG_DATA_DIR/reports
+                            with an interval over commanders. --page: the owner's page of what a v5 row changes in a
+                            Build (T131): ten commander sets from every card at brackets 3 and 4, as hosted builds and
+                            with the row, the cards only one build holds with images, jobs, mana value and lowest
+                            price; MTG_DATA_DIR/reports/grade-page-<time>.html. Report in MTG_DATA_DIR/reports
   eval:review-builds --left panel.txt --right panel.txt --commanders "name|name" --asks "3|4|5, switch off"
                      [--mode collection] [--seed N] [--left-label text] [--right-label text] [--name file]
                             The blind review (T145): two --bracket-builds --also panels of the same commanders under
@@ -311,7 +315,21 @@ async function main(): Promise<void> {
       const gradeFrom = flagValue(args, '--from');
       const setsFile = flagValue(args, '--precon-sets');
       const dataFile = flagValue(args, '--grade-data');
-      if (!args.includes('--probe')) throw new Error('eval:grade: --data-out or --probe.');
+      if (args.includes('--page')) {
+        const rowFile = flagValue(args, '--row');
+        if (!gradeFrom || !rowFile || !dataFile)
+          throw new Error('eval:grade --page needs --from <snapshot>, --row <v5 row> and --grade-data <file>.');
+        await evalRanker({
+          snapshotIn: gradeFrom,
+          rowFile,
+          gradeDataFile: dataFile,
+          bracketBuilds: true,
+          liveBuilds: true,
+          gradePage: true,
+        });
+        return;
+      }
+      if (!args.includes('--probe')) throw new Error('eval:grade: --data-out, --probe or --page.');
       if (!gradeFrom || !setsFile || !dataFile)
         throw new Error('eval:grade --probe needs --from <snapshot>, --precon-sets <file> and --grade-data <file>.');
       probeGrade({ snapshotIn: gradeFrom, setsFile, dataFile });

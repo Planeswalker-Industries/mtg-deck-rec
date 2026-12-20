@@ -55,6 +55,7 @@ import {
   type LogitFit,
   type NeighbourIndex,
   type RankGroup,
+  type ScoringConfig,
   couldHaveRun,
   PREVIEW_MONTHS,
   EASE_MAX_ITEMS,
@@ -131,6 +132,7 @@ import {
 } from './eval-rebuild';
 import { loadHealthScore } from './health-score';
 import { runBracketBuilds } from './eval-bracket-builds';
+import { runGradePage } from './eval-grade-page';
 import { journeySample, runJourney } from './eval-journey';
 import {
   assertDisjoint,
@@ -2250,6 +2252,7 @@ export async function evalRanker({
   leaveOutFile,
   gradePick,
   again = false,
+  gradePage = false,
 }: {
   /**
    * Writes the graded sample's deck ids (the rebuild test's, the journey's, or the recall's, as the other flags pick)
@@ -2265,6 +2268,11 @@ export async function evalRanker({
   gradePick?: string;
   /** With `gradePick`: reads the final half a second time; the report says so. */
   again?: boolean;
+  /**
+   * With `bracketBuilds`, `liveBuilds`, a v5 `rowFile` and `gradeDataFile`: the owner's page of what the grade changes in
+   * a Build (`eval-grade-page.ts`, T131 Task 9) in place of the bracket check.
+   */
+  gradePage?: boolean;
   /**
    * With `rebuild`, `liveBuilds` and `healthFile`: v5 row files (`--grade`'s H and HU) built beside today's two scorers,
    * each paired against the mode's live scorer on deck health (T131 Task 7); needs `gradeDataFile`.
@@ -2387,6 +2395,8 @@ export async function evalRanker({
       'eval:ranker --final --grade-rows needs --grade-pick (the arms the development half froze) and --leave-out (the decks earlier runs of the final half read).',
     );
   if (again && !gradePick) throw new Error('eval:ranker --again goes with --final --grade-pick.');
+  if (gradePage && !(bracketBuilds && liveBuilds && rowFile && gradeDataFile && !final))
+    throw new Error('eval:grade --page builds on the development half with a v5 --row and --grade-data.');
   if (leaveOutFile && !rebuild) throw new Error('eval:ranker --leave-out goes with --rebuild.');
   if (sampleMin !== undefined && !(sampleOut && journey)) throw new Error('eval:ranker --sample-min goes with --sample-out --journey.');
   const pinned = without === undefined ? [] : parsePinned(without, LEARNED_ADD_FEATURES_V2);
@@ -2518,6 +2528,52 @@ export async function evalRanker({
     } finally {
       await sql.end();
     }
+    return;
+  }
+  if (gradePage && rowFile && gradeDataFile) {
+    const todayRow = withLearned(snapshot.scoring, snapshot.learnedRanker);
+    const gradeRow = withLearned(snapshot.scoring, JSON.parse(readFileSync(rowFile, 'utf8')));
+    if (!todayRow?.learned) throw new Error("eval:grade --page: the snapshot has no learned row for today's all-cards Build.");
+    if (!gradeRow || parseScoringConfig(gradeRow).learned?.version !== 5)
+      throw new Error(`eval:grade --page: ${rowFile} is not a version 5 learned row.`);
+    // Both as hosted builds (`--live`): band-matched, group targets, the live gate; today's scorer per mode, or the grade.
+    const live = (row: Record<string, unknown>, scorer: ScoringConfig['build']['scorer']) => {
+      const s = parseScoringConfig(row);
+      s.corpus.bandMatched = true;
+      s.corpus.bandTargets = true;
+      s.build = { ...s.build, scorer, ...pairGateKeys(LIVE_GATE) };
+      return s;
+    };
+    const world = clock.time('world', () =>
+      buildWorld(data, content, brackets, base, topdeck.base, settings, nearDuplicate, {
+        lambdaShare: easeRidge,
+        minSupport: EASE_MIN_SUPPORT,
+        maxItems: easeCards,
+      }),
+    );
+    const jobs = gradeWorld(world, data, content, gradeDataFile);
+    const gradeData = loadGradeData(gradeDataFile);
+    const file = await runGradePage({
+      data,
+      brackets,
+      base,
+      topdeckBase: topdeck.base,
+      settings,
+      todayScoring: live(todayRow, { ...LIVE_SCORERS }),
+      gradeScoring: live(gradeRow, { collection: 'learned', allCards: 'learned' }),
+      gradeInputs: (key, commanderIds) => gradeInputsFor(world, key, commanderIds),
+      cardTags: content.cardTags,
+      tagIds: content.tagIds,
+      keywords: content.keywords,
+      cardJobs: jobs.cardJobs,
+      labels: gradeData.labels,
+      prices: gradeData.prices,
+      month: graded.reduce((latest, d) => (d.month > latest ? d.month : latest), ''),
+      describe:
+        `Built ${new Date().toISOString().slice(0, 10)} on the ${snapshot.remote ? 'hosted' : 'local'} snapshot of ${snapshot.takenAt.slice(0, 10)}, ` +
+        `every rate and pair from ${base.length.toLocaleString('en-US')} base decks. Today's Build reads the live v2 row; the grade's reads ${path.basename(rowFile)}.`,
+    });
+    console.log(`eval:grade --page: ${file} (${Math.round((Date.now() - started) / MS_PER_SECOND)} s).`);
     return;
   }
   if (bracketBuilds) {
