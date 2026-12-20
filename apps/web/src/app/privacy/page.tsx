@@ -9,6 +9,7 @@ import { Sheet } from "@/components/ui/sheet";
 export const metadata: Metadata = {
   title: "Privacy policy",
   description: "What Spell Chasm collects, why, who else handles it, and how to delete your account.",
+  alternates: { canonical: "/privacy" },
 };
 
 const UPDATED = "4 December 2026";

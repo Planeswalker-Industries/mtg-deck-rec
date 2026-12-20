@@ -33,6 +33,7 @@ import type {
 } from "@mtg/core/contract";
 import { normalizeName, parseDecklist } from "@mtg/core/parse";
 import { resultWeigher, statTargetsFor, type ScoringConfig } from "@mtg/core/scoring";
+import { commanderShortName } from "../cards";
 import { loadBracketBasics } from "./brackets";
 import { fetchCardsById, toCardSummary, toCommanderFacts, toCompanionFacts, type CardRow } from "./cards";
 import { fetchFrontRulesText } from "./card-rules";
@@ -283,7 +284,7 @@ export function analyzeDeck(
   if (companionFacts) {
     for (const e of deck.cards.filter((c) => c.section === "companion")) companionFacts.set(e.cardId, toCompanionFacts(row(e.cardId)));
   }
-  const commanderLabel = commanderRows.map((r) => r.name.split(",")[0]!.trim()).join(" & ");
+  const commanderLabel = commanderShortName(commanderRows);
   const colourCount = maskToIdentity(deckIdentityMask(commanders)).length;
 
   const analysis: DeckAnalysis = {

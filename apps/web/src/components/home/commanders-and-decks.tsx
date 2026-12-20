@@ -13,16 +13,18 @@ import {
 } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { ArrowRight, ChartNoAxesColumnIncreasing, History, Layers } from "lucide-react";
+import { ArrowRight, ChartNoAxesColumnIncreasing, ChevronRight, History, Layers } from "lucide-react";
 import { useReducedMotion } from "motion/react";
 import type { CardSummary } from "@mtg/core/contract";
 import { cn } from "cn";
 import { ColorIdentity } from "@/components/deck/color-identity";
 import { ArtPlate } from "@/components/ui/art-plate";
-import { SEAL_BUTTON, SECTION_TITLE, FOCUS_RING } from "@/lib/constants";
+import { SEAL_BUTTON, SECTION_TITLE, FOCUS_RING, TEXT_LINK } from "@/lib/constants";
+import { buildCommanderLinkText } from "@/lib/cards";
 import { formatAge, formatDeckCount } from "@/lib/labels";
 import type { ShowcaseCommander, ShowcaseDeck } from "@/lib/server/home-showcase";
 import { useIsClient } from "@/lib/use-is-client";
+import { useNearViewport } from "@/lib/use-near-viewport";
 
 /** How long each Popular commander stays highlighted before the next one comes in: long enough to read its stats. */
 const AUTO_ADVANCE_MS = 7_000;
@@ -97,6 +99,10 @@ export function CommandersAndDecks({ popular, latest }: { popular: ShowcaseComma
   }));
   // Ages read the clock, which the server render can't: they appear once hydrated.
   const mounted = useIsClient();
+  // The art (a plate and a thumbnail per row, about 55 KB each) loads once the sheet comes near: on a phone it sits a
+  // screen and a half down, and its art would otherwise load alongside the hero.
+  const sheet = useRef<HTMLDivElement>(null);
+  const showArt = useNearViewport(sheet);
 
   // Only once hydrated: the server can't know the visitor's reduced-motion setting.
   const running = mounted && !stopped && !reduceMotion && popular.length > 1;
@@ -156,6 +162,7 @@ export function CommandersAndDecks({ popular, latest }: { popular: ShowcaseComma
 
   return (
     <div
+      ref={sheet}
       className="grid gap-8 lg:grid-cols-2 lg:gap-0 lg:divide-x lg:divide-seam xl:grid-cols-3 2xl:grid-cols-[4fr_3fr_3fr]"
       onMouseEnter={() => {
         pausedRef.current = true;
@@ -170,7 +177,7 @@ export function CommandersAndDecks({ popular, latest }: { popular: ShowcaseComma
         pausedRef.current = false;
       }}
     >
-      <Highlight commander={shown} />
+      <Highlight commander={shown} showArt={showArt} />
       {/* Present from the first render and filled only by a choice, so the cycle stays quiet and the first tap speaks. */}
       <p aria-live="polite" className="sr-only">
         {stopped ? `${shown.name} highlighted` : ""}
@@ -217,7 +224,11 @@ export function CommandersAndDecks({ popular, latest }: { popular: ShowcaseComma
           className="flex snap-x snap-mandatory overflow-x-auto overscroll-x-contain [scrollbar-width:none] xl:contents"
         >
           <Column {...panelProps(0)} headingId={ids[0]!.heading} title={LISTS[0].title} icon={LISTS[0].icon} className="xl:px-6">
-            <PopularRows popular={popular} selected={index} onChoose={choose} headingId={ids[0]!.heading} />
+            <PopularRows popular={popular} selected={index} onChoose={choose} headingId={ids[0]!.heading} showArt={showArt} />
+            <Link href="/commanders" className={cn(TEXT_LINK, "flex min-h-11 w-fit items-center gap-1.5 text-sm")}>
+              All commanders
+              <ArrowRight aria-hidden className="size-4" />
+            </Link>
           </Column>
 
           <Column {...panelProps(1)} headingId={ids[1]!.heading} title={LISTS[1].title} icon={LISTS[1].icon} className="xl:pl-6">
@@ -233,6 +244,7 @@ export function CommandersAndDecks({ popular, latest }: { popular: ShowcaseComma
                         card={deck.card}
                         identity={deck.colorIdentity}
                         detail={mounted ? formatAge(new Date(deck.createdAt)) : null}
+                        showArt={showArt}
                       />
                     </Link>
                   </li>
@@ -247,13 +259,27 @@ export function CommandersAndDecks({ popular, latest }: { popular: ShowcaseComma
 }
 
 /** The Popular commander in focus: its name, its art framed with the artist's credit, its stats and the seal that builds with it. */
-function Highlight({ commander }: { commander: ShowcaseCommander }) {
+function Highlight({ commander, showArt }: { commander: ShowcaseCommander; showArt: boolean }) {
   const { card } = commander;
-  const art = card?.images?.front.artCrop;
+  const art = showArt ? card?.images?.front.artCrop : undefined;
   const artist = card?.artist;
   return (
     <div className="flex min-w-0 flex-col gap-3 lg:pr-6">
-      <h2 className={`${SECTION_TITLE} flex min-h-11 items-center text-balance`}>{commander.name}</h2>
+      <h2 className={`${SECTION_TITLE} flex min-h-11 items-center text-balance`}>
+        {/* Its commander page, when the corpus has decks of its own (no count or 0 decks: the page would be empty). */}
+        {(commander.deckCount ?? 0) > 0 ? (
+          <Link
+            href={`/commander/${commander.slug}`}
+            // No prefetch: the Highlight changes every few seconds, and each prefetch runs the proxy's page check.
+            prefetch={false}
+            className={cn("rounded-sm underline-offset-4 hover:underline", FOCUS_RING)}
+          >
+            {commander.name}
+          </Link>
+        ) : (
+          commander.name
+        )}
+      </h2>
 
       {art && artist && card ? (
         <ArtPlate
@@ -265,7 +291,8 @@ function Highlight({ commander }: { commander: ShowcaseCommander }) {
           className="aspect-[16/9]"
         />
       ) : (
-        // A fixture commander the catalog didn't supply: the frame alone, never an empty image or uncredited art.
+        // A fixture commander the catalog didn't supply, or art not loaded yet: the frame alone, never an empty image or
+        // uncredited art.
         <div aria-hidden className="aspect-[16/9] border-2 border-brass bg-muted" />
       )}
 
@@ -282,7 +309,8 @@ function Highlight({ commander }: { commander: ShowcaseCommander }) {
       </div>
 
       <Link href={commander.href} className={cn(SEAL_BUTTON, "w-full")}>
-        Build with this Commander
+        {/* A fixture entry the catalog didn't supply has its name alone. */}
+        {buildCommanderLinkText(card ? [card, ...(commander.partner ? [commander.partner] : [])] : [commander])}
         <ArrowRight aria-hidden className="size-4 transition-transform group-hover:translate-x-0.5" />
       </Link>
     </div>
@@ -329,18 +357,21 @@ function Column({
 
 /**
  * The Popular rows. Each row's button loads its commander into the Highlight (`aria-current` and the thick espresso
- * edge mark the one shown), and the Highlight's seal builds with it. The arrow keys move between the rows.
+ * edge mark the one shown), and the Highlight's seal builds with it; the chevron beside a row opens its commander page.
+ * The arrow keys move between the rows.
  */
 function PopularRows({
   popular,
   selected,
   onChoose,
   headingId,
+  showArt,
 }: {
   popular: ShowcaseCommander[];
   selected: number;
   onChoose: (index: number) => void;
   headingId: string;
+  showArt: boolean;
 }) {
   const rowRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
@@ -373,17 +404,44 @@ function PopularRows({
               card={commander.card}
               identity={commander.colorIdentity}
               detail={commander.deckCount !== null ? formatDeckCount(commander.deckCount) : null}
+              showArt={showArt}
             />
           </button>
+          {/* Beside the row (a link can't sit in its button): the commander's page, when it has decks of its own. */}
+          {(commander.deckCount ?? 0) > 0 && (
+            <Link
+              href={`/commander/${commander.slug}`}
+              prefetch={false}
+              aria-label={`${commander.name} decks`}
+              className={cn(
+                "flex w-11 shrink-0 items-center justify-center text-primary transition-colors hover:bg-primary/10",
+                STRIP_FOCUS_RING,
+              )}
+            >
+              <ChevronRight aria-hidden className="size-5" />
+            </Link>
+          )}
         </li>
       ))}
     </ul>
   );
 }
 
-/** What a row shows: the art, the name, the colours and one detail (deck count or age). */
-function RowBody({ name, card, identity, detail }: { name: string; card: CardSummary | null; identity: string; detail: string | null }) {
-  const art = card?.images?.front.artCrop;
+/** What a row shows: the art (once `showArt`), the name, the colours and one detail (deck count or age). */
+function RowBody({
+  name,
+  card,
+  identity,
+  detail,
+  showArt,
+}: {
+  name: string;
+  card: CardSummary | null;
+  identity: string;
+  detail: string | null;
+  showArt: boolean;
+}) {
+  const art = showArt ? card?.images?.front.artCrop : undefined;
   return (
     <>
       <span className="relative aspect-[4/3] w-12 shrink-0 overflow-hidden border border-brass bg-muted 2xl:w-16">

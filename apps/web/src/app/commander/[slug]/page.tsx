@@ -5,14 +5,20 @@ import { Suspense } from "react";
 import { ArrowRight } from "lucide-react";
 import { cn } from "cn";
 import { ArtHeader } from "@/components/ui/art-header";
+import { Breadcrumbs } from "@/components/ui/breadcrumbs";
+import { commandersLetterHref, indexLetterLabel } from "@/components/commanders/letter-index";
+import { indexLetterOf } from "@/lib/commander-letters";
 import { PocketGrid } from "@/components/cards/pocket-grid";
+import { RunRate } from "@/components/cards/run-rate";
 import { GameChangerBadge } from "@/components/deck/card-label";
 import { ColorIdentity } from "@/components/deck/color-identity";
-import { displayName } from "@/lib/cards";
-import { formatAsOf, formatPercent } from "@/lib/format";
+import { buildCommanderLinkText, displayName } from "@/lib/cards";
+import { formatAsOf } from "@/lib/format";
 import { cardCategoryLabel, fewDecksPhrase } from "@/lib/labels";
 import { getCommanderPage, getCorpusCredits } from "@/lib/server/recs-cache";
+import { commanderDescription, commanderTitle } from "@/lib/seo-text";
 import { shareMetadata } from "@/lib/share-metadata";
+import { NOT_INDEXED } from "@/lib/server/indexing";
 import { AFFILIATE_DISCLOSURE, SEAL_BUTTON, buildCommanderHref, PAGE_TITLE, SECTION_TITLE } from "@/lib/constants";
 import { affiliateOn } from "@/lib/affiliate";
 import { PriceLink } from "@/components/cards/price-link";
@@ -26,15 +32,20 @@ export async function generateMetadata({ params }: PageProps<"/commander/[slug]"
   const { slug } = await params;
   const page = await getCommanderPage(slug);
   if (!page) return { title: "Commander not found", robots: { index: false, follow: true } };
-  const names = page.key.commanders.map((c) => c.name).join(" and ");
-  const title = `${names} decks`;
-  const description = `The cards ${page.key.deckCount.toLocaleString("en-US")} ${names} Commander decks run most, by card type, and how much ramp, card advantage, removal and protection they play.`;
+  const names = page.key.commanders.map(displayName).join(" and ");
+  const description = commanderDescription({
+    names,
+    roles: page.roleProfile.map((r) => ({ label: r.tag.label, avgPerDeck: r.avgPerDeck })),
+    // Below the indexing bar the count is small enough to undersell the page, so it isn't quoted.
+    deckCount: page.indexed ? page.key.deckCount : null,
+  });
   return {
-    title,
+    title: { absolute: commanderTitle(names) },
     description,
+    ...(!page.indexed && { robots: NOT_INDEXED }),
     alternates: { canonical: `/commander/${slug}` },
-    // The plate comes from ./opengraph-image.tsx.
-    ...shareMetadata({ title, description, image: "opengraph-image" }),
+    // The plate comes from ./opengraph-image.tsx. The preview keeps the plain "… decks": the image already says the rest.
+    ...shareMetadata({ title: `${names} decks`, description, image: "opengraph-image" }),
   };
 }
 
@@ -60,6 +71,7 @@ async function CommanderDetails({ params }: Pick<PageProps<"/commander/[slug]">,
   const art = lead?.images?.front.artCrop;
 
   const artist = lead ? artists[lead.id] : null;
+  const letter = indexLetterOf(slug);
 
   return (
     <article className={SHEET_STACK}>
@@ -73,11 +85,19 @@ async function CommanderDetails({ params }: Pick<PageProps<"/commander/[slug]">,
         <div className="flex min-w-0 flex-col gap-6">
           <header className="flex flex-col gap-4">
             <div>
+              <Breadcrumbs
+                className="mb-2"
+                crumbs={[
+                  { label: "Commanders", href: "/commanders" },
+                  { label: indexLetterLabel(letter), href: commandersLetterHref(letter) },
+                ]}
+              />
               <h1 id="commander-heading" className={`${PAGE_TITLE} text-balance`}>
                 {names}
               </h1>
               <p className="mt-2 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
                 <ColorIdentity identity={identity} />
+                Commander (EDH) deck stats
               </p>
             </div>
             {key.confidence !== "full" && (
@@ -85,7 +105,7 @@ async function CommanderDetails({ params }: Pick<PageProps<"/commander/[slug]">,
             )}
             {/* The commander page's main action, the wax seal: build this commander (or pair) a deck. */}
             <Link href={buildCommanderHref(slug)} className={cn(SEAL_BUTTON, "w-fit")}>
-              Build this Commander
+              {buildCommanderLinkText(key.commanders)}
               <ArrowRight aria-hidden className="size-4 shrink-0 transition-transform group-hover:translate-x-0.5" />
             </Link>
           </header>
@@ -116,14 +136,16 @@ async function CommanderDetails({ params }: Pick<PageProps<"/commander/[slug]">,
             {cardCategoryLabel[group.category]}
           </h2>
           <PocketGrid
+            deferFaces
             zoomable
             label={`Most played ${cardCategoryLabel[group.category].toLowerCase()}`}
             items={group.suggestions.map((s) => ({
               card: s.card,
+              href: `/card/${s.card.slug}`,
               caption: (
                 <span className="flex flex-col items-start gap-0.5">
                   {s.card.gameChanger && <GameChangerBadge />}
-                  {s.corpus && <span className="text-muted-foreground font-mono">{formatPercent(s.corpus.inclusionRate)} inclusion</span>}
+                  {s.corpus && <RunRate rate={s.corpus.inclusionRate} />}
                 </span>
               ),
               // Outside the pocket (a tap enlarges the card): the price buys it, through the affiliate link.

@@ -30,5 +30,5 @@ export default defineConfig({
   },
   webServer: externalServer
     ? undefined
-    : { command: `yarn start --port ${port}`, url: `http://localhost:${port}/deck`, timeout: 120_000, reuseExistingServer: false },
+    : { command: `yarn start --port ${port}`, url: `http://localhost:${port}/upgrade`, timeout: 120_000, reuseExistingServer: false },
 });

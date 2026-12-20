@@ -40,7 +40,7 @@ const AFTER_DISMISS_GRACE_MS = 500;
 const DECK = deckWith(0);
 
 async function analyzeDeck(page: Page, deck = DECK) {
-  await page.goto("/deck");
+  await page.goto("/upgrade");
   await fillDecklist(page, deck);
   await page.getByRole("button", { name: "Analyze deck" }).click();
   const recs = page.getByRole("region", { name: "Recommendations" });
@@ -56,7 +56,7 @@ async function analyzeDeck(page: Page, deck = DECK) {
 
 /** The "Use sample deck" list analyzed: with real data, Liesa at 100 with five suggested cuts and Sol Ring. */
 async function analyzeSampleDeck(page: Page) {
-  await page.goto("/deck");
+  await page.goto("/upgrade");
   await page.getByRole("button", { name: "Use sample deck" }).click();
   await page.getByRole("button", { name: "Analyze deck" }).click();
   const recs = page.getByRole("region", { name: "Recommendations" });
@@ -72,7 +72,7 @@ async function analyzeSampleDeck(page: Page) {
 test("swap in Owned only with nothing to offer says so instead of dealing an empty card", async ({ page }) => {
   // The only owned card (Sol Ring) is in the deck, so no card has a replacement on any rung of the swap ladder (T088).
   await page.goto("/collection/import");
-  await page.getByLabel("Collection import").fill("1 Sol Ring");
+  await page.getByLabel("Collection import", { exact: true }).fill("1 Sol Ring");
   await page.getByRole("button", { name: "Import collection" }).click();
   await expect(page.getByRole("region", { name: "Saved collection" })).toBeVisible({ timeout: 30_000 });
 

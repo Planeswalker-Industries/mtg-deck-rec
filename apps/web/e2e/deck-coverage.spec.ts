@@ -62,13 +62,13 @@ async function expectPersistedSolRingQuantity(page: Page) {
 
 async function importCollection(page: Page) {
   await page.goto("/collection/import");
-  await page.getByLabel("Collection import").fill("1 Chulane, Teller of Tales\n1 Sol Ring");
+  await page.getByLabel("Collection import", { exact: true }).fill("1 Chulane, Teller of Tales\n1 Sol Ring");
   await page.getByRole("button", { name: "Import collection" }).click();
   await expect(page.getByRole("region", { name: "Saved collection" })).toBeVisible({ timeout: 30_000 });
 }
 
 async function analyze(page: Page) {
-  await page.goto("/deck");
+  await page.goto("/upgrade");
   await fillDecklist(page, DECK);
   await page.getByRole("button", { name: "Analyze deck" }).click();
   const recs = page.getByRole("region", { name: "Recommendations" });
@@ -112,7 +112,7 @@ test("browser quantities and a live round update the two-line summary and the ke
   await expect(page.getByLabel("2 copies of Sol Ring")).toBeVisible();
   await expectPersistedSolRingQuantity(page);
   // Returning to the tool offers the remembered deck before its editor is accessible.
-  await page.goto("/deck");
+  await page.goto("/upgrade");
   await page
     .getByRole("dialog", { name: "Continue with Chulane, Teller of Tales?" })
     .getByRole("button", { name: "Yes", exact: true })
@@ -229,7 +229,7 @@ test("a pasted deck whose missing cards cost more than Max to spend warns, and R
   page,
 }) => {
   await importCollection(page);
-  await page.goto("/deck");
+  await page.goto("/upgrade");
   await fillDecklist(page, DECK);
   // The collection lacks a Sol Ring and every other main-deck card: far more than $1.
   await page.getByRole("textbox", { name: "Max to spend" }).fill("1");

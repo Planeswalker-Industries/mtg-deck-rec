@@ -32,7 +32,7 @@ async function openAssemble(page: Page) {
 test("the owner saves the sample deck", async ({ page, request }) => {
   test.setTimeout(LONG_TEST_MS);
   await signIn(page, request, ownerEmail, "/decks");
-  await page.goto("/deck");
+  await page.goto("/upgrade");
   await page.getByRole("button", { name: "Use sample deck" }).click();
   await page.getByRole("button", { name: "Analyze deck" }).click();
   await page

@@ -21,7 +21,7 @@ async function firstStep(page: Page) {
 const LAYOUT_SLACK_PX = 1;
 
 async function analyzeSample(page: Page) {
-  await page.goto("/deck");
+  await page.goto("/upgrade");
   await page.getByRole("button", { name: "Use sample deck" }).click();
   await page.getByRole("button", { name: "Analyze deck" }).click();
   await expect(page.getByRole("region", { name: "Recommendations" })).toBeVisible({ timeout: 60_000 });

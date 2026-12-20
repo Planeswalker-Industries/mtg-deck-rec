@@ -121,7 +121,7 @@ export function DeckBar({
   onEditDecklist,
   saveSlot,
   openDeck,
-  collectionImportHref = "/collection/import?next=/deck",
+  collectionImportHref = "/collection/import?next=/upgrade",
 }: {
   analysis: DeckAnalysis;
   context: RecContext;

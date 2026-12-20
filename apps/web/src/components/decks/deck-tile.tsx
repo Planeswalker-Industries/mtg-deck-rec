@@ -209,7 +209,7 @@ export function DeckTile({
       label: "Upgrade",
       aria: `Upgrade ${deck.name} in the deck tool`,
       icon: WandSparkles,
-      href: `/deck?deck=${deck.code}` as Route,
+      href: `/upgrade?deck=${deck.code}` as Route,
     },
     { key: "open", label: "Open", aria: `Open ${deck.name}`, icon: BookOpen, href },
     { key: "edit", label: "Edit", aria: `Edit ${deck.name}`, icon: SquarePen, href: `${href}/edit` as Route },

@@ -9,18 +9,21 @@ import { Suspense } from "react";
 import { FlippableCardImage } from "@/components/cards/flippable-card-image";
 import { PocketGrid, PocketGridLoading, type PocketItem } from "@/components/cards/pocket-grid";
 import { RulesText } from "@/components/cards/rules-text";
+import { RunRate } from "@/components/cards/run-rate";
 import { GameChangerBadge } from "@/components/deck/card-label";
 import { ArtHeader } from "@/components/ui/art-header";
 import { ErrorText } from "@/components/ui/error-text";
 import { buttonVariants } from "@/components/ui/button";
 import { displayName } from "@/lib/cards";
-import { asOfSuffix, formatPercent, fromPrice } from "@/lib/format";
+import { asOfSuffix, fromPrice } from "@/lib/format";
 import { emptySwapMessage } from "@/lib/labels";
 import { CARD_PAGE_ALTERNATIVES } from "@/lib/server/card-page";
 import { logError } from "@/lib/server/error-log";
 import { getCardAlternatives, getCardPage, getCorpusCredits } from "@/lib/server/recs-cache";
+import { cardDescription, cardTitle } from "@/lib/seo-text";
 import { shareMetadata } from "@/lib/share-metadata";
-import { AFFILIATE_DISCLOSURE, SEAL_BUTTON, TEXT_LINK, LABEL_TITLE, PAGE_TITLE, SECTION_TITLE } from "@/lib/constants";
+import { NOT_INDEXED } from "@/lib/server/indexing";
+import { AFFILIATE_DISCLOSURE, SEAL_BUTTON, TEXT_LINK, LABEL_TITLE, PAGE_TITLE, SECTION_TITLE, UPGRADE_DECK_HREF } from "@/lib/constants";
 import { affiliateOn, cardBuyLink, OUTBOUND } from "@/lib/affiliate";
 import { PriceLink } from "@/components/cards/price-link";
 import { DeckSources } from "@/components/cards/deck-sources";
@@ -42,18 +45,24 @@ export async function generateMetadata({ params }: PageProps<"/card/[slug]">): P
   const { slug } = await params;
   const page = await getCardPage(slug);
   if (!page) return { title: "Card not found", robots: { index: false, follow: true } };
-  const rules = (page.card.faces?.map((f) => f.oracleText).join(" // ") ?? page.card.oracleText ?? "").replace(/\s+/g, " ").trim();
-  const summary = rules.length > 140 ? `${rules.slice(0, 139)}…` : rules;
-  const title = page.card.name;
-  const description = `${summary} Cards that do the same job in Commander, and the commanders whose decks run it most.`.trim();
-  // Previews say what the page covers, without the rules text: its mana symbols show as raw "{T}" (owner, 2026-11-22).
-  const shareDescription = `The commanders whose decks play ${displayName(page.card)} most, and cards that do the same job in Commander.`;
+  const { card, playedWith } = page;
+  const name = displayName(card);
+  const [top] = playedWith;
+  // No rules text in either description: its mana symbols show as raw "{T}" (owner, 2026-11-22).
+  const description = cardDescription({
+    name,
+    legality: card.legalCommander,
+    gameChanger: card.gameChanger,
+    topCommander: top ? { names: top.commanders.map(displayName).join(" and ") } : null,
+  });
+  const shareDescription = `The commanders whose decks play ${name} most, and cards that do the same job in Commander.`;
   return {
-    title,
+    title: { absolute: cardTitle(name) },
     description,
+    ...(!page.indexed && { robots: NOT_INDEXED }),
     alternates: { canonical: `/card/${slug}` },
-    // The plate comes from ./opengraph-image.tsx.
-    ...shareMetadata({ title, description: shareDescription, image: "opengraph-image" }),
+    // The plate comes from ./opengraph-image.tsx. The preview keeps the plain name: the image already says the rest.
+    ...shareMetadata({ title: card.name, description: shareDescription, image: "opengraph-image" }),
   };
 }
 
@@ -100,7 +109,7 @@ async function CardDetails({ params }: Pick<PageProps<"/card/[slug]">, "params">
         caption: (
           <span className="flex flex-col items-start gap-0.5">
             {partner && <span>with {displayName(partner)}</span>}
-            <span className="text-muted-foreground font-mono">{formatPercent(entry.inclusionRate)} inclusion</span>
+            <RunRate rate={entry.inclusionRate} />
           </span>
         ),
       },
@@ -191,6 +200,12 @@ async function CardDetails({ params }: Pick<PageProps<"/card/[slug]">, "params">
                   {name} as a commander
                 </Link>
               )}
+              {/* A card Commander bans can't go in a deck, so only a legal one offers it. */}
+              {card.legalCommander === "legal" && (
+                <Link href={UPGRADE_DECK_HREF} className={cn(TEXT_LINK, "inline-flex min-h-11 items-center sm:min-h-0")}>
+                  Upgrade a Commander deck
+                </Link>
+              )}
               <a href={card.scryfallUri} className={cn(TEXT_LINK, "inline-flex min-h-11 items-center sm:min-h-0")}>
                 View on Scryfall
               </a>
@@ -213,7 +228,7 @@ async function CardDetails({ params }: Pick<PageProps<"/card/[slug]">, "params">
           <h2 id="commanders-heading" className={SECTION_TITLE}>
             Popular Commanders for &ldquo;{name}&rdquo;
           </h2>
-          <PocketGrid zoomable label={`Commanders whose decks run ${name}`} items={commanderItems} />
+          <PocketGrid zoomable deferFaces label={`Commanders whose decks run ${name}`} items={commanderItems} />
         </Sheet>
       )}
 
@@ -245,6 +260,7 @@ async function SimilarCards({ card, identityMask, name }: { card: CardSummary; i
     <p className="text-sm">{emptySwapMessage[alternatives.emptyReason ?? "NO_CANDIDATES"]}</p>
   ) : (
     <PocketGrid
+      deferFaces
       zoomable
       label={`Cards similar to ${name}`}
       items={alternatives.suggestions.map((s) => {

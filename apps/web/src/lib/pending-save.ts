@@ -3,7 +3,7 @@ import { deckBudgetSchema, statChoicesSchema } from "@mtg/core/schemas";
 
 /**
  * A deck a signed-out player asked to save, kept in this browser while they sign in. The deck tool picks it up when
- * they come back (`/deck?resume=save`) and saves it to the new account. Their collection needs no stash: a browser
+ * they come back (`/upgrade?resume=save`) and saves it to the new account. Their collection needs no stash: a browser
  * collection moves to the account on its own at sign-in.
  */
 export interface PendingSave {
@@ -29,14 +29,14 @@ export const RESUME_SAVE = "save";
  * on, where any other fresh link to the tool starts a new deck.
  */
 export const RESUME_ROUND = "round";
-export const DECK_TOOL_RETURN_HREF = `/deck?${RESUME_PARAM}=${RESUME_ROUND}`;
+export const DECK_TOOL_RETURN_HREF = `/upgrade?${RESUME_PARAM}=${RESUME_ROUND}`;
 
 const STORAGE_KEY = "mtg-deck-rec:pending-save";
 /** A sign-in abandoned for longer than this is not picked up later out of nowhere. */
 const MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
 /** The sign-in page, sent back to the deck tool to finish the save. */
-export const signInToSaveHref = () => `/sign-in?next=${encodeURIComponent(`/deck?${RESUME_PARAM}=${RESUME_SAVE}`)}`;
+export const signInToSaveHref = () => `/sign-in?next=${encodeURIComponent(`/upgrade?${RESUME_PARAM}=${RESUME_SAVE}`)}`;
 
 export function stashPendingSave(save: PendingSave): void {
   try {

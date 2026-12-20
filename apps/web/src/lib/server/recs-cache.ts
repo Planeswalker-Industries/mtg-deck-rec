@@ -2,9 +2,21 @@ import type { CollectionCopies } from "@mtg/core/collection";
 import type { CardSummary, RecContext, SwapResult } from "@mtg/core/contract";
 import { bracketExclusions, mainDeckIds, monthOf, ownedOnly, rankSwaps, SHARED_SWAP_POOL, type SwapPool } from "@mtg/core/scoring";
 import { cacheLife, cacheTag } from "next/cache";
+import { BUILD_POPULAR_TILES } from "../constants";
 import { loadCardAlternatives, loadCardPage, type CardAlternatives, type CardPageData } from "./card-page";
+import {
+  BUILD_POPULAR_POOL,
+  loadCommanderIndex,
+  loadMostBuiltCommanders,
+  loadPopularCommanders,
+  popularKeys,
+  type BuildPopular,
+  type CommanderIndexEntry,
+  type PopularCommander,
+} from "./commander-index";
 import { loadCommanderPage, type CommanderPage } from "./commander-page";
-import { loadTopdeckCounted } from "./corpus";
+import { loadCorpusConfig, loadTopdeckCounted } from "./corpus";
+import { indexedByDecks, loadIndexedCards, type IndexedCard } from "./indexing";
 import { type HomeShowcase, loadHomeShowcase } from "./home-showcase";
 import { sharedCollection } from "./account-collection";
 import { loadBracketBasics } from "./brackets";
@@ -78,16 +90,50 @@ export async function getCorpusCredits(): Promise<CorpusCredits> {
   return { topdeck: await loadTopdeckCounted(createPublicClient()) };
 }
 
-/** Every card and commander page slug, for the sitemap. */
-export async function getSitemapSlugs(): Promise<{ cards: string[]; commanders: string[] }> {
+/**
+ * What the sitemaps list: the indexed card and commander pages (`indexedByDecks`, the same rule their pages' robots
+ * follow) with when each last changed, and the full commander index, which the /commanders letter pages list whatever
+ * their deck count.
+ */
+export async function getSitemapData(): Promise<{ cards: IndexedCard[]; commanders: CommanderIndexEntry[]; index: CommanderIndexEntry[] }> {
   "use cache";
   cacheLife("days");
   cacheTag("catalog", "corpus");
-  const { data, error } = await createPublicClient().rpc("sitemap_slugs");
-  if (error) throw new Error(`Loading sitemap slugs failed: ${error.message}`);
-  const value = (data ?? {}) as { cards?: unknown; commanders?: unknown };
-  const strings = (list: unknown) => (Array.isArray(list) ? list.filter((s): s is string => typeof s === "string") : []);
-  return { cards: strings(value.cards), commanders: strings(value.commanders) };
+  const db = createPublicClient();
+  const [{ settings }, index] = await Promise.all([loadCorpusConfig(db), getCommanderIndex()]);
+  return {
+    cards: await loadIndexedCards(db, settings),
+    commanders: index.filter((entry) => indexedByDecks(entry.deckCount, settings)),
+    index,
+  };
+}
+
+/** Every commander key with a page, for the /commanders index. Same set and tags as the sitemap's commander slugs. */
+export async function getCommanderIndex(): Promise<CommanderIndexEntry[]> {
+  "use cache";
+  cacheLife("days");
+  cacheTag("catalog", "corpus");
+  return loadCommanderIndex(createPublicClient());
+}
+
+/** The most-built commanders with their cards, for the /commanders grid. */
+export async function getPopularCommanders(): Promise<PopularCommander[]> {
+  "use cache";
+  cacheLife("days");
+  cacheTag("catalog", "corpus");
+  return loadPopularCommanders(createPublicClient(), await getCommanderIndex());
+}
+
+/** The build start's Popular commanders: the hub's first tiles, and the deeper pool a collection's tiles come from. */
+export async function getBuildPopular(): Promise<BuildPopular> {
+  "use cache";
+  cacheLife("days");
+  cacheTag("catalog", "corpus");
+  // The top of the index in one read: Build is a landing page, and a cold instance shouldn't page through every key.
+  const db = createPublicClient();
+  const [top, credits] = await Promise.all([loadMostBuiltCommanders(db, BUILD_POPULAR_POOL), getCorpusCredits()]);
+  const popular = await loadPopularCommanders(db, top);
+  return { commanders: popular.slice(0, BUILD_POPULAR_TILES), pool: popularKeys(top), topdeck: credits.topdeck };
 }
 
 /** Public commander page data. It only changes when the deck corpus is rebuilt (tag "corpus"). */
