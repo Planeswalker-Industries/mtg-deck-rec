@@ -6,6 +6,7 @@ import { TEXT_LINK, PAGE_TITLE } from "@/lib/constants";
 import { feedbackFromPath, feedbackHref } from "@/lib/feedback";
 import { getCurrentUser } from "@/lib/server/auth";
 import { Sheet } from "@/components/ui/sheet";
+import { PageLoading } from "@/components/ui/page-loading";
 
 export const metadata: Metadata = {
   title: "Send feedback",
@@ -22,13 +23,7 @@ export default function FeedbackPage({ searchParams }: PageProps<"/feedback">) {
       <h1 id="feedback-heading" className={PAGE_TITLE}>
         Send feedback
       </h1>
-      <Suspense
-        fallback={
-          <p role="status" className="text-sm text-muted-foreground">
-            Loading…
-          </p>
-        }
-      >
+      <Suspense fallback={<PageLoading shape="form" label="Loading the feedback form" inSheet />}>
         <FeedbackBody searchParams={searchParams} />
       </Suspense>
     </Sheet>

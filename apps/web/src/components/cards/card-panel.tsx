@@ -4,7 +4,9 @@ import { useState, type ReactNode } from "react";
 import { Check, X, type LucideIcon } from "lucide-react";
 import type { CardFace, CardRules, CardSummary } from "@mtg/core/contract";
 import { cn } from "cn";
+import { CardBack } from "@/components/deck/card-back";
 import { Skeleton } from "@/components/ui/skeleton";
+import { WARMING_UP_LABEL, useWarmingUpPhrase } from "@/lib/api/warm-up";
 import { displayName } from "@/lib/cards";
 import { ZoomableCard } from "./card-zoom";
 import { DealtCard } from "./dealt-card";
@@ -112,6 +114,11 @@ function CardFacts({ card, rules, children }: { card: CardSummary; rules: CardRu
  * the top corner, is drawn over it, so the artist line stays visible), what it says on the right. Replaces the big
  * swipe card, so a card can be judged without opening anything.
  */
+/** The panel's two columns: the card, then what it says. */
+const PANEL_COLUMNS = "grid grid-cols-[minmax(0,5fr)_minmax(0,7fr)] items-start gap-3 sm:grid-cols-[13rem_minmax(0,1fr)] sm:gap-4";
+/** The card image's sizes in the panel: about 40% of a phone's width, 13rem beside the text from `sm` up. */
+const PANEL_CARD_SIZES = "(max-width: 640px) 40vw, 208px";
+
 export function CardPanel({
   card,
   rules,
@@ -125,11 +132,11 @@ export function CardPanel({
   children?: ReactNode;
 }) {
   return (
-    <div className="grid grid-cols-[minmax(0,5fr)_minmax(0,7fr)] items-start gap-3 sm:grid-cols-[13rem_minmax(0,1fr)] sm:gap-4">
+    <div className={PANEL_COLUMNS}>
       <div className="relative">
         <ZoomableCard card={card}>
           {/* Dealt face down until its image has loaded (T104): every CardPanel is a journey swipe card. */}
-          <DealtCard card={card} variant="normal" alt={card.name} sizes="(max-width: 640px) 40vw, 208px" eager alwaysTurn />
+          <DealtCard card={card} variant="normal" alt={card.name} sizes={PANEL_CARD_SIZES} eager alwaysTurn />
         </ZoomableCard>
         {owned && <OwnedCorner />}
       </div>
@@ -194,6 +201,30 @@ export function DecisionButtons({
         <AcceptIcon aria-hidden className="size-5" strokeWidth={2.75} />
         {accept.word}
       </button>
+    </div>
+  );
+}
+
+/**
+ * A swipe card on its way (Add's next list after a choice): the card back where the card will land and its text as
+ * faint lines beside it, so the panel keeps its place. Only a step's first load shuffles; one card waits face down.
+ */
+export function CardPanelLoading({ label }: { label: string }) {
+  // A retried request (a cold database, `warm-up.ts`) runs the shuffle's warming-up lines, so a long wait reads as work.
+  const phrase = useWarmingUpPhrase();
+  return (
+    <div role="status" aria-label={phrase ? WARMING_UP_LABEL : label} className={PANEL_COLUMNS}>
+      <CardBack sizes={PANEL_CARD_SIZES} eager />
+      <div className="flex flex-col gap-1.5 pt-0.5">
+        {Array.from({ length: LOADING_LINES }, (_, i) => (
+          <Skeleton aria-hidden key={i} className={cn("h-3.5 bg-seam", i === LOADING_LINES - 1 ? "w-2/3" : "w-full")} />
+        ))}
+        {phrase && (
+          <p aria-hidden className="text-sm text-muted-foreground">
+            {phrase}
+          </p>
+        )}
+      </div>
     </div>
   );
 }

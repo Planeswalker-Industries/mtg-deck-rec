@@ -355,7 +355,7 @@ export function DeckTile({
               aria-label={`Actions for ${deck.name}`}
               style={{ top: POPOVER_TOP }}
               // A little wider than the tile: the selected tile grows, and its name with it.
-              className="absolute -inset-x-2 grid grid-cols-3 gap-1 rounded-lg bg-popover p-1 text-popover-foreground shadow-lift ring-1 ring-foreground/10 duration-150 animate-in fade-in-0 zoom-in-95 motion-reduce:animate-none"
+              className="absolute -inset-x-2 grid grid-cols-3 gap-1 rounded-lg bg-popover p-1 text-popover-foreground shadow-lift ring-1 ring-foreground/10 duration-100 animate-in fade-in-0 zoom-in-95 motion-reduce:animate-none"
             >
               {items.map((item) => (
                 <MenuEntry key={item.key} item={item} className="min-h-14 flex-col justify-center gap-1 px-1 text-xs" />

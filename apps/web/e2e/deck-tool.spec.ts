@@ -480,7 +480,7 @@ test("with a collection, Popular commanders lists the ones it owns, as the setti
   await expect(mine).toHaveCount(0);
 });
 
-test("a build the server can't answer at first says Warming up and tries again", async ({ page }) => {
+test("a build the server can't answer at first says it is warming up and tries again", async ({ page }) => {
   test.skip(!process.env.E2E_LOCAL_DATA, "the mock recommendations never reach /api/recs (E2E_LOCAL_DATA)");
   // The server's answer to a cold database's timeout, for the first two tries; the third goes through.
   const unavailable = { ok: false, error: { code: "UPSTREAM_UNAVAILABLE", message: "Couldn't build the deck. Try again in a moment." } };
@@ -499,7 +499,10 @@ test("a build the server can't answer at first says Warming up and tries again",
   await clearBuildBudget(page);
   await page.getByRole("button", { name: "Build deck" }).click();
 
-  await expect(page.getByRole("status", { name: "Warming up" })).toBeVisible({ timeout: 30_000 });
+  const warming = page.getByRole("status", { name: "Warming up" });
+  await expect(warming).toBeVisible({ timeout: 30_000 });
+  // On screen it runs the warming-up lines, starting with the first.
+  await expect(warming.getByText("Stacking the deck…")).toBeVisible();
   await expect(page.getByRole("region", { name: "Your built deck" })).toBeVisible({ timeout: 90_000 });
   expect(attempts).toEqual(["1", "2", "3"]);
   await expect(page.getByText("Couldn't build the deck.")).toHaveCount(0);

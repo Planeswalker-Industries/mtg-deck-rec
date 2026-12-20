@@ -24,6 +24,7 @@ import { affiliateOn } from "@/lib/affiliate";
 import { PriceLink } from "@/components/cards/price-link";
 import { DeckSources } from "@/components/cards/deck-sources";
 import { Sheet, SHEET_STACK } from "@/components/ui/sheet";
+import { PageLoading } from "@/components/ui/page-loading";
 
 const WUBRG = "WUBRG";
 
@@ -50,13 +51,7 @@ export async function generateMetadata({ params }: PageProps<"/commander/[slug]"
 
 export default function CommanderPage({ params }: PageProps<"/commander/[slug]">) {
   return (
-    <Suspense
-      fallback={
-        <p role="status" className="text-sm text-muted-foreground">
-          Loading commander…
-        </p>
-      }
-    >
+    <Suspense fallback={<PageLoading shape="art" label="Loading commander" />}>
       <CommanderDetails params={params} />
     </Suspense>
   );

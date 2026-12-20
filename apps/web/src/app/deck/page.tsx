@@ -7,6 +7,7 @@ import { BUILD_COMMANDER_PARAM, BUILD_DECK_HREF, DECK_TOOL_BUILD, DECK_TOOL_PARA
 import { getBuildPopular, getCommanderPage } from "@/lib/server/recs-cache";
 import { logError } from "@/lib/server/error-log";
 import { shareMetadata } from "@/lib/share-metadata";
+import { PageLoading } from "@/components/ui/page-loading";
 
 /*
  * The deck tool, one page behind two addresses: /build and /upgrade are rewritten here with `?tool=` (next.config.ts),
@@ -69,13 +70,7 @@ export default function DeckPage({ searchParams }: PageProps<"/deck">) {
   return (
     <div className={SHEET_STACK}>
       {/* The tool reads ?deck=<code> and ?commander=<slug>, and a search param is request-time data under cacheComponents. */}
-      <Suspense
-        fallback={
-          <p role="status" className="text-sm text-muted-foreground">
-            Loading the deck tool…
-          </p>
-        }
-      >
+      <Suspense fallback={<PageLoading shape="form" label="Loading the deck tool" />}>
         <DeckToolEntry searchParams={searchParams} />
       </Suspense>
       {/* Which sheet depends on the rewrite's query too; it streams with the page's HTML, so crawlers read it. */}

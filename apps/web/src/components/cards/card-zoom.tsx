@@ -381,7 +381,7 @@ export function CardZoomLayer({
       onTouchStart={(e) => e.stopPropagation()}
       onClick={dismiss}
       className={cn(
-        "fixed inset-0 z-[70] overflow-y-auto overscroll-contain bg-(--wood-bar)/85",
+        "fixed inset-0 z-70 overflow-y-auto overscroll-contain bg-(--wood-bar)/85",
         // Without a footer nothing in the layer scrolls, and a touch must not pan the page.
         footer === undefined && "touch-none",
         // A Radix modal turns pointer events off on the body; a pressed-open card has to take them back.

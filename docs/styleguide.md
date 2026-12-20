@@ -1,200 +1,336 @@
-# Style guide
+# Spell Chasm: design system
 
-How Spell Chasm's screens are put together. `apps/web/CLAUDE.md` holds the rules behind the look (the paper theme,
-colours, fonts, accessibility). This file says which piece to use and how it is spaced. When a screen needs something
-this file doesn't cover, add the rule here in the same change.
+**Theme:** sitting at a walnut kitchen table, sorting a Magic collection with a friend. Cream paper, dark ink, warm
+espresso, restrained brass, familiar cards and practical controls. The interface gives the player room to think, makes
+the next action clear and lets the card art carry the visual interest. Card first, with a plain-words reason beside
+it; never a stat table as the main view.
 
-The first rule: **use a primitive before writing classes.** Every shape below has one owner: a component in
-`apps/web/src/components/ui/` or a class constant in `apps/web/src/lib/constants.ts`. A call site adds layout (flex,
-grid, gap, width, order) and nothing that restyles the primitive. If a primitive can't do what a screen needs, change
-the primitive, not the call site.
+This file is the one home for how the web app looks and reads. `apps/web/CLAUDE.md` holds the web app's other rules.
+Read this file before any UI change, and change it in the same change as a new primitive or a new recurring pattern.
 
-## What to use
+## 1. Ownership
 
-| Need | Use | Not |
-| --- | --- | --- |
-| A page section | `Sheet` (`ui/sheet.tsx`) | the raw `sheet` class, a bordered `div` |
-| Sheets one under another | `SHEET_STACK` | `flex flex-col gap-5` |
-| A panel sliding in over the page | `Drawer` (`ui/drawer.tsx`); `paper` when it carries a step of the page itself (the deck lookup); `below` for a top drawer that slides out from under the header (Recent decks) | a fixed `div` |
-| A question or an explanation over the page | `Dialog` (`ui/dialog.tsx`) | a Radix `Dialog` styled by hand |
-| A short tip on a value or an icon (a price's date, a count's meaning) | `Tip` (`ui/tip.tsx`) | a Radix `Popover` styled by hand |
-| A control's label that explains the control | `HintLabel` (`ui/hint-label.tsx`) | a `DialogTrigger` with `HINT_TEXT` |
-| A message pinned to the foot of the window | `ToastRegion` + `Toast` (`ui/toast.tsx`) | a portal with its own box |
-| One of a few options side by side | `SegmentedControl` (`ui/segmented-control.tsx`) | `aria-pressed` buttons in a `div` |
-| A boxed notice inside a sheet | `Alert` with `warning` or `destructive` | a tinted `p` with an icon |
-| A one-line error under a control | `ErrorText` | red text without an icon |
-| Any button | `Button`, or `buttonVariants()` on a link or a Radix trigger | a `button` with its own classes |
-| A page's main action | `SEAL_BUTTON` (its partner `SEAL_OUTLINE_BUTTON`) | a filled `Button` |
-| A toggle pill | `PILL_OFF` / `PILL_ON`; a toggle segment `TOGGLE_OFF` / `TOGGLE_ON` | a fill for the selected state |
-| A text link | `TEXT_LINK`; an artist credit `CREDIT_LINK` | `underline text-primary` by hand |
-| A heading | `PAGE_TITLE`, `SECTION_TITLE`, `SUBSECTION_TITLE`, `LABEL_TITLE` | `font-heading text-xl …` by hand |
-| The focus mark on something pressable that isn't a `Button` | `FOCUS_RING` | `focus-visible:outline-2 …` by hand |
-| A card image's frame or a card-sized placeholder | `CARD_SHAPE` (`CARD_CORNERS` for corners alone) | `aspect-[488/680] rounded-[…]` |
-| A text field, a select, a switch | `Input`, `Textarea`, `Select`, `Switch` | a native control, except the admin's `NATIVE_SELECT` |
-| A page's opening screen | `PageHero`; art across a sheet `ArtHeader`; a framed plate beside copy `ArtPortraitHeader` | art behind body copy |
-| A loading block | `Skeleton` | a grey `div` |
-| Something only the browser can render (a portal, a window read) | `useIsClient()` (`lib/use-is-client.ts`) | a `useSyncExternalStore` copy |
+**Use a primitive before writing classes.** Every shape has one owner: a component or a class constant. A call site
+adds layout (flex, grid, gap, width, order) and nothing that restyles its primitive. If a primitive can't do what a
+screen needs, change the primitive, not the call site.
 
-## Surfaces
+Links are relative to `docs/`; paths in prose are relative to `apps/web/src/`.
 
-- **The wood** is the body. Nothing sits on it but sheets and the dark bars (`wood` scope: header, footer, the admin
-  frame, the deck bar).
-- **A sheet** is the only paper surface. `Sheet` renders one, as a `section` unless `as` says otherwise. Its padding is
-  one of the named steps below. It runs edge to edge on phones; `inset` keeps the wood beside it, for a sheet inside a
-  column that already does (the deck tool's round column).
-- **No paper on paper.** Inside a sheet, parts are separated by a `border-seam` rule (`border-t border-seam pt-4`),
-  never by a raised tile (`bg-sleeve`) or a nested sheet. A bordered box inside a sheet (a `details`, a choice list)
-  has no fill.
-- **A sheet never scrolls itself**: its paper is a `::before` layer that would scroll away. A scrolling sheet is a
-  `padding="none"` sheet holding a scroll `div`. A sticky bar inside a sheet uses `paper-ground`.
-- **Raised paper** (`bg-sleeve` or `bg-popover`, `border-seam`, `shadow-lift`) is only for what is held above the page:
-  dialogs, drawers (but a `paper` one), tips, toasts, menus, the search results. Text fields use it too, as their own fill.
-- **Shadow**: resting surfaces have none (a sheet's own shadow on the wood excepted). `shadow-lift` is for what is held
-  above the page and for cards in hand.
+| Source | Owns |
+| --- | --- |
+| [app/globals.css](../apps/web/src/app/globals.css) | Palette, semantic roles, theme scopes, type scale, textures, elevation, named animations |
+| [lib/constants.ts](../apps/web/src/lib/constants.ts) | Shared class recipes: headings, seals, links, pills, toggles, card shape, focus, touch targets |
+| [app/fonts/](../apps/web/src/app/fonts/) | Self-hosted fonts |
+| [components/ui/](../apps/web/src/components/ui/) | Shared primitives and their variants |
+| [components/cards/](../apps/web/src/components/cards/) | Card images, plates, printings and card interactions |
+| [components/admin/theme.ts](../apps/web/src/components/admin/theme.ts) | The tokens mapped onto Material UI for React Admin |
 
-### Sheet padding
+Those files hold exact values, props, variant classes and behaviour. This file says which piece to use for what, and
+what not to do.
 
-| `padding` | Classes | For |
-| --- | --- | --- |
-| `page` (default) | `p-4 sm:p-6` | a section of a page; a plain page's one sheet |
-| `wide` | `p-4 sm:p-6 lg:p-8` | a page's opening sheet, the card and commander pages' sections |
-| `feature` | `px-4 py-8 sm:px-8 md:py-10` | the homepage only |
-| `compact` | `p-4` | a panel inside a tool's column (the deck tool's round and review) |
-| `note` | `px-4 py-3 sm:px-6` | one line of text (a source credit, a note) |
-| `bar` | `px-4 py-2 sm:px-6` | one row of controls whose 44 px targets set the height |
-| `none` | | the content sets its own edges: art across the top, a scroll box inside, a floating layer |
+## 2. Foundations
 
-`className` on a `Sheet` never sets padding or a background. The one exception is `padding="none"`, where the content
-or a floating layer (the tour's bubble, the phone filter panel) sets its own.
+### Colour
 
-## Spacing
+One light theme: cream paper over walnut. The `wood` scope is the dark chrome; `.paper` restores the paper roles for a
+layer inside it. `globals.css` holds every value, with its palette step named in a comment.
 
-The scale, in Tailwind steps: **0.5, 1, 1.5, 2, 3, 4, 6, 8, 10** (2, 4, 6, 8, 12, 16, 24, 32, 40 px). 2.5 belongs to a
-control's own padding only (buttons, fields). 5 and 7 are off the scale.
+| Role | Look and use |
+| --- | --- |
+| `background`, `--paper` | Warm cream, the sheet |
+| `sleeve`, `popover`, `--paper-raised` | Lighter cream: fields and raised layers |
+| `muted`, `secondary`, `--paper-recessed` | Recessed paper: quiet fills, loading shapes |
+| `foreground`, `muted-foreground` | Ink and soft ink |
+| `primary`, `primary-hover`, `ring` | Espresso: actions, links, focus and the selected state, nothing else |
+| `brass`, `brass-light` | Decoration on paper (frames, rims, rules); interactive only on the wood (`--wood-link`) |
+| `seam`, `border`, `input` | Hairlines; control edges |
+| `--wood`, `--wood-bar`, `--wood-ink`, `--wood-muted`, `--wood-link` | Walnut, onyx chrome, cream ink, muted ink, brass links |
+| `cut`, `destructive` | Brick red: cuts, errors, over target, Delete and Remove |
+| `add`, `success`, `save` | Green: adds, good results, the saved state |
+| `replace` | Slate: swaps and substitutes |
+| `warning`, `gc` | Amber: warnings, Game Changer marks |
+| `cat-*` | The card-type chart palette |
+| `--scrim` | Dimming behind a dialog or a drawer (built into both) |
 
-- **Between sheets**: `SHEET_STACK` (`gap-4`, `md:gap-6`).
-- **Between blocks inside a sheet**: `gap-4`. Groups of blocks (a sheet's halves, the deckbuilder's lists): `gap-6`.
-- **A heading and what it heads**: `gap-2` (a section), `gap-3` (a section with controls under its heading).
-- **A label and its value, a line and its note**: `gap-1`.
-- **An icon beside its text**: `gap-1.5` at `text-sm` and below, `gap-2` above.
-- **Controls in a row**: `gap-2`; pills and chips `gap-1.5`.
-- **A ruled part inside a sheet**: `border-t border-seam pt-4`.
-- **Drawer bodies**: `px-4 py-6`, the bottom safe area added where the drawer is the phone tray.
-- Space siblings with `gap` on a flex or grid parent. Margins are for optical nudges against a control's touch area
-  (`-my-1`, `-mr-2`) and for prose; `space-y-*` is for prose lists only.
+- **Espresso means pressable**, and every priority control shows it at rest, not only on hover: `outline` buttons an
+  espresso border and text, `ghost` and icon buttons espresso text, toggles and pills espresso text.
+- **Status colours are never espresso**, and each comes with its icon and a label. The exceptions: the OUT and IN words
+  over a swap's two cards are the label alone, and the docked Deck stats bar shows its level's icon alone (its sheet
+  names it). A swipe's accept button keeps its job's colour (cut red, add green).
+- A tinted status box is `border-<status>/40 bg-<status>/10`, which is what `Alert` draws.
+- Mana colours and chart colours keep their game and chart meanings.
+- Every text and background pair passes WCAG AA.
+- **Never:** a palette hex, a Tailwind palette colour (`red-500`, `black`) or a `[var(--…)]` that has a role class.
 
-## Type
+### Type
 
 | Role | Use | Element |
 | --- | --- | --- |
+| The homepage hero | `DISPLAY_TITLE` (Cormorant 3xl, 4xl from xl) | the home page's `h1`, nowhere else |
 | A page's title | `PAGE_TITLE` (Cormorant 2xl, 3xl from sm) | `h1`, one per page |
 | A sheet's, a dialog's or a drawer's title | `SECTION_TITLE` (Cormorant xl) | `h2`, `DialogTitle`, `DrawerTitle` (already set) |
 | A group inside a sheet | `SUBSECTION_TITLE` (Cormorant lg) | `h3` |
-| A small label over a list | `LABEL_TITLE` (Alegreya sm bold), muted where it is secondary | `h3`/`h4` |
+| A small label over a list | `LABEL_TITLE` (Alegreya sm bold), muted where secondary | `h3`/`h4` |
+| A seal's label; the deck score's word | `SEAL_LABEL`; `SCORE_WORD` (Cormorant) | |
 | Body copy | Alegreya `text-base`; secondary `text-sm text-muted-foreground` | `p` |
 | Captions, credits, fine print | `text-xs text-muted-foreground` | |
-| A standalone number (a price, a count) | `font-mono`, never bold | |
+| A standalone number (a price, a count, a mana value) | `font-mono` (DM Mono 400), never bold | |
+| The buddy's asides | `font-drama` (Newsreader Italic), nothing else | |
 
+- The ladder is `text-xs` to `text-4xl` (12 / 14 / 16 / 18 / 24 / 32 / 44 / 60 px). Cormorant (600 and 700)
+  never goes below `text-lg`.
 - The look follows the role, not the level: a dialog's `h2` and a page section's `h2` both wear `SECTION_TITLE`.
-- Headings are `leading-tight`; never `leading-none` (a wrapped title's lines collide).
-- The homepage hero is the one display heading (`text-3xl xl:text-4xl`).
-- No arbitrary sizes, no `font-medium` (Alegreya has 400 and 700 only), no bold DM Mono.
+- Headings are `leading-tight`.
+- Alegreya has 400 and 700 only: `font-semibold` renders 700.
+- **Never:** `font-heading` outside `lib/constants.ts` (lint), arbitrary sizes (lint), `font-medium`, bold DM Mono,
+  `leading-none` on a heading (a wrapped title's lines collide).
 
-## Colour
+### Surfaces
 
-Use the role classes; never a palette hex, a Tailwind palette colour (`red-500`, `black`) or a `[var(--…)]` that has a
-role class.
-
-| Role | Class |
+| Surface | Look and use |
 | --- | --- |
-| Ink, secondary ink | `text-foreground`, `text-muted-foreground` |
-| Pressable (actions, links, focus, selected) | `text-primary`, `border-primary`, `ring-primary` |
-| Rules and hairlines | `border-seam`; control edges `border-input` |
-| Status: error, over target, cut | `text-destructive` / `text-cut` |
-| Status: good, add | `text-success` / `text-add` |
-| Status: warning | `text-warning` |
-| Status: swap | `text-replace` |
-| Decoration on paper (frames, rims) | `border-brass`, `text-brass` |
-| Dimming behind a dialog or a drawer | `bg-(--scrim)` (built into both) |
-| Light text over art | `text-(--wood-ink) text-on-art` on `bg-(--wood-bar)` |
+| Table | Continuous dark walnut (`/textures/walnut.webp`), the body |
+| Sheet | Square cream paper (`/textures/paper.webp`), an aged rim and a soft shadow on the wood; edge to edge on phones |
+| Parts inside a sheet | The same paper, separated by space and `border-seam` rules |
+| Raised paper | `bg-sleeve` or `bg-popover`, `border-seam`, `shadow-lift`: dialogs, drawers (not a `paper` one), tips, toasts, menus, search results; text fields use the fill |
+| A sticky bar inside a sheet | `paper-ground` |
+| Dark bar | The `wood` scope: header, footer, the deck bar, the admin frame |
+| Cartography | `chart-ink`: the faint `/textures/chart.svg` under content |
+| Art | Framed or cropped imagery (section 4) |
 
-A tinted status box is `border-<status>/40 bg-<status>/10`, which is what `Alert` draws. Every status colour comes with
-its icon.
+- Nothing sits on the wood but sheets and dark bars.
+- **No paper on paper.** Inside a sheet, parts are separated by `border-t border-seam pt-4`, never by a raised tile
+  (`bg-sleeve`) or a nested sheet. A bordered box inside a sheet (a `details`, a choice list) has no fill.
+- **A sheet never scrolls itself**: its paper is a `::before` layer that would scroll away. A scrolling sheet is a
+  `padding="none"` sheet holding a scroll `div`.
+- An icon, a badge or an ornament does a job for the player; nothing is there only to decorate.
+- Resting surfaces have no shadow (a sheet's own shadow on the wood excepted). `shadow-lift` is for what is held above
+  the page and for cards in hand.
 
-## Shape
+### Spacing
+
+The scale, in Tailwind steps: **0.5, 1, 1.5, 2, 3, 4, 6, 8, 10** (2 to 40 px). 2.5 belongs to a control's own padding
+only. 5 and 7 are off the scale.
+
+| Relationship | Use |
+| --- | --- |
+| Sheets one under another | `SHEET_STACK` (`ui/sheet.tsx`) |
+| Blocks inside a sheet / groups of blocks | `gap-4` / `gap-6` |
+| A heading and what it heads | `gap-2`; `gap-3` with controls under the heading |
+| A label and its value, a line and its note | `gap-1` |
+| An icon beside its text | `gap-1.5` at `text-sm` and below, `gap-2` above |
+| Controls in a row / pills and chips | `gap-2` / `gap-1.5` |
+| A ruled part inside a sheet | `border-t border-seam pt-4` |
+| Drawer bodies | `px-4 py-6`, plus the bottom safe area on the phone tray |
+
+Space siblings with `gap` on a flex or grid parent. Margins are for optical nudges against a control's touch area
+(`-my-1`, `-mr-2`) and for prose; `space-y-*` is for prose lists only.
+
+### Shape
 
 | Thing | Radius |
 | --- | --- |
 | A sheet | none (square) |
 | A button, a field, a select, an icon button, a segmented track, a tip, a toast, a bordered box | `rounded-lg` |
 | A part inside a control (a segment, a menu item), a small thumbnail | `rounded-md` |
-| A dialog | `rounded-xl`; a phone drawer's top `rounded-t-2xl` (built in) |
+| A dialog / a phone drawer's top | `rounded-xl` / `rounded-t-2xl` (built in) |
 | A pill, a chip, a ring, an avatar | `rounded-full` |
-| A card image | `CARD_SHAPE` / `CARD_CORNERS` |
+| A card image or a card-sized placeholder | `CARD_SHAPE`; `CARD_CORNERS` for the corners alone; never `aspect-[488/680] rounded-[…]` by hand |
 
-## Controls
+## 3. Primitives
 
-- **Buttons**: `Button` variants `default` (solid espresso, named primary actions only), `outline`, `ghost`,
-  `destructive` (Delete, Remove), `link`. Sizes: `default`, `sm`, `xs`, `lg` (44 px on phones), and `icon`, `icon-sm`,
-  `icon-xs`, `icon-lg` (44 px on phones), `icon-xl` (44 px everywhere: the header and the bars). A link or a Radix
-  trigger that looks like a button takes `buttonVariants({ variant, size })`.
-- **One style per kind of button** (check for an existing style before adding one):
-  - A page's main action is the seal (`SEAL_BUTTON`); the actions beside it are `seal-outline`, same height and shape.
-  - Other text buttons are one `outline` style at one height (44 px on phones), the Colors/Cost wheel triggers included.
-  - Icon actions (Undo, Start over, Copy, Download, Filter) are ghost icons with their word under them
-    (`LABELLED_ICON`).
-  - Every toggle between options (Images/List, swipe/list, the cart's two views) uses the home page's How it works tabs
-    (`components/home/how-it-works.tsx`: a divided row, the selected tab espresso on a lighter paper patch with a thick
-    espresso bar along its foot). The journey stepper's Fix/Swap/Finish tabs keep their own look.
-- **Touch targets**: 44 px on phones. Use a size that has it (`lg`, `icon-lg`, `icon-xl`), `min-h-11`, or
-  `PHONE_HIT_AREA` where the control must stay small to the eye.
-- **Focus**: `Button` draws `FOCUS_RING`; everything else pressable adds it. A control on a dark ground outside the
-  `wood` scope (the card zoom, the phone filters dot) uses `FOCUS_RING_ON_DARK`. Text fields mark focus with their border.
-- **Selected state**: the thick espresso edge (`TOGGLE_ON`, `PILL_ON`, `SegmentedControl`), never a fill.
+### Layout
+
+| Need | Use | Not |
+| --- | --- | --- |
+| A page section | [`Sheet`](../apps/web/src/components/ui/sheet.tsx), its `padding` named for the job (the steps are listed in the file) | the raw `sheet` class, a bordered `div` |
+| A sheet inside a column that keeps the wood beside it | `Sheet` with `inset` | negative margins |
+| The page column | the `page-column` utility | a hand-built `max-w-…` wrapper |
+| A page's opening screen | [`PageHero`](../apps/web/src/components/ui/page-hero.tsx) | art behind body copy |
+| Framed art beside or above copy | [`ArtPlate`](../apps/web/src/components/ui/art-plate.tsx) | |
+| Art across a card or commander page's first sheet | [`ArtHeader`](../apps/web/src/components/ui/art-header.tsx) | |
+| A framed plate beside a saved deck's copy | [`ArtPortraitHeader`](../apps/web/src/components/ui/art-portrait-header.tsx) | |
+| Site chrome | [`SiteHeader`](../apps/web/src/components/layout/site-header.tsx), [`SiteFooter`](../apps/web/src/components/layout/site-footer.tsx), [`SiteAlert`](../apps/web/src/components/layout/site-alert.tsx) | a second bar |
+| Something only the browser can render (a portal, a window read) | [`useIsClient()`](../apps/web/src/lib/use-is-client.ts) | a `useSyncExternalStore` copy |
+
+`className` on a `Sheet` never sets padding or a background (lint). With `padding="none"` the content, or a floating
+layer such as the tour's bubble or the phone filter panel, sets its own edges.
+
+### Actions and fields
+
+| Need | Use | Not |
+| --- | --- | --- |
+| A page's main action | `SEAL_BUTTON`; the actions beside it `SEAL_OUTLINE_BUTTON`, same height and shape | a filled `Button` |
+| Any other button | [`Button`](../apps/web/src/components/ui/button.tsx); `buttonVariants({ variant, size })` on a link or a Radix trigger | a `button` with its own classes |
+| An icon action with its word under it (Undo, Start over, Copy, Download, Filter) | a ghost `Button` with `LABELLED_ICON` | an icon alone |
+| Filters over a card list | [`CardFilters`](../apps/web/src/components/cards/card-filters.tsx): colour and mana value as the Colors and Cost wheels ([`FilterWheel`](../apps/web/src/components/cards/filter-wheel.tsx)); on screen the mana value filter is "Cost" | pip rows, a second filter bar |
+| A pressable tile (a card, a deck, a row) | a `button` or link with `FOCUS_RING` | a `div` with `onClick` |
+| One of a few options side by side (Images/List, swipe/list, the cart's views) | [`SegmentedControl`](../apps/web/src/components/ui/segmented-control.tsx) | `aria-pressed` buttons in a `div` |
+| A toggle pill / a toggle segment | `PILL_OFF` / `PILL_ON`; `TOGGLE_OFF` / `TOGGLE_ON` | a fill for the selected state |
+| A text link / an artist credit | `TEXT_LINK` / `CREDIT_LINK` | `underline text-primary` by hand |
+| A text field, a select, a switch | [`Input`](../apps/web/src/components/ui/input.tsx), [`Textarea`](../apps/web/src/components/ui/textarea.tsx), [`Select`](../apps/web/src/components/ui/select.tsx), [`Switch`](../apps/web/src/components/ui/switch.tsx) | a native control, except the admin's `NATIVE_SELECT` |
+| The focus mark on something pressable that isn't a `Button` | `FOCUS_RING`; on a dark ground outside the `wood` scope (the card zoom, the phone filters dot) `FOCUS_RING_ON_DARK` | `focus-visible:outline-2 …` by hand |
+
+- **Buttons.** Variants: `default` (solid espresso, for primary actions named as such), `outline` (every other text
+  button, the Colors/Cost wheel triggers included, one height: 44 px on phones), `ghost` (quiet and icon actions),
+  `destructive` (Delete and Remove), `link`. Sizes with 44 px on phones: `lg`, `icon-lg`; 44 px everywhere: `icon-xl`
+  (the header and the bars). Check for an existing style before adding a kind of button.
+- **Selected state**: an espresso edge, never a fill. `TOGGLE_ON` and `PILL_ON` draw an inset ring; `SegmentedControl`
+  draws the chosen option on a lighter paper patch with a thick espresso bar along its foot. The journey stepper's
+  Fix/Swap/Finish tabs keep their own look.
+- **Touch targets**: 44 px on phones. Use a size that has it, `min-h-11`, or `PHONE_HIT_AREA` where the control must stay
+  small to the eye.
+- **Focus**: `Button` draws `FOCUS_RING`; everything else pressable adds it. Text fields mark focus with their border.
 - **A title inside a button** (`DialogTitle`/`DrawerTitle` with `asChild`): put the classes on the title, not the child,
   so they merge with the default.
-- **Explanations**: a label explains its control through `HintLabel` (a dialog). A value or an icon explains itself
-  through `Tip` (opens on tap, click, or a resting mouse). A (?) icon button is for help with no label to hang it on.
 
-## Icons
+### Layers and feedback
 
-lucide only, `aria-hidden` beside their text. `size-4` by default (a `Button` sizes its own), `size-3.5` in `text-xs`
-and `text-sm` rows, `size-5` for a standalone status icon or an `icon-xl` button. Status icons inside rings use
-`ICON_STROKE_BOLD` / `ICON_STROKE_HEAVY`.
+| Need | Use | Not |
+| --- | --- | --- |
+| A panel sliding in over the page | [`Drawer`](../apps/web/src/components/ui/drawer.tsx): `paper` when it carries a step of the page (the deck lookup), `below` for a top drawer under the header (Recent decks) | a fixed `div` |
+| A question, a confirmation or a long explanation | [`Dialog`](../apps/web/src/components/ui/dialog.tsx) | a Radix `Dialog` styled by hand |
+| A short note on a value or an icon (a price's date, a count's meaning) | [`Tip`](../apps/web/src/components/ui/tip.tsx), with `TIP_TEXT` on the value | a Radix `Popover` styled by hand |
+| A control's label that explains the control | [`HintLabel`](../apps/web/src/components/ui/hint-label.tsx) (`HINT_TEXT`: ink, dotted espresso underline) | a `DialogTrigger` with `HINT_TEXT` |
+| Help with no label to hang it on | a (?) icon `Button` opening a `Dialog` | hover-only help |
+| A message pinned to the foot of the window | [`ToastRegion`, `Toast`](../apps/web/src/components/ui/toast.tsx) | a portal with its own box |
+| A boxed notice inside a sheet | [`Alert`](../apps/web/src/components/ui/alert.tsx), `warning` or `destructive` | a tinted `p` with an icon |
+| A one-line error under a control | [`ErrorText`](../apps/web/src/components/ui/error-text.tsx) | red text without an icon |
+| A page loading | [`PageLoading`](../apps/web/src/components/ui/page-loading.tsx): a faint outline (`grid`, `art` or `form`; `inSheet` inside a sheet that holds the heading; `view` so its cards follow the page's Images or List choice) with the shuffle centred in the window under a shade (the scrim) that still lets taps through | "Loading…" text, a spinner |
+| A card still loading | the card back (`DealtCard`, `CardBack`), turning over once its image is in | a shuffle, a grey block |
+| A tool thinking (the deck tool's steps) | [`ShuffleDeck`](../apps/web/src/components/deck/shuffle-deck.tsx): the shuffle over a dimmed screen | `PageLoading`, which leaves the page tappable |
+| A loading block inside a loaded page | [`Skeleton`](../apps/web/src/components/ui/skeleton.tsx), shaped like what comes | a grey `div` |
+| A job's progress | [`ProgressBar`](../apps/web/src/components/ui/progress-bar.tsx): an ink fill, or a sweep when the length is unknown | a coloured bar |
+| A guided first visit | [`TourProvider`](../apps/web/src/components/tour/tour-provider.tsx) | a one-off overlay |
 
-## Layers
+Explanations open on tap, click and keyboard; hover is a desktop convenience, never the only way in. An empty state says
+what the result means and offers the next action when there is one.
+
+### Icons
+
+lucide only, `aria-hidden` beside their text; an icon-only control has an accessible name. `size-4` by default (a
+`Button` sizes its own), `size-3.5` in `text-xs` and `text-sm` rows, `size-5` for a standalone status icon or an
+`icon-xl` button. Status icons inside rings use `ICON_STROKE_BOLD` / `ICON_STROKE_HEAVY`. Mana symbols and other game
+glyphs use their own components.
+
+### Layers
+
+The stack for anything fixed or sticky. Inside a component's own stacking context, `z-10` and `z-20` order its parts.
+Values off this table, `z-[…]` and `z-(…)` are not allowed (lint).
 
 | `z-` | What |
 | --- | --- |
 | 10 | a sticky row inside a sheet |
 | 20 | a sticky bar (filters, Next) |
-| 30 | the deck bar |
-| 40 | the docked Deck stats footer |
+| 30 | the deck bar; a page loading's shuffle (`PageLoading`, click-through) |
+| 40 | the docked Deck stats footer; the floating filter button and its panel |
 | 50 | dialogs, drawers, tips, toasts, menus |
-| 60 | above an open overlay: card zoom, a card's press preview, the paste-limit note |
+| 60 | above an open overlay: the tour, a card's press preview, the shuffle, the paste-limit note |
+| 70 | the card zoom, which opens from any layer |
 
-## Motion
+### Motion
 
-Transitions run `duration-180 ease-table` (the `Button`'s) for colour and lift, `duration-100` for an overlay's fade,
-`duration-200` for a drawer's slide. Anything longer is a named animation in `globals.css`. `prefers-reduced-motion`
-stops all of them there; motion code still checks `useReducedMotion()` for what it moves itself.
+| Duration | For |
+| --- | --- |
+| `duration-100` | an overlay's or a menu's fade |
+| `duration-180 ease-table` | colour and lift (the `Button`'s) |
+| `duration-200` | a slide (a drawer, a tray) and content fading in place |
+| `duration-500` | a value moving (a progress bar's width, a ring's stroke) |
 
-Card plates (`CardPlate`) cascade in as they come into view (`usePlateCascade`, the `plate-cascade` keyframes): each
-flips down like a departures-board flap while it lifts and grows over a long shadow, slaps onto the table and settles,
-55 ms after the plate above it. Plates in the server's HTML are already on screen and stay put; anything a visitor's
-action brings (a build, the List toggle, a card added) cascades. Screenshot recipes run with reduced motion, so
-full-page shots show every plate.
+Anything longer is a named animation in `globals.css`. `prefers-reduced-motion` stops all of them there; motion code
+still checks `useReducedMotion()` for what it moves itself.
 
-## Admin
+## 4. Cards and the deck workspace
+
+A card is known by its image and its name. Every card shown shows its image; the art is the visual focus and everything
+around it uses the shared language.
+
+| Component | Look and use |
+| --- | --- |
+| [`CardImage`](../apps/web/src/components/cards/card-image.tsx) | A printing's image at its printed aspect ratio, with the resolution picked for its width |
+| [`CardPlate`](../apps/web/src/components/cards/card-plate.tsx) | A horizontal art plate with the card's name; painted in with an ink brush (below) |
+| [`CommanderPlate`](../apps/web/src/components/cards/commander-plate.tsx) | A commander known by art and name |
+| [`StatRing`](../apps/web/src/components/deck/deck-stats/stat-ring.tsx), [`ScoreRing`](../apps/web/src/components/deck/deck-stats/score-ring.tsx) | A stat's ring (red far short, amber short, green in range with a darker second lap, red over, each with its count and icon); the score ring, a segment per stat in the level's colour around the level's icon, beside its count |
+| [`DeckStatsFooter`](../apps/web/src/components/deck/deck-stats/deck-stats-footer.tsx) | The docked bar on phones and tablets, and the full stats sheet |
+
+- **Card images** are hotlinked from Scryfall `unoptimized`. Pick a `variant` at least twice the rendered width: `small`
+  only for thumbnails up to 73 px, `normal` for every grid, `large` above 244 px.
+- **Never cover the lower part of a card**: the artist and copyright line stays visible.
+- **Art never sits behind body copy at full strength**: use the art primitives (Layout, above).
+- **Never stretch art.** A Scryfall art crop is about 626 px wide, so a framed plate is never wider than 24rem. Only
+  `ArtHeader`, laid thin and faded, runs art across a whole sheet.
+- Light text over art: `text-(--wood-ink) text-on-art` on `bg-(--wood-bar)`; a red or green chip there gets `paper`.
+- Artist credits are muted (`CREDIT_LINK` on paper, [`ArtCredit`](../apps/web/src/components/ui/art-credit.tsx) over
+  art), never espresso, in the bottom right corner of the art they credit.
+- Recommendations wear their job's colour: Cut red, Add green, Replace slate.
+- Progress bars are ink; the rings above are the one place a stat is coloured by how close it is to target.
+- **Card plates are painted in** with an ink brush as they come into view (`usePlateInk`, the `ink-*` keyframes): the
+  outline in calligraphy strokes, then the name, the art's own contours and the actions inked inside, then the card's
+  colours blooming out like watercolour (`--pigment-*`) until the plate is exactly as it renders. Every plate in view
+  paints at once, each column as the brush reaches it, left to right. Plates in the server's HTML are already on screen
+  and stay put; anything a visitor's action brings (a build, the List toggle, a card added) is painted. Screenshot
+  recipes run with reduced motion, so full-page shots show every plate.
+- **A filtered or sorted plate list** (`PlateScope`, `usePlatePresence`, `plate-motion`) never jumps. A plate a filter
+  hides erases where it stands, right-hand columns first: its colour drains back into the ink and the strokes wipe four
+  times as fast as they were drawn. The list keeps its shape until the last one is done (or 1.5 s, whichever comes
+  first), then the plates that stay slide to their new places, the lists and their sheets ease to their new heights, an
+  emptied group's sheet folds away and a returning one opens. A plate shown again before it is gone paints back in from
+  where its erase got to; a change during a slide holds it and carries on from there. Wrap a new filtered list of
+  plates in `PlateScope` (`active` false while it shows images), its groups' sheets in `data-plate-panel`, and tell
+  `usePlatePresence` which groups are on the page (`mounted`: not a closed group's). Plates are memoised: give a long
+  list stable callbacks (`useKeyedCallback`) and filter it from deferred values (`useDeferredValue`), so a change
+  re-renders only the plates it touches and never stalls the page.
+
+## 5. The journey, swipes and tours
+
+- **A swipe browses, a tap decides.** A sideways swipe (or an arrow key) shows the next or previous card and decides
+  nothing; the ✓ and ✕, or the step's own buttons, decide.
+- **On a phone at 390×844, the swipe view's ✓ and ✕ stay on screen without scrolling.** Re-measure after adding
+  anything above the swipe card or changing the Deck stats footer.
+- **No empty "Next" screens.** A step with nothing left to do moves on by itself while it is the furthest step reached
+  (`StepDone`); reopened through the stepper, it says so in one line, with no button. An empty step shows no budget
+  warning. A screen that holds a real choice stays.
+- **Tours** ([`lib/tours.ts`](../apps/web/src/lib/tours.ts), which also sets the capitals for key words):
+  - A page that explains itself gets no tour.
+  - Steps run top to bottom and light one element, never a whole sheet.
+  - At most two prompts per element, only for features the player hasn't met yet, with the finishing action last.
+  - Each tour is a chapter: the one before hands over ("TAP ADD to start!"), and the next opens with "NICE!".
+  - A bubble is a line or two.
+
+## 6. Copy and numbers
+
+- Keep copy short: a meaningful heading, an action label a player recognises, plain feedback, the credits required.
+  - Headings and buttons are a few words: "CUT Lands?", not "Make room with lands?".
+  - A warning is a short title with its icon, then one line and the choices: "Insufficient budget".
+  - An error states the limit or the problem and the next step: "Character limit (20,000) exceeded. Try again."
+  - Reasons sit under a header naming the cause ("Insufficient Collection"), one per line with its mark, 3 or 4 words
+    each: "Missing 3 Game Changers".
+  - Text a page must carry but few will read (the aggregates disclosure) goes behind a (?) dialog.
+  - "Combos" takes a capital C.
+- **Prices.** Totals and standalone prices show their as-of date. A single card's price beside a suggestion or in a list
+  is just "$4.29", with a dotted underline that opens its date. The docked Deck stats bar has no room for the date: it
+  goes in its accessible name, and the sheet's Budget line shows it. No "~" before a price (it reads as a minus in DM
+  Mono). Never "cheap" (lint): "lower cost" or "better price".
+- A low play rate reads "rarely played with this commander", never as wrong.
+- Never show the estimated bracket as "plays like N" (lint): say where the deck stands against the bracket asked.
+
+## 7. Composition and checking
+
+- Mobile first.
+- A sticky bar clears the deck bar and the docked footer: `top-[var(--deck-bar-height,0px)]`,
+  `bottom-[var(--deck-stats-dock,0px)]`.
+- Check a change to a shared primitive at its call sites: phone and desktop, keyboard focus, its states, reduced motion.
+
+## 8. Admin
 
 The admin area (React Admin on Material UI) follows the same rules. `components/admin/theme.ts` maps the tokens onto
-Material UI for React Admin's own lists and forms; everything the admin views draw themselves uses the primitives and
-constants above (`SegmentedControl` for filters, `NATIVE_SELECT` for its native selects, the title constants for
-headings).
+Material UI for React Admin's own lists and forms; what the admin views draw themselves uses the primitives above
+(`SegmentedControl` for filters, `NATIVE_SELECT` for native selects, the title constants for headings).
 
-## Adding a primitive
+## 9. Adding a primitive
 
 1. Put it in `components/ui/` (a component) or `lib/constants.ts` (a class string), with a doc comment saying what it is
    for and when not to use it.
 2. Move every copy of the pattern onto it in the same change.
-3. Add it to the table at the top of this file.
+3. Add it to the tables above, with what it replaces in the Not column.
+4. If a machine can catch the old pattern, add the ban to `apps/web/eslint.config.mjs` or `scripts/check-rules.mjs`.

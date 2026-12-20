@@ -91,7 +91,7 @@ export function PasteLimitBubble() {
     <p
       role="alert"
       style={{ top: bubble.top, left: bubble.left, maxWidth: bubble.maxWidth }}
-      className="pointer-events-none fixed z-[60] flex items-center gap-1.5 rounded-md border border-warning/40 bg-popover px-2.5 py-1.5 text-sm text-foreground shadow-lg"
+      className="pointer-events-none fixed z-60 flex items-center gap-1.5 rounded-md border border-warning/40 bg-popover px-2.5 py-1.5 text-sm text-foreground shadow-lg"
     >
       <TriangleAlert aria-hidden className="size-4 shrink-0 text-warning" />
       {bubble.message}

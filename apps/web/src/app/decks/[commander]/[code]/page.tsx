@@ -28,6 +28,7 @@ import { displayName } from "@/lib/cards";
 import { DECK_BUILT_COPY_PARAM, DECK_BUILT_COPY_VALUE, DECK_EDIT_PARAM, DECK_EDIT_VALUE, TEXT_LINK, PAGE_TITLE } from "@/lib/constants";
 import { feedbackHref } from "@/lib/feedback";
 import { Sheet, SHEET_STACK } from "@/components/ui/sheet";
+import { PageLoading } from "@/components/ui/page-loading";
 
 const WUBRG = "WUBRG";
 
@@ -57,13 +58,7 @@ export async function generateMetadata({ params }: PageProps<"/decks/[commander]
 
 export default function DeckPage({ params, searchParams }: PageProps<"/decks/[commander]/[code]">) {
   return (
-    <Suspense
-      fallback={
-        <p role="status" className="text-sm text-muted-foreground">
-          Loading deck…
-        </p>
-      }
-    >
+    <Suspense fallback={<PageLoading shape="art" label="Loading deck" view="deck" />}>
       <DeckDetails params={params} searchParams={searchParams} />
     </Suspense>
   );

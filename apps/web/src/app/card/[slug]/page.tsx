@@ -28,6 +28,7 @@ import { affiliateOn, cardBuyLink, OUTBOUND } from "@/lib/affiliate";
 import { PriceLink } from "@/components/cards/price-link";
 import { DeckSources } from "@/components/cards/deck-sources";
 import { Sheet, SHEET_STACK } from "@/components/ui/sheet";
+import { PageLoading } from "@/components/ui/page-loading";
 
 /** The pip beside the card's name: a status colour, so always an icon and a word ("in Commander" for screen readers). */
 const LEGALITY: Record<CommanderLegality, { label: string; icon: typeof Check; good: boolean }> = {
@@ -83,13 +84,7 @@ function LegalityPip({ legality }: { legality: CommanderLegality }) {
 
 export default function CardPage({ params }: PageProps<"/card/[slug]">) {
   return (
-    <Suspense
-      fallback={
-        <p role="status" className="text-sm text-muted-foreground">
-          Loading card…
-        </p>
-      }
-    >
+    <Suspense fallback={<PageLoading shape="art" label="Loading card" />}>
       <CardDetails params={params} />
     </Suspense>
   );
