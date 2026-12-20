@@ -26,6 +26,9 @@ const DISMISS_CLICK_GRACE_MS = 400;
 /** A horizontal drag at least this long on the enlarged card flips to the next printing, not a tap that closes it. */
 const SWIPE_MIN_PX = 40;
 
+/** A press on a foil that moves at least this far is tilting it, not a tap: a still finger wobbles a few pixels. */
+const TILT_MIN_PX = 8;
+
 /**
  * The magnifier in a card's top-left corner: an onyx dot with a brass glass, as on the wood (espresso, `--primary`,
  * would vanish on the dark ground). Always shown where there is no hover (touch); a mouse reveals it on hover.
@@ -116,11 +119,12 @@ export function ZoomableCard({
    * until Escape. A click or tap still opens it.
    */
   hover?: boolean;
+  /** The owned copy's finish: a foil or etched card shines and tilts once enlarged. */
+  finish?: Finish | undefined;
   /**
    * Printings to flip through once enlarged by a press (the collection's owned printings). A function, so a grid of a
    * thousand cards builds them only for the card that opens.
    */
-  finish?: Finish | undefined;
   printings?: (() => ZoomPrintings | undefined) | undefined;
 }) {
   /**
@@ -321,8 +325,11 @@ export function CardZoomLayer({
   useEffect(() => {
     stepRef.current = step;
   });
-  /** Where a press on the layer started, to tell a swipe from a tap; `swiped` swallows the click a swipe leaves. */
-  const press = useRef<{ x: number; y: number; start: number } | null>(null);
+  /**
+   * Where a press on the layer started, to tell a swipe from a tap, and whether it has moved far enough to tilt a foil;
+   * `swiped` swallows the click a swipe or a tilt leaves.
+   */
+  const press = useRef<{ x: number; y: number; start: number; moved: boolean } | null>(null);
   const swiped = useRef(false);
   useEffect(() => {
     // Capture, so the swipe view's arrow keys never fire while the enlarged card is up, and Escape closes the card
@@ -394,12 +401,14 @@ export function CardZoomLayer({
       onPointerDown={(e) => e.stopPropagation()}
       onPointerDownCapture={(e) => {
         if (!e.isPrimary || (!reflective && !flippable)) return;
-        press.current = { x: e.clientX, y: e.clientY, start: e.timeStamp };
+        press.current = { x: e.clientX, y: e.clientY, start: e.timeStamp, moved: false };
         swiped.current = false;
       }}
       onPointerMoveCapture={(e) => {
         const from = press.current;
-        if (reflective && e.isPrimary && from && Math.hypot(e.clientX - from.x, e.clientY - from.y) > 8) swiped.current = true;
+        if (!reflective || !e.isPrimary || !from || Math.hypot(e.clientX - from.x, e.clientY - from.y) <= TILT_MIN_PX) return;
+        from.moved = true;
+        swiped.current = true;
       }}
       onPointerCancel={() => {
         press.current = null;
@@ -408,11 +417,9 @@ export function CardZoomLayer({
         const from = press.current;
         if (!e.isPrimary || !from) return;
         press.current = null;
-        // A held foil belongs to the finger, even if the gesture started on a control.
-        if (reflective && e.pointerType !== "mouse" && e.timeStamp - from.start >= TAP_MAX_MS) {
-          swiped.current = true;
-          return;
-        }
+        // A foil held and slid belongs to the finger, even if the gesture started on a control: it tilted, so it neither
+        // flips the printing nor presses anything. A finger held still is still a press, so a slow tap on Close works.
+        if (reflective && e.pointerType !== "mouse" && from.moved && e.timeStamp - from.start >= TAP_MAX_MS) return;
         const dx = e.clientX - from.x;
         if (!flippable || Math.abs(dx) < SWIPE_MIN_PX || Math.abs(dx) < Math.abs(e.clientY - from.y)) return;
         swiped.current = true;

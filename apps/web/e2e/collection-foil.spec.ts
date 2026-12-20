@@ -1,5 +1,12 @@
 import { expect, test, type Page } from "./fixtures";
 
+/**
+ * A still touch held past the zoom's tap limit (TAP_MAX_MS, 350 ms) and lifted before the browser's long press (about
+ * 500 ms), which would take the click away whatever the page does. Just above the tap limit, not midway: a slow runner
+ * only ever lengthens the hold, so the slack belongs on the long-press side.
+ */
+const STILL_HOLD_MS = 380;
+
 async function importFoils(page: Page) {
   await page.goto("/collection/import");
   await page.getByLabel("Collection import").fill("3 Sol Ring *F*\n1 Sol Ring\n1 Arcane Signet *E*");
@@ -56,6 +63,20 @@ test.describe("touch", () => {
     await expect(foil).toHaveCount(0);
     await expect(dialog).toBeVisible();
     await dialog.getByRole("button", { name: "Close" }).tap();
+    await expect(dialog).toBeHidden();
+  });
+
+  test("a held touch that stays still on Close still closes the enlarged foil", async ({ page }) => {
+    const dialog = await importFoils(page);
+    const close = await dialog.getByRole("button", { name: "Close" }).boundingBox();
+    if (!close) throw new Error("Close is not on screen");
+    const session = await page.context().newCDPSession(page);
+    const touch = (type: "touchStart" | "touchEnd", x = 0, y = 0) =>
+      session.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
+    await touch("touchStart", close.x + close.width / 2, close.y + close.height / 2);
+    // Longer than a tap, but the finger never moves: a slow press, not a tilt.
+    await page.waitForTimeout(STILL_HOLD_MS);
+    await touch("touchEnd");
     await expect(dialog).toBeHidden();
   });
 });

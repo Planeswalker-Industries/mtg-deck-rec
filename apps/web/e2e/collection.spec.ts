@@ -271,7 +271,11 @@ test("filters mixed finishes by copy and restores the full card when cleared", a
   await page.getByRole("option", { name: "Nonfoil" }).click();
   await expect(artifacts.getByText("×3")).toBeVisible();
   await expect(page.getByText(/^3 copies · \$/)).toBeVisible();
+  // A filter that matches nothing still says so: the count stays, with no subtotal to add up.
+  await page.getByRole("searchbox", { name: /Search your collection/ }).fill("no card is called this");
   await closeCollectionFilters(page);
+  await expect(page.getByText(/^Showing 0 of \d+ cards\.$/)).toBeVisible();
+  await expect(page.getByText(/^\d+ (copy|copies) · /)).toBeHidden();
   await page.getByRole("button", { name: "Clear filters" }).first().click();
   await expect(artifacts.getByText("×5")).toBeVisible();
   await expect(page.getByText(/^3 copies · \$/)).toBeHidden();

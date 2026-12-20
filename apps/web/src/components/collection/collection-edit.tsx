@@ -29,8 +29,11 @@ const STEP_BUTTON = cn(buttonVariants({ variant: "ghost", size: "icon" }), "max-
 /** Commit only a complete number. A temporary blank while retyping should never remove a card. */
 function CopyField({ card, quantity, editor }: { card: CardSummary; quantity: number; editor: CollectionEditor }) {
   const [draft, setDraft] = useState<string | null>(null);
+  /** Enter pressed on a blank box: only then is a blank an error, since mid-retyping it is just not finished yet. */
+  const [blankEntered, setBlankEntered] = useState(false);
   const errorId = useId();
-  const invalid = draft !== null && (!/^\d+$/.test(draft) || Number(draft) > MAX_CARD_COPIES);
+  const complete = draft !== null && /^\d+$/.test(draft) && Number(draft) <= MAX_CARD_COPIES;
+  const invalid = draft !== null && !complete && (draft !== "" || blankEntered);
   return (
     <>
       <Input
@@ -44,21 +47,29 @@ function CopyField({ card, quantity, editor }: { card: CardSummary; quantity: nu
         className="col-span-full px-1 text-center font-mono tabular-nums sm:h-8 sm:text-sm @min-[12.5rem]:col-span-1 sm:@min-[10.25rem]:col-span-1"
         value={draft ?? String(quantity)}
         onFocus={(event) => event.currentTarget.select()}
-        onChange={(event) => setDraft(event.currentTarget.value)}
+        onChange={(event) => {
+          setDraft(event.currentTarget.value);
+          setBlankEntered(false);
+        }}
         onKeyDown={(event) => {
           if (event.nativeEvent.isComposing) return;
           if (event.key === "Escape") {
             event.preventDefault();
             event.stopPropagation();
             setDraft(null);
+            setBlankEntered(false);
           } else if (event.key === "Enter") {
             event.preventDefault();
-            if (!invalid) event.currentTarget.blur();
+            // A blank stays put and says a number is needed; anything else unfinished already shows its error.
+            if (draft === "") setBlankEntered(true);
+            else if (!invalid) event.currentTarget.blur();
           }
         }}
         onBlur={() => {
-          if (draft !== null && !invalid && Number(draft) !== quantity) editor.setQuantity(card, Number(draft));
+          // Leaving a blank box puts the old count back: a blank is never taken as 0.
+          if (complete && Number(draft) !== quantity) editor.setQuantity(card, Number(draft));
           setDraft(null);
+          setBlankEntered(false);
         }}
       />
       {invalid && (

@@ -35,8 +35,9 @@ export interface PocketItem {
   footer?: ReactNode;
   /** The pocket's `data-tour` id, for the tours: on the part a tap selects or follows. */
   tourTarget?: string;
-  /** Printings the enlarged card flips through (the collection's owned printings); needs `zoomable`. */
+  /** The owned copy's finish: a foil or etched one shines in the pocket and tilts once enlarged. */
   finish?: Finish | undefined;
+  /** Printings the enlarged card flips through (the collection's owned printings); needs `zoomable`. */
   printings?: () => ZoomPrintings | undefined;
 }
 

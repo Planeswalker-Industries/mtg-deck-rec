@@ -14,6 +14,12 @@ test("typing a count supports cancel, validation, and undoing only the removal",
   await count.fill("14");
   await count.press("Escape");
   await expect(count).toHaveValue("2");
+  // A blank box mid-retyping is not finished yet, not wrong: no error until Enter asks for the number.
+  await count.fill("");
+  await expect(count).not.toHaveAttribute("aria-invalid", "true");
+  await expect(count).not.toHaveAccessibleDescription(/whole number/);
+  await count.press("Escape");
+  await expect(count).toHaveValue("2");
   for (const bad of ["", "-1", "1.5", "1e3", "100001"]) {
     await count.fill(bad);
     await count.press("Enter");

@@ -7,6 +7,8 @@ const LG_BREAKPOINT_PX = 1024;
 const BUDGET_TRY_MS = 1_000;
 /** The tries at the first budget value give up after this long: the collection offer opens within it. */
 const BUDGET_RETRY_MS = 15_000;
+/** Past the deckbuilder's 1.5 s auto-commit (COMMIT_DEBOUNCE_MS) and the re-read of the deck it sends. */
+const AUTO_COMMIT_WAIT_MS = 3_000;
 
 /** Analyzes the supplied list or sample deck and opens the deckbuilder through Save. */
 async function openDeckbuilder(page: Page, decklist?: string) {
@@ -137,6 +139,27 @@ test("deck history restores removed cards, respects text undo, and forgets a dis
   await expect(remove).toBeVisible();
 });
 
+test("an undo after the deck tool has taken the edit still restores the card, and the history survives", async ({ page }) => {
+  const recs = await openDeckbuilder(page);
+  const history = recs.getByRole("group", { name: "Deck history" });
+  const undo = history.getByRole("button", { name: /^Undo/ });
+  const redo = history.getByRole("button", { name: /^Redo/ });
+  const ring = recs.getByRole("region", { name: "Deck list" }).getByRole("button", { name: "Remove Sol Ring" });
+  await ring.click();
+  await expect(ring).toHaveCount(0);
+  // Every undo in the test above lands before the auto-commit; this one comes after it.
+  await page.waitForTimeout(AUTO_COMMIT_WAIT_MS);
+  await expect(undo).toHaveAccessibleName("Undo removing Sol Ring");
+  await undo.click();
+  await expect(ring).toBeVisible();
+  await page.waitForTimeout(AUTO_COMMIT_WAIT_MS);
+  await expect(ring).toBeVisible();
+  await expect(undo).toBeDisabled();
+  await expect(redo).toHaveAccessibleName("Redo removing Sol Ring");
+  await redo.click();
+  await expect(ring).toHaveCount(0);
+});
+
 test("the deckbuilder adds the only search result on Enter, then empties the box for the next card", async ({ page }) => {
   const { recs, search } = await openCardSearch(page);
   const results = search.getByRole("list", { name: "Search results" });
@@ -155,7 +178,12 @@ test("the deckbuilder adds the only search result on Enter, then empties the box
   await expect(box).toBeFocused();
   // On a phone the deck list is the other tab, so it is looked for hidden too.
   const deckList = recs.getByRole("region", { name: "Deck list", includeHidden: true });
-  await expect(deckList.getByRole("button", { name: `Remove ${name}`, includeHidden: true })).toBeAttached();
+  const added = deckList.getByRole("button", { name: `Remove ${name}`, includeHidden: true });
+  await expect(added).toBeAttached();
+  // The empty box hands Ctrl+Z to the deck, so "type, Enter, Ctrl+Z" takes the card out again.
+  await box.press("Control+z");
+  await expect(added).toHaveCount(0);
+  await expect(box).toBeFocused();
 });
 
 test("the search box lets the player choose between matches without guessing or losing focus", async ({ page }) => {

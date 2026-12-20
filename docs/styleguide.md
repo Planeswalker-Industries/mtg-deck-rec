@@ -188,7 +188,8 @@ full-page shots show every plate.
 In the collection, `FoilCard` reflects the owned printing's finish even when its price is unknown. Pair the
 reflection with a visible Foil or Etched label and leave the artist line clear. Grid cards stay still. Only the
 enlarged card and list preview track the pointer. In the enlarged view a quick swipe changes printings, while
-holding and sliding anywhere tilts the card. Reduced motion keeps the finish visible and the card still.
+holding and sliding anywhere tilts the card; a hold that stays still is a tap. Reduced motion keeps the finish
+visible and the card still.
 
 ## Admin
 

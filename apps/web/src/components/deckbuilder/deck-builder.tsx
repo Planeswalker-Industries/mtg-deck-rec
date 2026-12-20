@@ -43,6 +43,12 @@ const HALF_SCROLL = "min-h-0 px-4 pb-4 lg:overflow-y-auto lg:overscroll-contain"
 /** From `xl` the Deck stats rail is a third column beside the halves. */
 const WITH_STATS_RAIL = "xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_18rem]";
 
+/**
+ * Undo and Redo with nothing left to step through: aria-disabled rather than disabled, so a button pressed from the
+ * keyboard until the history runs out keeps focus; its press does nothing (the builder hands no undo or redo).
+ */
+const HISTORY_UNAVAILABLE = "aria-disabled:pointer-events-none aria-disabled:opacity-50";
+
 function HistoryButtons({ builder }: { builder: DeckBuilderState }) {
   const undo = builder.undoLabel ? `Undo ${builder.undoLabel}` : "Undo";
   const redo = builder.redoLabel ? `Redo ${builder.redoLabel}` : "Redo";
@@ -55,8 +61,9 @@ function HistoryButtons({ builder }: { builder: DeckBuilderState }) {
         aria-label={undo}
         title={`${undo} (Ctrl/⌘ Z)`}
         aria-keyshortcuts="Control+Z Meta+Z"
-        disabled={!builder.undo}
+        aria-disabled={!builder.undo}
         onClick={builder.undo}
+        className={HISTORY_UNAVAILABLE}
       >
         <Undo2 aria-hidden />
         <span className="max-[360px]:hidden">Undo</span>
@@ -68,8 +75,9 @@ function HistoryButtons({ builder }: { builder: DeckBuilderState }) {
         aria-label={redo}
         title={`${redo} (Ctrl/⌘ Shift Z)`}
         aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y"
-        disabled={!builder.redo}
+        aria-disabled={!builder.redo}
         onClick={builder.redo}
+        className={HISTORY_UNAVAILABLE}
       >
         <Redo2 aria-hidden />
         <span className="max-[360px]:hidden">Redo</span>
@@ -86,9 +94,17 @@ function useHistoryKeys({ undo, redo }: DeckBuilderState) {
       const key = event.key.toLowerCase();
       const action = key === "z" ? (event.shiftKey ? redo : undo) : key === "y" && event.ctrlKey && !event.shiftKey ? redo : undefined;
       if (!action || !root.current?.getClientRects().length) return;
-      // Leave native text history and any foreground dialog in charge of their own shortcuts.
+      // Leave native text history and any foreground dialog in charge of their own shortcuts. The exception is a box
+      // marked data-deck-history-when-empty (the search's name box, which takes focus back after each add) while it is
+      // empty: it has no text history worth keeping, and "type, Enter, Ctrl+Z" means take that card out again.
       const target = event.target;
-      if (target instanceof HTMLElement && (target.isContentEditable || target.closest("input,textarea,select,[role=textbox]"))) return;
+      const emptyDeckBox = target instanceof HTMLInputElement && target.matches("[data-deck-history-when-empty]") && target.value === "";
+      if (
+        !emptyDeckBox &&
+        target instanceof HTMLElement &&
+        (target.isContentEditable || target.closest("input,textarea,select,[role=textbox]"))
+      )
+        return;
       if (document.querySelector('dialog[open], [role="dialog"][data-state="open"], [aria-modal="true"]')) return;
       event.preventDefault();
       if (!event.repeat) action();

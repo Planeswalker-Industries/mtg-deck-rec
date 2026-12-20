@@ -425,7 +425,8 @@ function CollectionBrowser({
         placeholder="Search by name, type or what it does"
         value={filters}
         onChange={setFilters}
-        count={shown ? { shown, total: items.length, details: !editing && <FilteredSubtotal groups={groups} /> } : undefined}
+        // The count stays when nothing matches ("Showing 0 of …"); only the subtotal, with nothing to add up, goes.
+        count={{ shown, total: items.length, details: shown > 0 && !editing && <FilteredSubtotal groups={groups} /> }}
         filtering={filtering}
         onClear={clearFilters}
         sort={sort}

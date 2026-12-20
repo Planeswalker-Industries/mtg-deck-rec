@@ -19,6 +19,7 @@ import { getApis } from "@/lib/api/client";
 import { displayName } from "@/lib/cards";
 import type { SwapState } from "@/components/deck/use-deck-tool";
 
+/** Edits Undo can step back through. Each keeps a copy of the whole deck: plenty for a long session, never unbounded. */
 const HISTORY_LIMIT = 100;
 
 type Revision = {

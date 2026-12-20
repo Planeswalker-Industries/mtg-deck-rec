@@ -110,8 +110,9 @@ export function CardPlate({
 }: {
   /** The card's page, opened from the enlarged card (not where the plate is a choice, `onSelect`). */
   href?: string | undefined;
-  /** Printings the enlarged card flips through (the collection's owned printings). */
+  /** The owned copy's finish: a foil or etched one shines and tilts in the hover preview and the enlarged card. */
   finish?: Finish | undefined;
+  /** Printings the enlarged card flips through (the collection's owned printings). */
   printings?: (() => ZoomPrintings | undefined) | undefined;
   /** The plate's `data-tour` id, for the tours: on the part a tap selects or enlarges, never the row's buttons. */
   tourTarget?: string | undefined;

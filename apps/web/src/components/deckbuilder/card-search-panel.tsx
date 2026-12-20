@@ -485,6 +485,8 @@ export function CardSearchPanel({
               ref={box}
               type="search"
               aria-label="Card name"
+              // Focus comes back here after every add, so while it is empty Ctrl/⌘ Z undoes the deck (useHistoryKeys).
+              data-deck-history-when-empty=""
               maxLength={MAX_SEARCH_QUERY_CHARS}
               aria-controls={showing ? resultsId : undefined}
               onKeyDown={onSearchKey}
