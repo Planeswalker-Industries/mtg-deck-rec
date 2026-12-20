@@ -9,10 +9,11 @@ import { Breadcrumbs } from "@/components/ui/breadcrumbs";
 import { commandersLetterHref, indexLetterLabel } from "@/components/commanders/letter-index";
 import { indexLetterOf } from "@/lib/commander-letters";
 import { PocketGrid } from "@/components/cards/pocket-grid";
+import { RunRate } from "@/components/cards/run-rate";
 import { GameChangerBadge } from "@/components/deck/card-label";
 import { ColorIdentity } from "@/components/deck/color-identity";
 import { displayName } from "@/lib/cards";
-import { formatAsOf, formatPercent } from "@/lib/format";
+import { formatAsOf } from "@/lib/format";
 import { cardCategoryLabel, fewDecksPhrase } from "@/lib/labels";
 import { getCommanderPage, getCorpusCredits } from "@/lib/server/recs-cache";
 import { commanderDescription, commanderTitle } from "@/lib/seo-text";
@@ -148,7 +149,7 @@ async function CommanderDetails({ params }: Pick<PageProps<"/commander/[slug]">,
               caption: (
                 <span className="flex flex-col items-start gap-0.5">
                   {s.card.gameChanger && <GameChangerBadge />}
-                  {s.corpus && <span className="text-muted-foreground font-mono">{formatPercent(s.corpus.inclusionRate)} inclusion</span>}
+                  {s.corpus && <RunRate rate={s.corpus.inclusionRate} />}
                 </span>
               ),
               // Outside the pocket (a tap enlarges the card): the price buys it, through the affiliate link.
