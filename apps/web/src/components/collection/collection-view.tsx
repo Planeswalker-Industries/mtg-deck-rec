@@ -15,7 +15,7 @@ import {
 import { sortCards } from "@mtg/core/journey";
 import { CardFilters, EMPTY_CARD_FILTERS, hasCardFilters, matchesCardFilters, type CardFilterValue } from "@/components/cards/card-filters";
 import { CardPlate } from "@/components/cards/card-plate";
-import { PlateScope } from "@/components/cards/plate-scope";
+import { PlateScope, usePlateMotionBusy } from "@/components/cards/plate-scope";
 import { usePlatePresence } from "@/components/cards/use-plate-presence";
 import { useKeyedCallback } from "@/components/cards/use-keyed-callback";
 import type { ZoomPrintings } from "@/components/cards/card-zoom";
@@ -332,6 +332,8 @@ function CollectionBrowser({
   const listFilters = useDeferredValue(filters);
   const listSetValue = useDeferredValue(setValue);
   const listSort = useDeferredValue(sort);
+  // A change the list hasn't rendered yet: its groups' headings and Expand all wait for it, as for the motion it brings.
+  const listPending = listFilters !== filters || listSetValue !== setValue || listSort !== sort || deferredQuery !== filters.query;
 
   const majorSets = useMemo(() => majorSetsNewestFirst(sets), [sets]);
   const majorCodes = useMemo(() => new Set(majorSets.map((s) => s.code)), [majorSets]);
@@ -381,6 +383,7 @@ function CollectionBrowser({
       : groups.map((g) => ({ group: g, entries: g.items.map((entry) => ({ entry, leaving: false, gone: () => {} })) }));
   const filtering = hasCardFilters(filters) || setValue !== ALL_SETS;
   const allCollapsed = groups.length > 0 && groups.every((g) => collapsed.has(g.group));
+  const motionBusy = usePlateMotionBusy() || listPending;
 
   function clearFilters() {
     setFilters(EMPTY_CARD_FILTERS);
@@ -429,8 +432,10 @@ function CollectionBrowser({
               type="button"
               variant="link"
               size="sm"
-              className="h-auto p-0"
-              onClick={() => setCollapsed(allCollapsed ? new Set() : new Set(groups.map((g) => g.group)))}
+              // Waits out a filter's erase and the list easing into shape, as each group's heading does.
+              aria-disabled={motionBusy || undefined}
+              className="h-auto p-0 aria-disabled:cursor-progress"
+              onClick={() => !motionBusy && setCollapsed(allCollapsed ? new Set() : new Set(groups.map((g) => g.group)))}
             >
               {allCollapsed ? "Expand all" : "Collapse all"}
             </Button>
@@ -471,6 +476,7 @@ function CollectionBrowser({
         ) : (
           visibleGroups.map(({ group: { group, items: groupItems }, entries }) => (
             <CollapsibleGroup
+              pending={listPending}
               key={group}
               id={`collection-${group}`}
               label={COLLECTION_GROUP_LABELS[group]}

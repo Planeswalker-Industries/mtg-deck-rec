@@ -202,6 +202,8 @@ export function DeckAssemble({
   const listFilters = useDeferredValue(filters);
   const listSort = useDeferredValue(sort);
   const listHideFound = useDeferredValue(hideFound);
+  // A change the list hasn't rendered yet: its groups' headings wait for it, as they do for the motion it brings.
+  const listPending = listFilters !== filters || listSort !== sort || listHideFound !== hideFound;
   const [confirmingReset, setConfirmingReset] = useState(false);
 
   const shownGroups = useMemo(
@@ -350,6 +352,7 @@ export function DeckAssemble({
         ) : (
           visibleGroups.map(({ group, entries }) => (
             <CollapsibleGroup
+              pending={listPending}
               key={group.key}
               id={`assemble-${group.key}`}
               label={group.label}

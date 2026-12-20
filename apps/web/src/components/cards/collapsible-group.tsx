@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
 import { cn } from "cn";
-import { PlateScope } from "@/components/cards/plate-scope";
+import { PlateScope, usePlateMotionBusy } from "@/components/cards/plate-scope";
 import { Sheet, type SheetPadding } from "@/components/ui/sheet";
 import { SECTION_TITLE, FOCUS_RING } from "@/lib/constants";
 
@@ -11,6 +11,8 @@ import { SECTION_TITLE, FOCUS_RING } from "@/lib/constants";
  * One group of cards as its own sheet (no paper on paper), with a heading that opens and closes it. Controlled: the
  * page keeps which groups are closed, so a group filtered away and back keeps its state. `count` sits beside the label
  * (how many cards, or how many are left). The saved deck page folds its types with it too, at its own `wide` padding.
+ * While a filter's change is still erasing plates or easing the list into its new shape (about a second), the heading
+ * doesn't open or close the group: it would move the list under the brush.
  */
 export function CollapsibleGroup({
   id,
@@ -19,6 +21,7 @@ export function CollapsibleGroup({
   open,
   onToggle,
   padding = "page",
+  pending = false,
   children,
 }: {
   /** Unique on the page; the heading and the body take ids from it. */
@@ -29,8 +32,11 @@ export function CollapsibleGroup({
   onToggle: () => void;
   /** The sheet's padding step: the page's own sections' (`wide` on the saved deck page). */
   padding?: SheetPadding;
+  /** The list is about to change shape (a filter or sort the list hasn't rendered yet): the heading waits too. */
+  pending?: boolean;
   children: ReactNode;
 }) {
+  const busy = usePlateMotionBusy() || pending;
   return (
     <Sheet data-plate-panel padding={padding} aria-labelledby={`${id}-heading`} className="flex flex-col gap-2">
       <h2 id={`${id}-heading`}>
@@ -38,8 +44,10 @@ export function CollapsibleGroup({
           type="button"
           aria-expanded={open}
           aria-controls={id}
-          onClick={onToggle}
-          className={`flex min-h-11 items-center gap-2 rounded-lg ${SECTION_TITLE} ${FOCUS_RING}`}
+          // Not `disabled`: the heading keeps the focus a keyboard user left on it, and takes the press again a moment later.
+          aria-disabled={busy || undefined}
+          onClick={() => !busy && onToggle()}
+          className={`flex min-h-11 items-center gap-2 rounded-lg aria-disabled:cursor-progress ${SECTION_TITLE} ${FOCUS_RING}`}
         >
           <ChevronDown aria-hidden className={cn("size-5 self-center transition-transform", !open && "-rotate-90")} />
           {label}

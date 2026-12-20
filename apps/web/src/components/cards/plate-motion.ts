@@ -76,6 +76,31 @@ let holds = 0;
 let pass: Pass | null = null;
 let settling = false;
 
+/*
+ * Busy: plates are erasing, or the list is sliding, resizing or folding into its new shape. Controls that would change
+ * the list's shape underneath that (a group's heading) wait it out (`usePlateMotionBusy`).
+ */
+let busy = false;
+const busyListeners = new Set<() => void>();
+
+function updateBusy() {
+  const now = holds > 0 || moving.size > 0 || folding.size > 0;
+  if (now === busy) return;
+  busy = now;
+  for (const listener of busyListeners) listener();
+}
+
+/** Calls `listener` whenever the lists start or stop moving; returns the unsubscribe. */
+export function subscribePlateMotion(listener: () => void): () => void {
+  busyListeners.add(listener);
+  return () => busyListeners.delete(listener);
+}
+
+/** Whether plates are erasing or a list is still easing into its new shape. */
+export function plateMotionBusy(): boolean {
+  return busy;
+}
+
 let motionQuery: MediaQueryList | null = null;
 function reducedMotion(): boolean {
   motionQuery ??= window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -158,11 +183,13 @@ export function untrackPlate(el: HTMLElement) {
 export function holdPlateMotion() {
   holds += 1;
   if (holds === 1) for (const a of [...moving, ...folding]) a.pause();
+  updateBusy();
 }
 
 export function releasePlateMotion() {
   holds = Math.max(0, holds - 1);
   if (holds === 0) for (const a of [...moving, ...folding]) a.play();
+  updateBusy();
 }
 
 /**
@@ -182,10 +209,14 @@ export function settlePlateMotion() {
 function ease(el: Element, from: Keyframe, to: Keyframe, into: Set<Animation>): Animation {
   const animation = el.animate([from, to], { duration: SLIDE_MS, easing: SLIDE_EASE });
   into.add(animation);
-  const forget = () => into.delete(animation);
+  const forget = () => {
+    into.delete(animation);
+    updateBusy();
+  };
   animation.addEventListener("finish", forget);
   animation.addEventListener("cancel", forget);
   if (holds > 0) animation.pause();
+  updateBusy();
   return animation;
 }
 

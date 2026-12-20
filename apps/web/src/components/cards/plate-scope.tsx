@@ -1,7 +1,7 @@
 "use client";
 
-import { createContext, useContext, useLayoutEffect, useState, type ReactNode } from "react";
-import { notePlateRender, settlePlateMotion } from "./plate-motion";
+import { createContext, useContext, useLayoutEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { notePlateRender, plateMotionBusy, settlePlateMotion, subscribePlateMotion } from "./plate-motion";
 
 /**
  * A list of card plates that filters or sorts in place. Inside one, a plate the filter hides is erased where it stood
@@ -55,4 +55,13 @@ export function PlateScope({ active = true, children }: { active?: boolean; chil
   });
 
   return <PlateScopeContext value={scope}>{children}</PlateScopeContext>;
+}
+
+/**
+ * True while plates are erasing or a list is easing into its new shape (about a second after a filter change). A
+ * control that changes a list's shape (a group's heading, Expand all) waits it out rather than move the list under
+ * the brush.
+ */
+export function usePlateMotionBusy(): boolean {
+  return useSyncExternalStore(subscribePlateMotion, plateMotionBusy, () => false);
 }
