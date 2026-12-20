@@ -65,8 +65,9 @@ export function topByDeckCount(entries: readonly CommanderIndexEntry[], limit: n
 }
 
 /**
- * Every commander key with at least one deck of its own: the same set as `sitemap_slugs()`, so the index links every
- * commander page the sitemap lists. Read in pages by slug, the response cap being smaller than the set.
+ * Every commander key with at least one deck of its own, which is every commander page there is: the letter pages list
+ * them all, and the sitemap takes the ones that are indexed (`indexedByDecks`). Read in pages by slug, the response cap
+ * being smaller than the set.
  */
 export async function loadCommanderIndex(db: PublicClient): Promise<CommanderIndexEntry[]> {
   const entries: CommanderIndexEntry[] = [];
@@ -81,7 +82,7 @@ export async function loadCommanderIndex(db: PublicClient): Promise<CommanderInd
       .range(from, from + PAGE_ROWS - 1);
     if (error) throw new Error(`Loading the commander index failed: ${error.message}`);
     for (const row of data) {
-      // A required foreign key, so always present (soft-deleted commanders included, as in `sitemap_slugs()`); the
+      // A required foreign key, so always present (soft-deleted commanders included: their pages still render); the
       // check only narrows the embed's type.
       if (!row.c1) continue;
       entries.push({

@@ -16,6 +16,7 @@ import { formatAsOf, formatPercent } from "@/lib/format";
 import { cardCategoryLabel, fewDecksPhrase } from "@/lib/labels";
 import { getCommanderPage, getCorpusCredits } from "@/lib/server/recs-cache";
 import { shareMetadata } from "@/lib/share-metadata";
+import { NOT_INDEXED } from "@/lib/server/indexing";
 import { AFFILIATE_DISCLOSURE, SEAL_BUTTON, buildCommanderHref, PAGE_TITLE, SECTION_TITLE } from "@/lib/constants";
 import { affiliateOn } from "@/lib/affiliate";
 import { PriceLink } from "@/components/cards/price-link";
@@ -30,10 +31,13 @@ export async function generateMetadata({ params }: PageProps<"/commander/[slug]"
   if (!page) return { title: "Commander not found", robots: { index: false, follow: true } };
   const names = page.key.commanders.map((c) => c.name).join(" and ");
   const title = `${names} decks`;
-  const description = `The cards ${page.key.deckCount.toLocaleString("en-US")} ${names} Commander decks run most, by card type, and how much ramp, card advantage, removal and protection they play.`;
+  // Below the indexing bar the count is small enough to undersell the page, so it isn't quoted.
+  const decks = page.indexed ? `${page.key.deckCount.toLocaleString("en-US")} ${names}` : names;
+  const description = `The cards ${decks} Commander decks run most, by card type, and how much ramp, card advantage, removal and protection they play.`;
   return {
     title,
     description,
+    ...(!page.indexed && { robots: NOT_INDEXED }),
     alternates: { canonical: `/commander/${slug}` },
     // The plate comes from ./opengraph-image.tsx.
     ...shareMetadata({ title, description, image: "opengraph-image" }),

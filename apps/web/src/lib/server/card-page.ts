@@ -3,6 +3,7 @@ import { rankSwaps } from "@mtg/core/scoring";
 import { toFaces } from "./card-rules";
 import { fetchCardsById, toCardSummary } from "./cards";
 import { loadCorpusConfig } from "./corpus";
+import { indexedByDecks } from "./indexing";
 import { loadSwapPool } from "./recs";
 import { loadScoringConfig } from "./scoring-config";
 import type { PublicClient } from "./supabase";
@@ -47,6 +48,8 @@ export interface CardPageData {
    * card missing here links a TCGplayer search instead.
    */
   tcgplayerProductIds: Record<number, number>;
+  /** Whether the page asks to be indexed: the card is in enough corpus decks (`indexedByDecks`). */
+  indexed: boolean;
 }
 
 /** A card page's Similar cards, read apart from the rest of the page so a slow read never holds up the card. */
@@ -68,14 +71,16 @@ export async function loadCardPage(db: PublicClient, slug: string): Promise<Card
   if (error) throw new Error(`Loading card failed: ${error.message}`);
   if (!found) return null;
 
-  const [rows, tagsResult, corpusConfig, keyResult] = await Promise.all([
+  const [rows, tagsResult, corpusConfig, keyResult, globalResult] = await Promise.all([
     fetchCardsById(db, [found.id]),
     db.rpc("card_functional_tags", { p_card_id: found.id }),
     loadCorpusConfig(db),
     db.from("commander_keys").select("id").eq("slug", slug).is("commander_2", null).maybeSingle(),
+    db.from("card_global_stats").select("decks_with").eq("card_id", found.id).maybeSingle(),
   ]);
   if (tagsResult.error) throw new Error(`Loading card tags failed: ${tagsResult.error.message}`);
   if (keyResult.error) throw new Error(`Loading commander key failed: ${keyResult.error.message}`);
+  if (globalResult.error) throw new Error(`Loading card stats failed: ${globalResult.error.message}`);
   const row = rows.get(found.id);
   if (!row) return null;
 
@@ -135,6 +140,8 @@ export async function loadCardPage(db: PublicClient, slug: string): Promise<Card
     commanderSlug: (keyStats.data?.deck_count ?? 0) > 0 ? slug : null,
     artist: row.artist,
     tcgplayerProductIds: Object.fromEntries(productIds),
+    // The sitemap's rule (`loadIndexedCardSlugs`): Commander-legal or banned, in enough corpus decks.
+    indexed: row.legal_commander !== "not_legal" && indexedByDecks(globalResult.data?.decks_with ?? 0, corpusConfig.settings),
   };
 }
 

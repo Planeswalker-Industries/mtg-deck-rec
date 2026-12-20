@@ -56,7 +56,6 @@ Deck pages are `noindex` today (`robots` in `apps/web/src/app/decks/[commander]/
 
 Product / SEO · Audit of the live site, 2026-12-19 (`X:\mtg_proj\seo\seo-audit-2026-12-19.md`, local)
 
-- [ ] **Thin pages out of the index:** commander pages under a deck threshold (2,180 of 5,710 have fewer than 20 decks, 649 have one) and card pages with no corpus signal get `noindex, follow` and leave the sitemap; a deck count is never shown in a description below the threshold
 - [ ] **Sitemaps:** split with `generateSitemaps()` (static, commanders, cards) so Search Console reports each; `lastModified` from `commander_stats.computed_at` and the card's catalog change; drop `changefreq` and `priority`
 - [ ] **Titles and descriptions:** home title is the brand alone; none of home, card or commander pages says "MTG", "EDH" or "Magic: The Gathering"; card descriptions start with raw oracle text ("{T}: Add {C}{C}.")
 - [ ] **Index the tools:** `/deck` and Build are `noindex`; give them a canonical, a keyword title and server-rendered copy, `noindex` only with deck state in the query

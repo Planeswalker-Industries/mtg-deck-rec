@@ -11,16 +11,16 @@ const COMMANDERS_HUB_PRIORITY = 0.9;
 const COMMANDERS_LETTER_PRIORITY = 0.7;
 
 /**
- * Indexable pages: the home page, the commander index (/commanders and its letters), commander pages and card pages.
- * The deck tool is noindex, so it's left out.
+ * Indexable pages: the home page, the commander index (/commanders and its letters), and the card and commander pages
+ * with enough decks behind them (`indexedByDecks`; the rest are noindex). The deck tool is noindex, so it's left out.
  */
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   // Built on request, not at build time: listing every card can exceed the hosted database's statement timeout, and
   // a slow sitemap query must never fail a deploy. The slugs themselves stay cached for days.
   await connection();
-  const { cards, commanders } = await getSitemapSlugs();
-  // The letter pages come from the same slugs, so a letter with no commanders isn't listed.
-  const counts = letterCounts(commanders);
+  const { cards, commanders, listedCommanders } = await getSitemapSlugs();
+  // A letter page lists every commander, indexed or not; one with none is noindex and isn't listed here.
+  const counts = letterCounts(listedCommanders);
   return [
     { url: SITE_URL, changeFrequency: "weekly", priority: 1 },
     { url: `${SITE_URL}/commanders`, changeFrequency: "daily", priority: COMMANDERS_HUB_PRIORITY },

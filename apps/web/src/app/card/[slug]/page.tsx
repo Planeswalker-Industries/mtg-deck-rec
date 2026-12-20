@@ -20,6 +20,7 @@ import { CARD_PAGE_ALTERNATIVES } from "@/lib/server/card-page";
 import { logError } from "@/lib/server/error-log";
 import { getCardAlternatives, getCardPage, getCorpusCredits } from "@/lib/server/recs-cache";
 import { shareMetadata } from "@/lib/share-metadata";
+import { NOT_INDEXED } from "@/lib/server/indexing";
 import { AFFILIATE_DISCLOSURE, SEAL_BUTTON, TEXT_LINK, LABEL_TITLE, PAGE_TITLE, SECTION_TITLE } from "@/lib/constants";
 import { affiliateOn, cardBuyLink, OUTBOUND } from "@/lib/affiliate";
 import { PriceLink } from "@/components/cards/price-link";
@@ -50,6 +51,7 @@ export async function generateMetadata({ params }: PageProps<"/card/[slug]">): P
   return {
     title,
     description,
+    ...(!page.indexed && { robots: NOT_INDEXED }),
     alternates: { canonical: `/card/${slug}` },
     // The plate comes from ./opengraph-image.tsx.
     ...shareMetadata({ title, description: shareDescription, image: "opengraph-image" }),

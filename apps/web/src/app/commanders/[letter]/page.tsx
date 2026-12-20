@@ -12,6 +12,7 @@ import { formatDeckCount } from "@/lib/labels";
 import { isIndexLetter, type IndexLetter } from "@/lib/commander-letters";
 import { groupByLetter, letterCounts } from "@/lib/server/commander-index";
 import { getCommanderIndex, getCorpusCredits } from "@/lib/server/recs-cache";
+import { NOT_INDEXED } from "@/lib/server/indexing";
 import { shareMetadata } from "@/lib/share-metadata";
 
 /** "starting with A", or for the "#" bucket "starting with a number or symbol". */
@@ -20,7 +21,7 @@ const startingWith = (letter: IndexLetter) => (letter === "other" ? "a number or
 export async function generateMetadata({ params }: PageProps<"/commanders/[letter]">): Promise<Metadata> {
   const { letter } = await params;
   // proxy.ts answers 404 for any other letter; this only keeps a stray render from inventing a title.
-  if (!isIndexLetter(letter)) return { title: "Commanders", robots: { index: false, follow: true } };
+  if (!isIndexLetter(letter)) return { title: "Commanders", robots: NOT_INDEXED };
   const title = `Commanders starting with ${startingWith(letter)}: EDH deck stats`;
   const description = `Every Magic commander starting with ${startingWith(letter)}, with how many Commander (EDH) decks run it and the cards they play most.`;
   // A letter with no commanders yet is an empty list: out of the index (the sitemap leaves it out too).
@@ -28,7 +29,7 @@ export async function generateMetadata({ params }: PageProps<"/commanders/[lette
   return {
     title,
     description,
-    ...(empty && { robots: { index: false, follow: true } }),
+    ...(empty && { robots: NOT_INDEXED }),
     alternates: { canonical: commandersLetterHref(letter) },
     ...shareMetadata({ title, description }),
   };

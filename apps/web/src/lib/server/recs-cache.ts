@@ -5,7 +5,8 @@ import { cacheLife, cacheTag } from "next/cache";
 import { loadCardAlternatives, loadCardPage, type CardAlternatives, type CardPageData } from "./card-page";
 import { loadCommanderIndex, loadPopularCommanders, type CommanderIndexEntry, type PopularCommander } from "./commander-index";
 import { loadCommanderPage, type CommanderPage } from "./commander-page";
-import { loadTopdeckCounted } from "./corpus";
+import { loadCorpusConfig, loadTopdeckCounted } from "./corpus";
+import { indexedByDecks, loadIndexedCardSlugs } from "./indexing";
 import { type HomeShowcase, loadHomeShowcase } from "./home-showcase";
 import { sharedCollection } from "./account-collection";
 import { loadBracketBasics } from "./brackets";
@@ -79,16 +80,21 @@ export async function getCorpusCredits(): Promise<CorpusCredits> {
   return { topdeck: await loadTopdeckCounted(createPublicClient()) };
 }
 
-/** Every card and commander page slug, for the sitemap. */
-export async function getSitemapSlugs(): Promise<{ cards: string[]; commanders: string[] }> {
+/**
+ * The sitemap's pages: the indexed card and commander pages (`indexedByDecks`, the same rule their pages' robots
+ * follow), and every commander slug, which the /commanders letter pages list whatever their deck count.
+ */
+export async function getSitemapSlugs(): Promise<{ cards: string[]; commanders: string[]; listedCommanders: string[] }> {
   "use cache";
   cacheLife("days");
   cacheTag("catalog", "corpus");
-  const { data, error } = await createPublicClient().rpc("sitemap_slugs");
-  if (error) throw new Error(`Loading sitemap slugs failed: ${error.message}`);
-  const value = (data ?? {}) as { cards?: unknown; commanders?: unknown };
-  const strings = (list: unknown) => (Array.isArray(list) ? list.filter((s): s is string => typeof s === "string") : []);
-  return { cards: strings(value.cards), commanders: strings(value.commanders) };
+  const db = createPublicClient();
+  const [{ settings }, index] = await Promise.all([loadCorpusConfig(db), getCommanderIndex()]);
+  return {
+    cards: await loadIndexedCardSlugs(db, settings),
+    commanders: index.filter((entry) => indexedByDecks(entry.deckCount, settings)).map((entry) => entry.slug),
+    listedCommanders: index.map((entry) => entry.slug),
+  };
 }
 
 /** Every commander key with a page, for the /commanders index. Same set and tags as the sitemap's commander slugs. */
