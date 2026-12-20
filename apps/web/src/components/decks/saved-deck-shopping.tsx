@@ -30,7 +30,9 @@ export function SavedDeckShopping({ deckId, assembleHref }: { deckId: DeckId; /*
   const signedIn = source.kind === "account" || ((source.kind === "none" || source.kind === "browser") && source.signedIn);
   // A viewer with a collection whose coverage read failed gets the neutral copy, never "Upload your collection".
   const hasCollection = source.kind === "account" || source.kind === "browser";
-  const buyLabel = (totalUsd: number) => `${formatUsd(totalUsd)} on TCGplayer`;
+  // The seal says what the cart costs at the store it opens: "$194.69 on TCGplayer".
+  const buyLabel = (store: string, totalUsd: number | null) =>
+    totalUsd === null ? `Buy on ${store}` : `${formatUsd(totalUsd)} on ${store}`;
   const assemble = (alone: boolean) => (
     <Link href={assembleHref} className={alone ? SEAL_BUTTON : SEAL_OUTLINE_BUTTON}>
       Assemble

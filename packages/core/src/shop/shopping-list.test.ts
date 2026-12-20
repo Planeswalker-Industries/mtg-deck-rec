@@ -124,15 +124,15 @@ describe('cartTotal', () => {
 });
 
 describe('cartLines', () => {
-  it('flattens the groups in list order, by name and quantity', () => {
+  it('flattens the groups in list order, with each card, its quantity and its price per copy', () => {
     const missing = new Map<CardId, number>([
       [bolt.id, 2],
       [elf.id, 1],
     ]);
     const list = shoppingList({ entries, missing, roundIds: [], scope: 'deck' });
     expect(cartLines(list)).toEqual([
-      { name: 'Elf', quantity: 1 },
-      { name: 'Bolt', quantity: 2 },
+      { cardId: elf.id, name: 'Elf', quantity: 1, usd: 0.25 },
+      { cardId: bolt.id, name: 'Bolt', quantity: 2, usd: 1.1 },
     ]);
   });
 });

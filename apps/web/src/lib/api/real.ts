@@ -14,6 +14,7 @@ import {
   setCollectionPrintingChoiceAction,
   setCollectionSharingAction,
 } from "@/app/collection/actions";
+import { getMyAffiliatePreferredAction, setMyAffiliatePreferredAction } from "@/app/account/actions";
 import { reportClientErrorAction } from "@/app/errors/actions";
 import { submitFeedbackAction } from "@/app/feedback/actions";
 import { dealRaterCardsAction } from "@/app/rate/actions";
@@ -133,6 +134,8 @@ export const realActions: ActionsApi = {
   submitFeedback: (input) => callAction(() => submitFeedbackAction(input)),
   reportClientError: (input) => callAction(() => reportClientErrorAction(input)),
   recordJourneyStart: (input) => callAction(() => recordJourneyStartAction(input)),
+  getMyAffiliatePreferred: () => callAction(() => getMyAffiliatePreferredAction()),
+  setMyAffiliatePreferred: (input) => callAction(() => setMyAffiliatePreferredAction(input)),
 };
 
 /** Card lookups run as GET Route Handlers, so the CDN can keep results and searches don't queue behind actions. */
@@ -179,5 +182,6 @@ export const realCatalog: CatalogApi = {
   // route still sets cache headers.
   cardTags: (input) => post("/api/cards/tags", input),
   cardRules: (input) => post("/api/cards/rules", input),
+  storePrices: (input) => post("/api/cards/store-prices", input),
   collectionCards: (input) => post("/api/cards/collection", input),
 };

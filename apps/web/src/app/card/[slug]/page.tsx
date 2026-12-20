@@ -24,7 +24,7 @@ import { cardDescription, cardTitle } from "@/lib/seo-text";
 import { shareMetadata } from "@/lib/share-metadata";
 import { NOT_INDEXED } from "@/lib/server/indexing";
 import { AFFILIATE_DISCLOSURE, SEAL_BUTTON, TEXT_LINK, LABEL_TITLE, PAGE_TITLE, SECTION_TITLE, UPGRADE_DECK_HREF } from "@/lib/constants";
-import { affiliateOn, cardBuyLink, OUTBOUND } from "@/lib/affiliate";
+import { affiliateOn, cardBuyLink, otherStoreCarts, OUTBOUND } from "@/lib/affiliate";
 import { PriceLink } from "@/components/cards/price-link";
 import { DeckSources } from "@/components/cards/deck-sources";
 import { Sheet, SHEET_STACK } from "@/components/ui/sheet";
@@ -177,6 +177,14 @@ async function CardDetails({ params }: Pick<PageProps<"/card/[slug]">, "params">
                   <span className="font-mono">{fromPrice(card.price)}</span>
                 )}
               </li>
+              {/* The other stores that are on, one copy in each one's cart; the price shown is TCGplayer's. */}
+              {otherStoreCarts([{ name: card.name, quantity: 1 }]).map((cart) => (
+                <li key={cart.store}>
+                  <a href={cart.href} {...OUTBOUND} className={cn(TEXT_LINK, "inline-flex min-h-11 items-center sm:min-h-0")}>
+                    Buy at {cart.store}
+                  </a>
+                </li>
+              ))}
             </ul>
 
             {card.tags.length > 0 && (

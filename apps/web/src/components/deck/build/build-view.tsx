@@ -968,7 +968,7 @@ export function BuildView({
   const builtCards = new Map(result.groups.flatMap((g) => g.cards).map((c) => [c.card.id, c]));
   const detailCard = detail === null ? null : (builtCards.get(detail) ?? null);
   const fit = fitDiff(request, result);
-  const buying = cart.carts.length > 0 && (cart.list?.count ?? 0) > 0;
+  const buying = cart.buyLines.length > 0 && (cart.list?.count ?? 0) > 0;
   // A card bought for a line the player opened says so, with its price; the date is on the cart's line.
   const noteFor = (c: (typeof result.groups)[number]["cards"][number]): { note: string } | Record<string, never> =>
     c.origin === "fill" ? { note: `Not owned · ${fromPrice(c.card.price, { lower: true })}` } : {};
@@ -1042,7 +1042,7 @@ export function BuildView({
         */}
         <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-start">
           <BuyButtons
-            carts={cart.carts}
+            lines={cart.buyLines}
             onBuy={() => onBuy(choices)}
             saved={buySaved}
             seal

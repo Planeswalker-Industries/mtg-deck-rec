@@ -16,6 +16,8 @@ const MAX_POLL_SECONDS = 86_400;
 const MAX_HOURS = 720;
 /** A year in days: no duty waits longer between runs. */
 const MAX_DAYS = 365;
+/** Card Kingdom asks that its price list be downloaded at most once an hour, so no setting syncs store prices faster. */
+export const MIN_STORE_PRICES_MINUTES = 60;
 
 const int = (min: number, max: number) => z.int().min(min).max(max);
 const hourUtc = int(0, LAST_HOUR_UTC);
@@ -32,6 +34,8 @@ const workerScheduleFields = z.object({
   baselineHourUtc: hourUtc,
   edhrecEveryDays: days,
   topdeckEveryDays: days,
+  /** Minutes between store price syncs (Mana Pool, Card Kingdom), each store timed from its own last run. */
+  storePricesEveryMinutes: int(MIN_STORE_PRICES_MINUTES, MAX_HOURS * MINUTES_PER_HOUR),
   globalPairsEveryDays: days,
   retryHours: int(1, MAX_HOURS),
   /** After a failed crawl run, wait this long before starting another with what is left of the day. */
@@ -64,6 +68,8 @@ export const DEFAULT_WORKER_SCHEDULE: WorkerSchedule = {
   edhrecEveryDays: 7,
   // Weekly (owner, 2026-12-02): each run re-reads TopDeck's last `resyncDays`, and Run now covers an urgent event.
   topdeckEveryDays: 7,
+  // Hourly: as often as Card Kingdom allows, and Mana Pool's export is usually under an hour old.
+  storePricesEveryMinutes: 60,
   globalPairsEveryDays: 7,
   retryHours: 6,
   crawlResumeMinutes: DEFAULT_CRAWL_RESUME_MINUTES,

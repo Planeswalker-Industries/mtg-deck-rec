@@ -3,7 +3,7 @@ import type { DeckCoverage } from '../collection/coverage';
 import { isBasicLand } from '../journey/builder';
 import { cardCategory } from '../scoring/add';
 import { ADD_CATEGORIES } from '../scoring/rank';
-import type { CartLine } from './tcgplayer';
+import type { BuyLine } from './store-offers';
 
 /** Totals add whole cents, so a long list doesn't drift by float error. */
 const CENTS_PER_USD = 100;
@@ -90,9 +90,11 @@ export function shoppingList({ entries, missing, roundIds, scope }: ShoppingList
   return { groups, count, totalUsd: totalCents / CENTS_PER_USD, unpriced, asOf };
 }
 
-/** The list's lines in list order, as the cart links take them: every Buy for the list sends these. */
-export function cartLines(list: ShoppingList): CartLine[] {
-  return list.groups.flatMap((g) => g.lines.map((l) => ({ name: l.card.name, quantity: l.quantity })));
+/** The list's lines in list order, as every store's Buy takes them: every Buy for the list sends these. */
+export function cartLines(list: ShoppingList): BuyLine[] {
+  return list.groups.flatMap((g) =>
+    g.lines.map((l) => ({ cardId: l.card.id, name: l.card.name, quantity: l.quantity, usd: l.card.price?.usd ?? null })),
+  );
 }
 
 /**

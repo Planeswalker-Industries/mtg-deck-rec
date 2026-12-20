@@ -62,6 +62,8 @@ export const JOB_LABEL: Record<AdminSyncJob, string> = {
   precompute_global_pairs: "Card pairs (all decks)",
   topdeck_entries: "TopDeck tournaments",
   precompute_ease: "EASE models",
+  manapool_prices: "Mana Pool prices",
+  cardkingdom_prices: "Card Kingdom prices",
 };
 
 const STATUS_LABEL: Record<AdminSyncStatus, string> = {

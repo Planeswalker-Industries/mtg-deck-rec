@@ -55,6 +55,8 @@ export interface FetchPolicy {
   method?: 'GET' | 'POST';
   body?: string;
   headers?: Readonly<Record<string, string>>;
+  /** Ends the request (and any retry) when it aborts, e.g. `AbortSignal.timeout(ms)` for a source that may stall. */
+  signal?: AbortSignal;
 }
 
 const RETRYABLE = new Set([429, 500, 502, 503, 504]);
@@ -75,19 +77,19 @@ export async function politeFetch(
     method = 'GET',
     body,
     headers,
+    signal,
   }: FetchPolicy = {},
 ): Promise<Response> {
   for (let attempt = 0; ; attempt++) {
     await limiter?.wait();
     // The User-Agent and Accept come last, so no caller can replace them.
-    const res = await fetch(url, { method, body, headers: { ...headers, 'User-Agent': USER_AGENT, Accept: accept } });
+    const res = await fetch(url, { method, body, signal, headers: { ...headers, 'User-Agent': USER_AGENT, Accept: accept } });
     if (res.ok || passStatuses?.has(res.status)) return res;
     await res.body?.cancel();
     if (!retryStatuses.has(res.status) || attempt >= maxRetries) throw new HttpError(res.status, url);
 
     const retryAfterSec = Number(res.headers.get('retry-after'));
-    const delayMs =
-      Number.isFinite(retryAfterSec) && retryAfterSec > 0 ? retryAfterSec * 1000 : 2 ** attempt * 1000 + Math.random() * 500;
+    const delayMs = Number.isFinite(retryAfterSec) && retryAfterSec > 0 ? retryAfterSec * 1000 : 2 ** attempt * 1000 + Math.random() * 500;
     onRetry?.(res.status, delayMs);
     await sleep(delayMs);
   }

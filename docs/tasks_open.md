@@ -1,6 +1,6 @@
 # Open tasks
 
-Open work, most important first: the order is the priority. Importance is what a ticket does for players' experience and for affiliate conversions. A ticket holds only what is left to do. No checked boxes, state snapshots or history: git has those. A closed ticket becomes one sentence in [`tasks_closed.md`](tasks_closed.md). Ids are never reused; the next new id is T155. The admin panel's Tickets screen (`/admin/tickets`) reads both files, so keep the shapes below.
+Open work, most important first: the order is the priority. Importance is what a ticket does for players' experience and for affiliate conversions. A ticket holds only what is left to do. No checked boxes, state snapshots or history: git has those. A closed ticket becomes one sentence in [`tasks_closed.md`](tasks_closed.md). Ids are never reused; the next new id is T156. The admin panel's Tickets screen (`/admin/tickets`) reads both files, so keep the shapes below.
 
 - **Now**: in progress or next up.
 - **Next**: ready, after Now.
@@ -127,6 +127,7 @@ The admin Settings screen (`apps/web/src/lib/admin/settings.ts`) edits `app_conf
 
 ## Later
 
+- **T155** Store prices beyond Buy (owner 2026-12-20): the card page's price button and the cart totals beside Buy (Deck stats Budget, "12 cards to buy, $54.20") still show TCGplayer's estimate even when Buy opens on another store; decide whether they follow the store Buy opens on, and whether a card links straight to its Card Kingdom or Mana Pool product page (both price lists carry the URL).
 - **T018** Precon import, after checking that MTGJSON's license allows it.
 - **T121** How we measure a better recommendation (owner 2026-12-05): decide what "better" means before any ranking sprint (swipe accept rates once traffic allows, a blind review through `/rate`, deck revisions, tournament results). Measure the two journeys players take (a complete pasted deck to improve; a collection building a deck) with the half-finished-deck hold-out kept as a harm guard only; keep deck revisions in the corpus (schema change, owner approval) for a revision test of cuts and swaps; keep near-duplicates of a graded deck out of the rebuild test; pair affinity as on-plan and off-plan learned features.
 - **T131** Card grade (owner 2026-12-09): one grade per card for a commander from popularity, efficiency against Tagger role peers, salt (Game Changers, bracket rules), price per improvement and plan fit; every legal card graded in tiers (own data, then colour identity, similar commanders and tags); weights fitted and gated, a new input at weight 0. From T132 (2026-12-18): what players' upgraded precons have over the stock list is earlier plays (a play by turn 2 in 70% of pairs, mana spent by turn 3 in 63%), more shared theme (57%) and more instant-speed answers (58%), which speaks for the efficiency and plan-fit inputs; judge a grade by whether builds made with it read better on `eval:ranker --rebuild --live --health`, recovery as a guard.

@@ -12,11 +12,12 @@ export const metadata: Metadata = {
   alternates: { canonical: "/privacy" },
 };
 
-const UPDATED = "4 December 2026";
+const UPDATED = "20 December 2026";
 
 // Boilerplate drafted 2026-09-21 from how the app actually stores data; the owner's decisions are the retention of a
 // deleted account's email (abuse prevention) and the use of submitted data (recommendations only, never sold). The
-// TCGplayer affiliate links (2026-11-14) fund the servers only and never steer suggestions. Keep it in step with the
+// TCGplayer (2026-11-14), Mana Pool and Card Kingdom (2026-12-20) affiliate links fund the servers only and never steer
+// suggestions. Keep it in step with the
 // code: a new table holding personal data, a new processor, a new cookie or a new tracking script means an edit here.
 export default function PrivacyPage() {
   return (
@@ -39,7 +40,10 @@ export default function PrivacyPage() {
             We never sell your data, and never use it for anything else. No ads. The only analytics are cookieless page-view counts, and
             they&apos;re there so I (Steve, who built this) can watch people use it and get excited.
           </li>
-          <li>Links to TCGplayer are affiliate links. They help pay for the servers and never change which cards we suggest.</li>
+          <li>
+            Links to TCGplayer, Mana Pool and Card Kingdom are affiliate links. They help pay for the servers and never change which cards
+            we suggest.
+          </li>
           <li>You can delete your account at any time from your account page.</li>
         </ul>
       </Section>
@@ -49,6 +53,11 @@ export default function PrivacyPage() {
           <Item term="Your account">
             Your email address. If you sign in with Google, Google also shares your name and profile picture address, which our sign-in
             provider stores with the account. We also keep the display name you choose, and when you signed up and last signed in.
+          </Item>
+          <Item term="The store you buy from">
+            When you pick a store in a Buy button&apos;s list, we remember it so Buy opens on it next time: with your account if you are
+            signed in, otherwise in your browser. Until you pick one, Buy opens on the store with the lowest total that has every card in
+            stock. Which store you pick never changes which cards we suggest.
           </Item>
           <Item term="Decks you save">
             The deck&apos;s name and its cards. The text you pasted is not kept. New decks are public, so anyone with the link can see them;
@@ -115,8 +124,10 @@ export default function PrivacyPage() {
         <p>
           The only cookies we set keep you signed in. We use no advertising or analytics cookies, and apart from the analytics below no
           third-party script runs on our pages. Our TCGplayer links pass through the tracking link of Impact, the affiliate network
-          TCGplayer uses, which credits the purchase to us. Once you follow one, Impact and TCGplayer handle that visit under their own
-          privacy policies. We don&apos;t send them your decks, your collection or your account details.
+          TCGplayer uses, which credits the purchase to us. Our Mana Pool and Card Kingdom links go straight to those stores with our
+          referral code in the link. Once you follow one, the store (and Impact, for TCGplayer) handles that visit under its own privacy
+          policy. A Buy link carries the cards you chose to buy, so the store can fill its cart, and nothing else: not your saved decks,
+          your collection or your account details.
         </p>
       </Section>
 
@@ -136,8 +147,8 @@ export default function PrivacyPage() {
       <Section title="How the site pays for itself">
         <p>
           The site costs money to run: the database, the hosting and the server that gathers deck statistics. To cover those costs, links to
-          TCGplayer are affiliate links. If you follow one and buy cards, TCGplayer pays us a small commission. You pay the same price
-          either way. The money goes to running the site.
+          TCGplayer, Mana Pool and Card Kingdom are affiliate links. If you follow one and buy cards, that store pays us a small commission.
+          You pay the same price either way. The money goes to running the site.
         </p>
         <p>
           Affiliate links never decide which cards we suggest, how they rank or which ones show a price. Buying is always optional: you can
@@ -171,6 +182,10 @@ export default function PrivacyPage() {
           <li>
             Impact, TCGplayer&apos;s affiliate network, to credit purchases made through our TCGplayer links. When you follow one, TCGplayer
             and Impact handle that visit under their own privacy policies.
+          </li>
+          <li>
+            Mana Pool and Card Kingdom, to credit purchases made through our links to them. When you follow one, that store handles the
+            visit under its own privacy policy.
           </li>
         </ul>
       </Section>
@@ -223,8 +238,9 @@ export default function PrivacyPage() {
             Scryfall
           </a>
           . Card roles come from the Scryfall Tagger project. Prices are Scryfall&apos;s estimates for each card&apos;s lowest-priced
-          printing, as of the date shown with them, and may be out of date: every price shown is that estimate. TCGplayer shows the final
-          price.
+          printing, as of the date shown with them, and may be out of date: every price shown is that estimate, except the Mana Pool and
+          Card Kingdom totals in a Buy button&apos;s list, which come from the price lists those stores publish, read every hour. The store
+          you buy from shows the final price.
         </p>
         <p>
           Deck statistics come from decks shared publicly on{" "}

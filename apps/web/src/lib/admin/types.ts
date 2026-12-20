@@ -234,6 +234,8 @@ export const ADMIN_SYNC_JOBS = [
   "precompute_global_pairs",
   "topdeck_entries",
   "precompute_ease",
+  "manapool_prices",
+  "cardkingdom_prices",
 ] as const;
 
 /**

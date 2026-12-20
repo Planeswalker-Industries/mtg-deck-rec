@@ -2,13 +2,12 @@
 
 import { useMemo, useState } from "react";
 import type { CardId, IsoDateTime } from "@mtg/core/contract";
-import { cartLines, cartTotal, shoppingList, type ShoppingLine, type ShoppingList } from "@mtg/core/shop";
-import { cartLinks } from "@/lib/affiliate";
+import { cartLines, cartTotal, shoppingList, type BuyLine, type ShoppingLine, type ShoppingList } from "@mtg/core/shop";
 
 export type CartScope = "round" | "deck";
 
 /**
- * The cart for one deck (T102): the shopping list, its TCGplayer carts and its total, with the scope and the lines the
+ * The cart for one deck (T102): the shopping list, the lines every store's Buy takes and its total, with the scope and the lines the
  * player removed. One value per deck view, so every surface that shows a total (the docked Deck stats bar, the Budget
  * line, the list's heading, Finish's top block) reads the same number as Buy sends.
  */
@@ -17,8 +16,8 @@ export interface ShoppingCart {
   list: ShoppingList | null;
   /** The list's lines in list order, every group's; empty while the collection is checked. */
   lines: readonly ShoppingLine[];
-  /** Mass Entry carts for the list's lines; empty when there is nothing to buy. */
-  carts: string[];
+  /** The list's lines as Buy takes them; empty when there is nothing to buy. */
+  buyLines: BuyLine[];
   /** The cart total (`cartTotal`): every line of every cart. 0 while the collection is checked. */
   totalUsd: number;
   /** The newest price date among the lines. */
@@ -89,13 +88,13 @@ export function useShoppingCart({
     });
   }, [entries, missing, stableRoundIds, scope, scopeToggle, removed]);
   const lines = useMemo(() => list?.groups.flatMap((g) => g.lines) ?? [], [list]);
-  const carts = useMemo(() => (list ? cartLinks(cartLines(list)) : []), [list]);
+  const buyLines = useMemo(() => (list ? cartLines(list) : []), [list]);
   const lastId = removed[removed.length - 1];
 
   return {
     list,
     lines,
-    carts,
+    buyLines,
     totalUsd: list ? cartTotal(list) : 0,
     asOf: list?.asOf ?? null,
     fromCollection: missing !== null && missing !== undefined,

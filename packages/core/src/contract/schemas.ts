@@ -5,6 +5,7 @@ import type { CardId, CommanderKeyId, DeckId, PrintingId, TagId } from './ids';
 import type { OwnershipInput, RecBudget, RecContext, RecEvent, ScoreComponent, VoteContext } from './recs';
 import type { ClientErrorReport } from './client-errors';
 import type { JourneyStartKind } from './transport';
+import type { AffiliateStore } from './shop';
 import { CURVE_TOP_MANA_VALUE } from '../journey/deck-stats';
 import { TYPE_FILTERS } from '../scoring/add';
 import {
@@ -367,6 +368,22 @@ export const cardRulesInputSchema = z.object(
   },
   request,
 );
+
+/** A cart's cards (v54): at most a deck's worth, the cap `serving_store_prices` also reads. */
+export const storePricesInputSchema = z.object(
+  {
+    cardIds: z
+      .array(cardId('That card is not valid.'))
+      .min(1, 'Ask for at least one card.')
+      .max(MAX_DECK_ENTRIES, 'Too many cards in one request.'),
+  },
+  request,
+);
+
+/** The stores a Buy can send a cart to (v54). */
+export const AFFILIATE_STORES = ['tcgplayer', 'manapool', 'cardkingdom'] as const satisfies readonly AffiliateStore[];
+
+export const setAffiliatePreferredInputSchema = z.object({ store: z.enum(AFFILIATE_STORES, { error: 'Pick a store.' }) }, request);
 
 export const MAX_COLLECTION_CARD_IDS = 1000;
 export const MAX_COLLECTION_SET_CODES = 1000;

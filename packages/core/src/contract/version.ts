@@ -231,5 +231,10 @@
  * v53 (2026-12-18): `CardSummary.released` is gone (T153; owner approved 2026-12-18). Nothing read it: the app, the
  * mocks, the e2e specs, the scripts and the search mappers only ever wrote it, and it was dated by
  * `cards.released_at` (a card's representative printing, often its latest), not by the first printing. Removal.
+ *
+ * v54 (2026-12-20): the Buy dropdown's stores (owner approved 2026-12-20). `catalog.storePrices` gives Mana Pool's and
+ * Card Kingdom's prices for a cart's cards (StorePrices, from `store_prices`, synced hourly), and
+ * `getMyAffiliatePreferred` / `setMyAffiliatePreferred` read and keep the store a signed-in visitor picked
+ * (`profiles.affiliate_preferred`). New types AffiliateStore, PricedStore, StorePrices, AffiliatePreference. Additive.
  */
-export const CONTRACT_VERSION = 53;
+export const CONTRACT_VERSION = 54;
