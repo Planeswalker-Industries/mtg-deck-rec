@@ -77,7 +77,18 @@ type LabelFit = "full" | "short" | "small";
  * have no short form and are cut straight away. Invisible copies of each are measured against the room the label has,
  * again whenever the button changes size.
  */
-function FitLabel({ full, short, small }: { full: ReactNode; short: ReactNode | null; small: string }) {
+function FitLabel({
+  full,
+  short,
+  small,
+  measureKey,
+}: {
+  full: ReactNode;
+  short: ReactNode | null;
+  small: string;
+  /** Changes when the words do (the store and its total), so the label is measured again then and only then. */
+  measureKey: string;
+}) {
   const room = useRef<HTMLSpanElement>(null);
   const fullCopy = useRef<HTMLSpanElement>(null);
   const shortCopy = useRef<HTMLSpanElement>(null);
@@ -100,8 +111,7 @@ function FitLabel({ full, short, small }: { full: ReactNode; short: ReactNode | 
     const observer = new ResizeObserver(check);
     observer.observe(box);
     return () => observer.disconnect();
-    // The words change with the store and its total, so a new total is measured again.
-  }, [full, hasShort]);
+  }, [measureKey, hasShort]);
   return (
     <span ref={room} className="relative min-w-0 flex-auto truncate text-center">
       {/* The copies keep the button's own size, so the small setting below never changes what is measured. */}
@@ -199,12 +209,26 @@ export function BuyButtons({
   // words keep themselves, cut with an ellipsis).
   const shortWords = carts.length > 1 || label ? null : shortLabel(name, total);
   return (
-    <div data-tour={tour && `${tour}.buy`} className={cn("flex flex-col gap-1", align === "end" ? "items-end" : "items-start", className)}>
-      <div className={cn("flex flex-wrap gap-2", align === "end" && "justify-end")}>
+    <div
+      data-tour={tour && `${tour}.buy`}
+      // Capped at the room it is given, so a Buy in a box sized to its content (the save drawer, the Budget dialog, the
+      // saved deck's list) can still narrow and shorten its label instead of running past the edge.
+      className={cn("flex max-w-full min-w-0 flex-col gap-1", align === "end" ? "items-end" : "items-start", className)}
+    >
+      <div className={cn("flex max-w-full flex-wrap gap-2", align === "end" && "justify-end")}>
         {carts.map((href, i) => {
           const link = (classes: string, fit = false) => (
             <a key={href} href={href} {...OUTBOUND} onClick={onBuy} className={classes}>
-              {fit ? <FitLabel full={words(i)} short={shortWords} small={seal ? "text-base" : "text-xs"} /> : words(i)}
+              {fit ? (
+                <FitLabel
+                  full={words(i)}
+                  short={shortWords}
+                  small={seal ? "text-base" : "text-xs"}
+                  measureKey={`${store}:${total ?? ""}:${i}`}
+                />
+              ) : (
+                words(i)
+              )}
             </a>
           );
           // With a choice of stores, the last cart's button carries the chevron: one button, a seam between the two.
