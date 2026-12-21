@@ -320,7 +320,7 @@ export function CutPhase({
             // Moving on needs the deck at 100, so the way out appears once the cuts on the table get it there.
             owedAfterRuleBreaks === 0 ? (
               <Button type="button" size="sm" variant="link" onClick={finish}>
-                {undecided.length > 0 ? "Cut the rest and move on" : "Done cutting: go to Fix"}
+                {undecided.length > 0 ? "Cut the rest and move on" : "Done cutting: go to Combos"}
               </Button>
             ) : undefined
           }

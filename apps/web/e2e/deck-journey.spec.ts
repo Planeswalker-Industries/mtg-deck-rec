@@ -5,6 +5,7 @@ import {
   FORESTS_TO_100,
   SPELLS,
   deckWith,
+  deckWithoutCombos,
   expect,
   fillDecklist,
   openFix,
@@ -100,8 +101,8 @@ test("walks a short deck through add, fix, swap and finish, then starts over", a
   const recs = await analyzeDeck(page);
   const steps = recs.getByRole("navigation", { name: "Deck upgrade steps" });
   await expect(steps.getByRole("button", { name: "Add" })).toHaveAttribute("aria-current", "step");
-  // A deck under 100 has nothing to cut: the round runs Add, Fix, Swap and Finish.
-  await expect(steps.getByRole("button")).toHaveText(["Add", "Fix", "Swap", "Finish"]);
+  // A deck under 100 has nothing to cut: the round runs Add, Combos, Fix, Swap and Finish.
+  await expect(steps.getByRole("button")).toHaveText(["Add", "Combos", "Fix", "Swap", "Finish"]);
   // Swiping is the default on a first visit: on a phone the view toggle offers the list.
   await expect(recs.getByRole("button", { name: "Show as a list" })).toBeVisible();
 
@@ -156,12 +157,12 @@ test("walks a short deck through add, fix, swap and finish, then starts over", a
   await expect(steps.getByRole("button", { name: "Finish" })).toHaveAttribute("aria-current", "step", { timeout: 60_000 });
 });
 
-test("a deck at 100 opens on Fix, and Auto-Fix previews its moves before one Undo takes them back", async ({ page }) => {
-  const recs = await analyzeDeck(page, deckWith(FORESTS_TO_100));
+test("a deck at 100 with no combos moves on to Fix, and Auto-Fix previews its moves before one Undo takes them back", async ({ page }) => {
+  const recs = await analyzeDeck(page, deckWithoutCombos());
   const steps = recs.getByRole("navigation", { name: "Deck upgrade steps" });
-  // Nothing to add and nothing to cut: the round is Fix, Swap and Finish.
-  await expect(steps.getByRole("button")).toHaveText(["Fix", "Swap", "Finish"]);
-  await expect(steps.getByRole("button", { name: "Fix" })).toHaveAttribute("aria-current", "step");
+  // Nothing to add and nothing to cut: the round is Combos, Fix, Swap and Finish, and an empty Combos moves on by itself.
+  await expect(steps.getByRole("button")).toHaveText(["Combos", "Fix", "Swap", "Finish"]);
+  await expect(steps.getByRole("button", { name: "Fix" })).toHaveAttribute("aria-current", "step", { timeout: 60_000 });
   const move = recs.getByRole("region", FIX_MOVE);
   const first = move.getByRole("button", { name: /^Swap Lightning Bolt for / });
   await expect(first).toBeVisible({ timeout: 60_000 });
@@ -195,6 +196,12 @@ test("a deck at 100 opens on Fix, and Auto-Fix previews its moves before one Und
   const pair = await first.getAttribute("aria-label");
   await move.getByRole("button", { name: /^Skip swapping / }).click();
   await expect(move.getByRole("button", { name: pair ?? "", exact: true })).toBeHidden({ timeout: 60_000 });
+
+  // Combos, reopened through the stepper, says it has nothing in one line, with no way on but the stepper.
+  await steps.getByRole("button", { name: "Combos" }).click();
+  await expect(recs.getByText("No Combos for this deck.")).toBeVisible();
+  await expect(steps.getByRole("button", { name: "Combos" })).toHaveAttribute("aria-current", "step");
+  await expect(recs.getByRole("button", { name: "Next: fix" })).toHaveCount(0);
 });
 
 test("Finish names each line still off with its reason, and its Fix opens Fix at that line", async ({ page }) => {
@@ -203,6 +210,7 @@ test("Finish names each line still off with its reason, and its Fix opens Fix at
   const recs = await analyzeDeck(page, deckWith(FORESTS_TO_100));
   const steps = recs.getByRole("navigation", { name: "Deck upgrade steps" });
   // Straight through without fixing anything: Fix has moves, so every line it could fix is still off at Finish.
+  await openFix(page);
   await expect(recs.getByRole("region", FIX_MOVE)).toBeVisible({ timeout: 60_000 });
   await steps.getByRole("button", { name: "Swap" }).click();
   await steps.getByRole("button", { name: "Finish" }).click();
@@ -306,9 +314,11 @@ test("the deck counter lists this round's adds and takes one back out", async ({
 test("a deck over 100 opens on Cut, which deals the rule break first and stops at 100", async ({ page }) => {
   const recs = await analyzeDeck(page, deckWith(FORESTS_OVER_100));
   const steps = recs.getByRole("navigation", { name: "Deck upgrade steps" });
-  // Nothing to add: the round is Cut, Fix, Swap and Finish, and Fix stays shut while the deck is over 100.
-  await expect(steps.getByRole("button")).toHaveText(["Cut", "Fix", "Swap", "Finish"]);
+  // Nothing to add: the round is Cut, Combos, Fix, Swap and Finish, and the steps after Cut stay shut while the deck is
+  // over 100.
+  await expect(steps.getByRole("button")).toHaveText(["Cut", "Combos", "Fix", "Swap", "Finish"]);
   await expect(steps.getByRole("button", { name: "Cut" })).toHaveAttribute("aria-current", "step");
+  await expect(steps.getByRole("button", { name: "Combos" })).toBeDisabled();
   await expect(steps.getByRole("button", { name: "Fix" })).toBeDisabled();
   await expect(recs.getByRole("status").getByText(DECK_COUNT)).toHaveText("105 / 100", { timeout: 60_000 });
   const cuts = recs.getByRole("region", { name: "Cards to cut" });
@@ -830,20 +840,36 @@ test("returning to Swap with the deck unchanged asks for nothing again", async (
   expect(await loadingSeen()).toContain("Looking at the deck again");
 });
 
-test("Add's combos: ready and upgrade sections, and Add Combo", async ({ page }) => {
+/** The Combos step's "Combo Upgrades" section, opened: phones start it closed so Next stays near. */
+async function comboUpgrades(recs: Locator) {
+  const upgrades = recs.locator("details", { hasText: "Combo Upgrades" });
+  await expect(upgrades).toBeVisible({ timeout: 60_000 });
+  if ((await upgrades.getAttribute("open")) === null) await upgrades.locator("summary").click();
+  return upgrades;
+}
+
+/** Combos' pair at 100: the combo's card in, a card out. */
+const COMBO_PAIR = { name: "Combo: one card out, one card in" } as const;
+
+test("Add's Next goes to Combos: ready and upgrade sections, and Add Combo adds the card under 100", async ({ page }) => {
   test.skip(process.env.E2E_LOCAL_DATA === "1", "The stand-in combos exist only in the mocks");
   const recs = await analyzeDeck(page);
+  const steps = recs.getByRole("navigation", { name: "Deck upgrade steps" });
   await expect(recs.getByRole("region", { name: "Cards to add" }).getByRole("button", { name: /^Add / })).toBeVisible({ timeout: 60_000 });
 
-  // The deck holds Sol Ring and Counterspell, each one card short of a stand-in combo. Add's Next goes through them.
+  // The deck holds Sol Ring and Counterspell, each one card short of a stand-in combo, so Add's Next goes to Combos.
   await recs.getByRole("button", { name: "Show as a list" }).click();
   await recs.getByRole("button", { name: "Next: combos" }).click();
+  // Add to Combos never asks about the deck being short: Combos adds cards too.
+  await expect(page.getByRole("dialog", { name: "Deck Under 100" })).toHaveCount(0);
+  await expect(steps.getByRole("button", { name: "Combos" })).toHaveAttribute("aria-current", "step");
   await expect(recs.getByRole("heading", { name: "Combos" })).toBeVisible();
-  await expect(recs.getByRole("link", { name: "Commander Spellbook" })).toHaveAttribute("href", "https://commanderspellbook.com/");
+  await expect(recs.getByRole("link", { name: "Commander Spellbook" })).toHaveAttribute("href", "https://commanderspellbook.com/", {
+    timeout: 60_000,
+  });
   // No collection: the ready section is the way to upload one.
   await expect(recs.getByRole("link", { name: "Upload a collection" })).toHaveAttribute("href", /collection%2Fimport|collection\/import/);
-  const upgrades = recs.locator("details", { hasText: "Combo Upgrades" });
-  if (!(await upgrades.getAttribute("open").then((v) => v !== null))) await upgrades.locator("summary").click();
+  const upgrades = await comboUpgrades(recs);
   await expect(upgrades.getByText("Win the game")).toBeVisible();
   await expect(upgrades.getByRole("link", { name: "via Counterspell" })).toHaveAttribute(
     "href",
@@ -857,18 +883,126 @@ test("Add's combos: ready and upgrade sections, and Add Combo", async ({ page })
   await expect(upgrades.getByRole("button", { name: /^Add Swan Song/ })).toHaveCount(0);
 });
 
+test("a deck at 100 with combos opens on Combos, and Add Combo swaps a card out for it that one Undo puts back", async ({ page }) => {
+  test.skip(process.env.E2E_LOCAL_DATA === "1", "The stand-in combos exist only in the mocks");
+  const recs = await analyzeDeck(page, deckWith(FORESTS_TO_100));
+  const steps = recs.getByRole("navigation", { name: "Deck upgrade steps" });
+  // Nothing to add and nothing to cut: the round is Combos, Fix, Swap and Finish, and opens on Combos.
+  await expect(steps.getByRole("button")).toHaveText(["Combos", "Fix", "Swap", "Finish"]);
+  await expect(steps.getByRole("button", { name: "Combos" })).toHaveAttribute("aria-current", "step");
+  const upgrades = await comboUpgrades(recs);
+  const addSwanSong = upgrades.getByRole("button", { name: /^Add Swan Song, completes / });
+  await expect(addSwanSong).toBeEnabled({ timeout: 60_000 });
+  await expect(recs.getByRole("button", { name: "Next: fix" })).toBeVisible();
+
+  // At 100 Add Combo opens a pair: Swan Song in, a card out, found once Fix's pool is in.
+  await addSwanSong.click();
+  const pair = recs.getByRole("region", COMBO_PAIR);
+  const swap = pair.getByRole("button", { name: /^Swap .+ for Swan Song$/ });
+  await expect(swap).toBeEnabled({ timeout: 60_000 });
+  const first = (await swap.getAttribute("aria-label")) ?? "";
+  // Never the combo's own piece.
+  expect(first).not.toBe("Swap Counterspell for Swan Song");
+  // ‹ › browse the other cards that may come out, when there are any.
+  const nextOut = pair.getByRole("button", { name: "Next card to take out" });
+  if (await nextOut.isVisible()) {
+    await nextOut.click();
+    await expect(swap).not.toHaveAttribute("aria-label", first);
+    await pair.getByRole("button", { name: "Previous card to take out" }).click();
+    await expect(swap).toHaveAttribute("aria-label", first);
+  }
+
+  // ✕ goes back to the list and changes nothing.
+  await pair.getByRole("button", { name: "Back to Combos" }).click();
+  await expect(pair).toBeHidden();
+  await expect(addSwanSong).toBeVisible();
+
+  // Swap trades one for one: the deck stays at 100 and the combo leaves the list.
+  await addSwanSong.click();
+  await expect(swap).toHaveAttribute("aria-label", first, { timeout: 60_000 });
+  await swap.click();
+  await expect(pair).toBeHidden();
+  await expect(addSwanSong).toHaveCount(0);
+  await expect(recs.getByRole("status").getByText(DECK_COUNT)).toHaveText("100 / 100");
+
+  // One Undo takes the pair back: Swan Song is offered again, and the card that went out is back to be the first out.
+  const undo = recs.getByRole("group", { name: "This round" }).getByRole("button", { name: "Undo" });
+  await undo.click();
+  await expect(undo).toBeDisabled();
+  await expect(addSwanSong).toBeVisible({ timeout: 60_000 });
+  await expect(recs.getByRole("status").getByText(DECK_COUNT)).toHaveText("100 / 100");
+  await addSwanSong.click();
+  await expect(swap).toHaveAttribute("aria-label", first, { timeout: 60_000 });
+});
+
+test("Add reaching 100 moves on to Combos", async ({ page }) => {
+  test.skip(process.env.E2E_LOCAL_DATA === "1", "The stand-in combos exist only in the mocks");
+  const recs = await analyzeDeck(page, deckWith(FORESTS_TO_100 - 1));
+  const steps = recs.getByRole("navigation", { name: "Deck upgrade steps" });
+  await expect(steps.getByRole("button", { name: "Add" })).toHaveAttribute("aria-current", "step");
+  const addIt = recs.getByRole("region", { name: "Cards to add" }).getByRole("button", { name: /^Add / });
+  await expect(addIt).toBeVisible({ timeout: 60_000 });
+  await addIt.click();
+  // At 100 Add has nothing left to do: it hands over to Combos by itself, without asking.
+  await expect(steps.getByRole("button", { name: "Combos" })).toHaveAttribute("aria-current", "step", { timeout: 60_000 });
+  await expect(page.getByRole("dialog", { name: "Deck Under 100" })).toHaveCount(0);
+  // The card added may itself finish a stand-in combo; the other is still on offer.
+  const upgrades = await comboUpgrades(recs);
+  await expect(upgrades.getByRole("button", { name: /, completes / }).first()).toBeVisible();
+});
+
+test("Cut hands over to Combos once the deck is back at 100", async ({ page }) => {
+  test.skip(process.env.E2E_LOCAL_DATA === "1", "The stand-in combos exist only in the mocks");
+  const recs = await analyzeDeck(page, deckWith(FORESTS_OVER_100));
+  const steps = recs.getByRole("navigation", { name: "Deck upgrade steps" });
+  await recs.getByRole("button", { name: "Show as a list" }).click();
+  const deck = recs.getByRole("region", { name: "Your deck" });
+  await expect(deck).toBeVisible({ timeout: 60_000 });
+  // Lightning Bolt starts marked; four Forests bring the deck back to 100.
+  await expect(deck.getByRole("button", { name: /^Lightning Bolt/ })).toHaveAttribute("aria-pressed", "true", { timeout: 60_000 });
+  const fewerForests = recs.getByRole("list", { name: "Basic lands" }).getByRole("button", { name: "One fewer Forest" });
+  for (let cut = 0; cut < FORESTS_OVER_100 - FORESTS_TO_100 - 1; cut++) await fewerForests.click();
+  await recs.getByRole("button", { name: "Next: combos" }).click();
+  await expect(steps.getByRole("button", { name: "Combos" })).toHaveAttribute("aria-current", "step");
+  await expect(recs.getByRole("status").getByText(DECK_COUNT)).toHaveText("100 / 100");
+  const upgrades = await comboUpgrades(recs);
+  await expect(upgrades.getByRole("button", { name: /^Add Swan Song, completes / })).toBeEnabled();
+});
+
+test("leaving Combos for Fix under 100 asks first; Keep adding stays on Combos", async ({ page }) => {
+  test.skip(process.env.E2E_LOCAL_DATA === "1", "The stand-in combos exist only in the mocks");
+  const recs = await analyzeDeck(page);
+  const steps = recs.getByRole("navigation", { name: "Deck upgrade steps" });
+  await expect(recs.getByRole("region", { name: "Cards to add" }).getByRole("button", { name: /^Add / })).toBeVisible({ timeout: 60_000 });
+  // Add to Combos through the stepper never asks.
+  await steps.getByRole("button", { name: "Combos" }).click();
+  await expect(steps.getByRole("button", { name: "Combos" })).toHaveAttribute("aria-current", "step");
+  const ask = page.getByRole("dialog", { name: "Deck Under 100" });
+  await expect(ask).toHaveCount(0);
+
+  // Combos' own Next to Fix asks; Keep adding stays.
+  await recs.getByRole("button", { name: "Next: fix" }).click({ timeout: 60_000 });
+  await expect(ask).toBeVisible();
+  await ask.getByRole("button", { name: "Keep adding" }).click();
+  await expect(ask).toBeHidden();
+  await expect(steps.getByRole("button", { name: "Combos" })).toHaveAttribute("aria-current", "step");
+
+  // So does the stepper; Continue goes on.
+  await steps.getByRole("button", { name: "Fix" }).click();
+  await ask.getByRole("button", { name: "Continue" }).click();
+  await expect(steps.getByRole("button", { name: "Fix" })).toHaveAttribute("aria-current", "step");
+});
+
 /** From a fresh analysis to Swap's list; the names Swap deals. */
 async function swapTargets(page: Page, addSwanSong: boolean): Promise<string[]> {
   const recs = await analyzeDeck(page);
   await expect(recs.getByRole("region", { name: "Cards to add" }).getByRole("button", { name: /^Add / })).toBeVisible({ timeout: 60_000 });
   if (addSwanSong) {
-    // Combos through Add's Next, in the list view; then back to swiping, which the view choice carries to Swap.
-    await recs.getByRole("button", { name: "Show as a list" }).click();
-    await recs.getByRole("button", { name: "Next: combos" }).click();
-    const upgrades = recs.locator("details", { hasText: "Combo Upgrades" });
-    if ((await upgrades.getAttribute("open")) === null) await upgrades.locator("summary").click();
+    // Combos through the stepper, which leaves the view swiping for Swap.
+    await recs.getByRole("navigation", { name: "Deck upgrade steps" }).getByRole("button", { name: "Combos" }).click();
+    const upgrades = await comboUpgrades(recs);
     await upgrades.getByRole("button", { name: /^Add Swan Song/ }).click();
-    await recs.getByRole("button", { name: "Swipe one card at a time" }).click();
+    await expect(upgrades.getByRole("button", { name: /^Add Swan Song/ })).toHaveCount(0);
   }
   await openSwap(page);
   const rater = recs.getByRole("region", { name: "Swipe through cards to replace" });
@@ -898,10 +1032,11 @@ test("Swap never deals a piece of a combo the deck holds", async ({ page, browse
 /** Finish's shopping list; its heading reads "Cart 8" (the total leads Finish, above it). */
 const SHOPPING_LIST = { name: /^Cart \d+$/ };
 
-/** Straight to Finish from a deck at 100: no changes, so the list offers the whole deck. */
+/** Straight to Finish from a deck at 100 (which opens on Combos): no changes, so the list offers the whole deck. */
 async function finishAt100(page: Page) {
   const recs = await analyzeDeck(page, deckWith(FORESTS_TO_100));
   const steps = recs.getByRole("navigation", { name: "Deck upgrade steps" });
+  await openFix(page);
   await expect(recs.getByRole("region", FIX_MOVE)).toBeVisible({ timeout: 60_000 });
   await steps.getByRole("button", { name: "Swap" }).click();
   await steps.getByRole("button", { name: "Finish" }).click();

@@ -20,6 +20,17 @@ export const FORESTS_OVER_100 = 97;
 export const deckWith = (forests: number) =>
   ["Commander", "1 Chulane, Teller of Tales", "", "Deck", ...SPELLS, ...(forests > 0 ? [`${forests} Forest`] : [])].join("\n");
 
+/** The pieces of the mocks' stand-in combos the test decks hold (`MOCK_COMBOS`): each is one card short of a combo. */
+const COMBO_PIECES = ["1 Sol Ring", "1 Counterspell"];
+/** The cards above without the combo pieces: the off-colour Lightning Bolt stays, so Fix still has a rule break. */
+const SPELLS_WITHOUT_COMBOS = SPELLS.filter((line) => !COMBO_PIECES.includes(line));
+/** Forests that bring the deck without its combo pieces to exactly 100. */
+const FORESTS_TO_100_WITHOUT_COMBOS = FORESTS_TO_100 + COMBO_PIECES.length;
+
+/** A Chulane deck at 100 with no combo one card short (in the mocks), so its round moves on from Combos to Fix. */
+export const deckWithoutCombos = () =>
+  ["Commander", "1 Chulane, Teller of Tales", "", "Deck", ...SPELLS_WITHOUT_COMBOS, `${FORESTS_TO_100_WITHOUT_COMBOS} Forest`].join("\n");
+
 /** The Cut swipe's accept button, "Cut <card>"; not the "Cut the rest and move on" link under it. */
 export const CUT_CARD = /^Cut (?!the rest and move on$)/;
 
@@ -80,11 +91,20 @@ const STEP_WAIT_MS = 60_000;
 
 const journeySteps = (page: Page) =>
   page.getByRole("region", { name: "Recommendations" }).getByRole("navigation", { name: "Deck upgrade steps" });
+/** The stepper's tab for the step the round is on. */
+const currentStep = (page: Page) => journeySteps(page).locator('button[aria-current="step"]');
 
-/** From Add, on to Fix through the stepper. The decks these checks use are short of 100, so leaving Add asks first. */
+/**
+ * From Add or Combos on to Fix through the stepper. Leaving a deck short of 100 asks first ("Deck Under 100"), which
+ * this confirms; a full deck goes straight on. Already on Fix, it does nothing.
+ */
 export async function openFix(page: Page) {
+  if ((await currentStep(page).innerText()).trim() === "Fix") return;
   await journeySteps(page).getByRole("button", { name: "Fix" }).click();
-  await page.getByRole("dialog", { name: "Deck Under 100" }).getByRole("button", { name: "Continue" }).click();
+  const ask = page.getByRole("dialog", { name: "Deck Under 100" });
+  const past = currentStep(page).filter({ hasText: /^(Fix|Swap|Finish)$/ });
+  await expect(ask.or(past).first()).toBeVisible({ timeout: STEP_WAIT_MS });
+  if (await ask.isVisible()) await ask.getByRole("button", { name: "Continue" }).click();
 }
 
 /** Finish's heading: the round reached the end. */
@@ -103,15 +123,14 @@ export const swapNothingLeft = (recs: Locator) =>
 export const fixMovedOn = (page: Page) => journeySteps(page).locator('button[aria-current="step"]', { hasText: /^(Swap|Finish)$/ });
 
 /**
- * On to Swap, from Add or from Fix. Fix goes on to Swap by itself when it has no move for the deck; with a pair on
+ * On to Swap, from Add, Combos or Fix. Fix goes on to Swap by itself when it has no move for the deck; with a pair on
  * offer the stepper goes there. A Swap with nothing to deal goes on to Finish by itself, so the stepper may open it
  * again from there.
  */
 export async function openSwap(page: Page) {
   const recs = page.getByRole("region", { name: "Recommendations" });
   const steps = journeySteps(page);
-  const current = steps.locator('button[aria-current="step"]');
-  if ((await current.innerText()).trim() === "Add") await openFix(page);
+  if (["Add", "Combos"].includes((await currentStep(page).innerText()).trim())) await openFix(page);
   // Fix has its pool once it shows a pair, shows its end panel, or has gone on to Swap.
   const settled = recs.getByRole("region", FIX_MOVE).or(fixMovedOn(page));
   await expect(settled.first()).toBeVisible({ timeout: STEP_WAIT_MS });
