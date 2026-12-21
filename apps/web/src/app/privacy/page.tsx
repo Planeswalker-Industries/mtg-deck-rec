@@ -3,6 +3,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { BROWSER_COLLECTION_DAYS } from "@/lib/collection-store";
 import { TEXT_LINK, PAGE_TITLE, SECTION_TITLE } from "@/lib/constants";
+import { FEEDBACK_LINK_REL } from "@/lib/feedback";
 import { SAVED_DECK_DAYS } from "@/lib/saved-deck";
 import { Sheet } from "@/components/ui/sheet";
 
@@ -228,7 +229,7 @@ export default function PrivacyPage() {
       <Section title="Changes and questions">
         <p>
           If this policy changes, the date at the top will change with it. Questions can go to us through{" "}
-          <Link href="/feedback?from=/privacy" className={TEXT_LINK}>
+          <Link href="/feedback?from=/privacy" rel={FEEDBACK_LINK_REL} className={TEXT_LINK}>
             Send feedback
           </Link>{" "}
           when you are signed in, or to the project&apos;s{" "}
