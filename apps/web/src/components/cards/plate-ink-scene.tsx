@@ -1,12 +1,13 @@
 "use client";
 
-import { useId, type CSSProperties } from "react";
+import type { CSSProperties } from "react";
 import type { CardSummary } from "@mtg/core/contract";
-import { arc, blot, brush, seeded, sweep, wobble, type Brush, type Pt } from "./ink-brush";
+import { arc, brush, seeded, sweep, wobble, type Brush } from "./ink-brush";
+import type { InkPlateData } from "./ink-canvas";
 
 /*
- * One card plate painted in with an ink brush (`usePlateInk`): where the strokes, the passes over the art and the
- * colour blooms go, when each plays, and the overlay that draws them. Erasing plays the same animations backwards.
+ * One card plate painted in with an ink brush (`usePlateInk`): where the strokes and the passes over the art go, when
+ * each plays, when the colour wipes in, and the canvas that draws them. Erasing plays the same timeline backwards.
  */
 
 /*
@@ -41,12 +42,13 @@ const BUTTON_GAP_MS = 110;
 /** The divider before the actions is drawn this long. */
 const DIVIDER_MS = 150;
 /** Ink soaks outward from a stroke over this long, starting halfway through it. */
-const BLEED_MS = 600;
-/** Colour starts to bloom here, the left of the plate first, the right up to `BLOOM_SPREAD_MS` later. */
-export const BLOOM_FROM_MS = 950;
-const BLOOM_SPREAD_MS = 300;
-/** One bloom, from a drop of pigment to its widest. */
-const BLOOM_MS = 1050;
+export const BLEED_MS = 600;
+/** The colour starts to wipe in from the left here, as the outline is closing and the art is inked. */
+export const WIPE_FROM_MS = 950;
+/** It reaches the right-hand edge this much later, the soft edge clearing it by the time the ink has lifted. */
+export const WIPE_MS = 1200;
+/** The wipe travels like the brush: it eases off, crosses steadily, and settles (`cubic-bezier`). */
+export const WIPE_EASE: [number, number, number, number] = [0.45, 0, 0.25, 1];
 /** Rows of one column start together, give or take this much: one hand, not a machine. */
 const ROW_JITTER_MS = 80;
 /** Each column starts as the brush reaches it, overlapping the one before by the rest of this share. */
@@ -70,10 +72,6 @@ const RING_START_TURN = -0.35;
 const RING_START_SPREAD_TURN = 0.1;
 /** The plate's name is `text-sm`: its size when the computed style can't be read. */
 const NAME_FALLBACK_PX = 14;
-/** The darker wet edge a watercolour bloom dries with, in px at any scale. */
-const PIGMENT_EDGE_PX = 1.5;
-/** The strokes' reveal mask reaches a plate's size past each side, so a round brush cap or its bleed is never cut. */
-const MASK_REACH = 1;
 
 /** The outline's brush, in px: about a border and a half. */
 const OUTLINE_PX = 2.4;
@@ -101,17 +99,6 @@ const NAME_REVEAL_EM = 1.8;
 const ART_PASSES = [0.2, 0.5, 0.8];
 const ART_PASS_SHARE = 0.42;
 const ART_PASS_WOBBLE_PX = 2;
-/** Where the four colour blooms start across the plate (each nudged up to `BLOOM_NUDGE` further right). */
-const BLOOM_XS = [0.1, 0.36, 0.6, 0.84];
-const BLOOM_NUDGE = 0.08;
-/** Blooms start between these shares of the plate's height. */
-const BLOOM_Y_FROM = 0.3;
-const BLOOM_Y_SPAN = 0.4;
-/**
- * A bloom ends at this multiple of its farthest-corner ellipse (160%): its soft edge, 40% wide in globals.css, then
- * clears every corner, so the plate is whole before the ink lifts.
- */
-const BLOOM_TO = 1.6;
 /** Ink of the outline and of the finer strokes; bristles are lighter, the dry streaks of the brush. */
 const OUTLINE_INK = 0.86;
 const DETAIL_INK = 0.76;
@@ -119,7 +106,7 @@ const BRISTLE_INK = 0.5;
 const NAME_INK = 0.88;
 /** How dense the bleed halo gets at its darkest. */
 const BLEED_INK = 0.08;
-/** A colourless card blooms in ochre; a coloured one in its colours' pigments, in WUBRG order. */
+/** A colourless card's wash is ochre; a coloured one's its colours' pigments, in WUBRG order. */
 const PIGMENT_ORDER = "WUBRG";
 
 interface Stroke {
@@ -137,14 +124,6 @@ interface Reveal {
   dur: number;
 }
 
-interface Bloom {
-  cx: number;
-  cy: number;
-  blot: string;
-  pigment: string;
-  start: number;
-}
-
 export interface Scene {
   w: number;
   h: number;
@@ -154,11 +133,11 @@ export interface Scene {
   jitter: number;
   strokes: Stroke[];
   reveals: Reveal[];
-  blooms: Bloom[];
-  name: { text: string; x: number; y: number; font: CSSProperties } | null;
+  /** The card's pigments for the wash ahead of the colour (`--pigment-*` letters). */
+  pigments: string[];
+  /** The name's box (`y` its middle) and font, for writing it in ink. */
+  name: { text: string; x: number; y: number; w: number; h: number; font: CSSProperties } | null;
   art: { x: number; y: number; w: number; h: number; url: string } | null;
-  /** Where each bloom starts, as `x% y%` of the plate's parts. */
-  bloomAt: string[];
   /** When the last stroke is down and its ink soaked in: the wireframe an erase starts from, before the colour. */
   inkedAt: number;
 }
@@ -181,7 +160,7 @@ function reveal(stroke: Stroke): Reveal {
   };
 }
 
-/** Lays out the strokes, passes and blooms for `el` as it is now (through `sceneFor`, which keeps them). */
+/** Lays out the strokes and passes for `el` as it is now (through `sceneFor`, which keeps them). */
 function plan(el: HTMLElement, card: CardSummary, art: string | undefined): Scene {
   const rand = seeded(card.id * 2654435761);
   const jitter = rand() * ROW_JITTER_MS;
@@ -267,6 +246,8 @@ function plan(el: HTMLElement, card: CardSummary, art: string | undefined): Scen
       text: nameEl.textContent,
       x: nameBox.x,
       y,
+      w: nameBox.w,
+      h: nameBox.h,
       font: { fontFamily: style.fontFamily, fontWeight: style.fontWeight, fontSize: style.fontSize, letterSpacing: style.letterSpacing },
     };
     const path = sweep(nameBox.x, nameBox.x + nameBox.w, y, EDGE_WOBBLE_PX, rand);
@@ -297,25 +278,12 @@ function plan(el: HTMLElement, card: CardSummary, art: string | undefined): Scen
     });
   }
 
-  // Stage 3: colour blooms out of the inked plate, each in one of the card's pigments.
-  const area = boxIn(el, el.firstElementChild) ?? { x: 0, y: 0, w, h };
+  // Stage 3: the colour wipes in under a wash of the card's pigments.
   const colours = [...PIGMENT_ORDER].filter((c) => card.colorIdentity.includes(c)).map((c) => c.toLowerCase());
   const pigments = colours.length > 0 ? colours : ["c"];
-  const bloomAt: string[] = [];
-  const blooms = BLOOM_XS.map((x0, i): Bloom => {
-    const px = x0 + rand() * BLOOM_NUDGE;
-    const py = BLOOM_Y_FROM + rand() * BLOOM_Y_SPAN;
-    const start = BLOOM_FROM_MS + px * BLOOM_SPREAD_MS + rand() * ROW_JITTER_MS;
-    const centre: Pt = { x: area.x + px * area.w, y: area.y + py * area.h };
-    // The CSS bloom is a farthest-corner ellipse: √2 times the farthest side, each way.
-    const rx = Math.SQRT2 * Math.max(px, 1 - px) * area.w * BLOOM_TO;
-    const ry = Math.SQRT2 * Math.max(py, 1 - py) * area.h * BLOOM_TO;
-    bloomAt.push(`${(px * 100).toFixed(1)}% ${(py * 100).toFixed(1)}%`);
-    return { cx: centre.x, cy: centre.y, blot: blot(centre, rx, ry, rand), pigment: pigments[i % pigments.length]!, start };
-  });
 
   const inkedAt = Math.max(...reveals.map((r) => r.start + r.dur), ...strokes.map((s) => s.start + s.dur / 2 + BLEED_MS));
-  return { w, h, delay: 0, jitter, inkedAt, strokes, reveals, blooms, name, art: artScene, bloomAt };
+  return { w, h, delay: 0, jitter, inkedAt, strokes, reveals, pigments, name, art: artScene };
 }
 
 /** Laid-out plates kept for reuse, most recent last: a deck page's worth several times over. */
@@ -323,7 +291,7 @@ const SCENE_CACHE_SIZE = 600;
 const scenes = new Map<string, Scene>();
 
 /**
- * The plate's strokes, passes and blooms: laid out once per card and plate shape, then reused for every paint and erase
+ * The plate's strokes and passes: laid out once per card and plate shape, then reused for every paint and erase
  * (a copy, so each can set its own `delay`).
  */
 export function sceneFor(el: HTMLElement, card: CardSummary, art: string | undefined): Scene {
@@ -342,126 +310,45 @@ export function sceneFor(el: HTMLElement, card: CardSummary, art: string | undef
   return { ...scene, delay: 0 };
 }
 
-/** When a part of the timeline that runs `start` to `start + dur` plays, after the plate's own delay. */
-function slot(scene: Scene, start: number, dur: number): { delay: number; dur: number } {
-  return { delay: scene.delay + start, dur };
+/** The page's colours a plate's drawing needs, resolved (`usePlateInk` reads them once per list). */
+export interface InkColours {
+  ink: string;
+  /** The sheet's paper (`--paper`), which covers the plate until its colour wipes in. */
+  paper: string;
+  /** `--pigment-w` … `--pigment-c`, by the lower-case colour letter. */
+  pigments: Record<string, string>;
 }
 
-/** The `animation` shorthand for one part of the timeline. */
-function play(scene: Scene, name: string, start: number, dur: number, easing: string): string {
-  const t = slot(scene, start, dur);
-  return `${name} ${Math.round(t.dur)}ms ${easing} ${Math.round(t.delay)}ms both`;
-}
-
-/** Custom properties the plate's own CSS reads (globals.css), for this scene as it plays. */
-export function sceneVars(scene: Scene): Record<string, string> {
-  const whole = slot(scene, 0, INK_MS);
-  const vars: Record<string, string> = {
-    "--ink-delay": `${Math.round(whole.delay)}ms`,
-    "--ink-ms": `${Math.round(whole.dur)}ms`,
-    "--ink-bloom-ms": `${Math.round(slot(scene, 0, BLOOM_MS).dur)}ms`,
-    "--ink-bloom-to": `${BLOOM_TO * 100}%`,
+/** Everything the canvas needs to draw `scene` (`ink-canvas`), in its padding box's CSS px at `scale`. */
+export function inkData(scene: Scene, colours: InkColours, scale: number): InkPlateData {
+  return {
+    w: scene.w,
+    h: scene.h,
+    scale,
+    times: { inkMs: INK_MS, bleedMs: BLEED_MS },
+    strokes: scene.strokes.map((s) => ({ body: s.brush.body, bristles: s.brush.bristles, ink: s.ink, start: s.start, dur: s.dur })),
+    reveals: scene.reveals,
+    bleedPx: BLEED_PX,
+    bleedInk: BLEED_INK,
+    bristleInk: BRISTLE_INK,
+    wipe: {
+      start: WIPE_FROM_MS,
+      dur: WIPE_MS,
+      ease: WIPE_EASE,
+      paper: colours.paper,
+      pigments: scene.pigments.map((p) => colours.pigments[p] ?? colours.ink),
+    },
+    art: scene.art,
+    name: scene.name ? { x: scene.name.x, y: scene.name.y - scene.name.h / 2, w: scene.name.w, h: scene.name.h } : null,
+    nameInk: NAME_INK,
+    ink: colours.ink,
   };
-  scene.blooms.forEach((b, i) => {
-    vars[`--ink-at-${i + 1}`] = scene.bloomAt[i] ?? "50% 50%";
-    vars[`--ink-bloom-${i + 1}-delay`] = `${Math.round(slot(scene, b.start, BLOOM_MS).delay)}ms`;
-  });
-  return vars;
 }
 
-/** The ink and the pigment over a plate while it paints in or erases. Unmounted once it is whole again. */
-export function InkLayer({ scene, sketch }: { scene: Scene; sketch: string | null }) {
-  const maskId = `ink${useId().replace(/[^\w-]/g, "")}`;
-  const { w, h } = scene;
-  return (
-    <span data-ink-layer aria-hidden className="pointer-events-none absolute inset-0">
-      <svg width={w} height={h} className="absolute inset-0 overflow-visible mix-blend-multiply">
-        {scene.blooms.map((b, i) => (
-          <g
-            key={i}
-            style={{
-              transformOrigin: `${b.cx}px ${b.cy}px`,
-              animation: play(scene, "ink-spread", b.start, BLOOM_MS, "var(--ink-bloom-ease)"),
-            }}
-          >
-            <path
-              d={b.blot}
-              vectorEffect="non-scaling-stroke"
-              style={{
-                fill: `var(--pigment-${b.pigment})`,
-                stroke: `var(--pigment-${b.pigment})`,
-                strokeWidth: PIGMENT_EDGE_PX,
-                animation: play(scene, "ink-pigment", b.start, BLOOM_MS, "linear"),
-              }}
-            />
-          </g>
-        ))}
-      </svg>
-      <svg width={w} height={h} className="absolute inset-0 overflow-visible" style={{ color: "var(--foreground)" }}>
-        <defs>
-          <mask
-            id={maskId}
-            maskUnits="userSpaceOnUse"
-            x={-w * MASK_REACH}
-            y={-h * MASK_REACH}
-            width={w * (1 + 2 * MASK_REACH)}
-            height={h * (1 + 2 * MASK_REACH)}
-          >
-            {scene.reveals.map((r, i) => (
-              <path
-                key={i}
-                d={r.d}
-                fill="none"
-                stroke="#fff"
-                strokeWidth={r.width}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeDasharray={`${r.len} ${r.len + 2 * r.width}`}
-                style={
-                  {
-                    "--ink-len": `${(r.len + r.width).toFixed(1)}px`,
-                    animation: play(scene, "ink-draw", r.start, r.dur, "var(--ink-brush-ease)"),
-                  } as CSSProperties
-                }
-              />
-            ))}
-          </mask>
-        </defs>
-        <g mask={`url(#${maskId})`} style={{ animation: play(scene, "ink-resolve", 0, INK_MS, "linear") }}>
-          {sketch && scene.art && (
-            <image href={sketch} x={scene.art.x} y={scene.art.y} width={scene.art.w} height={scene.art.h} preserveAspectRatio="none" />
-          )}
-          {scene.strokes.map((s, i) => (
-            <g key={i}>
-              <path
-                d={s.brush.body}
-                fill="none"
-                stroke="currentColor"
-                strokeWidth={BLEED_PX}
-                strokeOpacity={BLEED_INK}
-                strokeLinejoin="round"
-                style={{ animation: play(scene, "ink-bleed", s.start + s.dur / 2, BLEED_MS, "ease-out") }}
-              />
-              <path d={s.brush.body} fill="currentColor" fillOpacity={s.ink} />
-              {s.brush.bristles.map((b, j) => (
-                <path key={j} d={b} fill="currentColor" fillOpacity={BRISTLE_INK} />
-              ))}
-            </g>
-          ))}
-          {scene.name && (
-            <text
-              x={scene.name.x}
-              y={scene.name.y}
-              dominantBaseline="central"
-              fill="currentColor"
-              fillOpacity={NAME_INK}
-              style={scene.name.font}
-            >
-              {scene.name.text}
-            </text>
-          )}
-        </g>
-      </svg>
-    </span>
-  );
+/**
+ * The canvas a plate's ink is drawn on while it paints in or erases (`ink-renderer`), over the whole plate. Unmounted
+ * once the plate is whole again; a new paint gets a new canvas (one can be handed to a worker only once).
+ */
+export function InkLayer({ scene }: { scene: Scene }) {
+  return <canvas data-ink-layer aria-hidden className="pointer-events-none absolute inset-0" style={{ width: scene.w, height: scene.h }} />;
 }
