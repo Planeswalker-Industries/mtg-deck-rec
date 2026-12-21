@@ -1,13 +1,14 @@
 "use client";
 
 import type { MouseEvent, ReactNode } from "react";
-import type { CardSummary } from "@mtg/core/contract";
+import type { CardSummary, Finish } from "@mtg/core/contract";
 import { Check, X } from "lucide-react";
 import { cn } from "cn";
 import type { Route } from "next";
 import Link from "next/link";
 import { displayName } from "@/lib/cards";
 import { CardBack } from "@/components/deck/card-back";
+import { FoilCard } from "./foil-card";
 import { DealtCard } from "./dealt-card";
 import { ZoomableCard, type ZoomPrintings } from "./card-zoom";
 import { OwnedCorner } from "./owned-corner";
@@ -37,6 +38,8 @@ export interface PocketItem {
   footer?: ReactNode;
   /** The pocket's `data-tour` id, for the tours: on the part a tap selects or follows. */
   tourTarget?: string;
+  /** The owned copy's finish: a foil or etched one shines in the pocket and tilts once enlarged. */
+  finish?: Finish | undefined;
   /** Printings the enlarged card flips through (the collection's owned printings); needs `zoomable`. */
   printings?: () => ZoomPrintings | undefined;
 }
@@ -183,15 +186,17 @@ export function PocketGrid({
       <ul aria-label={label} className={GRID_COLUMNS}>
         {items.map((item, index) => {
           const image = (
-            <MarkedImage
-              card={item.card}
-              mark={item.mark}
-              owned={item.owned ?? false}
-              found={item.found ?? false}
-              // Pressable zoomable pockets put the magnifier in the image's top-left corner.
-              belowZoom={zoomable && (onSelect !== undefined || item.href !== undefined)}
-              deferFace={deferFaces}
-            />
+            <FoilCard finish={item.finish}>
+              <MarkedImage
+                card={item.card}
+                mark={item.mark}
+                owned={item.owned ?? false}
+                found={item.found ?? false}
+                // Pressable zoomable pockets put the magnifier in the image's top-left corner.
+                belowZoom={zoomable && (onSelect !== undefined || item.href !== undefined)}
+                deferFace={deferFaces}
+              />
+            </FoilCard>
           );
           const name = (
             <>
@@ -251,6 +256,7 @@ export function PocketGrid({
                 <div className="rounded-lg p-1 transition-colors hover:bg-sleeve/70">
                   <ZoomableCard
                     card={item.card}
+                    finish={item.finish}
                     printings={item.printings}
                     href={item.href}
                     magnifier
@@ -276,6 +282,7 @@ export function PocketGrid({
                 <ZoomableCard
                   card={item.card}
                   trigger={onSelect ? "icon" : "tap"}
+                  finish={item.finish}
                   printings={item.printings}
                   href={onSelect ? undefined : item.href}
                   magnifier={!onSelect && item.href !== undefined}

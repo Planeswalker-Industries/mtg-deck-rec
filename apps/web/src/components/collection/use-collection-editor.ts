@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { CardSummary, PrintingChoice } from "@mtg/core/contract";
 import { setCardQuantity } from "@mtg/core/collection";
+import { MAX_CARD_COPIES } from "@mtg/core/schemas";
 import { getApis } from "@/lib/api/client";
 import { setBrowserPrintingChoice } from "@/lib/collection-display-prefs";
 import { loadCollection, saveCollection, updateCollectionRows } from "@/lib/collection-store";
@@ -51,9 +52,11 @@ export function useCollectionEditor(initial: CollectionViewItem[], where: "brows
   const [waiting, setWaiting] = useState(0);
   const timers = useRef(new Map<number, ReturnType<typeof setTimeout>>());
   /** The count each waiting card will be written at, so leaving the page can write it rather than drop it. */
-  const waitingWrites = useRef(new Map<number, { card: CardSummary; quantity: number }>());
+  const waitingWrites = useRef(new Map<number, CollectionViewItem>());
   /** The item each card was when its first unsaved change was made, to go back to if the write fails. */
   const before = useRef(new Map<number, CollectionViewItem | null>());
+  /** A second count can reach the queue while the first is still saving. Only the last failure rolls back the UI. */
+  const writing = useRef(new Map<number, { saved: CollectionViewItem | null; remaining: number }>());
   const canCreate = useRef(starting);
   const created = useRef(false);
   const activeWrites = useRef(0);
@@ -76,7 +79,12 @@ export function useCollectionEditor(initial: CollectionViewItem[], where: "brows
       return next ? list.with(index, next) : list.toSpliced(index, 1);
     });
 
-  async function write(card: CardSummary, quantity: number) {
+  async function write(item: CollectionViewItem) {
+    const { catalogCard: card, quantity } = item;
+    const batch = writing.current.get(card.id) ?? { saved: before.current.get(card.id) ?? null, remaining: 0 };
+    batch.remaining++;
+    writing.current.set(card.id, batch);
+    before.current.delete(card.id);
     activeWrites.current++;
     setSaving((n) => n + 1);
     // Once a removal is on its way Undo can't stop it: the toast says it is saving instead.
@@ -105,15 +113,19 @@ export function useCollectionEditor(initial: CollectionViewItem[], where: "brows
       }
       canCreate.current = false;
       if (starting) created.current = true;
-      before.current.delete(card.id);
+      batch.saved = quantity > 0 ? item : null;
     } catch (err) {
       failed = true;
       reportClientError("collection.editQuantity", err, { context: { cardId: card.id, quantity } });
-      const previous = before.current.get(card.id);
-      before.current.delete(card.id);
-      replace(card.id, previous ?? null);
-      setNotice({ kind: "error", message: `${displayName(card)}: ${err instanceof Error ? err.message : "couldn't be saved."}` });
+      if (batch.remaining === 1) {
+        if (waitingWrites.current.has(card.id)) before.current.set(card.id, batch.saved);
+        else {
+          replace(card.id, batch.saved);
+          setNotice({ kind: "error", message: `${displayName(card)}: ${err instanceof Error ? err.message : "couldn't be saved."}` });
+        }
+      }
     } finally {
+      if (--batch.remaining === 0) writing.current.delete(card.id);
       release();
       setSaving((n) => n - 1);
       activeWrites.current--;
@@ -128,7 +140,8 @@ export function useCollectionEditor(initial: CollectionViewItem[], where: "brows
     }
   }
 
-  function schedule(card: CardSummary, quantity: number, delayMs: number) {
+  function schedule(item: CollectionViewItem, delayMs: number) {
+    const card = item.catalogCard;
     const timer = timers.current.get(card.id);
     if (timer) clearTimeout(timer);
     timers.current.set(
@@ -137,41 +150,50 @@ export function useCollectionEditor(initial: CollectionViewItem[], where: "brows
         timers.current.delete(card.id);
         waitingWrites.current.delete(card.id);
         setWaiting(timers.current.size);
-        void write(card, quantity);
+        void write(item);
       }, delayMs),
     );
-    waitingWrites.current.set(card.id, { card, quantity });
+    waitingWrites.current.set(card.id, item);
     setWaiting(timers.current.size);
   }
 
-  /** Puts a card back as it was before its unsaved changes, and drops the write that was waiting. */
-  function undo(card: CardSummary) {
+  /** Undo only the removal. A count entered just before it may still need its own write. */
+  function undo(card: CardSummary, removed: CollectionViewItem) {
+    if (waitingWrites.current.get(card.id)?.quantity !== 0) return;
+    replace(card.id, removed);
+    if (before.current.get(card.id)?.quantity !== removed.quantity) {
+      setNotice({ kind: "saving" });
+      schedule(removed, WRITE_DEBOUNCE_MS);
+      return;
+    }
     const timer = timers.current.get(card.id);
     if (timer) clearTimeout(timer);
     timers.current.delete(card.id);
     waitingWrites.current.delete(card.id);
     setWaiting(timers.current.size);
     setNotice(null);
-    if (!before.current.has(card.id)) return;
-    replace(card.id, before.current.get(card.id) ?? null);
     before.current.delete(card.id);
   }
 
   function setQuantity(card: CardSummary, quantity: number) {
-    const next = Math.max(0, quantity);
+    if (!Number.isInteger(quantity) || quantity < 0 || quantity > MAX_CARD_COPIES) return;
     const current = items.find((i) => i.catalogCard.id === card.id) ?? null;
+    if ((current?.quantity ?? 0) === quantity) return;
     const owned = current && current.quantity > 0 ? current : null;
     if (!before.current.has(card.id)) before.current.set(card.id, owned);
-    const updated = current ? withQuantity(current, next) : next > 0 ? newItem(card, next) : null;
+    // Consecutive edits collapse to one write. Derive from the same original printings as that
+    // write, so reducing a count and immediately raising it doesn't turn foils into plain copies.
+    const base = before.current.get(card.id) ?? current;
+    const updated = base ? withQuantity(base, quantity) : newItem(card, quantity);
     // A card at 0 stays on screen, greyed, until editing is done.
     replace(card.id, updated);
-    if (next === 0) {
-      setNotice({ kind: "removed", cardId: card.id, name: displayName(card), undo: () => undo(card) });
-      schedule(card, next, REMOVE_UNDO_MS);
+    if (quantity === 0 && owned) {
+      setNotice({ kind: "removed", cardId: card.id, name: displayName(card), undo: () => undo(card, owned) });
+      schedule(updated, REMOVE_UNDO_MS);
       return;
     }
     setNotice({ kind: "saving" });
-    schedule(card, next, WRITE_DEBOUNCE_MS);
+    schedule(updated, WRITE_DEBOUNCE_MS);
     // A card new to the collection has no tags or rules text yet: fetch them so the search finds it.
     if (!current) void fillDetail(card);
   }
@@ -207,7 +229,7 @@ export function useCollectionEditor(initial: CollectionViewItem[], where: "brows
     const pending = [...waitingWrites.current.values()];
     waitingWrites.current.clear();
     setWaiting(0);
-    for (const { card, quantity } of pending) void write(card, quantity);
+    for (const item of pending) void write(item);
   }
   const flushRef = useRef(flush);
   useEffect(() => {

@@ -77,6 +77,13 @@ test("saves a deck with its last edit, the deckbuilder saves every change, and t
   await signet.click();
   await expect(signet).toHaveCount(0);
   await expect(page.getByText("All changes saved")).toBeVisible({ timeout: 30_000 });
+  // Undo and redo still work after an autosave, and each goes through the same save path.
+  await page.getByRole("button", { name: "Undo removing Arcane Signet" }).click();
+  await expect(signet).toBeVisible();
+  await expect(page.getByText("All changes saved")).toBeVisible({ timeout: 30_000 });
+  await page.getByRole("button", { name: "Redo removing Arcane Signet" }).click();
+  await expect(signet).toHaveCount(0);
+  await expect(page.getByText("All changes saved")).toBeVisible({ timeout: 30_000 });
   // The account has it: a fresh load no longer has the card.
   await page.reload();
   await expect(anyRemove).toBeVisible({ timeout: 30_000 });

@@ -283,6 +283,27 @@ around it uses the shared language.
   `usePlatePresence` which groups are on the page (`mounted`: not a closed group's). Plates are memoised: give a long
   list stable callbacks (`useKeyedCallback`) and filter it from deferred values (`useDeferredValue`), so a change
   re-renders only the plates it touches and never stalls the page.
+- **Foils in the collection.** `FoilCard` reflects the owned printing's finish even when its price is unknown. Pair
+  the reflection with a visible Foil or Etched label (`FinishInk`, "Also foil" included): a sparkle, then the word in
+  the finish's own ink (the sheen's hues darkened, or bronze to dark gold, every stop AA on paper and sleeve), which
+  the card's light crosses once as the card sweeps and at no other time. Leave the artist line clear. A foil shines as
+  a rainbow; an etched card is matte brushed metal instead (fine hairlines in pale gold, bronze and steel under one
+  broad, soft band of light that slides as the card tilts), never a rainbow or a mirror shine. The finish shows once
+  the card's face does, never over its back or while it turns over. Grid cards stay still, but a streak of light
+  (white on a foil, pale gold on an etched card) sits on their reflection, and on a foil list row's art, at a place
+  set by where the card is on the screen: a soft highlight at rest that brightens while the page scrolls and crosses
+  the card as it travels up the screen, never popping in. A foil that first comes into view while the page is at rest
+  sweeps once with the same streak, and choosing Foil or Etched in the Finish filter sweeps the ones in view again:
+  one diagonal wave across the screen, never a flash per card. Only the enlarged card and the list preview track the
+  pointer: as they tilt, the edges turned toward the light catch a thin rim of it (none on a card lying flat or face
+  down) and the card's shadow slides the other way and softens (deeper and wider on the zoom's dark layer; on paper it
+  stands in for `shadow-lift`). An enlarged card the player opened catches the light once as each face lands (opened,
+  another printing, turned over); one a resting mouse opened, and the preview, never do. In the enlarged view a quick
+  swipe changes printings, while holding and sliding anywhere tilts the card; a hold that stays still is a tap. On a
+  phone or tablet (no hover) an opened foil also tilts with the device, from however it was held when the card opened;
+  a held finger wins. In a browser that asks first, only a "Tilt with your phone" button under the card asks, never
+  the opening tap, and the answer holds until the page reloads. A mouse or touchpad never hands the tilt to a sensor.
+  Reduced motion keeps the finish visible and the card still, with no glint, sweep, flash, rim or phone tilt.
 
 ## 5. The journey, swipes and tours
 

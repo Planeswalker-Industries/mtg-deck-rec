@@ -418,6 +418,8 @@ export interface DeckForEdit {
   deck: DeckInput;
   /** Every card in the deck, for names and images. */
   cards: CardSummary[];
+  /** Explicit list choices can be restored even after an autosave deleted the card's row. */
+  listed: DeckPrinting[];
   /** Each commander's and the companion's artist, so the editor's header can credit the art it shows. */
   artists: Record<number, string | null>;
 }
@@ -465,6 +467,10 @@ export async function loadDeckForEdit(db: AuthClient, code: string, userId: stri
     },
     // Each card in the art the deck was saved with (v51); a card in two sections takes its first row's.
     cards: [...found.values()].map((row) => cardAsPrinting(toCardSummary(row), printingOf(row.id))),
+    listed: [...found.values()].flatMap((row) => {
+      const printing = printingOf(row.id);
+      return printing?.fromList ? [{ cardId: row.id as CardId, printingId: printing.printingId }] : [];
+    }),
     artists: Object.fromEntries(
       kept
         .filter((r) => r.section !== "main")

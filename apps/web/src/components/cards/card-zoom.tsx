@@ -5,10 +5,12 @@ import { createPortal } from "react-dom";
 import type { Route } from "next";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowRight, ChevronLeft, ChevronRight, X, ZoomIn } from "lucide-react";
-import type { CardSummary } from "@mtg/core/contract";
+import { ArrowRight, ChevronLeft, ChevronRight, RotateCcw, Smartphone, X, ZoomIn } from "lucide-react";
+import { useReducedMotion } from "motion/react";
+import type { CardSummary, Finish } from "@mtg/core/contract";
 import { cn } from "cn";
 import { useShownCard } from "./card-printings";
+import { FoilCard, useTiltSensor } from "./foil-card";
 import { DealtCard } from "./dealt-card";
 import { displayName } from "@/lib/cards";
 import { leaveOverlays, useCloseOnBack } from "@/lib/close-on-back";
@@ -25,6 +27,9 @@ const DISMISS_CLICK_GRACE_MS = 400;
 /** A horizontal drag at least this long on the enlarged card flips to the next printing, not a tap that closes it. */
 const SWIPE_MIN_PX = 40;
 
+/** A press on a foil that moves at least this far is tilting it, not a tap: a still finger wobbles a few pixels. */
+const TILT_MIN_PX = 8;
+
 /**
  * The magnifier in a card's top-left corner: an onyx dot with a brass glass, as on the wood (espresso, `--primary`,
  * would vanish on the dark ground). Always shown where there is no hover (touch); a mouse reveals it on hover.
@@ -36,6 +41,7 @@ const MAGNIFIER = cn(
 
 /** One printing the enlarged card can show: the card as that printing, and the line under it saying which it is. */
 export interface ZoomPrinting {
+  finish?: Finish;
   card: CardSummary;
   label: string;
 }
@@ -88,6 +94,7 @@ export function ZoomableCard({
   face = "front",
   hover = true,
   tourTarget,
+  finish,
   printings,
   href,
   magnifier = false,
@@ -113,6 +120,8 @@ export function ZoomableCard({
    * until Escape. A click or tap still opens it.
    */
   hover?: boolean;
+  /** The owned copy's finish: a foil or etched card shines and tilts once enlarged. */
+  finish?: Finish | undefined;
   /**
    * Printings to flip through once enlarged by a press (the collection's owned printings). A function, so a grid of a
    * thousand cards builds them only for the card that opens.
@@ -237,6 +246,7 @@ export function ZoomableCard({
           card={card}
           face={face}
           passThrough={openBy === "hover"}
+          finish={finish}
           printings={openBy === "press" ? printings?.() : undefined}
           href={openBy === "press" ? href : undefined}
           onClose={(byPointer) => setOpen(null, byPointer)}
@@ -257,6 +267,7 @@ export function CardZoomLayer({
   face = "front",
   passThrough = false,
   footer,
+  finish,
   printings,
   href,
   onClose,
@@ -267,6 +278,7 @@ export function CardZoomLayer({
   footer?: ReactNode;
   /** The card's page: pressing the enlarged card opens it. Ignored on the hover-opened copy, which no press reaches. */
   href?: string | undefined;
+  finish?: Finish | undefined;
   printings?: ZoomPrintings | undefined;
   /** `byPointer`: closed by a press, whose leftover click must not reopen the card. */
   onClose: (byPointer: boolean) => void;
@@ -279,7 +291,29 @@ export function CardZoomLayer({
   const scoped = useShownCard(card);
   const router = useRouter();
   const pageHref = passThrough ? undefined : href;
+  const collectionZoom = finish !== undefined || options.some((p) => p.finish !== undefined);
+  const shownFinish = showing?.finish ?? finish;
+  const reflective = shownFinish === "foil" || shownFinish === "etched";
   const shownCard = showing?.card ?? scoped;
+  const [turned, setTurned] = useState(false);
+  const canTurn = collectionZoom && !passThrough && Boolean(shownCard.images?.back);
+  // The phone's tilt moves an opened foil once the browser allows it; where it asks first, a control asks (never on open).
+  const tiltSensor = useTiltSensor();
+  const reduceMotion = useReducedMotion() ?? false;
+  const askForTilt = reflective && !passThrough && !reduceMotion ? tiltSensor.ask : undefined;
+  const shownFace = canTurn && turned ? "back" : face;
+  const layer = useRef<HTMLDivElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  // A hover preview leaves focus alone. A collection zoom opened deliberately owns Tab until dismissed.
+  useEffect(() => {
+    if (!collectionZoom || passThrough) return;
+    const previous = document.activeElement;
+    closeButton.current?.focus({ preventScroll: true });
+    return () => {
+      if (previous instanceof HTMLElement && previous.isConnected) previous.focus({ preventScroll: true });
+    };
+  }, [collectionZoom, passThrough]);
+
   const name = displayName(card);
   // Closing hands the printing showing to onPick first, whichever way it closes (a press, Escape, Back).
   const close = useRef(onClose);
@@ -296,14 +330,24 @@ export function CardZoomLayer({
   useEffect(() => {
     stepRef.current = step;
   });
-  /** Where a press on the layer started, to tell a swipe from a tap; `swiped` swallows the click a swipe leaves. */
-  const pressX = useRef<number | null>(null);
+  /**
+   * Where a press on the layer started, to tell a swipe from a tap, and whether it has moved far enough to tilt a foil;
+   * `swiped` swallows the click a swipe or a tilt leaves.
+   */
+  const press = useRef<{ x: number; y: number; start: number; moved: boolean } | null>(null);
   const swiped = useRef(false);
   useEffect(() => {
     // Capture, so the swipe view's arrow keys never fire while the enlarged card is up, and Escape closes the card
     // rather than the sheet it was opened over. With printings to flip, the arrow keys flip them.
     function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") close.current(false);
+      if (e.key === "Tab" && collectionZoom && !passThrough) {
+        const controls = layer.current?.querySelectorAll<HTMLElement>('button, a:not([tabindex="-1"])');
+        if (!controls?.length) return;
+        const first = controls[0]!;
+        const last = controls[controls.length - 1]!;
+        if (document.activeElement !== (e.shiftKey ? first : last)) return;
+        (e.shiftKey ? last : first).focus();
+      } else if (e.key === "Escape") close.current(false);
       else if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
       else if ((latest.current.printings?.options.length ?? 0) > 1) stepRef.current(e.key === "ArrowLeft" ? -1 : 1);
       e.stopPropagation();
@@ -316,15 +360,11 @@ export function CardZoomLayer({
       window.removeEventListener("keydown", onKey, true);
       document.body.style.overflow = previousOverflow;
     };
-  }, []);
+  }, [collectionZoom, passThrough]);
   // A hover-opened copy follows the mouse; only a pressed-open card is something Back should close.
   useCloseOnBack(!passThrough, () => close.current(false));
   const dismiss = (e: { stopPropagation: () => void }) => {
     e.stopPropagation();
-    if (swiped.current) {
-      swiped.current = false;
-      return;
-    }
     close.current(true);
   };
   /**
@@ -334,56 +374,84 @@ export function CardZoomLayer({
    */
   const openPage = (e: MouseEvent<HTMLAnchorElement>) => {
     e.stopPropagation();
-    if (swiped.current) {
-      swiped.current = false;
-      e.preventDefault();
-      return;
-    }
     if (pageHref === undefined || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
     leaveOverlays(() => router.replace(pageHref as Route));
   };
+  // Only a card opened on purpose flashes and follows the phone's tilt: a mouse browsing a grid opens copy after copy,
+  // which must not flash in turn.
   const enlarged = (
-    <DealtCard
-      key={shownCard.images?.front.large ?? shownCard.id}
-      card={shownCard}
-      face={face}
-      variant="large"
-      alt={`${name}, enlarged`}
-      sizes="(max-width: 480px) 90vw, 384px"
-      eager
-      alwaysTurn
-    />
+    <FoilCard finish={shownFinish} interactive flash={!passThrough} sensor={!passThrough} onDark>
+      <DealtCard
+        key={shownCard.images?.front.large ?? shownCard.id}
+        card={shownCard}
+        face={shownFace}
+        variant="large"
+        alt={canTurn && shownFace === "back" ? `${name}, back face, enlarged` : `${name}, enlarged`}
+        sizes="(max-width: 480px) 90vw, 384px"
+        eager
+        alwaysTurn
+      />
+    </FoilCard>
   );
   // Into the body: the swipe view animates cards with transforms, and a transformed ancestor would make this "fixed"
   // layer cover only the card itself, letting a dismissing press through to whatever sits below.
   return createPortal(
     <div
+      ref={layer}
       role="dialog"
       aria-modal="true"
       aria-label={`${name}, enlarged`}
       {...{ [ZOOM_LAYER_ATTRIBUTE]: "" }}
       // Closing waits for the click: unmounting on pointerdown would hand the click that follows to whatever the
       // layer was covering. The pointer events are swallowed so the card below never starts a drag.
-      onPointerDown={(e) => {
-        e.stopPropagation();
-        pressX.current = e.clientX;
-        // A touch swipe leaves no click to clear the flag; a new press starts fresh.
+      onPointerDown={(e) => e.stopPropagation()}
+      onPointerDownCapture={(e) => {
+        if (!e.isPrimary || (!reflective && !flippable)) return;
+        press.current = { x: e.clientX, y: e.clientY, start: e.timeStamp, moved: false };
         swiped.current = false;
       }}
-      onPointerUp={(e) => {
-        const from = pressX.current;
-        pressX.current = null;
-        if (!flippable || from === null || Math.abs(e.clientX - from) < SWIPE_MIN_PX) return;
+      onPointerMoveCapture={(e) => {
+        const from = press.current;
+        if (!reflective || !e.isPrimary || !from || Math.hypot(e.clientX - from.x, e.clientY - from.y) <= TILT_MIN_PX) return;
+        from.moved = true;
         swiped.current = true;
-        step(e.clientX < from ? 1 : -1);
       }}
+      onPointerCancel={() => {
+        press.current = null;
+      }}
+      onPointerUpCapture={(e) => {
+        const from = press.current;
+        if (!e.isPrimary || !from) return;
+        press.current = null;
+        // A foil held and slid belongs to the finger, even if the gesture started on a control: it tilted, so it neither
+        // flips the printing nor presses anything. A finger held still is still a press, so a slow tap on Close works.
+        if (reflective && e.pointerType !== "mouse" && from.moved && e.timeStamp - from.start >= TAP_MAX_MS) return;
+        const dx = e.clientX - from.x;
+        if (!flippable || Math.abs(dx) < SWIPE_MIN_PX || Math.abs(dx) < Math.abs(e.clientY - from.y)) return;
+        swiped.current = true;
+        step(dx < 0 ? 1 : -1);
+      }}
+      onClickCapture={(e) => {
+        if (!swiped.current || e.detail === 0) return;
+        swiped.current = false;
+        e.preventDefault();
+        e.stopPropagation();
+      }}
+      onContextMenu={
+        reflective
+          ? (e) => {
+              if ("pointerType" in e.nativeEvent && e.nativeEvent.pointerType === "touch") e.preventDefault();
+            }
+          : undefined
+      }
       onTouchStart={(e) => e.stopPropagation()}
       onClick={dismiss}
       className={cn(
         "fixed inset-0 z-70 overflow-y-auto overscroll-contain bg-(--wood-bar)/85",
         // Without a footer nothing in the layer scrolls, and a touch must not pan the page.
         footer === undefined && "touch-none",
+        reflective && "select-none [-webkit-touch-callout:none]",
         // A Radix modal turns pointer events off on the body; a pressed-open card has to take them back.
         passThrough ? "pointer-events-none" : "pointer-events-auto",
       )}
@@ -395,7 +463,13 @@ export function CardZoomLayer({
             className={cn(
               "max-h-[78dvh] [&_img]:mx-auto [&_img]:max-h-[78dvh] [&_img]:w-auto",
               // The ‹ › take their room from the card's width on a phone.
-              flippable ? "w-[min(72vw,24rem)]" : "w-[min(90vw,24rem)]",
+              collectionZoom
+                ? flippable
+                  ? "w-[min(24rem,100vw_-_7.5rem,(100dvh_-_11rem)*0.71)]"
+                  : "w-[min(24rem,90vw,(100dvh_-_8rem)*0.71)]"
+                : flippable
+                  ? "w-[min(72vw,24rem)]"
+                  : "w-[min(90vw,24rem)]",
             )}
           >
             {pageHref === undefined ? (
@@ -425,22 +499,65 @@ export function CardZoomLayer({
             </span>
           </p>
         )}
+        {(reflective || (collectionZoom && flippable)) && !passThrough && (
+          <p className={cn("text-center text-sm text-(--wood-ink)", !reflective && "invisible", showing && "motion-reduce:hidden")}>
+            {!showing && (shownFinish === "foil" ? "Foil" : "Etched")}
+            <span className="motion-reduce:hidden">
+              {!showing && " · "}
+              <span className="[@media(hover:hover)]:hidden">
+                {tiltSensor.following ? "Tilt your phone, or hold and slide" : "Hold and slide anywhere to tilt"}
+              </span>
+              <span className="[@media(hover:none)]:hidden">Move your pointer to tilt</span>
+            </span>
+          </p>
+        )}
         {footer !== undefined ? (
           <div className="w-[min(90vw,24rem)]" onClick={(e) => e.stopPropagation()}>
             {footer}
           </div>
         ) : (
           !passThrough && (
-            <div className="flex items-center gap-2">
-              <button type="button" onClick={dismiss} className={LAYER_BUTTON}>
+            // Tilt with your phone joins Close, Show back and Card page only until the player answers; on a phone it wraps
+            // onto a line of its own rather than squeezing the others. The row gap keeps the 44 px touch targets apart.
+            <div className={cn("flex flex-wrap items-center justify-center gap-2 gap-y-3", canTurn && "max-[360px]:[&>*]:px-2")}>
+              <button ref={closeButton} type="button" onClick={dismiss} className={LAYER_BUTTON}>
                 <X aria-hidden className="size-4" />
                 Close
               </button>
+              {canTurn && (
+                <button
+                  type="button"
+                  className={LAYER_BUTTON}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    setTurned(!turned);
+                  }}
+                >
+                  <RotateCcw aria-hidden className="size-4 max-[360px]:hidden" />
+                  {turned ? "Show front" : "Show back"}
+                </button>
+              )}
               {pageHref !== undefined && (
                 <Link href={pageHref as Route} onClick={openPage} className={LAYER_BUTTON}>
                   Card page
                   <ArrowRight aria-hidden className="size-4" />
                 </Link>
+              )}
+              {/* Last, so on a phone it is the one that wraps and the usual three keep their line. */}
+              {askForTilt && (
+                <button
+                  type="button"
+                  className={LAYER_BUTTON}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    // The control goes once pressed: keep a keyboard player's focus inside the layer.
+                    if (document.activeElement === event.currentTarget) closeButton.current?.focus({ preventScroll: true });
+                    askForTilt();
+                  }}
+                >
+                  <Smartphone aria-hidden className="size-4" />
+                  Tilt with your phone
+                </button>
               )}
             </div>
           )
