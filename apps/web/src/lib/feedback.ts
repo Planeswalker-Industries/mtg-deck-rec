@@ -9,6 +9,13 @@ export function feedbackFromPath(value: string | string[] | undefined): string {
   return path && PAGE_PATH.test(path) && !path.startsWith("//") && path.length <= MAX_FEEDBACK_PATH_CHARS ? path : "/";
 }
 
+/**
+ * `rel` for every link to the feedback page. The form is noindex and each page links to it with its own `from`, so
+ * followed links would have search engines fetch one empty address per card and commander page. Not a robots.txt rule:
+ * that would hide the noindex.
+ */
+export const FEEDBACK_LINK_REL = "nofollow";
+
 /** The feedback page, told which page the report is about. */
 export function feedbackHref(fromPath: string): `/feedback?from=${string}` {
   return `/feedback?from=${encodeURIComponent(feedbackFromPath(fromPath))}`;
