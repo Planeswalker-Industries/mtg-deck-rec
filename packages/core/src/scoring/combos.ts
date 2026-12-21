@@ -132,7 +132,8 @@ const creatureTypes = (typeLine: string): string[] => typeLine.split(' — ')[1]
 /**
  * The ways to win a pool supports, from data only: Spellbook combos of at most `maxComboPieces` named pieces, needing
  * no notable setup, whose results end the game (combat results only with a creature to attack with), and combat or drain finishes made of the
- * cards Tagger puts in each win role (`winRoutes.tagIds`) once the board is wide enough. A combo carries its result
+ * cards Tagger puts in each win role (`winRoutes.tagIds`) once the board is wide enough. The board is the cards `onBoard`
+ * accepts: Build passes the cards it holds plus a forecast of those it would take. A combo carries its result
  * weight (`scoring.combos.resultClasses`); a non-combo finish carries none, so strategy and card quality order it.
  * No rules: no routes.
  */
@@ -142,14 +143,14 @@ export function winRoutes(
   pool: readonly number[],
   type: (id: number) => string,
   settings: ScoringConfig['combos'],
-  held: (id: number) => boolean,
+  onBoard: (id: number) => boolean,
 ): (WinPlan & { weight: number })[] {
   const config = facts.rules.winRoutes;
   if (!config) return [];
   const patterns = routePatterns(config);
   const routes: (WinPlan & { weight: number })[] = [];
   const isCreature = (id: number) => /\bCreature\b/.test(type(id));
-  const creatures = pool.filter((id) => held(id) && isCreature(id));
+  const creatures = pool.filter((id) => onBoard(id) && isCreature(id));
   for (const c of combos) {
     // Setup Spellbook lists beyond the pieces can't be promised by a deck list.
     if (!c.pieces.length || c.pieces.length > config.maxComboPieces || c.notableSetup) continue;
@@ -184,7 +185,7 @@ export function winRoutes(
           reason: 'Create waves of tokens that damage each opponent on entry',
         });
   // Death triggers need renewable fodder: a token engine already in the deck.
-  if (engines.some(held))
+  if (engines.some(onBoard))
     for (const payoff of inRole('deathDrain'))
       for (const outlet of inRole('sacrificeOutlet'))
         if (outlet !== payoff)

@@ -283,10 +283,26 @@ function Explainer({ d }: { d: AdminBuildExplainer }) {
         </div>
       </section>
 
-      <section aria-labelledby="bx-roles" className={SECTION}>
+      <section aria-labelledby="bx-power" className={SECTION}>
         <p className={STEP}>Step 5</p>
+        <h2 id="bx-power" className={SECTION_TITLE}>
+          Power first, at bracket 3 and up
+        </h2>
+        <ol className={LIST}>
+          <li>After the kept cards, reserve one supported win route whole: a combo, or a combat or drain finish.</li>
+          <li>
+            Nothing but the kept cards is in yet, so a combat or drain finish reads a forecast board: the best cards the build would take
+            for the spell slots left, creatures only up to the low edge of their band.
+          </li>
+          <li>Then the bracket&apos;s Game Changers, best first, above the quality floor and within the bracket&apos;s allowance.</li>
+        </ol>
+        <p className={PROSE}>Everything after builds around these cards and counts them toward its lines.</p>
+      </section>
+
+      <section aria-labelledby="bx-roles" className={SECTION}>
+        <p className={STEP}>Step 6</p>
         <h2 id="bx-roles" className={SECTION_TITLE}>
-          Role quotas first
+          Role quotas
         </h2>
         <ol className={LIST}>
           <li>Find the role furthest below its target, as a share of the target.</li>
@@ -300,7 +316,7 @@ function Explainer({ d }: { d: AdminBuildExplainer }) {
       </section>
 
       <section aria-labelledby="bx-bands" className={SECTION}>
-        <p className={STEP}>Step 6</p>
+        <p className={STEP}>Step 7</p>
         <h2 id="bx-bands" className={SECTION_TITLE}>
           Card types and curve, up to the bottom of their bands
         </h2>
@@ -312,7 +328,7 @@ function Explainer({ d }: { d: AdminBuildExplainer }) {
       </section>
 
       <section aria-labelledby="bx-fill" className={SECTION}>
-        <p className={STEP}>Step 7</p>
+        <p className={STEP}>Step 8</p>
         <h2 id="bx-fill" className={SECTION_TITLE}>
           Greedy fill
         </h2>
@@ -329,7 +345,7 @@ function Explainer({ d }: { d: AdminBuildExplainer }) {
       </section>
 
       <section aria-labelledby="bx-lands" className={SECTION}>
-        <p className={STEP}>Step 8</p>
+        <p className={STEP}>Step 9</p>
         <h2 id="bx-lands" className={SECTION_TITLE}>
           Nonbasic lands, colour sources first
         </h2>
@@ -352,7 +368,7 @@ function Explainer({ d }: { d: AdminBuildExplainer }) {
       </section>
 
       <section aria-labelledby="bx-basics" className={SECTION}>
-        <p className={STEP}>Step 9</p>
+        <p className={STEP}>Step 10</p>
         <h2 id="bx-basics" className={SECTION_TITLE}>
           Basics fill the land count
         </h2>
@@ -363,7 +379,7 @@ function Explainer({ d }: { d: AdminBuildExplainer }) {
       </section>
 
       <section aria-labelledby="bx-result" className={SECTION}>
-        <p className={STEP}>Step 10</p>
+        <p className={STEP}>Step 11</p>
         <h2 id="bx-result" className={SECTION_TITLE}>
           What comes back
         </h2>

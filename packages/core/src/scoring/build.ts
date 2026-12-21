@@ -45,7 +45,7 @@ import { commanderShare, corpusComponent, neutralCorpusValue, shrunkInclusion } 
 import { effectiveCapUsd, withinBudget } from './budget';
 import { bracketExclusions, overBracket, supportsFinish, winRoutes, type WinPlan, type DeckBracketFacts } from './combos';
 import type { RoleTarget } from './cut';
-import { curveBucket, curveShortfall, deckCurve, isFrontLand, statCardType } from './curve';
+import { curveBucket, curveShortfall, deckCurve, isFrontLand, statCardType, type StatCardType } from './curve';
 import { CURVE_CARDS_OFF_MAX, CURVE_LINE, curveCardsOff } from '../journey/deck-tally';
 import { manaLetters, type ManaCard, type ManaEntry } from '../journey/mana-base';
 import {
@@ -88,28 +88,30 @@ export { pairGateRate } from './pair-gate';
  * 1. Skeleton: the land and basic land counts the commander's decks run (a typical count for its colours until they
  *    count, `app_config.scoring.build`), the role targets and the curve, and with `statTargets` the card types and
  *    curve Deck stats grades the deck against, so a build passes the check the player sees next.
- * 2. Role quotas: while a role is under its target (or its band's low edge, `roleFill`), the best card by m(c | picks)
- *    among those filling it. At 3–5 reserve a supported win route before filling card
- *    types and curve bars under the low edge of their band, the same way, without pushing another line over its own.
- * 3. Greedy fill of the remaining nonland slots: each step picks the card with the highest m(c | picks), the add score
+ * 2. Power first, at 3–5: after the kept cards, a supported win route is reserved as a unit (a combat or drain finish
+ *    reads a forecast of the board the build would take), then the bracket's Game Changers above the quality floor.
+ * 3. Role quotas: while a role is under its target (or its band's low edge, `roleFill`), the best card by m(c | picks)
+ *    among those filling it; then card types and curve bars under the low edge of their band, the same way, without
+ *    pushing another line over its own.
+ * 4. Greedy fill of the remaining nonland slots: each step picks the card with the highest m(c | picks), the add score
  *    (`weights.add`) against the deck so far, so role, curve and affinity needs move with every pick, among the cards
  *    that keep every role, card type and curve bar inside its band (any card when none does: a weak card beats an empty
  *    slot). A card that would break a bracket rule is skipped: here every rule is a limit, since the player asked for
  *    that bracket. The score is the learned row's or the blend's per mode (`build.scorer`, T127), with the pairs behind
  *    the pair gate when one is set (`gatedLifts`).
- * 4. Nonbasic lands, those making a colour still short of its source target first (Karsten's number, capped by
+ * 5. Nonbasic lands, those making a colour still short of its source target first (Karsten's number, capped by
  *    `colourSourceCaps`), leaving the basic land count; each basic goes to the colour furthest under its target, the
  *    rest split by the spells' mana symbols.
- * 5. From a collection, nonland picks go on while the collection has cards left (a weak owned card beats an empty slot),
+ * 6. From a collection, nonland picks go on while the collection has cards left (a weak owned card beats an empty slot),
  *    but nonbasic lands stop once the best one left scores under `qualityFloor`, leaving those slots to basics, unless
  *    basics can't finish the mana base: a land under the floor still goes in while a colour would stay short of its
  *    sources or the basics would sit over their band, the two lines Fix would otherwise repair with the same lands. What
  *    stays open is the feasibility report, with the Deck stats lines the collection left short, and
  *    `fill: 'value'` fills the open slots with unowned cards by score above the floor per dollar.
- * 6. A line the player opened to buying (`context.buyFor`) goes on from unowned cards, best score first, once the
+ * 7. A line the player opened to buying (`context.buyFor`) goes on from unowned cards, best score first, once the
  *    collection has no more for it: a role up to its target, a card type or curve bar up to the low edge of its band,
  *    a colour's sources from lands that make it, and nonbasic lands for 'basicLands'.
- * 7. A budget (`context.budget`, T091) holds every unowned placement to the card cap and to the spend left, which each
+ * 8. A budget (`context.budget`, T091) holds every unowned placement to the card cap and to the spend left, which each
  *    one lowers by its price; unpriced unowned cards stay out. With a collection the budget stands in for `buyFor`:
  *    every line goes on from unowned cards within it, so a spend of 0 leaves every gap a gap. What the money can't
  *    fill stays open.
@@ -132,6 +134,8 @@ const COLOURS = [...COLOR_ORDER] as ('W' | 'U' | 'B' | 'R' | 'G')[];
 /** Deck stats line keys a build reports as gaps and reads from `buyFor`, beside role ids and card types. */
 const BASIC_LANDS_LINE = 'basicLands';
 const SOURCES_PREFIX = 'sources:';
+/** The Deck stats card type the win route's board forecast counts. */
+const CREATURE_TYPE: StatCardType = 'creature';
 const MANA_SYMBOL = /\{([^}]+)\}/g;
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -674,33 +678,11 @@ export function buildDeck(input: BuildInput): BuildRanking {
   const openNonland = openPool.filter((id) => !isLand(id));
   const openLands = openPool.filter(isLand);
 
-  // Power first (T144): at bracket 3 and up the bracket's Game Changers go in before roles, card types and the curve,
-  // best first and above the quality floor, so those fills can't crowd them out. Nothing a build takes is taken out
-  // again, and they count toward every line after them. The win route follows the roles (it reads the board they make)
-  // and still comes before card types and the curve.
-  if (bracket >= 3) phase(nonlandPool, nonlandRoom, 'pick', floor, { only: isGameChanger, anyBand: true });
-
-  // Role quotas, the role furthest under its target first; a role nothing left can fill is done.
-  const quota = (t: RoleTarget) => (input.roleFill === 'lowEdge' ? Math.ceil(lowerEdge(t.target)) : Math.round(t.target));
-  const done = new Set<string>();
-  for (;;) {
-    const filled = (t: RoleTarget) => (roleCounts.get(t.roleId) ?? 0) / t.target;
-    const short = targets
-      .filter((t) => t.target > 0 && !done.has(t.roleId) && (roleCounts.get(t.roleId) ?? 0) < quota(t))
-      .sort((a, b) => filled(a) - filled(b) || a.roleId.localeCompare(b.roleId));
-    const role = short[0];
-    if (!role || !nonlandRoom()) break;
-    const before = deck.length;
-    const once = () => nonlandRoom() && deck.length === before;
-    // A role matters more than a card type's band: an over-band card still fills it when nothing else can.
-    const rule: PhaseRule = { only: (id) => (roles.get(id) ?? []).includes(role.roleId), anyBand: true };
-    phase(nonlandPool, once, 'pick', null, rule);
-    // A role opened to buying goes on from unowned cards once the collection has no more.
-    if (deck.length === before && buys(role.roleId)) phase(openNonland, once, 'fill', null, rule);
-    if (deck.length === before) done.add(role.roleId);
-  }
-  // Reserve the route as a unit. Neither a rejected line nor one of its
-  // prerequisites may consume a slot, a Game Changer or part of the budget.
+  // Power first, then build up from it: at bracket 3 and up the win route is reserved right after the kept cards, then
+  // the bracket's Game Changers go in, best first and above the quality floor, before roles, card types and the curve,
+  // so none of those fills can crowd them out. Nothing a build takes is taken out again, and every reserved card counts
+  // toward the lines after it. The route is reserved as a unit: neither a rejected line nor one of its prerequisites may
+  // consume a slot, a Game Changer or part of the budget.
   if (bracket >= 3) {
     const type = (id: number) => cards.get(id)?.summary.typeLine ?? '';
     const exactCopy = (id: number) =>
@@ -715,17 +697,34 @@ export function buildDeck(input: BuildInput): BuildRanking {
       ...pool.filter((id) => cards.has(id) && !held(id) && exactCopy(id)),
       ...openPool.filter((id) => !held(id) && canBuy(id) && exactCopy(id)),
     ]);
-    const shortfalls = roleShortfalls(roleCounts, targets);
-    const score = (id: number) => marginal(id, tracker?.of(id) ?? null, shortfalls, curveCounts);
     const mean = (ids: number[], value: (id: number) => number) => ids.reduce((sum, id) => sum + value(id), 0) / ids.length;
     const synergy = (id: number) => (commanderSet.has(id) ? 1 : (rates.get(id)?.commanderRate?.synergy ?? 0));
+    const shortfalls = roleShortfalls(roleCounts, targets);
+    const score = (id: number) => marginal(id, tracker?.of(id) ?? null, shortfalls, curveCounts);
+    // The board the route reads is a forecast: nothing but the kept cards is in yet, so a combat or drain finish judges
+    // the creatures and token engines the build would take, the best allowed nonland pool cards for the nonland slots
+    // left, creatures only up to the low edge of their Deck stats band when one is set.
+    const forecast = new Set(deck);
+    const creatureAim = typeTargets.has(CREATURE_TYPE) ? Math.ceil(lowerEdge(typeTargets.get(CREATURE_TYPE) ?? 0)) : Infinity;
+    let creaturesForecast = deck.filter((id) => statCardType(type(id)) === CREATURE_TYPE).length;
+    const forecastPool = nonlandPool
+      .filter((id) => cards.has(id) && allowed(id) && affordable(id))
+      .map((id) => ({ id, total: score(id).score.total }))
+      .sort((a, b) => b.total - a.total || a.id - b.id);
+    for (const { id } of forecastPool) {
+      if (forecast.size - landCount() >= nonlandSlots) break;
+      const creature = statCardType(type(id)) === CREATURE_TYPE;
+      if (creature && creaturesForecast >= creatureAim) continue;
+      forecast.add(id);
+      if (creature) creaturesForecast++;
+    }
     const routes = winRoutes(
       bracketFacts,
       checkable.filter((c) => !overBracket(c, bracket, rules) && c.pieces.every((id) => eligible.has(id))),
       [...eligible],
       type,
       scoring.combos,
-      held,
+      (id) => held(id) || forecast.has(id),
     )
       .map((route) => {
         const { pieces } = route;
@@ -812,6 +811,27 @@ export function buildDeck(input: BuildInput): BuildRanking {
     }
   }
 
+  if (bracket >= 3) phase(nonlandPool, nonlandRoom, 'pick', floor, { only: isGameChanger, anyBand: true });
+
+  // Role quotas, the role furthest under its target first; a role nothing left can fill is done.
+  const quota = (t: RoleTarget) => (input.roleFill === 'lowEdge' ? Math.ceil(lowerEdge(t.target)) : Math.round(t.target));
+  const done = new Set<string>();
+  for (;;) {
+    const filled = (t: RoleTarget) => (roleCounts.get(t.roleId) ?? 0) / t.target;
+    const short = targets
+      .filter((t) => t.target > 0 && !done.has(t.roleId) && (roleCounts.get(t.roleId) ?? 0) < quota(t))
+      .sort((a, b) => filled(a) - filled(b) || a.roleId.localeCompare(b.roleId));
+    const role = short[0];
+    if (!role || !nonlandRoom()) break;
+    const before = deck.length;
+    const once = () => nonlandRoom() && deck.length === before;
+    // A role matters more than a card type's band: an over-band card still fills it when nothing else can.
+    const rule: PhaseRule = { only: (id) => (roles.get(id) ?? []).includes(role.roleId), anyBand: true };
+    phase(nonlandPool, once, 'pick', null, rule);
+    // A role opened to buying goes on from unowned cards once the collection has no more.
+    if (deck.length === before && buys(role.roleId)) phase(openNonland, once, 'fill', null, rule);
+    if (deck.length === before) done.add(role.roleId);
+  }
   // Card types up to the low edge of their bands, without pushing anything over its own.
   for (const [type, target] of typeTargets) {
     const aim = Math.ceil(lowerEdge(target));

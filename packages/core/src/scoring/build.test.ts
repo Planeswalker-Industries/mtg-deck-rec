@@ -1480,7 +1480,24 @@ describe('win plans', () => {
       expect(deckIds(result)).toContain(78);
       expect(deckIds(result)).not.toContain(79);
     }
-    expect(plan(3, line, { bracketFacts: facts([line], overrun), roles: new Map() }).winPlan?.kind).toBe('combo');
+    // No role has taken a creature yet: the forecast board carries the combat finish.
+    expect(plan(3, line, { bracketFacts: facts([line], overrun), roles: new Map(), rates: weak }).winPlan?.kind).toBe('combat');
+    // A board the pool can't make, or more creatures than Deck stats aims for, leaves the combo.
+    const tall = { ...winRoutes, wideBoardCreatures: spells.length };
+    expect(plan(3, line, { bracketFacts: facts([line], overrun, tall), roles: new Map() }).winPlan?.kind).toBe('combo');
+    const fewCreatures = statTargets({ creature: 3 });
+    expect(plan(3, line, { bracketFacts: facts([line], overrun), roles: new Map(), statTargets: fewCreatures }).winPlan?.kind).toBe(
+      'combo',
+    );
+  });
+  it('reserves the win route before the Game Changers', () => {
+    // At 3 the limit is 3: the route's two Game Changers go in first, then the best one of the rest.
+    const gcIds = [1, 3, 5, 79, 80];
+    const gcCards = new Map(cards);
+    for (const id of gcIds) gcCards.set(id, { ...cards.get(id)!, summary: { ...cards.get(id)!.summary, gameChanger: true } });
+    const result = plan(3, line, { cards: gcCards });
+    expect(result.winPlan?.kind).toBe('combo');
+    expect(gcIds.filter((id) => deckIds(result).includes(id))).toEqual([1, 79, 80]);
   });
   it('keeps an unrelated loop out of a combat finish during fill at 4', () => {
     const loop = { ...line, pieces: [2, 4] };
