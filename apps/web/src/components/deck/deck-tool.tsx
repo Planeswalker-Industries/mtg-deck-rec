@@ -1647,6 +1647,7 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
                             {journey.state.phase === "combos" && (
                               <CombosPhase
                                 journey={journey}
+                                fix={fix}
                                 // Its "Upload a collection": sign-in first when signed out, then the import.
                                 uploadHref={
                                   (signedIn

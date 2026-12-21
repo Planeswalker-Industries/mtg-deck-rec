@@ -42,8 +42,17 @@ import { colourlessLandsIn, colourTarget, manaBase, manaLetters, sourceCredit, t
 // The pool's shapes are the contract's (v35): the server sends them, and the engine reads them as sent.
 export type { FixCard, FixPool, StatChoice, StatChoices } from '../contract';
 
+/**
+ * The line of a move made on the Combos step at 100: a combo's missing card in for a card out (`outsForCardIn`). Not a
+ * Deck stats line: Fix's counts, its labels and Finish's leftovers leave it out, and no plan makes one.
+ */
+export const COMBO_LINE = 'combo';
+
 export interface FixMove {
-  /** The line this move is for: 'legal', 'bracket', 'lands', 'basicLands', 'sources:U', a role id, a card type, 'curve'. */
+  /**
+   * The line this move is for: 'legal', 'bracket', 'lands', 'basicLands', 'sources:U', a role id, a card type, 'curve',
+   * or `COMBO_LINE` for a combo's card taken in at 100.
+   */
   line: string;
   in: CardSummary;
   out: CardSummary;
@@ -746,6 +755,15 @@ export function outsForCardIn(input: FixInput, cardIn: FixCard, pieceIds: readon
   if (clean.length > 0) return clean;
   // A stable sort keeps Fix's order (weakest first) among outs moving as many lines.
   return fallback.sort((a, b) => a.lines.length - b.lines.length).slice(0, MAX_FIX_OUT_OPTIONS);
+}
+
+/**
+ * The deck cards Fix may take out at all: in the deck, not added this round, not protected, never a commander. What
+ * `outsForCardIn` picks from (less the combo's own pieces and the card going in), so a screen can tell before asking
+ * for the list whether any card can come out.
+ */
+export function cardsFixMayTakeOut(input: FixInput): CardId[] {
+  return liveOuts(start(input)).map((c) => c.card.id);
 }
 
 /**

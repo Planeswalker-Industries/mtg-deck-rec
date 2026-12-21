@@ -18,6 +18,7 @@ import {
 } from './deck-tally';
 import {
   addBreaksBand,
+  cardsFixMayTakeOut,
   comboPiecesToKeep,
   fixBrowser,
   fixSelectionAllowed,
@@ -799,5 +800,17 @@ describe('the cards to take out for a combo card (T130)', () => {
     const ramp = given.pool.deck.find(isRamp)!;
     const outs = outsForCardIn({ ...given, protectedIds: all.filter((id) => id !== ramp.card.id) }, comboCard, []);
     expect(outs).toEqual([{ out: ramp.card, lines: [RAMP] }]);
+  });
+
+  it('lists the cards it may take out, before the pieces of a combo and the card going in are set aside', () => {
+    const given = input(deck({ ramp: 8 }));
+    const all = ids(given.pool.deck);
+    const [added, kept] = all as [CardId, CardId];
+    const open = cardsFixMayTakeOut({ ...given, addedIds: [added], protectedIds: [kept] });
+    expect(open).not.toContain(added);
+    expect(open).not.toContain(kept);
+    expect(open).not.toContain(commander.id);
+    expect(open.length).toBe(all.length - 2);
+    expect(cardsFixMayTakeOut({ ...given, protectedIds: all })).toEqual([]);
   });
 });

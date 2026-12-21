@@ -19,6 +19,7 @@ import type {
 import {
   addBreaksBand,
   buildTally,
+  COMBO_LINE,
   copiesInDeck,
   cutsNeeded,
   deckBeforeSwaps,
@@ -767,16 +768,18 @@ export function useDeckJourney({
   }
 
   /**
-   * A card taken on the Combos step: added like any other, recorded against the combo list. The list is not asked for
-   * again: the combo leaves it as its card joins the deck, and the rest still stand.
+   * A card taken on the Combos step, recorded against the combo list: added like any other under 100; at 100 swapped in
+   * for `out` as one Fix move on the combo's own line (`COMBO_LINE`), which one Undo takes back. The card taken out logs
+   * nothing. Either way the combo's pieces are protected from the steps that follow. The list is not asked for again:
+   * the combo leaves it as its card joins the deck, and the rest still stand.
    */
-  function acceptCombo(card: CardSummary) {
+  function acceptCombo(card: CardSummary, out?: CardSummary) {
     const ctx = workingContext ?? context;
     if (ctx && comboBatch.current) {
       recordDecision(comboBatch.current.batch, card.id, true, ctx, stepCombos.find((c) => c.card.id === card.id)?.score);
     }
     noteCompleted(card);
-    apply({ type: "add", card });
+    apply(out ? { type: "fix", move: { line: COMBO_LINE, in: card, out } } : { type: "add", card });
   }
 
   /**
@@ -1034,6 +1037,7 @@ export function useDeckJourney({
       state: combosList,
       /** Cards that finish a combo the deck is one card short of, less the ones the round completed or passed on. */
       list: stepCombos,
+      /** Takes a combo's card: added under 100; at 100 swapped in for the card going out (the step's pair). */
       accept: acceptCombo,
       /** Asks for the list again after a failure. */
       retry: () => {
