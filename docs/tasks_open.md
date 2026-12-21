@@ -11,12 +11,6 @@ A ticket is a `### Tnnn: Title` heading, one line `Area · note`, then what is l
 
 ## Now
 
-### T130: Combos at 100 cards
-
-Deck journey · Owner, 2026-12-21: a deck built to 100 never reaches Combos; Combos becomes its own step in every round, and at 100 Add Combo swaps a card out (plan `2026-12-21-combos-at-100`)
-
-- [ ] Sprint end
-
 ### T128: "Why this card" on learned scores
 
 Recommendations · Found 2026-12-07 reviewing zero-weight score inputs; display only, totals and ranking unchanged

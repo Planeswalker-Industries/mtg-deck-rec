@@ -424,6 +424,7 @@ test("journey tour on a full deck with combos lights Combos; tapping it ends the
 });
 
 test("journey tour on a full deck without combos lights Fix; tapping it hands over to Fix's tour", async ({ page }) => {
+  test.skip(process.env.E2E_LOCAL_DATA === "1", "Only the mocks are known to have no combos for this deck");
   await openJourneyTourOn(page, deckWithoutCombos());
   await nextUntil(page, "TAP FIX to start!");
   await expectRingOn(page, "journey.step.fix");

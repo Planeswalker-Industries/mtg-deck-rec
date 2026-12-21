@@ -158,6 +158,7 @@ test("walks a short deck through add, fix, swap and finish, then starts over", a
 });
 
 test("a deck at 100 with no combos moves on to Fix, and Auto-Fix previews its moves before one Undo takes them back", async ({ page }) => {
+  test.skip(process.env.E2E_LOCAL_DATA === "1", "Only the mocks are known to have no combos for this deck");
   const recs = await analyzeDeck(page, deckWithoutCombos());
   const steps = recs.getByRole("navigation", { name: "Deck upgrade steps" });
   // Nothing to add and nothing to cut: the round is Combos, Fix, Swap and Finish, and an empty Combos moves on by itself.
@@ -949,6 +950,25 @@ test("Add reaching 100 moves on to Combos", async ({ page }) => {
   // The card added may itself finish a stand-in combo; the other is still on offer.
   const upgrades = await comboUpgrades(recs);
   await expect(upgrades.getByRole("button", { name: /, completes / }).first()).toBeVisible();
+});
+
+test("Add reaching 100 after an empty Combos step sent the player back moves on to Fix", async ({ page }) => {
+  test.skip(process.env.E2E_LOCAL_DATA === "1", "Only the mocks are known to have no combos for this deck");
+  const recs = await analyzeDeck(page, deckWithoutCombos(1));
+  const steps = recs.getByRole("navigation", { name: "Deck upgrade steps" });
+  const addIt = recs.getByRole("region", { name: "Cards to add" }).getByRole("button", { name: /^Add / });
+  await expect(addIt).toBeVisible({ timeout: 60_000 });
+  // Combos through the stepper: empty, it moves on to Fix, which asks first under 100; Keep adding goes back to Add.
+  await steps.getByRole("button", { name: "Combos" }).click();
+  const ask = page.getByRole("dialog", { name: "Deck Under 100" });
+  await expect(ask).toBeVisible({ timeout: 60_000 });
+  await ask.getByRole("button", { name: "Keep adding" }).click();
+  await expect(steps.getByRole("button", { name: "Add" })).toHaveAttribute("aria-current", "step");
+  // The card that fills the last slot moves the round on, though it reached Combos before.
+  await expect(addIt).toBeVisible({ timeout: 60_000 });
+  await addIt.click();
+  await expect(steps.getByRole("button", { name: "Fix" })).toHaveAttribute("aria-current", "step", { timeout: 60_000 });
+  await expect(ask).toHaveCount(0);
 });
 
 test("Cut hands over to Combos once the deck is back at 100", async ({ page }) => {

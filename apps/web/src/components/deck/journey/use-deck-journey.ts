@@ -86,6 +86,11 @@ export interface CompletedCombo {
   result: string;
 }
 
+/** Whether the deck as `s` leaves it holds a card: a commander, or at least one copy in the main deck. */
+function holds(s: JourneyState, id: CardId): boolean {
+  return s.base.commanders.includes(id) || copiesInDeck(s, id) > 0;
+}
+
 /**
  * Every card of every complete combo in the deck as `s` leaves it, with the result cutting it would break: the deck's
  * combos when the round started and the ones it completed since, while every piece is still there (the commander
@@ -93,7 +98,7 @@ export interface CompletedCombo {
  */
 function protectedPiecesOf(s: JourneyState, combos: readonly CompletedCombo[]): ReadonlyMap<CardId, string> {
   const commanders = new Set<CardId>(s.base.commanders);
-  const held = (id: CardId) => commanders.has(id) || copiesInDeck(s, id) > 0;
+  const held = (id: CardId) => holds(s, id);
   const pieces = new Map<CardId, string>();
   for (const combo of combos) {
     if (!combo.pieces.every(held)) continue;
@@ -516,6 +521,9 @@ export function useDeckJourney({
 
   /** The settings changed: every list on hand was made with the old ones, so each is asked for again on the way in. */
   function invalidateLists() {
+    // A Combos reply still on its way was asked for with the old settings: it must not land and look current. Add's and
+    // Swap's are asked for again (and so superseded) on the way in.
+    combosRequest.current++;
     setAdd((prev) => prev && { ...prev, key: null });
     setReplace((prev) => prev && { ...prev, key: null });
     setCombos((prev) => prev && { ...prev, key: null });
@@ -699,9 +707,16 @@ export function useDeckJourney({
           landsShort,
         )
       : [];
-  /** Combos whose card the deck doesn't hold and this round hasn't passed on. */
-  const combosLeft = (list: readonly ComboSuggestion[]): ComboSuggestion[] =>
-    state ? list.filter((c) => !state.declinedAdds.includes(c.card.id) && copiesInDeck(state, c.card.id) === 0) : [];
+  /**
+   * Combos the deck as `s` leaves it is still one card short of: their card not held nor passed on this round, and
+   * every piece still held (a Combos pair may have taken out a piece of another listed combo).
+   */
+  const combosLeft = (list: readonly ComboSuggestion[], s: JourneyState | null = state): ComboSuggestion[] =>
+    s
+      ? list.filter(
+          (c) => !s.declinedAdds.includes(c.card.id) && copiesInDeck(s, c.card.id) === 0 && c.pieceIds.every((id) => holds(s, id)),
+        )
+      : [];
   /** The combos Add's list on hand carries: what Add's Next goes by (Combos, or straight to Fix when there are none). */
   const addCombos = add.status === "ready" ? combosLeft(add.data.combos ?? []) : [];
   /** The Combos step's list, less the combos the round has completed since. */
@@ -764,7 +779,17 @@ export function useDeckJourney({
       setOverBracket((prev) => ({ round: roundId, adds: new Map([...(prev?.round === roundId ? prev.adds : []), [card.id, overCombos]]) }));
     }
     const next = apply({ type: "add", card });
-    if (next && openSlots(next) > 0) void loadAdds(next);
+    if (next) afterAdding(next);
+  }
+
+  /**
+   * After Add put cards in: the list is asked for again while there is room; the card that fills the last slot moves
+   * the round on, as Add's Next would (Combos, or Fix when the deck is known to have none), whatever step the round
+   * reached before. A full Add the player reopens through the stepper stays put (`StepDone`).
+   */
+  function afterAdding(next: JourneyState) {
+    if (openSlots(next) > 0) void loadAdds(next);
+    else if (next.phase === "add") goTo(addNextPhaseFor(next));
   }
 
   /**
@@ -849,7 +874,7 @@ export function useDeckJourney({
     }
     setBasicsFill(null);
     const next = apply(...lands.map((card): JourneyAction => ({ type: "add", card })));
-    if (next && openSlots(next) > 0) void loadAdds(next);
+    if (next) afterAdding(next);
   }
 
   // ── Stepper ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -881,10 +906,19 @@ export function useDeckJourney({
    * The combos known for the deck as it stands: the Combos step's list when it was made for this deck, else the combos
    * Add's list carries; null while neither is known (Combos then finds out on the way in).
    */
-  const combosOnHand: readonly ComboSuggestion[] | null =
-    state && combosFresh(state) && combosList.status === "ready" ? stepCombos : add.status === "ready" ? addCombos : null;
-  /** Where Add's own Next goes: straight to Fix when the deck is known to have no combos, else Combos. */
-  const addNextPhase: JourneyPhase = combosOnHand !== null && combosOnHand.length === 0 && phases.includes("fix") ? "fix" : "combos";
+  const combosOnHandFor = (s: JourneyState | null): readonly ComboSuggestion[] | null =>
+    s && combosFresh(s) && combosList.status === "ready"
+      ? combosLeft(combosList.data, s)
+      : add.status === "ready"
+        ? combosLeft(add.data.combos ?? [], s)
+        : null;
+  const combosOnHand = combosOnHandFor(state);
+  /** Where Add's Next goes from the deck as `s` leaves it: straight to Fix when it is known to have no combos, else Combos. */
+  const addNextPhaseFor = (s: JourneyState): JourneyPhase => {
+    const known = combosOnHandFor(s);
+    return known !== null && known.length === 0 && roundPhases(s).includes("fix") ? "fix" : "combos";
+  };
+  const addNextPhase: JourneyPhase = state ? addNextPhaseFor(state) : "combos";
 
   /** Add's own Next, and where Add goes by itself once the deck reaches 100: Combos, or Fix when there are none. */
   function addNext() {

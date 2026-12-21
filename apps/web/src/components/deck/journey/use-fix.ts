@@ -455,6 +455,8 @@ export function useFix({
       if ((state?.declinedFixes.length ?? 0) > 0) journey.dispatch({ type: "retryFixes" });
       journey.goTo("fix");
     },
+    /** Asks for the pool again after a failure (the Combos pair's Try again). */
+    retry: () => setGeneration((g) => g + 1),
     reportWith,
     scoreWith,
     outsFor,

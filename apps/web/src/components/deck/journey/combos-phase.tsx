@@ -216,7 +216,13 @@ function ComboPair({
     <section ref={top} aria-label="Combo: one card out, one card in" className="mx-auto flex w-full max-w-2xl scroll-mt-44 flex-col gap-3">
       <StepStatus reason={result} count={`${size} / ${COMMANDER_DECK_SIZE}`} />
       {fix.status === "error" ? (
-        <PanelError message={fix.message ?? "Couldn't find a card to take out."} />
+        <>
+          <PanelError message={fix.message ?? "Couldn't find a card to take out."} />
+          <Button type="button" variant="outline" className="w-fit gap-2 self-center" onClick={fix.retry}>
+            <RotateCcw aria-hidden className="size-4" />
+            Try again
+          </Button>
+        </>
       ) : (
         <>
           <div aria-live="polite" className={MOVE_PAIR_GRID}>

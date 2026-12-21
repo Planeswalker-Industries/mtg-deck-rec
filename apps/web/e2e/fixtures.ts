@@ -27,9 +27,14 @@ const SPELLS_WITHOUT_COMBOS = SPELLS.filter((line) => !COMBO_PIECES.includes(lin
 /** Forests that bring the deck without its combo pieces to exactly 100. */
 const FORESTS_TO_100_WITHOUT_COMBOS = FORESTS_TO_100 + COMBO_PIECES.length;
 
-/** A Chulane deck at 100 with no combo one card short (in the mocks), so its round moves on from Combos to Fix. */
-export const deckWithoutCombos = () =>
-  ["Commander", "1 Chulane, Teller of Tales", "", "Deck", ...SPELLS_WITHOUT_COMBOS, `${FORESTS_TO_100_WITHOUT_COMBOS} Forest`].join("\n");
+/**
+ * A Chulane deck with no combo one card short (in the mocks), so its round moves on from Combos to Fix: at 100, or
+ * `short` cards under it.
+ */
+export const deckWithoutCombos = (short = 0) =>
+  ["Commander", "1 Chulane, Teller of Tales", "", "Deck", ...SPELLS_WITHOUT_COMBOS, `${FORESTS_TO_100_WITHOUT_COMBOS - short} Forest`].join(
+    "\n",
+  );
 
 /** The Cut swipe's accept button, "Cut <card>"; not the "Cut the rest and move on" link under it. */
 export const CUT_CARD = /^Cut (?!the rest and move on$)/;
