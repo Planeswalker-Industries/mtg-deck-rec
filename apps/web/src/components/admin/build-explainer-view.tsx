@@ -129,8 +129,9 @@ function Explainer({ d }: { d: AdminBuildExplainer }) {
         <div className="grid min-w-0 gap-4 md:grid-cols-2">
           <div className="flex min-w-0 flex-col gap-2">
             <p className={PROSE}>
-              Build fills the deck in order: role quotas, then card types and the curve, then the best of what&apos;s left, then lands. Each
-              pick is the best card the collection still has. The collection decides what can go in; the score decides the order.
+              Build fills the deck in order: kept cards; at bracket 3 and up the win condition, Game Changers and Combos; then role quotas,
+              card types, the curve, the remaining spells and the mana base. Each pick is the best card the collection still has. The
+              collection decides what can go in; the score decides the order.
             </p>
             <p className={PROSE}>
               {d.learned ? (
@@ -208,7 +209,7 @@ function Explainer({ d }: { d: AdminBuildExplainer }) {
             <div className={FORMULA}>{"score = σ(slope · Σ wᵢ · (xᵢ − meanᵢ) / spreadᵢ + intercept)"}</div>
             <p className={PROSE}>
               Only pair affinity changes as the deck grows. Role gaps and the curve aren&apos;t in the score (their fitted weights came out
-              negative), so steps 5 and 6 handle them as quotas and bands.
+              negative), so steps 6 and 7 handle them as quotas and bands.
               {newCard !== null && d.learned?.newCardMonths !== null && (
                 <>
                   {" "}
@@ -283,10 +284,45 @@ function Explainer({ d }: { d: AdminBuildExplainer }) {
         </div>
       </section>
 
-      <section aria-labelledby="bx-roles" className={SECTION}>
+      <section aria-labelledby="bx-power" className={SECTION}>
         <p className={STEP}>Step 5</p>
+        <h2 id="bx-power" className={SECTION_TITLE}>
+          Power first, at bracket 3 and up
+        </h2>
+        <ol className={LIST}>
+          <li>
+            <b>Win condition</b>: the best supported win route, a finisher or a complete combo with a payoff, goes in as a unit: every
+            missing piece or none. It reads the board the deck is headed for: the creature target, capped by the creatures the pool holds.
+          </li>
+          <li>
+            <b>Game Changers</b>: the bracket&apos;s allowance, best first above <Num>{floor}</Num>. The win route&apos;s own count toward
+            it.
+          </li>
+          <li>
+            <b>Combos</b>:{" "}
+            {d.build.extraCombos > 0 ? (
+              <>
+                up to <Num>{d.build.extraCombos}</Num> more complete combos that fit the commander, each a unit through the same checks as
+                the win route.
+              </>
+            ) : (
+              <>
+                off. <Num>scoring.build.extraCombos</Num> is unset, so no combo goes in beyond the win route. Set, it places up to that many
+                complete combos that fit the commander, each a unit through the same checks as the win route.
+              </>
+            )}
+          </li>
+        </ol>
+        <p className={PROSE}>
+          These go in before the role quotas, so the fills after them can&apos;t crowd them out, and they count toward every line after
+          them. Brackets 1 and 2 skip this step.
+        </p>
+      </section>
+
+      <section aria-labelledby="bx-roles" className={SECTION}>
+        <p className={STEP}>Step 6</p>
         <h2 id="bx-roles" className={SECTION_TITLE}>
-          Role quotas first
+          Role quotas
         </h2>
         <ol className={LIST}>
           <li>Find the role furthest below its target, as a share of the target.</li>
@@ -295,12 +331,13 @@ function Explainer({ d }: { d: AdminBuildExplainer }) {
         </ol>
         <p className={PROSE}>
           A card in two roles counts for both. The quota takes the best <i>ramp card owned</i>, not the best card owned, and roles come from
-          the cards&apos; tags, so a card the tags miss never counts for its role.
+          the cards&apos; tags, so a card the tags miss never counts for its role. At bracket 3 and up, when no win route fit in step 5,
+          it&apos;s tried once more here, on the board the roles made.
         </p>
       </section>
 
       <section aria-labelledby="bx-bands" className={SECTION}>
-        <p className={STEP}>Step 6</p>
+        <p className={STEP}>Step 7</p>
         <h2 id="bx-bands" className={SECTION_TITLE}>
           Card types and curve, up to the bottom of their bands
         </h2>
@@ -312,9 +349,9 @@ function Explainer({ d }: { d: AdminBuildExplainer }) {
       </section>
 
       <section aria-labelledby="bx-fill" className={SECTION}>
-        <p className={STEP}>Step 7</p>
+        <p className={STEP}>Step 8</p>
         <h2 id="bx-fill" className={SECTION_TITLE}>
-          Greedy fill
+          The remaining spells
         </h2>
         <ol className={LIST}>
           <li>Fewest bands broken first: a card inside every band beats any card that breaks one, whatever the scores.</li>
@@ -329,7 +366,7 @@ function Explainer({ d }: { d: AdminBuildExplainer }) {
       </section>
 
       <section aria-labelledby="bx-lands" className={SECTION}>
-        <p className={STEP}>Step 8</p>
+        <p className={STEP}>Step 9</p>
         <h2 id="bx-lands" className={SECTION_TITLE}>
           Nonbasic lands, colour sources first
         </h2>
@@ -352,7 +389,7 @@ function Explainer({ d }: { d: AdminBuildExplainer }) {
       </section>
 
       <section aria-labelledby="bx-basics" className={SECTION}>
-        <p className={STEP}>Step 9</p>
+        <p className={STEP}>Step 10</p>
         <h2 id="bx-basics" className={SECTION_TITLE}>
           Basics fill the land count
         </h2>
@@ -363,15 +400,20 @@ function Explainer({ d }: { d: AdminBuildExplainer }) {
       </section>
 
       <section aria-labelledby="bx-result" className={SECTION}>
-        <p className={STEP}>Step 10</p>
+        <p className={STEP}>Step 11</p>
         <h2 id="bx-result" className={SECTION_TITLE}>
           What comes back
         </h2>
-        <p className={PROSE}>
-          The deck grouped by card type, each card with its score and origin (kept, picked or bought to fill); the Deck stats lines the
-          collection left short; slots still open; combos one card short within the bracket and budget; and the finished deck&apos;s
-          estimated bracket. Kept cards are scored last against the rest, for display only: Build never removes one.
-        </p>
+        <ul className="flex max-w-prose list-disc flex-col gap-1 pl-5 text-sm">
+          <li>The deck grouped by card type, each card with its score and origin (kept, picked or bought to fill).</li>
+          <li>The Deck stats lines the collection left short, and the slots still open.</li>
+          <li>
+            <b>Combos one card short</b>: a report, not a step. Combos the finished deck is one card away from, within the bracket and
+            budget, for the player to add. Build places none of them.
+          </li>
+          <li>The finished deck&apos;s estimated bracket.</li>
+        </ul>
+        <p className={PROSE}>Kept cards are scored last against the rest, for display only: Build never removes one.</p>
       </section>
 
       <section aria-labelledby="bx-pitfalls" className={SECTION}>
@@ -398,7 +440,8 @@ function Explainer({ d }: { d: AdminBuildExplainer }) {
             </Pitfall>
           )}
           <Pitfall level="medium" title="Greedy, with no going back">
-            An early pick is never traded for two cards that work better together; pair affinity counts only cards already in the deck.
+            An early pick is never traded for two cards that work better together; pair affinity counts only cards already in the deck. Only
+            the win route and Combos go in as units.
           </Pitfall>
           <Pitfall level="medium" title="Quotas outrank quality">
             Role quotas look only at cards in the role, and in the fill, staying inside every band beats a higher score.
@@ -438,7 +481,7 @@ function SlotPlan({ d }: { d: AdminBuildExplainer }) {
   const roles = Math.min(spells, Math.round(d.roleTargets.reduce((s, r) => s + r.target, 0)));
   const parts = [
     { label: "Role quotas", count: roles, className: "bg-brass" },
-    { label: "Types, curve and fill", count: spells - roles, className: "bg-brass-light" },
+    { label: "Types, curve and remaining spells", count: spells - roles, className: "bg-brass-light" },
     { label: "Nonbasic lands", count: lands - basics, className: "bg-cat-land" },
     { label: "Basics", count: basics, className: "bg-muted" },
   ];
@@ -460,7 +503,8 @@ function SlotPlan({ d }: { d: AdminBuildExplainer }) {
         ))}
       </ul>
       <figcaption className="text-xs text-muted-foreground">
-        A two-colour commander on the generic targets, before cards that fill two roles.
+        A two-colour commander on the generic targets, before cards that fill two roles. At bracket 3 and up the win condition and Game
+        Changers go in first and count toward the roles they fill.
       </figcaption>
     </figure>
   );

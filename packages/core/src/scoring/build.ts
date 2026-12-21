@@ -88,31 +88,42 @@ export { pairGateRate } from './pair-gate';
  * 1. Skeleton: the land and basic land counts the commander's decks run (a typical count for its colours until they
  *    count, `app_config.scoring.build`), the role targets and the curve, and with `statTargets` the card types and
  *    curve Deck stats grades the deck against, so a build passes the check the player sees next.
- * 2. Role quotas: while a role is under its target (or its band's low edge, `roleFill`), the best card by m(c | picks)
- *    among those filling it. At 3–5 reserve a supported win route before filling card
- *    types and curve bars under the low edge of their band, the same way, without pushing another line over its own.
- * 3. Greedy fill of the remaining nonland slots: each step picks the card with the highest m(c | picks), the add score
+ * 2. Kept cards first, in the order given, never taken out again.
+ * 3. Power first, at bracket 3 and up (T130), before the role quotas so their fills can't crowd it out; brackets 1
+ *    and 2 skip it:
+ *    - the win condition: the best supported win route (a finisher or a complete combo with a payoff) placed as a unit,
+ *      every missing piece or none, reading the board the deck is headed for (the creature target, capped by the
+ *      creatures the pool holds). When none fits, it is tried once more after the role quotas, on the board they made;
+ *    - the bracket's Game Changers, best first above `qualityFloor`, the route's own counting toward the allowance;
+ *    - the Combos step: up to `build.extraCombos` complete combos that fit the commander, each a unit through the
+ *      route's preflight. Off while the key is unset (0).
+ * 4. Role quotas: while a role is under its target (or its band's low edge, `roleFill`), the best card by m(c | picks)
+ *    among those filling it. Then card types, then curve bars, up to the low edge of their bands the same way, without
+ *    pushing another line over its own.
+ * 5. The remaining spells, greedy: each step picks the card with the highest m(c | picks), the add score
  *    (`weights.add`) against the deck so far, so role, curve and affinity needs move with every pick, among the cards
  *    that keep every role, card type and curve bar inside its band (any card when none does: a weak card beats an empty
  *    slot). A card that would break a bracket rule is skipped: here every rule is a limit, since the player asked for
  *    that bracket. The score is the learned row's or the blend's per mode (`build.scorer`, T127), with the pairs behind
  *    the pair gate when one is set (`gatedLifts`).
- * 4. Nonbasic lands, those making a colour still short of its source target first (Karsten's number, capped by
- *    `colourSourceCaps`), leaving the basic land count; each basic goes to the colour furthest under its target, the
- *    rest split by the spells' mana symbols.
- * 5. From a collection, nonland picks go on while the collection has cards left (a weak owned card beats an empty slot),
+ * 6. The mana base: nonbasic lands, those making a colour still short of its source target first (Karsten's number,
+ *    capped by `colourSourceCaps`), leaving the basic land count; each basic goes to the colour furthest under its
+ *    target, the rest split by the spells' mana symbols.
+ * 7. From a collection, nonland picks go on while the collection has cards left (a weak owned card beats an empty slot),
  *    but nonbasic lands stop once the best one left scores under `qualityFloor`, leaving those slots to basics, unless
  *    basics can't finish the mana base: a land under the floor still goes in while a colour would stay short of its
  *    sources or the basics would sit over their band, the two lines Fix would otherwise repair with the same lands. What
  *    stays open is the feasibility report, with the Deck stats lines the collection left short, and
  *    `fill: 'value'` fills the open slots with unowned cards by score above the floor per dollar.
- * 6. A line the player opened to buying (`context.buyFor`) goes on from unowned cards, best score first, once the
+ * 8. A line the player opened to buying (`context.buyFor`) goes on from unowned cards, best score first, once the
  *    collection has no more for it: a role up to its target, a card type or curve bar up to the low edge of its band,
  *    a colour's sources from lands that make it, and nonbasic lands for 'basicLands'.
- * 7. A budget (`context.budget`, T091) holds every unowned placement to the card cap and to the spend left, which each
+ * 9. A budget (`context.budget`, T091) holds every unowned placement to the card cap and to the spend left, which each
  *    one lowers by its price; unpriced unowned cards stay out. With a collection the budget stands in for `buyFor`:
  *    every line goes on from unowned cards within it, so a spend of 0 leaves every gap a gap. What the money can't
  *    fill stays open.
+ * 10. A report, not a step: the combos the finished build is one card short of, within the bracket and the budget, for
+ *    the player to add. Build places none of them.
  */
 
 /** A basic land's colour: one of WUBRG, or C for Wastes. */
