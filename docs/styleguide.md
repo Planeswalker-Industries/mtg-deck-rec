@@ -199,7 +199,7 @@ layer such as the tour's bubble or the phone filter panel, sets its own edges.
 | A boxed notice inside a sheet | [`Alert`](../apps/web/src/components/ui/alert.tsx), `warning` or `destructive` | a tinted `p` with an icon |
 | A one-line error under a control | [`ErrorText`](../apps/web/src/components/ui/error-text.tsx) | red text without an icon |
 | A page loading | [`PageLoading`](../apps/web/src/components/ui/page-loading.tsx): a faint outline (`grid`, `art` or `form`; `inSheet` inside a sheet that holds the heading; `view` so its cards follow the page's Images or List choice) under the loading shuffle, held a quarter second so a quick load shows only the outline | "Loading…" text, a spinner |
-| A card still loading | the card back (`DealtCard`, `CardBack`), turning over once its image is in | a shuffle, a grey block |
+| A card still loading | the card back (`DealtCard`, `CardBack`), turning over once its image is in (at once with Card animations off) | a shuffle, a grey block |
 | A tool thinking (Build, the deck tool's steps) | [`ShuffleDeck`](../apps/web/src/components/deck/shuffle-deck.tsx): the loading shuffle | `PageLoading`, which draws a page's outline |
 | Any loading shuffle | `ShuffleDeck`, the one look: the stack centred over a dimmed, blurred window (`bg-background/80 backdrop-blur-sm`), the label as plain muted text under it, nothing over it. It covers the whole window, header included; the page and footer take no taps or swipes (`data-under-shroud`), the header's links still do; focus and the keyboard carry on. Once shown it stays at least half a second (a still copy after the wait ends, which takes no input) | a box or panel behind the label, a shade of its own, a shuffle drawn inside a sheet |
 | A loading block inside a loaded page | [`Skeleton`](../apps/web/src/components/ui/skeleton.tsx), shaped like what comes | a grey `div` |
@@ -277,6 +277,10 @@ around it uses the shared language.
   page never holds the brush still. Its two clocks (strokes, colour) live in `usePlateInk`, which sets the plate's fades
   and the canvas from them and is what a filter turns round. Don't animate a plate's ink with CSS. Screenshot recipes
   run with reduced motion, so full-page shots show every plate.
+- **The Card animations switch** (account page, this device only, `lib/card-animations.ts`) turns off exactly two
+  things: a dealt card turning over and a plate painting in or erasing. Off, both take their reduced-motion path (the
+  face at once, a plate whole or gone at once), read when the card or plate decides, never from a render. Reduced motion
+  still wins with the switch on; slides, folds, foils and the homepage's falling cards ignore it.
 - **A filtered or sorted plate list** (`PlateScope`, `usePlatePresence`, `plate-motion`) never jumps. A plate a filter
   hides erases where it stands, right-hand columns first: its colour drains back into the ink and the strokes wipe four
   times as fast as they were drawn. The list keeps its shape until the last one is done (or 1.5 s, whichever comes
