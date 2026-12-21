@@ -2,7 +2,7 @@
 
 import { useContext, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Check, ClipboardList, Plus, Repeat2, Scissors, Wrench } from "lucide-react";
+import { Check, ClipboardList, Infinity as InfinityIcon, Plus, Repeat2, Scissors, Wrench } from "lucide-react";
 import type { JourneyPhase } from "@mtg/core/journey";
 import { cn } from "cn";
 import { Button } from "@/components/ui/button";
@@ -13,13 +13,14 @@ import { SaveControl, StepStatusSlot, type RoundSave } from "./round-bar";
 const STEPS: Record<JourneyPhase, { name: string; Icon: typeof Scissors }> = {
   cut: { name: "Cut", Icon: Scissors },
   add: { name: "Add", Icon: Plus },
+  combos: { name: "Combos", Icon: InfinityIcon },
   fix: { name: "Fix", Icon: Wrench },
   replace: { name: "Swap", Icon: Repeat2 },
   review: { name: "Finish", Icon: ClipboardList },
 };
 
-/** A round runs three steps (a deck at 100) or four (Add or Cut first): the row's columns, spelled out for Tailwind. */
-const STEP_COLUMNS: Readonly<Record<number, string>> = { 3: "grid-cols-3", 4: "grid-cols-4" };
+/** A round runs four steps (a deck at 100) or five (Add or Cut first): the row's columns, spelled out for Tailwind. */
+const STEP_COLUMNS: Readonly<Record<number, string>> = { 4: "grid-cols-4", 5: "grid-cols-5" };
 
 /**
  * Where the player is in the journey. Earlier steps can be revisited, and the next step does what the current one's

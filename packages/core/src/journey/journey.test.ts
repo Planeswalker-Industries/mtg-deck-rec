@@ -10,6 +10,7 @@ import {
   deckDiff,
   deckSize,
   cutsNeeded,
+  JOURNEY_PHASES,
   journeyReducer,
   nextPhase,
   openSlots,
@@ -66,21 +67,27 @@ const mainOf = (deck: DeckInput) => Object.fromEntries(deck.cards.filter((c) => 
 describe('journey reducer', () => {
   it('starts on the first step its deck needs, with nothing changed', () => {
     const state = startJourney(base);
-    expect(state.phase).toBe('fix');
+    expect(state.phase).toBe('combos');
+    expect(state.reached).toBe('combos');
     expect(workingDeck(state)).toEqual({ commanders: [COMMANDER], cards: base.cards });
     expect(startJourney(short).phase).toBe('add');
     expect(startJourney(over).phase).toBe('cut');
   });
 
   it('runs Add only under 100 cards, Cut only over 100, and keeps the steps for the round', () => {
-    expect(phasesFor(99)).toEqual(['add', 'fix', 'replace', 'review']);
-    expect(phasesFor(100)).toEqual(['fix', 'replace', 'review']);
-    expect(phasesFor(101)).toEqual(['cut', 'fix', 'replace', 'review']);
+    expect(phasesFor(99)).toEqual(['add', 'combos', 'fix', 'replace', 'review']);
+    expect(phasesFor(100)).toEqual(['combos', 'fix', 'replace', 'review']);
+    expect(phasesFor(101)).toEqual(['cut', 'combos', 'fix', 'replace', 'review']);
+    expect(JOURNEY_PHASES).toEqual(['add', 'cut', 'combos', 'fix', 'replace', 'review']);
     // The round's steps follow the deck it started from, not the deck as it stands.
     const filled = journeyReducer(startJourney(short), { type: 'add', card: card(10) });
     expect(deckSize(workingDeck(filled))).toBe(100);
-    expect(roundPhases(filled)).toEqual(['add', 'fix', 'replace', 'review']);
-    expect(nextPhase(filled)).toBe('fix');
+    expect(roundPhases(filled)).toEqual(['add', 'combos', 'fix', 'replace', 'review']);
+    // Combos follows Add or Cut and leads to Fix in every round.
+    expect(nextPhase(filled)).toBe('combos');
+    expect(nextPhase(filled, 'combos')).toBe('fix');
+    expect(nextPhase(startJourney(over))).toBe('combos');
+    expect(nextPhase(startJourney(base))).toBe('fix');
     expect(nextPhase(filled, 'review')).toBeNull();
     expect(nextPhase(startJourney(base), 'add')).toBeNull();
   });
@@ -213,7 +220,7 @@ describe('journey reducer', () => {
     const state = run({ type: 'goto', phase: 'review' }, { type: 'goto', phase: 'fix' }, { type: 'goto', phase: 'replace' });
     expect(state.phase).toBe('replace');
     expect(state.reached).toBe('review');
-    expect(startJourney(base).reached).toBe('fix');
+    expect(startJourney(base).reached).toBe('combos');
   });
 });
 

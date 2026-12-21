@@ -164,8 +164,8 @@ const ROUND_COLUMN = "flex min-w-0 scroll-mt-24 flex-col gap-4 max-sm:-mx-4";
  */
 type ToolMode = "upgrade" | "edit";
 
-/** The steps with a swipe view and a list view: Fix deals one pair at a time, and Finish is a summary. */
-const hasViews = (phase: JourneyPhase) => phase !== "fix" && phase !== "review";
+/** The steps with a swipe view and a list view: Combos is a list, Fix deals one pair at a time, and Finish is a summary. */
+const hasViews = (phase: JourneyPhase) => phase !== "combos" && phase !== "fix" && phase !== "review";
 
 /** A deck's commanders as one comparable value, to tell whether the deck lookup offer needs checking again. */
 const commandersOf = (analysis: DeckAnalysis) => analysis.deck.commanders.join(",");
@@ -1655,8 +1655,8 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
                             )}
                           </Sheet>
                         )}
-                        {/* Players who came with only a list are offered their collection at every step but Finish, where the deck bar's Add collection is the one offer. */}
-                        {source.kind === "none" && journey.state.phase !== "review" && (
+                        {/* Players who came with only a list are offered their collection at every step but Finish, where the deck bar's Add collection is the one offer, and Combos, whose own first section is the upload. */}
+                        {source.kind === "none" && journey.state.phase !== "review" && journey.state.phase !== "combos" && (
                           <CollectionNudge href={collectionImportHref} step={journey.state.phase} />
                         )}
                         {journey.state.phase === "review" && (

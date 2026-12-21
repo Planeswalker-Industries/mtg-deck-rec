@@ -6,23 +6,24 @@ import type { FixMove, FixPair } from './fix';
 import type { ListedPrinting } from './listed-printings';
 
 /**
- * The deck journey: bring the deck to 100 (Add fills a short deck, Cut trims a long one), fix the Deck stats lines
- * with paired moves, replace weaker fits, then review the result. Each phase can be revisited; nothing touches the
- * decklist until the player commits the result.
+ * The deck journey: bring the deck to 100 (Add fills a short deck, Cut trims a long one), add the combos the deck is
+ * close to, fix the Deck stats lines with paired moves, replace weaker fits, then review the result. Each phase can be
+ * revisited; nothing touches the decklist until the player commits the result.
  */
-export type JourneyPhase = 'add' | 'cut' | 'fix' | 'replace' | 'review';
+export type JourneyPhase = 'add' | 'cut' | 'combos' | 'fix' | 'replace' | 'review';
 
 /** Every step, in the order a round can meet them. A round runs only the steps its starting deck needs (`phasesFor`). */
-export const JOURNEY_PHASES: readonly JourneyPhase[] = ['add', 'cut', 'fix', 'replace', 'review'];
+export const JOURNEY_PHASES: readonly JourneyPhase[] = ['add', 'cut', 'combos', 'fix', 'replace', 'review'];
 
-/** The steps every round runs, once the deck is at 100. */
-const SHARED_PHASES: readonly JourneyPhase[] = ['fix', 'replace', 'review'];
+/** The steps every round runs, once the deck is at 100: Combos first, so a full deck opens on its combos. */
+const SHARED_PHASES: readonly JourneyPhase[] = ['combos', 'fix', 'replace', 'review'];
 const SHORT_DECK_PHASES: readonly JourneyPhase[] = ['add', ...SHARED_PHASES];
 const LONG_DECK_PHASES: readonly JourneyPhase[] = ['cut', ...SHARED_PHASES];
 
 /**
  * The steps of a round, by the size of the deck it starts from (commanders included): Add only under 100, Cut only over
- * it, neither at 100. Fixed for the round, so the steps don't change under the player as the deck does.
+ * it, neither at 100; Combos follows either and comes before Fix in every round. Fixed for the round, so the steps
+ * don't change under the player as the deck does.
  */
 export function phasesFor(size: number): readonly JourneyPhase[] {
   if (size < COMMANDER_DECK_SIZE) return SHORT_DECK_PHASES;
@@ -399,9 +400,12 @@ export function decklistFor(
         ];
   };
   const companion = deck.cards.find((c) => c.section === 'companion');
-  return decklistText([
-    ...deck.commanders.flatMap((id) => entry(id, 1, true)),
-    ...(companion ? entry(companion.cardId, 1, false, true) : []),
-    ...deck.cards.filter((c) => c.section === 'main').flatMap((c) => entry(c.cardId, c.quantity, false)),
-  ], { withPrintings: true });
+  return decklistText(
+    [
+      ...deck.commanders.flatMap((id) => entry(id, 1, true)),
+      ...(companion ? entry(companion.cardId, 1, false, true) : []),
+      ...deck.cards.filter((c) => c.section === 'main').flatMap((c) => entry(c.cardId, c.quantity, false)),
+    ],
+    { withPrintings: true },
+  );
 }
