@@ -7,6 +7,10 @@ const SCRYFALL_IMAGES = "https://cards.scryfall.io/**";
 /** A 1×1 transparent PNG. */
 const PIXEL_PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=", "base64");
 
+/** The collection the behaviour tests browse: three cards, so a search for one hides the other two. */
+const COLLECTION = ["1 Sol Ring", "1 Arcane Signet", "1 Command Tower"];
+const COLLECTION_CARDS = COLLECTION.length;
+
 const cardAnimations = (page: Page) => page.getByRole("switch", { name: "Card animations" });
 const stored = (page: Page, key: string) => page.evaluate((k) => localStorage.getItem(k), key);
 
@@ -42,15 +46,24 @@ async function watchCards(page: Page, enabled: boolean) {
 }
 
 const seen = (page: Page) => page.evaluate(() => (window as unknown as { cardsSeen: Seen }).cardsSeen);
+const forgetSeen = (page: Page) =>
+  page.evaluate(() => Object.assign((window as unknown as { cardsSeen: Seen }).cardsSeen, { turned: false, inked: false }));
+
+/** Searches the list down to Sol Ring, so the other plates are hidden. */
+async function hideAllButSolRing(page: Page) {
+  await openCollectionFilters(page);
+  await page.getByRole("searchbox", { name: /Search your collection/ }).fill("Sol Ring");
+  await closeCollectionFilters(page);
+  await expect(page.locator("[data-ink-name]")).toHaveCount(1, { timeout: 10_000 });
+}
 
 /** Imports a small collection, browses its images, then shows it as a list, which brings its plates in. */
 async function browseCollection(page: Page) {
   await page.goto("/collection/import");
-  await page.getByLabel("Collection import", { exact: true }).fill("1 Sol Ring\n1 Arcane Signet\n1 Command Tower");
+  await page.getByLabel("Collection import", { exact: true }).fill(COLLECTION.join("\n"));
   await page.getByRole("button", { name: "Import collection" }).click();
   await page.getByRole("link", { name: "Browse your collection" }).click({ timeout: 30_000 });
-  const grid = page.locator("[data-dealt]").first();
-  await expect(grid).toHaveAttribute("data-dealt", "up", { timeout: 30_000 });
+  await expect(page.locator('[data-dealt="up"]')).toHaveCount(COLLECTION_CARDS, { timeout: 30_000 });
   await openCollectionFilters(page);
   await page.getByRole("button", { name: "List", exact: true }).click();
   await closeCollectionFilters(page);
@@ -61,6 +74,12 @@ test("cards turn over and plates paint in while the Card animations switch is on
   await watchCards(page, true);
   await browseCollection(page);
   await expect.poll(() => seen(page)).toEqual({ turned: true, inked: true });
+
+  // Once every plate is whole, hiding two of them erases them: a plate erasing is marked too.
+  await expect(page.locator("[data-ink]")).toHaveCount(0, { timeout: 10_000 });
+  await forgetSeen(page);
+  await hideAllButSolRing(page);
+  expect((await seen(page)).inked).toBe(true);
 });
 
 test("with the Card animations switch off, cards show their face and plates come in whole", async ({ page }) => {
@@ -68,6 +87,10 @@ test("with the Card animations switch off, cards show their face and plates come
   await browseCollection(page);
   // A plate that paints in is marked as it mounts (`data-ink`), so the plates on screen are proof enough.
   await expect(page.locator("[data-ink]")).toHaveCount(0);
+  expect(await seen(page)).toEqual({ turned: false, inked: false });
+
+  // Hidden plates go at once, with no erase.
+  await hideAllButSolRing(page);
   expect(await seen(page)).toEqual({ turned: false, inked: false });
 });
 
