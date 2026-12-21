@@ -21,6 +21,7 @@ import {
 import type { BracketData } from '../lib/bracket-data';
 import { DATA_DIR } from '../lib/config';
 import { powerCalibration, siteBuilds, type TargetSets } from './eval-bracket-builds';
+import { completeComboList } from './build-checklist';
 import { checklistGrader } from './eval-build-checklist';
 import { chooseCommanders, type CollectionsFile } from './eval-collections';
 import { testDeckOf } from './eval-precons';
@@ -569,6 +570,36 @@ export function parseGradePicks(text: string, rowIds: readonly string[]): GradeP
 }
 
 /**
+ * `--extra-combos N` (T130): the Combos step's cap (`scoring.build.extraCombos`) every arm builds with, so runs at each cap
+ * can be paired through their rows files. A whole number, 0 or more.
+ */
+export function parseExtraCombos(text: string): number {
+  const n = Number(text);
+  if (text.trim() === '' || !Number.isInteger(n) || n < 0)
+    throw new Error(`--extra-combos takes a whole number, 0 or more; got "${text}".`);
+  return n;
+}
+
+/** The scoring with the Combos step's cap set (`--extra-combos`); the rest as it was. */
+export const withExtraCombos = (scoring: ScoringConfig, extraCombos: number): ScoringConfig => ({
+  ...scoring,
+  build: { ...scoring.build, extraCombos },
+});
+
+/**
+ * One build as the rows file carries it beside recovery (`--health`), so two runs over the same seeded decks can be
+ * paired on more than recovery: the bracket asked, its health score, the bracket it reads at less the one asked (0:
+ * reached), its broken Build checklist rules and its complete combos.
+ */
+export interface BuildOutcome {
+  asked: Bracket;
+  score: number;
+  reach: number;
+  brokenRules: number;
+  combos: number;
+}
+
+/**
  * The graded sample: held-out decks whose commander has at least `REBUILD_MIN_COMMANDER_DECKS` base decks, `count` of
  * them drawn by seed. With `leaveOut` (the deck ids earlier runs of this half read) those decks are never drawn, and the
  * draw takes its own salt.
@@ -924,6 +955,8 @@ export function runRebuild(input: RebuildInput): string {
     if (!rows) healthRows.set(key, (rows = []));
     return rows;
   };
+  /** Each read build's outcome by pool and whose it is (`where|id`), then arm: the rows file's health columns. */
+  const outcomes = new Map<string, Record<string, BuildOutcome>>();
   const targetSets = new Map<string, TargetSets>();
   const worldOf = (commanderIds: readonly number[], key: string): CommanderWorld => {
     const set = setModel(commanderIds, training, settings, data);
@@ -1000,6 +1033,13 @@ export function runRebuild(input: RebuildInput): string {
         reach: built.estimate - asked,
       };
       read.set(arm.id, health);
+      const commanders = new Set(world.commanderIds);
+      const combos = completeComboList(new Set([...built.nonbasic, ...commanders]), commanders, brackets.combosByCard).length;
+      const outcomeKey = `${where}|${id}`;
+      outcomes.set(outcomeKey, {
+        ...outcomes.get(outcomeKey),
+        [arm.id]: { asked, score: health.reading.score, reach: health.reach, brokenRules: health.brokenRules, combos },
+      });
       return health;
     };
     for (const [first, second] of healthPairs(where)) {
@@ -1315,17 +1355,21 @@ export function runRebuild(input: RebuildInput): string {
   mkdirSync(dir, { recursive: true });
   const file = path.join(dir, `rebuild-${new Date().toISOString().replace(/[:.]/g, '-')}.md`);
   writeFileSync(file, report);
-  // Per-deck recovery beside the report, so two runs over the same seeded decks (a setting on and off) can be paired.
+  // Per-deck recovery beside the report, so two runs over the same seeded decks (a setting on and off) can be paired;
+  // with `--health`, each read build's outcome too (`health`, by arm), and the real collections' builds (`real`). The
+  // file stays local beside the report: it is for pairing runs, never shown.
   const deckRows = (mode: Mode) =>
     rows[mode].map((r) => ({
       id: r.id,
       key: r.key,
       typicality: r.typicality,
       arms: Object.fromEntries(Object.entries(r.arms).map(([id, g]) => [id, { recovery: g.recovery, distinctive: g.distinctive }])),
+      ...(input.health ? { health: outcomes.get(`${mode}|${r.id}`) ?? {} } : {}),
     }));
+  const realRows = [...outcomes].flatMap(([key, health]) => (key.startsWith('real|') ? [{ id: key.slice('real|'.length), health }] : []));
   writeFileSync(
     file.replace(/\.md$/, '.rows.json'),
-    JSON.stringify({ collection: deckRows('collection'), allCards: deckRows('allCards') }),
+    JSON.stringify({ collection: deckRows('collection'), allCards: deckRows('allCards'), ...(input.health ? { real: realRows } : {}) }),
   );
   console.log(report);
   return file;
