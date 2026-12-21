@@ -207,6 +207,11 @@ export const CARD_IMAGES_AHEAD = 2;
 export const TOURS_ENABLED_KEY = "spellchasm:tours:enabled";
 /** The tours this browser has finished or skipped, a JSON array of tour ids. Turning tutorials on empties it. */
 export const TOURS_SEEN_KEY = "spellchasm:tours:seen";
+/**
+ * Whether this browser animates cards (a dealt card turning over, a card plate painting in or erasing): "0" off,
+ * anything else (or nothing) on. The account page's Card animations switch writes it.
+ */
+export const CARD_ANIMATIONS_KEY = "spellchasm:card-animations:enabled";
 
 /**
  * Tries a recommendation request gets before the visitor sees an error. A cold database (data not yet in memory, often

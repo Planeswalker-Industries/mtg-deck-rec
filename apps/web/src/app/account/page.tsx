@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { DeleteAccount } from "@/components/auth/delete-account";
 import { SignOutButton } from "@/components/auth/sign-out-button";
 import { TutorialsToggle } from "@/components/tour/tutorials-toggle";
+import { CardAnimationsToggle } from "@/components/cards/card-animations-toggle";
 import { isPlatformAdmin } from "@/lib/server/admin";
 import { getCurrentUser } from "@/lib/server/auth";
 import { buttonVariants } from "@/components/ui/button";
@@ -39,6 +40,7 @@ async function AccountDetails() {
         Signed in as <span className="font-semibold">{user.email ?? "your Google account"}</span>.
       </p>
       <TutorialsToggle />
+      <CardAnimationsToggle />
       {/* The link to /admin itself. The header only links an admin to /admin/reports, and only while reports are
           open. */}
       {(await isPlatformAdmin()) && (

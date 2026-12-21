@@ -12,6 +12,7 @@ import {
   type SetStateAction,
 } from "react";
 import type { CardSummary } from "@mtg/core/contract";
+import { cardAnimationsEnabled } from "@/lib/card-animations";
 import { onFrame } from "./ink-frames";
 import { inkRenderer } from "./ink-renderer";
 import { now } from "./ink-stage";
@@ -104,8 +105,9 @@ const plates = new Map<HTMLElement, Plate>();
 let observer: IntersectionObserver | null = null;
 let nextSceneId = 1;
 
-function reducedMotion(): boolean {
-  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+/** Plates come and go whole: reduced motion, or the account page's Card animations switch is off. */
+function still(): boolean {
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches || !cardAnimationsEnabled();
 }
 
 /** Where a clock stands at `when`: never before its start, and never past the end while playing forward. */
@@ -242,7 +244,7 @@ function flushTurns() {
     }
     const inView = box.bottom > 0 && box.top < window.innerHeight && box.right > 0 && box.left < window.innerWidth;
     // Never seen (waiting to scroll into view), out of sight, or nothing moves: nothing to erase.
-    if (ink === "wait" || !inView || reducedMotion()) plate.latest.current.onGone?.();
+    if (ink === "wait" || !inView || still()) plate.latest.current.onGone?.();
     else whole.push(look);
   }
 
@@ -474,7 +476,7 @@ export function usePlateInk(
     };
     plates.set(el, plate);
     if (scope) trackPlate(el, scope);
-    if (!fromServer.current && !reducedMotion()) {
+    if (!fromServer.current && !still()) {
       el.dataset.ink = "wait";
       // Made now, not at the first paint, so the renderer is warmed up before any plate needs it.
       inkRenderer();
