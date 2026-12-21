@@ -3,6 +3,8 @@
   isolation: isolate;
   aspect-ratio: 488 / 680;
   border-radius: 4.75% / 3.4%;
+  /* Shared by the sheen and the glint: full over the illustration, faint over the text box, clear at the artist line. */
+  --foil-mask: linear-gradient(#0007, black 18% 48%, #0005 63% 88%, transparent 94%);
 }
 
 /* Leave the artist line clear. Keep the travelling reflection brightest over the illustration. */
@@ -23,25 +25,372 @@
     calc(50% + var(--foil-x, 0) * 45%) calc(50% + var(--foil-y, 0) * 50%);
   mix-blend-mode: color-dodge;
   opacity: 0.42;
-  mask-image: linear-gradient(#0007, black 18% 48%, #0005 63% 88%, transparent 94%);
+  mask-image: var(--foil-mask);
+  /* Comes in once the card's face is up (the hold at the end of this file). */
+  transition: opacity 200ms ease-out;
 }
+/*
+ * An etched card is matte, brushed metal, not a mirror: no rainbow and no glare. Top to bottom:
+ * - a broad, soft band of pale light, taller than wide: brushed metal stretches a highlight across its grain. On a
+ *   tilting card it follows the light, its middle from a tenth to nine tenths of the way across and down; on a still
+ *   one it rests over the upper left of the art, near where the foil's highlight rests.
+ * - the brushing: fine level hairlines, a dark one every 3 px and a light one every 5 px, so the grain is uneven
+ *   rather than a ruled stripe. They stay put as the card turns, like a texture in the metal.
+ * - the metal's tone, bronze to pale gold to a touch of steel and back, drifting a little as the card turns.
+ * Soft light, not the foil's colour dodge or a screen: it warms and shades the mid-tones (the frame, the art) like
+ * metal without lifting them toward glare, and leaves black and white as they are, so the name and rules text keep
+ * their contrast. Soft light is gentle, so it takes a high opacity to read at pocket size.
+ */
 .surface[data-finish="etched"]::after {
   background-image:
-    repeating-linear-gradient(118deg, #fbe9aa66, transparent 1px 3px),
-    linear-gradient(115deg, #a77b42, #fff1b4 32%, #938676 50%, #ffe7a3 68%, #967440);
-  mix-blend-mode: screen;
-  opacity: 0.36;
+    radial-gradient(ellipse 14% 40%, rgb(255 244 214 / 0.8), rgb(255 236 196 / 0.35) 45%, transparent),
+    repeating-linear-gradient(0deg, rgb(40 30 20 / 0.22) 0 1px, transparent 1px 3px),
+    repeating-linear-gradient(0deg, rgb(255 250 235 / 0.35) 0 1px, transparent 1px 5px),
+    linear-gradient(115deg, #9a7a52, #d8bc84 30%, #8d939b 50%, #d3b47a 70%, #94744e);
+  background-size:
+    200% 200%,
+    auto,
+    auto,
+    180% 180%;
+  background-repeat: no-repeat, repeat, repeat, no-repeat;
+  /* Still `background-position` that moves, so the tilting card's 120 ms ease carries the band and the tone. */
+  background-position:
+    calc(50% - 40% * var(--foil-x, -0.4)) calc(50% - 40% * var(--foil-y, -0.3)),
+    0 0,
+    0 0,
+    calc(50% + 30% * var(--foil-x, 0)) calc(50% + 30% * var(--foil-y, 0));
+  mix-blend-mode: soft-light;
+  opacity: 0.85;
 }
+
+/*
+ * The light's colours, shared by the streak, the tilting card's rim and the finish label's shimmer: white on a foil and
+ * pale gold on an etched card, with a faint fringe either side of the streak (pink and cyan on a foil, so it reads as
+ * foil and not glare; warm on an etched card, which has no rainbow).
+ */
+.glint,
+.tilt,
+.finishLabel {
+  --glint-light: 255 255 255;
+  --glint-fringe-before: 255 150 215;
+  --glint-fringe-after: 140 225 255;
+}
+.glint[data-finish="etched"],
+.tilt[data-finish="etched"],
+.finishLabel[data-finish-label="etched"] {
+  --glint-light: 255 226 160;
+  --glint-fringe-before: 255 190 110;
+  --glint-fringe-after: 255 232 175;
+}
+
+/*
+ * The glint's look: a diagonal streak of light in those colours, with its fringe either side. Masked like the sheen; a
+ * list row's art has no artist line, so there it is unmasked. Screen lightens strongly enough to read over the rainbow
+ * sheen; it washes text a little, which is why at rest it is only a soft highlight, at full strength only while it
+ * moves (scrolling or a sweep), and the shared mask dims it over the text box. The streak is drawn on an image three
+ * cards wide: its background position at 100% puts it just off the card's left edge, at 0% just off its right. Where it
+ * stands, and how bright, is up to the drivers below: the scroll, or a one-time timed sweep. The enlarged card's flash
+ * (`.flash`) is the same streak, crossing once as each face lands.
+ */
+.glint::before,
+.flash::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  /* Above the card's own badges and the sheen, like light on the sleeve. */
+  z-index: 1;
+  pointer-events: none;
+  border-radius: inherit;
+  background-image: linear-gradient(
+    115deg,
+    transparent 38%,
+    rgb(var(--glint-fringe-before) / 0.28) 44%,
+    rgb(var(--glint-light) / 0.85) 50%,
+    rgb(var(--glint-fringe-after) / 0.28) 56%,
+    transparent 62%
+  );
+  background-size: 300% 100%;
+  background-position-x: 100%;
+  background-repeat: no-repeat;
+  mix-blend-mode: screen;
+  mask-image: var(--foil-mask, none);
+  opacity: 0;
+}
+
+@keyframes glint-cross {
+  from {
+    background-position-x: 100%;
+  }
+  to {
+    background-position-x: 0%;
+  }
+}
+
+/* The timed crossing (a sweep, or the enlarged card's flash): the same path, fully visible for its run. */
+@keyframes glint-sweep {
+  from {
+    background-position-x: 100%;
+    opacity: 1;
+  }
+  to {
+    background-position-x: 0%;
+    opacity: 1;
+  }
+}
+
+/*
+ * The scroll driver. The streak's place is the card's place in its scrollport through a view timeline, so no script
+ * runs per frame, and it is tracked the whole time the card is on screen. It crosses over the middle of the pass
+ * (cover 15% to 85%): quicker per scrolled pixel, and none on cards at the very top and bottom edges. At rest it stays
+ * where it is as a soft highlight; while the page scrolls (`data-foil-scrolling` on the root, from `FoilCard`'s one
+ * shared listener) it brightens in place, so a scroll lights up a highlight already there rather than one popping in.
+ * Longhands, not the `animation` shorthand, which would reset the timeline. Without scroll-driven animations there is
+ * no tracked place, so no resting streak and no scroll glint; with reduced motion, no glint at all.
+ *
+ * The sweep driver. `data-glint-sweep` on the card's own box (the surface, or its list row) adds one timed crossing on
+ * top of the scroll animation (a grid card's pocket carries it and the delay too, for the finish label beside the
+ * card). The scroll animation keeps the streak at its tracked place while the resting streak fades out
+ * (`--glint-lead`); the crossing then starts after that lead plus the box's `--glint-delay` (its place in the wave) and
+ * owns the streak's place and opacity while it runs. When it ends the attribute goes, and the resting streak fades back
+ * in at its tracked place. Ranked above the scrolling rule, so a scroll that starts mid-crossing changes nothing until
+ * it ends (`FoilCard` drops the sweeps still waiting their turn). A list row still being painted in (`data-ink`), like
+ * a card not yet face up (the hold below), holds its sweep, delay and all, until it shows. The sweep needs no
+ * scroll-driven animations; with reduced motion there is none.
+ */
+.glint,
+.finishInk {
+  /* A sweep's crossing, shared by the streak and the finish label's shimmer so they cross together: long enough to
+     follow the streak across a card, short enough to stay a glance. */
+  --glint-sweep-duration: 700ms;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .glint[data-glint-sweep]::before,
+  [data-glint-sweep] .glint::before {
+    animation-name: glint-sweep;
+    animation-duration: var(--glint-sweep-duration);
+    animation-timing-function: ease-out;
+    animation-delay: calc(var(--glint-delay, 0ms) + var(--glint-lead, 0ms));
+    animation-fill-mode: none;
+  }
+  @supports (animation-timeline: view()) {
+    .glintTimeline {
+      view-timeline-name: --foil-glint;
+      view-timeline-axis: block;
+    }
+    /* On the finish label too, which sits outside a grid card's box, so its shimmer starts with the crossing. */
+    .glintTimeline,
+    .finishInk {
+      /* Long enough for the resting streak to fade before a sweep takes the streak away from its tracked place. */
+      --glint-lead: 150ms;
+    }
+    .glint::before {
+      animation-name: glint-cross;
+      animation-timing-function: linear;
+      animation-fill-mode: both;
+      animation-timeline: --foil-glint;
+      animation-range: cover 15% cover 85%;
+      /* Dim enough to leave the card readable at rest, bright enough to show where the light sits. */
+      opacity: 0.3;
+      /* Settles back slowly once the page rests. */
+      transition: opacity 600ms ease-out;
+    }
+    :global(:root[data-foil-scrolling]) .glint::before {
+      opacity: 1;
+      /* Brightens fast enough to keep up with the scroll, slow enough not to flash. */
+      transition-duration: 200ms;
+    }
+    .glint[data-glint-sweep]::before,
+    [data-glint-sweep] .glint::before {
+      animation-name: glint-cross, glint-sweep;
+      animation-duration: auto, var(--glint-sweep-duration);
+      animation-timing-function: linear, ease-out;
+      animation-delay: 0ms, calc(var(--glint-delay, 0ms) + var(--glint-lead, 0ms));
+      animation-fill-mode: both, none;
+      animation-timeline: --foil-glint, auto;
+      animation-range:
+        cover 15% cover 85%,
+        normal;
+    }
+  }
+  /* Sweeping: the resting streak fades out over the lead and back in once the attribute goes, scrolling or not. */
+  :global(:root) .glint[data-glint-sweep]::before,
+  :global(:root) [data-glint-sweep] .glint::before {
+    opacity: 0;
+    transition-duration: var(--glint-lead, 0ms);
+  }
+  [data-ink][data-glint-sweep] .glint::before,
+  .glint[data-glint-sweep]:has([data-dealt="down"], [data-dealt-turning])::before {
+    animation-play-state: paused;
+  }
+}
+
+/*
+ * The tilting card's shadow, cast away from the light (the pointer's side, where the sheen's highlight sits): it slides
+ * opposite the tilt and softens as the card tips, as if it lifted off the table. On paper (the list's preview) it rests
+ * as the `--lift` token's shadow, a card in hand, and takes that token's place on the preview. It stays while the card
+ * is face down or turning: the card back casts one too.
+ */
 .tilt {
   max-width: calc(78dvh * 488 / 680);
   margin-inline: auto;
+  /* How far the card is tipped: 0 flat, 1 with the pointer at the viewport's edge. */
+  --foil-tip: max(var(--foil-x, 0), -1 * var(--foil-x, 0), var(--foil-y, 0), -1 * var(--foil-y, 0));
+  /* At rest, `--lift` exactly (globals.css): the shadow a card in hand casts on the paper. */
+  --tilt-shadow-drop: 14px;
+  --tilt-shadow-blur: 30px;
+  --tilt-shadow-spread: -14px;
+  --tilt-shadow-color: color-mix(in srgb, var(--wood-bar) 55%, transparent);
+  /* Far enough to see the shadow move under a 244 px preview, short enough that it never leaves the card's side. */
+  --tilt-shadow-shift: 10px;
+  /* A little softer when fully tipped: lifted, not thrown. */
+  --tilt-shadow-grow: 12px;
+  box-shadow: calc(-1 * var(--tilt-shadow-shift) * var(--foil-x, 0))
+    calc(var(--tilt-shadow-drop) - var(--tilt-shadow-shift) * var(--foil-y, 0))
+    calc(var(--tilt-shadow-blur) + var(--tilt-shadow-grow) * var(--foil-tip)) var(--tilt-shadow-spread) var(--tilt-shadow-color);
 }
+/*
+ * On the zoom's dark layer (onyx at 85%) the paper's shadow, onyx itself, would not show. Black, deeper and wider, it
+ * reads as the ground darkening around and under the card, and its slide is in proportion to the bigger card.
+ */
+.onDark {
+  --tilt-shadow-drop: 24px;
+  --tilt-shadow-blur: 56px;
+  --tilt-shadow-spread: -4px;
+  --tilt-shadow-color: rgb(0 0 0 / 0.7);
+  --tilt-shadow-shift: 24px;
+  --tilt-shadow-grow: 24px;
+}
+
+/*
+ * The rim: the card's edge catching the light on the sides turned toward it, so it reads as a thing with thickness. An
+ * inset shadow offset away from the light leaves a crescent of light along those edges, up to `--rim-width` wide with
+ * the card fully tipped and tapering round the corners; lying flat the offset is 0 and there is no rim. It sits on the
+ * very edge, over the card's dark border, so the artist line stays clear. Above the sheen and the flash.
+ */
+.rim {
+  /* Thin enough to stay on a card image's dark border, wide enough to read as light. */
+  --rim-width: 2px;
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  border-radius: inherit;
+  box-shadow: inset calc(-1 * var(--rim-width) * var(--foil-x, 0)) calc(-1 * var(--rim-width) * var(--foil-y, 0)) 0 0
+    rgb(var(--glint-light) / 0.8);
+  /* Comes in once the card's face is up, like the sheen (the hold at the end of this file). */
+  transition: opacity 200ms ease-out;
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .tilt {
     transform: perspective(1050px) rotateX(calc(-10deg * var(--foil-y, 0))) rotateY(calc(12deg * var(--foil-x, 0)));
-    transition: transform 120ms ease-out;
+    transition:
+      transform 120ms ease-out,
+      box-shadow 120ms ease-out;
   }
   .tilt::after {
-    transition: background-position 120ms ease-out;
+    transition:
+      background-position 120ms ease-out,
+      opacity 200ms ease-out;
   }
+  .rim {
+    transition:
+      box-shadow 120ms ease-out,
+      opacity 200ms ease-out;
+  }
+  /*
+   * The enlarged card's flash: light catching the card as it settles. It runs only while the card's face is up (not
+   * dealt face down, not turning), so every face that lands (the zoom opening, another printing, the card turned over,
+   * each of which deals the card afresh) starts it again. On the tilting surface's own pseudo-element, so it rides the
+   * tilt; nothing stays once it has crossed.
+   */
+  .flash:has([data-dealt="up"]:not([data-dealt-turning]))::before {
+    animation-name: glint-sweep;
+    /* Quicker than a sweep: a glance of light on one card the player is already looking at. */
+    animation-duration: 450ms;
+    animation-timing-function: ease-out;
+    animation-fill-mode: none;
+  }
+}
+
+/*
+ * The finish label beside a card ("Foil", "Also etched"): a sparkle, then the word in the finish's own ink, so the
+ * label says the copy shines before the card's light is noticed. The ink is a gradient clipped to the word; the icon,
+ * and the word where a gradient can't be clipped to text, take its first stop. Every stop, and every blend between
+ * neighbouring stops, passes AA for small text (4.5:1) on both surfaces a label sits on: the paper sheet (#f4e8d7,
+ * under a grid pocket's caption) and the sleeve (#f9f3eb, a list row's end). The paper is the darker, so it sets the
+ * bound; a hovered pocket (the sleeve at 70% over paper) lies between the two. Contrast on paper / sleeve:
+ * - foil, the sheen's pink, gold, mint, sky and violet darkened: #b82c64 4.85 / 5.32, #875d00 4.83 / 5.30, #007251
+ *   4.93 / 5.40, #1168ab 4.84 / 5.30, #714bcf 4.81 / 5.28; at least 4.82 on paper anywhere between them.
+ * - etched, bronze to dark gold, no hue cycle: #965321 4.88 / 5.36, #816015 4.80 / 5.27, #865d2c 4.80 / 5.27; at
+ *   least 4.77 on paper anywhere between them.
+ */
+.finishLabel {
+  display: inline-flex;
+  align-items: center;
+  /* Narrow, so the sparkle widens the label by under an em. */
+  gap: 0.125em;
+  color: #b82c64;
+  --finish-ink: linear-gradient(100deg, #b82c64, #875d00 25%, #007251 50%, #1168ab 75%, #714bcf);
+}
+.finishLabel[data-finish-label="etched"] {
+  color: #965321;
+  --finish-ink: linear-gradient(100deg, #965321, #816015 55%, #865d2c);
+}
+.finishIcon {
+  /* About the text's cap height: the line keeps its height. */
+  width: 0.75em;
+  height: 0.75em;
+  flex: none;
+}
+/*
+ * Over the ink, the light of the card's sweep, off the word's left edge at rest (the streak's three-wide image and
+ * convention). Where it is brightest the ink keeps at least 3.18:1 on paper (3.33 etched), and only for the moment
+ * the band crosses those letters, so the word stays readable as it passes.
+ */
+@supports (background-clip: text) or (-webkit-background-clip: text) {
+  .finishInk {
+    color: transparent;
+    background-image: linear-gradient(115deg, transparent 38%, rgb(var(--glint-light) / 0.2) 50%, transparent 62%), var(--finish-ink);
+    background-size:
+      300% 100%,
+      100% 100%;
+    background-position: 100% 0;
+    background-repeat: no-repeat;
+    -webkit-background-clip: text;
+    background-clip: text;
+  }
+}
+/*
+ * The shimmer: when the card beside the label sweeps, its light crosses the word once, with the card's crossing (the
+ * same delay, lead and length; `data-glint-sweep` and `--glint-delay` are on the list row or the grid pocket that
+ * holds both). It waits while the card does: a list row being painted in, or a grid card not yet face up. Never on
+ * scroll or hover; with reduced motion, never.
+ */
+@media (prefers-reduced-motion: no-preference) {
+  [data-glint-sweep] .finishInk {
+    animation-name: glint-sweep;
+    animation-duration: var(--glint-sweep-duration);
+    animation-timing-function: ease-out;
+    animation-delay: calc(var(--glint-delay, 0ms) + var(--glint-lead, 0ms));
+    animation-fill-mode: none;
+  }
+  [data-ink][data-glint-sweep] .finishInk,
+  [data-glint-sweep]:has(.glint [data-dealt="down"], .glint [data-dealt-turning]) .finishInk {
+    animation-play-state: paused;
+  }
+}
+
+/*
+ * No light on a card that isn't showing its face: while `DealtCard` holds it face down (the face loading under the
+ * back) or turns it over, the sheen, the glint and the rim are off at once (a flat sheen would stay a rectangle the
+ * turning card rotates out of); once the face is up they come in. Last in the file, and the glint's ranked with the
+ * root, so this wins over every other state. A card with no back to deal (a plain image) has no marker and shows its
+ * finish.
+ */
+.surface:has([data-dealt="down"], [data-dealt-turning])::after,
+.surface:has([data-dealt="down"], [data-dealt-turning]) .rim,
+:global(:root) .glint:has([data-dealt="down"], [data-dealt-turning])::before {
+  opacity: 0;
+  transition-duration: 0ms;
 }

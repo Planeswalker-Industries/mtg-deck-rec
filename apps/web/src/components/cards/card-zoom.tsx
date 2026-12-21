@@ -5,11 +5,12 @@ import { createPortal } from "react-dom";
 import type { Route } from "next";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowRight, ChevronLeft, ChevronRight, RotateCcw, X, ZoomIn } from "lucide-react";
+import { ArrowRight, ChevronLeft, ChevronRight, RotateCcw, Smartphone, X, ZoomIn } from "lucide-react";
+import { useReducedMotion } from "motion/react";
 import type { CardSummary, Finish } from "@mtg/core/contract";
 import { cn } from "cn";
 import { useShownCard } from "./card-printings";
-import { FoilCard } from "./foil-card";
+import { FoilCard, useTiltSensor } from "./foil-card";
 import { DealtCard } from "./dealt-card";
 import { displayName } from "@/lib/cards";
 import { leaveOverlays, useCloseOnBack } from "@/lib/close-on-back";
@@ -296,6 +297,10 @@ export function CardZoomLayer({
   const shownCard = showing?.card ?? scoped;
   const [turned, setTurned] = useState(false);
   const canTurn = collectionZoom && !passThrough && Boolean(shownCard.images?.back);
+  // The phone's tilt moves an opened foil once the browser allows it; where it asks first, a control asks (never on open).
+  const tiltSensor = useTiltSensor();
+  const reduceMotion = useReducedMotion() ?? false;
+  const askForTilt = reflective && !passThrough && !reduceMotion ? tiltSensor.ask : undefined;
   const shownFace = canTurn && turned ? "back" : face;
   const layer = useRef<HTMLDivElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
@@ -373,8 +378,10 @@ export function CardZoomLayer({
     e.preventDefault();
     leaveOverlays(() => router.replace(pageHref as Route));
   };
+  // Only a card opened on purpose flashes and follows the phone's tilt: a mouse browsing a grid opens copy after copy,
+  // which must not flash in turn.
   const enlarged = (
-    <FoilCard finish={shownFinish} interactive>
+    <FoilCard finish={shownFinish} interactive flash={!passThrough} sensor={!passThrough} onDark>
       <DealtCard
         key={shownCard.images?.front.large ?? shownCard.id}
         card={shownCard}
@@ -497,7 +504,9 @@ export function CardZoomLayer({
             {!showing && (shownFinish === "foil" ? "Foil" : "Etched")}
             <span className="motion-reduce:hidden">
               {!showing && " · "}
-              <span className="[@media(hover:hover)]:hidden">Hold and slide anywhere to tilt</span>
+              <span className="[@media(hover:hover)]:hidden">
+                {tiltSensor.following ? "Tilt your phone, or hold and slide" : "Hold and slide anywhere to tilt"}
+              </span>
               <span className="[@media(hover:none)]:hidden">Move your pointer to tilt</span>
             </span>
           </p>
@@ -508,7 +517,9 @@ export function CardZoomLayer({
           </div>
         ) : (
           !passThrough && (
-            <div className={cn("flex items-center gap-2", canTurn && "max-[360px]:[&>*]:px-2")}>
+            // Tilt with your phone joins Close, Show back and Card page only until the player answers; on a phone it wraps
+            // onto a line of its own rather than squeezing the others. The row gap keeps the 44 px touch targets apart.
+            <div className={cn("flex flex-wrap items-center justify-center gap-2 gap-y-3", canTurn && "max-[360px]:[&>*]:px-2")}>
               <button ref={closeButton} type="button" onClick={dismiss} className={LAYER_BUTTON}>
                 <X aria-hidden className="size-4" />
                 Close
@@ -531,6 +542,22 @@ export function CardZoomLayer({
                   Card page
                   <ArrowRight aria-hidden className="size-4" />
                 </Link>
+              )}
+              {/* Last, so on a phone it is the one that wraps and the usual three keep their line. */}
+              {askForTilt && (
+                <button
+                  type="button"
+                  className={LAYER_BUTTON}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    // The control goes once pressed: keep a keyboard player's focus inside the layer.
+                    if (document.activeElement === event.currentTarget) closeButton.current?.focus({ preventScroll: true });
+                    askForTilt();
+                  }}
+                >
+                  <Smartphone aria-hidden className="size-4" />
+                  Tilt with your phone
+                </button>
               )}
             </div>
           )

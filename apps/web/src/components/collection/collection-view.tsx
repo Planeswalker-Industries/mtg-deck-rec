@@ -21,6 +21,7 @@ import { FIRST_SCREEN_PLATES, FIRST_SCREEN_POCKETS, PlateInFrames } from "@/comp
 import { useKeyedCallback } from "@/components/cards/use-keyed-callback";
 import type { ZoomPrintings } from "@/components/cards/card-zoom";
 import { CollapsibleGroup } from "@/components/cards/collapsible-group";
+import { FinishInk, replayFoilSweeps } from "@/components/cards/foil-card";
 import { PocketGrid } from "@/components/cards/pocket-grid";
 import { useCardSort, useDeckView } from "@/components/decks/deck-view";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -523,7 +524,14 @@ function CollectionBrowser({
               </SelectContent>
             </Select>
             {!editing && (
-              <Select value={finish} onValueChange={(value) => setFinishValue(value as Finish | "all")}>
+              <Select
+                value={finish}
+                onValueChange={(value) => {
+                  setFinishValue(value as Finish | "all");
+                  // The player asked for foils: the ones already in view sweep again (new ones sweep as they appear).
+                  if (value === "foil" || value === "etched") replayFoilSweeps();
+                }}
+              >
                 <SelectTrigger aria-label="Finish" className="w-27 sm:data-[size=default]:h-11 md:w-32">
                   <SelectValue />
                 </SelectTrigger>
@@ -613,11 +621,11 @@ function CollectionBrowser({
 
 function FinishLabel({ item }: { item: CollectionViewItem }) {
   const finish = item.shown?.finish;
-  if (finish === "foil" || finish === "etched") return <span>{finish === "foil" ? "Foil" : "Etched"}</span>;
+  if (finish === "foil" || finish === "etched") return <FinishInk finish={finish}>{finish === "foil" ? "Foil" : "Etched"}</FinishInk>;
   // A preferred nonfoil can otherwise hide a foil in the same pocket.
   const other = item.printings.find((p) => p.finish !== "nonfoil");
   if (!other) return null;
-  return <span>{other.finish === "foil" ? "Also foil" : "Also etched"}</span>;
+  return other.finish === "foil" ? <FinishInk finish="foil">Also foil</FinishInk> : <FinishInk finish="etched">Also etched</FinishInk>;
 }
 
 /** A list row's end: its finish, set from sm up and one copy's price. */

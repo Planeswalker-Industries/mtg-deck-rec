@@ -107,6 +107,8 @@ function FaceDown({ className, frameClassName, sizes, alwaysTurn = false, deferU
     <motion.div
       ref={frame}
       data-dealt={state === "down" ? "down" : "up"}
+      // While it turns over: a foil's light waits for the face (`foil-card.module.css`).
+      data-dealt-turning={turning ? "" : undefined}
       className={cn("grid", frameClassName)}
       style={turning ? { transformStyle: "preserve-3d", transformPerspective: DEAL_PERSPECTIVE_PX } : undefined}
       initial={false}
