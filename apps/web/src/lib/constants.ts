@@ -96,8 +96,8 @@ export const SEAL_LABEL = "font-heading text-lg font-semibold";
 /** The deck score's level word beside its ring, the heading face at the page title's size. */
 export const SCORE_WORD = "font-heading text-2xl leading-tight font-semibold";
 
-/** Disclosure beside TCGplayer links, shown only when the deploy has a tracking link (`affiliateOn()`). */
-export const AFFILIATE_DISCLOSURE = "TCGplayer links help pay for the servers.";
+/** Disclosure beside store links, shown only when the deploy has a tracking link or referral code (`affiliateOn()`). */
+export const AFFILIATE_DISCLOSURE = "Store links help pay for the servers.";
 /** How long a shopping list removal can be undone: the floor a phone user can still catch (owner may tune). */
 export const SHOPPING_UNDO_MS = 5000;
 /** How long an armed remove button (first tap on a phone) waits for the confirming tap before it disarms. */

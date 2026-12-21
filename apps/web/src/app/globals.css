@@ -142,6 +142,13 @@
   }
 }
 
+/* While a loading shuffle is up (`ShuffleDeck`), the page and footer take no taps or swipes, children that opt back in
+   included; the header's links still do. Pointer input only: focus and the keyboard carry on. */
+html[data-shuffling] [data-under-shroud],
+html[data-shuffling] [data-under-shroud] * {
+  pointer-events: none !important;
+}
+
 /* The piece of a ring a card on screen would change, blinking (owner, 2026-12-16): green when the change is good,
    red when it is bad, between the full colour and a pale wash of it, so it never shows the colour under it. Ends on the
    full colour, which is what reduced motion shows. */

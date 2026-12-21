@@ -404,7 +404,7 @@ export function ReviewPhase({
           <Upgrades context={journey.workingContext} onBuy={onBuy} saved={buySaved} className="border-t border-seam pt-3" tour={TOUR} />
         )}
         {toBuy && (
-          <BuyButtons carts={cart.carts} onBuy={onBuy} saved={buySaved} seal className="max-sm:items-stretch max-sm:[&_a]:flex-1" />
+          <BuyButtons lines={cart.buyLines} onBuy={onBuy} saved={buySaved} seal className="max-sm:items-stretch max-sm:[&_a]:flex-1" />
         )}
         <CopySaveStatus save={save} />
         {stale && (

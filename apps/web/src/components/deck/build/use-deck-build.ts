@@ -19,7 +19,7 @@ import { requestBudget } from "@mtg/core/scoring";
 import { decklistCsv, decklistText, type DeckExportEntry } from "@mtg/core/parse";
 import type { ShoppingLine } from "@mtg/core/shop";
 import { getApis } from "@/lib/api/client";
-import { recordDecisions, recordShown, type RecBatch } from "@/lib/rec-events";
+import { recordShown } from "@/lib/rec-events";
 
 /**
  * What to build: the commanders and the bracket, and, when fitting a pasted list to the collection, the list
@@ -137,12 +137,9 @@ export function buildDecklistCsv(result: BuildResult): string {
 export function useDeckBuild(ownership: OwnershipInput | null) {
   const [state, setState] = useState<BuildState>({ status: "idle" });
   const requestId = useRef(0);
-  /** The ready build as recorded for the accept rate (T065), with the settings it was made with. */
-  const shown = useRef<{ batch: RecBatch; context: RecContext } | null>(null);
 
   async function build(request: BuildRequest) {
     const id = ++requestId.current;
-    shown.current = null;
     setState({ status: "loading", request });
     const budget = requestBudget(request.budget);
     // A budget stands in for the lines opened to buying.
@@ -164,13 +161,14 @@ export function useDeckBuild(ownership: OwnershipInput | null) {
     else setState({ status: "error", request, message: r.error.message });
   }
 
-  // Only a list actually shown to the player counts as a recommendation.
+  // Only a list actually shown to the player counts as a recommendation. A build's cards are the app's picks, not the
+  // player's choices, so taking the build on logs nothing more (T135).
   function show(request: BuildRequest, context: RecContext, result: BuildResult, upgrade?: { budget: DeckBudget | null }) {
     const picked = result.groups
       .flatMap((g) => g.cards)
       .filter((c) => c.origin === "pick")
       .map((c) => c.card.id);
-    shown.current = { batch: recordShown("build", picked, context), context };
+    recordShown("build", picked, context);
     setState({ status: "ready", request, context, result, fromCollection: context.ownership !== null, ...(upgrade ? { upgrade } : {}) });
   }
 
@@ -181,7 +179,6 @@ export function useDeckBuild(ownership: OwnershipInput | null) {
 
   function reset() {
     requestId.current++;
-    shown.current = null;
     setState({ status: "idle" });
   }
 
@@ -198,17 +195,5 @@ export function useDeckBuild(ownership: OwnershipInput | null) {
     else setState({ ...state, request });
   }
 
-  /** The build taken on (Continue or Save for Later): every card it picked counts as accepted, once. */
-  function accept() {
-    const taken = shown.current;
-    shown.current = null;
-    if (!taken) return;
-    recordDecisions(
-      taken.batch,
-      taken.batch.cardIds.map((cardId) => ({ cardId, accepted: true })),
-      taken.context,
-    );
-  }
-
-  return { state, build, reset, accept, choose, include };
+  return { state, build, reset, choose, include };
 }

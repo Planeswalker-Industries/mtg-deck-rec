@@ -19,6 +19,11 @@ import {
   swapNothingLeft,
 } from "./fixtures";
 
+/** Any store's Buy ("Buy on Mana Pool · $254.59"): CI builds with every store on, as production runs. */
+const BUY_ON_A_STORE = /^Buy on (TCGplayer|Mana Pool|Card Kingdom)/;
+/** Each store's cart: TCGplayer's Mass Entry, Mana Pool's deck importer, Card Kingdom's deck builder. */
+const STORE_CART = /massentry|manapool\.com\/add-deck|cardkingdom\.com\/builder/;
+
 /** The step's "8 / 100" counter. The slot tray shows the same on desktop; phones hide it to keep the swipe on screen. */
 const DECK_COUNT = /^\d+ \/ 100$/;
 
@@ -940,11 +945,52 @@ test("Finish shows a shopping list by type, removes and undoes", async ({ page }
   // No copy button of its own: Finish already offers Copy decklist at the top.
   await expect(list.getByRole("button", { name: /^Copy/ })).toHaveCount(0);
 
-  // Buy leads Finish, above the list (which has none of its own), and goes to TCGplayer's Mass Entry as a paid outbound link.
-  await expect(list.getByRole("link", { name: /^Buy on TCGplayer/ })).toHaveCount(0);
-  const buy = page.getByRole("region", { name: "Deck Complete!" }).getByRole("link", { name: "Buy on TCGplayer" });
+  // Buy leads Finish, above the list (which has none of its own), and goes to its store's cart as a paid outbound link.
+  await expect(list.getByRole("link", { name: BUY_ON_A_STORE })).toHaveCount(0);
+  const buy = page.getByRole("region", { name: "Deck Complete!" }).getByRole("link", { name: BUY_ON_A_STORE });
   await expect(buy).toHaveAttribute("rel", /sponsored/);
-  await expect(buy).toHaveAttribute("href", /massentry/);
+  await expect(buy).toHaveAttribute("href", STORE_CART);
+});
+
+test("Buy's store list: three stores, a pick switches Buy and the prices and survives a reload", async ({ page }) => {
+  // The journey to Finish runs twice, before and after the reload.
+  test.slow();
+  const list = await finishAt100(page);
+  const ready = page.getByRole("region", { name: "Deck Complete!" });
+  const chevron = ready.getByRole("button", { name: /^Choose a store \(buying on / });
+  // CI builds with placeholder store codes, as production runs with the real ones; a local build without them has
+  // TCGplayer alone and no list.
+  if (!process.env.CI && (await chevron.count()) === 0) test.skip(true, "this build has no Mana Pool or Card Kingdom code");
+
+  // One Buy split by a seam: the cart's link and the chevron that opens the stores.
+  await expect(ready.getByRole("link", { name: BUY_ON_A_STORE })).toBeVisible();
+  // Until a pick, every line's price is TCGplayer's estimate.
+  const line = list.getByRole("listitem").filter({ hasText: /\$\d/ }).first();
+  await expect(line).toContainText("estimated price");
+
+  await chevron.click();
+  const stores = page.getByRole("menuitemradio");
+  await expect(stores).toHaveCount(3);
+  await expect(stores.nth(0)).toContainText("TCGplayer");
+  await expect(stores.nth(1)).toContainText("Mana Pool");
+  await expect(stores.nth(2)).toContainText("Card Kingdom");
+  await page.getByRole("menuitemradio", { name: /Card Kingdom/ }).click();
+
+  // Buy goes to Card Kingdom's deck builder with the partner code, and the lines show Card Kingdom's prices.
+  const buy = ready.getByRole("link", { name: /^Buy on Card Kingdom/ });
+  await expect(buy).toHaveAttribute("href", /^https:\/\/www\.cardkingdom\.com\/builder\?partner=[\w-]+&/);
+  await expect(line).toContainText("Card Kingdom price");
+
+  // The browser remembers the pick: after a reload, the next Buy opens on Card Kingdom.
+  expect(await page.evaluate(() => localStorage.getItem("mtg-deck-rec:pref-store"))).toBe("cardkingdom");
+  await page.reload();
+  // The tool offers the last decklist back; a new run shows the pick is the browser's, not the deck's.
+  await page
+    .getByRole("dialog", { name: /^Continue with / })
+    .getByRole("button", { name: "No" })
+    .click();
+  await finishAt100(page);
+  await expect(page.getByRole("region", { name: "Deck Complete!" }).getByRole("link", { name: /^Buy on Card Kingdom/ })).toBeVisible();
 });
 
 /** The first dollar amount in a text, as a number ("$1,234.56" → 1234.56). */
@@ -997,7 +1043,7 @@ test("remove all then undo", async ({ page }) => {
   await expect(list.getByRole("heading", { level: 3 }).first()).toHaveText("Cart 0");
   // Nothing to buy shows no Buy at all, never a greyed one (T102).
   const ready = page.getByRole("region", { name: "Deck Complete!" });
-  await expect(ready.getByText("Buy on TCGplayer")).toHaveCount(0);
+  await expect(ready.getByRole("link", { name: BUY_ON_A_STORE })).toHaveCount(0);
   // An empty cart says so in the list alone: Finish's top sheet drops the line (owner, 2026-12-10).
   await expect(ready.getByText("You removed every card.")).toHaveCount(0);
 

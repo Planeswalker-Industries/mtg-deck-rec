@@ -21,11 +21,13 @@ import { collate } from './collate';
 import { checkIn, serveLookups, triggerCrawl } from './lookups';
 import { precomputeBaseline, precomputeCommanders } from './precompute-commanders';
 import { precomputeEase, scheduledEase } from './precompute-ease';
+import { precomputeGrade } from './precompute-grade';
 import { precomputeGlobalPairs, precomputePairs } from './precompute-pairs';
 import { precomputeScores, scoreSettingsChanged } from './precompute-scores';
 import { precomputeSubstitutes } from './precompute-substitutes';
 import { precomputeCombos, precomputeRoles } from './precompute-tables';
 import { syncEdhrec } from './sync-edhrec';
+import { STORES, storeDisabledReason, syncStorePrices, type Store } from './sync-store-prices';
 import { syncTopdeck } from './sync-topdeck';
 
 const MS_PER_SECOND = 1000;
@@ -231,6 +233,25 @@ async function topdeckDue(sql: Sql, schedule: Schedule): Promise<boolean> {
   return row?.due ?? false;
 }
 
+/**
+ * Whether a store's prices are due a sync: the store isn't switched off (a refusal sets its reason; only a person
+ * clears it), and no run of its job, of any outcome, started within `storePricesEveryMinutes`. Every attempt records
+ * a run, failed ones included, and the count is read from the database, so neither a failure nor a restart ever
+ * fetches Card Kingdom's list twice in an hour. On a database without the jobs yet, the cast fails and `due` says no.
+ */
+async function storePricesDue(sql: Sql, schedule: Schedule, store: Store): Promise<boolean> {
+  if (await storeDisabledReason(sql, store)) return false;
+  const job = `${store}_prices`;
+  const [row] = await sql<{ due: boolean }[]>`
+    select not exists (
+             select 1 from public.sync_runs
+             where job = ${job}::public.sync_job
+               and started_at > now() - make_interval(mins => ${schedule.storePricesEveryMinutes})
+           ) as due
+  `;
+  return row?.due ?? false;
+}
+
 /** Whether the corpus's card pairs are due: none succeeded within `globalPairsEveryDays`, none started within `retryHours`. */
 async function globalPairsDue(sql: Sql, schedule: Schedule): Promise<boolean> {
   const [row] = await sql<{ due: boolean }[]>`
@@ -297,14 +318,15 @@ async function due(name: string, check: () => Promise<boolean>): Promise<boolean
  * - a collation every `collateEveryMinutes` (a pass with nothing new records nothing), then the precompute worker's
  *   checks (T055): the stats and scores of commanders whose decks changed, substitute lists that are due (a few
  *   minutes at a time, carried on in the next pass), card roles and combo pieces if their inputs moved;
- * - the nightly baseline at `baselineHourUtc`, which ends by re-scoring every commander;
+ * - the nightly baseline at `baselineHourUtc`, which ends by re-scoring every commander, then the card grade's inputs;
  * - every score again whenever app_config.corpus changes;
  * - the card pairs (T064) of keys whose stats moved, after each collation, and the corpus's every `globalPairsEveryDays`;
  * - an EDHREC fetch every `edhrecEveryDays`, in the background, since it takes hours and lookups must not wait on it;
  *   the corpus's card pairs run in the background too, since the count holds the loop for minutes;
  * - a scheduled EASE refresh in the background, sharing the rebuild slot with the corpus's card pairs;
  * - a TopDeck sync every `topdeckEveryDays` (T113), in the background like EDHREC (paced by app_config.topdeck), skipped
- *   while the worker has no TopDeck key. Its decks reach the corpus at the next collation.
+ *   while the worker has no TopDeck key. Its decks reach the corpus at the next collation;
+ * - each store's price list (Mana Pool, Card Kingdom) every `storePricesEveryMinutes`, never more than hourly.
  *
  * When something last ran is read from sync_runs and crawl.runs, so a restart neither repeats nor skips work. A stop
  * signal ends the loop after the duty in hand; an EDHREC fetch or TopDeck sync stopped halfway keeps what it wrote and is
@@ -342,6 +364,7 @@ export async function serve({ once = false }: { once?: boolean } = {}): Promise<
   }, HEARTBEAT_MS);
   let edhrec: Promise<void> | null = null;
   let topdeck: Promise<void> | null = null;
+  let storePrices: Promise<void> | null = null;
   let topdeckKeyMissingLogged = false;
   let globalPairs: Promise<void> | null = null;
   let ease: Promise<void> | null = null;
@@ -365,8 +388,11 @@ export async function serve({ once = false }: { once?: boolean } = {}): Promise<
         await duty('collation', () => collate(), { announce: true });
         await duty('commander stats', () => precomputeCommanders(sql), { announce: true });
       }
-      if (asked.duties.has('baseline') || (await due('the nightly baseline', () => baselineDue(sql, schedule))))
+      if (asked.duties.has('baseline') || (await due('the nightly baseline', () => baselineDue(sql, schedule)))) {
         await duty('nightly baseline', () => precomputeBaseline(sql), { announce: true });
+        // The card grade's inputs (T131) weight each job by the colour baselines just written.
+        await duty('card grade inputs', () => precomputeGrade(sql), { announce: true });
+      }
       if (asked.duties.has('scores') || (await due('scores', () => scoreSettingsChanged(sql))))
         await duty('scores', () => precomputeScores({ sql }), { announce: true });
       if (collating || substitutesPending) {
@@ -425,6 +451,24 @@ export async function serve({ once = false }: { once?: boolean } = {}): Promise<
         } else if (!topdeckKeyMissingLogged || asked.duties.has('topdeck')) {
           topdeckKeyMissingLogged = true;
           console.log(`worker: TopDeck sync skipped: ${TOPDECK_KEY_ENV} is not set in the worker's environment`);
+        }
+      }
+      // In the background, like TopDeck: a store that stalls (each fetch gives up after two minutes) never holds lookups.
+      if (!storePrices) {
+        const dueStores: Store[] = [];
+        for (const store of STORES) if (await due(`${store} prices`, () => storePricesDue(sql, schedule, store))) dueStores.push(store);
+        if (dueStores.length > 0) {
+          storePrices = duty(
+            'store prices',
+            async () => {
+              for (const store of dueStores)
+                await syncStorePrices(store).catch((err: unknown) => console.error(`worker: ${store} prices failed:`, err));
+            },
+            { announce: true, background: true },
+          ).finally(() => {
+            storePrices = null;
+          });
+          if (once) await storePrices;
         }
       }
       // Last in the pass, so a run that just failed goes out in this pass's email rather than the next one's.

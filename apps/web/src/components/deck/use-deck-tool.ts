@@ -23,7 +23,18 @@ import type {
 } from "@mtg/core/contract";
 import { defaultIncludeGameChangers, isTournament, needsCommanderPick } from "@mtg/core/commander";
 import { withCommanders } from "@mtg/core/parse";
-import { deckDiff, deckPrintings, deckSize, listedPrintings, phasesFor, type ListedPrinting } from "@mtg/core/journey";
+import {
+  NO_PLACEMENT,
+  appListed as appListedPlacement,
+  deckDiff,
+  deckPrintings,
+  deckSize,
+  listedPrintings,
+  phasesFor,
+  placementIn,
+  type DeckPlacement,
+  type ListedPrinting,
+} from "@mtg/core/journey";
 import { budgetForSetting, requestBudget, settingForBudget } from "@mtg/core/scoring";
 import { ownedCounts } from "@mtg/core/collection";
 import { mockDecklistText } from "@mtg/core/mocks";
@@ -71,6 +82,12 @@ export interface SubmitOutcome {
   bracket?: Bracket | null;
 }
 
+/** The deck's commanders as the remembered deck names them, or null before they are known. */
+function commanderNameOf(analysis: DeckAnalysis | null): string | null {
+  const commanders = analysis?.commanderKey.commanders ?? [];
+  return commanders.length > 0 ? commanders.map(displayName).join(" and ") : null;
+}
+
 /**
  * How a submit goes. `keepOrigin` marks a result the tool produced (a journey commit, a deckbuilder edit), so Start
  * over still goes back to the deck the player brought. `recs: false` leaves the cuts to load later (`ensureCuts`), for
@@ -80,6 +97,10 @@ export interface SubmitOptions {
   keepOrigin?: boolean;
   recs?: boolean;
   persist?: boolean;
+  /** Who placed the deck's cards (T135): a build's picks taken into the tool, or a round's result. */
+  placement?: DeckPlacement;
+  /** Every card of the deck is the app's (T135): a featured deck, which the player picked whole, as a copied deck. */
+  appListed?: boolean;
 }
 
 /**
@@ -318,6 +339,14 @@ export function useDeckTool(
    * in the same analysis write it too, rather than the deck the round started from. A new analysis clears it.
    */
   const roundDeckRef = useRef<DeckInput | null>(null);
+  /**
+   * What the tool knows of who placed the deck's cards (T135), which every save sends: a build's picks or a round's
+   * result as given, kept through a deckbuilder edit, the remembered deck's on a replay, and nothing for any other new
+   * deck (a paste, an opened account deck, whose stored marks the server keeps). A ref: submit() persists with it.
+   */
+  const placementRef = useRef<DeckPlacement>(NO_PLACEMENT);
+  /** The placement of `roundDeckRef`'s deck, as the round worked it out. Cleared with it. */
+  const roundPlacementRef = useRef<DeckPlacement | null>(null);
   const saveRequest = useRef(0);
   /** The write auto-save has in flight, so a caller can wait for the account to have the deck before leaving. */
   const pendingSave = useRef<Promise<void>>(Promise.resolve());
@@ -463,6 +492,7 @@ export function useDeckTool(
       ...(changedBudget ? { budget: changedBudget } : {}),
       ...(changedCompetitive === undefined ? {} : { competitive: changedCompetitive }),
       printings: deckPrintings(cards, listedRef.current),
+      ...placementIn(roundPlacementRef.current ?? placementRef.current, cards),
     });
     if (!r.ok && changedBudget && storedBudget.current === budgetKey(changedBudget)) storedBudget.current = storedBefore;
     if (!r.ok && changedCompetitive !== undefined && storedCompetitive.current === changedCompetitive)
@@ -501,13 +531,26 @@ export function useDeckTool(
   }
 
   /**
+   * Who placed the cards of a deck analyzed from the box (T135). An edit of the deck the tool holds, or of the
+   * remembered one, keeps its marks while the commanders stay the same: an edited build is still the build. A deck with
+   * other commanders is a new deck. A different paste for the same commanders keeps the marks of the cards the two
+   * share, which errs toward a card not counting.
+   */
+  function boxPlacement(commanderName: string | null): DeckPlacement {
+    if (commanderName === null) return NO_PLACEMENT;
+    if (analysis) return commanderNameOf(analysis) === commanderName ? placementRef.current : NO_PLACEMENT;
+    if (restored) return restored.commanderName === commanderName ? (restored.placement ?? NO_PLACEMENT) : NO_PLACEMENT;
+    return NO_PLACEMENT;
+  }
+
+  /**
    * Parses (or imports) the decklist and loads recommendations, then remembers the deck in this browser. `restore`
    * replays a given deck with its bracket and Game Changer choices; without it, the remembered deck put back in the
    * box is replayed the same way while its text is unchanged. See SubmitOptions for the rest.
    */
   async function submit(
     restore?: SavedDeck,
-    { keepOrigin = false, recs = true, persist: writeBack = true }: SubmitOptions = {},
+    { keepOrigin = false, recs = true, persist: writeBack = true, placement, appListed = false }: SubmitOptions = {},
   ): Promise<SubmitOutcome> {
     // Analyzing the remembered deck untouched keeps the choices it was saved with.
     const replay = restore ?? (restored !== null && restored.text === text ? restored : undefined);
@@ -548,6 +591,15 @@ export function useDeckTool(
     setLines(r.data.lines);
     listedRef.current = listedPrintings(r.data.lines);
     roundDeckRef.current = null;
+    roundPlacementRef.current = null;
+    const commanderName = commanderNameOf(r.data.analysis);
+    const parsedDeck = r.data.analysis?.deck ?? null;
+    const carried = appListed
+      ? appListedPlacement(parsedDeck)
+      : (placement ??
+        (keepOrigin ? placementRef.current : replay !== undefined ? (replay.placement ?? NO_PLACEMENT) : boxPlacement(commanderName)));
+    // Cut to the deck as read, so a card that left takes its mark with it and comes back as a new card.
+    placementRef.current = parsedDeck ? placementIn(carried, parsedDeck) : carried;
     setAnalysis(r.data.analysis);
     setBracketOverride(bracket);
     // The same deck carries its name and its stat choices through a journey's result and a replay of the remembered
@@ -558,8 +610,6 @@ export function useDeckTool(
     const sameDeck = keepOrigin || (replay === undefined && openDeckRef.current !== null);
     const choices = sameDeck ? statChoicesRef.current : (replay?.statChoices ?? NO_CHOICES);
     trackStatChoices(choices);
-    const commanders = r.data.analysis?.commanderKey.commanders ?? [];
-    const commanderName = commanders.length > 0 ? commanders.map(displayName).join(" and ") : null;
     const kept = budgetRef.current;
     saveDeck({
       text: finalText,
@@ -570,6 +620,7 @@ export function useDeckTool(
       statChoices: choices,
       ...(kept ? { budget: kept } : {}),
       competitive: competitiveRef.current,
+      placement: placementRef.current,
       // A list analyzed over an open account deck is written to it, so the remembered deck is that one.
       ...(openDeckRef.current ? { accountCode: openDeckRef.current.code } : {}),
     });
@@ -631,6 +682,7 @@ export function useDeckTool(
     // A newer deck or setting change owns the panels now; the analysis still tells the caller what the lookup found.
     if (id !== recsRequest.current) return analyzed.data;
     roundDeckRef.current = null;
+    roundPlacementRef.current = null;
     setAnalysis(analyzed.data);
     const ctx = contextFor(analyzed.data, bracketOverride, ownership);
     suggestedWith.current = ownershipKey;
@@ -644,10 +696,16 @@ export function useDeckTool(
     return analyzed.data;
   }
 
-  /** Puts a decklist the tool produced (a journey's result, a deckbuilder edit) in the box and analyzes it, keeping the player's settings. */
-  function commitText(nextText: string, { recs = true }: { recs?: boolean } = {}): Promise<SubmitOutcome> {
+  /**
+   * Puts a decklist the tool produced (a journey's result, a deckbuilder edit) in the box and analyzes it, keeping the
+   * player's settings. `placement`: who placed the result's cards, for a round's result.
+   */
+  function commitText(
+    nextText: string,
+    { recs = true, placement }: { recs?: boolean; placement?: DeckPlacement } = {},
+  ): Promise<SubmitOutcome> {
     setText(nextText);
-    return submit({ text: nextText, bracketOverride, importedFrom: null }, { keepOrigin: true, recs });
+    return submit({ text: nextText, bracketOverride, importedFrom: null }, { keepOrigin: true, recs, ...(placement ? { placement } : {}) });
   }
 
   /**
@@ -681,6 +739,8 @@ export function useDeckTool(
     setLines([]);
     listedRef.current = new Map();
     roundDeckRef.current = null;
+    roundPlacementRef.current = null;
+    placementRef.current = NO_PLACEMENT;
     setAnalysis(null);
     setImportedFrom(null);
     setBracketOverride(null);
@@ -802,9 +862,10 @@ export function useDeckTool(
    * Writes the round's deck to the open account deck while the round goes on (Buy in Deck stats, owner 2026-11-18).
    * The open deck's status shows the write, as for any auto-save.
    */
-  function saveRoundDeck(deck: DeckInput) {
+  function saveRoundDeck(deck: DeckInput, placement: DeckPlacement) {
     if (!analysis || !openDeckRef.current) return;
     roundDeckRef.current = deck;
+    roundPlacementRef.current = placement;
     pendingSave.current = persist(analysis, bracketOverride);
   }
 
@@ -826,6 +887,10 @@ export function useDeckTool(
     closeSavedDeck,
     trackSavedDeck,
     saveRoundDeck,
+    /** What the tool knows of who placed the deck's cards before this round (T135), for a save in an event handler. */
+    carriedPlacement: () => placementRef.current,
+    /** That, for the cards of `deck`: what a save of the deck the tool holds sends. */
+    placementFor: (deck: DeckInput) => placementIn(placementRef.current, deck),
     /** The name the player gave a deck not saved yet; null while it goes by its commanders. */
     deckName,
     renameDeck,

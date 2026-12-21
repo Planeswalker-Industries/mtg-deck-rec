@@ -82,6 +82,7 @@ export const UserList = () => (
       <NumberField source="deckCount" label="Decks" {...tabular} />
       <NumberField source="collectionCount" label="Collection" {...tabular} />
       <NumberField source="journeyCount" label="Journeys" {...tabular} />
+      <NumberField source="cardsJudged" label="Judged" {...tabular} />
       <DateField source="lastSeenAt" label="Last Seen" showTime emptyText="never" {...COMPACT_DATE_TIME} />
       <DateField source="createdAt" label="Joined" {...COMPACT_DATE} />
     </Datagrid>
@@ -144,6 +145,7 @@ export const UserShow = () => (
         <NumberField source="deckCount" label="Saved decks" {...tabular} />
         <NumberField source="collectionCount" label="Collection entries" {...tabular} />
         <NumberField source="journeyCount" label="Journeys started" {...tabular} />
+        <NumberField source="cardsJudged" label="Cards judged" {...tabular} />
         <TextField source="id" label="User id" />
       </TabbedShowLayout.Tab>
       <TabbedShowLayout.Tab label="Decks" path="decks">

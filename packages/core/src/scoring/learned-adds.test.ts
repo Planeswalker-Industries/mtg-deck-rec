@@ -4,6 +4,8 @@ import {
   LEARNED_ADD_FEATURES,
   LEARNED_ADD_FEATURES_V2,
   LEARNED_ADD_FEATURES_V4,
+  LEARNED_ADD_FEATURES_V5,
+  LEARNED_GRADE_FEATURES,
   easeFitMismatch,
   learnedAddBreakdown,
   learnedAddFeatures,
@@ -15,6 +17,7 @@ import {
   type EaseFitKey,
   type LearnedAddInput,
   type LearnedEaseParams,
+  type LearnedGradeInput,
   type LearnedRanker,
   type LearnedV2Input,
   type LearnedV2Params,
@@ -325,6 +328,72 @@ describe('learned ranker v4 (EASE, T125)', () => {
 
   it('refuses to compute v4 features without the EASE inputs', () => {
     expect(() => learnedAddFeatures(input({ v2: v2() }), { version: 4, params: PARAMS })).toThrow(/EASE/);
+  });
+});
+
+describe('learned ranker v5 (the card grade, T131)', () => {
+  const GRADE: LearnedGradeInput = {
+    efficiencyBest: 1,
+    efficiencyMean: 0.5,
+    jobShare: 0.25,
+    jobsAtOnce: Math.log1p(2),
+    noJob: 0,
+    logPrice: Math.log(3),
+    noPrice: 0,
+    commanderTagProfile: 0.3,
+    commanderTagsCosine: 0.2,
+    untagged: 0,
+    commanderTribe: 1.5,
+    namesCommanderTribe: 1,
+    commanderKeywords: Math.log1p(1),
+    similarRateLogit: -2,
+    similarTags: 0.1,
+  };
+  const rankerV5 = (over: Record<string, unknown> = {}): LearnedRanker => {
+    const dims = LEARNED_ADD_FEATURES_V5.length;
+    return {
+      version: 5,
+      features: [...LEARNED_ADD_FEATURES_V5],
+      weights: new Array<number>(dims).fill(0),
+      mean: new Array<number>(dims).fill(0),
+      scale: new Array<number>(dims).fill(1),
+      calibration: { slope: 1, intercept: 0 },
+      params: PARAMS,
+      fittedOn: 'test',
+      ...over,
+    } as LearnedRanker;
+  };
+
+  it("keeps v2's columns first, then the grade's in their order", () => {
+    expect(LEARNED_ADD_FEATURES_V5.slice(0, n2)).toEqual([...LEARNED_ADD_FEATURES_V2]);
+    const five = learnedAddFeatures(input({ affinity: 0.4, v2: v2(), grade: GRADE }), { version: 5, params: PARAMS });
+    expect(five).toHaveLength(n2 + LEARNED_GRADE_FEATURES.length);
+    expect([...five.slice(0, n2)]).toEqual([...features2({}, { affinity: 0.4 })]);
+    expect([...five.slice(n2)]).toEqual([1, 0.5, 0.25, Math.log1p(2), 0, Math.log(3), 0, 0.3, 0.2, 0, 1.5, 1, Math.log1p(1), -2, 0.1]);
+  });
+
+  it('parses a v5 row, and refuses it on any other list', () => {
+    expect(parseLearnedRanker(rankerV5())?.version).toBe(5);
+    expect(() => parseLearnedRanker(rankerV5({ features: [...LEARNED_ADD_FEATURES_V2] }))).toThrow(/feature list/);
+    expect(() => parseLearnedRanker(rankerV5({ features: [...LEARNED_ADD_FEATURES_V4] }))).toThrow(/feature list/);
+    const shuffled = [...LEARNED_ADD_FEATURES_V5];
+    shuffled.reverse();
+    expect(() => parseLearnedRanker(rankerV5({ features: shuffled }))).toThrow(/feature list/);
+    const { params: _params, ...bare } = rankerV5() as LearnedRanker & { params: unknown };
+    expect(() => parseLearnedRanker(bare)).toThrow();
+  });
+
+  it('refuses to compute v5 features without the grade inputs', () => {
+    expect(() => learnedAddFeatures(input({ v2: v2() }), { version: 5, params: PARAMS })).toThrow(/grade/);
+  });
+
+  it('adds nothing to "Why this card": every grade column explains no component', () => {
+    const dims = LEARNED_ADD_FEATURES_V5.length;
+    const weights = new Array<number>(dims).fill(0);
+    for (let j = n2; j < dims; j++) weights[j] = 1;
+    const row = rankerV5({ weights });
+    const breakdown = learnedAddBreakdown(learnedAddFeatures(input({ v2: v2(), grade: GRADE }), row), row);
+    expect(Object.values(breakdown.effectiveWeights).every((w) => w === 0)).toBe(true);
   });
 });
 

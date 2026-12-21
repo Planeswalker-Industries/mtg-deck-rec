@@ -2,73 +2,333 @@
 
 import type { Route } from "next";
 import Link from "next/link";
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { ChevronDown } from "lucide-react";
+import type { AffiliateStore } from "@mtg/core/contract";
+import { pickStore, priceOrder, storeTotals, type BuyLine, type StoreTotal } from "@mtg/core/shop";
 import { cn } from "cn";
 import { buttonVariants } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { ErrorText } from "@/components/ui/error-text";
-import { affiliateOn, OUTBOUND } from "@/lib/affiliate";
-import { AFFILIATE_DISCLOSURE, SEAL_BUTTON, TEXT_LINK } from "@/lib/constants";
-import { asOfSuffix, formatUsd } from "@/lib/format";
+import { affiliateOn, OUTBOUND, STORE_LOGOS, STORE_NAMES, storeCarts, storeProductLink, storesOn } from "@/lib/affiliate";
+import { AFFILIATE_DISCLOSURE, FOCUS_RING, PHONE_HIT_AREA, SEAL_BUTTON, TEXT_LINK } from "@/lib/constants";
+import { asOfSuffix, formatAsOf, formatUsd } from "@/lib/format";
+import { setAffiliatePreferred, useAffiliatePreferred } from "@/lib/store-preference";
+import { useStorePrices } from "@/lib/store-prices";
 import type { ShoppingCart } from "./use-shopping-cart";
 
 /** Where the Buy button's deck went when it saved it for a signed-in player (or why it couldn't). */
 export type BuySaveState =
   { status: "idle" } | { status: "saving" } | { status: "saved"; href: Route } | { status: "error"; message: string };
 
-/** Buying from Deck stats (owner, 2026-11-18): the same carts as Finish's list, at any step of the round. */
+/** Buying from Deck stats (owner, 2026-11-18): the same cart as Finish's list, at any step of the round. */
 export interface RoundBuy {
-  /** Mass Entry carts; empty when there is nothing to buy. */
-  carts: string[];
+  /** The cart's lines; empty when there is nothing to buy. */
+  lines: BuyLine[];
   /** Called as a cart opens: saves the deck to My Decks when the player is signed in. */
   onBuy: () => void;
   saved: BuySaveState;
 }
 
+/** A Buy's words for one cart at a store, given the store's name and its total (null while unknown). */
+export type BuyLabel = (store: string, totalUsd: number | null) => ReactNode;
+
 /**
- * Buy on TCGplayer (T102), the one button every Buy renders through: the built page, Finish, Deck stats and the saved
- * deck page. One button per cart ("Buy on TCGplayer (1 of 2)" when the cards need several), nothing at all when there is
- * nothing to buy (no greyed Buy), and under it what became of the save a signed-in press makes and the affiliate
- * disclosure, so every Buy carries it. Every button is at least
- * 44 px tall on phones. `seal` makes it the page's main action; otherwise it is the solid primary button.
+ * A total inside a Buy's words: a price, so DM Mono at its one weight like every other, not the label's semibold
+ * (style guide, Foundations), at the label's own size.
+ */
+export function BuyTotal({ usd }: { usd: number }) {
+  return <span className="font-mono font-normal">{formatUsd(usd)}</span>;
+}
+
+/** "Buy on Card Kingdom · $180.20", or "Buy on Mana Pool" while its total is unknown. */
+const defaultLabel: BuyLabel = (store, totalUsd) =>
+  totalUsd === null ? (
+    `Buy on ${store}`
+  ) : (
+    <>
+      Buy on {store} · <BuyTotal usd={totalUsd} />
+    </>
+  );
+
+/** The words when the label doesn't fit the button (owner, 2026-12-20): "Buy Card Kingdom · $1,234.56". */
+const shortLabel: BuyLabel = (store, totalUsd) =>
+  totalUsd === null ? (
+    `Buy ${store}`
+  ) : (
+    <>
+      Buy {store} · <BuyTotal usd={totalUsd} />
+    </>
+  );
+
+/** How the split Buy's label is set: the full words, the short ones, or the short ones a text size down. */
+type LabelFit = "full" | "short" | "small";
+
+/**
+ * The split Buy's label: the full words while they fit on one line, else the short ones, else the short ones a text
+ * size down (a 320 px phone), cut with an ellipsis only if even that doesn't fit. A custom label or a split cart's words
+ * have no short form and are cut straight away. Invisible copies of each are measured against the room the label has,
+ * again whenever the button changes size.
+ */
+function FitLabel({
+  full,
+  short,
+  small,
+  measureKey,
+}: {
+  full: ReactNode;
+  short: ReactNode | null;
+  small: string;
+  /** Changes when the words do (the store and its total), so the label is measured again then and only then. */
+  measureKey: string;
+}) {
+  const room = useRef<HTMLSpanElement>(null);
+  const fullCopy = useRef<HTMLSpanElement>(null);
+  const shortCopy = useRef<HTMLSpanElement>(null);
+  const [fit, setFit] = useState<LabelFit>("full");
+  const hasShort = short !== null;
+  useLayoutEffect(() => {
+    const box = room.current;
+    const longWords = fullCopy.current;
+    const shortWords = shortCopy.current;
+    if (!box || !longWords || !shortWords || !hasShort) return;
+    // The box fills the label's room (not its own words), so it grows and shrinks with the button; sub-pixel widths, so
+    // a label that just fits isn't taken for one that doesn't.
+    const check = () => {
+      const width = box.getBoundingClientRect().width;
+      if (longWords.getBoundingClientRect().width <= width) setFit("full");
+      else if (shortWords.getBoundingClientRect().width <= width) setFit("short");
+      else setFit("small");
+    };
+    check();
+    const observer = new ResizeObserver(check);
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, [measureKey, hasShort]);
+  return (
+    <span ref={room} className="relative min-w-0 flex-auto truncate text-center">
+      {/* The copies keep the button's own size, so the small setting below never changes what is measured. */}
+      <span ref={fullCopy} aria-hidden className="invisible absolute top-0 left-0 whitespace-nowrap">
+        {full}
+      </span>
+      <span ref={shortCopy} aria-hidden className="invisible absolute top-0 left-0 whitespace-nowrap">
+        {short}
+      </span>
+      <span className={cn(fit === "small" && small)}>{fit === "full" || !hasShort ? full : short}</span>
+    </span>
+  );
+}
+
+/** A 44 px touch target for the compact chevron on phones, reaching right from its left edge rather than centred. */
+const CHEVRON_HIT_AREA =
+  "relative max-sm:after:absolute max-sm:after:top-1/2 max-sm:after:left-0 max-sm:after:h-11 max-sm:after:w-11 max-sm:after:-translate-y-1/2 max-sm:after:content-['']";
+
+/**
+ * The split Buy's parts: the seal and the solid button share one, a card's price in a grid has its own. Each half lights with a wash rather than a new fill, so the seal's brass rim (an
+ * inset shadow on the shell) still shows under the pointer; the shell keeps its own colour.
+ * - seal and solid: on phones the shell stands 48 px, so each half inside the border is still a 44 px target; the
+ *   chevron is a fixed 44 px (a width taken from the height is unknown when the button sizes itself to its words, and
+ *   cut the label 2 px short); a brass seam.
+ * - compact (a card's price in a grid): the outline button's own height, a narrow chevron, an ink seam.
+ */
+const FULL_LOOK = {
+  shell: "hover:bg-primary max-sm:min-h-12 max-sm:flex-auto",
+  label: "px-4 max-sm:px-2.5",
+  // Each half is already a 44 px target inside the 48 px shell.
+  labelHit: "",
+  chevronHit: "",
+  half: "transition-colors hover:bg-primary-foreground/10",
+  seam: "my-2 bg-brass/70",
+  chevron: "w-11",
+  icon: "size-5",
+};
+const COMPACT_LOOK = {
+  shell: "hover:bg-transparent",
+  label: "px-2",
+  // The halves are too small to tap on a phone: the price gets a 44 px-tall area, the narrow chevron a 44 px one that
+  // reaches out to the right (where a grid card has room), so the two never overlap.
+  labelHit: PHONE_HIT_AREA,
+  chevronHit: CHEVRON_HIT_AREA,
+  half: "transition-colors hover:bg-primary/10",
+  seam: "my-1 bg-primary/30",
+  chevron: "w-6",
+  icon: "size-3.5",
+};
+
+/** The store a single card's Buy opens on: the first in `order` that prices it, else the first (it shows "—"). */
+function singleCardStore(totals: readonly StoreTotal[], order: readonly AffiliateStore[]): AffiliateStore {
+  const pricing = order.find((store) => knownTotal(totals.find((t) => t.store === store)) !== null);
+  return pricing ?? order[0] ?? "tcgplayer";
+}
+
+/**
+ * A store's total, or null when there is none to say: its prices aren't known yet, or it has none of the cart's cards
+ * (a single card it doesn't stock would otherwise read "$0.00").
+ */
+const knownTotal = (total: StoreTotal | undefined): number | null =>
+  total?.priced && !(total.totalUsd === 0 && total.missing > 0) ? total.totalUsd : null;
+
+/**
+ * What a store row says under its name: that its prices are on their way, or the copies it can't supply and the date
+ * of its price list ("2 cards not in stock · Dec 20, 2026"). TCGplayer's date is on the cart beside Buy.
+ */
+function storeNote(total: StoreTotal, loading: boolean): string | null {
+  if (!total.priced) return loading ? "Checking prices…" : null;
+  const copies = total.missing === 1 ? "1 card" : `${total.missing} cards`;
+  const lacking = total.missing === 0 ? null : total.store === "tcgplayer" ? `${copies} unpriced` : `${copies} not in stock`;
+  const parts = [lacking, total.asOf ? formatAsOf(total.asOf) : null].filter((part) => part !== null);
+  return parts.length > 0 ? parts.join(" · ") : null;
+}
+
+/**
+ * Buy (T102; stores, owner 2026-12-20), the one button every Buy renders through: the built page, Finish, Deck stats,
+ * the save dialog and the saved deck page. It sends the cart to one store; the arrow beside it opens the stores that
+ * are on, each with the cart's total there, and picking one switches Buy to it and remembers the pick (on the account
+ * when signed in, in this browser otherwise). Without a pick, Buy opens on the lowest total among the stores that
+ * have every card, else TCGplayer. One button per cart when a store needs several ("(1 of 2)"), nothing at all when
+ * there is nothing to buy (no greyed Buy), and under it what became of the save a signed-in press makes and the
+ * affiliate disclosure, so every Buy carries it (a page that says it once in its footer turns it off). Every button
+ * is at least 44 px tall on phones. `seal` makes it the page's main action; `compact` is a card's price under it in a
+ * grid (an outline button reading the total); otherwise it is the solid primary button. A single card goes to its
+ * product page instead of a cart: TCGplayer's when the page passes `tcgplayerHref`, and Mana Pool's or Card Kingdom's
+ * when the store's price list gave one (T156), else that store's deck importer with the one card.
  */
 export function BuyButtons({
-  carts,
+  lines,
   onBuy,
   saved = { status: "idle" },
   seal = false,
-  label = "Buy on TCGplayer",
+  compact = false,
+  single = false,
+  label,
+  linkName,
+  tcgplayerHref,
+  disclose = true,
   align = "start",
   className,
   tour,
 }: {
-  carts: readonly string[];
+  lines: readonly BuyLine[];
   /** Called as a cart opens; absent where Buy saves nothing (the saved deck page). */
   onBuy?: () => void;
   saved?: BuySaveState;
   seal?: boolean;
-  /** One cart's words (a split cart's buttons each say which cart they are). */
-  label?: string;
+  /** A card's price under it in a grid: a small outline button whose words are the total alone. */
+  compact?: boolean;
+  /**
+   * One card, priced as every card on the site is (owner, 2026-12-20): Buy opens on the visitor's store, TCGplayer by
+   * default, or the next store that lists the card. A cart instead opens on the visitor's store or the lowest total.
+   */
+  single?: boolean;
+  /**
+   * One cart's words (a split cart's buttons each say which cart they are). By default "Buy on <store> · <total>" when
+   * there is a choice of stores, and "Buy on TCGplayer" when there isn't (the total sits beside it).
+   */
+  label?: BuyLabel;
+  /** The link's accessible name, where its words alone don't say what it buys ("$0.99 for Fellwar Stone on TCGplayer"). */
+  linkName?: (store: string, totalUsd: number | null) => string;
+  /** TCGplayer's page for a single card (its product page, or a search), sent instead of a Mass Entry cart. */
+  tcgplayerHref?: string;
+  /** False where the page carries the affiliate disclosure once for all its links (the card and commander pages). */
+  disclose?: boolean;
   /** Which side the buttons and the save line sit on. */
   align?: "start" | "end";
   className?: string;
   /** The page's tour id: the buttons carry `<tour>.buy`. */
   tour?: string;
 }) {
-  if (carts.length === 0) return null;
+  // The stores are fixed for a deploy: their codes are inlined at build time.
+  const stores = useMemo(() => storesOn(), []);
+  const choosing = stores.length > 1;
+  const cardIds = useMemo(() => lines.map((l) => l.cardId), [lines]);
+  const { prices, loading } = useStorePrices(cardIds, choosing && lines.length > 0);
+  // Only a choice of stores needs the visitor's pick: with TCGplayer alone, Buy asks the server nothing.
+  const preferred = useAffiliatePreferred(choosing);
+  const totals = useMemo(() => storeTotals(lines, stores, prices), [lines, stores, prices]);
+  const store = single ? singleCardStore(totals, priceOrder(stores, preferred)) : pickStore(totals, preferred);
+  const carts = useMemo(() => {
+    if (store === "tcgplayer") return tcgplayerHref ? [tcgplayerHref] : storeCarts(store, lines);
+    const page = single ? prices?.find((p) => p.store === store)?.prices.find((p) => p.cardId === lines[0]?.cardId)?.url : null;
+    const product = storeProductLink(store, page);
+    return product ? [product] : storeCarts(store, lines);
+  }, [store, lines, tcgplayerHref, single, prices]);
+  if (lines.length === 0 || carts.length === 0) return null;
+
+  const name = STORE_NAMES[store];
+  const total = knownTotal(totals.find((t) => t.store === store));
+  const shape = seal
+    ? SEAL_BUTTON
+    : compact
+      ? cn(buttonVariants({ variant: "outline", size: "sm" }), "font-mono")
+      : cn(buttonVariants({ size: "lg" }), "lit");
+  const look = compact ? COMPACT_LOOK : FULL_LOOK;
+  const words = (i: number) =>
+    // Split carts can't each carry the whole list.
+    carts.length > 1
+      ? `Buy on ${name} (${i + 1} of ${carts.length})`
+      : label
+        ? label(name, total)
+        : defaultLabel(name, choosing ? total : null);
+  // The split Buy's words when its full label doesn't fit: the default label only (a custom label and a split cart's
+  // words keep themselves, cut with an ellipsis).
+  const shortWords = carts.length > 1 || label ? null : shortLabel(name, total);
   return (
-    <div data-tour={tour && `${tour}.buy`} className={cn("flex flex-col gap-1", align === "end" ? "items-end" : "items-start", className)}>
-      <div className={cn("flex flex-wrap gap-2", align === "end" && "justify-end")}>
-        {carts.map((href, i) => (
-          <a
-            key={href}
-            href={href}
-            {...OUTBOUND}
-            onClick={onBuy}
-            className={seal ? SEAL_BUTTON : cn(buttonVariants({ size: "lg" }), "lit")}
-          >
-            {/* Split carts can't each carry the whole list. */}
-            {carts.length > 1 ? `Buy on TCGplayer (${i + 1} of ${carts.length})` : label}
-          </a>
-        ))}
+    <div
+      data-tour={tour && `${tour}.buy`}
+      // Capped at the room it is given, so a Buy in a box sized to its content (the save drawer, the Budget dialog, the
+      // saved deck's list) can still narrow and shorten its label instead of running past the edge.
+      className={cn("flex max-w-full min-w-0 flex-col gap-1", align === "end" ? "items-end" : "items-start", className)}
+    >
+      <div className={cn("flex max-w-full flex-wrap gap-2", align === "end" && "justify-end")}>
+        {carts.map((href, i) => {
+          const link = (classes: string, fit = false) => (
+            <a key={href} href={href} {...OUTBOUND} onClick={onBuy} aria-label={linkName?.(name, total)} className={classes}>
+              {fit ? (
+                <FitLabel
+                  full={words(i)}
+                  short={shortWords}
+                  small={seal ? "text-base" : "text-xs"}
+                  measureKey={`${store}:${total ?? ""}:${i}`}
+                />
+              ) : (
+                words(i)
+              )}
+            </a>
+          );
+          // With a choice of stores, the last cart's button carries the chevron: one button, a seam between the two.
+          if (!choosing || i < carts.length - 1) return link(shape);
+          return (
+            <div
+              key={href}
+              // The halves light up on their own, so the shell keeps its colour under the pointer.
+              // The button's own phone touch area would sit over both halves and swallow their taps: each half has its own.
+              className={cn(shape, "max-w-full min-w-0 items-stretch gap-0 p-0 max-sm:after:hidden", look.shell)}
+            >
+              {link(
+                cn("flex min-w-0 flex-auto items-center rounded-l-[inherit]", look.label, look.half, look.labelHit, FOCUS_RING),
+                !compact,
+              )}
+              {/* The seam: a line between the label and the chevron, as the deck bar's plates are seamed. */}
+              <span aria-hidden className={cn("w-px shrink-0", look.seam)} />
+              <StoreMenu
+                store={store}
+                totals={totals}
+                loading={loading}
+                align={align}
+                name={name}
+                trigger={cn(look.chevron, look.half, look.chevronHit)}
+                icon={look.icon}
+              />
+            </div>
+          );
+        })}
       </div>
       {saved.status === "saving" && (
         <p role="status" className="text-xs text-muted-foreground">
@@ -84,8 +344,96 @@ export function BuyButtons({
         </p>
       )}
       {saved.status === "error" && <ErrorText>{`Not saved: ${saved.message}`}</ErrorText>}
-      {affiliateOn() && <p className="text-xs text-muted-foreground">{AFFILIATE_DISCLOSURE}</p>}
+      {disclose && affiliateOn() && <p className="text-xs text-muted-foreground">{AFFILIATE_DISCLOSURE}</p>}
     </div>
+  );
+}
+
+/**
+ * Buy's chevron and the list it opens: every store that is on, each with its logo, the cart's total there and what it
+ * can't supply, laid out as the commander picker lays out its list (seamed rows, a 64×44 box at the left, a bold name).
+ * Picking a store switches Buy to it and remembers the pick.
+ */
+function StoreMenu({
+  store,
+  totals,
+  loading,
+  align,
+  name,
+  trigger,
+  icon,
+}: {
+  store: AffiliateStore;
+  totals: readonly StoreTotal[];
+  loading: boolean;
+  align: "start" | "end";
+  name: string;
+  /** The chevron's width and hover, for the Buy it sits on. */
+  trigger: string;
+  /** The chevron icon's size. */
+  icon: string;
+}) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        {/*
+          A fixed 44 px, near square at every height: a width taken from the height (aspect-square) is unknown when the
+          button sizes itself to its words, which cut the label 2 px short on phones.
+        */}
+        <button
+          type="button"
+          aria-label={`Choose a store (buying on ${name})`}
+          className={cn("flex shrink-0 items-center justify-center rounded-r-[inherit]", trigger, FOCUS_RING)}
+        >
+          <ChevronDown aria-hidden className={icon} />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align={align === "end" ? "end" : "start"}
+        className="w-80 max-w-[calc(100vw-2rem)] divide-y divide-seam overflow-hidden rounded-lg border border-seam p-0"
+      >
+        <DropdownMenuLabel className="px-3 py-2 text-xs font-normal text-muted-foreground">Buy this cart from</DropdownMenuLabel>
+        <DropdownMenuRadioGroup
+          aria-label="Stores"
+          value={store}
+          onValueChange={(value) => setAffiliatePreferred(value as AffiliateStore)}
+          className="divide-y divide-seam"
+        >
+          {totals.map((t) => {
+            const note = storeNote(t, loading);
+            const amount = knownTotal(t);
+            const logo = STORE_LOGOS[t.store];
+            return (
+              <DropdownMenuRadioItem
+                key={t.store}
+                value={t.store}
+                className="gap-3 rounded-none px-3 py-2 pr-9 focus:bg-primary/10 data-[state=checked]:bg-primary/10"
+              >
+                {logo ? (
+                  // eslint-disable-next-line @next/next/no-img-element -- a small local logo; next/image adds nothing here
+                  <img
+                    src={logo.src}
+                    alt=""
+                    className={cn(
+                      "h-11 w-16 shrink-0 rounded-md object-contain p-1.5 ring-1 ring-seam",
+                      logo.onDark ? "bg-primary" : "bg-white",
+                    )}
+                  />
+                ) : (
+                  <span aria-hidden className="h-11 w-16 shrink-0 rounded-md bg-seam" />
+                )}
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-semibold">{STORE_NAMES[t.store]}</span>
+                  {note && <span className="block truncate text-xs text-muted-foreground">{note}</span>}
+                </span>
+                {/* A store whose prices aren't known (no sync yet) shows a dash where its total goes (owner, 2026-12-20). */}
+                <span className="font-mono">{amount !== null ? formatUsd(amount) : "—"}</span>
+              </DropdownMenuRadioItem>
+            );
+          })}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 

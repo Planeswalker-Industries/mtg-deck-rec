@@ -32,14 +32,17 @@ interface Key {
   commander2: number;
 }
 
-/** A key's decks: card ids and month, a deck posted on two sites counted once (its first copy by id), none from `excludeSources`. */
+/**
+ * A key's decks: counted card ids (`corpus.counted_card_ids`: none the app placed in a player's deck) and month, a deck
+ * posted on two sites counted once (its first copy by id), none from `excludeSources`.
+ */
 async function keyDecks(
   db: ReservedSql,
   keys: readonly Key[],
   excludeSources: readonly string[],
 ): Promise<Map<string, { cardIds: number[]; month: string }[]>> {
   const rows = await db<{ c1: number; c2: number; card_ids: number[]; month: string; content_hash: string; source: string }[]>`
-    select k.c1, k.c2, d.card_ids, to_char(d.updated_month, 'YYYY-MM') as month, encode(d.content_hash, 'hex') as content_hash, d.source
+    select k.c1, k.c2, corpus.counted_card_ids(d.card_ids, d.app_placed_card_ids) as card_ids, to_char(d.updated_month, 'YYYY-MM') as month, encode(d.content_hash, 'hex') as content_hash, d.source
     from unnest(${keys.map((k) => k.commander1)}::int[], ${keys.map((k) => k.commander2)}::int[]) as k (c1, c2)
     join corpus.decks d on d.commander_card_ids = (case when k.c2 = 0 then array[k.c1] else array[k.c1, k.c2] end)
     where d.source <> all (${excludeSources as string[]}::text[])
@@ -112,7 +115,10 @@ async function mergeKeyPairs(db: ReservedSql): Promise<{ written: number; remove
  * `commander_card_pairs` for the keys whose stats moved since the last run, or every key with `full` or when
  * app_config.pairs changed. Returns how many keys it counted.
  */
-export async function precomputePairs(sql: Sql, { full = false, force = false }: { full?: boolean; force?: boolean } = {}): Promise<number> {
+export async function precomputePairs(
+  sql: Sql,
+  { full = false, force = false }: { full?: boolean; force?: boolean } = {},
+): Promise<number> {
   const [settings, [state], keyRows] = await Promise.all([
     loadPairSettings(sql),
     sql<{ version: { statsAt?: string; settings?: unknown } }[]>`select version from public.precompute_state where part = 'pairs'`,
@@ -127,7 +133,9 @@ export async function precomputePairs(sql: Sql, { full = false, force = false }:
   const settingsMoved = canonicalJson(state?.version.settings) !== canonicalJson(settings);
   const everyKey = full || force || settingsMoved || !state?.version.statsAt;
   const since = everyKey ? null : new Date(state?.version.statsAt ?? 0);
-  const keys = keyRows.filter((r) => since === null || r.computed_at > since).map((r) => ({ commander1: r.commander_1, commander2: r.commander_2 }));
+  const keys = keyRows
+    .filter((r) => since === null || r.computed_at > since)
+    .map((r) => ({ commander1: r.commander_1, commander2: r.commander_2 }));
   if (keys.length === 0 && !everyKey) return 0;
 
   const start = await startRun(sql, 'precompute_pairs', { uri: PAIRS_URI, updatedAt: statsAt.toISOString() }, true);
@@ -145,11 +153,21 @@ export async function precomputePairs(sql: Sql, { full = false, force = false }:
       await db`begin`;
       try {
         await stageTable(db);
-        await copyRows(db, 'stg_pair_keys', ['commander_1', 'commander_2'], chunk.map((k) => [k.commander1, k.commander2]));
+        await copyRows(
+          db,
+          'stg_pair_keys',
+          ['commander_1', 'commander_2'],
+          chunk.map((k) => [k.commander1, k.commander2]),
+        );
         for (const k of chunk) {
           const pairs = keyPairs(decks.get(`${k.commander1}:${k.commander2}`) ?? [], releaseMonth, settings);
           rows += pairs.length;
-          await copyRows(db, 'stg_pairs', PAIR_COLUMNS, pairs.map((p) => [k.commander1, k.commander2, p.cardA, p.cardB, p.pairDecks, p.lift]));
+          await copyRows(
+            db,
+            'stg_pairs',
+            PAIR_COLUMNS,
+            pairs.map((p) => [k.commander1, k.commander2, p.cardA, p.cardB, p.pairDecks, p.lift]),
+          );
         }
         const merged = await mergeKeyPairs(db);
         written += merged.written;
@@ -177,7 +195,9 @@ export async function precomputePairs(sql: Sql, { full = false, force = false }:
       removed += gone?.n ?? 0;
     }
   } catch (err) {
-    await finishRun(sql, start.runId, 'failed', { rowsRead: rows, error: err instanceof Error ? err.message : String(err) }).catch(() => {});
+    await finishRun(sql, start.runId, 'failed', { rowsRead: rows, error: err instanceof Error ? err.message : String(err) }).catch(
+      () => {},
+    );
     throw err;
   } finally {
     db.release();
@@ -209,14 +229,21 @@ export async function precomputeGlobalPairs(
   const [version] = await sql<{ at: Date | null; decks: number }[]>`
     select max(collated_at) as at, count(*)::int as decks from corpus.decks where source <> all (${excludeSources}::text[])
   `;
-  const start = await startRun(sql, 'precompute_global_pairs', { uri: PAIRS_URI, updatedAt: (version?.at ?? new Date(0)).toISOString() }, force || rerun);
+  const start = await startRun(
+    sql,
+    'precompute_global_pairs',
+    { uri: PAIRS_URI, updatedAt: (version?.at ?? new Date(0)).toISOString() },
+    force || rerun,
+  );
   if (start.kind === 'skipped') return 'skipped';
   try {
     const [settings, facts, deckRows] = await Promise.all([
       loadPairSettings(sql),
       loadCardFacts(sql),
       sql<{ card_ids: number[]; color_identity: number; content_hash: string; source: string }[]>`
-        select card_ids, color_identity, encode(content_hash, 'hex') as content_hash, source from corpus.decks
+        select corpus.counted_card_ids(card_ids, app_placed_card_ids) as card_ids, color_identity,
+               encode(content_hash, 'hex') as content_hash, source
+        from corpus.decks
         where source <> all (${excludeSources}::text[])
         order by id
       `,
@@ -254,7 +281,12 @@ export async function precomputeGlobalPairs(
         create temp table if not exists stg_card_pairs (card_a integer not null, card_b integer not null, pair_decks integer not null, lift real not null)
       `;
       await db`truncate stg_card_pairs`;
-      await copyRows(db, 'stg_card_pairs', ['card_a', 'card_b', 'pair_decks', 'lift'], pairs.map((p) => [p.cardA, p.cardB, p.pairDecks, p.lift]));
+      await copyRows(
+        db,
+        'stg_card_pairs',
+        ['card_a', 'card_b', 'pair_decks', 'lift'],
+        pairs.map((p) => [p.cardA, p.cardB, p.pairDecks, p.lift]),
+      );
       const [gone] = await db<{ n: number }[]>`
         with gone as (
           delete from public.card_pairs p

@@ -387,7 +387,11 @@ test("a saved deck page offers its missing cards to buy", async ({ page, request
   const missing = page.getByRole("region", { name: "Complete This Deck!" });
   await expect(missing).toBeVisible({ timeout: 30_000 });
   await expect(missing.getByText(/^\d+ cards? missing from your collection\.$/)).toBeVisible();
-  await expect(missing.getByRole("link", { name: /^\$[\d,.]+ on TCGplayer$/ })).toHaveAttribute("rel", /sponsored/);
+  // Buy names its store: whichever is on and has the lowest total.
+  await expect(missing.getByRole("link", { name: /^\$[\d,.]+ on (TCGplayer|Mana Pool|Card Kingdom)$/ })).toHaveAttribute(
+    "rel",
+    /sponsored/,
+  );
   // Assemble partners Buy; the owner has a collection, so the header offers no upload.
   await expect(missing.getByRole("link", { name: "Assemble", exact: true })).toHaveAttribute("href", /\/assemble$/);
   await expect(page.getByRole("link", { name: "Upload collection" })).toHaveCount(0);

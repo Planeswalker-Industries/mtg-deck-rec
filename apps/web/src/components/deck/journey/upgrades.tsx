@@ -4,11 +4,11 @@ import { useEffect, useMemo, useState } from "react";
 import type { RecContext, UpgradeSuggestion } from "@mtg/core/contract";
 import { isTournament } from "@mtg/core/commander";
 import { cartLines, shoppingList } from "@mtg/core/shop";
+import { useShownPrices } from "@/lib/shown-prices";
 import { cn } from "cn";
 import { BuyButtons, type BuySaveState } from "@/components/decks/buy-buttons";
 import { CardPlate } from "@/components/cards/card-plate";
 import { PriceTag } from "@/components/cards/buy-price";
-import { cartLinks } from "@/lib/affiliate";
 import { getApis } from "@/lib/api/client";
 import { TopDeckCredit } from "../topdeck-credit";
 import { asOfSuffix, formatUsd } from "@/lib/format";
@@ -50,12 +50,21 @@ export function Upgrades({
     // Once per Finish: the deck it was read for is the one on screen until Finish closes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  // The upgrades as a shopping list, so their total and carts are counted as every other cart is.
+  // The upgrades as a shopping list, so their total and cart are counted as every other cart is, at the prices shown.
+  const upgradeCards = useMemo(() => upgrades.map((u) => u.card), [upgrades]);
+  const shownPriceOf = useShownPrices(upgradeCards);
   const list = useMemo(
-    () => shoppingList({ entries: upgrades.map((u) => ({ card: u.card, quantity: 1 })), missing: null, roundIds: [], scope: "deck" }),
-    [upgrades],
+    () =>
+      shoppingList({
+        entries: upgradeCards.map((card) => ({ card, quantity: 1 })),
+        missing: null,
+        roundIds: [],
+        scope: "deck",
+        priceOf: shownPriceOf,
+      }),
+    [upgradeCards, shownPriceOf],
   );
-  const carts = useMemo(() => cartLinks(cartLines(list)), [list]);
+  const buyLines = useMemo(() => cartLines(list), [list]);
   if (upgrades.length === 0) return null;
 
   return (
@@ -71,7 +80,7 @@ export function Upgrades({
         <span className="text-xs text-muted-foreground">{asOfSuffix(list.asOf)}</span>
         {list.unpriced > 0 && <span className="text-muted-foreground"> · {list.unpriced} unpriced</span>}
       </p>
-      <BuyButtons carts={carts} onBuy={onBuy} saved={saved} seal className="max-sm:items-stretch max-sm:[&_a]:flex-1" />
+      <BuyButtons lines={buyLines} onBuy={onBuy} saved={saved} seal className="max-sm:items-stretch max-sm:[&_a]:flex-1" />
       {/*
         Out beside In, as Changes lays a swap out: the deck card on the left, the card to buy for it on the right. The
         plates are one height, so each pair sits on one row.
@@ -100,7 +109,7 @@ export function Upgrades({
                 mark="add"
                 showCost={false}
                 slim
-                trailing={<PriceTag price={u.card.price} className="text-sm" />}
+                trailing={<PriceTag price={u.card.price} cardId={u.card.id} className="text-sm" />}
               />
             ))}
           </ul>

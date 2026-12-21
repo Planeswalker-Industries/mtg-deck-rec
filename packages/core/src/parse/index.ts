@@ -16,3 +16,4 @@ export * from './commander-spellbook';
 export * from './topdeck';
 export * from './collection-export';
 export * from './with-commanders';
+export * from './store-price-lists';

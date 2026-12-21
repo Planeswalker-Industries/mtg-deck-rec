@@ -257,8 +257,11 @@ export type Database = {
           commander_products: number
           computed_at: string
           first_printed_at: string | null
+          job_tag_ids: string[] | null
+          named_types: string[] | null
           paper_printings: number
           paper_sets: number
+          separate_jobs: number | null
           staple_score: number
         }
         Insert: {
@@ -269,8 +272,11 @@ export type Database = {
           commander_products: number
           computed_at?: string
           first_printed_at?: string | null
+          job_tag_ids?: string[] | null
+          named_types?: string[] | null
           paper_printings: number
           paper_sets: number
+          separate_jobs?: number | null
           staple_score?: number
         }
         Update: {
@@ -281,8 +287,11 @@ export type Database = {
           commander_products?: number
           computed_at?: string
           first_printed_at?: string | null
+          job_tag_ids?: string[] | null
+          named_types?: string[] | null
           paper_printings?: number
           paper_sets?: number
+          separate_jobs?: number | null
           staple_score?: number
         }
         Relationships: [
@@ -1097,6 +1106,12 @@ export type Database = {
           edhrec_floor: number | null
           edhrec_role_profile: Json | null
           has_sources: boolean
+          similar_key_ids: number[] | null
+          similar_tag_counts: number[] | null
+          similar_tag_slots: number | null
+          similar_weights: number[] | null
+          tag_counts: number[] | null
+          tag_slots: number | null
           use_commander: boolean
         }
         Insert: {
@@ -1108,6 +1123,12 @@ export type Database = {
           edhrec_floor?: number | null
           edhrec_role_profile?: Json | null
           has_sources: boolean
+          similar_key_ids?: number[] | null
+          similar_tag_counts?: number[] | null
+          similar_tag_slots?: number | null
+          similar_weights?: number[] | null
+          tag_counts?: number[] | null
+          tag_slots?: number | null
           use_commander: boolean
         }
         Update: {
@@ -1119,6 +1140,12 @@ export type Database = {
           edhrec_floor?: number | null
           edhrec_role_profile?: Json | null
           has_sources?: boolean
+          similar_key_ids?: number[] | null
+          similar_tag_counts?: number[] | null
+          similar_tag_slots?: number | null
+          similar_weights?: number[] | null
+          tag_counts?: number[] | null
+          tag_slots?: number | null
           use_commander?: boolean
         }
         Relationships: [
@@ -1259,6 +1286,7 @@ export type Database = {
       }
       deck_cards: {
         Row: {
+          app_placed: boolean
           card_id: number
           deck_id: string
           printing_from_list: boolean
@@ -1267,6 +1295,7 @@ export type Database = {
           section: string
         }
         Insert: {
+          app_placed?: boolean
           card_id: number
           deck_id: string
           printing_from_list?: boolean
@@ -1275,6 +1304,7 @@ export type Database = {
           section: string
         }
         Update: {
+          app_placed?: boolean
           card_id?: number
           deck_id?: string
           printing_from_list?: boolean
@@ -1782,6 +1812,50 @@ export type Database = {
         }
         Relationships: []
       }
+      grade_globals: {
+        Row: {
+          key: string
+          value: Json
+        }
+        Insert: {
+          key: string
+          value: Json
+        }
+        Update: {
+          key?: string
+          value?: Json
+        }
+        Relationships: []
+      }
+      job_stats: {
+        Row: {
+          identity: number
+          median_mv: number
+          play_by_mv: number[]
+          tag_id: string
+        }
+        Insert: {
+          identity: number
+          median_mv: number
+          play_by_mv: number[]
+          tag_id: string
+        }
+        Update: {
+          identity?: number
+          median_mv?: number
+          play_by_mv?: number[]
+          tag_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "job_stats_tag_id_fkey"
+            columns: ["tag_id"]
+            isOneToOne: false
+            referencedRelation: "tags"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       journey_starts_hourly: {
         Row: {
           hour: string
@@ -1941,18 +2015,24 @@ export type Database = {
       }
       profiles: {
         Row: {
+          affiliate_preferred: string | null
+          cards_judged: number
           created_at: string
           display_name: string | null
           id: string
           updated_at: string
         }
         Insert: {
+          affiliate_preferred?: string | null
+          cards_judged?: number
           created_at?: string
           display_name?: string | null
           id: string
           updated_at?: string
         }
         Update: {
+          affiliate_preferred?: string | null
+          cards_judged?: number
           created_at?: string
           display_name?: string | null
           id?: string
@@ -2235,6 +2315,35 @@ export type Database = {
           },
         ]
       }
+      store_prices: {
+        Row: {
+          card_id: number
+          store: string
+          url: string | null
+          usd: number
+        }
+        Insert: {
+          card_id: number
+          store: string
+          url?: string | null
+          usd: number
+        }
+        Update: {
+          card_id?: number
+          store?: string
+          url?: string | null
+          usd?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "store_prices_card_id_fkey"
+            columns: ["card_id"]
+            isOneToOne: false
+            referencedRelation: "cards"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       substitute_targets: {
         Row: {
           built_at: string
@@ -2446,6 +2555,9 @@ export type Database = {
           disabled_at: string | null
           disabled_by: string | null
           disabled_reason: string | null
+          grade_corpus_share: number | null
+          grade_idf: number | null
+          grade_ordinal: number | null
           id: string
           idf: number
           label: string
@@ -2462,6 +2574,9 @@ export type Database = {
           disabled_at?: string | null
           disabled_by?: string | null
           disabled_reason?: string | null
+          grade_corpus_share?: number | null
+          grade_idf?: number | null
+          grade_ordinal?: number | null
           id: string
           idf?: number
           label: string
@@ -2478,6 +2593,9 @@ export type Database = {
           disabled_at?: string | null
           disabled_by?: string | null
           disabled_reason?: string | null
+          grade_corpus_share?: number | null
+          grade_idf?: number | null
+          grade_ordinal?: number | null
           id?: string
           idf?: number
           label?: string
@@ -2860,6 +2978,7 @@ export type Database = {
           admin_note: string
           admin_since: string
           banned_until: string
+          cards_judged: number
           collection_count: number
           created_at: string
           deck_count: number
@@ -3186,6 +3305,7 @@ export type Database = {
         }
         Returns: number
       }
+      my_affiliate_preferred: { Args: never; Returns: string }
       my_card_availability: { Args: { p_deck_id?: string }; Returns: Json }
       my_collection_art: { Args: never; Returns: Json }
       my_collection_entries: { Args: never; Returns: Json }
@@ -3340,6 +3460,7 @@ export type Database = {
           p_card_ids: number[]
           p_commander_ids: number[]
           p_exclude: number[]
+          p_grade?: boolean
           p_limit?: number
           p_owned?: number[]
         }
@@ -3405,6 +3526,11 @@ export type Database = {
           variant_id: string
         }[]
       }
+      serving_grade_globals: { Args: never; Returns: Json }
+      serving_grade_inputs: {
+        Args: { p_card_ids: number[]; p_commander_ids: number[] }
+        Returns: Json
+      }
       serving_partner_pool: {
         Args: {
           p_allow_game_changers: boolean
@@ -3420,6 +3546,7 @@ export type Database = {
           position: number
         }[]
       }
+      serving_store_prices: { Args: { p_card_ids: number[] }; Returns: Json }
       serving_swap_candidates: {
         Args: {
           p_allow_game_changers: boolean
@@ -3455,6 +3582,10 @@ export type Database = {
       }
       set_deck_visibility: {
         Args: { p_deck_id: string; p_is_public: boolean }
+        Returns: undefined
+      }
+      set_my_affiliate_preferred: {
+        Args: { p_store: string }
         Returns: undefined
       }
       set_my_collection_art: {
@@ -3504,6 +3635,9 @@ export type Database = {
         | "precompute_global_pairs"
         | "topdeck_entries"
         | "precompute_ease"
+        | "precompute_grade"
+        | "manapool_prices"
+        | "cardkingdom_prices"
       sync_status:
         | "running"
         | "succeeded"
@@ -3718,6 +3852,9 @@ export const Constants = {
         "precompute_global_pairs",
         "topdeck_entries",
         "precompute_ease",
+        "precompute_grade",
+        "manapool_prices",
+        "cardkingdom_prices",
       ],
       sync_status: [
         "running",

@@ -5,6 +5,7 @@ import type { CardId, CommanderKeyId, DeckId, PrintingId, TagId } from './ids';
 import type { OwnershipInput, RecBudget, RecContext, RecEvent, ScoreComponent, VoteContext } from './recs';
 import type { ClientErrorReport } from './client-errors';
 import type { JourneyStartKind } from './transport';
+import type { AffiliateStore } from './shop';
 import { CURVE_TOP_MANA_VALUE } from '../journey/deck-stats';
 import { TYPE_FILTERS } from '../scoring/add';
 import {
@@ -292,7 +293,7 @@ export const recEventInputSchema: InputSchema<RecEvent> = z
     path: ['position'],
   });
 
-/** The most events one recordRecEvents call carries: a build's 99 cards plus margin, one event each. */
+/** The most events one recordRecEvents call carries, one per card: a full list's decisions (`MAX_REC_EVENT_CARDS`). */
 export const MAX_REC_EVENTS_PER_CALL = 120;
 
 /** Matching journey_starts_hourly.kind's check. */
@@ -367,6 +368,22 @@ export const cardRulesInputSchema = z.object(
   },
   request,
 );
+
+/** A cart's cards (v55): at most a deck's worth, the cap `serving_store_prices` also reads. */
+export const storePricesInputSchema = z.object(
+  {
+    cardIds: z
+      .array(cardId('That card is not valid.'))
+      .min(1, 'Ask for at least one card.')
+      .max(MAX_DECK_ENTRIES, 'Too many cards in one request.'),
+  },
+  request,
+);
+
+/** The stores a Buy can send a cart to (v55). */
+export const AFFILIATE_STORES = ['tcgplayer', 'manapool', 'cardkingdom'] as const satisfies readonly AffiliateStore[];
+
+export const setAffiliatePreferredInputSchema = z.object({ store: z.enum(AFFILIATE_STORES, { error: 'Pick a store.' }) }, request);
 
 export const MAX_COLLECTION_CARD_IDS = 1000;
 export const MAX_COLLECTION_SET_CODES = 1000;
@@ -533,26 +550,36 @@ const deckName = z
   .min(1, 'Give the deck a name.')
   .max(MAX_DECK_NAME_CHARS, `A deck name is at most ${MAX_DECK_NAME_CHARS} characters.`);
 
-export const saveDeckInputSchema = z.object(
-  {
-    deckId: deckId('That deck is not valid.').optional(),
-    name: deckName,
-    deck: deckInputSchema,
-    isPublic: z.boolean({ error: 'Choose whether the deck is public.' }),
-    bracket: z.literal([1, 2, 3, 4, 5], { error: 'Pick a bracket from 1 to 5.' }).optional(),
-    competitive: z.boolean({ error: 'Invalid Tournament (cEDH) setting.' }).optional(),
-    original: deckInputSchema.optional(),
-    statChoices: statChoicesSchema.optional(),
-    /** Kept as sent: an empty budget clears the stored one, an absent one keeps it. */
-    budget: deckBudgetFields.optional(),
-    /** v51: the printings the list names; at most one per deck entry. */
-    printings: z
-      .array(z.object({ cardId: cardId('Invalid card in the deck.'), printingId: printingId('That printing is not valid.') }))
-      .max(MAX_DECK_ENTRIES, DECK_TOO_LONG_MESSAGE)
-      .optional(),
-  },
-  request,
-);
+export const saveDeckInputSchema = z
+  .object(
+    {
+      deckId: deckId('That deck is not valid.').optional(),
+      name: deckName,
+      deck: deckInputSchema,
+      isPublic: z.boolean({ error: 'Choose whether the deck is public.' }),
+      bracket: z.literal([1, 2, 3, 4, 5], { error: 'Pick a bracket from 1 to 5.' }).optional(),
+      competitive: z.boolean({ error: 'Invalid Tournament (cEDH) setting.' }).optional(),
+      original: deckInputSchema.optional(),
+      statChoices: statChoicesSchema.optional(),
+      /** Kept as sent: an empty budget clears the stored one, an absent one keeps it. */
+      budget: deckBudgetFields.optional(),
+      /** v51: the printings the list names; at most one per deck entry. */
+      printings: z
+        .array(z.object({ cardId: cardId('Invalid card in the deck.'), printingId: printingId('That printing is not valid.') }))
+        .max(MAX_DECK_ENTRIES, DECK_TOO_LONG_MESSAGE)
+        .optional(),
+      /** v54: the cards the app placed, and those the player chose; each one is a card of the deck, in one list. */
+      appPlaced: z.array(cardId('Invalid card in the deck.')).max(MAX_DECK_ENTRIES, DECK_TOO_LONG_MESSAGE).optional(),
+      playerChosen: z.array(cardId('Invalid card in the deck.')).max(MAX_DECK_ENTRIES, DECK_TOO_LONG_MESSAGE).optional(),
+    },
+    request,
+  )
+  .refine(
+    (input) =>
+      [...(input.appPlaced ?? []), ...(input.playerChosen ?? [])].every((id) => input.deck.cards.some((c) => c.cardId === id)) &&
+      !(input.appPlaced ?? []).some((id) => input.playerChosen?.includes(id)),
+    { error: 'Invalid card in the deck.' },
+  );
 
 export const setCollectionCardQuantityInputSchema = z.object(
   {
