@@ -3,12 +3,14 @@
 import { useSyncExternalStore } from "react";
 import type { AffiliateStore } from "@mtg/core/contract";
 import { AFFILIATE_STORES } from "@mtg/core/schemas";
+import { mergeStorePreference } from "@mtg/core/shop";
 import { getApis } from "@/lib/api/client";
 
 /**
  * The store a visitor last picked in the Buy dropdown (v55). Signed in, it is kept on their account
  * (`profiles.affiliate_preferred`) and follows them between browsers; signed out, this browser remembers it. A pick
- * made signed out is carried to the account the first time they are seen signed in without one.
+ * made signed out is carried to the account the first time they are seen signed in without one; `mergeStorePreference`
+ * (@mtg/core/shop) decides, this module keeps the state.
  */
 
 /** The browser's copy, named like the app's other keys. */
@@ -56,22 +58,13 @@ function load(): void {
   void getApis()
     .actions.getMyAffiliatePreferred()
     .then((result) => {
-      // The account couldn't be read: a pick made meanwhile is still sent (signed out, the server refuses it, harmlessly).
-      if (!result.ok) {
-        accountUnknown = true;
-        if (pickedEarly && preferred) save(preferred);
-        return;
-      }
-      if (!result.data.signedIn) return;
-      signedIn = true;
-      const account = result.data.store;
-      if (pickedEarly || (account === null && preferred !== null)) {
-        if (preferred) save(preferred);
-        return;
-      }
-      if (account !== null && account !== preferred) {
-        preferred = account;
-        writeLocal(account);
+      const merged = mergeStorePreference({ store: preferred, pickedEarly }, result.ok ? result.data : null);
+      signedIn = merged.signedIn;
+      accountUnknown = merged.accountUnknown;
+      if (merged.save) save(merged.save);
+      if (merged.store !== preferred && merged.store !== null) {
+        preferred = merged.store;
+        writeLocal(merged.store);
         changed();
       }
     });

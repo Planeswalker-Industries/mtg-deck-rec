@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { base64Url, cardKingdomCarts, cardKingdomDeckUrl, manaPoolCarts, manaPoolDeckUrl, refCode } from './stores';
+import {
+  base64Url,
+  cardKingdomCarts,
+  cardKingdomDeckUrl,
+  manaPoolCarts,
+  manaPoolDeckUrl,
+  refCode,
+  storeProductPage,
+  storeProductUrl,
+} from './stores';
 import type { CartLine } from './tcgplayer';
 
 // Placeholder codes: the real ones live only in the deploy's environment.
@@ -105,5 +114,67 @@ describe('store carts', () => {
   it('return no links for no lines', () => {
     expect(manaPoolCarts([], REF)).toEqual([]);
     expect(cardKingdomCarts([], PARTNER)).toEqual([]);
+  });
+});
+
+describe('storeProductPage', () => {
+  it("joins Card Kingdom's path to its site", () => {
+    expect(storeProductPage('cardkingdom', 'mtg/4th-edition/abomination')).toBe('https://www.cardkingdom.com/mtg/4th-edition/abomination');
+  });
+
+  it("keeps Mana Pool's own product pages", () => {
+    expect(storeProductPage('manapool', 'https://manapool.com/card/unh/116/ach-hans-run')).toBe(
+      'https://manapool.com/card/unh/116/ach-hans-run',
+    );
+  });
+
+  it('keeps the encoded collector numbers and names in Mana Pool pages', () => {
+    const page = 'https://manapool.com/card/oarc/8%E2%98%85/a-display-of-my-dark-power';
+    expect(storeProductPage('manapool', page)).toBe(page);
+    expect(storeProductPage('manapool', 'https://manapool.com/card/mb2/589/anax-and-cymede-&-kynaios-and-tiro')).toBe(
+      'https://manapool.com/card/mb2/589/anax-and-cymede-&-kynaios-and-tiro',
+    );
+  });
+
+  it.each([
+    ['cardkingdom', 'https://evil.example/mtg/x'],
+    ['cardkingdom', '//evil.example/mtg/x'],
+    ['cardkingdom', 'mtg/../../account'],
+    ['cardkingdom', 'catalog/search?x=1'],
+    ['cardkingdom', 'mtg/'],
+    ['cardkingdom', 'mtg/x?partner=other'],
+    ['manapool', 'https://manapool.com.evil.example/card/x'],
+    ['manapool', 'http://manapool.com/card/x'],
+    ['manapool', 'https://manapool.com/card/x?ref=other'],
+    ['manapool', 'https://manapool.com/account'],
+    ['manapool', 'card/unh/116/x'],
+    ['manapool', ''],
+    ['manapool', null],
+    ['cardkingdom', 42],
+  ] as const)('refuses %s %j', (store, raw) => {
+    expect(storeProductPage(store, raw)).toBeNull();
+  });
+});
+
+describe('storeProductUrl', () => {
+  it("credits Mana Pool's page to the ref code", () => {
+    expect(storeProductUrl('manapool', 'https://manapool.com/card/unh/116/ach-hans-run', REF)).toBe(
+      'https://manapool.com/card/unh/116/ach-hans-run?ref=demo-ref',
+    );
+  });
+
+  it("credits Card Kingdom's page to the partner, with its partners' tags", () => {
+    const url = new URL(storeProductUrl('cardkingdom', 'https://www.cardkingdom.com/mtg/4th-edition/abomination', PARTNER) ?? '');
+    expect(url.pathname).toBe('/mtg/4th-edition/abomination');
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      partner: PARTNER,
+      utm_source: PARTNER,
+      utm_medium: 'affiliate',
+      utm_campaign: PARTNER,
+    });
+  });
+
+  it("refuses a page on another store's site", () => {
+    expect(storeProductUrl('manapool', 'https://www.cardkingdom.com/mtg/4th-edition/abomination', REF)).toBeNull();
   });
 });

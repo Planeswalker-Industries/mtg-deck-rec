@@ -387,7 +387,7 @@ test("a saved deck page offers its missing cards to buy", async ({ page, request
   const missing = page.getByRole("region", { name: "Complete This Deck!" });
   await expect(missing).toBeVisible({ timeout: 30_000 });
   await expect(missing.getByText(/^\d+ cards? missing from your collection\.$/)).toBeVisible();
-  // Buy names its store: TCGplayer in CI (no other store's code is set), any store that is on elsewhere.
+  // Buy names its store: whichever is on and has the lowest total.
   await expect(missing.getByRole("link", { name: /^\$[\d,.]+ on (TCGplayer|Mana Pool|Card Kingdom)$/ })).toHaveAttribute(
     "rel",
     /sponsored/,

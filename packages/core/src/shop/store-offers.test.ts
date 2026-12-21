@@ -14,17 +14,17 @@ const prices: StorePrices[] = [
     store: 'manapool',
     asOf: AS_OF,
     prices: [
-      { cardId: 1 as CardId, usd: 1.04 },
-      { cardId: 2 as CardId, usd: 0.37 },
+      { cardId: 1 as CardId, usd: 1.04, url: null },
+      { cardId: 2 as CardId, usd: 0.37, url: null },
     ],
   },
   {
     store: 'cardkingdom',
     asOf: AS_OF,
     prices: [
-      { cardId: 1 as CardId, usd: 1.49 },
-      { cardId: 2 as CardId, usd: 0.35 },
-      { cardId: 3 as CardId, usd: 54.99 },
+      { cardId: 1 as CardId, usd: 1.49, url: null },
+      { cardId: 2 as CardId, usd: 0.35, url: null },
+      { cardId: 3 as CardId, usd: 54.99, url: null },
     ],
   },
 ];

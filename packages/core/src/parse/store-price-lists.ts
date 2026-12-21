@@ -1,12 +1,19 @@
-// The two stores' published price lists, read into one price per printing (Scryfall card id → US dollars): the lowest
-// in-stock, non-foil price of that printing. Pure, so the worker only downloads and stores. A list whose shape changes
-// counts its unreadable rows as malformed rather than throwing, so the sync's sanity gate decides.
+// The two stores' published price lists, read into one price per printing (Scryfall card id → US dollars and the
+// printing's product page there): the lowest in-stock, non-foil price of that printing. Pure, so the worker only
+// downloads and stores. A list whose shape changes counts its unreadable rows as malformed rather than throwing, so the
+// sync's sanity gate decides.
 //
 // Card Kingdom (`api.cardkingdom.com/api/pricelist`, about 8 MB, hourly): `{ meta, data: [{ scryfall_id, is_foil,
-// price_retail, qty_retail, … }] }`, one row per SKU; prices and the foil flag are strings.
+// price_retail, qty_retail, url, … }] }`, one row per SKU; prices and the foil flag are strings, `url` a path on its
+// site (`mtg/4th-edition/abomination`; a foil's ends `-foil`).
 // Mana Pool (`manapool.com/api/v1/prices/singles`, about 11 MB): `{ meta: { as_of }, data: [{ scryfall_id,
-// price_cents, is_oversized, promo_types, … }] }`, only in-stock singles; `price_cents` is the lowest non-foil copy in
-// any condition, buyer fee included, null when only foils are in stock.
+// price_cents, is_oversized, promo_types, url, … }] }`, only in-stock singles; `price_cents` is the lowest non-foil copy in
+// any condition, buyer fee included, null when only foils are in stock; `url` the printing's page on Mana Pool.
+//
+// A product page that isn't one of the store's own (`storeProductPage`) is dropped, not counted as malformed: the price
+// still totals a cart, and a single card's Buy falls back to the store's deck importer.
+
+import { storeProductPage } from '../shop/stores';
 
 /** Cents in a dollar: Mana Pool prices in cents. */
 const CENTS_PER_USD = 100;
@@ -15,9 +22,15 @@ const THICK_PROMO = 'thick';
 /** A Scryfall card id. */
 const SCRYFALL_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** A printing's lowest in-stock non-foil price at a store, and the page that sells it (null when the list gave none). */
+export interface StorePrintingPrice {
+  usd: number;
+  url: string | null;
+}
+
 export interface StorePriceList {
-  /** Lowest in-stock non-foil price per printing, in dollars. */
-  prices: Map<string, number>;
+  /** Lowest in-stock non-foil price per printing, in dollars, with its product page. */
+  prices: Map<string, StorePrintingPrice>;
   /** Rows in the list. */
   rows: number;
   /** Rows that couldn't be read (no Scryfall id, a price that isn't a number). */
@@ -30,9 +43,10 @@ function record(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
 }
 
-function keepLowest(prices: Map<string, number>, id: string, usd: number): void {
+/** Keeps the lower price; between equal prices, the one with a page (else the first seen), so a re-read keeps the same. */
+function keepLowest(prices: Map<string, StorePrintingPrice>, id: string, usd: number, url: string | null): void {
   const held = prices.get(id);
-  if (held === undefined || usd < held) prices.set(id, usd);
+  if (held === undefined || usd < held.usd || (usd === held.usd && held.url === null && url !== null)) prices.set(id, { usd, url });
 }
 
 function rowsOf(json: unknown): unknown[] {
@@ -49,7 +63,7 @@ function isoOrNull(value: unknown): string | null {
 /** Card Kingdom's price list: non-foil SKUs with retail stock, the lowest per printing. */
 export function cardKingdomPriceList(json: unknown): StorePriceList {
   const rows = rowsOf(json);
-  const prices = new Map<string, number>();
+  const prices = new Map<string, StorePrintingPrice>();
   let malformed = 0;
   for (const raw of rows) {
     const row = record(raw);
@@ -67,7 +81,7 @@ export function cardKingdomPriceList(json: unknown): StorePriceList {
     // 0) is no price: it would otherwise win every "lowest total".
     const foil = row.is_foil === true || row.is_foil === 'true';
     if (foil || stock <= 0 || usd === 0) continue;
-    keepLowest(prices, id.toLowerCase(), usd);
+    keepLowest(prices, id.toLowerCase(), usd, storeProductPage('cardkingdom', row.url));
   }
   return { prices, rows: rows.length, malformed, asOf: null };
 }
@@ -75,7 +89,7 @@ export function cardKingdomPriceList(json: unknown): StorePriceList {
 /** Mana Pool's singles export: printings with a non-foil copy for sale, oversized and thick display cards left out. */
 export function manaPoolPriceList(json: unknown): StorePriceList {
   const rows = rowsOf(json);
-  const prices = new Map<string, number>();
+  const prices = new Map<string, StorePrintingPrice>();
   let malformed = 0;
   for (const raw of rows) {
     const row = record(raw);
@@ -90,7 +104,7 @@ export function manaPoolPriceList(json: unknown): StorePriceList {
     const promos = Array.isArray(row.promo_types) ? row.promo_types : [];
     // A zero price is no price, as on Card Kingdom's list: it would win every "lowest total".
     if (cents === null || cents === 0 || row.is_oversized === true || promos.includes(THICK_PROMO)) continue;
-    keepLowest(prices, id.toLowerCase(), Math.round(cents) / CENTS_PER_USD);
+    keepLowest(prices, id.toLowerCase(), Math.round(cents) / CENTS_PER_USD, storeProductPage('manapool', row.url));
   }
   return { prices, rows: rows.length, malformed, asOf: isoOrNull(record(record(json)?.meta)?.as_of) };
 }

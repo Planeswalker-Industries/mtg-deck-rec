@@ -242,5 +242,7 @@
  * Card Kingdom's prices for a cart's cards (StorePrices, from `store_prices`, synced hourly), and
  * `getMyAffiliatePreferred` / `setMyAffiliatePreferred` read and keep the store a signed-in visitor picked
  * (`profiles.affiliate_preferred`). New types AffiliateStore, PricedStore, StorePrices, AffiliatePreference. Additive.
+ * Before release (T156, owner approved 2026-12-20): each StorePrices price carries `url`, the cheapest printing's product
+ * page at that store, so a single card's Buy opens it.
  */
 export const CONTRACT_VERSION = 55;

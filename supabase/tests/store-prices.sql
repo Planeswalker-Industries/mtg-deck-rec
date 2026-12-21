@@ -1,7 +1,7 @@
 -- Store prices and the player's store (20261220000400_store_prices.sql): a signed-in player sets and reads only their
 -- own affiliate_preferred; signed out, nobody can; an unknown store is refused. Anyone reads a cart's store prices
--- through serving_store_prices, never the table itself, and each store's as-of is its last successful sync's. Runs in
--- a transaction and rolls back.
+-- through serving_store_prices, never the table itself, and each store's as-of is its last successful sync's; each
+-- price carries its product page, which must be on that store's own site. Runs in a transaction and rolls back.
 \set ON_ERROR_STOP on
 begin;
 
@@ -22,8 +22,8 @@ delete from public.sync_runs where job in ('manapool_prices', 'cardkingdom_price
 -- Two cards with prices at Card Kingdom, one of them at Mana Pool too.
 create temp table c as select id from public.cards order by id limit 3;
 grant select on c to anon;
-insert into public.store_prices (store, card_id, usd)
-select 'cardkingdom', id, 1.25 from c where id < (select max(id) from c);
+insert into public.store_prices (store, card_id, usd, url)
+select 'cardkingdom', id, 1.25, 'https://www.cardkingdom.com/mtg/test/card-' || id from c where id < (select max(id) from c);
 insert into public.store_prices (store, card_id, usd)
 select 'manapool', id, 0.99 from c where id = (select min(id) from c);
 insert into public.sync_runs (job, status, source_updated_at, worker_id, finished_at)
@@ -58,6 +58,16 @@ select chk('the as-of is the last successful sync''s',
   (select (s ->> 'asOf')::timestamptz
      from jsonb_array_elements(public.serving_store_prices((select array_agg(id) from c)) -> 'stores') s
     where s ->> 'store' = 'cardkingdom') = '2026-12-20T10:00:00Z'::timestamptz);
+select chk('each price carries its product page',
+  (select bool_and(p ->> 'url' = 'https://www.cardkingdom.com/mtg/test/card-' || (p ->> 'cardId'))
+     from jsonb_array_elements(public.serving_store_prices((select array_agg(id) from c)) -> 'stores') s,
+          jsonb_array_elements(s -> 'prices') p
+    where s ->> 'store' = 'cardkingdom'));
+select chk('a price without a page serves a null one',
+  (select p -> 'url'
+     from jsonb_array_elements(public.serving_store_prices((select array_agg(id) from c)) -> 'stores') s,
+          jsonb_array_elements(s -> 'prices') p
+    where s ->> 'store' = 'manapool') = 'null'::jsonb);
 select chk('a store never synced has no as-of',
   (select s -> 'asOf'
      from jsonb_array_elements(public.serving_store_prices((select array_agg(id) from c)) -> 'stores') s
@@ -94,6 +104,13 @@ select chk('a deck''s worth of ids is read, no more',
             || (select min(id) from c)
           ) -> 'stores') s
     where s ->> 'store' = 'manapool') = 0);
+do $$
+begin
+  update public.store_prices set url = 'https://www.cardkingdom.com/mtg/x' where store = 'manapool';
+  perform chk('a page on another store''s site is refused', false, 'it was written');
+exception when check_violation then
+  perform chk('a page on another store''s site is refused', true, sqlerrm);
+end $$;
 select chk('one player''s pick leaves another''s alone',
   (select affiliate_preferred from public.profiles where id = 'eeeeeeee-0000-4000-8000-000000000021') = 'manapool');
 

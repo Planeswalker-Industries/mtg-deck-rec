@@ -1486,16 +1486,28 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
     },
 
     // Each store's price is the card's mock TCGplayer price scaled, so totals differ by store; Mana Pool lacks every
-    // seventh card, so the dropdown shows a store that can't fill the cart.
+    // seventh card, so the dropdown shows a store that can't fill the cart. Each price has a product page shaped like
+    // the store's own (they don't exist there).
     async storePrices({ cardIds }) {
-      const priced = (factor: number, keep: (id: CardId) => boolean) =>
+      const slug = (id: CardId) =>
+        (byId.get(id)?.name ?? String(id))
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-|-$/g, '');
+      const pages: Record<StorePrices['store'], (id: CardId) => string> = {
+        cardkingdom: (id) => `https://www.cardkingdom.com/mtg/mock/${slug(id)}`,
+        manapool: (id) => `https://manapool.com/card/mock/${id}/${slug(id)}`,
+      };
+      const priced = (store: StorePrices['store'], factor: number, keep: (id: CardId) => boolean) =>
         cardIds.flatMap((id) => {
           const usd = byId.get(id)?.price?.usd;
-          return usd === undefined || !keep(id) ? [] : [{ cardId: id, usd: Math.round(usd * factor * CENTS) / CENTS }];
+          return usd === undefined || !keep(id)
+            ? []
+            : [{ cardId: id, usd: Math.round(usd * factor * CENTS) / CENTS, url: pages[store](id) }];
         });
       const stores: StorePrices[] = [
-        { store: 'cardkingdom', asOf: MOCK_AS_OF, prices: priced(MOCK_CARD_KINGDOM_FACTOR, () => true) },
-        { store: 'manapool', asOf: MOCK_AS_OF, prices: priced(MOCK_MANA_POOL_FACTOR, (id) => id % MOCK_MANA_POOL_GAP !== 0) },
+        { store: 'cardkingdom', asOf: MOCK_AS_OF, prices: priced('cardkingdom', MOCK_CARD_KINGDOM_FACTOR, () => true) },
+        { store: 'manapool', asOf: MOCK_AS_OF, prices: priced('manapool', MOCK_MANA_POOL_FACTOR, (id) => id % MOCK_MANA_POOL_GAP !== 0) },
       ];
       return delay(ok(stores));
     },

@@ -17,7 +17,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { ErrorText } from "@/components/ui/error-text";
-import { affiliateOn, OUTBOUND, STORE_LOGOS, STORE_NAMES, storeCarts, storesOn } from "@/lib/affiliate";
+import { affiliateOn, OUTBOUND, STORE_LOGOS, STORE_NAMES, storeCarts, storeProductLink, storesOn } from "@/lib/affiliate";
 import { AFFILIATE_DISCLOSURE, FOCUS_RING, PHONE_HIT_AREA, SEAL_BUTTON, TEXT_LINK } from "@/lib/constants";
 import { asOfSuffix, formatAsOf, formatUsd } from "@/lib/format";
 import { setAffiliatePreferred, useAffiliatePreferred } from "@/lib/store-preference";
@@ -196,8 +196,9 @@ function storeNote(total: StoreTotal, loading: boolean): string | null {
  * there is nothing to buy (no greyed Buy), and under it what became of the save a signed-in press makes and the
  * affiliate disclosure, so every Buy carries it (a page that says it once in its footer turns it off). Every button
  * is at least 44 px tall on phones. `seal` makes it the page's main action; `compact` is a card's price under it in a
- * grid (an outline button reading the total); otherwise it is the solid primary button. A single card can send
- * TCGplayer to its product page (`tcgplayerHref`) instead of a Mass Entry cart.
+ * grid (an outline button reading the total); otherwise it is the solid primary button. A single card goes to its
+ * product page instead of a cart: TCGplayer's when the page passes `tcgplayerHref`, and Mana Pool's or Card Kingdom's
+ * when the store's price list gave one (T156), else that store's deck importer with the one card.
  */
 export function BuyButtons({
   lines,
@@ -252,10 +253,12 @@ export function BuyButtons({
   const preferred = useAffiliatePreferred(choosing);
   const totals = useMemo(() => storeTotals(lines, stores, prices), [lines, stores, prices]);
   const store = single ? singleCardStore(totals, priceOrder(stores, preferred)) : pickStore(totals, preferred);
-  const carts = useMemo(
-    () => (store === "tcgplayer" && tcgplayerHref ? [tcgplayerHref] : storeCarts(store, lines)),
-    [store, lines, tcgplayerHref],
-  );
+  const carts = useMemo(() => {
+    if (store === "tcgplayer") return tcgplayerHref ? [tcgplayerHref] : storeCarts(store, lines);
+    const page = single ? prices?.find((p) => p.store === store)?.prices.find((p) => p.cardId === lines[0]?.cardId)?.url : null;
+    const product = storeProductLink(store, page);
+    return product ? [product] : storeCarts(store, lines);
+  }, [store, lines, tcgplayerHref, single, prices]);
   if (lines.length === 0 || carts.length === 0) return null;
 
   const name = STORE_NAMES[store];

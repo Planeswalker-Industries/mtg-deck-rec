@@ -1,3 +1,4 @@
+import type { PricedStore } from '../contract';
 import { splitByLength, type CartLine } from './tcgplayer';
 
 // Mana Pool and Card Kingdom deck links (owner, 2026-12-20): a whole list sent to each store's deck importer, carrying
@@ -53,6 +54,51 @@ export function cardKingdomDeckUrl(lines: readonly CartLine[], partner: string):
   });
   // `c` by hand: URLSearchParams writes spaces as `+`, and Card Kingdom's examples use `%20`.
   return `${CARD_KINGDOM_ORIGIN}/builder?${params.toString()}&c=${encodeURIComponent(deckText(lines, CARD_KINGDOM_LINE_BREAK))}`;
+}
+
+/**
+ * Each store's site and where its product pages live (`/mtg/4th-edition/abomination`, `/card/unh/116/ach-hans-run`).
+ * The rest of the path is the store's own: Mana Pool's carry encoded collector numbers (`8%E2%98%85`) and `&`.
+ */
+const PRODUCT_PAGES: Record<PricedStore, { origin: string; path: RegExp }> = {
+  cardkingdom: { origin: CARD_KINGDOM_ORIGIN, path: /^\/mtg\/[^/]/ },
+  manapool: { origin: MANA_POOL_ORIGIN, path: /^\/card\/[^/]/ },
+};
+
+/** `raw` as one of the store's own product pages, without query or fragment, or null when it is anything else. */
+function productPage(store: PricedStore, raw: string): string | null {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return null;
+  }
+  const { origin, path } = PRODUCT_PAGES[store];
+  return url.origin === origin && path.test(url.pathname) && url.search === '' && url.hash === '' ? `${origin}${url.pathname}` : null;
+}
+
+/**
+ * A printing's product page from a store's price list, or null when the list's value isn't one of that store's own
+ * pages (a list could otherwise send a visitor anywhere). Card Kingdom gives a path relative to its site
+ * (`mtg/4th-edition/abomination`), Mana Pool a whole URL.
+ */
+export function storeProductPage(store: PricedStore, raw: unknown): string | null {
+  if (typeof raw !== 'string' || raw === '') return null;
+  return productPage(store, store === 'cardkingdom' && !raw.includes(':') ? `${CARD_KINGDOM_ORIGIN}/${raw}` : raw);
+}
+
+/**
+ * A store's product page credited to the owner's code: Mana Pool's `ref`, Card Kingdom's `partner` with the tags its
+ * partners' links carry. Null when `page` isn't one of the store's own product pages.
+ */
+export function storeProductUrl(store: PricedStore, page: string, code: string): string | null {
+  const checked = productPage(store, page);
+  if (checked === null) return null;
+  const params =
+    store === 'manapool'
+      ? new URLSearchParams({ ref: code })
+      : new URLSearchParams({ partner: code, utm_source: code, utm_medium: CARD_KINGDOM_UTM_MEDIUM, utm_campaign: code });
+  return `${checked}?${params.toString()}`;
 }
 
 /** The lines as Mana Pool deck links, split so no link is too long. */

@@ -4,8 +4,9 @@
 --
 --  * profiles.affiliate_preferred: the store a signed-in player last picked in the Buy dropdown. Null until they pick
 --    one; then the dropdown opens on it. Set through set_my_affiliate_preferred, read through my_affiliate_preferred.
---  * store_prices: per card, the lowest price of an in-stock, non-foil English printing at Mana Pool or Card Kingdom.
---    Written only by the worker, rows that change only; a card out of stock has no row.
+--  * store_prices: per card, the lowest price of an in-stock, non-foil English printing at Mana Pool or Card Kingdom,
+--    and that printing's product page there (T156: a single card's Buy links to it). Written only by the worker, rows
+--    that change only; a card out of stock has no row.
 --  * serving_store_prices: those prices for the cards in a cart, with each store's as-of time (its last successful
 --    sync's own date), so the app can total a cart per store and see which cards a store lacks.
 --
@@ -73,18 +74,23 @@ create table public.store_prices (
   store text not null check (store in ('manapool', 'cardkingdom')),
   card_id integer not null references public.cards (id) on delete cascade,
   usd numeric(10, 2) not null check (usd >= 0),
-  primary key (store, card_id)
+  -- The cheapest printing's page on the store's own site, as the worker checked it; null when the list gave none.
+  url text,
+  primary key (store, card_id),
+  check (url is null
+         or (store = 'manapool' and url like 'https://manapool.com/%')
+         or (store = 'cardkingdom' and url like 'https://www.cardkingdom.com/%'))
 );
 
 comment on table public.store_prices is
-  'Per card, the lowest price of an in-stock non-foil English printing at each store; written only by sync:store-prices.';
+  'Per card, the lowest price of an in-stock non-foil English printing at each store, with that printing''s product page; written only by sync:store-prices.';
 
 alter table public.store_prices enable row level security;
 revoke all on public.store_prices from public, anon, authenticated;
 grant all on public.store_prices to service_role;
 
 -- The prices of these cards at each store, read once per cart:
---   {"stores": [{"store": "cardkingdom", "asOf": "…", "prices": [{"cardId": 1, "usd": 0.35}, …]}, …]}
+--   {"stores": [{"store": "cardkingdom", "asOf": "…", "prices": [{"cardId": 1, "usd": 0.35, "url": "https://…"}, …]}, …]}
 -- Every store is listed, with asOf null and no prices before its first sync. A card a store lacks has no entry.
 -- Only a deck's worth of ids is read (`app_config.serving_limits.deckCards`), whatever a caller sends. The job names
 -- are cast when the function runs, not here: the enum values are added in this same transaction.
@@ -104,7 +110,7 @@ as $$
       'asOf', (select max(r.source_updated_at)
                  from public.sync_runs r
                 where r.job = s.job::public.sync_job and r.status = 'succeeded'),
-      'prices', coalesce((select jsonb_agg(jsonb_build_object('cardId', sp.card_id, 'usd', sp.usd) order by sp.card_id)
+      'prices', coalesce((select jsonb_agg(jsonb_build_object('cardId', sp.card_id, 'usd', sp.usd, 'url', sp.url) order by sp.card_id)
                             from public.store_prices sp
                            where sp.store = s.store
                              and sp.card_id = any((select a.ids from asked a)::integer[])), '[]'::jsonb)

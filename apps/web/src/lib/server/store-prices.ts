@@ -1,5 +1,6 @@
 import type { AffiliateStore, CardId, PricedStore, StorePrices } from "@mtg/core/contract";
 import { AFFILIATE_STORES } from "@mtg/core/schemas";
+import { storeProductPage } from "@mtg/core/shop";
 import type { createAuthClient } from "./auth";
 import type { PublicClient } from "./supabase";
 
@@ -11,16 +12,19 @@ const PRICED_STORES: readonly PricedStore[] = ["manapool", "cardkingdom"];
 
 const isStore = (value: unknown): value is AffiliateStore => (AFFILIATE_STORES as readonly unknown[]).includes(value);
 
-/** One store's entry from `serving_store_prices`, checked, or null when it is not one. */
+/** One store's entry from `serving_store_prices`, checked, or null when it is not one. A page not on the store's own site is dropped. */
 function toStorePrices(raw: unknown): StorePrices | null {
   const row = raw as { store?: unknown; asOf?: unknown; prices?: unknown } | null;
   if (!row || !(PRICED_STORES as readonly unknown[]).includes(row.store)) return null;
+  const store = row.store as PricedStore;
   const prices = Array.isArray(row.prices)
-    ? row.prices.flatMap((p: { cardId?: unknown; usd?: unknown }) =>
-        typeof p.cardId === "number" && Number.isFinite(Number(p.usd)) ? [{ cardId: p.cardId as CardId, usd: Number(p.usd) }] : [],
+    ? row.prices.flatMap((p: { cardId?: unknown; usd?: unknown; url?: unknown }) =>
+        typeof p.cardId === "number" && Number.isFinite(Number(p.usd))
+          ? [{ cardId: p.cardId as CardId, usd: Number(p.usd), url: storeProductPage(store, p.url) }]
+          : [],
       )
     : [];
-  return { store: row.store as PricedStore, asOf: typeof row.asOf === "string" ? row.asOf : null, prices };
+  return { store, asOf: typeof row.asOf === "string" ? row.asOf : null, prices };
 }
 
 /** Mana Pool's and Card Kingdom's prices for these cards, in one read. */

@@ -2319,16 +2319,19 @@ export type Database = {
         Row: {
           card_id: number
           store: string
+          url: string | null
           usd: number
         }
         Insert: {
           card_id: number
           store: string
+          url?: string | null
           usd: number
         }
         Update: {
           card_id?: number
           store?: string
+          url?: string | null
           usd?: number
         }
         Relationships: [

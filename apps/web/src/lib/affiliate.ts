@@ -1,4 +1,4 @@
-import type { AffiliateStore } from "@mtg/core/contract";
+import type { AffiliateStore, PricedStore } from "@mtg/core/contract";
 import {
   cardKingdomCarts,
   MAX_CART_URL_CHARS,
@@ -7,6 +7,7 @@ import {
   refCode,
   searchUrl,
   splitIntoCarts,
+  storeProductUrl,
   tcgplayerLink,
   trackingBase,
   type CartLine,
@@ -84,6 +85,15 @@ export function storeCarts(store: AffiliateStore, lines: readonly CartLine[]): s
   const code = store === "manapool" ? manaPoolRef() : cardKingdomPartner();
   if (!code) return [];
   return store === "manapool" ? manaPoolCarts(lines, code) : cardKingdomCarts(lines, code);
+}
+
+/**
+ * A single card's product page at Mana Pool or Card Kingdom, credited to the owner's code (T156), or null when the store
+ * is off or gave no page (Buy then sends the store's deck importer instead).
+ */
+export function storeProductLink(store: PricedStore, page: string | null | undefined): string | null {
+  const code = store === "manapool" ? manaPoolRef() : cardKingdomPartner();
+  return page && code ? storeProductUrl(store, page, code) : null;
 }
 
 /** Every outbound store link opens in a new tab and is marked as paid. */

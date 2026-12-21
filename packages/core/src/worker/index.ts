@@ -18,6 +18,11 @@ const MAX_HOURS = 720;
 const MAX_DAYS = 365;
 /** Card Kingdom asks that its price list be downloaded at most once an hour, so no setting syncs store prices faster. */
 export const MIN_STORE_PRICES_MINUTES = 60;
+/**
+ * Scryfall's set type for printings no deck plays: Collectors' Edition, 30th Anniversary, World Championship decks and
+ * other gold-bordered or not-tournament-legal copies. A card's cheapest price never comes from one (owner, 2026-12-20).
+ */
+export const MEMORABILIA_SET_TYPE = 'memorabilia';
 
 const int = (min: number, max: number) => z.int().min(min).max(max);
 const hourUtc = int(0, LAST_HOUR_UTC);

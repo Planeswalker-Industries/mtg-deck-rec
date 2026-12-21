@@ -1,12 +1,13 @@
 import { cardKingdomPriceList, manaPoolPriceList, type StorePriceList } from '@mtg/core/parse';
 import { connect, reserve, type Sql } from '../lib/db';
 import { HttpError, politeFetch } from '../lib/http';
-import { MIN_STORE_PRICES_MINUTES } from '@mtg/core/worker';
+import { MEMORABILIA_SET_TYPE, MIN_STORE_PRICES_MINUTES } from '@mtg/core/worker';
 import { finishRun, startRun, WORKER_ID, type SyncJob, type SyncMetrics } from '../lib/sync-runs';
 
 /**
  * The stores' price lists → public.store_prices: per card, the lowest in-stock non-foil English price at Mana Pool and
- * at Card Kingdom, for the Buy dropdown's cart totals (owner, 2026-12-20). One request per store a run. Card Kingdom
+ * at Card Kingdom, for the Buy dropdown's cart totals (owner, 2026-12-20), with that printing's product page there for
+ * a single card's Buy (T156). One request per store a run. Card Kingdom
  * asks that its list be downloaded at most once an hour and queried from our own server, never per visitor; the
  * worker's schedule (`app_config.worker.storePricesEveryMinutes`) keeps to that. Both lists are fetched conditionally
  * (Card Kingdom by Last-Modified, Mana Pool by its ETag), so an unchanged list costs a 304. Same failure model as the
@@ -88,7 +89,7 @@ async function ranWithin(sql: Sql, job: SyncJob, minutes: number): Promise<boole
 const MIN_CARD_SHARE = 0.9;
 /** More unreadable rows than this share means the list changed shape. */
 const MAX_MALFORMED_SHARE = 0.01;
-const BATCH_SIZE = 10_000; // rows per staging insert; two columns stays far under Postgres's 65,535 parameters
+const BATCH_SIZE = 10_000; // rows per staging insert; three columns stays far under Postgres's 65,535 parameters
 
 /** What the last successful run kept: the list's own date, and Mana Pool's ETag in the checkpoint. */
 interface LastRun {
@@ -193,18 +194,25 @@ export async function syncStorePrices(
       await db`begin`;
       try {
         // Staged inside the transaction, so a rollback or commit drops them with it.
-        await db`create temp table stg_printing_prices (printing_id uuid not null, usd numeric(10, 2) not null) on commit drop`;
-        const rows = [...list.prices].map(([printing_id, usd]) => ({ printing_id, usd }));
+        await db`
+          create temp table stg_printing_prices (printing_id uuid not null, usd numeric(10, 2) not null, url text) on commit drop
+        `;
+        const rows = [...list.prices].map(([printing_id, { usd, url }]) => ({ printing_id, usd, url }));
         for (let i = 0; i < rows.length; i += BATCH_SIZE) {
-          await db`insert into stg_printing_prices ${db(rows.slice(i, i + BATCH_SIZE), 'printing_id', 'usd')}`;
+          await db`insert into stg_printing_prices ${db(rows.slice(i, i + BATCH_SIZE), 'printing_id', 'usd', 'url')}`;
         }
-        // Per card, the lowest of its printings we know (English only: the catalog holds no others).
+        // Per card, the lowest of its printings we know (English only: the catalog holds no others) and that
+        // printing's page, leaving out printings no deck plays (Collectors' Edition, gold borders), as the card's
+        // TCGplayer price does. Between equal prices, one with a page, then the lowest page, so an unchanged list picks
+        // the same printing every run and writes nothing.
         await db`
           create temp table stg_card_prices on commit drop as
-          select p.card_id, min(s.usd) as usd
+          select distinct on (p.card_id) p.card_id, s.usd, s.url
           from stg_printing_prices s
           join public.printings p on p.id = s.printing_id
-          group by p.card_id
+          left join public.sets st on st.code = p.set_code
+          where st.set_type is distinct from ${MEMORABILIA_SET_TYPE}
+          order by p.card_id, s.usd, s.url nulls last
         `;
         const [{ n: cards } = { n: 0 }] = await db<{ n: number }[]>`select count(*)::int as n from stg_card_prices`;
 
@@ -222,10 +230,10 @@ export async function syncStorePrices(
 
         const [changed] = await db<{ n: number }[]>`
           with written as (
-            insert into public.store_prices as sp (store, card_id, usd)
-            select ${store}, card_id, usd from stg_card_prices
-            on conflict (store, card_id) do update set usd = excluded.usd
-            where sp.usd is distinct from excluded.usd
+            insert into public.store_prices as sp (store, card_id, usd, url)
+            select ${store}, card_id, usd, url from stg_card_prices
+            on conflict (store, card_id) do update set usd = excluded.usd, url = excluded.url
+            where (sp.usd, sp.url) is distinct from (excluded.usd, excluded.url)
             returning 1
           )
           select count(*)::int as n from written

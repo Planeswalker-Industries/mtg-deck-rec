@@ -91,6 +91,9 @@ jobs:
           echo "RATE_LIMIT_SALT=ci-only-not-secret" >> "$GITHUB_ENV"
           # The catalog is empty here, so the deck tool runs on mock recommendations; routes, proxy and pages stay real.
           echo "NEXT_PUBLIC_USE_MOCKS=1" >> "$GITHUB_ENV"
+          # Every store on, as production runs, so e2e covers the Buy store list. Placeholders, not the owner's codes.
+          echo "NEXT_PUBLIC_MANAPOOL_REF=ci-ref" >> "$GITHUB_ENV"
+          echo "NEXT_PUBLIC_CARDKINGDOM_PARTNER=ci-partner" >> "$GITHUB_ENV"
 
       - name: Build
         run: yarn workspace @mtg/web build

@@ -11,8 +11,14 @@ import { getApis } from "@/lib/api/client";
  */
 const PRICED_STORES: readonly PricedStore[] = ["manapool", "cardkingdom"];
 
+/** A card's price at a store, and the product page of the printing at that price. */
+interface HeldPrice {
+  usd: number;
+  url: string | null;
+}
+
 /** Per card, each store's price; a store missing from the inner map lacks the card. */
-const cache = new Map<CardId, Map<PricedStore, number>>();
+const cache = new Map<CardId, Map<PricedStore, HeldPrice>>();
 const asOf = new Map<PricedStore, IsoDateTime | null>();
 const pending = new Set<CardId>();
 /** Cards whose last read failed; asked for again on the next request. */
@@ -70,7 +76,7 @@ function flush() {
         for (const id of batch) cache.set(id, new Map());
         for (const store of result.data) {
           asOf.set(store.store, store.asOf);
-          for (const { cardId, usd } of store.prices) cache.get(cardId)?.set(store.store, usd);
+          for (const { cardId, usd, url } of store.prices) cache.get(cardId)?.set(store.store, { usd, url });
         }
         notify();
       });
@@ -105,8 +111,8 @@ export function useStorePrices(ids: readonly CardId[], enabled: boolean): StoreP
       store,
       asOf: asOf.get(store) ?? null,
       prices: cardIds.flatMap((cardId) => {
-        const usd = cache.get(cardId)?.get(store);
-        return usd === undefined ? [] : [{ cardId, usd }];
+        const held = cache.get(cardId)?.get(store);
+        return held === undefined ? [] : [{ cardId, usd: held.usd, url: held.url }];
       }),
     }));
     return { prices, loading: false };
@@ -137,7 +143,7 @@ export function useStorePriceLookup(ids: readonly CardId[], enabled: boolean): (
       const held = cache.get(id);
       if (!held) return NO_STORE_PRICES;
       const prices = new Map<PricedStore, { usd: number; asOf: IsoDateTime }>();
-      for (const [store, usd] of held) {
+      for (const [store, { usd }] of held) {
         const listDate = asOf.get(store);
         if (listDate) prices.set(store, { usd, asOf: listDate });
       }
