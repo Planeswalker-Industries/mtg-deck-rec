@@ -45,8 +45,36 @@ const MIN_SHOWN_MS = 500;
  * reach. Pointer input only, as a covering layer would: focus and the keyboard still work.
  */
 const SHUFFLING_ATTR = "data-shuffling";
-/** The last shuffle to go away: when its wait began and when it went (the page clock), or none yet. */
-let lastShuffle: { startedAt: number; goneAt: number } | null = null;
+/**
+ * The last shuffle to go away, on the page clock: when its wait began, when it came on screen (none if a held one went
+ * before its hold was up) and when it went; or none yet.
+ */
+let lastShuffle: { startedAt: number; shownAt: number | null; goneAt: number } | null = null;
+/** Set on a layer once React has it, so the server copy's guard (`SERVER_COPY_GUARD`) leaves its going to React. */
+const LIVE_ATTR = "data-shuffle-live";
+/**
+ * Sent with a held shuffle's server copy, run as the HTML is read. A page whose content streams in with its HTML
+ * swaps the fallback out before React wakes, so `linger` can't hold it: if that copy had come on screen (past its
+ * hold) and goes before its half second is up, this leaves a still copy for the rest, as `linger` does.
+ */
+const SERVER_COPY_GUARD = `(() => {
+  const layer = document.currentScript.previousElementSibling;
+  const shownAt = performance.now() + ${SHOW_DELAY_MS};
+  new MutationObserver((_, watch) => {
+    if (layer.isConnected) return;
+    watch.disconnect();
+    const now = performance.now();
+    if (layer.hasAttribute("${LIVE_ATTR}") || now < shownAt || now >= shownAt + ${MIN_SHOWN_MS}) return;
+    const ghost = layer.cloneNode(true);
+    ghost.removeAttribute("role");
+    ghost.removeAttribute("aria-label");
+    ghost.setAttribute("aria-hidden", "true");
+    ghost.style.animation = "none";
+    document.body.append(ghost);
+    for (const animation of ghost.getAnimations({ subtree: true })) animation.startTime = 0;
+    setTimeout(() => ghost.remove(), shownAt + ${MIN_SHOWN_MS} - now);
+  }).observe(document.body, { childList: true, subtree: true });
+})();`;
 /** A copy of a shuffle that went before its half second was up, held on screen until it is. */
 let lingering: { ghost: HTMLElement; timer: number } | null = null;
 /** How many shuffles are up (one can sit over another). */
@@ -126,25 +154,34 @@ export function ShuffleDeck({
   // The layer as last drawn: the server's copy, then the portal's. React clears `layer` before the unmount cleanup.
   const drawn = useRef<HTMLDivElement | null>(null);
   // When this wait began on the page clock (the document timeline's): handed on from a shuffle just gone, or read
-  // from the server copy's fade, or now. Settled in the first layout pass.
+  // from the server copy's fade, or now. And when it comes on screen, which the half second counts from: at once, after
+  // a hold, or when the shuffle it carries on from did. Both settled in the first layout pass.
   const startedAt = useRef<number | null>(null);
-  const [handedOn] = useState(() => {
-    if (lastShuffle === null) return null;
-    return performance.now() - lastShuffle.goneAt < HANDOFF_MS ? lastShuffle.startedAt : null;
-  });
+  const shownAt = useRef<number | null>(null);
+  const [handedOn] = useState(() => (lastShuffle !== null && performance.now() - lastShuffle.goneAt < HANDOFF_MS ? lastShuffle : null));
 
   // Each layer drawn (the server's, then the portal's) takes the wait's start, so its fade carries on where it was.
   useLayoutEffect(() => {
     const el = layer.current;
     if (!el) return;
     drawn.current = el;
+    el.setAttribute(LIVE_ATTR, "");
     const fade = el.getAnimations().find((a) => a instanceof CSSAnimation && a.animationName === FADE_KEYFRAMES);
     if (startedAt.current === null) {
+      const now = performance.now();
       const running = fade?.startTime;
-      startedAt.current = handedOn ?? (typeof running === "number" ? running : performance.now());
+      if (handedOn?.shownAt != null) {
+        // The wait was already on screen: it stays shown (a held fade already over) and its half second runs on.
+        shownAt.current = handedOn.shownAt;
+        startedAt.current = handedOn.shownAt - SHOW_DELAY_MS - FADE_MS;
+      } else {
+        // Handed on before it showed, its hold carries on; otherwise it starts here (or where the server's copy did).
+        startedAt.current = handedOn?.startedAt ?? (typeof running === "number" ? running : now);
+        shownAt.current = hold ? startedAt.current + SHOW_DELAY_MS : now;
+      }
     }
     if (fade) fade.startTime = startedAt.current;
-  }, [client, handedOn]);
+  }, [client, handedOn, hold]);
 
   // While shown: a copy still lingering gives way, the page takes no taps; when it goes, a copy stays out the half second.
   useLayoutEffect(() => {
@@ -152,11 +189,10 @@ export function ShuffleDeck({
     const release = holdPage();
     return () => {
       const now = performance.now();
-      const began = startedAt.current ?? now;
-      lastShuffle = { startedAt: began, goneAt: now };
-      const visibleAt = began + (hold ? SHOW_DELAY_MS : 0);
-      const left = visibleAt + MIN_SHOWN_MS - now;
-      if (drawn.current && now >= visibleAt && left > 0) linger(drawn.current, left);
+      const shown = shownAt.current !== null && shownAt.current <= now ? shownAt.current : null;
+      lastShuffle = { startedAt: startedAt.current ?? now, shownAt: shown, goneAt: now };
+      const left = shown === null ? 0 : shown + MIN_SHOWN_MS - now;
+      if (drawn.current && left > 0) linger(drawn.current, left);
       release();
     };
   }, [hold]);
@@ -183,7 +219,14 @@ export function ShuffleDeck({
     </div>
   );
   // The server's HTML draws it in place, so a page's fallback shuffles before hydrating; after that it moves to <body>.
-  return client ? createPortal(shroud, document.body) : shroud;
+  if (client) return createPortal(shroud, document.body);
+  return (
+    <>
+      {shroud}
+      {/* Only a held shuffle (a page loading) comes from the server's HTML. */}
+      {hold && <script dangerouslySetInnerHTML={{ __html: SERVER_COPY_GUARD }} />}
+    </>
+  );
 }
 
 /** One card's rest and split pose, as the custom properties `shuffle-split` (globals.css) moves it between. */
