@@ -267,12 +267,16 @@ around it uses the shared language.
   art), never espresso, in the bottom right corner of the art they credit.
 - Recommendations wear their job's colour: Cut red, Add green, Replace slate.
 - Progress bars are ink; the rings above are the one place a stat is coloured by how close it is to target.
-- **Card plates are painted in** with an ink brush as they come into view (`usePlateInk`, the `ink-*` keyframes): the
-  outline in calligraphy strokes, then the name, the art's own contours and the actions inked inside, then the card's
-  colours blooming out like watercolour (`--pigment-*`) until the plate is exactly as it renders. Every plate in view
-  paints at once, each column as the brush reaches it, left to right. Plates in the server's HTML are already on screen
-  and stay put; anything a visitor's action brings (a build, the List toggle, a card added) is painted. Screenshot
-  recipes run with reduced motion, so full-page shots show every plate.
+- **Card plates are painted in** with an ink brush as they come into view (`usePlateInk`): the outline in calligraphy
+  strokes, then the name, the art's own contours and the actions inked inside, then the paper over the plate wipes off
+  to the right under a wash of the card's pigments (`--pigment-*`), its colours drying from muted to full, until the
+  plate is exactly as it renders. Every plate in view paints at once, each column as the brush reaches it, left to
+  right. Plates in the server's HTML are already on screen and stay put; anything a visitor's action brings (a build,
+  the List toggle, a card added) is painted. The plate itself never moves: the ink, the paper and the wash are drawn on
+  a canvas over it by a worker (`ink-canvas`, `ink-render.worker.ts`; the main thread where there is none), so a busy
+  page never holds the brush still. Its two clocks (strokes, colour) live in `usePlateInk`, which sets the plate's fades
+  and the canvas from them and is what a filter turns round. Don't animate a plate's ink with CSS. Screenshot recipes
+  run with reduced motion, so full-page shots show every plate.
 - **A filtered or sorted plate list** (`PlateScope`, `usePlatePresence`, `plate-motion`) never jumps. A plate a filter
   hides erases where it stands, right-hand columns first: its colour drains back into the ink and the strokes wipe four
   times as fast as they were drawn. The list keeps its shape until the last one is done (or 1.5 s, whichever comes

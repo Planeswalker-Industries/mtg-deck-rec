@@ -13,23 +13,50 @@ import {
 } from "react";
 import type { CardSummary } from "@mtg/core/contract";
 import { onFrame } from "./ink-frames";
-import { drawnSketch, inkSketch } from "./ink-sketch";
+import { inkRenderer } from "./ink-renderer";
+import { now } from "./ink-stage";
 import { trackPlate, untrackPlate } from "./plate-motion";
-import { BLOOM_FROM_MS, COLUMN_LEAD, EDGE_MS, ERASE_SHARE, INK_MS, InkLayer, sceneFor, sceneVars, type Scene } from "./plate-ink-scene";
+import {
+  COLUMN_LEAD,
+  EDGE_MS,
+  ERASE_SHARE,
+  INK_MS,
+  InkLayer,
+  inkData,
+  sceneFor,
+  WIPE_FROM_MS,
+  type InkColours,
+  type Scene,
+} from "./plate-ink-scene";
 import { PlateScopeContext } from "./plate-scope";
 
 /** The strokes wipe at this rate: the painting run backwards, four times as fast. */
 const WIPE_RATE = -1 / ERASE_SHARE;
 /** The colour drains back into the ink this fast, so an erase starts from the wireframe and wipes from there. */
 const DRAIN_RATE = -12;
-/** How long the colour stage (from the first bloom to the end) takes to drain at `DRAIN_RATE`; the strokes wait for it. */
-const DRAIN_MS = (INK_MS - BLOOM_FROM_MS) / -DRAIN_RATE;
-/** The plate's own animation, the last of its colour: it says when a paint is done. */
-const PLATE_ANIMATION = "plate-ink";
-/** The overlay's strokes and their soaked-in ink; every other `ink-*` animation is the colour. */
-const STROKE_ANIMATIONS = new Set(["ink-draw", "ink-bleed"]);
+/** How long the colour stage (from the wipe's start to the end) takes to drain at `DRAIN_RATE`; the strokes wait for it. */
+const DRAIN_MS = (INK_MS - WIPE_FROM_MS) / -DRAIN_RATE;
+/**
+ * The plate's own paper and border stay off until here (a share of `INK_MS`), then settle to their usual colours, as
+ * the wash nearly dries.
+ */
+const PAPER_FROM = 0.68;
+/** The colour's wipe starts here, as a share of `INK_MS` (`plate-ink-scene` sets it in ms; the canvas draws it). */
+const WIPE_FROM = WIPE_FROM_MS / INK_MS;
+/** The plate's parts come on under the paper at once: a step this short, as a share of `INK_MS`. */
+const ON_STEP = 0.001;
+/** The colour comes in muted, as wet watercolour does, and dries to full by the end. */
+const WET_TINT = "saturate(0.2) sepia(0.25) brightness(1.06)";
+/** The canvas (by now only the last of the wash) gives way to the plate in the last stretch. */
+const CANVAS_FADE_FROM = 0.97;
+/** Sharper than two device px per CSS px is wasted work for a 48 px plate. */
+const MAX_INK_SCALE = 2;
+/** The card colours a plate's pigments come in (`--pigment-*`); `c` is colourless ochre. */
+const PIGMENT_KEYS = ["w", "u", "b", "r", "g", "c"];
 
 type PlateScene = Scene & {
+  /** A new paint or erase: its canvas is new (one can be handed to a worker only once). */
+  id: number;
   /** Erasing a whole plate: the colour drains and the strokes wipe after this lag, the brush's column order. */
   erase?: { lagMs: number };
 };
@@ -41,74 +68,108 @@ interface Latest {
   onGone: (() => void) | undefined;
 }
 
+/**
+ * One of a plate's two clocks (the strokes, the colour) as this hook keeps it: its local time in ms (the plate's start
+ * delay included), its rate, and when that was so (`performance.now()`). The page's animations and the renderer are set
+ * from these, never read back: a turn changes a clock at once, so rapid filter changes can't stack up on each other.
+ */
+interface Clock {
+  t: number;
+  rate: number;
+  at: number;
+}
+
+interface Running {
+  id: number;
+  delay: number;
+  /** The end of the timeline in local time: the start delay and the plate's paint. */
+  end: number;
+  stroke: Clock;
+  colour: Clock;
+  /** What follows the colour clock on the page: the paper and border, the plate's parts, the canvas's hand-over. */
+  parts: Animation[];
+  /** When the clocks run out in their current direction: a check that the plate is whole, or gone. */
+  timer: number | null;
+}
+
 interface Plate {
   latest: RefObject<Latest>;
   setScene: Dispatch<SetStateAction<PlateScene | null>>;
   /** The plate is whole: its overlay and painting state go. */
   whole: () => void;
+  running: Running | null;
 }
 
 const plates = new Map<HTMLElement, Plate>();
 let observer: IntersectionObserver | null = null;
+let nextSceneId = 1;
 
 function reducedMotion(): boolean {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
-const isInk = (a: CSSAnimation) => a.animationName === PLATE_ANIMATION || a.animationName.startsWith("ink-");
-const isColour = (a: CSSAnimation) => isInk(a) && !STROKE_ANIMATIONS.has(a.animationName);
-
-/** The painting animations of each of `els`, from one look at the page's animations (one style pass, not one each). */
-function animationsOf(els: Set<HTMLElement>): Map<HTMLElement, CSSAnimation[]> {
-  const out = new Map<HTMLElement, CSSAnimation[]>();
-  if (els.size === 0) return out;
-  for (const a of document.getAnimations()) {
-    if (!(a instanceof CSSAnimation) || !isInk(a) || !(a.effect instanceof KeyframeEffect)) continue;
-    const plate = a.effect.target?.closest<HTMLElement>("[data-ink]");
-    if (!plate || !els.has(plate)) continue;
-    const list = out.get(plate);
-    if (list) list.push(a);
-    else out.set(plate, [a]);
-  }
-  return out;
+/** Where a clock stands at `when`: never before its start, and never past the end while playing forward. */
+function standing(c: Clock, end: number, when: number): number {
+  const t = c.t + (when - c.at) * c.rate;
+  return Math.max(0, c.rate > 0 ? Math.min(t, end) : t);
 }
 
 /**
- * Calls the plate's `onGone` once its erase reaches blank paper, unless it was shown again first. If the animations it
- * waited on finish short of blank (they turned round and back) or are replaced, it looks again at the plate's current
- * ones rather than give up: a plate whose report never comes would hold its whole list still.
+ * Sets a running plate's clocks from now: the page's parts follow the colour (rate first, then time, both at once), the
+ * renderer gets both, and the check for when they run out is set again.
  */
-function watchErase(el: HTMLElement, anims: CSSAnimation[]) {
-  const plate = plates.get(el);
-  if (!plate) return;
-  const again = () => {
-    if (!plate.latest.current.leaving || plates.get(el) !== plate) return;
-    const now = animationsOf(new Set([el])).get(el) ?? [];
-    // Anything left playing forward is turned round: the plate is leaving.
-    for (const a of now) if (a.playbackRate > 0) a.updatePlaybackRate(isColour(a) ? DRAIN_RATE : WIPE_RATE);
-    if (now.every((a) => (Number(a.currentTime) || 0) <= 0)) plate.latest.current.onGone?.();
-    else watchErase(el, now);
-  };
-  void Promise.all(anims.map((a) => a.finished)).then(
+function setClocks(el: HTMLElement, run: Running, stroke: Omit<Clock, "at">, colour: Omit<Clock, "at">) {
+  const at = performance.now();
+  run.stroke = { ...stroke, at };
+  run.colour = { ...colour, at };
+  for (const anim of run.parts) {
+    anim.playbackRate = colour.rate;
+    anim.currentTime = colour.t;
+  }
+  inkRenderer().clocks(run.id, {
+    at: now(),
+    stroke: { t: stroke.t - run.delay, rate: stroke.rate },
+    colour: { t: colour.t - run.delay, rate: colour.rate },
+  });
+  settleWhenDone(el, run);
+}
+
+/** A frame or two past the clocks' end, so the last frame drawn is the finished (or blank) plate. */
+const SETTLE_SLACK_MS = 34;
+
+/**
+ * When both clocks run out: playing forward, the plate is whole; playing back, it is gone. A turn in between sets a new
+ * check and this one is dropped, so a plate never waits on a report that can't come.
+ */
+function settleWhenDone(el: HTMLElement, run: Running) {
+  if (run.timer !== null) window.clearTimeout(run.timer);
+  const { stroke, colour, end } = run;
+  const forward = colour.rate > 0;
+  const left = forward
+    ? Math.max((end - stroke.t) / stroke.rate, (end - colour.t) / colour.rate)
+    : Math.max(stroke.t / -stroke.rate, colour.t / -colour.rate);
+  run.timer = window.setTimeout(
     () => {
-      if (!plate.latest.current.leaving) return;
-      if (anims.every((a) => (Number(a.currentTime) || 0) <= 0)) plate.latest.current.onGone?.();
-      else again();
+      run.timer = null;
+      const plate = plates.get(el);
+      if (plate?.running !== run) return;
+      const leaving = plate.latest.current.leaving;
+      if (forward && !leaving) plate.whole();
+      else if (!forward && leaving) plate.latest.current.onGone?.();
+      // Otherwise a turn is on its way (the flag changed this commit): it sets its own check.
     },
-    // Cancelled (the plate's animations were replaced, or it left the page): look at what it has now.
-    again,
+    Math.max(0, left) + SETTLE_SLACK_MS,
   );
 }
 
-/** Clears the plate's painting once every part of it has finished playing forward (it was shown again). */
-function watchPaint(el: HTMLElement, anims: CSSAnimation[]) {
-  const plate = plates.get(el);
-  if (!plate) return;
-  void Promise.all(anims.map((a) => a.finished)).then(
-    () => {
-      if (!plate.latest.current.leaving && plates.get(el) === plate) plate.whole();
-    },
-    () => {},
+/** Turns a running plate round from where it stands: back when leaving (colour drains, strokes wipe), forward otherwise. */
+function turnPlate(el: HTMLElement, run: Running, leaving: boolean) {
+  const when = performance.now();
+  setClocks(
+    el,
+    run,
+    { t: standing(run.stroke, run.end, when), rate: leaving ? WIPE_RATE : 1 },
+    { t: standing(run.colour, run.end, when), rate: leaving ? DRAIN_RATE : 1 },
   );
 }
 
@@ -133,7 +194,7 @@ function onIntersect(entries: IntersectionObserverEntry[]) {
       if (!plate || el.dataset.ink !== "wait" || plate.latest.current.leaving) return;
       const scene = sceneFor(el, plate.latest.current.card, plate.latest.current.art);
       scene.delay = columns * EDGE_MS * COLUMN_LEAD + scene.jitter - (performance.now() - asked);
-      plate.setScene(scene);
+      plate.setScene({ ...scene, id: nextSceneId++ });
     });
   }
 }
@@ -145,7 +206,7 @@ function plateObserver(): IntersectionObserver {
 
 /*
  * Turning plates: every plate a filter hides or shows again in one commit is handled together, in a microtask after it,
- * reading the page once (their boxes, then their animations) and then writing.
+ * reading the page once (their boxes) and then writing.
  */
 const turns = new Map<HTMLElement, boolean>();
 
@@ -158,7 +219,6 @@ function flushTurns() {
   const batch = [...turns];
   turns.clear();
   const looks = batch.map(([el, leaving]) => ({ el, leaving, ink: el.dataset.ink, box: el.getBoundingClientRect() }));
-  const anims = animationsOf(new Set(looks.filter((l) => l.ink === "run").map((l) => l.el)));
   const whole: typeof looks = [];
 
   for (const look of looks) {
@@ -167,10 +227,8 @@ function flushTurns() {
     if (!plate) continue;
     if (ink === "run") {
       // Mid-paint or mid-erase: turn round from here. Going, the colour drains first and the strokes follow.
-      const own = anims.get(el) ?? [];
-      for (const a of own) a.updatePlaybackRate(leaving ? (isColour(a) ? DRAIN_RATE : WIPE_RATE) : 1);
-      if (leaving) watchErase(el, own);
-      else watchPaint(el, own);
+      if (plate.running) turnPlate(el, plate.running, leaving);
+      else if (leaving) plate.latest.current.onGone?.();
       continue;
     }
     if (!leaving) {
@@ -197,66 +255,166 @@ function flushTurns() {
     const lagMs = columns * EDGE_MS * COLUMN_LEAD * ERASE_SHARE;
     onFrame(() => {
       const plate = plates.get(el);
-      if (!plate?.latest.current.leaving || el.dataset.ink === "run") return;
+      if (!plate?.latest.current.leaving) return;
+      // Started painting meanwhile: turn that round instead.
+      if (el.dataset.ink === "run") {
+        if (plate.running) turnPlate(el, plate.running, true);
+        else plate.latest.current.onGone?.();
+        return;
+      }
       const scene = sceneFor(el, plate.latest.current.card, plate.latest.current.art);
-      plate.setScene({ ...scene, erase: { lagMs: Math.max(0, lagMs - (performance.now() - asked)) } });
+      plate.setScene({ ...scene, id: nextSceneId++, erase: { lagMs: Math.max(0, lagMs - (performance.now() - asked)) } });
     });
   }
 }
 
-/*
- * A whole plate's erase, once its overlay is on the page: set every animation to the finished plate, then drain the
- * colour back to the wireframe and wipe the strokes from there. Batched like the turns.
+/**
+ * A whole plate's erase, once its parts exist: from the finished plate, drain the colour back to the wireframe and wipe
+ * the strokes from there.
  */
-const erasing = new Map<HTMLElement, PlateScene>();
-
-function startErase(el: HTMLElement, scene: PlateScene) {
-  if (erasing.size === 0) queueMicrotask(flushErases);
-  erasing.set(el, scene);
-}
-
-function flushErases() {
-  const batch = new Map(erasing);
-  erasing.clear();
-  const anims = animationsOf(new Set(batch.keys()));
-  for (const [el, scene] of batch) {
-    const plate = plates.get(el);
-    // Shown again while its erase was being laid out: it stays whole.
-    if (!plate?.latest.current.leaving) {
-      plate?.whole();
-      continue;
-    }
-    const own = anims.get(el) ?? [];
-    const lag = scene.erase?.lagMs ?? 0;
-    for (const a of own) {
-      if (isColour(a)) {
-        a.currentTime = (Number(a.effect?.getComputedTiming().endTime) || 0) + lag * -DRAIN_RATE;
-        a.updatePlaybackRate(DRAIN_RATE);
-      } else {
-        a.currentTime = scene.delay + scene.inkedAt + (lag + DRAIN_MS) * -WIPE_RATE;
-        a.updatePlaybackRate(WIPE_RATE);
-      }
-    }
-    watchErase(el, own);
+function startErase(el: HTMLElement, run: Running, scene: PlateScene) {
+  const plate = plates.get(el);
+  // Shown again while its erase was being laid out: it stays whole.
+  if (!plate?.latest.current.leaving) {
+    plate?.whole();
+    return;
   }
+  const lag = scene.erase?.lagMs ?? 0;
+  setClocks(
+    el,
+    run,
+    { t: run.delay + scene.inkedAt + (lag + DRAIN_MS) * -WIPE_RATE, rate: WIPE_RATE },
+    { t: run.delay + INK_MS + lag * -DRAIN_RATE, rate: DRAIN_RATE },
+  );
 }
 
-/** The ink colour of the sheet a plate sits on, read once per list. */
-const inkOfList = new WeakMap<Element, string>();
-function inkOf(el: HTMLElement): string {
+/** Per list, read once: the ink and paper of the sheet it sits on, and the pigments. */
+const coloursOfList = new WeakMap<Element, InkColours>();
+function coloursOf(el: HTMLElement): InkColours {
   const list = el.parentElement ?? el;
-  let ink = inkOfList.get(list);
-  if (!ink) {
+  let colours = coloursOfList.get(list);
+  if (!colours) {
     const style = getComputedStyle(el);
-    ink = style.getPropertyValue("--foreground").trim() || style.color;
-    inkOfList.set(list, ink);
+    const pigments: Record<string, string> = {};
+    for (const k of PIGMENT_KEYS) pigments[k] = style.getPropertyValue(`--pigment-${k}`).trim();
+    const ink = style.getPropertyValue("--foreground").trim() || style.color;
+    colours = { ink, paper: style.getPropertyValue("--paper").trim() || ink, pigments };
+    coloursOfList.set(list, colours);
   }
-  return ink;
+  return colours;
 }
 
-function finish(el: HTMLElement, vars: Iterable<string>) {
-  delete el.dataset.ink;
-  for (const v of vars) el.style.removeProperty(v);
+/** A colour as RGB bytes, through a 1px canvas (any CSS colour the browser can paint). */
+const rgbCache = new Map<string, [number, number, number]>();
+function rgbOf(colour: string): [number, number, number] {
+  let rgb = rgbCache.get(colour);
+  if (!rgb) {
+    const c = document.createElement("canvas");
+    c.width = 1;
+    c.height = 1;
+    const ctx = c.getContext("2d", { willReadFrequently: true });
+    if (ctx) {
+      ctx.fillStyle = colour;
+      ctx.fillRect(0, 0, 1, 1);
+      const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+      rgb = [r ?? 0, g ?? 0, b ?? 0];
+    } else rgb = [0, 0, 0];
+    rgbCache.set(colour, rgb);
+  }
+  return rgb;
+}
+
+/** The name written in `colour` at the plate's scale, for the canvas (an `ImageBitmap` where it can be handed over). */
+function nameBitmap(scene: Scene, colour: string, scale: number): ImageBitmap | null {
+  const name = scene.name;
+  if (!name || typeof OffscreenCanvas === "undefined") return null;
+  const c = new OffscreenCanvas(Math.max(1, Math.ceil(name.w * scale)), Math.max(1, Math.ceil(name.h * scale)));
+  const ctx = c.getContext("2d");
+  if (!ctx) return null;
+  ctx.scale(scale, scale);
+  const f = name.font;
+  ctx.font = `${String(f.fontWeight ?? "")} ${String(f.fontSize ?? "")} ${String(f.fontFamily ?? "")}`;
+  if (f.letterSpacing && f.letterSpacing !== "normal" && "letterSpacing" in ctx) ctx.letterSpacing = String(f.letterSpacing);
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = colour;
+  ctx.fillText(name.text, 0, name.h / 2);
+  return c.transferToImageBitmap();
+}
+
+/** Starts a scene's parts on the plate, hands its canvas to the renderer and returns them. */
+function play(el: HTMLElement, scene: PlateScene): Running | null {
+  const canvas = el.querySelector<HTMLCanvasElement>(":scope > canvas[data-ink-layer]");
+  if (!canvas) return null;
+  const timing: KeyframeEffectOptions = { duration: INK_MS, delay: scene.delay, fill: "both", easing: "linear" };
+  const parts: Animation[] = [];
+  const add = (anim: Animation) => parts.push(anim);
+
+  // The plate's own paper and border come in late, as the colour settles.
+  const off = { backgroundColor: "transparent", borderColor: "transparent" };
+  add(
+    el.animate(
+      [
+        { ...off, offset: 0 },
+        { ...off, offset: PAPER_FROM },
+      ],
+      timing,
+    ),
+  );
+  // The plate itself never moves: its parts come on under the canvas's paper as the wipe starts (the paper then wipes
+  // off to the right, drawn with the ink), and dry from muted to full. Opacity and filter: the compositor's.
+  for (const child of el.children) {
+    if (child === canvas || !(child instanceof HTMLElement)) continue;
+    add(
+      child.animate(
+        [
+          { opacity: 0, filter: WET_TINT, offset: 0 },
+          { opacity: 0, filter: WET_TINT, offset: WIPE_FROM },
+          { opacity: 1, filter: WET_TINT, offset: WIPE_FROM + ON_STEP },
+          { opacity: 1, filter: "none", offset: 1 },
+        ],
+        timing,
+      ),
+    );
+  }
+  add(
+    canvas.animate(
+      [
+        { opacity: 1, offset: 0 },
+        { opacity: 1, offset: CANVAS_FADE_FROM },
+        { opacity: 0, offset: 1 },
+      ],
+      timing,
+    ),
+  );
+
+  const at = performance.now();
+  const run: Running = {
+    id: scene.id,
+    delay: scene.delay,
+    end: scene.delay + INK_MS,
+    stroke: { t: 0, rate: 1, at },
+    colour: { t: 0, rate: 1, at },
+    parts,
+    timer: null,
+  };
+  for (const anim of parts) anim.currentTime = 0;
+  const colours = coloursOf(el);
+  const scale = Math.min(window.devicePixelRatio || 1, MAX_INK_SCALE);
+  inkRenderer().add(canvas, {
+    id: run.id,
+    data: inkData(scene, colours, scale),
+    nameInk: nameBitmap(scene, colours.ink, scale),
+    inkRgb: rgbOf(colours.ink),
+    clocks: { at: now(), stroke: { t: -run.delay, rate: 1 }, colour: { t: -run.delay, rate: 1 } },
+  });
+  return run;
+}
+
+function stop(run: Running | null) {
+  if (!run) return;
+  if (run.timer !== null) window.clearTimeout(run.timer);
+  for (const anim of run.parts) anim.cancel();
+  inkRenderer().remove(run.id);
 }
 
 const noSubscribe = () => () => {};
@@ -264,10 +422,14 @@ const noSubscribe = () => () => {};
 /**
  * Paints a card plate in with an ink brush as it scrolls into view: its outline traced in calligraphy strokes, the name
  * written and the art's own contours inked inside, then the card's colours blooming out of the ink like watercolour in
- * paper until the plate stands exactly as it renders (`plate-ink-scene`, the `ink-*` keyframes in globals.css). Every
- * plate in view paints at once, each column as the brush reaches it, left to right. Plates that came with the server's
- * HTML are already on screen, so they stay put; plates a visitor's action brings (a build, a view toggle, a card added)
- * are painted.
+ * paper until the plate stands exactly as it renders (`plate-ink-scene`, drawn by `ink-canvas` off the main thread
+ * where it can be). Every plate in view paints at once, each column as the brush reaches it, left to right. Plates that
+ * came with the server's HTML are already on screen, so they stay put; plates a visitor's action brings (a build, a view
+ * toggle, a card added) are painted.
+ *
+ * The timeline lives here: a clock for the strokes and one for the colour, which set the plate's own fades on the
+ * compositor (Web Animations) and the canvas, wherever it is drawn. Nothing is read back from the animations, and a
+ * timer, not an animation event, says when a plate is whole or gone.
  *
  * `leaving` (a filter hid it, `usePlatePresence`) erases it: the colour drains back into the ink and the strokes wipe,
  * from wherever the plate had got to, and `onGone` is called once the paper is blank. Shown again before then, it turns
@@ -290,9 +452,7 @@ export function usePlateInk(
   const fromServer = useRef(hydrating);
   const scope = useContext(PlateScopeContext);
   const latest = useRef<Latest>({ card, art, leaving, onGone });
-  const vars = useRef<string[]>([]);
   const [scene, setScene] = useState<PlateScene | null>(null);
-  const [sketch, setSketch] = useState<string | null>(null);
 
   useLayoutEffect(() => {
     latest.current = { card, art, leaving, onGone };
@@ -301,54 +461,58 @@ export function usePlateInk(
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const whole = () => {
-      finish(el, vars.current);
-      setScene(null);
-      setSketch(null);
+    const plate: Plate = {
+      latest,
+      setScene,
+      whole: () => {
+        delete el.dataset.ink;
+        stop(plate.running);
+        plate.running = null;
+        setScene(null);
+      },
+      running: null,
     };
-    plates.set(el, { latest, setScene, whole });
+    plates.set(el, plate);
     if (scope) trackPlate(el, scope);
-    const done = (e: AnimationEvent) => {
-      // A finished erase is the presence's to clear (`onGone`): the plate must stay blank until it goes.
-      if (e.target !== el || e.animationName !== PLATE_ANIMATION || latest.current.leaving) return;
-      whole();
-    };
-    el.addEventListener("animationend", done);
     if (!fromServer.current && !reducedMotion()) {
       el.dataset.ink = "wait";
+      // Made now, not at the first paint, so the renderer is warmed up before any plate needs it.
+      inkRenderer();
       plateObserver().observe(el);
     }
     return () => {
       plates.delete(el);
       if (scope) untrackPlate(el);
       turns.delete(el);
-      erasing.delete(el);
       observer?.unobserve(el);
-      el.removeEventListener("animationend", done);
-      finish(el, vars.current);
+      stop(plate.running);
+      plate.running = null;
+      delete el.dataset.ink;
     };
   }, [ref, scope]);
 
-  // The plate's own animations start in the same frame as the overlay's, so stroke and colour stay in step.
+  // The plate's parts start in the same frame its canvas mounts, so stroke and colour stay in step.
   useLayoutEffect(() => {
     const el = ref.current;
-    if (!el || !scene) return;
-    const next = sceneVars(scene);
-    vars.current = Object.keys(next);
-    for (const [k, v] of Object.entries(next)) el.style.setProperty(k, v);
+    const plate = el ? plates.get(el) : undefined;
+    if (!el || !plate || !scene) return;
     el.dataset.ink = "run";
-    if (scene.erase) startErase(el, scene);
-    const art = scene.art;
-    if (!art) return;
-    // The art's sketch: an erase uses one already drawn or goes without; a paint has one drawn, in a frame's budget.
-    onFrame(() => {
-      if (!el.isConnected) return;
-      const ink = inkOf(el);
-      if (scene.erase) {
-        const drawn = drawnSketch(art.url, art.w, art.h, ink);
-        if (drawn) setSketch(drawn);
-      } else void inkSketch(art.url, art.w, art.h, ink).then(setSketch);
-    });
+    const run = play(el, scene);
+    if (!run) {
+      // No canvas to paint on: the plate comes in whole, or goes, at once.
+      plate.whole();
+      if (plate.latest.current.leaving) plate.latest.current.onGone?.();
+      return;
+    }
+    plate.running = run;
+    if (scene.erase) startErase(el, run, scene);
+    else settleWhenDone(el, run);
+    return () => {
+      if (plate.running === run) {
+        stop(run);
+        plate.running = null;
+      }
+    };
   }, [ref, scene]);
 
   // Hidden by a filter, or shown again: erase from here, or paint back in from here.
@@ -360,5 +524,5 @@ export function usePlateInk(
     turn(el, leaving);
   }, [ref, leaving]);
 
-  return scene ? <InkLayer scene={scene} sketch={sketch} /> : null;
+  return scene ? <InkLayer key={scene.id} scene={scene} /> : null;
 }

@@ -246,165 +246,24 @@ html[data-shuffling] [data-under-shroud] * {
 }
 
 /*
- * A card plate painted in with an ink brush (`usePlateInk`), in three overlapping stages on one plate's timeline
- * (`--ink-ms` from `--ink-delay`). The plate itself stays put; only how much of it the brush has reached changes.
- *   1. The outline: calligraphy strokes run round the plate's silhouette (the overlay's `ink-draw` reveals).
- *   2. The interior: the name written, the art's own contours inked, the actions ringed; ink soaks into the fibres
- *      around each stroke (`ink-bleed`).
- *   3. The wash: the plate's real colours bloom out of four drops of pigment (`ink-bloom-1..4`, each a growing soft
- *      ellipse in the plate's mask), muted at first and reaching full saturation (`ink-tint`), while washes of the
- *      card's pigments spread just ahead of them (`ink-spread`, `ink-pigment`).
- * The ink lifts away (`ink-resolve`) and the plate's own paper and border come in (`plate-ink`) as the colour settles,
- * and the plate ends exactly as it renders. A plate a filter hides plays it all backwards, faster
- * (`ERASE_SHARE`), from wherever it has got to.
+ * A card plate painted in with an ink brush (`usePlateInk`): the brush, the ink, the paper over the plate and the
+ * pigment are drawn on a canvas over it (`ink-canvas`, off the main thread where it can be); the paper wipes away to the
+ * right to show the plate, which never moves. Its timeline runs as Web Animations, so a filter can turn it round from
+ * wherever it has got to.
  */
-@property --ink-bloom-1 {
-  syntax: "<percentage>";
-  inherits: false;
-  initial-value: 0%;
-}
-
-@keyframes ink-bloom-1 {
-  to {
-    --ink-bloom-1: var(--ink-bloom-to);
-  }
-}
-
-@property --ink-bloom-2 {
-  syntax: "<percentage>";
-  inherits: false;
-  initial-value: 0%;
-}
-
-@keyframes ink-bloom-2 {
-  to {
-    --ink-bloom-2: var(--ink-bloom-to);
-  }
-}
-
-@property --ink-bloom-3 {
-  syntax: "<percentage>";
-  inherits: false;
-  initial-value: 0%;
-}
-
-@keyframes ink-bloom-3 {
-  to {
-    --ink-bloom-3: var(--ink-bloom-to);
-  }
-}
-
-@property --ink-bloom-4 {
-  syntax: "<percentage>";
-  inherits: false;
-  initial-value: 0%;
-}
-
-@keyframes ink-bloom-4 {
-  to {
-    --ink-bloom-4: var(--ink-bloom-to);
-  }
-}
 
 /* Waiting to scroll into view, and during its column's delay: blank paper. */
 [data-ink] {
   opacity: 0;
 }
 
-/* The plate's own paper and border stay off until the wash is nearly done, then settle to their usual colours. */
 [data-ink="run"] {
   opacity: 1;
-  animation: plate-ink var(--ink-ms) linear var(--ink-delay) both;
-}
-
-@keyframes plate-ink {
-  0%,
-  68% {
-    background-color: transparent;
-    border-color: transparent;
-  }
-}
-
-/* Everything on the plate shows only where the colour has bloomed, muted until it dries. */
-[data-ink="run"] > :not([data-ink-layer]) {
-  mask-image:
-    radial-gradient(ellipse farthest-corner at var(--ink-at-1), #000 calc(var(--ink-bloom-1) - 40%), transparent var(--ink-bloom-1)),
-    radial-gradient(ellipse farthest-corner at var(--ink-at-2), #000 calc(var(--ink-bloom-2) - 40%), transparent var(--ink-bloom-2)),
-    radial-gradient(ellipse farthest-corner at var(--ink-at-3), #000 calc(var(--ink-bloom-3) - 40%), transparent var(--ink-bloom-3)),
-    radial-gradient(ellipse farthest-corner at var(--ink-at-4), #000 calc(var(--ink-bloom-4) - 40%), transparent var(--ink-bloom-4));
-  animation:
-    ink-bloom-1 var(--ink-bloom-ms) var(--ink-bloom-ease) var(--ink-bloom-1-delay) both,
-    ink-bloom-2 var(--ink-bloom-ms) var(--ink-bloom-ease) var(--ink-bloom-2-delay) both,
-    ink-bloom-3 var(--ink-bloom-ms) var(--ink-bloom-ease) var(--ink-bloom-3-delay) both,
-    ink-bloom-4 var(--ink-bloom-ms) var(--ink-bloom-ease) var(--ink-bloom-4-delay) both,
-    ink-tint var(--ink-ms) linear var(--ink-delay) both;
-}
-
-@keyframes ink-tint {
-  0%,
-  42% {
-    filter: saturate(0.2) sepia(0.25) brightness(1.06);
-    opacity: 0.8;
-  }
-}
-
-/* A brush stroke's reveal: the mask's stroke runs from its start to its end (`--ink-len` is its length plus a cap). */
-@keyframes ink-draw {
-  from {
-    stroke-dashoffset: var(--ink-len);
-  }
-  to {
-    stroke-dashoffset: 0;
-  }
-}
-
-@keyframes ink-bleed {
-  from {
-    opacity: 0;
-  }
-}
-
-@keyframes ink-spread {
-  from {
-    transform: scale(0);
-  }
-}
-
-@keyframes ink-pigment {
-  0% {
-    opacity: 0;
-  }
-  18% {
-    opacity: 0.55;
-  }
-  55% {
-    opacity: 0.45;
-  }
-  100% {
-    opacity: 0;
-  }
-}
-
-@keyframes ink-resolve {
-  0%,
-  58% {
-    opacity: 1;
-  }
-  92%,
-  100% {
-    opacity: 0;
-  }
 }
 
 @media print {
   [data-ink] {
     opacity: 1;
-    animation: none;
-  }
-
-  [data-ink] > * {
-    mask-image: none;
-    animation: none;
   }
 
   [data-ink-layer] {
@@ -505,9 +364,6 @@ html[data-shuffling] [data-under-shroud] * {
   --pigment-r: #b0513b; /* cinnabar */
   --pigment-g: #5f8160; /* malachite */
   --pigment-c: #8e6f50; /* ochre, for colourless cards */
-  /* A stroke presses, travels and lifts; a bloom spreads fast while wet, then slows as the paper drinks it. */
-  --ink-brush-ease: cubic-bezier(0.5, 0, 0.25, 1);
-  --ink-bloom-ease: cubic-bezier(0.25, 0.6, 0.35, 1);
 
   /* Deck stats levels (T045): the theme's own status colours, always with an icon and a word. */
   --stat-ok: var(--add);
@@ -654,8 +510,6 @@ html[data-shuffling] [data-under-shroud] * {
   [data-ink],
   [data-ink] > * {
     opacity: 1 !important;
-    mask-image: none !important;
-    animation: none !important;
   }
 
   [data-ink-layer] {
