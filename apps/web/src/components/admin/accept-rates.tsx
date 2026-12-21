@@ -2,7 +2,13 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { Datagrid, FunctionField, List, NumberField, SelectInput, TopToolbar, useDataProvider, useListContext } from "react-admin";
-import { ADMIN_ACCEPT_RATE_DAYS, ADMIN_REC_MODES, type AdminAcceptRate, type AdminRecMode } from "@/lib/admin/types";
+import {
+  ADMIN_ACCEPT_RATE_DAYS,
+  ADMIN_REC_MODES,
+  ADMIN_SHOWN_ONLY_MODES,
+  type AdminAcceptRate,
+  type AdminRecMode,
+} from "@/lib/admin/types";
 import { ErrorText } from "@/components/ui/error-text";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { AdminDataProvider } from "./data-provider";
@@ -12,7 +18,7 @@ import { LABEL_TITLE } from "@/lib/constants";
 
 /**
  * The live accept rate (T065): for each kind of suggestion list and each place in it, how often a card there was shown,
- * taken and passed on, from the deck tool's recorded events. Read-only.
+ * taken and passed on, from the deck tool's recorded events. Builds record the list shown only, so they have no rate. Read-only.
  */
 
 const MODE_LABEL: Record<AdminRecMode, string> = { add: "Cards to add", cut: "Cuts", swap: "Swaps", build: "Builds" };
@@ -72,10 +78,12 @@ function RateOverTime() {
   const { filterValues } = useListContext();
   const days = Number(filterValues.days ?? ADMIN_ACCEPT_RATE_DAYS[1]);
   const mode = ADMIN_REC_MODES.includes(filterValues.mode) ? (filterValues.mode as AdminRecMode) : null;
+  const shownOnly = mode !== null && ADMIN_SHOWN_ONLY_MODES.includes(mode);
   const trends = useQuery({
     queryKey: ["admin", "trends", days, mode],
     queryFn: () => dataProvider.getTrends(days, mode),
     placeholderData: (previous) => previous,
+    enabled: !shownOnly,
   });
 
   return (
@@ -83,9 +91,15 @@ function RateOverTime() {
       <h2 id="accept-rate-over-time" className={LABEL_TITLE}>
         Over time{mode ? `: ${MODE_LABEL[mode]}` : ""}
       </h2>
-      {trends.isError && <ErrorText>{trends.error.message}</ErrorText>}
-      {trends.isPending && <Skeleton className="h-40 w-full" />}
-      {trends.data && <RateLine days={trends.data.series} />}
+      {shownOnly ? (
+        <p className="text-sm text-muted-foreground">Builds log the cards shown, not choices: no accept rate.</p>
+      ) : (
+        <>
+          {trends.isError && <ErrorText>{trends.error.message}</ErrorText>}
+          {trends.isPending && <Skeleton className="h-40 w-full" />}
+          {trends.data && <RateLine days={trends.data.series} />}
+        </>
+      )}
     </section>
   );
 }

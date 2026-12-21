@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { ArrowDownAZ, ArrowDownZA, Crown, Plus, Search, X } from "lucide-react";
 import type { CardSearchSort, CardSummary, CardTypeFilter, OwnershipInput } from "@mtg/core/contract";
@@ -111,7 +111,8 @@ const toggled = <T,>(list: readonly T[], value: T): T[] => (list.includes(value)
  * twenty images, collapsed the grid, and made every keystroke a blank panel that slowly filled back in — including
  * for the cards both searches had in common, whose images were already decoded.
  */
-type Results = { status: "idle" } | { status: "error"; message: string } | { status: "ready"; cards: CardSummary[]; more: boolean };
+type Results =
+  { status: "idle" } | { status: "error"; message: string } | { status: "ready"; cards: CardSummary[]; more: boolean; scope: string };
 
 const isLegendaryCreature = (card: CardSummary) => {
   const front = card.typeLine.split(" // ")[0] ?? card.typeLine;
@@ -200,12 +201,16 @@ export function CardSearchPanel({
   const typeRow = useWheelSideways();
   const [text, setText] = useState("");
   const [results, setResults] = useState<Results>({ status: "idle" });
-  const [searching, setSearching] = useState(false);
+  const [pending, setPending] = useState(false);
   const request = useRef(0);
   /** The search waiting out the typing pause; null once it has gone (or there is none). */
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** The name box, which takes focus back after an add or Clear so the next card can be typed straight away. */
   const box = useRef<HTMLInputElement>(null);
+  const controls = useRef<HTMLDivElement>(null);
+  const resultsId = useId();
+  const [picked, setPicked] = useState<CardSummary["id"] | null>(null);
+  const highlight = useRef<HTMLLIElement>(null);
   /** The call in flight, so a newer search can stop it rather than just ignore what it eventually says. */
   const inFlight = useRef<AbortController | null>(null);
   /**
@@ -223,6 +228,9 @@ export function CardSearchPanel({
   /** A deck with no commander yet searches commanders only, so the first card picked can lead it. */
   const commanderless = builder.deck.commanders.length === 0;
   const commanderlessRef = useRef(commanderless);
+  // Changing commander or ownership can change what a result does, even before the new search starts.
+  const scope = `${colorIdentity ?? "commanderless"}|${ownedKey}`;
+  const searching = pending || (results.status === "ready" && results.scope !== scope);
   /** Who can join a lone commander: Partner shows on these cards only. */
   const partners = usePartnerSet(builder.deck.commanders.length === 1 ? builder.commanders[0] : undefined, ownedOnly, ownedKey);
   /** A card the deck's colours keep out of the 99: a partner from outside them can only join the commander. */
@@ -241,6 +249,19 @@ export function CardSearchPanel({
             results.more,
           );
 
+  // Only offer safe additions from the name box. Removing a card or changing partners needs its own button.
+  const choices = searching ? [] : listed.filter((card) => commanderless || (canAdd(builder.deck, card) && !outsideColors(card)));
+  const selected = choices.find((card) => card.id === picked);
+  const direct = results.status === "ready" && !results.more && listed.length === 1 ? choices[0] : undefined;
+
+  useEffect(() => {
+    const row = highlight.current;
+    if (!row || !controls.current) return;
+    // The filter strip can wrap, so leave room for its actual height when moving back up a long grid.
+    row.style.scrollMarginTop = `calc(${controls.current.offsetHeight}px + var(--deck-bar-height, 0px) + 1rem)`;
+    row.scrollIntoView({ block: "nearest" });
+  }, [selected?.id]);
+
   useEffect(
     () => () => {
       if (timer.current) clearTimeout(timer.current);
@@ -255,7 +276,8 @@ export function CardSearchPanel({
     inFlight.current?.abort();
     const controller = new AbortController();
     inFlight.current = controller;
-    setSearching(true);
+    setPending(true);
+    setPicked(null);
     const r = await getApis().catalog.searchCards(
       {
         q: q.name.length >= MIN_NAME_CHARS ? q.name : "",
@@ -273,18 +295,35 @@ export function CardSearchPanel({
     // A superseded search says nothing: it was aborted, so its answer is either stale or the abort itself.
     if (id !== request.current) return;
     inFlight.current = null;
-    setSearching(false);
+    setPending(false);
     if (!r.ok) {
       setResults({ status: "error", message: r.error.message });
       return;
     }
     setResults((prev) => {
-      if (offset === 0 || prev.status !== "ready") return { status: "ready", cards: r.data, more: r.data.length === PAGE_SIZE };
+      if (offset === 0 || prev.status !== "ready") return { status: "ready", cards: r.data, more: r.data.length === PAGE_SIZE, scope };
       // A commander search drops Backgrounds from a larger page on the server, so the next page can start a few cards
       // early: keep each card once.
       const shown = new Set(prev.cards.map((c) => c.id));
-      return { status: "ready", cards: [...prev.cards, ...r.data.filter((c) => !shown.has(c.id))], more: r.data.length === PAGE_SIZE };
+      return {
+        status: "ready",
+        cards: [...prev.cards, ...r.data.filter((c) => !shown.has(c.id))],
+        more: r.data.length === PAGE_SIZE,
+        scope,
+      };
     });
+  }
+
+  /** Runs a search after the typing pause, replacing one still waiting. */
+  function schedule(q: Query) {
+    if (timer.current) clearTimeout(timer.current);
+    // An earlier request can finish during this pause, before search() has a chance to supersede it.
+    request.current++;
+    inFlight.current?.abort();
+    timer.current = setTimeout(() => {
+      timer.current = null;
+      void search(q, 0);
+    }, SEARCH_DEBOUNCE_MS);
   }
 
   // A new commander means new colours: the results on screen were found for the old ones, so the search runs again,
@@ -304,27 +343,21 @@ export function CardSearchPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [colorIdentity, ownedKey, commanderless]);
 
-  /** Runs a search after the typing pause, replacing one still waiting. */
-  function schedule(q: Query) {
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(() => {
-      timer.current = null;
-      void search(q, 0);
-    }, SEARCH_DEBOUNCE_MS);
-  }
-
   function change(next: Partial<Query>) {
     const q: Query = { ...query, ...next };
     setQuery(q);
+    setPicked(null);
     if (timer.current) clearTimeout(timer.current);
     if (!searchable(q)) {
+      timer.current = null;
       request.current++;
       inFlight.current?.abort();
       inFlight.current = null;
-      setSearching(false);
+      setPending(false);
       setResults({ status: "idle" });
       return;
     }
+    setPending(true);
     schedule(q);
   }
 
@@ -340,26 +373,46 @@ export function CardSearchPanel({
    * card after another. The type and cost pills stay as they are.
    */
   function addCard(card: CardSummary) {
-    builder.add(card);
+    if (commanderless) builder.makeCommander(card, "replace");
+    else builder.add(card);
     setText("");
-    change({ name: "" });
+    // Browsing by type or cost alone leaves the query unchanged. Keep the loaded pages ready for the next pick.
+    if (query.name) change({ name: "" });
+    else setPicked(null);
     box.current?.focus();
   }
 
-  /**
-   * Enter adds the only card a search found. With several results it does nothing: which one was meant is the
-   * player's call. A search still waiting out the typing pause goes now instead, so the next Enter can add.
-   */
-  function onEnter() {
+  function onSearchKey(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (event.key === "Escape" && (selected || text)) {
+      event.preventDefault();
+      if (selected) setPicked(null);
+      else {
+        setText("");
+        change({ name: "" });
+      }
+      return;
+    }
+    if ((event.key === "ArrowDown" || event.key === "ArrowUp") && choices.length) {
+      event.preventDefault();
+      const down = event.key === "ArrowDown";
+      const current = selected ? choices.indexOf(selected) : down ? -1 : 0;
+      const next = (current + (down ? 1 : -1) + choices.length) % choices.length;
+      setPicked(choices[next]!.id);
+      return;
+    }
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    if (event.repeat) return;
+    // First Enter flushes a pending search. Never guess between matches or act on the previous search.
     if (timer.current) {
       clearTimeout(timer.current);
       timer.current = null;
       void search(query, 0);
       return;
     }
-    if (searching || results.status !== "ready" || results.more || listed.length !== 1) return;
-    const [only] = listed;
-    if (only && canAdd(builder.deck, only) && !outsideColors(only)) addCard(only);
+    const choice = selected ?? direct;
+    if (choice) addCard(choice);
   }
 
   const nextSort: CardSearchSort = query.sort === "name_asc" ? "name_desc" : "name_asc";
@@ -369,6 +422,41 @@ export function CardSearchPanel({
   /** Cards on screen right now. While they are there, a search in flight dims them rather than taking them away. */
   const showing = listed.length > 0 ? listed : null;
 
+  function searchStatus() {
+    if (searching) return "Searching…";
+    if (results.status === "error") return null;
+    if (results.status === "idle") {
+      if (query.name) return "Type at least two letters to search by name.";
+      return commanderless
+        ? "Pick a commander first. Type a name, or pick a type or a cost to browse cards that can lead a deck."
+        : "Type a card name, or pick a type or a cost to browse cards in your commander's colours.";
+    }
+    if (!showing) {
+      if (ownedOnly) return "None of the cards you own match. Try fewer filters, or show all cards.";
+      return commanderless
+        ? "No commanders match. Try a shorter name or fewer filters."
+        : "No cards in this deck's colours match. Try a shorter name or fewer filters.";
+    }
+    if (selected) {
+      return (
+        <>
+          Enter to {commanderless ? "lead with" : "add"} <strong>{displayName(selected)}</strong>. Esc to cancel.
+        </>
+      );
+    }
+    return (
+      <>
+        {showing.length} {showing.length === 1 ? "card" : "cards"} shown
+        {choices.length > 0 && (
+          <span className="max-sm:sr-only">
+            {" "}
+            · {!direct && "↑ ↓ to choose, "}Enter to {commanderless ? "pick a commander" : "add"}
+          </span>
+        )}
+      </>
+    );
+  }
+
   return (
     <section aria-label="Add cards" className="flex flex-col gap-3">
       {/*
@@ -376,7 +464,10 @@ export function CardSearchPanel({
         (--deck-bar-height, 0 where there is none); from lg the sidebar is the scroll area, so it sticks to the sidebar's
         top. It spans the sheet it sits on, edge to edge, with a rule under it rather than a raised box of its own.
       */}
-      <div className="sticky top-[var(--deck-bar-height,0px)] z-20 -mx-4 flex flex-col gap-2 border-b border-seam paper-ground px-4 py-3 lg:top-0">
+      <div
+        ref={controls}
+        className="sticky top-[var(--deck-bar-height,0px)] z-20 -mx-4 flex flex-col gap-2 border-b border-seam paper-ground px-4 py-3 lg:top-0"
+      >
         <div ref={typeRow} role="group" aria-label="Card type" className={PILL_ROW}>
           <Pill pressed={query.cardTypes.length === 0} onClick={() => change({ cardTypes: [] })}>
             All
@@ -394,12 +485,13 @@ export function CardSearchPanel({
               ref={box}
               type="search"
               aria-label="Card name"
+              // Focus comes back here after every add, so while it is empty Ctrl/⌘ Z undoes the deck (useHistoryKeys).
+              data-deck-history-when-empty=""
               maxLength={MAX_SEARCH_QUERY_CHARS}
-              onKeyDown={(e) => {
-                if (e.key !== "Enter") return;
-                e.preventDefault();
-                onEnter();
-              }}
+              aria-controls={showing ? resultsId : undefined}
+              onKeyDown={onSearchKey}
+              onBlur={() => setPicked(null)}
+              onPointerDown={() => setPicked(null)}
               placeholder={commanderless ? "Search for a commander" : "Search by card name"}
               value={text}
               onChange={(e) => {
@@ -445,39 +537,25 @@ export function CardSearchPanel({
         </div>
       </div>
 
-      {results.status === "idle" && !searching && (
-        <p className="text-sm text-muted-foreground">
-          {commanderless
-            ? "Pick a commander first: type a name, or pick a type or a cost to browse cards that can lead a deck."
-            : "Type a card name, or pick a type or a cost to browse cards in your commander's colours."}
-        </p>
-      )}
-      {/* Only when there is nothing to keep showing; otherwise the grid itself reports it with aria-busy. */}
-      {searching && showing === null && (
-        <p role="status" className="text-sm text-muted-foreground">
-          Searching…
-        </p>
-      )}
-      {results.status === "error" && <ErrorText>{results.message}</ErrorText>}
-      {results.status === "ready" && listed.length === 0 && !searching && (
-        <p className="text-sm text-muted-foreground">
-          {ownedOnly
-            ? "None of the cards you own match. Try fewer filters, or show all cards."
-            : "No cards in this deck's colours match. Try fewer filters."}
-        </p>
-      )}
+      {/* Keep the live region mounted across searches so the result count and highlighted card are announced. */}
+      <p role="status" className="text-sm text-muted-foreground empty:hidden">
+        {searchStatus()}
+      </p>
+      {!searching && results.status === "error" && <ErrorText>{results.message}</ErrorText>}
       {showing !== null && (
         <>
           <ul
+            id={resultsId}
             aria-label="Search results"
             aria-busy={searching}
+            inert={searching}
             className={cn(
               "grid grid-cols-3 gap-x-2 gap-y-4 transition-opacity sm:grid-cols-4 lg:grid-cols-3 xl:grid-cols-4",
               searching && "opacity-60",
             )}
           >
             {showing.map((card) => {
-              const addable = canAdd(builder.deck, card);
+              const addable = commanderless || canAdd(builder.deck, card);
               // A Background never leads: it only joins a commander that says Choose a Background, through Partner.
               const canLead = isLegendaryCreature(card) && card.partner !== "background" && !builder.deck.commanders.includes(card.id);
               const canPartner = commanderCount === 1 && partners.ids.has(card.id) && !(addable && outsideColors(card));
@@ -490,7 +568,12 @@ export function CardSearchPanel({
                 builder.companion?.id !== card.id &&
                 !outsideColors(card);
               return (
-                <li key={card.id} className="flex min-w-0 flex-col gap-1">
+                <li
+                  key={card.id}
+                  ref={selected?.id === card.id ? highlight : null}
+                  aria-current={selected?.id === card.id ? "true" : undefined}
+                  className="flex min-w-0 scroll-mb-[calc(var(--deck-stats-dock,0px)+1rem)] flex-col gap-1 rounded-md aria-current:outline-2 aria-current:outline-offset-2 aria-current:outline-primary"
+                >
                   {/* Click or tap only: this panel scrolls, and a hover-opened card got stuck open (see `hover`). */}
                   <ZoomableCard card={card} hover={false}>
                     <DealtCard
@@ -503,7 +586,17 @@ export function CardSearchPanel({
                   </ZoomableCard>
                   {/* Two lines whatever the name, so the Add buttons line up across the row. */}
                   <span className="line-clamp-2 min-h-[2lh] text-sm leading-tight font-semibold">{displayName(card)}</span>
-                  {addable && outsideColors(card) ? (
+                  {commanderless ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      aria-label={`Make ${card.name} the commander`}
+                      onClick={() => addCard(card)}
+                      className="h-8"
+                    >
+                      <Crown aria-hidden /> Lead
+                    </Button>
+                  ) : addable && outsideColors(card) ? (
                     // Outside the deck's colours, so not for the 99: it can only join the commander, in the Add button's place.
                     <Button
                       type="button"
@@ -538,7 +631,7 @@ export function CardSearchPanel({
                       </span>
                     </Button>
                   )}
-                  {canLead && (
+                  {!commanderless && canLead && (
                     <Button
                       type="button"
                       size="sm"

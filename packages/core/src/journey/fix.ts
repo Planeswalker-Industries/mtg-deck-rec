@@ -47,6 +47,8 @@ export interface FixMove {
   line: string;
   in: CardSummary;
   out: CardSummary;
+  /** Made by Auto-Fix's batch, not chosen one by one: its in card is the app's (T135). */
+  auto?: true;
 }
 
 /** A pair the player passed on. */

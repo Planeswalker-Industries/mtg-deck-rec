@@ -5,6 +5,7 @@ import type { CardId, CardSummary, DeckInput, RecContext } from "@mtg/core/contr
 import {
   addCard,
   companionOf,
+  copiesOf,
   deckSize,
   makeCommander,
   removeCard,
@@ -15,7 +16,16 @@ import {
 } from "@mtg/core/journey";
 import { groupDeck, type DeckEntry } from "@mtg/core/scoring";
 import { getApis } from "@/lib/api/client";
+import { displayName } from "@/lib/cards";
 import type { SwapState } from "@/components/deck/use-deck-tool";
+
+/** Edits Undo can step back through. Each keeps a copy of the whole deck: plenty for a long session, never unbounded. */
+const HISTORY_LIMIT = 100;
+
+type Revision = {
+  deck: DeckInput;
+  edit: string;
+};
 
 /**
  * The deck being built: its cards, the edits, and the replacement sheet. Persistence and analysis belong to whoever
@@ -31,17 +41,33 @@ export function useDeckBuilder({
   initialCards: readonly CardSummary[];
   onChange: (deck: DeckInput, cards: ReadonlyMap<CardId, CardSummary>) => void;
 }) {
-  const [deck, setDeck] = useState(initialDeck);
+  // Keep the summaries for all edits, including cards temporarily out of the deck. A search result
+  // should never overwrite the art on a card that came from the original list.
   const [cards, setCards] = useState<ReadonlyMap<CardId, CardSummary>>(() => new Map(initialCards.map((c) => [c.id, c])));
+  const [{ revisions, index, announcement }, setHistory] = useState<{ revisions: Revision[]; index: number; announcement: string }>({
+    revisions: [{ deck: initialDeck, edit: "" }],
+    index: 0,
+    announcement: "",
+  });
+  const { deck } = revisions[index]!;
   const [swap, setSwap] = useState<SwapState | null>(null);
   const swapRequest = useRef(0);
 
-  function apply(next: DeckInput, ...seen: CardSummary[]) {
+  function apply(next: DeckInput, edit: string, seen?: CardSummary) {
     if (next === deck) return;
-    const known = seen.length === 0 ? cards : new Map([...cards, ...seen.map((c) => [c.id, c] as const)]);
-    setDeck(next);
+    const known = seen && !cards.has(seen.id) ? new Map(cards).set(seen.id, seen) : cards;
     if (known !== cards) setCards(known);
+    const kept = revisions.slice(Math.max(0, index + 1 - HISTORY_LIMIT), index + 1);
+    setHistory({ revisions: [...kept, { deck: next, edit }], index: kept.length, announcement: "" });
     onChange(next, known);
+  }
+
+  function restore(offset: -1 | 1) {
+    const next = revisions[index + offset];
+    if (!next || swap) return;
+    const announcement = offset === -1 ? `Undid ${revisions[index]!.edit}` : `Redid ${next.edit}`;
+    setHistory({ revisions, index: index + offset, announcement });
+    onChange(next.deck, cards);
   }
 
   const main: DeckEntry[] = deck.cards.flatMap((c) => {
@@ -78,15 +104,24 @@ export function useDeckBuilder({
     main,
     groups: groupDeck(main, "type"),
     size: deckSize(deck),
-    add: (card: CardSummary) => apply(addCard(deck, card), card),
-    setQuantity: (card: CardSummary, quantity: number) => apply(setQuantity(deck, card, quantity)),
-    remove: (card: CardSummary) => apply(removeCard(deck, card.id)),
-    makeCommander: (card: CardSummary, mode: "replace" | "partner") => apply(makeCommander(deck, card, mode), card),
+    undo: index > 0 ? () => restore(-1) : undefined,
+    redo: index + 1 < revisions.length ? () => restore(1) : undefined,
+    undoLabel: index > 0 ? revisions[index]!.edit : undefined,
+    redoLabel: revisions[index + 1]?.edit,
+    announcement,
+    add: (card: CardSummary) => apply(addCard(deck, card), `adding ${displayName(card)}`, card),
+    setQuantity: (card: CardSummary, quantity: number) => {
+      if (quantity !== copiesOf(deck, card.id))
+        apply(setQuantity(deck, card, quantity), `changing the number of ${displayName(card)} cards`);
+    },
+    remove: (card: CardSummary) => apply(removeCard(deck, card.id), `removing ${displayName(card)}`),
+    makeCommander: (card: CardSummary, mode: "replace" | "partner") =>
+      apply(makeCommander(deck, card, mode), `making ${displayName(card)} a commander`, card),
     /** Makes a card the companion, replacing any other; a card in the 99 moves out of it. */
-    setCompanion: (card: CardSummary) => apply(setCompanion(deck, card), card),
-    removeCompanion: () => apply(removeCompanion(deck)),
+    setCompanion: (card: CardSummary) => apply(setCompanion(deck, card), `making ${displayName(card)} the companion`, card),
+    removeCompanion: () => apply(removeCompanion(deck), "removing the companion"),
     swapIn: (target: CardSummary, replacement: CardSummary) => {
-      apply(swapCard(deck, target, replacement), replacement);
+      apply(swapCard(deck, target, replacement), `replacing ${displayName(target)} with ${displayName(replacement)}`, replacement);
       closeSwap();
     },
     swap,

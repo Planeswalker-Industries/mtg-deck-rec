@@ -169,7 +169,7 @@ export function CardFilters({
   value: CardFilterValue;
   onChange: (value: CardFilterValue) => void;
   /** Cards shown and in all, with Clear filters, in a strip on the page. Left out where the page counts elsewhere (Assemble). */
-  count?: { shown: number; total: number } | undefined;
+  count?: { shown: number; total: number; details?: ReactNode } | undefined;
   /** Beside the count from sm up (the collection's Collapse all). */
   countExtra?: ReactNode;
   /** Whether anything is filtered, the page's own filters included; defaults to the shared ones. */
@@ -274,7 +274,12 @@ export function CardFilters({
         <Sheet as="div" padding="bar" className={cn("flex min-h-11 flex-wrap items-center gap-x-4", !filtering && "max-sm:hidden")}>
           {filtering && (
             <p className="flex flex-wrap items-center gap-x-3 text-sm text-muted-foreground tabular-nums" aria-live="polite">
-              Showing {count(shownCount.shown)} of {count(shownCount.total)} cards.
+              <span className="flex flex-wrap gap-x-3 max-sm:flex-col">
+                <span>
+                  Showing {count(shownCount.shown)} of {count(shownCount.total)} cards.
+                </span>
+                {shownCount.details}
+              </span>
               <Button type="button" variant="link" size="sm" className="h-auto p-0 max-sm:min-h-11" onClick={onClear}>
                 Clear filters
               </Button>

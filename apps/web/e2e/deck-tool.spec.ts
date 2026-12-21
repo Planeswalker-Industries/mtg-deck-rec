@@ -1,6 +1,6 @@
 import { test as withoutOfferSkip } from "@playwright/test";
 import { BUILD_POPULAR_TILES } from "../src/lib/constants";
-import { clearBuildBudget, expect, openSwap, test, toDeckbuilder, type Page } from "./fixtures";
+import { clearBuildBudget, deckWith, expect, fillDecklist, openSwap, test, toDeckbuilder, type Page } from "./fixtures";
 
 /** Tailwind's `lg` breakpoint, where the deckbuilder shows search beside the deck instead of its own tab. */
 const LG_BREAKPOINT_PX = 1024;
@@ -8,11 +8,14 @@ const LG_BREAKPOINT_PX = 1024;
 const BUDGET_TRY_MS = 1_000;
 /** The tries at the first budget value give up after this long: the collection offer opens within it. */
 const BUDGET_RETRY_MS = 15_000;
+/** Past the deckbuilder's 1.5 s auto-commit (COMMIT_DEBOUNCE_MS) and the re-read of the deck it sends. */
+const AUTO_COMMIT_WAIT_MS = 3_000;
 
-/** Analyzes the sample deck and opens the deckbuilder through Save. Returns the recommendations region. */
-async function openDeckbuilder(page: Page) {
+/** Analyzes the supplied list or sample deck and opens the deckbuilder through Save. Returns the recommendations region. */
+async function openDeckbuilder(page: Page, decklist?: string) {
   await page.goto("/upgrade");
-  await page.getByRole("button", { name: "Use sample deck" }).click();
+  if (decklist) await fillDecklist(page, decklist);
+  else await page.getByRole("button", { name: "Use sample deck" }).click();
   await page.getByRole("button", { name: "Analyze deck" }).click();
   const recs = page.getByRole("region", { name: "Recommendations" });
   await expect(recs).toBeVisible({ timeout: 60_000 });
@@ -97,6 +100,65 @@ test("analyzes the sample deck, and the deckbuilder swaps a card for a replaceme
   await expect(sheet).toBeHidden();
   await expect(deckList.getByRole("button", { name: `Remove ${replacement}` })).toBeVisible();
   await expect(deckList.getByRole("button", { name: `Remove ${target}` })).toHaveCount(0);
+  // A swap is one reversible edit, even though it changes two cards.
+  await recs.getByRole("button", { name: /^Undo replacing / }).click();
+  await expect(deckList.getByRole("button", { name: `Remove ${target}` })).toBeVisible();
+  await expect(deckList.getByRole("button", { name: `Remove ${replacement}` })).toHaveCount(0);
+});
+
+test("deck history restores removed cards, respects text undo, and forgets a discarded branch", async ({ page }) => {
+  const recs = await openDeckbuilder(page);
+  const history = recs.getByRole("group", { name: "Deck history" });
+  const undo = history.getByRole("button", { name: /^Undo/ });
+  const redo = history.getByRole("button", { name: /^Redo/ });
+  const deckList = recs.getByRole("region", { name: "Deck list" });
+  const ring = deckList.getByRole("button", { name: "Remove Sol Ring" });
+  const signet = deckList.getByRole("button", { name: "Remove Arcane Signet" });
+  await expect(undo).toBeDisabled();
+  await expect(redo).toBeDisabled();
+  await ring.click();
+  await expect(undo).toHaveAccessibleName("Undo removing Sol Ring");
+  await page.getByRole("textbox", { name: "Deck name" }).press("Control+z");
+  await expect(ring).toHaveCount(0);
+  await undo.click();
+  await expect(ring).toBeVisible();
+  await expect(redo).toHaveAccessibleName("Redo removing Sol Ring");
+  await redo.press("Control+Shift+z");
+  await expect(ring).toHaveCount(0);
+  await undo.press("Control+z");
+  await expect(ring).toBeVisible();
+  await signet.click();
+  await expect(redo).toBeDisabled();
+  await expect(undo).toHaveAccessibleName("Undo removing Arcane Signet");
+  const commanders = deckList.getByRole("list", { name: "Commanders" });
+  const remove = commanders.getByRole("button", { name: /^Remove / }).first();
+  await remove.click();
+  await expect(deckList.getByText(/No commander yet/)).toBeVisible();
+  // Wait past the editor's 1.5s auto-commit. A premature parse would replace the editor with the picker.
+  await page.waitForTimeout(2_000);
+  await undo.click();
+  await expect(remove).toBeVisible();
+});
+
+test("an undo after the deck tool has taken the edit still restores the card, and the history survives", async ({ page }) => {
+  const recs = await openDeckbuilder(page);
+  const history = recs.getByRole("group", { name: "Deck history" });
+  const undo = history.getByRole("button", { name: /^Undo/ });
+  const redo = history.getByRole("button", { name: /^Redo/ });
+  const ring = recs.getByRole("region", { name: "Deck list" }).getByRole("button", { name: "Remove Sol Ring" });
+  await ring.click();
+  await expect(ring).toHaveCount(0);
+  // Every undo in the test above lands before the auto-commit; this one comes after it.
+  await page.waitForTimeout(AUTO_COMMIT_WAIT_MS);
+  await expect(undo).toHaveAccessibleName("Undo removing Sol Ring");
+  await undo.click();
+  await expect(ring).toBeVisible();
+  await page.waitForTimeout(AUTO_COMMIT_WAIT_MS);
+  await expect(ring).toBeVisible();
+  await expect(undo).toBeDisabled();
+  await expect(redo).toHaveAccessibleName("Redo removing Sol Ring");
+  await redo.click();
+  await expect(ring).toHaveCount(0);
 });
 
 test("the deckbuilder adds the only search result on Enter, then empties the box for the next card", async ({ page }) => {
@@ -117,15 +179,87 @@ test("the deckbuilder adds the only search result on Enter, then empties the box
   await expect(box).toBeFocused();
   // On a phone the deck list is the other tab, so it is looked for hidden too.
   const deckList = recs.getByRole("region", { name: "Deck list", includeHidden: true });
-  await expect(deckList.getByRole("button", { name: `Remove ${name}`, includeHidden: true })).toBeAttached();
+  const added = deckList.getByRole("button", { name: `Remove ${name}`, includeHidden: true });
+  await expect(added).toBeAttached();
+  // The empty box hands Ctrl+Z to the deck, so "type, Enter, Ctrl+Z" takes the card out again.
+  await box.press("Control+z");
+  await expect(added).toHaveCount(0);
+  await expect(box).toBeFocused();
+});
+
+test("the search box lets the player choose between matches without guessing or losing focus", async ({ page }) => {
+  const { recs, search } = await openCardSearch(page);
+  const box = search.getByRole("searchbox", { name: "Card name" });
+  const results = search.getByRole("list", { name: "Search results" });
+  await search.getByRole("button", { name: "Creatures" }).click();
+  const additions = results.getByRole("button", { name: /^Add / });
+  await expect(additions.nth(1)).toBeVisible({ timeout: 60_000 });
+  const second = (await additions.nth(1).getAttribute("aria-label"))!.replace(/^Add /, "");
+  await box.press("Enter");
+  await expect(additions.nth(1)).toHaveAccessibleName(`Add ${second}`);
+  await box.press("ArrowDown");
+  await box.press("ArrowDown");
+  const picked = results.locator('[aria-current="true"]');
+  await expect(picked.getByRole("button", { name: `Add ${second}`, exact: true })).toBeVisible();
+  await expect(box).toBeFocused();
+  await box.press("Escape");
+  await expect(picked).toHaveCount(0);
+  await box.press("ArrowUp");
+  await expect(picked).toHaveCount(1);
+  await box.press("ArrowDown");
+  await box.press("ArrowDown");
+  await box.press("Enter");
+  await expect(box).toBeFocused();
+  await expect(search.getByRole("button", { name: "Creatures" })).toHaveAttribute("aria-pressed", "true");
+  const deckList = recs.getByRole("region", { name: "Deck list", includeHidden: true });
+  await expect(deckList.getByRole("button", { name: `Remove ${second}`, includeHidden: true })).toBeAttached();
+});
+
+test("a commander search puts the selected card in the command zone on Enter", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const { recs, search } = await openCardSearch(page);
+  const commanders = recs.getByRole("list", { name: "Commanders", exact: true });
+  const remove = commanders.getByRole("button", { name: /^Remove / }).first();
+  const name = (await remove.getAttribute("aria-label"))!.replace(/^Remove /, "");
+  await remove.click();
+  await expect(commanders).toHaveCount(0);
+  const box = search.getByRole("searchbox", { name: "Card name" });
+  await box.fill(name);
+  await expect(search.getByRole("button", { name: `Make ${name} the commander` })).toBeVisible({ timeout: 60_000 });
+  await box.press("Enter");
+  await expect(commanders.getByRole("button", { name: `Remove ${name}` })).toBeVisible();
+  await expect(box).toHaveValue("");
+});
+
+test("basic land shortcuts stay legible without symbols and follow the commander's colours", async ({ page }) => {
+  await page.route("https://svgs.scryfall.io/card-symbols/**", (route) => route.abort());
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const recs = await openDeckbuilder(page, deckWith(0));
+  const search = recs.getByRole("region", { name: "Add cards" });
+  const lands = search.getByRole("group", { name: "Add a basic land" });
+  const island = lands.getByRole("button", { name: "Add Island" });
+  await expect(island.locator("img")).toHaveJSProperty("complete", true);
+  await expect(island).toHaveText("U");
+  await expect(lands.getByRole("button", { name: "Add Forest" })).toHaveText("G");
+  await recs
+    .getByRole("list", { name: "Commanders", exact: true })
+    .getByRole("button", { name: /^Remove / })
+    .first()
+    .click();
+  await expect(lands).toHaveCount(0);
+
+  const box = search.getByRole("searchbox", { name: "Card name" });
+  await box.fill("Lurrus of the Dream-Den");
+  await search.getByRole("button", { name: "Make Lurrus of the Dream-Den the commander" }).click();
+  await expect(lands.getByRole("button", { name: "Add Plains" })).toHaveText("W");
+  await expect(lands.getByRole("button", { name: /Island|Forest/ })).toHaveCount(0);
 });
 
 test("the deckbuilder's land buttons add a basic land in the commander's colours", async ({ page }) => {
-  test.skip(!process.env.E2E_LOCAL_DATA, "the mock catalog has no basic lands (E2E_LOCAL_DATA)");
   const { recs, search } = await openCardSearch(page);
   const button = search.getByRole("group", { name: "Add a basic land" }).getByRole("button").first();
   await expect(button).toBeVisible({ timeout: 60_000 });
-  const land = ((await button.getAttribute("aria-label")) ?? "").replace(/^Add a /, "");
+  const land = ((await button.getAttribute("aria-label")) ?? "").replace(/^Add /, "");
   // On a phone the deck list is the other tab, so it is looked for hidden too.
   const deckList = recs.getByRole("region", { name: "Deck list", includeHidden: true });
   const copies = deckList

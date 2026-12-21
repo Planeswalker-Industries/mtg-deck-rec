@@ -210,6 +210,56 @@ exception when others then
   insert into t values ('anon cannot save a deck', true, sqlerrm);
 end $$;
 
+-- === Cards the app placed (T135) ===
+-- A row's "appPlaced" sets the flag; a row without the key keeps a present card's flag and is false for a new card.
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"22222222-2222-2222-2222-222222222222"}';
+create temp table placed_rows as select
+  jsonb_build_array(
+    jsonb_build_object('cardId', :cmd, 'quantity', 1, 'section', 'commander'),
+    jsonb_build_object('cardId', :c1, 'quantity', 1, 'section', 'main'),
+    jsonb_build_object('cardId', :c2, 'quantity', 1, 'section', 'main')
+  ) as unmarked,
+  jsonb_build_array(
+    jsonb_build_object('cardId', :cmd, 'quantity', 1, 'section', 'commander', 'appPlaced', true),
+    jsonb_build_object('cardId', :c1, 'quantity', 1, 'section', 'main', 'appPlaced', true),
+    jsonb_build_object('cardId', :c2, 'quantity', 1, 'section', 'main', 'appPlaced', false)
+  ) as marked;
+select public.save_deck(null, 'Built', (select marked from placed_rows), null) as deck_p \gset
+select chk('appPlaced marks a main card', (select app_placed from public.deck_cards where deck_id = :'deck_p' and card_id = :c1));
+select chk('appPlaced false leaves a card unmarked',
+  (select not app_placed from public.deck_cards where deck_id = :'deck_p' and card_id = :c2));
+select chk('a commander is never marked',
+  (select not app_placed from public.deck_cards where deck_id = :'deck_p' and section = 'commander'));
+
+select public.save_deck(:'deck_p', 'Built', (select unmarked from placed_rows), null);
+select chk('a save without the key keeps the flags',
+  (select bool_and(app_placed = (card_id = :c1)) from public.deck_cards where deck_id = :'deck_p'));
+
+select public.duplicate_deck(:'deck_p', null) as deck_p_dup \gset
+select chk('duplicate carries the flags',
+  (select bool_and(app_placed = (card_id = :c1)) and count(*) = 3 from public.deck_cards where deck_id = :'deck_p_dup'));
+
+select public.save_deck(:'deck_p', 'Built',
+  jsonb_build_array(
+    jsonb_build_object('cardId', :cmd, 'quantity', 1, 'section', 'commander'),
+    jsonb_build_object('cardId', :c1, 'quantity', 1, 'section', 'main', 'appPlaced', false),
+    jsonb_build_object('cardId', :c2, 'quantity', 1, 'section', 'main')
+  ), null);
+select chk('appPlaced false clears the flag',
+  (select not app_placed from public.deck_cards where deck_id = :'deck_p' and card_id = :c1));
+
+select public.save_deck(:'deck_p', 'Built', (select marked from placed_rows), null);
+select public.save_deck(:'deck_p', 'Built',
+  jsonb_build_array(
+    jsonb_build_object('cardId', :cmd, 'quantity', 1, 'section', 'commander'),
+    jsonb_build_object('cardId', :c2, 'quantity', 1, 'section', 'main')
+  ), null);
+select chk('the flag goes with its card', (select count(*) = 2 from public.deck_cards where deck_id = :'deck_p'));
+select public.save_deck(:'deck_p', 'Built', (select unmarked from placed_rows), null);
+select chk('a card added back without the key is unmarked',
+  (select not app_placed from public.deck_cards where deck_id = :'deck_p' and card_id = :c1));
+
 -- The per-account cap, checked by lowering it rather than making a hundred decks.
 reset role;
 update public.app_config set value = value || '{"maxDecks": 2}'::jsonb where key = 'decks';

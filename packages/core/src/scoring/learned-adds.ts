@@ -24,6 +24,11 @@ import { bandMatchedRates, countedBandTotal, type BandMatchInput, type BracketBa
  * model, and for a commander under EASE's deck floor its colour identity's model in a column of its own. Its row names
  * the EASE fit (`ease`), since the caller fits the models. Like the affinity, the score moves as a build grows.
  *
+ * Version 5 (T131, the card grade; evaluation only until Build passes its inputs) is v2's columns in the same places,
+ * then what a card does against the commander: how efficiently it does its jobs against the other cards doing them, how
+ * many separate jobs it does at once, its lowest price as a sign of strength, how well its tags, creature types and
+ * keywords fit the commander's decks, and similar commanders' play and tags (`LearnedGradeInput`). No EASE column.
+ *
  * Left out on purpose: the role and curve gaps (their fitted weights are negative, since a deck short of ramp is
  * usually one that runs little ramp, and the score would steer players away from filling gaps; builds fill roles
  * through their quotas).
@@ -58,8 +63,32 @@ export const LEARNED_ADD_FEATURES_V2 = [
 ] as const;
 /** The v4 features: v2's, in the same columns, then the deck's EASE score (own model, colour-identity fallback). */
 export const LEARNED_ADD_FEATURES_V4 = [...LEARNED_ADD_FEATURES_V2, 'ease', 'ease colour fallback'] as const;
-export type LearnedAddFeature = (typeof LEARNED_ADD_FEATURES_V4)[number];
-const FEATURE_INDEX = Object.fromEntries(LEARNED_ADD_FEATURES_V4.map((f, i) => [f, i])) as Record<LearnedAddFeature, number>;
+/** The card grade's columns (T131), after v2's in a v5 row. */
+export const LEARNED_GRADE_FEATURES = [
+  'efficiency, best job',
+  'efficiency, mean over jobs',
+  'job share at its mana value',
+  'separate jobs (log)',
+  'no job',
+  'price (log)',
+  'no price',
+  'commander tag profile',
+  'commander tags cosine',
+  'untagged',
+  'commander tribe',
+  'names commander tribe',
+  'commander keywords',
+  'similar commanders rate (logit)',
+  'similar commanders tags',
+] as const;
+export type LearnedGradeFeature = (typeof LEARNED_GRADE_FEATURES)[number];
+/** The v5 features: v2's, in the same columns, then the card grade's. */
+export const LEARNED_ADD_FEATURES_V5 = [...LEARNED_ADD_FEATURES_V2, ...LEARNED_GRADE_FEATURES] as const;
+export type LearnedAddFeature = (typeof LEARNED_ADD_FEATURES_V4)[number] | LearnedGradeFeature;
+const FEATURE_INDEX = Object.fromEntries(LEARNED_ADD_FEATURES_V4.map((f, i) => [f, i])) as Record<
+  (typeof LEARNED_ADD_FEATURES_V4)[number],
+  number
+>;
 /** The v4 EASE columns, after v2's. */
 export const EASE_OWN_COLUMN = LEARNED_ADD_FEATURES_V4.indexOf('ease');
 export const EASE_COLOUR_COLUMN = LEARNED_ADD_FEATURES_V4.indexOf('ease colour fallback');
@@ -68,6 +97,7 @@ const FEATURES_BY_VERSION = {
   1: LEARNED_ADD_FEATURES,
   2: LEARNED_ADD_FEATURES_V2,
   4: LEARNED_ADD_FEATURES_V4,
+  5: LEARNED_ADD_FEATURES_V5,
 } as const;
 
 /** The score component each feature counts toward in a suggestion's breakdown; null for those it doesn't explain. */
@@ -94,6 +124,22 @@ const FEATURE_COMPONENT: Record<LearnedAddFeature, ScoreComponent | null> = {
   'new card': null,
   ease: 'deck',
   'ease colour fallback': 'deck',
+  // The grade's columns explain nothing in "Why this card" (T131): it shows the components it showed before.
+  'efficiency, best job': null,
+  'efficiency, mean over jobs': null,
+  'job share at its mana value': null,
+  'separate jobs (log)': null,
+  'no job': null,
+  'price (log)': null,
+  'no price': null,
+  'commander tag profile': null,
+  'commander tags cosine': null,
+  untagged: null,
+  'commander tribe': null,
+  'names commander tribe': null,
+  'commander keywords': null,
+  'similar commanders rate (logit)': null,
+  'similar commanders tags': null,
 };
 
 /** The card types that get a column; creatures are the reference (no column), lands are never scored here. */
@@ -132,6 +178,21 @@ const learnedV2ParamsSchema = z.object({
   bandMatched: z.boolean().optional(),
 });
 export type LearnedV2Params = z.infer<typeof learnedV2ParamsSchema>;
+
+/**
+ * A v5 row's params: v2's, and the corpus settings its grade columns were fitted under (T131). Build serves the row only
+ * while they equal the live settings; an evaluation's row file may leave them out.
+ */
+const learnedV5ParamsSchema = learnedV2ParamsSchema.extend({
+  grade: z
+    .object({
+      /** `app_config.corpus.shrinkAlpha`: the similar commanders' rate shrinks toward the baseline by it. */
+      shrinkAlpha: positive,
+      /** `app_config.corpus.minDecks`: the colour baseline and the job stats read 0 under it. */
+      minDecks: z.number().int().nonnegative(),
+    })
+    .optional(),
+});
 
 /** The EASE fit a v4 row's weights were fitted on (`EaseOptions` and the deck floor), so the caller fits the same. */
 const learnedEaseParamsSchema = z.object({
@@ -193,11 +254,14 @@ export const learnedRankerSchema = z.discriminatedUnion('version', [
   z
     .object({ version: z.literal(4), ...rowShape, params: learnedV2ParamsSchema, ease: learnedEaseParamsSchema })
     .refine(matchesFeatures(LEARNED_ADD_FEATURES_V4), `the feature list must be exactly: ${LEARNED_ADD_FEATURES_V4.join(', ')}`),
+  z
+    .object({ version: z.literal(5), ...rowShape, params: learnedV5ParamsSchema })
+    .refine(matchesFeatures(LEARNED_ADD_FEATURES_V5), `the feature list must be exactly: ${LEARNED_ADD_FEATURES_V5.join(', ')}`),
 ]);
 
 export type LearnedRanker = z.infer<typeof learnedRankerSchema>;
 /** How to compute a row's features: its version, and from v2 on its params. */
-export type LearnedFeatureSpec = { version: 1 } | { version: 2 | 4; params: LearnedV2Params };
+export type LearnedFeatureSpec = { version: 1 } | { version: 2 | 4 | 5; params: LearnedV2Params };
 
 /** The feature list a row version's weights apply to. */
 export const learnedFeatureList = (version: LearnedRanker['version']): readonly LearnedAddFeature[] => FEATURES_BY_VERSION[version];
@@ -263,7 +327,68 @@ export interface LearnedAddInput {
   v2?: LearnedV2Input;
   /** The deck's EASE inputs; required for v4 features. */
   ease?: LearnedEaseInput;
+  /** The card grade's inputs; required for v5 features. */
+  grade?: LearnedGradeInput;
 }
+
+/**
+ * A card's grade inputs under a commander (T131), each a column of a v5 row in `LEARNED_GRADE_FEATURES` order. A job is a
+ * functional Tagger tag; the efficiency, job and price inputs come from the worker's `grade-inputs.ts`, the commander
+ * fit and similar commanders from `eval-ranker.ts`, which the fit and (once served) the request share.
+ */
+export interface LearnedGradeInput {
+  /** The job's play-weighted median mana value minus the card's, at its best job: above 0 is lower than usual. */
+  efficiencyBest: number;
+  /** The same, averaged over the card's jobs. */
+  efficiencyMean: number;
+  /** The card's share of the play among cards doing the same job at the same mana value, at its best job. */
+  jobShare: number;
+  /** log(1 + separate jobs). */
+  jobsAtOnce: number;
+  /** 1 when the card does no job. */
+  noJob: number;
+  /** log of the lowest-priced regular printing in USD; 0 without a price. */
+  logPrice: number;
+  /** 1 when no printing has a price. */
+  noPrice: number;
+  /** The commander's decks' tag shares against the corpus's, over the card's tags. */
+  commanderTagProfile: number;
+  /** Cosine of the card's tags against the commanders' own. */
+  commanderTagsCosine: number;
+  /** 1 when the card has no tag. */
+  untagged: number;
+  /** The rarest creature type the card shares with the commanders' own or named types (inverse frequency). */
+  commanderTribe: number;
+  /** 1 when the card's text names one of those types. */
+  namesCommanderTribe: number;
+  /** log(1 + keywords of the card the commanders' text names). */
+  commanderKeywords: number;
+  /** Logit of similar commanders' rate for the card. */
+  similarRateLogit: number;
+  /** Similar commanders' decks' tag shares against the corpus's, over the card's tags. */
+  similarTags: number;
+}
+
+/** Each grade column's input. */
+const GRADE_INPUT_OF: Record<LearnedGradeFeature, keyof LearnedGradeInput> = {
+  'efficiency, best job': 'efficiencyBest',
+  'efficiency, mean over jobs': 'efficiencyMean',
+  'job share at its mana value': 'jobShare',
+  'separate jobs (log)': 'jobsAtOnce',
+  'no job': 'noJob',
+  'price (log)': 'logPrice',
+  'no price': 'noPrice',
+  'commander tag profile': 'commanderTagProfile',
+  'commander tags cosine': 'commanderTagsCosine',
+  untagged: 'untagged',
+  'commander tribe': 'commanderTribe',
+  'names commander tribe': 'namesCommanderTribe',
+  'commander keywords': 'commanderKeywords',
+  'similar commanders rate (logit)': 'similarRateLogit',
+  'similar commanders tags': 'similarTags',
+};
+/** Where the grade's columns start in a v5 row: right after v2's. */
+const GRADE_FIRST_COLUMN = LEARNED_ADD_FEATURES_V2.length;
 
 /**
  * A card's EASE scores against the deck (`ease.ts`): from the commander's own model, else 0; and from its colour
@@ -373,6 +498,14 @@ export function learnedAddFeatures(input: LearnedAddInput, spec: LearnedFeatureS
   x[FEATURE_INDEX['card age (log months)']] = Math.log1p(age);
   x[FEATURE_INDEX['new card']] = v2.releaseMonth !== null && age <= params.newCardMonths ? 1 : 0;
   if (spec.version === 2) return x;
+  if (spec.version === 5) {
+    const grade = input.grade;
+    if (!grade) throw new Error('learned ranker v5 features need the grade inputs');
+    LEARNED_GRADE_FEATURES.forEach((f, i) => {
+      x[GRADE_FIRST_COLUMN + i] = grade[GRADE_INPUT_OF[f]];
+    });
+    return x;
+  }
   const ease = input.ease;
   if (!ease) throw new Error('learned ranker v4 features need the EASE inputs');
   x[EASE_OWN_COLUMN] = ease.own;

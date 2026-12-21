@@ -2,6 +2,7 @@ import type { ExportFormat, FavoriteRef, SyncStatusRow, TagAdminRow } from './ac
 import type { CardDetail, CardRules, CardSummary, TagRef, CardSearchInput } from './cards';
 import type { CommanderCoverage, CommanderRequest } from './commander-requests';
 import type { ClientErrorReport } from './client-errors';
+import type { AffiliatePreference, AffiliateStore, StorePrices } from './shop';
 
 /** How a deck tool journey started (v42): a pasted or linked decklist, or a commander's build. */
 export type JourneyStartKind = 'paste' | 'build';
@@ -106,6 +107,12 @@ export interface CatalogApi {
    * printings the catalog no longer has are left out.
    */
   collectionCards(input: { cardIds: CardId[]; setCodes: string[]; printingIds?: PrintingId[] }): Promise<Result<CollectionCardsResult>>;
+  /**
+   * v55. Mana Pool's and Card Kingdom's prices for a cart's cards (≤ 250, a deck's cap), so Buy can total the cart at
+   * each store and see which cards one lacks. Every store is listed, with no prices before its first sync. Works
+   * without an account; the same answer for everyone.
+   */
+  storePrices(input: { cardIds: CardId[] }): Promise<Result<StorePrices[]>>;
 }
 
 /** Mutations and user-triggered operations. Transport: Server Actions. */
@@ -184,6 +191,15 @@ export interface ActionsApi {
      * printing, chosen by the server.
      */
     printings?: DeckPrinting[];
+    /**
+     * v54: the cards of this deck the app placed and the player never chose one by one (Build's picks, Fix Now's
+     * rebuild, Fix's batch Apply). Play rates leave them out. With `playerChosen`, the cards the player chose one by
+     * one, it is what the save knows: a card in neither keeps its stored mark (a new card is the player's). Leave both
+     * out from a save that knows nothing of them (the saved-deck editor).
+     */
+    appPlaced?: CardId[];
+    /** v54: cards of this deck the player chose one by one, which lose any mark; never one of `appPlaced`. */
+    playerChosen?: CardId[];
   }): Promise<Result<{ deckId: DeckId; code: string }>>;
   /** The caller's own saved deck, as decklist text to go on editing. NOT_FOUND for anyone else's. */
   openSavedDeck(input: { code: string }): Promise<Result<SavedDeckContents>>;
@@ -234,6 +250,14 @@ export interface ActionsApi {
    * a page never shows an error about reporting an error.
    */
   reportClientError(input: ClientErrorReport): Promise<Result<null>>;
+
+  /**
+   * v55. The store the visitor last picked in the Buy dropdown. Signed out, `{ signedIn: false, store: null }` at no
+   * database cost: the browser remembers their pick instead.
+   */
+  getMyAffiliatePreferred(): Promise<Result<AffiliatePreference>>;
+  /** v55. Authenticated. Remembers the store the signed-in visitor picked in the Buy dropdown. */
+  setMyAffiliatePreferred(input: { store: AffiliateStore }): Promise<Result<null>>;
 
   /**
    * v42. Counts one deck tool journey started, from a pasted (or linked) decklist or a commander's build, for the site's

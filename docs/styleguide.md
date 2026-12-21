@@ -163,6 +163,7 @@ layer such as the tour's bubble or the phone filter panel, sets its own edges.
 | --- | --- | --- |
 | A page's main action | `SEAL_BUTTON`; the actions beside it `SEAL_OUTLINE_BUTTON`, same height and shape | a filled `Button` |
 | Any other button | [`Button`](../apps/web/src/components/ui/button.tsx); `buttonVariants({ variant, size })` on a link or a Radix trigger | a `button` with its own classes |
+| Buying a cart or a card (every Buy: decks, a card page's [`CardBuy`](../apps/web/src/components/cards/card-buy.tsx), a grid's [`PriceLink`](../apps/web/src/components/cards/price-link.tsx), `compact`) | [`BuyButtons`](../apps/web/src/components/decks/buy-buttons.tsx): with more than one store on, one seal (or solid button) split by a brass seam, the label on the left and a square chevron on the right; the chevron opens the store list, laid out as the commander picker's list (seamed rows, the store's logo in a 64×44 box, a bold name, the total in `font-mono`, "—" when unknown). Its label is "Buy on <store> · <total>", or "Buy <store> · <total>" when that doesn't fit on one line | a second row of store links, a `Select` |
 | An icon action with its word under it (Undo, Start over, Copy, Download, Filter) | a ghost `Button` with `LABELLED_ICON` | an icon alone |
 | Filters over a card list | [`CardFilters`](../apps/web/src/components/cards/card-filters.tsx): colour and mana value as the Colors and Cost wheels ([`FilterWheel`](../apps/web/src/components/cards/filter-wheel.tsx)); on screen the mana value filter is "Cost" | pip rows, a second filter bar |
 | A pressable tile (a card, a deck, a row) | a `button` or link with `FOCUS_RING` | a `div` with `onClick` |
@@ -197,9 +198,10 @@ layer such as the tour's bubble or the phone filter panel, sets its own edges.
 | A message pinned to the foot of the window | [`ToastRegion`, `Toast`](../apps/web/src/components/ui/toast.tsx) | a portal with its own box |
 | A boxed notice inside a sheet | [`Alert`](../apps/web/src/components/ui/alert.tsx), `warning` or `destructive` | a tinted `p` with an icon |
 | A one-line error under a control | [`ErrorText`](../apps/web/src/components/ui/error-text.tsx) | red text without an icon |
-| A page loading | [`PageLoading`](../apps/web/src/components/ui/page-loading.tsx): a faint outline (`grid`, `art` or `form`; `inSheet` inside a sheet that holds the heading; `view` so its cards follow the page's Images or List choice) with the shuffle centred in the window under a shade (the scrim) that still lets taps through | "Loading…" text, a spinner |
+| A page loading | [`PageLoading`](../apps/web/src/components/ui/page-loading.tsx): a faint outline (`grid`, `art` or `form`; `inSheet` inside a sheet that holds the heading; `view` so its cards follow the page's Images or List choice) under the loading shuffle, held a quarter second so a quick load shows only the outline | "Loading…" text, a spinner |
 | A card still loading | the card back (`DealtCard`, `CardBack`), turning over once its image is in | a shuffle, a grey block |
-| A tool thinking (the deck tool's steps) | [`ShuffleDeck`](../apps/web/src/components/deck/shuffle-deck.tsx): the shuffle over a dimmed screen | `PageLoading`, which leaves the page tappable |
+| A tool thinking (Build, the deck tool's steps) | [`ShuffleDeck`](../apps/web/src/components/deck/shuffle-deck.tsx): the loading shuffle | `PageLoading`, which draws a page's outline |
+| Any loading shuffle | `ShuffleDeck`, the one look: the stack centred over a dimmed, blurred window (`bg-background/80 backdrop-blur-sm`), the label as plain muted text under it, nothing over it. It covers the whole window, header included; the page and footer take no taps or swipes (`data-under-shroud`), the header's links still do; focus and the keyboard carry on. Once shown it stays at least half a second (a still copy after the wait ends, which takes no input) | a box or panel behind the label, a shade of its own, a shuffle drawn inside a sheet |
 | A loading block inside a loaded page | [`Skeleton`](../apps/web/src/components/ui/skeleton.tsx), shaped like what comes | a grey `div` |
 | A job's progress | [`ProgressBar`](../apps/web/src/components/ui/progress-bar.tsx): an ink fill, or a sweep when the length is unknown | a coloured bar |
 | A guided first visit | [`TourProvider`](../apps/web/src/components/tour/tour-provider.tsx) | a one-off overlay |
@@ -223,11 +225,11 @@ Values off this table, `z-[…]` and `z-(…)` are not allowed (lint).
 | --- | --- |
 | 10 | a sticky row inside a sheet |
 | 20 | a sticky bar (filters, Next) |
-| 30 | the deck bar; a page loading's shuffle (`PageLoading`, click-through) |
+| 30 | the deck bar |
 | 40 | the docked Deck stats footer; the floating filter button and its panel |
 | 50 | dialogs, drawers, tips, toasts, menus |
-| 60 | above an open overlay: the tour, a card's press preview, the shuffle, the paste-limit note |
-| 70 | the card zoom, which opens from any layer |
+| 60 | above an open overlay: the tour, a card's press preview, the paste-limit note |
+| 70 | the card zoom, which opens from any layer; the loading shuffle, in <body> after anything open, so nothing shows over it |
 
 ### Motion
 
@@ -265,12 +267,16 @@ around it uses the shared language.
   art), never espresso, in the bottom right corner of the art they credit.
 - Recommendations wear their job's colour: Cut red, Add green, Replace slate.
 - Progress bars are ink; the rings above are the one place a stat is coloured by how close it is to target.
-- **Card plates are painted in** with an ink brush as they come into view (`usePlateInk`, the `ink-*` keyframes): the
-  outline in calligraphy strokes, then the name, the art's own contours and the actions inked inside, then the card's
-  colours blooming out like watercolour (`--pigment-*`) until the plate is exactly as it renders. Every plate in view
-  paints at once, each column as the brush reaches it, left to right. Plates in the server's HTML are already on screen
-  and stay put; anything a visitor's action brings (a build, the List toggle, a card added) is painted. Screenshot
-  recipes run with reduced motion, so full-page shots show every plate.
+- **Card plates are painted in** with an ink brush as they come into view (`usePlateInk`): the outline in calligraphy
+  strokes, then the name, the art's own contours and the actions inked inside, then the paper over the plate wipes off
+  to the right under a wash of the card's pigments (`--pigment-*`), its colours drying from muted to full, until the
+  plate is exactly as it renders. Every plate in view paints at once, each column as the brush reaches it, left to
+  right. Plates in the server's HTML are already on screen and stay put; anything a visitor's action brings (a build,
+  the List toggle, a card added) is painted. The plate itself never moves: the ink, the paper and the wash are drawn on
+  a canvas over it by a worker (`ink-canvas`, `ink-render.worker.ts`; the main thread where there is none), so a busy
+  page never holds the brush still. Its two clocks (strokes, colour) live in `usePlateInk`, which sets the plate's fades
+  and the canvas from them and is what a filter turns round. Don't animate a plate's ink with CSS. Screenshot recipes
+  run with reduced motion, so full-page shots show every plate.
 - **A filtered or sorted plate list** (`PlateScope`, `usePlatePresence`, `plate-motion`) never jumps. A plate a filter
   hides erases where it stands, right-hand columns first: its colour drains back into the ink and the strokes wipe four
   times as fast as they were drawn. The list keeps its shape until the last one is done (or 1.5 s, whichever comes
@@ -281,6 +287,27 @@ around it uses the shared language.
   `usePlatePresence` which groups are on the page (`mounted`: not a closed group's). Plates are memoised: give a long
   list stable callbacks (`useKeyedCallback`) and filter it from deferred values (`useDeferredValue`), so a change
   re-renders only the plates it touches and never stalls the page.
+- **Foils in the collection.** `FoilCard` reflects the owned printing's finish even when its price is unknown. Pair
+  the reflection with a visible Foil or Etched label (`FinishInk`, "Also foil" included): a sparkle, then the word in
+  the finish's own ink (the sheen's hues darkened, or bronze to dark gold, every stop AA on paper and sleeve), which
+  the card's light crosses once as the card sweeps and at no other time. Leave the artist line clear. A foil shines as
+  a rainbow; an etched card is matte brushed metal instead (fine hairlines in pale gold, bronze and steel under one
+  broad, soft band of light that slides as the card tilts), never a rainbow or a mirror shine. The finish shows once
+  the card's face does, never over its back or while it turns over. Grid cards stay still, but a streak of light
+  (white on a foil, pale gold on an etched card) sits on their reflection, and on a foil list row's art, at a place
+  set by where the card is on the screen: a soft highlight at rest that brightens while the page scrolls and crosses
+  the card as it travels up the screen, never popping in. A foil that first comes into view while the page is at rest
+  sweeps once with the same streak, and choosing Foil or Etched in the Finish filter sweeps the ones in view again:
+  one diagonal wave across the screen, never a flash per card. Only the enlarged card and the list preview track the
+  pointer: as they tilt, the edges turned toward the light catch a thin rim of it (none on a card lying flat or face
+  down) and the card's shadow slides the other way and softens (deeper and wider on the zoom's dark layer; on paper it
+  stands in for `shadow-lift`). An enlarged card the player opened catches the light once as each face lands (opened,
+  another printing, turned over); one a resting mouse opened, and the preview, never do. In the enlarged view a quick
+  swipe changes printings, while holding and sliding anywhere tilts the card; a hold that stays still is a tap. On a
+  phone or tablet (no hover) an opened foil also tilts with the device, from however it was held when the card opened;
+  a held finger wins. In a browser that asks first, only a "Tilt with your phone" button under the card asks, never
+  the opening tap, and the answer holds until the page reloads. A mouse or touchpad never hands the tilt to a sensor.
+  Reduced motion keeps the finish visible and the card still, with no glint, sweep, flash, rim or phone tilt.
 
 ## 5. The journey, swipes and tours
 
@@ -310,7 +337,11 @@ around it uses the shared language.
   - "Combos" takes a capital C.
 - **Prices.** Totals and standalone prices show their as-of date. A single card's price beside a suggestion or in a list
   is just "$4.29", with a dotted underline that opens its date. The docked Deck stats bar has no room for the date: it
-  goes in its accessible name, and the sheet's Budget line shows it. No "~" before a price (it reads as a minus in DM
+  goes in its accessible name, and the sheet's Budget line shows it. A store's total in Buy's list carries its price
+  list's date in the row's note; TCGplayer's date is the cart's, beside Buy. A card's price is the visitor's store's
+  (`PriceTag` with `cardId`), and its tip names the store when it isn't TCGplayer. Anything weighed against a budget
+  (Deck stats' money slot, the Budget dialog and its lines, a build's offer) stays in TCGplayer's estimates
+  (`budgetTotalUsd`; `PriceTag` without `cardId`). No "~" before a price (it reads as a minus in DM
   Mono). Never "cheap" (lint): "lower cost" or "better price".
 - A low play rate reads "rarely played with this commander", never as wrong.
 - Never show the estimated bracket as "plays like N" (lint): say where the deck stands against the bracket asked.

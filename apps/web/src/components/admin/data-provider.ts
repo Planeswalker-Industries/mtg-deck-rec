@@ -119,6 +119,7 @@ const USER_SORT_FIELDS: Record<string, (typeof ADMIN_USER_SORTS)[number]> = {
   deckCount: "deck_count",
   collectionCount: "collection_count",
   journeyCount: "journey_count",
+  cardsJudged: "cards_judged",
 };
 
 const TAG_SORT_FIELDS: Record<string, AdminTagSort> = {

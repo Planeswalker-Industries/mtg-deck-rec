@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import type { Route } from "next";
-import type { Bracket, CardSummary, DeckAnalysis, DeckId, DeckInput, RecContext } from "@mtg/core/contract";
+import type { Bracket, CardSummary, DeckAnalysis, DeckId, DeckInput, DeckPrinting, RecContext } from "@mtg/core/contract";
 import { defaultIncludeGameChangers, isTournament } from "@mtg/core/commander";
 import { MAX_DECK_NAME_CHARS } from "@mtg/core/schemas";
 import { Button } from "@/components/ui/button";
@@ -47,6 +47,7 @@ export function SavedDeckEditor({
   competitive,
   deck,
   cards,
+  listed,
   artists,
 }: {
   deckId: DeckId;
@@ -58,6 +59,7 @@ export function SavedDeckEditor({
   competitive: boolean;
   deck: DeckInput;
   cards: CardSummary[];
+  listed: DeckPrinting[];
   /** Each commander's (and the companion's) artist, for the header's art credits. */
   artists: Record<number, string | null>;
 }) {
@@ -70,6 +72,7 @@ export function SavedDeckEditor({
    */
   const nameRef = useRef(initialName);
   const [renaming, setRenaming] = useState(false);
+  const [renameError, setRenameError] = useState<string | null>(null);
   const [draftName, setDraftName] = useState(initialName);
   const [status, setStatus] = useState<SaveStatus>({ kind: "saved" });
   /** A save landed: the toast shows for SAVED_TOAST_MS. Counted, so a second save restarts its timer. */
@@ -80,6 +83,7 @@ export function SavedDeckEditor({
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pending = useRef<DeckInput | null>(null);
   const saveRequest = useRef(0);
+  const writes = useRef(Promise.resolve());
   const analyzeRequest = useRef(0);
 
   async function analyze(next: DeckInput) {
@@ -100,12 +104,29 @@ export function SavedDeckEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  async function save(next: DeckInput) {
+  function save(next: DeckInput) {
     pending.current = null;
     const id = ++saveRequest.current;
     setStatus({ kind: "saving" });
-    const r = await getApis().actions.saveDeck({ deckId, name: nameRef.current, deck: next, isPublic: true });
-    if (id !== saveRequest.current) return;
+    // An undo may arrive while the change it reverses is still being written. Keep writes in order
+    // and skip superseded versions that haven't left the browser yet.
+    writes.current = writes.current.then(async () => {
+      if (id !== saveRequest.current || pending.current) return;
+      await write(next, id);
+    });
+  }
+
+  async function write(next: DeckInput, id: number) {
+    const present = new Set(next.cards.map((card) => card.cardId));
+    const printings = listed.filter((p) => present.has(p.cardId));
+    const r = await getApis().actions.saveDeck({
+      deckId,
+      name: nameRef.current,
+      deck: next,
+      isPublic: true,
+      ...(printings.length ? { printings } : {}),
+    });
+    if (id !== saveRequest.current || pending.current) return;
     setStatus(r.ok ? { kind: "saved" } : { kind: "error", message: r.error.message });
     if (r.ok) {
       setSavedToast((n) => n + 1);
@@ -118,6 +139,7 @@ export function SavedDeckEditor({
     initialCards: cards,
     onChange: (next: DeckInput) => {
       setLiveDeck(next);
+      setSavedToast(0);
       setStatus({ kind: "pending" });
       pending.current = next;
       if (timer.current) clearTimeout(timer.current);
@@ -127,7 +149,7 @@ export function SavedDeckEditor({
 
   // Closing the tab or reloading skips the unmount above, so while an edit is unsaved the browser asks first. The
   // waiting edit is written at once, so staying (or a quick leave) keeps it.
-  const unsaved = status.kind === "pending" || status.kind === "saving";
+  const unsaved = status.kind !== "saved";
   useEffect(() => {
     if (!unsaved) return;
     const warn = (event: BeforeUnloadEvent) => {
@@ -148,6 +170,7 @@ export function SavedDeckEditor({
   }, [savedToast]);
 
   async function rename() {
+    setRenameError(null);
     const trimmed = draftName.trim();
     if (!trimmed || trimmed === name) {
       setRenaming(false);
@@ -164,7 +187,7 @@ export function SavedDeckEditor({
       setPencilShown(false);
     } else {
       nameRef.current = previous;
-      setStatus({ kind: "error", message: r.error.message });
+      setRenameError(r.error.message);
     }
   }
 
@@ -219,12 +242,15 @@ export function SavedDeckEditor({
               variant="ghost"
               onClick={() => {
                 setRenaming(false);
+                setRenameError(null);
+                setDraftName(name);
                 setPencilShown(false);
               }}
             >
               Cancel
             </Button>
           </form>
+          {renameError && <ErrorText>Couldn&apos;t rename deck: {renameError}</ErrorText>}
         </>
       ) : (
         <div className={`${PAGE_TITLE} group/name relative w-fit max-w-full`}>
@@ -261,7 +287,14 @@ export function SavedDeckEditor({
           </button>
         </div>
       )}
-      {status.kind === "error" && <ErrorText>Couldn&apos;t save: {status.message}</ErrorText>}
+      {status.kind === "error" && (
+        <div className="flex flex-wrap items-center gap-2">
+          <ErrorText>Couldn&apos;t save: {status.message}</ErrorText>
+          <Button type="button" variant="outline" onClick={() => save(liveDeck)}>
+            Retry save
+          </Button>
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
         <CardCount size={builder.size} />
         <SavedDeckCoverage deck={liveDeck} deckId={deckId} />

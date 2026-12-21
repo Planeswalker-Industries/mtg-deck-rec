@@ -24,6 +24,8 @@ export interface AdminUser {
   collectionCount: number;
   /** Journeys the account started in the deck tool, from a pasted deck or a commander's build. */
   journeyCount: number;
+  /** Suggestions the account took or passed on, one per card (T135); a build's cards are not counted. */
+  cardsJudged: number;
 }
 
 export interface AdminUserPage {
@@ -41,6 +43,7 @@ export const ADMIN_USER_SORTS = [
   "deck_count",
   "collection_count",
   "journey_count",
+  "cards_judged",
 ] as const;
 
 export type AdminUserSort = (typeof ADMIN_USER_SORTS)[number];
@@ -171,6 +174,9 @@ export const MAX_TAG_REASON_CHARS = 200;
 export const ADMIN_REC_MODES = ["add", "cut", "swap", "build"] as const;
 export type AdminRecMode = (typeof ADMIN_REC_MODES)[number];
 
+/** Lists recorded as shown with no decision on their cards: a build's cards are the app's picks (T135). */
+export const ADMIN_SHOWN_ONLY_MODES: readonly AdminRecMode[] = ["build"];
+
 /** The windows the accept-rate page offers, in days. */
 export const ADMIN_ACCEPT_RATE_DAYS = [7, 30, 90] as const;
 
@@ -184,7 +190,7 @@ export interface AdminAcceptRate {
   shown: number;
   accepted: number;
   declined: number;
-  /** accepted / shown; null when nothing was shown there. */
+  /** accepted / shown; null when nothing was shown there, or for a list with no decisions (`ADMIN_SHOWN_ONLY_MODES`). */
   acceptRate: number | null;
 }
 
@@ -234,6 +240,9 @@ export const ADMIN_SYNC_JOBS = [
   "precompute_global_pairs",
   "topdeck_entries",
   "precompute_ease",
+  "precompute_grade",
+  "manapool_prices",
+  "cardkingdom_prices",
 ] as const;
 
 /**

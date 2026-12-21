@@ -1,5 +1,5 @@
 import type { Bracket, DeckBudget, DeckInput, StatChoices } from "@mtg/core/contract";
-import { JOURNEY_PHASES, deckKey, type JourneyState } from "@mtg/core/journey";
+import { JOURNEY_PHASES, deckKey, isDeckPlacement, type DeckPlacement, type JourneyState } from "@mtg/core/journey";
 import { deckBudgetSchema, MAX_DECK_NAME_CHARS, statChoicesSchema } from "@mtg/core/schemas";
 import type { ImportedFrom } from "@/components/deck/use-deck-tool";
 
@@ -18,6 +18,8 @@ export interface SavedDeck {
   budget?: DeckBudget;
   /** The Tournament (cEDH) switch (v49), read only at bracket 5. Absent in decks remembered before it. */
   competitive?: boolean;
+  /** Who placed the deck's cards (T135), as the tool knew when it was remembered; absent in decks remembered before it. */
+  placement?: DeckPlacement;
   /**
    * The account deck this one is, once saved there or opened from there; absent for a deck only this browser holds.
    * A fresh visit to the paste screen offers back only a deck without one: a saved deck waits in My decks.
@@ -67,6 +69,7 @@ function readStored(): StoredDeck | null {
       (v.statChoices === undefined || statChoicesSchema.safeParse(v.statChoices).success) &&
       (v.budget === undefined || deckBudgetSchema.safeParse(v.budget).success) &&
       (v.competitive === undefined || typeof v.competitive === "boolean") &&
+      (v.placement === undefined || isDeckPlacement(v.placement)) &&
       (v.accountCode === undefined || (typeof v.accountCode === "string" && v.accountCode.length <= MAX_DECK_CODE_CHARS)) &&
       importedOk;
     return valid ? (v as unknown as StoredDeck) : null;
@@ -90,6 +93,7 @@ export function loadSavedDeck(): SavedDeck | null {
     statChoices,
     budget,
     competitive,
+    placement,
     accountCode,
   } = stored;
   return {
@@ -101,6 +105,7 @@ export function loadSavedDeck(): SavedDeck | null {
     ...(statChoices ? { statChoices } : {}),
     ...(budget ? { budget } : {}),
     ...(competitive === undefined ? {} : { competitive }),
+    ...(placement ? { placement } : {}),
     ...(accountCode ? { accountCode } : {}),
   };
 }

@@ -92,7 +92,13 @@ export async function listMyDecks(db: AuthClient, userId: string): Promise<Saved
       rows.flatMap((r) => [r.commander_1, r.commander_2, r.companion[0]?.card_id ?? null].filter((id): id is number => id !== null)),
     ),
   ];
-  const [cards, printings] = await Promise.all([fetchCardsById(db, shownIds), loadTilePrintings(db, rows.map((r) => r.id))]);
+  const [cards, printings] = await Promise.all([
+    fetchCardsById(db, shownIds),
+    loadTilePrintings(
+      db,
+      rows.map((r) => r.id),
+    ),
+  ]);
   // A tile's commanders and companion in the art their deck was saved with (v51).
   const shown = (deckId: string, section: string, id: number): CardSummary | undefined => {
     const card = cards.get(id);
@@ -164,7 +170,15 @@ export async function openSavedDeck(db: AuthClient, code: string, userId: string
     if (!card) return [];
     const printing = printings.get(deckPrintingKey(row.section, row.card_id));
     const listed = printing?.fromList ? { setCode: printing.setCode, collectorNumber: printing.collectorNumber } : {};
-    return [{ name: card.name, quantity: row.quantity, commander: row.section === "commander", companion: row.section === "companion", ...listed }];
+    return [
+      {
+        name: card.name,
+        quantity: row.quantity,
+        commander: row.section === "commander",
+        companion: row.section === "companion",
+        ...listed,
+      },
+    ];
   });
 
   return {
@@ -300,13 +314,16 @@ export async function saveDeck(
     statChoices?: StatChoices;
     budget?: DeckBudget;
     printings?: DeckPrinting[];
+    appPlaced?: CardId[];
+    playerChosen?: CardId[];
   },
 ): Promise<{ deckId: DeckId; code: string }> {
   const { data, error } = await db.rpc("save_deck", {
     p_deck_id: input.deckId ?? undefined,
     p_name: input.name,
-    // With the list's printings every row says which it names (null for none); save_deck picks the rest's.
-    p_cards: deckSaveRows(input.deck, input.printings),
+    // With the list's printings every row says which it names (null for none); save_deck picks the rest's. The rows of
+    // the app's cards and the player's own say which they are; the rest keep their stored marks.
+    p_cards: deckSaveRows(input.deck, input.printings, { app: input.appPlaced, player: input.playerChosen }),
     p_bracket: input.bracket ?? undefined,
     // Sent only when the player made choices: a save without them keeps the stored ones.
     ...(input.statChoices === undefined ? {} : { p_stat_choices: input.statChoices }),
@@ -401,6 +418,8 @@ export interface DeckForEdit {
   deck: DeckInput;
   /** Every card in the deck, for names and images. */
   cards: CardSummary[];
+  /** Explicit list choices can be restored even after an autosave deleted the card's row. */
+  listed: DeckPrinting[];
   /** Each commander's and the companion's artist, so the editor's header can credit the art it shows. */
   artists: Record<number, string | null>;
 }
@@ -448,11 +467,17 @@ export async function loadDeckForEdit(db: AuthClient, code: string, userId: stri
     },
     // Each card in the art the deck was saved with (v51); a card in two sections takes its first row's.
     cards: [...found.values()].map((row) => cardAsPrinting(toCardSummary(row), printingOf(row.id))),
+    listed: [...found.values()].flatMap((row) => {
+      const printing = printingOf(row.id);
+      return printing?.fromList ? [{ cardId: row.id as CardId, printingId: printing.printingId }] : [];
+    }),
     artists: Object.fromEntries(
-      kept.filter((r) => r.section !== "main").map((r) => {
-        const printing = printings.get(deckPrintingKey(r.section, r.card_id));
-        return [r.card_id, printing ? printing.artist : (found.get(r.card_id)?.artist ?? null)];
-      }),
+      kept
+        .filter((r) => r.section !== "main")
+        .map((r) => {
+          const printing = printings.get(deckPrintingKey(r.section, r.card_id));
+          return [r.card_id, printing ? printing.artist : (found.get(r.card_id)?.artist ?? null)];
+        }),
     ),
   };
 }

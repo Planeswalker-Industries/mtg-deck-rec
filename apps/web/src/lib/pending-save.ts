@@ -1,4 +1,5 @@
 import type { Bracket, CardId, DeckBudget, DeckInput, DeckPrinting, StatChoices } from "@mtg/core/contract";
+import { isDeckPlacement, type DeckPlacement } from "@mtg/core/journey";
 import { deckBudgetSchema, statChoicesSchema } from "@mtg/core/schemas";
 
 /**
@@ -19,6 +20,8 @@ export interface PendingSave {
   competitive?: boolean | undefined;
   /** The printings the decklist names (v51), saved with the deck. */
   printings?: DeckPrinting[] | undefined;
+  /** Who placed the deck's cards (T135), saved with the deck. */
+  placement?: DeckPlacement | undefined;
 }
 
 /** Where the deck tool is sent back to after signing in, to finish the save. */
@@ -75,6 +78,7 @@ export function takePendingSave(): PendingSave | null {
       ...(v.competitive === true ? { competitive: true } : {}),
       // Checked by the save's own schema; a malformed list here is dropped rather than failing the save.
       ...(Array.isArray(v.printings) ? { printings: v.printings } : {}),
+      ...(isDeckPlacement(v.placement) ? { placement: v.placement } : {}),
     };
   } catch {
     return null;

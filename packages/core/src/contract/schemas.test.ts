@@ -342,6 +342,18 @@ describe('fix, buyFor and stat choices (v35)', () => {
       false,
     );
   });
+
+  it("takes the app's and the player's cards only from the deck, never one card in both (v54)", () => {
+    const deck = { name: 'Deck', deck: { commanders: [1], cards: [{ cardId: 2, quantity: 1, section: 'main' }] }, isPublic: true };
+    const marked = parseInput(saveDeckInputSchema, { ...deck, appPlaced: [2] });
+    expect(marked.ok && marked.data.appPlaced).toEqual([2]);
+    expect(parseInput(saveDeckInputSchema, { ...deck, appPlaced: [] }).ok).toBe(true);
+    expect(parseInput(saveDeckInputSchema, { ...deck, appPlaced: [3] }).ok).toBe(false);
+    expect(parseInput(saveDeckInputSchema, { ...deck, appPlaced: Array.from({ length: MAX_DECK_ENTRIES + 1 }, () => 2) }).ok).toBe(false);
+    expect(parseInput(saveDeckInputSchema, { ...deck, playerChosen: [2] }).ok).toBe(true);
+    expect(parseInput(saveDeckInputSchema, { ...deck, playerChosen: [3] }).ok).toBe(false);
+    expect(parseInput(saveDeckInputSchema, { ...deck, appPlaced: [2], playerChosen: [2] }).ok).toBe(false);
+  });
 });
 
 describe('budgets (v37)', () => {

@@ -2,13 +2,13 @@
 
 import { useMemo, useState } from "react";
 import type { CardId, IsoDateTime } from "@mtg/core/contract";
-import { cartLines, cartTotal, shoppingList, type ShoppingLine, type ShoppingList } from "@mtg/core/shop";
-import { cartLinks } from "@/lib/affiliate";
+import { cartLines, cartTotal, shoppingList, type BuyLine, type ShoppingLine, type ShoppingList } from "@mtg/core/shop";
+import { useShownPrices } from "@/lib/shown-prices";
 
 export type CartScope = "round" | "deck";
 
 /**
- * The cart for one deck (T102): the shopping list, its TCGplayer carts and its total, with the scope and the lines the
+ * The cart for one deck (T102): the shopping list, the lines every store's Buy takes and its total, with the scope and the lines the
  * player removed. One value per deck view, so every surface that shows a total (the docked Deck stats bar, the Budget
  * line, the list's heading, Finish's top block) reads the same number as Buy sends.
  */
@@ -17,12 +17,19 @@ export interface ShoppingCart {
   list: ShoppingList | null;
   /** The list's lines in list order, every group's; empty while the collection is checked. */
   lines: readonly ShoppingLine[];
-  /** Mass Entry carts for the list's lines; empty when there is nothing to buy. */
-  carts: string[];
-  /** The cart total (`cartTotal`): every line of every cart. 0 while the collection is checked. */
+  /** The list's lines as Buy takes them; empty when there is nothing to buy. */
+  buyLines: BuyLine[];
+  /** The cart total (`cartTotal`) at the prices the lines show: every line of every cart. 0 while the collection is checked. */
   totalUsd: number;
   /** The newest price date among the lines. */
   asOf: IsoDateTime | null;
+  /**
+   * The same cart at TCGplayer's estimates, for the budget (Deck stats' money slot, its Budget line and their warnings):
+   * the build and every suggestion keep to the budget in those prices, so it is judged in them too, whatever store the
+   * visitor picked (CLAUDE.md: store choice never changes what is suggested).
+   */
+  budgetTotalUsd: number;
+  budgetAsOf: IsoDateTime | null;
   /** Whether the lines are the copies a collection doesn't supply. */
   fromCollection: boolean;
   /** Whether the player may pick "This round's cards | Whole deck" (only without a collection). */
@@ -78,7 +85,23 @@ export function useShoppingCart({
   // Until the player picks, the scope follows the round: a round that put nothing in has nothing to buy in round scope.
   const scope: CartScope = picked ?? defaultScope ?? (stableRoundIds.length > 0 ? "round" : "deck");
 
+  // Totals add the prices the cards show (the visitor's store, owner 2026-12-20), so the cart, Deck stats and the
+  // Budget line agree with the lines on screen. Buy's own per-store totals still start from the cards' estimates.
+  const entryCards = useMemo(() => entries.map((e) => e.card), [entries]);
+  const shownPriceOf = useShownPrices(entryCards);
   const list = useMemo(() => {
+    if (missing === undefined) return null;
+    const gone = new Set(removed);
+    return shoppingList({
+      entries: entries.filter((e) => !gone.has(e.card.id)),
+      missing,
+      roundIds: stableRoundIds,
+      scope: scopeToggle ? scope : "deck",
+      priceOf: shownPriceOf,
+    });
+  }, [entries, missing, stableRoundIds, scope, scopeToggle, removed, shownPriceOf]);
+  // The same list at TCGplayer's estimates (no `priceOf`), for the budget.
+  const budgetList = useMemo(() => {
     if (missing === undefined) return null;
     const gone = new Set(removed);
     return shoppingList({
@@ -89,15 +112,17 @@ export function useShoppingCart({
     });
   }, [entries, missing, stableRoundIds, scope, scopeToggle, removed]);
   const lines = useMemo(() => list?.groups.flatMap((g) => g.lines) ?? [], [list]);
-  const carts = useMemo(() => (list ? cartLinks(cartLines(list)) : []), [list]);
+  const buyLines = useMemo(() => (list ? cartLines(list) : []), [list]);
   const lastId = removed[removed.length - 1];
 
   return {
     list,
     lines,
-    carts,
+    buyLines,
     totalUsd: list ? cartTotal(list) : 0,
     asOf: list?.asOf ?? null,
+    budgetTotalUsd: budgetList ? cartTotal(budgetList) : 0,
+    budgetAsOf: budgetList?.asOf ?? null,
     fromCollection: missing !== null && missing !== undefined,
     scopeToggle,
     scope,

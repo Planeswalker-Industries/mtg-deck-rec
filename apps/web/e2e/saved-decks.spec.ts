@@ -77,6 +77,13 @@ test("saves a deck with its last edit, the deckbuilder saves every change, and t
   await signet.click();
   await expect(signet).toHaveCount(0);
   await expect(page.getByText("All changes saved")).toBeVisible({ timeout: 30_000 });
+  // Undo and redo still work after an autosave, and each goes through the same save path.
+  await page.getByRole("button", { name: "Undo removing Arcane Signet" }).click();
+  await expect(signet).toBeVisible();
+  await expect(page.getByText("All changes saved")).toBeVisible({ timeout: 30_000 });
+  await page.getByRole("button", { name: "Redo removing Arcane Signet" }).click();
+  await expect(signet).toHaveCount(0);
+  await expect(page.getByText("All changes saved")).toBeVisible({ timeout: 30_000 });
   // The account has it: a fresh load no longer has the card.
   await page.reload();
   await expect(anyRemove).toBeVisible({ timeout: 30_000 });
@@ -387,7 +394,11 @@ test("a saved deck page offers its missing cards to buy", async ({ page, request
   const missing = page.getByRole("region", { name: "Complete This Deck!" });
   await expect(missing).toBeVisible({ timeout: 30_000 });
   await expect(missing.getByText(/^\d+ cards? missing from your collection\.$/)).toBeVisible();
-  await expect(missing.getByRole("link", { name: /^\$[\d,.]+ on TCGplayer$/ })).toHaveAttribute("rel", /sponsored/);
+  // Buy names its store: whichever is on and has the lowest total.
+  await expect(missing.getByRole("link", { name: /^\$[\d,.]+ on (TCGplayer|Mana Pool|Card Kingdom)$/ })).toHaveAttribute(
+    "rel",
+    /sponsored/,
+  );
   // Assemble partners Buy; the owner has a collection, so the header offers no upload.
   await expect(missing.getByRole("link", { name: "Assemble", exact: true })).toHaveAttribute("href", /\/assemble$/);
   await expect(page.getByRole("link", { name: "Upload collection" })).toHaveCount(0);

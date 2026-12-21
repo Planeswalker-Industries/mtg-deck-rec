@@ -15,7 +15,6 @@ import { ArtHeader } from "@/components/ui/art-header";
 import { ErrorText } from "@/components/ui/error-text";
 import { buttonVariants } from "@/components/ui/button";
 import { displayName } from "@/lib/cards";
-import { asOfSuffix, fromPrice } from "@/lib/format";
 import { emptySwapMessage } from "@/lib/labels";
 import { CARD_PAGE_ALTERNATIVES } from "@/lib/server/card-page";
 import { logError } from "@/lib/server/error-log";
@@ -23,8 +22,9 @@ import { getCardAlternatives, getCardPage, getCorpusCredits } from "@/lib/server
 import { cardDescription, cardTitle } from "@/lib/seo-text";
 import { shareMetadata } from "@/lib/share-metadata";
 import { NOT_INDEXED } from "@/lib/server/indexing";
-import { AFFILIATE_DISCLOSURE, SEAL_BUTTON, TEXT_LINK, LABEL_TITLE, PAGE_TITLE, SECTION_TITLE, UPGRADE_DECK_HREF } from "@/lib/constants";
-import { affiliateOn, cardBuyLink, OUTBOUND } from "@/lib/affiliate";
+import { AFFILIATE_DISCLOSURE, TEXT_LINK, LABEL_TITLE, PAGE_TITLE, SECTION_TITLE, UPGRADE_DECK_HREF } from "@/lib/constants";
+import { affiliateOn, cardBuyLink } from "@/lib/affiliate";
+import { CardBuy } from "@/components/cards/card-buy";
 import { PriceLink } from "@/components/cards/price-link";
 import { DeckSources } from "@/components/cards/deck-sources";
 import { Sheet, SHEET_STACK } from "@/components/ui/sheet";
@@ -166,16 +166,12 @@ async function CardDetails({ params }: Pick<PageProps<"/card/[slug]">, "params">
                 </li>
               )}
               <li className="flex flex-wrap items-center gap-2">
-                {card.price ? (
-                  <>
-                    <a href={cardBuyLink(card.name, tcgplayerProductIds[card.id])} {...OUTBOUND} className={SEAL_BUTTON}>
-                      <span className="font-mono">{fromPrice(card.price)}</span> on TCGplayer
-                    </a>
-                    <span className="font-mono text-muted-foreground">{asOfSuffix(card.price.asOf)}</span>
-                  </>
-                ) : (
-                  <span className="font-mono">{fromPrice(card.price)}</span>
-                )}
+                <CardBuy
+                  cardId={card.id}
+                  name={card.name}
+                  price={card.price ?? null}
+                  tcgplayerHref={cardBuyLink(card.name, tcgplayerProductIds[card.id])}
+                />
               </li>
             </ul>
 
@@ -279,7 +275,7 @@ async function SimilarCards({ card, identityMask, name }: { card: CardSummary; i
                 ),
               }
             : {}),
-          footer: <PriceLink name={s.card.name} price={s.card.price} productId={tcgplayerProductIds[s.card.id]} />,
+          footer: <PriceLink cardId={s.card.id} name={s.card.name} price={s.card.price} productId={tcgplayerProductIds[s.card.id]} />,
         };
       })}
     />

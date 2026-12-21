@@ -4,9 +4,10 @@ import { memo, useEffect, useRef, useState, type PointerEvent as ReactPointerEve
 import { createPortal } from "react-dom";
 import Image from "next/image";
 import { Check, Crown, Minus, Plus, Repeat2, Trash2 } from "lucide-react";
-import type { CardSummary } from "@mtg/core/contract";
+import type { CardSummary, Finish } from "@mtg/core/contract";
 import { cn } from "cn";
 import { useShownCard } from "./card-printings";
+import { FoilCard, FoilGlint, glintTimeline, reflects } from "./foil-card";
 import { DealtCard } from "./dealt-card";
 import { usePlateInk } from "./use-plate-ink";
 import { ZoomableCard, type ZoomPrintings } from "@/components/cards/card-zoom";
@@ -104,6 +105,7 @@ export const CardPlate = memo(function CardPlate({
   onSwipeAway,
   className,
   tourTarget,
+  finish,
   printings,
   href,
   leaving = false,
@@ -114,6 +116,11 @@ export const CardPlate = memo(function CardPlate({
   onGone?: (() => void) | undefined;
   /** The card's page, opened from the enlarged card (not where the plate is a choice, `onSelect`). */
   href?: string | undefined;
+  /**
+   * The owned copy's finish: a foil or etched one glints over the row's art while the page scrolls, and shines and tilts
+   * in the hover preview and the enlarged card.
+   */
+  finish?: Finish | undefined;
   /** Printings the enlarged card flips through (the collection's owned printings). */
   printings?: (() => ZoomPrintings | undefined) | undefined;
   /** The plate's `data-tour` id, for the tours: on the part a tap selects or enlarges, never the row's buttons. */
@@ -220,6 +227,8 @@ export const CardPlate = memo(function CardPlate({
           )}
         >
           <Image src={art} alt="" fill unoptimized sizes="240px" className="object-cover object-[center_30%]" />
+          {/* Inside the art, so its fade and the brush's painting reach the glint too. */}
+          <FoilGlint finish={finish} />
         </span>
       )}
       {found && (
@@ -258,6 +267,7 @@ export const CardPlate = memo(function CardPlate({
         mark === "cut" && "border-l-4 border-l-cut",
         mark === "add" && "border-l-4 border-l-add",
         onSwipeAway && "touch-pan-y",
+        glintTimeline(finish),
         className,
       )}
       style={dragX !== 0 ? { transform: `translateX(${dragX}px)` } : undefined}
@@ -287,6 +297,7 @@ export const CardPlate = memo(function CardPlate({
           card={card}
           hover={false}
           tourTarget={tourTarget}
+          finish={finish}
           printings={printings}
           href={href}
           // A row doesn't lift under the pointer like a loose card: the floating preview is its hover.
@@ -327,10 +338,13 @@ export const CardPlate = memo(function CardPlate({
         createPortal(
           <div
             aria-hidden
-            className={`pointer-events-none fixed z-60 ${CARD_CORNERS} shadow-lift`}
+            // A foil casts its own shadow, which moves with its tilt (`FoilCard`): one shadow, not two.
+            className={cn("pointer-events-none fixed z-60", CARD_CORNERS, !reflects(finish) && "shadow-lift")}
             style={{ top: preview.top, left: preview.left, width: PREVIEW_WIDTH_PX }}
           >
-            <DealtCard card={card} variant="normal" alt="" sizes={`${PREVIEW_WIDTH_PX}px`} eager alwaysTurn />
+            <FoilCard finish={finish} interactive>
+              <DealtCard card={card} variant="normal" alt="" sizes={`${PREVIEW_WIDTH_PX}px`} eager alwaysTurn />
+            </FoilCard>
           </div>,
           document.body,
         )}

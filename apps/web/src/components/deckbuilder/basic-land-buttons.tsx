@@ -38,48 +38,58 @@ function basicLand(name: string): Promise<CardSummary | null> {
  * commander.
  */
 export function BasicLandButtons({ identity, onAdd }: { identity: string | undefined; onAdd: (card: CardSummary) => void }) {
-  const [lands, setLands] = useState<CardSummary[]>([]);
-  const colors = identity === undefined ? [] : identity === "" ? ["C"] : [...identity];
-  const key = colors.join("");
+  if (identity === undefined) return null;
+  return (
+    <div role="group" aria-label="Add a basic land" className="ml-auto flex items-center gap-3 empty:hidden sm:gap-1">
+      {[...(identity || "C")].map((color) => (
+        <BasicLandButton key={color} color={color} onAdd={onAdd} />
+      ))}
+    </div>
+  );
+}
+
+/** Keyed by colour so a commander change drops incompatible lands immediately, even during a lookup. */
+function BasicLandButton({ color, onAdd }: { color: string; onAdd: (card: CardSummary) => void }) {
+  const [land, setLand] = useState<CardSummary | null>(null);
+  const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
+    const name = BASIC_LANDS[color];
+    if (!name) return;
     let current = true;
-    void Promise.all(
-      key
-        .split("")
-        .filter(Boolean)
-        .map((color) => basicLand(BASIC_LANDS[color] ?? "")),
-    ).then((found) => {
-      if (current) setLands(found.filter((card): card is CardSummary => card !== null));
+    void basicLand(name).then((card) => {
+      if (current) setLand(card);
     });
     return () => {
       current = false;
     };
-  }, [key]);
+  }, [color]);
 
-  if (lands.length === 0) return null;
+  if (!land) return null;
   return (
-    <div role="group" aria-label="Add a basic land" className="ml-auto flex items-center gap-1">
-      {lands.map((land) => {
-        const color = Object.keys(BASIC_LANDS).find((c) => BASIC_LANDS[c] === land.name) ?? "C";
-        return (
-          <button
-            key={land.id}
-            type="button"
-            aria-label={`Add a ${land.name}`}
-            title={`Add a ${land.name}`}
-            onClick={() => onAdd(land)}
-            className={cn(
-              PHONE_HIT_AREA,
-              "flex size-8 items-center justify-center rounded-full border border-seam transition-[border-color,transform] duration-180 ease-table",
-              "hover:border-primary active:translate-y-px",
-              FOCUS_RING,
-            )}
-          >
-            <Image src={MANA_SYMBOL_URL(color)} alt="" width={SYMBOL_PX} height={SYMBOL_PX} unoptimized className="size-5" />
-          </button>
-        );
-      })}
-    </div>
+    <button
+      type="button"
+      aria-label={`Add ${land.name}`}
+      title={`Add ${land.name}`}
+      onClick={() => onAdd(land)}
+      className={cn(
+        PHONE_HIT_AREA,
+        "flex size-8 items-center justify-center rounded-full border border-seam text-sm font-semibold text-primary",
+        "transition-[border-color,transform] duration-180 ease-table hover:border-primary active:translate-y-px",
+        FOCUS_RING,
+      )}
+    >
+      {/* Keep the mana letter readable until the CDN delivers the symbol, including offline. */}
+      {!loaded && color}
+      <Image
+        src={MANA_SYMBOL_URL(color)}
+        alt=""
+        width={SYMBOL_PX}
+        height={SYMBOL_PX}
+        unoptimized
+        onLoad={(event) => setLoaded(event.currentTarget.naturalWidth > 0)}
+        className={cn("size-5", !loaded && "absolute opacity-0")}
+      />
+    </button>
   );
 }

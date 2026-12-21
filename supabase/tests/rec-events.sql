@@ -1,4 +1,5 @@
--- Live accept rate (T065): record_rec_event, its keying and checks, re-keying on account deletion, admin_rec_accept_rates.
+-- Live accept rate (T065): record_rec_event, its keying and checks, re-keying on account deletion, admin_rec_accept_rates;
+-- cards judged and Build's shown-only logging (T135).
 -- Runs in a transaction and rolls back, so it leaves nothing behind.
 \set ON_ERROR_STOP on
 begin;
@@ -113,6 +114,54 @@ reset role;
 select chk('signed in, keyed by the account',
   (select bool_and(voter_key = 'u:00000000-0000-4000-8000-0000000065a1' and user_id = '00000000-0000-4000-8000-0000000065a1')
    from public.rec_events where batch_id = '00000000-0000-4000-8000-00000000b002'));
+
+-- Cards judged (T135): one per decision inserted for a signed-in player; never a list shown, a repeat, a changed
+-- decision, a signed-out visitor or a build. Batch b004's places are past the accept-rate window checked below.
+select chk('a signed-in decision counts one card judged; the list shown counts none',
+  (select cards_judged = 1 from public.profiles where id = '00000000-0000-4000-8000-0000000065a1'));
+set local role service_role;
+select public.record_rec_event('visitor-2', '00000000-0000-4000-8000-00000000b004', 'declined', 'cut', array[41], 50::smallint, null, array[1], 2::smallint, 'none', null, '00000000-0000-4000-8000-0000000065a1');
+select public.record_rec_event('visitor-2', '00000000-0000-4000-8000-00000000b004', 'declined', 'cut', array[41], 50::smallint, null, array[1], 2::smallint, 'none', null, '00000000-0000-4000-8000-0000000065a1');
+select public.record_rec_event('visitor-2', '00000000-0000-4000-8000-00000000b004', 'accepted', 'cut', array[41], 50::smallint, null, array[1], 2::smallint, 'none', null, '00000000-0000-4000-8000-0000000065a1');
+reset role;
+select chk('a repeated or changed decision on the same card counts once',
+  (select cards_judged = 2 from public.profiles where id = '00000000-0000-4000-8000-0000000065a1'));
+set local role service_role;
+select public.record_rec_event('visitor-2', '00000000-0000-4000-8000-00000000b004', 'accepted', 'cut', array[42], 51::smallint, null, array[1], 2::smallint, 'none', null, '00000000-0000-4000-8000-0000000065a1');
+reset role;
+select chk('a decision on another card counts again',
+  (select cards_judged = 3 from public.profiles where id = '00000000-0000-4000-8000-0000000065a1'));
+create temp table judged_before as select sum(cards_judged) as n from public.profiles;
+set local role service_role;
+select public.record_rec_event('visitor-3', '00000000-0000-4000-8000-00000000b004', 'accepted', 'cut', array[43], 52::smallint, null, array[1], 2::smallint, 'none');
+reset role;
+select chk('a signed-out visitor''s decision counts on no profile',
+  (select sum(cards_judged) from public.profiles) = (select n from judged_before)
+  and exists (select 1 from public.rec_events where voter_key = 'v:visitor-3'));
+
+-- Build logs the list it showed and no decision on its cards.
+set local role service_role;
+select public.record_rec_event('visitor-2', '00000000-0000-4000-8000-00000000b003', 'shown', 'build', array[31, 32], null, null, array[1], 3::smallint, 'none', null, '00000000-0000-4000-8000-0000000065a1');
+select public.record_rec_event('visitor-2', '00000000-0000-4000-8000-00000000b003', 'accepted', 'build', array[31], 0::smallint, null, array[1], 3::smallint, 'none', null, '00000000-0000-4000-8000-0000000065a1');
+reset role;
+select chk('a build''s list shown is kept; a decision on its cards writes nothing and counts nothing',
+  (select count(*) = 1 and bool_and(kind = 'shown') from public.rec_events where batch_id = '00000000-0000-4000-8000-00000000b003')
+  and (select cards_judged = 3 from public.profiles where id = '00000000-0000-4000-8000-0000000065a1'));
+
+-- A player can rename themselves but not set their own count.
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub": "00000000-0000-4000-8000-0000000065a1", "role": "authenticated"}', true);
+update public.profiles set display_name = 'Events Player' where id = '00000000-0000-4000-8000-0000000065a1';
+do $$
+begin
+  update public.profiles set cards_judged = 999 where id = '00000000-0000-4000-8000-0000000065a1';
+  insert into t values ('a player cannot set their own cards judged', false, 'no error');
+exception when insufficient_privilege then
+  insert into t values ('a player cannot set their own cards judged', true, '');
+end $$;
+reset role;
+select chk('a player can still set their display name',
+  (select display_name = 'Events Player' and cards_judged = 3 from public.profiles where id = '00000000-0000-4000-8000-0000000065a1'));
 
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub": "00000000-0000-4000-8000-0000000065a2", "role": "authenticated"}', true);

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseBracketRules } from '@mtg/core/commander';
 import type { BracketData } from './bracket-data';
-import { TOPDECK_SOURCE, type CatalogCard, type CorpusConfig, type CorpusDeck } from './corpus';
+import { countedCardIds, TOPDECK_SOURCE, type CatalogCard, type CorpusConfig, type CorpusDeck } from './corpus';
 import { bandStatRows, cardStatRows, globalCardCounts, identityBands, keyGroupStats, keyStatRows, tallyDecks } from './key-stats';
 
 /** Mono-blue: every card and commander below fits it. */
@@ -19,6 +19,10 @@ const DUAL = 30;
 const OTHER_COMMANDER = 3;
 /** A tracked role, for role profiles. */
 const RAMP = 'ramp-role';
+/** A player's deck for T135: 99 cards, the first 60 of them placed by the app. */
+const DECK_CARD_IDS = Array.from({ length: 99 }, (_, i) => 1000 + i);
+const APP_PLACED = DECK_CARD_IDS.slice(0, 60);
+const CHOSEN = DECK_CARD_IDS.slice(60);
 
 const card = (id: number, over: Partial<CatalogCard> = {}): CatalogCard => ({
   id,
@@ -48,6 +52,7 @@ const catalog = new Map<number, CatalogCard>(
     card(OTHER_COMMANDER, { canBeCommander: true, statType: 'creature' }),
     ...GAME_CHANGERS.map((id) => card(id, { gameChanger: true, manaValue: 3, statType: 'artifact' })),
     card(DUAL, { isLand: true, manaValue: 0, statType: null }),
+    ...DECK_CARD_IDS.map((id) => card(id)),
   ].map((c) => [c.id, c]),
 );
 
@@ -246,5 +251,72 @@ describe('bracket group shapes (T143)', () => {
       basicLandCount: r.basic_land_count,
     }));
     expect(keyGroupStats(t.keys.get(String(COMMANDER))!)).toEqual(parsed);
+  });
+});
+
+describe("a player's deck counts through the cards its owner chose (T135)", () => {
+  const roles = new Map<number, string[]>(DECK_CARD_IDS.map((id) => [id, [RAMP]]));
+  const tallyWithRoles = (decks: readonly CorpusDeck[]) => tallyDecks(stream(decks), catalog, config(false), roles, brackets);
+  const OTHER = deck('archidekt', [PONDER, RHYSTIC, DUAL, CHOSEN[0]!, APP_PLACED[0]!], { basicLands: 30 });
+  const PLAYER = deck('user', DECK_CARD_IDS, { appPlacedIds: APP_PLACED, basicLands: 1 });
+  const rowsByCard = (t: Awaited<ReturnType<typeof tallyWithRoles>>) =>
+    new Map(cardStatRows(t.keys, catalog, new Map(), 1).map((r) => [r.card_id, r]));
+  const profiles = (row: ReturnType<typeof keyStatRows>[number] | undefined) => {
+    const { deck_count: _d, source_counts: _s, deck_months: _m, bracket_counts: _b, ...rest } = row!;
+    return rest;
+  };
+
+  it("adds to the chosen cards' counts and the commander's deck count, and to no marked card's count", async () => {
+    const without = await tallyWithRoles([OTHER]);
+    const t = await tallyWithRoles([OTHER, PLAYER]);
+    expect(t.keys.get(String(COMMANDER))?.decks).toBe(2);
+    expect(t.eligibleDecks).toBe(2);
+    const before = rowsByCard(without);
+    const after = rowsByCard(t);
+    for (const id of CHOSEN) expect(after.get(id)?.decks_with).toBe((before.get(id)?.decks_with ?? 0) + 1);
+    for (const id of APP_PLACED) expect(after.get(id)?.decks_with ?? 0).toBe(before.get(id)?.decks_with ?? 0);
+    // A marked card the deck's commander's other decks run keeps their count, over one more eligible deck.
+    expect(after.get(APP_PLACED[0]!)?.eligible_decks).toBe(2);
+  });
+
+  it("adds to no profile: roles, curve, types and lands are the other decks'", async () => {
+    const without = await tallyWithRoles([OTHER]);
+    const t = await tallyWithRoles([OTHER, PLAYER]);
+    expect(profiles(keyStatRows(t.keys)[0])).toEqual(profiles(keyStatRows(without.keys)[0]));
+    const bandProfiles = (x: typeof t) => bandStatRows(x.keys).map(({ deck_count: _d, ...row }) => row);
+    expect(bandProfiles(t)).toEqual(bandProfiles(without));
+    expect(bandStatRows(t.keys).reduce((n, r) => n + r.deck_count, 0)).toBe(2);
+  });
+
+  it('leaves a key or group whose every deck is marked unknown: no land target of 0, no group row', async () => {
+    const t = await tallyWithRoles([PLAYER]);
+    const row = keyStatRows(t.keys)[0];
+    expect(row?.deck_count).toBe(1);
+    expect(row?.land_count).toBeNull();
+    expect(row?.basic_land_count).toBeNull();
+    expect(bandStatRows(t.keys)).toEqual([]);
+    expect(keyGroupStats(t.keys.get(String(COMMANDER))!)).toEqual([]);
+  });
+
+  it('reads the whole deck for its bracket', async () => {
+    const built = deck('user', [PONDER, ...GAME_CHANGERS], { appPlacedIds: GAME_CHANGERS });
+    const t = await tallyWithRoles([built]);
+    expect(t.keys.get(String(COMMANDER))?.bands.slice(0, 3)).toEqual([0, 0, 1]);
+    expect(rowsByCard(t).has(GAME_CHANGERS[0]!)).toBe(false);
+  });
+
+  it('counts a deck with no marks as before, whether the marks are null, empty or absent', async () => {
+    const plain = await tallyWithRoles([OTHER, deck('user', DECK_CARD_IDS, { sourceDeckId: 'p', contentHash: 'p' })]);
+    for (const appPlacedIds of [null, []]) {
+      const t = await tallyWithRoles([OTHER, deck('user', DECK_CARD_IDS, { sourceDeckId: 'p', contentHash: 'p', appPlacedIds })]);
+      expect(keyStatRows(t.keys)).toEqual(keyStatRows(plain.keys));
+      expect(cardStatRows(t.keys, catalog, new Map(), 1)).toEqual(cardStatRows(plain.keys, catalog, new Map(), 1));
+    }
+  });
+
+  it("subtracts the marks in the deck's order (countedCardIds)", () => {
+    expect(countedCardIds({ cardIds: [5, 3, 9, 1], appPlacedIds: [9, 5] })).toEqual([3, 1]);
+    expect(countedCardIds({ cardIds: [5, 3], appPlacedIds: null })).toEqual([5, 3]);
+    expect(countedCardIds({ cardIds: [5, 3], appPlacedIds: [5, 3] })).toEqual([]);
   });
 });

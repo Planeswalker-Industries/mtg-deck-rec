@@ -5,6 +5,7 @@ import { readJsonl, type JsonlStats } from '../lib/jsonl';
 import { printingAliases, type PrintingAliasKind } from '../lib/printing-aliases';
 import { isThemeCard, NON_DECK_LAYOUTS, type ScryfallCard } from '../lib/scryfall-card';
 import { finishRun, heartbeat, startRun } from '../lib/sync-runs';
+import { MEMORABILIA_SET_TYPE } from '@mtg/core/worker';
 
 interface ScryfallPrinting extends ScryfallCard {
   set: string;
@@ -301,7 +302,8 @@ export async function syncPrintings({ force = false }: { force?: boolean } = {})
             from stg_printings s
             join public.cards c on c.oracle_id = s.oracle_id and c.deleted_at is null
             cross join lateral (values (s.usd, 'nonfoil', 0), (s.usd_foil, 'foil', 1), (s.usd_etched, 'etched', 2)) as x (usd, finish, preference)
-            where x.usd is not null
+            -- A printing no deck plays (Collectors' Edition, gold borders) is never the price to buy a card at.
+            where x.usd is not null and s.set_type <> ${MEMORABILIA_SET_TYPE}
             -- The printing id breaks price ties, so a rerun picks the same printing and writes nothing.
             order by c.id, x.preference, x.usd, s.id
           ),

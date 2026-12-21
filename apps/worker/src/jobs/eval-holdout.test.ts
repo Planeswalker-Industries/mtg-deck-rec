@@ -18,6 +18,7 @@ import {
   buildCards,
   buildTraining,
   topdeckDecks,
+  trainingPairs,
   unreadCandidateKeys,
   type Data,
   type EvalDeck,
@@ -137,6 +138,39 @@ describe('nearCopies', () => {
     expect(nearCopies(fallback!.copies, DECKS[0]!, JACCARD)).toEqual(DECKS.slice(0, 2));
     expect(nearCopies(fallback!.copies, DECKS[2]!, JACCARD)).toEqual([]);
   });
+
+  it('fits on the cards players chose, and finds near copies on the whole lists (T135)', async () => {
+    const fitted: (readonly number[])[][] = [];
+    const deck: EvalDeck = {
+      id: 'user:1',
+      source: 'user',
+      sourceDeckId: '1',
+      key: '1',
+      commanderIds: [1],
+      identity: 2,
+      month: '2026-06',
+      cardIds: DECKS[0]!,
+      appPlacedIds: [2, 4],
+      basicLands: 0,
+      contentHash: 'u1',
+    };
+    const fit = evalEaseModels(
+      {
+        async fit(cards, options) {
+          fitted.push([...cards]);
+          const gram = easeGram(cards, options);
+          if (!gram) return null;
+          invertSpdInPlace(gram.g, gram.n);
+          return easeModelOf(gram, gram.g);
+        },
+      },
+      new Map([[deck.key, [deck, { ...deck, id: 'b', appPlacedIds: undefined }]]]),
+      { lambdaShare: 0.25, minSupport: 1, maxItems: 8, minDecks: 1 },
+    );
+    const model = await fit(deck.key, deck.identity);
+    expect(fitted[0]).toEqual([[1, 3], DECKS[0]]);
+    expect(nearCopies(model!.copies, DECKS[0]!, JACCARD)).toEqual([DECKS[0], DECKS[0]]);
+  });
 });
 
 describe('aggregate with the cedh group (T139)', () => {
@@ -220,6 +254,16 @@ describe('aggregate with the cedh group (T139)', () => {
     );
   });
 
+  it("counts a player's deck through the cards its owner chose, as the tally does (T135)", () => {
+    const without = aggregate(players, data, brackets).get(String(COMMANDER))!;
+    const built = { ...deck('user', COMMANDER, [PONDER, RHYSTIC]), appPlacedIds: [RHYSTIC] };
+    const withBuilt = aggregate([...players, built], data, brackets).get(String(COMMANDER))!;
+    expect(withBuilt.decks).toBe(without.decks + 1);
+    expect(withBuilt.profiled).toBe(without.profiled);
+    expect(withBuilt.cards.get(PONDER)).toBe((without.cards.get(PONDER) ?? 0) + 1);
+    expect(withBuilt.cards.get(RHYSTIC)).toBe(without.cards.get(RHYSTIC));
+  });
+
   it('counts a key only TopDeck decks lead nowhere, as the tally does', () => {
     const aggregates = aggregate(players, data, brackets, tournament);
     expect(aggregates.has(String(CEDH_ONLY))).toBe(false);
@@ -282,5 +326,34 @@ describe('unreadCandidateKeys', () => {
     expect(unreadCandidateKeys({ scoring: { build: {} } }, quick)).toBeNull();
     expect(unreadCandidateKeys(null, quick)).toBeNull();
     expect(unreadCandidateKeys({ scoring: { build: null } }, quick)).toBeNull();
+  });
+});
+
+describe('trainingPairs (T135)', () => {
+  const SETTINGS = { shrinkAlpha: 10, minSupport: 2, minShare: 0, liftFloor: 1.01, maxPartners: 50, globalMinDecks: 2 };
+  const data = { catalog: new Map(), facts: new Map() } as unknown as Data;
+  const deck = (id: number, cardIds: number[], appPlacedIds?: number[]): EvalDeck => ({
+    id: `user:${id}`,
+    source: 'user',
+    sourceDeckId: String(id),
+    key: '1',
+    commanderIds: [1],
+    identity: 0,
+    month: '2026-06',
+    cardIds,
+    ...(appPlacedIds ? { appPlacedIds } : {}),
+    basicLands: 0,
+    contentHash: String(id),
+  });
+  const others = [deck(1, [10, 11, 12]), deck(2, [10, 11]), deck(3, [10, 11]), deck(4, [12, 13]), deck(5, [12, 13])];
+  const pairsOf = (decks: EvalDeck[]) => {
+    const pairs = trainingPairs(decks, new Map([['1', decks]]), data, SETTINGS);
+    return { global: pairs.global, own: pairs.ownFor('1') };
+  };
+
+  it("counts a player's deck as if the cards the app placed weren't in it", () => {
+    const marked = pairsOf([...others, deck(6, [10, 11, 12, 13], [12, 13])]);
+    expect(marked).toEqual(pairsOf([...others, deck(6, [10, 11])]));
+    expect(marked).not.toEqual(pairsOf([...others, deck(6, [10, 11, 12, 13])]));
   });
 });

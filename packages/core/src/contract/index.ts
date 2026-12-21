@@ -8,4 +8,5 @@ export type * from './account';
 export type * from './transport';
 export type * from './commander-requests';
 export type * from './client-errors';
+export type * from './shop';
 export { CONTRACT_VERSION } from './version';

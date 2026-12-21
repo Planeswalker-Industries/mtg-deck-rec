@@ -149,7 +149,7 @@ async function CommanderDetails({ params }: Pick<PageProps<"/commander/[slug]">,
                 </span>
               ),
               // Outside the pocket (a tap enlarges the card): the price buys it, through the affiliate link.
-              footer: <PriceLink name={s.card.name} price={s.card.price} productId={tcgplayerProductIds[s.card.id]} />,
+              footer: <PriceLink cardId={s.card.id} name={s.card.name} price={s.card.price} productId={tcgplayerProductIds[s.card.id]} />,
             }))}
           />
         </Sheet>
