@@ -43,9 +43,9 @@ import { affinityTracker, deckAffinity, type DeckCardWeight, type PairLifts } fr
 import type { ScoringConfig } from './config';
 import { commanderShare, corpusComponent, neutralCorpusValue, shrunkInclusion } from './corpus';
 import { effectiveCapUsd, withinBudget } from './budget';
-import { bracketExclusions, overBracket, supportsFinish, winRoutes, type WinPlan, type DeckBracketFacts } from './combos';
+import { bracketExclusions, comboUnits, overBracket, supportsFinish, winRoutes, type WinPlan, type DeckBracketFacts } from './combos';
 import type { RoleTarget } from './cut';
-import { curveBucket, curveShortfall, deckCurve, isFrontLand, statCardType } from './curve';
+import { curveBucket, curveShortfall, deckCurve, isFrontLand, statCardType, type StatCardType } from './curve';
 import { CURVE_CARDS_OFF_MAX, CURVE_LINE, curveCardsOff } from '../journey/deck-tally';
 import { manaLetters, type ManaCard, type ManaEntry } from '../journey/mana-base';
 import {
@@ -225,6 +225,8 @@ export interface LandEntry {
 const ENTERS_UNTAPPED = 0;
 const ENTERS_MAYBE_TAPPED = 1;
 const ENTERS_TAPPED = 2;
+/** Deck stats' creature line: its target is the board a win route chosen before the fill reads (T130). */
+const CREATURE_TYPE: StatCardType = 'creature';
 
 export interface BuildInput {
   /** Include route diagnostics in offline evaluations. */
@@ -674,63 +676,39 @@ export function buildDeck(input: BuildInput): BuildRanking {
   const openNonland = openPool.filter((id) => !isLand(id));
   const openLands = openPool.filter(isLand);
 
-  // Power first (T144): at bracket 3 and up the bracket's Game Changers go in before roles, card types and the curve,
-  // best first and above the quality floor, so those fills can't crowd them out. Nothing a build takes is taken out
-  // again, and they count toward every line after them. The win route follows the roles (it reads the board they make)
-  // and still comes before card types and the curve.
-  if (bracket >= 3) phase(nonlandPool, nonlandRoom, 'pick', floor, { only: isGameChanger, anyBand: true });
-
-  // Role quotas, the role furthest under its target first; a role nothing left can fill is done.
-  const quota = (t: RoleTarget) => (input.roleFill === 'lowEdge' ? Math.ceil(lowerEdge(t.target)) : Math.round(t.target));
-  const done = new Set<string>();
-  for (;;) {
-    const filled = (t: RoleTarget) => (roleCounts.get(t.roleId) ?? 0) / t.target;
-    const short = targets
-      .filter((t) => t.target > 0 && !done.has(t.roleId) && (roleCounts.get(t.roleId) ?? 0) < quota(t))
-      .sort((a, b) => filled(a) - filled(b) || a.roleId.localeCompare(b.roleId));
-    const role = short[0];
-    if (!role || !nonlandRoom()) break;
-    const before = deck.length;
-    const once = () => nonlandRoom() && deck.length === before;
-    // A role matters more than a card type's band: an over-band card still fills it when nothing else can.
-    const rule: PhaseRule = { only: (id) => (roles.get(id) ?? []).includes(role.roleId), anyBand: true };
-    phase(nonlandPool, once, 'pick', null, rule);
-    // A role opened to buying goes on from unowned cards once the collection has no more.
-    if (deck.length === before && buys(role.roleId)) phase(openNonland, once, 'fill', null, rule);
-    if (deck.length === before) done.add(role.roleId);
-  }
-  // Reserve the route as a unit. Neither a rejected line nor one of its
-  // prerequisites may consume a slot, a Game Changer or part of the budget.
-  if (bracket >= 3) {
-    const type = (id: number) => cards.get(id)?.summary.typeLine ?? '';
-    const exactCopy = (id: number) =>
-      !availability ||
-      pickScores.get(id)?.card.id === id ||
-      (!inDeck.has(id) && cards.has(id) && owningOf(cards.get(id) as RankCard, availability, standIns).summary.id === id);
-    const canBuy = (id: number) =>
-      budgeted || (roles.get(id) ?? []).some(buys) || (!isLand(id) && (buys(statCardType(type(id)) ?? '') || buys(CURVE_LINE)));
-    const eligible = new Set([
+  // The cards a unit (the win route or a combo) may be made of: the commanders, the kept cards and the picks that are
+  // the named card itself, and the candidates the pool supplies, or the open pool for a line opened to buying.
+  const type = (id: number) => cards.get(id)?.summary.typeLine ?? '';
+  const exactCopy = (id: number) =>
+    !availability ||
+    pickScores.get(id)?.card.id === id ||
+    (!inDeck.has(id) && cards.has(id) && owningOf(cards.get(id) as RankCard, availability, standIns).summary.id === id);
+  const canBuy = (id: number) =>
+    budgeted || (roles.get(id) ?? []).some(buys) || (!isLand(id) && (buys(statCardType(type(id)) ?? '') || buys(CURVE_LINE)));
+  const unitPool = () =>
+    new Set([
       ...commanders,
       ...deck.filter((id) => origins.get(id) === 'kept' || exactCopy(id)),
       ...pool.filter((id) => cards.has(id) && !held(id) && exactCopy(id)),
       ...openPool.filter((id) => !held(id) && canBuy(id) && exactCopy(id)),
     ]);
+  /** m(c | deck) against the deck as it stands. */
+  const unitScorer = () => {
     const shortfalls = roleShortfalls(roleCounts, targets);
-    const score = (id: number) => marginal(id, tracker?.of(id) ?? null, shortfalls, curveCounts);
-    const mean = (ids: number[], value: (id: number) => number) => ids.reduce((sum, id) => sum + value(id), 0) / ids.length;
-    const synergy = (id: number) => (commanderSet.has(id) ? 1 : (rates.get(id)?.commanderRate?.synergy ?? 0));
-    const routes = winRoutes(
-      bracketFacts,
-      checkable.filter((c) => !overBracket(c, bracket, rules) && c.pieces.every((id) => eligible.has(id))),
-      [...eligible],
-      type,
-      scoring.combos,
-      held,
-    )
+    return (id: number) => marginal(id, tracker?.of(id) ?? null, shortfalls, curveCounts);
+  };
+  const mean = (ids: readonly number[], value: (id: number) => number) => ids.reduce((sum, id) => sum + value(id), 0) / ids.length;
+  const synergy = (id: number) => (commanderSet.has(id) ? 1 : (rates.get(id)?.commanderRate?.synergy ?? 0));
+  const isAligned = (pieces: readonly number[]) => pieces.some((id) => commanderSet.has(id)) || pieces.every((id) => synergy(id) > 0);
+
+  /** Units in the win route's order: tournament play by competitive play, else strategy, then outcome and quality. */
+  const rankUnits = (units: readonly (WinPlan & { weight: number })[]) => {
+    const score = unitScorer();
+    return units
       .map((route) => {
         const { pieces } = route;
         const fit = mean(pieces, synergy);
-        const aligned = pieces.some((id) => commanderSet.has(id)) || pieces.every((id) => synergy(id) > 0);
+        const aligned = isAligned(pieces);
         const mv = mean(pieces, (id) => cards.get(id)?.summary.manaValue ?? 0);
         // A single ubiquitous mana rock should not carry an otherwise
         // unplayed line. The commander is fixed, so compare the other pieces.
@@ -756,7 +734,94 @@ export function buildDeck(input: BuildInput): BuildRanking {
           Number(b.aligned) - Number(a.aligned) ||
           (a.aligned || bracket === 4 ? 1 : -1) * (Number(a.route.kind === 'combo') - Number(b.route.kind === 'combo'));
         return strategy || (bracket === 4 ? efficient || b.fit - a.fit : 0) || outcome || b.quality - a.quality;
-      });
+      })
+      .map(({ route }) => route);
+  };
+
+  /**
+   * Places a unit's missing pieces together, or none of them (the win route's preflight, shared with the Combos step):
+   * neither a rejected unit nor one of its pieces may consume a slot, a Game Changer, a category, an extra turn, part of
+   * the budget or of the power ceiling, or complete a combo the bracket forbids. Whether it went in.
+   */
+  const placeUnit = (pieces: readonly number[]) => {
+    const missing = pieces.filter((id) => !held(id)).sort((a, b) => (power?.rate(a) ?? 0) - (power?.rate(b) ?? 0));
+    const lands = missing.filter(isLand).length;
+    if (
+      deck.length + missing.length > slots ||
+      (lands && landCount() + lands > landTarget) ||
+      (missing.length > lands && nonlandCount() + missing.length - lands > nonlandSlots)
+    )
+      return false;
+    // Preflight the entire unit. A stand-in with another id cannot prove a named piece.
+    if (!missing.every((id) => allowed(id, true) && affordable(id))) return false;
+    if (
+      gameChangers + missing.filter(isGameChanger).length > gcLimit ||
+      !categoryRoom(missing) ||
+      extraTurns + missing.filter((id) => bracketFacts.cards.extraTurns.has(id)).length > turnLimit
+    )
+      return false;
+    if (
+      spendLeft !== undefined &&
+      round2(missing.filter(bought).reduce((sum, id) => sum + (cards.get(id)?.summary.price?.usd ?? 0), 0)) > spendLeft
+    )
+      return false;
+    if (
+      missing.some((id) =>
+        combosByCard
+          .get(id)
+          ?.some(
+            (c) =>
+              (overBracket(c, bracket, rules) || unrelatedLoop(c)) && c.pieces.every((p) => held(p) || shown.has(p) || missing.includes(p)),
+          ),
+      )
+    )
+      return false;
+    const limit = power;
+    const spells = missing.filter((id) => !isLand(id));
+    if (limit && spells.length) {
+      const next = (competitiveTotal + spells.reduce((sum, id) => sum + limit.rate(id), 0)) / (countedSpells + spells.length);
+      if (!withinPower(countedSpells ? competitiveTotal / countedSpells : 0, next, limit.ceiling)) return false;
+    }
+    const score = unitScorer();
+    for (const id of missing) {
+      const purchase = fromCollection && !supplied(id);
+      if (spendLeft !== undefined && bought(id)) spendLeft = round2(spendLeft - (cards.get(id)?.summary.price?.usd ?? 0));
+      pickScores.set(id, suggestionOf(id, score(id)));
+      shown.add(id);
+      take(id, purchase ? 'fill' : 'pick');
+    }
+    return true;
+  };
+
+  /**
+   * Reserves the best win route that fits, as a unit. `projected` reads the board the deck is headed for (T130): the
+   * commander's creature target counts toward a wide board, capped by the creatures the pool holds, and a death drain
+   * without a token engine held takes the best one that may go in as a third piece. Without it the board is what the
+   * deck holds.
+   */
+  const reserveRoute = (projected: boolean) => {
+    const eligible = unitPool();
+    const score = unitScorer();
+    const byScore = (a: number, b: number) =>
+      score(b).score.total - score(a).score.total ||
+      (cards.get(a)?.summary.name ?? '').localeCompare(cards.get(b)?.summary.name ?? '') ||
+      a - b;
+    const routes = rankUnits(
+      winRoutes(
+        bracketFacts,
+        checkable.filter((c) => !overBracket(c, bracket, rules) && c.pieces.every((id) => eligible.has(id))),
+        [...eligible],
+        type,
+        scoring.combos,
+        held,
+        projected
+          ? {
+              creatureTarget: typeTargets.get(CREATURE_TYPE) ?? 0,
+              engine: (candidates) => candidates.filter((id) => allowed(id, true) && affordable(id)).sort(byScore)[0],
+            }
+          : undefined,
+      ),
+    );
     winPlan = {
       kind: 'none',
       pieces: [],
@@ -764,53 +829,68 @@ export function buildDeck(input: BuildInput): BuildRanking {
         ? 'No supported route fit the remaining slots, spending and bracket limits'
         : 'No supported finisher or complete combo with a payoff identified in the candidate pool',
     };
-    for (const { route } of routes) {
-      const missing = route.pieces.filter((id) => !held(id)).sort((a, b) => (power?.rate(a) ?? 0) - (power?.rate(b) ?? 0));
-      const lands = missing.filter(isLand).length;
-      if (
-        deck.length + missing.length > slots ||
-        (lands && landCount() + lands > landTarget) ||
-        (missing.length > lands && nonlandCount() + missing.length - lands > nonlandSlots)
-      )
-        continue;
-      // Preflight the entire line. A stand-in with another id cannot prove a named piece.
-      if (!missing.every((id) => allowed(id, true) && affordable(id))) continue;
-      if (
-        gameChangers + missing.filter(isGameChanger).length > gcLimit ||
-        !categoryRoom(missing) ||
-        extraTurns + missing.filter((id) => bracketFacts.cards.extraTurns.has(id)).length > turnLimit
-      )
-        continue;
-      if (
-        spendLeft !== undefined &&
-        round2(missing.filter(bought).reduce((sum, id) => sum + (cards.get(id)?.summary.price?.usd ?? 0), 0)) > spendLeft
-      )
-        continue;
-      if (
-        missing.some((id) =>
-          combosByCard
-            .get(id)
-            ?.some((c) => overBracket(c, bracket, rules) && c.pieces.every((p) => held(p) || shown.has(p) || missing.includes(p))),
-        )
-      )
-        continue;
-      const limit = power;
-      const spells = missing.filter((id) => !isLand(id));
-      if (limit && spells.length) {
-        const next = (competitiveTotal + spells.reduce((sum, id) => sum + limit.rate(id), 0)) / (countedSpells + spells.length);
-        if (!withinPower(countedSpells ? competitiveTotal / countedSpells : 0, next, limit.ceiling)) continue;
-      }
-      for (const id of missing) {
-        const purchase = fromCollection && !supplied(id);
-        if (spendLeft !== undefined && bought(id)) spendLeft = round2(spendLeft - (cards.get(id)?.summary.price?.usd ?? 0));
-        pickScores.set(id, suggestionOf(id, score(id)));
-        shown.add(id);
-        take(id, purchase ? 'fill' : 'pick');
-      }
-      winPlan = { kind: route.kind, pieces: route.pieces, reason: route.reason };
-      break;
+    const route = routes.find((r) => placeUnit(r.pieces));
+    if (route) winPlan = { kind: route.kind, pieces: route.pieces, reason: route.reason };
+  };
+
+  /**
+   * The Combos step (T130): up to `build.extraCombos` complete combos beyond the win route, each a unit through the
+   * route's preflight: every piece one a unit may use, within the bracket, aligned (the commander is a piece, or every
+   * piece has commander synergy), making a win route itself or feeding the reserved finish, best first as the route
+   * ranks them. At 4 a loop unrelated to a combat or drain finish stays out.
+   */
+  const placeCombos = () => {
+    const cap = scoring.build.extraCombos ?? 0;
+    if (cap === 0) return;
+    const eligible = unitPool();
+    const candidates = checkable.filter(
+      (c) =>
+        !overBracket(c, bracket, rules) &&
+        !unrelatedLoop(c) &&
+        c.pieces.every((id) => eligible.has(id)) &&
+        !c.pieces.every(held) &&
+        isAligned(c.pieces),
+    );
+    let placed = 0;
+    for (const unit of rankUnits(comboUnits(bracketFacts, candidates, [...eligible], type, scoring.combos, held, winPlan?.kind))) {
+      if (placed >= cap) break;
+      // A unit completed by an earlier one costs nothing and doesn't count.
+      if (unit.pieces.every(held)) continue;
+      if (placeUnit(unit.pieces)) placed++;
     }
+  };
+
+  // Power first (T130): at bracket 3 and up the win route, reading the board the deck is headed for; then the bracket's
+  // Game Changers, best first above the quality floor, the route's own counted first; then complete combos up to the cap.
+  // All go in before roles, card types and the curve, so those fills can't crowd them out. Nothing a build takes is taken
+  // out again, and they count toward every line after them.
+  if (bracket >= 3) {
+    reserveRoute(true);
+    phase(nonlandPool, nonlandRoom, 'pick', floor, { only: isGameChanger, anyBand: true });
+    placeCombos();
   }
+
+  // Role quotas, the role furthest under its target first; a role nothing left can fill is done.
+  const quota = (t: RoleTarget) => (input.roleFill === 'lowEdge' ? Math.ceil(lowerEdge(t.target)) : Math.round(t.target));
+  const done = new Set<string>();
+  for (;;) {
+    const filled = (t: RoleTarget) => (roleCounts.get(t.roleId) ?? 0) / t.target;
+    const short = targets
+      .filter((t) => t.target > 0 && !done.has(t.roleId) && (roleCounts.get(t.roleId) ?? 0) < quota(t))
+      .sort((a, b) => filled(a) - filled(b) || a.roleId.localeCompare(b.roleId));
+    const role = short[0];
+    if (!role || !nonlandRoom()) break;
+    const before = deck.length;
+    const once = () => nonlandRoom() && deck.length === before;
+    // A role matters more than a card type's band: an over-band card still fills it when nothing else can.
+    const rule: PhaseRule = { only: (id) => (roles.get(id) ?? []).includes(role.roleId), anyBand: true };
+    phase(nonlandPool, once, 'pick', null, rule);
+    // A role opened to buying goes on from unowned cards once the collection has no more.
+    if (deck.length === before && buys(role.roleId)) phase(openNonland, once, 'fill', null, rule);
+    if (deck.length === before) done.add(role.roleId);
+  }
+  // Nothing reserved first: once more on the board the roles made, so no build loses a route it reserved before (T130).
+  if (bracket >= 3 && winPlan?.kind === 'none') reserveRoute(false);
 
   // Card types up to the low edge of their bands, without pushing anything over its own.
   for (const [type, target] of typeTargets) {
