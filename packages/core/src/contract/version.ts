@@ -237,5 +237,12 @@
  * `playerChosen` (cards the player chose one by one); a card in neither keeps its stored mark. Play rates count a
  * saved deck only through its unmarked cards. Build logs the list it showed and no decision on its cards: the app no
  * longer sends `recordRecEvents` for a build's acceptance (no shape changes). Additive.
+ *
+ * v55 (2026-12-20): the Buy dropdown's stores (owner approved 2026-12-20). `catalog.storePrices` gives Mana Pool's and
+ * Card Kingdom's prices for a cart's cards (StorePrices, from `store_prices`, synced hourly), and
+ * `getMyAffiliatePreferred` / `setMyAffiliatePreferred` read and keep the store a signed-in visitor picked
+ * (`profiles.affiliate_preferred`). New types AffiliateStore, PricedStore, StorePrices, AffiliatePreference. Additive.
+ * Before release (T156, owner approved 2026-12-20): each StorePrices price carries `url`, the cheapest printing's product
+ * page at that store, so a single card's Buy opens it.
  */
-export const CONTRACT_VERSION = 54;
+export const CONTRACT_VERSION = 55;

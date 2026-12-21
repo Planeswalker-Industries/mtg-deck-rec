@@ -68,21 +68,27 @@ export function massEntryUrl(lines: readonly CartLine[]): string {
 }
 
 /**
- * The lines as one or more outbound cart links, each at most `maxChars` long, lines kept in order. Greedy: a cart takes
- * lines until the next would push it past the limit. A single line too long on its own still gets a cart of its own.
+ * The lines as one or more links built by `toUrl`, each at most `maxChars` long, lines kept in order. Greedy: a link
+ * takes lines until the next would push it past the limit. A single line too long on its own still gets a link of its
+ * own. Every store's cart links split this way.
  */
-export function splitIntoCarts(lines: readonly CartLine[], base: string | null, maxChars: number): string[] {
+export function splitByLength(lines: readonly CartLine[], toUrl: (lines: readonly CartLine[]) => string, maxChars: number): string[] {
   const carts: string[] = [];
   let current: CartLine[] = [];
   for (const line of lines) {
     const next = [...current, line];
-    if (current.length > 0 && tcgplayerLink(massEntryUrl(next), base).length > maxChars) {
-      carts.push(tcgplayerLink(massEntryUrl(current), base));
+    if (current.length > 0 && toUrl(next).length > maxChars) {
+      carts.push(toUrl(current));
       current = [line];
     } else {
       current = next;
     }
   }
-  if (current.length > 0) carts.push(tcgplayerLink(massEntryUrl(current), base));
+  if (current.length > 0) carts.push(toUrl(current));
   return carts;
+}
+
+/** The lines as one or more outbound Mass Entry carts, each at most `maxChars` long (see `splitByLength`). */
+export function splitIntoCarts(lines: readonly CartLine[], base: string | null, maxChars: number): string[] {
+  return splitByLength(lines, (part) => tcgplayerLink(massEntryUrl(part), base), maxChars);
 }

@@ -22,7 +22,9 @@ export type SyncJob =
   | 'precompute_global_pairs'
   | 'precompute_ease'
   | 'precompute_grade'
-  | 'topdeck_entries';
+  | 'topdeck_entries'
+  | 'manapool_prices'
+  | 'cardkingdom_prices';
 export type SyncMetrics = Record<string, number>;
 
 export const WORKER_ID = `${os.hostname()}:${process.pid}`;

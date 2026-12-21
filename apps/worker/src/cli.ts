@@ -17,6 +17,7 @@ import { syncSearchIndex } from './jobs/sync-search-index';
 import { syncSpellbook } from './jobs/sync-spellbook';
 import { syncPrintings } from './jobs/sync-printings';
 import { syncTags } from './jobs/sync-tags';
+import { STORES, syncAllStorePrices, syncStorePrices, type Store } from './jobs/sync-store-prices';
 import { syncTopdeck } from './jobs/sync-topdeck';
 import { downloadBulk, getBulkIndex, type BulkType } from './lib/bulk';
 
@@ -35,6 +36,9 @@ Commands:
                             --limit fetches only the first N pages, recorded as a trial run the collator ignores)
   sync:topdeck [--limit N]  TopDeck's competitive EDH tournaments → topdeck.tournaments, topdeck.decks, as published
                             (needs TOPDECK_API_KEY; paced and windowed by app_config.topdeck; --limit reads only the first N windows)
+  sync:store-prices [--force] [store]
+                            Mana Pool's and Card Kingdom's price lists → store_prices (or one store: manapool, cardkingdom);
+                            fetched only if changed, at most hourly by Card Kingdom's terms (the worker keeps the schedule)
   collate [--force] [--only source,...]
                             Raw sources → corpus: decks (archidekt, moxfield, topdeck, user), edhrec, spellbook; only what changed
                             (--force: every source, and the removal gate lets a big drop through)
@@ -238,6 +242,13 @@ async function main(): Promise<void> {
     case 'sync:spellbook':
       await syncSpellbook({ force });
       return;
+    case 'sync:store-prices': {
+      const store = args.find((a) => !a.startsWith('--'));
+      if (store === undefined) await syncAllStorePrices({ force });
+      else if ((STORES as string[]).includes(store)) await syncStorePrices(store as Store, { force });
+      else throw new Error(`Unknown store ${store}: use ${STORES.join(' or ')}.`);
+      return;
+    }
     case 'sync:edhrec': {
       const limitArg = flagValue(args, '--limit');
       const limit = limitArg === undefined ? undefined : Number(limitArg);

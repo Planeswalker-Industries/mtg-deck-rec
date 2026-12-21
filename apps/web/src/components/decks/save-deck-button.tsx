@@ -17,6 +17,7 @@ import type {
 import { collectionShortfall, type CollectionShortfall } from "@mtg/core/collection";
 import { MAX_DECK_NAME_CHARS } from "@mtg/core/schemas";
 import type { DeckPlacement } from "@mtg/core/journey";
+import type { BuyLine } from "@mtg/core/shop";
 import type { CollectionSource } from "@/components/collection/use-collection-source";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -27,7 +28,6 @@ import { addShortfallToCollection, collectionCounts } from "@/lib/deck-collectio
 import { signInToSaveHref, stashPendingSave } from "@/lib/pending-save";
 import { ErrorText } from "@/components/ui/error-text";
 import { BuyButtons } from "@/components/decks/buy-buttons";
-import { cartLinks } from "@/lib/affiliate";
 import { PageTour } from "@/components/tour/page-tour";
 import { reportClientError } from "@/lib/client-error-report";
 
@@ -37,8 +37,8 @@ interface Confirm {
   deck: DeckInput;
   shortfall: CollectionShortfall[];
   names: Map<CardId, string>;
-  /** TCGplayer carts for the missing copies, by the cards' full names. */
-  carts: string[];
+  /** The missing copies as Buy takes them, by the cards' full names. */
+  lines: BuyLine[];
 }
 
 /** Whether the visitor is signed in, as far as the collection source knows; while it loads, the save finds out. */
@@ -183,15 +183,13 @@ export function SaveDeckButton({
     const cards = await getApis().catalog.collectionCards({ cardIds: shortfall.map((s) => s.cardId), setCodes: [] });
     const found = cards.ok ? cards.data.cards.map(({ card }) => card) : [];
     const names = new Map(found.map((card) => [card.id, displayName(card)] as const));
-    const fullNames = new Map(found.map((card) => [card.id, card.name] as const));
-    const carts = cartLinks(
-      shortfall.flatMap(({ cardId, missing }) => {
-        const cardName = fullNames.get(cardId);
-        return cardName === undefined ? [] : [{ name: cardName, quantity: missing }];
-      }),
-    );
+    const byId = new Map(found.map((card) => [card.id, card] as const));
+    const lines = shortfall.flatMap(({ cardId, missing }): BuyLine[] => {
+      const card = byId.get(cardId);
+      return card === undefined ? [] : [{ cardId, name: card.name, quantity: missing, usd: card.price?.usd ?? null }];
+    });
     setBusy(false);
-    setConfirm({ name: deckName, deck, shortfall, names, carts });
+    setConfirm({ name: deckName, deck, shortfall, names, lines });
   }
 
   function cancel() {
@@ -271,7 +269,7 @@ export function SaveDeckButton({
                 the deck saves here as Save does, collection untouched. */}
             {confirm && (
               <BuyButtons
-                carts={confirm.carts}
+                lines={confirm.lines}
                 onBuy={() => void finish(confirm.name, confirm.deck, [], confirm.names)}
                 seal
                 align="end"

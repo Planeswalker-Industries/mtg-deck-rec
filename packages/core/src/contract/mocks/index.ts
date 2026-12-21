@@ -24,6 +24,7 @@ import type {
   StatTargets,
 } from '../decks';
 import type { ApiError, Result } from '../errors';
+import type { AffiliateStore, StorePrices } from '../shop';
 import type { Bracket, CardId, CommanderKeyId, DeckId, TagId } from '../ids';
 import type {
   AddResult,
@@ -156,6 +157,13 @@ const mockCardRoles = (cards: readonly { id: number; name: string }[]): Record<n
 const withMockRoles = (card: CardSummary): CardSummary => ({ ...card, roles: MOCK_RAMP_NAMES.has(card.name) ? ['mock-ramp'] : [] });
 
 const MOCK_DECK_COUNT = 1204;
+/** Mock store prices against the card's TCGplayer one: Card Kingdom a little dearer, Mana Pool a little lower. */
+const MOCK_CARD_KINGDOM_FACTOR = 1.1;
+const MOCK_MANA_POOL_FACTOR = 0.9;
+/** Mana Pool lacks every card whose id is a multiple of this. */
+const MOCK_MANA_POOL_GAP = 7;
+/** Store prices round to whole cents. */
+const CENTS = 100;
 const MOCK_ACCOUNT_OWNED = new Set<number>([2, 3, 5, 9, 12, 16, 17]);
 /** Mock play-rate score below which a card is a severe misfit (mandatory cut), so the mock deck has some to deal. */
 const MOCK_SEVERE_SYNERGY_SCORE = 0.2;
@@ -573,6 +581,7 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
   /** Printings chosen in the card zoom, by card (v45). */
   const printingChoices = new Map<number, PrintingChoice>();
   let collectionArt: CollectionArt | null = null;
+  let affiliatePreferred: AffiliateStore | null = null;
   /** Feedback reports sent in this session; the mock only counts them for an id. */
   let feedbackReports = 0;
 
@@ -1345,6 +1354,16 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
       return delay(ok(null));
     },
 
+    // The mock visitor counts as signed in, so the pick round-trips as a signed-in one does.
+    async getMyAffiliatePreferred() {
+      return delay(ok({ signedIn: true, store: affiliatePreferred }));
+    },
+
+    async setMyAffiliatePreferred({ store }) {
+      affiliatePreferred = store;
+      return delay(ok(null));
+    },
+
     async setFavorite({ kind, refId, on }) {
       const key = `${kind}:${refId}`;
       if (on) favorites.add(key);
@@ -1464,6 +1483,33 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
     async cardTags({ cardIds }) {
       const rows = cardIds.map((id) => ({ cardId: id, tags: mockCardTags[id] ?? [] })).filter((row) => row.tags.length > 0);
       return delay(ok(rows), 40);
+    },
+
+    // Each store's price is the card's mock TCGplayer price scaled, so totals differ by store; Mana Pool lacks every
+    // seventh card, so the dropdown shows a store that can't fill the cart. Each price has a product page shaped like
+    // the store's own (they don't exist there).
+    async storePrices({ cardIds }) {
+      const slug = (id: CardId) =>
+        (byId.get(id)?.name ?? String(id))
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-|-$/g, '');
+      const pages: Record<StorePrices['store'], (id: CardId) => string> = {
+        cardkingdom: (id) => `https://www.cardkingdom.com/mtg/mock/${slug(id)}`,
+        manapool: (id) => `https://manapool.com/card/mock/${id}/${slug(id)}`,
+      };
+      const priced = (store: StorePrices['store'], factor: number, keep: (id: CardId) => boolean) =>
+        cardIds.flatMap((id) => {
+          const usd = byId.get(id)?.price?.usd;
+          return usd === undefined || !keep(id)
+            ? []
+            : [{ cardId: id, usd: Math.round(usd * factor * CENTS) / CENTS, url: pages[store](id) }];
+        });
+      const stores: StorePrices[] = [
+        { store: 'cardkingdom', asOf: MOCK_AS_OF, prices: priced('cardkingdom', MOCK_CARD_KINGDOM_FACTOR, () => true) },
+        { store: 'manapool', asOf: MOCK_AS_OF, prices: priced('manapool', MOCK_MANA_POOL_FACTOR, (id) => id % MOCK_MANA_POOL_GAP !== 0) },
+      ];
+      return delay(ok(stores));
     },
 
     async cardRules({ cardIds }) {

@@ -146,9 +146,9 @@ test("a collection build asks about each gap: Allow buying adds cards to buy, Ig
   await answers.getByRole("button", { name: "Allow buying" }).click();
   await expect(answers.getByRole("button", { name: "Allow buying" })).toHaveAttribute("aria-pressed", "true", { timeout: RECS_WAIT_MS });
   await expect(built.getByText(/^Not owned · /).first()).toBeVisible({ timeout: RECS_WAIT_MS });
-  // The cart leads the actions: what the cards to buy cost, and Buy on TCGplayer beside Next Steps (T102).
+  // The cart leads the actions: what the cards to buy cost, and Buy beside Next Steps (T102), on whichever store is on.
   await expect(built.getByText(/^\d+ cards? to buy, \$/)).toBeVisible();
-  await expect(built.getByRole("link", { name: /^Buy on TCGplayer/ }).first()).toBeVisible();
+  await expect(built.getByRole("link", { name: /^Buy on (TCGplayer|Mana Pool|Card Kingdom)/ }).first()).toBeVisible();
 
   // Ignore builds from the collection alone again; the line stays listed so the answer can still change.
   await answers.getByRole("button", { name: "Ignore", exact: true }).click();
@@ -160,7 +160,7 @@ test("a collection build asks about each gap: Allow buying adds cards to buy, Ig
   await expect(built.getByText(/^\d+ cards? to buy, \$/)).toHaveCount(0);
   // "You own every card" is the count's tip (owner, 2026-12-14).
   await expect(built.getByRole("button", { name: /You own every card\.$/ })).toBeVisible();
-  await expect(built.getByRole("link", { name: /^Buy on TCGplayer/ })).toHaveCount(0);
+  await expect(built.getByRole("link", { name: /^Buy on (TCGplayer|Mana Pool|Card Kingdom)/ })).toHaveCount(0);
   await ignoreBuildGaps(page);
   await built.getByRole("button", { name: "Next Steps" }).click();
 

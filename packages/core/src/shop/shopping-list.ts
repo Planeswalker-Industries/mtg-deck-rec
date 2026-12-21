@@ -3,7 +3,7 @@ import type { DeckCoverage } from '../collection/coverage';
 import { isBasicLand } from '../journey/builder';
 import { cardCategory } from '../scoring/add';
 import { ADD_CATEGORIES } from '../scoring/rank';
-import type { CartLine } from './tcgplayer';
+import type { BuyLine } from './store-offers';
 
 /** Totals add whole cents, so a long list doesn't drift by float error. */
 const CENTS_PER_USD = 100;
@@ -30,6 +30,11 @@ export interface ShoppingListInput {
   roundIds: readonly CardId[];
   /** Without a collection: only the round's cards, or the whole deck. Ignored with `missing`. */
   scope: 'round' | 'deck';
+  /**
+   * The price each card shows (the visitor's store, owner 2026-12-20), so the total is the sum of the prices on screen;
+   * absent, each card's own estimate. Null for a card no store prices.
+   */
+  priceOf?: (card: CardSummary) => { usd: number; asOf: IsoDateTime } | null;
 }
 
 export interface ShoppingList {
@@ -59,7 +64,7 @@ export function missingFromCoverage(coverage: DeckCoverage): Map<CardId, number>
  * Basic lands are never listed. Groups follow the Add step's type order; inside a group the round's cards come first,
  * best first, then the rest in deck order.
  */
-export function shoppingList({ entries, missing, roundIds, scope }: ShoppingListInput): ShoppingList {
+export function shoppingList({ entries, missing, roundIds, scope, priceOf }: ShoppingListInput): ShoppingList {
   const round = new Map(roundIds.map((id, i) => [id, i]));
   const lines = entries.flatMap((entry, deckIndex) => {
     if (isBasicLand(entry.card)) return [];
@@ -80,19 +85,22 @@ export function shoppingList({ entries, missing, roundIds, scope }: ShoppingList
   let asOf: IsoDateTime | null = null;
   for (const { card, quantity } of lines) {
     count += quantity;
-    if (!card.price) {
+    const price = priceOf ? priceOf(card) : card.price;
+    if (!price) {
       unpriced += quantity;
       continue;
     }
-    totalCents += Math.round(card.price.usd * CENTS_PER_USD) * quantity;
-    if (asOf === null || card.price.asOf > asOf) asOf = card.price.asOf;
+    totalCents += Math.round(price.usd * CENTS_PER_USD) * quantity;
+    if (asOf === null || price.asOf > asOf) asOf = price.asOf;
   }
   return { groups, count, totalUsd: totalCents / CENTS_PER_USD, unpriced, asOf };
 }
 
-/** The list's lines in list order, as the cart links take them: every Buy for the list sends these. */
-export function cartLines(list: ShoppingList): CartLine[] {
-  return list.groups.flatMap((g) => g.lines.map((l) => ({ name: l.card.name, quantity: l.quantity })));
+/** The list's lines in list order, as every store's Buy takes them: every Buy for the list sends these. */
+export function cartLines(list: ShoppingList): BuyLine[] {
+  return list.groups.flatMap((g) =>
+    g.lines.map((l) => ({ cardId: l.card.id, name: l.card.name, quantity: l.quantity, usd: l.card.price?.usd ?? null })),
+  );
 }
 
 /**

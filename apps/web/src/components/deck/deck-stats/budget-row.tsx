@@ -162,7 +162,7 @@ export function BudgetButton({ money }: { money: RoundBudget }) {
               </span>
             )}
           </div>
-          {buy && lines.length > 0 && <BuyButtons carts={buy.carts} onBuy={buy.onBuy} saved={buy.saved} align="end" />}
+          {buy && lines.length > 0 && <BuyButtons lines={buy.lines} onBuy={buy.onBuy} saved={buy.saved} align="end" />}
         </div>
         <div className="flex min-h-0 flex-col gap-4 overflow-y-auto border-t border-seam pt-4">
           <BudgetFields budget={budget} onBudget={onBudget} importHref={importHref} />
@@ -188,6 +188,7 @@ export function BudgetButton({ money }: { money: RoundBudget }) {
                       overCap(card, budget) ? (
                         <span className="mx-1 inline-flex items-center gap-1.5 text-xs whitespace-nowrap">
                           <OverCapMark />
+                          {/* The Budget dialog speaks in TCGplayer's estimates throughout, the prices its cap and total use. */}
                           <PriceTag price={card.price} className="text-warning" />
                         </span>
                       ) : (

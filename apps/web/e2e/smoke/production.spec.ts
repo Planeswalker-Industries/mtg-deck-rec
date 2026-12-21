@@ -79,10 +79,11 @@ test("card and commander pages show their card images", async ({ page }) => {
   }
 });
 
-test("the card page links its price to TCGplayer", async ({ page }) => {
+test("the card page links its price to a store", async ({ page }) => {
   await page.goto("/card/sol-ring", { timeout: PAGE_TIMEOUT_MS });
-  // The card's own price link only: substitutes' links read "$0.99 for Fellwar Stone on TCGplayer".
-  const link = page.getByRole("link", { name: /^\$[\d,.]+ on TCGplayer$/ });
+  // The card's own price link only: substitutes' links read "$0.99 for Fellwar Stone on TCGplayer". Buy opens on the
+  // visitor's store or the lowest price, so any of the stores that are on.
+  const link = page.getByRole("link", { name: /^\$[\d,.]+ on (TCGplayer|Mana Pool|Card Kingdom)$/ });
   await expect(link).toBeVisible({ timeout: PAGE_TIMEOUT_MS });
   expect(await link.getAttribute("rel")).toContain("sponsored");
 });

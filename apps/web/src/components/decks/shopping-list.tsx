@@ -13,7 +13,7 @@ import { displayName } from "@/lib/cards";
 import { REMOVE_ARM_MS, SHOPPING_UNDO_MS, SECTION_TITLE, FOCUS_RING } from "@/lib/constants";
 import { asOfSuffix, formatAsOf, formatUsd } from "@/lib/format";
 import { cardCategoryLabel } from "@/lib/labels";
-import { BuyButtons, type BuySaveState } from "./buy-buttons";
+import { BuyButtons, type BuyLabel, type BuySaveState } from "./buy-buttons";
 import type { CartScope, ShoppingCart } from "./use-shopping-cart";
 
 /** A phone (or any touch screen) gets the two-tap remove; a mouse gets one click. */
@@ -120,7 +120,7 @@ export function ShoppingList({
   /** Folded: the line under the title, from the number of cards listed (else "N cards, about $Y"). */
   summary?: (count: number) => string;
   /** Folded: the Buy button's words, from the total (else "Buy on TCGplayer"). */
-  buyLabel?: (totalUsd: number) => string;
+  buyLabel?: BuyLabel;
   /**
    * Folded: the partner action beside Buy (the saved deck page's Assemble), drawn by the caller. `alone` while there
    * is nothing to buy: it is then the sheet's only action and takes the seal.
@@ -138,7 +138,7 @@ export function ShoppingList({
   tour?: string;
 }) {
   const coarse = useCoarsePointer();
-  const { list, carts, scope, setScope, scopeToggle, removed } = cart;
+  const { list, buyLines, scope, setScope, scopeToggle, removed } = cart;
   const [undoShown, setUndoShown] = useState(false);
   const [linesOpen, setLinesOpen] = useState(false);
   const [showAll, setShowAll] = useState(false);
@@ -232,7 +232,7 @@ export function ShoppingList({
                 onSwipeAway={() => remove(card.id)}
                 trailing={
                   <>
-                    <PriceTag price={card.price} className="mx-1 text-xs whitespace-nowrap text-muted-foreground" />
+                    <PriceTag price={card.price} cardId={card.id} className="mx-1 text-xs whitespace-nowrap text-muted-foreground" />
                     <RemoveButton name={displayName(card)} coarse={coarse} onRemove={() => remove(card.id)} />
                   </>
                 }
@@ -264,9 +264,8 @@ export function ShoppingList({
     </ToastRegion>
   );
 
-  const buyText = buyLabel ? buyLabel(list.totalUsd) : "Buy on TCGplayer";
   const partner = folded ? partnerAction : undefined;
-  const showBuy = partner || (buy && carts.length > 0 && list.count > 0);
+  const showBuy = partner || (buy && buyLines.length > 0 && list.count > 0);
   // With no Buy and no note (Finish, everything priced) there is nothing to keep in view: no empty sticky band.
   const actions = (showBuy || list.unpriced > 0 || (folded && buyLabel && list.asOf)) && (
     // In Finish's aside (a scroll box from xl) Buy stays in view at its top while the lines scroll under it.
@@ -277,7 +276,7 @@ export function ShoppingList({
       */}
       {showBuy ? (
         <div className="flex flex-wrap items-start gap-2">
-          {buy && list.count > 0 && <BuyButtons carts={carts} onBuy={onBuy} saved={saved} seal={folded} label={buyText} />}
+          {buy && list.count > 0 && <BuyButtons lines={buyLines} onBuy={onBuy} saved={saved} seal={folded} label={buyLabel} />}
           {partner?.(false)}
         </div>
       ) : null}

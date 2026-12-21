@@ -163,6 +163,7 @@ layer such as the tour's bubble or the phone filter panel, sets its own edges.
 | --- | --- | --- |
 | A page's main action | `SEAL_BUTTON`; the actions beside it `SEAL_OUTLINE_BUTTON`, same height and shape | a filled `Button` |
 | Any other button | [`Button`](../apps/web/src/components/ui/button.tsx); `buttonVariants({ variant, size })` on a link or a Radix trigger | a `button` with its own classes |
+| Buying a cart or a card (every Buy: decks, a card page's [`CardBuy`](../apps/web/src/components/cards/card-buy.tsx), a grid's [`PriceLink`](../apps/web/src/components/cards/price-link.tsx), `compact`) | [`BuyButtons`](../apps/web/src/components/decks/buy-buttons.tsx): with more than one store on, one seal (or solid button) split by a brass seam, the label on the left and a square chevron on the right; the chevron opens the store list, laid out as the commander picker's list (seamed rows, the store's logo in a 64×44 box, a bold name, the total in `font-mono`, "—" when unknown). Its label is "Buy on <store> · <total>", or "Buy <store> · <total>" when that doesn't fit on one line | a second row of store links, a `Select` |
 | An icon action with its word under it (Undo, Start over, Copy, Download, Filter) | a ghost `Button` with `LABELLED_ICON` | an icon alone |
 | Filters over a card list | [`CardFilters`](../apps/web/src/components/cards/card-filters.tsx): colour and mana value as the Colors and Cost wheels ([`FilterWheel`](../apps/web/src/components/cards/filter-wheel.tsx)); on screen the mana value filter is "Cost" | pip rows, a second filter bar |
 | A pressable tile (a card, a deck, a row) | a `button` or link with `FOCUS_RING` | a `div` with `onClick` |
@@ -310,7 +311,11 @@ around it uses the shared language.
   - "Combos" takes a capital C.
 - **Prices.** Totals and standalone prices show their as-of date. A single card's price beside a suggestion or in a list
   is just "$4.29", with a dotted underline that opens its date. The docked Deck stats bar has no room for the date: it
-  goes in its accessible name, and the sheet's Budget line shows it. No "~" before a price (it reads as a minus in DM
+  goes in its accessible name, and the sheet's Budget line shows it. A store's total in Buy's list carries its price
+  list's date in the row's note; TCGplayer's date is the cart's, beside Buy. A card's price is the visitor's store's
+  (`PriceTag` with `cardId`), and its tip names the store when it isn't TCGplayer. Anything weighed against a budget
+  (Deck stats' money slot, the Budget dialog and its lines, a build's offer) stays in TCGplayer's estimates
+  (`budgetTotalUsd`; `PriceTag` without `cardId`). No "~" before a price (it reads as a minus in DM
   Mono). Never "cheap" (lint): "lower cost" or "better price".
 - A low play rate reads "rarely played with this commander", never as wrong.
 - Never show the estimated bracket as "plays like N" (lint): say where the deck stands against the bracket asked.

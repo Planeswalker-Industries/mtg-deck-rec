@@ -1,17 +1,42 @@
-import { MAX_CART_URL_CHARS, productUrl, searchUrl, splitIntoCarts, tcgplayerLink, trackingBase, type CartLine } from "@mtg/core/shop";
+import type { AffiliateStore, PricedStore } from "@mtg/core/contract";
+import {
+  cardKingdomCarts,
+  MAX_CART_URL_CHARS,
+  manaPoolCarts,
+  productUrl,
+  refCode,
+  searchUrl,
+  splitIntoCarts,
+  storeProductUrl,
+  tcgplayerLink,
+  trackingBase,
+  type CartLine,
+} from "@mtg/core/shop";
 
-// TCGplayer affiliate links (Impact). The owner's tracking link comes from the environment, so the public repo carries
-// none and each deploy can turn links on or off; without it, links go straight to TCGplayer. No script runs on our
-// pages: Impact credits the deep link itself. Links never decide which cards are suggested or how they rank.
+// Store links. TCGplayer (Impact) leads every Buy; Mana Pool and Card Kingdom (2026-12-20) sit under it. The owner's
+// tracking link and referral codes come from the environment, so the public repo carries none and each deploy turns
+// them on or off. Without its tracking link, TCGplayer links go straight to TCGplayer; without its code, Mana Pool or
+// Card Kingdom doesn't show. No script runs on our pages: each link carries its own credit. Links never decide which
+// cards are suggested or how they rank.
 
 /** The validated tracking link, or null when NEXT_PUBLIC_TCGPLAYER_AFFILIATE_URL is unset or malformed. */
 export function affiliateBase(): string | null {
   return trackingBase(process.env.NEXT_PUBLIC_TCGPLAYER_AFFILIATE_URL);
 }
 
-/** Whether TCGplayer links earn a commission on this deploy; the disclosure shows only then. */
+/** Mana Pool's referral code (`ref`), or null when NEXT_PUBLIC_MANAPOOL_REF is unset or malformed. */
+export function manaPoolRef(): string | null {
+  return refCode(process.env.NEXT_PUBLIC_MANAPOOL_REF);
+}
+
+/** Card Kingdom's partner code (`partner`), or null when NEXT_PUBLIC_CARDKINGDOM_PARTNER is unset or malformed. */
+export function cardKingdomPartner(): string | null {
+  return refCode(process.env.NEXT_PUBLIC_CARDKINGDOM_PARTNER);
+}
+
+/** Whether any store link earns a commission on this deploy; the disclosure shows only then. */
 export function affiliateOn(): boolean {
-  return affiliateBase() !== null;
+  return affiliateBase() !== null || manaPoolRef() !== null || cardKingdomPartner() !== null;
 }
 
 /** A TCGplayer page (product or search) as an outbound link. */
@@ -24,10 +49,52 @@ export function cardBuyLink(name: string, productId: number | null | undefined):
   return cardLink(productId === null || productId === undefined ? searchUrl(name) : productUrl(productId));
 }
 
-/** Mass Entry carts for the lines, split so no link is too long for TCGplayer. */
-export function cartLinks(lines: readonly CartLine[]): string[] {
-  return splitIntoCarts(lines, affiliateBase(), MAX_CART_URL_CHARS);
+/** Each store's name, as its Buy reads. */
+export const STORE_NAMES: Record<AffiliateStore, string> = {
+  tcgplayer: "TCGplayer",
+  manapool: "Mana Pool",
+  cardkingdom: "Card Kingdom",
+};
+
+/** A store's logo in the Buy list: its file under `public/stores/`, and whether it is drawn for a dark ground. */
+export interface StoreLogo {
+  src: string;
+  /** A white logo (Card Kingdom's, made for its dark header) sits on espresso; the others on white. */
+  onDark: boolean;
 }
 
-/** Every outbound TCGplayer link opens in a new tab and is marked as paid. */
+/**
+ * Each store's logo for the Buy list, taken from the store's own site and approved by the owner (2026-12-20):
+ * TCGplayer's primary logo, Mana Pool's cube, Card Kingdom's crown. Null shows a plain box, as the commander picker
+ * does for a card with no art.
+ */
+export const STORE_LOGOS: Record<AffiliateStore, StoreLogo | null> = {
+  tcgplayer: { src: "/stores/tcgplayer.svg", onDark: false },
+  manapool: { src: "/stores/manapool.png", onDark: false },
+  cardkingdom: { src: "/stores/cardkingdom.png", onDark: true },
+};
+
+/** The stores Buy offers on this deploy, in the dropdown's order: TCGplayer always, the others when their code is set. */
+export function storesOn(): AffiliateStore[] {
+  return ["tcgplayer", ...(manaPoolRef() ? (["manapool"] as const) : []), ...(cardKingdomPartner() ? (["cardkingdom"] as const) : [])];
+}
+
+/** A store's cart links for the lines, split so none is too long; empty for a store that is off. */
+export function storeCarts(store: AffiliateStore, lines: readonly CartLine[]): string[] {
+  if (store === "tcgplayer") return splitIntoCarts(lines, affiliateBase(), MAX_CART_URL_CHARS);
+  const code = store === "manapool" ? manaPoolRef() : cardKingdomPartner();
+  if (!code) return [];
+  return store === "manapool" ? manaPoolCarts(lines, code) : cardKingdomCarts(lines, code);
+}
+
+/**
+ * A single card's product page at Mana Pool or Card Kingdom, credited to the owner's code (T156), or null when the store
+ * is off or gave no page (Buy then sends the store's deck importer instead).
+ */
+export function storeProductLink(store: PricedStore, page: string | null | undefined): string | null {
+  const code = store === "manapool" ? manaPoolRef() : cardKingdomPartner();
+  return page && code ? storeProductUrl(store, page, code) : null;
+}
+
+/** Every outbound store link opens in a new tab and is marked as paid. */
 export const OUTBOUND = { target: "_blank", rel: "sponsored noopener" } as const;

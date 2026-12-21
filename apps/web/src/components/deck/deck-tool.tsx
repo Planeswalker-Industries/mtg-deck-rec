@@ -559,9 +559,9 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
     defaultScope: (journey.state?.bought.length ?? 0) > 0 ? "deck" : "round",
     resetKey: tool.round,
   });
-  /** Buy on TCGplayer from Deck stats: Finish's carts, once the round is under way and the collection is checked. */
+  /** Buy from Deck stats: Finish's cart, once the round is under way and the collection is checked. */
   const roundBuy: RoundBuy | null =
-    journey.state && cart.list !== null ? { carts: cart.carts, onBuy: () => void saveForBuy(), saved: buySaveState() } : null;
+    journey.state && cart.list !== null ? { lines: cart.buyLines, onBuy: () => void saveForBuy(), saved: buySaveState() } : null;
   const statsPanel = deckStats
     ? {
         report: deckStats,
@@ -572,8 +572,9 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
         combosAction,
         after: previewReport,
         money: {
-          totalUsd: cart.totalUsd,
-          asOf: cart.asOf,
+          // The budget is judged in TCGplayer's estimates, the prices the build and suggestions keep to.
+          totalUsd: cart.budgetTotalUsd,
+          asOf: cart.budgetAsOf,
           lines: cart.lines,
           buy: roundBuy,
           budget: tool.budget,

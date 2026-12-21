@@ -184,7 +184,7 @@ export function FixPhase({ journey, fix, hasCollection }: { journey: DeckJourney
               note={
                 notOwned ? (
                   <span className="font-mono">
-                    Not owned · <PriceTag price={price} lower />
+                    Not owned · <PriceTag price={price} cardId={move.in.id} lower />
                   </span>
                 ) : null
               }

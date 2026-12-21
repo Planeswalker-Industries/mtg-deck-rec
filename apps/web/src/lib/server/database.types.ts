@@ -2015,6 +2015,7 @@ export type Database = {
       }
       profiles: {
         Row: {
+          affiliate_preferred: string | null
           cards_judged: number
           created_at: string
           display_name: string | null
@@ -2022,6 +2023,7 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          affiliate_preferred?: string | null
           cards_judged?: number
           created_at?: string
           display_name?: string | null
@@ -2029,6 +2031,7 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          affiliate_preferred?: string | null
           cards_judged?: number
           created_at?: string
           display_name?: string | null
@@ -2305,6 +2308,35 @@ export type Database = {
         Relationships: [
           {
             foreignKeyName: "spellbook_combo_pieces_card_id_fkey"
+            columns: ["card_id"]
+            isOneToOne: false
+            referencedRelation: "cards"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      store_prices: {
+        Row: {
+          card_id: number
+          store: string
+          url: string | null
+          usd: number
+        }
+        Insert: {
+          card_id: number
+          store: string
+          url?: string | null
+          usd: number
+        }
+        Update: {
+          card_id?: number
+          store?: string
+          url?: string | null
+          usd?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "store_prices_card_id_fkey"
             columns: ["card_id"]
             isOneToOne: false
             referencedRelation: "cards"
@@ -3273,6 +3305,7 @@ export type Database = {
         }
         Returns: number
       }
+      my_affiliate_preferred: { Args: never; Returns: string }
       my_card_availability: { Args: { p_deck_id?: string }; Returns: Json }
       my_collection_art: { Args: never; Returns: Json }
       my_collection_entries: { Args: never; Returns: Json }
@@ -3513,6 +3546,7 @@ export type Database = {
           position: number
         }[]
       }
+      serving_store_prices: { Args: { p_card_ids: number[] }; Returns: Json }
       serving_swap_candidates: {
         Args: {
           p_allow_game_changers: boolean
@@ -3548,6 +3582,10 @@ export type Database = {
       }
       set_deck_visibility: {
         Args: { p_deck_id: string; p_is_public: boolean }
+        Returns: undefined
+      }
+      set_my_affiliate_preferred: {
+        Args: { p_store: string }
         Returns: undefined
       }
       set_my_collection_art: {
@@ -3598,6 +3636,8 @@ export type Database = {
         | "topdeck_entries"
         | "precompute_ease"
         | "precompute_grade"
+        | "manapool_prices"
+        | "cardkingdom_prices"
       sync_status:
         | "running"
         | "succeeded"
@@ -3813,6 +3853,8 @@ export const Constants = {
         "topdeck_entries",
         "precompute_ease",
         "precompute_grade",
+        "manapool_prices",
+        "cardkingdom_prices",
       ],
       sync_status: [
         "running",
