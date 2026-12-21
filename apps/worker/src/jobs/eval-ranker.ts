@@ -2619,7 +2619,9 @@ export async function evalRanker({
       };
     }
     const leaveOut = leaveOutFile ? { ids: loadSampleIds(leaveOutFile), file: leaveOutFile } : null;
-    const readBefore = gradePicks ? claimFinalRead(`grade:${snapshot.takenAt}:${heldAfter}`, `--grade-pick ${gradePick}`, again) : null;
+    // The note names the Combos step's cap too, so two reads at different caps can be told apart.
+    const readNote = `--grade-pick ${gradePick}${extraCombos === undefined ? '' : ` --extra-combos ${extraCombos}`}`;
+    const readBefore = gradePicks ? claimFinalRead(`grade:${snapshot.takenAt}:${heldAfter}`, readNote, again) : null;
     const file = runRebuild({
       data,
       brackets,

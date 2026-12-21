@@ -292,7 +292,9 @@ function Explainer({ d }: { d: AdminBuildExplainer }) {
         <ol className={LIST}>
           <li>
             <b>Win condition</b>: the best supported win route, a finisher or a complete combo with a payoff, goes in as a unit: every
-            missing piece or none. It reads the board the deck is headed for: the creature target, capped by the creatures the pool holds.
+            missing piece or none. It reads the board the deck is headed for: the creature target, capped by the creatures the deck holds or
+            can still take within the bracket and budget. When that board is too narrow for a combat or drain finish, the win route and the
+            Combos wait until after the role quotas, as before. When nothing fits, the win route is tried once more after the role quotas.
           </li>
           <li>
             <b>Game Changers</b>: the bracket&apos;s allowance, best first above <Num>{floor}</Num>. The win route&apos;s own count toward
@@ -307,8 +309,8 @@ function Explainer({ d }: { d: AdminBuildExplainer }) {
               </>
             ) : (
               <>
-                off. <Num>scoring.build.extraCombos</Num> is unset, so no combo goes in beyond the win route. Set, it places up to that many
-                complete combos that fit the commander, each a unit through the same checks as the win route.
+                off. <Num>scoring.build.extraCombos</Num> is unset or 0, so no combo goes in beyond the win route. Set above 0, it places up
+                to that many complete combos that fit the commander, each a unit through the same checks as the win route.
               </>
             )}
           </li>

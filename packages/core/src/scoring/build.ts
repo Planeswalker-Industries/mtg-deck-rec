@@ -43,7 +43,16 @@ import { affinityTracker, deckAffinity, type DeckCardWeight, type PairLifts } fr
 import type { ScoringConfig } from './config';
 import { commanderShare, corpusComponent, neutralCorpusValue, shrunkInclusion } from './corpus';
 import { effectiveCapUsd, withinBudget } from './budget';
-import { bracketExclusions, comboUnits, overBracket, supportsFinish, winRoutes, type WinPlan, type DeckBracketFacts } from './combos';
+import {
+  bracketExclusions,
+  comboUnits,
+  isCreatureLine,
+  overBracket,
+  supportsFinish,
+  winRoutes,
+  type WinPlan,
+  type DeckBracketFacts,
+} from './combos';
 import type { RoleTarget } from './cut';
 import { curveBucket, curveShortfall, deckCurve, isFrontLand, statCardType, type StatCardType } from './curve';
 import { CURVE_CARDS_OFF_MAX, CURVE_LINE, curveCardsOff } from '../journey/deck-tally';
@@ -93,10 +102,12 @@ export { pairGateRate } from './pair-gate';
  *    and 2 skip it:
  *    - the win condition: the best supported win route (a finisher or a complete combo with a payoff) placed as a unit,
  *      every missing piece or none, reading the board the deck is headed for (the creature target, capped by the
- *      creatures the pool holds). When none fits, it is tried once more after the role quotas, on the board they made;
+ *      creatures the deck holds or may still take within the bracket and budget). Only when that board is wide enough
+ *      for a combat or drain finish: otherwise the route waits for the role quotas, as do the Combos. When none fits,
+ *      it is tried once more after the role quotas, on the board they made;
  *    - the bracket's Game Changers, best first above `qualityFloor`, the route's own counting toward the allowance;
  *    - the Combos step: up to `build.extraCombos` complete combos that fit the commander, each a unit through the
- *      route's preflight. Off while the key is unset (0).
+ *      route's preflight, right after the route. Off while the key is unset or 0.
  * 4. Role quotas: while a role is under its target (or its band's low edge, `roleFill`), the best card by m(c | picks)
  *    among those filling it. Then card types, then curve bars, up to the low edge of their bands the same way, without
  *    pushing another line over its own.
@@ -805,13 +816,37 @@ export function buildDeck(input: BuildInput): BuildRanking {
   };
 
   /**
+   * The creatures the deck is headed for (T130): Deck stats' creature target, capped by the creatures a unit may use
+   * that the deck holds or may still take, lowest price first within the money left; 0 with no target.
+   */
+  const projectedCreatures = (eligible: ReadonlySet<number>) => {
+    const target = typeTargets.get(CREATURE_TYPE) ?? 0;
+    if (!target) return 0;
+    const cost = (id: number) => (bought(id) ? (cards.get(id)?.summary.price?.usd ?? 0) : 0);
+    const creatures = [...eligible].filter((id) => isCreatureLine(type(id)));
+    let count = creatures.filter(held).length;
+    let money = spendLeft;
+    const open = creatures.filter((id) => !held(id) && allowed(id, true) && affordable(id)).sort((a, b) => cost(a) - cost(b));
+    for (const id of open) {
+      if (money !== undefined) {
+        if (cost(id) > money) break;
+        money = round2(money - cost(id));
+      }
+      count++;
+    }
+    return Math.min(target, count);
+  };
+
+  /**
    * Reserves the best win route that fits, as a unit. `projected` reads the board the deck is headed for (T130): the
-   * commander's creature target counts toward a wide board, capped by the creatures the pool holds, and a death drain
-   * without a token engine held takes the best one that may go in as a third piece. Without it the board is what the
-   * deck holds.
+   * projected creatures count toward a wide board, and a death drain without a token engine held takes the best one
+   * that may go in as a third piece. A board too narrow for a combat or drain finish reserves nothing yet: the route
+   * waits for the role quotas, as it did before T130. Without it the board is what the deck holds. Whether it ran.
    */
   const reserveRoute = (projected: boolean) => {
     const eligible = unitPool();
+    const creatures = projected ? projectedCreatures(eligible) : 0;
+    if (projected && creatures < (rules.winRoutes?.wideBoardCreatures ?? Infinity)) return false;
     const score = unitScorer();
     const byScore = (a: number, b: number) =>
       score(b).score.total - score(a).score.total ||
@@ -827,7 +862,7 @@ export function buildDeck(input: BuildInput): BuildRanking {
         held,
         projected
           ? {
-              creatureTarget: typeTargets.get(CREATURE_TYPE) ?? 0,
+              creatures,
               engine: (candidates) => candidates.filter((id) => allowed(id, true) && affordable(id)).sort(byScore)[0],
             }
           : undefined,
@@ -842,6 +877,7 @@ export function buildDeck(input: BuildInput): BuildRanking {
     };
     const route = routes.find((r) => placeUnit(r.pieces));
     if (route) winPlan = { kind: route.kind, pieces: route.pieces, reason: route.reason };
+    return true;
   };
 
   /**
@@ -874,11 +910,13 @@ export function buildDeck(input: BuildInput): BuildRanking {
   // Power first (T130): at bracket 3 and up the win route, reading the board the deck is headed for; then the bracket's
   // Game Changers, best first above the quality floor, the route's own counted first; then complete combos up to the cap.
   // All go in before roles, card types and the curve, so those fills can't crowd them out. Nothing a build takes is taken
-  // out again, and they count toward every line after them.
+  // out again, and they count toward every line after them. A board too narrow for a finish leaves the route, and the
+  // combos after it, to wait for the role quotas, as before T130.
+  let routeFirst = false;
   if (bracket >= 3) {
-    reserveRoute(true);
+    routeFirst = reserveRoute(true);
     phase(nonlandPool, nonlandRoom, 'pick', floor, { only: isGameChanger, anyBand: true });
-    placeCombos();
+    if (routeFirst) placeCombos();
   }
 
   // Role quotas, the role furthest under its target first; a role nothing left can fill is done.
@@ -900,8 +938,10 @@ export function buildDeck(input: BuildInput): BuildRanking {
     if (deck.length === before && buys(role.roleId)) phase(openNonland, once, 'fill', null, rule);
     if (deck.length === before) done.add(role.roleId);
   }
-  // Nothing reserved first: once more on the board the roles made, so no build loses a route it reserved before (T130).
-  if (bracket >= 3 && winPlan?.kind === 'none') reserveRoute(false);
+  // Nothing reserved first: once more on the board the roles made, so no build loses a route it reserved before (T130);
+  // the combos that waited for the route follow it.
+  if (bracket >= 3 && (!winPlan || winPlan.kind === 'none')) reserveRoute(false);
+  if (bracket >= 3 && !routeFirst) placeCombos();
 
   // Card types up to the low edge of their bands, without pushing anything over its own.
   for (const [type, target] of typeTargets) {

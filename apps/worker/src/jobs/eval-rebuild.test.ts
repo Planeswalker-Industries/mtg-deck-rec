@@ -511,6 +511,8 @@ describe("the Combos step's cap per run (--extra-combos, T130)", () => {
     expect(parseExtraCombos('0')).toBe(0);
     expect(parseExtraCombos('3')).toBe(3);
     for (const bad of ['', ' ', '-1', '1.5', 'two']) expect(() => parseExtraCombos(bad)).toThrow('--extra-combos takes');
+    // The flag with no value after it (last, or followed by another flag) is an error, not a run at the snapshot's cap.
+    for (const missing of [undefined, '--health']) expect(() => parseExtraCombos(missing)).toThrow('--extra-combos needs a value');
   });
 
   it('sets only the cap, over every other build key', () => {

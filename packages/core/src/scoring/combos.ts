@@ -126,7 +126,7 @@ function routePatterns(settings: WinRoutes) {
 
 const matchesAny = (patterns: readonly RegExp[], result: string) => patterns.some((p) => p.test(result));
 
-const isCreatureLine = (typeLine: string) => /\bCreature\b/.test(typeLine);
+export const isCreatureLine = (typeLine: string) => /\bCreature\b/.test(typeLine);
 
 /** The creature types on a type line (after the dash). */
 const creatureTypes = (typeLine: string): string[] => typeLine.split(' — ')[1]?.split(' ').filter(Boolean) ?? [];
@@ -160,8 +160,11 @@ export function comboWinRoute(
  * a wide board when more than the held ones, and the token engine a death drain takes as a third piece when none is held.
  */
 export interface ProjectedBoard {
-  /** The deck's creature target (Deck stats' card types), counted up to the creatures the pool holds; 0 for none. */
-  creatureTarget: number;
+  /**
+   * The creatures the deck is headed for: Deck stats' creature target, capped by the creatures the deck holds or may
+   * still take within its bracket and budget; 0 for no target.
+   */
+  creatures: number;
   /** The best of these token engines to add to a death drain, or undefined when none may go in. */
   engine: (candidates: readonly number[]) => number | undefined;
 }
@@ -191,7 +194,7 @@ export function winRoutes(
     const route = comboWinRoute(c, facts.rules, settings, isCreature, creatures);
     if (route) routes.push(route);
   }
-  const projected = board ? Math.min(board.creatureTarget, pool.filter(isCreature).length) : 0;
+  const projected = board?.creatures ?? 0;
   if (Math.max(creatures.length, projected) < config.wideBoardCreatures) return routes;
   // A finish is built from spells: a land in a role (a utility land) doesn't carry the win.
   const inRole = (role: WinRole) => {

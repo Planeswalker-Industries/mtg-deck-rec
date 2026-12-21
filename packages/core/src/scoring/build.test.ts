@@ -1474,10 +1474,8 @@ describe('win plans', () => {
   it('prefers a supported combat finish over an unrelated combo below 5', () => {
     const overrun = { overrun: new Set([78]) };
     const weak = new Map(playRates).set(79, rates(0.01));
-    // The route is chosen before the fill: the creature target makes the board wide enough for a combat finish.
-    const wide = statTargets({ creature: 40 });
     for (const bracket of [3, 4] as const) {
-      const result = plan(bracket, line, { bracketFacts: facts([line], overrun), roles: bodies, rates: weak, statTargets: wide });
+      const result = plan(bracket, line, { bracketFacts: facts([line], overrun), roles: bodies, rates: weak });
       expect(result.winPlan?.kind).toBe('combat');
       expect(deckIds(result)).toContain(78);
       expect(deckIds(result)).not.toContain(79);
@@ -1486,11 +1484,7 @@ describe('win plans', () => {
   });
   it('keeps an unrelated loop out of a combat finish during fill at 4', () => {
     const loop = { ...line, pieces: [2, 4] };
-    const result = plan(4, loop, {
-      bracketFacts: facts([loop], { overrun: new Set([78]) }),
-      roles: bodies,
-      statTargets: statTargets({ creature: 40 }),
-    });
+    const result = plan(4, loop, { bracketFacts: facts([loop], { overrun: new Set([78]) }), roles: bodies });
     expect(result.winPlan?.kind).toBe('combat');
     expect(deckIds(result)).not.toEqual(expect.arrayContaining([2, 4]));
   });
@@ -1682,6 +1676,27 @@ describe('win plans', () => {
       expect(plan(3, noCombo, fewCreatures).winPlan?.kind).toBe('none');
     });
 
+    it('counts toward the projected board only the creatures the budget can buy', () => {
+      // A collection of two creatures and the overrun card; every unowned card costs $1.
+      const noCombo = { ...line, results: ['Infinite colorless mana'] };
+      const owned = new Map([1, 3, 78].map((id) => [id, 1]));
+      const withSpend = (spendLeftUsd: number) =>
+        plan(3, noCombo, {
+          bracketFacts: facts([noCombo], { overrun: new Set([78]) }),
+          roles: new Map<number, string[]>(),
+          statTargets: statTargets({ creature: 40 }),
+          context: context({ bracket: 3, ownership: { kind: 'account' }, ownershipMode: 'first', budget: { spendLeftUsd } }),
+          availability: availability({ owned, builtDecks: [] }, new Map()),
+          poolIds: [...owned.keys()],
+          fillIds: spells.map((c) => c.summary.id as number),
+        });
+      // Nothing to spend, or two creatures' worth: the commander and four creatures at most, short of a wide board.
+      expect(withSpend(0).winPlan?.kind).toBe('none');
+      expect(withSpend(2).winPlan?.kind).toBe('none');
+      // Enough for the board: the combat finish goes in first.
+      expect(withSpend(10).winPlan).toMatchObject({ kind: 'combat', pieces: [78] });
+    });
+
     it('takes the best token engine as a third piece of a death drain on the projected board', () => {
       const noCombo = { ...line, results: ['Infinite creature tokens'] };
       const death = { deathDrain: new Set([77]), sacrificeOutlet: new Set([76]), tokenEngine: new Set([75, 3]) };
@@ -1690,8 +1705,8 @@ describe('win plans', () => {
     });
 
     it('tries the route again after the role quotas when the first pass reserves nothing', () => {
-      // No creature target, so the first pass sees only the commander; the role quotas put creatures and the token
-      // engine (spell 1) in, and the retry finds the drain, as the build did before the reorder.
+      // No creature target, so the first pass reserves nothing; the role quotas put creatures and the token engine
+      // (spell 1) in, and the retry finds the drain, as the build did before the reorder.
       const noCombo = { ...line, results: ['Infinite creature tokens'] };
       const death = { deathDrain: new Set([77]), sacrificeOutlet: new Set([76]), tokenEngine: new Set([1]) };
       const result = plan(4, noCombo, { bracketFacts: facts([noCombo], death), roles: bodies });
@@ -1700,7 +1715,8 @@ describe('win plans', () => {
 
     it("counts the route's Game Changer pieces toward the limit first", () => {
       const marked = asGameChangers([1, 3, 5, 7, 79]);
-      const built = new Set(deckIds(plan(3, line, { cards: marked })));
+      // A wide creature target, so the route goes in first.
+      const built = new Set(deckIds(plan(3, line, { cards: marked, statTargets: statTargets({ creature: 40 }) })));
       expect(built.has(79) && built.has(80)).toBe(true);
       expect([1, 3, 5, 7].filter((id) => built.has(id))).toHaveLength(2);
     });

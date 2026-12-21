@@ -571,9 +571,10 @@ export function parseGradePicks(text: string, rowIds: readonly string[]): GradeP
 
 /**
  * `--extra-combos N` (T130): the Combos step's cap (`scoring.build.extraCombos`) every arm builds with, so runs at each cap
- * can be paired through their rows files. A whole number, 0 or more.
+ * can be paired through their rows files. A whole number, 0 or more; the flag without one (undefined) is an error too.
  */
-export function parseExtraCombos(text: string): number {
+export function parseExtraCombos(text: string | undefined): number {
+  if (text === undefined || text.startsWith('--')) throw new Error('--extra-combos needs a value: a whole number, 0 or more.');
   const n = Number(text);
   if (text.trim() === '' || !Number.isInteger(n) || n < 0)
     throw new Error(`--extra-combos takes a whole number, 0 or more; got "${text}".`);

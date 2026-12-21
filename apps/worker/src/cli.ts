@@ -461,7 +461,7 @@ async function main(): Promise<void> {
         ...(flagValue(args, '--precon-sets') ? { preconSetsFile: flagValue(args, '--precon-sets') } : {}),
         ...(flagValue(args, '--grade-pick') ? { gradePick: flagValue(args, '--grade-pick') } : {}),
         again: args.includes('--again'),
-        ...(flagValue(args, '--extra-combos') !== undefined ? { extraCombos: parseExtraCombos(flagValue(args, '--extra-combos')!) } : {}),
+        ...(args.includes('--extra-combos') ? { extraCombos: parseExtraCombos(flagValue(args, '--extra-combos')) } : {}),
         ...(flagValue(args, '--leave-out') ? { leaveOutFile: flagValue(args, '--leave-out') } : {}),
         ...(flagValue(args, '--sample-out') ? { sampleOut: flagValue(args, '--sample-out') } : {}),
         ...(number('--sample-min') !== undefined ? { sampleMin: number('--sample-min') } : {}),
