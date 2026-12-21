@@ -26,6 +26,7 @@ import {
   MAX_FIX_MOVES,
   MAX_FIX_OUT_OPTIONS,
   nextFixMove,
+  outsForCardIn,
   planFixes,
   type FixBrowser,
   type FixCard,
@@ -707,5 +708,96 @@ describe('power in Deck stats and Fix', () => {
     const moves = planFixes(given);
     expect(moves[0]?.line).toBe('bracket');
     expect(moves.length).toBeGreaterThan(1);
+  });
+});
+
+describe('the cards to take out for a combo card (T130)', () => {
+  const comboCard = fixCard(summary(900, 'Combo Piece', 'Artifact'), 0.5);
+  const ids = (cards: readonly { card: CardSummary }[] | readonly { out: CardSummary }[]) =>
+    cards.map((c) => ('card' in c ? c.card.id : c.out.id));
+  const byScore = (a: FixCard, b: FixCard) => a.score - b.score;
+  const isRamp = (c: FixCard) => c.roles.includes(RAMP);
+  const isInstant = (c: FixCard) => c.card.typeLine === 'Instant';
+  const spellsOf = (given: FixInput) => given.pool.deck.filter((c) => !c.card.typeLine.includes('Land'));
+  /** The Deck stats lines out of their bands, as `applied` reads them. */
+  const offLines = (tally: DeckTally) => {
+    const report = gradeDeck(tally, targets, bracket());
+    return [...report.stats.filter((s) => !s.ok).map((s) => s.key), ...(report.curve.ok ? [] : [CURVE_LINE])].sort();
+  };
+  const swapped = (given: FixInput, outId: CardId) => {
+    const tally = buildTally([...given.tally.main.values()], given.tally.commanders);
+    applyCard(tally, toTallyCard(comboCard.card, comboCard.roles), 1);
+    applyCard(tally, given.tally.main.get(outId)!.card, -1);
+    return tally;
+  };
+
+  it('lists only the outs that keep every line, weakest first, while any does', () => {
+    // Ramp sits on its band's lower edge: a ramp card out would put it out of range.
+    const given = input(deck({ ramp: 8 }));
+    expect(gradeDeck(given.tally, targets, given.bracket).level).toBe('ok');
+    const outs = outsForCardIn(given, comboCard, []);
+    expect(ids(outs)).toEqual(
+      ids(
+        spellsOf(given)
+          .filter((c) => !isRamp(c))
+          .sort(byScore)
+          .slice(0, MAX_FIX_OUT_OPTIONS),
+      ),
+    );
+    expect(outs.every((o) => o.lines.length === 0)).toBe(true);
+    for (const o of outs) expect(offLines(swapped(given, o.out.id))).toEqual([]);
+  });
+
+  it('never counts an out that makes a line already out of range worse as keeping lines', () => {
+    const given = input(deck({ ramp: 5 }));
+    const outs = outsForCardIn(given, comboCard, []);
+    expect(outs).toHaveLength(MAX_FIX_OUT_OPTIONS);
+    expect(outs.every((o) => o.lines.length === 0 && !rolesOf(given, o.out.id).includes(RAMP))).toBe(true);
+  });
+
+  it('falls back to the outs moving the fewest lines out, weakest first among equals', () => {
+    // Six instants made creatures: creatures at 38 and instants at 25, each on the edge of its band, as ramp at 8.
+    const converted = new Set([1, 3, 7, 9, 11, 13]);
+    const given = input(deck({ ramp: 8, spell: (i) => (converted.has(i) ? { typeLine: 'Creature — Elf' } : {}) }));
+    expect(gradeDeck(given.tally, targets, given.bracket).level).toBe('ok');
+    const spells = spellsOf(given).sort(byScore);
+    const rampInstants = spells.filter((c) => isRamp(c) && isInstant(c)).slice(0, 2);
+    const oneLine = [
+      ...spells.filter((c) => isRamp(c) && !isInstant(c)).slice(0, 2),
+      ...spells.filter((c) => !isRamp(c) && isInstant(c)).slice(0, 2),
+    ].sort(byScore);
+    const open = new Set(ids([...rampInstants, ...oneLine]));
+    const protectedIds = ids(given.pool.deck).filter((id) => !open.has(id));
+    const outs = outsForCardIn({ ...given, protectedIds }, comboCard, []);
+    expect(ids(outs)).toEqual(ids([...oneLine, ...rampInstants]));
+    // Lines in Fix's order: roles before card types.
+    expect(outs.map((o) => o.lines)).toEqual([
+      ...oneLine.map((c) => (isRamp(c) ? [RAMP] : ['instant'])),
+      [RAMP, 'instant'],
+      [RAMP, 'instant'],
+    ]);
+    // The lines are the ones Deck stats reads out of range after the swap.
+    for (const o of outs) expect(offLines(swapped(given, o.out.id))).toEqual([...o.lines].sort());
+  });
+
+  it('never takes out a card added this round, a protected piece, a piece of the combo, a commander or the card going in', () => {
+    const given = input(deck());
+    const plain = spellsOf(given)
+      .filter((c) => c.roles.length === 0)
+      .sort(byScore);
+    const [added, kept, piece, cardIn] = plain as [FixCard, FixCard, FixCard, FixCard];
+    const outs = outsForCardIn({ ...given, addedIds: [added.card.id], protectedIds: [kept.card.id] }, cardIn, [piece.card.id]);
+    expect(outs).toHaveLength(MAX_FIX_OUT_OPTIONS);
+    for (const id of [added.card.id, kept.card.id, piece.card.id, cardIn.card.id, commander.id]) expect(ids(outs)).not.toContain(id);
+  });
+
+  it('is empty only when every deck card is protected', () => {
+    const given = input(deck({ ramp: 8 }));
+    const all = ids(given.pool.deck);
+    expect(outsForCardIn({ ...given, protectedIds: all }, comboCard, [])).toEqual([]);
+    // One ramp card left: it comes out though it puts ramp out of range.
+    const ramp = given.pool.deck.find(isRamp)!;
+    const outs = outsForCardIn({ ...given, protectedIds: all.filter((id) => id !== ramp.card.id) }, comboCard, []);
+    expect(outs).toEqual([{ out: ramp.card, lines: [RAMP] }]);
   });
 });
