@@ -316,6 +316,11 @@ function Explainer({ d }: { d: AdminBuildExplainer }) {
           </li>
         </ol>
         <p className={PROSE}>
+          A combo, as the win route or in Combos, goes in only when this commander&apos;s decks play it: every two of its pieces other than
+          the commander are a pair in the commander&apos;s own pair table, and when the commander is a piece, every other piece has
+          commander synergy above 0. Without the commander&apos;s pairs no combo goes in. Combat and drain finishes don&apos;t need it.
+        </p>
+        <p className={PROSE}>
           These go in before the role quotas, so the fills after them can&apos;t crowd them out, and they count toward every line after
           them. Brackets 1 and 2 skip this step.
         </p>

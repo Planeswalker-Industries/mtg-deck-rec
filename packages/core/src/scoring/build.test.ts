@@ -15,6 +15,8 @@ import { TEST_CORPUS_SETTINGS, TEST_SCORING } from './test-config';
 const WU = 3;
 const COMMANDER = 1000;
 const RAMP = 'ramp-role';
+/** A stored pair's lift in the fixtures: any lift above 1 is a pair the commander's decks play together. */
+const PLAYED_LIFT = 2;
 
 function card(id: number, name: string, typeLine: string, opts: Partial<CardSummary> & { identity?: number } = {}): RankCard {
   const { identity = 1, ...rest } = opts;
@@ -1446,8 +1448,28 @@ describe('win plans', () => {
     cards: { massLandDenial: new Set<number>(), extraTurns: new Set<number>(), winRoles },
     combos,
   });
+  /**
+   * The commander's own pair table holding every two pieces (bar the commander) of these combos: its decks play them
+   * (`playedWithCommander`). No card weights, so the pairs decide which combos may go in and leave every score as it was.
+   */
+  const playedPairs = (combos: readonly { pieces: readonly number[] }[]): BuildInput['affinity'] => ({
+    lifts: {
+      own: pmiIndex(
+        combos.flatMap(({ pieces }) => {
+          const others = pieces.filter((id) => id !== COMMANDER);
+          return others.flatMap((a, i) => others.slice(i + 1).map((b) => [a, b, PLAYED_LIFT] as const));
+        }),
+      ),
+      global: pmiIndex([]),
+    },
+    weights: new Map(),
+  });
+  /** A win plan at this bracket; the combos' pieces played together unless `options.affinity` says otherwise. */
   function plan(bracket: 2 | 3 | 4 | 5, combo = line, options: Partial<BuildInput> = {}) {
-    return buildDeck(input({ includeWinPlan: true, context: context({ bracket }), bracketFacts: facts([combo]), ...options }));
+    const bracketFacts = options.bracketFacts ?? facts([combo]);
+    return buildDeck(
+      input({ includeWinPlan: true, context: context({ bracket }), bracketFacts, affinity: playedPairs(bracketFacts.combos), ...options }),
+    );
   }
   const bodies = new Map(spells.map((c) => [c.summary.id as number, c.summary.typeLine.startsWith('Creature') ? [RAMP] : []]));
   it('places a complete legal line only at 3 and up', () => {
@@ -1576,14 +1598,15 @@ describe('win plans', () => {
       for (const id of ids) marked.set(id, { ...cards.get(id)!, summary: { ...cards.get(id)!.summary, gameChanger: true } });
       return marked;
     };
-    /** A second complete combo, aligned (every piece has commander synergy), of two low-ranked spells. */
+    /** A second complete combo of two low-ranked spells. */
     const extra = { ...line, variantId: 'extra', pieces: [73, 74] };
     const another = { ...line, variantId: 'another', pieces: [71, 72] };
     /** A combo with the commander as a piece: the route ranks it first. */
     const route = { ...line, variantId: 'route', pieces: [COMMANDER, 80] };
 
     it('builds brackets 1 and 2 exactly as before the reorder', () => {
-      // Every new step's trigger is set: win rules and roles, Game Changers, two combos, a wide creature target and the cap.
+      // Every new step's trigger is set: win rules and roles, Game Changers, two combos the commander's decks play
+      // together, a wide creature target and the cap.
       const at = (bracket: 1 | 2) => {
         const result = buildDeck(
           input({
@@ -1604,6 +1627,7 @@ describe('win plans', () => {
             ),
             statTargets: statTargets({ creature: 40 }),
             scoring: withCap(3),
+            affinity: playedPairs([line, extra]),
           }),
         );
         return [
@@ -1654,12 +1678,60 @@ describe('win plans', () => {
       expect(budgeted.winPlan?.pieces).toEqual(route.pieces);
     });
 
-    it('takes only aligned combos: the commander a piece, or every piece with commander synergy', () => {
-      const unplayed = new Map(playRates).set(73, { ...rates(0.04), commanderRate: { inclusion: 0.04, synergy: -0.01 } });
-      const built = (r: typeof playRates) =>
-        new Set(deckIds(plan(3, route, { rates: r, bracketFacts: facts([route, extra]), scoring: withCap(3) })));
-      expect([73, 74].every((id) => built(playRates).has(id))).toBe(true);
-      expect(built(unplayed).has(73) && built(unplayed).has(74)).toBe(false);
+    describe("a combo goes in only when the commander's decks play it", () => {
+      const negative = (id: number) => new Map(playRates).set(id, { ...rates(0.04), commanderRate: { inclusion: 0.04, synergy: -0.01 } });
+
+      it('places a two-card combo with its pair stored, and not without it', () => {
+        expect(plan(3, line).winPlan).toMatchObject({ kind: 'combo', pieces: line.pieces });
+        // The commander has pairs, just not this one.
+        const unpaired = plan(3, line, { affinity: playedPairs([extra]) });
+        expect(unpaired.winPlan?.kind).toBe('none');
+        expect(deckIds(unpaired)).not.toEqual(expect.arrayContaining([...line.pieces]));
+      });
+
+      it('needs commander synergy from every other piece when the commander is a piece, whatever the pairs', () => {
+        const options = { bracketFacts: facts([route]), affinity: playedPairs([extra]) };
+        expect(plan(3, route, options).winPlan?.pieces).toEqual(route.pieces);
+        expect(plan(3, route, { ...options, rates: negative(80) }).winPlan?.kind).toBe('none');
+        // A stored pair doesn't stand in for synergy here, and synergy doesn't stand in for a pair without the commander.
+        expect(plan(3, route, { ...options, rates: negative(80), affinity: playedPairs([route, extra]) }).winPlan?.kind).toBe('none');
+        expect(plan(3, line, { affinity: playedPairs([extra]) }).winPlan?.kind).toBe('none');
+      });
+
+      it('needs every pair of a three-card combo', () => {
+        const three = { ...line, variantId: 'three', pieces: [78, 79, 80] };
+        const options = { bracketFacts: facts([three]) };
+        expect(plan(4, three, options).winPlan).toMatchObject({ kind: 'combo', pieces: three.pieces });
+        const twoOfThree = playedPairs([{ pieces: [78, 79] }, { pieces: [79, 80] }]);
+        expect(plan(4, three, { ...options, affinity: twoOfThree }).winPlan?.kind).toBe('none');
+      });
+
+      it('places no combo without pair data: no affinity input, or no pairs for the commander', () => {
+        for (const affinity of [null, playedPairs([])]) {
+          const result = plan(3, route, { bracketFacts: facts([route, extra]), scoring: withCap(3), affinity });
+          expect(result.winPlan?.kind).toBe('none');
+          expect([...route.pieces, ...extra.pieces].filter((id) => id !== COMMANDER && deckIds(result).includes(id))).toEqual([]);
+        }
+      });
+
+      it('filters the Combos step the same way', () => {
+        const built = new Set(
+          deckIds(plan(3, route, { bracketFacts: facts([route, extra, another]), scoring: withCap(3), affinity: playedPairs([extra]) })),
+        );
+        expect(extra.pieces.every((id) => built.has(id))).toBe(true);
+        expect(another.pieces.every((id) => built.has(id))).toBe(false);
+      });
+
+      it('leaves combat and drain finishes as they were: they need no pairs', () => {
+        const noCombo = { ...line, results: ['Infinite colorless mana'] };
+        const options = { bracketFacts: facts([noCombo], { overrun: new Set([78]) }), roles: bodies };
+        expect(plan(4, noCombo, { ...options, affinity: null }).winPlan).toMatchObject({ kind: 'combat', pieces: [78] });
+        const tokens = { tokenEngine: new Set([78]), tokenDamage: new Set([77]) };
+        expect(plan(4, noCombo, { bracketFacts: facts([noCombo], tokens), roles: bodies, affinity: null }).winPlan).toMatchObject({
+          kind: 'drain',
+          pieces: [78, 77],
+        });
+      });
     });
 
     it('reserves a combat finish in a from-scratch bracket 3 build when the creature target is wide', () => {

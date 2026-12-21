@@ -108,6 +108,10 @@ export { pairGateRate } from './pair-gate';
  *    - the bracket's Game Changers, best first above `qualityFloor`, the route's own counting toward the allowance;
  *    - the Combos step: up to `build.extraCombos` complete combos that fit the commander, each a unit through the
  *      route's preflight, right after the route. Off while the key is unset or 0.
+ *    A combo, as the route or in the Combos step, goes in only when the commander's decks play it
+ *    (`playedWithCommander`): every two of its pieces other than the commander are a pair in the commander's own pair
+ *    table, and with the commander a piece, every other piece has commander synergy above 0. Without the commander's
+ *    pairs no combo goes in. Combat and drain finishes don't need it.
  * 4. Role quotas: while a role is under its target (or its band's low edge, `roleFill`), the best card by m(c | picks)
  *    among those filling it. Then card types, then curve bars, up to the low edge of their bands the same way, without
  *    pushing another line over its own.
@@ -722,6 +726,19 @@ export function buildDeck(input: BuildInput): BuildRanking {
   const mean = (ids: readonly number[], value: (id: number) => number) => ids.reduce((sum, id) => sum + value(id), 0) / ids.length;
   const synergy = (id: number) => (commanderSet.has(id) ? 1 : (rates.get(id)?.commanderRate?.synergy ?? 0));
   const isAligned = (pieces: readonly number[]) => pieces.some((id) => commanderSet.has(id)) || pieces.every((id) => synergy(id) > 0);
+  // The commander's own pairs, ungated: which cards its decks run together.
+  const ownPairs = input.affinity?.lifts.own;
+  /**
+   * Whether the commander's decks play a combo (owner, 2026-12-21): every two of its pieces other than the commander a
+   * pair in the commander's own pair table, and with the commander a piece, every other piece with commander synergy
+   * above 0. No pair data (no affinity input, or none for a commander under the pairs' minimum): no combo is.
+   */
+  const playedWithCommander = (pieces: readonly number[]) => {
+    if (!ownPairs?.size) return false;
+    const others = pieces.filter((id) => !commanderSet.has(id));
+    if (others.length < pieces.length && !others.every((id) => synergy(id) > 0)) return false;
+    return others.every((a, i) => others.slice(i + 1).every((b) => ownPairs.get(a)?.has(b) ?? false));
+  };
 
   /** Units in the win route's order: tournament play by competitive play, else strategy, then outcome and quality. */
   const rankUnits = (units: readonly (WinPlan & { weight: number })[]) => {
@@ -730,7 +747,8 @@ export function buildDeck(input: BuildInput): BuildRanking {
       .map((route) => {
         const { pieces } = route;
         const fit = mean(pieces, synergy);
-        const aligned = isAligned(pieces);
+        // A combo reaches here only when the commander's decks play it (`playedWithCommander`): that is its alignment.
+        const aligned = route.kind === 'combo' || isAligned(pieces);
         const mv = mean(pieces, (id) => cards.get(id)?.summary.manaValue ?? 0);
         // A single ubiquitous mana rock should not carry an otherwise
         // unplayed line. The commander is fixed, so compare the other pieces.
@@ -855,7 +873,9 @@ export function buildDeck(input: BuildInput): BuildRanking {
     const routes = rankUnits(
       winRoutes(
         bracketFacts,
-        checkable.filter((c) => !overBracket(c, bracket, rules) && c.pieces.every((id) => eligible.has(id))),
+        checkable.filter(
+          (c) => !overBracket(c, bracket, rules) && c.pieces.every((id) => eligible.has(id)) && playedWithCommander(c.pieces),
+        ),
         [...eligible],
         type,
         scoring.combos,
@@ -882,9 +902,9 @@ export function buildDeck(input: BuildInput): BuildRanking {
 
   /**
    * The Combos step (T130): up to `build.extraCombos` complete combos beyond the win route, each a unit through the
-   * route's preflight: every piece one a unit may use, within the bracket, aligned (the commander is a piece, or every
-   * piece has commander synergy), making a win route itself or feeding the reserved finish, best first as the route
-   * ranks them. At 4 a loop unrelated to a combat or drain finish stays out.
+   * route's preflight: every piece one a unit may use, within the bracket, played with the commander
+   * (`playedWithCommander`), making a win route itself or feeding the reserved finish, best first as the route ranks
+   * them. At 4 a loop unrelated to a combat or drain finish stays out.
    */
   const placeCombos = () => {
     const cap = scoring.build.extraCombos ?? 0;
@@ -896,7 +916,7 @@ export function buildDeck(input: BuildInput): BuildRanking {
         !unrelatedLoop(c) &&
         c.pieces.every((id) => eligible.has(id)) &&
         !c.pieces.every(held) &&
-        isAligned(c.pieces),
+        playedWithCommander(c.pieces),
     );
     let placed = 0;
     for (const unit of rankUnits(comboUnits(bracketFacts, candidates, [...eligible], type, scoring.combos, held, winPlan?.kind))) {
