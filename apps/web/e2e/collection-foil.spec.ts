@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from "./fixtures";
+import { expect, openCollectionFilters, test, type Locator, type Page } from "./fixtures";
 
 /**
  * A still touch held past the zoom's tap limit (TAP_MAX_MS, 350 ms) and lifted before the browser's long press (about
@@ -196,6 +196,9 @@ test("choosing Foil sweeps the foils in view again, and reduced motion sweeps no
   // A card already sweeping is left to finish, so wait out the sweeps the page's first look started (a list row still
   // being painted in holds its sweep until the painting is done).
   await expect(page.locator("[data-glint-sweep]")).toHaveCount(0, { timeout: 15_000 });
+  // Only a foil in view sweeps again, and on a phone the Finish filter is inside the filters' overlay.
+  await page.getByRole("button", { name: "Enlarge Sol Ring" }).scrollIntoViewIfNeeded();
+  await openCollectionFilters(page);
   const before = await sweeps();
   await choose("Foil");
   await expect.poll(sweeps).toBeGreaterThan(before);
