@@ -76,6 +76,9 @@ const NO_ADDS: ReadonlyMap<CardId, readonly ComboRef[]> = new Map();
 
 const NO_PIECES: ReadonlyMap<CardId, string> = new Map();
 
+/** The Combos step asks `recs.add` for its combos alone, which it computes apart from the groups: one card a group keeps the reply small. */
+const COMBOS_ONLY_ADDS_PER_GROUP = 1;
+
 /** A combo the round completed: every piece, and the result it gives (what cutting a piece breaks). */
 export interface CompletedCombo {
   pieces: readonly CardId[];
@@ -166,7 +169,7 @@ function addOrder(suggestions: readonly AddSuggestion[], landsShort: boolean): A
 }
 
 /**
- * The deck journey on top of the deck tool: Add or Cut (by the deck's size), Fix, Swap, Finish.
+ * The deck journey on top of the deck tool: Add or Cut (by the deck's size), Combos, Fix, Swap, Finish.
  *
  * The tool's analysis is the round's starting deck. Every choice lives in the journey's state and the recommendations
  * are asked for against the deck as it stands (`workingDeck`), so nothing is re-parsed until the player commits the
@@ -234,8 +237,11 @@ export function useDeckJourney({
    * its place in the list the player was looking at.
    */
   const addBatch = useRef<{ batch: RecBatch; filter: AddFilter | null } | null>(null);
-  /** "Complete a combo" as recorded, apart from the main list: its cards are dealt from their own group. */
-  const comboBatch = useRef<RecBatch | null>(null);
+  /**
+   * The Combos step's list as recorded for the accept rate, with the list it was recorded from: recorded once per list,
+   * as the step first shows it.
+   */
+  const comboBatch = useRef<{ from: readonly ComboSuggestion[]; batch: RecBatch } | null>(null);
   /** An Add list asked for and not yet in: it is recorded on arrival, under the filter on screen then. */
   const addPending = useRef(false);
   const cutBatch = useRef<{ from: CutResult; batch: RecBatch } | null>(null);
@@ -251,12 +257,16 @@ export function useDeckJourney({
    * lands for the holes. Taking cards they don't own instead changes the tool's collection setting to Owned first.
    */
   const [ownedOnlyRound, setOwnedOnlyRound] = useState<number | null>(null);
-  /** The round whose Add is on its second part, Combos; the stepper still says Add. */
-  const [combosRound, setCombosRound] = useState<number | null>(null);
+  /** The Combos step's list (`recs.add`'s combos) for the deck it was asked for. */
+  const [combosFor, setCombos] = useState<ListFor<readonly ComboSuggestion[]> | null>(null);
+  const combosRequest = useRef(0);
   /** Basic lands on their way into the holes (their names are resolved first), or the failure. */
   const [basicsFill, setBasicsFill] = useState<{ round: number; value: Async<null> } | null>(null);
-  /** A step past Add the player asked for while the deck is under 100, waiting for them to confirm (T076). */
-  const [leaveAsk, setLeaveAsk] = useState<{ round: number; phase: JourneyPhase } | null>(null);
+  /**
+   * A step past Combos the player asked for from Add or Combos while the deck is under 100, waiting for them to confirm
+   * (T076), with what confirming does when it is more than going there (Deck stats' "Fix" opens a line).
+   */
+  const [leaveAsk, setLeaveAsk] = useState<{ round: number; phase: JourneyPhase; go?: () => void } | null>(null);
 
   // A new analysis starts a new round; the same deck read again keeps it, with the new reading (commander data after a
   // lookup). Adjusted during render rather than in an effect, so no frame shows the old round.
@@ -286,11 +296,12 @@ export function useDeckJourney({
   const idle: Async<never> = { status: "idle" };
   const add = current && addFor?.round === current.id ? addFor.value : idle;
   const replace = current && replaceFor?.round === current.id ? replaceFor.value : idle;
+  const combosList = current && combosFor?.round === current.id ? combosFor.value : idle;
 
   const overBracketAdds = current && overBracket?.round === current.id ? overBracket.adds : NO_ADDS;
   /** The round whose Finish has played its all-in-line celebration: once a round, not on every return to Finish. */
   const [celebratedRound, setCelebratedRound] = useState<number | null>(null);
-  /** Combos this round completed by adding their missing card, from either part of Add: their pieces and result. */
+  /** Combos this round completed by adding their missing card, from Add or the Combos step: their pieces and result. */
   const [completed, setCompleted] = useState<{ round: number; combos: readonly CompletedCombo[] } | null>(null);
   /** The round's starting combos and the ones completed since, for `protectedPiecesOf`. */
   const roundCombos: readonly CompletedCombo[] = [
@@ -403,12 +414,32 @@ export function useDeckJourney({
       const dealt = r.data.groups.flatMap((g) => g.suggestions).filter((s) => !breaksBand(counts, s.card));
       const shown = filtered(addOrder(dealt, shortOfLands), filter).map((s) => s.card.id);
       addBatch.current = { batch: recordShown("add", shown, { ...ctx, deck }), filter };
-      comboBatch.current = recordShown(
-        "add",
-        (r.data.combos ?? []).map((c) => c.card.id),
-        { ...ctx, deck },
-      );
     }
+  }
+
+  /**
+   * The Combos step's list for the deck as `next` leaves it: `recs.add`'s combos, computed at any deck size. An Add list
+   * made for the same deck already carries them, so it is shown rather than asked for again (`reuseAdd`, false when the
+   * settings just changed). Recorded as shown by the step, not here (`comboBatch`).
+   */
+  async function loadCombos(next: JourneyState, ctx: RecContext | null = context, reuseAdd = true): Promise<void> {
+    if (!ctx || !current) return;
+    const round = current.id;
+    const id = ++combosRequest.current;
+    const deck = workingDeck(next);
+    const key = deckKey(deck);
+    if (reuseAdd && addFor?.round === round && addFor.key === key && addFor.value.status === "ready") {
+      setCombos({ round, key, value: { status: "ready", data: addFor.value.data.combos ?? [] } });
+      return;
+    }
+    setCombos({ round, key, value: { status: "loading" } });
+    const r = await getApis().recs.add({
+      context: { ...withSpent(ctx, spendAfter(next)), deck },
+      limitPerCategory: COMBOS_ONLY_ADDS_PER_GROUP,
+      excludeCardIds: next.declinedAdds,
+    });
+    if (id !== combosRequest.current) return;
+    setCombos({ round, key, value: r.ok ? { status: "ready", data: r.data.combos ?? [] } : toAsync(r) });
   }
 
   /**
@@ -447,6 +478,9 @@ export function useDeckJourney({
   /** Whether the Add list on hand was made for the deck as `s` leaves it (or is on its way). */
   const addFresh = (s: JourneyState) =>
     current !== null && addFor?.round === current.id && addFor.key === deckKey(workingDeck(s)) && addFor.value.status !== "error";
+  /** Whether the Combos list on hand was made for the deck as `s` leaves it (or is on its way). */
+  const combosFresh = (s: JourneyState) =>
+    current !== null && combosFor?.round === current.id && combosFor.key === deckKey(workingDeck(s)) && combosFor.value.status !== "error";
   /** Whether the Swap list on hand was made for the deck as `s` leaves it before swaps (or is on its way). */
   const replaceFresh = (s: JourneyState) =>
     current !== null &&
@@ -469,6 +503,11 @@ export function useDeckJourney({
       queueMicrotask(() => void loadReplaceTargets(opening, context));
       return;
     }
+    // A deck at 100 opens on Combos.
+    if (opening.phase === "combos") {
+      if (!combosFresh(opening)) queueMicrotask(() => void loadCombos(opening, context));
+      return;
+    }
     if (opening.phase !== "add" || openSlots(opening) === 0 || addFresh(opening)) return;
     // Queued rather than called here: the request sets state, which an effect body must not do synchronously.
     queueMicrotask(() => void loadAdds(opening, context));
@@ -478,6 +517,7 @@ export function useDeckJourney({
   function invalidateLists() {
     setAdd((prev) => prev && { ...prev, key: null });
     setReplace((prev) => prev && { ...prev, key: null });
+    setCombos((prev) => prev && { ...prev, key: null });
   }
 
   /**
@@ -491,6 +531,7 @@ export function useDeckJourney({
     invalidateLists();
     const { state: chosen } = now;
     if (chosen.phase === "add" && openSlots(chosen) > 0) return loadAdds(chosen, ctx);
+    if (chosen.phase === "combos") return loadCombos(chosen, ctx, false);
     if (chosen.phase === "replace") await loadReplaceTargets(chosen, ctx);
   }
 
@@ -512,6 +553,7 @@ export function useDeckJourney({
   /** Asks for the list of the step `s` is on, unless the one on hand was made for the same deck. */
   function refreshStep(s: JourneyState) {
     if (s.phase === "add" && openSlots(s) > 0 && !addFresh(s)) void loadAdds(s);
+    if (s.phase === "combos" && !combosFresh(s)) void loadCombos(s);
     if (s.phase === "replace" && !replaceFresh(s)) void loadReplaceTargets(s);
   }
 
@@ -541,13 +583,12 @@ export function useDeckJourney({
     const leaving = state?.phase;
     const next = apply(...before, { type: "goto", phase });
     if (!next) return;
-    // Add opens on its cards; Combos is entered on purpose (Next, its link, Deck stats).
-    setCombosRound(null);
     if (leaving === "cut" && phase !== "cut") recordCuts(next);
-    // The Add and Replace lists depend on everything chosen before them, so they are asked for on the way in, unless
-    // the one on hand was made for the same deck: then the player picks up where they left off. A full deck has no
-    // room to add, so Add asks for nothing.
+    // The Add, Combos and Replace lists depend on everything chosen before them, so they are asked for on the way in,
+    // unless the one on hand was made for the same deck: then the player picks up where they left off. A full deck has
+    // no room to add, so Add asks for nothing.
     if (phase === "add" && openSlots(next) > 0 && !addFresh(next)) void loadAdds(next);
+    if (phase === "combos" && !combosFresh(next)) void loadCombos(next);
     // Nothing to swap: the round goes straight on to Finish rather than stop on an empty step (T102). Only as the
     // list arrives on the way in, so a player who comes back to Swap later sees it empty instead of being sent away.
     if (phase === "replace" && !replaceFresh(next))
@@ -657,11 +698,13 @@ export function useDeckJourney({
           landsShort,
         )
       : [];
-  /** "Complete a combo" on hand: the combos whose card this round hasn't added or passed on. */
-  const addCombos: ComboSuggestion[] =
-    add.status === "ready" && state
-      ? (add.data.combos ?? []).filter((c) => !state.declinedAdds.includes(c.card.id) && !state.adds.some((a) => a.id === c.card.id))
-      : [];
+  /** Combos whose card the deck doesn't hold and this round hasn't passed on. */
+  const combosLeft = (list: readonly ComboSuggestion[]): ComboSuggestion[] =>
+    state ? list.filter((c) => !state.declinedAdds.includes(c.card.id) && copiesInDeck(state, c.card.id) === 0) : [];
+  /** The combos Add's list on hand carries: what Add's Next goes by (Combos, or straight to Fix when there are none). */
+  const addCombos = add.status === "ready" ? combosLeft(add.data.combos ?? []) : [];
+  /** The Combos step's list, less the combos the round has completed since. */
+  const stepCombos = combosList.status === "ready" ? combosLeft(combosList.data) : [];
 
   /**
    * Records the Add list on hand as shown under `filter`, unless it already was. Called when a filter is applied or
@@ -702,7 +745,7 @@ export function useDeckJourney({
 
   /** Notes the combo a card completes, so its pieces are protected from Cut and Swap while it stays whole. */
   function noteCompleted(card: CardSummary) {
-    const combo = addCombos.find((c) => c.card.id === card.id);
+    const combo = [...stepCombos, ...addCombos].find((c) => c.card.id === card.id);
     const roundId = current?.id;
     if (!combo || roundId === undefined) return;
     const entry: CompletedCombo = { pieces: [...combo.pieceIds, card.id], result: combo.results[0] ?? "a combo" };
@@ -723,16 +766,35 @@ export function useDeckJourney({
     if (next && openSlots(next) > 0) void loadAdds(next);
   }
 
-  /** A card taken from "Complete a combo": added like any other, recorded against the combo list. */
+  /**
+   * A card taken on the Combos step: added like any other, recorded against the combo list. The list is not asked for
+   * again: the combo leaves it as its card joins the deck, and the rest still stand.
+   */
   function acceptCombo(card: CardSummary) {
     const ctx = workingContext ?? context;
     if (ctx && comboBatch.current) {
-      recordDecision(comboBatch.current, card.id, true, ctx, addCombos.find((c) => c.card.id === card.id)?.score);
+      recordDecision(comboBatch.current.batch, card.id, true, ctx, stepCombos.find((c) => c.card.id === card.id)?.score);
     }
     noteCompleted(card);
-    const next = apply({ type: "add", card });
-    if (next && openSlots(next) > 0) void loadAdds(next);
+    apply({ type: "add", card });
   }
+
+  /**
+   * The Combos step's list as shown, recorded once per list (T065) when the step first has it on screen, however the
+   * step was reached (Next, the stepper, Deck stats, a round opening on it), so accepts on a full deck count too.
+   */
+  useEffect(() => {
+    if (state?.phase !== "combos" || combosList.status !== "ready" || !workingContext) return;
+    if (comboBatch.current?.from === combosList.data) return;
+    comboBatch.current = {
+      from: combosList.data,
+      batch: recordShown(
+        "add",
+        stepCombos.map((c) => c.card.id),
+        workingContext,
+      ),
+    };
+  });
 
   /**
    * Passing only moves on: nothing about the deck changed. Once every suggestion on hand has been passed on, the list
@@ -792,23 +854,15 @@ export function useDeckJourney({
   const phases = state ? roundPhases(state) : [];
 
   /**
-   * Leaving Add for a later step while the deck is under 100 asks first, since Fix and Swap trade one card for one and
-   * leave it short. True when it asked instead of going.
+   * Going from Add or Combos to Fix or later while the deck is under 100 asks first, since Fix and Swap trade one card
+   * for one and leave it short; Add to Combos never asks, since Combos adds cards too. True when it asked instead of
+   * going; `go` is what confirming does, when it is more than going to `phase`.
    */
-  function askBeforeLeavingShort(phase: JourneyPhase): boolean {
-    if (!current || !state || state.phase !== "add" || openSlots(state) === 0) return false;
-    setLeaveAsk({ round: current.id, phase });
+  function askBeforeLeavingShort(phase: JourneyPhase, go?: () => void): boolean {
+    if (!current || !state || openSlots(state) === 0) return false;
+    if ((state.phase !== "add" && state.phase !== "combos") || phaseIndex(phase) <= phaseIndex("combos")) return false;
+    setLeaveAsk({ round: current.id, phase, ...(go ? { go } : {}) });
     return true;
-  }
-
-  /** Add's part on screen: its cards, or the combos after them. */
-  const addPart: "cards" | "combos" = current !== null && state?.phase === "add" && combosRound === current.id ? "combos" : "cards";
-
-  /** Opens Add's Combos part, from Add or from a later step (Deck stats' link), in a round that runs Add. */
-  function openCombos() {
-    if (!state || !current || !phases.includes("add")) return;
-    if (state.phase !== "add") goTo("add");
-    setCombosRound(current.id);
   }
 
   /** The current step's Next: what its own button does. */
@@ -817,13 +871,22 @@ export function useDeckJourney({
     const next = nextPhase(state);
     if (!next) return;
     if (state.phase === "cut") finishCuts();
-    else if (!(state.phase === "add" && askBeforeLeavingShort(next))) goTo(next);
+    else if (!askBeforeLeavingShort(next)) goTo(next);
   }
 
-  /** Add's own Next (not the stepper's, which jumps): through Combos when there are any, then on to the next step. */
+  /**
+   * The combos known for the deck as it stands: the Combos step's list when it was made for this deck, else the combos
+   * Add's list carries; null while neither is known (Combos then finds out on the way in).
+   */
+  const combosOnHand: readonly ComboSuggestion[] | null =
+    state && combosFresh(state) && combosList.status === "ready" ? stepCombos : add.status === "ready" ? addCombos : null;
+  /** Where Add's own Next goes: straight to Fix when the deck is known to have no combos, else Combos. */
+  const addNextPhase: JourneyPhase = combosOnHand !== null && combosOnHand.length === 0 && phases.includes("fix") ? "fix" : "combos";
+
+  /** Add's own Next, and where Add goes by itself once the deck reaches 100: Combos, or Fix when there are none. */
   function addNext() {
-    if (addPart === "cards" && addCombos.length > 0) openCombos();
-    else nextStep();
+    if (!state || state.phase !== "add") return;
+    if (!askBeforeLeavingShort(addNextPhase)) goTo(addNextPhase);
   }
 
   /**
@@ -837,7 +900,8 @@ export function useDeckJourney({
     const to = phases.indexOf(phase);
     if (to <= at) return true;
     if (state.phase === "cut" && cutsOwed > 0) return false;
-    if (to === at + 1) return true;
+    // Combos holds nothing the steps after it are asked for against: the step past it opens as the next one does.
+    if (to === at + 1 || (phases[at + 1] === "combos" && to === at + 2)) return true;
     if (phaseIndex(phase) > phaseIndex(state.reached)) return false;
     return replaceFresh(state.phase === "cut" ? pendingCuts.reduce(journeyReducer, state) : state);
   }
@@ -845,17 +909,20 @@ export function useDeckJourney({
   /** A step chosen in the stepper: the next step is the current one's Next; another goes there directly. */
   function select(phase: JourneyPhase) {
     if (!state || !canOpen(phase)) return;
-    // Add in the stepper from Add's Combos goes back to its cards.
-    if (phase === "add" && state.phase === "add") setCombosRound(null);
     const at = phases.indexOf(state.phase);
     const to = phases.indexOf(phase);
     if (to === at + 1) nextStep();
     else if (!(to > at && askBeforeLeavingShort(phase))) goTo(phase, ...(state.phase === "cut" && to > at ? pendingCuts : []));
   }
 
-  const leaving = current && state?.phase === "add" && openSlots(state) > 0 && leaveAsk?.round === current.id ? leaveAsk.phase : null;
+  const asking =
+    current !== null && (state?.phase === "add" || state?.phase === "combos") && openSlots(state) > 0 && leaveAsk?.round === current.id;
+  const leaving = asking ? leaveAsk.phase : null;
   // An ask the deck outgrew (it reached 100, or the round moved on) is dropped, so it can't come back on its own.
   if (leaveAsk !== null && leaving === null) setLeaveAsk(null);
+
+  /** The Combos step on screen with nothing on it: "Keep adding" there goes back to Add's cards. */
+  const combosEmpty = state?.phase === "combos" && combosList.status === "ready" && stepCombos.length === 0;
 
   // ── Replace ────────────────────────────────────────────────────────────────────────────────────────────────────
   /** Weaker fits in the deck as it now stands, each dealt with a replacement (kept ones left out when they load). */
@@ -891,11 +958,18 @@ export function useDeckJourney({
       select,
       /** The step past Add waiting for the player to confirm leaving a deck under 100; null when nothing is asked. */
       leaving,
+      /** Asks before `go` when it leaves a deck under 100 for Fix or later (Deck stats' "Fix"); true when it asked. */
+      askBefore: askBeforeLeavingShort,
       confirmLeave: () => {
+        const go = asking ? leaveAsk.go : undefined;
         setLeaveAsk(null);
-        if (leaving) goTo(leaving);
+        if (go) go();
+        else if (leaving) goTo(leaving);
       },
-      cancelLeave: () => setLeaveAsk(null),
+      cancelLeave: () => {
+        setLeaveAsk(null);
+        if (combosEmpty && phases.includes("add")) goTo("add");
+      },
     },
     deck,
     workingContext,
@@ -937,18 +1011,10 @@ export function useDeckJourney({
       landsShort,
       accept: acceptAdd,
       pass: passAdd,
-      /** "Complete a combo": cards that finish a combo one card short, Add's second part. */
-      combos: addCombos,
-      acceptCombo,
-      /** Which part of Add is on screen. */
-      part: addPart,
-      openCombos,
-      /** Back from Combos to Add's cards. */
-      showCards: () => setCombosRound(null),
-      /** Add's Next: Combos first when there are any, then the next step. */
+      /** Add's Next: Combos, or straight to Fix when the deck is known to have none. */
       next: addNext,
-      /** Straight on to the next step, as Combos' own Next does. */
-      toNext: nextStep,
+      /** The step Add's Next goes to. */
+      nextPhase: addNextPhase,
       undo: undoAdd,
       /** A collection is applied, so owned cards show as owned and the rest show what they'd cost. */
       hasCollection: context !== null && context.ownership !== null,
@@ -962,6 +1028,24 @@ export function useDeckJourney({
       /** Basic lands for every open slot. */
       fillBasics,
       basicsFill: current && basicsFill?.round === current.id ? basicsFill.value : idle,
+    },
+    combos: {
+      /** The step's list as asked for: loading, failed (with `retry`) or in. */
+      state: combosList,
+      /** Cards that finish a combo the deck is one card short of, less the ones the round completed or passed on. */
+      list: stepCombos,
+      accept: acceptCombo,
+      /** Asks for the list again after a failure. */
+      retry: () => {
+        const s = latest.current?.state;
+        if (s) void loadCombos(s, context, false);
+      },
+      /** How many combos the last list for the deck had (Deck stats' "Find combos"); 0 while none is known. */
+      count: combosOnHand?.length ?? stepCombos.length,
+      /** Opens the step, as the stepper would (Deck stats' "Find combos"). */
+      open: () => select("combos"),
+      /** A collection is applied: the step splits Collection Ready Combos from Combo Upgrades. */
+      hasCollection: context !== null && context.ownership !== null,
     },
     replace: {
       state: replace,

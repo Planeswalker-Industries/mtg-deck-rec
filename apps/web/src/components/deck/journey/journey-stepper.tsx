@@ -21,6 +21,11 @@ const STEPS: Record<JourneyPhase, { name: string; Icon: typeof Scissors }> = {
 
 /** A round runs four steps (a deck at 100) or five (Add or Cut first): the row's columns, spelled out for Tailwind. */
 const STEP_COLUMNS: Readonly<Record<number, string>> = { 4: "grid-cols-4", 5: "grid-cols-5" };
+/** Rounds of this many steps tighten the row on phones, so every step's name fits whole beside the view toggle. */
+const TIGHT_STEP_COUNT = 5;
+/** On phones in a five-step round: closer tabs, less padding, smaller words (owner, 2026-12-21). */
+const TIGHT_ROW = "max-sm:gap-1";
+const TIGHT_TAB = "max-sm:px-1 max-sm:text-xs";
 
 /**
  * Where the player is in the journey. Earlier steps can be revisited, and the next step does what the current one's
@@ -45,9 +50,10 @@ export function JourneyStepper({
   save?: { save: RoundSave; busy: boolean };
 }) {
   const at = phases.indexOf(phase);
+  const tight = phases.length >= TIGHT_STEP_COUNT;
   return (
     <nav aria-label="Deck upgrade steps">
-      <ol className={cn("grid items-center gap-1.5", STEP_COLUMNS[phases.length] ?? "grid-cols-4")}>
+      <ol className={cn("grid items-center gap-1.5", STEP_COLUMNS[phases.length] ?? "grid-cols-4", tight && TIGHT_ROW)}>
         {phases.map((step, i) => {
           const { name, Icon } = STEPS[step];
           const current = i === at;
@@ -64,7 +70,7 @@ export function JourneyStepper({
                       type="button"
                       aria-current="step"
                       data-tour={`journey.step.${step}`}
-                      className={cn(SEAL_BUTTON, "w-full gap-1 px-1.5 sm:gap-1.5")}
+                      className={cn(SEAL_BUTTON, "w-full gap-1 px-1.5 sm:gap-1.5", tight && TIGHT_TAB)}
                       {...props}
                     >
                       <Icon aria-hidden className="size-4 shrink-0 max-sm:hidden" strokeWidth={2.5} />
@@ -90,6 +96,7 @@ export function JourneyStepper({
                   "flex min-h-9 w-full items-center justify-center gap-1 rounded-lg border px-1.5 py-1 text-sm font-semibold transition-colors max-sm:min-h-11 sm:gap-1.5 sm:px-2",
                   `${FOCUS_RING} disabled:cursor-default`,
                   current ? PILL_ON : done || canOpen(step) ? PILL_OFF : "border-primary/20 text-muted-foreground/50",
+                  tight && TIGHT_TAB,
                 )}
               >
                 {/* Phones drop the icons, so every step's name fits its share of the row; the current step keeps its edge. */}

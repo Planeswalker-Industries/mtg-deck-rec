@@ -80,6 +80,7 @@ import { useDeckStats } from "./deck-stats/use-deck-stats";
 import { statChips } from "./deck-stats/stat-chips";
 import { StatPreviewProvider, type StatPreview } from "./deck-stats/stat-preview";
 import { AddPhase } from "./journey/add-phase";
+import { CombosPhase } from "./journey/combos-phase";
 import { CollectionNudge } from "./journey/collection-nudge";
 import { CutPhase } from "./journey/cut-phase";
 import { FixPhase } from "./journey/fix-phase";
@@ -506,22 +507,26 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
       ? {
           label: "Fix",
           onSelect: () => {
-            fix.openAt(line);
-            toSteps();
+            const open = () => {
+              fix.openAt(line);
+              toSteps();
+            };
+            // From Add or Combos under 100 it asks first, as the stepper does.
+            if (!journey.stepper.askBefore("fix", open)) open();
           },
         }
       : null;
   const statAction = (stat: StatLine): StatAction | null => (stat.state === "off" ? fixAction(stat.key) : null);
   const curveAction = deckStats?.curve.state === "off" ? fixAction(CURVE_LINE) : null;
   const bracketAction = deckStats && !deckStats.bracket.ok ? fixAction(BRACKET_LINE) : null;
-  const comboCount = journey.add.combos.length;
-  /** "Find combos" under Bracket: Add's Combos part, in a round that runs Add, when the last Add list had any. */
+  const comboCount = journey.combos.count;
+  /** "Find combos" under Bracket: the Combos step, in any round, when the last list for the deck had any. */
   const combosAction: StatAction | null =
-    comboCount > 0 && journey.stepper.canOpen("add")
+    comboCount > 0 && journey.stepper.canOpen("combos")
       ? {
           label: `Find combos (${comboCount})`,
           onSelect: () => {
-            journey.add.openCombos();
+            journey.combos.open();
             toSteps();
           },
         }
@@ -1637,6 +1642,12 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
                                 view={view}
                                 roles={deckStats?.stats.filter((stat) => stat.group === "roles") ?? []}
                                 onShowUnowned={() => tool.changeCollectionMode("first")}
+                              />
+                            )}
+                            {journey.state.phase === "combos" && (
+                              <CombosPhase
+                                journey={journey}
+                                // Its "Upload a collection": sign-in first when signed out, then the import.
                                 uploadHref={
                                   (signedIn
                                     ? `${collectionImportHref}&ifEmpty=1`

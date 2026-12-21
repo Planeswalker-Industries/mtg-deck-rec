@@ -6,7 +6,6 @@ import { COMMANDER_DECK_SIZE } from "@mtg/core/commander";
 import type { AddSuggestion, CardSummary } from "@mtg/core/contract";
 import { shortOfTarget, type StatLine } from "@mtg/core/journey";
 import { cn } from "cn";
-import type { Route } from "next";
 import { CardPanelLoading, DecisionButtons } from "@/components/cards/card-panel";
 import { PocketGrid, PocketGridLoading } from "@/components/cards/pocket-grid";
 import { PageTour } from "@/components/tour/page-tour";
@@ -19,7 +18,6 @@ import { PriceTag } from "@/components/cards/buy-price";
 import { formatAsOf, formatPercent } from "@/lib/format";
 import { PanelError } from "../panel-state";
 import { ShuffleDeck } from "../shuffle-deck";
-import { CombosPhase } from "./combos-phase";
 import { NextBar, PhaseIntro, StepStatus } from "./journey-stepper";
 import { StepDone } from "./step-done";
 import { SingleSwipe, SwipeDone } from "./single-swipe";
@@ -215,14 +213,11 @@ export function AddPhase({
   view,
   roles,
   onShowUnowned,
-  uploadHref,
 }: {
   journey: DeckJourney;
   view: "swipe" | "list";
   roles: readonly StatLine[];
   onShowUnowned: () => void;
-  /** Where Combos' "Upload a collection" goes: sign-in first when signed out, then the import. */
-  uploadHref: Route;
 }) {
   const { state: addState, queue, shown, filter, setFilter, landsShort, accept, pass, undo } = journey.add;
   /**
@@ -251,13 +246,10 @@ export function AddPhase({
   // This round's additions plus the holes a short deck came in with.
   const slots = open + adds.length;
   const short = roles.filter(shortOfTarget);
-  // Add's own way on: through Combos when there are any (the stepper's next step jumps straight there). A deck still
-  // under 100 asks before it goes.
+  // Add's own way on: Combos, or straight to Fix when the deck is known to have none. Leaving for Fix while the deck is
+  // under 100 asks first; Combos never does.
   const toNext = journey.add.next;
-  const fixLabel = "Next: fix";
-  const combos = journey.add.combos;
-  // Next goes through Combos when there are any.
-  const nextLabel = combos.length > 0 ? "Next: combos" : fixLabel;
+  const nextLabel = journey.add.nextPhase === "fix" ? "Next: fix" : "Next: combos";
   const hasCollection = journey.add.hasCollection;
   // Owned cards are marked only where they mix with cards to buy: in Owned only every card is owned.
   const markOwned = hasCollection && !journey.add.collectionOnly;
@@ -265,8 +257,6 @@ export function AddPhase({
   // owned show a price.
   const asOf = queue.find((s) => s.card.price && !(hasCollection && s.owned))?.card.price?.asOf;
   const filterName = filter ? filter.label.toLowerCase() : null;
-
-  if (journey.add.part === "combos") return <CombosPhase journey={journey} uploadHref={uploadHref} nextLabel={fixLabel} />;
 
   const intro = (
     <PhaseIntro title="Add" brief={view === "swipe" && room > 0 ? "Tap ✓ to add, ✕ to skip. Swipe to browse." : undefined}>
@@ -277,7 +267,7 @@ export function AddPhase({
   );
 
   const body = (() => {
-    // A full deck has nothing to add: Add moves on (to Combos when there are any).
+    // A full deck has nothing to add: Add moves on (to Combos, or to Fix when the deck is known to have none).
     if (room === 0) return <StepDone journey={journey} message="The deck is at 100." onNext={toNext} />;
     if (addState.status === "loading" || addState.status === "idle") {
       if (!dealt) return <ShuffleDeck label="Finding cards to add" />;
@@ -363,7 +353,7 @@ export function AddPhase({
   return (
     <div className="flex flex-col gap-3">
       {intro}
-      {/* No Combos link here: Next goes through Combos when there are any (owner, 2026-12-10). */}
+      {/* No Combos link here: Combos is the next step (owner, 2026-12-10). */}
       <StepStatus count={<AddsCounter count={`${size} / ${COMMANDER_DECK_SIZE}`} adds={adds} onTakeOut={undo} />} />
       {/* Add's tour, once its swipe card is dealt. */}
       {view === "swipe" && room > 0 && <PageTour id="add" />}

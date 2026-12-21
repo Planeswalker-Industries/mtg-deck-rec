@@ -77,7 +77,7 @@ ranks in TypeScript with `@mtg/core/scoring`.
 
 | Step (`POST /api/recs/…`) | Reads | Ranks with | Scoring rows |
 | --- | --- | --- | --- |
-| `add` | `serving_add_pool`, `serving_deck_affinity` (pairs and the deck's EASE rows), `serving_deck_combos`, `serving_cards` | `rankAdds` | `scoring` + `learned_ranker`; with `ease.enabled`, `learned_ranker_deck` + EASE |
+| `add` (Add's cards; the Combos step reads its `combos`) | `serving_add_pool`, `serving_deck_affinity` (pairs and the deck's EASE rows), `serving_deck_combos`, `serving_cards` | `rankAdds` | `scoring` + `learned_ranker`; with `ease.enabled`, `learned_ranker_deck` + EASE |
 | `cut` | `serving_cards` | `rankCuts` | `scoring` |
 | `swap` | `serving_swap_candidates`, `serving_deck_affinity`, `serving_cards` | `rankSwaps`, with `swapGuard` (which reads `serving_deck_combos`) as its bracket check | `scoring` alone; with `ease.enabled`, `learned_ranker_deck` + EASE, scored without the outgoing card |
 | `fix` | as `add` | `rankCuts`, `rankAdds`, `fixPool` | `scoring` alone; with `ease.enabled`, `learned_ranker_deck` + EASE |

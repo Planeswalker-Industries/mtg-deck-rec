@@ -3,7 +3,7 @@
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import type { Route } from "next";
-import { ChevronDown, Library } from "lucide-react";
+import { ChevronDown, Library, RotateCcw } from "lucide-react";
 import { COMMANDER_DECK_SIZE } from "@mtg/core/commander";
 import type { CardId, ComboSuggestion } from "@mtg/core/contract";
 import { cn } from "cn";
@@ -13,11 +13,16 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { PHONE_HIT_AREA, TEXT_LINK, SUBSECTION_TITLE } from "@/lib/constants";
 import { PriceTag } from "@/components/cards/buy-price";
 import { formatAsOf } from "@/lib/format";
+import { PanelError } from "../panel-state";
+import { ShuffleDeck } from "../shuffle-deck";
 import { NextBar, PhaseIntro, StepStatus } from "./journey-stepper";
+import { StepDone } from "./step-done";
 import type { DeckJourney } from "./use-deck-journey";
 
 /** Commander Spellbook's home page, which the credit line links to. */
 const SPELLBOOK_HOME = "https://commanderspellbook.com/";
+/** What the step's own Next says: Combos always hands over to Fix. */
+const NEXT_LABEL = "Next: fix";
 /** Tailwind's sm breakpoint: from here up both sections start open; on phones the second waits, so Next stays near. */
 const WIDE_QUERY = "(min-width: 40rem)";
 const GRID_SIZES = "(min-width: 1024px) 160px, (min-width: 640px) 25vw, 33vw";
@@ -106,12 +111,14 @@ function ComboGrid({ children }: { children: ReactNode }) {
 }
 
 /**
- * Add's second part: combos the deck is one card short of. Collection Ready Combos are the ones whose missing card the
- * player owns; Combo Upgrades need a card bought. Without a collection, the first section is the way to upload one.
- * Reached from Add's Next, its Combos link and Deck stats; the stepper still says Add.
+ * The Combos step, after Add or Cut and before Fix: combos the deck is one card short of, asked for as the step opens
+ * for the deck as it stands. Collection Ready Combos are the ones whose missing card the player owns; Combo Upgrades
+ * need a card bought. Without a collection, the first section is the way to upload one. A deck with no combos moves on
+ * to Fix by itself (`StepDone`).
  */
-export function CombosPhase({ journey, uploadHref, nextLabel }: { journey: DeckJourney; uploadHref: Route; nextLabel: string }) {
-  const { combos, acceptCombo, hasCollection, showCards, toNext } = journey.add;
+export function CombosPhase({ journey, uploadHref }: { journey: DeckJourney; uploadHref: Route }) {
+  const { state: listState, list: combos, accept, hasCollection, retry } = journey.combos;
+  const toNext = journey.nextStep;
   const [readyOpen, setReadyOpen] = useState(true);
   // Combos only ever render in the browser (after a deck is read), so the window is there to ask.
   const [upgradesOpen, setUpgradesOpen] = useState(() => window.matchMedia(WIDE_QUERY).matches);
@@ -124,20 +131,52 @@ export function CombosPhase({ journey, uploadHref, nextLabel }: { journey: DeckJ
   const entries = (list: readonly ComboSuggestion[], priced: boolean) => (
     <ComboGrid>
       {list.map((combo) => (
-        <ComboEntry key={combo.id} combo={combo} names={names} priced={priced} canAdd={room > 0} onAdd={() => acceptCombo(combo.card)} />
+        <ComboEntry key={combo.id} combo={combo} names={names} priced={priced} canAdd={room > 0} onAdd={() => accept(combo.card)} />
       ))}
     </ComboGrid>
   );
 
+  const head = (
+    <>
+      <PhaseIntro title="Combos">Cards that finish a combo your deck is one card short of.</PhaseIntro>
+      <StepStatus count={`${size} / ${COMMANDER_DECK_SIZE}`} />
+    </>
+  );
+
+  if (listState.status === "idle" || listState.status === "loading") {
+    return (
+      <div className="flex flex-col gap-3">
+        {head}
+        <ShuffleDeck label="Finding Combos" />
+      </div>
+    );
+  }
+  // A failed list never holds the round: Try again asks once more, and Next still goes on to Fix.
+  if (listState.status === "error") {
+    return (
+      <div className="flex flex-col gap-3">
+        {head}
+        <PanelError message={listState.message} />
+        <Button type="button" variant="outline" className="w-fit gap-2" onClick={retry}>
+          <RotateCcw aria-hidden className="size-4" />
+          Try again
+        </Button>
+        <NextBar label={NEXT_LABEL} onNext={toNext} />
+      </div>
+    );
+  }
+  if (combos.length === 0) {
+    return (
+      <div className="flex flex-col gap-3">
+        {head}
+        <StepDone journey={journey} message="No Combos for this deck." onNext={toNext} />
+      </div>
+    );
+  }
+
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex items-start justify-between gap-3">
-        <PhaseIntro title="Combos">Cards that finish a combo your deck is one card short of.</PhaseIntro>
-        <button type="button" onClick={showCards} className={cn(TEXT_LINK, PHONE_HIT_AREA, "shrink-0 text-sm")}>
-          Back to cards
-        </button>
-      </div>
-      <StepStatus count={`${size} / ${COMMANDER_DECK_SIZE}`} />
+      {head}
       <p className="text-xs text-muted-foreground">
         via{" "}
         <a href={SPELLBOOK_HOME} target="_blank" rel="noreferrer" className={TEXT_LINK}>
@@ -172,7 +211,7 @@ export function CombosPhase({ journey, uploadHref, nextLabel }: { journey: DeckJ
         )}
       </ComboSection>
 
-      <NextBar label={nextLabel} onNext={toNext}>
+      <NextBar label={NEXT_LABEL} onNext={toNext}>
         {combos.length} {combos.length === 1 ? "combo" : "combos"}
       </NextBar>
     </div>

@@ -183,7 +183,8 @@ export function CutPhase({
       : "Its job is one the deck already has plenty of.";
   }
 
-  const finishLabel = "Next: fix";
+  // Cut hands over to Combos, which moves on to Fix by itself when the deck has none.
+  const finishLabel = "Next: combos";
   const landsTally = landsLine ? `${landsLine.value} lands; about ${Math.round(landsLine.target)} is typical.` : "";
 
   const status =

@@ -425,7 +425,7 @@ export function DeckStatsPanel({
   actionFor?: (stat: StatLine) => StatAction | null;
   curveAction?: StatAction | null;
   bracketAction?: StatAction | null;
-  /** "Find combos": opens Add's Combos, in the deck tool when it has any. */
+  /** "Find combos": opens the Combos step, in the deck tool when the deck has any. */
   combosAction?: StatAction | null;
   /**
    * The deck graded with the card on screen answered (`reportWithMoves`), when one is on screen: the stats it would flip
