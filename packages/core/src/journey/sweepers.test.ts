@@ -143,6 +143,19 @@ describe('classifySweeper', () => {
     expect(modes('Choose one')).toMatchObject({ kind: 'selective', modePicks: ['type'] });
   });
 
+  it('ignores an "other than" only where it names the card itself', () => {
+    const kind = (text: string, typeLine = 'Sorcery') => classifySweeper({ typeLine, keywords: [], text }).kind;
+    expect(kind('When this creature enters, destroy all creatures other than this creature.', 'Creature — Giant')).toBe('broad');
+    expect(kind('Destroy all permanents other than this Equipment.', 'Artifact — Equipment')).toBe('broad');
+    expect(kind('Destroy all creatures other than Angels.')).toBe('selective');
+    expect(kind('Destroy all creatures other than Angels.', 'Legendary Creature — Angel')).toBe('selective');
+    expect(kind('Destroy all creatures other than the creature with the greatest power.')).toBe('selective');
+    expect(kind('Destroy all creatures other than the chosen creature.')).toBe('selective');
+    expect(kind('Each creature other than Massacre Girl gets -1/-1 until end of turn.', 'Legendary Creature — Human Assassin')).toBe(
+      'damage',
+    );
+  });
+
   it('proves nothing from text that is not there', () => {
     expect(classifySweeper({ typeLine: 'Sorcery', keywords: [], text: null })).toBe(UNCLEAR_SWEEPER);
     expect(classifySweeper({ typeLine: 'Sorcery', keywords: [], text: 'Draw a card.' })).toBe(UNCLEAR_SWEEPER);

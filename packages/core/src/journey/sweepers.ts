@@ -97,8 +97,8 @@ const OBJECT_END =
 const LIST_NOUNS =
   /^(?:,? ?(?:and\/or |and |or )?(?:all |each )?(?:other )?(?:nonland |noncreature )?(?:artifacts?|creatures?|enchantments?|planeswalkers?|lands?|vehicles|spacecraft|battles|permanents attached to creatures)\b,?)+/i;
 
-/** Words after the noun that leave no creature behind: "other than" names the card itself, unless it spares a chosen one. */
-const ALLOWED_AFTER = /\b(?:other than (?![^.]*\bchosen\b).*|of their choice|they control|on the battlefield|and spacecraft)/g;
+/** Words after the noun that leave no creature behind but the card itself. */
+const ALLOWED_AFTER = /\b(?:other than this \w+|of their choice|they control|on the battlefield|and spacecraft)\b/g;
 
 /** "except for …": what stays. */
 const EXCEPT = /,? except (?!those that share)(?:for )?([^.]*)/i;
@@ -114,6 +114,7 @@ const AFTER_NOUN: readonly [SweeperRestriction, RegExp][] = [
   ['toughness', /\btoughness\b/i],
   ['flying', /\b(?:with|without) (?:flying|horsemanship|shadow)\b/i],
   ['counters', /\bcounters?\b/i],
+  ['other', /\bother than\b/i],
   ['colour', /\bcolors?\b/i],
   ['type', /\b(?:of (?:the chosen|that|the creature) type|creature type)\b/i],
   ['attacking', /\b(?:blocked|blocking|attacking)\b/i],
@@ -332,13 +333,13 @@ const LOYALTY_LINE = /^[+−-]?(?:\d+|X):/;
 const ALTERNATIVE =
   /\bif (?:this spell|it) was kicked\b|\bif [^,]*\bcost was paid\b|\bif the gift was promised\b|\bif you do\b|\bif X is\b|\binstead\b|\bwhen you cycle\b|\bthreshold\b/i;
 
-/** A legendary creature excepted from its own sweep goes by its short name, one capitalised word. */
-const EXCEPT_ITSELF = /\bexcept for [A-Z][\w'-]*[^s\W](?=[.,])/g;
+/** A legendary creature excepted from its own sweep goes by its name; a word in "s" may be a kind ("other than Angels"). */
+const EXCEPT_ITSELF = /\b(except for|other than) (?:[A-Z][\w'-]* )*[A-Z][\w'-]*[^s\W](?=[.,]| gets?\b)/g;
 
 function allEffects({ typeLine, keywords, text: raw }: SweeperInput): Effect[] {
   if (raw === null) return [];
   const plain = withoutReminders(raw).replace(/"/g, '');
-  const text = /\bLegendary\b.*\bCreature\b/.test(typeLine) ? plain.replace(EXCEPT_ITSELF, 'except for this creature') : plain;
+  const text = /\bLegendary\b.*\bCreature\b/.test(typeLine) ? plain.replace(EXCEPT_ITSELF, '$1 this creature') : plain;
   const planeswalker = /\bPlaneswalker\b/.test(typeLine);
   const overload = keywords.includes('Overload') || /^overload\b/im.test(text);
   return text.split('\n').flatMap((line) => {
