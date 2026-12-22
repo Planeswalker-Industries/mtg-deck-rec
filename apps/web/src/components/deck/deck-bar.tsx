@@ -13,7 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { displayName } from "@/lib/cards";
-import { DECK_BAR_HEIGHT_VAR, PHONE_HIT_AREA, TEXT_LINK, SUBSECTION_TITLE, FOCUS_RING } from "@/lib/constants";
+import { DECK_BAR_HEIGHT_VAR, DECK_NAME_TITLE, PHONE_HIT_AREA, TEXT_LINK, FOCUS_RING } from "@/lib/constants";
 import { BRACKETS, bracketLabel, collectionModeLabel } from "@/lib/labels";
 import { ColorIdentity } from "./color-identity";
 import { TournamentSwitch } from "./start-settings";
@@ -24,6 +24,8 @@ import { OpenDeckError, OpenDeckMenu } from "@/components/decks/open-deck-bar";
 import type { OpenDeck } from "./use-deck-tool";
 
 const COLLECTION_MODES: CollectionMode[] = ["first", "only", "off"];
+/** The height the bar's slice of art is centred on: the best for faces across commanders of different framings. */
+const BAR_ART_POSITION = "object-[center_18%]";
 
 /**
  * The deck's name, which renames it when tapped: an input in its place, written on Enter or when focus leaves, put
@@ -53,7 +55,7 @@ function DeckName({ name, onRename }: { name: string; onRename: (name: string) =
 
   if (draft === null) {
     return (
-      <h2 className={`${SUBSECTION_TITLE} min-w-0 truncate text-(--wood-ink) text-on-art`}>
+      <h2 className={`${DECK_NAME_TITLE} min-w-0 truncate text-(--wood-ink) text-on-art`}>
         <button
           type="button"
           title="Rename deck"
@@ -181,10 +183,10 @@ export function DeckBar({
       title={`${commanderName}: commander page`}
       className={cn(PHONE_HIT_AREA, `${FOCUS_RING} inline-flex shrink-0 rounded-sm transition-opacity hover:opacity-85`)}
     >
-      <ColorIdentity identity={analysis.colorIdentity} />
+      <ColorIdentity identity={analysis.colorIdentity} size="bar" />
     </Link>
   ) : (
-    <ColorIdentity identity={analysis.colorIdentity} className="shrink-0" />
+    <ColorIdentity identity={analysis.colorIdentity} size="bar" className="shrink-0" />
   );
 
   return (
@@ -192,13 +194,18 @@ export function DeckBar({
       ref={bar}
       data-deck-bar=""
       data-tour={building ? undefined : "journey.bar"}
-      className="wood sticky top-0 isolate z-30 -mx-4 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 overflow-hidden border-b border-(--wood-bar-rule) bg-(--wood-bar)/95 px-4 py-1.5 backdrop-blur-sm"
+      // From lg the name spans the bar's two rows with the colours beside it, and the two controls stack on the right.
+      className="wood sticky top-0 isolate z-30 -mx-4 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 overflow-hidden border-b border-(--wood-bar-rule) bg-(--wood-bar)/95 px-4 py-1.5 backdrop-blur-sm lg:grid-cols-[minmax(0,max-content)_max-content_minmax(max-content,1fr)] lg:gap-x-4"
     >
       {/* The journey's tour opens on this bar; the Deckbuilder's bar is no journey. */}
       {!building && <PageTour id="journey" />}
-      <CommanderArt commanders={commanders} companion={companion} className="-z-10" />
+      {/*
+        The bar is a thin slice of the art: taken a little above a header's, where faces sit, and narrower from lg, which
+        shows more of the picture's height.
+      */}
+      <CommanderArt commanders={commanders} companion={companion} className="-z-10 lg:w-3/5" artClassName={BAR_ART_POSITION} />
       {/* In the Deckbuilder the colours sit beside the name. The companion's name goes under it (T126). */}
-      <div className="flex min-w-0 flex-col">
+      <div className="flex min-w-0 flex-col lg:col-start-1 lg:row-span-2 lg:row-start-1">
         <div className="flex min-w-0 items-center gap-2">
           <DeckName key={deckName} name={deckName} onRename={onRename} />
           {openDeck && <OpenDeckMenu deck={openDeck.deck} onClose={openDeck.onClose} />}
@@ -207,7 +214,7 @@ export function DeckBar({
         {companion && <CompanionName companion={companion} className="block truncate text-xs text-(--wood-ink)/85 text-on-art" />}
       </div>
       {/* At bracket 5 the Tournament switch shares the Bracket's place, so the bar keeps its height. */}
-      <div className="flex items-center gap-3 justify-self-end">
+      <div className="flex items-center gap-3 justify-self-end lg:col-start-3 lg:row-start-1">
         {context.bracket === CEDH_BRACKET && <TournamentSwitch on={competitive} onChange={onCompetitiveChange} compact />}
         <Select value={String(context.bracket)} onValueChange={(value) => onBracketChange(Number(value) as Bracket)}>
           <SelectTrigger aria-label="Bracket" size="sm">
@@ -224,7 +231,7 @@ export function DeckBar({
           </SelectContent>
         </Select>
       </div>
-      <p className="flex min-w-0 items-center gap-2 text-xs text-(--wood-muted) text-on-art">
+      <p className="flex min-w-0 items-center gap-2 text-xs text-(--wood-muted) text-on-art lg:col-start-2 lg:row-span-2 lg:row-start-1">
         {!building && (
           <>
             {pips}
@@ -238,17 +245,20 @@ export function DeckBar({
         )}
       </p>
       {building ? (
-        <div className="justify-self-end">{saveSlot}</div>
+        <div className="justify-self-end lg:col-start-3 lg:row-start-2">{saveSlot}</div>
       ) : collectionMode === null ? (
         <Link
           href={collectionImportHref}
-          className={cn(TEXT_LINK, "inline-flex h-7 items-center justify-self-end rounded-md bg-sleeve px-2.5 text-xs font-semibold")}
+          className={cn(
+            TEXT_LINK,
+            "inline-flex h-7 items-center justify-self-end rounded-md bg-sleeve px-2.5 text-xs font-semibold lg:col-start-3 lg:row-start-2",
+          )}
         >
           Add collection
         </Link>
       ) : (
         <Select value={collectionMode} onValueChange={(value) => onCollectionModeChange(value as CollectionMode)}>
-          <SelectTrigger aria-label="My collection" size="sm" className="justify-self-end">
+          <SelectTrigger aria-label="My collection" size="sm" className="justify-self-end lg:col-start-3 lg:row-start-2">
             <SelectValue />
           </SelectTrigger>
           <SelectContent position="popper" align="end">

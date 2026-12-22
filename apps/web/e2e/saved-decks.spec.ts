@@ -1,4 +1,17 @@
-import { CRAWLER_UA, FIX_MOVE, expect, headMeta, openFix, leaveSwap, openSwap, test, toDeckbuilder, type Page } from "./fixtures";
+import {
+  CRAWLER_UA,
+  FIX_MOVE,
+  expect,
+  headMeta,
+  openCorrection,
+  swapOut,
+  openReview,
+  leaveSwap,
+  openSwap,
+  test,
+  toDeckbuilder,
+  type Page,
+} from "./fixtures";
 import { mailpit, signIn } from "./mailpit";
 
 /** The open deck's menu in the deck bar, named for whether the deck has reached the account ("Saved deck: Saved"). */
@@ -254,7 +267,7 @@ test("saving a journey's result keeps the original, which the deck page compares
   const email = `original-${Date.now()}@test.invalid`;
   await signIn(page, request, email, "/decks");
 
-  // A short Chulane deck with one off-colour card, which Fix trades out first.
+  // A short Chulane deck with one off-colour card, which Review's correction trades out.
   await page.goto("/upgrade");
   await page
     .getByRole("textbox", { name: "Decklist" })
@@ -273,10 +286,11 @@ test("saving a journey's result keeps the original, which the deck page compares
   const recs = page.getByRole("region", { name: "Recommendations" });
   await expect(recs.getByRole("navigation", { name: "Deck upgrade steps" })).toBeVisible({ timeout: 60_000 });
   // The deck is short of 100, so leaving Add asks first.
-  await openFix(page);
+  await openReview(page);
+  await openCorrection(page, "Find a replacement");
   await recs
     .getByRole("region", FIX_MOVE)
-    .getByRole("button", { name: /^Swap Lightning Bolt for / })
+    .getByRole("button", { name: swapOut("Lightning Bolt") })
     .click({ timeout: 60_000 });
   await openSwap(page);
   await leaveSwap(page);

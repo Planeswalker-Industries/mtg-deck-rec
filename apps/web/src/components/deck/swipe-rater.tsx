@@ -1,26 +1,41 @@
 "use client";
 
 import { useEffect, useMemo, useRef } from "react";
-import { ArrowLeftRight, ChevronLeft } from "lucide-react";
+import { createPortal } from "react-dom";
+import { ChevronLeft } from "lucide-react";
 import type { CardId, CardSummary, CommanderKeyId, RecContext } from "@mtg/core/contract";
-import { compareCards } from "@mtg/core/journey";
+import { comparablePlayRates, compareCards } from "@mtg/core/journey";
 import { ownedOnly, swapMatchLabel } from "@mtg/core/scoring";
-import { BuyPrice } from "@/components/cards/buy-price";
+import { cn } from "cn";
 import { useShownPrices } from "@/lib/shown-prices";
 import { usePreloadCardImages } from "@/components/cards/dealt-card";
 import { useBrowseSwipe } from "@/components/cards/use-browse-swipe";
 import { DecisionButtons } from "@/components/cards/card-panel";
-import { BrowseCount, MOVE_PAIR_GRID, MoveCard, SwapMark } from "@/components/cards/move-card";
+import {
+  BrowseCount,
+  LARGE_CARD_SIZES,
+  MOVE_CARD_LARGE,
+  MOVE_PAIR_GRID,
+  MOVE_PAIR_GRID_LARGE,
+  MoveCard,
+  PAIR_VARS,
+  SwapMark,
+} from "@/components/cards/move-card";
+import { usePairVariant } from "@/components/cards/use-pair-variant";
 import { Button } from "@/components/ui/button";
 import { displayName } from "@/lib/cards";
 import { useCardRules } from "@/lib/card-rules";
-import { CARD_IMAGES_AHEAD } from "@/lib/constants";
+import { useCardTags, useCardTagsRequest } from "@/lib/card-tags";
+import { CARD_IMAGES_AHEAD, FOCAL_TITLE } from "@/lib/constants";
+import { sweeperFrom } from "@/lib/sweepers";
 import { StatChips, compareCardOf } from "./deck-stats/stat-chips";
 import { useStatPreview } from "./deck-stats/stat-preview";
 import { cutReasonShortLabel, emptySwapMessage } from "@/lib/labels";
 import { PanelError } from "./panel-state";
 import { CardBack } from "./card-back";
 import { ShuffleDeck } from "./shuffle-deck";
+import { Comparison, sharedJob, type SwapFacts } from "./swap/comparison";
+import { ComparedCard, PairView } from "./swap/pair-view";
 import { useSwipeRater, type Candidates, type PickedSwap, type RaterTarget, type SwipeMode, type SwipeVote } from "./use-swipe-rater";
 
 /**
@@ -28,21 +43,27 @@ import { useSwipeRater, type Candidates, type PickedSwap, type RaterTarget, type
  * just came up, which the player never saw.
  */
 export const SWIPE_COOLDOWN_MS = 500;
-/** Cut reasons under the card being replaced. */
+/** The rater: cut reasons under the card being replaced. */
 const MAX_REASONS = 2;
-/** Shared jobs named under the replacement. */
+/** The rater: shared jobs named under the replacement. */
 const MAX_JOBS = 4;
-/** Replacements after the one on screen whose rules text is fetched ahead. */
+/**
+ * Replacements fetched ahead of the one on screen, in blocks of this many: at least this many are always in hand past
+ * it, and browsing asks for more once a block rather than at every step.
+ */
 const PREFETCH_CANDIDATES = 4;
 
 /**
- * A card to replace and one replacement at a time, side by side as in Fix: the card to remove on the left, the one to
- * add on the right, and green and red marks for how the replacement compares (cheaper to cast, faster, popular). The
- * replacement's ‹ › go through its options; Skip and Swap under them decide about the card (owner, 2026-11-23: browsing
- * sits with what it browses, the bottom row only decides, like a spell checker). Swiping browses and never decides
- * (owner, 2026-11-24): a swipe on the card going out shows the next or previous card to replace, one on the card going
- * in the next or previous option, as ‹ › and the arrow keys do. The rater keeps its own answers: Not a fit and Good
- * fit, with Skip under them, and the arrow keys answer them.
+ * A card to replace and one replacement at a time, side by side as on a correction: the deck's card on the left, the suggested
+ * one on the right. The replacement's ‹ › go through its options; Keep and Swap cards under them decide about the card
+ * (owner, 2026-11-23: browsing sits with what it browses, the bottom row only decides, like a spell checker). Swiping
+ * browses and never decides (owner, 2026-11-24): a swipe on the deck's card shows the next or previous card to replace,
+ * one on the suggested card the next or previous option, as ‹ › and the arrow keys do.
+ *
+ * In the deck tool (Swap) the pair is a comparison (`PairView`, as a correction shows it): a heading naming the job both
+ * do, mana costs and prices under the cards, and sentences on what changes; what the swap does to the deck is Deck
+ * impact's, beside it. The rater keeps its own: Out and In, chips for how the replacement compares, Not a fit and Good
+ * fit with Skip under them, and the arrow keys answer those.
  */
 export function SwipeRater({
   targets,
@@ -63,6 +84,8 @@ export function SwipeRater({
   finishButton = true,
   onNothingDealt,
   viewRef,
+  facts,
+  headingSlot,
 }: {
   targets: readonly RaterTarget[];
   context: RecContext;
@@ -94,6 +117,10 @@ export function SwipeRater({
   onNothingDealt?: () => void;
   /** Receives the view's element once it shows cards (not while the deck is still shuffling), e.g. to scroll it into place. */
   viewRef?: (element: HTMLElement | null) => void;
+  /** Deck tool: what the heading and the sentences read about the deck. */
+  facts?: SwapFacts;
+  /** Deck tool: where the heading goes when the step sets it beside the round's controls. */
+  headingSlot?: HTMLElement | null;
 }) {
   const rater = useSwipeRater({
     targets,
@@ -132,21 +159,49 @@ export function SwipeRater({
     canPrevious: rater.canBackOption,
     tourTarget: inRater ? undefined : "swap.in",
   });
-  const upcoming = loaded?.status === "ready" ? loaded.suggestions.slice(0, PREFETCH_CANDIDATES + 1).map((s) => s.card.id) : [];
-  // Every replacement's store price in one request as the list arrives, rather than one as each card is dealt.
+  // The list's first options as it arrives, and always the one on screen with those after it, to the next block's end.
+  const fetchEnd = (Math.floor(rater.candidateIndex / PREFETCH_CANDIDATES) + 2) * PREFETCH_CANDIDATES;
+  const upcoming = [
+    ...new Set(
+      [
+        ...(loaded?.status === "ready" ? loaded.suggestions.slice(0, PREFETCH_CANDIDATES + 1) : []),
+        ...(candidate ? [candidate, ...rater.nextCandidates.slice(0, fetchEnd - rater.candidateIndex - 1)] : []),
+      ].map((s) => s.card.id),
+    ),
+  ];
+  // Every card's store price in one request as a list arrives, rather than one as each card is dealt.
   const priceCards = useMemo(
-    () => (!inRater && loaded?.status === "ready" ? loaded.suggestions.map((s) => s.card) : []),
-    [inRater, loaded],
+    () => (inRater ? [] : [...targets.map((t) => t.card), ...(loaded?.status === "ready" ? loaded.suggestions.map((s) => s.card) : [])]),
+    [inRater, targets, loaded],
   );
   useShownPrices(priceCards);
   const nextTarget = targets[rater.targetIndex + 1]?.card.id;
-  const rulesFor = useCardRules([...(target ? [target.card.id] : []), ...upcoming, ...(nextTarget === undefined ? [] : [nextTarget])]);
-  useStatPreview(candidate?.card ?? null, candidate && target ? target.card : null);
-  // The cards a browse deals next, on either side, so they show face up (T104).
-  usePreloadCardImages([
-    ...rater.nextCandidates.slice(0, CARD_IMAGES_AHEAD).map((s) => s.card),
-    ...targets.slice(rater.targetIndex + 1, rater.targetIndex + 1 + CARD_IMAGES_AHEAD).map((t) => t.card),
-  ]);
+  const ahead = [...(target ? [target.card.id] : []), ...upcoming, ...(nextTarget === undefined ? [] : [nextTarget])];
+  const rulesFor = useCardRules(ahead);
+  // Swap's tags, fetched ahead like the rules text; the pair on screen is asked about apart, to know if it failed.
+  useCardTags(inRater ? [] : ahead);
+  const { tagsOf, error: tagsError } = useCardTagsRequest(!inRater && target && candidate ? [target.card.id, candidate.card.id] : []);
+  useStatPreview(
+    candidate?.card ?? null,
+    candidate && target ? target.card : null,
+    candidate && target
+      ? {
+          owned: candidate.owned !== null,
+          heldElsewhere: (candidate.conflicts?.length ?? 0) > 0,
+          popularity: { outgoing: target.corpus ?? null, incoming: candidate.corpus },
+          correction: null,
+        }
+      : undefined,
+  );
+  // The cards a browse deals next, on either side, so they show face up (T104): in the size the pair will load.
+  const pairVariant = usePairVariant();
+  usePreloadCardImages(
+    [
+      ...rater.nextCandidates.slice(0, CARD_IMAGES_AHEAD).map((s) => s.card),
+      ...targets.slice(rater.targetIndex + 1, rater.targetIndex + 1 + CARD_IMAGES_AHEAD).map((t) => t.card),
+    ],
+    inRater ? "normal" : pairVariant,
+  );
 
   /** Every answer waits out the cooldown, so a double tap can't answer what came up after the first. */
   const act = (answer: "swap" | "pass" | "skip") => {
@@ -163,6 +218,8 @@ export function SwipeRater({
       if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
       const el = e.target as HTMLElement | null;
       if (el && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName))) return;
+      // All deck stats opens over Swap: arrows pressed in it mustn't change the pair behind it.
+      if (!inRater && el?.closest('[role="dialog"]')) return;
       if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
       e.preventDefault();
       // The rater: Good fit or Not a fit, as the buttons under the cards.
@@ -190,50 +247,78 @@ export function SwipeRater({
   const candidateRules = candidate ? rulesFor(candidate.card.id) : undefined;
   // Owned replacements are marked only where they mix with cards to buy: in Owned only every one is owned.
   const markOwned = context.ownership !== null && !ownedOnly(context);
+  // The rater's chips. A play rate is only higher or lower than one counted over the same decks.
+  const ratesCompare = candidate !== null && comparablePlayRates(target.corpus ?? null, candidate.corpus);
   const marks =
-    candidate && targetRules !== undefined && candidateRules !== undefined
+    inRater && candidate && targetRules !== undefined && candidateRules !== undefined
       ? compareCards(
-          compareCardOf(target.card, targetRules?.power ?? null, targetRules?.toughness ?? null, target.corpus?.inclusionRate ?? null),
+          compareCardOf(
+            target.card,
+            targetRules?.power ?? null,
+            targetRules?.toughness ?? null,
+            ratesCompare ? (target.corpus?.inclusionRate ?? null) : null,
+          ),
           compareCardOf(
             candidate.card,
             candidateRules?.power ?? null,
             candidateRules?.toughness ?? null,
-            candidate.corpus?.inclusionRate ?? null,
+            ratesCompare ? (candidate.corpus?.inclusionRate ?? null) : null,
           ),
         )
       : [];
   const skipLabel = `Skip ${targetName}`;
+  const keepLabel = `Keep ${targetName}`;
+  const job =
+    !inRater && facts && candidate
+      ? sharedJob(target.card, candidate.card, tagsOf, tagsError !== null, facts, (id) =>
+          id === target.card.id
+            ? sweeperFrom(target.card, tagsOf(id), targetRules)
+            : sweeperFrom(candidate.card, tagsOf(id), candidateRules),
+        )
+      : null;
 
   /** The rater's counts over each card ("1 of 14"); the deck tool shows none (owner, 2026-11-24). */
   const cardCount = inRater ? <BrowseCount word="Card" index={rater.targetIndex} count={rater.targetCount} /> : undefined;
   const optionCount = inRater ? <BrowseCount word="Option" index={rater.candidateIndex} count={rater.candidateCount} /> : undefined;
-  const targetCard = (
-    <MoveCard
-      card={target.card}
-      side="out"
-      nav={cardCount}
-      note={reasons.length > 0 ? <span>{reasons.join(", ")}</span> : null}
-      deal={!inRater}
-      {...(inRater
-        ? {}
-        : {
-            swipe: targetSwipe.bind,
-            tourTarget: "swap.out",
-            browse: {
-              canPrevious: rater.canPreviousTarget,
-              canNext: rater.canNextTarget,
-              onPrevious: rater.previousTarget,
-              onNext: rater.nextTarget,
-            },
-          })}
-    />
+  /** Swap's two sides: the deck's card is browsed to other cards to replace, the suggested one through its options. */
+  const deckSide = {
+    card: target.card,
+    swipe: targetSwipe.bind,
+    tourTarget: "swap.out",
+    browse: {
+      canPrevious: rater.canPreviousTarget,
+      canNext: rater.canNextTarget,
+      onPrevious: rater.previousTarget,
+      onNext: rater.nextTarget,
+    },
+  };
+  const targetCard = inRater ? (
+    <MoveCard card={target.card} side="out" nav={cardCount} note={reasons.length > 0 && <span>{reasons.join(", ")}</span>} deal={false} />
+  ) : (
+    // Why it is up for a swap is behind "Why this suggestion?": the sentence under the cards comes first.
+    <ComparedCard side="out" {...deckSide} />
+  );
+  /** Under the suggested card: that it reads the same as the deck's, or which rung of the ladder offers it. */
+  const offerNote = candidate?.functionalTwin ? (
+    <span className="font-drama text-sm text-foreground/85 italic">Same rules as {targetName}, under a different name.</span>
+  ) : rungLabel ? (
+    // Shown at every width, phones included: it is why this card is offered.
+    <span>{rungLabel}</span>
+  ) : (
+    // On Swap the jobs are behind "Why this suggestion?", in plain words.
+    inRater && jobs.length > 0 && <span className="max-sm:hidden">Also does: {jobs.join(", ").replaceAll("-", " ").toLowerCase()}</span>
+  );
+  const jobHeading = !inRater && (!loaded || candidate) && (
+    // The job both cards do. Held, unseen, until their tags are in, so nothing jumps when it is named.
+    <h2 className={cn(FOCAL_TITLE, job === null && "invisible")}>{job ?? "Compare cards"}</h2>
   );
 
   return (
     <section
       ref={viewRef}
       aria-label={inRater ? "Rate replacements" : "Swipe through cards to replace"}
-      className="mx-auto flex w-full max-w-2xl scroll-mt-44 flex-col gap-3"
+      // Swap fills its sheet, so its heading lines up with the round's controls; the rater stands alone.
+      className={cn("mx-auto flex w-full scroll-mt-44 flex-col gap-3", inRater ? "max-w-2xl" : "max-w-3xl lg:max-w-none")}
     >
       {finishButton && (
         <div className="flex justify-end">
@@ -243,15 +328,22 @@ export function SwipeRater({
         </div>
       )}
 
+      {jobHeading && (headingSlot ? createPortal(jobHeading, headingSlot) : jobHeading)}
+
       {!loaded ? (
-        <div className={MOVE_PAIR_GRID}>
+        // The tour opens on the pair, so it is there while the replacement is still on its way.
+        <div data-tour={inRater ? undefined : "swap.pair"} className={inRater ? MOVE_PAIR_GRID : cn(MOVE_PAIR_GRID_LARGE, PAIR_VARS)}>
           {targetCard}
-          <SwapMark />
+          <SwapMark large={!inRater} />
           <div role="status" aria-label="Finding replacements" className="flex min-w-0 flex-col items-center gap-1.5">
             {/* As tall as the word row (and the rater's count row) on the card going in, so both sides stay level. */}
             <div aria-hidden className="min-h-11" />
             {inRater && <div aria-hidden className="-my-1.5 min-h-11" />}
-            <CardBack sizes="(min-width: 640px) 208px, 112px" eager className="max-w-28 sm:max-w-52" />
+            <CardBack
+              sizes={inRater ? "(min-width: 640px) 208px, 112px" : LARGE_CARD_SIZES}
+              eager
+              className={inRater ? "max-w-28 sm:max-w-52" : MOVE_CARD_LARGE}
+            />
           </div>
         </div>
       ) : loaded.status === "error" || !candidate ? (
@@ -287,69 +379,74 @@ export function SwipeRater({
                 Back to the options
               </Button>
             )}
-            <Button type="button" size="lg" aria-label={skipLabel} onClick={rater.keep}>
-              Skip
+            <Button
+              type="button"
+              size="lg"
+              variant={inRater ? "default" : "outline"}
+              aria-label={inRater ? skipLabel : keepLabel}
+              onClick={rater.keep}
+              className="max-w-full"
+            >
+              <span className="truncate">{inRater ? "Skip" : keepLabel}</span>
             </Button>
           </div>
         </>
-      ) : (
+      ) : inRater ? (
         <>
-          <div aria-live="polite" data-tour={inRater ? undefined : "swap.pair"} className={MOVE_PAIR_GRID}>
+          <div aria-live="polite" className={MOVE_PAIR_GRID}>
             {targetCard}
             <SwapMark />
             <MoveCard
               card={candidate.card}
               side="in"
               owned={markOwned && candidate.owned !== null}
-              deal={!inRater}
-              {...(inRater ? {} : { swipe: optionSwipe.bind, tourTarget: "swap.in" })}
+              deal={false}
               nav={optionCount}
-              browse={
-                inRater
-                  ? undefined
-                  : { canPrevious: rater.canBackOption, canNext: rater.canNextOption, onPrevious: rater.back, onNext: rater.nextOption }
-              }
-              note={
-                <>
-                  {/* A replacement to buy shows its price (owner, 2026-11-18); owned ones and the rater's don't. */}
-                  {!inRater && candidate.owned === null && <BuyPrice price={candidate.card.price} cardId={candidate.card.id} />}
-                  {candidate.functionalTwin ? (
-                    <span className="font-drama text-sm text-foreground/85 italic">
-                      Same rules as {targetName}, under a different name.
-                    </span>
-                  ) : rungLabel ? (
-                    // Shown at every width, phones included: it is why this card is offered.
-                    <span>{rungLabel}</span>
-                  ) : (
-                    jobs.length > 0 && <span className="max-sm:hidden">Also does: {jobs.join(", ").toLowerCase()}</span>
-                  )}
-                </>
-              }
+              // A fragment, so the rater keeps the room under the card with nothing to say there.
+              note={<>{offerNote}</>}
             />
           </div>
-          <StatChips add={candidate.card} remove={target.card} marks={marks} ruled={!inRater} className="justify-center" />
-          {inRater ? (
-            <>
-              <DecisionButtons
-                tone="primary"
-                pass={{ word: "Not a fit", label: `Not a fit: ${candidate.card.name}`, onClick: () => act("pass") }}
-                accept={{ word: "Good fit", label: `Good fit: ${candidate.card.name}`, onClick: () => act("swap") }}
-              />
-              <div className="-mt-1 flex justify-center">
-                <Button type="button" size="sm" variant="link" aria-label={skipLabel} onClick={() => act("skip")}>
-                  Skip
-                </Button>
-              </div>
-            </>
-          ) : (
-            <DecisionButtons
-              tone="primary"
-              tour="swap"
-              pass={{ word: "Skip", label: skipLabel, onClick: () => act("skip") }}
-              accept={{ word: "Swap", label: `Swap in ${candidate.card.name}`, icon: ArrowLeftRight, onClick: () => act("swap") }}
-            />
-          )}
+          <StatChips add={candidate.card} remove={target.card} marks={marks} className="justify-center" />
+          <DecisionButtons
+            tone="primary"
+            pass={{ word: "Not a fit", label: `Not a fit: ${candidate.card.name}`, onClick: () => act("pass") }}
+            accept={{ word: "Good fit", label: `Good fit: ${candidate.card.name}`, onClick: () => act("swap") }}
+          />
+          <div className="-mt-1 flex justify-center">
+            <Button type="button" size="sm" variant="link" aria-label={skipLabel} onClick={() => act("skip")}>
+              Skip
+            </Button>
+          </div>
         </>
+      ) : (
+        <PairView
+          tour="swap"
+          outgoing={deckSide}
+          incoming={{
+            card: candidate.card,
+            swipe: optionSwipe.bind,
+            tourTarget: "swap.in",
+            owned: markOwned && candidate.owned !== null,
+            browse: { canPrevious: rater.canBackOption, canNext: rater.canNextOption, onPrevious: rater.back, onNext: rater.nextOption },
+            note: offerNote,
+          }}
+          comparison={
+            <Comparison
+              outgoing={target.card}
+              incoming={candidate.card}
+              reasons={target.reasons}
+              matchedTags={candidate.matchedTags}
+              popularity={{ outgoing: target.corpus ?? null, incoming: candidate.corpus }}
+              targetRules={targetRules}
+              incomingRules={candidateRules}
+              tagsOf={tagsOf}
+              tagsFailed={tagsError !== null}
+              facts={facts ?? null}
+            />
+          }
+          pass={{ word: keepLabel, label: keepLabel, onClick: () => act("skip") }}
+          onSwap={() => act("swap")}
+        />
       )}
       {rater.voteError && <p className="text-center text-xs text-muted-foreground">{`Your last vote wasn't saved: ${rater.voteError}`}</p>}
     </section>

@@ -91,7 +91,8 @@ function commanderNameOf(analysis: DeckAnalysis | null): string | null {
 /**
  * How a submit goes. `keepOrigin` marks a result the tool produced (a journey commit, a deckbuilder edit), so Start
  * over still goes back to the deck the player brought. `recs: false` leaves the cuts to load later (`ensureCuts`), for
- * the deckbuilder, which shows none. `persist: false` skips writing back to the open deck, for the read that opened it.
+ * the deckbuilder, which shows none. `persist: false` skips writing back to the open deck, for the read that opened it
+ * and for a round already written (`saveRoundChanges`).
  */
 export interface SubmitOptions {
   keepOrigin?: boolean;
@@ -101,6 +102,8 @@ export interface SubmitOptions {
   placement?: DeckPlacement;
   /** Every card of the deck is the app's (T135): a featured deck, which the player picked whole, as a copied deck. */
   appListed?: boolean;
+  /** The round picks up the choices kept in this browser for this deck, as replaying the remembered deck does. */
+  resume?: boolean;
 }
 
 /**
@@ -348,8 +351,6 @@ export function useDeckTool(
   /** The placement of `roundDeckRef`'s deck, as the round worked it out. Cleared with it. */
   const roundPlacementRef = useRef<DeckPlacement | null>(null);
   const saveRequest = useRef(0);
-  /** The write auto-save has in flight, so a caller can wait for the account to have the deck before leaving. */
-  const pendingSave = useRef<Promise<void>>(Promise.resolve());
   const recsRequest = useRef(0);
   /** The collection setting the analysis's suggestions were made with; null before there is an analysis. */
   const suggestedWith = useRef<string | null>(null);
@@ -464,14 +465,19 @@ export function useDeckTool(
    *
    * Only the cards and the bracket go: visibility is the deck page's to set, and save_deck deliberately leaves it
    * alone, so auto-saving can never republish a deck its owner has hidden. A stale write is dropped by the counter,
-   * so the last edit wins rather than whichever request happens to land last.
+   * so the last edit wins rather than whichever request happens to land last. `round` writes a round's deck in place of
+   * the analysed one, without making it the tool's. Resolves to why the write failed, or null.
    */
-  async function persist(analysis: DeckAnalysis, bracket: Bracket | null) {
+  async function persist(
+    analysis: DeckAnalysis,
+    bracket: Bracket | null,
+    round?: { deck: DeckInput; placement: DeckPlacement },
+  ): Promise<string | null> {
     const deck = openDeckRef.current;
-    if (!deck) return;
+    if (!deck) return null;
     const id = ++saveRequest.current;
     trackOpenDeck({ ...deck, status: "saving" });
-    const cards = roundDeckRef.current ?? analysis.deck;
+    const cards = round?.deck ?? roundDeckRef.current ?? analysis.deck;
     const original = changedOriginal(originDeckRef.current, cards);
     // The budget goes only when it changed: an empty one clears the stored one.
     const changedBudget = storedBudget.current !== budgetKey(budgetRef.current) ? (budgetRef.current ?? {}) : undefined;
@@ -492,19 +498,22 @@ export function useDeckTool(
       ...(changedBudget ? { budget: changedBudget } : {}),
       ...(changedCompetitive === undefined ? {} : { competitive: changedCompetitive }),
       printings: deckPrintings(cards, listedRef.current),
-      ...placementIn(roundPlacementRef.current ?? placementRef.current, cards),
+      ...placementIn(round?.placement ?? roundPlacementRef.current ?? placementRef.current, cards),
     });
+    const failure = r.ok ? null : r.error.message;
     if (!r.ok && changedBudget && storedBudget.current === budgetKey(changedBudget)) storedBudget.current = storedBefore;
     if (!r.ok && changedCompetitive !== undefined && storedCompetitive.current === changedCompetitive)
       storedCompetitive.current = !changedCompetitive;
-    if (id !== saveRequest.current) return;
+    if (id !== saveRequest.current) return failure;
     const current = openDeckRef.current;
-    if (!current || current.deckId !== deck.deckId) return;
+    if (!current || current.deckId !== deck.deckId) return failure;
     trackOpenDeck(r.ok ? { ...current, status: "saved" } : { ...current, status: "error", message: r.error.message });
+    return failure;
   }
 
   /**
-   * Opens one of the signed-in player's saved decks and analyzes it, so editing carries on where they left off.
+   * Opens one of the signed-in player's saved decks and analyzes it, so editing carries on where they left off, the
+   * round kept in this browser included.
    * Every later change is written back to the same deck; the read that opens it is not, since nothing has changed.
    */
   async function openSavedDeck(code: string): Promise<Result<SubmitOutcome>> {
@@ -525,7 +534,7 @@ export function useDeckTool(
       ok: true,
       data: await submit(
         { text: deckText, bracketOverride: bracket ?? null, importedFrom: null, statChoices: choices },
-        { persist: false },
+        { persist: false, resume: true },
       ),
     };
   }
@@ -550,7 +559,7 @@ export function useDeckTool(
    */
   async function submit(
     restore?: SavedDeck,
-    { keepOrigin = false, recs = true, persist: writeBack = true, placement, appListed = false }: SubmitOptions = {},
+    { keepOrigin = false, recs = true, persist: writeBack = true, placement, appListed = false, resume = false }: SubmitOptions = {},
   ): Promise<SubmitOutcome> {
     // Analyzing the remembered deck untouched keeps the choices it was saved with.
     const replay = restore ?? (restored !== null && restored.text === text ? restored : undefined);
@@ -578,7 +587,7 @@ export function useDeckTool(
 
     recsRequest.current++;
     setRound((n) => n + 1);
-    setResumedRound(resuming ? round + 1 : null);
+    setResumedRound(resuming || resume ? round + 1 : null);
     setText(finalText);
     setAnalyzedText(finalText);
     if (!keepOrigin) {
@@ -633,7 +642,7 @@ export function useDeckTool(
         setCut({ status: "idle" });
       }
       // Every path that changes the deck goes through here, so this is the one place auto-save has to hang off.
-      if (writeBack && openDeckRef.current) pendingSave.current = persist(r.data.analysis, bracket);
+      if (writeBack && openDeckRef.current) void persist(r.data.analysis, bracket);
     } else {
       suggestedWith.current = null;
       setCut({ status: "idle" });
@@ -702,10 +711,13 @@ export function useDeckTool(
    */
   function commitText(
     nextText: string,
-    { recs = true, placement }: { recs?: boolean; placement?: DeckPlacement } = {},
+    { recs = true, placement, persist }: { recs?: boolean; placement?: DeckPlacement; persist?: boolean } = {},
   ): Promise<SubmitOutcome> {
     setText(nextText);
-    return submit({ text: nextText, bracketOverride, importedFrom: null }, { keepOrigin: true, recs, ...(placement ? { placement } : {}) });
+    return submit(
+      { text: nextText, bracketOverride, importedFrom: null },
+      { keepOrigin: true, recs, ...(placement ? { placement } : {}), ...(persist === undefined ? {} : { persist }) },
+    );
   }
 
   /**
@@ -753,9 +765,8 @@ export function useDeckTool(
     updateSavedDeck({ bracketOverride: bracket });
     if (!analysis) return;
     reloadFor(contextFor(analysis, bracket, ownership), ownership, { kind: "bracket", previous: bracketOverride });
-    // The bracket is stored on the deck, so it is a change to write back; the cards are unchanged. Tracked like any
-    // other write, so leaving for the deck's editor waits for it.
-    if (openDeckRef.current) pendingSave.current = persist(analysis, bracket);
+    // The bracket is stored on the deck, so it is a change to write back; the cards are unchanged.
+    if (openDeckRef.current) void persist(analysis, bracket);
   }
 
   /**
@@ -771,7 +782,7 @@ export function useDeckTool(
     // Read only at bracket 5: below it the lists don't change, though the deck keeps the switch for a return to 5.
     if (isTournament(bracketOverride ?? analysis.estimatedBracket, true))
       reloadFor(contextFor(analysis, bracketOverride, ownership), ownership, { kind: "tournament" });
-    if (openDeckRef.current) pendingSave.current = persist(analysis, bracketOverride);
+    if (openDeckRef.current) void persist(analysis, bracketOverride);
   }
 
   /**
@@ -788,7 +799,7 @@ export function useDeckTool(
     if (!analysis) return;
     const collection = ownershipFor(setting);
     reloadFor(contextFor(analysis, bracketOverride, collection), collection, { kind: "budget" });
-    if (openDeckRef.current) pendingSave.current = persist(analysis, bracketOverride);
+    if (openDeckRef.current) void persist(analysis, bracketOverride);
   }
 
   /**
@@ -808,7 +819,7 @@ export function useDeckTool(
     const collection = ownershipFor(mode);
     if (!analysis) return next;
     reloadFor(contextFor(analysis, bracketOverride, collection), collection, { kind: "collection" });
-    if (budgetMoved && openDeckRef.current) pendingSave.current = persist(analysis, bracketOverride);
+    if (budgetMoved && openDeckRef.current) void persist(analysis, bracketOverride);
     return next;
   }
 
@@ -830,7 +841,7 @@ export function useDeckTool(
     if (buyLinesOf(before).join() !== buyLinesOf(next).join()) {
       reloadFor(contextFor(analysis, bracketOverride, ownership), ownership, { kind: "collection" });
     }
-    if (openDeckRef.current) pendingSave.current = persist(analysis, bracketOverride);
+    if (openDeckRef.current) void persist(analysis, bracketOverride);
   }
 
   /** Stops editing the account deck but keeps the decklist on screen: Clear is what empties the tool. */
@@ -866,7 +877,22 @@ export function useDeckTool(
     if (!analysis || !openDeckRef.current) return;
     roundDeckRef.current = deck;
     roundPlacementRef.current = placement;
-    pendingSave.current = persist(analysis, bracketOverride);
+    void persist(analysis, bracketOverride);
+  }
+
+  /**
+   * The round's Save changes: writes its deck to the open account deck before the tool takes it as its own, so a failed
+   * write leaves the round as it was. Resolves to why it failed, or null once it is stored.
+   */
+  async function saveRoundChanges(deck: DeckInput, placement: DeckPlacement): Promise<string | null> {
+    if (!analysis || !openDeckRef.current) return null;
+    const failure = await persist(analysis, bracketOverride, { deck, placement });
+    if (failure === null) {
+      // As for Buy: a later auto-save in this analysis writes the saved deck, not the one the round started from.
+      roundDeckRef.current = deck;
+      roundPlacementRef.current = placement;
+    }
+    return failure;
   }
 
   function trackSavedDeck(saved: Pick<SavedDeckContents, "deckId" | "code" | "name">) {
@@ -887,6 +913,7 @@ export function useDeckTool(
     closeSavedDeck,
     trackSavedDeck,
     saveRoundDeck,
+    saveRoundChanges,
     /** What the tool knows of who placed the deck's cards before this round (T135), for a save in an event handler. */
     carriedPlacement: () => placementRef.current,
     /** That, for the cards of `deck`: what a save of the deck the tool holds sends. */
@@ -904,8 +931,6 @@ export function useDeckTool(
     refreshRecommendations,
     commitText,
     pickCommanders,
-    /** Resolves once the open deck's last auto-save has landed (or failed, which the open deck bar reports). */
-    whenSaved: () => pendingSave.current,
     originText,
     /** The deck the player brought, when the current deck differs from it: what a save keeps as its original. */
     original: analysis ? changedOriginal(originDeck, analysis.deck) : undefined,

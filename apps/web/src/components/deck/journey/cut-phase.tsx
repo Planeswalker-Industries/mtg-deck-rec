@@ -278,7 +278,7 @@ export function CutPhase({
   return (
     <div className="flex flex-col gap-3">
       <PhaseIntro title="Cut" brief="Tap ✂ to cut, ✓ to keep. Swipe to browse.">
-        Cards that break a rule, then the weakest cards in the roles the deck has too much of, until the deck is at 100.
+        Cards that break a rule, then the weakest cards in the roles above their target range, until the deck is at 100.
       </PhaseIntro>
       {statusLine}
       {/* Cut's tour, once its swipe card is dealt. */}
@@ -319,7 +319,7 @@ export function CutPhase({
             // Moving on needs the deck at 100, so the way out appears once the cuts on the table get it there.
             owedAfterRuleBreaks === 0 ? (
               <Button type="button" size="sm" variant="link" onClick={finish}>
-                {undecided.length > 0 ? "Cut the rest and move on" : "Done cutting: go to Fix"}
+                {undecided.length > 0 ? "Cut the rest and move on" : "Done cutting: go to Review"}
               </Button>
             ) : undefined
           }

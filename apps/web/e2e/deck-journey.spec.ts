@@ -3,21 +3,30 @@ import {
   FIX_MOVE,
   FORESTS_OVER_100,
   FORESTS_TO_100,
+  KEEP_CARD,
+  SKIP_PAIR,
   SPELLS,
+  SWAP_CARDS,
   deckWith,
   expect,
   fillDecklist,
-  openFix,
   leaveSwap,
+  openCorrection,
+  openReview,
   openSwap,
+  reviewHeadline,
   skipCollectionOffer,
   swipe,
+  swapOut,
   test,
   type Locator,
   type Page,
-  fixMovedOn,
   swapNothingLeft,
+  toReview,
 } from "./fixtures";
+
+/** A Commander deck's cards, commander included. */
+const COMMANDER_DECK_SIZE = 100;
 
 /** Any store's Buy ("Buy on Mana Pool · $254.59"): CI builds with every store on, as production runs. */
 const BUY_ON_A_STORE = /^Buy on (TCGplayer|Mana Pool|Card Kingdom)/;
@@ -39,7 +48,7 @@ async function deckCount(recs: Locator) {
 const AFTER_DISMISS_GRACE_MS = 500;
 
 /**
- * A short Chulane deck with one off-colour card (Lightning Bolt), so Add has room and Fix has a rule break to trade out.
+ * A short Chulane deck with one off-colour card (Lightning Bolt), so Add has room and Review has a rule break to trade out.
  * Every card is in the mock pool and the real catalog alike, so this runs the same against either.
  */
 const DECK = deckWith(0);
@@ -92,16 +101,16 @@ test("swap in Owned only with nothing to offer says so instead of dealing an emp
   await openSwap(page);
   // No card was dealt to keep or swap: Swap moved on to Finish (or, reopened by the stepper, says so with no button).
   await expect(swapNothingLeft(recs).first()).toBeVisible({ timeout: 60_000 });
-  await expect(recs.getByRole("button", { name: /^(Skip|Swap in) / })).toHaveCount(0);
+  await expect(recs.getByRole("button", { name: KEEP_CARD }).or(recs.getByRole("button", { name: SWAP_CARDS }))).toHaveCount(0);
   await expect(recs.getByRole("button", { name: "Next: finish" })).toHaveCount(0);
 });
 
-test("walks a short deck through add, fix, swap and finish, then starts over", async ({ page }) => {
+test("walks a short deck through add, review, swap and finish, then starts over", async ({ page }) => {
   const recs = await analyzeDeck(page);
   const steps = recs.getByRole("navigation", { name: "Deck upgrade steps" });
   await expect(steps.getByRole("button", { name: "Add" })).toHaveAttribute("aria-current", "step");
-  // A deck under 100 has nothing to cut: the round runs Add, Fix, Swap and Finish.
-  await expect(steps.getByRole("button")).toHaveText(["Add", "Fix", "Swap", "Finish"]);
+  // A deck under 100 has nothing to cut: the round runs Add, Review, Swap and Finish.
+  await expect(steps.getByRole("button")).toHaveText(["Add", "Review", "Swap", "Finish"]);
   // Swiping is the default on a first visit: on a phone the view toggle offers the list.
   await expect(recs.getByRole("button", { name: "Show as a list" })).toBeVisible();
 
@@ -116,16 +125,19 @@ test("walks a short deck through add, fix, swap and finish, then starts over", a
   // The recomputed list never offers the card just added.
   await expect(adds.getByRole("button", { name: `Add ${added}` })).toBeHidden({ timeout: 60_000 });
 
-  // Fix: the off-colour card is its first line, traded for a card that is legal here.
-  await openFix(page);
-  await expect(steps.getByRole("button", { name: "Fix" })).toHaveAttribute("aria-current", "step");
+  // Review: the off-colour card heads its list, and the correction there trades it for a card that is legal here.
+  await openReview(page);
+  await expect(steps.getByRole("button", { name: "Review" })).toHaveAttribute("aria-current", "step");
+  await expect(reviewHeadline(page)).toHaveText("Deck legality issue");
+  await expect(toReview(page).getByText("1 card not legal here", { exact: true })).toBeVisible();
+  await openCorrection(page, "Find a replacement");
   const move = recs.getByRole("region", FIX_MOVE);
-  await expect(move).toBeVisible({ timeout: 60_000 });
-  await expect(recs.getByText("Not legal here")).toBeVisible();
-  await expect(recs.getByText(/^Line \d+ of \d+$/)).toBeVisible();
-  await move.getByRole("button", { name: /^Swap Lightning Bolt for / }).click();
-  // One for one: the deck keeps its size, and the move is off the table.
-  await expect(move.getByRole("button", { name: /^Swap Lightning Bolt for / })).toBeHidden({ timeout: 60_000 });
+  await expect(recs.getByRole("heading", { level: 2, name: /not legal here/ })).toBeVisible();
+  await move.getByRole("button", { name: swapOut("Lightning Bolt") }).click();
+  // One for one: the move is off the table, and with no pair left on the line Review is back on its overview.
+  await expect(move).toHaveCount(0, { timeout: 60_000 });
+  await expect(recs.getByRole("status").filter({ hasText: "The cards in your 99 are legal now." })).toBeVisible();
+  await expect(reviewHeadline(page)).toBeFocused();
 
   // Swap: weaker fits, each with a replacement. The deck may have none, which goes on to Finish.
   await openSwap(page);
@@ -156,22 +168,19 @@ test("walks a short deck through add, fix, swap and finish, then starts over", a
   await expect(steps.getByRole("button", { name: "Finish" })).toHaveAttribute("aria-current", "step", { timeout: 60_000 });
 });
 
-test("a deck at 100 opens on Fix, and Auto-Fix previews its moves before one Undo takes them back", async ({ page }) => {
+test("a deck at 100 opens on Review, and Preview fixes shows its moves before one Undo takes them back", async ({ page }) => {
   const recs = await analyzeDeck(page, deckWith(FORESTS_TO_100));
   const steps = recs.getByRole("navigation", { name: "Deck upgrade steps" });
-  // Nothing to add and nothing to cut: the round is Fix, Swap and Finish.
-  await expect(steps.getByRole("button")).toHaveText(["Fix", "Swap", "Finish"]);
-  await expect(steps.getByRole("button", { name: "Fix" })).toHaveAttribute("aria-current", "step");
-  const move = recs.getByRole("region", FIX_MOVE);
-  const first = move.getByRole("button", { name: /^Swap Lightning Bolt for / });
-  await expect(first).toBeVisible({ timeout: 60_000 });
-  // The lines the move changes sit by the cards, with their counts.
-  await expect(move.getByRole("list", { name: "What this changes" }).getByRole("listitem").first()).toBeVisible();
+  // Nothing to add and nothing to cut: the round is Review, Swap and Finish.
+  await expect(steps.getByRole("button")).toHaveText(["Review", "Swap", "Finish"]);
+  await expect(steps.getByRole("button", { name: "Review" })).toHaveAttribute("aria-current", "step");
+  const headline = reviewHeadline(page);
+  await expect(headline).toHaveText("Deck legality issue", { timeout: 60_000 });
   const undo = recs.getByRole("group", { name: "This round" }).getByRole("button", { name: "Undo" });
   await expect(undo).toBeDisabled();
 
-  await move.getByRole("button", { name: "Auto-Fix" }).click();
-  const sheet = page.getByRole("dialog", { name: "Auto-Fix" });
+  await recs.getByRole("button", { name: "Preview fixes" }).click({ timeout: 60_000 });
+  const sheet = page.getByRole("dialog", { name: "Preview fixes" });
   const apply = sheet.getByRole("button", { name: /^Apply \d+$/ });
   await expect(apply).toBeVisible();
   const planned = Number((await apply.innerText()).replace("Apply ", ""));
@@ -184,26 +193,38 @@ test("a deck at 100 opens on Fix, and Auto-Fix previews its moves before one Und
   await expect(apply).toHaveText(`Apply ${planned}`);
   await apply.click();
   await expect(sheet).toBeHidden();
-  await expect(first).toBeHidden({ timeout: 60_000 });
+  // The moves are made: the card that broke a rule is out, and the overview, still on screen, says so.
+  await expect(headline).not.toHaveText("Deck legality issue", { timeout: 60_000 });
 
-  // The batch is one choice: one Undo brings the first move back.
+  // The batch is one choice: one Undo brings the rule break back.
   await undo.click();
-  await expect(first).toBeVisible({ timeout: 60_000 });
+  await expect(headline).toHaveText("Deck legality issue", { timeout: 60_000 });
   await expect(undo).toBeDisabled();
+
+  await openCorrection(page, "Find a replacement");
+  const move = recs.getByRole("region", FIX_MOVE);
+  const first = move.getByRole("button", { name: swapOut("Lightning Bolt") });
+  await expect(first).toBeVisible({ timeout: 60_000 });
+  // What the move would do is Deck impact's, in the docked bar on a phone, the problem first.
+  await expect(page.getByRole("button", { name: /^Deck impact/ })).toContainText("Fixes legality");
 
   // Skipping a pair offers another for the same card rather than the same pair again.
   const pair = await first.getAttribute("aria-label");
-  await move.getByRole("button", { name: /^Skip swapping / }).click();
+  await move.getByRole("button", { name: SKIP_PAIR }).click();
   await expect(move.getByRole("button", { name: pair ?? "", exact: true })).toBeHidden({ timeout: 60_000 });
 });
 
-test("Finish names each line still off with its reason, and its Fix opens Fix at that line", async ({ page }) => {
+test("Finish names each line still off with its reason, and its Fix opens Review's correction at that line", async ({ page }) => {
   // Finish's own Deck stats sheet shows from lg; below it the docked bar stands in.
   await page.setViewportSize(DESKTOP_VIEWPORT);
   const recs = await analyzeDeck(page, deckWith(FORESTS_TO_100));
   const steps = recs.getByRole("navigation", { name: "Deck upgrade steps" });
-  // Straight through without fixing anything: Fix has moves, so every line it could fix is still off at Finish.
-  await expect(recs.getByRole("region", FIX_MOVE)).toBeVisible({ timeout: 60_000 });
+  // Straight through without fixing anything: Review has moves, so every line it could fix is still off at Finish.
+  await expect(
+    toReview(page)
+      .getByRole("button", { name: /^Find / })
+      .first(),
+  ).toBeEnabled({ timeout: 60_000 });
   await steps.getByRole("button", { name: "Swap" }).click();
   await steps.getByRole("button", { name: "Finish" }).click();
 
@@ -219,48 +240,63 @@ test("Finish names each line still off with its reason, and its Fix opens Fix at
   ).toBeVisible({
     timeout: 60_000,
   });
-  // The deck is nearly all Forests: Lands is far over, and its Fix opens Fix on that line, ahead of the rule break.
+  // The deck is nearly all Forests: Lands is far over, and its Fix opens a correction on that line, ahead of the rule break.
   // Its ring's tip, opened by a tap, carries the Fix.
   await stats.getByRole("button", { name: /^Lands: / }).click();
   await page
     .getByRole("dialog", { name: /^Lands: / })
     .getByRole("button", { name: "Fix", exact: true })
     .click();
-  await expect(steps.getByRole("button", { name: "Fix" })).toHaveAttribute("aria-current", "step");
-  await expect(recs.getByRole("status").filter({ hasText: /Line \d+ of \d+/ })).toContainText("Lands", { timeout: 60_000 });
+  await expect(steps.getByRole("button", { name: "Review" })).toHaveAttribute("aria-current", "step");
+  await expect(recs.getByRole("region", FIX_MOVE)).toBeVisible({ timeout: 60_000 });
+  await expect(recs.getByRole("heading", { level: 2, name: "Lands", exact: true })).toBeVisible();
 });
 
-test("a bracket the deck no longer fits, chosen during Swap or Finish, sends the round back to Fix at the bracket line (T089)", async ({
+test("a bracket the deck no longer fits, chosen during Swap or Finish, sends the round back to Review's overview (T089)", async ({
   page,
 }) => {
-  // Two Game Changers estimate the deck at Bracket 3, the default, so the round starts without a warning.
+  // Two Game Changers estimate the deck at Bracket 3, the default, so the round starts without a warning. The deck is
+  // full and breaks no rule: either would head the overview ahead of the bracket.
+  const legal = SPELLS.filter((spell) => spell !== "1 Lightning Bolt");
+  const changers = ["1 Rhystic Study", "1 Cyclonic Rift"];
+  const forests = COMMANDER_DECK_SIZE - 1 - legal.length - changers.length;
   const recs = await analyzeDeck(
     page,
-    ["Commander", "1 Chulane, Teller of Tales", "", "Deck", ...SPELLS, "1 Rhystic Study", "1 Cyclonic Rift"].join("\n"),
+    ["Commander", "1 Chulane, Teller of Tales", "", "Deck", ...legal, ...changers, `${forests} Forest`].join("\n"),
   );
   const steps = recs.getByRole("navigation", { name: "Deck upgrade steps" });
   const bracket = page.getByRole("combobox", { name: "Bracket" });
-  // The Fix line names the limit the deck breaks: two Game Changers where brackets 1 and 2 allow none.
-  const bracketLine = recs
-    .getByRole("status")
-    .filter({ hasText: /Line \d+ of \d+/ })
-    .filter({ hasText: "Game Changers 2 of 0" });
+  // Review's bracket line names the limit the deck breaks: two Game Changers where brackets 1 and 2 allow none.
+  const bracketLine = (chosen: number) =>
+    toReview(page)
+      .getByRole("listitem")
+      .filter({ hasText: `Above bracket ${chosen}` });
+  const move = recs.getByRole("region", FIX_MOVE);
 
   await openSwap(page);
   await bracket.click();
   await page.getByRole("option", { name: "2 Battlecruiser" }).click();
-  await expect(steps.getByRole("button", { name: "Fix" })).toHaveAttribute("aria-current", "step");
-  await expect(bracketLine).toBeVisible({ timeout: 60_000 });
+  await expect(steps.getByRole("button", { name: "Review" })).toHaveAttribute("aria-current", "step");
+  // The overview, not a pair.
+  await expect(reviewHeadline(page)).toHaveText("Above your selected bracket", { timeout: 60_000 });
+  await expect(move).toHaveCount(0);
+  await expect(bracketLine(2)).toContainText("Game Changers 2 of 0");
   await expect(bracket).toHaveText("Bracket 2");
 
-  // From Fix the stepper reaches Finish through Swap.
+  // Its Find opens the correction at the bracket line.
+  await bracketLine(2).getByRole("button", { name: "Find a trade" }).click();
+  await expect(move).toBeVisible({ timeout: 60_000 });
+  await expect(recs.getByRole("heading", { level: 2, name: "Above bracket 2" })).toBeVisible();
+
+  // From Review the stepper reaches Finish through Swap.
   await openSwap(page);
   await steps.getByRole("button", { name: "Finish" }).click();
   await expect(steps.getByRole("button", { name: "Finish" })).toHaveAttribute("aria-current", "step");
   await bracket.click();
   await page.getByRole("option", { name: "1 Exhibition" }).click();
-  await expect(steps.getByRole("button", { name: "Fix" })).toHaveAttribute("aria-current", "step");
-  await expect(bracketLine).toBeVisible({ timeout: 60_000 });
+  await expect(steps.getByRole("button", { name: "Review" })).toHaveAttribute("aria-current", "step");
+  await expect(bracketLine(1)).toContainText("Game Changers 2 of 0", { timeout: 60_000 });
+  await expect(move).toHaveCount(0);
   await expect(bracket).toHaveText("Bracket 1");
 });
 
@@ -277,8 +313,8 @@ test("Undo takes back the last choice, on the step it was made on", async ({ pag
   const count = recs.getByRole("status").getByText(DECK_COUNT);
   await expect(count).toHaveText(`${size + 1} / 100`);
 
-  // Moving on to Fix isn't a choice; Undo steps back over the add and returns to Add.
-  await openFix(page);
+  // Moving on to Review isn't a choice; Undo steps back over the add and returns to Add.
+  await openReview(page);
   await undo.click();
   await expect(steps.getByRole("button", { name: "Add" })).toHaveAttribute("aria-current", "step");
   await expect(count).toHaveText(`${size} / 100`);
@@ -306,10 +342,10 @@ test("the deck counter lists this round's adds and takes one back out", async ({
 test("a deck over 100 opens on Cut, which deals the rule break first and stops at 100", async ({ page }) => {
   const recs = await analyzeDeck(page, deckWith(FORESTS_OVER_100));
   const steps = recs.getByRole("navigation", { name: "Deck upgrade steps" });
-  // Nothing to add: the round is Cut, Fix, Swap and Finish, and Fix stays shut while the deck is over 100.
-  await expect(steps.getByRole("button")).toHaveText(["Cut", "Fix", "Swap", "Finish"]);
+  // Nothing to add: the round is Cut, Review, Swap and Finish, and Review stays shut while the deck is over 100.
+  await expect(steps.getByRole("button")).toHaveText(["Cut", "Review", "Swap", "Finish"]);
   await expect(steps.getByRole("button", { name: "Cut" })).toHaveAttribute("aria-current", "step");
-  await expect(steps.getByRole("button", { name: "Fix" })).toBeDisabled();
+  await expect(steps.getByRole("button", { name: "Review" })).toBeDisabled();
   await expect(recs.getByRole("status").getByText(DECK_COUNT)).toHaveText("105 / 100", { timeout: 60_000 });
   const cuts = recs.getByRole("region", { name: "Cards to cut" });
   await expect(cuts.getByRole("button", { name: CUT_CARD })).toBeVisible({ timeout: 60_000 });
@@ -353,48 +389,49 @@ async function swapView(page: Page) {
   const recs = await analyzeDeck(page);
   await openSwap(page);
   const rater = recs.getByRole("region", { name: "Swipe through cards to replace" });
-  const swapIn = rater.getByRole("button", { name: /^Swap in / });
+  const swapIn = rater.getByRole("button", { name: SWAP_CARDS });
   const nothingLeft = swapNothingLeft(recs);
   await expect(swapIn.or(nothingLeft)).toBeVisible({ timeout: 60_000 });
   test.skip(await nothingLeft.isVisible(), "no replacements in this data");
-  const skip = rater.getByRole("button", { name: /^Skip / });
+  const keep = rater.getByRole("button", { name: KEEP_CARD });
   const next = rater.getByRole("button", { name: "Next option" });
   return {
     recs,
     rater,
     swapIn,
-    skip,
+    keep,
     next,
     previous: rater.getByRole("button", { name: "Previous option" }),
     outgoing: rater.locator('[data-tour="swap.out"]'),
     incoming: rater.locator('[data-tour="swap.in"]'),
     /** The option on screen and the card it replaces, by their buttons' accessible names. */
     candidate: async () => (await swapIn.getAttribute("aria-label")) ?? "",
-    target: async () => (await skip.getAttribute("aria-label")) ?? "",
+    target: async () => (await keep.getAttribute("aria-label")) ?? "",
     /** Whether › has another option to show. */
     hasNext: async () => (await next.getAttribute("aria-disabled")) !== "true",
   };
 }
 
-/** Fix's pair on screen, after a fresh analysis: Lightning Bolt goes out first, for the rule it breaks. */
+/** A correction's pair on screen, after a fresh analysis: the rule break's, where Lightning Bolt goes out. */
 async function fixView(page: Page) {
   const recs = await analyzeDeck(page);
-  await openFix(page);
+  await openReview(page);
+  await openCorrection(page, "Find a replacement");
   const move = recs.getByRole("region", FIX_MOVE);
-  const swapIt = move.getByRole("button", { name: /^Swap .+ for / });
+  const swapIt = move.getByRole("button", { name: SWAP_CARDS });
   await expect(swapIt).toBeVisible({ timeout: 60_000 });
   const next = move.getByRole("button", { name: "Next option" });
   return {
     recs,
     move,
     swapIt,
-    skip: move.getByRole("button", { name: /^Skip swapping / }),
+    skip: move.getByRole("button", { name: SKIP_PAIR }),
     next,
     previous: move.getByRole("button", { name: "Previous option" }),
     outgoing: move.locator('[data-tour="fix.out"]'),
     incoming: move.locator('[data-tour="fix.in"]'),
     undo: recs.getByRole("group", { name: "This round" }).getByRole("button", { name: "Undo" }),
-    /** The pair on screen, by the Swap button's accessible name ("Swap Lightning Bolt for Ponder"). */
+    /** The pair on screen, by the Swap button's accessible name ("Swap cards: Ponder in, Lightning Bolt out"). */
     pair: async () => (await swapIt.getAttribute("aria-label")) ?? "",
     /** Whether › has another card to put in to show. */
     hasNext: async () => (await next.getAttribute("aria-disabled")) !== "true",
@@ -504,10 +541,10 @@ test.describe("browsing by touch", () => {
       await expect(swap.previous).toHaveAttribute("aria-disabled", "false");
     }
     await swipe(swap.outgoing, -BROWSE_PX, 0);
-    test.skip(!(await movesOff(swap.skip, first)), "one card to replace only in this data");
+    test.skip(!(await movesOff(swap.keep, first)), "one card to replace only in this data");
     await expect(swap.previous).toHaveAttribute("aria-disabled", "true", { timeout: 60_000 });
     await swipe(swap.outgoing, BROWSE_PX, 0);
-    await expect(swap.skip).toHaveAttribute("aria-label", first);
+    await expect(swap.keep).toHaveAttribute("aria-label", first);
   });
 
   test("swap: browsing records nothing", async ({ page }) => {
@@ -526,11 +563,11 @@ test.describe("browsing by touch", () => {
     const fix = await fixView(page);
     await expect(fix.undo).toBeDisabled();
     const first = await fix.pair();
-    expect(first).toMatch(/^Swap Lightning Bolt for /);
+    expect(first).toMatch(swapOut("Lightning Bolt"));
     await swipe(fix.incoming, -BROWSE_PX, 0);
     test.skip(!(await movesOff(fix.swapIt, first)), "one card to put in only in this data");
     // The card going out stays, and a browse is no choice for Undo to take back.
-    await expect(fix.swapIt).toHaveAttribute("aria-label", /^Swap Lightning Bolt for /);
+    await expect(fix.swapIt).toHaveAttribute("aria-label", swapOut("Lightning Bolt"));
     await expect(fix.previous).toHaveAttribute("aria-disabled", "false");
     await expect(fix.undo).toBeDisabled();
     await swipe(fix.incoming, BROWSE_PX, 0);
@@ -540,12 +577,14 @@ test.describe("browsing by touch", () => {
 
   test("fix: a swipe on the card going out browses the cards to take out", async ({ page }) => {
     const fix = await fixView(page);
-    // Bolt is the only card that breaks the rule; the line after it has cards to choose from.
+    // Bolt is the only card that breaks the rule, so its correction closes behind the move; the next line on Review's
+    // list has cards to choose from.
     await fix.swapIt.click();
-    await expect(fix.move.getByRole("button", { name: /^Swap Lightning Bolt for / })).toBeHidden({ timeout: 60_000 });
-    const end = fixMovedOn(page);
-    await expect(fix.swapIt.or(end)).toBeVisible({ timeout: 60_000 });
-    test.skip(await end.isVisible(), "no second line in this data");
+    await expect(fix.move).toHaveCount(0, { timeout: 60_000 });
+    await expect(reviewHeadline(page)).toBeVisible();
+    const lines = toReview(page).getByRole("button", { name: /^Find / });
+    test.skip((await lines.count()) === 0, "no second line in this data");
+    await openCorrection(page);
     const first = await fix.pair();
     // On a later card to put in, so the browse is seen to start the next card out at its first.
     // (Fix finds its cards as they are asked for, so › can be on with nothing past it.)
@@ -564,9 +603,9 @@ test.describe("browsing by touch", () => {
 
 test("fix: arrow keys browse the cards to put in, and Skip passes the pair on screen", async ({ page }) => {
   const fix = await fixView(page);
-  // OUT and IN over the cards, and no count: how many options there are doesn't help the choice (owner, 2026-11-24).
-  await expect(fix.move.getByText("Out", { exact: true })).toBeVisible();
-  await expect(fix.move.getByText("In", { exact: true })).toBeVisible();
+  // Swap's words over the cards, and no count: how many options there are doesn't help the choice (owner, 2026-11-24).
+  await expect(fix.move.getByText("In your deck", { exact: true })).toBeVisible();
+  await expect(fix.move.getByText("Suggested", { exact: true })).toBeVisible();
   await expect(fix.move.getByText(/\d+ of (\d+|many)$/)).toHaveCount(0);
   const first = await fix.pair();
   await page.keyboard.press("ArrowRight");
@@ -623,9 +662,9 @@ test("swap: › and ArrowRight show the next option", async ({ page }) => {
   const swap = await swapView(page);
   await expect(swap.rater.getByRole("button", { name: /^Pass on / })).toHaveCount(0);
   await expect(swap.next).toBeVisible();
-  // OUT and IN over the cards, and no count (owner, 2026-11-24).
-  await expect(swap.rater.getByText("Out", { exact: true })).toBeVisible();
-  await expect(swap.rater.getByText("In", { exact: true })).toBeVisible();
+  // Which card is the deck's and which the suggested one, and no count (owner, 2026-11-24).
+  await expect(swap.rater.getByText("In your deck", { exact: true })).toBeVisible();
+  await expect(swap.rater.getByText("Suggested", { exact: true })).toBeVisible();
   await expect(swap.rater.getByText(/\d+ of \d+$/)).toHaveCount(0);
   test.skip(!(await swap.hasNext()), "one replacement only in this data");
   const first = await swap.candidate();
@@ -710,13 +749,13 @@ test("the Replace swipe enlarges a card on tap without swiping the card undernea
   await openSwap(page);
 
   const rater = recs.getByRole("region", { name: "Swipe through cards to replace" });
-  const swapIn = rater.getByRole("button", { name: /^Swap in / });
+  const swapIn = rater.getByRole("button", { name: SWAP_CARDS });
   const nothingLeft = swapNothingLeft(recs);
   await expect(swapIn.or(nothingLeft)).toBeVisible({ timeout: 20_000 });
   test.skip(await nothingLeft.isVisible(), "no replacements in this data");
-  // The card going out, by its Skip button's name ("Skip Sol Ring"): Swap shows no count.
-  const skip = rater.getByRole("button", { name: /^Skip / }).first();
-  const before = (await skip.getAttribute("aria-label")) ?? "";
+  // The card in the deck, by its Keep button's name ("Keep Sol Ring"): Swap shows no count.
+  const keep = rater.getByRole("button", { name: KEEP_CARD }).first();
+  const before = (await keep.getAttribute("aria-label")) ?? "";
   const candidateBefore = await swapIn.getAttribute("aria-label");
 
   await rater
@@ -728,7 +767,7 @@ test("the Replace swipe enlarges a card on tap without swiping the card undernea
   // The layer covers the page, so dismissing it can't reach the buttons or the card below.
   await enlarged.click({ position: { x: 10, y: 10 } });
   await expect(enlarged).toBeHidden();
-  await expect(skip).toHaveAttribute("aria-label", before);
+  await expect(keep).toHaveAttribute("aria-label", before);
   await expect(swapIn).toHaveAttribute("aria-label", candidateBefore ?? "");
 
   // The browser's Back button closes the enlarged card and stays on the page.
@@ -742,7 +781,7 @@ test("the Replace swipe enlarges a card on tap without swiping the card undernea
   await page.goBack();
   await expect(enlarged).toBeHidden();
   expect(page.url()).toBe(url);
-  await expect(skip).toHaveAttribute("aria-label", before);
+  await expect(keep).toHaveAttribute("aria-label", before);
 
   // Closing it by a tap drops its history entry, so the next Back closes the next card, not the page.
   await rater
@@ -768,12 +807,13 @@ test("going back from Swap and returning keeps the swaps, and a picked swap reop
   await openSwap(page);
 
   const rater = recs.getByRole("region", { name: "Swipe through cards to replace" });
-  const swapIn = rater.getByRole("button", { name: /^Swap in / });
+  const swapIn = rater.getByRole("button", { name: SWAP_CARDS });
   const nothingLeft = swapNothingLeft(recs);
   await expect(swapIn.or(nothingLeft)).toBeVisible({ timeout: 60_000 });
   test.skip(await nothingLeft.isVisible(), "no replacements in this data");
 
-  const picked = ((await swapIn.getAttribute("aria-label")) ?? "").replace(/^Swap in /, "");
+  // The button names both cards, so the same name later is the same pair.
+  const picked = (await swapIn.getAttribute("aria-label")) ?? "";
   await swapIn.click();
   const swaps = recs.getByRole("list", { name: "Swaps picked" }).getByRole("button");
   await expect(swaps).toHaveCount(1);
@@ -789,17 +829,20 @@ test("going back from Swap and returning keeps the swaps, and a picked swap reop
   // Tapping the swap takes it back and deals its card again, the replacement picked before first.
   await swaps.first().click();
   await expect(swaps).toHaveCount(0);
-  await expect(rater.getByRole("button", { name: `Swap in ${picked}` })).toBeVisible({ timeout: 60_000 });
+  await expect(rater.getByRole("button", { name: picked, exact: true })).toBeVisible({ timeout: 60_000 });
 });
 
 test("returning to Swap with the deck unchanged asks for nothing again", async ({ page }) => {
   const recs = await analyzeDeck(page);
   const steps = recs.getByRole("navigation", { name: "Deck upgrade steps" });
   await openSwap(page);
-  const swapIn = recs.getByRole("region", { name: "Swipe through cards to replace" }).getByRole("button", { name: /^Swap in / });
+  const swapIn = recs.getByRole("region", { name: "Swipe through cards to replace" }).getByRole("button", { name: SWAP_CARDS });
   const nothingLeft = swapNothingLeft(recs);
   await expect(swapIn.or(nothingLeft)).toBeVisible({ timeout: 60_000 });
   test.skip(await nothingLeft.isVisible(), "no replacements in this data");
+
+  // The first load's shuffle stays up half a second at least, over cards that are already in: wait it out first.
+  await expect(page.getByText("Finding replacements")).toHaveCount(0);
 
   // Records every loading state that shows from here on: the Swap list and a card's replacements each have one.
   const watchLoading = () =>
@@ -902,7 +945,7 @@ const SHOPPING_LIST = { name: /^Cart \d+$/ };
 async function finishAt100(page: Page) {
   const recs = await analyzeDeck(page, deckWith(FORESTS_TO_100));
   const steps = recs.getByRole("navigation", { name: "Deck upgrade steps" });
-  await expect(recs.getByRole("region", FIX_MOVE)).toBeVisible({ timeout: 60_000 });
+  await expect(reviewHeadline(page)).toBeVisible({ timeout: 60_000 });
   await steps.getByRole("button", { name: "Swap" }).click();
   await steps.getByRole("button", { name: "Finish" }).click();
   const list = recs.getByRole("region", SHOPPING_LIST);

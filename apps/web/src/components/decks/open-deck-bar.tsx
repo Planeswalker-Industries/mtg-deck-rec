@@ -104,7 +104,7 @@ export function OpenDeckMenu({ deck, onClose }: { deck: OpenDeck; onClose: () =>
 export function OpenDeckError({ deck }: { deck: OpenDeck }) {
   if (deck.status !== "error") return null;
   return (
-    <div className="paper col-span-2 my-1 rounded-sm bg-sleeve px-2 py-1">
+    <div className="paper col-span-2 my-1 rounded-sm bg-sleeve px-2 py-1 lg:col-span-3">
       <ErrorText className="text-xs">{deck.message ?? STATUS.error}</ErrorText>
     </div>
   );

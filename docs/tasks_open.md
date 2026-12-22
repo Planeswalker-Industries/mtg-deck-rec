@@ -1,6 +1,6 @@
 # Open tasks
 
-Open work, most important first: the order is the priority. Importance is what a ticket does for players' experience and for affiliate conversions. A ticket holds only what is left to do. No checked boxes, state snapshots or history: git has those. A closed ticket becomes one sentence in [`tasks_closed.md`](tasks_closed.md). Ids are never reused; the next new id is T158. The admin panel's Tickets screen (`/admin/tickets`) reads both files, so keep the shapes below.
+Open work, most important first: the order is the priority. Importance is what a ticket does for players' experience and for affiliate conversions. A ticket holds only what is left to do. No checked boxes, state snapshots or history: git has those. A closed ticket becomes one sentence in [`tasks_closed.md`](tasks_closed.md). Ids are never reused; the next new id is T160. The admin panel's Tickets screen (`/admin/tickets`) reads both files, so keep the shapes below.
 
 - **Now**: in progress or next up.
 - **Next**: ready, after Now.
@@ -115,6 +115,22 @@ Admin · Owner request 2026-12-02
 The admin Settings screen (`apps/web/src/lib/admin/settings.ts`) edits `app_config.worker`, validated and audited. Left: `app_config.topdeck`, `app_config.edhrec` and the crawl's pace (`app_config.archidekt`) on the same screen, each with a schema that matches what the worker or the crawl reads.
 
 ## Next
+
+### T159: Coverage and comparison sentences left out of T158
+
+Deck journey · Review and Swap count only mass removal and targeted removal inside Removal, and say a gain or a loss only where the text or tags prove it. Card counts for the tags below are from local data, 2026-12-21
+
+- [ ] **Artifact and enchantment removal:** the tags name both (`removal-artifact` 1,235 cards, `removal-enchantment` 1,074), all inside Removal
+- [ ] **Countermagic:** `counterspell` names it (565), but in the tags it is not under Removal (63 are also removal; the tag sits under `blue-effect`)
+- [ ] **Mana rocks, mana creatures, land ramp, rituals:** `mana-rock` (400), `mana-dork` (465), `land-ramp` (657, 44 of them lands) and `ritual` (71), all inside Ramp
+- [ ] **Draw and impulse draw:** `draw` (4,513) and `impulse` (598), both inside Card advantage; `impulsive-draw` (275) is a second tag for the latter, so decide which count
+- [ ] **Recursion:** `recursion` (2,336) is only partly inside Card advantage (886) and includes cards that bring only themselves back (`recursion-self`, 535)
+- [ ] **One against many protected:** the tags can't separate them: `protects-all` (305) names many, but 249 of those are also `protects-creature` (997), and `protects-self` (1,396) is not under Protection. Needs the rules text
+- [ ] **Untapped, conditional and utility lands:** `tapland` (519) and `conditional-tapland` (189, not a child of `tapland`) name lands that can enter tapped, but no tag says a land enters untapped and a missing tag is no proof; `utility-land` (718 of 1,320 lands, scry taplands among them) is too broad as it stands
+- [ ] **Targets** for any of these sub-categories only after they are validated against real decks; until then, counts alone
+- [ ] **Comparison sentences left out:** damage that depends on something, overload, other alternative costs, ward
+- [ ] **The targets' population as data:** `journey/population.ts` reads it back from the label's wording; have `statTargetsFor` hand it over as structured data
+- [ ] **Split `sentences.ts`** into detection, evidence and wording before it grows
 
 ## Waiting
 

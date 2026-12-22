@@ -2,82 +2,58 @@
 
 import { useContext, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Check, ClipboardList, Plus, Repeat2, Scissors, Wrench } from "lucide-react";
+import { Check, Flag, ListChecks, Plus, Repeat2, Scissors } from "lucide-react";
 import type { JourneyPhase } from "@mtg/core/journey";
 import { cn } from "cn";
 import { Button } from "@/components/ui/button";
-import { PILL_OFF, PILL_ON, SEAL_BUTTON, SECTION_TITLE, FOCUS_RING } from "@/lib/constants";
-import { SaveControl, StepStatusSlot, type RoundSave } from "./round-bar";
+import { SECTION_TITLE, FOCUS_RING, TOGGLE_OFF } from "@/lib/constants";
+import { StepStatusSlot } from "./round-bar";
 
-/** Each step's name and icon. Steps are tabs drawn as outline buttons: the current one has a thicker espresso edge. */
+/**
+ * Each step's name and icon. Steps are slim underlined tabs: the current one stands on a 3 px espresso bar.
+ * The names cross the phase ids: phase `fix` is "Review" on screen and phase `review` is "Finish". The ids stay so
+ * stored rounds still load.
+ */
 const STEPS: Record<JourneyPhase, { name: string; Icon: typeof Scissors }> = {
   cut: { name: "Cut", Icon: Scissors },
   add: { name: "Add", Icon: Plus },
-  fix: { name: "Fix", Icon: Wrench },
+  fix: { name: "Review", Icon: ListChecks },
   replace: { name: "Swap", Icon: Repeat2 },
-  review: { name: "Finish", Icon: ClipboardList },
+  review: { name: "Finish", Icon: Flag },
 };
-
-/** A round runs three steps (a deck at 100) or four (Add or Cut first): the row's columns, spelled out for Tailwind. */
-const STEP_COLUMNS: Readonly<Record<number, string>> = { 3: "grid-cols-3", 4: "grid-cols-4" };
 
 /**
  * Where the player is in the journey. Earlier steps can be revisited, and the next step does what the current one's
  * Next does. A step further on opens only when the round has been there and nothing since changed what it shows
  * (`canOpen`), because each step asks for its suggestions against the choices made before it.
- *
- * On Finish its own step is the page's seal and does what the round's Save does (`save`; owner, 2026-12-10).
  */
 export function JourneyStepper({
   phases,
   phase,
   canOpen,
   onSelect,
-  save,
 }: {
   /** The steps this round runs, in order (`phasesFor`). */
   phases: readonly JourneyPhase[];
   phase: JourneyPhase;
   canOpen: (phase: JourneyPhase) => boolean;
   onSelect: (phase: JourneyPhase) => void;
-  /** The round's Save, for Finish's seal; without it Finish stays a step like the others. */
-  save?: { save: RoundSave; busy: boolean };
 }) {
   const at = phases.indexOf(phase);
   return (
     <nav aria-label="Deck upgrade steps">
-      <ol className={cn("grid items-center gap-1.5", STEP_COLUMNS[phases.length] ?? "grid-cols-4")}>
+      {/*
+        Phones give the tabs equal shares, a longer word taking what it needs, so none wraps beside the view toggle and
+        Save; from sm each is as wide as its word, from the left. At very large text a tab that has no room takes a line of
+        its own rather than run off the side.
+      */}
+      <ol className="flex flex-wrap items-center gap-1 sm:gap-2">
         {phases.map((step, i) => {
           const { name, Icon } = STEPS[step];
           const current = i === at;
           const done = i < at;
-          if (current && step === "review" && save) {
-            return (
-              // Finish's tour ends on it: `finish.save`.
-              <li key={step} data-tour="finish.save" className="min-w-0">
-                <SaveControl
-                  save={save.save}
-                  busy={save.busy}
-                  trigger={({ menu, ...props }) => (
-                    <button
-                      type="button"
-                      aria-current="step"
-                      data-tour={`journey.step.${step}`}
-                      className={cn(SEAL_BUTTON, "w-full gap-1 px-1.5 sm:gap-1.5")}
-                      {...props}
-                    >
-                      <Icon aria-hidden className="size-4 shrink-0 max-sm:hidden" strokeWidth={2.5} />
-                      <span className="truncate">{name}</span>
-                      {/* What the seal does, for screen readers: the step's name alone reads as where the player is. */}
-                      <span className="sr-only">{menu ? ": save options" : ": save the deck"}</span>
-                    </button>
-                  )}
-                />
-              </li>
-            );
-          }
           return (
-            <li key={step} className="min-w-0">
+            <li key={step} className="min-w-max flex-1 sm:flex-none">
               <button
                 type="button"
                 disabled={i > at && !canOpen(step)}
@@ -86,18 +62,22 @@ export function JourneyStepper({
                 data-tour={current ? `journey.step.${step}` : undefined}
                 onClick={() => onSelect(step)}
                 className={cn(
-                  "flex min-h-9 w-full items-center justify-center gap-1 rounded-lg border px-1.5 py-1 text-sm font-semibold transition-colors max-sm:min-h-11 sm:gap-1.5 sm:px-2",
+                  "flex min-h-11 w-full min-w-11 items-center justify-center gap-1.5 rounded-t-md border-b-3 px-1 text-sm font-semibold whitespace-nowrap transition-colors sm:gap-2 sm:px-4 sm:text-base",
                   `${FOCUS_RING} disabled:cursor-default`,
-                  current ? PILL_ON : done || canOpen(step) ? PILL_OFF : "border-primary/20 text-muted-foreground/50",
+                  current
+                    ? cn(TOGGLE_OFF, "border-primary")
+                    : done || canOpen(step)
+                      ? cn(TOGGLE_OFF, "border-transparent")
+                      : "border-transparent text-muted-foreground/60",
                 )}
               >
-                {/* Phones drop the icons, so every step's name fits its share of the row; the current step keeps its edge. */}
+                {/* Phones drop the icons, so every step's name fits its share of the row; the current step keeps its bar. */}
                 {done ? (
                   <Check aria-hidden className="size-4 shrink-0 max-sm:hidden" strokeWidth={2.5} />
                 ) : (
                   <Icon aria-hidden className="size-4 shrink-0 max-sm:hidden" strokeWidth={2.5} />
                 )}
-                <span className="truncate">{name}</span>
+                <span>{name}</span>
               </button>
             </li>
           );
@@ -182,16 +162,24 @@ export function NextBar({
   label,
   onNext,
   disabled = false,
+  inFlow = false,
   children,
 }: {
   label: string;
   onNext: () => void;
   disabled?: boolean;
+  /** Takes its place in the page instead: where stuck it would cover another choice (a pair dealt over Swap's list). */
+  inFlow?: boolean;
   /** A short status beside the button, e.g. how many cards are marked. */
   children?: ReactNode;
 }) {
   return (
-    <div className="sticky bottom-[var(--deck-stats-dock,0px)] z-20 -mx-4 flex items-center justify-between gap-3 border-t border-seam bg-background/95 px-4 py-3 backdrop-blur sm:mx-0 sm:rounded-lg sm:border">
+    <div
+      className={cn(
+        "-mx-4 flex items-center justify-between gap-3 border-t border-seam bg-background/95 px-4 py-3 backdrop-blur sm:mx-0 sm:rounded-lg sm:border",
+        !inFlow && "sticky bottom-[var(--deck-stats-dock,0px)] z-20",
+      )}
+    >
       <span className="text-sm text-muted-foreground font-mono">{children}</span>
       <Button type="button" onClick={onNext} disabled={disabled}>
         {label}

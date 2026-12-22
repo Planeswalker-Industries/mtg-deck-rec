@@ -107,7 +107,8 @@ const roundCents = (usd: number) => Math.round(usd * 100) / 100;
 /** The lines the player can't choose to ignore: they are rules, not typical counts. */
 const NEVER_IGNORED: ReadonlySet<string> = new Set(['legal', 'bracket']);
 
-const LEGAL = 'legal';
+/** The line a correction works on for cards that may not be in the deck. */
+export const LEGAL_LINE = 'legal';
 const BRACKET = 'bracket';
 const LANDS = 'lands';
 const BASIC_LANDS = 'basicLands';
@@ -187,7 +188,7 @@ const byName = (a: Candidate, b: Candidate) => a.fix.card.name.localeCompare(b.f
 const inDeck = (tally: DeckTally, id: CardId) => tally.main.has(id) || tally.commanderIds.has(id);
 
 /** Whether a combo is over the line for the chosen bracket, as Deck stats reads it. */
-const comboOver = (combo: ComboRef, chosen: Bracket, limits: StatTargets['bracketLimits']) =>
+export const comboOver = (combo: ComboRef, chosen: Bracket, limits: StatTargets['bracketLimits']) =>
   combo.minBracket > chosen ||
   (chosen < limits.extraTurnLoopFromBracket && combo.results.some((r) => limits.extraTurnLoopResults.includes(r)));
 
@@ -289,7 +290,7 @@ function countLines(work: Work, offenders: Set<CardId>, curveOk: boolean): Line[
   let illegal = 0;
   for (const id of work.illegal) illegal += tally.main.get(id)?.quantity ?? 0;
   for (const [id, limit] of work.copyLimits) if (!work.illegal.has(id)) illegal += Math.max(0, (tally.main.get(id)?.quantity ?? 0) - limit);
-  rule(LEGAL, GROUP.legal, illegal);
+  rule(LEGAL_LINE, GROUP.legal, illegal);
   const bracket = bracketGap(tally, targets, work.bracket);
   for (const id of bracket.offenders) offenders.add(id);
   rule(BRACKET, GROUP.bracket, bracket.gap);
@@ -349,7 +350,7 @@ function bandKeys(card: TallyCard): string[] {
 
 /** Whether a copy of the card counts on a line. */
 function onLine(c: Candidate, key: string, work: Work, snap: Snapshot): boolean {
-  if (key === LEGAL) return breaksRule(work, c.card.id);
+  if (key === LEGAL_LINE) return breaksRule(work, c.card.id);
   if (key === BRACKET) return snap.offenders.has(c.card.id);
   if (key.startsWith(SOURCES_PREFIX)) {
     const colour = key.slice(SOURCES_PREFIX.length);
@@ -435,7 +436,7 @@ function valid(work: Work, snap: Snapshot, line: Line, cardIn: Candidate, cardOu
     const bars = work.targets.curve.map((target, bar) => ({ value: (work.tally.curve[bar] ?? 0) + (curveMoves.get(bar) ?? 0), target }));
     if (curveCardsOff(bars) > CURVE_CARDS_OFF_MAX) return false;
   }
-  if (breaksRule(work, cardOut.card.id) && !move(LEGAL, (snap.lines.get(LEGAL)?.gap ?? 1) - 1)) return false;
+  if (breaksRule(work, cardOut.card.id) && !move(LEGAL_LINE, (snap.lines.get(LEGAL_LINE)?.gap ?? 1) - 1)) return false;
   if ((cardIn.bracket || cardOut.bracket) && snap.lines.has(BRACKET)) {
     const gap = withPair(work, cardIn.card, cardOut.card, () => bracketGap(work.tally, work.targets, work.bracket).gap);
     if (!move(BRACKET, gap)) return false;

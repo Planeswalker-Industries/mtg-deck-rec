@@ -35,6 +35,15 @@ export function liveTarget(step: TourStep): LiveTarget | null {
   return null;
 }
 
+/** An optional step with nothing to light: passed over and not counted. */
+export const passedOver = (step: TourStep): boolean => step.optional === true && liveTarget(step) === null;
+
+/** Where a step stands among the ones this page can show, for the bubble's "2/3". */
+export function stepPlace(steps: readonly TourStep[], index: number): { index: number; count: number } {
+  const shown = steps.map((step, i) => i === index || !passedOver(step));
+  return { index: shown.slice(0, index).filter(Boolean).length, count: shown.filter(Boolean).length };
+}
+
 /**
  * Whether an open layer that doesn't hold the element sits over the page (a dialog lets its own contents through). A
  * layer with no box is not on screen: a page the router keeps hidden (a collection left while still loading) holds its

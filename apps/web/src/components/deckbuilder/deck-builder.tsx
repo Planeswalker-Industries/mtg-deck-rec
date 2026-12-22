@@ -287,7 +287,7 @@ export function DeckBuilder({
         {statsReport && <DeckStatsRail className="hidden xl:flex" report={statsReport} cards={builder.cards} />}
       </div>
 
-      {statsReport && <DeckStatsFooter className="xl:hidden" dock="xl" report={statsReport} cards={builder.cards} />}
+      {statsReport && <DeckStatsFooter className="xl:hidden" dock="xl" stats={{ report: statsReport, cards: builder.cards }} />}
 
       <SwapSheet
         swap={builder.swap}

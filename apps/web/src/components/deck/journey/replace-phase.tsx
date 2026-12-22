@@ -1,39 +1,24 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import type { CardId, CardSummary, CommanderKeyId, CutReason } from "@mtg/core/contract";
+import { useEffect, useRef, useState } from "react";
+import type { CardId, CardSummary, CutReason, DeckAnalysis } from "@mtg/core/contract";
 import { DealtCard } from "@/components/cards/dealt-card";
 import { PocketGrid } from "@/components/cards/pocket-grid";
 import { PageTour } from "@/components/tour/page-tour";
-import type { JourneySwap } from "@mtg/core/journey";
-import { displayName } from "@/lib/cards";
+import type { DeckStatsReport, JourneySwap } from "@mtg/core/journey";
+import { commanderShortName, displayName } from "@/lib/cards";
 import { cutReasonShortLabel } from "@/lib/labels";
 import { PanelError } from "../panel-state";
 import { ShuffleDeck } from "../shuffle-deck";
+import type { SwapFacts } from "../swap/comparison";
 import { SwipeRater } from "../swipe-rater";
-import { NextBar, PhaseIntro } from "./journey-stepper";
+import { NextBar, PhaseIntro, StepStatus } from "./journey-stepper";
 import { StepDone } from "./step-done";
 import type { DeckJourney } from "./use-deck-journey";
 import { SECTION_TITLE } from "@/lib/constants";
 
 /** Reasons under a card in the list. */
 const MAX_REASONS = 2;
-/** Tailwind's `lg`, where Deck stats is the rail beside the round rather than the bar docked at a phone's foot. */
-const RAIL_QUERY = "(min-width: 64rem)";
-
-const onRailChange = (change: () => void) => {
-  const query = window.matchMedia(RAIL_QUERY);
-  query.addEventListener("change", change);
-  return () => query.removeEventListener("change", change);
-};
-/** Whether Deck stats is the rail; false on the server and before hydration. */
-const useRail = () =>
-  useSyncExternalStore(
-    onRailChange,
-    () => window.matchMedia(RAIL_QUERY).matches,
-    () => false,
-  );
-
 function shownReasons(reasons: readonly CutReason[]): CutReason[] {
   const notOwned = reasons.includes("NOT_OWNED");
   const others = reasons.filter((reason) => reason !== "NOT_OWNED").slice(0, notOwned ? MAX_REASONS - 1 : MAX_REASONS);
@@ -46,19 +31,30 @@ function shownReasons(reasons: readonly CutReason[]): CutReason[] {
  *
  * The list stays for the round while the deck before swaps is unchanged, so leaving and coming back picks up at the
  * first card not yet decided, and a swap picked earlier stays on the list with its replacement. Tapping a picked swap
- * takes it back and deals that card again, its replacement first.
+ * takes it back and deals that card again, its replacement first. The controls row counts what the player has decided.
  */
 export function ReplacePhase({
   journey,
   view,
-  commanderKeyId,
+  analysis,
+  report,
+  headingSlot,
 }: {
   journey: DeckJourney;
   view: "swipe" | "list";
-  commanderKeyId: CommanderKeyId | null;
+  analysis: DeckAnalysis;
+  /** Deck stats for the deck as it stands; null for a deck with no targets. */
+  report: DeckStatsReport | null;
+  /** Where the swipe view's heading goes, beside the round's controls; null before it is on the page. */
+  headingSlot: HTMLElement | null;
 }) {
   const { state: replaceState, targets } = journey.replace;
-  const rail = useRail();
+  const commanderKeyId = analysis.commanderKey.id;
+  const facts: SwapFacts = {
+    commanderName: commanderShortName(analysis.commanderKey.commanders) || null,
+    roles: report?.stats.filter((stat) => stat.group === "roles") ?? [],
+    cardRoles: analysis.cardRoles,
+  };
   const swaps = journey.state?.swaps ?? [];
   const [focus, setFocus] = useState<CardId | null>(null);
   /** A picked swap the player tapped to take back: the sitting reopens on its card. Belongs to one version of the list. */
@@ -76,8 +72,8 @@ export function ReplacePhase({
   }, [reopened]);
 
   const intro = (
-    <PhaseIntro title="Swap" brief={view === "swipe" ? "Swap or skip each card. ‹ › shows other options." : undefined}>
-      Cards that do their job less well than something else could. Swap one for the replacement shown, or skip it; ‹ › shows the other
+    <PhaseIntro title="Swap" brief={view === "swipe" ? "Swap or keep each card. ‹ › shows other options." : undefined}>
+      Cards that do their job less well than something else could. Swap one for the replacement shown, or keep it; ‹ › shows the other
       replacements.
     </PhaseIntro>
   );
@@ -117,6 +113,18 @@ export function ReplacePhase({
   const listed = targets.filter((s) => !skipTarget(s.card) || journey.replace.swapFor(s.card.id));
   const focused = focus === null ? null : toSwipe.find((t) => t.card.id === focus && !skipTarget(t.card));
   const declined = journey.replace.declined;
+  // What the player has decided on, kept or swapped. Derived from the round, so Undo and taking a swap back lower it.
+  const kept = journey.state?.keptInReplace.length ?? 0;
+  const progress = (
+    <StepStatus
+      count={
+        // The words in the body face; only the numbers are set as numbers.
+        <span className="font-sans">
+          <span className="font-mono">{kept + swaps.length}</span> reviewed · <span className="font-mono">{swaps.length}</span> swapped
+        </span>
+      }
+    />
+  );
 
   /** Takes a picked swap back and deals its card again, with the replacement the player had picked first. */
   function takeBack(swap: JourneySwap) {
@@ -172,8 +180,10 @@ export function ReplacePhase({
 
   if (view === "list") {
     return (
-      <div className="flex flex-col gap-4">
+      // The list's intro sits over a card dealt among its tiles, which is sized to allow for it.
+      <div className="flex flex-col gap-4 lg:[--pair-chrome:38rem]">
         {intro}
+        {progress}
         {focused && (
           <SwipeRater
             key={`${focused.card.id}:${reopen?.n ?? 0}:${journey.undoCount}`}
@@ -187,6 +197,7 @@ export function ReplacePhase({
             onPick={onPick}
             onKeep={onKeep}
             declined={declined}
+            facts={facts}
             onFinish={() => setFocus(null)}
           />
         )}
@@ -219,7 +230,8 @@ export function ReplacePhase({
           />
         )}
         {swapList}
-        <NextBar label="Next: finish" onNext={toReview}>
+        {/* With a pair dealt, the bar waits its turn below: stuck, it would cover the pair's text and answers. */}
+        <NextBar label="Next: finish" onNext={toReview} inFlow={Boolean(focused)}>
           {swaps.length} swap{swaps.length === 1 ? "" : "s"}
         </NextBar>
       </div>
@@ -229,16 +241,14 @@ export function ReplacePhase({
   return (
     <div className="flex flex-col gap-4">
       {intro}
+      {progress}
       {open.length === 0 || nothingDealt === journey.replace.version ? (
         nothingLeft
       ) : (
         // Keyed by the targets' version: new settings ask for new targets, and replacements already fetched were made
         // with the old ones, so the sitting starts over rather than keep them. A swap taken back reopens it on its card.
         <div ref={sitting} className="scroll-mt-44">
-          {/* Swap's own tour first, then on desktop Deck stats', with a swap's card on screen to score. On a phone Deck
-              stats' tour waits for a tap on the docked bar (owner, 2026-11-25). */}
           <PageTour id="swap" />
-          {rail && <PageTour id="deck-stats" />}
           <SwipeRater
             key={`${journey.replace.version}:${reopen?.n ?? 0}:${journey.undoCount}`}
             targets={toSwipe}
@@ -256,8 +266,10 @@ export function ReplacePhase({
             // step moves on to Finish (`nothingLeft`).
             skipEmpty
             onFinish={toReview}
-            // The stepper's Finish is on screen above; the card's line keeps to the count.
+            // The stepper's Finish is on screen above.
             finishButton={false}
+            facts={facts}
+            headingSlot={headingSlot}
             onNothingDealt={() => setNothingDealt(journey.replace.version)}
           />
         </div>

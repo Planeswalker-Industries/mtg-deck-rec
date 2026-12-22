@@ -3,18 +3,21 @@ import {
   CUT_CARD,
   FIX_MOVE,
   FORESTS_OVER_100,
+  FORESTS_TO_100,
+  KEEP_CARD,
+  SWAP_CARDS,
   clearBuildBudget,
   deckWith,
   expect,
   fillDecklist,
   leaveSwap,
-  openFix,
+  openCorrection,
+  openReview,
   openSwap,
   swipe,
   test,
   toDeckbuilder,
   type Page,
-  fixMovedOn,
 } from "./fixtures";
 import { mailpit, signIn } from "./mailpit";
 
@@ -487,8 +490,8 @@ test("save deck tour runs once", async ({ page }) => {
   await expect(page.getByText(SAVE_DECK_FIRST)).toHaveCount(0);
 });
 
-// Deck stats' tour (`deck-stats`): on desktop on Swap's swipe view; on a phone the first time the player taps the bar.
-// The bar and the rail stamp the same ids, one copy laid out at a time, so the tests read the visible one.
+// Deck stats' tour (`deck-stats`): on a phone the first time the player taps the bar, and nowhere else. The bar and
+// the rail stamp the same ids, one copy laid out at a time, so the tests read the visible one.
 const DECK_STATS_FIRST = "This here is the DECK STATS Panel!";
 const deckStatsBar = (page: Page) => page.locator('[data-tour="deck-stats.bar"]');
 const deckStatsSheet = (page: Page) => page.getByRole("dialog", { name: "Deck stats" });
@@ -502,18 +505,24 @@ async function journeyWithoutTours(page: Page) {
   await expect(tour(page)).toBeHidden();
 }
 
+const REVIEW_FIRST = "Welcome to REVIEW!";
 const SWAP_FIRST = "Welcome to SWAP!";
 
-/** On to Swap past Fix's tour (Skip), to Swap's tour. */
+/** From Add, past its tour, on to Review and its tour. */
+async function openReviewTour(page: Page) {
+  await openReview(page);
+  await expect(tour(page)).toContainText(REVIEW_FIRST, { timeout: PAGE_WAIT_MS });
+}
+
+/** On to Swap past Review's tour (Skip), to Swap's tour. */
 async function openSwapTour(page: Page) {
-  await openFix(page);
-  await expect(tour(page)).toContainText(FIX_FIRST, { timeout: PAGE_WAIT_MS });
+  await openReviewTour(page);
   await tour(page).getByRole("button", { name: "Skip" }).click();
   await openSwap(page);
   await expect(tour(page)).toContainText(SWAP_FIRST, { timeout: PAGE_WAIT_MS });
 }
 
-/** On to Swap past Fix's and Swap's tours; on desktop Deck stats' tour follows them there. */
+/** On to Swap past Review's and Swap's tours. */
 async function swapPastItsTour(page: Page) {
   await openSwapTour(page);
   await tour(page).getByRole("button", { name: "Skip" }).click();
@@ -549,9 +558,21 @@ test.describe("deck stats tour by touch", () => {
   test("on a phone deck stats tour waits for a tap on the bar, and ends on a swipe up", async ({ page }) => {
     await journeyWithoutTours(page);
     await swapPastItsTour(page);
-    // On a phone it doesn't follow Swap's tour (owner, 2026-11-25).
+    // It doesn't follow Swap's tour (owner, 2026-11-25), and Swap's bar is Deck impact's: a tap opens that, no tour.
     await page.waitForTimeout(TOUR_SETTLE_MS);
     await expect(tour(page)).toBeHidden();
+    await page.getByRole("button", { name: /^Deck impact/ }).click();
+    const impact = page.getByRole("dialog", { name: "Deck impact" });
+    await expect(impact).toBeVisible();
+    await expect(tour(page)).toBeHidden();
+    await page.keyboard.press("Escape");
+    await expect(impact).toBeHidden();
+    // Back on Add the bar is Deck stats', and its tour has waited for this tap.
+    await page
+      .getByRole("region", { name: "Recommendations" })
+      .getByRole("navigation", { name: "Deck upgrade steps" })
+      .getByRole("button", { name: "Add" })
+      .click();
     await deckStatsBar(page).click();
     await expect(tour(page)).toContainText(DECK_STATS_FIRST, { timeout: PAGE_WAIT_MS });
     await expect(deckStatsSheet(page)).toBeHidden();
@@ -568,37 +589,101 @@ test.describe("deck stats tour by touch", () => {
 test.describe("deck stats tour on desktop", () => {
   test.use({ viewport: { width: 1280, height: 900 } });
 
-  test("deck stats tour lights the rail and ends on its rings", async ({ page }) => {
+  test("the rail has no tour of its own, on Add or after Swap's", async ({ page }) => {
     await journeyWithoutTours(page);
+    await expect(page.getByRole("complementary", { name: "Deck stats" })).toBeVisible();
+    await page.waitForTimeout(TOUR_SETTLE_MS);
+    await expect(tour(page)).toBeHidden();
     await swapPastItsTour(page);
-    await expect(tour(page)).toContainText(DECK_STATS_FIRST, { timeout: PAGE_WAIT_MS });
-    await expectRingOn(page, "deck-stats.rail");
-    await nextUntil(page, "This is your SCORE");
-    await expectRingOn(page, "deck-stats.score");
-    await nextUntil(page, "Explore the details down here");
-    await expectRingOn(page, "deck-stats.rings");
-    await tour(page).getByRole("button", { name: "Done" }).click();
-    expect(await seen(page)).toContain("deck-stats");
+    await page.waitForTimeout(TOUR_SETTLE_MS);
+    await expect(tour(page)).toBeHidden();
+    expect(await seen(page)).not.toContain("deck-stats");
   });
 });
 
-// Fix's tour (`fix`) on its pair: the pair, the card going out, the card going in, the whole trade, Auto-Fix.
-const FIX_FIRST = "Welcome to FIX.";
-const FIX_TARGETS = ["fix.pair", "fix.in", "fix.trade", "fix.auto"] as const;
+// Review's tour (`review`) on its overview: the verdict, the range bars, what to review, the cards hard to cast, then
+// Explore swaps. The issues and hard-to-cast steps are optional: a deck with none skips them and doesn't count them.
+const REVIEW_TARGETS = ["review.verdict", "review.fundamentals", "review.issues", "review.explore"] as const;
+/** The review tour's steps on every deck: verdict, range bars and Explore swaps. */
+const REVIEW_FIXED_STEPS = 3;
+/** A part of Review on screen: Explore swaps is drawn twice, one copy laid out at a width. */
+const part = (page: Page, target: string) => page.locator(`[data-tour="${target}"]:visible`);
+
+test("review tour elements are on the page", async ({ page }) => {
+  await journeyWithoutTours(page);
+  await openReviewTour(page);
+  await expect(tour(page)).toContainText("Review");
+  for (const target of REVIEW_TARGETS) await expect(part(page, target)).toBeVisible();
+});
+
+test("review tour walks the overview, and tapping Explore swaps ends it", async ({ page }) => {
+  await journeyWithoutTours(page);
+  await openReviewTour(page);
+  const cautions = await part(page, "review.hard-to-cast").count();
+  const issues = await part(page, "review.issues").count();
+  await expect(tour(page)).toContainText(`1/${REVIEW_FIXED_STEPS + issues + cautions}`);
+  await expectRingOn(page, "review.verdict");
+  await nextUntil(page, "Each shaded bar is a TARGET RANGE. The diamond is your DECK.");
+  await expectRingOn(page, "review.fundamentals");
+  await nextUntil(page, "Anything outside its range lands here.");
+  await expectRingOn(page, "review.issues");
+  if (cautions) {
+    await nextUntil(page, "These CARDS could get stuck in your hand.");
+    await expectRingOn(page, "review.hard-to-cast");
+  }
+  await nextUntil(page, "TAP EXPLORE SWAPS!");
+  await expectRingOn(page, "review.explore");
+  await part(page, "review.explore").click();
+  await expect(tour(page)).toContainText(SWAP_FIRST, { timeout: PAGE_WAIT_MS });
+  expect(await seen(page)).toContain("review");
+});
+
+test("review tour runs once", async ({ page }) => {
+  await journeyWithoutTours(page);
+  await openReviewTour(page);
+  await tour(page).getByRole("button", { name: "Skip" }).click();
+  expect(await seen(page)).toContain("review");
+  // Away to Add and back to Review.
+  const steps = page.getByRole("region", { name: "Recommendations" }).getByRole("navigation", { name: "Deck upgrade steps" });
+  await steps.getByRole("button", { name: "Add" }).click();
+  await openReview(page);
+  await page.waitForTimeout(TOUR_SETTLE_MS);
+  await expect(page.getByText(REVIEW_FIRST)).toHaveCount(0);
+});
+
+test("on a full deck the journey tour names Review, and its tap hands over to Review's tour", async ({ page }) => {
+  await openDeckStartTour(page);
+  await tour(page).getByRole("button", { name: "Skip" }).click();
+  await fillDecklist(page, deckWith(FORESTS_TO_100));
+  await page.getByRole("button", { name: "Analyze deck" }).click();
+  await expect(tour(page)).toContainText(JOURNEY_FIRST, { timeout: PAGE_WAIT_MS });
+  await nextUntil(page, "TAP REVIEW to start!");
+  await expectRingOn(page, "journey.step.fix");
+  await page.locator('[data-tour="journey.step.fix"]').click();
+  await expect(tour(page)).toContainText(REVIEW_FIRST, { timeout: PAGE_WAIT_MS });
+});
+
+// The correction's tour (`fix`, titled Trade) on its pair: the pair, the card going out, the card going in, then the
+// whole trade.
+const FIX_FIRST = "Each move swaps a card IN YOUR DECK for a SUGGESTED one";
+const FIX_TARGETS = ["fix.pair", "fix.in", "fix.trade"] as const;
 /** The card going out: `fix.out` when there are others to swipe to, `fix.out-only` when it is the line's one card. */
 const fixOut = (page: Page) => page.locator('[data-tour="fix.out"], [data-tour="fix.out-only"]');
 const fixPair = (page: Page) => page.getByRole("region", FIX_MOVE);
-const fixSwapButton = (page: Page) => fixPair(page).getByRole("button", { name: /^Swap .+ for / });
+const fixSwapButton = (page: Page) => fixPair(page).getByRole("button", { name: SWAP_CARDS });
 
+/** Into the first correction on Review's list (the mock deck's rule break), to its tour. */
 async function openFixTour(page: Page) {
   await journeyWithoutTours(page);
-  await openFix(page);
+  await openReviewTour(page);
+  await tour(page).getByRole("button", { name: "Skip" }).click();
+  await openCorrection(page, "Find a replacement");
   await expect(tour(page)).toContainText(FIX_FIRST, { timeout: PAGE_WAIT_MS });
 }
 
 test("fix tour elements are on the page", async ({ page }) => {
   await openFixTour(page);
-  await expect(tour(page)).toContainText("Fix");
+  await expect(tour(page)).toContainText("Trade");
   for (const target of FIX_TARGETS) await expect(page.locator(`[data-tour="${target}"]`)).toBeVisible();
   await expect(fixOut(page)).toBeVisible();
 });
@@ -607,8 +692,10 @@ test("fix tour runs once", async ({ page }) => {
   await openFixTour(page);
   await tour(page).getByRole("button", { name: "Skip" }).click();
   expect(await seen(page)).toContain("fix");
+  // The move closes this correction; the next line's doesn't run the tour again.
   await fixSwapButton(page).click();
-  await expect(fixPair(page).or(fixMovedOn(page)).first()).toBeVisible({ timeout: PAGE_WAIT_MS });
+  await expect(fixPair(page)).toHaveCount(0, { timeout: PAGE_WAIT_MS });
+  await openCorrection(page);
   await page.waitForTimeout(TOUR_SETTLE_MS);
   await expect(page.getByText(FIX_FIRST)).toHaveCount(0);
 });
@@ -616,12 +703,12 @@ test("fix tour runs once", async ({ page }) => {
 test.describe("fix tour by touch", () => {
   test.use({ hasTouch: true });
 
-  test("fix tour: each swipe browses its own card, then Auto-Fix ends it", async ({ page }) => {
+  test("fix tour: each swipe browses its own card, then Done ends it", async ({ page }) => {
     await openFixTour(page);
     await expectRingOn(page, "fix.pair");
-    // The card going out: a swipe step when the line has other cards to take out, a read when it has one (the mock
+    // The deck's card: a swipe step when the line has other cards to take out, a read when it has one (the mock
     // deck's first line: Lightning Bolt, off colour). A swipe browses and the tour waits for ›.
-    await nextUntil(page, "This is the OUT card.");
+    await nextUntil(page, "This card is IN YOUR DECK now.");
     await page.waitForTimeout(TOUR_SETTLE_MS);
     if (await page.locator('[data-tour="fix.out-only"]').isVisible()) {
       await expectRingOn(page, "fix.out-only");
@@ -630,39 +717,38 @@ test.describe("fix tour by touch", () => {
       const before = await fixSwapButton(page).getAttribute("aria-label");
       await swipeLit(page, "fix.out", -200, 0);
       await expect(fixSwapButton(page)).not.toHaveAttribute("aria-label", before!);
-      await expect(tour(page)).toContainText("This is the OUT card.");
+      await expect(tour(page)).toContainText("This card is IN YOUR DECK now.");
     }
-    await nextUntil(page, "This is the IN card.");
+    await nextUntil(page, "This is the SUGGESTED card.");
     const afterOut = await fixSwapButton(page).getAttribute("aria-label");
 
     // A swipe on the card going in browses the cards to put in; the tour stays until ›.
     await swipeLit(page, "fix.in", -200, 0);
     await expect(fixSwapButton(page)).not.toHaveAttribute("aria-label", afterOut!);
-    await expect(tour(page)).toContainText("This is the IN card.");
+    await expect(tour(page)).toContainText("This is the SUGGESTED card.");
     await nextUntil(page, "Like the trade?");
     await expectRingOn(page, "fix.trade");
 
-    await nextUntil(page, "TAP AUTO-FIX");
-    await expectRingOn(page, "fix.auto");
-    await page.locator('[data-tour="fix.auto"]').click();
+    await tour(page).getByRole("button", { name: "Done" }).click();
     await expect(tour(page)).toBeHidden();
     expect(await seen(page)).toContain("fix");
   });
 });
 
-// Swap's tour (`swap`): the pair, the card going out, the card going in, then Skip and Swap. On desktop Deck stats'
-// tour follows it.
-const SWAP_TARGETS = ["swap.pair", "swap.out", "swap.in", "swap.decide"] as const;
+// Swap's tour (`swap`): the pair, the deck's card, the suggested one, Deck impact (the docked bar's line on a phone),
+// then Keep and Swap cards.
+const SWAP_TARGETS = ["swap.pair", "swap.out", "swap.in", "swap.impact", "swap.decide"] as const;
 const swapButton = (page: Page) =>
-  page.getByRole("region", { name: "Swipe through cards to replace" }).getByRole("button", { name: /^Swap in / });
-const skipButton = (page: Page) =>
-  page.getByRole("region", { name: "Swipe through cards to replace" }).getByRole("button", { name: /^Skip / });
+  page.getByRole("region", { name: "Swipe through cards to replace" }).getByRole("button", { name: SWAP_CARDS });
+const keepButton = (page: Page) =>
+  page.getByRole("region", { name: "Swipe through cards to replace" }).getByRole("button", { name: KEEP_CARD });
 
 test("swap tour elements are on the page", async ({ page }) => {
   await journeyWithoutTours(page);
   await openSwapTour(page);
   await expect(tour(page)).toContainText("Swap");
-  for (const target of SWAP_TARGETS) await expect(page.locator(`[data-tour="${target}"]`)).toBeVisible();
+  // Deck impact is drawn twice, the side sheet's heading and the bar's line: one is laid out at a width.
+  for (const target of SWAP_TARGETS) await expect(part(page, target)).toBeVisible();
 });
 
 test.describe("swap tour by touch", () => {
@@ -673,21 +759,23 @@ test.describe("swap tour by touch", () => {
     await openSwapTour(page);
     await expectRingOn(page, "swap.pair");
 
-    // A swipe on the card going out shows another card to upgrade; the tour waits for ›.
-    await nextUntil(page, "This is your OUT card.");
+    // A swipe on the deck's card shows another card to upgrade; the tour waits for ›.
+    await nextUntil(page, "This card is IN YOUR DECK now.");
     await expectRingOn(page, "swap.out");
-    const before = await skipButton(page).getAttribute("aria-label");
+    const before = await keepButton(page).getAttribute("aria-label");
     await swipeLit(page, "swap.out", -200, 0);
-    await expect(skipButton(page)).not.toHaveAttribute("aria-label", before!);
-    await expect(tour(page)).toContainText("This is your OUT card.");
+    await expect(keepButton(page)).not.toHaveAttribute("aria-label", before!);
+    await expect(tour(page)).toContainText("This card is IN YOUR DECK now.");
 
-    // A swipe on the card going in shows that card's next upgrade.
-    await nextUntil(page, "This is your IN card.");
+    // A swipe on the suggested card shows that card's next option.
+    await nextUntil(page, "This is the SUGGESTED card.");
     await expect(swapButton(page)).toBeVisible({ timeout: PAGE_WAIT_MS });
     const option = await swapButton(page).getAttribute("aria-label");
     await swipeLit(page, "swap.in", -200, 0);
     await expect(swapButton(page)).not.toHaveAttribute("aria-label", option!);
-    await nextUntil(page, "When you've found a SWAP you like");
+    await nextUntil(page, "DECK IMPACT shows what the trade would change");
+    await expectRingOn(page, "swap.impact");
+    await nextUntil(page, "TAP SWAP CARDS.");
     await expectRingOn(page, "swap.decide");
 
     // On a phone Done ends it: Deck stats' tour waits for a tap on its bar.
@@ -703,11 +791,11 @@ test.describe("swap tour by touch", () => {
 // Its first words follow the score's level; the mock deck's is urgent.
 const FINISH_FIRST = /YOU (DID|MADE) IT!/;
 // Changes, Buy and the shopping list depend on the round; these are on every Finish. On a phone Finish's Deck stats
-// sheet is hidden, so the score step lights the docked bar's score; Save is the stepper's Finish seal.
+// sheet is hidden, so the score step lights the docked bar's score; Save is the one button beside the step tabs.
 const FINISH_SCORE = "deck-stats.score";
 const FINISH_TARGETS = [FINISH_SCORE, "finish.export", "finish.start-over", "finish.save"] as const;
 
-/** On to Finish past Fix's and Swap's tours (on a phone no Deck stats' tour follows), to Finish's tour. */
+/** On to Finish past Review's and Swap's tours, to Finish's tour. */
 async function openFinishTour(page: Page) {
   await journeyWithoutTours(page);
   await swapPastItsTour(page);
@@ -721,14 +809,23 @@ test("finish tour elements are on the page", async ({ page }) => {
   for (const target of FINISH_TARGETS) await expect(page.locator(`[data-tour="${target}"]:visible`)).toBeVisible();
 });
 
-test("finish tour: the score first, then the Finish seal ends it and hands over to Save Deck", async ({ page }) => {
+/** Finish's seven steps, less the changes one: it is optional, so a round with no changes leaves it out of the count. */
+const FINISH_STEPS_WITHOUT_CHANGES = 6;
+
+test("finish tour leaves the changes step out of a round that made none", async ({ page }) => {
+  await openFinishTour(page);
+  await expect(page.locator('[data-tour="finish.changes"]')).toHaveCount(0);
+  await expect(tour(page)).toContainText(`1/${FINISH_STEPS_WITHOUT_CHANGES}`);
+});
+
+test("finish tour: the score first, then the Save seal ends it and hands over to Save Deck", async ({ page }) => {
   await openFinishTour(page);
   await expectRingOn(page, FINISH_SCORE);
   await nextUntil(page, "COPY or DOWNLOAD");
   await expectRingOn(page, "finish.export");
   await nextUntil(page, "START OVER");
   await expectRingOn(page, "finish.start-over");
-  await nextUntil(page, "TAP FINISH!");
+  await nextUntil(page, "TAP SAVE! Don't forget a NAME!");
   await expectRingOn(page, "finish.save");
   await page.locator('[data-tour="finish.save"]').click();
   await expect(tour(page)).toContainText(SAVE_DECK_FIRST, { timeout: PAGE_WAIT_MS });

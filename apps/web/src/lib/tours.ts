@@ -28,6 +28,11 @@ export interface TourStep extends TourTarget {
    */
   centred?: boolean;
   /**
+   * For something only some decks show (Review's issues): passed over at once when it isn't on the page, and left out of
+   * the bubble's count. Any other step waits a moment for its element, which may still be loading.
+   */
+  optional?: true;
+  /**
    * Stand-ins for a screen that shows something else in the target's place (a link where a toggle needs a
    * collection): the first one on the page lights instead, with its own text.
    */
@@ -39,7 +44,8 @@ export type TourId = string;
 
 // Every tour's text puts its key words in capitals, as a game would (owner, 2026-11-24): the things the player
 // handles (DECK, COMMANDER, BRACKET, COLLECTION), what they do (TAP, SWIPE, EDIT, SAVE, NEXT, BACK) and the names of
-// steps, buttons and pips (ADD, CUT, FIX, SWAP, FINISH, ALL, SKIP, DECK SHORTAGE PIPS).
+// steps, panels, buttons and pips (ADD, CUT, REVIEW, SWAP, FINISH, ALL, SKIP, KEEP, DECK IMPACT, TARGET RANGE, DECK
+// SHORTAGE PIPS).
 
 /**
  * The build start (Choose commander), approved by the owner 2026-11-24. Like every tour, top to bottom: the highest
@@ -160,7 +166,7 @@ const JOURNEY: readonly TourStep[] = [
     text: `${JOURNEY_STEPS} TAP ADD to start!`,
     otherwise: [
       { target: "journey.step.cut", text: `${JOURNEY_STEPS} TAP CUT to start!` },
-      { target: "journey.step.fix", text: `${JOURNEY_STEPS} TAP FIX to start!` },
+      { target: "journey.step.fix", text: `${JOURNEY_STEPS} TAP REVIEW to start!` },
     ],
   },
 ];
@@ -235,26 +241,17 @@ const SAVE_DECK: readonly TourStep[] = [
   { target: "save-deck.save", prompt: "tap", text: "TAP SAVE and your DECK is yours to come BACK to anytime!" },
 ];
 
-/** The close-every-ring line both screens end Deck stats on. */
-const ALL_RINGS = "remember - if you close ALL RINGS - you've got a NICE DECK!";
-
 /**
- * Deck stats, approved by the owner 2026-11-24: on phones the docked bar (its score, then its money, then Swipe up to
- * open the sheet), on desktop the same parts of the rail, ending on its rings. On desktop it runs on Swap's swipe
- * view; on a phone only the first time the player taps the bar (owner, 2026-11-25): the sheet stays shut and the tour
- * runs instead.
+ * Deck stats, approved by the owner 2026-11-24: the docked bar's score, its money, then Swipe up to open the sheet. It
+ * runs only the first time the player taps the bar (owner, 2026-11-25): the sheet stays shut and the tour runs instead.
+ * Never from Swap, whose bar is Deck impact. The desktop rail has no tour of its own: Review teaches the same thing
+ * (owner, 2026-12-21).
  */
 const DECK_STATS: readonly TourStep[] = [
   {
     target: "deck-stats.bar",
     prompt: "read",
     text: "Well, looks like you stumbled upon something pretty nifty! This here is the DECK STATS Panel! Let me break it down.",
-    otherwise: [
-      {
-        target: "deck-stats.rail",
-        text: "Well, looks like you stumbled upon something pretty nifty! This here is the DECK STATS Panel! Let me break it down.",
-      },
-    ],
   },
   {
     target: "deck-stats.score",
@@ -271,48 +268,73 @@ const DECK_STATS: readonly TourStep[] = [
     target: "deck-stats.bar",
     prompt: "swipe",
     swipe: "up",
-    text: `SWIPE UP to explore the details, and ${ALL_RINGS}`,
-    otherwise: [{ target: "deck-stats.rings", prompt: "read", text: `Explore the details down here, and ${ALL_RINGS}` }],
+    text: "SWIPE UP to explore the details, and remember - if you close ALL RINGS - you've got a NICE DECK!",
   },
 ];
 
 /**
- * Fix's pair, approved by the owner 2026-11-24 and reworked 2026-11-25: the pair, the card going out, the card going
- * in, the whole trade with its buttons, then Auto-Fix last. The line the move works on is read out, not shown, so no step lights it.
+ * Review's overview, approved by the owner 2026-12-21: the verdict, the range bars, what to review, the cards hard to
+ * cast, then Explore swaps. The issues and hard-to-cast steps are skipped on a deck with none.
+ */
+const REVIEW: readonly TourStep[] = [
+  {
+    target: "review.verdict",
+    prompt: "read",
+    text: "Welcome to REVIEW! This is how your DECK measures up against similar DECKS.",
+  },
+  {
+    target: "review.fundamentals",
+    prompt: "read",
+    text: "Each shaded bar is a TARGET RANGE. The diamond is your DECK. TAP a row to see its CARDS.",
+  },
+  {
+    target: "review.issues",
+    prompt: "read",
+    optional: true,
+    text: "Anything outside its range lands here. TAP FIND for a trade, or PREVIEW FIXES to see them all.",
+  },
+  {
+    target: "review.hard-to-cast",
+    prompt: "read",
+    optional: true,
+    text: "These CARDS could get stuck in your hand. Just a heads up. They don't change your SCORE.",
+  },
+  { target: "review.explore", prompt: "tap", text: "Ready to make it even better? TAP EXPLORE SWAPS!" },
+];
+
+/**
+ * A correction opened from Review (phase `fix`), approved by the owner 2026-11-24, reworked 2026-11-25 and 2026-12-21:
+ * the pair, the deck's card, the suggested card, then the whole trade with its buttons, in the labels Swap shows. The
+ * heading over them says the problem itself, so no step lights it.
  */
 const FIX: readonly TourStep[] = [
   {
     target: "fix.pair",
     prompt: "read",
-    text: "Welcome to FIX. Each move takes one card OUT and puts one IN, so your DECK STATS land right where they should be.",
+    text: "Each move swaps a card IN YOUR DECK for a SUGGESTED one, to bring this stat into its TARGET RANGE.",
   },
   {
     target: "fix.out",
     prompt: "swipe",
     swipe: "horizontal",
-    text: "This is the OUT card. We recommend replacing it. SWIPE it to see other OUT candidates.",
+    text: "This card is IN YOUR DECK now. We recommend replacing it. SWIPE to see others we could switch out.",
     // The line has one card to take out: nothing to swipe to (owner, 2026-11-25).
-    otherwise: [{ target: "fix.out-only", prompt: "read", text: "This is the OUT card. We recommend replacing it." }],
+    otherwise: [{ target: "fix.out-only", prompt: "read", text: "This card is IN YOUR DECK now. We recommend replacing it." }],
   },
   {
     target: "fix.in",
     prompt: "swipe",
     swipe: "horizontal",
-    text: "This is the IN card. It will replace the OUT card. SWIPE to see other IN candidates.",
+    text: "This is the SUGGESTED card. It would replace yours. SWIPE through these options too!",
   },
   // A read over the whole trade, so the cards stay lit and the player doesn't think a pick is due now (owner, 2026-11-25).
-  { target: "fix.trade", prompt: "read", text: "Like the trade? TAP SWAP. Not feeling it? TAP SKIP for the next one." },
-  {
-    target: "fix.auto",
-    prompt: "tap",
-    text: "If you're short on time, let me handle this. TAP AUTO-FIX and I'll line up every move. You pick which ones to make.",
-  },
+  { target: "fix.trade", prompt: "read", text: "Like the trade? TAP SWAP CARDS. Not feeling it? TAP SKIP for the next one." },
 ];
 
 /**
- * Swap, written by the owner 2026-11-25: what Swap is, over the pair; the card going out (a swipe); the card going in;
- * then the buttons. A deck with nothing to fix comes straight here, so it says OUT and IN again. On desktop Deck stats'
- * tour follows on the same screen.
+ * Swap, written by the owner 2026-11-25 and reworked 2026-12-21: what Swap is, over the pair; the card in the deck (a
+ * swipe); the suggested card; what the trade would change (`swap.impact`: Deck impact's heading from lg, the docked
+ * bar's line below it); then the buttons.
  */
 const SWAP: readonly TourStep[] = [
   {
@@ -324,24 +346,25 @@ const SWAP: readonly TourStep[] = [
     target: "swap.out",
     prompt: "swipe",
     swipe: "horizontal",
-    text: "This is your OUT card. It's already in your DECK and is on the chopping block. SWIPE to see other cards that might be worth switching out!",
+    text: "This card is IN YOUR DECK now. SWIPE to see others that might be worth switching out!",
   },
   {
     target: "swap.in",
     prompt: "read",
-    text: "This is your IN card. It will replace your OUT card. You can SWIPE through these options too!",
+    text: "This is the SUGGESTED card. You can SWIPE through these options too!",
   },
+  { target: "swap.impact", prompt: "read", text: "DECK IMPACT shows what the trade would change, before you commit." },
   {
     target: "swap.decide",
     prompt: "read",
-    text: "When you've found a SWAP you like, TAP to make the switch! Or TAP SKIP to see the next OUT card.",
+    text: "Like it? TAP SWAP CARDS. Happy as you are? TAP KEEP and we'll deal the next one.",
   },
 ];
 
 /**
  * Finish, approved by the owner 2026-11-24. The one tour out of screen order: the score first (its words by the score's
- * level), then the round's
- * changes, what is left to buy, the other ways to take the deck away, Start over, and Save last.
+ * level), then the round's changes, what is left to buy, the other ways to take the deck away, Start over, and Save last
+ * (the one Save beside the tabs; its line reworded 2026-12-21).
  */
 const FINISH: readonly TourStep[] = [
   {
@@ -362,6 +385,8 @@ const FINISH: readonly TourStep[] = [
   {
     target: "finish.changes",
     prompt: "read",
+    // None on a round that goes straight from Review to Finish.
+    optional: true,
     text: "Here's every card that went OUT and came IN this round, side by side.",
   },
   {
@@ -380,7 +405,7 @@ const FINISH: readonly TourStep[] = [
   {
     target: "finish.save",
     prompt: "tap",
-    text: "But, this is your NEW DECK! Why not SAVE it? TAP FINISH! Don't forget a NAME!",
+    text: "But, this is your NEW DECK! Why not SAVE it? TAP SAVE! Don't forget a NAME!",
   },
 ];
 
@@ -427,6 +452,7 @@ export const TOURS: Record<TourId, readonly TourStep[]> = {
   journey: JOURNEY,
   add: ADD,
   cut: CUT,
+  review: REVIEW,
   fix: FIX,
   swap: SWAP,
   "save-deck": SAVE_DECK,
@@ -444,7 +470,9 @@ const TOUR_TITLES: Record<TourId, string> = {
   journey: "Deck Journey",
   add: "Add",
   cut: "Cut",
-  fix: "Fix",
+  review: "Review",
+  // The `fix` tour runs on a correction: "Trade" is the word its buttons and lines use.
+  fix: "Trade",
   swap: "Swap",
   "save-deck": "Save Deck",
   "deck-stats": "Deck Stats",

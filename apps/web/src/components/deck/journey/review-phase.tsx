@@ -19,7 +19,8 @@ import { deckFileName, downloadText } from "@/lib/deck-download";
 import { formatAsOf } from "@/lib/format";
 import { byCost, groupHeading } from "../deck-group-id";
 import { FinishScore, Mark } from "../deck-stats/level";
-import { CopySaveStatus, RoundControls, type RoundSave } from "./round-bar";
+import { blockedWords } from "./blocked-words";
+import { RoundControls } from "./round-bar";
 import { StatRingGroups } from "../deck-stats/stat-ring";
 import { judge, Move } from "./round-moves";
 import { Upgrades } from "./upgrades";
@@ -166,9 +167,9 @@ export function roundInIds(journey: DeckJourney): CardId[] {
 }
 
 /**
- * Finish: the round's result, shown rather than told. It leads with "Deck Complete!" and, on its line, the round's Undo
- * and Start over and the Copy and Download symbols (owner, 2026-12-10; the stepper's Finish seal saves); the card count
- * sits on the heading's line too (owner, 2026-11-24). Under it, when there are cards to buy, the cart total and Buy on
+ * Finish: the round's result, shown rather than told. The round's Undo and Start over come first, then "Deck Complete!"
+ * with the card count (owner, 2026-11-24) and the Copy and Download symbols on its line; saving is the tab row's Save.
+ * Under it, when there are cards to buy, the cart total and Buy on
  * TCGplayer (or, when the collection supplies every card, the upgrades worth buying and their Buy) (T102). Then one Deck stats sheet: the deck's
  * value before and after (with a collection), each stat line as a ring from where the round started to where it ends
  * against its aim, and each line still off with its reason and what the player can do about it (T087). Then the shopping list, every change as card plates (Out beside
@@ -179,7 +180,6 @@ export function ReviewPhase({
   report,
   busy,
   stale = false,
-  save,
   fix,
   choices,
   onChoice,
@@ -211,8 +211,6 @@ export function ReviewPhase({
    * result over those edits, so both wait until the new decklist is analyzed.
    */
   stale?: boolean;
-  /** What saving does: write back to the open saved deck (or save a copy), or save a new deck. */
-  save: RoundSave;
 }) {
   const state = journey.state;
   const deck = journey.deck;
@@ -262,20 +260,18 @@ export function ReviewPhase({
       </Button>
     );
     const bought = choices[line] === "buy";
-    const [why, actions]: [string, ReactNode] =
-      reason === "noCardOut"
-        ? ["No safe card to take out", null]
-        : collectionOnly && !bought
-          ? [
-              "Not in your collection",
-              <>
-                {ignore}
-                <Button type="button" size="sm" variant="outline" onClick={() => onChoice(line, "buy")}>
-                  Allow buying
-                </Button>
-              </>,
-            ]
-          : [bought ? "No card to buy for it" : "No card to bring in", ignore];
+    const why = blockedWords(reason, { collectionOnly, bought });
+    const actions: ReactNode =
+      reason === "noCardOut" ? null : collectionOnly && !bought ? (
+        <>
+          {ignore}
+          <Button type="button" size="sm" variant="outline" onClick={() => onChoice(line, "buy")}>
+            Allow buying
+          </Button>
+        </>
+      ) : (
+        ignore
+      );
     return {
       inline: null,
       note: (
@@ -337,10 +333,13 @@ export function ReviewPhase({
     <div className={cn("flex flex-col gap-4", listed && "xl:grid xl:grid-cols-[minmax(0,1fr)_22rem] xl:items-start")}>
       <PageTour id={TOUR} />
       <Sheet padding="compact" inset aria-labelledby="review-ready" className="flex flex-col gap-3 xl:col-start-1">
+        {/* The round's controls, first under the tabs as on every other step. */}
+        <div className="border-b border-seam pb-2">
+          <RoundControls canUndo={journey.canUndo} onUndo={journey.undo} onStartOver={journey.restart} tour={TOUR} />
+        </div>
         {/*
-          The round's Undo and Start over, then Copy and Download, sit in the top right on the heading's line (owner,
-          2026-11-23; Save left for the Finish seal and Copy and Download moved up, 2026-12-10). One line at 390 px: the
-          count drops under the heading rather than the buttons under it.
+          Copy and Download sit on the heading's line (owner, 2026-12-10). One line at 390 px: the count drops under the
+          heading rather than the buttons under it.
         */}
         <div className="flex items-center justify-between gap-1 sm:gap-2">
           {/*
@@ -356,24 +355,21 @@ export function ReviewPhase({
               <span className="text-sm text-muted-foreground"> cards</span>
             </span>
           </div>
-          <div className="flex shrink-0 items-center gap-1">
-            <RoundControls canUndo={journey.canUndo} onUndo={journey.undo} onStartOver={journey.restart} busy={blocked} tour={TOUR} />
-            {/* Icon over word, as Undo and Start over (owner, 2026-12-10). */}
-            <div data-tour={`${TOUR}.export`} className="flex gap-1">
-              <CopyDecklistButton text={journey.resultText} iconOnly disabled={blocked} />
-              <Button
-                type="button"
-                variant="ghost"
-                className={LABELLED_ICON}
-                disabled={blocked}
-                aria-label="Download text"
-                title="Download text"
-                onClick={() => downloadText(journey.resultText(), deckFileName(deck.commanders.map((id) => journey.cards.get(id)?.name)))}
-              >
-                <Download aria-hidden />
-                Download
-              </Button>
-            </div>
+          {/* Icon over word, as Undo and Start over (owner, 2026-12-10). */}
+          <div data-tour={`${TOUR}.export`} className="flex shrink-0 gap-1">
+            <CopyDecklistButton text={journey.resultText} iconOnly disabled={blocked} />
+            <Button
+              type="button"
+              variant="ghost"
+              className={LABELLED_ICON}
+              disabled={blocked}
+              aria-label="Download text"
+              title="Download text"
+              onClick={() => downloadText(journey.resultText(), deckFileName(deck.commanders.map((id) => journey.cards.get(id)?.name)))}
+            >
+              <Download aria-hidden />
+              Download
+            </Button>
           </div>
         </div>
         {overBy > 0 && (
@@ -406,7 +402,6 @@ export function ReviewPhase({
         {toBuy && (
           <BuyButtons lines={cart.buyLines} onBuy={onBuy} saved={buySaved} seal className="max-sm:items-stretch max-sm:[&_a]:flex-1" />
         )}
-        <CopySaveStatus save={save} />
         {stale && (
           <p role="status" className="text-sm text-muted-foreground">
             The decklist has changed since this deck was analyzed. Analyze it to save from here.

@@ -1,5 +1,13 @@
-import type { Bracket, DeckBudget, DeckInput, StatChoices } from "@mtg/core/contract";
-import { JOURNEY_PHASES, deckKey, isDeckPlacement, type DeckPlacement, type JourneyState } from "@mtg/core/journey";
+import type { Bracket, DeckBudget, StatChoices } from "@mtg/core/contract";
+import {
+  JOURNEY_PHASES,
+  isDeckPlacement,
+  resumedRound,
+  type DeckPlacement,
+  type JourneyState,
+  type OpenedDeck,
+  type StoredRound,
+} from "@mtg/core/journey";
 import { deckBudgetSchema, MAX_DECK_NAME_CHARS, statChoicesSchema } from "@mtg/core/schemas";
 import type { ImportedFrom } from "@/components/deck/use-deck-tool";
 
@@ -147,8 +155,7 @@ const JOURNEY_KEY = "mtg-deck-rec:last-journey";
 /** A round's choices are tens of kilobytes; one past this isn't kept rather than push the deck out of the quota. */
 const MAX_JOURNEY_CHARS = 500_000;
 
-interface StoredJourney {
-  state: JourneyState;
+interface StoredJourney extends StoredRound {
   savedAt: number;
 }
 
@@ -157,8 +164,10 @@ const LIST_FIELDS = ["cuts", "kept", "adds", "declinedAdds", "swaps", "keptInRep
 
 function isStoredJourney(value: unknown): value is StoredJourney {
   if (typeof value !== "object" || value === null) return false;
-  const { state, savedAt } = value as Record<string, unknown>;
+  const { state, savedAt, accountCode, bracket } = value as Record<string, unknown>;
   if (typeof savedAt !== "number" || typeof state !== "object" || state === null) return false;
+  if (accountCode !== undefined && (typeof accountCode !== "string" || accountCode.length > MAX_DECK_CODE_CHARS)) return false;
+  if (bracket !== undefined && !isBracket(bracket)) return false;
   const s = state as Record<string, unknown>;
   const base = s.base as Record<string, unknown> | null | undefined;
   return (
@@ -172,10 +181,13 @@ function isStoredJourney(value: unknown): value is StoredJourney {
   );
 }
 
-/** Keeps the round's choices with the remembered deck, so a refresh can pick the round up again. */
-export function saveJourney(state: JourneyState): void {
+/**
+ * Keeps the round's choices in this browser, so a refresh or a saved deck opened again can pick the round up. One round
+ * is kept: the latest.
+ */
+export function saveJourney(round: StoredRound): void {
   try {
-    const json = JSON.stringify({ state, savedAt: Date.now() } satisfies StoredJourney);
+    const json = JSON.stringify({ ...round, savedAt: Date.now() } satisfies StoredJourney);
     if (json.length > MAX_JOURNEY_CHARS) localStorage.removeItem(JOURNEY_KEY);
     else localStorage.setItem(JOURNEY_KEY, json);
   } catch {
@@ -183,14 +195,14 @@ export function saveJourney(state: JourneyState): void {
   }
 }
 
-/** The stored choices for a round starting from `base`, or null when none were kept for that deck. */
-export function loadJourney(base: DeckInput): JourneyState | null {
+/** The stored round to carry on with for the deck being opened, or null when none was kept for it (`resumedRound`). */
+export function loadJourney(deck: OpenedDeck): JourneyState | null {
   try {
     const value: unknown = JSON.parse(localStorage.getItem(JOURNEY_KEY) ?? "null");
     if (!isStoredJourney(value) || Date.now() - value.savedAt > MAX_AGE_MS) return null;
-    if (deckKey(value.state.base) !== deckKey(base)) return null;
     // Rounds stored before T099 have no built cards: nothing was bought before them.
-    return Array.isArray(value.state.bought) ? value.state : { ...value.state, bought: [] };
+    const state: JourneyState = Array.isArray(value.state.bought) ? value.state : { ...value.state, bought: [] };
+    return resumedRound({ ...value, state }, deck);
   } catch {
     return null;
   }

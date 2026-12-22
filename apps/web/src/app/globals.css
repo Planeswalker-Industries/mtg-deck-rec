@@ -4,6 +4,42 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/* A phone too short for the compared pair at its usual size (`PairView`): 360×780, or a phone browser's visible area.
+   50rem is 800 px, so a 390×844 window keeps the usual size. */
+@custom-variant short-phone (@media (width < 40rem) and (height < 50rem));
+
+/* A correction on a phone with much to read (`data-correction`): its pair says three things, or two under a heading that
+   also says what being short can cost (`data-consequence`). It closes up, so that both answers stay on screen. With less
+   it keeps its usual spacing. */
+@custom-variant long-correction {
+  @media (width < 40rem) {
+    [data-correction]:has(ul[aria-label="What changes"] > li:nth-child(3)) &,
+    [data-correction]:has([data-consequence]):has(ul[aria-label="What changes"] > li:nth-child(2)) & {
+      @slot;
+    }
+  }
+}
+
+/* A short phone under the taller heading: the cards give up height too. */
+@custom-variant crowded-correction {
+  @media (width < 40rem) and (height < 50rem) {
+    [data-correction]:has([data-consequence]):has(ul[aria-label="What changes"] > li:nth-child(2)) & {
+      @slot;
+    }
+  }
+}
+
+/* The site alert's line stands still and wraps: with reduced motion, and while the deck tool's round is on screen
+   (`DeckWorkspaceMark`). */
+@custom-variant alert-still {
+  @media (prefers-reduced-motion: reduce) {
+    @slot;
+  }
+  html[data-deck-workspace] & {
+    @slot;
+  }
+}
+
 @theme inline {
   /* Body, buttons, labels and small headings: Alegreya Sans at 400 and 700 (it has no 600, so semibold is 700). */
   --font-sans: var(--font-body), ui-sans-serif, system-ui, sans-serif;
@@ -97,6 +133,7 @@
   --text-4xl--line-height: 1.1;
 
   --shadow-lift: var(--lift);
+  --shadow-card-rest: var(--card-rest);
   --shadow-card-edge: var(--card-edge);
   --ease-table: cubic-bezier(0.2, 0.7, 0.2, 1);
   /* An unknown-length job: about 1.4 s a pass reads as working without looking frantic. */
@@ -405,6 +442,11 @@ html[data-shuffling] [data-under-shroud] * {
   --gc: var(--brass-deep); /* champagne mist 700: amber */
   --gc-bg: var(--paper-recessed);
 
+  /* A large card lying on the paper (the compared pair): a tight contact shadow under a soft fall-off. */
+  /* The deck workspace's paper under a wash of itself: its stains and grain stop competing with small text, and it is
+     still paper. Over the darkest stain muted text goes from 4.4:1 to 6:1. */
+  --paper-wash: color-mix(in oklch, var(--paper) 65%, transparent);
+  --card-rest: 0 1px 2px rgb(19 17 17 / 0.55), 0 4px 8px -3px rgb(19 17 17 / 0.4), 0 20px 30px -14px rgb(19 17 17 / 0.55);
   /* A card in hand: dragged, dealt or passed. Resting surfaces have no shadow. */
   --lift: 0 14px 30px -14px rgb(19 17 17 / 0.55);
   /* The dark hairline under a card back lying on the paper (the shuffling deck). */
@@ -442,6 +484,15 @@ html[data-shuffling] [data-under-shroud] * {
        like the deck tool's bar. overflow-y stays visible. */
     overflow-x: clip;
   }
+  /* An open select, dialog or drawer locks scrolling by hiding body's overflow. With html clipped above, that would make
+     body a scroll container: the sticky deck bar let go and its open menu went off screen with it. The window is locked
+     instead, which leaves everything where it stands. */
+  html:has(> body[data-scroll-locked]) {
+    overflow: hidden;
+  }
+  html > body[data-scroll-locked][data-scroll-locked] {
+    overflow: clip !important;
+  }
 }
 
 /* The site column. The margins beside it are half what a fixed 72rem column would leave, at every width past 72rem:
@@ -460,7 +511,8 @@ html[data-shuffling] [data-under-shroud] * {
    shows) for the swipe cards, the sticky Next bars and the Deckbuilder's scrolling halves. The widths are Tailwind's lg
    and xl. */
 :root {
-  /* The bar's button (min-h-12) and its 1px top border: sticky bars sit flush on it, with no gap between. */
+  /* The bar's usual height, its button (min-h-12) and 1px top border: sticky bars sit flush on it, with no gap between.
+     The bar sets this to its real height while it is on screen (`DeckStatsFooter`), for large text or a long line. */
   --deck-stats-dock-height: calc(3rem + 1px);
 }
 
@@ -481,6 +533,14 @@ html[data-shuffling] [data-under-shroud] * {
   max-width: var(--page-column);
   margin-inline: auto;
   padding-inline: 1rem;
+}
+
+/* A shallow hollow in the paper: a track, a table's head, the strip a card's label sits on. Not a box for content. */
+@utility well {
+  background-color: color-mix(in oklch, var(--ink) 9%, transparent);
+  box-shadow:
+    inset 0 1px 3px color-mix(in oklch, var(--ink) 24%, transparent),
+    inset 0 -1px 0 color-mix(in oklch, var(--paper-raised) 70%, transparent);
 }
 
 @utility text-on-art {
@@ -530,6 +590,24 @@ html[data-shuffling] [data-under-shroud] * {
     0 1px 0 color-mix(in oklch, var(--wood-bar) 40%, transparent),
     0 12px 26px -10px color-mix(in oklch, var(--wood-bar) 85%, transparent);
 
+  /* In the deck workspace the sheets stand a little higher off the table, so the cards on them have somewhere to be. */
+  html[data-deck-workspace] & {
+    box-shadow:
+      0 1px 0 color-mix(in oklch, var(--wood-bar) 50%, transparent),
+      0 4px 8px -2px color-mix(in oklch, var(--wood-bar) 60%, transparent),
+      0 24px 40px -14px var(--wood-bar);
+  }
+
+  html[data-deck-workspace] &::before {
+    background-image:
+      radial-gradient(ellipse 30% 22% at 82% 78%, color-mix(in oklch, var(--brass) 8%, transparent), transparent 70%),
+      linear-gradient(var(--paper-wash), var(--paper-wash)), url("/textures/paper.webp");
+    background-size:
+      auto,
+      auto,
+      600px 600px;
+  }
+
   &::before {
     content: "";
     position: absolute;
@@ -557,6 +635,23 @@ html[data-shuffling] [data-under-shroud] * {
   background-color: var(--paper);
   background-image: url("/textures/paper.webp");
   background-size: 600px 600px;
+
+  html[data-deck-workspace] & {
+    background-image: linear-gradient(var(--paper-wash), var(--paper-wash)), url("/textures/paper.webp");
+    background-size:
+      auto,
+      600px 600px;
+  }
+}
+
+/* In the deck workspace an action's label reads heavier than the copy around it; its numbers stay DM Mono's one
+   weight. */
+html[data-deck-workspace] :is([data-slot="button"], .seal, .seal-outline) {
+  font-weight: 700;
+
+  & .font-mono {
+    font-weight: 400;
+  }
 }
 
 /*

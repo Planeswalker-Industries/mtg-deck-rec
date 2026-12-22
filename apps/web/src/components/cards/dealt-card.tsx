@@ -49,18 +49,22 @@ function imageSrc({ card, face = "front", variant = "normal" }: Pick<CardImagePr
  * Fetches the images of the cards a swipe would deal next, so they are in the browser's cache when dealt and show
  * their face at once. Call it from an effect or a timer, never while rendering.
  */
-export function preloadCardImages(cards: readonly (CardSummary | null | undefined)[], printings: CardPrintingMap = new Map()) {
+export function preloadCardImages(
+  cards: readonly (CardSummary | null | undefined)[],
+  printings: CardPrintingMap = new Map(),
+  variant?: CardImageProps["variant"],
+) {
   for (const card of cards) {
-    const src = card ? imageSrc({ card: showPrinting(card, printings.get(card.id)) }) : null;
+    const src = card ? imageSrc({ card: showPrinting(card, printings.get(card.id)), variant }) : null;
     if (src) new window.Image().src = src;
   }
 }
 
 /** `preloadCardImages` for a component: fetches again only when the list of images changes, not on every render. */
-export function usePreloadCardImages(cards: readonly (CardSummary | null | undefined)[]) {
+export function usePreloadCardImages(cards: readonly (CardSummary | null | undefined)[], variant?: CardImageProps["variant"]) {
   const printings = useCardPrintings();
   // Keyed by the URLs, never by the array: callers build it afresh each render.
-  const srcs = cards.flatMap((card) => (card ? [imageSrc({ card: showPrinting(card, printings.get(card.id)) })] : [])).join(" ");
+  const srcs = cards.flatMap((card) => (card ? [imageSrc({ card: showPrinting(card, printings.get(card.id)), variant })] : [])).join(" ");
   useEffect(() => {
     for (const src of srcs.split(" ")) if (src) new window.Image().src = src;
   }, [srcs]);

@@ -59,6 +59,9 @@ interface Round {
   past: JourneyState[];
 }
 
+/** A round set aside to be put back on the same deck: its choices and what Undo steps back through. */
+export type RoundSnapshot = Pick<Round, "state" | "past">;
+
 /** What Add's role pills narrowed it to (T045). */
 export type AddFilter = { kind: "role"; roleId: string; label: string };
 
@@ -186,6 +189,7 @@ export function useDeckJourney({
   lines,
   cut,
   resume,
+  accountCode,
   choices,
   owns = NOBODY_OWNS,
   ownedCopies = null,
@@ -216,8 +220,10 @@ export function useDeckJourney({
   lines: readonly ResolvedLine[];
   /** The tool's cut suggestions for the round's starting deck: Cut deals the mandatory ones and trims with the scores. */
   cut: Async<CutResult>;
-  /** This round replays the remembered deck: it starts from the choices stored for it, if any. */
+  /** This round replays the remembered deck or opens a saved one: it starts from the choices stored for it, if any. */
   resume: boolean;
+  /** The open saved deck, kept with the stored round so no other deck picks it up. */
+  accountCode?: string | undefined;
 }) {
   const [round, setRound] = useState<Round | null>(null);
   // Each list remembers the round it was asked for, so a round's lists never show in the next one.
@@ -258,14 +264,19 @@ export function useDeckJourney({
   /** A step past Add the player asked for while the deck is under 100, waiting for them to confirm (T076). */
   const [leaveAsk, setLeaveAsk] = useState<{ round: number; phase: JourneyPhase } | null>(null);
 
+  /** A round to put back once its deck has been read again. */
+  const [held, setHeld] = useState<RoundSnapshot | null>(null);
+
   // A new analysis starts a new round; the same deck read again keeps it, with the new reading (commander data after a
   // lookup). Adjusted during render rather than in an effect, so no frame shows the old round.
   let current = round;
   if (analysis && round?.id !== roundId) {
-    const stored = resume ? loadJourney(analysis.deck) : null;
+    const back = held !== null && deckKey(held.state.base) === deckKey(analysis.deck) ? held : null;
+    const stored = back === null && resume ? loadJourney({ base: analysis.deck, accountCode, bracket: context?.bracket }) : null;
     const bought = built !== null && built.key === deckKey(analysis.deck) ? [...built.cards] : [];
-    current = { id: roundId, analysis, state: stored ?? startJourney(analysis.deck, bought), past: [] };
+    current = { id: roundId, analysis, state: back?.state ?? stored ?? startJourney(analysis.deck, bought), past: back?.past ?? [] };
     setRound(current);
+    if (held !== null) setHeld(null);
   } else if (analysis && round && round.analysis !== analysis) {
     current = { ...round, analysis };
     setRound(current);
@@ -279,10 +290,11 @@ export function useDeckJourney({
     latest.current = current;
   });
   const state = current?.state ?? null;
-  // Every choice is kept with the remembered deck, so a refresh can pick the round up again.
+  // Every choice is kept in this browser, so a refresh can pick the round up again.
+  const bracket = context?.bracket;
   useEffect(() => {
-    if (state) saveJourney(state);
-  }, [state]);
+    if (state) saveJourney({ state, accountCode, bracket });
+  }, [state, accountCode, bracket]);
   const idle: Async<never> = { status: "idle" };
   const add = current && addFor?.round === current.id ? addFor.value : idle;
   const replace = current && replaceFor?.round === current.id ? replaceFor.value : idle;
@@ -820,6 +832,14 @@ export function useDeckJourney({
     else if (!(state.phase === "add" && askBeforeLeavingShort(next))) goTo(next);
   }
 
+  /**
+   * Review's "Finish deck": straight to Finish, past Swap. The stepper keeps a step two on shut until the round has been
+   * there; Review offers this one on purpose, as swapping is a choice. Only from Review, where the deck is down to 100.
+   */
+  function finishFromReview() {
+    if (state?.phase === "fix" && cutsNeeded(state) === 0) goTo("review");
+  }
+
   /** Add's own Next (not the stepper's, which jumps): through Combos when there are any, then on to the next step. */
   function addNext() {
     if (addPart === "cards" && addCombos.length > 0) openCombos();
@@ -878,6 +898,8 @@ export function useDeckJourney({
     phases,
     /** The current step's own way on. */
     nextStep,
+    /** Review's way straight to Finish. */
+    finishFromReview,
     /** Whether Finish has already celebrated every line in line this round. */
     celebrated: current !== null && celebratedRound === current.id,
     /** Finish's celebration has played: it shows the closed ring alone from now on, this round. */
@@ -982,6 +1004,13 @@ export function useDeckJourney({
       declined: state?.declinedSwaps ?? [],
     },
     undo,
+    /** The round as it stands, to put back later. */
+    snapshot: (): RoundSnapshot | null => {
+      const now = latest.current;
+      return now ? { state: now.state, past: now.past } : null;
+    },
+    /** Puts a snapshot back on the next analysis of its deck, in place of a fresh round. */
+    restoreNext: setHeld,
     canUndo: (current?.past.length ?? 0) > 0,
     /** Changes with every Undo. */
     undoCount,
