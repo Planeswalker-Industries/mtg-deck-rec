@@ -352,9 +352,38 @@ function magnitudeOf(effects: readonly Effect[]): SweeperMagnitude | null {
 
 const unique = <T>(values: readonly T[]): T[] => [...new Set(values)];
 
+const HALF_BELOW = /^• (?:Destroy|Exile) all creatures with (mana value|power|toughness) (\d+) or less\.$/m;
+const HALF_ABOVE = /^• (?:Destroy|Exile) all creatures with (mana value|power|toughness) (\d+) or greater\.$/m;
+/** More than one mode may be picked, so two halves can both happen. */
+const PICKS_BOTH = /\bchoose (?:two|three|four|one or more|one or both|any number)\b|^entwine\b/im;
+
+/** Two modes that split every creature between them ("3 or less", "4 or greater"): taken together they clear the board. */
+function halvesClearTheBoard(text: string | null): boolean {
+  const [below, above] = [HALF_BELOW.exec(text ?? ''), HALF_ABOVE.exec(text ?? '')];
+  return (
+    below !== null && above !== null && below[1] === above[1] && Number(above[2]) <= Number(below[2]) + 1 && PICKS_BOTH.test(text ?? '')
+  );
+}
+
 /** What a sweeper-tagged card does. Never call it for a card without the tag. */
 export function classifySweeper(input: SweeperInput): Sweeper {
-  const effects = allEffects(input);
+  const read = allEffects(input);
+  // The halves' own effects stay beside the whole, which keeps what each mode picks by.
+  const effects: Effect[] = halvesClearTheBoard(input.text)
+    ? [
+        ...read,
+        {
+          mechanism: read[0]?.mechanism ?? 'destroy',
+          scope: 'all',
+          creatures: true,
+          restrictions: [],
+          amount: null,
+          optional: true,
+          mode: true,
+          sure: true,
+        },
+      ]
+    : read;
   const kind = effects.map(kindOf).reduce<SweeperKind>((best, k) => (RANK[k] > RANK[best] ? k : best), 'unclear');
   // A part that is sure says little beside creatures that may or may not all go.
   if (kind === 'unclear' || (kind === 'selective' && effects.some((e) => !e.sure && e.creatures))) return UNCLEAR_SWEEPER;

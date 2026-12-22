@@ -61,8 +61,8 @@ const classify = (name: string) => {
 
 describe('classifySweeper', () => {
   it.each<[SweeperKind, string[]]>([
-    ['broad', ['Wrath of God', 'Farewell', 'Crux of Fate', "In Garruk's Wake", 'Damn', 'Path of Peril']],
-    ['selective', ['Austere Command', 'Citywide Bust', 'Shatterstorm', 'Aetherize', 'Liliana of the Veil']],
+    ['broad', ['Wrath of God', 'Farewell', 'Austere Command', 'Crux of Fate', "In Garruk's Wake", 'Damn', 'Path of Peril']],
+    ['selective', ['Citywide Bust', 'Shatterstorm', 'Aetherize', 'Liliana of the Veil']],
     ['damage', ['Wail of the Nim', 'Blasphemous Act', 'Toxic Deluge', 'Languish']],
     ['bounce', ['Cyclonic Rift', 'Evacuation']],
     ['unclear', ['The Tabernacle at Pendrell Vale', 'Planar Guide']],
@@ -77,9 +77,22 @@ describe('classifySweeper', () => {
 
   it('keeps what a sweep does apart from its one word', () => {
     expect(classify('Cyclonic Rift')).toMatchObject({ mechanisms: ['bounce'], scope: 'opponents', optional: true });
-    expect(classify('Austere Command')).toMatchObject({ restrictions: ['mana value'], modePicks: ['mana value'], optional: true });
+    expect(classify('Citywide Bust')).toMatchObject({ restrictions: ['toughness'], modePicks: [] });
     expect(classify('Shatterstorm')).toMatchObject({ scope: 'noncreature' });
     expect(classify('Wail of the Nim')).toMatchObject({ scope: 'all', optional: true, evidence: 'confirmed' });
+  });
+
+  it('takes two halves for the whole only where both may be picked and leave no gap', () => {
+    const halves = (choose: string, above: number, end = '') =>
+      classifySweeper({
+        typeLine: 'Sorcery',
+        keywords: [],
+        text: `${choose} —\n• Destroy all creatures with power 2 or less.\n• Destroy all creatures with power ${above} or greater.${end}`,
+      });
+    expect(halves('Choose two', 3)).toMatchObject({ kind: 'broad', modePicks: ['power'], optional: true });
+    expect(halves('Choose one', 3, '\nEntwine—Sacrifice two lands.').kind).toBe('broad');
+    expect(halves('Choose one', 3).kind).toBe('selective');
+    expect(halves('Choose two', 4).kind).toBe('selective');
   });
 
   it('proves nothing from text that is not there', () => {
