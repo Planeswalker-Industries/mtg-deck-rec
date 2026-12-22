@@ -1180,15 +1180,17 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
     journey.restart();
   };
   // Finish (phase `review`) shows the same controls in its own first sheet.
-  const roundControls = journey.state && (
-    <RoundControls canUndo={journey.canUndo} onUndo={journey.undo} onStartOver={startOver} slotRef={setStatusSlot} />
-  );
   /** Review (phase `fix`) lays out its own two sheets, in place of the step's sheet and the Deck stats rail. */
   const onReview = journey.state?.phase === "fix";
+  // Review has no step status, and no room kept for one, so its controls end flush with the sheet's edge.
+  const roundControls = journey.state && (
+    <RoundControls canUndo={journey.canUndo} onUndo={journey.undo} onStartOver={startOver} slotRef={onReview ? undefined : setStatusSlot} />
+  );
   /** Swap has two sheets of its own too: the pair, and Deck impact where the rail would be. */
   const onSwap = journey.state?.phase === "replace";
   /** The docked Deck stats bar: not over Review's overview, which says the same things. */
-  const statsDocked = statsPanel !== null && !(onReview && fix.correction === null);
+  // Without stat targets there is no Deck stats, but Swap's pair still has its impact to show in the bar.
+  const statsDocked = (statsPanel !== null || swapImpact !== null) && !(onReview && fix.correction === null);
 
   // Whether the round's step on screen has its cards, so the opening shuffle can lift (a step that failed counts).
   const loadingStatus = (status: string) => status === "loading" || status === "idle";
@@ -1717,23 +1719,19 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
                           />
                         )}
                       </div>
-                      {statsPanel && (
-                        <>
-                          {journey.state.phase !== "review" && !onReview && !onSwap && (
-                            <DeckStatsRail className="hidden lg:flex" {...statsPanel} />
-                          )}
-                          {statsDocked && (
-                            <DeckStatsFooter
-                              className="lg:hidden"
-                              dock="lg"
-                              onSwap={onSwap}
-                              impact={swapImpact}
-                              view={statsSheet}
-                              onViewChange={setStatsSheet}
-                              {...statsPanel}
-                            />
-                          )}
-                        </>
+                      {statsPanel && journey.state.phase !== "review" && !onReview && !onSwap && (
+                        <DeckStatsRail className="hidden lg:flex" {...statsPanel} />
+                      )}
+                      {statsDocked && (
+                        <DeckStatsFooter
+                          className="lg:hidden"
+                          dock="lg"
+                          onSwap={onSwap}
+                          impact={swapImpact}
+                          view={statsSheet}
+                          onViewChange={setStatsSheet}
+                          stats={statsPanel}
+                        />
                       )}
                     </div>
                   </StepStatusSlot>

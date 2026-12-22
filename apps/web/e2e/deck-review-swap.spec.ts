@@ -29,6 +29,8 @@ test.skip(process.env.E2E_LOCAL_DATA === "1", "These read the mock catalog's car
 const PHONE = { width: 390, height: 844 };
 const TABLET = { width: 768, height: 1024 };
 const DESKTOP = { width: 1280, height: 900 };
+/** A laptop's window, shorter than Review's side sheet. */
+const SHORT_DESKTOP = { width: 1280, height: 720 };
 /** A recommendation read on a cold server. */
 const RECS_WAIT_MS = 60_000;
 /** Rounding slack for comparing layout boxes, in CSS pixels. */
@@ -38,6 +40,7 @@ const MAX_STEPS = 40;
 /** Words the pages never use for what the data can't show (design, "Merge blockers"). */
 const UNSUPPORTED_WORDS = /cheaper|too much|too many|ready to play/i;
 const LAST_WIPE = "This removes your last board wipe.";
+const LAST_DAMAGE_SWEEPER = "This removes your last damage-based sweeper.";
 /** A collection far too small for a deck: the commander, two rocks and a land. */
 const SMALL_COLLECTION = ["1 Chulane, Teller of Tales", "1 Sol Ring", "1 Arcane Signet", "1 Command Tower"].join("\n");
 
@@ -143,6 +146,11 @@ async function readReview(recs: Locator) {
         // A colour row is named by its colour alone; Deck impact names it "Blue sources".
         found[list === "Mana sources" ? `${name} sources` : name] = value;
       }
+    }
+    // A colour on target is one cell, whose name says it all.
+    for (const button of section.querySelectorAll('ul[aria-label="Mana sources on target"] > li > button')) {
+      const [, colour, value] = /^(\w+): (\d+) source/.exec(button.getAttribute("aria-label") ?? "") ?? [];
+      found[`${colour} sources`] = Number(value);
     }
     return found;
   });
@@ -385,6 +393,55 @@ test("Explore swaps goes to Swap, Finish deck to Finish, and a reload on Review 
   await expect(recs.getByRole("region", FIX_MOVE)).toHaveCount(0);
 });
 
+test("from lg both ways on are in the window without scrolling, and the controls share the verdict's row", async ({ page }) => {
+  const recs = await reviewAt100(page);
+  const startOver = recs.getByRole("button", { name: "Start over" });
+  const verdict = recs.locator('[data-tour="review.verdict"]');
+  for (const viewport of [DESKTOP, SHORT_DESKTOP]) {
+    await page.setViewportSize(viewport);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await expect(exploreSwaps(recs)).toBeInViewport({ ratio: 1 });
+    await expect(finishDeck(recs)).toBeInViewport({ ratio: 1 });
+    await expect(startOver).toHaveCount(1);
+    const [words, control] = [(await verdict.boundingBox())!, (await startOver.boundingBox())!];
+    expect(control.x).toBeGreaterThanOrEqual(words.x + words.width - LAYOUT_SLACK_PX);
+    expect(control.y).toBeLessThan(words.y + words.height);
+  }
+  // Below lg the controls keep a row of their own above the verdict.
+  await page.setViewportSize(PHONE);
+  await expect(startOver).toHaveCount(1);
+  const [words, control] = [(await verdict.boundingBox())!, (await startOver.boundingBox())!];
+  expect(control.y + control.height).toBeLessThanOrEqual(words.y + LAYOUT_SLACK_PX);
+});
+
+test("under Mana sources a short colour keeps its row, and one on target is named in full and opens its cards", async ({ page }) => {
+  const recs = await reviewAt100(page);
+  await expect(recs.getByRole("list", { name: "Mana sources", exact: true }).getByRole("listitem")).toHaveCount(2);
+  const green = recs.getByRole("button", { name: /^Green: \d+ sources, needs \d+, on target$/ });
+  await expect(green).toBeVisible();
+  expect((await green.boundingBox())!.height).toBeGreaterThanOrEqual(TOUCH_TARGET_PX);
+  await expect(green).toHaveAttribute("aria-expanded", "false");
+  await green.click();
+  await expect(green).toHaveAttribute("aria-expanded", "true");
+  await expect(recs.getByRole("list", { name: "Green: cards in your deck" })).toBeVisible();
+});
+
+test("on a phone, Swap's bar still shows Deck impact for a deck with no stat targets", async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  const rewritten = await rewriteMocks(page, [[/statTargets:\s*(?=[\w$.]+\.length\s*>\s*0\s*\?)/g, () => "statTargets:null&&"]]);
+  const recs = await analyze(page, deckWith(FORESTS_TO_100));
+  rewritten();
+  await openSwap(page);
+  await expect(swapParts(recs).swap).toBeVisible({ timeout: RECS_WAIT_MS });
+  const bar = page.getByRole("button", { name: /^Deck impact/ });
+  await expect(bar).toContainText("No deck stats to compare");
+  await expect(page.getByRole("button", { name: /^Deck stats/ })).toHaveCount(0);
+  await bar.click();
+  const sheet = page.getByRole("dialog", { name: "Deck impact" });
+  await expect(sheet.locator("dt", { hasText: "Price difference" })).toBeVisible();
+  await expect(sheet.getByRole("button", { name: "View all deck stats" })).toHaveCount(0);
+});
+
 test("one Save sits beside the tabs on every step", async ({ page }) => {
   const recs = await analyze(page, deckWith(0));
   const save = recs.getByRole("button", { name: "Save", exact: true });
@@ -490,11 +547,18 @@ test("Keep counts as reviewed, Undo lowers it, and keeping every card ends on Fi
   await expect(finished).toBeVisible();
 });
 
-test("a swap that takes the last board wipe says so, on the side sheet and the phone's bar", async ({ page }) => {
-  // The mock catalog tags no card as a board wipe, so the first card Swap deals is given the tag here.
-  const rewritten = await rewriteMocks(page, [
+/**
+ * The mock catalog tags no card as a sweeper and gives none a rule of its own, so the first card Swap deals is given the
+ * tag here, and every card's mock text starts with `rules` (only a tagged card's is read for its kind).
+ */
+const firstCardSweeps = (page: Page, rules: string) =>
+  rewriteMocks(page, [
     [/("Sol Ring":\[)/, (_, before) => `${before}{id:"3fb7e4fd-5304-4120-b7c4-8a89f70ad3f0",slug:"sweeper",label:"Board wipe"},`],
+    [/does what its type line says/, (match) => `${rules} It ${match}`],
   ]);
+
+test("a swap that takes the last board wipe says so, on the side sheet and the phone's bar", async ({ page }) => {
+  const rewritten = await firstCardSweeps(page, "destroys all creatures.");
   await page.setViewportSize(DESKTOP);
   const { recs, keep, impact } = await swapAt100(page);
   rewritten();
@@ -511,6 +575,17 @@ test("a swap that takes the last board wipe says so, on the side sheet and the p
   await page.keyboard.press("Escape");
   await expect(sheet).toBeHidden();
   await expect(recs.getByRole("region", { name: "Swipe through cards to replace" })).toBeVisible();
+});
+
+test("a sweeper that only deals damage is not called a board wipe", async ({ page }) => {
+  const rewritten = await firstCardSweeps(page, "deals 1 damage to each creature.");
+  await page.setViewportSize(DESKTOP);
+  const { keep, impact } = await swapAt100(page);
+  rewritten();
+  await expect(keep).toHaveAttribute("aria-label", "Keep Sol Ring");
+  await expect(impact.getByText(LAST_DAMAGE_SWEEPER)).toBeVisible();
+  await expect(impact.getByRole("row", { name: /^Damage-based sweepers/ })).toBeVisible();
+  await expect(impact.getByText(/board wipe/i)).toHaveCount(0);
 });
 
 test("Deck impact says when a price is unknown, names popularity's decks, and no ownership without a collection", async ({ page }) => {
@@ -566,10 +641,15 @@ test("Review and Swap never claim more than the data: no cheaper, too much, too 
   const claims = async (where: string) => expect(await recs.textContent(), where).not.toMatch(UNSUPPORTED_WORDS);
   // Every part and row opened, so their words are on the page. The parts first: they hold rows of their own.
   const parts = recs.locator(':is(h3, h4) > button[aria-expanded="false"]');
-  for (const closed of [parts, recs.locator('li > button[aria-expanded="false"]')]) {
+  for (const closed of [parts, recs.locator('li > button[aria-expanded="false"]:not([aria-label])')]) {
     await expect(closed.first()).toBeVisible();
     for (let i = 0; i < MAX_STEPS && (await closed.count()) > 0; i++) await closed.first().click();
     await expect(closed).toHaveCount(0);
+  }
+  // The colours on target open one at a time, so each is read as it opens.
+  for (const colour of await recs.getByRole("list", { name: "Mana sources on target" }).getByRole("button").all()) {
+    await colour.click();
+    await claims("a colour on target");
   }
   await claims("Review's overview");
   await openCorrection(page);

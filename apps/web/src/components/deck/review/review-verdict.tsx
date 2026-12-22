@@ -77,12 +77,15 @@ export function ReviewVerdictHeader({
         <h2 ref={headingRef} tabIndex={-1} className={cn(SCORE_WORD, "scroll-mt-24 outline-none")}>
           {verdictHeadline(verdict)}
         </h2>
-        {checks && <p className="text-sm">{checks}</p>}
-        {report ? (
-          <ReferenceLine label={report.label} />
-        ) : (
-          <p className="text-sm text-muted-foreground">There are no targets for this deck yet.</p>
-        )}
+        {/* One line from lg where both fit, to keep the fundamentals high on the screen. */}
+        <div className="flex flex-col gap-1 lg:flex-row lg:flex-wrap lg:items-baseline lg:gap-x-4">
+          {checks && <p className="text-sm">{checks}</p>}
+          {report ? (
+            <ReferenceLine label={report.label} />
+          ) : (
+            <p className="text-sm text-muted-foreground">There are no targets for this deck yet.</p>
+          )}
+        </div>
         {/* The tournament group's targets come from TopDeck.gg's decks (T143): credited beside them. */}
         {report?.tournamentTargets && <TopDeckCredit />}
       </div>

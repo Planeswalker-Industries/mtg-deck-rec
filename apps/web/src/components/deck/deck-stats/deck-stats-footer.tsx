@@ -48,6 +48,10 @@ export type StatsSheetView = "closed" | "impact" | "stats";
  * On Swap (`onSwap`) the bar is Deck impact's one line while a pair is on screen (`impact`), and opens the whole
  * comparison, with all of Deck stats a button under it. Swap's bar has no Deck stats tour. The host may hold what the
  * sheet shows (`view`), so Swap's side sheet can open Deck stats from lg, where the bar itself is hidden.
+ *
+ * Deck stats needs targets (`stats` is null when they couldn't be loaded or the deck has none). A pair on screen still
+ * has its impact then (coverage, price, ownership), so the bar is that alone, with no way to Deck stats; with neither
+ * there is no bar.
  */
 export function DeckStatsFooter({
   className,
@@ -56,8 +60,10 @@ export function DeckStatsFooter({
   impact = null,
   view: heldView,
   onViewChange,
-  ...panel
-}: PanelProps & {
+  stats,
+}: {
+  /** What Deck stats reads; null for a deck with no stat targets. */
+  stats: PanelProps | null;
   className?: string;
   dock: "lg" | "xl";
   onSwap?: boolean;
@@ -65,14 +71,13 @@ export function DeckStatsFooter({
   view?: StatsSheetView;
   onViewChange?: (view: StatsSheetView) => void;
 }) {
-  const { report, after } = panel;
   const [ownView, setOwnView] = useState<StatsSheetView>("closed");
   const view = heldView ?? ownView;
   const setView = onViewChange ?? setOwnView;
   const open = view !== "closed";
   const setOpen = (next: boolean) => setView(next ? (impact ? "impact" : "stats") : "closed");
   /** The pair Deck impact compares, while the sheet shows it; a pair that has gone leaves all of Deck stats. */
-  const compared = view === "impact" ? impact : null;
+  const compared = view === "impact" || !stats ? impact : null;
   const title = compared ? "Deck impact" : "Deck stats";
   const closeButton = useRef<HTMLButtonElement>(null);
   // An action opens a step under the sheet, so the sheet closes first; left open it would hide what the action did.
@@ -86,11 +91,11 @@ export function DeckStatsFooter({
           },
         }
       : null;
-  const { actionFor } = panel;
+  const actionFor = stats?.actionFor;
   const actions = {
     actionFor: actionFor && ((stat: StatLine) => closing(actionFor(stat))),
-    bracketAction: closing(panel.bracketAction),
-    combosAction: closing(panel.combosAction),
+    bracketAction: closing(stats?.bracketAction),
+    combosAction: closing(stats?.combosAction),
   };
   const startY = useRef<number | null>(null);
   const swiped = useRef(false);
@@ -101,6 +106,7 @@ export function DeckStatsFooter({
     // A tap opens the sheet as a swipe does, so it answers the tour's Swipe up step too.
     notifyTour(BAR_TARGET, "swipe");
   };
+  if (!stats && !impact) return null;
 
   return (
     <>
@@ -153,27 +159,34 @@ export function DeckStatsFooter({
               </span>
             </>
           ) : (
-            <>
-              <span className="flex items-center gap-1 justify-self-start text-base font-semibold text-primary">
-                Deck stats
-                {report.bracket.state === "under" && (
-                  <TriangleAlert
-                    role="img"
-                    aria-label={`Under bracket ${report.bracket.chosen}`}
-                    className="size-4 shrink-0 text-warning"
-                  />
-                )}
-              </span>
-              {panel.money ? <MoneySlot money={panel.money} /> : <span />}
-              <span data-tour="deck-stats.score" className="flex shrink-0 items-center gap-2 justify-self-end">
-                {after ? (
-                  <ScoreResult okCount={after.okCount} total={after.total} now={report.okCount} level={report.level} />
-                ) : (
-                  <LevelBadge level={report.level} okCount={report.okCount} total={report.total} compact />
-                )}
-                <ChevronUp aria-hidden className="size-5 text-primary" />
-              </span>
-            </>
+            stats && (
+              <>
+                <span className="flex items-center gap-1 justify-self-start text-base font-semibold text-primary">
+                  Deck stats
+                  {stats.report.bracket.state === "under" && (
+                    <TriangleAlert
+                      role="img"
+                      aria-label={`Under bracket ${stats.report.bracket.chosen}`}
+                      className="size-4 shrink-0 text-warning"
+                    />
+                  )}
+                </span>
+                {stats.money ? <MoneySlot money={stats.money} /> : <span />}
+                <span data-tour="deck-stats.score" className="flex shrink-0 items-center gap-2 justify-self-end">
+                  {stats.after ? (
+                    <ScoreResult
+                      okCount={stats.after.okCount}
+                      total={stats.after.total}
+                      now={stats.report.okCount}
+                      level={stats.report.level}
+                    />
+                  ) : (
+                    <LevelBadge level={stats.report.level} okCount={stats.report.okCount} total={stats.report.total} compact />
+                  )}
+                  <ChevronUp aria-hidden className="size-5 text-primary" />
+                </span>
+              </>
+            )
           )}
         </button>
       </div>
@@ -215,14 +228,17 @@ export function DeckStatsFooter({
                 <DeckImpact
                   {...compared}
                   inSheet
-                  onAllStats={() => {
-                    setView("stats");
-                    // The button pressed goes with the comparison: focus stays in the sheet, on its handle.
-                    closeButton.current?.focus();
-                  }}
+                  onAllStats={
+                    stats &&
+                    (() => {
+                      setView("stats");
+                      // The button pressed goes with the comparison: focus stays in the sheet, on its handle.
+                      closeButton.current?.focus();
+                    })
+                  }
                 />
               ) : (
-                <DeckStatsPanel {...panel} {...actions} />
+                stats && <DeckStatsPanel {...stats} {...actions} />
               )}
             </div>
           </div>

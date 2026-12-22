@@ -22,7 +22,7 @@ import { useStatPreview } from "../deck-stats/stat-preview";
 import { CorrectionHeading } from "../review/correction-heading";
 import type { Finder } from "../review/find-button";
 import { LEGAL_LINE } from "../review/line-meta";
-import { CompactOverview, ReviewActionBar, ReviewMain, ReviewSide, sideHasStats } from "../review/review-overview";
+import { CompactOverview, ReviewActionBar, ReviewMain, ReviewSide, ReviewVerdictHeader, sideHasStats } from "../review/review-overview";
 import { ShuffleDeck } from "../shuffle-deck";
 import { SWIPE_COOLDOWN_MS } from "../swipe-rater";
 import { TopDeckCredit } from "../topdeck-credit";
@@ -224,7 +224,7 @@ export function FixPhase({
   /** Deck stats for the deck as it stands; null for a deck with no targets. */
   report: DeckStatsReport | null;
   hasCollection: boolean;
-  /** The round's Undo and Start over row, first in the main sheet. */
+  /** The round's Undo and Start over, first in the main sheet: from lg on the verdict's row, on the overview. */
   controls: ReactNode;
   /** "Find combos", when there are any to find. */
   combosAction: { label: string; onSelect: () => void } | null;
@@ -270,21 +270,38 @@ export function FixPhase({
   return (
     <div className={SIDE_SHEETS}>
       <Sheet as="div" padding="compact" inset className={cn("flex min-w-0 flex-col gap-3", !correcting && CLEAR_OF_BAR)}>
-        {/* A correction's way back shares the round's controls row, so the pair keeps the height: the margin lets its
-            44 px target overlap the row's padding. */}
-        <div className="flex items-center justify-between gap-3 border-b border-seam pb-2">
-          {controls}
-          {correcting && (
-            <Button ref={backRef} type="button" size="lg" variant="ghost" onClick={fix.close} className="-my-1.5 ml-auto">
-              <ArrowLeft aria-hidden />
-              Back to review
-            </Button>
+        {/*
+          On the overview from lg the verdict takes the left of this row and the round's controls its right, to keep the
+          height. The controls stay first in the DOM at every width, and in the same place in the tree as the views
+          change, so a button the keyboard is on keeps its focus.
+        */}
+        <div className={cn("flex flex-col gap-3", !correcting && "lg:grid lg:grid-cols-[minmax(0,1fr)_auto] lg:items-start lg:gap-x-4")}>
+          {/* A correction's way back shares the round's controls row, so the pair keeps the height: the margin lets its
+              44 px target overlap the row's padding. */}
+          <div
+            className={cn(
+              "flex items-center justify-between gap-3 border-b border-seam pb-2",
+              !correcting && "lg:col-start-2 lg:row-start-1 lg:border-b-0 lg:pb-0",
+            )}
+          >
+            {controls}
+            {correcting && (
+              <Button ref={backRef} type="button" size="lg" variant="ghost" onClick={fix.close} className="-my-1.5 ml-auto">
+                <ArrowLeft aria-hidden />
+                Back to review
+              </Button>
+            )}
+          </div>
+          {/* Always in the page, so what a correction ended with is announced when it arrives. */}
+          <p role="status" className={fix.endedText ? cn("text-sm", !correcting && "lg:col-span-2 lg:row-start-2") : "sr-only"}>
+            {fix.endedText}
+          </p>
+          {!correcting && (
+            <div className="min-w-0 lg:col-start-1 lg:row-start-1">
+              <ReviewVerdictHeader verdict={overview.verdict} report={report} headingRef={headingRef} />
+            </div>
           )}
         </div>
-        {/* Always in the page, so what a correction ended with is announced when it arrives. */}
-        <p role="status" className={fix.endedText ? "text-sm" : "sr-only"}>
-          {fix.endedText}
-        </p>
         {fix.correction !== null ? (
           <>
             <FixPair
@@ -305,7 +322,6 @@ export function FixPhase({
           <>
             <ReviewMain
               report={report}
-              verdict={overview.verdict}
               issues={overview.issues}
               cards={journey.cards}
               cardsFor={overview.cardsFor}
@@ -315,7 +331,6 @@ export function FixPhase({
               find={find}
               preview={find && { open: () => setPlan(fix.plan()), disabled: fix.pending || !fix.lines.some((l) => l.blocked === null) }}
               error={fix.error}
-              headingRef={headingRef}
             />
             {/* Once FIND works, which is what the tour points at. */}
             {!fix.pending && <PageTour id="review" />}

@@ -1,8 +1,8 @@
 "use client";
 
-import type { ReactNode, Ref } from "react";
+import { useEffect, useRef, useState, type FocusEvent, type ReactNode } from "react";
 import type { CardId, CardSummary } from "@mtg/core/contract";
-import type { CoverageCounts, DeckStatsReport, ReviewIssue, ReviewVerdict } from "@mtg/core/journey";
+import type { CoverageCounts, DeckStatsReport, ReviewIssue } from "@mtg/core/journey";
 import type { DeckEntry } from "@mtg/core/scoring";
 import { ArrowRight } from "lucide-react";
 import { cn } from "cn";
@@ -14,20 +14,55 @@ import { ManaSources } from "./mana-sources";
 import { ReviewBracket } from "./review-bracket";
 import { ReviewCurve } from "./review-curve";
 import { ReviewIssues } from "./review-issues";
-import { ReviewVerdictHeader } from "./review-verdict";
 
 /**
  * Review's overview in two parts, for the caller's two sheets (about 68/32 from `lg`, one column below): `ReviewMain`
- * is the verdict, the issues, the fundamentals, the curve and, closed, the card types and the bracket; `ReviewSide` the
- * mana sources, the hard-to-cast cards and, from `lg`, the two ways on. Neither draws a sheet of its own. Below `lg`
+ * is what follows the verdict (the issues, the fundamentals, the curve and, closed, the card types and the bracket);
+ * `ReviewSide` the mana sources, the hard-to-cast cards and, from `lg`, the two ways on. Neither draws a sheet of its
+ * own, and the caller lays the verdict (`ReviewVerdictHeader`) beside the round's controls. Below `lg`
  * `ReviewActionBar` holds the two ways on at the foot of the window.
  */
 export { CompactOverview } from "./compact-overview";
+export { ReviewVerdictHeader } from "./review-verdict";
 export type { CardsFor };
+
+/**
+ * From `lg` the two ways on stick over the foot of the side sheet: what a keyboard moves to above them scrolls clear of
+ * them (their height and a little over).
+ */
+const CLEAR_OF_ACTIONS = "lg:[&_:is(a,button,[role=button])]:scroll-mb-36";
+
+/**
+ * The browser leaves a focused control that is on screen where it is, under the stuck actions or not: a keyboard's focus
+ * is brought clear by asking, which counts the control's scroll margin. A press of the pointer moves nothing.
+ */
+const bringClear = ({ target }: FocusEvent<HTMLElement>) => {
+  if (target.matches(":focus-visible")) target.scrollIntoView({ block: "nearest" });
+};
+
+/**
+ * Whether a box that sticks to the foot of the window is held there, over what runs on under it: it then touches the
+ * window's edge, which the observer counts as a pixel short of wholly on screen. At rest it paints no paper of its own,
+ * so the sheet's wash and rim show as they are.
+ */
+function useHeldAtFoot() {
+  const ref = useRef<HTMLDivElement>(null);
+  const [held, setHeld] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const observer = new IntersectionObserver(([entry]) => setHeld((entry?.intersectionRatio ?? 1) < 1), {
+      rootMargin: "0px 0px -1px 0px",
+      threshold: 1,
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  return [ref, held] as const;
+}
 
 export function ReviewMain({
   report,
-  verdict,
   issues,
   cards,
   cardsFor,
@@ -37,11 +72,9 @@ export function ReviewMain({
   find,
   preview,
   error,
-  headingRef,
 }: {
   /** Null for a deck with no targets. */
   report: DeckStatsReport | null;
-  verdict: ReviewVerdict;
   issues: readonly ReviewIssue[];
   /** Names for combo pieces. */
   cards: ReadonlyMap<CardId, CardSummary>;
@@ -55,11 +88,9 @@ export function ReviewMain({
   preview: { open: () => void; disabled: boolean } | null;
   /** Why the cards to trade couldn't be loaded. */
   error: string | null;
-  headingRef?: Ref<HTMLHeadingElement>;
 }) {
   return (
     <div className="flex flex-col gap-4">
-      <ReviewVerdictHeader verdict={verdict} report={report} headingRef={headingRef} />
       <ReviewIssues
         limits={report?.bracket.limits ?? []}
         issues={issues}
@@ -149,27 +180,38 @@ export function ReviewSide({
   /** Anything more for the foot of the sheet, under the two actions; it stays there at every width. */
   actionSlot?: ReactNode;
 }) {
+  const [actionsRef, held] = useHeldAtFoot();
   const colours = colourLines(report);
   const hardToCast = report?.mana.hardToCast ?? [];
   const cautions = listedHardToCast(hardToCast, cards).length > 0;
+  const stats = colours.length > 0 || cautions;
   return (
-    <div className="flex flex-col gap-4">
-      <ManaSources lines={colours} cardsFor={cardsFor} find={find} help={!cautions} />
-      {cautions && (
-        <div className={colours.length > 0 ? "border-t border-seam pt-4" : undefined}>
-          <HardToCast hardToCast={hardToCast} cards={cards} />
+    <div className="flex flex-col">
+      {stats && (
+        <div className={cn("flex flex-col gap-4", CLEAR_OF_ACTIONS)} onFocus={bringClear}>
+          <ManaSources lines={colours} cardsFor={cardsFor} find={find} help={!cautions} />
+          {cautions && (
+            <div className={colours.length > 0 ? "border-t border-seam pt-4" : undefined}>
+              <HardToCast hardToCast={hardToCast} cards={cards} />
+            </div>
+          )}
         </div>
       )}
+      {/*
+        Stuck to the foot of the window while the sheet runs past it, as Swap's two answers are. A direct child of this
+        column, which is as tall as the sheet: inside a shorter box it would have nowhere to stick.
+      */}
       <div
+        ref={actionsRef}
         className={cn(
-          "flex flex-col gap-2",
-          (colours.length > 0 || cautions) && "border-t border-seam pt-4",
-          !actionSlot && "max-lg:hidden",
+          "sticky bottom-[var(--deck-stats-dock,0px)] z-20 -mx-2 px-2 pb-3 max-lg:hidden",
+          stats && "mt-4",
+          held && "paper-ground",
         )}
       >
-        <ReviewActions onExploreSwaps={onExploreSwaps} onFinish={onFinish} className="max-lg:hidden" />
-        {actionSlot}
+        <ReviewActions onExploreSwaps={onExploreSwaps} onFinish={onFinish} className={stats ? "border-t border-seam pt-4" : undefined} />
       </div>
+      {actionSlot && <div className={cn(stats && "max-lg:mt-4 max-lg:border-t max-lg:border-seam max-lg:pt-4")}>{actionSlot}</div>}
     </div>
   );
 }

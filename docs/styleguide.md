@@ -72,7 +72,7 @@ layer inside it. `globals.css` holds every value, with its palette step named in
 | Back inside it | Green check |
 | Falls below its range | Red, down arrow |
 | Rises above its range | Amber, up arrow |
-| Already off and moving further; the last board wipe or targeted removal lost | Amber ⚠ |
+| Already off and moving further; the last board wipe, other mass removal or targeted removal lost | Amber ⚠ |
 | Breaks the bracket or legality | Red, circled ! |
 
 - A ring splits "below" in two: amber when short, red when far short. A previewed move inside the range is plain ink.
@@ -299,17 +299,23 @@ around it uses the shared language.
   words beside the line's name say the same.
 - **Deck impact** reads as a preview, never as done: "Now" beside "If you swap", and it changes nothing. A row only for
   what moves. The price difference and the cost to buy are two amounts, and a missing price reads "Price unknown", never
-  $0. Ownership shows only with a collection. Board wipes and targeted removal show nothing until the cards' tags are
-  loaded, and "This removes your last board wipe." only from 1 to 0, never when a commander is one. Until then it claims
-  only that "The checks stay the same.", never that the deck's stats do. A deck with no targets keeps the coverage rows.
+  $0. Ownership shows only with a collection. Mass removal and targeted removal show nothing until the cards' tags are
+  loaded, and until then it claims only that "The checks stay the same.", never that the deck's stats do. A deck with no
+  targets keeps the coverage rows.
+  **Mass removal** is every card with Tagger's sweeper tag. Its kinds come from the card's text (`classifySweeper`):
+  "Board wipes", "Selective wipes", "Damage-based sweepers" (with their number: "1 damage", "-4/-4") and "Mass bounce";
+  one the text doesn't settle counts in the total alone. Only a board wipe is ever called one. A kind has a row only when
+  its count moves, and one that says what the total says replaces it. "This removes your last …" names the kind where it
+  is known, only from 1 to 0, never when a commander is one; when the last board wipe leaves other mass removal behind,
+  say what stays ("You'll have only a 1-damage sweeper left.").
   From `lg` it is the side sheet beside the pair (about 68/32), with "View all deck stats"; below that, the docked bar's
-  line opens it (a deck with no targets has no bar).
+  line opens it. A deck with no targets still has that line while a pair is on screen, with no Deck stats behind it.
 - **Comparison sentences** (`compareSentences`). Up to three under the two cards (`shownSentences`), the rest behind
   "Why this suggestion?", and a loss is never dropped to make room for a gain. The evidence sets the wording: "You lose …"
   or "You gain …" only when one card is verified to have it and the other verified not to; with the other uncertain, only
   what the named card has ("Blasphemous Act can cost less for each creature on the battlefield."); with neither certain,
-  nothing. A missing tag is never proof, a board wipe is only a card the coverage count holds (the sweeper tag), and text
-  that should be there and isn't is not text that says nothing.
+  nothing. A missing tag is never proof, a board wipe is only a card the coverage count holds as one (above), and text
+  that should be there and isn't (a face the card is named for included) is not text that says nothing.
 - **Their wording** is how one player would tell another: one sentence per property, the suggested card as the subject
   ("It" or "This one" where a long name would push past about 70 characters), never "X, where Y does Z". Card types are
   said as what each card removes ("Shatter removes artifacts. Murder removes creatures."), never as what one can't: types
@@ -373,8 +379,10 @@ around it uses the shared language.
   (`StepDone`); reopened through the stepper, it says so in one line, with no button. An empty step shows no budget
   warning. A screen that holds a real choice stays.
 - **Review always stops on its overview**, passing decks included, and never moves on by itself: the overview is what the
-  step is for. Its ways on are "Explore swaps" and "Finish deck". From `lg` it is two sheets (about 68/32) with the two in
-  the side sheet; below that, one column with the two stuck to the foot of the window (`ReviewActionBar`).
+  step is for. Its ways on are "Explore swaps" and "Finish deck". From `lg` it is two sheets (about 68/32): the verdict
+  shares its row with Undo and Start over, and the two ways on stick to the foot of the window while the side sheet runs
+  past it, so both are there without scrolling. Below that, one column with the two in `ReviewActionBar`. A colour that is
+  short (or ignored) has a full row under Mana sources; those on target share one row of symbol, count and check.
 - **Review's "To review"** is in three groups (`issueGroups`): legality and bracket; mana, roles and the curve; card
   types and optional differences, closed behind a disclosure that counts and names what it holds, and open only when it
   is all there is. An empty group doesn't show, and one of the first two on its own has no heading.
