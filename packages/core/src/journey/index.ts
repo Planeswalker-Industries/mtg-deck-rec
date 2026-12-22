@@ -17,3 +17,6 @@ export * from './assemble';
 export * from './partner-results';
 export * from './listed-printings';
 export * from './app-placed';
+export * from './change';
+export * from './review';
+export * from './coverage';

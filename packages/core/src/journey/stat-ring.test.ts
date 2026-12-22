@@ -85,12 +85,28 @@ describe('ringRange', () => {
     expect(ringRange(0.4, true)).toEqual({ low: 1, high: null });
   });
 
-  it('agrees with withinTolerance', () => {
-    for (const target of [1, 7, 10, 32, 35]) {
-      const { low, high } = ringRange(target);
-      expect(withinTolerance(low, target) && withinTolerance(high!, target)).toBe(true);
-      expect(withinTolerance(high! + 1, target)).toBe(false);
-      if (low > 0) expect(withinTolerance(low - 1, target)).toBe(false);
+  it('agrees with withinTolerance for every count, at any target', () => {
+    // Targets in tenths, each also one rounding step either side: a blended target can arrive as any float.
+    const nudges = [1 - Number.EPSILON / 2, 1, 1 + Number.EPSILON];
+    const mismatches: { target: number; count: number }[] = [];
+    for (let tenths = 0; tenths <= 450; tenths++) {
+      for (const nudge of nudges) {
+        const target = (tenths / 10) * nudge;
+        const { low, high } = ringRange(target);
+        const floor = ringRange(target, true).low;
+        for (let count = 0; count <= 60; count++) {
+          const shown = count >= low && count <= high!;
+          // A minimum line (colour sources) is judged `sources >= target`, with no top.
+          if (shown !== withinTolerance(count, target) || count >= floor !== count >= target) mismatches.push({ target, count });
+        }
+      }
     }
+    expect(mismatches).toEqual([]);
+  });
+
+  it('leaves out a count the sum rounds in and the check fails', () => {
+    // 1.9999999999999998 + 1 is 3 in floating point, but 3 is more than 1 card away.
+    expect(withinTolerance(3, 1.9999999999999998)).toBe(false);
+    expect(ringRange(1.9999999999999998)).toEqual({ low: 1, high: 2 });
   });
 });

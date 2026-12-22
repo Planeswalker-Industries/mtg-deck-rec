@@ -15,8 +15,6 @@ A ticket is a `### Tnnn: Title` heading, one line `Area · note`, then what is l
 
 Deck journey · Owner, 2026-12-21: Fix becomes Review, an overview of the deck whether it passes or not; Swap becomes one clear card-against-card decision with its effect on the deck beside it
 
-- [ ] **What a change means:** one rule for the verdict, the target ranges and the colour of a stat's change
-- [ ] **Coverage:** board wipes and targeted removal counted from the tags, and a warning when a swap takes the last board wipe
 - [ ] **Workspace:** Review, Swap and Finish with one Save beside them; News hidden there, warnings still
 - [ ] **Review:** the overview, its corrections, and the way back to it
 - [ ] **Swap:** the comparison, Deck impact, and the same on the phone's docked bar

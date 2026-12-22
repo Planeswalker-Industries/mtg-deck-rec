@@ -1,4 +1,4 @@
-import { STAT_TOLERANCE_MIN_CARDS, STAT_TOLERANCE_SHARE } from './deck-tally';
+import { STAT_TOLERANCE_MIN_CARDS, STAT_TOLERANCE_SHARE, withinTolerance } from './deck-tally';
 
 /**
  * Where a Deck stats line sits, as a ring reads it (owner, 2026-11-23): far short, short, in its range, or over it.
@@ -48,6 +48,20 @@ export const ringWorsens = (from: RingZone, to: RingZone): boolean => ZONE_RANK[
 
 /** The whole-card counts a line is in line at: from `low` up to `high` (null for a minimum line, which has no top). */
 export function ringRange(target: number, minimum = false): { low: number; high: number | null } {
+  if (minimum) return { low: Math.ceil(target), high: null };
   const reach = Math.max(target * STAT_TOLERANCE_SHARE, STAT_TOLERANCE_MIN_CARDS);
-  return minimum ? { low: Math.ceil(target), high: null } : { low: Math.max(0, Math.ceil(target - reach)), high: Math.floor(target + reach) };
+  return {
+    low: passingEdge(Math.max(0, Math.ceil(target - reach)), target, -1),
+    high: passingEdge(Math.floor(target + reach), target, 1),
+  };
+}
+
+/**
+ * The last whole count in line on one side (`outward`), from the sum's guess. A target such as 1.9999999999999998 adds
+ * 1 to exactly 3, though 3 is just over 1 card away, so the check itself decides; rounding is off by one count at most.
+ */
+function passingEdge(guess: number, target: number, outward: 1 | -1): number {
+  if (!withinTolerance(guess, target)) return guess - outward;
+  const next = guess + outward;
+  return next >= 0 && withinTolerance(next, target) ? next : guess;
 }
