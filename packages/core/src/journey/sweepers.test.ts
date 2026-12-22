@@ -61,8 +61,8 @@ const classify = (name: string) => {
 
 describe('classifySweeper', () => {
   it.each<[SweeperKind, string[]]>([
-    ['broad', ['Wrath of God', 'Farewell', 'Austere Command', 'Crux of Fate', "In Garruk's Wake", 'Damn', 'Path of Peril']],
-    ['selective', ['Citywide Bust', 'Shatterstorm', 'Aetherize', 'Liliana of the Veil']],
+    ['broad', ['Wrath of God', 'Farewell', 'Austere Command', "In Garruk's Wake", 'Damn', 'Path of Peril']],
+    ['selective', ['Crux of Fate', 'Citywide Bust', 'Shatterstorm', 'Aetherize', 'Liliana of the Veil']],
     ['damage', ['Wail of the Nim', 'Blasphemous Act', 'Toxic Deluge', 'Languish']],
     ['bounce', ['Cyclonic Rift', 'Evacuation']],
     ['unclear', ['The Tabernacle at Pendrell Vale', 'Planar Guide']],
@@ -93,6 +93,54 @@ describe('classifySweeper', () => {
     expect(halves('Choose one', 3, '\nEntwine—Sacrifice two lands.').kind).toBe('broad');
     expect(halves('Choose one', 3).kind).toBe('selective');
     expect(halves('Choose two', 4).kind).toBe('selective');
+  });
+
+  const sweep = (text: string, typeLine = 'Sorcery') => classifySweeper({ typeLine, keywords: [], text });
+
+  it.each<[string, SweeperKind, string[]]>([
+    ['Destroy all creatures.', 'broad', []],
+    ['Destroy all other creatures.', 'broad', []],
+    ["Destroy all creatures you don't control.", 'broad', []],
+    ['Destroy all artifacts, creatures, and enchantments.', 'broad', []],
+    ['Destroy each artifact, creature, and enchantment.', 'broad', []],
+    ['Destroy all artifacts and creatures.', 'broad', []],
+    ['Destroy all nonland permanents.', 'broad', []],
+    ['Destroy all creatures other than this creature.', 'broad', []],
+    ['Choose up to one creature. Destroy the rest.', 'broad', []],
+    ['Destroy all creatures with flying.', 'selective', ['flying']],
+    ['Destroy all artifact creatures.', 'selective', ['type']],
+    ['Destroy all nonartifact creatures.', 'selective', ['type']],
+    ['Destroy all nontoken creatures.', 'selective', ['other']],
+    ['Destroy all non-Dragon creatures.', 'selective', ['type']],
+    ["Destroy all creatures that aren't legendary.", 'selective', ['type']],
+    ["Choose a creature type. Destroy all creatures that aren't of the chosen type.", 'selective', ['type']],
+    ['Destroy all creatures and planeswalkers except for commanders.', 'selective', ['other']],
+    ['Destroy all permanents except for artifacts and lands.', 'selective', ['type']],
+    ['Destroy all nonartifact permanents.', 'selective', ['type']],
+    ['Each player chooses a creature they control, then sacrifices the rest.', 'selective', ['chosen']],
+    [
+      "At the beginning of each opponent's end step, that player chooses up to two creatures they control, then sacrifices the rest.",
+      'selective',
+      ['chosen'],
+    ],
+    ['Choose a creature at random, then destroy the rest.', 'selective', ['chosen']],
+    ['Deals 2 damage to each artifact creature.', 'selective', ['type']],
+    ['Deals 2 damage to each non-Pirate creature.', 'selective', ['type']],
+    ['Artifact creatures get -2/-2 until end of turn.', 'selective', ['type']],
+    ['Nonblack creatures get -1/-1 until end of turn.', 'selective', ['colour']],
+    ["Return all non-Elemental creatures to their owners' hands.", 'selective', ['type']],
+  ])('%s is %s', (text, kind, restrictions) => {
+    expect(sweep(text)).toMatchObject({ kind, restrictions });
+  });
+
+  it('takes a legend excepted by its own name for the whole board still', () => {
+    expect(sweep('Destroy all creatures except for Mageta.', 'Legendary Creature — Human Spellshaper').kind).toBe('broad');
+  });
+
+  it('takes two opposite kinds for the whole only where both may be picked', () => {
+    const modes = (choose: string) => sweep(`${choose} —\n• Destroy all legendary creatures.\n• Destroy all nonlegendary creatures.`);
+    expect(modes('Choose one or both')).toMatchObject({ kind: 'broad', modePicks: ['type'] });
+    expect(modes('Choose one')).toMatchObject({ kind: 'selective', modePicks: ['type'] });
   });
 
   it('proves nothing from text that is not there', () => {

@@ -843,6 +843,36 @@ describe('mass removal told by its kind', () => {
   });
 });
 
+describe('a sweep that leaves some creatures out, beside a board wipe', () => {
+  const swept = (name: string, manaValue: number, text: string) => card(name, 'Sorcery', manaValue, text, { tags: tags(TAG.sweeper) });
+  const crux = swept('Crux of Fate', 5, 'Choose one —\n• Destroy all Dragon creatures.\n• Destroy all non-Dragon creatures.');
+  const extinction = swept('Organic Extinction', 10, 'Destroy all nonartifact creatures.');
+  const reckoning = swept('Hour of Reckoning', 7, 'Destroy all nontoken creatures.');
+  const cannonade = swept('Fiery Cannonade', 3, 'Fiery Cannonade deals 2 damage to each non-Pirate creature.');
+
+  it('says which creatures each takes or leaves', () => {
+    expect(texts(wrath, crux)).toContain('Crux of Fate destroys only Dragon or only non-Dragon creatures.');
+    expect(texts(wrath, extinction)).toEqual(
+      expect.arrayContaining(['Wrath of God is a board wipe.', 'Organic Extinction spares artifact creatures.']),
+    );
+    expect(texts(wrath, reckoning)).toEqual(
+      expect.arrayContaining(['Wrath of God is a board wipe.', 'Hour of Reckoning spares creature tokens.']),
+    );
+    expect(texts(extinction, wrath)).toContain('Organic Extinction spares artifact creatures.');
+  });
+
+  it('keeps the number beside what a damage-based one leaves', () => {
+    expect(texts(wrath, cannonade)).toContain('Fiery Cannonade deals 2 damage and spares Pirate creatures.');
+  });
+
+  it('calls none of them a board wipe', () => {
+    for (const other of [crux, extinction, reckoning, cannonade]) {
+      for (const text of [...texts(wrath, other), ...texts(other, wrath)])
+        expect(text).not.toMatch(/(Crux|Organic|Hour|Fiery)[^.]*board wipe/);
+    }
+  });
+});
+
 describe('sentenceText', () => {
   it('reads nothing into a face that did not come', () => {
     const boil = card('Sundering Eruption // Volcanic Fissure', 'Sorcery // Land', 3, null);

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { CardId, TagId, TagRef } from '../contract';
 import { COVERAGE, coverageChanges, coverageCounts, sharedCoverage, type SweeperOf, type TagsOf } from './coverage';
-import { UNCLEAR_SWEEPER, type Sweeper, type SweeperKind } from './sweepers';
+import { coverageWords } from './impact';
+import { classifySweeper, UNCLEAR_SWEEPER, type Sweeper, type SweeperKind } from './sweepers';
 
 const SWEEPER = '3fb7e4fd-5304-4120-b7c4-8a89f70ad3f0';
 const SPOT = 'cc12d27d-1d0e-4849-9551-71caead74d24';
@@ -227,6 +228,20 @@ describe('mass removal by kind', () => {
   it('counts a commander as doing its own kind', () => {
     const rows = swapped(deck(WIPE), WIPE, PLAIN, known, [WIPE_COMMANDER]);
     expect(rows).toEqual([{ key: 'broad', from: 1, to: 0, lostLast: false, gainedFirst: false }]);
+  });
+
+  it('projects the only Wrath of God traded for Crux of Fate as a board wipe gone and a selective one gained', () => {
+    const read = (text: string) => classifySweeper({ typeLine: 'Sorcery', keywords: [], text });
+    const of = sweeperOf({
+      [WIPE]: read("Destroy all creatures. They can't be regenerated."),
+      [SECOND_WIPE]: read('Choose one —\n• Destroy all Dragon creatures.\n• Destroy all non-Dragon creatures.'),
+    });
+    const rows = swapped(deck(WIPE), WIPE, SECOND_WIPE, of);
+    expect(rows).toEqual([
+      { key: 'broad', from: 1, to: 0, lostLast: true, gainedFirst: false, stays: { count: 1, only: of(SECOND_WIPE) } },
+      { key: 'selective', from: 0, to: 1, lostLast: false, gainedFirst: false },
+    ]);
+    expect(coverageWords(rows![0]!)).toBe('This removes your last board wipe. 1 other mass removal card stays.');
   });
 
   it('gives the total alone while a kind is not in', () => {

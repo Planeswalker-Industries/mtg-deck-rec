@@ -11,7 +11,7 @@ export type SweeperScope = 'all' | 'opponents' | 'one player' | 'noncreature';
 /** What a sweep picks by, so that some creatures (or permanents) stay. */
 export type SweeperRestriction =
   'mana value' | 'power' | 'toughness' | 'colour' | 'type' | 'tapped' | 'attacking' | 'flying' | 'counters' | 'chosen' | 'other';
-/** The one word a player would file it under. */
+/** The one word a player would file it under. "broad": it can take every creature, everyone's or every opponent's. */
 export type SweeperKind = 'broad' | 'selective' | 'damage' | 'bounce' | 'unclear';
 
 export interface SweeperMagnitude {
@@ -97,11 +97,18 @@ const OBJECT_END =
 const LIST_NOUNS =
   /^(?:,? ?(?:and\/or |and |or )?(?:all |each )?(?:other )?(?:nonland |noncreature )?(?:artifacts?|creatures?|enchantments?|planeswalkers?|lands?|vehicles|spacecraft|battles|permanents attached to creatures)\b,?)+/i;
 
-/** Exclusions that leave a sweep a sweep: a subtype, tokens, artifacts, legends, the cards it keeps. */
-const ALLOWED_AFTER =
-  /\b(?:except (?!those that share)(?:for )?.*|other than .*|that (?:aren't|isn't) of the chosen type|that (?:aren't|isn't)(?: an?)? [A-Z].*|that aren't legendary|that's not historic|not chosen this way|of their choice|they control|on the battlefield|and spacecraft)/g;
+/** Words after the noun that leave no creature behind: "other than" names the card itself, unless it spares a chosen one. */
+const ALLOWED_AFTER = /\b(?:other than (?![^.]*\bchosen\b).*|of their choice|they control|on the battlefield|and spacecraft)/g;
+
+/** "except for …": what stays. */
+const EXCEPT = /,? except (?!those that share)(?:for )?([^.]*)/i;
+/** Left out without sparing a creature: cards that aren't creatures, and the card itself. */
+const NO_CREATURE_LEFT = /^(?:lands?|planeswalkers?|this \w+)$/i;
 
 const AFTER_NOUN: readonly [SweeperRestriction, RegExp][] = [
+  ['type', /\bthat (?:aren't|isn't)(?: an?)? [A-Z]/],
+  ['type', /\bthat aren't legendary\b|\bthat's not historic\b/i],
+  ['chosen', /\bchosen (?:this way|creature)\b/i],
   ['mana value', /\bmana value\b/i],
   ['power', /\bpower\b/i],
   ['toughness', /\btoughness\b/i],
@@ -118,9 +125,11 @@ const BEFORE_NOUN: readonly [SweeperRestriction, RegExp][] = [
   ['tapped', /^(?:un)?tapped$/i],
   ['attacking', /^(?:attacking|blocking|blocked)$/i],
 ];
-/** Words before "creatures" that narrow nothing; any "non…" but a colour is an exclusion. */
+/** Words before "creatures" that narrow nothing: the other nouns of a list, and leaving out what isn't a creature. */
 const PLAIN_BEFORE =
-  /^(?:other|all|each|the|and|or|and\/or|all,|non[\w-]+|artifacts?|enchantments?|lands?|planeswalkers?|battles?|vehicles|permanents?|creatures?|spacecraft)$/i;
+  /^(?:other|all|each|the|and|or|and\/or|all,|nonland|noncreature|artifacts?|enchantments?|lands?|planeswalkers?|battles?|vehicles|permanents?|creatures?|spacecraft)$/i;
+/** "artifact creatures" is a kind of creature; "artifacts, creatures" and "artifact and creature" are a list. */
+const KIND_OF_CREATURE = /\b(?:artifact|enchantment|land|token|snow)\s+$/i;
 
 const NONCREATURE =
   /\b(?:artifacts?|enchantments?|lands?|planeswalkers?|battles?|tokens|Auras|Equipment|Vehicles|Plains|Islands?|Swamps?|Mountains?|Forests?)\b/i;
@@ -135,8 +144,13 @@ interface Target {
 /** `object` follows "all" or "each"; `subject` is whom the sentence has said before it, for "they control" and sacrifices. */
 function targetOf(object: string, subject: string): Target | null {
   let scope: SweeperScope = 'all';
+  let rest = object.split(OBJECT_END)[0] ?? '';
   // "except for creatures you control with flying" says what stays, not whose creatures go.
-  let rest = (object.split(OBJECT_END)[0] ?? '').replace(/,? except (?!those that share)[^.]*/i, '');
+  const except = EXCEPT.exec(rest);
+  if (except) rest = rest.slice(0, except.index);
+  // Sparing your own still takes every opponent's.
+  const spared = !except || /\byou control\b/i.test(except[1]!) ? [] : except[1]!.split(/,? and |, /);
+  const narrowing = spared.filter((item) => !NO_CREATURE_LEFT.test(item.trim()));
   let own = false;
   const controller = CONTROLLERS.find(([, pattern]) => pattern.test(rest));
   if (controller) {
@@ -157,12 +171,16 @@ function targetOf(object: string, subject: string): Target | null {
   const subtype = noun === null && !NONCREATURE.test(rest) && /^(?:other )?[A-Z]/.test(rest);
   const creatures = subtype || (noun !== null && !/\bnoncreature\b/i.test(rest) && !/^permanents? with that name/i.test(rest));
   const restrictions = new Set<SweeperRestriction>(subtype ? ['type'] : []);
+  for (const item of narrowing) restrictions.add(/\bcommanders?\b/i.test(item) ? 'other' : 'type');
   if (noun) {
     // A list's other nouns are not words about this one.
-    for (const word of rest.slice(0, noun.index).split(/[\s,]+/)) {
+    const before = rest.slice(0, noun.index);
+    if (KIND_OF_CREATURE.test(before)) restrictions.add('type');
+    for (const word of before.split(/[\s,]+/)) {
       if (word === '') continue;
       const named = BEFORE_NOUN.find(([, pattern]) => pattern.test(word));
       if (named) restrictions.add(named[0]);
+      else if (/^nontoken$/i.test(word)) restrictions.add('other');
       else if (!PLAIN_BEFORE.test(word)) restrictions.add('type');
     }
     const after = rest.slice(noun.index + noun[0].length).trim();
@@ -191,11 +209,15 @@ const DAMAGE_TO_SELF = /\beach (tapped |untapped )?creature deals damage to itse
 const SHRINKS = /([^.;:•]*?\bcreatures?\b[^.;:•]*?) gets? (?:twice |an additional )?([+-](?:\d+|X))\/-(\d+|X)/gi;
 /** Where the creatures that get -X/-X are named; "this creature" and "target creature" are one. */
 const SUBJECT =
-  /\b(?:(?:all|each) (?:other )?(?:(?!creature)[\w-]+ ){0,2}creatures?|(?:(?:other|non-?[\w-]+|white|blue|black|red|green|attacking|blocking|tapped|untapped|token) )*(?:creatures|creature tokens))\b/gi;
+  /\b(?:(?:all|each) (?:other )?(?:(?!creature)[\w-]+ ){0,2}creatures?|(?:(?:other|non-?[\w-]+,?|white|blue|black|red|green|artifact|enchantment|snow|legendary|attacking|blocking|tapped|untapped|token) )*(?:creatures|creature tokens))\b/gi;
 const COUNTERS = /\bputs? (a|one|two|three|four|five|six|x|\d+) -1\/-1 counters? on each ([^.;]*)/gi;
 const CHOSEN_ONES = /\b(?:destroys?|exiles?) (?:any number of target|up to (?:one|two|three|x) target|(?:two|three|x) target)\b([^.]*)/i;
 const THE_REST = /\b(destroys?|exiles?|sacrifices?) (?:the rest\b|all but\b)/i;
 const HALF = /\bsacrifices? half\b/i;
+/** The caster keeps up to so many, so may keep none; a player who "chooses" for themself keeps them. */
+const MAY_KEEP_NONE = /(?:^|[.:—•] )choose up to \w+ creatures?\b/i;
+/** One is kept before "all other …" go; where a planeswalker may be picked instead, no creature need be. */
+const ONE_PICKED = /\bchoose a (?:creature\b(?! or)|nonland permanent\b)/i;
 
 /** The sweep may not happen: someone can pay to stop it, or chance or a vote decides. */
 const IN_DOUBT = /\bunless\b|\bif no one does\b|\bis exactly\b/i;
@@ -232,7 +254,9 @@ function effectsIn(sentence: string, { text, line, optional, mode }: Context): E
 
   for (const m of sentence.matchAll(DESTROYS)) {
     const mechanism = m[1]!.toLowerCase() === 'destroy' ? 'destroy' : 'exile';
-    add(mechanism, target(m[2]!, m.index), mechanism === 'exile' && COMES_BACK.test(text) ? { sure: false } : {});
+    const taken = target(m[2]!, m.index);
+    if (taken?.creatures && /^other\b/i.test(m[2]!) && ONE_PICKED.test(line)) taken.restrictions.push('chosen');
+    add(mechanism, taken, mechanism === 'exile' && COMES_BACK.test(text) ? { sure: false } : {});
   }
   for (const m of sentence.matchAll(SACRIFICES)) {
     add('sacrifice', target(m[1]!, m.index, true), REPLACED.test(text) ? { sure: false } : {});
@@ -293,7 +317,8 @@ function effectsIn(sentence: string, { text, line, optional, mode }: Context): E
         : 'all';
     // Keeping as many as whoever has the fewest, or a number someone names, may leave everything.
     const counted = /\ba number of\b|\bthat many\b/i.test(line);
-    add(mechanism, { scope, creatures: true, restrictions: [], own: false }, counted ? { sure: false } : {});
+    const restrictions: SweeperRestriction[] = MAY_KEEP_NONE.test(line) ? [] : ['chosen'];
+    add(mechanism, { scope, creatures: true, restrictions, own: false }, counted ? { sure: false } : {});
   }
   if (HALF.test(sentence)) add('sacrifice', { scope: 'all', creatures: true, restrictions: ['chosen'], own: false });
   return found;
@@ -307,9 +332,13 @@ const LOYALTY_LINE = /^[+−-]?(?:\d+|X):/;
 const ALTERNATIVE =
   /\bif (?:this spell|it) was kicked\b|\bif [^,]*\bcost was paid\b|\bif the gift was promised\b|\bif you do\b|\bif X is\b|\binstead\b|\bwhen you cycle\b|\bthreshold\b/i;
 
+/** A legendary creature excepted from its own sweep goes by its short name, one capitalised word. */
+const EXCEPT_ITSELF = /\bexcept for [A-Z][\w'-]*[^s\W](?=[.,])/g;
+
 function allEffects({ typeLine, keywords, text: raw }: SweeperInput): Effect[] {
   if (raw === null) return [];
-  const text = withoutReminders(raw).replace(/"/g, '');
+  const plain = withoutReminders(raw).replace(/"/g, '');
+  const text = /\bLegendary\b.*\bCreature\b/.test(typeLine) ? plain.replace(EXCEPT_ITSELF, 'except for this creature') : plain;
   const planeswalker = /\bPlaneswalker\b/.test(typeLine);
   const overload = keywords.includes('Overload') || /^overload\b/im.test(text);
   return text.split('\n').flatMap((line) => {
@@ -357,33 +386,35 @@ const HALF_ABOVE = /^• (?:Destroy|Exile) all creatures with (mana value|power|
 /** More than one mode may be picked, so two halves can both happen. */
 const PICKS_BOTH = /\bchoose (?:two|three|four|one or more|one or both|any number)\b|^entwine\b/im;
 
-/** Two modes that split every creature between them ("3 or less", "4 or greater"): taken together they clear the board. */
+/** A mode for one kind of creature: "Destroy all Dragon creatures.", "… damage to each non-outlaw creature." */
+const KIND_MODE = /^(?:•|\+ \{).*?\b(?:(?:destroy|exile) all|damage to each) (non-?)?([\w-]+) creatures?\.$/gim;
+
+/** Two modes that are one word and its opposite ("Dragon", "non-Dragon"), as printed; null without such a pair. */
+export function opposedModes(text: string | null): { kind: string; rest: string } | null {
+  const modes = [...withoutReminders(text ?? '').matchAll(KIND_MODE)];
+  for (const [, , word] of modes.filter((mode) => !mode[1])) {
+    const other = modes.find((mode) => mode[1] && mode[2]!.toLowerCase() === word!.toLowerCase());
+    if (other) return { kind: word!, rest: `${other[1]}${other[2]}` };
+  }
+  return null;
+}
+
+/**
+ * Two modes that split every creature between them ("3 or less" and "4 or greater", "legendary" and "nonlegendary"):
+ * taken together they clear the board.
+ */
 function halvesClearTheBoard(text: string | null): boolean {
   const [below, above] = [HALF_BELOW.exec(text ?? ''), HALF_ABOVE.exec(text ?? '')];
-  return (
-    below !== null && above !== null && below[1] === above[1] && Number(above[2]) <= Number(below[2]) + 1 && PICKS_BOTH.test(text ?? '')
-  );
+  const numbers = below !== null && above !== null && below[1] === above[1] && Number(above[2]) <= Number(below[2]) + 1;
+  return (numbers || opposedModes(text) !== null) && PICKS_BOTH.test(text ?? '');
 }
 
 /** What a sweeper-tagged card does. Never call it for a card without the tag. */
 export function classifySweeper(input: SweeperInput): Sweeper {
   const read = allEffects(input);
   // The halves' own effects stay beside the whole, which keeps what each mode picks by.
-  const effects: Effect[] = halvesClearTheBoard(input.text)
-    ? [
-        ...read,
-        {
-          mechanism: read[0]?.mechanism ?? 'destroy',
-          scope: 'all',
-          creatures: true,
-          restrictions: [],
-          amount: null,
-          optional: true,
-          mode: true,
-          sure: true,
-        },
-      ]
-    : read;
+  const half = halvesClearTheBoard(input.text) ? read.find((e) => e.mode && e.creatures) : undefined;
+  const effects: Effect[] = half ? [...read, { ...half, scope: 'all', restrictions: [], optional: true }] : read;
   const kind = effects.map(kindOf).reduce<SweeperKind>((best, k) => (RANK[k] > RANK[best] ? k : best), 'unclear');
   // A part that is sure says little beside creatures that may or may not all go.
   if (kind === 'unclear' || (kind === 'selective' && effects.some((e) => !e.sure && e.creatures))) return UNCLEAR_SWEEPER;

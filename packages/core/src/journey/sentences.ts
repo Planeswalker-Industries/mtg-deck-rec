@@ -2,7 +2,7 @@ import type { CardRules, TagRef } from '../contract/cards';
 import { isFrontLand } from '../scoring/add';
 import { SPOT_REMOVAL_TAG_ID, SWEEPER_TAG_ID } from './coverage';
 import { article, withoutReminders } from './rules-text';
-import { classifySweeper, type Sweeper, type SweeperRestriction } from './sweepers';
+import { classifySweeper, opposedModes, sweeperAmount, type Sweeper, type SweeperRestriction } from './sweepers';
 
 /**
  * A few true sentences about what changes when one card replaces another, for Swap and the correction pairs. A fixed
@@ -360,6 +360,57 @@ const PICKED_BY: Partial<Record<SweeperRestriction, string>> = {
   type: 'type',
 };
 const pickedBy = (card: Reading): string | undefined => card.sweeper?.modePicks.map((pick) => PICKED_BY[pick]).find(Boolean);
+/** What stays when a mode does the picking; where the two modes are opposites and only one may happen, what each takes. */
+function modesSpare(card: Reading): string {
+  const opposed = card.sweeper?.kind === 'selective' ? opposedModes(card.text) : null;
+  return opposed
+    ? `${card.label} destroys only ${opposed.kind} or only ${opposed.rest} creatures.`
+    : `${card.label} can spare creatures by ${pickedBy(card)}.`;
+}
+
+/** "each nonartifact creature", "Nonblack creatures get": the words a sweep leaves out. */
+const LEFT_OUT = /\b(?:(?:all|each) (?:other )?((?:non-?[\w-]+,? )+)(creature|permanent)s?\b|((?:non-?[\w-]+,? )+)(creature)s gets? -)/i;
+const LEFT_OUT_AFTER = /\b(?:all|each) (?:nonland )?(creature|permanent)s? that (?:aren't|isn't|'s not) (legendary|historic)\b/i;
+
+/** What a sweep that is no board wipe leaves standing, where the text says it in so many words. */
+function leftStanding(card: Reading): string | null {
+  // A mode may take what another leaves.
+  if (card.sweeper?.kind !== 'selective' || says(card, MODE_BULLET)) return null;
+  if (says(card, /\bcreatures that aren't of the chosen type\b/i)) return 'creatures of the chosen type';
+  if (says(card, /\bexcept for commanders\b/i)) return 'commanders';
+  const after = card.text?.match(LEFT_OUT_AFTER);
+  if (after) return `${after[2]} ${after[1]}s`;
+  const found = card.text?.match(LEFT_OUT);
+  if (!found) return null;
+  const noun = (found[2] ?? found[4])!.toLowerCase();
+  const words = (found[1] ?? found[3])!
+    .split(/[\s,]+/)
+    .filter(Boolean)
+    .map((word) => word.replace(/^non-?/i, ''))
+    .filter((word) => !/^(?:land|creature)$/i.test(word));
+  if (words.length === 0) return null;
+  if (words.length === 1 && words[0] === 'token') return noun === 'creature' ? 'creature tokens' : 'tokens';
+  const what = words.join(' and ');
+  return what === 'artifact' && noun === 'permanent' ? 'artifacts' : `${what} ${noun}s`;
+}
+
+/** What follows the card's name: "spares artifact creatures", after its number where it only damages or shrinks. */
+function leftStandingWords(card: Reading): string | null {
+  const left = leftStanding(card);
+  if (left === null || !card.sweeper) return null;
+  const amount = sweeperAmount(card.sweeper);
+  if (amount === null) return `spares ${left}`;
+  const [does, can] = card.sweeper.shrinks ? ['gives', 'can give'] : ['deals', 'can deal'];
+  return `${card.sweeper.optional ? can : does} ${amount} and spares ${left}`;
+}
+
+const leftStandingRule: Rule = (outgoing, incoming) => {
+  const [was, is] = [leftStandingWords(outgoing), leftStandingWords(incoming)];
+  if (was === is) return [];
+  const tell = (key: string, card: Reading, words: string | null): Sentence[] =>
+    words === null ? [] : [{ key, text: `${card.label} ${words}.`, kind: 'fact', evidence: 'attributed' }];
+  return [...tell('left', incoming, is), ...tell('left-out', outgoing, was)];
+};
 
 const MODE_BULLET = /^(?:•|\+ \{)/m;
 /** Every graveyard, or all of them at once: not one player's, nor only the creature cards in them. */
@@ -741,10 +792,11 @@ const RULES: readonly Rule[] = [
     key: 'spares',
     detect: (card) => (pickedBy(card) === undefined ? 'unknown' : 'yes'),
     // Never "no": the same words whatever the other card does.
-    arrives: (has) => `${has.label} can spare creatures by ${pickedBy(has)}.`,
-    leaves: (has) => `${has.label} can spare creatures by ${pickedBy(has)}.`,
-    about: (has) => `${has.label} can spare creatures by ${pickedBy(has)}.`,
+    arrives: modesSpare,
+    leaves: modesSpare,
+    about: modesSpare,
   }),
+  leftStandingRule,
   property({
     key: 'graveyards',
     detect: exilesGraveyards,
