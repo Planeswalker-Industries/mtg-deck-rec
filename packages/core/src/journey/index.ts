@@ -21,3 +21,5 @@ export * from './change';
 export * from './review';
 export * from './coverage';
 export * from './sentences';
+export * from './impact';
+export * from './population';

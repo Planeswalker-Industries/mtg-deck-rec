@@ -1,0 +1,280 @@
+/**
+ * The words and picks behind Swap's Deck impact: what a candidate would change if swapped in. Everything here reads a
+ * preview (`reportWithMoves`), so it is worded as something that would happen, never as done.
+ */
+import type { CardSummary, CorpusEvidence } from '../contract';
+import { limitOver, limitUseText, type BracketLimitUse } from '../formats/commander/bracket';
+import { isFrontLand } from '../scoring/curve';
+import { type ChangeMeaning, type StatChange } from './change';
+import { COVERAGE, type CoverageChange, type CoverageKey } from './coverage';
+import { BRACKET_LINE, CURVE_LINE, type DeckStatsReport } from './deck-tally';
+
+/** What a changed line says under its name. Nothing for a change with nothing to say. */
+export const MEANING_WORDS: Readonly<Record<ChangeMeaning, string | null>> = {
+  neutral: null,
+  closer: 'Closer to the target range',
+  restored: 'Back in the target range',
+  below: 'Below the target range',
+  above: 'Above the target range',
+  further: 'Further from the target range',
+  // Only the bracket is ever a violation, and it has words of its own (`bracketImpact`).
+  violation: null,
+};
+
+/** A rate under this would round to "0%", which reads as nobody. */
+const SMALLEST_SHOWN_RATE = 0.01;
+const PERCENT = 100;
+/** Money is compared to the cent. */
+const CENTS_PER_USD = 100;
+
+const count = (n: number) => n.toLocaleString('en-US');
+const shareOfDecks = (rate: number) => (rate < SMALLEST_SHOWN_RATE ? 'under 1%' : `${Math.round(rate * PERCENT)}%`);
+
+/**
+ * How often decks play a card, naming which decks were counted (`CorpusEvidence.scope`, `pooled`, `limited`). A pooled
+ * count is a weighted estimate, so it gives a share and no deck counts. `commanderName` is the commander's short name;
+ * null when there is none to name.
+ */
+export function popularityText(evidence: CorpusEvidence | null, commanderName: string | null): string {
+  if (!evidence) return 'No play data';
+  if (evidence.limited) return 'Limited data';
+  if (evidence.commanderDeckCount <= 0) return 'No play data';
+  if (evidence.scope === 'colors') return `In ${shareOfDecks(evidence.inclusionRate)} of decks in these colours`;
+  const decks = (n: number) => {
+    const word = n === 1 ? 'deck' : 'decks';
+    return commanderName ? `${commanderName} ${word}` : `${word} with this commander`;
+  };
+  if (evidence.pooled) return `In about ${shareOfDecks(evidence.inclusionRate)} of ${decks(2)}, partner decks included`;
+  return `In ${count(evidence.decksWith)} of ${count(evidence.commanderDeckCount)} ${decks(evidence.commanderDeckCount)}`;
+}
+
+type ManaCard = Pick<CardSummary, 'typeLine' | 'manaValue'>;
+
+/** The two printed mana values, when they differ and neither card is a land (a land isn't cast). */
+export function manaValueChange(outgoing: ManaCard, incoming: ManaCard): { from: number; to: number } | null {
+  if (isFrontLand(outgoing.typeLine) || isFrontLand(incoming.typeLine)) return null;
+  return outgoing.manaValue === incoming.manaValue ? null : { from: outgoing.manaValue, to: incoming.manaValue };
+}
+
+export interface PriceDifference {
+  /** How far apart the two prices are, never negative. */
+  usd: number;
+  /** Which way the incoming card's price goes. */
+  direction: 'more' | 'less' | 'same';
+}
+
+/** The incoming card's price against the outgoing one's; null when either is unknown, which is not $0. */
+export function priceDifference(outUsd: number | undefined, inUsd: number | undefined): PriceDifference | null {
+  if (outUsd === undefined || inUsd === undefined) return null;
+  const cents = Math.round((inUsd - outUsd) * CENTS_PER_USD);
+  return { usd: Math.abs(cents) / CENTS_PER_USD, direction: cents > 0 ? 'more' : cents < 0 ? 'less' : 'same' };
+}
+
+type BracketStanding = DeckStatsReport['bracket'];
+
+export interface LimitNote {
+  key: string;
+  meaning: 'violation' | 'further' | 'closer' | 'restored';
+  text: string;
+}
+
+export interface BracketImpact {
+  /** Where the deck would stand: what the row's icon shows. */
+  state: BracketStanding['state'];
+  /** What the swap does to that; neutral when it changes nothing. */
+  meaning: ChangeMeaning;
+  /** Against the bracket asked, never the estimate as a number. */
+  text: string;
+  /** The limits the swap would move, on a deck that would be over its bracket. */
+  limits: LimitNote[];
+}
+
+/** The limits a swap moves on a deck that ends up over. A deck can already be over and still break one more. */
+function limitNotes(before: BracketStanding, after: BracketStanding): LimitNote[] {
+  const wasOver = before.state === 'over';
+  const was = new Map(before.limits.map((use) => [use.key, use]));
+  const note = (use: BracketLimitUse, meaning: LimitNote['meaning'], lead: string): LimitNote => ({
+    key: use.key,
+    meaning,
+    text: wasOver ? `${lead}: ${limitUseText(use)}` : limitUseText(use),
+  });
+  const notes = after.limits.flatMap((use): LimitNote[] => {
+    const prev = was.get(use.key);
+    if (!prev || !limitOver(prev)) return limitOver(use) ? [note(use, 'violation', 'Breaks another limit')] : [];
+    if (!limitOver(use)) return [note(use, 'restored', 'Back within a limit')];
+    if (use.count > prev.count) return [note(use, 'further', 'Further over a limit')];
+    return use.count < prev.count ? [note(use, 'closer', 'Closer to a limit')] : [];
+  });
+  // A limit whose row is gone with its last card (mass land denial, extra turns) was mended too.
+  const kept = new Set(after.limits.map((use) => use.key));
+  const gone = before.limits.filter((use) => limitOver(use) && !kept.has(use.key));
+  return [...notes, ...gone.map((use) => note({ ...use, count: 0 }, 'restored', 'Back within a limit'))];
+}
+
+function bracketText(before: BracketStanding, after: BracketStanding): string {
+  const chosen = after.chosen;
+  if (after.state === 'over') return before.state === 'over' ? `Still over bracket ${chosen}` : `Goes over bracket ${chosen}`;
+  if (after.state === 'under') return before.state === 'under' ? `Still under bracket ${chosen}` : `Drops under bracket ${chosen}`;
+  if (before.state === 'ok') return `Bracket ${chosen} kept`;
+  return before.state === 'over' ? `Back within bracket ${chosen}` : `Now fits bracket ${chosen}`;
+}
+
+function bracketMeaning(before: BracketStanding, after: BracketStanding, limits: readonly LimitNote[]): ChangeMeaning {
+  const has = (meaning: LimitNote['meaning']) => limits.some((l) => l.meaning === meaning);
+  if (after.state === 'ok') return before.state === 'ok' ? 'neutral' : 'restored';
+  if (after.state === 'over') {
+    if (before.state !== 'over' || has('violation')) return 'violation';
+    if (after.estimate !== before.estimate) return after.estimate < before.estimate ? 'closer' : 'further';
+    if (has('further')) return 'further';
+    return has('closer') || has('restored') ? 'closer' : 'neutral';
+  }
+  if (before.state !== 'under') return 'further';
+  if (after.estimate === before.estimate) return 'neutral';
+  return after.estimate > before.estimate ? 'closer' : 'further';
+}
+
+export function bracketImpact(before: BracketStanding, after: BracketStanding): BracketImpact {
+  const limits = after.state === 'over' ? limitNotes(before, after) : [];
+  return { state: after.state, meaning: bracketMeaning(before, after, limits), text: bracketText(before, after), limits };
+}
+
+/** Whether the score ("17 of 17 checks") would read differently. */
+export const checksMoved = (before: DeckStatsReport, after: DeckStatsReport): boolean =>
+  before.okCount !== after.okCount || before.total !== after.total;
+
+const COVERAGE_ONE: Readonly<Record<CoverageKey, string>> = {
+  boardWipes: COVERAGE.find((kind) => kind.key === 'boardWipes')?.one ?? '',
+  targetedRemoval: COVERAGE.find((kind) => kind.key === 'targetedRemoval')?.one ?? '',
+};
+
+/** What a coverage count's move is worth saying: the last one lost, or the first one gained. */
+export function coverageWords(change: CoverageChange): string | null {
+  if (change.lostLast) return `This removes your last ${COVERAGE_ONE[change.key]}.`;
+  return change.gainedFirst ? `Your first ${COVERAGE_ONE[change.key]}.` : null;
+}
+
+export interface ImpactData {
+  before: DeckStatsReport;
+  after: DeckStatsReport;
+  /** `statChanges(before, after)`. */
+  changes: readonly StatChange[];
+  /** `coverageChanges` for the same swap; null while the cards' tags aren't loaded, which claims nothing. */
+  coverage: readonly CoverageChange[] | null;
+}
+
+/** Whether no deck stat would move at all: no line, no score, no coverage count and nothing about the bracket. */
+export function statsUnchanged({ before, after, changes, coverage }: ImpactData): boolean {
+  const bracket = bracketImpact(before.bracket, after.bracket);
+  return (
+    changes.every((c) => c.key === BRACKET_LINE) &&
+    !checksMoved(before, after) &&
+    (coverage?.length ?? 0) === 0 &&
+    bracket.meaning === 'neutral' &&
+    bracket.limits.length === 0
+  );
+}
+
+export interface ImpactLine {
+  meaning: ChangeMeaning;
+  /** Which way the count moves, for an arrow. */
+  direction: 'up' | 'down' | 'none';
+  /** Short enough for the phone's docked bar. */
+  text: string;
+  /** The whole sentence, for a screen reader. */
+  full: string;
+}
+
+/** The end of the short line after a stat's name. */
+const LINE_TAGS: Partial<Record<ChangeMeaning, string>> = {
+  below: 'below range',
+  above: 'above range',
+  further: 'further off',
+  restored: 'back in range',
+  closer: 'closer',
+};
+
+const PREVIEW_LEAD = 'If you swap:';
+
+const bracketLine = (meaning: ChangeMeaning, text: string): ImpactLine => ({
+  meaning,
+  direction: 'none',
+  text,
+  full: `${PREVIEW_LEAD} ${text}.`,
+});
+
+function statLine(change: StatChange): ImpactLine {
+  const moved = change.to !== change.from;
+  const direction = change.to > change.from ? 'up' : change.to < change.from ? 'down' : 'none';
+  // The curve counts cards out of place, which a bare pair of numbers would not say.
+  const numbers = moved && change.key !== CURVE_LINE;
+  const name = numbers ? `${change.label} ${change.from} → ${change.to},` : change.label;
+  const said = numbers ? `${change.label} ${change.from} to ${change.to},` : `${change.label},`;
+  const words = MEANING_WORDS[change.meaning]?.toLowerCase() ?? '';
+  return {
+    meaning: change.meaning,
+    direction,
+    text: `${name} ${LINE_TAGS[change.meaning] ?? ''}`,
+    full: `${PREVIEW_LEAD} ${said} ${words}.`,
+  };
+}
+
+/**
+ * The one thing to say about a swap, the first of: the bracket broken, a line falling below its range, the last card of
+ * a coverage lost, a line rising above, one moving further off, one back in range, one closer. With none of those, the
+ * score when it moves.
+ */
+export function impactLine(data: ImpactData): ImpactLine {
+  const { before, after, changes, coverage } = data;
+  const bracket = bracketImpact(before.bracket, after.bracket);
+  const stats = changes.filter((c) => c.key !== BRACKET_LINE);
+  // A green arrow beside "Still over" would read as a contradiction: the line says which way the deck moves instead.
+  const bracketWords = bracket.meaning === 'closer' ? `Closer to bracket ${after.bracket.chosen}` : bracket.text;
+  const bracketAt = (meaning: ChangeMeaning) => (bracket.meaning === meaning ? bracketLine(meaning, bracketWords) : null);
+  const statAt = (meaning: ChangeMeaning) => {
+    const change = stats.find((c) => c.meaning === meaning);
+    return change ? statLine(change) : null;
+  };
+  const violation = (): ImpactLine | null => {
+    if (bracket.meaning !== 'violation') return null;
+    const wasOver = before.bracket.state === 'over';
+    const line = bracketLine('violation', wasOver ? 'Breaks another bracket limit' : bracket.text);
+    // The screen reader also hears which limits; a deck already over is told by those alone.
+    const limits = bracket.limits.filter((l) => l.meaning === 'violation').map((l) => `${l.text}.`);
+    if (limits.length === 0) return line;
+    return { ...line, full: wasOver ? `${PREVIEW_LEAD} ${limits.join(' ')}` : `${line.full} ${limits.join(' ')}` };
+  };
+  const lost = (): ImpactLine | null => {
+    const change = coverage?.find((c) => c.lostLast);
+    if (!change) return null;
+    const one = COVERAGE_ONE[change.key];
+    return {
+      meaning: 'further',
+      direction: 'down',
+      text: `Removes your last ${one}`,
+      full: `${PREVIEW_LEAD} this removes your last ${one}.`,
+    };
+  };
+
+  const picked =
+    violation() ??
+    statAt('below') ??
+    lost() ??
+    statAt('above') ??
+    bracketAt('further') ??
+    statAt('further') ??
+    bracketAt('restored') ??
+    statAt('restored') ??
+    bracketAt('closer') ??
+    statAt('closer');
+  if (picked) return picked;
+
+  const quiet = (text: string, full: string): ImpactLine => ({ meaning: 'neutral', direction: 'none', text, full });
+  const now = `${after.okCount} of ${after.total}`;
+  if (checksMoved(before, after)) {
+    const was = `${before.okCount} of ${before.total}`;
+    return quiet(`${was} checks → ${now}`, `${PREVIEW_LEAD} ${now} checks passed, from ${was}.`);
+  }
+  // Counts that move inside their ranges are a change, just not one that matters.
+  if (!statsUnchanged(data)) return quiet(`Still ${now} checks passed`, `${PREVIEW_LEAD} still ${now} checks passed.`);
+  return quiet('No change to your stats', `${PREVIEW_LEAD} no change to your deck stats.`);
+}
