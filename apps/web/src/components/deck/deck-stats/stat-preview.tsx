@@ -1,13 +1,23 @@
 "use client";
 
 import { createContext, useContext, useEffect, type ReactNode } from "react";
-import type { CardSummary } from "@mtg/core/contract";
+import type { CardSummary, CorpusEvidence, SwapSuggestion } from "@mtg/core/contract";
 import type { StatChip } from "./stat-chips";
+
+/** What Swap's Deck impact reads of the pair on screen beyond the two cards. */
+export interface SwapOnScreen {
+  /** The replacement on screen, as suggested: its play data and whether the collection has it. */
+  suggestion: SwapSuggestion;
+  /** The deck card's play data. */
+  targetCorpus: CorpusEvidence | null;
+}
 
 /** The answer on screen: the card it would put in, the card it would take out. Either may be absent. */
 export interface StatPreview {
   add: CardSummary | null;
   remove: CardSummary | null;
+  /** Only on Swap. */
+  swap?: SwapOnScreen | undefined;
 }
 
 interface StatPreviewValue {
@@ -31,17 +41,19 @@ export function StatPreviewProvider({ onChange, chipsFor, children }: StatPrevie
  * Called by a step while it shows one card: Deck stats previews accepting it until the card changes or the step leaves.
  * Outside a provider (the card rater) it does nothing.
  */
-export function useStatPreview(add: CardSummary | null, remove: CardSummary | null) {
+export function useStatPreview(add: CardSummary | null, remove: CardSummary | null, swap?: SwapOnScreen) {
   const set = useContext(Preview)?.onChange;
   const addId = add?.id ?? null;
   const removeId = remove?.id ?? null;
+  // The suggestion is one object for as long as its list is, and a list fetched again may say something new about it.
+  const suggestion = swap?.suggestion;
   useEffect(() => {
     if (!set) return;
-    set(addId === null && removeId === null ? null : { add, remove });
+    set(addId === null && removeId === null ? null : { add, remove, swap });
     return () => set(null);
     // The cards are read when their ids change; a new object for the same card changes nothing.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [set, addId, removeId]);
+  }, [set, addId, removeId, suggestion]);
 }
 
 /** The chips any card would get, for choosing which card to show first; null outside a provider. */

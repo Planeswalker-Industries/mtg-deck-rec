@@ -151,7 +151,7 @@ function Comparison({ target, selected, commanderCount }: { target: CardSummary;
               ? `New card: only ${selected.corpus.commanderDeckCount.toLocaleString("en-US")} deck${selected.corpus.commanderDeckCount === 1 ? "" : "s"} could have played it so far`
               : selected.corpus.pooled
                 ? `Played in ${formatPercent(selected.corpus.inclusionRate)} of decks with ${commanderCount > 1 ? "these commanders, counting decks that share one" : "this commander, counting its other pairings"}`
-                : `Played in ${formatPercent(selected.corpus.inclusionRate)} of ${selected.corpus.commanderDeckCount.toLocaleString("en-US")} decks ${selected.corpus.scope === "commander" ? "with this commander" : "in these colors"}`}
+                : `Played in ${formatPercent(selected.corpus.inclusionRate)} of ${selected.corpus.commanderDeckCount.toLocaleString("en-US")} decks ${selected.corpus.scope === "commander" ? "with this commander" : "in these colours"}`}
         </span>
       </div>
       {selected.functionalTwin ? (

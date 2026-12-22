@@ -267,7 +267,10 @@ export interface DeckImpactProps extends DeckImpactData {
   commanderName: string | null;
   /** A collection is in use: without one, nothing says whether a card is owned. */
   hasCollection: boolean;
-  onAllStats: () => void;
+  /** Opens all of Deck stats; null for a deck with none to open. */
+  onAllStats: (() => void) | null;
+  /** In the phone's sheet, whose title already says "Deck impact" and which the tour doesn't point at. */
+  inSheet?: boolean;
 }
 
 /**
@@ -286,6 +289,7 @@ export function DeckImpact({
   commanderName,
   hasCollection,
   onAllStats,
+  inSheet = false,
 }: DeckImpactProps) {
   const heading = useId();
   const manaValue = manaValueChange(target, suggestion.card);
@@ -296,10 +300,16 @@ export function DeckImpact({
   const hasRows = manaValue !== null || lines.length > 0 || covered.length > 0;
 
   return (
-    <section aria-labelledby={heading} className="flex flex-col gap-4">
-      <h2 id={heading} data-tour={IMPACT_TOUR} className={SECTION_TITLE}>
-        Deck impact
-      </h2>
+    <section
+      aria-labelledby={inSheet ? undefined : heading}
+      aria-label={inSheet ? "What the swap would change" : undefined}
+      className="flex flex-col gap-4"
+    >
+      {!inSheet && (
+        <h2 id={heading} data-tour={IMPACT_TOUR} className={SECTION_TITLE}>
+          Deck impact
+        </h2>
+      )}
       {hasRows && (
         <table className="w-full border-collapse text-sm">
           <caption className="sr-only">
@@ -345,9 +355,11 @@ export function DeckImpact({
           { card: suggestion.card, words: popularityText(suggestion.corpus, commanderName) },
         ]}
       />
-      <Button type="button" variant="link" size="lg" className="self-start px-0" onClick={onAllStats}>
-        View all deck stats
-      </Button>
+      {onAllStats && (
+        <Button type="button" variant="link" size="lg" className="self-start px-0" onClick={onAllStats}>
+          View all deck stats
+        </Button>
+      )}
     </section>
   );
 }

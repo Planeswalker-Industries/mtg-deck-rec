@@ -15,8 +15,6 @@ A ticket is a `### Tnnn: Title` heading, one line `Area · note`, then what is l
 
 Deck journey · Owner, 2026-12-21: Fix becomes Review, an overview of the deck whether it passes or not; Swap becomes one clear card-against-card decision with its effect on the deck beside it
 
-- [ ] **Swap:** the comparison, Deck impact, and the same on the phone's docked bar
-- [ ] **Comparison sentences:** what a swap gains and loses, only where the cards' tags and text show it
 - [ ] **Tours, docs and end-to-end specs** match the new pages
 
 ### T130: Combos at 100 cards

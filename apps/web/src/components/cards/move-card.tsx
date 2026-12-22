@@ -21,6 +21,15 @@ const BROWSE_BUTTON = "relative after:absolute after:-inset-2 aria-disabled:curs
 const BROWSE_IN = { group: "Replacement options", previous: "Previous option", next: "Next option" };
 const BROWSE_OUT = { group: "Cards to take out", previous: "Previous card to take out", next: "Next card to take out" };
 
+/**
+ * The card's width, and its image's `sizes`: the usual one, and Swap's, as wide as leaves the first comparison sentence
+ * above the buttons on a 900 px tall window.
+ */
+const MOVE_CARD = "max-w-28 sm:max-w-52";
+const CARD_SIZES = "(max-width: 640px) 40vw, 208px";
+export const MOVE_CARD_LARGE = "max-w-28 sm:max-w-56";
+export const LARGE_CARD_SIZES = "(max-width: 640px) 40vw, 224px";
+
 export interface MoveBrowse {
   canPrevious: boolean;
   canNext: boolean;
@@ -32,6 +41,10 @@ export interface MoveBrowse {
  * One side of a swap, as Fix and Swap lay it out side by side: OUT or IN in its job's colour (the word alone, owner
  * 2026-11-24), the card, its name, and a note under it. The card going out reads quieter than the one coming in. How many options
  * there are isn't shown (owner, 2026-11-24): it doesn't help the choice.
+ *
+ * Swap is a comparison rather than a trade already decided on, so it passes its own `label` ("In your deck",
+ * "Suggested"): the words are in plain ink, since neither card is a good or bad result, and both cards are shown at
+ * full colour to be read against each other. `large` gives the card more room from `sm` up, for reading its text.
  *
  * `browse` puts ‹ › either side of the word, to go through the options (on the card going in) or the cards to take
  * out (on the card going out). `nav` adds a row between the word and the card
@@ -51,6 +64,8 @@ export function MoveCard({
   swipe,
   tourTarget,
   deal = true,
+  label,
+  large = false,
 }: {
   card: CardSummary;
   side: "out" | "in";
@@ -61,15 +76,17 @@ export function MoveCard({
   swipe?: BrowseSwipeBind;
   tourTarget?: string;
   deal?: boolean;
+  label?: string;
+  large?: boolean;
 }) {
-  const word = side === "out" ? "Out" : "In";
+  const word = label ?? (side === "out" ? "Out" : "In");
   const face = {
     card,
     variant: "normal",
     alt: `${word}: ${card.name}`,
-    sizes: "(max-width: 640px) 40vw, 208px",
+    sizes: large ? LARGE_CARD_SIZES : CARD_SIZES,
     eager: true,
-    className: side === "out" ? "opacity-80 saturate-50" : undefined,
+    className: side === "out" && label === undefined ? "opacity-80 saturate-50" : undefined,
   } as const;
   const names = side === "out" ? BROWSE_OUT : BROWSE_IN;
   return (
@@ -79,7 +96,8 @@ export function MoveCard({
       <div
         role={browse ? "group" : undefined}
         aria-label={browse ? names.group : undefined}
-        className="grid min-h-11 w-full grid-cols-[1fr_auto_1fr] items-center gap-2"
+        // A label of its own is longer than "Out": on a phone the ‹ › sit closer to it.
+        className={cn("grid min-h-11 w-full grid-cols-[1fr_auto_1fr] items-center", label === undefined ? "gap-2" : "gap-1 sm:gap-2")}
       >
         {browse && (
           <Button
@@ -94,7 +112,13 @@ export function MoveCard({
             <ChevronLeft aria-hidden className="size-4" />
           </Button>
         )}
-        <span className={cn("col-start-2 text-sm font-semibold tracking-wide uppercase", side === "out" ? "text-cut" : "text-add")}>
+        <span
+          className={cn(
+            "col-start-2 text-sm font-semibold",
+            // A label of its own wraps rather than push its column wider on the narrowest phones.
+            label === undefined ? cn("tracking-wide uppercase", side === "out" ? "text-cut" : "text-add") : "text-center leading-tight",
+          )}
+        >
           {word}
         </span>
         {browse && (
@@ -113,7 +137,7 @@ export function MoveCard({
       </div>
       {nav !== undefined && <div className="-my-1.5 flex min-h-11 items-center justify-center">{nav}</div>}
       {/* The width is capped so both cards, the chips and the buttons fit a phone above the Deck stats footer. */}
-      <div data-tour={tourTarget} {...swipe} className={cn("relative w-full max-w-28 sm:max-w-52", swipe?.className)}>
+      <div data-tour={tourTarget} {...swipe} className={cn("relative w-full", large ? MOVE_CARD_LARGE : MOVE_CARD, swipe?.className)}>
         <ZoomableCard card={card}>
           {/* The journey's cards turn over on every browse, a cached face included (owner, 2026-12-10). */}
           {deal ? <DealtCard {...face} alwaysTurn /> : <CardImage {...face} />}

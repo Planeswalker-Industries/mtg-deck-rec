@@ -9,6 +9,8 @@ import { notifyTour, useTour } from "@/components/tour/tour-provider";
 import { LevelBadge, ScoreResult } from "./level";
 import { DeckStatsPanel, type StatAction } from "./deck-stats-panel";
 import { MoneySlot } from "./budget-row";
+import { DeckImpact, DeckImpactLine } from "../swap/deck-impact";
+import type { SwapImpact } from "../swap/use-swap-impact";
 
 /** A drag this far up the footer opens the sheet; shorter is a tap. */
 const SWIPE_OPEN_PX = 24;
@@ -19,6 +21,9 @@ const DECK_STATS_TOUR = "deck-stats";
 const BAR_TARGET = "deck-stats.bar";
 
 type PanelProps = ComponentProps<typeof DeckStatsPanel>;
+
+/** What the sheet shows: nothing (shut), Swap's Deck impact, or all of Deck stats. */
+export type StatsSheetView = "closed" | "impact" | "stats";
 
 /**
  * Phones and tablets: a docked bar at the foot of the screen with the deck's level, opening the full readout as a
@@ -39,10 +44,37 @@ type PanelProps = ComponentProps<typeof DeckStatsPanel>;
  *
  * The first time the player opens the sheet on their own, it stays shut and the Deck stats tour runs instead (owner,
  * 2026-11-24). The tour ends on opening it, by swipe or tap.
+ *
+ * On Swap (`onSwap`) the bar is Deck impact's one line while a pair is on screen (`impact`), and opens the whole
+ * comparison, with all of Deck stats a button under it. Swap's bar has no Deck stats tour. The host may hold what the
+ * sheet shows (`view`), so Swap's side sheet can open Deck stats from lg, where the bar itself is hidden.
  */
-export function DeckStatsFooter({ className, dock, ...panel }: PanelProps & { className?: string; dock: "lg" | "xl" }) {
+export function DeckStatsFooter({
+  className,
+  dock,
+  onSwap = false,
+  impact = null,
+  view: heldView,
+  onViewChange,
+  ...panel
+}: PanelProps & {
+  className?: string;
+  dock: "lg" | "xl";
+  onSwap?: boolean;
+  impact?: SwapImpact | null;
+  view?: StatsSheetView;
+  onViewChange?: (view: StatsSheetView) => void;
+}) {
   const { report, after } = panel;
-  const [open, setOpen] = useState(false);
+  const [ownView, setOwnView] = useState<StatsSheetView>("closed");
+  const view = heldView ?? ownView;
+  const setView = onViewChange ?? setOwnView;
+  const open = view !== "closed";
+  const setOpen = (next: boolean) => setView(next ? (impact ? "impact" : "stats") : "closed");
+  /** The pair Deck impact compares, while the sheet shows it; a pair that has gone leaves all of Deck stats. */
+  const compared = view === "impact" ? impact : null;
+  const title = compared ? "Deck impact" : "Deck stats";
+  const closeButton = useRef<HTMLButtonElement>(null);
   // An action opens a step under the sheet, so the sheet closes first; left open it would hide what the action did.
   const closing = (action: StatAction | null | undefined): StatAction | null =>
     action
@@ -64,7 +96,7 @@ export function DeckStatsFooter({ className, dock, ...panel }: PanelProps & { cl
   const swiped = useRef(false);
   const { startNow } = useTour();
   const openSheet = () => {
-    if (startNow(DECK_STATS_TOUR)) return;
+    if (!onSwap && startNow(DECK_STATS_TOUR)) return;
     setOpen(true);
     // A tap opens the sheet as a swipe does, so it answers the tour's Swipe up step too.
     notifyTour(BAR_TARGET, "swipe");
@@ -75,11 +107,14 @@ export function DeckStatsFooter({ className, dock, ...panel }: PanelProps & { cl
       <div data-deck-stats-dock={dock} className={cn("fixed inset-x-0 bottom-0 z-40 border-t border-seam bg-sleeve", className)}>
         <button
           type="button"
-          data-tour={BAR_TARGET}
+          data-tour={onSwap ? undefined : BAR_TARGET}
           aria-expanded={open}
           // The sheet is only in the document while open, so the reference is too.
           aria-controls={open ? "deck-stats-sheet" : undefined}
-          className="page-column grid min-h-12 w-full cursor-pointer touch-none grid-cols-[1fr_auto_1fr] items-center gap-3 px-4 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
+          className={cn(
+            "page-column min-h-12 w-full cursor-pointer touch-none items-center gap-3 px-4 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary",
+            impact ? "flex justify-between" : "grid grid-cols-[1fr_auto_1fr]",
+          )}
           onPointerDown={(e) => {
             // Captured, so a mouse drag that leaves the bar still ends here.
             e.currentTarget.setPointerCapture(e.pointerId);
@@ -103,21 +138,43 @@ export function DeckStatsFooter({ className, dock, ...panel }: PanelProps & { cl
             else openSheet();
           }}
         >
-          <span className="flex items-center gap-1 justify-self-start text-base font-semibold text-primary">
-            Deck stats
-            {report.bracket.state === "under" && (
-              <TriangleAlert role="img" aria-label={`Under bracket ${report.bracket.chosen}`} className="size-4 shrink-0 text-warning" />
-            )}
-          </span>
-          {panel.money ? <MoneySlot money={panel.money} /> : <span />}
-          <span data-tour="deck-stats.score" className="flex shrink-0 items-center gap-2 justify-self-end">
-            {after ? (
-              <ScoreResult okCount={after.okCount} total={after.total} now={report.okCount} level={report.level} />
-            ) : (
-              <LevelBadge level={report.level} okCount={report.okCount} total={report.total} compact />
-            )}
-            <ChevronUp aria-hidden className="size-5 text-primary" />
-          </span>
+          {impact ? (
+            <>
+              <span className="flex shrink-0 flex-col items-start leading-tight">
+                <span className="text-base font-semibold text-primary">Deck impact</span>
+                {/* Read out with the line itself, which says it in full. */}
+                <span aria-hidden className="text-xs text-muted-foreground">
+                  If you swap
+                </span>
+              </span>
+              <span className="flex min-w-0 items-center gap-2">
+                <DeckImpactLine {...impact} />
+                <ChevronUp aria-hidden className="size-5 shrink-0 text-primary" />
+              </span>
+            </>
+          ) : (
+            <>
+              <span className="flex items-center gap-1 justify-self-start text-base font-semibold text-primary">
+                Deck stats
+                {report.bracket.state === "under" && (
+                  <TriangleAlert
+                    role="img"
+                    aria-label={`Under bracket ${report.bracket.chosen}`}
+                    className="size-4 shrink-0 text-warning"
+                  />
+                )}
+              </span>
+              {panel.money ? <MoneySlot money={panel.money} /> : <span />}
+              <span data-tour="deck-stats.score" className="flex shrink-0 items-center gap-2 justify-self-end">
+                {after ? (
+                  <ScoreResult okCount={after.okCount} total={after.total} now={report.okCount} level={report.level} />
+                ) : (
+                  <LevelBadge level={report.level} okCount={report.okCount} total={report.total} compact />
+                )}
+                <ChevronUp aria-hidden className="size-5 text-primary" />
+              </span>
+            </>
+          )}
         </button>
       </div>
       <Drawer closeOnBack open={open} onOpenChange={setOpen}>
@@ -131,8 +188,9 @@ export function DeckStatsFooter({ className, dock, ...panel }: PanelProps & { cl
           className="flex max-h-[75lvh] flex-col overflow-hidden p-0"
         >
           <button
+            ref={closeButton}
             type="button"
-            aria-label="Close deck stats"
+            aria-label={`Close ${title.toLowerCase()}`}
             className="mx-auto flex min-h-12 w-full shrink-0 cursor-pointer touch-none items-center justify-between gap-3 border-b border-seam bg-sleeve px-4 pt-2 pb-1 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
             onPointerDown={(e) => {
               e.currentTarget.setPointerCapture(e.pointerId);
@@ -146,12 +204,27 @@ export function DeckStatsFooter({ className, dock, ...panel }: PanelProps & { cl
           >
             {/* A span, not the default h2: a heading can't sit inside a button. It still names the dialog. */}
             <DrawerTitle asChild>
-              <span>Deck stats</span>
+              <span>{title}</span>
             </DrawerTitle>
             <ChevronDown aria-hidden className="size-5 text-primary" />
           </button>
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-4 pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
-            <DeckStatsPanel {...panel} {...actions} />
+            {/* From lg Swap's side sheet opens this across a wide screen, so the readout keeps a readable width. */}
+            <div className={cn(onSwap && "lg:mx-auto lg:max-w-xl")}>
+              {compared ? (
+                <DeckImpact
+                  {...compared}
+                  inSheet
+                  onAllStats={() => {
+                    setView("stats");
+                    // The button pressed goes with the comparison: focus stays in the sheet, on its handle.
+                    closeButton.current?.focus();
+                  }}
+                />
+              ) : (
+                <DeckStatsPanel {...panel} {...actions} />
+              )}
+            </div>
           </div>
         </DrawerContent>
       </Drawer>

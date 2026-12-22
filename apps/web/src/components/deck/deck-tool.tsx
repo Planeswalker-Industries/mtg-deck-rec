@@ -74,7 +74,7 @@ import { TopDeckCredit } from "./topdeck-credit";
 import { BuildView, OPENING_COPY } from "./build/build-view";
 import { buildEntries, useDeckBuild, type BuildState } from "./build/use-deck-build";
 import { ToolDeckEditor, type EditorHandle } from "@/components/deckbuilder/tool-deck-editor";
-import { DeckStatsFooter } from "./deck-stats/deck-stats-footer";
+import { DeckStatsFooter, type StatsSheetView } from "./deck-stats/deck-stats-footer";
 import { DeckStatsRail } from "./deck-stats/deck-stats-rail";
 import type { StatAction } from "./deck-stats/deck-stats-panel";
 import { useDeckStats } from "./deck-stats/use-deck-stats";
@@ -84,6 +84,7 @@ import { AddPhase } from "./journey/add-phase";
 import { CutPhase } from "./journey/cut-phase";
 import { FixPhase } from "./journey/fix-phase";
 import { JourneyStepper } from "./journey/journey-stepper";
+import { SIDE_SHEETS } from "./journey/sheet-layout";
 import { ReplacePhase } from "./journey/replace-phase";
 import { ReviewPhase, roundInIds } from "./journey/review-phase";
 import { CopySaveStatus, RoundControls, RoundSaveButton, StepStatusSlot, type CopyState, type RoundSave } from "./journey/round-bar";
@@ -91,6 +92,8 @@ import { useDeckJourney, type DeckJourney } from "./journey/use-deck-journey";
 import { useFix } from "./journey/use-fix";
 import { useCollectionSource } from "@/components/collection/use-collection-source";
 import { useCommanderLookup } from "./use-commander-lookup";
+import { SwapSide } from "./swap/swap-side";
+import { useSwapImpact } from "./swap/use-swap-impact";
 import { useDeckGroups } from "./use-deck-groups";
 import { CommanderPick } from "./commander-pick";
 import { useDeckTool, type SubmitOutcome } from "./use-deck-tool";
@@ -522,7 +525,7 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
           },
         }
       : null;
-  /** The card on screen in a swipe view, which Deck stats previews answering. */
+  /** The card on screen in a swipe view, which Deck stats previews answering (and on Swap, Deck impact). */
   const [statPreview, setStatPreview] = useState<StatPreview | null>(null);
   const tallyOf = (card: CardSummary | null) =>
     card && analysis ? toTallyCard(card, card.roles ?? analysis.cardRoles[card.id] ?? []) : null;
@@ -533,6 +536,17 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [statPreview, journey.tally, context?.bracket, tool.statChoices, journey.overBracketAdds],
   );
+  /** Swap's Deck impact for the pair on screen: beside the cards from lg, in the docked bar below. */
+  const swapImpact = useSwapImpact({
+    analysis,
+    entries: journey.after,
+    report: deckStats,
+    after: previewReport,
+    preview: statPreview,
+    hasCollection: journey.add.hasCollection,
+  });
+  /** What the Deck stats sheet shows; Swap's side sheet opens it too. */
+  const [statsSheet, setStatsSheet] = useState<StatsSheetView>("closed");
   /** The Deck stats lines a card in and a card out would move: the chips shown by the card on screen. */
   const chipsFor = (add: CardSummary | null, remove: CardSummary | null) =>
     deckStats ? statChips(deckStats, tallyOf(add), tallyOf(remove)) : [];
@@ -1166,6 +1180,8 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
   );
   /** Review (phase `fix`) lays out its own two sheets, in place of the step's sheet and the Deck stats rail. */
   const onReview = journey.state?.phase === "fix";
+  /** Swap has two sheets of its own too: the pair, and Deck impact where the rail would be. */
+  const onSwap = journey.state?.phase === "replace";
   /** The docked Deck stats bar: not over Review's overview, which says the same things. */
   const statsDocked = statsPanel !== null && !(onReview && fix.correction === null);
 
@@ -1592,11 +1608,12 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
                   {/* While a round is on screen the site alert stands still, and News is hidden. */}
                   <DeckWorkspaceMark />
                   <StepStatusSlot value={statusSlot}>
-                    {/* Finish carries its own Deck stats sheet and Review is one, so from lg the rail steps aside on both. */}
+                    {/* Finish carries its own Deck stats sheet, Review is one and Swap has Deck impact: from lg the rail steps
+                        aside on all three. */}
                     <div
                       className={cn(
                         statsDocked && DECK_STATS_DOCK,
-                        statsPanel && !onReview && journey.state.phase !== "review" && WITH_STATS_RAIL,
+                        statsPanel && !onReview && !onSwap && journey.state.phase !== "review" && WITH_STATS_RAIL,
                       )}
                     >
                       {/* scroll-mt clears the sticky deck bar when "Pick cuts" brings the steps back into view. */}
@@ -1637,43 +1654,47 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
                           />
                         )}
                         {journey.state.phase !== "review" && journey.state.phase !== "fix" && (
-                          <Sheet as="div" padding="compact" inset className="flex flex-col gap-3">
-                            {/* Swap sets the round's controls apart from the pair below with a seam. */}
-                            {journey.state.phase === "replace" ? (
-                              <div className="border-b border-seam pb-2">{roundControls}</div>
-                            ) : (
-                              roundControls
-                            )}
-                            {journey.state.phase === "cut" && (
-                              <CutPhase
-                                journey={journey}
-                                cutState={tool.cut}
-                                view={view}
-                                deckGroups={deckGroups}
-                                trim={deckStats && analysis ? { stats: deckStats.stats, cardRoles: analysis.cardRoles } : undefined}
-                                onShowList={() => changeView("list")}
+                          // Swap sets the step's sheet beside Deck impact, as Review's two sheets sit.
+                          <div className={onSwap ? SIDE_SHEETS : "contents"}>
+                            <Sheet as="div" padding="compact" inset className="flex min-w-0 flex-col gap-3">
+                              {/* Swap sets the round's controls apart from the pair below with a seam. */}
+                              {onSwap ? <div className="border-b border-seam pb-2">{roundControls}</div> : roundControls}
+                              {journey.state.phase === "cut" && (
+                                <CutPhase
+                                  journey={journey}
+                                  cutState={tool.cut}
+                                  view={view}
+                                  deckGroups={deckGroups}
+                                  trim={deckStats && analysis ? { stats: deckStats.stats, cardRoles: analysis.cardRoles } : undefined}
+                                  onShowList={() => changeView("list")}
+                                />
+                              )}
+                              {journey.state.phase === "add" && (
+                                <AddPhase
+                                  journey={journey}
+                                  view={view}
+                                  roles={deckStats?.stats.filter((stat) => stat.group === "roles") ?? []}
+                                  onShowUnowned={() => tool.changeCollectionMode("first")}
+                                  uploadHref={
+                                    (signedIn
+                                      ? `${collectionImportHref}&ifEmpty=1`
+                                      : `/sign-in?next=${encodeURIComponent(`${collectionImportHref}&ifEmpty=1`)}`) as Route
+                                  }
+                                />
+                              )}
+                              {onSwap && <ReplacePhase journey={journey} view={view} analysis={analysis} report={deckStats} />}
+                              {context && isTournament(context.bracket, context.competitive) && journey.state.phase !== "cut" && (
+                                <TopDeckCredit />
+                              )}
+                            </Sheet>
+                            {onSwap && (
+                              <SwapSide
+                                impact={swapImpact}
+                                listView={view === "list"}
+                                onAllStats={statsPanel && (() => setStatsSheet("stats"))}
                               />
                             )}
-                            {journey.state.phase === "add" && (
-                              <AddPhase
-                                journey={journey}
-                                view={view}
-                                roles={deckStats?.stats.filter((stat) => stat.group === "roles") ?? []}
-                                onShowUnowned={() => tool.changeCollectionMode("first")}
-                                uploadHref={
-                                  (signedIn
-                                    ? `${collectionImportHref}&ifEmpty=1`
-                                    : `/sign-in?next=${encodeURIComponent(`${collectionImportHref}&ifEmpty=1`)}`) as Route
-                                }
-                              />
-                            )}
-                            {journey.state.phase === "replace" && (
-                              <ReplacePhase journey={journey} view={view} commanderKeyId={analysis.commanderKey.id} />
-                            )}
-                            {context && isTournament(context.bracket, context.competitive) && journey.state.phase !== "cut" && (
-                              <TopDeckCredit />
-                            )}
-                          </Sheet>
+                          </div>
                         )}
                         {journey.state.phase === "review" && (
                           <ReviewPhase
@@ -1693,8 +1714,20 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
                       </div>
                       {statsPanel && (
                         <>
-                          {journey.state.phase !== "review" && !onReview && <DeckStatsRail className="hidden lg:flex" {...statsPanel} />}
-                          {statsDocked && <DeckStatsFooter className="lg:hidden" dock="lg" {...statsPanel} />}
+                          {journey.state.phase !== "review" && !onReview && !onSwap && (
+                            <DeckStatsRail className="hidden lg:flex" {...statsPanel} />
+                          )}
+                          {statsDocked && (
+                            <DeckStatsFooter
+                              className="lg:hidden"
+                              dock="lg"
+                              onSwap={onSwap}
+                              impact={swapImpact}
+                              view={statsSheet}
+                              onViewChange={setStatsSheet}
+                              {...statsPanel}
+                            />
+                          )}
                         </>
                       )}
                     </div>
