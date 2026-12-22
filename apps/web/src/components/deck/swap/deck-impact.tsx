@@ -6,8 +6,8 @@ import {
   BRACKET_LINE,
   bracketImpact,
   checksMoved,
-  COVERAGE,
   coverageWords,
+  coverageWordsFor,
   CURVE_LINE,
   impactLine,
   manaValueChange,
@@ -126,7 +126,7 @@ function StatRow({ change }: { change: StatChange }) {
 function CoverageRow({ change }: { change: CoverageChange }) {
   const words = coverageWords(change);
   return (
-    <Row label={COVERAGE.find((kind) => kind.key === change.key)?.label ?? change.key} from={change.from} to={change.to}>
+    <Row label={coverageWordsFor(change.key).label} from={change.from} to={change.to}>
       {words && <Note look={change.lostLast ? lookOf("further", "down") : null}>{words}</Note>}
     </Row>
   );

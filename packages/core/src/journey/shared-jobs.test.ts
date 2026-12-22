@@ -41,7 +41,7 @@ describe('sharedJobWords', () => {
   });
 
   it('leaves out spot removal under Targeted removal', () => {
-    expect(sharedJobWords(exact(spot, sweeper), 'Targeted removal', roles)).toEqual(['wipes the board']);
+    expect(sharedJobWords(exact(spot, sweeper), 'Targeted removal', roles)).toEqual(['removes many at once']);
   });
 
   it("leaves out a role heading's own tag, and only that", () => {
@@ -52,7 +52,7 @@ describe('sharedJobWords', () => {
 
   it('names a looser match by what the two share', () => {
     const looser = [{ candidateTag: oneSided, via: sweeper, distance: 1 }];
-    expect(sharedJobWords(looser, null, roles)).toEqual(['wipes the board']);
+    expect(sharedJobWords(looser, null, roles)).toEqual(['removes many at once']);
     expect(sharedJobWords(looser, 'Board wipes', roles)).toEqual([]);
   });
 });

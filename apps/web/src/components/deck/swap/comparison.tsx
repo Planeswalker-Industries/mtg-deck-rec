@@ -5,6 +5,7 @@ import { ChevronDown, ChevronUp } from "lucide-react";
 import type { CardId, CardRules, CardSummary, CutReason, SwapSuggestion, TagRef } from "@mtg/core/contract";
 import {
   compareSentences,
+  isSweeper,
   popularityText,
   sentenceText,
   sharedCoverage,
@@ -12,6 +13,7 @@ import {
   shownSentences,
   type SentenceCard,
   type StatLine,
+  type SweeperOf,
   type TagsOf,
 } from "@mtg/core/journey";
 import { cn } from "cn";
@@ -19,6 +21,7 @@ import { Button } from "@/components/ui/button";
 import { displayName } from "@/lib/cards";
 import { PHONE_HIT_AREA } from "@/lib/constants";
 import { cutReasonShortLabel } from "@/lib/labels";
+import { sweeperFrom } from "@/lib/sweepers";
 import type { RaterTarget } from "../use-swipe-rater";
 
 /**
@@ -40,9 +43,9 @@ export interface SwapFacts {
 }
 
 /**
- * The most specific job both cards do: board wipes or targeted removal by their tags, else a role both fill. Null while
- * the tags are on their way, so nothing is claimed and then taken back; with tags that couldn't be loaded, the roles
- * alone answer.
+ * The most specific job both cards do: mass removal (by its kind, when both are of one) or targeted removal by their
+ * tags, else a role both fill. Null while the tags, or two sweepers' texts, are on their way, so nothing is claimed and
+ * then taken back; with tags that couldn't be loaded, the roles alone answer.
  */
 export function sharedJob(
   target: CardSummary,
@@ -50,9 +53,12 @@ export function sharedJob(
   tagsOf: TagsOf,
   tagsFailed: boolean,
   { roles, cardRoles }: SwapFacts,
+  sweeperOf: SweeperOf,
 ): string | null {
   if (!tagsFailed && (tagsOf(target.id) === undefined || tagsOf(incoming.id) === undefined)) return null;
-  const coverage = sharedCoverage(target.id, incoming.id, tagsOf);
+  const sweepers = [target.id, incoming.id];
+  if (sweepers.every((id) => isSweeper(tagsOf(id))) && sweepers.some((id) => sweeperOf(id) === undefined)) return null;
+  const coverage = sharedCoverage(target.id, incoming.id, tagsOf, sweeperOf);
   if (coverage) return coverage.label;
   const rolesOf = (card: CardSummary) => card.roles ?? cardRoles[card.id] ?? [];
   const [out, into] = [rolesOf(target), rolesOf(incoming)];
@@ -108,7 +114,9 @@ export function Comparison({
   const all = ready ? compareSentences(sentenceCard(outgoing, targetRules, outTags), sentenceCard(incoming, incomingRules, inTags)) : [];
   const shown = shownSentences(all);
   const rest = all.filter((sentence) => !shown.includes(sentence));
-  const heading = facts ? sharedJob(outgoing, incoming, tagsOf, tagsFailed, facts) : null;
+  const sweeperOf: SweeperOf = (id) =>
+    id === outgoing.id ? sweeperFrom(outgoing, outTags, targetRules) : sweeperFrom(incoming, inTags, incomingRules);
+  const heading = facts ? sharedJob(outgoing, incoming, tagsOf, tagsFailed, facts, sweeperOf) : null;
   const jobs = sharedJobWords(suggestion.matchedTags, heading, facts?.roles ?? []);
   const reasons: readonly CutReason[] = target.reasons ?? [];
   // From lg Deck impact, beside the cards, has both cards' popularity, so the disclosure may be left with nothing.

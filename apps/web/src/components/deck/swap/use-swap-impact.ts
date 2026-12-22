@@ -6,6 +6,7 @@ import { coverageChanges, statChanges, type DeckStatsReport } from "@mtg/core/jo
 import type { DeckEntry } from "@mtg/core/scoring";
 import { useCardTags } from "@/lib/card-tags";
 import { commanderShortName } from "@/lib/cards";
+import { useSweepers } from "@/lib/sweepers";
 import type { StatPreview } from "../deck-stats/stat-preview";
 import type { DeckImpactProps } from "./deck-impact";
 
@@ -46,12 +47,14 @@ export function useSwapImpact({
   const tagsOf = useCardTags(
     shown ? [...shown.analysis.deck.commanders, ...main.map((e) => e.cardId), shown.target.id, shown.incoming.id] : [],
   );
+  // The deck's sweepers and the pair's, commanders among `entries`: their text says which kind each is.
+  const sweeperOf = useSweepers(shown ? [...entries.map((e) => e.card), shown.target, shown.incoming] : [], tagsOf);
   if (!shown) return null;
   return {
     before: report,
     after,
     changes: report && after ? statChanges(report, after) : [],
-    coverage: coverageChanges(main, shown.analysis.deck.commanders, shown.target.id, shown.incoming.id, tagsOf),
+    coverage: coverageChanges(main, shown.analysis.deck.commanders, shown.target.id, shown.incoming.id, tagsOf, sweeperOf),
     target: shown.target,
     suggestion: shown.swap.suggestion,
     targetCorpus: shown.swap.targetCorpus,

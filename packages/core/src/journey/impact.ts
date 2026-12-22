@@ -6,8 +6,9 @@ import type { CardSummary, CorpusEvidence } from '../contract';
 import { limitOver, limitUseText, type BracketLimitUse } from '../formats/commander/bracket';
 import { isFrontLand } from '../scoring/curve';
 import { type ChangeMeaning, type StatChange } from './change';
-import { COVERAGE, type CoverageChange, type CoverageKey } from './coverage';
+import { coverageWordsFor, type CoverageChange } from './coverage';
 import { BRACKET_LINE, CURVE_LINE, type DeckStatsReport } from './deck-tally';
+import { article } from './rules-text';
 
 /** What a changed line says under its name. Nothing for a change with nothing to say. */
 export const MEANING_WORDS: Readonly<Record<ChangeMeaning, string | null>> = {
@@ -151,15 +152,33 @@ export function bracketImpact(before: BracketStanding, after: BracketStanding): 
 export const checksMoved = (before: DeckStatsReport, after: DeckStatsReport): boolean =>
   before.okCount !== after.okCount || before.total !== after.total;
 
-const COVERAGE_ONE: Readonly<Record<CoverageKey, string>> = {
-  boardWipes: COVERAGE.find((kind) => kind.key === 'boardWipes')?.one ?? '',
-  targetedRemoval: COVERAGE.find((kind) => kind.key === 'targetedRemoval')?.one ?? '',
-};
+/** "a 1-damage", "a -4/-4": how a sweeper is described when it is the only one left; null without a fixed number. */
+function onlySweeper(only: NonNullable<CoverageChange['stays']>['only']): string | null {
+  const magnitude = only?.kind === 'damage' ? only.magnitude : null;
+  if (!magnitude || magnitude.upTo || magnitude.amount === 'variable' || only?.shrinks === 'toughness') return null;
+  const words = only?.shrinks ? `-${magnitude.amount}/-${magnitude.amount}` : `${magnitude.amount}-damage`;
+  return article(words);
+}
+
+/** What losing the last of a row comes to: a few words for the phone's bar, and the sentence. */
+function loss({ key, stays }: CoverageChange): { short: string; sentence: string } {
+  const one = coverageWordsFor(key).one;
+  const short = `Removes your last ${one}`;
+  const sentence = `This removes your last ${one}.`;
+  if (!stays) return { short, sentence };
+  const only = onlySweeper(stays.only);
+  if (only !== null) return { short: `Only ${only} sweeper left`, sentence: `You'll have only ${only} sweeper left.` };
+  const others = stays.count === 1 ? 'card stays' : 'cards stay';
+  return { short, sentence: `${sentence} ${stays.count} other mass removal ${others}.` };
+}
 
 /** What a coverage count's move is worth saying: the last one lost, or the first one gained. */
 export function coverageWords(change: CoverageChange): string | null {
-  if (change.lostLast) return `This removes your last ${COVERAGE_ONE[change.key]}.`;
-  return change.gainedFirst ? `Your first ${COVERAGE_ONE[change.key]}.` : null;
+  if (change.lostLast) return loss(change).sentence;
+  if (!change.gainedFirst) return null;
+  // Short of a board wipe, a first is told as the job it is the first of.
+  const key = change.key === 'broad' || change.key === 'targetedRemoval' ? change.key : 'massRemoval';
+  return `Your first ${coverageWordsFor(key).one}.`;
 }
 
 /** What is known of a swap. Both reports are null for a deck with no stat targets, which still has its coverage. */
@@ -234,12 +253,12 @@ const NO_STATS_LINE: ImpactLine = {
 function lostLine(coverage: ImpactInput['coverage']): ImpactLine | null {
   const change = coverage?.find((c) => c.lostLast);
   if (!change) return null;
-  const one = COVERAGE_ONE[change.key];
+  const { short, sentence } = loss(change);
   return {
     meaning: 'further',
     direction: 'down',
-    text: `Removes your last ${one}`,
-    full: `${PREVIEW_LEAD} this removes your last ${one}.`,
+    text: short,
+    full: `${PREVIEW_LEAD} ${sentence.charAt(0).toLowerCase()}${sentence.slice(1)}`,
   };
 }
 

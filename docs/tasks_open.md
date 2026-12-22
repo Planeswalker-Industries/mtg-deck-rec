@@ -118,7 +118,7 @@ The admin Settings screen (`apps/web/src/lib/admin/settings.ts`) edits `app_conf
 
 ### T159: Coverage and comparison sentences left out of T158
 
-Deck journey · Review and Swap count only board wipes and targeted removal inside Removal, and say a gain or a loss only where the text or tags prove it. Card counts for the tags below are from local data, 2026-12-21
+Deck journey · Review and Swap count only mass removal and targeted removal inside Removal, and say a gain or a loss only where the text or tags prove it. Card counts for the tags below are from local data, 2026-12-21
 
 - [ ] **Artifact and enchantment removal:** the tags name both (`removal-artifact` 1,235 cards, `removal-enchantment` 1,074), all inside Removal
 - [ ] **Countermagic:** `counterspell` names it (565), but in the tags it is not under Removal (63 are also removal; the tag sits under `blue-effect`)
@@ -129,7 +129,6 @@ Deck journey · Review and Swap count only board wipes and targeted removal insi
 - [ ] **Untapped, conditional and utility lands:** `tapland` (519) and `conditional-tapland` (189, not a child of `tapland`) name lands that can enter tapped, but no tag says a land enters untapped and a missing tag is no proof; `utility-land` (718 of 1,320 lands, scry taplands among them) is too broad as it stands
 - [ ] **Targets** for any of these sub-categories only after they are validated against real decks; until then, counts alone
 - [ ] **Comparison sentences left out:** damage that depends on something, overload, other alternative costs, ward
-- [ ] **Kinds of board wipe:** tell unconditional, conditional and damage-based sweepers apart. Reference: Wail of the Nim, one damage to each creature, counts as a board wipe today
 - [ ] **The targets' population as data:** `journey/population.ts` reads it back from the label's wording; have `statTargetsFor` hand it over as structured data
 - [ ] **Split `sentences.ts`** into detection, evidence and wording before it grows
 

@@ -17,6 +17,7 @@ import {
 } from "@mtg/core/journey";
 import { isFrontLand, statCardType, type DeckEntry } from "@mtg/core/scoring";
 import { useCardTags } from "@/lib/card-tags";
+import { useSweepers } from "@/lib/sweepers";
 import type { CardsFor } from "../review/fundamentals";
 import type { DeckJourney } from "./use-deck-journey";
 
@@ -114,13 +115,15 @@ export function useReviewOverview({
   }, [analysis, after, companion, main, poolIllegalIds]);
 
   const tagsOf = useCardTags([...analysis.deck.commanders, ...main.map((e) => e.card.id)]);
-  const coverage = useMemo(
-    () =>
-      coverageCounts(
-        main.map((e) => ({ cardId: e.card.id, quantity: e.quantity })),
-        tagsOf,
-      ),
-    [main, tagsOf],
+  const sweeperOf = useSweepers(
+    main.map((e) => e.card),
+    tagsOf,
+  );
+  // Not memoised: a text arriving changes what `sweeperOf` answers, not what it is made from.
+  const coverage = coverageCounts(
+    main.map((e) => ({ cardId: e.card.id, quantity: e.quantity })),
+    tagsOf,
+    sweeperOf,
   );
 
   // The round's deck, not `journey.companion`, which holds one companion however many the deck lists.

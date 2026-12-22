@@ -11,6 +11,7 @@ import {
   type Sentence,
   type SentenceCard,
 } from './sentences';
+import { classifySweeper } from './sweepers';
 
 /** Real Tagger ids, with their slugs. */
 const TAG = {
@@ -178,6 +179,7 @@ describe('Blasphemous Act to Call Forth the Tempest', () => {
   it('reads the other way round', () => {
     expect(texts(tempest, act)).toEqual([
       'Blasphemous Act hits your creatures too, unlike Call Forth the Tempest.',
+      'Blasphemous Act deals 13 damage to each creature.',
       'Blasphemous Act can cost less for each creature on the battlefield.',
       "You lose Call Forth the Tempest's cascade.",
     ]);
@@ -221,7 +223,7 @@ describe('evidence', () => {
 
   it('makes one sentence of a tag and its parent', () => {
     const all = compareSentences(counterspell, { ...rift, tags: tags(TAG.oneSided, TAG.sweeper, TAG.removal, TAG.spot) });
-    expect(all.filter((s) => s.key === 'wipe')).toHaveLength(1);
+    expect(all.filter((s) => s.key === 'sweep')).toHaveLength(1);
     expect(new Set(all.map((s) => s.key)).size).toBe(all.length);
   });
 });
@@ -301,8 +303,9 @@ describe('properties', () => {
       expect(find(liliana, other, 'wipe')).toBeUndefined();
     }
     expect(find(wrath, liliana, 'wipe')).toMatchObject({ evidence: 'attributed', text: 'Wrath of God is a board wipe.' });
-    // With no text to read, the tag is still the word on it.
-    expect(find(unread(murder), unread(liliana), 'wipe')?.text).toBe('Liliana of the Veil is a board wipe.');
+    // With no text to read, the tag alone says nothing about which kind it is.
+    expect(find(unread(murder), unread(liliana), 'wipe')).toBeUndefined();
+    expect(find(unread(murder), unread(wrath), 'wipe')).toBeUndefined();
   });
 
   it('wipe against targeted removal', () => {
@@ -312,7 +315,9 @@ describe('properties', () => {
       evidence: 'verified',
     });
     expect(find(murder, wrath, 'wipe')?.text).toBe('Wrath of God is a board wipe. Murder removes one thing at a time.');
+    // Thirteen damage is not called a board wipe, nor proof against one: its own sentence tells the two apart.
     expect(find(wrath, act, 'wipe')).toBeUndefined();
+    expect(find(wrath, act, 'sweep')?.text).toBe('Blasphemous Act deals 13 damage to each creature.');
   });
 
   it('a wipe worded without "all" or "each" is not proven to be targeted', () => {
@@ -735,15 +740,16 @@ describe('a board wipe is what Deck impact counts', () => {
     const cards = [wrath, act, tempest, rift, murder, swords, beast, counterspell, solRing, electrickery, sweep, liliana];
     const idOf = (c: SentenceCard) => (cards.indexOf(c) + 1) as CardId;
     const tagsOf = (id: CardId) => cards[id - 1]?.tags;
-    const isCounted = (c: SentenceCard) => coverageCounts([{ cardId: idOf(c), quantity: 1 }], tagsOf)?.counts.boardWipes === 1;
+    const sweeperOf = (id: CardId) => classifySweeper(cards[id - 1]!);
+    const isCounted = (c: SentenceCard) => coverageCounts([{ cardId: idOf(c), quantity: 1 }], tagsOf, sweeperOf)?.kinds?.counts.broad === 1;
     let said = 0;
     for (const out of cards) {
       for (const into of cards.filter((c) => c !== out)) {
         const sentence = find(out, into, 'wipe');
         if (!sentence) continue;
         said++;
-        const changes = coverageChanges([{ cardId: idOf(out), quantity: 1 }], [], idOf(out), idOf(into), tagsOf);
-        const wipes = changes?.find((c) => c.key === 'boardWipes');
+        const changes = coverageChanges([{ cardId: idOf(out), quantity: 1 }], [], idOf(out), idOf(into), tagsOf, sweeperOf);
+        const wipes = changes?.find((c) => c.key === 'broad');
         // The card a gain or loss is about is counted, and when the other is verified without it the count moves.
         expect(isCounted(sentence.kind === 'gain' ? into : out), `${out.name} -> ${into.name}`).toBe(true);
         if (sentence.evidence === 'verified') {
@@ -755,7 +761,79 @@ describe('a board wipe is what Deck impact counts', () => {
   });
 });
 
+describe('mass removal told by its kind', () => {
+  const farewell = card(
+    'Farewell',
+    'Sorcery',
+    6,
+    'Choose one or more —\n• Exile all artifacts.\n• Exile all creatures.\n• Exile all enchantments.\n• Exile all graveyards.',
+    { tags: tags(TAG.sweeper) },
+  );
+  const austere = card(
+    'Austere Command',
+    'Sorcery',
+    6,
+    'Choose two —\n• Destroy all artifacts.\n• Destroy all enchantments.\n• Destroy all creatures with mana value 3 or less.\n• Destroy all creatures with mana value 4 or greater.',
+    { tags: tags(TAG.sweeper) },
+  );
+  const wail = card(
+    'Wail of the Nim',
+    'Instant',
+    3,
+    'Choose one —\n• Regenerate each creature you control.\n• Wail of the Nim deals 1 damage to each creature and each player.\nEntwine {B}',
+    { keywords: ['Entwine'], tags: tags(TAG.sweeper) },
+  );
+
+  it('says of Austere Command in place of Farewell what it can spare and what goes', () => {
+    expect(texts(farewell, austere)).toEqual([
+      'Austere Command can spare creatures by mana value.',
+      'Farewell can also exile graveyards.',
+      'Austere Command destroys instead of exiling.',
+    ]);
+    expect(shownSentences(compareSentences(farewell, austere)).map((s) => s.key)).toEqual(['spares', 'graveyards', 'exile']);
+  });
+
+  it('says it the other way round', () => {
+    expect(texts(austere, farewell)).toEqual([
+      'Austere Command can spare creatures by mana value.',
+      'Farewell can also exile graveyards.',
+      'Farewell exiles instead of destroying.',
+    ]);
+    expect(shownSentences(compareSentences(austere, farewell)).map((s) => s.key)).toEqual(['spares', 'graveyards', 'exile']);
+  });
+
+  it('claims no extra zone over a card whose text is not in', () => {
+    expect(find(unread(austere), farewell, 'graveyards')?.evidence).toBe('attributed');
+  });
+
+  it('tells one damage as one damage, never as a board wipe', () => {
+    expect(texts(wrath, wail)).toContain('Wail of the Nim can deal 1 damage to each creature.');
+    for (const other of [wrath, murder, act]) {
+      for (const text of [...texts(other, wail), ...texts(wail, other)]) expect(text).not.toMatch(/Wail[^.]*board wipe/);
+    }
+    expect(find(act, wail, 'sweep')?.text).toBe('Wail of the Nim can deal 1 damage; Blasphemous Act deals 13.');
+    expect(find(murder, act, 'sweep')).toMatchObject({ kind: 'gain', text: 'Blasphemous Act deals 13 damage to each creature.' });
+    expect(find(act, murder, 'sweep-out')).toMatchObject({ kind: 'lose' });
+  });
+
+  it('says nothing of a sweep the text narrows', () => {
+    const breath = card('Breath Weapon', 'Instant', 3, 'Breath Weapon deals 2 damage to each non-Dragon creature.', {
+      tags: tags(TAG.sweeper),
+    });
+    expect(find(murder, breath, 'sweep')).toBeUndefined();
+  });
+});
+
 describe('sentenceText', () => {
+  it('reads nothing into a face that did not come', () => {
+    const boil = card('Sundering Eruption // Volcanic Fissure', 'Sorcery // Land', 3, null);
+    const one = { oracleText: null, faces: [{ typeLine: 'Sorcery', oracleText: 'Destroy target land.' }] };
+    const text = sentenceText(boil, one);
+    expect(text).toBeNull();
+    expect(sentenceText({ ...boil, typeLine: 'Sorcery' }, one)).toBeNull();
+    expect(texts(act, { ...boil, text }).join(' ')).not.toMatch(/You lose/);
+  });
+
   const bear = { typeLine: 'Creature — Bear', keywords: [] as string[], tags: [] as TagRef[] | null };
   const rules = (oracleText: string | null, faces: RulesSource['faces'] = null): RulesSource => ({ oracleText, faces });
   const face = (oracleText: string | null | undefined, typeLine = 'Creature — Human') => ({ typeLine, oracleText });

@@ -18,6 +18,7 @@ import { displayName } from "@/lib/cards";
 import { useCardRules } from "@/lib/card-rules";
 import { useCardTags, useCardTagsRequest } from "@/lib/card-tags";
 import { CARD_IMAGES_AHEAD, SECTION_TITLE } from "@/lib/constants";
+import { sweeperFrom } from "@/lib/sweepers";
 import { StatChips, compareCardOf } from "./deck-stats/stat-chips";
 import { useStatPreview } from "./deck-stats/stat-preview";
 import { cutReasonShortLabel, emptySwapMessage } from "@/lib/labels";
@@ -246,7 +247,14 @@ export function SwipeRater({
       : [];
   const skipLabel = `Skip ${targetName}`;
   const keepLabel = `Keep ${targetName}`;
-  const job = !inRater && facts && candidate ? sharedJob(target.card, candidate.card, tagsOf, tagsError !== null, facts) : null;
+  const job =
+    !inRater && facts && candidate
+      ? sharedJob(target.card, candidate.card, tagsOf, tagsError !== null, facts, (id) =>
+          id === target.card.id
+            ? sweeperFrom(target.card, tagsOf(id), targetRules)
+            : sweeperFrom(candidate.card, tagsOf(id), candidateRules),
+        )
+      : null;
 
   /** The rater's counts over each card ("1 of 14"); the deck tool shows none (owner, 2026-11-24). */
   const cardCount = inRater ? <BrowseCount word="Card" index={rater.targetIndex} count={rater.targetCount} /> : undefined;

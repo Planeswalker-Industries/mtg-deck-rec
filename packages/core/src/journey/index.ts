@@ -19,6 +19,7 @@ export * from './listed-printings';
 export * from './app-placed';
 export * from './change';
 export * from './review';
+export * from './sweepers';
 export * from './coverage';
 export * from './sentences';
 export * from './shared-jobs';

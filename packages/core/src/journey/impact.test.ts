@@ -16,6 +16,7 @@ import {
   statsUnchanged,
   type ImpactData,
 } from './impact';
+import { UNCLEAR_SWEEPER, type Sweeper } from './sweepers';
 
 const evidence = (over: Partial<CorpusEvidence> = {}): CorpusEvidence => ({
   scope: 'commander',
@@ -57,7 +58,7 @@ const data = (before: Grade, after: Grade, coverage: CoverageChange[] | null = [
   return { before: was, after: will, changes: statChanges(was, will), coverage };
 };
 const changers = (count: number, limit = 3): BracketLimitUse => ({ key: 'gameChangers', label: 'Game Changers', count, limit });
-const lostWipe: CoverageChange = { key: 'boardWipes', from: 1, to: 0, lostLast: true, gainedFirst: false };
+const lostWipe: CoverageChange = { key: 'broad', from: 1, to: 0, lostLast: true, gainedFirst: false };
 
 describe('popularityText', () => {
   it('counts the commander’s decks', () => {
@@ -180,7 +181,52 @@ describe('coverageWords', () => {
     expect(coverageWords({ key: 'targetedRemoval', from: 0, to: 1, lostLast: false, gainedFirst: true })).toBe(
       'Your first targeted removal card.',
     );
-    expect(coverageWords({ key: 'boardWipes', from: 2, to: 1, lostLast: false, gainedFirst: false })).toBeNull();
+    expect(coverageWords({ key: 'broad', from: 2, to: 1, lostLast: false, gainedFirst: false })).toBeNull();
+  });
+
+  it('names the kind that goes, and the job where there is no kind to name', () => {
+    const lost = (key: CoverageChange['key']) => coverageWords({ ...lostWipe, key });
+    expect(lost('damage')).toBe('This removes your last damage-based sweeper.');
+    expect(lost('bounce')).toBe('This removes your last mass bounce card.');
+    expect(lost('selective')).toBe('This removes your last selective wipe.');
+    expect(lost('massRemoval')).toBe('This removes your last mass removal card.');
+    const first = (key: CoverageChange['key']) => coverageWords({ key, from: 0, to: 1, lostLast: false, gainedFirst: true });
+    expect(first('broad')).toBe('Your first board wipe.');
+    expect(first('damage')).toBe('Your first mass removal card.');
+  });
+
+  it('says what stays when the last board wipe goes and other mass removal does not', () => {
+    const damage = (amount: number | 'variable', shrinks: 'both' | null = null, upTo = false): Sweeper => ({
+      ...UNCLEAR_SWEEPER,
+      kind: 'damage',
+      magnitude: { amount, upTo },
+      shrinks,
+    });
+    const stays = (count: number, only: Sweeper | null) => coverageWords({ ...lostWipe, stays: { count, only } });
+    expect(stays(1, damage(1))).toBe("You'll have only a 1-damage sweeper left.");
+    expect(stays(1, damage(8))).toBe("You'll have only an 8-damage sweeper left.");
+    expect(stays(1, damage(4, 'both'))).toBe("You'll have only a -4/-4 sweeper left.");
+    for (const other of [damage('variable'), damage(3, null, true), UNCLEAR_SWEEPER]) {
+      expect(stays(1, other)).toBe('This removes your last board wipe. 1 other mass removal card stays.');
+    }
+    expect(stays(2, null)).toBe('This removes your last board wipe. 2 other mass removal cards stay.');
+  });
+});
+
+describe('the phone bar when the last board wipe goes', () => {
+  it('leads with what is left', () => {
+    const only: Sweeper = { ...UNCLEAR_SWEEPER, kind: 'damage', magnitude: { amount: 1, upTo: false } };
+    const coverage: CoverageChange[] = [{ ...lostWipe, stays: { count: 1, only } }];
+    expect(impactLine({ before: null, after: null, changes: [], coverage })).toMatchObject({
+      text: 'Only a 1-damage sweeper left',
+      full: "If you swap: you'll have only a 1-damage sweeper left.",
+    });
+    expect(
+      impactLine({ before: null, after: null, changes: [], coverage: [{ ...lostWipe, stays: { count: 3, only: null } }] }),
+    ).toMatchObject({
+      text: 'Removes your last board wipe',
+      full: 'If you swap: this removes your last board wipe. 3 other mass removal cards stay.',
+    });
   });
 });
 

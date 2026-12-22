@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useState, type ReactNode } from "react";
-import { COVERAGE, type CoverageCounts, type DeckStatsReport, type StatLine } from "@mtg/core/journey";
+import { COVERAGE, WIPE_KINDS, type CoverageCounts, type DeckStatsReport, type StatLine, type WipeCounts } from "@mtg/core/journey";
 import type { DeckEntry } from "@mtg/core/scoring";
 import { ChevronDown } from "lucide-react";
 import { cn } from "cn";
@@ -28,7 +28,7 @@ export function StatRow({
   line: StatLine;
   entries: readonly DeckEntry[];
   find: Finder | null;
-  /** More for the detail: the Lands row's odds, Removal's two kinds. */
+  /** More for the detail: the Lands row's odds, Removal's two kinds and mass removal's own. */
   extra?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -114,15 +114,26 @@ export function StatRows({
   );
 }
 
+/** "Board wipes 1 · Damage-based sweepers 2 (1 damage, 13 damage)"; empty when no kind is known of any. */
+const wipeKindsText = ({ counts, amounts }: WipeCounts): string =>
+  WIPE_KINDS.filter(({ key }) => counts[key] > 0)
+    .map(({ key, label }) => {
+      const numbers = key === "damage" && amounts.length > 0 ? ` (${amounts.join(", ")})` : "";
+      return `${label} ${counts[key]}${numbers}`;
+    })
+    .join(" · ");
+
 /** Removal's two kinds. A card can do both, so they don't add up to Removal's count. */
 function CoverageNote({ coverage }: { coverage: CoverageCounts }) {
+  const kinds = coverage.kinds && wipeKindsText(coverage.kinds);
   return (
     <div className="flex flex-col gap-1 text-sm">
       <dl className="flex flex-wrap gap-x-4 gap-y-1">
         {COVERAGE.map((kind) => (
-          <div key={kind.key} className="flex items-center gap-1.5">
+          <div key={kind.key} className="flex flex-wrap items-center gap-x-1.5">
             <dt>{kind.label}</dt>
             <dd className="font-mono">{coverage.counts[kind.key]}</dd>
+            {kind.key === "massRemoval" && kinds && <dd className="basis-full text-muted-foreground">{kinds}</dd>}
           </div>
         ))}
       </dl>

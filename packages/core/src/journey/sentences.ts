@@ -1,6 +1,8 @@
 import type { CardRules, TagRef } from '../contract/cards';
 import { isFrontLand } from '../scoring/add';
 import { SPOT_REMOVAL_TAG_ID, SWEEPER_TAG_ID } from './coverage';
+import { article, withoutReminders } from './rules-text';
+import { classifySweeper, type Sweeper, type SweeperRestriction } from './sweepers';
 
 /**
  * A few true sentences about what changes when one card replaces another, for Swap and the correction pairs. A fixed
@@ -72,6 +74,8 @@ interface Reading {
   permanent: boolean;
   /** What its "destroy" and "exile" clauses can take off the battlefield. */
   removals: readonly Removal[];
+  /** What kind of mass removal it is; null without the sweeper tag or its text. */
+  sweeper: Sweeper | null;
 }
 
 interface Removal {
@@ -95,18 +99,24 @@ export interface RulesSource {
 
 const isCreature = (typeLine: string): boolean => /\bCreature\b/.test(typeLine);
 
+/** How many faces a card's name or type line says it has: "Sorcery // Land" is two. */
+const facesNamed = ({ name, typeLine }: { name?: string; typeLine: string }): number =>
+  Math.max(typeLine.split(' // ').length, name?.split(' // ').length ?? 1);
+
 /**
  * The text the sentences read, every face's joined by newlines. '' is a card verified to have none: no text, no keywords,
  * no functional tag naming an ability, and a creature, the only kind of card printed blank. Null is text that should be
- * there and isn't, or hasn't loaded, so nothing is ever read from its silence. A blank face beside a printed one is
- * believed only of a creature, and only when every keyword the card has is printed on another face.
+ * there and isn't, or hasn't loaded, so nothing is ever read from its silence: a face the card is named for and the
+ * rules don't bring is such text. A blank face beside a printed one is believed only of a creature, and only when every
+ * keyword the card has is printed on another face.
  */
 export function sentenceText(
-  card: Pick<SentenceCard, 'typeLine' | 'keywords' | 'tags'>,
+  card: Pick<SentenceCard, 'typeLine' | 'keywords' | 'tags'> & { name?: string },
   rules: RulesSource | null | undefined,
 ): string | null {
   if (!rules) return null;
   const faces = rules.faces ?? [];
+  if (facesNamed(card) > 1 && faces.length < facesNamed(card)) return null;
   const textless = card.keywords.length === 0 && card.tags?.length === 0;
   if (faces.length === 0) return rules.oracleText || (textless && isCreature(card.typeLine) ? '' : null);
   const texts: string[] = [];
@@ -121,17 +131,6 @@ export function sentenceText(
   if (blank.length === faces.length) return textless ? '' : null;
   const printed = joined.toLowerCase();
   return card.keywords.every((keyword) => printed.includes(keyword.toLowerCase())) ? joined : null;
-}
-
-/** Reminder text describes rules, not this card: cascade's says "costs less", which is no cost reduction. */
-function withoutReminders(text: string): string {
-  let out = text;
-  let before = '';
-  while (before !== out) {
-    before = out;
-    out = out.replace(/\([^()]*\)/g, '');
-  }
-  return out.replace(/ +(?=\n|$)/g, '').replace(/ {2,}/g, ' ');
 }
 
 const escaped = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -203,6 +202,10 @@ function read(card: SentenceCard, label: string): Reading {
     land: isFrontLand(card.typeLine),
     permanent: !/\b(?:Instant|Sorcery)\b/.test(frontType),
     removals: removalsIn(text),
+    sweeper:
+      card.text !== null && card.tags?.some((tag) => tag.id === SWEEPER_TAG_ID)
+        ? classifySweeper({ typeLine: card.typeLine, keywords: card.keywords, text: card.text })
+        : null,
   };
 }
 
@@ -219,7 +222,7 @@ function aboutIncoming(incoming: Reading, rest: string, other?: Reading): string
   return fits ? named : `${other ? 'This one' : 'It'} ${rest}`;
 }
 
-// Board wipes
+// Mass removal
 
 const OPPONENTS_ONLY: readonly RegExp[] = [
   /\b(?:destroys?|exiles?|return) (?:all|each) (?![^.]*\bcards?\b)(?:(?!\byou (?:both )?(?:control|own)\b)[^.])*?\b(?:you don't control|your opponents control|target opponent controls)/i,
@@ -240,17 +243,10 @@ const EVERY_SIDE: readonly RegExp[] = [
 const SPARES_SOMEONE = /you don't control|opponents? controls?|player controls|you control|except|other than/i;
 /**
  * Any wording that could reach more than one card. A card with none of these is not a board wipe. Plural nouns are
- * enough to leave it unknown: "destroy the rest", "sacrifices them" and "creatures get +1/-1" are all wipes.
+ * enough to leave it unknown: "destroy the rest", "sacrifices them" and "creatures get +1/-1" are all sweeps.
  */
 const MAY_HIT_MANY =
   /\b(?:all|each|overload|cascade|storm|any number|rest|them|cop(?:y|ies)|creatures|permanents|artifacts|enchantments|planeswalkers|lands|tokens)\b|gets? [+-](?:\d+|X)\/-|gets? -|-1\/-1 counter|\bup to (?:two|three|four|five|six|x)\b|\b(?:target|that) player\b/i;
-/**
- * Wording that does remove many at once, needed before a wipe known only by its tag is said to clear the board:
- * Liliana of the Veil is tagged, but what she takes from one player is no wipe.
- */
-const MASS_REMOVAL =
-  /\b(?:destroy|exile|return|put|shuffle)s? (?:all|each)\b|\b(?:all|each) (?:[\w'-]+ ){0,2}creatures?\b|\b(?:destroy|exile|return)s? (?:any number of|the rest|them)\b|\bsacrifices? (?:all other|the rest)\b|\beach (?:player|opponent) sacrifices\b|\b(?:creatures|tokens)\b[^.]*\bgets? [-+]|^overload\b/im;
-
 function opponentsOnlyWipe(card: Reading): string | null {
   if (card.text === null) return null;
   const overloaded = card.card.keywords.includes('Overload') || /^overload\b/im.test(card.text);
@@ -265,13 +261,112 @@ const everySideWipe = (card: Reading): boolean =>
   card.text !== null &&
   card.text.split(/(?<=\.)\s+|\n/).some((sentence) => !SPARES_SOMEONE.test(sentence) && EVERY_SIDE.some((p) => p.test(sentence)));
 
-/** Only a card Deck impact counts (`coverage.ts`, by the sweeper tag) is called a board wipe, so the two never differ. */
+/**
+ * Only what Deck impact counts as a board wipe (`coverage.ts`: the sweeper tag, and text that proves it broad) is
+ * called one, so the two never differ. A tagged card of another kind is never proof against one: thirteen damage or a
+ * choice of modes may clear the board too.
+ */
 function isWipe(card: Reading): Presence {
-  const worded = opponentsOnlyWipe(card) !== null || everySideWipe(card);
-  if (tagged(card, SWEEPER_TAG_ID)) return card.text === null || worded || MASS_REMOVAL.test(card.text) ? 'yes' : 'unknown';
+  if (tagged(card, SWEEPER_TAG_ID)) return card.sweeper?.kind === 'broad' ? 'yes' : 'unknown';
   // Text that reads like a wipe without the tag, or tags not in yet: neither a wipe nor proof that it isn't one.
+  const worded = opponentsOnlyWipe(card) !== null || everySideWipe(card);
   return worded || card.card.tags === null ? 'unknown' : absentUnless(card, MAY_HIT_MANY);
 }
+
+/** Mass removal whose kind the text proves. */
+const sweeps = (card: Reading): boolean => card.sweeper !== null && card.sweeper.kind !== 'unclear';
+
+// What a damage-based or bouncing sweeper does, in the card's own numbers
+
+const DEALS =
+  /\bdeals (\d+|X) damage to (?:each (?:opponent and each )?(other )?creature(?: and (?:each )?planeswalker)?( your opponents control| you don't control| they control)?)(?: and each player)?(?=[.,]| and |$)/i;
+const SHRINKS_ALL = /\b(?:all|each) (other )?creatures? gets? -(\d+|X)\/-\2(?![\dX])/i;
+const SHRINKS_THEIRS = /\bcreatures (?:your opponents control|you don't control) gets? -(\d+|X)\/-\1(?![\dX])/i;
+/** Paid for, so it happens when its player likes, or not at all. */
+const ACTIVATED = /^[^"\n]*:/;
+
+interface Sweep {
+  /** Follows the card's name: "deals 13 damage to each creature". */
+  says: string;
+  /** The damage to every creature, where the text gives one number for it, and how the card comes to deal it. */
+  damage: { amount: number; verb: 'deals' | 'can deal' } | null;
+}
+
+/** Only what the text says in so many words: a narrower sweep ("each non-Dragon creature") gets no sentence. */
+function sweepOf(card: Reading): Sweep | null {
+  const { sweeper } = card;
+  if (sweeper?.kind === 'bounce') {
+    return { says: `${sweeper.optional ? 'can return' : 'returns'} many permanents at once`, damage: null };
+  }
+  if (sweeper?.kind !== 'damage') return null;
+  for (const line of card.lines) {
+    const can = sweeper.optional || ACTIVATED.test(line);
+    const upTo = sweeper.magnitude?.upTo === true;
+    const amount = (printed: string) => (upTo ? `up to ${sweeper.magnitude?.amount}` : printed);
+    const dealt = DEALS.exec(line);
+    if (dealt) {
+      const whom = dealt[3]?.trim();
+      // "they control" is every opponent's only when the text names the opponents.
+      if (whom === 'they control' && !/\beach opponent and\b/i.test(dealt[0])) continue;
+      const whose = whom === undefined ? '' : ' your opponents control';
+      const number = Number(dealt[1]);
+      const verb = can || upTo ? 'can deal' : 'deals';
+      return {
+        says: `${verb} ${amount(dealt[1]!)} damage to each ${dealt[2] ?? ''}creature${whose}`,
+        damage: whom === undefined && !upTo && Number.isFinite(number) ? { amount: number, verb } : null,
+      };
+    }
+    const all = SHRINKS_ALL.exec(line);
+    const theirs = all ? null : SHRINKS_THEIRS.exec(line);
+    const found = all?.[2] ?? theirs?.[1];
+    if (found !== undefined) {
+      const whom = all ? `${all[1] ? 'other' : 'all'} creatures` : "your opponents' creatures";
+      return { says: `${can ? 'can give' : 'gives'} ${whom} -${found}/-${found}`, damage: null };
+    }
+  }
+  return null;
+}
+
+const sweepRule: Rule = (outgoing, incoming) => {
+  const out = sweepOf(outgoing);
+  const into = sweepOf(incoming);
+  if (out && into) {
+    const [was, is] = [out.damage, into.damage];
+    if (was && is && was.amount !== is.amount) {
+      const text = aboutIncoming(incoming, `${is.verb} ${is.amount} damage; ${outgoing.label} ${was.verb} ${was.amount}.`, outgoing);
+      return [{ key: 'sweep', text, kind: is.amount > was.amount ? 'gain' : 'lose', evidence: 'verified' }];
+    }
+    if (out.says === into.says) return [];
+  }
+  const tell = (key: string, card: Reading, sweep: Sweep, kind: Sentence['kind']): Sentence => ({
+    key,
+    text: `${card.label} ${sweep.says}.`,
+    kind,
+    evidence: 'attributed',
+  });
+  // Beside another sweeper neither is a gain or a loss: they are two ways of doing it. The card leaving is not told
+  // beside another damage-based one whose number the text doesn't give.
+  return [
+    ...(into ? [tell('sweep', incoming, into, sweeps(outgoing) ? 'fact' : 'gain')] : []),
+    ...(out && (into || incoming.sweeper?.kind !== 'damage') ? [tell('sweep-out', outgoing, out, sweeps(incoming) ? 'fact' : 'lose')] : []),
+  ];
+};
+
+/** What a mode picks creatures by, so the others stay. Colour, flying and the like are too narrow to say this of. */
+const PICKED_BY: Partial<Record<SweeperRestriction, string>> = {
+  'mana value': 'mana value',
+  power: 'power',
+  toughness: 'toughness',
+  type: 'type',
+};
+const pickedBy = (card: Reading): string | undefined => card.sweeper?.modePicks.map((pick) => PICKED_BY[pick]).find(Boolean);
+
+const MODE_BULLET = /^(?:•|\+ \{)/m;
+/** Every graveyard, or all of them at once: not one player's, nor only the creature cards in them. */
+const EXILES_GRAVEYARDS =
+  /\bexiles? (?:all (?:creatures and )?(?:opponents' )?graveyards\b|[^.]*?\ball cards from all (?:hands and )?graveyards\b)/i;
+const exilesGraveyards = (card: Reading): Presence => (says(card, EXILES_GRAVEYARDS) ? 'yes' : absentUnless(card, /graveyard/i));
+const alsoGraveyards = (card: Reading): string => `${card.label} ${says(card, MODE_BULLET) ? 'can also exile' : 'also exiles'} graveyards.`;
 
 /** "no" is printed proof that it hits your side too, not the lack of a one-sided wording (nor of the tag). */
 function sparesYourSide(card: Reading): Presence {
@@ -572,7 +667,10 @@ const targetTypes: Rule = (outgoing, incoming) => {
   return [{ key, text: aboutIncoming(incoming, rest, outgoing), kind, evidence: 'verified' }];
 };
 
-const bothWipes = (a: Reading, b: Reading): boolean => isWipe(a) === 'yes' && isWipe(b) === 'yes';
+const bothSweep = (a: Reading, b: Reading): boolean => sweeps(a) && sweeps(b);
+/** Beside another sweeper whose own sentence tells them apart, "is a board wipe" would say nothing. */
+const wipeGoesWithoutSaying = (a: Reading, b: Reading): boolean =>
+  bothSweep(a, b) && [a, b].some((card) => card.sweeper?.kind !== 'broad' && (sweepOf(card) !== null || pickedBy(card) !== undefined));
 const bothRemoval = (a: Reading, b: Reading): boolean => isRemoval(a) && isRemoval(b);
 const neitherLand = (a: Reading, b: Reading): boolean => !a.land && !b.land;
 /** An ability with a cost before its colon, which mostly works at instant speed however slowly the card is cast. */
@@ -617,7 +715,7 @@ const RULES: readonly Rule[] = [
   property({
     key: 'one-sided',
     detect: sparesYourSide,
-    applies: bothWipes,
+    applies: bothSweep,
     arrives: (has, lacks) => aboutIncoming(has, `spares your ${sparedThing(has)}, unlike ${lacks.label}.`, lacks),
     leaves: (has, lacks) => aboutIncoming(lacks, `hits your ${sparedThing(has)} too, unlike ${has.label}.`, has),
     about: (has) => `${has.label} only hits your opponents' ${sparedThing(has)}.`,
@@ -625,6 +723,7 @@ const RULES: readonly Rule[] = [
   property({
     key: 'wipe',
     detect: isWipe,
+    applies: (a, b) => !wipeGoesWithoutSaying(a, b),
     arrives: (has, lacks) =>
       removesOne(lacks)
         ? aboutIncoming(has, `is a board wipe. ${lacks.label} removes one thing at a time.`, lacks)
@@ -634,6 +733,23 @@ const RULES: readonly Rule[] = [
         ? aboutIncoming(lacks, `removes one thing at a time. ${has.label} is a board wipe.`, has)
         : `You lose ${possessive(has)} board wipe.`,
     about: (has) => `${has.label} is a board wipe.`,
+  }),
+  sweepRule,
+  property({
+    key: 'spares',
+    detect: (card) => (pickedBy(card) === undefined ? 'unknown' : 'yes'),
+    // Never "no": the same words whatever the other card does.
+    arrives: (has) => `${has.label} can spare creatures by ${pickedBy(has)}.`,
+    leaves: (has) => `${has.label} can spare creatures by ${pickedBy(has)}.`,
+    about: (has) => `${has.label} can spare creatures by ${pickedBy(has)}.`,
+  }),
+  property({
+    key: 'graveyards',
+    detect: exilesGraveyards,
+    applies: bothRemoval,
+    arrives: alsoGraveyards,
+    leaves: alsoGraveyards,
+    about: alsoGraveyards,
   }),
   property({
     key: 'exile',
@@ -759,8 +875,6 @@ const typeWords = (card: Reading): string => {
   const front = (card.frontType.split('—')[0] ?? '').toLowerCase();
   return TYPE_WORDS.filter((word) => front.includes(word)).join(' ');
 };
-/** "an artifact", "an 8/8". */
-const article = (words: string): string => (/^(?:[aei]|8|1[18]\b)/.test(words) ? `an ${words}` : `a ${words}`);
 const plural = (words: string): string => (words.endsWith('y') ? `${words.slice(0, -1)}ies` : `${words}s`);
 
 const bodyOf = ({ card }: Reading): string | null =>

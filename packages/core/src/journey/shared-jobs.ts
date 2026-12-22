@@ -3,9 +3,9 @@
  * one the heading above the cards already names, and without Tagger's own terms.
  */
 import type { TagMatch } from '../contract';
-import { COVERAGE, SWEEPER_TAG_ID } from './coverage';
+import { COVERAGE, SWEEPER_TAG_ID, WIPE_KINDS } from './coverage';
 
-/** Scryfall Tagger's `sweeper-one-sided` tag: a board wipe too, under a heading that says so. */
+/** Scryfall Tagger's `sweeper-one-sided` tag: mass removal too, under a heading that says so. */
 const ONE_SIDED_SWEEPER_TAG_ID = '33b97ce5-f156-4332-9ecc-1e0256702f26';
 
 /** The commonest job tags among played cards, by label with spaces; any other tag is said by that label. */
@@ -30,8 +30,8 @@ const PLAIN_WORDS: Readonly<Record<string, string>> = {
   'cost reducer': 'makes spells cost less',
   removal: 'removes threats',
   'spot removal': 'removes one thing at a time',
-  sweeper: 'wipes the board',
-  'sweeper one sided': "wipes only your opponents' side",
+  sweeper: 'removes many at once',
+  'sweeper one sided': "hits only your opponents' side",
   'removal creature': 'removes creatures',
   'removal artifact': 'removes artifacts',
   'removal enchantment': 'removes enchantments',
@@ -67,7 +67,9 @@ const PLAIN_WORDS: Readonly<Record<string, string>> = {
 
 /** The tags a heading already says: its coverage's, or its role's own. */
 function namedBy(heading: string | null, roles: readonly { key: string; label: string }[]): ReadonlySet<string> {
-  const coverage = COVERAGE.find((kind) => kind.label === heading);
+  const coverage = WIPE_KINDS.some((kind) => kind.label === heading)
+    ? COVERAGE.find((kind) => kind.tagId === SWEEPER_TAG_ID)
+    : COVERAGE.find((kind) => kind.label === heading);
   if (!coverage) return new Set(roles.filter((role) => role.label === heading).map((role) => role.key));
   return new Set<string>(coverage.tagId === SWEEPER_TAG_ID ? [coverage.tagId, ONE_SIDED_SWEEPER_TAG_ID] : [coverage.tagId]);
 }
