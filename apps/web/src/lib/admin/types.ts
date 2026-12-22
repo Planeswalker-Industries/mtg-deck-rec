@@ -663,8 +663,14 @@ export interface AdminBuildExplainer {
   learned: { version: number; features: string[]; weights: number[]; newCardMonths: number | null } | null;
   /** The hand-set blend (`weights.add`): what nonbasic lands are scored on, and spells too without a learned ranker. */
   addWeights: Record<string, number>;
-  /** `scoring.build`, each list by colour count (0 to 5). */
-  build: { landCounts: number[]; basicLandCounts: number[]; qualityFloor: number; colourSourceCaps: (number | null)[] };
+  /** `scoring.build`, each list by colour count (0 to 5); `extraCombos` is the Combos step's cap, 0 (off) when unset. */
+  build: {
+    landCounts: number[];
+    basicLandCounts: number[];
+    qualityFloor: number;
+    colourSourceCaps: (number | null)[];
+    extraCombos: number;
+  };
   /** The price a value fill divides by for cards under it. */
   priceFloorUsd: number;
   corpus: { minDecks: number; fullDecks: number; shrinkAlpha: number; edhrecPriorCap: number };

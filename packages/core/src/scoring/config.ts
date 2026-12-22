@@ -178,6 +178,11 @@ export const scoringConfigSchema = z.object({
     pairGateBands: z.enum(['all', 'askedOrHigher']).optional(),
     /** The pair gate covers the commander's own pairs too (T145). Absent: they always count. */
     pairGateOwnPairs: z.boolean().optional(),
+    /**
+     * The Combos step (T130): how many complete combos beyond the win route a build at bracket 3 and up places as units,
+     * after the Game Changers and before the role quotas. Absent: 0, the step off.
+     */
+    extraCombos: z.int().min(0).optional(),
   }),
   /** "Complete a combo" (T060): what a combo does decides its place, then the missing card's add score. */
   combos: z.object({

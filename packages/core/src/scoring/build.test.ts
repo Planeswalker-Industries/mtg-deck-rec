@@ -15,6 +15,8 @@ import { TEST_CORPUS_SETTINGS, TEST_SCORING } from './test-config';
 const WU = 3;
 const COMMANDER = 1000;
 const RAMP = 'ramp-role';
+/** A stored pair's lift in the fixtures: any lift above 1 is a pair the commander's decks play together. */
+const PLAYED_LIFT = 2;
 
 function card(id: number, name: string, typeLine: string, opts: Partial<CardSummary> & { identity?: number } = {}): RankCard {
   const { identity = 1, ...rest } = opts;
@@ -1446,8 +1448,28 @@ describe('win plans', () => {
     cards: { massLandDenial: new Set<number>(), extraTurns: new Set<number>(), winRoles },
     combos,
   });
+  /**
+   * The commander's own pair table holding every two pieces (bar the commander) of these combos: its decks play them
+   * (`playedWithCommander`). No card weights, so the pairs decide which combos may go in and leave every score as it was.
+   */
+  const playedPairs = (combos: readonly { pieces: readonly number[] }[]): BuildInput['affinity'] => ({
+    lifts: {
+      own: pmiIndex(
+        combos.flatMap(({ pieces }) => {
+          const others = pieces.filter((id) => id !== COMMANDER);
+          return others.flatMap((a, i) => others.slice(i + 1).map((b) => [a, b, PLAYED_LIFT] as const));
+        }),
+      ),
+      global: pmiIndex([]),
+    },
+    weights: new Map(),
+  });
+  /** A win plan at this bracket; the combos' pieces played together unless `options.affinity` says otherwise. */
   function plan(bracket: 2 | 3 | 4 | 5, combo = line, options: Partial<BuildInput> = {}) {
-    return buildDeck(input({ includeWinPlan: true, context: context({ bracket }), bracketFacts: facts([combo]), ...options }));
+    const bracketFacts = options.bracketFacts ?? facts([combo]);
+    return buildDeck(
+      input({ includeWinPlan: true, context: context({ bracket }), bracketFacts, affinity: playedPairs(bracketFacts.combos), ...options }),
+    );
   }
   const bodies = new Map(spells.map((c) => [c.summary.id as number, c.summary.typeLine.startsWith('Creature') ? [RAMP] : []]));
   it('places a complete legal line only at 3 and up', () => {
@@ -1564,6 +1586,221 @@ describe('win plans', () => {
       roleTargets: [{ roleId: RAMP, label: 'Ramp', target: 6 }],
     });
     expect(result.winPlan?.kind).toBe('none');
+  });
+
+  describe("Build's order: win route, Game Changers, Combos, then roles (T130)", () => {
+    const withCap = (extraCombos?: number): ScoringConfig => ({
+      ...TEST_SCORING,
+      build: { ...TEST_SCORING.build, ...(extraCombos === undefined ? {} : { extraCombos }) },
+    });
+    const asGameChangers = (ids: readonly number[]) => {
+      const marked = new Map(cards);
+      for (const id of ids) marked.set(id, { ...cards.get(id)!, summary: { ...cards.get(id)!.summary, gameChanger: true } });
+      return marked;
+    };
+    /** A second complete combo of two low-ranked spells. */
+    const extra = { ...line, variantId: 'extra', pieces: [73, 74] };
+    const another = { ...line, variantId: 'another', pieces: [71, 72] };
+    /** A combo with the commander as a piece: the route ranks it first. */
+    const route = { ...line, variantId: 'route', pieces: [COMMANDER, 80] };
+
+    it('builds brackets 1 and 2 exactly as before the reorder', () => {
+      // Every new step's trigger is set: win rules and roles, Game Changers, two combos the commander's decks play
+      // together, a wide creature target and the cap.
+      const at = (bracket: 1 | 2) => {
+        const result = buildDeck(
+          input({
+            includeWinPlan: true,
+            cards: asGameChangers([1, 3, 79]),
+            context: context({ bracket }),
+            bracketFacts: facts(
+              [
+                { ...line, minBracket: 1 },
+                { ...extra, minBracket: 1 },
+              ],
+              {
+                overrun: new Set([78]),
+                deathDrain: new Set([77]),
+                sacrificeOutlet: new Set([76]),
+                tokenEngine: new Set([75]),
+              },
+            ),
+            statTargets: statTargets({ creature: 40 }),
+            scoring: withCap(3),
+            affinity: playedPairs([line, extra]),
+          }),
+        );
+        return [
+          deckIds(result).join(','),
+          result.basics.map((b) => `${b.card.name}:${b.quantity}`).join(','),
+          result.winPlan?.kind ?? '-',
+        ].join(' | ');
+      };
+      expect(at(1)).toMatchInlineSnapshot(
+        `"5,7,9,11,13,15,17,19,21,23,25,27,29,31,33,35,37,39,41,43,45,47,49,51,53,55,57,59,61,63,65,67,6,16,26,36,46,2,4,56,8,10,12,14,18,20,22,24,28,30,32,34,38,40,42,44,48,50,52,54,58,66,76,200,201,202,203,204,205,206,207,208,209,210,211,212,213,214,215 | Plains:15,Island:5 | -"`,
+      );
+      expect(at(2)).toMatchInlineSnapshot(
+        `"5,7,9,11,13,15,17,19,21,23,25,27,29,31,33,35,37,39,41,43,45,47,49,51,53,55,57,59,61,63,65,67,6,16,26,36,46,2,4,56,8,10,12,14,18,20,22,24,28,30,32,34,38,40,42,44,48,50,52,54,58,66,76,200,201,202,203,204,205,206,207,208,209,210,211,212,213,214,215 | Plains:15,Island:5 | -"`,
+      );
+    });
+
+    it('places nothing beyond the route at cap 0 or with the key absent, and up to the cap above it', () => {
+      const built = (extraCombos?: number) => {
+        const result = plan(3, route, { bracketFacts: facts([route, extra, another]), scoring: withCap(extraCombos) });
+        const ids = new Set(deckIds(result));
+        expect(result.winPlan?.pieces).toEqual(route.pieces);
+        return [...extra.pieces, ...another.pieces].filter((id) => ids.has(id));
+      };
+      expect(built()).toEqual([]);
+      expect(built(0)).toEqual([]);
+      // The better of the two (higher-ranked spells) first.
+      expect(built(1)).toEqual(another.pieces);
+      expect(built(2).sort()).toEqual([...another.pieces, ...extra.pieces].sort());
+    });
+
+    it('never places half a combo: a unit that fails the preflight leaves every piece out', () => {
+      // Game Changers fill the limit of 3 before the Combos step; one piece of the extra combo is a fourth.
+      const marked = asGameChangers([1, 3, 5, 74]);
+      const built = new Set(deckIds(plan(3, route, { cards: marked, bracketFacts: facts([route, extra]), scoring: withCap(3) })));
+      expect(built.has(80)).toBe(true);
+      expect(built.has(73) || built.has(74)).toBe(false);
+      // Over budget the same way: the whole purchase is checked before any of it is spent.
+      const budgeted = plan(3, route, {
+        bracketFacts: facts([route, extra]),
+        scoring: withCap(3),
+        availability: availability({ owned: new Map(), builtDecks: [] }, new Map()),
+        poolIds: [],
+        fillIds: [73, 74, 80],
+        roleTargets: [],
+        context: context({ bracket: 3, budget: { spendLeftUsd: 2 } }),
+      });
+      expect(deckIds(budgeted)).toEqual([80]);
+      expect(budgeted.winPlan?.pieces).toEqual(route.pieces);
+    });
+
+    describe("a combo goes in only when the commander's decks play it", () => {
+      const negative = (id: number) => new Map(playRates).set(id, { ...rates(0.04), commanderRate: { inclusion: 0.04, synergy: -0.01 } });
+
+      it('places a two-card combo with its pair stored, and not without it', () => {
+        expect(plan(3, line).winPlan).toMatchObject({ kind: 'combo', pieces: line.pieces });
+        // The commander has pairs, just not this one.
+        const unpaired = plan(3, line, { affinity: playedPairs([extra]) });
+        expect(unpaired.winPlan?.kind).toBe('none');
+        expect(deckIds(unpaired)).not.toEqual(expect.arrayContaining([...line.pieces]));
+      });
+
+      it('needs commander synergy from every other piece when the commander is a piece, whatever the pairs', () => {
+        const options = { bracketFacts: facts([route]), affinity: playedPairs([extra]) };
+        expect(plan(3, route, options).winPlan?.pieces).toEqual(route.pieces);
+        expect(plan(3, route, { ...options, rates: negative(80) }).winPlan?.kind).toBe('none');
+        // A stored pair doesn't stand in for synergy here, and synergy doesn't stand in for a pair without the commander.
+        expect(plan(3, route, { ...options, rates: negative(80), affinity: playedPairs([route, extra]) }).winPlan?.kind).toBe('none');
+        expect(plan(3, line, { affinity: playedPairs([extra]) }).winPlan?.kind).toBe('none');
+      });
+
+      it('needs every pair of a three-card combo', () => {
+        const three = { ...line, variantId: 'three', pieces: [78, 79, 80] };
+        const options = { bracketFacts: facts([three]) };
+        expect(plan(4, three, options).winPlan).toMatchObject({ kind: 'combo', pieces: three.pieces });
+        const twoOfThree = playedPairs([{ pieces: [78, 79] }, { pieces: [79, 80] }]);
+        expect(plan(4, three, { ...options, affinity: twoOfThree }).winPlan?.kind).toBe('none');
+      });
+
+      it('places no combo without pair data: no affinity input, or no pairs for the commander', () => {
+        for (const affinity of [null, playedPairs([])]) {
+          const result = plan(3, route, { bracketFacts: facts([route, extra]), scoring: withCap(3), affinity });
+          expect(result.winPlan?.kind).toBe('none');
+          expect([...route.pieces, ...extra.pieces].filter((id) => id !== COMMANDER && deckIds(result).includes(id))).toEqual([]);
+        }
+      });
+
+      it('filters the Combos step the same way', () => {
+        const built = new Set(
+          deckIds(plan(3, route, { bracketFacts: facts([route, extra, another]), scoring: withCap(3), affinity: playedPairs([extra]) })),
+        );
+        expect(extra.pieces.every((id) => built.has(id))).toBe(true);
+        expect(another.pieces.every((id) => built.has(id))).toBe(false);
+      });
+
+      it('leaves combat and drain finishes as they were: they need no pairs', () => {
+        const noCombo = { ...line, results: ['Infinite colorless mana'] };
+        const options = { bracketFacts: facts([noCombo], { overrun: new Set([78]) }), roles: bodies };
+        expect(plan(4, noCombo, { ...options, affinity: null }).winPlan).toMatchObject({ kind: 'combat', pieces: [78] });
+        const tokens = { tokenEngine: new Set([78]), tokenDamage: new Set([77]) };
+        expect(plan(4, noCombo, { bracketFacts: facts([noCombo], tokens), roles: bodies, affinity: null }).winPlan).toMatchObject({
+          kind: 'drain',
+          pieces: [78, 77],
+        });
+      });
+    });
+
+    it('reserves a combat finish in a from-scratch bracket 3 build when the creature target is wide', () => {
+      // No role puts creatures in ahead of the route: only the creature target makes the board wide.
+      const noCombo = { ...line, results: ['Infinite colorless mana'] };
+      const options = { bracketFacts: facts([noCombo], { overrun: new Set([78]) }), roles: new Map<number, string[]>() };
+      expect(plan(3, noCombo, options).winPlan?.kind).toBe('none');
+      expect(plan(3, noCombo, { ...options, statTargets: statTargets({ creature: 40 }) }).winPlan).toMatchObject({
+        kind: 'combat',
+        pieces: [78],
+      });
+      // Capped by the creatures the pool holds: a target the pool can't reach reads as the pool.
+      const fewCreatures = { ...options, poolIds: [2, 4, 6, 78], statTargets: statTargets({ creature: 40 }) };
+      expect(plan(3, noCombo, fewCreatures).winPlan?.kind).toBe('none');
+    });
+
+    it('counts toward the projected board only the creatures the budget can buy', () => {
+      // A collection of two creatures and the overrun card; every unowned card costs $1.
+      const noCombo = { ...line, results: ['Infinite colorless mana'] };
+      const owned = new Map([1, 3, 78].map((id) => [id, 1]));
+      const withSpend = (spendLeftUsd: number) =>
+        plan(3, noCombo, {
+          bracketFacts: facts([noCombo], { overrun: new Set([78]) }),
+          roles: new Map<number, string[]>(),
+          statTargets: statTargets({ creature: 40 }),
+          context: context({ bracket: 3, ownership: { kind: 'account' }, ownershipMode: 'first', budget: { spendLeftUsd } }),
+          availability: availability({ owned, builtDecks: [] }, new Map()),
+          poolIds: [...owned.keys()],
+          fillIds: spells.map((c) => c.summary.id as number),
+        });
+      // Nothing to spend, or two creatures' worth: the commander and four creatures at most, short of a wide board.
+      expect(withSpend(0).winPlan?.kind).toBe('none');
+      expect(withSpend(2).winPlan?.kind).toBe('none');
+      // Enough for the board: the combat finish goes in first.
+      expect(withSpend(10).winPlan).toMatchObject({ kind: 'combat', pieces: [78] });
+    });
+
+    it('takes the best token engine as a third piece of a death drain on the projected board', () => {
+      const noCombo = { ...line, results: ['Infinite creature tokens'] };
+      const death = { deathDrain: new Set([77]), sacrificeOutlet: new Set([76]), tokenEngine: new Set([75, 3]) };
+      const result = plan(4, noCombo, { bracketFacts: facts([noCombo], death), statTargets: statTargets({ creature: 40 }) });
+      expect(result.winPlan).toMatchObject({ kind: 'drain', pieces: [77, 76, 3] });
+    });
+
+    it('tries the route again after the role quotas when the first pass reserves nothing', () => {
+      // No creature target, so the first pass reserves nothing; the role quotas put creatures and the token engine
+      // (spell 1) in, and the retry finds the drain, as the build did before the reorder.
+      const noCombo = { ...line, results: ['Infinite creature tokens'] };
+      const death = { deathDrain: new Set([77]), sacrificeOutlet: new Set([76]), tokenEngine: new Set([1]) };
+      const result = plan(4, noCombo, { bracketFacts: facts([noCombo], death), roles: bodies });
+      expect(result.winPlan).toMatchObject({ kind: 'drain', pieces: [77, 76] });
+    });
+
+    it("counts the route's Game Changer pieces toward the limit first", () => {
+      const marked = asGameChangers([1, 3, 5, 7, 79]);
+      // A wide creature target, so the route goes in first.
+      const built = new Set(deckIds(plan(3, line, { cards: marked, statTargets: statTargets({ creature: 40 }) })));
+      expect(built.has(79) && built.has(80)).toBe(true);
+      expect([1, 3, 5, 7].filter((id) => built.has(id))).toHaveLength(2);
+    });
+
+    it('parses the cap, and refuses a negative or fractional one', () => {
+      const row = (extraCombos: unknown) =>
+        scoringConfigSchema.safeParse({ ...TEST_SCORING, build: { ...TEST_SCORING.build, extraCombos } });
+      expect(row(2).success).toBe(true);
+      expect(scoringConfigSchema.safeParse(TEST_SCORING).success).toBe(true);
+      expect(row(-1).success).toBe(false);
+      expect(row(1.5).success).toBe(false);
+    });
   });
 });
 it('uses served calibration to grade the finished deck and ranks legal, missing lifts', () => {
