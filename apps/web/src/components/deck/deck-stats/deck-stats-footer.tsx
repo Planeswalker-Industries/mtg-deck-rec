@@ -37,6 +37,9 @@ function reserveHeight(bar: HTMLDivElement | null) {
   };
 }
 
+/** The sheet's gilded edge: 3px, on every side that faces the page (a phone tray's sides meet the screen's edge). */
+const GILDED_TRAY = "gilded data-[side=bottom]:border-t-3 data-[side=bottom]:sm:border-x-3";
+
 /** The tour this bar opens and its element (`lib/tours.ts`). */
 const DECK_STATS_TOUR = "deck-stats";
 const BAR_TARGET = "deck-stats.bar";
@@ -232,7 +235,7 @@ export function DeckStatsFooter({
           aria-describedby={undefined}
           // A fixed header row over a body that scrolls on its own: a sticky header let the readout show above and
           // behind it, and the body's scroll never chains to the page.
-          className="flex max-h-[75lvh] flex-col overflow-hidden p-0"
+          className={cn(GILDED_TRAY, "flex max-h-[75lvh] flex-col overflow-hidden p-0")}
         >
           <button
             ref={closeButton}

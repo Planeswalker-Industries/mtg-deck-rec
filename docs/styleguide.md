@@ -115,10 +115,11 @@ layer inside it. `globals.css` holds every value, with its palette step named in
 | Surface | Look and use |
 | --- | --- |
 | Table | Continuous dark walnut (`/textures/walnut.webp`), the body |
-| Sheet | Square cream paper (`/textures/paper.webp`), an aged rim and a soft shadow on the wood; edge to edge on phones. In the deck workspace (`DeckWorkspaceMark`) the shadow is deeper and the paper lies under a 65% wash of itself (`--paper-wash`, `paper-ground` too), so small text reads on an even ground (soft ink is 6:1 over the darkest stain) |
+| Sheet | Square cream paper (`/textures/paper.webp`), an aged rim and a deep, soft shadow on the wood; edge to edge on phones. The paper lies under a 65% wash of itself (`--paper-wash`, `paper-ground` too), so small text reads on an even ground (soft ink is 6:1 over the darkest stain) |
 | Hollow | The `well` utility, a shallow recess in the paper: a track, a table's head, the strip over a compared card. Never a box for content |
 | Parts inside a sheet | The same paper, separated by space and `border-seam` rules |
 | Raised paper | `bg-sleeve` or `bg-popover`, `border-seam`, `shadow-lift`: dialogs, drawers (not a `paper` one), tips, toasts, menus, search results; text fields use the fill |
+| Gilded edge | The `gilded` utility, a gold-leaf border on a square window: the expanded Deck stats sheet only |
 | A sticky bar inside a sheet | `paper-ground` |
 | Dark bar | The `wood` scope: header, footer, the deck bar, the admin frame |
 | Cartography | `chart-ink`: the faint `/textures/chart.svg` under content |
@@ -160,7 +161,7 @@ Space siblings with `gap` on a flex or grid parent. Margins are for optical nudg
 | A sheet | none (square) |
 | A button, a field, a select, an icon button, a segmented track, a tip, a toast, a bordered box | `rounded-lg` |
 | A part inside a control (a segment, a menu item), a small thumbnail | `rounded-md` |
-| A dialog / a phone drawer's top | `rounded-xl` / `rounded-t-2xl` (built in) |
+| A window: a dialog, a drawer, a phone tray | square (built in), like a sheet |
 | A pill, a chip, a ring, an avatar | `rounded-full` |
 | A card image or a card-sized placeholder | `CARD_SHAPE`; `CARD_CORNERS` for the corners alone; never `aspect-[488/680] rounded-[…]` by hand |
 
