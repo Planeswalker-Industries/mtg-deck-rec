@@ -880,11 +880,15 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
     field?.focus({ preventScroll: true });
   }
 
+  /** A round opens at its top, wherever the form or the built deck was scrolled to: Review's verdict is the first thing up. */
+  const toTop = () => window.scrollTo({ top: 0, behavior: "instant" });
+
   /** The analyzed deck's round starts: the decklist box folds away on Upgrade. */
   function beginRound(analyzed: DeckAnalysis | null) {
     setRoundHeld(false);
     setEditing(false);
     setMode("upgrade");
+    toTop();
     checkLookup(analyzed);
   }
 
@@ -944,6 +948,7 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
     setEditing(false);
     setMode(next);
     if (next === "upgrade" && outcome.analysis) setOpeningRound(true);
+    toTop();
     checkLookup(outcome.analysis);
     return true;
   }

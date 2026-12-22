@@ -137,10 +137,11 @@ export function ZoomableCard({
   const open = openBy !== null;
   const timer = useRef<number | null>(null);
   /**
-   * The mouse arrived and hasn't moved over the card yet. The preview waits for that move: a card dealt under a mouse at
-   * rest (a press that changed the view) was not pointed at. Enter events themselves carry no movement to tell by.
+   * This visit of the mouse has started its preview, or pressed the card, so no more is started until it leaves. The
+   * preview starts from the first real move over the card, not from arriving: a card dealt under a mouse at rest (a press
+   * that changed the view) was not pointed at, and gets no enter event it could rely on.
    */
-  const arrived = useRef(false);
+  const visited = useRef(false);
   /** When the current press started, or null when no button or finger is down. */
   const pressedAt = useRef<number | null>(null);
 
@@ -165,22 +166,20 @@ export function ZoomableCard({
       // A card being held, as when it is dragged in the swipe view or pressed to open the replacement sheet, never
       // opens: the hover timer would otherwise run out mid-press and dim the view. A hover-opened copy closes too.
       pressedAt.current = Date.now();
-      arrived.current = false;
+      visited.current = true;
       clearTimer();
       if (openBy === "hover") setOpen(null);
     },
-    onPointerEnter: (e: PointerEvent) => {
-      arrived.current = hover && e.pointerType === "mouse" && !open && e.buttons === 0;
-    },
     onPointerMove: (e: PointerEvent) => {
-      if (!arrived.current || (e.movementX === 0 && e.movementY === 0)) return;
-      arrived.current = false;
+      if (!hover || visited.current || e.pointerType !== "mouse" || open || e.buttons !== 0) return;
+      if (e.movementX === 0 && e.movementY === 0) return;
+      visited.current = true;
       clearTimer();
       timer.current = window.setTimeout(() => setOpen("hover"), HOVER_DELAY_MS);
     },
     onPointerLeave: (e: PointerEvent) => {
       if (e.pointerType !== "mouse") return;
-      arrived.current = false;
+      visited.current = false;
       clearTimer();
       if (openBy === "hover") setOpen(null);
     },

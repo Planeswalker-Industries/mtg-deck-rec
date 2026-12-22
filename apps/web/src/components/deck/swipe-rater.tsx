@@ -399,7 +399,9 @@ export function SwipeRater({
                     // Shown at every width, phones included: it is why this card is offered.
                     <span>{rungLabel}</span>
                   ) : (
-                    jobs.length > 0 && <span className="max-sm:hidden">Also does: {jobs.join(", ").replaceAll("-", " ").toLowerCase()}</span>
+                    jobs.length > 0 && (
+                      <span className="max-sm:hidden">Also does: {jobs.join(", ").replaceAll("-", " ").toLowerCase()}</span>
+                    )
                   )}
                 </>
               }

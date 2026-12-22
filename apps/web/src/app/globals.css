@@ -453,6 +453,15 @@ html[data-shuffling] [data-under-shroud] * {
        like the deck tool's bar. overflow-y stays visible. */
     overflow-x: clip;
   }
+  /* An open select, dialog or drawer locks scrolling by hiding body's overflow. With html clipped above, that would make
+     body a scroll container: the sticky deck bar let go and its open menu went off screen with it. The window is locked
+     instead, which leaves everything where it stands. */
+  html:has(> body[data-scroll-locked]) {
+    overflow: hidden;
+  }
+  html > body[data-scroll-locked][data-scroll-locked] {
+    overflow: clip !important;
+  }
 }
 
 /* The site column. The margins beside it are half what a fixed 72rem column would leave, at every width past 72rem:
