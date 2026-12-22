@@ -1,4 +1,5 @@
 export * from './journey';
+export * from './resume';
 export * from './deck-stats';
 export * from './builder';
 export * from './deck-tally';

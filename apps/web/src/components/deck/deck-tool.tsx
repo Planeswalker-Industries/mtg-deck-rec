@@ -88,7 +88,7 @@ import { SIDE_SHEETS } from "./journey/sheet-layout";
 import { ReplacePhase } from "./journey/replace-phase";
 import { ReviewPhase, roundInIds } from "./journey/review-phase";
 import { CopySaveStatus, RoundControls, RoundSaveButton, StepStatusSlot, type CopyState, type RoundSave } from "./journey/round-bar";
-import { useDeckJourney, type DeckJourney } from "./journey/use-deck-journey";
+import { useDeckJourney, type DeckJourney, type RoundSnapshot } from "./journey/use-deck-journey";
 import { useFix } from "./journey/use-fix";
 import { useCollectionSource } from "@/components/collection/use-collection-source";
 import { useCommanderLookup } from "./use-commander-lookup";
@@ -336,6 +336,13 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
   const [roundHeld, setRoundHeld] = useState(false);
   /** A copy of the round's result saved as a new deck, from an open saved deck's Save menu; a new deck starts without one. */
   const [copy, setCopy] = useState<CopyState>({ status: "idle" });
+  /** Why the round's last Save changes didn't write, shown where Save is; null once it is tried again. */
+  const [changesError, setChangesError] = useState<string | null>(null);
+  /**
+   * What Save on an unsaved deck took in: the round as it was and the list it was read from, so Cancel on the name form
+   * puts both back. Only while the deck is still the one that Save made.
+   */
+  const beforeSave = useRef<{ round: RoundSnapshot; text: string; placement: DeckPlacement; savedKey: string } | null>(null);
   /**
    * The new deck a Buy saved (signed in, no deck open): the built page's, or one in the round. A later press, or Finish's
    * Save, writes to it rather than save another, while the commanders stay the same.
@@ -350,6 +357,7 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
   if (copyRound !== tool.round) {
     setCopyRound(tool.round);
     setCopy({ status: "idle" });
+    setChangesError(null);
   }
   /** The commanders the deck lookup offer was last checked for; a deckbuilder edit that changes them checks again. */
   const lookupCheckedFor = useRef<string | null>(null);
@@ -434,6 +442,7 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
     lines: tool.lines,
     cut: tool.cut,
     resume: tool.resumed,
+    accountCode: tool.openDeck?.code,
     choices: tool.statChoices,
     owns,
     ownedCopies: copies,
@@ -1006,17 +1015,27 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
   /** `open`: the deck the save writes to, when it was opened in this same handler (the state has yet to show it). */
   async function commitJourney(open: { code: string } | null = tool.openDeck) {
     const text = journey.resultText();
-    if (text === null) return;
+    const deck = journey.deck;
+    if (text === null || !deck) return;
+    const placement = roundPlacement();
     setCommitting(true);
-    const outcome = await tool.commitText(text, { placement: roundPlacement() });
-    setCommitting(false);
-    if (!outcome.parsed) return;
-    // An open deck was just written back by the analysis; once that lands, its editor has the result.
+    // An open deck is written before the tool takes the result as its deck, so a failed write leaves the round, its
+    // choices and Undo as they were. Once stored, the player goes to the deck's page.
     if (open) {
-      await tool.whenSaved();
-      router.push(deckUrl(open.code));
+      setChangesError(null);
+      const failure = await tool.saveRoundChanges(deck, placement);
+      if (failure === null) await tool.commitText(text, { placement, persist: false });
+      setCommitting(false);
+      if (failure === null) router.push(deckUrl(open.code));
+      else setChangesError(failure);
       return;
     }
+    const round = journey.snapshot();
+    const before = { text: tool.text, placement: tool.carriedPlacement() };
+    const outcome = await tool.commitText(text, { placement });
+    setCommitting(false);
+    if (!outcome.parsed) return;
+    beforeSave.current = round && outcome.analysis ? { ...before, round, savedKey: deckKey(outcome.analysis.deck) } : null;
     setMode("edit");
     setSaveAsked(true);
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -1167,13 +1186,34 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
     void commitJourney();
   }
 
+  /**
+   * Cancel on the name form: back to Upgrade, on the round as it was before Save, Undo included. A deck edited in the
+   * deckbuilder meanwhile keeps its edits instead.
+   */
+  async function cancelSave() {
+    setSaveAsked(false);
+    const held = beforeSave.current;
+    beforeSave.current = null;
+    if (!held || editorHandle.current?.hasPending() || !analysis || deckKey(analysis.deck) !== held.savedKey) {
+      backToUpgrade();
+      return;
+    }
+    journey.restoreNext(held.round);
+    await tool.commitText(held.text, { placement: held.placement });
+    setMode("upgrade");
+  }
+
   const roundSave: RoundSave = tool.openDeck
     ? {
         kind: "open",
         deckName: tool.openDeck.name,
         onSaveChanges: () => void commitJourney(),
-        onSaveCopy: () => void saveCopy(),
+        onSaveCopy: () => {
+          setChangesError(null);
+          void saveCopy();
+        },
         copy,
+        changesError,
       }
     : { kind: "new", onSave: saveRound };
   /** Start over goes back to the round's first step as it opens: on Review that is the overview. */
@@ -1604,10 +1644,7 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
                     competitive={tool.competitive}
                     printingsFor={tool.printingsFor}
                     placementFor={tool.placementFor}
-                    onCancel={() => {
-                      setSaveAsked(false);
-                      backToUpgrade();
-                    }}
+                    onCancel={() => void cancelSave()}
                   />
                 ) : undefined
               }

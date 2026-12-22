@@ -17,7 +17,15 @@ export type CopyState =
 
 /** What Save does here: write back to the open saved deck (with a copy as the other choice), or save a new deck. */
 export type RoundSave =
-  | { kind: "open"; deckName: string; onSaveChanges: () => void; onSaveCopy: () => void; copy: CopyState }
+  | {
+      kind: "open";
+      deckName: string;
+      onSaveChanges: () => void;
+      onSaveCopy: () => void;
+      copy: CopyState;
+      /** Why the last Save changes didn't write, or null. */
+      changesError: string | null;
+    }
   | { kind: "new"; onSave: () => void };
 
 /**
@@ -26,10 +34,14 @@ export type RoundSave =
  */
 export const StepStatusSlot = createContext<HTMLElement | null>(null);
 
-/** What became of "Save as copy": the copy's name and a link to it, or why it failed. Nothing while idle or saving. */
+/**
+ * What became of the Save menu's last write: why Save changes failed, or for "Save as copy" the copy's name and a link to
+ * it, or why it failed. Nothing while idle or saving.
+ */
 export function CopySaveStatus({ save }: { save: RoundSave }) {
   if (save.kind !== "open") return null;
-  const { copy } = save;
+  const { copy, changesError } = save;
+  if (changesError !== null) return <ErrorText>Couldn&apos;t save your changes: {changesError}</ErrorText>;
   if (copy.status === "saved")
     return (
       <p role="status" className="text-sm text-muted-foreground">

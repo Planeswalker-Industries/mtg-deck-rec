@@ -697,7 +697,7 @@ test("Keep counts as reviewed, Undo lowers it, and keeping every card ends on Fi
 const firstCardSweeps = (page: Page, rules: string) =>
   rewriteMocks(page, [
     [/("Sol Ring":\[)/, (_, before) => `${before}{id:"3fb7e4fd-5304-4120-b7c4-8a89f70ad3f0",slug:"sweeper",label:"Board wipe"},`],
-    [/does what its type line says/, (match) => `${rules} It ${match}`],
+    [/does what its type line says/g, (match) => `${rules} It ${match}`],
   ]);
 
 test("a swap that takes the last board wipe says so, on the side sheet and the phone's bar", async ({ page }) => {
