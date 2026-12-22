@@ -97,12 +97,12 @@ test("a short collection build: Add runs out, offers singles, then basics for th
   const before = await count.innerText();
   await fill.click();
   await expect(count).toHaveText("100 / 100", { timeout: RECS_WAIT_MS });
-  // At 100 Add has nothing left to do, so it moves on by itself: to Combos, or on to Fix when the deck has none.
-  await expect(steps.locator('button[aria-current="step"]', { hasText: /^(Combos|Fix)$/ })).toBeVisible({ timeout: RECS_WAIT_MS });
-  // Undo takes the basics back out, on Add, where the choice was made.
+  // At 100 Add has nothing left to do, so it moves on by itself (to Combos here, which the mocks have).
+  const backToCards = recs.getByRole("button", { name: "Back to cards" });
+  await expect(backToCards).toBeVisible({ timeout: RECS_WAIT_MS });
   await recs.getByRole("group", { name: "This round" }).getByRole("button", { name: "Undo" }).click();
   await expect(count).toHaveText(before);
-  await expect(steps.getByRole("button", { name: "Add" })).toHaveAttribute("aria-current", "step");
+  await backToCards.click();
 
   // Allow Singles switches the collection setting to Owned first, and Add deals cards to buy, with their price.
   await recs.getByRole("button", { name: "Allow Singles" }).click();
@@ -346,10 +346,17 @@ test("a refresh after Next Steps offers the deck back with its choices", async (
    */
   const addCount = async () => {
     if (viaFill) {
-      const movedOn = steps.locator('button[aria-current="step"]', { hasText: /^(Combos|Fix)$/ });
+      const onFix = steps.locator('button[aria-current="step"]', { hasText: /^Fix$/ });
       const atHundred = recs.getByRole("status").getByText("The deck is at 100.");
-      await expect(movedOn.or(atHundred).first()).toBeVisible({ timeout: RECS_WAIT_MS });
-      if (await movedOn.isVisible()) await steps.getByRole("button", { name: "Add" }).click();
+      await expect(
+        onFix
+          .or(recs.getByRole("button", { name: "Back to cards" }))
+          .or(atHundred)
+          .first(),
+      ).toBeVisible({
+        timeout: RECS_WAIT_MS,
+      });
+      if (await onFix.isVisible()) await steps.getByRole("button", { name: "Add" }).click();
     }
     await expect(count).toHaveText(after, { timeout: RECS_WAIT_MS });
   };

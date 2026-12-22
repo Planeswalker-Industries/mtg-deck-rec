@@ -4,7 +4,7 @@ import { useId, useState, type ReactNode } from "react";
 import { ChevronDown, Download } from "lucide-react";
 import { COMMANDER_DECK_SIZE } from "@mtg/core/commander";
 import type { CardId, CardSummary, StatChoice, StatChoices } from "@mtg/core/contract";
-import { COMBO_LINE, CURVE_LINE, deckDiff, deckStats, type DeckStatsReport, type FixBlock } from "@mtg/core/journey";
+import { CURVE_LINE, deckDiff, deckStats, type DeckStatsReport, type FixBlock } from "@mtg/core/journey";
 import { groupDeck, type DeckEntry } from "@mtg/core/scoring";
 import { cn } from "cn";
 import { CopyDecklistButton } from "@/components/decks/deck-export";
@@ -24,7 +24,7 @@ import { StatRingGroups } from "../deck-stats/stat-ring";
 import { judge, Move } from "./round-moves";
 import { Upgrades } from "./upgrades";
 import type { DeckJourney } from "./use-deck-journey";
-import { COMBO_LABEL, type Fix, type FixLineLabel } from "./use-fix";
+import type { Fix, FixLineLabel } from "./use-fix";
 import { Sheet } from "@/components/ui/sheet";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 
@@ -55,8 +55,6 @@ interface Change {
   key: string;
   out?: { card: CardSummary; quantity: number };
   into?: { card: CardSummary; quantity: number };
-  /** What the card put in was for, where the plate says so: "Combo" for a combo's card swapped in at 100. */
-  label?: string;
 }
 
 /** The lines the player can't choose to ignore: they are rules, not typical counts. */
@@ -147,7 +145,6 @@ function changesOf(journey: DeckJourney): Change[] {
       key: `fix-${i}`,
       out: { card: move.out, quantity: 1 },
       into: { card: move.in, quantity: 1 },
-      ...(move.line === COMBO_LINE && { label: COMBO_LABEL }),
     })),
     ...state.swaps.map((s) => ({
       key: `swap-${s.target.id}-${s.replacement.id}`,
@@ -295,7 +292,7 @@ export function ReviewPhase({
   const asOf = after.priceAsOf ?? before.priceAsOf;
   const changes = changesOf(journey);
   const outs = changes.flatMap((c) => (c.out ? [c.out] : []));
-  const ins = changes.flatMap((c) => (c.into ? [{ ...c.into, label: c.label }] : []));
+  const ins = changes.flatMap((c) => (c.into ? [c.into] : []));
   const addedIds = new Set(deckDiff(state.base, deck).added.map((c) => c.cardId));
 
   const commanderIds = new Set<CardId>(deck.commanders);
@@ -551,16 +548,8 @@ export function ReviewPhase({
                 In
               </h4>
               <ul aria-label="Cards put in" className="flex flex-col gap-1.5">
-                {ins.map(({ card, quantity, label }) => (
-                  <CardPlate
-                    key={card.id}
-                    card={card}
-                    quantity={quantity}
-                    mark="add"
-                    // A labelled plate leaves its cost off: in half a phone's width the name needs the room.
-                    showCost={!label}
-                    trailing={label && <span className="px-1 text-xs font-semibold text-add">{label}</span>}
-                  />
+                {ins.map(({ card, quantity }) => (
+                  <CardPlate key={card.id} card={card} quantity={quantity} mark="add" />
                 ))}
               </ul>
             </section>

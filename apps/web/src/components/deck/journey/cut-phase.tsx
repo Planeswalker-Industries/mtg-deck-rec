@@ -183,8 +183,7 @@ export function CutPhase({
       : "Its job is one the deck already has plenty of.";
   }
 
-  // Cut hands over to Combos, which moves on to Fix by itself when the deck has none.
-  const finishLabel = "Next: combos";
+  const finishLabel = "Next: fix";
   const landsTally = landsLine ? `${landsLine.value} lands; about ${Math.round(landsLine.target)} is typical.` : "";
 
   const status =
@@ -320,7 +319,7 @@ export function CutPhase({
             // Moving on needs the deck at 100, so the way out appears once the cuts on the table get it there.
             owedAfterRuleBreaks === 0 ? (
               <Button type="button" size="sm" variant="link" onClick={finish}>
-                {undecided.length > 0 ? "Cut the rest and move on" : "Done cutting: go to Combos"}
+                {undecided.length > 0 ? "Cut the rest and move on" : "Done cutting: go to Fix"}
               </Button>
             ) : undefined
           }

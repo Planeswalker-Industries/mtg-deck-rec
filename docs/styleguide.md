@@ -311,9 +311,6 @@ around it uses the shared language.
 
 ## 5. The journey, swipes and tours
 
-- **The steps.** A round runs Add (under 100) or Cut (over 100), then Combos, Fix, Swap and Finish; a deck at 100
-  opens on Combos. On phones a five-step round tightens the stepper (`gap-1`, `px-1`, `text-xs`) so every step's name
-  fits whole beside the view toggle; four-step rounds keep the wider tabs.
 - **A swipe browses, a tap decides.** A sideways swipe (or an arrow key) shows the next or previous card and decides
   nothing; the ✓ and ✕, or the step's own buttons, decide.
 - **On a phone at 390×844, the swipe view's ✓ and ✕ stay on screen without scrolling.** Re-measure after adding

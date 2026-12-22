@@ -160,8 +160,6 @@ const JOURNEY: readonly TourStep[] = [
     text: `${JOURNEY_STEPS} TAP ADD to start!`,
     otherwise: [
       { target: "journey.step.cut", text: `${JOURNEY_STEPS} TAP CUT to start!` },
-      { target: "journey.step.combos", text: `${JOURNEY_STEPS} TAP COMBOS to start!` },
-      // A deck at 100 with no combos moves on from Combos to Fix before the tour reaches this step.
       { target: "journey.step.fix", text: `${JOURNEY_STEPS} TAP FIX to start!` },
     ],
   },

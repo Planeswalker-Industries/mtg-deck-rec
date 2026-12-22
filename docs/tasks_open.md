@@ -11,6 +11,14 @@ A ticket is a `### Tnnn: Title` heading, one line `Area · note`, then what is l
 
 ## Now
 
+### T130: Combos at 100 cards
+
+Deck journey · Owner, 2026-12-09: Combos stays when the deck is full; adding a combo card then needs a card to come out
+
+- [ ] **Add Combo at 100:** the buttons are disabled with "no room" (`combos-phase.tsx`). Owner picked an app suggestion: pressing it opens a pair like Fix's, the combo card in and the best card to take out (Fix's engine: the weakest card that keeps every Deck stats line in range, never a piece of a combo the deck holds), ‹ › to browse other cards to take out, ✕ to cancel. One Undo step, like a swap
+- [ ] **Full decks never reach Combos:** a deck that starts at 100 has no Add step, so Combos (inside Add) is never shown. Give full decks a way in (e.g. from Fix or Swap)
+- [ ] Add reaching 100 moves on to Combos by itself; check that hand-off once the above lands
+
 ### T128: "Why this card" on learned scores
 
 Recommendations · Found 2026-12-07 reviewing zero-weight score inputs; display only, totals and ranking unchanged

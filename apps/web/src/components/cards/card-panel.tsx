@@ -171,8 +171,7 @@ export function DecisionButtons({
   tour?: string | undefined;
   tone: DecisionTone;
   pass: { word: string; label: string; icon?: LucideIcon; onClick: () => void };
-  /** `disabled` holds the accept alone (nothing to accept yet), while the pass still answers. */
-  accept: { word: string; label: string; icon?: LucideIcon; onClick: () => void; disabled?: boolean };
+  accept: { word: string; label: string; icon?: LucideIcon; onClick: () => void };
   disabled?: boolean;
 }) {
   const PassIcon = pass.icon ?? X;
@@ -195,7 +194,7 @@ export function DecisionButtons({
         type="button"
         aria-label={accept.label}
         title={accept.label}
-        disabled={disabled || accept.disabled}
+        disabled={disabled}
         onClick={accept.onClick}
         className={cn(base, ACCEPT_FILL[tone])}
       >

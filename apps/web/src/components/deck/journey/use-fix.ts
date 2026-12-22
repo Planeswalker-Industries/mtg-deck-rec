@@ -1,22 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type {
-  CardId,
-  CardSummary,
-  ComboRef,
-  ComboSuggestion,
-  DeckAnalysis,
-  FixCard,
-  FixResult,
-  RecContext,
-  StatChoices,
-} from "@mtg/core/contract";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { CardId, CardSummary, ComboRef, DeckAnalysis, FixCard, FixResult, RecContext, StatChoices } from "@mtg/core/contract";
 import { limitOver, limitUseText } from "@mtg/core/commander";
 import {
   BRACKET_LINE,
-  cardsFixMayTakeOut,
-  COMBO_LINE,
   CURVE_LINE,
   comboPiecesToKeep,
   deckBeforeFixes,
@@ -27,7 +15,6 @@ import {
   MAX_FIX_IN_OPTIONS,
   MAX_FIX_OUT_OPTIONS,
   nextPhase,
-  outsForCardIn,
   planFixes,
   reportWithMoves,
   roundAddedIds,
@@ -40,7 +27,6 @@ import {
   type FixInput,
   type FixLine,
   type FixMove,
-  type OutForCardIn,
   type TallyMove,
 } from "@mtg/core/journey";
 import type { CardPrintingMap } from "@/components/cards/card-printings";
@@ -52,8 +38,6 @@ import type { DeckJourney } from "./use-deck-journey";
 
 /** The lines Fix names that Deck stats has no row for. */
 const LEGAL_LINE = "legal";
-/** What Finish calls a combo's card taken in at 100 (`COMBO_LINE`): a change, not a Deck stats line. */
-export const COMBO_LABEL = "Combo";
 
 /** A Deck stats score: lines in line of lines counted. */
 export interface StatScore {
@@ -171,8 +155,7 @@ export function useFix({
 }) {
   const { state, tally } = journey;
   const phase = state?.phase ?? null;
-  // Combos at 100 swaps a card out for each combo's card, which Fix's pool picks: it loads beside the step's list.
-  const wanted = phase === "fix" || phase === "review" || (phase === "combos" && journey.openSlots === 0);
+  const wanted = phase === "fix" || phase === "review";
   /** Bumped to ask for the pool again for the same deck and settings. */
   const [generation, setGeneration] = useState(0);
   const [pool, setPool] = useState<{ key: string; fixes: number; value: Async<FixResult> } | null>(null);
@@ -326,7 +309,7 @@ export function useFix({
     move === null &&
     state !== null &&
     state.reached === "fix" &&
-    state.fixes.every((f) => f.line === COMBO_LINE) &&
+    state.fixes.length === 0 &&
     state.declinedFixes.length === 0;
   const { goTo } = journey;
   const skipTo = nothingToFix && state ? nextPhase(state) : null;
@@ -386,7 +369,6 @@ export function useFix({
   /** A line's name and count as Deck stats shows them. */
   function lineLabel(line: string): FixLineLabel {
     if (line === LEGAL_LINE) return { label: "Not legal here" };
-    if (line === COMBO_LINE) return { label: COMBO_LABEL };
     if (line === BRACKET_LINE) {
       // The limits the deck breaks, "Permanent Fast Mana 1 of 0"; a combo or the power reading alone names the bracket.
       const broken = (report?.bracket.limits ?? []).filter(limitOver).map(limitUseText);
@@ -397,26 +379,9 @@ export function useFix({
     return stat ? { label: stat.label, value: stat.value, target: stat.target } : { label: line };
   }
 
-  // "line 2 of 5": the lines Fix's moves already brought in line come first, then the ones still open. A combo's card
-  // taken in on Combos is no line.
+  // "line 2 of 5": the lines Fix's moves already brought in line come first, then the ones still open.
   const open = lines.filter((l) => l.blocked === null).map((l) => l.line);
-  const done = [...new Set((state?.fixes ?? []).map((f) => f.line))].filter((line) => line !== COMBO_LINE && !open.includes(line));
-
-  /** The deck cards that may come out at all, once the pool is in: a combo whose pieces are all of them can't go in. */
-  const mayTakeOut = useMemo(() => (input ? cardsFixMayTakeOut(input) : null), [input]);
-  /**
-   * The cards to take out for a combo's card at 100, weakest first, each with the lines the swap moves out of range;
-   * null while the pool loads. About 10 ms on a full deck: ask once per pair opened.
-   */
-  const outsFor = useCallback(
-    (combo: ComboSuggestion): OutForCardIn[] | null => {
-      if (!input) return null;
-      const roles = combo.card.roles ?? fixCards.get(combo.card.id)?.roles ?? analysis?.cardRoles[combo.card.id] ?? [];
-      const cardIn: FixCard = { card: combo.card, roles, score: combo.score.total, owned: combo.owned };
-      return outsForCardIn(input, cardIn, combo.pieceIds);
-    },
-    [input, fixCards, analysis],
-  );
+  const done = [...new Set((state?.fixes ?? []).map((f) => f.line))].filter((line) => !open.includes(line));
 
   return {
     /** The pool for the deck on screen: loading until it is in. */
@@ -455,14 +420,8 @@ export function useFix({
       if ((state?.declinedFixes.length ?? 0) > 0) journey.dispatch({ type: "retryFixes" });
       journey.goTo("fix");
     },
-    /** Asks for the pool again after a failure (the Combos pair's Try again). */
-    retry: () => setGeneration((g) => g + 1),
     reportWith,
     scoreWith,
-    outsFor,
-    /** Whether some card can come out for a combo's card at 100; null while the pool loads. */
-    canTakeOutFor: (combo: ComboSuggestion): boolean | null =>
-      mayTakeOut && mayTakeOut.some((id) => id !== combo.card.id && !combo.pieceIds.includes(id)),
     /** Whether Fix knows what it can do: false while the pool loads. */
     ready,
   };

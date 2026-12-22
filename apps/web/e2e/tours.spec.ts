@@ -3,10 +3,8 @@ import {
   CUT_CARD,
   FIX_MOVE,
   FORESTS_OVER_100,
-  FORESTS_TO_100,
   clearBuildBudget,
   deckWith,
-  deckWithoutCombos,
   expect,
   fillDecklist,
   leaveSwap,
@@ -400,45 +398,17 @@ test.describe("journey tours by touch", () => {
   });
 });
 
-/** The journey's tour on a pasted deck: the deck start's tour skipped, then the deck analyzed. */
-async function openJourneyTourOn(page: Page, deck: string) {
-  await openDeckStartTour(page);
-  await tour(page).getByRole("button", { name: "Skip" }).click();
-  await fillDecklist(page, deck);
-  await page.getByRole("button", { name: "Analyze deck" }).click();
-  await expect(tour(page)).toContainText(JOURNEY_FIRST, { timeout: PAGE_WAIT_MS });
-}
-
-// A deck at 100 opens on Combos when it has combos one card short, and moves on to Fix when it has none: the journey's
-// tour lights the step the round is on (its `otherwise` entries).
-test("journey tour on a full deck with combos lights Combos; tapping it ends the tour on the step", async ({ page }) => {
-  test.skip(process.env.E2E_LOCAL_DATA === "1", "The stand-in combos exist only in the mocks");
-  await openJourneyTourOn(page, deckWith(FORESTS_TO_100));
-  await nextUntil(page, "TAP COMBOS to start!");
-  await expectRingOn(page, "journey.step.combos");
-  await page.locator('[data-tour="journey.step.combos"]').click();
-  // Combos has no tour of its own.
-  await expect(tour(page)).toBeHidden();
-  expect(await seen(page)).toContain("journey");
-  await expect(page.locator('[data-tour="journey.step.combos"]')).toHaveAttribute("aria-current", "step");
-});
-
-test("journey tour on a full deck without combos lights Fix; tapping it hands over to Fix's tour", async ({ page }) => {
-  test.skip(process.env.E2E_LOCAL_DATA === "1", "Only the mocks are known to have no combos for this deck");
-  await openJourneyTourOn(page, deckWithoutCombos());
-  await nextUntil(page, "TAP FIX to start!");
-  await expectRingOn(page, "journey.step.fix");
-  await page.locator('[data-tour="journey.step.fix"]').click();
-  await expect(tour(page)).toContainText(FIX_FIRST, { timeout: PAGE_WAIT_MS });
-});
-
 // Cut's tour (`cut`) on a deck over 100: the round opens on Cut, and tapping CUT in the journey's tour hands over.
 const CUT_TARGETS = ["cut.count", "cut.card", "cut.why", "cut.chips", "cut.decide"] as const;
 const CUT_FIRST = "Looks like you've got TOO MANY cards!";
 const cutButton = (page: Page) => page.getByRole("region", { name: "Cards to cut" }).getByRole("button", { name: CUT_CARD });
 
 async function openCutTour(page: Page) {
-  await openJourneyTourOn(page, deckWith(FORESTS_OVER_100));
+  await openDeckStartTour(page);
+  await tour(page).getByRole("button", { name: "Skip" }).click();
+  await fillDecklist(page, deckWith(FORESTS_OVER_100));
+  await page.getByRole("button", { name: "Analyze deck" }).click();
+  await expect(tour(page)).toContainText(JOURNEY_FIRST, { timeout: PAGE_WAIT_MS });
   await nextUntil(page, "TAP CUT to start!");
   await expectRingOn(page, "journey.step.cut");
   await page.locator('[data-tour="journey.step.cut"]').click();

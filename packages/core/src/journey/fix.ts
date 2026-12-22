@@ -42,17 +42,8 @@ import { colourlessLandsIn, colourTarget, manaBase, manaLetters, sourceCredit, t
 // The pool's shapes are the contract's (v35): the server sends them, and the engine reads them as sent.
 export type { FixCard, FixPool, StatChoice, StatChoices } from '../contract';
 
-/**
- * The line of a move made on the Combos step at 100: a combo's missing card in for a card out (`outsForCardIn`). Not a
- * Deck stats line: Fix's counts, its labels and Finish's leftovers leave it out, and no plan makes one.
- */
-export const COMBO_LINE = 'combo';
-
 export interface FixMove {
-  /**
-   * The line this move is for: 'legal', 'bracket', 'lands', 'basicLands', 'sources:U', a role id, a card type, 'curve',
-   * or `COMBO_LINE` for a combo's card taken in at 100.
-   */
+  /** The line this move is for: 'legal', 'bracket', 'lands', 'basicLands', 'sources:U', a role id, a card type, 'curve'. */
   line: string;
   in: CardSummary;
   out: CardSummary;
@@ -410,88 +401,70 @@ function withPair<T>(work: Work, cardIn: TallyCard, cardOut: TallyCard, read: ()
   }
 }
 
-/** The in-line curve read as one line after a pair (`walkPair`): it has no key of its own in a snapshot. */
-const CURVE_AS_ONE: Line = { key: CURVE, line: CURVE, group: GROUP.curve, gap: 0, over: false };
-
-/**
- * Each counted line a pair changes, with its gap after the pair and before it, given to `see` in turn; `see` returns
- * false to stop, and the walk then returns false. The banded lines are read from the two cards alone (an in-line curve
- * as one line, `CURVE`, its gap before 0), then the legal line, then the bracket, read again only for a card its rules
- * watch. The colour rows and the pool's bracket rules (`poolRulesHold`) are left to the caller: they cost the most.
- */
-function walkPair(
-  work: Work,
-  snap: Snapshot,
-  cardIn: Candidate,
-  cardOut: Candidate,
-  see: (key: string, gap: number, before: number) => boolean,
-): boolean {
-  // An in-line curve is read as one line after the pair: its bars may shift while it stays in line.
-  const curveMoves = new Map<number, number>();
-  const band = (key: string, delta: number): boolean => {
-    const before = snap.lines.get(key);
-    if (!before?.band) return true;
-    if (snap.curveInLine && key.startsWith(CURVE_PREFIX)) {
-      const bar = Number(key.slice(CURVE_PREFIX.length));
-      curveMoves.set(bar, (curveMoves.get(bar) ?? 0) + delta);
-      return true;
-    }
-    return see(key, cardsOutsideBand(before.band.value + delta, before.band.target), before.gap);
-  };
-  for (const key of cardIn.keys) if (!cardOut.keys.includes(key) && !band(key, 1)) return false;
-  for (const key of cardOut.keys) if (!cardIn.keys.includes(key) && !band(key, -1)) return false;
-  if (curveMoves.size > 0) {
-    const bars = work.targets.curve.map((target, bar) => ({ value: (work.tally.curve[bar] ?? 0) + (curveMoves.get(bar) ?? 0), target }));
-    const off = curveCardsOff(bars);
-    if (!see(CURVE, off > CURVE_CARDS_OFF_MAX ? off : 0, 0)) return false;
-  }
-  const legal = snap.lines.get(LEGAL);
-  if (legal && breaksRule(work, cardOut.card.id) && !see(LEGAL, legal.gap - 1, legal.gap)) return false;
-  const bracket = snap.lines.get(BRACKET);
-  if ((cardIn.bracket || cardOut.bracket) && bracket) {
-    const gap = withPair(work, cardIn.card, cardOut.card, () => bracketGap(work.tally, work.targets, work.bracket).gap);
-    if (!see(BRACKET, gap, bracket.gap)) return false;
-  }
-  return true;
-}
-
-/** Whether the pair keeps the pool's bracket rules: the power ceiling, the extra-turn limit and no forbidden combo completed. */
-function poolRulesHold(work: Work, cardIn: Candidate, cardOut: Candidate): boolean {
-  const power = work.pool.power ?? work.bracket.signals.power;
-  if (!power && !work.pool.forbidden && !work.pool.extraTurns) return true;
-  const before = power ? tallyShare(work.tally, power.rates) : 0;
-  const turns = () => work.pool.extraTurns?.filter((id) => inDeck(work.tally, id)).length ?? 0;
-  const limit = Math.max(
-    turns(),
-    work.targets.bracketLimits.maxExtraTurnCards[String(work.bracket.chosen) as '1' | '2' | '3' | '4' | '5'] ?? Infinity,
-  );
-  return withPair(work, cardIn.card, cardOut.card, () => {
-    if (turns() > limit || work.pool.forbidden?.some((ids) => ids.includes(cardIn.card.id) && ids.every((id) => inDeck(work.tally, id))))
-      return false;
-    return !power || withinPower(before, tallyShare(work.tally, power.rates), powerCeiling(work.bracket.chosen, power.cuts));
-  });
-}
-
 /**
  * Whether the pair lowers the distance and the line's own gap, and pushes no line that was in its band out of it. The
- * mana base is read only for a pair the counts allow.
+ * banded lines are read from the two cards alone; the bracket is read again only for a card its rules watch, and the
+ * mana base only for a pair the counts allow.
  */
 function valid(work: Work, snap: Snapshot, line: Line, cardIn: Candidate, cardOut: Candidate): boolean {
   if (cardIn.card.id === cardOut.card.id || work.illegal.has(cardIn.card.id)) return false;
   let counts = snap.total - snap.colourTotal;
   let lineGap = line.gap;
-  const counted = walkPair(work, snap, cardIn, cardOut, (key, gap, before) => {
-    if (gap > GAP_EPSILON && before <= GAP_EPSILON) return false;
-    counts += gap - before;
+  const move = (key: string, gap: number): boolean => {
+    const before = snap.lines.get(key);
+    if (!before) return true;
+    if (gap > GAP_EPSILON && before.gap <= GAP_EPSILON) return false;
+    counts += gap - before.gap;
     if (key === line.key) lineGap = gap;
     return true;
-  });
-  if (!counted) return false;
+  };
+  // An in-line curve is read as one line after the pair: its bars may shift while it stays in line.
+  const curveMoves = new Map<number, number>();
+  const band = (key: string, delta: number): boolean => {
+    const before = snap.lines.get(key)?.band;
+    if (before && snap.curveInLine && key.startsWith(CURVE_PREFIX)) {
+      const bar = Number(key.slice(CURVE_PREFIX.length));
+      curveMoves.set(bar, (curveMoves.get(bar) ?? 0) + delta);
+      return true;
+    }
+    return !before || move(key, cardsOutsideBand(before.value + delta, before.target));
+  };
+  for (const key of cardIn.keys) if (!cardOut.keys.includes(key) && !band(key, 1)) return false;
+  for (const key of cardOut.keys) if (!cardIn.keys.includes(key) && !band(key, -1)) return false;
+  if (curveMoves.size > 0) {
+    const bars = work.targets.curve.map((target, bar) => ({ value: (work.tally.curve[bar] ?? 0) + (curveMoves.get(bar) ?? 0), target }));
+    if (curveCardsOff(bars) > CURVE_CARDS_OFF_MAX) return false;
+  }
+  if (breaksRule(work, cardOut.card.id) && !move(LEGAL, (snap.lines.get(LEGAL)?.gap ?? 1) - 1)) return false;
+  if ((cardIn.bracket || cardOut.bracket) && snap.lines.has(BRACKET)) {
+    const gap = withPair(work, cardIn.card, cardOut.card, () => bracketGap(work.tally, work.targets, work.bracket).gap);
+    if (!move(BRACKET, gap)) return false;
+  }
   // The colour rows can only add to the distance: a pair the counts already rule out needs no mana base.
   if (counts >= snap.total - GAP_EPSILON) return false;
   const colourLine = line.key.startsWith(SOURCES_PREFIX);
   if (!colourLine && lineGap >= line.gap - GAP_EPSILON) return false;
-  if (!poolRulesHold(work, cardIn, cardOut)) return false;
+
+  const power = work.pool.power ?? work.bracket.signals.power;
+  if (power || work.pool.forbidden || work.pool.extraTurns) {
+    const before = power ? tallyShare(work.tally, power.rates) : 0;
+    const turns = () => work.pool.extraTurns?.filter((id) => inDeck(work.tally, id)).length ?? 0;
+    const limit = Math.max(
+      turns(),
+      work.targets.bracketLimits.maxExtraTurnCards[String(work.bracket.chosen) as '1' | '2' | '3' | '4' | '5'] ?? Infinity,
+    );
+    if (
+      !withPair(work, cardIn.card, cardOut.card, () => {
+        if (
+          turns() > limit ||
+          work.pool.forbidden?.some((ids) => ids.includes(cardIn.card.id) && ids.every((id) => inDeck(work.tally, id)))
+        )
+          return false;
+        return !power || withinPower(before, tallyShare(work.tally, power.rates), powerCeiling(work.bracket.chosen, power.cuts));
+      })
+    )
+      return false;
+  }
   const colours = withPair(work, cardIn.card, cardOut.card, () => colourLines(work));
   let colourTotal = 0;
   if (colourLine) lineGap = 0;
@@ -699,71 +672,6 @@ export function fixBrowser(input: FixInput): FixBrowser | null {
     };
   }
   return null;
-}
-
-/** A card to take out for a card going in (`outsForCardIn`). */
-export interface OutForCardIn {
-  out: CardSummary;
-  /**
-   * The Deck stats lines the swap moves out of their bands, or further out when already out, in the order Fix takes
-   * lines (as `FixMove.line` names them); empty when it keeps every line.
-   */
-  lines: string[];
-}
-
-/** The lines a pair moves out of their bands or further out, in the order Fix takes lines; the same reads as `valid`. */
-function linesPushed(work: Work, snap: Snapshot, cardIn: Candidate, cardOut: Candidate): string[] {
-  const pushed: Line[] = [];
-  const worse = (gap: number, before: number) => gap > before + GAP_EPSILON;
-  const legal = snap.lines.get(LEGAL);
-  if (legal && work.illegal.has(cardIn.card.id)) pushed.push(legal);
-  walkPair(work, snap, cardIn, cardOut, (key, gap, before) => {
-    if (worse(gap, before)) pushed.push(snap.lines.get(key) ?? CURVE_AS_ONE);
-    return true;
-  });
-  const bracket = snap.lines.get(BRACKET);
-  if (bracket && !pushed.includes(bracket) && !poolRulesHold(work, cardIn, cardOut)) pushed.push(bracket);
-  for (const row of withPair(work, cardIn.card, cardOut.card, () => colourLines(work)))
-    if (worse(row.gap, snap.lines.get(row.key)?.gap ?? 0)) pushed.push(snap.lines.get(row.key) ?? row);
-  pushed.sort((a, b) => a.group - b.group || b.gap - a.gap);
-  return [...new Set(pushed.map((l) => l.line))];
-}
-
-/**
- * The cards to take out for a card going in that the player chose (a combo's missing piece at 100), weakest first as
- * Fix takes them, at most `MAX_FIX_OUT_OPTIONS`. Never a card added this round, a protected piece, one of `pieceIds`
- * (the combo's own pieces), a commander or the card going in. When any out keeps every line (none moved out of its
- * band, none out of it made worse) the list holds only those; when none does, the outs moving the fewest lines,
- * weakest first among equals. Empty only when no deck card may come out.
- */
-export function outsForCardIn(input: FixInput, cardIn: FixCard, pieceIds: readonly CardId[]): OutForCardIn[] {
-  // The card going in is read as Fix reads its own in cards: through the pool.
-  const work = start({ ...input, pool: { ...input.pool, ins: [cardIn] } });
-  const incoming = work.ins[0]!;
-  const snap = snapshot(work);
-  const keep = new Set<CardId>([...pieceIds, cardIn.card.id]);
-  const clean: OutForCardIn[] = [];
-  const fallback: OutForCardIn[] = [];
-  for (const cardOut of liveOuts(work)) {
-    if (keep.has(cardOut.card.id)) continue;
-    const lines = linesPushed(work, snap, incoming, cardOut);
-    if (lines.length === 0) {
-      clean.push({ out: cardOut.fix.card, lines });
-      if (clean.length >= MAX_FIX_OUT_OPTIONS) break;
-    } else if (clean.length === 0) fallback.push({ out: cardOut.fix.card, lines });
-  }
-  if (clean.length > 0) return clean;
-  // A stable sort keeps Fix's order (weakest first) among outs moving as many lines.
-  return fallback.sort((a, b) => a.lines.length - b.lines.length).slice(0, MAX_FIX_OUT_OPTIONS);
-}
-
-/**
- * The deck cards Fix may take out at all: in the deck, not added this round, not protected, never a commander. What
- * `outsForCardIn` picks from (less the combo's own pieces and the card going in), so a screen can tell before asking
- * for the list whether any card can come out.
- */
-export function cardsFixMayTakeOut(input: FixInput): CardId[] {
-  return liveOuts(start(input)).map((c) => c.card.id);
 }
 
 /**

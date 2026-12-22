@@ -85,8 +85,7 @@ test.describe("deck stats on a phone", () => {
   test("the Fix step keeps both cards and its buttons above the footer, and the footer shows the score it would give", async ({ page }) => {
     await analyzeSample(page);
     const recs = page.getByRole("region", { name: "Recommendations" });
-    // The mocks' sample is short and opens on Add; the real catalog's is at 100 and opens on Combos.
-    await openFix(page);
+    if ((await firstStep(page)) === "Add") await openFix(page);
     const move = recs.getByRole("region", FIX_MOVE);
     const nothingToFix = fixMovedOn(page);
     await expect(move.or(nothingToFix).first()).toBeVisible({ timeout: 60_000 });

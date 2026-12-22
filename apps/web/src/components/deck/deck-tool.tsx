@@ -80,7 +80,6 @@ import { useDeckStats } from "./deck-stats/use-deck-stats";
 import { statChips } from "./deck-stats/stat-chips";
 import { StatPreviewProvider, type StatPreview } from "./deck-stats/stat-preview";
 import { AddPhase } from "./journey/add-phase";
-import { CombosPhase } from "./journey/combos-phase";
 import { CollectionNudge } from "./journey/collection-nudge";
 import { CutPhase } from "./journey/cut-phase";
 import { FixPhase } from "./journey/fix-phase";
@@ -165,8 +164,8 @@ const ROUND_COLUMN = "flex min-w-0 scroll-mt-24 flex-col gap-4 max-sm:-mx-4";
  */
 type ToolMode = "upgrade" | "edit";
 
-/** The steps with a swipe view and a list view: Combos is a list, Fix deals one pair at a time, and Finish is a summary. */
-const hasViews = (phase: JourneyPhase) => phase !== "combos" && phase !== "fix" && phase !== "review";
+/** The steps with a swipe view and a list view: Fix deals one pair at a time, and Finish is a summary. */
+const hasViews = (phase: JourneyPhase) => phase !== "fix" && phase !== "review";
 
 /** A deck's commanders as one comparable value, to tell whether the deck lookup offer needs checking again. */
 const commandersOf = (analysis: DeckAnalysis) => analysis.deck.commanders.join(",");
@@ -507,26 +506,22 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
       ? {
           label: "Fix",
           onSelect: () => {
-            const open = () => {
-              fix.openAt(line);
-              toSteps();
-            };
-            // From Add or Combos under 100 it asks first, as the stepper does.
-            if (!journey.stepper.askBefore("fix", open)) open();
+            fix.openAt(line);
+            toSteps();
           },
         }
       : null;
   const statAction = (stat: StatLine): StatAction | null => (stat.state === "off" ? fixAction(stat.key) : null);
   const curveAction = deckStats?.curve.state === "off" ? fixAction(CURVE_LINE) : null;
   const bracketAction = deckStats && !deckStats.bracket.ok ? fixAction(BRACKET_LINE) : null;
-  const comboCount = journey.combos.count;
-  /** "Find combos" under Bracket: the Combos step, in any round, when the last list for the deck had any. */
+  const comboCount = journey.add.combos.length;
+  /** "Find combos" under Bracket: Add's Combos part, in a round that runs Add, when the last Add list had any. */
   const combosAction: StatAction | null =
-    comboCount > 0 && journey.stepper.canOpen("combos")
+    comboCount > 0 && journey.stepper.canOpen("add")
       ? {
           label: `Find combos (${comboCount})`,
           onSelect: () => {
-            journey.combos.open();
+            journey.add.openCombos();
             toSteps();
           },
         }
@@ -1642,13 +1637,6 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
                                 view={view}
                                 roles={deckStats?.stats.filter((stat) => stat.group === "roles") ?? []}
                                 onShowUnowned={() => tool.changeCollectionMode("first")}
-                              />
-                            )}
-                            {journey.state.phase === "combos" && (
-                              <CombosPhase
-                                journey={journey}
-                                fix={fix}
-                                // Its "Upload a collection": sign-in first when signed out, then the import.
                                 uploadHref={
                                   (signedIn
                                     ? `${collectionImportHref}&ifEmpty=1`
@@ -1667,8 +1655,8 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
                             )}
                           </Sheet>
                         )}
-                        {/* Players who came with only a list are offered their collection at every step but Finish, where the deck bar's Add collection is the one offer, and Combos, whose own first section is the upload. */}
-                        {source.kind === "none" && journey.state.phase !== "review" && journey.state.phase !== "combos" && (
+                        {/* Players who came with only a list are offered their collection at every step but Finish, where the deck bar's Add collection is the one offer. */}
+                        {source.kind === "none" && journey.state.phase !== "review" && (
                           <CollectionNudge href={collectionImportHref} step={journey.state.phase} />
                         )}
                         {journey.state.phase === "review" && (
