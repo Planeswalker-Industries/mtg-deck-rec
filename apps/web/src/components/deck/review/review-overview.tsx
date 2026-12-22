@@ -116,11 +116,12 @@ function ReviewActions({ onExploreSwaps, onFinish, row = false, className }: Act
 
 /**
  * The two ways on below `lg`, stuck to the foot of the window while the overview scrolls. It sits in the flow as the
- * last part of Review, so at the end of the overview it rests under the sheets and covers nothing.
+ * last part of Review, so at the end of the overview it rests under the sheets and covers nothing. No safe-area inset, for
+ * the docked bar's reason (`DeckStatsFooter`).
  */
 export function ReviewActionBar(actions: ActionProps) {
   return (
-    <div className="paper-ground sticky bottom-[var(--deck-stats-dock,0px)] z-20 -mt-4 border-t border-seam px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] lg:hidden">
+    <div className="paper-ground sticky bottom-[var(--deck-stats-dock,0px)] z-20 -mt-4 border-t border-seam px-4 py-3 lg:hidden">
       <ReviewActions {...actions} row />
     </div>
   );

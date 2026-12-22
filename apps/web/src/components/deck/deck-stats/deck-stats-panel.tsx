@@ -88,20 +88,18 @@ function Section({
   title,
   aside,
   blurb,
-  tour,
   stat,
   children,
 }: {
   title: string;
   aside?: ReactNode;
   blurb: ReactNode;
-  tour?: string;
   stat?: string;
   children: ReactNode;
 }) {
   const heading = useId();
   return (
-    <section data-tour={tour} data-stat={stat} aria-labelledby={heading} className="flex flex-col gap-3 border-t border-seam pt-4">
+    <section data-stat={stat} aria-labelledby={heading} className="flex flex-col gap-3 border-t border-seam pt-4">
       <div className="flex flex-col gap-1">
         <div className="flex items-center gap-2">
           <h3 id={heading} className={cn(SUBSECTION_TITLE, "flex-1")}>
@@ -417,7 +415,6 @@ export function DeckStatsPanel({
       {report.tournamentTargets && <TopDeckCredit />}
       <Section
         title="Mana and roles"
-        tour="deck-stats.rings"
         aside={<Tally lines={[...mana, ...roles]} />}
         blurb={<>The lands and the jobs every deck needs, against {report.label}.</>}
       >
