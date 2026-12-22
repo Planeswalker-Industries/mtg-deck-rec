@@ -74,15 +74,17 @@ export interface StatChip extends ChipLook {
 const formatCount = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(SOURCE_DECIMALS));
 
 function lineChip({ key, group, label, from, to, target, meaning }: StatChange, ignored: boolean): StatChip {
-  // A colour row whose count holds while its requirement moves shows the requirement instead.
   const needs = target && { from: Math.round(target.from), to: Math.round(target.to) };
   const counts = from === to ? "" : `${formatCount(from)} to ${formatCount(to)}, `;
+  // A colour row is judged on its sources against what it needs. The chip shows the one that decided: the requirement
+  // when the count holds, or moves the other way (taking out a black-heavy card leaves fewer sources, and needs fewer).
+  const better = meaning === "closer" || meaning === "restored";
+  const showNeeds = needs && needs.from !== needs.to && (from === to || (better ? to < from : to > from));
   const spokenNeeds = needs ? `needs ${needs.from} to ${needs.to}, ` : "";
   return {
     key,
-    // A count that holds (only the requirement moved) has no direction of its own: a step closer points up.
-    ...changeLook(meaning, to >= from),
-    label: from === to && needs ? `${label} needs ${needs.from} → ${needs.to}` : `${label} ${formatCount(from)} → ${formatCount(to)}`,
+    ...changeLook(meaning, showNeeds ? needs.to > needs.from : to >= from),
+    label: showNeeds ? `${label} needs ${needs.from} → ${needs.to}` : `${label} ${formatCount(from)} → ${formatCount(to)}`,
     spoken: `${label}: ${counts}${spokenNeeds}${meaningWords(meaning, group, ignored)}`,
     tip: countTip({ group, label, count: to === from ? "same" : to > from ? "more" : "fewer", meaning, ignored }),
   };

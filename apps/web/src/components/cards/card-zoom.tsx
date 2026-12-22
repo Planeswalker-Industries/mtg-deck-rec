@@ -165,6 +165,8 @@ export function ZoomableCard({
     },
     onPointerEnter: (e: PointerEvent) => {
       if (!hover || e.pointerType !== "mouse" || open || e.buttons !== 0) return;
+      // A card dealt under a mouse at rest (a press that changed the view) was not pointed at.
+      if (e.movementX === 0 && e.movementY === 0) return;
       clearTimer();
       timer.current = window.setTimeout(() => setOpen("hover"), HOVER_DELAY_MS);
     },

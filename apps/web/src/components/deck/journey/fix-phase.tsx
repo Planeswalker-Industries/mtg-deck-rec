@@ -329,7 +329,7 @@ export function FixPhase({
         className={cn("min-w-0", correcting ? "max-lg:hidden" : [CLEAR_OF_BAR, sideEmptyBelowLg && "max-lg:hidden"])}
       >
         {correcting ? (
-          <CompactOverview verdict={overview.verdict} issues={overview.issues} />
+          <CompactOverview limits={report?.bracket.limits ?? []} verdict={overview.verdict} issues={overview.issues} />
         ) : (
           <ReviewSide
             report={report}

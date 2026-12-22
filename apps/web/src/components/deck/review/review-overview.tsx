@@ -60,7 +60,14 @@ export function ReviewMain({
   return (
     <div className="flex flex-col gap-4">
       <ReviewVerdictHeader verdict={verdict} report={report} headingRef={headingRef} />
-      <ReviewIssues issues={issues} illegalCards={illegalCards} find={find} preview={preview} error={error} />
+      <ReviewIssues
+        limits={report?.bracket.limits ?? []}
+        issues={issues}
+        illegalCards={illegalCards}
+        find={find}
+        preview={preview}
+        error={error}
+      />
       {report && (
         <>
           <Fundamentals report={report} part="fundamentals" cardsFor={cardsFor} coverage={coverage} find={find} />

@@ -278,7 +278,8 @@ export function SwipeRater({
     <section
       ref={viewRef}
       aria-label={inRater ? "Rate replacements" : "Swipe through cards to replace"}
-      className="mx-auto flex w-full max-w-2xl scroll-mt-44 flex-col gap-3"
+      // Swap fills its sheet, so its heading lines up with the round's controls; the rater stands alone.
+      className={cn("mx-auto flex w-full scroll-mt-44 flex-col gap-3", inRater ? "max-w-2xl" : "max-w-3xl")}
     >
       {finishButton && (
         <div className="flex justify-end">

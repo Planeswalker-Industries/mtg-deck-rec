@@ -1,4 +1,5 @@
 import { useId } from "react";
+import { limitOver, limitUseText, type BracketLimitUse } from "@mtg/core/commander";
 import type { ReviewIssue } from "@mtg/core/journey";
 import type { DeckEntry } from "@mtg/core/scoring";
 import { ArrowDown, ArrowUp, CircleAlert, TriangleAlert, type LucideIcon } from "lucide-react";
@@ -19,15 +20,18 @@ interface IssueWords {
   tone: "text-destructive" | "text-warning";
 }
 
-/** A line's issue: its count, where that falls and the range it should be in. */
-function lineWords(issue: ReviewIssue, side: "below" | "above"): string {
-  const { range } = issue;
+/** Where a line's count falls against the range it should be in: "Below the target range, 6–7". */
+function lineWords({ range }: ReviewIssue, side: "below" | "above"): string {
   if (!range) return statusWords(side, false);
   const minimum = range.high === null;
-  return `${statusWords(side, minimum)} · ${minimum ? `needs ${range.low}` : `Target range ${range.low}–${range.high}`}`;
+  return `${statusWords(side, minimum)}, ${minimum ? range.low : `${range.low}–${range.high}`}`;
 }
 
-export function issueWords(issue: ReviewIssue): IssueWords {
+/** "Game Changers 5 of 3, Tutors 4 of 2": the bracket limits the deck breaks; empty when only a combo or its power does. */
+export const brokenLimits = (limits: readonly BracketLimitUse[]): string => limits.filter(limitOver).map(limitUseText).join(", ");
+
+/** `limits`: the bracket's, which its issue names. */
+export function issueWords(issue: ReviewIssue, limits: readonly BracketLimitUse[]): IssueWords {
   const count = issue.value ?? 0;
   switch (issue.kind) {
     case "illegal":
@@ -40,7 +44,7 @@ export function issueWords(issue: ReviewIssue): IssueWords {
     case "over-bracket":
       return {
         title: `Above bracket ${issue.target}`,
-        detail: "The bracket section shows the limits.",
+        detail: brokenLimits(limits) || "The deck reads above the bracket you picked.",
         icon: CircleAlert,
         tone: "text-destructive",
       };
@@ -76,12 +80,14 @@ function issueAction(issue: ReviewIssue): { lineKey: string; label: string } | n
 /** What to look at, in Review's order, each with its way to a correction. */
 export function ReviewIssues({
   issues,
+  limits,
   illegalCards,
   find,
   preview,
   error,
 }: {
   issues: readonly ReviewIssue[];
+  limits: readonly BracketLimitUse[];
   /** The cards that aren't legal in the deck, shown under their issue. */
   illegalCards: readonly DeckEntry[];
   find: Finder | null;
@@ -95,13 +101,21 @@ export function ReviewIssues({
   const tradable = issues.some((issue) => issueAction(issue) !== null);
   return (
     <section data-tour="review.issues" aria-labelledby={heading} className="flex flex-col gap-2 border-t border-seam pt-4">
-      <h3 id={heading} className={SUBSECTION_TITLE}>
-        To review
-      </h3>
+      {/* Every fix at once sits with the heading: under a long list it would be the last thing found. */}
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+        <h3 id={heading} className={SUBSECTION_TITLE}>
+          To review
+        </h3>
+        {tradable && preview && (
+          <Button type="button" variant="outline" size="lg" disabled={preview.disabled} onClick={preview.open}>
+            Preview fixes
+          </Button>
+        )}
+      </div>
       {error && <PanelError message={error} />}
       <ul className="flex flex-col divide-y divide-seam">
         {issues.map((issue) => {
-          const { title, detail, icon: Icon, tone } = issueWords(issue);
+          const { title, detail, icon: Icon, tone } = issueWords(issue, limits);
           const action = issueAction(issue);
           const note = issue.kind === "below" ? shortfallNote(issue.key) : null;
           return (
@@ -123,11 +137,6 @@ export function ReviewIssues({
           );
         })}
       </ul>
-      {tradable && preview && (
-        <Button type="button" variant="outline" size="lg" className="self-start" disabled={preview.disabled} onClick={preview.open}>
-          Preview fixes
-        </Button>
-      )}
     </section>
   );
 }
