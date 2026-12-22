@@ -606,7 +606,7 @@ export function runBracketBuilds(input: BracketBuildsInput): string {
   if (plans.length)
     lines.push(
       '',
-      '## Win routes after role quotas',
+      '## Win routes',
       '',
       'Candidate lines only. Board state, sequencing and interaction still matter.',
       '',

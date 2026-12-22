@@ -148,6 +148,7 @@ import {
   REBUILD_DECKS,
   rebuildSample,
   runRebuild,
+  withExtraCombos,
   type GradeRow,
   type RebuildGradeInput,
 } from './eval-rebuild';
@@ -2125,6 +2126,7 @@ export async function evalRanker({
   leaveOutFile,
   gradePick,
   again = false,
+  extraCombos,
   gradePage = false,
   gradeParity = false,
 }: {
@@ -2142,6 +2144,8 @@ export async function evalRanker({
   gradePick?: string;
   /** With `gradePick`: reads the final half a second time; the report says so. */
   again?: boolean;
+  /** With `rebuild`: the Combos step's cap every arm builds with (`scoring.build.extraCombos`, T130); unset, the snapshot's. */
+  extraCombos?: number;
   /**
    * With `bracketBuilds`, `liveBuilds`, a v5 `rowFile` and `gradeDataFile`: the owner's page of what the grade changes in
    * a Build (`eval-grade-page.ts`, T131 Task 9) in place of the bracket check.
@@ -2278,6 +2282,7 @@ export async function evalRanker({
   if (gradePage && !(bracketBuilds && liveBuilds && rowFile && gradeDataFile && !final))
     throw new Error('eval:grade --page builds on the development half with a v5 --row and --grade-data.');
   if (leaveOutFile && !rebuild) throw new Error('eval:ranker --leave-out goes with --rebuild.');
+  if (extraCombos !== undefined && !rebuild) throw new Error('eval:ranker --extra-combos goes with --rebuild.');
   if (sampleMin !== undefined && !(sampleOut && journey)) throw new Error('eval:ranker --sample-min goes with --sample-out --journey.');
   const pinned = without === undefined ? [] : parsePinned(without, LEARNED_ADD_FEATURES_V2);
   const pinnedArm = pinnedArmName(LEARNED_ADD_FEATURES_V2, pinned);
@@ -2577,7 +2582,8 @@ export async function evalRanker({
       throw new Error(`eval:ranker --row: ${rowFile} is not a version 2 learned row.`);
     const learned = withLearned(snapshot.scoring, candidateRow ?? snapshot.learnedRanker);
     if (!learned?.learned) throw new Error('eval:ranker --rebuild: the snapshot has no learned_ranker row for the v2 arm.');
-    const learnedScoring = parseScoringConfig(learned);
+    const parsedScoring = parseScoringConfig(learned);
+    const learnedScoring = extraCombos === undefined ? parsedScoring : withExtraCombos(parsedScoring, extraCombos);
     if (bandTargets || liveBuilds) learnedScoring.corpus.bandTargets = true;
     if (liveBuilds) learnedScoring.corpus.bandMatched = true;
     // The grade rows (T131): the world the fit read their inputs from, over the same base; its training serves the builds.
@@ -2613,7 +2619,9 @@ export async function evalRanker({
       };
     }
     const leaveOut = leaveOutFile ? { ids: loadSampleIds(leaveOutFile), file: leaveOutFile } : null;
-    const readBefore = gradePicks ? claimFinalRead(`grade:${snapshot.takenAt}:${heldAfter}`, `--grade-pick ${gradePick}`, again) : null;
+    // The note names the Combos step's cap too, so two reads at different caps can be told apart.
+    const readNote = `--grade-pick ${gradePick}${extraCombos === undefined ? '' : ` --extra-combos ${extraCombos}`}`;
+    const readBefore = gradePicks ? claimFinalRead(`grade:${snapshot.takenAt}:${heldAfter}`, readNote, again) : null;
     const file = runRebuild({
       data,
       brackets,
@@ -2651,7 +2659,10 @@ export async function evalRanker({
         `the ${fit.length} fit decks left out. Bracket group targets: ${bandTargets || liveBuilds ? 'on' : 'off'}. v2 is ${rowFile ? `the row from ${rowFile}` : "the snapshot's learned row"} (${learnedScoring.learned?.fittedOn ?? 'no fit note'}).` +
         (grade
           ? ` Grade rows: ${grade.rows.map((row) => `${row.label} from ${path.basename(gradeFileOf.get(row.id) ?? '')}`).join(', ')}; their inputs from ${path.basename(gradeDataFile ?? '')} over the same base decks.`
-          : ''),
+          : '') +
+        (extraCombos === undefined
+          ? ''
+          : ` Every arm builds with the Combos step's cap at ${extraCombos} (\`--extra-combos\`, \`scoring.build.extraCombos\`).`),
     });
     console.log(`eval:ranker --rebuild: report in ${file} (${Math.round((Date.now() - started) / MS_PER_SECOND)} s).`);
     return;
