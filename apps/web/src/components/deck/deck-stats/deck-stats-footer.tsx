@@ -24,7 +24,7 @@ type PanelProps = ComponentProps<typeof DeckStatsPanel>;
  * Phones and tablets: a docked bar at the foot of the screen with the deck's level, opening the full readout as a
  * sheet. `dock` is the width from which the host shows a rail instead: below it the page reserves the bar's height
  * (globals.css, `data-deck-stats-dock`), and the host sets --deck-stats-dock so the swipe cards and sticky bars sit
- * above it.
+ * above it. The deck tool leaves the bar out over Review's overview, which shows the same stats itself.
  *
  * The bar has three slots (T091): "Deck stats", the money the round spent ("$23/$50", once it spends), and the score,
  * "⚠ 3/11", or the result alone ("⬇ 2/11") while a card is on screen: the score answering it would give (the panel's

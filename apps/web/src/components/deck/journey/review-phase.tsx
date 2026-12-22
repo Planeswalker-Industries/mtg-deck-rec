@@ -19,6 +19,7 @@ import { deckFileName, downloadText } from "@/lib/deck-download";
 import { formatAsOf } from "@/lib/format";
 import { byCost, groupHeading } from "../deck-group-id";
 import { FinishScore, Mark } from "../deck-stats/level";
+import { blockedWords } from "./blocked-words";
 import { RoundControls } from "./round-bar";
 import { StatRingGroups } from "../deck-stats/stat-ring";
 import { judge, Move } from "./round-moves";
@@ -259,20 +260,18 @@ export function ReviewPhase({
       </Button>
     );
     const bought = choices[line] === "buy";
-    const [why, actions]: [string, ReactNode] =
-      reason === "noCardOut"
-        ? ["No safe card to take out", null]
-        : collectionOnly && !bought
-          ? [
-              "Not in your collection",
-              <>
-                {ignore}
-                <Button type="button" size="sm" variant="outline" onClick={() => onChoice(line, "buy")}>
-                  Allow buying
-                </Button>
-              </>,
-            ]
-          : [bought ? "No card to buy for it" : "No card to bring in", ignore];
+    const why = blockedWords(reason, { collectionOnly, bought });
+    const actions: ReactNode =
+      reason === "noCardOut" ? null : collectionOnly && !bought ? (
+        <>
+          {ignore}
+          <Button type="button" size="sm" variant="outline" onClick={() => onChoice(line, "buy")}>
+            Allow buying
+          </Button>
+        </>
+      ) : (
+        ignore
+      );
     return {
       inline: null,
       note: (

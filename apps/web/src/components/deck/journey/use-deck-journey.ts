@@ -820,6 +820,14 @@ export function useDeckJourney({
     else if (!(state.phase === "add" && askBeforeLeavingShort(next))) goTo(next);
   }
 
+  /**
+   * Review's "Finish deck": straight to Finish, past Swap. The stepper keeps a step two on shut until the round has been
+   * there; Review offers this one on purpose, as swapping is a choice. Only from Review, where the deck is down to 100.
+   */
+  function finishFromReview() {
+    if (state?.phase === "fix" && cutsNeeded(state) === 0) goTo("review");
+  }
+
   /** Add's own Next (not the stepper's, which jumps): through Combos when there are any, then on to the next step. */
   function addNext() {
     if (addPart === "cards" && addCombos.length > 0) openCombos();
@@ -878,6 +886,8 @@ export function useDeckJourney({
     phases,
     /** The current step's own way on. */
     nextStep,
+    /** Review's way straight to Finish. */
+    finishFromReview,
     /** Whether Finish has already celebrated every line in line this round. */
     celebrated: current !== null && celebratedRound === current.id,
     /** Finish's celebration has played: it shows the closed ring alone from now on, this round. */

@@ -3,28 +3,22 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { motion, useInView, useReducedMotion } from "motion/react";
 import type { CardId, CardSummary } from "@mtg/core/contract";
-import { limitOver, type BracketLimitUse } from "@mtg/core/commander";
-import {
-  BRACKET_LINE,
-  CURVE_LINE,
-  KARSTEN_ARTICLE_URL,
-  stateFlips,
-  towardTarget,
-  type DeckStatsReport,
-  type StatLine,
-} from "@mtg/core/journey";
-import { ArrowRight, Check, ChevronDown, CircleHelp, TriangleAlert, X } from "lucide-react";
+import { BRACKET_LINE, CURVE_LINE, stateFlips, towardTarget, type DeckStatsReport, type StatLine } from "@mtg/core/journey";
+import { ArrowRight, Check, ChevronDown, TriangleAlert, X } from "lucide-react";
 import { movedStats, StatsSummary } from "./stats-summary";
 import { cn } from "cn";
 import { DealtCard } from "@/components/cards/dealt-card";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { PHONE_HIT_AREA, TEXT_LINK, TIP_TEXT, FOCUS_RING, SUBSECTION_TITLE } from "@/lib/constants";
 import { LevelBadge, Mark } from "./level";
 import { BudgetButton, type RoundBudget } from "./budget-row";
 import { StatRings } from "./stat-ring";
 import { TopDeckCredit } from "../topdeck-credit";
 import { Tip } from "@/components/ui/tip";
+import { ColoursHelp } from "../review/colours-help";
+import { landOdds, LANDS_LINE } from "../review/line-meta";
+import { BracketLimitRows, ComboList } from "../review/review-bracket";
+import { barLabel } from "../review/review-curve";
 
 /** The stripes on a previewed piece of a curve column: the card on screen would add it, or take it away. */
 const STRIPES = "repeating-linear-gradient(135deg, currentColor 0 2px, transparent 2px 4px)";
@@ -125,9 +119,6 @@ function Section({
 /** A part the card on screen leaves alone fades back, as its rings do. */
 const DIMMED = "opacity-35";
 const FADES = "transition-opacity duration-200 motion-reduce:transition-none";
-
-/** The last curve bar holds that mana value and up. */
-const barLabel = (manaValue: number, last: boolean) => (last ? `${manaValue}+` : String(manaValue));
 
 /**
  * Curve bars as small columns: the deck's count with the target as a tick, a fainter, narrower tick where the bar stood
@@ -258,40 +249,6 @@ function CurveRows({
 
 const pct = (chance: number) => `${Math.round(chance * PERCENT)}%`;
 
-/** The Lands line's key: its tip carries the odds of hitting land drops. */
-const LANDS_LINE = "lands";
-
-/** "Odds: 3 lands by turn 3 93% · 4 by turn 4 80% · …", for the Lands ring's tip; undefined without odds. */
-const landOdds = (byTurn: DeckStatsReport["mana"]["byTurn"]) =>
-  byTurn.length === 0
-    ? undefined
-    : `Odds: ${byTurn.map((b, i) => `${b.turn}${i === 0 ? " lands" : ""} by turn ${b.turn} ${pct(b.chance)}`).join(" · ")}.`;
-
-/** What the colour estimate rests on, behind a (?) so the group stays short. */
-function ColoursHelp() {
-  return (
-    <Dialog>
-      <DialogTrigger asChild>
-        <Button type="button" variant="ghost" size="icon" className={PHONE_HIT_AREA} aria-label="About the colour estimate">
-          <CircleHelp aria-hidden />
-        </Button>
-      </DialogTrigger>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Colour estimate</DialogTitle>
-          <DialogDescription>
-            Sources needed come from Frank Karsten&apos;s 2022 tables for 99-card decks. Odds assume you keep a 7-card hand with 2 to 5
-            lands and draw on turn one. Mana rocks, dorks and ramp count partly, as he counts them.
-          </DialogDescription>
-        </DialogHeader>
-        <a href={KARSTEN_ARTICLE_URL} target="_blank" rel="noreferrer" className={cn(TEXT_LINK, PHONE_HIT_AREA, "self-start text-sm")}>
-          Karsten&apos;s article
-        </a>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
 /** The state a line would end in with the card on screen answered, when that differs from now. */
 type Flip = "ok" | "off";
 
@@ -382,27 +339,6 @@ function HardToCastList({
         </Button>
       )}
     </div>
-  );
-}
-
-/** "Permanent Fast Mana 1 of 0": each bracket limit the deck uses, against the bracket chosen (T141). */
-function BracketLimitRows({ uses }: { uses: readonly BracketLimitUse[] }) {
-  return (
-    <ul aria-label="Bracket limits" className="flex flex-col divide-y divide-seam border-y border-seam text-sm">
-      {uses.map((use) => {
-        const over = limitOver(use);
-        return (
-          <li key={use.key} className="flex min-h-9 items-center gap-2">
-            <Mark state={over ? "off" : "ok"} />
-            <span className="flex-1">{use.label}</span>
-            <span className={cn("font-mono", over && "text-destructive")}>
-              {use.count}
-              {use.limit !== null && <span className="text-muted-foreground"> of {use.limit}</span>}
-            </span>
-          </li>
-        );
-      })}
-    </ul>
   );
 }
 
@@ -499,7 +435,7 @@ export function DeckStatsPanel({
           aside={
             <span className="flex items-center gap-1">
               <Tally lines={colours} />
-              <ColoursHelp />
+              <ColoursHelp size="icon" className={PHONE_HIT_AREA} />
             </span>
           }
           blurb="Sources of each colour, to cast your spells on curve. An estimate."
@@ -549,22 +485,7 @@ export function DeckStatsPanel({
           {/* "Under" is the power reading, from TopDeck.gg's tournament decks. */}
           {under && !report.tournamentTargets && <TopDeckCredit />}
           {!report.bracket.ok && bracketAction && <ActionLink action={bracketAction} className="self-start text-sm" />}
-          {report.bracket.combos.length > 0 && (
-            <ul aria-label="Combos" className="flex flex-col divide-y divide-seam text-sm">
-              {report.bracket.combos.map((combo) => (
-                <li key={combo.id} className="flex flex-col gap-0.5 py-2 first:pt-0 last:pb-0">
-                  <span className="font-semibold">{combo.results[0] ?? "Combo"}</span>
-                  <span className="text-xs text-muted-foreground">
-                    {combo.pieceIds.map((id) => cards.get(id)?.name ?? "Unknown card").join(" + ")}
-                    {combo.alsoNeeded.length > 0 ? ` + ${combo.alsoNeeded.join(", ")}` : ""}
-                  </span>
-                  <a href={combo.url} target="_blank" rel="noreferrer" className={cn(TEXT_LINK, PHONE_HIT_AREA, "self-start text-xs")}>
-                    Commander Spellbook
-                  </a>
-                </li>
-              ))}
-            </ul>
-          )}
+          {report.bracket.combos.length > 0 && <ComboList combos={report.bracket.combos} cards={cards} label="Combos" />}
           {combosAction && <ActionLink action={combosAction} className="self-start text-sm" />}
         </div>
       </Section>

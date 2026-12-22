@@ -1,26 +1,36 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { ArrowLeftRight, WandSparkles } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
+import { ArrowLeft, ArrowLeftRight } from "lucide-react";
 import { isTournament } from "@mtg/core/commander";
-import { compareCards, type FixMove } from "@mtg/core/journey";
+import type { DeckAnalysis } from "@mtg/core/contract";
+import { compareCards, type DeckStatsReport, type FixMove } from "@mtg/core/journey";
+import { cn } from "cn";
+import { PriceTag } from "@/components/cards/buy-price";
 import { DecisionButtons } from "@/components/cards/card-panel";
 import { MOVE_PAIR_GRID, MoveCard, SwapMark } from "@/components/cards/move-card";
 import { useBrowseSwipe } from "@/components/cards/use-browse-swipe";
 import { PageTour } from "@/components/tour/page-tour";
 import { Button } from "@/components/ui/button";
+import { Sheet } from "@/components/ui/sheet";
 import { displayName } from "@/lib/cards";
-import { PriceTag } from "@/components/cards/buy-price";
+import { BudgetButton, type RoundBudget } from "../deck-stats/budget-row";
 import { StatChips, compareCardOf } from "../deck-stats/stat-chips";
 import { useStatPreview } from "../deck-stats/stat-preview";
-import { PanelError } from "../panel-state";
+import type { Finder } from "../review/find-button";
+import { LEGAL_LINE } from "../review/line-meta";
+import { CompactOverview, ReviewMain, ReviewSide } from "../review/review-overview";
 import { ShuffleDeck } from "../shuffle-deck";
 import { SWIPE_COOLDOWN_MS } from "../swipe-rater";
+import { TopDeckCredit } from "../topdeck-credit";
 import { FixAutoSheet } from "./fix-auto-sheet";
 import { PhaseIntro, StepStatus } from "./journey-stepper";
-import { StepDone } from "./step-done";
 import type { DeckJourney } from "./use-deck-journey";
 import type { Fix, FixLineLabel } from "./use-fix";
+import { useReviewOverview } from "./use-review-overview";
+
+/** Review's two sheets: about 68/32 side by side from lg, one column below. */
+const REVIEW_SHEETS = "flex flex-col gap-4 lg:grid lg:grid-cols-[minmax(0,17fr)_minmax(0,8fr)] lg:items-start";
 
 /** "Ramp 10/14": the line's name with its count against the target as shown, where it has one. */
 function LineCount({ line }: { line: FixLineLabel }) {
@@ -38,15 +48,16 @@ function LineCount({ line }: { line: FixLineLabel }) {
 }
 
 /**
- * Fix: one paired move at a time, a card out on the left and a card in on the right, for the Deck stats line named in
- * the header. Swap makes the move, Skip passes on the pair (either card may come back in another), and Auto-Fix
- * previews every move left to apply together. The chips under the cards name every line the move changes.
+ * A correction: one paired move at a time, a card out on the left and a card in on the right, at the Deck stats line it
+ * was opened for. Swap makes the move and Skip passes on the pair (either card may come back in another); the pair stays
+ * on its line until the line is in range or nothing is left to trade. The chips under the cards name every line the
+ * move changes.
  *
  * Swiping browses and never decides (owner, 2026-11-24): a swipe on the card going out shows the next or previous card
  * to take out for the line, one on the card going in (or its ‹ ›, or the arrow keys) the next or previous card to put
  * in. Swap and Skip act on the pair on screen.
  */
-export function FixPhase({ journey, fix, hasCollection }: { journey: DeckJourney; fix: Fix; hasCollection: boolean }) {
+function FixPair({ fix, hasCollection, backRef }: { fix: Fix; hasCollection: boolean; backRef: Ref<HTMLButtonElement> }) {
   const { move, browse } = fix;
   const lastAt = useRef(0);
   const outSwipe = useBrowseSwipe({
@@ -63,25 +74,23 @@ export function FixPhase({ journey, fix, hasCollection }: { journey: DeckJourney
     canPrevious: browse.canPreviousIn,
     tourTarget: "fix.in",
   });
-  /** The plan the auto-fix sheet previews, made when it is asked for; null while the sheet is shut. */
-  const [plan, setPlan] = useState<FixMove[] | null>(null);
   useStatPreview(move?.in ?? null, move?.out ?? null);
 
   // A double tap would otherwise answer the pair that just came up, which the player never saw.
   const act = (accept: boolean) => {
-    if (!move || plan !== null || Date.now() - lastAt.current < SWIPE_COOLDOWN_MS) return;
+    if (!move || Date.now() - lastAt.current < SWIPE_COOLDOWN_MS) return;
     lastAt.current = Date.now();
     if (accept) fix.accept();
     else fix.skip();
   };
 
-  // Arrow keys browse the cards to put in (as ‹ ›), unless the player is typing somewhere or the auto-fix sheet is open.
+  // Arrow keys browse the cards to put in (as ‹ ›), unless the player is typing somewhere.
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
       const el = e.target as HTMLElement | null;
       if (el && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName))) return;
-      if ((e.key !== "ArrowRight" && e.key !== "ArrowLeft") || !move || plan !== null) return;
+      if ((e.key !== "ArrowRight" && e.key !== "ArrowLeft") || !move) return;
       e.preventDefault();
       if (e.key === "ArrowRight") browse.nextIn();
       else browse.previousIn();
@@ -90,41 +99,24 @@ export function FixPhase({ journey, fix, hasCollection }: { journey: DeckJourney
     return () => window.removeEventListener("keydown", onKey);
   });
 
-  const intro = (
-    <PhaseIntro title="Fix" brief="Swap one card for another to bring a Deck stat on target.">
-      One card out, one card in, until every Deck stat is on target.
-    </PhaseIntro>
+  const head = (
+    <>
+      <PhaseIntro title="Review" brief="Swap one card for another to bring a Deck stat on target.">
+        One card out, one card in, until the stat is on target.
+      </PhaseIntro>
+      <Button ref={backRef} type="button" size="lg" variant="outline" onClick={fix.close} className="self-start">
+        <ArrowLeft aria-hidden />
+        Back to review
+      </Button>
+    </>
   );
-  const toNext = journey.nextStep;
 
-  if (fix.status === "loading" || fix.status === "idle") {
-    return (
-      <div className="flex flex-col gap-3">
-        {intro}
-        <ShuffleDeck label="Checking the deck against its stats" />
-      </div>
-    );
-  }
-  if (fix.status === "error") {
-    return (
-      <div className="flex flex-col gap-3">
-        {intro}
-        <PanelError message={fix.message ?? "Couldn't load the cards for Fix."} />
-      </div>
-    );
-  }
-
+  // No pair and still here: the cards to trade are on their way (a correction with none left has closed).
   if (!move) {
-    const left = fix.lines.length;
-    // Nothing left to fix: Fix moves on to Swap; the lines without a move are on Finish, which says why for each.
     return (
       <div className="flex flex-col gap-3">
-        {intro}
-        <StepDone
-          journey={journey}
-          message={left === 0 ? "Every Deck stat is on target." : `${left} ${left === 1 ? "stat has" : "stats have"} no move left.`}
-          onNext={toNext}
-        />
+        {head}
+        <ShuffleDeck label="Finding a trade" />
       </div>
     );
   }
@@ -138,7 +130,7 @@ export function FixPhase({ journey, fix, hasCollection }: { journey: DeckJourney
 
   return (
     <div className="flex flex-col gap-3">
-      {intro}
+      {head}
       <StepStatus
         reason={<LineCount line={fix.lineLabel(move.line)} />}
         count={
@@ -149,8 +141,8 @@ export function FixPhase({ journey, fix, hasCollection }: { journey: DeckJourney
           </>
         }
       />
-      <section aria-label="Fix: one card out, one card in" className="mx-auto flex w-full max-w-2xl flex-col gap-3">
-        {/* The trade the tour reads out: the pair, what it changes and its two buttons, not Auto-Fix. */}
+      <section aria-label="Review: one card out, one card in" className="mx-auto flex w-full max-w-2xl flex-col gap-3">
+        {/* The trade the tour reads out: the pair, what it changes and its two buttons. */}
         <div data-tour="fix.trade" className="flex flex-col gap-3">
           <div aria-live="polite" data-tour="fix.pair" className={MOVE_PAIR_GRID}>
             <MoveCard
@@ -205,16 +197,132 @@ export function FixPhase({ journey, fix, hasCollection }: { journey: DeckJourney
             accept={{ word: "Swap", label: `Swap ${outName} for ${inName}`, icon: ArrowLeftRight, onClick: () => act(true) }}
           />
         </div>
-        {/* Outline, under the pair: a way out of going one move at a time, never louder than Swap. */}
-        <Button type="button" size="lg" variant="outline" data-tour="fix.auto" onClick={() => setPlan(fix.plan())} className="self-center">
-          <WandSparkles aria-hidden />
-          Auto-Fix
-        </Button>
       </section>
       <PageTour id="fix" />
+    </div>
+  );
+}
+
+/**
+ * Review (phase `fix`): the overview of the deck against its stats, always shown, passing decks included, and never
+ * moved on by itself. Find on a line opens a correction in the main sheet, with the overview kept short beside it.
+ */
+export function FixPhase({
+  journey,
+  fix,
+  analysis,
+  report,
+  hasCollection,
+  controls,
+  combosAction,
+  money,
+  onFind,
+}: {
+  journey: DeckJourney;
+  fix: Fix;
+  analysis: DeckAnalysis;
+  /** Deck stats for the deck as it stands; null for a deck with no targets. */
+  report: DeckStatsReport | null;
+  hasCollection: boolean;
+  /** The round's Undo and Start over row, first in the main sheet. */
+  controls: ReactNode;
+  /** "Find combos", when there are any to find. */
+  combosAction: { label: string; onSelect: () => void } | null;
+  /** The round's money, for the Budget button that Deck stats' rail holds on other steps. */
+  money: RoundBudget | null;
+  /** Opens a correction at a line. */
+  onFind: (key: string) => void;
+}) {
+  const overview = useReviewOverview({ journey, analysis, report, poolIllegalIds: fix.illegalIds });
+  const correcting = fix.correction !== null;
+  const tournament = journey.workingContext ? isTournament(journey.workingContext.bracket, journey.workingContext.competitive) : false;
+  /** The plan the preview sheet shows, made when it is asked for; null while the sheet is shut. */
+  const [plan, setPlan] = useState<FixMove[] | null>(null);
+
+  // The button that opened or closed a correction is gone with its view: focus goes to the new view's way back.
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const backRef = useRef<HTMLButtonElement>(null);
+  const wasCorrecting = useRef(false);
+  useEffect(() => {
+    // The page is scrolled by whoever opened the correction, so focus doesn't jump it first.
+    if (correcting) backRef.current?.focus({ preventScroll: true });
+    else if (wasCorrecting.current) headingRef.current?.focus();
+    wasCorrecting.current = correcting;
+  }, [correcting]);
+  // A line with nothing to trade closes its correction before it shows, so there is no view change to follow.
+  useEffect(() => {
+    if (fix.ended) headingRef.current?.focus();
+  }, [fix.ended]);
+
+  const find: Finder | null =
+    report === null || fix.error !== null
+      ? null
+      : {
+          open: onFind,
+          pending: fix.pending,
+          blocked: (key) => (key === LEGAL_LINE && !overview.illegal.swappable ? "Change it in your decklist." : fix.blocked(key)),
+        };
+
+  return (
+    <div className={REVIEW_SHEETS}>
+      <Sheet as="div" padding="compact" inset className="flex min-w-0 flex-col gap-3">
+        <div className="border-b border-seam pb-2">{controls}</div>
+        {/* Always in the page, so what a correction ended with is announced when it arrives. */}
+        <p role="status" className={fix.endedText ? "text-sm" : "sr-only"}>
+          {fix.endedText}
+        </p>
+        {correcting ? (
+          <>
+            <FixPair fix={fix} hasCollection={hasCollection} backRef={backRef} />
+            {tournament && <TopDeckCredit />}
+          </>
+        ) : (
+          <>
+            <ReviewMain
+              report={report}
+              verdict={overview.verdict}
+              issues={overview.issues}
+              cards={journey.cards}
+              cardsFor={overview.cardsFor}
+              coverage={overview.coverage}
+              illegalCards={overview.illegal.cards}
+              combosAction={combosAction}
+              find={find}
+              preview={find && { open: () => setPlan(fix.plan()), disabled: fix.pending || !fix.lines.some((l) => l.blocked === null) }}
+              error={fix.error}
+              headingRef={headingRef}
+            />
+            {/* Once FIND works, which is what the tour points at. */}
+            {!fix.pending && <PageTour id="review" />}
+          </>
+        )}
+      </Sheet>
+      {/* Beside a correction the overview is kept short; on narrower screens the docked Deck stats bar stands in. */}
+      <Sheet as="div" padding="compact" inset className={cn("min-w-0", correcting && "max-lg:hidden")}>
+        {correcting ? (
+          <CompactOverview verdict={overview.verdict} issues={overview.issues} />
+        ) : (
+          <ReviewSide
+            report={report}
+            cards={journey.cards}
+            cardsFor={overview.cardsFor}
+            find={find}
+            onExploreSwaps={() => journey.stepper.select("replace")}
+            onFinish={journey.finishFromReview}
+            actionSlot={
+              money && (
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-sm">Budget</span>
+                  <BudgetButton money={money} />
+                </div>
+              )
+            }
+          />
+        )}
+      </Sheet>
       {plan !== null && (
         <FixAutoSheet
-          tournament={journey.workingContext ? isTournament(journey.workingContext.bracket, journey.workingContext.competitive) : false}
+          tournament={tournament}
           moves={plan}
           lineLabel={(line) => fix.lineLabel(line).label}
           scoreWith={fix.scoreWith}

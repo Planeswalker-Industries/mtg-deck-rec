@@ -122,7 +122,7 @@ const DECKLIST_ROWS = 9;
 /** Owned results read to find a linked commander by its full name: the picker's own page size, so its match is there. */
 const PREFILL_OWNED_SEARCH_LIMIT = 8;
 
-/** The journey's steps column, which Deck stats' "Fix" scrolls back to. */
+/** The journey's steps column, which a correction (Review's Find, Deck stats' "Fix") scrolls back to. */
 const STEPS_ID = "deck-journey-steps";
 
 /** Swipe or list as one icon beside the steps, on every width: it shows the view it switches to. */
@@ -501,16 +501,12 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
    * keeps it shut while the deck is over 100).
    */
   const canFix = journey.state !== null && journey.stepper.canOpen("fix");
-  const fixAction = (line: string): StatAction | null =>
-    canFix
-      ? {
-          label: "Fix",
-          onSelect: () => {
-            fix.openAt(line);
-            toSteps();
-          },
-        }
-      : null;
+  /** Opens a correction at a line and brings the steps into view. */
+  const openCorrection = (line: string) => {
+    fix.openAt(line);
+    toSteps();
+  };
+  const fixAction = (line: string): StatAction | null => (canFix ? { label: "Fix", onSelect: () => openCorrection(line) } : null);
   const statAction = (stat: StatLine): StatAction | null => (stat.state === "off" ? fixAction(stat.key) : null);
   const curveAction = deckStats?.curve.state === "off" ? fixAction(CURVE_LINE) : null;
   const bracketAction = deckStats && !deckStats.bracket.ok ? fixAction(BRACKET_LINE) : null;
@@ -1159,10 +1155,19 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
         copy,
       }
     : { kind: "new", onSave: saveRound };
+  /** Start over goes back to the round's first step as it opens: on Review that is the overview. */
+  const startOver = () => {
+    fix.close();
+    journey.restart();
+  };
   // Finish (phase `review`) shows the same controls in its own first sheet.
   const roundControls = journey.state && (
-    <RoundControls canUndo={journey.canUndo} onUndo={journey.undo} onStartOver={journey.restart} slotRef={setStatusSlot} />
+    <RoundControls canUndo={journey.canUndo} onUndo={journey.undo} onStartOver={startOver} slotRef={setStatusSlot} />
   );
+  /** Review (phase `fix`) lays out its own two sheets, in place of the step's sheet and the Deck stats rail. */
+  const onReview = journey.state?.phase === "fix";
+  /** The docked Deck stats bar: not over Review's overview, which says the same things. */
+  const statsDocked = statsPanel !== null && !(onReview && fix.correction === null);
 
   // Whether the round's step on screen has its cards, so the opening shuffle can lift (a step that failed counts).
   const loadingStatus = (status: string) => status === "loading" || status === "idle";
@@ -1173,9 +1178,8 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
       ? !loadingStatus(tool.cut.status)
       : roundPhase === "add"
         ? !loadingStatus(journey.add.state.status)
-        : roundPhase === "fix"
-          ? !loadingStatus(fix.status)
-          : true);
+        : // Review's overview needs only the deck's stats, which the analysis gives: it waits for nothing.
+          true);
   // Lifted once, during render: a later step's loading has its own shuffle.
   if (openingRound && roundReady) setOpeningRound(false);
   // The deck bar (and the open deck's menu in it) is on screen only with an analysed deck outside a build or held round.
@@ -1588,8 +1592,13 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
                   {/* While a round is on screen the site alert stands still, and News is hidden. */}
                   <DeckWorkspaceMark />
                   <StepStatusSlot value={statusSlot}>
-                    {/* Finish carries its own Deck stats sheet, so from lg the rail steps aside there and the result takes the width. */}
-                    <div className={cn(statsPanel && [DECK_STATS_DOCK, journey.state.phase !== "review" && WITH_STATS_RAIL])}>
+                    {/* Finish carries its own Deck stats sheet and Review is one, so from lg the rail steps aside on both. */}
+                    <div
+                      className={cn(
+                        statsDocked && DECK_STATS_DOCK,
+                        statsPanel && !onReview && journey.state.phase !== "review" && WITH_STATS_RAIL,
+                      )}
+                    >
                       {/* scroll-mt clears the sticky deck bar when "Pick cuts" brings the steps back into view. */}
                       <div id={STEPS_ID} className={ROUND_COLUMN}>
                         {/* Paper sheets on the wood, one per section: the tabs with Save, then the step (with this round's controls). */}
@@ -1614,10 +1623,23 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
                           </div>
                           <CopySaveStatus save={roundSave} />
                         </Sheet>
-                        {journey.state.phase !== "review" && (
+                        {onReview && (
+                          <FixPhase
+                            journey={journey}
+                            fix={fix}
+                            analysis={analysis}
+                            report={deckStats}
+                            hasCollection={journey.add.hasCollection}
+                            controls={roundControls}
+                            combosAction={combosAction}
+                            money={statsPanel?.money ?? null}
+                            onFind={openCorrection}
+                          />
+                        )}
+                        {journey.state.phase !== "review" && journey.state.phase !== "fix" && (
                           <Sheet as="div" padding="compact" inset className="flex flex-col gap-3">
-                            {/* Review and Swap set the round's controls apart from the pair below with a seam. */}
-                            {journey.state.phase === "fix" || journey.state.phase === "replace" ? (
+                            {/* Swap sets the round's controls apart from the pair below with a seam. */}
+                            {journey.state.phase === "replace" ? (
                               <div className="border-b border-seam pb-2">{roundControls}</div>
                             ) : (
                               roundControls
@@ -1645,9 +1667,6 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
                                 }
                               />
                             )}
-                            {journey.state.phase === "fix" && (
-                              <FixPhase journey={journey} fix={fix} hasCollection={journey.add.hasCollection} />
-                            )}
                             {journey.state.phase === "replace" && (
                               <ReplacePhase journey={journey} view={view} commanderKeyId={analysis.commanderKey.id} />
                             )}
@@ -1674,8 +1693,8 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
                       </div>
                       {statsPanel && (
                         <>
-                          {journey.state.phase !== "review" && <DeckStatsRail className="hidden lg:flex" {...statsPanel} />}
-                          <DeckStatsFooter className="lg:hidden" dock="lg" {...statsPanel} />
+                          {journey.state.phase !== "review" && !onReview && <DeckStatsRail className="hidden lg:flex" {...statsPanel} />}
+                          {statsDocked && <DeckStatsFooter className="lg:hidden" dock="lg" {...statsPanel} />}
                         </>
                       )}
                     </div>

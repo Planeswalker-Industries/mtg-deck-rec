@@ -1,11 +1,10 @@
 import type { Ref } from "react";
-import type { DeckStatsReport, ReviewVerdict, VerdictKind } from "@mtg/core/journey";
+import { describePopulation, type DeckStatsReport, type ReviewVerdict, type VerdictKind } from "@mtg/core/journey";
 import { Check, CircleAlert, CircleDashed, TriangleAlert, type LucideIcon } from "lucide-react";
 import { cn } from "cn";
 import { Tip } from "@/components/ui/tip";
 import { PHONE_HIT_AREA, SCORE_WORD, TIP_TEXT } from "@/lib/constants";
 import { TopDeckCredit } from "../topdeck-credit";
-import { describePopulation } from "./population";
 
 const VERDICT_LOOK: Record<VerdictKind, { icon: LucideIcon; tone: string }> = {
   illegal: { icon: CircleAlert, tone: "border-destructive/40 bg-destructive/10 text-destructive" },
@@ -75,7 +74,7 @@ export function ReviewVerdictHeader({
         <Icon className="size-5" strokeWidth={2.5} />
       </span>
       <div className="flex min-w-0 flex-col gap-1">
-        <h2 ref={headingRef} tabIndex={-1} className={cn(SCORE_WORD, "outline-none")}>
+        <h2 ref={headingRef} tabIndex={-1} className={cn(SCORE_WORD, "scroll-mt-24 outline-none")}>
           {verdictHeadline(verdict)}
         </h2>
         {checks && <p className="text-sm">{checks}</p>}

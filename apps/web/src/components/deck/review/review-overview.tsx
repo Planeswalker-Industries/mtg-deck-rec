@@ -6,6 +6,7 @@ import type { CoverageCounts, DeckStatsReport, ReviewIssue, ReviewVerdict } from
 import type { DeckEntry } from "@mtg/core/scoring";
 import { ArrowRight } from "lucide-react";
 import { SEAL_BUTTON, SEAL_OUTLINE_BUTTON } from "@/lib/constants";
+import type { Finder } from "./find-button";
 import { Fundamentals, type CardsFor } from "./fundamentals";
 import { HardToCast, listedHardToCast } from "./hard-to-cast";
 import { ManaSources } from "./mana-sources";
@@ -30,10 +31,10 @@ export function ReviewMain({
   cardsFor,
   coverage,
   illegalCards = [],
-  curveAction,
   combosAction = null,
-  onFind,
-  onPreviewFixes,
+  find,
+  preview,
+  error,
   headingRef,
 }: {
   /** Null for a deck with no targets. */
@@ -45,29 +46,29 @@ export function ReviewMain({
   cardsFor: CardsFor;
   coverage: CoverageCounts | null;
   illegalCards?: readonly DeckEntry[];
-  /** Opens a correction at the curve; null when none can be opened. */
-  curveAction: { onSelect: () => void } | null;
   /** "Find combos", when there are any to find. */
   combosAction?: { label: string; onSelect: () => void } | null;
-  /** Opens a correction at a stat line's key or `BRACKET_LINE`; null when none can be opened. */
-  onFind: ((key: string) => void) | null;
-  onPreviewFixes: (() => void) | null;
+  /** Opens a correction at a stat line's key, `CURVE_LINE`, `BRACKET_LINE` or the legal line; null without corrections. */
+  find: Finder | null;
+  preview: { open: () => void; disabled: boolean } | null;
+  /** Why the cards to trade couldn't be loaded. */
+  error: string | null;
   headingRef?: Ref<HTMLHeadingElement>;
 }) {
   return (
     <div className="flex flex-col gap-4">
       <ReviewVerdictHeader verdict={verdict} report={report} headingRef={headingRef} />
-      <ReviewIssues issues={issues} illegalCards={illegalCards} onFind={onFind} curveAction={curveAction} onPreviewFixes={onPreviewFixes} />
+      <ReviewIssues issues={issues} illegalCards={illegalCards} find={find} preview={preview} error={error} />
       {report && (
         <>
-          <Fundamentals report={report} part="fundamentals" cardsFor={cardsFor} coverage={coverage} onFind={onFind} />
-          <ReviewCurve curve={report.curve} curveAction={curveAction} />
-          <Fundamentals report={report} part="types" cardsFor={cardsFor} coverage={coverage} onFind={onFind} />
+          <Fundamentals report={report} part="fundamentals" cardsFor={cardsFor} coverage={coverage} find={find} />
+          <ReviewCurve curve={report.curve} find={find} />
+          <Fundamentals report={report} part="types" cardsFor={cardsFor} coverage={coverage} find={find} />
           <ReviewBracket
             bracket={report.bracket}
             tournamentTargets={report.tournamentTargets}
             cards={cards}
-            onFind={onFind}
+            find={find}
             combosAction={combosAction}
           />
         </>
@@ -80,7 +81,7 @@ export function ReviewSide({
   report,
   cards,
   cardsFor,
-  onFind,
+  find,
   onExploreSwaps,
   onFinish,
   actionSlot,
@@ -88,7 +89,7 @@ export function ReviewSide({
   report: DeckStatsReport | null;
   cards: ReadonlyMap<CardId, CardSummary>;
   cardsFor: CardsFor;
-  onFind: ((key: string) => void) | null;
+  find: Finder | null;
   onExploreSwaps: () => void;
   onFinish: () => void;
   /** Anything more for the foot of the sheet, under the two actions. */
@@ -99,7 +100,7 @@ export function ReviewSide({
   const cautions = listedHardToCast(hardToCast, cards).length > 0;
   return (
     <div className="flex flex-col gap-4">
-      <ManaSources lines={colours} cardsFor={cardsFor} onFind={onFind} help={!cautions} />
+      <ManaSources lines={colours} cardsFor={cardsFor} find={find} help={!cautions} />
       {cautions && (
         <div className={colours.length > 0 ? "border-t border-seam pt-4" : undefined}>
           <HardToCast hardToCast={hardToCast} cards={cards} />

@@ -1,16 +1,17 @@
 import { KARSTEN_ARTICLE_URL } from "@mtg/core/journey";
 import { CircleHelp } from "lucide-react";
 import { cn } from "cn";
+import type { ComponentProps } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { PHONE_HIT_AREA, TEXT_LINK } from "@/lib/constants";
 
-/** What the colour estimate and the casting chances rest on, behind a (?). The words are Deck stats'. */
-export function ColoursHelp() {
+/** What the colour estimate and the casting chances rest on, behind a (?): Review's and Deck stats'. */
+export function ColoursHelp({ size = "icon-lg", className }: Pick<ComponentProps<typeof Button>, "size" | "className">) {
   return (
     <Dialog>
       <DialogTrigger asChild>
-        <Button type="button" variant="ghost" size="icon-lg" aria-label="About the colour estimate">
+        <Button type="button" variant="ghost" size={size} className={className} aria-label="About the colour estimate">
           <CircleHelp aria-hidden />
         </Button>
       </DialogTrigger>

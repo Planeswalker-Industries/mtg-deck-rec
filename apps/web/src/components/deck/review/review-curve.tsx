@@ -1,8 +1,8 @@
 import { useId } from "react";
-import { shownCardsOff, type DeckStatsReport } from "@mtg/core/journey";
+import { CURVE_LINE, shownCardsOff, type DeckStatsReport } from "@mtg/core/journey";
 import { Check, EyeOff, TriangleAlert } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import { SUBSECTION_TITLE } from "@/lib/constants";
+import { FindButton, type Finder } from "./find-button";
 
 /** A column's full height, in percent. */
 const PERCENT = 100;
@@ -10,7 +10,7 @@ const PERCENT = 100;
 const COLUMN_HEADROOM = 1.2;
 
 /** The last column holds that mana value and up. */
-const barLabel = (manaValue: number, last: boolean) => (last ? `${manaValue}+` : String(manaValue));
+export const barLabel = (manaValue: number, last: boolean) => (last ? `${manaValue}+` : String(manaValue));
 
 /** The curve's standing in words. It passes with a few cards out of place, so an on-target curve can still name them. */
 function curveStatus(curve: DeckStatsReport["curve"]): string {
@@ -26,7 +26,7 @@ function curveStatus(curve: DeckStatsReport["curve"]): string {
 }
 
 /** The mana curve: solid columns for the deck, outlines for the average at each mana value. */
-export function ReviewCurve({ curve, curveAction }: { curve: DeckStatsReport["curve"]; curveAction: { onSelect: () => void } | null }) {
+export function ReviewCurve({ curve, find }: { curve: DeckStatsReport["curve"]; find: Finder | null }) {
   const heading = useId();
   const { bars, state } = curve;
   const last = bars.length - 1;
@@ -101,11 +101,7 @@ export function ReviewCurve({ curve, curveAction }: { curve: DeckStatsReport["cu
           </tbody>
         </table>
       </div>
-      {state === "off" && curveAction && (
-        <Button type="button" variant="outline" size="lg" className="self-start" onClick={curveAction.onSelect}>
-          Find a trade
-        </Button>
-      )}
+      {state === "off" && find && <FindButton find={find} lineKey={CURVE_LINE} label="Find a trade" className="self-start" />}
     </section>
   );
 }

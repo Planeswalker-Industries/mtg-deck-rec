@@ -5,8 +5,10 @@ import { ArrowDown, ArrowUp, CircleAlert, TriangleAlert, type LucideIcon } from 
 import { cn } from "cn";
 import { Button } from "@/components/ui/button";
 import { SUBSECTION_TITLE } from "@/lib/constants";
+import { PanelError } from "../panel-state";
 import { CardStrip } from "./card-strip";
-import { findLabel } from "./line-meta";
+import { FindButton, type Finder } from "./find-button";
+import { findLabel, LEGAL_LINE, shortfallNote } from "./line-meta";
 import { statusWords } from "./range-bar";
 
 interface IssueWords {
@@ -63,41 +65,45 @@ export function issueWords(issue: ReviewIssue): IssueWords {
   }
 }
 
-/** What an issue's row offers, when a correction can be opened for it. */
-function issueAction(issue: ReviewIssue, onFind: ((key: string) => void) | null, curveAction: { onSelect: () => void } | null) {
-  if (issue.kind === "illegal" || issue.kind === "under-bracket") return null;
-  if (issue.kind === "curve") return curveAction && { label: "Find a trade", onSelect: curveAction.onSelect };
-  if (!onFind) return null;
-  const label = issue.kind === "over-bracket" ? "Find a trade" : findLabel(issue.label, issue.kind === "above");
-  return { label, onSelect: () => onFind(issue.key) };
+/** The line an issue's row opens a correction at, and what its button says; null when there is no trade to offer. */
+function issueAction(issue: ReviewIssue): { lineKey: string; label: string } | null {
+  if (issue.kind === "under-bracket") return null;
+  if (issue.kind === "illegal") return { lineKey: LEGAL_LINE, label: "Find a replacement" };
+  if (issue.kind === "curve" || issue.kind === "over-bracket") return { lineKey: issue.key, label: "Find a trade" };
+  return { lineKey: issue.key, label: findLabel(issue.label, issue.kind === "above") };
 }
 
 /** What to look at, in Review's order, each with its way to a correction. */
 export function ReviewIssues({
   issues,
   illegalCards,
-  onFind,
-  curveAction,
-  onPreviewFixes,
+  find,
+  preview,
+  error,
 }: {
   issues: readonly ReviewIssue[];
   /** The cards that aren't legal in the deck, shown under their issue. */
   illegalCards: readonly DeckEntry[];
-  onFind: ((key: string) => void) | null;
-  curveAction: { onSelect: () => void } | null;
-  onPreviewFixes: (() => void) | null;
+  find: Finder | null;
+  /** "Preview fixes", every move at once; disabled while there are none to show. Null without corrections. */
+  preview: { open: () => void; disabled: boolean } | null;
+  /** Why the cards to trade couldn't be loaded. */
+  error: string | null;
 }) {
   const heading = useId();
   if (issues.length === 0) return null;
+  const tradable = issues.some((issue) => issueAction(issue) !== null);
   return (
     <section data-tour="review.issues" aria-labelledby={heading} className="flex flex-col gap-2 border-t border-seam pt-4">
       <h3 id={heading} className={SUBSECTION_TITLE}>
         To review
       </h3>
+      {error && <PanelError message={error} />}
       <ul className="flex flex-col divide-y divide-seam">
         {issues.map((issue) => {
           const { title, detail, icon: Icon, tone } = issueWords(issue);
-          const action = issueAction(issue, onFind, curveAction);
+          const action = issueAction(issue);
+          const note = issue.kind === "below" ? shortfallNote(issue.key) : null;
           return (
             <li key={`${issue.kind}:${issue.key}`} className="flex flex-col gap-2 py-2">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -108,20 +114,17 @@ export function ReviewIssues({
                     {issue.optional && <span className="text-xs font-normal text-muted-foreground"> · Optional</span>}
                   </span>
                   <span className="text-sm text-muted-foreground">{detail}</span>
+                  {note && <span className="text-sm">{note}</span>}
                 </div>
-                {action && (
-                  <Button type="button" variant="outline" size="lg" onClick={action.onSelect}>
-                    {action.label}
-                  </Button>
-                )}
+                {action && find && <FindButton find={find} lineKey={action.lineKey} label={action.label} />}
               </div>
               {issue.kind === "illegal" && illegalCards.length > 0 && <CardStrip entries={illegalCards} label="Cards not legal here" />}
             </li>
           );
         })}
       </ul>
-      {onPreviewFixes && (
-        <Button type="button" variant="outline" size="lg" className="self-start" onClick={onPreviewFixes}>
+      {tradable && preview && (
+        <Button type="button" variant="outline" size="lg" className="self-start" disabled={preview.disabled} onClick={preview.open}>
           Preview fixes
         </Button>
       )}

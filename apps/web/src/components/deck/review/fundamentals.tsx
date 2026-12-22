@@ -5,14 +5,11 @@ import { COVERAGE, type CoverageCounts, type DeckStatsReport, type StatLine } fr
 import type { DeckEntry } from "@mtg/core/scoring";
 import { ChevronDown } from "lucide-react";
 import { cn } from "cn";
-import { Button } from "@/components/ui/button";
 import { FOCUS_RING, SUBSECTION_TITLE } from "@/lib/constants";
 import { CardStrip } from "./card-strip";
-import { findLabel, LANDS_LINE, LineIcon, lineDefinition, lineName, REMOVAL_ROLE_ID } from "./line-meta";
+import { FindButton, type Finder } from "./find-button";
+import { findLabel, landOdds, LANDS_LINE, LineIcon, lineDefinition, lineName, REMOVAL_ROLE_ID } from "./line-meta";
 import { lineStatus, RangeBar, rangeLabel, StatusNote } from "./range-bar";
-
-/** A chance of 1, shown as a percentage. */
-const PERCENT = 100;
 
 /** The deck's cards counted in a line, for its row's detail. */
 export type CardsFor = (line: StatLine) => readonly DeckEntry[];
@@ -24,12 +21,12 @@ export type CardsFor = (line: StatLine) => readonly DeckEntry[];
 export function StatRow({
   line,
   entries,
-  onFind,
+  find,
   extra,
 }: {
   line: StatLine;
   entries: readonly DeckEntry[];
-  onFind: ((key: string) => void) | null;
+  find: Finder | null;
   /** More for the detail: the Lands row's odds, Removal's two kinds. */
   extra?: ReactNode;
 }) {
@@ -82,10 +79,8 @@ export function StatRow({
           <p className="text-sm">
             <span className="font-mono">{line.value}</span> {minimum ? "sources" : "in your deck"} · {rangeLabel(line.target, minimum)}
           </p>
-          {off && onFind && (
-            <Button type="button" variant="outline" size="lg" className="self-start" onClick={() => onFind(line.key)}>
-              {findLabel(line.label, status === "above")}
-            </Button>
+          {off && find && (
+            <FindButton find={find} lineKey={line.key} label={findLabel(line.label, status === "above")} className="self-start" />
           )}
         </div>
       )}
@@ -98,33 +93,24 @@ export function StatRows({
   label,
   lines,
   cardsFor,
-  onFind,
+  find,
   extraFor,
 }: {
   label: string;
   lines: readonly StatLine[];
   cardsFor: CardsFor;
-  onFind: ((key: string) => void) | null;
+  find: Finder | null;
   extraFor?: (line: StatLine) => ReactNode;
 }) {
   return (
     <div className="@container">
       <ul aria-label={label} className="flex flex-col divide-y divide-seam">
         {lines.map((line) => (
-          <StatRow key={line.key} line={line} entries={cardsFor(line)} onFind={onFind} extra={extraFor?.(line)} />
+          <StatRow key={line.key} line={line} entries={cardsFor(line)} find={find} extra={extraFor?.(line)} />
         ))}
       </ul>
     </div>
   );
-}
-
-const pct = (chance: number) => `${Math.round(chance * PERCENT)}%`;
-
-/** "Odds: 3 lands by turn 3 93% · 4 by turn 4 80%." */
-function LandOdds({ byTurn }: { byTurn: DeckStatsReport["mana"]["byTurn"] }) {
-  if (byTurn.length === 0) return null;
-  const odds = byTurn.map((b, i) => `${b.turn}${i === 0 ? " lands" : ""} by turn ${b.turn} ${pct(b.chance)}`).join(" · ");
-  return <p className="text-sm">Odds: {odds}.</p>;
 }
 
 /** Removal's two kinds. A card can do both, so they don't add up to Removal's count. */
@@ -150,14 +136,14 @@ export function Fundamentals({
   part,
   cardsFor,
   coverage,
-  onFind,
+  find,
 }: {
   report: DeckStatsReport;
   part: "fundamentals" | "types";
   cardsFor: CardsFor;
   /** Null until the cards' tags are loaded: no counts and no claim. */
   coverage: CoverageCounts | null;
-  onFind: ((key: string) => void) | null;
+  find: Finder | null;
 }) {
   const heading = useId();
   const main = part === "fundamentals";
@@ -167,7 +153,10 @@ export function Fundamentals({
   if (lines.length === 0) return null;
   const title = main ? "Deck fundamentals" : "Basic lands and card types";
   const extraFor = (line: StatLine) => {
-    if (line.key === LANDS_LINE) return <LandOdds byTurn={report.mana.byTurn} />;
+    if (line.key === LANDS_LINE) {
+      const odds = landOdds(report.mana.byTurn);
+      return odds && <p className="text-sm">{odds}</p>;
+    }
     if (line.key === REMOVAL_ROLE_ID && coverage) return <CoverageNote coverage={coverage} />;
     return null;
   };
@@ -180,7 +169,7 @@ export function Fundamentals({
       <h3 id={heading} className={SUBSECTION_TITLE}>
         {title}
       </h3>
-      <StatRows label={title} lines={lines} cardsFor={cardsFor} onFind={onFind} extraFor={extraFor} />
+      <StatRows label={title} lines={lines} cardsFor={cardsFor} find={find} extraFor={extraFor} />
     </section>
   );
 }
