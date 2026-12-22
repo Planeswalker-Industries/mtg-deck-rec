@@ -375,6 +375,9 @@ around it uses the shared language.
 - **Review always stops on its overview**, passing decks included, and never moves on by itself: the overview is what the
   step is for. Its ways on are "Explore swaps" and "Finish deck". From `lg` it is two sheets (about 68/32) with the two in
   the side sheet; below that, one column with the two stuck to the foot of the window (`ReviewActionBar`).
+- **Review's "To review"** is in three groups (`issueGroups`): legality and bracket; mana, roles and the curve; card
+  types and optional differences, closed behind a disclosure that counts and names what it holds, and open only when it
+  is all there is. An empty group doesn't show, and one of the first two on its own has no heading.
 - **Tours** ([`lib/tours.ts`](../apps/web/src/lib/tours.ts), which also sets the capitals for key words):
   - A page that explains itself gets no tour.
   - Steps run top to bottom and light one element, never a whole sheet.

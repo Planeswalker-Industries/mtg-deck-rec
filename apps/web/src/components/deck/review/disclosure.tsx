@@ -3,7 +3,7 @@
 import { useId, useState, type ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
 import { cn } from "cn";
-import { FOCUS_RING, SUBSECTION_TITLE } from "@/lib/constants";
+import { FOCUS_RING, LABEL_TITLE, SUBSECTION_TITLE } from "@/lib/constants";
 
 /**
  * A secondary part of Review behind its heading: closed until asked for, with a few words beside the heading that say
@@ -13,6 +13,7 @@ export function ReviewDisclosure({
   title,
   summary,
   startsOpen = false,
+  nested = false,
   below,
   children,
 }: {
@@ -20,6 +21,8 @@ export function ReviewDisclosure({
   summary: ReactNode;
   /** Open until the player closes it: for a part that needs a look now. */
   startsOpen?: boolean;
+  /** Inside another part: an `h4` under that part's heading, in a small label's type. */
+  nested?: boolean;
   /** Shown open or closed, for what must show wherever the summary does (a data credit). */
   below?: ReactNode;
   children: ReactNode;
@@ -30,9 +33,10 @@ export function ReviewDisclosure({
   const titleId = useId();
   const summaryId = useId();
   const panelId = useId();
+  const Heading = nested ? "h4" : "h3";
   return (
     <section aria-labelledby={titleId} className="flex flex-col gap-2 py-1">
-      <h3>
+      <Heading>
         <button
           type="button"
           aria-expanded={open}
@@ -46,7 +50,7 @@ export function ReviewDisclosure({
           )}
         >
           <span className="flex flex-wrap items-center justify-between gap-x-3">
-            <span id={titleId} className={SUBSECTION_TITLE}>
+            <span id={titleId} className={nested ? LABEL_TITLE : SUBSECTION_TITLE}>
               {title}
             </span>
             <span id={summaryId} className="flex items-center gap-1.5 text-sm text-muted-foreground">
@@ -58,7 +62,7 @@ export function ReviewDisclosure({
             className={cn("size-4 shrink-0 text-primary transition-transform motion-reduce:transition-none", !open && "-rotate-90")}
           />
         </button>
-      </h3>
+      </Heading>
       {open && (
         <div id={panelId} className="flex flex-col gap-3 pb-3">
           {children}

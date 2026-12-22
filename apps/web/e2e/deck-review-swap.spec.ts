@@ -46,6 +46,12 @@ const HOVER_SETTLE_MS = 900;
 
 /** A legal 100-card deck of basic lands alone: every count the mock targets ask for is none, or lands. */
 const LANDS_ONLY = ["Commander", "1 Chulane, Teller of Tales", "", "Deck", "33 Plains", "33 Island", "33 Forest"].join("\n");
+/** The headings "To review" groups its lines under; the last one's lines are closed until asked for. */
+const RULES_GROUP = "Legality and bracket";
+const ESSENTIALS_GROUP = "Mana and roles";
+const OPTIONAL_GROUP = "Card types and optional differences";
+/** The smallest touch target on a phone, in CSS pixels. */
+const TOUCH_TARGET_PX = 44;
 
 async function analyze(page: Page, deck: string) {
   await page.goto("/upgrade");
@@ -71,6 +77,14 @@ const issue = (page: Page, title: string) =>
   toReview(page)
     .getByRole("listitem")
     .filter({ hasText: new RegExp(`^${title}`) });
+const issueGroup = (page: Page, name: string) => toReview(page).getByRole("region", { name });
+const optionalToggle = (page: Page) => toReview(page).getByRole("button", { name: OPTIONAL_GROUP });
+/** Opens the group of card types and optional differences, which is closed again each time the overview comes back. */
+async function openOptional(page: Page) {
+  const toggle = optionalToggle(page);
+  if ((await toggle.getAttribute("aria-expanded")) === "false") await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+}
 const fundamental = (recs: Locator, name: string) =>
   recs.getByRole("list", { name: "Deck fundamentals" }).getByRole("listitem").filter({ hasText: name });
 
@@ -171,17 +185,51 @@ test("a failing overview gives the verdict, the checks, the target ranges and wh
   await expect(fundamental(recs, "Removal")).toContainText("Target range 8–10");
   await expect(issue(page, "Removal: ")).toContainText("Below the target range, 8–10");
   await expect(fundamental(recs, "Lands")).toContainText("Above the target range");
+  await openOptional(page);
   await expect(issue(page, "Lands: ")).toContainText("Above the target range, 29–43");
-  await expect(issue(page, "Lands: ")).toContainText("Optional");
+  // The group's heading says it is optional, so its lines don't.
+  await expect(issue(page, "Lands: ")).not.toContainText("· Optional");
 });
 
-test("a passing overview says the deck looks balanced, counts every check, and stays on Review", async ({ page }) => {
-  // Targets a deck of basic lands meets: none of each job, type and curve step, and its 99 lands.
-  const rewritten = await rewriteMocks(page, [
-    [/(label:"[^"]+",target:)\d+/g, (_, before) => `${before}0`],
-    [/basicLands:20/g, () => "basicLands:99"],
-    [/("Typical [^"]*",)\d+,\[[^\]]*\]/g, (_, before) => `${before}99,[0,0,0,0,0,0,0,0]`],
-  ]);
+test("To review comes in groups, with card types and optional differences closed until asked for", async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  await reviewAt100(page);
+  for (const name of [RULES_GROUP, ESSENTIALS_GROUP, OPTIONAL_GROUP]) {
+    await expect(toReview(page).getByRole("heading", { level: 4, name })).toBeVisible();
+  }
+  await expect(issueGroup(page, RULES_GROUP)).toContainText("1 card not legal here");
+  await expect(
+    issueGroup(page, ESSENTIALS_GROUP)
+      .getByRole("listitem")
+      .filter({ hasText: /^Removal: / }),
+  ).toBeVisible();
+
+  // Closed, the row counts and names what it holds, and none of it is on the page.
+  const toggle = optionalToggle(page);
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(toggle).toHaveAccessibleDescription(/^\d+ · [^,]+, .+/);
+  await expect(issue(page, "Creatures: ")).toHaveCount(0);
+  expect((await toggle.boundingBox())!.height).toBeGreaterThanOrEqual(TOUCH_TARGET_PX);
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(
+    issueGroup(page, OPTIONAL_GROUP)
+      .getByRole("listitem")
+      .filter({ hasText: /^Creatures: / }),
+  ).toBeVisible();
+});
+
+/** Targets a deck of basic lands meets: none of each job, type and curve step, and its 99 lands. */
+const NO_SPELL_TARGETS: Parameters<typeof rewriteMocks>[1] = [
+  [/(label:"[^"]+",target:)\d+/g, (_, before) => `${before}0`],
+  [/("Typical [^"]*",)\d+,\[[^\]]*\]/g, (_, before) => `${before}99,[0,0,0,0,0,0,0,0]`],
+];
+/** …and as many basic lands as it has; without this one it is above that range, and nothing else is off. */
+const EVERY_LAND_BASIC: Parameters<typeof rewriteMocks>[1][number] = [/basicLands:20/g, () => "basicLands:99"];
+
+/** Analyzes the deck of basic lands alone against targets rewritten by `edits`. */
+async function reviewLandsOnly(page: Page, edits: Parameters<typeof rewriteMocks>[1]) {
+  const rewritten = await rewriteMocks(page, edits);
   await page.goto("/upgrade");
   rewritten();
   await fillDecklist(page, LANDS_ONLY);
@@ -189,7 +237,19 @@ test("a passing overview says the deck looks balanced, counts every check, and s
   await page.getByRole("combobox", { name: "Bracket" }).click();
   await page.getByRole("option", { name: /^2/ }).click();
   await page.getByRole("button", { name: "Analyze deck" }).click();
-  const recs = page.getByRole("region", { name: "Recommendations" });
+  return page.getByRole("region", { name: "Recommendations" });
+}
+
+test("card types and optional differences open by themselves when they are all there is", async ({ page }) => {
+  await reviewLandsOnly(page, NO_SPELL_TARGETS);
+  await expect(reviewHeadline(page)).toHaveText("1 area to review", { timeout: RECS_WAIT_MS });
+  await expect(optionalToggle(page)).toHaveAttribute("aria-expanded", "true");
+  await expect(issue(page, "Basic lands: 99")).toBeVisible();
+  await expect(toReview(page).getByRole("heading", { level: 4 })).toHaveCount(1);
+});
+
+test("a passing overview says the deck looks balanced, counts every check, and stays on Review", async ({ page }) => {
+  const recs = await reviewLandsOnly(page, [...NO_SPELL_TARGETS, EVERY_LAND_BASIC]);
   await expect(reviewHeadline(page)).toHaveText("Your deck looks balanced", { timeout: RECS_WAIT_MS });
   const checks = await recs
     .getByText(/^\d+ of \d+ checks passed$/)
@@ -246,6 +306,7 @@ test("an ignored check is named apart and not counted as passed", async ({ page 
 
 test("Find opens the pair at its line, Swap moves the count, and one Undo takes it back", async ({ page }) => {
   const recs = await reviewAt100(page);
+  await openOptional(page);
   await expect(issue(page, "Creatures: 0")).toBeVisible();
   await openCorrection(page, "Find creatures");
   const move = recs.getByRole("region", FIX_MOVE);
@@ -256,6 +317,7 @@ test("Find opens the pair at its line, Swap moves the count, and one Undo takes 
 
   await recs.getByRole("button", { name: "Back to review" }).click();
   await expect(move).toHaveCount(0);
+  await openOptional(page);
   await expect(issue(page, "Creatures: 1")).toBeVisible();
   await expect(currentStep(recs)).toHaveText("Review");
   await undoButton(recs).click();
@@ -277,6 +339,7 @@ test("a correction returns to the overview by itself when its line has no pair l
   await expect(undoButton(recs)).toBeDisabled();
 
   // A line that stays short: the mocks run out of creatures to bring in.
+  await openOptional(page);
   await openCorrection(page, "Find creatures");
   const swap = move.getByRole("button", { name: /^Swap .+ for / });
   for (let i = 0; i < MAX_STEPS && (await move.count()) > 0; i++) {
@@ -502,7 +565,8 @@ test("Review and Swap never claim more than the data: no cheaper, too much, too 
   const recs = await reviewAt100(page);
   const claims = async (where: string) => expect(await recs.textContent(), where).not.toMatch(UNSUPPORTED_WORDS);
   // Every part and row opened, so their words are on the page. The parts first: they hold rows of their own.
-  for (const closed of [recs.locator('h3 > button[aria-expanded="false"]'), recs.locator('li > button[aria-expanded="false"]')]) {
+  const parts = recs.locator(':is(h3, h4) > button[aria-expanded="false"]');
+  for (const closed of [parts, recs.locator('li > button[aria-expanded="false"]')]) {
     await expect(closed.first()).toBeVisible();
     for (let i = 0; i < MAX_STEPS && (await closed.count()) > 0; i++) await closed.first().click();
     await expect(closed).toHaveCount(0);
@@ -519,6 +583,9 @@ test("Review and Swap never claim more than the data: no cheaper, too much, too 
 
 test("by keyboard: Find, Back to review and the headline after it, and Why this suggestion?", async ({ page }) => {
   const recs = await reviewAt100(page);
+  await optionalToggle(page).focus();
+  await page.keyboard.press("Enter");
+  await expect(optionalToggle(page)).toHaveAttribute("aria-expanded", "true");
   const find = toReview(page).getByRole("button", { name: "Find creatures" });
   await expect(find).toBeEnabled({ timeout: RECS_WAIT_MS });
   await find.focus();
@@ -573,6 +640,7 @@ for (const viewport of [PHONE, TABLET, DESKTOP]) {
         .getByRole("button", { name: /^Find / })
         .first(),
     ).toBeEnabled({ timeout: RECS_WAIT_MS });
+    await openOptional(page);
     expect(await sticksOut(page), "Review").toEqual([]);
     await openCorrection(page);
     expect(await sticksOut(page), "a correction").toEqual([]);

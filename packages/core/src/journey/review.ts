@@ -60,8 +60,16 @@ export function reviewVerdict(
 
 export type IssueKind = 'short' | 'illegal' | 'legality' | 'over-bracket' | 'below' | 'curve' | 'under-bracket' | 'above';
 
+/**
+ * The part of "To review" an issue is listed in, in this order: what legality and the bracket limit ask for; the mana,
+ * the roles and the curve the deck is short on; then card types and differences the player can take or leave.
+ */
+export const ISSUE_GROUPS = ['rules', 'essentials', 'optional'] as const;
+export type IssueGroup = (typeof ISSUE_GROUPS)[number];
+
 export interface ReviewIssue {
   kind: IssueKind;
+  group: IssueGroup;
   /** A stat line's key, `CURVE_LINE`, `BRACKET_LINE`, `SHORT_ISSUE`, `ILLEGAL_ISSUE` or one from `LEGALITY_ISSUE`. */
   key: string;
   label: string;
@@ -91,6 +99,7 @@ const isAbove = (line: StatLine) => line.group !== 'colours' && line.value > lin
 
 const lineIssue = (kind: 'below' | 'above', line: StatLine): ReviewIssue => ({
   kind,
+  group: kind === 'above' || line.group === 'types' ? 'optional' : 'essentials',
   key: line.key,
   label: line.label,
   value: line.value,
@@ -113,16 +122,26 @@ export function reviewIssues(
   const issues: ReviewIssue[] = [];
   if (missingCards > 0) {
     const [key, label] = [SHORT_ISSUE, shortLabel(missingCards)];
-    issues.push({ kind: 'short', key, label, value: missingCards, target: COMMANDER_DECK_SIZE, optional: false });
+    issues.push({ kind: 'short', group: 'rules', key, label, value: missingCards, target: COMMANDER_DECK_SIZE, optional: false });
   }
   if (illegalCards > 0) {
-    issues.push({ kind: 'illegal', key: ILLEGAL_ISSUE, label: ILLEGAL_LABEL, value: illegalCards, optional: false });
+    const [key, label] = [ILLEGAL_ISSUE, ILLEGAL_LABEL];
+    issues.push({ kind: 'illegal', group: 'rules', key, label, value: illegalCards, optional: false });
   }
-  issues.push(...problems.map((label, i): ReviewIssue => ({ kind: 'legality', key: `${LEGALITY_ISSUE}-${i}`, label, optional: false })));
+  issues.push(
+    ...problems.map((label, i): ReviewIssue => ({
+      kind: 'legality',
+      group: 'rules',
+      key: `${LEGALITY_ISSUE}-${i}`,
+      label,
+      optional: false,
+    })),
+  );
   if (!report) return issues;
   const { bracket, curve } = report;
   const bracketIssue = (kind: 'over-bracket' | 'under-bracket'): ReviewIssue => ({
     kind,
+    group: kind === 'over-bracket' ? 'rules' : 'optional',
     key: BRACKET_LINE,
     label: BRACKET_LABEL,
     value: bracket.estimate,
@@ -140,6 +159,7 @@ export function reviewIssues(
   if (curve.state === 'off') {
     issues.push({
       kind: 'curve',
+      group: 'essentials',
       key: CURVE_LINE,
       label: CURVE_LABEL,
       value: shownCardsOff(curve),
@@ -150,4 +170,11 @@ export function reviewIssues(
   if (bracket.state === 'under') issues.push(bracketIssue('under-bracket'));
   issues.push(...off.filter(isAbove).map((s) => lineIssue('above', s)));
   return issues;
+}
+
+/** `reviewIssues` by part, each in the order given; a part with nothing in it is left out. */
+export function issueGroups(issues: readonly ReviewIssue[]): { group: IssueGroup; issues: ReviewIssue[] }[] {
+  return ISSUE_GROUPS.map((group) => ({ group, issues: issues.filter((issue) => issue.group === group) })).filter(
+    (part) => part.issues.length > 0,
+  );
 }

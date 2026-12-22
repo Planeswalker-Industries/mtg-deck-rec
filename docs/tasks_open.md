@@ -137,7 +137,6 @@ Deck journey · Review and Swap count only board wipes and targeted removal insi
 
 Deck journey · Two layout follow-ups to T158
 
-- [ ] **Review's issues in groups:** legality and bracket; mana, ramp, removal, protection and card advantage; card types and optional differences, the last closed by default
 - [ ] **Corrections share Swap's comparison:** its labels, sentences and Deck impact, with the reason the outgoing card breaks the rule said first: "Pox Plague is mass land denial."
 
 ## Waiting

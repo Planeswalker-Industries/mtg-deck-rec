@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Bracket, CardId, DeckInput, DeckIssue } from '../contract';
 import { CURVE_CARDS_OFF_MAX, withinTolerance, type DeckStatsReport, type StatLine } from './deck-tally';
-import { deckLegalityProblems, reviewIssues, reviewVerdict } from './review';
+import { deckLegalityProblems, issueGroups, reviewIssues, reviewVerdict } from './review';
 
 /** A stat line graded as `gradeDeck` would, unless `over` says otherwise. */
 const line = (key: string, value: number, target: number, over: Partial<StatLine> = {}): StatLine => {
@@ -111,12 +111,29 @@ describe('reviewIssues', () => {
   it('puts under the bracket after the curve and before what is above', () => {
     const issues = reviewIssues(report({ stats, cardsOff: offCurve, bracket: 'under', estimate: 2 }), 0);
     expect(issues.map((i) => i.kind)).toEqual(['below', 'below', 'below', 'curve', 'under-bracket', 'above']);
-    expect(issues[4]).toEqual({ kind: 'under-bracket', key: 'bracket', label: 'Bracket', value: 2, target: 3, optional: true });
+    expect(issues[4]).toEqual({
+      kind: 'under-bracket',
+      group: 'optional',
+      key: 'bracket',
+      label: 'Bracket',
+      value: 2,
+      target: 3,
+      optional: true,
+    });
   });
 
   it('gives each line its count, target and pass range', () => {
     const [ramp, black] = reviewIssues(report({ stats: [line('ramp', 2, 10), line('sources:B', 29, 30, { group: 'colours' })] }), 0);
-    expect(ramp).toEqual({ kind: 'below', key: 'ramp', label: 'ramp', value: 2, target: 10, range: { low: 8, high: 12 }, optional: false });
+    expect(ramp).toEqual({
+      kind: 'below',
+      group: 'essentials',
+      key: 'ramp',
+      label: 'ramp',
+      value: 2,
+      target: 10,
+      range: { low: 8, high: 12 },
+      optional: false,
+    });
     expect(black).toMatchObject({ kind: 'below', range: { low: 30, high: null } });
   });
 
@@ -127,7 +144,7 @@ describe('reviewIssues', () => {
 
   it('lists a short deck first', () => {
     expect(reviewIssues(null, 0, 1)).toEqual([
-      { kind: 'short', key: 'short', label: '1 card short of 100', value: 1, target: 100, optional: false },
+      { kind: 'short', group: 'rules', key: 'short', label: '1 card short of 100', value: 1, target: 100, optional: false },
     ]);
     const issues = reviewIssues(report({ stats, bracket: 'over', estimate: 4 }), 2, 3);
     expect(issues.slice(0, 3).map((i) => i.kind)).toEqual(['short', 'illegal', 'over-bracket']);
@@ -136,7 +153,45 @@ describe('reviewIssues', () => {
 
   it('has only the legality issue without targets', () => {
     expect(reviewIssues(null, 0)).toEqual([]);
-    expect(reviewIssues(null, 1)).toEqual([{ kind: 'illegal', key: 'illegal', label: 'Cards not legal here', value: 1, optional: false }]);
+    expect(reviewIssues(null, 1)).toEqual([
+      { kind: 'illegal', group: 'rules', key: 'illegal', label: 'Cards not legal here', value: 1, optional: false },
+    ]);
+  });
+});
+
+describe('issueGroups', () => {
+  const grouped = (...args: Parameters<typeof reviewIssues>) =>
+    issueGroups(reviewIssues(...args)).map((part) => [part.group, part.issues.map((i) => i.key)]);
+  const offCurve = CURVE_CARDS_OFF_MAX + 2;
+  const short = [
+    line('creature', 2, 30, { group: 'types' }),
+    line('lands', 28, 36, { group: 'mana' }),
+    line('basicLands', 5, 20, { group: 'mana' }),
+    line('ramp', 2, 10),
+    line('sources:B', 12, 30, { group: 'colours' }),
+  ];
+  const above = [line('draw', 20, 10), line('instant', 20, 10, { group: 'types' })];
+
+  it('splits legality and bracket, then mana, roles and curve, then card types and what is above', () => {
+    expect(grouped(report({ stats: [...short, ...above], cardsOff: offCurve, bracket: 'over' }), 1, 1, ['One companion.'])).toEqual([
+      ['rules', ['short', 'illegal', 'legality-0', 'bracket']],
+      // By shortfall share, as the flat list has them.
+      ['essentials', ['ramp', 'basicLands', 'sources:B', 'lands', 'curve']],
+      ['optional', ['creature', 'draw', 'instant']],
+    ]);
+  });
+
+  it('counts being under the bracket as optional', () => {
+    expect(grouped(report({ bracket: 'under' }), 0)).toEqual([['optional', ['bracket']]]);
+  });
+
+  it('leaves out a part with nothing in it', () => {
+    expect(grouped(report({ stats: [line('ramp', 2, 10)] }), 0)).toEqual([['essentials', ['ramp']]]);
+    expect(grouped(report({ stats: above }), 1)).toEqual([
+      ['rules', ['illegal']],
+      ['optional', ['draw', 'instant']],
+    ]);
+    expect(grouped(report(), 0)).toEqual([]);
   });
 });
 
@@ -155,7 +210,9 @@ describe('rules the whole deck breaks', () => {
     expect(reviewVerdict(passing, 0)).toMatchObject({ kind: 'balanced' });
     expect(reviewVerdict(passing, 0, 0, problems)).toMatchObject({ kind: 'illegal', passed: 3, counted: 3 });
     expect(reviewVerdict(null, 0, 0, problems).kind).toBe('illegal');
-    expect(reviewIssues(passing, 0, 0, problems)).toEqual([{ kind: 'legality', key: 'legality-0', label: message, optional: false }]);
+    expect(reviewIssues(passing, 0, 0, problems)).toEqual([
+      { kind: 'legality', group: 'rules', key: 'legality-0', label: message, optional: false },
+    ]);
   });
 
   it('lists it after the cards that are not legal and before the bracket', () => {
