@@ -1,6 +1,6 @@
 # Open tasks
 
-Open work, most important first: the order is the priority. Importance is what a ticket does for players' experience and for affiliate conversions. A ticket holds only what is left to do. No checked boxes, state snapshots or history: git has those. A closed ticket becomes one sentence in [`tasks_closed.md`](tasks_closed.md). Ids are never reused; the next new id is T157. The admin panel's Tickets screen (`/admin/tickets`) reads both files, so keep the shapes below.
+Open work, most important first: the order is the priority. Importance is what a ticket does for players' experience and for affiliate conversions. A ticket holds only what is left to do. No checked boxes, state snapshots or history: git has those. A closed ticket becomes one sentence in [`tasks_closed.md`](tasks_closed.md). Ids are never reused; the next new id is T159. The admin panel's Tickets screen (`/admin/tickets`) reads both files, so keep the shapes below.
 
 - **Now**: in progress or next up.
 - **Next**: ready, after Now.
@@ -10,6 +10,19 @@ Open work, most important first: the order is the priority. Importance is what a
 A ticket is a `### Tnnn: Title` heading, one line `Area · note`, then what is left as `- [ ]` items or a short paragraph.
 
 ## Now
+
+### T158: Deck Review and Swap
+
+Deck journey · Owner, 2026-12-21: Fix becomes Review, an overview of the deck whether it passes or not; Swap becomes one clear card-against-card decision with its effect on the deck beside it
+
+- [ ] **What a change means:** one rule for the verdict, the target ranges and the colour of a stat's change
+- [ ] **Coverage:** board wipes and targeted removal counted from the tags, and a warning when a swap takes the last board wipe
+- [ ] **Workspace:** Review, Swap and Finish with one Save beside them; News hidden there, warnings still
+- [ ] **Review:** the overview, its corrections, and the way back to it
+- [ ] **Swap:** the comparison, Deck impact, and the same on the phone's docked bar
+- [ ] **Labels:** the chips in Add, Cut, Combos and the card rater follow the same words and colours
+- [ ] **Comparison sentences:** what a swap gains and loses, only where the cards' tags and text show it
+- [ ] **Tours, docs and end-to-end specs** match the new pages
 
 ### T130: Combos at 100 cards
 
