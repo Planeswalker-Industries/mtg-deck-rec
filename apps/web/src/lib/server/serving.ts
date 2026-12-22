@@ -523,6 +523,8 @@ export async function loadServedBuild(
   };
   const ownCards = order("own");
   let extraCombos: ComboFacts[] = [];
+  /** The commander's pairs touching the tournament pool's extra combo pieces, as [cardA, cardB, lift]. */
+  let extraOwn: [number, number, number][] = [];
   let grade = input.grade && value.grade !== undefined ? readGradePayload(value.grade) : null;
   if (input.tournament && !input.owned) {
     const catalog = await loadPowerCatalog(db);
@@ -547,6 +549,15 @@ export async function loadServedBuild(
       if (result.error) throw new Error(result.error.message);
       ownCards.push(...asCards(result.data));
       extraCombos = combos;
+      // The round's own pairs cover only its pool: a combo with an extra card as a piece needs that card's pairs too, or
+      // Build reads it as unplayed with the commander (T130). Only those pieces, in one more read.
+      const extraSet = new Set(extra);
+      const extraPieces = [...new Set(combos.flatMap((c) => (c.pieces.some((id) => extraSet.has(id)) ? c.pieces : [])))];
+      if (extraPieces.length) {
+        const pairs = await deckAffinityRead(db, { cardIds: extraPieces, commanderIds, neighbours: 0 });
+        if (pairs.error) throw new Error(`Loading the extra combo pieces' pairs failed: ${pairs.error.message}`);
+        extraOwn = (pairs.data as AffinityValue | null)?.own ?? [];
+      }
       if (grade && !(grade instanceof Error) && extraGrade) {
         const extraPayload = extraGrade.error
           ? new Error(`Loading the extra cards' grade inputs failed: ${extraGrade.error.message}`)
@@ -584,7 +595,7 @@ export async function loadServedBuild(
     cards,
     combos: [...new Map([...comboFactsOf(value.combos ?? []), ...extraCombos].map((c) => [c.variantId, c])).values()],
     affinity: {
-      lifts: { own: pmiIndex(value.own ?? []), global: pmiIndex(value.global ?? []) },
+      lifts: { own: pmiIndex([...(value.own ?? []), ...extraOwn]), global: pmiIndex(value.global ?? []) },
       weights: new Map((value.cards ?? []).map(([card, rate, keyDecks]) => [card, { rate, keyDecks }])),
     },
     basics,
