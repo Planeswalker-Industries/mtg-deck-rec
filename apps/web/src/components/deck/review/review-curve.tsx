@@ -52,7 +52,7 @@ export function ReviewCurve({ curve, find }: { curve: DeckStatsReport["curve"]; 
             />
             <div className="absolute inset-x-1 bottom-0 bg-foreground" style={{ height: height(b.value) }} />
             <span
-              className="absolute inset-x-0 text-center font-mono text-xs"
+              className="absolute inset-x-0 text-center font-mono text-xs sm:text-sm"
               style={{ bottom: `calc(${height(Math.max(b.value, b.target))} + 0.125rem)` }}
             >
               {b.value}
@@ -60,14 +60,14 @@ export function ReviewCurve({ curve, find }: { curve: DeckStatsReport["curve"]; 
           </div>
         ))}
       </div>
-      <div aria-hidden className="flex gap-1.5 text-center font-mono text-xs">
+      <div aria-hidden className="flex gap-1.5 text-center font-mono text-xs sm:text-sm">
         {bars.map((b, i) => (
           <span key={b.manaValue} className="flex-1">
             {barLabel(b.manaValue, i === last)}
           </span>
         ))}
       </div>
-      <p aria-hidden className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+      <p aria-hidden className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground sm:text-sm">
         <span className="inline-flex items-center gap-1.5">
           <span className="size-3 bg-foreground" />
           Your deck

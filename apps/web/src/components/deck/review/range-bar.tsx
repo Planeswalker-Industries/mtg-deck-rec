@@ -45,7 +45,7 @@ export function StatusNote({ status, minimum = false }: { status: LineStatus; mi
   if (status === "in") return <span className="sr-only">In range</span>;
   if (status === "ignored") {
     return (
-      <span className="flex items-center gap-1 text-xs text-muted-foreground">
+      <span className="flex items-center gap-1 text-xs text-muted-foreground sm:text-sm">
         <EyeOff aria-hidden className="size-3.5 shrink-0" />
         Ignored
       </span>
@@ -53,7 +53,7 @@ export function StatusNote({ status, minimum = false }: { status: LineStatus; mi
   }
   const Icon = status === "above" ? ArrowUp : ArrowDown;
   return (
-    <span className={cn("flex items-center gap-1 text-xs", status === "above" ? "text-warning" : "text-destructive")}>
+    <span className={cn("flex items-center gap-1 text-xs sm:text-sm", status === "above" ? "text-warning" : "text-destructive")}>
       <Icon aria-hidden className="size-3.5 shrink-0" />
       {statusWords(status, minimum)}
     </span>
@@ -87,12 +87,12 @@ export function RangeBar({
     <span className="flex flex-col gap-0.5">
       {/* The padding is half the turned diamond, so it is whole at either end of the axis. */}
       <span aria-hidden className="block px-2 py-1">
-        {/* Ink on paper rather than a tan fill, which reads as one of the paper's stains. The band's edge is what
-            carries 3:1 against the track; it also stands a step taller. */}
+        {/* The track is ink rather than a tan fill, which reads as one of the paper's stains. The band is the green of a
+            check that passes; its edge carries the contrast against the track, and it stands a step taller. */}
         <span className="relative block h-2 rounded-full bg-foreground/10">
           {high !== null && (
             <span
-              className="absolute -inset-y-0.5 rounded-xs border border-foreground/60 bg-foreground/20"
+              className="absolute -inset-y-0.5 rounded-xs border border-success/80 bg-success/20"
               style={{ left: `${at(low)}%`, width: `${at(high) - at(low)}%` }}
             />
           )}
@@ -110,7 +110,7 @@ export function RangeBar({
           past either end, however narrow the band. */}
       <span className="block px-2">
         <span
-          className="relative block w-max max-w-full text-xs text-muted-foreground"
+          className="relative block w-max max-w-full text-xs text-muted-foreground sm:text-sm"
           style={{ left: `${labelAt}%`, translate: `-${labelAt}%` }}
         >
           {rangeLabel(target, minimum)}

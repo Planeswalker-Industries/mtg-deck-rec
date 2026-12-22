@@ -75,14 +75,14 @@ export function HardToCast({
               <span className="flex min-w-0 flex-1 flex-col">
                 <span className="font-semibold">{displayName(card)}</span>
                 {(h.commander || card.artist) && (
-                  <span className="text-xs text-muted-foreground">
+                  <span className="text-xs text-muted-foreground sm:text-sm">
                     {[h.commander ? "Commander" : null, card.artist ? `Art by ${card.artist}` : null].filter(Boolean).join(" · ")}
                   </span>
                 )}
               </span>
               <span className="flex shrink-0 flex-col items-end">
                 <span className="font-mono text-lg">{Math.round(h.chance * PERCENT)}%</span>
-                <span className="text-xs text-muted-foreground">
+                <span className="text-xs text-muted-foreground sm:text-sm">
                   Turn <span className="font-mono">{h.turn}</span>
                 </span>
               </span>
