@@ -494,6 +494,8 @@ const PROTECTS_TEAM = new RegExp(
 );
 const PROTECTS_TARGET = new RegExp(`\\btarget (?:(?!opponent)[^.])*?\\b(?:gains? [^.]*?${PROTECTION_WORDS}|phases out)`, 'i');
 
+const teamProtection = (card: Reading): string => `${card.label} can protect your whole team.`;
+
 const protectsOne = (card: Reading): boolean =>
   says(card, PROTECTS_TARGET) && !says(card, /\b(?:creatures|permanents) you control\b|\beach (?:creature|permanent)\b/i);
 
@@ -845,6 +847,16 @@ const RULES: readonly Rule[] = [
     worse: protectsOne,
     gain: (incoming, outgoing) => aboutIncoming(incoming, `protects your whole team. ${outgoing.label} covers just one.`, outgoing),
     lose: (incoming, outgoing) => aboutIncoming(incoming, `only protects one. ${outgoing.label} covers your whole team.`, outgoing),
+  }),
+  property({
+    key: 'team-protection',
+    detect: (card) => (says(card, PROTECTS_TEAM) ? 'yes' : 'unknown'),
+    // Beside a card that covers just one, the sentence above says it.
+    applies: (a, b) => !protectsOne(a) && !protectsOne(b),
+    // Never "no": there are too many wordings to prove a card protects nobody.
+    arrives: teamProtection,
+    leaves: teamProtection,
+    about: teamProtection,
   }),
   property({
     key: 'uncounterable',

@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, type ReactNode } from "react";
-import type { CardSummary, CorpusEvidence, SwapSuggestion } from "@mtg/core/contract";
+import type { CardSummary, CorpusEvidence } from "@mtg/core/contract";
 import {
   BRACKET_LINE,
   bracketImpact,
@@ -10,6 +10,7 @@ import {
   coverageWordsFor,
   CURVE_LINE,
   impactLine,
+  limitMoves,
   manaValueChange,
   MEANING_WORDS,
   popularityText,
@@ -19,6 +20,8 @@ import {
   type CoverageChange,
   type DeckStatsReport,
   type ImpactLine,
+  type LimitMove,
+  type ProblemChange,
   type StatChange,
 } from "@mtg/core/journey";
 import { ArrowDown, ArrowRight, ArrowUp, Check, CircleAlert, TriangleAlert, type LucideIcon } from "lucide-react";
@@ -90,18 +93,64 @@ function To({ spoken = "to" }: { spoken?: string }) {
   );
 }
 
-function Row({ label, from, to, children }: { label: string; from: number; to: number; children?: ReactNode }) {
+/** A count is set as a number; where the deck stands against its bracket is a word. */
+const valueClass = (value: number | string) => (typeof value === "number" ? "font-mono" : "whitespace-nowrap");
+
+function Row({
+  label,
+  from,
+  to,
+  strong = false,
+  children,
+}: {
+  label: string;
+  from: number | string;
+  to: number | string;
+  /** The problem a correction was opened for. */
+  strong?: boolean;
+  children?: ReactNode;
+}) {
   return (
     <tr className="border-t border-seam align-top">
       <th scope="row" className="py-2 pr-2 text-left font-normal">
         <span className="flex flex-col gap-0.5">
-          <span>{label}</span>
+          <span className={cn(strong && "font-semibold")}>{label}</span>
           {children}
         </span>
       </th>
-      <td className="py-2 pr-3 text-right font-mono">{from}</td>
-      <td className="py-2 text-right font-mono">{to}</td>
+      <td className={cn("py-2 pr-3 text-right", valueClass(from))}>{from}</td>
+      <td className={cn("py-2 text-right", valueClass(to))}>{to}</td>
     </tr>
+  );
+}
+
+function ProblemRow({ problem }: { problem: ProblemChange }) {
+  const direction = directionOf(Number(problem.from), Number(problem.to));
+  return (
+    <Row label={problem.label} from={problem.from} to={problem.to} strong>
+      {problem.line === CURVE_LINE && <Note look={null}>Cards out of place</Note>}
+      {problem.target && <Needs target={problem.target} />}
+      <Note look={lookOf(problem.meaning, direction)}>{problem.words}</Note>
+    </Row>
+  );
+}
+
+function LimitRow({ move }: { move: LimitMove }) {
+  return (
+    <Row label={move.label} from={move.from} to={move.to}>
+      {move.words && <Note look={lookOf(move.meaning, directionOf(move.from, move.to))}>{move.words}</Note>}
+    </Row>
+  );
+}
+
+/** A colour row's requirement, where the move changes what it needs. */
+function Needs({ target }: { target: NonNullable<StatChange["target"]> }) {
+  return (
+    <Note look={null}>
+      Needs <span className="font-mono">{Math.ceil(target.from)}</span>
+      <To />
+      <span className="font-mono">{Math.ceil(target.to)}</span>
+    </Note>
   );
 }
 
@@ -111,13 +160,7 @@ function StatRow({ change }: { change: StatChange }) {
   return (
     <Row label={change.label} from={change.from} to={change.to}>
       {change.key === CURVE_LINE && <Note look={null}>Cards out of place</Note>}
-      {target && (
-        <Note look={null}>
-          Needs <span className="font-mono">{Math.ceil(target.from)}</span>
-          <To />
-          <span className="font-mono">{Math.ceil(target.to)}</span>
-        </Note>
-      )}
+      {target && <Needs target={target} />}
       {words && <Note look={lookOf(change.meaning, directionOf(change.from, change.to))}>{words}</Note>}
     </Row>
   );
@@ -143,7 +186,8 @@ function ChecksLine({ before, after }: { before: DeckStatsReport; after: DeckSta
   );
 }
 
-function BracketRow({ before, after }: { before: DeckStatsReport; after: DeckStatsReport }) {
+/** `listLimits` is off where the limits that move have rows of their own (a correction). */
+function BracketRow({ before, after, listLimits }: { before: DeckStatsReport; after: DeckStatsReport; listLimits: boolean }) {
   const impact = bracketImpact(before.bracket, after.bracket);
   const { icon: Icon, tone } = BRACKET_LOOK[impact.state];
   return (
@@ -152,7 +196,7 @@ function BracketRow({ before, after }: { before: DeckStatsReport; after: DeckSta
         <Icon aria-hidden className={cn("size-4 shrink-0", tone)} strokeWidth={2.5} />
         {impact.text}
       </p>
-      {impact.limits.length > 0 && (
+      {listLimits && impact.limits.length > 0 && (
         <ul aria-label="Bracket limits this changes" className="flex flex-col gap-1">
           {impact.limits.map((limit) => (
             <li key={limit.key}>
@@ -170,16 +214,24 @@ function BracketRow({ before, after }: { before: DeckStatsReport; after: DeckSta
  * when the collection has it). Both read the prices the cards show (the visitor's store's). A missing price is unknown,
  * never $0.
  */
-function Money({ target, suggestion, hasCollection }: { target: CardSummary; suggestion: SwapSuggestion; hasCollection: boolean }) {
-  const incoming = suggestion.card;
+function Money({
+  target,
+  incoming,
+  owned,
+  heldElsewhere,
+}: {
+  target: CardSummary;
+  incoming: CardSummary;
+  /** The collection has the suggested card. */
+  owned: boolean;
+  heldElsewhere: boolean;
+}) {
   const priceOf = useShownPrices([target, incoming]);
   const out = priceOf(target);
   const into = priceOf(incoming);
   const difference = priceDifference(out?.usd, into?.usd);
   // A difference is as old as the older of its two prices.
   const asOf = out && into ? (out.asOf < into.asOf ? out.asOf : into.asOf) : null;
-  const owned = hasCollection && suggestion.owned !== null;
-  const heldElsewhere = (suggestion.conflicts?.length ?? 0) > 0;
   const unknown = <span className="text-muted-foreground">Price unknown</span>;
   return (
     <dl className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4 gap-y-2 border-t border-seam pt-4 text-sm">
@@ -247,15 +299,23 @@ export interface DeckImpactData {
   changes: readonly StatChange[];
   /** `coverageChanges` for this swap; null while the cards' tags aren't loaded, which shows nothing. */
   coverage: readonly CoverageChange[] | null;
+  /** A correction's problem, now against with the move; null or absent on Swap. */
+  problem?: ProblemChange | null;
 }
 
 export interface DeckImpactProps extends DeckImpactData {
   /** The card in the deck. */
   target: CardSummary;
-  /** The candidate on screen: its card, play data and whether the collection has it. */
-  suggestion: SwapSuggestion;
-  /** The deck card's play data. */
-  targetCorpus: CorpusEvidence | null;
+  /** The suggested card on screen. */
+  incoming: CardSummary;
+  /** The collection has the suggested card… */
+  owned: boolean;
+  /** …and a deck marked built holds the copy. */
+  heldElsewhere: boolean;
+  /** Each card's play data; null where the step has none (a correction). */
+  popularity: { outgoing: CorpusEvidence | null; incoming: CorpusEvidence | null } | null;
+  /** How many other things Review still lists, beside a correction; 0 on Swap. */
+  otherAreas: number;
   /** The commander's short name, as it names its decks ("Gwen Stacy"); null when there is none. */
   commanderName: string | null;
   /** A collection is in use: without one, nothing says whether a card is owned. */
@@ -267,32 +327,38 @@ export interface DeckImpactProps extends DeckImpactData {
 }
 
 /**
- * Swap's side sheet: what swapping the candidate in would change, before the player commits. Stats now against stats if
- * they swap, the score, the bracket, the two money figures and both cards' popularity. It only shows: nothing here
- * changes the deck.
+ * The side sheet of a step that compares a pair (Swap, a correction): what swapping the suggested card in would change,
+ * before the player commits. Stats now against stats if they swap, the score, the bracket, the two money figures and
+ * both cards' popularity where it is known. A correction's problem comes first, with the bracket limits that move. It only
+ * shows: nothing here changes the deck.
  */
 export function DeckImpact({
   before,
   after,
   changes,
   coverage,
+  problem = null,
   target,
-  suggestion,
-  targetCorpus,
+  incoming,
+  owned,
+  heldElsewhere,
+  popularity,
+  otherAreas,
   commanderName,
   hasCollection,
   onAllStats,
   inSheet = false,
 }: DeckImpactProps) {
   const heading = useId();
-  const manaValue = manaValueChange(target, suggestion.card);
+  const manaValue = manaValueChange(target, incoming);
   const stats = before && after ? { before, after } : null;
-  // The bracket has a row of its own, which never shows the estimate as a number.
-  const lines = stats ? changes.filter((change) => change.key !== BRACKET_LINE) : [];
+  // The bracket has a row of its own, which never shows the estimate as a number; a correction's problem has its row.
+  const lines = stats ? changes.filter((change) => change.key !== BRACKET_LINE && change.key !== problem?.line) : [];
+  const limits = stats && problem ? limitMoves(stats.before.bracket, stats.after.bracket) : [];
   // Coverage comes from the cards' tags, not the targets, so a deck without targets has it too.
   const covered = coverage ?? [];
   const note = statsNote({ before, after, changes, coverage });
-  const hasRows = manaValue !== null || lines.length > 0 || covered.length > 0;
+  const hasRows = problem !== null || manaValue !== null || lines.length > 0 || covered.length > 0;
 
   return (
     <section
@@ -308,7 +374,7 @@ export function DeckImpact({
       {hasRows && (
         <table className="w-full border-collapse text-sm">
           <caption className="sr-only">
-            If you swap {displayName(target)} for {displayName(suggestion.card)}
+            If you swap {displayName(target)} for {displayName(incoming)}
           </caption>
           <thead>
             <tr className="text-xs text-muted-foreground">
@@ -324,6 +390,10 @@ export function DeckImpact({
             </tr>
           </thead>
           <tbody>
+            {problem && <ProblemRow problem={problem} />}
+            {limits.map((move) => (
+              <LimitRow key={move.key} move={move} />
+            ))}
             {manaValue && <Row label="Mana value" from={manaValue.from} to={manaValue.to} />}
             {lines.map((change) => (
               <StatRow key={change.key} change={change} />
@@ -338,33 +408,46 @@ export function DeckImpact({
         <div className="flex flex-col gap-2">
           {note && <p className="text-sm">{note}</p>}
           {checksMoved(stats.before, stats.after) && <ChecksLine before={stats.before} after={stats.after} />}
-          <BracketRow before={stats.before} after={stats.after} />
+          {/* A bracket correction's first row has already said it. */}
+          {problem?.line !== BRACKET_LINE && <BracketRow before={stats.before} after={stats.after} listLimits={!problem} />}
         </div>
       ) : (
         note && <p className="text-sm text-muted-foreground">{note}</p>
       )}
-      <Money target={target} suggestion={suggestion} hasCollection={hasCollection} />
-      <Popularity
-        cards={[
-          { card: target, words: popularityText(targetCorpus, commanderName) },
-          { card: suggestion.card, words: popularityText(suggestion.corpus, commanderName) },
-        ]}
-      />
-      {onAllStats && (
-        <Button type="button" variant="link" size="lg" className="self-start px-0" onClick={onAllStats}>
-          View all deck stats
-        </Button>
+      <Money target={target} incoming={incoming} owned={hasCollection && owned} heldElsewhere={heldElsewhere} />
+      {popularity && (
+        <Popularity
+          cards={[
+            { card: target, words: popularityText(popularity.outgoing, commanderName) },
+            { card: incoming, words: popularityText(popularity.incoming, commanderName) },
+          ]}
+        />
+      )}
+      {(onAllStats || otherAreas > 0) && (
+        <div className="flex flex-col items-start">
+          {onAllStats && (
+            <Button type="button" variant="link" size="lg" className="px-0" onClick={onAllStats}>
+              View all deck stats
+            </Button>
+          )}
+          {otherAreas > 0 && (
+            <p className="text-sm text-muted-foreground">
+              <span className="font-mono">{otherAreas}</span> other {otherAreas === 1 ? "area" : "areas"} to review
+            </p>
+          )}
+        </div>
       )}
     </section>
   );
 }
 
 /**
- * Deck impact in one line, for the phone's docked bar: the most important thing the swap would do (`impactLine`), its
- * icon and, for a screen reader, the whole sentence. Spans only, so it can sit inside the button that opens the panel.
+ * Deck impact in one line, for the phone's docked bar: the most important thing the swap would do (`impactLine`; a
+ * correction's problem first), its icon and, for a screen reader, the whole sentence. Spans only, so it can sit inside
+ * the button that opens the panel.
  */
-export function DeckImpactLine({ before, after, changes, coverage }: DeckImpactData) {
-  const line = impactLine({ before, after, changes, coverage });
+export function DeckImpactLine({ before, after, changes, coverage, problem = null }: DeckImpactData) {
+  const line = impactLine({ before, after, changes, coverage, problem });
   const look = lookOf(line.meaning, line.direction);
   const Icon = look?.icon;
   return (

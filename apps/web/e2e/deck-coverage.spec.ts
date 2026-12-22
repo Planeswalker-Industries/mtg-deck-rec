@@ -4,6 +4,7 @@ import {
   expect,
   fillDecklist,
   openCorrection,
+  swapOut,
   openReview,
   test,
   toDeckbuilder,
@@ -104,7 +105,7 @@ test("browser quantities and a live round update the two-line summary and the ke
   const trigger = recs.getByRole("button", { name: /available:.*owned/ });
   await expect(trigger).toHaveText("2/9 available", { timeout: 60_000 });
   const move = recs.getByRole("region", FIX_MOVE);
-  const swapControl = move.getByRole("button", { name: /^Swap Lightning Bolt for / });
+  const swapControl = move.getByRole("button", { name: swapOut("Lightning Bolt") });
   const skipControl = move.getByRole("button", { name: /^Skip swapping Lightning Bolt for / });
   await trigger.focus();
   await page.keyboard.press("Enter");

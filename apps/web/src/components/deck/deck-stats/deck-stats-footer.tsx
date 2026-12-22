@@ -45,9 +45,10 @@ export type StatsSheetView = "closed" | "impact" | "stats";
  * The first time the player opens the sheet on their own, it stays shut and the Deck stats tour runs instead (owner,
  * 2026-11-24). The tour ends on opening it, by swipe or tap.
  *
- * On Swap (`onSwap`) the bar is Deck impact's one line while a pair is on screen (`impact`), and opens the whole
- * comparison, with all of Deck stats a button under it. Swap's bar has no Deck stats tour. The host may hold what the
- * sheet shows (`view`), so Swap's side sheet can open Deck stats from lg, where the bar itself is hidden.
+ * On a step that compares a pair (`comparing`: Swap, a correction) the bar is Deck impact's one line while the pair is on
+ * screen (`impact`), and opens the whole comparison, with all of Deck stats a button under it. That bar has no Deck stats
+ * tour. The host may hold what the sheet shows (`view`), so the side sheet can open Deck stats from lg, where the bar
+ * itself is hidden.
  *
  * Deck stats needs targets (`stats` is null when they couldn't be loaded or the deck has none). A pair on screen still
  * has its impact then (coverage, price, ownership), so the bar is that alone, with no way to Deck stats; with neither
@@ -56,7 +57,7 @@ export type StatsSheetView = "closed" | "impact" | "stats";
 export function DeckStatsFooter({
   className,
   dock,
-  onSwap = false,
+  comparing = false,
   impact = null,
   view: heldView,
   onViewChange,
@@ -66,7 +67,7 @@ export function DeckStatsFooter({
   stats: PanelProps | null;
   className?: string;
   dock: "lg" | "xl";
-  onSwap?: boolean;
+  comparing?: boolean;
   impact?: SwapImpact | null;
   view?: StatsSheetView;
   onViewChange?: (view: StatsSheetView) => void;
@@ -101,7 +102,7 @@ export function DeckStatsFooter({
   const swiped = useRef(false);
   const { startNow } = useTour();
   const openSheet = () => {
-    if (!onSwap && startNow(DECK_STATS_TOUR)) return;
+    if (!comparing && startNow(DECK_STATS_TOUR)) return;
     setOpen(true);
     // A tap opens the sheet as a swipe does, so it answers the tour's Swipe up step too.
     notifyTour(BAR_TARGET, "swipe");
@@ -113,7 +114,7 @@ export function DeckStatsFooter({
       <div data-deck-stats-dock={dock} className={cn("fixed inset-x-0 bottom-0 z-40 border-t border-seam bg-sleeve", className)}>
         <button
           type="button"
-          data-tour={onSwap ? undefined : BAR_TARGET}
+          data-tour={comparing ? undefined : BAR_TARGET}
           aria-expanded={open}
           // The sheet is only in the document while open, so the reference is too.
           aria-controls={open ? "deck-stats-sheet" : undefined}
@@ -222,8 +223,8 @@ export function DeckStatsFooter({
             <ChevronDown aria-hidden className="size-5 text-primary" />
           </button>
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-4 pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
-            {/* From lg Swap's side sheet opens this across a wide screen, so the readout keeps a readable width. */}
-            <div className={cn(onSwap && "lg:mx-auto lg:max-w-xl")}>
+            {/* From lg a pair's side sheet opens this across a wide screen, so the readout keeps a readable width. */}
+            <div className={cn(comparing && "lg:mx-auto lg:max-w-xl")}>
               {compared ? (
                 <DeckImpact
                   {...compared}

@@ -38,12 +38,15 @@ export function ReplacePhase({
   view,
   analysis,
   report,
+  headingSlot,
 }: {
   journey: DeckJourney;
   view: "swipe" | "list";
   analysis: DeckAnalysis;
   /** Deck stats for the deck as it stands; null for a deck with no targets. */
   report: DeckStatsReport | null;
+  /** Where the swipe view's heading goes, beside the round's controls; null before it is on the page. */
+  headingSlot: HTMLElement | null;
 }) {
   const { state: replaceState, targets } = journey.replace;
   const commanderKeyId = analysis.commanderKey.id;
@@ -264,6 +267,7 @@ export function ReplacePhase({
             // The stepper's Finish is on screen above.
             finishButton={false}
             facts={facts}
+            headingSlot={headingSlot}
             onNothingDealt={() => setNothingDealt(journey.replace.version)}
           />
         </div>

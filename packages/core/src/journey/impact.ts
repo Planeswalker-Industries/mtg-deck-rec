@@ -1,13 +1,14 @@
 /**
- * The words and picks behind Swap's Deck impact: what a candidate would change if swapped in. Everything here reads a
- * preview (`reportWithMoves`), so it is worded as something that would happen, never as done.
+ * The words and picks behind Deck impact, on Swap and on a correction: what a candidate would change if swapped in.
+ * Everything here reads a preview (`reportWithMoves`), so it is worded as something that would happen, never as done.
  */
 import type { CardSummary, CorpusEvidence } from '../contract';
 import { limitOver, limitUseText, type BracketLimitUse } from '../formats/commander/bracket';
 import { isFrontLand } from '../scoring/curve';
-import { type ChangeMeaning, type StatChange } from './change';
+import { CURVE_LABEL, lineChange, shownCardsOff, type ChangeMeaning, type StatChange } from './change';
 import { coverageWordsFor, type CoverageChange } from './coverage';
 import { BRACKET_LINE, CURVE_LINE, type DeckStatsReport } from './deck-tally';
+import { LEGAL_LINE } from './fix';
 import { article } from './rules-text';
 
 /** What a changed line says under its name. Nothing for a change with nothing to say. */
@@ -148,6 +149,124 @@ export function bracketImpact(before: BracketStanding, after: BracketStanding): 
   return { state: after.state, meaning: bracketMeaning(before, after, limits), text: bracketText(before, after), limits };
 }
 
+/** A correction's problem: the line it works on, and the cards that may not be in the deck, now and with the move. */
+export interface CorrectionProblem {
+  line: string;
+  illegal: { from: number; to: number };
+}
+
+/** The problem as it stands against how the move would leave it: Deck impact's first row. */
+export interface ProblemChange {
+  line: string;
+  label: string;
+  /** A count, or where the deck stands against its bracket in a word. */
+  from: number | string;
+  to: number | string;
+  /** Set when what the line needs moves too (colour rows), as on `StatChange`. */
+  target?: { from: number; to: number };
+  meaning: ChangeMeaning;
+  /** Under the row. "Fixes it" only where the whole line, or the whole bracket reading, is in line afterwards. */
+  words: string;
+  /** The same for the phone's bar, which has no row to name the problem. */
+  short: string;
+}
+
+const FIXES = 'Fixes it';
+const STANDING: Readonly<Record<BracketStanding['state'], string>> = { over: 'Above', under: 'Under', ok: 'Within' };
+const NOT_LEGAL_LABEL = 'Cards not legal here';
+
+function bracketProblem(before: BracketStanding, after: BracketStanding): Omit<ProblemChange, 'line'> {
+  const chosen = after.chosen;
+  const row = { label: `Bracket ${chosen}`, from: STANDING[before.state], to: STANDING[after.state] };
+  if (after.state === 'ok') return { ...row, meaning: 'restored', words: FIXES, short: `Fixes bracket ${chosen}` };
+  if (after.state === 'under') {
+    return { ...row, meaning: 'further', words: `No longer above, but under bracket ${chosen}`, short: `Drops under bracket ${chosen}` };
+  }
+  // One limit mended is not the bracket kept: still over says so, however much nearer it is.
+  const closer = bracketImpact(before, after).meaning === 'closer';
+  const words = closer ? `Closer to bracket ${chosen}` : `Still above bracket ${chosen}`;
+  return { ...row, meaning: closer ? 'closer' : 'violation', words, short: words };
+}
+
+function curveProblem(before: DeckStatsReport['curve'], after: DeckStatsReport['curve']): Omit<ProblemChange, 'line'> {
+  const row = { label: CURVE_LABEL, from: shownCardsOff(before), to: shownCardsOff(after) };
+  if (after.ok) return { ...row, meaning: 'restored', words: FIXES, short: 'Fixes the mana curve' };
+  return row.to < row.from
+    ? { ...row, meaning: 'closer', words: 'Closer to the target', short: 'Closer on the mana curve' }
+    : { ...row, meaning: 'neutral', words: 'No closer to the target', short: 'Mana curve still off' };
+}
+
+function statProblem(line: string, before: DeckStatsReport, after: DeckStatsReport): Omit<ProblemChange, 'line'> | null {
+  const was = before.stats.find((s) => s.key === line);
+  if (!was) return null;
+  const will = after.stats.find((s) => s.key === line);
+  // A colour row goes with the last card that needed the colour.
+  const needs = will && will.target !== was.target ? { target: { from: was.target, to: will.target } } : {};
+  const row = { label: was.label, from: was.value, to: will?.value ?? was.value, ...needs };
+  if (!will || will.ok) return { ...row, meaning: 'restored', words: FIXES, short: `Fixes ${was.label}` };
+  const meaning = lineChange(was, will)?.meaning;
+  if (meaning === 'closer') return { ...row, meaning, words: 'Closer to the target range', short: `Closer on ${was.label}` };
+  if (meaning === 'further') {
+    return { ...row, meaning, words: 'Further from the target range', short: `${was.label} further off` };
+  }
+  const side = will.group !== 'colours' && will.value > will.target ? 'above' : 'below';
+  return { ...row, meaning: 'neutral', words: `Still ${side} the target range`, short: `${was.label} still ${side} range` };
+}
+
+function legalProblem({ from, to }: CorrectionProblem['illegal']): Omit<ProblemChange, 'line'> {
+  const row = { label: NOT_LEGAL_LABEL, from, to };
+  if (to === 0) return { ...row, meaning: 'restored', words: FIXES, short: 'Fixes legality' };
+  const words = `${to} still not legal`;
+  return { ...row, meaning: to < from ? 'closer' : 'neutral', words, short: words };
+}
+
+/** What a move would do to the problem its correction was opened for; null for a line the deck has no reading of. */
+export function problemChange(problem: CorrectionProblem, before: DeckStatsReport, after: DeckStatsReport): ProblemChange | null {
+  const { line } = problem;
+  const change =
+    line === BRACKET_LINE
+      ? bracketProblem(before.bracket, after.bracket)
+      : line === CURVE_LINE
+        ? curveProblem(before.curve, after.curve)
+        : line === LEGAL_LINE
+          ? legalProblem(problem.illegal)
+          : statProblem(line, before, after);
+  return change && { line, ...change };
+}
+
+export interface LimitMove {
+  key: string;
+  label: string;
+  from: number;
+  to: number;
+  meaning: ChangeMeaning;
+  words: string | null;
+}
+
+function limitMeaning({ limit }: BracketLimitUse, from: number, to: number): ChangeMeaning {
+  if (limit === null) return 'neutral';
+  if (to <= limit) return from > limit ? 'restored' : 'neutral';
+  if (from <= limit) return 'violation';
+  return to > from ? 'further' : 'closer';
+}
+
+/** The bracket limits whose counts a move changes, a limit whose row goes with its last card included. */
+export function limitMoves(before: BracketStanding, after: BracketStanding): LimitMove[] {
+  const was = new Map(before.limits.map((use) => [use.key, use]));
+  const will = new Map(after.limits.map((use) => [use.key, use]));
+  // The deck's order after the move, then the rows that went.
+  return [...new Set([...will.keys(), ...was.keys()])].flatMap((key) => {
+    const use = will.get(key) ?? was.get(key)!;
+    const from = was.get(key)?.count ?? 0;
+    const to = will.get(key)?.count ?? 0;
+    if (from === to) return [];
+    const meaning = limitMeaning(use, from, to);
+    const words =
+      meaning === 'neutral' ? null : meaning === 'restored' ? `Within the limit of ${use.limit}` : `Over the limit of ${use.limit}`;
+    return [{ key, label: use.label, from, to, meaning, words }];
+  });
+}
+
 /** Whether the score ("17 of 17 checks") would read differently. */
 export const checksMoved = (before: DeckStatsReport, after: DeckStatsReport): boolean =>
   before.okCount !== after.okCount || before.total !== after.total;
@@ -189,6 +308,8 @@ export interface ImpactInput {
   changes: readonly StatChange[];
   /** `coverageChanges` for the same swap; null while the cards' tags aren't loaded, which claims nothing. */
   coverage: readonly CoverageChange[] | null;
+  /** A correction's problem, as the move would leave it; absent on Swap. */
+  problem?: ProblemChange | null;
 }
 
 export interface ImpactData extends ImpactInput {
@@ -285,44 +406,72 @@ function statLine(change: StatChange): ImpactLine {
   };
 }
 
+/** The bracket line's words: a green arrow beside "Still over" would read as a contradiction, so it says which way. */
+const bracketWords = (bracket: BracketImpact, chosen: number) =>
+  bracket.meaning === 'closer' ? `Closer to bracket ${chosen}` : bracket.text;
+
+function violationLine({ before, after }: ImpactData): ImpactLine | null {
+  const bracket = bracketImpact(before.bracket, after.bracket);
+  if (bracket.meaning !== 'violation') return null;
+  const wasOver = before.bracket.state === 'over';
+  const line = bracketLine('violation', wasOver ? 'Breaks another bracket limit' : bracket.text);
+  // The screen reader also hears which limits; a deck already over is told by those alone.
+  const limits = bracket.limits.filter((l) => l.meaning === 'violation').map((l) => `${l.text}.`);
+  if (limits.length === 0) return line;
+  return { ...line, full: wasOver ? `${PREVIEW_LEAD} ${limits.join(' ')}` : `${line.full} ${limits.join(' ')}` };
+}
+
+const statAt = (changes: readonly StatChange[], meaning: ChangeMeaning): ImpactLine | null => {
+  const change = changes.find((c) => c.key !== BRACKET_LINE && c.meaning === meaning);
+  return change ? statLine(change) : null;
+};
+
+const bracketAt = ({ before, after }: ImpactData, meaning: ChangeMeaning): ImpactLine | null => {
+  const bracket = bracketImpact(before.bracket, after.bracket);
+  return bracket.meaning === meaning ? bracketLine(meaning, bracketWords(bracket, after.bracket.chosen)) : null;
+};
+
+/** What a swap makes worse, the first of: the bracket broken, a line below its range, a coverage lost, a line above. */
+const worseLine = (data: ImpactData): ImpactLine | null =>
+  violationLine(data) ?? statAt(data.changes, 'below') ?? lostLine(data.coverage) ?? statAt(data.changes, 'above');
+
+/**
+ * A correction's line: what the move would do to its problem, then what it would make worse elsewhere. The problem's own
+ * line and, for a bracket problem, the bracket are said by the first part.
+ */
+function correctionLine(problem: ProblemChange, input: ImpactData): ImpactLine {
+  const rest = {
+    ...input,
+    before: problem.line === BRACKET_LINE ? { ...input.before, bracket: input.after.bracket } : input.before,
+    changes: input.changes.filter((c) => c.key !== problem.line),
+  };
+  const worse = worseLine(rest);
+  const [from, to] = [Number(problem.from), Number(problem.to)];
+  return {
+    meaning: problem.meaning,
+    direction: to > from ? 'up' : to < from ? 'down' : 'none',
+    text: worse ? `${problem.short} · ${worse.text}` : problem.short,
+    full: `${PREVIEW_LEAD} ${problem.short}.${worse ? worse.full.slice(PREVIEW_LEAD.length) : ''}`,
+  };
+}
+
 /**
  * The one thing to say about a swap, the first of: the bracket broken, a line falling below its range, the last card of
  * a coverage lost, a line rising above, one moving further off, one back in range, one closer. With none of those, the
- * score when it moves. Without stat targets only a lost coverage can be said.
+ * score when it moves. Without stat targets only a lost coverage can be said. A correction says its problem first.
  */
-export function impactLine({ before, after, changes, coverage }: ImpactInput): ImpactLine {
-  const lost = lostLine(coverage);
-  if (!before || !after) return lost ?? NO_STATS_LINE;
+export function impactLine({ before, after, changes, coverage, problem }: ImpactInput): ImpactLine {
+  if (!before || !after) return lostLine(coverage) ?? NO_STATS_LINE;
   const data = { before, after, changes, coverage };
-  const bracket = bracketImpact(before.bracket, after.bracket);
-  const stats = changes.filter((c) => c.key !== BRACKET_LINE);
-  // A green arrow beside "Still over" would read as a contradiction: the line says which way the deck moves instead.
-  const bracketWords = bracket.meaning === 'closer' ? `Closer to bracket ${after.bracket.chosen}` : bracket.text;
-  const bracketAt = (meaning: ChangeMeaning) => (bracket.meaning === meaning ? bracketLine(meaning, bracketWords) : null);
-  const statAt = (meaning: ChangeMeaning) => {
-    const change = stats.find((c) => c.meaning === meaning);
-    return change ? statLine(change) : null;
-  };
-  const violation = (): ImpactLine | null => {
-    if (bracket.meaning !== 'violation') return null;
-    const wasOver = before.bracket.state === 'over';
-    const line = bracketLine('violation', wasOver ? 'Breaks another bracket limit' : bracket.text);
-    // The screen reader also hears which limits; a deck already over is told by those alone.
-    const limits = bracket.limits.filter((l) => l.meaning === 'violation').map((l) => `${l.text}.`);
-    if (limits.length === 0) return line;
-    return { ...line, full: wasOver ? `${PREVIEW_LEAD} ${limits.join(' ')}` : `${line.full} ${limits.join(' ')}` };
-  };
+  if (problem) return correctionLine(problem, data);
   const picked =
-    violation() ??
-    statAt('below') ??
-    lost ??
-    statAt('above') ??
-    bracketAt('further') ??
-    statAt('further') ??
-    bracketAt('restored') ??
-    statAt('restored') ??
-    bracketAt('closer') ??
-    statAt('closer');
+    worseLine(data) ??
+    bracketAt(data, 'further') ??
+    statAt(changes, 'further') ??
+    bracketAt(data, 'restored') ??
+    statAt(changes, 'restored') ??
+    bracketAt(data, 'closer') ??
+    statAt(changes, 'closer');
   if (picked) return picked;
 
   const quiet = (text: string, full: string): ImpactLine => ({ meaning: 'neutral', direction: 'none', text, full });

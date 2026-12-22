@@ -7,8 +7,9 @@ import { DeckImpact } from "./deck-impact";
 import type { SwapImpact } from "./use-swap-impact";
 
 /**
- * Swap's side sheet, from lg: Deck impact for the pair on screen, in place of the Deck stats rail. With no pair it says
- * so rather than stand empty. All of Deck stats is one button away either way. Below lg the docked bar stands in.
+ * The side sheet of Swap and of a correction, from lg: Deck impact for the pair on screen, in place of the Deck stats
+ * rail. With no pair it says so rather than stand empty. All of Deck stats is one button away either way. Below lg the
+ * docked bar stands in.
  */
 export function SwapSide({
   impact,

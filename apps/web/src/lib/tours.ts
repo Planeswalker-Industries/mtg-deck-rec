@@ -304,31 +304,31 @@ const REVIEW: readonly TourStep[] = [
 
 /**
  * A correction opened from Review (phase `fix`), approved by the owner 2026-11-24, reworked 2026-11-25 and 2026-12-21:
- * the pair, the card going out, the card going in, then the whole trade with its buttons. The line the move works on is
- * read out, not shown, so no step lights it.
+ * the pair, the deck's card, the suggested card, then the whole trade with its buttons, in the labels Swap shows. The
+ * heading over them says the problem itself, so no step lights it.
  */
 const FIX: readonly TourStep[] = [
   {
     target: "fix.pair",
     prompt: "read",
-    text: "Each move takes one card OUT and puts one IN, to bring this stat into its TARGET RANGE.",
+    text: "Each move swaps a card IN YOUR DECK for a SUGGESTED one, to bring this stat into its TARGET RANGE.",
   },
   {
     target: "fix.out",
     prompt: "swipe",
     swipe: "horizontal",
-    text: "This is the OUT card. We recommend replacing it. SWIPE it to see other OUT candidates.",
+    text: "This card is IN YOUR DECK now. We recommend replacing it. SWIPE to see others we could switch out.",
     // The line has one card to take out: nothing to swipe to (owner, 2026-11-25).
-    otherwise: [{ target: "fix.out-only", prompt: "read", text: "This is the OUT card. We recommend replacing it." }],
+    otherwise: [{ target: "fix.out-only", prompt: "read", text: "This card is IN YOUR DECK now. We recommend replacing it." }],
   },
   {
     target: "fix.in",
     prompt: "swipe",
     swipe: "horizontal",
-    text: "This is the IN card. It will replace the OUT card. SWIPE to see other IN candidates.",
+    text: "This is the SUGGESTED card. It would replace yours. SWIPE through these options too!",
   },
   // A read over the whole trade, so the cards stay lit and the player doesn't think a pick is due now (owner, 2026-11-25).
-  { target: "fix.trade", prompt: "read", text: "Like the trade? TAP SWAP. Not feeling it? TAP SKIP for the next one." },
+  { target: "fix.trade", prompt: "read", text: "Like the trade? TAP SWAP CARDS. Not feeling it? TAP SKIP for the next one." },
 ];
 
 /**

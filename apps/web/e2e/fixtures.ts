@@ -75,9 +75,15 @@ export async function swipe(target: Locator, dx: number, dy: number) {
 
 /** The pair of a correction opened from Review: one card out, one card in. */
 export const FIX_MOVE = { name: "Review: one card out, one card in" } as const;
-/** Swap's two answers, "Swap cards: <in> in, <out> out" and "Keep <card>". Look for them inside the swipe view. */
+/**
+ * The accept button of a pair, on Swap and on a correction: "Swap cards: <in> in, <out> out". The other answer is "Keep
+ * <card>" on Swap and "Skip swapping <out> for <in>" on a correction. Look for them inside the pair's region.
+ */
 export const SWAP_CARDS = /^Swap cards: /;
 export const KEEP_CARD = /^Keep /;
+export const SKIP_PAIR = /^Skip swapping /;
+/** The accept button of a pair whose deck card is `name`. */
+export const swapOut = (name: string) => new RegExp(`^Swap cards: .+ in, ${name} out$`);
 /** Review and Swap wait on a recommendation read, which a cold server takes a while over. */
 const STEP_WAIT_MS = 60_000;
 

@@ -106,7 +106,7 @@ broken; every caller then reads Postgres instead. Card search, card and commande
 | `formats/commander/` | Commander rules: colour identity, eligibility, partners and companions, brackets, deck validation |
 | `parse/` | Decklist and collection parsers and exporters for each site and file format |
 | `scoring/` | Ranking for every step (`rank.ts`), Build (`build.ts`), learned and EASE scores, budgets, stat targets, the evaluation metrics |
-| `journey/` | The deck journey's state (Fix, room, mana base, deck stats, Assemble, the builder) and the words for a change: what it means, Review's verdict and issues, removal coverage (mass removal told apart by kind from rules text, `sweepers.ts`), Deck impact, comparison sentences. Phase `fix` is Review on screen, phase `review` is Finish |
+| `journey/` | The deck journey's state (Fix, room, mana base, deck stats, Assemble, the builder) and the words for a change: what it means, Review's verdict and issues, removal coverage (mass removal told apart by kind from rules text, `sweepers.ts`), Deck impact, comparison sentences, why a correction's card is part of its problem (`correction-reason.ts`). Phase `fix` is Review on screen, phase `review` is Finish |
 | `collection/` | Ownership, availability, coverage and shortfall against a collection |
 | `search/` | The search API client, documents and aliases |
 | `shop/` | Shopping lists, TCGplayer links, upgrade picks |
@@ -119,7 +119,7 @@ broken; every caller then reads Postgres instead. Card search, card and commande
 | --- | --- |
 | `app/` | Routes: pages, Server Actions (`actions.ts`), route handlers (`api/`), the admin area |
 | `components/ui/` | Primitives (`docs/styleguide.md`) |
-| `components/<feature>/` | Feature components: `cards`, `deck` (the journey: `journey/`, Review's overview `review/`, Swap's Deck impact `swap/`), `deckbuilder`, `decks`, `collection`, `search`, `tour`, `admin` … |
+| `components/<feature>/` | Feature components: `cards`, `deck` (the journey: `journey/`, Review's overview `review/`, the compared pair and Deck impact of Swap and corrections `swap/`), `deckbuilder`, `decks`, `collection`, `search`, `tour`, `admin` … |
 | `lib/server/` | Everything that touches the database; server only |
 | `lib/api/` | `getApis()`: real actions and routes, or mocks with `NEXT_PUBLIC_USE_MOCKS=1` |
 | `lib/card-rules.ts`, `lib/card-tags.ts` | Cards' rules text and Tagger tags, read once per card and shared by what asks |

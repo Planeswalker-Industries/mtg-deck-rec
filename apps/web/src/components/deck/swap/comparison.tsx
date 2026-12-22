@@ -2,7 +2,7 @@
 
 import { useId, useState } from "react";
 import { ChevronDown, ChevronUp } from "lucide-react";
-import type { CardId, CardRules, CardSummary, CutReason, SwapSuggestion, TagRef } from "@mtg/core/contract";
+import type { CardId, CardRules, CardSummary, CorpusEvidence, CutReason, SwapSuggestion, TagRef } from "@mtg/core/contract";
 import {
   compareSentences,
   isSweeper,
@@ -22,7 +22,6 @@ import { displayName } from "@/lib/cards";
 import { PHONE_HIT_AREA } from "@/lib/constants";
 import { cutReasonShortLabel } from "@/lib/labels";
 import { sweeperFrom } from "@/lib/sweepers";
-import type { RaterTarget } from "../use-swipe-rater";
 
 /**
  * The disclosure's 44 px phone target (every Button has one), moved up 4 px: centred, its last 4 px would lie under the
@@ -80,34 +79,48 @@ function sentenceCard(card: CardSummary, rules: CardRules | null | undefined, ta
   return { ...read, text: sentenceText(read, rules) };
 }
 
+/** No reasons and no tag matches: a correction's pair has its reason in the heading. */
+const NO_REASONS: readonly CutReason[] = [];
+const NO_MATCHES: SwapSuggestion["matchedTags"] = [];
+
 /**
- * Under Swap's two cards: up to three true sentences about what changes, then "Why this suggestion?" with the rest of
- * them and what the suggestion came with. Only what the suggestion carries is shown: no scores and no weights.
+ * Under the two compared cards: up to three true sentences about what changes, then "Why this suggestion?" with the rest
+ * of them and what the suggestion came with, where there is any of that. Only what the suggestion carries is shown: no
+ * scores and no weights.
  */
 export function Comparison({
-  target,
-  suggestion,
+  outgoing,
+  incoming,
+  reasons = NO_REASONS,
+  matchedTags = NO_MATCHES,
+  popularity,
   targetRules,
   incomingRules,
   tagsOf,
   tagsFailed,
   facts,
 }: {
-  target: RaterTarget;
-  suggestion: SwapSuggestion;
+  /** The card in the deck. */
+  outgoing: CardSummary;
+  /** The suggested card. */
+  incoming: CardSummary;
+  /** Why the deck's card is up for a swap (Swap). */
+  reasons?: readonly CutReason[];
+  /** The tags the suggestion matched on (Swap). */
+  matchedTags?: SwapSuggestion["matchedTags"];
+  /** Each card's play data; null where the step has none. */
+  popularity: { outgoing: CorpusEvidence | null; incoming: CorpusEvidence | null } | null;
   /** `useCardRules`: undefined while loading. */
   targetRules: CardRules | null | undefined;
   incomingRules: CardRules | null | undefined;
   tagsOf: TagsOf;
   tagsFailed: boolean;
-  /** Null outside the deck tool. */
+  /** Null where there is nothing to name beside the sentences. */
   facts: SwapFacts | null;
 }) {
   const commanderName = facts?.commanderName ?? null;
   const [open, setOpen] = useState(false);
   const panel = useId();
-  const outgoing = target.card;
-  const incoming = suggestion.card;
   const [outTags, inTags] = [tagsOf(outgoing.id), tagsOf(incoming.id)];
   // Sentences wait for both cards' text and tags: a first answer that then changed would move the buttons under it.
   const ready = targetRules !== undefined && incomingRules !== undefined && (tagsFailed || (outTags !== undefined && inTags !== undefined));
@@ -117,10 +130,12 @@ export function Comparison({
   const sweeperOf: SweeperOf = (id) =>
     id === outgoing.id ? sweeperFrom(outgoing, outTags, targetRules) : sweeperFrom(incoming, inTags, incomingRules);
   const heading = facts ? sharedJob(outgoing, incoming, tagsOf, tagsFailed, facts, sweeperOf) : null;
-  const jobs = sharedJobWords(suggestion.matchedTags, heading, facts?.roles ?? []);
-  const reasons: readonly CutReason[] = target.reasons ?? [];
+  const jobs = sharedJobWords(matchedTags, heading, facts?.roles ?? []);
+  const nothingElse = ready && rest.length === 0 && jobs.length === 0 && reasons.length === 0;
   // From lg Deck impact, beside the cards, has both cards' popularity, so the disclosure may be left with nothing.
-  const onlyPopularity = ready && rest.length === 0 && jobs.length === 0 && reasons.length === 0;
+  const onlyPopularity = popularity !== null && nothingElse;
+  // Without play data it is only there once there is something for it to hold.
+  const holds = popularity !== null || (ready && !nothingElse);
 
   return (
     <div className="flex flex-col items-center gap-1">
@@ -130,20 +145,22 @@ export function Comparison({
           <li key={sentence.key}>{sentence.text}</li>
         ))}
       </ul>
-      <Button
-        type="button"
-        size="sm"
-        variant="link"
-        aria-expanded={open}
-        aria-controls={open ? panel : undefined}
-        // scroll-mb: brought into view by Tab, it clears the buttons stuck to the foot of the screen.
-        className={cn("scroll-mb-32", HIT_AREA_CLEAR_OF_BUTTONS, onlyPopularity && "lg:hidden")}
-        onClick={() => setOpen((was) => !was)}
-      >
-        Why this suggestion?
-        {open ? <ChevronUp aria-hidden /> : <ChevronDown aria-hidden />}
-      </Button>
-      {open && (
+      {holds && (
+        <Button
+          type="button"
+          size="sm"
+          variant="link"
+          aria-expanded={open}
+          aria-controls={open ? panel : undefined}
+          // scroll-mb: brought into view by Tab, it clears the buttons stuck to the foot of the screen.
+          className={cn("scroll-mb-32", HIT_AREA_CLEAR_OF_BUTTONS, onlyPopularity && "lg:hidden")}
+          onClick={() => setOpen((was) => !was)}
+        >
+          Why this suggestion?
+          {open ? <ChevronUp aria-hidden /> : <ChevronDown aria-hidden />}
+        </Button>
+      )}
+      {holds && open && (
         <div id={panel} className={cn("flex w-full flex-col gap-3 border-t border-seam pt-3 text-sm", onlyPopularity && "lg:hidden")}>
           {rest.length > 0 && (
             <ul aria-label="More of what changes" className="flex flex-col gap-1">
@@ -158,17 +175,19 @@ export function Comparison({
               Why {displayName(outgoing)} is up for a swap: {reasons.map((reason) => cutReasonShortLabel[reason]).join(", ")}
             </p>
           )}
-          <dl className="flex flex-col gap-2 lg:hidden">
-            {[
-              { card: outgoing, words: popularityText(target.corpus ?? null, commanderName) },
-              { card: incoming, words: popularityText(suggestion.corpus, commanderName) },
-            ].map(({ card, words }) => (
-              <div key={card.id} className="flex flex-col gap-0.5">
-                <dt>{displayName(card)}</dt>
-                <dd className="text-muted-foreground">{words}</dd>
-              </div>
-            ))}
-          </dl>
+          {popularity && (
+            <dl className="flex flex-col gap-2 lg:hidden">
+              {[
+                { card: outgoing, words: popularityText(popularity.outgoing, commanderName) },
+                { card: incoming, words: popularityText(popularity.incoming, commanderName) },
+              ].map(({ card, words }) => (
+                <div key={card.id} className="flex flex-col gap-0.5">
+                  <dt>{displayName(card)}</dt>
+                  <dd className="text-muted-foreground">{words}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
         </div>
       )}
     </div>

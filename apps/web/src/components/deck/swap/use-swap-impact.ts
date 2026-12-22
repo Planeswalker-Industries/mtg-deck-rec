@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 import type { CardId, DeckAnalysis } from "@mtg/core/contract";
-import { coverageChanges, statChanges, type DeckStatsReport } from "@mtg/core/journey";
+import { coverageChanges, problemChange, statChanges, type DeckStatsReport } from "@mtg/core/journey";
 import type { DeckEntry } from "@mtg/core/scoring";
 import { useCardTags } from "@/lib/card-tags";
 import { commanderShortName } from "@/lib/cards";
@@ -10,7 +10,7 @@ import { useSweepers } from "@/lib/sweepers";
 import type { StatPreview } from "../deck-stats/stat-preview";
 import type { DeckImpactProps } from "./deck-impact";
 
-/** Deck impact's data, for the side sheet and the phone's bar; `onAllStats` is each caller's own. */
+/** Deck impact's data for the pair on screen (Swap, a correction), for the side sheet and the phone's bar. */
 export type SwapImpact = Omit<DeckImpactProps, "onAllStats" | "inSheet">;
 
 /**
@@ -35,10 +35,10 @@ export function useSwapImpact({
   preview: StatPreview | null;
   hasCollection: boolean;
 }): SwapImpact | null {
-  const swap = preview?.swap;
+  const pair = preview?.pair;
   const target = preview?.remove ?? null;
   const incoming = preview?.add ?? null;
-  const shown = analysis && swap && target && incoming ? { analysis, swap, target, incoming } : null;
+  const shown = analysis && pair && target && incoming ? { analysis, pair, target, incoming } : null;
   /** The cards Removal's own count takes: the main deck, so no commander. */
   const main = useMemo(() => {
     const commanders = new Set<CardId>(analysis?.deck.commanders);
@@ -50,14 +50,19 @@ export function useSwapImpact({
   // The deck's sweepers and the pair's, commanders among `entries`: their text says which kind each is.
   const sweeperOf = useSweepers(shown ? [...entries.map((e) => e.card), shown.target, shown.incoming] : [], tagsOf);
   if (!shown) return null;
+  const { correction } = shown.pair;
   return {
     before: report,
     after,
     changes: report && after ? statChanges(report, after) : [],
     coverage: coverageChanges(main, shown.analysis.deck.commanders, shown.target.id, shown.incoming.id, tagsOf, sweeperOf),
+    problem: correction && report && after ? problemChange(correction, report, after) : null,
+    otherAreas: correction?.otherAreas ?? 0,
     target: shown.target,
-    suggestion: shown.swap.suggestion,
-    targetCorpus: shown.swap.targetCorpus,
+    incoming: shown.incoming,
+    owned: shown.pair.owned,
+    heldElsewhere: shown.pair.heldElsewhere,
+    popularity: shown.pair.popularity,
     commanderName: commanderShortName(shown.analysis.commanderKey.commanders) || null,
     hasCollection,
   };

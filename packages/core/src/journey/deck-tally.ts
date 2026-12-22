@@ -13,7 +13,17 @@ import {
 import { curveBucket, isFrontLand, isStatCardType, statCardType } from '../scoring/curve';
 import { isBasicLand } from './builder';
 import { CURVE_TOP_MANA_VALUE } from './deck-stats';
-import { colourTarget, creditedSources, manaBase, manaLetters, type ManaBaseReport, type ManaDeck, type ManaEntry } from './mana-base';
+import {
+  colourlessLandsIn,
+  colourTarget,
+  creditedSources,
+  manaBase,
+  manaLetters,
+  sourceCredit,
+  type ManaBaseReport,
+  type ManaDeck,
+  type ManaEntry,
+} from './mana-base';
 
 /** Colour row labels. */
 const COLOUR_NAMES: Readonly<Record<string, string>> = { W: 'White', U: 'Blue', B: 'Black', R: 'Red', G: 'Green', C: 'Colourless' };
@@ -103,6 +113,23 @@ export const shortOfTarget = (line: { value: number; target: number }): boolean 
 
 /** Whole cards a line is short of its target as shown (the target rounds for display). */
 export const cardsShort = (line: { value: number; target: number }): number => Math.max(0, Math.round(line.target) - line.value);
+
+/**
+ * Whether one copy of a card counts on a stat line of a graded deck, by the rules the tally counts it with
+ * (`applyCard`); a colour row takes any credit at all toward its sources. Reads the deck's mana base once.
+ */
+export function lineCounter({ deck }: DeckStatsReport['mana']): (card: TallyCard, line: Pick<StatLine, 'key' | 'group'>) => boolean {
+  const needs = new Map(manaBase(deck.main, deck.commanders, deck.deckColours).colours.map((n) => [n.colour, n.manaValue]));
+  const colourless = colourlessLandsIn(deck.main);
+  return (card, line) => {
+    if (line.group === 'roles') return card.roles.includes(line.key);
+    if (line.group === 'types') return statCardType(card.typeLine) === line.key;
+    if (line.group === 'mana') return isFrontLand(card.typeLine) && (line.key !== 'basicLands' || isBasicLand(card));
+    const colour = sourcesColour(line.key) ?? '';
+    const manaValue = needs.get(colour);
+    return manaValue !== undefined && sourceCredit(card, colour, manaValue, deck.deckColours, colourless) > 0;
+  };
+}
 
 const emptyTally = (): DeckTally => ({
   cards: 0,

@@ -1,29 +1,31 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowLeft, ArrowLeftRight } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { isTournament } from "@mtg/core/commander";
-import type { DeckAnalysis } from "@mtg/core/contract";
-import { compareCards, type DeckStatsReport, type FixMove } from "@mtg/core/journey";
+import type { CardSummary, DeckAnalysis } from "@mtg/core/contract";
+import { correctionReason, ILLEGAL_ISSUE, toTallyCard, type DeckStatsReport, type FixMove } from "@mtg/core/journey";
 import { cn } from "cn";
-import { PriceTag } from "@/components/cards/buy-price";
-import { DecisionButtons } from "@/components/cards/card-panel";
-import { MOVE_PAIR_GRID, MoveCard, SwapMark } from "@/components/cards/move-card";
 import { useBrowseSwipe } from "@/components/cards/use-browse-swipe";
 import { PageTour } from "@/components/tour/page-tour";
 import { Button } from "@/components/ui/button";
 import { Sheet } from "@/components/ui/sheet";
+import { useCardRules } from "@/lib/card-rules";
+import { useCardTagsRequest } from "@/lib/card-tags";
 import { displayName } from "@/lib/cards";
 import { asOfSuffix, formatUsd } from "@/lib/format";
 import { BudgetButton, overBudget, type RoundBudget } from "../deck-stats/budget-row";
 import { Mark } from "../deck-stats/level";
-import { StatChips, compareCardOf } from "../deck-stats/stat-chips";
-import { useStatPreview } from "../deck-stats/stat-preview";
+import { useStatPreview, type PairOnScreen } from "../deck-stats/stat-preview";
 import { CorrectionHeading } from "../review/correction-heading";
 import type { Finder } from "../review/find-button";
 import { LEGAL_LINE } from "../review/line-meta";
-import { CompactOverview, ReviewActionBar, ReviewMain, ReviewSide, ReviewVerdictHeader, sideHasStats } from "../review/review-overview";
+import { ReviewActionBar, ReviewMain, ReviewSide, ReviewVerdictHeader, sideHasStats } from "../review/review-overview";
 import { ShuffleDeck } from "../shuffle-deck";
+import { Comparison } from "../swap/comparison";
+import { PairView } from "../swap/pair-view";
+import { SwapSide } from "../swap/swap-side";
+import type { SwapImpact } from "../swap/use-swap-impact";
 import { SWIPE_COOLDOWN_MS } from "../swipe-rater";
 import { TopDeckCredit } from "../topdeck-credit";
 import { FixAutoSheet } from "./fix-auto-sheet";
@@ -68,17 +70,20 @@ function BudgetRow({ money }: { money: RoundBudget }) {
   );
 }
 
+/** Whether the collection has the card coming in, and what a correction's Deck impact reads beyond the two cards. */
+type CorrectionFacts = NonNullable<PairOnScreen["correction"]>;
+
 /**
- * A correction: one paired move at a time, a card out on the left and a card in on the right, at the Deck stats line it
- * was opened for, named over the pair. Swap makes the move and Skip passes on the pair (either card may come back in
- * another); the pair stays on its line until the line is in range or nothing is left to trade. The chips under the cards
- * name every line the move changes.
+ * A correction: one paired move at a time, the deck's card beside the suggested one as Swap shows them (`PairView`), for
+ * the Deck stats line it was opened for, which heads the screen. Swap cards makes the move and Skip passes on the pair
+ * (either card may come back in another); the pair stays on its line until the line is in range or nothing is left to
+ * trade. What the move does to the deck is Deck impact's, beside the pair or in the docked bar.
  *
- * Swiping browses and never decides (owner, 2026-11-24): a swipe on the card going out shows the next or previous card
- * to take out for the line, one on the card going in (or its ‹ ›, or the arrow keys) the next or previous card to put
- * in. Swap and Skip act on the pair on screen.
+ * Swiping browses and never decides (owner, 2026-11-24): a swipe on the deck's card shows the next or previous card to
+ * take out for the line, one on the suggested card (or its ‹ ›, or the arrow keys) the next or previous card to put in.
+ * Swap cards and Skip act on the pair on screen.
  */
-function FixPair({ fix, hasCollection, heading }: { fix: Fix; hasCollection: boolean; heading: ReactNode }) {
+function FixPair({ fix, hasCollection, correction }: { fix: Fix; hasCollection: boolean; correction: CorrectionFacts | null }) {
   const { move, browse } = fix;
   const lastAt = useRef(0);
   const outSwipe = useBrowseSwipe({
@@ -95,7 +100,16 @@ function FixPair({ fix, hasCollection, heading }: { fix: Fix; hasCollection: boo
     canPrevious: browse.canPreviousIn,
     tourTarget: "fix.in",
   });
-  useStatPreview(move?.in ?? null, move?.out ?? null);
+  const ids = move ? [move.out.id, move.in.id] : [];
+  const rulesFor = useCardRules(ids);
+  const { tagsOf, error: tagsError } = useCardTagsRequest(ids);
+  const inCard = fix.inCard;
+  const owned = hasCollection && inCard !== null && inCard.owned !== null;
+  useStatPreview(
+    move?.in ?? null,
+    move?.out ?? null,
+    move && correction ? { owned, heldElsewhere: false, popularity: null, correction } : undefined,
+  );
 
   // A double tap would otherwise answer the pair that just came up, which the player never saw.
   const act = (accept: boolean) => {
@@ -111,6 +125,8 @@ function FixPair({ fix, hasCollection, heading }: { fix: Fix; hasCollection: boo
       if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
       const el = e.target as HTMLElement | null;
       if (el && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName))) return;
+      // All deck stats opens over the pair: arrows pressed in it mustn't change the pair behind it.
+      if (el?.closest('[role="dialog"]')) return;
       if ((e.key !== "ArrowRight" && e.key !== "ArrowLeft") || !move) return;
       e.preventDefault();
       if (e.key === "ArrowRight") browse.nextIn();
@@ -121,84 +137,65 @@ function FixPair({ fix, hasCollection, heading }: { fix: Fix; hasCollection: boo
   });
 
   // No pair and still here: the cards to trade are on their way (a correction with none left has closed).
-  if (!move) {
-    return (
-      <div className="flex flex-col gap-2">
-        {heading}
-        <ShuffleDeck label="Finding a trade" />
-      </div>
-    );
-  }
+  if (!move) return <ShuffleDeck label="Finding a trade" />;
 
-  const inCard = fix.inCard;
-  const notOwned = inCard !== null && hasCollection && inCard.owned === null;
-  const price = move.in.price;
   const outBrowsable = browse.canNextOut || browse.canPreviousOut;
   const outName = displayName(move.out);
   const inName = displayName(move.in);
 
   return (
-    <div className="flex flex-col gap-2">
-      {heading}
-      <section aria-label="Review: one card out, one card in" className="mx-auto flex w-full max-w-2xl flex-col gap-3">
-        {/* The trade the tour reads out: the pair, what it changes and its two buttons. */}
-        <div data-tour="fix.trade" className="flex flex-col gap-3">
-          <div aria-live="polite" data-tour="fix.pair" className={MOVE_PAIR_GRID}>
-            <MoveCard
-              card={move.out}
-              side="out"
-              // One card to take out has nothing to browse to: no ‹ ›, and the tour reads it out instead of asking for a swipe.
-              {...(outBrowsable && {
-                browse: {
-                  canPrevious: browse.canPreviousOut,
-                  canNext: browse.canNextOut,
-                  onPrevious: browse.previousOut,
-                  onNext: browse.nextOut,
-                },
-              })}
-              swipe={outSwipe.bind}
-              tourTarget={outBrowsable ? "fix.out" : "fix.out-only"}
+    <>
+      <section aria-label="Review: one card out, one card in" className="mx-auto flex w-full max-w-3xl flex-col gap-3 lg:max-w-none">
+        <PairView
+          tour="fix"
+          // The trade the tour reads out: the pair, what changes and its two buttons.
+          tradeTour="fix.trade"
+          outgoing={{
+            card: move.out,
+            // One card to take out has nothing to browse to: no ‹ ›, and the tour reads it out instead of asking for a
+            // swipe.
+            ...(outBrowsable && {
+              browse: {
+                canPrevious: browse.canPreviousOut,
+                canNext: browse.canNextOut,
+                onPrevious: browse.previousOut,
+                onNext: browse.nextOut,
+              },
+            }),
+            swipe: outSwipe.bind,
+            tourTarget: outBrowsable ? "fix.out" : "fix.out-only",
+          }}
+          incoming={{
+            card: move.in,
+            browse: {
+              canPrevious: browse.canPreviousIn,
+              canNext: browse.canNextIn,
+              onPrevious: browse.previousIn,
+              onNext: browse.nextIn,
+            },
+            swipe: inSwipe.bind,
+            tourTarget: "fix.in",
+            owned,
+            note: hasCollection && inCard !== null && inCard.owned === null ? <span>Not owned</span> : null,
+          }}
+          comparison={
+            <Comparison
+              outgoing={move.out}
+              incoming={move.in}
+              popularity={null}
+              targetRules={rulesFor(move.out.id)}
+              incomingRules={rulesFor(move.in.id)}
+              tagsOf={tagsOf}
+              tagsFailed={tagsError !== null}
+              facts={null}
             />
-            <SwapMark />
-            <MoveCard
-              card={move.in}
-              side="in"
-              browse={{
-                canPrevious: browse.canPreviousIn,
-                canNext: browse.canNextIn,
-                onPrevious: browse.previousIn,
-                onNext: browse.nextIn,
-              }}
-              swipe={inSwipe.bind}
-              tourTarget="fix.in"
-              owned={hasCollection && inCard !== null && inCard.owned !== null}
-              note={
-                notOwned ? (
-                  <span className="font-mono">
-                    Not owned · <PriceTag price={price} cardId={move.in.id} lower />
-                  </span>
-                ) : null
-              }
-            />
-          </div>
-          <StatChips
-            add={move.in}
-            remove={move.out}
-            marks={compareCards(compareCardOf(move.out), compareCardOf(move.in))}
-            all
-            ruled
-            className="justify-center"
-          />
-          <DecisionButtons
-            tone="primary"
-            tour="fix"
-            pass={{ word: "Skip", label: `Skip swapping ${outName} for ${inName}`, onClick: () => act(false) }}
-            accept={{ word: "Swap", label: `Swap ${outName} for ${inName}`, icon: ArrowLeftRight, onClick: () => act(true) }}
-          />
-        </div>
+          }
+          pass={{ word: "Skip", label: `Skip swapping ${outName} for ${inName}`, onClick: () => act(false) }}
+          onSwap={() => act(true)}
+        />
       </section>
       <PageTour id="fix" />
-    </div>
+    </>
   );
 }
 
@@ -217,6 +214,8 @@ export function FixPhase({
   combosAction,
   money,
   onFind,
+  impact,
+  onAllStats,
 }: {
   journey: DeckJourney;
   fix: Fix;
@@ -232,6 +231,10 @@ export function FixPhase({
   money: RoundBudget | null;
   /** Opens a correction at a line. */
   onFind: (key: string) => void;
+  /** Deck impact for the pair of a correction on screen. */
+  impact: SwapImpact | null;
+  /** Opens all of Deck stats; null for a deck with none to open. */
+  onAllStats: (() => void) | null;
 }) {
   const overview = useReviewOverview({ journey, analysis, report, poolIllegalIds: fix.illegalIds });
   const correcting = fix.correction !== null;
@@ -264,6 +267,40 @@ export function FixPhase({
           addCards: journey.stepper.canOpen("add") ? () => journey.stepper.select("add") : undefined,
         };
   const actions = { onExploreSwaps: () => journey.stepper.select("replace"), onFinish: journey.finishFromReview };
+  /** The correction on screen: the cards that may not be in the deck, now and with its pair, and what else is listed. */
+  const correctionFacts = ((): CorrectionFacts | null => {
+    const line = fix.correction;
+    if (line === null) return null;
+    const { count, cards } = overview.illegal;
+    const mends = fix.move !== null && cards.some((e) => e.card.id === fix.move!.out.id);
+    const issueKey = line === LEGAL_LINE ? ILLEGAL_ISSUE : line;
+    return {
+      line,
+      illegal: { from: count, to: mends ? count - 1 : count },
+      otherAreas: overview.issues.filter((issue) => issue.key !== issueKey).length,
+    };
+  })();
+  /** A card as the heading's reason reads it: counted as Deck stats counts it, under the name on screen. */
+  const reasonCard = (card: CardSummary) => ({
+    ...toTallyCard(card, card.roles ?? analysis.cardRoles[card.id] ?? []),
+    name: displayName(card),
+  });
+  const reason =
+    fix.correction !== null && fix.move && report && analysis.statTargets
+      ? correctionReason({
+          line: fix.correction,
+          report,
+          outgoing: reasonCard(fix.move.out),
+          incoming: reasonCard(fix.move.in),
+          limits: analysis.statTargets.bracketLimits,
+          signals: analysis.bracketSignals,
+          issues: analysis.issues,
+          nameOf: (id) => {
+            const card = journey.cards.get(id);
+            return card && displayName(card);
+          },
+        })
+      : null;
   /** Below lg the side sheet loses its actions, and with nothing else to show it goes too. */
   const sideEmptyBelowLg = money === null && !sideHasStats(report, journey.cards);
 
@@ -271,19 +308,14 @@ export function FixPhase({
     <div className={SIDE_SHEETS}>
       <Sheet as="div" padding="compact" inset className={cn("flex min-w-0 flex-col gap-3", !correcting && CLEAR_OF_BAR)}>
         {/*
-          On the overview from lg the verdict takes the left of this row and the round's controls its right, to keep the
-          height. The controls stay first in the DOM at every width, and in the same place in the tree as the views
-          change, so a button the keyboard is on keeps its focus.
+          From lg the heading (the verdict, or a correction's problem) takes the left of this row and the round's controls
+          its right, to keep the height. The controls stay first in the DOM at every width, and in the same place in the
+          tree as the views change, so a button the keyboard is on keeps its focus.
         */}
-        <div className={cn("flex flex-col gap-3", !correcting && "lg:grid lg:grid-cols-[minmax(0,1fr)_auto] lg:items-start lg:gap-x-4")}>
+        <div className="flex flex-col gap-3 lg:grid lg:grid-cols-[minmax(0,1fr)_auto] lg:items-start lg:gap-x-4">
           {/* A correction's way back shares the round's controls row, so the pair keeps the height: the margin lets its
               44 px target overlap the row's padding. */}
-          <div
-            className={cn(
-              "flex items-center justify-between gap-3 border-b border-seam pb-2",
-              !correcting && "lg:col-start-2 lg:row-start-1 lg:border-b-0 lg:pb-0",
-            )}
-          >
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-seam pb-2 lg:col-start-2 lg:row-start-1 lg:border-b-0 lg:pb-0">
             {controls}
             {correcting && (
               <Button ref={backRef} type="button" size="lg" variant="ghost" onClick={fix.close} className="-my-1.5 ml-auto">
@@ -293,29 +325,26 @@ export function FixPhase({
             )}
           </div>
           {/* Always in the page, so what a correction ended with is announced when it arrives. */}
-          <p role="status" className={fix.endedText ? cn("text-sm", !correcting && "lg:col-span-2 lg:row-start-2") : "sr-only"}>
+          <p role="status" className={fix.endedText ? "text-sm lg:col-span-2 lg:row-start-2" : "sr-only"}>
             {fix.endedText}
           </p>
-          {!correcting && (
-            <div className="min-w-0 lg:col-start-1 lg:row-start-1">
+          <div className="min-w-0 lg:col-start-1 lg:row-start-1">
+            {fix.correction !== null ? (
+              <CorrectionHeading
+                line={fix.correction}
+                report={report}
+                issues={overview.issues}
+                fallback={fix.lineLabel(fix.correction).label}
+                reason={reason}
+              />
+            ) : (
               <ReviewVerdictHeader verdict={overview.verdict} report={report} headingRef={headingRef} />
-            </div>
-          )}
+            )}
+          </div>
         </div>
         {fix.correction !== null ? (
           <>
-            <FixPair
-              fix={fix}
-              hasCollection={hasCollection}
-              heading={
-                <CorrectionHeading
-                  line={fix.correction}
-                  report={report}
-                  issues={overview.issues}
-                  fallback={fix.lineLabel(fix.correction).label}
-                />
-              }
-            />
+            <FixPair fix={fix} hasCollection={hasCollection} correction={correctionFacts} />
             {tournament && <TopDeckCredit />}
           </>
         ) : (
@@ -337,16 +366,11 @@ export function FixPhase({
           </>
         )}
       </Sheet>
-      {/* Beside a correction the overview is kept short; on narrower screens the docked Deck stats bar stands in. */}
-      <Sheet
-        as="div"
-        padding="compact"
-        inset
-        className={cn("min-w-0", correcting ? "max-lg:hidden" : [CLEAR_OF_BAR, sideEmptyBelowLg && "max-lg:hidden"])}
-      >
-        {correcting ? (
-          <CompactOverview limits={report?.bracket.limits ?? []} verdict={overview.verdict} issues={overview.issues} />
-        ) : (
+      {/* Beside a correction, Deck impact as on Swap; on narrower screens the docked bar stands in. */}
+      {correcting ? (
+        <SwapSide impact={impact} listView={false} onAllStats={onAllStats} />
+      ) : (
+        <Sheet as="div" padding="compact" inset className={cn("min-w-0", CLEAR_OF_BAR, sideEmptyBelowLg && "max-lg:hidden")}>
           <ReviewSide
             report={report}
             cards={journey.cards}
@@ -355,8 +379,8 @@ export function FixPhase({
             {...actions}
             actionSlot={money && <BudgetRow money={money} />}
           />
-        )}
-      </Sheet>
+        </Sheet>
+      )}
       {!correcting && <ReviewActionBar {...actions} />}
       {plan !== null && (
         <FixAutoSheet

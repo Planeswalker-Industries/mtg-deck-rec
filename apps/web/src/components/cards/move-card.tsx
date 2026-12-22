@@ -22,12 +22,13 @@ const BROWSE_IN = { group: "Replacement options", previous: "Previous option", n
 const BROWSE_OUT = { group: "Cards to take out", previous: "Previous card to take out", next: "Next card to take out" };
 
 /**
- * The card's width, and its image's `sizes`: the usual one, and Swap's, as wide as leaves the first comparison sentence
- * above the buttons on a 900 px tall window.
+ * The card's width, and its image's `sizes`: the usual one, and the compared pair's (Swap, a correction). From `lg` the
+ * pair's narrows with a shorter window, so three comparison sentences and "Why this suggestion?" still sit above the
+ * buttons on a 900 px tall one: 38rem is about what the screen holds beside the card, 0.72 a card's width to its height.
  */
 const MOVE_CARD = "max-w-28 sm:max-w-52";
 const CARD_SIZES = "(max-width: 640px) 40vw, 208px";
-export const MOVE_CARD_LARGE = "max-w-28 sm:max-w-56";
+export const MOVE_CARD_LARGE = "max-w-28 sm:max-w-56 lg:max-w-[clamp(12rem,calc((100dvh-38rem)*0.72),14rem)]";
 export const LARGE_CARD_SIZES = "(max-width: 640px) 40vw, 224px";
 
 export interface MoveBrowse {
@@ -38,19 +39,19 @@ export interface MoveBrowse {
 }
 
 /**
- * One side of a swap, as Fix and Swap lay it out side by side: OUT or IN in its job's colour (the word alone, owner
- * 2026-11-24), the card, its name, and a note under it. The card going out reads quieter than the one coming in. How many options
- * there are isn't shown (owner, 2026-11-24): it doesn't help the choice.
+ * One side of a swap: a word over the card, the card, its name, and a note under it. Without a `label` (the card rater)
+ * the word is OUT or IN in its job's colour (the word alone, owner 2026-11-24) and the card going out reads quieter than
+ * the one coming in. How many options there are isn't shown (owner, 2026-11-24): it doesn't help the choice.
  *
- * Swap is a comparison rather than a trade already decided on, so it passes its own `label` ("In your deck",
- * "Suggested"): the words are in plain ink, since neither card is a good or bad result, and both cards are shown at
- * full colour to be read against each other. `large` gives the card more room from `sm` up, for reading its text.
+ * Swap and a correction are comparisons (`PairView`), so they pass their own `label` ("In your deck", "Suggested"): the
+ * words are in plain ink, since neither card is a good or bad result, and both cards are shown at full colour to be read
+ * against each other. `large` gives the card more room from `sm` up, for reading its text.
  *
  * `browse` puts ‹ › either side of the word, to go through the options (on the card going in) or the cards to take
  * out (on the card going out). `nav` adds a row between the word and the card
  * (the rater's counts); pass it on both sides, `null` where there is nothing to show, so the two cards stay level.
  *
- * `swipe` makes the card swipeable to browse (Swap and Fix: the cards to take out on the card going out, the options
+ * `swipe` makes the card swipeable to browse (Swap and a correction: the cards to take out on the card going out, the options
  * on the one going in); `tourTarget` names it for the tours. `deal` lays the card face down until its image has loaded
  * (`DealtCard`): the journey's cards; the rater's stay as they are.
  */

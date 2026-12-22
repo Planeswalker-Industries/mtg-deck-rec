@@ -22,7 +22,6 @@ import { ReviewIssues } from "./review-issues";
  * own, and the caller lays the verdict (`ReviewVerdictHeader`) beside the round's controls. Below `lg`
  * `ReviewActionBar` holds the two ways on at the foot of the window.
  */
-export { CompactOverview } from "./compact-overview";
 export { ReviewVerdictHeader } from "./review-verdict";
 export type { CardsFor };
 

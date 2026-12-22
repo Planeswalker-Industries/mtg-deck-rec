@@ -6,14 +6,16 @@ import { lineStatus, LineTally, statusWords } from "./range-bar";
 import { issueWords } from "./review-issues";
 
 /**
- * What the correction on screen is for: the line's name, where it stands in the overview's words and, when it is short,
- * what that can cost. It reads the deck as it stands, so it moves as moves are made.
+ * What the correction on screen is for: the problem first (the line's name), then why the pair on screen is part of it
+ * (`correctionReason`), then where it stands in the overview's words and, when it is short, what that can cost. It reads
+ * the deck as it stands, so it moves as moves are made and pairs are browsed.
  */
 export function CorrectionHeading({
   line,
   report,
   issues,
   fallback,
+  reason,
 }: {
   /** The line the correction works on: a stat line's key, `CURVE_LINE`, `BRACKET_LINE` or `LEGAL_LINE`. */
   line: string;
@@ -21,6 +23,8 @@ export function CorrectionHeading({
   issues: readonly ReviewIssue[];
   /** The line's name once it has neither a stat row nor an issue, as it is about to close. */
   fallback: string;
+  /** Why a card of the pair is part of the problem; null where nothing is proven. */
+  reason: string | null;
 }) {
   const stat = report?.stats.find((s) => s.key === line);
   const issue = issues.find((i) => i.key === (line === LEGAL_LINE ? ILLEGAL_ISSUE : line));
@@ -30,30 +34,43 @@ export function CorrectionHeading({
   const consequence = stat && off === "below" ? shortfallNote(stat.key) : null;
   const minimum = stat?.group === "colours";
   const Arrow = off === "above" ? ArrowUp : ArrowDown;
-  const detail = words?.detail ?? "";
+  const arrow = <Arrow aria-hidden className={`mt-0.5 size-3.5 shrink-0 ${off === "above" ? "text-warning" : "text-destructive"}`} />;
+  // A card over the line's range is told in the reason, which says "above its range": it takes the status's arrow.
+  const blamesOut = off === "above" && reason !== null;
+  // A legality issue's detail only says a card isn't allowed, which the reason says of this one.
+  const detail = line === LEGAL_LINE && reason !== null ? "" : (words?.detail ?? "");
   return (
     <div className="flex flex-col gap-1">
       <h2 className={SECTION_TITLE}>{stat?.label ?? words?.title ?? fallback}</h2>
       <div aria-live="polite" aria-atomic className="flex flex-col gap-1 text-sm">
-        {stat ? (
-          <p>
-            <LineTally line={stat} />
+        {reason !== null && (
+          <p className="flex items-start gap-1.5">
+            {blamesOut && arrow}
+            <span>{reason}</span>
           </p>
+        )}
+        {stat ? (
+          // The count and what being off can cost share a line where there is room, which keeps the pair's height.
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <p>
+              <LineTally line={stat} />
+            </p>
+            {off && !blamesOut && (
+              <p className="flex items-start gap-1.5">
+                {arrow}
+                {consequence ? (
+                  <span>
+                    <span className="sr-only">{statusWords(off, minimum)}. </span>
+                    {consequence}
+                  </span>
+                ) : (
+                  statusWords(off, minimum)
+                )}
+              </p>
+            )}
+          </div>
         ) : (
           detail && <p>{detail}</p>
-        )}
-        {off && (
-          <p className="flex items-start gap-1.5">
-            <Arrow aria-hidden className={`mt-0.5 size-3.5 shrink-0 ${off === "above" ? "text-warning" : "text-destructive"}`} />
-            {consequence ? (
-              <span>
-                <span className="sr-only">{statusWords(off, minimum)}. </span>
-                {consequence}
-              </span>
-            ) : (
-              statusWords(off, minimum)
-            )}
-          </p>
         )}
       </div>
     </div>

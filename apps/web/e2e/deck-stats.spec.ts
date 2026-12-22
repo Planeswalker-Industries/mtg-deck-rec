@@ -1,6 +1,7 @@
 import {
   FIX_MOVE,
   KEEP_CARD,
+  SKIP_PAIR,
   SWAP_CARDS,
   expect,
   openCorrection,
@@ -14,16 +15,13 @@ import {
 
 /** Footer button of the docked readout; its name reads "Deck stats Mild, 5 of 17 stats on target". */
 const FOOTER_NAME = /^Deck stats/;
-/** On Swap the docked bar is Deck impact's while a pair is on screen. */
+/** On Swap and a correction the docked bar is Deck impact's while a pair is on screen. */
 const IMPACT_BAR_NAME = /^Deck impact/;
 /** The Add swipe's gesture buttons, "Add <card>" and "Skip <card>", inside its sitting. */
 const ADD_CARD = /^Add /;
 const SKIP_CARD = /^Skip /;
 /** The Swap step's next-option arrow. */
 const NEXT_OPTION = "Next option";
-/** A correction's buttons, "Swap <out> for <in>" and "Skip swapping <out> for <in>". */
-const FIX_SWAP = /^Swap .+ for /;
-const FIX_SKIP = /^Skip swapping /;
 
 /** The round's first step: Add for the mocks' short sample, Review for the real catalog's 100-card one. */
 async function firstStep(page: Page) {
@@ -101,7 +99,7 @@ test.describe("deck stats on a phone", () => {
     ]);
   });
 
-  test("a correction keeps its buttons above the footer, and the footer shows the score the move would give", async ({ page }) => {
+  test("a correction keeps its buttons above the footer, and the footer is Deck impact for the pair", async ({ page }) => {
     await analyzeSample(page);
     const recs = page.getByRole("region", { name: "Recommendations" });
     if ((await firstStep(page)) === "Add") await openReview(page);
@@ -112,14 +110,13 @@ test.describe("deck stats on a phone", () => {
     await openCorrection(page);
     const move = recs.getByRole("region", FIX_MOVE);
     await expectAboveFooter(page, [
-      move.getByRole("button", { name: FIX_SWAP }),
-      move.getByRole("button", { name: FIX_SKIP }),
+      move.getByRole("button", { name: SWAP_CARDS }),
+      move.getByRole("button", { name: SKIP_PAIR }),
       recs.getByRole("button", { name: "Back to review" }),
     ]);
-    // Closed, the footer reads one score (T091): the result the move on screen would give, or the score now when it
-    // changes nothing. No per-line text.
-    await expect(page.getByRole("button", { name: FOOTER_NAME })).toContainText(/\d+\/\d+/);
-    await expect(page.getByRole("button", { name: FOOTER_NAME })).not.toContainText(/\d+\/\d+.*\d+\/\d+/s);
+    // As on Swap, the bar says what the move on screen would do, and opens the whole of it.
+    await expect(page.getByRole("button", { name: IMPACT_BAR_NAME })).toBeVisible();
+    await expect(page.getByRole("button", { name: FOOTER_NAME })).toHaveCount(0);
   });
 
   test("the readout shows the colours estimate with the hardest cards to cast", async ({ page }) => {

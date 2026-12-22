@@ -308,6 +308,25 @@ describe('properties', () => {
     expect(find(unread(murder), unread(wrath), 'wipe')).toBeUndefined();
   });
 
+  it('names team protection whatever the other card does', () => {
+    const spirit = card(
+      'Selfless Spirit',
+      'Creature — Spirit Cleric',
+      2,
+      'Flying\nSacrifice this creature: Creatures you control gain indestructible until end of turn.',
+      {
+        keywords: ['Flying'],
+      },
+    );
+    expect(find(wrath, spirit, 'team-protection')).toMatchObject({
+      kind: 'gain',
+      evidence: 'attributed',
+      text: 'Selfless Spirit can protect your whole team.',
+    });
+    expect(find(spirit, wrath, 'team-protection')?.kind).toBe('lose');
+    expect(find(murder, wrath, 'team-protection')).toBeUndefined();
+  });
+
   it('wipe against targeted removal', () => {
     expect(find(wrath, murder, 'wipe')).toMatchObject({
       text: 'Murder removes one thing at a time. Wrath of God is a board wipe.',

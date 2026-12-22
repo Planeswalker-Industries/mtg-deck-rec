@@ -665,12 +665,12 @@ test("on a full deck the journey tour names Review, and its tap hands over to Re
 
 // The correction's tour (`fix`, titled Trade) on its pair: the pair, the card going out, the card going in, then the
 // whole trade.
-const FIX_FIRST = "Each move takes one card OUT and puts one IN";
+const FIX_FIRST = "Each move swaps a card IN YOUR DECK for a SUGGESTED one";
 const FIX_TARGETS = ["fix.pair", "fix.in", "fix.trade"] as const;
 /** The card going out: `fix.out` when there are others to swipe to, `fix.out-only` when it is the line's one card. */
 const fixOut = (page: Page) => page.locator('[data-tour="fix.out"], [data-tour="fix.out-only"]');
 const fixPair = (page: Page) => page.getByRole("region", FIX_MOVE);
-const fixSwapButton = (page: Page) => fixPair(page).getByRole("button", { name: /^Swap .+ for / });
+const fixSwapButton = (page: Page) => fixPair(page).getByRole("button", { name: SWAP_CARDS });
 
 /** Into the first correction on Review's list (the mock deck's rule break), to its tour. */
 async function openFixTour(page: Page) {
@@ -706,9 +706,9 @@ test.describe("fix tour by touch", () => {
   test("fix tour: each swipe browses its own card, then Done ends it", async ({ page }) => {
     await openFixTour(page);
     await expectRingOn(page, "fix.pair");
-    // The card going out: a swipe step when the line has other cards to take out, a read when it has one (the mock
+    // The deck's card: a swipe step when the line has other cards to take out, a read when it has one (the mock
     // deck's first line: Lightning Bolt, off colour). A swipe browses and the tour waits for ›.
-    await nextUntil(page, "This is the OUT card.");
+    await nextUntil(page, "This card is IN YOUR DECK now.");
     await page.waitForTimeout(TOUR_SETTLE_MS);
     if (await page.locator('[data-tour="fix.out-only"]').isVisible()) {
       await expectRingOn(page, "fix.out-only");
@@ -717,15 +717,15 @@ test.describe("fix tour by touch", () => {
       const before = await fixSwapButton(page).getAttribute("aria-label");
       await swipeLit(page, "fix.out", -200, 0);
       await expect(fixSwapButton(page)).not.toHaveAttribute("aria-label", before!);
-      await expect(tour(page)).toContainText("This is the OUT card.");
+      await expect(tour(page)).toContainText("This card is IN YOUR DECK now.");
     }
-    await nextUntil(page, "This is the IN card.");
+    await nextUntil(page, "This is the SUGGESTED card.");
     const afterOut = await fixSwapButton(page).getAttribute("aria-label");
 
     // A swipe on the card going in browses the cards to put in; the tour stays until ›.
     await swipeLit(page, "fix.in", -200, 0);
     await expect(fixSwapButton(page)).not.toHaveAttribute("aria-label", afterOut!);
-    await expect(tour(page)).toContainText("This is the IN card.");
+    await expect(tour(page)).toContainText("This is the SUGGESTED card.");
     await nextUntil(page, "Like the trade?");
     await expectRingOn(page, "fix.trade");
 

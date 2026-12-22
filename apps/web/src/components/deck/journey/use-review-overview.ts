@@ -3,19 +3,15 @@
 import { useMemo } from "react";
 import type { CardId, CardSummary, DeckAnalysis, DeckIssueCode } from "@mtg/core/contract";
 import {
-  colourlessLandsIn,
   coverageCounts,
   deckLegalityProblems,
-  isBasicLand,
-  manaBase,
+  lineCounter,
   reviewIssues,
   reviewVerdict,
-  sourceCredit,
-  sourcesColour,
+  toTallyCard,
   type DeckStatsReport,
-  type StatLine,
 } from "@mtg/core/journey";
-import { isFrontLand, statCardType, type DeckEntry } from "@mtg/core/scoring";
+import type { DeckEntry } from "@mtg/core/scoring";
 import { useCardTags } from "@/lib/card-tags";
 import { useSweepers } from "@/lib/sweepers";
 import type { CardsFor } from "../review/fundamentals";
@@ -38,19 +34,9 @@ function cardsByLine(
   main: readonly DeckEntry[],
   rolesOf: (card: CardSummary) => readonly string[],
 ): Map<string, DeckEntry[]> {
-  const { deck } = report.mana;
-  const needs = new Map(manaBase(deck.main, deck.commanders, deck.deckColours).colours.map((n) => [n.colour, n.manaValue]));
-  const colourless = colourlessLandsIn(deck.main);
-  const counts = (card: CardSummary, line: StatLine): boolean => {
-    if (line.group === "roles") return rolesOf(card).includes(line.key);
-    if (line.group === "types") return statCardType(card.typeLine) === line.key;
-    if (line.group === "mana") return isFrontLand(card.typeLine) && (line.key !== "basicLands" || isBasicLand(card));
-    // A colour row: any credit at all lists the card.
-    const colour = sourcesColour(line.key) ?? "";
-    const manaValue = needs.get(colour);
-    return manaValue !== undefined && sourceCredit(card, colour, manaValue, deck.deckColours, colourless) > 0;
-  };
-  return new Map(report.stats.map((line) => [line.key, main.filter((e) => counts(e.card, line))]));
+  const counts = lineCounter(report.mana);
+  const tallied = main.map((entry) => ({ entry, card: toTallyCard(entry.card, rolesOf(entry.card)) }));
+  return new Map(report.stats.map((line) => [line.key, tallied.filter((t) => counts(t.card, line)).map((t) => t.entry)]));
 }
 
 /**

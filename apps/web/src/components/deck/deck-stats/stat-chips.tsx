@@ -165,21 +165,18 @@ const ofTones = (chips: readonly StatChip[], tones: readonly ChipTone[]) => tone
  * 2026-12-21); a row with nothing in it isn't drawn. Phones get one list, so a third colour never adds a row above ✓ and
  * ✕. `phoneRow` keeps that list to one line, red first, scrolled sideways like Add's role pills, so a card with many (a
  * land that fixes three colours) can't push the buttons under the Deck stats footer at 390×844; without it the list
- * wraps, in the rows' order. `ruled` sets the chips between seams, a part of the sheet of their own (Fix and Swap).
- * `className` goes on each list.
+ * wraps, in the rows' order. `className` goes on each list.
  */
 export function ChipList({
   chips,
   label,
   phoneRow = false,
-  ruled = false,
   className,
   tour,
 }: {
   chips: readonly StatChip[];
   label: string;
   phoneRow?: boolean;
-  ruled?: boolean;
   className?: string;
   /** The screen's tour id: the rows carry `<tour>.chips`. */
   tour?: string | undefined;
@@ -187,7 +184,7 @@ export function ChipList({
   if (chips.length === 0) return null;
   const rows = CHIP_ROWS.map(({ name, tones }) => ({ name, chips: ofTones(chips, tones) })).filter((row) => row.chips.length > 0);
   return (
-    <div data-tour={tour && `${tour}.chips`} className={cn("flex flex-col gap-1.5", ruled && "border-y border-seam py-2.5")}>
+    <div data-tour={tour && `${tour}.chips`} className="flex flex-col gap-1.5">
       <ul
         aria-label={label}
         className={cn(
@@ -220,29 +217,23 @@ export function ChipList({
 /**
  * The chips for the card on screen: one coming in, one going out, or both. `marks` (how the pair compares: mana value,
  * speed, body, play) come before the Deck stats lines of the same colour; outside the deck tool only the marks show.
- * `all` wraps every chip on a phone too (Fix, whose cards are sized for it); the swipe steps keep them to one scrolling
- * row there.
+ * A phone keeps them to one scrolling row.
  */
 export function StatChips({
   add,
   remove,
   marks = [],
-  all = false,
-  ruled = false,
   className,
   tour,
 }: {
   add: CardSummary | null;
   remove: CardSummary | null;
   marks?: readonly CompareMark[];
-  all?: boolean;
-  /** Between seams, as Fix and Swap set them. */
-  ruled?: boolean;
   className?: string;
   /** The screen's tour id, for the chips' `data-tour`. */
   tour?: string | undefined;
 }) {
   const lines = useStatChips(add, remove);
   const chips = [...marks.map(markChip), ...lines];
-  return <ChipList chips={chips} label="What this changes" phoneRow={!all} ruled={ruled} className={className} tour={tour} />;
+  return <ChipList chips={chips} label="What this changes" phoneRow className={className} tour={tour} />;
 }

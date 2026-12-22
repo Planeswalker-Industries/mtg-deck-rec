@@ -25,7 +25,7 @@ const PROTECTION_ROLE_ID = "6e2cdc7c-b02c-4b59-a171-f93723721b79";
 /** Removal is the role both coverage kinds sit inside. */
 export const REMOVAL_ROLE_ID = COVERAGE[0]!.roleId;
 /** The line Fix puts cards that may not be in the deck on (core's `fixLines`). */
-export const LEGAL_LINE = "legal";
+export { LEGAL_LINE } from "@mtg/core/journey";
 /** The Lands line's key: its detail carries the odds of hitting land drops. */
 export const LANDS_LINE = "lands";
 /** A chance of 1, shown as a percentage. */

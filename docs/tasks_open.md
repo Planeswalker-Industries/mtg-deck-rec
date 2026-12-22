@@ -1,6 +1,6 @@
 # Open tasks
 
-Open work, most important first: the order is the priority. Importance is what a ticket does for players' experience and for affiliate conversions. A ticket holds only what is left to do. No checked boxes, state snapshots or history: git has those. A closed ticket becomes one sentence in [`tasks_closed.md`](tasks_closed.md). Ids are never reused; the next new id is T161. The admin panel's Tickets screen (`/admin/tickets`) reads both files, so keep the shapes below.
+Open work, most important first: the order is the priority. Importance is what a ticket does for players' experience and for affiliate conversions. A ticket holds only what is left to do. No checked boxes, state snapshots or history: git has those. A closed ticket becomes one sentence in [`tasks_closed.md`](tasks_closed.md). Ids are never reused; the next new id is T160. The admin panel's Tickets screen (`/admin/tickets`) reads both files, so keep the shapes below.
 
 - **Now**: in progress or next up.
 - **Next**: ready, after Now.
@@ -131,12 +131,6 @@ Deck journey · Review and Swap count only mass removal and targeted removal ins
 - [ ] **Comparison sentences left out:** damage that depends on something, overload, other alternative costs, ward
 - [ ] **The targets' population as data:** `journey/population.ts` reads it back from the label's wording; have `statTargetsFor` hand it over as structured data
 - [ ] **Split `sentences.ts`** into detection, evidence and wording before it grows
-
-### T160: Review's groups and corrections that compare like Swap
-
-Deck journey · Two layout follow-ups to T158
-
-- [ ] **Corrections share Swap's comparison:** its labels, sentences and Deck impact, with the reason the outgoing card breaks the rule said first: "Pox Plague is mass land denial."
 
 ## Waiting
 

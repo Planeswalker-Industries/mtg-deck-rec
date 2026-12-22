@@ -2,6 +2,7 @@ import {
   FIX_MOVE,
   FORESTS_TO_100,
   KEEP_CARD,
+  SKIP_PAIR,
   SPELLS,
   SWAP_CARDS,
   clearBuildBudget,
@@ -14,6 +15,7 @@ import {
   openReview,
   openSwap,
   reviewHeadline,
+  swapOut,
   test,
   toReview,
   type Locator,
@@ -320,7 +322,7 @@ test("Find opens the pair at its line, Swap moves the count, and one Undo takes 
   const move = recs.getByRole("region", FIX_MOVE);
   await expect(recs.getByRole("heading", { level: 2, name: "Creatures", exact: true })).toBeVisible();
   await expect(recs.getByText(/^0 in your deck · Target range \d+–\d+$/)).toBeVisible();
-  await move.getByRole("button", { name: /^Swap .+ for / }).click();
+  await move.getByRole("button", { name: SWAP_CARDS }).click();
   await expect(recs.getByText(/^1 in your deck · Target range/)).toBeVisible();
 
   await recs.getByRole("button", { name: "Back to review" }).click();
@@ -338,7 +340,7 @@ test("a correction returns to the overview by itself when its line has no pair l
   // The rule break: one move mends it.
   await openCorrection(page, "Find a replacement");
   const move = recs.getByRole("region", FIX_MOVE);
-  await move.getByRole("button", { name: /^Swap Lightning Bolt for / }).click();
+  await move.getByRole("button", { name: swapOut("Lightning Bolt") }).click();
   await expect(move).toHaveCount(0, { timeout: RECS_WAIT_MS });
   await expect(recs.getByRole("status").filter({ hasText: "The cards in your 99 are legal now." })).toBeVisible();
   await expect(reviewHeadline(page)).toBeFocused();
@@ -349,7 +351,7 @@ test("a correction returns to the overview by itself when its line has no pair l
   // A line that stays short: the mocks run out of creatures to bring in.
   await openOptional(page);
   await openCorrection(page, "Find creatures");
-  const swap = move.getByRole("button", { name: /^Swap .+ for / });
+  const swap = move.getByRole("button", { name: SWAP_CARDS });
   for (let i = 0; i < MAX_STEPS && (await move.count()) > 0; i++) {
     const pair = await swap.getAttribute("aria-label");
     // Past the pause that stops a double tap answering the next pair too.
@@ -361,6 +363,147 @@ test("a correction returns to the overview by itself when its line has no pair l
   }
   await expect(recs.getByRole("status").filter({ hasText: /^Creatures: .+\.$/ })).toBeVisible();
   await expect(reviewHeadline(page)).toBeFocused();
+});
+
+/** A Commander deck's cards beside its one commander. */
+const DECK_CARDS_BESIDE_COMMANDER = 99;
+
+/** A full, legal deck with the mock catalog's two Game Changers, which bracket 2 allows none of. */
+const TWO_GAME_CHANGERS = (() => {
+  const legal = SPELLS.filter((spell) => spell !== "1 Lightning Bolt");
+  const changers = ["1 Rhystic Study", "1 Cyclonic Rift"];
+  const forests = DECK_CARDS_BESIDE_COMMANDER - legal.length - changers.length;
+  return ["Commander", "1 Chulane, Teller of Tales", "", "Deck", ...legal, ...changers, `${forests} Forest`].join("\n");
+})();
+
+/** The bottom of what is read on a pair (its last sentence, and "Why this suggestion?") against the stuck buttons. */
+async function expectAboveButtons(pair: Locator, swap: Locator) {
+  const sentence = pair.getByRole("list", { name: "What changes" }).getByRole("listitem").last();
+  await expect(sentence).toBeVisible();
+  const why = pair.getByRole("button", { name: "Why this suggestion?" });
+  const top = (await swap.boundingBox())!.y;
+  for (const part of [sentence, ...((await why.isVisible()) ? [why] : [])]) {
+    const box = (await part.boundingBox())!;
+    expect(box.y + box.height).toBeLessThanOrEqual(top + LAYOUT_SLACK_PX);
+  }
+}
+
+test("a correction shows Swap's labels and Deck impact, with the problem first and why", async ({ page }) => {
+  await page.setViewportSize(DESKTOP);
+  const recs = await reviewAt100(page);
+  await openCorrection(page, "Find a replacement");
+  const move = recs.getByRole("region", FIX_MOVE);
+  await expect(move.getByText("In your deck", { exact: true })).toBeVisible();
+  await expect(move.getByText("Suggested", { exact: true })).toBeVisible();
+  await expect(move.getByRole("button", { name: SKIP_PAIR })).toHaveText("Skip");
+  await expect(move.getByRole("button", { name: swapOut("Lightning Bolt") })).toHaveText("Swap cards");
+  await expect(move.getByRole("list", { name: "What this changes" })).toHaveCount(0);
+
+  await expect(recs.getByRole("heading", { level: 2, name: "1 card not legal here" })).toBeVisible();
+  await expect(recs.getByText("Lightning Bolt is outside your commander's colors.")).toBeVisible();
+
+  const impact = recs.getByRole("region", { name: "Deck impact" });
+  const first = impact.locator("tbody tr").first();
+  await expect(first).toContainText("Cards not legal here");
+  await expect(first).toContainText("Fixes it");
+  await expect(first.locator("td")).toHaveText(["1", "0"]);
+  await expect(impact.getByText(/^\d+ other areas? to review$/)).toBeVisible();
+  // The mocks have no play data for a correction's cards, so none is claimed.
+  await expect(impact.getByRole("heading", { name: "Popularity" })).toHaveCount(0);
+  await impact.getByRole("button", { name: "View all deck stats" }).click();
+  await expect(page.getByRole("dialog", { name: "Deck stats" })).toBeVisible();
+});
+
+test("a bracket correction names why the card is over, and one limit mended is not called a fix", async ({ page }) => {
+  await page.setViewportSize(DESKTOP);
+  await page.goto("/upgrade");
+  await fillDecklist(page, TWO_GAME_CHANGERS);
+  await page.getByRole("combobox", { name: "Bracket" }).click();
+  await page.getByRole("option", { name: /^2/ }).click();
+  await page.getByRole("button", { name: "Analyze deck" }).click();
+  // A deck above the bracket asked for asks first.
+  await page
+    .getByRole("dialog", { name: /^Deck Bracket/ })
+    .getByRole("button", { name: "Proceed" })
+    .click({ timeout: RECS_WAIT_MS });
+  const recs = page.getByRole("region", { name: "Recommendations" });
+  await toReview(page)
+    .getByRole("listitem")
+    .filter({ hasText: "Above bracket 2" })
+    .getByRole("button", { name: "Find a trade" })
+    .click({ timeout: RECS_WAIT_MS });
+  await expect(recs.getByRole("region", FIX_MOVE)).toBeVisible({ timeout: RECS_WAIT_MS });
+  await expect(recs.getByRole("heading", { level: 2, name: "Above bracket 2" })).toBeVisible();
+  await expect(recs.getByText(/^(Rhystic Study|Cyclonic Rift) is a Game Changer\.$/)).toBeVisible();
+  await expect(recs.getByText("Game Changers 2 of 0", { exact: true })).toBeVisible();
+
+  const impact = recs.getByRole("region", { name: "Deck impact" });
+  const first = impact.locator("tbody tr").first();
+  await expect(first).toContainText("Bracket 2");
+  await expect(first).toContainText("Closer to bracket 2");
+  await expect(impact.getByRole("row", { name: /^Game Changers/ }).locator("td")).toHaveText(["2", "1"]);
+  await expect(impact.getByText("Fixes it")).toHaveCount(0);
+});
+
+test('at 1280×900 the sentences and "Why this suggestion?" sit above the buttons, on Swap and a correction', async ({ page }) => {
+  await page.setViewportSize(DESKTOP);
+  const recs = await reviewAt100(page);
+  await openCorrection(page, "Find a replacement");
+  const move = recs.getByRole("region", FIX_MOVE);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await expectAboveButtons(move, move.getByRole("button", { name: SWAP_CARDS }));
+  // The heading shares the controls' row, which keeps the height.
+  const [heading, startOver] = [
+    (await recs.getByRole("heading", { level: 2, name: "1 card not legal here" }).boundingBox())!,
+    (await recs.getByRole("button", { name: "Start over" }).boundingBox())!,
+  ];
+  expect(startOver.x).toBeGreaterThanOrEqual(heading.x + heading.width - LAYOUT_SLACK_PX);
+  expect(startOver.y).toBeLessThan(heading.y + heading.height);
+
+  await openSwap(page);
+  const parts = swapParts(recs);
+  await expect(parts.swap).toBeVisible({ timeout: RECS_WAIT_MS });
+  const why = parts.rater.getByRole("button", { name: "Why this suggestion?" });
+  await expect(why).toBeVisible();
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await expectAboveButtons(parts.rater, parts.swap);
+
+  // Opened by keyboard, its last words scroll clear of the stuck buttons.
+  await why.press("Enter");
+  const last = parts.rater
+    .locator(`#${await why.getAttribute("aria-controls")}`)
+    .locator(":scope > *:visible")
+    .last();
+  await last.evaluate((el) => el.scrollIntoView({ block: "center" }));
+  const [words, button] = [(await last.boundingBox())!, (await parts.swap.boundingBox())!];
+  expect(words.y + words.height).toBeLessThanOrEqual(button.y + LAYOUT_SLACK_PX);
+});
+
+test("on a phone, a correction's bar says what the move does to its problem, above both buttons", async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  const recs = await reviewAt100(page);
+  await openCorrection(page, "Find a replacement");
+  const move = recs.getByRole("region", FIX_MOVE);
+  const bar = page.getByRole("button", { name: /^Deck impact/ });
+  await expect(bar).toContainText("Fixes legality");
+
+  await page.evaluate(() => window.scrollTo(0, 0));
+  const box = async (part: Locator) => (await part.boundingBox())!;
+  const barTop = (await box(bar)).y;
+  const buttons = [await box(move.getByRole("button", { name: SKIP_PAIR })), await box(move.getByRole("button", { name: SWAP_CARDS }))];
+  for (const button of buttons) expect(button.y + button.height).toBeLessThanOrEqual(barTop + LAYOUT_SLACK_PX);
+  const buttonsTop = Math.min(...buttons.map((b) => b.y));
+  const sentence = move.getByRole("list", { name: "What changes" }).getByRole("listitem").first();
+  for (const part of [move.locator('[data-tour^="fix.out"]'), move.locator('[data-tour="fix.in"]'), sentence]) {
+    const at = await box(part);
+    expect(at.y + at.height).toBeLessThanOrEqual(buttonsTop + LAYOUT_SLACK_PX);
+  }
+
+  await bar.click();
+  const sheet = page.getByRole("dialog", { name: "Deck impact" });
+  await expect(sheet.locator("tbody tr").first()).toContainText("Cards not legal here");
+  await sheet.getByRole("button", { name: "View all deck stats" }).click();
+  await expect(page.getByRole("dialog", { name: "Deck stats" })).toBeVisible();
 });
 
 test("Explore swaps goes to Swap, Finish deck to Finish, and a reload on Review resumes on the overview", async ({ page }) => {

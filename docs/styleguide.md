@@ -55,8 +55,8 @@ layer inside it. `globals.css` holds every value, with its palette step named in
 - **Espresso means pressable**, and every priority control shows it at rest, not only on hover: `outline` buttons an
   espresso border and text, `ghost` and icon buttons espresso text, toggles and pills espresso text.
 - **Status colours are never espresso**, and each comes with its icon and a label. The exceptions: the OUT and IN words
-  over a correction's and the card rater's two cards are the label alone, and the docked Deck stats bar shows its level's
-  icon alone (its sheet names it). A swipe's accept button keeps its job's colour (cut red, add green).
+  over the card rater's two cards are the label alone, and the docked Deck stats bar shows its level's icon alone (its
+  sheet names it). A swipe's accept button keeps its job's colour (cut red, add green).
 - A tinted status box is `border-<status>/40 bg-<status>/10`, which is what `Alert` draws.
 - Mana colours and chart colours keep their game and chart meanings.
 - Every text and background pair passes WCAG AA.
@@ -277,9 +277,10 @@ around it uses the shared language.
 | [`CardPlate`](../apps/web/src/components/cards/card-plate.tsx) | A horizontal art plate with the card's name; painted in with an ink brush (below) |
 | [`CommanderPlate`](../apps/web/src/components/cards/commander-plate.tsx) | A commander known by art and name |
 | [`StatRing`](../apps/web/src/components/deck/deck-stats/stat-ring.tsx), [`ScoreRing`](../apps/web/src/components/deck/deck-stats/score-ring.tsx) | A stat's ring (red far short, amber short, green in range with a darker second lap, amber over, each with its count and icon); the score ring, a segment per stat in the level's colour around the level's icon, beside its count |
-| [`DeckStatsFooter`](../apps/web/src/components/deck/deck-stats/deck-stats-footer.tsx) | The docked bar on phones and tablets, and the full stats sheet. Not docked over Review's overview; on Swap, while a pair is on screen, the bar is Deck impact's one line |
+| [`DeckStatsFooter`](../apps/web/src/components/deck/deck-stats/deck-stats-footer.tsx) | The docked bar on phones and tablets, and the full stats sheet. Not docked over Review's overview; on Swap and a correction, while a pair is on screen, the bar is Deck impact's one line |
 | [`RangeBar`](../apps/web/src/components/deck/review/range-bar.tsx) | Review's count against its target range |
-| [`DeckImpact`, `DeckImpactLine`](../apps/web/src/components/deck/swap/deck-impact.tsx) | Swap's preview of the deck with the suggested card in: the panel, and its one line for the docked bar |
+| [`PairView`, `Comparison`](../apps/web/src/components/deck/swap/pair-view.tsx) | A compared pair, on Swap and on a correction: "In your deck" and "Suggested" over large cards with cost and price, up to three sentences, "Why this suggestion?" when it holds something, and the two buttons stuck to the foot |
+| [`DeckImpact`, `DeckImpactLine`](../apps/web/src/components/deck/swap/deck-impact.tsx) | The preview of the deck with the suggested card in (Swap, a correction): the panel, and its one line for the docked bar |
 
 - **Card images** are hotlinked from Scryfall `unoptimized`. Pick a `variant` at least twice the rendered width: `small`
   only for thumbnails up to 73 px, `normal` for every grid, `large` above 244 px.
@@ -310,6 +311,10 @@ around it uses the shared language.
   say what stays ("You'll have only a 1-damage sweeper left.").
   From `lg` it is the side sheet beside the pair (about 68/32), with "View all deck stats"; below that, the docked bar's
   line opens it. A deck with no targets still has that line while a pair is on screen, with no Deck stats behind it.
+  Popularity shows only where the pair carries play data (Swap).
+  **On a correction** the problem comes first, as a row (now against with the move) and as the bar's line: "Fixes it" only
+  when the whole line, or the whole bracket reading, is in line afterwards, never on one limit alone; else "Closer …" or
+  "Still above bracket 3". The bracket limits that move have rows, and one line counts the other areas left to review.
 - **Comparison sentences** (`compareSentences`). Up to three under the two cards (`shownSentences`), the rest behind
   "Why this suggestion?", and a loss is never dropped to make room for a gain. The evidence sets the wording: "You lose …"
   or "You gain …" only when one card is verified to have it and the other verified not to; with the other uncertain, only
@@ -373,8 +378,8 @@ around it uses the shared language.
 - **A swipe browses, a tap decides.** A sideways swipe (or an arrow key) shows the next or previous card and decides
   nothing; the ✓ and ✕, or the step's own buttons, decide.
 - **On a phone at 390×844, the swipe view's two buttons stay on screen without scrolling** (✓ and ✕; on Swap "Keep" and
-  "Swap cards", with both cards and the first comparison sentence). Re-measure after adding anything above the swipe card
-  or changing the Deck stats footer.
+  "Swap cards", on a correction "Skip" and "Swap cards", with both cards and the first comparison sentence). Re-measure
+  after adding anything above the swipe card or changing the Deck stats footer.
 - **No empty "Next" screens.** A step with nothing left to do moves on by itself while it is the furthest step reached
   (`StepDone`); reopened through the stepper, it says so in one line, with no button. An empty step shows no budget
   warning. A screen that holds a real choice stays.
@@ -383,6 +388,15 @@ around it uses the shared language.
   shares its row with Undo and Start over, and the two ways on stick to the foot of the window while the side sheet runs
   past it, so both are there without scrolling. Below that, one column with the two in `ReviewActionBar`. A colour that is
   short (or ignored) has a full row under Mana sources; those on target share one row of symbol, count and check.
+- **A correction is Swap with a different reason for being there**: the same pair (`PairView`), sentences and Deck
+  impact. Its heading says the problem first ("Above bracket 3"), then why a card of the pair is part of it ("Pox Plague
+  is mass land denial."), then the numbers. The reason comes from `correctionReason` (`@mtg/core/journey`) and is said
+  only where the data proves it: a bracket limit as the bracket code classes the card, a listed combo, the validator's
+  reason, or the counts Deck stats makes; with only the power reading over, no card is blamed. A line below its range
+  never blames the card going out.
+- **A pair's heading** (Swap's shared job, a correction's problem) takes the left of the round's controls row from `lg`,
+  with the controls on its right and first in the DOM, to keep the height. The large cards narrow a little on a short
+  desktop window, never on phones.
 - **Review's "To review"** is in three groups (`issueGroups`): legality and bracket; mana, roles and the curve; card
   types and optional differences, closed behind a disclosure that counts and names what it holds, and open only when it
   is all there is. An empty group doesn't show, and one of the first two on its own has no heading.

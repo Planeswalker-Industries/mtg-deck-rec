@@ -4,6 +4,7 @@ import {
   expect,
   headMeta,
   openCorrection,
+  swapOut,
   openReview,
   leaveSwap,
   openSwap,
@@ -289,7 +290,7 @@ test("saving a journey's result keeps the original, which the deck page compares
   await openCorrection(page, "Find a replacement");
   await recs
     .getByRole("region", FIX_MOVE)
-    .getByRole("button", { name: /^Swap Lightning Bolt for / })
+    .getByRole("button", { name: swapOut("Lightning Bolt") })
     .click({ timeout: 60_000 });
   await openSwap(page);
   await leaveSwap(page);

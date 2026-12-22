@@ -370,6 +370,8 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
   const [saveAsked, setSaveAsked] = useState(false);
   /** The space beside the round's buttons that each step's `StepStatus` renders into. */
   const [statusSlot, setStatusSlot] = useState<HTMLElement | null>(null);
+  /** Where Swap's pair heading goes, beside the round's controls (from lg). */
+  const [headingSlot, setHeadingSlot] = useState<HTMLElement | null>(null);
   const [committing, setCommitting] = useState(false);
   /** The last file read into the decklist box, and whether its text is on show (see `LoadedFile`). */
   const [deckFile, setDeckFile] = useState<{ name: string; text: string } | null>(null);
@@ -1188,6 +1190,8 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
   );
   /** Swap has two sheets of its own too: the pair, and Deck impact where the rail would be. */
   const onSwap = journey.state?.phase === "replace";
+  /** A step that shows a pair with Deck impact, which the docked bar says below lg: Swap, and a correction. */
+  const comparing = onSwap || (onReview && fix.correction !== null);
   /** The docked Deck stats bar: not over Review's overview, which says the same things. */
   // Without stat targets there is no Deck stats, but Swap's pair still has its impact to show in the bar.
   const statsDocked = (statsPanel !== null || swapImpact !== null) && !(onReview && fix.correction === null);
@@ -1658,14 +1662,26 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
                             combosAction={combosAction}
                             money={statsPanel?.money ?? null}
                             onFind={openCorrection}
+                            impact={swapImpact}
+                            onAllStats={statsPanel && (() => setStatsSheet("stats"))}
                           />
                         )}
                         {journey.state.phase !== "review" && journey.state.phase !== "fix" && (
                           // Swap sets the step's sheet beside Deck impact, as Review's two sheets sit.
                           <div className={onSwap ? SIDE_SHEETS : "contents"}>
                             <Sheet as="div" padding="compact" inset className="flex min-w-0 flex-col gap-3">
-                              {/* Swap sets the round's controls apart from the pair below with a seam. */}
-                              {onSwap ? <div className="border-b border-seam pb-2">{roundControls}</div> : roundControls}
+                              {onSwap ? (
+                                // As on a correction: from lg the pair's heading takes the left of the controls' row, to keep
+                                // the height. Below it, a seam sets the controls apart from the pair.
+                                <div className="flex flex-col gap-3 lg:grid lg:grid-cols-[minmax(0,1fr)_auto] lg:items-start lg:gap-x-4">
+                                  <div className="border-b border-seam pb-2 lg:col-start-2 lg:row-start-1 lg:border-b-0 lg:pb-0">
+                                    {roundControls}
+                                  </div>
+                                  <div ref={setHeadingSlot} className="min-w-0 empty:hidden lg:col-start-1 lg:row-start-1" />
+                                </div>
+                              ) : (
+                                roundControls
+                              )}
                               {journey.state.phase === "cut" && (
                                 <CutPhase
                                   journey={journey}
@@ -1689,7 +1705,16 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
                                   }
                                 />
                               )}
-                              {onSwap && <ReplacePhase journey={journey} view={view} analysis={analysis} report={deckStats} />}
+                              {onSwap && (
+                                <ReplacePhase
+                                  journey={journey}
+                                  view={view}
+                                  analysis={analysis}
+                                  report={deckStats}
+                                  // The list deals a card among its tiles, so there the heading stays with the pair.
+                                  headingSlot={view === "swipe" ? headingSlot : null}
+                                />
+                              )}
                               {context && isTournament(context.bracket, context.competitive) && journey.state.phase !== "cut" && (
                                 <TopDeckCredit />
                               )}
@@ -1726,7 +1751,7 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
                         <DeckStatsFooter
                           className="lg:hidden"
                           dock="lg"
-                          onSwap={onSwap}
+                          comparing={comparing}
                           impact={swapImpact}
                           view={statsSheet}
                           onViewChange={setStatsSheet}
