@@ -51,7 +51,8 @@ function lineMeaning(before: StatLine, after: StatLine): ChangeMeaning {
   return towardTarget(after.value, after.target, before.value - after.value, minimum, before.target) ? 'further' : 'neutral';
 }
 
-function lineChange(before: StatLine, after: StatLine): StatChange | null {
+/** One line before and after, judged; null when nothing about it moves. The chips by a card read it too (`lineMoves`). */
+export function lineChange(before: StatLine, after: StatLine): StatChange | null {
   if (before.value === after.value && before.target === after.target && before.ok === after.ok) return null;
   return {
     key: after.key,

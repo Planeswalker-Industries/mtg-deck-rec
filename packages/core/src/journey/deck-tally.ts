@@ -522,7 +522,7 @@ export interface StatDelta {
 }
 
 /** The deck with one copy of `add` in and one of `remove` out. */
-function withSwap(main: readonly ManaEntry[], add: TallyCard | null, remove: TallyCard | null): ManaEntry[] {
+export function withSwap(main: readonly ManaEntry[], add: TallyCard | null, remove: TallyCard | null): ManaEntry[] {
   const next = new Map(main.map((e) => [e.card.id, e]));
   const move = (card: TallyCard, quantity: number) => {
     const held = (next.get(card.id)?.quantity ?? 0) + quantity;

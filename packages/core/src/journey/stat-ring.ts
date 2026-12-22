@@ -2,7 +2,7 @@ import { STAT_TOLERANCE_MIN_CARDS, STAT_TOLERANCE_SHARE, withinTolerance } from 
 
 /**
  * Where a Deck stats line sits, as a ring reads it (owner, 2026-11-23): far short, short, in its range, or over it.
- * `severe` and `over` are the two bad ends; `low` is short but on its way.
+ * `severe` is the bad end; `low` is short but on its way, `over` is past the range, worth a look and no worse (2026-12-21).
  */
 export type RingZone = 'severe' | 'low' | 'ok' | 'over';
 
@@ -41,7 +41,7 @@ export function statRing(value: number, target: number, ok: boolean, minimum = f
   return { zone: value < low * RING_SEVERE_SHARE ? 'severe' : 'low', lap, extra: 0 };
 }
 
-const ZONE_RANK: Record<RingZone, number> = { ok: 0, low: 1, severe: 2, over: 2 };
+const ZONE_RANK: Record<RingZone, number> = { ok: 0, low: 1, over: 1, severe: 2 };
 
 /** True when going from `from` to `to` is a step toward a bad end: the ring shakes. */
 export const ringWorsens = (from: RingZone, to: RingZone): boolean => ZONE_RANK[to] > ZONE_RANK[from];
