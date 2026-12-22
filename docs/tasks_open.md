@@ -11,12 +11,6 @@ A ticket is a `### Tnnn: Title` heading, one line `Area · note`, then what is l
 
 ## Now
 
-### T158: Deck Review and Swap
-
-Deck journey · Owner, 2026-12-21: Fix becomes Review, an overview of the deck whether it passes or not; Swap becomes one clear card-against-card decision with its effect on the deck beside it
-
-- [ ] **Tours, docs and end-to-end specs** match the new pages
-
 ### T130: Combos at 100 cards
 
 Deck journey · Owner, 2026-12-09: Combos stays when the deck is full; adding a combo card then needs a card to come out

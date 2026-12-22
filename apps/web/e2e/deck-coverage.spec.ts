@@ -1,4 +1,14 @@
-import { FIX_MOVE, clearCollectionFromPage, expect, fillDecklist, openFix, test, toDeckbuilder, type Page } from "./fixtures";
+import {
+  FIX_MOVE,
+  clearCollectionFromPage,
+  expect,
+  fillDecklist,
+  openCorrection,
+  openReview,
+  test,
+  toDeckbuilder,
+  type Page,
+} from "./fixtures";
 
 const DECK = [
   "Commander",
@@ -126,9 +136,10 @@ test("browser quantities and a live round update the two-line summary and the ke
   await expect(trigger).toHaveText("3/9 available", { timeout: 60_000 });
   await expect(trigger).toHaveAttribute("aria-label", /3 owned, 0 stand-in, 0 basic lands, 0 conflicts, 6 missing/);
 
-  // Check desktop controls on Fix, where the off-colour Bolt is the first card out. The deck is short of 100, so
-  // leaving Add asks first.
-  await openFix(page);
+  // Check desktop controls on a correction: the rule break's, where the off-colour Bolt goes out. The deck is short of
+  // 100, so leaving Add asks first.
+  await openReview(page);
+  await openCorrection(page, "Find a replacement");
   await page.setViewportSize({ width: DESKTOP_VIEWPORT_WIDTH_PX, height: DESKTOP_VIEWPORT_HEIGHT_PX });
   await expect(swapControl).toBeVisible({ timeout: 60_000 });
   await expect(swapControl).toBeInViewport();
@@ -142,7 +153,7 @@ test("browser quantities and a live round update the two-line summary and the ke
   await expect(sheet).toBeHidden();
   await page.setViewportSize({ width: PHONE_VIEWPORT_WIDTH_PX, height: PHONE_VIEWPORT_HEIGHT_PX });
 
-  // A Fix move changes the deck the summary reads: Bolt goes out for a card that is legal here, one for one.
+  // A correction changes the deck the summary reads: Bolt goes out for a card that is legal here, one for one.
   await swapControl.click();
   await expect(swapControl).toBeHidden({ timeout: 60_000 });
   await expect(trigger).toHaveText(/^\d\/9 available$/, { timeout: 60_000 });

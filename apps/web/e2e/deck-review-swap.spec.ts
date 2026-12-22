@@ -1,0 +1,679 @@
+import {
+  FIX_MOVE,
+  FORESTS_TO_100,
+  KEEP_CARD,
+  SPELLS,
+  SWAP_CARDS,
+  clearBuildBudget,
+  deckWith,
+  expect,
+  fillDecklist,
+  ignoreBuildGaps,
+  keepShortBuild,
+  openCorrection,
+  openReview,
+  openSwap,
+  reviewHeadline,
+  test,
+  toReview,
+  type Locator,
+  type Page,
+} from "./fixtures";
+
+/**
+ * Review and Swap (T158) on the mocks: what only a browser shows. The sentences, the coverage counts, the verdict order
+ * and the meaning of a change have unit tests in `@mtg/core`; these check that the pages say and do them.
+ */
+test.skip(process.env.E2E_LOCAL_DATA === "1", "These read the mock catalog's cards and counts");
+
+const PHONE = { width: 390, height: 844 };
+const TABLET = { width: 768, height: 1024 };
+const DESKTOP = { width: 1280, height: 900 };
+/** A recommendation read on a cold server. */
+const RECS_WAIT_MS = 60_000;
+/** Rounding slack for comparing layout boxes, in CSS pixels. */
+const LAYOUT_SLACK_PX = 1;
+/** More than a test deck can have to keep or browse through, so a loop over them always stops. */
+const MAX_STEPS = 40;
+/** Words the pages never use for what the data can't show (design, "Merge blockers"). */
+const UNSUPPORTED_WORDS = /cheaper|too much|too many|ready to play/i;
+const LAST_WIPE = "This removes your last board wipe.";
+/** A collection far too small for a deck: the commander, two rocks and a land. */
+const SMALL_COLLECTION = ["1 Chulane, Teller of Tales", "1 Sol Ring", "1 Arcane Signet", "1 Command Tower"].join("\n");
+
+/** Past the card's hover delay (HOVER_DELAY_MS, 450), so a preview that was going to open has. */
+const HOVER_SETTLE_MS = 900;
+
+/** A legal 100-card deck of basic lands alone: every count the mock targets ask for is none, or lands. */
+const LANDS_ONLY = ["Commander", "1 Chulane, Teller of Tales", "", "Deck", "33 Plains", "33 Island", "33 Forest"].join("\n");
+
+async function analyze(page: Page, deck: string) {
+  await page.goto("/upgrade");
+  await fillDecklist(page, deck);
+  await page.getByRole("button", { name: "Analyze deck" }).click();
+  const recs = page.getByRole("region", { name: "Recommendations" });
+  await expect(recs).toBeVisible({ timeout: RECS_WAIT_MS });
+  return recs;
+}
+
+/** A deck at 100 opens on Review's overview. */
+async function reviewAt100(page: Page) {
+  const recs = await analyze(page, deckWith(FORESTS_TO_100));
+  await expect(reviewHeadline(page)).toBeVisible({ timeout: RECS_WAIT_MS });
+  return recs;
+}
+
+const steps = (recs: Locator) => recs.getByRole("navigation", { name: "Deck upgrade steps" });
+const currentStep = (recs: Locator) => steps(recs).locator('button[aria-current="step"]');
+const undoButton = (recs: Locator) => recs.getByRole("group", { name: "This round" }).getByRole("button", { name: "Undo" });
+/** The line under "To review" whose text starts with `title` ("Lands: ", not "Basic lands: "). */
+const issue = (page: Page, title: string) =>
+  toReview(page)
+    .getByRole("listitem")
+    .filter({ hasText: new RegExp(`^${title}`) });
+const fundamental = (recs: Locator, name: string) =>
+  recs.getByRole("list", { name: "Deck fundamentals" }).getByRole("listitem").filter({ hasText: name });
+
+/** Review's two ways on: drawn twice, one copy laid out at a width. */
+const exploreSwaps = (recs: Locator) => recs.getByRole("button", { name: "Explore swaps" });
+const finishDeck = (recs: Locator) => recs.getByRole("button", { name: "Finish deck" });
+
+/** Swap's pair and what is around it. */
+function swapParts(recs: Locator) {
+  const rater = recs.getByRole("region", { name: "Swipe through cards to replace" });
+  return {
+    rater,
+    swap: rater.getByRole("button", { name: SWAP_CARDS }),
+    keep: rater.getByRole("button", { name: KEEP_CARD }),
+    nextOption: rater.getByRole("button", { name: "Next option" }),
+    nextCard: rater.getByRole("button", { name: "Next card to take out" }),
+    impact: recs.getByRole("region", { name: "Deck impact" }),
+    progress: (reviewed: number, swapped: number) =>
+      recs.getByRole("status").filter({ hasText: `${reviewed} reviewed · ${swapped} swapped` }),
+  };
+}
+
+async function swapAt100(page: Page) {
+  const recs = await reviewAt100(page);
+  await openSwap(page);
+  const parts = swapParts(recs);
+  await expect(parts.swap).toBeVisible({ timeout: RECS_WAIT_MS });
+  return { recs, ...parts };
+}
+
+/** What Deck impact says, read from its table and its lines: each stat now and with the swap, and the score. */
+async function readImpact(impact: Locator) {
+  return impact.evaluate((section) => {
+    const rows = [...section.querySelectorAll("tbody tr")].map((row) => ({
+      label: row.querySelector("th > span > span")?.textContent ?? "",
+      now: Number(row.querySelectorAll("td")[0]?.textContent),
+      after: Number(row.querySelectorAll("td")[1]?.textContent),
+    }));
+    const score = [...section.querySelectorAll("p")].map((p) => p.textContent ?? "").find((t) => t.startsWith("Checks passed now:"));
+    const after = score && /and if you swap:\s*(\d+) of (\d+)/.exec(score);
+    return { rows, checks: after ? `${after[1]} of ${after[2]} checks passed` : null };
+  });
+}
+
+/** Review's counts by line name, the closed types part opened first; and its "x of y checks passed". */
+async function readReview(recs: Locator) {
+  await expect(recs.getByRole("list", { name: "Deck fundamentals" })).toBeVisible();
+  const types = recs.getByRole("button", { name: "Basic lands and card types" });
+  if ((await types.getAttribute("aria-expanded")) === "false") await types.click();
+  const lines = await recs.evaluate((section) => {
+    const found: Record<string, number> = {};
+    for (const list of ["Deck fundamentals", "Basic lands and card types", "Mana sources"]) {
+      for (const button of section.querySelectorAll(`ul[aria-label="${list}"] > li > button`)) {
+        const name = button.querySelector(":scope > span:nth-child(2) > span")?.textContent ?? "";
+        const value = Number(button.querySelector(":scope > .font-mono")?.textContent);
+        // A colour row is named by its colour alone; Deck impact names it "Blue sources".
+        found[list === "Mana sources" ? `${name} sources` : name] = value;
+      }
+    }
+    return found;
+  });
+  const checks = await recs
+    .getByText(/^\d+ of \d+ checks passed/)
+    .first()
+    .innerText();
+  return { lines, checks: checks.split(" · ")[0]! };
+}
+
+/**
+ * The mocks answer in the browser, so there is no response to stub: the built chunk that holds their data is rewritten
+ * on its way in. Returns a check that every edit found its text, so a changed build fails loudly rather than quietly.
+ */
+async function rewriteMocks(page: Page, edits: readonly [RegExp, (match: string, ...groups: string[]) => string][]) {
+  const applied = new Set<number>();
+  await page.route(/\/_next\/static\/.+\.js(\?.*)?$/, async (route) => {
+    const response = await route.fetch();
+    let body = await response.text();
+    if (body.includes("mock-card-advantage")) {
+      edits.forEach(([from, to], index) => {
+        const next = body.replace(from, to);
+        if (next !== body) applied.add(index);
+        body = next;
+      });
+    }
+    await route.fulfill({ response, body });
+  });
+  return () => expect(applied.size, "edits made to the mocks' data").toBe(edits.length);
+}
+
+test("a failing overview gives the verdict, the checks, the target ranges and whose decks they come from", async ({ page }) => {
+  const recs = await reviewAt100(page);
+  await expect(reviewHeadline(page)).toHaveText("Deck legality issue");
+  await expect(recs.getByText(/^\d+ of \d+ checks passed$/).first()).toBeVisible();
+  // The app's own label for the group at this bracket, whole behind a tip.
+  await expect(recs.getByText("Targets from Typical decks at bracket 3")).toBeVisible();
+  await expect(recs.getByRole("button", { name: "Typical decks at bracket 3", exact: true })).toBeVisible();
+  // A range row and its issue name the same range.
+  await expect(fundamental(recs, "Removal")).toContainText("Target range 8–10");
+  await expect(issue(page, "Removal: ")).toContainText("Below the target range, 8–10");
+  await expect(fundamental(recs, "Lands")).toContainText("Above the target range");
+  await expect(issue(page, "Lands: ")).toContainText("Above the target range, 29–43");
+  await expect(issue(page, "Lands: ")).toContainText("Optional");
+});
+
+test("a passing overview says the deck looks balanced, counts every check, and stays on Review", async ({ page }) => {
+  // Targets a deck of basic lands meets: none of each job, type and curve step, and its 99 lands.
+  const rewritten = await rewriteMocks(page, [
+    [/(label:"[^"]+",target:)\d+/g, (_, before) => `${before}0`],
+    [/basicLands:20/g, () => "basicLands:99"],
+    [/("Typical [^"]*",)\d+,\[[^\]]*\]/g, (_, before) => `${before}99,[0,0,0,0,0,0,0,0]`],
+  ]);
+  await page.goto("/upgrade");
+  rewritten();
+  await fillDecklist(page, LANDS_ONLY);
+  // Bracket 3, the default, reads this deck as under it.
+  await page.getByRole("combobox", { name: "Bracket" }).click();
+  await page.getByRole("option", { name: /^2/ }).click();
+  await page.getByRole("button", { name: "Analyze deck" }).click();
+  const recs = page.getByRole("region", { name: "Recommendations" });
+  await expect(reviewHeadline(page)).toHaveText("Your deck looks balanced", { timeout: RECS_WAIT_MS });
+  const checks = await recs
+    .getByText(/^\d+ of \d+ checks passed$/)
+    .first()
+    .innerText();
+  const [, passed, counted] = /^(\d+) of (\d+)/.exec(checks)!;
+  expect(passed).toBe(counted);
+  await expect(recs.getByText("Targets from Typical decks at brackets 1–2")).toBeVisible();
+  await expect(fundamental(recs, "Lands")).toContainText("Target range");
+  await expect(toReview(page)).toHaveCount(0);
+  await expect(currentStep(recs)).toHaveText("Review");
+  await expect(exploreSwaps(recs)).toBeVisible();
+  await expect(finishDeck(recs)).toBeVisible();
+});
+
+test("a deck short of 100 is a legality issue listed first, and Add cards goes to Add", async ({ page }) => {
+  // Seven cards, none of them against a rule: being short is the only thing that stops it being played.
+  const short = deckWith(0).replace("1 Lightning Bolt\n", "");
+  const recs = await analyze(page, short);
+  await openReview(page);
+  await expect(reviewHeadline(page)).toHaveText("Deck legality issue");
+  const first = toReview(page).getByRole("listitem").first();
+  await expect(first).toContainText("93 cards short of 100");
+  await first.getByRole("button", { name: "Add cards" }).click();
+  await expect(currentStep(recs)).toHaveText("Add");
+});
+
+test("an ignored check is named apart and not counted as passed", async ({ page }) => {
+  await page.goto("/collection/import");
+  await page.getByLabel("Collection import", { exact: true }).fill(SMALL_COLLECTION);
+  await page.getByRole("button", { name: "Import collection", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Saved collection" })).toBeVisible({ timeout: RECS_WAIT_MS });
+  await page.goto("/build");
+  await page.getByRole("combobox", { name: "Commander", exact: true }).fill("Chulane");
+  await page
+    .getByRole("option", { name: /Chulane/ })
+    .first()
+    .click({ timeout: RECS_WAIT_MS });
+  await clearBuildBudget(page);
+  await page.getByRole("button", { name: "Build deck" }).click();
+  const built = page.getByRole("region", { name: "Your built deck" });
+  await expect(built).toBeVisible({ timeout: RECS_WAIT_MS });
+  await keepShortBuild(page);
+  await ignoreBuildGaps(page);
+  await built.getByRole("button", { name: "Next Steps" }).click();
+
+  const recs = page.getByRole("region", { name: "Recommendations" });
+  await expect(recs).toBeVisible({ timeout: RECS_WAIT_MS });
+  await openReview(page);
+  await expect(recs.getByText(/^\d+ of \d+ checks passed · 1 ignored$/).first()).toBeVisible();
+  await expect(fundamental(recs, "Ramp")).toContainText("Ignored");
+  await expect(issue(page, "Ramp: ")).toHaveCount(0);
+});
+
+test("Find opens the pair at its line, Swap moves the count, and one Undo takes it back", async ({ page }) => {
+  const recs = await reviewAt100(page);
+  await expect(issue(page, "Creatures: 0")).toBeVisible();
+  await openCorrection(page, "Find creatures");
+  const move = recs.getByRole("region", FIX_MOVE);
+  await expect(recs.getByRole("heading", { level: 2, name: "Creatures", exact: true })).toBeVisible();
+  await expect(recs.getByText(/^0 in your deck · Target range \d+–\d+$/)).toBeVisible();
+  await move.getByRole("button", { name: /^Swap .+ for / }).click();
+  await expect(recs.getByText(/^1 in your deck · Target range/)).toBeVisible();
+
+  await recs.getByRole("button", { name: "Back to review" }).click();
+  await expect(move).toHaveCount(0);
+  await expect(issue(page, "Creatures: 1")).toBeVisible();
+  await expect(currentStep(recs)).toHaveText("Review");
+  await undoButton(recs).click();
+  await expect(issue(page, "Creatures: 0")).toBeVisible();
+  await expect(undoButton(recs)).toBeDisabled();
+});
+
+test("a correction returns to the overview by itself when its line has no pair left, and says why", async ({ page }) => {
+  const recs = await reviewAt100(page);
+  // The rule break: one move mends it.
+  await openCorrection(page, "Find a replacement");
+  const move = recs.getByRole("region", FIX_MOVE);
+  await move.getByRole("button", { name: /^Swap Lightning Bolt for / }).click();
+  await expect(move).toHaveCount(0, { timeout: RECS_WAIT_MS });
+  await expect(recs.getByRole("status").filter({ hasText: "The cards in your 99 are legal now." })).toBeVisible();
+  await expect(reviewHeadline(page)).toBeFocused();
+  await undoButton(recs).click();
+  await expect(reviewHeadline(page)).toHaveText("Deck legality issue");
+  await expect(undoButton(recs)).toBeDisabled();
+
+  // A line that stays short: the mocks run out of creatures to bring in.
+  await openCorrection(page, "Find creatures");
+  const swap = move.getByRole("button", { name: /^Swap .+ for / });
+  for (let i = 0; i < MAX_STEPS && (await move.count()) > 0; i++) {
+    const pair = await swap.getAttribute("aria-label");
+    // Past the pause that stops a double tap answering the next pair too.
+    await expect(async () => {
+      if ((await move.count()) === 0) return;
+      await swap.click({ timeout: 1_000 });
+      await expect(move.getByRole("button", { name: pair!, exact: true })).toHaveCount(0, { timeout: 1_000 });
+    }).toPass();
+  }
+  await expect(recs.getByRole("status").filter({ hasText: /^Creatures: .+\.$/ })).toBeVisible();
+  await expect(reviewHeadline(page)).toBeFocused();
+});
+
+test("Explore swaps goes to Swap, Finish deck to Finish, and a reload on Review resumes on the overview", async ({ page }) => {
+  const recs = await reviewAt100(page);
+  // One of each at every width: the bar's on a phone, the side sheet's from lg.
+  for (const viewport of [PHONE, DESKTOP]) {
+    await page.setViewportSize(viewport);
+    await expect(exploreSwaps(recs)).toHaveCount(1);
+    await expect(finishDeck(recs)).toHaveCount(1);
+    await exploreSwaps(recs).click();
+    await expect(currentStep(recs)).toHaveText("Swap");
+    await steps(recs).getByRole("button", { name: "Review" }).click();
+    await expect(reviewHeadline(page)).toBeVisible();
+  }
+  await page.setViewportSize(PHONE);
+  await finishDeck(recs).click();
+  await expect(currentStep(recs)).toHaveText("Finish");
+  await expect(recs.getByRole("heading", { name: "Deck Complete!" })).toBeVisible({ timeout: RECS_WAIT_MS });
+
+  // Left in a correction, the round comes back to Review's overview, not to a pair.
+  await steps(recs).getByRole("button", { name: "Review" }).click();
+  await openCorrection(page);
+  await page.reload();
+  await page
+    .getByRole("dialog", { name: /^Continue with / })
+    .getByRole("button", { name: "Yes" })
+    .click();
+  await expect(reviewHeadline(page)).toBeVisible({ timeout: RECS_WAIT_MS });
+  await expect(currentStep(recs)).toHaveText("Review");
+  await expect(recs.getByRole("region", FIX_MOVE)).toHaveCount(0);
+});
+
+test("one Save sits beside the tabs on every step", async ({ page }) => {
+  const recs = await analyze(page, deckWith(0));
+  const save = recs.getByRole("button", { name: "Save", exact: true });
+  await expect(recs.getByRole("region", { name: "Cards to add" })).toBeVisible({ timeout: RECS_WAIT_MS });
+  await expect(save).toHaveCount(1);
+  await openReview(page);
+  await expect(save).toHaveCount(1);
+  await openSwap(page);
+  await expect(currentStep(recs)).toHaveText("Swap");
+  await expect(save).toHaveCount(1);
+  await steps(recs).getByRole("button", { name: "Finish" }).click();
+  await expect(currentStep(recs)).toHaveText("Finish");
+  await expect(save).toHaveCount(1);
+});
+
+test("on Swap, another option changes Deck impact and not the deck; Swap cards does what it said", async ({ page }) => {
+  await page.setViewportSize(DESKTOP);
+  const { recs, rater, swap, nextOption, nextCard, impact, progress } = await swapAt100(page);
+  await expect(progress(0, 0)).toBeVisible();
+  await expect(undoButton(recs)).toBeDisabled();
+  await expect(impact.getByRole("heading", { name: "Deck impact" })).toBeVisible();
+  await expect(impact.getByRole("table")).toBeVisible();
+
+  // Another option: Deck impact follows it, and nothing is decided.
+  const firstPair = await swap.getAttribute("aria-label");
+  const firstImpact = await impact.innerText();
+  await expect(nextOption).toHaveAttribute("aria-disabled", "false");
+  await nextOption.click();
+  await expect(swap).not.toHaveAttribute("aria-label", firstPair!);
+  await expect.poll(() => impact.innerText()).not.toBe(firstImpact);
+  await expect(progress(0, 0)).toBeVisible();
+  await expect(undoButton(recs)).toBeDisabled();
+
+  // Find a pair that moves a stat, so there is something to hold the result to.
+  let said = await readImpact(impact);
+  for (let i = 0; i < MAX_STEPS && !said.rows.some((r) => r.label !== "Mana value"); i++) {
+    const pair = (await swap.getAttribute("aria-label"))!;
+    if ((await nextOption.getAttribute("aria-disabled")) === "false") await nextOption.click();
+    else await nextCard.click();
+    await expect(rater.getByRole("button", { name: pair, exact: true })).toHaveCount(0);
+    await expect(swap).toBeVisible();
+    said = await readImpact(impact);
+  }
+  const stats = said.rows.filter((r) => r.label !== "Mana value");
+  expect(stats.length).toBeGreaterThan(0);
+
+  // What the deck's stats read before, then after the swap.
+  await steps(recs).getByRole("button", { name: "Review" }).click();
+  const before = await readReview(recs);
+  for (const row of stats) expect(before.lines[row.label], `${row.label} now`).toBe(row.now);
+  await openSwap(page);
+  await expect(swap).toBeVisible();
+  // Coming back deals the card's first option again: browse to the pair that was read, if it isn't the one up.
+  for (let i = 0; i < MAX_STEPS; i++) {
+    const now = await readImpact(impact);
+    if (JSON.stringify(now) === JSON.stringify(said)) break;
+    const pair = (await swap.getAttribute("aria-label"))!;
+    if ((await nextOption.getAttribute("aria-disabled")) === "false") await nextOption.click();
+    else await nextCard.click();
+    await expect(rater.getByRole("button", { name: pair, exact: true })).toHaveCount(0);
+  }
+  expect(await readImpact(impact)).toEqual(said);
+  const chosen = (await swap.getAttribute("aria-label"))!;
+  await swap.click();
+  await expect(progress(1, 1)).toBeVisible();
+
+  await steps(recs).getByRole("button", { name: "Review" }).click();
+  const after = await readReview(recs);
+  for (const row of stats) expect(after.lines[row.label], `${row.label} after the swap`).toBe(row.after);
+  // Every other line holds, and the score reads as said.
+  const moved = new Set(stats.map((r) => r.label));
+  for (const [label, value] of Object.entries(before.lines)) if (!moved.has(label)) expect(after.lines[label], label).toBe(value);
+  expect(after.checks).toBe(said.checks ?? before.checks);
+
+  // Undo puts the card back, lowers "reviewed" and restores the stats.
+  await openSwap(page);
+  await undoButton(recs).click();
+  await expect(progress(0, 0)).toBeVisible();
+  await expect(undoButton(recs)).toBeDisabled();
+  await steps(recs).getByRole("button", { name: "Review" }).click();
+  expect((await readReview(recs)).lines).toEqual(before.lines);
+  expect(chosen).toMatch(SWAP_CARDS);
+});
+
+test("Keep counts as reviewed, Undo lowers it, and keeping every card ends on Finish", async ({ page }) => {
+  const { recs, keep, progress } = await swapAt100(page);
+  const first = (await keep.getAttribute("aria-label"))!;
+  await keep.click();
+  await expect(progress(1, 0)).toBeVisible();
+  await undoButton(recs).click();
+  await expect(progress(0, 0)).toBeVisible();
+  await expect(recs.getByRole("button", { name: first, exact: true })).toBeVisible();
+
+  const finished = recs.getByRole("heading", { name: "Deck Complete!" });
+  for (let i = 0; i < MAX_STEPS && !(await finished.isVisible()); i++) {
+    const card = (await keep.getAttribute("aria-label").catch(() => null)) ?? "";
+    await expect(async () => {
+      if (await finished.isVisible()) return;
+      await keep.click({ timeout: 1_000 });
+      await expect(recs.getByRole("button", { name: card, exact: true })).toHaveCount(0, { timeout: 1_000 });
+    }).toPass();
+  }
+  await expect(finished).toBeVisible();
+});
+
+test("a swap that takes the last board wipe says so, on the side sheet and the phone's bar", async ({ page }) => {
+  // The mock catalog tags no card as a board wipe, so the first card Swap deals is given the tag here.
+  const rewritten = await rewriteMocks(page, [
+    [/("Sol Ring":\[)/, (_, before) => `${before}{id:"3fb7e4fd-5304-4120-b7c4-8a89f70ad3f0",slug:"sweeper",label:"Board wipe"},`],
+  ]);
+  await page.setViewportSize(DESKTOP);
+  const { recs, keep, impact } = await swapAt100(page);
+  rewritten();
+  await expect(keep).toHaveAttribute("aria-label", "Keep Sol Ring");
+  await expect(impact.getByText(LAST_WIPE)).toBeVisible();
+  await expect(impact.getByRole("row", { name: /^Board wipes/ })).toBeVisible();
+
+  await page.setViewportSize(PHONE);
+  const bar = page.getByRole("button", { name: /^Deck impact/ });
+  await expect(bar).toBeVisible();
+  await bar.click();
+  const sheet = page.getByRole("dialog", { name: "Deck impact" });
+  await expect(sheet.getByText(LAST_WIPE)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(sheet).toBeHidden();
+  await expect(recs.getByRole("region", { name: "Swipe through cards to replace" })).toBeVisible();
+});
+
+test("Deck impact says when a price is unknown, names popularity's decks, and no ownership without a collection", async ({ page }) => {
+  await page.setViewportSize(DESKTOP);
+  const { swap, nextOption, impact } = await swapAt100(page);
+  await expect(impact.getByText(/^In [\d,]+ of 1,204 Chulane decks$/).first()).toBeVisible();
+  await expect(impact.getByText("You own it")).toHaveCount(0);
+  // Mind Stone has no price in the mocks.
+  for (let i = 0; i < MAX_STEPS; i++) {
+    const pair = (await swap.getAttribute("aria-label"))!;
+    if (pair.startsWith("Swap cards: Mind Stone in")) break;
+    await expect(nextOption, "Mind Stone is among the first card's options").toHaveAttribute("aria-disabled", "false");
+    await nextOption.click();
+    await expect(swap).not.toHaveAttribute("aria-label", pair);
+  }
+  await expect(swap).toHaveAttribute("aria-label", /^Swap cards: Mind Stone in/);
+  await expect(impact.locator("dt", { hasText: "Price difference" }).locator("+ dd")).toHaveText("Price unknown");
+  await expect(impact.locator("dt", { hasText: "To buy Mind Stone" }).locator("+ dd")).toHaveText("Price unknown");
+});
+
+test("with a collection, Deck impact says which suggested card is owned", async ({ page }) => {
+  await page.goto("/collection/import");
+  await page.getByLabel("Collection import", { exact: true }).fill("1 Sol Ring\n1 Talisman of Unity");
+  await page.getByRole("button", { name: "Import collection", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Saved collection" })).toBeVisible({ timeout: RECS_WAIT_MS });
+  await page.setViewportSize(DESKTOP);
+  const { swap, nextOption, impact } = await swapAt100(page);
+  for (let i = 0; i < MAX_STEPS; i++) {
+    const pair = (await swap.getAttribute("aria-label"))!;
+    if (pair.startsWith("Swap cards: Talisman of Unity in")) break;
+    await expect(nextOption, "the owned card is among the first card's options").toHaveAttribute("aria-disabled", "false");
+    await nextOption.click();
+    await expect(swap).not.toHaveAttribute("aria-label", pair);
+  }
+  await expect(impact.locator("dt", { hasText: "To buy Talisman of Unity" }).locator("+ dd")).toHaveText("You own it");
+});
+
+test("Review's budget line reads the limit, or says there is none", async ({ page }) => {
+  const recs = await reviewAt100(page);
+  await page.setViewportSize(DESKTOP);
+  await expect(recs.getByText(/^Budget \$[\d,.]+ to buy · no limit$/)).toBeVisible();
+
+  await page.getByRole("button", { name: /^Budget:/ }).click();
+  const dialog = page.getByRole("dialog", { name: "Budget" });
+  await dialog.getByRole("textbox", { name: "Max to spend" }).fill("50");
+  await dialog.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(recs.getByText(/^Budget \$[\d,.]+ of \$50\.00 to buy$/)).toBeVisible();
+});
+
+test("Review and Swap never claim more than the data: no cheaper, too much, too many or ready to play", async ({ page }) => {
+  await page.setViewportSize(DESKTOP);
+  const recs = await reviewAt100(page);
+  const claims = async (where: string) => expect(await recs.textContent(), where).not.toMatch(UNSUPPORTED_WORDS);
+  // Every part and row opened, so their words are on the page. The parts first: they hold rows of their own.
+  for (const closed of [recs.locator('h3 > button[aria-expanded="false"]'), recs.locator('li > button[aria-expanded="false"]')]) {
+    await expect(closed.first()).toBeVisible();
+    for (let i = 0; i < MAX_STEPS && (await closed.count()) > 0; i++) await closed.first().click();
+    await expect(closed).toHaveCount(0);
+  }
+  await claims("Review's overview");
+  await openCorrection(page);
+  await claims("a correction");
+  await openSwap(page);
+  const { swap, rater } = swapParts(recs);
+  await expect(swap).toBeVisible({ timeout: RECS_WAIT_MS });
+  await rater.getByRole("button", { name: "Why this suggestion?" }).click();
+  await claims("Swap");
+});
+
+test("by keyboard: Find, Back to review and the headline after it, and Why this suggestion?", async ({ page }) => {
+  const recs = await reviewAt100(page);
+  const find = toReview(page).getByRole("button", { name: "Find creatures" });
+  await expect(find).toBeEnabled({ timeout: RECS_WAIT_MS });
+  await find.focus();
+  await page.keyboard.press("Enter");
+  const back = recs.getByRole("button", { name: "Back to review" });
+  await expect(back).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(reviewHeadline(page)).toBeFocused();
+
+  await openSwap(page);
+  const why = recs.getByRole("button", { name: "Why this suggestion?" });
+  await expect(why).toBeVisible({ timeout: RECS_WAIT_MS });
+  await why.focus();
+  await expect(why).toHaveAttribute("aria-expanded", "false");
+  await page.keyboard.press("Enter");
+  await expect(why).toHaveAttribute("aria-expanded", "true");
+  await expect(
+    recs
+      .getByText(/Chulane decks$/)
+      .locator("visible=true")
+      .first(),
+  ).toBeVisible();
+  await page.keyboard.press("Space");
+  await expect(why).toHaveAttribute("aria-expanded", "false");
+});
+
+/** Elements of the round that reach past the window's sides, leaving out what scrolls or clips inside its own box. */
+const sticksOut = (page: Page) =>
+  page.evaluate((slack) => {
+    const clipped = (el: Element) => {
+      for (let at = el.parentElement; at && at !== document.body; at = at.parentElement) {
+        if (getComputedStyle(at).overflowX !== "visible") return true;
+      }
+      return false;
+    };
+    const round = document.querySelector('[aria-label="Recommendations"]')!;
+    return [...round.querySelectorAll("*")]
+      .filter((el) => {
+        const box = el.getBoundingClientRect();
+        if (box.width <= 1 || box.height <= 1) return false;
+        return (box.right > window.innerWidth + slack || box.left < -slack) && !clipped(el);
+      })
+      .map((el) => `${el.tagName} ${el.getAttribute("class")}: ${(el.textContent ?? "").slice(0, 40)}`);
+  }, LAYOUT_SLACK_PX);
+
+for (const viewport of [PHONE, TABLET, DESKTOP]) {
+  test(`nothing runs off the side at ${viewport.width} px on Review, a correction or Swap`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    const recs = await reviewAt100(page);
+    await expect(
+      toReview(page)
+        .getByRole("button", { name: /^Find / })
+        .first(),
+    ).toBeEnabled({ timeout: RECS_WAIT_MS });
+    expect(await sticksOut(page), "Review").toEqual([]);
+    await openCorrection(page);
+    expect(await sticksOut(page), "a correction").toEqual([]);
+    await openSwap(page);
+    await expect(swapParts(recs).swap).toBeVisible({ timeout: RECS_WAIT_MS });
+    expect(await sticksOut(page), "Swap").toEqual([]);
+  });
+}
+
+test("at 390×844 both cards, the first sentence and both buttons sit above the docked bar", async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  const { rater, swap, keep } = await swapAt100(page);
+  const sentence = rater.getByRole("list", { name: "What changes" }).getByRole("listitem").first();
+  await expect(sentence).toBeVisible();
+  // As the page stands at its top: nothing scrolled out of the way first.
+  await page.evaluate(() => window.scrollTo(0, 0));
+  const bar = (await page.getByRole("button", { name: /^Deck impact/ }).boundingBox())!;
+  const box = async (part: Locator) => (await part.boundingBox())!;
+  const buttons = [await box(keep), await box(swap)];
+  for (const button of buttons) expect(button.y + button.height).toBeLessThanOrEqual(bar.y + LAYOUT_SLACK_PX);
+  const buttonsTop = Math.min(...buttons.map((b) => b.y));
+  for (const part of [rater.locator('[data-tour="swap.out"]'), rater.locator('[data-tour="swap.in"]'), sentence]) {
+    const at = await box(part);
+    expect(at.y).toBeGreaterThanOrEqual(0);
+    expect(at.y + at.height).toBeLessThanOrEqual(buttonsTop + LAYOUT_SLACK_PX);
+  }
+});
+
+/** Swap's suggested card dealt where the mouse already rests: nothing has pointed at it. */
+async function dealUnderRestingMouse(page: Page) {
+  await page.setViewportSize(DESKTOP);
+  const { recs, rater, swap } = await swapAt100(page);
+  const card = rater.locator('[data-tour="swap.in"]');
+  const enlarged = page.getByRole("dialog", { name: /, enlarged$/ });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  const box = (await card.boundingBox())!;
+  const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+
+  // Away to Review and back by keyboard, the mouse left at rest where the suggested card is dealt.
+  await steps(recs).getByRole("button", { name: "Review" }).press("Enter");
+  await expect(reviewHeadline(page)).toBeVisible();
+  await page.mouse.move(point.x, point.y);
+  // The browser does say the pointer is over the new card, though nothing moved.
+  await page.evaluate(() => {
+    document.addEventListener("pointerover", (e) => {
+      if ((e.target as Element).closest('[data-tour="swap.in"]')) document.documentElement.dataset.pointerOverCard = "";
+    });
+  });
+  await steps(recs).getByRole("button", { name: "Swap" }).press("Enter");
+  await expect(swap).toBeVisible();
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await expect(page.locator("html")).toHaveAttribute("data-pointer-over-card", "");
+  return { point, enlarged };
+}
+
+test("a card dealt under a resting mouse stays shut, and pointing at it again enlarges it", async ({ page }) => {
+  const { point, enlarged } = await dealUnderRestingMouse(page);
+  await page.waitForTimeout(HOVER_SETTLE_MS);
+  await expect(enlarged).toHaveCount(0);
+
+  // Off the card and back on: an ordinary hover, so the check above was of a card that can open.
+  await page.mouse.move(0, point.y, { steps: 5 });
+  await page.mouse.move(point.x, point.y, { steps: 5 });
+  await expect(enlarged).toBeVisible();
+});
+
+test("a card dealt under a resting mouse enlarges on the first move over it", async ({ page }) => {
+  // The browser raises no enter event for a card that arrives under the mouse, so the move alone has to be enough.
+  const { point, enlarged } = await dealUnderRestingMouse(page);
+  await page.mouse.move(point.x + 10, point.y + 10, { steps: 5 });
+  await expect(enlarged).toBeVisible();
+});
+
+test("without card images, and with a double-faced card, the cards are still named", async ({ page }) => {
+  await page.route("https://cards.scryfall.io/**", (route) => route.abort());
+  const deck = ["Commander", "1 Chulane, Teller of Tales", "", "Deck", ...SPELLS, "1 Sea Gate Restoration", "91 Forest"].join("\n");
+  const recs = await analyze(page, deck);
+  await expect(reviewHeadline(page)).toBeVisible({ timeout: RECS_WAIT_MS });
+  await openSwap(page);
+  const { rater, keep, nextCard } = swapParts(recs);
+  await expect(keep).toBeVisible({ timeout: RECS_WAIT_MS });
+  // The front face's name, never the "A // B" pair.
+  const doubleFaced = rater.getByRole("button", { name: "Keep Sea Gate Restoration", exact: true });
+  for (let i = 0; i < MAX_STEPS && !(await doubleFaced.isVisible()); i++) {
+    const card = (await keep.getAttribute("aria-label"))!;
+    await expect(nextCard, "the double-faced card is among the cards to replace").toHaveAttribute("aria-disabled", "false");
+    await nextCard.click();
+    await expect(rater.getByRole("button", { name: card, exact: true })).toHaveCount(0);
+  }
+  await expect(doubleFaced).toBeVisible();
+  await expect(rater.getByText("Sea Gate Restoration", { exact: true })).toBeVisible();
+  await expect(rater.getByText(/\/\//)).toHaveCount(0);
+});
+
+test("the round marks the page as the deck workspace, where the site alert holds still; other pages don't", async ({ page }) => {
+  const root = page.locator("html");
+  await page.goto("/upgrade");
+  await expect(root).not.toHaveAttribute("data-deck-workspace");
+  await reviewAt100(page);
+  await expect(root).toHaveAttribute("data-deck-workspace", "");
+  await page.getByRole("button", { name: "Edit decklist" }).click();
+  await page.goto("/collection");
+  await expect(root).not.toHaveAttribute("data-deck-workspace");
+});

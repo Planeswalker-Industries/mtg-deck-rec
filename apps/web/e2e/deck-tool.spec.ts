@@ -306,7 +306,7 @@ test("puts the last decklist back in the box without analyzing it, and remembers
     .click({ timeout: 3_000 })
     .catch(() => undefined);
   // Swipe or list is a choice on Add, Cut and Swap. The mocks' sample is short and opens on Add; the real catalog's is
-  // at 100 and opens on Fix, which has one view, so the choice is made (and looked for again) on Swap.
+  // at 100 and opens on Review, which has one view, so the choice is made (and looked for again) on Swap.
   const steps = recs.getByRole("navigation", { name: "Deck upgrade steps" });
   const opensOnAdd = (await steps.getByRole("button").first().innerText()).trim() === "Add";
   if (!opensOnAdd) await openSwap(page);
@@ -699,7 +699,7 @@ test("fits a pasted list to the collection: owned cards stay, the rest comes fro
   await expect(page.getByLabel("Decklist")).toBeVisible();
 });
 
-test("a full deck has nothing to add or cut: the round opens on Fix", async ({ page }) => {
+test("a full deck has nothing to add or cut: the round opens on Review", async ({ page }) => {
   test.skip(!process.env.E2E_LOCAL_DATA, "The 100-card sample deck is the real catalog's (E2E_LOCAL_DATA)");
   await page.goto("/upgrade");
   await page.getByRole("button", { name: "Use sample deck" }).click();
@@ -710,7 +710,7 @@ test("a full deck has nothing to add or cut: the round opens on Fix", async ({ p
     .click({ timeout: 3_000 })
     .catch(() => undefined);
   const steps = page.getByRole("navigation", { name: "Deck upgrade steps" });
-  await expect(steps.getByRole("button")).toHaveText(["Fix", "Swap", "Finish"], { timeout: 60_000 });
+  await expect(steps.getByRole("button")).toHaveText(["Review", "Swap", "Finish"], { timeout: 60_000 });
 });
 
 // The plain Playwright test: the fixture's handler would answer the offer before this check could see it.

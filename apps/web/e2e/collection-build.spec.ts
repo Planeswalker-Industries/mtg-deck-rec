@@ -6,6 +6,7 @@ import {
   ignoreBuildGaps,
   keepShortBuild,
   openSwap,
+  SWAP_CARDS,
   test,
   type Locator,
   type Page,
@@ -81,9 +82,9 @@ test("a short collection build: Add runs out, offers singles, then basics for th
   await expect(recs.getByText("Insufficient Collection")).toBeVisible({ timeout: RECS_WAIT_MS });
   await expect(recs.getByText("You don't have a large enough collection.")).toBeVisible();
 
-  // Leaving for Fix under 100 asks first; keeping on stays in Add.
+  // Leaving for Review under 100 asks first; keeping on stays in Add.
   const steps = recs.getByRole("navigation", { name: "Deck upgrade steps" });
-  await steps.getByRole("button", { name: "Fix" }).click();
+  await steps.getByRole("button", { name: "Review" }).click();
   const leave = page.getByRole("dialog", { name: "Deck Under 100" });
   await expect(leave).toBeVisible();
   await leave.getByRole("button", { name: "Keep adding" }).click();
@@ -317,7 +318,7 @@ test("a refresh after Next Steps offers the deck back with its choices", async (
   if ((await steps.getByRole("button").first().innerText()).trim() !== "Add") {
     // The real catalog's build is a full deck, so its round has no Add: the choice to bring back is a swap.
     await openSwap(page);
-    const swapIn = recs.getByRole("region", { name: "Swipe through cards to replace" }).getByRole("button", { name: /^Swap in / });
+    const swapIn = recs.getByRole("region", { name: "Swipe through cards to replace" }).getByRole("button", { name: SWAP_CARDS });
     const nothingLeft = swapNothingLeft(recs);
     await expect(swapIn.or(nothingLeft)).toBeVisible({ timeout: RECS_WAIT_MS });
     test.skip(await nothingLeft.isVisible(), "no replacements in this data, so no choice to bring back");
@@ -341,22 +342,22 @@ test("a refresh after Next Steps offers the deck back with its choices", async (
   const viaFill = await fill.isVisible();
   const after = viaFill ? "100 / 100" : `${before + 1} / 100`;
   /**
-   * The count, read on Add. At 100 Add has nothing left to do and moves on by itself (to Combos, or on to Fix), so the
+   * The count, read on Add. At 100 Add has nothing left to do and moves on by itself (to Combos, or on to Review), so the
    * stepper brings it back; reopened, it stays.
    */
   const addCount = async () => {
     if (viaFill) {
-      const onFix = steps.locator('button[aria-current="step"]', { hasText: /^Fix$/ });
+      const onReview = steps.locator('button[aria-current="step"]', { hasText: /^Review$/ });
       const atHundred = recs.getByRole("status").getByText("The deck is at 100.");
       await expect(
-        onFix
+        onReview
           .or(recs.getByRole("button", { name: "Back to cards" }))
           .or(atHundred)
           .first(),
       ).toBeVisible({
         timeout: RECS_WAIT_MS,
       });
-      if (await onFix.isVisible()) await steps.getByRole("button", { name: "Add" }).click();
+      if (await onReview.isVisible()) await steps.getByRole("button", { name: "Add" }).click();
     }
     await expect(count).toHaveText(after, { timeout: RECS_WAIT_MS });
   };
