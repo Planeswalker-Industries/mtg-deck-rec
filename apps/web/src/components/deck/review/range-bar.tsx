@@ -1,0 +1,95 @@
+import { ringRange, type StatLine } from "@mtg/core/journey";
+import { ArrowDown, ArrowUp, EyeOff } from "lucide-react";
+import { cn } from "cn";
+
+/** The axis runs this far past the larger of the range's top and the count, so neither sits on the end. */
+const AXIS_HEADROOM = 1.15;
+/** A position along the axis as a share of the whole. */
+const PERCENT = 100;
+
+/**
+ * Where a line stands, in words: in its range, below it, above it, or set aside. The verdict is the line's own `state`
+ * (a colour row is judged on its exact sources), never a comparison of the shown numbers; only the side of an off line
+ * is read from them, as `reviewIssues` reads it.
+ */
+export type LineStatus = "in" | "below" | "above" | "ignored";
+
+export function lineStatus(line: Pick<StatLine, "state" | "group" | "value" | "target">): LineStatus {
+  if (line.state === "ignored") return "ignored";
+  if (line.state === "ok") return "in";
+  return line.group !== "colours" && line.value > line.target ? "above" : "below";
+}
+
+/** "Target range 8–12", or a minimum line's "needs 19". */
+export function rangeLabel(target: number, minimum = false): string {
+  const { low, high } = ringRange(target, minimum);
+  return high === null ? `needs ${low}` : `Target range ${low}–${high}`;
+}
+
+/** The words for a line that is out of its range. */
+export const statusWords = (status: "below" | "above", minimum: boolean): string =>
+  status === "above" ? "Above the target range" : minimum ? "Below what it needs" : "Below the target range";
+
+/** A line's status beside its name: an icon and words when it is off or set aside, and only spoken when it is in range. */
+export function StatusNote({ status, minimum = false }: { status: LineStatus; minimum?: boolean }) {
+  if (status === "in") return <span className="sr-only">In range</span>;
+  if (status === "ignored") {
+    return (
+      <span className="flex items-center gap-1 text-xs text-muted-foreground">
+        <EyeOff aria-hidden className="size-3.5 shrink-0" />
+        Ignored
+      </span>
+    );
+  }
+  const Icon = status === "above" ? ArrowUp : ArrowDown;
+  return (
+    <span className={cn("flex items-center gap-1 text-xs", status === "above" ? "text-warning" : "text-destructive")}>
+      <Icon aria-hidden className="size-3.5 shrink-0" />
+      {statusWords(status, minimum)}
+    </span>
+  );
+}
+
+const DIAMOND_FILL: Record<LineStatus, string> = {
+  in: "bg-foreground",
+  below: "bg-destructive",
+  above: "bg-warning",
+  ignored: "bg-muted-foreground",
+};
+
+/**
+ * A count against its target on an axis from 0: the shaded part is exactly the pass band (`ringRange`), the tick is the
+ * target and the diamond the deck. A minimum line (colour sources) has a mark at its minimum and no band. The drawing is
+ * for the eye; the words under it and the count beside it say the same.
+ */
+export function RangeBar({
+  value,
+  target,
+  status,
+  minimum = false,
+}: Pick<StatLine, "value" | "target"> & { status: LineStatus; minimum?: boolean }) {
+  const { low, high } = ringRange(target, minimum);
+  const axisMax = Math.max(1, Math.ceil(Math.max(high ?? low, value, target) * AXIS_HEADROOM));
+  const at = (n: number) => Math.min(PERCENT, Math.max(0, (n / axisMax) * PERCENT));
+  return (
+    <span className="flex flex-col gap-0.5">
+      {/* The padding is half the turned diamond, so it is whole at either end of the axis. */}
+      <span aria-hidden className="block px-2 py-1">
+        <span className="relative block h-2 rounded-full bg-muted">
+          {high !== null && (
+            <span className="absolute inset-y-0 bg-foreground/20" style={{ left: `${at(low)}%`, width: `${at(high) - at(low)}%` }} />
+          )}
+          <span
+            className="absolute -inset-y-1 w-0.5 -translate-x-1/2 bg-foreground/60"
+            style={{ left: `${at(high === null ? low : target)}%` }}
+          />
+          <span
+            className={cn("absolute top-1/2 size-2.5 -translate-x-1/2 -translate-y-1/2 rotate-45", DIAMOND_FILL[status])}
+            style={{ left: `${at(value)}%` }}
+          />
+        </span>
+      </span>
+      <span className="text-xs text-muted-foreground">{rangeLabel(target, minimum)}</span>
+    </span>
+  );
+}

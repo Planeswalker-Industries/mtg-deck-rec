@@ -1,0 +1,111 @@
+import { useId } from "react";
+import { shownCardsOff, type DeckStatsReport } from "@mtg/core/journey";
+import { Check, EyeOff, TriangleAlert } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { SUBSECTION_TITLE } from "@/lib/constants";
+
+/** A column's full height, in percent. */
+const PERCENT = 100;
+/** Room above the tallest column for its count. */
+const COLUMN_HEADROOM = 1.2;
+
+/** The last column holds that mana value and up. */
+const barLabel = (manaValue: number, last: boolean) => (last ? `${manaValue}+` : String(manaValue));
+
+/** The curve's standing in words. It passes with a few cards out of place, so an on-target curve can still name them. */
+function curveStatus(curve: DeckStatsReport["curve"]): string {
+  const { state, bars, ok } = curve;
+  const last = bars.length - 1;
+  const off = bars.filter((b) => !b.ok).map((b) => barLabel(b.manaValue, b.manaValue === last));
+  const places = shownCardsOff(curve);
+  const placed = `${places} ${places === 1 ? "card" : "cards"} out of place`;
+  const at = off.length > 0 ? ` at ${off.join(", ")}` : "";
+  if (state === "ignored") return "Ignored";
+  if (ok) return off.length === 0 ? "On target" : `On target · ${placed}, off${at}`;
+  return `Off target${at} · ${placed}`;
+}
+
+/** The mana curve: solid columns for the deck, outlines for the average at each mana value. */
+export function ReviewCurve({ curve, curveAction }: { curve: DeckStatsReport["curve"]; curveAction: { onSelect: () => void } | null }) {
+  const heading = useId();
+  const { bars, state } = curve;
+  const last = bars.length - 1;
+  const scale = Math.max(1, ...bars.flatMap((b) => [b.value, b.target])) * COLUMN_HEADROOM;
+  const height = (n: number) => `${Math.min(PERCENT, (n / scale) * PERCENT)}%`;
+  const Icon = state === "ignored" ? EyeOff : state === "ok" ? Check : TriangleAlert;
+  const tone = state === "off" ? "text-warning" : "text-muted-foreground";
+  return (
+    <section aria-labelledby={heading} className="flex flex-col gap-2 border-t border-seam pt-4">
+      <h3 id={heading} className={SUBSECTION_TITLE}>
+        Mana curve
+      </h3>
+      <p className="flex items-center gap-1.5 text-sm">
+        <Icon aria-hidden className={`size-3.5 shrink-0 ${tone}`} />
+        {curveStatus(curve)}
+      </p>
+      <div aria-hidden className="flex h-36 items-end gap-1.5 border-b border-seam pt-5">
+        {bars.map((b) => (
+          <div key={b.manaValue} className="relative h-full flex-1">
+            <div
+              className="absolute inset-x-0 bottom-0 rounded-t-sm border border-b-0 border-foreground/60"
+              style={{ height: height(b.target) }}
+            />
+            <div className="absolute inset-x-1 bottom-0 bg-foreground" style={{ height: height(b.value) }} />
+            <span
+              className="absolute inset-x-0 text-center font-mono text-xs"
+              style={{ bottom: `calc(${height(Math.max(b.value, b.target))} + 0.125rem)` }}
+            >
+              {b.value}
+            </span>
+          </div>
+        ))}
+      </div>
+      <div aria-hidden className="flex gap-1.5 text-center font-mono text-xs">
+        {bars.map((b, i) => (
+          <span key={b.manaValue} className="flex-1">
+            {barLabel(b.manaValue, i === last)}
+          </span>
+        ))}
+      </div>
+      <p aria-hidden className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+        <span className="inline-flex items-center gap-1.5">
+          <span className="size-3 bg-foreground" />
+          Your deck
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="size-3 border border-foreground/60" />
+          Average
+        </span>
+        <span className="ml-auto">Mana value</span>
+      </p>
+      {/* sr-only on a wrapper, not the table: a table's caption sits outside the box the clip hides, and some desktop
+          browsers drew it over the page (owner, 2026-12-18). */}
+      <div className="sr-only">
+        <table>
+          <caption>Cards at each mana value: your deck and the average</caption>
+          <thead>
+            <tr>
+              <th scope="col">Mana value</th>
+              <th scope="col">Your deck</th>
+              <th scope="col">Average</th>
+            </tr>
+          </thead>
+          <tbody>
+            {bars.map((b, i) => (
+              <tr key={b.manaValue}>
+                <th scope="row">{barLabel(b.manaValue, i === last)}</th>
+                <td>{b.value}</td>
+                <td>{Math.round(b.target)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {state === "off" && curveAction && (
+        <Button type="button" variant="outline" size="lg" className="self-start" onClick={curveAction.onSelect}>
+          Find a trade
+        </Button>
+      )}
+    </section>
+  );
+}
