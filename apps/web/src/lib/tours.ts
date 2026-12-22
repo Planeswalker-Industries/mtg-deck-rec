@@ -385,6 +385,8 @@ const FINISH: readonly TourStep[] = [
   {
     target: "finish.changes",
     prompt: "read",
+    // None on a round that goes straight from Review to Finish.
+    optional: true,
     text: "Here's every card that went OUT and came IN this round, side by side.",
   },
   {

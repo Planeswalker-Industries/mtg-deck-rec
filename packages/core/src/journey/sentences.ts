@@ -545,7 +545,8 @@ const RULES: readonly Rule[] = [
   property({
     key: 'wipe',
     detect: isWipe,
-    arrives: (_, lacks) => (removesOne(lacks) ? `A board wipe, where ${lacks.label} removes one thing at a time.` : 'You gain a board wipe.'),
+    arrives: (_, lacks) =>
+      removesOne(lacks) ? `A board wipe, where ${lacks.label} removes one thing at a time.` : 'You gain a board wipe.',
     leaves: (has, lacks) =>
       removesOne(lacks) ? `Removes one thing at a time, where ${has.label} is a board wipe.` : `You lose ${possessive(has)} board wipe.`,
     about: (has) => `${has.label} is a board wipe.`,

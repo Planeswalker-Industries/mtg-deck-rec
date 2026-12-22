@@ -311,7 +311,8 @@ export function SwipeRater({
       {!inRater && (!loaded || candidate) && <h2 className={cn(SECTION_TITLE, job === null && "invisible")}>{job ?? "Compare cards"}</h2>}
 
       {!loaded ? (
-        <div className={MOVE_PAIR_GRID}>
+        // The tour opens on the pair, so it is there while the replacement is still on its way.
+        <div data-tour={inRater ? undefined : "swap.pair"} className={MOVE_PAIR_GRID}>
           {targetCard}
           <SwapMark />
           <div role="status" aria-label="Finding replacements" className="flex min-w-0 flex-col items-center gap-1.5">
