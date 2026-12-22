@@ -109,11 +109,15 @@ test.describe("deck stats on a phone", () => {
     test.skip((await lines.count()) === 0, "no line to correct in this data");
     await openCorrection(page);
     const move = recs.getByRole("region", FIX_MOVE);
-    await expectAboveFooter(page, [
-      move.getByRole("button", { name: SWAP_CARDS }),
-      move.getByRole("button", { name: SKIP_PAIR }),
-      recs.getByRole("button", { name: "Back to review" }),
-    ]);
+    await expectAboveFooter(
+      page,
+      [
+        move.getByRole("button", { name: SWAP_CARDS }),
+        move.getByRole("button", { name: SKIP_PAIR }),
+        recs.getByRole("button", { name: "Back to review" }),
+      ],
+      IMPACT_BAR_NAME,
+    );
     // As on Swap, the bar says what the move on screen would do, and opens the whole of it.
     await expect(page.getByRole("button", { name: IMPACT_BAR_NAME })).toBeVisible();
     await expect(page.getByRole("button", { name: FOOTER_NAME })).toHaveCount(0);
