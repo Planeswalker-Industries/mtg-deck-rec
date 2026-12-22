@@ -11,12 +11,22 @@ import { useShownPrices } from "@/lib/shown-prices";
 import { usePreloadCardImages } from "@/components/cards/dealt-card";
 import { useBrowseSwipe } from "@/components/cards/use-browse-swipe";
 import { DecisionButtons } from "@/components/cards/card-panel";
-import { BrowseCount, LARGE_CARD_SIZES, MOVE_CARD_LARGE, MOVE_PAIR_GRID, MoveCard, SwapMark } from "@/components/cards/move-card";
+import {
+  BrowseCount,
+  LARGE_CARD_SIZES,
+  MOVE_CARD_LARGE,
+  MOVE_PAIR_GRID,
+  MOVE_PAIR_GRID_LARGE,
+  MoveCard,
+  PAIR_VARS,
+  SwapMark,
+} from "@/components/cards/move-card";
+import { usePairVariant } from "@/components/cards/use-pair-variant";
 import { Button } from "@/components/ui/button";
 import { displayName } from "@/lib/cards";
 import { useCardRules } from "@/lib/card-rules";
 import { useCardTags, useCardTagsRequest } from "@/lib/card-tags";
-import { CARD_IMAGES_AHEAD, SECTION_TITLE } from "@/lib/constants";
+import { CARD_IMAGES_AHEAD, FOCAL_TITLE } from "@/lib/constants";
 import { sweeperFrom } from "@/lib/sweepers";
 import { StatChips, compareCardOf } from "./deck-stats/stat-chips";
 import { useStatPreview } from "./deck-stats/stat-preview";
@@ -183,11 +193,15 @@ export function SwipeRater({
         }
       : undefined,
   );
-  // The cards a browse deals next, on either side, so they show face up (T104).
-  usePreloadCardImages([
-    ...rater.nextCandidates.slice(0, CARD_IMAGES_AHEAD).map((s) => s.card),
-    ...targets.slice(rater.targetIndex + 1, rater.targetIndex + 1 + CARD_IMAGES_AHEAD).map((t) => t.card),
-  ]);
+  // The cards a browse deals next, on either side, so they show face up (T104): in the size the pair will load.
+  const pairVariant = usePairVariant();
+  usePreloadCardImages(
+    [
+      ...rater.nextCandidates.slice(0, CARD_IMAGES_AHEAD).map((s) => s.card),
+      ...targets.slice(rater.targetIndex + 1, rater.targetIndex + 1 + CARD_IMAGES_AHEAD).map((t) => t.card),
+    ],
+    inRater ? "normal" : pairVariant,
+  );
 
   /** Every answer waits out the cooldown, so a double tap can't answer what came up after the first. */
   const act = (answer: "swap" | "pass" | "skip") => {
@@ -296,7 +310,7 @@ export function SwipeRater({
   );
   const jobHeading = !inRater && (!loaded || candidate) && (
     // The job both cards do. Held, unseen, until their tags are in, so nothing jumps when it is named.
-    <h2 className={cn(SECTION_TITLE, job === null && "invisible")}>{job ?? "Compare cards"}</h2>
+    <h2 className={cn(FOCAL_TITLE, job === null && "invisible")}>{job ?? "Compare cards"}</h2>
   );
 
   return (
@@ -318,9 +332,9 @@ export function SwipeRater({
 
       {!loaded ? (
         // The tour opens on the pair, so it is there while the replacement is still on its way.
-        <div data-tour={inRater ? undefined : "swap.pair"} className={MOVE_PAIR_GRID}>
+        <div data-tour={inRater ? undefined : "swap.pair"} className={inRater ? MOVE_PAIR_GRID : cn(MOVE_PAIR_GRID_LARGE, PAIR_VARS)}>
           {targetCard}
-          <SwapMark />
+          <SwapMark large={!inRater} />
           <div role="status" aria-label="Finding replacements" className="flex min-w-0 flex-col items-center gap-1.5">
             {/* As tall as the word row (and the rater's count row) on the card going in, so both sides stay level. */}
             <div aria-hidden className="min-h-11" />

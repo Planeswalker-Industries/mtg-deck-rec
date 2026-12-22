@@ -1,4 +1,5 @@
 import Image from "next/image";
+import { cn } from "cn";
 import { COVERAGE, sourcesColour, type DeckStatsReport, type StatLine } from "@mtg/core/journey";
 import {
   Cog,
@@ -36,6 +37,11 @@ const SYMBOL_PX = 20;
 interface LineMeta {
   icon: LucideIcon;
   definition: string;
+  /**
+   * One short line under the name on Review's fundamentals, from `lg`: what the job is, as one player tells another. It
+   * says what the cards are for, never that the deck has enough of them.
+   */
+  blurb?: string;
   /** What being short of it can cost, hedged: a count can't show that it will. Card types have none. */
   short?: string;
 }
@@ -44,6 +50,7 @@ const LINE_META: Readonly<Record<string, LineMeta>> = {
   [LANDS_LINE]: {
     icon: Mountain,
     definition: "Cards you play, one a turn, to pay for your spells.",
+    blurb: "One a turn, to pay for your spells",
     short: "You may miss land drops and fall behind.",
   },
   basicLands: {
@@ -51,20 +58,28 @@ const LINE_META: Readonly<Record<string, LineMeta>> = {
     definition: "Plains, Islands and the other basic lands. A deck can run any number of each.",
     short: "Cards that search for a basic land may come up empty.",
   },
-  [RAMP_ROLE_ID]: { icon: Sprout, definition: "Cards that get you more mana, sooner.", short: "Your bigger spells may come out late." },
+  [RAMP_ROLE_ID]: {
+    icon: Sprout,
+    definition: "Cards that get you more mana, sooner.",
+    blurb: "Gets you to your big plays faster",
+    short: "Your bigger spells may come out late.",
+  },
   [CARD_ADVANTAGE_ROLE_ID]: {
     icon: Layers,
     definition: "Cards that get you more cards, by drawing extra ones or getting them back.",
+    blurb: "More cards to play with",
     short: "You may run out of cards to play.",
   },
   [REMOVAL_ROLE_ID]: {
     icon: Crosshair,
     definition: "Cards that get rid of other players' threats, one at a time or all at once.",
+    blurb: "Answers what others put down",
     short: "You may struggle to answer opposing threats.",
   },
   [PROTECTION_ROLE_ID]: {
     icon: Shield,
     definition: "Cards that keep your commander and your key pieces safe.",
+    blurb: "Guards your commander and key pieces",
     short: "Your commander and key pieces may be easy to remove.",
   },
   creature: { icon: PawPrint, definition: "Cards that attack and block. An artifact creature counts here." },
@@ -107,14 +122,24 @@ export const landOdds = (byTurn: DeckStatsReport["mana"]["byTurn"]): string | un
     ? undefined
     : `Odds: ${byTurn.map((b, i) => `${b.turn}${i === 0 ? " lands" : ""} by turn ${b.turn} ${pct(b.chance)}`).join(" · ")}.`;
 
-export function LineIcon({ line }: { line: StatLine }) {
+export const lineBlurb = (line: StatLine): string | undefined => LINE_META[line.key]?.blurb;
+
+/** `className` sizes it up where it is a focal mark (Review's fundamentals and mana sources). */
+export function LineIcon({ line, className }: { line: StatLine; className?: string }) {
   if (line.group === "colours") {
     return (
-      <Image src={MANA_SYMBOL_URL(colourOf(line))} alt="" width={SYMBOL_PX} height={SYMBOL_PX} unoptimized className="size-5 shrink-0" />
+      <Image
+        src={MANA_SYMBOL_URL(colourOf(line))}
+        alt=""
+        width={SYMBOL_PX}
+        height={SYMBOL_PX}
+        unoptimized
+        className={cn("size-5 shrink-0", className)}
+      />
     );
   }
   const Icon = (LINE_META[line.key] ?? UNKNOWN_LINE).icon;
-  return <Icon aria-hidden className="size-5 shrink-0 text-muted-foreground" />;
+  return <Icon aria-hidden className={cn("size-5 shrink-0 text-muted-foreground", className)} strokeWidth={1.75} />;
 }
 
 /** "Find removal", "Find blue sources". A line above its range asks for a trade: more of it is what it doesn't need. */

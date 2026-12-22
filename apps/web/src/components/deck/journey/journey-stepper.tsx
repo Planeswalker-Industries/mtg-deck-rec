@@ -6,11 +6,11 @@ import { Check, Flag, ListChecks, Plus, Repeat2, Scissors } from "lucide-react";
 import type { JourneyPhase } from "@mtg/core/journey";
 import { cn } from "cn";
 import { Button } from "@/components/ui/button";
-import { PILL_OFF, PILL_ON, SECTION_TITLE, FOCUS_RING } from "@/lib/constants";
+import { SECTION_TITLE, FOCUS_RING, TOGGLE_OFF } from "@/lib/constants";
 import { StepStatusSlot } from "./round-bar";
 
 /**
- * Each step's name and icon. Steps are tabs drawn as outline buttons: the current one has a thicker espresso edge.
+ * Each step's name and icon. Steps are slim underlined tabs: the current one stands on a 3 px espresso bar.
  * The names cross the phase ids: phase `fix` is "Review" on screen and phase `review` is "Finish". The ids stay so
  * stored rounds still load.
  */
@@ -42,14 +42,17 @@ export function JourneyStepper({
   const at = phases.indexOf(phase);
   return (
     <nav aria-label="Deck upgrade steps">
-      {/* Phones size each tab to its word, or "Review" is clipped beside the view toggle and Save; from sm they are equal. */}
-      <ol className="flex items-center gap-1.5">
+      {/*
+        Phones give the tabs equal shares, a longer word taking what it needs, so none wraps beside the view toggle and
+        Save; from sm each is as wide as its word, from the left.
+      */}
+      <ol className="flex items-center gap-1 sm:gap-2">
         {phases.map((step, i) => {
           const { name, Icon } = STEPS[step];
           const current = i === at;
           const done = i < at;
           return (
-            <li key={step} className="flex-auto sm:flex-1">
+            <li key={step} className="min-w-max flex-1 sm:flex-none">
               <button
                 type="button"
                 disabled={i > at && !canOpen(step)}
@@ -58,12 +61,16 @@ export function JourneyStepper({
                 data-tour={current ? `journey.step.${step}` : undefined}
                 onClick={() => onSelect(step)}
                 className={cn(
-                  "flex min-h-11 w-full min-w-11 items-center justify-center gap-1 rounded-lg border px-1 py-1 text-sm font-semibold transition-colors sm:gap-1.5 sm:px-2",
+                  "flex min-h-11 w-full min-w-11 items-center justify-center gap-1.5 rounded-t-md border-b-3 px-1 text-sm font-semibold whitespace-nowrap transition-colors sm:gap-2 sm:px-4 sm:text-base",
                   `${FOCUS_RING} disabled:cursor-default`,
-                  current ? PILL_ON : done || canOpen(step) ? PILL_OFF : "border-primary/20 text-muted-foreground/50",
+                  current
+                    ? cn(TOGGLE_OFF, "border-primary")
+                    : done || canOpen(step)
+                      ? cn(TOGGLE_OFF, "border-transparent")
+                      : "border-transparent text-muted-foreground/60",
                 )}
               >
-                {/* Phones drop the icons, so every step's name fits its share of the row; the current step keeps its edge. */}
+                {/* Phones drop the icons, so every step's name fits its share of the row; the current step keeps its bar. */}
                 {done ? (
                   <Check aria-hidden className="size-4 shrink-0 max-sm:hidden" strokeWidth={2.5} />
                 ) : (

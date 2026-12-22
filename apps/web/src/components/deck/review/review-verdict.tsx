@@ -1,17 +1,19 @@
-import type { Ref } from "react";
+import type { ComponentProps, Ref } from "react";
 import { describePopulation, type DeckStatsReport, type ReviewVerdict, type VerdictKind } from "@mtg/core/journey";
 import { Check, CircleAlert, CircleDashed, TriangleAlert, type LucideIcon } from "lucide-react";
 import { cn } from "cn";
+import { Medallion } from "@/components/ui/medallion";
 import { Tip } from "@/components/ui/tip";
-import { PHONE_HIT_AREA, SCORE_WORD, TIP_TEXT } from "@/lib/constants";
+import { PHONE_HIT_AREA, TIP_TEXT, VERDICT_TITLE } from "@/lib/constants";
 import { TopDeckCredit } from "../topdeck-credit";
 
-const VERDICT_LOOK: Record<VerdictKind, { icon: LucideIcon; tone: string }> = {
-  illegal: { icon: CircleAlert, tone: "border-destructive/40 bg-destructive/10 text-destructive" },
-  "over-bracket": { icon: CircleAlert, tone: "border-destructive/40 bg-destructive/10 text-destructive" },
-  areas: { icon: TriangleAlert, tone: "border-warning/40 bg-warning/10 text-warning" },
-  unassessed: { icon: CircleDashed, tone: "border-seam text-muted-foreground" },
-  balanced: { icon: Check, tone: "border-success/40 bg-success/10 text-success" },
+/** A disc already rings its mark, so a violation is a plain "!" inside it. */
+const VERDICT_LOOK: Record<VerdictKind, { icon: LucideIcon; tone: ComponentProps<typeof Medallion>["tone"] }> = {
+  illegal: { icon: CircleAlert, tone: "text-destructive" },
+  "over-bracket": { icon: CircleAlert, tone: "text-destructive" },
+  areas: { icon: TriangleAlert, tone: "text-warning" },
+  unassessed: { icon: CircleDashed, tone: "none" },
+  balanced: { icon: Check, tone: "text-success" },
 };
 
 export function verdictHeadline({ kind, areas }: ReviewVerdict): string {
@@ -69,17 +71,15 @@ export function ReviewVerdictHeader({
   const { icon: Icon, tone } = VERDICT_LOOK[verdict.kind];
   const checks = checksLine(verdict);
   return (
-    <div data-tour="review.verdict" className="flex items-start gap-3">
-      <span aria-hidden className={cn("flex size-11 shrink-0 items-center justify-center rounded-full border", tone)}>
-        <Icon className="size-5" strokeWidth={2.5} />
-      </span>
+    <div data-tour="review.verdict" className="flex items-start gap-3 lg:gap-4">
+      <Medallion icon={Icon} tone={tone} size="lg" />
       <div className="flex min-w-0 flex-col gap-1">
-        <h2 ref={headingRef} tabIndex={-1} className={cn(SCORE_WORD, "scroll-mt-24 outline-none")}>
+        <h2 ref={headingRef} tabIndex={-1} className={cn(VERDICT_TITLE, "scroll-mt-24 outline-none")}>
           {verdictHeadline(verdict)}
         </h2>
         {/* One line from lg where both fit, to keep the fundamentals high on the screen. */}
         <div className="flex flex-col gap-1 lg:flex-row lg:flex-wrap lg:items-baseline lg:gap-x-4">
-          {checks && <p className="text-sm">{checks}</p>}
+          {checks && <p className="text-sm lg:text-base">{checks}</p>}
           {report ? (
             <ReferenceLine label={report.label} />
           ) : (

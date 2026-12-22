@@ -88,6 +88,10 @@ layer inside it. `globals.css` holds every value, with its palette step named in
 | A sheet's, a dialog's or a drawer's title | `SECTION_TITLE` (Cormorant xl) | `h2`, `DialogTitle`, `DrawerTitle` (already set) |
 | A group inside a sheet | `SUBSECTION_TITLE` (Cormorant lg) | `h3` |
 | A small label over a list | `LABEL_TITLE` (Alegreya sm bold), muted where secondary | `h3`/`h4` |
+| Review's verdict | `VERDICT_TITLE` (Cormorant 2xl, 3xl from xl) | `h2` |
+| A compared pair's heading (Swap's job, a correction's problem) and "Deck impact" | `FOCAL_TITLE` (Cormorant xl, 2xl from lg) | `h2` |
+| A part of Review's two sheets (To review, Deck fundamentals, Mana curve, Mana sources, hard to cast) | `REGION_TITLE` (Cormorant lg, xl from lg) | `h3` |
+| The deck bar's name | `DECK_NAME_TITLE` (Cormorant lg, xl from lg, 2xl from xl) | `h2` |
 | A seal's label; the deck score's word | `SEAL_LABEL`; `SCORE_WORD` (Cormorant) | |
 | Body copy | Alegreya `text-base`; secondary `text-sm text-muted-foreground` | `p` |
 | Captions, credits, fine print | `text-xs text-muted-foreground` | |
@@ -98,6 +102,9 @@ layer inside it. `globals.css` holds every value, with its palette step named in
   never goes below `text-lg`.
 - The look follows the role, not the level: a dialog's `h2` and a page section's `h2` both wear `SECTION_TITLE`.
 - Headings are `leading-tight`.
+- The deck workspace's focal headings step up from `lg`, so a screen reads verdict or problem first, then its parts,
+  then supporting copy. A sheet's main heading stands on `HEADING_RULE` (a rule in ink); parts further down are
+  separated by hairlines.
 - Alegreya has 400 and 700 only: `font-semibold` renders 700.
 - **Never:** `font-heading` outside `lib/constants.ts` (lint), arbitrary sizes (lint), `font-medium`, bold DM Mono,
   `leading-none` on a heading (a wrapped title's lines collide).
@@ -107,7 +114,8 @@ layer inside it. `globals.css` holds every value, with its palette step named in
 | Surface | Look and use |
 | --- | --- |
 | Table | Continuous dark walnut (`/textures/walnut.webp`), the body |
-| Sheet | Square cream paper (`/textures/paper.webp`), an aged rim and a soft shadow on the wood; edge to edge on phones |
+| Sheet | Square cream paper (`/textures/paper.webp`), an aged rim and a soft shadow on the wood, deeper in the deck workspace (`DeckWorkspaceMark`); edge to edge on phones |
+| Hollow | The `well` utility, a shallow recess in the paper: a track, a table's head, the strip over a compared card. Never a box for content |
 | Parts inside a sheet | The same paper, separated by space and `border-seam` rules |
 | Raised paper | `bg-sleeve` or `bg-popover`, `border-seam`, `shadow-lift`: dialogs, drawers (not a `paper` one), tips, toasts, menus, search results; text fields use the fill |
 | A sticky bar inside a sheet | `paper-ground` |
@@ -121,8 +129,9 @@ layer inside it. `globals.css` holds every value, with its palette step named in
 - **A sheet never scrolls itself**: its paper is a `::before` layer that would scroll away. A scrolling sheet is a
   `padding="none"` sheet holding a scroll `div`.
 - An icon, a badge or an ornament does a job for the player; nothing is there only to decorate.
-- Resting surfaces have no shadow (a sheet's own shadow on the wood excepted). `shadow-lift` is for what is held above
-  the page and for cards in hand.
+- Resting surfaces have no shadow (a sheet's own shadow on the wood excepted). Two card shadows: `shadow-card-rest`,
+  a tight contact line under a soft fall-off, for a large card lying on the paper (the compared pair); `shadow-lift`
+  for what is held above the page and for cards in hand.
 
 ### Spacing
 
@@ -202,7 +211,8 @@ layer such as the tour's bubble or the phone filter panel, sets its own edges.
   (the header and the bars). Check for an existing style before adding a kind of button.
 - **Selected state**: an espresso edge, never a fill. `TOGGLE_ON` and `PILL_ON` draw an inset ring; `SegmentedControl`
   draws the chosen option on a lighter paper patch with a thick espresso bar along its foot. The journey stepper's
-  tabs (Add or Cut, Review, Swap, Finish) are `PILL_ON` and `PILL_OFF`.
+  tabs (Add or Cut, Review, Swap, Finish) are slim: icon and word, from the left from `sm`, the current one on a 3 px
+  espresso bar, one that can't be opened yet in soft ink; on phones they share the row in equal parts, without icons.
 - **Touch targets**: 44 px on phones. Use a size that has it, `min-h-11`, or `PHONE_HIT_AREA` where the control must stay
   small to the eye.
 - **Focus**: `Button` draws `FOCUS_RING`; everything else pressable adds it. Text fields mark focus with their border.
@@ -219,6 +229,7 @@ layer such as the tour's bubble or the phone filter panel, sets its own edges.
 | A control's label that explains the control | [`HintLabel`](../apps/web/src/components/ui/hint-label.tsx) (`HINT_TEXT`: ink, dotted espresso underline) | a `DialogTrigger` with `HINT_TEXT` |
 | Help with no label to hang it on | a (?) icon `Button` opening a `Dialog` | hover-only help |
 | A message pinned to the foot of the window | [`ToastRegion`, `Toast`](../apps/web/src/components/ui/toast.tsx) | a portal with its own box |
+| A status as a focal mark (Review's verdict, Deck impact's bracket line) | [`Medallion`](../apps/web/src/components/ui/medallion.tsx): a solid disc in the status colour, its icon cut out, beside words that say the same | a tinted ring by hand; a status inside a line of text is a plain icon |
 | A boxed notice inside a sheet | [`Alert`](../apps/web/src/components/ui/alert.tsx), `warning` or `destructive` | a tinted `p` with an icon |
 | A one-line error under a control | [`ErrorText`](../apps/web/src/components/ui/error-text.tsx) | red text without an icon |
 | A page loading | [`PageLoading`](../apps/web/src/components/ui/page-loading.tsx): a faint outline (`grid`, `art` or `form`; `inSheet` inside a sheet that holds the heading; `view` so its cards follow the page's Images or List choice) under the loading shuffle, held a quarter second so a quick load shows only the outline | "Loading…" text, a spinner |
@@ -278,12 +289,16 @@ around it uses the shared language.
 | [`CommanderPlate`](../apps/web/src/components/cards/commander-plate.tsx) | A commander known by art and name |
 | [`StatRing`](../apps/web/src/components/deck/deck-stats/stat-ring.tsx), [`ScoreRing`](../apps/web/src/components/deck/deck-stats/score-ring.tsx) | A stat's ring (red far short, amber short, green in range with a darker second lap, amber over, each with its count and icon); the score ring, a segment per stat in the level's colour around the level's icon, beside its count |
 | [`DeckStatsFooter`](../apps/web/src/components/deck/deck-stats/deck-stats-footer.tsx) | The docked bar on phones and tablets, and the full stats sheet. Not docked over Review's overview; on Swap and a correction, while a pair is on screen, the bar is Deck impact's one line |
-| [`RangeBar`](../apps/web/src/components/deck/review/range-bar.tsx) | Review's count against its target range |
-| [`PairView`, `Comparison`](../apps/web/src/components/deck/swap/pair-view.tsx) | A compared pair, on Swap and on a correction: "In your deck" and "Suggested" over large cards with cost and price, up to three sentences, "Why this suggestion?" when it holds something, and the two buttons stuck to the foot |
+| [`RangeBar`](../apps/web/src/components/deck/review/range-bar.tsx) | Review's count against its target range: a hollow track, the range laid in it, the deck's marker standing proud. `caption` off where the words beside it give the range |
+| [`PairView`, `Comparison`](../apps/web/src/components/deck/swap/pair-view.tsx) | A compared pair, on Swap and on a correction: "In your deck" and "Suggested" on a hollow strip over large cards, each name with its cost and price (on one line where they fit, on two on phones), up to three sentences, "Why this suggestion?" when it holds something, and the two buttons stuck to the foot |
 | [`DeckImpact`, `DeckImpactLine`](../apps/web/src/components/deck/swap/deck-impact.tsx) | The preview of the deck with the suggested card in (Swap, a correction): the panel, and its one line for the docked bar |
 
 - **Card images** are hotlinked from Scryfall `unoptimized`. Pick a `variant` at least twice the rendered width: `small`
   only for thumbnails up to 73 px, `normal` for every grid, `large` above 244 px.
+- **The compared pair is the focal point** of Swap and a correction. From `lg` it is one centred composition, the cards
+  close with a large brass exchange mark between them, and each card is as large as the window's height allows with the
+  sentences and "Why this suggestion?" still above the buttons (`PAIR_VARS`: 12 to 20rem wide, about 250 px at
+  1280×900). Its image is `large` from `lg` (`usePairVariant`). The card rater's pair is unchanged.
 - **Never cover the lower part of a card**: the artist and copyright line stays visible.
 - **Art never sits behind body copy at full strength**: use the art primitives (Layout, above).
 - **Never stretch art.** A Scryfall art crop is about 626 px wide, so a framed plate is never wider than 24rem. Only
@@ -298,14 +313,17 @@ around it uses the shared language.
   sources) has a mark at the minimum, no band, and reads "needs 19". The diamond is ink in range, red below, amber above
   and muted when the line is ignored. The drawing is hidden from screen readers: the count, the caption and the status
   words beside the line's name say the same.
-- **Deck impact** reads as a preview, never as done: "Now" beside "If you swap", and it changes nothing. A row only for
+- **Deck impact** reads as a preview, never as done: "Now" beside "If you swap", and it changes nothing. It is one
+  table: a hollow head row, an arrow from each count now into its count after, and the "If you swap" column tinted with
+  the larger figures; a correction's problem row is the lead. A row only for
   what moves. The price difference and the cost to buy are two amounts, and a missing price reads "Price unknown", never
   $0. Ownership shows only with a collection. Mass removal and targeted removal show nothing until the cards' tags are
   loaded, and until then it claims only that "The checks stay the same.", never that the deck's stats do. A deck with no
   targets keeps the coverage rows.
   **Mass removal** is every card with Tagger's sweeper tag. Its kinds come from the card's text (`classifySweeper`):
   "Board wipes", "Selective wipes", "Damage-based sweepers" (with their number: "1 damage", "-4/-4") and "Mass bounce";
-  one the text doesn't settle counts in the total alone. Only a board wipe is ever called one. A kind has a row only when
+  one the text doesn't settle counts in the total alone. A board wipe can take every creature (everyone's, or every
+  opponent's); one that leaves some by kind, colour, size or choice is selective. Only a board wipe is ever called one. A kind has a row only when
   its count moves, and one that says what the total says replaces it. "This removes your last …" names the kind where it
   is known, only from 1 to 0, never when a commander is one; when the last board wipe leaves other mass removal behind,
   say what stays ("You'll have only a 1-damage sweeper left.").
@@ -395,11 +413,15 @@ around it uses the shared language.
   reason, or the counts Deck stats makes; with only the power reading over, no card is blamed. A line below its range
   never blames the card going out.
 - **A pair's heading** (Swap's shared job, a correction's problem) takes the left of the round's controls row from `lg`,
-  with the controls on its right and first in the DOM, to keep the height. The large cards narrow a little on a short
-  desktop window, never on phones.
+  with the controls on its right and first in the DOM, to keep the height; a correction's reason and numbers run under
+  both. The large cards narrow on a short desktop window, never on phones.
+- **Review's fundamentals** (lands, ramp, card advantage, removal, protection) are its largest rows from `lg`: a 32 px
+  icon, the name at `text-lg` with one line under it on what the job is (never a claim that the deck has enough), and the
+  count at `text-2xl`. A line that is off says so there instead.
 - **Review's "To review"** is in three groups (`issueGroups`): legality and bracket; mana, roles and the curve; card
-  types and optional differences, closed behind a disclosure that counts and names what it holds, and open only when it
-  is all there is. An empty group doesn't show, and one of the first two on its own has no heading.
+  types and optional differences, always closed behind a disclosure that counts and names what it holds, even when it
+  is all there is. An empty group doesn't show, and one of the first two on its own has no heading. From `lg` a row for
+  a counted line (short or over, colour sources included) draws its range bar between the words and Find.
 - **Tours** ([`lib/tours.ts`](../apps/web/src/lib/tours.ts), which also sets the capitals for key words):
   - A page that explains itself gets no tour.
   - Steps run top to bottom and light one element, never a whole sheet.

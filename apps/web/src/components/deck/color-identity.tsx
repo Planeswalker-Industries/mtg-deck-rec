@@ -30,8 +30,8 @@ export function ColorIdentity({
   className,
 }: {
   identity: ColorIdentityValue;
-  /** `lg` for a deck's colours read on their own, under its tile on /decks. */
-  size?: "md" | "lg";
+  /** `lg` for a deck's colours read on their own, under its tile on /decks; `bar` grows to it from `lg` (the deck bar). */
+  size?: "md" | "lg" | "bar";
   className?: string;
 }) {
   const keys = identity ? [...identity] : ["C"];
@@ -47,7 +47,7 @@ export function ColorIdentity({
           width={size === "lg" ? PIP_LG_PX : PIP_PX}
           height={size === "lg" ? PIP_LG_PX : PIP_PX}
           unoptimized
-          className={size === "lg" ? "size-6" : "size-[1.125rem]"}
+          className={size === "lg" ? "size-6" : cn("size-[1.125rem]", size === "bar" && "lg:size-6")}
         />
       ))}
     </span>

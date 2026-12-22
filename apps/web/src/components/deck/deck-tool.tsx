@@ -101,7 +101,7 @@ import { useDeckCoverage } from "./use-deck-coverage";
 import { CommanderPicker } from "@/components/rater/commander-picker";
 import { partnerFieldLabel } from "@/lib/labels";
 import { MAX_DECK_NAME_CHARS, MAX_DECKLIST_CHARS } from "@mtg/core/schemas";
-import { BUILD_DECK_HREF, MAX_DECK_FILE_BYTES, SEAL_BUTTON, TEXT_LINK, UPGRADE_DECK_HREF } from "@/lib/constants";
+import { BUILD_DECK_HREF, HEADING_RULE, MAX_DECK_FILE_BYTES, SEAL_BUTTON, TEXT_LINK, UPGRADE_DECK_HREF } from "@/lib/constants";
 import { collectionCounts } from "@/lib/deck-collection";
 import { getApis } from "@/lib/api/client";
 import { DECK_TOOL_RETURN_HREF, RESUME_PARAM, RESUME_ROUND, RESUME_SAVE, takePendingSave } from "@/lib/pending-save";
@@ -1667,8 +1667,8 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
                       {/* scroll-mt clears the sticky deck bar when "Pick cuts" brings the steps back into view. */}
                       <div id={STEPS_ID} className={ROUND_COLUMN}>
                         {/* Paper sheets on the wood, one per section: the tabs with Save, then the step (with this round's controls). */}
-                        <Sheet as="div" padding="compact" inset className="flex flex-col gap-3">
-                          {/* The tabs grow to fill the row. Save wraps under them only on screens narrower than 360 px. */}
+                        <Sheet as="div" padding="bar" inset className="flex flex-col gap-2">
+                          {/* The tabs share the row's start. Save wraps under them only on screens narrower than 360 px. */}
                           <div className="flex flex-wrap items-center gap-2">
                             <div className="min-w-0 flex-auto">
                               <JourneyStepper
@@ -1710,7 +1710,13 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
                               {onSwap ? (
                                 // As on a correction: from lg the pair's heading takes the left of the controls' row, to keep
                                 // the height. Below it, a seam sets the controls apart from the pair.
-                                <div className="flex flex-col gap-3 lg:grid lg:grid-cols-[minmax(0,1fr)_auto] lg:items-start lg:gap-x-4">
+                                <div
+                                  className={cn(
+                                    "flex flex-col gap-3 lg:grid lg:grid-cols-[minmax(0,1fr)_auto] lg:items-start lg:gap-x-4",
+                                    // The list view deals its heading with the pair, so there is none here to rule off.
+                                    view === "swipe" && cn(HEADING_RULE, "lg:pb-2"),
+                                  )}
+                                >
                                   <div className="border-b border-seam pb-2 lg:col-start-2 lg:row-start-1 lg:border-b-0 lg:pb-0">
                                     {roundControls}
                                   </div>

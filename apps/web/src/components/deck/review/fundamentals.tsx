@@ -5,11 +5,11 @@ import { COVERAGE, WIPE_KINDS, type CoverageCounts, type DeckStatsReport, type S
 import type { DeckEntry } from "@mtg/core/scoring";
 import { ChevronDown } from "lucide-react";
 import { cn } from "cn";
-import { FOCUS_RING, SUBSECTION_TITLE } from "@/lib/constants";
+import { FOCUS_RING, REGION_TITLE } from "@/lib/constants";
 import { CardStrip } from "./card-strip";
 import { ReviewDisclosure } from "./disclosure";
 import { FindButton, type Finder } from "./find-button";
-import { findLabel, landOdds, LANDS_LINE, LineIcon, lineDefinition, lineName, REMOVAL_ROLE_ID } from "./line-meta";
+import { findLabel, landOdds, LANDS_LINE, lineBlurb, LineIcon, lineDefinition, lineName, REMOVAL_ROLE_ID } from "./line-meta";
 import { lineStatus, LineTally, RangeBar, StatusNote } from "./range-bar";
 
 /** The deck's cards counted in a line, for its row's detail. */
@@ -24,12 +24,15 @@ export function StatRow({
   entries,
   find,
   extra,
+  feature = false,
 }: {
   line: StatLine;
   entries: readonly DeckEntry[];
   find: Finder | null;
   /** More for the detail: the Lands row's odds, Removal's two kinds and mass removal's own. */
   extra?: ReactNode;
+  /** A fundamental: from `lg` a larger icon, name and count, and one line on what the job is. */
+  feature?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const panelId = useId();
@@ -37,6 +40,7 @@ export function StatRow({
   const status = lineStatus(line);
   const off = status === "below" || status === "above";
   const name = lineName(line);
+  const blurb = feature && status === "in" ? lineBlurb(line) : undefined;
   return (
     <li className="flex flex-col">
       <button
@@ -47,16 +51,20 @@ export function StatRow({
         className={cn(
           FOCUS_RING,
           "grid min-h-11 w-full cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-x-3 gap-y-1 rounded-md py-2 text-left @xl:grid-cols-[auto_11rem_3rem_minmax(0,1fr)_auto]",
+          feature && "lg:py-1 lg:@xl:grid-cols-[auto_16rem_4rem_minmax(0,1fr)_auto]",
         )}
       >
         <span className="col-start-1 row-start-1 flex">
-          <LineIcon line={line} />
+          <LineIcon line={line} className={feature ? "lg:size-8 lg:text-foreground" : undefined} />
         </span>
         <span className="col-start-2 row-start-1 flex min-w-0 flex-col">
-          <span className="font-semibold">{name}</span>
+          <span className={cn("font-semibold", feature && "lg:text-lg lg:leading-tight")}>{name}</span>
           <StatusNote status={status} minimum={minimum} />
+          {blurb && <span className="hidden text-sm leading-snug text-muted-foreground lg:block">{blurb}</span>}
         </span>
-        <span className="col-start-3 row-start-1 text-right font-mono text-xl">{line.value}</span>
+        <span className={cn("col-start-3 row-start-1 text-right font-mono text-xl", feature && "lg:border-l lg:border-seam lg:text-2xl")}>
+          {line.value}
+        </span>
         <span className="col-span-3 col-start-2 row-start-2 block @xl:col-span-1 @xl:col-start-4 @xl:row-start-1">
           <RangeBar value={line.value} target={line.target} status={status} minimum={minimum} />
         </span>
@@ -96,18 +104,20 @@ export function StatRows({
   cardsFor,
   find,
   extraFor,
+  feature = false,
 }: {
   label: string;
   lines: readonly StatLine[];
   cardsFor: CardsFor;
   find: Finder | null;
   extraFor?: (line: StatLine) => ReactNode;
+  feature?: boolean;
 }) {
   return (
     <div className="@container">
       <ul aria-label={label} className="flex flex-col divide-y divide-seam">
         {lines.map((line) => (
-          <StatRow key={line.key} line={line} entries={cardsFor(line)} find={find} extra={extraFor?.(line)} />
+          <StatRow key={line.key} line={line} entries={cardsFor(line)} find={find} extra={extraFor?.(line)} feature={feature} />
         ))}
       </ul>
     </div>
@@ -182,7 +192,7 @@ export function Fundamentals({
     if (line.key === REMOVAL_ROLE_ID && coverage) return <CoverageNote coverage={coverage} />;
     return null;
   };
-  const rows = <StatRows label={title} lines={lines} cardsFor={cardsFor} find={find} extraFor={extraFor} />;
+  const rows = <StatRows label={title} lines={lines} cardsFor={cardsFor} find={find} extraFor={extraFor} feature={main} />;
   if (!main) {
     return (
       <ReviewDisclosure title={title} summary={rangeSummary(lines)}>
@@ -192,7 +202,7 @@ export function Fundamentals({
   }
   return (
     <section data-tour="review.fundamentals" aria-labelledby={heading} className="flex flex-col gap-2 border-t border-seam pt-4">
-      <h3 id={heading} className={SUBSECTION_TITLE}>
+      <h3 id={heading} className={REGION_TITLE}>
         {title}
       </h3>
       {rows}

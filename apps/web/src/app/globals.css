@@ -108,6 +108,7 @@
   --text-4xl--line-height: 1.1;
 
   --shadow-lift: var(--lift);
+  --shadow-card-rest: var(--card-rest);
   --shadow-card-edge: var(--card-edge);
   --ease-table: cubic-bezier(0.2, 0.7, 0.2, 1);
   /* An unknown-length job: about 1.4 s a pass reads as working without looking frantic. */
@@ -416,6 +417,8 @@ html[data-shuffling] [data-under-shroud] * {
   --gc: var(--brass-deep); /* champagne mist 700: amber */
   --gc-bg: var(--paper-recessed);
 
+  /* A large card lying on the paper (the compared pair): a tight contact shadow under a soft fall-off. */
+  --card-rest: 0 1px 2px rgb(19 17 17 / 0.55), 0 4px 8px -3px rgb(19 17 17 / 0.4), 0 20px 30px -14px rgb(19 17 17 / 0.55);
   /* A card in hand: dragged, dealt or passed. Resting surfaces have no shadow. */
   --lift: 0 14px 30px -14px rgb(19 17 17 / 0.55);
   /* The dark hairline under a card back lying on the paper (the shuffling deck). */
@@ -503,6 +506,14 @@ html[data-shuffling] [data-under-shroud] * {
   padding-inline: 1rem;
 }
 
+/* A shallow hollow in the paper: a track, a table's head, the strip a card's label sits on. Not a box for content. */
+@utility well {
+  background-color: color-mix(in oklch, var(--ink) 9%, transparent);
+  box-shadow:
+    inset 0 1px 3px color-mix(in oklch, var(--ink) 24%, transparent),
+    inset 0 -1px 0 color-mix(in oklch, var(--paper-raised) 70%, transparent);
+}
+
 @utility text-on-art {
   /* Keeps text legible over commander art (plates, the deck bar, card plates): one shadow to tune for all of them. */
   text-shadow: 0 1px 2px rgb(0 0 0 / 0.9);
@@ -549,6 +560,14 @@ html[data-shuffling] [data-under-shroud] * {
   box-shadow:
     0 1px 0 color-mix(in oklch, var(--wood-bar) 40%, transparent),
     0 12px 26px -10px color-mix(in oklch, var(--wood-bar) 85%, transparent);
+
+  /* In the deck workspace the sheets stand a little higher off the table, so the cards on them have somewhere to be. */
+  html[data-deck-workspace] & {
+    box-shadow:
+      0 1px 0 color-mix(in oklch, var(--wood-bar) 50%, transparent),
+      0 4px 8px -2px color-mix(in oklch, var(--wood-bar) 60%, transparent),
+      0 24px 40px -14px var(--wood-bar);
+  }
 
   &::before {
     content: "";

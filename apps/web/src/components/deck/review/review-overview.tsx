@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState, type FocusEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { CardId, CardSummary } from "@mtg/core/contract";
 import type { CoverageCounts, DeckStatsReport, ReviewIssue } from "@mtg/core/journey";
 import type { DeckEntry } from "@mtg/core/scoring";
 import { ArrowRight } from "lucide-react";
 import { cn } from "cn";
+import { bringClear } from "@/lib/bring-clear";
 import { SEAL_BUTTON, SEAL_OUTLINE_BUTTON } from "@/lib/constants";
 import type { Finder } from "./find-button";
 import { Fundamentals, type CardsFor } from "./fundamentals";
@@ -30,14 +31,6 @@ export type { CardsFor };
  * them (their height and a little over).
  */
 const CLEAR_OF_ACTIONS = "lg:[&_:is(a,button,[role=button])]:scroll-mb-36";
-
-/**
- * The browser leaves a focused control that is on screen where it is, under the stuck actions or not: a keyboard's focus
- * is brought clear by asking, which counts the control's scroll margin. A press of the pointer moves nothing.
- */
-const bringClear = ({ target }: FocusEvent<HTMLElement>) => {
-  if (target.matches(":focus-visible")) target.scrollIntoView({ block: "nearest" });
-};
 
 /**
  * Whether a box that sticks to the foot of the window is held there, over what runs on under it: it then touches the
@@ -89,8 +82,10 @@ export function ReviewMain({
   error: string | null;
 }) {
   return (
-    <div className="flex flex-col gap-4">
+    // The verdict's rule sits above the first part, which needs no seam of its own.
+    <div className="flex flex-col gap-4 [&>:first-child]:border-t-0 [&>:first-child]:pt-0">
       <ReviewIssues
+        lines={report?.stats ?? []}
         limits={report?.bracket.limits ?? []}
         issues={issues}
         illegalCards={illegalCards}
@@ -131,7 +126,7 @@ function ReviewActions({ onExploreSwaps, onFinish, row = false, className }: Act
       <button
         type="button"
         data-tour="review.explore"
-        className={cn(SEAL_BUTTON, "cursor-pointer", row && "flex-1")}
+        className={cn(SEAL_BUTTON, "cursor-pointer", row ? "flex-1" : "lg:min-h-14")}
         onClick={onExploreSwaps}
       >
         Explore swaps

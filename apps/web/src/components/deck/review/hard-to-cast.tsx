@@ -9,14 +9,14 @@ import { ZoomableCard } from "@/components/cards/card-zoom";
 import { DealtCard } from "@/components/cards/dealt-card";
 import { Button } from "@/components/ui/button";
 import { displayName } from "@/lib/cards";
-import { SUBSECTION_TITLE } from "@/lib/constants";
+import { REGION_TITLE } from "@/lib/constants";
 import { ColoursHelp } from "./colours-help";
 
 /** Cards shown before "Show all": the worst few say enough for a caution. */
 const HARD_TO_CAST_SHOWN = 3;
 /** A chance of 1, shown as a percentage. */
 const PERCENT = 100;
-/** A thumbnail's rendered size in px (w-16 h-12), Scryfall's art crop's shape or close to it. */
+/** A thumbnail's size in px below `xl` (w-16 h-12; w-20 h-14 above), Scryfall's art crop's shape or close to it. */
 const THUMB_PX = { width: 64, height: 48 } as const;
 
 /** The casting cautions whose card is on hand: every card shown shows its image. */
@@ -29,7 +29,14 @@ function Thumbnail({ card }: { card: CardSummary }) {
   return (
     <ZoomableCard card={card} className="shrink-0 rounded-md">
       {art ? (
-        <Image src={art} alt="" width={THUMB_PX.width} height={THUMB_PX.height} unoptimized className="h-12 w-16 rounded-md object-cover" />
+        <Image
+          src={art}
+          alt=""
+          width={THUMB_PX.width}
+          height={THUMB_PX.height}
+          unoptimized
+          className="h-12 w-16 rounded-md object-cover shadow-card-edge xl:h-14 xl:w-20"
+        />
       ) : (
         <DealtCard card={card} variant="small" alt="" sizes={`${THUMB_PX.height}px`} frameClassName="w-12" />
       )}
@@ -58,7 +65,7 @@ export function HardToCast({
     <section data-tour="review.hard-to-cast" aria-labelledby={heading} className="flex flex-col gap-2">
       <div className="flex items-center gap-2">
         <TriangleAlert aria-hidden className="size-5 shrink-0 text-warning" />
-        <h3 id={heading} className={`${SUBSECTION_TITLE} flex-1`}>
+        <h3 id={heading} className={`${REGION_TITLE} flex-1`}>
           {listed.length} hard to cast
         </h3>
         <ColoursHelp />
@@ -81,7 +88,7 @@ export function HardToCast({
                 )}
               </span>
               <span className="flex shrink-0 flex-col items-end">
-                <span className="font-mono text-lg">{Math.round(h.chance * PERCENT)}%</span>
+                <span className="font-mono text-lg lg:text-xl">{Math.round(h.chance * PERCENT)}%</span>
                 <span className="text-xs text-muted-foreground sm:text-sm">
                   Turn <span className="font-mono">{h.turn}</span>
                 </span>

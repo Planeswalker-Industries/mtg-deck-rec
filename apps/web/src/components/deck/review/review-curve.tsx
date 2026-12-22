@@ -1,7 +1,7 @@
 import { useId } from "react";
 import { CURVE_LINE, shownCardsOff, type DeckStatsReport } from "@mtg/core/journey";
 import { Check, EyeOff, TriangleAlert } from "lucide-react";
-import { SUBSECTION_TITLE } from "@/lib/constants";
+import { REGION_TITLE } from "@/lib/constants";
 import { FindButton, type Finder } from "./find-button";
 
 /** A column's full height, in percent. */
@@ -35,15 +35,18 @@ export function ReviewCurve({ curve, find }: { curve: DeckStatsReport["curve"]; 
   const Icon = state === "ignored" ? EyeOff : state === "ok" ? Check : TriangleAlert;
   const tone = state === "off" ? "text-warning" : "text-muted-foreground";
   return (
-    <section aria-labelledby={heading} className="flex flex-col gap-2 border-t border-seam pt-4">
-      <h3 id={heading} className={SUBSECTION_TITLE}>
-        Mana curve
-      </h3>
-      <p className="flex items-center gap-1.5 text-sm">
-        <Icon aria-hidden className={`size-3.5 shrink-0 ${tone}`} />
-        {curveStatus(curve)}
-      </p>
-      <div aria-hidden className="flex h-36 items-end gap-1.5 border-b border-seam pt-5">
+    <section aria-labelledby={heading} className="flex flex-col gap-2 border-t border-seam pt-4 lg:pt-3">
+      {/* One line from lg, which keeps the columns on screen. */}
+      <div className="flex flex-col gap-2 lg:flex-row lg:flex-wrap lg:items-baseline lg:justify-between lg:gap-x-4">
+        <h3 id={heading} className={REGION_TITLE}>
+          Mana curve
+        </h3>
+        <p className="flex items-center gap-1.5 text-sm">
+          <Icon aria-hidden className={`size-3.5 shrink-0 ${tone}`} />
+          {curveStatus(curve)}
+        </p>
+      </div>
+      <div aria-hidden className="flex h-36 items-end gap-1.5 border-b border-foreground/45 pt-5 lg:h-32 lg:gap-4">
         {bars.map((b) => (
           <div key={b.manaValue} className="relative h-full flex-1">
             <div

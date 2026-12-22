@@ -28,8 +28,9 @@ import { ArrowDown, ArrowRight, ArrowUp, Check, CircleAlert, TriangleAlert, type
 import { cn } from "cn";
 import { PriceTag } from "@/components/cards/buy-price";
 import { Button } from "@/components/ui/button";
+import { Medallion } from "@/components/ui/medallion";
 import { displayName } from "@/lib/cards";
-import { LABEL_TITLE, SECTION_TITLE } from "@/lib/constants";
+import { FOCAL_TITLE, HEADING_RULE, LABEL_TITLE } from "@/lib/constants";
 import { asOfSuffix, formatUsd } from "@/lib/format";
 import { useShownPrices } from "@/lib/shown-prices";
 
@@ -95,6 +96,8 @@ function To({ spoken = "to" }: { spoken?: string }) {
 
 /** A count is set as a number; where the deck stands against its bracket is a word. */
 const valueClass = (value: number | string) => (typeof value === "number" ? "font-mono" : "whitespace-nowrap");
+/** The "If you swap" column, tinted from its head to its last row. */
+const AFTER_COLUMN = "bg-foreground/6";
 
 function Row({
   label,
@@ -111,15 +114,38 @@ function Row({
   children?: ReactNode;
 }) {
   return (
-    <tr className="border-t border-seam align-top">
-      <th scope="row" className="py-2 pr-2 text-left font-normal">
+    <tr className={cn("border-t border-seam", strong && "bg-foreground/4")}>
+      <th scope="row" className={cn("px-2 text-left font-normal", strong ? "py-3" : "py-2")}>
         <span className="flex flex-col gap-0.5">
-          <span className={cn(strong && "font-semibold")}>{label}</span>
+          <span className={cn(strong && "text-lg leading-tight font-semibold")}>{label}</span>
           {children}
         </span>
       </th>
-      <td className={cn("py-2 pr-3 text-right", valueClass(from))}>{from}</td>
-      <td className={cn("py-2 text-right", valueClass(to))}>{to}</td>
+      <td
+        className={cn(
+          "py-2 pr-1 text-right align-middle",
+          strong ? "text-xl" : "text-base",
+          valueClass(from),
+          typeof from === "string" && (strong ? "text-base" : "text-sm"),
+        )}
+      >
+        {/* The arrow reads Now into If you swap; the headings say the same, so it is for the eye alone. */}
+        <span className="inline-flex items-center gap-2">
+          {from}
+          <ArrowRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+        </span>
+      </td>
+      <td
+        className={cn(
+          "px-2 py-2 text-center align-middle",
+          AFTER_COLUMN,
+          strong ? "text-2xl" : "text-xl",
+          valueClass(to),
+          typeof to === "string" && cn("font-semibold", strong ? "text-lg" : "text-sm"),
+        )}
+      >
+        {to}
+      </td>
     </tr>
   );
 }
@@ -192,12 +218,12 @@ function BracketRow({ before, after, listLimits }: { before: DeckStatsReport; af
   const { icon: Icon, tone } = BRACKET_LOOK[impact.state];
   return (
     <div className="flex flex-col gap-1">
-      <p className="flex items-center gap-1.5 text-sm font-semibold">
-        <Icon aria-hidden className={cn("size-4 shrink-0", tone)} strokeWidth={2.5} />
+      <p className="flex items-center gap-2 text-base font-semibold">
+        <Medallion icon={Icon} tone={tone} size="sm" />
         {impact.text}
       </p>
       {listLimits && impact.limits.length > 0 && (
-        <ul aria-label="Bracket limits this changes" className="flex flex-col gap-1">
+        <ul aria-label="Bracket limits this changes" className="flex flex-col gap-1 pl-10">
           {impact.limits.map((limit) => (
             <li key={limit.key}>
               <Note look={lookOf(limit.meaning, "down")}>{limit.text}</Note>
@@ -234,7 +260,7 @@ function Money({
   const asOf = out && into ? (out.asOf < into.asOf ? out.asOf : into.asOf) : null;
   const unknown = <span className="text-muted-foreground">Price unknown</span>;
   return (
-    <dl className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4 gap-y-2 border-t border-seam pt-4 text-sm">
+    <dl className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4 gap-y-2 border-t border-seam pt-4 text-sm [&>dd]:text-base">
       <dt>Price difference</dt>
       <dd className="text-right">
         {!difference ? (
@@ -248,7 +274,8 @@ function Money({
                 <span className="font-mono">{formatUsd(difference.usd)}</span> {difference.direction}
               </>
             )}
-            <span className="text-xs text-muted-foreground">{asOfSuffix(asOf)}</span>
+            {/* Its own line, so the two amounts end on the same edge. */}
+            <span className="block text-xs text-muted-foreground">{asOfSuffix(asOf)}</span>
           </>
         )}
       </dd>
@@ -270,6 +297,23 @@ function Money({
   );
 }
 
+/** A sentence's numbers ("4", "1,204", "3%"), split out to be set as numbers. */
+const NUMBERS = /(\d[\d,.]*%?)/;
+
+/** A sentence with its numbers in the number face and ink, so two cards' counts compare at a glance. */
+function Counted({ words }: { words: string }) {
+  return words.split(NUMBERS).map((part, i) =>
+    // Splitting on a capture puts the numbers at the odd places.
+    i % 2 === 1 ? (
+      <span key={i} className="font-mono text-foreground">
+        {part}
+      </span>
+    ) : (
+      part
+    ),
+  );
+}
+
 /** How widely each card is played, each naming the decks it was counted over. Never a good or bad thing by itself. */
 function Popularity({ cards }: { cards: readonly { card: CardSummary; words: string }[] }) {
   const heading = useId();
@@ -278,11 +322,13 @@ function Popularity({ cards }: { cards: readonly { card: CardSummary; words: str
       <h3 id={heading} className={LABEL_TITLE}>
         Popularity
       </h3>
-      <dl className="flex flex-col gap-2 text-sm">
+      <dl className="flex flex-col gap-2">
         {cards.map(({ card, words }) => (
-          <div key={card.id} className="flex flex-col gap-0.5">
-            <dt>{displayName(card)}</dt>
-            <dd className="text-muted-foreground">{words}</dd>
+          <div key={card.id} className="flex flex-col">
+            <dt className="text-sm font-semibold">{displayName(card)}</dt>
+            <dd className="text-sm text-muted-foreground">
+              <Counted words={words} />
+            </dd>
           </div>
         ))}
       </dl>
@@ -367,42 +413,44 @@ export function DeckImpact({
       className="flex flex-col gap-4"
     >
       {!inSheet && (
-        <h2 id={heading} data-tour={IMPACT_TOUR} className={SECTION_TITLE}>
+        <h2 id={heading} data-tour={IMPACT_TOUR} className={cn(FOCAL_TITLE, HEADING_RULE)}>
           Deck impact
         </h2>
       )}
       {hasRows && (
-        <table className="w-full border-collapse text-sm">
-          <caption className="sr-only">
-            If you swap {displayName(target)} for {displayName(incoming)}
-          </caption>
-          <thead>
-            <tr className="text-xs text-muted-foreground">
-              <th scope="col" className="pb-1 text-left font-normal">
-                <span className="sr-only">Stat</span>
-              </th>
-              <th scope="col" className="w-px pr-3 pb-1 text-right font-normal whitespace-nowrap">
-                Now
-              </th>
-              <th scope="col" className="w-px pb-1 text-right font-normal whitespace-nowrap">
-                If you swap
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {problem && <ProblemRow problem={problem} />}
-            {limits.map((move) => (
-              <LimitRow key={move.key} move={move} />
-            ))}
-            {manaValue && <Row label="Mana value" from={manaValue.from} to={manaValue.to} />}
-            {lines.map((change) => (
-              <StatRow key={change.key} change={change} />
-            ))}
-            {covered.map((change) => (
-              <CoverageRow key={change.key} change={change} />
-            ))}
-          </tbody>
-        </table>
+        <div className="overflow-hidden rounded-lg border border-seam">
+          <table className="w-full border-collapse text-sm">
+            <caption className="sr-only">
+              If you swap {displayName(target)} for {displayName(incoming)}
+            </caption>
+            <thead>
+              <tr className="font-semibold">
+                <th scope="col" className="bg-foreground/10 px-2 py-1.5 text-left font-semibold">
+                  <span className="sr-only">Stat</span>
+                </th>
+                <th scope="col" className="w-px bg-foreground/10 py-1.5 pr-7 pl-1 text-right font-semibold whitespace-nowrap">
+                  Now
+                </th>
+                <th scope="col" className="w-px bg-foreground/15 px-2 py-1.5 text-center font-semibold whitespace-nowrap">
+                  If you swap
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {problem && <ProblemRow problem={problem} />}
+              {limits.map((move) => (
+                <LimitRow key={move.key} move={move} />
+              ))}
+              {manaValue && <Row label="Mana value" from={manaValue.from} to={manaValue.to} />}
+              {lines.map((change) => (
+                <StatRow key={change.key} change={change} />
+              ))}
+              {covered.map((change) => (
+                <CoverageRow key={change.key} change={change} />
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
       {stats ? (
         <div className="flex flex-col gap-2">
@@ -414,17 +462,9 @@ export function DeckImpact({
       ) : (
         note && <p className="text-sm text-muted-foreground">{note}</p>
       )}
-      <Money target={target} incoming={incoming} owned={hasCollection && owned} heldElsewhere={heldElsewhere} />
-      {popularity && (
-        <Popularity
-          cards={[
-            { card: target, words: popularityText(popularity.outgoing, commanderName) },
-            { card: incoming, words: popularityText(popularity.incoming, commanderName) },
-          ]}
-        />
-      )}
+      {/* With the stats they open, ahead of the money. */}
       {(onAllStats || otherAreas > 0) && (
-        <div className="flex flex-col items-start">
+        <div className="-mt-2 flex flex-col items-start">
           {onAllStats && (
             <Button type="button" variant="link" size="lg" className="px-0" onClick={onAllStats}>
               View all deck stats
@@ -436,6 +476,15 @@ export function DeckImpact({
             </p>
           )}
         </div>
+      )}
+      <Money target={target} incoming={incoming} owned={hasCollection && owned} heldElsewhere={heldElsewhere} />
+      {popularity && (
+        <Popularity
+          cards={[
+            { card: target, words: popularityText(popularity.outgoing, commanderName) },
+            { card: incoming, words: popularityText(popularity.incoming, commanderName) },
+          ]}
+        />
       )}
     </section>
   );

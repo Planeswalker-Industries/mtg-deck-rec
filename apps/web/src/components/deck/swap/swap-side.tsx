@@ -2,7 +2,8 @@
 
 import { Button } from "@/components/ui/button";
 import { Sheet } from "@/components/ui/sheet";
-import { SECTION_TITLE } from "@/lib/constants";
+import { cn } from "cn";
+import { FOCAL_TITLE, HEADING_RULE } from "@/lib/constants";
 import { DeckImpact } from "./deck-impact";
 import type { SwapImpact } from "./use-swap-impact";
 
@@ -27,7 +28,7 @@ export function SwapSide({
         <DeckImpact {...impact} onAllStats={onAllStats} />
       ) : (
         <div className="flex flex-col gap-2">
-          <h2 className={SECTION_TITLE}>Deck impact</h2>
+          <h2 className={cn(FOCAL_TITLE, HEADING_RULE)}>Deck impact</h2>
           {/* The list deals a card when one is tapped; the swipe view has none only while loading or with none left. */}
           <p className="text-sm text-muted-foreground">{listView ? "Pick a card to compare." : "Nothing to compare yet."}</p>
           {onAllStats && (

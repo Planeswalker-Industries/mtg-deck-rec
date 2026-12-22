@@ -1,6 +1,7 @@
 import { ILLEGAL_ISSUE, type DeckStatsReport, type ReviewIssue } from "@mtg/core/journey";
 import { ArrowDown, ArrowUp } from "lucide-react";
-import { SECTION_TITLE } from "@/lib/constants";
+import { cn } from "cn";
+import { FOCAL_TITLE } from "@/lib/constants";
 import { LEGAL_LINE, shortfallNote } from "./line-meta";
 import { lineStatus, LineTally, statusWords } from "./range-bar";
 import { issueWords } from "./review-issues";
@@ -40,9 +41,15 @@ export function CorrectionHeading({
   // A legality issue's detail only says a card isn't allowed, which the reason says of this one.
   const detail = line === LEGAL_LINE && reason !== null ? "" : (words?.detail ?? "");
   return (
-    <div className="flex flex-col gap-1">
-      <h2 className={SECTION_TITLE}>{stat?.label ?? words?.title ?? fallback}</h2>
-      <div aria-live="polite" aria-atomic className="flex flex-col gap-1 text-sm">
+    // From lg the two parts are the caller's grid cells: the name beside the round's controls, what follows under both.
+    <div className="flex flex-col gap-1 lg:contents">
+      <h2 className={cn(FOCAL_TITLE, "lg:col-start-1 lg:row-start-1 lg:self-center")}>{stat?.label ?? words?.title ?? fallback}</h2>
+      {/* The reason and the numbers then share a line where there is room, which keeps the cards large. */}
+      <div
+        aria-live="polite"
+        aria-atomic
+        className="flex flex-col gap-1 text-sm lg:col-span-2 lg:row-start-2 lg:flex-row lg:flex-wrap lg:gap-x-4 lg:text-base"
+      >
         {reason !== null && (
           <p className="flex items-start gap-1.5">
             {blamesOut && arrow}

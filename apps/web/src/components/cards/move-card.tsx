@@ -3,6 +3,7 @@ import { ArrowLeftRight, ChevronLeft, ChevronRight } from "lucide-react";
 import type { CardSummary } from "@mtg/core/contract";
 import { cn } from "cn";
 import { Button } from "@/components/ui/button";
+import { CARD_CORNERS } from "@/lib/constants";
 import { displayName } from "@/lib/cards";
 import { CardImage } from "./card-image";
 import { ZoomableCard } from "./card-zoom";
@@ -23,13 +24,19 @@ const BROWSE_OUT = { group: "Cards to take out", previous: "Previous card to tak
 
 /**
  * The card's width, and its image's `sizes`: the usual one, and the compared pair's (Swap, a correction). From `lg` the
- * pair's narrows with a shorter window, so three comparison sentences and "Why this suggestion?" still sit above the
- * buttons on a 900 px tall one: 38rem is about what the screen holds beside the card, 0.72 a card's width to its height.
+ * pair's card (`--pair-card`, set by `PAIR_VARS`) is as large as the window's height allows.
  */
 const MOVE_CARD = "max-w-28 sm:max-w-52";
 const CARD_SIZES = "(max-width: 640px) 40vw, 208px";
-export const MOVE_CARD_LARGE = "max-w-28 sm:max-w-56 lg:max-w-[clamp(12rem,calc((100dvh-38rem)*0.72),14rem)]";
-export const LARGE_CARD_SIZES = "(max-width: 640px) 40vw, 224px";
+export const MOVE_CARD_LARGE = "max-w-28 sm:max-w-56 lg:max-w-(--pair-card)";
+export const LARGE_CARD_SIZES = "(max-width: 640px) 40vw, 320px";
+/**
+ * The compared pair's card width from `lg`: the window's height less what the screen holds besides the card
+ * (`--pair-chrome`, more on a correction, whose heading is taller), times a card's width to its height (488 / 680).
+ * That keeps the sentences and "Why this suggestion?" above the stuck buttons. 12rem is the least that still reads as the
+ * focal point on a short window, 20rem the most before the pair outgrows its sheet.
+ */
+export const PAIR_VARS = "lg:[--pair-card:clamp(12rem,calc((100dvh-var(--pair-chrome,34.5rem))*0.7176),20rem)]";
 
 export interface MoveBrowse {
   canPrevious: boolean;
@@ -67,6 +74,8 @@ export function MoveCard({
   deal = true,
   label,
   large = false,
+  meta,
+  variant = "normal",
 }: {
   card: CardSummary;
   side: "out" | "in";
@@ -79,11 +88,15 @@ export function MoveCard({
   deal?: boolean;
   label?: string;
   large?: boolean;
+  /** `large`: the card's cost and price, on one line with its name where they fit. */
+  meta?: ReactNode;
+  /** The image to load: `large` where the card is shown bigger than 244 px (`usePairVariant`). */
+  variant?: "normal" | "large";
 }) {
   const word = label ?? (side === "out" ? "Out" : "In");
   const face = {
     card,
-    variant: "normal",
+    variant,
     alt: `${word}: ${card.name}`,
     sizes: large ? LARGE_CARD_SIZES : CARD_SIZES,
     eager: true,
@@ -98,7 +111,14 @@ export function MoveCard({
         role={browse ? "group" : undefined}
         aria-label={browse ? names.group : undefined}
         // A label of its own is longer than "Out": on a phone the ‹ › sit closer to it.
-        className={cn("grid min-h-11 w-full grid-cols-[1fr_auto_1fr] items-center", label === undefined ? "gap-2" : "gap-1 sm:gap-2")}
+        className={cn(
+          "grid min-h-11 w-full grid-cols-[1fr_auto_1fr] items-center",
+          label === undefined ? "gap-2" : "gap-1 sm:gap-2",
+          // The pair's label sits on a strip as wide as its card, ‹ › at the strip's ends.
+          // From lg the strip is 36 px, to leave the card the height; ‹ › still take their 44 px tap. The label takes what
+          // the ‹ › leave and wraps there, so at large text sizes it never pushes the strip past its column.
+          large && "well grid-cols-[auto_minmax(0,1fr)_auto] rounded-lg px-1 sm:max-w-56 lg:min-h-9 lg:max-w-(--pair-card)",
+        )}
       >
         {browse && (
           <Button
@@ -108,7 +128,7 @@ export function MoveCard({
             // aria-disabled rather than disabled, so the button keeps focus as it reaches the first option.
             aria-disabled={!browse.canPrevious}
             onClick={browse.onPrevious}
-            className={cn("justify-self-end", BROWSE_BUTTON)}
+            className={cn(large ? "justify-self-start" : "justify-self-end", BROWSE_BUTTON)}
           >
             <ChevronLeft aria-hidden className="size-4" />
           </Button>
@@ -116,6 +136,7 @@ export function MoveCard({
         <span
           className={cn(
             "col-start-2 text-sm font-semibold",
+            large && "min-w-0 wrap-anywhere sm:text-base",
             // A label of its own wraps rather than push its column wider on the narrowest phones.
             label === undefined ? cn("tracking-wide uppercase", side === "out" ? "text-cut" : "text-add") : "text-center leading-tight",
           )}
@@ -130,7 +151,7 @@ export function MoveCard({
             aria-label={names.next}
             aria-disabled={!browse.canNext}
             onClick={browse.onNext}
-            className={cn("justify-self-start", BROWSE_BUTTON)}
+            className={cn(large ? "justify-self-end" : "justify-self-start", BROWSE_BUTTON)}
           >
             <ChevronRight aria-hidden className="size-4" />
           </Button>
@@ -138,14 +159,26 @@ export function MoveCard({
       </div>
       {nav !== undefined && <div className="-my-1.5 flex min-h-11 items-center justify-center">{nav}</div>}
       {/* The width is capped so both cards, the chips and the buttons fit a phone above the Deck stats footer. */}
-      <div data-tour={tourTarget} {...swipe} className={cn("relative w-full", large ? MOVE_CARD_LARGE : MOVE_CARD, swipe?.className)}>
+      <div
+        data-tour={tourTarget}
+        {...swipe}
+        className={cn("relative w-full", large ? cn(MOVE_CARD_LARGE, CARD_CORNERS, "shadow-card-rest") : MOVE_CARD, swipe?.className)}
+      >
         <ZoomableCard card={card}>
           {/* The journey's cards turn over on every browse, a cached face included (owner, 2026-12-10). */}
           {deal ? <DealtCard {...face} alwaysTurn /> : <CardImage {...face} />}
         </ZoomableCard>
         {owned && <OwnedCorner />}
       </div>
-      <p className="w-full text-center text-sm leading-tight font-semibold text-balance">{displayName(card)}</p>
+      {large ? (
+        // Phones keep the name over its cost and price on both cards, so the two stay level.
+        <div className="flex w-full flex-col items-center gap-0.5 sm:flex-row sm:flex-wrap sm:justify-center sm:gap-x-2.5">
+          <p className="text-center text-sm leading-tight font-semibold text-balance lg:text-base">{displayName(card)}</p>
+          {meta}
+        </div>
+      ) : (
+        <p className="w-full text-center text-sm leading-tight font-semibold text-balance">{displayName(card)}</p>
+      )}
       {note && <div className="flex flex-col items-center gap-0.5 text-center text-xs text-muted-foreground">{note}</div>}
     </div>
   );
@@ -163,11 +196,19 @@ export function BrowseCount({ word, index, count }: { word: string; index: numbe
 
 /** The row that holds a swap: the card going out, the swap mark, the card coming in. */
 export const MOVE_PAIR_GRID = "grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-start gap-2 sm:gap-3";
+/**
+ * The compared pair's row: from `lg` one centred composition, each column a little wider than its card (for the name's
+ * line) with the swap mark between, rather than two cards at the far ends of the sheet.
+ */
+export const MOVE_PAIR_GRID_LARGE = cn(
+  MOVE_PAIR_GRID,
+  "lg:grid-cols-[minmax(0,calc(var(--pair-card)+2rem))_auto_minmax(0,calc(var(--pair-card)+2rem))] lg:justify-center lg:gap-4",
+);
 
 /**
  * The swap mark between the two cards (the Swap button's icon): brass, as decoration on paper, since it does nothing
  * when pressed. Centred on the row's height, which puts it about level with the middle of the cards.
  */
-export function SwapMark() {
-  return <ArrowLeftRight aria-hidden className="size-5 self-center text-brass" strokeWidth={2.25} />;
+export function SwapMark({ large = false }: { large?: boolean }) {
+  return <ArrowLeftRight aria-hidden className={cn("size-5 self-center text-brass", large && "lg:size-10")} strokeWidth={2.25} />;
 }

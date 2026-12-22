@@ -13,6 +13,8 @@ import { Sheet } from "@/components/ui/sheet";
 import { useCardRules } from "@/lib/card-rules";
 import { useCardTagsRequest } from "@/lib/card-tags";
 import { displayName } from "@/lib/cards";
+import { bringClear } from "@/lib/bring-clear";
+import { HEADING_RULE } from "@/lib/constants";
 import { asOfSuffix, formatUsd } from "@/lib/format";
 import { BudgetButton, overBudget, type RoundBudget } from "../deck-stats/budget-row";
 import { Mark } from "../deck-stats/level";
@@ -38,7 +40,7 @@ import { useReviewOverview } from "./use-review-overview";
  * Below lg the bar with Review's two actions covers the foot of the window: what a keyboard moves to in the sheets
  * scrolls clear of it (the bar's height and a little over).
  */
-const CLEAR_OF_BAR = "max-lg:[&_:is(a,button)]:scroll-mb-24";
+const CLEAR_OF_BAR = "max-lg:[&_:is(a,button,[role=button])]:scroll-mb-24";
 
 /** The round's money under Review's actions, in the Budget dialog's words and TCGplayer's estimates, with its gear. */
 function BudgetRow({ money }: { money: RoundBudget }) {
@@ -145,7 +147,11 @@ function FixPair({ fix, hasCollection, correction }: { fix: Fix; hasCollection: 
 
   return (
     <>
-      <section aria-label="Review: one card out, one card in" className="mx-auto flex w-full max-w-3xl flex-col gap-3 lg:max-w-none">
+      {/* A correction's heading is taller than Swap's (the problem, why, the numbers): its cards allow for that. */}
+      <section
+        aria-label="Review: one card out, one card in"
+        className="mx-auto flex w-full max-w-3xl flex-col gap-3 lg:max-w-none lg:[--pair-chrome:35rem]"
+      >
         <PairView
           tour="fix"
           // The trade the tour reads out: the pair, what changes and its two buttons.
@@ -306,13 +312,25 @@ export function FixPhase({
 
   return (
     <div className={SIDE_SHEETS}>
-      <Sheet as="div" padding="compact" inset className={cn("flex min-w-0 flex-col gap-3", !correcting && CLEAR_OF_BAR)}>
+      <Sheet
+        as="div"
+        padding="compact"
+        inset
+        className={cn("flex min-w-0 flex-col gap-3", !correcting && CLEAR_OF_BAR)}
+        onFocus={correcting ? undefined : bringClear}
+      >
         {/*
           From lg the heading (the verdict, or a correction's problem) takes the left of this row and the round's controls
           its right, to keep the height. The controls stay first in the DOM at every width, and in the same place in the
           tree as the views change, so a button the keyboard is on keeps its focus.
         */}
-        <div className="flex flex-col gap-3 lg:grid lg:grid-cols-[minmax(0,1fr)_auto] lg:items-start lg:gap-x-4">
+        <div
+          className={cn(
+            HEADING_RULE,
+            "flex flex-col gap-3 lg:grid lg:grid-cols-[minmax(0,1fr)_auto] lg:items-start lg:gap-x-4",
+            correcting && "lg:gap-y-1 lg:pb-2",
+          )}
+        >
           {/* A correction's way back shares the round's controls row, so the pair keeps the height: the margin lets its
               44 px target overlap the row's padding. */}
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-seam pb-2 lg:col-start-2 lg:row-start-1 lg:border-b-0 lg:pb-0">
@@ -328,7 +346,8 @@ export function FixPhase({
           <p role="status" className={fix.endedText ? "text-sm lg:col-span-2 lg:row-start-2" : "sr-only"}>
             {fix.endedText}
           </p>
-          <div className="min-w-0 lg:col-start-1 lg:row-start-1">
+          {/* A correction's heading places its own two parts on the grid (`lg:contents`). */}
+          <div className={cn("min-w-0 lg:col-start-1 lg:row-start-1", correcting && "lg:contents")}>
             {fix.correction !== null ? (
               <CorrectionHeading
                 line={fix.correction}

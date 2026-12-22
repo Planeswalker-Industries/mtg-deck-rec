@@ -1,17 +1,17 @@
 import { useId, type ReactNode } from "react";
 import { limitOver, limitUseText, type BracketLimitUse } from "@mtg/core/commander";
-import { issueGroups, type IssueGroup, type ReviewIssue } from "@mtg/core/journey";
+import { issueGroups, type IssueGroup, type ReviewIssue, type StatLine } from "@mtg/core/journey";
 import type { DeckEntry } from "@mtg/core/scoring";
 import { ArrowDown, ArrowUp, CircleAlert, TriangleAlert, type LucideIcon } from "lucide-react";
 import { cn } from "cn";
 import { Button } from "@/components/ui/button";
-import { LABEL_TITLE, SUBSECTION_TITLE } from "@/lib/constants";
+import { LABEL_TITLE, REGION_TITLE } from "@/lib/constants";
 import { PanelError } from "../panel-state";
 import { CardStrip } from "./card-strip";
 import { ReviewDisclosure } from "./disclosure";
 import { FindButton, type Finder } from "./find-button";
 import { findLabel, LEGAL_LINE, shortfallNote } from "./line-meta";
-import { statusWords } from "./range-bar";
+import { lineStatus, RangeBar, statusWords } from "./range-bar";
 
 const GROUP_TITLES: Readonly<Record<IssueGroup, string>> = {
   rules: "Legality and bracket",
@@ -99,7 +99,18 @@ function groupSummary(issues: readonly ReviewIssue[]): string {
   return `${issues.length} · ${names.join(", ")}${more > 0 ? ` and ${more} more` : ""}`;
 }
 
+/** A short or over line's bar in its row, from lg: the words give the range, so the bar has no caption. */
+function IssueBar({ line }: { line: StatLine }) {
+  return (
+    <div className="hidden w-44 lg:block xl:w-56">
+      <RangeBar value={line.value} target={line.target} status={lineStatus(line)} minimum={line.group === "colours"} caption={false} />
+    </div>
+  );
+}
+
 interface IssueListProps {
+  /** Deck stats' lines, whose counts and ranges a short or over issue draws. */
+  lines: readonly StatLine[];
   issues: readonly ReviewIssue[];
   limits: readonly BracketLimitUse[];
   /** The cards that aren't legal in the deck, shown under their issue. */
@@ -108,31 +119,38 @@ interface IssueListProps {
 }
 
 /** `sayOptional` is off under a heading that already says it. */
-function IssueList({ issues, limits, illegalCards, find, sayOptional }: IssueListProps & { sayOptional: boolean }) {
+function IssueList({ issues, lines, limits, illegalCards, find, sayOptional }: IssueListProps & { sayOptional: boolean }) {
   return (
     <ul className="flex flex-col divide-y divide-seam">
       {issues.map((issue) => {
         const { title, detail, icon: Icon, tone } = issueWords(issue, limits);
         const action = issueAction(issue);
         const note = issue.kind === "below" ? shortfallNote(issue.key) : null;
+        // Legality, bracket and curve rows keep to their own words; only a counted line has a bar to show.
+        const line = issue.kind === "below" || issue.kind === "above" ? lines.find((l) => l.key === issue.key) : undefined;
+        const button =
+          action && find ? (
+            <FindButton find={find} lineKey={action.lineKey} label={action.label} />
+          ) : issue.kind === "short" && find?.addCards ? (
+            <Button type="button" variant="outline" size="lg" onClick={find.addCards}>
+              Add cards
+            </Button>
+          ) : null;
         return (
           <li key={`${issue.kind}:${issue.key}`} className="flex flex-col gap-2 py-2">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-              <Icon aria-hidden className={cn("size-5 shrink-0", tone)} />
+              <Icon aria-hidden className={cn("size-5 shrink-0 lg:size-6", tone)} />
               <div className="flex min-w-0 flex-1 basis-48 flex-col">
-                <span className="font-semibold">
+                <span className="font-semibold lg:text-lg lg:leading-snug">
                   {title}
                   {sayOptional && issue.optional && <span className="text-xs font-normal text-muted-foreground"> · Optional</span>}
                 </span>
                 <span className="text-sm text-muted-foreground">{detail}</span>
                 {note && <span className="text-sm">{note}</span>}
               </div>
-              {action && find && <FindButton find={find} lineKey={action.lineKey} label={action.label} />}
-              {issue.kind === "short" && find?.addCards && (
-                <Button type="button" variant="outline" size="lg" onClick={find.addCards}>
-                  Add cards
-                </Button>
-              )}
+              {line && <IssueBar line={line} />}
+              {/* From lg one column for the buttons, so the bars before them line up. */}
+              {button && <div className="lg:flex lg:w-44 lg:justify-end">{button}</div>}
             </div>
             {issue.kind === "illegal" && illegalCards.length > 0 && <CardStrip entries={illegalCards} label="Cards not legal here" />}
           </li>
@@ -148,7 +166,7 @@ function OpenGroup({ title, children }: { title: string | null; children: ReactN
   if (title === null) return children;
   return (
     <section aria-labelledby={heading} className="flex flex-col gap-1">
-      <h4 id={heading} className={LABEL_TITLE}>
+      <h4 id={heading} className={cn(LABEL_TITLE, "lg:text-base")}>
         {title}
       </h4>
       {children}
@@ -158,10 +176,11 @@ function OpenGroup({ title, children }: { title: string | null; children: ReactN
 
 /**
  * What to look at, in its groups, each line with its way to a correction. Card types and optional differences are
- * closed until asked for, unless they are all there is: a verdict with nothing under it would be a dead end.
+ * always closed until asked for, even when they are all there is: the row counts and names what it holds.
  */
 export function ReviewIssues({
   issues,
+  lines,
   limits,
   illegalCards,
   find,
@@ -169,6 +188,7 @@ export function ReviewIssues({
   error,
 }: {
   issues: readonly ReviewIssue[];
+  lines: readonly StatLine[];
   limits: readonly BracketLimitUse[];
   /** The cards that aren't legal in the deck, shown under their issue. */
   illegalCards: readonly DeckEntry[];
@@ -182,12 +202,12 @@ export function ReviewIssues({
   if (issues.length === 0) return null;
   const tradable = issues.some((issue) => issueAction(issue) !== null);
   const groups = issueGroups(issues);
-  const list = { limits, illegalCards, find };
+  const list = { lines, limits, illegalCards, find };
   return (
     <section data-tour="review.issues" aria-labelledby={heading} className="flex flex-col gap-2 border-t border-seam pt-4">
       {/* Every fix at once sits with the heading: under a long list it would be the last thing found. */}
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-        <h3 id={heading} className={SUBSECTION_TITLE}>
+        <h3 id={heading} className={REGION_TITLE}>
           To review
         </h3>
         {tradable && preview && (
@@ -200,13 +220,7 @@ export function ReviewIssues({
       <div className="flex flex-col gap-4">
         {groups.map((part) =>
           part.group === "optional" ? (
-            <ReviewDisclosure
-              key={part.group}
-              nested
-              title={GROUP_TITLES[part.group]}
-              summary={groupSummary(part.issues)}
-              startsOpen={groups.length === 1}
-            >
+            <ReviewDisclosure key={part.group} nested title={GROUP_TITLES[part.group]} summary={groupSummary(part.issues)}>
               <IssueList {...list} issues={part.issues} sayOptional={false} />
             </ReviewDisclosure>
           ) : (

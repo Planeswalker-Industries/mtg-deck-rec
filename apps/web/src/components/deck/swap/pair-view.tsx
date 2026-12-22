@@ -6,12 +6,15 @@
  */
 import type { ReactNode } from "react";
 import { ArrowLeftRight } from "lucide-react";
+import { cn } from "cn";
 import type { CardSummary } from "@mtg/core/contract";
 import { BuyPrice } from "@/components/cards/buy-price";
 import { DecisionButtons } from "@/components/cards/card-panel";
 import { ManaCost } from "@/components/cards/mana-cost";
-import { MOVE_PAIR_GRID, MoveCard, SwapMark, type MoveBrowse } from "@/components/cards/move-card";
+import { MOVE_PAIR_GRID_LARGE, MoveCard, PAIR_VARS, SwapMark, type MoveBrowse } from "@/components/cards/move-card";
 import type { BrowseSwipeBind } from "@/components/cards/use-browse-swipe";
+import { usePairVariant } from "@/components/cards/use-pair-variant";
+import { bringClear } from "@/lib/bring-clear";
 import { displayName } from "@/lib/cards";
 
 /** The words over the two cards. */
@@ -31,7 +34,8 @@ export interface ComparedSide {
 }
 
 /** One of the pair: large, to be read, with its printed cost and its price under its name. */
-export function ComparedCard({ side, card, note, ...shown }: ComparedSide & { side: "out" | "in" }) {
+export function ComparedCard({ side, card, ...shown }: ComparedSide & { side: "out" | "in" }) {
+  const variant = usePairVariant();
   return (
     <MoveCard
       {...shown}
@@ -39,14 +43,12 @@ export function ComparedCard({ side, card, note, ...shown }: ComparedSide & { si
       side={side}
       label={side === "out" ? IN_DECK_LABEL : SUGGESTED_LABEL}
       large
-      note={
-        <>
-          <div className="flex flex-wrap items-center justify-center gap-x-2 text-sm text-foreground">
-            <ManaCost cost={card.manaCost} />
-            <BuyPrice price={card.price} cardId={card.id} />
-          </div>
-          {note}
-        </>
+      variant={variant}
+      meta={
+        <span className="flex flex-wrap items-center justify-center gap-x-2 text-sm text-foreground">
+          <ManaCost cost={card.manaCost} />
+          <BuyPrice price={card.price} cardId={card.id} />
+        </span>
       }
     />
   );
@@ -74,27 +76,36 @@ export function PairView({
   onSwap: () => void;
 }) {
   return (
-    <div data-tour={tradeTour} className="flex flex-col gap-3">
-      <div aria-live="polite" data-tour={`${tour}.pair`} className={MOVE_PAIR_GRID}>
+    <div data-tour={tradeTour} className={cn("flex flex-col gap-3 lg:gap-2", PAIR_VARS)}>
+      {/* The cards and their prices scroll clear of the two answers stuck below when a keyboard reaches them. */}
+      <div
+        aria-live="polite"
+        data-tour={`${tour}.pair`}
+        className={cn(MOVE_PAIR_GRID_LARGE, "[&_:is(button,[role=button])]:scroll-mb-24")}
+        onFocus={bringClear}
+      >
         <ComparedCard side="out" {...outgoing} />
-        <SwapMark />
+        <SwapMark large />
         <ComparedCard side="in" {...incoming} />
       </div>
       {comparison}
       {/* Stuck above the docked bar where the pair and its sentences run past the screen, so both answers stay in
           reach. */}
       <div className="paper-ground sticky bottom-[var(--deck-stats-dock,0px)] z-20 -my-2 py-2">
-        <DecisionButtons
-          tone="primary"
-          tour={tour}
-          pass={{ ...pass, icon: null }}
-          accept={{
-            word: "Swap cards",
-            label: `Swap cards: ${displayName(incoming.card)} in, ${displayName(outgoing.card)} out`,
-            icon: ArrowLeftRight,
-            onClick: onSwap,
-          }}
-        />
+        {/* From lg the two answers are as wide as the pair they answer for, under it. */}
+        <div className="lg:mx-auto lg:w-full lg:max-w-[calc(var(--pair-card)*2+10rem)]">
+          <DecisionButtons
+            tone="primary"
+            tour={tour}
+            pass={{ ...pass, icon: null }}
+            accept={{
+              word: "Swap cards",
+              label: `Swap cards: ${displayName(incoming.card)} in, ${displayName(outgoing.card)} out`,
+              icon: ArrowLeftRight,
+              onClick: onSwap,
+            }}
+          />
+        </div>
       </div>
     </div>
   );

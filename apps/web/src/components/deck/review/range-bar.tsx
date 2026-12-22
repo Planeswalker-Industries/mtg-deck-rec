@@ -77,7 +77,13 @@ export function RangeBar({
   target,
   status,
   minimum = false,
-}: Pick<StatLine, "value" | "target"> & { status: LineStatus; minimum?: boolean }) {
+  caption = true,
+}: Pick<StatLine, "value" | "target"> & {
+  status: LineStatus;
+  minimum?: boolean;
+  /** Off where the words beside the bar already give the range (Review's "To review"). */
+  caption?: boolean;
+}) {
   const { low, high } = ringRange(target, minimum);
   const axisMax = Math.max(1, Math.ceil(Math.max(high ?? low, value, target) * AXIS_HEADROOM));
   const at = (n: number) => Math.min(PERCENT, Math.max(0, (n / axisMax) * PERCENT));
@@ -87,35 +93,41 @@ export function RangeBar({
     <span className="flex flex-col gap-0.5">
       {/* The padding is half the turned diamond, so it is whole at either end of the axis. */}
       <span aria-hidden className="block px-2 py-1">
-        {/* The track is ink rather than a tan fill, which reads as one of the paper's stains. The band is the green of a
-            check that passes; its edge carries the contrast against the track, and it stands a step taller. */}
-        <span className="relative block h-2 rounded-full bg-foreground/10">
+        {/* The track is a hollow of ink rather than a tan fill, which reads as one of the paper's stains. The band is the
+            green of a check that passes, laid in it; its edge carries the contrast. */}
+        <span className="well relative block h-3 rounded-full">
           {high !== null && (
             <span
-              className="absolute -inset-y-0.5 rounded-xs border border-success/80 bg-success/20"
+              className="absolute inset-y-0 rounded-xs border border-success bg-success/30"
               style={{ left: `${at(low)}%`, width: `${at(high) - at(low)}%` }}
             />
           )}
           <span
-            className="absolute -inset-y-1 w-0.5 -translate-x-1/2 bg-foreground/60"
+            className="absolute -inset-y-0.5 w-0.5 -translate-x-1/2 bg-foreground/70"
             style={{ left: `${at(high === null ? low : target)}%` }}
           />
+          {/* The deck's marker stands proud of the track, rimmed in paper so it reads over the band. */}
           <span
-            className={cn("absolute top-1/2 size-2.5 -translate-x-1/2 -translate-y-1/2 rotate-45", DIAMOND_FILL[status])}
+            className={cn(
+              "absolute top-1/2 size-3.5 -translate-x-1/2 -translate-y-1/2 rotate-45 border border-(--paper-raised) shadow-card-edge",
+              DIAMOND_FILL[status],
+            )}
             style={{ left: `${at(value)}%` }}
           />
         </span>
       </span>
       {/* Shifted by the same share of its own width as of the track's, so it sits under what it names and never runs
           past either end, however narrow the band. */}
-      <span className="block px-2">
-        <span
-          className="relative block w-max max-w-full text-xs text-muted-foreground sm:text-sm"
-          style={{ left: `${labelAt}%`, translate: `-${labelAt}%` }}
-        >
-          {rangeLabel(target, minimum)}
+      {caption && (
+        <span className="block px-2">
+          <span
+            className="relative block w-max max-w-full text-xs text-muted-foreground sm:text-sm lg:text-xs"
+            style={{ left: `${labelAt}%`, translate: `-${labelAt}%` }}
+          >
+            {rangeLabel(target, minimum)}
+          </span>
         </span>
-      </span>
+      )}
     </span>
   );
 }

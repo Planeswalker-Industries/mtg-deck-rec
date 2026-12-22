@@ -250,12 +250,16 @@ async function reviewLandsOnly(page: Page, edits: Parameters<typeof rewriteMocks
   return page.getByRole("region", { name: "Recommendations" });
 }
 
-test("card types and optional differences open by themselves when they are all there is", async ({ page }) => {
+test("card types and optional differences start closed even when they are all there is", async ({ page }) => {
   await reviewLandsOnly(page, NO_SPELL_TARGETS);
   await expect(reviewHeadline(page)).toHaveText("1 area to review", { timeout: RECS_WAIT_MS });
-  await expect(optionalToggle(page)).toHaveAttribute("aria-expanded", "true");
-  await expect(issue(page, "Basic lands: 99")).toBeVisible();
   await expect(toReview(page).getByRole("heading", { level: 4 })).toHaveCount(1);
+  // The closed row still says what it holds.
+  await expect(optionalToggle(page)).toHaveAttribute("aria-expanded", "false");
+  await expect(optionalToggle(page)).toHaveAccessibleDescription(/^1 · Basic lands/);
+  await expect(issue(page, "Basic lands: 99")).toHaveCount(0);
+  await openOptional(page);
+  await expect(issue(page, "Basic lands: 99")).toBeVisible();
 });
 
 test("a passing overview says the deck looks balanced, counts every check, and stays on Review", async ({ page }) => {

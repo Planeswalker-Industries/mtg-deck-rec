@@ -140,7 +140,10 @@ export function Comparison({
   return (
     <div className="flex flex-col items-center gap-1">
       {/* Room for one line while the text and tags load; the buttons stick to the foot, so more lines don't move them. */}
-      <ul aria-label="What changes" className="flex min-h-5 flex-col items-center text-center text-sm leading-snug text-balance">
+      <ul
+        aria-label="What changes"
+        className="flex min-h-5 flex-col items-center text-center text-sm leading-snug text-balance lg:text-base lg:leading-tight"
+      >
         {shown.map((sentence) => (
           <li key={sentence.key}>{sentence.text}</li>
         ))}

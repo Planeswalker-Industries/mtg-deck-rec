@@ -180,7 +180,8 @@ export function ReplacePhase({
 
   if (view === "list") {
     return (
-      <div className="flex flex-col gap-4">
+      // The card dealt among the tiles stays small enough for its answers to clear the Next bar below it.
+      <div className="flex flex-col gap-4 lg:[--pair-chrome:38rem]">
         {intro}
         {progress}
         {focused && (

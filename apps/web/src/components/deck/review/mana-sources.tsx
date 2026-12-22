@@ -4,7 +4,7 @@ import { useId, useState } from "react";
 import type { StatLine } from "@mtg/core/journey";
 import { Check } from "lucide-react";
 import { cn } from "cn";
-import { FOCUS_RING, SUBSECTION_TITLE } from "@/lib/constants";
+import { FOCUS_RING, REGION_TITLE } from "@/lib/constants";
 import { CardStrip } from "./card-strip";
 import { ColoursHelp } from "./colours-help";
 import type { Finder } from "./find-button";
@@ -30,7 +30,8 @@ function OnTarget({ lines, cardsFor }: { lines: readonly StatLine[]; cardsFor: C
   const open = lines.find((line) => line.key === openKey);
   const entries = open ? cardsFor(open) : [];
   return (
-    <div className="flex flex-col gap-2">
+    // A container, so up to three colours grow their symbol and count only where the sheet has the room (not at 1024 px).
+    <div className="@container flex flex-col gap-2">
       <ul aria-label="Mana sources on target" className={COLOUR_COLUMNS}>
         {lines.map((line) => {
           const name = `${lineName(line)}: ${line.value} sources, ${rangeLabel(line.target, true)}, on target`;
@@ -47,12 +48,12 @@ function OnTarget({ lines, cardsFor }: { lines: readonly StatLine[]; cardsFor: C
                 className={cn(
                   FOCUS_RING,
                   "flex min-h-11 w-full cursor-pointer items-center justify-center rounded-md",
-                  lines.length <= ROOMY_COLOURS ? "gap-1.5" : "gap-px",
+                  lines.length <= ROOMY_COLOURS ? "gap-1.5 @xs:min-h-14 @xs:gap-2" : "gap-px",
                   shown ? "bg-primary/10 inset-ring inset-ring-primary/60" : "bg-foreground/5 hover:bg-foreground/10",
                 )}
               >
-                <LineIcon line={line} />
-                <span className="font-mono text-xl">{line.value}</span>
+                <LineIcon line={line} className={lines.length <= ROOMY_COLOURS ? "@xs:size-8" : undefined} />
+                <span className={cn("font-mono text-xl", lines.length <= ROOMY_COLOURS && "@xs:text-2xl")}>{line.value}</span>
                 <Check aria-hidden className="size-3 shrink-0 text-success" strokeWidth={3.5} />
               </button>
             </li>
@@ -96,7 +97,7 @@ export function ManaSources({
   return (
     <section aria-labelledby={heading} className="flex flex-col gap-2">
       <div className="flex items-center gap-2">
-        <h3 id={heading} className={`${SUBSECTION_TITLE} flex-1`}>
+        <h3 id={heading} className={`${REGION_TITLE} flex-1`}>
           Mana sources
         </h3>
         {help && <ColoursHelp />}
