@@ -1,5 +1,5 @@
 import Image from "next/image";
-import { COVERAGE, type DeckStatsReport, type StatLine } from "@mtg/core/journey";
+import { COVERAGE, sourcesColour, type DeckStatsReport, type StatLine } from "@mtg/core/journey";
 import {
   Cog,
   Crosshair,
@@ -28,8 +28,6 @@ export const REMOVAL_ROLE_ID = COVERAGE[0]!.roleId;
 export const LEGAL_LINE = "legal";
 /** The Lands line's key: its detail carries the odds of hitting land drops. */
 export const LANDS_LINE = "lands";
-/** A colour row's key is this and the colour's letter. */
-const SOURCES_PREFIX = "sources:";
 /** A chance of 1, shown as a percentage. */
 const PERCENT = 100;
 /** Rendered size of a mana symbol beside a line, in px (size-5). */
@@ -83,7 +81,7 @@ const LINE_META: Readonly<Record<string, LineMeta>> = {
 /** A role the config adds later has no words of its own. */
 const UNKNOWN_LINE: LineMeta = { icon: Shapes, definition: "Cards that do this job in your deck." };
 
-const colourOf = (line: StatLine) => line.key.slice(SOURCES_PREFIX.length);
+const colourOf = (line: StatLine) => sourcesColour(line.key) ?? "";
 
 /** A row's name: a colour row drops "sources", which its section's heading says. */
 export const lineName = (line: StatLine): string => (line.group === "colours" ? (COLOR_NAMES[colourOf(line)] ?? line.label) : line.label);
@@ -95,8 +93,9 @@ export const lineDefinition = (line: StatLine): string =>
 
 /** Why a short line matters, in one line; null for card types and roles without words of their own. */
 export function shortfallNote(key: string): string | null {
-  if (!key.startsWith(SOURCES_PREFIX)) return LINE_META[key]?.short ?? null;
-  const colour = COLOR_NAMES[key.slice(SOURCES_PREFIX.length)];
+  const letter = sourcesColour(key);
+  if (letter === null) return LINE_META[key]?.short ?? null;
+  const colour = COLOR_NAMES[letter];
   return colour ? `Your ${colour.toLowerCase()} cards may be hard to cast.` : null;
 }
 

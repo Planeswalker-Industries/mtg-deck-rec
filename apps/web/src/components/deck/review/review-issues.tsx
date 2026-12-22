@@ -34,6 +34,8 @@ export const brokenLimits = (limits: readonly BracketLimitUse[]): string => limi
 export function issueWords(issue: ReviewIssue, limits: readonly BracketLimitUse[]): IssueWords {
   const count = issue.value ?? 0;
   switch (issue.kind) {
+    case "short":
+      return { title: issue.label, detail: `A Commander deck is ${issue.target} cards.`, icon: CircleAlert, tone: "text-destructive" };
     case "illegal":
       return {
         title: `${count} ${count === 1 ? "card" : "cards"} not legal here`,
@@ -71,7 +73,8 @@ export function issueWords(issue: ReviewIssue, limits: readonly BracketLimitUse[
 
 /** The line an issue's row opens a correction at, and what its button says; null when there is no trade to offer. */
 function issueAction(issue: ReviewIssue): { lineKey: string; label: string } | null {
-  if (issue.kind === "under-bracket") return null;
+  // A short deck is filled in Add, not traded for.
+  if (issue.kind === "under-bracket" || issue.kind === "short") return null;
   if (issue.kind === "illegal") return { lineKey: LEGAL_LINE, label: "Find a replacement" };
   if (issue.kind === "curve" || issue.kind === "over-bracket") return { lineKey: issue.key, label: "Find a trade" };
   return { lineKey: issue.key, label: findLabel(issue.label, issue.kind === "above") };
@@ -131,6 +134,11 @@ export function ReviewIssues({
                   {note && <span className="text-sm">{note}</span>}
                 </div>
                 {action && find && <FindButton find={find} lineKey={action.lineKey} label={action.label} />}
+                {issue.kind === "short" && find?.addCards && (
+                  <Button type="button" variant="outline" size="lg" onClick={find.addCards}>
+                    Add cards
+                  </Button>
+                )}
               </div>
               {issue.kind === "illegal" && illegalCards.length > 0 && <CardStrip entries={illegalCards} label="Cards not legal here" />}
             </li>

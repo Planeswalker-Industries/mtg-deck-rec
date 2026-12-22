@@ -1,6 +1,6 @@
 import { isFrontLand } from '../scoring/add';
 import { lineChange, type StatChange } from './change';
-import { statDeltas, withinTolerance, withSwap, type DeckStatsReport, type StatLine, type TallyCard } from './deck-tally';
+import { sourcesColour, statDeltas, withinTolerance, withSwap, type DeckStatsReport, type StatLine, type TallyCard } from './deck-tally';
 import { manaBase, type ManaDeck } from './mana-base';
 
 /**
@@ -8,9 +8,6 @@ import { manaBase, type ManaDeck } from './mana-base';
  * "Instant speed", "2/2 → 4/4", "Played more"), and which Deck stats lines the move changes. Pure: the caller supplies
  * what it knows about each card, and a fact either card lacks makes no mark rather than a guess.
  */
-
-/** A colour row's key is this and the colour's letter. */
-const SOURCES_PREFIX = 'sources:';
 
 /** The deck's sources per colour with one copy of `add` in and one of `remove` out, unrounded. */
 function sourcesWith(deck: ManaDeck, add: TallyCard | null, remove: TallyCard | null): Map<string, number> {
@@ -31,7 +28,7 @@ export function lineMoves(report: DeckStatsReport, add: TallyCard | null, remove
   const inLine = (line: StatLine): boolean => {
     if (line.group !== 'colours') return withinTolerance(line.value, line.target);
     sources ??= sourcesWith(report.mana.deck, add, remove);
-    return (sources.get(line.key.slice(SOURCES_PREFIX.length)) ?? 0) >= line.target;
+    return (sources.get(sourcesColour(line.key) ?? '') ?? 0) >= line.target;
   };
   return report.stats.flatMap((stat) => {
     const moved = deltas.get(stat.key);

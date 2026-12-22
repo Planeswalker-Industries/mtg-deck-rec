@@ -124,15 +124,21 @@ function typesIn(object: string): CardType[] {
   return CARD_TYPES.filter((type) => !excluded.has(type) && (any || named[type].test(words)));
 }
 
+/** Which types these reach is chosen elsewhere in the text (Season of Gathering), so none is claimed. */
+const TYPE_CHOSEN_ELSEWHERE = /\bpermanents? of (?:the chosen|that) (?:card )?type\b/i;
+/** Lands have no colour and mana value 0, so a removal limited by either hardly ever finds one. */
+const MISSES_LANDS = /\bone or more colors\b|\bmana value [1-9]\d* or greater\b/i;
+
 /** Exiled and then handed back: a flicker, not removal. */
 const RETURNS_WHAT_IT_EXILED = /\breturn (?:it|them|that card|those cards|that permanent|that creature)\b[^.]*\bto the battlefield/i;
 
 function removalsIn(text: string | null): Removal[] {
   if (text === null) return [];
   return [...text.matchAll(REMOVAL_CLAUSE)].flatMap((match) => {
-    const object = (match[2] ?? '').split(OBJECT_END)[0] ?? '';
-    if (NOT_REMOVAL.test(object)) return [];
-    const types = typesIn(object);
+    const clause = match[2] ?? '';
+    const object = clause.split(OBJECT_END)[0] ?? '';
+    if (NOT_REMOVAL.test(object) || TYPE_CHOSEN_ELSEWHERE.test(clause)) return [];
+    const types = typesIn(object).filter((type) => type !== 'land' || !MISSES_LANDS.test(clause));
     const verb = match[1]?.toLowerCase() === 'destroy' ? 'destroy' : 'exile';
     if (verb === 'exile' && RETURNS_WHAT_IT_EXILED.test(text)) return [];
     return types.length > 0 ? [{ verb, types }] : [];
@@ -182,6 +188,12 @@ const SPARES_SOMEONE = /you don't control|opponents? controls?|player controls|y
  */
 const MAY_HIT_MANY =
   /\b(?:all|each|overload|cascade|storm|any number|rest|them|cop(?:y|ies)|creatures|permanents|artifacts|enchantments|planeswalkers|lands|tokens)\b|gets? [+-](?:\d+|X)\/-|gets? -|-1\/-1 counter|\bup to (?:two|three|four|five|six|x)\b|\b(?:target|that) player\b/i;
+/**
+ * Wording that does remove many at once, needed before a wipe known only by its tag is said to clear the board:
+ * Liliana of the Veil is tagged, but what she takes from one player is no wipe.
+ */
+const MASS_REMOVAL =
+  /\b(?:destroy|exile|return|put|shuffle)s? (?:all|each)\b|\b(?:all|each) (?:[\w'-]+ ){0,2}creatures?\b|\b(?:destroy|exile|return)s? (?:any number of|the rest|them)\b|\bsacrifices? (?:all other|the rest)\b|\beach (?:player|opponent) sacrifices\b|\b(?:creatures|tokens)\b[^.]*\bgets? [-+]|^overload\b/im;
 
 function opponentsOnlyWipe(card: Reading): string | null {
   if (card.text === null) return null;
@@ -198,7 +210,8 @@ const everySideWipe = (card: Reading): boolean =>
   card.text.split(/(?<=\.)\s+|\n/).some((sentence) => !SPARES_SOMEONE.test(sentence) && EVERY_SIDE.some((p) => p.test(sentence)));
 
 function isWipe(card: Reading): Presence {
-  if (tagged(card, SWEEPER_TAG) || opponentsOnlyWipe(card) !== null || everySideWipe(card)) return 'yes';
+  if (opponentsOnlyWipe(card) !== null || everySideWipe(card)) return 'yes';
+  if (tagged(card, SWEEPER_TAG)) return card.text === null || MASS_REMOVAL.test(card.text) ? 'yes' : 'unknown';
   return absentUnless(card, MAY_HIT_MANY);
 }
 
@@ -217,7 +230,16 @@ function sparedThing(card: Reading): 'creatures' | 'side' {
 }
 
 const isRemoval = (card: Reading): boolean => card.removals.length > 0 || tagged(card, SWEEPER_TAG) || tagged(card, SPOT_REMOVAL_TAG);
-const removesOne = (card: Reading): boolean => isRemoval(card) && isWipe(card) === 'no';
+/**
+ * Wording that lets one removal card take more than one thing: several targets, several modes at once, a split, or a
+ * keyword whose copies or sacrifices show only in its reminder.
+ */
+const MORE_THAN_ONE =
+  /\bchoose (?:one or more|one or both|two|three|up to)\b|\bup to (?:one|two|three|four|five|six|seven|x|\d+)\b|\bany number of\b|\bother target\b|\btargets\b|\bdivided\b|\bfor each\b|\b(?:casualty|replicate|conspire|demonstrate|gravestorm|annihilator)\b/i;
+/** Says "target" exactly once and nothing that multiplies it (not Decimate, which names four). */
+const aimsAtOne = (card: Reading): boolean =>
+  card.text !== null && card.text.match(/\btarget\b/gi)?.length === 1 && !MORE_THAN_ONE.test(card.text);
+const removesOne = (card: Reading): boolean => isRemoval(card) && isWipe(card) === 'no' && aimsAtOne(card);
 
 // Speed and costs
 
@@ -261,9 +283,12 @@ const hasAlternativeCost = (card: Reading): Presence => (says(card, FREE_CAST) |
 
 /** A line that works more than once: a trigger, a paid ability, or a loyalty ability that doesn't spend loyalty. */
 const REPEATING_LINE = /^(?:[^\n":]{0,40}— )?(?:whenever\b|at the beginning of (?:your|each)\b|\{[^":]*:|\+(?:\d+|X):|0:)/i;
-/** Removal aimed at something: damage a card deals to you doesn't count. */
+/**
+ * Removal aimed at something. Damage a card deals to you doesn't count, nor damage that can only reach a player
+ * ("to target opponent"); "target player or planeswalker" can remove a planeswalker.
+ */
 const AIMED_REMOVAL =
-  /\b(?:(?:destroy|exile) (?:up to \w+ )?(?:another )?target|destroy (?:all|each)|damage (?:equal to [^.]*? )?to (?:any|target|each creature|up to))\b/i;
+  /\b(?:(?:destroy|exile) (?:up to \w+ )?(?:another )?target|destroy (?:all|each)|damage (?:equal to [^.]*? )?to (?!(?:up to \w+ )?(?:other )?target (?:opponent|player)s?\b(?! or ))(?:any|target|each creature|up to))\b/i;
 
 /** Needs both the tag and a line of the text that repeats. Never "no". */
 function repeats(card: Reading, tagId: string, verb: RegExp): Presence {
@@ -276,17 +301,20 @@ function repeats(card: Reading, tagId: string, verb: RegExp): Presence {
 
 const LAND_TO_BATTLEFIELD = /search your library for [^.]*?\b(?:land|forest|island|swamp|mountain|plains)\b[^.]*?\bonto the battlefield/i;
 
+/** The costs of the card's own abilities that tap it for mana; a quoted ability belongs to something else. */
+const manaTapCosts = (card: Reading): string[] =>
+  card.lines.flatMap((line) => {
+    const [cost = '', effect = ''] = line.split(':');
+    return card.permanent && cost.includes('{T}') && !cost.includes('"') && /^ add\b/i.test(effect) ? [cost] : [];
+  });
+
 /** A tap ability that survives being used, or a land fetched onto the battlefield. */
-function keepsMakingMana(card: Reading): boolean {
-  if (says(card, LAND_TO_BATTLEFIELD)) return true;
-  return (
-    card.permanent &&
-    card.lines.some((line) => {
-      const [cost = '', effect = ''] = line.split(':');
-      return cost.includes('{T}') && !/sacrifice|"/i.test(cost) && /^ add\b/i.test(effect);
-    })
-  );
-}
+const keepsMakingMana = (card: Reading): boolean =>
+  says(card, LAND_TO_BATTLEFIELD) || manaTapCosts(card).some((cost) => !/sacrifice/i.test(cost));
+
+/** A basic land type taps for mana by rule, with nothing but reminder text to say so. */
+const tapsForMana = (card: Reading): boolean =>
+  manaTapCosts(card).length > 0 || (card.land && /\b(?:Plains|Island|Swamp|Mountain|Forest)\b/.test(card.frontType));
 
 const ADDS_MANA = /\badd (?:\{[WUBRGCS\d]\}|(?:one|two|three|four|five|six|seven|x) mana|an amount of)/i;
 
@@ -475,8 +503,13 @@ const speedTells = (a: Reading, b: Reading): boolean =>
 
 const destroys = (card: Reading): boolean => card.removals.some((r) => r.verb === 'destroy');
 
+/** Exile that hands the card back, when this card leaves or "until" it does: neither plain exile nor none. */
+const GIVES_BACK =
+  /\breturns? (?:the |that |those )?exiled cards?\b|\bput the exiled cards? (?:onto|into)\b|\b(?:returns?|put)\b[^.]*\bcards? (?:they own )?exiled with\b|\buntil [^.]*\bleaves the battlefield\b/i;
+
 /** A card that destroys some things and exiles others is "unknown": neither wording would be true of it. */
 function exilesPermanents(card: Reading): Presence {
+  if (says(card, GIVES_BACK)) return 'unknown';
   if (card.removals.some((r) => r.verb === 'exile')) return destroys(card) ? 'unknown' : 'yes';
   return absentUnless(card, /\bexiles?\b|\bairbends?\b/i);
 }
@@ -512,9 +545,9 @@ const RULES: readonly Rule[] = [
   property({
     key: 'wipe',
     detect: isWipe,
-    arrives: (_, lacks) => (removesOne(lacks) ? `Clears the board; ${lacks.label} removes one thing at a time.` : 'You gain a board wipe.'),
+    arrives: (_, lacks) => (removesOne(lacks) ? `A board wipe, where ${lacks.label} removes one thing at a time.` : 'You gain a board wipe.'),
     leaves: (has, lacks) =>
-      removesOne(lacks) ? `Removes one thing at a time; ${has.label} clears the board.` : `You lose ${possessive(has)} board wipe.`,
+      removesOne(lacks) ? `Removes one thing at a time, where ${has.label} is a board wipe.` : `You lose ${possessive(has)} board wipe.`,
     about: (has) => `${has.label} is a board wipe.`,
   }),
   property({
@@ -616,6 +649,8 @@ const RULES: readonly Rule[] = [
   property({
     key: 'enters-tapped',
     detect: entersTapped,
+    // Between other permanents a turn's delay says little.
+    applies: (a, b) => (a.land && b.land) || (tapsForMana(a) && tapsForMana(b)),
     drawback: true,
     arrives: (_, lacks) => `Enters tapped, unlike ${lacks.label}.`,
     leaves: (has) => `Doesn't enter tapped, unlike ${has.label}.`,

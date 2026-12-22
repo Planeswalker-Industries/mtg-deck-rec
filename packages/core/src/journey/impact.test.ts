@@ -6,6 +6,7 @@ import type { CoverageChange } from './coverage';
 import { withinTolerance, type DeckStatsReport, type StatLine } from './deck-tally';
 import {
   bracketImpact,
+  comparablePlayRates,
   coverageWords,
   impactLine,
   manaValueChange,
@@ -69,9 +70,11 @@ describe('popularityText', () => {
     expect(text).toBe('In about 5% of Thrasios decks, partner decks included');
   });
 
-  it('names the colours’ decks, not the commander', () => {
-    expect(popularityText(evidence({ scope: 'colors', inclusionRate: 0.03 }), 'Gwen Stacy')).toBe('In 3% of decks in these colours');
-    expect(popularityText(evidence({ scope: 'colors', inclusionRate: 0.001 }), 'Gwen Stacy')).toBe('In under 1% of decks in these colours');
+  it('names the decks that could play the card, not the commander’s or the deck’s colours', () => {
+    expect(popularityText(evidence({ scope: 'colors', inclusionRate: 0.03 }), 'Gwen Stacy')).toBe('In 3% of decks that could play it');
+    expect(popularityText(evidence({ scope: 'colors', inclusionRate: 0.001 }), 'Gwen Stacy')).toBe(
+      'In under 1% of decks that could play it',
+    );
   });
 
   it('says when there is too little to go on', () => {
@@ -79,6 +82,24 @@ describe('popularityText', () => {
     expect(popularityText(evidence({ limited: true, scope: 'colors' }), null)).toBe('Limited data');
     expect(popularityText(null, 'Gwen Stacy')).toBe('No play data');
     expect(popularityText(evidence({ commanderDeckCount: 0 }), 'Gwen Stacy')).toBe('No play data');
+  });
+});
+
+describe('comparablePlayRates', () => {
+  it('compares two rates counted over the same commander’s decks', () => {
+    expect(comparablePlayRates(evidence(), evidence({ decksWith: 40 }))).toBe(true);
+    expect(comparablePlayRates(evidence({ pooled: true }), evidence({ pooled: true }))).toBe(true);
+    expect(comparablePlayRates(evidence({ pooled: false }), evidence())).toBe(true);
+  });
+
+  it('never compares rates counted over different decks, or too few', () => {
+    expect(comparablePlayRates(evidence(), evidence({ scope: 'colors' }))).toBe(false);
+    expect(comparablePlayRates(evidence({ scope: 'colors' }), evidence({ scope: 'colors' }))).toBe(false);
+    expect(comparablePlayRates(evidence({ pooled: true }), evidence())).toBe(false);
+    expect(comparablePlayRates(evidence({ limited: true }), evidence())).toBe(false);
+    expect(comparablePlayRates(evidence(), evidence({ limited: true }))).toBe(false);
+    expect(comparablePlayRates(null, evidence())).toBe(false);
+    expect(comparablePlayRates(evidence(), null)).toBe(false);
   });
 });
 

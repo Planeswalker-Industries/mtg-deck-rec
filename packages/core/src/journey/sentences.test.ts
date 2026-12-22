@@ -226,13 +226,77 @@ describe('properties', () => {
     expect(find(wrath, calcify, 'one-sided')).toBeUndefined();
   });
 
+  it('one at a time is only said of a card that takes one', () => {
+    // Real texts: each can take several permanents, so only the wipe lost or gained is named.
+    const decimate = card(
+      'Decimate',
+      'Sorcery',
+      4,
+      "Destroy target artifact, target creature, target enchantment, and target land. (You can't cast this spell unless you have legal choices for all its targets.)",
+      { tags: tags(TAG.spot) },
+    );
+    const casualties = card(
+      'Casualties of War',
+      'Sorcery',
+      6,
+      'Choose one or more —\n• Destroy target artifact.\n• Destroy target creature.\n• Destroy target enchantment.\n• Destroy target land.\n• Destroy target planeswalker.',
+      { tags: tags(TAG.spot) },
+    );
+    const titan = card(
+      'Inferno Titan',
+      'Creature — Giant',
+      6,
+      '{R}: This creature gets +1/+0 until end of turn.\nWhenever this creature enters or attacks, it deals 3 damage divided as you choose among one, two, or three targets.',
+      { tags: tags(TAG.spot) },
+    );
+    const dust = card(
+      'Return to Dust',
+      'Instant',
+      4,
+      'Exile target artifact or enchantment. If you cast this spell during your main phase, you may exile up to one other target artifact or enchantment.',
+      { tags: tags(TAG.spot) },
+    );
+    const ulamog = card(
+      'Ulamog, the Infinite Gyre',
+      'Legendary Creature — Eldrazi',
+      11,
+      'When you cast this spell, destroy target permanent.\nIndestructible\nAnnihilator 4 (Whenever this creature attacks, defending player sacrifices four permanents of their choice.)',
+      { tags: tags(TAG.spot) },
+    );
+    for (const several of [decimate, casualties, titan, dust, ulamog]) {
+      expect(find(wrath, several, 'wipe')?.text ?? '').not.toContain('one thing');
+      expect(find(several, wrath, 'wipe')?.text ?? '').not.toContain('one thing');
+    }
+    expect(find(wrath, decimate, 'wipe')?.text ?? "You lose Wrath of God's board wipe.").toBe("You lose Wrath of God's board wipe.");
+    expect(find(casualties, wrath, 'wipe')?.text ?? 'You gain a board wipe.').toBe('You gain a board wipe.');
+    expect(find(wrath, beast, 'wipe')?.text).toBe('Removes one thing at a time, where Wrath of God is a board wipe.');
+    expect(find(wrath, chupacabra, 'wipe')?.text).toBe('Removes one thing at a time, where Wrath of God is a board wipe.');
+  });
+
+  it('a wipe by its tag alone, with no mass wording, is not said to clear the board', () => {
+    const liliana = card(
+      'Liliana of the Veil',
+      'Legendary Planeswalker — Liliana',
+      3,
+      '+1: Each player discards a card.\n−2: Target player sacrifices a creature.\n−6: Separate all permanents target player controls into two piles. That player sacrifices all permanents in the pile of their choice.',
+      { tags: tags(TAG.sweeper, TAG.removal) },
+    );
+    for (const other of [murder, counterspell]) {
+      expect(find(other, liliana, 'wipe')).toBeUndefined();
+      expect(find(liliana, other, 'wipe')).toBeUndefined();
+    }
+    expect(find(wrath, liliana, 'wipe')).toMatchObject({ evidence: 'attributed', text: 'Wrath of God is a board wipe.' });
+    // With no text to read, the tag is still the word on it.
+    expect(find(unread(murder), unread(liliana), 'wipe')?.text).toBe('Liliana of the Veil is a board wipe.');
+  });
+
   it('wipe against targeted removal', () => {
     expect(find(wrath, murder, 'wipe')).toMatchObject({
-      text: 'Removes one thing at a time; Wrath of God clears the board.',
+      text: 'Removes one thing at a time, where Wrath of God is a board wipe.',
       kind: 'lose',
       evidence: 'verified',
     });
-    expect(find(murder, wrath, 'wipe')?.text).toBe('Clears the board; Murder removes one thing at a time.');
+    expect(find(murder, wrath, 'wipe')?.text).toBe('A board wipe, where Murder removes one thing at a time.');
     expect(find(wrath, act, 'wipe')).toBeUndefined();
   });
 
@@ -266,6 +330,35 @@ describe('properties', () => {
     expect(find(murder, both, 'exile')).toBeUndefined();
   });
 
+  it('exile that gives the card back is not called exile', () => {
+    const hunter = card(
+      'Fiend Hunter',
+      'Creature — Human Cleric',
+      3,
+      "When this creature enters, you may exile another target creature.\nWhen this creature leaves the battlefield, return the exiled card to the battlefield under its owner's control.",
+      { tags: tags(TAG.spot) },
+    );
+    const ring = card(
+      'Banishing Light',
+      'Enchantment',
+      3,
+      'When this enchantment enters, exile target nonland permanent an opponent controls until this enchantment leaves the battlefield.',
+      { tags: tags(TAG.spot) },
+    );
+    const serenity = card(
+      'Angel of Serenity',
+      'Creature — Angel',
+      7,
+      "Flying\nWhen this creature enters, you may exile up to three other target creatures from the battlefield and/or creature cards from graveyards.\nWhen this creature leaves the battlefield, return the exiled cards to their owners' hands.",
+      { tags: tags(TAG.spot) },
+    );
+    for (const lent of [hunter, ring, serenity]) {
+      expect(find(murder, lent, 'exile')).toBeUndefined();
+      expect(find(lent, murder, 'exile')).toBeUndefined();
+      expect(find(swords, lent, 'exile')).toMatchObject({ evidence: 'attributed', text: 'Swords to Plowshares exiles what it removes.' });
+    }
+  });
+
   it('target types', () => {
     expect(find(murder, beast, 'targets-gain')?.text).toBe('Also removes artifacts, enchantments, planeswalkers and lands.');
     expect(find(beast, claim, 'targets-lose')?.text).toBe("Can't remove creatures, planeswalkers or lands.");
@@ -281,6 +374,29 @@ describe('properties', () => {
     // Both reach creatures, though one says "nonblack".
     const snuff = card('Snuff Out', 'Instant', 4, "Destroy target nonblack creature. It can't be regenerated.");
     expect(find(murder, snuff, 'targets-lose')).toBeUndefined();
+  });
+
+  it('claims no land for a removal limited to colours or a mana value, nor any type chosen elsewhere', () => {
+    const despark = card('Despark', 'Instant', 2, 'Exile target permanent with mana value 4 or greater.', { tags: tags(TAG.spot) });
+    const ugin = card(
+      'Ugin, the Spirit Dragon',
+      'Legendary Planeswalker — Ugin',
+      8,
+      "−X: Exile each permanent with mana value X or less that's one or more colors.",
+    );
+    const season = card(
+      'Season of Gathering',
+      'Sorcery',
+      6,
+      '{P}{P} — Choose artifact or enchantment. Destroy all permanents of the chosen type.',
+      { tags: tags(TAG.sweeper) },
+    );
+    for (const limited of [despark, ugin]) {
+      expect(find(murder, limited, 'targets-gain')?.text).toContain('artifacts');
+      expect(find(murder, limited, 'targets-gain')?.text).not.toContain('land');
+    }
+    expect(find(murder, season, 'targets-gain')).toBeUndefined();
+    expect(find(wrath, season, 'targets-gain')).toBeUndefined();
   });
 
   it('instant speed', () => {
@@ -347,6 +463,19 @@ describe('properties', () => {
     expect(find(murder, paladin, 'repeatable-removal')?.text).toBe('Northern Paladin can remove things more than once.');
     expect(find(divination, { ...arena, tags: [] }, 'repeatable-draw')).toBeUndefined();
     expect(find(murder, chupacabra, 'repeatable-removal')).toBeUndefined();
+    // Damage that can only reach a player removes nothing.
+    const urabrask = card(
+      'Urabrask',
+      'Legendary Creature — Phyrexian Praetor',
+      4,
+      'First strike\nWhenever you cast an instant or sorcery spell, Urabrask deals 1 damage to target opponent. Add {R}.',
+      { tags: tags(TAG.repeatableRemoval) },
+    );
+    const pinger = (aim: string) => ({ ...urabrask, text: `{T}: This creature deals 1 damage to ${aim}.` });
+    expect(find(murder, urabrask, 'repeatable-removal')).toBeUndefined();
+    expect(find(murder, pinger('target player'), 'repeatable-removal')).toBeUndefined();
+    expect(find(murder, pinger('target player or planeswalker'), 'repeatable-removal')).toBeDefined();
+    expect(find(murder, pinger('any target'), 'repeatable-removal')).toBeDefined();
   });
 
   it('lasting mana against one-time mana', () => {
@@ -410,6 +539,17 @@ describe('properties', () => {
     expect(find(temple, tower, 'enters-tapped')).toMatchObject({ text: "Doesn't enter tapped, unlike Temple of Silence.", kind: 'gain' });
     const shire = card('The Shire', 'Legendary Land', 0, 'The Shire enters tapped unless you control a legendary creature.\n{T}: Add {G}.');
     expect(find(tower, shire, 'enters-tapped')).toBeUndefined();
+  });
+
+  it('enters tapped is compared between lands, or between cards that tap for mana', () => {
+    const diamond = card('Fire Diamond', 'Artifact', 2, 'This artifact enters tapped.\n{T}: Add {R}.');
+    expect(find(solRing, diamond, 'enters-tapped')?.text).toBe('Enters tapped, unlike Sol Ring.');
+    expect(find(tower, diamond, 'enters-tapped')).toBeDefined();
+    const forest = card('Forest', 'Basic Land — Forest', 0, '({T}: Add {G}.)');
+    expect(find(forest, diamond, 'enters-tapped')).toBeDefined();
+    const myr = card('Tapped Creature', 'Creature — Construct', 2, 'This creature enters tapped.');
+    expect(find(chupacabra, myr, 'enters-tapped')).toBeUndefined();
+    expect(find(solRing, myr, 'enters-tapped')).toBeUndefined();
   });
 
   it('keeps a card name that is also a rules word', () => {

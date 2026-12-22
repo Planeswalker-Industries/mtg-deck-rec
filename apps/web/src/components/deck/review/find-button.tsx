@@ -8,6 +8,8 @@ export interface Finder {
   pending: boolean;
   /** Why a line has no card to trade, in Finish's words; null while it may have one. */
   blocked: (key: string) => string | null;
+  /** Opens Add, for a deck short of its size; absent in a round with no way there. */
+  addCards?: (() => void) | undefined;
 }
 
 /** The way to a line's correction: a button, or why there is none, in the button's place. */

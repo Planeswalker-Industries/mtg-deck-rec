@@ -305,7 +305,7 @@ around it uses the shared language.
 - **Comparison sentences** (`compareSentences`). Up to three under the two cards (`shownSentences`), the rest behind
   "Why this suggestion?", and a loss is never dropped to make room for a gain. The evidence sets the wording: "You lose …"
   or "Gain …" only when one card is verified to have it and the other verified not to; with the other uncertain, only what
-  the named card has ("Blasphemous Act can cost less for each creature in play."); with neither certain, nothing. A
+  the named card has ("Blasphemous Act can cost less for each creature on the battlefield."); with neither certain, nothing. A
   missing tag is never proof.
 - **Card plates are painted in** with an ink brush as they come into view (`usePlateInk`): the outline in calligraphy
   strokes, then the name, the art's own contours and the actions inked inside, then the paper over the plate wipes off
@@ -386,7 +386,7 @@ around it uses the shared language.
   - "Combos" takes a capital C.
 - **Comparisons.** "Mana value", not "Cost" (the filter wheel keeps "Cost"), and a lower one is never "cheaper to
   cast". Over a range is "Above the target range", never "too much". Popularity names the decks it counts ("In 4 of 89
-  Gwen Stacy decks", "In 3% of decks in these colours", "Limited data") and is never coloured. A preview says "If you
+  Gwen Stacy decks", "In 3% of decks that could play it", "Limited data") and is never coloured. A preview says "If you
   swap".
 - **Verdicts.** Ignored checks are named apart, never counted as passed. A passing deck "looks balanced", never "ready to
   play": counts can't show that a deck works. Targets are named by the app's own label, with "Blended sample" or "Not

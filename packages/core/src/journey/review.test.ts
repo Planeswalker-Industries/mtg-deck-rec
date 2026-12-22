@@ -64,6 +64,13 @@ describe('reviewVerdict', () => {
     expect(reviewVerdict(graded, 0)).toMatchObject({ kind: 'areas', areas: 1 });
   });
 
+  it('never calls a deck short of its size balanced', () => {
+    expect(reviewVerdict(report({ stats: fine }), 0, 1)).toMatchObject({ kind: 'illegal', areas: 0, passed: 4, counted: 4 });
+    expect(reviewVerdict(report({ stats: fine, bracket: 'over' }), 0, 3).kind).toBe('illegal');
+    expect(reviewVerdict(null, 0, 3).kind).toBe('illegal');
+    expect(reviewVerdict(report({ stats: fine }), 0, 0).kind).toBe('balanced');
+  });
+
   it('puts illegal cards before the bracket, and the bracket before the rest', () => {
     const over = report({ stats: [line('ramp', 2, 10)], bracket: 'over' });
     expect(reviewVerdict(over, 1).kind).toBe('illegal');
@@ -116,6 +123,15 @@ describe('reviewIssues', () => {
   it('leaves out ignored lines, an ignored curve included', () => {
     const graded = report({ stats: [ignored('ramp', 2, 10), ignored('draw', 20, 10)], cardsOff: offCurve, curveIgnored: true });
     expect(reviewIssues(graded, 0)).toEqual([]);
+  });
+
+  it('lists a short deck first', () => {
+    expect(reviewIssues(null, 0, 1)).toEqual([
+      { kind: 'short', key: 'short', label: '1 card short of 100', value: 1, target: 100, optional: false },
+    ]);
+    const issues = reviewIssues(report({ stats, bracket: 'over', estimate: 4 }), 2, 3);
+    expect(issues.slice(0, 3).map((i) => i.kind)).toEqual(['short', 'illegal', 'over-bracket']);
+    expect(issues[0]?.label).toBe('3 cards short of 100');
   });
 
   it('has only the legality issue without targets', () => {

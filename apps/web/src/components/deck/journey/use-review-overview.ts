@@ -10,6 +10,7 @@ import {
   reviewIssues,
   reviewVerdict,
   sourceCredit,
+  sourcesColour,
   type DeckStatsReport,
   type StatLine,
 } from "@mtg/core/journey";
@@ -42,8 +43,8 @@ function cardsByLine(
     if (line.group === "roles") return rolesOf(card).includes(line.key);
     if (line.group === "types") return statCardType(card.typeLine) === line.key;
     if (line.group === "mana") return isFrontLand(card.typeLine) && (line.key !== "basicLands" || isBasicLand(card));
-    // A colour row's key is "sources:" and the colour's letter: any credit at all lists the card.
-    const colour = line.key.slice(line.key.indexOf(":") + 1);
+    // A colour row: any credit at all lists the card.
+    const colour = sourcesColour(line.key) ?? "";
     const manaValue = needs.get(colour);
     return manaValue !== undefined && sourceCredit(card, colour, manaValue, deck.deckColours, colourless) > 0;
   };
@@ -125,7 +126,7 @@ export function useReviewOverview({
     cardsFor,
     illegal,
     coverage,
-    verdict: reviewVerdict(report, illegal.count),
-    issues: reviewIssues(report, illegal.count),
+    verdict: reviewVerdict(report, illegal.count, journey.openSlots),
+    issues: reviewIssues(report, illegal.count, journey.openSlots),
   };
 }

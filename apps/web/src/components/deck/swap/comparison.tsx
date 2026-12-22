@@ -15,9 +15,15 @@ import {
 import { cn } from "cn";
 import { Button } from "@/components/ui/button";
 import { displayName } from "@/lib/cards";
+import { PHONE_HIT_AREA } from "@/lib/constants";
 import { cutReasonShortLabel } from "@/lib/labels";
 import type { RaterTarget } from "../use-swipe-rater";
 
+/**
+ * The disclosure's 44 px phone target (every Button has one), moved up 4 px: centred, its last 4 px would lie under the
+ * two buttons stuck below the sentences, which leaves 40 to press.
+ */
+const HIT_AREA_CLEAR_OF_BUTTONS = cn(PHONE_HIT_AREA, "max-sm:after:top-[calc(50%-0.25rem)]");
 /** The heading for two cards that share no job the app can name. */
 const NO_SHARED_JOB = "Compare cards";
 
@@ -122,7 +128,7 @@ export function Comparison({
         aria-expanded={open}
         aria-controls={open ? panel : undefined}
         // scroll-mb: brought into view by Tab, it clears the buttons stuck to the foot of the screen.
-        className={cn("scroll-mb-32", onlyPopularity && "lg:hidden")}
+        className={cn("scroll-mb-32", HIT_AREA_CLEAR_OF_BUTTONS, onlyPopularity && "lg:hidden")}
         onClick={() => setOpen((was) => !was)}
       >
         Why this suggestion?

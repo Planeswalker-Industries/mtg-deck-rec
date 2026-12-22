@@ -261,6 +261,7 @@ export function FixPhase({
           open: onFind,
           pending: fix.pending,
           blocked: (key) => (key === LEGAL_LINE && !overview.illegal.swappable ? "Change it in your decklist." : fix.blocked(key)),
+          addCards: journey.stepper.canOpen("add") ? () => journey.stepper.select("add") : undefined,
         };
   const actions = { onExploreSwaps: () => journey.stepper.select("replace"), onFinish: journey.finishFromReview };
   /** Below lg the side sheet loses its actions, and with nothing else to show it goes too. */

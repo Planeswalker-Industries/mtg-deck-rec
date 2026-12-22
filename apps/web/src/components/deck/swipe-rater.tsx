@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef } from "react";
 import { ArrowLeftRight, ChevronLeft } from "lucide-react";
 import type { CardId, CardSummary, CommanderKeyId, RecContext } from "@mtg/core/contract";
-import { compareCards } from "@mtg/core/journey";
+import { comparablePlayRates, compareCards } from "@mtg/core/journey";
 import { ownedOnly, swapMatchLabel } from "@mtg/core/scoring";
 import { cn } from "cn";
 import { BuyPrice } from "@/components/cards/buy-price";
@@ -36,7 +36,10 @@ export const SWIPE_COOLDOWN_MS = 500;
 const MAX_REASONS = 2;
 /** Shared jobs named under the replacement; all of them are behind "Why this suggestion?". */
 const MAX_JOBS = 4;
-/** Replacements after the one on screen whose rules text is fetched ahead. */
+/**
+ * Replacements fetched ahead of the one on screen, in blocks of this many: at least this many are always in hand past
+ * it, and browsing asks for more once a block rather than at every step.
+ */
 const PREFETCH_CANDIDATES = 4;
 /** The words over Swap's two cards. */
 const IN_DECK_LABEL = "In your deck";
@@ -145,7 +148,16 @@ export function SwipeRater({
     canPrevious: rater.canBackOption,
     tourTarget: inRater ? undefined : "swap.in",
   });
-  const upcoming = loaded?.status === "ready" ? loaded.suggestions.slice(0, PREFETCH_CANDIDATES + 1).map((s) => s.card.id) : [];
+  // The list's first options as it arrives, and always the one on screen with those after it, to the next block's end.
+  const fetchEnd = (Math.floor(rater.candidateIndex / PREFETCH_CANDIDATES) + 2) * PREFETCH_CANDIDATES;
+  const upcoming = [
+    ...new Set(
+      [
+        ...(loaded?.status === "ready" ? loaded.suggestions.slice(0, PREFETCH_CANDIDATES + 1) : []),
+        ...(candidate ? [candidate, ...rater.nextCandidates.slice(0, fetchEnd - rater.candidateIndex - 1)] : []),
+      ].map((s) => s.card.id),
+    ),
+  ];
   // Every card's store price in one request as a list arrives, rather than one as each card is dealt.
   const priceCards = useMemo(
     () => (inRater ? [] : [...targets.map((t) => t.card), ...(loaded?.status === "ready" ? loaded.suggestions.map((s) => s.card) : [])]),
@@ -213,16 +225,22 @@ export function SwipeRater({
   const candidateRules = candidate ? rulesFor(candidate.card.id) : undefined;
   // Owned replacements are marked only where they mix with cards to buy: in Owned only every one is owned.
   const markOwned = context.ownership !== null && !ownedOnly(context);
-  // The rater's chips.
+  // The rater's chips. A play rate is only higher or lower than one counted over the same decks.
+  const ratesCompare = candidate !== null && comparablePlayRates(target.corpus ?? null, candidate.corpus);
   const marks =
     inRater && candidate && targetRules !== undefined && candidateRules !== undefined
       ? compareCards(
-          compareCardOf(target.card, targetRules?.power ?? null, targetRules?.toughness ?? null, target.corpus?.inclusionRate ?? null),
+          compareCardOf(
+            target.card,
+            targetRules?.power ?? null,
+            targetRules?.toughness ?? null,
+            ratesCompare ? (target.corpus?.inclusionRate ?? null) : null,
+          ),
           compareCardOf(
             candidate.card,
             candidateRules?.power ?? null,
             candidateRules?.toughness ?? null,
-            candidate.corpus?.inclusionRate ?? null,
+            ratesCompare ? (candidate.corpus?.inclusionRate ?? null) : null,
           ),
         )
       : [];

@@ -203,6 +203,12 @@ export const CURVE_LINE = 'curve';
 /** The bracket's key among the lines a move can flip (`stateFlips`). It can't be ignored. */
 export const BRACKET_LINE = 'bracket';
 
+/** A colour row's key is this and the colour's letter; it is stored in `StatChoices`, so it can't change. */
+export const SOURCES_PREFIX = 'sources:';
+
+/** The colour of a colour row's key ('B' of 'sources:B'); null for any other line. */
+export const sourcesColour = (key: string): string | null => (key.startsWith(SOURCES_PREFIX) ? key.slice(SOURCES_PREFIX.length) : null);
+
 export interface StatLine {
   /** 'lands', 'basicLands', a role id, a card type ('creature') or a colour's sources ('sources:B'). */
   key: string;
@@ -348,7 +354,7 @@ function statLines(tally: DeckTally, targets: StatTargets): Omit<StatLine, 'star
 }
 
 const deckColoursOf = (tally: DeckTally) => manaLetters(tally.commanders.flatMap((c) => [...(c.colorIdentity ?? '')]));
-const colourKey = (colour: string) => `sources:${colour}`;
+const colourKey = (colour: string) => `${SOURCES_PREFIX}${colour}`;
 
 /** The colour rows. The start tick is the start deck measured against today's requirement, so the two compare. */
 function colourLines(

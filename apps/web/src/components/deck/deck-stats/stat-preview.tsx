@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useEffect, type ReactNode } from "react";
+import { createContext, useContext, useLayoutEffect, type ReactNode } from "react";
 import type { CardSummary, CorpusEvidence, SwapSuggestion } from "@mtg/core/contract";
 import type { StatChip } from "./stat-chips";
 
@@ -47,7 +47,8 @@ export function useStatPreview(add: CardSummary | null, remove: CardSummary | nu
   const removeId = remove?.id ?? null;
   // The suggestion is one object for as long as its list is, and a list fetched again may say something new about it.
   const suggestion = swap?.suggestion;
-  useEffect(() => {
+  // Before paint, so Deck impact never shows the pair before beside the cards of this one.
+  useLayoutEffect(() => {
     if (!set) return;
     set(addId === null && removeId === null ? null : { add, remove, swap });
     return () => set(null);

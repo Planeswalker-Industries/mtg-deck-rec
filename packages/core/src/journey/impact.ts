@@ -39,7 +39,8 @@ export function popularityText(evidence: CorpusEvidence | null, commanderName: s
   if (!evidence) return 'No play data';
   if (evidence.limited) return 'Limited data';
   if (evidence.commanderDeckCount <= 0) return 'No play data';
-  if (evidence.scope === 'colors') return `In ${shareOfDecks(evidence.inclusionRate)} of decks in these colours`;
+  // Counted over every deck the card's own colours allow, which may be more colours than it shows or fewer than the deck's.
+  if (evidence.scope === 'colors') return `In ${shareOfDecks(evidence.inclusionRate)} of decks that could play it`;
   const decks = (n: number) => {
     const word = n === 1 ? 'deck' : 'decks';
     return commanderName ? `${commanderName} ${word}` : `${word} with this commander`;
@@ -47,6 +48,14 @@ export function popularityText(evidence: CorpusEvidence | null, commanderName: s
   if (evidence.pooled) return `In about ${shareOfDecks(evidence.inclusionRate)} of ${decks(2)}, partner decks included`;
   return `In ${count(evidence.decksWith)} of ${count(evidence.commanderDeckCount)} ${decks(evidence.commanderDeckCount)}`;
 }
+
+/**
+ * Whether two cards' play rates were counted over the same decks, so one can be called higher than the other: this
+ * commander's, both pooled with partner decks or neither, with enough decks for each. A colours' rate is counted over
+ * each card's own decks, so two of them never compare.
+ */
+export const comparablePlayRates = (a: CorpusEvidence | null, b: CorpusEvidence | null): boolean =>
+  a?.scope === 'commander' && b?.scope === 'commander' && !a.limited && !b.limited && Boolean(a.pooled) === Boolean(b.pooled);
 
 type ManaCard = Pick<CardSummary, 'typeLine' | 'manaValue'>;
 
