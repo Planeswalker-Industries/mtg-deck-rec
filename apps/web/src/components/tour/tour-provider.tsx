@@ -3,7 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { markTourSeen, tourSeen, toursEnabled } from "@/lib/tour-store";
 import { stepTargets, tourSteps, tourTitle, type TourId } from "@/lib/tours";
-import { liveTarget, stepReady } from "./tour-dom";
+import { liveTarget, passedOver, stepPlace, stepReady } from "./tour-dom";
 import { TourOverlay } from "./tour-overlay";
 
 /**
@@ -99,11 +99,14 @@ export function TourProvider({ children }: { children: ReactNode }) {
   );
 
   const goTo = useCallback(
-    (index: number) => {
+    (to: number) => {
       const current = runRef.current;
       if (!current) return;
+      const steps = tourSteps(current.id);
+      let index = to;
+      while (steps[index] && passedOver(steps[index]!)) index++;
       // Past the last step: done, and seen only if the player saw any of it.
-      const step = tourSteps(current.id)[index];
+      const step = steps[index];
       if (!step) close(current.shown);
       else {
         const ready = stepReady(step);
@@ -238,16 +241,17 @@ export function TourProvider({ children }: { children: ReactNode }) {
 
   const activeSteps = ready && runId !== undefined ? tourSteps(runId) : [];
   const activeStep = runIndex === undefined ? undefined : activeSteps[runIndex];
+  const place = activeStep && runIndex !== undefined ? stepPlace(activeSteps, runIndex) : null;
   return (
     <TourContext value={api}>
       {children}
-      {activeStep && runId !== undefined && runIndex !== undefined && (
+      {activeStep && place && runId !== undefined && (
         <TourOverlay
           key={runId}
           step={activeStep}
           title={tourTitle(runId)}
-          index={runIndex}
-          count={activeSteps.length}
+          index={place.index}
+          count={place.count}
           onNext={next}
           onPrevious={previous}
           onEnd={end}

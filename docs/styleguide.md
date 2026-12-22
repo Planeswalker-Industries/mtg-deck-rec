@@ -55,12 +55,29 @@ layer inside it. `globals.css` holds every value, with its palette step named in
 - **Espresso means pressable**, and every priority control shows it at rest, not only on hover: `outline` buttons an
   espresso border and text, `ghost` and icon buttons espresso text, toggles and pills espresso text.
 - **Status colours are never espresso**, and each comes with its icon and a label. The exceptions: the OUT and IN words
-  over a swap's two cards are the label alone, and the docked Deck stats bar shows its level's icon alone (its sheet
-  names it). A swipe's accept button keeps its job's colour (cut red, add green).
+  over a correction's and the card rater's two cards are the label alone, and the docked Deck stats bar shows its level's
+  icon alone (its sheet names it). A swipe's accept button keeps its job's colour (cut red, add green).
 - A tinted status box is `border-<status>/40 bg-<status>/10`, which is what `Alert` draws.
 - Mana colours and chart colours keep their game and chart meanings.
 - Every text and background pair passes WCAG AA.
 - **Never:** a palette hex, a Tailwind palette colour (`red-500`, `black`) or a `[var(--…)]` that has a role class.
+
+**What a change means** has one table, for chips, rows, range bars, rings and Deck impact. `statChanges`
+(`@mtg/core/journey`) picks the meaning from each line's own state, never from the rounded numbers on screen.
+
+| Change | Colour and mark |
+| --- | --- |
+| Moves inside its range; mana value; popularity | Neutral ink, no icon |
+| Closer to its range | Green, an arrow the way the count goes |
+| Back inside it | Green check |
+| Falls below its range | Red, down arrow |
+| Rises above its range | Amber, up arrow |
+| Already off and moving further; the last board wipe or targeted removal lost | Amber ⚠ |
+| Breaks the bracket or legality | Red, circled ! |
+
+- A ring splits "below" in two: amber when short, red when far short. A previewed move inside the range is plain ink.
+- Two cards compared (`compareCards`): a difference for the better is green, for the worse amber.
+- A casting caution is amber, never red.
 
 ### Type
 
@@ -154,6 +171,9 @@ Space siblings with `gap` on a flex or grid parent. Margins are for optical nudg
 | Site chrome | [`SiteHeader`](../apps/web/src/components/layout/site-header.tsx), [`SiteFooter`](../apps/web/src/components/layout/site-footer.tsx), [`SiteAlert`](../apps/web/src/components/layout/site-alert.tsx) | a second bar |
 | Something only the browser can render (a portal, a window read) | [`useIsClient()`](../apps/web/src/lib/use-is-client.ts) | a `useSyncExternalStore` copy |
 
+In the deck workspace (a round on screen, `DeckWorkspaceMark`) the site alert's News is hidden, and Heads up and
+Problem stand still and wrap.
+
 `className` on a `Sheet` never sets padding or a background (lint). With `padding="none"` the content, or a floating
 layer such as the tour's bubble or the phone filter panel, sets its own edges.
 
@@ -173,13 +193,16 @@ layer such as the tour's bubble or the phone filter panel, sets its own edges.
 | A text field, a select, a switch | [`Input`](../apps/web/src/components/ui/input.tsx), [`Textarea`](../apps/web/src/components/ui/textarea.tsx), [`Select`](../apps/web/src/components/ui/select.tsx), [`Switch`](../apps/web/src/components/ui/switch.tsx) | a native control, except the admin's `NATIVE_SELECT` |
 | The focus mark on something pressable that isn't a `Button` | `FOCUS_RING`; on a dark ground outside the `wood` scope (the card zoom, the phone filters dot) `FOCUS_RING_ON_DARK` | `focus-visible:outline-2 …` by hand |
 
+- **The round's Save** is one seal at the right of the tab row on every step (`RoundSaveButton`); on an open deck it
+  offers Save changes and Save as copy. No step draws a Save of its own, and Finish is a plain tab. A step's own main
+  action is a seal too (Review's "Explore swaps", with "Finish deck" outlined).
 - **Buttons.** Variants: `default` (solid espresso, for primary actions named as such), `outline` (every other text
   button, the Colors/Cost wheel triggers included, one height: 44 px on phones), `ghost` (quiet and icon actions),
   `destructive` (Delete and Remove), `link`. Sizes with 44 px on phones: `lg`, `icon-lg`; 44 px everywhere: `icon-xl`
   (the header and the bars). Check for an existing style before adding a kind of button.
 - **Selected state**: an espresso edge, never a fill. `TOGGLE_ON` and `PILL_ON` draw an inset ring; `SegmentedControl`
   draws the chosen option on a lighter paper patch with a thick espresso bar along its foot. The journey stepper's
-  Fix/Swap/Finish tabs keep their own look.
+  tabs (Add or Cut, Review, Swap, Finish) are `PILL_ON` and `PILL_OFF`.
 - **Touch targets**: 44 px on phones. Use a size that has it, `min-h-11`, or `PHONE_HIT_AREA` where the control must stay
   small to the eye.
 - **Focus**: `Button` draws `FOCUS_RING`; everything else pressable adds it. Text fields mark focus with their border.
@@ -254,7 +277,9 @@ around it uses the shared language.
 | [`CardPlate`](../apps/web/src/components/cards/card-plate.tsx) | A horizontal art plate with the card's name; painted in with an ink brush (below) |
 | [`CommanderPlate`](../apps/web/src/components/cards/commander-plate.tsx) | A commander known by art and name |
 | [`StatRing`](../apps/web/src/components/deck/deck-stats/stat-ring.tsx), [`ScoreRing`](../apps/web/src/components/deck/deck-stats/score-ring.tsx) | A stat's ring (red far short, amber short, green in range with a darker second lap, amber over, each with its count and icon); the score ring, a segment per stat in the level's colour around the level's icon, beside its count |
-| [`DeckStatsFooter`](../apps/web/src/components/deck/deck-stats/deck-stats-footer.tsx) | The docked bar on phones and tablets, and the full stats sheet |
+| [`DeckStatsFooter`](../apps/web/src/components/deck/deck-stats/deck-stats-footer.tsx) | The docked bar on phones and tablets, and the full stats sheet. Not docked over Review's overview; on Swap, while a pair is on screen, the bar is Deck impact's one line |
+| [`RangeBar`](../apps/web/src/components/deck/review/range-bar.tsx) | Review's count against its target range |
+| [`DeckImpact`, `DeckImpactLine`](../apps/web/src/components/deck/swap/deck-impact.tsx) | Swap's preview of the deck with the suggested card in: the panel, and its one line for the docked bar |
 
 - **Card images** are hotlinked from Scryfall `unoptimized`. Pick a `variant` at least twice the rendered width: `small`
   only for thumbnails up to 73 px, `normal` for every grid, `large` above 244 px.
@@ -266,7 +291,22 @@ around it uses the shared language.
 - Artist credits are muted (`CREDIT_LINK` on paper, [`ArtCredit`](../apps/web/src/components/ui/art-credit.tsx) over
   art), never espresso, in the bottom right corner of the art they credit.
 - Recommendations wear their job's colour: Cut red, Add green, Replace slate.
-- Progress bars are ink; the rings above are the one place a stat is coloured by how close it is to target.
+- Progress bars are ink. A stat takes a colour only as section 2's change table says.
+- **Range bar.** The axis starts at 0. The shaded part is exactly the pass band (`ringRange`: within 20% of the target or
+  1 card), captioned "Target range 8–12"; a tick marks the target (the average) and a diamond the deck. A minimum (colour
+  sources) has a mark at the minimum, no band, and reads "needs 19". The diamond is ink in range, red below, amber above
+  and muted when the line is ignored. The drawing is hidden from screen readers: the count, the caption and the status
+  words beside the line's name say the same.
+- **Deck impact** reads as a preview, never as done: "Now" beside "If you swap", and it changes nothing. A row only for
+  what moves. The price difference and the cost to buy are two amounts, and a missing price reads "Price unknown", never
+  $0. Ownership shows only with a collection. Board wipes and targeted removal show nothing until the cards' tags are
+  loaded, and "This removes your last board wipe." only from 1 to 0, never when a commander is one. From `lg` it is the
+  side sheet beside the pair (about 68/32), with "View all deck stats"; below that, the docked bar's line opens it.
+- **Comparison sentences** (`compareSentences`). Up to three under the two cards (`shownSentences`), the rest behind
+  "Why this suggestion?", and a loss is never dropped to make room for a gain. The evidence sets the wording: "You lose …"
+  or "Gain …" only when one card is verified to have it and the other verified not to; with the other uncertain, only what
+  the named card has ("Blasphemous Act can cost less for each creature in play."); with neither certain, nothing. A
+  missing tag is never proof.
 - **Card plates are painted in** with an ink brush as they come into view (`usePlateInk`): the outline in calligraphy
   strokes, then the name, the art's own contours and the actions inked inside, then the paper over the plate wipes off
   to the right under a wash of the card's pigments (`--pigment-*`), its colours drying from muted to full, until the
@@ -317,16 +357,21 @@ around it uses the shared language.
 
 - **A swipe browses, a tap decides.** A sideways swipe (or an arrow key) shows the next or previous card and decides
   nothing; the ✓ and ✕, or the step's own buttons, decide.
-- **On a phone at 390×844, the swipe view's ✓ and ✕ stay on screen without scrolling.** Re-measure after adding
-  anything above the swipe card or changing the Deck stats footer.
+- **On a phone at 390×844, the swipe view's two buttons stay on screen without scrolling** (✓ and ✕; on Swap "Keep" and
+  "Swap cards", with both cards and the first comparison sentence). Re-measure after adding anything above the swipe card
+  or changing the Deck stats footer.
 - **No empty "Next" screens.** A step with nothing left to do moves on by itself while it is the furthest step reached
   (`StepDone`); reopened through the stepper, it says so in one line, with no button. An empty step shows no budget
   warning. A screen that holds a real choice stays.
+- **Review always stops on its overview**, passing decks included, and never moves on by itself: the overview is what the
+  step is for. Its ways on are "Explore swaps" and "Finish deck". From `lg` it is two sheets (about 68/32) with the two in
+  the side sheet; below that, one column with the two stuck to the foot of the window (`ReviewActionBar`).
 - **Tours** ([`lib/tours.ts`](../apps/web/src/lib/tours.ts), which also sets the capitals for key words):
   - A page that explains itself gets no tour.
   - Steps run top to bottom and light one element, never a whole sheet.
   - At most two prompts per element, only for features the player hasn't met yet, with the finishing action last.
-  - Each tour is a chapter: the one before hands over ("TAP ADD to start!"), and the next opens with "NICE!".
+  - Each tour is a chapter: the one before hands over ("TAP REVIEW to start!"), and the next opens by greeting the
+    player ("NICE!", "Welcome to REVIEW!").
   - A bubble is a line or two.
 
 ## 6. Copy and numbers
@@ -339,6 +384,13 @@ around it uses the shared language.
     each: "Missing 3 Game Changers".
   - Text a page must carry but few will read (the aggregates disclosure) goes behind a (?) dialog.
   - "Combos" takes a capital C.
+- **Comparisons.** "Mana value", not "Cost" (the filter wheel keeps "Cost"), and a lower one is never "cheaper to
+  cast". Over a range is "Above the target range", never "too much". Popularity names the decks it counts ("In 4 of 89
+  Gwen Stacy decks", "In 3% of decks in these colours", "Limited data") and is never coloured. A preview says "If you
+  swap".
+- **Verdicts.** Ignored checks are named apart, never counted as passed. A passing deck "looks balanced", never "ready to
+  play": counts can't show that a deck works. Targets are named by the app's own label, with "Blended sample" or "Not
+  specific to your commander" said when that is so.
 - **Prices.** Totals and standalone prices show their as-of date. A single card's price beside a suggestion or in a list
   is just "$4.29", with a dotted underline that opens its date. The docked Deck stats bar has no room for the date: it
   goes in its accessible name, and the sheet's Budget line shows it. A store's total in Buy's list carries its price
