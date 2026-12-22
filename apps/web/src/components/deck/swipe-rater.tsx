@@ -297,7 +297,7 @@ export function SwipeRater({
       ref={viewRef}
       aria-label={inRater ? "Rate replacements" : "Swipe through cards to replace"}
       // Swap fills its sheet, so its heading lines up with the round's controls; the rater stands alone.
-      className={cn("mx-auto flex w-full scroll-mt-44 flex-col gap-3", inRater ? "max-w-2xl" : "max-w-3xl")}
+      className={cn("mx-auto flex w-full scroll-mt-44 flex-col gap-3", inRater ? "max-w-2xl" : "max-w-3xl lg:max-w-none")}
     >
       {finishButton && (
         <div className="flex justify-end">
@@ -399,7 +399,7 @@ export function SwipeRater({
                     // Shown at every width, phones included: it is why this card is offered.
                     <span>{rungLabel}</span>
                   ) : (
-                    jobs.length > 0 && <span className="max-sm:hidden">Also does: {jobs.join(", ").toLowerCase()}</span>
+                    jobs.length > 0 && <span className="max-sm:hidden">Also does: {jobs.join(", ").replaceAll("-", " ").toLowerCase()}</span>
                   )}
                 </>
               }
