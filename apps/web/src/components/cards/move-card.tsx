@@ -23,20 +23,25 @@ const BROWSE_IN = { group: "Replacement options", previous: "Previous option", n
 const BROWSE_OUT = { group: "Cards to take out", previous: "Previous card to take out", next: "Next card to take out" };
 
 /**
- * The card's width, and its image's `sizes`: the usual one, and the compared pair's (Swap, a correction). From `lg` the
- * pair's card (`--pair-card`, set by `PAIR_VARS`) is as large as the window's height allows.
+ * The card's width, and its image's `sizes`: the usual one, and the compared pair's (Swap, a correction). The pair's
+ * gets smaller on a short phone, so its sentences clear the buttons stuck below them, and from `sm` follows the window's
+ * height (`--pair-card`, set by `PAIR_VARS`).
  */
 const MOVE_CARD = "max-w-28 sm:max-w-52";
 const CARD_SIZES = "(max-width: 640px) 40vw, 208px";
-export const MOVE_CARD_LARGE = "max-w-28 sm:max-w-56 lg:max-w-(--pair-card)";
+export const MOVE_CARD_LARGE = "max-w-28 short-phone:max-w-24 crowded-correction:max-w-20 sm:max-w-(--pair-card)";
 export const LARGE_CARD_SIZES = "(max-width: 640px) 40vw, 320px";
 /**
- * The compared pair's card width from `lg`: the window's height less what the screen holds besides the card
- * (`--pair-chrome`, more on a correction, whose heading is taller), times a card's width to its height (488 / 680).
- * That keeps the sentences and "Why this suggestion?" above the stuck buttons. 12rem is the least that still reads as the
- * focal point on a short window, 20rem the most before the pair outgrows its sheet.
+ * The compared pair's card width from `sm`: the window's height less what the screen holds besides the card, times a
+ * card's width to its height (488 / 680), so the sentences, "Why this suggestion?" and the buttons after them fit where
+ * the window allows. What else is on screen is 41rem below `lg`, and `--pair-chrome` from `lg` (more on a correction,
+ * whose heading is taller). 10rem is the least a card still reads at (a tap or hover enlarges it); the most is 14rem
+ * below `lg` and 20rem from it, before the pair outgrows its sheet.
  */
-export const PAIR_VARS = "lg:[--pair-card:clamp(12rem,calc((100dvh-var(--pair-chrome,34.5rem))*0.7176),20rem)]";
+export const PAIR_VARS = cn(
+  "sm:[--pair-card:clamp(10rem,calc((100dvh-41rem)*0.7176),14rem)]",
+  "lg:[--pair-card:clamp(10rem,calc((100dvh-var(--pair-chrome,34.5rem))*0.7176),20rem)]",
+);
 
 export interface MoveBrowse {
   canPrevious: boolean;
@@ -104,7 +109,7 @@ export function MoveCard({
   } as const;
   const names = side === "out" ? BROWSE_OUT : BROWSE_IN;
   return (
-    <div className="flex min-w-0 flex-col items-center gap-1.5">
+    <div className={cn("flex min-w-0 flex-col items-center gap-1.5", large && "short-phone:gap-0.5 long-correction:gap-0.5 lg:gap-1")}>
       {/* As tall as the ‹ › on both sides, so the two cards stay level; the word sits in the middle column, centred
           over its card whether or not ‹ › flank it. */}
       <div
@@ -117,7 +122,8 @@ export function MoveCard({
           // The pair's label sits on a strip as wide as its card, ‹ › at the strip's ends.
           // From lg the strip is 36 px, to leave the card the height; ‹ › still take their 44 px tap. The label takes what
           // the ‹ › leave and wraps there, so at large text sizes it never pushes the strip past its column.
-          large && "well grid-cols-[auto_minmax(0,1fr)_auto] rounded-lg px-1 sm:max-w-56 lg:min-h-9 lg:max-w-(--pair-card)",
+          large &&
+            "well grid-cols-[auto_minmax(0,1fr)_auto] rounded-lg px-1 short-phone:min-h-9 long-correction:min-h-9 sm:max-w-(--pair-card) lg:min-h-9",
         )}
       >
         {browse && (
@@ -197,12 +203,12 @@ export function BrowseCount({ word, index, count }: { word: string; index: numbe
 /** The row that holds a swap: the card going out, the swap mark, the card coming in. */
 export const MOVE_PAIR_GRID = "grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-start gap-2 sm:gap-3";
 /**
- * The compared pair's row: from `lg` one centred composition, each column a little wider than its card (for the name's
- * line) with the swap mark between, rather than two cards at the far ends of the sheet.
+ * The compared pair's row: from `lg` one centred composition, each column a little wider than its card, and never under
+ * 16rem (for the name's line), with the swap mark between, rather than two cards at the far ends of the sheet.
  */
 export const MOVE_PAIR_GRID_LARGE = cn(
   MOVE_PAIR_GRID,
-  "lg:grid-cols-[minmax(0,calc(var(--pair-card)+2rem))_auto_minmax(0,calc(var(--pair-card)+2rem))] lg:justify-center lg:gap-4",
+  "lg:grid-cols-[minmax(0,max(calc(var(--pair-card)+2rem),16rem))_auto_minmax(0,max(calc(var(--pair-card)+2rem),16rem))] lg:justify-center lg:gap-4",
 );
 
 /**

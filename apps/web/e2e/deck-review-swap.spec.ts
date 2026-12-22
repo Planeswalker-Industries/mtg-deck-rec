@@ -57,6 +57,18 @@ const ESSENTIALS_GROUP = "Mana and roles";
 const OPTIONAL_GROUP = "Card types and optional differences";
 /** The smallest touch target on a phone, in CSS pixels. */
 const TOUCH_TARGET_PX = 44;
+/** The windows a compared pair is checked in, and whether both its answers are on screen there before any scroll. */
+const PAIR_WINDOWS = [
+  { viewport: SHORT_DESKTOP, answersFit: false },
+  { viewport: TABLET, answersFit: true },
+  { viewport: DESKTOP, answersFit: true },
+];
+/** The deck's spells of more than one word (their names are quoted keys in the mocks), made long together. */
+const LENGTHENED_NAMES = /(\\?")(Sol Ring|Arcane Signet|Swords to Plowshares|Lightning Bolt|Command Tower)(\\?")/g;
+/** What each of them gains: enough to wrap a name, a reason and the sentences. */
+const LONG_NAME_TAIL = ", Warden of the Unreasonably Long Name";
+/** A browser's "200%" text, set on the root that every size hangs from. */
+const LARGE_TEXT = "200%";
 
 async function analyze(page: Page, deck: string) {
   await page.goto("/upgrade");
@@ -380,16 +392,80 @@ const TWO_GAME_CHANGERS = (() => {
   return ["Commander", "1 Chulane, Teller of Tales", "", "Deck", ...legal, ...changers, `${forests} Forest`].join("\n");
 })();
 
-/** The bottom of what is read on a pair (its last sentence, and "Why this suggestion?") against the stuck buttons. */
-async function expectAboveButtons(pair: Locator, swap: Locator) {
-  const sentence = pair.getByRole("list", { name: "What changes" }).getByRole("listitem").last();
-  await expect(sentence).toBeVisible();
+/** Elements of the round that reach past the window's sides, leaving out what scrolls or clips inside its own box. */
+const sticksOut = (page: Page) =>
+  page.evaluate((slack) => {
+    const clipped = (el: Element) => {
+      for (let at = el.parentElement; at && at !== document.body; at = at.parentElement) {
+        if (getComputedStyle(at).overflowX !== "visible") return true;
+      }
+      return false;
+    };
+    const round = document.querySelector('[aria-label="Recommendations"]')!;
+    return [...round.querySelectorAll("*")]
+      .filter((el) => {
+        const box = el.getBoundingClientRect();
+        if (box.width <= 1 || box.height <= 1) return false;
+        return (box.right > window.innerWidth + slack || box.left < -slack) && !clipped(el);
+      })
+      .map((el) => `${el.tagName} ${el.getAttribute("class")}: ${(el.textContent ?? "").slice(0, 40)}`);
+  }, LAYOUT_SLACK_PX);
+
+/** A compared pair's two answers: Swap cards, and Keep or Skip. */
+const answers = (pair: Locator) => [
+  pair.getByRole("button", { name: SWAP_CARDS }),
+  pair.getByRole("button", { name: /^(Keep|Skip swapping) / }),
+];
+const sentencesOf = (pair: Locator) => pair.getByRole("list", { name: "What changes" }).getByRole("listitem");
+const bottomOf = async (part: Locator) => {
+  const box = (await part.boundingBox())!;
+  return box.y + box.height;
+};
+
+/** Every sentence and "Why this suggestion?" end above both answers, at the top of the page and scrolled to its end. */
+async function expectReadBeforeAnswering(page: Page, pair: Locator) {
+  await expect(sentencesOf(pair).first()).toBeVisible();
   const why = pair.getByRole("button", { name: "Why this suggestion?" });
-  const top = (await swap.boundingBox())!.y;
-  for (const part of [sentence, ...((await why.isVisible()) ? [why] : [])]) {
-    const box = (await part.boundingBox())!;
-    expect(box.y + box.height).toBeLessThanOrEqual(top + LAYOUT_SLACK_PX);
+  for (const scrollTo of [0, Number.MAX_SAFE_INTEGER]) {
+    await page.evaluate((y) => window.scrollTo(0, y), scrollTo);
+    const parts = [...(await sentencesOf(pair).all()), ...((await why.isVisible()) ? [why] : [])];
+    const top = Math.min(...(await Promise.all(answers(pair).map(async (answer) => (await answer.boundingBox())!.y))));
+    for (const part of parts) expect(await bottomOf(part)).toBeLessThanOrEqual(top + LAYOUT_SLACK_PX);
   }
+  await page.evaluate(() => window.scrollTo(0, 0));
+}
+
+/** Both answers are in the window as the page opens, above the docked bar where there is one. */
+async function expectAnswersOnScreen(page: Page, pair: Locator) {
+  await page.evaluate(() => window.scrollTo(0, 0));
+  const bar = page.getByRole("button", { name: /^Deck impact/ });
+  const floor = (await bar.isVisible()) ? (await bar.boundingBox())!.y : page.viewportSize()!.height;
+  for (const answer of answers(pair)) expect(await bottomOf(answer)).toBeLessThanOrEqual(floor + LAYOUT_SLACK_PX);
+}
+
+/** Each side of a pair keeps to its own column: a long name or large text wraps there rather than reach across. */
+async function expectSidesApart(pair: Locator) {
+  const out = pair.locator('[data-tour*=".out"]').locator("xpath=..");
+  const into = pair.locator('[data-tour$=".in"]').locator("xpath=..");
+  // What is drawn (words and pictures): scrollWidth would count the ‹ ›'s unseen 44 px tap area.
+  for (const side of [out, into]) {
+    const reach = await side.evaluate((column) => {
+      const edges = column.getBoundingClientRect();
+      const words = document.createTreeWalker(column, NodeFilter.SHOW_TEXT);
+      const boxes = [...column.querySelectorAll("img, svg")].map((drawn) => drawn.getBoundingClientRect());
+      while (words.nextNode()) {
+        // Read out, not drawn.
+        if (words.currentNode.parentElement?.closest(".sr-only")) continue;
+        const range = document.createRange();
+        range.selectNodeContents(words.currentNode);
+        boxes.push(...range.getClientRects());
+      }
+      return Math.max(0, ...boxes.filter((box) => box.width > 1).map((box) => Math.max(box.right - edges.right, edges.left - box.left)));
+    });
+    expect(reach).toBeLessThanOrEqual(LAYOUT_SLACK_PX);
+  }
+  const [left, right] = [(await out.boundingBox())!, (await into.boundingBox())!];
+  expect(left.x + left.width).toBeLessThanOrEqual(right.x + LAYOUT_SLACK_PX);
 }
 
 test("a correction shows Swap's labels and Deck impact, with the problem first and why", async ({ page }) => {
@@ -449,13 +525,32 @@ test("a bracket correction names why the card is over, and one limit mended is n
   await expect(impact.getByText("Fixes it")).toHaveCount(0);
 });
 
-test('at 1280×900 the sentences and "Why this suggestion?" sit above the buttons, on Swap and a correction', async ({ page }) => {
+test(`nothing a pair changes is under its answers at 1280×720, 768×1024 or 1280×900, on Swap and a correction`, async ({ page }) => {
+  await page.setViewportSize(DESKTOP);
+  const recs = await reviewAt100(page);
+  const check = async (pair: Locator) => {
+    for (const { viewport, answersFit } of PAIR_WINDOWS) {
+      await page.setViewportSize(viewport);
+      await expectReadBeforeAnswering(page, pair);
+      if (answersFit) await expectAnswersOnScreen(page, pair);
+      // Where the answers take a scroll, the sentences don't.
+      else for (const sentence of await sentencesOf(pair).all()) expect(await bottomOf(sentence)).toBeLessThanOrEqual(viewport.height);
+    }
+    await page.setViewportSize(DESKTOP);
+  };
+
+  await openCorrection(page, "Find a replacement");
+  await check(recs.getByRole("region", FIX_MOVE));
+  await openSwap(page);
+  const parts = swapParts(recs);
+  await expect(parts.swap).toBeVisible({ timeout: RECS_WAIT_MS });
+  await check(parts.rater);
+});
+
+test('at 1280×900 a correction shares its controls\' row, and "Why this suggestion?" opens clear of the answers', async ({ page }) => {
   await page.setViewportSize(DESKTOP);
   const recs = await reviewAt100(page);
   await openCorrection(page, "Find a replacement");
-  const move = recs.getByRole("region", FIX_MOVE);
-  await page.evaluate(() => window.scrollTo(0, 0));
-  await expectAboveButtons(move, move.getByRole("button", { name: SWAP_CARDS }));
   // The heading shares the controls' row, which keeps the height.
   const [heading, startOver] = [
     (await recs.getByRole("heading", { level: 2, name: "1 card not legal here" }).boundingBox())!,
@@ -469,18 +564,73 @@ test('at 1280×900 the sentences and "Why this suggestion?" sit above the button
   await expect(parts.swap).toBeVisible({ timeout: RECS_WAIT_MS });
   const why = parts.rater.getByRole("button", { name: "Why this suggestion?" });
   await expect(why).toBeVisible();
-  await page.evaluate(() => window.scrollTo(0, 0));
-  await expectAboveButtons(parts.rater, parts.swap);
 
-  // Opened by keyboard, its last words scroll clear of the stuck buttons.
+  // Opened by keyboard, its last words are above the answers, which follow them.
   await why.press("Enter");
   const last = parts.rater
     .locator(`#${await why.getAttribute("aria-controls")}`)
     .locator(":scope > *:visible")
     .last();
   await last.evaluate((el) => el.scrollIntoView({ block: "center" }));
-  const [words, button] = [(await last.boundingBox())!, (await parts.swap.boundingBox())!];
-  expect(words.y + words.height).toBeLessThanOrEqual(button.y + LAYOUT_SLACK_PX);
+  expect(await bottomOf(last)).toBeLessThanOrEqual((await parts.swap.boundingBox())!.y + LAYOUT_SLACK_PX);
+});
+
+test("long card names wrap in their columns, over nothing and past no side", async ({ page }) => {
+  const rewritten = await rewriteMocks(page, [[LENGTHENED_NAMES, (_, open, name, close) => `${open}${name}${LONG_NAME_TAIL}${close}`]]);
+  await page.setViewportSize(DESKTOP);
+  const deck = SPELLS.reduce(
+    (text, spell) => text.replace(spell, spell.replace(/^1 (.+ .+)$/, `1 $1${LONG_NAME_TAIL}`)),
+    deckWith(FORESTS_TO_100),
+  );
+  const recs = await analyze(page, deck);
+  rewritten();
+  const check = async (pair: Locator) => {
+    await expect(pair.getByText(LONG_NAME_TAIL).first()).toBeVisible();
+    for (const { viewport } of PAIR_WINDOWS) {
+      await page.setViewportSize(viewport);
+      await expectReadBeforeAnswering(page, pair);
+      await expectSidesApart(pair);
+      expect(await sticksOut(page), `${viewport.width}×${viewport.height}`).toEqual([]);
+    }
+    await page.setViewportSize(DESKTOP);
+  };
+
+  await openCorrection(page, "Find a replacement");
+  await check(recs.getByRole("region", FIX_MOVE));
+  await openSwap(page);
+  const parts = swapParts(recs);
+  await expect(parts.swap).toBeVisible({ timeout: RECS_WAIT_MS });
+  await check(parts.rater);
+});
+
+test("at 200% text a pair's words stay above its answers and inside the window", async ({ page }) => {
+  await page.setViewportSize(DESKTOP);
+  const recs = await reviewAt100(page);
+  const large = () => page.evaluate((size) => (document.documentElement.style.fontSize = size), LARGE_TEXT);
+  const check = async (pair: Locator) => {
+    await expectReadBeforeAnswering(page, pair);
+    await expectSidesApart(pair);
+    expect(await sticksOut(page)).toEqual([]);
+  };
+
+  await openCorrection(page, "Find a replacement");
+  await large();
+  await check(recs.getByRole("region", FIX_MOVE));
+  await openSwap(page);
+  const parts = swapParts(recs);
+  await expect(parts.swap).toBeVisible({ timeout: RECS_WAIT_MS });
+  await check(parts.rater);
+});
+
+test("on Swap's list view, the Next bar covers nothing of a dealt pair", async ({ page }) => {
+  await page.setViewportSize(DESKTOP);
+  const { recs, rater, swap } = await swapAt100(page);
+  await recs.getByRole("button", { name: "Show as a list" }).click();
+  await recs.getByRole("list", { name: "Cards worth replacing" }).locator("button[aria-pressed]").first().click();
+  await expect(swap).toBeVisible({ timeout: RECS_WAIT_MS });
+  const next = recs.getByRole("button", { name: "Next: finish" });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  for (const answer of answers(rater)) expect((await next.boundingBox())!.y).toBeGreaterThanOrEqual(await bottomOf(answer));
 });
 
 test("on a phone, a correction's bar says what the move does to its problem, above both buttons", async ({ page }) => {
@@ -838,25 +988,6 @@ test("by keyboard: Find, Back to review and the headline after it, and Why this 
   await page.keyboard.press("Space");
   await expect(why).toHaveAttribute("aria-expanded", "false");
 });
-
-/** Elements of the round that reach past the window's sides, leaving out what scrolls or clips inside its own box. */
-const sticksOut = (page: Page) =>
-  page.evaluate((slack) => {
-    const clipped = (el: Element) => {
-      for (let at = el.parentElement; at && at !== document.body; at = at.parentElement) {
-        if (getComputedStyle(at).overflowX !== "visible") return true;
-      }
-      return false;
-    };
-    const round = document.querySelector('[aria-label="Recommendations"]')!;
-    return [...round.querySelectorAll("*")]
-      .filter((el) => {
-        const box = el.getBoundingClientRect();
-        if (box.width <= 1 || box.height <= 1) return false;
-        return (box.right > window.innerWidth + slack || box.left < -slack) && !clipped(el);
-      })
-      .map((el) => `${el.tagName} ${el.getAttribute("class")}: ${(el.textContent ?? "").slice(0, 40)}`);
-  }, LAYOUT_SLACK_PX);
 
 for (const viewport of [PHONE, TABLET, DESKTOP]) {
   test(`nothing runs off the side at ${viewport.width} px on Review, a correction or Swap`, async ({ page }) => {

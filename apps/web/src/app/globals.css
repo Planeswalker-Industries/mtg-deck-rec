@@ -4,6 +4,29 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/* A phone too short for the compared pair at its usual size (`PairView`): 360×780, or a phone browser's visible area.
+   50rem is 800 px, so a 390×844 window keeps the usual size. */
+@custom-variant short-phone (@media (width < 40rem) and (height < 50rem));
+
+/* A correction on a phone whose pair says three things (`data-correction`): it closes up, so that none of them sits
+   under the buttons stuck below. With one or two it keeps its usual spacing. */
+@custom-variant long-correction {
+  @media (width < 40rem) {
+    [data-correction]:has(ul[aria-label="What changes"] > li:nth-child(3)) & {
+      @slot;
+    }
+  }
+}
+
+/* The same on a short phone, under a heading that also says what being short can cost: the cards give up height too. */
+@custom-variant crowded-correction {
+  @media (width < 40rem) and (height < 50rem) {
+    [data-correction]:has([data-consequence]):has(ul[aria-label="What changes"] > li:nth-child(3)) & {
+      @slot;
+    }
+  }
+}
+
 /* The site alert's line stands still and wraps: with reduced motion, and while the deck tool's round is on screen
    (`DeckWorkspaceMark`). */
 @custom-variant alert-still {

@@ -161,16 +161,24 @@ export function NextBar({
   label,
   onNext,
   disabled = false,
+  inFlow = false,
   children,
 }: {
   label: string;
   onNext: () => void;
   disabled?: boolean;
+  /** Takes its place in the page instead: where stuck it would cover another choice (a pair dealt over Swap's list). */
+  inFlow?: boolean;
   /** A short status beside the button, e.g. how many cards are marked. */
   children?: ReactNode;
 }) {
   return (
-    <div className="sticky bottom-[var(--deck-stats-dock,0px)] z-20 -mx-4 flex items-center justify-between gap-3 border-t border-seam bg-background/95 px-4 py-3 backdrop-blur sm:mx-0 sm:rounded-lg sm:border">
+    <div
+      className={cn(
+        "-mx-4 flex items-center justify-between gap-3 border-t border-seam bg-background/95 px-4 py-3 backdrop-blur sm:mx-0 sm:rounded-lg sm:border",
+        !inFlow && "sticky bottom-[var(--deck-stats-dock,0px)] z-20",
+      )}
+    >
       <span className="text-sm text-muted-foreground font-mono">{children}</span>
       <Button type="button" onClick={onNext} disabled={disabled}>
         {label}

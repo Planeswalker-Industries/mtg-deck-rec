@@ -180,7 +180,7 @@ export function ReplacePhase({
 
   if (view === "list") {
     return (
-      // The card dealt among the tiles stays small enough for its answers to clear the Next bar below it.
+      // The list's intro sits over a card dealt among its tiles, which is sized to allow for it.
       <div className="flex flex-col gap-4 lg:[--pair-chrome:38rem]">
         {intro}
         {progress}
@@ -230,7 +230,8 @@ export function ReplacePhase({
           />
         )}
         {swapList}
-        <NextBar label="Next: finish" onNext={toReview}>
+        {/* With a pair dealt, the bar waits its turn below: stuck, it would cover the pair's text and answers. */}
+        <NextBar label="Next: finish" onNext={toReview} inFlow={Boolean(focused)}>
           {swaps.length} swap{swaps.length === 1 ? "" : "s"}
         </NextBar>
       </div>

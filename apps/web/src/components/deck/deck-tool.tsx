@@ -1706,7 +1706,12 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
                         {journey.state.phase !== "review" && journey.state.phase !== "fix" && (
                           // Swap sets the step's sheet beside Deck impact, as Review's two sheets sit.
                           <div className={onSwap ? SIDE_SHEETS : "contents"}>
-                            <Sheet as="div" padding="compact" inset className="flex min-w-0 flex-col gap-3">
+                            <Sheet
+                              as="div"
+                              padding="compact"
+                              inset
+                              className={cn("flex min-w-0 flex-col gap-3", onSwap && "short-phone:gap-2")}
+                            >
                               {onSwap ? (
                                 // As on a correction: from lg the pair's heading takes the left of the controls' row, to keep
                                 // the height. Below it, a seam sets the controls apart from the pair.
@@ -1714,7 +1719,7 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
                                   className={cn(
                                     "flex flex-col gap-3 lg:grid lg:grid-cols-[minmax(0,1fr)_auto] lg:items-start lg:gap-x-4",
                                     // The list view deals its heading with the pair, so there is none here to rule off.
-                                    view === "swipe" && cn(HEADING_RULE, "lg:pb-2"),
+                                    view === "swipe" && cn(HEADING_RULE, "short-phone:gap-2 short-phone:pb-1.5 lg:pb-2"),
                                   )}
                                 >
                                   <div className="border-b border-seam pb-2 lg:col-start-2 lg:row-start-1 lg:border-b-0 lg:pb-0">

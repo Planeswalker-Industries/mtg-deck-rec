@@ -290,15 +290,21 @@ around it uses the shared language.
 | [`StatRing`](../apps/web/src/components/deck/deck-stats/stat-ring.tsx), [`ScoreRing`](../apps/web/src/components/deck/deck-stats/score-ring.tsx) | A stat's ring (red far short, amber short, green in range with a darker second lap, amber over, each with its count and icon); the score ring, a segment per stat in the level's colour around the level's icon, beside its count |
 | [`DeckStatsFooter`](../apps/web/src/components/deck/deck-stats/deck-stats-footer.tsx) | The docked bar on phones and tablets, and the full stats sheet. Not docked over Review's overview; on Swap and a correction, while a pair is on screen, the bar is Deck impact's one line |
 | [`RangeBar`](../apps/web/src/components/deck/review/range-bar.tsx) | Review's count against its target range: a hollow track, the range laid in it, the deck's marker standing proud. `caption` off where the words beside it give the range |
-| [`PairView`, `Comparison`](../apps/web/src/components/deck/swap/pair-view.tsx) | A compared pair, on Swap and on a correction: "In your deck" and "Suggested" on a hollow strip over large cards, each name with its cost and price (on one line where they fit, on two on phones), up to three sentences, "Why this suggestion?" when it holds something, and the two buttons stuck to the foot |
+| [`PairView`, `Comparison`](../apps/web/src/components/deck/swap/pair-view.tsx) | A compared pair, on Swap and on a correction: "In your deck" and "Suggested" on a hollow strip over large cards, each name with its cost and price (on one line where they fit, on two on phones), up to three sentences, "Why this suggestion?" when it holds something, and the two buttons after them (stuck to the foot on phones only) |
 | [`DeckImpact`, `DeckImpactLine`](../apps/web/src/components/deck/swap/deck-impact.tsx) | The preview of the deck with the suggested card in (Swap, a correction): the panel, and its one line for the docked bar |
 
 - **Card images** are hotlinked from Scryfall `unoptimized`. Pick a `variant` at least twice the rendered width: `small`
   only for thumbnails up to 73 px, `normal` for every grid, `large` above 244 px.
 - **The compared pair is the focal point** of Swap and a correction. From `lg` it is one centred composition, the cards
-  close with a large brass exchange mark between them, and each card is as large as the window's height allows with the
-  sentences and "Why this suggestion?" still above the buttons (`PAIR_VARS`: 12 to 20rem wide, about 250 px at
-  1280×900). Its image is `large` from `lg` (`usePairVariant`). The card rater's pair is unchanged.
+  close with a large brass exchange mark between them. From `sm` each card is as large as the window's height allows with
+  the sentences, "Why this suggestion?" and the buttons under it on screen (`PAIR_VARS`: 10 to 14rem wide below `lg`, 10
+  to 20rem from it; about 250 px at 1280×900, 160 at 1280×720). Its image is `large` from `lg` (`usePairVariant`). The
+  card rater's pair is unchanged.
+- **No swap is pressed before what it changes has been seen.** From `sm` the pair's buttons are not stuck: they follow
+  the sentences and "Why this suggestion?", and a window too short for it all scrolls (Swap's list view, too, where the
+  Next bar waits below the pair while one is dealt). Phones keep the two stuck above the docked bar, so their pair closes
+  up to keep its sentences clear of them: smaller cards on a short phone (`short-phone`), tighter spacing on a
+  correction that says three things (`long-correction`, `crowded-correction`).
 - **Never cover the lower part of a card**: the artist and copyright line stays visible.
 - **Art never sits behind body copy at full strength**: use the art primitives (Layout, above).
 - **Never stretch art.** A Scryfall art crop is about 626 px wide, so a framed plate is never wider than 24rem. Only

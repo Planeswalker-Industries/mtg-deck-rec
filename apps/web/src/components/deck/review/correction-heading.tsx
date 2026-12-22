@@ -48,7 +48,11 @@ export function CorrectionHeading({
       <div
         aria-live="polite"
         aria-atomic
-        className="flex flex-col gap-1 text-sm lg:col-span-2 lg:row-start-2 lg:flex-row lg:flex-wrap lg:gap-x-4 lg:text-base"
+        // The line on what being short costs makes the heading tall: a short phone then sets its lines closer.
+        className={cn(
+          "flex flex-col gap-1 text-sm lg:col-span-2 lg:row-start-2 lg:flex-row lg:flex-wrap lg:gap-x-4 lg:gap-y-0 lg:text-base",
+          consequence && "short-phone:gap-0",
+        )}
       >
         {reason !== null && (
           <p className="flex items-start gap-1.5">
@@ -63,7 +67,8 @@ export function CorrectionHeading({
               <LineTally line={stat} />
             </p>
             {off && !blamesOut && (
-              <p className="flex items-start gap-1.5">
+              // A phone's correction gives its cards a little less where this line makes the heading tall.
+              <p data-consequence={consequence ? "" : undefined} className="flex items-start gap-1.5">
                 {arrow}
                 {consequence ? (
                   <span>

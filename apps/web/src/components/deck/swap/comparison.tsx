@@ -138,11 +138,11 @@ export function Comparison({
   const holds = popularity !== null || (ready && !nothingElse);
 
   return (
-    <div className="flex flex-col items-center gap-1">
-      {/* Room for one line while the text and tags load; the buttons stick to the foot, so more lines don't move them. */}
+    <div className="flex flex-col items-center gap-1 lg:gap-0.5">
+      {/* Room for one line while the text and tags load, so the first to arrive moves nothing under it. */}
       <ul
         aria-label="What changes"
-        className="flex min-h-5 flex-col items-center text-center text-sm leading-snug text-balance lg:text-base lg:leading-tight"
+        className="flex min-h-5 flex-col items-center text-center text-sm leading-snug text-balance short-phone:leading-tight long-correction:leading-tight lg:text-base lg:leading-tight"
       >
         {shown.map((sentence) => (
           <li key={sentence.key}>{sentence.text}</li>
@@ -155,8 +155,8 @@ export function Comparison({
           variant="link"
           aria-expanded={open}
           aria-controls={open ? panel : undefined}
-          // scroll-mb: brought into view by Tab, it clears the buttons stuck to the foot of the screen.
-          className={cn("scroll-mb-32", HIT_AREA_CLEAR_OF_BUTTONS, onlyPopularity && "lg:hidden")}
+          // scroll-mb: on a phone, brought into view by Tab, it clears the buttons stuck to the foot of the screen.
+          className={cn("max-sm:scroll-mb-32 lg:h-6", HIT_AREA_CLEAR_OF_BUTTONS, onlyPopularity && "lg:hidden")}
           onClick={() => setOpen((was) => !was)}
         >
           Why this suggestion?
