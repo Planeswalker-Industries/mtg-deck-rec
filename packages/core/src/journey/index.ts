@@ -20,3 +20,4 @@ export * from './app-placed';
 export * from './change';
 export * from './review';
 export * from './coverage';
+export * from './sentences';
