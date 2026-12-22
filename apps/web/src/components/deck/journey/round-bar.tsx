@@ -8,7 +8,7 @@ import { cn } from "cn";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { LABELLED_ICON, TEXT_LINK } from "@/lib/constants";
+import { LABELLED_ICON, SEAL_BUTTON, TEXT_LINK } from "@/lib/constants";
 import { ErrorText } from "@/components/ui/error-text";
 
 /** A copy saved from the round, or the attempt to save one. */
@@ -22,7 +22,7 @@ export type RoundSave =
 
 /**
  * Where a step puts its status (`StepStatus`): the space beside the round's buttons, so the count sits on the same
- * row as Undo, Start over and Save rather than on a line of its own. Null until the round bar has mounted.
+ * row as Undo and Start over rather than on a line of its own. Null until the round's controls have mounted.
  */
 export const StepStatusSlot = createContext<HTMLElement | null>(null);
 
@@ -52,7 +52,7 @@ export interface SaveTriggerProps {
 
 /**
  * What Save does, behind any trigger: a new deck saves on the click; an open saved deck opens a menu of Save changes
- * (into it) and Save as copy. The round bar's Save and Finish's seal (owner, 2026-12-10) both use it.
+ * (into it) and Save as copy.
  */
 export function SaveControl({
   save,
@@ -93,30 +93,50 @@ export function SaveControl({
   );
 }
 
+/**
+ * The round's one Save: a seal at the right of the tab row on every step (owner, 2026-12-21).
+ */
+export function RoundSaveButton({ save, busy, tourId }: { save: RoundSave; busy: boolean; tourId?: string }) {
+  return (
+    <SaveControl
+      save={save}
+      busy={busy}
+      trigger={({ menu, ...props }) => (
+        <button
+          type="button"
+          data-tour={tourId}
+          // Narrower sides on phones, where the tabs need the row.
+          className={cn(SEAL_BUTTON, "ml-auto shrink-0 gap-1 disabled:pointer-events-none disabled:opacity-50 max-sm:px-3")}
+          {...props}
+        >
+          Save
+          {menu && <ChevronDown aria-hidden className="size-3.5" />}
+        </button>
+      )}
+    />
+  );
+}
+
 /** Whether a key press is the player typing somewhere, where shortcuts must not fire. */
 const isTyping = (target: EventTarget | null) => {
   const el = target as HTMLElement | null;
   return !!el && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName));
 };
 
-/** What the round's controls need: Undo, Start over and Save. */
+/** What the round's controls need: Undo and Start over. */
 interface RoundControlsProps {
   canUndo: boolean;
   onUndo: () => void;
   onStartOver: () => void;
-  /** Save, at the right; absent on Finish, whose step in the stepper is the seal that saves (owner, 2026-12-10). */
-  save?: RoundSave;
-  /** A save is under way: Save waits for it. */
-  busy: boolean;
-  /** Receives the element between Start over and Save that the step's `StepStatus` renders into. */
+  /** Receives the element after Start over that the step's `StepStatus` renders into. */
   slotRef?: (el: HTMLElement | null) => void;
   className?: string;
-  /** The page's tour id: Start over carries `<tour>.start-over`, Save `<tour>.save`. */
+  /** The page's tour id: Start over carries `<tour>.start-over`. */
   tour?: string;
 }
 
 /**
- * The round's controls (Undo, Start over, Save): 30% shorter than a labelled icon (31 px of 44; owner, 2026-12-14),
+ * The round's controls (Undo, Start over): 30% shorter than a labelled icon (31 px of 44; owner, 2026-12-14),
  * with a 40 px tall hit area around each so a thumb still finds it.
  */
 const ROUND_CONTROL = cn(
@@ -127,11 +147,11 @@ const ROUND_CONTROL = cn(
 
 /**
  * The round's controls as labelled icons: Undo (the last choice, on whichever step it was made; also Z or Ctrl+Z), Start
- * over (after a confirm, so it is never hit by mistake for Undo; Undo brings the choices back), and Save at the right
- * (owner, 2026-11-23), with the step's status between them when `slotRef` is given. Finish puts them in its top
- * sheet's top right.
+ * over (after a confirm, so it is never hit by mistake for Undo; Undo brings the choices back), then the step's status
+ * when `slotRef` is given. The first row under the tabs on every step, so a player who wants out never has to hunt
+ * for it.
  */
-export function RoundControls({ canUndo, onUndo, onStartOver, save, busy, slotRef, className, tour }: RoundControlsProps) {
+export function RoundControls({ canUndo, onUndo, onStartOver, slotRef, className, tour }: RoundControlsProps) {
   const [confirming, setConfirming] = useState(false);
 
   useEffect(() => {
@@ -171,25 +191,6 @@ export function RoundControls({ canUndo, onUndo, onStartOver, save, busy, slotRe
           Start over
         </Button>
         {slotRef && <div ref={slotRef} className="mx-2 flex min-w-0 flex-1 items-center gap-3" />}
-        {save && (
-          <SaveControl
-            save={save}
-            busy={busy}
-            trigger={({ menu, ...props }) => (
-              <Button type="button" variant="ghost" className={ROUND_CONTROL} data-tour={tour && `${tour}.save`} {...props}>
-                <Save aria-hidden />
-                {menu ? (
-                  <span className="flex items-center gap-0.5">
-                    Save
-                    <ChevronDown aria-hidden className="size-3" />
-                  </span>
-                ) : (
-                  "Save"
-                )}
-              </Button>
-            )}
-          />
-        )}
       </div>
 
       <Dialog open={confirming} onOpenChange={setConfirming}>
@@ -219,19 +220,5 @@ export function RoundControls({ canUndo, onUndo, onStartOver, save, busy, slotRe
         </DialogContent>
       </Dialog>
     </>
-  );
-}
-
-/**
- * The round's controls as the first row of every step's sheet but Finish's (which carries them in its top sheet), with
- * the step's status in `slotRef` between them, so a player who wants out or wants to keep what they have never has to
- * hunt for it.
- */
-export function RoundBar(props: RoundControlsProps) {
-  return (
-    <div className="flex flex-col gap-1.5">
-      <RoundControls {...props} />
-      {props.save && <CopySaveStatus save={props.save} />}
-    </div>
   );
 }

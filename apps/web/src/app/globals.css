@@ -4,6 +4,17 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/* The site alert's line stands still and wraps: with reduced motion, and while the deck tool's round is on screen
+   (`DeckWorkspaceMark`). */
+@custom-variant alert-still {
+  @media (prefers-reduced-motion: reduce) {
+    @slot;
+  }
+  html[data-deck-workspace] & {
+    @slot;
+  }
+}
+
 @theme inline {
   /* Body, buttons, labels and small headings: Alegreya Sans at 400 and 700 (it has no 600, so semibold is 700). */
   --font-sans: var(--font-body), ui-sans-serif, system-ui, sans-serif;

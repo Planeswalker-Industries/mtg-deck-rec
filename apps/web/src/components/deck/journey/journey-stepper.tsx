@@ -2,82 +2,54 @@
 
 import { useContext, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Check, ClipboardList, Plus, Repeat2, Scissors, Wrench } from "lucide-react";
+import { Check, Flag, ListChecks, Plus, Repeat2, Scissors } from "lucide-react";
 import type { JourneyPhase } from "@mtg/core/journey";
 import { cn } from "cn";
 import { Button } from "@/components/ui/button";
-import { PILL_OFF, PILL_ON, SEAL_BUTTON, SECTION_TITLE, FOCUS_RING } from "@/lib/constants";
-import { SaveControl, StepStatusSlot, type RoundSave } from "./round-bar";
+import { PILL_OFF, PILL_ON, SECTION_TITLE, FOCUS_RING } from "@/lib/constants";
+import { StepStatusSlot } from "./round-bar";
 
-/** Each step's name and icon. Steps are tabs drawn as outline buttons: the current one has a thicker espresso edge. */
+/**
+ * Each step's name and icon. Steps are tabs drawn as outline buttons: the current one has a thicker espresso edge.
+ * The names cross the phase ids: phase `fix` is "Review" on screen and phase `review` is "Finish". The ids stay so
+ * stored rounds still load.
+ */
 const STEPS: Record<JourneyPhase, { name: string; Icon: typeof Scissors }> = {
   cut: { name: "Cut", Icon: Scissors },
   add: { name: "Add", Icon: Plus },
-  fix: { name: "Fix", Icon: Wrench },
+  fix: { name: "Review", Icon: ListChecks },
   replace: { name: "Swap", Icon: Repeat2 },
-  review: { name: "Finish", Icon: ClipboardList },
+  review: { name: "Finish", Icon: Flag },
 };
-
-/** A round runs three steps (a deck at 100) or four (Add or Cut first): the row's columns, spelled out for Tailwind. */
-const STEP_COLUMNS: Readonly<Record<number, string>> = { 3: "grid-cols-3", 4: "grid-cols-4" };
 
 /**
  * Where the player is in the journey. Earlier steps can be revisited, and the next step does what the current one's
  * Next does. A step further on opens only when the round has been there and nothing since changed what it shows
  * (`canOpen`), because each step asks for its suggestions against the choices made before it.
- *
- * On Finish its own step is the page's seal and does what the round's Save does (`save`; owner, 2026-12-10).
  */
 export function JourneyStepper({
   phases,
   phase,
   canOpen,
   onSelect,
-  save,
 }: {
   /** The steps this round runs, in order (`phasesFor`). */
   phases: readonly JourneyPhase[];
   phase: JourneyPhase;
   canOpen: (phase: JourneyPhase) => boolean;
   onSelect: (phase: JourneyPhase) => void;
-  /** The round's Save, for Finish's seal; without it Finish stays a step like the others. */
-  save?: { save: RoundSave; busy: boolean };
 }) {
   const at = phases.indexOf(phase);
   return (
     <nav aria-label="Deck upgrade steps">
-      <ol className={cn("grid items-center gap-1.5", STEP_COLUMNS[phases.length] ?? "grid-cols-4")}>
+      {/* Phones size each tab to its word, or "Review" is clipped beside the view toggle and Save; from sm they are equal. */}
+      <ol className="flex items-center gap-1.5">
         {phases.map((step, i) => {
           const { name, Icon } = STEPS[step];
           const current = i === at;
           const done = i < at;
-          if (current && step === "review" && save) {
-            return (
-              // Finish's tour ends on it: `finish.save`.
-              <li key={step} data-tour="finish.save" className="min-w-0">
-                <SaveControl
-                  save={save.save}
-                  busy={save.busy}
-                  trigger={({ menu, ...props }) => (
-                    <button
-                      type="button"
-                      aria-current="step"
-                      data-tour={`journey.step.${step}`}
-                      className={cn(SEAL_BUTTON, "w-full gap-1 px-1.5 sm:gap-1.5")}
-                      {...props}
-                    >
-                      <Icon aria-hidden className="size-4 shrink-0 max-sm:hidden" strokeWidth={2.5} />
-                      <span className="truncate">{name}</span>
-                      {/* What the seal does, for screen readers: the step's name alone reads as where the player is. */}
-                      <span className="sr-only">{menu ? ": save options" : ": save the deck"}</span>
-                    </button>
-                  )}
-                />
-              </li>
-            );
-          }
           return (
-            <li key={step} className="min-w-0">
+            <li key={step} className="flex-auto sm:flex-1">
               <button
                 type="button"
                 disabled={i > at && !canOpen(step)}
@@ -86,7 +58,7 @@ export function JourneyStepper({
                 data-tour={current ? `journey.step.${step}` : undefined}
                 onClick={() => onSelect(step)}
                 className={cn(
-                  "flex min-h-9 w-full items-center justify-center gap-1 rounded-lg border px-1.5 py-1 text-sm font-semibold transition-colors max-sm:min-h-11 sm:gap-1.5 sm:px-2",
+                  "flex min-h-11 w-full min-w-11 items-center justify-center gap-1 rounded-lg border px-1 py-1 text-sm font-semibold transition-colors sm:gap-1.5 sm:px-2",
                   `${FOCUS_RING} disabled:cursor-default`,
                   current ? PILL_ON : done || canOpen(step) ? PILL_OFF : "border-primary/20 text-muted-foreground/50",
                 )}
@@ -97,7 +69,7 @@ export function JourneyStepper({
                 ) : (
                   <Icon aria-hidden className="size-4 shrink-0 max-sm:hidden" strokeWidth={2.5} />
                 )}
-                <span className="truncate">{name}</span>
+                <span>{name}</span>
               </button>
             </li>
           );

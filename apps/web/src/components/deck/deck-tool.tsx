@@ -56,6 +56,7 @@ import { ResumeDeckDialog } from "./resume-deck-dialog";
 import { CollectionOfferDialog } from "./collection-offer-dialog";
 import { FileDrop, IMPORT_TEXT_BOX, LoadedFile, lineCount } from "@/components/collection/file-drop";
 import { OpenDeckBar } from "@/components/decks/open-deck-bar";
+import { DeckWorkspaceMark } from "@/components/layout/deck-workspace-mark";
 import type { BuySaveState, RoundBuy } from "@/components/decks/buy-buttons";
 import { SaveDeckButton, deckNameFor, suggestedDeckName } from "@/components/decks/save-deck-button";
 import { useShoppingCart } from "@/components/decks/use-shopping-cart";
@@ -80,13 +81,12 @@ import { useDeckStats } from "./deck-stats/use-deck-stats";
 import { statChips } from "./deck-stats/stat-chips";
 import { StatPreviewProvider, type StatPreview } from "./deck-stats/stat-preview";
 import { AddPhase } from "./journey/add-phase";
-import { CollectionNudge } from "./journey/collection-nudge";
 import { CutPhase } from "./journey/cut-phase";
 import { FixPhase } from "./journey/fix-phase";
 import { JourneyStepper } from "./journey/journey-stepper";
 import { ReplacePhase } from "./journey/replace-phase";
 import { ReviewPhase, roundInIds } from "./journey/review-phase";
-import { RoundBar, StepStatusSlot, type CopyState, type RoundSave } from "./journey/round-bar";
+import { CopySaveStatus, RoundControls, RoundSaveButton, StepStatusSlot, type CopyState, type RoundSave } from "./journey/round-bar";
 import { useDeckJourney, type DeckJourney } from "./journey/use-deck-journey";
 import { useFix } from "./journey/use-fix";
 import { useCollectionSource } from "@/components/collection/use-collection-source";
@@ -164,7 +164,7 @@ const ROUND_COLUMN = "flex min-w-0 scroll-mt-24 flex-col gap-4 max-sm:-mx-4";
  */
 type ToolMode = "upgrade" | "edit";
 
-/** The steps with a swipe view and a list view: Fix deals one pair at a time, and Finish is a summary. */
+/** The steps with a swipe view and a list view: Review and Finish (phases `fix` and `review`) have one view each. */
 const hasViews = (phase: JourneyPhase) => phase !== "fix" && phase !== "review";
 
 /** A deck's commanders as one comparable value, to tell whether the deck lookup offer needs checking again. */
@@ -363,7 +363,7 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
    * edited, and discarded when the deck is about to be replaced, so an edit to the old deck cannot land on the new one.
    */
   const editorHandle = useRef<EditorHandle | null>(null);
-  /** Review's Save on a deck that isn't saved yet opens the name form in the header. */
+  /** The round's Save on a deck that isn't saved yet opens the name form in the header. */
   const [saveAsked, setSaveAsked] = useState(false);
   /** The space beside the round's buttons that each step's `StepStatus` renders into. */
   const [statusSlot, setStatusSlot] = useState<HTMLElement | null>(null);
@@ -1139,7 +1139,7 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
     });
   }
 
-  /** Finish's Save after Buy saved a new deck: that deck is opened first, so the save writes to it, not to another. */
+  /** The round's Save after Buy saved a new deck: that deck is opened first, so the save writes to it, not to another. */
   function saveRound() {
     const saved = buyDeck.current;
     if (!tool.openDeck && saved && analysis && saved.commanders === commandersOf(analysis)) {
@@ -1159,15 +1159,9 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
         copy,
       }
     : { kind: "new", onSave: saveRound };
-  const roundBar = journey.state && (
-    <RoundBar
-      canUndo={journey.canUndo}
-      onUndo={journey.undo}
-      onStartOver={journey.restart}
-      save={roundSave}
-      busy={committing || tool.stale}
-      slotRef={setStatusSlot}
-    />
+  // Finish (phase `review`) shows the same controls in its own first sheet.
+  const roundControls = journey.state && (
+    <RoundControls canUndo={journey.canUndo} onUndo={journey.undo} onStartOver={journey.restart} slotRef={setStatusSlot} />
   );
 
   // Whether the round's step on screen has its cards, so the opening shuffle can lift (a step that failed counts).
@@ -1591,35 +1585,42 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
             {mode === "upgrade" ? (
               journey.state && (
                 <StatPreviewProvider onChange={setStatPreview} chipsFor={chipsFor}>
+                  {/* While a round is on screen the site alert stands still, and News is hidden. */}
+                  <DeckWorkspaceMark />
                   <StepStatusSlot value={statusSlot}>
                     {/* Finish carries its own Deck stats sheet, so from lg the rail steps aside there and the result takes the width. */}
                     <div className={cn(statsPanel && [DECK_STATS_DOCK, journey.state.phase !== "review" && WITH_STATS_RAIL])}>
                       {/* scroll-mt clears the sticky deck bar when "Pick cuts" brings the steps back into view. */}
                       <div id={STEPS_ID} className={ROUND_COLUMN}>
-                        {/* Paper sheets on the wood, one per section: the steps, the step (with this round's controls), the collection offer. */}
+                        {/* Paper sheets on the wood, one per section: the tabs with Save, then the step (with this round's controls). */}
                         <Sheet as="div" padding="compact" inset className="flex flex-col gap-3">
-                          <div className="flex items-center gap-2">
-                            {/* The steps grow to fill the row, sharing it only with the view toggle where a step has one. */}
-                            <div className="min-w-0 flex-1">
+                          {/* The tabs grow to fill the row. Save wraps under them only on screens narrower than 360 px. */}
+                          <div className="flex flex-wrap items-center gap-2">
+                            <div className="min-w-0 flex-auto">
                               <JourneyStepper
                                 phases={journey.phases}
                                 phase={journey.state.phase}
                                 canOpen={journey.stepper.canOpen}
                                 onSelect={journey.stepper.select}
-                                save={{ save: roundSave, busy: committing || tool.stale }}
                               />
                             </div>
-                            {/* Fix and Finish have one view, so no toggle: their steps take the whole row. */}
                             {hasViews(journey.state.phase) && <ViewToggle view={view} onChange={changeView} />}
+                            {/* Finish's tour ends on it: `finish.save`. */}
+                            <RoundSaveButton
+                              save={roundSave}
+                              busy={committing || tool.stale}
+                              tourId={journey.state.phase === "review" ? "finish.save" : undefined}
+                            />
                           </div>
+                          <CopySaveStatus save={roundSave} />
                         </Sheet>
                         {journey.state.phase !== "review" && (
                           <Sheet as="div" padding="compact" inset className="flex flex-col gap-3">
-                            {/* Fix and Swap set the round's controls apart from the pair below with a seam. */}
+                            {/* Review and Swap set the round's controls apart from the pair below with a seam. */}
                             {journey.state.phase === "fix" || journey.state.phase === "replace" ? (
-                              <div className="border-b border-seam pb-2">{roundBar}</div>
+                              <div className="border-b border-seam pb-2">{roundControls}</div>
                             ) : (
-                              roundBar
+                              roundControls
                             )}
                             {journey.state.phase === "cut" && (
                               <CutPhase
@@ -1655,17 +1656,12 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
                             )}
                           </Sheet>
                         )}
-                        {/* Players who came with only a list are offered their collection at every step but Finish, where the deck bar's Add collection is the one offer. */}
-                        {source.kind === "none" && journey.state.phase !== "review" && (
-                          <CollectionNudge href={collectionImportHref} step={journey.state.phase} />
-                        )}
                         {journey.state.phase === "review" && (
                           <ReviewPhase
                             journey={journey}
                             report={deckStats}
                             busy={committing}
                             stale={tool.stale}
-                            save={roundSave}
                             fix={fix}
                             choices={tool.statChoices}
                             onChoice={tool.setStatChoice}
