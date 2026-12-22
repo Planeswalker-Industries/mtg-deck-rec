@@ -5,6 +5,7 @@ import type { CardId, CardSummary, DeckAnalysis, DeckIssueCode } from "@mtg/core
 import {
   colourlessLandsIn,
   coverageCounts,
+  deckLegalityProblems,
   isBasicLand,
   manaBase,
   reviewIssues,
@@ -122,11 +123,14 @@ export function useReviewOverview({
     [main, tagsOf],
   );
 
+  // The round's deck, not `journey.companion`, which holds one companion however many the deck lists.
+  const problems = deckLegalityProblems(analysis.issues, journey.deck);
+
   return {
     cardsFor,
     illegal,
     coverage,
-    verdict: reviewVerdict(report, illegal.count, journey.openSlots),
-    issues: reviewIssues(report, illegal.count, journey.openSlots),
+    verdict: reviewVerdict(report, illegal.count, journey.openSlots, problems),
+    issues: reviewIssues(report, illegal.count, journey.openSlots, problems),
   };
 }

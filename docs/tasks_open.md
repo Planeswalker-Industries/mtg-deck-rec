@@ -1,6 +1,6 @@
 # Open tasks
 
-Open work, most important first: the order is the priority. Importance is what a ticket does for players' experience and for affiliate conversions. A ticket holds only what is left to do. No checked boxes, state snapshots or history: git has those. A closed ticket becomes one sentence in [`tasks_closed.md`](tasks_closed.md). Ids are never reused; the next new id is T160. The admin panel's Tickets screen (`/admin/tickets`) reads both files, so keep the shapes below.
+Open work, most important first: the order is the priority. Importance is what a ticket does for players' experience and for affiliate conversions. A ticket holds only what is left to do. No checked boxes, state snapshots or history: git has those. A closed ticket becomes one sentence in [`tasks_closed.md`](tasks_closed.md). Ids are never reused; the next new id is T161. The admin panel's Tickets screen (`/admin/tickets`) reads both files, so keep the shapes below.
 
 - **Now**: in progress or next up.
 - **Next**: ready, after Now.
@@ -129,6 +129,16 @@ Deck journey · Review and Swap count only board wipes and targeted removal insi
 - [ ] **Untapped, conditional and utility lands:** `tapland` (519) and `conditional-tapland` (189, not a child of `tapland`) name lands that can enter tapped, but no tag says a land enters untapped and a missing tag is no proof; `utility-land` (718 of 1,320 lands, scry taplands among them) is too broad as it stands
 - [ ] **Targets** for any of these sub-categories only after they are validated against real decks; until then, counts alone
 - [ ] **Comparison sentences left out:** damage that depends on something, overload, other alternative costs, ward
+- [ ] **Kinds of board wipe:** tell unconditional, conditional and damage-based sweepers apart. Reference: Wail of the Nim, one damage to each creature, counts as a board wipe today
+- [ ] **The targets' population as data:** `journey/population.ts` reads it back from the label's wording; have `statTargetsFor` hand it over as structured data
+- [ ] **Split `sentences.ts`** into detection, evidence and wording before it grows
+
+### T160: Review's groups and corrections that compare like Swap
+
+Deck journey · Two layout follow-ups to T158
+
+- [ ] **Review's issues in groups:** legality and bracket; mana, ramp, removal, protection and card advantage; card types and optional differences, the last closed by default
+- [ ] **Corrections share Swap's comparison:** its labels, sentences and Deck impact, with the reason the outgoing card breaks the rule said first: "Pox Plague is mass land denial."
 
 ## Waiting
 

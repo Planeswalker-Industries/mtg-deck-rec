@@ -21,5 +21,6 @@ export * from './change';
 export * from './review';
 export * from './coverage';
 export * from './sentences';
+export * from './shared-jobs';
 export * from './impact';
 export * from './population';

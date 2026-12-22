@@ -43,6 +43,9 @@ export function issueWords(issue: ReviewIssue, limits: readonly BracketLimitUse[
         icon: CircleAlert,
         tone: "text-destructive",
       };
+    case "legality":
+      // The validator's own words; no one card to trade, so it is the decklist that changes.
+      return { title: issue.label, detail: "Change it in your decklist.", icon: CircleAlert, tone: "text-destructive" };
     case "over-bracket":
       return {
         title: `Above bracket ${issue.target}`,
@@ -73,8 +76,8 @@ export function issueWords(issue: ReviewIssue, limits: readonly BracketLimitUse[
 
 /** The line an issue's row opens a correction at, and what its button says; null when there is no trade to offer. */
 function issueAction(issue: ReviewIssue): { lineKey: string; label: string } | null {
-  // A short deck is filled in Add, not traded for.
-  if (issue.kind === "under-bracket" || issue.kind === "short") return null;
+  // A short deck is filled in Add, not traded for, and a rule the whole deck breaks has no card to trade.
+  if (issue.kind === "under-bracket" || issue.kind === "short" || issue.kind === "legality") return null;
   if (issue.kind === "illegal") return { lineKey: LEGAL_LINE, label: "Find a replacement" };
   if (issue.kind === "curve" || issue.kind === "over-bracket") return { lineKey: issue.key, label: "Find a trade" };
   return { lineKey: issue.key, label: findLabel(issue.label, issue.kind === "above") };

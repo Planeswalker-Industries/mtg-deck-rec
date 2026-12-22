@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { Bracket } from '../contract';
+import type { Bracket, CardId, DeckInput, DeckIssue } from '../contract';
 import { CURVE_CARDS_OFF_MAX, withinTolerance, type DeckStatsReport, type StatLine } from './deck-tally';
-import { reviewIssues, reviewVerdict } from './review';
+import { deckLegalityProblems, reviewIssues, reviewVerdict } from './review';
 
 /** A stat line graded as `gradeDeck` would, unless `over` says otherwise. */
 const line = (key: string, value: number, target: number, over: Partial<StatLine> = {}): StatLine => {
@@ -137,5 +137,47 @@ describe('reviewIssues', () => {
   it('has only the legality issue without targets', () => {
     expect(reviewIssues(null, 0)).toEqual([]);
     expect(reviewIssues(null, 1)).toEqual([{ kind: 'illegal', key: 'illegal', label: 'Cards not legal here', value: 1, optional: false }]);
+  });
+});
+
+describe('rules the whole deck breaks', () => {
+  const message = 'A deck can have only one companion.';
+  const tooMany: DeckIssue = { code: 'INVALID_COMPANION', message };
+  const deck = (...copies: number[]): DeckInput => ({
+    commanders: [1 as CardId],
+    cards: copies.map((quantity, i) => ({ cardId: (10 + i) as CardId, quantity, section: 'companion' })),
+  });
+  const passing = report({ stats: [line('lands', 36, 36)] });
+
+  it('never calls a deck with two companions balanced, and lists why', () => {
+    const problems = deckLegalityProblems([tooMany], deck(1, 1));
+    expect(problems).toEqual([message]);
+    expect(reviewVerdict(passing, 0)).toMatchObject({ kind: 'balanced' });
+    expect(reviewVerdict(passing, 0, 0, problems)).toMatchObject({ kind: 'illegal', passed: 3, counted: 3 });
+    expect(reviewVerdict(null, 0, 0, problems).kind).toBe('illegal');
+    expect(reviewIssues(passing, 0, 0, problems)).toEqual([{ kind: 'legality', key: 'legality-0', label: message, optional: false }]);
+  });
+
+  it('lists it after the cards that are not legal and before the bracket', () => {
+    const issues = reviewIssues(report({ bracket: 'over' }), 1, 1, [message]);
+    expect(issues.map((i) => i.kind)).toEqual(['short', 'illegal', 'legality', 'over-bracket']);
+  });
+
+  it('asks the deck as it stands, and two copies of one companion count', () => {
+    expect(deckLegalityProblems([tooMany], deck(2))).toEqual([message]);
+    expect(deckLegalityProblems([tooMany], deck(1))).toEqual([]);
+    expect(deckLegalityProblems([tooMany], deck())).toEqual([]);
+    expect(deckLegalityProblems([tooMany], null)).toEqual([]);
+  });
+
+  it('leaves what is told elsewhere to its own place', () => {
+    const others: DeckIssue[] = [
+      { code: 'INVALID_COMPANION', message: "Sol Ring isn't a companion.", cardId: 10 as CardId },
+      { code: 'WRONG_DECK_SIZE', message: 'Deck has 101 cards; Commander decks have 100.' },
+      { code: 'OVER_BRACKET_GC_LIMIT', message: '4 Game Changers is over the limit for bracket 3.' },
+      { code: 'MISSING_COMMANDER', message: 'Pick a commander.' },
+      { code: 'INVALID_PARTNER_PAIR', message: "These two can't be commanders together." },
+    ];
+    expect(deckLegalityProblems(others, deck(1, 1))).toEqual([]);
   });
 });

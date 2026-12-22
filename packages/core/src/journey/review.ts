@@ -1,3 +1,4 @@
+import type { DeckInput, DeckIssue } from '../contract';
 import { COMMANDER_DECK_SIZE } from '../formats/commander/validate';
 import { BRACKET_LABEL, CURVE_LABEL, shownCardsOff } from './change';
 import { BRACKET_LINE, CURVE_CARDS_OFF_MAX, CURVE_LINE, type DeckStatsReport, type StatLine } from './deck-tally';
@@ -18,19 +19,38 @@ export interface ReviewVerdict {
 }
 
 /**
- * `illegalCards` is how many of the deck's cards aren't legal in it, `missingCards` how many it is short of its size:
- * a deck that isn't full can't be played, so either is a legality issue. A null report is a deck with no targets. With
- * every line ignored only the bracket is left, which says nothing about the deck's balance: not assessed, unless it is
- * off.
+ * The rules the whole deck breaks with no one card to blame, in the validator's words: more than one companion. The other
+ * deck-wide issues are told elsewhere (the deck's size by the live count, Game Changers by the bracket, the commanders
+ * by the commander pick). `deck` is the round's deck as it stands, which may no longer break what the analysed one did.
  */
-export function reviewVerdict(report: DeckStatsReport | null, illegalCards: number, missingCards = 0): ReviewVerdict {
+export function deckLegalityProblems(
+  issues: readonly Pick<DeckIssue, 'code' | 'cardId' | 'message'>[],
+  deck: Pick<DeckInput, 'cards'> | null,
+): string[] {
+  const companions = deck?.cards.filter((c) => c.section === 'companion').reduce((n, c) => n + c.quantity, 0) ?? 0;
+  if (companions <= 1) return [];
+  return issues.filter((i) => i.code === 'INVALID_COMPANION' && i.cardId === undefined).map((i) => i.message);
+}
+
+/**
+ * `illegalCards` is how many of the deck's cards aren't legal in it, `missingCards` how many it is short of its size and
+ * `problems` what the deck as a whole breaks (`deckLegalityProblems`): a deck that isn't full can't be played, so any of
+ * them is a legality issue. A null report is a deck with no targets. With every line ignored only the bracket is left,
+ * which says nothing about the deck's balance: not assessed, unless it is off.
+ */
+export function reviewVerdict(
+  report: DeckStatsReport | null,
+  illegalCards: number,
+  missingCards = 0,
+  problems: readonly string[] = [],
+): ReviewVerdict {
   const states = report ? [...report.stats.map((s) => s.state), report.curve.state] : [];
   const ignored = states.filter((state) => state === 'ignored').length;
   const passed = report?.okCount ?? 0;
   const counted = report?.total ?? 0;
   const areas = counted - passed;
   const kind = (): VerdictKind => {
-    if (illegalCards > 0 || missingCards > 0) return 'illegal';
+    if (illegalCards > 0 || missingCards > 0 || problems.length > 0) return 'illegal';
     if (report?.bracket.state === 'over') return 'over-bracket';
     if (areas > 0) return 'areas';
     return ignored === states.length ? 'unassessed' : 'balanced';
@@ -38,11 +58,11 @@ export function reviewVerdict(report: DeckStatsReport | null, illegalCards: numb
   return { kind: kind(), areas, passed, counted, ignored };
 }
 
-export type IssueKind = 'short' | 'illegal' | 'over-bracket' | 'below' | 'curve' | 'under-bracket' | 'above';
+export type IssueKind = 'short' | 'illegal' | 'legality' | 'over-bracket' | 'below' | 'curve' | 'under-bracket' | 'above';
 
 export interface ReviewIssue {
   kind: IssueKind;
-  /** A stat line's key, `CURVE_LINE`, `BRACKET_LINE`, `SHORT_ISSUE` or `ILLEGAL_ISSUE`. */
+  /** A stat line's key, `CURVE_LINE`, `BRACKET_LINE`, `SHORT_ISSUE`, `ILLEGAL_ISSUE` or one from `LEGALITY_ISSUE`. */
   key: string;
   label: string;
   /** A line's count; the curve's cards out of place; the bracket's estimate; the number of illegal or missing cards. */
@@ -59,6 +79,8 @@ export const SHORT_ISSUE = 'short';
 /** The legality issue's key: it belongs to no stat line. */
 export const ILLEGAL_ISSUE = 'illegal';
 const ILLEGAL_LABEL = 'Cards not legal here';
+/** What starts the key of a rule the whole deck breaks; its label is the validator's message. */
+export const LEGALITY_ISSUE = 'legality';
 const shortLabel = (missing: number) => `${missing} ${missing === 1 ? 'card' : 'cards'} short of ${COMMANDER_DECK_SIZE}`;
 
 /** How much of its target a short line lacks, so 1 of 4 ranks above 30 of 36. */
@@ -78,10 +100,16 @@ const lineIssue = (kind: 'below' | 'above', line: StatLine): ReviewIssue => ({
 });
 
 /**
- * What Review lists, in order: cards the deck is short, illegal cards, over the bracket, lines below their range (largest shortfall share first),
- * the curve, under the bracket, lines above their range. Ignored lines are left out. Casting cautions are listed apart.
+ * What Review lists, in order: cards the deck is short, illegal cards, rules the whole deck breaks, over the bracket,
+ * lines below their range (largest shortfall share first), the curve, under the bracket, lines above their range. Ignored
+ * lines are left out. Casting cautions are listed apart.
  */
-export function reviewIssues(report: DeckStatsReport | null, illegalCards: number, missingCards = 0): ReviewIssue[] {
+export function reviewIssues(
+  report: DeckStatsReport | null,
+  illegalCards: number,
+  missingCards = 0,
+  problems: readonly string[] = [],
+): ReviewIssue[] {
   const issues: ReviewIssue[] = [];
   if (missingCards > 0) {
     const [key, label] = [SHORT_ISSUE, shortLabel(missingCards)];
@@ -90,6 +118,7 @@ export function reviewIssues(report: DeckStatsReport | null, illegalCards: numbe
   if (illegalCards > 0) {
     issues.push({ kind: 'illegal', key: ILLEGAL_ISSUE, label: ILLEGAL_LABEL, value: illegalCards, optional: false });
   }
+  issues.push(...problems.map((label, i): ReviewIssue => ({ kind: 'legality', key: `${LEGALITY_ISSUE}-${i}`, label, optional: false })));
   if (!report) return issues;
   const { bracket, curve } = report;
   const bracketIssue = (kind: 'over-bracket' | 'under-bracket'): ReviewIssue => ({

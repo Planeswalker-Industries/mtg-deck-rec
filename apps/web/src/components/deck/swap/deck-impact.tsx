@@ -14,7 +14,7 @@ import {
   MEANING_WORDS,
   popularityText,
   priceDifference,
-  statsUnchanged,
+  statsNote,
   type ChangeMeaning,
   type CoverageChange,
   type DeckStatsReport,
@@ -32,13 +32,6 @@ import { useShownPrices } from "@/lib/shown-prices";
 
 /** The tour's Deck impact step: the panel's heading, or the phone bar's line when the panel is shut. */
 const IMPACT_TOUR = "swap.impact";
-/** What the line says for a deck with no stats to read. */
-const NO_STATS_LINE: ImpactLine = {
-  meaning: "neutral",
-  direction: "none",
-  text: "No deck stats to compare",
-  full: "No deck stats to compare for this swap.",
-};
 
 interface Look {
   icon: LucideIcon;
@@ -293,10 +286,12 @@ export function DeckImpact({
 }: DeckImpactProps) {
   const heading = useId();
   const manaValue = manaValueChange(target, suggestion.card);
-  const stats = before && after ? { before, after, changes, coverage } : null;
+  const stats = before && after ? { before, after } : null;
   // The bracket has a row of its own, which never shows the estimate as a number.
   const lines = stats ? changes.filter((change) => change.key !== BRACKET_LINE) : [];
-  const covered = stats ? (coverage ?? []) : [];
+  // Coverage comes from the cards' tags, not the targets, so a deck without targets has it too.
+  const covered = coverage ?? [];
+  const note = statsNote({ before, after, changes, coverage });
   const hasRows = manaValue !== null || lines.length > 0 || covered.length > 0;
 
   return (
@@ -341,12 +336,12 @@ export function DeckImpact({
       )}
       {stats ? (
         <div className="flex flex-col gap-2">
-          {statsUnchanged(stats) && <p className="text-sm">Your deck stats stay the same.</p>}
+          {note && <p className="text-sm">{note}</p>}
           {checksMoved(stats.before, stats.after) && <ChecksLine before={stats.before} after={stats.after} />}
           <BracketRow before={stats.before} after={stats.after} />
         </div>
       ) : (
-        <p className="text-sm text-muted-foreground">There are no deck stats to compare.</p>
+        note && <p className="text-sm text-muted-foreground">{note}</p>
       )}
       <Money target={target} suggestion={suggestion} hasCollection={hasCollection} />
       <Popularity
@@ -369,7 +364,7 @@ export function DeckImpact({
  * icon and, for a screen reader, the whole sentence. Spans only, so it can sit inside the button that opens the panel.
  */
 export function DeckImpactLine({ before, after, changes, coverage }: DeckImpactData) {
-  const line = before && after ? impactLine({ before, after, changes, coverage }) : NO_STATS_LINE;
+  const line = impactLine({ before, after, changes, coverage });
   const look = lookOf(line.meaning, line.direction);
   const Icon = look?.icon;
   return (

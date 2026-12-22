@@ -6,7 +6,9 @@ import type { CardId, CardRules, CardSummary, CutReason, SwapSuggestion, TagRef 
 import {
   compareSentences,
   popularityText,
+  sentenceText,
   sharedCoverage,
+  sharedJobWords,
   shownSentences,
   type SentenceCard,
   type StatLine,
@@ -59,8 +61,7 @@ export function sharedJob(
 
 /** A card as the sentences read it; what hasn't loaded is null, which they never take as "doesn't have it". */
 function sentenceCard(card: CardSummary, rules: CardRules | null | undefined, tags: readonly TagRef[] | null | undefined): SentenceCard {
-  const faces = rules?.faces ?? [];
-  return {
+  const read = {
     name: card.name,
     typeLine: card.typeLine,
     manaValue: card.manaValue,
@@ -68,9 +69,9 @@ function sentenceCard(card: CardSummary, rules: CardRules | null | undefined, ta
     power: rules?.power ?? null,
     toughness: rules?.toughness ?? null,
     tags: tags === undefined ? null : (tags ?? []),
-    // Every face's text, reminder text left in: the sentences strip it themselves.
-    text: rules ? (faces.length > 0 ? faces.map((face) => face.oracleText).join("\n") : (rules.oracleText ?? "")) : null,
   };
+  // Every face's text, reminder text left in: the sentences strip it themselves.
+  return { ...read, text: sentenceText(read, rules) };
 }
 
 /**
@@ -84,7 +85,7 @@ export function Comparison({
   incomingRules,
   tagsOf,
   tagsFailed,
-  commanderName,
+  facts,
 }: {
   target: RaterTarget;
   suggestion: SwapSuggestion;
@@ -93,8 +94,10 @@ export function Comparison({
   incomingRules: CardRules | null | undefined;
   tagsOf: TagsOf;
   tagsFailed: boolean;
-  commanderName: string | null;
+  /** Null outside the deck tool. */
+  facts: SwapFacts | null;
 }) {
+  const commanderName = facts?.commanderName ?? null;
   const [open, setOpen] = useState(false);
   const panel = useId();
   const outgoing = target.card;
@@ -105,10 +108,8 @@ export function Comparison({
   const all = ready ? compareSentences(sentenceCard(outgoing, targetRules, outTags), sentenceCard(incoming, incomingRules, inTags)) : [];
   const shown = shownSentences(all);
   const rest = all.filter((sentence) => !shown.includes(sentence));
-  // Tagger's labels are hyphenated names ("removal-creature").
-  const jobs = [
-    ...new Set(suggestion.matchedTags.map((m) => (m.distance === 0 || !m.via ? m.candidateTag.label : m.via.label).replaceAll("-", " "))),
-  ];
+  const heading = facts ? sharedJob(outgoing, incoming, tagsOf, tagsFailed, facts) : null;
+  const jobs = sharedJobWords(suggestion.matchedTags, heading, facts?.roles ?? []);
   const reasons: readonly CutReason[] = target.reasons ?? [];
   // From lg Deck impact, beside the cards, has both cards' popularity, so the disclosure may be left with nothing.
   const onlyPopularity = ready && rest.length === 0 && jobs.length === 0 && reasons.length === 0;
@@ -143,7 +144,7 @@ export function Comparison({
               ))}
             </ul>
           )}
-          {jobs.length > 0 && <p>Shared jobs: {jobs.join(", ").toLowerCase()}</p>}
+          {jobs.length > 0 && <p>Shared jobs: {jobs.join(", ")}</p>}
           {reasons.length > 0 && (
             <p>
               Why {displayName(outgoing)} is up for a swap: {reasons.map((reason) => cutReasonShortLabel[reason]).join(", ")}

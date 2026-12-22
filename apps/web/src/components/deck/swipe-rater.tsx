@@ -32,9 +32,9 @@ import { useSwipeRater, type Candidates, type PickedSwap, type RaterTarget, type
  * just came up, which the player never saw.
  */
 export const SWIPE_COOLDOWN_MS = 500;
-/** Cut reasons under the card being replaced. */
+/** The rater: cut reasons under the card being replaced. */
 const MAX_REASONS = 2;
-/** Shared jobs named under the replacement; all of them are behind "Why this suggestion?". */
+/** The rater: shared jobs named under the replacement. */
 const MAX_JOBS = 4;
 /**
  * Replacements fetched ahead of the one on screen, in blocks of this many: at least this many are always in hand past
@@ -258,21 +258,16 @@ export function SwipeRater({
       <BuyPrice price={card.price} cardId={card.id} />
     </div>
   );
-  const targetReasons = reasons.length > 0 ? <span>{reasons.join(", ")}</span> : null;
   const targetCard = (
     <MoveCard
       card={target.card}
       side="out"
       nav={cardCount}
       note={
-        inRater ? (
-          targetReasons
-        ) : (
-          <>
-            {costAndPrice(target.card)}
-            {targetReasons}
-          </>
-        )
+        inRater
+          ? reasons.length > 0 && <span>{reasons.join(", ")}</span>
+          : // Why it is up for a swap is behind "Why this suggestion?": the sentence under the cards comes first.
+            costAndPrice(target.card)
       }
       deal={!inRater}
       {...(inRater
@@ -399,6 +394,8 @@ export function SwipeRater({
                     // Shown at every width, phones included: it is why this card is offered.
                     <span>{rungLabel}</span>
                   ) : (
+                    // On Swap the jobs are behind "Why this suggestion?", in plain words.
+                    inRater &&
                     jobs.length > 0 && (
                       <span className="max-sm:hidden">Also does: {jobs.join(", ").replaceAll("-", " ").toLowerCase()}</span>
                     )
@@ -430,7 +427,7 @@ export function SwipeRater({
                 incomingRules={candidateRules}
                 tagsOf={tagsOf}
                 tagsFailed={tagsError !== null}
-                commanderName={facts?.commanderName ?? null}
+                facts={facts ?? null}
               />
               {/* Stuck above the docked bar where the pair and its sentences run past the screen, so both answers stay
                   in reach. */}

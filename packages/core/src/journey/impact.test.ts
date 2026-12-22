@@ -12,6 +12,7 @@ import {
   manaValueChange,
   popularityText,
   priceDifference,
+  statsNote,
   statsUnchanged,
   type ImpactData,
 } from './impact';
@@ -186,7 +187,8 @@ describe('coverageWords', () => {
 describe('statsUnchanged', () => {
   it('is true only when nothing moves', () => {
     expect(statsUnchanged(data({}, {}))).toBe(true);
-    expect(statsUnchanged(data({}, {}, null))).toBe(true);
+    // Coverage not loaded: the swap may take the last board wipe, so nothing is known to stand still.
+    expect(statsUnchanged(data({}, {}, null))).toBe(false);
     expect(statsUnchanged(data({}, {}, [lostWipe]))).toBe(false);
     expect(statsUnchanged(data({ stats: [line('ramp', 10, 10)] }, { stats: [line('ramp', 11, 10)] }))).toBe(false);
     expect(statsUnchanged(data({ okCount: 17 }, { okCount: 16 }))).toBe(false);
@@ -235,5 +237,45 @@ describe('impactLine', () => {
     expect(text({ okCount: 17 }, { okCount: 16 })).toBe('17 of 17 checks → 16 of 17');
     expect(text({ stats: [ramp(10)] }, { stats: [ramp(11)] })).toBe('Still 17 of 17 checks passed');
     expect(text({}, {})).toBe('No change to your stats');
+  });
+});
+
+describe('coverage that is not loaded', () => {
+  it('claims only that the checks stay the same', () => {
+    expect(statsNote(data({}, {}))).toBe('Your deck stats stay the same.');
+    expect(statsNote(data({}, {}, null))).toBe('The checks stay the same.');
+    expect(impactLine(data({}, {}, null))).toMatchObject({
+      text: 'Still 17 of 17 checks passed',
+      full: 'If you swap: still 17 of 17 checks passed.',
+    });
+  });
+
+  it('says nothing about standing still when something moves', () => {
+    expect(statsNote(data({ okCount: 17 }, { okCount: 16 }, null))).toBeNull();
+    expect(statsNote(data({}, {}, [lostWipe]))).toBeNull();
+    expect(statsNote(data({ stats: [line('ramp', 10, 10)] }, { stats: [line('ramp', 11, 10)] }, null))).toBeNull();
+  });
+});
+
+describe('a deck with no stat targets', () => {
+  const none = (coverage: CoverageChange[] | null) => ({ before: null, after: null, changes: [], coverage });
+
+  it('still says the last board wipe goes', () => {
+    expect(impactLine(none([lostWipe]))).toEqual({
+      meaning: 'further',
+      direction: 'down',
+      text: 'Removes your last board wipe',
+      full: 'If you swap: this removes your last board wipe.',
+    });
+    // The coverage row says it in the panel, so no note is needed beside it.
+    expect(statsNote(none([lostWipe]))).toBeNull();
+  });
+
+  it('otherwise says there is nothing to compare', () => {
+    const twoToOne: CoverageChange = { ...lostWipe, from: 2, to: 1, lostLast: false };
+    for (const coverage of [null, [], [twoToOne]]) expect(impactLine(none(coverage)).text).toBe('No deck stats to compare');
+    expect(statsNote(none(null))).toBe('There are no deck stats to compare.');
+    expect(statsNote(none([]))).toBe('There are no deck stats to compare.');
+    expect(statsNote(none([twoToOne]))).toBeNull();
   });
 });

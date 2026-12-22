@@ -162,25 +162,44 @@ export function coverageWords(change: CoverageChange): string | null {
   return change.gainedFirst ? `Your first ${COVERAGE_ONE[change.key]}.` : null;
 }
 
-export interface ImpactData {
-  before: DeckStatsReport;
-  after: DeckStatsReport;
+/** What is known of a swap. Both reports are null for a deck with no stat targets, which still has its coverage. */
+export interface ImpactInput {
+  before: DeckStatsReport | null;
+  after: DeckStatsReport | null;
   /** `statChanges(before, after)`. */
   changes: readonly StatChange[];
   /** `coverageChanges` for the same swap; null while the cards' tags aren't loaded, which claims nothing. */
   coverage: readonly CoverageChange[] | null;
 }
 
-/** Whether no deck stat would move at all: no line, no score, no coverage count and nothing about the bracket. */
-export function statsUnchanged({ before, after, changes, coverage }: ImpactData): boolean {
+export interface ImpactData extends ImpactInput {
+  before: DeckStatsReport;
+  after: DeckStatsReport;
+}
+
+/** Whether no check would read differently: no line, no score and nothing about the bracket. */
+function checksUnchanged({ before, after, changes }: ImpactData): boolean {
   const bracket = bracketImpact(before.bracket, after.bracket);
   return (
     changes.every((c) => c.key === BRACKET_LINE) &&
     !checksMoved(before, after) &&
-    (coverage?.length ?? 0) === 0 &&
     bracket.meaning === 'neutral' &&
     bracket.limits.length === 0
   );
+}
+
+/**
+ * Whether it is known that no deck stat would move at all, coverage counts included. Coverage that isn't loaded is not
+ * known to stand still: the swap may take the last board wipe.
+ */
+export const statsUnchanged = (data: ImpactData): boolean => data.coverage?.length === 0 && checksUnchanged(data);
+
+/** Deck impact's line about what stands still, or about there being nothing to measure; null when its rows say enough. */
+export function statsNote({ before, after, changes, coverage }: ImpactInput): string | null {
+  if (!before || !after) return coverage && coverage.length > 0 ? null : 'There are no deck stats to compare.';
+  const data = { before, after, changes, coverage };
+  if (statsUnchanged(data)) return 'Your deck stats stay the same.';
+  return coverage === null && checksUnchanged(data) ? 'The checks stay the same.' : null;
 }
 
 export interface ImpactLine {
@@ -203,6 +222,26 @@ const LINE_TAGS: Partial<Record<ChangeMeaning, string>> = {
 };
 
 const PREVIEW_LEAD = 'If you swap:';
+
+/** The line for a deck with no stats to read. */
+const NO_STATS_LINE: ImpactLine = {
+  meaning: 'neutral',
+  direction: 'none',
+  text: 'No deck stats to compare',
+  full: 'No deck stats to compare for this swap.',
+};
+
+function lostLine(coverage: ImpactInput['coverage']): ImpactLine | null {
+  const change = coverage?.find((c) => c.lostLast);
+  if (!change) return null;
+  const one = COVERAGE_ONE[change.key];
+  return {
+    meaning: 'further',
+    direction: 'down',
+    text: `Removes your last ${one}`,
+    full: `${PREVIEW_LEAD} this removes your last ${one}.`,
+  };
+}
 
 const bracketLine = (meaning: ChangeMeaning, text: string): ImpactLine => ({
   meaning,
@@ -230,10 +269,12 @@ function statLine(change: StatChange): ImpactLine {
 /**
  * The one thing to say about a swap, the first of: the bracket broken, a line falling below its range, the last card of
  * a coverage lost, a line rising above, one moving further off, one back in range, one closer. With none of those, the
- * score when it moves.
+ * score when it moves. Without stat targets only a lost coverage can be said.
  */
-export function impactLine(data: ImpactData): ImpactLine {
-  const { before, after, changes, coverage } = data;
+export function impactLine({ before, after, changes, coverage }: ImpactInput): ImpactLine {
+  const lost = lostLine(coverage);
+  if (!before || !after) return lost ?? NO_STATS_LINE;
+  const data = { before, after, changes, coverage };
   const bracket = bracketImpact(before.bracket, after.bracket);
   const stats = changes.filter((c) => c.key !== BRACKET_LINE);
   // A green arrow beside "Still over" would read as a contradiction: the line says which way the deck moves instead.
@@ -252,22 +293,10 @@ export function impactLine(data: ImpactData): ImpactLine {
     if (limits.length === 0) return line;
     return { ...line, full: wasOver ? `${PREVIEW_LEAD} ${limits.join(' ')}` : `${line.full} ${limits.join(' ')}` };
   };
-  const lost = (): ImpactLine | null => {
-    const change = coverage?.find((c) => c.lostLast);
-    if (!change) return null;
-    const one = COVERAGE_ONE[change.key];
-    return {
-      meaning: 'further',
-      direction: 'down',
-      text: `Removes your last ${one}`,
-      full: `${PREVIEW_LEAD} this removes your last ${one}.`,
-    };
-  };
-
   const picked =
     violation() ??
     statAt('below') ??
-    lost() ??
+    lost ??
     statAt('above') ??
     bracketAt('further') ??
     statAt('further') ??

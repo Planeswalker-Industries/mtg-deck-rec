@@ -1,5 +1,6 @@
-import type { TagRef } from '../contract/cards';
+import type { CardRules, TagRef } from '../contract/cards';
 import { isFrontLand } from '../scoring/add';
+import { SPOT_REMOVAL_TAG_ID, SWEEPER_TAG_ID } from './coverage';
 
 /**
  * A few true sentences about what changes when one card replaces another, for Swap and the correction pairs. A fixed
@@ -9,6 +10,8 @@ import { isFrontLand } from '../scoring/add';
  * rules text and either a text pattern that covers every way the property is printed or printed proof of the opposite.
  * "unknown": anything else. A missing tag is never "no". "You lose …" and "unlike …" sentences need "yes" on one card
  * and "no" on the other; with "unknown" on the other side the sentence only names the card that has the property.
+ *
+ * They are worded as one player would tell another, the card going in as the subject.
  */
 
 export interface SentenceCard {
@@ -20,7 +23,7 @@ export interface SentenceCard {
   toughness: string | null;
   /** The card's tags with their parents; null when not loaded. */
   tags: readonly TagRef[] | null;
-  /** Every face's rules text joined by newlines, '' for a card with none; null when not loaded. */
+  /** Every face's rules text joined by newlines, '' for a card with none; null when not loaded or missing (`sentenceText`). */
   text: string | null;
 }
 
@@ -38,16 +41,22 @@ export const MAX_SENTENCES_SHOWN = 3;
 /** A longer "for each …" clause is left out of a cost reduction sentence, which should stay near 70 characters. */
 const MAX_CONDITION_CHARS = 40;
 
-/** Tagger tags, by UUID. */
-const SWEEPER_TAG = '3fb7e4fd-5304-4120-b7c4-8a89f70ad3f0';
-const SPOT_REMOVAL_TAG = 'cc12d27d-1d0e-4849-9551-71caead74d24';
+/** About one line under the cards: past it, a long name on the card going in gives way to a pronoun. */
+const MAX_SENTENCE_CHARS = 70;
+/** A name no longer than this is kept however long the sentence: a pronoun would save next to nothing. */
+const SHORT_NAME_CHARS = 15;
+
+/** Longer lists of card types don't fit a line; three still do. */
+const MAX_TYPES_LISTED = 3;
+
+/** Tagger tags, by UUID; the two coverage counts share `coverage.ts`'s. */
 const REPEATABLE_REMOVAL_TAG = 'cd7d50fb-4058-4892-9d2b-b395357fd5c2';
 const REPEATABLE_DRAW_TAG = '544b4fd6-abf7-4ae3-846f-d8d1e134054c';
 
 type Presence = 'yes' | 'no' | 'unknown';
 type CardType = 'creature' | 'artifact' | 'enchantment' | 'planeswalker' | 'land';
 
-const CARD_TYPES: readonly CardType[] = ['creature', 'artifact', 'enchantment', 'planeswalker', 'land'];
+const CARD_TYPES: readonly CardType[] = ['artifact', 'creature', 'enchantment', 'planeswalker', 'land'];
 
 /** A card ready for reading. */
 interface Reading {
@@ -77,6 +86,42 @@ const absentUnless = (card: Reading, anyWording: RegExp): Presence =>
   card.text !== null && !anyWording.test(card.text) ? 'no' : 'unknown';
 
 // Reading a card
+
+/** A card's rules as the catalog has them: no text is null, or absent from a face. */
+export interface RulesSource {
+  oracleText: CardRules['oracleText'];
+  faces: readonly { typeLine: string; oracleText?: string | null }[] | null;
+}
+
+const isCreature = (typeLine: string): boolean => /\bCreature\b/.test(typeLine);
+
+/**
+ * The text the sentences read, every face's joined by newlines. '' is a card verified to have none: no text, no keywords,
+ * no functional tag naming an ability, and a creature, the only kind of card printed blank. Null is text that should be
+ * there and isn't, or hasn't loaded, so nothing is ever read from its silence. A blank face beside a printed one is
+ * believed only of a creature, and only when every keyword the card has is printed on another face.
+ */
+export function sentenceText(
+  card: Pick<SentenceCard, 'typeLine' | 'keywords' | 'tags'>,
+  rules: RulesSource | null | undefined,
+): string | null {
+  if (!rules) return null;
+  const faces = rules.faces ?? [];
+  const textless = card.keywords.length === 0 && card.tags?.length === 0;
+  if (faces.length === 0) return rules.oracleText || (textless && isCreature(card.typeLine) ? '' : null);
+  const texts: string[] = [];
+  for (const { oracleText } of faces) {
+    if (typeof oracleText !== 'string') return null;
+    texts.push(oracleText);
+  }
+  const joined = texts.join('\n');
+  const blank = faces.filter((face) => face.oracleText === '');
+  if (blank.length === 0) return joined;
+  if (!blank.every((face) => isCreature(face.typeLine))) return null;
+  if (blank.length === faces.length) return textless ? '' : null;
+  const printed = joined.toLowerCase();
+  return card.keywords.every((keyword) => printed.includes(keyword.toLowerCase())) ? joined : null;
+}
 
 /** Reminder text describes rules, not this card: cascade's says "costs less", which is no cost reduction. */
 function withoutReminders(text: string): string {
@@ -110,7 +155,8 @@ const NOT_REMOVAL = /\b(?:cards?|tokens?|spells?|graveyards?|you control|you own
 function typesIn(object: string): CardType[] {
   const lower = object.toLowerCase();
   const excluded = new Set([...lower.matchAll(/\bnon[- ]?(creature|artifact|enchantment|planeswalker|land)\b/g)].map((m) => m[1]));
-  const words = lower.replace(/\bnon[- ]?[a-z]+/g, '');
+  // "Destroy target artifact creature" reaches some creatures, not artifacts at large.
+  const words = lower.replace(/\bnon[- ]?[a-z]+/g, '').replace(/\b(?:artifact|enchantment|land) (?=creatures?\b)/g, '');
   const named: Record<CardType, RegExp> = {
     creature: /\bcreatures?\b/,
     artifact: /\b(?:artifacts?|equipment|vehicles?)\b/,
@@ -163,6 +209,16 @@ function read(card: SentenceCard, label: string): Reading {
 const shortName = (name: string): string => (name.split(' // ')[0] ?? name).split(', ')[0] ?? name;
 const possessive = (card: Reading): string => (card.label.endsWith('s') ? `${card.label}'` : `${card.label}'s`);
 
+/**
+ * A sentence whose subject is the card going in: `rest` follows its name. A long name gives way to "It", or to "This one"
+ * where the sentence also names the other card and "It" could be either.
+ */
+function aboutIncoming(incoming: Reading, rest: string, other?: Reading): string {
+  const named = `${incoming.label} ${rest}`;
+  const fits = named.length <= MAX_SENTENCE_CHARS || incoming.label.length <= SHORT_NAME_CHARS;
+  return fits ? named : `${other ? 'This one' : 'It'} ${rest}`;
+}
+
 // Board wipes
 
 const OPPONENTS_ONLY: readonly RegExp[] = [
@@ -209,10 +265,12 @@ const everySideWipe = (card: Reading): boolean =>
   card.text !== null &&
   card.text.split(/(?<=\.)\s+|\n/).some((sentence) => !SPARES_SOMEONE.test(sentence) && EVERY_SIDE.some((p) => p.test(sentence)));
 
+/** Only a card Deck impact counts (`coverage.ts`, by the sweeper tag) is called a board wipe, so the two never differ. */
 function isWipe(card: Reading): Presence {
-  if (opponentsOnlyWipe(card) !== null || everySideWipe(card)) return 'yes';
-  if (tagged(card, SWEEPER_TAG)) return card.text === null || MASS_REMOVAL.test(card.text) ? 'yes' : 'unknown';
-  return absentUnless(card, MAY_HIT_MANY);
+  const worded = opponentsOnlyWipe(card) !== null || everySideWipe(card);
+  if (tagged(card, SWEEPER_TAG_ID)) return card.text === null || worded || MASS_REMOVAL.test(card.text) ? 'yes' : 'unknown';
+  // Text that reads like a wipe without the tag, or tags not in yet: neither a wipe nor proof that it isn't one.
+  return worded || card.card.tags === null ? 'unknown' : absentUnless(card, MAY_HIT_MANY);
 }
 
 /** "no" is printed proof that it hits your side too, not the lack of a one-sided wording (nor of the tag). */
@@ -229,7 +287,7 @@ function sparedThing(card: Reading): 'creatures' | 'side' {
   return /creature/i.test(clause) && !/permanent/i.test(clause) ? 'creatures' : 'side';
 }
 
-const isRemoval = (card: Reading): boolean => card.removals.length > 0 || tagged(card, SWEEPER_TAG) || tagged(card, SPOT_REMOVAL_TAG);
+const isRemoval = (card: Reading): boolean => card.removals.length > 0 || tagged(card, SWEEPER_TAG_ID) || tagged(card, SPOT_REMOVAL_TAG_ID);
 /**
  * Wording that lets one removal card take more than one thing: several targets, several modes at once, a split, or a
  * keyword whose copies or sacrifices show only in its reminder.
@@ -453,43 +511,65 @@ const COULD_REACH: Record<CardType, (text: string) => boolean> = {
 const withoutExcluded = (text: string, type: CardType): string =>
   text.replace(new RegExp(`\\bnon[- ]?${type}(?:, non[a-z]+)* permanents?\\b`, 'gi'), '');
 
-/** Naming the other card after three types or more makes the sentence too long for one line. */
-const MAX_TYPES_WITH_NAME = 2;
-
-const typeList = (types: readonly CardType[], joiner: 'and' | 'or'): string => {
+const typeList = (types: readonly CardType[]): string => {
   const words = types.map((type) => `${type}s`);
   const last = words.pop() ?? '';
-  return words.length > 0 ? `${words.join(', ')} ${joiner} ${last}` : last;
+  return words.length > 0 ? `${words.join(', ')} and ${last}` : last;
 };
 
-/** Which card types one removal spell can destroy or exile and the other can't. Both must be removal. */
+const listed = (types: readonly CardType[]): string => (types.length > MAX_TYPES_LISTED ? 'more kinds of permanents' : typeList(types));
+
+const reachOf = (card: Reading): CardType[] => CARD_TYPES.filter((type) => card.removals.some((r) => r.types.includes(type)));
+
+/** Whether nothing in the card's text could take off a permanent of this type. */
+const cantReach = (card: Reading, type: CardType): boolean => card.text !== null && !COULD_REACH[type](withoutExcluded(card.text, type));
+
+/** Whether `types` is everything the card could remove, by its text. */
+const isWholeReach = (card: Reading, types: readonly CardType[]): boolean =>
+  CARD_TYPES.every((type) => types.includes(type) || cantReach(card, type));
+
+/**
+ * The card types two removal spells destroy or exile, said as what each removes: never as what one can't, since card
+ * types overlap (Shatter destroys an artifact creature). Both must be removal.
+ */
 const targetTypes: Rule = (outgoing, incoming) => {
-  const reach = (card: Reading): CardType[] => CARD_TYPES.filter((type) => card.removals.some((r) => r.types.includes(type)));
-  const out = reach(outgoing);
-  const into = reach(incoming);
+  const out = reachOf(outgoing);
+  const into = reachOf(incoming);
   if (out.length === 0 || into.length === 0) return [];
-  const only = (has: Reading, types: readonly CardType[], other: readonly CardType[], lacks: Reading) => {
-    const extra = types.filter((type) => !other.includes(type));
-    const verified = extra.filter((type) => lacks.text !== null && !COULD_REACH[type](withoutExcluded(lacks.text, type)));
-    return verified.length > 0 ? { types: verified, verified: true, has, lacks } : { types: extra, verified: false, has, lacks };
-  };
-  const gained = only(incoming, into, out, outgoing);
-  const lost = only(outgoing, out, into, incoming);
-  const sentences: Sentence[] = [];
-  for (const [side, kind] of [
-    [gained, 'gain'],
-    [lost, 'lose'],
-  ] as const) {
-    if (side.types.length === 0) continue;
-    const named = side.types.length <= MAX_TYPES_WITH_NAME;
-    const text = !side.verified
-      ? `${side.has.label} can remove ${typeList(side.types, 'and')}.`
-      : kind === 'gain'
-        ? `Also removes ${typeList(side.types, 'and')}${named ? `, unlike ${side.lacks.label}` : ''}.`
-        : `Can't remove ${typeList(side.types, 'or')}${named ? `, unlike ${side.has.label}` : ''}.`;
-    sentences.push({ key: `targets-${kind}`, text, kind, evidence: side.verified ? 'verified' : 'attributed' });
+  const gained = into.filter((type) => !out.includes(type));
+  const lost = out.filter((type) => !into.includes(type));
+  if (gained.length === 0 && lost.length === 0) return [];
+
+  // Each removes something the other doesn't: neither reaches more, so both are told as they are.
+  if (gained.length > 0 && lost.length > 0) {
+    // A list reads as the whole of what a card removes. Where one might not be, only what each can do is said: Abrade
+    // also burns creatures, so "Abrade removes artifacts" would leave that out.
+    const whole = isWholeReach(outgoing, out) && isWholeReach(incoming, into);
+    let rest: string;
+    if (!whole) rest = `can remove ${listed(gained)}. ${outgoing.label} can remove ${listed(lost)}.`;
+    else if (into.length > MAX_TYPES_LISTED && out.length > MAX_TYPES_LISTED)
+      rest = `removes different kinds of permanents than ${outgoing.label}.`;
+    else rest = `removes ${listed(into)}. ${outgoing.label} removes ${listed(out)}.`;
+    const text = aboutIncoming(incoming, rest, outgoing);
+    return [{ key: 'targets', text, kind: 'fact', evidence: whole ? 'verified' : 'attributed' }];
   }
-  return sentences;
+
+  const gains = gained.length > 0;
+  const [bigger, smaller] = gains ? [incoming, outgoing] : [outgoing, incoming];
+  const [more, fewer] = gains ? [into, out] : [out, into];
+  const key = gains ? 'targets-gain' : 'targets-lose';
+  const kind = gains ? 'gain' : 'lose';
+  // "Only" is said of the smaller list when nothing in that card's text could reach past it.
+  if (!isWholeReach(smaller, fewer)) {
+    const rest = `can remove ${typeList(gains ? gained : lost)}.`;
+    const text = gains ? aboutIncoming(incoming, rest) : `${bigger.label} ${rest}`;
+    return [{ key, text, kind, evidence: 'attributed' }];
+  }
+  let rest: string;
+  if (fewer.length > MAX_TYPES_LISTED) rest = `removes ${gains ? 'more' : 'fewer'} kinds of permanents than ${outgoing.label}.`;
+  else if (gains) rest = `removes ${listed(more)}. ${outgoing.label} removes only ${typeList(fewer)}.`;
+  else rest = `removes only ${typeList(fewer)}. ${outgoing.label} removes ${listed(more)}.`;
+  return [{ key, text: aboutIncoming(incoming, rest, outgoing), kind, evidence: 'verified' }];
 };
 
 const bothWipes = (a: Reading, b: Reading): boolean => isWipe(a) === 'yes' && isWipe(b) === 'yes';
@@ -519,13 +599,14 @@ const cascadeRule: Rule = (outgoing, incoming) => {
   const into = cascadeCount(incoming);
   if (out > 0 && into > 0 && out !== into) {
     const more = into > out;
-    const text = `Cascades ${times(into)}, not ${times(out)} like ${outgoing.label}.`;
+    const text = aboutIncoming(incoming, `cascades ${times(into)}, not ${times(out)} like ${outgoing.label}.`, outgoing);
     return [{ key: 'cascade', text, kind: more ? 'gain' : 'lose', evidence: 'verified' }];
   }
   return property({
     key: 'cascade',
     detect: hasCascade,
-    arrives: (has) => (cascadeCount(has) > 1 ? `Cascades ${times(cascadeCount(has))} when you cast it.` : 'You gain cascade.'),
+    arrives: (has) =>
+      cascadeCount(has) > 1 ? aboutIncoming(has, `cascades ${times(cascadeCount(has))} when you cast it.`) : 'You gain cascade.',
     leaves: (has) => `You lose ${possessive(has)} cascade.`,
     about: (has) => (cascadeCount(has) > 1 ? `${has.label} cascades ${times(cascadeCount(has))}.` : `${has.label} has cascade.`),
   })(outgoing, incoming);
@@ -537,26 +618,35 @@ const RULES: readonly Rule[] = [
     key: 'one-sided',
     detect: sparesYourSide,
     applies: bothWipes,
-    arrives: (has, lacks) =>
-      sparedThing(has) === 'creatures' ? `Spares your creatures, unlike ${lacks.label}.` : `Spares your side, unlike ${lacks.label}.`,
-    leaves: (has, lacks) => `${lacks.label} hits your ${sparedThing(has)} too, unlike ${has.label}.`,
+    arrives: (has, lacks) => aboutIncoming(has, `spares your ${sparedThing(has)}, unlike ${lacks.label}.`, lacks),
+    leaves: (has, lacks) => aboutIncoming(lacks, `hits your ${sparedThing(has)} too, unlike ${has.label}.`, has),
     about: (has) => `${has.label} only hits your opponents' ${sparedThing(has)}.`,
   }),
   property({
     key: 'wipe',
     detect: isWipe,
-    arrives: (_, lacks) =>
-      removesOne(lacks) ? `A board wipe, where ${lacks.label} removes one thing at a time.` : 'You gain a board wipe.',
+    arrives: (has, lacks) =>
+      removesOne(lacks)
+        ? aboutIncoming(has, `is a board wipe. ${lacks.label} removes one thing at a time.`, lacks)
+        : 'You gain a board wipe.',
     leaves: (has, lacks) =>
-      removesOne(lacks) ? `Removes one thing at a time, where ${has.label} is a board wipe.` : `You lose ${possessive(has)} board wipe.`,
+      removesOne(lacks)
+        ? aboutIncoming(lacks, `removes one thing at a time. ${has.label} is a board wipe.`, has)
+        : `You lose ${possessive(has)} board wipe.`,
     about: (has) => `${has.label} is a board wipe.`,
   }),
   property({
     key: 'exile',
     detect: exilesPermanents,
     applies: bothRemoval,
-    arrives: (_, lacks) => (destroys(lacks) ? `Exiles, where ${lacks.label} destroys.` : `Exiles what it removes, unlike ${lacks.label}.`),
-    leaves: (has, lacks) => (destroys(lacks) ? `Destroys, where ${has.label} exiles.` : `You lose ${possessive(has)} exile.`),
+    arrives: (has, lacks) =>
+      destroys(lacks)
+        ? aboutIncoming(has, 'exiles instead of destroying.')
+        : aboutIncoming(has, `exiles what it removes, unlike ${lacks.label}.`, lacks),
+    leaves: (has, lacks) =>
+      destroys(lacks)
+        ? aboutIncoming(lacks, 'destroys instead of exiling.')
+        : aboutIncoming(lacks, `doesn't exile, unlike ${has.label}.`, has),
     about: (has) => `${has.label} exiles what it removes.`,
   }),
   targetTypes,
@@ -564,8 +654,8 @@ const RULES: readonly Rule[] = [
     key: 'instant',
     detect: instantSpeed,
     applies: speedTells,
-    arrives: (_, lacks) => `Instant speed, where ${lacks.label} is sorcery speed.`,
-    leaves: (has) => `Sorcery speed, where ${has.label} is instant speed.`,
+    arrives: (has, lacks) => aboutIncoming(has, `can be cast at instant speed, unlike ${lacks.label}.`, lacks),
+    leaves: (has, lacks) => aboutIncoming(lacks, `is cast at sorcery speed, unlike ${has.label}.`, has),
     about: (has) => `${has.label} can be cast at instant speed.`,
   }),
   property({
@@ -576,7 +666,9 @@ const RULES: readonly Rule[] = [
       const keyword = costKeyword(has);
       if (keyword !== null) return `You gain ${keyword}, a cost reduction.`;
       const condition = costCondition(has);
-      return condition !== null ? `Can cost less ${condition}.` : `Can cost less to cast, unlike ${lacks.label}.`;
+      return condition !== null
+        ? aboutIncoming(has, `can cost less ${condition}.`)
+        : aboutIncoming(has, `can cost less to cast, unlike ${lacks.label}.`, lacks);
     },
     leaves: (has) => `You lose ${possessive(has)} cost reduction.`,
     about: (has) => {
@@ -614,36 +706,36 @@ const RULES: readonly Rule[] = [
     key: 'mana',
     better: keepsMakingMana,
     worse: makesManaOnce,
-    gain: (_, outgoing) => `Keeps giving mana, where ${outgoing.label} adds it once.`,
-    lose: (_, outgoing) => `Adds mana once, not turn after turn like ${outgoing.label}.`,
+    gain: (incoming, outgoing) => aboutIncoming(incoming, `keeps giving mana. ${outgoing.label} only adds it once.`, outgoing),
+    lose: (incoming, outgoing) => aboutIncoming(incoming, `only adds mana once. ${outgoing.label} keeps giving it.`, outgoing),
   }),
   contrast({
     key: 'card-access',
     better: (card) => says(card, DRAWS) && !lendsCards(card),
     worse: (card) => lendsCards(card) && !says(card, DRAWS),
-    gain: (_, outgoing) => `Draws cards you keep; ${possessive(outgoing)} are only on loan.`,
-    lose: (_, outgoing) => `Lends cards for a short time; ${outgoing.label} draws them.`,
+    gain: (incoming, outgoing) => aboutIncoming(incoming, `draws cards you keep. ${outgoing.label} only lends them.`, outgoing),
+    lose: (incoming, outgoing) => aboutIncoming(incoming, `only lends you cards for a while. ${outgoing.label} draws them.`, outgoing),
   }),
   property({
     key: 'recursion',
     detect: bringsBack,
-    arrives: (_, lacks) => `Gets cards back from a graveyard, unlike ${lacks.label}.`,
-    leaves: (has) => `You lose ${possessive(has)} graveyard recursion.`,
+    arrives: (has, lacks) => aboutIncoming(has, `gets cards back from a graveyard, unlike ${lacks.label}.`, lacks),
+    leaves: (has) => `You lose ${possessive(has)} way to get cards back.`,
     about: (has) => `${has.label} can bring cards back from a graveyard.`,
   }),
   contrast({
     key: 'protection',
     better: (card) => says(card, PROTECTS_TEAM),
     worse: protectsOne,
-    gain: (_, outgoing) => `Protects your whole team; ${outgoing.label} covers one.`,
-    lose: (_, outgoing) => `Protects just one, where ${outgoing.label} covers your team.`,
+    gain: (incoming, outgoing) => aboutIncoming(incoming, `protects your whole team. ${outgoing.label} covers just one.`, outgoing),
+    lose: (incoming, outgoing) => aboutIncoming(incoming, `only protects one. ${outgoing.label} covers your whole team.`, outgoing),
   }),
   property({
     key: 'uncounterable',
     detect: cantBeCountered,
     applies: neitherLand,
-    arrives: (_, lacks) => `Can't be countered, unlike ${lacks.label}.`,
-    leaves: (has) => `Can be countered, where ${has.label} can't.`,
+    arrives: (has, lacks) => aboutIncoming(has, `can't be countered, unlike ${lacks.label}.`, lacks),
+    leaves: (has, lacks) => aboutIncoming(lacks, `can be countered. ${has.label} can't be.`, has),
     about: (has) => `${has.label} can't be countered.`,
   }),
   cascadeRule,
@@ -653,8 +745,8 @@ const RULES: readonly Rule[] = [
     // Between other permanents a turn's delay says little.
     applies: (a, b) => (a.land && b.land) || (tapsForMana(a) && tapsForMana(b)),
     drawback: true,
-    arrives: (_, lacks) => `Enters tapped, unlike ${lacks.label}.`,
-    leaves: (has) => `Doesn't enter tapped, unlike ${has.label}.`,
+    arrives: (has, lacks) => aboutIncoming(has, `enters tapped, unlike ${lacks.label}.`, lacks),
+    leaves: (has, lacks) => aboutIncoming(lacks, `doesn't enter tapped, unlike ${has.label}.`, has),
     about: (has) => `${has.label} enters tapped.`,
   }),
 ];
@@ -667,9 +759,9 @@ const typeWords = (card: Reading): string => {
   const front = (card.frontType.split('—')[0] ?? '').toLowerCase();
   return TYPE_WORDS.filter((word) => front.includes(word)).join(' ');
 };
-const article = (words: string): string => (/^[aei]/.test(words) ? `an ${words}` : `a ${words}`);
+/** "an artifact", "an 8/8". */
+const article = (words: string): string => (/^(?:[aei]|8|1[18]\b)/.test(words) ? `an ${words}` : `a ${words}`);
 const plural = (words: string): string => (words.endsWith('y') ? `${words.slice(0, -1)}ies` : `${words}s`);
-const capitalized = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 
 const bodyOf = ({ card }: Reading): string | null =>
   card.power !== null && card.toughness !== null ? `${card.power}/${card.toughness}` : null;
@@ -680,20 +772,21 @@ function facts(outgoing: Reading, incoming: Reading): Sentence[] {
   const into = typeWords(incoming);
   // "Both are lands" is all there would be to say about two lands, and says nothing.
   if (out !== '' && into !== '' && !(outgoing.land && incoming.land && out === into)) {
-    const text = out === into ? `Both are ${plural(into)}.` : `${capitalized(article(into))}, where ${outgoing.label} is ${article(out)}.`;
+    const text = out === into ? `Both are ${plural(into)}.` : `It's ${article(into)}; ${outgoing.label} is ${article(out)}.`;
     found.push(['type', text]);
   }
   if (!outgoing.land && !incoming.land) {
     const [was, is] = [outgoing.card.manaValue, incoming.card.manaValue];
-    found.push(['mana-value', was === is ? `Both have mana value ${is}.` : `Mana value ${is}, where ${outgoing.label} has ${was}.`]);
+    found.push(['mana-value', was === is ? `Both have mana value ${is}.` : `It has mana value ${is}; ${outgoing.label} has ${was}.`]);
   }
   const was = bodyOf(outgoing);
   const is = bodyOf(incoming);
   if (is !== null) {
-    if (was === null) found.push(['body', `Comes with a ${is} body.`]);
-    else found.push(['body', was === is ? `Both have a ${is} body.` : `A ${is} body, where ${outgoing.label} has ${was}.`]);
+    if (was === null) found.push(['body', `It comes with ${article(is)} body.`]);
+    else if (was === is) found.push(['body', `Both have ${article(is)} body.`]);
+    else found.push(['body', `It has ${article(is)} body; ${outgoing.label} has ${was}.`]);
   } else if (was !== null) {
-    found.push(['body', `${outgoing.label} has a ${was} body.`]);
+    found.push(['body', `${outgoing.label} has ${article(was)} body.`]);
   }
   return found.map(([key, text]) => ({ key, text, kind: 'fact', evidence: 'verified' }));
 }

@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import type { TagRef } from '../contract/cards';
-import type { TagId } from '../contract/ids';
-import { compareSentences, MAX_SENTENCES_SHOWN, shownSentences, type Sentence, type SentenceCard } from './sentences';
+import type { CardId, TagId } from '../contract/ids';
+import { coverageChanges, coverageCounts } from './coverage';
+import {
+  compareSentences,
+  MAX_SENTENCES_SHOWN,
+  sentenceText,
+  shownSentences,
+  type RulesSource,
+  type Sentence,
+  type SentenceCard,
+} from './sentences';
 
 /** Real Tagger ids, with their slugs. */
 const TAG = {
@@ -151,9 +160,14 @@ const find = (out: SentenceCard, into: SentenceCard, key: string): Sentence | un
 describe('Blasphemous Act to Call Forth the Tempest', () => {
   it('says what is gained and lost, all of it verified', () => {
     expect(compareSentences(act, tempest)).toEqual([
-      { key: 'one-sided', text: 'Spares your creatures, unlike Blasphemous Act.', kind: 'gain', evidence: 'verified' },
+      {
+        key: 'one-sided',
+        text: 'Call Forth the Tempest spares your creatures, unlike Blasphemous Act.',
+        kind: 'gain',
+        evidence: 'verified',
+      },
       { key: 'cost-reduction', text: "You lose Blasphemous Act's cost reduction.", kind: 'lose', evidence: 'verified' },
-      { key: 'cascade', text: 'Cascades twice when you cast it.', kind: 'gain', evidence: 'verified' },
+      { key: 'cascade', text: 'Call Forth the Tempest cascades twice when you cast it.', kind: 'gain', evidence: 'verified' },
     ]);
   });
 
@@ -164,7 +178,7 @@ describe('Blasphemous Act to Call Forth the Tempest', () => {
   it('reads the other way round', () => {
     expect(texts(tempest, act)).toEqual([
       'Blasphemous Act hits your creatures too, unlike Call Forth the Tempest.',
-      'Can cost less for each creature on the battlefield.',
+      'Blasphemous Act can cost less for each creature on the battlefield.',
       "You lose Call Forth the Tempest's cascade.",
     ]);
   });
@@ -186,8 +200,8 @@ describe('Blasphemous Act to Call Forth the Tempest', () => {
 
 describe('evidence', () => {
   it('never takes a missing tag as proof', () => {
-    // Untagged but its text wipes: still a wipe. Untagged and no text: no claim that it isn't one.
-    expect(find(wrath, { ...tempest, tags: [] }, 'wipe')).toBeUndefined();
+    // Untagged but its text wipes: neither a wipe nor proof against one. Untagged and no text: the same.
+    expect(find(wrath, { ...tempest, tags: [] }, 'wipe')).toMatchObject({ evidence: 'attributed', text: 'Wrath of God is a board wipe.' });
     expect(find(wrath, { ...unread(murder), tags: [] }, 'wipe')).toMatchObject({
       evidence: 'attributed',
       text: 'Wrath of God is a board wipe.',
@@ -215,7 +229,7 @@ describe('evidence', () => {
 describe('properties', () => {
   it('one-sided: needs printed proof on both sides', () => {
     expect(find(wrath, rift, 'one-sided')).toMatchObject({
-      text: 'Spares your side, unlike Wrath of God.',
+      text: 'Cyclonic Rift spares your side, unlike Wrath of God.',
       kind: 'gain',
       evidence: 'verified',
     });
@@ -269,8 +283,9 @@ describe('properties', () => {
     }
     expect(find(wrath, decimate, 'wipe')?.text ?? "You lose Wrath of God's board wipe.").toBe("You lose Wrath of God's board wipe.");
     expect(find(casualties, wrath, 'wipe')?.text ?? 'You gain a board wipe.').toBe('You gain a board wipe.');
-    expect(find(wrath, beast, 'wipe')?.text).toBe('Removes one thing at a time, where Wrath of God is a board wipe.');
-    expect(find(wrath, chupacabra, 'wipe')?.text).toBe('Removes one thing at a time, where Wrath of God is a board wipe.');
+    expect(find(wrath, beast, 'wipe')?.text).toBe('Beast Within removes one thing at a time. Wrath of God is a board wipe.');
+    // A long name gives way to a pronoun, so the line stays short.
+    expect(find(wrath, chupacabra, 'wipe')?.text).toBe('This one removes one thing at a time. Wrath of God is a board wipe.');
   });
 
   it('a wipe by its tag alone, with no mass wording, is not said to clear the board', () => {
@@ -292,11 +307,11 @@ describe('properties', () => {
 
   it('wipe against targeted removal', () => {
     expect(find(wrath, murder, 'wipe')).toMatchObject({
-      text: 'Removes one thing at a time, where Wrath of God is a board wipe.',
+      text: 'Murder removes one thing at a time. Wrath of God is a board wipe.',
       kind: 'lose',
       evidence: 'verified',
     });
-    expect(find(murder, wrath, 'wipe')?.text).toBe('A board wipe, where Murder removes one thing at a time.');
+    expect(find(murder, wrath, 'wipe')?.text).toBe('Wrath of God is a board wipe. Murder removes one thing at a time.');
     expect(find(wrath, act, 'wipe')).toBeUndefined();
   });
 
@@ -306,8 +321,12 @@ describe('properties', () => {
   });
 
   it('exile against destroy', () => {
-    expect(find(murder, swords, 'exile')).toMatchObject({ text: 'Exiles, where Murder destroys.', kind: 'gain', evidence: 'verified' });
-    expect(find(swords, murder, 'exile')).toMatchObject({ text: 'Destroys, where Swords to Plowshares exiles.', kind: 'lose' });
+    expect(find(murder, swords, 'exile')).toMatchObject({
+      text: 'Swords to Plowshares exiles instead of destroying.',
+      kind: 'gain',
+      evidence: 'verified',
+    });
+    expect(find(swords, murder, 'exile')).toMatchObject({ text: 'Murder destroys instead of exiling.', kind: 'lose' });
     expect(find(murder, beast, 'exile')).toBeUndefined();
     expect(find(swords, counterspell, 'exile')).toBeUndefined();
     // Airbend exiles without the word.
@@ -359,21 +378,88 @@ describe('properties', () => {
     }
   });
 
-  it('target types', () => {
-    expect(find(murder, beast, 'targets-gain')?.text).toBe('Also removes artifacts, enchantments, planeswalkers and lands.');
-    expect(find(beast, claim, 'targets-lose')?.text).toBe("Can't remove creatures, planeswalkers or lands.");
-    expect(find(beast, rift, 'targets-lose')).toBeUndefined();
-    // "Nonland permanent" is proof it can't remove lands.
-    const unmaking = card('Anguished Unmaking', 'Instant', 3, 'Exile target nonland permanent. You lose 3 life.', { tags: tags(TAG.spot) });
-    expect(find(unmaking, beast, 'targets-gain')).toMatchObject({
-      text: 'Also removes lands, unlike Anguished Unmaking.',
+  const shatter = card('Shatter', 'Instant', 2, 'Destroy target artifact.', { tags: tags(TAG.spot) });
+  const unmaking = card('Anguished Unmaking', 'Instant', 3, 'Exile target nonland permanent. You lose 3 life.', { tags: tags(TAG.spot) });
+  const farewell = card(
+    'Farewell',
+    'Sorcery',
+    6,
+    'Choose one or more —\n• Exile all artifacts.\n• Exile all creatures.\n• Exile all enchantments.\n• Exile all graveyards.',
+    { tags: tags(TAG.sweeper) },
+  );
+
+  it('says what each card removes, never what one cannot: an artifact creature is both', () => {
+    // Shatter does destroy an artifact creature, so nothing says it can't remove creatures.
+    expect(compareSentences(murder, shatter).filter((s) => s.key.startsWith('targets'))).toEqual([
+      { key: 'targets', text: 'Shatter removes artifacts. Murder removes creatures.', kind: 'fact', evidence: 'verified' },
+    ]);
+    expect(find(shatter, murder, 'targets')?.text).toBe('Murder removes creatures. Shatter removes artifacts.');
+    for (const [out, into] of [
+      [murder, shatter],
+      [shatter, murder],
+      [beast, claim],
+      [farewell, murder],
+    ] as const) {
+      for (const text of texts(out, into)) expect(text).not.toMatch(/can't remove/i);
+    }
+    // "Artifact creature" is a kind of creature, not every artifact.
+    const molten = card('Hearth Charm', 'Instant', 1, 'Destroy target artifact creature.', { tags: tags(TAG.spot) });
+    expect(find(murder, molten, 'targets')).toBeUndefined();
+    expect(find(murder, molten, 'targets-gain')).toBeUndefined();
+    expect(find(shatter, molten, 'targets')?.text).toBe('Hearth Charm can remove creatures. Shatter can remove artifacts.');
+  });
+
+  it('lists what each removes only when the lists are the whole of it', () => {
+    const abrade = card('Abrade', 'Instant', 2, 'Choose one —\n• Abrade deals 3 damage to target creature.\n• Destroy target artifact.', {
+      tags: tags(TAG.spot),
+    });
+    const mortify = card('Mortify', 'Instant', 3, 'Destroy target creature or enchantment.', { tags: tags(TAG.spot) });
+    // Abrade burns creatures too, so "Abrade removes artifacts" would leave that out.
+    expect(find(abrade, mortify, 'targets')).toEqual({
+      key: 'targets',
+      text: 'Mortify can remove creatures and enchantments. Abrade can remove artifacts.',
+      kind: 'fact',
+      evidence: 'attributed',
+    });
+  });
+
+  it('names the other card’s types while they are three or fewer', () => {
+    expect(find(murder, farewell, 'targets-gain')).toEqual({
+      key: 'targets-gain',
+      text: 'Farewell removes artifacts, creatures and enchantments. Murder removes only creatures.',
+      kind: 'gain',
       evidence: 'verified',
     });
+    expect(find(farewell, murder, 'targets-lose')).toEqual({
+      key: 'targets-lose',
+      text: 'Murder removes only creatures. Farewell removes artifacts, creatures and enchantments.',
+      kind: 'lose',
+      evidence: 'verified',
+    });
+    expect(find(murder, beast, 'targets-gain')?.text).toBe('Beast Within removes more kinds of permanents. Murder removes only creatures.');
+    expect(find(beast, claim, 'targets-lose')?.text).toBe(
+      "Nature's Claim removes only artifacts and enchantments. Beast Within removes more kinds of permanents.",
+    );
+    // Four types against five: neither list fits.
+    expect(find(unmaking, beast, 'targets-gain')).toMatchObject({
+      text: 'Beast Within removes more kinds of permanents than Anguished Unmaking.',
+      evidence: 'verified',
+    });
+    expect(find(beast, unmaking, 'targets-lose')?.text).toBe('This one removes fewer kinds of permanents than Beast Within.');
+    expect(find(beast, rift, 'targets-lose')).toBeUndefined();
     expect(find(beast, claim, 'targets-gain')).toBeUndefined();
     expect(find(murder, swords, 'targets-gain')).toBeUndefined();
     // Both reach creatures, though one says "nonblack".
     const snuff = card('Snuff Out', 'Instant', 4, "Destroy target nonblack creature. It can't be regenerated.");
     expect(find(murder, snuff, 'targets-lose')).toBeUndefined();
+  });
+
+  it('says "only" of a card just when nothing in its text could reach further', () => {
+    const harvest = card('Treasure Harvest', 'Instant', 3, 'Destroy target creature. Create a Treasure token.', { tags: tags(TAG.spot) });
+    expect(find(harvest, beast, 'targets-gain')).toMatchObject({
+      text: 'Beast Within can remove artifacts, enchantments, planeswalkers and lands.',
+      evidence: 'attributed',
+    });
   });
 
   it('claims no land for a removal limited to colours or a mana value, nor any type chosen elsewhere', () => {
@@ -392,8 +478,9 @@ describe('properties', () => {
       { tags: tags(TAG.sweeper) },
     );
     for (const limited of [despark, ugin]) {
-      expect(find(murder, limited, 'targets-gain')?.text).toContain('artifacts');
-      expect(find(murder, limited, 'targets-gain')?.text).not.toContain('land');
+      expect(find(murder, limited, 'targets-gain')).toBeDefined();
+      // Beast Within reaches the one type more, the land, which the other's text can't be proven to miss.
+      expect(find(limited, beast, 'targets-gain')?.text).toBe('Beast Within can remove lands.');
     }
     expect(find(murder, season, 'targets-gain')).toBeUndefined();
     expect(find(wrath, season, 'targets-gain')).toBeUndefined();
@@ -401,10 +488,13 @@ describe('properties', () => {
 
   it('instant speed', () => {
     expect(find(wrath, rift, 'instant')).toMatchObject({
-      text: 'Instant speed, where Wrath of God is sorcery speed.',
+      text: 'Cyclonic Rift can be cast at instant speed, unlike Wrath of God.',
       evidence: 'verified',
     });
-    expect(find(murder, chupacabra, 'instant')).toMatchObject({ text: 'Sorcery speed, where Murder is instant speed.', kind: 'lose' });
+    expect(find(murder, chupacabra, 'instant')).toMatchObject({
+      text: 'Ravenous Chupacabra is cast at sorcery speed, unlike Murder.',
+      kind: 'lose',
+    });
     expect(find(murder, swords, 'instant')).toBeUndefined();
     // Lands aren't cast, so speed isn't compared.
     expect(find(murder, tower, 'instant')).toBeUndefined();
@@ -479,8 +569,11 @@ describe('properties', () => {
   });
 
   it('lasting mana against one-time mana', () => {
-    expect(find(solRing, ritual, 'mana')).toMatchObject({ text: 'Adds mana once, not turn after turn like Sol Ring.', kind: 'lose' });
-    expect(find(ritual, elves, 'mana')?.text).toBe('Keeps giving mana, where Dark Ritual adds it once.');
+    expect(find(solRing, ritual, 'mana')).toMatchObject({
+      text: 'Dark Ritual only adds mana once. Sol Ring keeps giving it.',
+      kind: 'lose',
+    });
+    expect(find(ritual, elves, 'mana')?.text).toBe('Llanowar Elves keeps giving mana. Dark Ritual only adds it once.');
     expect(find(solRing, elves, 'mana')).toBeUndefined();
     // The mana belongs to the tokens, not to the spell.
     const invasion = card(
@@ -494,22 +587,25 @@ describe('properties', () => {
 
   it('cards drawn against cards lent', () => {
     expect(find(divination, lightUp, 'card-access')).toMatchObject({
-      text: 'Lends cards for a short time; Divination draws them.',
+      text: 'This one only lends you cards for a while. Divination draws them.',
       kind: 'lose',
     });
-    expect(find(lightUp, divination, 'card-access')?.text).toBe("Draws cards you keep; Light Up the Stage's are only on loan.");
+    expect(find(lightUp, divination, 'card-access')?.text).toBe('Divination draws cards you keep. Light Up the Stage only lends them.');
     expect(find(divination, arena, 'card-access')).toBeUndefined();
   });
 
   it('graveyard recursion', () => {
-    expect(find(witness, chupacabra, 'recursion')?.text).toBe("You lose Eternal Witness' graveyard recursion.");
+    expect(find(witness, chupacabra, 'recursion')?.text).toBe("You lose Eternal Witness' way to get cards back.");
+    expect(find(chupacabra, witness, 'recursion')?.text).toBe(
+      'Eternal Witness gets cards back from a graveyard, unlike Ravenous Chupacabra.',
+    );
     expect(find(chupacabra, witness, 'recursion')).toMatchObject({ kind: 'gain', evidence: 'verified' });
     expect(find(chupacabra, murder, 'recursion')).toBeUndefined();
   });
 
   it('one protected against the whole team', () => {
     expect(find(intervention, safekeeping, 'protection')).toMatchObject({
-      text: 'Protects just one, where Heroic Intervention covers your team.',
+      text: 'This one only protects one. Heroic Intervention covers your whole team.',
       kind: 'lose',
     });
     expect(find(safekeeping, intervention, 'protection')?.kind).toBe('gain');
@@ -517,14 +613,20 @@ describe('properties', () => {
   });
 
   it("can't be countered", () => {
-    expect(find(murder, decay, 'uncounterable')).toMatchObject({ text: "Can't be countered, unlike Murder.", evidence: 'verified' });
-    expect(find(decay, murder, 'uncounterable')?.text).toBe("Can be countered, where Abrupt Decay can't.");
+    expect(find(murder, decay, 'uncounterable')).toMatchObject({
+      text: "Abrupt Decay can't be countered, unlike Murder.",
+      evidence: 'verified',
+    });
+    expect(find(decay, murder, 'uncounterable')?.text).toBe("Murder can be countered. Abrupt Decay can't be.");
     expect(find(murder, swords, 'uncounterable')).toBeUndefined();
   });
 
   it('cascade', () => {
     expect(find(counterspell, braid, 'cascade')?.text).toBe('You gain cascade.');
-    expect(find(braid, tempest, 'cascade')).toMatchObject({ text: 'Cascades twice, not once like Bloodbraid Elf.', kind: 'gain' });
+    expect(find(braid, tempest, 'cascade')).toMatchObject({
+      text: 'Call Forth the Tempest cascades twice, not once like Bloodbraid Elf.',
+      kind: 'gain',
+    });
     const granter = card('Maelstrom Nexus', 'Enchantment', 5, 'The first spell you cast each turn has cascade.');
     expect(find(counterspell, granter, 'cascade')).toBeUndefined();
     expect(find(braid, granter, 'cascade')?.evidence).toBe('attributed');
@@ -532,18 +634,21 @@ describe('properties', () => {
 
   it('enters tapped is a drawback', () => {
     expect(find(tower, temple, 'enters-tapped')).toMatchObject({
-      text: 'Enters tapped, unlike Command Tower.',
+      text: 'Temple of Silence enters tapped, unlike Command Tower.',
       kind: 'lose',
       evidence: 'verified',
     });
-    expect(find(temple, tower, 'enters-tapped')).toMatchObject({ text: "Doesn't enter tapped, unlike Temple of Silence.", kind: 'gain' });
+    expect(find(temple, tower, 'enters-tapped')).toMatchObject({
+      text: "Command Tower doesn't enter tapped, unlike Temple of Silence.",
+      kind: 'gain',
+    });
     const shire = card('The Shire', 'Legendary Land', 0, 'The Shire enters tapped unless you control a legendary creature.\n{T}: Add {G}.');
     expect(find(tower, shire, 'enters-tapped')).toBeUndefined();
   });
 
   it('enters tapped is compared between lands, or between cards that tap for mana', () => {
     const diamond = card('Fire Diamond', 'Artifact', 2, 'This artifact enters tapped.\n{T}: Add {R}.');
-    expect(find(solRing, diamond, 'enters-tapped')?.text).toBe('Enters tapped, unlike Sol Ring.');
+    expect(find(solRing, diamond, 'enters-tapped')?.text).toBe('Fire Diamond enters tapped, unlike Sol Ring.');
     expect(find(tower, diamond, 'enters-tapped')).toBeDefined();
     const forest = card('Forest', 'Basic Land — Forest', 0, '({T}: Add {G}.)');
     expect(find(forest, diamond, 'enters-tapped')).toBeDefined();
@@ -554,7 +659,7 @@ describe('properties', () => {
 
   it('keeps a card name that is also a rules word', () => {
     const exile = card('Exile', 'Instant', 3, 'Exile target nonwhite attacking creature. You gain life equal to its toughness.');
-    expect(find(murder, exile, 'exile')?.text).toBe('Exiles, where Murder destroys.');
+    expect(find(murder, exile, 'exile')?.text).toBe('Exile exiles instead of destroying.');
   });
 });
 
@@ -565,8 +670,8 @@ describe('plain facts', () => {
     const giant = card('Hill Giant', 'Creature — Giant', 4, '', { power: '3', toughness: '3' });
     expect(texts(bear, giant)).toEqual([
       'Both are creatures.',
-      'Mana value 4, where Grizzly Bears has 2.',
-      'A 3/3 body, where Grizzly Bears has 2/2.',
+      'It has mana value 4; Grizzly Bears has 2.',
+      'It has a 3/3 body; Grizzly Bears has 2/2.',
     ]);
   });
 
@@ -576,7 +681,7 @@ describe('plain facts', () => {
   });
 
   it('names types that differ', () => {
-    expect(find(unread(divination), unread(spyglass), 'type')?.text).toBe('An artifact, where Divination is a sorcery.');
+    expect(find(unread(divination), unread(spyglass), 'type')?.text).toBe("It's an artifact; Divination is a sorcery.");
   });
 });
 
@@ -592,5 +697,107 @@ describe('shownSentences', () => {
   it('drops no disadvantage to make room for an advantage', () => {
     const all = [s('a', 'gain'), s('b', 'gain'), s('c', 'gain'), s('d', 'lose'), s('e', 'lose')];
     expect(shownSentences(all).map((x) => x.key)).toEqual(['a', 'd', 'e']);
+  });
+});
+
+describe('a board wipe is what Deck impact counts', () => {
+  const electrickery = card(
+    'Electrickery',
+    'Instant',
+    1,
+    "Electrickery deals 1 damage to target creature you don't control.\nOverload {1}{R}",
+    { keywords: ['Overload'] },
+  );
+  const sweep = card('Fiery Cannonade', 'Instant', 3, "Fiery Cannonade deals 1 damage to each creature you don't control.");
+  const liliana = card(
+    'Liliana of the Veil',
+    'Legendary Planeswalker — Liliana',
+    3,
+    '−6: Separate all permanents target player controls into two piles. That player sacrifices all permanents in the pile of their choice.',
+    { tags: tags(TAG.sweeper) },
+  );
+
+  it('never calls a card a wipe on its text alone', () => {
+    for (const untagged of [electrickery, sweep]) {
+      for (const other of [murder, counterspell, divination]) {
+        for (const text of [...texts(other, untagged), ...texts(untagged, other)]) expect(text).not.toMatch(/board wipe/);
+      }
+      // Beside a tagged wipe only that one is named, and nothing is said to be lost.
+      expect(find(wrath, untagged, 'wipe')).toMatchObject({ evidence: 'attributed', text: 'Wrath of God is a board wipe.' });
+    }
+  });
+
+  it('claims nothing is lost while the other card has no tags loaded', () => {
+    expect(find(wrath, { ...murder, tags: null }, 'wipe')).toMatchObject({ evidence: 'attributed', text: 'Wrath of God is a board wipe.' });
+  });
+
+  it('agrees with the coverage count for every pair of real cards', () => {
+    const cards = [wrath, act, tempest, rift, murder, swords, beast, counterspell, solRing, electrickery, sweep, liliana];
+    const idOf = (c: SentenceCard) => (cards.indexOf(c) + 1) as CardId;
+    const tagsOf = (id: CardId) => cards[id - 1]?.tags;
+    const isCounted = (c: SentenceCard) => coverageCounts([{ cardId: idOf(c), quantity: 1 }], tagsOf)?.counts.boardWipes === 1;
+    let said = 0;
+    for (const out of cards) {
+      for (const into of cards.filter((c) => c !== out)) {
+        const sentence = find(out, into, 'wipe');
+        if (!sentence) continue;
+        said++;
+        const changes = coverageChanges([{ cardId: idOf(out), quantity: 1 }], [], idOf(out), idOf(into), tagsOf);
+        const wipes = changes?.find((c) => c.key === 'boardWipes');
+        // The card a gain or loss is about is counted, and when the other is verified without it the count moves.
+        expect(isCounted(sentence.kind === 'gain' ? into : out), `${out.name} -> ${into.name}`).toBe(true);
+        if (sentence.evidence === 'verified') {
+          expect(Math.sign((wipes?.to ?? 0) - (wipes?.from ?? 0)), `${out.name} -> ${into.name}`).toBe(sentence.kind === 'gain' ? 1 : -1);
+        }
+      }
+    }
+    expect(said).toBeGreaterThan(0);
+  });
+});
+
+describe('sentenceText', () => {
+  const bear = { typeLine: 'Creature — Bear', keywords: [] as string[], tags: [] as TagRef[] | null };
+  const rules = (oracleText: string | null, faces: RulesSource['faces'] = null): RulesSource => ({ oracleText, faces });
+  const face = (oracleText: string | null | undefined, typeLine = 'Creature — Human') => ({ typeLine, oracleText });
+
+  it('reads the text as it is', () => {
+    expect(sentenceText(bear, rules('Trample'))).toBe('Trample');
+  });
+
+  it('gives an empty text only to a card that is printed blank', () => {
+    expect(sentenceText(bear, rules(null))).toBe('');
+    expect(sentenceText(bear, rules(''))).toBe('');
+  });
+
+  it('takes missing text as not loaded for a card that should have some', () => {
+    expect(sentenceText({ ...bear, typeLine: 'Instant' }, rules(null))).toBeNull();
+    expect(sentenceText({ ...bear, keywords: ['Flying'] }, rules(null))).toBeNull();
+    expect(sentenceText({ ...bear, tags: tags(TAG.spot) }, rules(null))).toBeNull();
+    expect(sentenceText({ ...bear, tags: null }, rules(null))).toBeNull();
+  });
+
+  it('has nothing to read when the rules request found nothing', () => {
+    expect(sentenceText(bear, null)).toBeNull();
+    expect(sentenceText(bear, undefined)).toBeNull();
+  });
+
+  it('joins both faces of a card that has them', () => {
+    expect(sentenceText(bear, rules(null, [face('Flying'), face('Draw a card.', 'Sorcery — Adventure')]))).toBe('Flying\nDraw a card.');
+  });
+
+  it('needs every face', () => {
+    expect(sentenceText(bear, rules('Flying', [face('Flying'), face(undefined)]))).toBeNull();
+    expect(sentenceText(bear, rules('Flying', [face('Flying'), face(null)]))).toBeNull();
+    // A blank spell face is a missing one.
+    expect(sentenceText(bear, rules(null, [face('Flying'), face('', 'Sorcery — Adventure')]))).toBeNull();
+  });
+
+  it('believes a blank creature face beside a printed one, when the printed one accounts for the keywords', () => {
+    const adventure = [face(''), face('Create a Food token.', 'Sorcery — Adventure')];
+    expect(sentenceText(bear, rules(null, adventure))).toBe('\nCreate a Food token.');
+    expect(sentenceText({ ...bear, keywords: ['Food'], tags: tags(TAG.spot) }, rules(null, adventure))).toBe('\nCreate a Food token.');
+    expect(sentenceText({ ...bear, keywords: ['Flying'] }, rules(null, adventure))).toBeNull();
+    expect(sentenceText(bear, rules(null, [face(''), face('')]))).toBe('');
+    expect(sentenceText({ ...bear, tags: tags(TAG.spot) }, rules(null, [face(''), face('')]))).toBeNull();
   });
 });

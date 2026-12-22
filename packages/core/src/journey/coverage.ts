@@ -22,9 +22,9 @@ export interface CoverageKind {
 /** The Removal role's id (its Tagger tag), the parent of both kinds. */
 const REMOVAL_ROLE_ID = '444f824c-f910-4530-9dbe-ede7a84cd7f9';
 /** Scryfall Tagger's `sweeper` tag. */
-const SWEEPER_TAG_ID = '3fb7e4fd-5304-4120-b7c4-8a89f70ad3f0' as TagId;
+export const SWEEPER_TAG_ID = '3fb7e4fd-5304-4120-b7c4-8a89f70ad3f0' as TagId;
 /** Scryfall Tagger's `spot-removal` tag. */
-const SPOT_REMOVAL_TAG_ID = 'cc12d27d-1d0e-4849-9551-71caead74d24' as TagId;
+export const SPOT_REMOVAL_TAG_ID = 'cc12d27d-1d0e-4849-9551-71caead74d24' as TagId;
 
 /** Board wipes first: it is the more specific job, so it names a pair of cards that shares both. */
 export const COVERAGE: readonly CoverageKind[] = [

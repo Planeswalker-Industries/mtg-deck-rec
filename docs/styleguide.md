@@ -293,20 +293,29 @@ around it uses the shared language.
 - Recommendations wear their job's colour: Cut red, Add green, Replace slate.
 - Progress bars are ink. A stat takes a colour only as section 2's change table says.
 - **Range bar.** The axis starts at 0. The shaded part is exactly the pass band (`ringRange`: within 20% of the target or
-  1 card), captioned "Target range 8–12"; a tick marks the target (the average) and a diamond the deck. A minimum (colour
+  1 card), drawn in the green of a passing check and captioned "Target range 8–12"; a tick marks the target (the average) and a diamond the deck. A minimum (colour
   sources) has a mark at the minimum, no band, and reads "needs 19". The diamond is ink in range, red below, amber above
   and muted when the line is ignored. The drawing is hidden from screen readers: the count, the caption and the status
   words beside the line's name say the same.
 - **Deck impact** reads as a preview, never as done: "Now" beside "If you swap", and it changes nothing. A row only for
   what moves. The price difference and the cost to buy are two amounts, and a missing price reads "Price unknown", never
   $0. Ownership shows only with a collection. Board wipes and targeted removal show nothing until the cards' tags are
-  loaded, and "This removes your last board wipe." only from 1 to 0, never when a commander is one. From `lg` it is the
-  side sheet beside the pair (about 68/32), with "View all deck stats"; below that, the docked bar's line opens it.
+  loaded, and "This removes your last board wipe." only from 1 to 0, never when a commander is one. Until then it claims
+  only that "The checks stay the same.", never that the deck's stats do. A deck with no targets keeps the coverage rows.
+  From `lg` it is the side sheet beside the pair (about 68/32), with "View all deck stats"; below that, the docked bar's
+  line opens it (a deck with no targets has no bar).
 - **Comparison sentences** (`compareSentences`). Up to three under the two cards (`shownSentences`), the rest behind
   "Why this suggestion?", and a loss is never dropped to make room for a gain. The evidence sets the wording: "You lose …"
-  or "Gain …" only when one card is verified to have it and the other verified not to; with the other uncertain, only what
-  the named card has ("Blasphemous Act can cost less for each creature on the battlefield."); with neither certain, nothing. A
-  missing tag is never proof.
+  or "You gain …" only when one card is verified to have it and the other verified not to; with the other uncertain, only
+  what the named card has ("Blasphemous Act can cost less for each creature on the battlefield."); with neither certain,
+  nothing. A missing tag is never proof, a board wipe is only a card the coverage count holds (the sweeper tag), and text
+  that should be there and isn't is not text that says nothing.
+- **Their wording** is how one player would tell another: one sentence per property, the suggested card as the subject
+  ("It" or "This one" where a long name would push past about 70 characters), never "X, where Y does Z". Card types are
+  said as what each card removes ("Shatter removes artifacts. Murder removes creatures."), never as what one can't: types
+  overlap.
+- **"Why this suggestion?"** holds the other sentences, the shared jobs the heading doesn't already name, in plain words
+  ("removes creatures", not Tagger's "removal creature"; `sharedJobWords`), and why the deck's card is up for a swap.
 - **Card plates are painted in** with an ink brush as they come into view (`usePlateInk`): the outline in calligraphy
   strokes, then the name, the art's own contours and the actions inked inside, then the paper over the plate wipes off
   to the right under a wash of the card's pigments (`--pigment-*`), its colours drying from muted to full, until the
