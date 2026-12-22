@@ -8,6 +8,7 @@ import { PageTour } from "@/components/tour/page-tour";
 import type { DeckStatsReport, JourneySwap } from "@mtg/core/journey";
 import { commanderShortName, displayName } from "@/lib/cards";
 import { cutReasonShortLabel } from "@/lib/labels";
+import { ProgressBar } from "@/components/ui/progress-bar";
 import { PanelError } from "../panel-state";
 import { ShuffleDeck } from "../shuffle-deck";
 import type { SwapFacts } from "../swap/comparison";
@@ -23,6 +24,23 @@ function shownReasons(reasons: readonly CutReason[]): CutReason[] {
   const notOwned = reasons.includes("NOT_OWNED");
   const others = reasons.filter((reason) => reason !== "NOT_OWNED").slice(0, notOwned ? MAX_REASONS - 1 : MAX_REASONS);
   return notOwned ? [...others, "NOT_OWNED"] : others;
+}
+
+/**
+ * How far through Swap's cards the player is, as the rule under the pair's heading: it fills as cards are kept or swapped,
+ * and what is left of the track is what is left to look at. Undo and taking a swap back lower it.
+ */
+export function SwapProgress({ journey }: { journey: DeckJourney }) {
+  const { targets, inDeck, isKept } = journey.replace;
+  const reviewed = targets.filter(({ card }) => !inDeck(card.id) || isKept(card.id)).length;
+  return (
+    <ProgressBar
+      value={targets.length === 0 ? 0 : Math.round((reviewed / targets.length) * 100)}
+      label="Swap progress"
+      valueText={`${reviewed} of ${targets.length} cards reviewed`}
+      className="h-1.5"
+    />
+  );
 }
 
 /**
@@ -181,7 +199,7 @@ export function ReplacePhase({
   if (view === "list") {
     return (
       // The list's intro sits over a card dealt among its tiles, which is sized to allow for it.
-      <div className="flex flex-col gap-4 lg:[--pair-chrome:38rem]">
+      <div className="flex flex-col gap-4 lg:[--pair-chrome:43rem]">
         {intro}
         {progress}
         {focused && (

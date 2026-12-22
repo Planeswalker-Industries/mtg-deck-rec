@@ -4,7 +4,18 @@ import { cn } from "cn";
  * A thin progress bar. `value` is percent done, or null while the size of the job is unknown: a third-width pill then
  * sweeps across the track (still, with reduced motion). The fill is ink, not blue: blue only marks what can be pressed.
  */
-export function ProgressBar({ value, label, className }: { value: number | null; label: string; className?: string }) {
+export function ProgressBar({
+  value,
+  label,
+  valueText,
+  className,
+}: {
+  value: number | null;
+  label: string;
+  /** Read out in place of the percentage ("3 of 14 cards reviewed"). */
+  valueText?: string;
+  className?: string;
+}) {
   return (
     <div
       role="progressbar"
@@ -12,6 +23,7 @@ export function ProgressBar({ value, label, className }: { value: number | null;
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={value ?? undefined}
+      aria-valuetext={valueText}
       className={cn("h-2 w-full overflow-hidden rounded-full bg-seam", className)}
     >
       <div

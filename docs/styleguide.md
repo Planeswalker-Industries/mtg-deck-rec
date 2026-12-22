@@ -239,7 +239,7 @@ layer such as the tour's bubble or the phone filter panel, sets its own edges.
 | A tool thinking (Build, the deck tool's steps) | [`ShuffleDeck`](../apps/web/src/components/deck/shuffle-deck.tsx): the loading shuffle | `PageLoading`, which draws a page's outline |
 | Any loading shuffle | `ShuffleDeck`, the one look: the stack centred over a dimmed, blurred window (`bg-background/80 backdrop-blur-sm`), the label as plain muted text under it, nothing over it. It covers the whole window, header included; the page and footer take no taps or swipes (`data-under-shroud`), the header's links still do; focus and the keyboard carry on. Once shown it stays at least half a second (a still copy after the wait ends, which takes no input) | a box or panel behind the label, a shade of its own, a shuffle drawn inside a sheet |
 | A loading block inside a loaded page | [`Skeleton`](../apps/web/src/components/ui/skeleton.tsx), shaped like what comes | a grey `div` |
-| A job's progress | [`ProgressBar`](../apps/web/src/components/ui/progress-bar.tsx): an ink fill, or a sweep when the length is unknown | a coloured bar |
+| A job's progress | [`ProgressBar`](../apps/web/src/components/ui/progress-bar.tsx): an ink fill, or a sweep when the length is unknown. On Swap it is the rule under the pair's heading (`SwapProgress`): the cards kept or swapped, out of those to look at | a coloured bar |
 | A guided first visit | [`TourProvider`](../apps/web/src/components/tour/tour-provider.tsx) | a one-off overlay |
 
 Explanations open on tap, click and keyboard; hover is a desktop convenience, never the only way in. An empty state says
@@ -292,18 +292,18 @@ around it uses the shared language.
 | [`StatRing`](../apps/web/src/components/deck/deck-stats/stat-ring.tsx), [`ScoreRing`](../apps/web/src/components/deck/deck-stats/score-ring.tsx) | A stat's ring (red far short, amber short, green in range with a darker second lap, amber over, each with its count and icon); the score ring, a segment per stat in the level's colour around the level's icon, beside its count |
 | [`DeckStatsFooter`](../apps/web/src/components/deck/deck-stats/deck-stats-footer.tsx) | The docked bar on phones and tablets, and the full stats sheet. Not docked over Review's overview; on Swap and a correction, while a pair is on screen, the bar is Deck impact's one line |
 | [`RangeBar`](../apps/web/src/components/deck/review/range-bar.tsx) | Review's count against its target range: a hollow track, the range laid in it as a solid sage band, the deck's marker standing proud: a brass diamond in an ink edge when in range (the edge carries its contrast), the status's own colour when off or ignored. `caption` off where the words beside it give the range |
-| [`PairView`, `Comparison`](../apps/web/src/components/deck/swap/pair-view.tsx) | A compared pair, on Swap and on a correction: "In your deck" and "Suggested" on a hollow strip over large cards, each name with its cost and price (on one line where they fit, on two on phones), up to three sentences, "Why this suggestion?" when it holds something, and the two buttons after them |
+| [`PairView`, `Comparison`](../apps/web/src/components/deck/swap/pair-view.tsx) | A compared pair, on Swap and on a correction: "In your deck" and "Suggested" on a hollow strip over large cards, each name with its cost and price (on one line where they fit, on two on phones), the "What changes" box, and the two buttons after it |
 | [`DeckImpact`, `DeckImpactLine`](../apps/web/src/components/deck/swap/deck-impact.tsx) | The preview of the deck with the suggested card in (Swap, a correction): the panel, and its one line for the docked bar |
 
 - **Card images** are hotlinked from Scryfall `unoptimized`. Pick a `variant` at least twice the rendered width: `small`
   only for thumbnails up to 73 px, `normal` for every grid, `large` above 244 px.
 - **The compared pair is the focal point** of Swap and a correction. From `lg` it is one centred composition, the cards
   close with a large brass exchange mark between them. From `sm` each card is as large as the window's height allows with
-  the sentences, "Why this suggestion?" and the buttons under it on screen (`PAIR_VARS`: 10 to 14rem wide below `lg`, 10
-  to 20rem from it; about 250 px at 1280×900, 160 at 1280×720). Its image is `large` from `lg` (`usePairVariant`). Its
-  sentences, the most useful words on the screen, are `text-lg` in ink from `lg`. The card rater's pair is unchanged.
+  "What changes" and the buttons under it on screen (`PAIR_VARS`: 10 to 14rem wide below `lg`, 10
+  to 20rem from it; about 195 px at 1280×900, 160 at 1280×720). Its image is `large` from `lg` (`usePairVariant`). Its
+  sentences, the most useful words on the screen, are `text-base` in ink from `lg`. The card rater's pair is unchanged.
 - **No swap is pressed before what it changes has been seen.** The pair's buttons stick nowhere: at every width they
-  follow the sentences and "Why this suggestion?", and a screen too short or text too large for it all scrolls (Swap's
+  follow the "What changes" box, and a screen too short or text too large for it all scrolls (Swap's
   list view too, where the Next bar waits below the pair while one is dealt). On phones the pair closes up so both
   buttons are on screen at 390×844 and 360×780: smaller cards on a short phone (`short-phone`), tighter spacing on a
   correction with much to read (`long-correction`, `crowded-correction`).
@@ -311,7 +311,8 @@ around it uses the shared language.
   one card goes above the other and one button above the other, so no word breaks letter by letter.
 - **The deck bar's art** is a thin slice behind the name: centred on 18% of the art's height (`BAR_ART_POSITION`, where
   faces sit across differently framed commanders; no per-card list) and three fifths of the bar wide from `lg`, which
-  shows more of the picture's height.
+  shows more of the picture's height. It is at full brightness, unlike a header's, and fades out only under the name and
+  the pips (24 px, 32 from `lg`).
 - **Never cover the lower part of a card**: the artist and copyright line stays visible.
 - **Art never sits behind body copy at full strength**: use the art primitives (Layout, above).
 - **Never stretch art.** A Scryfall art crop is about 626 px wide, so a framed plate is never wider than 24rem. Only
@@ -348,7 +349,7 @@ around it uses the shared language.
   when the whole line, or the whole bracket reading, is in line afterwards, never on one limit alone; else "Closer …" or
   "Still above bracket 3". The bracket limits that move have rows, and one line counts the other areas left to review.
 - **Comparison sentences** (`compareSentences`). Up to three under the two cards (`shownSentences`), the rest behind
-  "Why this suggestion?", and a loss is never dropped to make room for a gain. The evidence sets the wording: "You lose …"
+  the "What changes" heading below `lg`, and a loss is never dropped to make room for a gain. The evidence sets the wording: "You lose …"
   or "You gain …" only when one card is verified to have it and the other verified not to; with the other uncertain, only
   what the named card has ("Blasphemous Act can cost less for each creature on the battlefield."); with neither certain,
   nothing. A missing tag is never proof, a board wipe is only a card the coverage count holds as one (above), and text
@@ -357,7 +358,9 @@ around it uses the shared language.
   ("It" or "This one" where a long name would push past about 70 characters), never "X, where Y does Z". Card types are
   said as what each card removes ("Shatter removes artifacts. Murder removes creatures."), never as what one can't: types
   overlap.
-- **"Why this suggestion?"** holds the other sentences, the shared jobs the heading doesn't already name, in plain words
+- **"What changes"** is a box in a thin brass line, broken by its heading, one column wide: the sentences as
+  plain bullets, then "Why it's suggested" on a strip of the `well` hollow that fades out to the right. From `lg` all of it shows; below, up to three sentences do and the box's heading opens the rest.
+- **"Why it's suggested"** holds the shared jobs the heading doesn't already name, in plain words
   ("removes creatures", not Tagger's "removal creature"; `sharedJobWords`), and why the deck's card is up for a swap.
 - **Card plates are painted in** with an ink brush as they come into view (`usePlateInk`): the outline in calligraphy
   strokes, then the name, the art's own contours and the actions inked inside, then the paper over the plate wipes off

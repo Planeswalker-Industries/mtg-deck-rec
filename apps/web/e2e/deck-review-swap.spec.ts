@@ -426,10 +426,10 @@ const bottomOf = async (part: Locator) => {
   return box.y + box.height;
 };
 
-/** Every sentence and "Why this suggestion?" end above both answers, at the top of the page and scrolled to its end. */
+/** Every sentence and the heading that opens the rest (below lg) end above both answers, at the top of the page and scrolled to its end. */
 async function expectReadBeforeAnswering(page: Page, pair: Locator) {
   await expect(sentencesOf(pair).first()).toBeVisible();
-  const why = pair.getByRole("button", { name: "Why this suggestion?" });
+  const why = pair.getByRole("button", { name: "What changes" });
   for (const scrollTo of [0, Number.MAX_SAFE_INTEGER]) {
     await page.evaluate((y) => window.scrollTo(0, y), scrollTo);
     const parts = [...(await sentencesOf(pair).all()), ...((await why.isVisible()) ? [why] : [])];
@@ -447,9 +447,9 @@ async function expectAnswersOnScreen(page: Page, pair: Locator) {
   for (const answer of answers(pair)) expect(await bottomOf(answer)).toBeLessThanOrEqual(floor + LAYOUT_SLACK_PX);
 }
 
-/** Each sentence, "Why this suggestion?" and both answers can be scrolled clear of the deck bar and the docked bar. */
+/** Each sentence, the heading that opens the rest and both answers can be scrolled clear of the deck bar and the docked bar. */
 async function expectCanBeBroughtClear(page: Page, pair: Locator) {
-  const why = pair.getByRole("button", { name: "Why this suggestion?" });
+  const why = pair.getByRole("button", { name: "What changes" });
   const parts = [...(await sentencesOf(pair).all()), ...((await why.isVisible()) ? [why] : []), ...answers(pair)];
   for (const part of parts) {
     await part.evaluate((el) => el.scrollIntoView({ block: "center" }));
@@ -603,7 +603,7 @@ test(`nothing a pair changes is under its answers at 1280×720, 768×1024 or 128
   await check(parts.rater);
 });
 
-test('at 1280×900 a correction shares its controls\' row, and "Why this suggestion?" opens clear of the answers', async ({ page }) => {
+test("at 1280×900 a correction shares its controls' row, and What changes shows everything above the answers", async ({ page }) => {
   await page.setViewportSize(DESKTOP);
   const recs = await reviewAt100(page);
   await openCorrection(page, "Find a replacement");
@@ -618,16 +618,10 @@ test('at 1280×900 a correction shares its controls\' row, and "Why this suggest
   await openSwap(page);
   const parts = swapParts(recs);
   await expect(parts.swap).toBeVisible({ timeout: RECS_WAIT_MS });
-  const why = parts.rater.getByRole("button", { name: "Why this suggestion?" });
-  await expect(why).toBeVisible();
-
-  // Opened by keyboard, its last words are above the answers, which follow them.
-  await why.press("Enter");
-  const last = parts.rater
-    .locator(`#${await why.getAttribute("aria-controls")}`)
-    .locator(":scope > *:visible")
-    .last();
-  await last.evaluate((el) => el.scrollIntoView({ block: "center" }));
+  // Nothing to open: why the card is suggested is in the box with the sentences, over the answers.
+  await expect(parts.rater.getByRole("button", { name: "What changes" })).toHaveCount(0);
+  const last = parts.rater.getByRole("list", { name: "Why it's suggested" }).locator("li:visible").last();
+  await expect(last).toBeVisible();
   expect(await bottomOf(last)).toBeLessThanOrEqual((await parts.swap.boundingBox())!.y + LAYOUT_SLACK_PX);
 });
 
@@ -932,8 +926,12 @@ test("Keep counts as reviewed, Undo lowers it, and keeping every card ends on Fi
   const first = (await keep.getAttribute("aria-label"))!;
   await keep.click();
   await expect(progress(1, 0)).toBeVisible();
+  // The rule under the heading fills with it.
+  const bar = recs.getByRole("progressbar", { name: "Swap progress" });
+  await expect(bar).toHaveAttribute("aria-valuetext", /^1 of \d+ cards reviewed$/);
   await undoButton(recs).click();
   await expect(progress(0, 0)).toBeVisible();
+  await expect(bar).toHaveAttribute("aria-valuetext", /^0 of \d+ cards reviewed$/);
   await expect(recs.getByRole("button", { name: first, exact: true })).toBeVisible();
 
   const finished = recs.getByRole("heading", { name: "Deck Complete!" });
@@ -1062,11 +1060,11 @@ test("Review and Swap never claim more than the data: no cheaper, too much, too 
   await openSwap(page);
   const { swap, rater } = swapParts(recs);
   await expect(swap).toBeVisible({ timeout: RECS_WAIT_MS });
-  await rater.getByRole("button", { name: "Why this suggestion?" }).click();
+  await expect(rater.getByRole("list", { name: "Why it's suggested" })).toBeVisible();
   await claims("Swap");
 });
 
-test("by keyboard: Find, Back to review and the headline after it, and Why this suggestion?", async ({ page }) => {
+test("by keyboard: Find, Back to review and the headline after it, and What changes", async ({ page }) => {
   const recs = await reviewAt100(page);
   await optionalToggle(page).focus();
   await page.keyboard.press("Enter");
@@ -1081,7 +1079,7 @@ test("by keyboard: Find, Back to review and the headline after it, and Why this 
   await expect(reviewHeadline(page)).toBeFocused();
 
   await openSwap(page);
-  const why = recs.getByRole("button", { name: "Why this suggestion?" });
+  const why = recs.getByRole("button", { name: "What changes" });
   await expect(why).toBeVisible({ timeout: RECS_WAIT_MS });
   await why.focus();
   await expect(why).toHaveAttribute("aria-expanded", "false");

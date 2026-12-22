@@ -26,6 +26,13 @@ import type { OpenDeck } from "./use-deck-tool";
 const COLLECTION_MODES: CollectionMode[] = ["first", "only", "off"];
 /** The height the bar's slice of art is centred on: the best for faces across commanders of different framings. */
 const BAR_ART_POSITION = "object-[center_18%]";
+/**
+ * The bar's art at full brightness. On phones the name and pips lie over it, so its fade starts past them; from `lg`
+ * they mostly end before it, so it is clear of the fade sooner than a header's.
+ */
+const BAR_ART = cn(BAR_ART_POSITION, "brightness-100");
+const BAR_ART_FADE =
+  "[mask-image:linear-gradient(to_right,transparent_15%,black_70%)] lg:[mask-image:linear-gradient(to_right,transparent,black_40%)]";
 
 /**
  * The deck's name, which renames it when tapped: an input in its place, written on Enter or when focus leaves, put
@@ -203,7 +210,7 @@ export function DeckBar({
         The bar is a thin slice of the art: taken a little above a header's, where faces sit, and narrower from lg, which
         shows more of the picture's height.
       */}
-      <CommanderArt commanders={commanders} companion={companion} className="-z-10 lg:w-3/5" artClassName={BAR_ART_POSITION} />
+      <CommanderArt commanders={commanders} companion={companion} className={cn("-z-10 lg:w-3/5", BAR_ART_FADE)} artClassName={BAR_ART} />
       {/* In the Deckbuilder the colours sit beside the name. The companion's name goes under it (T126). */}
       <div className="flex min-w-0 flex-col lg:col-start-1 lg:row-span-2 lg:row-start-1">
         <div className="flex min-w-0 items-center gap-2">
