@@ -16,6 +16,27 @@ import type { SwapImpact } from "../swap/use-swap-impact";
 const SWIPE_OPEN_PX = 24;
 /** A drag this far down the sheet's handle closes it. */
 const SWIPE_CLOSE_PX = 48;
+/** The bar's height, which the page reserves and sticky bars sit on (globals.css holds its usual value, 3rem and a rule). */
+const DOCK_HEIGHT_VAR = "--deck-stats-dock-height";
+
+/**
+ * Keeps that variable at the bar's real height, which large text or a long line makes more than usual. Hidden (from
+ * `dock` up) or gone, the bar leaves the variable to globals.css.
+ */
+function reserveHeight(bar: HTMLDivElement | null) {
+  if (!bar) return;
+  const root = document.documentElement;
+  const observer = new ResizeObserver(() => {
+    if (bar.offsetHeight > 0) root.style.setProperty(DOCK_HEIGHT_VAR, `${bar.offsetHeight}px`);
+    else root.style.removeProperty(DOCK_HEIGHT_VAR);
+  });
+  observer.observe(bar);
+  return () => {
+    observer.disconnect();
+    root.style.removeProperty(DOCK_HEIGHT_VAR);
+  };
+}
+
 /** The tour this bar opens and its element (`lib/tours.ts`). */
 const DECK_STATS_TOUR = "deck-stats";
 const BAR_TARGET = "deck-stats.bar";
@@ -46,7 +67,9 @@ export type StatsSheetView = "closed" | "impact" | "stats";
  * 2026-11-24). The tour ends on opening it, by swipe or tap.
  *
  * On a step that compares a pair (`comparing`: Swap, a correction) the bar is Deck impact's one line while the pair is on
- * screen (`impact`), and opens the whole comparison, with all of Deck stats a button under it. That bar has no Deck stats
+ * screen (`impact`), and opens the whole comparison, with all of Deck stats a button under it. The line is never cut
+ * off: it takes a second line where it must, and where the bar is under 18rem (large text) it goes under the heading,
+ * the full width, the chevron staying at the top right. That bar has no Deck stats
  * tour. The host may hold what the sheet shows (`view`), so the side sheet can open Deck stats from lg, where the bar
  * itself is hidden.
  *
@@ -111,7 +134,11 @@ export function DeckStatsFooter({
 
   return (
     <>
-      <div data-deck-stats-dock={dock} className={cn("fixed inset-x-0 bottom-0 z-40 border-t border-seam bg-sleeve", className)}>
+      <div
+        ref={reserveHeight}
+        data-deck-stats-dock={dock}
+        className={cn("@container fixed inset-x-0 bottom-0 z-40 border-t border-seam bg-sleeve", className)}
+      >
         <button
           type="button"
           data-tour={comparing ? undefined : BAR_TARGET}
@@ -120,7 +147,9 @@ export function DeckStatsFooter({
           aria-controls={open ? "deck-stats-sheet" : undefined}
           className={cn(
             "page-column min-h-12 w-full cursor-pointer touch-none items-center gap-3 px-4 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary",
-            impact ? "flex justify-between" : "grid grid-cols-[1fr_auto_1fr]",
+            impact
+              ? "flex justify-between @max-[18rem]:grid @max-[18rem]:grid-cols-[minmax(0,1fr)_auto] @max-[18rem]:gap-y-1 @max-[18rem]:py-2"
+              : "grid grid-cols-[1fr_auto_1fr]",
           )}
           onPointerDown={(e) => {
             // Captured, so a mouse drag that leaves the bar still ends here.
@@ -154,9 +183,13 @@ export function DeckStatsFooter({
                   If you swap
                 </span>
               </span>
-              <span className="flex min-w-0 items-center gap-2">
-                <DeckImpactLine {...impact} />
-                <ChevronUp aria-hidden className="size-5 shrink-0 text-primary" />
+              {/* Under 18rem its two parts take their own places in the button's grid. */}
+              <span className="flex min-w-0 items-center gap-2 @max-[18rem]:contents">
+                <DeckImpactLine {...impact} className="@max-[18rem]:col-span-2 @max-[18rem]:row-start-2" />
+                <ChevronUp
+                  aria-hidden
+                  className="size-5 shrink-0 text-primary @max-[18rem]:col-start-2 @max-[18rem]:row-start-1 @max-[18rem]:self-start"
+                />
               </span>
             </>
           ) : (

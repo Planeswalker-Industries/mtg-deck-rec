@@ -44,9 +44,10 @@ export function JourneyStepper({
     <nav aria-label="Deck upgrade steps">
       {/*
         Phones give the tabs equal shares, a longer word taking what it needs, so none wraps beside the view toggle and
-        Save; from sm each is as wide as its word, from the left.
+        Save; from sm each is as wide as its word, from the left. At very large text a tab that has no room takes a line of
+        its own rather than run off the side.
       */}
-      <ol className="flex items-center gap-1 sm:gap-2">
+      <ol className="flex flex-wrap items-center gap-1 sm:gap-2">
         {phases.map((step, i) => {
           const { name, Icon } = STEPS[step];
           const current = i === at;

@@ -511,7 +511,8 @@ html[data-shuffling] [data-under-shroud] * {
    shows) for the swipe cards, the sticky Next bars and the Deckbuilder's scrolling halves. The widths are Tailwind's lg
    and xl. */
 :root {
-  /* The bar's button (min-h-12) and its 1px top border: sticky bars sit flush on it, with no gap between. */
+  /* The bar's usual height, its button (min-h-12) and 1px top border: sticky bars sit flush on it, with no gap between.
+     The bar sets this to its real height while it is on screen (`DeckStatsFooter`), for large text or a long line. */
   --deck-stats-dock-height: calc(3rem + 1px);
 }
 

@@ -492,17 +492,22 @@ export function DeckImpact({
 
 /**
  * Deck impact in one line, for the phone's docked bar: the most important thing the swap would do (`impactLine`; a
- * correction's problem first), its icon and, for a screen reader, the whole sentence. Spans only, so it can sit inside
- * the button that opens the panel.
+ * correction's problem first), its icon and, for a screen reader, the whole sentence. It wraps rather than cut a warning
+ * off, the icon staying with its first line. Spans only, so it can sit inside the button that opens the panel.
  */
-export function DeckImpactLine({ before, after, changes, coverage, problem = null }: DeckImpactData) {
+export function DeckImpactLine({ before, after, changes, coverage, problem = null, className }: DeckImpactData & { className?: string }) {
   const line = impactLine({ before, after, changes, coverage, problem });
   const look = lookOf(line.meaning, line.direction);
   const Icon = look?.icon;
   return (
-    <span data-tour={IMPACT_TOUR} className="flex min-w-0 items-center gap-1.5 text-sm">
-      {Icon && <Icon aria-hidden className={cn("size-3.5 shrink-0", look.tone)} strokeWidth={2.75} />}
-      <span aria-hidden className="truncate">
+    <span data-tour={IMPACT_TOUR} className={cn("flex min-w-0 items-start gap-1.5 text-left text-sm", className)}>
+      {Icon && (
+        // As tall as one line of the text, so the icon sits centred on the first.
+        <span className="flex h-[1lh] shrink-0 items-center">
+          <Icon aria-hidden className={cn("size-3.5", look.tone)} strokeWidth={2.75} />
+        </span>
+      )}
+      <span aria-hidden className="min-w-0 wrap-break-word">
         {line.text}
       </span>
       <span className="sr-only">{line.full}</span>

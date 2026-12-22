@@ -59,6 +59,8 @@ const OPTIONAL_GROUP = "Card types and optional differences";
 const TOUCH_TARGET_PX = 44;
 /** The owner's phone and a smaller one: a pair's answers are checked on both. */
 const PHONES = [PHONE, { width: 360, height: 780 }];
+/** The docked bar's usual height: its 48 px button and the rule over it. */
+const DOCK_PX = 49;
 /** The windows a compared pair is checked in, and whether both its answers are on screen there before any scroll. */
 const PAIR_WINDOWS = [
   { viewport: SHORT_DESKTOP, answersFit: false },
@@ -459,6 +461,56 @@ async function expectCanBeBroughtClear(page: Page, pair: Locator) {
   await page.evaluate(() => window.scrollTo(0, 0));
 }
 
+/** The docked bar's line is all there: none of it cut off, and all of it in the window. */
+async function expectDockLineWhole(page: Page, words: RegExp) {
+  const line = page.locator('[data-tour="swap.impact"] > span[aria-hidden]');
+  await expect(line).toHaveText(words);
+  const fit = await line.evaluate((el) => ({ past: el.scrollWidth - el.clientWidth, overflow: getComputedStyle(el).textOverflow }));
+  expect(fit.past).toBeLessThanOrEqual(0);
+  expect(fit.overflow).not.toBe("ellipsis");
+  const box = (await line.boundingBox())!;
+  const window_ = page.viewportSize()!;
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(window_.width + LAYOUT_SLACK_PX);
+  expect(box.y).toBeGreaterThanOrEqual(0);
+  expect(box.y + box.height).toBeLessThanOrEqual(window_.height + LAYOUT_SLACK_PX);
+}
+
+/** The page reserves the docked bar's height, whatever it is: scrolled to its end, its last link is above the bar. */
+async function expectPageEndClear(page: Page) {
+  const dock = page.locator("[data-deck-stats-dock]");
+  const height = (await dock.boundingBox())!.height;
+  await expect.poll(() => page.evaluate(() => parseFloat(getComputedStyle(document.body).paddingBottom))).toBeCloseTo(height, 0);
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  const last = page.getByRole("contentinfo").getByRole("link").last();
+  expect(await bottomOf(last)).toBeLessThanOrEqual((await dock.boundingBox())!.y + LAYOUT_SLACK_PX);
+  await page.evaluate(() => window.scrollTo(0, 0));
+}
+
+const setLargeText = (page: Page) => page.evaluate((size) => (document.documentElement.style.fontSize = size), LARGE_TEXT);
+
+/** The deck with two Game Changers at bracket 2, with the bracket's correction open. */
+async function openBracketCorrection(page: Page) {
+  await page.goto("/upgrade");
+  await fillDecklist(page, TWO_GAME_CHANGERS);
+  await page.getByRole("combobox", { name: "Bracket" }).click();
+  await page.getByRole("option", { name: /^2/ }).click();
+  await page.getByRole("button", { name: "Analyze deck" }).click();
+  // A deck above the bracket asked for asks first.
+  await page
+    .getByRole("dialog", { name: /^Deck Bracket/ })
+    .getByRole("button", { name: "Proceed" })
+    .click({ timeout: RECS_WAIT_MS });
+  const recs = page.getByRole("region", { name: "Recommendations" });
+  await toReview(page)
+    .getByRole("listitem")
+    .filter({ hasText: "Above bracket 2" })
+    .getByRole("button", { name: "Find a trade" })
+    .click({ timeout: RECS_WAIT_MS });
+  await expect(recs.getByRole("region", FIX_MOVE)).toBeVisible({ timeout: RECS_WAIT_MS });
+  return recs;
+}
+
 /**
  * Each side of a pair keeps to its own room, beside the other or, at very large text, above it: a long name or large
  * text wraps there rather than reach across.
@@ -516,23 +568,7 @@ test("a correction shows Swap's labels and Deck impact, with the problem first a
 
 test("a bracket correction names why the card is over, and one limit mended is not called a fix", async ({ page }) => {
   await page.setViewportSize(DESKTOP);
-  await page.goto("/upgrade");
-  await fillDecklist(page, TWO_GAME_CHANGERS);
-  await page.getByRole("combobox", { name: "Bracket" }).click();
-  await page.getByRole("option", { name: /^2/ }).click();
-  await page.getByRole("button", { name: "Analyze deck" }).click();
-  // A deck above the bracket asked for asks first.
-  await page
-    .getByRole("dialog", { name: /^Deck Bracket/ })
-    .getByRole("button", { name: "Proceed" })
-    .click({ timeout: RECS_WAIT_MS });
-  const recs = page.getByRole("region", { name: "Recommendations" });
-  await toReview(page)
-    .getByRole("listitem")
-    .filter({ hasText: "Above bracket 2" })
-    .getByRole("button", { name: "Find a trade" })
-    .click({ timeout: RECS_WAIT_MS });
-  await expect(recs.getByRole("region", FIX_MOVE)).toBeVisible({ timeout: RECS_WAIT_MS });
+  const recs = await openBracketCorrection(page);
   await expect(recs.getByRole("heading", { level: 2, name: "Above bracket 2" })).toBeVisible();
   await expect(recs.getByText(/^(Rhystic Study|Cyclonic Rift) is a Game Changer\.$/)).toBeVisible();
   await expect(recs.getByText("Game Changers 2 of 0", { exact: true })).toBeVisible();
@@ -658,22 +694,35 @@ for (const viewport of PHONES) {
     await check(parts.rater);
   });
 
-  test(`at 200% text on a ${viewport.width} px phone, everything on a pair can be read and pressed`, async ({ page }) => {
+  test(`at 200% text on a ${viewport.width} px phone, a Swap reads whole, its board wipe warning with it`, async ({ page }) => {
+    const rewritten = await firstCardSweeps(page, "destroys all creatures.");
     await page.setViewportSize(viewport);
-    const recs = await reviewAt100(page);
-    const check = async (pair: Locator) => {
-      await expectReadBeforeAnswering(page, pair);
-      await expectCanBeBroughtClear(page, pair);
-      await expectSidesApart(pair);
-      expect(await sticksOut(page)).toEqual([]);
-    };
-    await openCorrection(page, "Find a replacement");
-    await page.evaluate((size) => (document.documentElement.style.fontSize = size), LARGE_TEXT);
-    await check(recs.getByRole("region", FIX_MOVE));
-    await openSwap(page);
-    const parts = swapParts(recs);
-    await expect(parts.swap).toBeVisible({ timeout: RECS_WAIT_MS });
-    await check(parts.rater);
+    const { keep, rater } = await swapAt100(page);
+    rewritten();
+    await expect(keep).toHaveAttribute("aria-label", "Keep Sol Ring");
+    const dock = page.locator("[data-deck-stats-dock]");
+    expect((await dock.boundingBox())!.height).toBe(DOCK_PX);
+    await setLargeText(page);
+    await expectDockLineWhole(page, /last board wipe/);
+    await expectReadBeforeAnswering(page, rater);
+    await expectCanBeBroughtClear(page, rater);
+    await expectSidesApart(rater);
+    await expectPageEndClear(page);
+    expect(await sticksOut(page)).toEqual([]);
+  });
+
+  test(`at 200% text on a ${viewport.width} px phone, a correction reads whole, its bracket warning with it`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    const move = (await openBracketCorrection(page)).getByRole("region", FIX_MOVE);
+    await expect(sentencesOf(move).first()).toBeVisible();
+    expect((await page.locator("[data-deck-stats-dock]").boundingBox())!.height).toBe(DOCK_PX);
+    await setLargeText(page);
+    await expectDockLineWhole(page, /(Drops under|Closer to) bracket 2/);
+    await expectReadBeforeAnswering(page, move);
+    await expectCanBeBroughtClear(page, move);
+    await expectSidesApart(move);
+    await expectPageEndClear(page);
+    expect(await sticksOut(page)).toEqual([]);
   });
 }
 
@@ -905,7 +954,11 @@ test("Keep counts as reviewed, Undo lowers it, and keeping every card ends on Fi
  */
 const firstCardSweeps = (page: Page, rules: string) =>
   rewriteMocks(page, [
-    [/("Sol Ring":\[)/, (_, before) => `${before}{id:"3fb7e4fd-5304-4120-b7c4-8a89f70ad3f0",slug:"sweeper",label:"Board wipe"},`],
+    // Quoted either way: a build writes the map's keys one way, a dev server another.
+    [
+      /((?:\\?["'])Sol Ring(?:\\?["']):\s*\[)/,
+      (_, before) => `${before}{id:'3fb7e4fd-5304-4120-b7c4-8a89f70ad3f0',slug:'sweeper',label:'Board wipe'},`,
+    ],
     [/does what its type line says/g, (match) => `${rules} It ${match}`],
   ]);
 

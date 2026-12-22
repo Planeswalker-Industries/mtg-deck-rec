@@ -213,7 +213,7 @@ layer such as the tour's bubble or the phone filter panel, sets its own edges.
 - **Selected state**: an espresso edge, never a fill. `TOGGLE_ON` and `PILL_ON` draw an inset ring; `SegmentedControl`
   draws the chosen option on a lighter paper patch with a thick espresso bar along its foot. The journey stepper's
   tabs (Add or Cut, Review, Swap, Finish) are slim: icon and word, from the left from `sm`, the current one on a 3 px
-  espresso bar, one that can't be opened yet in soft ink; on phones they share the row in equal parts, without icons.
+  espresso bar, one that can't be opened yet in soft ink; on phones they share the row in equal parts, without icons, and wrap only at very large text.
 - **Touch targets**: 44 px on phones. Use a size that has it, `min-h-11`, or `PHONE_HIT_AREA` where the control must stay
   small to the eye.
 - **Focus**: `Button` draws `FOCUS_RING`; everything else pressable adds it. Text fields mark focus with their border.
@@ -340,7 +340,8 @@ around it uses the shared language.
   is known, only from 1 to 0, never when a commander is one; when the last board wipe leaves other mass removal behind,
   say what stays ("You'll have only a 1-damage sweeper left.").
   From `lg` it is the side sheet beside the pair (about 68/32), with "View all deck stats"; below that, the docked bar's
-  line opens it. A deck with no targets still has that line while a pair is on screen, with no Deck stats behind it.
+  line opens it. That line is never cut off: it wraps to a second line where it must, goes under "Deck impact" at the
+  bar's full width where large text leaves under 18rem, and the page reserves whatever height the bar then has. A deck with no targets still has that line while a pair is on screen, with no Deck stats behind it.
   Popularity shows only where the pair carries play data (Swap).
   **On a correction** the problem comes first, as a row (now against with the move) and as the bar's line: "Fixes it" only
   when the whole line, or the whole bracket reading, is in line afterwards, never on one limit alone; else "Closer …" or
