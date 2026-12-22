@@ -25,6 +25,22 @@ function curveStatus(curve: DeckStatsReport["curve"]): string {
   return `Off target${at} · ${placed}`;
 }
 
+/** Which column is which. Said to screen readers by the table, so both copies are for the eye. */
+function Legend({ className }: { className: string }) {
+  return (
+    <span aria-hidden className={className}>
+      <span className="inline-flex items-center gap-1.5">
+        <span className="size-3 bg-foreground" />
+        Your deck
+      </span>
+      <span className="inline-flex items-center gap-1.5">
+        <span className="size-3 border border-foreground/60" />
+        Average
+      </span>
+    </span>
+  );
+}
+
 /** The mana curve: solid columns for the deck, outlines for the average at each mana value. */
 export function ReviewCurve({ curve, find }: { curve: DeckStatsReport["curve"]; find: Finder | null }) {
   const heading = useId();
@@ -37,7 +53,7 @@ export function ReviewCurve({ curve, find }: { curve: DeckStatsReport["curve"]; 
   return (
     <section aria-labelledby={heading} className="flex flex-col gap-2 border-t border-seam pt-4 lg:pt-3">
       {/* One line from lg, which keeps the columns on screen. */}
-      <div className="flex flex-col gap-2 lg:flex-row lg:flex-wrap lg:items-baseline lg:justify-between lg:gap-x-4">
+      <div className="flex flex-col gap-2 lg:flex-row lg:flex-wrap lg:items-baseline lg:gap-x-4">
         <h3 id={heading} className={REGION_TITLE}>
           Mana curve
         </h3>
@@ -45,6 +61,8 @@ export function ReviewCurve({ curve, find }: { curve: DeckStatsReport["curve"]; 
           <Icon aria-hidden className={`size-3.5 shrink-0 ${tone}`} />
           {curveStatus(curve)}
         </p>
+        {/* From lg up here, where the outlined columns are explained on first sight. */}
+        <Legend className="hidden gap-x-3 text-sm lg:ml-auto lg:flex" />
       </div>
       <div aria-hidden className="flex h-36 items-end gap-1.5 border-b border-foreground/45 pt-5 lg:h-32 lg:gap-4">
         {bars.map((b) => (
@@ -71,14 +89,7 @@ export function ReviewCurve({ curve, find }: { curve: DeckStatsReport["curve"]; 
         ))}
       </div>
       <p aria-hidden className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground sm:text-sm">
-        <span className="inline-flex items-center gap-1.5">
-          <span className="size-3 bg-foreground" />
-          Your deck
-        </span>
-        <span className="inline-flex items-center gap-1.5">
-          <span className="size-3 border border-foreground/60" />
-          Average
-        </span>
+        <Legend className="flex gap-x-3 lg:hidden" />
         <span className="ml-auto">Mana value</span>
       </p>
       {/* sr-only on a wrapper, not the table: a table's caption sits outside the box the clip hides, and some desktop

@@ -24,6 +24,8 @@ import { OpenDeckError, OpenDeckMenu } from "@/components/decks/open-deck-bar";
 import type { OpenDeck } from "./use-deck-tool";
 
 const COLLECTION_MODES: CollectionMode[] = ["first", "only", "off"];
+/** The height the bar's slice of art is centred on: the best for faces across commanders of different framings. */
+const BAR_ART_POSITION = "object-[center_18%]";
 
 /**
  * The deck's name, which renames it when tapped: an input in its place, written on Enter or when focus leaves, put
@@ -197,7 +199,11 @@ export function DeckBar({
     >
       {/* The journey's tour opens on this bar; the Deckbuilder's bar is no journey. */}
       {!building && <PageTour id="journey" />}
-      <CommanderArt commanders={commanders} companion={companion} className="-z-10" />
+      {/*
+        The bar is a thin slice of the art: taken a little above a header's, where faces sit, and narrower from lg, which
+        shows more of the picture's height.
+      */}
+      <CommanderArt commanders={commanders} companion={companion} className="-z-10 lg:w-3/5" artClassName={BAR_ART_POSITION} />
       {/* In the Deckbuilder the colours sit beside the name. The companion's name goes under it (T126). */}
       <div className="flex min-w-0 flex-col lg:col-start-1 lg:row-span-2 lg:row-start-1">
         <div className="flex min-w-0 items-center gap-2">

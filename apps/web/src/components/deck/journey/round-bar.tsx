@@ -179,7 +179,8 @@ export function RoundControls({ canUndo, onUndo, onStartOver, slotRef, className
 
   return (
     <>
-      <div role="group" aria-label="This round" className={cn("flex items-center gap-1", className)}>
+      {/* The status takes a line of its own where large text leaves it no room beside the buttons. */}
+      <div role="group" aria-label="This round" className={cn("flex flex-wrap items-center gap-1", className)}>
         <Button
           type="button"
           variant="ghost"
@@ -202,7 +203,7 @@ export function RoundControls({ canUndo, onUndo, onStartOver, slotRef, className
           <RotateCcw aria-hidden />
           Start over
         </Button>
-        {slotRef && <div ref={slotRef} className="mx-2 flex min-w-0 flex-1 items-center gap-3" />}
+        {slotRef && <div ref={slotRef} className="mx-2 flex min-w-fit flex-1 items-center gap-3" />}
       </div>
 
       <Dialog open={confirming} onOpenChange={setConfirming}>

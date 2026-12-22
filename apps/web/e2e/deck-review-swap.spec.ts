@@ -57,6 +57,8 @@ const ESSENTIALS_GROUP = "Mana and roles";
 const OPTIONAL_GROUP = "Card types and optional differences";
 /** The smallest touch target on a phone, in CSS pixels. */
 const TOUCH_TARGET_PX = 44;
+/** The owner's phone and a smaller one: a pair's answers are checked on both. */
+const PHONES = [PHONE, { width: 360, height: 780 }];
 /** The windows a compared pair is checked in, and whether both its answers are on screen there before any scroll. */
 const PAIR_WINDOWS = [
   { viewport: SHORT_DESKTOP, answersFit: false },
@@ -443,7 +445,24 @@ async function expectAnswersOnScreen(page: Page, pair: Locator) {
   for (const answer of answers(pair)) expect(await bottomOf(answer)).toBeLessThanOrEqual(floor + LAYOUT_SLACK_PX);
 }
 
-/** Each side of a pair keeps to its own column: a long name or large text wraps there rather than reach across. */
+/** Each sentence, "Why this suggestion?" and both answers can be scrolled clear of the deck bar and the docked bar. */
+async function expectCanBeBroughtClear(page: Page, pair: Locator) {
+  const why = pair.getByRole("button", { name: "Why this suggestion?" });
+  const parts = [...(await sentencesOf(pair).all()), ...((await why.isVisible()) ? [why] : []), ...answers(pair)];
+  for (const part of parts) {
+    await part.evaluate((el) => el.scrollIntoView({ block: "center" }));
+    const deckBar = page.locator("[data-deck-bar]");
+    const docked = page.getByRole("button", { name: /^Deck impact/ });
+    expect((await part.boundingBox())!.y).toBeGreaterThanOrEqual((await bottomOf(deckBar)) - LAYOUT_SLACK_PX);
+    expect(await bottomOf(part)).toBeLessThanOrEqual((await docked.boundingBox())!.y + LAYOUT_SLACK_PX);
+  }
+  await page.evaluate(() => window.scrollTo(0, 0));
+}
+
+/**
+ * Each side of a pair keeps to its own room, beside the other or, at very large text, above it: a long name or large
+ * text wraps there rather than reach across.
+ */
 async function expectSidesApart(pair: Locator) {
   const out = pair.locator('[data-tour*=".out"]').locator("xpath=..");
   const into = pair.locator('[data-tour$=".in"]').locator("xpath=..");
@@ -464,8 +483,9 @@ async function expectSidesApart(pair: Locator) {
     });
     expect(reach).toBeLessThanOrEqual(LAYOUT_SLACK_PX);
   }
-  const [left, right] = [(await out.boundingBox())!, (await into.boundingBox())!];
-  expect(left.x + left.width).toBeLessThanOrEqual(right.x + LAYOUT_SLACK_PX);
+  const [first, second] = [(await out.boundingBox())!, (await into.boundingBox())!];
+  const beside = first.x + first.width <= second.x + LAYOUT_SLACK_PX;
+  expect(beside || first.y + first.height <= second.y + LAYOUT_SLACK_PX).toBe(true);
 }
 
 test("a correction shows Swap's labels and Deck impact, with the problem first and why", async ({ page }) => {
@@ -621,6 +641,41 @@ test("at 200% text a pair's words stay above its answers and inside the window",
   await expect(parts.swap).toBeVisible({ timeout: RECS_WAIT_MS });
   await check(parts.rater);
 });
+
+for (const viewport of PHONES) {
+  test(`at ${viewport.width}×${viewport.height} both answers are on screen under what they change`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    const recs = await reviewAt100(page);
+    const check = async (pair: Locator) => {
+      await expectReadBeforeAnswering(page, pair);
+      await expectAnswersOnScreen(page, pair);
+    };
+    await openCorrection(page, "Find a replacement");
+    await check(recs.getByRole("region", FIX_MOVE));
+    await openSwap(page);
+    const parts = swapParts(recs);
+    await expect(parts.swap).toBeVisible({ timeout: RECS_WAIT_MS });
+    await check(parts.rater);
+  });
+
+  test(`at 200% text on a ${viewport.width} px phone, everything on a pair can be read and pressed`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    const recs = await reviewAt100(page);
+    const check = async (pair: Locator) => {
+      await expectReadBeforeAnswering(page, pair);
+      await expectCanBeBroughtClear(page, pair);
+      await expectSidesApart(pair);
+      expect(await sticksOut(page)).toEqual([]);
+    };
+    await openCorrection(page, "Find a replacement");
+    await page.evaluate((size) => (document.documentElement.style.fontSize = size), LARGE_TEXT);
+    await check(recs.getByRole("region", FIX_MOVE));
+    await openSwap(page);
+    const parts = swapParts(recs);
+    await expect(parts.swap).toBeVisible({ timeout: RECS_WAIT_MS });
+    await check(parts.rater);
+  });
+}
 
 test("on Swap's list view, the Next bar covers nothing of a dealt pair", async ({ page }) => {
   await page.setViewportSize(DESKTOP);

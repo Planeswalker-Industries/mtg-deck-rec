@@ -54,8 +54,14 @@ export function StatRow({
           feature && "lg:py-1 lg:@xl:grid-cols-[auto_16rem_4rem_minmax(0,1fr)_auto]",
         )}
       >
-        <span className="col-start-1 row-start-1 flex">
-          <LineIcon line={line} className={feature ? "lg:size-8 lg:text-foreground" : undefined} />
+        {/* The same ground for every fundamental: warmth, never a verdict. */}
+        <span
+          className={cn(
+            "col-start-1 row-start-1 flex",
+            feature && "lg:size-10 lg:items-center lg:justify-center lg:rounded-full lg:bg-secondary lg:inset-ring lg:inset-ring-brass/50",
+          )}
+        >
+          <LineIcon line={line} className={feature ? "lg:size-6 lg:stroke-2 lg:text-foreground" : undefined} />
         </span>
         <span className="col-start-2 row-start-1 flex min-w-0 flex-col">
           <span className={cn("font-semibold", feature && "lg:text-lg lg:leading-tight")}>{name}</span>

@@ -88,7 +88,7 @@ layer inside it. `globals.css` holds every value, with its palette step named in
 | A sheet's, a dialog's or a drawer's title | `SECTION_TITLE` (Cormorant xl) | `h2`, `DialogTitle`, `DrawerTitle` (already set) |
 | A group inside a sheet | `SUBSECTION_TITLE` (Cormorant lg) | `h3` |
 | A small label over a list | `LABEL_TITLE` (Alegreya sm bold), muted where secondary | `h3`/`h4` |
-| Review's verdict | `VERDICT_TITLE` (Cormorant 2xl, 3xl from xl) | `h2` |
+| Review's verdict | `VERDICT_TITLE` (Cormorant 700, 2xl, 3xl from xl) | `h2` |
 | A compared pair's heading (Swap's job, a correction's problem) and "Deck impact" | `FOCAL_TITLE` (Cormorant xl, 2xl from lg) | `h2` |
 | A part of Review's two sheets (To review, Deck fundamentals, Mana curve, Mana sources, hard to cast) | `REGION_TITLE` (Cormorant lg, xl from lg) | `h3` |
 | The deck bar's name | `DECK_NAME_TITLE` (Cormorant lg, xl from lg, 2xl from xl) | `h2` |
@@ -102,8 +102,9 @@ layer inside it. `globals.css` holds every value, with its palette step named in
   never goes below `text-lg`.
 - The look follows the role, not the level: a dialog's `h2` and a page section's `h2` both wear `SECTION_TITLE`.
 - Headings are `leading-tight`.
-- The deck workspace's focal headings step up from `lg`, so a screen reads verdict or problem first, then its parts,
-  then supporting copy. A sheet's main heading stands on `HEADING_RULE` (a rule in ink); parts further down are
+- The deck workspace's focal headings are Cormorant 700 and step up from `lg`, so a screen reads verdict or problem
+  first, then its parts, then supporting copy. There, too, names, row labels and action labels (buttons and seals) are
+  700 and ink or espresso; soft ink is for what is secondary. A sheet's main heading stands on `HEADING_RULE` (a rule in ink); parts further down are
   separated by hairlines.
 - Alegreya has 400 and 700 only: `font-semibold` renders 700.
 - **Never:** `font-heading` outside `lib/constants.ts` (lint), arbitrary sizes (lint), `font-medium`, bold DM Mono,
@@ -114,7 +115,7 @@ layer inside it. `globals.css` holds every value, with its palette step named in
 | Surface | Look and use |
 | --- | --- |
 | Table | Continuous dark walnut (`/textures/walnut.webp`), the body |
-| Sheet | Square cream paper (`/textures/paper.webp`), an aged rim and a soft shadow on the wood, deeper in the deck workspace (`DeckWorkspaceMark`); edge to edge on phones |
+| Sheet | Square cream paper (`/textures/paper.webp`), an aged rim and a soft shadow on the wood; edge to edge on phones. In the deck workspace (`DeckWorkspaceMark`) the shadow is deeper and the paper lies under a 65% wash of itself (`--paper-wash`, `paper-ground` too), so small text reads on an even ground (soft ink is 6:1 over the darkest stain) |
 | Hollow | The `well` utility, a shallow recess in the paper: a track, a table's head, the strip over a compared card. Never a box for content |
 | Parts inside a sheet | The same paper, separated by space and `border-seam` rules |
 | Raised paper | `bg-sleeve` or `bg-popover`, `border-seam`, `shadow-lift`: dialogs, drawers (not a `paper` one), tips, toasts, menus, search results; text fields use the fill |
@@ -289,8 +290,8 @@ around it uses the shared language.
 | [`CommanderPlate`](../apps/web/src/components/cards/commander-plate.tsx) | A commander known by art and name |
 | [`StatRing`](../apps/web/src/components/deck/deck-stats/stat-ring.tsx), [`ScoreRing`](../apps/web/src/components/deck/deck-stats/score-ring.tsx) | A stat's ring (red far short, amber short, green in range with a darker second lap, amber over, each with its count and icon); the score ring, a segment per stat in the level's colour around the level's icon, beside its count |
 | [`DeckStatsFooter`](../apps/web/src/components/deck/deck-stats/deck-stats-footer.tsx) | The docked bar on phones and tablets, and the full stats sheet. Not docked over Review's overview; on Swap and a correction, while a pair is on screen, the bar is Deck impact's one line |
-| [`RangeBar`](../apps/web/src/components/deck/review/range-bar.tsx) | Review's count against its target range: a hollow track, the range laid in it, the deck's marker standing proud. `caption` off where the words beside it give the range |
-| [`PairView`, `Comparison`](../apps/web/src/components/deck/swap/pair-view.tsx) | A compared pair, on Swap and on a correction: "In your deck" and "Suggested" on a hollow strip over large cards, each name with its cost and price (on one line where they fit, on two on phones), up to three sentences, "Why this suggestion?" when it holds something, and the two buttons after them (stuck to the foot on phones only) |
+| [`RangeBar`](../apps/web/src/components/deck/review/range-bar.tsx) | Review's count against its target range: a hollow track, the range laid in it as a solid sage band, the deck's marker standing proud: a brass diamond in an ink edge when in range (the edge carries its contrast), the status's own colour when off or ignored. `caption` off where the words beside it give the range |
+| [`PairView`, `Comparison`](../apps/web/src/components/deck/swap/pair-view.tsx) | A compared pair, on Swap and on a correction: "In your deck" and "Suggested" on a hollow strip over large cards, each name with its cost and price (on one line where they fit, on two on phones), up to three sentences, "Why this suggestion?" when it holds something, and the two buttons after them |
 | [`DeckImpact`, `DeckImpactLine`](../apps/web/src/components/deck/swap/deck-impact.tsx) | The preview of the deck with the suggested card in (Swap, a correction): the panel, and its one line for the docked bar |
 
 - **Card images** are hotlinked from Scryfall `unoptimized`. Pick a `variant` at least twice the rendered width: `small`
@@ -298,13 +299,18 @@ around it uses the shared language.
 - **The compared pair is the focal point** of Swap and a correction. From `lg` it is one centred composition, the cards
   close with a large brass exchange mark between them. From `sm` each card is as large as the window's height allows with
   the sentences, "Why this suggestion?" and the buttons under it on screen (`PAIR_VARS`: 10 to 14rem wide below `lg`, 10
-  to 20rem from it; about 250 px at 1280×900, 160 at 1280×720). Its image is `large` from `lg` (`usePairVariant`). The
-  card rater's pair is unchanged.
-- **No swap is pressed before what it changes has been seen.** From `sm` the pair's buttons are not stuck: they follow
-  the sentences and "Why this suggestion?", and a window too short for it all scrolls (Swap's list view, too, where the
-  Next bar waits below the pair while one is dealt). Phones keep the two stuck above the docked bar, so their pair closes
-  up to keep its sentences clear of them: smaller cards on a short phone (`short-phone`), tighter spacing on a
-  correction that says three things (`long-correction`, `crowded-correction`).
+  to 20rem from it; about 250 px at 1280×900, 160 at 1280×720). Its image is `large` from `lg` (`usePairVariant`). Its
+  sentences, the most useful words on the screen, are `text-lg` in ink from `lg`. The card rater's pair is unchanged.
+- **No swap is pressed before what it changes has been seen.** The pair's buttons stick nowhere: at every width they
+  follow the sentences and "Why this suggestion?", and a screen too short or text too large for it all scrolls (Swap's
+  list view too, where the Next bar waits below the pair while one is dealt). On phones the pair closes up so both
+  buttons are on screen at 390×844 and 360×780: smaller cards on a short phone (`short-phone`), tighter spacing on a
+  correction with much to read (`long-correction`, `crowded-correction`).
+- **At very large text the pair stacks.** In a container under 16rem, which a phone's sheet is only at about 200% text,
+  one card goes above the other and one button above the other, so no word breaks letter by letter.
+- **The deck bar's art** is a thin slice behind the name: centred on 18% of the art's height (`BAR_ART_POSITION`, where
+  faces sit across differently framed commanders; no per-card list) and three fifths of the bar wide from `lg`, which
+  shows more of the picture's height.
 - **Never cover the lower part of a card**: the artist and copyright line stays visible.
 - **Art never sits behind body copy at full strength**: use the art primitives (Layout, above).
 - **Never stretch art.** A Scryfall art crop is about 626 px wide, so a framed plate is never wider than 24rem. Only
@@ -315,9 +321,9 @@ around it uses the shared language.
 - Recommendations wear their job's colour: Cut red, Add green, Replace slate.
 - Progress bars are ink. A stat takes a colour only as section 2's change table says.
 - **Range bar.** The axis starts at 0. The shaded part is exactly the pass band (`ringRange`: within 20% of the target or
-  1 card), drawn in the green of a passing check and captioned "Target range 8–12"; a tick marks the target (the average) and a diamond the deck. A minimum (colour
-  sources) has a mark at the minimum, no band, and reads "needs 19". The diamond is ink in range, red below, amber above
-  and muted when the line is ignored. The drawing is hidden from screen readers: the count, the caption and the status
+  1 card), drawn as a solid band of the passing check's green and captioned "Target range 8–12"; a tick marks the target (the average) and a diamond the deck. A minimum (colour
+  sources) has a mark at the minimum, no band, and reads "needs 19". The diamond is brass in an ink edge in range, red
+  below, amber above and muted when the line is ignored. The drawing is hidden from screen readers: the count, the caption and the status
   words beside the line's name say the same.
 - **Deck impact** reads as a preview, never as done: "Now" beside "If you swap", and it changes nothing. It is one
   table: a hollow head row, an arrow from each count now into its count after, and the "If you swap" column tinted with
@@ -423,7 +429,9 @@ around it uses the shared language.
   both. The large cards narrow on a short desktop window, never on phones.
 - **Review's fundamentals** (lands, ramp, card advantage, removal, protection) are its largest rows from `lg`: a 32 px
   icon, the name at `text-lg` with one line under it on what the job is (never a claim that the deck has enough), and the
-  count at `text-2xl`. A line that is off says so there instead.
+  count at `text-2xl`. A line that is off says so there instead. Every fundamental's icon stands on the same round
+  champagne ground with a brass ring: warmth, never a verdict. From `lg` the mana curve's legend ("Your deck",
+  "Average") sits in its heading's row, below that under the columns.
 - **Review's "To review"** is in three groups (`issueGroups`): legality and bracket; mana, roles and the curve; card
   types and optional differences, always closed behind a disclosure that counts and names what it holds, even when it
   is all there is. An empty group doesn't show, and one of the first two on its own has no heading. From `lg` a row for

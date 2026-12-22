@@ -24,7 +24,7 @@ const BROWSE_OUT = { group: "Cards to take out", previous: "Previous card to tak
 
 /**
  * The card's width, and its image's `sizes`: the usual one, and the compared pair's (Swap, a correction). The pair's
- * gets smaller on a short phone, so its sentences clear the buttons stuck below them, and from `sm` follows the window's
+ * gets smaller on a short phone, so both answers stay on screen under its sentences, and from `sm` follows the window's
  * height (`--pair-card`, set by `PAIR_VARS`).
  */
 const MOVE_CARD = "max-w-28 sm:max-w-52";
@@ -204,10 +204,13 @@ export function BrowseCount({ word, index, count }: { word: string; index: numbe
 export const MOVE_PAIR_GRID = "grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-start gap-2 sm:gap-3";
 /**
  * The compared pair's row: from `lg` one centred composition, each column a little wider than its card, and never under
- * 16rem (for the name's line), with the swap mark between, rather than two cards at the far ends of the sheet.
+ * 16rem (for the name's line), with the swap mark between, rather than two cards at the far ends of the sheet. In a
+ * container under 16rem, which a phone's sheet is only at large text, one card goes above the other: side by side,
+ * words would break letter by letter.
  */
 export const MOVE_PAIR_GRID_LARGE = cn(
   MOVE_PAIR_GRID,
+  "@max-[16rem]:grid-cols-1",
   "lg:grid-cols-[minmax(0,max(calc(var(--pair-card)+2rem),16rem))_auto_minmax(0,max(calc(var(--pair-card)+2rem),16rem))] lg:justify-center lg:gap-4",
 );
 
@@ -216,5 +219,12 @@ export const MOVE_PAIR_GRID_LARGE = cn(
  * when pressed. Centred on the row's height, which puts it about level with the middle of the cards.
  */
 export function SwapMark({ large = false }: { large?: boolean }) {
-  return <ArrowLeftRight aria-hidden className={cn("size-5 self-center text-brass", large && "lg:size-10")} strokeWidth={2.25} />;
+  return (
+    <ArrowLeftRight
+      aria-hidden
+      // Turned where the pair's cards are one above the other.
+      className={cn("size-5 self-center text-brass", large && "justify-self-center lg:size-10 @max-[16rem]:rotate-90")}
+      strokeWidth={2.25}
+    />
+  );
 }

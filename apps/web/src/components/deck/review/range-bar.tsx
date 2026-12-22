@@ -60,11 +60,15 @@ export function StatusNote({ status, minimum = false }: { status: LineStatus; mi
   );
 }
 
-const DIAMOND_FILL: Record<LineStatus, string> = {
-  in: "bg-foreground",
-  below: "bg-destructive",
-  above: "bg-warning",
-  ignored: "bg-muted-foreground",
+/**
+ * The marker: in range a brass diamond in a dark edge, which carries its contrast against the track and the band; off or
+ * ignored, the status's own colour in a paper rim.
+ */
+const DIAMOND: Record<LineStatus, string> = {
+  in: "size-4 border-2 border-foreground bg-brass-light",
+  below: "size-3.5 border border-(--paper-raised) bg-destructive",
+  above: "size-3.5 border border-(--paper-raised) bg-warning",
+  ignored: "size-3.5 border border-(--paper-raised) bg-muted-foreground",
 };
 
 /**
@@ -98,7 +102,7 @@ export function RangeBar({
         <span className="well relative block h-3 rounded-full">
           {high !== null && (
             <span
-              className="absolute inset-y-0 rounded-xs border border-success bg-success/30"
+              className="absolute inset-y-0 rounded-xs border border-success bg-success/45"
               style={{ left: `${at(low)}%`, width: `${at(high) - at(low)}%` }}
             />
           )}
@@ -106,12 +110,9 @@ export function RangeBar({
             className="absolute -inset-y-0.5 w-0.5 -translate-x-1/2 bg-foreground/70"
             style={{ left: `${at(high === null ? low : target)}%` }}
           />
-          {/* The deck's marker stands proud of the track, rimmed in paper so it reads over the band. */}
+          {/* The deck's marker stands proud of the track. */}
           <span
-            className={cn(
-              "absolute top-1/2 size-3.5 -translate-x-1/2 -translate-y-1/2 rotate-45 border border-(--paper-raised) shadow-card-edge",
-              DIAMOND_FILL[status],
-            )}
+            className={cn("absolute top-1/2 -translate-x-1/2 -translate-y-1/2 rotate-45 shadow-card-edge", DIAMOND[status])}
             style={{ left: `${at(value)}%` }}
           />
         </span>

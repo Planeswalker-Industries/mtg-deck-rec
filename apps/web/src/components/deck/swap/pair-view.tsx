@@ -14,7 +14,6 @@ import { ManaCost } from "@/components/cards/mana-cost";
 import { MOVE_PAIR_GRID_LARGE, MoveCard, PAIR_VARS, SwapMark, type MoveBrowse } from "@/components/cards/move-card";
 import type { BrowseSwipeBind } from "@/components/cards/use-browse-swipe";
 import { usePairVariant } from "@/components/cards/use-pair-variant";
-import { bringClear } from "@/lib/bring-clear";
 import { displayName } from "@/lib/cards";
 
 /** The words over the two cards. */
@@ -76,39 +75,34 @@ export function PairView({
   onSwap: () => void;
 }) {
   return (
-    <div data-tour={tradeTour} className={cn("flex flex-col gap-3 short-phone:gap-1.5 long-correction:gap-1 lg:gap-1.5", PAIR_VARS)}>
-      {/* On a phone the cards and their prices scroll clear of the two answers stuck below when a keyboard reaches them. */}
-      <div
-        aria-live="polite"
-        data-tour={`${tour}.pair`}
-        className={cn(MOVE_PAIR_GRID_LARGE, "max-sm:[&_:is(button,[role=button])]:scroll-mb-24")}
-        onFocus={bringClear}
-      >
+    <div
+      data-tour={tradeTour}
+      className={cn("@container flex flex-col gap-3 short-phone:gap-1.5 long-correction:gap-1.5 lg:gap-1.5", PAIR_VARS)}
+    >
+      <div aria-live="polite" data-tour={`${tour}.pair`} className={MOVE_PAIR_GRID_LARGE}>
         <ComparedCard side="out" {...outgoing} />
         <SwapMark large />
         <ComparedCard side="in" {...incoming} />
       </div>
       {comparison}
       {/*
-        On a phone, stuck above the docked bar where the pair and its sentences run past the screen, so both answers stay
-        in reach. From sm they follow the sentences and cover nothing: a window too short for it all scrolls, so no swap is
-        pressed before what it changes has been on screen.
+        The two answers follow the sentences and cover nothing: a screen too short, or text too large, for it all
+        scrolls, so no swap is pressed before what it changes has been on screen. From lg they are about as wide as the
+        pair they answer for, under it. Where large text leaves no room for two side by side (as for the cards above),
+        one goes above the other.
       */}
-      <div className="max-sm:paper-ground max-sm:sticky max-sm:bottom-[var(--deck-stats-dock,0px)] max-sm:z-20 max-sm:-my-2 max-sm:py-2 short-phone:-my-1 short-phone:py-1 long-correction:-my-1 long-correction:py-1">
-        {/* From lg the two answers are about as wide as the pair they answer for, under it. */}
-        <div className="lg:mx-auto lg:w-full lg:max-w-[max(calc(var(--pair-card)*2+10rem),36rem)]">
-          <DecisionButtons
-            tone="primary"
-            tour={tour}
-            pass={{ ...pass, icon: null }}
-            accept={{
-              word: "Swap cards",
-              label: `Swap cards: ${displayName(incoming.card)} in, ${displayName(outgoing.card)} out`,
-              icon: ArrowLeftRight,
-              onClick: onSwap,
-            }}
-          />
-        </div>
+      <div className="lg:mx-auto lg:w-full lg:max-w-[max(calc(var(--pair-card)*2+10rem),36rem)] [&>div]:@max-[16rem]:grid-cols-1">
+        <DecisionButtons
+          tone="primary"
+          tour={tour}
+          pass={{ ...pass, icon: null }}
+          accept={{
+            word: "Swap cards",
+            label: `Swap cards: ${displayName(incoming.card)} in, ${displayName(outgoing.card)} out`,
+            icon: ArrowLeftRight,
+            onClick: onSwap,
+          }}
+        />
       </div>
     </div>
   );

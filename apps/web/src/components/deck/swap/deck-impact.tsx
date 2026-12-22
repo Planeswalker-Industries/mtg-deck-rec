@@ -117,7 +117,7 @@ function Row({
     <tr className={cn("border-t border-seam", strong && "bg-foreground/4")}>
       <th scope="row" className={cn("px-2 text-left font-normal", strong ? "py-3" : "py-2")}>
         <span className="flex flex-col gap-0.5">
-          <span className={cn(strong && "text-lg leading-tight font-semibold")}>{label}</span>
+          <span className={cn("font-semibold", strong && "text-lg leading-tight")}>{label}</span>
           {children}
         </span>
       </th>
@@ -261,7 +261,7 @@ function Money({
   const unknown = <span className="text-muted-foreground">Price unknown</span>;
   return (
     <dl className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4 gap-y-2 border-t border-seam pt-4 text-sm [&>dd]:text-base">
-      <dt>Price difference</dt>
+      <dt className="font-semibold">Price difference</dt>
       <dd className="text-right">
         {!difference ? (
           unknown
@@ -279,7 +279,7 @@ function Money({
           </>
         )}
       </dd>
-      <dt>To buy {displayName(incoming)}</dt>
+      <dt className="font-semibold">To buy {displayName(incoming)}</dt>
       <dd className="text-right">
         {owned ? (
           heldElsewhere ? (

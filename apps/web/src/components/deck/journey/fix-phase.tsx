@@ -150,7 +150,7 @@ function FixPair({ fix, hasCollection, correction }: { fix: Fix; hasCollection: 
       {/* A correction's heading is taller than Swap's (the problem, why, the numbers): its cards allow for that. */}
       <section
         aria-label="Review: one card out, one card in"
-        className="mx-auto flex w-full max-w-3xl flex-col gap-3 lg:max-w-none lg:[--pair-chrome:35rem]"
+        className="mx-auto flex w-full max-w-3xl flex-col gap-3 lg:max-w-none lg:[--pair-chrome:35.6rem]"
       >
         <PairView
           tour="fix"

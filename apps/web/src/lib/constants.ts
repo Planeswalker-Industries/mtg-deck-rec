@@ -102,11 +102,11 @@ export const SCORE_WORD = "font-heading text-2xl leading-tight font-semibold";
  * "Deck impact" (24, then 32); the parts inside a sheet (18, then 24). Below `lg` they keep the phone's sizes. Pages
  * outside the workspace use the ladder above.
  */
-export const VERDICT_TITLE = "font-heading text-2xl leading-tight font-semibold tracking-tight xl:text-3xl";
-export const FOCAL_TITLE = "font-heading text-xl leading-tight font-semibold tracking-tight lg:text-2xl";
-export const REGION_TITLE = "font-heading text-lg leading-tight font-semibold lg:text-xl";
+export const VERDICT_TITLE = "font-heading text-2xl leading-tight font-bold tracking-tight xl:text-3xl";
+export const FOCAL_TITLE = "font-heading text-xl leading-tight font-bold tracking-tight lg:text-2xl";
+export const REGION_TITLE = "font-heading text-lg leading-tight font-bold lg:text-xl";
 /** The deck bar's name: 18 px on a phone, then 24 and 32 as the bar widens, within the bar's two rows. */
-export const DECK_NAME_TITLE = "font-heading text-lg leading-tight font-semibold lg:text-xl xl:text-2xl";
+export const DECK_NAME_TITLE = "font-heading text-lg leading-tight font-bold lg:text-xl xl:text-2xl";
 /** The ink rule under a sheet's main heading. Parts further down are separated by hairlines (`border-seam`). */
 export const HEADING_RULE = "border-b border-foreground/45 pb-3";
 

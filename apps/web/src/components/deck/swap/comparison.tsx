@@ -24,8 +24,8 @@ import { cutReasonShortLabel } from "@/lib/labels";
 import { sweeperFrom } from "@/lib/sweepers";
 
 /**
- * The disclosure's 44 px phone target (every Button has one), moved up 4 px: centred, its last 4 px would lie under the
- * two buttons stuck below the sentences, which leaves 40 to press.
+ * The disclosure's 44 px phone target (every Button has one), moved up 4 px: centred, its last pixels would lie over the
+ * two answers that follow closely on a short phone or at large text.
  */
 const HIT_AREA_CLEAR_OF_BUTTONS = cn(PHONE_HIT_AREA, "max-sm:after:top-[calc(50%-0.25rem)]");
 /** The heading for two cards that share no job the app can name. */
@@ -142,7 +142,7 @@ export function Comparison({
       {/* Room for one line while the text and tags load, so the first to arrive moves nothing under it. */}
       <ul
         aria-label="What changes"
-        className="flex min-h-5 flex-col items-center text-center text-sm leading-snug text-balance short-phone:leading-tight long-correction:leading-tight lg:text-base lg:leading-tight"
+        className="flex min-h-5 flex-col items-center text-center text-sm leading-snug text-balance short-phone:leading-tight long-correction:leading-tight lg:gap-0.5 lg:text-lg lg:leading-tight"
       >
         {shown.map((sentence) => (
           <li key={sentence.key}>{sentence.text}</li>
@@ -155,8 +155,7 @@ export function Comparison({
           variant="link"
           aria-expanded={open}
           aria-controls={open ? panel : undefined}
-          // scroll-mb: on a phone, brought into view by Tab, it clears the buttons stuck to the foot of the screen.
-          className={cn("max-sm:scroll-mb-32 lg:h-6", HIT_AREA_CLEAR_OF_BUTTONS, onlyPopularity && "lg:hidden")}
+          className={cn("lg:h-6", HIT_AREA_CLEAR_OF_BUTTONS, onlyPopularity && "lg:hidden")}
           onClick={() => setOpen((was) => !was)}
         >
           Why this suggestion?
