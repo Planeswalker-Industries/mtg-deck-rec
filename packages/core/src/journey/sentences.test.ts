@@ -821,6 +821,17 @@ describe('mass removal told by its kind', () => {
     expect(shownSentences(compareSentences(austere, farewell)).map((s) => s.key)).toEqual(['spares', 'graveyards', 'exile']);
   });
 
+  it('says what a sweep of one kind takes', () => {
+    const only = (name: string, text: string) => find(wrath, card(name, 'Sorcery', 2, text, { tags: tags(TAG.sweeper) }), 'left')?.text;
+    expect(only("Martyr's Cry", 'Exile all white creatures. For each creature exiled this way, its controller draws a card.')).toBe(
+      "Martyr's Cry only exiles white creatures.",
+    );
+    expect(only('Citywide Bust', 'Destroy all creatures with toughness 4 or greater.')).toBe(
+      'Citywide Bust only destroys creatures with toughness 4 or greater.',
+    );
+    expect(only('Engineered Example', 'Choose a number. Destroy all creatures with that mana value.')).toBeUndefined();
+  });
+
   it('claims no extra zone over a card whose text is not in', () => {
     expect(find(unread(austere), farewell, 'graveyards')?.evidence).toBe('attributed');
   });

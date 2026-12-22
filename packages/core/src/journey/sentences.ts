@@ -404,8 +404,21 @@ function leftStandingWords(card: Reading): string | null {
   return `${card.sweeper.optional ? can : does} ${amount} and spares ${left}`;
 }
 
+/** "Exile all white creatures.", "Destroy all creatures with toughness 4 or greater.": a whole sentence naming what it takes. */
+const TAKES_ONLY =
+  /(?:^|[.,:] |\n)(destroy|exile) all ((?:(?:white|blue|black|red|green|multicolored|monocolored|colorless|artifact|enchantment|legendary|tapped|untapped|attacking|blocking) )+creatures|creatures (?:with|without) [^.,]+)\./i;
+/** Points at something said elsewhere, so the words don't stand alone. */
+const POINTS_ELSEWHERE = /\b(?:this|that|those|chosen|its|their|it)\b/i;
+
+/** What a sweep that takes one kind of creature takes, in the card's words; never of a card with other modes or loyalty abilities. */
+function takesOnly(card: Reading): string | null {
+  if (card.sweeper?.kind !== 'selective' || says(card, MODE_BULLET) || card.frontType.includes('Planeswalker')) return null;
+  const [, verb, what] = card.text?.match(TAKES_ONLY) ?? [];
+  return verb && what && !POINTS_ELSEWHERE.test(what) ? `only ${verb.toLowerCase()}s ${what}` : null;
+}
+
 const leftStandingRule: Rule = (outgoing, incoming) => {
-  const [was, is] = [leftStandingWords(outgoing), leftStandingWords(incoming)];
+  const [was, is] = [outgoing, incoming].map((card) => leftStandingWords(card) ?? takesOnly(card)) as [string | null, string | null];
   if (was === is) return [];
   const tell = (key: string, card: Reading, words: string | null): Sentence[] =>
     words === null ? [] : [{ key, text: `${card.label} ${words}.`, kind: 'fact', evidence: 'attributed' }];
