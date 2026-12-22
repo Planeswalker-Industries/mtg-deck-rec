@@ -26,6 +26,16 @@ export function rangeLabel(target: number, minimum = false): string {
   return high === null ? `needs ${low}` : `Target range ${low}–${high}`;
 }
 
+/** "6 in your deck · Target range 10–13", a colour row's "17 sources · needs 20": the count beside what it should be. */
+export function LineTally({ line }: { line: Pick<StatLine, "value" | "target" | "group"> }) {
+  const minimum = line.group === "colours";
+  return (
+    <>
+      <span className="font-mono">{line.value}</span> {minimum ? "sources" : "in your deck"} · {rangeLabel(line.target, minimum)}
+    </>
+  );
+}
+
 /** The words for a line that is out of its range. */
 export const statusWords = (status: "below" | "above", minimum: boolean): string =>
   status === "above" ? "Above the target range" : minimum ? "Below what it needs" : "Below the target range";
@@ -58,9 +68,9 @@ const DIAMOND_FILL: Record<LineStatus, string> = {
 };
 
 /**
- * A count against its target on an axis from 0: the shaded part is exactly the pass band (`ringRange`), the tick is the
- * target and the diamond the deck. A minimum line (colour sources) has a mark at its minimum and no band. The drawing is
- * for the eye; the words under it and the count beside it say the same.
+ * A count against its target on an axis from 0: the shaded, edged part is exactly the pass band (`ringRange`), the tick
+ * is the target and the diamond the deck. A minimum line (colour sources) has a mark at its minimum and no band. The
+ * drawing is for the eye; the words under it and the count beside it say the same.
  */
 export function RangeBar({
   value,
@@ -71,13 +81,20 @@ export function RangeBar({
   const { low, high } = ringRange(target, minimum);
   const axisMax = Math.max(1, Math.ceil(Math.max(high ?? low, value, target) * AXIS_HEADROOM));
   const at = (n: number) => Math.min(PERCENT, Math.max(0, (n / axisMax) * PERCENT));
+  /** Where the words sit: under the middle of the band, or under a minimum's mark. */
+  const labelAt = high === null ? at(low) : (at(low) + at(high)) / 2;
   return (
     <span className="flex flex-col gap-0.5">
       {/* The padding is half the turned diamond, so it is whole at either end of the axis. */}
       <span aria-hidden className="block px-2 py-1">
-        <span className="relative block h-2 rounded-full bg-muted">
+        {/* Ink on paper rather than a tan fill, which reads as one of the paper's stains. The band's edge is what
+            carries 3:1 against the track; it also stands a step taller. */}
+        <span className="relative block h-2 rounded-full bg-foreground/10">
           {high !== null && (
-            <span className="absolute inset-y-0 bg-foreground/20" style={{ left: `${at(low)}%`, width: `${at(high) - at(low)}%` }} />
+            <span
+              className="absolute -inset-y-0.5 rounded-xs border border-foreground/60 bg-foreground/20"
+              style={{ left: `${at(low)}%`, width: `${at(high) - at(low)}%` }}
+            />
           )}
           <span
             className="absolute -inset-y-1 w-0.5 -translate-x-1/2 bg-foreground/60"
@@ -89,7 +106,16 @@ export function RangeBar({
           />
         </span>
       </span>
-      <span className="text-xs text-muted-foreground">{rangeLabel(target, minimum)}</span>
+      {/* Shifted by the same share of its own width as of the track's, so it sits under what it names and never runs
+          past either end, however narrow the band. */}
+      <span className="block px-2">
+        <span
+          className="relative block w-max max-w-full text-xs text-muted-foreground"
+          style={{ left: `${labelAt}%`, translate: `-${labelAt}%` }}
+        >
+          {rangeLabel(target, minimum)}
+        </span>
+      </span>
     </span>
   );
 }

@@ -44,7 +44,7 @@ export interface StatScore {
   total: number;
 }
 
-/** A line as Fix's header and Finish name it: its label, and its count against the target where it has one. */
+/** A line as Finish and the auto-fix preview name it: its label, and its count against the target where it has one. */
 export interface FixLineLabel {
   label: string;
   value?: number;
@@ -408,10 +408,6 @@ export function useFix({
     return `${name} ${plural ? "are in their" : "is in its"} target range.`;
   }
 
-  // "line 2 of 5": the lines Fix's moves already brought in line come first, then the ones still open.
-  const open = lines.filter((l) => l.blocked === null).map((l) => l.line);
-  const done = [...new Set((state?.fixes ?? []).map((f) => f.line))].filter((line) => !open.includes(line));
-
   return {
     /** The cards to trade aren't in yet. A deck without targets asks for none. */
     pending: !noTargets && input === null && current?.status !== "error",
@@ -435,9 +431,6 @@ export function useFix({
     inCard: move ? (fixCards.get(move.in.id) ?? null) : null,
     /** Every counted line outside its band, with why it has no move when it has none. */
     lines,
-    /** Where the move's line stands among the lines Fix works through this round, 1-based. */
-    position: done.length + 1,
-    total: done.length + open.length,
     lineLabel,
     accept: () => {
       if (move) journey.dispatch({ type: "fix", move });

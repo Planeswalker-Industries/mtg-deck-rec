@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, ArrowLeftRight } from "lucide-react";
 import { isTournament } from "@mtg/core/commander";
 import type { DeckAnalysis } from "@mtg/core/contract";
@@ -14,50 +14,71 @@ import { PageTour } from "@/components/tour/page-tour";
 import { Button } from "@/components/ui/button";
 import { Sheet } from "@/components/ui/sheet";
 import { displayName } from "@/lib/cards";
-import { BudgetButton, type RoundBudget } from "../deck-stats/budget-row";
+import { asOfSuffix, formatUsd } from "@/lib/format";
+import { BudgetButton, overBudget, type RoundBudget } from "../deck-stats/budget-row";
+import { Mark } from "../deck-stats/level";
 import { StatChips, compareCardOf } from "../deck-stats/stat-chips";
 import { useStatPreview } from "../deck-stats/stat-preview";
+import { CorrectionHeading } from "../review/correction-heading";
 import type { Finder } from "../review/find-button";
 import { LEGAL_LINE } from "../review/line-meta";
-import { CompactOverview, ReviewMain, ReviewSide } from "../review/review-overview";
+import { CompactOverview, ReviewActionBar, ReviewMain, ReviewSide, sideHasStats } from "../review/review-overview";
 import { ShuffleDeck } from "../shuffle-deck";
 import { SWIPE_COOLDOWN_MS } from "../swipe-rater";
 import { TopDeckCredit } from "../topdeck-credit";
 import { FixAutoSheet } from "./fix-auto-sheet";
-import { PhaseIntro, StepStatus } from "./journey-stepper";
+import { SIDE_SHEETS } from "./sheet-layout";
 import type { DeckJourney } from "./use-deck-journey";
-import type { Fix, FixLineLabel } from "./use-fix";
+import type { Fix } from "./use-fix";
 import { useReviewOverview } from "./use-review-overview";
 
-/** Review's two sheets: about 68/32 side by side from lg, one column below. */
-const REVIEW_SHEETS = "flex flex-col gap-4 lg:grid lg:grid-cols-[minmax(0,17fr)_minmax(0,8fr)] lg:items-start";
+/**
+ * Below lg the bar with Review's two actions covers the foot of the window: what a keyboard moves to in the sheets
+ * scrolls clear of it (the bar's height and a little over).
+ */
+const CLEAR_OF_BAR = "max-lg:[&_:is(a,button)]:scroll-mb-24";
 
-/** "Ramp 10/14": the line's name with its count against the target as shown, where it has one. */
-function LineCount({ line }: { line: FixLineLabel }) {
+/** The round's money under Review's actions, in the Budget dialog's words and TCGplayer's estimates, with its gear. */
+function BudgetRow({ money }: { money: RoundBudget }) {
+  const { totalUsd, asOf, budget } = money;
   return (
-    <span className="min-w-0">
-      <span className="font-semibold text-foreground">{line.label}</span>
-      {line.value !== undefined && line.target !== undefined && (
-        <span className="font-mono">
-          {" "}
-          <span className="text-warning">{line.value}</span>/{Math.round(line.target)}
-        </span>
-      )}
-    </span>
+    <div className="flex items-center justify-between gap-3">
+      <div className="flex min-w-0 flex-col gap-1">
+        <p className="text-sm">
+          <span className="font-semibold">Budget</span> <span className="font-mono">{formatUsd(totalUsd)}</span>
+          {budget?.spendUsd !== undefined ? (
+            <>
+              {" "}
+              of <span className="font-mono">{formatUsd(budget.spendUsd)}</span> to buy
+            </>
+          ) : (
+            <> to buy · no limit</>
+          )}
+        </p>
+        {asOf && <p className="text-xs text-muted-foreground">Prices{asOfSuffix(asOf)}</p>}
+        {overBudget(money) && (
+          <p className="flex items-center gap-1.5 text-sm text-destructive">
+            <Mark state="off" />
+            Over budget
+          </p>
+        )}
+      </div>
+      <BudgetButton money={money} />
+    </div>
   );
 }
 
 /**
  * A correction: one paired move at a time, a card out on the left and a card in on the right, at the Deck stats line it
- * was opened for. Swap makes the move and Skip passes on the pair (either card may come back in another); the pair stays
- * on its line until the line is in range or nothing is left to trade. The chips under the cards name every line the
- * move changes.
+ * was opened for, named over the pair. Swap makes the move and Skip passes on the pair (either card may come back in
+ * another); the pair stays on its line until the line is in range or nothing is left to trade. The chips under the cards
+ * name every line the move changes.
  *
  * Swiping browses and never decides (owner, 2026-11-24): a swipe on the card going out shows the next or previous card
  * to take out for the line, one on the card going in (or its ‹ ›, or the arrow keys) the next or previous card to put
  * in. Swap and Skip act on the pair on screen.
  */
-function FixPair({ fix, hasCollection, backRef }: { fix: Fix; hasCollection: boolean; backRef: Ref<HTMLButtonElement> }) {
+function FixPair({ fix, hasCollection, heading }: { fix: Fix; hasCollection: boolean; heading: ReactNode }) {
   const { move, browse } = fix;
   const lastAt = useRef(0);
   const outSwipe = useBrowseSwipe({
@@ -99,23 +120,11 @@ function FixPair({ fix, hasCollection, backRef }: { fix: Fix; hasCollection: boo
     return () => window.removeEventListener("keydown", onKey);
   });
 
-  const head = (
-    <>
-      <PhaseIntro title="Review" brief="Swap one card for another to bring a Deck stat on target.">
-        One card out, one card in, until the stat is on target.
-      </PhaseIntro>
-      <Button ref={backRef} type="button" size="lg" variant="outline" onClick={fix.close} className="self-start">
-        <ArrowLeft aria-hidden />
-        Back to review
-      </Button>
-    </>
-  );
-
   // No pair and still here: the cards to trade are on their way (a correction with none left has closed).
   if (!move) {
     return (
-      <div className="flex flex-col gap-3">
-        {head}
+      <div className="flex flex-col gap-2">
+        {heading}
         <ShuffleDeck label="Finding a trade" />
       </div>
     );
@@ -129,18 +138,8 @@ function FixPair({ fix, hasCollection, backRef }: { fix: Fix; hasCollection: boo
   const inName = displayName(move.in);
 
   return (
-    <div className="flex flex-col gap-3">
-      {head}
-      <StepStatus
-        reason={<LineCount line={fix.lineLabel(move.line)} />}
-        count={
-          <>
-            {/* "1 of 12": the word "line" is read out, not shown (owner, 2026-11-18). */}
-            <span className="sr-only">Line </span>
-            {fix.position} of {fix.total}
-          </>
-        }
-      />
+    <div className="flex flex-col gap-2">
+      {heading}
       <section aria-label="Review: one card out, one card in" className="mx-auto flex w-full max-w-2xl flex-col gap-3">
         {/* The trade the tour reads out: the pair, what it changes and its two buttons. */}
         <div data-tour="fix.trade" className="flex flex-col gap-3">
@@ -206,6 +205,7 @@ function FixPair({ fix, hasCollection, backRef }: { fix: Fix; hasCollection: boo
 /**
  * Review (phase `fix`): the overview of the deck against its stats, always shown, passing decks included, and never
  * moved on by itself. Find on a line opens a correction in the main sheet, with the overview kept short beside it.
+ * Below lg the overview's two actions are a bar at the foot of the window.
  */
 export function FixPhase({
   journey,
@@ -262,18 +262,42 @@ export function FixPhase({
           pending: fix.pending,
           blocked: (key) => (key === LEGAL_LINE && !overview.illegal.swappable ? "Change it in your decklist." : fix.blocked(key)),
         };
+  const actions = { onExploreSwaps: () => journey.stepper.select("replace"), onFinish: journey.finishFromReview };
+  /** Below lg the side sheet loses its actions, and with nothing else to show it goes too. */
+  const sideEmptyBelowLg = money === null && !sideHasStats(report, journey.cards);
 
   return (
-    <div className={REVIEW_SHEETS}>
-      <Sheet as="div" padding="compact" inset className="flex min-w-0 flex-col gap-3">
-        <div className="border-b border-seam pb-2">{controls}</div>
+    <div className={SIDE_SHEETS}>
+      <Sheet as="div" padding="compact" inset className={cn("flex min-w-0 flex-col gap-3", !correcting && CLEAR_OF_BAR)}>
+        {/* A correction's way back shares the round's controls row, so the pair keeps the height: the margin lets its
+            44 px target overlap the row's padding. */}
+        <div className="flex items-center justify-between gap-3 border-b border-seam pb-2">
+          {controls}
+          {correcting && (
+            <Button ref={backRef} type="button" size="lg" variant="ghost" onClick={fix.close} className="-my-1.5 ml-auto">
+              <ArrowLeft aria-hidden />
+              Back to review
+            </Button>
+          )}
+        </div>
         {/* Always in the page, so what a correction ended with is announced when it arrives. */}
         <p role="status" className={fix.endedText ? "text-sm" : "sr-only"}>
           {fix.endedText}
         </p>
-        {correcting ? (
+        {fix.correction !== null ? (
           <>
-            <FixPair fix={fix} hasCollection={hasCollection} backRef={backRef} />
+            <FixPair
+              fix={fix}
+              hasCollection={hasCollection}
+              heading={
+                <CorrectionHeading
+                  line={fix.correction}
+                  report={report}
+                  issues={overview.issues}
+                  fallback={fix.lineLabel(fix.correction).label}
+                />
+              }
+            />
             {tournament && <TopDeckCredit />}
           </>
         ) : (
@@ -298,7 +322,12 @@ export function FixPhase({
         )}
       </Sheet>
       {/* Beside a correction the overview is kept short; on narrower screens the docked Deck stats bar stands in. */}
-      <Sheet as="div" padding="compact" inset className={cn("min-w-0", correcting && "max-lg:hidden")}>
+      <Sheet
+        as="div"
+        padding="compact"
+        inset
+        className={cn("min-w-0", correcting ? "max-lg:hidden" : [CLEAR_OF_BAR, sideEmptyBelowLg && "max-lg:hidden"])}
+      >
         {correcting ? (
           <CompactOverview verdict={overview.verdict} issues={overview.issues} />
         ) : (
@@ -307,19 +336,12 @@ export function FixPhase({
             cards={journey.cards}
             cardsFor={overview.cardsFor}
             find={find}
-            onExploreSwaps={() => journey.stepper.select("replace")}
-            onFinish={journey.finishFromReview}
-            actionSlot={
-              money && (
-                <div className="flex items-center justify-between gap-3">
-                  <span className="text-sm">Budget</span>
-                  <BudgetButton money={money} />
-                </div>
-              )
-            }
+            {...actions}
+            actionSlot={money && <BudgetRow money={money} />}
           />
         )}
       </Sheet>
+      {!correcting && <ReviewActionBar {...actions} />}
       {plan !== null && (
         <FixAutoSheet
           tournament={tournament}

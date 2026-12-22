@@ -1,13 +1,13 @@
-import { useId } from "react";
 import type { CardId, CardSummary } from "@mtg/core/contract";
 import { limitOver, type BracketLimitUse } from "@mtg/core/commander";
 import { BRACKET_LINE, type DeckStatsReport } from "@mtg/core/journey";
 import { Check, TriangleAlert, X } from "lucide-react";
 import { cn } from "cn";
 import { Button } from "@/components/ui/button";
-import { PHONE_HIT_AREA, SUBSECTION_TITLE, TEXT_LINK } from "@/lib/constants";
+import { PHONE_HIT_AREA, TEXT_LINK } from "@/lib/constants";
 import { Mark } from "../deck-stats/level";
 import { TopDeckCredit } from "../topdeck-credit";
+import { ReviewDisclosure } from "./disclosure";
 import { FindButton, type Finder } from "./find-button";
 
 /** "Permanent Fast Mana 1 of 0": each bracket limit the deck uses, against the bracket chosen (T141). */
@@ -60,7 +60,10 @@ export function ComboList({
   );
 }
 
-/** Where the deck stands against the bracket asked, the limits it uses and the combos it holds. */
+/**
+ * Where the deck stands against the bracket asked, said beside the heading; behind it the limits it uses and the combos
+ * it holds. A bracket the deck is over or under starts open.
+ */
 export function ReviewBracket({
   bracket,
   tournamentTargets,
@@ -76,40 +79,39 @@ export function ReviewBracket({
   find: Finder | null;
   combosAction: { label: string; onSelect: () => void } | null;
 }) {
-  const heading = useId();
   const under = bracket.state === "under";
   const over = bracket.state === "over";
+  const Icon = under ? TriangleAlert : over ? X : Check;
   return (
-    <section aria-labelledby={heading} className="flex flex-col gap-3 border-t border-seam pt-4">
-      <div className="flex items-baseline gap-2">
-        <h3 id={heading} className={cn(SUBSECTION_TITLE, "flex-1")}>
-          Bracket
-        </h3>
-        <span className="text-xs text-muted-foreground">Estimated</span>
-      </div>
-      <p className="flex items-center gap-2">
-        {under ? (
-          <TriangleAlert aria-hidden className="size-5 shrink-0 text-warning" />
-        ) : over ? (
-          <X aria-hidden className="size-5 shrink-0 text-destructive" />
-        ) : (
-          <Check aria-hidden className="size-5 shrink-0 text-success" />
-        )}
-        {/* Never how the deck plays as a number: the row says where it stands against the bracket asked. */}
-        <span className="font-semibold">
-          {under ? "Under" : over ? "Over" : "Fits"} bracket {bracket.chosen}
-        </span>
-      </p>
+    <ReviewDisclosure
+      title="Bracket"
+      startsOpen={under || over}
+      summary={
+        <>
+          <span className="mr-1.5 text-xs">Estimated</span>
+          <Icon aria-hidden className={cn("size-3.5 shrink-0", under ? "text-warning" : over ? "text-destructive" : "text-success")} />
+          {/* Never how the deck plays as a number: the words say where it stands against the bracket asked. */}
+          <span className="text-foreground">
+            {under ? "Under" : over ? "Over" : "Fits"} bracket {bracket.chosen}
+          </span>
+        </>
+      }
+      below={
+        <>
+          {/* "Under" is the power reading, from TopDeck.gg's tournament decks: credited wherever the word shows. */}
+          {under && !tournamentTargets && <TopDeckCredit />}
+          {/* On phones this is Review's only way to the combos, so it never hides behind the heading. */}
+          {combosAction && (
+            <Button type="button" variant="outline" size="lg" className="self-start" onClick={combosAction.onSelect}>
+              {combosAction.label}
+            </Button>
+          )}
+        </>
+      }
+    >
       {bracket.limits.length > 0 && <BracketLimitRows uses={bracket.limits} />}
-      {/* "Under" is the power reading, from TopDeck.gg's tournament decks. */}
-      {under && !tournamentTargets && <TopDeckCredit />}
       {over && find && <FindButton find={find} lineKey={BRACKET_LINE} label="Find a trade" className="self-start" />}
       {bracket.combos.length > 0 && <ComboList combos={bracket.combos} cards={cards} label="Combos in your deck" />}
-      {combosAction && (
-        <Button type="button" variant="outline" size="lg" className="self-start" onClick={combosAction.onSelect}>
-          {combosAction.label}
-        </Button>
-      )}
-    </section>
+    </ReviewDisclosure>
   );
 }

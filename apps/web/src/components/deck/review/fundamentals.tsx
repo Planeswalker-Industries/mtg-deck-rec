@@ -7,9 +7,10 @@ import { ChevronDown } from "lucide-react";
 import { cn } from "cn";
 import { FOCUS_RING, SUBSECTION_TITLE } from "@/lib/constants";
 import { CardStrip } from "./card-strip";
+import { ReviewDisclosure } from "./disclosure";
 import { FindButton, type Finder } from "./find-button";
 import { findLabel, landOdds, LANDS_LINE, LineIcon, lineDefinition, lineName, REMOVAL_ROLE_ID } from "./line-meta";
-import { lineStatus, RangeBar, rangeLabel, StatusNote } from "./range-bar";
+import { lineStatus, LineTally, RangeBar, StatusNote } from "./range-bar";
 
 /** The deck's cards counted in a line, for its row's detail. */
 export type CardsFor = (line: StatLine) => readonly DeckEntry[];
@@ -77,7 +78,7 @@ export function StatRow({
             line.value === 0 && <p className="text-sm">None in your deck yet.</p>
           )}
           <p className="text-sm">
-            <span className="font-mono">{line.value}</span> {minimum ? "sources" : "in your deck"} · {rangeLabel(line.target, minimum)}
+            <LineTally line={line} />
           </p>
           {off && find && (
             <FindButton find={find} lineKey={line.key} label={findLabel(line.label, status === "above")} className="self-start" />
@@ -130,7 +131,17 @@ function CoverageNote({ coverage }: { coverage: CoverageCounts }) {
   );
 }
 
-/** Lands and the jobs every deck needs, then (further down) basic lands and the card types. */
+/** "5 of 7 in range · 1 ignored": where a closed part stands. An ignored line is named apart, never counted in range. */
+function rangeSummary(lines: readonly StatLine[]): string {
+  const ignored = lines.filter((l) => l.state === "ignored").length;
+  const counted = lines.length - ignored;
+  const passed = lines.filter((l) => l.state === "ok").length;
+  return [counted > 0 ? `${passed} of ${counted} in range` : null, ignored > 0 ? `${ignored} ignored` : null]
+    .filter((part) => part !== null)
+    .join(" · ");
+}
+
+/** Lands and the jobs every deck needs, then (further down, closed until asked for) basic lands and the card types. */
 export function Fundamentals({
   report,
   part,
@@ -160,16 +171,20 @@ export function Fundamentals({
     if (line.key === REMOVAL_ROLE_ID && coverage) return <CoverageNote coverage={coverage} />;
     return null;
   };
+  const rows = <StatRows label={title} lines={lines} cardsFor={cardsFor} find={find} extraFor={extraFor} />;
+  if (!main) {
+    return (
+      <ReviewDisclosure title={title} summary={rangeSummary(lines)}>
+        {rows}
+      </ReviewDisclosure>
+    );
+  }
   return (
-    <section
-      data-tour={main ? "review.fundamentals" : undefined}
-      aria-labelledby={heading}
-      className="flex flex-col gap-2 border-t border-seam pt-4"
-    >
+    <section data-tour="review.fundamentals" aria-labelledby={heading} className="flex flex-col gap-2 border-t border-seam pt-4">
       <h3 id={heading} className={SUBSECTION_TITLE}>
         {title}
       </h3>
-      <StatRows label={title} lines={lines} cardsFor={cardsFor} find={find} extraFor={extraFor} />
+      {rows}
     </section>
   );
 }
