@@ -195,6 +195,8 @@ export const addInputSchema = z.object(
 export const cutInputSchema = z.object({ context: recContextSchema, limit }, request);
 /** A build (v24): the context's main cards are cards to keep; `fill` says what fills slots the collection can't. */
 export const buildInputSchema = z.object({ context: recContextSchema, fill: z.enum(['none', 'value']).optional() }, request);
+/** Commanders a collection suits (v57): the collection and nothing else. */
+export const discoverInputSchema: InputSchema<{ ownership: OwnershipInput }> = z.object({ ownership: ownershipSchema }, request);
 /** Fix's pool (v35): the deck, its bracket and its collection, as for adds and cuts. */
 export const fixInputSchema = z.object({ context: recContextSchema }, request);
 /** Most upgrades one request may ask for (v40): Finish shows five; the cap leaves room without scanning more. */

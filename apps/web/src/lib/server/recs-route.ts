@@ -1,5 +1,5 @@
 import { sessionCopies, type CollectionCopies } from "@mtg/core/collection";
-import type { ApiError, CardId, DeckId, RecContext, Result } from "@mtg/core/contract";
+import type { ApiError, CardId, DeckId, OwnershipInput, RecContext, Result } from "@mtg/core/contract";
 import { usableBudget } from "@mtg/core/scoring";
 import { parseInput, type InputSchema } from "@mtg/core/schemas";
 import { accountCollectionCopies, accountOwnedCardIds } from "./account-collection";
@@ -89,12 +89,36 @@ function withUsableBudget<I extends { context: RecContext }>(input: I): I {
  * visitor without the database until the budget renews (`knownRateLimit`). Invalid bodies still count. `bucket` names
  * the budget in `app_config.rate_limits`: the shared one for recommendations unless a route has its own.
  */
-export async function handleRecsRequest<I extends { context: RecContext }, T>(
+export function handleRecsRequest<I extends { context: RecContext }, T>(
   request: Request,
   schema: InputSchema<I>,
   run: (db: PublicClient, input: I, collection: CollectionCopies | null) => Promise<T>,
   unavailableMessage: string,
   bucket: RateLimitBucket = "recs",
+): Promise<Response> {
+  return handleOwnedRequest(request, schema, (db, input, collection) => run(db, withUsableBudget(input), collection), unavailableMessage, {
+    bucket,
+    ownershipOf: (input) => input.context.ownership,
+    facts: ({ context }) => ({ commanders: context.deck.commanders.length, deckCards: context.deck.cards.length }),
+  });
+}
+
+/** The flow under `handleRecsRequest`, for a request that names a collection without a deck (Discover). */
+export async function handleOwnedRequest<I, T>(
+  request: Request,
+  schema: InputSchema<I>,
+  run: (db: PublicClient, input: I, collection: CollectionCopies | null) => Promise<T>,
+  unavailableMessage: string,
+  {
+    bucket = "recs",
+    ownershipOf,
+    facts,
+  }: {
+    bucket?: RateLimitBucket;
+    ownershipOf: (input: I) => OwnershipInput | null;
+    /** Plain facts for the error ticket of a last try that failed. */
+    facts: (input: I) => Record<string, number>;
+  },
 ): Promise<Response> {
   const started = performance.now();
   const route = new URL(request.url).pathname.split("/").pop() ?? "unknown";
@@ -106,12 +130,12 @@ export async function handleRecsRequest<I extends { context: RecContext }, T>(
 
   const input = parseInput(schema, await request.json().catch(() => null));
   if (!input.ok) return errorResponse((await limit) ?? input.error);
-  const data = withUsableBudget(input.data);
+  const data = input.data;
 
   // Never rejects: every outcome is a response, so the budget check decides alone whether it is sent.
   const answer = async (): Promise<Response> => {
     try {
-      const { ownership } = data.context;
+      const ownership = ownershipOf(data);
       let collection = sessionCopies(ownership);
       if (ownership?.kind === "account") {
         // The pool or the ranking depends on the collection, so an account collection is read first.
@@ -130,9 +154,8 @@ export async function handleRecsRequest<I extends { context: RecContext }, T>(
         code: "UPSTREAM_UNAVAILABLE",
         shown: unavailableMessage,
         context: {
-          ownership: input.data.context.ownership?.kind ?? "none",
-          commanders: input.data.context.deck.commanders.length,
-          deckCards: input.data.context.deck.cards.length,
+          ownership: ownershipOf(data)?.kind ?? "none",
+          ...facts(data),
           attempts: attempt,
         },
       });

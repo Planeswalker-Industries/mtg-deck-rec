@@ -253,5 +253,9 @@
  * `DeckLinkSource`: it gains `mtgtop8`, `deckbox`, `edhrec` and `scryfall`, and loses
  * `moxfield`, whose links were never fetched. A deck whose site marks no commander comes back without one, so
  * MISSING_COMMANDER asks for it. Additive, but for the removed source.
+ *
+ * v57 (2026-12-23): commanders from a collection (approved by the owner's delegate, 2026-12-23). `RecsApi.discover`
+ * (POST /api/recs/discover) takes the collection alone and returns DiscoverResult: the owned commanders its cards suit
+ * (CommanderMatch), those the player has decks for apart, and how many were considered. Additive.
  */
-export const CONTRACT_VERSION = 56;
+export const CONTRACT_VERSION = 57;

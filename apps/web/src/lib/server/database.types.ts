@@ -3476,6 +3476,19 @@ export type Database = {
           isSetofReturn: true
         }
       }
+      serving_collection_commanders: {
+        Args: { p_owned: number[]; p_part?: number; p_parts?: number }
+        Returns: Json
+      }
+      serving_commander_matches: {
+        Args: {
+          p_key_ids: number[]
+          p_owned: number[]
+          p_popular?: number
+          p_signature?: number
+        }
+        Returns: Json
+      }
       serving_commander_pool: {
         Args: {
           p_allow_game_changers: boolean

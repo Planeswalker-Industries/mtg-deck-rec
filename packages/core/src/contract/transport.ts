@@ -2,6 +2,7 @@ import type { ExportFormat, FavoriteRef, SyncStatusRow, TagAdminRow } from './ac
 import type { CardDetail, CardRules, CardSummary, TagRef, CardSearchInput } from './cards';
 import type { CommanderCoverage, CommanderRequest } from './commander-requests';
 import type { ClientErrorReport } from './client-errors';
+import type { DiscoverResult } from './discover';
 import type { AffiliatePreference, AffiliateStore, StorePrices } from './shop';
 
 /** How a deck tool journey started (v42): a pasted or linked decklist, or a commander's build. */
@@ -51,7 +52,7 @@ import type {
 import type { OwnershipInput } from './recs';
 
 /**
- * Recommendation reads. Transport: Route Handlers POST /api/recs/{swap,add,cut,build,fix,upgrades}
+ * Recommendation reads. Transport: Route Handlers POST /api/recs/{swap,add,cut,build,fix,upgrades,discover}
  * (parallel requests, WAF rate-limited). Not Server Actions — those are dispatched serially.
  */
 export interface RecsApi {
@@ -75,6 +76,8 @@ export interface RecsApi {
    * or with no money left to spend. `limit` defaults to 5.
    */
   upgrades(input: { context: RecContext; limit?: number }): Promise<Result<UpgradesResult>>;
+  /** Commanders the player owns that their collection suits (v57), from the collection alone: no deck, bracket or budget. */
+  discover(input: { ownership: OwnershipInput }): Promise<Result<DiscoverResult>>;
 }
 
 /**

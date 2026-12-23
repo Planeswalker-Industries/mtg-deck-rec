@@ -118,6 +118,7 @@ export const realRecs: RecsApi = {
   cut: (input) => post("/api/recs/cut", input),
   build: (input) => post("/api/recs/build", input),
   upgrades: (input) => post("/api/recs/upgrades", input),
+  discover: (input) => post("/api/recs/discover", input),
 };
 
 export const realActions: ActionsApi = {

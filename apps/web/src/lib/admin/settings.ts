@@ -23,6 +23,8 @@ const MAX_HOURS = 720;
  * reads, so a value far past today's (250 and 400) defeats them.
  */
 const MAX_SERVING_CARDS = 2000;
+/** Parts one Discover request may split into: each is a database connection, so a handful. */
+const MAX_DISCOVER_PARTS = 16;
 /** Requests per window: far above any budget a visitor needs. */
 const MAX_RATE_LIMIT = 100_000;
 
@@ -35,7 +37,12 @@ const rateLimitsSchema = z.record(
 );
 
 /** The serving functions must take at least a whole deck. */
-const servingLimitsSchema = z.object({ deckCards: int(COMMANDER_DECK_SIZE, MAX_SERVING_CARDS), poolCards: int(1, MAX_SERVING_CARDS) });
+const servingLimitsSchema = z.object({
+  deckCards: int(COMMANDER_DECK_SIZE, MAX_SERVING_CARDS),
+  poolCards: int(1, MAX_SERVING_CARDS),
+  discoverParts: int(1, MAX_DISCOVER_PARTS),
+  matchCommanders: int(1, MAX_SERVING_CARDS),
+});
 
 const adminAlertsSchema = z
   .object({
