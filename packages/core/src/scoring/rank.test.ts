@@ -434,7 +434,7 @@ describe('the card grade in a learned ranker v5 (T131)', () => {
       expect(LEARNED_GRADE_FEATURES.map((_, i) => fitted[LEARNED_ADD_FEATURES_V2.length + i])).toEqual(
         LEARNED_GRADE_FEATURES.map((f) => gradeOf(id)[GRADE_KEYS[f]]),
       );
-      expect(score(id, 0.3)).toEqual(learnedAddBreakdown(fitted, learned));
+      expect(score(id, 0.3)).toEqual(learnedAddBreakdown(fitted, learned, null));
     }
   });
 

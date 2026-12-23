@@ -26,29 +26,6 @@ Deck journey · Owner, 2026-12-09: Combos stays when the deck is full; adding a 
 - [ ] **Full decks never reach Combos:** a deck that starts at 100 has no Add step, so Combos (inside Add) is never shown. Give full decks a way in (e.g. from Fix or Swap)
 - [ ] Add reaching 100 moves on to Combos by itself; check that hand-off once the above lands
 
-### T128: "Why this card" on learned scores
-
-Recommendations · Found 2026-12-07 reviewing zero-weight score inputs; display only, totals and ranking unchanged
-
-`learnedAddBreakdown` (`learned-adds.ts`) shows a component when its features pushed the card above the fit's average candidate, and stores the card's total in that component rather than the component's own value.
-
-- [ ] **Staple row reads backwards:** the fitted staple weight is negative on both live rows (v2 and v4), so "Widely printed: turns up in a lot of precons and reprints" shows on cards printed *less* than average (under the average staple score). Put the raw staple score in `components.staple` at weight 0 and give staple no row (`FEATURE_COMPONENT['staple score']` null)
-- [ ] **Staple tie-break reversed:** `byStaple` (`rank.ts`) reads `components.staple`, which on learned scores is the total or null, so exact ties put the less-printed card first in adds, builds and the journey (`use-deck-journey.ts`); the fix above fixes it
-- [ ] Unit tests on the breakdown with a negative-weight feature: no row for it, the raw staple score kept, `byStaple` puts the wider staple first
-
-### T068: Recommendation latency
-
-Backend / Performance · Absorbs T039
-
-Card pairs cost most: `serving_deck_affinity` is the slowest and largest read of an add.
-
-- [ ] Skip the card pairs for swaps while their `deck` weight is 0 (Swap still needs the EASE rows that read carries, so `serving_deck_affinity` needs a way to return them alone); the same argument lets Cuts skip `deck_ease_payload` if `affinity.lowAffinityCuts` is ever switched on
-- [ ] Compare Fix's hosted p95 with Add's (locally Fix runs within about 10% of Add and sends about 30 KB gzipped)
-- [ ] Skip `serving_commander_profile` while `skeleton.edhrecPrior` is off
-- [ ] The swap ladder's slot rung reads every legal card when there is no collection: about 300 ms locally for a card with no tags (Doc Ock, Sinister Scientist), cached for hours; an index or a stored card category would bring it down
-- [ ] Send an add only the pairs that point at its pool and neighbours, each card's row once; or cache each card's corpus pairs for days
-- [ ] Votes off the Server Action queue: every swipe's `castVote` and the 2 s `getCommanderRequest` poll delay Finish's Save. `POST /api/votes` with the `vote` rate-limit bucket and `castVoteInputSchema`, after `recs-route.ts` (the contract doesn't change); decide whether the poll moves too; measure Finish's Save after a fast Swap sitting, before and after
-
 ### T028: Index public deck pages
 
 Product / SEO · Decided (owner, 2026-10-20): public decks are indexed, behind a name filter

@@ -29,6 +29,7 @@ import {
 import {
   ADD_POOL_SIZE,
   BASIC_LAND_NAMES,
+  forbidsCombos,
   overBracket,
   bracketExclusions,
   buildDeck,
@@ -650,7 +651,8 @@ export async function getBuild(
 
 /**
  * Fix's pool (T086): the cards to bring in for each Deck stats line and every main-deck card to take out, scored by
- * the ranking adds and cuts use; `fixPool` then keeps each line's best. One round, and no more calls than adds make:
+ * the ranking adds and cuts use; `fixPool` then keeps each line's best. One round, and a second only at a bracket that
+ * forbids some combos, for those the pool could complete:
  * the deck's play rates come with the commanders' rows, and the deck's combos and card pairs are the ones adds read
  * (cuts read a subset of both). The client pairs the moves itself, so nothing here depends on what the player skipped.
  */
@@ -781,7 +783,8 @@ export async function getFix(
     pool.power = { cuts: bracket.rules.powerCuts, rates: Object.fromEntries(ids.map((id) => [id, bracket.catalog?.get(id)?.rate ?? 0])) };
   }
   pool.extraTurns = [...new Set([...context.deck.commanders, ...ids])].filter((id) => bracket.cards.extraTurns.has(id));
-  const reachable = await loadDeckCombos(db, ids, context.deck.commanders);
+  // Which combos the pool could complete is known only now, so this is a second round: skipped where none is forbidden.
+  const reachable = forbidsCombos(context.bracket, bracket.rules) ? await loadDeckCombos(db, ids, context.deck.commanders) : [];
   pool.forbidden = reachable
     .filter((c) => !c.templateNames.length && overBracket(c, context.bracket, bracket.rules))
     .map((c) => c.pieces.map((id) => id as CardId));
