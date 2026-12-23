@@ -101,6 +101,28 @@ test("skipping a commander nobody can read asks for one instead of taking the ne
   await expect(page.getByText("2 lines skipped", { exact: true })).toBeVisible();
 });
 
+test("Cancel on the name form leaves no Save to press until Upgrade is back", async ({ page }) => {
+  const recs = await openDeckbuilder(page);
+  // Watched from inside the page: the gap between Cancel and Upgrade is shorter than a click from here can hit reliably.
+  const pressable = await recs.evaluate(async (region) => {
+    const buttons = (name: string) =>
+      [...region.querySelectorAll<HTMLButtonElement>("button")].filter((b) => b.textContent?.trim() === name);
+    buttons("Cancel")[0]!.click();
+    const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+    let seen = 0;
+    // From the first frame on: until then the name form, with its own Save, is still in the page.
+    await nextFrame();
+    while (!region.querySelector('nav[aria-label="Deck upgrade steps"]')) {
+      seen += buttons("Save").filter((b) => !b.disabled).length;
+      await nextFrame();
+    }
+    return seen;
+  });
+  expect(pressable).toBe(0);
+  // The round's own Save works again once Upgrade is back.
+  await toDeckbuilder(page);
+});
+
 test("analyzes the sample deck, and the deckbuilder swaps a card for a replacement", async ({ page }) => {
   await page.goto("/upgrade");
   await page.getByRole("button", { name: "Use sample deck" }).click();

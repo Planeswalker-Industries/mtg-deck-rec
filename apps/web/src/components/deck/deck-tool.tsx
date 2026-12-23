@@ -1192,7 +1192,10 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
       return;
     }
     journey.restoreNext(held.round);
+    // The deck bar's Save stays on screen until Upgrade is back; pressed meanwhile, its name form would vanish with it.
+    setCommitting(true);
     await tool.commitText(held.text, { placement: held.placement });
+    setCommitting(false);
     setMode("upgrade");
   }
 
@@ -1572,6 +1575,7 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
                       router.push(deckUrl(deck.code));
                     }}
                     defaultOpen={saveAsked}
+                    disabled={committing}
                     original={tool.original}
                     beforeSave={async () => (editorHandle.current ? editorHandle.current.flush() : null)}
                     collection={source}

@@ -62,6 +62,7 @@ export function SaveDeckButton({
   bracket,
   onSaved,
   defaultOpen = false,
+  disabled = false,
   original,
   beforeSave,
   collection,
@@ -94,6 +95,8 @@ export function SaveDeckButton({
   onSaved: (deck: { deckId: DeckId; code: string; name: string }) => void;
   /** Opens on the name form, for when the player has already asked to save (the journey's Review). */
   defaultOpen?: boolean;
+  /** Save can't be pressed: the page is on its way back to Upgrade. */
+  disabled?: boolean;
   /** The deck the player brought, when the tool changed it: kept beside the saved deck as its original. */
   original?: DeckInput | undefined;
   /**
@@ -188,7 +191,7 @@ export function SaveDeckButton({
 
   if (!open) {
     return (
-      <Button type="button" size="sm" onClick={() => setOpen(true)}>
+      <Button type="button" size="sm" disabled={disabled} onClick={() => setOpen(true)}>
         Save
       </Button>
     );
