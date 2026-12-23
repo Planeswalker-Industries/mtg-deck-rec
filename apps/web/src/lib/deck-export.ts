@@ -1,11 +1,8 @@
-/** The file formats a saved deck downloads as, shared by the export route and the buttons that link to it. */
-export const DECK_EXPORT_FORMATS = ["txt", "csv"] as const;
+import { DECK_EXPORT_TARGETS, type DeckExportTargetId } from "@mtg/core/parse";
 
-export type DeckExportFormat = (typeof DECK_EXPORT_FORMATS)[number];
-
-export const isDeckExportFormat = (value: string | null): value is DeckExportFormat =>
-  (DECK_EXPORT_FORMATS as readonly string[]).includes(value ?? "");
+/** The destination a deck's `?format=` names, or undefined for one we don't write. */
+export const deckExportTarget = (format: string | null) => DECK_EXPORT_TARGETS.find((target) => target.id === format);
 
 /** Where a deck's download lives: beside its page, so the same visibility rules apply to both. */
-export const deckExportHref = (commanderSlug: string, code: string, format: DeckExportFormat): string =>
+export const deckExportHref = (commanderSlug: string, code: string, format: DeckExportTargetId): string =>
   `/decks/${encodeURIComponent(commanderSlug)}/${encodeURIComponent(code)}/export?format=${format}`;

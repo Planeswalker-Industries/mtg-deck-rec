@@ -191,6 +191,15 @@ describe('mock parseDeck', () => {
     expect(analysis.issues.map((i) => i.code)).toContain('OUTSIDE_COLOR_IDENTITY');
   });
 
+  it('leaves headings out of a list with quantities, and names those that are not ordinary ones', async () => {
+    const apis = createMockApis({ latencyMs: 0 });
+    const r = await apis.actions.parseDeck({
+      text: 'Commander\n1 Chulane, Teller of Tales\nRamp\n1 Sol Ring\nCyc Rift\n1 Birds of Paradise',
+    });
+    expect(r.ok && r.data.lines.map((l) => l.line.name)).toEqual(['Chulane, Teller of Tales', 'Sol Ring', 'Birds of Paradise']);
+    expect(r.ok && r.data.leftOut).toEqual(['Cyc Rift']);
+  });
+
   it('flags unknown cards as unresolved and withholds analysis', async () => {
     const apis = createMockApis({ latencyMs: 0 });
     const r = await apis.actions.parseDeck({ text: 'Commander\n1 Chulane, Teller of Tales\n\nDeck\n1 Not A Real Card' });
@@ -297,7 +306,13 @@ describe('mock cut and votes', () => {
     expect(r.data.myVote).toBe(1);
   });
 
-  it('refuses Moxfield URLs until authorized', async () => {
+  it('imports a link from a site we fetch, named after it', async () => {
+    const { apis } = await setup();
+    const r = await apis.actions.importDeckFromUrl({ url: 'https://deckbox.org/sets/42/' });
+    expect(r.ok ? [r.data.source, r.data.sourceUrl] : r.error).toEqual(['deckbox', 'https://deckbox.org/sets/42']);
+  });
+
+  it('refuses Moxfield URLs, which are never fetched', async () => {
     const { apis } = await setup();
     const r = await apis.actions.importDeckFromUrl({ url: 'https://moxfield.com/decks/abc123' });
     expect(r.ok ? null : r.error.code).toBe('UPSTREAM_NOT_AUTHORIZED');

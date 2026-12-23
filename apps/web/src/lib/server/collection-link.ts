@@ -1,5 +1,5 @@
 import type { ApiError } from "@mtg/core/contract";
-import { appendCsvPage, ARCHIDEKT_EXPORT_FIELDS, ARCHIDEKT_EXPORT_PAGE_SIZE, archidektExportPage } from "@mtg/core/parse";
+import { appendCsvPage, ARCHIDEKT_EXPORT_FIELDS, ARCHIDEKT_EXPORT_PAGE_SIZE, archidektExportPage, isEmptyExport } from "@mtg/core/parse";
 import { COLLECTION_MAX_IMPORT_ROWS } from "@/lib/constants";
 import { fetchShareLink } from "./share-import";
 import type { PublicClient } from "./supabase";
@@ -66,12 +66,17 @@ export async function fetchArchidektCollection(db: PublicClient, collectionId: n
     if (!exported) {
       return {
         ok: false,
-        error: { code: "UPSTREAM_UNAVAILABLE", message: "Archidekt didn't send a collection we could read. Export it as CSV and upload the file instead." },
+        error: {
+          code: "UPSTREAM_UNAVAILABLE",
+          message: "Archidekt didn't send a collection we could read. Export it as CSV and upload the file instead.",
+        },
       };
     }
 
     // Refused as soon as the size is known, rather than after downloading 50,000 rows the import would reject.
     if (exported.totalRows !== null && exported.totalRows > COLLECTION_MAX_IMPORT_ROWS) return tooLarge(exported.totalRows);
+
+    if (page === 1 && isEmptyExport(exported)) return emptyCollection();
 
     csv = appendCsvPage(csv, exported.csv);
     totalRows = exported.totalRows ?? totalRows;
@@ -81,6 +86,18 @@ export async function fetchArchidektCollection(db: PublicClient, collectionId: n
   // Still more at the cap: never hand back a silently shortened collection.
   if (lastPage >= ARCHIDEKT_MAX_PAGE) return tooLarge(totalRows);
   return { ok: true, data: { csv, nextPage: lastPage + 1, totalRows } };
+}
+
+/** An export with no rows. A private collection usually answers "not public" instead, but the player is told both. */
+function emptyCollection(): CollectionLinkResult {
+  return {
+    ok: false,
+    error: {
+      code: "NOT_FOUND",
+      message:
+        "That Archidekt collection is empty or isn't public. Open the link in a private browser window: if you can't see cards there, make the collection public in Archidekt, or export it as CSV and upload the file here.",
+    },
+  };
 }
 
 const count = (n: number) => n.toLocaleString("en-US");

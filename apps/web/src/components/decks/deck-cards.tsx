@@ -64,7 +64,7 @@ export function DeckCards({
   /** A copy of another player's deck that has since been deleted, noted in the Changelog. */
   clonedFromDeleted: boolean;
   groups: DeckPageData["groups"];
-  /** Copy and Download, icon only. */
+  /** Copy and the Export menu. */
   exportActions: ReactNode;
   /** The deck switches: the owner's Public and Built; a signed-in non-owner's locked Public; nothing signed out. */
   settings?: ReactNode;

@@ -240,7 +240,7 @@ export function CardFilters({
           role="search"
           aria-label={label}
           // The tools and the view controls keep their width; Colors and Cost take the middle, up to 22rem, and give way
-          // first on a tablet, so Copy and Download never stack.
+          // first on a tablet, so Copy and Export never stack.
           className="sticky top-0 z-20 grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 max-sm:hidden"
         >
           <div className="flex items-center gap-x-4">

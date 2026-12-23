@@ -1,34 +1,13 @@
-/** The sites whose collection share links the import box recognises. */
-export type CollectionLinkSource = 'archidekt' | 'manabox' | 'moxfield' | 'tcgplayer';
-
-/**
- * A pasted collection link. Only Archidekt links can be imported directly: Archidekt serves a public collection's
- * export to anyone. The others are recognised so the import can say how to export from that app instead of calling
- * the link unreadable — Moxfield's API needs authentication, and ManaBox and TCGplayer publish no share-link format
- * to build against.
- */
-export type CollectionLink = { source: 'archidekt'; collectionId: number } | { source: Exclude<CollectionLinkSource, 'archidekt'> };
-
 /** archidekt.com/collection/v2/642535, with or without the v2 segment, a trailing slash or query parameters. */
 const ARCHIDEKT_COLLECTION = /^https?:\/\/(?:www\.)?archidekt\.com\/collection\/(?:v2\/)?(\d+)\/?(?:[?#].*)?$/i;
 
-const OTHER_HOSTS: readonly [RegExp, Exclude<CollectionLinkSource, 'archidekt'>][] = [
-  [/^https?:\/\/(?:[a-z0-9-]+\.)*manabox\.app(?:[/?#]|$)/i, 'manabox'],
-  [/^https?:\/\/(?:[a-z0-9-]+\.)*moxfield\.com(?:[/?#]|$)/i, 'moxfield'],
-  [/^https?:\/\/(?:[a-z0-9-]+\.)*tcgplayer\.com(?:[/?#]|$)/i, 'tcgplayer'],
-];
-
 /**
- * The collection link the import box holds, when all it holds is one link. A link inside an export (a CSV column of
- * product URLs, say) is not a request to fetch anything, so anything more than a single URL is left to the parser.
+ * The collection an Archidekt link names, or null for any other address. Archidekt is the one site whose collections
+ * are imported from a link: it serves a public collection's export to anyone. `shareLink` knows the others.
  */
-export function collectionLink(text: string): CollectionLink | null {
-  const trimmed = text.trim();
-  if (trimmed === '' || /\s/.test(trimmed)) return null;
-  const archidekt = ARCHIDEKT_COLLECTION.exec(trimmed);
-  if (archidekt?.[1]) return { source: 'archidekt', collectionId: Number(archidekt[1]) };
-  for (const [host, source] of OTHER_HOSTS) if (host.test(trimmed)) return { source };
-  return null;
+export function archidektCollectionId(url: string): number | null {
+  const id = ARCHIDEKT_COLLECTION.exec(url)?.[1];
+  return id === undefined ? null : Number(id);
 }
 
 /**
@@ -72,6 +51,11 @@ export function archidektExportPage(body: unknown): ArchidektExportPage | null {
     totalRows: typeof totalRows === 'number' && Number.isFinite(totalRows) ? totalRows : null,
     more: moreContent === true,
   };
+}
+
+/** Whether a collection's first export page says it holds nothing: a header row at most, and no page after it. */
+export function isEmptyExport({ csv, totalRows, more }: ArchidektExportPage): boolean {
+  return !more && (totalRows === 0 || splitFirstLine(csv)[1].trim() === '');
 }
 
 /**

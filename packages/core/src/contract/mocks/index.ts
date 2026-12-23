@@ -62,7 +62,9 @@ import { COMMANDER_DECK_SIZE, needsCommanderPick } from '../../formats/commander
 import { companionBreaks, companionRule, companionTest, type CompanionCardFacts } from '../../formats/commander/companion';
 import { CURVE_TOP_MANA_VALUE } from '../../journey/deck-stats';
 import { deckSaveRows } from '../../journey/builder';
+import { SHARE_SITE_NAMES, shareLink } from '../../parse/deck-links';
 import { decklistText } from '../../parse/decklist-export';
+import { isOrdinaryHeading } from '../../parse/headings';
 import { cardQuantity, setCardQuantity } from '../../collection/edit';
 import { deckCoverage, sessionCopies, type CollectionCopies } from '../../collection';
 import { deckCoverageInputSchema, deckTooLong, MAX_COLLECTION_ROWS_PER_CALL, parseInput } from '../schemas';
@@ -348,6 +350,12 @@ const SECTION_HEADERS: Record<string, DeckSection> = {
 };
 const LINE = /^(?:(\d+)x?\s+)?(.+?)(?:\s+\(([A-Za-z0-9]+)\)(?:\s+(\S+))?)?$/;
 
+/** The pool's cards that open with the same word ("Sol Rimg": Sol Ring), where the server asks the trigram index. */
+const mockSuggestions = (name: string): CardSummary[] => {
+  const opening = `${name.toLowerCase().split(' ')[0]} `;
+  return [...byName.values()].filter((card) => card.name.toLowerCase().startsWith(opening)).slice(0, 3);
+};
+
 /** Deliberately naive; the real parser lives in packages/core/src/parse. */
 const mockParse = (text: string): ResolvedLine[] => {
   let section: DeckSection = 'main';
@@ -372,7 +380,7 @@ const mockParse = (text: string): ResolvedLine[] => {
       line,
       resolution: card
         ? { status: 'resolved', card, via: alchemy ? 'alchemy_mapped' : 'exact' }
-        : { status: 'unresolved', suggestions: [] },
+        : { status: 'unresolved', suggestions: mockSuggestions(name) },
     });
   }
   return out;
@@ -1104,21 +1112,30 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
 
     async parseDeck({ text }) {
       if (text.length > 20_000) return delay(fail('PAYLOAD_TOO_LARGE', 'Decklist exceeds 20 KB.'));
-      const lines = mockParse(text);
+      const read = mockParse(text);
+      // As the real parser does: a line without a quantity that is no card, in a list that has quantities, is a heading.
+      const numbered = read.filter((l) => /^\s*\d/.test(l.line.raw)).length;
+      const isHeading = (l: ResolvedLine) =>
+        l.resolution.status === 'unresolved' && !/^\s*\d/.test(l.line.raw) && numbered > 0 && numbered >= read.length - numbered;
+      const lines = read.filter((l) => !isHeading(l));
+      const leftOut = read.filter((l) => isHeading(l) && !isOrdinaryHeading(l.line.raw)).map((l) => l.line.raw.trim());
       const resolved = lines.every((l) => l.resolution.status === 'resolved');
       const deck = resolved ? deckFromLines(lines) : null;
       const tooLong = deck && deckTooLong(deck);
       if (tooLong) return delay({ ok: false, error: tooLong });
-      return delay(ok({ lines, analysis: deck ? analyzeWithLookups(deck) : null }));
+      return delay(ok({ lines, analysis: deck ? analyzeWithLookups(deck) : null, ...(leftOut.length > 0 ? { leftOut } : {}) }));
     },
 
     async importDeckFromUrl({ url }) {
-      if (/moxfield\.com\/decks\//i.test(url)) {
-        return delay(fail('UPSTREAM_NOT_AUTHORIZED', 'Moxfield import is not available yet. Paste the decklist text instead.'));
+      const link = shareLink(url);
+      if (link?.kind === 'export') {
+        return delay(
+          fail('UPSTREAM_NOT_AUTHORIZED', `${SHARE_SITE_NAMES[link.site]} links can't be imported. Paste the decklist text instead.`),
+        );
       }
-      if (!/archidekt\.com\/decks\/\d+/i.test(url)) return delay(fail('VALIDATION', 'Unsupported deck URL.'));
+      if (link?.kind !== 'deck') return delay(fail('VALIDATION', 'Unsupported deck URL.'));
       const lines = mockParse(mockDecklistText);
-      return delay(ok({ lines, analysis: analyzeWithLookups(deckFromLines(lines)), source: 'archidekt' as const, sourceUrl: url }), 600);
+      return delay(ok({ lines, analysis: analyzeWithLookups(deckFromLines(lines)), source: link.site, sourceUrl: link.sourceUrl }), 600);
     },
 
     async analyzeDeck({ deck }) {

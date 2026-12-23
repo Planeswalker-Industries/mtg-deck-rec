@@ -6,7 +6,7 @@ import { DeckList } from "@/components/decks/deck-list";
 import { CARD_BACK_SRC, DeckStack } from "@/components/decks/deck-tile";
 import { createAuthClient, getCurrentUser } from "@/lib/server/auth";
 import { listMyDecks } from "@/lib/server/saved-decks";
-import { BUILD_DECK_HREF, SEAL_BUTTON, SEAL_OUTLINE_BUTTON, PAGE_TITLE, SECTION_TITLE } from "@/lib/constants";
+import { BUILD_DECK_HREF, IMPORT_DECK_HREF, SEAL_BUTTON, SEAL_OUTLINE_BUTTON, PAGE_TITLE, SECTION_TITLE } from "@/lib/constants";
 import { Sheet, SHEET_STACK } from "@/components/ui/sheet";
 import { PageLoading } from "@/components/ui/page-loading";
 
@@ -34,10 +34,10 @@ export default function DecksPage() {
             <DeckCount />
           </Suspense>
         </div>
-        {/* The two ways to a new deck, side by side: bring a list, or start from a commander. */}
+        {/* The two ways to a new deck, side by side: bring one, or start from a commander. Upgrade is in the header. */}
         <div className="flex flex-wrap gap-2">
-          <Link href="/upgrade" className={SEAL_OUTLINE_BUTTON}>
-            Paste a decklist
+          <Link href={IMPORT_DECK_HREF as Route} className={SEAL_OUTLINE_BUTTON}>
+            Import a deck
           </Link>
           <Link href={BUILD_DECK_HREF as Route} className={SEAL_BUTTON}>
             Build a deck
@@ -75,7 +75,7 @@ async function SavedDecks() {
         <div>
           <h2 className={SECTION_TITLE}>No decks saved yet.</h2>
           <p className="mt-2 max-w-prose text-muted-foreground">
-            Paste a decklist to see what to add, cut and swap, or build one from a commander. Save it and it shows up here.
+            Import a deck you already play, or build one from a commander. Save it and it shows up here.
           </p>
         </div>
       </div>

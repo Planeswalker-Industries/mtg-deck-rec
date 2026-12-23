@@ -8,8 +8,9 @@ import {
   type OpenedDeck,
   type StoredRound,
 } from "@mtg/core/journey";
+import { isDeckLinkSource } from "@mtg/core/parse";
 import { deckBudgetSchema, MAX_DECK_NAME_CHARS, statChoicesSchema } from "@mtg/core/schemas";
-import type { ImportedFrom } from "@/components/deck/use-deck-tool";
+import type { ImportedFrom } from "@/lib/read-decklist";
 
 /** The deck from the player's last visit, kept in this browser only, so the tool opens where they left off. */
 export interface SavedDeck {
@@ -64,7 +65,7 @@ function readStored(): StoredDeck | null {
       imported === null ||
       (typeof imported === "object" &&
         imported !== undefined &&
-        ["archidekt", "moxfield"].includes((imported as Record<string, unknown>).source as string) &&
+        isDeckLinkSource((imported as Record<string, unknown>).source) &&
         typeof (imported as Record<string, unknown>).url === "string");
     const valid =
       typeof v.text === "string" &&

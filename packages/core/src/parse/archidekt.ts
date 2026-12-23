@@ -1,3 +1,5 @@
+import { isObject } from './linked-deck';
+
 /**
  * Archidekt deck API responses (GET https://archidekt.com/api/decks/:id/) turned into decklist text, so an imported deck
  * goes through the same parser and name resolution as a pasted one.
@@ -13,9 +15,6 @@ export interface ArchidektDecklist {
   /** "Commander" and "Deck" sections, one "quantity name" line per card. */
   text: string;
 }
-
-type Json = Record<string, unknown>;
-const isObject = (value: unknown): value is Json => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /** The deck id in an archidekt.com deck link, or null for anything else. */
 export function archidektDeckId(url: string): number | null {
@@ -42,7 +41,8 @@ export function archidektDecklist(body: unknown): ArchidektDecklist | null {
     const quantity = isObject(entry) ? entry.quantity : undefined;
     if (typeof name !== 'string' || typeof quantity !== 'number' || !Number.isInteger(quantity) || quantity < 1) return null;
 
-    const categories = isObject(entry) && Array.isArray(entry.categories) ? entry.categories.filter((c): c is string => typeof c === 'string') : [];
+    const categories =
+      isObject(entry) && Array.isArray(entry.categories) ? entry.categories.filter((c): c is string => typeof c === 'string') : [];
     // A card's first category decides where it lives, matching how Archidekt counts deck size.
     const primary = categories[0];
     if (primary !== undefined && excluded.has(primary)) continue;

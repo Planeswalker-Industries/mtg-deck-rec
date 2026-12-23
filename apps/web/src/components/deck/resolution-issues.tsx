@@ -1,13 +1,13 @@
 "use client";
 
-import type { DeckIssue, DeckIssueCode, ResolvedLine } from "@mtg/core/contract";
-import { CircleAlert } from "lucide-react";
+import type { DeckIssue, DeckIssueCode } from "@mtg/core/contract";
+import { ChevronDown, CircleAlert } from "lucide-react";
 import { cn } from "cn";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { ErrorText } from "@/components/ui/error-text";
 import { Sheet } from "@/components/ui/sheet";
 
 const issueCount = (n: number) => `${n} deck issue${n === 1 ? "" : "s"}`;
+const skippedCount = (n: number) => `${n} line${n === 1 ? "" : "s"} skipped`;
 const companionIssueCount = (n: number) => `${n} companion issue${n === 1 ? "" : "s"}`;
 
 /** A companion that doesn't qualify, or a card that breaks its condition (T126): errors, shown in red with an icon. */
@@ -33,38 +33,35 @@ export function DeckIssueItem({ issue }: { issue: DeckIssue }) {
  * exception, in a collapsed list of their own.
  */
 export function ResolutionIssues({
-  unresolved,
+  skipped,
   issues,
   hideIssues = false,
 }: {
-  unresolved: ResolvedLine[];
+  /** The pasted lines the player skipped or the reading left out as headings, named here because the deck is without them. */
+  skipped: readonly string[];
   issues: DeckIssue[];
   hideIssues?: boolean;
 }) {
   const listIssues = issues.length > 0 && !hideIssues;
   // The companion's issues outlast the analysis: nothing else on the tool says the companion can't be played.
   const companionIssues = hideIssues ? issues.filter((issue) => COMPANION_CODES.has(issue.code)) : [];
-  if (unresolved.length === 0 && !listIssues && companionIssues.length === 0) return null;
+  if (skipped.length === 0 && !listIssues && companionIssues.length === 0) return null;
 
   return (
     <div className="flex flex-col gap-3">
-      {/* Unmatched lines block recommendations, so they stay expanded. */}
-      {unresolved.length > 0 && (
-        <Alert variant="destructive">
-          <AlertTitle>
-            {unresolved.length} line{unresolved.length === 1 ? "" : "s"} didn&apos;t match a card
-          </AlertTitle>
-          <AlertDescription>
-            <ul className="list-disc pl-4">
-              {unresolved.map(({ line }) => (
-                <li key={line.lineNo}>
-                  Line {line.lineNo}: {line.raw.trim()}
-                </li>
-              ))}
-            </ul>
-            <p>Fix these lines and analyze again. Recommendations need every card matched.</p>
-          </AlertDescription>
-        </Alert>
+      {/* Collapsed as the issues are; the lines are the player's own words, so they are quoted as typed. */}
+      {skipped.length > 0 && (
+        <Sheet as="details" padding="bar" className="group text-sm">
+          <summary className="flex min-h-11 cursor-pointer items-center gap-1.5 font-semibold text-primary">
+            {skippedCount(skipped.length)}
+            <ChevronDown aria-hidden className="size-3.5 group-open:rotate-180" />
+          </summary>
+          <ul className="mt-2 list-disc pl-5 wrap-anywhere text-muted-foreground">
+            {skipped.map((line, i) => (
+              <li key={i}>{line}</li>
+            ))}
+          </ul>
+        </Sheet>
       )}
       {/* Deck issues are informational; collapsed so cards stay near the top. Each list is its own sheet on the table. */}
       {listIssues && (

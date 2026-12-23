@@ -9,10 +9,8 @@ import type {
   DeckBudget,
   DeckId,
   DeckInput,
-  ImportDeckUrlResult,
   OwnershipInput,
   OwnershipMode,
-  ParseDeckResult,
   RecContext,
   ResolvedLine,
   Result,
@@ -22,7 +20,7 @@ import type {
   SwapResult,
 } from "@mtg/core/contract";
 import { defaultIncludeGameChangers, isTournament, needsCommanderPick } from "@mtg/core/commander";
-import { withCommanders } from "@mtg/core/parse";
+import { applyLineFixes, decklistOf, skippedLines, withCommanders, type LineFixes } from "@mtg/core/parse";
 import {
   NO_PLACEMENT,
   appListed as appListedPlacement,
@@ -43,6 +41,7 @@ import { getApis } from "@/lib/api/client";
 import { ANY_DEFAULT_BUDGET, readBudgetPref } from "@/lib/budget-prefs";
 import { displayName } from "@/lib/cards";
 import { DEFAULT_START_BRACKET } from "@/lib/constants";
+import { readDecklist, type ImportedFrom } from "@/lib/read-decklist";
 import { clearSavedDeck, loadSavedDeck, saveDeck, updateSavedDeck, type SavedDeck } from "@/lib/saved-deck";
 import { SAMPLE_DECKLIST } from "@/lib/sample-deck";
 
@@ -63,14 +62,6 @@ const toAsync = <T>(r: Result<T>): Async<T> => (r.ok ? { status: "ready", data: 
  * cuts aren't asked for and the cut state stays idle; the Swap step asks for its own.
  */
 const hasCutStep = (deck: DeckInput) => phasesFor(deckSize(deck)).includes("cut");
-
-/** A lone link in the decklist box is imported instead of parsed. */
-const DECK_LINK = /^https?:\/\/\S+$/i;
-
-export interface ImportedFrom {
-  source: ImportDeckUrlResult["source"];
-  url: string;
-}
 
 /** What a submit produced: whether the decklist parsed, and the analysis when every line resolved. */
 export interface SubmitOutcome {
@@ -104,6 +95,8 @@ export interface SubmitOptions {
   appListed?: boolean;
   /** The round picks up the choices kept in this browser for this deck, as replaying the remembered deck does. */
   resume?: boolean;
+  /** The pasted lines skipped on the way to this text, which no longer has them; named once the deck is read. */
+  skipped?: readonly string[];
 }
 
 /**
@@ -131,22 +124,6 @@ export function changedOriginal(original: DeckInput | null, deck: DeckInput): De
 
 /** Steps of reloading recommendations after new play-rate data arrives. */
 export type RefreshStage = "rating" | "cuts" | "adds";
-
-/** Decklist text for resolved lines, so an imported deck can be edited like a pasted one. A companion keeps its block. */
-function decklistText(lines: readonly ResolvedLine[]): string {
-  const raw = (pick: (section: ResolvedLine["line"]["section"]) => boolean) =>
-    lines.filter((l) => pick(l.line.section)).map((l) => l.line.raw.trim());
-  const companion = raw((section) => section === "companion");
-  return [
-    "Commander",
-    ...raw((section) => section === "commander"),
-    "",
-    ...(companion.length > 0 ? ["Companion", ...companion, ""] : []),
-    "Deck",
-    ...raw((section) => section !== "commander" && section !== "companion"),
-    "",
-  ].join("\n");
-}
 
 /** A collection applied to suggestions: whose cards, and whether they are the only ones suggested or just come first. */
 interface CollectionUse {
@@ -263,6 +240,8 @@ export function useDeckTool(
   /** The printings the analysed lines name (v51), as of the last parse: saves send them, the tool shows their art. */
   const listedRef = useRef<ReadonlyMap<CardId, ListedPrinting>>(new Map());
   const listed = useMemo(() => listedPrintings(lines), [lines]);
+  /** The pasted lines this deck is read without: left out as headings, or skipped by the player (Skip, Skip all). */
+  const [skipped, setSkipped] = useState<readonly string[]>([]);
   const [analysis, setAnalysis] = useState<DeckAnalysis | null>(null);
   /** The decklist text `analysis` was read from: when the box no longer holds it, the analysis is out of date. */
   const [analyzedText, setAnalyzedText] = useState<string | null>(null);
@@ -559,7 +538,15 @@ export function useDeckTool(
    */
   async function submit(
     restore?: SavedDeck,
-    { keepOrigin = false, recs = true, persist: writeBack = true, placement, appListed = false, resume = false }: SubmitOptions = {},
+    {
+      keepOrigin = false,
+      recs = true,
+      persist: writeBack = true,
+      placement,
+      appListed = false,
+      resume = false,
+      skipped: skippedNow = [],
+    }: SubmitOptions = {},
   ): Promise<SubmitOutcome> {
     // Analyzing the remembered deck untouched keeps the choices it was saved with.
     const replay = restore ?? (restored !== null && restored.text === text ? restored : undefined);
@@ -569,19 +556,13 @@ export function useDeckTool(
     if (replay?.competitive !== undefined) trackCompetitive(replay.competitive);
     setRestored(null);
     setParse({ status: "loading" });
-    const deckText = replay?.text ?? text;
-    const input = deckText.trim();
-    const { actions } = getApis();
-    const r: Result<ParseDeckResult | ImportDeckUrlResult> = DECK_LINK.test(input)
-      ? await actions.importDeckFromUrl({ url: input })
-      : await actions.parseDeck({ text: deckText });
+    const r = await readDecklist(replay?.text ?? text);
     if (!r.ok) {
       setParse({ status: "error", message: r.error.message });
       return { parsed: false, analysis: null };
     }
-    const wasImported = "sourceUrl" in r.data;
-    const source = "sourceUrl" in r.data ? { source: r.data.source, url: r.data.sourceUrl } : (replay?.importedFrom ?? null);
-    const finalText = wasImported ? decklistText(r.data.lines) : deckText;
+    const source = r.data.importedFrom ?? replay?.importedFrom ?? null;
+    const finalText = r.data.text;
     // A deck from the box aims for the start form's Bracket; a deck the tool replays keeps the one it had.
     const bracket = replay !== undefined ? replay.bracketOverride : startBracket;
 
@@ -598,6 +579,7 @@ export function useDeckTool(
     setImportedFrom(source);
     setParse({ status: "ready", data: null });
     setLines(r.data.lines);
+    setSkipped([...skippedNow, ...r.data.leftOut]);
     listedRef.current = listedPrintings(r.data.lines);
     roundDeckRef.current = null;
     roundPlacementRef.current = null;
@@ -725,9 +707,33 @@ export function useDeckTool(
    * analysed as the player's deck.
    */
   function pickCommanders(picked: readonly CardId[]): Promise<SubmitOutcome> {
-    const nextText = decklistText(withCommanders(lines, picked));
+    const nextText = decklistOf(withCommanders(lines, picked));
     setText(nextText);
-    return submit({ text: nextText, bracketOverride, importedFrom });
+    return submit({ text: nextText, bracketOverride, importedFrom }, { skipped });
+  }
+
+  /**
+   * The unmatched lines, each fixed or skipped by the player: the list is read again as the same deck, keeping its
+   * name, choices and marks. The box and the lines stay as they are when it can't be read.
+   */
+  async function fixLines(fixes: LineFixes): Promise<SubmitOutcome> {
+    if (lines.every(({ line }) => fixes.get(line.lineNo) === null)) {
+      setParse({ status: "error", message: "No cards left in this list. Paste another one." });
+      setLines([]);
+      setSkipped([]);
+      return { parsed: false, analysis: null };
+    }
+    return submit(
+      {
+        text: applyLineFixes(lines, fixes),
+        bracketOverride,
+        importedFrom,
+        deckName,
+        statChoices: statChoicesRef.current,
+        placement: placementRef.current,
+      },
+      { skipped: [...skipped, ...skippedLines(lines, fixes)] },
+    );
   }
 
   /** Forgets the deck here and in this browser's storage. */
@@ -749,6 +755,7 @@ export function useDeckTool(
     setAnalyzedText(null);
     setParse({ status: "idle" });
     setLines([]);
+    setSkipped([]);
     listedRef.current = new Map();
     roundDeckRef.current = null;
     roundPlacementRef.current = null;
@@ -931,6 +938,7 @@ export function useDeckTool(
     refreshRecommendations,
     commitText,
     pickCommanders,
+    fixLines,
     originText,
     /** The deck the player brought, when the current deck differs from it: what a save keeps as its original. */
     original: analysis ? changedOriginal(originDeck, analysis.deck) : undefined,
@@ -943,6 +951,10 @@ export function useDeckTool(
     /** The listed printings of a deck's cards as of the latest parse, for a save (v51). */
     printingsFor: (deck: DeckInput) => deckPrintings(deck, listedRef.current),
     unresolvedLines: lines.filter((l) => l.resolution.status !== "resolved"),
+    /** True when the box was edited after `unresolvedLines` were read from it. */
+    linesOutdated: text !== analyzedText,
+    /** The pasted lines this deck is read without, as they were typed. */
+    skippedLines: skipped,
     analysis,
     /** Changes with each analysis (and Clear), not with settings. */
     round,

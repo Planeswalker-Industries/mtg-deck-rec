@@ -23,6 +23,7 @@ import {
   cutsNeeded,
   deckBeforeSwaps,
   deckKey,
+  deckEntriesFor,
   decklistFor,
   journeyReducer,
   listedPrintings,
@@ -43,6 +44,7 @@ import {
   type JourneyPhase,
   type JourneyState,
 } from "@mtg/core/journey";
+import type { DeckExportEntry } from "@mtg/core/parse";
 import { byStaple, isFrontLand, ownedOnly, type DeckEntry } from "@mtg/core/scoring";
 import { getApis } from "@/lib/api/client";
 import { loadJourney, saveJourney } from "@/lib/saved-deck";
@@ -889,6 +891,11 @@ export function useDeckJourney({
     return deck ? decklistFor(deck, (id) => cards.get(id)?.name ?? null, listedPrintings(lines)) : null;
   }
 
+  /** The same cards for the Export menu, with the printings their lines named. */
+  function resultEntries(): DeckExportEntry[] {
+    return deck ? deckEntriesFor(deck, (id) => cards.get(id)?.name ?? null, listedPrintings(lines)) : [];
+  }
+
   return {
     state,
     /** One choice, or several as one: Undo takes the lot back together (an auto-fix batch). */
@@ -1017,6 +1024,7 @@ export function useDeckJourney({
     restart,
     reload,
     resultText,
+    resultEntries,
   };
 }
 

@@ -31,7 +31,7 @@ import type {
   ResolveVia,
   StatTargets,
 } from "@mtg/core/contract";
-import { normalizeName, parseDecklist } from "@mtg/core/parse";
+import { normalizeName, parseDecklist, settleHeadings } from "@mtg/core/parse";
 import { resultWeigher, statTargetsFor, type ScoringConfig } from "@mtg/core/scoring";
 import { commanderShortName } from "../cards";
 import { loadBracketBasics } from "./brackets";
@@ -112,9 +112,12 @@ async function linePrintings(
   return found;
 }
 
-/** Parses pasted text and resolves every line against the card catalog. Analysis runs only when every line matched. */
+/**
+ * Parses pasted text and resolves every line against the card catalog. Analysis runs only when every line matched. Lines
+ * dropped as headings that may have been cards come back in `leftOut`.
+ */
 export async function resolveDecklist(db: PublicClient, text: string): Promise<ParseDeckResult> {
-  const { lines, commanderGuessed } = parseDecklist(text);
+  const { lines, dropped, commanderGuessed } = parseDecklist(text, { askForCommander: true });
   const inputs = [...new Set(lines.map((l) => normalizeName(l.name)))];
   if (inputs.length === 0) return { lines: [], analysis: null };
 
@@ -153,12 +156,16 @@ export async function resolveDecklist(db: PublicClient, text: string): Promise<P
     return { line: { ...line, flags: [...line.flags, "unresolved"] }, resolution: { status: "unresolved", suggestions: summaries } };
   });
 
+  // Headings and tokens go, a real card typed without a quantity stays, and a doubtful line is asked about.
+  const settled = settleHeadings(lineResolutions, commanderGuessed, (card) => cards.get(card.id)?.can_be_commander === true);
   // A headerless partner deck leads with both commanders: the second joins the first when the pair is legal.
-  const resolved = pairGuessedPartner(lineResolutions, commanderGuessed, (id) => {
+  const resolved = pairGuessedPartner(settled.lines, settled.commanderGuessed, (id) => {
     const row = cards.get(id);
     return row ? toCommanderFacts(row) : undefined;
   });
-  if (!resolved.every((l) => l.resolution.status === "resolved")) return { lines: resolved, analysis: null };
+  const leftOut = [...dropped, ...settled.dropped].sort((a, b) => a.lineNo - b.lineNo).map((l) => l.raw.trim());
+  const read = { lines: resolved, ...(leftOut.length > 0 ? { leftOut } : {}) };
+  if (resolved.length === 0 || !resolved.every((l) => l.resolution.status === "resolved")) return { ...read, analysis: null };
   const deck = deckFromLines(resolved);
   const [corpus, bracket, stats, rulesText] = await Promise.all([
     loadCommanderCorpus(db, deck.commanders),
@@ -166,7 +173,7 @@ export async function resolveDecklist(db: PublicClient, text: string): Promise<P
     loadStatInputs(db, deck.commanders, [...deck.commanders, ...deck.cards.map((c) => c.cardId)]),
     loadCompanionRulesText(db, deck, cards),
   ]);
-  return { lines: resolved, analysis: analyzeDeck(deck, cards, bracket, corpus, stats, rulesText) };
+  return { ...read, analysis: analyzeDeck(deck, cards, bracket, corpus, stats, rulesText) };
 }
 
 /** What the bracket estimate reads beyond the cards (T060): the rules, the cards they watch, the deck's combos. */

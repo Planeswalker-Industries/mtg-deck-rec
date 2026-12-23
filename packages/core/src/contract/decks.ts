@@ -5,7 +5,12 @@ import type { Bracket, CardId, ColorIdentity, CommanderKeyId, DeckId, Finish, Is
 
 export type DeckSection = 'commander' | 'main' | 'sideboard' | 'maybeboard' | 'companion';
 
-export type LineFlag = 'alchemy_mapped' | 'fuzzy' | 'ambiguous' | 'unresolved' | 'set_mismatch';
+/**
+ * v56: `heading` marks a line that is probably a heading ("Ramp") or a token and not a card, and `ambiguous` beside it one
+ * placed where a heading would be. Both are the parser's notes to the server, which settles them: a parsed deck's lines
+ * never carry them.
+ */
+export type LineFlag = 'alchemy_mapped' | 'fuzzy' | 'ambiguous' | 'unresolved' | 'set_mismatch' | 'heading';
 
 export interface ParsedLine {
   lineNo: number;
@@ -240,10 +245,19 @@ export interface ParseDeckResult {
   lines: ResolvedLine[];
   /** null until every line is resolved and a commander is known */
   analysis: DeckAnalysis | null;
+  /**
+   * v56: pasted lines left out of `lines` because they match no card and read as a heading or a token ("Cyc Rift" typed
+   * without a quantity in a list that has them), as pasted, so the player can be told. Ordinary headings ("Ramp") aren't
+   * listed. Absent when there are none, and for a link's deck, whose text the player never saw.
+   */
+  leftOut?: string[];
 }
 
+/** The sites whose deck links are fetched (`DECK_SITES` in `@mtg/core/parse`). */
+export type DeckLinkSource = 'archidekt' | 'mtgtop8' | 'deckbox' | 'edhrec' | 'scryfall';
+
 export interface ImportDeckUrlResult extends ParseDeckResult {
-  source: 'archidekt' | 'moxfield';
+  source: DeckLinkSource;
   sourceUrl: string;
 }
 

@@ -498,8 +498,8 @@ html[data-shuffling] [data-under-shroud] * {
    in the Deckbuilder (its data-deck-stats-dock names which). The page reserves its height below everything, the site
    footer included, so nothing ends behind it. --deck-stats-dock-height is the bar's height (no safe area: see
    deck-stats-footer.tsx); the deck tool and Deckbuilder also set --deck-stats-dock (that height, 0 where the rail
-   shows) for the swipe cards, the sticky Next bars and the Deckbuilder's scrolling halves. The widths are Tailwind's lg
-   and xl. */
+   shows) for the swipe cards, the sticky Next bars and the Deckbuilder's scrolling halves, and the body has it for the toasts,
+   which are portalled out of both. The widths are Tailwind's lg and xl. */
 :root {
   /* The bar's usual height, its button (min-h-12) and 1px top border: sticky bars sit flush on it, with no gap between.
      The bar sets this to its real height while it is on screen (`DeckStatsFooter`), for large text or a long line. */
@@ -509,12 +509,14 @@ html[data-shuffling] [data-under-shroud] * {
 @media (width < 64rem) {
   body:has([data-deck-stats-dock="lg"]) {
     padding-bottom: var(--deck-stats-dock-height);
+    --deck-stats-dock: var(--deck-stats-dock-height);
   }
 }
 
 @media (width < 80rem) {
   body:has([data-deck-stats-dock="xl"]) {
     padding-bottom: var(--deck-stats-dock-height);
+    --deck-stats-dock: var(--deck-stats-dock-height);
   }
 }
 
