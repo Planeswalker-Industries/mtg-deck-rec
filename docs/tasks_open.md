@@ -1,6 +1,6 @@
 # Open tasks
 
-Open work, most important first: the order is the priority. Importance is what a ticket does for players' experience and for affiliate conversions. A ticket holds only what is left to do. No checked boxes, state snapshots or history: git has those. A closed ticket becomes one sentence in [`tasks_closed.md`](tasks_closed.md). Ids are never reused; the next new id is T160. The admin panel's Tickets screen (`/admin/tickets`) reads both files, so keep the shapes below.
+Open work, most important first: the order is the priority. Importance is what a ticket does for players' experience and for affiliate conversions. A ticket holds only what is left to do. No checked boxes, state snapshots or history: git has those. A closed ticket becomes one sentence in [`tasks_closed.md`](tasks_closed.md). Ids are never reused; the next new id is T161. The admin panel's Tickets screen (`/admin/tickets`) reads both files, so keep the shapes below.
 
 - **Now**: in progress or next up.
 - **Next**: ready, after Now.
@@ -10,6 +10,20 @@ Open work, most important first: the order is the priority. Importance is what a
 A ticket is a `### Tnnn: Title` heading, one line `Area · note`, then what is left as `- [ ]` items or a short paragraph.
 
 ## Now
+
+### T160: Import and export between sites
+
+Decks and collections · Owner, 2026-12-23: move lists between Spell Chasm and other sites without editing text or needing their APIs
+
+- [ ] **Deck text:** every listed site's text reads with the right cards, commander and printings
+- [ ] **Files:** CSV, TSV and Magic Online `.dek` files keep their quantities, foils, languages and printings
+- [ ] **Fix or skip:** an unreadable line offers its closest names and Skip instead of stopping the deck
+- [ ] **Share links:** Deckstats, MTGTop8, Deckbox and EDHREC average decks import; ManaBox, AetherHub, Scryfall and TCGplayer are checked
+- [ ] **Export steps:** a link from a site we can't fetch shows how to export from it
+- [ ] **Export formats:** one format per destination, each accepted by the real site
+- [ ] **Export menu:** pick where a deck or collection is going
+- [ ] **Import on My decks:** save a deck from another site without the upgrade steps
+- [ ] **Sprint end:** review, build, e2e and tour check
 
 ### T130: Combos at 100 cards
 
