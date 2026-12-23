@@ -64,6 +64,43 @@ test("a list led by a card that can't be a commander asks for one, and the pick 
   await expect(picker).toHaveCount(0);
 });
 
+test("a line that matches no card is fixed with a tap or skipped, and the skipped one is named after", async ({ page }) => {
+  await page.goto("/upgrade");
+  await fillDecklist(
+    page,
+    ["Commander", "1 Chulane, Teller of Tales", "", "Deck", "1 Sol Rimgg", "1 Qzxwvk", "1 Arcane Signet", "1 Cultivate"].join("\n"),
+  );
+  await page.getByRole("button", { name: "Analyze deck" }).click();
+
+  const bad = page.getByRole("region", { name: "2 lines didn't match a card" });
+  await expect(bad.getByRole("listitem")).toHaveCount(2, { timeout: 60_000 });
+  await expect(page.getByRole("region", { name: "Recommendations" })).toHaveCount(0);
+  await bad.getByRole("button", { name: "Sol Ring for 1 Sol Rimgg", exact: true }).click();
+  // One left: the heading counts down, Skip all goes, and focus is on the line that is left.
+  const last = page.getByRole("region", { name: "1 line didn't match a card" });
+  await expect(last.getByRole("listitem")).toBeFocused();
+  await expect(last.getByRole("button", { name: "Skip all" })).toHaveCount(0);
+  await last.getByRole("button", { name: "Skip 1 Qzxwvk", exact: true }).click();
+
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Not now" })
+    .click({ timeout: 3_000 })
+    .catch(() => undefined);
+  await expect(page.getByRole("region", { name: "Recommendations" })).toBeVisible({ timeout: 60_000 });
+  await page.getByText("1 line skipped", { exact: true }).click();
+  await expect(page.getByText("1 Qzxwvk", { exact: true })).toBeVisible();
+});
+
+test("skipping a commander nobody can read asks for one instead of taking the next card", async ({ page }) => {
+  await page.goto("/upgrade");
+  await fillDecklist(page, ["Commander", "1 Qzxwvk", "", "Deck", "1 Chulane, Teller of Tales", "1 Sol Ring", "1 Jfpqx"].join("\n"));
+  await page.getByRole("button", { name: "Analyze deck" }).click();
+  await page.getByRole("button", { name: "Skip all" }).click({ timeout: 60_000 });
+  await expect(page.getByRole("region", { name: "Pick your commander" })).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByText("2 lines skipped", { exact: true })).toBeVisible();
+});
+
 test("analyzes the sample deck, and the deckbuilder swaps a card for a replacement", async ({ page }) => {
   await page.goto("/upgrade");
   await page.getByRole("button", { name: "Use sample deck" }).click();

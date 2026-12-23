@@ -207,13 +207,22 @@ export interface ParseDecklistResult {
   commanderGuessed: boolean;
 }
 
+export interface ParseDecklistOptions {
+  /**
+   * A Commander header with no card under it means the list names none, so the first card is not taken as it: the player
+   * is asked. `applyLineFixes` leaves one when the commander's line is skipped, and `linkedDecklist` when a
+   * site marks none. Off for the corpus's lists, which have nobody to ask.
+   */
+  askForCommander?: boolean;
+}
+
 /**
  * Parses decklist text from Arena, MTGO, Moxfield, Archidekt, MTGGoldfish, Deckstats, TappedOut and hand-written lists
  * into lines. Name resolution happens later, against the card catalog. The commander is the card under a Commander
  * header, else the one a mark on its own line names, else a short trailing block, else the first main-deck card:
  * headerless exports lead with it.
  */
-export function parseDecklist(text: string): ParseDecklistResult {
+export function parseDecklist(text: string, { askForCommander = false }: ParseDecklistOptions = {}): ParseDecklistResult {
   const rawLines = text.replace(/^\uFEFF/, '').split(/\r?\n/);
   const rows = readRows(rawLines);
   const cardRows = rows.flatMap((row) => (row.kind === 'card' ? [row] : []));
@@ -342,7 +351,8 @@ export function parseDecklist(text: string): ParseDecklistResult {
   // Still no commander: the first card is it (owner rule, 2026-12-01), unless it has more than one copy (a list led by
   // "5 Island"): no commander does, so the deck asks for one instead (T138).
   let commanderGuessed = false;
-  if (!commanderNamed()) {
+  const asked = askForCommander && rows.some((row) => row.kind === 'header' && row.section === 'commander');
+  if (!commanderNamed() && !asked) {
     const first = lines.find((l) => l.section === 'main' && !l.flags.includes('heading'));
     if (first && first.quantity === 1) {
       first.section = 'commander';

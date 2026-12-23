@@ -15,8 +15,6 @@ A ticket is a `### Tnnn: Title` heading, one line `Area · note`, then what is l
 
 Decks and collections · Owner, 2026-12-23: move lists between Spell Chasm and other sites without editing text or needing their APIs
 
-- [ ] **Fix or skip:** an unreadable line offers its closest names and Skip instead of stopping the deck
-- [ ] **Share links:** Deckstats, MTGTop8, Deckbox and EDHREC average decks import; ManaBox, AetherHub, Scryfall and TCGplayer are checked
 - [ ] **Export steps:** a link from a site we can't fetch shows how to export from it
 - [ ] **Export formats:** one format per destination, each accepted by the real site
 - [ ] **Export menu:** pick where a deck or collection is going

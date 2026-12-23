@@ -297,7 +297,13 @@ describe('mock cut and votes', () => {
     expect(r.data.myVote).toBe(1);
   });
 
-  it('refuses Moxfield URLs until authorized', async () => {
+  it('imports a link from a site we fetch, named after it', async () => {
+    const { apis } = await setup();
+    const r = await apis.actions.importDeckFromUrl({ url: 'https://deckstats.net/decks/42-Birds/' });
+    expect(r.ok ? [r.data.source, r.data.sourceUrl] : r.error).toEqual(['deckstats', 'https://deckstats.net/decks/42-Birds']);
+  });
+
+  it('refuses Moxfield URLs, which are never fetched', async () => {
     const { apis } = await setup();
     const r = await apis.actions.importDeckFromUrl({ url: 'https://moxfield.com/decks/abc123' });
     expect(r.ok ? null : r.error.code).toBe('UPSTREAM_NOT_AUTHORIZED');

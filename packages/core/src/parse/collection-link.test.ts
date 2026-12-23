@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseCollectionCsv } from './collection-csv';
-import { appendCsvPage, archidektExportPage, collectionLink } from './collection-link';
+import { appendCsvPage, archidektExportPage, collectionLink, isEmptyExport } from './collection-link';
 
 describe('collectionLink', () => {
   it.each([
@@ -75,5 +75,19 @@ describe('appendCsvPage', () => {
 
   it('adds nothing for an empty page', () => {
     expect(appendCsvPage(first, `${HEADER}\r\n`)).toBe(first);
+  });
+});
+
+describe('isEmptyExport', () => {
+  const page = { csv: 'Quantity,Name\r\n', totalRows: 0, more: false };
+
+  it('is an export with a header row at most', () => {
+    expect(isEmptyExport(page)).toBe(true);
+    expect(isEmptyExport({ ...page, csv: '', totalRows: null })).toBe(true);
+  });
+
+  it('is not one with a card, or with more to come', () => {
+    expect(isEmptyExport({ csv: 'Quantity,Name\r\n1,Sol Ring\r\n', totalRows: 1, more: false })).toBe(false);
+    expect(isEmptyExport({ ...page, totalRows: null, more: true })).toBe(false);
   });
 });
