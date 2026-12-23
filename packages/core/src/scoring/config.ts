@@ -187,8 +187,9 @@ export const scoringConfigSchema = z.object({
   /** Commanders a collection suits (`discover.ts`). Absent: Discover answers that nothing is set up. */
   discover: z
     .object({
-      /** Standard deviations above chance a commander stands out at: set by `cli eval:discover`, never by hand. */
+      /** What a commander needs to stand out (`DiscoverSettings`): from `cli eval:discover`, never by hand. */
       floor: z.number().min(0),
+      minShare: share,
       /** Decks a commander needs before its numbers are read. */
       minDecks: z.number().int().min(1),
     })

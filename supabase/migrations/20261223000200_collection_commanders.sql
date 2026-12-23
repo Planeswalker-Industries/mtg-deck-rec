@@ -8,8 +8,9 @@
 -- Rollback: drop both functions, then take `discover` out of app_config.scoring and `discoverParts` and
 -- `matchCommanders` out of app_config.serving_limits.
 
+-- floor and minShare: what `cli eval:discover` gives for a match that beats 90% of commanders set against real collections.
 update public.app_config
-   set value = jsonb_set(value, '{discover}', '{"floor": 3.5, "minDecks": 50}'::jsonb),
+   set value = jsonb_set(value, '{discover}', '{"floor": 3.15, "minShare": 0.3, "minDecks": 50}'::jsonb),
        updated_at = now()
  where key = 'scoring' and value -> 'discover' is null;
 

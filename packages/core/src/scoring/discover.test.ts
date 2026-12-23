@@ -72,11 +72,20 @@ describe('fitScore', () => {
 
 describe('rankCommanderFits', () => {
   it('orders by fit, marks what stands out and drops only what chance explains', () => {
-    const ranked = rankCommanderFits([fit(1, 6), fit(2, 20), fit(3, 30), fit(4, 5), fit(5, 1)], POOL, { floor: 3.5 });
+    const ranked = rankCommanderFits([fit(1, 6), fit(2, 20), fit(3, 30), fit(4, 5), fit(5, 1)], POOL, { floor: 3.5, minShare: 0 });
     expect(ranked.map((r) => [r.fit.keyId, r.standsOut])).toEqual([
       [3, true],
       [2, true],
       [1, false],
+    ]);
+  });
+
+  it('needs a fair share of an average deck too, without moving the order', () => {
+    const fits = [fit(1, 30, { ownedPlays: 640 }), fit(2, 20)];
+    const ranked = rankCommanderFits(fits, POOL, { floor: 3.5, minShare: 0.3 });
+    expect(ranked.map((r) => [r.fit.keyId, r.standsOut])).toEqual([
+      [1, false],
+      [2, true],
     ]);
   });
 
@@ -87,17 +96,17 @@ describe('rankCommanderFits', () => {
       fit(3, 26, { commanders: [5, 10] }),
       fit(4, 24, { commanders: [30] }),
     ];
-    expect(rankCommanderFits(fits, POOL, { floor: 0 }).map((r) => r.fit.keyId)).toEqual([1, 4]);
+    expect(rankCommanderFits(fits, POOL, { floor: 0, minShare: 0 }).map((r) => r.fit.keyId)).toEqual([1, 4]);
   });
 
   it('breaks ties by deck count, then key', () => {
     const fits = [fit(3, 20), fit(2, 20), fit(1, 20, { deckCount: 50 })];
-    expect(rankCommanderFits(fits, POOL, { floor: 0 }).map((r) => r.fit.keyId)).toEqual([2, 3, 1]);
+    expect(rankCommanderFits(fits, POOL, { floor: 0, minShare: 0 }).map((r) => r.fit.keyId)).toEqual([2, 3, 1]);
   });
 
   it('returns nothing for no commanders or an empty collection', () => {
-    expect(rankCommanderFits([], POOL, { floor: 0 })).toEqual([]);
-    expect(rankCommanderFits([fit(1, 0)], [], { floor: 3.5 })).toEqual([]);
+    expect(rankCommanderFits([], POOL, { floor: 0, minShare: 0 })).toEqual([]);
+    expect(rankCommanderFits([fit(1, 0)], [], { floor: 3.5, minShare: 0 })).toEqual([]);
   });
 });
 

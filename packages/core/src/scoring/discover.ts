@@ -5,9 +5,9 @@
  * (`commander_card_stats.synergy` above 0), each weighted by how much more. A collection suits a commander when it holds
  * more of that signature than a collection like it would hold by chance. "By chance" is read from the collection itself:
  * the share it owns of all cards about as widely played, in the commander's colours. So a big collection, or one full of
- * staples or of one colour, doesn't suit every commander, and one floor serves collections of any size.
+ * staples or of one colour, doesn't suit every commander.
  *
- * The score is internal: it orders commanders and says when none stands out. It is never shown.
+ * The score is internal: it orders commanders and helps say when one stands out. It is never shown.
  */
 
 /** Per band of play rate over all decks, one number: the bands `serving_collection_commanders` counts in. */
@@ -36,15 +36,22 @@ export interface OwnedPool {
   owned: number;
 }
 
+/**
+ * When a match stands out (`app_config.scoring.discover`): when it beats 90% of commanders, owned or not, set against real
+ * collections, on both counts. `cli eval:discover` derives both numbers. The score says a match isn't luck and the share
+ * that it isn't tiny: a few cards of a narrow theme can beat chance by far and still be 3 of a deck's 64.
+ */
 export interface DiscoverSettings {
-  /** A commander scoring under this doesn't stand out from chance (`app_config.discovery.floor`). */
+  /** The least score. */
   floor: number;
+  /** The least share of the commander's average deck the player owns, 0 to 1. */
+  minShare: number;
 }
 
 export interface RankedFit {
   fit: CollectionFit;
   score: number;
-  /** At or over the floor. The floor marks, it never removes: a commander under it is still listed, after these. */
+  /** At or over both of `DiscoverSettings`. They mark, they never remove or reorder. */
   standsOut: boolean;
 }
 
@@ -78,7 +85,7 @@ export function fitScore(fit: CollectionFit, chance: ByBand): number {
 }
 
 /**
- * The commanders whose cards the collection holds more of than chance, best first, those over the floor marked. Each commander card appears once, whichever side of a pair it is on, so one
+ * The commanders whose cards the collection holds more of than chance, best first, those that stand out marked. Each commander card appears once, whichever side of a pair it is on, so one
  * popular partner can't fill the list with its pairings. Ties go to the commander with more decks, then the lower key.
  */
 export function rankCommanderFits(fits: readonly CollectionFit[], pool: readonly OwnedPool[], settings: DiscoverSettings): RankedFit[] {
@@ -93,7 +100,7 @@ export function rankCommanderFits(fits: readonly CollectionFit[], pool: readonly
   const ranked = fits
     .map((fit) => {
       const score = fitScore(fit, chanceFor(fit));
-      return { fit, score, standsOut: score >= settings.floor };
+      return { fit, score, standsOut: score >= settings.floor && ownedShare(fit) >= settings.minShare };
     })
     // At or under chance there is nothing to say about the match.
     .filter(({ score }) => score > 0)
@@ -105,6 +112,9 @@ export function rankCommanderFits(fits: readonly CollectionFit[], pool: readonly
     return true;
   });
 }
+
+/** The share of the nonland cards in the commander's average deck that the player owns, 0 to 1. */
+export const ownedShare = (fit: Pick<CollectionFit, 'plays' | 'ownedPlays'>): number => (fit.plays > 0 ? fit.ownedPlays / fit.plays : 0);
 
 /** Nonland cards in an average deck of the commander's, and how many of them the player owns, in whole cards. */
 export function averageDeckOwned(fit: Pick<CollectionFit, 'plays' | 'ownedPlays' | 'deckCount'>): { owned: number; cards: number } {
