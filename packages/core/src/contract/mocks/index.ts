@@ -1400,6 +1400,11 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
       return delay(ok(null));
     },
 
+    // Step counts only feed the admin home too.
+    async recordStep() {
+      return delay(ok(null));
+    },
+
     // The mock visitor counts as signed in, so the pick round-trips as a signed-in one does.
     async getMyAffiliatePreferred() {
       return delay(ok({ signedIn: true, store: affiliatePreferred }));

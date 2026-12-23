@@ -1,6 +1,6 @@
 import type { WorkerScheduleFacts } from "@mtg/core/worker";
 import type { TicketBoard } from "@mtg/core/tickets";
-import type { CardSummary } from "@mtg/core/contract";
+import type { CardSummary, PlayerStep } from "@mtg/core/contract";
 /**
  * The admin area's own view model. It is deliberately not part of the frozen frontend/backend contract in
  * `@mtg/core/contract`: nothing public depends on these shapes, and the admin UI should be free to change without a
@@ -563,6 +563,43 @@ export interface AdminTrends {
   days: number;
   series: AdminTrendDay[];
   funnel: { journeys: number; takers: number; saves: number };
+}
+
+/** One UTC day's sessions that reached a step, for one combination of its two flags. */
+export interface AdminStepRow {
+  /** The UTC date, YYYY-MM-DD. */
+  day: string;
+  step: PlayerStep;
+  signedIn: boolean;
+  fromDiscovery: boolean;
+  sessions: number;
+}
+
+/** Accounts old enough to have had `afterDays`, and those last seen at least that long after. */
+export interface AdminReturnCohort {
+  afterDays: number;
+  /** By a first collection import, a first saved deck, or both (dated by the later). */
+  group: "imported" | "saved" | "both";
+  cohort: number;
+  returned: number;
+}
+
+/**
+ * `admin_step_counts`: the sessions that reached each step from a collection to a saved deck, and who came back. The
+ * steps are counted each on its own, so they are not one group followed through them.
+ */
+export interface AdminStepCounts {
+  days: number;
+  /** Every UTC date of the window, oldest first: a day with no row counted nothing. */
+  dates: string[];
+  rows: AdminStepRow[];
+  returns: {
+    /** The window the return figures are over, whatever `days` is. */
+    windowDays: number;
+    /** Sessions: signed-out imports, and browser collections used on a later day. Within 7 days only. */
+    signedOut: { imported: number; returned: number };
+    signedIn: AdminReturnCohort[];
+  };
 }
 
 /** How the error list orders tickets: the most recently seen, or the most occurrences. */

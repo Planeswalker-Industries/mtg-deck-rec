@@ -5,6 +5,7 @@ import type { CardId, CommanderKeyId, DeckId, PrintingId, TagId } from './ids';
 import type { OwnershipInput, RecBudget, RecContext, RecEvent, ScoreComponent, VoteContext } from './recs';
 import type { ClientErrorReport } from './client-errors';
 import type { JourneyStartKind } from './transport';
+import { PLAYER_STEPS, type StepCount } from './steps';
 import type { AffiliateStore } from './shop';
 import { CURVE_TOP_MANA_VALUE } from '../journey/deck-stats';
 import { TYPE_FILTERS } from '../scoring/add';
@@ -303,6 +304,11 @@ export const JOURNEY_START_KINDS = ['paste', 'build'] as const satisfies readonl
 
 export const recordJourneyStartInputSchema: InputSchema<{ kind: JourneyStartKind }> = z.object(
   { kind: z.enum(JOURNEY_START_KINDS) },
+  request,
+);
+
+export const recordStepInputSchema: InputSchema<StepCount> = z.object(
+  { step: z.enum(PLAYER_STEPS, { error: 'Invalid step.' }), fromDiscovery: z.boolean({ error: 'Invalid step.' }) },
   request,
 );
 

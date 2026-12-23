@@ -367,6 +367,14 @@ export const getAdminTrendsInputSchema: InputSchema<GetAdminTrendsInput> = z.obj
   mode: z.enum(ADMIN_REC_MODES).optional(),
 });
 
+export interface GetAdminStepsInput {
+  days: number;
+}
+
+export const getAdminStepsInputSchema: InputSchema<GetAdminStepsInput> = z.object({
+  days: z.int().min(1).max(ADMIN_TREND_MAX_DAYS).default(ADMIN_TREND_DAYS[0]),
+});
+
 export interface GetAdminHealthInput {
   hours: number;
 }

@@ -23,6 +23,7 @@ import {
   recContextSchema,
   recEventInputSchema,
   recEventsInputSchema,
+  recordStepInputSchema,
   buildInputSchema,
   deckCoverageInputSchema,
   fixInputSchema,
@@ -33,6 +34,7 @@ import {
   swapInputSchema,
   upgradesInputSchema,
 } from './schemas';
+import { PLAYER_STEPS } from './steps';
 import type { DeckInput } from './decks';
 import type { CardId } from './ids';
 
@@ -275,6 +277,22 @@ describe('recEventInputSchema (T065)', () => {
     expect(parseInput(recEventInputSchema, event({ components: { made_up: 1 }, kind: 'accepted', cardIds: [11], position: 0 })).ok).toBe(
       false,
     );
+  });
+});
+
+describe('recordStepInputSchema', () => {
+  it('takes every counted step', () => {
+    for (const step of PLAYER_STEPS) expect(parseInput(recordStepInputSchema, { step, fromDiscovery: false }).ok).toBe(true);
+  });
+
+  it('refuses an unknown step or a missing flag', () => {
+    expect(parseInput(recordStepInputSchema, { step: 'deck_deleted', fromDiscovery: false }).ok).toBe(false);
+    expect(parseInput(recordStepInputSchema, { step: 'deck_saved' }).ok).toBe(false);
+  });
+
+  it('keeps nothing else it is sent', () => {
+    const parsed = parseInput(recordStepInputSchema, { step: 'deck_saved', fromDiscovery: true, commanderId: 4, signedIn: true });
+    expect(parsed).toEqual({ ok: true, data: { step: 'deck_saved', fromDiscovery: true } });
   });
 });
 

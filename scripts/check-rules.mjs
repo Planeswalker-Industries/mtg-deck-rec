@@ -513,6 +513,14 @@ const colourRow = (token, what, copies) => ({
  */
 export const MIRRORS = [
   {
+    id: "player-steps",
+    what: "the steps from a collection to a saved deck that are counted",
+    places: [
+      { file: "packages/core/src/contract/steps.ts", pattern: /^export const PLAYER_STEPS = \[([^\]]*)\] as const;/m, normalize: listOf() },
+      { migration: /\bstep text not null check \(step in \(([^)]*)\)\)/, definition: sqlTable("step_counts"), normalize: listOf() },
+    ],
+  },
+  {
     id: "deck-cap",
     what: "the most lines a deck can list",
     places: [

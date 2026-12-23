@@ -54,6 +54,9 @@ things are. When it and the code disagree, the code wins and this file is fixed 
   straight from Scryfall's bulk files and the Tagger export (`card_stats` from `sync:printings`).
 - **Player data** (decks, collections, votes, `rec_events`, feedback) is written through security-definer functions
   keyed on `auth.uid()`.
+- **Step counts** (`step_counts`) are daily session counts of the way from a collection to a saved deck, with no player
+  in them: written by `record_step` from `/api/steps` (the browser's side is `lib/steps.ts`, once per session), read by
+  `admin_step_counts` for the admin home.
 - **`app_config`** holds every tunable: scoring weights, the fitted ranker rows, rate limits, the worker's schedule.
 - **Typesense** mirrors the catalog for search. `sync:typesense` fills it from `search_index_queue`; only
   `services/search-api` talks to it.
@@ -88,8 +91,8 @@ ranks in TypeScript with `@mtg/core/scoring`.
 learned row, with an error ticket, when the EASE settings don't match. The settings are cached per server instance for
 a minute (`config-cache.ts`).
 
-Swipe votes, rec events and deck coverage post to `/api/votes`, `/api/rec-events` and `/api/deck-coverage`, so that a
-Save never waits behind them (Server Actions run one at a time). These routes refuse a body not sent as JSON. Everything
+Swipe votes, rec events, step counts and deck coverage post to `/api/votes`, `/api/rec-events`, `/api/steps` and
+`/api/deck-coverage`, so that a Save never waits behind them (Server Actions run one at a time). These routes refuse a body not sent as JSON. Everything
 else the app does (saving decks, collections, feedback, admin) is a Server Action under `app/`, calling `lib/server/*`.
 
 ## Search

@@ -2315,6 +2315,30 @@ export type Database = {
           },
         ]
       }
+      step_counts: {
+        Row: {
+          day: string
+          from_discovery: boolean
+          sessions: number
+          signed_in: boolean
+          step: string
+        }
+        Insert: {
+          day: string
+          from_discovery: boolean
+          sessions?: number
+          signed_in: boolean
+          step: string
+        }
+        Update: {
+          day?: string
+          from_discovery?: boolean
+          sessions?: number
+          signed_in?: boolean
+          step?: string
+        }
+        Relationships: []
+      }
       store_prices: {
         Row: {
           card_id: number
@@ -3077,6 +3101,7 @@ export type Database = {
           report_page_path: string
         }[]
       }
+      admin_step_counts: { Args: { p_days?: number }; Returns: Json }
       admin_topdeck_overview: { Args: never; Returns: Json }
       admin_unmute_errors: { Args: { p_id: number }; Returns: undefined }
       admin_user_collection: { Args: { p_user_id: string }; Returns: Json }
@@ -3349,6 +3374,10 @@ export type Database = {
       }
       record_rec_latency: {
         Args: { p_ms: number; p_ok?: boolean; p_route: string }
+        Returns: undefined
+      }
+      record_step: {
+        Args: { p_from_discovery: boolean; p_signed_in: boolean; p_step: string }
         Returns: undefined
       }
       rename_deck: {

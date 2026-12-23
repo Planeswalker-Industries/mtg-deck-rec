@@ -6,6 +6,7 @@ import type {
   ListAdminAuditLogInput,
   ListAdminDecksInput,
   GetAdminTrendsInput,
+  GetAdminStepsInput,
   ListAdminCrawledDecksInput,
   ListAdminErrorTicketsInput,
   ListAdminFeedbackReportsInput,
@@ -26,6 +27,7 @@ import type {
   AdminAuditPage,
   AdminDeckPage,
   AdminTrends,
+  AdminStepCounts,
   AdminErrorTriage,
   AdminReportErrorTicket,
   AdminServiceHealth,
@@ -818,6 +820,17 @@ export async function getAdminTrends(db: AuthedClient, input: GetAdminTrendsInpu
   const { data, error } = await db.rpc("admin_daily_trends", { p_days: input.days, ...(input.mode ? { p_mode: input.mode } : {}) });
   if (error) throw asAdminError(error);
   return data as unknown as AdminTrends;
+}
+
+// ---------------------------------------------------------------------------
+// Collection to deck
+// ---------------------------------------------------------------------------
+
+/** Sessions per step per day over the window, and the return figures over the longest one. */
+export async function getAdminStepCounts(db: AuthedClient, input: GetAdminStepsInput): Promise<AdminStepCounts> {
+  const { data, error } = await db.rpc("admin_step_counts", { p_days: input.days });
+  if (error) throw asAdminError(error);
+  return data as unknown as AdminStepCounts;
 }
 
 // ---------------------------------------------------------------------------

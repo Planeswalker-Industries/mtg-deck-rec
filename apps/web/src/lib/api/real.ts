@@ -159,6 +159,7 @@ export const realActions: ActionsApi = {
   submitFeedback: (input) => callAction(() => submitFeedbackAction(input)),
   reportClientError: (input) => callAction(() => reportClientErrorAction(input)),
   recordJourneyStart: (input) => callAction(() => recordJourneyStartAction(input)),
+  recordStep: (input) => postWrite("/api/steps", input),
   getMyAffiliatePreferred: () => callAction(() => getMyAffiliatePreferredAction()),
   setMyAffiliatePreferred: (input) => callAction(() => setMyAffiliatePreferredAction(input)),
 };
