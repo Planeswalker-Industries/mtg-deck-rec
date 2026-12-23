@@ -3,8 +3,8 @@ import type { CollectionCopies } from "@mtg/core/collection";
 import {
   averageDeckOwned,
   cardsCovered,
-  DISCOVER_MATCHES,
-  listMatches,
+  commandersKey,
+  pickMatches,
   rankCommanderFits,
   type CollectionFit,
   type DiscoverSettings,
@@ -21,8 +21,6 @@ import { MISSING_FUNCTION } from "./steps";
 import type { PublicClient } from "./supabase";
 import { createAdminClient, type AdminClient } from "./supabase-admin";
 
-/** Commanders the player already has decks for: a short group after the new ones. */
-const BUILT_MATCHES = 6;
 /** Owned cards named as the reason for a match. */
 const SIGNATURE_CARDS = 5;
 /** Asked for beyond those, because a twin standing in for a card is not one the player can be told they own. */
@@ -115,8 +113,6 @@ const readFailed = (what: string, error: { code: string; message: string }): Err
 
 const NOT_SET_UP = "Discover isn't available yet. Build works with your collection meanwhile.";
 
-const commandersKey = (ids: readonly number[]) => [...ids].sort((a, b) => a - b).join("+");
-
 /** The commanders of the signed-in player's saved decks, as `commandersKey`s; empty when nobody is signed in. */
 async function savedCommanders(): Promise<Set<string>> {
   const db = await createAuthClient();
@@ -127,19 +123,6 @@ async function savedCommanders(): Promise<Set<string>> {
   const decks = await db.from("decks").select("commander_1, commander_2").eq("user_id", userId);
   if (decks.error) throw new Error(`Loading the player's commanders failed: ${decks.error.message}`);
   return new Set(decks.data.map((d) => commandersKey([d.commander_1, d.commander_2].filter((id): id is number => id !== null))));
-}
-
-/** The commanders a page shows: the best new ones, then the best of those the player has decks for. */
-export function pickMatches(ranked: readonly RankedFit[], built: ReadonlySet<string>): { fresh: RankedFit[]; built: RankedFit[] } {
-  const isBuilt = (r: RankedFit) => built.has(commandersKey(r.fit.commanders));
-  // Split first: a pair the player has built must not take the place of a new pairing with the same commander.
-  return {
-    fresh: listMatches(
-      ranked.filter((r) => !isBuilt(r)),
-      DISCOVER_MATCHES,
-    ),
-    built: listMatches(ranked.filter(isBuilt), BUILT_MATCHES),
-  };
 }
 
 /**

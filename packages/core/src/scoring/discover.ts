@@ -132,6 +132,28 @@ export function listMatches(ranked: readonly RankedFit[], limit: number): Ranked
   return [...listed.filter((r) => r.standsOut), ...listed.filter((r) => !r.standsOut)];
 }
 
+/** Commanders the player already has decks for that a page lists: a short group after the new ones. */
+export const DISCOVER_BUILT_MATCHES = 6;
+
+/** One commander, or a pair whichever way round, as a comparable value. */
+export const commandersKey = (ids: readonly number[]): string => [...ids].sort((a, b) => a - b).join('+');
+
+/**
+ * The commanders a page shows: the best new ones, then the best of those the player has decks for (`built`, as
+ * `commandersKey`s). Split before each list drops repeated commander cards, so a pair the player has built never takes the
+ * place of a new pairing with the same commander.
+ */
+export function pickMatches(ranked: readonly RankedFit[], built: ReadonlySet<string>): { fresh: RankedFit[]; built: RankedFit[] } {
+  const isBuilt = (r: RankedFit) => built.has(commandersKey(r.fit.commanders));
+  return {
+    fresh: listMatches(
+      ranked.filter((r) => !isBuilt(r)),
+      DISCOVER_MATCHES,
+    ),
+    built: listMatches(ranked.filter(isBuilt), DISCOVER_BUILT_MATCHES),
+  };
+}
+
 /** The share of the nonland cards in the commander's average deck that the player owns, 0 to 1. */
 export const ownedShare = (fit: Pick<CollectionFit, 'plays' | 'ownedPlays'>): number => (fit.plays > 0 ? fit.ownedPlays / fit.plays : 0);
 

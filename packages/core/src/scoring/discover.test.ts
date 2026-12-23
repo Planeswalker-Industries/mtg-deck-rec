@@ -3,8 +3,10 @@ import {
   averageDeckOwned,
   cardsCovered,
   chanceOfOwning,
+  commandersKey,
   fitScore,
   listMatches,
+  pickMatches,
   rankCommanderFits,
   type CollectionFit,
   type OwnedPool,
@@ -122,6 +124,28 @@ describe('listMatches', () => {
     const ranked = rankCommanderFits(fits, POOL, { floor: 3.5, minShare: 0.3 });
     expect(keys(listMatches(ranked, 2))).toEqual([2, 1]);
     expect(keys(listMatches(ranked, 1))).toEqual([1]);
+  });
+});
+
+describe('pickMatches', () => {
+  // A + B scores highest and is built; A + C is a new deck with the same commander.
+  const [A, B, C] = [10, 20, 30];
+  const ranked = rankCommanderFits([fit(1, 30, { commanders: [A, B] }), fit(2, 28, { commanders: [A, C] })], POOL, {
+    floor: 0,
+    minShare: 0,
+  });
+  const keys = ({ fresh, built }: ReturnType<typeof pickMatches>) => [fresh.map((r) => r.fit.keyId), built.map((r) => r.fit.keyId)];
+
+  it('keeps a new pairing whose commander is in a deck already built', () => {
+    expect(keys(pickMatches(ranked, new Set([commandersKey([A, B])])))).toEqual([[2], [1]]);
+  });
+
+  it('knows a built pair whichever way round it was saved', () => {
+    expect(keys(pickMatches(ranked, new Set([commandersKey([B, A])])))).toEqual([[2], [1]]);
+  });
+
+  it('shows one pairing per commander while none is built', () => {
+    expect(keys(pickMatches(ranked, new Set()))).toEqual([[1], []]);
   });
 });
 

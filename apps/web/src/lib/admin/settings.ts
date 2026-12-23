@@ -23,7 +23,7 @@ const MAX_HOURS = 720;
  * reads, so a value far past today's (250 and 400) defeats them.
  */
 const MAX_SERVING_CARDS = 2000;
-/** Commanders one Discover answer details (`DISCOVER_MATCHES` and `BUILT_MATCHES` in lib/server/discover.ts): fewer would drop some. */
+/** Commanders one Discover answer details (`DISCOVER_MATCHES` and `DISCOVER_BUILT_MATCHES` in @mtg/core/scoring): fewer would drop some. */
 const DISCOVER_SHOWN = 18;
 /** Parts one Discover request may split into: each is a database connection, so a handful. */
 const MAX_DISCOVER_PARTS = 16;
