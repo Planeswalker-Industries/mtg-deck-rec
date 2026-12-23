@@ -95,6 +95,16 @@ describe('parseDecklist: sections', () => {
     expect(lines.map((l) => l.section)).toEqual(['commander', 'main', 'main']);
   });
 
+  it('takes no first card for an empty Commander header when it can ask, and still does for the corpus', () => {
+    const text = 'Commander\n\nDeck\n1 Chulane, Teller of Tales\n1 Sol Ring';
+    const sections = (askForCommander: boolean) => parseDecklist(text, { askForCommander }).lines.map((l) => l.section);
+    expect(sections(true)).toEqual(['main', 'main']);
+    expect(sections(false)).toEqual(['commander', 'main']);
+    // A header with its card, or no header at all, reads the same either way.
+    for (const list of ['Commander\n1 Chulane, Teller of Tales\n\nDeck\n1 Sol Ring', '1 Chulane, Teller of Tales\n1 Sol Ring'])
+      expect(parseDecklist(list, { askForCommander: true })).toEqual(parseDecklist(list));
+  });
+
   it('skips sideboard lines when picking the first card as commander', () => {
     const { lines } = parseDecklist('SB: 1 Counterspell\n1 Chulane, Teller of Tales\n1 Sol Ring');
     expect(lines.map((l) => l.section)).toEqual(['sideboard', 'commander', 'main']);

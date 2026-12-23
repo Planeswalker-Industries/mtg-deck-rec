@@ -33,7 +33,7 @@ import {
   type JourneyPhase,
   type StatLine,
 } from "@mtg/core/journey";
-import { decklistFromFile } from "@mtg/core/parse";
+import { decklistFromFile, type LineFixes } from "@mtg/core/parse";
 import { capBlocksSpend, ownedModeFor } from "@mtg/core/scoring";
 import { missingFromCoverage } from "@mtg/core/shop";
 import { cn } from "cn";
@@ -51,6 +51,7 @@ import { readReviewView, writeReviewView, type ReviewView } from "@/lib/review-v
 import { PanelError } from "./panel-state";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Sheet, SHEET_STACK } from "@/components/ui/sheet";
+import { LineFixList } from "./line-fix-list";
 import { ResolutionIssues } from "./resolution-issues";
 import { ResumeDeckDialog } from "./resume-deck-dialog";
 import { CollectionOfferDialog } from "./collection-offer-dialog";
@@ -807,6 +808,7 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
    */
   async function analyze() {
     editorHandle.current?.discard();
+    fitsOnceRead.current = false;
     const outcome = await tool.submit();
     if (!outcome.parsed) return;
     // The admin home's usage numbers: a journey started from a pasted deck. A count, so a failure is let go.
@@ -823,8 +825,26 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
     if (outcome.parsed) startRound(outcome);
   }
 
+  /** "Fit it to my collection" read the list, so that is what follows once its unmatched lines are settled. */
+  const fitsOnceRead = useRef(false);
+
+  /** The unmatched lines are all fixed or skipped: the deck is read again and goes on as it would have. */
+  async function settleLines(fixes: LineFixes): Promise<boolean> {
+    const outcome = await tool.fixLines(fixes);
+    if (!outcome.parsed) return false;
+    const picks = outcome.analysis !== null && needsCommanderPick(outcome.analysis.issues);
+    if (fitsOnceRead.current && !picks) await fitRead(outcome);
+    else startRound(outcome);
+    return true;
+  }
+
   /** After a deck is read: the bracket and budget warnings, then the round. */
   function startRound(outcome: SubmitOutcome) {
+    // Lines that matched no card are settled first (`LineFixList`), under the box they came from.
+    if (outcome.lines?.some((l) => l.resolution.status !== "resolved")) {
+      setRoundHeld(false);
+      return;
+    }
     // A deck without a commander to play asks for one first (the picker); the warnings wait for the deck it picks.
     if (outcome.analysis && needsCommanderPick(outcome.analysis.issues)) {
       beginRound(outcome.analysis);
@@ -974,7 +994,12 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
    * basic lands, assumed owned) are kept, and the build fills the rest from the collection.
    */
   async function fitToCollection() {
-    const outcome = await tool.submit(undefined, { recs: false });
+    fitsOnceRead.current = true;
+    await fitRead(await tool.submit(undefined, { recs: false }));
+  }
+
+  /** The fit itself, once the list is read; nothing while a line of it matched no card. */
+  async function fitRead(outcome: SubmitOutcome) {
     if (!outcome.parsed || !outcome.analysis || !outcome.lines) return;
     const commanders = outcome.analysis.commanderKey.commanders;
     if (commanders.length === 0) return;
@@ -1577,8 +1602,11 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
             <PanelError message={tool.parse.message} />
           </Sheet>
         )}
+        {tool.unresolvedLines.length > 0 && (
+          <LineFixList key={tool.round} lines={tool.unresolvedLines} onSettled={settleLines} outdated={tool.linesOutdated} />
+        )}
         <ResolutionIssues
-          unresolved={tool.unresolvedLines}
+          skipped={tool.skippedLines}
           issues={analysis?.issues ?? []}
           hideIssues={Boolean(analysis && (context || pickingCommander))}
         />

@@ -348,6 +348,12 @@ const SECTION_HEADERS: Record<string, DeckSection> = {
 };
 const LINE = /^(?:(\d+)x?\s+)?(.+?)(?:\s+\(([A-Za-z0-9]+)\)(?:\s+(\S+))?)?$/;
 
+/** The pool's cards that open with the same word ("Sol Rimg": Sol Ring), where the server asks the trigram index. */
+const mockSuggestions = (name: string): CardSummary[] => {
+  const opening = `${name.toLowerCase().split(' ')[0]} `;
+  return [...byName.values()].filter((card) => card.name.toLowerCase().startsWith(opening)).slice(0, 3);
+};
+
 /** Deliberately naive; the real parser lives in packages/core/src/parse. */
 const mockParse = (text: string): ResolvedLine[] => {
   let section: DeckSection = 'main';
@@ -372,7 +378,7 @@ const mockParse = (text: string): ResolvedLine[] => {
       line,
       resolution: card
         ? { status: 'resolved', card, via: alchemy ? 'alchemy_mapped' : 'exact' }
-        : { status: 'unresolved', suggestions: [] },
+        : { status: 'unresolved', suggestions: mockSuggestions(name) },
     });
   }
   return out;
