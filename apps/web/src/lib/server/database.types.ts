@@ -2365,6 +2365,30 @@ export type Database = {
           },
         ]
       }
+      step_counts: {
+        Row: {
+          day: string
+          from_discovery: boolean
+          sessions: number
+          signed_in: boolean
+          step: string
+        }
+        Insert: {
+          day: string
+          from_discovery: boolean
+          sessions?: number
+          signed_in: boolean
+          step: string
+        }
+        Update: {
+          day?: string
+          from_discovery?: boolean
+          sessions?: number
+          signed_in?: boolean
+          step?: string
+        }
+        Relationships: []
+      }
       store_prices: {
         Row: {
           card_id: number
@@ -3167,6 +3191,7 @@ export type Database = {
           report_page_path: string
         }[]
       }
+      admin_step_counts: { Args: { p_days?: number }; Returns: Json }
       admin_topdeck_overview: { Args: never; Returns: Json }
       admin_unmute_errors: { Args: { p_id: number }; Returns: undefined }
       admin_user_collection: { Args: { p_user_id: string }; Returns: Json }
@@ -3443,6 +3468,10 @@ export type Database = {
         Args: { p_ms: number; p_ok?: boolean; p_route: string }
         Returns: undefined
       }
+      record_step: {
+        Args: { p_from_discovery: boolean; p_signed_in: boolean; p_step: string }
+        Returns: undefined
+      }
       rename_deck: {
         Args: { p_deck_id: string; p_name: string }
         Returns: undefined
@@ -3567,6 +3596,23 @@ export type Database = {
           isOneToOne: false
           isSetofReturn: true
         }
+      }
+      serving_collection_commander_count: {
+        Args: { p_owned: number[] }
+        Returns: number
+      }
+      serving_collection_commanders: {
+        Args: { p_owned: number[]; p_part?: number; p_parts?: number }
+        Returns: Json
+      }
+      serving_commander_matches: {
+        Args: {
+          p_key_ids: number[]
+          p_owned: number[]
+          p_popular?: number
+          p_signature?: number
+        }
+        Returns: Json
       }
       serving_commander_pool: {
         Args: {

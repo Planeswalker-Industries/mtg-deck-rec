@@ -36,7 +36,14 @@ import { withCollectionWrite } from "@/lib/collection-lock";
 import { safeNextPath } from "@/lib/safe-path";
 import { COLLECTION_VISTA } from "@/lib/landing-art";
 import { PageHero } from "@/components/ui/page-hero";
-import { COLLECTION_MAX_IMPORT_ROWS, MAX_COLLECTION_PASTE_CHARS, SEAL_BUTTON, SEAL_OUTLINE_BUTTON, TEXT_LINK } from "@/lib/constants";
+import {
+  COLLECTION_MAX_IMPORT_ROWS,
+  DISCOVER_HREF,
+  MAX_COLLECTION_PASTE_CHARS,
+  SEAL_BUTTON,
+  SEAL_OUTLINE_BUTTON,
+  TEXT_LINK,
+} from "@/lib/constants";
 import { ErrorText } from "@/components/ui/error-text";
 import { TextLimitCount, useTextLimit } from "@/components/ui/text-limit";
 import {
@@ -50,6 +57,7 @@ import {
 import { notifyCollectionChanged, useCollectionSource, type PendingMove } from "./use-collection-source";
 import { useCollectionParser } from "./use-collection-parser";
 import { reportClientError } from "@/lib/client-error-report";
+import { countStep } from "@/lib/steps";
 import { EXPORT_SITES_TEXT, linkAdvice } from "@/lib/import-guides";
 import { MAX_COLLECTION_ROWS_PER_CALL } from "@mtg/core/schemas";
 
@@ -119,6 +127,7 @@ const LINK = cn(TEXT_LINK, "font-semibold");
 export function CollectionTool() {
   const params = useSearchParams();
   const next = params.get("next");
+  const fromDiscovery = next !== null && safeNextPath(next, "/upgrade") === DISCOVER_HREF;
   // `ifEmpty`: the deck tool's "Upload a collection" sends players here after signing in; one whose account already
   // has a collection goes straight back.
   const ifEmpty = params.get("ifEmpty") === "1";
@@ -195,8 +204,10 @@ export function CollectionTool() {
     const current = () => id === importRun.current;
     setProblem(null);
     setSuccess(null);
+    countStep("import_started", { fromDiscovery });
     try {
       if (!(await importing(current)) || !current()) return;
+      countStep("import_succeeded", { fromDiscovery });
       onSaved?.();
       notifyCollectionChanged();
     } catch (error) {
@@ -676,6 +687,9 @@ function CollectionSummary({
   success: string | null;
   next: string | null;
 }) {
+  // Where an import goes on to: back to the deck the player came from, else on to what the cards can build.
+  const nextPath = next === null ? null : safeNextPath(next, "/upgrade");
+  const deckHref = success && nextPath !== null && nextPath !== DISCOVER_HREF ? (nextPath as Route) : null;
   return (
     <section aria-labelledby="collection-summary" className="flex flex-col gap-4 border-t border-seam pt-4">
       <h2 id="collection-summary" className="sr-only">
@@ -712,15 +726,21 @@ function CollectionSummary({
           )}
         </details>
       )}
-      {/* Browse is the page's seal; back to a deck the player came from takes it after an import. Clearing lives in the
-          collection page's settings, behind a confirmation. */}
+      {/* Browse is the page's seal. After an import, Discover takes it, unless the player came from a deck: going back
+          stays first then, with Discover after it. Clearing lives in the collection page's settings, behind a
+          confirmation. */}
       <div className="flex flex-wrap items-center gap-2">
-        {success && next !== null && (
-          <Link href={safeNextPath(next, "/upgrade") as Route} className={SEAL_BUTTON}>
+        {deckHref && (
+          <Link href={deckHref} className={SEAL_BUTTON}>
             Back to your deck
           </Link>
         )}
-        <Link href="/collection" className={success && next !== null ? SEAL_OUTLINE_BUTTON : SEAL_BUTTON}>
+        {success && (
+          <Link href={DISCOVER_HREF as Route} className={deckHref ? SEAL_OUTLINE_BUTTON : SEAL_BUTTON}>
+            See what you can build
+          </Link>
+        )}
+        <Link href="/collection" className={success ? SEAL_OUTLINE_BUTTON : SEAL_BUTTON}>
           Browse your collection
         </Link>
         <Link href="/upgrade" className={buttonVariants({ size: "lg", variant: "outline" })}>

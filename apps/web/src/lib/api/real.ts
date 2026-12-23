@@ -1,6 +1,8 @@
 import type { ActionsApi, CardSummary, CatalogApi, RecsApi, Result } from "@mtg/core/contract";
 import { callAction, offline } from "./call-action";
 import { startWarmUp } from "./warm-up";
+import { pickedFromDiscover } from "@/lib/discover-pick";
+import { countStep } from "@/lib/steps";
 import { RECS_ATTEMPT_HEADER, RECS_ATTEMPTS, RECS_RETRY_DELAYS_MS } from "@/lib/constants";
 import {
   deleteCollectionAction,
@@ -126,6 +128,7 @@ export const realRecs: RecsApi = {
   cut: (input) => post("/api/recs/cut", input),
   build: (input) => post("/api/recs/build", input),
   upgrades: (input) => post("/api/recs/upgrades", input),
+  discover: (input) => post("/api/recs/discover", input),
 };
 
 export const realActions: ActionsApi = {
@@ -150,7 +153,12 @@ export const realActions: ActionsApi = {
   setCollectionPrintingChoice: (input) => callAction(() => setCollectionPrintingChoiceAction(input)),
   getMyCollectionArt: () => callAction(() => getMyCollectionArtAction()),
   setCollectionArt: (input) => callAction(() => setCollectionArtAction(input)),
-  saveDeck: (input) => callAction(() => saveDeckAction(input)),
+  saveDeck: async (input) => {
+    const result = await callAction(() => saveDeckAction(input));
+    // Here, so that every screen's save counts once it is stored; a save over an open deck is an edit, not a new deck.
+    if (result.ok && !input.deckId) countStep("deck_saved", { fromDiscovery: pickedFromDiscover(input.deck.commanders) });
+    return result;
+  },
   openSavedDeck: (input) => callAction(() => openSavedDeckAction(input)),
   renameDeck: (input) => callAction(() => renameDeckAction(input)),
   duplicateDeck: (input) => callAction(() => duplicateDeckAction(input)),
@@ -168,6 +176,7 @@ export const realActions: ActionsApi = {
   submitFeedback: (input) => callAction(() => submitFeedbackAction(input)),
   reportClientError: (input) => callAction(() => reportClientErrorAction(input)),
   recordJourneyStart: (input) => callAction(() => recordJourneyStartAction(input)),
+  recordStep: (input) => postWrite("/api/steps", input),
   getMyAffiliatePreferred: () => callAction(() => getMyAffiliatePreferredAction()),
   setMyAffiliatePreferred: (input) => callAction(() => setMyAffiliatePreferredAction(input)),
   getMyTours: () => callAction(() => getMyToursAction()),

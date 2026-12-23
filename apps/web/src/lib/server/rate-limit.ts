@@ -6,6 +6,7 @@ import type { PublicClient } from "./supabase";
 export type RateLimitBucket =
   | "recs"
   | "fix"
+  | "discover"
   | "deck"
   | "deck_write"
   | "import"
@@ -76,7 +77,14 @@ export async function checkRateLimit(db: PublicClient, bucket: RateLimitBucket, 
   // hammering the site can't turn each refused request into a ticket write. A browser's own reports are left out:
   // their budget running out is the flood guard working, and logging it would be one more write per flood.
   if (bucket !== "client_error") {
-    logError({ area: `rateLimit.${bucket}`, error: refusal.message, level: "warning", code: refusal.code, shown: refusal.message, context: { bucket, retryAfterSec: data } });
+    logError({
+      area: `rateLimit.${bucket}`,
+      error: refusal.message,
+      level: "warning",
+      code: refusal.code,
+      shown: refusal.message,
+      context: { bucket, retryAfterSec: data },
+    });
   }
   return refusal;
 }

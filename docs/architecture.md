@@ -59,6 +59,9 @@ things are. When it and the code disagree, the code wins and this file is fixed 
   from its cards too (`tokens` in `lib/collection-store.ts`).
 - **Player data** (decks, collections, votes, `rec_events`, feedback) is written through security-definer functions
   keyed on `auth.uid()`.
+- **Step counts** (`step_counts`) are daily session counts of the way from a collection to a saved deck, with no player
+  in them: written by `record_step` from `/api/steps` (the browser's side is `lib/steps.ts`, once per session), read by
+  `admin_step_counts` for the admin home.
 - **`app_config`** holds every tunable: scoring weights, the fitted ranker rows, rate limits, the worker's schedule.
 - **Typesense** mirrors the catalog for search. `sync:typesense` fills it from `search_index_queue`; only
   `services/search-api` talks to it.
@@ -87,14 +90,20 @@ ranks in TypeScript with `@mtg/core/scoring`.
 | `swap` | `serving_swap_candidates`, `serving_deck_affinity`, `serving_cards` | `rankSwaps`, with `swapGuard` (which reads `serving_deck_combos`) as its bracket check | `scoring` alone; with `ease.enabled`, `learned_ranker_deck` + EASE, scored without the outgoing card |
 | `fix` | as `add` | `rankCuts`, `rankAdds`, `fixPool` | `scoring` alone; with `ease.enabled`, `learned_ranker_deck` + EASE |
 | `build` | `serving_build_pool`, `serving_cards` | `buildDeck` (`scoring/build.ts`) | `scoring.build.scorer` per mode (collection, all cards); `learned_ranker` |
+| `discover` | `serving_collection_commanders` (in parts at once), `serving_commander_matches`, the cards' rows | `rankCommanderFits` (`scoring/discover.ts`) | `scoring.discover` |
 | `upgrades` | the `cut` step, then each weak card's cached `swap` (two rounds) | `pickUpgrades` (`@mtg/core/shop`) | as `cut` and `swap` |
+
+`discover` takes a collection and no deck, so it runs under `handleOwnedRequest`, the flow `handleRecsRequest` is built on,
+and it reads in three rounds, not one: which commanders to show is known only once every owned one is ranked. Its page
+(`components/discover/`) links each match to Build with `collection=on`. `cli eval:discover` measures the ranking and
+derives `scoring.discover`'s numbers.
 
 `selectDeckScoring` (`lib/server/scoring-config.ts`) picks the row for Add, Swap and Fix and falls back to the base
 learned row, with an error ticket, when the EASE settings don't match. The settings are cached per server instance for
 a minute (`config-cache.ts`).
 
-Swipe votes, rec events and deck coverage post to `/api/votes`, `/api/rec-events` and `/api/deck-coverage`, so that a
-Save never waits behind them (Server Actions run one at a time). These routes refuse a body not sent as JSON. Everything
+Swipe votes, rec events, step counts and deck coverage post to `/api/votes`, `/api/rec-events`, `/api/steps` and
+`/api/deck-coverage`, so that a Save never waits behind them (Server Actions run one at a time). These routes refuse a body not sent as JSON. Everything
 else the app does (saving decks, collections, feedback, admin) is a Server Action under `app/`, calling `lib/server/*`.
 
 ## Search
@@ -111,7 +120,7 @@ broken; every caller then reads Postgres instead. Card search, card and commande
 | `schemas` (`contract/schemas.ts`) | The zod schemas for every network input |
 | `formats/commander/` | Commander rules: colour identity, eligibility, partners and companions, brackets, deck validation |
 | `parse/` | Decklist and collection parsers and exporters for each site and file format. `deck-links.ts` says what a pasted link is (`shareLink`) and holds the sites decks are fetched from (`DECK_SITES`), each with its reader; the web app's `lib/server/share-import.ts` makes the request. `pending-save.ts` is a new deck's save, sent at once or kept in the browser through sign-in |
-| `scoring/` | Ranking for every step (`rank.ts`), Build (`build.ts`), learned and EASE scores, budgets, stat targets, the evaluation metrics |
+| `scoring/` | Ranking for every step (`rank.ts`), Build (`build.ts`), the commanders a collection suits (`discover.ts`), learned and EASE scores, budgets, stat targets, the evaluation metrics |
 | `journey/` | The deck journey's state (Fix, room, mana base, deck stats, Assemble, the builder) and the words for a change: what it means, Review's verdict and issues, removal coverage (mass removal told apart by kind from rules text, `sweepers.ts`), Deck impact, comparison sentences, why a correction's card is part of its problem (`correction-reason.ts`). Phase `fix` is Review on screen, phase `review` is Finish |
 | `collection/` | Ownership, availability, coverage and shortfall against a collection |
 | `search/` | The search API client, documents and aliases |

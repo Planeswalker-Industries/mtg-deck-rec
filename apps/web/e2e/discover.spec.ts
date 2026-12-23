@@ -1,0 +1,105 @@
+import { expect, test, type Page } from "./fixtures";
+
+/** Matching an import's cards, then reading them against every commander, on a cold server. */
+const READ_WAIT_MS = 30_000;
+/** A build on a cold server. */
+const BUILD_WAIT_MS = 90_000;
+/** An import, a read and a build in one test, each on a cold server. */
+const JOURNEY_TEST_MS = 180_000;
+/** Chulane and enough of his colors for him to stand out in the mocks' small catalog. */
+const COLLECTION = [
+  "1 Chulane, Teller of Tales",
+  "1 Sol Ring",
+  "1 Arcane Signet",
+  "1 Cultivate",
+  "1 Counterspell",
+  "1 Swords to Plowshares",
+].join("\n");
+/** The deck tool's "Use my collection", remembered in this browser. */
+const COLLECTION_MODE_KEY = "mtg-deck-rec:owned-only";
+
+async function importCollection(page: Page, text: string) {
+  await page.getByLabel("Collection import", { exact: true }).fill(text);
+  await page.getByRole("button", { name: "Import collection", exact: true }).click();
+  await expect(page.getByRole("status").getByText("Imported your collection")).toBeVisible({ timeout: READ_WAIT_MS });
+}
+
+/** The steps the page reports from here on, as "step" or "step+discover". */
+function stepsOf(page: Page): string[] {
+  const steps: string[] = [];
+  page.on("request", (request) => {
+    if (!request.url().endsWith("/api/steps")) return;
+    const { step, fromDiscovery } = request.postDataJSON() as { step: string; fromDiscovery: boolean };
+    steps.push(fromDiscovery ? `${step}+discover` : step);
+  });
+  return steps;
+}
+
+test.setTimeout(JOURNEY_TEST_MS);
+
+test("a new visitor goes from home through an import and a match to a built deck", async ({ page }) => {
+  const steps = stepsOf(page);
+  await page.goto("/");
+  await page
+    .getByRole("link", { name: /^Discover from Collection/ })
+    .first()
+    .click();
+  await expect(page.getByRole("heading", { level: 1, name: "What can you build?" })).toBeVisible();
+  await page.getByRole("link", { name: "Import your collection" }).click();
+  await importCollection(page, COLLECTION);
+
+  // Back to Discover is the one way on: no "Back to your deck" for a player who came from no deck.
+  const summary = page.getByRole("region", { name: "Saved collection" });
+  await expect(summary.getByRole("link", { name: "Back to your deck" })).toHaveCount(0);
+  await summary.getByRole("link", { name: "See what you can build" }).click();
+
+  const match = page.getByRole("listitem").filter({ has: page.getByRole("link", { name: "Chulane, Teller of Tales", exact: true }) });
+  await expect(match).toBeVisible({ timeout: READ_WAIT_MS });
+  await expect(match.getByText(/^\d+ of \d+ typical nonland cards owned$/)).toBeVisible();
+
+  await match.getByRole("link", { name: "Build this deck" }).click();
+  await expect(page).toHaveURL(/\/build\?commander=chulane-teller-of-tales&collection=on$/);
+  // The linked commander is looked up in the database, which holds no cards in CI: there the picker opens empty.
+  if (!process.env.E2E_LOCAL_DATA) return;
+  await page.getByRole("button", { name: "Build deck" }).click({ timeout: READ_WAIT_MS });
+  await expect(page.getByRole("region", { name: "Your built deck" })).toBeVisible({ timeout: BUILD_WAIT_MS });
+
+  expect(steps).toEqual([
+    "discover_opened",
+    "import_started+discover",
+    "import_succeeded+discover",
+    "matches_viewed",
+    "commander_selected+discover",
+    "build_finished+discover",
+  ]);
+});
+
+test("a Discover build uses the collection for that visit only, whatever the switch was left at", async ({ page }) => {
+  await page.goto("/collection/import");
+  await importCollection(page, COLLECTION);
+  await page.evaluate((key) => localStorage.setItem(key, "off"), COLLECTION_MODE_KEY);
+
+  await page.goto("/build?commander=chulane-teller-of-tales&collection=on");
+  await expect(page.getByRole("switch", { name: "Use my collection" })).toBeChecked({ timeout: READ_WAIT_MS });
+  await page.goto("/build");
+  await expect(page.getByRole("switch", { name: "Use my collection" })).not.toBeChecked({ timeout: READ_WAIT_MS });
+});
+
+test("a player who imports for a deck goes back to it first, and can still discover", async ({ page }) => {
+  await page.goto(`/collection/import?next=${encodeURIComponent("/upgrade?resume=round")}`);
+  await importCollection(page, COLLECTION);
+  const summary = page.getByRole("region", { name: "Saved collection" });
+  const ways = await summary.getByRole("link").allInnerTexts();
+  expect(ways.indexOf("Back to your deck")).toBeGreaterThanOrEqual(0);
+  expect(ways.indexOf("See what you can build")).toBe(ways.indexOf("Back to your deck") + 1);
+  await expect(summary.getByRole("link", { name: "See what you can build" })).toHaveAttribute("href", "/discover");
+});
+
+test("a collection without a commander says so and leads to more cards or the commander search", async ({ page }) => {
+  await page.goto("/collection/import");
+  await importCollection(page, "1 Sol Ring\n1 Cultivate");
+  await page.goto("/discover");
+  await expect(page.getByRole("heading", { name: "No commanders to compare yet" })).toBeVisible({ timeout: READ_WAIT_MS });
+  await expect(page.getByRole("link", { name: "Import more cards" })).toHaveAttribute("href", "/collection/import?next=%2Fdiscover");
+  await expect(page.getByRole("link", { name: "Search commanders" })).toHaveAttribute("href", "/build");
+});

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { Metadata, Route } from "next";
 import { Suspense } from "react";
-import { ArrowRight, Compass, ScrollText } from "lucide-react";
+import { ArrowRight, Compass, Library, ScrollText } from "lucide-react";
 import { cn } from "cn";
 import { Skeleton } from "@/components/ui/skeleton";
 import { HeroPile } from "@/components/home/hero-pile";
@@ -9,7 +9,7 @@ import { CommandersAndDecks } from "@/components/home/commanders-and-decks";
 import { HowItWorks } from "@/components/home/how-it-works";
 import { Sheet, SHEET_STACK } from "@/components/ui/sheet";
 import { getHomeShowcase } from "@/lib/server/recs-cache";
-import { BUILD_DECK_HREF, DISPLAY_TITLE, FOCUS_RING, HOME_SHOWCASE_SIZE, SEAL_LABEL, SECTION_TITLE } from "@/lib/constants";
+import { BUILD_DECK_HREF, DISCOVER_HREF, DISPLAY_TITLE, FOCUS_RING, HOME_SHOWCASE_SIZE, SEAL_LABEL, SECTION_TITLE } from "@/lib/constants";
 import { HOME_TITLE, SITE_DESCRIPTION } from "@/lib/seo-text";
 
 /*
@@ -23,15 +23,10 @@ export const metadata: Metadata = {
   alternates: { canonical: "/" },
 };
 
-/**
- * The two ways in. The commander path is the wax seal; the decklist path its brass-edged partner. `short` is the label
- * in the hero's narrow two-up row (`lg` to `xl`), where the icon and the line under it give way so the label fits on
- * one line.
- */
-const STARTS: { label: string; short: string; sub: string; href: Route; icon: typeof Compass; seal: boolean }[] = [
+/** The three ways in. The commander path is the wax seal; the decklist and collection paths its brass-edged partners. */
+const STARTS: { label: string; sub: string; href: Route; icon: typeof Compass; seal: boolean }[] = [
   {
     label: "Choose Commander",
-    short: "Choose Commander",
     sub: "Build by bracket or budget!",
     href: BUILD_DECK_HREF as Route,
     icon: Compass,
@@ -39,41 +34,41 @@ const STARTS: { label: string; short: string; sub: string; href: Route; icon: ty
   },
   {
     label: "Improve Decklist",
-    short: "Improve Decklist",
     sub: "Paste a list for instant upgrades!",
     href: "/upgrade",
     icon: ScrollText,
     seal: false,
   },
+  {
+    label: "Discover from Collection",
+    sub: "See what your cards can build!",
+    href: DISCOVER_HREF as Route,
+    icon: Library,
+    seal: false,
+  },
 ];
 
-/** Shown everywhere but the hero's narrow two-up row. */
-const FULL_ONLY = "lg:max-xl:hidden";
-
 /**
- * The two ways in, as a pair of buttons: in the hero and again under the closing line. In the hero (`compact`) they sit
- * in the text column beside the card pile: one under the other from `md`, too narrow there for two whole buttons; two
- * up from `lg` with the short labels alone; whole again from `xl`.
+ * The ways in: in the hero and again under the closing line. The commander seal takes a row of its own, the other two
+ * share the next where there is room for both labels on one line: from `md` under the closing line, and from `xl` in the
+ * hero (`compact`), whose text column is half the sheet.
  */
 function StartButtons({ compact = false, className }: { compact?: boolean; className?: string }) {
   return (
-    <ul className={cn("grid gap-3 sm:grid-cols-2", compact && "md:grid-cols-1 lg:grid-cols-2", className)}>
+    <ul className={cn("grid gap-3", compact ? "xl:grid-cols-2" : "md:grid-cols-2", className)}>
       {STARTS.map((start) => (
-        <li key={start.label}>
+        <li key={start.label} className={cn("flex flex-col", start.seal && (compact ? "xl:col-span-2" : "md:col-span-2"))}>
           <Link
             href={start.href}
             className={cn(
-              `${FOCUS_RING} group flex min-h-14 items-center gap-3 rounded-md px-4 py-2.5 transition-colors`,
+              `${FOCUS_RING} group flex min-h-14 flex-1 items-center gap-3 rounded-md px-4 py-2.5 transition-colors`,
               start.seal ? "seal" : "seal-outline",
             )}
           >
-            <start.icon aria-hidden className={cn("size-6 shrink-0", compact && FULL_ONLY)} strokeWidth={1.5} />
+            <start.icon aria-hidden className="size-6 shrink-0" strokeWidth={1.5} />
             <span className="flex min-w-0 flex-1 flex-col leading-tight">
-              <span className={cn(SEAL_LABEL, compact && FULL_ONLY)}>{start.label}</span>
-              {compact && <span className={cn(SEAL_LABEL, "hidden whitespace-nowrap lg:max-xl:inline")}>{start.short}</span>}
-              <span className={cn("text-xs", start.seal ? "text-(--paper-recessed)" : "text-muted-foreground", compact && FULL_ONLY)}>
-                {start.sub}
-              </span>
+              <span className={SEAL_LABEL}>{start.label}</span>
+              <span className={cn("text-xs", start.seal ? "text-(--paper-recessed)" : "text-muted-foreground")}>{start.sub}</span>
             </span>
             <ArrowRight aria-hidden className="size-4 shrink-0 transition-transform group-hover:translate-x-0.5" />
           </Link>
@@ -154,7 +149,7 @@ function CommandersAndDecksSkeleton() {
   );
 }
 
-/** The closing line on its own small sheet, with both ways in under it. */
+/** The closing line on its own small sheet, with the ways in under it. */
 function Closing() {
   return (
     <Sheet padding="feature" className="max-w-2xl text-center sm:mx-auto sm:w-full">

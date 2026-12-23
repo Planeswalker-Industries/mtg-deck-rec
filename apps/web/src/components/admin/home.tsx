@@ -31,7 +31,8 @@ import type { AdminDataProvider } from "./data-provider";
 import { Pill } from "./pill";
 import { SiteAlertSection } from "./site-alert-form";
 import { JOB_LABEL, LATEST_RUNS_QUERY, RunStatusPill, isLive, isStuck } from "./sync-runs";
-import { Sparkline } from "./trend-charts";
+import { Stat } from "./stat";
+import { StepPanel } from "./step-panel";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 
 /** Placeholder tiles while the site numbers load: one per stat. */
@@ -110,8 +111,6 @@ const SCHEDULE_QUERY = ["admin", "worker-schedule"] as const;
 /** Placeholder rows while the crawl sources load: as many as there are crawl sources today. */
 const CRAWL_SOURCE_COUNT = 2;
 
-/** Every stat and crawl row is a whole-item link, at least 44 px tall on a phone. */
-const ITEM_LINK = `${FOCUS_RING} group flex min-h-11 min-w-0 flex-col gap-0.5 rounded-md py-2`;
 /** A crawl source's row: the parent grid's two columns (name, then state and details), the whole row one link. */
 const CRAWL_ROW_LINK = `${FOCUS_RING} group col-span-2 grid min-h-11 grid-cols-subgrid gap-y-0.5 rounded-md py-2`;
 const SECTION = "flex min-w-0 flex-col gap-3 border-t border-seam pt-4";
@@ -136,6 +135,7 @@ export function AdminHome() {
       <NeedsAttention poll={poll} />
       <SiteAlertSection className={SECTION} />
       <SiteSection />
+      <StepPanel className={SECTION} />
       <WorkerSection poll={poll} />
       <SourcesSection poll={poll} />
     </div>
@@ -427,46 +427,6 @@ function SiteStats({ stats, series }: { stats: AdminSiteStats; series: AdminTren
       />
       <Stat label="Collections" value={stats.collections} detail={`${stats.importsLast7d.toLocaleString()} imports this week`} />
     </ul>
-  );
-}
-
-/** Where a stat leads: a screen of the admin app (a react-router path under its /admin basename). */
-type StatTarget = "/users" | "/accept-rates" | "/errors";
-
-function Stat({
-  label,
-  value,
-  detail,
-  to,
-  trend,
-  trendLabel,
-}: {
-  label: string;
-  /** Null while the trends it is summed from load. */
-  value: number | null;
-  detail?: string;
-  to?: StatTarget;
-  trend?: { days: string[]; values: number[] } | null;
-  trendLabel?: string;
-}) {
-  const body = (
-    <>
-      <span className={to ? "flex items-center gap-0.5 text-sm font-semibold text-primary" : "text-sm text-muted-foreground"}>
-        {label}
-        {to && <ChevronRight aria-hidden className="size-4 transition-transform group-hover:translate-x-0.5" />}
-      </span>
-      <span className="font-mono text-2xl leading-tight text-foreground">{value === null ? "–" : value.toLocaleString()}</span>
-      {trend && trendLabel && <Sparkline label={trendLabel} days={trend.days} values={trend.values} />}
-      {detail && <span className="text-xs text-muted-foreground">{detail}</span>}
-    </>
-  );
-  if (!to) return <li className="flex min-w-0 flex-col gap-0.5 py-2">{body}</li>;
-  return (
-    <li className="min-w-0">
-      <RouterLink to={to} className={ITEM_LINK}>
-        {body}
-      </RouterLink>
-    </li>
   );
 }
 

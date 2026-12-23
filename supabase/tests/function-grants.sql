@@ -14,7 +14,10 @@ with worker_only (fn) as (
          ('public.commander_request_json(public.commander_requests, text)'), ('public.commander_request_recent(integer)'),
          ('public.serving_commander_pool(integer, integer, smallint, integer[], boolean, integer[], integer)'),
          ('public.serving_partner_pool(integer, integer, smallint, integer[], boolean, integer[], integer)'),
-         ('public.precompute_substitutes(integer, integer)'), ('public.deck_public_locked(uuid)')
+         ('public.precompute_substitutes(integer, integer)'), ('public.deck_public_locked(uuid)'),
+         ('public.serving_collection_commander_count(integer[])'),
+         ('public.serving_collection_commanders(integer[], integer, integer)'),
+         ('public.serving_commander_matches(integer[], integer[], integer, integer)')
 )
 select chk(fn || ' runs for no API role',
            not has_function_privilege('anon', fn, 'execute') and not has_function_privilege('authenticated', fn, 'execute'))

@@ -264,5 +264,12 @@
  * `getMyTours` reads the tours a signed-in visitor has seen and their Tutorials switch (`profiles.tours_seen`,
  * `tours_on`), `addMyToursSeen` adds to the list and `setMyToursOn` sets the switch, emptying the list when it goes on.
  * New type TourPreferences. Additive.
+ *
+ * v59 (2026-12-23): commanders from a collection (approved by the owner's delegate, 2026-12-23). `RecsApi.discover`
+ * (POST /api/recs/discover) takes the collection alone and returns DiscoverResult: the owned commanders its cards suit
+ * (CommanderMatch), those the player has decks for apart, and how many were considered. Additive.
+ * Before release (owner's delegate, 2026-12-23): `ActionsApi.recordStep` (POST /api/steps) counts a browser session
+ * reaching a step from a collection to a saved deck (PlayerStep, StepCount), with no player, commander or card.
+ * Additive.
  */
-export const CONTRACT_VERSION = 58;
+export const CONTRACT_VERSION = 59;
