@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseDecklist } from './decklist';
-import { htmlText, linkedDecklist } from './linked-deck';
+import { elementBody, htmlText, linkedDecklist } from './linked-deck';
 
 describe('linkedDecklist', () => {
   it('writes text the decklist parser reads back, printings and finishes included', () => {
@@ -37,9 +37,17 @@ describe('linkedDecklist', () => {
 });
 
 describe('htmlText', () => {
-  it('drops tags and decodes entities, leaving ones it does not know', () => {
-    expect(htmlText('<b>Akroma&#39;s</b>&nbsp;Will &amp; Wind&#x27;s &bogus; &#99999999;')).toBe(
-      " Akroma's  Will & Wind's &bogus; &#99999999;",
-    );
+  it('decodes entities, leaving ones it does not know', () => {
+    expect(htmlText('Akroma&#39;s&nbsp;Will &amp; Wind&#x27;s &bogus; &#99999999;')).toBe("Akroma's Will & Wind's &bogus; &#99999999;");
+  });
+});
+
+describe('elementBody', () => {
+  it('reads the first element whose attributes match', () => {
+    const html = '<table class="a"><tr></tr></table><table class="b">two</table><table class="b">three</table>';
+    expect(elementBody(html, 'table', (attributes) => attributes.includes('"b"'))).toBe('two');
+    expect(elementBody(html, 'table', (attributes) => attributes.includes('"c"'))).toBeNull();
+    expect(elementBody('<table class="b">never closed', 'table', () => true)).toBeNull();
+    expect(elementBody('<table class="b"', 'table', () => true)).toBeNull();
   });
 });

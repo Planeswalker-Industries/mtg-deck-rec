@@ -9,9 +9,37 @@ export interface DekCard {
   sideboard: boolean;
 }
 
-/** Each `<Cards …>` tag's attributes. Quoted values may hold a `>`. */
-const CARD_TAG = /<Cards\b((?:"[^"]*"|'[^']*'|[^>"'])*)>/gi;
-const ATTRIBUTE = /([\w:]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
+const CARD_TAG_START = /<Cards\b/gi;
+/** What ends a stretch of a tag outside quotes. */
+const TAG_BREAK = /["'<>]/g;
+/** An attribute, or a word that is none, taken whole so that it isn't tried again from each of its letters. */
+const ATTRIBUTE = /([\w:]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'))?/g;
+
+/**
+ * Each `<Cards …>` tag's attributes. Quoted values may hold a `>`. A tag that never closes is passed over at the next
+ * `<`, so a broken file of any size is read once.
+ */
+function* cardTags(text: string): Generator<string> {
+  // Copies: a pattern with "g" keeps its place in the text on itself.
+  const starts = new RegExp(CARD_TAG_START);
+  const breaks = new RegExp(TAG_BREAK);
+  while (starts.exec(text)) {
+    const from = starts.lastIndex;
+    breaks.lastIndex = from;
+    for (let found = breaks.exec(text); found; found = breaks.exec(text)) {
+      const [mark] = found;
+      if (mark === '<') break;
+      if (mark === '>') {
+        yield text.slice(from, found.index);
+        starts.lastIndex = breaks.lastIndex;
+        break;
+      }
+      const close = text.indexOf(mark, breaks.lastIndex);
+      if (close < 0) break;
+      breaks.lastIndex = close + 1;
+    }
+  }
+}
 
 const ENTITIES: ReadonlyMap<string, string> = new Map(Object.entries({ amp: '&', quot: '"', apos: "'", lt: '<', gt: '>' }));
 
@@ -34,10 +62,11 @@ export const looksLikeDek = (text: string): boolean => /<Deck[\s>]/i.test(text) 
  */
 export function parseDek(text: string): DekCard[] {
   const cards: DekCard[] = [];
-  for (const [, attributes = ''] of text.matchAll(CARD_TAG)) {
+  for (const attributes of cardTags(text)) {
     const values = new Map<string, string>();
     for (const [, key = '', double, single] of attributes.matchAll(ATTRIBUTE)) {
-      values.set(key.toLowerCase(), decode(double ?? single ?? '').trim());
+      const value = double ?? single;
+      if (value !== undefined) values.set(key.toLowerCase(), decode(value).trim());
     }
     const name = values.get('name');
     if (!name) continue;

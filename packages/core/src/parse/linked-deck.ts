@@ -63,13 +63,38 @@ export const mainDeckSize = (cards: readonly LinkedCard[]) =>
 const NAMED_ENTITIES: Readonly<Record<string, string>> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
 const MAX_CODE_POINT = 0x10ffff;
 
-/** Text from HTML with its tags dropped and its entities decoded: "Akroma&#39;s Will". */
+/** Text from HTML with its entities decoded: "Akroma&#39;s Will". */
 export function htmlText(html: string): string {
-  return html
-    .replace(/<[^>]*>/g, ' ')
-    .replace(/&(?:#x([0-9a-f]+)|#(\d+)|([a-z]+));/gi, (entity, hex?: string, decimal?: string, name?: string) => {
-      if (name) return NAMED_ENTITIES[name.toLowerCase()] ?? entity;
-      const code = hex ? parseInt(hex, 16) : Number(decimal);
-      return code <= MAX_CODE_POINT ? String.fromCodePoint(code) : entity;
-    });
+  return html.replace(/&(?:#x([0-9a-f]+)|#(\d+)|([a-z]+));/gi, (entity, hex?: string, decimal?: string, name?: string) => {
+    if (name) return NAMED_ENTITIES[name.toLowerCase()] ?? entity;
+    const code = hex ? parseInt(hex, 16) : Number(decimal);
+    return code <= MAX_CODE_POINT ? String.fromCodePoint(code) : entity;
+  });
+}
+
+/*
+ * Pages come from other people, up to megabytes of them, and a pattern that looks for the end of a tag from every place
+ * one starts takes minutes on a page of unclosed tags. So the page readers find their way with these, which pass over
+ * the text once; a pattern only ever reads one short piece, from its start.
+ */
+
+/** The text before and after the first `mark`, or null when it isn't there. */
+export function cut(text: string, mark: string): [before: string, after: string] | null {
+  const at = text.indexOf(mark);
+  return at < 0 ? null : [text.slice(0, at), text.slice(at + mark.length)];
+}
+
+/** What follows each `mark`, up to the next one. */
+export const piecesAfter = (text: string, mark: string): string[] => text.split(mark).slice(1);
+
+/** What is inside the first `<tag …>` whose attributes pass `matches`, up to its first closing tag. */
+export function elementBody(html: string, tag: string, matches: (attributes: string) => boolean): string | null {
+  const open = `<${tag}`;
+  for (let start = html.indexOf(open); start >= 0;) {
+    const end = html.indexOf('>', start);
+    if (end < 0) return null;
+    if (matches(html.slice(start + open.length, end))) return cut(html.slice(end + 1), `</${tag}>`)?.[0] ?? null;
+    start = html.indexOf(open, end);
+  }
+  return null;
 }

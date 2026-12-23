@@ -43,7 +43,7 @@ import { readDecklist, type ImportedFrom, type ReadDecklist } from "@/lib/read-d
 const NAME_ID = "import-deck-name";
 const SEAL_OFF = "disabled:pointer-events-none disabled:opacity-50";
 
-/** The deck as last read, with the pasted lines the player skipped to get there. */
+/** The deck as last read, with the pasted lines it is read without: left out as headings, or skipped by the player. */
 interface ImportedDeck extends ReadDecklist {
   skipped: readonly string[];
 }
@@ -98,7 +98,7 @@ function DeckImportSession({ signedIn, resumeSave }: { signedIn: boolean; resume
       return false;
     }
     setText(r.data.text);
-    setDeck({ ...r.data, importedFrom: r.data.importedFrom ?? importedFrom, skipped });
+    setDeck({ ...r.data, importedFrom: r.data.importedFrom ?? importedFrom, skipped: [...skipped, ...r.data.leftOut] });
     setReading((n) => n + 1);
     setEditing(r.data.analysis === null);
     return true;
@@ -112,7 +112,7 @@ function DeckImportSession({ signedIn, resumeSave }: { signedIn: boolean; resume
       setReadError("No cards left in this list. Paste another one.");
       return true;
     }
-    return read(applyLineFixes(deck.lines, fixes), skippedLines(deck.lines, fixes), deck.importedFrom);
+    return read(applyLineFixes(deck.lines, fixes), [...deck.skipped, ...skippedLines(deck.lines, fixes)], deck.importedFrom);
   }
 
   async function pickCommanders(picked: readonly CardId[]) {

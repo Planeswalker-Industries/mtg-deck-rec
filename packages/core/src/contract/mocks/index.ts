@@ -65,6 +65,7 @@ import { CURVE_TOP_MANA_VALUE } from '../../journey/deck-stats';
 import { deckSaveRows } from '../../journey/builder';
 import { SHARE_SITE_NAMES, shareLink } from '../../parse/deck-links';
 import { decklistText } from '../../parse/decklist-export';
+import { isOrdinaryHeading } from '../../parse/headings';
 import { cardQuantity, setCardQuantity } from '../../collection/edit';
 import { deckCoverage, sessionCopies, tokenEntries, type CollectionCopies } from '../../collection';
 import { deckCoverageInputSchema, deckTooLong, MAX_COLLECTION_ROWS_PER_CALL, parseInput } from '../schemas';
@@ -1114,12 +1115,18 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
 
     async parseDeck({ text }) {
       if (text.length > 20_000) return delay(fail('PAYLOAD_TOO_LARGE', 'Decklist exceeds 20 KB.'));
-      const lines = mockParse(text);
+      const read = mockParse(text);
+      // As the real parser does: a line without a quantity that is no card, in a list that has quantities, is a heading.
+      const numbered = read.filter((l) => /^\s*\d/.test(l.line.raw)).length;
+      const isHeading = (l: ResolvedLine) =>
+        l.resolution.status === 'unresolved' && !/^\s*\d/.test(l.line.raw) && numbered > 0 && numbered >= read.length - numbered;
+      const lines = read.filter((l) => !isHeading(l));
+      const leftOut = read.filter((l) => isHeading(l) && !isOrdinaryHeading(l.line.raw)).map((l) => l.line.raw.trim());
       const resolved = lines.every((l) => l.resolution.status === 'resolved');
       const deck = resolved ? deckFromLines(lines) : null;
       const tooLong = deck && deckTooLong(deck);
       if (tooLong) return delay({ ok: false, error: tooLong });
-      return delay(ok({ lines, analysis: deck ? analyzeWithLookups(deck) : null }));
+      return delay(ok({ lines, analysis: deck ? analyzeWithLookups(deck) : null, ...(leftOut.length > 0 ? { leftOut } : {}) }));
     },
 
     async importDeckFromUrl({ url }) {

@@ -191,6 +191,15 @@ describe('mock parseDeck', () => {
     expect(analysis.issues.map((i) => i.code)).toContain('OUTSIDE_COLOR_IDENTITY');
   });
 
+  it('leaves headings out of a list with quantities, and names those that are not ordinary ones', async () => {
+    const apis = createMockApis({ latencyMs: 0 });
+    const r = await apis.actions.parseDeck({
+      text: 'Commander\n1 Chulane, Teller of Tales\nRamp\n1 Sol Ring\nCyc Rift\n1 Birds of Paradise',
+    });
+    expect(r.ok && r.data.lines.map((l) => l.line.name)).toEqual(['Chulane, Teller of Tales', 'Sol Ring', 'Birds of Paradise']);
+    expect(r.ok && r.data.leftOut).toEqual(['Cyc Rift']);
+  });
+
   it('flags unknown cards as unresolved and withholds analysis', async () => {
     const apis = createMockApis({ latencyMs: 0 });
     const r = await apis.actions.parseDeck({ text: 'Commander\n1 Chulane, Teller of Tales\n\nDeck\n1 Not A Real Card' });

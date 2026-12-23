@@ -1,4 +1,4 @@
-import { isObject, linkedDecklist, parseJson, type LinkedCard } from './linked-deck';
+import { cut, isObject, linkedDecklist, parseJson, piecesAfter, type LinkedCard } from './linked-deck';
 
 /**
  * The page's data arrives in script tags, each pushing one piece of a single text as a JSON string. The visible list is
@@ -10,13 +10,15 @@ const PIECE_END = '])</script>';
 const DECK_START = '"decklist":{';
 const COMMANDER_ROLE = 'commander';
 
-function pageData(html: string): string {
-  return html
-    .split(PIECE_START)
-    .slice(1)
-    .map((piece) => parseJson(piece.slice(0, Math.max(0, piece.indexOf(PIECE_END)))))
-    .filter((piece): piece is string => typeof piece === 'string')
-    .join('');
+/** The whole text, or null when any piece can't be read: a gap could fall inside the deck. */
+function pageData(html: string): string | null {
+  let data = '';
+  for (const piece of piecesAfter(html, PIECE_START)) {
+    const text = parseJson(cut(piece, PIECE_END)?.[0] ?? '');
+    if (typeof text !== 'string') return null;
+    data += text;
+  }
+  return data;
 }
 
 /** The JSON object that opens at `start`, up to its closing brace. */
@@ -41,8 +43,8 @@ function objectAt(text: string, start: number): unknown {
  */
 export function edhrecAverageDecklist(html: string): string | null {
   const data = pageData(html);
-  const start = data.indexOf(DECK_START);
-  if (start < 0) return null;
+  const start = data?.indexOf(DECK_START) ?? -1;
+  if (data === null || start < 0) return null;
   const deck = objectAt(data, start + DECK_START.length - 1);
   if (!isObject(deck) || !Array.isArray(deck.recs)) return null;
 

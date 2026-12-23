@@ -485,8 +485,13 @@ test("a pasted Moxfield link shows how to export the deck, and the list then tak
     if (request.postData()?.includes("moxfield.com")) sent.push(request.url());
   });
   await page.goto("/upgrade");
-  await fillDecklist(page, "https://moxfield.com/decks/example");
   const guide = page.getByRole("status").filter({ hasText: "Moxfield deck links can't be imported" });
+  // Not `fillDecklist`, which waits for "Analyze deck": a link that can't be imported keeps it disabled. Filled again
+  // until the page has hydrated and answers.
+  await expect(async () => {
+    await page.getByRole("textbox", { name: "Decklist" }).fill("https://moxfield.com/decks/example");
+    await expect(guide).toBeVisible({ timeout: 2_000 });
+  }).toPass();
   await expect(guide.getByRole("listitem")).toHaveCount(3);
   await expect(page.getByRole("combobox", { name: "Where is it from?" })).toHaveText("Moxfield");
   await expect(page.getByRole("button", { name: "Analyze deck" })).toBeDisabled();
