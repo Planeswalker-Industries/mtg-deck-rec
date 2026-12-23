@@ -1,6 +1,6 @@
 # Open tasks
 
-Open work, most important first: the order is the priority. Importance is what a ticket does for players' experience and for affiliate conversions. A ticket holds only what is left to do. No checked boxes, state snapshots or history: git has those. A closed ticket becomes one sentence in [`tasks_closed.md`](tasks_closed.md). Ids are never reused; the next new id is T161. The admin panel's Tickets screen (`/admin/tickets`) reads both files, so keep the shapes below.
+Open work, most important first: the order is the priority. Importance is what a ticket does for players' experience and for affiliate conversions. A ticket holds only what is left to do. No checked boxes, state snapshots or history: git has those. A closed ticket becomes one sentence in [`tasks_closed.md`](tasks_closed.md). Ids are never reused; the next new id is T163. The admin panel's Tickets screen (`/admin/tickets`) reads both files, so keep the shapes below.
 
 - **Now**: in progress or next up.
 - **Next**: ready, after Now.
@@ -10,6 +10,13 @@ Open work, most important first: the order is the priority. Importance is what a
 A ticket is a `### Tnnn: Title` heading, one line `Area · note`, then what is left as `- [ ]` items or a short paragraph.
 
 ## Now
+
+### T162: Shorter tutorials, kept with the account
+
+Onboarding · Owner, 2026-12-23: a welcome first, then what, why and how in three steps at most; finished ones never come back after a release
+
+- [ ] The signed-in end-to-end cases on a real-data build (CI skips them)
+- [ ] The migration is on hosted before or with the code: until then signed-in players see no tutorial
 
 ### T130: Combos at 100 cards
 

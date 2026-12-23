@@ -731,6 +731,9 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
   }
   // On the opening screens a player with no collection is offered an import first; the resume question waits for the
   // collection to load and the offer to be answered, so the two never stack and the offer never pops up mid-analysis.
+  // The start pages' tours wait until it is known whether the collection offer opens: a welcome shown first would be
+  // covered by it a moment later.
+  const startTourReady = collectionLoaded && !collectionRefreshing;
   const offersCollection = source.kind === "none" && !collectionRefreshing && !collectionOfferAnswered && (showPicker || showInput);
   const asksResume =
     tool.restoredDeck !== null && tool.showsRestoredDeck && !resumeAnswered && !analysis && !collectionRefreshing && !offersCollection;
@@ -1293,13 +1296,12 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
             id="deck-build-heading"
             heading="Choose commander"
             slimArt
-            tour="build-start"
             aside="Pick any commander. Get a 100-card deck at your bracket and budget."
             intro={
               <>
                 {source.kind === "none" && (
                   <p className="text-sm text-muted-foreground">
-                    <Link href={buildImportHref} data-tour="build-start.import" className={cn(TEXT_LINK, "font-semibold")}>
+                    <Link href={buildImportHref} className={cn(TEXT_LINK, "font-semibold")}>
                       Import your collection
                     </Link>{" "}
                     to pick from commanders you own and build from your cards.
@@ -1308,66 +1310,63 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
               </>
             }
           >
-            <PageTour id="build-start" />
+            {startTourReady && <PageTour id="build-start" />}
             <div className="flex flex-col gap-3">
-              {tool.ownedOnly && (
-                <div data-tour="build-start.source">
-                  <SegmentedControl
-                    label="Which commanders to list"
-                    options={[
-                      { value: "owned", label: "From my collection" },
-                      { value: "any", label: "Any commander" },
-                    ]}
-                    value={pickFrom}
-                    onChange={(value) => {
-                      // The pick came from the other list; a fresh list starts a fresh pick.
-                      setPicked(null);
-                      setPickFrom(value);
-                    }}
-                  />
-                </div>
-              )}
-              {/* Keyed apart: the same div reused would keep the tour lighting it under the other step's text. */}
-              {picked ? (
-                <div key="picked" data-tour="build-start.picked">
+              {/* All there is to fill in, for the tour. */}
+              <div data-tour="build-start.form" className="flex flex-col gap-3">
+                {tool.ownedOnly && (
+                  <div>
+                    <SegmentedControl
+                      label="Which commanders to list"
+                      options={[
+                        { value: "owned", label: "From my collection" },
+                        { value: "any", label: "Any commander" },
+                      ]}
+                      value={pickFrom}
+                      onChange={(value) => {
+                        // The pick came from the other list; a fresh list starts a fresh pick.
+                        setPicked(null);
+                        setPickFrom(value);
+                      }}
+                    />
+                  </div>
+                )}
+                {picked ? (
                   <SelectedCommander commanders={picked} onChange={() => setPicked(null)} />
-                </div>
-              ) : (
-                // The collection offer takes focus while it is up; off again, the cursor goes back into the box.
-                <div key="picker" data-tour="build-start.commander">
+                ) : (
+                  // The collection offer takes focus while it is up; off again, the cursor goes back into the box.
                   <CommanderPicker
                     autoFocus={!offersCollection}
                     ownedOnly={pickFrom === "owned" ? (tool.ownedOnly ?? undefined) : undefined}
                     onPick={(card) => setPicked([card])}
                   />
-                </div>
-              )}
-              {/* A commander that can share the command zone opens a second field; Change on the plate clears both. */}
-              {picked?.length === 1 && picked[0]?.partner && (
-                <CommanderPicker
-                  key={picked[0].id}
-                  partnerFor={picked[0]}
-                  label={partnerFieldLabel[picked[0].partner].label}
-                  placeholder={partnerFieldLabel[picked[0].partner].placeholder}
-                  ownedOnly={pickFrom === "owned" ? (tool.ownedOnly ?? undefined) : undefined}
-                  onPick={(card) => setPicked((current) => (current?.length === 1 && current[0] ? [current[0], card] : current))}
+                )}
+                {/* A commander that can share the command zone opens a second field; Change on the plate clears both. */}
+                {picked?.length === 1 && picked[0]?.partner && (
+                  <CommanderPicker
+                    key={picked[0].id}
+                    partnerFor={picked[0]}
+                    label={partnerFieldLabel[picked[0].partner].label}
+                    placeholder={partnerFieldLabel[picked[0].partner].placeholder}
+                    ownedOnly={pickFrom === "owned" ? (tool.ownedOnly ?? undefined) : undefined}
+                    onPick={(card) => setPicked((current) => (current?.length === 1 && current[0] ? [current[0], card] : current))}
+                  />
+                )}
+                <StartSettings
+                  bracket={tool.startBracket}
+                  onBracket={tool.setStartBracket}
+                  competitive={{ on: tool.competitive, onChange: (on) => tool.changeCompetitive(on, { keepSavedDeck: true }) }}
+                  budget={tool.budget}
+                  onBudget={chooseBuildBudget}
+                  importHref={tool.ownedOnly ? null : buildImportHref}
+                  {...(tool.collectionMode === null ? {} : { collection: { on: collectionOn, onChange: chooseBuildCollection } })}
+                  tour="build-start"
                 />
-              )}
-              <StartSettings
-                bracket={tool.startBracket}
-                onBracket={tool.setStartBracket}
-                competitive={{ on: tool.competitive, onChange: (on) => tool.changeCompetitive(on, { keepSavedDeck: true }) }}
-                budget={tool.budget}
-                onBudget={chooseBuildBudget}
-                importHref={tool.ownedOnly ? null : buildImportHref}
-                {...(tool.collectionMode === null ? {} : { collection: { on: collectionOn, onChange: chooseBuildCollection } })}
-                tour="build-start"
-              />
+              </div>
               {/* The page's main action, so the seal. The Bracket and budget are read at the tap, so a change after the pick still counts. */}
               <button
                 type="button"
                 ref={buildButton}
-                data-tour="build-start.build"
                 className={cn(SEAL_BUTTON, "w-full disabled:pointer-events-none disabled:opacity-50 sm:w-auto sm:self-end")}
                 disabled={picked === null || capBlocksSpend(tool.budget)}
                 onClick={() => {
@@ -1389,7 +1388,6 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
           <PageHero
             id="deck-input-heading"
             heading="Upgrade a deck"
-            tour="deck-start"
             aside="Paste a Commander decklist. Get cards to add, cut and swap."
             intro={
               <>
@@ -1406,10 +1404,10 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
             }
           >
             <div className="flex flex-col gap-4">
-              <PageTour id="deck-start" />
+              {startTourReady && <PageTour id="deck-start" />}
               {tool.collectionMode === null && source.kind === "none" && (
                 <p className="text-sm text-muted-foreground">
-                  <Link href={collectionImportHref} data-tour="deck-start.import" className={cn(TEXT_LINK, "font-semibold")}>
+                  <Link href={collectionImportHref} className={cn(TEXT_LINK, "font-semibold")}>
                     Import your collection
                   </Link>{" "}
                   to upgrade with cards you own.
@@ -1441,7 +1439,6 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
                     type="submit"
                     size="lg"
                     className="lit"
-                    data-tour="deck-start.go"
                     disabled={!tool.text.trim() || decklist.refusedLink || tool.parse.status === "loading" || capBlocksSpend(tool.budget)}
                   >
                     {tool.parse.status === "loading" ? "Reading decklist…" : "Analyze deck"}
@@ -1619,12 +1616,7 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
                               />
                             </div>
                             {hasViews(journey.state.phase) && <ViewToggle view={view} onChange={changeView} />}
-                            {/* Finish's tour ends on it: `finish.save`. */}
-                            <RoundSaveButton
-                              save={roundSave}
-                              busy={committing || tool.stale}
-                              tourId={journey.state.phase === "review" ? "finish.save" : undefined}
-                            />
+                            <RoundSaveButton save={roundSave} busy={committing || tool.stale} />
                           </div>
                           <CopySaveStatus save={roundSave} />
                         </Sheet>

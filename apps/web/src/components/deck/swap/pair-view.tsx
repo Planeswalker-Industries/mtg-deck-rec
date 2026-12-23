@@ -57,18 +57,15 @@ export function ComparedCard({ side, card, ...shown }: ComparedSide & { side: "o
 }
 
 export function PairView({
-  tour,
-  tradeTour,
+  tourTarget,
   outgoing,
   incoming,
   comparison,
   pass,
   onSwap,
 }: {
-  /** The step's tour id: the cards carry `<tour>.pair`, the two buttons `<tour>.decide`. */
-  tour: "swap" | "fix";
-  /** A tour target around all of it: the pair, what changes and the buttons. */
-  tradeTour?: string;
+  /** The two cards' `data-tour` id (Swap's; a correction has no tour). */
+  tourTarget?: string;
   outgoing: ComparedSide;
   incoming: ComparedSide;
   /** What changes (`Comparison`). */
@@ -78,11 +75,8 @@ export function PairView({
   onSwap: () => void;
 }) {
   return (
-    <div
-      data-tour={tradeTour}
-      className={cn("@container flex flex-col gap-2 sm:gap-3 short-phone:gap-1.5 long-correction:gap-1.5 lg:gap-1.5", PAIR_VARS)}
-    >
-      <div aria-live="polite" data-tour={`${tour}.pair`} className={MOVE_PAIR_GRID_LARGE}>
+    <div className={cn("@container flex flex-col gap-2 sm:gap-3 short-phone:gap-1.5 long-correction:gap-1.5 lg:gap-1.5", PAIR_VARS)}>
+      <div aria-live="polite" data-tour={tourTarget} className={MOVE_PAIR_GRID_LARGE}>
         <ComparedCard side="out" {...outgoing} />
         <SwapMark large />
         <ComparedCard side="in" {...incoming} />
@@ -97,7 +91,6 @@ export function PairView({
       <div className={cn(UNDER_PAIR, "[&>div]:@max-[16rem]:grid-cols-1")}>
         <DecisionButtons
           tone="primary"
-          tour={tour}
           pass={{ ...pass, icon: null }}
           accept={{
             word: "Swap cards",

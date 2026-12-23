@@ -25,7 +25,6 @@ export function Upgrades({
   onBuy,
   saved,
   className,
-  tour,
 }: {
   /** The round's context, the deck as it stands: collection, bracket, budget left and stat choices. */
   context: RecContext;
@@ -33,8 +32,6 @@ export function Upgrades({
   onBuy: () => void;
   saved: BuySaveState;
   className?: string;
-  /** The page's tour id: the heading carries `<tour>.upgrades`. */
-  tour?: string;
 }) {
   const [upgrades, setUpgrades] = useState<UpgradeSuggestion[]>([]);
   useEffect(() => {
@@ -69,7 +66,7 @@ export function Upgrades({
 
   return (
     <section aria-labelledby="review-upgrades" className={cn("flex flex-col gap-3", className)}>
-      <h3 id="review-upgrades" data-tour={tour && `${tour}.upgrades`} className={`${SECTION_TITLE} w-fit`}>
+      <h3 id="review-upgrades" className={`${SECTION_TITLE} w-fit`}>
         Upgrades worth buying
       </h3>
       {isTournament(context.bracket, context.competitive) && <TopDeckCredit />}

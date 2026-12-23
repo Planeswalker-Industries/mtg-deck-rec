@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 import type { CardSummary } from "@mtg/core/contract";
 import { CardPanel, DecisionButtons, type DecisionTone } from "@/components/cards/card-panel";
@@ -9,7 +9,7 @@ import { useBrowseSwipe } from "@/components/cards/use-browse-swipe";
 import { useCardRules } from "@/lib/card-rules";
 import { CARD_IMAGES_AHEAD, SECTION_TITLE } from "@/lib/constants";
 import { StatChips } from "../deck-stats/stat-chips";
-import { useStatPreview } from "../deck-stats/stat-preview";
+import { useStatChips, useStatPreview } from "../deck-stats/stat-preview";
 import { SWIPE_COOLDOWN_MS } from "../swipe-rater";
 
 /**
@@ -73,7 +73,8 @@ export function SingleSwipe({
   /** False at the list's end (or start): a swipe that way springs back. */
   canNext: boolean;
   canPrevious: boolean;
-  /** The step's tour id: the card, its chips and the buttons carry `<tour>.card`, `<tour>.chips` and `<tour>.decide`. */
+  /** The step's tour id: the card carries `<tour>.card`, and all of it with its pips and buttons `<tour>.swipe`
+   * (`<tour>.swipe-plain` until a card has shown pips). */
   tour?: string;
   acceptIcon?: LucideIcon;
   passIcon?: LucideIcon;
@@ -84,6 +85,10 @@ export function SingleSwipe({
   useStatPreview(previewAs === "add" ? card : null, previewAs === "remove" ? card : null);
 
   const tourTarget = tour && `${tour}.card`;
+  // Whether this deck's cards have pips at all: once one has, a browse to a card without them keeps the tour's words.
+  const [pips, setPips] = useState(false);
+  const chips = useStatChips(previewAs === "add" ? card : null, previewAs === "remove" ? card : null);
+  if (!pips && chips.length > 0) setPips(true);
   const browse = useBrowseSwipe({ onNext, onPrevious, canNext, canPrevious, tourTarget });
 
   // A double tap would otherwise answer the card that just came up, which the player never saw.
@@ -119,19 +124,20 @@ export function SingleSwipe({
           {counter.position} of {counter.total}
         </p>
       )}
-      <div aria-live="polite" data-tour={tourTarget} {...browse.bind}>
-        <CardPanel card={card} rules={rulesFor(card.id)} owned={owned}>
-          {caption}
-        </CardPanel>
+      <div data-tour={tour && `${tour}.${pips ? "swipe" : "swipe-plain"}`} className="flex flex-col gap-3">
+        <div aria-live="polite" data-tour={tourTarget} {...browse.bind}>
+          <CardPanel card={card} rules={rulesFor(card.id)} owned={owned}>
+            {caption}
+          </CardPanel>
+        </div>
+        {/* The Deck stats lines this card moves, under it across the mat: the footer only says what it does to the score. */}
+        <StatChips add={previewAs === "add" ? card : null} remove={previewAs === "remove" ? card : null} />
+        <DecisionButtons
+          tone={tone}
+          pass={{ word: passWord, label: passLabel, icon: passIcon, onClick: () => act(false) }}
+          accept={{ word: acceptWord, label: acceptLabel, icon: acceptIcon, onClick: () => act(true) }}
+        />
       </div>
-      {/* The Deck stats lines this card moves, under it across the mat: the footer only says what it does to the score. */}
-      <StatChips add={previewAs === "add" ? card : null} remove={previewAs === "remove" ? card : null} tour={tour} />
-      <DecisionButtons
-        tour={tour}
-        tone={tone}
-        pass={{ word: passWord, label: passLabel, icon: passIcon, onClick: () => act(false) }}
-        accept={{ word: acceptWord, label: acceptLabel, icon: acceptIcon, onClick: () => act(true) }}
-      />
       {footer && <div className="-mt-1 flex flex-wrap justify-center gap-2">{footer}</div>}
     </section>
   );

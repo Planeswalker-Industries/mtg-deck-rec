@@ -14,7 +14,13 @@ import {
   setCollectionPrintingChoiceAction,
   setCollectionSharingAction,
 } from "@/app/collection/actions";
-import { getMyAffiliatePreferredAction, setMyAffiliatePreferredAction } from "@/app/account/actions";
+import {
+  addMyToursSeenAction,
+  getMyAffiliatePreferredAction,
+  getMyToursAction,
+  setMyAffiliatePreferredAction,
+  setMyToursOnAction,
+} from "@/app/account/actions";
 import { reportClientErrorAction } from "@/app/errors/actions";
 import { submitFeedbackAction } from "@/app/feedback/actions";
 import { dealRaterCardsAction } from "@/app/rate/actions";
@@ -160,6 +166,9 @@ export const realActions: ActionsApi = {
   recordJourneyStart: (input) => callAction(() => recordJourneyStartAction(input)),
   getMyAffiliatePreferred: () => callAction(() => getMyAffiliatePreferredAction()),
   setMyAffiliatePreferred: (input) => callAction(() => setMyAffiliatePreferredAction(input)),
+  getMyTours: () => callAction(() => getMyToursAction()),
+  addMyToursSeen: (input) => callAction(() => addMyToursSeenAction(input)),
+  setMyToursOn: (input) => callAction(() => setMyToursOnAction(input)),
 };
 
 /** Card lookups run as GET Route Handlers, so the CDN can keep results and searches don't queue behind actions. */

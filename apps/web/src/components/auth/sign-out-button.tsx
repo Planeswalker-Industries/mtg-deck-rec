@@ -6,6 +6,7 @@ import { signOutAction } from "@/app/sign-in/actions";
 import { Button } from "@/components/ui/button";
 import { ErrorText } from "@/components/ui/error-text";
 import { callAction } from "@/lib/api/call-action";
+import { forgetToursAccount } from "@/lib/tour-store";
 
 export function SignOutButton() {
   const router = useRouter();
@@ -28,6 +29,7 @@ export function SignOutButton() {
             setError(result.error.message);
             return;
           }
+          forgetToursAccount();
           router.replace("/");
           router.refresh();
         }}

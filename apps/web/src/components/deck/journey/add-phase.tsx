@@ -172,13 +172,7 @@ function RolePills({
       data-tour="add.roles"
       className="-mx-4 flex gap-1.5 overflow-x-auto px-4 pb-0.5 sm:mx-0 sm:flex-wrap sm:px-0"
     >
-      <button
-        type="button"
-        data-tour="add.all"
-        aria-pressed={filter === null}
-        className={pill(filter === null)}
-        onClick={() => onChange(null)}
-      >
+      <button type="button" aria-pressed={filter === null} className={pill(filter === null)} onClick={() => onChange(null)}>
         All
       </button>
       {short.map((role) => {

@@ -471,7 +471,7 @@ async function expectCanBeBroughtClear(page: Page, pair: Locator) {
 
 /** The docked bar's line is all there: none of it cut off, and all of it in the window. */
 async function expectDockLineWhole(page: Page, words: RegExp) {
-  const line = page.locator('[data-tour="swap.impact"] > span[aria-hidden]');
+  const line = page.locator('[data-tour="swap.impact"] span[aria-hidden].wrap-break-word');
   await expect(line).toHaveText(words);
   const fit = await line.evaluate((el) => ({ past: el.scrollWidth - el.clientWidth, overflow: getComputedStyle(el).textOverflow }));
   expect(fit.past).toBeLessThanOrEqual(0);

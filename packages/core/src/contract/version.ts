@@ -253,5 +253,10 @@
  * `DeckLinkSource`: it gains `mtgtop8`, `deckbox`, `edhrec` and `scryfall`, and loses
  * `moxfield`, whose links were never fetched. A deck whose site marks no commander comes back without one, so
  * MISSING_COMMANDER asks for it. Additive, but for the removed source.
+ *
+ * v58 (2026-12-23): tutorials kept with the account (owner approved 2026-12-23; v57 is the collection tokens').
+ * `getMyTours` reads the tours a signed-in visitor has seen and their Tutorials switch (`profiles.tours_seen`,
+ * `tours_on`), `addMyToursSeen` adds to the list and `setMyToursOn` sets the switch, emptying the list when it goes on.
+ * New type TourPreferences. Additive.
  */
-export const CONTRACT_VERSION = 56;
+export const CONTRACT_VERSION = 58;

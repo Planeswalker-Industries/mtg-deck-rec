@@ -13,7 +13,7 @@ export const metadata: Metadata = {
   alternates: { canonical: "/privacy" },
 };
 
-const UPDATED = "20 December 2026";
+const UPDATED = "23 December 2026";
 
 // Boilerplate drafted 2026-09-21 from how the app actually stores data; the owner's decisions are the retention of a
 // deleted account's email (abuse prevention) and the use of submitted data (recommendations only, never sold). The
@@ -61,6 +61,10 @@ export default function PrivacyPage() {
             with your account if you are signed in, otherwise in your browser. Until you pick one, card prices are TCGplayer&apos;s, a
             single card&apos;s Buy opens on TCGplayer, and a deck&apos;s Buy opens on the store with the lowest total that has every card in
             stock. Which store you pick never changes which cards we suggest, and budgets are always counted in TCGplayer&apos;s prices.
+          </Item>
+          <Item term="Tutorials you have seen">
+            Which tutorials you finished or skipped, and whether you turned them off, so they don&apos;t come back: with your account if you
+            are signed in, otherwise in your browser.
           </Item>
           <Item term="Decks you save">
             The deck&apos;s name and its cards. The text you pasted is not kept. New decks are public, so anyone with the link can see them;

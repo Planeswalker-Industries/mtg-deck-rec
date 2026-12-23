@@ -214,8 +214,8 @@ export function StartSettings({
   /** The "Use my collection" switch; absent without a collection to use. */
   collection?: { on: boolean; onChange: (on: boolean) => void };
   /**
-   * The screen's tour id: the Bracket row, the budget fields and the collection switch carry `<tour>.bracket`,
-   * `<tour>.budget` and `<tour>.collection`.
+   * The screen's tour id: the budget carries `<tour>.budget` while cards come from the collection, where $0 means only
+   * those, and `<tour>.budget-any` otherwise.
    */
   tour?: string;
 }) {
@@ -223,7 +223,7 @@ export function StartSettings({
 
   return (
     <div className="flex flex-col gap-3">
-      <div data-tour={tour && `${tour}.bracket`} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <HintLabel title="Bracket" describes={`${id}-bracket`} explanation={BRACKET_HELP}>
           Bracket
         </HintLabel>
@@ -241,13 +241,18 @@ export function StartSettings({
         </Select>
         {competitive && bracket === CEDH_BRACKET && <TournamentSwitch on={competitive.on} onChange={competitive.onChange} />}
       </div>
-      <div role="group" aria-labelledby={`${id}-budget`} data-tour={tour && `${tour}.budget`} className="flex flex-col gap-1">
+      <div
+        role="group"
+        aria-labelledby={`${id}-budget`}
+        data-tour={tour && `${tour}.${collection?.on ? "budget" : "budget-any"}`}
+        className="flex flex-col gap-1"
+      >
         <div className="flex flex-wrap items-center justify-between gap-x-4">
           <h3 id={`${id}-budget`} className={LABEL_TITLE}>
             Budget
           </h3>
           {collection && (
-            <div data-tour={tour && `${tour}.collection`} className="flex min-h-11 items-center gap-3">
+            <div className="flex min-h-11 items-center gap-3">
               <HintLabel title={COLLECTION_LABEL} describes={`${id}-collection`} explanation={COLLECTION_HELP}>
                 {COLLECTION_LABEL}
               </HintLabel>

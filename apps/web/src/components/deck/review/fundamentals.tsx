@@ -5,7 +5,7 @@ import { COVERAGE, WIPE_KINDS, type CoverageCounts, type DeckStatsReport, type S
 import type { DeckEntry } from "@mtg/core/scoring";
 import { ChevronDown } from "lucide-react";
 import { cn } from "cn";
-import { FOCUS_RING, REGION_TITLE } from "@/lib/constants";
+import { FOCUS_RING, REGION_TITLE, UNDER_DECK_BAR } from "@/lib/constants";
 import { CardStrip } from "./card-strip";
 import { ReviewDisclosure } from "./disclosure";
 import { FindButton, type Finder } from "./find-button";
@@ -206,7 +206,11 @@ export function Fundamentals({
     );
   }
   return (
-    <section data-tour="review.fundamentals" aria-labelledby={heading} className="flex flex-col gap-2 border-t border-seam pt-4">
+    <section
+      aria-labelledby={heading}
+      data-tour="review.ranges"
+      className={cn("flex flex-col gap-2 border-t border-seam pt-4", UNDER_DECK_BAR)}
+    >
       <h3 id={heading} className={REGION_TITLE}>
         {title}
       </h3>
