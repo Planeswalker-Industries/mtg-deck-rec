@@ -252,5 +252,11 @@
  * `DeckLinkSource`: it gains `deckstats`, `mtgtop8`, `deckbox`, `edhrec`, `aetherhub` and `scryfall`, and loses
  * `moxfield`, whose links were never fetched. A deck whose site marks no commander comes back without one, so
  * MISSING_COMMANDER asks for it. Additive, but for the removed source.
+ *
+ * v57 (2026-12-23): tokens and emblems in a collection (owner approved 2026-12-23). They are not cards: they have their
+ * own id (TokenPrintingId) and types (TokenPrinting, ResolvedTokenRow, CollectionTokenEntry), and no count, total or
+ * recommendation reads them. `ResolveCollectionResult` gains `tokens` and `tokenPrintings`, `SharedCollection` gains
+ * `tokens`, `saveCollectionBatch` takes optional `tokens` (rows and tokens together within the per-call cap), and
+ * ActionsApi gains `getMyCollectionTokens` and `removeCollectionToken`. Additive.
  */
-export const CONTRACT_VERSION = 56;
+export const CONTRACT_VERSION = 57;

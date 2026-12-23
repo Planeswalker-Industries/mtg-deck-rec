@@ -1,5 +1,5 @@
-import type { CardSummary } from './cards';
-import type { CardId, Finish, IsoDateTime, PrintingId } from './ids';
+import type { CardImages, CardSummary } from './cards';
+import type { CardId, Finish, IsoDateTime, PrintingId, TokenPrintingId } from './ids';
 import type { DeckCoverage } from '../collection/coverage';
 
 export type SourceApp = 'manabox' | 'moxfield' | 'tcgplayer' | 'generic_csv' | 'generic_json' | 'text';
@@ -37,6 +37,37 @@ export interface ResolvedCollectionRow {
   setCode?: string | null;
 }
 
+/** One printing of a token or an emblem (v57), as the catalog has it. */
+export interface TokenPrinting {
+  id: TokenPrintingId;
+  /** Both sides' names for a two-faced token: "Incubator // Phyrexian". */
+  name: string;
+  typeLine: string;
+  /** Upper case, as printings store it: 'TFRA'. */
+  setCode: string;
+  collectorNumber: string;
+  /** This printing's own images, with a back for a two-faced token. */
+  images: CardImages;
+}
+
+/** An imported row that is a token or an emblem (v57). Always an exact printing: a name alone never matches one. */
+export interface ResolvedTokenRow {
+  rowNo: number;
+  tokenPrintingId: TokenPrintingId;
+  finish: Finish;
+  condition: string;
+  lang: string;
+  quantity: number;
+}
+
+/** A token printing in a collection (v57), its conditions and languages folded together. */
+export interface CollectionTokenEntry {
+  token: TokenPrinting;
+  quantity: number;
+  /** Copies per finish, most copies first. */
+  copies: { finish: Finish; quantity: number }[];
+}
+
 export interface UnresolvedCollectionRow {
   rowNo: number;
   input: CollectionRowInput;
@@ -47,6 +78,10 @@ export interface ResolveCollectionResult {
   /** Clients store this; a mismatch later means card ids must be re-resolved. */
   catalogEpoch: string;
   resolved: ResolvedCollectionRow[];
+  /** v57: the rows that are tokens or emblems, never among `resolved`. */
+  tokens: ResolvedTokenRow[];
+  /** v57: every printing `tokens` names, once each. */
+  tokenPrintings: TokenPrinting[];
   unresolved: UnresolvedCollectionRow[];
 }
 
@@ -100,6 +135,8 @@ export interface SharedCollection {
   /** The owner's display name; null when they haven't set one. */
   displayName: string | null;
   entries: CollectionEntry[];
+  /** v57: their tokens and emblems, by name. */
+  tokens: CollectionTokenEntry[];
   /** v45: the owner's header art; null shows the default (their most valuable commander). */
   art: CollectionArt | null;
 }

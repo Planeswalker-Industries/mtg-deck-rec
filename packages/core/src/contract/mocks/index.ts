@@ -8,6 +8,7 @@ import type {
   CollectionSharing,
   PrintingChoice,
   ResolvedCollectionRow,
+  ResolvedTokenRow,
   UnresolvedCollectionRow,
 } from '../collection';
 import type {
@@ -65,7 +66,7 @@ import { deckSaveRows } from '../../journey/builder';
 import { SHARE_SITE_NAMES, shareLink } from '../../parse/deck-links';
 import { decklistText } from '../../parse/decklist-export';
 import { cardQuantity, setCardQuantity } from '../../collection/edit';
-import { deckCoverage, sessionCopies, type CollectionCopies } from '../../collection';
+import { deckCoverage, sessionCopies, tokenEntries, type CollectionCopies } from '../../collection';
 import { deckCoverageInputSchema, deckTooLong, MAX_COLLECTION_ROWS_PER_CALL, parseInput } from '../schemas';
 import {
   frontFaceName,
@@ -76,6 +77,7 @@ import {
   mockDecklistText,
   mockTagParent,
   mockTags,
+  mockToken,
 } from './fixtures';
 
 export * from './fixtures';
@@ -584,6 +586,7 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
   const votes = new Map<string, -1 | 1>();
   const disabledTags = new Map<string, { reason: string; at: string }>();
   let collectionRows: ResolvedCollectionRow[] = [];
+  let collectionTokens: ResolvedTokenRow[] = [];
   let collectionSharing: CollectionSharing | null = null;
   /** Printings chosen in the card zoom, by card (v45). */
   const printingChoices = new Map<number, PrintingChoice>();
@@ -1144,31 +1147,39 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
         return delay(fail('PAYLOAD_TOO_LARGE', `Send at most ${MAX_COLLECTION_ROWS_PER_CALL.toLocaleString('en-US')} rows per call.`));
       }
       const resolved: ResolvedCollectionRow[] = [];
+      const tokens: ResolvedTokenRow[] = [];
       const unresolved: UnresolvedCollectionRow[] = [];
       for (const row of rows) {
+        const copy = {
+          rowNo: row.rowNo,
+          finish: row.finish ?? 'nonfoil',
+          condition: row.condition ?? 'NM',
+          lang: row.lang ?? 'en',
+          quantity: row.quantity,
+        };
+        const isToken =
+          row.scryfallId === mockToken.id || (row.setCode === mockToken.setCode && row.collectorNumber === mockToken.collectorNumber);
+        if (isToken && row.quantity > 0) {
+          tokens.push({ ...copy, tokenPrintingId: mockToken.id });
+          continue;
+        }
         const card = row.name ? byName.get(row.name.toLowerCase()) : undefined;
         if (!card || row.quantity <= 0) {
           unresolved.push({ rowNo: row.rowNo, input: row, reason: card ? 'INVALID' : 'NOT_FOUND' });
           continue;
         }
-        resolved.push({
-          rowNo: row.rowNo,
-          printingId: null,
-          cardId: card.id,
-          finish: row.finish ?? 'nonfoil',
-          condition: row.condition ?? 'NM',
-          lang: row.lang ?? 'en',
-          quantity: row.quantity,
-          via: 'name_only',
-          setCode: null,
-        });
+        resolved.push({ ...copy, printingId: null, cardId: card.id, via: 'name_only', setCode: null });
       }
-      return delay(ok({ catalogEpoch: 'mock-1', resolved, unresolved }));
+      return delay(ok({ catalogEpoch: 'mock-1', resolved, tokens, tokenPrintings: tokens.length > 0 ? [mockToken] : [], unresolved }));
     },
 
-    async saveCollectionBatch({ importId, mode, rows, final }) {
-      if (importId === null && mode === 'replace') collectionRows = [];
+    async saveCollectionBatch({ importId, mode, rows, tokens = [], final }) {
+      if (importId === null && mode === 'replace') {
+        collectionRows = [];
+        collectionTokens = [];
+      }
       collectionRows.push(...rows);
+      collectionTokens.push(...tokens);
       const totals = final
         ? {
             uniqueCards: new Set(collectionRows.map((r) => r.cardId)).size,
@@ -1181,11 +1192,21 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
 
     async deleteCollection() {
       collectionRows = [];
+      collectionTokens = [];
       return delay(ok(null));
     },
 
     async getMyCollectionEntries() {
       return delay(ok(collectionEntries()));
+    },
+
+    async getMyCollectionTokens() {
+      return delay(ok(tokenEntries(collectionTokens, [mockToken])));
+    },
+
+    async removeCollectionToken({ tokenPrintingId }) {
+      collectionTokens = collectionTokens.filter((row) => row.tokenPrintingId !== tokenPrintingId);
+      return delay(ok(null));
     },
 
     async getMyCollectionSharing() {
@@ -1199,7 +1220,9 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
 
     async getSharedCollection({ code }) {
       if (!collectionSharing?.shared || collectionSharing.code !== code) return delay(fail('NOT_FOUND', 'Collection not found.'));
-      return delay(ok({ displayName: null, entries: collectionEntries(), art: collectionArt }));
+      return delay(
+        ok({ displayName: null, entries: collectionEntries(), tokens: tokenEntries(collectionTokens, [mockToken]), art: collectionArt }),
+      );
     },
 
     async setCollectionPrintingChoice({ cardId, choice }) {

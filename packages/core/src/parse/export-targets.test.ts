@@ -131,6 +131,11 @@ const ROWS: CollectionExportRow[] = [
   row('Thrasios, Triton Hero', ['SPG', '16'], { finish: 'foil', condition: 'MP', lang: 'de' }),
 ];
 
+const TOKENS: CollectionExportRow[] = [
+  row('Incubator // Phyrexian', ['TFRC', '13'], { scryfallId: '7b7f2e3a-ec43-4408-affd-a09338566ce3' }),
+  row('Treasure', ['TFRA', '15'], { finish: 'foil', quantity: 3, scryfallId: '03992f88-7a15-4234-9bed-b7617d7ff09c' }),
+];
+
 describe('cardsWithoutPrinting', () => {
   it('counts each card with neither a set nor a printing once', () => {
     const rows = [
@@ -194,5 +199,15 @@ describe('COLLECTION_EXPORT_TARGETS', () => {
     if (id === 'txt') return;
     expect(back.map((r) => r.lang)).toEqual(ROWS.map((r) => r.lang));
     expect(back.map((r) => conditionGrade(r.condition ?? ''))).toEqual(ROWS.map((r) => conditionGrade(r.condition)));
+  });
+
+  // A token matches by its id or its set and number, never by name, so a format without them would lose it.
+  it.each(COLLECTION_EXPORT_TARGETS)('$label names the printing of a token', ({ format }) => {
+    const back = parseCollectionText(format(TOKENS));
+    expect(back.map((r) => [r.name, r.setCode, r.collectorNumber, r.finish ?? 'nonfoil', r.quantity])).toEqual([
+      ['Incubator // Phyrexian', 'TFRC', '13', 'nonfoil', 1],
+      ['Treasure', 'TFRA', '15', 'foil', 3],
+    ]);
+    expect(cardsWithoutPrinting(TOKENS)).toBe(0);
   });
 });

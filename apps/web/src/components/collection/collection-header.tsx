@@ -25,7 +25,7 @@ import { Tip } from "@/components/ui/tip";
 import { getApis } from "@/lib/api/client";
 import { displayName } from "@/lib/cards";
 import { setBrowserCollectionArt } from "@/lib/collection-display-prefs";
-import { collectionExportFileName, collectionExportHref, type CollectionExportTarget } from "@/lib/collection-export";
+import { collectionExportFileName, collectionExportHref, tokenExportRows, type CollectionExportTarget } from "@/lib/collection-export";
 import { withCollectionWrite } from "@/lib/collection-lock";
 import { clearCollection, loadCollection } from "@/lib/collection-store";
 import { SEAL_BUTTON, TIP_TEXT, PAGE_TITLE } from "@/lib/constants";
@@ -244,6 +244,7 @@ export function CollectionSettings({
         },
       ];
     });
+    rows.push(...tokenExportRows(stored));
     save(target.format(rows), cardsWithoutPrinting(rows));
   }
 

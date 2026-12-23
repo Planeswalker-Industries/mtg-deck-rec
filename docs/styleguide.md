@@ -392,6 +392,11 @@ around it uses the shared language.
   `usePlatePresence` which groups are on the page (`mounted`: not a closed group's). Plates are memoised: give a long
   list stable callbacks (`useKeyedCallback`) and filter it from deferred values (`useDeferredValue`), so a change
   re-renders only the plates it touches and never stalls the page.
+- **Tokens and emblems** ([`CollectionTokens`](../apps/web/src/components/collection/collection-tokens.tsx)) are a
+  collection's last group: a tile per printing with that printing's own front, as images in the List view too. Under the
+  name go the copies, set and number ("TFRA #15") and any foil label; never a price, an owned mark or a card page. Enlarged,
+  a two-faced token has Show back, as a card does. One muted line says the totals and decks leave them out. The search
+  box reads their name and type; any other filter hides the group. While editing, a tile has only Remove, with Undo.
 - **Foils in the collection.** `FoilCard` reflects the owned printing's finish even when its price is unknown. Pair
   the reflection with a visible Foil or Etched label (`FinishInk`, "Also foil" included): a sparkle, then the word in
   the finish's own ink (the sheen's hues darkened, or bronze to dark gold, every stop AA on paper and sleeve), which

@@ -8,12 +8,14 @@ import type {
   CollectionArt,
   CollectionEntry,
   CollectionSharing,
+  CollectionTokenEntry,
   CollectionTotals,
   Result,
 } from "@mtg/core/contract";
 import { shareLink } from "@mtg/core/parse";
 import {
   parseInput,
+  removeCollectionTokenInputSchema,
   saveCollectionBatchInputSchema,
   setCollectionArtInputSchema,
   setCollectionCardQuantityInputSchema,
@@ -26,11 +28,13 @@ import {
   accountCollectionArt,
   accountCollectionEntries,
   accountCollectionSharing,
+  accountCollectionTokens,
   accountCollectionTotals,
   CollectionRefused,
   commitImport,
   deleteAccountCollection,
   NotSignedInError,
+  removeAccountToken,
   requireUserId,
   saveRows,
   setAccountCardQuantity,
@@ -117,14 +121,14 @@ export async function saveCollectionBatchAction(
 ): ReturnType<ActionsApi["saveCollectionBatch"]> {
   const parsed = parseInput(saveCollectionBatchInputSchema, input);
   if (!parsed.ok) return parsed;
-  const { importId, sourceApp, mode, rows, final } = parsed.data;
+  const { importId, sourceApp, mode, rows, tokens = [], final } = parsed.data;
   try {
     const blocked = await limited();
     if (blocked) return blocked;
     const db = await createAuthClient();
     await requireUserId(db);
     const id = importId ?? (await startImport(db, sourceApp, mode));
-    if (rows.length > 0) await saveRows(db, id, rows);
+    if (rows.length + tokens.length > 0) await saveRows(db, id, rows, tokens);
     return { ok: true, data: { importId: id, totals: final ? await commitImport(db, id) : null } };
   } catch (err) {
     return failed("collection.saveBatch", err, "Couldn't save your collection. Try again in a moment.", {
@@ -132,6 +136,7 @@ export async function saveCollectionBatchAction(
       sourceApp,
       mode,
       rows: rows.length,
+      tokens: tokens.length,
       final: final === true,
     });
   }
@@ -147,6 +152,35 @@ export async function getMyCollectionEntriesAction(): Promise<Result<CollectionE
     return { ok: true, data: await accountCollectionEntries(db) };
   } catch (err) {
     return failed("collection.entries", err, "Couldn't load your collection. Try again in a moment.");
+  }
+}
+
+/** The signed-in user's tokens and emblems, for the group after the cards. */
+export async function getMyCollectionTokensAction(): Promise<Result<CollectionTokenEntry[]>> {
+  try {
+    const blocked = await limited();
+    if (blocked) return blocked;
+    const db = await createAuthClient();
+    await requireUserId(db);
+    return { ok: true, data: await accountCollectionTokens(db) };
+  } catch (err) {
+    return failed("collection.tokens", err, "Couldn't load your tokens. Try again in a moment.");
+  }
+}
+
+/** Takes every copy of a token's printing out of the signed-in user's collection. */
+export async function removeCollectionTokenAction(input: unknown): Promise<Result<null>> {
+  try {
+    const parsed = parseInput(removeCollectionTokenInputSchema, input);
+    if (!parsed.ok) return parsed;
+    const blocked = await limited();
+    if (blocked) return blocked;
+    const db = await createAuthClient();
+    await requireUserId(db);
+    await removeAccountToken(db, parsed.data.tokenPrintingId);
+    return { ok: true, data: null };
+  } catch (err) {
+    return failed("collection.removeToken", err, "Couldn't remove that token. Try again in a moment.");
   }
 }
 
@@ -210,7 +244,7 @@ export async function setCollectionArtAction(input: unknown): Promise<Result<Col
   }
 }
 
-/** Removes every card from the signed-in user's saved collection. */
+/** Removes every card and token from the signed-in user's saved collection. */
 export async function deleteCollectionAction(): Promise<Result<null>> {
   try {
     const blocked = await limited();

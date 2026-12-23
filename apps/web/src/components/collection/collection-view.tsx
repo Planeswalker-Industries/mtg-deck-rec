@@ -2,12 +2,14 @@
 
 import { useDeferredValue, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
-import type { CardSet, CollectionArt, Finish, PrintingChoice } from "@mtg/core/contract";
+import type { CardSet, CollectionArt, CollectionTokenEntry, Finish, PrintingChoice } from "@mtg/core/contract";
 import {
+  cardSearchText,
   COLLECTION_GROUP_LABELS,
   COLLECTION_GROUPS,
   collectionGroup,
   majorSetsNewestFirst,
+  matchesSearchText,
   matchesSet,
   type CollectionGroup,
   type SetFilter,
@@ -21,7 +23,7 @@ import { FIRST_SCREEN_PLATES, FIRST_SCREEN_POCKETS, PlateInFrames } from "@/comp
 import { useKeyedCallback } from "@/components/cards/use-keyed-callback";
 import type { ZoomPrintings } from "@/components/cards/card-zoom";
 import { CollapsibleGroup } from "@/components/cards/collapsible-group";
-import { FinishInk, replayFoilSweeps } from "@/components/cards/foil-card";
+import { replayFoilSweeps } from "@/components/cards/foil-card";
 import { PocketGrid } from "@/components/cards/pocket-grid";
 import { useCardSort, useDeckView } from "@/components/decks/deck-view";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -38,7 +40,10 @@ import { matchingCopies, printingLabel, withPrinting, zoomPrintings, type Collec
 import { RecentDecksReady } from "./recent-decks-drawer";
 import { useCollectionSharing } from "./collection-sharing";
 import { CollectionToast } from "./collection-toast";
+import { CollectionTokens } from "./collection-tokens";
+import { FinishLabel } from "./finish-label";
 import { useCollectionEditor } from "./use-collection-editor";
+import { useTokenEditor, type TokenEditor } from "./use-token-editor";
 import { useCollectionView, useSharedCollectionView } from "./use-collection-view";
 import { ErrorText } from "@/components/ui/error-text";
 import { Sheet, SHEET_STACK } from "@/components/ui/sheet";
@@ -48,6 +53,9 @@ import { EXPORT_SITES_TEXT } from "@/lib/import-guides";
 const ALL_SETS = "all";
 const OTHER_SETS = "other";
 const SET_PREFIX = "set:";
+
+/** The groups a page can fold: the cards' and, after them, the tokens'. */
+type PageGroup = CollectionGroup | "tokens";
 
 const count = (n: number) => n.toLocaleString("en-US");
 
@@ -79,7 +87,16 @@ export function CollectionView({ top }: { top?: ReactNode }) {
         </Sheet>
       )}
       {view.status === "none" && <EmptyView signedIn={view.signedIn} />}
-      {view.status === "ready" && <ReadyView items={view.items} sets={view.sets} where={view.where} art={view.art} />}
+      {view.status === "ready" && (
+        <ReadyView
+          items={view.items}
+          sets={view.sets}
+          where={view.where}
+          art={view.art}
+          tokens={view.tokens}
+          tokensProblem={view.tokensProblem}
+        />
+      )}
     </div>
   );
 }
@@ -161,7 +178,7 @@ export function SharedCollectionView({ code }: { code: string }) {
           <ErrorText>{view.message}</ErrorText>
         </Sheet>
       )}
-      {view.status === "ready" && <SharedReady items={view.items} sets={view.sets} art={view.art} heading={heading} />}
+      {view.status === "ready" && <SharedReady items={view.items} sets={view.sets} art={view.art} tokens={view.tokens} heading={heading} />}
     </div>
   );
 }
@@ -171,11 +188,13 @@ function SharedReady({
   items: loaded,
   sets,
   art,
+  tokens,
   heading,
 }: {
   items: CollectionViewItem[];
   sets: CardSet[];
   art: CollectionArt | null;
+  tokens: CollectionTokenEntry[];
   heading: string;
 }) {
   const [items, setItems] = useState(loaded);
@@ -183,6 +202,7 @@ function SharedReady({
     <CollectionBrowser
       items={items}
       sets={sets}
+      tokens={tokens}
       owner={false}
       header={<CollectionHeader items={items} art={art} heading={heading} />}
       onChoosePrinting={(item, choice) => setItems((list) => list.map((i) => (i === item ? withPrinting(i, choice) : i)))}
@@ -195,13 +215,18 @@ function ReadyView({
   sets,
   where,
   art: loadedArt,
+  tokens,
+  tokensProblem,
 }: {
   items: CollectionViewItem[];
   sets: CardSet[];
   where: "browser" | "account";
   art: CollectionArt | null;
+  tokens: CollectionTokenEntry[];
+  tokensProblem: string | null;
 }) {
   const editor = useCollectionEditor(loaded, where);
+  const tokenEditor = useTokenEditor(tokens, where, editor.notify);
   const sharing = useCollectionSharing(where);
   const [editing, setEditing] = useState(false);
   const [art, setArt] = useState(loadedArt);
@@ -213,6 +238,12 @@ function ReadyView({
   }
   // While editing, cards taken out stay on screen at 0; Done editing lets them go.
   const items = editing ? editor.items : editor.visible;
+
+  function finishEditing() {
+    editor.flush();
+    void tokenEditor.flush();
+    setEditing(false);
+  }
 
   async function changeArt(next: CollectionArt | null) {
     const before = art;
@@ -229,6 +260,8 @@ function ReadyView({
       <CollectionBrowser
         items={items}
         sets={sets}
+        tokens={editing ? tokenEditor.entries : tokenEditor.visible}
+        tokensProblem={tokensProblem}
         owner
         header={
           <CollectionHeader
@@ -246,15 +279,7 @@ function ReadyView({
                 onNotice={editor.notify}
               />
             }
-            actions={
-              <CollectionOwnerActions
-                editing={editing}
-                onToggleEditing={() => {
-                  if (editing) editor.flush();
-                  setEditing(!editing);
-                }}
-              />
-            }
+            actions={<CollectionOwnerActions editing={editing} onToggleEditing={() => (editing ? finishEditing() : setEditing(true))} />}
           >
             {editing && (
               <div className="flex flex-col gap-3 border-t border-seam pt-4">
@@ -264,11 +289,9 @@ function ReadyView({
           </CollectionHeader>
         }
         editing={editing}
-        onDoneEditing={() => {
-          editor.flush();
-          setEditing(false);
-        }}
+        onDoneEditing={finishEditing}
         editableCards={editing ? (label, groupItems) => <EditableCards label={label} items={groupItems} editor={editor} /> : undefined}
+        tokenEditor={editing ? tokenEditor : undefined}
         onChoosePrinting={(item, choice) => void editor.choosePrinting(item, choice)}
       />
       <CollectionToast notice={editor.notice} onDismiss={editor.dismissNotice} />
@@ -337,25 +360,31 @@ function FilteredSubtotal({ groups }: { groups: { items: CollectionViewItem[] }[
 
 /**
  * A collection's filters and card groups. `owner` words it as the visitor's own; `editableCards`, while editing,
- * replaces each group's grid.
+ * replaces each group's grid, and `tokenEditor` lets the tokens be taken out.
  */
 function CollectionBrowser({
   items,
   sets,
+  tokens,
+  tokensProblem = null,
   owner,
   header,
   editing = false,
   onDoneEditing,
   editableCards,
+  tokenEditor,
   onChoosePrinting,
 }: {
   items: CollectionViewItem[];
   sets: CardSet[];
+  tokens: CollectionTokenEntry[];
+  tokensProblem?: string | null;
   owner: boolean;
   header: ReactNode;
   editing?: boolean;
   onDoneEditing?: () => void;
   editableCards?: ((label: string, items: CollectionViewItem[]) => ReactNode) | undefined;
+  tokenEditor?: TokenEditor | undefined;
   onChoosePrinting: (item: CollectionViewItem, choice: PrintingChoice | null) => void;
 }) {
   const whose = owner ? "your" : "this";
@@ -365,7 +394,7 @@ function CollectionBrowser({
   const [finishValue, setFinishValue] = useState<Finish | "all">("all");
   // Quantity edits apply to the whole card. Always show the full count until Done editing.
   const finish = editing ? "all" : finishValue;
-  const [collapsed, setCollapsed] = useState<ReadonlySet<CollectionGroup>>(new Set());
+  const [collapsed, setCollapsed] = useState<ReadonlySet<PageGroup>>(new Set());
   const [view, setView] = useDeckView("collection");
   const [sort, setSort] = useCardSort("collection");
   // The filter bar answers at once; the list follows at a lower priority, rendered between frames.
@@ -402,6 +431,13 @@ function CollectionBrowser({
     });
   }, [items, listFilters, listSetValue, editing, listFinish, majorCodes, deferredQuery, listSort]);
 
+  // A token has no color, mana value or set in the filters, so any of those (or a finish) hides the group whole: one rule
+  // for all of them. The search box reads a token's name and type.
+  const shownTokens = useMemo(() => {
+    if (hasCardFilters({ ...listFilters, query: "" }) || listSetValue !== ALL_SETS || listFinish !== "all") return [];
+    return tokens.filter(({ token }) => matchesSearchText(cardSearchText(token), deferredQuery));
+  }, [tokens, listFilters, listSetValue, listFinish, deferredQuery]);
+
   const shown = groups.reduce((n, g) => n + g.items.length, 0);
   // Stable per item, so only the plates whose own state changed re-render (`CardPlate` is memoised).
   const printingsOf = useKeyedCallback((item: CollectionViewItem) => printingsFor(item, choosePrinting));
@@ -433,7 +469,8 @@ function CollectionBrowser({
     cardsAbove.set(g.group, above);
     return collapsed.has(g.group) ? above : above + entries.length;
   }, 0);
-  const allCollapsed = groups.length > 0 && groups.every((g) => collapsed.has(g.group));
+  const pageGroups: PageGroup[] = [...groups.map((g) => g.group), ...(shownTokens.length > 0 ? (["tokens"] as const) : [])];
+  const allCollapsed = pageGroups.length > 0 && pageGroups.every((group) => collapsed.has(group));
   const motionBusy = usePlateMotionBusy() || listPending;
 
   function clearFilters() {
@@ -448,7 +485,7 @@ function CollectionBrowser({
     if (original) onChoosePrinting(original, choice);
   }
 
-  function toggleGroup(group: CollectionGroup) {
+  function toggleGroup(group: PageGroup) {
     setCollapsed((prev) => {
       const next = new Set(prev);
       if (next.has(group)) next.delete(group);
@@ -486,7 +523,7 @@ function CollectionBrowser({
           )
         }
         countExtra={
-          groups.length > 1 && (
+          pageGroups.length > 1 && (
             <Button
               type="button"
               variant="link"
@@ -494,7 +531,7 @@ function CollectionBrowser({
               // Waits out a filter's erase and the list easing into shape, as each group's heading does.
               aria-disabled={motionBusy || undefined}
               className="h-auto p-0 aria-disabled:cursor-progress"
-              onClick={() => !motionBusy && setCollapsed(allCollapsed ? new Set() : new Set(groups.map((g) => g.group)))}
+              onClick={() => !motionBusy && setCollapsed(new Set(allCollapsed ? [] : pageGroups))}
             >
               {allCollapsed ? "Expand all" : "Collapse all"}
             </Button>
@@ -547,7 +584,7 @@ function CollectionBrowser({
       />
 
       <PlateScope active={view === "plates" && !editableCards}>
-        {visibleGroups.length === 0 ? (
+        {visibleGroups.length === 0 && shownTokens.length === 0 ? (
           <Sheet as="div" className="flex flex-col items-start gap-2">
             <p>No cards in {whose} collection match those filters.</p>
             <Button type="button" variant="outline" onClick={clearFilters}>
@@ -603,7 +640,7 @@ function CollectionBrowser({
                     caption: (
                       <span className="flex flex-wrap gap-x-2 text-muted-foreground">
                         {item.quantity > 1 && <span className="font-mono">×{item.quantity}</span>}
-                        <FinishLabel item={item} />
+                        <FinishLabel shown={item.shown?.finish} owned={item.printings} />
                         <Price item={item} />
                       </span>
                     ),
@@ -613,18 +650,24 @@ function CollectionBrowser({
             </CollapsibleGroup>
           ))
         )}
+        {shownTokens.length > 0 && (
+          <CollectionTokens
+            tokens={shownTokens}
+            open={!collapsed.has("tokens")}
+            onToggle={() => toggleGroup("tokens")}
+            pending={listPending}
+            immediateCount={Math.max(0, FIRST_SCREEN_POCKETS - shown)}
+            editor={tokenEditor}
+          />
+        )}
+        {tokensProblem && (
+          <Sheet as="div">
+            <ErrorText>{tokensProblem}</ErrorText>
+          </Sheet>
+        )}
       </PlateScope>
     </>
   );
-}
-
-function FinishLabel({ item }: { item: CollectionViewItem }) {
-  const finish = item.shown?.finish;
-  if (finish === "foil" || finish === "etched") return <FinishInk finish={finish}>{finish === "foil" ? "Foil" : "Etched"}</FinishInk>;
-  // A preferred nonfoil can otherwise hide a foil in the same pocket.
-  const other = item.printings.find((p) => p.finish !== "nonfoil");
-  if (!other) return null;
-  return other.finish === "foil" ? <FinishInk finish="foil">Also foil</FinishInk> : <FinishInk finish="etched">Also etched</FinishInk>;
 }
 
 /** A list row's end: its finish, set from sm up and one copy's price. */
@@ -633,7 +676,7 @@ function PlatePrinting({ item }: { item: CollectionViewItem }) {
   return (
     <span className="flex items-center gap-2 px-2 text-sm whitespace-nowrap text-muted-foreground">
       {p?.setCode && <span className="font-mono max-sm:hidden">{p.setCode}</span>}
-      <FinishLabel item={item} />
+      <FinishLabel shown={p?.finish} owned={item.printings} />
       <Price item={item} />
     </span>
   );
