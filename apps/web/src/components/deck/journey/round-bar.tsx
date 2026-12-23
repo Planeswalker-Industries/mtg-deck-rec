@@ -108,7 +108,7 @@ export function SaveControl({
 /**
  * The round's one Save: a seal at the right of the tab row on every step (owner, 2026-12-21).
  */
-export function RoundSaveButton({ save, busy, tourId }: { save: RoundSave; busy: boolean; tourId?: string }) {
+export function RoundSaveButton({ save, busy }: { save: RoundSave; busy: boolean }) {
   return (
     <SaveControl
       save={save}
@@ -116,7 +116,6 @@ export function RoundSaveButton({ save, busy, tourId }: { save: RoundSave; busy:
       trigger={({ menu, ...props }) => (
         <button
           type="button"
-          data-tour={tourId}
           // Narrower sides on phones, where the tabs need the row.
           className={cn(SEAL_BUTTON, "ml-auto shrink-0 gap-1 disabled:pointer-events-none disabled:opacity-50 max-sm:px-3")}
           {...props}
@@ -143,8 +142,6 @@ interface RoundControlsProps {
   /** Receives the element after Start over that the step's `StepStatus` renders into. */
   slotRef?: (el: HTMLElement | null) => void;
   className?: string;
-  /** The page's tour id: Start over carries `<tour>.start-over`. */
-  tour?: string;
 }
 
 /**
@@ -163,7 +160,7 @@ const ROUND_CONTROL = cn(
  * when `slotRef` is given. The first row under the tabs on every step, so a player who wants out never has to hunt
  * for it.
  */
-export function RoundControls({ canUndo, onUndo, onStartOver, slotRef, className, tour }: RoundControlsProps) {
+export function RoundControls({ canUndo, onUndo, onStartOver, slotRef, className }: RoundControlsProps) {
   const [confirming, setConfirming] = useState(false);
 
   useEffect(() => {
@@ -193,13 +190,7 @@ export function RoundControls({ canUndo, onUndo, onStartOver, slotRef, className
           <Undo2 aria-hidden />
           Undo
         </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          className={ROUND_CONTROL}
-          data-tour={tour && `${tour}.start-over`}
-          onClick={() => setConfirming(true)}
-        >
+        <Button type="button" variant="ghost" className={ROUND_CONTROL} onClick={() => setConfirming(true)}>
           <RotateCcw aria-hidden />
           Start over
         </Button>

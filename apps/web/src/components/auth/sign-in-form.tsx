@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { safeNextPath } from "@/lib/safe-path";
 import { TEXT_LINK } from "@/lib/constants";
+import { forgetToursAccount } from "@/lib/tour-store";
 
 /** The longest email address SMTP allows. */
 const MAX_EMAIL_CHARS = 254;
@@ -49,6 +50,7 @@ export function SignInForm({ googleEnabled }: { googleEnabled: boolean }) {
       setPending(false);
       return setError(result.error.message);
     }
+    forgetToursAccount();
     // safeNextPath only returns same-site paths, but they come from the URL, so typed routes can't know them.
     router.replace(next as Route);
     router.refresh();

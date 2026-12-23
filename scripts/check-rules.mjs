@@ -533,6 +533,23 @@ export const MIRRORS = [
     ],
   },
   {
+    id: "tours-seen-cap",
+    what: "the most tutorials an account's seen list holds",
+    places: [
+      { file: "packages/core/src/tours/ids.ts", pattern: /^export const MAX_TOURS_SEEN = ([\d_]+);/m },
+      { migration: /check \(cardinality\(tours_seen\) <= (\d+)/ },
+      { migration: /cardinality\(p_ids\) > (\d+)/, definition: sqlFunction("add_my_tours_seen") },
+    ],
+  },
+  {
+    id: "tour-id",
+    what: "what a tutorial's id looks like",
+    places: [
+      { file: "packages/core/src/tours/ids.ts", pattern: /^export const TOUR_ID_PATTERN = \/(.+)\/;/m },
+      { migration: /id !~ '([^']+)'/, definition: sqlFunction("add_my_tours_seen") },
+    ],
+  },
+  {
     id: "add-pool",
     what: "how many widely played candidates a request scores before grouping cards to add",
     places: [

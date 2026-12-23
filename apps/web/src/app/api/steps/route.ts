@@ -10,7 +10,7 @@ import { createAdminClient } from "@/lib/server/supabase-admin";
 import { visitorKey } from "@/lib/server/visitor";
 
 /**
- * POST /api/steps: counts one browser session reaching a step from a collection to a saved deck (v57). Works signed
+ * POST /api/steps: counts one browser session reaching a step from a collection to a saved deck (v59). Works signed
  * out. Whether someone is signed in comes from the session, never the body, and neither the account nor the visitor key
  * is stored with the count. A Route Handler, not a Server Action, so Save never waits behind it (T068).
  */

@@ -12,7 +12,6 @@ import { ShoppingList } from "@/components/decks/shopping-list";
 import { BuyButtons, CartTotal, type BuySaveState } from "@/components/decks/buy-buttons";
 import type { ShoppingCart } from "@/components/decks/use-shopping-cart";
 import { CardPlate } from "@/components/cards/card-plate";
-import { PageTour } from "@/components/tour/page-tour";
 import { Button } from "@/components/ui/button";
 import { PHONE_HIT_AREA, TEXT_LINK, LABEL_TITLE, SECTION_TITLE, FOCUS_RING } from "@/lib/constants";
 import { formatAsOf } from "@/lib/format";
@@ -27,9 +26,6 @@ import type { DeckJourney } from "./use-deck-journey";
 import type { Fix, FixLineLabel } from "./use-fix";
 import { Sheet } from "@/components/ui/sheet";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-
-/** Finish's tour id: its targets carry `finish.<part>`. */
-const TOUR = "finish";
 
 /**
  * Half a deck: a shopping list that long is most of the Decklist below it, so it opens on its first group with "Show
@@ -330,11 +326,10 @@ export function ReviewPhase({
   return (
     // Without the shopping list there is no aside, so the page keeps one column rather than an empty right one.
     <div className={cn("flex flex-col gap-4", listed && "xl:grid xl:grid-cols-[minmax(0,1fr)_22rem] xl:items-start")}>
-      <PageTour id={TOUR} />
       <Sheet padding="compact" inset aria-labelledby="review-ready" className="flex flex-col gap-3 xl:col-start-1">
         {/* The round's controls, first under the tabs as on every other step. */}
         <div className="border-b border-seam pb-2">
-          <RoundControls canUndo={journey.canUndo} onUndo={journey.undo} onStartOver={journey.restart} tour={TOUR} />
+          <RoundControls canUndo={journey.canUndo} onUndo={journey.undo} onStartOver={journey.restart} />
         </div>
         {/*
           Copy and Export sit on the heading's line (owner, 2026-12-10). One line at 390 px: the count drops under the
@@ -355,7 +350,7 @@ export function ReviewPhase({
             </span>
           </div>
           {/* Icon over word, as Undo and Start over (owner, 2026-12-10). */}
-          <div data-tour={`${TOUR}.export`} className="shrink-0">
+          <div className="shrink-0">
             <DeckExport
               entries={journey.resultEntries()}
               text={journey.resultText}
@@ -389,7 +384,7 @@ export function ReviewPhase({
           with its own Buy in the seal's place.
         */}
         {offerUpgrades && journey.workingContext && (
-          <Upgrades context={journey.workingContext} onBuy={onBuy} saved={buySaved} className="border-t border-seam pt-3" tour={TOUR} />
+          <Upgrades context={journey.workingContext} onBuy={onBuy} saved={buySaved} className="border-t border-seam pt-3" />
         )}
         {toBuy && (
           <BuyButtons lines={cart.buyLines} onBuy={onBuy} saved={buySaved} seal className="max-sm:items-stretch max-sm:[&_a]:flex-1" />
@@ -410,16 +405,13 @@ export function ReviewPhase({
             <h3 id="review-deck-stats" className="flex min-w-0 flex-1 items-center justify-between gap-3">
               <span className={SECTION_TITLE}>Deck stats</span>
               {report && (
-                // The tour's first step speaks to the score's level: `finish.score.ok`, `.mild` or `.urgent`.
-                <span data-tour={`${TOUR}.score.${report.level}`} className="inline-flex">
-                  <FinishScore
-                    level={report.level}
-                    okCount={report.okCount}
-                    total={report.total}
-                    celebrated={journey.celebrated}
-                    onCelebrate={journey.markCelebrated}
-                  />
-                </span>
+                <FinishScore
+                  level={report.level}
+                  okCount={report.okCount}
+                  total={report.total}
+                  celebrated={journey.celebrated}
+                  onCelebrate={journey.markCelebrated}
+                />
               )}
             </h3>
             <ChevronDown aria-hidden className="size-5 shrink-0 text-primary transition-transform group-open:rotate-180" />
@@ -505,14 +497,14 @@ export function ReviewPhase({
       {listed && (
         <aside className="xl:sticky xl:top-[calc(var(--deck-bar-height,0px)+1rem)] xl:col-start-2 xl:row-span-4 xl:row-start-1 xl:max-h-[calc(100dvh-var(--deck-bar-height,0px)-2rem)] xl:overflow-y-auto xl:overscroll-contain xl:pr-1">
           <Sheet as="div" padding="compact" inset>
-            <ShoppingList title="Cart" cart={cart} pinActions buy={false} foldAt={FOLD_SHOPPING_LIST_AT} tour={TOUR} />
+            <ShoppingList title="Cart" cart={cart} pinActions buy={false} foldAt={FOLD_SHOPPING_LIST_AT} />
           </Sheet>
         </aside>
       )}
 
       {changes.length > 0 && (
         <Sheet padding="compact" inset aria-labelledby="review-changes" className="flex flex-col gap-3 xl:col-start-1">
-          <h3 id="review-changes" data-tour={`${TOUR}.changes`} className={`${SECTION_TITLE} w-fit`}>
+          <h3 id="review-changes" className={`${SECTION_TITLE} w-fit`}>
             Changes <span className="font-mono text-base font-normal text-muted-foreground">{changes.length}</span>
           </h3>
           {/*

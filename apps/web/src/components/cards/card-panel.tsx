@@ -165,10 +165,7 @@ export function DecisionButtons({
   pass,
   accept,
   disabled = false,
-  tour,
 }: {
-  /** The screen's tour id: the two buttons together carry `<tour>.decide`. */
-  tour?: string | undefined;
   tone: DecisionTone;
   /** `icon: null` draws none, where a card's name needs the room. */
   pass: { word: string; label: string; icon?: LucideIcon | null; onClick: () => void };
@@ -180,7 +177,7 @@ export function DecisionButtons({
   // min-w-0: a button named for a card truncates the name rather than widen its column.
   const base = `${FOCUS_RING} flex min-w-0 h-12 items-center justify-center gap-2 rounded-lg text-base font-semibold transition-colors disabled:opacity-40`;
   return (
-    <div data-tour={tour && `${tour}.decide`} className="grid grid-cols-2 gap-2">
+    <div className="grid grid-cols-2 gap-2">
       <button
         type="button"
         aria-label={pass.label}

@@ -1,5 +1,5 @@
 /**
- * The steps from a collection to a saved deck that the site counts (v57), in the order a player meets them;
+ * The steps from a collection to a saved deck that the site counts (v59), in the order a player meets them;
  * `collection_returned` is a later visit. Counted as sessions per UTC day, never per player. `step_counts.step`'s
  * check holds the same list (the player-steps mirror in scripts/check-rules.mjs).
  */

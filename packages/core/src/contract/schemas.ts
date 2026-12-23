@@ -9,6 +9,7 @@ import { PLAYER_STEPS, type StepCount } from './steps';
 import type { AffiliateStore } from './shop';
 import { CURVE_TOP_MANA_VALUE } from '../journey/deck-stats';
 import { TYPE_FILTERS } from '../scoring/add';
+import { MAX_TOURS_SEEN, TOUR_ID_PATTERN } from '../tours/ids';
 import {
   ERROR_AREA_PATTERN,
   MAX_ERROR_AREA_CHARS,
@@ -196,7 +197,7 @@ export const addInputSchema = z.object(
 export const cutInputSchema = z.object({ context: recContextSchema, limit }, request);
 /** A build (v24): the context's main cards are cards to keep; `fill` says what fills slots the collection can't. */
 export const buildInputSchema = z.object({ context: recContextSchema, fill: z.enum(['none', 'value']).optional() }, request);
-/** Commanders a collection suits (v57): the collection and nothing else. */
+/** Commanders a collection suits (v59): the collection and nothing else. */
 export const discoverInputSchema: InputSchema<{ ownership: OwnershipInput }> = z.object({ ownership: ownershipSchema }, request);
 /** Fix's pool (v35): the deck, its bracket and its collection, as for adds and cuts. */
 export const fixInputSchema = z.object({ context: recContextSchema }, request);
@@ -392,6 +393,15 @@ export const storePricesInputSchema = z.object(
 export const AFFILIATE_STORES = ['tcgplayer', 'manapool', 'cardkingdom'] as const satisfies readonly AffiliateStore[];
 
 export const setAffiliatePreferredInputSchema = z.object({ store: z.enum(AFFILIATE_STORES, { error: 'Pick a store.' }) }, request);
+
+export const addToursSeenInputSchema = z.object(
+  {
+    ids: z.array(z.string().regex(TOUR_ID_PATTERN, 'That tutorial is not valid.')).min(1).max(MAX_TOURS_SEEN, 'Too many tutorials.'),
+  },
+  request,
+);
+
+export const setToursOnInputSchema = z.object({ on: z.boolean({ error: 'Turn tutorials on or off.' }) }, request);
 
 export const MAX_COLLECTION_CARD_IDS = 1000;
 export const MAX_COLLECTION_SET_CODES = 1000;

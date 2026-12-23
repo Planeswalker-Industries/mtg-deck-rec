@@ -2020,6 +2020,8 @@ export type Database = {
           created_at: string
           display_name: string | null
           id: string
+          tours_on: boolean | null
+          tours_seen: string[]
           updated_at: string
         }
         Insert: {
@@ -2028,6 +2030,8 @@ export type Database = {
           created_at?: string
           display_name?: string | null
           id: string
+          tours_on?: boolean | null
+          tours_seen?: string[]
           updated_at?: string
         }
         Update: {
@@ -2036,6 +2040,8 @@ export type Database = {
           created_at?: string
           display_name?: string | null
           id?: string
+          tours_on?: boolean | null
+          tours_seen?: string[]
           updated_at?: string
         }
         Relationships: []
@@ -2708,6 +2714,7 @@ export type Database = {
         }
         Returns: string
       }
+      add_my_tours_seen: { Args: { p_ids: string[] }; Returns: undefined }
       admin_alerts_claim_digest: { Args: never; Returns: boolean }
       admin_alerts_collect: {
         Args: never
@@ -3634,6 +3641,7 @@ export type Database = {
         Args: { p_card_id: number; p_printing_id: string }
         Returns: undefined
       }
+      set_my_tours_on: { Args: { p_on: boolean }; Returns: undefined }
       shared_collection: { Args: { p_code: string }; Returns: Json }
       start_collection_import: {
         Args: { p_mode: string; p_source_app: string }

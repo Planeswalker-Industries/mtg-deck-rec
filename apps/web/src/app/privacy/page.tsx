@@ -61,6 +61,10 @@ export default function PrivacyPage() {
             single card&apos;s Buy opens on TCGplayer, and a deck&apos;s Buy opens on the store with the lowest total that has every card in
             stock. Which store you pick never changes which cards we suggest, and budgets are always counted in TCGplayer&apos;s prices.
           </Item>
+          <Item term="Tutorials you have seen">
+            Which tutorials you finished or skipped, and whether you turned them off, so they don&apos;t come back: with your account if you
+            are signed in, otherwise in your browser.
+          </Item>
           <Item term="Decks you save">
             The deck&apos;s name and its cards. The text you pasted is not kept. New decks are public, so anyone with the link can see them;
             you can make a deck private from its page. Decklists are stored, deleted, and/or used as necessary for statistics, sharing,

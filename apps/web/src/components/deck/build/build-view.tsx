@@ -732,22 +732,9 @@ function BuildCards({
  * A section of the built deck that folds from its heading; every one starts open. A seam closes each one, open or
  * folded, so the groups read apart on the one sheet; the sheet's own edge closes the last.
  */
-function BuildSection({
-  id,
-  title,
-  className,
-  tour,
-  children,
-}: {
-  id: string;
-  title: ReactNode;
-  className?: string;
-  /** The section's `data-tour` id, for the one the tour lights. */
-  tour?: string | undefined;
-  children: ReactNode;
-}) {
+function BuildSection({ id, title, className, children }: { id: string; title: ReactNode; className?: string; children: ReactNode }) {
   return (
-    <section aria-labelledby={id} data-tour={tour} className="border-b border-seam pb-3 last:border-b-0 last:pb-0">
+    <section aria-labelledby={id} className="border-b border-seam pb-3 last:border-b-0 last:pb-0">
       <details open className="group/section">
         <summary
           className={`${FOCUS_RING} flex min-h-11 cursor-pointer list-none items-center gap-2 marker:content-none [&::-webkit-details-marker]:hidden`}
@@ -1073,21 +1060,22 @@ export function BuildView({
           the seal itself when the collection supplies every card. Next Steps takes two parts of its row to Save for
           Later's one.
         */}
-        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-start">
+        <PageTour id="build-result" />
+        <div
+          data-tour={buying ? "build-result.actions" : "build-result.actions-owned"}
+          className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-start"
+        >
           <BuyButtons
             lines={cart.buyLines}
             onBuy={() => onBuy(choices)}
             saved={buySaved}
             seal
-            tour="build-result"
             className="max-sm:items-stretch max-sm:[&_a]:flex-1"
           />
-          <PageTour id="build-result" />
           <div className="grid grid-cols-[2fr_1fr] gap-2 sm:w-md">
             <button
               ref={nextSteps}
               type="button"
-              data-tour="build-result.tune"
               className={cn(buying ? SEAL_OUTLINE_BUTTON : SEAL_BUTTON, "disabled:pointer-events-none disabled:opacity-50")}
               disabled={opening !== null || unanswered}
               aria-busy={opening === "upgrade"}
@@ -1219,12 +1207,10 @@ export function BuildView({
             </Button>
           </div>
         )}
-        {shownGroups.map((group, i) => (
+        {shownGroups.map((group) => (
           <BuildSection
             key={group.category}
             id={`build-${group.category}`}
-            // The tour lights the first group as the list's sample, not the whole sheet.
-            tour={i === 0 ? "build-result.list" : undefined}
             title={
               <>
                 {cardCategoryLabel[group.category]}{" "}

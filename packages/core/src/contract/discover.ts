@@ -6,7 +6,7 @@ export interface PlayedCard {
   decksWith: number;
 }
 
-/** A commander the player owns, or a pair, and what their collection holds for it (v57): deck counts, not a build. */
+/** A commander the player owns, or a pair, and what their collection holds for it (v59): deck counts, not a build. */
 export interface CommanderMatch {
   /** The commander page's slug, which `/build?commander=` takes. */
   slug: string;
