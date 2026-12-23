@@ -71,6 +71,8 @@ type CardImageSet = {
   artCrop: string;
 };
 
+type CardImagesValue = { front: CardImageSet; back: CardImageSet | null };
+
 /** Row shape of the stg_cards staging table (mirrors public.cards without id/updated_at/deleted_at/equivalence_base_id). */
 export interface CardRow {
   oracle_id: string;
@@ -96,7 +98,7 @@ export interface CardRow {
   scryfall_game_changer: boolean;
   is_digital_only: boolean;
   released_at: string | null;
-  images: { front: CardImageSet; back: CardImageSet | null } | null;
+  images: CardImagesValue | null;
   /** Artist of the representative printing, so an art crop can carry its credit. */
   artist: string | null;
   /** Scryfall rules keywords (Deathtouch, Menace). Not Tagger tags: those are card_tags. */
@@ -185,16 +187,11 @@ export const CARD_COLUMNS = [
   'rules_hash',
 ] as const satisfies readonly (keyof CardRow)[];
 
+/** Layouts a collection holds as tokens (public.token_printings). Never deck cards, so all are in NON_DECK_LAYOUTS. */
+export const TOKEN_LAYOUTS: ReadonlySet<string> = new Set(['token', 'double_faced_token', 'emblem']);
+
 /** Layouts that are not cards you put in a deck. */
-export const NON_DECK_LAYOUTS: ReadonlySet<string> = new Set([
-  'token',
-  'double_faced_token',
-  'emblem',
-  'art_series',
-  'planar',
-  'scheme',
-  'vanguard',
-]);
+export const NON_DECK_LAYOUTS: ReadonlySet<string> = new Set([...TOKEN_LAYOUTS, 'art_series', 'planar', 'scheme', 'vanguard']);
 
 /**
  * Jumpstart and Commander theme cards (type line "Card", text like "(Theme color: {W})") come with normal layouts
@@ -225,6 +222,14 @@ const NUMBER_WORDS: Record<string, number> = {
 
 const toImageSet = (u: ScryfallImageUris | undefined): CardImageSet | null =>
   u ? { small: u.small, normal: u.normal, large: u.large, artCrop: u.art_crop } : null;
+
+/** The front and back art of a card or token; null when Scryfall has no image. A back only where each face has its own. */
+function imagesOf(card: ScryfallCard): CardImagesValue | null {
+  const faces = card.card_faces ?? [];
+  const front = toImageSet(card.image_uris ?? faces[0]?.image_uris);
+  const back = card.image_uris ? null : toImageSet(faces[1]?.image_uris);
+  return front ? { front, back } : null;
+}
 
 const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -332,9 +337,7 @@ export function toCardRows(card: ScryfallCard, pricesAsOf: string): { card: Card
       frontToughness: faces[0]?.toughness ?? card.toughness ?? null,
     });
 
-  const front = toImageSet(card.image_uris ?? faces[0]?.image_uris);
-  const back = card.image_uris ? null : toImageSet(faces[1]?.image_uris);
-  const images = front ? { front, back } : null;
+  const images = imagesOf(card);
 
   const priced = (
     [
@@ -460,4 +463,64 @@ export function toCardRows(card: ScryfallCard, pricesAsOf: string): { card: Card
     card: row,
     names: [...aliases].map(([name_normalized, kind]) => ({ oracle_id: oracleId, name_normalized, kind })),
   };
+}
+
+/** A Scryfall card with the fields that belong to one printing (the All Cards file). */
+export interface ScryfallPrinting extends ScryfallCard {
+  set: string;
+  set_name: string;
+  set_type: string;
+  collector_number: string;
+  finishes: string[];
+  promo: boolean;
+  oversized: boolean;
+  digital: boolean;
+  tcgplayer_id?: number;
+  tcgplayer_etched_id?: number;
+}
+
+/** Row shape of public.token_printings, without deleted_at. */
+export interface TokenPrintingRow {
+  id: string;
+  name: string;
+  type_line: string;
+  set_code: string;
+  collector_number: string;
+  finishes: string[];
+  tcgplayer_id: number | null;
+  images: CardImagesValue;
+  content_hash: Buffer;
+}
+
+export const TOKEN_PRINTING_COLUMNS = [
+  'id',
+  'name',
+  'type_line',
+  'set_code',
+  'collector_number',
+  'finishes',
+  'tcgplayer_id',
+  'images',
+  'content_hash',
+] as const satisfies readonly (keyof TokenPrintingRow)[];
+
+/**
+ * Maps one All Cards entry to a token printing: an English paper token or emblem with its own images. Null for
+ * anything else, and for a token without an image, which the collection page could not show.
+ */
+export function toTokenPrintingRow(p: ScryfallPrinting): TokenPrintingRow | null {
+  if (!TOKEN_LAYOUTS.has(p.layout) || p.digital || p.lang !== 'en' || !(p.games ?? []).includes('paper')) return null;
+  const images = imagesOf(p);
+  if (!images) return null;
+  const row = {
+    id: p.id,
+    name: p.name,
+    type_line: p.type_line ?? (p.card_faces ?? []).map((f) => f.type_line ?? '').join(' // '),
+    set_code: p.set.toUpperCase(),
+    collector_number: p.collector_number,
+    finishes: p.finishes,
+    tcgplayer_id: p.tcgplayer_id ?? null,
+    images,
+  };
+  return { ...row, content_hash: createHash('sha1').update(JSON.stringify(row)).digest() };
 }
