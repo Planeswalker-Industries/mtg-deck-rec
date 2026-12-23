@@ -51,7 +51,7 @@ describe('decklistText with a companion', () => {
     const csv = decklistCsv(WITH_COMPANION);
     expect(csv.split('\r\n')).toContain('1,Lurrus of the Dream-Den,,,companion');
     expect(decklistFromFile(csv)).toBe(
-      'Commander\n1 Liesa, Forgotten Archangel\n\nCompanion\n1 Lurrus of the Dream-Den\n\nDeck\n1 Page, Loose Leaf\n12 Plains\n1 Sol Ring',
+      'Commander\n1 Liesa, Forgotten Archangel (MKC) 3\n\nCompanion\n1 Lurrus of the Dream-Den\n\nDeck\n1 Page, Loose Leaf (SOS) 250\n12 Plains\n1 Sol Ring (FRC) 21',
     );
   });
 });
@@ -76,7 +76,7 @@ describe('decklistCsv', () => {
 
   it('re-imports as a deck with its commander intact', () => {
     expect(decklistFromFile(decklistCsv(DECK))).toBe(
-      'Commander\n1 Liesa, Forgotten Archangel\n\nDeck\n1 Page, Loose Leaf\n12 Plains\n1 Sol Ring',
+      'Commander\n1 Liesa, Forgotten Archangel (MKC) 3\n\nDeck\n1 Page, Loose Leaf (SOS) 250\n12 Plains\n1 Sol Ring (FRC) 21',
     );
   });
 });

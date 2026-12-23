@@ -5,7 +5,7 @@ import { cn } from "cn";
 import Link from "next/link";
 import type { Route } from "next";
 import { useRouter, useSearchParams } from "next/navigation";
-import type { CollectionTotals, ResolvedCollectionRow, UnresolvedCollectionRow } from "@mtg/core/contract";
+import type { CollectionRowInput, CollectionTotals, ResolvedCollectionRow, UnresolvedCollectionRow } from "@mtg/core/contract";
 import {
   appendCsvPage,
   collectionLink,
@@ -69,6 +69,24 @@ interface Problem {
   lines?: UnmatchedLine[];
 }
 
+/** Whether an import joins the saved collection or takes its place. */
+type ImportMode = "merge" | "replace";
+
+/** ManaBox list rows an import left out, for the player to take in after all. */
+interface LeftOut {
+  rows: CollectionRowInput[];
+  /** How "Include them" imports them: added to what was just imported, or as the player chose when nothing else was. */
+  mode: ImportMode;
+  /** Every card of the export was on a list, so nothing was imported. */
+  nothingElse: boolean;
+}
+
+/** Two parts of one import as one report. */
+const joinUnmatched = (first: Unmatched, second: Unmatched): Unmatched => ({
+  lines: [...first.lines, ...second.lines].slice(0, MAX_UNMATCHED_KEPT),
+  count: first.count + second.count,
+});
+
 /** How an unmatched line reads: an unreadable line has no name worth repeating. */
 const unmatchedLabel = (line: UnmatchedLine) =>
   `Line ${line.rowNo}: ${line.reason === "INVALID" ? "unreadable" : (line.name ?? "no card name")}`;
@@ -102,7 +120,8 @@ export function CollectionTool() {
   const [problem, setProblem] = useState<Problem | null>(null);
   /** Lines that didn't match in the last import to the account, which doesn't keep them. */
   const [accountUnmatched, setAccountUnmatched] = useState<Unmatched | null>(null);
-  const [mode, setMode] = useState<"merge" | "replace">("merge");
+  const [mode, setMode] = useState<ImportMode>("merge");
+  const [leftOut, setLeftOut] = useState<LeftOut | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const importRun = useRef(0);
   /** The import run whose collection is saved: a throw after that point must not say the import failed. */
@@ -110,15 +129,53 @@ export function CollectionTool() {
   const signedIn = source.kind === "account" || (source.kind !== "loading" && source.signedIn);
   const hasCollection = source.kind === "browser" || source.kind === "account";
 
-  const importFailed = (message: string) => setProblem({ title: "Couldn't import the collection", message });
+  /** Shows why nothing was imported. Returns false, an import's answer for "nothing saved". */
+  const importFailed = (message: string): false => {
+    setProblem({ title: "Couldn't import the collection", message });
+    return false;
+  };
 
-  async function importText() {
+  function emptyBox() {
+    setText("");
+    setFileName(null);
+  }
+
+  /** The last problem was about the last text; leaving it up makes the new text look wrong too. */
+  function boxChanged() {
+    setProblem(null);
+    setLeftOut((left) => (left?.nothingElse ? null : left));
+  }
+
+  /** Imports what is in the box or the file. */
+  function importText() {
+    setLeftOut(null);
+    return runImport(importExport, emptyBox);
+  }
+
+  /** Imports the ManaBox lists the last import left out. The box may hold a new export by now, which stays. */
+  function includeLists({ rows, mode: listMode, nothingElse }: LeftOut) {
+    return runImport(
+      (current) => importRows(rows, listMode, current, { continues: !nothingElse }),
+      () => {
+        setLeftOut(null);
+        if (nothingElse) emptyBox();
+      },
+    );
+  }
+
+  /**
+   * Runs an import with its progress and problems. `importing` resolves to whether a collection was saved; `onSaved`
+   * then clears what was imported.
+   */
+  async function runImport(importing: (current: () => boolean) => Promise<boolean>, onSaved?: () => void) {
     const id = ++importRun.current;
     const current = () => id === importRun.current;
     setProblem(null);
     setSuccess(null);
     try {
-      await runImport(current);
+      if (!(await importing(current)) || !current()) return;
+      onSaved?.();
+      notifyCollectionChanged();
     } catch (error) {
       // A parse or call that throws (a worker crash, a storage error) must not leave the form stuck mid-import.
       if (!current()) return;
@@ -130,8 +187,7 @@ export function CollectionTool() {
         // The collection is in: say so, with what went wrong after, and clear the box so a retry can't add it twice.
         const issue = error instanceof Error && error.message ? error.message : "unknown error";
         setProblem({ title: "Collection saved", message: `Saved, but something went wrong: ${issue}` });
-        setText("");
-        setFileName(null);
+        onSaved?.();
         notifyCollectionChanged();
       } else {
         importFailed("Couldn't read that file. Try again.");
@@ -142,21 +198,25 @@ export function CollectionTool() {
     }
   }
 
-  async function runImport(current: () => boolean) {
+  async function importExport(current: () => boolean): Promise<boolean> {
     // A lone link is fetched first; what comes back is CSV and takes the same path as an uploaded file.
     let exported = text;
     if (collectionLink(text)) {
       const downloaded = await downloadFromLink(text.trim(), current);
-      if (downloaded === null) return;
+      if (downloaded === null) return false;
       exported = downloaded;
     }
     // A spreadsheet or image picked by mistake parses as garbage; say what it is instead of "no cards".
-    if (looksLikeBinary(exported)) return importFailed("Not a text export. Upload a .csv or .txt.");
+    if (looksLikeBinary(exported)) return importFailed("Not a text export. Upload a .csv, .tsv, .txt or .dek.");
     // Parsing a large export is slow enough to say so: the worker keeps the page responsive, not instant.
     setProgress({ label: "Reading the export", done: 0, total: 1 });
-    const parsed = await parse(exported);
-    if (!current()) return;
-    if (parsed.length === 0) {
+    const { rows, listRows } = await parse(exported);
+    if (!current()) return false;
+    if (rows.length === 0 && listRows.length > 0) {
+      setLeftOut({ rows: listRows, mode, nothingElse: true });
+      return false;
+    }
+    if (rows.length === 0) {
       if (fileName !== null && looksLikeCsv(exported, isKnownCollectionHeader)) return importFailed(`No cards in ${fileName}.`);
       return importFailed(
         fileName === null
@@ -164,6 +224,23 @@ export function CollectionTool() {
           : `No cards found in ${fileName}. It should be a collection export from ManaBox, Moxfield, Archidekt or TCGplayer.`,
       );
     }
+    const saved = await importRows(rows, mode, current);
+    if (saved && listRows.length > 0) setLeftOut({ rows: listRows, mode: "merge", nothingElse: false });
+    return saved;
+  }
+
+  /**
+   * Matches parsed rows to cards and saves them; false after reporting why it couldn't. `continues`: these rows are the
+   * rest of the last import, so the lines it couldn't match stay listed.
+   */
+  async function importRows(
+    parsed: CollectionRowInput[],
+    chosenMode: ImportMode,
+    current: () => boolean,
+    { continues = false }: { continues?: boolean } = {},
+  ): Promise<boolean> {
+    // With nothing saved there is nothing to add to.
+    const saveMode = hasCollection ? chosenMode : "replace";
     if (parsed.length > COLLECTION_MAX_IMPORT_ROWS) {
       return importFailed(
         `That's ${count(parsed.length)} lines. Collections can have up to ${count(COLLECTION_MAX_IMPORT_ROWS)} lines for now.`,
@@ -173,7 +250,8 @@ export function CollectionTool() {
     const { rows, skipped } = splitCollectionRows(parsed);
     const skippedLines: UnmatchedLine[] = skipped.map((rowNo) => ({ rowNo, name: null, reason: "INVALID" }));
     if (rows.length === 0) {
-      return setProblem({ title: "Couldn't import the collection", message: "No cards found.", lines: skippedLines });
+      setProblem({ title: "Couldn't import the collection", message: "No cards found.", lines: skippedLines });
+      return false;
     }
 
     const resolved: ResolvedCollectionRow[] = [];
@@ -182,7 +260,7 @@ export function CollectionTool() {
     setProgress({ label: "Matching cards", done: 0, total: rows.length });
     for (let start = 0; start < rows.length; start += MAX_COLLECTION_ROWS_PER_CALL) {
       const result = await getApis().actions.resolveCollectionRows({ rows: rows.slice(start, start + MAX_COLLECTION_ROWS_PER_CALL) });
-      if (!current()) return;
+      if (!current()) return false;
       if (!result.ok) return importFailed(result.error.message);
       resolved.push(...result.data.resolved);
       unresolved.push(...result.data.unresolved);
@@ -201,21 +279,22 @@ export function CollectionTool() {
       count: skippedLines.length + unresolved.length,
     };
     const saved = signedIn
-      ? await saveToAccount(resolved, unmatched, current)
-      : await saveToBrowser(catalogEpoch, resolved, unmatched, current);
-    if (!current()) return;
-    if (saved) {
-      setSuccess(
-        hasCollection
-          ? mode === "merge"
-            ? `Added ${count(resolved.reduce((n, row) => n + row.quantity, 0))} cards`
-            : "Replaced your collection"
-          : "Imported your collection",
-      );
-      setText("");
-      setFileName(null);
-      notifyCollectionChanged();
-    }
+      ? await saveToAccount(
+          resolved,
+          continues && accountUnmatched ? joinUnmatched(accountUnmatched, unmatched) : unmatched,
+          saveMode,
+          current,
+        )
+      : await saveToBrowser(catalogEpoch, resolved, unmatched, saveMode, current);
+    if (!current() || !saved) return false;
+    setSuccess(
+      hasCollection
+        ? saveMode === "merge"
+          ? `Added ${count(resolved.reduce((n, row) => n + row.quantity, 0))} cards`
+          : "Replaced your collection"
+        : "Imported your collection",
+    );
+    return true;
   }
 
   /**
@@ -251,14 +330,24 @@ export function CollectionTool() {
    * collection write in this browser (another tab's import, or a browser collection still moving to the account), so a
    * replacement can't be undone by an older upload landing after it.
    */
-  function saveToAccount(rows: ResolvedCollectionRow[], unmatched: Unmatched, current: () => boolean): Promise<boolean> {
+  function saveToAccount(
+    rows: ResolvedCollectionRow[],
+    unmatched: Unmatched,
+    saveMode: ImportMode,
+    current: () => boolean,
+  ): Promise<boolean> {
     return withCollectionWrite(
-      () => commitToAccount(rows, unmatched, current),
+      () => commitToAccount(rows, unmatched, saveMode, current),
       () => setProgress({ label: "Waiting for another upload of your collection to finish", done: 0, total: 0 }),
     );
   }
 
-  async function commitToAccount(rows: ResolvedCollectionRow[], unmatched: Unmatched, current: () => boolean): Promise<boolean> {
+  async function commitToAccount(
+    rows: ResolvedCollectionRow[],
+    unmatched: Unmatched,
+    saveMode: ImportMode,
+    current: () => boolean,
+  ): Promise<boolean> {
     if (!current()) return false;
     let importId: string | null = null;
     let totals: CollectionTotals | null = null;
@@ -267,7 +356,7 @@ export function CollectionTool() {
       const result = await getApis().actions.saveCollectionBatch({
         importId,
         sourceApp: "text",
-        mode: hasCollection ? mode : "replace",
+        mode: saveMode,
         rows: rows.slice(start, start + MAX_COLLECTION_ROWS_PER_CALL),
         final: start + MAX_COLLECTION_ROWS_PER_CALL >= rows.length,
       });
@@ -287,7 +376,7 @@ export function CollectionTool() {
     // The final batch committed: the collection is in the account from here on.
     savedRun.current = importRun.current;
     // Only a committed replacement supersedes a browser copy still waiting to move to the account.
-    if (!hasCollection || mode === "replace") await clearCollection();
+    if (saveMode === "replace") await clearCollection();
     setAccountUnmatched(unmatched);
     setSource(totals ? { kind: "account", totals } : { kind: "none", signedIn: true });
     return true;
@@ -297,13 +386,11 @@ export function CollectionTool() {
     catalogEpoch: string,
     rows: ResolvedCollectionRow[],
     unmatched: Unmatched,
+    saveMode: ImportMode,
     current: () => boolean,
   ): Promise<boolean> {
     try {
-      const stored = await saveCollection(
-        { catalogEpoch, rows, unmatched: unmatched.lines, unmatchedCount: unmatched.count },
-        hasCollection ? mode : "replace",
-      );
+      const stored = await saveCollection({ catalogEpoch, rows, unmatched: unmatched.lines, unmatchedCount: unmatched.count }, saveMode);
       if (!current()) return false;
       savedRun.current = importRun.current;
       setSource({ kind: "browser", signedIn: false, collection: stored });
@@ -390,18 +477,17 @@ export function CollectionTool() {
             tooLargeToShow={text.length > MAX_COLLECTION_PASTE_CHARS}
             onToggleText={() => setFileTextShown((shown) => !shown)}
             onRemove={() => {
-              setText("");
-              setFileName(null);
-              setProblem(null);
+              emptyBox();
+              boxChanged();
             }}
             disabled={importing}
           />
         ) : (
           <FileDrop
-            note=".csv or .txt from ManaBox, Moxfield, Archidekt or TCGplayer."
+            note=".csv, .tsv, .txt or .dek from ManaBox, Moxfield, Archidekt or TCGplayer."
             disabled={importing}
             onFile={(contents, name) => {
-              setProblem(null);
+              boxChanged();
               pasteLimit.clearError();
               setText(contents);
               setFileName(name);
@@ -417,8 +503,7 @@ export function CollectionTool() {
             onChange={(e) => {
               setText(e.target.value);
               setFileName(null);
-              // The last problem was about the last text; leaving it up makes the new text look wrong too.
-              setProblem(null);
+              boxChanged();
               pasteLimit.clearError();
             }}
             onPaste={pasteLimit.onPaste}
@@ -464,6 +549,7 @@ export function CollectionTool() {
             </AlertDescription>
           </Alert>
         )}
+        {leftOut && !importing && <ListsLeftOut leftOut={leftOut} onInclude={() => void includeLists(leftOut)} />}
         {hasCollection && (
           <fieldset disabled={importing} className="flex flex-col gap-2">
             <legend className="mb-2 text-sm font-semibold">How to import</legend>
@@ -512,6 +598,28 @@ export function CollectionTool() {
         </div>
       </form>
     </PageHero>
+  );
+}
+
+/** Says how many cards of an import were on ManaBox lists and left out, with the choice to take them after all. */
+function ListsLeftOut({ leftOut, onInclude }: { leftOut: LeftOut; onInclude: () => void }) {
+  const copies = leftOut.rows.reduce((n, row) => n + row.quantity, 0);
+  return (
+    <Alert variant="warning">
+      <AlertTitle className="font-semibold">
+        {leftOut.nothingElse ? "Every card is on a ManaBox list" : `${count(copies)} ${copies === 1 ? "card" : "cards"} left out`}
+      </AlertTitle>
+      <AlertDescription className="flex flex-col items-start gap-2">
+        <span>
+          {leftOut.nothingElse
+            ? "Lists are often wish lists, so nothing was imported yet."
+            : "They're on ManaBox lists, which are often wish lists."}
+        </span>
+        <Button type="button" size="sm" variant="outline" onClick={onInclude}>
+          Include them
+        </Button>
+      </AlertDescription>
+    </Alert>
   );
 }
 

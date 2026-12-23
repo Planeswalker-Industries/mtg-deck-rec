@@ -8,8 +8,34 @@
  * own is a parser we can fix when an export surprises us.
  */
 
+/** What exports put between columns: commas, semicolons (spreadsheets in much of Europe) or tabs. A tie goes to the first. */
+const DELIMITERS = [',', ';', '\t'] as const;
+
+/** A first line of "sep=,": a note to Excel about the delimiter (Dragon Shield writes it, in quotes), not a row. */
+const SEP_LINE = /^\uFEFF?\s*"?sep=[^\n]*(?:\n|$)/i;
+
+/** The first line that names the columns: past a `sep=` line and any blank ones. */
+const headerLine = (text: string): string | undefined => /[^\r\n]*\S[^\r\n]*/.exec(text.replace(SEP_LINE, ''))?.[0];
+
+/** The delimiter that splits a header row into the most columns. */
+function delimiterOf(header: string): string {
+  let best: string = DELIMITERS[0];
+  let most = 0;
+  for (const delimiter of DELIMITERS) {
+    const columns = parseCsv(header, delimiter)[0]?.length ?? 0;
+    if (columns > most) [best, most] = [delimiter, columns];
+  }
+  return best;
+}
+
+/** An export's rows, header first, whichever delimiter it uses. A leading `sep=` line is left out. */
+export function parseCsvExport(text: string): string[][] {
+  const header = headerLine(text);
+  return header === undefined ? [] : parseCsv(text.replace(SEP_LINE, ''), delimiterOf(header));
+}
+
 /** Splits CSV text into rows of fields. Rows keep their fields verbatim, trimmed of surrounding whitespace. */
-export function parseCsv(text: string): string[][] {
+export function parseCsv(text: string, delimiter = ','): string[][] {
   const rows: string[][] = [];
   let row: string[] = [];
   let field = '';
@@ -55,7 +81,7 @@ export function parseCsv(text: string): string[][] {
       field = '';
       continue;
     }
-    if (ch === ',') {
+    if (ch === delimiter) {
       endField();
       continue;
     }
@@ -76,13 +102,13 @@ export function parseCsv(text: string): string[][] {
 /**
  * Whether text looks like a CSV export rather than a decklist.
  *
- * Decided on the **header row**, not on commas: "Page, Loose Leaf" is a perfectly good decklist line, and a
+ * Decided on the **header row**, not on its delimiters: "Page, Loose Leaf" is a perfectly good decklist line, and a
  * collection export's first row always names its columns. Two or more known column names is the bar — one could be
  * a card called "Name".
  */
 export function looksLikeCsv(text: string, knownHeader: (field: string) => boolean): boolean {
-  const firstLine = text.replace(/^﻿/, '').split(/\r?\n/).find((l) => l.trim() !== '');
-  if (firstLine === undefined || !firstLine.includes(',')) return false;
-  const fields = parseCsv(firstLine)[0] ?? [];
+  const header = headerLine(text);
+  if (header === undefined) return false;
+  const fields = parseCsv(header, delimiterOf(header))[0] ?? [];
   return fields.filter(knownHeader).length >= 2;
 }

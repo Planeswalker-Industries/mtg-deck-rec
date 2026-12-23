@@ -7,6 +7,7 @@ export * from './collection';
 export * from './collection-csv';
 export * from './collection-rows';
 export * from './decklist-file';
+export * from './dek';
 export * from './decklist-export';
 export * from './share-response';
 export * from './collection-link';

@@ -196,6 +196,23 @@ test("imports a CSV export from a file, keeping its Scryfall ids", async ({ page
   await expect(summary.getByText("1 line didn't match a card")).toBeVisible();
 });
 
+test("leaves ManaBox lists out of an import until asked to include them", async ({ page }) => {
+  await page.goto("/collection/import");
+  const csv = ["Binder Name,Binder Type,Name,Quantity", "Trade box,binder,Sol Ring,3", 'Wants,list,"Chulane, Teller of Tales",2'].join(
+    "\n",
+  );
+  await page.locator("input[type=file]").setInputFiles({ name: "manabox.csv", mimeType: "text/csv", buffer: Buffer.from(csv) });
+  await page.getByRole("button", { name: "Import collection" }).click();
+
+  const summary = page.getByRole("region", { name: "Saved collection" });
+  await expect(summary.getByText("3", { exact: true })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText("2 cards left out")).toBeVisible();
+
+  await page.getByRole("button", { name: "Include them" }).click();
+  await expect(summary.getByText("5", { exact: true })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText("2 cards left out")).toBeHidden();
+});
+
 test("browses a collection by name, color and type", async ({ page }) => {
   await page.goto("/collection");
   await expect(page.getByRole("heading", { name: "No collection yet" })).toBeVisible({ timeout: 30_000 });
