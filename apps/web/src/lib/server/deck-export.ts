@@ -1,6 +1,7 @@
 import type { CardSummary } from "@mtg/core/contract";
 import type { DeckExportEntry } from "@mtg/core/parse";
 import type { DeckPageData } from "./deck-page";
+import { logError } from "./error-log";
 import type { PublicClient } from "./supabase";
 
 /**
@@ -16,7 +17,7 @@ export function shownPrintingId(card: CardSummary): string | null {
 }
 
 /** Every card of a deck page, commanders and the companion included, as export entries without printings. */
-export function deckExportEntries(deck: DeckPageData): DeckExportEntry[] {
+function deckExportEntries(deck: DeckPageData): DeckExportEntry[] {
   return [
     ...deck.commanders.map((card) => ({ name: card.name, quantity: 1, commander: true })),
     ...(deck.companion ? [{ name: deck.companion.name, quantity: 1, commander: false, companion: true }] : []),
@@ -61,4 +62,17 @@ export async function deckExportEntriesWithPrintings(db: PublicClient, deck: Dec
       group.cards.map((entry) => withPrinting(entry.card, { name: entry.card.name, quantity: entry.quantity, commander: false })),
     ),
   ];
+}
+
+/**
+ * The entries the deck page sends with its Copy and Export, so a list is ready before the tap that copies it. A failed
+ * read leaves the printings out rather than take the page down.
+ */
+export async function deckPageExportEntries(db: PublicClient, deck: DeckPageData): Promise<DeckExportEntry[]> {
+  try {
+    return await deckExportEntriesWithPrintings(db, deck);
+  } catch (error) {
+    logError({ area: "decks.exportPrintings", error, level: "warning", shown: "The deck's exports name no printings." });
+    return deckExportEntries(deck);
+  }
 }

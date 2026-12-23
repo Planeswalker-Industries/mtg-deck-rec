@@ -16,7 +16,7 @@ import type {
 import type { PowerOffer } from "./power-offer";
 import { defaultIncludeGameChangers, isTournament } from "@mtg/core/commander";
 import { requestBudget } from "@mtg/core/scoring";
-import { decklistCsv, decklistText, type DeckExportEntry } from "@mtg/core/parse";
+import { decklistText, type DeckExportEntry } from "@mtg/core/parse";
 import type { ShoppingLine } from "@mtg/core/shop";
 import { getApis } from "@/lib/api/client";
 import { recordShown } from "@/lib/rec-events";
@@ -106,8 +106,11 @@ export function buildCart(
   return { entries, missing };
 }
 
-/** A build's cards by name, as the decklist and CSV exports take them: commanders, every picked card once, basics by count. */
-function buildExportEntries(result: BuildResult): DeckExportEntry[] {
+/**
+ * A build's cards by name, as the exports take them: commanders, every picked card once, basics by count. No printings: a
+ * build's cards carry none.
+ */
+export function buildExportEntries(result: BuildResult): DeckExportEntry[] {
   const cards = buildCards(result);
   const entry = (cardId: CardId, quantity: number, commander: boolean): DeckExportEntry[] => {
     const name = cards.get(cardId)?.name;
@@ -122,11 +125,6 @@ function buildExportEntries(result: BuildResult): DeckExportEntry[] {
 /** The decklist a build makes: its commanders, every picked card once, and the basic lands by count. */
 export function buildDecklist(result: BuildResult): string {
   return decklistText(buildExportEntries(result));
-}
-
-/** The same cards as a CSV, for the Download menu. */
-export function buildDecklistCsv(result: BuildResult): string {
-  return decklistCsv(buildExportEntries(result));
 }
 
 /**

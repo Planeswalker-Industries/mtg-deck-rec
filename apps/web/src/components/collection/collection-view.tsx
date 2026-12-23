@@ -244,7 +244,7 @@ function ReadyView({
                 art={art}
                 onArtChange={(next) => void changeArt(next)}
                 sharing={sharing}
-                onNotice={(message, failed) => (failed ? editor.fail(message) : editor.inform(message))}
+                onNotice={editor.notify}
               />
             }
             actions={

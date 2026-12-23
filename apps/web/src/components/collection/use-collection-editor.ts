@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { CardSummary, PrintingChoice } from "@mtg/core/contract";
 import { setCardQuantity } from "@mtg/core/collection";
 import { MAX_CARD_COPIES } from "@mtg/core/schemas";
+import type { ExportNotice } from "@/components/ui/export-menu";
 import { getApis } from "@/lib/api/client";
 import { setBrowserPrintingChoice } from "@/lib/collection-display-prefs";
 import { loadCollection, saveCollection, updateCollectionRows } from "@/lib/collection-store";
@@ -31,7 +32,10 @@ export type EditNotice =
   | { kind: "removed"; cardId: number; name: string; undo: () => void }
   | { kind: "error"; message: string }
   /** Something else on the page went through (a link copied). */
-  | { kind: "info"; message: string };
+  | { kind: "info"; message: string }
+  /** The collection being written as a file, then what became of it. */
+  | { kind: "exporting" }
+  | { kind: "exported"; notice: ExportNotice };
 
 /**
  * Edits to the collection on screen: copies of a card up or down, a card taken out, a new card put in, and which of
@@ -273,8 +277,8 @@ export function useCollectionEditor(initial: CollectionViewItem[], where: "brows
     dismissNotice,
     /** Says something else on the page failed (the header art), in the same toast. */
     fail: (message: string) => setNotice({ kind: "error", message }),
-    /** Says something else on the page went through, in the same toast. */
-    inform: (message: string) => setNotice({ kind: "info", message }),
+    /** Says how something else on the page went (a link copied, an export), in the same toast. */
+    notify: setNotice,
     /** Writes in flight or waiting for their pause. */
     saving: saving > 0 || waiting > 0,
     quantityOf,

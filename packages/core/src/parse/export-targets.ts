@@ -15,7 +15,7 @@ import {
 } from './decklist-export';
 import { languageCode } from './languages';
 
-/** Where a deck or a collection can go, and the format that place reads. `txt` and `csv` are for anywhere else. */
+/** Where a deck or a collection can go, and the format that place reads. `txt` and `csv` are files for anywhere else. */
 export interface ExportTarget<Id extends string, Row> {
   id: Id;
   label: string;
@@ -23,8 +23,12 @@ export interface ExportTarget<Id extends string, Row> {
   delivery: 'copy' | 'file';
   /** The file name's extension; for copied text, the one it has when it is downloaded instead. */
   extension: 'txt' | 'csv';
-  /** The page to take it to. ManaBox is an app, so its address is the guide that shows where Import is. */
+  /** The page to take it to. */
   importUrl?: string;
+  /** `importUrl` is a guide that shows where Import is, not the import itself: ManaBox is an app. */
+  importIsGuide?: true;
+  /** What the player picks there as the file's format, when that isn't the site's own name. */
+  importAs?: string;
   /** The site can't place a row that names no printing: it refuses the row or asks about it. Such rows are still written. */
   needsPrinting?: boolean;
   format: (rows: readonly Row[]) => string;
@@ -84,6 +88,7 @@ export const DECK_EXPORT_TARGETS: readonly ExportTarget<DeckExportTargetId, Deck
     delivery: 'copy',
     extension: 'txt',
     importUrl: 'https://manabox.app/guides/decks/import-export/',
+    importIsGuide: true,
     format: deckText(MANABOX_BLOCKS, withFinish),
   },
   {
@@ -97,9 +102,13 @@ export const DECK_EXPORT_TARGETS: readonly ExportTarget<DeckExportTargetId, Deck
     importUrl: 'https://www.mtggoldfish.com/decks/new',
     format: deckText(SITE_BLOCKS, nameLine),
   },
-  { id: 'txt', label: 'Text', delivery: 'copy', extension: 'txt', format: (entries) => decklistText(entries) },
+  { id: 'txt', label: 'Text', delivery: 'file', extension: 'txt', format: (entries) => decklistText(entries) },
   { id: 'csv', label: 'CSV', delivery: 'file', extension: 'csv', format: decklistCsv },
 ];
+
+/** How many different cards have neither a set nor a printing's id: what a target with `needsPrinting` may not place. */
+export const cardsWithoutPrinting = (rows: readonly Pick<CollectionExportRow, 'name' | 'setCode' | 'scryfallId'>[]): number =>
+  new Set(rows.filter((r) => !r.setCode && !r.scryfallId).map((r) => r.name)).size;
 
 /** A column of a site's file: its header, and the cell for a row. */
 type CsvColumn = readonly [header: string, cell: (row: CollectionExportRow) => string];
@@ -235,6 +244,7 @@ export const COLLECTION_EXPORT_TARGETS: readonly ExportTarget<CollectionExportTa
     delivery: 'file',
     extension: 'csv',
     importUrl: 'https://archidekt.com/collections/import',
+    importAs: 'ManaBox',
     needsPrinting: true,
     format: siteCsv(MANABOX_ALL_COLUMNS),
   },
@@ -245,9 +255,10 @@ export const COLLECTION_EXPORT_TARGETS: readonly ExportTarget<CollectionExportTa
     delivery: 'file',
     extension: 'csv',
     importUrl: 'https://manabox.app/guides/collection/import-export/',
+    importIsGuide: true,
     needsPrinting: true,
     format: siteCsv(MANABOX_COLUMNS),
   },
-  { id: 'txt', label: 'Text', delivery: 'copy', extension: 'txt', format: collectionText },
+  { id: 'txt', label: 'Text', delivery: 'file', extension: 'txt', format: collectionText },
   { id: 'csv', label: 'CSV', delivery: 'file', extension: 'csv', format: collectionCsv },
 ];

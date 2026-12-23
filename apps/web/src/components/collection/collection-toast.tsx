@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 import { CircleAlert, CircleCheck, LoaderCircle, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { exportNoticeMs, ExportNoticeToast } from "@/components/ui/export-menu";
 import { Toast, ToastRegion } from "@/components/ui/toast";
 import { REMOVE_UNDO_MS, type EditNotice } from "./use-collection-editor";
 
@@ -15,20 +16,44 @@ const SAVED_TOAST_MS = 2000;
  * search button.
  */
 export function CollectionToast({ notice, onDismiss }: { notice: EditNotice | null; onDismiss: () => void }) {
-  // Saved and Removed go by themselves; an error stays until dismissed, so it can't be missed.
   useEffect(() => {
-    if (notice?.kind !== "saved" && notice?.kind !== "removed" && notice?.kind !== "info") return;
-    const timer = window.setTimeout(onDismiss, notice.kind === "removed" ? REMOVE_UNDO_MS : SAVED_TOAST_MS);
+    const shownMs = notice && noticeMs(notice);
+    if (shownMs === null) return;
+    const timer = window.setTimeout(onDismiss, shownMs);
     return () => window.clearTimeout(timer);
   }, [notice, onDismiss]);
 
   return <ToastRegion className="bottom-20 sm:bottom-4">{notice && <NoticeToast notice={notice} onDismiss={onDismiss} />}</ToastRegion>;
 }
 
+/** Saved, Removed and an export's notice go by themselves; an error stays until dismissed, so it can't be missed. */
+function noticeMs(notice: EditNotice): number | null {
+  switch (notice.kind) {
+    case "saved":
+    case "info":
+      return SAVED_TOAST_MS;
+    case "removed":
+      return REMOVE_UNDO_MS;
+    case "exported":
+      return exportNoticeMs(notice.notice);
+    case "saving":
+    case "exporting":
+    case "error":
+      return null;
+  }
+}
+
 function NoticeToast({ notice, onDismiss }: { notice: EditNotice; onDismiss: () => void }) {
   switch (notice.kind) {
     case "saving":
-      return <Toast icon={<LoaderCircle aria-hidden className="size-4 shrink-0 animate-spin motion-reduce:animate-none" />}>Saving…</Toast>;
+    case "exporting":
+      return (
+        <Toast icon={<LoaderCircle aria-hidden className="size-4 shrink-0 animate-spin motion-reduce:animate-none" />}>
+          {notice.kind === "saving" ? "Saving…" : "Preparing your file…"}
+        </Toast>
+      );
+    case "exported":
+      return <ExportNoticeToast notice={notice.notice} onDismiss={onDismiss} />;
     case "saved":
       return <Toast icon={<CircleCheck aria-hidden className="size-4 shrink-0 text-success" />}>Saved</Toast>;
     case "info":

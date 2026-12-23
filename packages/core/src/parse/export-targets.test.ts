@@ -6,7 +6,13 @@ import { conditionGrade } from './conditions';
 import { parseDecklist } from './decklist';
 import { EXPORT_BOARD, type DeckExportEntry } from './decklist-export';
 import { decklistFromFile } from './decklist-file';
-import { COLLECTION_EXPORT_TARGETS, DECK_EXPORT_TARGETS, type CollectionExportTargetId, type DeckExportTargetId } from './export-targets';
+import {
+  cardsWithoutPrinting,
+  COLLECTION_EXPORT_TARGETS,
+  DECK_EXPORT_TARGETS,
+  type CollectionExportTargetId,
+  type DeckExportTargetId,
+} from './export-targets';
 
 const card = (
   name: string,
@@ -124,6 +130,18 @@ const ROWS: CollectionExportRow[] = [
   row('Swords to Plowshares', ['STA', '10'], { finish: 'etched', condition: 'Damaged', lang: 'zht' }),
   row('Thrasios, Triton Hero', ['SPG', '16'], { finish: 'foil', condition: 'MP', lang: 'de' }),
 ];
+
+describe('cardsWithoutPrinting', () => {
+  it('counts each card with neither a set nor a printing once', () => {
+    const rows = [
+      ...ROWS,
+      row('Arcane Signet', null, { finish: 'foil' }),
+      row('Island', null),
+      row('Forest', null, { scryfallId: 'an-id' }),
+    ];
+    expect(cardsWithoutPrinting(rows)).toBe(2);
+  });
+});
 
 describe('COLLECTION_EXPORT_TARGETS', () => {
   it("writes Moxfield's own columns, conditions and languages", () => {
