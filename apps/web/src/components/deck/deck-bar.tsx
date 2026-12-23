@@ -19,7 +19,6 @@ import { ColorIdentity } from "./color-identity";
 import { TournamentSwitch } from "./start-settings";
 import type { CollectionMode } from "./use-deck-tool";
 import { ErrorText } from "@/components/ui/error-text";
-import { PageTour } from "@/components/tour/page-tour";
 import { OpenDeckError, OpenDeckMenu } from "@/components/decks/open-deck-bar";
 import type { OpenDeck } from "./use-deck-tool";
 
@@ -200,12 +199,9 @@ export function DeckBar({
     <div
       ref={bar}
       data-deck-bar=""
-      data-tour={building ? undefined : "journey.bar"}
       // From lg the name spans the bar's two rows with the colours beside it, and the two controls stack on the right.
       className="wood sticky top-0 isolate z-30 -mx-4 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 overflow-hidden border-b border-(--wood-bar-rule) bg-(--wood-bar)/95 px-4 py-1.5 backdrop-blur-sm lg:grid-cols-[minmax(0,max-content)_max-content_minmax(max-content,1fr)] lg:gap-x-4"
     >
-      {/* The journey's tour opens on this bar; the Deckbuilder's bar is no journey. */}
-      {!building && <PageTour id="journey" />}
       {/*
         The bar is a thin slice of the art: taken a little above a header's, where faces sit, and narrower from lg, which
         shows more of the picture's height.

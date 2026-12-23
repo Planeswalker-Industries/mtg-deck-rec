@@ -18,6 +18,16 @@ export interface TagAdminRow {
   disabledAt: IsoDateTime | null;
 }
 
+/** The tutorials an account has seen, and its Tutorials switch (v58). */
+export interface TourPreferences {
+  /** Whose they are: the signed-in visitor's own user id. Null when signed out: the browser remembers alone. */
+  account: string | null;
+  /** Tour ids finished or skipped on any device; empty when signed out. */
+  seen: string[];
+  /** The switch, or null until the player sets it (and when signed out). */
+  on: boolean | null;
+}
+
 export interface SyncStatusRow {
   job: string;
   status: string;

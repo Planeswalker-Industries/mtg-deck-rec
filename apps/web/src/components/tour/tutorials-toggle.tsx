@@ -1,21 +1,22 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { HintLabel } from "@/components/ui/hint-label";
 import { Switch } from "@/components/ui/switch";
-import { setToursEnabled, subscribeTours, toursEnabled } from "@/lib/tour-store";
+import { loadTours, setToursEnabled, subscribeTours, toursEnabled } from "@/lib/tour-store";
 
-const HELP = "Shows each page's tour once on this device. Turn it off and on to see them all again.";
+const HELP = "Shows each page's tour once, on every device you sign in on. Turn it off and on to see them all again.";
 
 /** On before the browser has said otherwise: the default, and what the server renders. */
 const serverEnabled = () => true;
 
 /**
- * The account page's one switch for every tour on this device: on shows each tour once, off shows none, and turning it
- * back on shows them all again. The label opens what it does; only the switch flips it.
+ * The account page's one switch for every tour, kept with the account: on shows each tour once, off shows none, and
+ * turning it back on shows them all again. The label opens what it does; only the switch flips it.
  */
 export function TutorialsToggle() {
   const on = useSyncExternalStore(subscribeTours, toursEnabled, serverEnabled);
+  useEffect(loadTours, []);
   return (
     <div className="flex min-h-11 items-center gap-3">
       <HintLabel title="Tutorials" explanation={HELP}>

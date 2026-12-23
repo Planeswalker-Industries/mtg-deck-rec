@@ -93,8 +93,9 @@ ranks in TypeScript with `@mtg/core/scoring`.
 learned row, with an error ticket, when the EASE settings don't match. The settings are cached per server instance for
 a minute (`config-cache.ts`).
 
-Everything else the app does (saving decks, collections, votes, feedback, admin) is a Server Action under `app/`,
-calling `lib/server/*`.
+Swipe votes, rec events and deck coverage post to `/api/votes`, `/api/rec-events` and `/api/deck-coverage`, so that a
+Save never waits behind them (Server Actions run one at a time). These routes refuse a body not sent as JSON. Everything
+else the app does (saving decks, collections, feedback, admin) is a Server Action under `app/`, calling `lib/server/*`.
 
 ## Search
 

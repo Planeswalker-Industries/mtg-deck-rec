@@ -108,7 +108,8 @@ const FEATURE_COMPONENT: Record<LearnedAddFeature, ScoreComponent | null> = {
   'baseline × decks': 'corpus',
   'play rate unknown': 'corpus',
   'pair affinity': 'deck',
-  'staple score': 'staple',
+  // Its fitted weight is negative, so a push from it means less printed than average: no row (T128).
+  'staple score': null,
   'mana value': null,
   instant: null,
   sorcery: null,
@@ -532,8 +533,11 @@ const COMPONENTS: readonly ScoreComponent[] = ['tag', 'manaValue', 'staple', 'co
  * shares it among the components that pushed the card above the fit set's average candidate, by how much each pushed:
  * each such component carries its share as its weight and the total as its value, so total = Σ value × weight still
  * holds and "Why this card" reads each share as before. A card nothing pushed above average has no breakdown.
+ *
+ * `staple` is the card's raw staple score (`stapleOf`), carried at weight 0 as the blend carries it, so it shows no row
+ * and breaks ties (`byStaple`).
  */
-export function learnedAddBreakdown(x: Float64Array, ranker: LearnedRanker): ScoreBreakdown {
+export function learnedAddBreakdown(x: Float64Array, ranker: LearnedRanker, staple: number | null): ScoreBreakdown {
   const c = contributions(x, ranker);
   const linear = c.reduce((s, v) => s + v, 0);
   const total = 1 / (1 + Math.exp(-(ranker.calibration.slope * linear + ranker.calibration.intercept)));
@@ -550,5 +554,6 @@ export function learnedAddBreakdown(x: Float64Array, ranker: LearnedRanker): Sco
     components[component] = total;
     effectiveWeights[component] = v / sum;
   }
+  components.staple = staple;
   return { total, components, effectiveWeights };
 }

@@ -172,19 +172,16 @@ export function ChipList({
   label,
   phoneRow = false,
   className,
-  tour,
 }: {
   chips: readonly StatChip[];
   label: string;
   phoneRow?: boolean;
   className?: string;
-  /** The screen's tour id: the rows carry `<tour>.chips`. */
-  tour?: string | undefined;
 }) {
   if (chips.length === 0) return null;
   const rows = CHIP_ROWS.map(({ name, tones }) => ({ name, chips: ofTones(chips, tones) })).filter((row) => row.chips.length > 0);
   return (
-    <div data-tour={tour && `${tour}.chips`} className="flex flex-col gap-1.5">
+    <div className="flex flex-col gap-1.5">
       <ul
         aria-label={label}
         className={cn(
@@ -224,16 +221,13 @@ export function StatChips({
   remove,
   marks = [],
   className,
-  tour,
 }: {
   add: CardSummary | null;
   remove: CardSummary | null;
   marks?: readonly CompareMark[];
   className?: string;
-  /** The screen's tour id, for the chips' `data-tour`. */
-  tour?: string | undefined;
 }) {
   const lines = useStatChips(add, remove);
   const chips = [...marks.map(markChip), ...lines];
-  return <ChipList chips={chips} label="What this changes" phoneRow className={className} tour={tour} />;
+  return <ChipList chips={chips} label="What this changes" phoneRow className={className} />;
 }

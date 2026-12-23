@@ -123,7 +123,7 @@ export function StatsSummary({
   return (
     <section aria-label="Deck score" className="flex flex-col gap-3">
       <div className="flex items-start gap-4">
-        <span data-tour="deck-stats.score" className="flex min-w-0 flex-1 items-center gap-4">
+        <span className="flex min-w-0 flex-1 items-center gap-4">
           <ScoreRing level={report.level} okCount={report.okCount} total={report.total} size="hero" after={after?.okCount} />
           <span className="flex min-w-0 flex-col gap-0.5">
             <span className={cn(SCORE_WORD, text)}>{word}</span>

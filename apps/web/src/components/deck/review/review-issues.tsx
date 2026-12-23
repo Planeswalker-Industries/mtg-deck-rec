@@ -5,7 +5,7 @@ import type { DeckEntry } from "@mtg/core/scoring";
 import { ArrowDown, ArrowUp, CircleAlert, TriangleAlert, type LucideIcon } from "lucide-react";
 import { cn } from "cn";
 import { Button } from "@/components/ui/button";
-import { LABEL_TITLE, REGION_TITLE } from "@/lib/constants";
+import { LABEL_TITLE, REGION_TITLE, UNDER_DECK_BAR } from "@/lib/constants";
 import { PanelError } from "../panel-state";
 import { CardStrip } from "./card-strip";
 import { ReviewDisclosure } from "./disclosure";
@@ -203,7 +203,12 @@ export function ReviewIssues({
   const groups = issueGroups(issues);
   const list = { lines, limits, illegalCards, find };
   return (
-    <section data-tour="review.issues" aria-labelledby={heading} className="flex flex-col gap-2 border-t border-seam pt-4">
+    <section
+      aria-labelledby={heading}
+      // The tour speaks of Find and Preview fixes, so with no trade to find it passes this over.
+      data-tour={tradable && preview ? "review.issues" : undefined}
+      className={cn("flex flex-col gap-2 border-t border-seam pt-4", UNDER_DECK_BAR)}
+    >
       {/* Every fix at once sits with the heading: under a long list it would be the last thing found. */}
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
         <h3 id={heading} className={REGION_TITLE}>

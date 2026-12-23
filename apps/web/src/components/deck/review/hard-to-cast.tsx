@@ -64,7 +64,7 @@ export function HardToCast({
   if (listed.length === 0) return null;
   const shown = all ? listed : listed.slice(0, HARD_TO_CAST_SHOWN);
   return (
-    <section data-tour="review.hard-to-cast" aria-labelledby={heading} className="flex flex-col gap-2">
+    <section aria-labelledby={heading} className="flex flex-col gap-2">
       <div className="flex items-center gap-2">
         <TriangleAlert aria-hidden className="size-5 shrink-0 text-warning" />
         <h3 id={heading} className={`${REGION_TITLE} flex-1`}>

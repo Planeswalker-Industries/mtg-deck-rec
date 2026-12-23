@@ -420,7 +420,7 @@ export function SwipeRater({
         </>
       ) : (
         <PairView
-          tour="swap"
+          tourTarget="swap.pair"
           outgoing={deckSide}
           incoming={{
             card: candidate.card,

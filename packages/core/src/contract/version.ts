@@ -259,5 +259,10 @@
  * recommendation reads them. `ResolveCollectionResult` gains `tokens` and `tokenPrintings`, `SharedCollection` gains
  * `tokens`, `saveCollectionBatch` takes optional `tokens` (rows and tokens together within the per-call cap), and
  * ActionsApi gains `getMyCollectionTokens` and `removeCollectionToken`. Additive.
+ *
+ * v58 (2026-12-23): tutorials kept with the account (owner approved 2026-12-23; v57 is the collection tokens').
+ * `getMyTours` reads the tours a signed-in visitor has seen and their Tutorials switch (`profiles.tours_seen`,
+ * `tours_on`), `addMyToursSeen` adds to the list and `setMyToursOn` sets the switch, emptying the list when it goes on.
+ * New type TourPreferences. Additive.
  */
-export const CONTRACT_VERSION = 57;
+export const CONTRACT_VERSION = 58;

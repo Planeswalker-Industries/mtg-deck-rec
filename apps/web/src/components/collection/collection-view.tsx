@@ -29,7 +29,6 @@ import { useCardSort, useDeckView } from "@/components/decks/deck-view";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { PageHero } from "@/components/ui/page-hero";
 import { PageLoading } from "@/components/ui/page-loading";
-import { PageTour } from "@/components/tour/page-tour";
 import { COLLECTION_VISTA } from "@/lib/landing-art";
 import { ProgressBar } from "@/components/ui/progress-bar";
 import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -122,7 +121,7 @@ function EmptyView({ signedIn }: { signedIn: boolean }) {
           <h2 className={SECTION_TITLE}>No collection yet</h2>
           <p className="text-muted-foreground">Start with a few cards by name, or import an export from {EXPORT_SITES_TEXT}.</p>
           <div className="flex flex-wrap gap-2">
-            <Link href="/collection/import" data-tour="collection.import" className={buttonVariants({ size: "lg", className: "lit" })}>
+            <Link href="/collection/import" className={buttonVariants({ size: "lg", className: "lit" })}>
               Import your collection
             </Link>
             <Button type="button" size="lg" variant="outline" aria-expanded={adding} onClick={() => setAdding(true)}>
@@ -131,7 +130,6 @@ function EmptyView({ signedIn }: { signedIn: boolean }) {
           </div>
         </div>
       </PageHero>
-      <PageTour id="collection" />
       {adding && (
         <Sheet as="div" className="flex flex-col gap-4">
           <p className="text-sm text-muted-foreground">Your collection starts when you add your first card.</p>

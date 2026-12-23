@@ -9,7 +9,7 @@ import { notifyTour, useTour } from "@/components/tour/tour-provider";
 import { LevelBadge, ScoreResult } from "./level";
 import { DeckStatsPanel, type StatAction } from "./deck-stats-panel";
 import { MoneySlot } from "./budget-row";
-import { DeckImpact, DeckImpactLine } from "../swap/deck-impact";
+import { DeckImpact, DeckImpactLine, IMPACT_TARGET } from "../swap/deck-impact";
 import type { SwapImpact } from "../swap/use-swap-impact";
 
 /** A drag this far up the footer opens the sheet; shorter is a tap. */
@@ -144,7 +144,7 @@ export function DeckStatsFooter({
       >
         <button
           type="button"
-          data-tour={comparing ? undefined : BAR_TARGET}
+          data-tour={impact ? IMPACT_TARGET : comparing ? undefined : BAR_TARGET}
           aria-expanded={open}
           // The sheet is only in the document while open, so the reference is too.
           aria-controls={open ? "deck-stats-sheet" : undefined}
@@ -209,7 +209,7 @@ export function DeckStatsFooter({
                   )}
                 </span>
                 {stats.money ? <MoneySlot money={stats.money} /> : <span />}
-                <span data-tour="deck-stats.score" className="flex shrink-0 items-center gap-2 justify-self-end">
+                <span className="flex shrink-0 items-center gap-2 justify-self-end">
                   {stats.after ? (
                     <ScoreResult
                       okCount={stats.after.okCount}

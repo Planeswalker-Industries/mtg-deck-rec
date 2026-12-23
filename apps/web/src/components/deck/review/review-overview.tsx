@@ -123,12 +123,7 @@ interface ActionProps {
 function ReviewActions({ onExploreSwaps, onFinish, row = false, className }: ActionProps & { row?: boolean; className?: string }) {
   return (
     <div className={cn("flex gap-2", !row && "flex-col", className)}>
-      <button
-        type="button"
-        data-tour="review.explore"
-        className={cn(SEAL_BUTTON, "cursor-pointer", row ? "flex-1" : "lg:min-h-14")}
-        onClick={onExploreSwaps}
-      >
+      <button type="button" className={cn(SEAL_BUTTON, "cursor-pointer", row ? "flex-1" : "lg:min-h-14")} onClick={onExploreSwaps}>
         Explore swaps
         <ArrowRight aria-hidden className="size-4" />
       </button>

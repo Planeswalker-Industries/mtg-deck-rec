@@ -67,9 +67,6 @@ interface Group {
   entries: Entry[];
 }
 
-/** The tour's last step lights the first card shown, wherever the filters leave it. */
-const CARD_TOUR_TARGET = "assemble.card";
-
 /**
  * A saved deck as a checklist: the commander and the 99 by type, each group its own collapsible sheet under the shared
  * filters. Tapping a card marks every copy of it found (it dims); the marks stay in this browser per deck.
@@ -251,11 +248,8 @@ export function DeckAssemble({
 
   const percent = checklist.total === 0 ? 0 : Math.round((checklist.foundCount / checklist.total) * FULL_PERCENT);
 
-  // The first card on the page, for the tour's last step.
-  const firstCardId = shownGroups[0]?.entries[0]?.card.id;
-
   return (
-    <div data-tour="assemble.page" className={SHEET_STACK}>
+    <div className={SHEET_STACK}>
       <PageTour id="assemble" />
       {/* The commander plate, as the deck tool opens on: the page's name and the deck's over the art, progress along its foot. */}
       <CommanderPlate commanders={commanders} companion={companion} priority className="max-sm:-mx-4">
@@ -325,7 +319,6 @@ export function DeckAssemble({
       <CardFilters
         label="Filter this deck"
         pips={pips}
-        pipsTourTarget="assemble.pips"
         phoneTourTarget="assemble.filters"
         value={filters}
         onChange={setFilters}
@@ -351,13 +344,14 @@ export function DeckAssemble({
             </Button>
           </Sheet>
         ) : (
-          visibleGroups.map(({ group, entries }) => (
+          visibleGroups.map(({ group, entries }, i) => (
             <CollapsibleGroup
               pending={listPending}
               key={group.key}
               id={`assemble-${group.key}`}
               label={group.label}
               open={!collapsed.has(group.key)}
+              tourTarget={i === 0 ? "assemble.group" : undefined}
               onToggle={() => toggleGroup(group.key)}
             >
               {view === "plates" ? (
@@ -372,7 +366,6 @@ export function DeckAssemble({
                       commander={group.key === "commander"}
                       found={found.has(card.id)}
                       onSelect={selectFor(card.id)}
-                      tourTarget={card.id === firstCardId ? CARD_TOUR_TARGET : undefined}
                     />
                   ))}
                 </ul>
@@ -384,7 +377,6 @@ export function DeckAssemble({
                   items={entries.map(({ entry: { card, quantity } }) => ({
                     card,
                     found: found.has(card.id),
-                    ...(card.id === firstCardId && { tourTarget: CARD_TOUR_TARGET }),
                     caption: quantity > 1 ? <span className="font-mono">×{quantity}</span> : undefined,
                   }))}
                 />

@@ -453,12 +453,22 @@ around it uses the shared language.
   is all there is. An empty group doesn't show, and one of the first two on its own has no heading. From `lg` a row for
   a counted line (short or over, colour sources included) draws its range bar between the words and Find.
 - **Tours** ([`lib/tours.ts`](../apps/web/src/lib/tours.ts), which also sets the capitals for key words):
-  - A page that explains itself gets no tour.
-  - Steps run top to bottom and light one element, never a whole sheet.
-  - At most two prompts per element, only for features the player hasn't met yet, with the finishing action last.
-  - Each tour is a chapter: the one before hands over ("TAP REVIEW to start!"), and the next opens by greeting the
-    player ("NICE!", "Welcome to REVIEW!").
-  - A bubble is a line or two.
+  - **One shape: what, why, how** (owner, 2026-12-23). Step 1 is always a welcome in the middle of the screen, lighting
+    nothing: what this section is and why ("Welcome to ADD! Your DECK is under 100 cards, so let's fill the gaps."). Steps 2
+    and 3 light a general area and say how.
+  - **Three steps at most on every path** (`MAX_TOUR_STEPS`), fewer where fewer do. `yarn workspace @mtg/web test` fails on a
+    longer tour and on one that doesn't open on a welcome.
+  - Be succinct: a sentence or two a step. Nothing on plain controls (a select, a label, Save, Copy, Export), and a page that
+    explains itself gets no tour.
+  - An area is a part of the page the player works in: the whole form, the card with its pips and buttons, the list of what
+    to review. Never one small control. One taller than the screen is lit from its top, to its last whole row that leaves the
+    bubble room (`litHeight`), so the bubble never covers what it explains.
+  - The words must hold in every state the area shows in: a stand-in (`otherwise`) says the same without what isn't there (no
+    collection, nothing to buy), and an area only some decks have is `optional`, so nobody waits on a blank screen for it.
+  - A tour never starts on a screen where another has just ended.
+  - A tour is seen once its first step shows, by its id, in the browser and on the account (`lib/tour-store.ts`). Rewording or
+    cutting a tour never brings it back, so never rename an id, and give one a new id only when players who saw the old tour
+    need the new one.
 
 ## 6. Copy and numbers
 

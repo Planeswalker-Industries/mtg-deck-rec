@@ -156,7 +156,6 @@ export function CardFilters({
   slot,
   leading,
   pips = ALL_PIPS,
-  pipsTourTarget,
   phoneTourTarget,
   tools,
 }: {
@@ -185,8 +184,6 @@ export function CardFilters({
   leading?: ReactNode;
   /** The colour pips to show; every one by default. */
   pips?: CardFilterPips;
-  /** The `data-tour` id of the Colors and Cost buttons together, for the tours (Assemble). */
-  pipsTourTarget?: string;
   /** The `data-tour` id of the phones' floating filter button (Assemble). */
   phoneTourTarget?: string;
   /** From sm up, at the start of the bar (a saved deck's export icons); the page shows them itself on phones. */
@@ -247,7 +244,7 @@ export function CardFilters({
             {tools}
             {leading}
           </div>
-          <FilterWheels value={value} onChange={onChange} pips={pips} tourTarget={pipsTourTarget} className="mx-auto w-full max-w-88" />
+          <FilterWheels value={value} onChange={onChange} pips={pips} className="mx-auto w-full max-w-88" />
           <div className="justify-self-end">{viewControls}</div>
         </Sheet>
       ) : (
@@ -260,7 +257,7 @@ export function CardFilters({
           </div>
           <div className="flex flex-wrap items-center gap-2 lg:flex-nowrap">
             {searchLabel !== undefined && <div className="w-full lg:min-w-0 lg:flex-1">{searchBox()}</div>}
-            <FilterWheels value={value} onChange={onChange} pips={pips} tourTarget={pipsTourTarget} className="w-88 shrink-0" />
+            <FilterWheels value={value} onChange={onChange} pips={pips} className="w-88 shrink-0" />
             {slot}
           </div>
         </Sheet>
@@ -300,7 +297,7 @@ export function CardFilters({
         tourTarget={phoneTourTarget}
       >
         <div className="flex flex-col gap-3">
-          <FilterWheels value={value} onChange={onChange} pips={pips} tourTarget={pipsTourTarget} onOpenChange={setWheelOpen} />
+          <FilterWheels value={value} onChange={onChange} pips={pips} onOpenChange={setWheelOpen} />
           {slot}
           {leading && <div className="flex flex-wrap items-center gap-x-4 gap-y-1">{leading}</div>}
           {searchBox(() => setOverlay(false), true)}
@@ -320,7 +317,6 @@ export function FilterWheels({
   onChange,
   pips = ALL_PIPS,
   colors: showColors = true,
-  tourTarget,
   onOpenChange,
   centred = false,
   className,
@@ -331,7 +327,6 @@ export function FilterWheels({
   colors?: boolean;
   /** The wheels open around their buttons, as a true radial menu (the deckbuilder's search). */
   centred?: boolean;
-  tourTarget?: string | undefined;
   onOpenChange?: (open: boolean) => void;
   className?: string;
 }) {
@@ -397,7 +392,7 @@ export function FilterWheels({
   });
 
   return (
-    <div data-tour={tourTarget} className={cn("grid gap-2", showColors ? "grid-cols-2" : "grid-cols-1", className)}>
+    <div className={cn("grid gap-2", showColors ? "grid-cols-2" : "grid-cols-1", className)}>
       {showColors && (
         <WheelButton label="Colors" empty={!hasColorFilter} onOpen={onOpen("colors")}>
           {colorSegments

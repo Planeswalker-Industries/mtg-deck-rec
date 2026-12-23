@@ -358,7 +358,7 @@ export function learnedScorer(
       },
       ranker,
     );
-    return learnedAddBreakdown(x, ranker);
+    return learnedAddBreakdown(x, ranker, stapleOf(staples, cardId));
   };
 }
 

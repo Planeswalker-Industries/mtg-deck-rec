@@ -372,10 +372,12 @@ async function readCommanderProfile(
 export async function loadCommanderCorpus(db: PublicClient, commanderIds: readonly number[]): Promise<CommanderCorpus> {
   const ids = [...new Set(commanderIds)].sort((a, b) => a - b);
   const config = loadCorpusConfig(db);
+  const scoringConfig = loadScoringConfig();
   const [settings, keys, prior, identity] = await Promise.all([
     config,
-    loadScoringConfig().then((scoring) => readCommanderKeys(db, ids, scoring.corpus.bandTargets === true)),
-    readCommanderProfile(db, ids, config),
+    scoringConfig.then((scoring) => readCommanderKeys(db, ids, scoring.corpus.bandTargets === true)),
+    // Role and curve targets read the profile only behind `skeleton.edhrecPrior` (T068).
+    scoringConfig.then((scoring) => (scoring.skeleton.edhrecPrior ? readCommanderProfile(db, ids, config) : null)),
     loadIdentityStats(db),
   ]);
   return { ...commanderCorpusFrom(ids, keys, settings, identity.globalBands, identity.bands), prior };

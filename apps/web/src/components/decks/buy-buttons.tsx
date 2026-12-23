@@ -213,7 +213,6 @@ export function BuyButtons({
   disclose = true,
   align = "start",
   className,
-  tour,
 }: {
   lines: readonly BuyLine[];
   /** Called as a cart opens; absent where Buy saves nothing (the saved deck page). */
@@ -241,8 +240,6 @@ export function BuyButtons({
   /** Which side the buttons and the save line sit on. */
   align?: "start" | "end";
   className?: string;
-  /** The page's tour id: the buttons carry `<tour>.buy`. */
-  tour?: string;
 }) {
   // The stores are fixed for a deploy: their codes are inlined at build time.
   const stores = useMemo(() => storesOn(), []);
@@ -281,7 +278,6 @@ export function BuyButtons({
   const shortWords = carts.length > 1 || label ? null : shortLabel(name, total);
   return (
     <div
-      data-tour={tour && `${tour}.buy`}
       // Capped at the room it is given, so a Buy in a box sized to its content (the save drawer, the Budget dialog, the
       // saved deck's list) can still narrow and shorten its label instead of running past the edge.
       className={cn("flex max-w-full min-w-0 flex-col gap-1", align === "end" ? "items-end" : "items-start", className)}
