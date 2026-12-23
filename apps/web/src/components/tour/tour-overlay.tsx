@@ -13,6 +13,8 @@ const TOUR_CUTOUT_PAD_PX = 8;
 const RECT_EPSILON_PX = 0.5;
 /** An element taller than this share of the screen scrolls to its top, so the bubble keeps the rest; others centre. */
 const TALL_TARGET_SHARE = 0.5;
+/** Kept for the bubble under a tall element: three lines of text, its buttons, its arrow and the gutter. */
+const BUBBLE_ROOM_PX = 180;
 
 interface Frame {
   /** The element's own rect, for the cues. */
@@ -35,8 +37,29 @@ const sameFrame = (a: Frame | null, b: Frame) =>
   near(a.viewport.width, b.viewport.width) &&
   near(a.viewport.height, b.viewport.height);
 
-function measure(element: HTMLElement, radius: number): Frame {
-  const { left, top, width, height } = element.getBoundingClientRect();
+const isTall = (height: number) => height > window.innerHeight * TALL_TARGET_SHARE;
+
+/**
+ * How much of an element to light: all of it, or for a tall one what leaves the bubble room below, down to the last whole
+ * row of its list.
+ */
+function litHeight(element: HTMLElement, { top, bottom, height }: DOMRect): number {
+  const limit = window.innerHeight - BUBBLE_ROOM_PX;
+  if (!isTall(height) || bottom <= limit || top >= limit) return height;
+  const rows = [...element.querySelectorAll("li")].filter((row) => !row.parentElement?.closest("li"));
+  const ends = rows.map((row) => row.getBoundingClientRect().bottom).filter((end) => end > top && end <= limit);
+  return (ends.length > 0 ? Math.max(...ends) : limit) - top;
+}
+
+/** A welcome's frame: nothing lit, only the screen it dims. */
+const NO_RECT: CueRect = { x: 0, y: 0, width: 0, height: 0 };
+
+function measure(element: HTMLElement | null, radius: number): Frame {
+  const viewport = { width: window.innerWidth, height: window.innerHeight };
+  if (!element) return { rect: NO_RECT, hole: { ...NO_RECT, radius: 0 }, viewport, covered: covered(null) };
+  const box = element.getBoundingClientRect();
+  const { left, top, width } = box;
+  const height = litHeight(element, box);
   return {
     rect: { x: left, y: top, width, height },
     hole: {
@@ -47,7 +70,7 @@ function measure(element: HTMLElement, radius: number): Frame {
       // A square-cornered element (a sheet) keeps square corners; a rounded one keeps its curve around the pad.
       radius: radius > 0 ? radius + TOUR_CUTOUT_PAD_PX : 0,
     },
-    viewport: { width: window.innerWidth, height: window.innerHeight },
+    viewport,
     covered: covered(element),
   };
 }
@@ -118,14 +141,13 @@ export function TourOverlay({
   const stepFound = resolved.step === step;
   const centred = step.centred === true;
   useLayoutEffect(() => {
-    if (!stepFound) return;
+    // A welcome lights nothing: the page stays where the player left it.
+    if (!stepFound || centred) return;
     if (!stepElement) {
       handlers.current.onNext();
       return;
     }
-    // A centred step's element is the page itself: the page stays where the player left it.
-    if (centred) return;
-    const tall = stepElement.getBoundingClientRect().height > window.innerHeight * TALL_TARGET_SHARE;
+    const tall = isTall(stepElement.getBoundingClientRect().height);
     stepElement.scrollIntoView({ block: tall ? "start" : "center", behavior: reducedMotion() ? "auto" : "smooth" });
   }, [step, stepFound, stepElement, centred]);
 
@@ -136,12 +158,12 @@ export function TourOverlay({
   // What the lit element asks for: a stand-in can ask for something else than its step.
   const prompt = live?.prompt ?? step.prompt;
   useLayoutEffect(() => {
-    if (!element) return;
-    const radius = parseFloat(getComputedStyle(element).borderTopLeftRadius) || 0;
+    if (element === undefined) return;
+    const radius = element ? parseFloat(getComputedStyle(element).borderTopLeftRadius) || 0 : 0;
     let id = 0;
     const tick = () => {
       // Gone, or the same element now stamped for another target (a card that turns out to have nothing to swipe to).
-      if (!element.isConnected || element.dataset.tour !== target) {
+      if (element && (!element.isConnected || element.dataset.tour !== target)) {
         const again = liveTarget(step);
         if (again) setResolved({ step, live: again });
         else handlers.current.onLost();
@@ -215,7 +237,7 @@ export function TourOverlay({
         </span>
       )}
       {!centred && prompt === "tap" && <TapPulse rect={frame.rect} />}
-      {!centred && prompt === "swipe" && <SwipeArrow rect={frame.rect} direction={step.swipe ?? "horizontal"} />}
+      {!centred && prompt === "swipe" && <SwipeArrow rect={frame.rect} direction={(!step.centred && step.swipe) || "horizontal"} />}
       <TourBubble
         hole={centred ? null : hole}
         viewport={frame.viewport}

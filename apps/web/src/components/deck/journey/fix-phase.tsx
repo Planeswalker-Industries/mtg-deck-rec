@@ -153,7 +153,6 @@ function FixPair({ fix, hasCollection, correction }: { fix: Fix; hasCollection: 
         className="mx-auto flex w-full max-w-3xl flex-col gap-3 lg:max-w-none lg:[--pair-chrome:36.75rem]"
       >
         <PairView
-          tour="fix"
           outgoing={{
             card: move.out,
             // One card to take out has nothing to browse to: no ‹ ›.
@@ -197,7 +196,6 @@ function FixPair({ fix, hasCollection, correction }: { fix: Fix; hasCollection: 
           onSwap={() => act(true)}
         />
       </section>
-      <PageTour id="fix" />
     </>
   );
 }

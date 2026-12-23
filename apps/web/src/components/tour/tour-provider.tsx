@@ -24,7 +24,7 @@ interface TourApi {
   /** The step to draw, once its element is ready; null while none is. */
   active: { id: TourId; index: number } | null;
   /**
-   * Starts a tour, or queues it behind the one running. Ignored if it was seen, or tours are off. Held until the account
+   * Starts a tour, or holds it until the running one's page goes. Ignored if it was seen, or tours are off. Held until the account
    * has said what the player saw on other devices, so none flashes up and goes; the page itself waits for nothing.
    */
   request(id: TourId): void;
@@ -58,7 +58,7 @@ const startable = (id: TourId) => toursKnown() && toursEnabled() && !tourSeen(id
 
 /**
  * Runs one tour at a time across the app. A page asks for its tour with `<PageTour id>`; a second request while one
- * runs waits its turn. Each step waits for its element (and for any dialog over it to close), and is skipped when the
+ * runs waits for the first one's page to go. Each step waits for its element (and for any dialog over it to close), and is skipped when the
  * element never comes. The overlay that draws `active` sits inside this provider.
  *
  * A tour counts as seen from its first step on screen, not its last: a page closed, reloaded or replaced by a new release
@@ -91,8 +91,15 @@ export function TourProvider({ children }: { children: ReactNode }) {
     if (!focusBefore.current && document.activeElement instanceof HTMLElement) focusBefore.current = document.activeElement;
   }, []);
 
+  // Skip or Done: the player is let go. A tour waiting behind this one is dropped, not stacked on its end; it hasn't been
+  // seen, so it shows the next time its page opens.
   const close = useCallback(() => {
-    if (!runRef.current) return;
+    queue.current = [];
+    if (runRef.current) setRun(null);
+  }, [setRun]);
+
+  // The running tour's page went away: the next page's may already be waiting.
+  const advance = useCallback(() => {
     let next: Run | null = null;
     while (!next && queue.current.length > 0) {
       const id = queue.current.shift();
@@ -153,9 +160,9 @@ export function TourProvider({ children }: { children: ReactNode }) {
     (id: TourId) => {
       queue.current = queue.current.filter((queued) => queued !== id);
       held.current = held.current.filter((waiting) => waiting !== id);
-      if (runRef.current?.id === id) close();
+      if (runRef.current?.id === id) advance();
     },
-    [close],
+    [advance],
   );
 
   const next = useCallback(() => {
@@ -240,7 +247,7 @@ export function TourProvider({ children }: { children: ReactNode }) {
       const step = tourSteps(current.id)[current.index];
       // A browse swipe moves nothing on: the player may swipe through a few cards before › (owner, 2026-11-25). Only
       // a swipe up, which opens what it lights, ends its step.
-      if (!step || (action === "swipe" && step.swipe !== "up")) return;
+      if (!step || step.centred || (action === "swipe" && step.swipe !== "up")) return;
       const asked = stepTargets(step).some((c) => c.target === target && (c.prompt ?? step.prompt) === action);
       if (asked) goTo(current.index + 1);
     };

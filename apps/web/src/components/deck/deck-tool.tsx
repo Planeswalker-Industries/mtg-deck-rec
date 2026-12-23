@@ -731,6 +731,9 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
   }
   // On the opening screens a player with no collection is offered an import first; the resume question waits for the
   // collection to load and the offer to be answered, so the two never stack and the offer never pops up mid-analysis.
+  // The start pages' tours wait until it is known whether the collection offer opens: a welcome shown first would be
+  // covered by it a moment later.
+  const startTourReady = collectionLoaded && !collectionRefreshing;
   const offersCollection = source.kind === "none" && !collectionRefreshing && !collectionOfferAnswered && (showPicker || showInput);
   const asksResume =
     tool.restoredDeck !== null && tool.showsRestoredDeck && !resumeAnswered && !analysis && !collectionRefreshing && !offersCollection;
@@ -1307,56 +1310,59 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
               </>
             }
           >
-            <PageTour id="build-start" />
+            {startTourReady && <PageTour id="build-start" />}
             <div className="flex flex-col gap-3">
-              {tool.ownedOnly && (
-                <div>
-                  <SegmentedControl
-                    label="Which commanders to list"
-                    options={[
-                      { value: "owned", label: "From my collection" },
-                      { value: "any", label: "Any commander" },
-                    ]}
-                    value={pickFrom}
-                    onChange={(value) => {
-                      // The pick came from the other list; a fresh list starts a fresh pick.
-                      setPicked(null);
-                      setPickFrom(value);
-                    }}
+              {/* All there is to fill in, for the tour. */}
+              <div data-tour="build-start.form" className="flex flex-col gap-3">
+                {tool.ownedOnly && (
+                  <div>
+                    <SegmentedControl
+                      label="Which commanders to list"
+                      options={[
+                        { value: "owned", label: "From my collection" },
+                        { value: "any", label: "Any commander" },
+                      ]}
+                      value={pickFrom}
+                      onChange={(value) => {
+                        // The pick came from the other list; a fresh list starts a fresh pick.
+                        setPicked(null);
+                        setPickFrom(value);
+                      }}
+                    />
+                  </div>
+                )}
+                {picked ? (
+                  <SelectedCommander commanders={picked} onChange={() => setPicked(null)} />
+                ) : (
+                  // The collection offer takes focus while it is up; off again, the cursor goes back into the box.
+                  <CommanderPicker
+                    autoFocus={!offersCollection}
+                    ownedOnly={pickFrom === "owned" ? (tool.ownedOnly ?? undefined) : undefined}
+                    onPick={(card) => setPicked([card])}
                   />
-                </div>
-              )}
-              {picked ? (
-                <SelectedCommander commanders={picked} onChange={() => setPicked(null)} />
-              ) : (
-                // The collection offer takes focus while it is up; off again, the cursor goes back into the box.
-                <CommanderPicker
-                  autoFocus={!offersCollection}
-                  ownedOnly={pickFrom === "owned" ? (tool.ownedOnly ?? undefined) : undefined}
-                  onPick={(card) => setPicked([card])}
+                )}
+                {/* A commander that can share the command zone opens a second field; Change on the plate clears both. */}
+                {picked?.length === 1 && picked[0]?.partner && (
+                  <CommanderPicker
+                    key={picked[0].id}
+                    partnerFor={picked[0]}
+                    label={partnerFieldLabel[picked[0].partner].label}
+                    placeholder={partnerFieldLabel[picked[0].partner].placeholder}
+                    ownedOnly={pickFrom === "owned" ? (tool.ownedOnly ?? undefined) : undefined}
+                    onPick={(card) => setPicked((current) => (current?.length === 1 && current[0] ? [current[0], card] : current))}
+                  />
+                )}
+                <StartSettings
+                  bracket={tool.startBracket}
+                  onBracket={tool.setStartBracket}
+                  competitive={{ on: tool.competitive, onChange: (on) => tool.changeCompetitive(on, { keepSavedDeck: true }) }}
+                  budget={tool.budget}
+                  onBudget={chooseBuildBudget}
+                  importHref={tool.ownedOnly ? null : buildImportHref}
+                  {...(tool.collectionMode === null ? {} : { collection: { on: collectionOn, onChange: chooseBuildCollection } })}
+                  tour="build-start"
                 />
-              )}
-              {/* A commander that can share the command zone opens a second field; Change on the plate clears both. */}
-              {picked?.length === 1 && picked[0]?.partner && (
-                <CommanderPicker
-                  key={picked[0].id}
-                  partnerFor={picked[0]}
-                  label={partnerFieldLabel[picked[0].partner].label}
-                  placeholder={partnerFieldLabel[picked[0].partner].placeholder}
-                  ownedOnly={pickFrom === "owned" ? (tool.ownedOnly ?? undefined) : undefined}
-                  onPick={(card) => setPicked((current) => (current?.length === 1 && current[0] ? [current[0], card] : current))}
-                />
-              )}
-              <StartSettings
-                bracket={tool.startBracket}
-                onBracket={tool.setStartBracket}
-                competitive={{ on: tool.competitive, onChange: (on) => tool.changeCompetitive(on, { keepSavedDeck: true }) }}
-                budget={tool.budget}
-                onBudget={chooseBuildBudget}
-                importHref={tool.ownedOnly ? null : buildImportHref}
-                {...(tool.collectionMode === null ? {} : { collection: { on: collectionOn, onChange: chooseBuildCollection } })}
-                tour="build-start"
-              />
+              </div>
               {/* The page's main action, so the seal. The Bracket and budget are read at the tap, so a change after the pick still counts. */}
               <button
                 type="button"
@@ -1398,7 +1404,7 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
             }
           >
             <div className="flex flex-col gap-4">
-              <PageTour id="deck-start" />
+              {startTourReady && <PageTour id="deck-start" />}
               {tool.collectionMode === null && source.kind === "none" && (
                 <p className="text-sm text-muted-foreground">
                   <Link href={collectionImportHref} className={cn(TEXT_LINK, "font-semibold")}>

@@ -1060,7 +1060,11 @@ export function BuildView({
           the seal itself when the collection supplies every card. Next Steps takes two parts of its row to Save for
           Later's one.
         */}
-        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-start">
+        <PageTour id="build-result" />
+        <div
+          data-tour={buying ? "build-result.actions" : "build-result.actions-owned"}
+          className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-start"
+        >
           <BuyButtons
             lines={cart.buyLines}
             onBuy={() => onBuy(choices)}
@@ -1068,13 +1072,10 @@ export function BuildView({
             seal
             className="max-sm:items-stretch max-sm:[&_a]:flex-1"
           />
-          {/* Its one step is a tap on Next Steps, which waits until every gap is answered: so does the tour. */}
-          {!unanswered && <PageTour id="build-result" />}
           <div className="grid grid-cols-[2fr_1fr] gap-2 sm:w-md">
             <button
               ref={nextSteps}
               type="button"
-              data-tour="build-result.tune"
               className={cn(buying ? SEAL_OUTLINE_BUTTON : SEAL_BUTTON, "disabled:pointer-events-none disabled:opacity-50")}
               disabled={opening !== null || unanswered}
               aria-busy={opening === "upgrade"}

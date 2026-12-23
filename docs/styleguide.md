@@ -448,20 +448,19 @@ around it uses the shared language.
   is all there is. An empty group doesn't show, and one of the first two on its own has no heading. From `lg` a row for
   a counted line (short or over, colour sources included) draws its range bar between the words and Find.
 - **Tours** ([`lib/tours.ts`](../apps/web/src/lib/tours.ts), which also sets the capitals for key words):
-  - **Three steps at most on every path** (`MAX_TOUR_STEPS`; owner, 2026-12-23), fewer where fewer do: past three, players
-    press Skip and miss them all. `yarn workspace @mtg/web test` fails on a longer one.
-  - A step is for what a player wouldn't find alone: surprising (a swipe decides nothing), hidden (what a bar opens) or
-    costly to get wrong (saved decks are public). What a label already says gets none: Save, Copy, Export, Start over,
-    Undo, a search box. A page that explains itself gets no tour.
-  - Steps run top to bottom and light the one element the words are about, all of it and only it: a row, not its list; a
-    control with its label. Never a whole sheet, nor a heading for want of something better.
-  - A step about an idea or the whole page is `centred`, and lights nothing.
-  - One step per element. The words must hold in every state the element shows in (no example numbers, no "remember
-    these?"), and something only some players see is `optional`, so nobody waits on a blank screen for it.
-  - End on a tap only where the player would be stuck without it.
-  - A tour opens by greeting the player ("NICE!", "Welcome to REVIEW!") in the same bubble as its first point, never in one
-    of its own, and never starts on a screen where another tour has just ended.
-  - A bubble is two or three lines.
+  - **One shape: what, why, how** (owner, 2026-12-23). Step 1 is always a welcome in the middle of the screen, lighting
+    nothing: what this section is and why ("Welcome to ADD! Your DECK is under 100 cards, so let's fill the gaps."). Steps 2
+    and 3 light a general area and say how.
+  - **Three steps at most on every path** (`MAX_TOUR_STEPS`), fewer where fewer do. `yarn workspace @mtg/web test` fails on a
+    longer tour and on one that doesn't open on a welcome.
+  - Be succinct: a sentence or two a step. Nothing on plain controls (a select, a label, Save, Copy, Export), and a page that
+    explains itself gets no tour.
+  - An area is a part of the page the player works in: the whole form, the card with its pips and buttons, the list of what
+    to review. Never one small control. One taller than the screen is lit from its top, to its last whole row that leaves the
+    bubble room (`litHeight`), so the bubble never covers what it explains.
+  - The words must hold in every state the area shows in: a stand-in (`otherwise`) says the same without what isn't there (no
+    collection, nothing to buy), and an area only some decks have is `optional`, so nobody waits on a blank screen for it.
+  - A tour never starts on a screen where another has just ended.
   - A tour is seen once its first step shows, by its id, in the browser and on the account (`lib/tour-store.ts`). Rewording or
     cutting a tour never brings it back, so never rename an id, and give one a new id only when players who saw the old tour
     need the new one.

@@ -209,7 +209,7 @@ export function DeckStatsFooter({
                   )}
                 </span>
                 {stats.money ? <MoneySlot money={stats.money} /> : <span />}
-                <span data-tour="deck-stats.score" className="flex shrink-0 items-center gap-2 justify-self-end">
+                <span className="flex shrink-0 items-center gap-2 justify-self-end">
                   {stats.after ? (
                     <ScoreResult
                       okCount={stats.after.okCount}

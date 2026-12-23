@@ -22,6 +22,7 @@ export function CollapsibleGroup({
   onToggle,
   padding = "page",
   pending = false,
+  tourTarget,
   children,
 }: {
   /** Unique on the page; the heading and the body take ids from it. */
@@ -34,11 +35,13 @@ export function CollapsibleGroup({
   padding?: SheetPadding;
   /** The list is about to change shape (a filter or sort the list hasn't rendered yet): the heading waits too. */
   pending?: boolean;
+  /** The group's `data-tour` id (Assemble's first). */
+  tourTarget?: string | undefined;
   children: ReactNode;
 }) {
   const busy = usePlateMotionBusy() || pending;
   return (
-    <Sheet data-plate-panel padding={padding} aria-labelledby={`${id}-heading`} className="flex flex-col gap-2">
+    <Sheet data-plate-panel data-tour={tourTarget} padding={padding} aria-labelledby={`${id}-heading`} className="flex flex-col gap-2">
       <h2 id={`${id}-heading`}>
         <button
           type="button"

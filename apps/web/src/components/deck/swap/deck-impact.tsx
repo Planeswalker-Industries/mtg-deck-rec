@@ -29,11 +29,11 @@ import { cn } from "cn";
 import { PriceTag } from "@/components/cards/buy-price";
 import { Button } from "@/components/ui/button";
 import { displayName } from "@/lib/cards";
-import { FOCAL_TITLE, HEADING_RULE, LABEL_TITLE } from "@/lib/constants";
+import { FOCAL_TITLE, HEADING_RULE, LABEL_TITLE, UNDER_DECK_BAR } from "@/lib/constants";
 import { asOfSuffix, formatUsd } from "@/lib/format";
 import { useShownPrices } from "@/lib/shown-prices";
 
-/** What Swap's tour lights for Deck impact: the side panel's heading, or on phones the docked bar that opens it. */
+/** What Swap's tour lights for Deck impact: the side panel, or on phones the docked bar that opens it. */
 export const IMPACT_TARGET = "swap.impact";
 
 interface Look {
@@ -409,10 +409,11 @@ export function DeckImpact({
     <section
       aria-labelledby={inSheet ? undefined : heading}
       aria-label={inSheet ? "What the swap would change" : undefined}
-      className="flex flex-col gap-4"
+      data-tour={inSheet ? undefined : IMPACT_TARGET}
+      className={cn("flex flex-col gap-4", UNDER_DECK_BAR)}
     >
       {!inSheet && (
-        <h2 id={heading} data-tour={IMPACT_TARGET} className={cn(FOCAL_TITLE, HEADING_RULE)}>
+        <h2 id={heading} className={cn(FOCAL_TITLE, HEADING_RULE)}>
           Deck impact
         </h2>
       )}

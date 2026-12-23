@@ -20,27 +20,35 @@ export interface TourTarget {
   prompt?: TourPrompt;
 }
 
-export interface TourStep extends TourTarget {
+/**
+ * The line a tour opens on: what this section is, and why. The bubble sits in the middle of a fully dimmed screen, lights
+ * nothing and waits for nothing on the page, only for a dialog or a loading shuffle to go.
+ */
+export interface WelcomeStep {
+  centred: true;
+  prompt: "read";
+  text: string;
+}
+
+/** A step that lights an area of the page and says how. */
+export interface AreaStep extends TourTarget {
+  centred?: never;
   prompt: TourPrompt;
   /** Which way a swipe step's arrow points. */
   swipe?: "horizontal" | "up";
   /**
-   * For a step about an idea or the page, not one control: the bubble sits in the middle of a fully dimmed screen,
-   * lighting nothing. Its target only says the page is there (the step waits for it); a centred step is always a read.
-   */
-  centred?: boolean;
-  /**
-   * For something only some players' pages show (the "Use my collection" switch): passed over at once when it isn't on
-   * the page, and left out of the bubble's count. Any other step waits a moment for its element, which may still be
-   * loading.
+   * For something only some decks show (Review's list of what to fix): passed over at once when it isn't on the page, and
+   * left out of the bubble's count. Any other step waits a moment for its element, which may still be loading.
    */
   optional?: true;
   /**
-   * Stand-ins for a screen that shows something else in the target's place (phones keep Assemble's filters behind a
-   * button): the first one on the page lights instead, with its own text.
+   * Stand-ins for a page in another state (no collection, nothing to buy): the first one on the page lights instead, with
+   * its own text.
    */
   otherwise?: readonly TourTarget[];
 }
+
+export type TourStep = WelcomeStep | AreaStep;
 
 /** A tour's id, also its key in the seen list, in the browser and on the account. */
 export type TourId = string;
@@ -51,199 +59,150 @@ export type TourId = string;
  */
 export const MAX_TOUR_STEPS = 3;
 
-// A step is spent only on what a player wouldn't find alone: something surprising, hidden, or costly to get wrong. What
-// a label already says (Save, Copy, Export, Start over) gets none, and a page that explains itself gets no tour.
+// Every tour has one shape (owner, 2026-12-23): a centred welcome that says what the section is and why, then at most two
+// steps that light a general area and say how, in a sentence or two. Nothing on plain controls (a select, a label, Save),
+// and a page that explains itself gets no tour.
 //
 // An id is kept for good: a player's seen list holds it, so a reworded or shorter tour stays seen, and a renamed one would
-// show again. Retired ids, never to be reused: journey, finish, collection (2026-12-23).
+// show again. Retired ids, never to be reused: journey, finish, collection, fix (2026-12-23).
 //
-// Every tour's text puts its key words in capitals, as a game would (owner, 2026-11-24): the things the player
-// handles (DECK, COMMANDER, BRACKET, COLLECTION), what they do (TAP, SWIPE, EDIT, SAVE, NEXT, BACK) and the names of
-// steps, panels, buttons and pips (ADD, CUT, REVIEW, SWAP, FINISH, ALL, SKIP, KEEP, DECK IMPACT, TARGET RANGE, DECK
-// SHORTAGE PIPS).
+// The text puts its key words in capitals, as a game would (owner, 2026-11-24): the things the player handles (DECK,
+// COMMANDER, BRACKET, COLLECTION), what they do (TAP, SWIPE, PASTE) and the names of steps, panels, buttons and pips (ADD,
+// CUT, REVIEW, SWAP, SKIP, KEEP, DECK IMPACT, TARGET RANGE).
+
+/** The opening line of a tour. */
+const welcome = (text: string): WelcomeStep => ({ centred: true, prompt: "read", text });
 
 /**
- * The build start (Choose commander): the Bracket, the collection switch for a player with a collection, the budget. The
- * two fields matter most there: with the switch on they start at $0, which buys nothing.
+ * The budget, on both start pages. $0 is about the player's own cards, so it is said only while the page builds from them
+ * (`StartSettings` stamps `budget` then, `budget-any` otherwise).
  */
+const budget = (tour: string) =>
+  ({
+    target: `${tour}.budget`,
+    prompt: "read",
+    text: "A $0 BUDGET means we only use your COLLECTION. An empty field means NO LIMIT.",
+  }) as const satisfies AreaStep;
+
+/** The build start (Choose commander). */
 const BUILD_START: readonly TourStep[] = [
+  welcome(
+    "Welcome to BUILD! Here you'll choose your COMMANDER, BRACKET, & BUDGET. Then, we'll build a deck before customizing it to your preference.",
+  ),
   {
-    target: "build-start.bracket",
+    target: "build-start.form",
     prompt: "read",
-    text: "So you want to BUILD a COMMANDER DECK, huh? Set how strong the DECK should be. If you don't know what BRACKETS are, pick 3!",
+    text: "Fill the info out here. If you don't know what brackets are, we recommend 3!",
   },
-  {
-    target: "build-start.collection",
-    prompt: "read",
-    optional: true,
-    text: "USE MY COLLECTION on: we BUILD from cards you own first. Off: from any card, handy for a friend's DECK.",
-  },
-  {
-    target: "build-start.budget",
-    prompt: "read",
-    text: "Don't want a $10,000 DECK? No problem. Set your MAX PER CARD and MAX TO SPEND. Both ZERO? Only cards you own. Blank? The sky's the limit brother!",
-  },
+  { ...budget("build-start"), otherwise: [{ target: "build-start.budget-any", text: "An empty BUDGET field means NO LIMIT." }] },
 ];
 
-/** The paste screen (Upgrade a deck): the box with its "Where is it from?" list, the collection switch, the budget. */
+/** The paste screen (Upgrade a deck). */
 const DECK_START: readonly TourStep[] = [
+  welcome("Welcome to UPGRADE! Bring a DECK you already have. We'll find what to ADD, CUT and SWAP."),
   {
     target: "deck-start.paste",
     prompt: "read",
-    text: "Got a DECK already? Let's make it better. PASTE your decklist or a link to it. Not sure how? TAP WHERE IS IT FROM?",
+    text: "PASTE your list or a link here. Not sure how? WHERE IS IT FROM? shows the steps for each site.",
   },
-  {
-    target: "deck-start.collection",
-    prompt: "read",
-    optional: true,
-    text: "USE MY COLLECTION on: we upgrade with cards you own first. Off: the best cards out there, owned or not.",
-  },
-  {
-    target: "deck-start.budget",
-    prompt: "read",
-    text: "Set a MAX PER CARD and a MAX TO SPEND. Set them both to ZERO and we'll only use cards you own. Leave them blank and the sky's the limit brother!",
-  },
+  // Without a collection the fields already say "No limit", so there is nothing left to tell.
+  { ...budget("deck-start"), optional: true },
 ];
 
-/** The built deck: only what Next Steps does, since Buy is the page's bigger button and the deck looks finished. */
+/** The built deck: its three ways on. With every card owned there is no Buy to speak of. */
 const BUILD_RESULT: readonly TourStep[] = [
+  welcome("Here's your new DECK! It's a starting point, so next we'll tune it to your taste."),
   {
-    target: "build-result.tune",
-    prompt: "tap",
-    text: "This is just a starting point. Let's take it to the next level! TAP here and we'll fine tune this DECK into a monster for the pod!",
+    target: "build-result.actions",
+    prompt: "read",
+    text: "NEXT STEPS shows what to improve. Happy already? BUY it or save it for later.",
+    otherwise: [{ target: "build-result.actions-owned", text: "NEXT STEPS shows what to improve. Happy already? Save it for later." }],
   },
 ];
 
-/** Add's swipe view. Its first card has STAT CHANGE PIPS (`AddPhase`). A deck short of nothing has no shortage pips. */
+/** Add's swipe view. Its first card has pips (`AddPhase`). A deck short of nothing has no shortage pips. */
 const ADD: readonly TourStep[] = [
+  welcome("Welcome to ADD! Your DECK is under 100 cards, so let's fill the gaps."),
   {
     target: "add.roles",
     prompt: "read",
     optional: true,
-    text: "NICE! These are your DECK SHORTAGE PIPS. They show where your DECK falls short. TAP one to see only those cards.",
+    text: "These show what your DECK needs. TAP one to see only those cards.",
   },
   {
-    target: "add.card",
+    target: "add.swipe",
     prompt: "swipe",
     swipe: "horizontal",
-    text: "Here's a card DECKS like yours run. SWIPE to see more. A SWIPE never decides: only ADD and SKIP do!",
-  },
-  {
-    target: "add.chips",
-    prompt: "read",
-    optional: true,
-    text: "These are your STAT CHANGE PIPS. They show how ADDING this card changes your DECK. Green is GOOD! Red, not so much.",
+    text: "SWIPE to browse, then ADD or SKIP. The pips show what the card changes: green is GOOD, red not so much.",
+    otherwise: [{ target: "add.swipe-plain", text: "SWIPE to browse, then ADD or SKIP." }],
   },
 ];
 
-/** Cut's swipe view. Its first card has STAT CHANGE PIPS (`CutPhase`). A deck that opens on Cut never had Add's tour. */
+/** Cut's swipe view. Its first card has pips (`CutPhase`). */
 const CUT: readonly TourStep[] = [
+  welcome("Welcome to CUT! Your DECK is over 100 cards, so let's trim it."),
   {
-    target: "cut.card",
+    target: "cut.swipe",
     prompt: "swipe",
     swipe: "horizontal",
-    text: "Woah there! Looks like you've got TOO MANY cards! I recommend we CUT this card here. If you disagree, SWIPE to see other CUT candidates!",
-  },
-  {
-    target: "cut.chips",
-    prompt: "read",
-    optional: true,
-    text: "These are your STAT CHANGE PIPS. They show how CUTTING this card changes your DECK. Green is GOOD! Red, not so much.",
+    text: "SWIPE to browse, then KEEP or CUT. The pips show what changes: green is GOOD, red not so much.",
+    otherwise: [{ target: "cut.swipe-plain", text: "SWIPE to browse, then KEEP or CUT." }],
   },
 ];
 
-/**
- * The Save Deck form. Centred: it is about every saved deck, not one control here, and the switch it names is on the deck's
- * own page.
- */
+/** The Save Deck form: the one thing it doesn't say itself. */
 const SAVE_DECK: readonly TourStep[] = [
-  {
-    target: "save-deck.name",
-    prompt: "read",
-    centred: true,
-    text: "Great job on this DECK. Heads up: a SAVED DECK is PUBLIC. Want it to yourself? Turn PUBLIC off on the DECK's page.",
-  },
+  welcome("Nice DECK! Saving makes it PUBLIC: anyone with the link can see it. Want it private? Turn PUBLIC off on the DECK's page."),
 ];
 
 /**
- * Deck stats: the docked bar's score, then Swipe up to open the sheet. It runs only the first time the player taps the bar
- * (owner, 2026-11-25): the sheet stays shut and the tour runs instead. Never from Swap, whose bar is Deck impact. The
- * desktop rail has no tour of its own: Review teaches the same thing (owner, 2026-12-21).
+ * Deck stats, the first time the player taps the docked bar (owner, 2026-11-25): the sheet stays shut and the tour runs
+ * instead, ending on the swipe that opens it. Never from Swap, whose bar is Deck impact. The desktop rail has no tour of
+ * its own: Review teaches the same thing (owner, 2026-12-21).
  */
 const DECK_STATS: readonly TourStep[] = [
-  {
-    target: "deck-stats.score",
-    prompt: "read",
-    text: "This is your SCORE: how many of your DECK STATS are right where they should be. Green arrow up? The card on screen helps!",
-  },
+  welcome("Welcome to DECK STATS! This checks your DECK on things like LANDS, RAMP and REMOVAL."),
   {
     target: "deck-stats.bar",
     prompt: "swipe",
     swipe: "up",
-    text: "SWIPE UP to explore the details, and remember - if you close ALL RINGS - you've got a NICE DECK!",
+    text: "The ring fills as your DECK hits its targets. SWIPE UP for the details.",
   },
 ];
 
-/**
- * Review's overview: what to review (its heading row, with Preview fixes), then how to read a range bar, on the first of
- * them. A deck with nothing to trade opens on the verdict.
- */
+/** Review's overview. The list is passed over with no trade to find; the ranges, on a deck with no targets. */
 const REVIEW: readonly TourStep[] = [
+  welcome("Welcome to REVIEW! We check your DECK against similar DECKS and show what to fix."),
   {
     target: "review.issues",
     prompt: "read",
-    text: "Welcome to REVIEW! Anything outside its range lands here. TAP FIND for a trade, or PREVIEW FIXES to see them all.",
-    otherwise: [{ target: "review.verdict", text: "Welcome to REVIEW! This is how your DECK measures up against similar DECKS." }],
+    optional: true,
+    text: "Anything that needs work lands here. FIND suggests a trade, and PREVIEW FIXES shows them all.",
   },
   {
-    target: "review.range",
+    target: "review.ranges",
     prompt: "read",
-    text: "Each shaded bar is a TARGET RANGE. The diamond is your DECK. TAP a row to see its CARDS.",
+    optional: true,
+    text: "The shaded bar is the TARGET RANGE. The diamond is your DECK.",
   },
 ];
 
-/** A correction opened from Review (phase `fix`): the pair. Its heading says the problem, and its buttons what they do. */
-const FIX: readonly TourStep[] = [
-  {
-    target: "fix.pair",
-    prompt: "read",
-    text: "Each move swaps a card IN YOUR DECK for a SUGGESTED one. SWIPE to see other options!",
-  },
-];
-
-/**
- * Swap: what it is and that both cards browse, over the pair; then what the trade would change (`swap.impact`: Deck
- * impact's heading from lg, the docked bar below it).
- */
+/** Swap: the pair, then what the trade would change (`swap.impact`: the side panel from lg, the docked bar below it). */
 const SWAP: readonly TourStep[] = [
-  {
-    target: "swap.pair",
-    prompt: "read",
-    text: "Welcome to SWAP! This is where we take cards in your DECK and recommend even better ones! SWIPE either card to see other options.",
-  },
-  { target: "swap.impact", prompt: "read", text: "DECK IMPACT shows what the trade would change, before you commit." },
+  welcome("Welcome to SWAP! Here we trade cards in your DECK for better ones, one pair at a time."),
+  { target: "swap.pair", prompt: "read", text: "Yours on the left, ours on the right. SWIPE either one for other options." },
+  { target: "swap.impact", prompt: "read", text: "DECK IMPACT shows what the trade changes before you commit." },
 ];
 
-/**
- * Assemble: a tap on the first card (it marks the card found), then Hide found. On phones that switch sits behind the
- * floating filter button, so the step lights the button.
- */
+/** Assemble: the first group of cards, then Hide found, which phones keep behind the floating filter button. */
 const ASSEMBLE: readonly TourStep[] = [
-  {
-    target: "assemble.card",
-    prompt: "tap",
-    text: "Time to ASSEMBLE this DECK! Got this one? TAP it and it fades out. TAP it again to bring it back.",
-  },
+  welcome("Time to ASSEMBLE! Use this checklist to pull your DECK together from your COLLECTION."),
+  { target: "assemble.group", prompt: "read", text: "Found a card? TAP it to check it off. TAP it again to undo." },
   {
     target: "assemble.hide-found",
     prompt: "read",
-    text: "HIDE FOUND tucks away every card you've marked, so you only see what's left to find.",
-    otherwise: [
-      {
-        target: "assemble.filters",
-        text: "HIDE FOUND is in here. It tucks away every card you've marked, so you only see what's left to find.",
-      },
-    ],
+    text: "HIDE FOUND leaves only what's left to find.",
+    otherwise: [{ target: "assemble.filters", text: "HIDE FOUND is in here. It leaves only what's left to find." }],
   },
 ];
 
@@ -254,7 +213,6 @@ export const TOURS: Record<TourId, readonly TourStep[]> = {
   add: ADD,
   cut: CUT,
   review: REVIEW,
-  fix: FIX,
   swap: SWAP,
   "save-deck": SAVE_DECK,
   "deck-stats": DECK_STATS,
@@ -269,8 +227,6 @@ const TOUR_TITLES: Record<TourId, string> = {
   add: "Add",
   cut: "Cut",
   review: "Review",
-  // The `fix` tour runs on a correction: "Trade" is the word its buttons and lines use.
-  fix: "Trade",
   swap: "Swap",
   "save-deck": "Save Deck",
   "deck-stats": "Deck Stats",
@@ -283,5 +239,5 @@ export const tourTitle = (id: TourId): string => TOUR_TITLES[id] ?? "";
 /** A tour's steps; none for an id without a tour. */
 export const tourSteps = (id: TourId): readonly TourStep[] => TOURS[id] ?? [];
 
-/** Every element a step can light, its own first. */
-export const stepTargets = (step: TourStep): readonly TourTarget[] => [step, ...(step.otherwise ?? [])];
+/** Every element a step can light, its own first; none for a welcome. */
+export const stepTargets = (step: TourStep): readonly TourTarget[] => (step.centred ? [] : [step, ...(step.otherwise ?? [])]);

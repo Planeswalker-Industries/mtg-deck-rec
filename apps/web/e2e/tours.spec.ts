@@ -98,7 +98,7 @@ test("blocked storage still renders the switch", async ({ page, request }) => {
   expect(errors).toEqual([]);
 });
 
-// The build start's tour (`lib/tours.ts`), on the mock catalog: no collection, so no step for its switch.
+// The build start's tour (`lib/tours.ts`), on the mock catalog: no collection, so its budget line leaves out $0.
 const BUILD_START = "/build";
 /** Longer than the provider's wait for a step's element, so a tour that would show has shown. */
 const TOUR_SETTLE_MS = 2_500;
@@ -117,7 +117,7 @@ const commanderBox = (page: Page) => page.getByRole("combobox", { name: "Command
 
 async function openBuildStartTour(page: Page) {
   await page.goto(BUILD_START);
-  await expect(tour(page)).toContainText("So you want to BUILD a COMMANDER DECK, huh?", { timeout: PAGE_WAIT_MS });
+  await expect(tour(page)).toContainText("Welcome to BUILD!", { timeout: PAGE_WAIT_MS });
 }
 
 /**
@@ -148,15 +148,6 @@ async function expectRingOn(page: Page, target: string) {
     .toBeLessThanOrEqual(LAYOUT_SLACK_PX);
 }
 
-/**
- * A swipe on a lit element, once the ring sits on it: until then the page may still be scrolling it into view, or the
- * bubble still be where the last step put it.
- */
-async function swipeLit(page: Page, target: string, dx: number, dy: number) {
-  await expectRingOn(page, target);
-  await swipe(page.locator(`[data-tour="${target}"]:visible`), dx, dy);
-}
-
 /** The bubble is inside the viewport and beside the element, not over it. */
 async function expectBubbleBeside(page: Page, target: string) {
   const viewport = page.viewportSize()!;
@@ -185,17 +176,21 @@ test("build start tour shows once", async ({ page }) => {
   await expect(tour(page)).toHaveCount(0);
 });
 
-test("the scrim ignores taps", async ({ page }) => {
+test("the scrim ignores taps, under the welcome and beside a lit area", async ({ page }) => {
   await openBuildStartTour(page);
-  await expectRingOn(page, "build-start.bracket");
-  // The Commander box is dimmed on this step, above the lit Bracket and the bubble under it: a tap on it neither focuses
-  // it nor takes typing.
+  await expectWelcome(page);
+  // The whole page is dimmed: a tap on the Commander box neither focuses it nor takes typing.
   const box = (await commanderBox(page).boundingBox())!;
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   await page.keyboard.type("7");
   await expect(commanderBox(page)).toHaveValue("");
   await expect(commanderBox(page)).not.toBeFocused();
-  await expect(tour(page)).toContainText("So you want to BUILD");
+  await expect(tour(page)).toContainText("Welcome to BUILD!");
+  await nextUntil(page, "Fill the info out here.");
+  await expectRingOn(page, "build-start.form");
+  const heading = (await page.getByRole("heading", { name: /Choose commander/ }).boundingBox())!;
+  await page.mouse.click(heading.x + 4, heading.y + 4);
+  await expect(tour(page)).toContainText("Fill the info out here.");
   await expect(page).toHaveURL(/\/build(\?|$)/);
 });
 
@@ -206,6 +201,23 @@ test("Esc ends the tour", async ({ page }) => {
   expect(await seen(page)).toContain("build-start");
 });
 
+/** A tour's first step: the bubble in the middle of the screen, nothing lit, one of `count` steps when given. */
+async function expectWelcome(page: Page, count?: number) {
+  await expect(page.locator("[data-tour-ring]")).toHaveCount(0);
+  const viewport = page.viewportSize()!;
+  await expect
+    .poll(async () => {
+      const bubble = await tour(page).boundingBox();
+      if (!bubble) return Infinity;
+      return Math.max(
+        Math.abs(bubble.x + bubble.width / 2 - viewport.width / 2),
+        Math.abs(bubble.y + bubble.height / 2 - viewport.height / 2),
+      );
+    })
+    .toBeLessThanOrEqual(LAYOUT_SLACK_PX);
+  if (count !== undefined) await expect(tour(page)).toContainText(`1/${count}`);
+}
+
 /** The last step: what it counts itself as, and Done in place of ›. */
 async function expectLastStep(page: Page, count: number) {
   expect(count).toBeLessThanOrEqual(MAX_TOUR_STEPS);
@@ -213,14 +225,17 @@ async function expectLastStep(page: Page, count: number) {
   await expect(tour(page).getByRole("button", { name: "Done" })).toBeVisible();
 }
 
-test("build start tour: the bracket, then the budget, and the built deck's own tour is one tap", async ({ page }) => {
+test("build start tour: a welcome, the form, the budget; then the built deck's own", async ({ page }) => {
   await openBuildStartTour(page);
-  // Counted in from the start: the collection switch isn't on the page, so its step is left out.
-  await expect(tour(page)).toContainText("1/2");
-  await expectBubbleBeside(page, "build-start.bracket");
-  await nextUntil(page, "Don't want a $10,000 DECK?");
-  await expectRingOn(page, "build-start.budget");
-  await expectLastStep(page, 2);
+  await expectWelcome(page, 3);
+  await nextUntil(page, "Fill the info out here.");
+  await expectRingOn(page, "build-start.form");
+  await expectBubbleBeside(page, "build-start.form");
+  await nextUntil(page, "An empty BUDGET field means NO LIMIT.");
+  // No collection here, so nothing about $0.
+  await expect(tour(page)).not.toContainText("$0");
+  await expectRingOn(page, "build-start.budget-any");
+  await expectLastStep(page, 3);
   await tour(page).getByRole("button", { name: "Done" }).click();
   await expect(tour(page)).toBeHidden();
   expect(await seen(page)).toContain("build-start");
@@ -234,11 +249,14 @@ test("build start tour: the bracket, then the budget, and the built deck's own t
   await page.getByRole("button", { name: "Build deck" }).click();
   await expect(page.getByRole("region", { name: "Your built deck" })).toBeVisible({ timeout: BUILD_WAIT_MS });
 
-  await expect(tour(page)).toContainText("fine tune this DECK", { timeout: PAGE_WAIT_MS });
-  await expectLastStep(page, 1);
-  await expectRingOn(page, "build-result.tune");
-  await page.locator('[data-tour="build-result.tune"]').click();
-  await expect(tour(page).filter({ hasText: "fine tune this DECK" })).toHaveCount(0);
+  await expect(tour(page)).toContainText("Here's your new DECK!", { timeout: PAGE_WAIT_MS });
+  await expectWelcome(page, 2);
+  await nextUntil(page, "NEXT STEPS shows what to improve.");
+  await expectRingOn(page, "build-result.actions");
+  await expect(page.locator('[data-tour="build-result.actions"]').getByRole("button", { name: "Next Steps" })).toBeVisible();
+  await expectLastStep(page, 2);
+  await tour(page).getByRole("button", { name: "Done" }).click();
+  await expect(tour(page)).toBeHidden();
   expect(await seen(page)).toContain("build-result");
 });
 
@@ -265,16 +283,16 @@ test("a list seen before a release keeps its tours away, retired ids and all", a
 
 test("the overlay follows its element on scroll and resize", async ({ page }) => {
   await openBuildStartTour(page);
-  await nextUntil(page, "pick 3!");
-  await expectRingOn(page, "build-start.bracket");
-  await expectBubbleBeside(page, "build-start.bracket");
+  await nextUntil(page, "Fill the info out here.");
+  await expectRingOn(page, "build-start.form");
+  await expectBubbleBeside(page, "build-start.form");
 
-  await page.evaluate(() => window.scrollBy(0, 200));
-  await expectRingOn(page, "build-start.bracket");
+  await page.evaluate(() => window.scrollBy(0, 100));
+  await expectRingOn(page, "build-start.form");
 
   await page.setViewportSize({ width: 1280, height: 900 });
-  await expectRingOn(page, "build-start.bracket");
-  await expectBubbleBeside(page, "build-start.bracket");
+  await expectRingOn(page, "build-start.form");
+  await expectBubbleBeside(page, "build-start.form");
 });
 
 test("tours off: no overlay", async ({ page }) => {
@@ -285,12 +303,12 @@ test("tours off: no overlay", async ({ page }) => {
   await expect(tour(page)).toHaveCount(0);
 });
 
-// The paste screen's tour (`deck-start`), without a collection: the box with its "Where is it from?" list, then the budget.
+// The paste screen's tour (`deck-start`), without a collection: a welcome, the box with its "Where is it from?" list, then the budget.
 const DECK_START = "/upgrade";
 
 async function openDeckStartTour(page: Page) {
   await page.goto(DECK_START);
-  await expect(tour(page)).toContainText("Got a DECK already?", { timeout: PAGE_WAIT_MS });
+  await expect(tour(page)).toContainText("Welcome to UPGRADE!", { timeout: PAGE_WAIT_MS });
 }
 
 test("deck start tour runs once", async ({ page }) => {
@@ -305,15 +323,16 @@ test("deck start tour runs once", async ({ page }) => {
   await expect(tour(page)).toHaveCount(0);
 });
 
-test("deck start tour: the box with its list of sites, then the budget", async ({ page }) => {
+test("deck start tour: a welcome, then the box with its list of sites", async ({ page }) => {
   await openDeckStartTour(page);
+  await expectWelcome(page, 2);
+  await nextUntil(page, "PASTE your list or a link here.");
   await expectRingOn(page, "deck-start.paste");
   await expectBubbleBeside(page, "deck-start.paste");
   // What the line names is lit with the box, and the lit box takes typing.
   await expect(page.locator('[data-tour="deck-start.paste"]').getByRole("combobox", { name: "Where is it from?" })).toBeVisible();
   await page.getByRole("textbox", { name: "Decklist" }).fill("Commander\n1 Atraxa, Praetors' Voice\n\nDeck\n1 Sol Ring");
-  await nextUntil(page, "Set a MAX PER CARD");
-  await expectRingOn(page, "deck-start.budget");
+  // No collection here: the budget fields already say "No limit", so the tour ends on the box.
   await expectLastStep(page, 2);
   await tour(page).getByRole("button", { name: "Done" }).click();
   await expect(tour(page)).toBeHidden();
@@ -321,9 +340,9 @@ test("deck start tour: the box with its list of sites, then the budget", async (
   await expect(page.getByRole("button", { name: "Edit decklist" })).toBeVisible({ timeout: PAGE_WAIT_MS });
 });
 
-// Add's tour (`add`) on the mock sample (under 100, so the round opens on Add): the shortage pips, the card, its chips.
-const ADD_TARGETS = ["add.roles", "add.card", "add.chips"] as const;
-const ADD_FIRST = "DECK SHORTAGE PIPS";
+// Add's tour (`add`) on the mock sample (under 100, so the round opens on Add): a welcome, the shortage pips,
+// then the card with its pips and buttons.
+const ADD_FIRST = "Welcome to ADD!";
 
 async function openAddTour(page: Page) {
   await openDeckStartTour(page);
@@ -351,19 +370,21 @@ test("add tour runs once", async ({ page }) => {
   await expect(tour(page)).toHaveCount(0);
 });
 
-test("add tour elements are on the page", async ({ page }) => {
-  await openAddTour(page);
-  for (const target of ADD_TARGETS) await expect(page.locator(`[data-tour="${target}"]`)).toBeVisible();
-});
-
 // The swipe step needs a touch screen (`swipe`).
 test.describe("add tour by touch", () => {
   test.use({ hasTouch: true });
 
   test("add tour walks the swipe view", async ({ page }) => {
     await openAddTour(page);
+    await expectWelcome(page, 3);
+    await nextUntil(page, "These show what your DECK needs.");
     await expectRingOn(page, "add.roles");
-    await nextUntil(page, "A SWIPE never decides");
+    await nextUntil(page, "SWIPE to browse, then ADD or SKIP.");
+    // The buttons it names are lit with the card, and the bubble covers none of it.
+    await expectRingOn(page, "add.swipe");
+    await expectBubbleBeside(page, "add.swipe");
+    await expect(page.locator('[data-tour="add.swipe"]').getByRole("button", { name: /^Add / })).toBeVisible();
+    await expect(tour(page)).toContainText("The pips show what the card changes");
 
     // The swipe browses: another card, the deck's count unchanged, and the tour stays for more swipes until ›.
     const before = await addButton(page).getAttribute("aria-label");
@@ -372,14 +393,10 @@ test.describe("add tour by touch", () => {
       .getByText(/^\d+ \/ 100$/)
       .first();
     const count = await status.innerText();
-    await swipeLit(page, "add.card", -200, 0);
+    await swipe(page.locator('[data-tour="add.card"]'), -200, 0);
     await expect(addButton(page)).not.toHaveAttribute("aria-label", before!);
     await expect(status).toHaveText(count);
-    await expect(tour(page)).toContainText("A SWIPE never decides");
-    // Back to the first card, which has pips: a card without them leaves their step out.
-    await swipeLit(page, "add.card", 200, 0);
-    await nextUntil(page, "STAT CHANGE PIPS");
-    await expectRingOn(page, "add.chips");
+    await expect(tour(page)).toContainText("SWIPE to browse, then ADD or SKIP.");
     await expectLastStep(page, 3);
     await tour(page).getByRole("button", { name: "Done" }).click();
     await expect(tour(page)).toBeHidden();
@@ -387,8 +404,8 @@ test.describe("add tour by touch", () => {
   });
 });
 
-// Cut's tour (`cut`) on a deck over 100, where the round opens: the card, then its pips.
-const CUT_FIRST = "Looks like you've got TOO MANY cards!";
+// Cut's tour (`cut`) on a deck over 100, where the round opens: a welcome, then the card with its pips and buttons.
+const CUT_FIRST = "Welcome to CUT!";
 const cutButton = (page: Page) => page.getByRole("region", { name: "Cards to cut" }).getByRole("button", { name: CUT_CARD });
 
 async function openCutTour(page: Page) {
@@ -402,19 +419,19 @@ async function openCutTour(page: Page) {
 test.describe("cut tour by touch", () => {
   test.use({ hasTouch: true });
 
-  test("cut tour: the swipe browses, then the pips", async ({ page }) => {
+  test("cut tour: a welcome, then the card, whose swipe browses", async ({ page }) => {
     await openCutTour(page);
     await expect(tour(page)).toContainText("Cut");
-    await expectRingOn(page, "cut.card");
+    await expectWelcome(page, 2);
+    await nextUntil(page, "SWIPE to browse, then KEEP or CUT.");
+    await expectRingOn(page, "cut.swipe");
+    await expectBubbleBeside(page, "cut.swipe");
 
-    // The swipe browses: another card, still to be cut, and the tour stays for more swipes until ›.
+    // The swipe browses: another card, still to be cut, and the tour stays for more swipes until Done.
     const before = await cutButton(page).getAttribute("aria-label");
-    await swipeLit(page, "cut.card", -200, 0);
+    await swipe(page.locator('[data-tour="cut.card"]'), -200, 0);
     await expect(cutButton(page)).not.toHaveAttribute("aria-label", before!);
-    await expect(tour(page)).toContainText("SWIPE to see other CUT candidates!");
-    await swipeLit(page, "cut.card", 200, 0);
-    await nextUntil(page, "how CUTTING this card changes your DECK");
-    await expectRingOn(page, "cut.chips");
+    await expect(tour(page)).toContainText("SWIPE to browse, then KEEP or CUT.");
     await expectLastStep(page, 2);
     await tour(page).getByRole("button", { name: "Done" }).click();
     await expect(tour(page)).toBeHidden();
@@ -423,7 +440,7 @@ test.describe("cut tour by touch", () => {
 });
 
 // The Save Deck page's tour (`save-deck`): the round's Save opens the Deckbuilder with the name form up. One centred step.
-const SAVE_DECK_FIRST = "a SAVED DECK is PUBLIC";
+const SAVE_DECK_FIRST = "Saving makes it PUBLIC";
 
 async function openSaveDeckTour(page: Page) {
   await openAddTour(page);
@@ -435,8 +452,8 @@ async function openSaveDeckTour(page: Page) {
 test("save deck tour: one centred step, lighting nothing", async ({ page }) => {
   await openSaveDeckTour(page);
   await expect(tour(page)).toContainText("Save Deck");
+  await expectWelcome(page, 1);
   await expectLastStep(page, 1);
-  await expect(page.locator("[data-tour-ring]")).toHaveCount(0);
   await tour(page).getByRole("button", { name: "Done" }).click();
   await expect(tour(page)).toBeHidden();
   expect(await seen(page)).toContain("save-deck");
@@ -449,7 +466,7 @@ test("save deck tour: one centred step, lighting nothing", async ({ page }) => {
 
 // Deck stats' tour (`deck-stats`): on a phone the first time the player taps the bar, and nowhere else. The bar and
 // the rail stamp the same ids, one copy laid out at a time, so the tests read the visible one.
-const DECK_STATS_FIRST = "This is your SCORE";
+const DECK_STATS_FIRST = "Welcome to DECK STATS!";
 const deckStatsBar = (page: Page) => page.locator('[data-tour="deck-stats.bar"]');
 const deckStatsSheet = (page: Page) => page.getByRole("dialog", { name: "Deck stats" });
 
@@ -489,8 +506,9 @@ test("opening Deck stats first runs its tour instead, once", async ({ page }) =>
   await expect(tour(page)).toContainText(DECK_STATS_FIRST);
   await expect(tour(page)).toContainText("Deck Stats");
   await expect(deckStatsSheet(page)).toBeHidden();
-  await expectRingOn(page, "deck-stats.score");
-  await nextUntil(page, "SWIPE UP to explore the details");
+  await expectWelcome(page, 2);
+  await nextUntil(page, "SWIPE UP for the details");
+  await expectRingOn(page, "deck-stats.bar");
   // A tap opens the sheet as a swipe does, and ends the tour.
   await deckStatsBar(page).click();
   await expect(deckStatsSheet(page)).toBeVisible();
@@ -529,9 +547,9 @@ test.describe("deck stats tour by touch", () => {
     await deckStatsBar(page).click();
     await expect(tour(page)).toContainText(DECK_STATS_FIRST, { timeout: PAGE_WAIT_MS });
     await expect(deckStatsSheet(page)).toBeHidden();
-    await expectBubbleBeside(page, "deck-stats.score");
-    await nextUntil(page, "SWIPE UP to explore the details");
+    await nextUntil(page, "SWIPE UP for the details");
     await expectRingOn(page, "deck-stats.bar");
+    await expectBubbleBeside(page, "deck-stats.bar");
     await swipe(deckStatsBar(page), 0, -120);
     await expect(deckStatsSheet(page)).toBeVisible();
     await expect(tour(page)).toBeHidden();
@@ -554,22 +572,49 @@ test.describe("deck stats tour on desktop", () => {
   });
 });
 
-// Review's tour (`review`) on its overview: the row over what to review, then one range bar.
+// Review's tour (`review`) on its overview: a welcome, the list of what to review, then the range bars.
 /** A part of Review on screen. */
 const part = (page: Page, target: string) => page.locator(`[data-tour="${target}"]:visible`);
 
-test("review tour: what to review, then how to read a range bar", async ({ page }) => {
+/**
+ * An area that may be taller than the screen: lit from its top, clear of the sticky deck bar, for as much as fits, with
+ * the bubble under the lit part and inside the window.
+ */
+async function expectAreaLit(page: Page, target: string) {
+  await expect
+    .poll(async () => {
+      const ring = await page.locator("[data-tour-ring]").boundingBox();
+      const bubble = await tour(page).boundingBox();
+      const element = await part(page, target).boundingBox();
+      const bar = await page.locator("[data-deck-bar]").first().boundingBox();
+      if (!ring || !bubble || !element || !bar) return "unmeasured";
+      const fromTop = Math.abs(ring.y - (element.y - CUTOUT_PAD_PX)) <= LAYOUT_SLACK_PX;
+      const within = ring.height <= element.height + 2 * CUTOUT_PAD_PX + LAYOUT_SLACK_PX;
+      const clear = ring.y >= bar.y + bar.height - LAYOUT_SLACK_PX;
+      const apart = bubble.y >= ring.y + ring.height || bubble.y + bubble.height <= ring.y;
+      const inside = bubble.y >= 0 && bubble.y + bubble.height <= page.viewportSize()!.height;
+      return fromTop && within && clear && apart && inside ? "lit" : JSON.stringify({ ring, bubble, element, bar });
+    })
+    .toBe("lit");
+}
+
+test("review tour: a welcome, what to review, then how to read a range bar", async ({ page }) => {
   await journeyWithoutTours(page);
   await openReviewTour(page);
   await expect(tour(page)).toContainText("Review");
-  await expectRingOn(page, "review.issues");
-  // Both buttons the line names are there, Preview fixes in the lit row itself.
+  await expectWelcome(page, 3);
+  await nextUntil(page, "Anything that needs work lands here.");
+  await expectAreaLit(page, "review.issues");
+  // Both buttons the line names are in the lit area.
   await expect(part(page, "review.issues").getByRole("button", { name: "Preview fixes" })).toBeVisible();
-  await expect(page.getByRole("button", { name: /^Find / }).first()).toBeVisible();
-  await nextUntil(page, "Each shaded bar is a TARGET RANGE. The diamond is your DECK.");
-  await expectRingOn(page, "review.range");
-  await expectBubbleBeside(page, "review.range");
-  await expectLastStep(page, 2);
+  await expect(
+    part(page, "review.issues")
+      .getByRole("button", { name: /^Find / })
+      .first(),
+  ).toBeVisible();
+  await nextUntil(page, "The shaded bar is the TARGET RANGE.");
+  await expectAreaLit(page, "review.ranges");
+  await expectLastStep(page, 3);
   await tour(page).getByRole("button", { name: "Done" }).click();
   await expect(tour(page)).toBeHidden();
   expect(await seen(page)).toContain("review");
@@ -596,43 +641,18 @@ test("a full deck opens on Review and its tour", async ({ page }) => {
   await expect(tour(page)).toContainText(REVIEW_FIRST, { timeout: PAGE_WAIT_MS });
 });
 
-// The correction's tour (`fix`, titled Trade): one step on its pair.
-const FIX_FIRST = "Each move swaps a card IN YOUR DECK for a SUGGESTED one";
-const fixPair = (page: Page) => page.getByRole("region", FIX_MOVE);
-const fixSwapButton = (page: Page) => fixPair(page).getByRole("button", { name: SWAP_CARDS });
-
-/** Into the first correction on Review's list (the mock deck's rule break), to its tour. */
-async function openFixTour(page: Page) {
+// A correction has no tour (owner, 2026-12-23): its arrows show, and Swap's tour teaches the same pair.
+test("a correction has no tour", async ({ page }) => {
   await journeyWithoutTours(page);
   await openReviewTour(page);
   await tour(page).getByRole("button", { name: "Skip" }).click();
   await openCorrection(page, "Find a replacement");
-  await expect(tour(page)).toContainText(FIX_FIRST, { timeout: PAGE_WAIT_MS });
-}
-
-test("fix tour is one step on the pair", async ({ page }) => {
-  await openFixTour(page);
-  await expect(tour(page)).toContainText("Trade");
-  await expectRingOn(page, "fix.pair");
-  await expectLastStep(page, 1);
-  await tour(page).getByRole("button", { name: "Done" }).click();
-  await expect(tour(page)).toBeHidden();
-  expect(await seen(page)).toContain("fix");
-});
-
-test("fix tour runs once", async ({ page }) => {
-  await openFixTour(page);
-  await tour(page).getByRole("button", { name: "Skip" }).click();
-  expect(await seen(page)).toContain("fix");
-  // The move closes this correction; the next line's doesn't run the tour again.
-  await fixSwapButton(page).click();
-  await expect(fixPair(page)).toHaveCount(0, { timeout: PAGE_WAIT_MS });
-  await openCorrection(page);
+  await expect(page.getByRole("region", FIX_MOVE)).toBeVisible({ timeout: PAGE_WAIT_MS });
   await page.waitForTimeout(TOUR_SETTLE_MS);
-  await expect(page.getByText(FIX_FIRST)).toHaveCount(0);
+  await expect(tour(page)).toHaveCount(0);
 });
 
-// Swap's tour (`swap`): the pair, then Deck impact (the docked bar on a phone).
+// Swap's tour (`swap`): a welcome, the pair, then Deck impact (the docked bar on a phone).
 const swapButton = (page: Page) =>
   page.getByRole("region", { name: "Swipe through cards to replace" }).getByRole("button", { name: SWAP_CARDS });
 const keepButton = (page: Page) =>
@@ -645,6 +665,8 @@ test.describe("swap tour by touch", () => {
     await journeyWithoutTours(page);
     await openSwapTour(page);
     await expect(tour(page)).toContainText("Swap");
+    await expectWelcome(page, 3);
+    await nextUntil(page, "Yours on the left, ours on the right.");
     await expectRingOn(page, "swap.pair");
 
     // A swipe on the deck's card shows another card to upgrade, one on the suggested card its next option; the tour waits.
@@ -655,11 +677,11 @@ test.describe("swap tour by touch", () => {
     const option = await swapButton(page).getAttribute("aria-label");
     await swipe(part(page, "swap.in"), -200, 0);
     await expect(swapButton(page)).not.toHaveAttribute("aria-label", option!);
-    await expect(tour(page)).toContainText(SWAP_FIRST, { timeout: PAGE_WAIT_MS });
+    await expect(tour(page)).toContainText("Yours on the left, ours on the right.", { timeout: PAGE_WAIT_MS });
 
-    await nextUntil(page, "DECK IMPACT shows what the trade would change");
+    await nextUntil(page, "DECK IMPACT shows what the trade changes");
     await expectRingOn(page, "swap.impact");
-    await expectLastStep(page, 2);
+    await expectLastStep(page, 3);
     // On a phone Done ends it: Deck stats' tour waits for a tap on its bar.
     await tour(page).getByRole("button", { name: "Done" }).click();
     await expect(tour(page)).toBeHidden();
@@ -721,7 +743,7 @@ test.describe("tours follow the account", () => {
     await expect(tutorials(page)).toBeChecked();
     await page.waitForLoadState("networkidle");
     await phone.reload();
-    await expect(tour(phone)).toContainText("So you want to BUILD", { timeout: PAGE_WAIT_MS });
+    await expect(tour(phone)).toContainText("Welcome to BUILD!", { timeout: PAGE_WAIT_MS });
     await other.close();
   });
 

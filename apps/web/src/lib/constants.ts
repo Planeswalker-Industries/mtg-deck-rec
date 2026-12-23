@@ -216,6 +216,9 @@ export const DEFAULT_OG_IMAGE = {
  */
 export const CARD_IMAGES_AHEAD = 2;
 
+/** Scrolled to its top, a part of the round stops under the sticky deck bar, not behind it (the tours do that to tall ones). */
+export const UNDER_DECK_BAR = "scroll-mt-[calc(var(--deck-bar-height,0px)+1rem)]";
+
 /**
  * Whether this browser shows the first-time tours: "0" off, anything else (or nothing) on. The account page's
  * Tutorials switch writes it; e2e and smoke set it to "0" (playwright.config.ts) so no test meets a tour.
