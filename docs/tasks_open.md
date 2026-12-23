@@ -15,7 +15,7 @@ A ticket is a `### Tnnn: Title` heading, one line `Area · note`, then what is l
 
 Onboarding · Owner, 2026-12-23: a welcome first, then what, why and how in three steps at most; finished ones never come back after a release
 
-- [ ] The owner approves every line; then the end-to-end specs, and the pull request
+- [ ] The signed-in end-to-end cases on a real-data build (CI skips them)
 - [ ] The migration is on hosted before or with the code: until then signed-in players see no tutorial
 
 ### T130: Combos at 100 cards
