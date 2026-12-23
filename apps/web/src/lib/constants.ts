@@ -33,6 +33,8 @@ export const DECK_BAR_HEIGHT_VAR = "--deck-bar-height";
  */
 export const BUILD_DECK_HREF = "/build";
 export const UPGRADE_DECK_HREF = "/upgrade";
+/** My decks' import: a deck from another site goes to a saved deck without the upgrade steps. */
+export const IMPORT_DECK_HREF = "/decks/import";
 export const DECK_TOOL_PARAM = "tool";
 export const DECK_TOOL_BUILD = "build";
 export const DECK_TOOL_UPGRADE = "upgrade";
@@ -96,6 +98,20 @@ export const SEAL_LABEL = "font-heading text-lg font-semibold";
 /** The deck score's level word beside its ring, the heading face at the page title's size. */
 export const SCORE_WORD = "font-heading text-2xl leading-tight font-semibold";
 
+/**
+ * The deck workspace's focal steps (Review, a correction, Swap): from `lg` their headings step up so the screen has a
+ * clear order. The verdict (32, then 44 px from `xl`, where its longest words still take one line); a pair's heading and
+ * "Deck impact" (24, then 32); the parts inside a sheet (18, then 24). Below `lg` they keep the phone's sizes. Pages
+ * outside the workspace use the ladder above.
+ */
+export const VERDICT_TITLE = "font-heading text-2xl leading-tight font-bold tracking-tight xl:text-3xl";
+export const FOCAL_TITLE = "font-heading text-xl leading-tight font-bold tracking-tight lg:text-2xl";
+export const REGION_TITLE = "font-heading text-lg leading-tight font-bold lg:text-xl";
+/** The deck bar's name: 18 px on a phone, then 24 and 32 as the bar widens, within the bar's two rows. */
+export const DECK_NAME_TITLE = "font-heading text-lg leading-tight font-bold lg:text-xl xl:text-2xl";
+/** The ink rule under a sheet's main heading. Parts further down are separated by hairlines (`border-seam`). */
+export const HEADING_RULE = "border-b border-foreground/45 pb-3";
+
 /** Disclosure beside store links, shown only when the deploy has a tracking link or referral code (`affiliateOn()`). */
 export const AFFILIATE_DISCLOSURE = "Store links help pay for the servers.";
 /** How long a shopping list removal can be undone: the floor a phone user can still catch (owner may tune). */
@@ -131,7 +147,7 @@ export const HINT_TEXT = `underline decoration-primary decoration-dotted decorat
 export const TIP_TEXT = "underline decoration-foreground/60 decoration-dotted decoration-2 underline-offset-4";
 
 /**
- * An icon action (Undo, Start over, Copy, Download, Sort): a ghost button with its icon over its word, so the name shows
+ * An icon action (Undo, Start over, Copy, Export, Sort): a ghost button with its icon over its word, so the name shows
  * without a hover or a tap that would also act (T102; every icon action, owner 2026-12-10). One touch target tall. For
  * `<Button variant="ghost">`.
  */
@@ -200,13 +216,26 @@ export const DEFAULT_OG_IMAGE = {
  */
 export const CARD_IMAGES_AHEAD = 2;
 
+/** Scrolled to its top, a part of the round stops under the sticky deck bar, not behind it (the tours do that to tall ones). */
+export const UNDER_DECK_BAR = "scroll-mt-[calc(var(--deck-bar-height,0px)+1rem)]";
+
 /**
  * Whether this browser shows the first-time tours: "0" off, anything else (or nothing) on. The account page's
  * Tutorials switch writes it; e2e and smoke set it to "0" (playwright.config.ts) so no test meets a tour.
  */
 export const TOURS_ENABLED_KEY = "spellchasm:tours:enabled";
-/** The tours this browser has finished or skipped, a JSON array of tour ids. Turning tutorials on empties it. */
+/** The tours seen in this browser, a JSON array of tour ids. Turning tutorials on empties it. */
 export const TOURS_SEEN_KEY = "spellchasm:tours:seen";
+/**
+ * The tours an account was last known to hold, `{ account, ids }`: what tells a tour the account never had from one the
+ * player cleared on another device (`mergeTours`).
+ */
+export const TOURS_SYNCED_KEY = "spellchasm:tours:synced";
+/**
+ * Whether this browser animates cards (a dealt card turning over, a card plate painting in or erasing): "0" off,
+ * anything else (or nothing) on. The account page's Card animations switch writes it.
+ */
+export const CARD_ANIMATIONS_KEY = "spellchasm:card-animations:enabled";
 
 /**
  * Tries a recommendation request gets before the visitor sees an error. A cold database (data not yet in memory, often
@@ -222,6 +251,9 @@ export const RECS_ATTEMPT_HEADER = "x-recs-attempt";
 
 /** Pauses before the second and third tries: long enough for the first try's reads to finish warming the cache. */
 export const RECS_RETRY_DELAYS_MS = [1000, 2000] as const;
+
+/** What a Server Action or route says when a database call fails for no reason the player can act on. */
+export const CARD_DB_UNAVAILABLE_MESSAGE = "Couldn't reach the card database. Try again in a moment.";
 
 /** `?built=1` on the Assemble page, back from sign-in: the player asked to mark the deck built before signing in. */
 export const ASSEMBLE_BUILT_PARAM = "built";

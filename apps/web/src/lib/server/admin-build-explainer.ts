@@ -43,6 +43,8 @@ export async function getAdminBuildExplainer(): Promise<AdminBuildExplainer> {
       basicLandCounts: [...scoring.build.basicLandCounts],
       qualityFloor: scoring.build.qualityFloor,
       colourSourceCaps: [...scoring.build.colourSourceCaps],
+      // Unset means the Combos step is off, as `buildDeck` reads it.
+      extraCombos: scoring.build.extraCombos ?? 0,
     },
     priceFloorUsd: scoring.collection.priceFloorUsd,
     corpus: {

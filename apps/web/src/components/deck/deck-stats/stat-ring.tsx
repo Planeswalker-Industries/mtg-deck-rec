@@ -5,6 +5,7 @@ import Image from "next/image";
 import { AnimatePresence, motion, useAnimationControls, useInView, useReducedMotion } from "motion/react";
 import { Check, ChevronDown, ChevronUp, TriangleAlert } from "lucide-react";
 import { ringRange, ringWorsens, statRing, towardTarget, type RingZone, type StatLine } from "@mtg/core/journey";
+import { offWords } from "../review/range-bar";
 import { cn } from "cn";
 import { MANA_SYMBOL_URL } from "@/components/deck/color-identity";
 import { EASE_SINE, ICON_STROKE_BOLD, ICON_STROKE_HEAVY, MS_PER_S, RING_CHECK_GROW } from "@/lib/constants";
@@ -16,8 +17,9 @@ import { ringTip } from "./stat-chip-copy";
 /**
  * Deck stats as rings (owner, 2026-11-23), drawn the way an activity ring reads: the first lap closes at the bottom of a
  * line's range and its count gives way to a check, then OK; a darker green second lap fills across the range; past the
- * top the ring turns red, shakes and shows a warning in its centre, which fades to the count on hover, focus or tap
- * (owner, 2026-11-24). Short lines are amber, far short ones red. Every colour comes with
+ * top the ring turns amber, shakes and shows a warning in its centre, which fades to the count on hover, focus or tap
+ * (owner, 2026-11-24; amber rather than red since 2026-12-21: over the average is a difference, not a fault). Short
+ * lines are amber too, far short ones red. Every colour comes with
  * a word or an icon: the count, a check, OK or the warning. What to do about a line is in its tip, opened by a hover or
  * a tap, so the rings sit close and read at a glance (owner, 2026-11-23).
  *
@@ -80,35 +82,41 @@ const COUNT_TEXT: Record<RingZone, string> = {
   severe: "text-destructive",
   low: "text-warning",
   ok: "text-success",
-  over: "text-destructive",
+  over: "text-warning",
 };
-/** The second lap: a darker green inside the range, red once over it. */
+/** A previewed move: inside its range, toward it, past its top, or away from it. */
+type PreviewTone = "inside" | "better" | "over" | "worse";
+/** The blink animations set their own colour, so the other two pulse. */
+const PREVIEW_STROKE: Record<PreviewTone, string> = {
+  inside: "animate-pulse stroke-foreground",
+  better: "animate-blink-good stroke-success",
+  over: "animate-pulse stroke-warning",
+  worse: "animate-blink-bad stroke-destructive",
+};
+const PREVIEW_TEXT: Record<PreviewTone, string> = {
+  inside: "text-foreground",
+  better: "text-success",
+  over: "text-warning",
+  worse: "text-destructive",
+};
+/** The second lap: a darker green inside the range, amber once over it. */
 const EXTRA_STROKE: Record<RingZone, string> = {
   severe: "stroke-transparent",
   low: "stroke-transparent",
   ok: "stroke-success-deep",
-  over: "stroke-destructive",
-};
-
-/**
- * "4 short", "3 over": whole cards against the target as shown. An off line is never "0 short": a colour line shows its
- * sources rounded down but is judged on the exact count, so it can be just under a target it seems to meet.
- */
-export const offWords = (value: number, target: number, over: boolean) => {
-  const delta = value - Math.round(target);
-  return over ? `${Math.max(1, delta)} over` : `${Math.max(1, -delta)} short`;
+  over: "stroke-warning",
 };
 
 /** The sentence a screen reader hears for a ring. */
-function spokenRing(line: StatLine, zone: RingZone, minimum: boolean, preview: { value: number; better: boolean } | null): string {
-  const target = Math.round(line.target);
+function spokenRing(line: StatLine, zone: RingZone, minimum: boolean, preview: { value: number; effect: string } | null): string {
+  const { low, high } = ringRange(line.target, minimum);
   const where =
     line.state === "ignored"
       ? "ignored"
       : zone === "ok"
         ? "on target"
-        : `${offWords(line.value, line.target, zone === "over")} ${minimum ? `of ${target} needed` : `against a target of ${target}`}`;
-  const withCard = preview ? `; ${preview.value} with this card, ${preview.better ? "toward" : "away from"} the target` : "";
+        : `${offWords(line.value, line.target, zone === "over", minimum)} ${high === null ? `of ${low} needed` : `${zone === "over" ? "" : "of "}the target range of ${low} to ${high}`}`;
+  const withCard = preview ? `; ${preview.value} with this card, ${preview.effect}` : "";
   return `${line.label}: ${line.value}, ${where}${withCard}`;
 }
 
@@ -269,7 +277,8 @@ export function StatRing({
   const moved = previewing ? after.value - line.value : 0;
   /**
    * With the card on screen, the piece of the ring between the stat now and the stat with the card answered, blinking
-   * green toward the target and red away from it (owner, 2026-12-16). Drawn once the ring has moved to the card's count.
+   * green toward the target and red away from it (owner, 2026-12-16), amber where it ends over the range and plain ink
+   * where it stays inside it, as the chips read. Drawn once the ring has moved to the card's count.
    * A ring past its range is full either way, so it has no piece: its chevron says which way the count goes.
    */
   const changed =
@@ -279,12 +288,16 @@ export function StatRing({
   const Chevron = moved > 0 ? ChevronUp : ChevronDown;
   // A colour whose requirement moves while its count holds is judged by that alone.
   const better = previewing && towardTarget(line.value, line.target, moved, minimum, after.target);
+  const inside = previewing && line.ok && after.ok;
+  const previewTone = inside ? "inside" : better ? "better" : zone === "over" ? "over" : "worse";
   const countClass = cn("font-mono leading-none", size === "lg" ? "text-xl" : "text-base");
   const centreKey = ignored ? "ignored" : okNow && centreState !== "count" ? centreState : `count-${shown.value}`;
   const warned = zone === "over" && !ignored;
   /** The warning gives way to the count while the pointer is on the ring, it has focus, or its tip is open. */
   const reveal = "transition-opacity duration-200 motion-reduce:transition-none";
-  const spoken = spokenRing(line, zone, minimum, previewing ? { value: after.value, better } : null);
+  // A move inside the range is neither toward nor away: nothing about it needs judging.
+  const effect = inside ? "still in the target range" : better ? "toward the target" : "away from the target";
+  const spoken = spokenRing(line, zone, minimum, previewing ? { value: after.value, effect } : null);
 
   const ringBody = (
     <motion.span animate={pop} className="block">
@@ -304,7 +317,7 @@ export function StatRing({
               pathLength={1}
               strokeDasharray={`${piece.length} ${1 - piece.length}`}
               strokeDashoffset={-piece.start}
-              className={better ? "animate-blink-good stroke-success" : "animate-blink-bad stroke-destructive"}
+              className={PREVIEW_STROKE[previewTone]}
             />
           ))}
         </svg>
@@ -355,7 +368,7 @@ export function StatRing({
             aria-hidden
             className={cn(
               "absolute -bottom-1 -right-1 flex size-5 items-center justify-center rounded-full bg-background shadow-sm",
-              better ? "text-success" : "text-destructive",
+              PREVIEW_TEXT[previewTone],
             )}
           >
             <Chevron className="size-4" strokeWidth={ICON_STROKE_HEAVY} />
@@ -468,7 +481,7 @@ export function StatRingGroups({ lines, actionFor }: { lines: readonly StatLine[
   const groups: { title: string; size: RingSize; lines: StatLine[] }[] = [
     { title: "Mana and roles", size: "lg", lines: lines.filter((l) => l.group === "mana" || l.group === "roles") },
     { title: "Types", size: "sm", lines: lines.filter((l) => l.group === "types") },
-    { title: "Colour sources", size: "mana", lines: lines.filter((l) => l.group === "colours") },
+    { title: "Color sources", size: "mana", lines: lines.filter((l) => l.group === "colours") },
   ];
   return (
     <div className="flex flex-col gap-3 [&>*+*]:border-t [&>*+*]:border-seam [&>*+*]:pt-3">

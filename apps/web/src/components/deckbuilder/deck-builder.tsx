@@ -142,10 +142,7 @@ export function DeckBuilder({
   swapContext,
   showIssues = true,
   collection,
-  tour,
 }: {
-  /** The screen's tour id: the deck list and its first commander's plate carry `<tour>.list` and `<tour>.card`. */
-  tour?: string | undefined;
   builder: DeckBuilderState;
   analysis: DeckAnalysis | null;
   /** Bracket and Game Changer choice for replacements; null hides Replace until the deck has been read. */
@@ -221,7 +218,6 @@ export function DeckBuilder({
           as="section"
           padding="none"
           aria-label="Deck list"
-          data-tour={tour && `${tour}.list`}
           className={cn(HALF_SHEET, "min-w-0 scroll-mt-[var(--deck-bar-height,0px)]", tab === "add" && "max-lg:hidden")}
         >
           <div className="hidden flex-wrap items-center justify-between border-b border-seam px-4 py-2 text-sm lg:flex">
@@ -239,15 +235,8 @@ export function DeckBuilder({
                 </p>
               ) : (
                 <ul aria-label="Commanders" className="flex flex-col gap-1.5">
-                  {builder.commanders.map((card, i) => (
-                    <CardPlate
-                      key={card.id}
-                      card={card}
-                      quantity={1}
-                      commander
-                      onRemove={() => builder.remove(card)}
-                      tourTarget={tour && i === 0 ? `${tour}.card` : undefined}
-                    />
+                  {builder.commanders.map((card) => (
+                    <CardPlate key={card.id} card={card} quantity={1} commander onRemove={() => builder.remove(card)} />
                   ))}
                 </ul>
               )}
@@ -287,7 +276,7 @@ export function DeckBuilder({
         {statsReport && <DeckStatsRail className="hidden xl:flex" report={statsReport} cards={builder.cards} />}
       </div>
 
-      {statsReport && <DeckStatsFooter className="xl:hidden" dock="xl" report={statsReport} cards={builder.cards} />}
+      {statsReport && <DeckStatsFooter className="xl:hidden" dock="xl" stats={{ report: statsReport, cards: builder.cards }} />}
 
       <SwapSheet
         swap={builder.swap}

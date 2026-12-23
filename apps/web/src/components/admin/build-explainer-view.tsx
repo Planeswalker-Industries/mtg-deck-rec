@@ -24,7 +24,7 @@ const SKELETON_SECTIONS = 5;
 /** The example deck in the slot picture: two colours, the most common identity size. */
 const EXAMPLE_COLOURS = 2;
 /** Colour counts a commander can have, colourless to five: the build lists' indexes. */
-const COLOUR_COUNT_LABELS = ["Colourless", "1", "2", "3", "4", "5"];
+const COLOUR_COUNT_LABELS = ["Colorless", "1", "2", "3", "4", "5"];
 const PERCENT = 100;
 /** The calculator's opening example: a card three of a commander's five decks run, at an 8% colour rate. */
 const EXAMPLE_DECKS_WITH = 3;
@@ -36,7 +36,7 @@ const PRIOR_MAJORITY = 0.5;
 /** The learned features in plain words; a feature this list doesn't name shows its own name. */
 const FEATURE_LABELS: Record<string, string> = {
   "commander rate (logit)": "Commander play rate",
-  "colour baseline (logit)": "Colour baseline",
+  "colour baseline (logit)": "Color baseline",
   "commander rate × decks": "Commander rate × decks",
   "baseline × decks": "Baseline × decks",
   "play rate unknown": "Play rate unknown",
@@ -129,8 +129,9 @@ function Explainer({ d }: { d: AdminBuildExplainer }) {
         <div className="grid min-w-0 gap-4 md:grid-cols-2">
           <div className="flex min-w-0 flex-col gap-2">
             <p className={PROSE}>
-              Build fills the deck in order: role quotas, then card types and the curve, then the best of what&apos;s left, then lands. Each
-              pick is the best card the collection still has. The collection decides what can go in; the score decides the order.
+              Build fills the deck in order: kept cards; at bracket 3 and up the win condition, Game Changers and Combos; then role quotas,
+              card types, the curve, the remaining spells and the mana base. Each pick is the best card the collection still has. The
+              collection decides what can go in; the score decides the order.
             </p>
             <p className={PROSE}>
               {d.learned ? (
@@ -183,14 +184,14 @@ function Explainer({ d }: { d: AdminBuildExplainer }) {
             <b>The commander&apos;s list</b>: owned cards ranked by this commander&apos;s play, top <Num>{d.poolCards}</Num>.
           </li>
           <li>
-            <b>The colours&apos; list</b>: owned cards ranked by how often decks of these colours play them, top <Num>{d.poolCards}</Num>.
+            <b>The colors&apos; list</b>: owned cards ranked by how often decks of these colors play them, top <Num>{d.poolCards}</Num>.
           </li>
         </ol>
         <p className={PROSE}>
           Each list is cut before the two are joined, so a card on both takes a place in each. A commander has a list of its own once its
           decks, plus up to <Num>{edhrecPriorCap}</Num> from its EDHREC page, reach <Num>{minDecks}</Num>: that&apos;s{" "}
           <Num>{d.commanderLists.own.toLocaleString()}</Num> of <Num>{d.commanderLists.all.toLocaleString()}</Num> commanders and pairs. The
-          others get the colours&apos; list alone. A card no deck plays is on neither list and can never be picked.
+          others get the colors&apos; list alone. A card no deck plays is on neither list and can never be picked.
         </p>
       </section>
 
@@ -208,7 +209,7 @@ function Explainer({ d }: { d: AdminBuildExplainer }) {
             <div className={FORMULA}>{"score = σ(slope · Σ wᵢ · (xᵢ − meanᵢ) / spreadᵢ + intercept)"}</div>
             <p className={PROSE}>
               Only pair affinity changes as the deck grows. Role gaps and the curve aren&apos;t in the score (their fitted weights came out
-              negative), so steps 5 and 6 handle them as quotas and bands.
+              negative), so steps 6 and 7 handle them as quotas and bands.
               {newCard !== null && d.learned?.newCardMonths !== null && (
                 <>
                   {" "}
@@ -236,10 +237,10 @@ function Explainer({ d }: { d: AdminBuildExplainer }) {
         <div className="grid min-w-0 gap-4 md:grid-cols-2">
           <div className="overflow-x-auto">
             <table className="w-full max-w-md text-left text-sm tabular-nums">
-              <caption className="sr-only">Generic land, basic land and colour source counts by colour count</caption>
+              <caption className="sr-only">Generic land, basic land and color source counts by color count</caption>
               <thead className="text-xs text-muted-foreground">
                 <tr>
-                  <th className="py-1 font-normal">Colours</th>
+                  <th className="py-1 font-normal">Colors</th>
                   <th className="py-1 pl-3 text-right font-normal">Lands</th>
                   <th className="py-1 pl-3 text-right font-normal">Basics</th>
                   <th className="py-1 pl-3 text-right font-normal">Source cap</th>
@@ -283,10 +284,52 @@ function Explainer({ d }: { d: AdminBuildExplainer }) {
         </div>
       </section>
 
-      <section aria-labelledby="bx-roles" className={SECTION}>
+      <section aria-labelledby="bx-power" className={SECTION}>
         <p className={STEP}>Step 5</p>
+        <h2 id="bx-power" className={SECTION_TITLE}>
+          Power first, at bracket 3 and up
+        </h2>
+        <ol className={LIST}>
+          <li>
+            <b>Win condition</b>: the best supported win route, a finisher or a complete combo with a payoff, goes in as a unit: every
+            missing piece or none. It reads the board the deck is headed for: the creature target, capped by the creatures the deck holds or
+            can still take within the bracket and budget. When that board is too narrow for a combat or drain finish, the win route and the
+            Combos wait until after the role quotas, as before. When nothing fits, the win route is tried once more after the role quotas.
+          </li>
+          <li>
+            <b>Game Changers</b>: the bracket&apos;s allowance, best first above <Num>{floor}</Num>. The win route&apos;s own count toward
+            it.
+          </li>
+          <li>
+            <b>Combos</b>:{" "}
+            {d.build.extraCombos > 0 ? (
+              <>
+                up to <Num>{d.build.extraCombos}</Num> more complete combos that fit the commander, each a unit through the same checks as
+                the win route.
+              </>
+            ) : (
+              <>
+                off. <Num>scoring.build.extraCombos</Num> is unset or 0, so no combo goes in beyond the win route. Set above 0, it places up
+                to that many complete combos that fit the commander, each a unit through the same checks as the win route.
+              </>
+            )}
+          </li>
+        </ol>
+        <p className={PROSE}>
+          A combo, as the win route or in Combos, goes in only when this commander&apos;s decks play it: every two of its pieces other than
+          the commander are a pair in the commander&apos;s own pair table, and when the commander is a piece, every other piece has
+          commander synergy above 0. Without the commander&apos;s pairs no combo goes in. Combat and drain finishes don&apos;t need it.
+        </p>
+        <p className={PROSE}>
+          These go in before the role quotas, so the fills after them can&apos;t crowd them out, and they count toward every line after
+          them. Brackets 1 and 2 skip this step.
+        </p>
+      </section>
+
+      <section aria-labelledby="bx-roles" className={SECTION}>
+        <p className={STEP}>Step 6</p>
         <h2 id="bx-roles" className={SECTION_TITLE}>
-          Role quotas first
+          Role quotas
         </h2>
         <ol className={LIST}>
           <li>Find the role furthest below its target, as a share of the target.</li>
@@ -295,12 +338,13 @@ function Explainer({ d }: { d: AdminBuildExplainer }) {
         </ol>
         <p className={PROSE}>
           A card in two roles counts for both. The quota takes the best <i>ramp card owned</i>, not the best card owned, and roles come from
-          the cards&apos; tags, so a card the tags miss never counts for its role.
+          the cards&apos; tags, so a card the tags miss never counts for its role. At bracket 3 and up, when no win route fit in step 5,
+          it&apos;s tried once more here, on the board the roles made.
         </p>
       </section>
 
       <section aria-labelledby="bx-bands" className={SECTION}>
-        <p className={STEP}>Step 6</p>
+        <p className={STEP}>Step 7</p>
         <h2 id="bx-bands" className={SECTION_TITLE}>
           Card types and curve, up to the bottom of their bands
         </h2>
@@ -312,9 +356,9 @@ function Explainer({ d }: { d: AdminBuildExplainer }) {
       </section>
 
       <section aria-labelledby="bx-fill" className={SECTION}>
-        <p className={STEP}>Step 7</p>
+        <p className={STEP}>Step 8</p>
         <h2 id="bx-fill" className={SECTION_TITLE}>
-          Greedy fill
+          The remaining spells
         </h2>
         <ol className={LIST}>
           <li>Fewest bands broken first: a card inside every band beats any card that breaks one, whatever the scores.</li>
@@ -329,15 +373,15 @@ function Explainer({ d }: { d: AdminBuildExplainer }) {
       </section>
 
       <section aria-labelledby="bx-lands" className={SECTION}>
-        <p className={STEP}>Step 8</p>
+        <p className={STEP}>Step 9</p>
         <h2 id="bx-lands" className={SECTION_TITLE}>
-          Nonbasic lands, colour sources first
+          Nonbasic lands, color sources first
         </h2>
         <ol className={LIST}>
-          <li>Each colour&apos;s source target is the Karsten number of its hardest card, capped for the colour count.</li>
-          <li>While a colour is short, take the best owned land that makes it; otherwise the best land.</li>
+          <li>Each color&apos;s source target is the Karsten number of its hardest card, capped for the color count.</li>
+          <li>While a color is short, take the best owned land that makes it; otherwise the best land.</li>
           <li>
-            Stop when the best land left scores under <Num>{floor}</Num>, unless basics alone would leave a colour short or sit over their
+            Stop when the best land left scores under <Num>{floor}</Num>, unless basics alone would leave a color short or sit over their
             band.
           </li>
         </ol>
@@ -352,26 +396,31 @@ function Explainer({ d }: { d: AdminBuildExplainer }) {
       </section>
 
       <section aria-labelledby="bx-basics" className={SECTION}>
-        <p className={STEP}>Step 9</p>
+        <p className={STEP}>Step 10</p>
         <h2 id="bx-basics" className={SECTION_TITLE}>
           Basics fill the land count
         </h2>
         <p className={PROSE}>
-          Each basic goes to the colour furthest below its source target. Once every colour meets it, the rest split by the coloured mana
-          symbols in the spells and commander (hybrid counts half to each colour; a colour no spell asks for gets none).
+          Each basic goes to the color furthest below its source target. Once every color meets it, the rest split by the colored mana
+          symbols in the spells and commander (hybrid counts half to each color; a color no spell asks for gets none).
         </p>
       </section>
 
       <section aria-labelledby="bx-result" className={SECTION}>
-        <p className={STEP}>Step 10</p>
+        <p className={STEP}>Step 11</p>
         <h2 id="bx-result" className={SECTION_TITLE}>
           What comes back
         </h2>
-        <p className={PROSE}>
-          The deck grouped by card type, each card with its score and origin (kept, picked or bought to fill); the Deck stats lines the
-          collection left short; slots still open; combos one card short within the bracket and budget; and the finished deck&apos;s
-          estimated bracket. Kept cards are scored last against the rest, for display only: Build never removes one.
-        </p>
+        <ul className="flex max-w-prose list-disc flex-col gap-1 pl-5 text-sm">
+          <li>The deck grouped by card type, each card with its score and origin (kept, picked or bought to fill).</li>
+          <li>The Deck stats lines the collection left short, and the slots still open.</li>
+          <li>
+            <b>Combos one card short</b>: a report, not a step. Combos the finished deck is one card away from, within the bracket and
+            budget, for the player to add. Build places none of them.
+          </li>
+          <li>The finished deck&apos;s estimated bracket.</li>
+        </ul>
+        <p className={PROSE}>Kept cards are scored last against the rest, for display only: Build never removes one.</p>
       </section>
 
       <section aria-labelledby="bx-pitfalls" className={SECTION}>
@@ -384,12 +433,12 @@ function Explainer({ d }: { d: AdminBuildExplainer }) {
             great for the player&apos;s plan but rarely played loses to the staple everyone runs.
           </Pitfall>
           <Pitfall level="high" title="Cards nobody plays are invisible">
-            Only owned cards on the commander&apos;s or the colours&apos; top-{d.poolCards} list are scored. A card no deck runs is on
+            Only owned cards on the commander&apos;s or the colors&apos; top-{d.poolCards} list are scored. A card no deck runs is on
             neither.
           </Pitfall>
           <Pitfall level="high" title={`A switch at ${minDecks} decks`}>
             Below {minDecks} decks of ours the land counts and role targets are generic, and without an EDHREC page the pool is the
-            colours&apos; list too, so the deck is &quot;good cards in these colours&quot;. Then {switchWords}.
+            colors&apos; list too, so the deck is &quot;good cards in these colors&quot;. Then {switchWords}.
           </Pitfall>
           {newCard !== null && newCard < 0 && (
             <Pitfall level="medium" title="New cards start behind">
@@ -398,7 +447,8 @@ function Explainer({ d }: { d: AdminBuildExplainer }) {
             </Pitfall>
           )}
           <Pitfall level="medium" title="Greedy, with no going back">
-            An early pick is never traded for two cards that work better together; pair affinity counts only cards already in the deck.
+            An early pick is never traded for two cards that work better together; pair affinity counts only cards already in the deck. Only
+            the win route and Combos go in as units.
           </Pitfall>
           <Pitfall level="medium" title="Quotas outrank quality">
             Role quotas look only at cards in the role, and in the fill, staying inside every band beats a higher score.
@@ -413,7 +463,7 @@ function Explainer({ d }: { d: AdminBuildExplainer }) {
             A card whose every copy is in a deck marked built is skipped, even when the player would move it.
           </Pitfall>
           <Pitfall level="low" title="Lands are scored on the old blend">
-            Nonbasic lands use the hand-set blend with a {floor} floor, so an owned land can lose its slot to a basic unless a colour is
+            Nonbasic lands use the hand-set blend with a {floor} floor, so an owned land can lose its slot to a basic unless a color is
             short.
           </Pitfall>
           <Pitfall level="low" title="The same collection gives the same deck">
@@ -438,7 +488,7 @@ function SlotPlan({ d }: { d: AdminBuildExplainer }) {
   const roles = Math.min(spells, Math.round(d.roleTargets.reduce((s, r) => s + r.target, 0)));
   const parts = [
     { label: "Role quotas", count: roles, className: "bg-brass" },
-    { label: "Types, curve and fill", count: spells - roles, className: "bg-brass-light" },
+    { label: "Types, curve and remaining spells", count: spells - roles, className: "bg-brass-light" },
     { label: "Nonbasic lands", count: lands - basics, className: "bg-cat-land" },
     { label: "Basics", count: basics, className: "bg-muted" },
   ];
@@ -460,7 +510,8 @@ function SlotPlan({ d }: { d: AdminBuildExplainer }) {
         ))}
       </ul>
       <figcaption className="text-xs text-muted-foreground">
-        A two-colour commander on the generic targets, before cards that fill two roles.
+        A two-color commander on the generic targets, before cards that fill two roles. At bracket 3 and up the win condition and Game
+        Changers go in first and count toward the roles they fill.
       </figcaption>
     </figure>
   );
@@ -517,14 +568,14 @@ function ShrinkCalculator({ alpha: storedAlpha, edhrecCap }: { alpha: number; ed
   const fields: [string, string, string, (v: string) => void][] = [
     ["bx-dw", "Commander's decks running the card", decksWith, setDecksWith],
     ["bx-dn", "Commander's decks since its release", decks, setDecks],
-    ["bx-prior", "Colours' rate (the prior), %", prior, setPrior],
+    ["bx-prior", "Colors' rate (the prior), %", prior, setPrior],
     ["bx-alpha", "Prior weight α, decks", alpha, setAlpha],
   ];
   return (
     <div className="flex min-w-0 flex-col gap-2 rounded-lg border border-seam p-3">
       <h3 className={LABEL_TITLE}>Play rate, shrunk</h3>
       <p className={PROSE}>
-        A rate from a handful of decks is noise, so it&apos;s pulled toward the colours&apos; rate with <Num>{storedAlpha}</Num> decks of
+        A rate from a handful of decks is noise, so it&apos;s pulled toward the colors&apos; rate with <Num>{storedAlpha}</Num> decks of
         weight, or toward EDHREC&apos;s rate with up to <Num>{edhrecCap}</Num> when EDHREC lists the card for this commander.
       </p>
       <div className={FORMULA}>{"rate = (decks running it + α · prior) / (commander's decks + α)"}</div>

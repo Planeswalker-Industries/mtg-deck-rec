@@ -64,6 +64,65 @@ test("a list led by a card that can't be a commander asks for one, and the pick 
   await expect(picker).toHaveCount(0);
 });
 
+test("a line that matches no card is fixed with a tap or skipped, and the skipped one is named after", async ({ page }) => {
+  await page.goto("/upgrade");
+  await fillDecklist(
+    page,
+    ["Commander", "1 Chulane, Teller of Tales", "", "Deck", "1 Sol Rimgg", "1 Qzxwvk", "1 Arcane Signet", "1 Cultivate"].join("\n"),
+  );
+  await page.getByRole("button", { name: "Analyze deck" }).click();
+
+  const bad = page.getByRole("region", { name: "2 lines didn't match a card" });
+  await expect(bad.getByRole("listitem")).toHaveCount(2, { timeout: 60_000 });
+  await expect(page.getByRole("region", { name: "Recommendations" })).toHaveCount(0);
+  await bad.getByRole("button", { name: "Sol Ring for 1 Sol Rimgg", exact: true }).click();
+  // One left: the heading counts down, Skip all goes, and focus is on the line that is left.
+  const last = page.getByRole("region", { name: "1 line didn't match a card" });
+  await expect(last.getByRole("listitem")).toBeFocused();
+  await expect(last.getByRole("button", { name: "Skip all" })).toHaveCount(0);
+  await last.getByRole("button", { name: "Skip 1 Qzxwvk", exact: true }).click();
+
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Not now" })
+    .click({ timeout: 3_000 })
+    .catch(() => undefined);
+  await expect(page.getByRole("region", { name: "Recommendations" })).toBeVisible({ timeout: 60_000 });
+  await page.getByText("1 line skipped", { exact: true }).click();
+  await expect(page.getByText("1 Qzxwvk", { exact: true })).toBeVisible();
+});
+
+test("skipping a commander nobody can read asks for one instead of taking the next card", async ({ page }) => {
+  await page.goto("/upgrade");
+  await fillDecklist(page, ["Commander", "1 Qzxwvk", "", "Deck", "1 Chulane, Teller of Tales", "1 Sol Ring", "1 Jfpqx"].join("\n"));
+  await page.getByRole("button", { name: "Analyze deck" }).click();
+  await page.getByRole("button", { name: "Skip all" }).click({ timeout: 60_000 });
+  await expect(page.getByRole("region", { name: "Pick your commander" })).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByText("2 lines skipped", { exact: true })).toBeVisible();
+});
+
+test("Cancel on the name form leaves no Save to press until Upgrade is back", async ({ page }) => {
+  const recs = await openDeckbuilder(page);
+  // Watched from inside the page: the gap between Cancel and Upgrade is shorter than a click from here can hit reliably.
+  const pressable = await recs.evaluate(async (region) => {
+    const buttons = (name: string) =>
+      [...region.querySelectorAll<HTMLButtonElement>("button")].filter((b) => b.textContent?.trim() === name);
+    buttons("Cancel")[0]!.click();
+    const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+    let seen = 0;
+    // From the first frame on: until then the name form, with its own Save, is still in the page.
+    await nextFrame();
+    while (!region.querySelector('nav[aria-label="Deck upgrade steps"]')) {
+      seen += buttons("Save").filter((b) => !b.disabled).length;
+      await nextFrame();
+    }
+    return seen;
+  });
+  expect(pressable).toBe(0);
+  // The round's own Save works again once Upgrade is back.
+  await toDeckbuilder(page);
+});
+
 test("analyzes the sample deck, and the deckbuilder swaps a card for a replacement", async ({ page }) => {
   await page.goto("/upgrade");
   await page.getByRole("button", { name: "Use sample deck" }).click();
@@ -306,7 +365,7 @@ test("puts the last decklist back in the box without analyzing it, and remembers
     .click({ timeout: 3_000 })
     .catch(() => undefined);
   // Swipe or list is a choice on Add, Cut and Swap. The mocks' sample is short and opens on Add; the real catalog's is
-  // at 100 and opens on Fix, which has one view, so the choice is made (and looked for again) on Swap.
+  // at 100 and opens on Review, which has one view, so the choice is made (and looked for again) on Swap.
   const steps = recs.getByRole("navigation", { name: "Deck upgrade steps" });
   const opensOnAdd = (await steps.getByRole("button").first().innerText()).trim() === "Add";
   if (!opensOnAdd) await openSwap(page);
@@ -410,10 +469,10 @@ test("renames a deck from its name in the deck bar, and remembers the name for t
   await expect(page.getByRole("dialog", { name: "Continue with Kitchen Table Brew?" })).toBeVisible({ timeout: 30_000 });
 });
 
-test("takes a decklist as a file, and reduces a CSV export to quantities and names", async ({ page }) => {
+test("takes a decklist as a file, and turns a CSV export into decklist lines", async ({ page }) => {
   await page.goto("/upgrade");
 
-  // An Archidekt-shaped deck CSV: printings and finishes, which a deck doesn't care about.
+  // An Archidekt-shaped deck CSV, with one card in two printings.
   const csv = [
     "Quantity,Name,Finish,Edition Code,Collector Number,Condition",
     "1,Sol Ring,Normal,C21,263,NM",
@@ -426,8 +485,61 @@ test("takes a decklist as a file, and reduces a CSV export to quantities and nam
   await expect(page.getByText("deck.csv")).toBeVisible();
   await expect(page.getByRole("textbox", { name: "Decklist" })).toBeHidden();
   await page.getByRole("button", { name: "Show text" }).click();
-  // The two Sol Ring rows are one card the deck runs twice; the printings are gone.
-  await expect(page.getByRole("textbox", { name: "Decklist" })).toHaveValue("2 Sol Ring\n1 Liesa, Forgotten Archangel");
+  // The two Sol Ring rows are one card the deck runs twice, in the first printing listed.
+  await expect(page.getByRole("textbox", { name: "Decklist" })).toHaveValue("2 Sol Ring (C21) 263\n1 Liesa, Forgotten Archangel (MID) 238");
+});
+
+test("reads a CSV pasted into the decklist box as it would a file", async ({ page }) => {
+  await page.goto("/upgrade");
+  // Chulane and Sol Ring are in the mock pool and the real catalog alike.
+  await page
+    .getByRole("textbox", { name: "Decklist" })
+    .fill('Quantity,Name,Category\n1,Sol Ring,Ramp\n1,"Chulane, Teller of Tales",Commander{top}\n');
+  await page.getByRole("button", { name: "Analyze deck" }).click();
+  // The Category column names the commander: with Sol Ring taken for it, the page would ask for one instead.
+  await expect(page.getByRole("region", { name: "Recommendations" })).toBeVisible({ timeout: 60_000 });
+});
+
+test("a pasted Moxfield link shows how to export the deck, and the list then takes its place", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const sent: string[] = [];
+  page.on("request", (request) => {
+    if (request.postData()?.includes("moxfield.com")) sent.push(request.url());
+  });
+  await page.goto("/upgrade");
+  const guide = page.getByRole("status").filter({ hasText: "Moxfield deck links can't be imported" });
+  // Not `fillDecklist`, which waits for "Analyze deck": a link that can't be imported keeps it disabled. Filled again
+  // until the page has hydrated and answers.
+  await expect(async () => {
+    await page.getByRole("textbox", { name: "Decklist" }).fill("https://moxfield.com/decks/example");
+    await expect(guide).toBeVisible({ timeout: 2_000 });
+  }).toPass();
+  await expect(guide.getByRole("listitem")).toHaveCount(3);
+  await expect(page.getByRole("combobox", { name: "Where is it from?" })).toHaveText("Moxfield");
+  await expect(page.getByRole("button", { name: "Analyze deck" })).toBeDisabled();
+  expect(sent).toEqual([]);
+
+  await page.evaluate(() => navigator.clipboard.writeText("1 Sol Ring"));
+  const box = page.getByRole("textbox", { name: "Decklist" });
+  await box.focus();
+  await page.keyboard.press("End");
+  await page.keyboard.press("ControlOrMeta+V");
+  await expect(box).toHaveValue("1 Sol Ring");
+  await expect(guide).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Analyze deck" })).toBeEnabled();
+});
+
+test("Where is it from? opens a site's steps without a link", async ({ page }) => {
+  await page.goto("/upgrade");
+  await fillDecklist(page, "1 Sol Ring");
+  await page.getByRole("combobox", { name: "Where is it from?" }).click();
+  await page.getByRole("option", { name: "ManaBox" }).click();
+  const guide = page.getByRole("status").filter({ hasText: "From ManaBox" });
+  await expect(guide.getByRole("listitem")).toHaveText([
+    "Open the deck, then the three-dot menu at the top right.",
+    "Choose Export and save the CSV file.",
+    "Upload the file here.",
+  ]);
 });
 
 test("a name search's next page continues the list rather than repeating it", async ({ request }) => {
@@ -699,7 +811,7 @@ test("fits a pasted list to the collection: owned cards stay, the rest comes fro
   await expect(page.getByLabel("Decklist")).toBeVisible();
 });
 
-test("a full deck has nothing to add or cut: the round opens on Fix", async ({ page }) => {
+test("a full deck has nothing to add or cut: the round opens on Review", async ({ page }) => {
   test.skip(!process.env.E2E_LOCAL_DATA, "The 100-card sample deck is the real catalog's (E2E_LOCAL_DATA)");
   await page.goto("/upgrade");
   await page.getByRole("button", { name: "Use sample deck" }).click();
@@ -710,7 +822,7 @@ test("a full deck has nothing to add or cut: the round opens on Fix", async ({ p
     .click({ timeout: 3_000 })
     .catch(() => undefined);
   const steps = page.getByRole("navigation", { name: "Deck upgrade steps" });
-  await expect(steps.getByRole("button")).toHaveText(["Fix", "Swap", "Finish"], { timeout: 60_000 });
+  await expect(steps.getByRole("button")).toHaveText(["Review", "Swap", "Finish"], { timeout: 60_000 });
 });
 
 // The plain Playwright test: the fixture's handler would answer the offer before this check could see it.

@@ -8,7 +8,10 @@ import { mailpit, signIn } from "./mailpit";
 
 test("the footer's Send feedback carries the page, and signed out asks to sign in", async ({ page }) => {
   await page.goto("/privacy");
-  await page.getByRole("contentinfo").getByRole("link", { name: "Send feedback" }).click();
+  const link = page.getByRole("contentinfo").getByRole("link", { name: "Send feedback" });
+  // One address per page, all noindex: search engines are asked not to follow it.
+  await expect(link).toHaveAttribute("rel", "nofollow");
+  await link.click();
   await expect(page).toHaveURL(/\/feedback\?from=%2Fprivacy$/);
   await expect(page.getByRole("heading", { level: 1, name: "Send feedback" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Sign in" }).last()).toHaveAttribute(

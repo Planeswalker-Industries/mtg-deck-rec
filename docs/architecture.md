@@ -52,6 +52,11 @@ things are. When it and the code disagree, the code wins and this file is fixed 
   `precompute_state`.
 - **The catalog** (`cards`, `card_names`, `printings`, `sets`, `card_stats`, `tags`, `tag_edges`, `card_tags`) comes
   straight from Scryfall's bulk files and the Tagger export (`card_stats` from `sync:printings`).
+- **Tokens and emblems** are not in the catalog tables. `token_printings` (from `sync:printings`) holds them, one row a
+  printing with its own images, and `collection_tokens` the copies a player owns. Only collection matching, the import
+  commit, `collection_tokens_of` (the page and a shared collection), the export and a player's own removals touch the
+  two, so decks, search and recommendations never see a token. A collection kept in the browser holds its tokens apart
+  from its cards too (`tokens` in `lib/collection-store.ts`).
 - **Player data** (decks, collections, votes, `rec_events`, feedback) is written through security-definer functions
   keyed on `auth.uid()`.
 - **`app_config`** holds every tunable: scoring weights, the fitted ranker rows, rate limits, the worker's schedule.
@@ -88,8 +93,9 @@ ranks in TypeScript with `@mtg/core/scoring`.
 learned row, with an error ticket, when the EASE settings don't match. The settings are cached per server instance for
 a minute (`config-cache.ts`).
 
-Everything else the app does (saving decks, collections, votes, feedback, admin) is a Server Action under `app/`,
-calling `lib/server/*`.
+Swipe votes, rec events and deck coverage post to `/api/votes`, `/api/rec-events` and `/api/deck-coverage`, so that a
+Save never waits behind them (Server Actions run one at a time). These routes refuse a body not sent as JSON. Everything
+else the app does (saving decks, collections, feedback, admin) is a Server Action under `app/`, calling `lib/server/*`.
 
 ## Search
 
@@ -104,9 +110,9 @@ broken; every caller then reads Postgres instead. Card search, card and commande
 | `contract/` | The API types between the web app and its server, `CONTRACT_VERSION`, the mocks |
 | `schemas` (`contract/schemas.ts`) | The zod schemas for every network input |
 | `formats/commander/` | Commander rules: colour identity, eligibility, partners and companions, brackets, deck validation |
-| `parse/` | Decklist and collection parsers and exporters for each site and file format |
+| `parse/` | Decklist and collection parsers and exporters for each site and file format. `deck-links.ts` says what a pasted link is (`shareLink`) and holds the sites decks are fetched from (`DECK_SITES`), each with its reader; the web app's `lib/server/share-import.ts` makes the request. `pending-save.ts` is a new deck's save, sent at once or kept in the browser through sign-in |
 | `scoring/` | Ranking for every step (`rank.ts`), Build (`build.ts`), learned and EASE scores, budgets, stat targets, the evaluation metrics |
-| `journey/` | The deck journey's state: Fix, room, mana base, deck stats, Assemble, the builder |
+| `journey/` | The deck journey's state (Fix, room, mana base, deck stats, Assemble, the builder) and the words for a change: what it means, Review's verdict and issues, removal coverage (mass removal told apart by kind from rules text, `sweepers.ts`), Deck impact, comparison sentences, why a correction's card is part of its problem (`correction-reason.ts`). Phase `fix` is Review on screen, phase `review` is Finish |
 | `collection/` | Ownership, availability, coverage and shortfall against a collection |
 | `search/` | The search API client, documents and aliases |
 | `shop/` | Shopping lists, TCGplayer links, upgrade picks |
@@ -119,8 +125,10 @@ broken; every caller then reads Postgres instead. Card search, card and commande
 | --- | --- |
 | `app/` | Routes: pages, Server Actions (`actions.ts`), route handlers (`api/`), the admin area |
 | `components/ui/` | Primitives (`docs/styleguide.md`) |
-| `components/<feature>/` | Feature components: `cards`, `deck` (the journey), `deckbuilder`, `decks`, `collection`, `search`, `tour`, `admin` … |
+| `components/<feature>/` | Feature components: `cards`, `deck` (the journey: `journey/`, Review's overview `review/`, the compared pair and Deck impact of Swap and corrections `swap/`), `deckbuilder`, `decks`, `collection`, `search`, `tour`, `admin` … |
 | `lib/server/` | Everything that touches the database; server only |
 | `lib/api/` | `getApis()`: real actions and routes, or mocks with `NEXT_PUBLIC_USE_MOCKS=1` |
+| `lib/read-decklist.ts`, `components/deck/decklist-input.tsx` | The one way a decklist comes in, shared by Upgrade (`/upgrade`) and My decks' import (`/decks/import`), which saves without the journey |
+| `lib/card-rules.ts`, `lib/card-tags.ts` | Cards' rules text and Tagger tags, read once per card and shared by what asks |
 | `lib/constants.ts` | Shared constants and class recipes |
 | `proxy.ts` | Real 404s and redirects, ahead of rendering |

@@ -5,10 +5,11 @@ import { FileText, Upload, X } from "lucide-react";
 import { cn } from "cn";
 import { Button } from "@/components/ui/button";
 import { TEXT_LINK } from "@/lib/constants";
+import { IMPORT_FILE_NOTE, IMPORT_FILE_TYPES } from "@/lib/import-guides";
 import { ErrorText } from "@/components/ui/error-text";
 
-/** What the four collection apps export. Anything else is almost certainly a mistake worth naming. */
-const ACCEPT = ".csv,.txt,text/csv,text/plain";
+/** What the deck and collection apps export. Anything else is almost certainly a mistake worth naming. */
+const ACCEPT = [...IMPORT_FILE_TYPES, "text/csv", "text/tab-separated-values", "text/plain"].join(",");
 
 /** Generous for a collection — a 50,000-row CSV is about 8 MB — and small enough to refuse a video by accident. */
 const DEFAULT_MAX_BYTES = 32 * 1024 * 1024;
@@ -27,11 +28,10 @@ const mb = (bytes: number) => `${(bytes / (1024 * 1024)).toFixed(0)} MB`;
  * Pasting a 50,000-row CSV is not something anyone will do, so a file is the real path for a real collection. The
  * file is read in the browser, which is why the error for an unreadable one has to be specific rather than
  * "something went wrong" — nothing has left the machine yet to blame. Where the contents go next is the caller's
- * business, and its `note` has to say so.
+ * business.
  */
 export function FileDrop({
   onFile,
-  note,
   maxBytes = DEFAULT_MAX_BYTES,
   disabled = false,
 }: {
@@ -40,8 +40,6 @@ export function FileDrop({
    * under the control, for a file that reads fine but can't be used (too long for the box it is meant for).
    */
   onFile: (text: string, fileName: string) => string | undefined;
-  /** The line under the control. Say where the file goes: a collection is matched here, a decklist is sent to be read. */
-  note: string;
   /** Largest file taken; the deck tool's is far smaller than a collection's. */
   maxBytes?: number;
   disabled?: boolean;
@@ -114,7 +112,7 @@ export function FileDrop({
           </label>{" "}
           <span className="text-muted-foreground max-sm:hidden">or drag one here</span>
         </p>
-        <p className="mt-1 text-xs text-muted-foreground">{note}</p>
+        <p className="mt-1 text-xs text-muted-foreground">{IMPORT_FILE_NOTE}</p>
         <input
           ref={inputRef}
           id={inputId}

@@ -383,6 +383,15 @@ export function decklistFor(
   nameOf: (cardId: CardId) => string | null,
   listed: ReadonlyMap<CardId, ListedPrinting> = new Map(),
 ): string {
+  return decklistText(deckEntriesFor(deck, nameOf, listed), { withPrintings: true });
+}
+
+/** The same cards as export entries, for the formats other sites read. */
+export function deckEntriesFor(
+  deck: DeckInput,
+  nameOf: (cardId: CardId) => string | null,
+  listed: ReadonlyMap<CardId, ListedPrinting> = new Map(),
+): DeckExportEntry[] {
   const entry = (cardId: CardId, quantity: number, commander: boolean, companion = false): DeckExportEntry[] => {
     const name = nameOf(cardId);
     const printing = listed.get(cardId);
@@ -399,9 +408,9 @@ export function decklistFor(
         ];
   };
   const companion = deck.cards.find((c) => c.section === 'companion');
-  return decklistText([
+  return [
     ...deck.commanders.flatMap((id) => entry(id, 1, true)),
     ...(companion ? entry(companion.cardId, 1, false, true) : []),
     ...deck.cards.filter((c) => c.section === 'main').flatMap((c) => entry(c.cardId, c.quantity, false)),
-  ], { withPrintings: true });
+  ];
 }

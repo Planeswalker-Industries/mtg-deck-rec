@@ -30,24 +30,24 @@ export function ColorIdentity({
   className,
 }: {
   identity: ColorIdentityValue;
-  /** `lg` for a deck's colours read on their own, under its tile on /decks. */
-  size?: "md" | "lg";
+  /** `lg` for a deck's colours read on their own, under its tile on /decks; `bar` is that size, and larger from `lg` (the deck bar). */
+  size?: "md" | "lg" | "bar";
   className?: string;
 }) {
   const keys = identity ? [...identity] : ["C"];
   const label = keys.map((key) => COLOR_NAMES[key] ?? key).join(", ");
 
   return (
-    <span role="img" aria-label={`Color identity: ${label}`} className={cn("inline-flex", size === "lg" ? "gap-1.5" : "gap-1", className)}>
+    <span role="img" aria-label={`Color identity: ${label}`} className={cn("inline-flex", size === "md" ? "gap-1" : "gap-1.5", className)}>
       {keys.map((key) => (
         <Image
           key={key}
           src={MANA_SYMBOL_URL(key)}
           alt=""
-          width={size === "lg" ? PIP_LG_PX : PIP_PX}
-          height={size === "lg" ? PIP_LG_PX : PIP_PX}
+          width={size === "md" ? PIP_PX : PIP_LG_PX}
+          height={size === "md" ? PIP_PX : PIP_LG_PX}
           unoptimized
-          className={size === "lg" ? "size-6" : "size-[1.125rem]"}
+          className={size === "md" ? "size-[1.125rem]" : cn("size-6", size === "bar" && "lg:size-8")}
         />
       ))}
     </span>

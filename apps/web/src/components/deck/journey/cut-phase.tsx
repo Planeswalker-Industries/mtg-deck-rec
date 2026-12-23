@@ -192,7 +192,7 @@ export function CutPhase({
       : state.cuts.length > 0
         ? "Back at 100."
         : "The deck is at 100. Nothing needs cutting.";
-  const statusLine = <StepStatus reason={status} count={`${size} / ${COMMANDER_DECK_SIZE}`} tour={view === "swipe" ? "cut" : undefined} />;
+  const statusLine = <StepStatus reason={status} count={`${size} / ${COMMANDER_DECK_SIZE}`} />;
   const landCuts = (shown: readonly LandCount[], label: string) => (
     <LandCuts lands={shown} label={label} onCut={take} onRestore={restore} />
   );
@@ -278,7 +278,7 @@ export function CutPhase({
   return (
     <div className="flex flex-col gap-3">
       <PhaseIntro title="Cut" brief="Tap ✂ to cut, ✓ to keep. Swipe to browse.">
-        Cards that break a rule, then the weakest cards in the roles the deck has too much of, until the deck is at 100.
+        Cards that break a rule, then the weakest cards in the roles above their target range, until the deck is at 100.
       </PhaseIntro>
       {statusLine}
       {/* Cut's tour, once its swipe card is dealt. */}
@@ -298,10 +298,7 @@ export function CutPhase({
           passLabel={`Keep ${next.name}`}
           acceptWord="Cut"
           passWord="Keep"
-          // The reason line carries `cut.why`: the tour points at why the card is up for the cut.
-          caption={
-            <span data-tour="cut.why">{withWarning(next, mandatoryNext ? reasonText(mandatoryNext.reasons) : trimCaption(next))}</span>
-          }
+          caption={withWarning(next, mandatoryNext ? reasonText(mandatoryNext.reasons) : trimCaption(next))}
           onAccept={() => {
             setTourFirst(false);
             take(next);
@@ -319,7 +316,7 @@ export function CutPhase({
             // Moving on needs the deck at 100, so the way out appears once the cuts on the table get it there.
             owedAfterRuleBreaks === 0 ? (
               <Button type="button" size="sm" variant="link" onClick={finish}>
-                {undecided.length > 0 ? "Cut the rest and move on" : "Done cutting: go to Fix"}
+                {undecided.length > 0 ? "Cut the rest and move on" : "Done cutting: go to Review"}
               </Button>
             ) : undefined
           }

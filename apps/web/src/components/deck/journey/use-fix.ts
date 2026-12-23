@@ -14,7 +14,6 @@ import {
   fixLines,
   MAX_FIX_IN_OPTIONS,
   MAX_FIX_OUT_OPTIONS,
-  nextPhase,
   planFixes,
   reportWithMoves,
   roundAddedIds,
@@ -27,17 +26,17 @@ import {
   type FixInput,
   type FixLine,
   type FixMove,
+  type JourneyState,
   type TallyMove,
 } from "@mtg/core/journey";
 import type { CardPrintingMap } from "@/components/cards/card-printings";
 import { preloadCardImages } from "@/components/cards/dealt-card";
 import { getApis } from "@/lib/api/client";
 import { CARD_IMAGES_AHEAD } from "@/lib/constants";
+import { LEGAL_LINE } from "../review/line-meta";
 import type { Async } from "../use-deck-tool";
+import { blockedWords } from "./blocked-words";
 import type { DeckJourney } from "./use-deck-journey";
-
-/** The lines Fix names that Deck stats has no row for. */
-const LEGAL_LINE = "legal";
 
 /** A Deck stats score: lines in line of lines counted. */
 export interface StatScore {
@@ -45,7 +44,7 @@ export interface StatScore {
   total: number;
 }
 
-/** A line as Fix's header and Finish name it: its label, and its count against the target where it has one. */
+/** A line as Finish and the auto-fix preview name it: its label, and its count against the target where it has one. */
 export interface FixLineLabel {
   label: string;
   value?: number;
@@ -126,13 +125,13 @@ function settingsKey(context: RecContext): string {
 }
 
 /**
- * Fix on top of the journey (T087): reads the pool (`recs.fix`) while the round is on Fix or Finish, and pairs the
- * moves on the deck as it stands (`nextFixMove`, `planFixes`, `fixLines`), so one read serves every move made from it.
- * The pool is read again when the deck changed outside Fix, when the settings change, after an auto-fix is applied,
- * and when Undo steps back past the deck it was read for.
+ * Fix on top of the journey (T087), the step the screen calls Review: reads the pool (`recs.fix`) while the round is on
+ * Review or Finish, and pairs the moves on the deck as it stands (`nextFixMove`, `planFixes`, `fixLines`), so one read
+ * serves every move made from it. The pool is read again when the deck changed outside Fix, when the settings change,
+ * after an auto-fix is applied, and when Undo steps back past the deck it was read for.
  *
- * A round that reaches Fix with no valid move goes straight on to the next step; a bracket the deck no longer fits
- * brings the round back to Fix, at the bracket line.
+ * Review shows its overview until a correction is opened at a line, and returns to it once that line has no pair left.
+ * A bracket the deck no longer fits brings the round back to the overview.
  */
 export function useFix({
   journey,
@@ -159,15 +158,22 @@ export function useFix({
   /** Bumped to ask for the pool again for the same deck and settings. */
   const [generation, setGeneration] = useState(0);
   const [pool, setPool] = useState<{ key: string; fixes: number; value: Async<FixResult> } | null>(null);
-  /** The line Deck stats' or Finish's "Fix" asked for, tried first while Fix is on screen. */
-  const [focus, setFocus] = useState<string | null>(null);
-  if (focus !== null && phase !== "fix") setFocus(null);
+  /**
+   * The line the correction on screen works on, opened from the overview or a "Fix" link; null shows the overview. Not
+   * saved with the round, so a reload or a resumed round lands on the overview.
+   */
+  const [correction, setCorrection] = useState<string | null>(null);
+  if (correction !== null && phase !== "fix") setCorrection(null);
+  /** The last correction that ran out of pairs, and the deck it ended on: said on the overview while the deck is that one. */
+  const [ended, setEnded] = useState<{ line: string; state: JourneyState } | null>(null);
 
   // New play-rate data for the same deck is a new analysis: the pool's scores were made with the old one.
   const [seenAnalysis, setSeenAnalysis] = useState(analysis);
   if (seenAnalysis !== analysis) {
     setSeenAnalysis(analysis);
     setGeneration(generation + 1);
+    // A different deck starts on the overview; the same one read again keeps the correction on screen.
+    if (!seenAnalysis || !analysis || deckKey(seenAnalysis.deck) !== deckKey(analysis.deck)) setCorrection(null);
   }
 
   const chosenBracket = context?.bracket ?? null;
@@ -252,8 +258,20 @@ export function useFix({
     };
   }, [result, state, tally, targets, bracket, choices, protectedPieceIds, copyLimits, spendLeftUsd]);
 
-  // The pairs to browse, first nextFixMove's. A new browser (after a move, a skip or a new focus) starts both lists over.
-  const browser = useMemo(() => (input ? fixBrowser(focus === null ? input : { ...input, focusLine: focus }) : null), [input, focus]);
+  // The correction's pairs, first nextFixMove's. A new browser (after a move or a skip) starts both lists over.
+  const browser = useMemo(
+    () => (input && correction !== null ? fixBrowser({ ...input, focusLine: correction }) : null),
+    [input, correction],
+  );
+  // The browser moves on to another line when this one has no pair left (it is in range, or nothing can be traded): the
+  // correction is over. It also ends where there can be no pair at all, and the overview says why the cards didn't load.
+  if (correction !== null && phase === "fix" && state) {
+    if (noTargets || current?.status === "error") setCorrection(null);
+    else if (input && browser?.line !== correction) {
+      setCorrection(null);
+      setEnded({ line: correction, state });
+    }
+  }
   // A cursor set on an earlier browser reads as (0, 0): no state is written while rendering.
   const [cursor, setCursor] = useState<FixCursor>({ browser, out: 0, in: 0 });
   const outIndex = cursor.browser === browser ? cursor.out : 0;
@@ -265,10 +283,11 @@ export function useFix({
 
   /** The pair on screen, which Swap makes and Skip passes on. Every index the cursor reaches has a card. */
   const move = useMemo((): FixMove | null => {
-    const out = browser?.out(outIndex) ?? null;
-    const cardIn = browser?.in(outIndex, inIndex) ?? null;
-    return browser && out && cardIn ? { line: browser.line, out, in: cardIn } : null;
-  }, [browser, outIndex, inIndex]);
+    if (!browser || browser.line !== correction) return null;
+    const out = browser.out(outIndex);
+    const cardIn = browser.in(outIndex, inIndex);
+    return out && cardIn ? { line: browser.line, out, in: cardIn } : null;
+  }, [browser, correction, outIndex, inIndex]);
 
   // After the pair shows, find the cards a browse would show next, so the tap that asks for them doesn't wait, and fetch
   // their images (in the printings shown), so they are dealt face up.
@@ -301,37 +320,16 @@ export function useFix({
 
   const lines = useMemo((): FixLine[] => (input ? fixLines(input) : []), [input]);
 
-  /** A round's first arrival on Fix with nothing to fix goes on to the next step, once. */
-  const ready = input !== null || noTargets;
-  const nothingToFix =
-    ready &&
-    phase === "fix" &&
-    move === null &&
-    state !== null &&
-    state.reached === "fix" &&
-    state.fixes.length === 0 &&
-    state.declinedFixes.length === 0;
   const { goTo } = journey;
-  const skipTo = nothingToFix && state ? nextPhase(state) : null;
-  useEffect(() => {
-    if (skipTo === null) return;
-    // Queued rather than called here: the move sets state, which an effect body must not do synchronously.
-    queueMicrotask(() => goTo(skipTo));
-    // goTo is rebuilt every render; the step to skip to is what this runs for.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [skipTo]);
-
-  /** A bracket change the deck doesn't fit, part way through Swap or Finish, brings the round back to Fix. */
+  /** A bracket change the deck doesn't fit, part way through Swap or Finish, brings the round back to the overview. */
   const lastBracket = useRef(chosenBracket);
   const overBracket = report !== null && !report.bracket.ok;
   useEffect(() => {
     const changed = lastBracket.current !== null && chosenBracket !== null && lastBracket.current !== chosenBracket;
     lastBracket.current = chosenBracket;
     if (!changed || !overBracket || (phase !== "replace" && phase !== "review")) return;
-    queueMicrotask(() => {
-      setFocus(BRACKET_LINE);
-      goTo("fix");
-    });
+    // Queued rather than called here: the move sets state, which an effect body must not do synchronously.
+    queueMicrotask(() => goTo("fix"));
     // Runs on a bracket change; the phase and the report are read as they are then.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chosenBracket]);
@@ -344,7 +342,6 @@ export function useFix({
     out: tallyCard(m.out),
   });
 
-  /** The score with moves made: the card on screen answered, or the moves selected in the auto-fix preview. */
   /**
    * The deck graded with moves made: the card on screen answered, for Deck stats. Its lines' `start` values are the
    * moved deck's own, so only values and states are read from it.
@@ -379,25 +376,61 @@ export function useFix({
     return stat ? { label: stat.label, value: stat.value, target: stat.target } : { label: line };
   }
 
-  // "line 2 of 5": the lines Fix's moves already brought in line come first, then the ones still open.
-  const open = lines.filter((l) => l.blocked === null).map((l) => l.line);
-  const done = [...new Set((state?.fixes ?? []).map((f) => f.line))].filter((line) => !open.includes(line));
+  /** Why a line has a card to trade or not. */
+  const choiceFor = (line: string) => ({ collectionOnly: journey.add.collectionOnly, bought: choices[line] === "buy" });
+
+  /**
+   * Why a line has no card to trade, in Finish's words; null while it has one. Skipped pairs don't count: opening the
+   * line offers them again.
+   */
+  function blocked(line: string): string | null {
+    const reason = lines.find((l) => l.line === line)?.blocked;
+    return reason && reason !== "skipped" ? blockedWords(reason, choiceFor(line)) : null;
+  }
+
+  /** What the overview says of a correction that ran out of pairs. */
+  function endedWords(line: string): string {
+    const stat = report?.stats.find((s) => s.key === line);
+    const name =
+      line === BRACKET_LINE
+        ? `Bracket ${chosenBracket ?? ""}`
+        : line === LEGAL_LINE
+          ? "Not legal here"
+          : (stat?.label ?? lineLabel(line).label);
+    const reason = lines.find((l) => l.line === line)?.blocked;
+    if (reason) return `${name}: ${blockedWords(reason, choiceFor(line))}.`;
+    if (line === LEGAL_LINE) return "The cards in your 99 are legal now.";
+    if (line === BRACKET_LINE) return `The deck fits bracket ${chosenBracket ?? ""}.`;
+    if (line === CURVE_LINE) return "The mana curve is on target.";
+    if (stat?.group === "colours") return `${name} now meet what the deck needs.`;
+    // "Lands", "Basic lands" and the card types are plurals; the roles are not.
+    const plural = stat?.group === "types" || stat?.group === "mana";
+    return `${name} ${plural ? "are in their" : "is in its"} target range.`;
+  }
 
   return {
-    /** The pool for the deck on screen: loading until it is in. */
-    status: (noTargets ? "ready" : (current?.status ?? (wanted ? "loading" : "idle"))) as Async<never>["status"],
-    message: current?.status === "error" ? current.message : null,
-    /** The pair on screen, or null when no line has a move left (or the pool isn't in). */
+    /** The cards to trade aren't in yet. A deck without targets asks for none. */
+    pending: !noTargets && input === null && current?.status !== "error",
+    /** Why they couldn't be loaded. */
+    error: current?.status === "error" ? current.message : null,
+    /** The line the correction on screen works on; null on the overview. */
+    correction,
+    /** The correction that just ran out of pairs (a new object each time), and what to say of it. */
+    ended: correction === null && ended !== null && ended.state === state ? ended : null,
+    endedText: correction === null && ended !== null && ended.state === state ? endedWords(ended.line) : null,
+    blocked,
+    /** Back to the overview. */
+    close: () => setCorrection(null),
+    /** The pair on screen, or null on the overview (or while the pool isn't in). */
     move,
+    /** The cards the pool says may not be in the deck, once it is in. */
+    illegalIds: result?.illegalIds ?? null,
     /** The browse to the line's other pairs. Browsing records nothing. */
     browse,
     /** The in card as the pool sent it: whether it is owned, and the lines it would be bought for. */
     inCard: move ? (fixCards.get(move.in.id) ?? null) : null,
     /** Every counted line outside its band, with why it has no move when it has none. */
     lines,
-    /** Where the move's line stands among the lines Fix works through this round, 1-based. */
-    position: done.length + 1,
-    total: done.length + open.length,
     lineLabel,
     accept: () => {
       if (move) journey.dispatch({ type: "fix", move });
@@ -405,7 +438,7 @@ export function useFix({
     skip: () => {
       if (move) journey.dispatch({ type: "declineFix", inId: move.in.id, outId: move.out.id });
     },
-    /** Every move left, each found on the deck as the ones before leave it: what Auto-Fix previews. */
+    /** Every move left, each found on the deck as the ones before leave it: what "Preview fixes" shows. */
     plan: (): FixMove[] => (input ? planFixes(input) : []),
     /** Makes the chosen moves as one choice, and reads the pool again for the deck they leave. Their cards are the app's. */
     canApplyPlan: (moves: readonly FixMove[]) => !!input && fixSelectionAllowed(input, moves),
@@ -414,16 +447,17 @@ export function useFix({
       journey.dispatch(...moves.map((m) => ({ type: "fix" as const, move: { ...m, auto: true as const } })));
       setGeneration((g) => g + 1);
     },
-    /** Opens Fix at a line (Deck stats' and Finish's "Fix"); pairs skipped earlier are offered again. */
+    /** Opens a correction at a line (the overview's Find, Deck stats' and Finish's "Fix"); skipped pairs come back. */
     openAt: (line: string) => {
-      setFocus(line);
+      setEnded(null);
+      setCorrection(line);
       if ((state?.declinedFixes.length ?? 0) > 0) journey.dispatch({ type: "retryFixes" });
       journey.goTo("fix");
     },
     reportWith,
     scoreWith,
     /** Whether Fix knows what it can do: false while the pool loads. */
-    ready,
+    ready: input !== null || noTargets,
   };
 }
 

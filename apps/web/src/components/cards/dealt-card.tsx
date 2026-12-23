@@ -7,6 +7,7 @@ import { cn } from "cn";
 import { showPrinting, useCardPrintings, useShownCard, type CardPrintingMap } from "./card-printings";
 import { CardBack } from "@/components/deck/card-back";
 import { CardImage } from "./card-image";
+import { cardAnimationsEnabled } from "@/lib/card-animations";
 import { useNearViewport } from "@/lib/use-near-viewport";
 
 /** How long a card takes to turn over once its face has loaded: quick enough not to hold up the next swipe. */
@@ -48,18 +49,22 @@ function imageSrc({ card, face = "front", variant = "normal" }: Pick<CardImagePr
  * Fetches the images of the cards a swipe would deal next, so they are in the browser's cache when dealt and show
  * their face at once. Call it from an effect or a timer, never while rendering.
  */
-export function preloadCardImages(cards: readonly (CardSummary | null | undefined)[], printings: CardPrintingMap = new Map()) {
+export function preloadCardImages(
+  cards: readonly (CardSummary | null | undefined)[],
+  printings: CardPrintingMap = new Map(),
+  variant?: CardImageProps["variant"],
+) {
   for (const card of cards) {
-    const src = card ? imageSrc({ card: showPrinting(card, printings.get(card.id)) }) : null;
+    const src = card ? imageSrc({ card: showPrinting(card, printings.get(card.id)), variant }) : null;
     if (src) new window.Image().src = src;
   }
 }
 
 /** `preloadCardImages` for a component: fetches again only when the list of images changes, not on every render. */
-export function usePreloadCardImages(cards: readonly (CardSummary | null | undefined)[]) {
+export function usePreloadCardImages(cards: readonly (CardSummary | null | undefined)[], variant?: CardImageProps["variant"]) {
   const printings = useCardPrintings();
   // Keyed by the URLs, never by the array: callers build it afresh each render.
-  const srcs = cards.flatMap((card) => (card ? [imageSrc({ card: showPrinting(card, printings.get(card.id)) })] : [])).join(" ");
+  const srcs = cards.flatMap((card) => (card ? [imageSrc({ card: showPrinting(card, printings.get(card.id)), variant })] : [])).join(" ");
   useEffect(() => {
     for (const src of srcs.split(" ")) if (src) new window.Image().src = src;
   }, [srcs]);
@@ -68,7 +73,8 @@ export function usePreloadCardImages(cards: readonly (CardSummary | null | undef
 /**
  * A card dealt face down, wherever cards are shown: the card back shows in place of the image while it loads, then
  * turns over to the face. An image already in the cache shows its face at once (or turns at once, `alwaysTurn`), and
- * with reduced motion the face replaces the back with no turn. A card with no image shows `CardImage`'s placeholder, never the back.
+ * with reduced motion or the account page's Card animations switch off (`cardAnimationsEnabled`) the face replaces the back
+ * with no turn. A card with no image shows `CardImage`'s placeholder, never the back.
  *
  * Face down, the back lies over the face while it loads; once the card has turned the back is gone, so the artist and
  * copyright line shows.
@@ -90,14 +96,15 @@ function FaceDown({ className, frameClassName, sizes, alwaysTurn = false, deferU
   const reduceMotion = useReducedMotion() ?? false;
 
   // A cached image is complete before the first paint: show its face with no turn, or turn it at once (`alwaysTurn`).
-  // A deferred face is checked again when it mounts.
+  // A deferred face is checked again when it mounts. The Card animations switch is read here and in `turn`, when the
+  // card turns, not while rendering: a render that hydrates server HTML would see the server's "on".
   useLayoutEffect(() => {
     const img = image.current;
-    if (img?.complete && img.naturalWidth > 0) setState(alwaysTurn && !reduceMotion ? "turning" : "up");
+    if (img?.complete && img.naturalWidth > 0) setState(alwaysTurn && !reduceMotion && cardAnimationsEnabled() ? "turning" : "up");
   }, [alwaysTurn, near, reduceMotion]);
 
   // A face that fails to load turns over too, so its alt text shows rather than a back that never turns.
-  const turn = () => setState((s) => (s === "down" ? (reduceMotion ? "up" : "turning") : s));
+  const turn = () => setState((s) => (s === "down" ? (reduceMotion || !cardAnimationsEnabled() ? "up" : "turning") : s));
 
   // The card is 3D only while it turns: a flat card is no compositor layer of its own, so a grid of a thousand cards
   // stays cheap to draw (each 3D card re-layered every frame while a collection's grid filled in). Face down, the back

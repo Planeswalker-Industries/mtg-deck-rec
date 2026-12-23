@@ -244,5 +244,25 @@
  * (`profiles.affiliate_preferred`). New types AffiliateStore, PricedStore, StorePrices, AffiliatePreference. Additive.
  * Before release (T156, owner approved 2026-12-20): each StorePrices price carries `url`, the cheapest printing's product
  * page at that store, so a single card's Buy opens it.
+ *
+ * v56 (2026-12-23): decks and collections from other sites (T160; owner approved 2026-12-23). `LineFlag` gains
+ * `heading`: a line of pasted text that is probably a category heading or a token. The server drops it when it is no
+ * card's name, and returns a doubtful one (nearly a card's name, or a card's name where a heading would be) as an
+ * unresolved line with its suggestions, so the flag never reaches the app. `ParseDeckResult.leftOut` holds the dropped
+ * lines that may have been meant as cards, as pasted, to be named to the player. `ImportDeckUrlResult.source` is
+ * `DeckLinkSource`: it gains `mtgtop8`, `deckbox`, `edhrec` and `scryfall`, and loses
+ * `moxfield`, whose links were never fetched. A deck whose site marks no commander comes back without one, so
+ * MISSING_COMMANDER asks for it. Additive, but for the removed source.
+ *
+ * v57 (2026-12-23): tokens and emblems in a collection (owner approved 2026-12-23). They are not cards: they have their
+ * own id (TokenPrintingId) and types (TokenPrinting, ResolvedTokenRow, CollectionTokenEntry), and no count, total or
+ * recommendation reads them. `ResolveCollectionResult` gains `tokens` and `tokenPrintings`, `SharedCollection` gains
+ * `tokens`, `saveCollectionBatch` takes optional `tokens` (rows and tokens together within the per-call cap), and
+ * ActionsApi gains `getMyCollectionTokens` and `removeCollectionToken`. Additive.
+ *
+ * v58 (2026-12-23): tutorials kept with the account (owner approved 2026-12-23; v57 is the collection tokens').
+ * `getMyTours` reads the tours a signed-in visitor has seen and their Tutorials switch (`profiles.tours_seen`,
+ * `tours_on`), `addMyToursSeen` adds to the list and `setMyToursOn` sets the switch, emptying the list when it goes on.
+ * New type TourPreferences. Additive.
  */
-export const CONTRACT_VERSION = 55;
+export const CONTRACT_VERSION = 58;

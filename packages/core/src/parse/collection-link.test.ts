@@ -1,24 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { parseCollectionCsv } from './collection-csv';
-import { appendCsvPage, archidektExportPage, collectionLink } from './collection-link';
+import { appendCsvPage, archidektCollectionId, archidektExportPage, isEmptyExport } from './collection-link';
 
-describe('collectionLink', () => {
+describe('archidektCollectionId', () => {
   it.each([
     ['https://archidekt.com/collection/v2/642535', 642535],
     ['https://archidekt.com/collection/v2/420247?collectionGame=1', 420247],
     ['https://www.archidekt.com/collection/v2/268710?collectionGame=1&page=2', 268710],
-    ['  https://archidekt.com/collection/294835/  ', 294835],
+    ['https://archidekt.com/collection/294835/', 294835],
     ['http://archidekt.com/collection/v2/755458#top', 755458],
-  ])('reads the Archidekt collection id from %s', (url, collectionId) => {
-    expect(collectionLink(url)).toEqual({ source: 'archidekt', collectionId });
-  });
-
-  it.each([
-    ['https://manabox.app/binders/abc', 'manabox'],
-    ['https://www.moxfield.com/collection/xyz', 'moxfield'],
-    ['https://store.tcgplayer.com/collection/view/123', 'tcgplayer'],
-  ])('recognises %s as %s without importing it', (url, source) => {
-    expect(collectionLink(url)).toEqual({ source });
+  ])('reads the collection id from %s', (url, collectionId) => {
+    expect(archidektCollectionId(url)).toBe(collectionId);
   });
 
   it.each([
@@ -27,9 +19,8 @@ describe('collectionLink', () => {
     ['a look-alike host', 'https://archidekt.com.evil.example/collection/v2/1'],
     ['a line of an export', '4 Sol Ring (C21) 263'],
     ['a link followed by more text', 'https://archidekt.com/collection/v2/1\n1 Sol Ring'],
-    ['nothing', '   '],
   ])('ignores %s', (_what, text) => {
-    expect(collectionLink(text)).toBeNull();
+    expect(archidektCollectionId(text)).toBeNull();
   });
 });
 
@@ -75,5 +66,19 @@ describe('appendCsvPage', () => {
 
   it('adds nothing for an empty page', () => {
     expect(appendCsvPage(first, `${HEADER}\r\n`)).toBe(first);
+  });
+});
+
+describe('isEmptyExport', () => {
+  const page = { csv: 'Quantity,Name\r\n', totalRows: 0, more: false };
+
+  it('is an export with a header row at most', () => {
+    expect(isEmptyExport(page)).toBe(true);
+    expect(isEmptyExport({ ...page, csv: '', totalRows: null })).toBe(true);
+  });
+
+  it('is not one with a card, or with more to come', () => {
+    expect(isEmptyExport({ csv: 'Quantity,Name\r\n1,Sol Ring\r\n', totalRows: 1, more: false })).toBe(false);
+    expect(isEmptyExport({ ...page, totalRows: null, more: true })).toBe(false);
   });
 });

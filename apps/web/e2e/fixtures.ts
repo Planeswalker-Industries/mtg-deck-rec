@@ -29,12 +29,12 @@ const FILL_SETTLE_MS = 2_000;
 const SHORT_POPUP_WAIT_MS = 1_500;
 
 /**
- * Fills the deck tool's Decklist box until "Analyze deck" takes it. A fill that lands before the tool has hydrated, or
+ * Fills a Decklist box until the button that reads it (Upgrade's "Analyze deck") takes it. A fill that lands before the tool has hydrated, or
  * while it is still restoring its state, is dropped and leaves the button disabled, so fill again until it sticks.
  */
-export async function fillDecklist(page: Page, text: string) {
+export async function fillDecklist(page: Page, text: string, button = "Analyze deck") {
   const box = page.getByRole("textbox", { name: "Decklist" });
-  const analyze = page.getByRole("button", { name: "Analyze deck", exact: true });
+  const analyze = page.getByRole("button", { name: button, exact: true });
   await expect(async () => {
     await box.fill(text);
     await expect(analyze).toBeEnabled({ timeout: FILL_SETTLE_MS });
@@ -73,18 +73,54 @@ export async function swipe(target: Locator, dx: number, dy: number) {
   await cdp.detach();
 }
 
-/** The Fix step's pair on screen: one card out, one card in. */
-export const FIX_MOVE = { name: "Fix: one card out, one card in" } as const;
-/** Fix and Swap wait on a recommendation read, which a cold server takes a while over. */
+/** The pair of a correction opened from Review: one card out, one card in. */
+export const FIX_MOVE = { name: "Review: one card out, one card in" } as const;
+/**
+ * The accept button of a pair, on Swap and on a correction: "Swap cards: <in> in, <out> out". The other answer is "Keep
+ * <card>" on Swap and "Skip swapping <out> for <in>" on a correction. Look for them inside the pair's region.
+ */
+export const SWAP_CARDS = /^Swap cards: /;
+export const KEEP_CARD = /^Keep /;
+export const SKIP_PAIR = /^Skip swapping /;
+/** The accept button of a pair whose deck card is `name`. */
+export const swapOut = (name: string) => new RegExp(`^Swap cards: .+ in, ${name} out$`);
+/** Review and Swap wait on a recommendation read, which a cold server takes a while over. */
 const STEP_WAIT_MS = 60_000;
 
 const journeySteps = (page: Page) =>
   page.getByRole("region", { name: "Recommendations" }).getByRole("navigation", { name: "Deck upgrade steps" });
 
-/** From Add, on to Fix through the stepper. The decks these checks use are short of 100, so leaving Add asks first. */
-export async function openFix(page: Page) {
-  await journeySteps(page).getByRole("button", { name: "Fix" }).click();
+/** The verdict that heads Review's overview. */
+const REVIEW_VERDICT = /^(Deck balance (OK|\d+ areas? to review)|Deck legality issue|Above your selected bracket|Not assessed)$/;
+
+/** Review's headline; on screen only while the overview is, not during a correction. */
+export const reviewHeadline = (page: Page) =>
+  page.getByRole("region", { name: "Recommendations" }).getByRole("heading", { level: 2, name: REVIEW_VERDICT });
+
+/** What Review lists to look at, each line with its Find button. */
+export const toReview = (page: Page) => page.getByRole("region", { name: "Recommendations" }).getByRole("region", { name: "To review" });
+
+/** From Add, on to Review through the stepper. The decks these checks use are short of 100, so leaving Add asks first. */
+export async function openReview(page: Page) {
+  await journeySteps(page).getByRole("button", { name: "Review" }).click();
   await page.getByRole("dialog", { name: "Deck Under 100" }).getByRole("button", { name: "Continue" }).click();
+  await expect(reviewHeadline(page)).toBeVisible({ timeout: STEP_WAIT_MS });
+}
+
+/**
+ * On Review's overview, a correction at a line: the button of that name under "To review" ("Find a replacement" for a
+ * card that isn't legal, "Find ramp", "Find a trade"), or the first line's. Waits for the pair.
+ */
+export async function openCorrection(page: Page, find?: string) {
+  const button = find
+    ? toReview(page).getByRole("button", { name: find, exact: true })
+    : toReview(page)
+        .getByRole("button", { name: /^Find / })
+        .first();
+  await button.click({ timeout: STEP_WAIT_MS });
+  await expect(page.getByRole("region", { name: "Recommendations" }).getByRole("region", FIX_MOVE)).toBeVisible({
+    timeout: STEP_WAIT_MS,
+  });
 }
 
 /** Finish's heading: the round reached the end. */
@@ -99,22 +135,15 @@ export const swapNothingLeft = (recs: Locator) =>
     .getByRole("heading", { name: FINISHED })
     .or(recs.getByRole("status").getByText(/^(Nothing to swap\.|That's every card worth a second look\.)$/));
 
-/** Fix with no move left: it moved on to Swap by itself (and Swap, with nothing to deal, on to Finish). */
-export const fixMovedOn = (page: Page) => journeySteps(page).locator('button[aria-current="step"]', { hasText: /^(Swap|Finish)$/ });
-
 /**
- * On to Swap, from Add or from Fix. Fix goes on to Swap by itself when it has no move for the deck; with a pair on
- * offer the stepper goes there. A Swap with nothing to deal goes on to Finish by itself, so the stepper may open it
- * again from there.
+ * On to Swap, from Add (through Review) or from Review, through the stepper. A Swap with nothing to deal goes on to
+ * Finish by itself, so the stepper may open it again from there.
  */
 export async function openSwap(page: Page) {
   const recs = page.getByRole("region", { name: "Recommendations" });
   const steps = journeySteps(page);
   const current = steps.locator('button[aria-current="step"]');
-  if ((await current.innerText()).trim() === "Add") await openFix(page);
-  // Fix has its pool once it shows a pair, shows its end panel, or has gone on to Swap.
-  const settled = recs.getByRole("region", FIX_MOVE).or(fixMovedOn(page));
-  await expect(settled.first()).toBeVisible({ timeout: STEP_WAIT_MS });
+  if ((await current.innerText()).trim() === "Add") await openReview(page);
   const swap = steps.getByRole("button", { name: "Swap" });
   if ((await swap.getAttribute("aria-current")) !== "step") await swap.click();
   // A Swap with nothing to deal goes straight on to Finish.
@@ -185,7 +214,8 @@ export async function clearBuildBudget(page: Page) {
  */
 export async function toDeckbuilder(page: Page) {
   const recs = page.getByRole("region", { name: "Recommendations" });
-  await recs.getByRole("group", { name: "This round" }).getByRole("button", { name: "Save", exact: true }).click({ timeout: STEP_WAIT_MS });
+  // One Save for the round, beside the step tabs.
+  await recs.getByRole("button", { name: "Save", exact: true }).click({ timeout: STEP_WAIT_MS });
   await expect(page.getByRole("textbox", { name: "Deck name" })).toBeVisible({ timeout: STEP_WAIT_MS });
   return recs;
 }

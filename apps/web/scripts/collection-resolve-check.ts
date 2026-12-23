@@ -17,16 +17,14 @@ const check = (label: string, ok: boolean, detail: string) => {
 
 async function main() {
   const db = createPublicClient();
-  const text = [
-    "4 Sol Ring (C21) 263 *F*",
-    "1x Lightning Bolt",
-    "2 Swords to Plowshares (sta) 10",
-    "1 Definitely Not A Card",
-  ].join("\n");
+  const text = ["4 Sol Ring (C21) 263 *F*", "1x Lightning Bolt", "2 Swords to Plowshares (sta) 10", "1 Definitely Not A Card"].join("\n");
   const rows: CollectionRowInput[] = [
     ...parseCollectionText(text),
     { rowNo: 50, quantity: 1 },
     { rowNo: 51, quantity: 3, name: "Counterspell", lang: "JA", condition: "LP" },
+    // A token matches by its printing, never by its name.
+    { rowNo: 52, quantity: 2, name: "Treasure", setCode: "TFRA", collectorNumber: "15", finish: "foil" },
+    { rowNo: 53, quantity: 1, name: "Treasure" },
   ];
 
   const result = await resolveCollectionRows(db, rows);
@@ -35,15 +33,39 @@ async function main() {
   console.log(`epoch ${result.catalogEpoch}; ${result.resolved.length} resolved, ${result.unresolved.length} unresolved`);
 
   const solRing = byRow.get(1);
-  check("set + number with foil", solRing?.via === "set_cn" && solRing.finish === "foil" && solRing.quantity === 4 && solRing.printingId !== null, JSON.stringify(solRing));
+  check(
+    "set + number with foil",
+    solRing?.via === "set_cn" && solRing.finish === "foil" && solRing.quantity === 4 && solRing.printingId !== null,
+    JSON.stringify(solRing),
+  );
   const bolt = byRow.get(2);
-  check("name only keeps no printing", bolt?.via === "name_only" && bolt.printingId === null && bolt.finish === "nonfoil" && bolt.lang === "en", JSON.stringify(bolt));
+  check(
+    "name only keeps no printing",
+    bolt?.via === "name_only" && bolt.printingId === null && bolt.finish === "nonfoil" && bolt.lang === "en",
+    JSON.stringify(bolt),
+  );
   const swords = byRow.get(3);
   check("lower-case set code", swords?.via === "set_cn" && swords.printingId !== null, JSON.stringify(swords));
   check("unknown card is NOT_FOUND", unresolved.get(4)?.reason === "NOT_FOUND", JSON.stringify(unresolved.get(4)));
   check("row with nothing to match is INVALID", unresolved.get(50)?.reason === "INVALID", JSON.stringify(unresolved.get(50)));
   const counterspell = byRow.get(51);
-  check("language and condition carried through", counterspell?.lang === "ja" && counterspell.condition === "LP" && counterspell.quantity === 3, JSON.stringify(counterspell));
+  check(
+    "language and condition carried through",
+    counterspell?.lang === "ja" && counterspell.condition === "LP" && counterspell.quantity === 3,
+    JSON.stringify(counterspell),
+  );
+  const token = result.tokens.find((r) => r.rowNo === 52);
+  const tokenPrinting = result.tokenPrintings.find((p) => p.id === token?.tokenPrintingId);
+  check(
+    "a token comes back apart from the cards, with its printing",
+    token?.finish === "foil" &&
+      token.quantity === 2 &&
+      !byRow.has(52) &&
+      tokenPrinting?.name === "Treasure" &&
+      tokenPrinting.setCode === "TFRA",
+    JSON.stringify({ token, tokenPrinting }),
+  );
+  check("a token's name alone matches nothing", unresolved.get(53)?.reason === "NOT_FOUND", JSON.stringify(unresolved.get(53)));
   check("epoch present", /^\d+$/.test(result.catalogEpoch) && result.catalogEpoch !== "0", result.catalogEpoch);
 
   // PostgREST returns at most `[api] max_rows` rows (1000) and drops the overflow silently, so a batch that

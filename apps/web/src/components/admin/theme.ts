@@ -144,7 +144,8 @@ export const adminTheme: RaThemeOptions = createTheme({
     MuiPaper: { styleOverrides: { root: { backgroundImage: "none", backgroundColor: "transparent", color: "inherit" } } },
     MuiCard: { defaultProps: { elevation: 0 } },
     MuiPopover: { styleOverrides: { paper: OVERLAY } },
-    MuiDialog: { styleOverrides: { paper: OVERLAY } },
+    // A window is square, as on the site; menus and tips keep the control radius.
+    MuiDialog: { styleOverrides: { paper: { ...OVERLAY, borderRadius: 0 } } },
     MuiDialogTitle: { styleOverrides: { root: { fontFamily: FONT_HEADING, fontWeight: 600 } } },
     MuiAutocomplete: { styleOverrides: { paper: OVERLAY } },
     MuiTooltip: {

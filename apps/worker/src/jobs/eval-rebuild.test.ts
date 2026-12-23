@@ -35,6 +35,8 @@ import {
   gradeArms,
   pickGradeArm,
   parseGradePicks,
+  parseExtraCombos,
+  withExtraCombos,
   rebuildSample,
   REBUILD_MIN_COMMANDER_DECKS,
   type GradeArmEvidence,
@@ -501,6 +503,27 @@ describe("the grade arm's pick per mode (T131)", () => {
   it('reads a pool without builds as no evidence', () => {
     expect(pickGradeArm([arm('h', [pool(0.55, 0.65), pool(0.2, 0.3, { share: share(0.2, 0.3, 0) })])]).pick).toBe('h');
     expect(pickGradeArm([arm('h', [])]).reasons[0]).toContain('no paired builds');
+  });
+});
+
+describe("the Combos step's cap per run (--extra-combos, T130)", () => {
+  it('takes a whole number, 0 or more', () => {
+    expect(parseExtraCombos('0')).toBe(0);
+    expect(parseExtraCombos('3')).toBe(3);
+    for (const bad of ['', ' ', '-1', '1.5', 'two']) expect(() => parseExtraCombos(bad)).toThrow('--extra-combos takes');
+    // The flag with no value after it (last, or followed by another flag) is an error, not a run at the snapshot's cap.
+    for (const missing of [undefined, '--health']) expect(() => parseExtraCombos(missing)).toThrow('--extra-combos needs a value');
+  });
+
+  it('sets only the cap, over every other build key', () => {
+    const scoring = {
+      build: { scorer: { collection: 'blend', allCards: 'learned' }, qualityFloor: 0.2 },
+      weights: {},
+    } as unknown as ScoringConfig;
+    const capped = withExtraCombos(scoring, 2);
+    expect(capped.build).toEqual({ ...scoring.build, extraCombos: 2 });
+    expect(capped.weights).toBe(scoring.weights);
+    expect(scoring.build).not.toHaveProperty('extraCombos');
   });
 });
 

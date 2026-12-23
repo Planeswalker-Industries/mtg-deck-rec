@@ -30,7 +30,7 @@ function byLine(moves: readonly FixMove[]): { line: string; moves: PlannedMove[]
 const scoreText = (score: StatScore | null) => (score ? `${score.okCount}/${score.total}` : "–");
 
 /**
- * Auto-Fix: every move Fix has left, previewed before any is made. The moves sit under the line each is
+ * "Preview fixes": every move Fix has left, previewed before any is made. The moves sit under the line each is
  * for, as a row of two card plates, out then in. Every move starts selected; tapping either plate takes the move out of
  * the plan or puts it back. The header's score is the deck with the selected moves made, graded again on every change.
  * Apply makes them as one choice, so one Undo takes them all back.
@@ -71,7 +71,7 @@ export function FixAutoSheet({
       <DrawerContent side="bottom" showCloseButton={false} className="flex max-h-[85lvh] flex-col overflow-hidden p-0">
         <div className="flex shrink-0 items-center justify-between gap-3 border-b border-seam px-4 py-3">
           <div className="min-w-0">
-            <DrawerTitle>Auto-Fix</DrawerTitle>
+            <DrawerTitle>Preview fixes</DrawerTitle>
             <DrawerDescription className="text-xs">Tap a move to leave it out.</DrawerDescription>
             {tournament && <TopDeckCredit />}
           </div>

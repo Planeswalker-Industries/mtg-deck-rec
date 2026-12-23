@@ -335,7 +335,7 @@ export function DeckTile({
             id={ids.sheet}
             role="group"
             aria-label={`Actions for ${deck.name}`}
-            className="fixed inset-x-0 bottom-0 z-50 rounded-t-xl bg-popover px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] text-popover-foreground shadow-lift ring-1 ring-foreground/10 duration-200 animate-in fade-in-0 slide-in-from-bottom-8 motion-reduce:animate-none sm:hidden"
+            className="fixed inset-x-0 bottom-0 z-50 bg-popover px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] text-popover-foreground shadow-lift ring-1 ring-foreground/10 duration-200 animate-in fade-in-0 slide-in-from-bottom-8 motion-reduce:animate-none sm:hidden"
           >
             <p className={`${SECTION_TITLE} truncate border-b border-seam pb-2`}>{deck.name}</p>
             <div className="flex flex-col pt-1">

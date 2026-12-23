@@ -338,7 +338,13 @@ export async function saveDeck(
   // Visibility is its own call: save_deck deliberately does not touch it, so re-saving a deck can never
   // republish one the owner has hidden.
   if (input.deckId === undefined && !input.isPublic) {
-    await setDeckVisibility(db, deckId as DeckId, false);
+    try {
+      await setDeckVisibility(db, deckId as DeckId, false);
+    } catch (err) {
+      // The player asked for a private deck and is told the save failed: a public one must not stay behind.
+      await deleteDeck(db, deckId as DeckId);
+      throw err;
+    }
   }
 
   // Written once per deck; the function leaves an existing original alone.

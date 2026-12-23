@@ -9,27 +9,22 @@ import type {
   CommanderCoverage,
   CommanderRequest,
   DeckAnalysis,
-  DeckCoverageResult,
   DeckInput,
   ImportDeckUrlResult,
   ParseDeckResult,
   ResolveCollectionResult,
   Result,
-  VoteSummary,
 } from "@mtg/core/contract";
-import { archidektDeckId, archidektDecklist } from "@mtg/core/parse";
+import { DECK_SITES, SHARE_SITE_NAMES, shareLink, type ShareLink } from "@mtg/core/parse";
 import {
   analyzeDeckInputSchema,
-  castVoteInputSchema,
   commanderInputSchema,
   commanderRequestInputSchema,
-  deckCoverageInputSchema,
   deckTooLong,
   importDeckInputSchema,
+  MAX_DECKLIST_CHARS,
   parseDeckInputSchema,
   parseInput,
-  recEventInputSchema,
-  recEventsInputSchema,
   recordJourneyStartInputSchema,
   resolveCollectionRowsInputSchema,
 } from "@mtg/core/schemas";
@@ -45,23 +40,18 @@ import { analyzeDeckById, resolveDecklist } from "@/lib/server/deck";
 import { fetchShareLink } from "@/lib/server/share-import";
 import { checkRateLimit, type RateLimitBucket } from "@/lib/server/rate-limit";
 import { createAuthClient } from "@/lib/server/auth";
-import { accountCollectionCopies } from "@/lib/server/account-collection";
-import { sessionCopies } from "@mtg/core/collection";
-import { CoverageCardNotFound, loadDeckCoverage } from "@/lib/server/deck-coverage";
 import { createPublicClient, type PublicClient } from "@/lib/server/supabase";
 import { createAdminClient } from "@/lib/server/supabase-admin";
 import { visitorKey } from "@/lib/server/visitor";
-import { recordRecEvent, recordRecEvents, RecEventRefused } from "@/lib/server/rec-events";
-import { castSwapVote, VoteRefused, type VoteRefusal } from "@/lib/server/votes";
 import { logError } from "@/lib/server/error-log";
+import { CARD_DB_UNAVAILABLE_MESSAGE } from "@/lib/constants";
+import { adviceFor, adviceMessage, LINK_SITE_NAMES } from "@/lib/import-guides";
 
 const failure = (code: ApiError["code"], message: string): Result<never> => ({ ok: false, error: { code, message } });
 
-const UNAVAILABLE_MESSAGE = "Couldn't reach the card database. Try again in a moment.";
-
 const unavailable = (area: string, err: unknown): Result<never> => {
-  logError({ area, error: err, code: "UPSTREAM_UNAVAILABLE", shown: UNAVAILABLE_MESSAGE });
-  return failure("UPSTREAM_UNAVAILABLE", UNAVAILABLE_MESSAGE);
+  logError({ area, error: err, code: "UPSTREAM_UNAVAILABLE", shown: CARD_DB_UNAVAILABLE_MESSAGE });
+  return failure("UPSTREAM_UNAVAILABLE", CARD_DB_UNAVAILABLE_MESSAGE);
 };
 
 interface ActionScope {
@@ -94,53 +84,59 @@ export async function parseDeckAction(input: { text: string }): Promise<Result<P
 }
 
 /**
- * Imports a public Archidekt deck from its link: one request for that deck when the user asks, then the same parsing
- * and name resolution as pasted text. Moxfield links are rejected with a paste-text fallback (Moxfield's API requires
- * authentication).
+ * Why a link that isn't a deck we can fetch can't be imported, and what to do instead. The box answers these links
+ * itself (`ImportGuide`), in the same words, so only a link from a site we don't know usually gets here.
+ */
+function linkRefusal(link: Exclude<ShareLink, { kind: "deck" }> | null): Result<never> {
+  const advice = link && adviceFor(link, "deck");
+  if (!advice) {
+    return failure(
+      "VALIDATION",
+      `Paste a link to a deck on ${LINK_SITE_NAMES.slice(0, -1).join(", ")} or ${LINK_SITE_NAMES.at(-1)}, or paste the list itself.`,
+    );
+  }
+  return failure(link.kind === "export" ? "UPSTREAM_NOT_AUTHORIZED" : "VALIDATION", adviceMessage(advice));
+}
+
+/**
+ * Imports a public deck from its link: one request to its site when the user asks, then the same parsing and name
+ * resolution as pasted text. `DECK_SITES` lists the sites; every other link is refused with what to do instead.
  */
 export async function importDeckFromUrlAction(input: { url: string }): Promise<Result<ImportDeckUrlResult>> {
   const parsed = parseInput(importDeckInputSchema, input);
   if (!parsed.ok) return parsed;
-  const { url } = parsed.data;
-  if (/^https?:\/\/(?:www\.)?moxfield\.com\//i.test(url)) {
-    return failure(
-      "UPSTREAM_NOT_AUTHORIZED",
-      "Moxfield links can't be imported. In Moxfield, choose Export, copy the list, and paste it here.",
-    );
-  }
-  const id = archidektDeckId(url);
-  if (id === null) return failure("VALIDATION", "Paste a link to an Archidekt deck, like https://archidekt.com/decks/123456.");
+  const link = shareLink(parsed.data.url);
+  if (link?.kind !== "deck") return linkRefusal(link);
+  const { site, requestUrl, sourceUrl } = link;
+  const name = SHARE_SITE_NAMES[site];
 
-  let scope: ActionScope;
   try {
-    scope = await begin("import");
-  } catch (err) {
-    return unavailable("deck.importDeckFromUrl", err);
-  }
-  if (scope.limited) return scope.limited;
-
-  let body: unknown;
-  try {
-    const fetched = await fetchShareLink(scope.db, {
-      source: "archidekt",
-      url: `https://archidekt.com/api/decks/${id}/`,
-      expects: "json",
-      what: "deck",
-    });
+    const { db, limited } = await begin("import");
+    if (limited) return limited;
+    const { expects, read } = DECK_SITES[site];
+    const fetched = await fetchShareLink(db, { source: site, url: requestUrl, expects, what: "deck" });
     if (!fetched.ok) return { ok: false, error: fetched.error };
-    body = JSON.parse(fetched.body);
-  } catch (err) {
-    logError({ area: "deck.importDeckFromUrl", error: err, code: "UPSTREAM_UNAVAILABLE", context: { source: "archidekt", deckId: id } });
-    return failure("UPSTREAM_UNAVAILABLE", "Couldn't load that Archidekt deck. Try again in a moment.");
-  }
 
-  const decklist = archidektDecklist(body);
-  if (!decklist) return failure("UPSTREAM_UNAVAILABLE", "Archidekt didn't send a deck we could read. Paste the decklist instead.");
-  try {
-    const resolved = await resolveDecklist(scope.db, decklist.text);
-    const tooLong = resolved.analysis && deckTooLong(resolved.analysis.deck);
+    const text = read(fetched.body);
+    if (text === null) {
+      const shown = `${name} didn't send a deck we could read. Export the deck as text in ${name} and paste it here instead.`;
+      // The link stays out of the ticket: its address can hold the deck's name.
+      logError({
+        area: `shareImport.${site}.unreadable`,
+        error: `${name}'s deck page isn't in the layout we read`,
+        code: "UPSTREAM_UNAVAILABLE",
+        shown,
+        context: { chars: fetched.body.length },
+      });
+      return failure("UPSTREAM_UNAVAILABLE", shown);
+    }
+    // The page can be megabytes long; the parser gets no more than a player could paste.
+    if (text.length > MAX_DECKLIST_CHARS) return failure("PAYLOAD_TOO_LARGE", `That ${name} deck is too long to import.`);
+    // Without `leftOut`: this text is the adapter's, not something the player pasted.
+    const { lines, analysis } = await resolveDecklist(db, text);
+    const tooLong = analysis && deckTooLong(analysis.deck);
     if (tooLong) return { ok: false, error: tooLong };
-    return { ok: true, data: { ...resolved, source: "archidekt", sourceUrl: `https://archidekt.com/decks/${id}` } };
+    return { ok: true, data: { lines, analysis, source: site, sourceUrl } };
   } catch (err) {
     return unavailable("deck.importDeckFromUrl", err);
   }
@@ -155,27 +151,6 @@ export async function analyzeDeckAction(input: { deck: DeckInput }): Promise<Res
     return { ok: true, data: await analyzeDeckById(db, parsed.data.deck) };
   } catch (err) {
     return unavailable("deck.analyzeDeck", err);
-  }
-}
-
-/** Private, uncached coverage of the working deck; account copies come only from the visitor's authenticated session. */
-export async function getDeckCoverageAction(input: Parameters<ActionsApi["getDeckCoverage"]>[0]): Promise<Result<DeckCoverageResult>> {
-  const parsed = parseInput(deckCoverageInputSchema, input);
-  if (!parsed.ok) return parsed;
-  try {
-    const { db, limited } = await begin("collection");
-    if (limited) return limited;
-    const { deck, ownership } = parsed.data;
-    if (ownership.kind === "account") {
-      const auth = await createAuthClient();
-      const { data, error } = await auth.auth.getUser();
-      if (error || !data.user) return failure("UNAUTHENTICATED", "Sign in to use your saved collection.");
-      return { ok: true, data: await loadDeckCoverage(db, deck, accountCollectionCopies(auth, ownership.deckId)) };
-    }
-    return { ok: true, data: await loadDeckCoverage(db, deck, sessionCopies(ownership)!) };
-  } catch (err) {
-    if (err instanceof CoverageCardNotFound) return failure("NOT_FOUND", err.message);
-    return unavailable("deck.getDeckCoverage", err);
   }
 }
 
@@ -235,72 +210,6 @@ export async function requestCommanderDecksAction(input: { commanderId: number }
   } catch (err) {
     if (err instanceof CommanderRequestRefused) return refusalMessages[err.reason];
     return unavailable("deck.requestCommanderDecks", err);
-  }
-}
-
-const voteRefusals: Record<VoteRefusal, Result<never>> = {
-  VOTER_REQUIRED: failure("VALIDATION", "Couldn't tell who's voting. Reload the page and try again."),
-  INVALID_VOTE: failure("VALIDATION", "That vote isn't valid."),
-  UNKNOWN_CARD: failure("NOT_FOUND", "One of those cards isn't in the catalog anymore."),
-};
-
-/**
- * Records a swipe vote: whether the replacement is a good swap for the target. Works signed out; the session client goes
- * along so the database can key a signed-in vote to the account.
- */
-export async function castVoteAction(input: Parameters<ActionsApi["castVote"]>[0]): Promise<Result<VoteSummary>> {
-  const parsed = parseInput(castVoteInputSchema, input);
-  if (!parsed.ok) return parsed;
-  try {
-    const db = await createAuthClient();
-    const visitor = visitorKey(await headers());
-    const limited = await checkRateLimit(db, "vote", visitor);
-    if (limited) return { ok: false, error: limited };
-    return { ok: true, data: await castSwapVote(db, parsed.data, visitor) };
-  } catch (err) {
-    if (err instanceof VoteRefused) return voteRefusals[err.reason];
-    return unavailable("deck.castVote", err);
-  }
-}
-
-/**
- * Records a suggestion list shown, or a card from it taken or passed on, for the live accept rate (T065). Works signed
- * out. The event is written with the secret key, keyed to the account from the session or to the request's visitor
- * key: the database takes events from the server only, so nobody can write them with keys of their own choosing.
- */
-export async function recordRecEventAction(input: Parameters<ActionsApi["recordRecEvent"]>[0]): Promise<Result<null>> {
-  const parsed = parseInput(recEventInputSchema, input);
-  if (!parsed.ok) return parsed;
-  try {
-    const db = await createAuthClient();
-    const visitor = visitorKey(await headers());
-    const [limited, claims] = await Promise.all([checkRateLimit(db, "events", visitor), db.auth.getClaims()]);
-    if (limited) return { ok: false, error: limited };
-    await recordRecEvent(createAdminClient(), parsed.data, visitor, claims.data?.claims?.sub ?? null);
-    return { ok: true, data: null };
-  } catch (err) {
-    if (err instanceof RecEventRefused) return failure("VALIDATION", "That event isn't valid.");
-    return unavailable("deck.recordRecEvent", err);
-  }
-}
-
-/**
- * Records many events of one list in one call (v40): a build's acceptance, or a Cut step's decisions. Rate limited once
- * per call, written as recordRecEventAction writes one.
- */
-export async function recordRecEventsAction(input: Parameters<ActionsApi["recordRecEvents"]>[0]): Promise<Result<null>> {
-  const parsed = parseInput(recEventsInputSchema, input);
-  if (!parsed.ok) return parsed;
-  try {
-    const db = await createAuthClient();
-    const visitor = visitorKey(await headers());
-    const [limited, claims] = await Promise.all([checkRateLimit(db, "events", visitor), db.auth.getClaims()]);
-    if (limited) return { ok: false, error: limited };
-    await recordRecEvents(createAdminClient(), parsed.data.events, visitor, claims.data?.claims?.sub ?? null);
-    return { ok: true, data: null };
-  } catch (err) {
-    if (err instanceof RecEventRefused) return failure("VALIDATION", "That event isn't valid.");
-    return unavailable("deck.recordRecEvents", err);
   }
 }
 

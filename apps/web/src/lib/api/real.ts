@@ -7,6 +7,8 @@ import {
   getMyCollectionArtAction,
   getMyCollectionEntriesAction,
   getMyCollectionSharingAction,
+  getMyCollectionTokensAction,
+  removeCollectionTokenAction,
   getSharedCollectionAction,
   saveCollectionBatchAction,
   setCollectionArtAction,
@@ -14,18 +16,20 @@ import {
   setCollectionPrintingChoiceAction,
   setCollectionSharingAction,
 } from "@/app/collection/actions";
-import { getMyAffiliatePreferredAction, setMyAffiliatePreferredAction } from "@/app/account/actions";
+import {
+  addMyToursSeenAction,
+  getMyAffiliatePreferredAction,
+  getMyToursAction,
+  setMyAffiliatePreferredAction,
+  setMyToursOnAction,
+} from "@/app/account/actions";
 import { reportClientErrorAction } from "@/app/errors/actions";
 import { submitFeedbackAction } from "@/app/feedback/actions";
 import { dealRaterCardsAction } from "@/app/rate/actions";
 import {
   analyzeDeckAction,
-  castVoteAction,
-  recordRecEventAction,
-  recordRecEventsAction,
   recordJourneyStartAction,
   getCommanderCoverageAction,
-  getDeckCoverageAction,
   getCommanderRequestAction,
   importDeckFromUrlAction,
   parseDeckAction,
@@ -43,17 +47,44 @@ import {
   setDeckVisibilityAction,
 } from "@/app/decks/actions";
 
-async function postOnce<T>(path: string, body: string, attempt: number): Promise<Result<T>> {
+async function postOnce<T>(
+  path: string,
+  body: string,
+  { attempt, keepalive = false }: { attempt?: number; keepalive?: boolean } = {},
+): Promise<Result<T>> {
   try {
     const res = await fetch(path, {
       method: "POST",
-      headers: { "content-type": "application/json", [RECS_ATTEMPT_HEADER]: String(attempt) },
+      headers: {
+        "content-type": "application/json",
+        ...(attempt === undefined ? {} : { [RECS_ATTEMPT_HEADER]: String(attempt) }),
+      },
       body,
+      keepalive,
     });
     return (await res.json()) as Result<T>;
   } catch {
     return { ok: false, error: offline };
   }
+}
+
+/** Browsers fail a keepalive request that takes the bodies in flight past 64 KiB; the analytics beacons share that. */
+const KEEPALIVE_BUDGET_BYTES = 48 * 1024;
+let keepaliveBytesInFlight = 0;
+
+/**
+ * A write the player doesn't wait for. A route, not a Server Action, so Save never queues behind it (T068). Kept alive
+ * past a navigation while the budget has room; a big batch or a burst past it goes as an ordinary request.
+ */
+async function postWrite<T>(path: string, input: unknown): Promise<Result<T>> {
+  const body = JSON.stringify(input);
+  const bytes = new TextEncoder().encode(body).length;
+  const keepalive = keepaliveBytesInFlight + bytes <= KEEPALIVE_BUDGET_BYTES;
+  if (keepalive) keepaliveBytesInFlight += bytes;
+  // Never rejects, so the bytes are always given back.
+  const result = await postOnce<T>(path, body, { keepalive });
+  if (keepalive) keepaliveBytesInFlight -= bytes;
+  return result;
 }
 
 const unavailable = <T>(result: Result<T>) => !result.ok && result.error.code === "UPSTREAM_UNAVAILABLE";
@@ -66,14 +97,14 @@ const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
  */
 async function post<T>(path: string, input: unknown): Promise<Result<T>> {
   const body = JSON.stringify(input);
-  let result = await postOnce<T>(path, body, 1);
+  let result = await postOnce<T>(path, body, { attempt: 1 });
   if (!unavailable(result)) return result;
   const done = startWarmUp();
   try {
     for (const [i, delay] of RECS_RETRY_DELAYS_MS.slice(0, RECS_ATTEMPTS - 1).entries()) {
       await pause(delay);
       // Try 1 already ran: this is try i + 2.
-      result = await postOnce<T>(path, body, i + 2);
+      result = await postOnce<T>(path, body, { attempt: i + 2 });
       if (!unavailable(result)) break;
     }
   } finally {
@@ -100,7 +131,8 @@ export const realRecs: RecsApi = {
 export const realActions: ActionsApi = {
   parseDeck: (input) => callAction(() => parseDeckAction(input)),
   analyzeDeck: (input) => callAction(() => analyzeDeckAction(input)),
-  getDeckCoverage: (input) => callAction(() => getDeckCoverageAction(input)),
+  // A route, not an action: each pick asks again, and Save must not wait behind it (T068).
+  getDeckCoverage: (input) => postOnce("/api/deck-coverage", JSON.stringify(input)),
   importDeckFromUrl: (input) => callAction(() => importDeckFromUrlAction(input)),
   getCommanderCoverage: (input) => callAction(() => getCommanderCoverageAction(input)),
   requestCommanderDecks: (input) => callAction(() => requestCommanderDecksAction(input)),
@@ -109,6 +141,8 @@ export const realActions: ActionsApi = {
   saveCollectionBatch: (input) => callAction(() => saveCollectionBatchAction(input)),
   deleteCollection: () => callAction(() => deleteCollectionAction()),
   getMyCollectionEntries: () => callAction(() => getMyCollectionEntriesAction()),
+  getMyCollectionTokens: () => callAction(() => getMyCollectionTokensAction()),
+  removeCollectionToken: (input) => callAction(() => removeCollectionTokenAction(input)),
   setCollectionCardQuantity: (input) => callAction(() => setCollectionCardQuantityAction(input)),
   getMyCollectionSharing: () => callAction(() => getMyCollectionSharingAction()),
   setCollectionSharing: (input) => callAction(() => setCollectionSharingAction(input)),
@@ -125,9 +159,9 @@ export const realActions: ActionsApi = {
   copyDeck: (input) => callAction(() => copyDeckAction(input)),
   deleteDeck: (input) => callAction(() => deleteDeckAction(input)),
   exportDeck: notYet,
-  castVote: (input) => callAction(() => castVoteAction(input)),
-  recordRecEvent: (input) => callAction(() => recordRecEventAction(input)),
-  recordRecEvents: (input) => callAction(() => recordRecEventsAction(input)),
+  castVote: (input) => postWrite("/api/votes", input),
+  recordRecEvent: (input) => postWrite("/api/rec-events", input),
+  recordRecEvents: (input) => postWrite("/api/rec-events", input),
   setFavorite: notYet,
   adminSetTagDisabled: notYet,
   dealRaterCards: (input) => callAction(() => dealRaterCardsAction(input)),
@@ -136,6 +170,9 @@ export const realActions: ActionsApi = {
   recordJourneyStart: (input) => callAction(() => recordJourneyStartAction(input)),
   getMyAffiliatePreferred: () => callAction(() => getMyAffiliatePreferredAction()),
   setMyAffiliatePreferred: (input) => callAction(() => setMyAffiliatePreferredAction(input)),
+  getMyTours: () => callAction(() => getMyToursAction()),
+  addMyToursSeen: (input) => callAction(() => addMyToursSeenAction(input)),
+  setMyToursOn: (input) => callAction(() => setMyToursOnAction(input)),
 };
 
 /** Card lookups run as GET Route Handlers, so the CDN can keep results and searches don't queue behind actions. */

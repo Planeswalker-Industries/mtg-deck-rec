@@ -15,6 +15,7 @@ import type {
   StatChoices,
 } from "@mtg/core/contract";
 import { collectionShortfall, type CollectionShortfall } from "@mtg/core/collection";
+import { pendingSaveInput, type PendingSave } from "@mtg/core/parse";
 import { MAX_DECK_NAME_CHARS } from "@mtg/core/schemas";
 import type { DeckPlacement } from "@mtg/core/journey";
 import type { BuyLine } from "@mtg/core/shop";
@@ -25,7 +26,8 @@ import { Drawer, DrawerContent, DrawerDescription, DrawerFooter, DrawerHeader, D
 import { getApis } from "@/lib/api/client";
 import { displayName } from "@/lib/cards";
 import { addShortfallToCollection, collectionCounts } from "@/lib/deck-collection";
-import { signInToSaveHref, stashPendingSave } from "@/lib/pending-save";
+import { signInToSave } from "@/lib/pending-save";
+import { UPGRADE_DECK_HREF } from "@/lib/constants";
 import { ErrorText } from "@/components/ui/error-text";
 import { BuyButtons } from "@/components/decks/buy-buttons";
 import { PageTour } from "@/components/tour/page-tour";
@@ -60,6 +62,7 @@ export function SaveDeckButton({
   bracket,
   onSaved,
   defaultOpen = false,
+  disabled = false,
   original,
   beforeSave,
   collection,
@@ -92,6 +95,8 @@ export function SaveDeckButton({
   onSaved: (deck: { deckId: DeckId; code: string; name: string }) => void;
   /** Opens on the name form, for when the player has already asked to save (the journey's Review). */
   defaultOpen?: boolean;
+  /** Save can't be pressed: the page is on its way back to Upgrade. */
+  disabled?: boolean;
   /** The deck the player brought, when the tool changed it: kept beside the saved deck as its original. */
   original?: DeckInput | undefined;
   /**
@@ -113,20 +118,7 @@ export function SaveDeckButton({
   const signedIn = isSignedIn(collection);
 
   /** Keeps the deck for after sign-in and goes there. */
-  function signInToSave(deckName: string, deck: DeckInput) {
-    stashPendingSave({
-      name: deckName,
-      deck,
-      bracket,
-      original,
-      statChoices,
-      budget,
-      competitive,
-      printings: printingsFor?.(deck),
-      placement: placementFor?.(deck),
-    });
-    router.push(signInToSaveHref() as Route);
-  }
+  const signIn = (save: PendingSave) => router.push(signInToSave(save, UPGRADE_DECK_HREF) as Route);
 
   /** Adds the chosen copies to the collection, then saves the deck (or hands it over to sign-in). */
   async function finish(deckName: string, deck: DeckInput, add: CollectionShortfall[], names: Map<CardId, string>) {
@@ -140,28 +132,28 @@ export function SaveDeckButton({
       setError(`Couldn't add the cards to your collection: ${err instanceof Error ? err.message : "try again."}`);
       return;
     }
-    if (!signedIn) {
-      signInToSave(deckName, deck);
-      return;
-    }
-    const result = await getApis().actions.saveDeck({
+    const save: PendingSave = {
       name: deckName,
       deck,
       isPublic: true,
-      ...(bracket === null ? {} : { bracket }),
-      ...(original ? { original } : {}),
-      ...(statChoices ? { statChoices } : {}),
-      ...(budget ? { budget } : {}),
-      // A new deck starts off, so only an on switch needs sending.
-      ...(competitive ? { competitive: true } : {}),
-      ...(printingsFor ? { printings: printingsFor(deck) } : {}),
-      ...placementFor?.(deck),
-    });
+      bracket,
+      original,
+      statChoices,
+      budget,
+      competitive,
+      printings: printingsFor?.(deck),
+      placement: placementFor?.(deck),
+    };
+    if (!signedIn) {
+      signIn(save);
+      return;
+    }
+    const result = await getApis().actions.saveDeck(pendingSaveInput(save));
     setBusy(false);
     if (result.ok) {
       setConfirm(null);
       onSaved({ ...result.data, name: deckName });
-    } else if (result.error.code === "UNAUTHENTICATED") signInToSave(deckName, deck);
+    } else if (result.error.code === "UNAUTHENTICATED") signIn(save);
     else setError(result.error.message);
   }
 
@@ -199,7 +191,7 @@ export function SaveDeckButton({
 
   if (!open) {
     return (
-      <Button type="button" size="sm" onClick={() => setOpen(true)}>
+      <Button type="button" size="sm" disabled={disabled} onClick={() => setOpen(true)}>
         Save
       </Button>
     );

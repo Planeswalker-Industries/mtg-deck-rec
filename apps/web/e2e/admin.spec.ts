@@ -98,7 +98,7 @@ test("a platform admin sees the user list and can rename someone", async ({ page
   // /admin opens on the home page; the user list is one menu item away.
   await signIn(page, request, "admin@test.local", "/decks");
   await page.goto("/admin");
-  await expect(page.getByRole("heading", { level: 2, name: "Site" })).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByRole("heading", { level: 2, name: "Site", exact: true })).toBeVisible({ timeout: 60_000 });
   await expect(page.getByRole("menuitem", { name: "Home" })).toBeVisible();
   await page.getByRole("menuitem", { name: "Users" }).click();
   await expect(page).toHaveURL(/\/admin\/users$/, { timeout: 60_000 });

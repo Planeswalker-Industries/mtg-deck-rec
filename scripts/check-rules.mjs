@@ -38,6 +38,16 @@ const TEST_OR_SCRIPT_EXTENSIONS = /\.(ts|tsx|js|mjs|cjs|go|sql|sh)$/;
 const TEST_OR_SCRIPT_PATHS = [/(^|\/)[^/]+\.test\.[^/]+$/, /(^|\/)e2e\//, /(^|\/)scripts\//, /^supabase\/tests\//];
 const isTestOrScript = (path) => TEST_OR_SCRIPT_EXTENSIONS.test(path) && TEST_OR_SCRIPT_PATHS.some((pattern) => pattern.test(path));
 
+// The only source files that touch the token tables: the sync that fills the catalog, and the collection's own import,
+// page and export. Tests may too.
+const TOKEN_TABLE_FILES = new Set([
+  "apps/worker/src/jobs/sync-printings.ts",
+  "apps/web/src/lib/server/collections.ts",
+  "apps/web/src/lib/server/account-collection.ts",
+  "apps/web/src/lib/server/database.types.ts",
+]);
+const isTest = (path) => /\.test\.[^/]+$/.test(path) || /(^|\/)e2e\//.test(path);
+
 // Lines that are only a comment (//, /* or a block's * line, SQL --, a shell #): comments explain the bans and stay quiet.
 const COMMENT_LINE = /^\s*(\/\/|\/\*|\*|--)/;
 const SHELL_COMMENT_LINE = /^\s*#/;
@@ -62,6 +72,13 @@ export const BANNED_STRINGS = [
     applies: isTestOrScript,
     pattern: /\bdelete_my_account\b|\bdeleteMyAccount\b/,
     message: "Never test account deletion, locally or hosted: leave delete_my_account out of tests and scripts",
+  },
+  {
+    id: "token-tables",
+    applies: (path) => isSource(path) && !TOKEN_TABLE_FILES.has(path) && !isTest(path),
+    pattern: /\btoken_printings\b|\bcollection_tokens\b/,
+    message:
+      "Tokens are for the collection only: decks, search and recommendations must not read them. Go through my_collection_tokens in apps/web/src/lib/server/account-collection.ts",
   },
 ];
 
@@ -522,6 +539,23 @@ export const MIRRORS = [
       { migration: /"deckCards":\s*(\d+)/ },
       // save_deck's fallback for a missing decks row.
       { migration: /->> 'maxCards'\)::integer, (\d+)\)/, definition: sqlFunction("save_deck") },
+    ],
+  },
+  {
+    id: "tours-seen-cap",
+    what: "the most tutorials an account's seen list holds",
+    places: [
+      { file: "packages/core/src/tours/ids.ts", pattern: /^export const MAX_TOURS_SEEN = ([\d_]+);/m },
+      { migration: /check \(cardinality\(tours_seen\) <= (\d+)/ },
+      { migration: /cardinality\(p_ids\) > (\d+)/, definition: sqlFunction("add_my_tours_seen") },
+    ],
+  },
+  {
+    id: "tour-id",
+    what: "what a tutorial's id looks like",
+    places: [
+      { file: "packages/core/src/tours/ids.ts", pattern: /^export const TOUR_ID_PATTERN = \/(.+)\/;/m },
+      { migration: /id !~ '([^']+)'/, definition: sqlFunction("add_my_tours_seen") },
     ],
   },
   {

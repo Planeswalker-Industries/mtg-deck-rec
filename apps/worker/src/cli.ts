@@ -7,6 +7,7 @@ import { evalHealth, fitHealth, judgeFinal } from './jobs/eval-health';
 import { evalHoldout } from './jobs/eval-holdout';
 import { countPrecons, readPreconSets } from './jobs/eval-precons';
 import { evalRanker } from './jobs/eval-ranker';
+import { parseExtraCombos } from './jobs/eval-rebuild';
 import { reviewBuilds } from './jobs/eval-review-builds';
 import { importGameChangers } from './jobs/import-game-changers';
 import { precompute, PRECOMPUTE_PARTS, type PrecomputePart } from './jobs/precompute';
@@ -78,7 +79,7 @@ Commands:
                             gate) in a run without the builds section stops after reading it: nothing graded reads them.
                             Exits 1 when the gate fails. Report in MTG_DATA_DIR/reports; reads only
   eval:ranker --snapshot file | --from file [--held-after YYYY-MM] [--fit-decks N] [--eval-decks N] [--guard J]
-              [--final] [--bracket-test] [--count-topdeck] [--rebuild [--rebuild-decks N] [--collections file] [--pair-gate | --live [--health score.json [--grade-rows h.json,hu.json --grade-data file
+              [--final] [--bracket-test] [--count-topdeck] [--rebuild [--rebuild-decks N] [--collections file] [--extra-combos N] [--pair-gate | --live [--health score.json [--grade-rows h.json,hu.json --grade-data file
                 [--final --grade-pick collection=hu,allCards=hu --leave-out ids.json [--again]]]]]]
               [--sample-out ids.json [--sample-min N]]
               [--band-matched] [--band-targets] [--bracket-builds --collections file [--also "name|name"] [--checklist-against file]
@@ -147,6 +148,10 @@ Commands:
                             The final half is read once (MTG_DATA_DIR/eval-cache/final-reads.json): a second read
                             needs --again, which the report records. --leave-out (with --rebuild) never draws the
                             decks a --sample-out file lists, and draws the rest fresh.
+                            --extra-combos N (with --rebuild, T130) builds every arm with the Combos step's cap
+                            (scoring.build.extraCombos) at N; with --health the rows file beside the report then
+                            carries each build's health score, bracket reached, broken rules and complete combos, so
+                            runs at each cap (and one on develop's order) pair deck by deck.
                             --sample-out writes the deck ids the run would grade (the rebuild test's, the journey's,
                             or with neither the recall's) into a file under MTG_DATA_DIR, beside those already
                             there, and stops: how a half's earlier reads are listed. --sample-min N (with
@@ -456,6 +461,7 @@ async function main(): Promise<void> {
         ...(flagValue(args, '--precon-sets') ? { preconSetsFile: flagValue(args, '--precon-sets') } : {}),
         ...(flagValue(args, '--grade-pick') ? { gradePick: flagValue(args, '--grade-pick') } : {}),
         again: args.includes('--again'),
+        ...(args.includes('--extra-combos') ? { extraCombos: parseExtraCombos(flagValue(args, '--extra-combos')) } : {}),
         ...(flagValue(args, '--leave-out') ? { leaveOutFile: flagValue(args, '--leave-out') } : {}),
         ...(flagValue(args, '--sample-out') ? { sampleOut: flagValue(args, '--sample-out') } : {}),
         ...(number('--sample-min') !== undefined ? { sampleMin: number('--sample-min') } : {}),

@@ -33,7 +33,7 @@ import {
   type JourneyPhase,
   type StatLine,
 } from "@mtg/core/journey";
-import { decklistFromFile } from "@mtg/core/parse";
+import { pendingSaveInput, SHARE_SITE_NAMES, type LineFixes } from "@mtg/core/parse";
 import { capBlocksSpend, ownedModeFor } from "@mtg/core/scoring";
 import { missingFromCoverage } from "@mtg/core/shop";
 import { cn } from "cn";
@@ -41,21 +41,21 @@ import { CardPrintings } from "@/components/cards/card-printings";
 import { useDeckPrintings } from "./use-deck-printings";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
 import { FEATURED_DECKS } from "@/lib/featured-decks";
 import { CommanderLookupBar, CommanderLookupSheet } from "./commander-lookup";
 import { DeckBar } from "./deck-bar";
 import { DeckCoverage } from "./deck-coverage";
+import { DecklistInput, useDecklistInput } from "./decklist-input";
 import { readReviewView, writeReviewView, type ReviewView } from "@/lib/review-view";
 import { PanelError } from "./panel-state";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Sheet, SHEET_STACK } from "@/components/ui/sheet";
+import { LineFixList } from "./line-fix-list";
 import { ResolutionIssues } from "./resolution-issues";
 import { ResumeDeckDialog } from "./resume-deck-dialog";
 import { CollectionOfferDialog } from "./collection-offer-dialog";
-import { FileDrop, IMPORT_TEXT_BOX, LoadedFile, lineCount } from "@/components/collection/file-drop";
 import { OpenDeckBar } from "@/components/decks/open-deck-bar";
+import { DeckWorkspaceMark } from "@/components/layout/deck-workspace-mark";
 import type { BuySaveState, RoundBuy } from "@/components/decks/buy-buttons";
 import { SaveDeckButton, deckNameFor, suggestedDeckName } from "@/components/decks/save-deck-button";
 import { useShoppingCart } from "@/components/decks/use-shopping-cart";
@@ -73,56 +73,47 @@ import { TopDeckCredit } from "./topdeck-credit";
 import { BuildView, OPENING_COPY } from "./build/build-view";
 import { buildEntries, useDeckBuild, type BuildState } from "./build/use-deck-build";
 import { ToolDeckEditor, type EditorHandle } from "@/components/deckbuilder/tool-deck-editor";
-import { DeckStatsFooter } from "./deck-stats/deck-stats-footer";
+import { DeckStatsFooter, type StatsSheetView } from "./deck-stats/deck-stats-footer";
 import { DeckStatsRail } from "./deck-stats/deck-stats-rail";
 import type { StatAction } from "./deck-stats/deck-stats-panel";
 import { useDeckStats } from "./deck-stats/use-deck-stats";
 import { statChips } from "./deck-stats/stat-chips";
 import { StatPreviewProvider, type StatPreview } from "./deck-stats/stat-preview";
 import { AddPhase } from "./journey/add-phase";
-import { CollectionNudge } from "./journey/collection-nudge";
 import { CutPhase } from "./journey/cut-phase";
 import { FixPhase } from "./journey/fix-phase";
 import { JourneyStepper } from "./journey/journey-stepper";
-import { ReplacePhase } from "./journey/replace-phase";
+import { SIDE_SHEETS } from "./journey/sheet-layout";
+import { ReplacePhase, SwapProgress } from "./journey/replace-phase";
 import { ReviewPhase, roundInIds } from "./journey/review-phase";
-import { RoundBar, StepStatusSlot, type CopyState, type RoundSave } from "./journey/round-bar";
-import { useDeckJourney, type DeckJourney } from "./journey/use-deck-journey";
+import { CopySaveStatus, RoundControls, RoundSaveButton, StepStatusSlot, type CopyState, type RoundSave } from "./journey/round-bar";
+import { useDeckJourney, type DeckJourney, type RoundSnapshot } from "./journey/use-deck-journey";
 import { useFix } from "./journey/use-fix";
 import { useCollectionSource } from "@/components/collection/use-collection-source";
 import { useCommanderLookup } from "./use-commander-lookup";
+import { SwapSide } from "./swap/swap-side";
+import { useSwapImpact } from "./swap/use-swap-impact";
 import { useDeckGroups } from "./use-deck-groups";
 import { CommanderPick } from "./commander-pick";
 import { useDeckTool, type SubmitOutcome } from "./use-deck-tool";
 import { useDeckCoverage } from "./use-deck-coverage";
 import { CommanderPicker } from "@/components/rater/commander-picker";
 import { partnerFieldLabel } from "@/lib/labels";
-import { MAX_DECK_NAME_CHARS, MAX_DECKLIST_CHARS } from "@mtg/core/schemas";
-import { BUILD_DECK_HREF, MAX_DECK_FILE_BYTES, SEAL_BUTTON, TEXT_LINK, UPGRADE_DECK_HREF } from "@/lib/constants";
+import { MAX_DECK_NAME_CHARS } from "@mtg/core/schemas";
+import { BUILD_DECK_HREF, SEAL_BUTTON, TEXT_LINK, UPGRADE_DECK_HREF } from "@/lib/constants";
+import { LINK_SITES_TEXT } from "@/lib/import-guides";
 import { collectionCounts } from "@/lib/deck-collection";
 import { getApis } from "@/lib/api/client";
 import { DECK_TOOL_RETURN_HREF, RESUME_PARAM, RESUME_ROUND, RESUME_SAVE, takePendingSave } from "@/lib/pending-save";
 import { ErrorText } from "@/components/ui/error-text";
-import { TextLimitCount, charLimitError, useTextLimit } from "@/components/ui/text-limit";
-
-const PLACEHOLDER = `Commander
-1 Liesa, Forgotten Archangel
-
-Deck
-1 Sol Ring
-1 Arcane Signet
-…`;
 
 /** Basic lands' type lines start so ("Basic Land", "Basic Snow Land"): a fitted list keeps them, as every player owns them. */
 const BASIC_TYPE_PREFIX = "Basic ";
 
-/** Tall enough to show a commander, the deck heading and a few cards of the placeholder before it scrolls. */
-const DECKLIST_ROWS = 9;
-
 /** Owned results read to find a linked commander by its full name: the picker's own page size, so its match is there. */
 const PREFILL_OWNED_SEARCH_LIMIT = 8;
 
-/** The journey's steps column, which Deck stats' "Fix" scrolls back to. */
+/** The journey's steps column, which a correction (Review's Find, Deck stats' "Fix") scrolls back to. */
 const STEPS_ID = "deck-journey-steps";
 
 /** Swipe or list as one icon beside the steps, on every width: it shows the view it switches to. */
@@ -164,7 +155,7 @@ const ROUND_COLUMN = "flex min-w-0 scroll-mt-24 flex-col gap-4 max-sm:-mx-4";
  */
 type ToolMode = "upgrade" | "edit";
 
-/** The steps with a swipe view and a list view: Fix deals one pair at a time, and Finish is a summary. */
+/** The steps with a swipe view and a list view: Review and Finish (phases `fix` and `review`) have one view each. */
 const hasViews = (phase: JourneyPhase) => phase !== "fix" && phase !== "review";
 
 /** A deck's commanders as one comparable value, to tell whether the deck lookup offer needs checking again. */
@@ -333,6 +324,13 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
   const [roundHeld, setRoundHeld] = useState(false);
   /** A copy of the round's result saved as a new deck, from an open saved deck's Save menu; a new deck starts without one. */
   const [copy, setCopy] = useState<CopyState>({ status: "idle" });
+  /** Why the round's last Save changes didn't write, shown where Save is; null once it is tried again. */
+  const [changesError, setChangesError] = useState<string | null>(null);
+  /**
+   * What Save on an unsaved deck took in: the round as it was and the list it was read from, so Cancel on the name form
+   * puts both back. Only while the deck is still the one that Save made.
+   */
+  const beforeSave = useRef<{ round: RoundSnapshot; text: string; placement: DeckPlacement; savedKey: string } | null>(null);
   /**
    * The new deck a Buy saved (signed in, no deck open): the built page's, or one in the round. A later press, or Finish's
    * Save, writes to it rather than save another, while the commanders stay the same.
@@ -347,6 +345,7 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
   if (copyRound !== tool.round) {
     setCopyRound(tool.round);
     setCopy({ status: "idle" });
+    setChangesError(null);
   }
   /** The commanders the deck lookup offer was last checked for; a deckbuilder edit that changes them checks again. */
   const lookupCheckedFor = useRef<string | null>(null);
@@ -363,16 +362,15 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
    * edited, and discarded when the deck is about to be replaced, so an edit to the old deck cannot land on the new one.
    */
   const editorHandle = useRef<EditorHandle | null>(null);
-  /** Review's Save on a deck that isn't saved yet opens the name form in the header. */
+  /** The round's Save on a deck that isn't saved yet opens the name form in the header. */
   const [saveAsked, setSaveAsked] = useState(false);
   /** The space beside the round's buttons that each step's `StepStatus` renders into. */
   const [statusSlot, setStatusSlot] = useState<HTMLElement | null>(null);
+  /** Where Swap's pair heading goes, beside the round's controls (from lg). */
+  const [headingSlot, setHeadingSlot] = useState<HTMLElement | null>(null);
   const [committing, setCommitting] = useState(false);
-  /** The last file read into the decklist box, and whether its text is on show (see `LoadedFile`). */
-  const [deckFile, setDeckFile] = useState<{ name: string; text: string } | null>(null);
-  const [fileTextShown, setFileTextShown] = useState(false);
-  /** The decklist box refuses a paste past the server's limit whole, rather than cutting it. */
-  const deckLimit = useTextLimit(MAX_DECKLIST_CHARS);
+  /** The decklist box and its file, kept here so they are as they were when the box opens again over a round. */
+  const decklist = useDecklistInput(tool.text, tool.setText);
   const restoreStarted = useRef(false);
   /** The commander picker opened the tool, so the remembered deck wasn't put back in the box. */
   const restoreSkipped = useRef(false);
@@ -429,6 +427,7 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
     lines: tool.lines,
     cut: tool.cut,
     resume: tool.resumed,
+    accountCode: tool.openDeck?.code,
     choices: tool.statChoices,
     owns,
     ownedCopies: copies,
@@ -501,16 +500,12 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
    * keeps it shut while the deck is over 100).
    */
   const canFix = journey.state !== null && journey.stepper.canOpen("fix");
-  const fixAction = (line: string): StatAction | null =>
-    canFix
-      ? {
-          label: "Fix",
-          onSelect: () => {
-            fix.openAt(line);
-            toSteps();
-          },
-        }
-      : null;
+  /** Opens a correction at a line and brings the steps into view. */
+  const openCorrection = (line: string) => {
+    fix.openAt(line);
+    toSteps();
+  };
+  const fixAction = (line: string): StatAction | null => (canFix ? { label: "Fix", onSelect: () => openCorrection(line) } : null);
   const statAction = (stat: StatLine): StatAction | null => (stat.state === "off" ? fixAction(stat.key) : null);
   const curveAction = deckStats?.curve.state === "off" ? fixAction(CURVE_LINE) : null;
   const bracketAction = deckStats && !deckStats.bracket.ok ? fixAction(BRACKET_LINE) : null;
@@ -526,7 +521,7 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
           },
         }
       : null;
-  /** The card on screen in a swipe view, which Deck stats previews answering. */
+  /** The card on screen in a swipe view, which Deck stats previews answering (and on Swap, Deck impact). */
   const [statPreview, setStatPreview] = useState<StatPreview | null>(null);
   const tallyOf = (card: CardSummary | null) =>
     card && analysis ? toTallyCard(card, card.roles ?? analysis.cardRoles[card.id] ?? []) : null;
@@ -537,6 +532,17 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [statPreview, journey.tally, context?.bracket, tool.statChoices, journey.overBracketAdds],
   );
+  /** Swap's Deck impact for the pair on screen: beside the cards from lg, in the docked bar below. */
+  const swapImpact = useSwapImpact({
+    analysis,
+    entries: journey.after,
+    report: deckStats,
+    after: previewReport,
+    preview: statPreview,
+    hasCollection: journey.add.hasCollection,
+  });
+  /** What the Deck stats sheet shows; Swap's side sheet opens it too. */
+  const [statsSheet, setStatsSheet] = useState<StatsSheetView>("closed");
   /** The Deck stats lines a card in and a card out would move: the chips shown by the card on screen. */
   const chipsFor = (add: CardSummary | null, remove: CardSummary | null) =>
     deckStats ? statChips(deckStats, tallyOf(add), tallyOf(remove)) : [];
@@ -664,22 +670,7 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
     if (source.kind !== "account" && !source.signedIn) return;
     resumeStarted.current = true;
     const pending = takePendingSave();
-    void (
-      pending
-        ? getApis().actions.saveDeck({
-            name: pending.name,
-            deck: pending.deck,
-            isPublic: true,
-            ...(pending.bracket === null ? {} : { bracket: pending.bracket }),
-            ...(pending.original ? { original: pending.original } : {}),
-            ...(pending.statChoices ? { statChoices: pending.statChoices } : {}),
-            ...(pending.budget ? { budget: pending.budget } : {}),
-            ...(pending.competitive ? { competitive: true } : {}),
-            ...(pending.printings ? { printings: pending.printings } : {}),
-            ...pending.placement,
-          })
-        : Promise.resolve(null)
-    ).then((r) => {
+    void (pending ? getApis().actions.saveDeck(pendingSaveInput(pending)) : Promise.resolve(null)).then((r) => {
       setResuming(false);
       if (!r) return;
       if (r.ok) {
@@ -740,13 +731,12 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
   }
   // On the opening screens a player with no collection is offered an import first; the resume question waits for the
   // collection to load and the offer to be answered, so the two never stack and the offer never pops up mid-analysis.
+  // The start pages' tours wait until it is known whether the collection offer opens: a welcome shown first would be
+  // covered by it a moment later.
+  const startTourReady = collectionLoaded && !collectionRefreshing;
   const offersCollection = source.kind === "none" && !collectionRefreshing && !collectionOfferAnswered && (showPicker || showInput);
   const asksResume =
     tool.restoredDeck !== null && tool.showsRestoredDeck && !resumeAnswered && !analysis && !collectionRefreshing && !offersCollection;
-  // The chip stands for the file only while the box still holds what the file put there: an edit, the sample deck or
-  // Clear all make it a plain decklist again.
-  const fileInBox = deckFile !== null && deckFile.text === tool.text ? deckFile : null;
-  const textHidden = fileInBox !== null && !fileTextShown;
 
   /** A saved deck's deckbuilder has its own address; the commander segment is decoration, the code finds the deck. */
   const editorUrl = (code: string, slug = analysis?.commanderKey.commanders[0]?.slug) => `/decks/${slug ?? "deck"}/${code}/edit` as Route;
@@ -786,6 +776,7 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
    */
   async function analyze() {
     editorHandle.current?.discard();
+    fitsOnceRead.current = false;
     const outcome = await tool.submit();
     if (!outcome.parsed) return;
     // The admin home's usage numbers: a journey started from a pasted deck. A count, so a failure is let go.
@@ -802,8 +793,26 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
     if (outcome.parsed) startRound(outcome);
   }
 
+  /** "Fit it to my collection" read the list, so that is what follows once its unmatched lines are settled. */
+  const fitsOnceRead = useRef(false);
+
+  /** The unmatched lines are all fixed or skipped: the deck is read again and goes on as it would have. */
+  async function settleLines(fixes: LineFixes): Promise<boolean> {
+    const outcome = await tool.fixLines(fixes);
+    if (!outcome.parsed) return false;
+    const picks = outcome.analysis !== null && needsCommanderPick(outcome.analysis.issues);
+    if (fitsOnceRead.current && !picks) await fitRead(outcome);
+    else startRound(outcome);
+    return true;
+  }
+
   /** After a deck is read: the bracket and budget warnings, then the round. */
   function startRound(outcome: SubmitOutcome) {
+    // Lines that matched no card are settled first (`LineFixList`), under the box they came from.
+    if (outcome.lines?.some((l) => l.resolution.status !== "resolved")) {
+      setRoundHeld(false);
+      return;
+    }
     // A deck without a commander to play asks for one first (the picker); the warnings wait for the deck it picks.
     if (outcome.analysis && needsCommanderPick(outcome.analysis.issues)) {
       beginRound(outcome.analysis);
@@ -870,11 +879,15 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
     field?.focus({ preventScroll: true });
   }
 
+  /** A round opens at its top, wherever the form or the built deck was scrolled to: Review's verdict is the first thing up. */
+  const toTop = () => window.scrollTo({ top: 0, behavior: "instant" });
+
   /** The analyzed deck's round starts: the decklist box folds away on Upgrade. */
   function beginRound(analyzed: DeckAnalysis | null) {
     setRoundHeld(false);
     setEditing(false);
     setMode("upgrade");
+    toTop();
     checkLookup(analyzed);
   }
 
@@ -934,6 +947,7 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
     setEditing(false);
     setMode(next);
     if (next === "upgrade" && outcome.analysis) setOpeningRound(true);
+    toTop();
     checkLookup(outcome.analysis);
     return true;
   }
@@ -948,7 +962,12 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
    * basic lands, assumed owned) are kept, and the build fills the rest from the collection.
    */
   async function fitToCollection() {
-    const outcome = await tool.submit(undefined, { recs: false });
+    fitsOnceRead.current = true;
+    await fitRead(await tool.submit(undefined, { recs: false }));
+  }
+
+  /** The fit itself, once the list is read; nothing while a line of it matched no card. */
+  async function fitRead(outcome: SubmitOutcome) {
     if (!outcome.parsed || !outcome.analysis || !outcome.lines) return;
     const commanders = outcome.analysis.commanderKey.commanders;
     if (commanders.length === 0) return;
@@ -989,17 +1008,27 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
   /** `open`: the deck the save writes to, when it was opened in this same handler (the state has yet to show it). */
   async function commitJourney(open: { code: string } | null = tool.openDeck) {
     const text = journey.resultText();
-    if (text === null) return;
+    const deck = journey.deck;
+    if (text === null || !deck) return;
+    const placement = roundPlacement();
     setCommitting(true);
-    const outcome = await tool.commitText(text, { placement: roundPlacement() });
-    setCommitting(false);
-    if (!outcome.parsed) return;
-    // An open deck was just written back by the analysis; once that lands, its editor has the result.
+    // An open deck is written before the tool takes the result as its deck, so a failed write leaves the round, its
+    // choices and Undo as they were. Once stored, the player goes to the deck's page.
     if (open) {
-      await tool.whenSaved();
-      router.push(deckUrl(open.code));
+      setChangesError(null);
+      const failure = await tool.saveRoundChanges(deck, placement);
+      if (failure === null) await tool.commitText(text, { placement, persist: false });
+      setCommitting(false);
+      if (failure === null) router.push(deckUrl(open.code));
+      else setChangesError(failure);
       return;
     }
+    const round = journey.snapshot();
+    const before = { text: tool.text, placement: tool.carriedPlacement() };
+    const outcome = await tool.commitText(text, { placement });
+    setCommitting(false);
+    if (!outcome.parsed) return;
+    beforeSave.current = round && outcome.analysis ? { ...before, round, savedKey: deckKey(outcome.analysis.deck) } : null;
     setMode("edit");
     setSaveAsked(true);
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -1139,7 +1168,7 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
     });
   }
 
-  /** Finish's Save after Buy saved a new deck: that deck is opened first, so the save writes to it, not to another. */
+  /** The round's Save after Buy saved a new deck: that deck is opened first, so the save writes to it, not to another. */
   function saveRound() {
     const saved = buyDeck.current;
     if (!tool.openDeck && saved && analysis && saved.commanders === commandersOf(analysis)) {
@@ -1150,25 +1179,58 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
     void commitJourney();
   }
 
+  /**
+   * Cancel on the name form: back to Upgrade, on the round as it was before Save, Undo included. A deck edited in the
+   * deckbuilder meanwhile keeps its edits instead.
+   */
+  async function cancelSave() {
+    setSaveAsked(false);
+    const held = beforeSave.current;
+    beforeSave.current = null;
+    if (!held || editorHandle.current?.hasPending() || !analysis || deckKey(analysis.deck) !== held.savedKey) {
+      backToUpgrade();
+      return;
+    }
+    journey.restoreNext(held.round);
+    // The deck bar's Save stays on screen until Upgrade is back; pressed meanwhile, its name form would vanish with it.
+    setCommitting(true);
+    await tool.commitText(held.text, { placement: held.placement });
+    setCommitting(false);
+    setMode("upgrade");
+  }
+
   const roundSave: RoundSave = tool.openDeck
     ? {
         kind: "open",
         deckName: tool.openDeck.name,
         onSaveChanges: () => void commitJourney(),
-        onSaveCopy: () => void saveCopy(),
+        onSaveCopy: () => {
+          setChangesError(null);
+          void saveCopy();
+        },
         copy,
+        changesError,
       }
     : { kind: "new", onSave: saveRound };
-  const roundBar = journey.state && (
-    <RoundBar
-      canUndo={journey.canUndo}
-      onUndo={journey.undo}
-      onStartOver={journey.restart}
-      save={roundSave}
-      busy={committing || tool.stale}
-      slotRef={setStatusSlot}
-    />
+  /** Start over goes back to the round's first step as it opens: on Review that is the overview. */
+  const startOver = () => {
+    fix.close();
+    journey.restart();
+  };
+  // Finish (phase `review`) shows the same controls in its own first sheet.
+  /** Review (phase `fix`) lays out its own two sheets, in place of the step's sheet and the Deck stats rail. */
+  const onReview = journey.state?.phase === "fix";
+  // Review has no step status, and no room kept for one, so its controls end flush with the sheet's edge.
+  const roundControls = journey.state && (
+    <RoundControls canUndo={journey.canUndo} onUndo={journey.undo} onStartOver={startOver} slotRef={onReview ? undefined : setStatusSlot} />
   );
+  /** Swap has two sheets of its own too: the pair, and Deck impact where the rail would be. */
+  const onSwap = journey.state?.phase === "replace";
+  /** A step that shows a pair with Deck impact, which the docked bar says below lg: Swap, and a correction. */
+  const comparing = onSwap || (onReview && fix.correction !== null);
+  /** The docked Deck stats bar: not over Review's overview, which says the same things. */
+  // Without stat targets there is no Deck stats, but Swap's pair still has its impact to show in the bar.
+  const statsDocked = (statsPanel !== null || swapImpact !== null) && !(onReview && fix.correction === null);
 
   // Whether the round's step on screen has its cards, so the opening shuffle can lift (a step that failed counts).
   const loadingStatus = (status: string) => status === "loading" || status === "idle";
@@ -1179,9 +1241,8 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
       ? !loadingStatus(tool.cut.status)
       : roundPhase === "add"
         ? !loadingStatus(journey.add.state.status)
-        : roundPhase === "fix"
-          ? !loadingStatus(fix.status)
-          : true);
+        : // Review's overview needs only the deck's stats, which the analysis gives: it waits for nothing.
+          true);
   // Lifted once, during render: a later step's loading has its own shuffle.
   if (openingRound && roundReady) setOpeningRound(false);
   // The deck bar (and the open deck's menu in it) is on screen only with an analysed deck outside a build or held round.
@@ -1238,13 +1299,12 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
             id="deck-build-heading"
             heading="Choose commander"
             slimArt
-            tour="build-start"
             aside="Pick any commander. Get a 100-card deck at your bracket and budget."
             intro={
               <>
                 {source.kind === "none" && (
                   <p className="text-sm text-muted-foreground">
-                    <Link href={buildImportHref} data-tour="build-start.import" className={cn(TEXT_LINK, "font-semibold")}>
+                    <Link href={buildImportHref} className={cn(TEXT_LINK, "font-semibold")}>
                       Import your collection
                     </Link>{" "}
                     to pick from commanders you own and build from your cards.
@@ -1253,66 +1313,63 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
               </>
             }
           >
-            <PageTour id="build-start" />
+            {startTourReady && <PageTour id="build-start" />}
             <div className="flex flex-col gap-3">
-              {tool.ownedOnly && (
-                <div data-tour="build-start.source">
-                  <SegmentedControl
-                    label="Which commanders to list"
-                    options={[
-                      { value: "owned", label: "From my collection" },
-                      { value: "any", label: "Any commander" },
-                    ]}
-                    value={pickFrom}
-                    onChange={(value) => {
-                      // The pick came from the other list; a fresh list starts a fresh pick.
-                      setPicked(null);
-                      setPickFrom(value);
-                    }}
-                  />
-                </div>
-              )}
-              {/* Keyed apart: the same div reused would keep the tour lighting it under the other step's text. */}
-              {picked ? (
-                <div key="picked" data-tour="build-start.picked">
+              {/* All there is to fill in, for the tour. */}
+              <div data-tour="build-start.form" className="flex flex-col gap-3">
+                {tool.ownedOnly && (
+                  <div>
+                    <SegmentedControl
+                      label="Which commanders to list"
+                      options={[
+                        { value: "owned", label: "From my collection" },
+                        { value: "any", label: "Any commander" },
+                      ]}
+                      value={pickFrom}
+                      onChange={(value) => {
+                        // The pick came from the other list; a fresh list starts a fresh pick.
+                        setPicked(null);
+                        setPickFrom(value);
+                      }}
+                    />
+                  </div>
+                )}
+                {picked ? (
                   <SelectedCommander commanders={picked} onChange={() => setPicked(null)} />
-                </div>
-              ) : (
-                // The collection offer takes focus while it is up; off again, the cursor goes back into the box.
-                <div key="picker" data-tour="build-start.commander">
+                ) : (
+                  // The collection offer takes focus while it is up; off again, the cursor goes back into the box.
                   <CommanderPicker
                     autoFocus={!offersCollection}
                     ownedOnly={pickFrom === "owned" ? (tool.ownedOnly ?? undefined) : undefined}
                     onPick={(card) => setPicked([card])}
                   />
-                </div>
-              )}
-              {/* A commander that can share the command zone opens a second field; Change on the plate clears both. */}
-              {picked?.length === 1 && picked[0]?.partner && (
-                <CommanderPicker
-                  key={picked[0].id}
-                  partnerFor={picked[0]}
-                  label={partnerFieldLabel[picked[0].partner].label}
-                  placeholder={partnerFieldLabel[picked[0].partner].placeholder}
-                  ownedOnly={pickFrom === "owned" ? (tool.ownedOnly ?? undefined) : undefined}
-                  onPick={(card) => setPicked((current) => (current?.length === 1 && current[0] ? [current[0], card] : current))}
+                )}
+                {/* A commander that can share the command zone opens a second field; Change on the plate clears both. */}
+                {picked?.length === 1 && picked[0]?.partner && (
+                  <CommanderPicker
+                    key={picked[0].id}
+                    partnerFor={picked[0]}
+                    label={partnerFieldLabel[picked[0].partner].label}
+                    placeholder={partnerFieldLabel[picked[0].partner].placeholder}
+                    ownedOnly={pickFrom === "owned" ? (tool.ownedOnly ?? undefined) : undefined}
+                    onPick={(card) => setPicked((current) => (current?.length === 1 && current[0] ? [current[0], card] : current))}
+                  />
+                )}
+                <StartSettings
+                  bracket={tool.startBracket}
+                  onBracket={tool.setStartBracket}
+                  competitive={{ on: tool.competitive, onChange: (on) => tool.changeCompetitive(on, { keepSavedDeck: true }) }}
+                  budget={tool.budget}
+                  onBudget={chooseBuildBudget}
+                  importHref={tool.ownedOnly ? null : buildImportHref}
+                  {...(tool.collectionMode === null ? {} : { collection: { on: collectionOn, onChange: chooseBuildCollection } })}
+                  tour="build-start"
                 />
-              )}
-              <StartSettings
-                bracket={tool.startBracket}
-                onBracket={tool.setStartBracket}
-                competitive={{ on: tool.competitive, onChange: (on) => tool.changeCompetitive(on, { keepSavedDeck: true }) }}
-                budget={tool.budget}
-                onBudget={chooseBuildBudget}
-                importHref={tool.ownedOnly ? null : buildImportHref}
-                {...(tool.collectionMode === null ? {} : { collection: { on: collectionOn, onChange: chooseBuildCollection } })}
-                tour="build-start"
-              />
+              </div>
               {/* The page's main action, so the seal. The Bracket and budget are read at the tap, so a change after the pick still counts. */}
               <button
                 type="button"
                 ref={buildButton}
-                data-tour="build-start.build"
                 className={cn(SEAL_BUTTON, "w-full disabled:pointer-events-none disabled:opacity-50 sm:w-auto sm:self-end")}
                 disabled={picked === null || capBlocksSpend(tool.budget)}
                 onClick={() => {
@@ -1334,13 +1391,12 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
           <PageHero
             id="deck-input-heading"
             heading="Upgrade a deck"
-            tour="deck-start"
             aside="Paste a Commander decklist. Get cards to add, cut and swap."
             intro={
               <>
                 {/* Phones go straight to the choice and the box: the heading says enough there. */}
                 <p className="max-sm:hidden">
-                  A link to a public Archidekt deck works too. We&apos;ll go through the deck a card at a time.
+                  A link to a public deck on {LINK_SITES_TEXT} works too. We&apos;ll go through the deck a card at a time.
                 </p>
                 {tool.showsRestoredDeck && (
                   <p className="text-sm text-muted-foreground">
@@ -1351,10 +1407,10 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
             }
           >
             <div className="flex flex-col gap-4">
-              <PageTour id="deck-start" />
+              {startTourReady && <PageTour id="deck-start" />}
               {tool.collectionMode === null && source.kind === "none" && (
                 <p className="text-sm text-muted-foreground">
-                  <Link href={collectionImportHref} data-tour="deck-start.import" className={cn(TEXT_LINK, "font-semibold")}>
+                  <Link href={collectionImportHref} className={cn(TEXT_LINK, "font-semibold")}>
                     Import your collection
                   </Link>{" "}
                   to upgrade with cards you own.
@@ -1368,79 +1424,25 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
                   void analyze();
                 }}
               >
-                <Label htmlFor={textHidden ? undefined : "decklist"} className="font-semibold">
-                  Decklist
-                </Label>
-                {!textHidden && (
-                  <Textarea
-                    id="decklist"
-                    data-tour="deck-start.paste"
-                    rows={DECKLIST_ROWS}
-                    value={tool.text}
-                    onChange={(e) => {
-                      tool.setText(e.target.value);
-                      deckLimit.clearError();
-                    }}
-                    onPaste={deckLimit.onPaste}
-                    maxLength={MAX_DECKLIST_CHARS}
-                    placeholder={PLACEHOLDER}
-                    spellCheck={false}
-                    autoCapitalize="off"
-                    autoCorrect="off"
-                    // Phones get a shorter box, so the choice, the box and Analyze share one screen.
-                    className={cn(IMPORT_TEXT_BOX, "bg-background/60 max-sm:min-h-0 max-sm:h-36")}
+                <DecklistInput id="decklist" input={decklist} busy={tool.parse.status === "loading"} tour="deck-start">
+                  <StartSettings
+                    bracket={tool.startBracket}
+                    onBracket={chooseStartBracket}
+                    competitive={{ on: tool.competitive, onChange: tool.changeCompetitive }}
+                    budget={tool.budget}
+                    onBudget={tool.changeBudget}
+                    importHref={tool.collectionMode === null ? collectionImportHref : null}
+                    bracketRef={bracketSelect}
+                    {...(tool.collectionMode === null ? {} : { collection: { on: collectionOn, onChange: chooseCollection } })}
+                    tour="deck-start"
                   />
-                )}
-                {!textHidden && <TextLimitCount length={tool.text.length} max={MAX_DECKLIST_CHARS} />}
-                {!textHidden && deckLimit.error && <ErrorText>{deckLimit.error}</ErrorText>}
-                <StartSettings
-                  bracket={tool.startBracket}
-                  onBracket={chooseStartBracket}
-                  competitive={{ on: tool.competitive, onChange: tool.changeCompetitive }}
-                  budget={tool.budget}
-                  onBudget={tool.changeBudget}
-                  importHref={tool.collectionMode === null ? collectionImportHref : null}
-                  bracketRef={bracketSelect}
-                  {...(tool.collectionMode === null ? {} : { collection: { on: collectionOn, onChange: chooseCollection } })}
-                  tour="deck-start"
-                />
-                {fileInBox ? (
-                  <LoadedFile
-                    name={fileInBox.name}
-                    lines={lineCount(fileInBox.text)}
-                    textShown={fileTextShown}
-                    onToggleText={() => setFileTextShown((shown) => !shown)}
-                    onRemove={() => {
-                      tool.setText("");
-                      setDeckFile(null);
-                    }}
-                    disabled={tool.parse.status === "loading"}
-                  />
-                ) : (
-                  // A CSV deck export collapses to quantity and name: a deck is oracle-level, so the printing is noise.
-                  <div data-tour="deck-start.file">
-                    <FileDrop
-                      note=".csv or .txt from ManaBox, Moxfield, Archidekt or TCGplayer."
-                      maxBytes={MAX_DECK_FILE_BYTES}
-                      disabled={tool.parse.status === "loading"}
-                      onFile={(contents, name) => {
-                        const text = decklistFromFile(contents);
-                        if (text.length > MAX_DECKLIST_CHARS) return charLimitError(MAX_DECKLIST_CHARS);
-                        deckLimit.clearError();
-                        tool.setText(text);
-                        setDeckFile({ name, text });
-                        setFileTextShown(false);
-                      }}
-                    />
-                  </div>
-                )}
+                </DecklistInput>
                 <div className="flex flex-wrap gap-2">
                   <Button
                     type="submit"
                     size="lg"
                     className="lit"
-                    data-tour="deck-start.go"
-                    disabled={!tool.text.trim() || tool.parse.status === "loading" || capBlocksSpend(tool.budget)}
+                    disabled={!tool.text.trim() || decklist.refusedLink || tool.parse.status === "loading" || capBlocksSpend(tool.budget)}
                   >
                     {tool.parse.status === "loading" ? "Reading decklist…" : "Analyze deck"}
                   </Button>
@@ -1449,7 +1451,7 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
                       type="button"
                       size="lg"
                       variant="outline"
-                      disabled={!tool.text.trim() || tool.parse.status === "loading"}
+                      disabled={!tool.text.trim() || decklist.refusedLink || tool.parse.status === "loading"}
                       onClick={() => void fitToCollection()}
                     >
                       Fit it to my collection
@@ -1501,7 +1503,7 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
           <p className="text-sm text-muted-foreground">
             Imported from{" "}
             <a href={tool.importedFrom.url} target="_blank" rel="noreferrer" className={TEXT_LINK}>
-              Archidekt
+              {SHARE_SITE_NAMES[tool.importedFrom.source]}
             </a>
             . Edit the decklist to change it here.
           </p>
@@ -1512,8 +1514,11 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
             <PanelError message={tool.parse.message} />
           </Sheet>
         )}
+        {tool.unresolvedLines.length > 0 && (
+          <LineFixList key={tool.round} lines={tool.unresolvedLines} onSettled={settleLines} outdated={tool.linesOutdated} />
+        )}
         <ResolutionIssues
-          unresolved={tool.unresolvedLines}
+          skipped={tool.skippedLines}
           issues={analysis?.issues ?? []}
           hideIssues={Boolean(analysis && (context || pickingCommander))}
         />
@@ -1570,6 +1575,7 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
                       router.push(deckUrl(deck.code));
                     }}
                     defaultOpen={saveAsked}
+                    disabled={committing}
                     original={tool.original}
                     beforeSave={async () => (editorHandle.current ? editorHandle.current.flush() : null)}
                     collection={source}
@@ -1579,10 +1585,7 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
                     competitive={tool.competitive}
                     printingsFor={tool.printingsFor}
                     placementFor={tool.placementFor}
-                    onCancel={() => {
-                      setSaveAsked(false);
-                      backToUpgrade();
-                    }}
+                    onCancel={() => void cancelSave()}
                   />
                 ) : undefined
               }
@@ -1591,73 +1594,129 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
             {mode === "upgrade" ? (
               journey.state && (
                 <StatPreviewProvider onChange={setStatPreview} chipsFor={chipsFor}>
+                  {/* While a round is on screen the site alert stands still, and News is hidden. */}
+                  <DeckWorkspaceMark />
                   <StepStatusSlot value={statusSlot}>
-                    {/* Finish carries its own Deck stats sheet, so from lg the rail steps aside there and the result takes the width. */}
-                    <div className={cn(statsPanel && [DECK_STATS_DOCK, journey.state.phase !== "review" && WITH_STATS_RAIL])}>
+                    {/* Finish carries its own Deck stats sheet, Review is one and Swap has Deck impact: from lg the rail steps
+                        aside on all three. */}
+                    <div
+                      className={cn(
+                        statsDocked && DECK_STATS_DOCK,
+                        statsPanel && !onReview && !onSwap && journey.state.phase !== "review" && WITH_STATS_RAIL,
+                      )}
+                    >
                       {/* scroll-mt clears the sticky deck bar when "Pick cuts" brings the steps back into view. */}
                       <div id={STEPS_ID} className={ROUND_COLUMN}>
-                        {/* Paper sheets on the wood, one per section: the steps, the step (with this round's controls), the collection offer. */}
-                        <Sheet as="div" padding="compact" inset className="flex flex-col gap-3">
-                          <div className="flex items-center gap-2">
-                            {/* The steps grow to fill the row, sharing it only with the view toggle where a step has one. */}
-                            <div className="min-w-0 flex-1">
+                        {/* Paper sheets on the wood, one per section: the tabs with Save, then the step (with this round's controls). */}
+                        <Sheet as="div" padding="bar" inset className="flex flex-col gap-2">
+                          {/* The tabs share the row's start. Save wraps under them only on screens narrower than 360 px. */}
+                          <div className="flex flex-wrap items-center gap-2">
+                            <div className="min-w-0 flex-auto">
                               <JourneyStepper
                                 phases={journey.phases}
                                 phase={journey.state.phase}
                                 canOpen={journey.stepper.canOpen}
                                 onSelect={journey.stepper.select}
-                                save={{ save: roundSave, busy: committing || tool.stale }}
                               />
                             </div>
-                            {/* Fix and Finish have one view, so no toggle: their steps take the whole row. */}
                             {hasViews(journey.state.phase) && <ViewToggle view={view} onChange={changeView} />}
+                            <RoundSaveButton save={roundSave} busy={committing || tool.stale} />
                           </div>
+                          <CopySaveStatus save={roundSave} />
                         </Sheet>
-                        {journey.state.phase !== "review" && (
-                          <Sheet as="div" padding="compact" inset className="flex flex-col gap-3">
-                            {/* Fix and Swap set the round's controls apart from the pair below with a seam. */}
-                            {journey.state.phase === "fix" || journey.state.phase === "replace" ? (
-                              <div className="border-b border-seam pb-2">{roundBar}</div>
-                            ) : (
-                              roundBar
-                            )}
-                            {journey.state.phase === "cut" && (
-                              <CutPhase
-                                journey={journey}
-                                cutState={tool.cut}
-                                view={view}
-                                deckGroups={deckGroups}
-                                trim={deckStats && analysis ? { stats: deckStats.stats, cardRoles: analysis.cardRoles } : undefined}
-                                onShowList={() => changeView("list")}
-                              />
-                            )}
-                            {journey.state.phase === "add" && (
-                              <AddPhase
-                                journey={journey}
-                                view={view}
-                                roles={deckStats?.stats.filter((stat) => stat.group === "roles") ?? []}
-                                onShowUnowned={() => tool.changeCollectionMode("first")}
-                                uploadHref={
-                                  (signedIn
-                                    ? `${collectionImportHref}&ifEmpty=1`
-                                    : `/sign-in?next=${encodeURIComponent(`${collectionImportHref}&ifEmpty=1`)}`) as Route
-                                }
-                              />
-                            )}
-                            {journey.state.phase === "fix" && (
-                              <FixPhase journey={journey} fix={fix} hasCollection={journey.add.hasCollection} />
-                            )}
-                            {journey.state.phase === "replace" && (
-                              <ReplacePhase journey={journey} view={view} commanderKeyId={analysis.commanderKey.id} />
-                            )}
-                            {context && isTournament(context.bracket, context.competitive) && journey.state.phase !== "cut" && (
-                              <TopDeckCredit />
-                            )}
-                          </Sheet>
+                        {onReview && (
+                          <FixPhase
+                            journey={journey}
+                            fix={fix}
+                            analysis={analysis}
+                            report={deckStats}
+                            hasCollection={journey.add.hasCollection}
+                            controls={roundControls}
+                            combosAction={combosAction}
+                            money={statsPanel?.money ?? null}
+                            onFind={openCorrection}
+                            impact={swapImpact}
+                            onAllStats={statsPanel && (() => setStatsSheet("stats"))}
+                          />
                         )}
-                        {/* Players who came with only a list are offered their collection at every step but Finish, where the deck bar's Add collection is the one offer. */}
-                        {source.kind === "none" && journey.state.phase !== "review" && (
-                          <CollectionNudge href={collectionImportHref} step={journey.state.phase} />
+                        {journey.state.phase !== "review" && journey.state.phase !== "fix" && (
+                          // Swap sets the step's sheet beside Deck impact, as Review's two sheets sit.
+                          <div className={onSwap ? SIDE_SHEETS : "contents"}>
+                            <Sheet
+                              as="div"
+                              padding="compact"
+                              inset
+                              className={cn("flex min-w-0 flex-col gap-3", onSwap && "short-phone:gap-2")}
+                            >
+                              {onSwap ? (
+                                // As on a correction: from lg the pair's heading takes the left of the controls' row, to keep
+                                // the height. Below it, a seam sets the controls apart from the pair. The rule under the
+                                // heading is the step's progress.
+                                <div
+                                  className={cn(
+                                    "flex flex-col gap-3 lg:grid lg:grid-cols-[minmax(0,1fr)_auto] lg:items-start lg:gap-x-4",
+                                    // The list view deals its heading with the pair, so there is none here to rule off.
+                                    view === "swipe" && "short-phone:gap-2 lg:gap-y-2",
+                                  )}
+                                >
+                                  <div className="border-b border-seam pb-2 lg:col-start-2 lg:row-start-1 lg:border-b-0 lg:pb-0">
+                                    {roundControls}
+                                  </div>
+                                  <div ref={setHeadingSlot} className="min-w-0 empty:hidden lg:col-start-1 lg:row-start-1" />
+                                  {view === "swipe" && (
+                                    <div className="lg:col-span-2">
+                                      <SwapProgress journey={journey} />
+                                    </div>
+                                  )}
+                                </div>
+                              ) : (
+                                roundControls
+                              )}
+                              {journey.state.phase === "cut" && (
+                                <CutPhase
+                                  journey={journey}
+                                  cutState={tool.cut}
+                                  view={view}
+                                  deckGroups={deckGroups}
+                                  trim={deckStats && analysis ? { stats: deckStats.stats, cardRoles: analysis.cardRoles } : undefined}
+                                  onShowList={() => changeView("list")}
+                                />
+                              )}
+                              {journey.state.phase === "add" && (
+                                <AddPhase
+                                  journey={journey}
+                                  view={view}
+                                  roles={deckStats?.stats.filter((stat) => stat.group === "roles") ?? []}
+                                  onShowUnowned={() => tool.changeCollectionMode("first")}
+                                  uploadHref={
+                                    (signedIn
+                                      ? `${collectionImportHref}&ifEmpty=1`
+                                      : `/sign-in?next=${encodeURIComponent(`${collectionImportHref}&ifEmpty=1`)}`) as Route
+                                  }
+                                />
+                              )}
+                              {onSwap && (
+                                <ReplacePhase
+                                  journey={journey}
+                                  view={view}
+                                  analysis={analysis}
+                                  report={deckStats}
+                                  // The list deals a card among its tiles, so there the heading stays with the pair.
+                                  headingSlot={view === "swipe" ? headingSlot : null}
+                                />
+                              )}
+                              {context && isTournament(context.bracket, context.competitive) && journey.state.phase !== "cut" && (
+                                <TopDeckCredit />
+                              )}
+                            </Sheet>
+                            {onSwap && (
+                              <SwapSide
+                                impact={swapImpact}
+                                listView={view === "list"}
+                                onAllStats={statsPanel && (() => setStatsSheet("stats"))}
+                              />
+                            )}
+                          </div>
                         )}
                         {journey.state.phase === "review" && (
                           <ReviewPhase
@@ -1665,7 +1724,6 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
                             report={deckStats}
                             busy={committing}
                             stale={tool.stale}
-                            save={roundSave}
                             fix={fix}
                             choices={tool.statChoices}
                             onChoice={tool.setStatChoice}
@@ -1676,11 +1734,19 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
                           />
                         )}
                       </div>
-                      {statsPanel && (
-                        <>
-                          {journey.state.phase !== "review" && <DeckStatsRail className="hidden lg:flex" {...statsPanel} />}
-                          <DeckStatsFooter className="lg:hidden" dock="lg" {...statsPanel} />
-                        </>
+                      {statsPanel && journey.state.phase !== "review" && !onReview && !onSwap && (
+                        <DeckStatsRail className="hidden lg:flex" {...statsPanel} />
+                      )}
+                      {statsDocked && (
+                        <DeckStatsFooter
+                          className="lg:hidden"
+                          dock="lg"
+                          comparing={comparing}
+                          impact={swapImpact}
+                          view={statsSheet}
+                          onViewChange={setStatsSheet}
+                          stats={statsPanel}
+                        />
                       )}
                     </div>
                   </StepStatusSlot>

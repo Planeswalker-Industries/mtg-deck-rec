@@ -530,31 +530,34 @@ export type Database = {
       }
       collection_import_rows: {
         Row: {
-          card_id: number
+          card_id: number | null
           condition: string
           finish: string
           import_id: number
           lang: string
           printing_id: string | null
           quantity: number
+          token_printing_id: string | null
         }
         Insert: {
-          card_id: number
+          card_id?: number | null
           condition: string
           finish: string
           import_id: number
           lang: string
           printing_id?: string | null
           quantity: number
+          token_printing_id?: string | null
         }
         Update: {
-          card_id?: number
+          card_id?: number | null
           condition?: string
           finish?: string
           import_id?: number
           lang?: string
           printing_id?: string | null
           quantity?: number
+          token_printing_id?: string | null
         }
         Relationships: [
           {
@@ -755,6 +758,47 @@ export type Database = {
           user_id?: string
         }
         Relationships: []
+      }
+      collection_tokens: {
+        Row: {
+          condition: string
+          finish: string
+          id: number
+          lang: string
+          quantity: number
+          token_printing_id: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          condition: string
+          finish: string
+          id?: never
+          lang: string
+          quantity: number
+          token_printing_id: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          condition?: string
+          finish?: string
+          id?: never
+          lang?: string
+          quantity?: number
+          token_printing_id?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "collection_tokens_token_printing_id_fkey"
+            columns: ["token_printing_id"]
+            isOneToOne: false
+            referencedRelation: "token_printings"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       commander_band_stats: {
         Row: {
@@ -2020,6 +2064,8 @@ export type Database = {
           created_at: string
           display_name: string | null
           id: string
+          tours_on: boolean | null
+          tours_seen: string[]
           updated_at: string
         }
         Insert: {
@@ -2028,6 +2074,8 @@ export type Database = {
           created_at?: string
           display_name?: string | null
           id: string
+          tours_on?: boolean | null
+          tours_seen?: string[]
           updated_at?: string
         }
         Update: {
@@ -2036,6 +2084,8 @@ export type Database = {
           created_at?: string
           display_name?: string | null
           id?: string
+          tours_on?: boolean | null
+          tours_seen?: string[]
           updated_at?: string
         }
         Relationships: []
@@ -2605,6 +2655,45 @@ export type Database = {
         }
         Relationships: []
       }
+      token_printings: {
+        Row: {
+          collector_number: string
+          content_hash: string
+          deleted_at: string | null
+          finishes: string[]
+          id: string
+          images: Json
+          name: string
+          set_code: string
+          tcgplayer_id: number | null
+          type_line: string
+        }
+        Insert: {
+          collector_number: string
+          content_hash: string
+          deleted_at?: string | null
+          finishes: string[]
+          id: string
+          images: Json
+          name: string
+          set_code: string
+          tcgplayer_id?: number | null
+          type_line: string
+        }
+        Update: {
+          collector_number?: string
+          content_hash?: string
+          deleted_at?: string | null
+          finishes?: string[]
+          id?: string
+          images?: Json
+          name?: string
+          set_code?: string
+          tcgplayer_id?: number | null
+          type_line?: string
+        }
+        Relationships: []
+      }
       worker_requests: {
         Row: {
           duty: string
@@ -2684,6 +2773,7 @@ export type Database = {
         }
         Returns: string
       }
+      add_my_tours_seen: { Args: { p_ids: string[] }; Returns: undefined }
       admin_alerts_claim_digest: { Args: never; Returns: boolean }
       admin_alerts_collect: {
         Args: never
@@ -3156,6 +3246,7 @@ export type Database = {
           printing_id: string
         }[]
       }
+      collection_tokens_of: { Args: { p_user_id: string }; Returns: Json }
       commander_collector_online: { Args: never; Returns: boolean }
       commander_request_config: { Args: never; Returns: Json }
       commander_request_json: {
@@ -3310,6 +3401,7 @@ export type Database = {
       my_collection_art: { Args: never; Returns: Json }
       my_collection_entries: { Args: never; Returns: Json }
       my_collection_sharing: { Args: never; Returns: Json }
+      my_collection_tokens: { Args: never; Returns: Json }
       my_collection_totals: { Args: never; Returns: Json }
       my_deck_budget: { Args: { p_deck_id: string }; Returns: Json }
       my_owned_card_ids: { Args: never; Returns: number[] }
@@ -3592,6 +3684,7 @@ export type Database = {
         Args: { p_card_id: number; p_printing_id: string }
         Returns: undefined
       }
+      set_my_tours_on: { Args: { p_on: boolean }; Returns: undefined }
       shared_collection: { Args: { p_code: string }; Returns: Json }
       start_collection_import: {
         Args: { p_mode: string; p_source_app: string }

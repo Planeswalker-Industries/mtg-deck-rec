@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { looksLikeCsv, parseCsv } from './csv';
+import { looksLikeCsv, parseCsv, parseCsvExport } from './csv';
 
 describe('parseCsv', () => {
   it('reads plain rows', () => {
@@ -43,11 +43,35 @@ describe('parseCsv', () => {
   });
 });
 
+describe('parseCsvExport', () => {
+  const ROWS = [
+    ['Name', 'Quantity'],
+    ['Page, Loose Leaf', '2'],
+  ];
+
+  it('takes the delimiter from the header row', () => {
+    expect(parseCsvExport('Name,Quantity\n"Page, Loose Leaf",2')).toEqual(ROWS);
+    expect(parseCsvExport('Name;Quantity\nPage, Loose Leaf;2')).toEqual(ROWS);
+    expect(parseCsvExport('Name\tQuantity\nPage, Loose Leaf\t2')).toEqual(ROWS);
+  });
+
+  it('skips a sep= line, quoted or not', () => {
+    expect(parseCsvExport('"sep=,"\r\nName,Quantity\r\n"Page, Loose Leaf",2\r\n')).toEqual(ROWS);
+    expect(parseCsvExport('\uFEFFsep=;\nName;Quantity\nPage, Loose Leaf;2')).toEqual(ROWS);
+  });
+});
+
 describe('looksLikeCsv', () => {
   const known = (f: string) => ['name', 'quantity', 'set code'].includes(f.trim().toLowerCase());
 
   it('recognises a header row', () => {
     expect(looksLikeCsv('Name,Set code,Quantity\nSol Ring,C21,4', known)).toBe(true);
+  });
+
+  it('recognises semicolons, tabs and a sep= line above the header', () => {
+    expect(looksLikeCsv('Name;Quantity\nSol Ring;4', known)).toBe(true);
+    expect(looksLikeCsv('Name\tQuantity\nSol Ring\t4', known)).toBe(true);
+    expect(looksLikeCsv('"sep=,"\nName,Quantity\nSol Ring,4', known)).toBe(true);
   });
 
   it('does not mistake a decklist for a CSV, even with a comma in a card name', () => {

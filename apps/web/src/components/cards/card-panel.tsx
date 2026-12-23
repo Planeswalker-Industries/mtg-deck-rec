@@ -165,20 +165,19 @@ export function DecisionButtons({
   pass,
   accept,
   disabled = false,
-  tour,
 }: {
-  /** The screen's tour id: the two buttons together carry `<tour>.decide`. */
-  tour?: string | undefined;
   tone: DecisionTone;
-  pass: { word: string; label: string; icon?: LucideIcon; onClick: () => void };
+  /** `icon: null` draws none, where a card's name needs the room. */
+  pass: { word: string; label: string; icon?: LucideIcon | null; onClick: () => void };
   accept: { word: string; label: string; icon?: LucideIcon; onClick: () => void };
   disabled?: boolean;
 }) {
-  const PassIcon = pass.icon ?? X;
+  const PassIcon = pass.icon === null ? null : (pass.icon ?? X);
   const AcceptIcon = accept.icon ?? Check;
-  const base = `${FOCUS_RING} flex h-12 items-center justify-center gap-2 rounded-lg text-base font-semibold transition-colors disabled:opacity-40`;
+  // min-w-0: a button named for a card truncates the name rather than widen its column.
+  const base = `${FOCUS_RING} flex min-w-0 h-12 items-center justify-center gap-2 rounded-lg text-base font-semibold transition-colors disabled:opacity-40`;
   return (
-    <div data-tour={tour && `${tour}.decide`} className="grid grid-cols-2 gap-2">
+    <div className="grid grid-cols-2 gap-2">
       <button
         type="button"
         aria-label={pass.label}
@@ -187,8 +186,8 @@ export function DecisionButtons({
         onClick={pass.onClick}
         className={cn(base, "border-2 border-primary/70 text-primary hover:bg-primary/10")}
       >
-        <PassIcon aria-hidden className="size-5" strokeWidth={2.75} />
-        {pass.word}
+        {PassIcon && <PassIcon aria-hidden className="size-5 shrink-0" strokeWidth={2.75} />}
+        <span className="truncate">{pass.word}</span>
       </button>
       <button
         type="button"
@@ -198,8 +197,8 @@ export function DecisionButtons({
         onClick={accept.onClick}
         className={cn(base, ACCEPT_FILL[tone])}
       >
-        <AcceptIcon aria-hidden className="size-5" strokeWidth={2.75} />
-        {accept.word}
+        <AcceptIcon aria-hidden className="size-5 shrink-0" strokeWidth={2.75} />
+        <span className="truncate">{accept.word}</span>
       </button>
     </div>
   );

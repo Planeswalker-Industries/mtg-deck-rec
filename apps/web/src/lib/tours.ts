@@ -2,6 +2,8 @@
  * The first-time tours: one list of steps per page (or per screen inside one). A step names its element only by the
  * `data-tour` id on that element and holds what the bubble says; the overlay measures the element live, so a tour
  * follows the page as it changes. Pages start their tour with `<PageTour id>`.
+ *
+ * No imports from the app: `tours.test.mjs` reads this file with plain Node.
  */
 
 /**
@@ -18,421 +20,202 @@ export interface TourTarget {
   prompt?: TourPrompt;
 }
 
-export interface TourStep extends TourTarget {
+/**
+ * The line a tour opens on: what this section is, and why. The bubble sits in the middle of a fully dimmed screen, lights
+ * nothing and waits for nothing on the page, only for a dialog or a loading shuffle to go.
+ */
+export interface WelcomeStep {
+  centred: true;
+  prompt: "read";
+  text: string;
+}
+
+/** A step that lights an area of the page and says how. */
+export interface AreaStep extends TourTarget {
+  centred?: never;
   prompt: TourPrompt;
   /** Which way a swipe step's arrow points. */
   swipe?: "horizontal" | "up";
   /**
-   * A page's opening line: the bubble sits in the middle of a fully dimmed screen, lighting nothing. Its target only
-   * says the page is there (the step waits for it); a centred step is always a read.
+   * For something only some decks show (Review's list of what to fix): passed over at once when it isn't on the page, and
+   * left out of the bubble's count. Any other step waits a moment for its element, which may still be loading.
    */
-  centred?: boolean;
+  optional?: true;
   /**
-   * Stand-ins for a screen that shows something else in the target's place (a link where a toggle needs a
-   * collection): the first one on the page lights instead, with its own text.
+   * Stand-ins for a page in another state (no collection, nothing to buy): the first one on the page lights instead, with
+   * its own text.
    */
   otherwise?: readonly TourTarget[];
 }
 
-/** A tour's id, also its key in the seen list. Narrowed to a union as tours are added. */
+export type TourStep = WelcomeStep | AreaStep;
+
+/** A tour's id, also its key in the seen list, in the browser and on the account. */
 export type TourId = string;
 
-// Every tour's text puts its key words in capitals, as a game would (owner, 2026-11-24): the things the player
-// handles (DECK, COMMANDER, BRACKET, COLLECTION), what they do (TAP, SWIPE, EDIT, SAVE, NEXT, BACK) and the names of
-// steps, buttons and pips (ADD, CUT, FIX, SWAP, FINISH, ALL, SKIP, DECK SHORTAGE PIPS).
+/**
+ * The most steps a tour may have, optional ones counted, so no path through one is longer (owner, 2026-12-23): past
+ * three, players press Skip and miss them all. `tours.test.mjs` checks every tour.
+ */
+export const MAX_TOUR_STEPS = 3;
+
+// Every tour has one shape (owner, 2026-12-23): a centred welcome that says what the section is and why, then at most two
+// steps that light a general area and say how, in a sentence or two. Nothing on plain controls (a select, a label, Save),
+// and a page that explains itself gets no tour.
+//
+// An id is kept for good: a player's seen list holds it, so a reworded or shorter tour stays seen, and a renamed one would
+// show again. Retired ids, never to be reused: journey, finish, collection, fix (2026-12-23).
+//
+// The text puts its key words in capitals, as a game would (owner, 2026-11-24): the things the player handles (DECK,
+// COMMANDER, BRACKET, COLLECTION), what they do (TAP, SWIPE, PASTE) and the names of steps, panels, buttons and pips (ADD,
+// CUT, REVIEW, SWAP, SKIP, KEEP, DECK IMPACT, TARGET RANGE).
+
+/** The opening line of a tour. */
+const welcome = (text: string): WelcomeStep => ({ centred: true, prompt: "read", text });
 
 /**
- * The build start (Choose commander), approved by the owner 2026-11-24. Like every tour, top to bottom: the highest
- * element that needs explaining first.
+ * The budget, on both start pages. $0 is about the player's own cards, so it is said only while the page builds from them
+ * (`StartSettings` stamps `budget` then, `budget-any` otherwise).
  */
+const budget = (tour: string) =>
+  ({
+    target: `${tour}.budget`,
+    prompt: "read",
+    text: "A $0 BUDGET means we only use your COLLECTION. An empty field means NO LIMIT.",
+  }) as const satisfies AreaStep;
+
+/** The build start (Choose commander). */
 const BUILD_START: readonly TourStep[] = [
-  { target: "build-start.heading", prompt: "read", text: "So you want to BUILD a COMMANDER DECK, huh?" },
-  { target: "build-start.heading", prompt: "read", text: "Well, you've come to the right place." },
+  welcome(
+    "Welcome to BUILD! Here you'll choose your COMMANDER, BRACKET, & BUDGET. Then, we'll build a deck before customizing it to your preference.",
+  ),
   {
-    target: "build-start.source",
+    target: "build-start.form",
     prompt: "read",
-    text: "First, choose: COMMANDERS from your COLLECTION, or any COMMANDER ever printed.",
-    otherwise: [
-      {
-        target: "build-start.import",
-        text: "Want to BUILD from cards you own? IMPORT your COLLECTION first. Otherwise we use any card ever printed.",
-      },
-    ],
+    text: "Fill the info out here. If you don't know what brackets are, we recommend 3!",
   },
-  {
-    target: "build-start.commander",
-    prompt: "read",
-    text: "Then type part of your COMMANDER's name and pick it.",
-    otherwise: [{ target: "build-start.picked", text: "Here's your COMMANDER. TAP CHANGE to pick another." }],
-  },
-  {
-    target: "build-start.bracket",
-    prompt: "read",
-    text: "Set how strong the DECK should be. If you don't know what BRACKETS are, pick 3!",
-  },
-  {
-    target: "build-start.collection",
-    prompt: "read",
-    text: "USE MY COLLECTION on: we BUILD from cards you own first. Off: from any card, handy for a friend's DECK.",
-  },
-  {
-    target: "build-start.budget",
-    prompt: "read",
-    text: "Don't want a $10,000 DECK? No problem. Just set your MAX PER CARD and MAX TO SPEND. Every card stays under your per-card limit. Your budget is your max out of pocket you'd be willing to spend to improve or build your deck.",
-  },
-  { target: "build-start.build", prompt: "tap", text: "Once you're ready, TAP this BUILD button and we're off to the races!" },
+  { ...budget("build-start"), otherwise: [{ target: "build-start.budget-any", text: "An empty BUDGET field means NO LIMIT." }] },
 ];
 
-/** The paste screen (Upgrade a deck), approved by the owner 2026-11-24. */
+/** The paste screen (Upgrade a deck). */
 const DECK_START: readonly TourStep[] = [
-  { target: "deck-start.heading", prompt: "read", text: "Got a DECK already? Let's make it better." },
-  {
-    target: "deck-start.import",
-    prompt: "read",
-    text: "IMPORT your COLLECTION and improve your DECK with the cards you already own!",
-  },
+  welcome("Welcome to UPGRADE! Bring a DECK you already have. We'll find what to ADD, CUT and SWAP."),
   {
     target: "deck-start.paste",
     prompt: "read",
-    text: "PASTE your decklist here. A list from any site works: ManaBox, Archidekt, Moxfield, Notepad. Whatever!",
+    text: "PASTE your list or a link here. Not sure how? WHERE IS IT FROM? shows the steps for each site.",
   },
-  {
-    target: "deck-start.bracket",
-    prompt: "tap",
-    text: "Set how strong you want your DECK to be. If you don't know what BRACKETS are, pick 3!",
-  },
-  {
-    target: "deck-start.collection",
-    prompt: "read",
-    text: "USE MY COLLECTION on: we upgrade with cards you own first. Off: the best cards out there, owned or not.",
-  },
-  {
-    target: "deck-start.budget",
-    prompt: "read",
-    text: "Set a MAX PER CARD and a MAX TO SPEND. We never suggest a card above the first, and the cards we ADD never top the second.",
-  },
-  { target: "deck-start.budget", prompt: "read", text: "Set them both to ZERO and we'll only use cards you own." },
-  { target: "deck-start.budget", prompt: "read", text: "Leave them blank and the sky's the limit brother!" },
-  {
-    target: "deck-start.file",
-    prompt: "read",
-    text: "Apps like ManaBox let you export a DECK as a CSV file. DROP it here and we'll load it in automatically!",
-  },
-  {
-    target: "deck-start.go",
-    prompt: "tap",
-    text: "Once your list is in, TAP ANALYZE DECK. No list handy? Try the app out with our SAMPLE DECK.",
-  },
+  // Without a collection the fields already say "No limit", so there is nothing left to tell.
+  { ...budget("deck-start"), optional: true },
 ];
 
-/** The built deck, top to bottom with NEXT STEPS last (it ends the tour), approved by the owner 2026-11-25. */
+/** The built deck: its three ways on. With every card owned there is no Buy to speak of. */
 const BUILD_RESULT: readonly TourStep[] = [
-  { target: "build-result.list", prompt: "read", text: "Here's your new DECK, sorted by type. TAP any CARD to see it up close." },
+  welcome("Here's your new DECK! It's a starting point, so next we'll tune it to your taste."),
   {
-    target: "build-result.buy",
+    target: "build-result.actions",
     prompt: "read",
-    text: "If your deck is missing a few cards, you can TAP this button to help support the site. We've got all your favorite singles sellers available :)",
-  },
-  {
-    target: "build-result.tune",
-    prompt: "tap",
-    text: "This is just a starting point. Let's take it to the next level! TAP here and we'll fine tune this DECK into a monster for the pod!",
+    text: "NEXT STEPS shows what to improve. Happy already? BUY it or save it for later.",
+    otherwise: [{ target: "build-result.actions-owned", text: "NEXT STEPS shows what to improve. Happy already? Save it for later." }],
   },
 ];
 
-/** The journey tour's line on the steps, before it names the one to tap. */
-const JOURNEY_STEPS = "Your DECK Journey runs left to right, one step at a time.";
-
-/**
- * The journey page's opening (centred line and deck bar reworded by the owner 2026-12-02): the opening line, the deck bar, then the step the round starts on, lit
- * alone in the stepper (the current tab carries `journey.step.<phase>`). Tapping it hands over to that step's tour.
- */
-const JOURNEY: readonly TourStep[] = [
-  { target: "journey.bar", prompt: "read", centred: true, text: "Time to level this deck up!" },
-  {
-    target: "journey.bar",
-    prompt: "read",
-    text: "Up here you'll see a little pencil icon you can tap to swap out for a different commander.",
-  },
-  {
-    target: "journey.step.add",
-    prompt: "tap",
-    text: `${JOURNEY_STEPS} TAP ADD to start!`,
-    otherwise: [
-      { target: "journey.step.cut", text: `${JOURNEY_STEPS} TAP CUT to start!` },
-      { target: "journey.step.fix", text: `${JOURNEY_STEPS} TAP FIX to start!` },
-    ],
-  },
-];
-
-/** Add's swipe view, approved by the owner 2026-11-24. Its first card has STAT CHANGE PIPS (`AddPhase`). */
+/** Add's swipe view. Its first card has pips (`AddPhase`). A deck short of nothing has no shortage pips. */
 const ADD: readonly TourStep[] = [
+  welcome("Welcome to ADD! Your DECK is under 100 cards, so let's fill the gaps."),
   {
     target: "add.roles",
     prompt: "read",
-    text: "NICE! These are your DECK SHORTAGE PIPS. They show where your DECK falls short.",
+    optional: true,
+    text: "These show what your DECK needs. TAP one to see only those cards.",
   },
   {
-    target: "add.roles",
-    prompt: "tap",
-    text: "Ramp 5/10 means it runs 5 of the 10 it should. TAP one to see only those cards.",
-  },
-  { target: "add.all", prompt: "tap", text: "TAP ALL to see every card again." },
-  {
-    target: "add.card",
+    target: "add.swipe",
     prompt: "swipe",
     swipe: "horizontal",
-    text: "Here's a card DECKS like yours run. SWIPE to see more and pick your favorites!",
+    text: "SWIPE to browse, then ADD or SKIP. The pips show what the card changes: green is GOOD, red not so much.",
+    otherwise: [{ target: "add.swipe-plain", text: "SWIPE to browse, then ADD or SKIP." }],
   },
-  {
-    target: "add.chips",
-    prompt: "read",
-    text: "These are your STAT CHANGE PIPS. They show how ADDING this card changes your DECK.",
-  },
-  { target: "add.chips", prompt: "read", text: "Green is GOOD! Red, not so much." },
-  { target: "add.decide", prompt: "tap", text: "TAP ADD to put it in your DECK, or SKIP to pass on it!" },
 ];
 
-/**
- * Cut's swipe view, approved by the owner 2026-11-24: the deck's count up in the stepper, then the card, its reason,
- * its pips and its buttons. Its first card has STAT CHANGE PIPS (`CutPhase`).
- */
+/** Cut's swipe view. Its first card has pips (`CutPhase`). */
 const CUT: readonly TourStep[] = [
+  welcome("Welcome to CUT! Your DECK is over 100 cards, so let's trim it."),
   {
-    target: "cut.count",
-    prompt: "read",
-    text: "Woah there! Looks like you've got TOO MANY cards! This count shows how far over you are.",
-  },
-  {
-    target: "cut.card",
+    target: "cut.swipe",
     prompt: "swipe",
     swipe: "horizontal",
-    text: "I recommend we CUT this card here. If you disagree, SWIPE to see other CUT candidates!",
-  },
-  { target: "cut.why", prompt: "read", text: "The note on the card says WHY it's up for the CUT." },
-  {
-    target: "cut.chips",
-    prompt: "read",
-    text: "Remember these? They're back! RED is BAD. GREEN is GOOD!",
-  },
-  {
-    target: "cut.decide",
-    prompt: "tap",
-    text: "Instead of a SWIPE, you can always TAP these buttons down here.",
+    text: "SWIPE to browse, then KEEP or CUT. The pips show what changes: green is GOOD, red not so much.",
+    otherwise: [{ target: "cut.swipe-plain", text: "SWIPE to browse, then KEEP or CUT." }],
   },
 ];
 
-/**
- * The Save Deck page (the round's Save: the deck name form up in the bar, the decklist below): name it and SAVE. Cut to
- * those two by the owner 2026-12-02; the rest of the page explains itself.
- */
+/** The Save Deck form: the one thing it doesn't say itself. */
 const SAVE_DECK: readonly TourStep[] = [
-  {
-    target: "save-deck.name",
-    prompt: "read",
-    text: "Great job on this DECK. Let's give it a name.",
-  },
-  { target: "save-deck.save", prompt: "tap", text: "TAP SAVE and your DECK is yours to come BACK to anytime!" },
+  welcome("Nice DECK! Saving makes it PUBLIC: anyone with the link can see it. Want it private? Turn PUBLIC off on the DECK's page."),
 ];
 
-/** The close-every-ring line both screens end Deck stats on. */
-const ALL_RINGS = "remember - if you close ALL RINGS - you've got a NICE DECK!";
-
 /**
- * Deck stats, approved by the owner 2026-11-24: on phones the docked bar (its score, then its money, then Swipe up to
- * open the sheet), on desktop the same parts of the rail, ending on its rings. On desktop it runs on Swap's swipe
- * view; on a phone only the first time the player taps the bar (owner, 2026-11-25): the sheet stays shut and the tour
- * runs instead.
+ * Deck stats, the first time the player taps the docked bar (owner, 2026-11-25): the sheet stays shut and the tour runs
+ * instead, ending on the swipe that opens it. Never from Swap, whose bar is Deck impact. The desktop rail has no tour of
+ * its own: Review teaches the same thing (owner, 2026-12-21).
  */
 const DECK_STATS: readonly TourStep[] = [
-  {
-    target: "deck-stats.bar",
-    prompt: "read",
-    text: "Well, looks like you stumbled upon something pretty nifty! This here is the DECK STATS Panel! Let me break it down.",
-    otherwise: [
-      {
-        target: "deck-stats.rail",
-        text: "Well, looks like you stumbled upon something pretty nifty! This here is the DECK STATS Panel! Let me break it down.",
-      },
-    ],
-  },
-  {
-    target: "deck-stats.score",
-    prompt: "read",
-    text: "This is your SCORE: how many of your DECK STATS are right where they should be.",
-  },
-  {
-    target: "deck-stats.score",
-    prompt: "read",
-    text: "With a card on screen, it shows the SCORE that card would give you. Green arrow up? That card helps!",
-  },
-  { target: "deck-stats.money", prompt: "read", text: "This is what your picks cost so far, out of your MAX TO SPEND." },
+  welcome("Welcome to DECK STATS! This checks your DECK on things like LANDS, RAMP and REMOVAL."),
   {
     target: "deck-stats.bar",
     prompt: "swipe",
     swipe: "up",
-    text: `SWIPE UP to explore the details, and ${ALL_RINGS}`,
-    otherwise: [{ target: "deck-stats.rings", prompt: "read", text: `Explore the details down here, and ${ALL_RINGS}` }],
+    text: "The ring fills as your DECK hits its targets. SWIPE UP for the details.",
   },
 ];
 
-/**
- * Fix's pair, approved by the owner 2026-11-24 and reworked 2026-11-25: the pair, the card going out, the card going
- * in, the whole trade with its buttons, then Auto-Fix last. The line the move works on is read out, not shown, so no step lights it.
- */
-const FIX: readonly TourStep[] = [
+/** Review's overview. The list is passed over with no trade to find; the ranges, on a deck with no targets. */
+const REVIEW: readonly TourStep[] = [
+  welcome("Welcome to REVIEW! We check your DECK against similar DECKS and show what to fix."),
   {
-    target: "fix.pair",
+    target: "review.issues",
     prompt: "read",
-    text: "Welcome to FIX. Each move takes one card OUT and puts one IN, so your DECK STATS land right where they should be.",
+    optional: true,
+    text: "Anything that needs work lands here. FIND suggests a trade, and PREVIEW FIXES shows them all.",
   },
   {
-    target: "fix.out",
-    prompt: "swipe",
-    swipe: "horizontal",
-    text: "This is the OUT card. We recommend replacing it. SWIPE it to see other OUT candidates.",
-    // The line has one card to take out: nothing to swipe to (owner, 2026-11-25).
-    otherwise: [{ target: "fix.out-only", prompt: "read", text: "This is the OUT card. We recommend replacing it." }],
-  },
-  {
-    target: "fix.in",
-    prompt: "swipe",
-    swipe: "horizontal",
-    text: "This is the IN card. It will replace the OUT card. SWIPE to see other IN candidates.",
-  },
-  // A read over the whole trade, so the cards stay lit and the player doesn't think a pick is due now (owner, 2026-11-25).
-  { target: "fix.trade", prompt: "read", text: "Like the trade? TAP SWAP. Not feeling it? TAP SKIP for the next one." },
-  {
-    target: "fix.auto",
-    prompt: "tap",
-    text: "If you're short on time, let me handle this. TAP AUTO-FIX and I'll line up every move. You pick which ones to make.",
+    target: "review.ranges",
+    prompt: "read",
+    optional: true,
+    text: "The shaded bar is the TARGET RANGE. The diamond is your DECK.",
   },
 ];
 
-/**
- * Swap, written by the owner 2026-11-25: what Swap is, over the pair; the card going out (a swipe); the card going in;
- * then the buttons. A deck with nothing to fix comes straight here, so it says OUT and IN again. On desktop Deck stats'
- * tour follows on the same screen.
- */
+/** Swap: the pair, then what the trade would change (`swap.impact`: the side panel from lg, the docked bar below it). */
 const SWAP: readonly TourStep[] = [
-  {
-    target: "swap.pair",
-    prompt: "read",
-    text: "Welcome to SWAP! This is where we take cards in your DECK and recommend even better ones!",
-  },
-  {
-    target: "swap.out",
-    prompt: "swipe",
-    swipe: "horizontal",
-    text: "This is your OUT card. It's already in your DECK and is on the chopping block. SWIPE to see other cards that might be worth switching out!",
-  },
-  {
-    target: "swap.in",
-    prompt: "read",
-    text: "This is your IN card. It will replace your OUT card. You can SWIPE through these options too!",
-  },
-  {
-    target: "swap.decide",
-    prompt: "read",
-    text: "When you've found a SWAP you like, TAP to make the switch! Or TAP SKIP to see the next OUT card.",
-  },
+  welcome("Welcome to SWAP! Here we trade cards in your DECK for better ones, one pair at a time."),
+  { target: "swap.pair", prompt: "read", text: "Yours on the left, ours on the right. SWIPE either one for other options." },
+  { target: "swap.impact", prompt: "read", text: "DECK IMPACT shows what the trade changes before you commit." },
 ];
 
-/**
- * Finish, approved by the owner 2026-11-24. The one tour out of screen order: the score first (its words by the score's
- * level), then the round's
- * changes, what is left to buy, the other ways to take the deck away, Start over, and Save last.
- */
-const FINISH: readonly TourStep[] = [
-  {
-    // By the score's level: green, amber, red.
-    target: "finish.score.ok",
-    prompt: "read",
-    text: "YOU DID IT! Every ring is closed and your DECK is ready! Let's check out your final SCORE.",
-    otherwise: [
-      { target: "finish.score.mild", text: "YOU DID IT! Your DECK is almost ready! Let's check out your final SCORE." },
-      {
-        target: "finish.score.urgent",
-        text: "YOU MADE IT! But your SCORE says this DECK still needs some work. The rings below show where.",
-      },
-      // Below lg Finish's Deck stats sheet is hidden: the docked bar's score stands in.
-      { target: "deck-stats.score", text: "YOU DID IT! Here's your final SCORE." },
-    ],
-  },
-  {
-    target: "finish.changes",
-    prompt: "read",
-    text: "Here's every card that went OUT and came IN this round, side by side.",
-  },
-  {
-    // Only when the collection supplies the whole deck: Finish then offers upgrades in place of a buy list.
-    target: "finish.upgrades",
-    prompt: "read",
-    text: "Not bad! But it could be even better... Consider these UPGRADES to take this thing to the next level!",
-  },
-  {
-    target: "finish.list",
-    prompt: "read",
-    text: "If you want to see each of the cards you still need to buy, you can find them here. We exclude basic lands by default because, well, they're lands. And this deck is definitely NOT basic!",
-  },
-  { target: "finish.export", prompt: "read", text: "Oh! I almost forgot, you can also COPY or DOWNLOAD your DECK!" },
-  { target: "finish.start-over", prompt: "read", text: "Or completely START OVER and run it again!" },
-  {
-    target: "finish.save",
-    prompt: "tap",
-    text: "But, this is your NEW DECK! Why not SAVE it? TAP FINISH! Don't forget a NAME!",
-  },
-];
-
-/** The empty collection page, approved by the owner 2026-11-24. A page with cards needs none: its player has imported. */
-const COLLECTION: readonly TourStep[] = [
-  {
-    target: "collection.import",
-    prompt: "tap",
-    text: "Got cards? TAP here to IMPORT your COLLECTION from ManaBox, Moxfield, Archidekt or TCGplayer.",
-  },
-];
-
-/**
- * Assemble, approved by the owner 2026-12-01: a centred opening, then the filters, Hide found, and a tap on the first
- * card last (it marks the card found). The filters step reworded, short, for the Colors and Cost wheels (owner, 2026-12-08); on
- * phones the filters sit behind the floating button, so the step lights that instead, naming Hide found too (its own
- * step finds nothing to light there and is skipped).
- */
+/** Assemble: the first group of cards, then Hide found, which phones keep behind the floating filter button. */
 const ASSEMBLE: readonly TourStep[] = [
-  {
-    target: "assemble.page",
-    prompt: "read",
-    centred: true,
-    text: "Time to ASSEMBLE this DECK! Grab your cards and get ready to use this interactive checklist to sift through your COLLECTION!",
-  },
-  {
-    target: "assemble.pips",
-    prompt: "read",
-    text: "TAP COLORS or COST to filter.",
-    otherwise: [{ target: "assemble.filters", text: "TAP for FILTERS and HIDE FOUND." }],
-  },
+  welcome("Time to ASSEMBLE! Use this checklist to pull your DECK together from your COLLECTION."),
+  { target: "assemble.group", prompt: "read", text: "Found a card? TAP it to check it off. TAP it again to undo." },
   {
     target: "assemble.hide-found",
     prompt: "read",
-    text: "HIDE FOUND tucks away every card you've marked, so you only see what's left to find.",
+    text: "HIDE FOUND leaves only what's left to find.",
+    otherwise: [{ target: "assemble.filters", text: "HIDE FOUND is in here. It leaves only what's left to find." }],
   },
-  { target: "assemble.card", prompt: "tap", text: "Got this one? TAP it and it fades out. TAP it again to bring it back." },
 ];
 
 export const TOURS: Record<TourId, readonly TourStep[]> = {
   "build-start": BUILD_START,
   "deck-start": DECK_START,
   "build-result": BUILD_RESULT,
-  journey: JOURNEY,
   add: ADD,
   cut: CUT,
-  fix: FIX,
+  review: REVIEW,
   swap: SWAP,
   "save-deck": SAVE_DECK,
   "deck-stats": DECK_STATS,
-  finish: FINISH,
-  collection: COLLECTION,
   assemble: ASSEMBLE,
 };
 
@@ -441,15 +224,12 @@ const TOUR_TITLES: Record<TourId, string> = {
   "build-start": "Build a Deck",
   "deck-start": "Upgrade a Deck",
   "build-result": "Your New Deck",
-  journey: "Deck Journey",
   add: "Add",
   cut: "Cut",
-  fix: "Fix",
+  review: "Review",
   swap: "Swap",
   "save-deck": "Save Deck",
   "deck-stats": "Deck Stats",
-  finish: "Finish",
-  collection: "Collection",
   assemble: "Assemble",
 };
 
@@ -459,5 +239,5 @@ export const tourTitle = (id: TourId): string => TOUR_TITLES[id] ?? "";
 /** A tour's steps; none for an id without a tour. */
 export const tourSteps = (id: TourId): readonly TourStep[] => TOURS[id] ?? [];
 
-/** Every element a step can light, its own first. */
-export const stepTargets = (step: TourStep): readonly TourTarget[] => [step, ...(step.otherwise ?? [])];
+/** Every element a step can light, its own first; none for a welcome. */
+export const stepTargets = (step: TourStep): readonly TourTarget[] => (step.centred ? [] : [step, ...(step.otherwise ?? [])]);

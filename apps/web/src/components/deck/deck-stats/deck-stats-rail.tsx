@@ -23,7 +23,7 @@ export function DeckStatsRail({ className, ...panel }: PanelProps & { className?
       )}
     >
       <div className="flex min-h-0 flex-col gap-4 overflow-y-auto overscroll-contain p-4">
-        <h2 id="deck-stats-rail-title" data-tour="deck-stats.rail" className={SECTION_TITLE}>
+        <h2 id="deck-stats-rail-title" className={SECTION_TITLE}>
           Deck stats
         </h2>
         <DeckStatsPanel {...panel} />

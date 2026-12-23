@@ -2,10 +2,10 @@
 
 import { useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { Download, Link2, Settings, Trash2, Upload, Image as ImageIcon } from "lucide-react";
+import { Link2, Settings, Trash2, Upload, Image as ImageIcon } from "lucide-react";
 import { collectionGroup, collectionValue, printingImages } from "@mtg/core/collection";
 import type { CollectionArt } from "@mtg/core/contract";
-import { collectionCsv, collectionText, type CollectionExportRow } from "@mtg/core/parse";
+import { cardsWithoutPrinting, COLLECTION_EXPORT_TARGETS, type CollectionExportRow } from "@mtg/core/parse";
 import { cn } from "cn";
 import { PocketGrid } from "@/components/cards/pocket-grid";
 import { ArtHeader } from "@/components/ui/art-header";
@@ -20,25 +20,25 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { ErrorText } from "@/components/ui/error-text";
+import { ExportMenuItems, exportNotice, MENU_ROW } from "@/components/ui/export-menu";
 import { Tip } from "@/components/ui/tip";
 import { getApis } from "@/lib/api/client";
 import { displayName } from "@/lib/cards";
 import { setBrowserCollectionArt } from "@/lib/collection-display-prefs";
-import { COLLECTION_EXPORT_FILE, collectionExportHref, type CollectionExportFormat } from "@/lib/collection-export";
+import { collectionExportFileName, collectionExportHref, tokenExportRows, type CollectionExportTarget } from "@/lib/collection-export";
 import { withCollectionWrite } from "@/lib/collection-lock";
 import { clearCollection, loadCollection } from "@/lib/collection-store";
 import { SEAL_BUTTON, TIP_TEXT, PAGE_TITLE } from "@/lib/constants";
 import { downloadText } from "@/lib/deck-download";
+import { EXPORT_CONTENT_TYPE } from "@/lib/export-content-type";
 import { formatUsd } from "@/lib/format";
 import { COLLECTION_VISTA } from "@/lib/landing-art";
 import type { CollectionSharingState } from "./collection-sharing";
+import type { EditNotice } from "./use-collection-editor";
 import { notifyCollectionChanged } from "./use-collection-source";
 import { forgetAccountEntries, type CollectionViewItem } from "./use-collection-view";
 
 const count = (n: number) => n.toLocaleString("en-US");
-
-/** The settings menu's rows: a full touch target on phones. */
-const MENU_ROW = "max-sm:min-h-11";
 
 const isCommander = (item: CollectionViewItem) => item.quantity > 0 && collectionGroup(item.catalogCard.typeLine) === "legendary_creature";
 
@@ -201,25 +201,31 @@ export function CollectionSettings({
   art: CollectionArt | null;
   onArtChange: (art: CollectionArt | null) => void;
   sharing: CollectionSharingState;
-  /** Says how a menu action went, in the page's toast: a message, and whether it failed. */
-  onNotice: (message: string, failed: boolean) => void;
+  /** Says how a menu action went, in the page's toast. */
+  onNotice: (notice: EditNotice) => void;
 }) {
   const [dialog, setDialog] = useState<"art" | "clear" | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
 
-  async function exportAs(format: CollectionExportFormat) {
-    setProblem(null);
+  async function exportTo(target: CollectionExportTarget) {
+    const save = (text: string, unplaced: number) => {
+      downloadText(text, collectionExportFileName(target), EXPORT_CONTENT_TYPE[target.extension]);
+      onNotice({ kind: "exported", notice: exportNotice(target, "downloaded", unplaced) });
+    };
     if (where === "account") {
+      onNotice({ kind: "exporting" });
       // Fetched rather than followed, so a refusal (signed out, rate limited) says so here instead of replacing the page.
-      const response = await fetch(collectionExportHref(format)).catch(() => null);
-      if (!response?.ok)
-        return setProblem((await response?.text().catch(() => "")) || "Couldn't export your collection. Try again in a moment.");
-      downloadText(await response.text(), `${COLLECTION_EXPORT_FILE}.${format}`, response.headers.get("Content-Type") ?? undefined);
-      return;
+      const response = await fetch(collectionExportHref(target.id)).catch(() => null);
+      const text = await response?.text().catch(() => null);
+      if (!response?.ok || text == null)
+        return onNotice({ kind: "error", message: text || "Couldn't export your collection. Try again in a moment." });
+      return save(
+        text,
+        cardsWithoutPrinting(items.flatMap((i) => i.printings.map((p) => ({ ...p, name: i.catalogCard.name, scryfallId: p.printingId })))),
+      );
     }
     // A browser collection never reaches the server: its export is built here from the stored rows.
     const stored = await loadCollection();
-    if (!stored) return setProblem("This browser's collection has expired. Import it again.");
+    if (!stored) return onNotice({ kind: "error", message: "This browser's collection has expired. Import it again." });
     const byCard = new Map(items.map((i) => [i.catalogCard.id as number, i]));
     const rows = stored.rows.flatMap((row): CollectionExportRow[] => {
       const item = byCard.get(row.cardId);
@@ -238,11 +244,8 @@ export function CollectionSettings({
         },
       ];
     });
-    downloadText(
-      format === "csv" ? collectionCsv(rows) : collectionText(rows),
-      `${COLLECTION_EXPORT_FILE}.${format}`,
-      format === "csv" ? "text/csv;charset=utf-8" : undefined,
-    );
+    rows.push(...tokenExportRows(stored));
+    save(target.format(rows), cardsWithoutPrinting(rows));
   }
 
   return (
@@ -268,7 +271,7 @@ export function CollectionSettings({
                 onSelect={(e) => e.preventDefault()}
                 onCheckedChange={(next) =>
                   void sharing.setShared(next).then((problem) => {
-                    if (problem) onNotice(problem, true);
+                    if (problem) onNotice({ kind: "error", message: problem });
                   })
                 }
               >
@@ -298,7 +301,11 @@ export function CollectionSettings({
                 <DropdownMenuItem
                   className={MENU_ROW}
                   onSelect={() =>
-                    void sharing.copyLink().then((copied) => onNotice(copied ? "Link copied" : "Couldn't copy the link", !copied))
+                    void sharing
+                      .copyLink()
+                      .then((copied) =>
+                        onNotice(copied ? { kind: "info", message: "Link copied" } : { kind: "error", message: "Couldn't copy the link" }),
+                      )
                   }
                 >
                   <Link2 aria-hidden /> Copy share link
@@ -318,19 +325,14 @@ export function CollectionSettings({
               <Upload aria-hidden /> Import cards
             </Link>
           </DropdownMenuItem>
-          <DropdownMenuItem className={MENU_ROW} onSelect={() => void exportAs("csv")}>
-            <Download aria-hidden /> Export as CSV
-          </DropdownMenuItem>
-          <DropdownMenuItem className={MENU_ROW} onSelect={() => void exportAs("txt")}>
-            <Download aria-hidden /> Export as text list
-          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <ExportMenuItems targets={COLLECTION_EXPORT_TARGETS} onPick={(target) => void exportTo(target)} />
           <DropdownMenuSeparator />
           <DropdownMenuItem variant="destructive" className={MENU_ROW} onSelect={() => setDialog("clear")}>
             <Trash2 aria-hidden /> Clear collection…
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-      {problem && <ErrorText>{problem}</ErrorText>}
       <ArtPicker
         open={dialog === "art"}
         onClose={() => setDialog(null)}

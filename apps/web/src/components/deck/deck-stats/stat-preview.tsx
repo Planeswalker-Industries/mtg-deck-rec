@@ -1,13 +1,28 @@
 "use client";
 
-import { createContext, useContext, useEffect, type ReactNode } from "react";
-import type { CardSummary } from "@mtg/core/contract";
+import { createContext, useContext, useLayoutEffect, type ReactNode } from "react";
+import type { CardSummary, CorpusEvidence } from "@mtg/core/contract";
+import type { CorrectionProblem } from "@mtg/core/journey";
 import type { StatChip } from "./stat-chips";
+
+/** What Deck impact reads of a pair on screen (Swap, a correction) beyond the two cards. */
+export interface PairOnScreen {
+  /** The collection has the suggested card. */
+  owned: boolean;
+  /** …and a deck marked built holds the copy. */
+  heldElsewhere: boolean;
+  /** Each card's play data; null where the step has none (a correction). */
+  popularity: { outgoing: CorpusEvidence | null; incoming: CorpusEvidence | null } | null;
+  /** A correction's problem, and how many other things Review still lists; null on Swap. */
+  correction: (CorrectionProblem & { otherAreas: number }) | null;
+}
 
 /** The answer on screen: the card it would put in, the card it would take out. Either may be absent. */
 export interface StatPreview {
   add: CardSummary | null;
   remove: CardSummary | null;
+  /** Where the step compares a pair (Swap, a correction). */
+  pair?: PairOnScreen | undefined;
 }
 
 interface StatPreviewValue {
@@ -31,17 +46,23 @@ export function StatPreviewProvider({ onChange, chipsFor, children }: StatPrevie
  * Called by a step while it shows one card: Deck stats previews accepting it until the card changes or the step leaves.
  * Outside a provider (the card rater) it does nothing.
  */
-export function useStatPreview(add: CardSummary | null, remove: CardSummary | null) {
+export function useStatPreview(add: CardSummary | null, remove: CardSummary | null, pair?: PairOnScreen) {
   const set = useContext(Preview)?.onChange;
   const addId = add?.id ?? null;
   const removeId = remove?.id ?? null;
-  useEffect(() => {
+  // A step builds `pair` on every render: its parts are what say whether anything changed. Play data is one object for
+  // as long as its list is, and a list fetched again may say something new.
+  const pairKey = pair && JSON.stringify([pair.owned, pair.heldElsewhere, pair.correction]);
+  const outgoing = pair?.popularity?.outgoing;
+  const incoming = pair?.popularity?.incoming;
+  // Before paint, so Deck impact never shows the pair before beside the cards of this one.
+  useLayoutEffect(() => {
     if (!set) return;
-    set(addId === null && removeId === null ? null : { add, remove });
+    set(addId === null && removeId === null ? null : { add, remove, pair });
     return () => set(null);
     // The cards are read when their ids change; a new object for the same card changes nothing.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [set, addId, removeId]);
+  }, [set, addId, removeId, pairKey, outgoing, incoming]);
 }
 
 /** The chips any card would get, for choosing which card to show first; null outside a provider. */

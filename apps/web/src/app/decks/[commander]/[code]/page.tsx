@@ -2,7 +2,6 @@ import type { Metadata, Route } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { decklistText } from "@mtg/core/parse";
 import { BuiltCopyToast } from "@/components/decks/built-copy-toast";
 import { CopyDeckButton, OwnerEditResume } from "@/components/decks/copy-deck-button";
 import { DeckCards } from "@/components/decks/deck-cards";
@@ -19,14 +18,14 @@ import { ArtPortraitHeader } from "@/components/ui/art-portrait-header";
 import { CompanionName, plateCards } from "@/components/cards/commander-plate";
 import { ColorIdentity } from "@/components/deck/color-identity";
 import { createAuthClient, getCurrentUser } from "@/lib/server/auth";
-import { deckExportEntries } from "@/lib/server/deck-export";
+import { deckPageExportEntries } from "@/lib/server/deck-export";
 import { loadDeckPage } from "@/lib/server/deck-page";
 import { createPublicClient } from "@/lib/server/supabase";
 import { deckShareText } from "@/lib/deck-share";
 import { shareMetadata } from "@/lib/share-metadata";
 import { displayName } from "@/lib/cards";
 import { DECK_BUILT_COPY_PARAM, DECK_BUILT_COPY_VALUE, DECK_EDIT_PARAM, DECK_EDIT_VALUE, TEXT_LINK, PAGE_TITLE } from "@/lib/constants";
-import { feedbackHref } from "@/lib/feedback";
+import { FEEDBACK_LINK_REL, feedbackHref } from "@/lib/feedback";
 import { Sheet, SHEET_STACK } from "@/components/ui/sheet";
 import { PageLoading } from "@/components/ui/page-loading";
 
@@ -67,7 +66,8 @@ export default function DeckPage({ params, searchParams }: PageProps<"/decks/[co
 async function DeckDetails({ params, searchParams }: PageProps<"/decks/[commander]/[code]">) {
   const [{ code }, query] = await Promise.all([params, searchParams]);
   const user = await getCurrentUser();
-  const deck = await loadDeckPage(await createAuthClient(), code, user?.id ?? null);
+  const db = await createAuthClient();
+  const deck = await loadDeckPage(db, code, user?.id ?? null);
   if (!deck) notFound();
   // The commander segment is decoration: the code alone resolves the deck, so a stale segment (the deck was
   // renamed to a different commander, or someone hand-edited the URL) still works. Deliberately not redirected to
@@ -81,6 +81,7 @@ async function DeckDetails({ params, searchParams }: PageProps<"/decks/[commande
     const artist = deck.artists[card.id];
     return { art: card.images?.front.artCrop, credit: artist ? { cardName: displayName(card), cardSlug: card.slug, artist } : null };
   });
+  const exportEntries = await deckPageExportEntries(db, deck);
   const deckPath = `/decks/${deck.commanderSlug}/${deck.code}`;
   const assembleHref = `${deckPath}/assemble` as Route;
 
@@ -166,10 +167,9 @@ async function DeckDetails({ params, searchParams }: PageProps<"/decks/[commande
         exportActions={
           <DeckExport
             key="export"
-            text={decklistText(deckExportEntries(deck))}
-            commanderSlug={deck.commanderSlug}
-            code={deck.code}
-            iconOnly
+            entries={exportEntries}
+            commanders={deck.commanders.map((c) => c.name)}
+            saved={{ commanderSlug: deck.commanderSlug, code: deck.code }}
           />
         }
         settings={
@@ -188,7 +188,7 @@ async function DeckDetails({ params, searchParams }: PageProps<"/decks/[commande
       {!deck.isOwner && (
         <Sheet as="p" padding="note" className="text-sm text-muted-foreground">
           This deck was shared by someone using Spell Chasm.{" "}
-          <Link href={feedbackHref(deckPath)} className={TEXT_LINK}>
+          <Link href={feedbackHref(deckPath)} rel={FEEDBACK_LINK_REL} className={TEXT_LINK}>
             Report it
           </Link>{" "}
           if the name or contents are abusive.

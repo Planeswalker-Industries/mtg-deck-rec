@@ -3,6 +3,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { BROWSER_COLLECTION_DAYS } from "@/lib/collection-store";
 import { TEXT_LINK, PAGE_TITLE, SECTION_TITLE } from "@/lib/constants";
+import { FEEDBACK_LINK_REL } from "@/lib/feedback";
 import { SAVED_DECK_DAYS } from "@/lib/saved-deck";
 import { Sheet } from "@/components/ui/sheet";
 
@@ -12,7 +13,7 @@ export const metadata: Metadata = {
   alternates: { canonical: "/privacy" },
 };
 
-const UPDATED = "20 December 2026";
+const UPDATED = "23 December 2026";
 
 // Boilerplate drafted 2026-09-21 from how the app actually stores data; the owner's decisions are the retention of a
 // deleted account's email (abuse prevention) and the use of submitted data (recommendations only, never sold). The
@@ -61,6 +62,10 @@ export default function PrivacyPage() {
             single card&apos;s Buy opens on TCGplayer, and a deck&apos;s Buy opens on the store with the lowest total that has every card in
             stock. Which store you pick never changes which cards we suggest, and budgets are always counted in TCGplayer&apos;s prices.
           </Item>
+          <Item term="Tutorials you have seen">
+            Which tutorials you finished or skipped, and whether you turned them off, so they don&apos;t come back: with your account if you
+            are signed in, otherwise in your browser.
+          </Item>
           <Item term="Decks you save">
             The deck&apos;s name and its cards. The text you pasted is not kept. New decks are public, so anyone with the link can see them;
             you can make a deck private from its page. Decklists are stored, deleted, and/or used as necessary for statistics, sharing,
@@ -68,9 +73,9 @@ export default function PrivacyPage() {
             their copy exists.
           </Item>
           <Item term="Your collection">
-            If you import a collection while signed in: each card, and the printing, finish, condition and language when your file includes
-            them. A collection is private until you turn on its share link; then anyone with the link can see its cards and how many copies
-            you have. Turning the link off stops it working.
+            If you import a collection while signed in: each card and token, and the printing, finish, condition and language when your file
+            includes them. A collection is private until you turn on its share link; then anyone with the link can see its cards and tokens
+            and how many copies you have. Turning the link off stops it working.
           </Item>
           <Item term="Votes">
             When you rate a suggested replacement, we keep the vote along with what was on screen at the time (the other suggestions shown
@@ -228,7 +233,7 @@ export default function PrivacyPage() {
       <Section title="Changes and questions">
         <p>
           If this policy changes, the date at the top will change with it. Questions can go to us through{" "}
-          <Link href="/feedback?from=/privacy" className={TEXT_LINK}>
+          <Link href="/feedback?from=/privacy" rel={FEEDBACK_LINK_REL} className={TEXT_LINK}>
             Send feedback
           </Link>{" "}
           when you are signed in, or to the project&apos;s{" "}

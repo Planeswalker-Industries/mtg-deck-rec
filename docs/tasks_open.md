@@ -1,6 +1,6 @@
 # Open tasks
 
-Open work, most important first: the order is the priority. Importance is what a ticket does for players' experience and for affiliate conversions. A ticket holds only what is left to do. No checked boxes, state snapshots or history: git has those. A closed ticket becomes one sentence in [`tasks_closed.md`](tasks_closed.md). Ids are never reused; the next new id is T157. The admin panel's Tickets screen (`/admin/tickets`) reads both files, so keep the shapes below.
+Open work, most important first: the order is the priority. Importance is what a ticket does for players' experience and for affiliate conversions. A ticket holds only what is left to do. No checked boxes, state snapshots or history: git has those. A closed ticket becomes one sentence in [`tasks_closed.md`](tasks_closed.md). Ids are never reused; the next new id is T163. The admin panel's Tickets screen (`/admin/tickets`) reads both files, so keep the shapes below.
 
 - **Now**: in progress or next up.
 - **Next**: ready, after Now.
@@ -11,6 +11,20 @@ A ticket is a `### Tnnn: Title` heading, one line `Area · note`, then what is l
 
 ## Now
 
+### T162: Shorter tutorials, kept with the account
+
+Onboarding · Owner, 2026-12-23: a welcome first, then what, why and how in three steps at most; finished ones never come back after a release
+
+- [ ] The signed-in end-to-end cases on a real-data build (CI skips them)
+- [ ] The migration is on hosted before or with the code: until then signed-in players see no tutorial
+
+### T161: Tokens in the collection
+
+Decks and collections · Owner, 2026-12-23: save lands and tokens too, each with its own printing's art, for browsing; the builder doesn't change
+
+- [ ] After the merge: the migration is on hosted before the worker's next `sync:printings`, then that sync fills the token catalog
+- [ ] Try a collection file with tokens on Moxfield, Archidekt and ManaBox
+
 ### T130: Combos at 100 cards
 
 Deck journey · Owner, 2026-12-09: Combos stays when the deck is full; adding a combo card then needs a card to come out
@@ -18,29 +32,6 @@ Deck journey · Owner, 2026-12-09: Combos stays when the deck is full; adding a 
 - [ ] **Add Combo at 100:** the buttons are disabled with "no room" (`combos-phase.tsx`). Owner picked an app suggestion: pressing it opens a pair like Fix's, the combo card in and the best card to take out (Fix's engine: the weakest card that keeps every Deck stats line in range, never a piece of a combo the deck holds), ‹ › to browse other cards to take out, ✕ to cancel. One Undo step, like a swap
 - [ ] **Full decks never reach Combos:** a deck that starts at 100 has no Add step, so Combos (inside Add) is never shown. Give full decks a way in (e.g. from Fix or Swap)
 - [ ] Add reaching 100 moves on to Combos by itself; check that hand-off once the above lands
-
-### T128: "Why this card" on learned scores
-
-Recommendations · Found 2026-12-07 reviewing zero-weight score inputs; display only, totals and ranking unchanged
-
-`learnedAddBreakdown` (`learned-adds.ts`) shows a component when its features pushed the card above the fit's average candidate, and stores the card's total in that component rather than the component's own value.
-
-- [ ] **Staple row reads backwards:** the fitted staple weight is negative on both live rows (v2 and v4), so "Widely printed: turns up in a lot of precons and reprints" shows on cards printed *less* than average (under the average staple score). Put the raw staple score in `components.staple` at weight 0 and give staple no row (`FEATURE_COMPONENT['staple score']` null)
-- [ ] **Staple tie-break reversed:** `byStaple` (`rank.ts`) reads `components.staple`, which on learned scores is the total or null, so exact ties put the less-printed card first in adds, builds and the journey (`use-deck-journey.ts`); the fix above fixes it
-- [ ] Unit tests on the breakdown with a negative-weight feature: no row for it, the raw staple score kept, `byStaple` puts the wider staple first
-
-### T068: Recommendation latency
-
-Backend / Performance · Absorbs T039
-
-Card pairs cost most: `serving_deck_affinity` is the slowest and largest read of an add.
-
-- [ ] Skip the card pairs for swaps while their `deck` weight is 0 (Swap still needs the EASE rows that read carries, so `serving_deck_affinity` needs a way to return them alone); the same argument lets Cuts skip `deck_ease_payload` if `affinity.lowAffinityCuts` is ever switched on
-- [ ] Compare Fix's hosted p95 with Add's (locally Fix runs within about 10% of Add and sends about 30 KB gzipped)
-- [ ] Skip `serving_commander_profile` while `skeleton.edhrecPrior` is off
-- [ ] The swap ladder's slot rung reads every legal card when there is no collection: about 300 ms locally for a card with no tags (Doc Ock, Sinister Scientist), cached for hours; an index or a stored card category would bring it down
-- [ ] Send an add only the pairs that point at its pool and neighbours, each card's row once; or cache each card's corpus pairs for days
-- [ ] Votes off the Server Action queue: every swipe's `castVote` and the 2 s `getCommanderRequest` poll delay Finish's Save. `POST /api/votes` with the `vote` rate-limit bucket and `castVoteInputSchema`, after `recs-route.ts` (the contract doesn't change); decide whether the poll moves too; measure Finish's Save after a fast Swap sitting, before and after
 
 ### T028: Index public deck pages
 
@@ -115,6 +106,22 @@ Admin · Owner request 2026-12-02
 The admin Settings screen (`apps/web/src/lib/admin/settings.ts`) edits `app_config.worker`, validated and audited. Left: `app_config.topdeck`, `app_config.edhrec` and the crawl's pace (`app_config.archidekt`) on the same screen, each with a schema that matches what the worker or the crawl reads.
 
 ## Next
+
+### T159: Coverage and comparison sentences left out of T158
+
+Deck journey · Review and Swap count only mass removal and targeted removal inside Removal, and say a gain or a loss only where the text or tags prove it. Card counts for the tags below are from local data, 2026-12-21
+
+- [ ] **Artifact and enchantment removal:** the tags name both (`removal-artifact` 1,235 cards, `removal-enchantment` 1,074), all inside Removal
+- [ ] **Countermagic:** `counterspell` names it (565), but in the tags it is not under Removal (63 are also removal; the tag sits under `blue-effect`)
+- [ ] **Mana rocks, mana creatures, land ramp, rituals:** `mana-rock` (400), `mana-dork` (465), `land-ramp` (657, 44 of them lands) and `ritual` (71), all inside Ramp
+- [ ] **Draw and impulse draw:** `draw` (4,513) and `impulse` (598), both inside Card advantage; `impulsive-draw` (275) is a second tag for the latter, so decide which count
+- [ ] **Recursion:** `recursion` (2,336) is only partly inside Card advantage (886) and includes cards that bring only themselves back (`recursion-self`, 535)
+- [ ] **One against many protected:** the tags can't separate them: `protects-all` (305) names many, but 249 of those are also `protects-creature` (997), and `protects-self` (1,396) is not under Protection. Needs the rules text
+- [ ] **Untapped, conditional and utility lands:** `tapland` (519) and `conditional-tapland` (189, not a child of `tapland`) name lands that can enter tapped, but no tag says a land enters untapped and a missing tag is no proof; `utility-land` (718 of 1,320 lands, scry taplands among them) is too broad as it stands
+- [ ] **Targets** for any of these sub-categories only after they are validated against real decks; until then, counts alone
+- [ ] **Comparison sentences left out:** damage that depends on something, overload, other alternative costs, ward
+- [ ] **The targets' population as data:** `journey/population.ts` reads it back from the label's wording; have `statTargetsFor` hand it over as structured data
+- [ ] **Split `sentences.ts`** into detection, evidence and wording before it grows
 
 ## Waiting
 

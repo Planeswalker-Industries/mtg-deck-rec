@@ -1,25 +1,24 @@
 "use client";
 
 import { useId, useState, type ReactNode } from "react";
-import { ChevronDown, Download } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import { COMMANDER_DECK_SIZE } from "@mtg/core/commander";
 import type { CardId, CardSummary, StatChoice, StatChoices } from "@mtg/core/contract";
 import { CURVE_LINE, deckDiff, deckStats, type DeckStatsReport, type FixBlock } from "@mtg/core/journey";
 import { groupDeck, type DeckEntry } from "@mtg/core/scoring";
 import { cn } from "cn";
-import { CopyDecklistButton } from "@/components/decks/deck-export";
+import { DeckExport } from "@/components/decks/deck-export";
 import { ShoppingList } from "@/components/decks/shopping-list";
 import { BuyButtons, CartTotal, type BuySaveState } from "@/components/decks/buy-buttons";
 import type { ShoppingCart } from "@/components/decks/use-shopping-cart";
 import { CardPlate } from "@/components/cards/card-plate";
-import { PageTour } from "@/components/tour/page-tour";
 import { Button } from "@/components/ui/button";
-import { PHONE_HIT_AREA, TEXT_LINK, LABEL_TITLE, SECTION_TITLE, FOCUS_RING, LABELLED_ICON } from "@/lib/constants";
-import { deckFileName, downloadText } from "@/lib/deck-download";
+import { PHONE_HIT_AREA, TEXT_LINK, LABEL_TITLE, SECTION_TITLE, FOCUS_RING } from "@/lib/constants";
 import { formatAsOf } from "@/lib/format";
 import { byCost, groupHeading } from "../deck-group-id";
 import { FinishScore, Mark } from "../deck-stats/level";
-import { CopySaveStatus, RoundControls, type RoundSave } from "./round-bar";
+import { blockedWords } from "./blocked-words";
+import { RoundControls } from "./round-bar";
 import { StatRingGroups } from "../deck-stats/stat-ring";
 import { judge, Move } from "./round-moves";
 import { Upgrades } from "./upgrades";
@@ -27,9 +26,6 @@ import type { DeckJourney } from "./use-deck-journey";
 import type { Fix, FixLineLabel } from "./use-fix";
 import { Sheet } from "@/components/ui/sheet";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-
-/** Finish's tour id: its targets carry `finish.<part>`. */
-const TOUR = "finish";
 
 /**
  * Half a deck: a shopping list that long is most of the Decklist below it, so it opens on its first group with "Show
@@ -69,12 +65,12 @@ interface Leftover {
   reason: LeftoverReason;
 }
 
-/** "Blue sources: 14, needs 20" for a colour row, "Ramp: 10, about 14 is typical" for a count, the name alone for a rule. */
+/** "Blue sources: 14, need 20" for a colour row, "Ramp: 10, about 14 is typical" for a count, the name alone for a rule. */
 function leftoverText({ line, label }: Leftover): string {
   if (label.value === undefined || label.target === undefined) return label.label;
   const aim = Math.round(label.target);
   return line.startsWith("sources:")
-    ? `${label.label}: ${label.value}, needs ${aim}`
+    ? `${label.label}: ${label.value}, need ${aim}`
     : `${label.label}: ${label.value}, about ${aim} is typical`;
 }
 
@@ -166,9 +162,9 @@ export function roundInIds(journey: DeckJourney): CardId[] {
 }
 
 /**
- * Finish: the round's result, shown rather than told. It leads with "Deck Complete!" and, on its line, the round's Undo
- * and Start over and the Copy and Download symbols (owner, 2026-12-10; the stepper's Finish seal saves); the card count
- * sits on the heading's line too (owner, 2026-11-24). Under it, when there are cards to buy, the cart total and Buy on
+ * Finish: the round's result, shown rather than told. The round's Undo and Start over come first, then "Deck Complete!"
+ * with the card count (owner, 2026-11-24) and Copy and Export on its line; saving is the tab row's Save.
+ * Under it, when there are cards to buy, the cart total and Buy on
  * TCGplayer (or, when the collection supplies every card, the upgrades worth buying and their Buy) (T102). Then one Deck stats sheet: the deck's
  * value before and after (with a collection), each stat line as a ring from where the round started to where it ends
  * against its aim, and each line still off with its reason and what the player can do about it (T087). Then the shopping list, every change as card plates (Out beside
@@ -179,7 +175,6 @@ export function ReviewPhase({
   report,
   busy,
   stale = false,
-  save,
   fix,
   choices,
   onChoice,
@@ -211,8 +206,6 @@ export function ReviewPhase({
    * result over those edits, so both wait until the new decklist is analyzed.
    */
   stale?: boolean;
-  /** What saving does: write back to the open saved deck (or save a copy), or save a new deck. */
-  save: RoundSave;
 }) {
   const state = journey.state;
   const deck = journey.deck;
@@ -262,20 +255,18 @@ export function ReviewPhase({
       </Button>
     );
     const bought = choices[line] === "buy";
-    const [why, actions]: [string, ReactNode] =
-      reason === "noCardOut"
-        ? ["No safe card to take out", null]
-        : collectionOnly && !bought
-          ? [
-              "Not in your collection",
-              <>
-                {ignore}
-                <Button type="button" size="sm" variant="outline" onClick={() => onChoice(line, "buy")}>
-                  Allow buying
-                </Button>
-              </>,
-            ]
-          : [bought ? "No card to buy for it" : "No card to bring in", ignore];
+    const why = blockedWords(reason, { collectionOnly, bought });
+    const actions: ReactNode =
+      reason === "noCardOut" ? null : collectionOnly && !bought ? (
+        <>
+          {ignore}
+          <Button type="button" size="sm" variant="outline" onClick={() => onChoice(line, "buy")}>
+            Allow buying
+          </Button>
+        </>
+      ) : (
+        ignore
+      );
     return {
       inline: null,
       note: (
@@ -335,12 +326,14 @@ export function ReviewPhase({
   return (
     // Without the shopping list there is no aside, so the page keeps one column rather than an empty right one.
     <div className={cn("flex flex-col gap-4", listed && "xl:grid xl:grid-cols-[minmax(0,1fr)_22rem] xl:items-start")}>
-      <PageTour id={TOUR} />
       <Sheet padding="compact" inset aria-labelledby="review-ready" className="flex flex-col gap-3 xl:col-start-1">
+        {/* The round's controls, first under the tabs as on every other step. */}
+        <div className="border-b border-seam pb-2">
+          <RoundControls canUndo={journey.canUndo} onUndo={journey.undo} onStartOver={journey.restart} />
+        </div>
         {/*
-          The round's Undo and Start over, then Copy and Download, sit in the top right on the heading's line (owner,
-          2026-11-23; Save left for the Finish seal and Copy and Download moved up, 2026-12-10). One line at 390 px: the
-          count drops under the heading rather than the buttons under it.
+          Copy and Export sit on the heading's line (owner, 2026-12-10). One line at 390 px: the count drops under the
+          heading rather than the buttons under it.
         */}
         <div className="flex items-center justify-between gap-1 sm:gap-2">
           {/*
@@ -356,24 +349,14 @@ export function ReviewPhase({
               <span className="text-sm text-muted-foreground"> cards</span>
             </span>
           </div>
-          <div className="flex shrink-0 items-center gap-1">
-            <RoundControls canUndo={journey.canUndo} onUndo={journey.undo} onStartOver={journey.restart} busy={blocked} tour={TOUR} />
-            {/* Icon over word, as Undo and Start over (owner, 2026-12-10). */}
-            <div data-tour={`${TOUR}.export`} className="flex gap-1">
-              <CopyDecklistButton text={journey.resultText} iconOnly disabled={blocked} />
-              <Button
-                type="button"
-                variant="ghost"
-                className={LABELLED_ICON}
-                disabled={blocked}
-                aria-label="Download text"
-                title="Download text"
-                onClick={() => downloadText(journey.resultText(), deckFileName(deck.commanders.map((id) => journey.cards.get(id)?.name)))}
-              >
-                <Download aria-hidden />
-                Download
-              </Button>
-            </div>
+          {/* Icon over word, as Undo and Start over (owner, 2026-12-10). */}
+          <div className="shrink-0">
+            <DeckExport
+              entries={journey.resultEntries()}
+              text={journey.resultText}
+              commanders={deck.commanders.map((id) => journey.cards.get(id)?.name)}
+              disabled={blocked}
+            />
           </div>
         </div>
         {overBy > 0 && (
@@ -401,12 +384,11 @@ export function ReviewPhase({
           with its own Buy in the seal's place.
         */}
         {offerUpgrades && journey.workingContext && (
-          <Upgrades context={journey.workingContext} onBuy={onBuy} saved={buySaved} className="border-t border-seam pt-3" tour={TOUR} />
+          <Upgrades context={journey.workingContext} onBuy={onBuy} saved={buySaved} className="border-t border-seam pt-3" />
         )}
         {toBuy && (
           <BuyButtons lines={cart.buyLines} onBuy={onBuy} saved={buySaved} seal className="max-sm:items-stretch max-sm:[&_a]:flex-1" />
         )}
-        <CopySaveStatus save={save} />
         {stale && (
           <p role="status" className="text-sm text-muted-foreground">
             The decklist has changed since this deck was analyzed. Analyze it to save from here.
@@ -423,16 +405,13 @@ export function ReviewPhase({
             <h3 id="review-deck-stats" className="flex min-w-0 flex-1 items-center justify-between gap-3">
               <span className={SECTION_TITLE}>Deck stats</span>
               {report && (
-                // The tour's first step speaks to the score's level: `finish.score.ok`, `.mild` or `.urgent`.
-                <span data-tour={`${TOUR}.score.${report.level}`} className="inline-flex">
-                  <FinishScore
-                    level={report.level}
-                    okCount={report.okCount}
-                    total={report.total}
-                    celebrated={journey.celebrated}
-                    onCelebrate={journey.markCelebrated}
-                  />
-                </span>
+                <FinishScore
+                  level={report.level}
+                  okCount={report.okCount}
+                  total={report.total}
+                  celebrated={journey.celebrated}
+                  onCelebrate={journey.markCelebrated}
+                />
               )}
             </h3>
             <ChevronDown aria-hidden className="size-5 shrink-0 text-primary transition-transform group-open:rotate-180" />
@@ -518,14 +497,14 @@ export function ReviewPhase({
       {listed && (
         <aside className="xl:sticky xl:top-[calc(var(--deck-bar-height,0px)+1rem)] xl:col-start-2 xl:row-span-4 xl:row-start-1 xl:max-h-[calc(100dvh-var(--deck-bar-height,0px)-2rem)] xl:overflow-y-auto xl:overscroll-contain xl:pr-1">
           <Sheet as="div" padding="compact" inset>
-            <ShoppingList title="Cart" cart={cart} pinActions buy={false} foldAt={FOLD_SHOPPING_LIST_AT} tour={TOUR} />
+            <ShoppingList title="Cart" cart={cart} pinActions buy={false} foldAt={FOLD_SHOPPING_LIST_AT} />
           </Sheet>
         </aside>
       )}
 
       {changes.length > 0 && (
         <Sheet padding="compact" inset aria-labelledby="review-changes" className="flex flex-col gap-3 xl:col-start-1">
-          <h3 id="review-changes" data-tour={`${TOUR}.changes`} className={`${SECTION_TITLE} w-fit`}>
+          <h3 id="review-changes" className={`${SECTION_TITLE} w-fit`}>
             Changes <span className="font-mono text-base font-normal text-muted-foreground">{changes.length}</span>
           </h3>
           {/*
