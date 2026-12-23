@@ -331,7 +331,7 @@ test("deck start tour: a welcome, then the box with its list of sites", async ({
   await expectBubbleBeside(page, "deck-start.paste");
   // What the line names is lit with the box, and the lit box takes typing.
   await expect(page.locator('[data-tour="deck-start.paste"]').getByRole("combobox", { name: "Where is it from?" })).toBeVisible();
-  await page.getByRole("textbox", { name: "Decklist" }).fill("Commander\n1 Atraxa, Praetors' Voice\n\nDeck\n1 Sol Ring");
+  await page.getByRole("textbox", { name: "Decklist" }).fill("Commander\n1 Chulane, Teller of Tales\n\nDeck\n1 Sol Ring");
   // No collection here: the budget fields already say "No limit", so the tour ends on the box.
   await expectLastStep(page, 2);
   await tour(page).getByRole("button", { name: "Done" }).click();
@@ -712,6 +712,8 @@ test.describe("tours follow the account", () => {
   test.skip(!mailpit || !process.env.E2E_LOCAL_DATA, "needs E2E_MAILPIT_URL and E2E_LOCAL_DATA=1 (a build without mocks)");
 
   const email = () => `e2e-tours-account-${Date.now()}@example.com`;
+  /** One account's sign-in codes come at least a second apart (`max_frequency`, supabase/config.toml), or are refused. */
+  const NEXT_CODE_WAIT_MS = 1_500;
   /** Sign-in, then the build start, once the account has answered. */
   const settled = async (page: Page) => {
     await page.goto(BUILD_START);
@@ -730,6 +732,7 @@ test.describe("tours follow the account", () => {
 
     const other = await browser.newContext({ storageState: { cookies: [], origins: [] } });
     const phone = await other.newPage();
+    await page.waitForTimeout(NEXT_CODE_WAIT_MS);
     await signIn(phone, request, player, "/account");
     await settled(phone);
     await expect(tour(phone)).toHaveCount(0);
@@ -757,6 +760,7 @@ test.describe("tours follow the account", () => {
 
     const other = await browser.newContext({ storageState: { cookies: [], origins: [] } });
     const phone = await other.newPage();
+    await page.waitForTimeout(NEXT_CODE_WAIT_MS);
     await signIn(phone, request, player, "/account");
     await expect(tutorials(phone)).not.toBeChecked({ timeout: PAGE_WAIT_MS });
     await settled(phone);
