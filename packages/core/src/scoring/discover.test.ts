@@ -4,9 +4,11 @@ import {
   cardsCovered,
   chanceOfOwning,
   fitScore,
+  listMatches,
   rankCommanderFits,
   type CollectionFit,
   type OwnedPool,
+  type RankedFit,
 } from './discover';
 
 const RED = 8;
@@ -91,16 +93,6 @@ describe('rankCommanderFits', () => {
     ]);
   });
 
-  it('shows a commander card once, on either side of a pair', () => {
-    const fits = [
-      fit(1, 30, { commanders: [10, 20] }),
-      fit(2, 28, { commanders: [20, 30] }),
-      fit(3, 26, { commanders: [5, 10] }),
-      fit(4, 24, { commanders: [30] }),
-    ];
-    expect(rankCommanderFits(fits, POOL, { floor: 0, minShare: 0 }).map((r) => r.fit.keyId)).toEqual([1, 4]);
-  });
-
   it('breaks ties by deck count, then key', () => {
     const fits = [fit(3, 20), fit(2, 20), fit(1, 20, { deckCount: 50 })];
     expect(rankCommanderFits(fits, POOL, { floor: 0, minShare: 0 }).map((r) => r.fit.keyId)).toEqual([2, 3, 1]);
@@ -109,6 +101,27 @@ describe('rankCommanderFits', () => {
   it('returns nothing for no commanders, and marks none for an empty collection', () => {
     expect(rankCommanderFits([], POOL, { floor: 0, minShare: 0 })).toEqual([]);
     expect(rankCommanderFits([fit(1, 0)], [], { floor: 3.5, minShare: 0 }).map((r) => r.standsOut)).toEqual([false]);
+  });
+});
+
+describe('listMatches', () => {
+  const pairs = [
+    fit(1, 30, { commanders: [10, 20] }),
+    fit(2, 28, { commanders: [20, 30] }),
+    fit(3, 26, { commanders: [5, 10] }),
+    fit(4, 24, { commanders: [30] }),
+  ];
+  const keys = (ranked: readonly RankedFit[]) => ranked.map((r) => r.fit.keyId);
+
+  it('shows a commander card once, on either side of a pair', () => {
+    expect(keys(listMatches(rankCommanderFits(pairs, POOL, { floor: 0, minShare: 0 }), 12))).toEqual([1, 4]);
+  });
+
+  it('puts those that stand out first, but lets the score alone decide who is listed', () => {
+    const fits = [fit(1, 30, { ownedPlays: 640 }), fit(2, 20), fit(3, 18)];
+    const ranked = rankCommanderFits(fits, POOL, { floor: 3.5, minShare: 0.3 });
+    expect(keys(listMatches(ranked, 2))).toEqual([2, 1]);
+    expect(keys(listMatches(ranked, 1))).toEqual([1]);
   });
 });
 

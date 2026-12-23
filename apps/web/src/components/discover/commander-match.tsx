@@ -50,9 +50,8 @@ export function CommanderMatchItem({ match, ref }: { match: CommanderMatch; ref?
           </strong>{" "}
           typical nonland cards owned
         </p>
-        {/* The rest is never a shopping list: a build from the collection fills every slot it can with owned cards. */}
         <p className="text-sm text-muted-foreground">
-          Estimated from {formatDeckCount(match.deckCount)}. Build fills the other slots from your collection.
+          Estimated from {formatDeckCount(match.deckCount)}. Build prioritizes your collection.
         </p>
       </div>
       {signature.length > 0 && <SignatureCards cards={signature} />}
@@ -134,7 +133,7 @@ function MissingList({ cards }: { cards: readonly PlayedCard[] }) {
   const asOf = prices.reduce<string | null>((latest, p) => (p && (latest === null || p.asOf > latest) ? p.asOf : latest), null);
   return (
     <div className="flex flex-col gap-2 pb-1">
-      <p className="text-muted-foreground">Extras its decks play. Build fills the deck without them.</p>
+      <p className="text-muted-foreground">Build prioritizes your collection. These are optional cards to consider.</p>
       <ul className="flex flex-col divide-y divide-seam">
         {cards.map(({ card }) => (
           <li key={card.id} className="flex items-center gap-2 py-1.5">

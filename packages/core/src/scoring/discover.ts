@@ -85,8 +85,8 @@ export function fitScore(fit: CollectionFit, chance: ByBand): number {
 }
 
 /**
- * The owned commanders, best match first, those that stand out marked. None is left out: any of them can be built. Each commander card appears once, whichever side of a pair it is on, so one
- * popular partner can't fill the list with its pairings. Ties go to the commander with more decks, then the lower key.
+ * The owned commanders, best match first, those that stand out marked. None is left out: any of them can be built. Ties
+ * go to the commander with more decks, then the lower key.
  */
 export function rankCommanderFits(fits: readonly CollectionFit[], pool: readonly OwnedPool[], settings: DiscoverSettings): RankedFit[] {
   const chances = new Map<number, number[]>();
@@ -97,18 +97,39 @@ export function rankCommanderFits(fits: readonly CollectionFit[], pool: readonly
     chances.set(fit.identity, chance);
     return chance;
   };
-  const ranked = fits
+  return fits
     .map((fit) => {
       const score = fitScore(fit, chanceFor(fit));
       return { fit, score, standsOut: score >= settings.floor && ownedShare(fit) >= settings.minShare };
     })
     .sort((a, b) => b.score - a.score || b.fit.deckCount - a.fit.deckCount || a.fit.keyId - b.fit.keyId);
+}
+
+/**
+ * The first of each commander card's appearances, whichever side of a pair it is on, so one popular partner can't fill a
+ * list with its pairings.
+ */
+export function onePerCommander<T>(ordered: readonly T[], commandersOf: (item: T) => readonly number[]): T[] {
   const shown = new Set<number>();
-  return ranked.filter(({ fit }) => {
-    if (fit.commanders.some((id) => shown.has(id))) return false;
-    for (const id of fit.commanders) shown.add(id);
+  return ordered.filter((item) => {
+    const commanders = commandersOf(item);
+    if (commanders.some((id) => shown.has(id))) return false;
+    for (const id of commanders) shown.add(id);
     return true;
   });
+}
+
+/** New commanders a page lists: two screens of six. Past a dozen the list is a catalog, not a suggestion. */
+export const DISCOVER_MATCHES = 12;
+
+/**
+ * One list as a page shows it, from `rankCommanderFits`' order: each commander card once, the best `limit`, and those
+ * that stand out first, each part in score order. The score alone decides who is listed. Give it one group's commanders:
+ * a deck the player has already built must not take a new pairing's place.
+ */
+export function listMatches(ranked: readonly RankedFit[], limit: number): RankedFit[] {
+  const listed = onePerCommander(ranked, (r) => r.fit.commanders).slice(0, limit);
+  return [...listed.filter((r) => r.standsOut), ...listed.filter((r) => !r.standsOut)];
 }
 
 /** The share of the nonland cards in the commander's average deck that the player owns, 0 to 1. */

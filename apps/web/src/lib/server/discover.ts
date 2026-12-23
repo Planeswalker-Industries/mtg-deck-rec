@@ -3,6 +3,8 @@ import type { CollectionCopies } from "@mtg/core/collection";
 import {
   averageDeckOwned,
   cardsCovered,
+  DISCOVER_MATCHES,
+  listMatches,
   rankCommanderFits,
   type CollectionFit,
   type DiscoverSettings,
@@ -17,9 +19,8 @@ import { loadRoleTargets, NotFoundError } from "./recs";
 import { loadScoringConfig } from "./scoring-config";
 import { MISSING_FUNCTION } from "./steps";
 import type { PublicClient } from "./supabase";
+import { createAdminClient, type AdminClient } from "./supabase-admin";
 
-/** Commanders returned: two screens of six. Past a dozen the list is a catalog, not a suggestion. */
-const MATCHES = 12;
 /** Commanders the player already has decks for: a short group after the new ones. */
 const BUILT_MATCHES = 6;
 /** Owned cards named as the reason for a match. */
@@ -28,8 +29,8 @@ const SIGNATURE_CARDS = 5;
 const SIGNATURE_READ = 2 * SIGNATURE_CARDS;
 const POPULAR_MISSING = 10;
 /**
- * Commanders per part of the read: a part of this size takes about a quarter of a second locally, and signed-out
- * statements stop at 3 seconds. The database holds the number of parts to `serving_limits.discoverParts`.
+ * Commanders per part of the read: a part of this size takes about half a second locally with eight at once, and the API's
+ * statements stop at 8 seconds. The database holds the number of parts to `serving_limits.discoverParts`.
  */
 const COMMANDERS_PER_PART = 150;
 const MAX_PARTS = 8;
@@ -87,7 +88,7 @@ export function shortRolesOf(
 
 /** Every owned commander's fit, read in parts at once so that no statement runs long. */
 async function readFits(
-  db: PublicClient,
+  db: AdminClient,
   covered: readonly number[],
   commanders: number,
 ): Promise<{ fits: CollectionFit[]; pool: OwnedPool[] }> {
@@ -131,11 +132,13 @@ async function savedCommanders(): Promise<Set<string>> {
 /** The commanders a page shows: the best new ones, then the best of those the player has decks for. */
 export function pickMatches(ranked: readonly RankedFit[], built: ReadonlySet<string>): { fresh: RankedFit[]; built: RankedFit[] } {
   const isBuilt = (r: RankedFit) => built.has(commandersKey(r.fit.commanders));
-  // The score alone decides who is listed; within the list, those that stand out come first, each part in score order.
-  const grouped = (list: readonly RankedFit[]) => [...list.filter((r) => r.standsOut), ...list.filter((r) => !r.standsOut)];
+  // Split first: a pair the player has built must not take the place of a new pairing with the same commander.
   return {
-    fresh: grouped(ranked.filter((r) => !isBuilt(r)).slice(0, MATCHES)),
-    built: grouped(ranked.filter(isBuilt).slice(0, BUILT_MATCHES)),
+    fresh: listMatches(
+      ranked.filter((r) => !isBuilt(r)),
+      DISCOVER_MATCHES,
+    ),
+    built: listMatches(ranked.filter(isBuilt), BUILT_MATCHES),
   };
 }
 
@@ -147,26 +150,28 @@ export function pickMatches(ranked: readonly RankedFit[], built: ReadonlySet<str
 export async function getDiscover(db: PublicClient, collection: CollectionCopies): Promise<DiscoverResult> {
   const ownedIds = [...collection.owned].filter(([, copies]) => copies > 0).map(([id]) => id);
   if (ownedIds.length === 0) return { matches: [], built: [], considered: 0 };
+  // The three reads run as the service role alone: a visitor calling them directly would skip the request budget.
+  const admin = createAdminClient();
   const [twins, scoring, targets, saved, counted] = await Promise.all([
     loadTwinGroups(db),
     loadScoringConfig(),
     loadRoleTargets(db),
     savedCommanders(),
-    db.rpc("serving_collection_commander_count", { p_owned: ownedIds }),
+    admin.rpc("serving_collection_commander_count", { p_owned: ownedIds }),
   ]);
   if (counted.error) throw readFailed("Counting a collection's commanders", counted.error);
   if (!scoring.discover) throw new NotFoundError(NOT_SET_UP);
   if (counted.data === 0) return { matches: [], built: [], considered: 0 };
   const settings: DiscoverSettings = scoring.discover;
   const covered = cardsCovered(collection.owned, twins);
-  const { fits, pool } = await readFits(db, covered, counted.data);
+  const { fits, pool } = await readFits(admin, covered, counted.data);
   // A twin standing in for a commander is not that commander.
   const owned = fits.filter((fit) => fit.commanders.every((id) => (collection.owned.get(id) ?? 0) > 0));
   const picked = pickMatches(rankCommanderFits(owned, pool, settings), saved);
   const shown = [...picked.fresh, ...picked.built];
   if (shown.length === 0) return { matches: [], built: [], considered: owned.length };
 
-  const { data, error } = await db.rpc("serving_commander_matches", {
+  const { data, error } = await admin.rpc("serving_commander_matches", {
     p_key_ids: shown.map((r) => r.fit.keyId),
     p_owned: covered,
     p_signature: SIGNATURE_READ,

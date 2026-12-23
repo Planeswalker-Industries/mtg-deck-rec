@@ -5,7 +5,6 @@ import {
   bucketOf,
   fitFromRows,
   leaveOutsFor,
-  onePerCommander,
   percentile,
   recoveryOf,
   sizeGroups,
@@ -96,13 +95,6 @@ describe('bandsOf', () => {
   });
 });
 
-describe('onePerCommander', () => {
-  it('keeps a commander’s first appearance, as the shipped ranking does', () => {
-    const list = [{ commanders: [1, 2] }, { commanders: [1] }, { commanders: [3, 2] }, { commanders: [3] }];
-    expect(onePerCommander(list)).toEqual([{ commanders: [1, 2] }, { commanders: [3] }]);
-  });
-});
-
 describe('buckets and summaries', () => {
   it('puts a deck count in its bucket', () => {
     expect([20, 49, 50, 99, 100, 499, 500, 9000].map(bucketOf)).toEqual([0, 0, 1, 1, 2, 2, 3, 3]);
@@ -121,22 +113,25 @@ describe('buckets and summaries', () => {
 });
 
 describe('recoveryOf', () => {
-  it('reports recovery per group, weighting buckets by their share of decks', () => {
-    const place = (shipped: number, overlap: number) => ({
-      shipped,
-      'average overlap': overlap,
-      popularity: Infinity,
-      'shipped, minDecks 50': shipped,
-    });
-    const results = [
-      { trial: 0, bucket: 0, place: place(0, 20) },
-      { trial: 0, bucket: 3, place: place(20, 0) },
+  const place = (raw: number, displayed: number, overlap: number) => ({
+    'score, raw': raw,
+    displayed,
+    'average overlap': overlap,
+    popularity: Infinity,
+  });
+  const results = [
+    { trial: 0, bucket: 1, place: place(0, 0, 20) },
+    { trial: 0, bucket: 3, place: place(20, 0, 0) },
+  ];
+
+  it('reports each ranking per group, and weights buckets when asked to', () => {
+    const groups = [
+      { label: 'all', buckets: [1, 3] },
+      { label: 'by decks', buckets: [1, 3], weights: [0, 0.1, 0, 0.9] },
     ];
-    const rows = recoveryOf(results, 1, [0.1, 0, 0, 0.9], 1).filter((r) => r.depth === 5);
-    const row = (decks: string) => rows.find((r) => r.decks === decks) as Record<string, unknown>;
-    expect(row('all').shipped).toBe(0.5);
-    expect(row('all, by decks').shipped).toBe(0.1);
-    expect(row('all, by decks')['average overlap']).toBe(0.9);
-    expect(row('20-49')['shipped, minDecks 50']).toBeUndefined();
+    const [all, byDecks] = recoveryOf(results, 1, groups, 1);
+    expect([all!['score, raw'], all!.displayed, all!.popularity]).toEqual([0.5, 1, 0]);
+    expect([byDecks!['score, raw'], byDecks!['average overlap']]).toEqual([0.1, 0.9]);
+    expect(all!['displayed - raw']).toBe('0.5 [0.5, 0.5]');
   });
 });

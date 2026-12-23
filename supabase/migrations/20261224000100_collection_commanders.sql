@@ -2,6 +2,9 @@
 -- no writes. They return facts, counts and sums; the chance a collection has of holding a card, the score, the floor and
 -- the order are @mtg/core/scoring's (discover.ts).
 --
+-- They run for service_role alone, unlike the other serving_* functions: one request may read every commander a player
+-- owns, so the server calls them behind the visitor's request budget and nobody can call them around it.
+--
 -- `synergy` is ours (commander_card_stats: the commander's shrunk play rate less the rate over every deck that could play
 -- the card), never EDHREC's. Lands are left out: every deck runs them, and basics are free.
 --
@@ -47,11 +50,11 @@ as $$
     and (k.commander_2 is null or b.card_id is not null)
 $$;
 
-revoke all on function public.serving_collection_commander_count(integer[]) from public;
-grant execute on function public.serving_collection_commander_count(integer[]) to anon, authenticated, service_role;
+revoke all on function public.serving_collection_commander_count(integer[]) from public, anon, authenticated;
+grant execute on function public.serving_collection_commander_count(integer[]) to service_role;
 
 -- The owned commanders (both, for a pair) with at least scoring.discover.minDecks decks, and what the collection holds of
--- each one's cards. A large collection owns thousands, more than one statement may read inside anon's 3 seconds, so the
+-- each one's cards. A large collection owns thousands, more than one statement should read, so the
 -- caller asks for them in p_parts parts at once; part p_part holds the keys whose id leaves that remainder.
 --
 -- Nonland cards are cut into 10 bands by how widely they are played, each band holding a tenth of all plays, so band 9 is
@@ -124,13 +127,13 @@ as $$
   )
 $$;
 
-revoke all on function public.serving_collection_commanders(integer[], integer, integer) from public;
-grant execute on function public.serving_collection_commanders(integer[], integer, integer) to anon, authenticated, service_role;
+revoke all on function public.serving_collection_commanders(integer[], integer, integer) from public, anon, authenticated;
+grant execute on function public.serving_collection_commanders(integer[], integer, integer) to service_role;
 
 -- What the page shows of the commanders it picked, for at most serving_limits.matchCommanders keys. Per key:
 --   signature: [card, decks with it], the owned cards its decks play most above others, best first
 --   popular: [card, decks with it], the cards its decks play most that aren't owned
---   roles: role id -> owned nonland cards filling it that its colours allow
+--   roles: role id -> owned cards filling it that its colours allow, lands included as role_profile counts them
 --   roleProfile: role id -> how many its average deck runs (commander_stats)
 create function public.serving_commander_matches(p_key_ids integer[], p_owned integer[], p_signature integer default 10, p_popular integer default 10)
 returns jsonb
@@ -153,7 +156,7 @@ as $$
     select c.id as card_id, c.color_identity
     from (select distinct x from settings s, unnest((coalesce(p_owned, '{}'::integer[]))[1:s.max_owned]) as x) a
     join public.cards c on c.id = a.x
-    where c.deleted_at is null and c.legal_commander = 'legal' and split_part(c.type_line, ' // ', 1) not like '%Land%'
+    where c.deleted_at is null and c.legal_commander = 'legal'
   ),
   played as materialized (
     select k.id, s.card_id, s.decks_with, s.synergy, o.card_id is not null as owned
@@ -162,7 +165,7 @@ as $$
     join public.cards c on c.id = s.card_id
     left join owned o on o.card_id = s.card_id
     where s.card_id <> k.commander_1 and s.card_id is distinct from k.commander_2
-      and c.deleted_at is null and split_part(c.type_line, ' // ', 1) not like '%Land%'
+      and c.deleted_at is null and c.legal_commander = 'legal' and split_part(c.type_line, ' // ', 1) not like '%Land%'
   ),
   signature as (
     select id, jsonb_agg(jsonb_build_array(card_id, decks_with) order by n) as cards
@@ -201,5 +204,5 @@ as $$
   left join roles r on r.id = k.id
 $$;
 
-revoke all on function public.serving_commander_matches(integer[], integer[], integer, integer) from public;
-grant execute on function public.serving_commander_matches(integer[], integer[], integer, integer) to anon, authenticated, service_role;
+revoke all on function public.serving_commander_matches(integer[], integer[], integer, integer) from public, anon, authenticated;
+grant execute on function public.serving_commander_matches(integer[], integer[], integer, integer) to service_role;

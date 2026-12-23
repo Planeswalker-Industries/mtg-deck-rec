@@ -20,7 +20,7 @@ export interface CommanderMatch {
   averageDeck: { owned: number; cards: number };
   /** Owned cards the commander's decks play most above other decks, best first. */
   signature: PlayedCard[];
-  /** The cards its decks play most that the player doesn't own. Optional extras: Build fills a deck without them. */
+  /** The cards its decks play most that the player doesn't own. Optional extras: a build from the collection doesn't need them. */
   popularMissing: PlayedCard[];
   /** Roles the player owns fewer cards for than an average deck of the commander's runs, in whole cards. */
   shortRoles: { roleId: string; label: string; owned: number; average: number }[];

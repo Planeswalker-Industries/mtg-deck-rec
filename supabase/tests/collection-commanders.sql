@@ -4,7 +4,7 @@
 begin;
 
 create temp table t (name text, ok boolean, detail text);
-grant all on t to authenticated, anon;
+grant all on t to service_role;
 create or replace function chk(p_name text, p_ok boolean, p_detail text default '') returns void
 language sql as $$ insert into t values (p_name, coalesce(p_ok, false), p_detail); $$;
 
@@ -16,18 +16,17 @@ where k.commander_2 is not null order by s.deck_count desc, k.id limit 1 \gset
 create temp table owned as
   select card_id from (select card_id from public.commander_card_stats where commander_key_id = :single_key order by decks_with desc, card_id limit 40) x
   union values (:single), (:p1), (:p2);
-grant select on owned to anon;
+grant select on owned to service_role;
 select array_agg(card_id) as ids from owned \gset
 
-set local role anon;
+set local role service_role;
 select public.serving_collection_commanders(:'ids'::integer[]) as v \gset
 reset role;
 create temp table fits as select (f ->> 0)::int as key, (f ->> 4)::int as decks, f -> 5 as bands from jsonb_array_elements(:'v'::jsonb -> 'fits') f;
 
 select chk('the owned commander and the owned pair are read', (select count(*) from fits where key in (:single_key, :pair_key)) = 2);
 select chk('the count is the commanders read', public.serving_collection_commander_count(:'ids'::integer[]) = (select count(*) from fits)
-  and public.serving_collection_commander_count('{}') = 0 and public.serving_collection_commander_count(null) = 0
-  and has_function_privilege('anon', 'public.serving_collection_commander_count(integer[])', 'execute'));
+  and public.serving_collection_commander_count('{}') = 0 and public.serving_collection_commander_count(null) = 0);
 select chk('every commander read is owned, both of a pair', not exists (
   select 1 from fits f join public.commander_keys k on k.id = f.key
   where k.commander_1 not in (select card_id from owned) or (k.commander_2 is not null and k.commander_2 not in (select card_id from owned))));
@@ -60,7 +59,7 @@ select chk('more parts than the limit still cover everything',
 select chk('an empty or missing collection has no commanders',
   jsonb_array_length(public.serving_collection_commanders('{}') -> 'fits') = 0 and jsonb_array_length(public.serving_collection_commanders(null) -> 'fits') = 0);
 
-set local role anon;
+set local role service_role;
 select public.serving_commander_matches(array[:single_key, :pair_key], :'ids'::integer[]) as m \gset
 reset role;
 create temp table one as select :'m'::jsonb -> (:single_key)::text as d;
@@ -72,10 +71,12 @@ select chk('its popular cards are ones the collection lacks, most played first',
 select chk('no lands and never the commander', not exists (
   select 1 from one, jsonb_array_elements((d -> 'popular') || (d -> 'signature')) c join public.cards k on k.id = (c ->> 0)::int
   where public.card_category(k.type_line) = 'land' or k.id = :single));
-select chk('role counts are cards its colours allow', not exists (
+select chk('its popular and signature cards are legal in Commander', not exists (
+  select 1 from one, jsonb_array_elements((d -> 'popular') || (d -> 'signature')) c join public.cards k on k.id = (c ->> 0)::int where k.legal_commander <> 'legal'));
+select chk('role counts are cards its colours allow, lands included as role_profile counts them', not exists (
   select 1 from one, jsonb_each_text(d -> 'roles') r
   where r.value::int <> (select count(*) from public.card_roles cr join owned o on o.card_id = cr.card_id join public.cards c on c.id = cr.card_id
-                         where cr.role_id = r.key::uuid and c.id <> :single and public.card_category(c.type_line) <> 'land'
+                         where cr.role_id = r.key::uuid and c.id <> :single and c.deleted_at is null and c.legal_commander = 'legal'
                            and (c.color_identity & ~(select color_identity from public.commander_keys where id = :single_key)) = 0)));
 select chk('no more commanders than the limit are detailed',
   (select count(*) from jsonb_object_keys(public.serving_commander_matches((select array_agg(id) from (select id from public.commander_keys limit 200) x), :'ids'::integer[])))

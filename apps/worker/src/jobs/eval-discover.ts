@@ -5,7 +5,10 @@ import {
   bootstrapDifference,
   cardsCovered,
   chanceOfOwning,
+  DISCOVER_MATCHES,
   fitScore,
+  listMatches,
+  onePerCommander,
   ownedShare,
   parseScoringConfig,
   rankCommanderFits,
@@ -35,8 +38,14 @@ import { seedFor } from './eval-holdout';
  * Hidden decks: each trial's collection holds a share of one complete Archidekt deck per deck-count bucket, random bulk
  * cards and decoy commanders. The hidden decks and their near-duplicates (same commanders, `NEAR_DUPLICATE_JACCARD`) are
  * taken out of their commander's deck count, card counts and eligible decks, its synergy is recomputed, and they come
- * out of the global rate that synergy shrinks toward. Left in: the other commanders' stored synergy (computed with a
- * global rate that includes them) and the play-rate bands' cuts.
+ * out of the global rate that synergy shrinks toward.
+ *
+ * Still in the statistics during that leave-out (`KEPT_IN_STATISTICS`, printed with every run): the stored play-rate
+ * band cuts, and the other commanders' stored synergy, computed with a global rate that includes the hidden decks.
+ *
+ * Every method is compared over the same candidates, those with the configured minimum of decks. The lower minimum that
+ * justifies it has its own table. A ranking is read raw (one place per commander card) and as a page shows it
+ * (`listMatches`: the best `DISCOVER_MATCHES`, those that stand out first).
  *
  * The mark ("stands out") is set against what an arbitrary commander scores: every commander with enough decks against
  * each real collection, owned or not. The z says a match isn't luck; the owned share of an average deck says it isn't
@@ -57,8 +66,8 @@ const COMPLETE_DECK_CARDS = 98;
 const HIDDEN_SOURCE = 'archidekt';
 /** Bands the ranking cuts cards into, as `serving_collection_commanders` does. */
 const BANDS = 10;
-/** Commander matches a page shows (apps/web/src/lib/server/discover.ts `MATCHES`). */
-const TOP_MATCHES = 12;
+/** What the leave-out doesn't reach, said in the output and the report. */
+const KEPT_IN_STATISTICS = "the stored play-rate band cuts and the other commanders' stored synergy";
 /** Recovery is read at these depths: the first screen and a little past it. */
 const RECOVERY_DEPTHS = [5, 10] as const;
 /** Shares of a hidden deck's cards the synthetic collection holds: half built, and mostly built. */
@@ -197,16 +206,6 @@ export function bandsOf(cards: readonly { id: number; decksWith: number }[]): Ma
     bands.set(c.id, total === 0 ? 0 : Math.min(BANDS - 1, Math.floor((BANDS * running) / total)));
   }
   return bands;
-}
-
-/** The first of each commander card's appearances, as `rankCommanderFits` lists them, so comparators are judged alike. */
-export function onePerCommander<T extends { commanders: readonly number[] }>(ordered: readonly T[]): T[] {
-  const shown = new Set<number>();
-  return ordered.filter((item) => {
-    if (item.commanders.some((id) => shown.has(id))) return false;
-    for (const id of item.commanders) shown.add(id);
-    return true;
-  });
 }
 
 export function percentile(values: ArrayLike<number>, share: number): number {
@@ -422,15 +421,13 @@ interface Marked {
   pool: readonly OwnedPool[];
 }
 
-/** Whether the shipped ranking marks a commander as standing out; one it doesn't list at all doesn't. */
+/** Whether the shipped ranking marks a commander as standing out. */
 const standsOut = ({ fit, pool }: Marked, settings: DiscoverSettings) => rankCommanderFits([fit], pool, settings)[0]?.standsOut === true;
 
-/** The page's owned matches among `keys`, ranked as shipped, best first. */
+/** The page's owned matches among `keys`, as `listMatches` picks them. */
 function topMatches(keys: readonly KeyRows[], catalog: Catalog, held: Held): Marked[] {
   const fits = keys.filter((k) => ownsCommanders(held, k)).map((k) => fitFromRows(k, catalog.band, held.flags));
-  return rankCommanderFits(fits, held.pool, ORDER_ONLY)
-    .slice(0, TOP_MATCHES)
-    .map(({ fit }) => ({ fit, pool: held.pool }));
+  return listMatches(rankCommanderFits(fits, held.pool, ORDER_ONLY), DISCOVER_MATCHES).map(({ fit }) => ({ fit, pool: held.pool }));
 }
 
 interface Plant {
@@ -571,20 +568,29 @@ export function leaveOutsFor(
   );
 }
 
-const RANKINGS = ['shipped', 'average overlap', 'popularity', 'shipped, minDecks 50'] as const;
+/** The score read raw and as a page shows it, and the two simpler orders it is compared with. */
+const RANKINGS = ['score, raw', 'displayed', 'average overlap', 'popularity'] as const;
 type Ranking = (typeof RANKINGS)[number];
+/** Place in each ranking, 0 first; Infinity when not listed. */
+type Places = Record<Ranking, number>;
+
 interface HiddenResult {
   trial: number;
   bucket: number;
-  /** Place in each ranking, 0 first; Infinity when not listed. */
-  place: Record<Ranking, number>;
+  place: Places;
 }
 
-/** A hidden deck's result with what marking it needs, its decks left out. */
-interface PlantedResult extends HiddenResult {
-  /** The commander's stored deck count, which decides whether the minimum lists it. */
+/** A hidden deck's result among the candidates of both minimums, its decks left out. */
+interface PlantedResult {
+  trial: number;
+  bucket: number;
+  /** The commander's stored deck count, which decides whether a minimum lists it. */
   deckCount: number;
   match: Marked;
+  /** Among commanders with the configured minimum of decks. */
+  atMinimum: Places;
+  /** Among commanders with `EVAL_MIN_DECKS` or more. */
+  atEvalMinimum: Places;
 }
 
 /** Trials in which every hidden deck's commander is placed by each ranking. */
@@ -593,7 +599,17 @@ function hiddenTrials(
   catalog: Catalog,
   plants: readonly Plant[][],
   share: number,
-  { seed, shrinkAlpha, bulk }: { seed: number; shrinkAlpha: number; bulk: ReturnType<typeof weightedSampler<number>> },
+  {
+    seed,
+    shrinkAlpha,
+    bulk,
+    settings,
+  }: {
+    seed: number;
+    shrinkAlpha: number;
+    bulk: ReturnType<typeof weightedSampler<number>>;
+    settings: DiscoverSettings & { minDecks: number };
+  },
 ): { results: PlantedResult[]; ownedCommanders: number; cards: number } {
   const results: PlantedResult[] = [];
   let ownedCommanders = 0;
@@ -616,49 +632,60 @@ function hiddenTrials(
     );
     ownedCommanders += fits.length;
     cards += held.cards.size;
-    const orderedBy = (value: (f: CollectionFit) => number) =>
-      onePerCommander([...fits].sort((a, b) => value(b) - value(a) || b.deckCount - a.deckCount || a.keyId - b.keyId));
-    const shipped = (subset: readonly CollectionFit[]) => rankCommanderFits(subset, held.pool, ORDER_ONLY).map((r) => r.fit);
-    const bigger = new Set(keys.flatMap((k) => (k.deckCount >= RECOMMENDED_MIN_DECKS ? [k.keyId] : [])));
-    const orders: Record<Ranking, CollectionFit[]> = {
-      shipped: shipped(fits),
-      'average overlap': orderedBy(ownedShare),
-      popularity: orderedBy((f) => f.deckCount),
-      'shipped, minDecks 50': shipped(fits.filter((f) => bigger.has(f.keyId))),
+    const stored = new Map(keys.map((k) => [k.keyId, k.deckCount]));
+    // Every method over the same candidates: the commanders whose stored deck count reaches the minimum.
+    const placesAmong = (minDecks: number) => {
+      const candidates = fits.filter((f) => stored.get(f.keyId)! >= minDecks);
+      const ranked = rankCommanderFits(candidates, held.pool, settings);
+      const orderedBy = (value: (f: CollectionFit) => number) =>
+        onePerCommander(
+          [...candidates].sort((a, b) => value(b) - value(a) || b.deckCount - a.deckCount || a.keyId - b.keyId),
+          (f) => f.commanders,
+        );
+      const orders: Record<Ranking, CollectionFit[]> = {
+        'score, raw': onePerCommander(ranked, (r) => r.fit.commanders).map((r) => r.fit),
+        displayed: listMatches(ranked, DISCOVER_MATCHES).map((r) => r.fit),
+        'average overlap': orderedBy(ownedShare),
+        popularity: orderedBy((f) => f.deckCount),
+      };
+      return (keyId: number): Places =>
+        Object.fromEntries(
+          RANKINGS.map((ranking) => {
+            const at = orders[ranking].findIndex((f) => f.keyId === keyId);
+            return [ranking, at === -1 ? Infinity : at];
+          }),
+        ) as Places;
     };
+    const atMinimum = placesAmong(settings.minDecks);
+    const atEvalMinimum = placesAmong(EVAL_MIN_DECKS);
     for (const plant of trialPlants) {
       const key = keys[plant.keyIndex]!;
       const fit = fits.find((f) => f.keyId === key.keyId)!;
       results.push({
-        deckCount: key.deckCount,
-        match: { fit, pool: held.pool },
         trial,
         bucket: plant.bucket,
-        place: Object.fromEntries(
-          RANKINGS.map((ranking) => {
-            const at = orders[ranking].findIndex((f) => f.keyId === key.keyId);
-            return [ranking, at === -1 ? Infinity : at];
-          }),
-        ) as Record<Ranking, number>,
+        deckCount: key.deckCount,
+        match: { fit, pool: held.pool },
+        atMinimum: atMinimum(key.keyId),
+        atEvalMinimum: atEvalMinimum(key.keyId),
       });
     }
   });
   return { results, ownedCommanders: ownedCommanders / plants.length, cards: cards / plants.length };
 }
 
+export interface RecoveryGroup {
+  label: string;
+  buckets: readonly number[];
+  /** Weight per bucket; the hidden decks count alike without. */
+  weights?: readonly number[];
+}
+
 /**
- * Recovery per deck-count group and ranking, and the shipped score's paired difference from average overlap over trials.
- * Every trial hides one deck per bucket, so `all` weighs the buckets alike; `by decks` weighs each by its share of the
- * corpus's decks (`weights`), nearer what players build.
+ * Recovery per group and ranking, with paired intervals over trials: the score raw and as displayed against average
+ * overlap, and displayed against raw.
  */
-export function recoveryOf(results: readonly HiddenResult[], trials: number, weights: readonly number[], seed: number) {
-  const every = DECK_BUCKETS.map((_, b) => b);
-  const groups = [
-    ...every.map((b) => ({ label: bucketLabel(b), buckets: [b], weighted: false })),
-    { label: `${RECOMMENDED_MIN_DECKS}+`, buckets: every.slice(1), weighted: false },
-    { label: 'all', buckets: every, weighted: false },
-    { label: 'all, by decks', buckets: every, weighted: true },
-  ];
+export function recoveryOf(results: readonly HiddenResult[], trials: number, groups: readonly RecoveryGroup[], seed: number) {
   const byTrial = Array.from({ length: trials }, (_, t) => results.filter((r) => r.trial === t));
   return RECOVERY_DEPTHS.flatMap((depth) =>
     groups.map((group) => {
@@ -666,28 +693,26 @@ export function recoveryOf(results: readonly HiddenResult[], trials: number, wei
       const perTrial = (ranking: Ranking) =>
         byTrial.map((own) => {
           const inGroup = own.filter((r) => group.buckets.includes(r.bucket));
-          const weightOf = (r: HiddenResult) => (group.weighted ? weights[r.bucket]! : 1);
+          const weightOf = (r: HiddenResult) => group.weights?.[r.bucket] ?? 1;
           const total = inGroup.reduce((n, r) => n + weightOf(r), 0);
           return total === 0 ? 0 : inGroup.reduce((n, r) => n + (r.place[ranking] < depth ? weightOf(r) : 0), 0) / total;
         });
-      const difference: Interval = bootstrapDifference(
-        perTrial('average overlap'),
-        perTrial('shipped'),
-        BOOTSTRAP_RESAMPLES,
-        seedFor(seed, BOOTSTRAP_SALT, `${depth}:${group.label}`),
-      );
-      // The other minimum can't list a commander under it, so it is read only over the decks it could find.
-      const comparable = !group.buckets.includes(0);
+      const against = (from: Ranking, to: Ranking) => {
+        const d: Interval = bootstrapDifference(
+          perTrial(from),
+          perTrial(to),
+          BOOTSTRAP_RESAMPLES,
+          seedFor(seed, BOOTSTRAP_SALT, `${depth}:${group.label}:${from}:${to}`),
+        );
+        return `${round(d.mean, 3)} [${round(d.low, 3)}, ${round(d.high, 3)}]`;
+      };
       return {
         depth,
         decks: group.label,
-        ...Object.fromEntries(
-          RANKINGS.filter((r) => r !== 'shipped, minDecks 50' || comparable).map((ranking) => [
-            ranking,
-            round(average(perTrial(ranking)), 3),
-          ]),
-        ),
-        'shipped - overlap': `${round(difference.mean, 3)} [${round(difference.low, 3)}, ${round(difference.high, 3)}]`,
+        ...(Object.fromEntries(RANKINGS.map((ranking) => [ranking, round(average(perTrial(ranking)), 3)])) as Places),
+        'raw - overlap': against('average overlap', 'score, raw'),
+        'displayed - overlap': against('average overlap', 'displayed'),
+        'displayed - raw': against('score, raw', 'displayed'),
       };
     }),
   );
@@ -867,15 +892,39 @@ export async function evalDiscover({
     console.log(
       `Share of these commanders' decks by bucket: ${DECK_BUCKETS.map((_, b) => `${bucketLabel(b)} ${round(deckShares[b]!)}`).join(', ')}.`,
     );
+    const bucketGroups = (buckets: readonly number[]) => buckets.map((b) => ({ label: bucketLabel(b), buckets: [b] }));
+    const atMinimumBuckets = DECK_BUCKETS.flatMap((from, b) => (from >= settings.minDecks ? [b] : []));
+    const mainGroups: RecoveryGroup[] = [
+      ...bucketGroups(atMinimumBuckets),
+      { label: 'all', buckets: atMinimumBuckets },
+      { label: 'all, by decks', buckets: atMinimumBuckets, weights: deckShares },
+    ];
+    // The bucket the minimum leaves out, beside the next one up as its yardstick.
+    const lowGroups = bucketGroups([0, 1]);
+    console.log(`\nStill in the statistics during leave-out: ${KEPT_IN_STATISTICS}.`);
     const hidden = HELD_SHARES.map((share) => {
-      const run = hiddenTrials(keys, catalog, plants, share, { seed, shrinkAlpha: corpus.shrinkAlpha, bulk });
-      const recovery = recoveryOf(run.results, trials, deckShares, seed);
+      const run = hiddenTrials(keys, catalog, plants, share, { seed, shrinkAlpha: corpus.shrinkAlpha, bulk, settings });
+      const main = recoveryOf(
+        run.results.filter((r) => r.deckCount >= settings.minDecks).map((r) => ({ ...r, place: r.atMinimum })),
+        trials,
+        mainGroups,
+        seed,
+      );
+      const low = recoveryOf(
+        run.results.map((r) => ({ ...r, place: r.atEvalMinimum })),
+        trials,
+        lowGroups,
+        seed,
+      );
       console.log(
         `\nHidden decks, ${share * 100}% of each held: ${run.results.length} decks in ${trials} trials, ` +
           `about ${round(run.cards, 0)} cards and ${round(run.ownedCommanders, 0)} owned commanders a trial.`,
       );
-      console.table(recovery);
-      return { share, cards: run.cards, ownedCommanders: run.ownedCommanders, recovery, results: run.results };
+      console.log(`Main comparison: every method over commanders with ${settings.minDecks}+ decks (the configured minimum).`);
+      console.table(main);
+      console.log(`Below the minimum, for minDecks only: every method over commanders with ${EVAL_MIN_DECKS}+ decks.`);
+      console.table(low);
+      return { share, cards: run.cards, ownedCommanders: run.ownedCommanders, main, low, results: run.results };
     });
 
     // Only the decks whose commander the minimum lists.
@@ -905,7 +954,7 @@ export async function evalDiscover({
         ...Object.fromEntries(groups.map((g) => [`median ${g.label}`, percentile(countsOf(inGroup(g)), 0.5)])),
       };
     });
-    console.log(`\nReal collections: owned commanders of the top ${TOP_MATCHES} that stand out.`);
+    console.log(`\nReal collections: owned commanders of the top ${DISCOVER_MATCHES} that stand out.`);
     console.table(standing);
 
     const quality = marks.flatMap((mark) =>
@@ -945,7 +994,7 @@ export async function evalDiscover({
         };
       }),
     );
-    console.log(`\nNo deck: random cards and ${DECOY_COMMANDERS} random commanders; of the top ${TOP_MATCHES}, those that stand out.`);
+    console.log(`\nNo deck: random cards and ${DECOY_COMMANDERS} random commanders; of the top ${DISCOVER_MATCHES}, those that stand out.`);
     console.table(noDeck);
 
     const proposed = at(PROPOSED_PERCENTILE);
@@ -958,20 +1007,26 @@ export async function evalDiscover({
       (name) => round(settings[name], SETTING_PLACES) !== recommended[name],
     );
 
-    /** Top-10 recovery of a deck-count bucket at each held share, as "half built / mostly built". */
-    const recoveryAt = (bucket: number, ranking: Ranking) =>
-      hidden.map((h) =>
-        round(average(h.results.filter((r) => r.bucket === bucket).map((r) => (r.place[ranking] < RECOVERY_DEPTHS[1] ? 1 : 0)))),
-      );
-    const biggest = DECK_BUCKETS.length - 1;
+    /** A top-`depth` rate of one group at each held share, as "half built / mostly built". */
+    const rateAt = (table: 'main' | 'low', group: string, ranking: Ranking, depth: number = RECOVERY_DEPTHS[1]) =>
+      hidden.map((h) => h[table].find((row) => row.decks === group && row.depth === depth)![ranking]);
+    const biggest = bucketLabel(DECK_BUCKETS.length - 1);
     const largestSize = RANDOM_SIZES[RANDOM_SIZES.length - 1]!;
     const largestMarked = random.find((r) => r.size === largestSize)!.tops.map((top) => top.filter((m) => standsOut(m, proposed)).length);
+    const heldLabel = `(${HELD_SHARES.map((s) => `${s * 100}%`).join(' / ')} held)`;
     const limits = [
-      `commanders with ${bucketLabel(biggest)} decks, top ${RECOVERY_DEPTHS[1]}: the shipped score finds ` +
-        `${recoveryAt(biggest, 'shipped').join(' / ')} of hidden decks, average overlap ${recoveryAt(biggest, 'average overlap').join(' / ')} ` +
-        `(${HELD_SHARES.map((s) => `${s * 100}%`).join(' / ')} held).`,
-      `a random pile of ${largestSize} cards has a median ${percentile(largestMarked, 0.5)} of its top ${TOP_MATCHES} marked at the recommended settings.`,
+      `commanders with ${biggest} decks, top ${RECOVERY_DEPTHS[1]}: the score finds ` +
+        `${rateAt('main', biggest, 'score, raw').join(' / ')} of hidden decks (displayed ${rateAt('main', biggest, 'displayed').join(' / ')}), ` +
+        `average overlap ${rateAt('main', biggest, 'average overlap').join(' / ')} ${heldLabel}.`,
+      `a random pile of ${largestSize} cards has a median ${percentile(largestMarked, 0.5)} of its top ${DISCOVER_MATCHES} marked at the recommended settings.`,
     ];
+    const displayed = RECOVERY_DEPTHS.map((depth) => {
+      const raw = rateAt('main', 'all', 'score, raw', depth);
+      const shown = rateAt('main', 'all', 'displayed', depth);
+      const lower = HELD_SHARES.filter((_, i) => shown[i]! < raw[i]!).map((share) => `${share * 100}%`);
+      const verdict = lower.length ? `LESS than raw at ${lower.join(' and ')} held` : 'no less than raw';
+      return `top ${depth} ${verdict} (displayed ${shown.join(' / ')}, raw ${raw.join(' / ')})`;
+    });
 
     await db`commit`;
     const dir = path.join(DATA_DIR, 'reports');
@@ -989,11 +1044,13 @@ export async function evalDiscover({
           nearDuplicateJaccard: NEAR_DUPLICATE_JACCARD,
           parity: check,
           removed: removedByBucket,
+          keptInStatistics: KEPT_IN_STATISTICS,
           hidden: hidden.map(({ results: _results, ...rest }) => rest),
           passing,
           real: { collections: real.length, baseline, standing, quality },
           noDeck,
           limits,
+          displayedAgainstRaw: displayed,
           recommended,
           differsFromConfigured: differs,
         },
@@ -1005,7 +1062,7 @@ export async function evalDiscover({
       `\neval:discover: written to ${out} in ${round((Date.now() - started) / 1000, 1)} s, ` +
         `memory ${round(process.memoryUsage.rss() / BYTES_PER_MB, 0)} MB.`,
     );
-    console.log('');
+    console.log(`\nDisplayed order against the raw ranking ${heldLabel}: ${displayed.join('; ')}.`);
     for (const limit of limits) console.log(`Known limit: ${limit}`);
     const configured = differs.length
       ? `DIFFERS from configured: ${differs.map((name) => `${name} is ${settings[name]}`).join(', ')}`
@@ -1014,7 +1071,8 @@ export async function evalDiscover({
       `Recommended app_config.scoring.discover: floor ${recommended.floor}, minShare ${recommended.minShare}, minDecks ${recommended.minDecks}; ` +
         `${configured}. Rule: a match stands out when its z and its owned share of an average deck each beat ${PROPOSED_PERCENTILE * 100}% of the ` +
         `${listed.length} commanders with ${recommended.minDecks}+ decks scored against ${real.length} real collections; minDecks because top-${RECOVERY_DEPTHS[1]} ` +
-        `recovery is ${recoveryAt(0, 'shipped').join(' / ')} at ${bucketLabel(0)} decks against ${recoveryAt(1, 'shipped').join(' / ')} at ${bucketLabel(1)}.`,
+        `recovery is ${rateAt('low', bucketLabel(0), 'score, raw').join(' / ')} at ${bucketLabel(0)} decks against ` +
+        `${rateAt('low', bucketLabel(1), 'score, raw').join(' / ')} at ${bucketLabel(1)}, both among ${EVAL_MIN_DECKS}+.`,
     );
   } finally {
     db.release();

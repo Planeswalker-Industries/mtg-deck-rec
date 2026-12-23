@@ -111,10 +111,13 @@ export async function handleOwnedRequest<I, T>(
   unavailableMessage: string,
   {
     bucket = "recs",
+    budgetFirst = false,
     ownershipOf,
     facts,
   }: {
     bucket?: RateLimitBucket;
+    /** Wait for the budget check before reading anything, for a request too costly to run and throw away. */
+    budgetFirst?: boolean;
     ownershipOf: (input: I) => OwnershipInput | null;
     /** Plain facts for the error ticket of a last try that failed. */
     facts: (input: I) => Record<string, number>;
@@ -131,6 +134,10 @@ export async function handleOwnedRequest<I, T>(
   const input = parseInput(schema, await request.json().catch(() => null));
   if (!input.ok) return errorResponse((await limit) ?? input.error);
   const data = input.data;
+  if (budgetFirst) {
+    const limited = await limit;
+    if (limited) return errorResponse(limited);
+  }
 
   // Never rejects: every outcome is a response, so the budget check decides alone whether it is sent.
   const answer = async (): Promise<Response> => {
