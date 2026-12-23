@@ -1,33 +1,32 @@
 import type { DeckLinkSource } from '../contract';
-import { aetherhubDecklist } from './aetherhub';
 import { archidektDeckId, archidektDecklist } from './archidekt';
 import { archidektCollectionId } from './collection-link';
 import { deckboxDecklist } from './deckbox';
-import { deckstatsDecklist } from './deckstats';
 import { edhrecAverageDecklist } from './edhrec-average';
 import { parseJson } from './linked-deck';
 import { mtgtop8Decklist } from './mtgtop8';
 import { scryfallDecklist } from './scryfall-deck';
 
 /**
- * Sites whose links are never fetched: they block apps (Moxfield, MTGGoldfish, TappedOut), their robots.txt disallows
- * deck pages (TCGplayer), or they publish no link to build against (ManaBox). The player exports from them instead.
+ * Sites whose links are never fetched: they block apps (Moxfield, MTGGoldfish, TappedOut) or our servers (Deckstats,
+ * AetherHub), their robots.txt disallows deck pages (TCGplayer), or they publish no link to build against (ManaBox).
+ * The player exports from them instead.
  */
-export type ExportOnlySite = 'moxfield' | 'mtggoldfish' | 'tappedout' | 'manabox' | 'tcgplayer';
+export type ExportOnlySite = 'moxfield' | 'mtggoldfish' | 'tappedout' | 'deckstats' | 'aetherhub' | 'manabox' | 'tcgplayer';
 export type ShareSite = DeckLinkSource | ExportOnlySite;
 
 /** The sites' own spellings. */
 export const SHARE_SITE_NAMES: Readonly<Record<ShareSite, string>> = {
   archidekt: 'Archidekt',
-  deckstats: 'Deckstats',
   mtgtop8: 'MTGTop8',
   deckbox: 'Deckbox',
   edhrec: 'EDHREC',
-  aetherhub: 'AetherHub',
   scryfall: 'Scryfall',
   moxfield: 'Moxfield',
   mtggoldfish: 'MTGGoldfish',
   tappedout: 'TappedOut',
+  deckstats: 'Deckstats',
+  aetherhub: 'AetherHub',
   manabox: 'ManaBox',
   tcgplayer: 'TCGplayer',
 };
@@ -48,8 +47,6 @@ type DeckLink = { requestUrl: string; sourceUrl: string };
 /** The same address asked for and shown. */
 const page = (url: string): DeckLink => ({ requestUrl: url, sourceUrl: url });
 
-/** "/decks/1634363-Some-deck", and the older "/decks/118014/1634363-some-deck/en" with the owner's id first. */
-const DECKSTATS_DECK = /^\/decks\/(?:\d+\/)?(\d+)(-[a-z0-9-]+)?(?:\/[a-z]{2})?$/i;
 const DECKBOX_SET = /^\/sets\/(\d+)$/i;
 const MTGTOP8_PAGE = /^\/(?:event|dec)$/i;
 const DIGITS = /^\d+$/;
@@ -60,10 +57,6 @@ const EDHREC_AVERAGE = /^\/commanders\/([a-z0-9-]+(?:\/[a-z0-9-]+){0,2})\/averag
 /** EDHREC's older address for the same page. */
 const EDHREC_AVERAGE_OLD = /^\/average-decks\/([a-z0-9-]+(?:\/[a-z0-9-]+){0,2})$/i;
 const EDHREC_DECK_PREVIEW = /^\/deckpreview(?:\/|$)/i;
-/** "/Deck/Public/219601" */
-const AETHERHUB_NUMBER = /^\/deck\/public\/(\d+)$/i;
-/** "/Deck/kykar-edh-219601"; the older ones have no number, so the whole slug is the deck's id. */
-const AETHERHUB_SLUG = /^\/deck\/(?!(?:public|builder)$)([\w-]+)(?:\/gallery)?$/i;
 const SCRYFALL_DECK = /^\/@([\w.-]+)\/decks\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i;
 
 /** One site whose decks we fetch. */
@@ -87,16 +80,6 @@ export const DECK_SITES: Readonly<Record<DeckLinkSource, DeckSite>> = {
       return id === null ? null : { requestUrl: `https://archidekt.com/api/decks/${id}/`, sourceUrl: `https://archidekt.com/decks/${id}` };
     },
     read: (body) => archidektDecklist(parseJson(body))?.text ?? null,
-  },
-  deckstats: {
-    host: 'deckstats.net',
-    expects: 'html',
-    // robots.txt disallows any address with a query, its exports among them, so the page itself is read.
-    link: (_, path) => {
-      const [, id, slug = ''] = DECKSTATS_DECK.exec(path) ?? [];
-      return id ? page(`https://deckstats.net/decks/${id}${slug}`) : null;
-    },
-    read: deckstatsDecklist,
   },
   mtgtop8: {
     host: 'mtgtop8.com',
@@ -129,17 +112,6 @@ export const DECK_SITES: Readonly<Record<DeckLinkSource, DeckSite>> = {
     },
     read: edhrecAverageDecklist,
   },
-  aetherhub: {
-    host: 'aetherhub.com',
-    expects: 'html',
-    link: (_, path) => {
-      const id = AETHERHUB_NUMBER.exec(path)?.[1];
-      if (id) return page(`https://aetherhub.com/Deck/Public/${id}`);
-      const slug = AETHERHUB_SLUG.exec(path)?.[1];
-      return slug ? page(`https://aetherhub.com/Deck/${slug}`) : null;
-    },
-    read: aetherhubDecklist,
-  },
   scryfall: {
     host: 'scryfall.com',
     expects: 'json',
@@ -165,6 +137,9 @@ const EXPORT_ONLY: readonly { site: ExportOnlySite; host: string; deck: RegExp; 
     deck: /^\/mtg-decks\//i,
     collection: /^\/(?:inventory|mtg-binders?|users\/[^/]+\/inventory)\b/i,
   },
+  { site: 'deckstats', host: 'deckstats.net', deck: /^\/decks\/\d/i, collection: /^\/collection\b/i },
+  // Not the deck builder, nor "/Decks/…", its lists of decks.
+  { site: 'aetherhub', host: 'aetherhub.com', deck: /^\/deck\/(?!builder\/)[^/]/i, collection: /^\/collection\b/i },
   { site: 'manabox', host: 'manabox.app', deck: /^\/decks?\//i, collection: /^\/(?:collections?|binders?)\//i },
   { site: 'tcgplayer', host: 'tcgplayer.com', deck: /\/decks?\//i, collection: /^\/collection\b/i },
 ];

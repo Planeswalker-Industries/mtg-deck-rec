@@ -250,7 +250,7 @@
  * card's name, and returns a doubtful one (nearly a card's name, or a card's name where a heading would be) as an
  * unresolved line with its suggestions, so the flag never reaches the app. `ParseDeckResult.leftOut` holds the dropped
  * lines that may have been meant as cards, as pasted, to be named to the player. `ImportDeckUrlResult.source` is
- * `DeckLinkSource`: it gains `deckstats`, `mtgtop8`, `deckbox`, `edhrec`, `aetherhub` and `scryfall`, and loses
+ * `DeckLinkSource`: it gains `mtgtop8`, `deckbox`, `edhrec` and `scryfall`, and loses
  * `moxfield`, whose links were never fetched. A deck whose site marks no commander comes back without one, so
  * MISSING_COMMANDER asks for it. Additive, but for the removed source.
  */
