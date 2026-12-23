@@ -31,7 +31,7 @@ export function CommanderArt({
   /** Eager-load the art: for page headers in the first viewport. */
   priority?: boolean;
   className?: string;
-  /** For each art: where a slimmer strip than a header's takes its slice from (`object-position`). */
+  /** For each art: a slimmer strip's own slice (`object-position`) and brightness. */
   artClassName?: string;
 }) {
   const printings = useCardPrintings();

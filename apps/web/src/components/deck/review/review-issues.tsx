@@ -10,8 +10,8 @@ import { PanelError } from "../panel-state";
 import { CardStrip } from "./card-strip";
 import { ReviewDisclosure } from "./disclosure";
 import { FindButton, type Finder } from "./find-button";
-import { findLabel, LEGAL_LINE, shortfallNote } from "./line-meta";
-import { lineStatus, RangeBar, statusWords } from "./range-bar";
+import { findLabel, LEGAL_LINE } from "./line-meta";
+import { lineStatus, OffNote, RangeBar } from "./range-bar";
 
 const GROUP_TITLES: Readonly<Record<IssueGroup, string>> = {
   rules: "Legality and bracket",
@@ -29,11 +29,10 @@ interface IssueWords {
   tone: "text-destructive" | "text-warning";
 }
 
-/** Where a line's count falls against the range it should be in: "Below the target range, 6–7". */
-function lineWords({ range }: ReviewIssue, side: "below" | "above"): string {
-  if (!range) return statusWords(side, false);
-  const minimum = range.high === null;
-  return `${statusWords(side, minimum)}, ${minimum ? range.low : `${range.low}–${range.high}`}`;
+/** What a line's count should be: "Target range 6–7", a colour's "Need 19". How far off it is stands beside its name. */
+function rangeWords({ range }: ReviewIssue): string {
+  if (!range) return "";
+  return range.high === null ? `Need ${range.low}` : `Target range ${range.low}–${range.high}`;
 }
 
 /** "Game Changers 5 of 3, Tutors 4 of 2": the bracket limits the deck breaks; empty when only a combo or its power does. */
@@ -63,7 +62,7 @@ export function issueWords(issue: ReviewIssue, limits: readonly BracketLimitUse[
         tone: "text-destructive",
       };
     case "below":
-      return { title: `${issue.label}: ${count}`, detail: lineWords(issue, "below"), icon: ArrowDown, tone: "text-destructive" };
+      return { title: `${issue.label}: ${count}`, detail: rangeWords(issue), icon: ArrowDown, tone: "text-destructive" };
     case "curve":
       return {
         title: issue.label,
@@ -79,7 +78,7 @@ export function issueWords(issue: ReviewIssue, limits: readonly BracketLimitUse[
         tone: "text-warning",
       };
     case "above":
-      return { title: `${issue.label}: ${count}`, detail: lineWords(issue, "above"), icon: ArrowUp, tone: "text-warning" };
+      return { title: `${issue.label}: ${count}`, detail: rangeWords(issue), icon: ArrowUp, tone: "text-warning" };
   }
 }
 
@@ -125,7 +124,6 @@ function IssueList({ issues, lines, limits, illegalCards, find, sayOptional }: I
       {issues.map((issue) => {
         const { title, detail, icon: Icon, tone } = issueWords(issue, limits);
         const action = issueAction(issue);
-        const note = issue.kind === "below" ? shortfallNote(issue.key) : null;
         // Legality, bracket and curve rows keep to their own words; only a counted line has a bar to show.
         const line = issue.kind === "below" || issue.kind === "above" ? lines.find((l) => l.key === issue.key) : undefined;
         const button =
@@ -141,12 +139,13 @@ function IssueList({ issues, lines, limits, illegalCards, find, sayOptional }: I
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
               <Icon aria-hidden className={cn("size-5 shrink-0 lg:size-6", tone)} />
               <div className="flex min-w-0 flex-1 basis-48 flex-col">
-                <span className="font-semibold lg:text-lg lg:leading-snug">
+                <span className="flex flex-wrap items-baseline gap-x-2 font-semibold lg:text-lg lg:leading-snug">
                   {title}
-                  {sayOptional && issue.optional && <span className="text-xs font-normal text-muted-foreground"> · Optional</span>}
+                  {/* The row's own icon is the arrow. */}
+                  {line && <OffNote line={line} icon={false} />}
+                  {sayOptional && issue.optional && <span className="text-xs font-normal text-muted-foreground">· Optional</span>}
                 </span>
-                <span className="text-sm text-muted-foreground">{detail}</span>
-                {note && <span className="text-sm">{note}</span>}
+                {detail && <span className="text-sm text-muted-foreground">{detail}</span>}
               </div>
               {line && <IssueBar line={line} />}
               {/* From lg one column for the buttons, so the bars before them line up. */}

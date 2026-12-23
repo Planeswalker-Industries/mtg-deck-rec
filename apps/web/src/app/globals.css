@@ -8,22 +8,11 @@
    50rem is 800 px, so a 390×844 window keeps the usual size. */
 @custom-variant short-phone (@media (width < 40rem) and (height < 50rem));
 
-/* A correction on a phone with much to read (`data-correction`): its pair says three things, or two under a heading that
-   also says what being short can cost (`data-consequence`). It closes up, so that both answers stay on screen. With less
-   it keeps its usual spacing. */
+/* A correction on a phone with much to read (`data-correction`): its pair says three things. It closes up, so that both
+   answers stay on screen. With less it keeps its usual spacing. */
 @custom-variant long-correction {
   @media (width < 40rem) {
-    [data-correction]:has(ul[aria-label="What changes"] > li:nth-child(3)) &,
-    [data-correction]:has([data-consequence]):has(ul[aria-label="What changes"] > li:nth-child(2)) & {
-      @slot;
-    }
-  }
-}
-
-/* A short phone under the taller heading: the cards give up height too. */
-@custom-variant crowded-correction {
-  @media (width < 40rem) and (height < 50rem) {
-    [data-correction]:has([data-consequence]):has(ul[aria-label="What changes"] > li:nth-child(2)) & {
+    [data-correction]:has(ul[aria-label="What changes"] > li:nth-child(3)) & {
       @slot;
     }
   }
@@ -326,6 +315,7 @@ html[data-shuffling] [data-under-shroud] * {
   --espresso-deep: #422424; /* espresso 800: a pressed button's lip */
   --brass: #9f702d; /* champagne mist 600: frames, rims, rules; never a control on paper */
   --brass-light: #d2a360; /* champagne mist 400 */
+  --gilt-glint: #f0dcb4; /* the bright line in a gilded edge (`gilded`), nowhere else */
   --brass-deep: #775422; /* champagne mist 700: a sheet's aged rim, and the amber of warnings */
 
   /* The wood and the dark bars laid over it (header, footer). Brass is interactive only here. */
@@ -442,10 +432,10 @@ html[data-shuffling] [data-under-shroud] * {
   --gc: var(--brass-deep); /* champagne mist 700: amber */
   --gc-bg: var(--paper-recessed);
 
-  /* A large card lying on the paper (the compared pair): a tight contact shadow under a soft fall-off. */
-  /* The deck workspace's paper under a wash of itself: its stains and grain stop competing with small text, and it is
+  /* Every sheet's paper lies under a wash of itself: its stains and grain stop competing with small text, and it is
      still paper. Over the darkest stain muted text goes from 4.4:1 to 6:1. */
   --paper-wash: color-mix(in oklch, var(--paper) 65%, transparent);
+  /* A large card lying on the paper (the compared pair): a tight contact shadow under a soft fall-off. */
   --card-rest: 0 1px 2px rgb(19 17 17 / 0.55), 0 4px 8px -3px rgb(19 17 17 / 0.4), 0 20px 30px -14px rgb(19 17 17 / 0.55);
   /* A card in hand: dragged, dealt or passed. Resting surfaces have no shadow. */
   --lift: 0 14px 30px -14px rgb(19 17 17 / 0.55);
@@ -579,34 +569,17 @@ html[data-shuffling] [data-under-shroud] * {
 
 /*
  * A square-cornered sheet of cream paper laid on the walnut table. Its paper is a ::before layer under the content (a
- * raster tile rendered from /textures/src/paper.svg); the shadow on the wood sits on the element itself, so a sheet that
- * clips its content keeps it.
+ * raster tile rendered from /textures/src/paper.svg, under `--paper-wash`); the shadow on the wood sits on the element
+ * itself, so a sheet that clips its content keeps it. It stands a little off the table, so what lies on it has depth.
  */
 @utility sheet {
   position: relative;
   isolation: isolate;
   color: var(--foreground);
   box-shadow:
-    0 1px 0 color-mix(in oklch, var(--wood-bar) 40%, transparent),
-    0 12px 26px -10px color-mix(in oklch, var(--wood-bar) 85%, transparent);
-
-  /* In the deck workspace the sheets stand a little higher off the table, so the cards on them have somewhere to be. */
-  html[data-deck-workspace] & {
-    box-shadow:
-      0 1px 0 color-mix(in oklch, var(--wood-bar) 50%, transparent),
-      0 4px 8px -2px color-mix(in oklch, var(--wood-bar) 60%, transparent),
-      0 24px 40px -14px var(--wood-bar);
-  }
-
-  html[data-deck-workspace] &::before {
-    background-image:
-      radial-gradient(ellipse 30% 22% at 82% 78%, color-mix(in oklch, var(--brass) 8%, transparent), transparent 70%),
-      linear-gradient(var(--paper-wash), var(--paper-wash)), url("/textures/paper.webp");
-    background-size:
-      auto,
-      auto,
-      600px 600px;
-  }
+    0 1px 0 color-mix(in oklch, var(--wood-bar) 50%, transparent),
+    0 4px 8px -2px color-mix(in oklch, var(--wood-bar) 60%, transparent),
+    0 24px 40px -14px var(--wood-bar);
 
   &::before {
     content: "";
@@ -616,8 +589,9 @@ html[data-shuffling] [data-under-shroud] * {
     background-color: var(--paper);
     background-image:
       radial-gradient(ellipse 30% 22% at 82% 78%, color-mix(in oklch, var(--brass) 8%, transparent), transparent 70%),
-      url("/textures/paper.webp");
+      linear-gradient(var(--paper-wash), var(--paper-wash)), url("/textures/paper.webp");
     background-size:
+      auto,
       auto,
       600px 600px;
     /* A faint aged rim, square to the corners. */
@@ -633,15 +607,28 @@ html[data-shuffling] [data-under-shroud] * {
  */
 @utility paper-ground {
   background-color: var(--paper);
-  background-image: url("/textures/paper.webp");
-  background-size: 600px 600px;
+  background-image: linear-gradient(var(--paper-wash), var(--paper-wash)), url("/textures/paper.webp");
+  background-size:
+    auto,
+    600px 600px;
+}
 
-  html[data-deck-workspace] & {
-    background-image: linear-gradient(var(--paper-wash), var(--paper-wash)), url("/textures/paper.webp");
-    background-size:
-      auto,
-      600px 600px;
-  }
+/*
+ * A gilded edge: gold leaf along a window's border, dark brass turning to a bright glint and back. The caller sets the
+ * border's width and sides. A border image ignores rounded corners, so only for a square box.
+ */
+@utility gilded {
+  border-image: linear-gradient(
+      100deg,
+      var(--brass-deep),
+      var(--brass-light) 18%,
+      var(--gilt-glint) 28%,
+      var(--brass) 46%,
+      var(--brass-light) 68%,
+      var(--gilt-glint) 78%,
+      var(--brass-deep)
+    )
+    1;
 }
 
 /* In the deck workspace an action's label reads heavier than the copy around it; its numbers stay DM Mono's one

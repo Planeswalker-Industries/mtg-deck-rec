@@ -6,11 +6,10 @@ import { BRACKET_LINE, CURVE_LINE, statChanges, type DeckStatsReport } from "@mt
 import { cn } from "cn";
 import { LABEL_TITLE, SCORE_WORD } from "@/lib/constants";
 import { LEVEL } from "./level";
-import { lineStatus, statusWords } from "../review/range-bar";
+import { lineStatus, offWords, statusWords } from "../review/range-bar";
 import { ScoreRing } from "./score-ring";
 import { meaningWords } from "./stat-chip-copy";
 import { CHIP_TONE, changeLook, type ChipTone } from "./stat-chips";
-import { offWords } from "./stat-ring";
 
 /** A stat that is off, as the summary names it, or a stat the card on screen moves (the spotlight). */
 interface SummaryChip {
@@ -49,7 +48,7 @@ function offStats(report: DeckStatsReport): SummaryChip[] {
     return [
       {
         key: stat.key,
-        label: `${stat.label} ${offWords(stat.value, stat.target, above)}`,
+        label: `${stat.label} ${offWords(stat.value, stat.target, above, stat.group === "colours")}`,
         tone: above ? "caution" : "bad",
         icon: above ? ArrowUp : ArrowDown,
         spoken: statusWords(status, stat.group === "colours").toLowerCase(),

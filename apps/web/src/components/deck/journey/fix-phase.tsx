@@ -150,7 +150,7 @@ function FixPair({ fix, hasCollection, correction }: { fix: Fix; hasCollection: 
       {/* A correction's heading is taller than Swap's (the problem, why, the numbers): its cards allow for that. */}
       <section
         aria-label="Review: one card out, one card in"
-        className="mx-auto flex w-full max-w-3xl flex-col gap-3 lg:max-w-none lg:[--pair-chrome:35.6rem]"
+        className="mx-auto flex w-full max-w-3xl flex-col gap-3 lg:max-w-none lg:[--pair-chrome:36.75rem]"
       >
         <PairView
           tour="fix"
@@ -311,7 +311,7 @@ export function FixPhase({
   const sideEmptyBelowLg = money === null && !sideHasStats(report, journey.cards);
 
   return (
-    // `long-correction` and `crowded-correction` (globals.css) read this, to close up a correction on a phone.
+    // `long-correction` (globals.css) reads this, to close up a correction on a phone.
     <div data-correction={correcting ? "" : undefined} className={SIDE_SHEETS}>
       <Sheet
         as="div"

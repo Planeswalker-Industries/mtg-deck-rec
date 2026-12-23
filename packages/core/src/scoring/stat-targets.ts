@@ -37,7 +37,7 @@ const round1 = (n: number) => Math.round(n * 10) / 10;
 
 function at(values: readonly number[], index: number, name: string): number {
   const value = values[index];
-  if (value === undefined) throw new Error(`${name} has no value for ${index} colours.`);
+  if (value === undefined) throw new Error(`${name} has no value for ${index} colors.`);
   return value;
 }
 

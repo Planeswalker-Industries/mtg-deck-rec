@@ -29,18 +29,18 @@ const BROWSE_OUT = { group: "Cards to take out", previous: "Previous card to tak
  */
 const MOVE_CARD = "max-w-28 sm:max-w-52";
 const CARD_SIZES = "(max-width: 640px) 40vw, 208px";
-export const MOVE_CARD_LARGE = "max-w-28 short-phone:max-w-24 crowded-correction:max-w-20 sm:max-w-(--pair-card)";
+export const MOVE_CARD_LARGE = "max-w-28 short-phone:max-w-24 sm:max-w-(--pair-card)";
 export const LARGE_CARD_SIZES = "(max-width: 640px) 40vw, 320px";
 /**
  * The compared pair's card width from `sm`: the window's height less what the screen holds besides the card, times a
- * card's width to its height (488 / 680), so the sentences, "Why this suggestion?" and the buttons after them fit where
- * the window allows. What else is on screen is 41rem below `lg`, and `--pair-chrome` from `lg` (more on a correction,
+ * card's width to its height (488 / 680), so What changes and the buttons after it fit where
+ * the window allows. What else is on screen is 43.5rem below `lg`, and `--pair-chrome` from `lg` (more on a correction,
  * whose heading is taller). 10rem is the least a card still reads at (a tap or hover enlarges it); the most is 14rem
  * below `lg` and 20rem from it, before the pair outgrows its sheet.
  */
 export const PAIR_VARS = cn(
-  "sm:[--pair-card:clamp(10rem,calc((100dvh-41rem)*0.7176),14rem)]",
-  "lg:[--pair-card:clamp(10rem,calc((100dvh-var(--pair-chrome,34.5rem))*0.7176),20rem)]",
+  "sm:[--pair-card:clamp(10rem,calc((100dvh-43.5rem)*0.7176),14rem)]",
+  "lg:[--pair-card:clamp(10rem,calc((100dvh-var(--pair-chrome,39.5rem))*0.7176),20rem)]",
 );
 
 export interface MoveBrowse {
@@ -204,14 +204,14 @@ export function BrowseCount({ word, index, count }: { word: string; index: numbe
 export const MOVE_PAIR_GRID = "grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-start gap-2 sm:gap-3";
 /**
  * The compared pair's row: from `lg` one centred composition, each column a little wider than its card, and never under
- * 16rem (for the name's line), with the swap mark between, rather than two cards at the far ends of the sheet. In a
+ * 18rem (for the name, cost and price on one line), with the swap mark between, rather than two cards at the far ends of the sheet. In a
  * container under 16rem, which a phone's sheet is only at large text, one card goes above the other: side by side,
  * words would break letter by letter.
  */
 export const MOVE_PAIR_GRID_LARGE = cn(
   MOVE_PAIR_GRID,
   "@max-[16rem]:grid-cols-1",
-  "lg:grid-cols-[minmax(0,max(calc(var(--pair-card)+2rem),16rem))_auto_minmax(0,max(calc(var(--pair-card)+2rem),16rem))] lg:justify-center lg:gap-4",
+  "lg:grid-cols-[minmax(0,max(calc(var(--pair-card)+2rem),18rem))_auto_minmax(0,max(calc(var(--pair-card)+2rem),18rem))] lg:justify-center lg:gap-4",
 );
 
 /**

@@ -20,6 +20,9 @@ import { displayName } from "@/lib/cards";
 const IN_DECK_LABEL = "In your deck";
 const SUGGESTED_LABEL = "Suggested";
 
+/** From `lg`, what changes and the two answers are as wide as each other: about the pair they are for. */
+const UNDER_PAIR = "lg:mx-auto lg:w-full lg:max-w-[max(calc(var(--pair-card)*2+10rem),36rem)]";
+
 export interface ComparedSide {
   card: CardSummary;
   /** ‹ › either side of the word; absent where there is nothing to browse to. */
@@ -77,21 +80,21 @@ export function PairView({
   return (
     <div
       data-tour={tradeTour}
-      className={cn("@container flex flex-col gap-3 short-phone:gap-1.5 long-correction:gap-1.5 lg:gap-1.5", PAIR_VARS)}
+      className={cn("@container flex flex-col gap-2 sm:gap-3 short-phone:gap-1.5 long-correction:gap-1.5 lg:gap-1.5", PAIR_VARS)}
     >
       <div aria-live="polite" data-tour={`${tour}.pair`} className={MOVE_PAIR_GRID_LARGE}>
         <ComparedCard side="out" {...outgoing} />
         <SwapMark large />
         <ComparedCard side="in" {...incoming} />
       </div>
-      {comparison}
+      <div className={UNDER_PAIR}>{comparison}</div>
       {/*
         The two answers follow the sentences and cover nothing: a screen too short, or text too large, for it all
         scrolls, so no swap is pressed before what it changes has been on screen. From lg they are about as wide as the
         pair they answer for, under it. Where large text leaves no room for two side by side (as for the cards above),
         one goes above the other.
       */}
-      <div className="lg:mx-auto lg:w-full lg:max-w-[max(calc(var(--pair-card)*2+10rem),36rem)] [&>div]:@max-[16rem]:grid-cols-1">
+      <div className={cn(UNDER_PAIR, "[&>div]:@max-[16rem]:grid-cols-1")}>
         <DecisionButtons
           tone="primary"
           tour={tour}

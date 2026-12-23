@@ -1,6 +1,9 @@
 import { ringRange, type StatLine } from "@mtg/core/journey";
 import { ArrowDown, ArrowUp, EyeOff } from "lucide-react";
 import { cn } from "cn";
+import { Tip } from "@/components/ui/tip";
+import { PHONE_HIT_AREA, TIP_TEXT } from "@/lib/constants";
+import { offCost } from "./line-meta";
 
 /** The axis runs this far past the larger of the range's top and the count, so neither sits on the end. */
 const AXIS_HEADROOM = 1.15;
@@ -20,13 +23,13 @@ export function lineStatus(line: Pick<StatLine, "state" | "group" | "value" | "t
   return line.group !== "colours" && line.value > line.target ? "above" : "below";
 }
 
-/** "Target range 8–12", or a minimum line's "needs 19". */
+/** "Target range 8–12", or a minimum line's "need 19". */
 export function rangeLabel(target: number, minimum = false): string {
   const { low, high } = ringRange(target, minimum);
-  return high === null ? `needs ${low}` : `Target range ${low}–${high}`;
+  return high === null ? `need ${low}` : `Target range ${low}–${high}`;
 }
 
-/** "6 in your deck · Target range 10–13", a colour row's "17 sources · needs 20": the count beside what it should be. */
+/** "6 in your deck · Target range 10–13", a colour row's "17 sources · need 20": the count beside what it should be. */
 export function LineTally({ line }: { line: Pick<StatLine, "value" | "target" | "group"> }) {
   const minimum = line.group === "colours";
   return (
@@ -38,10 +41,46 @@ export function LineTally({ line }: { line: Pick<StatLine, "value" | "target" | 
 
 /** The words for a line that is out of its range. */
 export const statusWords = (status: "below" | "above", minimum: boolean): string =>
-  status === "above" ? "Above the target range" : minimum ? "Below what it needs" : "Below the target range";
+  status === "above" ? "Above the target range" : minimum ? "Below what the deck needs" : "Below the target range";
+
+/**
+ * "4 short", "3 over": whole cards from the edge of the range the line passes in, on Review and in Deck stats alike. An off
+ * line is never "0 short": a colour line shows its sources rounded down but is judged on the exact count, so it can be
+ * just under a target it seems to meet.
+ */
+export function offWords(value: number, target: number, over: boolean, minimum = false): string {
+  const { low, high } = ringRange(target, minimum);
+  return over ? `${Math.max(1, value - (high ?? low))} over` : `${Math.max(1, low - value)} short`;
+}
+
+/**
+ * How far out of its range a line is, in the status's colour, with what that can cost behind it (`offCost`). `icon` off
+ * where the row already has the arrow. Nothing for a line in range or ignored.
+ */
+export function OffNote({ line, icon = true }: { line: StatLine; icon?: boolean }) {
+  const status = lineStatus(line);
+  if (status !== "below" && status !== "above") return null;
+  const above = status === "above";
+  const cost = offCost(line.key, above);
+  const words = offWords(line.value, line.target, above, line.group === "colours");
+  const Icon = above ? ArrowUp : ArrowDown;
+  return (
+    <span className={cn("inline-flex items-baseline gap-1 text-sm font-normal", above ? "text-warning" : "text-destructive")}>
+      {icon && <Icon aria-hidden className="size-3.5 shrink-0 self-center" />}
+      {cost ? (
+        <Tip content={cost} className={cn(TIP_TEXT, PHONE_HIT_AREA, "rounded-sm")}>
+          {words}
+        </Tip>
+      ) : (
+        words
+      )}
+    </span>
+  );
+}
 
 /** A line's status beside its name: an icon and words when it is off or set aside, and only spoken when it is in range. */
-export function StatusNote({ status, minimum = false }: { status: LineStatus; minimum?: boolean }) {
+export function StatusNote({ line }: { line: Pick<StatLine, "state" | "group" | "value" | "target"> }) {
+  const status = lineStatus(line);
   if (status === "in") return <span className="sr-only">In range</span>;
   if (status === "ignored") {
     return (
@@ -53,9 +92,9 @@ export function StatusNote({ status, minimum = false }: { status: LineStatus; mi
   }
   const Icon = status === "above" ? ArrowUp : ArrowDown;
   return (
-    <span className={cn("flex items-center gap-1 text-xs sm:text-sm", status === "above" ? "text-warning" : "text-destructive")}>
-      <Icon aria-hidden className="size-3.5 shrink-0" />
-      {statusWords(status, minimum)}
+    <span className={cn("flex items-baseline gap-1 text-xs sm:text-sm", status === "above" ? "text-warning" : "text-destructive")}>
+      <Icon aria-hidden className="size-3.5 shrink-0 self-center" />
+      {offWords(line.value, line.target, status === "above", line.group === "colours")}
     </span>
   );
 }

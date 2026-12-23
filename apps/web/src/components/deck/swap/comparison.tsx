@@ -17,9 +17,8 @@ import {
   type TagsOf,
 } from "@mtg/core/journey";
 import { cn } from "cn";
-import { Button } from "@/components/ui/button";
 import { displayName } from "@/lib/cards";
-import { PHONE_HIT_AREA } from "@/lib/constants";
+import { FOCUS_RING, PHONE_HIT_AREA, REGION_TITLE } from "@/lib/constants";
 import { cutReasonShortLabel } from "@/lib/labels";
 import { sweeperFrom } from "@/lib/sweepers";
 
@@ -28,6 +27,14 @@ import { sweeperFrom } from "@/lib/sweepers";
  * two answers that follow closely on a short phone or at large text.
  */
 const HIT_AREA_CLEAR_OF_BUTTONS = cn(PHONE_HIT_AREA, "max-sm:after:top-[calc(50%-0.25rem)]");
+/** The box around what changes: a thin brass line, as frames on paper are. */
+const BOX_EDGE = "border-brass/50";
+/** The strip behind "Why it's suggested": the hollow the cards' labels sit on (`well`), fading out to the right. */
+const STRIP = "relative isolate before:absolute before:inset-0 before:-z-10 before:rounded-md before:well before:mask-r-from-40%";
+/** The box's own heading names the sentences; only what follows them has one of its own. */
+const WHY_GROUP = "Why it's suggested";
+const LINES = "flex flex-col sm:gap-0.5 lg:gap-0";
+const LINE = "relative pl-4 before:absolute before:left-1 before:content-['•']";
 /** The heading for two cards that share no job the app can name. */
 const NO_SHARED_JOB = "Compare cards";
 
@@ -84,8 +91,9 @@ const NO_REASONS: readonly CutReason[] = [];
 const NO_MATCHES: SwapSuggestion["matchedTags"] = [];
 
 /**
- * Under the two compared cards: up to three true sentences about what changes, then "Why this suggestion?" with the rest
- * of them and what the suggestion came with, where there is any of that. Only what the suggestion carries is shown: no
+ * "What changes", the box under the two compared cards: true sentences on how they differ, then why this card is suggested
+ * (the jobs both do, why the deck's card is up for a swap). From `lg` all of it shows. Below it, up to three sentences do
+ * and the box's heading opens the rest, so both answers stay on screen. Only what the suggestion carries is shown: no
  * scores and no weights.
  */
 export function Comparison({
@@ -137,61 +145,81 @@ export function Comparison({
   // Without play data it is only there once there is something for it to hold.
   const holds = popularity !== null || (ready && !nothingElse);
 
+  const why = [
+    ...(jobs.length > 0 ? [`Shared jobs: ${jobs.join(", ")}`] : []),
+    ...(reasons.length > 0
+      ? [`Why ${displayName(outgoing)} is up for a swap: ${reasons.map((reason) => cutReasonShortLabel[reason]).join(", ")}`]
+      : []),
+  ];
+  const Chevron = open ? ChevronUp : ChevronDown;
+
   return (
-    <div className="flex flex-col items-center gap-1 lg:gap-0.5">
-      {/* Room for one line while the text and tags load, so the first to arrive moves nothing under it. */}
-      <ul
-        aria-label="What changes"
-        className="flex min-h-5 flex-col items-center text-center text-sm leading-snug text-balance short-phone:leading-tight long-correction:leading-tight lg:gap-0.5 lg:text-lg lg:leading-tight"
-      >
-        {shown.map((sentence) => (
-          <li key={sentence.key}>{sentence.text}</li>
-        ))}
-      </ul>
-      {holds && (
-        <Button
-          type="button"
-          size="sm"
-          variant="link"
-          aria-expanded={open}
-          aria-controls={open ? panel : undefined}
-          className={cn("lg:h-6", HIT_AREA_CLEAR_OF_BUTTONS, onlyPopularity && "lg:hidden")}
-          onClick={() => setOpen((was) => !was)}
-        >
-          Why this suggestion?
-          {open ? <ChevronUp aria-hidden /> : <ChevronDown aria-hidden />}
-        </Button>
-      )}
-      {holds && open && (
-        <div id={panel} className={cn("flex w-full flex-col gap-3 border-t border-seam pt-3 text-sm", onlyPopularity && "lg:hidden")}>
-          {rest.length > 0 && (
-            <ul aria-label="More of what changes" className="flex flex-col gap-1">
-              {rest.map((sentence) => (
-                <li key={sentence.key}>{sentence.text}</li>
-              ))}
-            </ul>
+    <div className="text-sm leading-snug short-phone:leading-tight long-correction:leading-tight lg:text-base lg:leading-tight">
+      {/* The box's top edge is drawn either side of its heading, so nothing has to hide a line behind the words. */}
+      <div className="flex">
+        <span aria-hidden className={cn(BOX_EDGE, "mt-3 flex-1 rounded-tl-lg border-t border-l")} />
+        <h3 className={cn(REGION_TITLE, "px-3")}>
+          {holds && (
+            <button
+              type="button"
+              aria-expanded={open}
+              aria-controls={panel}
+              className={cn(FOCUS_RING, HIT_AREA_CLEAR_OF_BUTTONS, "flex cursor-pointer items-center gap-1 rounded-md lg:hidden")}
+              onClick={() => setOpen((was) => !was)}
+            >
+              What changes
+              <Chevron aria-hidden className="size-4 shrink-0 text-primary" />
+            </button>
           )}
-          {jobs.length > 0 && <p>Shared jobs: {jobs.join(", ")}</p>}
-          {reasons.length > 0 && (
-            <p>
-              Why {displayName(outgoing)} is up for a swap: {reasons.map((reason) => cutReasonShortLabel[reason]).join(", ")}
-            </p>
-          )}
-          {popularity && (
-            <dl className="flex flex-col gap-2 lg:hidden">
-              {[
-                { card: outgoing, words: popularityText(popularity.outgoing, commanderName) },
-                { card: incoming, words: popularityText(popularity.incoming, commanderName) },
-              ].map(({ card, words }) => (
-                <div key={card.id} className="flex flex-col gap-0.5">
-                  <dt>{displayName(card)}</dt>
-                  <dd className="text-muted-foreground">{words}</dd>
-                </div>
-              ))}
-            </dl>
-          )}
-        </div>
-      )}
+          <span className={cn(holds && "max-lg:hidden")}>What changes</span>
+        </h3>
+        <span aria-hidden className={cn(BOX_EDGE, "mt-3 flex-1 rounded-tr-lg border-t border-r")} />
+      </div>
+      <div className={cn(BOX_EDGE, "flex flex-col gap-1 rounded-b-lg border-x border-b px-2 pt-1 pb-1.5 sm:px-3")}>
+        {/* Room for one line while the text and tags load, so the first to arrive moves nothing under it. */}
+        <ul aria-label="What changes" className={cn(LINES, "min-h-5")}>
+          {shown.map((sentence) => (
+            <li key={sentence.key} className={LINE}>
+              {sentence.text}
+            </li>
+          ))}
+        </ul>
+        {holds && (
+          <div id={panel} className={cn("flex flex-col gap-1", !open && "max-lg:hidden", onlyPopularity && "lg:hidden")}>
+            {rest.length > 0 && (
+              <ul aria-label="More of what changes" className={LINES}>
+                {rest.map((sentence) => (
+                  <li key={sentence.key} className={LINE}>
+                    {sentence.text}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {(why.length > 0 || popularity) && (
+              // From lg Deck impact has the popularity, so with nothing else here the heading goes too.
+              <div className={cn("flex flex-col gap-1", why.length === 0 && "lg:hidden")}>
+                <h4 className={cn(STRIP, "px-3 font-semibold sm:py-0.5")}>{WHY_GROUP}</h4>
+                <ul aria-label={WHY_GROUP} className={LINES}>
+                  {why.map((text) => (
+                    <li key={text} className={LINE}>
+                      {text}
+                    </li>
+                  ))}
+                  {popularity &&
+                    [
+                      { card: outgoing, words: popularityText(popularity.outgoing, commanderName) },
+                      { card: incoming, words: popularityText(popularity.incoming, commanderName) },
+                    ].map(({ card, words }) => (
+                      <li key={card.id} className={cn(LINE, "lg:hidden")}>
+                        {displayName(card)}: {words}
+                      </li>
+                    ))}
+                </ul>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

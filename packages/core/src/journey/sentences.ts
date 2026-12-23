@@ -37,7 +37,7 @@ export interface Sentence {
   evidence: 'verified' | 'attributed';
 }
 
-/** Three sentences fit under the two cards on a phone; the rest go behind "Why this suggestion?". */
+/** Three sentences fit under the two cards on a phone; the rest open from the heading of "What changes". */
 export const MAX_SENTENCES_SHOWN = 3;
 
 /** A longer "for each …" clause is left out of a cost reduction sentence, which should stay near 70 characters. */

@@ -115,10 +115,11 @@ layer inside it. `globals.css` holds every value, with its palette step named in
 | Surface | Look and use |
 | --- | --- |
 | Table | Continuous dark walnut (`/textures/walnut.webp`), the body |
-| Sheet | Square cream paper (`/textures/paper.webp`), an aged rim and a soft shadow on the wood; edge to edge on phones. In the deck workspace (`DeckWorkspaceMark`) the shadow is deeper and the paper lies under a 65% wash of itself (`--paper-wash`, `paper-ground` too), so small text reads on an even ground (soft ink is 6:1 over the darkest stain) |
+| Sheet | Square cream paper (`/textures/paper.webp`), an aged rim and a deep, soft shadow on the wood; edge to edge on phones. The paper lies under a 65% wash of itself (`--paper-wash`, `paper-ground` too), so small text reads on an even ground (soft ink is 6:1 over the darkest stain) |
 | Hollow | The `well` utility, a shallow recess in the paper: a track, a table's head, the strip over a compared card. Never a box for content |
 | Parts inside a sheet | The same paper, separated by space and `border-seam` rules |
 | Raised paper | `bg-sleeve` or `bg-popover`, `border-seam`, `shadow-lift`: dialogs, drawers (not a `paper` one), tips, toasts, menus, search results; text fields use the fill |
+| Gilded edge | The `gilded` utility, a gold-leaf border on a square window: the expanded Deck stats sheet only |
 | A sticky bar inside a sheet | `paper-ground` |
 | Dark bar | The `wood` scope: header, footer, the deck bar, the admin frame |
 | Cartography | `chart-ink`: the faint `/textures/chart.svg` under content |
@@ -160,7 +161,7 @@ Space siblings with `gap` on a flex or grid parent. Margins are for optical nudg
 | A sheet | none (square) |
 | A button, a field, a select, an icon button, a segmented track, a tip, a toast, a bordered box | `rounded-lg` |
 | A part inside a control (a segment, a menu item), a small thumbnail | `rounded-md` |
-| A dialog / a phone drawer's top | `rounded-xl` / `rounded-t-2xl` (built in) |
+| A window: a dialog, a drawer, a phone tray | square (built in), like a sheet |
 | A pill, a chip, a ring, an avatar | `rounded-full` |
 | A card image or a card-sized placeholder | `CARD_SHAPE`; `CARD_CORNERS` for the corners alone; never `aspect-[488/680] rounded-[…]` by hand |
 
@@ -230,7 +231,7 @@ layer such as the tour's bubble or the phone filter panel, sets its own edges.
 | A control's label that explains the control | [`HintLabel`](../apps/web/src/components/ui/hint-label.tsx) (`HINT_TEXT`: ink, dotted espresso underline) | a `DialogTrigger` with `HINT_TEXT` |
 | Help with no label to hang it on | a (?) icon `Button` opening a `Dialog` | hover-only help |
 | A message pinned to the foot of the window | [`ToastRegion`, `Toast`](../apps/web/src/components/ui/toast.tsx) | a portal with its own box |
-| A status as a focal mark (Review's verdict, Deck impact's bracket line) | [`Medallion`](../apps/web/src/components/ui/medallion.tsx): a solid disc in the status colour, its icon cut out, beside words that say the same | a tinted ring by hand; a status inside a line of text is a plain icon |
+| A status as a focal mark (Deck impact's bracket line) | [`Medallion`](../apps/web/src/components/ui/medallion.tsx): a solid disc in the status colour, its icon cut out, beside words that say the same | a tinted ring by hand; a status inside a line of text is a plain icon |
 | A boxed notice inside a sheet | [`Alert`](../apps/web/src/components/ui/alert.tsx), `warning` or `destructive` | a tinted `p` with an icon |
 | A one-line error under a control | [`ErrorText`](../apps/web/src/components/ui/error-text.tsx) | red text without an icon |
 | A page loading | [`PageLoading`](../apps/web/src/components/ui/page-loading.tsx): a faint outline (`grid`, `art` or `form`; `inSheet` inside a sheet that holds the heading; `view` so its cards follow the page's Images or List choice) under the loading shuffle, held a quarter second so a quick load shows only the outline | "Loading…" text, a spinner |
@@ -238,7 +239,7 @@ layer such as the tour's bubble or the phone filter panel, sets its own edges.
 | A tool thinking (Build, the deck tool's steps) | [`ShuffleDeck`](../apps/web/src/components/deck/shuffle-deck.tsx): the loading shuffle | `PageLoading`, which draws a page's outline |
 | Any loading shuffle | `ShuffleDeck`, the one look: the stack centred over a dimmed, blurred window (`bg-background/80 backdrop-blur-sm`), the label as plain muted text under it, nothing over it. It covers the whole window, header included; the page and footer take no taps or swipes (`data-under-shroud`), the header's links still do; focus and the keyboard carry on. Once shown it stays at least half a second (a still copy after the wait ends, which takes no input) | a box or panel behind the label, a shade of its own, a shuffle drawn inside a sheet |
 | A loading block inside a loaded page | [`Skeleton`](../apps/web/src/components/ui/skeleton.tsx), shaped like what comes | a grey `div` |
-| A job's progress | [`ProgressBar`](../apps/web/src/components/ui/progress-bar.tsx): an ink fill, or a sweep when the length is unknown | a coloured bar |
+| A job's progress | [`ProgressBar`](../apps/web/src/components/ui/progress-bar.tsx): an ink fill, or a sweep when the length is unknown. On Swap it is the rule under the pair's heading (`SwapProgress`): the cards kept or swapped, out of those to look at | a coloured bar |
 | A guided first visit | [`TourProvider`](../apps/web/src/components/tour/tour-provider.tsx) | a one-off overlay |
 
 Explanations open on tap, click and keyboard; hover is a desktop convenience, never the only way in. An empty state says
@@ -291,26 +292,27 @@ around it uses the shared language.
 | [`StatRing`](../apps/web/src/components/deck/deck-stats/stat-ring.tsx), [`ScoreRing`](../apps/web/src/components/deck/deck-stats/score-ring.tsx) | A stat's ring (red far short, amber short, green in range with a darker second lap, amber over, each with its count and icon); the score ring, a segment per stat in the level's colour around the level's icon, beside its count |
 | [`DeckStatsFooter`](../apps/web/src/components/deck/deck-stats/deck-stats-footer.tsx) | The docked bar on phones and tablets, and the full stats sheet. Not docked over Review's overview; on Swap and a correction, while a pair is on screen, the bar is Deck impact's one line |
 | [`RangeBar`](../apps/web/src/components/deck/review/range-bar.tsx) | Review's count against its target range: a hollow track, the range laid in it as a solid sage band, the deck's marker standing proud: a brass diamond in an ink edge when in range (the edge carries its contrast), the status's own colour when off or ignored. `caption` off where the words beside it give the range |
-| [`PairView`, `Comparison`](../apps/web/src/components/deck/swap/pair-view.tsx) | A compared pair, on Swap and on a correction: "In your deck" and "Suggested" on a hollow strip over large cards, each name with its cost and price (on one line where they fit, on two on phones), up to three sentences, "Why this suggestion?" when it holds something, and the two buttons after them |
+| [`PairView`, `Comparison`](../apps/web/src/components/deck/swap/pair-view.tsx) | A compared pair, on Swap and on a correction: "In your deck" and "Suggested" on a hollow strip over large cards, each name with its cost and price (on one line where they fit, on two on phones), the "What changes" box, and the two buttons after it |
 | [`DeckImpact`, `DeckImpactLine`](../apps/web/src/components/deck/swap/deck-impact.tsx) | The preview of the deck with the suggested card in (Swap, a correction): the panel, and its one line for the docked bar |
 
 - **Card images** are hotlinked from Scryfall `unoptimized`. Pick a `variant` at least twice the rendered width: `small`
   only for thumbnails up to 73 px, `normal` for every grid, `large` above 244 px.
 - **The compared pair is the focal point** of Swap and a correction. From `lg` it is one centred composition, the cards
   close with a large brass exchange mark between them. From `sm` each card is as large as the window's height allows with
-  the sentences, "Why this suggestion?" and the buttons under it on screen (`PAIR_VARS`: 10 to 14rem wide below `lg`, 10
-  to 20rem from it; about 250 px at 1280×900, 160 at 1280×720). Its image is `large` from `lg` (`usePairVariant`). Its
-  sentences, the most useful words on the screen, are `text-lg` in ink from `lg`. The card rater's pair is unchanged.
+  "What changes" and the buttons under it on screen (`PAIR_VARS`: 10 to 14rem wide below `lg`, 10
+  to 20rem from it; about 195 px at 1280×900, 160 at 1280×720). Its image is `large` from `lg` (`usePairVariant`). Its
+  sentences, the most useful words on the screen, are `text-base` in ink from `lg`. The card rater's pair is unchanged.
 - **No swap is pressed before what it changes has been seen.** The pair's buttons stick nowhere: at every width they
-  follow the sentences and "Why this suggestion?", and a screen too short or text too large for it all scrolls (Swap's
+  follow the "What changes" box, and a screen too short or text too large for it all scrolls (Swap's
   list view too, where the Next bar waits below the pair while one is dealt). On phones the pair closes up so both
   buttons are on screen at 390×844 and 360×780: smaller cards on a short phone (`short-phone`), tighter spacing on a
-  correction with much to read (`long-correction`, `crowded-correction`).
+  correction with much to read (`long-correction`).
 - **At very large text the pair stacks.** In a container under 16rem, which a phone's sheet is only at about 200% text,
   one card goes above the other and one button above the other, so no word breaks letter by letter.
 - **The deck bar's art** is a thin slice behind the name: centred on 18% of the art's height (`BAR_ART_POSITION`, where
   faces sit across differently framed commanders; no per-card list) and three fifths of the bar wide from `lg`, which
-  shows more of the picture's height.
+  shows more of the picture's height. It is at full brightness, unlike a header's, and fades out only under the name and
+  the pips (24 px, 32 from `lg`).
 - **Never cover the lower part of a card**: the artist and copyright line stays visible.
 - **Art never sits behind body copy at full strength**: use the art primitives (Layout, above).
 - **Never stretch art.** A Scryfall art crop is about 626 px wide, so a framed plate is never wider than 24rem. Only
@@ -322,7 +324,7 @@ around it uses the shared language.
 - Progress bars are ink. A stat takes a colour only as section 2's change table says.
 - **Range bar.** The axis starts at 0. The shaded part is exactly the pass band (`ringRange`: within 20% of the target or
   1 card), drawn as a solid band of the passing check's green and captioned "Target range 8–12"; a tick marks the target (the average) and a diamond the deck. A minimum (colour
-  sources) has a mark at the minimum, no band, and reads "needs 19". The diamond is brass in an ink edge in range, red
+  sources) has a mark at the minimum, no band, and reads "need 19". The diamond is brass in an ink edge in range, red
   below, amber above and muted when the line is ignored. The drawing is hidden from screen readers: the count, the caption and the status
   words beside the line's name say the same.
 - **Deck impact** reads as a preview, never as done: "Now" beside "If you swap", and it changes nothing. It is one
@@ -347,7 +349,7 @@ around it uses the shared language.
   when the whole line, or the whole bracket reading, is in line afterwards, never on one limit alone; else "Closer …" or
   "Still above bracket 3". The bracket limits that move have rows, and one line counts the other areas left to review.
 - **Comparison sentences** (`compareSentences`). Up to three under the two cards (`shownSentences`), the rest behind
-  "Why this suggestion?", and a loss is never dropped to make room for a gain. The evidence sets the wording: "You lose …"
+  the "What changes" heading below `lg`, and a loss is never dropped to make room for a gain. The evidence sets the wording: "You lose …"
   or "You gain …" only when one card is verified to have it and the other verified not to; with the other uncertain, only
   what the named card has ("Blasphemous Act can cost less for each creature on the battlefield."); with neither certain,
   nothing. A missing tag is never proof, a board wipe is only a card the coverage count holds as one (above), and text
@@ -356,7 +358,9 @@ around it uses the shared language.
   ("It" or "This one" where a long name would push past about 70 characters), never "X, where Y does Z". Card types are
   said as what each card removes ("Shatter removes artifacts. Murder removes creatures."), never as what one can't: types
   overlap.
-- **"Why this suggestion?"** holds the other sentences, the shared jobs the heading doesn't already name, in plain words
+- **"What changes"** is a box in a thin brass line, broken by its heading, one column wide: the sentences as
+  plain bullets, then "Why it's suggested" on a strip of the `well` hollow that fades out to the right. From `lg` all of it shows; below, up to three sentences do and the box's heading opens the rest.
+- **"Why it's suggested"** holds the shared jobs the heading doesn't already name, in plain words
   ("removes creatures", not Tagger's "removal creature"; `sharedJobWords`), and why the deck's card is up for a swap.
 - **Card plates are painted in** with an ink brush as they come into view (`usePlateInk`): the outline in calligraphy
   strokes, then the name, the art's own contours and the actions inked inside, then the paper over the plate wipes off
@@ -429,8 +433,8 @@ around it uses the shared language.
   with the controls on its right and first in the DOM, to keep the height; a correction's reason and numbers run under
   both. The large cards narrow on a short desktop window, never on phones.
 - **Review's fundamentals** (lands, ramp, card advantage, removal, protection) are its largest rows from `lg`: a 32 px
-  icon, the name at `text-lg` with one line under it on what the job is (never a claim that the deck has enough), and the
-  count at `text-2xl`. A line that is off says so there instead. Every fundamental's icon stands on the same round
+  icon, the name at `text-lg` and the count at `text-2xl`, with nothing on what a land or a job is for: players know. A
+  line that is off says how far beside its name ("5 short", "2 over"). Every fundamental's icon stands on the same round
   champagne ground with a brass ring: warmth, never a verdict. From `lg` the mana curve's legend ("Your deck",
   "Average") sits in its heading's row, below that under the columns.
 - **Review's "To review"** is in three groups (`issueGroups`): legality and bracket; mana, roles and the curve; card
@@ -447,6 +451,9 @@ around it uses the shared language.
 
 ## 6. Copy and numbers
 
+- US spelling on screen ("Color sources"); code and comments may differ.
+- **What a part measures is not said under its heading.** Where it is worth knowing, it opens from the heading or the value
+  (`Tip` with `TIP_TEXT`): Mana sources, Hard to cast, the curve's status, what being short or over can cost.
 - Keep copy short: a meaningful heading, an action label a player recognises, plain feedback, the credits required.
   - Headings and buttons are a few words: "CUT Lands?", not "Make room with lands?".
   - A warning is a short title with its icon, then one line and the choices: "Insufficient budget".
@@ -456,11 +463,15 @@ around it uses the shared language.
   - Text a page must carry but few will read (the aggregates disclosure) goes behind a (?) dialog.
   - "Combos" takes a capital C.
 - **Comparisons.** "Mana value", not "Cost" (the filter wheel keeps "Cost"), and a lower one is never "cheaper to
-  cast". Over a range is "Above the target range", never "too much". Popularity names the decks it counts ("In 4 of 89
+  cast". Off a range is "5 short" or "2 over", in whole cards from
+  the range's edge (`offWords`, on Review and in Deck stats alike), never "too much". Popularity names the decks it counts ("In 4 of 89
   Gwen Stacy decks", "In 3% of decks that could play it", "Limited data") and is never coloured. A preview says "If you
   swap".
-- **Verdicts.** Ignored checks are named apart, never counted as passed. A passing deck "looks balanced", never "ready to
-  play": counts can't show that a deck works. Targets are named by the app's own label, with "Blended sample" or "Not
+- **Verdicts.** Ignored checks are named apart, never counted as passed. The headline is "Deck balance", then its mark,
+  outlined like the rows' icons: OK in a green ring, ⚠ in amber; a legality or bracket problem is named, with a red ! in
+  a ring. Never "ready to play": counts
+  can't show that a deck works. Targets are named by the app's own label, its deck count opening "Targets
+  calculated from 89 Gwen Stacy decks", with "Blended sample" or "Not
   specific to your commander" said when that is so.
 - **Prices.** Totals and standalone prices show their as-of date. A single card's price beside a suggestion or in a list
   is just "$4.29", with a dotted underline that opens its date. The docked Deck stats bar has no room for the date: it

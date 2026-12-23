@@ -428,16 +428,16 @@ export function DeckStatsPanel({
       </Section>
       {(colours.length > 0 || report.mana.hardToCast.length > 0) && (
         <Section
-          title="Colours"
+          title="Colors"
           aside={
             <span className="flex items-center gap-1">
               <Tally lines={colours} />
               <ColoursHelp size="icon" className={PHONE_HIT_AREA} />
             </span>
           }
-          blurb="Sources of each colour, to cast your spells on curve. An estimate."
+          blurb="Sources of each color, to cast your spells on curve. An estimate."
         >
-          <StatRings label="Colour sources" lines={colours} size="mana" {...rings} />
+          <StatRings label="Color sources" lines={colours} size="mana" {...rings} />
           <HardToCast report={report} cards={cards} />
         </Section>
       )}

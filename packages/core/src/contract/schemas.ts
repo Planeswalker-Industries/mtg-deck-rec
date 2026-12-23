@@ -418,7 +418,7 @@ export const searchCardsInputSchema = z
       limit: z.int().min(1).max(MAX_SEARCH_LIMIT).optional(),
       colorIdentity: z
         .string()
-        .regex(/^[WUBRG]{0,5}$/, 'Invalid colours.')
+        .regex(/^[WUBRG]{0,5}$/, 'Invalid colors.')
         .optional(),
       // One entry per type or cost at most, so the lists are bounded by the closed sets they draw from.
       cardTypes: z

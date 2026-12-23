@@ -29,7 +29,7 @@ const FILTER_FROM = 8;
 const COLORLESS = "C";
 
 type Sort = "recent" | "name" | "color";
-const SORT_LABELS: Record<Sort, string> = { recent: "Last updated", name: "Name", color: "Colours" };
+const SORT_LABELS: Record<Sort, string> = { recent: "Last updated", name: "Name", color: "Colors" };
 
 /** WUBRG order by colour count first, so mono decks come before pairs: "" < "W" < "U" < … < "WU" < … */
 function colorKey(identity: string): string {

@@ -36,80 +36,69 @@ const SYMBOL_PX = 20;
 
 interface LineMeta {
   icon: LucideIcon;
-  definition: string;
-  /**
-   * One short line under the name on Review's fundamentals, from `lg`: what the job is, as one player tells another. It
-   * says what the cards are for, never that the deck has enough of them.
-   */
-  blurb?: string;
+  /** How its cards are counted, where a player could count them otherwise. What a card type or a job is goes unsaid. */
+  counting?: string;
   /** What being short of it can cost, hedged: a count can't show that it will. Card types have none. */
   short?: string;
+  /** What having too many can cost, hedged the same way. */
+  over?: string;
 }
 
 const LINE_META: Readonly<Record<string, LineMeta>> = {
   [LANDS_LINE]: {
     icon: Mountain,
-    definition: "Cards you play, one a turn, to pay for your spells.",
-    blurb: "One a turn, to pay for your spells",
-    short: "You may miss land drops and fall behind.",
+    short: "You may not have enough land for your spells.",
+    over: "You're more likely to be Land Locked from here.",
   },
   basicLands: {
     icon: Trees,
-    definition: "Plains, Islands and the other basic lands. A deck can run any number of each.",
     short: "Cards that search for a basic land may come up empty.",
+    over: "Hybrid lands would offer more utility.",
   },
   [RAMP_ROLE_ID]: {
     icon: Sprout,
-    definition: "Cards that get you more mana, sooner.",
-    blurb: "Gets you to your big plays faster",
-    short: "Your bigger spells may come out late.",
+    short: "You can get your bigger spells out faster with more ramp.",
+    over: "You have more than enough Ramp.",
   },
   [CARD_ADVANTAGE_ROLE_ID]: {
     icon: Layers,
-    definition: "Cards that get you more cards, by drawing extra ones or getting them back.",
-    blurb: "More cards to play with",
-    short: "You may run out of cards to play.",
+    short: "You may run out of cards in hand.",
+    over: "You may have to discard the cards you draw from here.",
   },
   [REMOVAL_ROLE_ID]: {
     icon: Crosshair,
-    definition: "Cards that get rid of other players' threats, one at a time or all at once.",
-    blurb: "Answers what others put down",
     short: "You may struggle to answer opposing threats.",
+    over: "You may have answers but few threats of your own.",
   },
   [PROTECTION_ROLE_ID]: {
     icon: Shield,
-    definition: "Cards that keep your commander and your key pieces safe.",
-    blurb: "Guards your commander and key pieces",
     short: "Your commander and key pieces may be easy to remove.",
+    over: "You may hold protection with nothing to protect.",
   },
-  creature: { icon: PawPrint, definition: "Cards that attack and block. An artifact creature counts here." },
-  instant: { icon: Zap, definition: "Spells you can cast at almost any time, used once." },
-  sorcery: { icon: Sparkles, definition: "Spells you cast on your own turn, used once." },
-  artifact: { icon: Cog, definition: "Objects that stay in play. Artifact creatures count as creatures." },
-  enchantment: {
-    icon: Sun,
-    definition: "Lasting effects that stay in play. Creatures and artifacts that are also enchantments count as those.",
-  },
-  planeswalker: { icon: Crown, definition: "Allies with loyalty abilities you use once a turn." },
+  creature: { icon: PawPrint, counting: "An artifact creature counts here." },
+  instant: { icon: Zap },
+  sorcery: { icon: Sparkles },
+  artifact: { icon: Cog, counting: "Artifact creatures count as creatures." },
+  enchantment: { icon: Sun, counting: "Creatures and artifacts that are also enchantments count as those." },
+  planeswalker: { icon: Crown },
 };
 
 /** A role the config adds later has no words of its own. */
-const UNKNOWN_LINE: LineMeta = { icon: Shapes, definition: "Cards that do this job in your deck." };
+const UNKNOWN_LINE: LineMeta = { icon: Shapes };
 
 const colourOf = (line: StatLine) => sourcesColour(line.key) ?? "";
 
 /** A row's name: a colour row drops "sources", which its section's heading says. */
 export const lineName = (line: StatLine): string => (line.group === "colours" ? (COLOR_NAMES[colourOf(line)] ?? line.label) : line.label);
 
-export const lineDefinition = (line: StatLine): string =>
-  line.group === "colours"
-    ? `Cards that can give you ${(COLOR_NAMES[colourOf(line)] ?? "this").toLowerCase()} mana. Rocks, creatures and ramp count partly, so this is an estimate.`
-    : (LINE_META[line.key] ?? UNKNOWN_LINE).definition;
+/** How a line's cards are counted; undefined where it goes without saying. */
+export const countingNote = (line: StatLine): string | undefined =>
+  line.group === "colours" ? "Rocks, creatures and ramp count partly, so this is an estimate." : LINE_META[line.key]?.counting;
 
-/** Why a short line matters, in one line; null for card types and roles without words of their own. */
-export function shortfallNote(key: string): string | null {
+/** What a line off its range can cost, in one line; null for card types and roles without words of their own. */
+export function offCost(key: string, over: boolean): string | null {
   const letter = sourcesColour(key);
-  if (letter === null) return LINE_META[key]?.short ?? null;
+  if (letter === null) return LINE_META[key]?.[over ? "over" : "short"] ?? null;
   const colour = COLOR_NAMES[letter];
   return colour ? `Your ${colour.toLowerCase()} cards may be hard to cast.` : null;
 }
@@ -121,8 +110,6 @@ export const landOdds = (byTurn: DeckStatsReport["mana"]["byTurn"]): string | un
   byTurn.length === 0
     ? undefined
     : `Odds: ${byTurn.map((b, i) => `${b.turn}${i === 0 ? " lands" : ""} by turn ${b.turn} ${pct(b.chance)}`).join(" · ")}.`;
-
-export const lineBlurb = (line: StatLine): string | undefined => LINE_META[line.key]?.blurb;
 
 /** `className` sizes it up where it is a focal mark (Review's fundamentals and mana sources). */
 export function LineIcon({ line, className }: { line: StatLine; className?: string }) {

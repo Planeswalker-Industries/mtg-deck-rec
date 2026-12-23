@@ -25,6 +25,9 @@ interface StepClip {
   matte: string;
 }
 
+/** The sheets' paper as it was when the clips were recorded, before its wash (`--paper-wash`): `paper-ground` is lighter. */
+const RECORDED_PAPER = "bg-(--paper) bg-[url('/textures/paper.webp')] bg-size-[600px_600px]";
+
 /** Clip `n`'s three files. */
 const clipFiles = (n: number) => ({
   webm: `${CLIP_DIR}/home_webm_${n}.webm`,
@@ -39,14 +42,14 @@ const TABS: { id: string; label: string; line: string; icon: typeof Crown; clip:
     label: "Choose any commander",
     line: "Any bracket. Any commander. Build more decks and buy fewer singles.",
     icon: Crown,
-    clip: { ...clipFiles(1), width: 596, height: 500, matte: "paper-ground" },
+    clip: { ...clipFiles(1), width: 596, height: 500, matte: RECORDED_PAPER },
   },
   {
     id: "budget",
     label: "Build it on a budget",
     line: "Sometimes a few more cards bring a deck together. Set a budget per card or per deck, so there are no surprises.",
     icon: Coins,
-    clip: { ...clipFiles(2), width: 566, height: 468, matte: "paper-ground" },
+    clip: { ...clipFiles(2), width: 566, height: 468, matte: RECORDED_PAPER },
   },
   {
     id: "tune",

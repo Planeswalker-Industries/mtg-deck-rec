@@ -70,12 +70,12 @@ interface Leftover {
   reason: LeftoverReason;
 }
 
-/** "Blue sources: 14, needs 20" for a colour row, "Ramp: 10, about 14 is typical" for a count, the name alone for a rule. */
+/** "Blue sources: 14, need 20" for a colour row, "Ramp: 10, about 14 is typical" for a count, the name alone for a rule. */
 function leftoverText({ line, label }: Leftover): string {
   if (label.value === undefined || label.target === undefined) return label.label;
   const aim = Math.round(label.target);
   return line.startsWith("sources:")
-    ? `${label.label}: ${label.value}, needs ${aim}`
+    ? `${label.label}: ${label.value}, need ${aim}`
     : `${label.label}: ${label.value}, about ${aim} is typical`;
 }
 

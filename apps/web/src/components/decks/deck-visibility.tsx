@@ -46,7 +46,7 @@ export function DeckVisibility({
       help={
         <>
           This controls the deck&rsquo;s page. Either way, once the deck is complete (100 cards, a legal commander, every card in its
-          colours), the cards you run count toward how often cards are played with your commander, which is what the recommendations are
+          colors), the cards you run count toward how often cards are played with your commander, which is what the recommendations are
           built from.
         </>
       }

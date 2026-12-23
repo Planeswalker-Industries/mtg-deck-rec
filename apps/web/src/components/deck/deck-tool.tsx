@@ -85,7 +85,7 @@ import { CutPhase } from "./journey/cut-phase";
 import { FixPhase } from "./journey/fix-phase";
 import { JourneyStepper } from "./journey/journey-stepper";
 import { SIDE_SHEETS } from "./journey/sheet-layout";
-import { ReplacePhase } from "./journey/replace-phase";
+import { ReplacePhase, SwapProgress } from "./journey/replace-phase";
 import { ReviewPhase, roundInIds } from "./journey/review-phase";
 import { CopySaveStatus, RoundControls, RoundSaveButton, StepStatusSlot, type CopyState, type RoundSave } from "./journey/round-bar";
 import { useDeckJourney, type DeckJourney, type RoundSnapshot } from "./journey/use-deck-journey";
@@ -101,7 +101,7 @@ import { useDeckCoverage } from "./use-deck-coverage";
 import { CommanderPicker } from "@/components/rater/commander-picker";
 import { partnerFieldLabel } from "@/lib/labels";
 import { MAX_DECK_NAME_CHARS, MAX_DECKLIST_CHARS } from "@mtg/core/schemas";
-import { BUILD_DECK_HREF, HEADING_RULE, MAX_DECK_FILE_BYTES, SEAL_BUTTON, TEXT_LINK, UPGRADE_DECK_HREF } from "@/lib/constants";
+import { BUILD_DECK_HREF, MAX_DECK_FILE_BYTES, SEAL_BUTTON, TEXT_LINK, UPGRADE_DECK_HREF } from "@/lib/constants";
 import { collectionCounts } from "@/lib/deck-collection";
 import { getApis } from "@/lib/api/client";
 import { DECK_TOOL_RETURN_HREF, RESUME_PARAM, RESUME_ROUND, RESUME_SAVE, takePendingSave } from "@/lib/pending-save";
@@ -1714,18 +1714,24 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
                             >
                               {onSwap ? (
                                 // As on a correction: from lg the pair's heading takes the left of the controls' row, to keep
-                                // the height. Below it, a seam sets the controls apart from the pair.
+                                // the height. Below it, a seam sets the controls apart from the pair. The rule under the
+                                // heading is the step's progress.
                                 <div
                                   className={cn(
                                     "flex flex-col gap-3 lg:grid lg:grid-cols-[minmax(0,1fr)_auto] lg:items-start lg:gap-x-4",
                                     // The list view deals its heading with the pair, so there is none here to rule off.
-                                    view === "swipe" && cn(HEADING_RULE, "short-phone:gap-2 short-phone:pb-1.5 lg:pb-2"),
+                                    view === "swipe" && "short-phone:gap-2 lg:gap-y-2",
                                   )}
                                 >
                                   <div className="border-b border-seam pb-2 lg:col-start-2 lg:row-start-1 lg:border-b-0 lg:pb-0">
                                     {roundControls}
                                   </div>
                                   <div ref={setHeadingSlot} className="min-w-0 empty:hidden lg:col-start-1 lg:row-start-1" />
+                                  {view === "swipe" && (
+                                    <div className="lg:col-span-2">
+                                      <SwapProgress journey={journey} />
+                                    </div>
+                                  )}
                                 </div>
                               ) : (
                                 roundControls

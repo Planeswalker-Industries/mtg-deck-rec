@@ -295,7 +295,7 @@ export function SwipeRater({
   const targetCard = inRater ? (
     <MoveCard card={target.card} side="out" nav={cardCount} note={reasons.length > 0 && <span>{reasons.join(", ")}</span>} deal={false} />
   ) : (
-    // Why it is up for a swap is behind "Why this suggestion?": the sentence under the cards comes first.
+    // Why it is up for a swap is in "What changes", after the sentences.
     <ComparedCard side="out" {...deckSide} />
   );
   /** Under the suggested card: that it reads the same as the deck's, or which rung of the ladder offers it. */
@@ -305,7 +305,7 @@ export function SwipeRater({
     // Shown at every width, phones included: it is why this card is offered.
     <span>{rungLabel}</span>
   ) : (
-    // On Swap the jobs are behind "Why this suggestion?", in plain words.
+    // On Swap the jobs are in "What changes", in plain words.
     inRater && jobs.length > 0 && <span className="max-sm:hidden">Also does: {jobs.join(", ").replaceAll("-", " ").toLowerCase()}</span>
   );
   const jobHeading = !inRater && (!loaded || candidate) && (

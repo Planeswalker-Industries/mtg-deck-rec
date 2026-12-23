@@ -1,5 +1,5 @@
 /**
- * The jobs a suggestion shares with the card it would replace, in plain words for "Why this suggestion?": without the
+ * The jobs a suggestion shares with the card it would replace, in plain words for "What changes": without the
  * one the heading above the cards already names, and without Tagger's own terms.
  */
 import type { TagMatch } from '../contract';

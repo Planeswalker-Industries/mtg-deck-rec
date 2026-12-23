@@ -80,11 +80,11 @@ function lineChip({ key, group, label, from, to, target, meaning }: StatChange, 
   // when the count holds, or moves the other way (taking out a black-heavy card leaves fewer sources, and needs fewer).
   const better = meaning === "closer" || meaning === "restored";
   const showNeeds = needs && needs.from !== needs.to && (from === to || (better ? to < from : to > from));
-  const spokenNeeds = needs ? `needs ${needs.from} to ${needs.to}, ` : "";
+  const spokenNeeds = needs ? `need ${needs.from} to ${needs.to}, ` : "";
   return {
     key,
     ...changeLook(meaning, showNeeds ? needs.to > needs.from : to >= from),
-    label: showNeeds ? `${label} needs ${needs.from} → ${needs.to}` : `${label} ${formatCount(from)} → ${formatCount(to)}`,
+    label: showNeeds ? `${label} need ${needs.from} → ${needs.to}` : `${label} ${formatCount(from)} → ${formatCount(to)}`,
     spoken: `${label}: ${counts}${spokenNeeds}${meaningWords(meaning, group, ignored)}`,
     tip: countTip({ group, label, count: to === from ? "same" : to > from ? "more" : "fewer", meaning, ignored }),
   };

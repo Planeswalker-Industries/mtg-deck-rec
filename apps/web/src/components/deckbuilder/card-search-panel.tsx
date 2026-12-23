@@ -429,13 +429,13 @@ export function CardSearchPanel({
       if (query.name) return "Type at least two letters to search by name.";
       return commanderless
         ? "Pick a commander first. Type a name, or pick a type or a cost to browse cards that can lead a deck."
-        : "Type a card name, or pick a type or a cost to browse cards in your commander's colours.";
+        : "Type a card name, or pick a type or a cost to browse cards in your commander's colors.";
     }
     if (!showing) {
       if (ownedOnly) return "None of the cards you own match. Try fewer filters, or show all cards.";
       return commanderless
         ? "No commanders match. Try a shorter name or fewer filters."
-        : "No cards in this deck's colours match. Try a shorter name or fewer filters.";
+        : "No cards in this deck's colors match. Try a shorter name or fewer filters.";
     }
     if (selected) {
       return (

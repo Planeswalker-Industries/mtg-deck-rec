@@ -1,7 +1,9 @@
 import { useId } from "react";
 import { CURVE_LINE, shownCardsOff, type DeckStatsReport } from "@mtg/core/journey";
 import { Check, EyeOff, TriangleAlert } from "lucide-react";
-import { REGION_TITLE } from "@/lib/constants";
+import { Tip } from "@/components/ui/tip";
+import { PHONE_HIT_AREA, REGION_TITLE, TIP_TEXT } from "@/lib/constants";
+import { cn } from "cn";
 import { FindButton, type Finder } from "./find-button";
 
 /** A column's full height, in percent. */
@@ -12,17 +14,21 @@ const COLUMN_HEADROOM = 1.2;
 /** The last column holds that mana value and up. */
 export const barLabel = (manaValue: number, last: boolean) => (last ? `${manaValue}+` : String(manaValue));
 
-/** The curve's standing in words. It passes with a few cards out of place, so an on-target curve can still name them. */
-function curveStatus(curve: DeckStatsReport["curve"]): string {
+/**
+ * The curve's standing in a few words, and which mana values are off behind them. It passes with a few cards out of place,
+ * so an on-target curve can still name them.
+ */
+function curveStatus(curve: DeckStatsReport["curve"]): { words: string; detail: string | null } {
   const { state, bars, ok } = curve;
+  if (state === "ignored") return { words: "Ignored", detail: null };
   const last = bars.length - 1;
   const off = bars.filter((b) => !b.ok).map((b) => barLabel(b.manaValue, b.manaValue === last));
   const places = shownCardsOff(curve);
-  const placed = `${places} ${places === 1 ? "card" : "cards"} out of place`;
-  const at = off.length > 0 ? ` at ${off.join(", ")}` : "";
-  if (state === "ignored") return "Ignored";
-  if (ok) return off.length === 0 ? "On target" : `On target · ${placed}, off${at}`;
-  return `Off target${at} · ${placed}`;
+  const at = off.length > 0 ? ` at mana value ${off.join(", ")}` : "";
+  return {
+    words: ok ? "On target" : `${places} out of place`,
+    detail: off.length === 0 ? null : `${places} ${places === 1 ? "card" : "cards"} out of place, off${at}.`,
+  };
 }
 
 /** Which column is which. Said to screen readers by the table, so both copies are for the eye. */
@@ -49,17 +55,24 @@ export function ReviewCurve({ curve, find }: { curve: DeckStatsReport["curve"]; 
   const scale = Math.max(1, ...bars.flatMap((b) => [b.value, b.target])) * COLUMN_HEADROOM;
   const height = (n: number) => `${Math.min(PERCENT, (n / scale) * PERCENT)}%`;
   const Icon = state === "ignored" ? EyeOff : state === "ok" ? Check : TriangleAlert;
-  const tone = state === "off" ? "text-warning" : "text-muted-foreground";
+  const tone = state === "off" ? "text-warning" : state === "ok" ? "text-success" : "text-muted-foreground";
+  const { words, detail } = curveStatus(curve);
   return (
     <section aria-labelledby={heading} className="flex flex-col gap-2 border-t border-seam pt-4 lg:pt-3">
-      {/* One line from lg, which keeps the columns on screen. */}
-      <div className="flex flex-col gap-2 lg:flex-row lg:flex-wrap lg:items-baseline lg:gap-x-4">
+      {/* One line at every width, which keeps the columns on screen. */}
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 lg:gap-x-4">
         <h3 id={heading} className={REGION_TITLE}>
           Mana curve
         </h3>
         <p className="flex items-center gap-1.5 text-sm">
-          <Icon aria-hidden className={`size-3.5 shrink-0 ${tone}`} />
-          {curveStatus(curve)}
+          <Icon aria-hidden className={cn("size-4 shrink-0", tone)} strokeWidth={2.75} />
+          {detail ? (
+            <Tip content={detail} className={cn(TIP_TEXT, PHONE_HIT_AREA, "rounded-sm")}>
+              {words}
+            </Tip>
+          ) : (
+            words
+          )}
         </p>
         {/* From lg up here, where the outlined columns are explained on first sight. */}
         <Legend className="hidden gap-x-3 text-sm lg:ml-auto lg:flex" />
