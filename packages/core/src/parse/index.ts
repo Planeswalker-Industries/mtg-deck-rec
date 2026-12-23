@@ -2,6 +2,7 @@ export * from './normalize';
 export * from './name-resolver';
 export * from './decklist';
 export * from './archidekt';
+export * from './deck-links';
 export * from './csv';
 export * from './collection';
 export * from './collection-csv';

@@ -104,7 +104,7 @@ broken; every caller then reads Postgres instead. Card search, card and commande
 | `contract/` | The API types between the web app and its server, `CONTRACT_VERSION`, the mocks |
 | `schemas` (`contract/schemas.ts`) | The zod schemas for every network input |
 | `formats/commander/` | Commander rules: colour identity, eligibility, partners and companions, brackets, deck validation |
-| `parse/` | Decklist and collection parsers and exporters for each site and file format |
+| `parse/` | Decklist and collection parsers and exporters for each site and file format. `deck-links.ts` says what a pasted link is (`shareLink`) and holds the sites decks are fetched from (`DECK_SITES`), each with its reader; the web app's `lib/server/share-import.ts` makes the request |
 | `scoring/` | Ranking for every step (`rank.ts`), Build (`build.ts`), learned and EASE scores, budgets, stat targets, the evaluation metrics |
 | `journey/` | The deck journey's state (Fix, room, mana base, deck stats, Assemble, the builder) and the words for a change: what it means, Review's verdict and issues, removal coverage (mass removal told apart by kind from rules text, `sweepers.ts`), Deck impact, comparison sentences, why a correction's card is part of its problem (`correction-reason.ts`). Phase `fix` is Review on screen, phase `review` is Finish |
 | `collection/` | Ownership, availability, coverage and shortfall against a collection |

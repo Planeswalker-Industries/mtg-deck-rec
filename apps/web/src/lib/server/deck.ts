@@ -114,7 +114,7 @@ async function linePrintings(
 
 /** Parses pasted text and resolves every line against the card catalog. Analysis runs only when every line matched. */
 export async function resolveDecklist(db: PublicClient, text: string): Promise<ParseDeckResult> {
-  const { lines, commanderGuessed } = parseDecklist(text);
+  const { lines, commanderGuessed } = parseDecklist(text, { emptyCommanderAsks: true });
   const inputs = [...new Set(lines.map((l) => normalizeName(l.name)))];
   if (inputs.length === 0) return { lines: [], analysis: null };
 

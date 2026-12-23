@@ -118,6 +118,15 @@ describe('parseDecklist: sections', () => {
     expect(parseDecklist('Commander\n1 Thrasios, Triton Hero\nDeck\n1 Sol Ring').commanderGuessed).toBe(false);
   });
 
+  it('asks rather than guesses when a Commander section is there and empty, only where that is asked for', () => {
+    const list = 'Commander\n\nDeck\n1 Sol Ring\n1 Cultivate';
+    expect(parseDecklist(list).lines.map((l) => l.section)).toEqual(['commander', 'main']);
+    const asked = parseDecklist(list, { emptyCommanderAsks: true });
+    expect(asked.lines.map((l) => l.section)).toEqual(['main', 'main']);
+    expect(asked.commanderGuessed).toBe(false);
+    expect(parseDecklist('Deck\n1 Sol Ring\n1 Cultivate', { emptyCommanderAsks: true }).commanderGuessed).toBe(true);
+  });
+
   it('records 1-based line numbers', () => {
     expect(parseDecklist('Commander\n1 Chulane, Teller of Tales').lines[0]?.lineNo).toBe(2);
   });

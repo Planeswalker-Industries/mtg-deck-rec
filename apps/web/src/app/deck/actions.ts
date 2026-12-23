@@ -17,7 +17,7 @@ import type {
   Result,
   VoteSummary,
 } from "@mtg/core/contract";
-import { archidektDeckId, archidektDecklist } from "@mtg/core/parse";
+import { DECK_SITES, isDeckLinkSource, SHARE_SITE_NAMES, shareLink, type ShareLink } from "@mtg/core/parse";
 import {
   analyzeDeckInputSchema,
   castVoteInputSchema,
@@ -93,54 +93,73 @@ export async function parseDeckAction(input: { text: string }): Promise<Result<P
   }
 }
 
+/** Why a link that isn't a deck we can fetch can't be imported, and what to do instead. */
+function linkRefusal(link: Exclude<ShareLink, { kind: "deck" }> | null): Result<never> {
+  if (!link) {
+    const sites = Object.keys(DECK_SITES)
+      .filter(isDeckLinkSource)
+      .map((site) => SHARE_SITE_NAMES[site]);
+    return failure(
+      "VALIDATION",
+      `Paste a link to a deck on ${sites.slice(0, -1).join(", ")} or ${sites.at(-1)}, or paste the list itself.`,
+    );
+  }
+  const name = SHARE_SITE_NAMES[link.site];
+  if (link.kind === "collection") {
+    return failure("VALIDATION", "That's a link to a collection. Import it on the Collection page, or paste a deck's link here.");
+  }
+  if (link.kind === "other") {
+    return failure(
+      "VALIDATION",
+      link.site === "edhrec"
+        ? "That EDHREC link isn't a decklist. Open the commander's Average Deck page and paste its link."
+        : `That ${name} link isn't a deck. Open the deck's own page and paste its link.`,
+    );
+  }
+  return failure(
+    "UPSTREAM_NOT_AUTHORIZED",
+    link.site === "edhrec"
+      ? "EDHREC's pages for single decks can't be imported. Paste the link to the site the deck came from, or paste the list here."
+      : `${name} links can't be imported. In ${name}, export the deck as text, copy the list, and paste it here.`,
+  );
+}
+
 /**
- * Imports a public Archidekt deck from its link: one request for that deck when the user asks, then the same parsing
- * and name resolution as pasted text. Moxfield links are rejected with a paste-text fallback (Moxfield's API requires
- * authentication).
+ * Imports a public deck from its link: one request to its site when the user asks, then the same parsing and name
+ * resolution as pasted text. `DECK_SITES` lists the sites; every other link is refused with what to do instead.
  */
 export async function importDeckFromUrlAction(input: { url: string }): Promise<Result<ImportDeckUrlResult>> {
   const parsed = parseInput(importDeckInputSchema, input);
   if (!parsed.ok) return parsed;
-  const { url } = parsed.data;
-  if (/^https?:\/\/(?:www\.)?moxfield\.com\//i.test(url)) {
-    return failure(
-      "UPSTREAM_NOT_AUTHORIZED",
-      "Moxfield links can't be imported. In Moxfield, choose Export, copy the list, and paste it here.",
-    );
-  }
-  const id = archidektDeckId(url);
-  if (id === null) return failure("VALIDATION", "Paste a link to an Archidekt deck, like https://archidekt.com/decks/123456.");
+  const link = shareLink(parsed.data.url);
+  if (link?.kind !== "deck") return linkRefusal(link);
+  const { site, requestUrl, sourceUrl } = link;
+  const name = SHARE_SITE_NAMES[site];
 
-  let scope: ActionScope;
   try {
-    scope = await begin("import");
-  } catch (err) {
-    return unavailable("deck.importDeckFromUrl", err);
-  }
-  if (scope.limited) return scope.limited;
-
-  let body: unknown;
-  try {
-    const fetched = await fetchShareLink(scope.db, {
-      source: "archidekt",
-      url: `https://archidekt.com/api/decks/${id}/`,
-      expects: "json",
-      what: "deck",
-    });
+    const { db, limited } = await begin("import");
+    if (limited) return limited;
+    const { expects, read } = DECK_SITES[site];
+    const fetched = await fetchShareLink(db, { source: site, url: requestUrl, expects, what: "deck" });
     if (!fetched.ok) return { ok: false, error: fetched.error };
-    body = JSON.parse(fetched.body);
-  } catch (err) {
-    logError({ area: "deck.importDeckFromUrl", error: err, code: "UPSTREAM_UNAVAILABLE", context: { source: "archidekt", deckId: id } });
-    return failure("UPSTREAM_UNAVAILABLE", "Couldn't load that Archidekt deck. Try again in a moment.");
-  }
 
-  const decklist = archidektDecklist(body);
-  if (!decklist) return failure("UPSTREAM_UNAVAILABLE", "Archidekt didn't send a deck we could read. Paste the decklist instead.");
-  try {
-    const resolved = await resolveDecklist(scope.db, decklist.text);
+    const text = read(fetched.body);
+    if (text === null) {
+      const shown = `${name} didn't send a deck we could read. Export the deck as text in ${name} and paste it here instead.`;
+      // The link stays out of the ticket: its address can hold the deck's name.
+      logError({
+        area: `shareImport.${site}.unreadable`,
+        error: `${name}'s deck page isn't in the layout we read`,
+        code: "UPSTREAM_UNAVAILABLE",
+        shown,
+        context: { chars: fetched.body.length },
+      });
+      return failure("UPSTREAM_UNAVAILABLE", shown);
+    }
+    const resolved = await resolveDecklist(db, text);
     const tooLong = resolved.analysis && deckTooLong(resolved.analysis.deck);
     if (tooLong) return { ok: false, error: tooLong };
-    return { ok: true, data: { ...resolved, source: "archidekt", sourceUrl: `https://archidekt.com/decks/${id}` } };
+    return { ok: true, data: { ...resolved, source: site, sourceUrl } };
   } catch (err) {
     return unavailable("deck.importDeckFromUrl", err);
   }

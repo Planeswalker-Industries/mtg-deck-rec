@@ -247,8 +247,11 @@ export interface ParseDeckResult {
   analysis: DeckAnalysis | null;
 }
 
+/** The sites whose deck links are fetched (`DECK_SITES` in `@mtg/core/parse`). */
+export type DeckLinkSource = 'archidekt' | 'deckstats' | 'mtgtop8' | 'deckbox' | 'edhrec' | 'aetherhub' | 'scryfall';
+
 export interface ImportDeckUrlResult extends ParseDeckResult {
-  source: 'archidekt' | 'moxfield';
+  source: DeckLinkSource;
   sourceUrl: string;
 }
 
