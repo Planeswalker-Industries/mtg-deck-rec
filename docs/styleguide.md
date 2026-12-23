@@ -231,7 +231,7 @@ layer such as the tour's bubble or the phone filter panel, sets its own edges.
 | A control's label that explains the control | [`HintLabel`](../apps/web/src/components/ui/hint-label.tsx) (`HINT_TEXT`: ink, dotted espresso underline) | a `DialogTrigger` with `HINT_TEXT` |
 | Help with no label to hang it on | a (?) icon `Button` opening a `Dialog` | hover-only help |
 | A message pinned to the foot of the window | [`ToastRegion`, `Toast`](../apps/web/src/components/ui/toast.tsx) | a portal with its own box |
-| A status as a focal mark (Deck impact's bracket line) | [`Medallion`](../apps/web/src/components/ui/medallion.tsx): a solid disc in the status colour, its icon cut out, beside words that say the same | a tinted ring by hand; a status inside a line of text is a plain icon |
+| A status as a focal mark (Review's verdict, Deck impact's bracket line) | the status's outlined icon (`CircleCheck`, `TriangleAlert`, `CircleAlert`) in its colour, larger (`size-8` beside a line, as tall as a headline), beside words that say the same | a filled disc |
 | A boxed notice inside a sheet | [`Alert`](../apps/web/src/components/ui/alert.tsx), `warning` or `destructive` | a tinted `p` with an icon |
 | A one-line error under a control | [`ErrorText`](../apps/web/src/components/ui/error-text.tsx) | red text without an icon |
 | A page loading | [`PageLoading`](../apps/web/src/components/ui/page-loading.tsx): a faint outline (`grid`, `art` or `form`; `inSheet` inside a sheet that holds the heading; `view` so its cards follow the page's Images or List choice) under the loading shuffle, held a quarter second so a quick load shows only the outline | "Loading…" text, a spinner |

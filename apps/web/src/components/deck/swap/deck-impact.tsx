@@ -24,11 +24,10 @@ import {
   type ProblemChange,
   type StatChange,
 } from "@mtg/core/journey";
-import { ArrowDown, ArrowRight, ArrowUp, Check, CircleAlert, TriangleAlert, type LucideIcon } from "lucide-react";
+import { ArrowDown, ArrowRight, ArrowUp, Check, CircleAlert, CircleCheck, TriangleAlert, type LucideIcon } from "lucide-react";
 import { cn } from "cn";
 import { PriceTag } from "@/components/cards/buy-price";
 import { Button } from "@/components/ui/button";
-import { Medallion } from "@/components/ui/medallion";
 import { displayName } from "@/lib/cards";
 import { FOCAL_TITLE, HEADING_RULE, LABEL_TITLE } from "@/lib/constants";
 import { asOfSuffix, formatUsd } from "@/lib/format";
@@ -66,7 +65,7 @@ function lookOf(meaning: ChangeMeaning, direction: ImpactLine["direction"]): Loo
 
 /** Where the deck would stand against the bracket asked. */
 const BRACKET_LOOK: Record<DeckStatsReport["bracket"]["state"], Look> = {
-  ok: { icon: Check, tone: "text-success" },
+  ok: { icon: CircleCheck, tone: "text-success" },
   under: { icon: TriangleAlert, tone: "text-warning" },
   over: { icon: CircleAlert, tone: "text-destructive" },
 };
@@ -219,7 +218,7 @@ function BracketRow({ before, after, listLimits }: { before: DeckStatsReport; af
   return (
     <div className="flex flex-col gap-1">
       <p className="flex items-center gap-2 text-base font-semibold">
-        <Medallion icon={Icon} tone={tone} size="sm" />
+        <Icon aria-hidden className={cn("size-8 shrink-0", tone)} />
         {impact.text}
       </p>
       {listLimits && impact.limits.length > 0 && (
