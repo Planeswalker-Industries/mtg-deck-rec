@@ -19,12 +19,6 @@ Decks and collections · Owner, 2026-12-23: save lands and tokens too, each with
 - [ ] After the merge: the migration is on hosted before the worker's next `sync:printings`, then that sync fills the token catalog
 - [ ] Try a collection file with tokens on Moxfield, Archidekt and ManaBox
 
-### T160: Import and export between sites
-
-Decks and collections · Owner, 2026-12-23: move lists between Spell Chasm and other sites without editing text or needing their APIs
-
-- [ ] **Sprint end:** review, build, e2e and tour check
-
 ### T130: Combos at 100 cards
 
 Deck journey · Owner, 2026-12-09: Combos stays when the deck is full; adding a combo card then needs a card to come out

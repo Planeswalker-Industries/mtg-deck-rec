@@ -254,7 +254,7 @@ export interface ParseDeckResult {
 }
 
 /** The sites whose deck links are fetched (`DECK_SITES` in `@mtg/core/parse`). */
-export type DeckLinkSource = 'archidekt' | 'deckstats' | 'mtgtop8' | 'deckbox' | 'edhrec' | 'aetherhub' | 'scryfall';
+export type DeckLinkSource = 'archidekt' | 'mtgtop8' | 'deckbox' | 'edhrec' | 'scryfall';
 
 export interface ImportDeckUrlResult extends ParseDeckResult {
   source: DeckLinkSource;

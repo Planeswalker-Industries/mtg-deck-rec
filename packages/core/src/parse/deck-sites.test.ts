@@ -8,42 +8,6 @@ const read = (site: keyof typeof DECK_SITES, body: string) => {
   return text === null ? null : parseDecklist(text, { askForCommander: true }).lines.map((l) => [l.section, l.quantity, l.name]);
 };
 
-describe('Deckstats', () => {
-  const entry = (zone: string, name: string, amount = 1, more = {}) => ({
-    zone,
-    name,
-    amount,
-    is_commander: zone === 'commander',
-    is_foil: false,
-    ...more,
-  });
-  const page = (entries: unknown[], size: number) =>
-    `<html><script>var a = 1;</script><script data-page="app" type="application/json">${JSON.stringify({ component: 'Deck', props: { deck: { name: 'Birds', number_cards_main: size }, entries } })}</script><div id="app"></div></html>`;
-  const deck = [
-    entry('commander', 'Kykar, Wind\u0027s Fury'),
-    entry('main', 'Sol Ring', 1, { is_foil: true, printing: { set_abbr: 'C21', collector_number: '263' } }),
-    entry('main', 'Island', 3),
-    entry('sideboard', 'Counterspell'),
-    entry('maybeboard', 'Ponder'),
-    entry('tokens', 'Spirit'),
-  ];
-
-  it('reads the deck and its commander, without the sideboard, maybeboard and tokens', () => {
-    expect(read('deckstats', page(deck, 5))).toEqual([
-      ['commander', 1, "Kykar, Wind's Fury"],
-      ['main', 1, 'Sol Ring'],
-      ['main', 3, 'Island'],
-    ]);
-    expect(DECK_SITES.deckstats.read(page(deck, 5))).toContain('1 Sol Ring (C21) 263 *F*');
-  });
-
-  it('is null for a page it can only read part of, or not at all', () => {
-    expect(read('deckstats', page(deck, 60))).toBeNull();
-    expect(read('deckstats', page([{ zone: 'main', title: 'Sol Ring' }], 1))).toBeNull();
-    expect(read('deckstats', '<html><title>Not found</title></html>')).toBeNull();
-  });
-});
-
 describe('MTGTop8', () => {
   const file = (format: string, side: string[]) =>
     [
@@ -149,31 +113,6 @@ describe('EDHREC average deck', () => {
     expect(read('edhrec', `<html>${push('1:{"cards":[]}')}</html>`)).toBeNull();
     expect(read('edhrec', push(data.slice(0, -60)))).toBeNull();
     expect(read('edhrec', push(data.replace('"Sol Ring"', '"$3a:name"')))).toBeNull();
-  });
-});
-
-describe('AetherHub', () => {
-  const card = (name: string, count: number) =>
-    `<div class="hover-imglink">\n  ${count}\n  <a href="/Card/x" class="cardLink" data-card-name="${name.split(' // ')[0]}" data-toggle="modal">\n ${name}\n <span><img alt="image" /></span></a></div>`;
-  const page = (mainSize: number) => `
-    <div class="tab-pane fade" id="tab_visual_9"><h5>Main 1 cards (1 distinct) </h5><a class="cardLink" data-card-name="Ponder"></a></div>
-    <div class="tab-pane active" id="tab_full_9">
-      <h5>Commander 1 cards (1 distinct) </h5>${card('Kykar, Wind&#x27;s Fury', 1)}
-      <h5>Main ${mainSize} cards (2 distinct) </h5>${card('Wear // Tear', 1)}${card('Island', 8)}
-      <h5>Maybeboard 1 cards (1 distinct) </h5>${card('Counterspell', 1)}
-    </div><div id="tab_tools_9"></div>`;
-
-  it('reads the table once, with whole names, without the maybeboard', () => {
-    expect(read('aetherhub', page(9))).toEqual([
-      ['commander', 1, "Kykar, Wind's Fury"],
-      ['main', 1, 'Wear // Tear'],
-      ['main', 8, 'Island'],
-    ]);
-  });
-
-  it('is null for a page it can only read part of, or not at all', () => {
-    expect(read('aetherhub', page(99))).toBeNull();
-    expect(read('aetherhub', '<html><h5>Main 1 cards (1 distinct)</h5></html>')).toBeNull();
   });
 });
 
