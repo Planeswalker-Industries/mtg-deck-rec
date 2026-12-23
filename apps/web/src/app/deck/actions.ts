@@ -26,6 +26,7 @@ import {
   deckCoverageInputSchema,
   deckTooLong,
   importDeckInputSchema,
+  MAX_DECKLIST_CHARS,
   parseDeckInputSchema,
   parseInput,
   recEventInputSchema,
@@ -141,10 +142,13 @@ export async function importDeckFromUrlAction(input: { url: string }): Promise<R
       });
       return failure("UPSTREAM_UNAVAILABLE", shown);
     }
-    const resolved = await resolveDecklist(db, text);
-    const tooLong = resolved.analysis && deckTooLong(resolved.analysis.deck);
+    // The page can be megabytes long; the parser gets no more than a player could paste.
+    if (text.length > MAX_DECKLIST_CHARS) return failure("PAYLOAD_TOO_LARGE", `That ${name} deck is too long to import.`);
+    // Without `leftOut`: this text is the adapter's, not something the player pasted.
+    const { lines, analysis } = await resolveDecklist(db, text);
+    const tooLong = analysis && deckTooLong(analysis.deck);
     if (tooLong) return { ok: false, error: tooLong };
-    return { ok: true, data: { ...resolved, source: site, sourceUrl } };
+    return { ok: true, data: { lines, analysis, source: site, sourceUrl } };
   } catch (err) {
     return unavailable("deck.importDeckFromUrl", err);
   }

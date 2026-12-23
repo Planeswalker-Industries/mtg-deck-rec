@@ -18,6 +18,8 @@ export interface ReadDecklist {
   /** Null until every line matched a card. */
   analysis: DeckAnalysis | null;
   importedFrom: ImportedFrom | null;
+  /** Pasted lines the reading left out as headings, though they may have been cards. They stay in `text`. */
+  leftOut: readonly string[];
 }
 
 /**
@@ -32,7 +34,7 @@ export async function readDecklist(boxText: string): Promise<Result<ReadDecklist
     ? await actions.importDeckFromUrl({ url: input })
     : await actions.parseDeck({ text });
   if (!r.ok) return r;
-  const { lines, analysis } = r.data;
+  const { lines, analysis, leftOut = [] } = r.data;
   const linked = "sourceUrl" in r.data ? { source: r.data.source, url: r.data.sourceUrl } : null;
-  return { ok: true, data: { text: linked ? decklistOf(lines) : text, lines, analysis, importedFrom: linked } };
+  return { ok: true, data: { text: linked ? decklistOf(lines) : text, lines, analysis, importedFrom: linked, leftOut } };
 }

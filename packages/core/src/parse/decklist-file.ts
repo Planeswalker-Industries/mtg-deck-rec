@@ -49,7 +49,7 @@ function blockOf(cell: string | undefined): Block | null {
   const blocks = categories.map((category) => {
     const known = BLOCK_OF.get(
       category
-        .replace(/\{[^}]*\}/g, '')
+        .replace(/\{[^{}]*\}/g, '')
         .trim()
         .toLowerCase(),
     );

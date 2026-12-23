@@ -292,6 +292,28 @@ describe('parseDecklist: each site', () => {
   });
 });
 
+describe('parseDecklist: treatments and spaced quantities', () => {
+  it('reads "x 2" after the name as its quantity', () => {
+    expect(read('1 Sol Ring', 'Opt x 2', '1 Cultivate').slice(1, 2)).toEqual([['main', 2, 'Opt']]);
+  });
+
+  it('leaves a treatment in brackets out of the name, and takes the finish it names', () => {
+    expect(only('The One Ring (borderless)')).toMatchObject({ name: 'The One Ring', flags: [] });
+    expect(only('The One Ring (borderless)').setCode).toBeUndefined();
+    expect(only('1 The One Ring (Extended Art) (Foil) (LTR) 451')).toMatchObject({
+      name: 'The One Ring',
+      setCode: 'LTR',
+      collectorNumber: '451',
+      finish: 'foil',
+    });
+    expect(only('1 Sol Ring (foil etched)')).toMatchObject({ name: 'Sol Ring', finish: 'etched' });
+    expect(only('1 Need for Speed (Not the Odyssey One)').name).toBe('Need for Speed (Not the Odyssey One)');
+    expect(only('1 Sol Ring (C21) 263')).toMatchObject({ setCode: 'C21' });
+    // Not a heading: it stays a line, whatever it matches.
+    expect(read('1 Sol Ring', 'The Oen Ring (borderless)', '1 Cultivate')[1]).toEqual(['main', 1, 'The Oen Ring']);
+  });
+});
+
 describe('parseDecklist: commander marks', () => {
   it('beat the trailing block and the first card, and may name two', () => {
     expect(read('1 Sol Ring', '1 Thrasios, Triton Hero *CMDR*', '1 Tymna the Weaver *CMDR*', '', '1 Opt')).toEqual([
@@ -413,6 +435,7 @@ const CATALOG = [
   'Tax Draw',
   'Pounce',
   'Secure the Wastes',
+  'Korvold, Fae-Cursed King',
 ];
 const cardOf = (name: string) => ({ id: CATALOG.indexOf(name), name }) as unknown as CardSummary;
 const exactly = (name: string) => CATALOG.find((card) => card === name || card.split(' // ').includes(name));
@@ -435,11 +458,12 @@ const settle = (
       resolution: { status: 'unresolved', suggestions: like ? [cardOf(like)] : [] },
     };
   });
-  const settled = settleHeadings(lines, parsed.commanderGuessed, (card) => card.name === 'Chulane, Teller of Tales');
+  const settled = settleHeadings(lines, parsed.commanderGuessed, (card) => card.name.includes(', '));
   // No line keeps a flag that is only the parser's.
   expect(settled.lines.flatMap((l) => l.line.flags).filter((flag) => flag === 'heading' || flag === 'ambiguous')).toEqual([]);
   return {
     commanderGuessed: settled.commanderGuessed,
+    dropped: [...parsed.dropped, ...settled.dropped].map(({ raw }) => raw),
     lines: settled.lines.map(({ line, resolution }) =>
       resolution.status === 'unresolved'
         ? `${line.section}: ${line.name}? ${resolution.suggestions.map((card) => card.name).join(', ')}`.trim()
@@ -508,6 +532,7 @@ describe('settleHeadings', () => {
   it('lets a commander typed bare above a numbered list lead without a question', () => {
     expect(settle('Chulane, Teller of Tales\n1 Sol Ring\n1 Opt')).toEqual({
       lines: ['commander: Chulane, Teller of Tales', 'main: Sol Ring', 'main: Opt'],
+      dropped: [],
       commanderGuessed: true,
     });
     expect(settle('Chulane, Teller of Tales\n12 Opt\n1 Sol Ring').lines[0]).toBe('commander: Chulane, Teller of Tales');
@@ -547,6 +572,47 @@ describe('settleHeadings', () => {
     expect(settle('1 Chulane, Teller of Tales\n1 Xyzzy\n\nRamp\n1 Opt').lines).toEqual([
       'commander: Chulane, Teller of Tales',
       'main: Xyzzy?',
+      'main: Opt',
+    ]);
+  });
+
+  describe('names what it drops', () => {
+    const list = (...block: string[]) => ['1 Chulane, Teller of Tales', '1 Opt', ...block, '1 Sol Ring', '1 Cultivate'].join('\n');
+
+    it('but not ordinary headings, in words or by the count under them', () => {
+      expect(settle(list('', 'Ramp', '1 Opt', '', 'Board Wipes (1)', '1 Opt', '', 'Mana Rocks & Dorks:')).dropped).toEqual([]);
+      expect(settle(list('', "Gwen's friends (2)")).dropped).toEqual([]);
+    });
+
+    it('a line that may have been a card, as it was pasted', () => {
+      expect(settle(list('  Cyc Rift ')).dropped).toEqual(['  Cyc Rift ']);
+      expect(settle(list('', "Gwen's friends")).dropped).toEqual(["Gwen's friends"]);
+      // A quantity written after the name, not a count of the two cards below.
+      expect(settle(list('Forest (12)')).dropped).toEqual(['Forest (12)']);
+      expect(settle(list('Rhystic Study:')).dropped).toEqual(['Rhystic Study:']);
+    });
+
+    it('a first line that is a title, while the first card still leads', () => {
+      expect(settle('My Gwen deck\n1 Chulane, Teller of Tales\n1 Opt')).toEqual({
+        lines: ['commander: Chulane, Teller of Tales', 'main: Opt'],
+        dropped: ['My Gwen deck'],
+        commanderGuessed: true,
+      });
+    });
+  });
+
+  it("asks about a first line that begins a commander's name, unless that commander leads the list or another is named", () => {
+    const similar = { Korvold: 'Korvold, Fae-Cursed King' };
+    expect(settle('Korvold\n1 Sol Ring\n1 Opt', { similar })).toEqual({
+      lines: ['commander: Korvold? Korvold, Fae-Cursed King', 'main: Sol Ring', 'main: Opt'],
+      dropped: [],
+      commanderGuessed: true,
+    });
+    const titled = settle('Korvold\n\n1 Korvold, Fae-Cursed King\n1 Sol Ring', { similar });
+    expect(titled.lines).toEqual(['commander: Korvold, Fae-Cursed King', 'main: Sol Ring']);
+    expect(titled.dropped).toEqual(['Korvold']);
+    expect(settle('Korvold\n\nCommander\n1 Chulane, Teller of Tales\n\nDeck\n1 Opt', { similar }).lines).toEqual([
+      'commander: Chulane, Teller of Tales',
       'main: Opt',
     ]);
   });

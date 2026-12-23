@@ -169,6 +169,12 @@ const EXPORT_ONLY: readonly { site: ExportOnlySite; host: string; deck: RegExp; 
   { site: 'tcgplayer', host: 'tcgplayer.com', deck: /\/decks?\//i, collection: /^\/collection\b/i },
 ];
 
+function withoutTrailingSlashes(path: string): string {
+  let end = path.length;
+  while (path[end - 1] === '/') end--;
+  return path.slice(0, end);
+}
+
 function linkUrl(text: string): URL | null {
   const trimmed = text.trim();
   if (/\s/.test(trimmed) || !URL.canParse(trimmed)) return null;
@@ -187,7 +193,7 @@ export function shareLink(text: string): ShareLink | null {
   const url = linkUrl(text);
   if (!url) return null;
   const host = url.hostname.replace(/^www\./, '');
-  const path = url.pathname.replace(/\/+$/, '');
+  const path = withoutTrailingSlashes(url.pathname);
 
   const site = Object.keys(DECK_SITES)
     .filter(isDeckLinkSource)

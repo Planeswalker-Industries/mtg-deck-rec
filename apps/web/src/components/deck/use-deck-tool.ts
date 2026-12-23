@@ -95,7 +95,7 @@ export interface SubmitOptions {
   appListed?: boolean;
   /** The round picks up the choices kept in this browser for this deck, as replaying the remembered deck does. */
   resume?: boolean;
-  /** The pasted lines the player skipped on the way to this text, named once the deck is read. */
+  /** The pasted lines skipped on the way to this text, which no longer has them; named once the deck is read. */
   skipped?: readonly string[];
 }
 
@@ -240,7 +240,7 @@ export function useDeckTool(
   /** The printings the analysed lines name (v51), as of the last parse: saves send them, the tool shows their art. */
   const listedRef = useRef<ReadonlyMap<CardId, ListedPrinting>>(new Map());
   const listed = useMemo(() => listedPrintings(lines), [lines]);
-  /** The pasted lines the player skipped (Skip, Skip all) to get this deck read. */
+  /** The pasted lines this deck is read without: left out as headings, or skipped by the player (Skip, Skip all). */
   const [skipped, setSkipped] = useState<readonly string[]>([]);
   const [analysis, setAnalysis] = useState<DeckAnalysis | null>(null);
   /** The decklist text `analysis` was read from: when the box no longer holds it, the analysis is out of date. */
@@ -579,7 +579,7 @@ export function useDeckTool(
     setImportedFrom(source);
     setParse({ status: "ready", data: null });
     setLines(r.data.lines);
-    setSkipped(skippedNow);
+    setSkipped([...skippedNow, ...r.data.leftOut]);
     listedRef.current = listedPrintings(r.data.lines);
     roundDeckRef.current = null;
     roundPlacementRef.current = null;
@@ -720,6 +720,7 @@ export function useDeckTool(
     if (lines.every(({ line }) => fixes.get(line.lineNo) === null)) {
       setParse({ status: "error", message: "No cards left in this list. Paste another one." });
       setLines([]);
+      setSkipped([]);
       return { parsed: false, analysis: null };
     }
     return submit(
@@ -731,7 +732,7 @@ export function useDeckTool(
         statChoices: statChoicesRef.current,
         placement: placementRef.current,
       },
-      { skipped: skippedLines(lines, fixes) },
+      { skipped: [...skipped, ...skippedLines(lines, fixes)] },
     );
   }
 
@@ -952,7 +953,7 @@ export function useDeckTool(
     unresolvedLines: lines.filter((l) => l.resolution.status !== "resolved"),
     /** True when the box was edited after `unresolvedLines` were read from it. */
     linesOutdated: text !== analyzedText,
-    /** The pasted lines the player skipped to get this deck read, as they were typed. */
+    /** The pasted lines this deck is read without, as they were typed. */
     skippedLines: skipped,
     analysis,
     /** Changes with each analysis (and Clear), not with settings. */

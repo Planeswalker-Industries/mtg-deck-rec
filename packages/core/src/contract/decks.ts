@@ -245,6 +245,12 @@ export interface ParseDeckResult {
   lines: ResolvedLine[];
   /** null until every line is resolved and a commander is known */
   analysis: DeckAnalysis | null;
+  /**
+   * v56: pasted lines left out of `lines` because they match no card and read as a heading or a token ("Cyc Rift" typed
+   * without a quantity in a list that has them), as pasted, so the player can be told. Ordinary headings ("Ramp") aren't
+   * listed. Absent when there are none, and for a link's deck, whose text the player never saw.
+   */
+  leftOut?: string[];
 }
 
 /** The sites whose deck links are fetched (`DECK_SITES` in `@mtg/core/parse`). */

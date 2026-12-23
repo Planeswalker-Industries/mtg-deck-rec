@@ -1,7 +1,7 @@
 /**
  * Checks the share-link kill switch against the local database without contacting any site: fetch is faked to answer
- * like a Cloudflare challenge, and the source must end up switched off with an audit entry. The source is switched back
- * on afterwards.
+ * like a Cloudflare challenge, and the source must end up switched off with an audit entry, also when its row is missing
+ * (code running before the migration that adds it). The source is switched back on afterwards.
  *
  * Usage: yarn workspace @mtg/web tsx --env-file=.env.local scripts/share-kill-switch-check.ts [site]
  * The site is one whose answer is JSON: archidekt (the default) or scryfall.
@@ -44,8 +44,7 @@ async function main() {
   const switchBackOn = () =>
     admin
       .from("share_import_sources")
-      .update({ enabled: true, disabled_at: null, disabled_reason: null, last_blocked_status: null })
-      .eq("source", link.source);
+      .upsert({ source: link.source, enabled: true, disabled_at: null, disabled_reason: null, last_blocked_status: null });
 
   try {
     await switchBackOn();
@@ -81,6 +80,19 @@ async function main() {
       !afterSwitchOff.ok && /switched off/.test(afterSwitchOff.error.message),
       afterSwitchOff.ok ? "ok" : afterSwitchOff.error.message,
     );
+
+    const { error: deleteError } = await admin.from("share_import_sources").delete().eq("source", link.source);
+    check("row removed", deleteError === null && (await sourceEnabled()) === undefined, deleteError?.message ?? "gone");
+    const withoutRow = await fetchShareLink(db, link);
+    check("a site with no row is fetched", withoutRow.ok, withoutRow.ok ? "ok" : withoutRow.error.message);
+    answerWith(403, { "content-type": "text/plain" }, "error code: 1010");
+    const blockedPage = await fetchShareLink(db, { ...link, expects: "html" });
+    check(
+      "Cloudflare's block page, no row",
+      !blockedPage.ok && blockedPage.error.code === "UPSTREAM_NOT_AUTHORIZED",
+      blockedPage.ok ? "ok" : blockedPage.error.message,
+    );
+    check("switched off by writing the row", (await sourceEnabled()) === false, `enabled=${await sourceEnabled()}`);
 
     let refused = false;
     try {

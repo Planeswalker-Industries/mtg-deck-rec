@@ -46,6 +46,8 @@ export async function fetchShareLink(
 
   const { data: status, error } = await db.from("share_import_sources").select("enabled").eq("source", source).maybeSingle();
   if (error) throw new Error(`Checking whether ${name} imports are on failed: ${error.message}`);
+  // No row is a site nobody has switched off: the code can run before the migration that adds its row, and a block
+  // writes the row itself (`switchOff`). Refusing here would turn every new site off until its migration runs.
   if (status && !status.enabled) {
     return failure(
       "UPSTREAM_NOT_AUTHORIZED",
@@ -93,6 +95,17 @@ export async function fetchShareLink(
         `${name} is blocking automated requests, so importing ${name} links is now switched off. Export the ${what} as text in ${name} and paste it here instead.`,
       );
     case "not_public":
+      // An API says "private" in its own JSON. A page's 403 could also be a block we don't recognise, so it is noted.
+      if (expects !== "json") {
+        logError({
+          area: `shareImport.${source}`,
+          error: `${name} answered HTTP ${res.status}: not public, or a block we don't recognise`,
+          level: "warning",
+          code: "NOT_FOUND",
+          context: { what, status: res.status },
+        });
+      }
+      return failure("NOT_FOUND", `That ${name} ${what} isn't public, or doesn't exist.`);
     case "not_found":
       return failure("NOT_FOUND", `That ${name} ${what} isn't public, or doesn't exist.`);
     case "moved": {
@@ -145,11 +158,20 @@ async function switchOff(source: DeckLinkSource, status: number): Promise<void> 
   try {
     const admin = createAdminClient();
     const now = new Date().toISOString();
-    const { error } = await admin
+    // An upsert, because a site whose migration hasn't run yet has no row to update.
+    const { data, error } = await admin
       .from("share_import_sources")
-      .update({ enabled: false, disabled_at: now, disabled_reason: "bot protection", last_blocked_status: status, updated_at: now })
-      .eq("source", source);
+      .upsert({
+        source,
+        enabled: false,
+        disabled_at: now,
+        disabled_reason: "bot protection",
+        last_blocked_status: status,
+        updated_at: now,
+      })
+      .select("enabled");
     if (error) throw new Error(error.message);
+    if (data.length !== 1 || data[0]?.enabled !== false) throw new Error(`${source} was not switched off: ${data.length} rows written`);
     const { error: auditError } = await admin
       .from("audit_log")
       .insert({ action: "share_import_source_disabled", payload: { source, status } });

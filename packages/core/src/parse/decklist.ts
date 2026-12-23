@@ -1,4 +1,5 @@
 import type { CardSummary, DeckSection, Finish, LineFlag, ParsedLine, ResolvedLine } from '../contract';
+import { isOrdinaryHeading } from './headings';
 import { normalizeName } from './normalize';
 
 const SECTION_ALIASES: ReadonlyMap<string, DeckSection> = new Map([
@@ -25,6 +26,12 @@ type Placement = DeckSection | 'tokens';
 /** "Tokens", and Archidekt's own "Tokens & Extras". */
 const TOKENS = /^tokens?(?:\s*(?:&|and)\s*extras)?$/i;
 
+/**
+ * A pasted line can be 20,000 characters long, so every pattern below must read it in one pass: no two parts of one compete
+ * for the same characters, and none tries a run of spaces from each of its spaces. `readRow` makes each run one space, but
+ * marks taken out leave runs behind.
+ */
+
 /** "// Commander", "Commander:", "Deck (99)", "# Sideboard" */
 const HEADER = /^(?:\/\/|#)?\s*([a-z][a-z& ]*?)\s*(?:\(\d+\))?\s*:?\s*$/i;
 
@@ -32,7 +39,7 @@ const HEADER = /^(?:\/\/|#)?\s*([a-z][a-z& ]*?)\s*(?:\(\d+\))?\s*:?\s*$/i;
 const BRACKETED_HEADER = /^\[([^\]]+)\]$/;
 
 /** "Creatures (12)" or "Ramp:". No card name ends that way, so with no quantity in front it can only be a heading. */
-const HEADING_SHAPE = /(?:\(\d+\)\s*:?|:)$/;
+const HEADING_SHAPE = /(?:\((\d+)\)\s*:?|:)$/;
 
 /** Arena's export opens with "About" and "Name <deck name>". */
 const ARENA_ABOUT = /^about$/i;
@@ -45,30 +52,37 @@ const SIDEBOARD_PREFIX = /^SB:\s*/i;
 const COMMANDER_PREFIX = /^commanders?\s*:\s+/i;
 
 /** Archidekt "[Ramp,Draw]" / "[Commander{top}]", MTGGoldfish "[CMM]", Deckstats "[CMM#400]". */
-const BRACKETS = /\s*\[([^\]]*)\]/g;
+const BRACKETS = /\s?\[([^[\]]*)\]/g;
 const BRACKET_SET = /^[A-Z0-9]{2,6}$/;
 const BRACKET_PRINTING = /^([A-Za-z0-9]{2,6})#([A-Za-z0-9★†Φ-]+)$/;
 /** Archidekt's settings on a category: "{top}", "{noDeck}", "{noPrice}". */
-const CATEGORY_SETTINGS = /\{[^}]*\}/g;
+const CATEGORY_SETTINGS = /\{[^{}]*\}/g;
 const OUTSIDE_DECK = /\{noDeck\}/i;
 
 /** "*F*" foil, "*E*" and TappedOut's "*f-etch*" etched, "*CMDR*" the commander. */
-const STAR_MARKS = /\s*\*(F|E|F-ETCH|CMDR)\*/gi;
+const STAR_MARKS = /\s?\*(F|E|F-ETCH|CMDR)\*/gi;
 /** Deckstats marks the commander in a comment: "# !Commander". */
 const COMMANDER_COMMENT = /\s#\s*!commander\b/i;
 /** Archidekt ^Label^. */
-const LABELS = /\s+\^[^^]*\^/g;
+const LABELS = /\s\^[^^]*\^/g;
 /** Moxfield #tag / #!tag and Deckstats comments, which run to the end of the line. */
-const TAGS = /\s+#.*$/;
+const TAGS = /\s#.*$/;
 /** MTGGoldfish "<400>", or a treatment such as "<borderless>". */
-const ANGLES = /\s*<([^<>]*)>/g;
+const ANGLES = /\s?<([^<>]*)>/g;
 const ANGLE_NUMBER = /^(?=.*\d)[A-Za-z0-9★†Φ-]+$/;
 /** MTGGoldfish's finish at the end of the line. */
 const PAREN_FINISH = /\s+\((F|E|FE)\)$/;
 /** TappedOut "(CMM:400)". */
 const COLON_PRINTING = /\(([A-Za-z0-9]{2,6}):([A-Za-z0-9★†Φ-]+)\)/;
-/** "Sol Ring x1" */
-const TRAILING_QUANTITY = /\s+[x×](\d+)(?=\s+\(|$)/i;
+/** "Sol Ring x1", "Sol Ring x 1" */
+const TRAILING_QUANTITY = /\s+[x×]\s*(\d+)(?=\s+\(|$)/i;
+const PARENS = /\s?\(([^()]*)\)/g;
+/** Words for how a printing looks: "(borderless)", "(Extended Art)", "(foil etched)". No card's name has them in brackets. */
+const TREATMENT_WORDS: ReadonlySet<string> = new Set(
+  'alt alternate anime art border borderless etched extended foil frame full galaxy halo nonfoil old prerelease promo retro showcase surge textured'.split(
+    ' ',
+  ),
+);
 
 /** "1x Sol Ring (C21) 263" — quantity, name, optional set + collector number. */
 const CARD_LINE = /^(?:(\d+)\s*[x×]?\s+)?(.+?)(?:\s+\(([A-Za-z0-9]{2,6})\)(?:\s+([A-Za-z0-9★†Φ-]+))?)?$/i;
@@ -85,6 +99,8 @@ interface CardText {
   placed?: Placement;
   /** `placed` came from an Archidekt category. */
   byCategory?: boolean;
+  /** The line names a treatment, which no heading does. */
+  treated?: boolean;
 }
 
 /** Where a card's Archidekt categories put it. The first is the one it is filed under; Commander counts anywhere. */
@@ -141,7 +157,15 @@ function readCard(text: string): CardText | null {
     marks.finish = finish === 'F' ? 'foil' : 'etched';
     return '';
   });
-  body = body.replace(COLON_PRINTING, '($1) $2');
+  body = body.replace(PARENS, (whole, content: string) => {
+    const words = content.toLowerCase().split(/[\s,/-]+/);
+    if (!words.every((word) => TREATMENT_WORDS.has(word))) return whole;
+    marks.treated = true;
+    if (words.includes('etched')) marks.finish = 'etched';
+    else if (words.includes('foil')) marks.finish = 'foil';
+    return '';
+  });
+  body = body.replace(COLON_PRINTING, '($1) $2').trim();
 
   let trailing: number | undefined;
   if (!/^\d+\s*[x×]?\s/i.test(body)) {
@@ -169,11 +193,11 @@ type Row =
   | { kind: 'blank' }
   | { kind: 'skip' }
   | { kind: 'header'; section: Placement }
-  | { kind: 'card'; card: CardText; bare: boolean; shaped: boolean };
+  | { kind: 'card'; card: CardText; bare: boolean; shaped: boolean; text: string };
 
-function readRow(trimmed: string): Row {
-  if (!trimmed) return { kind: 'blank' };
-  const text = trimmed.replace(BRACKETED_HEADER, '$1');
+function readRow(raw: string): Row {
+  const text = raw.replace(/\s+/g, ' ').trim().replace(BRACKETED_HEADER, '$1').trim();
+  if (!text) return { kind: 'blank' };
   const title = HEADER.exec(text)?.[1]?.toLowerCase();
   const section = title && (TOKENS.test(title) ? 'tokens' : SECTION_ALIASES.get(title));
   if (section) return { kind: 'header', section };
@@ -182,16 +206,31 @@ function readRow(trimmed: string): Row {
   if (!card) return { kind: 'skip' };
   // Nothing but words: a set code, a finish or a mark says the line is a card even without a quantity.
   const shaped = card.quantity === undefined && HEADING_SHAPE.test(text);
-  const bare = shaped || (card.quantity === undefined && !card.setCode && !card.finish && !card.placed);
-  return { kind: 'card', card, bare, shaped };
+  const bare = shaped || (card.quantity === undefined && !card.setCode && !card.finish && !card.placed && !card.treated);
+  return { kind: 'card', card, bare, shaped, text };
 }
 
 function readRows(rawLines: readonly string[]): Row[] {
-  const rows = rawLines.map((raw) => readRow(raw.trim()));
+  const rows = rawLines.map(readRow);
   const about = rawLines.findIndex((raw, i) => ARENA_ABOUT.test(raw.trim()) && ARENA_NAME.test(rawLines[i + 1]?.trim() ?? ''));
   if (about >= 0) rows.fill({ kind: 'skip' }, about, about + 2);
   return rows;
 }
+
+/** Whether a line's own count is that of the copies listed under it: "Gwen's friends (5)" above five. One proves nothing. */
+function countsCardsBelow(rows: readonly Row[], index: number, text: string): boolean {
+  const count = Number(HEADING_SHAPE.exec(text)?.[1] ?? 0);
+  let copies = 0;
+  for (let i = index + 1; i < rows.length; i++) {
+    const row = rows[i];
+    if (row?.kind === 'card' && row.card.quantity !== undefined) copies += row.card.quantity;
+    else if (row?.kind === 'card' || row?.kind === 'header' || copies > 0) break;
+  }
+  return count > 1 && copies === count;
+}
+
+/** A pasted line that was left out of the deck as a heading or a token, and may have been meant as a card. */
+export type DroppedLine = Pick<ParsedLine, 'lineNo' | 'raw'>;
 
 export interface ParseDecklistResult {
   /**
@@ -201,6 +240,8 @@ export interface ParseDecklistResult {
    * with a card line under it: there even a card's exact name ("Burn", "Sacrifice") may be a heading.
    */
   lines: ParsedLine[];
+  /** Lines shaped like a heading ("Korvold:") that are neither an ordinary one nor above as many cards as they say. */
+  dropped: DroppedLine[];
   /** True when the text used section headers; false for plain lists. */
   usedHeaders: boolean;
   /** True when nothing named a commander and the first card was taken as it. */
@@ -235,6 +276,7 @@ export function parseDecklist(text: string, { askForCommander = false }: ParseDe
   const lastRow = rows.findLastIndex((row) => row.kind !== 'blank');
 
   const lines: ParsedLine[] = [];
+  const dropped: DroppedLine[] = [];
   let usedHeaders = false;
   let section: Placement = 'main';
   /** The section has a card of its own, or headings of its own ("Sideboard", then "Creatures"). */
@@ -287,7 +329,11 @@ export function parseDecklist(text: string, { askForCommander = false }: ParseDe
       }
       leadsBlock = startsBlock && headsCards;
       block.headed = true;
-      if (shaped) return;
+      if (shaped) {
+        if (!isOrdinaryHeading(row.text) && !countsCardsBelow(rows, index, row.text))
+          dropped.push({ lineNo: index + 1, raw: rawLines[index] ?? '' });
+        return;
+      }
     }
 
     const quantity = card.quantity ?? 1;
@@ -360,7 +406,7 @@ export function parseDecklist(text: string, { askForCommander = false }: ParseDe
     }
   }
 
-  return { lines, usedHeaders, commanderGuessed };
+  return { lines, dropped, usedHeaders, commanderGuessed };
 }
 
 /** Shorter words are one letter from a card too often to ask about: the categories "Bounce" and "Tribal" (Pounce, Trial). */
@@ -384,6 +430,15 @@ function isSlipOf(name: string, card: CardSummary): boolean {
   return typed.length >= MIN_SLIP_LENGTH && [full, ...full.split(' // ')].some((known) => oneSlipApart(typed, known));
 }
 
+/** The commanders whose name a line begins ("Korvold" for "Korvold, Fae-Cursed King"), among the cards a search found for it. */
+function commandersCalled(name: string, found: readonly CardSummary[], canLead: (card: CardSummary) => boolean): CardSummary[] {
+  const typed = normalizeName(name);
+  return found.filter((card) => {
+    const full = normalizeName(card.name);
+    return canLead(card) && full.startsWith(typed) && /^[ ,]/.test(full.slice(typed.length));
+  });
+}
+
 /** The flags `parseDecklist` leaves for `settleHeadings`, which no line keeps. */
 const PARSER_FLAGS: ReadonlySet<LineFlag> = new Set(['heading', 'ambiguous']);
 
@@ -392,25 +447,38 @@ const PARSER_FLAGS: ReadonlySet<LineFlag> = new Set(['heading', 'ambiguous']);
  * unresolved line with the card it may be, and never added or dropped silently:
  * - exactly a card's name: that card, or a question where a heading would sit (`ambiguous`: "Burn" above its cards);
  * - nearly a card's name ("Counterspells", "Sol Rimg"): a question;
- * - anything else ("Ramp", a token): not a card, so it goes.
+ * - anything else ("Ramp", a token): not a card, so it goes, and is named in `dropped` unless it is an ordinary heading.
  * The list's first card, when it can be a commander, takes the place of a guessed one, and is no question if its name
- * is exact.
+ * is exact. A first line that only begins a commander's name ("Korvold") is a question too, or the next card would lead
+ * unseen; not when the card that leads is the one it names, since the line is then the list's title.
  */
 export function settleHeadings(
   resolved: readonly ResolvedLine[],
   commanderGuessed: boolean,
   canLead: (card: CardSummary) => boolean,
-): { lines: ResolvedLine[]; commanderGuessed: boolean } {
+): { lines: ResolvedLine[]; dropped: DroppedLine[]; commanderGuessed: boolean } {
   const isFlagged = ({ line }: ResolvedLine) => line.flags.includes('heading');
-  if (!resolved.some(isFlagged)) return { lines: [...resolved], commanderGuessed };
+  if (!resolved.some(isFlagged)) return { lines: [...resolved], dropped: [], commanderGuessed };
 
+  const leader = resolved.find((l) => l.line.section === 'commander');
+  /** The commanders the list's first line may be short for, when no other is named. */
+  const calledFirst = (l: ResolvedLine): CardSummary[] => {
+    if (l !== resolved[0] || l.line.quantity !== 1 || l.resolution.status !== 'unresolved' || (leader && !commanderGuessed)) return [];
+    const called = commandersCalled(l.line.name, l.resolution.suggestions, canLead);
+    const led = leader?.resolution.status === 'resolved' ? leader.resolution.card.id : undefined;
+    return called.some((card) => card.id === led) ? [] : called;
+  };
   /** The cards a flagged line may be. None: it is a heading or a token. */
-  const cardsOf = ({ line, resolution }: ResolvedLine): CardSummary[] => {
+  const cardsOf = (l: ResolvedLine): CardSummary[] => {
+    const { line, resolution } = l;
     if (resolution.status === 'resolved') return [resolution.card];
     if (resolution.status === 'ambiguous') return resolution.options;
-    return resolution.suggestions.some((card) => isSlipOf(line.name, card)) ? resolution.suggestions : [];
+    return resolution.suggestions.some((card) => isSlipOf(line.name, card)) ? resolution.suggestions : calledFirst(l);
   };
   const kept = resolved.filter((l) => !isFlagged(l) || cardsOf(l).length > 0);
+  const dropped = resolved
+    .filter((l) => isFlagged(l) && cardsOf(l).length === 0 && !isOrdinaryHeading(l.line.name))
+    .map(({ line: { lineNo, raw } }) => ({ lineNo, raw }));
   const inDeck = (l: ResolvedLine) => l.line.section === 'main' || l.line.section === 'commander';
   const first = kept.find(inDeck);
   const firstCard = first && isFlagged(first) && first.line.quantity === 1 ? cardsOf(first)[0] : undefined;
@@ -425,5 +493,5 @@ export function settleHeadings(
     }
     return { line: { ...l.line, section, flags: ['unresolved'] }, resolution: { status: 'unresolved', suggestions: cardsOf(l) } };
   });
-  return { lines, commanderGuessed: commanderGuessed || leads };
+  return { lines, dropped, commanderGuessed: commanderGuessed || leads };
 }

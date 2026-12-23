@@ -37,7 +37,7 @@ export function ResolutionIssues({
   issues,
   hideIssues = false,
 }: {
-  /** The pasted lines the player skipped, named here because the deck is read without them. */
+  /** The pasted lines the player skipped or the reading left out as headings, named here because the deck is without them. */
   skipped: readonly string[];
   issues: DeckIssue[];
   hideIssues?: boolean;

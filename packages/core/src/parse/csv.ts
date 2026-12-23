@@ -15,7 +15,15 @@ const DELIMITERS = [',', ';', '\t'] as const;
 const SEP_LINE = /^\uFEFF?\s*"?sep=[^\n]*(?:\n|$)/i;
 
 /** The first line that names the columns: past a `sep=` line and any blank ones. */
-const headerLine = (text: string): string | undefined => /[^\r\n]*\S[^\r\n]*/.exec(text.replace(SEP_LINE, ''))?.[0];
+function headerLine(text: string): string | undefined {
+  const rest = text.replace(SEP_LINE, '');
+  // Found from its first character, not by a pattern for the whole line, which would try a long blank line once per space.
+  const at = rest.search(/\S/);
+  if (at < 0) return undefined;
+  const start = Math.max(rest.lastIndexOf('\n', at), rest.lastIndexOf('\r', at)) + 1;
+  const length = rest.slice(at).search(/[\r\n]/);
+  return rest.slice(start, length < 0 ? undefined : at + length);
+}
 
 /** The delimiter that splits a header row into the most columns. */
 function delimiterOf(header: string): string {

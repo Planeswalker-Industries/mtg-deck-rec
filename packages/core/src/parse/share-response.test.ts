@@ -30,6 +30,14 @@ describe('classifyShareResponse', () => {
     );
   });
 
+  it("never takes a deck's own words for a challenge on a page that answered normally", () => {
+    const body =
+      '<title>Cat deck - Deckbox</title><p>cf-browser-verification cf_chl_opt /cdn-cgi/challenge-platform/h/b error code: 1020</p>';
+    expect(classifyShareResponse(response({ status: 200, body, expects: 'html' }))).toBe('ok');
+    expect(classifyShareResponse(response({ status: 200, body: JSON.stringify({ description: body }) }))).toBe('ok');
+    expect(classifyShareResponse(response({ status: 503, body, expects: 'html' }))).toBe('bot_blocked');
+  });
+
   it('treats a 403 or 409 in an unexpected format as a block', () => {
     expect(
       classifyShareResponse(response({ status: 403, headerValues: { 'content-type': 'text/html' }, body: '<html>Forbidden</html>' })),
@@ -55,6 +63,20 @@ describe('classifyShareResponse', () => {
     expect(
       classifyShareResponse(response({ headerValues: { 'content-type': 'application/json', server: 'cloudflare', 'cf-ray': 'abc' } })),
     ).toBe('ok');
+  });
+
+  it.each([
+    ['a plain-text refusal', 'text/plain', 'error code: 1010', 'html'],
+    ['its page', 'text/html', '<div id="cf-error-details"><h1>Access denied</h1></div>', 'html'],
+    ['a refusal to a text file', 'text/html', '<p>Error code: 1020</p>', 'text'],
+    ['a refusal in JSON', 'application/json', '{"title":"Error 1020: Access denied","status":403,"cloudflare_error":true}', 'json'],
+  ] as const)("treats Cloudflare's own block page as a block: %s", (_what, type, body, expects) => {
+    expect(classifyShareResponse(response({ status: 403, headerValues: { 'content-type': type }, body, expects }))).toBe('bot_blocked');
+  });
+
+  it("doesn't take a deck's own words for a block page", () => {
+    const body = '<html><p>My deck. error code: 1010, cf-error-details</p></html>';
+    expect(classifyShareResponse(response({ headerValues: { 'content-type': 'text/html' }, body, expects: 'html' }))).toBe('ok');
   });
 
   it("passes an ordinary page that carries Cloudflare's passive script", () => {

@@ -78,6 +78,20 @@ test("bad lines are fixed or skipped, then Save goes through sign-in with the vi
   expect(kept).toMatchObject({ name: "T160 private", isPublic: false });
 });
 
+test("a line left out as a heading is named, an ordinary heading is not, and a skipped line joins it", async ({ page }) => {
+  await importList(
+    page,
+    ["Commander", "1 Chulane, Teller of Tales", "", "Ramp", "1 Sol Ring", "Cyc Rift", "1 Arcane Signet", "1 Qzxwvk", "1 Cultivate"].join(
+      "\n",
+    ),
+  );
+  await page.getByRole("button", { name: "Skip 1 Qzxwvk", exact: true }).click({ timeout: READ_WAIT_MS });
+  await page.getByText("2 lines skipped", { exact: true }).click({ timeout: READ_WAIT_MS });
+  await expect(page.getByText("Cyc Rift", { exact: true })).toBeVisible();
+  await expect(page.getByText("1 Qzxwvk", { exact: true })).toBeVisible();
+  await expect(page.getByText("Ramp", { exact: true })).toHaveCount(0);
+});
+
 test("a list with no commander asks for one before the confirm screen", async ({ page }) => {
   await importList(page, ["Commander", "1 Sol Ring", "", "Deck", "1 Arcane Signet", "1 Chulane, Teller of Tales"].join("\n"));
   await page
