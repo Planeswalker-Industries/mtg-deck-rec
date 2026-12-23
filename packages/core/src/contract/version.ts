@@ -244,5 +244,10 @@
  * (`profiles.affiliate_preferred`). New types AffiliateStore, PricedStore, StorePrices, AffiliatePreference. Additive.
  * Before release (T156, owner approved 2026-12-20): each StorePrices price carries `url`, the cheapest printing's product
  * page at that store, so a single card's Buy opens it.
+ *
+ * v56 (2026-12-23): decks and collections from other sites (T160; owner approved 2026-12-23). `LineFlag` gains
+ * `heading`: a line of pasted text that is probably a category heading or a token. The server drops it when it is no
+ * card's name, and returns a doubtful one (nearly a card's name, or a card's name where a heading would be) as an
+ * unresolved line with its suggestions, so the flag never reaches the app. Additive.
  */
-export const CONTRACT_VERSION = 55;
+export const CONTRACT_VERSION = 56;

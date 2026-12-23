@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { parseDecklist } from './decklist';
+import type { CardSummary, ResolvedLine } from '../contract';
+import { parseDecklist, settleHeadings } from './decklist';
 
 const only = (text: string) => {
   const { lines } = parseDecklist(text);
@@ -129,5 +130,405 @@ describe('parseDecklist: sections', () => {
   it('keeps partner commanders together when a blank line follows the header', () => {
     const { lines } = parseDecklist('Commander:\n\n1 Thrasios, Triton Hero\n1 Tymna the Weaver\n\nDeck\n1 Sol Ring');
     expect(lines.map((l) => l.section)).toEqual(['commander', 'commander', 'main']);
+  });
+});
+
+/** Every line as [section, quantity, name], with "?" after a name flagged as a possible heading. */
+const read = (...text: string[]) =>
+  parseDecklist(text.join('\n')).lines.map((l) => [l.section, l.quantity, l.name + (l.flags.includes('heading') ? '?' : '')]);
+
+describe('parseDecklist: each site', () => {
+  it('Archidekt: categories name the commander and keep cards out of the deck', () => {
+    expect(
+      read(
+        '1x Sol Ring (cmm) 400 *F* [Ramp] ^Have,#37d67a^',
+        '1x Chulane, Teller of Tales (eld) 326 [Commander{top}]',
+        '1x Cultivate (cmm) 281 [Ramp,Draw]',
+        '1x Rhystic Study (cmm) 115 [Maybeboard{noDeck}{noPrice}]',
+        '1x Brainstorm (cmm) 81 [Cuts{noDeck},Draw]',
+        '1x Counterspell (cmm) 85 [Sideboard]',
+        '1x Treasure (tcmm) 33 [Tokens & Extras{noDeck}]',
+        '1x Secure the Wastes (cmm) 55 [Tokens]',
+      ),
+    ).toEqual([
+      ['main', 1, 'Sol Ring'],
+      ['commander', 1, 'Chulane, Teller of Tales'],
+      ['main', 1, 'Cultivate'],
+      ['maybeboard', 1, 'Rhystic Study'],
+      ['maybeboard', 1, 'Brainstorm'],
+      ['sideboard', 1, 'Counterspell'],
+      ['main', 1, 'Secure the Wastes'],
+    ]);
+    expect(only('1x Sol Ring (cmm) 400 *F* [Commander{top}] ^Have,#37d67a^')).toMatchObject({
+      setCode: 'CMM',
+      collectorNumber: '400',
+      finish: 'foil',
+    });
+  });
+
+  it('Archidekt: a category after the maybeboard is back in the deck', () => {
+    expect(
+      read(
+        'Commander',
+        '1 Chulane, Teller of Tales',
+        '',
+        'Maybeboard',
+        '1 Rhystic Study',
+        '1 Opt',
+        '',
+        'Ramp',
+        '1 Sol Ring',
+        '1 Cultivate',
+      ),
+    ).toEqual([
+      ['commander', 1, 'Chulane, Teller of Tales'],
+      ['maybeboard', 1, 'Rhystic Study'],
+      ['maybeboard', 1, 'Opt'],
+      ['main', 1, 'Ramp?'],
+      ['main', 1, 'Sol Ring'],
+      ['main', 1, 'Cultivate'],
+    ]);
+  });
+
+  it('Moxfield by type: headings with counts are not cards, and end the commander block', () => {
+    expect(
+      read(
+        'Commander (1)',
+        '1 Chulane, Teller of Tales',
+        'Creatures (1)',
+        '1 Birds of Paradise',
+        '',
+        'Lands (12)',
+        '12 Forest',
+        'Sideboard:',
+        'Creatures (1)',
+        '1 Coiling Oracle',
+        '',
+        'Instants (1)',
+        '1 Opt',
+      ),
+    ).toEqual([
+      ['commander', 1, 'Chulane, Teller of Tales'],
+      ['main', 1, 'Birds of Paradise'],
+      ['main', 12, 'Forest'],
+      ['sideboard', 1, 'Coiling Oracle'],
+      ['sideboard', 1, 'Opt'],
+    ]);
+  });
+
+  it('Moxfield: one-slash names, List and promo numbers, tags of several words', () => {
+    expect(only('1 Gwen Stacy / Ghost-Spider (SPM) 1')).toMatchObject({ name: 'Gwen Stacy / Ghost-Spider', setCode: 'SPM' });
+    expect(only('1 Command Tower (PLST) C21-284')).toMatchObject({ setCode: 'PLST', collectorNumber: 'C21-284' });
+    expect(only('1 Cori Mountain Monastery (PTDM) 252p *F*')).toMatchObject({ setCode: 'PTDM', collectorNumber: '252p', finish: 'foil' });
+    expect(only('1 Sol Ring (SLD) 633Φ')).toMatchObject({ name: 'Sol Ring', collectorNumber: '633Φ' });
+    expect(only('1 Cultivate (CMM) 281 #Card Draw #Ramp')).toMatchObject({ name: 'Cultivate', collectorNumber: '281' });
+  });
+
+  it('Arena: the About block is not cards', () => {
+    expect(read('About', 'Name Sol Ring deck', '', 'Commander', '1 Chulane, Teller of Tales', '', 'Deck', '1 Sol Ring')).toEqual([
+      ['commander', 1, 'Chulane, Teller of Tales'],
+      ['main', 1, 'Sol Ring'],
+    ]);
+  });
+
+  it('TappedOut: *CMDR* and (SET:number)', () => {
+    const { lines, commanderGuessed } = parseDecklist(
+      '1x Sol Ring (CMM:400) *F*\n1x Chulane, Teller of Tales (ELD:326) *F* *CMDR*\n1x Opt *f-etch*',
+    );
+    expect(lines).toMatchObject([
+      { name: 'Sol Ring', section: 'main', setCode: 'CMM', collectorNumber: '400', finish: 'foil' },
+      { name: 'Chulane, Teller of Tales', section: 'commander', setCode: 'ELD', collectorNumber: '326', finish: 'foil' },
+      { name: 'Opt', section: 'main', finish: 'etched' },
+    ]);
+    expect(commanderGuessed).toBe(false);
+  });
+
+  it('Deckstats: # !Commander, [SET#number] and comments', () => {
+    const { lines, commanderGuessed } = parseDecklist(
+      '//Main\n1 [CMM#400] Sol Ring # a gift\n1 Chulane, Teller of Tales # !Commander\n\n//Sideboard\nSB: 1 [CMM] Opt',
+    );
+    expect(lines).toMatchObject([
+      { name: 'Sol Ring', section: 'main', setCode: 'CMM', collectorNumber: '400' },
+      { name: 'Chulane, Teller of Tales', section: 'commander' },
+      { name: 'Opt', section: 'sideboard', setCode: 'CMM' },
+    ]);
+    expect(commanderGuessed).toBe(false);
+  });
+
+  it('MTGGoldfish: <number> [SET] (F)', () => {
+    expect(only('1 Sol Ring <400> [CMM] (F)')).toMatchObject({ name: 'Sol Ring', setCode: 'CMM', collectorNumber: '400', finish: 'foil' });
+    expect(only('1 Opt <borderless> [CMM]')).toEqual(expect.not.objectContaining({ collectorNumber: expect.anything() }));
+    expect(only('1 Opt <borderless> [CMM]')).toMatchObject({ name: 'Opt', setCode: 'CMM' });
+  });
+
+  it('hand-written: trailing quantities, bullets and "Commander: name"', () => {
+    expect(read('Commander: Chulane, Teller of Tales', 'Sol Ring x1', 'Forest ×12', '- 1 Opt', '• 2x Island', '* 1 Cultivate')).toEqual([
+      ['commander', 1, 'Chulane, Teller of Tales'],
+      ['main', 1, 'Sol Ring'],
+      ['main', 12, 'Forest'],
+      ['main', 1, 'Opt'],
+      ['main', 2, 'Island'],
+      ['main', 1, 'Cultivate'],
+    ]);
+  });
+});
+
+describe('parseDecklist: commander marks', () => {
+  it('beat the trailing block and the first card, and may name two', () => {
+    expect(read('1 Sol Ring', '1 Thrasios, Triton Hero *CMDR*', '1 Tymna the Weaver *CMDR*', '', '1 Opt')).toEqual([
+      ['main', 1, 'Sol Ring'],
+      ['commander', 1, 'Thrasios, Triton Hero'],
+      ['commander', 1, 'Tymna the Weaver'],
+      ['main', 1, 'Opt'],
+    ]);
+  });
+
+  it('lose to a Commander header, so a list rewritten with another commander keeps it', () => {
+    expect(read('Commander', '1 Tymna the Weaver', '', 'Deck', '1 Thrasios, Triton Hero [Commander{top}]')).toEqual([
+      ['commander', 1, 'Tymna the Weaver'],
+      ['main', 1, 'Thrasios, Triton Hero'],
+    ]);
+  });
+
+  it('does not take a category-placed card in the last block as the commander', () => {
+    expect(read('1 Chulane, Teller of Tales', '1 Sol Ring', '', '1 Opt [Maybeboard{noDeck}]').map(([section]) => section)).toEqual([
+      'commander',
+      'main',
+      'maybeboard',
+    ]);
+  });
+});
+
+describe('parseDecklist: tokens', () => {
+  it('drops a tokens section, up to its blank line', () => {
+    expect(
+      read(
+        'Commander',
+        '1 Chulane, Teller of Tales',
+        '',
+        'Deck',
+        '1 Sol Ring',
+        '',
+        'Tokens',
+        '1 Treasure (TCMM) 33',
+        '3 Beast',
+        '',
+        '1 Opt',
+      ),
+    ).toEqual([
+      ['commander', 1, 'Chulane, Teller of Tales'],
+      ['main', 1, 'Sol Ring'],
+      ['main', 1, 'Opt'],
+    ]);
+  });
+
+  it('still finds a trailing commander above the tokens', () => {
+    expect(read('1 Sol Ring', '1 Opt', '', '1 Chulane, Teller of Tales', '', 'Tokens', '1 Treasure')).toEqual([
+      ['main', 1, 'Sol Ring'],
+      ['main', 1, 'Opt'],
+      ['commander', 1, 'Chulane, Teller of Tales'],
+    ]);
+  });
+
+  it('leaves a "Tokens" category for the catalog to decide', () => {
+    expect(read('Ramp', '1 Sol Ring', '', 'Tokens (2)', '1 Secure the Wastes', '1 Treasure', '', 'Draw', '1 Opt').slice(2, 4)).toEqual([
+      ['main', 1, 'Secure the Wastes?'],
+      ['main', 1, 'Treasure?'],
+    ]);
+  });
+});
+
+describe('parseDecklist: headings', () => {
+  it('flags a line with no quantity in a list that has them, notes where a heading would be, and guesses no commander from it', () => {
+    const { lines } = parseDecklist('Ramp\n1 Chulane, Teller of Tales\nRhystic Study\n1 Sol Ring\n\nLands\n1 Command Tower');
+    expect(lines.map((l) => [l.name, l.section, l.flags])).toEqual([
+      ['Ramp', 'main', ['heading', 'ambiguous']],
+      ['Chulane, Teller of Tales', 'commander', []],
+      ['Rhystic Study', 'main', ['heading']],
+      ['Sol Ring', 'main', []],
+      ['Lands', 'main', ['heading', 'ambiguous']],
+      ['Command Tower', 'main', []],
+    ]);
+  });
+
+  it('flags nothing when no line has a quantity, or only a few do', () => {
+    expect(read('Chulane, Teller of Tales', 'Sol Ring', 'Opt')).toEqual([
+      ['commander', 1, 'Chulane, Teller of Tales'],
+      ['main', 1, 'Sol Ring'],
+      ['main', 1, 'Opt'],
+    ]);
+    expect(read('Chulane, Teller of Tales', 'Sol Ring', 'Opt', '12 Forest')).toEqual([
+      ['commander', 1, 'Chulane, Teller of Tales'],
+      ['main', 1, 'Sol Ring'],
+      ['main', 1, 'Opt'],
+      ['main', 12, 'Forest'],
+    ]);
+  });
+
+  it('keeps lines that cannot be headings: a printing, a commander under its header, the last line', () => {
+    expect(
+      read('Commander', 'Chulane, Teller of Tales', 'Deck', '1 Opt', 'Sol Rong (CMM) 400', '1 Cultivate', '1 Island', 'Rhystic Stdy'),
+    ).toEqual([
+      ['commander', 1, 'Chulane, Teller of Tales'],
+      ['main', 1, 'Opt'],
+      ['main', 1, 'Sol Rong'],
+      ['main', 1, 'Cultivate'],
+      ['main', 1, 'Island'],
+      ['main', 1, 'Rhystic Stdy'],
+    ]);
+  });
+});
+
+/** The catalog the settling tests resolve against: exact names, and what a trigram search finds for the others. */
+const CATALOG = [
+  'Chulane, Teller of Tales',
+  'Sol Ring',
+  'Opt',
+  'Cultivate',
+  'Rhystic Study',
+  'Lightning Bolt',
+  'Counterspell',
+  'Sacrifice',
+  'Turn // Burn',
+  'Creature Guy',
+  'Tax Draw',
+  'Pounce',
+  'Secure the Wastes',
+];
+const cardOf = (name: string) => ({ id: CATALOG.indexOf(name), name }) as unknown as CardSummary;
+const exactly = (name: string) => CATALOG.find((card) => card === name || card.split(' // ').includes(name));
+
+/** What the server hands `settleHeadings`: `accepted` are names its fuzzy match takes, `similar` ones it only suggests. */
+const settle = (
+  text: string,
+  { accepted = {}, similar = {} }: { accepted?: Record<string, string>; similar?: Record<string, string> } = {},
+) => {
+  const parsed = parseDecklist(text);
+  const lines = parsed.lines.map((line): ResolvedLine => {
+    const exact = exactly(line.name);
+    if (exact) return { line, resolution: { status: 'resolved', card: cardOf(exact), via: 'exact' } };
+    const near = accepted[line.name];
+    if (near)
+      return { line: { ...line, flags: [...line.flags, 'fuzzy'] }, resolution: { status: 'resolved', card: cardOf(near), via: 'fuzzy' } };
+    const like = similar[line.name];
+    return {
+      line: { ...line, flags: [...line.flags, 'unresolved'] },
+      resolution: { status: 'unresolved', suggestions: like ? [cardOf(like)] : [] },
+    };
+  });
+  const settled = settleHeadings(lines, parsed.commanderGuessed, (card) => card.name === 'Chulane, Teller of Tales');
+  // No line keeps a flag that is only the parser's.
+  expect(settled.lines.flatMap((l) => l.line.flags).filter((flag) => flag === 'heading' || flag === 'ambiguous')).toEqual([]);
+  return {
+    commanderGuessed: settled.commanderGuessed,
+    lines: settled.lines.map(({ line, resolution }) =>
+      resolution.status === 'unresolved'
+        ? `${line.section}: ${line.name}? ${resolution.suggestions.map((card) => card.name).join(', ')}`.trim()
+        : `${line.section}: ${line.name}`,
+    ),
+  };
+};
+
+describe('settleHeadings', () => {
+  it('drops ordinary headings with no question', () => {
+    const similar = { Creatures: 'Creature Guy', 'Card Draw': 'Tax Draw', Bounce: 'Pounce' };
+    expect(
+      settle('1 Chulane, Teller of Tales\n\nRamp\n1 Sol Ring\n\nCard Draw\n1 Rhystic Study\n\nCreatures\n1 Opt\n\nBounce\n1 Cultivate', {
+        similar,
+      }).lines,
+    ).toEqual(['commander: Chulane, Teller of Tales', 'main: Sol Ring', 'main: Rhystic Study', 'main: Opt', 'main: Cultivate']);
+  });
+
+  it('keeps a card typed without a quantity inside a block', () => {
+    expect(settle('1 Chulane, Teller of Tales\n1 Sol Ring\nRhystic Study\n1 Opt').lines).toEqual([
+      'commander: Chulane, Teller of Tales',
+      'main: Sol Ring',
+      'main: Rhystic Study',
+      'main: Opt',
+    ]);
+  });
+
+  it.each(['Burn', 'Sacrifice', 'Counterspell'])('asks about "%s" above its cards, and keeps it elsewhere', (name) => {
+    const card = exactly(name);
+    expect(settle(`1 Chulane, Teller of Tales\n1 Opt\n\n${name}\n1 Lightning Bolt`).lines).toEqual([
+      'commander: Chulane, Teller of Tales',
+      'main: Opt',
+      `main: ${name}? ${card}`,
+      'main: Lightning Bolt',
+    ]);
+    expect(settle(`${name}\n1 Lightning Bolt\n1 Opt`).lines[0]).toBe(`main: ${name}? ${card}`);
+    expect(settle(`1 Chulane, Teller of Tales\n1 Opt\n${name}\n1 Lightning Bolt`).lines[2]).toBe(`main: ${name}`);
+    expect(settle(`1 Chulane, Teller of Tales\n1 Opt\n\n${name}\n\n1 Lightning Bolt\n1 Sol Ring\n1 Cultivate`).lines[2]).toBe(
+      `main: ${name}`,
+    );
+  });
+
+  it('asks about a near miss the server accepts, and about one slip it scores too low', () => {
+    const near = {
+      accepted: { Counterspells: 'Counterspell' },
+      similar: { 'Sol Rimg': 'Sol Ring', 'Rhystic Stduy': 'Rhystic Study', Burms: 'Turn // Burn' },
+    };
+    expect(
+      settle(
+        '1 Chulane, Teller of Tales\n1 Opt\nSol Rimg\n1 Cultivate\nRhystic Stduy\n1 Lightning Bolt\nBurms\n1 Opt\n\nCounterspells\n1 Opt',
+        near,
+      ).lines,
+    ).toEqual([
+      'commander: Chulane, Teller of Tales',
+      'main: Opt',
+      'main: Sol Rimg? Sol Ring',
+      'main: Cultivate',
+      'main: Rhystic Stduy? Rhystic Study',
+      'main: Lightning Bolt',
+      'main: Opt',
+      'main: Counterspells? Counterspell',
+      'main: Opt',
+    ]);
+  });
+
+  it('lets a commander typed bare above a numbered list lead without a question', () => {
+    expect(settle('Chulane, Teller of Tales\n1 Sol Ring\n1 Opt')).toEqual({
+      lines: ['commander: Chulane, Teller of Tales', 'main: Sol Ring', 'main: Opt'],
+      commanderGuessed: true,
+    });
+    expect(settle('Chulane, Teller of Tales\n12 Opt\n1 Sol Ring').lines[0]).toBe('commander: Chulane, Teller of Tales');
+  });
+
+  it('asks about a misspelled one in the command zone, so the next card does not lead unseen', () => {
+    const accepted = { 'Chulane, Teler of Tales': 'Chulane, Teller of Tales' };
+    expect(settle('Chulane, Teler of Tales\n1 Sol Ring\n1 Opt', { accepted }).lines).toEqual([
+      'commander: Chulane, Teler of Tales? Chulane, Teller of Tales',
+      'main: Sol Ring',
+      'main: Opt',
+    ]);
+  });
+
+  it('never replaces a named commander', () => {
+    expect(settle('Chulane, Teller of Tales\n1 Sol Ring\n1 Opt *CMDR*').lines).toEqual([
+      'main: Chulane, Teller of Tales? Chulane, Teller of Tales',
+      'main: Sol Ring',
+      'commander: Opt',
+    ]);
+  });
+
+  it('settles tokens under category headings the same way', () => {
+    expect(
+      settle('1 Chulane, Teller of Tales\n1 Opt\n\nTokens\n1 Secure the Wastes\n1 Treasure\n1 Counterspells', {
+        accepted: { Counterspells: 'Counterspell' },
+      }).lines,
+    ).toEqual(['commander: Chulane, Teller of Tales', 'main: Opt']);
+    expect(
+      settle('1 Chulane, Teller of Tales\n\nRamp\n1 Sol Ring\n\nTokens\n1 Secure the Wastes\n1 Treasure\n1 Counterspells', {
+        accepted: { Counterspells: 'Counterspell' },
+      }).lines,
+    ).toEqual(['commander: Chulane, Teller of Tales', 'main: Sol Ring', 'main: Secure the Wastes', 'main: Counterspells? Counterspell']);
+  });
+
+  it('leaves an ordinary line that matched nothing as it was', () => {
+    expect(settle('1 Chulane, Teller of Tales\n1 Xyzzy\n\nRamp\n1 Opt').lines).toEqual([
+      'commander: Chulane, Teller of Tales',
+      'main: Xyzzy?',
+      'main: Opt',
+    ]);
   });
 });

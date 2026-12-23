@@ -31,7 +31,7 @@ import type {
   ResolveVia,
   StatTargets,
 } from "@mtg/core/contract";
-import { normalizeName, parseDecklist } from "@mtg/core/parse";
+import { normalizeName, parseDecklist, settleHeadings } from "@mtg/core/parse";
 import { resultWeigher, statTargetsFor, type ScoringConfig } from "@mtg/core/scoring";
 import { commanderShortName } from "../cards";
 import { loadBracketBasics } from "./brackets";
@@ -153,12 +153,14 @@ export async function resolveDecklist(db: PublicClient, text: string): Promise<P
     return { line: { ...line, flags: [...line.flags, "unresolved"] }, resolution: { status: "unresolved", suggestions: summaries } };
   });
 
+  // Headings and tokens go, a real card typed without a quantity stays, and a doubtful line is asked about.
+  const settled = settleHeadings(lineResolutions, commanderGuessed, (card) => cards.get(card.id)?.can_be_commander === true);
   // A headerless partner deck leads with both commanders: the second joins the first when the pair is legal.
-  const resolved = pairGuessedPartner(lineResolutions, commanderGuessed, (id) => {
+  const resolved = pairGuessedPartner(settled.lines, settled.commanderGuessed, (id) => {
     const row = cards.get(id);
     return row ? toCommanderFacts(row) : undefined;
   });
-  if (!resolved.every((l) => l.resolution.status === "resolved")) return { lines: resolved, analysis: null };
+  if (resolved.length === 0 || !resolved.every((l) => l.resolution.status === "resolved")) return { lines: resolved, analysis: null };
   const deck = deckFromLines(resolved);
   const [corpus, bracket, stats, rulesText] = await Promise.all([
     loadCommanderCorpus(db, deck.commanders),
