@@ -23,8 +23,12 @@ const MIN_NAME_CHARS = 2;
 /** Results shown for a name. */
 const RESULT_LIMIT = 12;
 
+/** The cards while editing. Two across on phones: the stepper needs room for three 44 px touch targets. */
+export const EDIT_GRID = "grid grid-cols-2 gap-x-2 gap-y-4 sm:grid-cols-4 lg:grid-cols-6";
+export const EDIT_GRID_SIZES = "(min-width: 1024px) 160px, 30vw";
+
 /** 44 px on phones (the touch minimum), 32 px from sm up where a pointer is precise; espresso, so it reads as pressable. */
-const STEP_BUTTON = cn(buttonVariants({ variant: "ghost", size: "icon" }), "max-sm:size-11");
+export const STEP_BUTTON = cn(buttonVariants({ variant: "ghost", size: "icon" }), "max-sm:size-11");
 
 /** Commit only a complete number. A temporary blank while retyping should never remove a card. */
 function CopyField({ card, quantity, editor }: { card: CardSummary; quantity: number; editor: CollectionEditor }) {
@@ -135,15 +139,14 @@ function CopyStepper({ card, quantity, editor }: { card: CardSummary; quantity: 
 
 /** The collection's cards while editing: each with its copies and the controls to change them. */
 export function EditableCards({ label, items, editor }: { label: string; items: CollectionViewItem[]; editor: CollectionEditor }) {
-  // Two across on phones: the stepper needs room for three 44 px touch targets.
   return (
-    <ul aria-label={label} className="grid grid-cols-2 gap-x-2 gap-y-4 sm:grid-cols-4 lg:grid-cols-6">
+    <ul aria-label={label} className={EDIT_GRID}>
       {items.map((item) => (
         // A card taken out stays here, faded, until editing is done, so the grid never shifts under the finger.
         <li key={item.catalogCard.id} className={cn("flex min-w-0 flex-col gap-1", item.quantity === 0 && "opacity-50")}>
           <ZoomableCard card={item.card} finish={item.shown?.finish}>
             <FoilCard finish={item.shown?.finish}>
-              <DealtCard card={item.card} variant="normal" alt="" sizes="(min-width: 1024px) 160px, 30vw" />
+              <DealtCard card={item.card} variant="normal" alt="" sizes={EDIT_GRID_SIZES} />
             </FoilCard>
           </ZoomableCard>
           <span className="line-clamp-2 text-sm leading-tight font-semibold">

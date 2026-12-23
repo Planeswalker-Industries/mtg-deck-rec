@@ -4,14 +4,17 @@ import type {
   CollectionArt,
   CollectionEntry,
   CollectionSharing,
+  CollectionTokenEntry,
   CollectionTotals,
   DeckId,
   Finish,
   PrintingChoice,
   PrintingId,
   ResolvedCollectionRow,
+  ResolvedTokenRow,
   SharedCollection,
   SourceApp,
+  TokenPrintingId,
 } from "@mtg/core/contract";
 import type { CollectionExportRow } from "@mtg/core/parse";
 import type { createAuthClient } from "./auth";
@@ -67,15 +70,18 @@ export async function startImport(db: AuthClient, sourceApp: SourceApp, mode: "r
   return String(data);
 }
 
-export async function saveRows(db: AuthClient, importId: string, rows: readonly ResolvedCollectionRow[]): Promise<void> {
-  const payload = rows.map((row) => ({
-    cardId: row.cardId,
-    printingId: row.printingId,
-    finish: row.finish,
-    condition: row.condition,
-    lang: row.lang,
-    quantity: row.quantity,
-  }));
+/** Stages cards and tokens in one import, so a replacement takes the place of both at once. */
+export async function saveRows(
+  db: AuthClient,
+  importId: string,
+  rows: readonly ResolvedCollectionRow[],
+  tokens: readonly ResolvedTokenRow[],
+): Promise<void> {
+  const copy = ({ finish, condition, lang, quantity }: ResolvedCollectionRow | ResolvedTokenRow) => ({ finish, condition, lang, quantity });
+  const payload = [
+    ...rows.map((row) => ({ ...copy(row), cardId: row.cardId, printingId: row.printingId })),
+    ...tokens.map((row) => ({ ...copy(row), tokenPrintingId: row.tokenPrintingId })),
+  ];
   const { error } = await db.rpc("save_collection_rows", { p_import_id: Number(importId), p_rows: payload });
   if (error) throw writeFailed("Saving collection rows", error);
 }
@@ -108,6 +114,19 @@ export async function accountCollectionEntries(db: AuthClient): Promise<Collecti
   const { data, error } = await db.rpc("my_collection_entries");
   if (error) throw new Error(`Loading the collection failed: ${error.message}`);
   return (data ?? []) as unknown as CollectionEntry[];
+}
+
+/** The signed-in user's tokens and emblems, one entry per printing with that printing's own images. */
+export async function accountCollectionTokens(db: AuthClient): Promise<CollectionTokenEntry[]> {
+  const { data, error } = await db.rpc("my_collection_tokens");
+  if (error) throw new Error(`Loading the collection's tokens failed: ${error.message}`);
+  return (data ?? []) as unknown as CollectionTokenEntry[];
+}
+
+/** Takes every copy of a token's printing out of the caller's collection; row-level security limits it to their own. */
+export async function removeAccountToken(db: AuthClient, tokenPrintingId: TokenPrintingId): Promise<void> {
+  const { error } = await db.from("collection_tokens").delete().eq("token_printing_id", tokenPrintingId);
+  if (error) throw new Error(`Removing a token failed: ${error.message}`);
 }
 
 /**
@@ -144,7 +163,10 @@ export async function setAccountCardQuantity(db: AuthClient, cardId: CardId, qua
 }
 
 export async function deleteAccountCollection(db: AuthClient): Promise<void> {
-  // Row-level security limits the delete to the caller's own rows; PostgREST still requires a filter.
+  // Row-level security limits each delete to the caller's own rows; PostgREST still requires a filter. Tokens first: if
+  // the second delete fails, the collection still shows and can be cleared again, where tokens left alone would not.
+  const { error: tokensError } = await db.from("collection_tokens").delete().gte("id", 0);
+  if (tokensError) throw new Error(`Deleting the collection's tokens failed: ${tokensError.message}`);
   const { error } = await db.from("collection_items").delete().gte("id", 0);
   if (error) throw new Error(`Deleting the collection failed: ${error.message}`);
 }
@@ -174,11 +196,12 @@ export async function setAccountCollectionSharing(db: AuthClient, shared: boolea
 export async function sharedCollection(db: PublicClient, code: string): Promise<SharedCollection | null> {
   const { data, error } = await db.rpc("shared_collection", { p_code: code });
   if (error) throw new Error(`Loading shared collection ${code} failed: ${error.message}`);
-  const v = data as { displayName?: unknown; entries?: unknown; art?: unknown } | null;
+  const v = data as { displayName?: unknown; entries?: unknown; tokens?: unknown; art?: unknown } | null;
   if (!v) return null;
   return {
     displayName: typeof v.displayName === "string" && v.displayName.trim() !== "" ? v.displayName : null,
     entries: (v.entries ?? []) as CollectionEntry[],
+    tokens: (v.tokens ?? []) as CollectionTokenEntry[],
     art: toArt(v.art),
   };
 }
@@ -221,31 +244,58 @@ export async function setAccountCollectionArt(db: AuthClient, art: CollectionArt
 /** Rows per read of the export: PostgREST answers at most a thousand rows a request. */
 const EXPORT_PAGE_ROWS = 1000;
 
+/** Reads a query's rows page by page, past PostgREST's row cap. `page` must order them, or pages could overlap. */
+async function everyRow<Row>(
+  page: (from: number, to: number) => PromiseLike<{ data: Row[] | null; error: { message: string } | null }>,
+): Promise<Row[]> {
+  const rows: Row[] = [];
+  for (let from = 0; ; from += EXPORT_PAGE_ROWS) {
+    const { data, error } = await page(from, from + EXPORT_PAGE_ROWS - 1);
+    if (error) throw new Error(`Loading the collection for export failed: ${error.message}`);
+    rows.push(...(data ?? []));
+    if ((data?.length ?? 0) < EXPORT_PAGE_ROWS) return rows;
+  }
+}
+
 /**
- * Every stored row of the signed-in user's collection, with its card name and printing, for the export. Read through
- * the visitor's session, so row-level security limits it to their own rows; paged past PostgREST's row cap.
+ * Every stored row of the signed-in user's collection, cards and then tokens, with its name and printing, for the
+ * export. Read through the visitor's session, so row-level security limits it to their own rows.
  */
 export async function accountCollectionExportRows(db: AuthClient): Promise<CollectionExportRow[]> {
-  const rows: CollectionExportRow[] = [];
-  for (let from = 0; ; from += EXPORT_PAGE_ROWS) {
-    const { data, error } = await db
+  const cards = await everyRow((from, to) =>
+    db
       .from("collection_items")
       .select("id, quantity, finish, condition, lang, printing_id, cards(name), printings(set_code, collector_number)")
       .order("id")
-      .range(from, from + EXPORT_PAGE_ROWS - 1);
-    if (error) throw new Error(`Loading the collection for export failed: ${error.message}`);
-    for (const row of data) {
-      rows.push({
-        name: row.cards.name,
-        setCode: row.printings?.set_code ?? null,
-        collectorNumber: row.printings?.collector_number ?? null,
-        finish: row.finish as Finish,
-        quantity: row.quantity,
-        scryfallId: row.printing_id,
-        condition: row.condition,
-        lang: row.lang,
-      });
-    }
-    if (data.length < EXPORT_PAGE_ROWS) return rows;
-  }
+      .range(from, to),
+  );
+  const tokens = await everyRow((from, to) =>
+    db
+      .from("collection_tokens")
+      .select("id, quantity, finish, condition, lang, token_printing_id, token_printings(name, set_code, collector_number)")
+      .order("id")
+      .range(from, to),
+  );
+  const copy = (row: (typeof cards)[number] | (typeof tokens)[number]) => ({
+    finish: row.finish as Finish,
+    quantity: row.quantity,
+    condition: row.condition,
+    lang: row.lang,
+  });
+  return [
+    ...cards.map((row) => ({
+      ...copy(row),
+      name: row.cards.name,
+      setCode: row.printings?.set_code ?? null,
+      collectorNumber: row.printings?.collector_number ?? null,
+      scryfallId: row.printing_id,
+    })),
+    ...tokens.map((row) => ({
+      ...copy(row),
+      name: row.token_printings.name,
+      setCode: row.token_printings.set_code,
+      collectorNumber: row.token_printings.collector_number,
+      scryfallId: row.token_printing_id,
+    })),
+  ];
 }

@@ -52,6 +52,11 @@ things are. When it and the code disagree, the code wins and this file is fixed 
   `precompute_state`.
 - **The catalog** (`cards`, `card_names`, `printings`, `sets`, `card_stats`, `tags`, `tag_edges`, `card_tags`) comes
   straight from Scryfall's bulk files and the Tagger export (`card_stats` from `sync:printings`).
+- **Tokens and emblems** are not in the catalog tables. `token_printings` (from `sync:printings`) holds them, one row a
+  printing with its own images, and `collection_tokens` the copies a player owns. Only collection matching, the import
+  commit, `collection_tokens_of` (the page and a shared collection), the export and a player's own removals touch the
+  two, so decks, search and recommendations never see a token. A collection kept in the browser holds its tokens apart
+  from its cards too (`tokens` in `lib/collection-store.ts`).
 - **Player data** (decks, collections, votes, `rec_events`, feedback) is written through security-definer functions
   keyed on `auth.uid()`.
 - **`app_config`** holds every tunable: scoring weights, the fitted ranker rows, rate limits, the worker's schedule.

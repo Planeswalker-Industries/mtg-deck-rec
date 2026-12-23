@@ -1,7 +1,10 @@
 import type { Finish } from '../contract';
 import { csvField, FINISH_MARK } from './decklist-export';
 
-/** One stored collection row as an export writes it: a card in one printing, finish, condition and language. */
+/**
+ * One stored collection row as an export writes it: a card (or a token, in its printing) in one finish, condition and
+ * language. A token's name alone matches nothing on import, so a format that leaves printings out must leave tokens out.
+ */
 export interface CollectionExportRow {
   name: string;
   /** Upper case; null for copies matched by name alone. */

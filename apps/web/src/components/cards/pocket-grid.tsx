@@ -17,6 +17,8 @@ import { CARD_SHAPE, FOCUS_RING, GRID_COLUMNS, PHONE_HIT_AREA } from "@/lib/cons
 
 export interface PocketItem {
   card: CardSummary;
+  /** Tells pockets apart where the card's id can't (a token's printings). Unset, the `href` or the card's id does. */
+  id?: string;
   /** Shown under the card name; keep it to one or two short lines. */
   caption?: ReactNode;
   selected?: boolean;
@@ -249,7 +251,7 @@ export function PocketGrid({
           ) : (
             <div className={cn("p-1", item.href && "rounded-lg transition-colors hover:bg-sleeve/70")}>{content}</div>
           );
-          const key = item.href ?? item.card.id;
+          const key = item.id ?? item.href ?? item.card.id;
           const pocketItem = (
             <li key={key} className="min-w-0">
               {linkedZoom ? (

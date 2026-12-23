@@ -530,31 +530,34 @@ export type Database = {
       }
       collection_import_rows: {
         Row: {
-          card_id: number
+          card_id: number | null
           condition: string
           finish: string
           import_id: number
           lang: string
           printing_id: string | null
           quantity: number
+          token_printing_id: string | null
         }
         Insert: {
-          card_id: number
+          card_id?: number | null
           condition: string
           finish: string
           import_id: number
           lang: string
           printing_id?: string | null
           quantity: number
+          token_printing_id?: string | null
         }
         Update: {
-          card_id?: number
+          card_id?: number | null
           condition?: string
           finish?: string
           import_id?: number
           lang?: string
           printing_id?: string | null
           quantity?: number
+          token_printing_id?: string | null
         }
         Relationships: [
           {
@@ -755,6 +758,47 @@ export type Database = {
           user_id?: string
         }
         Relationships: []
+      }
+      collection_tokens: {
+        Row: {
+          condition: string
+          finish: string
+          id: number
+          lang: string
+          quantity: number
+          token_printing_id: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          condition: string
+          finish: string
+          id?: never
+          lang: string
+          quantity: number
+          token_printing_id: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          condition?: string
+          finish?: string
+          id?: never
+          lang?: string
+          quantity?: number
+          token_printing_id?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "collection_tokens_token_printing_id_fkey"
+            columns: ["token_printing_id"]
+            isOneToOne: false
+            referencedRelation: "token_printings"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       commander_band_stats: {
         Row: {
@@ -2611,6 +2655,45 @@ export type Database = {
         }
         Relationships: []
       }
+      token_printings: {
+        Row: {
+          collector_number: string
+          content_hash: string
+          deleted_at: string | null
+          finishes: string[]
+          id: string
+          images: Json
+          name: string
+          set_code: string
+          tcgplayer_id: number | null
+          type_line: string
+        }
+        Insert: {
+          collector_number: string
+          content_hash: string
+          deleted_at?: string | null
+          finishes: string[]
+          id: string
+          images: Json
+          name: string
+          set_code: string
+          tcgplayer_id?: number | null
+          type_line: string
+        }
+        Update: {
+          collector_number?: string
+          content_hash?: string
+          deleted_at?: string | null
+          finishes?: string[]
+          id?: string
+          images?: Json
+          name?: string
+          set_code?: string
+          tcgplayer_id?: number | null
+          type_line?: string
+        }
+        Relationships: []
+      }
       worker_requests: {
         Row: {
           duty: string
@@ -3163,6 +3246,7 @@ export type Database = {
           printing_id: string
         }[]
       }
+      collection_tokens_of: { Args: { p_user_id: string }; Returns: Json }
       commander_collector_online: { Args: never; Returns: boolean }
       commander_request_config: { Args: never; Returns: Json }
       commander_request_json: {
@@ -3317,6 +3401,7 @@ export type Database = {
       my_collection_art: { Args: never; Returns: Json }
       my_collection_entries: { Args: never; Returns: Json }
       my_collection_sharing: { Args: never; Returns: Json }
+      my_collection_tokens: { Args: never; Returns: Json }
       my_collection_totals: { Args: never; Returns: Json }
       my_deck_budget: { Args: { p_deck_id: string }; Returns: Json }
       my_owned_card_ids: { Args: never; Returns: number[] }

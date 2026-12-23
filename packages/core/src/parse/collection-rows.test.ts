@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import type { CollectionRowInput } from '../contract';
+import type { CardId, CollectionRowInput, ResolvedCollectionRow, ResolvedTokenRow, TokenPrintingId } from '../contract';
 import {
   MAX_CARD_COPIES,
   MAX_COLLECTION_NAME_CHARS,
+  MAX_COLLECTION_ROWS_PER_CALL,
   MAX_COLLECTOR_NUMBER_CHARS,
   MAX_CONDITION_CHARS,
   resolveCollectionRowsInputSchema,
 } from '../contract/schemas';
-import { looksLikeBinary, splitCollectionRows } from './collection-rows';
+import { collectionBatches, looksLikeBinary, splitCollectionRows } from './collection-rows';
 
 const CLEAN: CollectionRowInput = {
   rowNo: 1,
@@ -77,6 +78,39 @@ describe('splitCollectionRows', () => {
     expect(out.skipped).toEqual([2, 3]);
     expect(out.rows.map((r) => r.rowNo)).toEqual([1, 4, 5]);
     expect(resolveCollectionRowsInputSchema.safeParse({ rows: out.rows }).success).toBe(true);
+  });
+});
+
+describe('collectionBatches', () => {
+  const copy = { finish: 'nonfoil', condition: 'NM', lang: 'en', quantity: 1 } as const;
+  const cards = (n: number) =>
+    Array.from({ length: n }, (_, i): ResolvedCollectionRow => ({
+      ...copy,
+      rowNo: i,
+      cardId: i as CardId,
+      printingId: null,
+      via: 'name_only',
+    }));
+  const tokens = (n: number) =>
+    Array.from({ length: n }, (_, i): ResolvedTokenRow => ({ ...copy, rowNo: i, tokenPrintingId: String(i) as TokenPrintingId }));
+  const sizes = (cardCount: number, tokenCount: number) =>
+    collectionBatches(cards(cardCount), tokens(tokenCount)).map((b) => [b.rows.length, b.tokens.length]);
+  const CAP = MAX_COLLECTION_ROWS_PER_CALL;
+
+  it('fills each call with the cards and then the tokens', () => {
+    expect(sizes(3, 2)).toEqual([[3, 2]]);
+    expect(sizes(CAP - 1, 3)).toEqual([
+      [CAP - 1, 1],
+      [0, 2],
+    ]);
+    expect(sizes(CAP, 0)).toEqual([[CAP, 0]]);
+    expect(sizes(0, 0)).toEqual([]);
+  });
+
+  it('sends every row once, in order', () => {
+    const batches = collectionBatches(cards(CAP + 5), tokens(CAP + 7));
+    expect(batches.flatMap((b) => b.rows)).toEqual(cards(CAP + 5));
+    expect(batches.flatMap((b) => b.tokens)).toEqual(tokens(CAP + 7));
   });
 });
 

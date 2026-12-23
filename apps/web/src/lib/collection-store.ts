@@ -1,4 +1,11 @@
-import type { CardId, ResolvedCollectionRow, UnresolvedCollectionRow } from "@mtg/core/contract";
+import type {
+  CardId,
+  ResolvedCollectionRow,
+  ResolvedTokenRow,
+  TokenPrinting,
+  TokenPrintingId,
+  UnresolvedCollectionRow,
+} from "@mtg/core/contract";
 
 /**
  * A collection imported without an account, kept in this browser's IndexedDB for BROWSER_COLLECTION_DAYS (localStorage can't hold tens
@@ -18,6 +25,10 @@ export interface StoredCollection {
   importedAt: number;
   expiresAt: number;
   rows: ResolvedCollectionRow[];
+  /** Tokens and emblems, apart from `rows` so nothing that counts cards sees one. Absent in a store saved before v57. */
+  tokens?: ResolvedTokenRow[];
+  /** The printings `tokens` name, as the server returned them: the browser has no other way to show one. */
+  tokenPrintings?: TokenPrinting[];
   /** The first unmatched lines, for showing the user what didn't import. */
   unmatched: UnmatchedLine[];
   unmatchedCount: number;
@@ -85,9 +96,12 @@ export async function loadCollection(): Promise<StoredCollection | null> {
   }
 }
 
+/** Each token printing once, for two imports that name some of the same ones. */
+const unionById = (printings: readonly TokenPrinting[]): TokenPrinting[] => [...new Map(printings.map((p) => [p.id, p])).values()];
+
 /** Saves an import, renewing its expiry. Merge retains printing rows; consumers fold their per-card quantities. */
 export async function saveCollection(
-  collection: Pick<StoredCollection, "catalogEpoch" | "rows" | "unmatched" | "unmatchedCount">,
+  collection: Pick<StoredCollection, "catalogEpoch" | "rows" | "tokens" | "tokenPrintings" | "unmatched" | "unmatchedCount">,
   mode: "replace" | "merge" = "replace",
 ): Promise<StoredCollection> {
   const previous = mode === "merge" ? await loadCollection() : null;
@@ -98,6 +112,8 @@ export async function saveCollection(
     expiresAt: now + TTL_MS,
     ...collection,
     rows: [...(previous?.rows ?? []), ...collection.rows],
+    tokens: [...(previous?.tokens ?? []), ...(collection.tokens ?? [])],
+    tokenPrintings: unionById([...(previous?.tokenPrintings ?? []), ...(collection.tokenPrintings ?? [])]),
     unmatched: [...(previous?.unmatched ?? []), ...collection.unmatched].slice(0, MAX_UNMATCHED_KEPT),
     unmatchedCount: (previous?.unmatchedCount ?? 0) + collection.unmatchedCount,
   };
@@ -106,13 +122,42 @@ export async function saveCollection(
 }
 
 /**
+ * Changes the saved collection in one transaction, from what is stored at that moment: a card edit and a token removal
+ * written together can't put back what the other took out. `change` gets null when nothing is stored, and may return it
+ * to write nothing. Throws when the browser won't store it.
+ */
+async function changeCollection<T extends StoredCollection | null>(change: (stored: StoredCollection | null) => T): Promise<T> {
+  let changed!: T;
+  await inStore<unknown>("readwrite", (store) => {
+    const read = store.get(KEY);
+    read.onsuccess = () => {
+      changed = change(isStoredCollection(read.result) ? read.result : null);
+      if (changed) store.put(changed, KEY);
+    };
+    return read;
+  });
+  return changed;
+}
+
+/**
  * Writes hand edits to the saved collection's rows, keeping when it was imported and when it expires: editing isn't
  * a new import. Throws when the browser won't store it.
  */
 export async function updateCollectionRows(collection: StoredCollection, rows: ResolvedCollectionRow[]): Promise<StoredCollection> {
-  const stored: StoredCollection = { ...collection, rows };
-  await inStore("readwrite", (store) => store.put(stored, KEY));
-  return stored;
+  return changeCollection((stored) => ({ ...(stored ?? collection), rows }));
+}
+
+/** Takes every copy of a token's printing out of the saved collection. Throws when there is none any more. */
+export async function removeCollectionToken(tokenPrintingId: TokenPrintingId): Promise<void> {
+  const changed = await changeCollection(
+    (stored) =>
+      stored && {
+        ...stored,
+        tokens: (stored.tokens ?? []).filter((row) => row.tokenPrintingId !== tokenPrintingId),
+        tokenPrintings: (stored.tokenPrintings ?? []).filter((printing) => printing.id !== tokenPrintingId),
+      },
+  );
+  if (!changed) throw new Error("This browser's collection has expired. Import it again.");
 }
 
 export async function clearCollection(): Promise<void> {

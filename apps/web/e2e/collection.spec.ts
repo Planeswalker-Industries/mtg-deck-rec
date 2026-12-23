@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import {
   clearCollectionFromPage,
   closeCollectionFilters,
@@ -231,6 +232,62 @@ test("leaves ManaBox lists out of an import until asked to include them", async 
   await page.getByRole("button", { name: "Include them" }).click();
   await expect(summary.getByText("5", { exact: true })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText("2 cards left out")).toBeHidden();
+});
+
+test("keeps tokens beside the cards: shown by printing, searched, turned over, exported and taken out", async ({ page }) => {
+  await page.goto("/collection/import");
+  // A real two-faced token, which the mocks know too: one named by its Scryfall id, one by its set and number.
+  const csv = [
+    "Name,Set code,Collector number,Foil,Quantity,Scryfall ID,Condition,Language",
+    "Sol Ring,,,normal,3,,near_mint,en",
+    "Incubator // Phyrexian,TFRC,13,normal,1,7b7f2e3a-ec43-4408-affd-a09338566ce3,near_mint,en",
+    "Incubator // Phyrexian,TFRC,13,normal,1,,good,en",
+  ].join("\n");
+  await page.locator("input[type=file]").setInputFiles({ name: "manabox.csv", mimeType: "text/csv", buffer: Buffer.from(csv) });
+  await page.getByRole("button", { name: "Import collection" }).click();
+  const summary = page.getByRole("region", { name: "Saved collection" });
+  await expect(summary).toBeVisible({ timeout: COLLECTION_WAIT_MS });
+  // Matched, but no part of the counts: 1 card, 3 copies.
+  await expect(summary.getByText(/didn't match a card/)).toBeHidden();
+  await expect(summary.locator("dd")).toHaveText(["1", "3"]);
+  await summary.getByRole("link", { name: "Browse your collection" }).click();
+
+  const tokens = page.getByRole("list", { name: "Tokens and emblems" });
+  await expect(tokens.getByText("TFRC #13")).toBeVisible({ timeout: COLLECTION_WAIT_MS });
+  await expect(tokens.getByText("×2")).toBeVisible();
+  await expect(page.getByRole("button", { name: "1 unique cards of a total 3" })).toBeVisible();
+  await tokens.getByRole("button", { name: "Enlarge Incubator" }).click();
+  await page.getByRole("button", { name: "Show back" }).click();
+  await expect(page.getByRole("img", { name: "Incubator, back face, enlarged" })).toHaveAttribute("src", /\/back\//);
+  await page.keyboard.press("Escape");
+
+  // The search box reads a token's name and type; any other filter hides the group.
+  await openCollectionFilters(page);
+  await page.getByRole("searchbox", { name: /Search your collection/ }).fill("phyrexian");
+  await expect(page.getByRole("list", { name: "Artifacts" })).toBeHidden();
+  await expect(tokens).toBeVisible();
+  await page.getByRole("searchbox", { name: /Search your collection/ }).fill("");
+  await page.getByRole("combobox", { name: "Finish" }).click();
+  await page.getByRole("option", { name: "Nonfoil" }).click();
+  await expect(tokens).toBeHidden();
+  await closeCollectionFilters(page);
+  await page.getByRole("button", { name: "Clear filters" }).first().click();
+
+  await page.getByRole("button", { name: "Collection settings" }).click();
+  const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("menuitem", { name: /^CSV/ }).click()]);
+  expect(await readFile(await download.path(), "utf8")).toContain("Incubator // Phyrexian,TFRC,13,normal,1,7b7f2e3a");
+
+  await page.getByRole("button", { name: "Edit collection" }).click();
+  const remove = tokens.getByRole("button", { name: "Remove Incubator, TFRC #13" });
+  await remove.click();
+  await expect(remove).toBeHidden();
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await remove.click();
+  await finishCollectionEdits(page);
+  await expect(tokens).toBeHidden();
+  await page.reload();
+  await expect(page.getByRole("list", { name: "Artifacts" }).getByText("Sol Ring")).toBeVisible({ timeout: COLLECTION_WAIT_MS });
+  await expect(tokens).toBeHidden();
 });
 
 test("browses a collection by name, color and type", async ({ page }) => {

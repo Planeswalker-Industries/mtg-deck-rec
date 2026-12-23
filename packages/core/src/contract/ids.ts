@@ -5,6 +5,8 @@ export type CardId = Brand<number, 'CardId'>;
 export type OracleId = Brand<string, 'OracleId'>;
 /** Scryfall card (printing) id. */
 export type PrintingId = Brand<string, 'PrintingId'>;
+/** Scryfall id of a token's or emblem's printing. Its own brand: a token is never a card, so never a PrintingId. */
+export type TokenPrintingId = Brand<string, 'TokenPrintingId'>;
 /** Tagger tag UUID. Slugs and labels are display-only and not stable. */
 export type TagId = Brand<string, 'TagId'>;
 /** A single commander or a partner pair. */

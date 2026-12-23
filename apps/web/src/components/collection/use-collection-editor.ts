@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import type { CardSummary, PrintingChoice } from "@mtg/core/contract";
 import { setCardQuantity } from "@mtg/core/collection";
 import { MAX_CARD_COPIES } from "@mtg/core/schemas";
@@ -12,6 +12,7 @@ import { displayName } from "@/lib/cards";
 import { notifyCollectionChanged } from "./use-collection-source";
 import { forgetAccountEntries } from "./use-collection-view";
 import { newItem, withDetail, withPrinting, withQuantity, type CollectionViewItem } from "./collection-item";
+import { useWriteOnLeave } from "./use-write-on-leave";
 import { reportClientError } from "@/lib/client-error-report";
 
 /**
@@ -29,7 +30,8 @@ export const REMOVE_UNDO_MS = 5000;
 export type EditNotice =
   | { kind: "saving" }
   | { kind: "saved" }
-  | { kind: "removed"; cardId: number; name: string; undo: () => void }
+  /** `id`: the card's, or the token printing's. */
+  | { kind: "removed"; id: number | string; name: string; undo: () => void }
   | { kind: "error"; message: string }
   /** Something else on the page went through (a link copied). */
   | { kind: "info"; message: string }
@@ -92,7 +94,7 @@ export function useCollectionEditor(initial: CollectionViewItem[], where: "brows
     activeWrites.current++;
     setSaving((n) => n + 1);
     // Once a removal is on its way Undo can't stop it: the toast says it is saving instead.
-    if (quantity === 0) setNotice((current) => (current?.kind === "removed" && current.cardId === card.id ? { kind: "saving" } : current));
+    if (quantity === 0) setNotice((current) => (current?.kind === "removed" && current.id === card.id ? { kind: "saving" } : current));
     const previousWrite = writes.current;
     let release!: () => void;
     writes.current = new Promise<void>((resolve) => {
@@ -192,7 +194,7 @@ export function useCollectionEditor(initial: CollectionViewItem[], where: "brows
     // A card at 0 stays on screen, greyed, until editing is done.
     replace(card.id, updated);
     if (quantity === 0 && owned) {
-      setNotice({ kind: "removed", cardId: card.id, name: displayName(card), undo: () => undo(card, owned) });
+      setNotice({ kind: "removed", id: card.id, name: displayName(card), undo: () => undo(card, owned) });
       schedule(updated, REMOVE_UNDO_MS);
       return;
     }
@@ -235,34 +237,7 @@ export function useCollectionEditor(initial: CollectionViewItem[], where: "brows
     setWaiting(0);
     for (const item of pending) void write(item);
   }
-  const flushRef = useRef(flush);
-  useEffect(() => {
-    flushRef.current = flush;
-  });
-
-  // Leaving the page writes whatever was still waiting: on another route the editor unmounts; a reload or a closed tab
-  // hides the page first, which is the last moment a write can still start.
-  useEffect(() => {
-    const onHide = () => {
-      if (document.visibilityState === "hidden") flushRef.current();
-    };
-    const onPageHide = () => flushRef.current();
-    // A write started this late can still be cut off as the page goes, so a change still waiting asks first.
-    const onBeforeUnload = (e: BeforeUnloadEvent) => {
-      if (waitingWrites.current.size === 0 && activeWrites.current === 0) return;
-      e.preventDefault();
-      flushRef.current();
-    };
-    document.addEventListener("visibilitychange", onHide);
-    window.addEventListener("pagehide", onPageHide);
-    window.addEventListener("beforeunload", onBeforeUnload);
-    return () => {
-      document.removeEventListener("visibilitychange", onHide);
-      window.removeEventListener("pagehide", onPageHide);
-      window.removeEventListener("beforeunload", onBeforeUnload);
-      flushRef.current();
-    };
-  }, []);
+  useWriteOnLeave(flush, () => waitingWrites.current.size > 0 || activeWrites.current > 0);
 
   // Stable, so the toast's timer doesn't restart on every render.
   const dismissNotice = useCallback(() => setNotice(null), []);

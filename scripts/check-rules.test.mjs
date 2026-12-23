@@ -57,6 +57,26 @@ describe("findBannedStrings", () => {
     assert.deepEqual(findBannedStrings("supabase/migrations/20260921000100_account_deletion.sql", call), []);
   });
 
+  it("flags the token tables in source outside the collection's own files", () => {
+    for (const code of ['await db.from("token_printings").select("id");', "select * from public.collection_tokens"]) {
+      assert.deepEqual(rulesOf(findBannedStrings("apps/web/src/lib/server/recs.ts", code)), ["token-tables"]);
+      assert.deepEqual(rulesOf(findBannedStrings("services/search-api/read.go", code)), ["token-tables"]);
+      assert.deepEqual(rulesOf(findBannedStrings("apps/web/scripts/x.ts", code)), ["token-tables"]);
+      for (const path of [
+        "apps/worker/src/jobs/sync-printings.ts",
+        "apps/web/src/lib/server/collections.ts",
+        "apps/web/src/lib/server/account-collection.ts",
+        "apps/web/src/lib/server/database.types.ts",
+        "apps/web/e2e/collection.spec.ts",
+        "apps/worker/src/lib/scryfall-card.test.ts",
+        "supabase/tests/collection-tokens.sql",
+      ]) {
+        assert.deepEqual(findBannedStrings(path, code), [], path);
+      }
+    }
+    assert.deepEqual(findBannedStrings("apps/web/src/lib/x.ts", 'db.rpc("my_collection_tokens")'), []);
+  });
+
   it("leaves the files that define the bans alone", () => {
     assert.deepEqual(findBannedStrings("apps/web/eslint.config.mjs", 'const m = "edhrec_rank";'), []);
     assert.deepEqual(findBannedStrings("apps/web/eslint.rules.test.mjs", "card.edhrecRank"), []);
