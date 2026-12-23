@@ -242,6 +242,9 @@ export const RECS_ATTEMPT_HEADER = "x-recs-attempt";
 /** Pauses before the second and third tries: long enough for the first try's reads to finish warming the cache. */
 export const RECS_RETRY_DELAYS_MS = [1000, 2000] as const;
 
+/** What a Server Action or route says when a database call fails for no reason the player can act on. */
+export const CARD_DB_UNAVAILABLE_MESSAGE = "Couldn't reach the card database. Try again in a moment.";
+
 /** `?built=1` on the Assemble page, back from sign-in: the player asked to mark the deck built before signing in. */
 export const ASSEMBLE_BUILT_PARAM = "built";
 export const ASSEMBLE_BUILT_VALUE = "1";
