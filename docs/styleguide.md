@@ -359,13 +359,18 @@ around it uses the shared language.
   or "You gain …" only when one card is verified to have it and the other verified not to; with the other uncertain, only
   what the named card has ("Blasphemous Act can cost less for each creature on the battlefield."); with neither certain,
   nothing. A missing tag is never proof, a board wipe is only a card the coverage count holds as one (above), and text
-  that should be there and isn't (a face the card is named for included) is not text that says nothing.
+  that should be there and isn't (a face the card is named for included) is not text that says nothing. A card Tagger tags
+  with a job is never said to lack it, however its text words it.
+  The jobs come first (removal, counterspells, draw, land ramp, mana, tutors, tokens, sacrifice outlets, team boosts,
+  equipment, a creature's keywords), then how it is cast, then the rest. Small things (a little life, life paid, scry,
+  vigilance) are `minor`: they take a line only when there is room, losses included. Five at most in all; type, mana
+  value and body only when there is nothing else to say.
 - **Their wording** is how one player would tell another: one sentence per property, the suggested card as the subject
   ("It" or "This one" where a long name would push past about 70 characters), never "X, where Y does Z". Card types are
   said as what each card removes ("Shatter removes artifacts. Murder removes creatures."), never as what one can't: types
   overlap.
 - **"What changes"** is a box in a thin brass line, broken by its heading, one column wide: the sentences as
-  plain bullets, then "Why it's suggested" on a strip of the `well` hollow that fades out to the right. From `lg` all of it shows; below, up to three sentences do and the box's heading opens the rest.
+  plain bullets, then "Why it's suggested" on a strip of the `well` hollow that fades out to the right. Up to three sentences show; below `lg` the box's heading opens the rest, and from `lg` they are left out, so Keep and Swap stay on a laptop's screen.
 - **"Why it's suggested"** holds the shared jobs the heading doesn't already name, in plain words
   ("removes creatures", not Tagger's "removal creature"; `sharedJobWords`), and why the deck's card is up for a swap.
 - **Card plates are painted in** with an ink brush as they come into view (`usePlateInk`): the outline in calligraphy

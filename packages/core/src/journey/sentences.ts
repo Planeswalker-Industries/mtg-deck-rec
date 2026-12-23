@@ -1,8 +1,27 @@
-import type { CardRules, TagRef } from '../contract/cards';
+import type { CardRules } from '../contract/cards';
 import { isFrontLand } from '../scoring/add';
 import { SPOT_REMOVAL_TAG_ID, SWEEPER_TAG_ID } from './coverage';
 import { article, withoutReminders } from './rules-text';
-import { classifySweeper, opposedModes, sweeperAmount, type Sweeper, type SweeperRestriction } from './sweepers';
+import { JOB_RULES, SIDE_RULES } from './sentence-effects';
+import {
+  aboutIncoming,
+  absentUnless,
+  contrast,
+  possessive,
+  property,
+  says,
+  tagged,
+  type CardType,
+  type Presence,
+  type Reading,
+  type Removal,
+  type Rule,
+  type Sentence,
+  type SentenceCard,
+} from './sentence-table';
+import { classifySweeper, opposedModes, sweeperAmount, type SweeperRestriction } from './sweepers';
+
+export type { Sentence, SentenceCard } from './sentence-table';
 
 /**
  * A few true sentences about what changes when one card replaces another, for Swap and the correction pairs. A fixed
@@ -16,37 +35,14 @@ import { classifySweeper, opposedModes, sweeperAmount, type Sweeper, type Sweepe
  * They are worded as one player would tell another, the card going in as the subject.
  */
 
-export interface SentenceCard {
-  name: string;
-  typeLine: string;
-  manaValue: number;
-  keywords: readonly string[];
-  power: string | null;
-  toughness: string | null;
-  /** The card's tags with their parents; null when not loaded. */
-  tags: readonly TagRef[] | null;
-  /** Every face's rules text joined by newlines, '' for a card with none; null when not loaded or missing (`sentenceText`). */
-  text: string | null;
-}
-
-export interface Sentence {
-  key: string;
-  text: string;
-  kind: 'gain' | 'lose' | 'fact';
-  /** "verified": both cards are known. "attributed": only says what the named card has. */
-  evidence: 'verified' | 'attributed';
-}
-
 /** Three sentences fit under the two cards on a phone; the rest open from the heading of "What changes". */
 export const MAX_SENTENCES_SHOWN = 3;
 
+/** What the heading opens on a phone, the first three included: a longer list says no more about the choice. */
+const MAX_SENTENCES = 5;
+
 /** A longer "for each …" clause is left out of a cost reduction sentence, which should stay near 70 characters. */
 const MAX_CONDITION_CHARS = 40;
-
-/** About one line under the cards: past it, a long name on the card going in gives way to a pronoun. */
-const MAX_SENTENCE_CHARS = 70;
-/** A name no longer than this is kept however long the sentence: a pronoun would save next to nothing. */
-const SHORT_NAME_CHARS = 15;
 
 /** Longer lists of card types don't fit a line; three still do. */
 const MAX_TYPES_LISTED = 3;
@@ -55,39 +51,7 @@ const MAX_TYPES_LISTED = 3;
 const REPEATABLE_REMOVAL_TAG = 'cd7d50fb-4058-4892-9d2b-b395357fd5c2';
 const REPEATABLE_DRAW_TAG = '544b4fd6-abf7-4ae3-846f-d8d1e134054c';
 
-type Presence = 'yes' | 'no' | 'unknown';
-type CardType = 'creature' | 'artifact' | 'enchantment' | 'planeswalker' | 'land';
-
 const CARD_TYPES: readonly CardType[] = ['artifact', 'creature', 'enchantment', 'planeswalker', 'land'];
-
-/** A card ready for reading. */
-interface Reading {
-  card: SentenceCard;
-  /** How sentences name it: the front face's name up to the comma, unless both cards would be named alike. */
-  label: string;
-  /** Rules text without reminder text, the card's own name written as "~" where it speaks of itself. */
-  text: string | null;
-  lines: readonly string[];
-  frontType: string;
-  land: boolean;
-  /** The front face stays on the battlefield once cast or played. */
-  permanent: boolean;
-  /** What its "destroy" and "exile" clauses can take off the battlefield. */
-  removals: readonly Removal[];
-  /** What kind of mass removal it is; null without the sweeper tag or its text. */
-  sweeper: Sweeper | null;
-}
-
-interface Removal {
-  verb: 'destroy' | 'exile';
-  types: readonly CardType[];
-}
-
-const tagged = (card: Reading, id: string): boolean => card.card.tags?.some((tag) => tag.id === id) ?? false;
-const says = (card: Reading, pattern: RegExp): boolean => card.text !== null && pattern.test(card.text);
-/** "no" when the loaded text has none of the wordings, "unknown" otherwise. Only for patterns that cover every one. */
-const absentUnless = (card: Reading, anyWording: RegExp): Presence =>
-  card.text !== null && !anyWording.test(card.text) ? 'no' : 'unknown';
 
 // Reading a card
 
@@ -139,7 +103,7 @@ function ownText(card: SentenceCard): string | null {
   if (card.text === null) return null;
   const names = card.name.split(' // ').flatMap((face) => [face, face.split(', ')[0] ?? face]);
   // Only where a pattern reads it: a card named "Exile" keeps its verb.
-  const pattern = new RegExp(`(?<!\\w)(?:${names.map(escaped).join('|')})(?= (?:enters|costs|can't|without)\\b|'s mana cost)`, 'g');
+  const pattern = new RegExp(`(?<!\\w)(?:${names.map(escaped).join('|')})(?= (?:enters|dies|costs|can't|without)\\b|'s mana cost)`, 'g');
   return withoutReminders(card.text).replace(pattern, '~');
 }
 
@@ -210,18 +174,6 @@ function read(card: SentenceCard, label: string): Reading {
 }
 
 const shortName = (name: string): string => (name.split(' // ')[0] ?? name).split(', ')[0] ?? name;
-const possessive = (card: Reading): string => (card.label.endsWith('s') ? `${card.label}'` : `${card.label}'s`);
-
-/**
- * A sentence whose subject is the card going in: `rest` follows its name. A long name gives way to "It", or to "This one"
- * where the sentence also names the other card and "It" could be either.
- */
-function aboutIncoming(incoming: Reading, rest: string, other?: Reading): string {
-  const named = `${incoming.label} ${rest}`;
-  const fits = named.length <= MAX_SENTENCE_CHARS || incoming.label.length <= SHORT_NAME_CHARS;
-  return fits ? named : `${other ? 'This one' : 'It'} ${rest}`;
-}
-
 // Mass removal
 
 const OPPONENTS_ONLY: readonly RegExp[] = [
@@ -609,55 +561,6 @@ function entersTapped(card: Reading): Presence {
 
 // The table
 
-type Rule = (outgoing: Reading, incoming: Reading) => Sentence[];
-
-interface Property {
-  key: string;
-  detect: (card: Reading) => Presence;
-  applies?: (outgoing: Reading, incoming: Reading) => boolean;
-  /** Having it is the disadvantage. */
-  drawback?: boolean;
-  /** The incoming card has it, the outgoing one is verified without it. */
-  arrives: (has: Reading, lacks: Reading) => string;
-  /** The outgoing card has it, the incoming one is verified without it. */
-  leaves: (has: Reading, lacks: Reading) => string;
-  /** One has it and the other is uncertain: says only what the one has. */
-  about: (has: Reading) => string;
-}
-
-function property(p: Property): Rule {
-  return (outgoing, incoming) => {
-    if (p.applies && !p.applies(outgoing, incoming)) return [];
-    const out = p.detect(outgoing);
-    const into = p.detect(incoming);
-    if ((out === 'yes') === (into === 'yes')) return [];
-    const arriving = into === 'yes';
-    const verified = (arriving ? out : into) === 'no';
-    const has = arriving ? incoming : outgoing;
-    const lacks = arriving ? outgoing : incoming;
-    const text = !verified ? p.about(has) : arriving ? p.arrives(has, lacks) : p.leaves(has, lacks);
-    const kind = arriving !== (p.drawback ?? false) ? 'gain' : 'lose';
-    return [{ key: p.key, text, kind, evidence: verified ? 'verified' : 'attributed' }];
-  };
-}
-
-/** Two opposite ways of doing one job, each proven from its own card's text. */
-function contrast(c: {
-  key: string;
-  better: (card: Reading) => boolean;
-  worse: (card: Reading) => boolean;
-  gain: (incoming: Reading, outgoing: Reading) => string;
-  lose: (incoming: Reading, outgoing: Reading) => string;
-}): Rule {
-  return (outgoing, incoming) => {
-    const gain = c.better(incoming) && !c.better(outgoing) && c.worse(outgoing) && !c.worse(incoming);
-    const lose = c.better(outgoing) && !c.better(incoming) && c.worse(incoming) && !c.worse(outgoing);
-    if (!gain && !lose) return [];
-    const text = gain ? c.gain(incoming, outgoing) : c.lose(incoming, outgoing);
-    return [{ key: c.key, text, kind: gain ? 'gain' : 'lose', evidence: 'verified' }];
-  };
-}
-
 /** Words that show a card might reach a type: with none of them in its text, it can't destroy or exile one. */
 const COULD_REACH: Record<CardType, (text: string) => boolean> = {
   creature: (t) =>
@@ -833,6 +736,7 @@ const RULES: readonly Rule[] = [
     about: (has) => `${has.label} exiles what it removes.`,
   }),
   targetTypes,
+  ...JOB_RULES,
   property({
     key: 'instant',
     detect: instantSpeed,
@@ -942,6 +846,7 @@ const RULES: readonly Rule[] = [
     leaves: (has, lacks) => aboutIncoming(lacks, `doesn't enter tapped, unlike ${has.label}.`, has),
     about: (has) => `${has.label} enters tapped.`,
   }),
+  ...SIDE_RULES,
 ];
 
 // Plain facts, when the table has nothing to say
@@ -982,19 +887,37 @@ function facts(outgoing: Reading, incoming: Reading): Sentence[] {
   return found.map(([key, text]) => ({ key, text, kind: 'fact', evidence: 'verified' }));
 }
 
-/** Everything that can be said about putting `incoming` in place of `outgoing`, the most important first. */
+/** Where a closer sentence has said it, the plainer one beside it goes. */
+const SAID_BY: Readonly<Record<string, readonly string[]>> = {
+  draw: ['repeatable-draw', 'card-access'],
+  'taps-for-mana': ['mana'],
+  removal: ['repeatable-removal'],
+};
+
+/**
+ * Everything that can be said about putting `incoming` in place of `outgoing`, the most important first, up to
+ * `MAX_SENTENCES`. Plain facts only when there is nothing else.
+ */
 export function compareSentences(outgoing: SentenceCard, incoming: SentenceCard): Sentence[] {
   const short = shortName(outgoing.name) !== shortName(incoming.name);
   const out = read(outgoing, short ? shortName(outgoing.name) : outgoing.name);
   const into = read(incoming, short ? shortName(incoming.name) : incoming.name);
-  const sentences = RULES.flatMap((rule) => rule(out, into));
-  return sentences.length > 0 ? sentences : facts(out, into);
+  const found = RULES.flatMap((rule) => rule(out, into));
+  const keys = new Set(found.map((s) => s.key));
+  const sentences = found.filter((s) => !SAID_BY[s.key]?.some((key) => keys.has(key)));
+  return sentences.length > 0 ? firstOf(sentences, MAX_SENTENCES) : facts(out, into);
 }
 
-/** The first few to show, in order. Disadvantages take their places first: none is dropped to fit an advantage. */
-export function shownSentences(all: readonly Sentence[]): Sentence[] {
-  const losses = all.filter((s) => s.kind === 'lose');
-  const rest = all.filter((s) => s.kind !== 'lose');
-  const chosen = new Set([...losses, ...rest].slice(0, MAX_SENTENCES_SHOWN));
+/**
+ * The `count` that matter most, in the order they came. Disadvantages take their places first: none is dropped to fit an
+ * advantage. The minor ones (a little life, vigilance) come after both.
+ */
+function firstOf(all: readonly Sentence[], count: number): Sentence[] {
+  const losses = all.filter((s) => s.kind === 'lose' && !s.minor);
+  const rest = all.filter((s) => s.kind !== 'lose' && !s.minor);
+  const chosen = new Set([...losses, ...rest, ...all.filter((s) => s.minor)].slice(0, count));
   return all.filter((s) => chosen.has(s));
 }
+
+/** The first few to show; the rest open from the heading. */
+export const shownSentences = (all: readonly Sentence[]): Sentence[] => firstOf(all, MAX_SENTENCES_SHOWN);
