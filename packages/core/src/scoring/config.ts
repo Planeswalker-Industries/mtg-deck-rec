@@ -184,6 +184,15 @@ export const scoringConfigSchema = z.object({
      */
     extraCombos: z.int().min(0).optional(),
   }),
+  /** Commanders a collection suits (`discover.ts`). Absent: Discover answers that nothing is set up. */
+  discover: z
+    .object({
+      /** Standard deviations above chance a commander stands out at: set by `cli eval:discover`, never by hand. */
+      floor: z.number().min(0),
+      /** Decks a commander needs before its numbers are read. */
+      minDecks: z.number().int().min(1),
+    })
+    .optional(),
   /** "Complete a combo" (T060): what a combo does decides its place, then the missing card's add score. */
   combos: z.object({
     /** Result classes, first match wins: a case-insensitive regular expression over a standalone result, and its weight. */

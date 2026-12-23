@@ -27,4 +27,5 @@ export * from './learned-adds';
 export * from './grade';
 export * from './grade-served';
 export * from './ease';
+export * from './discover';
 export { gatePairLifts } from './pair-gate';
