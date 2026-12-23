@@ -9,28 +9,22 @@ import type {
   CommanderCoverage,
   CommanderRequest,
   DeckAnalysis,
-  DeckCoverageResult,
   DeckInput,
   ImportDeckUrlResult,
   ParseDeckResult,
   ResolveCollectionResult,
   Result,
-  VoteSummary,
 } from "@mtg/core/contract";
 import { DECK_SITES, SHARE_SITE_NAMES, shareLink, type ShareLink } from "@mtg/core/parse";
 import {
   analyzeDeckInputSchema,
-  castVoteInputSchema,
   commanderInputSchema,
   commanderRequestInputSchema,
-  deckCoverageInputSchema,
   deckTooLong,
   importDeckInputSchema,
   MAX_DECKLIST_CHARS,
   parseDeckInputSchema,
   parseInput,
-  recEventInputSchema,
-  recEventsInputSchema,
   recordJourneyStartInputSchema,
   resolveCollectionRowsInputSchema,
 } from "@mtg/core/schemas";
@@ -46,24 +40,18 @@ import { analyzeDeckById, resolveDecklist } from "@/lib/server/deck";
 import { fetchShareLink } from "@/lib/server/share-import";
 import { checkRateLimit, type RateLimitBucket } from "@/lib/server/rate-limit";
 import { createAuthClient } from "@/lib/server/auth";
-import { accountCollectionCopies } from "@/lib/server/account-collection";
-import { sessionCopies } from "@mtg/core/collection";
-import { CoverageCardNotFound, loadDeckCoverage } from "@/lib/server/deck-coverage";
 import { createPublicClient, type PublicClient } from "@/lib/server/supabase";
 import { createAdminClient } from "@/lib/server/supabase-admin";
 import { visitorKey } from "@/lib/server/visitor";
-import { recordRecEvent, recordRecEvents, RecEventRefused } from "@/lib/server/rec-events";
-import { castSwapVote, VoteRefused, type VoteRefusal } from "@/lib/server/votes";
 import { logError } from "@/lib/server/error-log";
+import { CARD_DB_UNAVAILABLE_MESSAGE } from "@/lib/constants";
 import { adviceFor, adviceMessage, LINK_SITE_NAMES } from "@/lib/import-guides";
 
 const failure = (code: ApiError["code"], message: string): Result<never> => ({ ok: false, error: { code, message } });
 
-const UNAVAILABLE_MESSAGE = "Couldn't reach the card database. Try again in a moment.";
-
 const unavailable = (area: string, err: unknown): Result<never> => {
-  logError({ area, error: err, code: "UPSTREAM_UNAVAILABLE", shown: UNAVAILABLE_MESSAGE });
-  return failure("UPSTREAM_UNAVAILABLE", UNAVAILABLE_MESSAGE);
+  logError({ area, error: err, code: "UPSTREAM_UNAVAILABLE", shown: CARD_DB_UNAVAILABLE_MESSAGE });
+  return failure("UPSTREAM_UNAVAILABLE", CARD_DB_UNAVAILABLE_MESSAGE);
 };
 
 interface ActionScope {
@@ -166,27 +154,6 @@ export async function analyzeDeckAction(input: { deck: DeckInput }): Promise<Res
   }
 }
 
-/** Private, uncached coverage of the working deck; account copies come only from the visitor's authenticated session. */
-export async function getDeckCoverageAction(input: Parameters<ActionsApi["getDeckCoverage"]>[0]): Promise<Result<DeckCoverageResult>> {
-  const parsed = parseInput(deckCoverageInputSchema, input);
-  if (!parsed.ok) return parsed;
-  try {
-    const { db, limited } = await begin("collection");
-    if (limited) return limited;
-    const { deck, ownership } = parsed.data;
-    if (ownership.kind === "account") {
-      const auth = await createAuthClient();
-      const { data, error } = await auth.auth.getUser();
-      if (error || !data.user) return failure("UNAUTHENTICATED", "Sign in to use your saved collection.");
-      return { ok: true, data: await loadDeckCoverage(db, deck, accountCollectionCopies(auth, ownership.deckId)) };
-    }
-    return { ok: true, data: await loadDeckCoverage(db, deck, sessionCopies(ownership)!) };
-  } catch (err) {
-    if (err instanceof CoverageCardNotFound) return failure("NOT_FOUND", err.message);
-    return unavailable("deck.getDeckCoverage", err);
-  }
-}
-
 /** Matches up to 2,000 exported collection rows to printings and cards. Works without an account. */
 export async function resolveCollectionRowsAction(input: { rows: CollectionRowInput[] }): Promise<Result<ResolveCollectionResult>> {
   const parsed = parseInput(resolveCollectionRowsInputSchema, input);
@@ -243,72 +210,6 @@ export async function requestCommanderDecksAction(input: { commanderId: number }
   } catch (err) {
     if (err instanceof CommanderRequestRefused) return refusalMessages[err.reason];
     return unavailable("deck.requestCommanderDecks", err);
-  }
-}
-
-const voteRefusals: Record<VoteRefusal, Result<never>> = {
-  VOTER_REQUIRED: failure("VALIDATION", "Couldn't tell who's voting. Reload the page and try again."),
-  INVALID_VOTE: failure("VALIDATION", "That vote isn't valid."),
-  UNKNOWN_CARD: failure("NOT_FOUND", "One of those cards isn't in the catalog anymore."),
-};
-
-/**
- * Records a swipe vote: whether the replacement is a good swap for the target. Works signed out; the session client goes
- * along so the database can key a signed-in vote to the account.
- */
-export async function castVoteAction(input: Parameters<ActionsApi["castVote"]>[0]): Promise<Result<VoteSummary>> {
-  const parsed = parseInput(castVoteInputSchema, input);
-  if (!parsed.ok) return parsed;
-  try {
-    const db = await createAuthClient();
-    const visitor = visitorKey(await headers());
-    const limited = await checkRateLimit(db, "vote", visitor);
-    if (limited) return { ok: false, error: limited };
-    return { ok: true, data: await castSwapVote(db, parsed.data, visitor) };
-  } catch (err) {
-    if (err instanceof VoteRefused) return voteRefusals[err.reason];
-    return unavailable("deck.castVote", err);
-  }
-}
-
-/**
- * Records a suggestion list shown, or a card from it taken or passed on, for the live accept rate (T065). Works signed
- * out. The event is written with the secret key, keyed to the account from the session or to the request's visitor
- * key: the database takes events from the server only, so nobody can write them with keys of their own choosing.
- */
-export async function recordRecEventAction(input: Parameters<ActionsApi["recordRecEvent"]>[0]): Promise<Result<null>> {
-  const parsed = parseInput(recEventInputSchema, input);
-  if (!parsed.ok) return parsed;
-  try {
-    const db = await createAuthClient();
-    const visitor = visitorKey(await headers());
-    const [limited, claims] = await Promise.all([checkRateLimit(db, "events", visitor), db.auth.getClaims()]);
-    if (limited) return { ok: false, error: limited };
-    await recordRecEvent(createAdminClient(), parsed.data, visitor, claims.data?.claims?.sub ?? null);
-    return { ok: true, data: null };
-  } catch (err) {
-    if (err instanceof RecEventRefused) return failure("VALIDATION", "That event isn't valid.");
-    return unavailable("deck.recordRecEvent", err);
-  }
-}
-
-/**
- * Records many events of one list in one call (v40): a build's acceptance, or a Cut step's decisions. Rate limited once
- * per call, written as recordRecEventAction writes one.
- */
-export async function recordRecEventsAction(input: Parameters<ActionsApi["recordRecEvents"]>[0]): Promise<Result<null>> {
-  const parsed = parseInput(recEventsInputSchema, input);
-  if (!parsed.ok) return parsed;
-  try {
-    const db = await createAuthClient();
-    const visitor = visitorKey(await headers());
-    const [limited, claims] = await Promise.all([checkRateLimit(db, "events", visitor), db.auth.getClaims()]);
-    if (limited) return { ok: false, error: limited };
-    await recordRecEvents(createAdminClient(), parsed.data.events, visitor, claims.data?.claims?.sub ?? null);
-    return { ok: true, data: null };
-  } catch (err) {
-    if (err instanceof RecEventRefused) return failure("VALIDATION", "That event isn't valid.");
-    return unavailable("deck.recordRecEvents", err);
   }
 }
 
