@@ -19,4 +19,5 @@ export * from './topdeck';
 export * from './collection-export';
 export * from './with-commanders';
 export * from './line-fixes';
+export * from './pending-save';
 export * from './store-price-lists';

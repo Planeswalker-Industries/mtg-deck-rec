@@ -99,8 +99,8 @@ const guideFor = (kind: ImportKind, source: ImportSource): ImportGuide =>
 /** What to do about a link, or how to export from a site. */
 export interface ImportAdvice extends ImportGuide {
   title: string;
-  /** Where the link belongs instead. */
-  goTo?: { href: string; label: string };
+  /** Where the link belongs instead; `comesBack` when that page can send the player back to this one afterwards. */
+  goTo?: { href: string; label: string; comesBack?: true };
 }
 
 export const guideAdvice = (kind: ImportKind, source: ImportSource): ImportAdvice => ({
@@ -113,7 +113,7 @@ const WRONG_BOX: Readonly<Record<ImportKind, ImportAdvice>> = {
   collection: {
     title: "That's a link to a collection",
     steps: ["Import it on the Collection page, or paste a deck's link here."],
-    goTo: { href: `/collection/import?next=${UPGRADE_DECK_HREF}`, label: "Import a collection" },
+    goTo: { href: "/collection/import", label: "Import a collection", comesBack: true },
   },
   deck: {
     title: "That's a link to a deck",

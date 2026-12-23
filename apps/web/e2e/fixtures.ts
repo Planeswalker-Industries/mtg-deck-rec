@@ -29,12 +29,12 @@ const FILL_SETTLE_MS = 2_000;
 const SHORT_POPUP_WAIT_MS = 1_500;
 
 /**
- * Fills the deck tool's Decklist box until "Analyze deck" takes it. A fill that lands before the tool has hydrated, or
+ * Fills a Decklist box until the button that reads it (Upgrade's "Analyze deck") takes it. A fill that lands before the tool has hydrated, or
  * while it is still restoring its state, is dropped and leaves the button disabled, so fill again until it sticks.
  */
-export async function fillDecklist(page: Page, text: string) {
+export async function fillDecklist(page: Page, text: string, button = "Analyze deck") {
   const box = page.getByRole("textbox", { name: "Decklist" });
-  const analyze = page.getByRole("button", { name: "Analyze deck", exact: true });
+  const analyze = page.getByRole("button", { name: button, exact: true });
   await expect(async () => {
     await box.fill(text);
     await expect(analyze).toBeEnabled({ timeout: FILL_SETTLE_MS });

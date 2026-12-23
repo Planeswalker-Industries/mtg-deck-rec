@@ -33,6 +33,8 @@ export const DECK_BAR_HEIGHT_VAR = "--deck-bar-height";
  */
 export const BUILD_DECK_HREF = "/build";
 export const UPGRADE_DECK_HREF = "/upgrade";
+/** My decks' import: a deck from another site goes to a saved deck without the upgrade steps. */
+export const IMPORT_DECK_HREF = "/decks/import";
 export const DECK_TOOL_PARAM = "tool";
 export const DECK_TOOL_BUILD = "build";
 export const DECK_TOOL_UPGRADE = "upgrade";

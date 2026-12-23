@@ -33,7 +33,7 @@ import {
   type JourneyPhase,
   type StatLine,
 } from "@mtg/core/journey";
-import { decklistFromFile, SHARE_SITE_NAMES, type LineFixes } from "@mtg/core/parse";
+import { pendingSaveInput, SHARE_SITE_NAMES, type LineFixes } from "@mtg/core/parse";
 import { capBlocksSpend, ownedModeFor } from "@mtg/core/scoring";
 import { missingFromCoverage } from "@mtg/core/shop";
 import { cn } from "cn";
@@ -41,11 +41,11 @@ import { CardPrintings } from "@/components/cards/card-printings";
 import { useDeckPrintings } from "./use-deck-printings";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Textarea } from "@/components/ui/textarea";
 import { FEATURED_DECKS } from "@/lib/featured-decks";
 import { CommanderLookupBar, CommanderLookupSheet } from "./commander-lookup";
 import { DeckBar } from "./deck-bar";
 import { DeckCoverage } from "./deck-coverage";
+import { DecklistInput, useDecklistInput } from "./decklist-input";
 import { readReviewView, writeReviewView, type ReviewView } from "@/lib/review-view";
 import { PanelError } from "./panel-state";
 import { SegmentedControl } from "@/components/ui/segmented-control";
@@ -54,8 +54,6 @@ import { LineFixList } from "./line-fix-list";
 import { ResolutionIssues } from "./resolution-issues";
 import { ResumeDeckDialog } from "./resume-deck-dialog";
 import { CollectionOfferDialog } from "./collection-offer-dialog";
-import { FileDrop, IMPORT_TEXT_BOX, LoadedFile, lineCount } from "@/components/collection/file-drop";
-import { ImportGuide } from "@/components/collection/import-guide";
 import { OpenDeckBar } from "@/components/decks/open-deck-bar";
 import { DeckWorkspaceMark } from "@/components/layout/deck-workspace-mark";
 import type { BuySaveState, RoundBuy } from "@/components/decks/buy-buttons";
@@ -101,28 +99,16 @@ import { useDeckTool, type SubmitOutcome } from "./use-deck-tool";
 import { useDeckCoverage } from "./use-deck-coverage";
 import { CommanderPicker } from "@/components/rater/commander-picker";
 import { partnerFieldLabel } from "@/lib/labels";
-import { MAX_DECK_NAME_CHARS, MAX_DECKLIST_CHARS } from "@mtg/core/schemas";
-import { BUILD_DECK_HREF, MAX_DECK_FILE_BYTES, SEAL_BUTTON, TEXT_LINK, UPGRADE_DECK_HREF } from "@/lib/constants";
-import { LINK_SITES_TEXT, linkAdvice } from "@/lib/import-guides";
+import { MAX_DECK_NAME_CHARS } from "@mtg/core/schemas";
+import { BUILD_DECK_HREF, SEAL_BUTTON, TEXT_LINK, UPGRADE_DECK_HREF } from "@/lib/constants";
+import { LINK_SITES_TEXT } from "@/lib/import-guides";
 import { collectionCounts } from "@/lib/deck-collection";
 import { getApis } from "@/lib/api/client";
 import { DECK_TOOL_RETURN_HREF, RESUME_PARAM, RESUME_ROUND, RESUME_SAVE, takePendingSave } from "@/lib/pending-save";
 import { ErrorText } from "@/components/ui/error-text";
-import { TextLimitCount, charLimitError, useTextLimit } from "@/components/ui/text-limit";
-
-const PLACEHOLDER = `Commander
-1 Liesa, Forgotten Archangel
-
-Deck
-1 Sol Ring
-1 Arcane Signet
-…`;
 
 /** Basic lands' type lines start so ("Basic Land", "Basic Snow Land"): a fitted list keeps them, as every player owns them. */
 const BASIC_TYPE_PREFIX = "Basic ";
-
-/** Tall enough to show a commander, the deck heading and a few cards of the placeholder before it scrolls. */
-const DECKLIST_ROWS = 9;
 
 /** Owned results read to find a linked commander by its full name: the picker's own page size, so its match is there. */
 const PREFILL_OWNED_SEARCH_LIMIT = 8;
@@ -383,11 +369,8 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
   /** Where Swap's pair heading goes, beside the round's controls (from lg). */
   const [headingSlot, setHeadingSlot] = useState<HTMLElement | null>(null);
   const [committing, setCommitting] = useState(false);
-  /** The last file read into the decklist box, and whether its text is on show (see `LoadedFile`). */
-  const [deckFile, setDeckFile] = useState<{ name: string; text: string } | null>(null);
-  const [fileTextShown, setFileTextShown] = useState(false);
-  /** The decklist box refuses a paste past the server's limit whole, rather than cutting it. */
-  const deckLimit = useTextLimit(MAX_DECKLIST_CHARS);
+  /** The decklist box and its file, kept here so they are as they were when the box opens again over a round. */
+  const decklist = useDecklistInput(tool.text, tool.setText);
   const restoreStarted = useRef(false);
   /** The commander picker opened the tool, so the remembered deck wasn't put back in the box. */
   const restoreSkipped = useRef(false);
@@ -687,22 +670,7 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
     if (source.kind !== "account" && !source.signedIn) return;
     resumeStarted.current = true;
     const pending = takePendingSave();
-    void (
-      pending
-        ? getApis().actions.saveDeck({
-            name: pending.name,
-            deck: pending.deck,
-            isPublic: true,
-            ...(pending.bracket === null ? {} : { bracket: pending.bracket }),
-            ...(pending.original ? { original: pending.original } : {}),
-            ...(pending.statChoices ? { statChoices: pending.statChoices } : {}),
-            ...(pending.budget ? { budget: pending.budget } : {}),
-            ...(pending.competitive ? { competitive: true } : {}),
-            ...(pending.printings ? { printings: pending.printings } : {}),
-            ...pending.placement,
-          })
-        : Promise.resolve(null)
-    ).then((r) => {
+    void (pending ? getApis().actions.saveDeck(pendingSaveInput(pending)) : Promise.resolve(null)).then((r) => {
       setResuming(false);
       if (!r) return;
       if (r.ok) {
@@ -766,12 +734,6 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
   const offersCollection = source.kind === "none" && !collectionRefreshing && !collectionOfferAnswered && (showPicker || showInput);
   const asksResume =
     tool.restoredDeck !== null && tool.showsRestoredDeck && !resumeAnswered && !analysis && !collectionRefreshing && !offersCollection;
-  // The chip stands for the file only while the box still holds what the file put there: an edit, the sample deck or
-  // Clear all make it a plain decklist again.
-  const fileInBox = deckFile !== null && deckFile.text === tool.text ? deckFile : null;
-  const textHidden = fileInBox !== null && !fileTextShown;
-  /** A link the box can't import: `ImportGuide` says what to do, and a paste takes the link's place. */
-  const refusedLink = linkAdvice(tool.text, "deck") !== null;
 
   /** A saved deck's deckbuilder has its own address; the commander segment is decoration, the code finds the deck. */
   const editorUrl = (code: string, slug = analysis?.commanderKey.commanders[0]?.slug) => `/decks/${slug ?? "deck"}/${code}/edit` as Route;
@@ -1461,86 +1423,26 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
                   void analyze();
                 }}
               >
-                <ImportGuide
-                  kind="deck"
-                  label="Decklist"
-                  htmlFor={textHidden ? undefined : "decklist"}
-                  text={tool.text}
-                  disabled={tool.parse.status === "loading"}
-                >
-                  {!textHidden && (
-                    <Textarea
-                      id="decklist"
-                      data-tour="deck-start.paste"
-                      rows={DECKLIST_ROWS}
-                      value={tool.text}
-                      onChange={(e) => {
-                        tool.setText(e.target.value);
-                        deckLimit.clearError();
-                      }}
-                      onPaste={(e) => {
-                        if (refusedLink) e.currentTarget.select();
-                        deckLimit.onPaste(e);
-                      }}
-                      maxLength={MAX_DECKLIST_CHARS}
-                      placeholder={PLACEHOLDER}
-                      spellCheck={false}
-                      autoCapitalize="off"
-                      autoCorrect="off"
-                      // Phones get a shorter box, so the choice, the box and Analyze share one screen.
-                      className={cn(IMPORT_TEXT_BOX, "bg-background/60 max-sm:min-h-0 max-sm:h-36")}
-                    />
-                  )}
-                  {!textHidden && <TextLimitCount length={tool.text.length} max={MAX_DECKLIST_CHARS} />}
-                  {!textHidden && deckLimit.error && <ErrorText>{deckLimit.error}</ErrorText>}
-                </ImportGuide>
-                <StartSettings
-                  bracket={tool.startBracket}
-                  onBracket={chooseStartBracket}
-                  competitive={{ on: tool.competitive, onChange: tool.changeCompetitive }}
-                  budget={tool.budget}
-                  onBudget={tool.changeBudget}
-                  importHref={tool.collectionMode === null ? collectionImportHref : null}
-                  bracketRef={bracketSelect}
-                  {...(tool.collectionMode === null ? {} : { collection: { on: collectionOn, onChange: chooseCollection } })}
-                  tour="deck-start"
-                />
-                {fileInBox ? (
-                  <LoadedFile
-                    name={fileInBox.name}
-                    lines={lineCount(fileInBox.text)}
-                    textShown={fileTextShown}
-                    onToggleText={() => setFileTextShown((shown) => !shown)}
-                    onRemove={() => {
-                      tool.setText("");
-                      setDeckFile(null);
-                    }}
-                    disabled={tool.parse.status === "loading"}
+                <DecklistInput id="decklist" input={decklist} busy={tool.parse.status === "loading"} tour="deck-start">
+                  <StartSettings
+                    bracket={tool.startBracket}
+                    onBracket={chooseStartBracket}
+                    competitive={{ on: tool.competitive, onChange: tool.changeCompetitive }}
+                    budget={tool.budget}
+                    onBudget={tool.changeBudget}
+                    importHref={tool.collectionMode === null ? collectionImportHref : null}
+                    bracketRef={bracketSelect}
+                    {...(tool.collectionMode === null ? {} : { collection: { on: collectionOn, onChange: chooseCollection } })}
+                    tour="deck-start"
                   />
-                ) : (
-                  // A CSV or .dek export becomes decklist text here, so the box shows what will be read.
-                  <div data-tour="deck-start.file">
-                    <FileDrop
-                      maxBytes={MAX_DECK_FILE_BYTES}
-                      disabled={tool.parse.status === "loading"}
-                      onFile={(contents, name) => {
-                        const text = decklistFromFile(contents);
-                        if (text.length > MAX_DECKLIST_CHARS) return charLimitError(MAX_DECKLIST_CHARS);
-                        deckLimit.clearError();
-                        tool.setText(text);
-                        setDeckFile({ name, text });
-                        setFileTextShown(false);
-                      }}
-                    />
-                  </div>
-                )}
+                </DecklistInput>
                 <div className="flex flex-wrap gap-2">
                   <Button
                     type="submit"
                     size="lg"
                     className="lit"
                     data-tour="deck-start.go"
-                    disabled={!tool.text.trim() || refusedLink || tool.parse.status === "loading" || capBlocksSpend(tool.budget)}
+                    disabled={!tool.text.trim() || decklist.refusedLink || tool.parse.status === "loading" || capBlocksSpend(tool.budget)}
                   >
                     {tool.parse.status === "loading" ? "Reading decklist…" : "Analyze deck"}
                   </Button>
@@ -1549,7 +1451,7 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
                       type="button"
                       size="lg"
                       variant="outline"
-                      disabled={!tool.text.trim() || refusedLink || tool.parse.status === "loading"}
+                      disabled={!tool.text.trim() || decklist.refusedLink || tool.parse.status === "loading"}
                       onClick={() => void fitToCollection()}
                     >
                       Fit it to my collection
