@@ -22,7 +22,6 @@ import {
   analyzeDeckAction,
   recordJourneyStartAction,
   getCommanderCoverageAction,
-  getDeckCoverageAction,
   getCommanderRequestAction,
   importDeckFromUrlAction,
   parseDeckAction,
@@ -124,7 +123,8 @@ export const realRecs: RecsApi = {
 export const realActions: ActionsApi = {
   parseDeck: (input) => callAction(() => parseDeckAction(input)),
   analyzeDeck: (input) => callAction(() => analyzeDeckAction(input)),
-  getDeckCoverage: (input) => callAction(() => getDeckCoverageAction(input)),
+  // A route, not an action: each pick asks again, and Save must not wait behind it (T068).
+  getDeckCoverage: (input) => postOnce("/api/deck-coverage", JSON.stringify(input)),
   importDeckFromUrl: (input) => callAction(() => importDeckFromUrlAction(input)),
   getCommanderCoverage: (input) => callAction(() => getCommanderCoverageAction(input)),
   requestCommanderDecks: (input) => callAction(() => requestCommanderDecksAction(input)),

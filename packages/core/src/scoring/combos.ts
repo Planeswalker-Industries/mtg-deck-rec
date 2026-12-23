@@ -12,6 +12,7 @@ import {
   type WinRole,
 } from '../formats/commander/bracket';
 import type { Bracket } from '../contract';
+import { SPELLBOOK_BRACKET_TAGS } from '../parse/commander-spellbook';
 import type { ScoringConfig } from './config';
 import { isFrontLand } from './curve';
 
@@ -56,6 +57,15 @@ export const resultWeigher = (settings: ScoringConfig['combos']) => (result: str
 /** Whether a combo is over the line for a bracket: above its minimum, or an extra-turn loop the bracket forbids. */
 export const overBracket = (combo: ComboFacts, bracket: Bracket, rules: BracketRules): boolean =>
   comboMinBracket(combo, rules) > bracket || (bracket < rules.extraTurnLoopFromBracket && isExtraTurnLoop(combo, rules));
+
+/** The highest bracket Spellbook's own label puts a combo in; collate leaves out a combo whose label it doesn't know. */
+const TOP_LABEL_BRACKET = Math.max(...Object.values(SPELLBOOK_BRACKET_TAGS).map((tag) => tag.bracket ?? 0));
+
+/** Whether a bracket forbids any combo at all. When not, `overBracket` is false for every one: no need to read them. */
+export const forbidsCombos = (
+  bracket: Bracket,
+  rules: Pick<BracketRules, 'twoCardComboFromBracket' | 'extraTurnLoopFromBracket'>,
+): boolean => bracket < Math.max(TOP_LABEL_BRACKET, rules.twoCardComboFromBracket ?? 0, rules.extraTurnLoopFromBracket);
 
 /** The cards a bracket keeps out of suggestions: mass land denial below the bracket that allows it (a hard rule). */
 export function bracketExclusions(facts: DeckBracketFacts | null | undefined, bracket: Bracket): ReadonlySet<number> {

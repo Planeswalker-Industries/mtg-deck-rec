@@ -1,7 +1,6 @@
 import { expect, test, type APIRequestContext } from "@playwright/test";
 
-// The write routes that took over from Server Actions. Every request here is refused before the database is asked, so
-// no vote or event is written.
+// The routes that took over from Server Actions. Every request here is refused, so no vote or event is written.
 
 /** A made-up visitor address per call site and run, so request budgets never carry over between tests or runs. */
 const visitor = (name: string) => `e2e-${name}-${Date.now()}`;
@@ -36,8 +35,19 @@ test("rejects invalid rec events", async ({ request }) => {
   expect((await empty.json()).error.message).toBe("Send at least one event.");
 });
 
+test("rejects invalid deck coverage requests", async ({ request }) => {
+  const noDeck = await post(request, "/api/deck-coverage", {}, visitor("coverage"));
+  expect(noDeck.status()).toBe(400);
+  expect((await noDeck.json()).error.code).toBe("VALIDATION");
+
+  const deck = { commanders: [1], cards: [{ cardId: 2, quantity: 1, section: "main" }] };
+  const account = await post(request, "/api/deck-coverage", { deck, ownership: { kind: "account" } }, visitor("coverage-account"));
+  expect(account.status()).toBe(401);
+  expect((await account.json()).error.code).toBe("UNAUTHENTICATED");
+});
+
 test("refuses the writes another site's page can send", async ({ request }) => {
-  for (const path of ["/api/votes", "/api/rec-events"]) {
+  for (const path of ["/api/votes", "/api/rec-events", "/api/deck-coverage"]) {
     // A form or a no-preflight fetch can't say JSON. The bodies are invalid anyway, so nothing is written either way.
     const plain = await post(request, path, Buffer.from(JSON.stringify(selfVote)), visitor("plain"), "text/plain");
     expect(plain.status()).toBe(400);
