@@ -83,7 +83,8 @@ export async function resolveCollectionRows(db: PublicClient, rows: readonly Col
       cardId: match.card_id as CardId,
       finish: finishFor(row, match.finishes),
       condition: row.condition?.trim() || "NM",
-      lang: match.lang ?? row.lang?.toLowerCase() ?? "en",
+      // The export's own word first: the catalog holds English printings, so a match by id would call every copy English.
+      lang: row.lang?.trim().toLowerCase() || (match.lang ?? "en"),
       quantity: row.quantity,
       via: match.via as CollectionResolveVia,
       setCode: match.set_code,

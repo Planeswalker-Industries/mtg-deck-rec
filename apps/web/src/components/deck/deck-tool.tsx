@@ -1507,10 +1507,10 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
                     disabled={tool.parse.status === "loading"}
                   />
                 ) : (
-                  // A CSV deck export collapses to quantity and name: a deck is oracle-level, so the printing is noise.
+                  // A CSV or .dek export becomes decklist text here, so the box shows what will be read.
                   <div data-tour="deck-start.file">
                     <FileDrop
-                      note=".csv or .txt from ManaBox, Moxfield, Archidekt or TCGplayer."
+                      note=".csv, .tsv, .txt or .dek from ManaBox, Moxfield, Archidekt or TCGplayer."
                       maxBytes={MAX_DECK_FILE_BYTES}
                       disabled={tool.parse.status === "loading"}
                       onFile={(contents, name) => {

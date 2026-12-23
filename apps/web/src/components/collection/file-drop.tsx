@@ -7,8 +7,8 @@ import { Button } from "@/components/ui/button";
 import { TEXT_LINK } from "@/lib/constants";
 import { ErrorText } from "@/components/ui/error-text";
 
-/** What the four collection apps export. Anything else is almost certainly a mistake worth naming. */
-const ACCEPT = ".csv,.txt,text/csv,text/plain";
+/** What the deck and collection apps export (`.dek` is Magic Online's). Anything else is almost certainly a mistake worth naming. */
+const ACCEPT = ".csv,.tsv,.txt,.dek,text/csv,text/tab-separated-values,text/plain";
 
 /** Generous for a collection — a 50,000-row CSV is about 8 MB — and small enough to refuse a video by accident. */
 const DEFAULT_MAX_BYTES = 32 * 1024 * 1024;

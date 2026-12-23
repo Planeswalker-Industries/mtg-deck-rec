@@ -22,7 +22,7 @@ import type {
   SwapResult,
 } from "@mtg/core/contract";
 import { defaultIncludeGameChangers, isTournament, needsCommanderPick } from "@mtg/core/commander";
-import { applyLineFixes, decklistOf, skippedLines, withCommanders, type LineFixes } from "@mtg/core/parse";
+import { applyLineFixes, decklistFromFile, decklistOf, skippedLines, withCommanders, type LineFixes } from "@mtg/core/parse";
 import {
   NO_PLACEMENT,
   appListed as appListedPlacement,
@@ -565,7 +565,8 @@ export function useDeckTool(
     if (replay?.competitive !== undefined) trackCompetitive(replay.competitive);
     setRestored(null);
     setParse({ status: "loading" });
-    const deckText = replay?.text ?? text;
+    // An export pasted into the box reads as it would from a file; a decklist comes back as it was.
+    const deckText = decklistFromFile(replay?.text ?? text);
     const input = deckText.trim();
     const { actions } = getApis();
     const r: Result<ParseDeckResult | ImportDeckUrlResult> = DECK_LINK.test(input)

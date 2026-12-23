@@ -8,6 +8,7 @@ import {
   MAX_LANG_CHARS,
   MAX_SCRYFALL_ID_CHARS,
 } from '../contract/schemas';
+import { UNREADABLE_QUANTITY } from './quantity';
 
 /** How much of a file to sample for binary content: enough to cover a CSV header and its first rows. */
 const BINARY_SAMPLE_CHARS = 4096;
@@ -25,14 +26,14 @@ const HINT_CAPS = [
 
 /**
  * Splits parsed collection rows into those the resolve schema accepts and those it would refuse, so one bad line
- * never fails a whole batch. A row with too many copies or an over-long name is skipped (its `rowNo` is returned);
+ * never fails a whole batch. A row with an unreadable quantity, too many copies or an over-long name is skipped (its `rowNo` is returned);
  * a kept row loses any hint over its cap (or a TCGplayer id too large to be an exact integer) and keeps the rest.
  */
 export function splitCollectionRows(rows: CollectionRowInput[]): { rows: CollectionRowInput[]; skipped: number[] } {
   const kept: CollectionRowInput[] = [];
   const skipped: number[] = [];
   for (const row of rows) {
-    if (row.quantity > MAX_CARD_COPIES || (row.name?.length ?? 0) > MAX_COLLECTION_NAME_CHARS) {
+    if (row.quantity === UNREADABLE_QUANTITY || row.quantity > MAX_CARD_COPIES || (row.name?.length ?? 0) > MAX_COLLECTION_NAME_CHARS) {
       skipped.push(row.rowNo);
       continue;
     }

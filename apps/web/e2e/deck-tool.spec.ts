@@ -447,10 +447,10 @@ test("renames a deck from its name in the deck bar, and remembers the name for t
   await expect(page.getByRole("dialog", { name: "Continue with Kitchen Table Brew?" })).toBeVisible({ timeout: 30_000 });
 });
 
-test("takes a decklist as a file, and reduces a CSV export to quantities and names", async ({ page }) => {
+test("takes a decklist as a file, and turns a CSV export into decklist lines", async ({ page }) => {
   await page.goto("/upgrade");
 
-  // An Archidekt-shaped deck CSV: printings and finishes, which a deck doesn't care about.
+  // An Archidekt-shaped deck CSV, with one card in two printings.
   const csv = [
     "Quantity,Name,Finish,Edition Code,Collector Number,Condition",
     "1,Sol Ring,Normal,C21,263,NM",
@@ -463,8 +463,19 @@ test("takes a decklist as a file, and reduces a CSV export to quantities and nam
   await expect(page.getByText("deck.csv")).toBeVisible();
   await expect(page.getByRole("textbox", { name: "Decklist" })).toBeHidden();
   await page.getByRole("button", { name: "Show text" }).click();
-  // The two Sol Ring rows are one card the deck runs twice; the printings are gone.
-  await expect(page.getByRole("textbox", { name: "Decklist" })).toHaveValue("2 Sol Ring\n1 Liesa, Forgotten Archangel");
+  // The two Sol Ring rows are one card the deck runs twice, in the first printing listed.
+  await expect(page.getByRole("textbox", { name: "Decklist" })).toHaveValue("2 Sol Ring (C21) 263\n1 Liesa, Forgotten Archangel (MID) 238");
+});
+
+test("reads a CSV pasted into the decklist box as it would a file", async ({ page }) => {
+  await page.goto("/upgrade");
+  // Chulane and Sol Ring are in the mock pool and the real catalog alike.
+  await page
+    .getByRole("textbox", { name: "Decklist" })
+    .fill('Quantity,Name,Category\n1,Sol Ring,Ramp\n1,"Chulane, Teller of Tales",Commander{top}\n');
+  await page.getByRole("button", { name: "Analyze deck" }).click();
+  // The Category column names the commander: with Sol Ring taken for it, the page would ask for one instead.
+  await expect(page.getByRole("region", { name: "Recommendations" })).toBeVisible({ timeout: 60_000 });
 });
 
 test("a name search's next page continues the list rather than repeating it", async ({ request }) => {
