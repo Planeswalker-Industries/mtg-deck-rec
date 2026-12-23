@@ -308,8 +308,8 @@ describe('mock cut and votes', () => {
 
   it('imports a link from a site we fetch, named after it', async () => {
     const { apis } = await setup();
-    const r = await apis.actions.importDeckFromUrl({ url: 'https://deckstats.net/decks/42-Birds/' });
-    expect(r.ok ? [r.data.source, r.data.sourceUrl] : r.error).toEqual(['deckstats', 'https://deckstats.net/decks/42-Birds']);
+    const r = await apis.actions.importDeckFromUrl({ url: 'https://deckbox.org/sets/42/' });
+    expect(r.ok ? [r.data.source, r.data.sourceUrl] : r.error).toEqual(['deckbox', 'https://deckbox.org/sets/42']);
   });
 
   it('refuses Moxfield URLs, which are never fetched', async () => {

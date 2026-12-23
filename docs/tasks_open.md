@@ -11,12 +11,6 @@ A ticket is a `### Tnnn: Title` heading, one line `Area · note`, then what is l
 
 ## Now
 
-### T160: Import and export between sites
-
-Decks and collections · Owner, 2026-12-23: move lists between Spell Chasm and other sites without editing text or needing their APIs
-
-- [ ] **Sprint end:** review, build, e2e and tour check
-
 ### T130: Combos at 100 cards
 
 Deck journey · Owner, 2026-12-09: Combos stays when the deck is full; adding a combo card then needs a card to come out

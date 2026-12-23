@@ -303,7 +303,12 @@ test("saving a journey's result keeps the original, which the deck page compares
     .catch(() => undefined);
 
   const recs = page.getByRole("region", { name: "Recommendations" });
-  await expect(recs.getByRole("navigation", { name: "Deck upgrade steps" })).toBeVisible({ timeout: 60_000 });
+  const steps = recs.getByRole("navigation", { name: "Deck upgrade steps" });
+  // On the real catalog so few cards can read as a higher bracket than the one picked, which asks first.
+  const bracketWarning = page.getByRole("dialog", { name: /^Deck Bracket/ });
+  await expect(steps.or(bracketWarning)).toBeVisible({ timeout: 60_000 });
+  if (await bracketWarning.isVisible()) await bracketWarning.getByRole("button", { name: "Proceed" }).click();
+  await expect(steps).toBeVisible({ timeout: 60_000 });
   // The deck is short of 100, so leaving Add asks first.
   await openReview(page);
   await openCorrection(page, "Find a replacement");

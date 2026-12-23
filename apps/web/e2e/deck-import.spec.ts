@@ -81,9 +81,18 @@ test("bad lines are fixed or skipped, then Save goes through sign-in with the vi
 test("a line left out as a heading is named, an ordinary heading is not, and a skipped line joins it", async ({ page }) => {
   await importList(
     page,
-    ["Commander", "1 Chulane, Teller of Tales", "", "Ramp", "1 Sol Ring", "Cyc Rift", "1 Arcane Signet", "1 Qzxwvk", "1 Cultivate"].join(
-      "\n",
-    ),
+    [
+      "Commander",
+      "1 Chulane, Teller of Tales",
+      "",
+      "Deck",
+      "Ramp",
+      "1 Sol Ring",
+      "Cyc Rift",
+      "1 Arcane Signet",
+      "1 Qzxwvk",
+      "1 Cultivate",
+    ].join("\n"),
   );
   await page.getByRole("button", { name: "Skip 1 Qzxwvk", exact: true }).click({ timeout: READ_WAIT_MS });
   await page.getByText("2 lines skipped", { exact: true }).click({ timeout: READ_WAIT_MS });

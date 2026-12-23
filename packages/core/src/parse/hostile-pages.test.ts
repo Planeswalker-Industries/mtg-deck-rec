@@ -15,13 +15,6 @@ const fill = (unit: string, start = '', end = '') =>
 /** Pages built to make each reader start over again and again: marks repeated, tags and lists that never end. */
 const PAGES: Readonly<Record<DeckLinkSource, readonly [what: string, page: string][]>> = {
   archidekt: [['nested lists', fill('[')]],
-  deckstats: [
-    ['unclosed script tags', fill('<script ')],
-    ['scripts of another kind', fill('<script>')],
-    ['the attribute over and over', fill('<script data-page="app" ')],
-    ['the script never ends', fill('<script data-page="app">')],
-    ['nested lists', fill('[', '<script data-page="app">', '</script>')],
-  ],
   mtgtop8: [
     ['blank lines after a comment', fill('\n', '//')],
     ['comments', fill('//\n')],
@@ -51,17 +44,6 @@ const PAGES: Readonly<Record<DeckLinkSource, readonly [what: string, page: strin
     ['pieces that are no text', fill('self.__next_f.push([1,"])</script>')],
     ['a deck that never ends', fill('{', 'self.__next_f.push([1,"\\"decklist\\":', '"])</script>')],
     ['the deck over and over', fill('\\"decklist\\":{', 'self.__next_f.push([1,"', '"])</script>')],
-  ],
-  aetherhub: [
-    ['the tab over and over', fill('id="tab_full_1"')],
-    ['a tab with no end to its number', fill('1', 'id="tab_full_')],
-    ['spaces in a heading', fill(' ', 'id="tab_full_1"><h5>')],
-    ['spaces and digits in a heading', fill(' 1', 'id="tab_full_1"><h5>', '</h5>')],
-    ['unclosed headings', fill('<h5>', 'id="tab_full_1">')],
-    ['headings with no cards', fill('<h5>Main 0 cards</h5>', 'id="tab_full_1">')],
-    ['unclosed cards', fill('class="hover-imglink"', 'id="tab_full_1"><h5>Main 1 cards</h5>')],
-    ['links with no end', fill('class="hover-imglink">1<a class="cardLink" ', 'id="tab_full_1"><h5>Main 1 cards</h5>')],
-    ['one link with no end', fill('class="cardLink" ', 'id="tab_full_1"><h5>Main 1 cards</h5>class="hover-imglink">1<a ')],
   ],
   scryfall: [
     ['nested lists', fill('[')],

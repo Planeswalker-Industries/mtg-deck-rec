@@ -22,7 +22,7 @@ const nameSites = (sites: readonly ShareSite[]) => sites.map((site) => SHARE_SIT
 /** The sites a sentence has room for. The "Where is it from?" list names every one. */
 export const EXPORT_SITES_TEXT = `${nameSites(["moxfield", "archidekt", "manabox"])} and more`;
 /** The same for sites whose deck links are imported. */
-export const LINK_SITES_TEXT = `${nameSites(["archidekt", "deckstats", "deckbox"])} and more`;
+export const LINK_SITES_TEXT = `${nameSites(["archidekt", "deckbox", "scryfall"])} and more`;
 /** The line under a file picker. */
 export const IMPORT_FILE_NOTE = `${IMPORT_FILE_TYPES.slice(0, -1).join(", ")} or ${IMPORT_FILE_TYPES.at(-1)} from ${EXPORT_SITES_TEXT}.`;
 
@@ -54,10 +54,11 @@ export const IMPORT_GUIDES: Readonly<Record<ImportKind, Readonly<Partial<Record<
       note: "An average deck needs no export: paste its link here.",
     },
     tcgplayer: { steps: ["On the deck's page, open Export.", "Choose Copy Deck for MTG Arena.", PASTE_LIST] },
-    deckstats: DECK_LINK,
+    // Unconfirmed: its page draws the menus in the browser, and it blocks our requests, so no labels are named.
+    deckstats: { steps: ["Export the deck there as text.", PASTE_LIST] },
+    aetherhub: { steps: ["On the deck's page, open the Export tab and choose Text List.", "Choose Copy to Clipboard.", PASTE_LIST] },
     deckbox: DECK_LINK,
     mtgtop8: DECK_LINK,
-    aetherhub: DECK_LINK,
     scryfall: DECK_LINK,
     other: { steps: ["Export the deck as text or CSV.", "Paste the list here, or upload the file."] },
   },
@@ -69,9 +70,10 @@ export const IMPORT_GUIDES: Readonly<Record<ImportKind, Readonly<Partial<Record<
     },
     // From ManaBox's own guide.
     manabox: { steps: ["On the Collection tab, open the menu at the top right.", "Export a CSV.", UPLOAD_FILE] },
-    // Unconfirmed: both sites show a collection only to its signed-in owner, so no labels are named.
+    // Unconfirmed: these show a collection only to its signed-in owner, so no labels are named.
     mtggoldfish: { steps: ["Export your collection there as a CSV.", UPLOAD_FILE] },
     tappedout: { steps: ["Export your inventory there as a CSV.", UPLOAD_FILE] },
+    deckstats: { steps: ["Export your collection there as a CSV.", UPLOAD_FILE] },
     // From TCGplayer's help pages for its app; the website has no collection.
     tcgplayer: {
       steps: [

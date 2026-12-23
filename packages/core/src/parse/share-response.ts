@@ -23,7 +23,7 @@ const CHALLENGE_TITLES = [/<title>\s*just a moment\.\.\.\s*<\/title>/i, /<title>
  * it, and one player's words must not switch a site off for everyone.
  */
 const CHALLENGE_MARKERS = [
-  // Not "scripts/jsd/", the passive script Cloudflare adds to the ordinary pages of AetherHub and Deckstats.
+  // Not "scripts/jsd/", the passive script Cloudflare adds to a site's ordinary pages.
   /\/cdn-cgi\/challenge-platform\/(?!scripts\/jsd\/)/i,
   /\bcf[-_]chl[-_]/i,
   /cf-browser-verification/i,
