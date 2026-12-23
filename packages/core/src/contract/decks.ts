@@ -5,7 +5,12 @@ import type { Bracket, CardId, ColorIdentity, CommanderKeyId, DeckId, Finish, Is
 
 export type DeckSection = 'commander' | 'main' | 'sideboard' | 'maybeboard' | 'companion';
 
-export type LineFlag = 'alchemy_mapped' | 'fuzzy' | 'ambiguous' | 'unresolved' | 'set_mismatch';
+/**
+ * v56: `heading` marks a line that is probably a heading ("Ramp") or a token and not a card, and `ambiguous` beside it one
+ * placed where a heading would be. Both are the parser's notes to the server, which settles them: a parsed deck's lines
+ * never carry them.
+ */
+export type LineFlag = 'alchemy_mapped' | 'fuzzy' | 'ambiguous' | 'unresolved' | 'set_mismatch' | 'heading';
 
 export interface ParsedLine {
   lineNo: number;
