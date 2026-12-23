@@ -22,7 +22,9 @@ import {
   type LearnedV2Input,
   type LearnedV2Params,
 } from './learned-adds';
+import type { ScoreBreakdown } from '../contract';
 import { parseScoringConfig } from './config';
+import { byStaple } from './rank';
 import { TEST_SCORING } from './test-config';
 
 const n = LEARNED_ADD_FEATURES.length;
@@ -118,7 +120,7 @@ describe('learnedAddBreakdown', () => {
     const strong = learnedAddFeatures(input({ rates: { pop: 2, base: 0 }, affinity: 0.5 }));
     const weak = learnedAddFeatures(input({ rates: { pop: -2, base: 0 } }));
     expect(learnedLinearScore(strong, ranker())).toBeGreaterThan(learnedLinearScore(weak, ranker()));
-    const b = learnedAddBreakdown(strong, ranker());
+    const b = learnedAddBreakdown(strong, ranker(), null);
     const sum = Object.entries(b.effectiveWeights).reduce((s, [k, w]) => s + w * (b.components[k as keyof typeof b.components] ?? 0), 0);
     expect(sum).toBeCloseTo(b.total);
     expect(b.effectiveWeights.corpus).toBeGreaterThan(b.effectiveWeights.deck);
@@ -127,17 +129,54 @@ describe('learnedAddBreakdown', () => {
 
   it('calibrates monotonically onto 0–1', () => {
     const r = ranker({ calibration: { slope: 0.5, intercept: -1 } });
-    const lo = learnedAddBreakdown(learnedAddFeatures(input({ rates: { pop: -3, base: 0 } })), r).total;
-    const hi = learnedAddBreakdown(learnedAddFeatures(input({ rates: { pop: 3, base: 0 } })), r).total;
+    const lo = learnedAddBreakdown(learnedAddFeatures(input({ rates: { pop: -3, base: 0 } })), r, null).total;
+    const hi = learnedAddBreakdown(learnedAddFeatures(input({ rates: { pop: 3, base: 0 } })), r, null).total;
     expect(lo).toBeGreaterThan(0);
     expect(hi).toBeLessThan(1);
     expect(hi).toBeGreaterThan(lo);
-    expect(learnedAddBreakdown(learnedAddFeatures(input()), r).total).toBeCloseTo(1 / (1 + Math.exp(1)));
+    expect(learnedAddBreakdown(learnedAddFeatures(input()), r, null).total).toBeCloseTo(1 / (1 + Math.exp(1)));
   });
 
   it('gives no breakdown to a card nothing pushed above average', () => {
-    const b = learnedAddBreakdown(learnedAddFeatures(input({ rates: { pop: -2, base: 0 } })), ranker());
+    const b = learnedAddBreakdown(learnedAddFeatures(input({ rates: { pop: -2, base: 0 } })), ranker(), null);
     expect(Object.values(b.effectiveWeights).every((w) => w === 0)).toBe(true);
+  });
+
+  // As fitted on both live rows: the staple weight is negative, so a card printed less than average is pushed up.
+  const antiStaple = () => {
+    const base = ranker();
+    const weights = [...base.weights];
+    weights[at('staple score')] = -1;
+    const mean = [...base.mean];
+    mean[at('staple score')] = 0.5;
+    return ranker({ weights, mean });
+  };
+  const scored = (pop: number, staple: number) =>
+    learnedAddBreakdown(learnedAddFeatures(input({ rates: { pop, base: 0 }, staple })), antiStaple(), staple);
+
+  it('gives the staple score no row, and keeps the raw score at weight 0', () => {
+    const b = scored(1, 0.1);
+    expect(b.effectiveWeights.staple).toBe(0);
+    expect(b.components.staple).toBe(0.1);
+    expect(b.effectiveWeights.corpus).toBeCloseTo(1);
+    expect(b.components.corpus).toBeCloseTo(b.total);
+  });
+
+  it('gives no breakdown when the staple score alone pushed the card up, without moving its total', () => {
+    const b = scored(0, 0.1);
+    expect(b.total).toBeCloseTo(1 / (1 + Math.exp(-0.4)));
+    expect(Object.values(b.effectiveWeights).every((w) => w === 0)).toBe(true);
+    expect(b.components.staple).toBe(0.1);
+  });
+
+  it('breaks an exact tie with the wider staple first', () => {
+    // The staple weight is 0 here, so the two cards' totals are equal.
+    const [narrow, wide] = [0.1, 0.9].map((staple) => learnedAddBreakdown(learnedAddFeatures(input({ staple })), ranker(), staple)) as [
+      ScoreBreakdown,
+      ScoreBreakdown,
+    ];
+    expect(wide.total).toBe(narrow.total);
+    expect([narrow, wide].sort(byStaple)).toEqual([wide, narrow]);
   });
 });
 
@@ -274,7 +313,7 @@ describe('learned ranker v2', () => {
     const r = rankerV2();
     const at = (bracket: number) => learnedLinearScore(features2({ gameChanger: true, bracket }), r);
     expect(at(5)).toBeGreaterThan(at(2));
-    const b = learnedAddBreakdown(features2({ bracket: 5, globalBandDecksWith: [50, 50, 300, 0] }), r);
+    const b = learnedAddBreakdown(features2({ bracket: 5, globalBandDecksWith: [50, 50, 300, 0] }), r, null);
     const sum = Object.entries(b.effectiveWeights).reduce((s, [k, w]) => s + w * (b.components[k as keyof typeof b.components] ?? 0), 0);
     expect(sum).toBeCloseTo(b.total);
   });
@@ -392,7 +431,7 @@ describe('learned ranker v5 (the card grade, T131)', () => {
     const weights = new Array<number>(dims).fill(0);
     for (let j = n2; j < dims; j++) weights[j] = 1;
     const row = rankerV5({ weights });
-    const breakdown = learnedAddBreakdown(learnedAddFeatures(input({ v2: v2(), grade: GRADE }), row), row);
+    const breakdown = learnedAddBreakdown(learnedAddFeatures(input({ v2: v2(), grade: GRADE }), row), row, null);
     expect(Object.values(breakdown.effectiveWeights).every((w) => w === 0)).toBe(true);
   });
 });

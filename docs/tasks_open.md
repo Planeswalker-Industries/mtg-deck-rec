@@ -19,16 +19,6 @@ Deck journey · Owner, 2026-12-09: Combos stays when the deck is full; adding a 
 - [ ] **Full decks never reach Combos:** a deck that starts at 100 has no Add step, so Combos (inside Add) is never shown. Give full decks a way in (e.g. from Fix or Swap)
 - [ ] Add reaching 100 moves on to Combos by itself; check that hand-off once the above lands
 
-### T128: "Why this card" on learned scores
-
-Recommendations · Found 2026-12-07 reviewing zero-weight score inputs; display only, totals and ranking unchanged
-
-`learnedAddBreakdown` (`learned-adds.ts`) shows a component when its features pushed the card above the fit's average candidate, and stores the card's total in that component rather than the component's own value.
-
-- [ ] **Staple row reads backwards:** the fitted staple weight is negative on both live rows (v2 and v4), so "Widely printed: turns up in a lot of precons and reprints" shows on cards printed *less* than average (under the average staple score). Put the raw staple score in `components.staple` at weight 0 and give staple no row (`FEATURE_COMPONENT['staple score']` null)
-- [ ] **Staple tie-break reversed:** `byStaple` (`rank.ts`) reads `components.staple`, which on learned scores is the total or null, so exact ties put the less-printed card first in adds, builds and the journey (`use-deck-journey.ts`); the fix above fixes it
-- [ ] Unit tests on the breakdown with a negative-weight feature: no row for it, the raw staple score kept, `byStaple` puts the wider staple first
-
 ### T068: Recommendation latency
 
 Backend / Performance · Absorbs T039
