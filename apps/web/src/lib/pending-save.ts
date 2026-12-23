@@ -1,5 +1,6 @@
 import { readPendingSave, writePendingSave, type PendingSave } from "@mtg/core/parse";
 import { IMPORT_DECK_HREF, UPGRADE_DECK_HREF } from "@/lib/constants";
+import { pickedFromDiscover, rememberDiscoverPick } from "@/lib/discover-pick";
 
 /*
  * A deck a signed-out player asked to save, kept in this browser while they sign in (`PendingSave`). The page they saved
@@ -25,7 +26,9 @@ type SavePage = typeof UPGRADE_DECK_HREF | typeof IMPORT_DECK_HREF;
 /** Keeps the save for after sign-in and returns the sign-in page's address, which comes back to `page` to finish it. */
 export function signInToSave(save: PendingSave, page: SavePage): string {
   try {
-    localStorage.setItem(STORAGE_KEY, writePendingSave(save, Date.now()));
+    // A sign-in link may come back in another tab, which knows nothing of this one's pick.
+    const fromDiscovery = pickedFromDiscover(save.deck.commanders);
+    localStorage.setItem(STORAGE_KEY, writePendingSave({ ...save, ...(fromDiscovery ? { fromDiscovery } : {}) }, Date.now()));
   } catch {
     // Storage is blocked: the player signs in and saves again by hand.
   }
@@ -37,7 +40,9 @@ export function takePendingSave(): PendingSave | null {
   try {
     const stored = localStorage.getItem(STORAGE_KEY);
     localStorage.removeItem(STORAGE_KEY);
-    return readPendingSave(stored, Date.now());
+    const save = readPendingSave(stored, Date.now());
+    if (save?.fromDiscovery) rememberDiscoverPick(save.deck.commanders);
+    return save;
   } catch {
     return null;
   }

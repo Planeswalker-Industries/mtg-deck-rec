@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { DiscoverResult, OwnershipInput, Result } from "@mtg/core/contract";
 import { useCollectionSource, type CollectionSource } from "@/components/collection/use-collection-source";
+import { offline } from "@/lib/api/call-action";
 import { getApis } from "@/lib/api/client";
 import { reportClientError } from "@/lib/client-error-report";
 import { ownershipKey, sessionOwnership } from "@/lib/collection-ownership";
@@ -71,8 +72,8 @@ export function useDiscover(): { state: DiscoverState; retry: () => void } {
       })
       .then((result) => {
         if (id !== latest.current) return;
-        // A rate limit is a refusal, not a fault, so it opens no ticket.
-        if (!result.ok && result.error.code !== "RATE_LIMITED") {
+        // The server files its own failures; only the browser sees that it couldn't be reached.
+        if (!result.ok && result.error === offline) {
           reportClientError("discover.read", new Error(result.error.message), { code: result.error.code, context });
         }
         setAnswer({ key: wanted, result });

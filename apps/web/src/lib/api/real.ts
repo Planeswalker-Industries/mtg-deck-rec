@@ -1,7 +1,8 @@
 import type { ActionsApi, CardSummary, CatalogApi, RecsApi, Result } from "@mtg/core/contract";
 import { callAction, offline } from "./call-action";
 import { startWarmUp } from "./warm-up";
-import { countStep, pickedFromDiscover } from "@/lib/steps";
+import { pickedFromDiscover } from "@/lib/discover-pick";
+import { countStep } from "@/lib/steps";
 import { RECS_ATTEMPT_HEADER, RECS_ATTEMPTS, RECS_RETRY_DELAYS_MS } from "@/lib/constants";
 import {
   deleteCollectionAction,

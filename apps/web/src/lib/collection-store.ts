@@ -1,5 +1,5 @@
 import type { CardId, ResolvedCollectionRow, UnresolvedCollectionRow } from "@mtg/core/contract";
-import { isLaterUtcDay } from "@mtg/core/contract";
+import { isReturnVisit } from "@mtg/core/contract";
 import { BROWSER_COLLECTION_DAYS } from "@/lib/constants";
 import { countStep } from "@/lib/steps";
 
@@ -75,7 +75,7 @@ const isStoredCollection = (value: unknown): value is StoredCollection => {
   );
 };
 
-const isUncountedReturn = (collection: StoredCollection) => !collection.returnCounted && isLaterUtcDay(collection.importedAt, Date.now());
+const isUncountedReturn = (collection: StoredCollection) => !collection.returnCounted && isReturnVisit(collection.importedAt, Date.now());
 
 /**
  * Flags the record and counts the return, once. One transaction reads and writes it, so two loads at once count once

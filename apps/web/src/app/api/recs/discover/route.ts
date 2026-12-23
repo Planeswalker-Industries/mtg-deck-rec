@@ -11,6 +11,7 @@ export function POST(request: Request): Promise<Response> {
     (db, _input, collection) => getDiscover(db, collection ?? NO_COLLECTION),
     "Couldn't look through your collection. Try again in a moment.",
     {
+      bucket: "discover",
       ownershipOf: (input) => input.ownership,
       facts: ({ ownership }) => ({ ownedCards: ownership.kind === "session" ? ownership.ownedCardIds.length : 0 }),
     },

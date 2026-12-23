@@ -28,7 +28,11 @@ export function CommanderMatchItem({ match, ref }: { match: CommanderMatch; ref?
   const nameId = useId();
   const { commanders, averageDeck, signature, shortRoles, popularMissing } = match;
   return (
-    <li ref={ref} tabIndex={ref ? -1 : undefined} className="flex min-w-0 flex-col gap-3 border-t border-seam pt-4 outline-none">
+    <li
+      ref={ref}
+      tabIndex={ref ? -1 : undefined}
+      className="flex min-w-0 flex-col gap-3 border-t border-seam pt-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary"
+    >
       <CommanderPlate as="div" commanders={commanders}>
         <div className="flex min-h-28 flex-col justify-between gap-3 p-4">
           <h3 id={nameId} className={cn(SUBSECTION_TITLE, "max-w-[75%] text-(--wood-ink) text-on-art")}>

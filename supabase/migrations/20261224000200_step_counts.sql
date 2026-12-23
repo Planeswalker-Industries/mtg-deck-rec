@@ -22,7 +22,7 @@ alter table public.step_counts enable row level security;
 revoke all on public.step_counts from anon, authenticated;
 
 -- Counts one session reaching a step, today (UTC). The server calls it with the service role after the visitor's rate
--- limit; nobody else can, so a visitor can't run the numbers up from the browser. It is told whether someone is signed
+-- limit, which is all that holds down a visitor who sends counts by hand. It is told whether someone is signed
 -- in, never who.
 create function public.record_step(p_step text, p_signed_in boolean, p_from_discovery boolean)
 returns void

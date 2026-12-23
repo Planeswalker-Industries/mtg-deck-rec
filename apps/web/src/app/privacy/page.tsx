@@ -92,12 +92,12 @@ export default function PrivacyPage() {
             Each time you start a round from a pasted deck or a commander&apos;s build, we add one to a count: a site-wide count per hour,
             and, if you are signed in, a running count on your account. Nothing about the deck goes with it. We also count how far visits
             get from a collection to a saved deck: opening Discover, starting a collection import, finishing one, seeing commander matches,
-            picking a commander, finishing a build, saving a deck, and coming back on a later day to a collection kept in your browser. All
-            each count holds is the day, the step, whether the visitor was signed in, whether the commander was picked from Discover, and
-            how many visits: no account, no IP address or hash of one, no commander and no cards. A step counts once in a browser tab, or
-            twice if you do it both from Discover and on your own, unless your browser blocks storage. For accounts, we also work out from
-            dates we already keep how many came back a week or a month after their first collection import or saved deck, as numbers without
-            names. The site&apos;s admins see these counts.
+            picking a commander, finishing a build, saving a deck, and coming back on a later day (UTC, at least 12 hours on) to a
+            collection kept in your browser. All each count holds is the day, the step, whether the visitor was signed in, whether it began
+            from Discover, and how many visits: no account, no IP address or hash of one, no commander and no cards. A step counts once in a
+            browser tab, or twice if you do it both from Discover and on your own, unless your browser blocks storage. For accounts, we also
+            work out from dates we already keep how many came back a week or a month after their first collection import or saved deck, as
+            numbers without names. The site&apos;s admins see these counts.
           </Item>
           <Item term="A salted hash of your IP address">
             To stop abuse we count requests per visitor. We never store your IP address itself, only a one-way hash of it mixed with a

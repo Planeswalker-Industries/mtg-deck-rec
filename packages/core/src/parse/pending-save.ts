@@ -22,6 +22,8 @@ export interface PendingSave {
   printings?: DeckPrinting[] | undefined;
   /** Who placed the deck's cards (T135), saved with the deck. */
   placement?: DeckPlacement | undefined;
+  /** Its commander was picked from Discover: for the count of saved decks only, never sent with the save. */
+  fromDiscovery?: boolean | undefined;
 }
 
 /** A sign-in abandoned for longer than this is not picked up later out of nowhere. */
@@ -64,6 +66,7 @@ export function readPendingSave(stored: string | null, now: number): PendingSave
     // Checked by the save's own schema; a malformed list here is dropped rather than failing the save.
     ...(Array.isArray(v.printings) ? { printings: v.printings } : {}),
     ...(isDeckPlacement(v.placement) ? { placement: v.placement } : {}),
+    ...(v.fromDiscovery === true ? { fromDiscovery: true } : {}),
   };
 }
 

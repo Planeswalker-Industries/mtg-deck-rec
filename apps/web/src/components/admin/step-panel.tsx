@@ -49,7 +49,7 @@ const sessionsIn = (rows: AdminStepRow[]) => rows.reduce((sum, row) => sum + row
 
 /**
  * Sessions that reached each step from a collection to a saved deck, and who came back. Each step is counted on its
- * own, so no rate is drawn from one step to another; the return figures are the only rates.
+ * own, so no rate is drawn from one count to another; only the signed-in figures follow one group.
  */
 export function StepPanel({ className }: { className: string }) {
   const dataProvider = useDataProvider<AdminDataProvider>();
@@ -132,12 +132,14 @@ function Returns({ returns }: { returns: AdminStepCounts["returns"] }) {
     <div className="flex min-w-0 flex-col gap-3">
       <h3 className={LABEL_TITLE}>Came back, last {windowDays} days</h3>
       <div className="flex min-w-0 flex-col gap-1">
-        <Heading tip="Browser collections used on a later day, over signed-out imports: two counts, not one group. Recent imports may still return, and signing in first takes a visit out of the count.">
+        <Heading tip="Browser collections used on a later day, beside signed-out imports: two counts, not one group, so no rate. Recent imports may still return, and signing in first takes a visit out of the count.">
           Signed out
         </Heading>
         <dl className="grid w-full max-w-md grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
           <dt className="text-muted-foreground">Within 7 days</dt>
-          <dd className="text-right font-mono">{returnedOf(signedOut.returned, signedOut.imported)}</dd>
+          <dd className="text-right font-mono">
+            {signedOut.returned.toLocaleString()} returns, {signedOut.imported.toLocaleString()} imports
+          </dd>
           <dt className="text-muted-foreground">30 days</dt>
           <dd className="text-right">Not measured: a browser keeps a collection 7 days</dd>
         </dl>

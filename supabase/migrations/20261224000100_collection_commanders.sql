@@ -1,12 +1,12 @@
--- Which of the commanders a player owns their collection suits (the Discover page). Two read functions, no tables and
--- no writes. Both return facts, counts and sums; the chance a collection has of holding a card, the score, the floor and
+-- Which of the commanders a player owns their collection suits (the Discover page). Three read functions, no tables and
+-- no writes. They return facts, counts and sums; the chance a collection has of holding a card, the score, the floor and
 -- the order are @mtg/core/scoring's (discover.ts).
 --
 -- `synergy` is ours (commander_card_stats: the commander's shrunk play rate less the rate over every deck that could play
 -- the card), never EDHREC's. Lands are left out: every deck runs them, and basics are free.
 --
--- Rollback: drop both functions, then take `discover` out of app_config.scoring and `discoverParts` and
--- `matchCommanders` out of app_config.serving_limits.
+-- Rollback: drop the three functions, then take `discover` out of app_config.scoring and app_config.rate_limits, and
+-- `discoverParts` and `matchCommanders` out of app_config.serving_limits.
 
 -- floor and minShare: what `cli eval:discover` gives for a match that beats 90% of commanders set against real collections.
 update public.app_config
@@ -19,6 +19,36 @@ update public.app_config
    set value = value || '{"discoverParts": 8, "matchCommanders": 24}'::jsonb,
        updated_at = now()
  where key = 'serving_limits' and not value ?& array['discoverParts', 'matchCommanders'];
+
+-- Its own request budget: one request reads every owned commander's cards, many times what another recommendation costs.
+update public.app_config
+   set value = jsonb_set(value, '{discover}', '{"limit": 12, "windowSeconds": 60}'::jsonb),
+       updated_at = now()
+ where key = 'rate_limits' and value -> 'discover' is null;
+
+-- How many commanders serving_collection_commanders would read for a collection: the caller sizes its parts by it.
+create function public.serving_collection_commander_count(p_owned integer[])
+returns integer
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  with owned as materialized (
+    select distinct x as card_id
+    from unnest((coalesce(p_owned, '{}'::integer[]))[1:(select (value ->> 'maxEntries')::integer from public.app_config where key = 'collections')]) as x
+  )
+  select count(*)::integer
+  from public.commander_keys k
+  join owned a on a.card_id = k.commander_1
+  left join owned b on b.card_id = k.commander_2
+  join public.commander_stats s on s.commander_key_id = k.id
+  where s.deck_count >= (select (value -> 'discover' ->> 'minDecks')::integer from public.app_config where key = 'scoring')
+    and (k.commander_2 is null or b.card_id is not null)
+$$;
+
+revoke all on function public.serving_collection_commander_count(integer[]) from public;
+grant execute on function public.serving_collection_commander_count(integer[]) to anon, authenticated, service_role;
 
 -- The owned commanders (both, for a pair) with at least scoring.discover.minDecks decks, and what the collection holds of
 -- each one's cards. A large collection owns thousands, more than one statement may read inside anon's 3 seconds, so the

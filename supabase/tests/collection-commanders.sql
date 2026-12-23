@@ -25,6 +25,9 @@ reset role;
 create temp table fits as select (f ->> 0)::int as key, (f ->> 4)::int as decks, f -> 5 as bands from jsonb_array_elements(:'v'::jsonb -> 'fits') f;
 
 select chk('the owned commander and the owned pair are read', (select count(*) from fits where key in (:single_key, :pair_key)) = 2);
+select chk('the count is the commanders read', public.serving_collection_commander_count(:'ids'::integer[]) = (select count(*) from fits)
+  and public.serving_collection_commander_count('{}') = 0 and public.serving_collection_commander_count(null) = 0
+  and has_function_privilege('anon', 'public.serving_collection_commander_count(integer[])', 'execute'));
 select chk('every commander read is owned, both of a pair', not exists (
   select 1 from fits f join public.commander_keys k on k.id = f.key
   where k.commander_1 not in (select card_id from owned) or (k.commander_2 is not null and k.commander_2 not in (select card_id from owned))));

@@ -20,7 +20,8 @@ import { decklistText, type DeckExportEntry } from "@mtg/core/parse";
 import type { ShoppingLine } from "@mtg/core/shop";
 import { getApis } from "@/lib/api/client";
 import { recordShown } from "@/lib/rec-events";
-import { countStep, pickedFromDiscover } from "@/lib/steps";
+import { pickedFromDiscover } from "@/lib/discover-pick";
+import { countStep } from "@/lib/steps";
 
 /**
  * What to build: the commanders and the bracket, and, when fitting a pasted list to the collection, the list

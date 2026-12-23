@@ -24,6 +24,9 @@ export interface StepCount {
 }
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
+/** UTC days turn over in an American evening, so a visit is a return only half a day on: the same sitting never is. */
+const RETURN_GAP_MS = MS_PER_DAY / 2;
 
-/** Whether `now` falls on a later UTC day than `then` (both epoch milliseconds): what makes a visit a return. */
-export const isLaterUtcDay = (then: number, now: number): boolean => Math.floor(now / MS_PER_DAY) > Math.floor(then / MS_PER_DAY);
+/** Whether a visit at `now` is a return to what was done at `then` (epoch milliseconds): a later UTC day, half a day on. */
+export const isReturnVisit = (then: number, now: number): boolean =>
+  now - then >= RETURN_GAP_MS && Math.floor(now / MS_PER_DAY) > Math.floor(then / MS_PER_DAY);

@@ -13,8 +13,9 @@ import {
 import { createAuthClient } from "./auth";
 import { fetchCardsById, toCardSummary } from "./cards";
 import { loadTwinGroups } from "./collection-availability";
-import { loadRoleTargets } from "./recs";
+import { loadRoleTargets, NotFoundError } from "./recs";
 import { loadScoringConfig } from "./scoring-config";
+import { MISSING_FUNCTION } from "./steps";
 import type { PublicClient } from "./supabase";
 
 /** Commanders returned: two screens of six. Past a dozen the list is a catalog, not a suggestion. */
@@ -27,10 +28,10 @@ const SIGNATURE_CARDS = 5;
 const SIGNATURE_READ = 2 * SIGNATURE_CARDS;
 const POPULAR_MISSING = 10;
 /**
- * Owned cards per part of the read. A part of this size takes about a quarter of a second locally; signed-out
+ * Commanders per part of the read: a part of this size takes about a quarter of a second locally, and signed-out
  * statements stop at 3 seconds. The database holds the number of parts to `serving_limits.discoverParts`.
  */
-const OWNED_PER_PART = 1_500;
+const COMMANDERS_PER_PART = 150;
 const MAX_PARTS = 8;
 
 /** Bands `serving_collection_commanders` cuts cards into. */
@@ -85,15 +86,19 @@ export function shortRolesOf(
 }
 
 /** Every owned commander's fit, read in parts at once so that no statement runs long. */
-async function readFits(db: PublicClient, covered: readonly number[]): Promise<{ fits: CollectionFit[]; pool: OwnedPool[] }> {
-  const parts = Math.min(MAX_PARTS, Math.max(1, Math.ceil(covered.length / OWNED_PER_PART)));
+async function readFits(
+  db: PublicClient,
+  covered: readonly number[],
+  commanders: number,
+): Promise<{ fits: CollectionFit[]; pool: OwnedPool[] }> {
+  const parts = Math.min(MAX_PARTS, Math.ceil(commanders / COMMANDERS_PER_PART));
   const results = await Promise.all(
     Array.from({ length: parts }, (_, part) =>
       db.rpc("serving_collection_commanders", { p_owned: [...covered], p_part: part, p_parts: parts }),
     ),
   );
   const values = results.map(({ data, error }) => {
-    if (error) throw new Error(`Loading a collection's commanders failed: ${error.message}`);
+    if (error) throw readFailed("Loading a collection's commanders", error);
     return data as unknown as CommandersValue;
   });
   return {
@@ -102,6 +107,12 @@ async function readFits(db: PublicClient, covered: readonly number[]): Promise<{
     pool: (values[0]?.pool ?? []).map(([identity, band, cards, owned]) => ({ identity, band, cards, owned })),
   };
 }
+
+/** A database without Discover yet (this app deployed before its migration, as previews are) is no fault to file. */
+const readFailed = (what: string, error: { code: string; message: string }): Error =>
+  error.code === MISSING_FUNCTION ? new NotFoundError(NOT_SET_UP) : new Error(`${what} failed: ${error.message}`);
+
+const NOT_SET_UP = "Discover isn't available yet. Build works with your collection meanwhile.";
 
 const commandersKey = (ids: readonly number[]) => [...ids].sort((a, b) => a - b).join("+");
 
@@ -134,16 +145,21 @@ export function pickMatches(ranked: readonly RankedFit[], built: ReadonlySet<str
  * their cards' rows once those are read.
  */
 export async function getDiscover(db: PublicClient, collection: CollectionCopies): Promise<DiscoverResult> {
-  const [twins, scoring, targets, saved] = await Promise.all([
+  const ownedIds = [...collection.owned].filter(([, copies]) => copies > 0).map(([id]) => id);
+  if (ownedIds.length === 0) return { matches: [], built: [], considered: 0 };
+  const [twins, scoring, targets, saved, counted] = await Promise.all([
     loadTwinGroups(db),
     loadScoringConfig(),
     loadRoleTargets(db),
     savedCommanders(),
+    db.rpc("serving_collection_commander_count", { p_owned: ownedIds }),
   ]);
-  if (!scoring.discover) throw new Error("app_config.scoring has no discover settings.");
+  if (counted.error) throw readFailed("Counting a collection's commanders", counted.error);
+  if (!scoring.discover) throw new NotFoundError(NOT_SET_UP);
+  if (counted.data === 0) return { matches: [], built: [], considered: 0 };
   const settings: DiscoverSettings = scoring.discover;
   const covered = cardsCovered(collection.owned, twins);
-  const { fits, pool } = await readFits(db, covered);
+  const { fits, pool } = await readFits(db, covered, counted.data);
   // A twin standing in for a commander is not that commander.
   const owned = fits.filter((fit) => fit.commanders.every((id) => (collection.owned.get(id) ?? 0) > 0));
   const picked = pickMatches(rankCommanderFits(owned, pool, settings), saved);
@@ -156,7 +172,7 @@ export async function getDiscover(db: PublicClient, collection: CollectionCopies
     p_signature: SIGNATURE_READ,
     p_popular: POPULAR_MISSING,
   });
-  if (error) throw new Error(`Loading the matches' cards failed: ${error.message}`);
+  if (error) throw readFailed("Loading the matches' cards", error);
   const details = new Map(
     Object.entries((data ?? {}) as unknown as Record<string, MatchDetails>).map(([key, value]) => [Number(key), value]),
   );

@@ -10,6 +10,6 @@ export type * from './transport';
 export type * from './commander-requests';
 export type * from './client-errors';
 export type * from './shop';
-export { isLaterUtcDay, PLAYER_STEPS } from './steps';
+export { isReturnVisit, PLAYER_STEPS } from './steps';
 export type * from './steps';
 export { CONTRACT_VERSION } from './version';

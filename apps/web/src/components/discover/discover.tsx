@@ -13,16 +13,7 @@ import { PageHero } from "@/components/ui/page-hero";
 import { Sheet, SHEET_STACK } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { BROWSER_COLLECTION_DAYS } from "@/lib/collection-store";
-import {
-  BUILD_DECK_HREF,
-  DISCOVER_HREF,
-  DISCOVER_IMPORT_HREF,
-  PAGE_TITLE,
-  SEAL_BUTTON,
-  SECTION_TITLE,
-  SUBSECTION_TITLE,
-  TEXT_LINK,
-} from "@/lib/constants";
+import { BUILD_DECK_HREF, DISCOVER_HREF, DISCOVER_IMPORT_HREF, PAGE_TITLE, SEAL_BUTTON, SECTION_TITLE, TEXT_LINK } from "@/lib/constants";
 import { COLLECTION_VISTA } from "@/lib/landing-art";
 import { countStep } from "@/lib/steps";
 import { useIsClient } from "@/lib/use-is-client";
@@ -219,8 +210,9 @@ function Results({ result, source, topdeck }: { result: DiscoverResult; source: 
           </Group>
         ) : (
           <Group heading="No distinctive matches yet">
-            <p className="text-muted-foreground">Your cards don&apos;t point clearly to one commander. You can still build any of them.</p>
-            <h3 className={SUBSECTION_TITLE}>Closest matches</h3>
+            <p className="text-muted-foreground">
+              Your cards don&apos;t point clearly to one commander. These are the closest, and you can build any of them.
+            </p>
             <Matches label="Closest matches" matches={closest} focusAt={focusAt} />
             {more}
           </Group>

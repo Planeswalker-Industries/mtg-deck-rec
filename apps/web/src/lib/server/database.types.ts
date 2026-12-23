@@ -3512,6 +3512,10 @@ export type Database = {
           isSetofReturn: true
         }
       }
+      serving_collection_commander_count: {
+        Args: { p_owned: number[] }
+        Returns: number
+      }
       serving_collection_commanders: {
         Args: { p_owned: number[]; p_part?: number; p_parts?: number }
         Returns: Json

@@ -4,14 +4,18 @@ import { useEffect, useRef } from "react";
 import { getApis } from "@/lib/api/client";
 import { clearCollection, loadCollection } from "@/lib/collection-store";
 import { withCollectionWrite } from "@/lib/collection-lock";
-import { setBrowserMoveFailed } from "./use-collection-source";
+import { notifyCollectionChanged, setBrowserMoveFailed } from "./use-collection-source";
 import { reportClientError } from "@/lib/client-error-report";
 import { MAX_COLLECTION_ROWS_PER_CALL } from "@mtg/core/schemas";
 
 async function moveToAccount() {
   // Read inside the lock: a replacement committed in another tab first has already removed the browser copy.
   const local = await loadCollection();
-  if (!local || local.rows.length === 0) return;
+  if (!local || local.rows.length === 0) {
+    // Another tab moved it: this page may still be waiting for the move it saw coming.
+    notifyCollectionChanged();
+    return;
+  }
 
   let importId: string | null = null;
   for (let start = 0; start < local.rows.length; start += MAX_COLLECTION_ROWS_PER_CALL) {
