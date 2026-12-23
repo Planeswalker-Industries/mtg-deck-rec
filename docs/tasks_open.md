@@ -15,9 +15,6 @@ A ticket is a `### Tnnn: Title` heading, one line `Area · note`, then what is l
 
 Decks and collections · Owner, 2026-12-23: move lists between Spell Chasm and other sites without editing text or needing their APIs
 
-- [ ] **Export formats:** one format per destination, each accepted by the real site
-- [ ] **Export menu:** pick where a deck or collection is going
-- [ ] **Import on My decks:** save a deck from another site without the upgrade steps
 - [ ] **Sprint end:** review, build, e2e and tour check
 
 ### T130: Combos at 100 cards

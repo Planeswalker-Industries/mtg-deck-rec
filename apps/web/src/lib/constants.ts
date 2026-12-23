@@ -33,6 +33,8 @@ export const DECK_BAR_HEIGHT_VAR = "--deck-bar-height";
  */
 export const BUILD_DECK_HREF = "/build";
 export const UPGRADE_DECK_HREF = "/upgrade";
+/** My decks' import: a deck from another site goes to a saved deck without the upgrade steps. */
+export const IMPORT_DECK_HREF = "/decks/import";
 export const DECK_TOOL_PARAM = "tool";
 export const DECK_TOOL_BUILD = "build";
 export const DECK_TOOL_UPGRADE = "upgrade";
@@ -145,7 +147,7 @@ export const HINT_TEXT = `underline decoration-primary decoration-dotted decorat
 export const TIP_TEXT = "underline decoration-foreground/60 decoration-dotted decoration-2 underline-offset-4";
 
 /**
- * An icon action (Undo, Start over, Copy, Download, Sort): a ghost button with its icon over its word, so the name shows
+ * An icon action (Undo, Start over, Copy, Export, Sort): a ghost button with its icon over its word, so the name shows
  * without a hover or a tap that would also act (T102; every icon action, owner 2026-12-10). One touch target tall. For
  * `<Button variant="ghost">`.
  */

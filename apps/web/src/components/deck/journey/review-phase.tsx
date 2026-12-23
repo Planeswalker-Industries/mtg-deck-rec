@@ -1,21 +1,20 @@
 "use client";
 
 import { useId, useState, type ReactNode } from "react";
-import { ChevronDown, Download } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import { COMMANDER_DECK_SIZE } from "@mtg/core/commander";
 import type { CardId, CardSummary, StatChoice, StatChoices } from "@mtg/core/contract";
 import { CURVE_LINE, deckDiff, deckStats, type DeckStatsReport, type FixBlock } from "@mtg/core/journey";
 import { groupDeck, type DeckEntry } from "@mtg/core/scoring";
 import { cn } from "cn";
-import { CopyDecklistButton } from "@/components/decks/deck-export";
+import { DeckExport } from "@/components/decks/deck-export";
 import { ShoppingList } from "@/components/decks/shopping-list";
 import { BuyButtons, CartTotal, type BuySaveState } from "@/components/decks/buy-buttons";
 import type { ShoppingCart } from "@/components/decks/use-shopping-cart";
 import { CardPlate } from "@/components/cards/card-plate";
 import { PageTour } from "@/components/tour/page-tour";
 import { Button } from "@/components/ui/button";
-import { PHONE_HIT_AREA, TEXT_LINK, LABEL_TITLE, SECTION_TITLE, FOCUS_RING, LABELLED_ICON } from "@/lib/constants";
-import { deckFileName, downloadText } from "@/lib/deck-download";
+import { PHONE_HIT_AREA, TEXT_LINK, LABEL_TITLE, SECTION_TITLE, FOCUS_RING } from "@/lib/constants";
 import { formatAsOf } from "@/lib/format";
 import { byCost, groupHeading } from "../deck-group-id";
 import { FinishScore, Mark } from "../deck-stats/level";
@@ -168,7 +167,7 @@ export function roundInIds(journey: DeckJourney): CardId[] {
 
 /**
  * Finish: the round's result, shown rather than told. The round's Undo and Start over come first, then "Deck Complete!"
- * with the card count (owner, 2026-11-24) and the Copy and Download symbols on its line; saving is the tab row's Save.
+ * with the card count (owner, 2026-11-24) and Copy and Export on its line; saving is the tab row's Save.
  * Under it, when there are cards to buy, the cart total and Buy on
  * TCGplayer (or, when the collection supplies every card, the upgrades worth buying and their Buy) (T102). Then one Deck stats sheet: the deck's
  * value before and after (with a collection), each stat line as a ring from where the round started to where it ends
@@ -338,7 +337,7 @@ export function ReviewPhase({
           <RoundControls canUndo={journey.canUndo} onUndo={journey.undo} onStartOver={journey.restart} tour={TOUR} />
         </div>
         {/*
-          Copy and Download sit on the heading's line (owner, 2026-12-10). One line at 390 px: the count drops under the
+          Copy and Export sit on the heading's line (owner, 2026-12-10). One line at 390 px: the count drops under the
           heading rather than the buttons under it.
         */}
         <div className="flex items-center justify-between gap-1 sm:gap-2">
@@ -356,20 +355,13 @@ export function ReviewPhase({
             </span>
           </div>
           {/* Icon over word, as Undo and Start over (owner, 2026-12-10). */}
-          <div data-tour={`${TOUR}.export`} className="flex shrink-0 gap-1">
-            <CopyDecklistButton text={journey.resultText} iconOnly disabled={blocked} />
-            <Button
-              type="button"
-              variant="ghost"
-              className={LABELLED_ICON}
+          <div data-tour={`${TOUR}.export`} className="shrink-0">
+            <DeckExport
+              entries={journey.resultEntries()}
+              text={journey.resultText}
+              commanders={deck.commanders.map((id) => journey.cards.get(id)?.name)}
               disabled={blocked}
-              aria-label="Download text"
-              title="Download text"
-              onClick={() => downloadText(journey.resultText(), deckFileName(deck.commanders.map((id) => journey.cards.get(id)?.name)))}
-            >
-              <Download aria-hidden />
-              Download
-            </Button>
+            />
           </div>
         </div>
         {overBy > 0 && (

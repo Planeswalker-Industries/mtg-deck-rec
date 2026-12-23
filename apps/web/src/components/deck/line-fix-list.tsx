@@ -26,11 +26,11 @@ const SECTION_LABELS: Record<DeckSection, string | null> = {
   maybeboard: "Maybeboard",
 };
 
-const guessesFor = ({ resolution }: ResolvedLine): CardSummary[] =>
-  (resolution.status === "unresolved" ? resolution.suggestions : resolution.status === "ambiguous" ? resolution.options : []).slice(
-    0,
-    MAX_SUGGESTIONS,
-  );
+/** The closest cards, each once: a two-faced card can match by its whole name and by a face's. */
+function guessesFor({ resolution }: ResolvedLine): CardSummary[] {
+  const cards = resolution.status === "unresolved" ? resolution.suggestions : resolution.status === "ambiguous" ? resolution.options : [];
+  return cards.filter((card, i) => cards.findIndex(({ id }) => id === card.id) === i).slice(0, MAX_SUGGESTIONS);
+}
 
 /**
  * The lines of a decklist that matched no card: each with its closest cards to tap and Skip, and Skip all for the rest.
@@ -41,6 +41,7 @@ export function LineFixList({
   lines,
   onSettled,
   outdated = false,
+  outdatedNote = "You edited the decklist. Analyze it again.",
 }: {
   /** The lines that matched no card. */
   lines: readonly ResolvedLine[];
@@ -48,6 +49,8 @@ export function LineFixList({
   onSettled: (fixes: LineFixes) => Promise<boolean>;
   /** The list these lines came from was edited since, so a choice here would undo the edit. */
   outdated?: boolean;
+  /** What to do then, in the words of the button that reads the list. */
+  outdatedNote?: string;
 }) {
   const headingId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
@@ -102,9 +105,7 @@ export function LineFixList({
         {announcement}
       </p>
       {left.length > 0 && (
-        <p className="text-sm text-muted-foreground">
-          {outdated ? "You edited the decklist. Analyze it again." : "Tap the right card, or skip the line."}
-        </p>
+        <p className="text-sm text-muted-foreground">{outdated ? outdatedNote : "Tap the right card, or skip the line."}</p>
       )}
       <ul ref={list} className="flex flex-col divide-y divide-seam">
         {shown.map((resolved) => {

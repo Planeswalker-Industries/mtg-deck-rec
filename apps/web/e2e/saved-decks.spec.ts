@@ -172,6 +172,24 @@ test("a saved deck has its own page, and hiding it keeps strangers out", async (
   expect(csv.split("\r\n")[0]).toBe("Quantity,Name,Set code,Collector number,Board");
   expect(csv).toMatch(/,commander\r\n/);
   expect(csv).toContain("Sol Ring");
+  // A site's list comes from the same address; an unknown destination is refused.
+  const siteUrl = `${url}/export?format=moxfield`;
+  const siteList = await stranger.request.get(siteUrl);
+  expect(siteList.status()).toBe(200);
+  expect(siteList.headers()["cache-control"]).toContain("no-store");
+  expect(await siteList.text()).toMatch(/^Commander\n1 /);
+  expect((await stranger.request.get(`${url}/export?format=other`)).status()).toBe(400);
+
+  // Export copies for a site and offers the way there, without opening it.
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.getByRole("button", { name: "Export decklist" }).click();
+  await page.getByRole("menuitem", { name: /^Moxfield/ }).click();
+  const notice = page.getByRole("status").filter({ hasText: "Copied for Moxfield" });
+  await expect(notice).toBeVisible();
+  await expect(notice.getByRole("link", { name: "Open Moxfield" })).toHaveAttribute("target", "_blank");
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/^Commander\r?\n1 /);
+  await notice.getByRole("button", { name: "Dismiss" }).click();
+  await expect(notice).toBeHidden();
 
   // Its link preview names the deck and shows its plate.
   const deckName = (await page.locator("#deck-heading").innerText()).trim();
@@ -194,6 +212,7 @@ test("a saved deck has its own page, and hiding it keeps strangers out", async (
   expect(leaked).not.toContain("Sol Ring");
   // The download goes with the page.
   expect((await stranger.request.get(exportUrl)).status()).toBe(404);
+  expect((await stranger.request.get(siteUrl)).status()).toBe(404);
   await stranger.close();
   // Nor its name through the link preview. A hidden deck 404s in proxy.ts, so its head is the not-found page's.
   await crawlerPage.goto(url);

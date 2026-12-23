@@ -3,6 +3,7 @@
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import type { Route } from "next";
+import { usePathname } from "next/navigation";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { buttonVariants } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -80,6 +81,7 @@ export function ImportGuide({
 }
 
 function Advice({ advice: { title, steps, note, goTo } }: { advice: ImportAdvice }) {
+  const pathname = usePathname();
   return (
     <Alert>
       <AlertTitle className="font-semibold">{title}</AlertTitle>
@@ -95,7 +97,10 @@ function Advice({ advice: { title, steps, note, goTo } }: { advice: ImportAdvice
         )}
         {note && <span>{note}</span>}
         {goTo && (
-          <Link href={goTo.href as Route} className={buttonVariants({ size: "sm", variant: "outline", className: "no-underline!" })}>
+          <Link
+            href={(goTo.comesBack ? `${goTo.href}?next=${encodeURIComponent(pathname)}` : goTo.href) as Route}
+            className={buttonVariants({ size: "sm", variant: "outline", className: "no-underline!" })}
+          >
             {goTo.label}
           </Link>
         )}

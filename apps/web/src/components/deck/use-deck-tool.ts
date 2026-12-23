@@ -9,10 +9,8 @@ import type {
   DeckBudget,
   DeckId,
   DeckInput,
-  ImportDeckUrlResult,
   OwnershipInput,
   OwnershipMode,
-  ParseDeckResult,
   RecContext,
   ResolvedLine,
   Result,
@@ -22,7 +20,7 @@ import type {
   SwapResult,
 } from "@mtg/core/contract";
 import { defaultIncludeGameChangers, isTournament, needsCommanderPick } from "@mtg/core/commander";
-import { applyLineFixes, decklistFromFile, decklistOf, skippedLines, withCommanders, type LineFixes } from "@mtg/core/parse";
+import { applyLineFixes, decklistOf, skippedLines, withCommanders, type LineFixes } from "@mtg/core/parse";
 import {
   NO_PLACEMENT,
   appListed as appListedPlacement,
@@ -43,6 +41,7 @@ import { getApis } from "@/lib/api/client";
 import { ANY_DEFAULT_BUDGET, readBudgetPref } from "@/lib/budget-prefs";
 import { displayName } from "@/lib/cards";
 import { DEFAULT_START_BRACKET } from "@/lib/constants";
+import { readDecklist, type ImportedFrom } from "@/lib/read-decklist";
 import { clearSavedDeck, loadSavedDeck, saveDeck, updateSavedDeck, type SavedDeck } from "@/lib/saved-deck";
 import { SAMPLE_DECKLIST } from "@/lib/sample-deck";
 
@@ -63,14 +62,6 @@ const toAsync = <T>(r: Result<T>): Async<T> => (r.ok ? { status: "ready", data: 
  * cuts aren't asked for and the cut state stays idle; the Swap step asks for its own.
  */
 const hasCutStep = (deck: DeckInput) => phasesFor(deckSize(deck)).includes("cut");
-
-/** A lone link in the decklist box is imported instead of parsed. */
-const DECK_LINK = /^https?:\/\/\S+$/i;
-
-export interface ImportedFrom {
-  source: ImportDeckUrlResult["source"];
-  url: string;
-}
 
 /** What a submit produced: whether the decklist parsed, and the analysis when every line resolved. */
 export interface SubmitOutcome {
@@ -565,20 +556,13 @@ export function useDeckTool(
     if (replay?.competitive !== undefined) trackCompetitive(replay.competitive);
     setRestored(null);
     setParse({ status: "loading" });
-    // An export pasted into the box reads as it would from a file; a decklist comes back as it was.
-    const deckText = decklistFromFile(replay?.text ?? text);
-    const input = deckText.trim();
-    const { actions } = getApis();
-    const r: Result<ParseDeckResult | ImportDeckUrlResult> = DECK_LINK.test(input)
-      ? await actions.importDeckFromUrl({ url: input })
-      : await actions.parseDeck({ text: deckText });
+    const r = await readDecklist(replay?.text ?? text);
     if (!r.ok) {
       setParse({ status: "error", message: r.error.message });
       return { parsed: false, analysis: null };
     }
-    const wasImported = "sourceUrl" in r.data;
-    const source = "sourceUrl" in r.data ? { source: r.data.source, url: r.data.sourceUrl } : (replay?.importedFrom ?? null);
-    const finalText = wasImported ? decklistOf(r.data.lines) : deckText;
+    const source = r.data.importedFrom ?? replay?.importedFrom ?? null;
+    const finalText = r.data.text;
     // A deck from the box aims for the start form's Bracket; a deck the tool replays keeps the one it had.
     const bracket = replay !== undefined ? replay.bracketOverride : startBracket;
 
