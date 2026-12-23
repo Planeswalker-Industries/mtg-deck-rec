@@ -2,6 +2,7 @@ import {
   CRAWLER_UA,
   FIX_MOVE,
   expect,
+  fillDecklist,
   headMeta,
   openCorrection,
   swapOut,
@@ -288,13 +289,12 @@ test("saving a journey's result keeps the original, which the deck page compares
 
   // A short Chulane deck with one off-colour card, which Review's correction trades out.
   await page.goto("/upgrade");
-  await page
-    .getByRole("textbox", { name: "Decklist" })
-    .fill(
-      ["Commander", "1 Chulane, Teller of Tales", "", "Deck", "1 Sol Ring", "1 Arcane Signet", "1 Lightning Bolt", "1 Command Tower"].join(
-        "\n",
-      ),
-    );
+  await fillDecklist(
+    page,
+    ["Commander", "1 Chulane, Teller of Tales", "", "Deck", "1 Sol Ring", "1 Arcane Signet", "1 Lightning Bolt", "1 Command Tower"].join(
+      "\n",
+    ),
+  );
   await page.getByRole("button", { name: "Analyze deck" }).click();
   await page
     .getByRole("dialog")
