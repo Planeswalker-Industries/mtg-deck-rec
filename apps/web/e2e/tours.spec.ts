@@ -15,6 +15,7 @@ import {
   openCorrection,
   openReview,
   openSwap,
+  skipCollectionOffer,
   swipe,
   test,
   toDeckbuilder,
@@ -732,6 +733,7 @@ test.describe("tours follow the account", () => {
 
     const other = await browser.newContext({ storageState: { cookies: [], origins: [] } });
     const phone = await other.newPage();
+    await skipCollectionOffer(phone);
     await page.waitForTimeout(NEXT_CODE_WAIT_MS);
     await signIn(phone, request, player, "/account");
     await settled(phone);
@@ -760,6 +762,7 @@ test.describe("tours follow the account", () => {
 
     const other = await browser.newContext({ storageState: { cookies: [], origins: [] } });
     const phone = await other.newPage();
+    await skipCollectionOffer(phone);
     await page.waitForTimeout(NEXT_CODE_WAIT_MS);
     await signIn(phone, request, player, "/account");
     await expect(tutorials(phone)).not.toBeChecked({ timeout: PAGE_WAIT_MS });
