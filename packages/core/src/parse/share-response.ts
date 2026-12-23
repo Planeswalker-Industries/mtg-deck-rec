@@ -1,10 +1,10 @@
 /**
- * Share-link imports fetch a deck or collection link a user pasted (Archidekt, ManaBox, Moxfield, TCGplayer, ...).
+ * Share-link imports fetch a deck or collection link a user pasted (`DECK_SITES` lists the sites).
  * These helpers classify what came back, so a bot-protection block can switch that site's imports off instead of
  * being retried or worked around.
  */
 
-export type ShareResponseKind = 'ok' | 'bot_blocked' | 'not_public' | 'not_found' | 'rate_limited' | 'unavailable';
+export type ShareResponseKind = 'ok' | 'bot_blocked' | 'not_public' | 'not_found' | 'moved' | 'rate_limited' | 'unavailable';
 
 export interface ShareResponseFacts {
   status: number;
@@ -17,7 +17,8 @@ export interface ShareResponseFacts {
 
 /** Text that only appears on bot-protection challenge or block pages. */
 const CHALLENGE_MARKERS = [
-  /\/cdn-cgi\/challenge-platform\//i,
+  // Not "scripts/jsd/", the passive script Cloudflare adds to the ordinary pages of AetherHub and Deckstats.
+  /\/cdn-cgi\/challenge-platform\/(?!scripts\/jsd\/)/i,
   /\bcf[-_]chl[-_]/i,
   /<title>\s*just a moment\.\.\.\s*<\/title>/i,
   /<title>\s*attention required!\s*\|\s*cloudflare\s*<\/title>/i,
@@ -51,5 +52,19 @@ export function classifyShareResponse(facts: ShareResponseFacts): ShareResponseK
   if (status === 400 && expects === 'json' && !unusualFormat) return 'not_found';
   if (status === 429) return 'rate_limited';
   if (status >= 200 && status < 300) return 'ok';
+  // A redirect, which is never followed: the deck was renamed, or the site sends a private one to its sign-in page.
+  if (status >= 300 && status < 400) return 'moved';
   return 'unavailable';
+}
+
+const CHARSET = /charset\s*=\s*"?([^";\s]+)/i;
+
+/** A response's text in the encoding it names: MTGTop8 sends Latin-1, where "Lim-Dûl's Vault" isn't valid UTF-8. */
+export function decodeShareBody(bytes: ArrayBuffer | Uint8Array, contentType: string | null): string {
+  try {
+    return new TextDecoder(CHARSET.exec(contentType ?? '')?.[1] ?? 'utf-8').decode(bytes);
+  } catch {
+    // A label no decoder knows.
+    return new TextDecoder().decode(bytes);
+  }
 }

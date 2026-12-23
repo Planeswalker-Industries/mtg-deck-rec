@@ -74,6 +74,11 @@ export function archidektExportPage(body: unknown): ArchidektExportPage | null {
   };
 }
 
+/** Whether a collection's first export page says it holds nothing: a header row at most, and no page after it. */
+export function isEmptyExport({ csv, totalRows, more }: ArchidektExportPage): boolean {
+  return !more && (totalRows === 0 || splitFirstLine(csv)[1].trim() === '');
+}
+
 /**
  * Joins export pages into one CSV. Every page repeats the header row; only the first keeps it, so the result reads
  * as one file. A later page whose first line is *not* that header is kept whole rather than losing a card.

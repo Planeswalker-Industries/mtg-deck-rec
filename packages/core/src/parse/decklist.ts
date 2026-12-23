@@ -210,8 +210,8 @@ export interface ParseDecklistResult {
 export interface ParseDecklistOptions {
   /**
    * A Commander header with no card under it means the list names none, so the first card is not taken as it: the player
-   * is asked. `applyLineFixes` leaves one when the commander's line is skipped. Off for the corpus's lists, which have
-   * nobody to ask.
+   * is asked. `applyLineFixes` leaves one when the commander's line is skipped, and `linkedDecklist` when a
+   * site marks none. Off for the corpus's lists, which have nobody to ask.
    */
   askForCommander?: boolean;
 }
