@@ -111,24 +111,18 @@ function Opening({ state, retry }: { state: DiscoverState; retry: () => void }) 
           </Button>
         </div>
       )}
-      {state.status === "ready" && <NothingToShow considered={state.result.considered} />}
+      {state.status === "ready" && <NothingToShow />}
     </PageHero>
   );
 }
 
-/**
- * An answer with no commander in it: none owned has enough decks to compare, or the ones compared hold no more of their
- * cards than chance would give. Either way the player can build all the same.
- */
-function NothingToShow({ considered }: { considered: number }) {
+/** The player owns no commander with enough decks to compare. They can build all the same. */
+function NothingToShow() {
   return (
     <div className="flex flex-col gap-3">
-      <h2 className={SECTION_TITLE}>{considered === 0 ? "No commanders to compare yet" : "No distinctive matches yet"}</h2>
+      <h2 className={SECTION_TITLE}>No commanders to compare yet</h2>
       <p className="text-muted-foreground">
-        {considered === 0
-          ? "None of the commanders in your collection has enough decks to compare."
-          : "Your cards don't point to one of your commanders yet."}{" "}
-        Import more of your cards, or build around any commander.
+        None of the commanders in your collection has enough decks to compare. Import more of your cards, or build around any commander.
       </p>
       <div className="flex flex-wrap items-center gap-2">
         <Link href={DISCOVER_IMPORT_HREF} className={`${SEAL_BUTTON} max-sm:w-full`}>

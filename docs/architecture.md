@@ -85,7 +85,13 @@ ranks in TypeScript with `@mtg/core/scoring`.
 | `swap` | `serving_swap_candidates`, `serving_deck_affinity`, `serving_cards` | `rankSwaps`, with `swapGuard` (which reads `serving_deck_combos`) as its bracket check | `scoring` alone; with `ease.enabled`, `learned_ranker_deck` + EASE, scored without the outgoing card |
 | `fix` | as `add` | `rankCuts`, `rankAdds`, `fixPool` | `scoring` alone; with `ease.enabled`, `learned_ranker_deck` + EASE |
 | `build` | `serving_build_pool`, `serving_cards` | `buildDeck` (`scoring/build.ts`) | `scoring.build.scorer` per mode (collection, all cards); `learned_ranker` |
+| `discover` | `serving_collection_commanders` (in parts at once), `serving_commander_matches`, the cards' rows | `rankCommanderFits` (`scoring/discover.ts`) | `scoring.discover` |
 | `upgrades` | the `cut` step, then each weak card's cached `swap` (two rounds) | `pickUpgrades` (`@mtg/core/shop`) | as `cut` and `swap` |
+
+`discover` takes a collection and no deck, so it runs under `handleOwnedRequest`, the flow `handleRecsRequest` is built on,
+and it reads in three rounds, not one: which commanders to show is known only once every owned one is ranked. Its page
+(`components/discover/`) links each match to Build with `collection=on`. `cli eval:discover` measures the ranking and
+derives `scoring.discover`'s numbers.
 
 `selectDeckScoring` (`lib/server/scoring-config.ts`) picks the row for Add, Swap and Fix and falls back to the base
 learned row, with an error ticket, when the EASE settings don't match. The settings are cached per server instance for
@@ -109,7 +115,7 @@ broken; every caller then reads Postgres instead. Card search, card and commande
 | `schemas` (`contract/schemas.ts`) | The zod schemas for every network input |
 | `formats/commander/` | Commander rules: colour identity, eligibility, partners and companions, brackets, deck validation |
 | `parse/` | Decklist and collection parsers and exporters for each site and file format. `deck-links.ts` says what a pasted link is (`shareLink`) and holds the sites decks are fetched from (`DECK_SITES`), each with its reader; the web app's `lib/server/share-import.ts` makes the request. `pending-save.ts` is a new deck's save, sent at once or kept in the browser through sign-in |
-| `scoring/` | Ranking for every step (`rank.ts`), Build (`build.ts`), learned and EASE scores, budgets, stat targets, the evaluation metrics |
+| `scoring/` | Ranking for every step (`rank.ts`), Build (`build.ts`), the commanders a collection suits (`discover.ts`), learned and EASE scores, budgets, stat targets, the evaluation metrics |
 | `journey/` | The deck journey's state (Fix, room, mana base, deck stats, Assemble, the builder) and the words for a change: what it means, Review's verdict and issues, removal coverage (mass removal told apart by kind from rules text, `sweepers.ts`), Deck impact, comparison sentences, why a correction's card is part of its problem (`correction-reason.ts`). Phase `fix` is Review on screen, phase `review` is Finish |
 | `collection/` | Ownership, availability, coverage and shortfall against a collection |
 | `search/` | The search API client, documents and aliases |

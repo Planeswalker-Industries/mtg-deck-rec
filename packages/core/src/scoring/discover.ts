@@ -85,7 +85,7 @@ export function fitScore(fit: CollectionFit, chance: ByBand): number {
 }
 
 /**
- * The commanders whose cards the collection holds more of than chance, best first, those that stand out marked. Each commander card appears once, whichever side of a pair it is on, so one
+ * The owned commanders, best match first, those that stand out marked. None is left out: any of them can be built. Each commander card appears once, whichever side of a pair it is on, so one
  * popular partner can't fill the list with its pairings. Ties go to the commander with more decks, then the lower key.
  */
 export function rankCommanderFits(fits: readonly CollectionFit[], pool: readonly OwnedPool[], settings: DiscoverSettings): RankedFit[] {
@@ -102,8 +102,6 @@ export function rankCommanderFits(fits: readonly CollectionFit[], pool: readonly
       const score = fitScore(fit, chanceFor(fit));
       return { fit, score, standsOut: score >= settings.floor && ownedShare(fit) >= settings.minShare };
     })
-    // At or under chance there is nothing to say about the match.
-    .filter(({ score }) => score > 0)
     .sort((a, b) => b.score - a.score || b.fit.deckCount - a.fit.deckCount || a.fit.keyId - b.fit.keyId);
   const shown = new Set<number>();
   return ranked.filter(({ fit }) => {

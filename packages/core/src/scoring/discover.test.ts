@@ -71,12 +71,14 @@ describe('fitScore', () => {
 });
 
 describe('rankCommanderFits', () => {
-  it('orders by fit, marks what stands out and drops only what chance explains', () => {
+  it('orders by fit, marks what stands out and leaves nobody out', () => {
     const ranked = rankCommanderFits([fit(1, 6), fit(2, 20), fit(3, 30), fit(4, 5), fit(5, 1)], POOL, { floor: 3.5, minShare: 0 });
     expect(ranked.map((r) => [r.fit.keyId, r.standsOut])).toEqual([
       [3, true],
       [2, true],
       [1, false],
+      [4, false],
+      [5, false],
     ]);
   });
 
@@ -104,9 +106,9 @@ describe('rankCommanderFits', () => {
     expect(rankCommanderFits(fits, POOL, { floor: 0, minShare: 0 }).map((r) => r.fit.keyId)).toEqual([2, 3, 1]);
   });
 
-  it('returns nothing for no commanders or an empty collection', () => {
+  it('returns nothing for no commanders, and marks none for an empty collection', () => {
     expect(rankCommanderFits([], POOL, { floor: 0, minShare: 0 })).toEqual([]);
-    expect(rankCommanderFits([fit(1, 0)], [], { floor: 3.5, minShare: 0 })).toEqual([]);
+    expect(rankCommanderFits([fit(1, 0)], [], { floor: 3.5, minShare: 0 }).map((r) => r.standsOut)).toEqual([false]);
   });
 });
 

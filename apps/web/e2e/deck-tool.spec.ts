@@ -658,7 +658,8 @@ test("Build's Popular commanders are links to Build, and a tap picks the command
   test.skip(!process.env.E2E_LOCAL_DATA, "Popular commanders need the corpus (E2E_LOCAL_DATA)");
   await page.goto("/build");
   const popular = page.getByRole("region", { name: "Popular commanders" });
-  const tiles = popular.getByRole("link");
+  // The tiles alone: the section also links to Discover and credits its deck sources.
+  const tiles = popular.getByRole("list", { name: "Most built commanders" }).getByRole("link");
   await expect(tiles).toHaveCount(BUILD_POPULAR_TILES);
   // Real links in the page's HTML, for crawlers and a new tab.
   for (const href of await tiles.evaluateAll((links) => links.map((link) => link.getAttribute("href")))) {
