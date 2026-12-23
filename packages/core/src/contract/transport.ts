@@ -115,7 +115,10 @@ export interface CatalogApi {
   storePrices(input: { cardIds: CardId[] }): Promise<Result<StorePrices[]>>;
 }
 
-/** Mutations and user-triggered operations. Transport: Server Actions. */
+/**
+ * Mutations and user-triggered operations. Transport: Server Actions, except swipe votes (`POST /api/votes`) and rec
+ * events (`POST /api/rec-events`), which must not hold up a Save.
+ */
 export interface ActionsApi {
   /** text ≤ 20 KB */
   parseDeck(input: { text: string }): Promise<Result<ParseDeckResult>>;
