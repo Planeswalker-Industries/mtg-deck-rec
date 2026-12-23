@@ -30,6 +30,15 @@ export function errorResponse(error: ApiError): Response {
 }
 
 /**
+ * Refuses a body not sent as JSON, for the routes that took over from Server Actions, which refused other origins. A
+ * page elsewhere can post a form or plain text unasked, but a JSON body needs a preflight this app never grants.
+ */
+export function refuseNonJson(request: Request): Response | null {
+  const type = request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
+  return type === "application/json" ? null : errorResponse({ code: "VALIDATION", message: "Send this request as JSON." });
+}
+
+/**
  * The request's try number from `RECS_ATTEMPT_HEADER`, read strictly: one digit from 1 to `RECS_ATTEMPTS`. Anything
  * else (no header, another caller) counts as the last try, so its failure is always logged; the header can only keep
  * a failure off the error log, which a visitor gains nothing by doing.
