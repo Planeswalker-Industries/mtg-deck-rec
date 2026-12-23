@@ -203,9 +203,13 @@ export function ReviewIssues({
   const groups = issueGroups(issues);
   const list = { lines, limits, illegalCards, find };
   return (
-    <section data-tour="review.issues" aria-labelledby={heading} className="flex flex-col gap-2 border-t border-seam pt-4">
+    <section aria-labelledby={heading} className="flex flex-col gap-2 border-t border-seam pt-4">
       {/* Every fix at once sits with the heading: under a long list it would be the last thing found. */}
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+      <div
+        // The tour speaks of both buttons, so without a trade to find it opens on the verdict.
+        data-tour={tradable && preview ? "review.issues" : undefined}
+        className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2"
+      >
         <h3 id={heading} className={REGION_TITLE}>
           To review
         </h3>

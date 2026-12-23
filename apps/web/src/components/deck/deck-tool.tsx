@@ -1293,13 +1293,12 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
             id="deck-build-heading"
             heading="Choose commander"
             slimArt
-            tour="build-start"
             aside="Pick any commander. Get a 100-card deck at your bracket and budget."
             intro={
               <>
                 {source.kind === "none" && (
                   <p className="text-sm text-muted-foreground">
-                    <Link href={buildImportHref} data-tour="build-start.import" className={cn(TEXT_LINK, "font-semibold")}>
+                    <Link href={buildImportHref} className={cn(TEXT_LINK, "font-semibold")}>
                       Import your collection
                     </Link>{" "}
                     to pick from commanders you own and build from your cards.
@@ -1311,7 +1310,7 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
             <PageTour id="build-start" />
             <div className="flex flex-col gap-3">
               {tool.ownedOnly && (
-                <div data-tour="build-start.source">
+                <div>
                   <SegmentedControl
                     label="Which commanders to list"
                     options={[
@@ -1327,20 +1326,15 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
                   />
                 </div>
               )}
-              {/* Keyed apart: the same div reused would keep the tour lighting it under the other step's text. */}
               {picked ? (
-                <div key="picked" data-tour="build-start.picked">
-                  <SelectedCommander commanders={picked} onChange={() => setPicked(null)} />
-                </div>
+                <SelectedCommander commanders={picked} onChange={() => setPicked(null)} />
               ) : (
                 // The collection offer takes focus while it is up; off again, the cursor goes back into the box.
-                <div key="picker" data-tour="build-start.commander">
-                  <CommanderPicker
-                    autoFocus={!offersCollection}
-                    ownedOnly={pickFrom === "owned" ? (tool.ownedOnly ?? undefined) : undefined}
-                    onPick={(card) => setPicked([card])}
-                  />
-                </div>
+                <CommanderPicker
+                  autoFocus={!offersCollection}
+                  ownedOnly={pickFrom === "owned" ? (tool.ownedOnly ?? undefined) : undefined}
+                  onPick={(card) => setPicked([card])}
+                />
               )}
               {/* A commander that can share the command zone opens a second field; Change on the plate clears both. */}
               {picked?.length === 1 && picked[0]?.partner && (
@@ -1367,7 +1361,6 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
               <button
                 type="button"
                 ref={buildButton}
-                data-tour="build-start.build"
                 className={cn(SEAL_BUTTON, "w-full disabled:pointer-events-none disabled:opacity-50 sm:w-auto sm:self-end")}
                 disabled={picked === null || capBlocksSpend(tool.budget)}
                 onClick={() => {
@@ -1389,7 +1382,6 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
           <PageHero
             id="deck-input-heading"
             heading="Upgrade a deck"
-            tour="deck-start"
             aside="Paste a Commander decklist. Get cards to add, cut and swap."
             intro={
               <>
@@ -1409,7 +1401,7 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
               <PageTour id="deck-start" />
               {tool.collectionMode === null && source.kind === "none" && (
                 <p className="text-sm text-muted-foreground">
-                  <Link href={collectionImportHref} data-tour="deck-start.import" className={cn(TEXT_LINK, "font-semibold")}>
+                  <Link href={collectionImportHref} className={cn(TEXT_LINK, "font-semibold")}>
                     Import your collection
                   </Link>{" "}
                   to upgrade with cards you own.
@@ -1441,7 +1433,6 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
                     type="submit"
                     size="lg"
                     className="lit"
-                    data-tour="deck-start.go"
                     disabled={!tool.text.trim() || decklist.refusedLink || tool.parse.status === "loading" || capBlocksSpend(tool.budget)}
                   >
                     {tool.parse.status === "loading" ? "Reading decklist…" : "Analyze deck"}
@@ -1619,12 +1610,7 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
                               />
                             </div>
                             {hasViews(journey.state.phase) && <ViewToggle view={view} onChange={changeView} />}
-                            {/* Finish's tour ends on it: `finish.save`. */}
-                            <RoundSaveButton
-                              save={roundSave}
-                              busy={committing || tool.stale}
-                              tourId={journey.state.phase === "review" ? "finish.save" : undefined}
-                            />
+                            <RoundSaveButton save={roundSave} busy={committing || tool.stale} />
                           </div>
                           <CopySaveStatus save={roundSave} />
                         </Sheet>

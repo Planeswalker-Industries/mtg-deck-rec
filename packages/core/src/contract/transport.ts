@@ -1,4 +1,4 @@
-import type { ExportFormat, FavoriteRef, SyncStatusRow, TagAdminRow } from './account';
+import type { ExportFormat, FavoriteRef, SyncStatusRow, TagAdminRow, TourPreferences } from './account';
 import type { CardDetail, CardRules, CardSummary, TagRef, CardSearchInput } from './cards';
 import type { CommanderCoverage, CommanderRequest } from './commander-requests';
 import type { ClientErrorReport } from './client-errors';
@@ -258,6 +258,16 @@ export interface ActionsApi {
   getMyAffiliatePreferred(): Promise<Result<AffiliatePreference>>;
   /** v55. Authenticated. Remembers the store the signed-in visitor picked in the Buy dropdown. */
   setMyAffiliatePreferred(input: { store: AffiliateStore }): Promise<Result<null>>;
+
+  /**
+   * v58. The tutorials the visitor has seen and their Tutorials switch. Signed out, `{ account: null, seen: [], on: null }`
+   * at no database cost: the browser remembers them instead.
+   */
+  getMyTours(): Promise<Result<TourPreferences>>;
+  /** v58. Authenticated. Adds finished or skipped tutorials to the account's list; ones already there are left alone. */
+  addMyToursSeen(input: { ids: string[] }): Promise<Result<null>>;
+  /** v58. Authenticated. Sets the Tutorials switch. On also empties the list, so every tutorial shows again. */
+  setMyToursOn(input: { on: boolean }): Promise<Result<null>>;
 
   /**
    * v42. Counts one deck tool journey started, from a pasted (or linked) decklist or a commander's build, for the site's

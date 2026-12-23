@@ -25,6 +25,7 @@ export function StatRow({
   find,
   extra,
   feature = false,
+  tourTarget,
 }: {
   line: StatLine;
   entries: readonly DeckEntry[];
@@ -33,6 +34,8 @@ export function StatRow({
   extra?: ReactNode;
   /** A fundamental: from `lg` a larger icon, name and count. */
   feature?: boolean;
+  /** The row's `data-tour` id: Review's tour explains a range bar on one row, not the whole list. */
+  tourTarget?: string | undefined;
 }) {
   const [open, setOpen] = useState(false);
   const panelId = useId();
@@ -45,6 +48,7 @@ export function StatRow({
     <li className="flex flex-col">
       <button
         type="button"
+        data-tour={tourTarget}
         aria-expanded={open}
         aria-controls={open ? panelId : undefined}
         onClick={() => setOpen((o) => !o)}
@@ -121,8 +125,16 @@ export function StatRows({
   return (
     <div className="@container">
       <ul aria-label={label} className="flex flex-col divide-y divide-seam">
-        {lines.map((line) => (
-          <StatRow key={line.key} line={line} entries={cardsFor(line)} find={find} extra={extraFor?.(line)} feature={feature} />
+        {lines.map((line, i) => (
+          <StatRow
+            key={line.key}
+            line={line}
+            entries={cardsFor(line)}
+            find={find}
+            extra={extraFor?.(line)}
+            feature={feature}
+            tourTarget={feature && i === 0 ? "review.range" : undefined}
+          />
         ))}
       </ul>
     </div>
@@ -206,7 +218,7 @@ export function Fundamentals({
     );
   }
   return (
-    <section data-tour="review.fundamentals" aria-labelledby={heading} className="flex flex-col gap-2 border-t border-seam pt-4">
+    <section aria-labelledby={heading} className="flex flex-col gap-2 border-t border-seam pt-4">
       <h3 id={heading} className={REGION_TITLE}>
         {title}
       </h3>

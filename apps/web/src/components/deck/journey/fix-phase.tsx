@@ -154,12 +154,9 @@ function FixPair({ fix, hasCollection, correction }: { fix: Fix; hasCollection: 
       >
         <PairView
           tour="fix"
-          // The trade the tour reads out: the pair, what changes and its two buttons.
-          tradeTour="fix.trade"
           outgoing={{
             card: move.out,
-            // One card to take out has nothing to browse to: no ‹ ›, and the tour reads it out instead of asking for a
-            // swipe.
+            // One card to take out has nothing to browse to: no ‹ ›.
             ...(outBrowsable && {
               browse: {
                 canPrevious: browse.canPreviousOut,
@@ -169,7 +166,7 @@ function FixPair({ fix, hasCollection, correction }: { fix: Fix; hasCollection: 
               },
             }),
             swipe: outSwipe.bind,
-            tourTarget: outBrowsable ? "fix.out" : "fix.out-only",
+            tourTarget: "fix.out",
           }}
           incoming={{
             card: move.in,

@@ -80,7 +80,7 @@ export function DecklistInput({
   input: ReturnType<typeof useDecklistInput>;
   /** The list is being read. */
   busy: boolean;
-  /** The screen's tour id: the box and the file carry `<tour>.paste` and `<tour>.file`. */
+  /** The screen's tour id: the box, with its "Where is it from?" list, carries `<tour>.paste`. */
   tour?: string;
   /** What the form asks between the box and the file. */
   children?: ReactNode;
@@ -89,33 +89,35 @@ export function DecklistInput({
   const textHidden = fileInBox !== null && !fileTextShown;
   return (
     <>
-      <ImportGuide kind="deck" label="Decklist" htmlFor={textHidden ? undefined : id} text={text} disabled={busy}>
-        {!textHidden && (
-          <Textarea
-            id={id}
-            data-tour={tour && `${tour}.paste`}
-            rows={DECKLIST_ROWS}
-            value={text}
-            onChange={(e) => {
-              setText(e.target.value);
-              limit.clearError();
-            }}
-            onPaste={(e) => {
-              if (refusedLink) e.currentTarget.select();
-              limit.onPaste(e);
-            }}
-            maxLength={MAX_DECKLIST_CHARS}
-            placeholder={PLACEHOLDER}
-            spellCheck={false}
-            autoCapitalize="off"
-            autoCorrect="off"
-            // Phones get a shorter box, so the choice, the box and the button share one screen.
-            className={cn(IMPORT_TEXT_BOX, "bg-background/60 max-sm:min-h-0 max-sm:h-36")}
-          />
-        )}
-        {!textHidden && <TextLimitCount length={text.length} max={MAX_DECKLIST_CHARS} />}
-        {!textHidden && limit.error && <ErrorText>{limit.error}</ErrorText>}
-      </ImportGuide>
+      {/* The label row, the box and any export steps, spaced as the form spaces the rest. */}
+      <div data-tour={tour && `${tour}.paste`} className="flex flex-col gap-3">
+        <ImportGuide kind="deck" label="Decklist" htmlFor={textHidden ? undefined : id} text={text} disabled={busy}>
+          {!textHidden && (
+            <Textarea
+              id={id}
+              rows={DECKLIST_ROWS}
+              value={text}
+              onChange={(e) => {
+                setText(e.target.value);
+                limit.clearError();
+              }}
+              onPaste={(e) => {
+                if (refusedLink) e.currentTarget.select();
+                limit.onPaste(e);
+              }}
+              maxLength={MAX_DECKLIST_CHARS}
+              placeholder={PLACEHOLDER}
+              spellCheck={false}
+              autoCapitalize="off"
+              autoCorrect="off"
+              // Phones get a shorter box, so the choice, the box and the button share one screen.
+              className={cn(IMPORT_TEXT_BOX, "bg-background/60 max-sm:min-h-0 max-sm:h-36")}
+            />
+          )}
+          {!textHidden && <TextLimitCount length={text.length} max={MAX_DECKLIST_CHARS} />}
+          {!textHidden && limit.error && <ErrorText>{limit.error}</ErrorText>}
+        </ImportGuide>
+      </div>
       {children}
       {fileInBox ? (
         <LoadedFile
@@ -127,9 +129,7 @@ export function DecklistInput({
           disabled={busy}
         />
       ) : (
-        <div data-tour={tour && `${tour}.file`}>
-          <FileDrop maxBytes={MAX_DECK_FILE_BYTES} disabled={busy} onFile={input.takeFile} />
-        </div>
+        <FileDrop maxBytes={MAX_DECK_FILE_BYTES} disabled={busy} onFile={input.takeFile} />
       )}
     </>
   );

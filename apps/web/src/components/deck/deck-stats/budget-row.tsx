@@ -52,10 +52,7 @@ export function MoneySlot({ money }: { money: RoundBudget }) {
   if (totalUsd <= 0) return <span />;
   const over = overBudget(money);
   return (
-    <span
-      data-tour="deck-stats.money"
-      className={over ? "inline-flex items-center gap-1 font-mono text-sm text-warning" : "font-mono text-sm"}
-    >
+    <span className={over ? "inline-flex items-center gap-1 font-mono text-sm text-warning" : "font-mono text-sm"}>
       {over && <TriangleAlert aria-hidden className="size-4" />}
       <span className="sr-only">To buy </span>
       {formatUsd(totalUsd)}
@@ -128,7 +125,6 @@ export function BudgetButton({ money }: { money: RoundBudget }) {
           type="button"
           variant="ghost"
           size="icon-lg"
-          data-tour="deck-stats.money"
           aria-label={name}
           className={cn("relative -my-1 -mr-2 shrink-0", over && "text-warning")}
         >

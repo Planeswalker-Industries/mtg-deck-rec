@@ -52,6 +52,9 @@ export function stepPlace(steps: readonly TourStep[], index: number): { index: n
 export const covered = (element: Element) =>
   [...document.querySelectorAll(LAYERS)].some((layer) => layer.getClientRects().length > 0 && !layer.contains(element));
 
+/** Whether a loading shuffle is on screen: what a step waits for may be behind it, however long the server takes. */
+export const pageLoading = () => [...document.querySelectorAll("[data-shuffle]")].some((shuffle) => shuffle.getClientRects().length > 0);
+
 /** A step can show once its element is on the page and nothing the player opened covers it. */
 export function stepReady(step: TourStep): boolean {
   const live = liveTarget(step);

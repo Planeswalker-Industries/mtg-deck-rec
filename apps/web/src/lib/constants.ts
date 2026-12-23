@@ -221,8 +221,13 @@ export const CARD_IMAGES_AHEAD = 2;
  * Tutorials switch writes it; e2e and smoke set it to "0" (playwright.config.ts) so no test meets a tour.
  */
 export const TOURS_ENABLED_KEY = "spellchasm:tours:enabled";
-/** The tours this browser has finished or skipped, a JSON array of tour ids. Turning tutorials on empties it. */
+/** The tours seen in this browser, a JSON array of tour ids. Turning tutorials on empties it. */
 export const TOURS_SEEN_KEY = "spellchasm:tours:seen";
+/**
+ * The tours an account was last known to hold, `{ account, ids }`: what tells a tour the account never had from one the
+ * player cleared on another device (`mergeTours`).
+ */
+export const TOURS_SYNCED_KEY = "spellchasm:tours:synced";
 /**
  * Whether this browser animates cards (a dealt card turning over, a card plate painting in or erasing): "0" off,
  * anything else (or nothing) on. The account page's Card animations switch writes it.

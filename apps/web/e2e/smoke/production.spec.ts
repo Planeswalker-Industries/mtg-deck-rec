@@ -8,9 +8,9 @@ import { expect, test, type Page } from "@playwright/test";
  */
 
 /**
- * Pages whose load sends one Server Action with no arguments: the deck tool (Build, Upgrade) asks
- * `getAccountCollectionAction` whether the visitor is signed in. For a signed-out visitor it reads only the session
- * cookie, so it touches no database.
+ * Pages whose load sends Server Actions with no arguments: the deck tool (Build, Upgrade) asks
+ * `getAccountCollectionAction` and `getMyToursAction` whether the visitor is signed in. For a signed-out visitor each
+ * reads only the session cookie, so it touches no database.
  */
 const LOAD_ACTION_PATHS = new Set(["/build", "/upgrade"]);
 

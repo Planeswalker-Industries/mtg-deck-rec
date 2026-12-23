@@ -70,7 +70,7 @@ const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)"
  * Draws a tour's step: the page dimmed except for its element, a ring echoing out from it, the step's cue (a tap pulse
  * or a swipe arrow) and the bubble. The dimmed area takes taps and drops them; the lit element works as usual. Every
  * measure is the element's live rect, read each frame, so the hole follows scrolling, resizing and the page reflowing.
- * An element that leaves the page is looked for once more (or a stand-in); gone, the step is skipped. A centred step
+ * An element that leaves the page is looked for once more (or a stand-in); gone, the provider decides (`onLost`). A centred step
  * dims the whole screen and lights nothing, its bubble in the middle.
  */
 export function TourOverlay({
@@ -81,6 +81,7 @@ export function TourOverlay({
   onNext,
   onPrevious,
   onEnd,
+  onLost,
   onOpen,
 }: {
   step: TourStep;
@@ -90,6 +91,8 @@ export function TourOverlay({
   onNext: () => void;
   onPrevious: () => void;
   onEnd: () => void;
+  /** Called when the lit element left the page with nothing in its place. */
+  onLost: () => void;
   /** Called when the overlay shows, so the provider can note where focus was. */
   onOpen: () => void;
 }) {
@@ -100,9 +103,9 @@ export function TourOverlay({
   const [frame, setFrame] = useState<Frame | null>(null);
   const frameRef = useRef<Frame | null>(null);
   // The latest handlers, for listeners set up once per step.
-  const handlers = useRef({ onNext, onEnd });
+  const handlers = useRef({ onNext, onEnd, onLost });
   useLayoutEffect(() => {
-    handlers.current = { onNext, onEnd };
+    handlers.current = { onNext, onEnd, onLost };
   });
 
   // The provider notes where focus was, and puts it back there when the tour ends.
@@ -126,7 +129,7 @@ export function TourOverlay({
     stepElement.scrollIntoView({ block: tall ? "start" : "center", behavior: reducedMotion() ? "auto" : "smooth" });
   }, [step, stepFound, stepElement, centred]);
 
-  // Follow the element every frame; when it leaves, look once more (it may have been replaced), else skip the step.
+  // Follow the element every frame; when it leaves, look once more (it may have been replaced), else say it is lost.
   // The first measure runs before paint, so a new step's text never shows for a frame where the last step's bubble was.
   const element = live?.element;
   const target = live?.target;
@@ -141,7 +144,7 @@ export function TourOverlay({
       if (!element.isConnected || element.dataset.tour !== target) {
         const again = liveTarget(step);
         if (again) setResolved({ step, live: again });
-        else handlers.current.onNext();
+        else handlers.current.onLost();
         return;
       }
       const next = measure(element, radius);

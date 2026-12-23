@@ -33,8 +33,8 @@ import { FOCAL_TITLE, HEADING_RULE, LABEL_TITLE } from "@/lib/constants";
 import { asOfSuffix, formatUsd } from "@/lib/format";
 import { useShownPrices } from "@/lib/shown-prices";
 
-/** The tour's Deck impact step: the panel's heading, or the phone bar's line when the panel is shut. */
-const IMPACT_TOUR = "swap.impact";
+/** What Swap's tour lights for Deck impact: the side panel's heading, or on phones the docked bar that opens it. */
+export const IMPACT_TARGET = "swap.impact";
 
 interface Look {
   icon: LucideIcon;
@@ -412,7 +412,7 @@ export function DeckImpact({
       className="flex flex-col gap-4"
     >
       {!inSheet && (
-        <h2 id={heading} data-tour={IMPACT_TOUR} className={cn(FOCAL_TITLE, HEADING_RULE)}>
+        <h2 id={heading} data-tour={IMPACT_TARGET} className={cn(FOCAL_TITLE, HEADING_RULE)}>
           Deck impact
         </h2>
       )}
@@ -499,7 +499,7 @@ export function DeckImpactLine({ before, after, changes, coverage, problem = nul
   const look = lookOf(line.meaning, line.direction);
   const Icon = look?.icon;
   return (
-    <span data-tour={IMPACT_TOUR} className={cn("flex min-w-0 items-start gap-1.5 text-left text-sm", className)}>
+    <span className={cn("flex min-w-0 items-start gap-1.5 text-left text-sm", className)}>
       {Icon && (
         // As tall as one line of the text, so the icon sits centred on the first.
         <span className="flex h-[1lh] shrink-0 items-center">
