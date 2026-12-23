@@ -22,7 +22,6 @@ Onboarding · Owner, 2026-12-23: a welcome first, then what, why and how in thre
 
 Decks and collections · Owner, 2026-12-23: save lands and tokens too, each with its own printing's art, for browsing; the builder doesn't change
 
-- [ ] Run its e2e case on a build with T160 in `develop`, and open the pull request
 - [ ] After the merge: the migration is on hosted before the worker's next `sync:printings`, then that sync fills the token catalog
 - [ ] Try a collection file with tokens on Moxfield, Archidekt and ManaBox
 
