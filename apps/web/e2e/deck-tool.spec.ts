@@ -478,6 +478,43 @@ test("reads a CSV pasted into the decklist box as it would a file", async ({ pag
   await expect(page.getByRole("region", { name: "Recommendations" })).toBeVisible({ timeout: 60_000 });
 });
 
+test("a pasted Moxfield link shows how to export the deck, and the list then takes its place", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const sent: string[] = [];
+  page.on("request", (request) => {
+    if (request.postData()?.includes("moxfield.com")) sent.push(request.url());
+  });
+  await page.goto("/upgrade");
+  await fillDecklist(page, "https://moxfield.com/decks/example");
+  const guide = page.getByRole("status").filter({ hasText: "Moxfield deck links can't be imported" });
+  await expect(guide.getByRole("listitem")).toHaveCount(3);
+  await expect(page.getByRole("combobox", { name: "Where is it from?" })).toHaveText("Moxfield");
+  await expect(page.getByRole("button", { name: "Analyze deck" })).toBeDisabled();
+  expect(sent).toEqual([]);
+
+  await page.evaluate(() => navigator.clipboard.writeText("1 Sol Ring"));
+  const box = page.getByRole("textbox", { name: "Decklist" });
+  await box.focus();
+  await page.keyboard.press("End");
+  await page.keyboard.press("ControlOrMeta+V");
+  await expect(box).toHaveValue("1 Sol Ring");
+  await expect(guide).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Analyze deck" })).toBeEnabled();
+});
+
+test("Where is it from? opens a site's steps without a link", async ({ page }) => {
+  await page.goto("/upgrade");
+  await fillDecklist(page, "1 Sol Ring");
+  await page.getByRole("combobox", { name: "Where is it from?" }).click();
+  await page.getByRole("option", { name: "ManaBox" }).click();
+  const guide = page.getByRole("status").filter({ hasText: "From ManaBox" });
+  await expect(guide.getByRole("listitem")).toHaveText([
+    "Open the deck, then the three-dot menu at the top right.",
+    "Choose Export and save the CSV file.",
+    "Upload the file here.",
+  ]);
+});
+
 test("a name search's next page continues the list rather than repeating it", async ({ request }) => {
   // Sorted, as the deckbuilder pages: without a sort the first page and later ones rank differently when the index is down.
   const page = async (offset: number) => {

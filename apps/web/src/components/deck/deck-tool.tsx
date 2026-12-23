@@ -33,7 +33,7 @@ import {
   type JourneyPhase,
   type StatLine,
 } from "@mtg/core/journey";
-import { decklistFromFile, type LineFixes } from "@mtg/core/parse";
+import { decklistFromFile, SHARE_SITE_NAMES, type LineFixes } from "@mtg/core/parse";
 import { capBlocksSpend, ownedModeFor } from "@mtg/core/scoring";
 import { missingFromCoverage } from "@mtg/core/shop";
 import { cn } from "cn";
@@ -41,7 +41,6 @@ import { CardPrintings } from "@/components/cards/card-printings";
 import { useDeckPrintings } from "./use-deck-printings";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { FEATURED_DECKS } from "@/lib/featured-decks";
 import { CommanderLookupBar, CommanderLookupSheet } from "./commander-lookup";
@@ -56,6 +55,7 @@ import { ResolutionIssues } from "./resolution-issues";
 import { ResumeDeckDialog } from "./resume-deck-dialog";
 import { CollectionOfferDialog } from "./collection-offer-dialog";
 import { FileDrop, IMPORT_TEXT_BOX, LoadedFile, lineCount } from "@/components/collection/file-drop";
+import { ImportGuide } from "@/components/collection/import-guide";
 import { OpenDeckBar } from "@/components/decks/open-deck-bar";
 import { DeckWorkspaceMark } from "@/components/layout/deck-workspace-mark";
 import type { BuySaveState, RoundBuy } from "@/components/decks/buy-buttons";
@@ -103,6 +103,7 @@ import { CommanderPicker } from "@/components/rater/commander-picker";
 import { partnerFieldLabel } from "@/lib/labels";
 import { MAX_DECK_NAME_CHARS, MAX_DECKLIST_CHARS } from "@mtg/core/schemas";
 import { BUILD_DECK_HREF, MAX_DECK_FILE_BYTES, SEAL_BUTTON, TEXT_LINK, UPGRADE_DECK_HREF } from "@/lib/constants";
+import { LINK_SITES_TEXT, linkAdvice } from "@/lib/import-guides";
 import { collectionCounts } from "@/lib/deck-collection";
 import { getApis } from "@/lib/api/client";
 import { DECK_TOOL_RETURN_HREF, RESUME_PARAM, RESUME_ROUND, RESUME_SAVE, takePendingSave } from "@/lib/pending-save";
@@ -769,6 +770,8 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
   // Clear all make it a plain decklist again.
   const fileInBox = deckFile !== null && deckFile.text === tool.text ? deckFile : null;
   const textHidden = fileInBox !== null && !fileTextShown;
+  /** A link the box can't import: `ImportGuide` says what to do, and a paste takes the link's place. */
+  const refusedLink = linkAdvice(tool.text, "deck") !== null;
 
   /** A saved deck's deckbuilder has its own address; the commander segment is decoration, the code finds the deck. */
   const editorUrl = (code: string, slug = analysis?.commanderKey.commanders[0]?.slug) => `/decks/${slug ?? "deck"}/${code}/edit` as Route;
@@ -1430,7 +1433,7 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
               <>
                 {/* Phones go straight to the choice and the box: the heading says enough there. */}
                 <p className="max-sm:hidden">
-                  A link to a public Archidekt deck works too. We&apos;ll go through the deck a card at a time.
+                  A link to a public deck on {LINK_SITES_TEXT} works too. We&apos;ll go through the deck a card at a time.
                 </p>
                 {tool.showsRestoredDeck && (
                   <p className="text-sm text-muted-foreground">
@@ -1458,31 +1461,39 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
                   void analyze();
                 }}
               >
-                <Label htmlFor={textHidden ? undefined : "decklist"} className="font-semibold">
-                  Decklist
-                </Label>
-                {!textHidden && (
-                  <Textarea
-                    id="decklist"
-                    data-tour="deck-start.paste"
-                    rows={DECKLIST_ROWS}
-                    value={tool.text}
-                    onChange={(e) => {
-                      tool.setText(e.target.value);
-                      deckLimit.clearError();
-                    }}
-                    onPaste={deckLimit.onPaste}
-                    maxLength={MAX_DECKLIST_CHARS}
-                    placeholder={PLACEHOLDER}
-                    spellCheck={false}
-                    autoCapitalize="off"
-                    autoCorrect="off"
-                    // Phones get a shorter box, so the choice, the box and Analyze share one screen.
-                    className={cn(IMPORT_TEXT_BOX, "bg-background/60 max-sm:min-h-0 max-sm:h-36")}
-                  />
-                )}
-                {!textHidden && <TextLimitCount length={tool.text.length} max={MAX_DECKLIST_CHARS} />}
-                {!textHidden && deckLimit.error && <ErrorText>{deckLimit.error}</ErrorText>}
+                <ImportGuide
+                  kind="deck"
+                  label="Decklist"
+                  htmlFor={textHidden ? undefined : "decklist"}
+                  text={tool.text}
+                  disabled={tool.parse.status === "loading"}
+                >
+                  {!textHidden && (
+                    <Textarea
+                      id="decklist"
+                      data-tour="deck-start.paste"
+                      rows={DECKLIST_ROWS}
+                      value={tool.text}
+                      onChange={(e) => {
+                        tool.setText(e.target.value);
+                        deckLimit.clearError();
+                      }}
+                      onPaste={(e) => {
+                        if (refusedLink) e.currentTarget.select();
+                        deckLimit.onPaste(e);
+                      }}
+                      maxLength={MAX_DECKLIST_CHARS}
+                      placeholder={PLACEHOLDER}
+                      spellCheck={false}
+                      autoCapitalize="off"
+                      autoCorrect="off"
+                      // Phones get a shorter box, so the choice, the box and Analyze share one screen.
+                      className={cn(IMPORT_TEXT_BOX, "bg-background/60 max-sm:min-h-0 max-sm:h-36")}
+                    />
+                  )}
+                  {!textHidden && <TextLimitCount length={tool.text.length} max={MAX_DECKLIST_CHARS} />}
+                  {!textHidden && deckLimit.error && <ErrorText>{deckLimit.error}</ErrorText>}
+                </ImportGuide>
                 <StartSettings
                   bracket={tool.startBracket}
                   onBracket={chooseStartBracket}
@@ -1510,7 +1521,6 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
                   // A CSV or .dek export becomes decklist text here, so the box shows what will be read.
                   <div data-tour="deck-start.file">
                     <FileDrop
-                      note=".csv, .tsv, .txt or .dek from ManaBox, Moxfield, Archidekt or TCGplayer."
                       maxBytes={MAX_DECK_FILE_BYTES}
                       disabled={tool.parse.status === "loading"}
                       onFile={(contents, name) => {
@@ -1530,7 +1540,7 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
                     size="lg"
                     className="lit"
                     data-tour="deck-start.go"
-                    disabled={!tool.text.trim() || tool.parse.status === "loading" || capBlocksSpend(tool.budget)}
+                    disabled={!tool.text.trim() || refusedLink || tool.parse.status === "loading" || capBlocksSpend(tool.budget)}
                   >
                     {tool.parse.status === "loading" ? "Reading decklist…" : "Analyze deck"}
                   </Button>
@@ -1539,7 +1549,7 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
                       type="button"
                       size="lg"
                       variant="outline"
-                      disabled={!tool.text.trim() || tool.parse.status === "loading"}
+                      disabled={!tool.text.trim() || refusedLink || tool.parse.status === "loading"}
                       onClick={() => void fitToCollection()}
                     >
                       Fit it to my collection
@@ -1591,7 +1601,7 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
           <p className="text-sm text-muted-foreground">
             Imported from{" "}
             <a href={tool.importedFrom.url} target="_blank" rel="noreferrer" className={TEXT_LINK}>
-              Archidekt
+              {SHARE_SITE_NAMES[tool.importedFrom.source]}
             </a>
             . Edit the decklist to change it here.
           </p>

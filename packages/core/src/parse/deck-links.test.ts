@@ -62,6 +62,7 @@ describe('shareLink', () => {
     ['https://moxfield.com/decks/abc_123', 'moxfield', 'deck'],
     ['https://www.moxfield.com/collection/xyz', 'moxfield', 'collection'],
     ['https://moxfield.com/users/someone', 'moxfield', null],
+    ['https://store.tcgplayer.com/collection/view/123', 'tcgplayer', 'collection'],
     ['https://www.mtggoldfish.com/deck/1234567#paper', 'mtggoldfish', 'deck'],
     ['https://tappedout.net/mtg-decks/some-birds/', 'tappedout', 'deck'],
     ['https://manabox.app/decks/abc', 'manabox', 'deck'],

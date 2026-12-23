@@ -155,16 +155,36 @@ test("imports a collection and limits suggestions to owned cards", async ({ page
 
 // Only links the app can't read are exercised here: an Archidekt link would make a real request to Archidekt, which
 // tests must never do. The Archidekt path is covered by the parser tests in @mtg/core and checked by hand.
-test("a link the app can't read says how to export instead", async ({ page }) => {
+test("a link the app can't read shows how to export instead, without asking the server", async ({ page }) => {
+  const sent: string[] = [];
+  page.on("request", (request) => {
+    if (request.postData()?.includes("moxfield.com")) sent.push(request.url());
+  });
   await page.goto("/collection/import");
-  await page.getByLabel("Collection import", { exact: true }).fill("https://manabox.app/binders/example");
-  await page.getByRole("button", { name: "Import from link" }).click();
-  await expect(page.getByText(/ManaBox links can't be imported yet\..*export a CSV/)).toBeVisible({ timeout: 30_000 });
+  const box = page.getByLabel("Collection import", { exact: true });
+  const guide = page.getByRole("status").filter({ hasText: "Moxfield collection links can't be imported" });
+  // Filled again until React has the box: text put in before then never reaches it.
+  await expect(async () => {
+    await box.fill("");
+    await box.fill("https://moxfield.com/collection/example");
+    await expect(guide).toBeVisible({ timeout: 1_000 });
+  }).toPass({ timeout: 30_000 });
+  await expect(guide.getByRole("listitem")).toHaveText([
+    "On your Collection page, open More.",
+    "Choose Export CSV.",
+    "Upload the file here.",
+  ]);
+  await expect(page.getByRole("button", { name: "Import collection" })).toBeDisabled();
+  expect(sent).toEqual([]);
 
-  // Changing the text clears the old problem, and a plain export gets the usual button back.
-  await page.getByLabel("Collection import", { exact: true }).fill("1 Sol Ring");
-  await expect(page.getByText(/ManaBox links can't be imported/)).toBeHidden();
-  await expect(page.getByRole("button", { name: /Import collection|Replace collection/ })).toBeVisible();
+  // A deck's link belongs in the deck tool.
+  await box.fill("https://moxfield.com/decks/example");
+  await expect(page.getByRole("link", { name: "Upgrade a deck", exact: true })).toHaveAttribute("href", "/upgrade");
+
+  // Changing the text clears the steps, and a plain export gets the button back.
+  await box.fill("1 Sol Ring");
+  await expect(page.getByText("That's a link to a deck")).toBeHidden();
+  await expect(page.getByRole("button", { name: /Import collection|Replace collection/ })).toBeEnabled();
 });
 
 test("imports a CSV export from a file, keeping its Scryfall ids", async ({ page }) => {

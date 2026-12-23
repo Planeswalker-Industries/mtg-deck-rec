@@ -11,7 +11,7 @@ import type {
   CollectionTotals,
   Result,
 } from "@mtg/core/contract";
-import { collectionLink, type CollectionLinkSource } from "@mtg/core/parse";
+import { shareLink } from "@mtg/core/parse";
 import {
   parseInput,
   saveCollectionBatchInputSchema,
@@ -45,6 +45,7 @@ import { logError } from "@/lib/server/error-log";
 import { ARCHIDEKT_MAX_PAGE, fetchArchidektCollection, type CollectionLinkChunk } from "@/lib/server/collection-link";
 import { checkRateLimit } from "@/lib/server/rate-limit";
 import { createPublicClient } from "@/lib/server/supabase";
+import { adviceFor, adviceMessage } from "@/lib/import-guides";
 import { visitorKey } from "@/lib/server/visitor";
 
 const failure = (code: ApiError["code"], message: string): Result<never> => ({ ok: false, error: { code, message } });
@@ -278,20 +279,11 @@ const importLinkInputSchema = z.object({
   page: z.int().min(1).max(ARCHIDEKT_MAX_PAGE),
 });
 
-/** What to do instead, for apps whose links can't be read. Each is the app's own export path. */
-const EXPORT_INSTEAD: Record<Exclude<CollectionLinkSource, "archidekt">, string> = {
-  manabox:
-    "ManaBox links can't be imported yet. In ManaBox, open the menu at the top right of the Collection tab, export a CSV, and upload the file here.",
-  moxfield:
-    "Moxfield links can't be imported, because Moxfield's API needs an account. In Moxfield, export the collection as CSV and upload the file here.",
-  tcgplayer: "TCGplayer links can't be imported yet. Export the collection from the TCGplayer app and upload the file here.",
-};
-
 export type CollectionLinkImport = CollectionLinkChunk & { source: "archidekt"; sourceUrl: string };
 
 /**
  * A public collection from a pasted share link, as CSV for the same parser an upload goes through. Only Archidekt
- * links can be read; the others say how to export from that app instead.
+ * links can be read; the box answers the others itself (`ImportGuide`), and here they get the same words.
  *
  * A large collection comes in several calls: each returns up to four export pages and the page to ask for next, and
  * the import calls again until `nextPage` is null. Every call counts against the `import` rate limit.
@@ -301,10 +293,13 @@ export async function importCollectionFromLinkAction(input: { url: string; page:
   if (!parsed.success) return failure("VALIDATION", parsed.error.issues[0]?.message ?? "That link can't be imported.");
   const { url, page } = parsed.data;
 
-  const link = collectionLink(url);
-  if (!link)
-    return failure("VALIDATION", "Paste a link to a public Archidekt collection, like https://archidekt.com/collection/v2/123456.");
-  if (link.source !== "archidekt") return failure("UPSTREAM_NOT_AUTHORIZED", EXPORT_INSTEAD[link.source]);
+  const link = shareLink(url);
+  if (link?.kind !== "collection") {
+    const advice = link && adviceFor(link, "collection");
+    return advice
+      ? failure(link.kind === "export" ? "UPSTREAM_NOT_AUTHORIZED" : "VALIDATION", adviceMessage(advice))
+      : failure("VALIDATION", "Paste a link to a public Archidekt collection, like https://archidekt.com/collection/v2/123456.");
+  }
 
   try {
     const db = createPublicClient();
@@ -318,7 +313,7 @@ export async function importCollectionFromLinkAction(input: { url: string; page:
     };
   } catch (err) {
     return failed("collection.importLink", err, "Couldn't load that Archidekt collection. Try again in a moment.", {
-      source: link.source,
+      source: link.site,
       page,
     });
   }

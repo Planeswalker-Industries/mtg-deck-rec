@@ -1,7 +1,7 @@
 import type { DeckLinkSource } from '../contract';
 import { aetherhubDecklist } from './aetherhub';
 import { archidektDeckId, archidektDecklist } from './archidekt';
-import { collectionLink } from './collection-link';
+import { archidektCollectionId } from './collection-link';
 import { deckboxDecklist } from './deckbox';
 import { deckstatsDecklist } from './deckstats';
 import { edhrecAverageDecklist } from './edhrec-average';
@@ -195,8 +195,8 @@ export function shareLink(text: string): ShareLink | null {
   if (site) {
     const deck = DECK_SITES[site].link(url, path);
     if (deck) return { kind: 'deck', site, ...deck };
-    const collection = collectionLink(url.href);
-    if (collection?.source === 'archidekt') return { kind: 'collection', site: 'archidekt', collectionId: collection.collectionId };
+    const collectionId = site === 'archidekt' ? archidektCollectionId(url.href) : null;
+    if (collectionId !== null) return { kind: 'collection', site: 'archidekt', collectionId };
     // One player's deck on EDHREC: robots.txt disallows those pages.
     if (site === 'edhrec' && EDHREC_DECK_PREVIEW.test(path)) return { kind: 'export', site, what: 'deck' };
     return { kind: 'other', site };

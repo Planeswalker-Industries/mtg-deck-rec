@@ -6,19 +6,12 @@ import Link from "next/link";
 import type { Route } from "next";
 import { useRouter, useSearchParams } from "next/navigation";
 import type { CollectionRowInput, CollectionTotals, ResolvedCollectionRow, UnresolvedCollectionRow } from "@mtg/core/contract";
-import {
-  appendCsvPage,
-  collectionLink,
-  isKnownCollectionHeader,
-  looksLikeBinary,
-  looksLikeCsv,
-  splitCollectionRows,
-} from "@mtg/core/parse";
+import { appendCsvPage, isKnownCollectionHeader, looksLikeBinary, looksLikeCsv, shareLink, splitCollectionRows } from "@mtg/core/parse";
 import { importCollectionFromLinkAction } from "@/app/collection/actions";
 import { FileDrop, IMPORT_TEXT_BOX, LoadedFile, lineCount } from "./file-drop";
+import { ImportGuide } from "./import-guide";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
 import { ProgressBar } from "@/components/ui/progress-bar";
 import { Textarea } from "@/components/ui/textarea";
 import { getApis } from "@/lib/api/client";
@@ -41,6 +34,7 @@ import {
 import { notifyCollectionChanged, useCollectionSource, type PendingMove } from "./use-collection-source";
 import { useCollectionParser } from "./use-collection-parser";
 import { reportClientError } from "@/lib/client-error-report";
+import { EXPORT_SITES_TEXT, linkAdvice } from "@/lib/import-guides";
 import { MAX_COLLECTION_ROWS_PER_CALL } from "@mtg/core/schemas";
 
 const UNMATCHED_SHOWN = 50;
@@ -201,7 +195,7 @@ export function CollectionTool() {
   async function importExport(current: () => boolean): Promise<boolean> {
     // A lone link is fetched first; what comes back is CSV and takes the same path as an uploaded file.
     let exported = text;
-    if (collectionLink(text)) {
+    if (shareLink(text)?.kind === "collection") {
       const downloaded = await downloadFromLink(text.trim(), current);
       if (downloaded === null) return false;
       exported = downloaded;
@@ -221,7 +215,7 @@ export function CollectionTool() {
       return importFailed(
         fileName === null
           ? 'No cards found. Paste one card per line, like "4 Sol Ring (C21) 263", or upload a CSV export.'
-          : `No cards found in ${fileName}. It should be a collection export from ManaBox, Moxfield, Archidekt or TCGplayer.`,
+          : `No cards found in ${fileName}. It should be a collection export, as a CSV or one card per line.`,
       );
     }
     const saved = await importRows(rows, mode, current);
@@ -405,7 +399,9 @@ export function CollectionTool() {
   const textHidden = fileName !== null && !fileTextShown;
   // A large export is tens of thousands of lines, and the form re-renders on every progress tick.
   const fileLines = useMemo(() => (fileName === null ? 0 : lineCount(text)), [fileName, text]);
-  const isLink = collectionLink(text) !== null;
+  const isLink = shareLink(text)?.kind === "collection";
+  /** A link this box can't import: `ImportGuide` says what to do, and a paste takes the link's place. */
+  const refusedLink = linkAdvice(text, "collection") !== null;
 
   return (
     <PageHero
@@ -416,8 +412,8 @@ export function CollectionTool() {
       intro={
         <>
           <p>
-            Upload or paste a collection export from ManaBox, Moxfield, Archidekt or TCGplayer, or paste a link to a public Archidekt
-            collection, and the deck tool can suggest only cards you own.
+            Upload or paste a collection export from {EXPORT_SITES_TEXT}, or paste a link to a public Archidekt collection, and the deck
+            tool can suggest only cards you own.
             {source.kind !== "loading" &&
               (signedIn ? (
                 " It's saved to your account."
@@ -466,59 +462,66 @@ export function CollectionTool() {
           void importText();
         }}
       >
-        <Label htmlFor={textHidden ? undefined : "collection-text"} className="font-semibold">
-          {hasCollection ? (mode === "merge" ? "Add a new export" : "Replace with a new export") : "Collection import"}
-        </Label>
-        {fileName !== null ? (
-          <LoadedFile
-            name={fileName}
-            lines={fileLines}
-            textShown={fileTextShown}
-            tooLargeToShow={text.length > MAX_COLLECTION_PASTE_CHARS}
-            onToggleText={() => setFileTextShown((shown) => !shown)}
-            onRemove={() => {
-              emptyBox();
-              boxChanged();
-            }}
-            disabled={importing}
-          />
-        ) : (
-          <FileDrop
-            note=".csv, .tsv, .txt or .dek from ManaBox, Moxfield, Archidekt or TCGplayer."
-            disabled={importing}
-            onFile={(contents, name) => {
-              boxChanged();
-              pasteLimit.clearError();
-              setText(contents);
-              setFileName(name);
-              setFileTextShown(false);
-            }}
-          />
-        )}
-        {!textHidden && (
-          <Textarea
-            id="collection-text"
-            rows={8}
-            value={text}
-            onChange={(e) => {
-              setText(e.target.value);
-              setFileName(null);
-              boxChanged();
-              pasteLimit.clearError();
-            }}
-            onPaste={pasteLimit.onPaste}
-            maxLength={MAX_COLLECTION_PASTE_CHARS}
-            placeholder={PLACEHOLDER}
-            aria-describedby={fileName === null ? "collection-text-hint" : undefined}
-            spellCheck={false}
-            autoCapitalize="off"
-            autoCorrect="off"
-            disabled={importing}
-            className={IMPORT_TEXT_BOX}
-          />
-        )}
-        {!textHidden && <TextLimitCount length={text.length} max={MAX_COLLECTION_PASTE_CHARS} />}
-        {!textHidden && pasteLimit.error && <ErrorText>{pasteLimit.error}</ErrorText>}
+        <ImportGuide
+          kind="collection"
+          label={hasCollection ? (mode === "merge" ? "Add a new export" : "Replace with a new export") : "Collection import"}
+          htmlFor={textHidden ? undefined : "collection-text"}
+          text={text}
+          disabled={importing}
+        >
+          {fileName !== null ? (
+            <LoadedFile
+              name={fileName}
+              lines={fileLines}
+              textShown={fileTextShown}
+              tooLargeToShow={text.length > MAX_COLLECTION_PASTE_CHARS}
+              onToggleText={() => setFileTextShown((shown) => !shown)}
+              onRemove={() => {
+                emptyBox();
+                boxChanged();
+              }}
+              disabled={importing}
+            />
+          ) : (
+            <FileDrop
+              disabled={importing}
+              onFile={(contents, name) => {
+                boxChanged();
+                pasteLimit.clearError();
+                setText(contents);
+                setFileName(name);
+                setFileTextShown(false);
+              }}
+            />
+          )}
+          {!textHidden && (
+            <Textarea
+              id="collection-text"
+              rows={8}
+              value={text}
+              onChange={(e) => {
+                setText(e.target.value);
+                setFileName(null);
+                boxChanged();
+                pasteLimit.clearError();
+              }}
+              onPaste={(e) => {
+                if (refusedLink) e.currentTarget.select();
+                pasteLimit.onPaste(e);
+              }}
+              maxLength={MAX_COLLECTION_PASTE_CHARS}
+              placeholder={PLACEHOLDER}
+              aria-describedby={fileName === null ? "collection-text-hint" : undefined}
+              spellCheck={false}
+              autoCapitalize="off"
+              autoCorrect="off"
+              disabled={importing}
+              className={IMPORT_TEXT_BOX}
+            />
+          )}
+          {!textHidden && <TextLimitCount length={text.length} max={MAX_COLLECTION_PASTE_CHARS} />}
+          {!textHidden && pasteLimit.error && <ErrorText>{pasteLimit.error}</ErrorText>}
+        </ImportGuide>
         {fileName === null && (
           <p id="collection-text-hint" className="text-sm text-muted-foreground">
             Or paste a link to a public Archidekt collection, like https://archidekt.com/collection/v2/123456.
@@ -583,7 +586,7 @@ export function CollectionTool() {
             type="submit"
             size="lg"
             variant={fileName !== null ? "default" : "outline"}
-            disabled={!text.trim() || importing || source.kind === "loading"}
+            disabled={!text.trim() || refusedLink || importing || source.kind === "loading"}
           >
             {importing
               ? "Importing…"

@@ -43,6 +43,7 @@ import { useCollectionView, useSharedCollectionView } from "./use-collection-vie
 import { ErrorText } from "@/components/ui/error-text";
 import { Sheet, SHEET_STACK } from "@/components/ui/sheet";
 import { PAGE_TITLE, PLATE_COLUMNS, SECTION_TITLE } from "@/lib/constants";
+import { EXPORT_SITES_TEXT } from "@/lib/import-guides";
 
 const ALL_SETS = "all";
 const OTHER_SETS = "other";
@@ -102,9 +103,7 @@ function EmptyView({ signedIn }: { signedIn: boolean }) {
       >
         <div className="flex flex-col items-start gap-3">
           <h2 className={SECTION_TITLE}>No collection yet</h2>
-          <p className="text-muted-foreground">
-            Start with a few cards by name, or import an export from ManaBox, Moxfield, Archidekt or TCGplayer.
-          </p>
+          <p className="text-muted-foreground">Start with a few cards by name, or import an export from {EXPORT_SITES_TEXT}.</p>
           <div className="flex flex-wrap gap-2">
             <Link href="/collection/import" data-tour="collection.import" className={buttonVariants({ size: "lg", className: "lit" })}>
               Import your collection

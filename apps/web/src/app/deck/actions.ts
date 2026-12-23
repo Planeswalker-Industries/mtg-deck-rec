@@ -17,7 +17,7 @@ import type {
   Result,
   VoteSummary,
 } from "@mtg/core/contract";
-import { DECK_SITES, isDeckLinkSource, SHARE_SITE_NAMES, shareLink, type ShareLink } from "@mtg/core/parse";
+import { DECK_SITES, SHARE_SITE_NAMES, shareLink, type ShareLink } from "@mtg/core/parse";
 import {
   analyzeDeckInputSchema,
   castVoteInputSchema,
@@ -54,6 +54,7 @@ import { visitorKey } from "@/lib/server/visitor";
 import { recordRecEvent, recordRecEvents, RecEventRefused } from "@/lib/server/rec-events";
 import { castSwapVote, VoteRefused, type VoteRefusal } from "@/lib/server/votes";
 import { logError } from "@/lib/server/error-log";
+import { adviceFor, adviceMessage, LINK_SITE_NAMES } from "@/lib/import-guides";
 
 const failure = (code: ApiError["code"], message: string): Result<never> => ({ ok: false, error: { code, message } });
 
@@ -93,35 +94,19 @@ export async function parseDeckAction(input: { text: string }): Promise<Result<P
   }
 }
 
-/** Why a link that isn't a deck we can fetch can't be imported, and what to do instead. */
+/**
+ * Why a link that isn't a deck we can fetch can't be imported, and what to do instead. The box answers these links
+ * itself (`ImportGuide`), in the same words, so only a link from a site we don't know usually gets here.
+ */
 function linkRefusal(link: Exclude<ShareLink, { kind: "deck" }> | null): Result<never> {
-  if (!link) {
-    const sites = Object.keys(DECK_SITES)
-      .filter(isDeckLinkSource)
-      .map((site) => SHARE_SITE_NAMES[site]);
+  const advice = link && adviceFor(link, "deck");
+  if (!advice) {
     return failure(
       "VALIDATION",
-      `Paste a link to a deck on ${sites.slice(0, -1).join(", ")} or ${sites.at(-1)}, or paste the list itself.`,
+      `Paste a link to a deck on ${LINK_SITE_NAMES.slice(0, -1).join(", ")} or ${LINK_SITE_NAMES.at(-1)}, or paste the list itself.`,
     );
   }
-  const name = SHARE_SITE_NAMES[link.site];
-  if (link.kind === "collection") {
-    return failure("VALIDATION", "That's a link to a collection. Import it on the Collection page, or paste a deck's link here.");
-  }
-  if (link.kind === "other") {
-    return failure(
-      "VALIDATION",
-      link.site === "edhrec"
-        ? "That EDHREC link isn't a decklist. Open the commander's Average Deck page and paste its link."
-        : `That ${name} link isn't a deck. Open the deck's own page and paste its link.`,
-    );
-  }
-  return failure(
-    "UPSTREAM_NOT_AUTHORIZED",
-    link.site === "edhrec"
-      ? "EDHREC's pages for single decks can't be imported. Paste the link to the site the deck came from, or paste the list here."
-      : `${name} links can't be imported. In ${name}, export the deck as text, copy the list, and paste it here.`,
-  );
+  return failure(link.kind === "export" ? "UPSTREAM_NOT_AUTHORIZED" : "VALIDATION", adviceMessage(advice));
 }
 
 /**

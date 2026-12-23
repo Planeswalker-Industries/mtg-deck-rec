@@ -4,6 +4,7 @@ import { DeckTool } from "@/components/deck/deck-tool";
 import { ToolAbout } from "@/components/deck/tool-about";
 import { SHEET_STACK } from "@/components/ui/sheet";
 import { BUILD_COMMANDER_PARAM, BUILD_DECK_HREF, DECK_TOOL_BUILD, DECK_TOOL_PARAM, UPGRADE_DECK_HREF } from "@/lib/constants";
+import { LINK_SITES_TEXT } from "@/lib/import-guides";
 import { getBuildPopular, getCommanderPage } from "@/lib/server/recs-cache";
 import { logError } from "@/lib/server/error-log";
 import { RESUME_PARAM } from "@/lib/pending-save";
@@ -39,7 +40,7 @@ const TOOLS = {
       "Paste a Magic: The Gathering Commander decklist for cards to add, cut and swap, ranked by what real EDH decks play. Use cards you own, find lower-cost swaps.",
     aboutTitle: "How does the Upgrade Tool work?",
     about: [
-      "Paste a Commander decklist or a public Archidekt link.",
+      `Paste a Commander decklist, or a link from ${LINK_SITES_TEXT}.`,
       "Get cards to add and cut, and swaps that do the same job, ranked by what real decks with your commander play.",
       "Import your collection to use cards you own, and set a budget.",
     ],
