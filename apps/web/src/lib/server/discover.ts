@@ -120,9 +120,11 @@ async function savedCommanders(): Promise<Set<string>> {
 /** The commanders a page shows: the best new ones, then the best of those the player has decks for. */
 export function pickMatches(ranked: readonly RankedFit[], built: ReadonlySet<string>): { fresh: RankedFit[]; built: RankedFit[] } {
   const isBuilt = (r: RankedFit) => built.has(commandersKey(r.fit.commanders));
+  // The score alone decides who is listed; within the list, those that stand out come first, each part in score order.
+  const grouped = (list: readonly RankedFit[]) => [...list.filter((r) => r.standsOut), ...list.filter((r) => !r.standsOut)];
   return {
-    fresh: ranked.filter((r) => !isBuilt(r)).slice(0, MATCHES),
-    built: ranked.filter(isBuilt).slice(0, BUILT_MATCHES),
+    fresh: grouped(ranked.filter((r) => !isBuilt(r)).slice(0, MATCHES)),
+    built: grouped(ranked.filter(isBuilt).slice(0, BUILT_MATCHES)),
   };
 }
 

@@ -100,7 +100,7 @@ import { useDeckCoverage } from "./use-deck-coverage";
 import { CommanderPicker } from "@/components/rater/commander-picker";
 import { partnerFieldLabel } from "@/lib/labels";
 import { MAX_DECK_NAME_CHARS } from "@mtg/core/schemas";
-import { BUILD_DECK_HREF, SEAL_BUTTON, TEXT_LINK, UPGRADE_DECK_HREF } from "@/lib/constants";
+import { BUILD_COLLECTION_ON, BUILD_COLLECTION_PARAM, BUILD_DECK_HREF, SEAL_BUTTON, TEXT_LINK, UPGRADE_DECK_HREF } from "@/lib/constants";
 import { LINK_SITES_TEXT } from "@/lib/import-guides";
 import { collectionCounts } from "@/lib/deck-collection";
 import { getApis } from "@/lib/api/client";
@@ -219,6 +219,8 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
   const openCode = searchParams.get("deck");
   const commanderSlug = searchParams.get("commander");
   const buildStart = usePathname() === BUILD_DECK_HREF;
+  // ?collection=on is a Discover result's Build link: the build is from the collection, whatever the switch was left at.
+  const collectionAsked = buildStart && searchParams.get(BUILD_COLLECTION_PARAM) === BUILD_COLLECTION_ON;
   // ?resume=save finishes a save a signed-out player started, now that they have signed in.
   const resumeSave = searchParams.get(RESUME_PARAM) === RESUME_SAVE;
   // ?resume=round is the tool's own way back (a collection import): the last deck is offered even when it is saved.
@@ -232,6 +234,7 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
   const journeyRef = useRef<DeckJourney | null>(null);
   const tool = useDeckTool(source, {
     onContextChange: (ctx) => journeyRef.current?.reload(ctx) ?? Promise.resolve(),
+    useCollection: collectionAsked,
   });
   // The art each card shows (v51): the decklist's own printing, else the collection's.
   const printings = useDeckPrintings(source, tool.listed);

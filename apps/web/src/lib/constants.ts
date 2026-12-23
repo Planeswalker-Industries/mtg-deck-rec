@@ -41,8 +41,21 @@ export const DECK_TOOL_UPGRADE = "upgrade";
 /** On Build, `commander=<key slug>` opens the picker with that commander (or pair) already picked. */
 export const BUILD_COMMANDER_PARAM = "commander";
 export const buildCommanderHref = (slug: string) => `${BUILD_DECK_HREF}?${BUILD_COMMANDER_PARAM}=${encodeURIComponent(slug)}` as Route;
+/** On Build, `collection=on` applies the player's collection for that visit, even with "Use my collection" left off. */
+export const BUILD_COLLECTION_PARAM = "collection";
+export const BUILD_COLLECTION_ON = "on";
+/** A Discover result's Build link: the commander picked, built from the collection the result was about. */
+export const buildFromCollectionHref = (slug: string) =>
+  `${buildCommanderHref(slug)}&${BUILD_COLLECTION_PARAM}=${BUILD_COLLECTION_ON}` as Route;
+/** Discover: the Commander decks the player's collection is closest to. */
+export const DISCOVER_HREF = "/discover";
+/** The collection import that comes back to Discover once the cards are in. */
+export const DISCOVER_IMPORT_HREF = `/collection/import?next=${encodeURIComponent(DISCOVER_HREF)}` as Route;
 /** The build start's Popular commanders tiles: whole rows at three, four and six across. */
 export const BUILD_POPULAR_TILES = 12;
+
+/** Days a collection imported without an account stays in this browser. /privacy and the import page print this number. */
+export const BROWSER_COLLECTION_DAYS = 7;
 
 /** The homepage's Popular Commanders count visitors over this window: long enough for a quiet week, short enough to follow a new set. */
 export const HOME_SHOWCASE_DAYS = 30;

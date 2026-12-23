@@ -2,6 +2,7 @@
 
 import { useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
+import type { Route } from "next";
 import { Link2, Settings, Trash2, Upload, Image as ImageIcon } from "lucide-react";
 import { collectionGroup, collectionValue, printingImages } from "@mtg/core/collection";
 import type { CollectionArt } from "@mtg/core/contract";
@@ -9,7 +10,7 @@ import { cardsWithoutPrinting, COLLECTION_EXPORT_TARGETS, type CollectionExportR
 import { cn } from "cn";
 import { PocketGrid } from "@/components/cards/pocket-grid";
 import { ArtHeader } from "@/components/ui/art-header";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
   DropdownMenu,
@@ -28,7 +29,7 @@ import { setBrowserCollectionArt } from "@/lib/collection-display-prefs";
 import { collectionExportFileName, collectionExportHref, type CollectionExportTarget } from "@/lib/collection-export";
 import { withCollectionWrite } from "@/lib/collection-lock";
 import { clearCollection, loadCollection } from "@/lib/collection-store";
-import { SEAL_BUTTON, TIP_TEXT, PAGE_TITLE } from "@/lib/constants";
+import { DISCOVER_HREF, SEAL_BUTTON, TIP_TEXT, PAGE_TITLE } from "@/lib/constants";
 import { downloadText } from "@/lib/deck-download";
 import { EXPORT_CONTENT_TYPE } from "@/lib/export-content-type";
 import { formatUsd } from "@/lib/format";
@@ -164,7 +165,7 @@ function TotalsHint({ unique, total, className }: { unique: number; total: numbe
 }
 
 /**
- * The owner's buttons: the seal to the deck tool and Edit collection. While editing, Done editing is the page's one
+ * The owner's buttons: the seal to the deck tool, Discover and Edit collection. While editing, Done editing is the page's one
  * main action (the seal) and the deck tool waits until it is pressed.
  */
 export function CollectionOwnerActions({ editing, onToggleEditing }: { editing: boolean; onToggleEditing: () => void }) {
@@ -179,6 +180,9 @@ export function CollectionOwnerActions({ editing, onToggleEditing }: { editing: 
     <>
       <Link href="/upgrade" className={SEAL_BUTTON}>
         Use in the deck tool
+      </Link>
+      <Link href={DISCOVER_HREF as Route} className={buttonVariants({ size: "lg", variant: "outline" })}>
+        What can I build?
       </Link>
       <Button type="button" size="lg" variant="outline" aria-pressed={false} onClick={onToggleEditing}>
         Edit collection

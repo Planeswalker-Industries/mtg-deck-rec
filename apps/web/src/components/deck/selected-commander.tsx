@@ -4,11 +4,9 @@ import type { CardSummary } from "@mtg/core/contract";
 import { cn } from "cn";
 import { CommanderPlate } from "@/components/cards/commander-plate";
 import { Button } from "@/components/ui/button";
-import { displayName } from "@/lib/cards";
+import { commandersIdentity, displayName } from "@/lib/cards";
 import { PHONE_HIT_AREA, SECTION_TITLE } from "@/lib/constants";
 import { ColorIdentity } from "./color-identity";
-
-const WUBRG = "WUBRG";
 
 /**
  * The commander (or partner pair) picked on the build start, shown on its art plate until the player builds. Change
@@ -16,8 +14,7 @@ const WUBRG = "WUBRG";
  */
 export function SelectedCommander({ commanders, onChange }: { commanders: CardSummary[]; onChange: () => void }) {
   const [single] = commanders;
-  // A pair plays the union of both colour identities.
-  const identity = [...WUBRG].filter((color) => commanders.some((c) => c.colorIdentity.includes(color))).join("");
+  const identity = commandersIdentity(commanders);
   return (
     <CommanderPlate as="div" commanders={commanders} priority>
       <div className="flex min-h-28 flex-col justify-between gap-3 p-4 sm:min-h-32 sm:p-6">
