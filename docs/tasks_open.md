@@ -25,11 +25,10 @@ Backend / Performance · Absorbs T039
 
 Card pairs cost most: `serving_deck_affinity` is the slowest and largest read of an add.
 
-- [ ] Skip the card pairs for swaps while their `deck` weight is 0 (Swap still needs the EASE rows that read carries, so `serving_deck_affinity` needs a way to return them alone); the same argument lets Cuts skip `deck_ease_payload` if `affinity.lowAffinityCuts` is ever switched on
+- [ ] **Build times out on a commander's first request:** the build pool read is cancelled by the statement timeout ("Loading the build pool failed") and `POST /api/recs/build` answers 503 after about 3.3 s. The browser's next try answers, so the player waits and sees no error, and an error ticket opens only when the last try fails. Vercel logs, per request with retries: 24 of 113 answered 503 before the card grade went live (2026-12-21), 26 of 77 in the days after, too few to say the grade raised it. Count first tries alone, find what slows the pool read for a commander not built lately, and bring first-try failures down
 - [ ] Compare Fix's hosted p95 with Add's (locally Fix runs within about 10% of Add and sends about 30 KB gzipped)
-- [ ] Skip `serving_commander_profile` while `skeleton.edhrecPrior` is off
 - [ ] The swap ladder's slot rung reads every legal card when there is no collection: about 300 ms locally for a card with no tags (Doc Ock, Sinister Scientist), cached for hours; an index or a stored card category would bring it down
-- [ ] Send an add only the pairs that point at its pool and neighbours, each card's row once; or cache each card's corpus pairs for days
+- [ ] Send an add only the pairs that point at its pool and neighbours, and a swap only those that point at its replacements (Swap can't skip pairs: the deck ranker scores them), each card's row once; or cache each card's corpus pairs for days
 - [ ] Votes off the Server Action queue: every swipe's `castVote` and the 2 s `getCommanderRequest` poll delay Finish's Save. `POST /api/votes` with the `vote` rate-limit bucket and `castVoteInputSchema`, after `recs-route.ts` (the contract doesn't change); decide whether the poll moves too; measure Finish's Save after a fast Swap sitting, before and after
 
 ### T028: Index public deck pages
