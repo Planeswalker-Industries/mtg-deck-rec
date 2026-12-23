@@ -6,25 +6,26 @@ import { clearCollection, loadCollection } from "@/lib/collection-store";
 import { withCollectionWrite } from "@/lib/collection-lock";
 import { notifyCollectionChanged, setBrowserMoveFailed } from "./use-collection-source";
 import { reportClientError } from "@/lib/client-error-report";
-import { MAX_COLLECTION_ROWS_PER_CALL } from "@mtg/core/schemas";
+import { collectionBatches } from "@mtg/core/parse";
 
 async function moveToAccount() {
   // Read inside the lock: a replacement committed in another tab first has already removed the browser copy.
   const local = await loadCollection();
-  if (!local || local.rows.length === 0) {
+  const batches = local ? collectionBatches(local.rows, local.tokens ?? []) : [];
+  if (batches.length === 0) {
     // Another tab moved it: this page may still be waiting for the move it saw coming.
     notifyCollectionChanged();
     return;
   }
 
   let importId: string | null = null;
-  for (let start = 0; start < local.rows.length; start += MAX_COLLECTION_ROWS_PER_CALL) {
+  for (const [index, batch] of batches.entries()) {
     const result = await getApis().actions.saveCollectionBatch({
       importId,
       sourceApp: "text",
       mode: "merge",
-      rows: local.rows.slice(start, start + MAX_COLLECTION_ROWS_PER_CALL),
-      final: start + MAX_COLLECTION_ROWS_PER_CALL >= local.rows.length,
+      ...batch,
+      final: index === batches.length - 1,
     });
     if (!result.ok) {
       setBrowserMoveFailed(true);

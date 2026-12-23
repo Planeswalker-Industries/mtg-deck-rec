@@ -244,6 +244,28 @@ describe('saveCollectionBatchInputSchema', () => {
     expect(parseInput(saveCollectionBatchInputSchema, batch({ mode: 'append' })).ok).toBe(false);
   });
 
+  const token = (overrides: Record<string, unknown> = {}) => ({
+    rowNo: 2,
+    tokenPrintingId: '7b7f2e3a-ec43-4408-affd-a09338566ce3',
+    finish: 'nonfoil',
+    condition: 'NM',
+    lang: 'en',
+    quantity: 1,
+    ...overrides,
+  });
+
+  it('takes tokens beside the cards, each with its printing', () => {
+    expect(parseInput(saveCollectionBatchInputSchema, batch({ tokens: [token()] })).ok).toBe(true);
+    expect(parseInput(saveCollectionBatchInputSchema, batch({ tokens: [token({ tokenPrintingId: null })] })).ok).toBe(false);
+    expect(parseInput(saveCollectionBatchInputSchema, batch({ tokens: [token({ quantity: 0 })] })).ok).toBe(false);
+  });
+
+  it('counts cards and tokens together against the cap', () => {
+    const rows = Array.from({ length: MAX_COLLECTION_ROWS_PER_CALL }, (_, i) => row({ rowNo: i }));
+    expect(parseInput(saveCollectionBatchInputSchema, batch({ rows, tokens: [] })).ok).toBe(true);
+    expect(parseInput(saveCollectionBatchInputSchema, batch({ rows, tokens: [token()] })).ok).toBe(false);
+  });
+
   it('treats more than 2,000 rows as too large', () => {
     const rows = Array.from({ length: MAX_COLLECTION_ROWS_PER_CALL + 1 }, (_, i) => row({ rowNo: i }));
     const r = parseInput(saveCollectionBatchInputSchema, batch({ rows }));

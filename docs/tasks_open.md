@@ -18,6 +18,13 @@ Onboarding · Owner, 2026-12-23: a welcome first, then what, why and how in thre
 - [ ] The signed-in end-to-end cases on a real-data build (CI skips them)
 - [ ] The migration is on hosted before or with the code: until then signed-in players see no tutorial
 
+### T161: Tokens in the collection
+
+Decks and collections · Owner, 2026-12-23: save lands and tokens too, each with its own printing's art, for browsing; the builder doesn't change
+
+- [ ] After the merge: the migration is on hosted before the worker's next `sync:printings`, then that sync fills the token catalog
+- [ ] Try a collection file with tokens on Moxfield, Archidekt and ManaBox
+
 ### T130: Combos at 100 cards
 
 Deck journey · Owner, 2026-12-09: Combos stays when the deck is full; adding a combo card then needs a card to come out

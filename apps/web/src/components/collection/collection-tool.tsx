@@ -5,8 +5,24 @@ import { cn } from "cn";
 import Link from "next/link";
 import type { Route } from "next";
 import { useRouter, useSearchParams } from "next/navigation";
-import type { CollectionRowInput, CollectionTotals, ResolvedCollectionRow, UnresolvedCollectionRow } from "@mtg/core/contract";
-import { appendCsvPage, isKnownCollectionHeader, looksLikeBinary, looksLikeCsv, shareLink, splitCollectionRows } from "@mtg/core/parse";
+import type {
+  CollectionRowInput,
+  CollectionTotals,
+  ResolveCollectionResult,
+  ResolvedCollectionRow,
+  ResolvedTokenRow,
+  TokenPrinting,
+  UnresolvedCollectionRow,
+} from "@mtg/core/contract";
+import {
+  appendCsvPage,
+  collectionBatches,
+  isKnownCollectionHeader,
+  looksLikeBinary,
+  looksLikeCsv,
+  shareLink,
+  splitCollectionRows,
+} from "@mtg/core/parse";
 import { importCollectionFromLinkAction } from "@/app/collection/actions";
 import { FileDrop, IMPORT_TEXT_BOX, LoadedFile, lineCount } from "./file-drop";
 import { ImportGuide } from "./import-guide";
@@ -69,6 +85,19 @@ interface Problem {
   message: string;
   /** Lines behind the problem, listed under it: the unreadable ones when no line could be read. */
   lines?: UnmatchedLine[];
+}
+
+/** What an import saves: its cards, and its tokens with the printings that show them. */
+type MatchedRows = Omit<ResolveCollectionResult, "unresolved">;
+
+const copiesIn = (rows: readonly { quantity: number }[]) => rows.reduce((n, row) => n + row.quantity, 0);
+
+const plural = (n: number, noun: string) => `${count(n)} ${noun}${n === 1 ? "" : "s"}`;
+
+/** "Added 4 cards", "Added 4 cards and 2 tokens" or "Added 2 tokens". */
+function addedText({ resolved, tokens }: MatchedRows): string {
+  const parts = [resolved.length > 0 && plural(copiesIn(resolved), "card"), tokens.length > 0 && plural(copiesIn(tokens), "token")];
+  return `Added ${parts.filter(Boolean).join(" and ")}`;
 }
 
 /** Whether an import joins the saved collection or takes its place. */
@@ -260,6 +289,8 @@ export function CollectionTool() {
     }
 
     const resolved: ResolvedCollectionRow[] = [];
+    const tokens: ResolvedTokenRow[] = [];
+    const tokenPrintings: TokenPrinting[] = [];
     const unresolved: UnresolvedCollectionRow[] = [];
     let catalogEpoch = "";
     setProgress({ label: "Matching cards", done: 0, total: rows.length });
@@ -268,11 +299,17 @@ export function CollectionTool() {
       if (!current()) return false;
       if (!result.ok) return importFailed(result.error.message);
       resolved.push(...result.data.resolved);
+      tokens.push(...result.data.tokens);
+      tokenPrintings.push(...result.data.tokenPrintings);
       unresolved.push(...result.data.unresolved);
       catalogEpoch = result.data.catalogEpoch;
       setProgress({ label: "Matching cards", done: Math.min(start + MAX_COLLECTION_ROWS_PER_CALL, rows.length), total: rows.length });
     }
-    if (resolved.length === 0) {
+    // Tokens join a collection of cards; they never start one or take its place.
+    if (resolved.length === 0 && tokens.length > 0 && !(hasCollection && saveMode === "merge")) {
+      return importFailed("Those are all tokens, and tokens are saved along with cards. Import an export that has your cards too.");
+    }
+    if (resolved.length === 0 && tokens.length === 0) {
       return importFailed("None of those lines matched a card, so nothing was imported. Check the card names and try again.");
     }
 
@@ -283,22 +320,17 @@ export function CollectionTool() {
       ].slice(0, MAX_UNMATCHED_KEPT),
       count: skippedLines.length + unresolved.length,
     };
+    const matched: MatchedRows = { catalogEpoch, resolved, tokens, tokenPrintings };
     const saved = signedIn
       ? await saveToAccount(
-          resolved,
+          matched,
           continues && accountUnmatched ? joinUnmatched(accountUnmatched, unmatched) : unmatched,
           saveMode,
           current,
         )
-      : await saveToBrowser(catalogEpoch, resolved, unmatched, saveMode, current);
+      : await saveToBrowser(matched, unmatched, saveMode, current);
     if (!current() || !saved) return false;
-    setSuccess(
-      hasCollection
-        ? saveMode === "merge"
-          ? `Added ${count(resolved.reduce((n, row) => n + row.quantity, 0))} cards`
-          : "Replaced your collection"
-        : "Imported your collection",
-    );
+    setSuccess(hasCollection ? (saveMode === "merge" ? addedText(matched) : "Replaced your collection") : "Imported your collection");
     return true;
   }
 
@@ -335,20 +367,15 @@ export function CollectionTool() {
    * collection write in this browser (another tab's import, or a browser collection still moving to the account), so a
    * replacement can't be undone by an older upload landing after it.
    */
-  function saveToAccount(
-    rows: ResolvedCollectionRow[],
-    unmatched: Unmatched,
-    saveMode: ImportMode,
-    current: () => boolean,
-  ): Promise<boolean> {
+  function saveToAccount(matched: MatchedRows, unmatched: Unmatched, saveMode: ImportMode, current: () => boolean): Promise<boolean> {
     return withCollectionWrite(
-      () => commitToAccount(rows, unmatched, saveMode, current),
+      () => commitToAccount(matched, unmatched, saveMode, current),
       () => setProgress({ label: "Waiting for another upload of your collection to finish", done: 0, total: 0 }),
     );
   }
 
   async function commitToAccount(
-    rows: ResolvedCollectionRow[],
+    { resolved, tokens }: MatchedRows,
     unmatched: Unmatched,
     saveMode: ImportMode,
     current: () => boolean,
@@ -356,14 +383,17 @@ export function CollectionTool() {
     if (!current()) return false;
     let importId: string | null = null;
     let totals: CollectionTotals | null = null;
-    setProgress({ label: "Saving to your account", done: 0, total: rows.length });
-    for (let start = 0; start < rows.length; start += MAX_COLLECTION_ROWS_PER_CALL) {
+    const batches = collectionBatches(resolved, tokens);
+    const total = resolved.length + tokens.length;
+    let done = 0;
+    setProgress({ label: "Saving to your account", done, total });
+    for (const [index, batch] of batches.entries()) {
       const result = await getApis().actions.saveCollectionBatch({
         importId,
         sourceApp: "text",
         mode: saveMode,
-        rows: rows.slice(start, start + MAX_COLLECTION_ROWS_PER_CALL),
-        final: start + MAX_COLLECTION_ROWS_PER_CALL >= rows.length,
+        ...batch,
+        final: index === batches.length - 1,
       });
       if (!current()) return false;
       if (!result.ok) {
@@ -372,11 +402,8 @@ export function CollectionTool() {
       }
       importId = result.data.importId;
       totals = result.data.totals;
-      setProgress({
-        label: "Saving to your account",
-        done: Math.min(start + MAX_COLLECTION_ROWS_PER_CALL, rows.length),
-        total: rows.length,
-      });
+      done += batch.rows.length + batch.tokens.length;
+      setProgress({ label: "Saving to your account", done, total });
     }
     // The final batch committed: the collection is in the account from here on.
     savedRun.current = importRun.current;
@@ -388,14 +415,16 @@ export function CollectionTool() {
   }
 
   async function saveToBrowser(
-    catalogEpoch: string,
-    rows: ResolvedCollectionRow[],
+    { catalogEpoch, resolved, tokens, tokenPrintings }: MatchedRows,
     unmatched: Unmatched,
     saveMode: ImportMode,
     current: () => boolean,
   ): Promise<boolean> {
     try {
-      const stored = await saveCollection({ catalogEpoch, rows, unmatched: unmatched.lines, unmatchedCount: unmatched.count }, saveMode);
+      const stored = await saveCollection(
+        { catalogEpoch, rows: resolved, tokens, tokenPrintings, unmatched: unmatched.lines, unmatchedCount: unmatched.count },
+        saveMode,
+      );
       if (!current()) return false;
       savedRun.current = importRun.current;
       setSource({ kind: "browser", signedIn: false, collection: stored });

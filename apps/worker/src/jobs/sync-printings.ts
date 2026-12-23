@@ -3,22 +3,16 @@ import { downloadBulk, getBulkIndex } from '../lib/bulk';
 import { connect, reserve } from '../lib/db';
 import { readJsonl, type JsonlStats } from '../lib/jsonl';
 import { printingAliases, type PrintingAliasKind } from '../lib/printing-aliases';
-import { isThemeCard, NON_DECK_LAYOUTS, type ScryfallCard } from '../lib/scryfall-card';
+import {
+  isThemeCard,
+  NON_DECK_LAYOUTS,
+  TOKEN_PRINTING_COLUMNS,
+  toTokenPrintingRow,
+  type ScryfallPrinting,
+  type TokenPrintingRow,
+} from '../lib/scryfall-card';
 import { finishRun, heartbeat, startRun } from '../lib/sync-runs';
 import { MEMORABILIA_SET_TYPE } from '@mtg/core/worker';
-
-interface ScryfallPrinting extends ScryfallCard {
-  set: string;
-  set_name: string;
-  set_type: string;
-  collector_number: string;
-  finishes: string[];
-  promo: boolean;
-  oversized: boolean;
-  digital: boolean;
-  tcgplayer_id?: number;
-  tcgplayer_etched_id?: number;
-}
 
 interface PrintingRow {
   id: string;
@@ -78,7 +72,7 @@ function countsByKind(rows: { kind: PrintingAliasKind; n: number }[]): Record<Pr
 
 /**
  * All Cards → public.printings, public.card_stats, cheapest-printing prices on cards, and flavor and printed-name aliases
- * (`printingAliases`).
+ * (`printingAliases`). Tokens and emblems → public.token_printings, which only collections read.
  * Paper printings only (collections are physical), and English only: other languages were ~81% of the rows on a 500 MB
  * database, and decks and recommendations are oracle-level. A collection row naming another language still resolves
  * to the card through the English printing, and keeps its own language. Run after sync:catalog.
@@ -132,18 +126,42 @@ export async function syncPrintings({ force = false }: { force?: boolean } = {})
           content_hash bytea not null
         )
       `;
+      await db`
+        create temp table stg_token_printings (
+          id uuid primary key,
+          name text not null,
+          type_line text not null,
+          set_code text not null,
+          collector_number text not null,
+          finishes text[] not null,
+          tcgplayer_id integer,
+          images jsonb not null,
+          content_hash bytea not null
+        )
+      `;
       await db`create temp table stg_printing_aliases (oracle_id uuid not null, kind text not null, name_normalized text not null)`;
 
       let rows: PrintingRow[] = [];
+      let tokenRows: TokenPrintingRow[] = [];
       const aliasKeys = new Set<string>();
       let skipped = 0;
       const flush = async () => {
         if (rows.length > 0) await db`insert into stg_printings ${db(rows, ...PRINTING_COLUMNS)} on conflict (id) do nothing`;
         rows = [];
+        if (tokenRows.length > 0) {
+          await db`insert into stg_token_printings ${db(tokenRows, ...TOKEN_PRINTING_COLUMNS)} on conflict (id) do nothing`;
+        }
+        tokenRows = [];
       };
 
       for await (const p of readJsonl<ScryfallPrinting>(filePath, stats)) {
         if (stats.lines % HEARTBEAT_EVERY === 0) await heartbeat(sql, runId, stats.lines);
+        const token = toTokenPrintingRow(p);
+        if (token) {
+          tokenRows.push(token);
+          if (tokenRows.length >= BATCH_SIZE) await flush();
+          continue;
+        }
         const oracleId = p.oracle_id ?? p.card_faces?.[0]?.oracle_id;
         if (
           !oracleId ||
@@ -207,21 +225,27 @@ export async function syncPrintings({ force = false }: { force?: boolean } = {})
 
       const [staged] = await db<{ n: number }[]>`select count(*)::int as n from stg_printings`;
       const stagedPrintings = staged?.n ?? 0;
+      const [stagedTokenRows] = await db<{ n: number }[]>`select count(*)::int as n from stg_token_printings`;
+      const stagedTokens = stagedTokenRows?.n ?? 0;
       const errorRate = stats.lines > 0 ? stats.parseErrors / stats.lines : 1;
       // Keyed `englishPrintings` since the English-only change: the old `printings` count included every language, so
       // comparing against it would trip the drift gate once for an intended drop.
       const previous = start.previousMetrics?.englishPrintings;
       const drift = previous ? Math.abs(stagedPrintings - previous) / previous : 0;
+      const previousTokens = start.previousMetrics?.tokenPrintings;
+      const tokenDrift = previousTokens ? Math.abs(stagedTokens - previousTokens) / previousTokens : 0;
       const metrics = {
         englishPrintings: stagedPrintings,
+        tokenPrintings: stagedTokens,
         skipped,
         flavorNames: aliasRows.filter((r) => r.kind === 'flavor').length,
         printedNames: aliasRows.filter((r) => r.kind === 'printed').length,
         parseErrors: stats.parseErrors,
       };
 
-      if (!force && (stagedPrintings === 0 || errorRate > MAX_PARSE_ERROR_RATE || drift > MAX_COUNT_DRIFT)) {
-        const error = `sanity gate: ${stagedPrintings} printings (previous ${previous ?? 'none'}, drift ${(drift * 100).toFixed(1)}%), parse error rate ${(errorRate * 100).toFixed(3)}%`;
+      const countsOff = stagedPrintings === 0 || stagedTokens === 0 || drift > MAX_COUNT_DRIFT || tokenDrift > MAX_COUNT_DRIFT;
+      if (!force && (countsOff || errorRate > MAX_PARSE_ERROR_RATE)) {
+        const error = `sanity gate: ${stagedPrintings} printings (previous ${previous ?? 'none'}, drift ${(drift * 100).toFixed(1)}%), ${stagedTokens} tokens (previous ${previousTokens ?? 'none'}, drift ${(tokenDrift * 100).toFixed(1)}%), parse error rate ${(errorRate * 100).toFixed(3)}%`;
         await finishRun(sql, runId, 'failed_sanity', { rowsRead: stats.lines, metrics, error });
         console.error(`scryfall_printings: ${error}. Live tables unchanged; re-run with --force if this is expected.`);
         process.exitCode = 1;
@@ -274,6 +298,37 @@ export async function syncPrintings({ force = false }: { force?: boolean } = {})
         await db`
           update public.printings p set deleted_at = now()
           where p.deleted_at is null and not exists (select 1 from stg_printings s where s.id = p.id)
+        `;
+
+        const [tokensWritten] = await db<{ n: number }[]>`
+          with upserted as (
+            insert into public.token_printings as t (
+              id, name, type_line, set_code, collector_number, finishes, tcgplayer_id, images, content_hash, deleted_at
+            )
+            select id, name, type_line, set_code, collector_number, finishes, tcgplayer_id, images, content_hash, null
+            from stg_token_printings
+            on conflict (id) do update set
+              name = excluded.name,
+              type_line = excluded.type_line,
+              set_code = excluded.set_code,
+              collector_number = excluded.collector_number,
+              finishes = excluded.finishes,
+              tcgplayer_id = excluded.tcgplayer_id,
+              images = excluded.images,
+              content_hash = excluded.content_hash,
+              deleted_at = null
+            where t.content_hash is distinct from excluded.content_hash or t.deleted_at is not null
+            returning 1
+          )
+          select count(*)::int as n from upserted
+        `;
+        const [tokensDropped] = await db<{ n: number }[]>`
+          with dropped as (
+            update public.token_printings t set deleted_at = now()
+            where t.deleted_at is null and not exists (select 1 from stg_token_printings s where s.id = t.id)
+            returning 1
+          )
+          select count(*)::int as n from dropped
         `;
 
         // card_stats, cheapest prices and flavor aliases are computed in full, but only rows that change are written:
@@ -451,6 +506,8 @@ export async function syncPrintings({ force = false }: { force?: boolean } = {})
         const result = {
           ...metrics,
           changed: changed?.n ?? 0,
+          tokensWritten: tokensWritten?.n ?? 0,
+          tokensDropped: tokensDropped?.n ?? 0,
           cardsWithStats: withStats?.n ?? 0,
           cardStatsWritten: statsWritten?.n ?? 0,
           pricesWritten: pricesWritten?.n ?? 0,
@@ -463,6 +520,7 @@ export async function syncPrintings({ force = false }: { force?: boolean } = {})
         await finishRun(sql, runId, 'succeeded', { rowsRead: stats.lines, rowsChanged: result.changed, metrics: result });
         console.log(
           `scryfall_printings: ${stagedPrintings} English paper printings (${result.changed} new or changed, ${skipped} digital/non-English/non-deck skipped), ` +
+            `${stagedTokens} tokens (${result.tokensWritten} new or changed, ${result.tokensDropped} dropped), ` +
             `stats for ${result.cardsWithStats} cards (${result.cardStatsWritten} written), ${result.pricesWritten} card prices changed, ` +
             `aliases added ${added.flavor} flavor / ${added.printed} printed, deleted ${deleted.flavor} flavor / ${deleted.printed} printed, ` +
             `${result.setsWritten} sets written`,

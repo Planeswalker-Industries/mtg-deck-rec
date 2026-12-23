@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { DeckBudget, DeckInput, StatChoices } from './decks';
 import type { ApiError, Result } from './errors';
-import type { CardId, CommanderKeyId, DeckId, PrintingId, TagId } from './ids';
+import type { CardId, CommanderKeyId, DeckId, PrintingId, TagId, TokenPrintingId } from './ids';
 import type { OwnershipInput, RecBudget, RecContext, RecEvent, ScoreComponent, VoteContext } from './recs';
 import type { ClientErrorReport } from './client-errors';
 import type { JourneyStartKind } from './transport';
@@ -537,19 +537,33 @@ const resolvedCollectionRow = z.object({
   setCode: z.string().max(MAX_COLLECTION_SET_CODE_CHARS).nullable().optional(),
 });
 
-export const saveCollectionBatchInputSchema = z.object(
-  {
-    importId: z
-      .string()
-      .regex(/^\d{1,15}$/, "That import isn't valid.")
-      .nullable(),
-    sourceApp: z.enum(['manabox', 'moxfield', 'tcgplayer', 'generic_csv', 'generic_json', 'text']),
-    mode: z.enum(['replace', 'merge']),
-    rows: z.array(resolvedCollectionRow).max(MAX_COLLECTION_ROWS_PER_CALL, rowsPerCall),
-    final: z.boolean(),
-  },
-  request,
-);
+const tokenPrintingId = z.guid('Invalid token in the collection.').transform((id) => id as TokenPrintingId);
+
+/** A token's or an emblem's row (v57): the card row's copy fields, for a printing that is always known. */
+const resolvedTokenRow = resolvedCollectionRow
+  .pick({ rowNo: true, finish: true, condition: true, lang: true, quantity: true })
+  .extend({ tokenPrintingId });
+
+export const saveCollectionBatchInputSchema = z
+  .object(
+    {
+      importId: z
+        .string()
+        .regex(/^\d{1,15}$/, "That import isn't valid.")
+        .nullable(),
+      sourceApp: z.enum(['manabox', 'moxfield', 'tcgplayer', 'generic_csv', 'generic_json', 'text']),
+      mode: z.enum(['replace', 'merge']),
+      rows: z.array(resolvedCollectionRow).max(MAX_COLLECTION_ROWS_PER_CALL, rowsPerCall),
+      tokens: z.array(resolvedTokenRow).max(MAX_COLLECTION_ROWS_PER_CALL, rowsPerCall).optional(),
+      final: z.boolean(),
+    },
+    request,
+  )
+  // Cards and tokens are staged in one database call, which has the one cap.
+  .refine((input) => input.rows.length + (input.tokens?.length ?? 0) <= MAX_COLLECTION_ROWS_PER_CALL, { error: rowsPerCall });
+
+/** The token printing a player takes out of their collection (v57). */
+export const removeCollectionTokenInputSchema = z.object({ tokenPrintingId }, request);
 
 /**
  * Validates untrusted input against a schema. Text or lists over their size limit are PAYLOAD_TOO_LARGE; anything else

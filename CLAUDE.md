@@ -76,6 +76,7 @@ Web rules are in [`apps/web/CLAUDE.md`](apps/web/CLAUDE.md), UI rules in [`docs/
 ## Domain conventions
 
 - `CardId` is an int surrogate 1:1 with Scryfall `oracle_id`. Decks and recommendations are oracle-level; collections are printing-level (`PrintingId` = Scryfall card id). Printings are English only.
+- Tokens and emblems are never `cards` or `printings` rows: they live in `token_printings` and `collection_tokens`, for the collection only, and match by id or set and number, never by name (`yarn lint` lists the files that may read the tables).
 - Rules-identical cards with different names stay separate cards (singleton is by name), linked through `cards.equivalence_base_id`.
 - Tagger tags are keyed by UUID, never slug or label. Bulk data holds only direct taggings; parents come through the hierarchy.
 - A card's release month is its first printing's (`card_stats.first_printed_at`). `cards.released_at` dates a card by its representative printing, often the latest: read it only as the fallback for a card with no printing row yet (`coalesce(first_printed_at, released_at)`).

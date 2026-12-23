@@ -15,9 +15,11 @@ import type {
   CollectionEntry,
   CollectionRowInput,
   CollectionSharing,
+  CollectionTokenEntry,
   CollectionTotals,
   ResolveCollectionResult,
   ResolvedCollectionRow,
+  ResolvedTokenRow,
   PrintingChoice,
   SharedCollection,
   SourceApp,
@@ -35,7 +37,7 @@ import type {
   DeckBudget,
 } from './decks';
 import type { Result } from './errors';
-import type { Bracket, CardId, CommanderKeyId, DeckId, IsoDateTime, PrintingId, TagId } from './ids';
+import type { Bracket, CardId, CommanderKeyId, DeckId, IsoDateTime, PrintingId, TagId, TokenPrintingId } from './ids';
 import type {
   AddResult,
   BuildFill,
@@ -147,11 +149,17 @@ export interface ActionsApi {
     sourceApp: SourceApp;
     mode: 'replace' | 'merge';
     rows: ResolvedCollectionRow[];
+    /** v57: tokens and emblems, saved with the cards. With `rows`, at most 2,000 per call. */
+    tokens?: ResolvedTokenRow[];
     final: boolean;
   }): Promise<Result<{ importId: string; totals: CollectionTotals | null }>>;
   deleteCollection(): Promise<Result<null>>;
   /** Authenticated. The signed-in user's collection, one entry per card. */
   getMyCollectionEntries(): Promise<Result<CollectionEntry[]>>;
+  /** Authenticated (v57). The signed-in user's tokens and emblems, one entry per printing, by name. */
+  getMyCollectionTokens(): Promise<Result<CollectionTokenEntry[]>>;
+  /** Authenticated (v57). Takes every copy of a token's printing out of the signed-in user's collection. */
+  removeCollectionToken(input: { tokenPrintingId: TokenPrintingId }): Promise<Result<null>>;
   /**
    * Authenticated. Sets how many copies of a card the signed-in user's collection holds, whatever the printing; 0
    * removes it. Added copies go into a generic entry and removed ones come out of it first, so imported printings are

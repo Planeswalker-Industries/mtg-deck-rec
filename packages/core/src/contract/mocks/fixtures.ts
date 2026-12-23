@@ -1,7 +1,8 @@
 import { slugify } from '../../parse/normalize';
 import { isCompanionCard } from '../../formats/commander/companion';
-import type { CardSummary, TagRef } from '../cards';
-import type { CardId, Finish, OracleId, TagId } from '../ids';
+import type { CardImageSet, CardSummary, TagRef } from '../cards';
+import type { TokenPrinting } from '../collection';
+import type { CardId, Finish, OracleId, TagId, TokenPrintingId } from '../ids';
 import scryfall from './scryfall-cards.json';
 
 export { slugify };
@@ -115,6 +116,22 @@ export const mockCards: CardSummary[] = scryfall.cards.map((c, i) => ({
   ...MANA_BY_NAME[c.name],
   price: c.price ? { usd: c.price.usd, finish: toFinish(c.price.finish), asOf: MOCK_AS_OF, source: 'scryfall' } : null,
 }));
+
+const MOCK_TOKEN_ID = '7b7f2e3a-ec43-4408-affd-a09338566ce3';
+const mockTokenFace = (face: 'front' | 'back'): CardImageSet => {
+  const image = (size: string) => `https://cards.scryfall.io/${size}/${face}/7/b/${MOCK_TOKEN_ID}.jpg`;
+  return { small: image('small'), normal: image('normal'), large: image('large'), artCrop: image('art_crop') };
+};
+
+/** The one token the mocks know, a real two-faced one, so a spec that names it passes on the real catalog too. */
+export const mockToken: TokenPrinting = {
+  id: MOCK_TOKEN_ID as TokenPrintingId,
+  name: 'Incubator // Phyrexian',
+  typeLine: 'Token Artifact — Incubator // Token Artifact Creature — Phyrexian',
+  setCode: 'TFRC',
+  collectorNumber: '13',
+  images: { front: mockTokenFace('front'), back: mockTokenFace('back') },
+};
 
 export const mockCardTags: Record<number, TagRef[]> = Object.fromEntries(mockCards.map((c) => [c.id, TAGS_BY_NAME[c.name] ?? []]));
 

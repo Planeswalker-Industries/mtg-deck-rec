@@ -9,11 +9,12 @@ import type {
   CollectionEntry,
   CollectionPrintingCopies,
   CollectionPrintingDetail,
+  CollectionTokenEntry,
   CollectionTotals,
   PrintingId,
 } from "@mtg/core/contract";
 import { MAX_COLLECTION_CARD_IDS, MAX_COLLECTION_PRINTING_IDS } from "@mtg/core/schemas";
-import { ownedPrintings, shownPrinting, type CardPrinting } from "@mtg/core/collection";
+import { ownedPrintings, shownPrinting, tokenEntries, type CardPrinting } from "@mtg/core/collection";
 import { getApis } from "@/lib/api/client";
 import { browserCollectionArt, browserPrintingChoices } from "@/lib/collection-display-prefs";
 import type { StoredCollection } from "@/lib/collection-store";
@@ -57,7 +58,19 @@ export type CollectionViewState =
   | { status: "loading"; loaded: number; total: number }
   | { status: "none"; signedIn: boolean }
   | { status: "error"; message: string }
-  | { status: "ready"; where: "browser" | "account"; items: CollectionViewItem[]; sets: CardSet[]; art: CollectionArt | null };
+  | {
+      status: "ready";
+      where: "browser" | "account";
+      items: CollectionViewItem[];
+      sets: CardSet[];
+      art: CollectionArt | null;
+      tokens: CollectionTokenEntry[];
+      /** Why an account's tokens could not be read; the cards still show. */
+      tokensProblem: string | null;
+    };
+
+/** One list for every render without tokens, since the editor starts afresh when its list changes. */
+const NO_TOKENS: CollectionTokenEntry[] = [];
 
 /** A browser collection's rows folded to one entry per card, like the account's `my_collection_entries`. */
 function browserEntries(collection: StoredCollection): CollectionEntry[] {
@@ -188,9 +201,41 @@ async function fillEntries(
  * route accepts. `art` is the header art the player chose, or null for the default.
  */
 export function useCollectionView(): CollectionViewState {
-  const { source } = useCollectionSource();
+  const { source, refreshing } = useCollectionSource();
   const [state, setState] = useState<CollectionViewState>({ status: "loading", loaded: 0, total: 0 });
   const [art, setArt] = useState<CollectionArt | null>(null);
+  const [accountTokens, setAccountTokens] = useState<{
+    source: CollectionSource;
+    entries: CollectionTokenEntry[];
+    problem: string | null;
+  } | null>(null);
+
+  // An account's tokens are read each time the collection is, never cached under its totals: an import that changes only
+  // tokens leaves those as they were. Kept with the source they came with, so a replaced or cleared collection's never show.
+  useEffect(() => {
+    if (source.kind !== "account" || refreshing) return;
+    let active = true;
+    void getApis()
+      .actions.getMyCollectionTokens()
+      .then((result) => {
+        if (!active) return;
+        setAccountTokens(
+          result.ok ? { source, entries: result.data, problem: null } : { source, entries: NO_TOKENS, problem: result.error.message },
+        );
+      });
+    return () => {
+      active = false;
+    };
+  }, [source, refreshing]);
+
+  const { tokens, tokensProblem } = useMemo(() => {
+    if (source.kind === "browser") {
+      const { tokens: rows = [], tokenPrintings = [] } = source.collection;
+      return { tokens: tokenEntries(rows, tokenPrintings), tokensProblem: null };
+    }
+    const read = accountTokens?.source === source ? accountTokens : null;
+    return { tokens: read?.entries ?? NO_TOKENS, tokensProblem: read?.problem ?? null };
+  }, [source, accountTokens]);
 
   // The header art lives apart from the entries: the account's on the server, a browser collection's in the browser.
   useEffect(() => {
@@ -239,7 +284,7 @@ export function useCollectionView(): CollectionViewState {
       const filled = await fillEntries(entries, (loaded, total) => {
         if (active) setState({ status: "loading", loaded, total });
       });
-      return filled.status === "ready" ? { ...filled, where: from.kind, art: null } : filled;
+      return filled.status === "ready" ? { ...filled, where: from.kind, art: null, tokens: NO_TOKENS, tokensProblem: null } : filled;
     }
 
     void load()
@@ -257,14 +302,22 @@ export function useCollectionView(): CollectionViewState {
 
   // Nothing to load: derived here rather than set from the effect.
   if (source.kind === "none") return { status: "none", signedIn: source.signedIn };
-  if (cached && (source.kind === "browser" || source.kind === "account")) return { ...cached, where: source.kind, art };
-  return state.status === "ready" ? { ...state, art } : state;
+  if (cached && (source.kind === "browser" || source.kind === "account"))
+    return { ...cached, where: source.kind, art, tokens, tokensProblem };
+  return state.status === "ready" ? { ...state, art, tokens, tokensProblem } : state;
 }
 
 export type SharedCollectionViewState =
   | { status: "loading"; loaded: number; total: number }
   | { status: "error"; message: string }
-  | { status: "ready"; displayName: string | null; items: CollectionViewItem[]; sets: CardSet[]; art: CollectionArt | null };
+  | {
+      status: "ready";
+      displayName: string | null;
+      items: CollectionViewItem[];
+      sets: CardSet[];
+      art: CollectionArt | null;
+      tokens: CollectionTokenEntry[];
+    };
 
 /** Someone's shared collection, by the code in its link, with every card filled in. */
 export function useSharedCollectionView(code: string): SharedCollectionViewState {
@@ -279,7 +332,8 @@ export function useSharedCollectionView(code: string): SharedCollectionViewState
       const filled = await fillEntries(result.data.entries, (loaded, total) => {
         if (active) setState({ status: "loading", loaded, total });
       });
-      return filled.status === "ready" ? { ...filled, displayName: result.data.displayName, art: result.data.art ?? null } : filled;
+      const { displayName, art, tokens } = result.data;
+      return filled.status === "ready" ? { ...filled, displayName, art: art ?? null, tokens } : filled;
     }
 
     void load()
@@ -366,10 +420,7 @@ export function useCollectionPrintings(source: CollectionSource, also: readonly 
   }, [ready, source]);
 
   const alsoKey = also.join(" ");
-  const needed = useMemo(
-    () => [...new Set([...printingIdsOf(entries ?? []), ...(alsoKey ? alsoKey.split(" ") : [])])],
-    [entries, alsoKey],
-  );
+  const needed = useMemo(() => [...new Set([...printingIdsOf(entries ?? []), ...(alsoKey ? alsoKey.split(" ") : [])])], [entries, alsoKey]);
   useEffect(() => {
     const missing = needed.filter((id) => !printingKnown(id));
     if (missing.length === 0) return;

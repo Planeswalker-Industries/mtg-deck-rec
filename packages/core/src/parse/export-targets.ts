@@ -220,7 +220,9 @@ const MANABOX_COLUMNS = MANABOX_ALL_COLUMNS.filter(([header]) => MANABOX_HEADERS
 export type CollectionExportTargetId = 'moxfield' | 'archidekt' | 'manabox' | 'txt' | 'csv';
 
 /**
- * None of these files has been tried on the real site: that adds to someone's collection. MTGGoldfish is left out: by
+ * None of these files has been tried on the real site: that adds to someone's collection. Every one of them names the
+ * printing, so tokens go in all of them, under Scryfall's token sets (TFRA). ManaBox writes them so in its own export;
+ * whether Moxfield and Archidekt take such a row isn't known. MTGGoldfish is left out: by
  * open-source notes on its import, that is for Premium members, takes Magic Online's set codes (PLIST for PLST), which
  * we don't keep, and has no condition or language.
  */
