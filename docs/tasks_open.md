@@ -28,7 +28,7 @@ Card pairs cost most: `serving_deck_affinity` is the slowest and largest read of
 - [ ] Compare Fix's hosted p95 with Add's (locally Fix runs within about 10% of Add and sends about 30 KB gzipped)
 - [ ] The swap ladder's slot rung reads every legal card when there is no collection: about 300 ms locally for a card with no tags (Doc Ock, Sinister Scientist), cached for hours; an index or a stored card category would bring it down
 - [ ] Send an add only the pairs that point at its pool and neighbours, and a swap only those that point at its replacements (Swap can't skip pairs: the deck ranker scores them), each card's row once; or cache each card's corpus pairs for days
-- [ ] Votes off the Server Action queue: every swipe's `castVote` and the 2 s `getCommanderRequest` poll delay Finish's Save. `POST /api/votes` with the `vote` rate-limit bucket and `castVoteInputSchema`, after `recs-route.ts` (the contract doesn't change); decide whether the poll moves too; measure Finish's Save after a fast Swap sitting, before and after
+- [ ] With a collection, each pick in Swap still calls `getDeckCoverage`, a Server Action, ahead of Save: measure Save after a fast Swap sitting with one, and move it to a route if Save waits (votes and rec events post to routes; the `getCommanderRequest` poll stays an action, since it runs only during a lookup)
 
 ### T028: Index public deck pages
 
