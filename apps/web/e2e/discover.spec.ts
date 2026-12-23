@@ -55,7 +55,7 @@ test("a new visitor goes from home through an import and a match to a built deck
 
   const match = page.getByRole("listitem").filter({ has: page.getByRole("link", { name: "Chulane, Teller of Tales", exact: true }) });
   await expect(match).toBeVisible({ timeout: READ_WAIT_MS });
-  await expect(match.getByText(/^You own \d+ of the \d+ nonland cards in an average deck\.$/)).toBeVisible();
+  await expect(match.getByText(/^\d+ of \d+ typical nonland cards owned$/)).toBeVisible();
 
   await match.getByRole("link", { name: "Build this deck" }).click();
   await expect(page).toHaveURL(/\/build\?commander=chulane-teller-of-tales&collection=on$/);

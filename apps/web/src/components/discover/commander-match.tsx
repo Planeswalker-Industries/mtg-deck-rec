@@ -41,10 +41,15 @@ export function CommanderMatchItem({ match, ref }: { match: CommanderMatch; ref?
       </CommanderPlate>
       <div className="flex flex-col gap-1">
         <p>
-          You own <strong>{count(averageDeck.owned)}</strong> of the <strong>{count(averageDeck.cards)}</strong> nonland cards in an average
-          deck.
+          <strong className="text-lg">
+            {count(averageDeck.owned)} of {count(averageDeck.cards)}
+          </strong>{" "}
+          typical nonland cards owned
         </p>
-        <p className="text-xs text-muted-foreground">From {formatDeckCount(match.deckCount)}.</p>
+        {/* The rest is never a shopping list: a build from the collection fills every slot it can with owned cards. */}
+        <p className="text-sm text-muted-foreground">
+          Estimated from {formatDeckCount(match.deckCount)}. Build fills the other slots from your collection.
+        </p>
       </div>
       {signature.length > 0 && <SignatureCards cards={signature} />}
       {shortRoles.length > 0 && (

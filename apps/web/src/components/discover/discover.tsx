@@ -201,10 +201,8 @@ function Results({ result, source, topdeck }: { result: DiscoverResult; source: 
         <h1 id="discover-heading" className={PAGE_TITLE}>
           {HEADING}
         </h1>
-        <p className="text-muted-foreground">
-          Your closest decks, from the {considered.toLocaleString("en-US")} {considered === 1 ? "commander" : "commanders"} you own with
-          enough decks to compare. {ESTIMATES}
-        </p>
+        <p className="text-muted-foreground">The commanders you own, best match for your cards first.</p>
+        <p className="text-sm text-muted-foreground">{considered.toLocaleString("en-US")} of your commanders compared with real decks.</p>
         <CollectionNote source={source} />
       </Sheet>
       {standouts.length > 0 && (
