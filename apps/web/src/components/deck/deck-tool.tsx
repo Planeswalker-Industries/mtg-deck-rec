@@ -104,6 +104,7 @@ import { BUILD_COLLECTION_ON, BUILD_COLLECTION_PARAM, BUILD_DECK_HREF, SEAL_BUTT
 import { LINK_SITES_TEXT } from "@/lib/import-guides";
 import { collectionCounts } from "@/lib/deck-collection";
 import { getApis } from "@/lib/api/client";
+import { countCommanderPick } from "@/lib/steps";
 import { DECK_TOOL_RETURN_HREF, RESUME_PARAM, RESUME_ROUND, RESUME_SAVE, takePendingSave } from "@/lib/pending-save";
 import { ErrorText } from "@/components/ui/error-text";
 
@@ -251,6 +252,10 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
   const [pickFrom, setPickFrom] = useState<"owned" | "any">("owned");
   /** The commanders picked on the build start (both partners of a pair from a link); Build deck builds them. */
   const [picked, setPicked] = useState<CardSummary[] | null>(prefill && prefill.length > 0 ? prefill : null);
+  // Every way of picking lands here: the picker, a tile, a link. One opened from Discover stays Discover's.
+  useEffect(() => {
+    if (picked) countCommanderPick(picked.map((card) => card.id));
+  }, [picked]);
   /** The last commanders a link picked: the `?commander=` prefill, or a Popular commanders tile. */
   const linkedPick = useRef<CardSummary[] | null>(prefill);
   /**

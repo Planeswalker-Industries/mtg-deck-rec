@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import type { Route } from "next";
 import type { CommanderMatch, DiscoverResult } from "@mtg/core/contract";
@@ -24,6 +24,7 @@ import {
   TEXT_LINK,
 } from "@/lib/constants";
 import { COLLECTION_VISTA } from "@/lib/landing-art";
+import { countStep } from "@/lib/steps";
 import { useIsClient } from "@/lib/use-is-client";
 import { CommanderMatchItem } from "./commander-match";
 import { useDiscover, type DiscoverState } from "./use-discover";
@@ -45,7 +46,12 @@ const ESTIMATES = "These are estimates from deck statistics. Build makes the act
  */
 export function Discover({ topdeck }: { topdeck: boolean }) {
   const { state, retry } = useDiscover();
-  if (state.status === "ready" && (state.result.matches.length > 0 || state.result.built.length > 0)) {
+  const hasMatches = state.status === "ready" && (state.result.matches.length > 0 || state.result.built.length > 0);
+  useEffect(() => countStep("discover_opened"), []);
+  useEffect(() => {
+    if (hasMatches) countStep("matches_viewed");
+  }, [hasMatches]);
+  if (state.status === "ready" && hasMatches) {
     return <Results key={state.key} result={state.result} source={state.source} topdeck={topdeck} />;
   }
   return <Opening state={state} retry={retry} />;

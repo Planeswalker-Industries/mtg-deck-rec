@@ -1,6 +1,7 @@
 import type { ActionsApi, CardSummary, CatalogApi, RecsApi, Result } from "@mtg/core/contract";
 import { callAction, offline } from "./call-action";
 import { startWarmUp } from "./warm-up";
+import { countStep, pickedFromDiscover } from "@/lib/steps";
 import { RECS_ATTEMPT_HEADER, RECS_ATTEMPTS, RECS_RETRY_DELAYS_MS } from "@/lib/constants";
 import {
   deleteCollectionAction,
@@ -147,7 +148,12 @@ export const realActions: ActionsApi = {
   setCollectionPrintingChoice: (input) => callAction(() => setCollectionPrintingChoiceAction(input)),
   getMyCollectionArt: () => callAction(() => getMyCollectionArtAction()),
   setCollectionArt: (input) => callAction(() => setCollectionArtAction(input)),
-  saveDeck: (input) => callAction(() => saveDeckAction(input)),
+  saveDeck: async (input) => {
+    const result = await callAction(() => saveDeckAction(input));
+    // Here, so that every screen's save counts once it is stored; a save over an open deck is an edit, not a new deck.
+    if (result.ok && !input.deckId) countStep("deck_saved", { fromDiscovery: pickedFromDiscover(input.deck.commanders) });
+    return result;
+  },
   openSavedDeck: (input) => callAction(() => openSavedDeckAction(input)),
   renameDeck: (input) => callAction(() => renameDeckAction(input)),
   duplicateDeck: (input) => callAction(() => duplicateDeckAction(input)),

@@ -20,6 +20,7 @@ import { decklistText, type DeckExportEntry } from "@mtg/core/parse";
 import type { ShoppingLine } from "@mtg/core/shop";
 import { getApis } from "@/lib/api/client";
 import { recordShown } from "@/lib/rec-events";
+import { countStep, pickedFromDiscover } from "@/lib/steps";
 
 /**
  * What to build: the commanders and the bracket, and, when fitting a pasted list to the collection, the list
@@ -155,8 +156,10 @@ export function useDeckBuild(ownership: OwnershipInput | null) {
     };
     const r = await getApis().recs.build({ context, fill: "none" });
     if (id !== requestId.current) return;
-    if (r.ok) show(request, context, r.data);
-    else setState({ status: "error", request, message: r.error.message });
+    if (r.ok) {
+      countStep("build_finished", { fromDiscovery: pickedFromDiscover(context.deck.commanders) });
+      show(request, context, r.data);
+    } else setState({ status: "error", request, message: r.error.message });
   }
 
   // Only a list actually shown to the player counts as a recommendation. A build's cards are the app's picks, not the

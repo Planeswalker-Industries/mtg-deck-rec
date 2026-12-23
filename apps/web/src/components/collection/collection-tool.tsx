@@ -41,6 +41,7 @@ import {
 import { notifyCollectionChanged, useCollectionSource, type PendingMove } from "./use-collection-source";
 import { useCollectionParser } from "./use-collection-parser";
 import { reportClientError } from "@/lib/client-error-report";
+import { countStep } from "@/lib/steps";
 import { EXPORT_SITES_TEXT, linkAdvice } from "@/lib/import-guides";
 import { MAX_COLLECTION_ROWS_PER_CALL } from "@mtg/core/schemas";
 
@@ -97,6 +98,7 @@ const LINK = cn(TEXT_LINK, "font-semibold");
 export function CollectionTool() {
   const params = useSearchParams();
   const next = params.get("next");
+  const fromDiscovery = next !== null && safeNextPath(next, "/upgrade") === DISCOVER_HREF;
   // `ifEmpty`: the deck tool's "Upload a collection" sends players here after signing in; one whose account already
   // has a collection goes straight back.
   const ifEmpty = params.get("ifEmpty") === "1";
@@ -173,8 +175,10 @@ export function CollectionTool() {
     const current = () => id === importRun.current;
     setProblem(null);
     setSuccess(null);
+    countStep("import_started", { fromDiscovery });
     try {
       if (!(await importing(current)) || !current()) return;
+      countStep("import_succeeded", { fromDiscovery });
       onSaved?.();
       notifyCollectionChanged();
     } catch (error) {

@@ -16,6 +16,7 @@ import { buildFromCollectionHref, FOCUS_RING, LABEL_TITLE, SEAL_BUTTON, SUBSECTI
 import { asOfSuffix, formatUsd } from "@/lib/format";
 import { formatDeckCount } from "@/lib/labels";
 import { useShownPrices } from "@/lib/shown-prices";
+import { countCommanderPick } from "@/lib/steps";
 
 const CENTS_PER_USD = 100;
 
@@ -57,7 +58,17 @@ export function CommanderMatchItem({ match, ref }: { match: CommanderMatch; ref?
         </ul>
       )}
       <div className="flex flex-col gap-2">
-        <Link href={buildFromCollectionHref(match.slug)} aria-describedby={nameId} className={cn(SEAL_BUTTON, "sm:self-start")}>
+        <Link
+          href={buildFromCollectionHref(match.slug)}
+          onClick={() =>
+            countCommanderPick(
+              commanders.map((card) => card.id),
+              { fromDiscovery: true },
+            )
+          }
+          aria-describedby={nameId}
+          className={cn(SEAL_BUTTON, "sm:self-start")}
+        >
           Build this deck
         </Link>
         {popularMissing.length > 0 && <PopularMissing cards={popularMissing} />}

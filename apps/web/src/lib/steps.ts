@@ -2,7 +2,7 @@ import type { CardId, PlayerStep } from "@mtg/core/contract";
 import { getApis } from "@/lib/api/client";
 
 /**
- * Counts the steps from a collection to a saved deck (v57), each at most once per browser session, so the admin home
+ * Counts the steps from a collection to a saved deck (v59), each at most once per browser session, so the admin home
  * can say how many visits reached each one. Fire and forget: nothing here awaits, throws or shows the player anything.
  * With sessionStorage blocked a step may count again, and a pick from Discover isn't remembered.
  */
