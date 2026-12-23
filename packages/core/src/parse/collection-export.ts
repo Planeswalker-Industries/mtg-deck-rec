@@ -1,5 +1,5 @@
 import type { Finish } from '../contract';
-import { csvField } from './decklist-export';
+import { csvField, FINISH_MARK } from './decklist-export';
 
 /** One stored collection row as an export writes it: a card in one printing, finish, condition and language. */
 export interface CollectionExportRow {
@@ -15,14 +15,13 @@ export interface CollectionExportRow {
   lang: string;
 }
 
-/** ManaBox's finish words, which every importer we know reads (ours included). */
-const FINISH_WORD: Record<Finish, string> = { nonfoil: 'normal', foil: 'foil', etched: 'etched' };
-/** The decklist text marks for a finish, as the decklist parser reads them. */
-const FINISH_MARK: Record<Finish, string> = { nonfoil: '', foil: ' *F*', etched: ' *E*' };
+/** ManaBox's finish words, which our own import reads too. */
+export const FINISH_WORD: Record<Finish, string> = { nonfoil: 'normal', foil: 'foil', etched: 'etched' };
 /** A cell starting with one of these runs as a formula in a spreadsheet. */
 const FORMULA_START = /^[=+\-@\t\r]/;
 
-const byName = (rows: readonly CollectionExportRow[]) =>
+/** Rows by name, set, number and finish, so an export reads the same every time. */
+export const sortedRows = (rows: readonly CollectionExportRow[]) =>
   rows.toSorted(
     (a, b) =>
       a.name.localeCompare(b.name) ||
@@ -38,12 +37,15 @@ const byName = (rows: readonly CollectionExportRow[]) =>
 const userField = (value: string) => csvField(FORMULA_START.test(value) ? `'${value}` : value);
 
 /**
- * A collection as CSV in ManaBox's column names, which our own import, ManaBox, Moxfield and Archidekt all read. One
+ * A collection as CSV for our own import and for spreadsheets, with conditions and languages as we store them. One
  * line per printing, finish, condition and language; CRLF line ends, as RFC 4180 asks and spreadsheet apps expect.
+ *
+ * The column names are ManaBox's, but the conditions and languages may not be its words, and Moxfield's own format asks
+ * for other column names: a file meant for a site goes through `COLLECTION_EXPORT_TARGETS`.
  */
 export function collectionCsv(rows: readonly CollectionExportRow[]): string {
   const header = ['Name', 'Set code', 'Collector number', 'Foil', 'Quantity', 'Scryfall ID', 'Condition', 'Language'];
-  const lines = byName(rows).map((r) =>
+  const lines = sortedRows(rows).map((r) =>
     [
       csvField(r.name),
       csvField(r.setCode ?? ''),
@@ -59,8 +61,8 @@ export function collectionCsv(rows: readonly CollectionExportRow[]): string {
 }
 
 /**
- * A collection as decklist-style text, one line per printing and finish ("4 Sol Ring (C21) 263 *F*"): what most deck
- * sites take on paste, and what our own import reads. Conditions and languages don't fit the format and are left out.
+ * A collection as decklist-style text, one line per printing and finish ("4 Sol Ring (C21) 263 *F*"), which our own
+ * import reads. Conditions and languages don't fit the format and are left out.
  */
 export function collectionText(rows: readonly CollectionExportRow[]): string {
   const merged = new Map<string, CollectionExportRow>();
@@ -69,7 +71,7 @@ export function collectionText(rows: readonly CollectionExportRow[]): string {
     const seen = merged.get(key);
     merged.set(key, seen ? { ...seen, quantity: seen.quantity + r.quantity } : r);
   }
-  const lines = byName([...merged.values()]).map((r) => {
+  const lines = sortedRows([...merged.values()]).map((r) => {
     const printing = r.setCode ? ` (${r.setCode})${r.collectorNumber ? ` ${r.collectorNumber}` : ''}` : '';
     return `${r.quantity} ${r.name}${printing}${FINISH_MARK[r.finish]}`;
   });

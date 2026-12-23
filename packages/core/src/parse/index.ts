@@ -17,6 +17,7 @@ export * from './json-root-stream';
 export * from './commander-spellbook';
 export * from './topdeck';
 export * from './collection-export';
+export * from './export-targets';
 export * from './with-commanders';
 export * from './line-fixes';
 export * from './pending-save';

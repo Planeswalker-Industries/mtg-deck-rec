@@ -23,7 +23,7 @@ import { CardZoomLayer } from "@/components/cards/card-zoom";
 import { CommanderPlate } from "@/components/cards/commander-plate";
 import { PocketGrid } from "@/components/cards/pocket-grid";
 import { BuyButtons, CartTotal, type BuySaveState } from "@/components/decks/buy-buttons";
-import { UnsavedDeckExport } from "@/components/decks/deck-export";
+import { DeckExport } from "@/components/decks/deck-export";
 import { DeckViewToggle, SortMenu, useCardSort, useDeckView, type DeckView } from "@/components/decks/deck-view";
 import { useShoppingCart } from "@/components/decks/use-shopping-cart";
 import { useShownPrices } from "@/lib/shown-prices";
@@ -55,7 +55,15 @@ import { asOfSuffix, formatUsd } from "@/lib/format";
 import type { ShownPrice } from "@mtg/core/shop";
 import { ShuffleDeck } from "../shuffle-deck";
 import { ScoreExplainer } from "../score-explainer";
-import { buildCart, buildCards, buildDecklist, buildDecklistCsv, buildEntries, type BuildRequest, type BuildState } from "./use-deck-build";
+import {
+  buildCart,
+  buildCards,
+  buildDecklist,
+  buildEntries,
+  buildExportEntries,
+  type BuildRequest,
+  type BuildState,
+} from "./use-deck-build";
 import { useBuildStats } from "./use-build-stats";
 import { Sheet } from "@/components/ui/sheet";
 import { Tip } from "@/components/ui/tip";
@@ -1193,12 +1201,7 @@ export function BuildView({
           right. On phones the two filter buttons take a row of their own under it.
         */}
         <div className="flex flex-wrap items-center justify-between gap-2 sm:grid sm:grid-cols-[1fr_auto_1fr]">
-          <UnsavedDeckExport
-            text={decklist}
-            csv={buildDecklistCsv(result)}
-            commanders={result.commanderKey.commanders.map((c) => c.name)}
-            iconOnly
-          />
+          <DeckExport entries={buildExportEntries(result)} commanders={result.commanderKey.commanders.map((c) => c.name)} />
           <FilterWheels value={filters} onChange={setFilters} pips={pips} className="order-last w-full sm:order-none sm:w-88" />
           <div className="flex items-center gap-1 sm:justify-self-end">
             <DeckViewToggle view={view} onChange={setView} className="self-center" />
