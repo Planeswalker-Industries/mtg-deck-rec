@@ -73,6 +73,8 @@ const LENGTHENED_NAMES = /(\\?")(Sol Ring|Arcane Signet|Swords to Plowshares|Lig
 const LONG_NAME_TAIL = ", Warden of the Unreasonably Long Name";
 /** A browser's "200%" text, set on the root that every size hangs from. */
 const LARGE_TEXT = "200%";
+/** Frames in a row without a change before the page counts as settled at a new text size. */
+const SETTLED_FRAMES = 5;
 
 async function analyze(page: Page, deck: string) {
   await page.goto("/upgrade");
@@ -202,17 +204,23 @@ async function rewriteMocks(page: Page, edits: readonly [RegExp, (match: string,
 
 test("a failing overview gives the verdict, the checks, the target ranges and whose decks they come from", async ({ page }) => {
   const recs = await reviewAt100(page);
-  await expect(reviewHeadline(page)).toHaveText("Deck legality issue");
+  await expect(reviewHeadline(page)).toHaveAccessibleName("Deck legality issue");
   await expect(recs.getByText(/^\d+ of \d+ checks passed$/).first()).toBeVisible();
-  // The app's own label for the group at this bracket, whole behind a tip.
+  // The app's own label for the group at this bracket. It counts no decks, so there is nothing to open.
   await expect(recs.getByText("Targets from Typical decks at bracket 3")).toBeVisible();
-  await expect(recs.getByRole("button", { name: "Typical decks at bracket 3", exact: true })).toBeVisible();
+  await expect(recs.getByRole("button", { name: /^Targets calculated from/ })).toHaveCount(0);
   // A range row and its issue name the same range.
   await expect(fundamental(recs, "Removal")).toContainText("Target range 8–10");
-  await expect(issue(page, "Removal: ")).toContainText("Below the target range, 8–10");
-  await expect(fundamental(recs, "Lands")).toContainText("Above the target range");
+  await expect(issue(page, "Removal: ")).toContainText(/\d+ short\s*Target range 8–10/);
+  await expect(fundamental(recs, "Lands")).toContainText(/\d+ over/);
   await openOptional(page);
-  await expect(issue(page, "Lands: ")).toContainText("Above the target range, 29–43");
+  await expect(issue(page, "Lands: ")).toContainText(/\d+ over\s*Target range 29–43/);
+  // What being over can cost opens from the count.
+  await issue(page, "Lands: ")
+    .getByRole("button", { name: /^\d+ over$/ })
+    .click();
+  await expect(page.getByText("You're more likely to be Land Locked from here.")).toBeVisible();
+  await page.keyboard.press("Escape");
   // The group's heading says it is optional, so its lines don't.
   await expect(issue(page, "Lands: ")).not.toContainText("· Optional");
 });
@@ -268,7 +276,7 @@ async function reviewLandsOnly(page: Page, edits: Parameters<typeof rewriteMocks
 
 test("card types and optional differences start closed even when they are all there is", async ({ page }) => {
   await reviewLandsOnly(page, NO_SPELL_TARGETS);
-  await expect(reviewHeadline(page)).toHaveText("1 area to review", { timeout: RECS_WAIT_MS });
+  await expect(reviewHeadline(page)).toHaveAccessibleName("Deck balance 1 area to review", { timeout: RECS_WAIT_MS });
   await expect(toReview(page).getByRole("heading", { level: 4 })).toHaveCount(1);
   // The closed row still says what it holds.
   await expect(optionalToggle(page)).toHaveAttribute("aria-expanded", "false");
@@ -278,9 +286,9 @@ test("card types and optional differences start closed even when they are all th
   await expect(issue(page, "Basic lands: 99")).toBeVisible();
 });
 
-test("a passing overview says the deck looks balanced, counts every check, and stays on Review", async ({ page }) => {
+test("a passing overview says the deck's balance is OK, counts every check, and stays on Review", async ({ page }) => {
   const recs = await reviewLandsOnly(page, [...NO_SPELL_TARGETS, EVERY_LAND_BASIC]);
-  await expect(reviewHeadline(page)).toHaveText("Your deck looks balanced", { timeout: RECS_WAIT_MS });
+  await expect(reviewHeadline(page)).toHaveAccessibleName("Deck balance OK", { timeout: RECS_WAIT_MS });
   const checks = await recs
     .getByText(/^\d+ of \d+ checks passed$/)
     .first()
@@ -300,7 +308,7 @@ test("a deck short of 100 is a legality issue listed first, and Add cards goes t
   const short = deckWith(0).replace("1 Lightning Bolt\n", "");
   const recs = await analyze(page, short);
   await openReview(page);
-  await expect(reviewHeadline(page)).toHaveText("Deck legality issue");
+  await expect(reviewHeadline(page)).toHaveAccessibleName("Deck legality issue");
   const first = toReview(page).getByRole("listitem").first();
   await expect(first).toContainText("93 cards short of 100");
   await first.getByRole("button", { name: "Add cards" }).click();
@@ -365,7 +373,7 @@ test("a correction returns to the overview by itself when its line has no pair l
   await expect(recs.getByRole("status").filter({ hasText: "The cards in your 99 are legal now." })).toBeVisible();
   await expect(reviewHeadline(page)).toBeFocused();
   await undoButton(recs).click();
-  await expect(reviewHeadline(page)).toHaveText("Deck legality issue");
+  await expect(reviewHeadline(page)).toHaveAccessibleName("Deck legality issue");
   await expect(undoButton(recs)).toBeDisabled();
 
   // A line that stays short: the mocks run out of creatures to bring in.
@@ -487,7 +495,25 @@ async function expectPageEndClear(page: Page) {
   await page.evaluate(() => window.scrollTo(0, 0));
 }
 
-const setLargeText = (page: Page) => page.evaluate((size) => (document.documentElement.style.fontSize = size), LARGE_TEXT);
+/**
+ * Sets the text size and waits for the page to take it. Reduced motion cuts every transition to an instant rather than to
+ * none, so a new root size reaches the elements inside each other a frame at a time, and a measure taken meanwhile mixes
+ * two layouts. Settled is a few frames in a row with no transition left and the page's height the same.
+ */
+const setLargeText = (page: Page) =>
+  page.evaluate(
+    async ([size, frames]) => {
+      const root = document.documentElement;
+      root.style.fontSize = size;
+      let height = -1;
+      for (let still = 0; still < frames; still++) {
+        await new Promise(requestAnimationFrame);
+        if (root.scrollHeight !== height || document.getAnimations().some((a) => a instanceof CSSTransition)) still = -1;
+        height = root.scrollHeight;
+      }
+    },
+    [LARGE_TEXT, SETTLED_FRAMES] as const,
+  );
 
 /** The deck with two Game Changers at bracket 2, with the bracket's correction open. */
 async function openBracketCorrection(page: Page) {
@@ -656,7 +682,6 @@ test("long card names wrap in their columns, over nothing and past no side", asy
 test("at 200% text a pair's words stay above its answers and inside the window", async ({ page }) => {
   await page.setViewportSize(DESKTOP);
   const recs = await reviewAt100(page);
-  const large = () => page.evaluate((size) => (document.documentElement.style.fontSize = size), LARGE_TEXT);
   const check = async (pair: Locator) => {
     await expectReadBeforeAnswering(page, pair);
     await expectSidesApart(pair);
@@ -664,7 +689,7 @@ test("at 200% text a pair's words stay above its answers and inside the window",
   };
 
   await openCorrection(page, "Find a replacement");
-  await large();
+  await setLargeText(page);
   await check(recs.getByRole("region", FIX_MOVE));
   await openSwap(page);
   const parts = swapParts(recs);
@@ -809,10 +834,10 @@ test("from lg both ways on are in the window without scrolling, and the controls
   expect(control.y + control.height).toBeLessThanOrEqual(words.y + LAYOUT_SLACK_PX);
 });
 
-test("under Mana sources a short colour keeps its row, and one on target is named in full and opens its cards", async ({ page }) => {
+test("under Mana sources a short color keeps its row, and one on target is named in full and opens its cards", async ({ page }) => {
   const recs = await reviewAt100(page);
   await expect(recs.getByRole("list", { name: "Mana sources", exact: true }).getByRole("listitem")).toHaveCount(2);
-  const green = recs.getByRole("button", { name: /^Green: \d+ sources, needs \d+, on target$/ });
+  const green = recs.getByRole("button", { name: /^Green: \d+ sources, need \d+, on target$/ });
   await expect(green).toBeVisible();
   expect((await green.boundingBox())!.height).toBeGreaterThanOrEqual(TOUCH_TARGET_PX);
   await expect(green).toHaveAttribute("aria-expanded", "false");
@@ -1043,7 +1068,7 @@ test("Review and Swap never claim more than the data: no cheaper, too much, too 
   const recs = await reviewAt100(page);
   const claims = async (where: string) => expect(await recs.textContent(), where).not.toMatch(UNSUPPORTED_WORDS);
   // Every part and row opened, so their words are on the page. The parts first: they hold rows of their own.
-  const parts = recs.locator(':is(h3, h4) > button[aria-expanded="false"]');
+  const parts = recs.locator(':is(h3, h4) > button[aria-expanded="false"]:not([aria-haspopup])');
   for (const closed of [parts, recs.locator('li > button[aria-expanded="false"]:not([aria-label])')]) {
     await expect(closed.first()).toBeVisible();
     for (let i = 0; i < MAX_STEPS && (await closed.count()) > 0; i++) await closed.first().click();

@@ -5,6 +5,7 @@ import Image from "next/image";
 import { AnimatePresence, motion, useAnimationControls, useInView, useReducedMotion } from "motion/react";
 import { Check, ChevronDown, ChevronUp, TriangleAlert } from "lucide-react";
 import { ringRange, ringWorsens, statRing, towardTarget, type RingZone, type StatLine } from "@mtg/core/journey";
+import { offWords } from "../review/range-bar";
 import { cn } from "cn";
 import { MANA_SYMBOL_URL } from "@/components/deck/color-identity";
 import { EASE_SINE, ICON_STROKE_BOLD, ICON_STROKE_HEAVY, MS_PER_S, RING_CHECK_GROW } from "@/lib/constants";
@@ -106,24 +107,15 @@ const EXTRA_STROKE: Record<RingZone, string> = {
   over: "stroke-warning",
 };
 
-/**
- * "4 short", "3 over": whole cards against the target as shown. An off line is never "0 short": a colour line shows its
- * sources rounded down but is judged on the exact count, so it can be just under a target it seems to meet.
- */
-export const offWords = (value: number, target: number, over: boolean) => {
-  const delta = value - Math.round(target);
-  return over ? `${Math.max(1, delta)} over` : `${Math.max(1, -delta)} short`;
-};
-
 /** The sentence a screen reader hears for a ring. */
 function spokenRing(line: StatLine, zone: RingZone, minimum: boolean, preview: { value: number; effect: string } | null): string {
-  const target = Math.round(line.target);
+  const { low, high } = ringRange(line.target, minimum);
   const where =
     line.state === "ignored"
       ? "ignored"
       : zone === "ok"
         ? "on target"
-        : `${offWords(line.value, line.target, zone === "over")} ${minimum ? `of ${target} needed` : `against a target of ${target}`}`;
+        : `${offWords(line.value, line.target, zone === "over", minimum)} ${high === null ? `of ${low} needed` : `${zone === "over" ? "" : "of "}the target range of ${low} to ${high}`}`;
   const withCard = preview ? `; ${preview.value} with this card, ${preview.effect}` : "";
   return `${line.label}: ${line.value}, ${where}${withCard}`;
 }
@@ -489,7 +481,7 @@ export function StatRingGroups({ lines, actionFor }: { lines: readonly StatLine[
   const groups: { title: string; size: RingSize; lines: StatLine[] }[] = [
     { title: "Mana and roles", size: "lg", lines: lines.filter((l) => l.group === "mana" || l.group === "roles") },
     { title: "Types", size: "sm", lines: lines.filter((l) => l.group === "types") },
-    { title: "Colour sources", size: "mana", lines: lines.filter((l) => l.group === "colours") },
+    { title: "Color sources", size: "mana", lines: lines.filter((l) => l.group === "colours") },
   ];
   return (
     <div className="flex flex-col gap-3 [&>*+*]:border-t [&>*+*]:border-seam [&>*+*]:pt-3">

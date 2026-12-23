@@ -91,7 +91,7 @@ const journeySteps = (page: Page) =>
   page.getByRole("region", { name: "Recommendations" }).getByRole("navigation", { name: "Deck upgrade steps" });
 
 /** The verdict that heads Review's overview. */
-const REVIEW_VERDICT = /^(Your deck looks balanced|\d+ areas? to review|Deck legality issue|Above your selected bracket|Not assessed)$/;
+const REVIEW_VERDICT = /^(Deck balance (OK|\d+ areas? to review)|Deck legality issue|Above your selected bracket|Not assessed)$/;
 
 /** Review's headline; on screen only while the overview is, not during a correction. */
 export const reviewHeadline = (page: Page) =>

@@ -128,7 +128,7 @@ test("walks a short deck through add, review, swap and finish, then starts over"
   // Review: the off-colour card heads its list, and the correction there trades it for a card that is legal here.
   await openReview(page);
   await expect(steps.getByRole("button", { name: "Review" })).toHaveAttribute("aria-current", "step");
-  await expect(reviewHeadline(page)).toHaveText("Deck legality issue");
+  await expect(reviewHeadline(page)).toHaveAccessibleName("Deck legality issue");
   await expect(toReview(page).getByText("1 card not legal here", { exact: true })).toBeVisible();
   await openCorrection(page, "Find a replacement");
   const move = recs.getByRole("region", FIX_MOVE);
@@ -175,7 +175,7 @@ test("a deck at 100 opens on Review, and Preview fixes shows its moves before on
   await expect(steps.getByRole("button")).toHaveText(["Review", "Swap", "Finish"]);
   await expect(steps.getByRole("button", { name: "Review" })).toHaveAttribute("aria-current", "step");
   const headline = reviewHeadline(page);
-  await expect(headline).toHaveText("Deck legality issue", { timeout: 60_000 });
+  await expect(headline).toHaveAccessibleName("Deck legality issue", { timeout: 60_000 });
   const undo = recs.getByRole("group", { name: "This round" }).getByRole("button", { name: "Undo" });
   await expect(undo).toBeDisabled();
 
@@ -194,11 +194,11 @@ test("a deck at 100 opens on Review, and Preview fixes shows its moves before on
   await apply.click();
   await expect(sheet).toBeHidden();
   // The moves are made: the card that broke a rule is out, and the overview, still on screen, says so.
-  await expect(headline).not.toHaveText("Deck legality issue", { timeout: 60_000 });
+  await expect(headline).not.toHaveAccessibleName("Deck legality issue", { timeout: 60_000 });
 
   // The batch is one choice: one Undo brings the rule break back.
   await undo.click();
-  await expect(headline).toHaveText("Deck legality issue", { timeout: 60_000 });
+  await expect(headline).toHaveAccessibleName("Deck legality issue", { timeout: 60_000 });
   await expect(undo).toBeDisabled();
 
   await openCorrection(page, "Find a replacement");
@@ -278,7 +278,7 @@ test("a bracket the deck no longer fits, chosen during Swap or Finish, sends the
   await page.getByRole("option", { name: "2 Battlecruiser" }).click();
   await expect(steps.getByRole("button", { name: "Review" })).toHaveAttribute("aria-current", "step");
   // The overview, not a pair.
-  await expect(reviewHeadline(page)).toHaveText("Above your selected bracket", { timeout: 60_000 });
+  await expect(reviewHeadline(page)).toHaveAccessibleName("Above your selected bracket", { timeout: 60_000 });
   await expect(move).toHaveCount(0);
   await expect(bracketLine(2)).toContainText("Game Changers 2 of 0");
   await expect(bracket).toHaveText("Bracket 2");

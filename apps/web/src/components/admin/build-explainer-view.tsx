@@ -24,7 +24,7 @@ const SKELETON_SECTIONS = 5;
 /** The example deck in the slot picture: two colours, the most common identity size. */
 const EXAMPLE_COLOURS = 2;
 /** Colour counts a commander can have, colourless to five: the build lists' indexes. */
-const COLOUR_COUNT_LABELS = ["Colourless", "1", "2", "3", "4", "5"];
+const COLOUR_COUNT_LABELS = ["Colorless", "1", "2", "3", "4", "5"];
 const PERCENT = 100;
 /** The calculator's opening example: a card three of a commander's five decks run, at an 8% colour rate. */
 const EXAMPLE_DECKS_WITH = 3;
@@ -36,7 +36,7 @@ const PRIOR_MAJORITY = 0.5;
 /** The learned features in plain words; a feature this list doesn't name shows its own name. */
 const FEATURE_LABELS: Record<string, string> = {
   "commander rate (logit)": "Commander play rate",
-  "colour baseline (logit)": "Colour baseline",
+  "colour baseline (logit)": "Color baseline",
   "commander rate × decks": "Commander rate × decks",
   "baseline × decks": "Baseline × decks",
   "play rate unknown": "Play rate unknown",
@@ -184,14 +184,14 @@ function Explainer({ d }: { d: AdminBuildExplainer }) {
             <b>The commander&apos;s list</b>: owned cards ranked by this commander&apos;s play, top <Num>{d.poolCards}</Num>.
           </li>
           <li>
-            <b>The colours&apos; list</b>: owned cards ranked by how often decks of these colours play them, top <Num>{d.poolCards}</Num>.
+            <b>The colors&apos; list</b>: owned cards ranked by how often decks of these colors play them, top <Num>{d.poolCards}</Num>.
           </li>
         </ol>
         <p className={PROSE}>
           Each list is cut before the two are joined, so a card on both takes a place in each. A commander has a list of its own once its
           decks, plus up to <Num>{edhrecPriorCap}</Num> from its EDHREC page, reach <Num>{minDecks}</Num>: that&apos;s{" "}
           <Num>{d.commanderLists.own.toLocaleString()}</Num> of <Num>{d.commanderLists.all.toLocaleString()}</Num> commanders and pairs. The
-          others get the colours&apos; list alone. A card no deck plays is on neither list and can never be picked.
+          others get the colors&apos; list alone. A card no deck plays is on neither list and can never be picked.
         </p>
       </section>
 
@@ -237,10 +237,10 @@ function Explainer({ d }: { d: AdminBuildExplainer }) {
         <div className="grid min-w-0 gap-4 md:grid-cols-2">
           <div className="overflow-x-auto">
             <table className="w-full max-w-md text-left text-sm tabular-nums">
-              <caption className="sr-only">Generic land, basic land and colour source counts by colour count</caption>
+              <caption className="sr-only">Generic land, basic land and color source counts by color count</caption>
               <thead className="text-xs text-muted-foreground">
                 <tr>
-                  <th className="py-1 font-normal">Colours</th>
+                  <th className="py-1 font-normal">Colors</th>
                   <th className="py-1 pl-3 text-right font-normal">Lands</th>
                   <th className="py-1 pl-3 text-right font-normal">Basics</th>
                   <th className="py-1 pl-3 text-right font-normal">Source cap</th>
@@ -375,13 +375,13 @@ function Explainer({ d }: { d: AdminBuildExplainer }) {
       <section aria-labelledby="bx-lands" className={SECTION}>
         <p className={STEP}>Step 9</p>
         <h2 id="bx-lands" className={SECTION_TITLE}>
-          Nonbasic lands, colour sources first
+          Nonbasic lands, color sources first
         </h2>
         <ol className={LIST}>
-          <li>Each colour&apos;s source target is the Karsten number of its hardest card, capped for the colour count.</li>
-          <li>While a colour is short, take the best owned land that makes it; otherwise the best land.</li>
+          <li>Each color&apos;s source target is the Karsten number of its hardest card, capped for the color count.</li>
+          <li>While a color is short, take the best owned land that makes it; otherwise the best land.</li>
           <li>
-            Stop when the best land left scores under <Num>{floor}</Num>, unless basics alone would leave a colour short or sit over their
+            Stop when the best land left scores under <Num>{floor}</Num>, unless basics alone would leave a color short or sit over their
             band.
           </li>
         </ol>
@@ -401,8 +401,8 @@ function Explainer({ d }: { d: AdminBuildExplainer }) {
           Basics fill the land count
         </h2>
         <p className={PROSE}>
-          Each basic goes to the colour furthest below its source target. Once every colour meets it, the rest split by the coloured mana
-          symbols in the spells and commander (hybrid counts half to each colour; a colour no spell asks for gets none).
+          Each basic goes to the color furthest below its source target. Once every color meets it, the rest split by the colored mana
+          symbols in the spells and commander (hybrid counts half to each color; a color no spell asks for gets none).
         </p>
       </section>
 
@@ -433,12 +433,12 @@ function Explainer({ d }: { d: AdminBuildExplainer }) {
             great for the player&apos;s plan but rarely played loses to the staple everyone runs.
           </Pitfall>
           <Pitfall level="high" title="Cards nobody plays are invisible">
-            Only owned cards on the commander&apos;s or the colours&apos; top-{d.poolCards} list are scored. A card no deck runs is on
+            Only owned cards on the commander&apos;s or the colors&apos; top-{d.poolCards} list are scored. A card no deck runs is on
             neither.
           </Pitfall>
           <Pitfall level="high" title={`A switch at ${minDecks} decks`}>
             Below {minDecks} decks of ours the land counts and role targets are generic, and without an EDHREC page the pool is the
-            colours&apos; list too, so the deck is &quot;good cards in these colours&quot;. Then {switchWords}.
+            colors&apos; list too, so the deck is &quot;good cards in these colors&quot;. Then {switchWords}.
           </Pitfall>
           {newCard !== null && newCard < 0 && (
             <Pitfall level="medium" title="New cards start behind">
@@ -463,7 +463,7 @@ function Explainer({ d }: { d: AdminBuildExplainer }) {
             A card whose every copy is in a deck marked built is skipped, even when the player would move it.
           </Pitfall>
           <Pitfall level="low" title="Lands are scored on the old blend">
-            Nonbasic lands use the hand-set blend with a {floor} floor, so an owned land can lose its slot to a basic unless a colour is
+            Nonbasic lands use the hand-set blend with a {floor} floor, so an owned land can lose its slot to a basic unless a color is
             short.
           </Pitfall>
           <Pitfall level="low" title="The same collection gives the same deck">
@@ -510,7 +510,7 @@ function SlotPlan({ d }: { d: AdminBuildExplainer }) {
         ))}
       </ul>
       <figcaption className="text-xs text-muted-foreground">
-        A two-colour commander on the generic targets, before cards that fill two roles. At bracket 3 and up the win condition and Game
+        A two-color commander on the generic targets, before cards that fill two roles. At bracket 3 and up the win condition and Game
         Changers go in first and count toward the roles they fill.
       </figcaption>
     </figure>
@@ -568,14 +568,14 @@ function ShrinkCalculator({ alpha: storedAlpha, edhrecCap }: { alpha: number; ed
   const fields: [string, string, string, (v: string) => void][] = [
     ["bx-dw", "Commander's decks running the card", decksWith, setDecksWith],
     ["bx-dn", "Commander's decks since its release", decks, setDecks],
-    ["bx-prior", "Colours' rate (the prior), %", prior, setPrior],
+    ["bx-prior", "Colors' rate (the prior), %", prior, setPrior],
     ["bx-alpha", "Prior weight α, decks", alpha, setAlpha],
   ];
   return (
     <div className="flex min-w-0 flex-col gap-2 rounded-lg border border-seam p-3">
       <h3 className={LABEL_TITLE}>Play rate, shrunk</h3>
       <p className={PROSE}>
-        A rate from a handful of decks is noise, so it&apos;s pulled toward the colours&apos; rate with <Num>{storedAlpha}</Num> decks of
+        A rate from a handful of decks is noise, so it&apos;s pulled toward the colors&apos; rate with <Num>{storedAlpha}</Num> decks of
         weight, or toward EDHREC&apos;s rate with up to <Num>{edhrecCap}</Num> when EDHREC lists the card for this commander.
       </p>
       <div className={FORMULA}>{"rate = (decks running it + α · prior) / (commander's decks + α)"}</div>

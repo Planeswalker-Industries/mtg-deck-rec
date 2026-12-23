@@ -4,12 +4,13 @@ import { useId, useState } from "react";
 import type { StatLine } from "@mtg/core/journey";
 import { Check } from "lucide-react";
 import { cn } from "cn";
-import { FOCUS_RING, REGION_TITLE } from "@/lib/constants";
+import { Tip } from "@/components/ui/tip";
+import { FOCUS_RING, PHONE_HIT_AREA, REGION_TITLE, TIP_TEXT } from "@/lib/constants";
 import { CardStrip } from "./card-strip";
 import { ColoursHelp } from "./colours-help";
 import type { Finder } from "./find-button";
 import { StatRows, type CardsFor } from "./fundamentals";
-import { LineIcon, lineDefinition, lineName } from "./line-meta";
+import { countingNote, LineIcon, lineName } from "./line-meta";
 import { lineStatus, LineTally, rangeLabel } from "./range-bar";
 
 /**
@@ -62,7 +63,7 @@ function OnTarget({ lines, cardsFor }: { lines: readonly StatLine[]; cardsFor: C
       </ul>
       {open && (
         <div id={panelId} role="group" aria-label={`${lineName(open)} sources`} className="flex flex-col gap-3 pb-2">
-          <p className="text-sm text-muted-foreground">{lineDefinition(open)}</p>
+          <p className="text-sm text-muted-foreground">{countingNote(open)}</p>
           {entries.length > 0 && <CardStrip entries={entries} label={`${lineName(open)}: cards in your deck`} />}
           <p className="text-sm">
             <LineTally line={open} />
@@ -98,11 +99,15 @@ export function ManaSources({
     <section aria-labelledby={heading} className="flex flex-col gap-2">
       <div className="flex items-center gap-2">
         <h3 id={heading} className={`${REGION_TITLE} flex-1`}>
-          Mana sources
+          <Tip
+            content="Sources of each color, to cast your spells on time. An estimate."
+            className={cn(TIP_TEXT, PHONE_HIT_AREA, "rounded-sm")}
+          >
+            Mana sources
+          </Tip>
         </h3>
         {help && <ColoursHelp />}
       </div>
-      <p className="text-sm text-muted-foreground">Sources of each colour, to cast your spells on time. An estimate.</p>
       {rows.length > 0 && <StatRows label="Mana sources" lines={rows} cardsFor={cardsFor} find={find} />}
       {onTarget.length > 0 && <OnTarget lines={onTarget} cardsFor={cardsFor} />}
     </section>

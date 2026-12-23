@@ -231,7 +231,7 @@ layer such as the tour's bubble or the phone filter panel, sets its own edges.
 | A control's label that explains the control | [`HintLabel`](../apps/web/src/components/ui/hint-label.tsx) (`HINT_TEXT`: ink, dotted espresso underline) | a `DialogTrigger` with `HINT_TEXT` |
 | Help with no label to hang it on | a (?) icon `Button` opening a `Dialog` | hover-only help |
 | A message pinned to the foot of the window | [`ToastRegion`, `Toast`](../apps/web/src/components/ui/toast.tsx) | a portal with its own box |
-| A status as a focal mark (Review's verdict, Deck impact's bracket line) | [`Medallion`](../apps/web/src/components/ui/medallion.tsx): a solid disc in the status colour, its icon cut out, beside words that say the same | a tinted ring by hand; a status inside a line of text is a plain icon |
+| A status as a focal mark (Deck impact's bracket line) | [`Medallion`](../apps/web/src/components/ui/medallion.tsx): a solid disc in the status colour, its icon cut out, beside words that say the same | a tinted ring by hand; a status inside a line of text is a plain icon |
 | A boxed notice inside a sheet | [`Alert`](../apps/web/src/components/ui/alert.tsx), `warning` or `destructive` | a tinted `p` with an icon |
 | A one-line error under a control | [`ErrorText`](../apps/web/src/components/ui/error-text.tsx) | red text without an icon |
 | A page loading | [`PageLoading`](../apps/web/src/components/ui/page-loading.tsx): a faint outline (`grid`, `art` or `form`; `inSheet` inside a sheet that holds the heading; `view` so its cards follow the page's Images or List choice) under the loading shuffle, held a quarter second so a quick load shows only the outline | "Loading…" text, a spinner |
@@ -306,7 +306,7 @@ around it uses the shared language.
   follow the "What changes" box, and a screen too short or text too large for it all scrolls (Swap's
   list view too, where the Next bar waits below the pair while one is dealt). On phones the pair closes up so both
   buttons are on screen at 390×844 and 360×780: smaller cards on a short phone (`short-phone`), tighter spacing on a
-  correction with much to read (`long-correction`, `crowded-correction`).
+  correction with much to read (`long-correction`).
 - **At very large text the pair stacks.** In a container under 16rem, which a phone's sheet is only at about 200% text,
   one card goes above the other and one button above the other, so no word breaks letter by letter.
 - **The deck bar's art** is a thin slice behind the name: centred on 18% of the art's height (`BAR_ART_POSITION`, where
@@ -324,7 +324,7 @@ around it uses the shared language.
 - Progress bars are ink. A stat takes a colour only as section 2's change table says.
 - **Range bar.** The axis starts at 0. The shaded part is exactly the pass band (`ringRange`: within 20% of the target or
   1 card), drawn as a solid band of the passing check's green and captioned "Target range 8–12"; a tick marks the target (the average) and a diamond the deck. A minimum (colour
-  sources) has a mark at the minimum, no band, and reads "needs 19". The diamond is brass in an ink edge in range, red
+  sources) has a mark at the minimum, no band, and reads "need 19". The diamond is brass in an ink edge in range, red
   below, amber above and muted when the line is ignored. The drawing is hidden from screen readers: the count, the caption and the status
   words beside the line's name say the same.
 - **Deck impact** reads as a preview, never as done: "Now" beside "If you swap", and it changes nothing. It is one
@@ -433,8 +433,8 @@ around it uses the shared language.
   with the controls on its right and first in the DOM, to keep the height; a correction's reason and numbers run under
   both. The large cards narrow on a short desktop window, never on phones.
 - **Review's fundamentals** (lands, ramp, card advantage, removal, protection) are its largest rows from `lg`: a 32 px
-  icon, the name at `text-lg` with one line under it on what the job is (never a claim that the deck has enough), and the
-  count at `text-2xl`. A line that is off says so there instead. Every fundamental's icon stands on the same round
+  icon, the name at `text-lg` and the count at `text-2xl`, with nothing on what a land or a job is for: players know. A
+  line that is off says how far beside its name ("5 short", "2 over"). Every fundamental's icon stands on the same round
   champagne ground with a brass ring: warmth, never a verdict. From `lg` the mana curve's legend ("Your deck",
   "Average") sits in its heading's row, below that under the columns.
 - **Review's "To review"** is in three groups (`issueGroups`): legality and bracket; mana, roles and the curve; card
@@ -451,6 +451,9 @@ around it uses the shared language.
 
 ## 6. Copy and numbers
 
+- US spelling on screen ("Color sources"); code and comments may differ.
+- **What a part measures is not said under its heading.** Where it is worth knowing, it opens from the heading or the value
+  (`Tip` with `TIP_TEXT`): Mana sources, Hard to cast, the curve's status, what being short or over can cost.
 - Keep copy short: a meaningful heading, an action label a player recognises, plain feedback, the credits required.
   - Headings and buttons are a few words: "CUT Lands?", not "Make room with lands?".
   - A warning is a short title with its icon, then one line and the choices: "Insufficient budget".
@@ -460,11 +463,15 @@ around it uses the shared language.
   - Text a page must carry but few will read (the aggregates disclosure) goes behind a (?) dialog.
   - "Combos" takes a capital C.
 - **Comparisons.** "Mana value", not "Cost" (the filter wheel keeps "Cost"), and a lower one is never "cheaper to
-  cast". Over a range is "Above the target range", never "too much". Popularity names the decks it counts ("In 4 of 89
+  cast". Off a range is "5 short" or "2 over", in whole cards from
+  the range's edge (`offWords`, on Review and in Deck stats alike), never "too much". Popularity names the decks it counts ("In 4 of 89
   Gwen Stacy decks", "In 3% of decks that could play it", "Limited data") and is never coloured. A preview says "If you
   swap".
-- **Verdicts.** Ignored checks are named apart, never counted as passed. A passing deck "looks balanced", never "ready to
-  play": counts can't show that a deck works. Targets are named by the app's own label, with "Blended sample" or "Not
+- **Verdicts.** Ignored checks are named apart, never counted as passed. The headline is "Deck balance", then its mark,
+  outlined like the rows' icons: OK in a green ring, ⚠ in amber; a legality or bracket problem is named, with a red ! in
+  a ring. Never "ready to play": counts
+  can't show that a deck works. Targets are named by the app's own label, its deck count opening "Targets
+  calculated from 89 Gwen Stacy decks", with "Blended sample" or "Not
   specific to your commander" said when that is so.
 - **Prices.** Totals and standalone prices show their as-of date. A single card's price beside a suggestion or in a list
   is just "$4.29", with a dotted underline that opens its date. The docked Deck stats bar has no room for the date: it

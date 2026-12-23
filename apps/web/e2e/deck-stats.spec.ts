@@ -128,11 +128,11 @@ test.describe("deck stats on a phone", () => {
     await showFooter(page);
     await page.getByRole("button", { name: FOOTER_NAME }).click();
     const sheet = page.getByRole("dialog", { name: "Deck stats" });
-    const colours = sheet.getByRole("region", { name: "Colours" });
+    const colours = sheet.getByRole("region", { name: "Colors" });
     await expect(colours).toBeVisible();
     await expect(colours.getByText(/An estimate/)).toBeVisible();
     // One ring per colour, marked by its mana symbol.
-    await expect(colours.getByRole("list", { name: "Colour sources" }).getByRole("listitem").first()).toBeVisible();
+    await expect(colours.getByRole("list", { name: "Color sources" }).getByRole("listitem").first()).toBeVisible();
     // The land-drop odds sit in the Lands ring's tip.
     const lands = sheet.getByRole("list", { name: "Mana and roles" }).getByRole("button", { name: /^Lands:/ });
     await lands.click();
@@ -147,7 +147,7 @@ test.describe("deck stats on a phone", () => {
     await expect(hard.first()).toBeVisible();
     // Each thumbnail is dealt face down until its image loads (`DealtCard`): the face and the back are both images.
     await expect(hard.first().locator("[data-dealt]")).toBeVisible();
-    await colours.getByRole("button", { name: "About the colour estimate" }).click();
+    await colours.getByRole("button", { name: "About the color estimate" }).click();
     await expect(page.getByRole("link", { name: "Karsten's article" })).toBeVisible();
   });
 

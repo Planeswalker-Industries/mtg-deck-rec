@@ -29,7 +29,7 @@ const BROWSE_OUT = { group: "Cards to take out", previous: "Previous card to tak
  */
 const MOVE_CARD = "max-w-28 sm:max-w-52";
 const CARD_SIZES = "(max-width: 640px) 40vw, 208px";
-export const MOVE_CARD_LARGE = "max-w-28 short-phone:max-w-24 crowded-correction:max-w-20 sm:max-w-(--pair-card)";
+export const MOVE_CARD_LARGE = "max-w-28 short-phone:max-w-24 sm:max-w-(--pair-card)";
 export const LARGE_CARD_SIZES = "(max-width: 640px) 40vw, 320px";
 /**
  * The compared pair's card width from `sm`: the window's height less what the screen holds besides the card, times a

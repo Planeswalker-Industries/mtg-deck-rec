@@ -8,8 +8,10 @@ import { TriangleAlert } from "lucide-react";
 import { ZoomableCard } from "@/components/cards/card-zoom";
 import { DealtCard } from "@/components/cards/dealt-card";
 import { Button } from "@/components/ui/button";
+import { Tip } from "@/components/ui/tip";
 import { displayName } from "@/lib/cards";
-import { REGION_TITLE } from "@/lib/constants";
+import { PHONE_HIT_AREA, REGION_TITLE, TIP_TEXT } from "@/lib/constants";
+import { cn } from "cn";
 import { ColoursHelp } from "./colours-help";
 
 /** Cards shown before "Show all": the worst few say enough for a caution. */
@@ -66,13 +68,12 @@ export function HardToCast({
       <div className="flex items-center gap-2">
         <TriangleAlert aria-hidden className="size-5 shrink-0 text-warning" />
         <h3 id={heading} className={`${REGION_TITLE} flex-1`}>
-          {listed.length} hard to cast
+          <Tip content="Your chance to cast each one on curve. An estimate." className={cn(TIP_TEXT, PHONE_HIT_AREA, "rounded-sm")}>
+            {listed.length} hard to cast
+          </Tip>
         </h3>
         <ColoursHelp />
       </div>
-      <p className="text-sm text-muted-foreground">
-        <span className="rounded-full border border-seam px-2 py-0.5 text-xs">Estimate</span> Chance to cast it on curve.
-      </p>
       <ul id={listId} aria-label="Hard to cast on curve" className="flex flex-col divide-y divide-seam">
         {shown.map((h) => {
           const card = cards.get(h.cardId)!;

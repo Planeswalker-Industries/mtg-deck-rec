@@ -11,13 +11,13 @@ export function ColoursHelp({ size = "icon-lg", className }: Pick<ComponentProps
   return (
     <Dialog>
       <DialogTrigger asChild>
-        <Button type="button" variant="ghost" size={size} className={className} aria-label="About the colour estimate">
+        <Button type="button" variant="ghost" size={size} className={className} aria-label="About the color estimate">
           <CircleHelp aria-hidden />
         </Button>
       </DialogTrigger>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Colour estimate</DialogTitle>
+          <DialogTitle>Color estimate</DialogTitle>
           <DialogDescription>
             Sources needed come from Frank Karsten&apos;s 2022 tables for 99-card decks. Odds assume you keep a 7-card hand with 2 to 5
             lands and draw on turn one. Mana rocks, dorks and ramp count partly, as he counts them.

@@ -26,7 +26,7 @@ import {
 } from './mana-base';
 
 /** Colour row labels. */
-const COLOUR_NAMES: Readonly<Record<string, string>> = { W: 'White', U: 'Blue', B: 'Black', R: 'Red', G: 'Green', C: 'Colourless' };
+const COLOUR_NAMES: Readonly<Record<string, string>> = { W: 'White', U: 'Blue', B: 'Black', R: 'Red', G: 'Green', C: 'Colorless' };
 /** Preview deltas for colour rows show tenths (a Signet is +0.8, not +0.75). */
 const DELTA_TENTHS = 10;
 

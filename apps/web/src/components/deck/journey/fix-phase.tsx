@@ -311,7 +311,7 @@ export function FixPhase({
   const sideEmptyBelowLg = money === null && !sideHasStats(report, journey.cards);
 
   return (
-    // `long-correction` and `crowded-correction` (globals.css) read this, to close up a correction on a phone.
+    // `long-correction` (globals.css) reads this, to close up a correction on a phone.
     <div data-correction={correcting ? "" : undefined} className={SIDE_SHEETS}>
       <Sheet
         as="div"
