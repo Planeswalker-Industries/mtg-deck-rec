@@ -105,7 +105,7 @@ function BuiltDeck({ build, short }: Pick<DiscoverExample, "build" | "short">) {
             {filled} of {slots}
           </strong>{" "}
           cards beside the commander filled from the example, basic lands included.
-          {open > 0 && ` ${open} ${open === 1 ? "slot stays" : "slots stay"} open.`}
+          {open > 0 ? ` ${open} ${open === 1 ? "slot stays" : "slots stay"} open.` : " Nothing to buy."}
         </p>
         <BracketLine build={build} />
         {short.length > 0 && (

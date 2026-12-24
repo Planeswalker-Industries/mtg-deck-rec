@@ -58,9 +58,11 @@ async function sharedSwapPool(targetCardId: number, commanderIds: number[], incl
 /**
  * The example page's matches and built deck (`loadDiscoverExample`): the same for everyone, so read once and kept. A
  * failed read throws, so nothing is cached and the next view reads again. It changes with the catalog and the corpus.
+ * Remote, unlike the others here: the read takes seconds and the page has no rate limit, and an instance's own memory
+ * is rarely still there for the next visitor.
  */
 export async function getDiscoverExample(): Promise<DiscoverExample> {
-  "use cache";
+  "use cache: remote";
   cacheLife("days");
   cacheTag("catalog", "corpus", "recs", "discover-example");
   if (process.env.NEXT_PUBLIC_USE_MOCKS === "1") return mockDiscoverExample();
