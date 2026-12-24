@@ -3,13 +3,11 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import type { Route } from "next";
-import { ArrowRight } from "lucide-react";
 import { decksToOffer, gameChangerRoom, NEW_CARD_SWAPS_SHOWN, type NewCards } from "@mtg/core/collection";
 import type { SavedDeckSummary } from "@mtg/core/contract";
-import { popularityText } from "@mtg/core/journey";
-import { keptCards, playedUpgrades, roleSurplus, type PlayedUpgrade } from "@mtg/core/shop";
+import { keptCards, playedUpgrades, roleSurplus } from "@mtg/core/shop";
 import { listMyDecksAction } from "@/app/decks/actions";
-import { FlippableCardImage } from "@/components/cards/flippable-card-image";
+import { SwapPair } from "@/components/cards/swap-pair";
 import { DeckSources } from "@/components/cards/deck-sources";
 import { useDeckStats } from "@/components/deck/deck-stats/use-deck-stats";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -183,11 +181,22 @@ function Swaps({
               : "None of your new cards is played much more by decks with this commander than what the deck runs now."}
         </p>
       ) : (
-        <ul aria-label="Swaps" className="flex flex-col gap-4">
-          {upgrades.map((u) => (
-            <Swap key={u.card.id} upgrade={u} commanderName={commanderName} />
-          ))}
-        </ul>
+        <>
+          <p className="text-sm text-muted-foreground">
+            How many {commanderName ? `${commanderName} decks` : "of these decks"} play each card.
+          </p>
+          <ul aria-label="Swaps" className="flex flex-col gap-6">
+            {upgrades.map((u) => (
+              <li key={u.card.id}>
+                <SwapPair
+                  className="max-w-sm"
+                  outgoing={{ card: u.target, evidence: u.targetEvidence }}
+                  incoming={{ card: u.card, evidence: u.evidence }}
+                />
+              </li>
+            ))}
+          </ul>
+        </>
       )}
       {unjudged > 0 && (
         <p className="text-sm text-muted-foreground">
@@ -205,33 +214,5 @@ function Swaps({
         <DeckSources topdeck={topdeck} />
       </p>
     </>
-  );
-}
-
-function Swap({ upgrade, commanderName }: { upgrade: PlayedUpgrade; commanderName: string | null }) {
-  const { card, target, evidence, targetEvidence } = upgrade;
-  return (
-    <li className="flex items-start gap-3">
-      <div className="flex shrink-0 items-center gap-1.5">
-        <div className="w-16 sm:w-20">
-          <FlippableCardImage card={target} zoomable sizes="80px" className="opacity-75 saturate-50" />
-        </div>
-        <ArrowRight aria-hidden className="size-4 text-muted-foreground" />
-        <div className="w-16 sm:w-20">
-          <FlippableCardImage card={card} zoomable sizes="80px" />
-        </div>
-      </div>
-      <div className="flex min-w-0 flex-col gap-1 text-sm">
-        <p className="font-bold">
-          {displayName(card)} could replace {displayName(target)}
-        </p>
-        <p>
-          {displayName(card)}: {popularityText(evidence, commanderName)}
-        </p>
-        <p className="text-muted-foreground">
-          {displayName(target)}: {popularityText(targetEvidence, commanderName)}
-        </p>
-      </div>
-    </li>
   );
 }

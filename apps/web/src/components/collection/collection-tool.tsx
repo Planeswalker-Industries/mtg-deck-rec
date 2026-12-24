@@ -70,7 +70,8 @@ const UNMATCHED_SHOWN = 50;
 /** The success check lands in this long: seen, and over before the line beside it is read. */
 const CHECK_LAND_S = 0.3;
 
-const PLACEHOLDER = `4 Sol Ring (C21) 263
+const PLACEHOLDER = `Or paste a list, like this:
+4 Sol Ring (C21) 263
 1 Swords to Plowshares (STA) 10 *F*
 2 Arcane Signet
 …`;
@@ -164,6 +165,13 @@ export function CollectionTool({ topdeck }: { topdeck: boolean }) {
   const [mode, setMode] = useState<ImportMode>("merge");
   const [leftOut, setLeftOut] = useState<LeftOut | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+  /** After an import the form folds behind "Add another export", so the result and the way on have the screen. */
+  const [addingMore, setAddingMore] = useState(false);
+  const form = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    // The button that opened the form is gone: focus goes to the form, one Tab from its first control.
+    if (addingMore) form.current?.focus();
+  }, [addingMore]);
   /**
    * The cards the last import added to a collection already in the account, for the check of the player's decks. Null
    * after a replace or a first import, where nothing says which cards are new. `id` restarts the checks.
@@ -218,6 +226,7 @@ export function CollectionTool({ topdeck }: { topdeck: boolean }) {
     const current = () => id === importRun.current;
     setProblem(null);
     setSuccess(null);
+    setAddingMore(false);
     countStep("import_started", { fromDiscovery });
     try {
       if (!(await importing(current)) || !current()) return;
@@ -526,151 +535,162 @@ export function CollectionTool({ topdeck }: { topdeck: boolean }) {
         </>
       }
     >
-      <form
-        className="flex flex-col gap-3"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void importText();
-        }}
-      >
-        <ImportGuide
-          kind="collection"
-          label={hasCollection ? (mode === "merge" ? "Add a new export" : "Replace with a new export") : "Collection import"}
-          htmlFor={textHidden ? undefined : "collection-text"}
-          text={text}
-          disabled={importing}
-        >
-          {fileName !== null ? (
-            <LoadedFile
-              name={fileName}
-              lines={fileLines}
-              textShown={fileTextShown}
-              tooLargeToShow={text.length > MAX_COLLECTION_PASTE_CHARS}
-              onToggleText={() => setFileTextShown((shown) => !shown)}
-              onRemove={() => {
-                emptyBox();
-                boxChanged();
-              }}
-              disabled={importing}
-            />
-          ) : (
-            <FileDrop
-              disabled={importing}
-              onFile={(contents, name) => {
-                boxChanged();
-                pasteLimit.clearError();
-                setText(contents);
-                setFileName(name);
-                setFileTextShown(false);
-              }}
-            />
-          )}
-          {!textHidden && (
-            <Textarea
-              id="collection-text"
-              rows={8}
-              value={text}
-              onChange={(e) => {
-                setText(e.target.value);
-                setFileName(null);
-                boxChanged();
-                pasteLimit.clearError();
-              }}
-              onPaste={(e) => {
-                if (refusedLink) e.currentTarget.select();
-                pasteLimit.onPaste(e);
-              }}
-              maxLength={MAX_COLLECTION_PASTE_CHARS}
-              placeholder={PLACEHOLDER}
-              aria-describedby={fileName === null ? "collection-text-hint" : undefined}
-              spellCheck={false}
-              autoCapitalize="off"
-              autoCorrect="off"
-              disabled={importing}
-              className={IMPORT_TEXT_BOX}
-            />
-          )}
-          {!textHidden && <TextLimitCount length={text.length} max={MAX_COLLECTION_PASTE_CHARS} />}
-          {!textHidden && pasteLimit.error && <ErrorText>{pasteLimit.error}</ErrorText>}
-        </ImportGuide>
-        {fileName === null && (
-          <p id="collection-text-hint" className="text-sm text-muted-foreground">
-            Or paste a link to a public Archidekt collection, like https://archidekt.com/collection/v2/123456.
-          </p>
-        )}
-        {progress && (
-          <div className="flex flex-col gap-1.5" aria-live="polite">
-            <p className="text-sm tabular-nums">
-              {/* Before a download says how large it is, there is nothing to count against. */}
-              {progress.total > 0 ? `${progress.label}: ${count(progress.done)} of ${count(progress.total)}` : `${progress.label}…`}
-            </p>
-            <ProgressBar value={progress.total > 0 ? Math.round((progress.done / progress.total) * 100) : 0} label="Collection import" />
-          </div>
-        )}
-        {problem && (
-          <Alert variant="destructive">
-            <AlertTitle>{problem.title}</AlertTitle>
-            <AlertDescription>
-              <p>{problem.message}</p>
-              {problem.lines && problem.lines.length > 0 && (
-                <ul className="flex flex-col gap-1">
-                  {problem.lines.slice(0, UNMATCHED_SHOWN).map((line, index) => (
-                    <li key={`${line.rowNo}-${index}`}>{unmatchedLabel(line)}</li>
-                  ))}
-                  {problem.lines.length > UNMATCHED_SHOWN && <li>and {count(problem.lines.length - UNMATCHED_SHOWN)} more</li>}
-                </ul>
-              )}
-            </AlertDescription>
-          </Alert>
-        )}
-        {leftOut && !importing && <ListsLeftOut leftOut={leftOut} onInclude={() => void includeLists(leftOut)} />}
-        {hasCollection && (
-          <fieldset disabled={importing} className="flex flex-col gap-2">
-            <legend className="mb-2 text-sm font-semibold">How to import</legend>
-            <label className="flex min-h-11 items-center gap-2">
-              <input
-                type="radio"
-                name="import-mode"
-                value="merge"
-                checked={mode === "merge"}
-                onChange={() => setMode("merge")}
-                className="accent-primary"
-              />
-              Add to my collection
-            </label>
-            <label className="flex min-h-11 items-center gap-2">
-              <input
-                type="radio"
-                name="import-mode"
-                value="replace"
-                checked={mode === "replace"}
-                onChange={() => setMode("replace")}
-                className="accent-primary"
-              />
-              Replace my collection
-            </label>
-          </fieldset>
-        )}
-        <div>
-          {/* Solid once a file is loaded: importing it is the one thing left to do. */}
-          <Button
-            type="submit"
-            size="lg"
-            variant={fileName !== null ? "default" : "outline"}
-            disabled={!text.trim() || refusedLink || importing || source.kind === "loading"}
-          >
-            {importing
-              ? "Importing…"
-              : hasCollection
-                ? mode === "merge"
-                  ? "Add to collection"
-                  : "Replace collection"
-                : isLink
-                  ? "Import from link"
-                  : "Import collection"}
+      {success && !addingMore ? (
+        <div className="flex flex-col items-start gap-3">
+          {leftOut && <ListsLeftOut leftOut={leftOut} onInclude={() => void includeLists(leftOut)} />}
+          <Button type="button" size="lg" variant="outline" className="max-sm:w-full" onClick={() => setAddingMore(true)}>
+            Add another export
           </Button>
         </div>
-      </form>
+      ) : (
+        <form
+          ref={form}
+          tabIndex={-1}
+          className="flex flex-col gap-3 outline-none"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void importText();
+          }}
+        >
+          <ImportGuide
+            kind="collection"
+            label={hasCollection ? (mode === "merge" ? "Add a new export" : "Replace with a new export") : "Collection import"}
+            htmlFor={textHidden ? undefined : "collection-text"}
+            text={text}
+            disabled={importing}
+          >
+            {fileName !== null ? (
+              <LoadedFile
+                name={fileName}
+                lines={fileLines}
+                textShown={fileTextShown}
+                tooLargeToShow={text.length > MAX_COLLECTION_PASTE_CHARS}
+                onToggleText={() => setFileTextShown((shown) => !shown)}
+                onRemove={() => {
+                  emptyBox();
+                  boxChanged();
+                }}
+                disabled={importing}
+              />
+            ) : (
+              <FileDrop
+                disabled={importing}
+                onFile={(contents, name) => {
+                  boxChanged();
+                  pasteLimit.clearError();
+                  setText(contents);
+                  setFileName(name);
+                  setFileTextShown(false);
+                }}
+              />
+            )}
+            {!textHidden && (
+              <Textarea
+                id="collection-text"
+                rows={8}
+                value={text}
+                onChange={(e) => {
+                  setText(e.target.value);
+                  setFileName(null);
+                  boxChanged();
+                  pasteLimit.clearError();
+                }}
+                onPaste={(e) => {
+                  if (refusedLink) e.currentTarget.select();
+                  pasteLimit.onPaste(e);
+                }}
+                maxLength={MAX_COLLECTION_PASTE_CHARS}
+                placeholder={PLACEHOLDER}
+                aria-describedby={fileName === null ? "collection-text-hint" : undefined}
+                spellCheck={false}
+                autoCapitalize="off"
+                autoCorrect="off"
+                disabled={importing}
+                className={IMPORT_TEXT_BOX}
+              />
+            )}
+            {!textHidden && <TextLimitCount length={text.length} max={MAX_COLLECTION_PASTE_CHARS} />}
+            {!textHidden && pasteLimit.error && <ErrorText>{pasteLimit.error}</ErrorText>}
+          </ImportGuide>
+          {fileName === null && (
+            <p id="collection-text-hint" className="text-sm text-muted-foreground">
+              Or paste a link to a public Archidekt collection, like https://archidekt.com/collection/v2/123456.
+            </p>
+          )}
+          {progress && (
+            <div className="flex flex-col gap-1.5" aria-live="polite">
+              <p className="text-sm tabular-nums">
+                {/* Before a download says how large it is, there is nothing to count against. */}
+                {progress.total > 0 ? `${progress.label}: ${count(progress.done)} of ${count(progress.total)}` : `${progress.label}…`}
+              </p>
+              <ProgressBar value={progress.total > 0 ? Math.round((progress.done / progress.total) * 100) : 0} label="Collection import" />
+            </div>
+          )}
+          {problem && (
+            <Alert variant="destructive">
+              <AlertTitle>{problem.title}</AlertTitle>
+              <AlertDescription>
+                <p>{problem.message}</p>
+                {problem.lines && problem.lines.length > 0 && (
+                  <ul className="flex flex-col gap-1">
+                    {problem.lines.slice(0, UNMATCHED_SHOWN).map((line, index) => (
+                      <li key={`${line.rowNo}-${index}`}>{unmatchedLabel(line)}</li>
+                    ))}
+                    {problem.lines.length > UNMATCHED_SHOWN && <li>and {count(problem.lines.length - UNMATCHED_SHOWN)} more</li>}
+                  </ul>
+                )}
+              </AlertDescription>
+            </Alert>
+          )}
+          {leftOut && !importing && <ListsLeftOut leftOut={leftOut} onInclude={() => void includeLists(leftOut)} />}
+          {hasCollection && (
+            <fieldset disabled={importing} className="flex flex-col gap-2">
+              <legend className="mb-2 text-sm font-semibold">How to import</legend>
+              <label className="flex min-h-11 items-center gap-2">
+                <input
+                  type="radio"
+                  name="import-mode"
+                  value="merge"
+                  checked={mode === "merge"}
+                  onChange={() => setMode("merge")}
+                  className="accent-primary"
+                />
+                Add to my collection
+              </label>
+              <label className="flex min-h-11 items-center gap-2">
+                <input
+                  type="radio"
+                  name="import-mode"
+                  value="replace"
+                  checked={mode === "replace"}
+                  onChange={() => setMode("replace")}
+                  className="accent-primary"
+                />
+                Replace my collection
+              </label>
+            </fieldset>
+          )}
+          <div>
+            {/* Solid once a file is loaded: importing it is the one thing left to do. */}
+            <Button
+              type="submit"
+              size="lg"
+              variant={fileName !== null ? "default" : "outline"}
+              disabled={!text.trim() || refusedLink || importing || source.kind === "loading"}
+            >
+              {importing
+                ? "Importing…"
+                : hasCollection
+                  ? mode === "merge"
+                    ? "Add to collection"
+                    : "Replace collection"
+                  : isLink
+                    ? "Import from link"
+                    : "Import collection"}
+            </Button>
+          </div>
+        </form>
+      )}
     </PageHero>
   );
 }
@@ -772,11 +792,11 @@ function CollectionSummary({
       <dl className="grid grid-cols-2 gap-3">
         <div>
           <dt className="text-sm text-muted-foreground">Different cards</dt>
-          <dd className="text-2xl font-mono">{count(totals.uniqueCards)}</dd>
+          <dd className="font-mono text-2xl text-foreground">{count(totals.uniqueCards)}</dd>
         </div>
         <div>
           <dt className="text-sm text-muted-foreground">Copies</dt>
-          <dd className="text-2xl font-mono">{count(totals.totalQuantity)}</dd>
+          <dd className="font-mono text-2xl text-foreground">{count(totals.totalQuantity)}</dd>
         </div>
       </dl>
       <p className="text-sm text-muted-foreground">{note}</p>

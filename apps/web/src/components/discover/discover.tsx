@@ -86,7 +86,7 @@ function Opening({ state, retry }: { state: DiscoverState; retry: () => void }) 
             <Link href={DISCOVER_IMPORT_HREF} className={`${SEAL_BUTTON} max-sm:w-full`}>
               Import your collection
             </Link>
-            <Link href={DISCOVER_EXAMPLE_HREF} className={cn(TEXT_LINK, PHONE_HIT_AREA)}>
+            <Link href={DISCOVER_EXAMPLE_HREF} className={buttonVariants({ size: "lg", variant: "outline", className: "max-sm:w-full" })}>
               See an example
             </Link>
           </div>
@@ -161,7 +161,7 @@ function Matches({ label, matches, focusAt }: { label: string; matches: readonly
   // "Show more" goes away once pressed: focus moves on to the first result it added.
   const focusAdded = useCallback((item: HTMLLIElement | null) => item?.focus({ preventScroll: true }), []);
   return (
-    <ul aria-label={label} className="grid items-start gap-x-8 gap-y-6 lg:grid-cols-2">
+    <ul aria-label={label} className="grid items-start gap-x-8 gap-y-3 lg:grid-cols-2">
       {matches.map((match) => (
         <CommanderMatchItem key={match.slug} match={match} {...(match.slug === focusAt ? { ref: focusAdded } : {})} />
       ))}

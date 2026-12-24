@@ -16,7 +16,6 @@ import {
   DISPLAY_TITLE,
   FOCUS_RING,
   HOME_SHOWCASE_SIZE,
-  PHONE_HIT_AREA,
   SEAL_LABEL,
   SECTION_TITLE,
   TEXT_LINK,
@@ -38,7 +37,7 @@ export const metadata: Metadata = {
 const STARTS: { label: string; sub: string; href: Route; icon: typeof Compass; seal: boolean }[] = [
   {
     label: "Find My Decks",
-    sub: "Import your collection!",
+    sub: "From your collection!",
     href: DISCOVER_HREF as Route,
     icon: Library,
     seal: true,
@@ -88,7 +87,7 @@ function StartButtons({ compact = false, className }: { compact?: boolean; class
           </li>
           {compact && start.seal && (
             <li className="text-sm xl:col-span-2">
-              <Link href={DISCOVER_EXAMPLE_HREF} className={cn(TEXT_LINK, PHONE_HIT_AREA)}>
+              <Link href={DISCOVER_EXAMPLE_HREF} className={cn(TEXT_LINK, "inline-flex items-center max-sm:min-h-11")}>
                 See an example
               </Link>
             </li>

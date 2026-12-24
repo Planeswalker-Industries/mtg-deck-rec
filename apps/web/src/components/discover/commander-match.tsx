@@ -38,14 +38,14 @@ const VOICE = {
     averageDeck: "typical nonland cards owned",
     signature: "Your cards these decks favor",
     holder: "You own",
-    missing: "Popular cards you don't own",
+    missing: (n: string) => `${n} popular cards you don't own`,
     missingNote: "Optional. Build uses your own cards first.",
   },
   example: {
     averageDeck: "typical nonland cards in the example",
     signature: "Cards these decks favor",
     holder: "The example has",
-    missing: "Popular cards the example lacks",
+    missing: (n: string) => `${n} popular cards outside the example`,
     missingNote: null,
   },
 } as const;
@@ -87,10 +87,14 @@ export function CommanderMatchItem({
         </div>
       </CommanderPlate>
       <div className="flex flex-col gap-1">
-        <p>
-          <strong className="text-lg">
-            {count(averageDeck.owned)} of {count(averageDeck.cards)}
-          </strong>{" "}
+        {/* The count is what a player compares from one match to the next, so it leads. */}
+        <p className="flex flex-wrap items-baseline gap-x-2">
+          <span className="font-mono text-2xl whitespace-nowrap">
+            {count(averageDeck.owned)}
+            {/* In the body face: mono spaces would push the two counts apart. */}
+            <span className="font-sans text-base"> of </span>
+            {count(averageDeck.cards)}
+          </span>
           {voice.averageDeck}
         </p>
         <p className="text-sm text-muted-foreground">Estimated from {formatDeckCount(match.deckCount)}.</p>
@@ -116,7 +120,8 @@ export function CommanderMatchItem({
                 { fromDiscovery: true },
               )
             }
-            className={cn(SEAL_BUTTON, "sm:self-start")}
+            // As wide as the cards over it, which stop at `max-w-sm`.
+            className={cn(SEAL_BUTTON, "sm:w-full sm:max-w-sm")}
           >
             {buildCommanderLinkText(commanders)}
           </Link>
@@ -168,7 +173,7 @@ function PopularMissing({ cards, voice }: { cards: readonly PlayedCard[]; voice:
           "flex min-h-11 cursor-pointer list-none items-center gap-1.5 rounded-md font-semibold text-primary [&::-webkit-details-marker]:hidden",
         )}
       >
-        {voice.missing}
+        {voice.missing(count(cards.length))}
         <ChevronDown aria-hidden className="size-4 transition-transform group-open:rotate-180" />
       </summary>
       {/* Mounted only once opened: a dozen results would otherwise ask for every one's images. */}

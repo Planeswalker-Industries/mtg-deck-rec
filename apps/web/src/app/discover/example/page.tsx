@@ -19,6 +19,7 @@ import {
   PAGE_TITLE,
   PHONE_HIT_AREA,
   SEAL_BUTTON,
+  SEAL_OUTLINE_BUTTON,
   SECTION_TITLE,
   SUBSECTION_TITLE,
   TEXT_LINK,
@@ -48,9 +49,10 @@ const MOCKS = process.env.NEXT_PUBLIC_USE_MOCKS === "1";
 const HOW_RANKED = "Ranked by how many of the cards their decks favor are in the example, measured against chance.";
 const FAILED = "The example can't be shown right now. Try again later, or import your own collection.";
 
-function ImportButton() {
+/** The seal once the example has been seen, at its foot; its quiet partner over it (`quiet`). */
+function ImportButton({ quiet = false }: { quiet?: boolean }) {
   return (
-    <Link href={DISCOVER_IMPORT_HREF} className={`${SEAL_BUTTON} max-sm:self-stretch sm:self-start`}>
+    <Link href={DISCOVER_IMPORT_HREF} className={cn(quiet ? SEAL_OUTLINE_BUTTON : SEAL_BUTTON, "max-sm:self-stretch sm:self-start")}>
       Import your collection
     </Link>
   );
@@ -75,30 +77,35 @@ function ExampleCards() {
   );
 }
 
-/** Where the built deck lands against the bracket asked for, when under it: only what the two builds reached. */
-function BracketLine({ build }: { build: DiscoverExample["build"] }) {
+/** Where the built deck lands against the bracket asked for, when under it: each reading apart, so none is taken for another. */
+function Brackets({ build }: { build: DiscoverExample["build"] }) {
   const { bracket } = exampleContext([], []);
   const { shortfall, estimatedBracket } = build;
   if (!shortfall || estimatedBracket >= bracket) return null;
   const { unrestricted } = shortfall;
+  const readings = [
+    { label: "Target bracket", value: bracket },
+    { label: "This build, estimated", value: estimatedBracket },
+    ...(unrestricted === null ? [] : [{ label: "A build from any card", value: unrestricted }]),
+  ];
   return (
-    <p>
-      Reached bracket {estimatedBracket} against a target of {bracket}
-      {unrestricted === null
-        ? "."
-        : unrestricted === estimatedBracket
-          ? ", even when built from any card."
-          : `. Built from any card, it reached bracket ${unrestricted}.`}
-    </p>
+    <dl className="grid grid-cols-3 gap-3 border-t border-seam pt-4">
+      {readings.map(({ label, value }) => (
+        <div key={label} className="flex flex-col-reverse justify-end gap-0.5">
+          <dt className="text-sm leading-tight text-muted-foreground">{label}</dt>
+          <dd className="font-mono text-lg">{value}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }
 
-/** One of the lead's facts: the number large, what it counts under it. */
+/** One of the lead's two facts, what a collection got for nothing: the number at the page's largest, what it counts under it. */
 function Fact({ value, label }: { value: ReactNode; label: string }) {
   return (
     <div className="flex flex-col-reverse justify-end gap-1">
       <dt className="text-sm text-muted-foreground">{label}</dt>
-      <dd className="font-mono text-xl whitespace-nowrap sm:text-2xl">{value}</dd>
+      <dd className="font-mono text-2xl leading-tight whitespace-nowrap sm:text-3xl">{value}</dd>
     </div>
   );
 }
@@ -124,30 +131,33 @@ function BestFit({ cardCount, build, short, deckCount }: Pick<DiscoverExample, "
               <ColorIdentity identity={commandersIdentity(commanders)} />
             </div>
           </CommanderPlate>
-          <p className="text-sm text-muted-foreground">Compared with {formatDeckCount(deckCount)}.</p>
+          <p className="text-sm text-muted-foreground">
+            Built from {cardCount.toLocaleString("en-US")} different cards. Compared with {formatDeckCount(deckCount)}.
+          </p>
         </div>
-        <dl className="grid grid-cols-3 gap-3">
-          <Fact value={cardCount.toLocaleString("en-US")} label="different cards to build from" />
-          <Fact
-            value={
-              <>
-                {filled}
-                {/* The word and its spaces in the body face: mono spaces would crowd the next fact on a phone. */}
-                <span className="font-sans text-base"> of </span>
-                {slots}
-              </>
-            }
-            label="slots filled"
-          />
-          {nothingToBuy && <Fact value="$0" label="to buy, basic lands assumed" />}
-        </dl>
+        <div className="flex flex-col gap-4">
+          <dl className="grid grid-cols-2 gap-3">
+            <Fact
+              value={
+                <>
+                  {filled}
+                  {/* The word and its spaces in the body face: mono spaces would crowd the next fact on a phone. */}
+                  <span className="font-sans text-base"> of </span>
+                  {slots}
+                </>
+              }
+              label="slots filled"
+            />
+            {nothingToBuy && <Fact value="$0" label="to buy, basic lands assumed" />}
+          </dl>
+          <Brackets build={build} />
+        </div>
       </div>
       {open > 0 && (
         <p>
           {open} {open === 1 ? "slot stays" : "slots stay"} open.
         </p>
       )}
-      <BracketLine build={build} />
       {short.length > 0 && (
         <div className="flex flex-col gap-1">
           <p>Where it falls short:</p>
@@ -203,7 +213,7 @@ async function Results() {
               {considered.toLocaleString("en-US")} commanders compared
             </Tip>
           </p>
-          <ul aria-label="Other matches" className="grid items-start gap-x-8 gap-y-6 lg:grid-cols-3">
+          <ul aria-label="Other matches" className="grid items-start gap-x-8 gap-y-3 lg:grid-cols-3">
             {others.map((match) => (
               <CommanderMatchItem key={match.slug} match={match} example />
             ))}
@@ -233,7 +243,7 @@ export default function DiscoverExamplePage() {
           An example collection
         </h1>
         <ExampleCards />
-        <ImportButton />
+        <ImportButton quiet />
       </Sheet>
       <Suspense
         fallback={

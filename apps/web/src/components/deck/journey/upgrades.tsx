@@ -15,16 +15,16 @@ import { asOfSuffix, formatUsd } from "@/lib/format";
 import { SECTION_TITLE } from "@/lib/constants";
 
 /**
- * The total of a list of upgrades and one Buy for all of them, as Finish and the built page lead theirs. With `capped`
- * (a total the player picked) the total is by TCGplayer's estimates, which is what a budget reads, not the visitor's
- * store's.
+ * The total of a list of upgrades and one Buy for all of them, as Finish and the built page lead theirs. With
+ * `budgetUsd` (a total the player picked) the total is by TCGplayer's estimates, which is what a budget reads, and says
+ * so: the Buy under it carries the visitor's store's own total, a second number.
  */
 export function UpgradeCart({
   cards,
   placement,
   onBuy,
   saved,
-  capped = false,
+  budgetUsd,
 }: {
   cards: CardSummary[];
   /** The page these upgrades sit on, for their TCGplayer links. */
@@ -32,9 +32,10 @@ export function UpgradeCart({
   /** Called as the cart opens: saves the deck as it stands (without the upgrades) for a signed-in player. */
   onBuy: () => void;
   saved: BuySaveState;
-  capped?: boolean;
+  budgetUsd?: number | undefined;
 }) {
   // The upgrades as a shopping list, so their total and cart are counted as every other cart is, at the prices shown.
+  const capped = budgetUsd !== undefined;
   const shownPriceOf = useShownPrices(cards);
   const list = useMemo(
     () =>
@@ -52,13 +53,14 @@ export function UpgradeCart({
   return (
     <>
       {/* The total and Buy lead, as on the rest of Finish: on a phone the rows would push Buy under the docked bar. */}
-      <p className="text-sm">
-        {list.count.toLocaleString("en-US")} {list.count === 1 ? "card" : "cards"},{" "}
-        <span className="font-mono">{formatUsd(list.totalUsd)}</span>
-        {/* Beside a Buy that may name another store's total. */}
-        {capped && " at TCGplayer"}
-        <span className="text-xs text-muted-foreground">{asOfSuffix(list.asOf)}</span>
-        {list.unpriced > 0 && <span className="text-muted-foreground"> · {list.unpriced} unpriced</span>}
+      <p className="flex flex-wrap items-baseline gap-x-2 text-sm text-muted-foreground">
+        <span className="font-mono text-xl text-foreground">{formatUsd(list.totalUsd)}</span>
+        <span>
+          {capped ? `of $${budgetUsd}, TCGplayer estimate for ` : "estimated for "}
+          {list.count.toLocaleString("en-US")} {list.count === 1 ? "card" : "cards"}
+          {asOfSuffix(list.asOf)}
+          {list.unpriced > 0 && ` · ${list.unpriced} unpriced`}
+        </span>
       </p>
       <BuyButtons
         placement={placement}
@@ -66,7 +68,7 @@ export function UpgradeCart({
         onBuy={onBuy}
         saved={saved}
         seal
-        className="max-sm:items-stretch max-sm:[&_a]:flex-1"
+        className="items-stretch [&>div>*]:flex-1 [&_a]:flex-1"
       />
     </>
   );
