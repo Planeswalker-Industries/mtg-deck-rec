@@ -18,7 +18,7 @@ const PREF_KEYS: Record<BudgetPrefMode, Record<keyof DeckBudget, string>> = {
 };
 
 /** From the collection, $0 each: build from cards the player owns until they say otherwise. */
-const COLLECTION_DEFAULT_BUDGET: DeckBudget = { cardCapUsd: 0, spendUsd: 0 };
+export const COLLECTION_DEFAULT_BUDGET: DeckBudget = { cardCapUsd: 0, spendUsd: 0 };
 /** Any commander: about the price of a mid-range staple per card and a preconstructed deck in all. */
 const ANY_DEFAULT_CARD_MAX_USD = 10;
 const ANY_DEFAULT_DECK_MAX_USD = 100;
