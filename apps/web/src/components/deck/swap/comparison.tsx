@@ -92,8 +92,8 @@ const NO_MATCHES: SwapSuggestion["matchedTags"] = [];
 
 /**
  * "What changes", the box under the two compared cards: true sentences on how they differ, then why this card is suggested
- * (the jobs both do, why the deck's card is up for a swap). From `lg` all of it shows. Below it, up to three sentences do
- * and the box's heading opens the rest, so both answers stay on screen. Only what the suggestion carries is shown: no
+ * (the jobs both do, why the deck's card is up for a swap). Up to three sentences show. Below `lg` the box's heading opens
+ * the rest and why it's suggested; from `lg` that reason shows and the rest is left out, so both answers stay on screen. Only what the suggestion carries is shown: no
  * scores and no weights.
  */
 export function Comparison({
@@ -187,7 +187,8 @@ export function Comparison({
         {holds && (
           <div id={panel} className={cn("flex flex-col gap-1", !open && "max-lg:hidden", onlyPopularity && "lg:hidden")}>
             {rest.length > 0 && (
-              <ul aria-label="More of what changes" className={LINES}>
+              // Not from lg, where nothing folds: a fourth line would push Keep and Swap off a laptop's screen.
+              <ul aria-label="More of what changes" className={cn(LINES, "lg:hidden")}>
                 {rest.map((sentence) => (
                   <li key={sentence.key} className={LINE}>
                     {sentence.text}
