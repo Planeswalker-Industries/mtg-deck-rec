@@ -1,5 +1,6 @@
 -- The admin home's weekly count of returning deck builders, worked out from what is already kept: no new table, column or
--- tracking, so weeks before this migration are counted too.
+-- tracking, so weeks before this migration are counted too. rec_events was emptied by 20261219000300 (on hosted from
+-- 2026-12-21), so earlier weeks count saved decks alone and read low.
 --
 -- Rollback: drop function public.admin_weekly_builders(integer). Deploy the app without the panel first.
 

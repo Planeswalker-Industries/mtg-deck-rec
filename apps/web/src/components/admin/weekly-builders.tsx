@@ -35,7 +35,8 @@ export function WeeklyBuilders({ className }: { className: string }) {
       </h2>
       <p className="text-sm text-muted-foreground">
         Signed-in players who took a suggested card or saved a new deck, and had done so on an earlier day. Hand edits to a saved deck and
-        admins aren&apos;t counted. Weeks start on Monday, UTC.
+        admins aren&apos;t counted. Weeks start on Monday, UTC. Card choices are only on record from December 21, 2026, so weeks before it
+        count saved decks alone.
       </p>
       {weeks.isError && <ErrorText>{weeks.error.message}</ErrorText>}
       {weeks.isPending && <Skeleton className="h-20 w-full max-w-md" role="status" aria-label="Loading the weekly count" />}
