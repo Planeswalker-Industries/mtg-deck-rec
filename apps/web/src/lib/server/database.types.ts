@@ -3205,6 +3205,7 @@ export type Database = {
         Returns: Json
       }
       admin_user_decks: { Args: { p_user_id: string }; Returns: Json }
+      admin_weekly_builders: { Args: { p_weeks?: number }; Returns: Json }
       admin_worker_schedule: { Args: never; Returns: Json }
       apply_game_changers: { Args: never; Returns: number }
       bracket_cards: { Args: never; Returns: Json }

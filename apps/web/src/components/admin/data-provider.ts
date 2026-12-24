@@ -31,6 +31,7 @@ import {
   type AdminDeckPage,
   type AdminRecMode,
   type AdminTrends,
+  type AdminBuilderWeek,
   type AdminStepCounts,
   type AdminErrorMuted,
   type AdminErrorSort,
@@ -377,6 +378,7 @@ const provider = {
     return call<AdminTrends>(`/api/admin/trends?${query}`);
   },
   getStepCounts: (days: number) => call<AdminStepCounts>(`/api/admin/steps?days=${days}`),
+  getWeeklyBuilders: () => call<AdminBuilderWeek[]>("/api/admin/weekly-builders"),
   getServiceHealth: (hours: number) => call<AdminServiceHealth>(`/api/admin/health?hours=${hours}`),
   revalidatePage: (path: string) => call<{ path: string }>(REVALIDATE, { method: "POST", body: JSON.stringify({ path }) }),
   getSettings: () => call<AdminSetting[]>(SETTINGS),
