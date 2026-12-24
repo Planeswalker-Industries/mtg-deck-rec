@@ -49,6 +49,8 @@ export const buildFromCollectionHref = (slug: string) =>
   `${buildCommanderHref(slug)}&${BUILD_COLLECTION_PARAM}=${BUILD_COLLECTION_ON}` as Route;
 /** Discover: the Commander decks the player's collection is closest to. */
 export const DISCOVER_HREF = "/discover";
+/** Discover's and Build's real results over a fixed collection, for a visitor who hasn't imported one. */
+export const DISCOVER_EXAMPLE_HREF = `${DISCOVER_HREF}/example` as Route;
 /** The collection import that comes back to Discover once the cards are in. */
 export const DISCOVER_IMPORT_HREF = `/collection/import?next=${encodeURIComponent(DISCOVER_HREF)}` as Route;
 /** The build start's Popular commanders tiles: whole rows at three, four and six across. */

@@ -20,12 +20,46 @@ import { countCommanderPick } from "@/lib/steps";
 
 const CENTS_PER_USD = 100;
 
+/** How a match speaks of the cards: the visitor's own, or the example page's. */
+const VOICE = {
+  yours: {
+    averageDeck: "typical nonland cards owned",
+    estimateNote: " Build prioritizes your collection.",
+    signature: "Your cards these decks favor",
+    holder: "You own",
+    missing: "Popular cards you don't own",
+    missingNote: "Build prioritizes your collection. These are optional cards to consider.",
+  },
+  example: {
+    averageDeck: "typical nonland cards in the example",
+    estimateNote: "",
+    signature: "Example cards these decks favor",
+    holder: "The example has",
+    missing: "Popular cards not in the example",
+    missingNote: "These decks often play them. None are in the example collection.",
+  },
+} as const;
+type Voice = (typeof VOICE)[keyof typeof VOICE];
+
 const count = (n: number) => n.toLocaleString("en-US");
 const cardHref = (slug: string) => `/card/${slug}` as Route;
 
-/** One commander (or pair) the collection suits: its art, what the player owns of its decks, and the way into Build. */
-export function CommanderMatchItem({ match, ref }: { match: CommanderMatch; ref?: Ref<HTMLLIElement> }) {
+/**
+ * One commander (or pair) the collection suits: its art, what the player owns of its decks, and the way into Build.
+ * `example`: the collection is the example page's, not the visitor's, so it is worded that way and has no Build link
+ * (that would build from the visitor's own cards and count a pick).
+ */
+export function CommanderMatchItem({
+  match,
+  ref,
+  example = false,
+}: {
+  match: CommanderMatch;
+  ref?: Ref<HTMLLIElement>;
+  example?: boolean;
+}) {
   const nameId = useId();
+  const voice = example ? VOICE.example : VOICE.yours;
   const { commanders, averageDeck, signature, shortRoles, popularMissing } = match;
   return (
     <li
@@ -48,48 +82,50 @@ export function CommanderMatchItem({ match, ref }: { match: CommanderMatch; ref?
           <strong className="text-lg">
             {count(averageDeck.owned)} of {count(averageDeck.cards)}
           </strong>{" "}
-          typical nonland cards owned
+          {voice.averageDeck}
         </p>
         <p className="text-sm text-muted-foreground">
-          Estimated from {formatDeckCount(match.deckCount)}. Build prioritizes your collection.
+          Estimated from {formatDeckCount(match.deckCount)}.{voice.estimateNote}
         </p>
       </div>
-      {signature.length > 0 && <SignatureCards cards={signature} />}
+      {signature.length > 0 && <SignatureCards cards={signature} heading={voice.signature} />}
       {shortRoles.length > 0 && (
         <ul className="flex flex-col gap-1 text-sm text-muted-foreground">
           {shortRoles.map((role) => (
             <li key={role.roleId}>
-              You own {role.owned === 0 ? "no" : count(role.owned)} {role.label.toLowerCase()} {role.owned === 1 ? "card" : "cards"}. Decks
+              {voice.holder} {role.owned === 0 ? "no" : count(role.owned)} {role.label.toLowerCase()} {role.owned === 1 ? "card" : "cards"}. Decks
               average {count(role.average)}.
             </li>
           ))}
         </ul>
       )}
       <div className="flex flex-col gap-2">
-        <Link
-          href={buildFromCollectionHref(match.slug)}
-          onClick={() =>
-            countCommanderPick(
-              commanders.map((card) => card.id),
-              { fromDiscovery: true },
-            )
-          }
-          aria-describedby={nameId}
-          className={cn(SEAL_BUTTON, "sm:self-start")}
-        >
-          Build this deck
-        </Link>
-        {popularMissing.length > 0 && <PopularMissing cards={popularMissing} />}
+        {!example && (
+          <Link
+            href={buildFromCollectionHref(match.slug)}
+            onClick={() =>
+              countCommanderPick(
+                commanders.map((card) => card.id),
+                { fromDiscovery: true },
+              )
+            }
+            aria-describedby={nameId}
+            className={cn(SEAL_BUTTON, "sm:self-start")}
+          >
+            Build this deck
+          </Link>
+        )}
+        {popularMissing.length > 0 && <PopularMissing cards={popularMissing} voice={voice} />}
       </div>
     </li>
   );
 }
 
 /** Owned cards this commander's decks play more than other decks do: thumbnails, each enlarging to the whole card. */
-function SignatureCards({ cards }: { cards: readonly PlayedCard[] }) {
+function SignatureCards({ cards, heading }: { cards: readonly PlayedCard[]; heading: string }) {
   return (
     <div className="flex flex-col gap-2">
-      <h4 className={LABEL_TITLE}>Your cards these decks favor</h4>
+      <h4 className={LABEL_TITLE}>{heading}</h4>
       {/* Capped so a thumbnail stays within 73 px, where Scryfall's small image is still sharp. */}
       <ul className="grid max-w-sm grid-cols-5 gap-1.5">
         {cards.map(({ card }) => (
@@ -105,7 +141,7 @@ function SignatureCards({ cards }: { cards: readonly PlayedCard[] }) {
 }
 
 /** The cards its decks play most that the player doesn't own, closed until asked for: extras, never needed to build. */
-function PopularMissing({ cards }: { cards: readonly PlayedCard[] }) {
+function PopularMissing({ cards, voice }: { cards: readonly PlayedCard[]; voice: Voice }) {
   const [open, setOpen] = useState(false);
   return (
     <details className="group text-sm" onToggle={(e) => setOpen(e.currentTarget.open)}>
@@ -115,16 +151,16 @@ function PopularMissing({ cards }: { cards: readonly PlayedCard[] }) {
           "flex min-h-11 cursor-pointer list-none items-center gap-1.5 rounded-md font-semibold text-primary [&::-webkit-details-marker]:hidden",
         )}
       >
-        Popular cards you don&apos;t own
+        {voice.missing}
         <ChevronDown aria-hidden className="size-4 transition-transform group-open:rotate-180" />
       </summary>
       {/* Mounted only once opened: a dozen results would otherwise ask for every one's images. */}
-      {open && <MissingList cards={cards} />}
+      {open && <MissingList cards={cards} note={voice.missingNote} />}
     </details>
   );
 }
 
-function MissingList({ cards }: { cards: readonly PlayedCard[] }) {
+function MissingList({ cards, note }: { cards: readonly PlayedCard[]; note: string }) {
   const priceOf = useShownPrices(cards.map((c) => c.card));
   const prices = cards.map((c) => priceOf(c.card));
   // A total with a card missing from it would read as the price of all of them, so there is none then.
@@ -133,7 +169,7 @@ function MissingList({ cards }: { cards: readonly PlayedCard[] }) {
   const asOf = prices.reduce<string | null>((latest, p) => (p && (latest === null || p.asOf > latest) ? p.asOf : latest), null);
   return (
     <div className="flex flex-col gap-2 pb-1">
-      <p className="text-muted-foreground">Build prioritizes your collection. These are optional cards to consider.</p>
+      <p className="text-muted-foreground">{note}</p>
       <ul className="flex flex-col divide-y divide-seam">
         {cards.map(({ card }) => (
           <li key={card.id} className="flex items-center gap-2 py-1.5">

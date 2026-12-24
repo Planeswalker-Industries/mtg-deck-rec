@@ -130,7 +130,12 @@ async function savedCommanders(): Promise<Set<string>> {
  * where the other recommendations take one: which commanders to show is only known once every owned one is ranked, and
  * their cards' rows once those are read.
  */
-export async function getDiscover(db: PublicClient, collection: CollectionCopies): Promise<DiscoverResult> {
+export async function getDiscover(
+  db: PublicClient,
+  collection: CollectionCopies,
+  /** The commanders to set apart as already built. The example page passes none: a cached read has no visitor. */
+  { built = savedCommanders }: { built?: () => Promise<Set<string>> } = {},
+): Promise<DiscoverResult> {
   const ownedIds = [...collection.owned].filter(([, copies]) => copies > 0).map(([id]) => id);
   if (ownedIds.length === 0) return { matches: [], built: [], considered: 0 };
   // The three reads run as the service role alone: a visitor calling them directly would skip the request budget.
@@ -139,7 +144,7 @@ export async function getDiscover(db: PublicClient, collection: CollectionCopies
     loadTwinGroups(db),
     loadScoringConfig(),
     loadRoleTargets(db),
-    savedCommanders(),
+    built(),
     admin.rpc("serving_collection_commander_count", { p_owned: ownedIds }),
   ]);
   if (counted.error) throw readFailed("Counting a collection's commanders", counted.error);

@@ -41,7 +41,7 @@ test("a new visitor goes from home through an import and a match to a built deck
   const steps = stepsOf(page);
   await page.goto("/");
   await page
-    .getByRole("link", { name: /^Discover from Collection/ })
+    .getByRole("link", { name: /^Find My Decks/ })
     .first()
     .click();
   await expect(page.getByRole("heading", { level: 1, name: "What can you build?" })).toBeVisible();
@@ -93,6 +93,38 @@ test("a player who imports for a deck goes back to it first, and can still disco
   expect(ways.indexOf("Back to your deck")).toBeGreaterThanOrEqual(0);
   expect(ways.indexOf("See what you can build")).toBe(ways.indexOf("Back to your deck") + 1);
   await expect(summary.getByRole("link", { name: "See what you can build" })).toHaveAttribute("href", "/discover");
+});
+
+test("a visitor with no collection can look at an example, which stores nothing and counts no step", async ({ page }) => {
+  const steps = stepsOf(page);
+  await page.goto("/discover");
+  await page.getByRole("link", { name: "Try it without importing" }).click();
+  await expect(page).toHaveURL(/\/discover\/example$/);
+  await expect(page.getByRole("heading", { level: 1, name: "An example collection" })).toBeVisible();
+  // CI's mock build fills it from the sample cards; a local build needs the catalog and the deck data.
+  if (!process.env.E2E_LOCAL_DATA && !process.env.CI) return;
+  await expect(page.getByRole("heading", { level: 2, name: "The best fit" })).toBeVisible({ timeout: BUILD_WAIT_MS });
+  // The result first, then its cards, then the other commanders.
+  const sections = await page.getByRole("heading", { level: 2 }).allInnerTexts();
+  expect(sections.slice(0, 3)).toEqual(["The best fit", "The decklist", "Other commanders these cards suit"]);
+  // The best fit isn't listed again among the others.
+  const best = await page.getByRole("region", { name: "The best fit" }).getByRole("heading", { level: 3 }).innerText();
+  const others = page.getByRole("list", { name: "Other commanders these cards suit" });
+  await expect(others.getByRole("listitem").first()).toBeVisible();
+  await expect(others.getByRole("link", { name: best, exact: true })).toHaveCount(0);
+
+  const deck = page.getByRole("region", { name: "The decklist" });
+  await expect(deck.getByRole("list", { name: "Some of the deck's cards" })).toBeVisible();
+  await deck.getByRole("button", { name: "Show the whole deck" }).click();
+  await expect(deck.getByRole("heading", { level: 3 }).first()).toBeVisible();
+  await expect(deck.getByRole("button", { name: "Show fewer" })).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByRole("link", { name: "Build this deck" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Import your collection" }).first()).toHaveAttribute(
+    "href",
+    "/collection/import?next=%2Fdiscover",
+  );
+  // Nothing past the discover page's own opening (which a mock build reports nowhere): the example counts no step.
+  expect(steps.filter((step) => step !== "discover_opened")).toEqual([]);
 });
 
 test("a collection without a commander says so and leads to more cards or the commander search", async ({ page }) => {

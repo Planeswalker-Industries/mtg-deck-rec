@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { Metadata, Route } from "next";
-import { Suspense } from "react";
+import { Fragment, Suspense } from "react";
 import { ArrowRight, Compass, Library, ScrollText } from "lucide-react";
 import { cn } from "cn";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -9,7 +9,18 @@ import { CommandersAndDecks } from "@/components/home/commanders-and-decks";
 import { HowItWorks } from "@/components/home/how-it-works";
 import { Sheet, SHEET_STACK } from "@/components/ui/sheet";
 import { getHomeShowcase } from "@/lib/server/recs-cache";
-import { BUILD_DECK_HREF, DISCOVER_HREF, DISPLAY_TITLE, FOCUS_RING, HOME_SHOWCASE_SIZE, SEAL_LABEL, SECTION_TITLE } from "@/lib/constants";
+import {
+  BUILD_DECK_HREF,
+  DISCOVER_EXAMPLE_HREF,
+  DISCOVER_HREF,
+  DISPLAY_TITLE,
+  FOCUS_RING,
+  HOME_SHOWCASE_SIZE,
+  PHONE_HIT_AREA,
+  SEAL_LABEL,
+  SECTION_TITLE,
+  TEXT_LINK,
+} from "@/lib/constants";
 import { HOME_TITLE, SITE_DESCRIPTION } from "@/lib/seo-text";
 
 /*
@@ -23,14 +34,21 @@ export const metadata: Metadata = {
   alternates: { canonical: "/" },
 };
 
-/** The three ways in. The commander path is the wax seal; the decklist and collection paths its brass-edged partners. */
+/** The three ways in. The collection path is the wax seal; the commander and decklist paths its brass-edged partners. */
 const STARTS: { label: string; sub: string; href: Route; icon: typeof Compass; seal: boolean }[] = [
+  {
+    label: "Find My Decks",
+    sub: "Import your collection!",
+    href: DISCOVER_HREF as Route,
+    icon: Library,
+    seal: true,
+  },
   {
     label: "Choose Commander",
     sub: "Build by bracket or budget!",
     href: BUILD_DECK_HREF as Route,
     icon: Compass,
-    seal: true,
+    seal: false,
   },
   {
     label: "Improve Decklist",
@@ -39,40 +57,43 @@ const STARTS: { label: string; sub: string; href: Route; icon: typeof Compass; s
     icon: ScrollText,
     seal: false,
   },
-  {
-    label: "Discover from Collection",
-    sub: "See what your cards can build!",
-    href: DISCOVER_HREF as Route,
-    icon: Library,
-    seal: false,
-  },
 ];
 
 /**
- * The ways in: in the hero and again under the closing line. The commander seal takes a row of its own, the other two
+ * The ways in: in the hero and again under the closing line. The collection seal takes a row of its own, the other two
  * share the next where there is room for both labels on one line: from `md` under the closing line, and from `xl` in the
- * hero (`compact`), whose text column is half the sheet.
+ * hero (`compact`), whose text column is half the sheet. The hero also offers the example right under the seal, for a
+ * visitor not ready to import.
  */
 function StartButtons({ compact = false, className }: { compact?: boolean; className?: string }) {
   return (
     <ul className={cn("grid gap-3", compact ? "xl:grid-cols-2" : "md:grid-cols-2", className)}>
       {STARTS.map((start) => (
-        <li key={start.label} className={cn("flex flex-col", start.seal && (compact ? "xl:col-span-2" : "md:col-span-2"))}>
-          <Link
-            href={start.href}
-            className={cn(
-              `${FOCUS_RING} group flex min-h-14 flex-1 items-center gap-3 rounded-md px-4 py-2.5 transition-colors`,
-              start.seal ? "seal" : "seal-outline",
-            )}
-          >
-            <start.icon aria-hidden className="size-6 shrink-0" strokeWidth={1.5} />
-            <span className="flex min-w-0 flex-1 flex-col leading-tight">
-              <span className={SEAL_LABEL}>{start.label}</span>
-              <span className={cn("text-xs", start.seal ? "text-(--paper-recessed)" : "text-muted-foreground")}>{start.sub}</span>
-            </span>
-            <ArrowRight aria-hidden className="size-4 shrink-0 transition-transform group-hover:translate-x-0.5" />
-          </Link>
-        </li>
+        <Fragment key={start.label}>
+          <li className={cn("flex flex-col", start.seal && (compact ? "xl:col-span-2" : "md:col-span-2"))}>
+            <Link
+              href={start.href}
+              className={cn(
+                `${FOCUS_RING} group flex min-h-14 flex-1 items-center gap-3 rounded-md px-4 py-2.5 transition-colors`,
+                start.seal ? "seal" : "seal-outline",
+              )}
+            >
+              <start.icon aria-hidden className="size-6 shrink-0" strokeWidth={1.5} />
+              <span className="flex min-w-0 flex-1 flex-col leading-tight">
+                <span className={SEAL_LABEL}>{start.label}</span>
+                <span className={cn("text-xs", start.seal ? "text-(--paper-recessed)" : "text-muted-foreground")}>{start.sub}</span>
+              </span>
+              <ArrowRight aria-hidden className="size-4 shrink-0 transition-transform group-hover:translate-x-0.5" />
+            </Link>
+          </li>
+          {compact && start.seal && (
+            <li className="text-sm xl:col-span-2">
+              <Link href={DISCOVER_EXAMPLE_HREF} className={cn(TEXT_LINK, PHONE_HIT_AREA)}>
+                Try it without importing
+              </Link>
+            </li>
+          )}
+        </Fragment>
       ))}
     </ul>
   );
@@ -97,17 +118,15 @@ function Hero() {
 
         <div
           aria-hidden
-          className="pointer-events-none absolute inset-0 z-10 bg-[linear-gradient(to_top,var(--paper)_45%,color-mix(in_srgb,var(--paper)_75%,transparent)_62%,transparent_85%)] md:hidden"
+          className="pointer-events-none absolute inset-0 z-10 bg-[linear-gradient(to_top,var(--paper)_52%,color-mix(in_srgb,var(--paper)_80%,transparent)_68%,transparent_88%)] md:hidden"
         />
 
         <div className="relative z-20">
           <h1 id="hero" className={DISPLAY_TITLE}>
-            Build better decks.
-            <span className="block text-primary">Spend less.</span>
+            What can you build <span className="block text-balance text-primary">with the cards you own?</span>
           </h1>
           <p className="mt-3 max-w-md text-base text-muted-foreground md:text-lg">
-            Build Magic: The Gathering Commander (EDH) decks around any commander, improve an existing list, and find swaps from cards
-            already owned.
+            Find the commanders your Magic: The Gathering collection suits and build Commander (EDH) decks from it. No account needed.
           </p>
 
           <StartButtons compact className="mt-6" />
