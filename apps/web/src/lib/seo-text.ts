@@ -19,7 +19,7 @@ export const HOME_TITLE = `${SITE_NAME}: MTG Commander Deck Builder & Upgrade To
 
 /** The home page's description, and the site's default for a page without one of its own. */
 export const SITE_DESCRIPTION =
-  "Build or upgrade a Magic: The Gathering Commander (EDH) deck from the cards you own: cards to add, cards to cut and lower-cost swaps, with prices.";
+  "Build Commander (EDH) decks from your Magic: The Gathering collection: find the commanders your cards suit, or build and upgrade any deck.";
 
 /**
  * `name` and the richest of `tails` (richest first) that keeps the title within budget, with the brand after it when

@@ -35,6 +35,13 @@ test("the Commander starting point opens the commander picker", async ({ page })
   await expect(commander).toHaveAttribute("href", "/build");
 });
 
+test("the hero leads with the collection and offers an example", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("heading", { level: 1, name: "What can you build with the cards you own?" })).toBeVisible();
+  await expect(page.getByRole("link", { name: /^Find My Decks/ }).first()).toHaveAttribute("href", "/discover");
+  await expect(page.getByRole("link", { name: "Explore an example collection" })).toHaveAttribute("href", "/discover/example");
+});
+
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 

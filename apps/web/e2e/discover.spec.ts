@@ -41,7 +41,7 @@ test("a new visitor goes from home through an import and a match to a built deck
   const steps = stepsOf(page);
   await page.goto("/");
   await page
-    .getByRole("link", { name: /^Discover from Collection/ })
+    .getByRole("link", { name: /^Find My Decks/ })
     .first()
     .click();
   await expect(page.getByRole("heading", { level: 1, name: "What can you build?" })).toBeVisible();
@@ -93,6 +93,26 @@ test("a player who imports for a deck goes back to it first, and can still disco
   expect(ways.indexOf("Back to your deck")).toBeGreaterThanOrEqual(0);
   expect(ways.indexOf("See what you can build")).toBe(ways.indexOf("Back to your deck") + 1);
   await expect(summary.getByRole("link", { name: "See what you can build" })).toHaveAttribute("href", "/discover");
+});
+
+test("a visitor with no collection can look at an example, which stores nothing and counts no step", async ({ page }) => {
+  const steps = stepsOf(page);
+  await page.goto("/discover");
+  await page.getByRole("link", { name: "Explore an example collection" }).click();
+  await expect(page).toHaveURL(/\/discover\/example$/);
+  await expect(page.getByRole("heading", { level: 1, name: "An example collection" })).toBeVisible();
+  // CI's mock build fills it from the sample cards; a local build needs the catalog and the deck data.
+  if (!process.env.E2E_LOCAL_DATA && !process.env.CI) return;
+  const matches = page.getByRole("list", { name: "Commanders these cards suit" });
+  await expect(matches.getByRole("listitem").first()).toBeVisible({ timeout: BUILD_WAIT_MS });
+  await expect(page.getByRole("heading", { name: "A deck built from these cards" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Build this deck" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Import your collection" }).first()).toHaveAttribute(
+    "href",
+    "/collection/import?next=%2Fdiscover",
+  );
+  // Nothing past the discover page's own opening (which a mock build reports nowhere): the example counts no step.
+  expect(steps.filter((step) => step !== "discover_opened")).toEqual([]);
 });
 
 test("a collection without a commander says so and leads to more cards or the commander search", async ({ page }) => {

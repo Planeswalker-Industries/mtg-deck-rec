@@ -18,7 +18,7 @@ const LOAD_ACTION_PATHS = new Set(["/build", "/upgrade"]);
 const PAGE_TIMEOUT_MS = 30_000;
 
 const PAGES = [
-  { path: "/", heading: "Build better decks." },
+  { path: "/", heading: "What can you build with the cards you own?" },
   { path: "/build", heading: null },
   { path: "/upgrade", heading: null },
   { path: "/card/sol-ring", heading: "Sol Ring" },
