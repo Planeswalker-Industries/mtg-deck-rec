@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import type { AddResult, BuildResult, CutResult, DeckAnalysis, RecContext, Result } from "@mtg/core/contract";
 import { popularityText, type DeckStatsReport } from "@mtg/core/journey";
-import { DEFAULT_UPGRADES_LIMIT, playedUpgrades } from "@mtg/core/shop";
+import { DEFAULT_UPGRADES_LIMIT, keptCards, playedUpgrades } from "@mtg/core/shop";
 import { PriceTag } from "@/components/cards/buy-price";
 import { CardPlate } from "@/components/cards/card-plate";
 import { DeckSources } from "@/components/cards/deck-sources";
@@ -14,6 +14,7 @@ import { ErrorText } from "@/components/ui/error-text";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Sheet } from "@/components/ui/sheet";
 import { getApis } from "@/lib/api/client";
+import { useCardTagsRequest } from "@/lib/card-tags";
 import { FOCUS_RING, SECTION_TITLE } from "@/lib/constants";
 import { formatUsd } from "@/lib/format";
 import { UpgradeCart } from "../journey/upgrades";
@@ -57,6 +58,7 @@ export function OptionalUpgrades({
 }) {
   const [opened, setOpened] = useState(false);
   const [budget, setBudget] = useState<UpgradeBudget>(DEFAULT_UPGRADE_BUDGET_USD);
+  const [attempt, setAttempt] = useState(0);
   /** Answers by budget, so switching back reads nothing twice. A failure isn't kept. */
   const answers = useRef(new Map<UpgradeBudget, Promise<Answer>>());
   const capUsd = budget === "any" ? undefined : budget;
@@ -107,8 +109,9 @@ export function OptionalUpgrades({
               )}
             </div>
             <PlayedUpgrades
-              key={budget}
+              key={`${budget}-${attempt}`}
               load={load}
+              onRetry={() => setAttempt((n) => n + 1)}
               deck={analysis && stats ? { analysis, stats } : analysis === null ? null : undefined}
               totalCapUsd={capUsd}
               topdeck={topdeck}
@@ -140,6 +143,7 @@ function noneReason(tooFewDecks: boolean, qualified: number, totalCapUsd: number
 /** The upgrades for one total, read when it appears: give it a new `key` for another. */
 function PlayedUpgrades({
   load,
+  onRetry,
   deck,
   totalCapUsd,
   topdeck,
@@ -147,6 +151,8 @@ function PlayedUpgrades({
   saved,
 }: {
   load: () => Promise<Answer>;
+  /** Remounts the panel, which reads again whatever failed. */
+  onRetry: () => void;
   deck: ReadDeck;
   totalCapUsd: number | undefined;
   topdeck: boolean;
@@ -154,7 +160,6 @@ function PlayedUpgrades({
   saved: BuySaveState;
 }) {
   const [read, setRead] = useState<Read>({ status: "loading" });
-  const [attempt, setAttempt] = useState(0);
   const capped = totalCapUsd !== undefined;
   useEffect(() => {
     let live = true;
@@ -167,11 +172,16 @@ function PlayedUpgrades({
     return () => {
       live = false;
     };
-    // Once per mount and retry: the deck it was read for is the one on screen.
+    // Once per mount: the deck it was read for is the one on screen.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [attempt]);
+  }, []);
+  // Which cut cards are mass removal: read only once the section is open, and only for the cuts.
+  const cutIds = useMemo(() => (read.status === "done" ? read.cut.suggestions.map((s) => s.card.id) : []), [read]);
+  const { tagsOf, error: tagsError } = useCardTagsRequest(cutIds);
   const chosen = useMemo(() => {
     if (read.status !== "done" || !deck) return null;
+    const keep = keptCards(deck.analysis.combos, read.cut.suggestions, tagsOf);
+    if (!keep) return null;
     // Over the target as Deck stats shows it, a whole number of cards.
     const surplus = Object.fromEntries(
       deck.stats.stats
@@ -183,27 +193,21 @@ function PlayedUpgrades({
       cuts: read.cut.suggestions,
       deckRoles: deck.analysis.cardRoles,
       surplus,
-      keep: new Set(deck.analysis.combos.flatMap((combo) => combo.pieceIds)),
+      keep,
       totalUsd: totalCapUsd,
       limit: DEFAULT_UPGRADES_LIMIT,
     });
-  }, [read, deck, totalCapUsd]);
+  }, [read, deck, totalCapUsd, tagsOf]);
   const upgrades = useMemo(() => chosen?.upgrades ?? [], [chosen]);
   const cards = useMemo(() => upgrades.map((u) => u.card), [upgrades]);
 
-  if (read.status === "done" && deck === null) return <ErrorText>{DECK_UNREAD}</ErrorText>;
-  if (read.status === "error") {
+  // A deck that couldn't be read, its sweepers included, is never one with nothing to keep.
+  const unread = read.status === "done" && (deck === null || tagsError !== null);
+  if (read.status === "error" || unread) {
     return (
       <div className="flex flex-col items-start gap-2">
-        <ErrorText>{read.message}</ErrorText>
-        <Button
-          type="button"
-          variant="outline"
-          onClick={() => {
-            setRead({ status: "loading" });
-            setAttempt((n) => n + 1);
-          }}
-        >
+        <ErrorText>{read.status === "error" ? read.message : DECK_UNREAD}</ErrorText>
+        <Button type="button" variant="outline" onClick={onRetry}>
           Try again
         </Button>
       </div>
@@ -235,9 +239,12 @@ function PlayedUpgrades({
       <ul aria-label="Upgrades" className="-mt-1.5 flex flex-col gap-2">
         {upgrades.map((u) => (
           <li key={u.card.id} className="grid grid-cols-2 items-start gap-x-3">
-            <ul aria-label="Out">
-              <CardPlate card={u.target} quantity={1} mark="cut" showCost={false} slim />
-            </ul>
+            <div className="flex min-w-0 flex-col gap-0.5">
+              <ul aria-label="Out">
+                <CardPlate card={u.target} quantity={1} mark="cut" showCost={false} slim />
+              </ul>
+              <p className="text-xs text-muted-foreground">{popularityText(u.targetEvidence, null)}</p>
+            </div>
             <div className="flex min-w-0 flex-col gap-0.5">
               <ul aria-label="In">
                 <CardPlate

@@ -93,7 +93,7 @@ ranks in TypeScript with `@mtg/core/scoring`.
 | `discover` | `serving_collection_commanders` (in parts at once), `serving_commander_matches`, the cards' rows | `rankCommanderFits` (`scoring/discover.ts`) | `scoring.discover` |
 | `upgrades` | the `cut` step, then each weak card's cached `swap` (two rounds) | `pickUpgrades` (`@mtg/core/shop`) | as `cut` and `swap` |
 
-The built page's Optional upgrades don't use `upgrades`: they send `add` and `cut` together and pair them in the browser (`playedUpgrades`, `@mtg/core/shop`): a card comes in only when the commander's decks play it at least `PLAY_MARK_MIN_SHARE` more often than the one it replaces, it fills a role the outgoing card filled (unless the deck has that role to spare), and the outgoing card is no combo piece.
+The built page's Optional upgrades don't use `upgrades`: they send `add` and `cut` together and pair them in the browser (`playedUpgrades`, `@mtg/core/shop`): a card comes in only when the commander's decks play it at least `PLAY_MARK_MIN_SHARE` more often than the one it replaces, it fills a role the outgoing card filled (unless the deck has that role to spare), and the outgoing card is neither a combo piece nor mass removal (`keptCards`, the sweeper tag as Review reads it).
 
 `discover` takes a collection and no deck, so it runs under `handleOwnedRequest`, the flow `handleRecsRequest` is built on,
 and it reads in three rounds, not one: which commanders to show is known only once every owned one is ranked. Its page

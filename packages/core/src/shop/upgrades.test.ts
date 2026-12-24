@@ -10,7 +10,8 @@ import type {
   OracleId,
   SwapResult,
 } from '../contract';
-import { pickUpgrades, playedUpgrades, type PlayedUpgradesInput } from './upgrades';
+import { SWEEPER_TAG_ID } from '../journey/coverage';
+import { keptCards, pickUpgrades, playedUpgrades, type PlayedUpgradesInput } from './upgrades';
 
 const AS_OF = '2026-11-15T00:00:00Z' as IsoDateTime;
 
@@ -179,6 +180,28 @@ describe('playedUpgrades', () => {
   it('counts no unpriced card within a total, and keeps it without one', () => {
     expect(pairs([add(1, 0.9, null)], cuts(), 5)).toEqual([]);
     expect(pairs([add(1, 0.9, null)], cuts())).toEqual(['Out10>In1']);
+  });
+
+  it("carries both cards' play rates", () => {
+    const [pair] = choose([add(1, 0.9, 1, 60)], [cut(10, 7)]).upgrades;
+    expect(pair?.evidence.decksWith).toBe(60);
+    expect(pair?.targetEvidence.decksWith).toBe(7);
+  });
+
+  it('keeps a sweeper even when the deck has removal to spare', () => {
+    const tags = (id: number) => (id === 10 ? [{ id: SWEEPER_TAG_ID, slug: 'sweeper', label: 'sweeper' }] : null);
+    const cuts = [cut(10, 1), cut(11, 2)];
+    const keep = keptCards([], cuts, tags)!;
+    const spare = { deckRoles: { 10: ['removal'] }, surplus: { removal: 3 } };
+    expect(pairs([add(1, 0.9)], cuts, undefined, 5, spare)).toEqual(['Out10>In1']);
+    expect(pairs([add(1, 0.9)], cuts, undefined, 5, { ...spare, keep })).toEqual(['Out11>In1']);
+    expect(choose([add(1, 0.9)], cuts, undefined, 5, { ...spare, keep }).gates.cutKept).toBe(1);
+  });
+
+  it("keeps combo pieces, and calls nothing safe until every cut card's tags are in", () => {
+    const cuts = [cut(10), cut(11)];
+    expect([...keptCards([{ pieceIds: [11 as CardId] }], cuts, () => null)!]).toEqual([11]);
+    expect(keptCards([], cuts, (id) => (id === 10 ? null : undefined))).toBeNull();
   });
 
   it('holds to the limit', () => {

@@ -1,5 +1,6 @@
-import type { AddSuggestion, CardSummary, CorpusEvidence, CutSuggestion, SwapResult, UpgradeSuggestion } from '../contract';
+import type { AddSuggestion, CardSummary, CorpusEvidence, CutSuggestion, DeckCombo, SwapResult, UpgradeSuggestion } from '../contract';
 import { PLAY_MARK_MIN_SHARE } from '../journey/compare';
+import { isSweeper, type TagsOf } from '../journey/coverage';
 import { comparablePlayRates } from '../journey/impact';
 import { cardCategory, isFrontLand } from '../scoring/add';
 
@@ -42,6 +43,8 @@ export interface PlayedUpgrade {
   target: CardSummary;
   /** How often the commander's decks play the incoming card. */
   evidence: CorpusEvidence;
+  /** The same for the card it replaces. */
+  targetEvidence: CorpusEvidence;
   /** The incoming card's add score. */
   score: number;
 }
@@ -61,7 +64,7 @@ export interface UpgradeGates {
   noCutLeft: number;
   overTotal: number;
   cutLand: number;
-  cutComboPiece: number;
+  cutKept: number;
   cutNoRate: number;
 }
 
@@ -74,7 +77,7 @@ export interface PlayedUpgradesInput {
   deckRoles: Readonly<Record<number, readonly string[]>>;
   /** How many cards over its target the deck is, by tracked role; a role at or under its target is absent. */
   surplus: Readonly<Record<string, number>>;
-  /** Deck cards never taken out: the pieces of the deck's combos. */
+  /** Deck cards never taken out (`keptCards`). */
   keep: ReadonlySet<number>;
   /** The most the incoming cards may cost together; without it, price is not read. */
   totalUsd?: number | undefined;
@@ -86,6 +89,25 @@ export interface PlayedUpgradesResult {
   /** Pairs that passed every gate, before the total and the limit. */
   qualified: number;
   gates: UpgradeGates;
+}
+
+/**
+ * The deck cards no upgrade takes out: the pieces of its combos, and every card among the cut suggestions that is mass
+ * removal, told as Review's removal coverage tells it (the `sweeper` tag). Null while a cut card's tags aren't loaded,
+ * since none could then be called safe to take out.
+ */
+export function keptCards(
+  combos: readonly Pick<DeckCombo, 'pieceIds'>[],
+  cuts: readonly CutSuggestion[],
+  tagsOf: TagsOf,
+): Set<number> | null {
+  const kept = new Set<number>(combos.flatMap((combo) => combo.pieceIds));
+  for (const { card } of cuts) {
+    const tags = tagsOf(card.id);
+    if (tags === undefined) return null;
+    if (isSweeper(tags)) kept.add(card.id);
+  }
+  return kept;
 }
 
 /** A play rate counted over the commander's own decks, with enough of them to say. */
@@ -111,14 +133,14 @@ function playedMore(incoming: CorpusEvidence, outgoing: CorpusEvidence): boolean
  * Each card worth bringing in with the deck card it would replace, best add score first. In: not a land, not a Game
  * Changer (several together could pass the bracket), not one that completes a combo above the bracket, priced under a
  * total, with the commander's own play rate. Out: a cut suggestion that isn't a land (no land comes in to take its
- * place) or a combo piece, with its own rate, never used twice; the same card category first, then the weakest. A pair
+ * place) or a kept card, with its own rate, never used twice; the same card category first, then the weakest. A pair
  * stands only when the decks play the incoming card more often (`playedMore`) and, where the outgoing card fills tracked
  * roles the deck isn't over its target for, the incoming card fills one of them.
  */
 function upgradePairs(input: PlayedUpgradesInput, gates: UpgradeGates): PlayedUpgrade[] {
   const open = input.cuts.filter((c) => {
     if (isFrontLand(c.card.typeLine)) gates.cutLand++;
-    else if (input.keep.has(c.card.id)) gates.cutComboPiece++;
+    else if (input.keep.has(c.card.id)) gates.cutKept++;
     else if (!commanderEvidence(c.corpus)) gates.cutNoRate++;
     else return true;
     return false;
@@ -152,7 +174,7 @@ function upgradePairs(input: PlayedUpgradesInput, gates: UpgradeGates): PlayedUp
       const out = open.splice(at, 1)[0]!;
       // A spare card of a role is spent once: the next one out of it has to be replaced in kind.
       for (const role of rolesOut(out)) if (!add.card.roles?.includes(role)) surplus.set(role, (surplus.get(role) ?? 0) - 1);
-      pairs.push({ card: add.card, target: out.card, evidence, score: add.score.total });
+      pairs.push({ card: add.card, target: out.card, evidence, targetEvidence: out.corpus!, score: add.score.total });
     }
   }
   return pairs;
@@ -203,7 +225,7 @@ export function playedUpgrades(input: PlayedUpgradesInput): PlayedUpgradesResult
     noCutLeft: 0,
     overTotal: 0,
     cutLand: 0,
-    cutComboPiece: 0,
+    cutKept: 0,
     cutNoRate: 0,
   };
   const pairs = upgradePairs(input, gates);
