@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import type { BuySwapSuggestion, CardId, CardSummary, IsoDateTime, OracleId, SwapResult } from '../contract';
-import { pickUpgrades, upgradesWithin } from './upgrades';
+import type {
+  AddSuggestion,
+  BuySwapSuggestion,
+  CardId,
+  CorpusEvidence,
+  CutSuggestion,
+  CardSummary,
+  IsoDateTime,
+  OracleId,
+  SwapResult,
+} from '../contract';
+import { pickUpgrades, playedUpgrades, type PlayedUpgradesInput } from './upgrades';
 
 const AS_OF = '2026-11-15T00:00:00Z' as IsoDateTime;
 
@@ -64,42 +74,114 @@ describe('pickUpgrades', () => {
   });
 });
 
-describe('upgradesWithin', () => {
-  const upgrade = (id: number, gain: number, usd: number | null) => ({ ...buy(card(id, `C${id}`, usd), gain), target: weakA });
-  const names = (list: ReturnType<typeof upgrade>[]) => list.map((u) => u.card.name);
-  const within = (list: ReturnType<typeof upgrade>[], total: number, limit = 5) =>
-    upgradesWithin(list, total, limit).map((u) => u.card.name);
+describe('playedUpgrades', () => {
+  const DECKS = 100;
+  const rate = (decksWith: number, over: Partial<CorpusEvidence> = {}): CorpusEvidence => ({
+    scope: 'commander',
+    decksWith,
+    commanderDeckCount: DECKS,
+    inclusionRate: decksWith / DECKS,
+    synergy: 0,
+    limited: false,
+    ...over,
+  });
+  const typed = (id: number, name: string, typeLine: string, usd: number | null = 1) => ({ ...card(id, name, usd), typeLine });
+  const add = (id: number, score: number, usd: number | null = 1, decksWith = 50, over: Partial<AddSuggestion> = {}): AddSuggestion =>
+    ({
+      card: typed(id, `In${id}`, 'Creature', usd),
+      category: 'creature',
+      score: { total: score },
+      corpus: rate(decksWith),
+      owned: null,
+      ...over,
+    }) as AddSuggestion;
+  const cut = (id: number, decksWith = 10, typeLine = 'Creature', corpus: CorpusEvidence | null = rate(decksWith)): CutSuggestion =>
+    ({ card: typed(id, `Out${id}`, typeLine), corpus }) as CutSuggestion;
+  type Extra = Partial<Pick<PlayedUpgradesInput, 'deckRoles' | 'surplus' | 'keep'>>;
+  const choose = (incoming: AddSuggestion[], cuts: CutSuggestion[], totalUsd?: number, limit = 5, extra: Extra = {}) =>
+    playedUpgrades({ incoming, cuts, totalUsd, limit, deckRoles: {}, surplus: {}, keep: new Set(), ...extra });
+  const pairs = (...args: Parameters<typeof choose>) => choose(...args).upgrades.map((p) => `${p.target.name}>${p.card.name}`);
 
-  it('takes the set with the most gain in all, not the one card with the most', () => {
-    const list = [upgrade(1, 0.5, 9), upgrade(2, 0.3, 5), upgrade(3, 0.3, 5)];
-    expect(within(list, 10)).toEqual(['C2', 'C3']);
+  it('pairs only when the decks play the incoming card at least five points more', () => {
+    expect(pairs([add(1, 0.9, 1, 14)], [cut(2, 10)])).toEqual([]);
+    expect(pairs([add(1, 0.9, 1, 15)], [cut(2, 10)])).toEqual(['Out2>In1']);
+    expect(choose([add(1, 0.9, 1, 14)], [cut(2, 10)]).gates.notPlayedMore).toBe(1);
   });
 
-  it('fills an exact total, without floating point pushing it over', () => {
-    const list = [upgrade(1, 0.2, 0.1), upgrade(2, 0.2, 0.2), upgrade(3, 0.1, 0.01)];
-    expect(within(list, 0.3)).toEqual(['C1', 'C2']);
-    expect(within([upgrade(4, 0.2, 10)], 10)).toEqual(['C4']);
-    expect(within([upgrade(4, 0.2, 10.01)], 10)).toEqual([]);
+  it('reads both cards over the larger count of decks, so a new card run by a few never passes', () => {
+    const newCard = add(1, 0.9, 1, 2, { corpus: rate(2, { commanderDeckCount: 3, inclusionRate: 0.667 }) });
+    expect(pairs([newCard], [cut(2, 40)])).toEqual([]);
   });
 
-  it('breaks a tie on gain by the lower total, then by the order given', () => {
-    expect(within([upgrade(1, 0.4, 8), upgrade(2, 0.4, 6)], 10)).toEqual(['C2']);
-    expect(within([upgrade(1, 0.4, 6), upgrade(2, 0.4, 6)], 10)).toEqual(['C1']);
-    // 0.1 + 0.2 and 0.3 are the same gain: the cheaper set wins, whatever the floats say.
-    expect(within([upgrade(1, 0.1, 3), upgrade(2, 0.2, 3), upgrade(3, 0.3, 7)], 7)).toEqual(['C1', 'C2']);
+  it('takes the same category first, then the weakest cut, and uses a cut once', () => {
+    const cuts = [cut(10, 5, 'Sorcery'), cut(11, 6, 'Creature'), cut(12, 7, 'Instant')];
+    expect(pairs([add(1, 0.9), add(2, 0.8), add(3, 0.7)], cuts)).toEqual(['Out11>In1', 'Out10>In2', 'Out12>In3']);
   });
 
-  it('never takes an unpriced card', () => {
-    expect(within([upgrade(1, 0.9, null), upgrade(2, 0.1, 1)], 5)).toEqual(['C2']);
+  it('leaves out lands, Game Changers and combos over the bracket, and counts each', () => {
+    const cuts = [cut(10), cut(11), cut(12), cut(13)];
+    const land = add(2, 0.9, 1, 50, { card: typed(2, 'Land', 'Land'), category: 'land' });
+    const changer = add(3, 0.9, 1, 50, { card: { ...typed(3, 'Changer', 'Creature'), gameChanger: true } });
+    const combo = add(4, 0.9, 1, 50, { completesOverBracket: [{} as NonNullable<AddSuggestion['completesOverBracket']>[number]] });
+    const result = choose([land, changer, combo], cuts);
+    expect(result.upgrades).toEqual([]);
+    expect(result.gates).toMatchObject({ land: 1, gameChanger: 1, comboOverBracket: 1 });
   });
 
-  it('returns nothing when nothing fits', () => {
-    expect(within([upgrade(1, 0.9, 6), upgrade(2, 0.5, 7)], 5)).toEqual([]);
-    expect(within([], 5)).toEqual([]);
+  it('never takes out a combo piece', () => {
+    expect(pairs([add(1, 0.9)], [cut(10), cut(11)], undefined, 5, { keep: new Set([10]) })).toEqual(['Out11>In1']);
   });
 
-  it('holds to the limit and keeps the order given', () => {
-    const list = [upgrade(1, 0.3, 1), upgrade(2, 0.2, 1), upgrade(3, 0.25, 1)];
-    expect(names(upgradesWithin(list, 25, 2) as ReturnType<typeof upgrade>[])).toEqual(['C1', 'C3']);
+  const ramp = (id: number) => add(id, 0.9, 1, 50, { card: { ...typed(id, `In${id}`, 'Creature'), roles: ['ramp'] } });
+
+  it('replaces a tracked role in kind, unless the deck has that role to spare', () => {
+    const roles = { deckRoles: { 10: ['ramp'] } };
+    expect(pairs([add(1, 0.9)], [cut(10)], undefined, 5, roles)).toEqual([]);
+    expect(choose([add(1, 0.9)], [cut(10)], undefined, 5, roles).gates.role).toBe(1);
+    expect(pairs([ramp(1)], [cut(10)], undefined, 5, roles)).toEqual(['Out10>In1']);
+    expect(pairs([add(1, 0.9)], [cut(10)], undefined, 5, { ...roles, surplus: { ramp: 1 } })).toEqual(['Out10>In1']);
+  });
+
+  it('spends a spare card of a role once', () => {
+    const extra = { deckRoles: { 10: ['ramp'], 11: ['ramp'] }, surplus: { ramp: 1 } };
+    expect(pairs([add(1, 0.9), add(2, 0.8)], [cut(10), cut(11)], undefined, 5, extra)).toEqual(['Out10>In1']);
+  });
+
+  it('never takes a land out, or a cut with no rate from the commander', () => {
+    const colors = rate(1, { scope: 'colors' });
+    const limited = rate(1, { limited: true });
+    const cuts = [cut(10, 1, 'Land'), cut(11, 1, 'Creature', colors), cut(12, 1, 'Creature', limited), cut(13, 1, 'Creature', null)];
+    expect(pairs([add(1, 0.9)], cuts)).toEqual([]);
+  });
+
+  it('needs the incoming rate from the commander too', () => {
+    expect(pairs([add(1, 0.9, 1, 50, { corpus: rate(50, { scope: 'colors' }) })], [cut(10)])).toEqual([]);
+    expect(pairs([add(1, 0.9, 1, 50, { corpus: null })], [cut(10)])).toEqual([]);
+  });
+
+  const cuts = () => [cut(10), cut(11), cut(12)];
+
+  it('takes the set with the most score within the total, not the one best card', () => {
+    expect(pairs([add(1, 0.9, 9), add(2, 0.5, 5), add(3, 0.5, 5)], cuts(), 10)).toEqual(['Out11>In2', 'Out12>In3']);
+  });
+
+  it('fills an exact total without floating point pushing it over', () => {
+    expect(pairs([add(1, 0.5, 0.1), add(2, 0.5, 0.2), add(3, 0.1, 0.01)], cuts(), 0.3)).toHaveLength(2);
+    expect(pairs([add(1, 0.5, 10)], cuts(), 10)).toEqual(['Out10>In1']);
+    expect(pairs([add(1, 0.5, 10.01)], cuts(), 10)).toEqual([]);
+  });
+
+  it('breaks a tie on score by the lower total, then by the order given', () => {
+    expect(pairs([add(1, 0.5, 8), add(2, 0.5, 6)], cuts(), 10)).toEqual(['Out11>In2']);
+    expect(pairs([add(1, 0.5, 6), add(2, 0.5, 6)], cuts(), 10)).toEqual(['Out10>In1']);
+  });
+
+  it('counts no unpriced card within a total, and keeps it without one', () => {
+    expect(pairs([add(1, 0.9, null)], cuts(), 5)).toEqual([]);
+    expect(pairs([add(1, 0.9, null)], cuts())).toEqual(['Out10>In1']);
+  });
+
+  it('holds to the limit', () => {
+    expect(pairs([add(1, 0.9), add(2, 0.7), add(3, 0.8)], cuts(), undefined, 2)).toEqual(['Out10>In1', 'Out11>In3']);
   });
 });

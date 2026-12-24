@@ -801,6 +801,7 @@ function FitChanges({ request, result, view, sort }: { request: BuildRequest; re
  */
 export function BuildView({
   state,
+  topdeck,
   collectionImportHref,
   collectionSetAside,
   onBracket,
@@ -817,6 +818,8 @@ export function BuildView({
   buySaved,
 }: {
   state: Exclude<BuildState, { status: "idle" }>;
+  /** TopDeck.gg's decks count in the play rates. */
+  topdeck: boolean;
   collectionImportHref: Route;
   /** The player has a collection and built with "Use my collection" off: nothing to import. */
   collectionSetAside: boolean;
@@ -853,7 +856,7 @@ export function BuildView({
   // The built deck graded by Deck stats, the report Add reads after Next Steps; shown once the analysis is in.
   const ready = state.status === "ready" ? state : null;
   const builtList = useMemo(() => (ready ? buildDecklist(ready.result) : null), [ready]);
-  const { stats, liftIds, bracketLimits } = useBuildStats(
+  const { stats, liftIds, bracketLimits, analysis } = useBuildStats(
     ready?.result ?? null,
     builtList,
     state.request.bracket,
@@ -1067,6 +1070,7 @@ export function BuildView({
           className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-start"
         >
           <BuyButtons
+            placement="builtPage"
             lines={cart.buyLines}
             onBuy={() => onBuy(choices)}
             saved={buySaved}
@@ -1119,6 +1123,9 @@ export function BuildView({
           key={decklist}
           context={state.context}
           result={result}
+          topdeck={topdeck}
+          analysis={analysis}
+          stats={stats}
           onBuy={() => onBuy(choices)}
           saved={buySaved}
         />

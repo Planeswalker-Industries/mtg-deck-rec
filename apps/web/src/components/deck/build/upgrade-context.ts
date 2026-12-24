@@ -2,23 +2,21 @@ import type { BuildResult, RecContext } from "@mtg/core/contract";
 import { buildEntries } from "./use-deck-build";
 
 /**
- * What the upgrades are asked for: the build's own request (commanders, bracket, competitive, Game Changers, collection)
- * with the deck as built, owned-only so every unowned card is one to buy, as Finish asks. The lines the build opened to
- * buying are left out, so their unowned cards count as ones to buy too. The budget is the one picked here, each card
- * held to it as well (`totalCapUsd` holds them together); the build's max per card stays when it is above $0, which
- * meant "owned cards only".
+ * What the upgrades' adds and cuts are asked for: the build's own request (commanders, bracket, competitive, collection)
+ * with the deck as built, owned cards first so that unowned ones are suggested too. The lines the build opened to buying
+ * are left out. The only budget is a cap per card: no higher than the total picked here, and no higher than the build's
+ * max per card when that is above $0, which meant "owned cards only".
  */
 export function upgradeContext(context: RecContext, result: BuildResult, totalCapUsd: number | undefined): RecContext {
-  const { budget, buyFor: _buyFor, ...rest } = context;
-  const cardCapUsd = budget?.cardCapUsd || undefined;
-  const upgradeBudget = {
-    ...(cardCapUsd === undefined ? {} : { cardCapUsd }),
-    ...(totalCapUsd === undefined ? {} : { spendLeftUsd: totalCapUsd }),
-  };
+  const rest: RecContext = { ...context };
+  delete rest.budget;
+  delete rest.buyFor;
+  const { budget } = context;
+  const caps = [budget?.cardCapUsd || undefined, totalCapUsd].filter((cap): cap is number => cap !== undefined);
   return {
     ...rest,
     deck: { commanders: context.deck.commanders, cards: buildEntries(result) },
-    ownershipMode: "only",
-    ...(Object.keys(upgradeBudget).length > 0 ? { budget: upgradeBudget } : {}),
+    ownershipMode: "first",
+    ...(caps.length > 0 ? { budget: { cardCapUsd: Math.min(...caps) } } : {}),
   };
 }

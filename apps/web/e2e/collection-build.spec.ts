@@ -423,10 +423,6 @@ test("a deck the collection fully supplies offers optional upgrades, read only w
   await page.getByRole("button", { name: "Import collection", exact: true }).click();
   await expect(page.getByRole("region", { name: "Saved collection" })).toBeVisible({ timeout: COLLECTION_WAIT_MS });
 
-  let reads = 0;
-  page.on("request", (request) => {
-    if (request.url().includes("/api/recs/upgrades")) reads++;
-  });
   await page.goto("/build");
   await page.getByRole("combobox", { name: "Commander", exact: true }).fill("Chulane");
   await page
@@ -441,14 +437,15 @@ test("a deck the collection fully supplies offers optional upgrades, read only w
   const totals = built.getByRole("group", { name: "Total for all upgrades" });
   await expect(built.getByRole("heading", { name: "Optional upgrades" })).toBeVisible();
   await expect(totals).toBeHidden();
-  expect(reads).toBe(0);
-  await built.getByText("Your deck is ready to play. These would make it stronger.").click();
+  // The mocks answer in the browser, so that nothing is read before opening is checked by nothing being there.
+  await expect(built.getByRole("region", { name: "Upgrades worth buying" })).toHaveCount(0);
+  await built.getByText("Your deck is ready to play. See what decks like it run that you don't own.").click();
   await expect(totals.getByRole("button", { name: "$10" })).toHaveAttribute("aria-pressed", "true");
 
   const upgrades = built.getByRole("region", { name: "Upgrades worth buying" });
   for (const cap of [5, 10, 25]) {
     await totals.getByRole("button", { name: `$${cap}`, exact: true }).click();
-    const none = built.getByText(`No upgrades found within $${cap}.00 for all of them.`);
+    const none = built.getByText("No purchases recommended.");
     await expect(upgrades.or(none)).toBeVisible({ timeout: RECS_WAIT_MS });
     if (await none.isVisible()) continue;
     const line = await upgrades.getByText(/^\d+ cards?, /).textContent();
@@ -456,4 +453,6 @@ test("a deck the collection fully supplies offers optional upgrades, read only w
   }
   await totals.getByRole("button", { name: "Any" }).click();
   await expect(upgrades).toBeVisible({ timeout: RECS_WAIT_MS });
+  await expect(upgrades.getByText(/^In [\d,]+ of [\d,]+ decks with this commander$/).first()).toBeVisible();
+  await expect(upgrades.getByRole("link", { name: "Archidekt" })).toBeVisible();
 });

@@ -187,6 +187,13 @@ const builtPlacement = (result: Pick<BuildResult, "groups">): DeckPlacement => (
   playerChosen: [],
 });
 
+type DeckToolProps = {
+  prefill: CardSummary[] | null;
+  popular: BuildPopular | null;
+  /** TopDeck.gg's decks count in the play rates, for the built page's credit line. */
+  topdeck: boolean;
+};
+
 /**
  * Next keeps this page alive while the player is elsewhere (Activity), so a link to the tool would land back on the
  * deck they were working on. A fresh link to it (a push, not Back) starts a new tool instead: the paste screen, the
@@ -194,7 +201,7 @@ const builtPlacement = (result: Pick<BuildResult, "groups">): DeckPlacement => (
  * collection import), which carries on with the deck. The deck they left stays in this browser's storage for the
  * decklist box, and a saved one stays in their account.
  */
-export function DeckTool({ prefill, popular }: { prefill: CardSummary[] | null; popular: BuildPopular | null }) {
+export function DeckTool({ prefill, popular, topdeck }: DeckToolProps) {
   const { bfcacheId } = useRouter();
   const resumeRound = useSearchParams().get(RESUME_PARAM) === RESUME_ROUND;
   const [session, setSession] = useState(bfcacheId);
@@ -203,14 +210,14 @@ export function DeckTool({ prefill, popular }: { prefill: CardSummary[] | null; 
     setSeenNavigation(bfcacheId);
     if (!resumeRound) setSession(bfcacheId);
   }
-  return <DeckToolSession key={session} prefill={prefill} popular={popular} />;
+  return <DeckToolSession key={session} prefill={prefill} popular={popular} topdeck={topdeck} />;
 }
 
 /**
  * `prefill`: the commanders a `/build?commander=<slug>` link names, resolved on the server; null without one.
  * `popular`: Build's Popular commanders (`PopularCommanders`); null on Upgrade.
  */
-function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; popular: BuildPopular | null }) {
+function DeckToolSession({ prefill, popular, topdeck }: DeckToolProps) {
   // ?deck=<code> opens one of the signed-in player's saved decks instead of the deck from their last visit.
   // ?commander=<slug> opens a featured deck from the landing page carousel.
   // /build builds a deck for a commander picked by name (from the collection when there is one); there,
@@ -1271,6 +1278,7 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
         {tool.openDeck && !deckBarShown && <OpenDeckBar deck={tool.openDeck} onClose={tool.closeSavedDeck} />}
         {deckBuild.state.status !== "idle" ? (
           <BuildView
+            topdeck={topdeck}
             state={deckBuild.state}
             collectionImportHref={buildImportHref}
             collectionSetAside={tool.collectionMode !== null && !collectionOn}

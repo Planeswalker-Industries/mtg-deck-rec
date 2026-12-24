@@ -111,7 +111,7 @@ describe('cartTotal', () => {
       quantity: 1,
     }));
     const list = shoppingList({ entries: many, missing: null, roundIds: [], scope: 'deck' });
-    expect(splitIntoCarts(cartLines(list), null, SHORT_CART_CHARS).length).toBeGreaterThan(1);
+    expect(splitIntoCarts(cartLines(list), null, 'finish', SHORT_CART_CHARS).length).toBeGreaterThan(1);
     const sum = many.reduce((cents, l) => cents + Math.round((l.card.price?.usd ?? 0) * 100), 0) / 100;
     expect(cartTotal(list)).toBe(sum);
   });

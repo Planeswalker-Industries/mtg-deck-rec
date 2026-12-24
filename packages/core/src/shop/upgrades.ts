@@ -1,4 +1,7 @@
-import type { SwapResult, UpgradeSuggestion } from '../contract';
+import type { AddSuggestion, CardSummary, CorpusEvidence, CutSuggestion, SwapResult, UpgradeSuggestion } from '../contract';
+import { PLAY_MARK_MIN_SHARE } from '../journey/compare';
+import { comparablePlayRates } from '../journey/impact';
+import { cardCategory, isFrontLand } from '../scoring/add';
 
 // Upgrades worth buying (T102): for a deck the collection fully supplies, the unowned cards that would improve it most,
 // one per deck card they replace. Pure, so the route and the mock APIs pick the same way.
@@ -30,35 +33,181 @@ export function pickUpgrades(results: readonly SwapResult[], limit: number): Upg
 
 /** Whole cents, so a total at the cap isn't lost to floating point. */
 const cents = (usd: number) => Math.round(usd * 100);
-/** Gains are rounded to thousandths where they are made (`buyList`): summed as integers, so equal totals compare equal. */
-const gainUnits = (gain: number) => Math.round(gain * 1000);
+/** Scores are rounded to thousandths where they are made: summed as integers, so equal sums compare equal. */
+const scoreUnits = (score: number) => Math.round(score * 1000);
+
+/** A card the commander's decks play more often than the deck card it would replace. */
+export interface PlayedUpgrade {
+  card: CardSummary;
+  target: CardSummary;
+  /** How often the commander's decks play the incoming card. */
+  evidence: CorpusEvidence;
+  /** The incoming card's add score. */
+  score: number;
+}
 
 /**
- * The upgrades to show under a total budget: of every set of at most `limit` suggestions whose prices together stay
- * within `totalUsd`, the one with the most `gain` in all, then the lower total, then the one that takes the earlier
- * suggestions. A card with no price can't be counted, so it is never taken. The kept cards stay in the order given.
- * Every set is tried, so `suggestions` is one response's worth (`MAX_UPGRADES_LIMIT`), never a whole catalog. Reads
- * the card's own estimate only: no store's price and nothing about who earns from a sale.
+ * How many cards each gate turned away. Incoming cards are counted once, at the first gate they fail; `cut*` count the
+ * cut suggestions left out before pairing; `overTotal` counts pairs that qualified and weren't taken.
  */
-export function upgradesWithin(suggestions: readonly UpgradeSuggestion[], totalUsd: number, limit: number): UpgradeSuggestion[] {
-  const cap = cents(totalUsd);
-  const priced = suggestions.flatMap((s) => (s.card.price ? [{ s, cost: cents(s.card.price.usd), gain: gainUnits(s.gain) }] : []));
-  let best: { picks: UpgradeSuggestion[]; cost: number; gain: number } = { picks: [], cost: 0, gain: 0 };
-  const picks: UpgradeSuggestion[] = [];
-  // Taking before leaving visits sets holding the earlier suggestions first, so a full tie keeps the first one found.
-  const visit = (i: number, cost: number, gain: number) => {
-    const next = priced[i];
+export interface UpgradeGates {
+  land: number;
+  gameChanger: number;
+  comboOverBracket: number;
+  unpriced: number;
+  noRate: number;
+  notPlayedMore: number;
+  role: number;
+  noCutLeft: number;
+  overTotal: number;
+  cutLand: number;
+  cutComboPiece: number;
+  cutNoRate: number;
+}
+
+export interface PlayedUpgradesInput {
+  /** The cards that could come in, as an add result suggests them. The caller says which: unowned ones, or new ones. */
+  incoming: readonly AddSuggestion[];
+  /** The deck's cut suggestions, weakest first. */
+  cuts: readonly CutSuggestion[];
+  /** The tracked roles each deck card fills (`DeckAnalysis.cardRoles`). */
+  deckRoles: Readonly<Record<number, readonly string[]>>;
+  /** How many cards over its target the deck is, by tracked role; a role at or under its target is absent. */
+  surplus: Readonly<Record<string, number>>;
+  /** Deck cards never taken out: the pieces of the deck's combos. */
+  keep: ReadonlySet<number>;
+  /** The most the incoming cards may cost together; without it, price is not read. */
+  totalUsd?: number | undefined;
+  limit: number;
+}
+
+export interface PlayedUpgradesResult {
+  upgrades: PlayedUpgrade[];
+  /** Pairs that passed every gate, before the total and the limit. */
+  qualified: number;
+  gates: UpgradeGates;
+}
+
+/** A play rate counted over the commander's own decks, with enough of them to say. */
+const commanderEvidence = (e: CorpusEvidence | null): e is CorpusEvidence => e !== null && e.scope === 'commander' && !e.limited;
+
+/** Room for floating point in a share compared with `PLAY_MARK_MIN_SHARE`. */
+const SHARE_EPSILON = 1e-9;
+
+/**
+ * Whether the commander's decks play `incoming` meaningfully more often than `outgoing` (`PLAY_MARK_MIN_SHARE`, the gap
+ * that reads "Played more"). A card's decks are only those that could have run it, so both are read over the larger of
+ * the two counts, with the outgoing card at its own, higher share: a new card a handful of decks run never passes a card
+ * hundreds run.
+ */
+function playedMore(incoming: CorpusEvidence, outgoing: CorpusEvidence): boolean {
+  if (!comparablePlayRates(incoming, outgoing) || outgoing.commanderDeckCount <= 0) return false;
+  const decks = Math.max(incoming.commanderDeckCount, outgoing.commanderDeckCount);
+  const gap = incoming.decksWith / decks - outgoing.decksWith / outgoing.commanderDeckCount;
+  return gap >= PLAY_MARK_MIN_SHARE - SHARE_EPSILON;
+}
+
+/**
+ * Each card worth bringing in with the deck card it would replace, best add score first. In: not a land, not a Game
+ * Changer (several together could pass the bracket), not one that completes a combo above the bracket, priced under a
+ * total, with the commander's own play rate. Out: a cut suggestion that isn't a land (no land comes in to take its
+ * place) or a combo piece, with its own rate, never used twice; the same card category first, then the weakest. A pair
+ * stands only when the decks play the incoming card more often (`playedMore`) and, where the outgoing card fills tracked
+ * roles the deck isn't over its target for, the incoming card fills one of them.
+ */
+function upgradePairs(input: PlayedUpgradesInput, gates: UpgradeGates): PlayedUpgrade[] {
+  const open = input.cuts.filter((c) => {
+    if (isFrontLand(c.card.typeLine)) gates.cutLand++;
+    else if (input.keep.has(c.card.id)) gates.cutComboPiece++;
+    else if (!commanderEvidence(c.corpus)) gates.cutNoRate++;
+    else return true;
+    return false;
+  });
+  const surplus = new Map(Object.entries(input.surplus));
+  const rolesOut = (c: CutSuggestion) => input.deckRoles[c.card.id] ?? [];
+  const keepsRole = (incoming: CardSummary, c: CutSuggestion) => {
+    const needed = rolesOut(c).filter((role) => (surplus.get(role) ?? 0) <= 0);
+    return needed.length === 0 || needed.some((role) => incoming.roles?.includes(role));
+  };
+  const pairs: PlayedUpgrade[] = [];
+  const ranked = [...input.incoming].sort((a, b) => b.score.total - a.score.total || a.card.name.localeCompare(b.card.name));
+  for (const add of ranked) {
+    const evidence = add.corpus;
+    if (isFrontLand(add.card.typeLine)) gates.land++;
+    else if (add.card.gameChanger) gates.gameChanger++;
+    else if (add.completesOverBracket?.length) gates.comboOverBracket++;
+    else if (input.totalUsd !== undefined && !add.card.price) gates.unpriced++;
+    else if (!commanderEvidence(evidence)) gates.noRate++;
+    else {
+      const beaten = (c: CutSuggestion) => playedMore(evidence, c.corpus!);
+      const fits = (c: CutSuggestion) => beaten(c) && keepsRole(add.card, c);
+      let at = open.findIndex((c) => cardCategory(c.card.typeLine) === add.category && fits(c));
+      if (at < 0) at = open.findIndex(fits);
+      if (at < 0) {
+        if (open.some(beaten)) gates.role++;
+        else if (input.cuts.some((c) => commanderEvidence(c.corpus) && playedMore(evidence, c.corpus))) gates.noCutLeft++;
+        else gates.notPlayedMore++;
+        continue;
+      }
+      const out = open.splice(at, 1)[0]!;
+      // A spare card of a role is spent once: the next one out of it has to be replaced in kind.
+      for (const role of rolesOut(out)) if (!add.card.roles?.includes(role)) surplus.set(role, (surplus.get(role) ?? 0) - 1);
+      pairs.push({ card: add.card, target: out.card, evidence, score: add.score.total });
+    }
+  }
+  return pairs;
+}
+
+/**
+ * Of every set of at most `limit` pairs whose incoming cards together stay within `totalUsd`, the one with the most
+ * score in all, then the lower total, then the one that takes the earlier pairs, in the order given. Every set is tried:
+ * there are no more pairs than cuts in one response.
+ */
+function setWithin(pairs: readonly PlayedUpgrade[], totalUsd: number | undefined, limit: number): PlayedUpgrade[] {
+  const cap = totalUsd === undefined ? Number.POSITIVE_INFINITY : cents(totalUsd);
+  let best: { picks: PlayedUpgrade[]; cost: number; score: number } = { picks: [], cost: 0, score: 0 };
+  const picks: PlayedUpgrade[] = [];
+  // Taking before leaving visits sets holding the earlier pairs first, so a full tie keeps the first one found.
+  const visit = (i: number, cost: number, score: number) => {
+    const next = pairs[i];
     if (!next || picks.length === limit) {
-      if (gain > best.gain || (gain === best.gain && cost < best.cost)) best = { picks: [...picks], cost, gain };
+      if (score > best.score || (score === best.score && cost < best.cost)) best = { picks: [...picks], cost, score };
       return;
     }
-    if (cost + next.cost <= cap) {
-      picks.push(next.s);
-      visit(i + 1, cost + next.cost, gain + next.gain);
+    const price = cents(next.card.price?.usd ?? 0);
+    if (cost + price <= cap) {
+      picks.push(next);
+      visit(i + 1, cost + price, score + scoreUnits(next.score));
       picks.pop();
     }
-    visit(i + 1, cost, gain);
+    visit(i + 1, cost, score);
   };
   visit(0, 0, 0);
   return best.picks;
+}
+
+/**
+ * Upgrades that stand on the commander's decks: cards they run, each beside one they play meaningfully less. Only pairs
+ * that pass every gate are returned, at most `limit` and never filled up to it; with `totalUsd`, that much or less
+ * together. Reads the card's own estimate only: no store's price and nothing about who earns from a sale.
+ */
+export function playedUpgrades(input: PlayedUpgradesInput): PlayedUpgradesResult {
+  const gates: UpgradeGates = {
+    land: 0,
+    gameChanger: 0,
+    comboOverBracket: 0,
+    unpriced: 0,
+    noRate: 0,
+    notPlayedMore: 0,
+    role: 0,
+    noCutLeft: 0,
+    overTotal: 0,
+    cutLand: 0,
+    cutComboPiece: 0,
+    cutNoRate: 0,
+  };
+  const pairs = upgradePairs(input, gates);
+  const upgrades = setWithin(pairs, input.totalUsd, input.limit);
+  gates.overTotal = pairs.length - upgrades.length;
+  return { upgrades, qualified: pairs.length, gates };
 }

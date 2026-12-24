@@ -10,6 +10,7 @@ import {
   storeProductUrl,
   tcgplayerLink,
   trackingBase,
+  type BuyPlacement,
   type CartLine,
 } from "@mtg/core/shop";
 
@@ -39,14 +40,17 @@ export function affiliateOn(): boolean {
   return affiliateBase() !== null || manaPoolRef() !== null || cardKingdomPartner() !== null;
 }
 
-/** A TCGplayer page (product or search) as an outbound link. */
-export function cardLink(target: string): string {
-  return tcgplayerLink(target, affiliateBase());
+/** A TCGplayer page (product or search) as an outbound link from the placement it sits in. */
+export function cardLink(target: string, placement: BuyPlacement): string {
+  return tcgplayerLink(target, affiliateBase(), placement);
 }
 
-/** One card on TCGplayer: its product page when the catalog knows the product, else a search for its name. */
-export function cardBuyLink(name: string, productId: number | null | undefined): string {
-  return cardLink(productId === null || productId === undefined ? searchUrl(name) : productUrl(productId));
+/**
+ * One card on TCGplayer: its product page when the catalog knows the product, else a search for its name. Untracked: the
+ * Buy it is handed to wraps it, with its placement (`cardLink`).
+ */
+export function tcgplayerCardPage(name: string, productId: number | null | undefined): string {
+  return productId === null || productId === undefined ? searchUrl(name) : productUrl(productId);
 }
 
 /** Each store's name, as its Buy reads. */
@@ -80,8 +84,8 @@ export function storesOn(): AffiliateStore[] {
 }
 
 /** A store's cart links for the lines, split so none is too long; empty for a store that is off. */
-export function storeCarts(store: AffiliateStore, lines: readonly CartLine[]): string[] {
-  if (store === "tcgplayer") return splitIntoCarts(lines, affiliateBase(), MAX_CART_URL_CHARS);
+export function storeCarts(store: AffiliateStore, lines: readonly CartLine[], placement: BuyPlacement): string[] {
+  if (store === "tcgplayer") return splitIntoCarts(lines, affiliateBase(), placement, MAX_CART_URL_CHARS);
   const code = store === "manapool" ? manaPoolRef() : cardKingdomPartner();
   if (!code) return [];
   return store === "manapool" ? manaPoolCarts(lines, code) : cardKingdomCarts(lines, code);
