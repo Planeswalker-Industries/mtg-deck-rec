@@ -16,7 +16,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { ErrorText } from "@/components/ui/error-text";
 import { callAction } from "@/lib/api/call-action";
 import { useCardTagsRequest } from "@/lib/card-tags";
-import { displayName } from "@/lib/cards";
+import { commanderShortName, displayName } from "@/lib/cards";
 import { reportClientError } from "@/lib/client-error-report";
 import { LABEL_TITLE, SUBSECTION_TITLE } from "@/lib/constants";
 import { checkDeckForNewCards, type NewCardCheck, type NewCardRead } from "@/lib/new-card-check";
@@ -55,7 +55,7 @@ export function NewCardDecks({ newCards, topdeck }: { newCards: NewCards; topdec
         </div>
       ) : (
         <>
-          <p className="text-sm text-muted-foreground">Checks the cards you just added against a deck&apos;s least played ones.</p>
+          <p className="text-sm text-muted-foreground">Check the cards you just added against a deck.</p>
           <ul className="flex flex-col">
             {decks.map((deck) => (
               <DeckCheck key={deck.id} deck={deck} newCards={newCards} topdeck={topdeck} />
@@ -121,14 +121,35 @@ function DeckCheck({ deck, newCards, topdeck }: { deck: SavedDeckSummary; newCar
       </div>
       <div aria-live="polite" className="flex flex-col gap-3 empty:hidden">
         {(check.status === "failed" || check.status === "limited") && <CheckFailed message={check.message} onRetry={() => void run()} />}
-        {check.status === "read" && <Swaps read={check.read} code={deck.code} topdeck={topdeck} onRetry={() => void run()} />}
+        {check.status === "read" && (
+          <Swaps
+            read={check.read}
+            code={deck.code}
+            commanderName={commanderShortName(deck.commanderKey.commanders) || null}
+            topdeck={topdeck}
+            onRetry={() => void run()}
+          />
+        )}
       </div>
     </li>
   );
 }
 
 /** Pairs what a check read, as the built page's Optional upgrades pairs its own (`playedUpgrades`), with no total. */
-function Swaps({ read, code, topdeck, onRetry }: { read: NewCardRead; code: string; topdeck: boolean; onRetry: () => void }) {
+function Swaps({
+  read,
+  code,
+  commanderName,
+  topdeck,
+  onRetry,
+}: {
+  read: NewCardRead;
+  code: string;
+  /** The commander's short name, for whose decks are counted. */
+  commanderName: string | null;
+  topdeck: boolean;
+  onRetry: () => void;
+}) {
   const { analysis, entries, bracket, competitive, cuts, incoming, unjudged, noDecks } = read;
   const stats = useDeckStats({ analysis, entries, bracket, competitive });
   // Which cut cards are mass removal, so none is offered as the card to take out.
@@ -164,7 +185,7 @@ function Swaps({ read, code, topdeck, onRetry }: { read: NewCardRead; code: stri
       ) : (
         <ul aria-label="Swaps" className="flex flex-col gap-4">
           {upgrades.map((u) => (
-            <Swap key={u.card.id} upgrade={u} />
+            <Swap key={u.card.id} upgrade={u} commanderName={commanderName} />
           ))}
         </ul>
       )}
@@ -187,7 +208,7 @@ function Swaps({ read, code, topdeck, onRetry }: { read: NewCardRead; code: stri
   );
 }
 
-function Swap({ upgrade }: { upgrade: PlayedUpgrade }) {
+function Swap({ upgrade, commanderName }: { upgrade: PlayedUpgrade; commanderName: string | null }) {
   const { card, target, evidence, targetEvidence } = upgrade;
   return (
     <li className="flex items-start gap-3">
@@ -205,10 +226,10 @@ function Swap({ upgrade }: { upgrade: PlayedUpgrade }) {
           {displayName(card)} could replace {displayName(target)}
         </p>
         <p>
-          {displayName(card)}: {popularityText(evidence, null)}
+          {displayName(card)}: {popularityText(evidence, commanderName)}
         </p>
         <p className="text-muted-foreground">
-          {displayName(target)}: {popularityText(targetEvidence, null)}
+          {displayName(target)}: {popularityText(targetEvidence, commanderName)}
         </p>
       </div>
     </li>
