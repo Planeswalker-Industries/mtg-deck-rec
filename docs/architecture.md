@@ -95,6 +95,12 @@ ranks in TypeScript with `@mtg/core/scoring`.
 
 The built page's Optional upgrades don't use `upgrades`: they send `add` and `cut` together and pair them in the browser (`playedUpgrades`, `@mtg/core/shop`): a card comes in only when the commander's decks play it at least `PLAY_MARK_MIN_SHARE` more often than the one it replaces and it fills every role the outgoing card filled (unless the deck has that role to spare). Combo pieces, mass removal and removal are never taken out (`keptCards`). The set is then analyzed with all its swaps made (`analyzeDeck`, one request a check) and pairs are dropped, lowest score first, until it stays in the bracket and leaves no role newly short (`upgradesThatHold`).
 
+The collection import's check of a saved deck (`components/collection/new-card-decks.tsx`, `lib/new-card-check.ts`,
+after cards are added to an account collection) pairs the same way, one deck at a time when asked: `add` over a session
+collection holding only the added cards and `cut` without a collection, sent together, then deck coverage with the
+account's collection, which drops a card whose copies other built decks hold. No total is set, and one Game Changer may
+come in where the bracket has room.
+
 `discover` takes a collection and no deck, so it runs under `handleOwnedRequest`, the flow `handleRecsRequest` is built on,
 and it reads in three rounds, not one: which commanders to show is known only once every owned one is ranked. Its page
 (`components/discover/`) links each match to Build with `collection=on`. `cli eval:discover` measures the ranking and

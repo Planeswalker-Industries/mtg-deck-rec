@@ -284,3 +284,6 @@ export const DECK_BUILT_COPY_VALUE = "copy";
 
 /** The longest site alert: one line a phone can scroll through in a few seconds. Kept in step with admin_set_site_alert. */
 export const SITE_ALERT_MAX_CHARS = 120;
+
+/** Adds asked for per card type when picking upgrades: the server's most, since only some of them are candidates. */
+export const ADDS_PER_TYPE = 30;

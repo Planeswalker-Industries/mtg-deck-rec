@@ -89,6 +89,11 @@ export interface PlayedUpgradesInput {
   surplus: Readonly<Record<string, number>>;
   /** Deck cards never taken out (`keptCards`). */
   keep: ReadonlySet<number>;
+  /**
+   * Whether the deck's bracket has room for this Game Changer. With it, at most one comes in, and only such a one;
+   * without it none does, since several together could pass the bracket.
+   */
+  allowGameChanger?: ((cardId: number) => boolean) | undefined;
   /** The most the incoming cards may cost together; without it, price is not read. */
   totalUsd?: number | undefined;
   limit: number;
@@ -167,7 +172,19 @@ export async function upgradesThatHold(
 }
 
 /** A play rate counted over the commander's own decks, with enough of them to say. */
-const commanderEvidence = (e: CorpusEvidence | null): e is CorpusEvidence => e !== null && e.scope === 'commander' && !e.limited;
+export const commanderEvidence = (e: CorpusEvidence | null): e is CorpusEvidence => e !== null && e.scope === 'commander' && !e.limited;
+
+/**
+ * How many cards over its target the deck is, by tracked role, as Deck stats shows it (a whole number of cards); a role
+ * at or under its target is absent. What `PlayedUpgradesInput.surplus` reads.
+ */
+export function roleSurplus(stats: readonly Pick<StatLine, 'group' | 'key' | 'value' | 'target'>[]): Record<string, number> {
+  return Object.fromEntries(
+    stats
+      .filter((line) => line.group === 'roles' && line.value > Math.round(line.target))
+      .map((line) => [line.key, line.value - Math.round(line.target)]),
+  );
+}
 
 /** Room for floating point in a share compared with `PLAY_MARK_MIN_SHARE`. */
 const SHARE_EPSILON = 1e-9;
@@ -187,7 +204,7 @@ function playedMore(incoming: CorpusEvidence, outgoing: CorpusEvidence): boolean
 
 /**
  * Each card worth bringing in with the deck card it would replace, best add score first. In: not a land, not a Game
- * Changer (several together could pass the bracket), not one that completes a combo above the bracket, priced under a
+ * Changer (but for `allowGameChanger`'s one), not one that completes a combo above the bracket, priced under a
  * total, with the commander's own play rate. Out: a cut suggestion that isn't a land (no land comes in to take its
  * place) or a kept card, with its own rate, never used twice; the same card category first, then the weakest. A pair
  * stands only when the decks play the incoming card more often (`playedMore`) and, where the outgoing card fills tracked
@@ -208,11 +225,12 @@ function upgradePairs(input: PlayedUpgradesInput, gates: UpgradeGates): PlayedUp
     return needed.every((role) => incoming.roles?.includes(role));
   };
   const pairs: PlayedUpgrade[] = [];
+  let gameChangerIn = false;
   const ranked = [...input.incoming].sort((a, b) => b.score.total - a.score.total || a.card.name.localeCompare(b.card.name));
   for (const add of ranked) {
     const evidence = add.corpus;
     if (isFrontLand(add.card.typeLine)) gates.land++;
-    else if (add.card.gameChanger) gates.gameChanger++;
+    else if (add.card.gameChanger && (gameChangerIn || !input.allowGameChanger?.(add.card.id))) gates.gameChanger++;
     else if (add.completesOverBracket?.length) gates.comboOverBracket++;
     else if (input.totalUsd !== undefined && !add.card.price) gates.unpriced++;
     else if (!commanderEvidence(evidence)) gates.noRate++;
@@ -228,6 +246,7 @@ function upgradePairs(input: PlayedUpgradesInput, gates: UpgradeGates): PlayedUp
         continue;
       }
       const out = open.splice(at, 1)[0]!;
+      gameChangerIn ||= add.card.gameChanger;
       // A spare card of a role is spent once: the next one out of it has to be replaced in kind.
       for (const role of rolesOut(out)) if (!add.card.roles?.includes(role)) surplus.set(role, (surplus.get(role) ?? 0) - 1);
       pairs.push({ card: add.card, target: out.card, evidence, targetEvidence: out.corpus!, score: add.score.total });

@@ -8,6 +8,7 @@ import {
   DEFAULT_UPGRADES_LIMIT,
   keptCards,
   playedUpgrades,
+  roleSurplus,
   upgradeSetProblem,
   upgradesThatHold,
   type PlayedUpgrade,
@@ -25,7 +26,7 @@ import { Sheet } from "@/components/ui/sheet";
 import { getApis } from "@/lib/api/client";
 import { useCardTagsRequest } from "@/lib/card-tags";
 import { displayName } from "@/lib/cards";
-import { FOCUS_RING, SECTION_TITLE } from "@/lib/constants";
+import { ADDS_PER_TYPE, FOCUS_RING, SECTION_TITLE } from "@/lib/constants";
 import { formatUsd } from "@/lib/format";
 import { deckStatsReport } from "../deck-stats/use-deck-stats";
 import { UpgradeCart } from "../journey/upgrades";
@@ -37,8 +38,6 @@ const UPGRADE_BUDGETS = [5, 10, 25, "any"] as const;
 type UpgradeBudget = (typeof UPGRADE_BUDGETS)[number];
 /** A first guess at the total a player with a finished deck would spend, to be tested. */
 const DEFAULT_UPGRADE_BUDGET_USD: UpgradeBudget = 10;
-/** Adds asked for per card type: the server's most, since the cards the player owns are among them. */
-const ADDS_PER_TYPE = 30;
 
 type Answer = [Result<AddResult>, Result<CutResult>];
 
@@ -249,17 +248,11 @@ function PlayedUpgrades({
     if (read.status !== "done" || !deck) return null;
     const keep = keptCards(deck.analysis.combos, read.cut.suggestions, tagsOf, deck.analysis.cardRoles);
     if (!keep) return null;
-    // Over the target as Deck stats shows it, a whole number of cards.
-    const surplus = Object.fromEntries(
-      deck.stats.stats
-        .filter((line) => line.group === "roles" && line.value > Math.round(line.target))
-        .map((line) => [line.key, line.value - Math.round(line.target)]),
-    );
     return playedUpgrades({
       incoming: read.add.groups.flatMap((group) => group.suggestions).filter((s) => s.owned === null),
       cuts: read.cut.suggestions,
       deckRoles: deck.analysis.cardRoles,
-      surplus,
+      surplus: roleSurplus(deck.stats.stats),
       keep,
       totalUsd: totalCapUsd,
       limit: DEFAULT_UPGRADES_LIMIT,

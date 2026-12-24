@@ -2,7 +2,7 @@
 
 import { headers } from "next/headers";
 import { revalidatePath } from "next/cache";
-import type { ActionsApi, ApiError, Result } from "@mtg/core/contract";
+import type { ActionsApi, ApiError, Result, SavedDeckSummary } from "@mtg/core/contract";
 import {
   copyDeckInputSchema,
   deckBuiltInputSchema,
@@ -21,6 +21,7 @@ import {
   DeckRefused,
   deleteDeck,
   duplicateDeck,
+  listMyDecks,
   openSavedDeck,
   renameDeck,
   saveDeck,
@@ -72,6 +73,17 @@ export async function saveDeckAction(input: Parameters<ActionsApi["saveDeck"]>[0
     return { ok: true, data: saved };
   } catch (err) {
     return failed("decks.saveDeck", err, "Couldn't save that deck. Try again in a moment.");
+  }
+}
+
+/** The caller's decks for a client component (the collection import's new-card check); My decks reads its own. */
+export async function listMyDecksAction(): Promise<Result<SavedDeckSummary[]>> {
+  try {
+    const user = await getCurrentUser();
+    if (!user) return refusals.NOT_SIGNED_IN;
+    return { ok: true, data: await listMyDecks(await createAuthClient(), user.id) };
+  } catch (err) {
+    return failed("decks.listMyDecks", err, "Couldn't load your decks. Try again in a moment.");
   }
 }
 

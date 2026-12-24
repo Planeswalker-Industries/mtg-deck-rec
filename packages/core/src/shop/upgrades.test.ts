@@ -138,6 +138,16 @@ describe('playedUpgrades', () => {
     expect(result.gates).toMatchObject({ land: 1, gameChanger: 1, comboOverBracket: 1 });
   });
 
+  it('lets one Game Changer in where the bracket has room, and only one', () => {
+    const changers = [1, 2].map((id) => add(id, 0.9, 1, 50, { card: { ...typed(id, `In${id}`, 'Creature'), gameChanger: true } }));
+    const cuts = [cut(10), cut(11)];
+    const gate = (allowGameChanger: () => boolean) =>
+      playedUpgrades({ incoming: changers, cuts, limit: 5, deckRoles: {}, surplus: {}, keep: new Set(), allowGameChanger });
+    expect(gate(() => true).upgrades.map((u) => u.card.id)).toEqual([1]);
+    expect(gate(() => true).gates.gameChanger).toBe(1);
+    expect(gate(() => false).upgrades).toEqual([]);
+  });
+
   it('never takes out a combo piece', () => {
     expect(pairs([add(1, 0.9)], [cut(10), cut(11)], undefined, 5, { keep: new Set([10]) })).toEqual(['Out11>In1']);
   });
