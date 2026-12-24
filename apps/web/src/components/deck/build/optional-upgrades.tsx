@@ -25,10 +25,11 @@ import { ErrorText } from "@/components/ui/error-text";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Sheet } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Tip } from "@/components/ui/tip";
 import { getApis } from "@/lib/api/client";
 import { useCardTagsRequest } from "@/lib/card-tags";
 import { commanderShortName, displayName } from "@/lib/cards";
-import { ADDS_PER_TYPE, FOCUS_RING, SECTION_TITLE } from "@/lib/constants";
+import { ADDS_PER_TYPE, FOCUS_RING, PHONE_HIT_AREA, SECTION_TITLE, TIP_TEXT } from "@/lib/constants";
 import { formatUsd } from "@/lib/format";
 import { deckStatsReport } from "../deck-stats/use-deck-stats";
 import { UpgradeCart } from "../journey/upgrades";
@@ -145,7 +146,17 @@ export function OptionalUpgrades({
         {opened && (
           <div className={cn("mt-4", TABLE)}>
             <div className={BUDGET}>
-              <p className="text-sm font-semibold">Total upgrade budget</p>
+              {/* The credit shares the row: it stays in sight without a line of its own. */}
+              <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+                <p className="text-sm font-semibold">
+                  <Tip content={budgetNote(capUsd !== undefined, cardCapUsd)} className={cn(TIP_TEXT, PHONE_HIT_AREA, "rounded-sm")}>
+                    Total upgrade budget
+                  </Tip>
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  <DeckSources topdeck={topdeck} short />
+                </p>
+              </div>
               <SegmentedControl
                 label="Total upgrade budget"
                 options={UPGRADE_BUDGETS.map((value) => ({ value, label: value === "any" ? "Any" : `$${value}` }))}
@@ -154,7 +165,8 @@ export function OptionalUpgrades({
                 // As wide as the swaps under it on a phone, and as the purchase under it from `lg`.
                 className="w-full [&>button]:flex-1 sm:max-lg:w-fit"
               />
-              {Boolean(cardCapUsd) && <p className="text-xs text-muted-foreground">{formatUsd(cardCapUsd!)} max per card.</p>}
+              {/* Said where there is room to spare; on a phone each swap's own "Pick this swap" is enough. */}
+              <p className="mt-1 text-sm max-lg:hidden not-group-has-[li]/table:hidden">Pick the swaps to buy.</p>
             </div>
             <PlayedUpgrades
               key={`${budget}-${attempt}`}
@@ -163,7 +175,6 @@ export function OptionalUpgrades({
               onRetry={() => setAttempt((n) => n + 1)}
               deck={analysis && stats ? { analysis, stats } : analysis === null ? null : undefined}
               totalCapUsd={capUsd}
-              topdeck={topdeck}
               onBuy={onBuy}
               saved={saved}
             />
@@ -188,16 +199,17 @@ const TILE_PICK = cn(
   // The box's own focus mark, drawn round all it picks.
   "has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-offset-2 has-[input:focus-visible]:outline-primary",
 );
-const TILES = "grid gap-3 sm:grid-cols-2 sm:gap-4 lg:contents";
+/** Below `lg` a control reached by keyboard scrolls clear of the bar at the foot (`PICKED_BAR`). */
+const TILES = "grid gap-3 sm:grid-cols-2 sm:gap-4 lg:contents max-lg:[&_:is(input,button)]:scroll-mb-48";
 /** The foot of a tile: the pick on the left, what the card costs on the right. */
 const TILE_FOOT = "mt-auto flex min-h-10 items-center justify-between gap-3 border-t border-seam pt-3";
 /**
  * From `lg` the swaps lie three across, and the third place of the first row holds the budget and, under it, the
  * purchase (`RECEIPT` leaves the budget its room): with five swaps the table is full. A single swap has them beside it.
  */
-const TABLE = "flex flex-col gap-4 [--till:3] has-[li:only-child]:[--till:2] lg:grid lg:grid-cols-3";
+const TABLE = "group/table flex flex-col gap-4 [--till:3] has-[li:only-child]:[--till:2] lg:grid lg:grid-cols-3";
 const BUDGET = "flex flex-col gap-1 lg:col-start-(--till) lg:row-start-1 lg:self-start lg:pl-4";
-const RECEIPT = "max-lg:contents lg:col-start-(--till) lg:row-start-1 lg:mt-26 lg:flex lg:flex-col lg:gap-3 lg:pl-4";
+const RECEIPT = "max-lg:contents lg:col-start-(--till) lg:row-start-1 lg:mt-34 lg:flex lg:flex-col lg:gap-3 lg:pl-4";
 /**
  * Below `lg` what is picked, its total and Buy stay at the foot of the window while the swaps scroll by, so a pick is
  * seen to count. Its height holds through each check.
@@ -206,6 +218,10 @@ const PICKED_BAR = cn(
   "flex min-h-32 flex-col gap-3 max-lg:sticky max-lg:bottom-(--deck-stats-dock,0px) max-lg:z-20 max-lg:-mx-4 max-lg:border-t max-lg:border-seam max-lg:px-4 max-lg:pt-3",
   "max-lg:paper-ground max-lg:pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:max-lg:-mx-6 sm:max-lg:px-6",
 );
+
+/** What the budget counts, behind its heading. */
+const budgetNote = (capped: boolean, cardCapUsd: number | undefined) =>
+  `For all the swaps together, ${capped ? "by TCGplayer's estimates " : ""}before shipping and tax.${cardCapUsd ? ` Up to ${formatUsd(cardCapUsd)} a card.` : ""} Your deck stays as it is.`;
 
 /** Said when the deck couldn't be read, so nothing can be checked against its roles and combos. */
 const DECK_UNREAD = "Couldn't check the deck for upgrades. Try again in a moment.";
@@ -242,7 +258,6 @@ function PlayedUpgrades({
   onRetry,
   deck,
   totalCapUsd,
-  topdeck,
   onBuy,
   saved,
 }: {
@@ -252,7 +267,6 @@ function PlayedUpgrades({
   onRetry: () => void;
   deck: ReadDeck;
   totalCapUsd: number | undefined;
-  topdeck: boolean;
   onBuy: () => void;
   saved: BuySaveState;
 }) {
@@ -389,9 +403,7 @@ function PlayedUpgrades({
         })}
       </ul>
       <div className={RECEIPT}>
-        {cards.length === 0 ? (
-          <p>Pick the swaps you want to buy.</p>
-        ) : (
+        {cards.length > 0 && (
           <div className={PICKED_BAR}>
             {!pickedRead ? (
               <p role="status" className="text-sm text-muted-foreground">
@@ -408,12 +420,6 @@ function PlayedUpgrades({
             )}
           </div>
         )}
-        <div className="flex flex-col gap-1 text-xs text-muted-foreground">
-          <p>{capped ? "Card prices are TCGplayer estimates." : "Card prices are estimates."} Shipping and tax aren&apos;t included.</p>
-          <p>
-            <DeckSources topdeck={topdeck} />
-          </p>
-        </div>
       </div>
     </section>
   );

@@ -57,6 +57,8 @@ test("adds imports by default, preserves unmatched lines, and replaces only when
   await page.getByRole("button", { name: "Import collection", exact: true }).click();
   const summary = page.getByRole("region", { name: "Saved collection" });
   await expect(summary).toBeVisible({ timeout: COLLECTION_WAIT_MS });
+  // The form folds away once an import is in.
+  await page.getByRole("button", { name: "Add another export" }).click();
   await expect(page.getByRole("radio", { name: "Add to my collection", exact: true })).toBeChecked();
   await page.getByLabel("Add a new export").fill("3 Sol Ring\n1 Arcane Signet\n1 New Unknown Card");
   await page.getByRole("button", { name: "Add to collection", exact: true }).click();

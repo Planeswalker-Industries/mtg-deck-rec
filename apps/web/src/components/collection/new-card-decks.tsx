@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { cn } from "cn";
 import type { Route } from "next";
 import { decksToOffer, gameChangerRoom, NEW_CARD_SWAPS_SHOWN, type NewCards } from "@mtg/core/collection";
 import type { SavedDeckSummary } from "@mtg/core/contract";
@@ -12,11 +13,12 @@ import { DeckSources } from "@/components/cards/deck-sources";
 import { useDeckStats } from "@/components/deck/deck-stats/use-deck-stats";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { ErrorText } from "@/components/ui/error-text";
+import { Tip } from "@/components/ui/tip";
 import { callAction } from "@/lib/api/call-action";
 import { useCardTagsRequest } from "@/lib/card-tags";
 import { commanderShortName, displayName } from "@/lib/cards";
 import { reportClientError } from "@/lib/client-error-report";
-import { LABEL_TITLE, SUBSECTION_TITLE } from "@/lib/constants";
+import { LABEL_TITLE, SUBSECTION_TITLE, TIP_TEXT } from "@/lib/constants";
 import { checkDeckForNewCards, type NewCardCheck, type NewCardRead } from "@/lib/new-card-check";
 
 /**
@@ -42,7 +44,9 @@ export function NewCardDecks({ newCards, topdeck }: { newCards: NewCards; topdec
   return (
     <section aria-labelledby="new-card-decks" className="flex flex-col gap-3 border-t border-seam pt-4 text-foreground">
       <h2 id="new-card-decks" className={SUBSECTION_TITLE}>
-        New cards for your decks
+        <Tip content="Checks the cards you just added against a deck you saved." className={cn(TIP_TEXT, "rounded-sm text-left")}>
+          New cards for your decks
+        </Tip>
       </h2>
       {decks === "failed" ? (
         <div className="flex flex-wrap items-center gap-2">
@@ -53,7 +57,6 @@ export function NewCardDecks({ newCards, topdeck }: { newCards: NewCards; topdec
         </div>
       ) : (
         <>
-          <p className="text-sm text-muted-foreground">Check the cards you just added against a deck.</p>
           <ul className="flex flex-col">
             {decks.map((deck) => (
               <DeckCheck key={deck.id} deck={deck} newCards={newCards} topdeck={topdeck} />
@@ -183,7 +186,10 @@ function Swaps({
       ) : (
         <>
           <p className="text-sm text-muted-foreground">
-            How many {commanderName ? `${commanderName} decks` : "of these decks"} play each card.
+            How many {commanderName ? `${commanderName} decks` : "of these decks"} play each card.{" "}
+            <span className="text-xs">
+              <DeckSources topdeck={topdeck} short />
+            </span>
           </p>
           <ul aria-label="Swaps" className="flex flex-col gap-6">
             {upgrades.map((u) => (
@@ -210,9 +216,11 @@ function Swaps({
           </Link>
         </div>
       )}
-      <p className="text-xs text-muted-foreground">
-        <DeckSources topdeck={topdeck} />
-      </p>
+      {upgrades.length === 0 && (
+        <p className="text-xs text-muted-foreground">
+          <DeckSources topdeck={topdeck} />
+        </p>
+      )}
     </>
   );
 }

@@ -20,6 +20,7 @@ export function PageHero({
   children,
   vista = TOOL_VISTA,
   slimArt = false,
+  landscapeArt = false,
 }: {
   /** The heading's id, for the section's accessible name. */
   id: string;
@@ -35,6 +36,8 @@ export function PageHero({
   vista?: Vista;
   /** A thinner banner on phones, for a screen whose form must fit above the fold (the build start, T102). */
   slimArt?: boolean;
+  /** From `lg` a landscape plate, not a square: for a short screen, whose sheet the art would otherwise stretch. */
+  landscapeArt?: boolean;
 }) {
   return (
     <Sheet padding="wide" aria-labelledby={id} className="grid gap-6 lg:grid-cols-[minmax(0,34rem)_minmax(0,1fr)] lg:gap-8">
@@ -44,7 +47,11 @@ export function PageHero({
         position={vista.position}
         sizes="(min-width: 1024px) 40vw, 100vw"
         priority
-        className={cn("aspect-[16/7] lg:order-last lg:aspect-square lg:self-start", slimArt && "max-sm:aspect-[16/4]")}
+        className={cn(
+          "aspect-[16/7] lg:order-last lg:aspect-square lg:self-start",
+          slimArt && "max-sm:aspect-[16/4]",
+          landscapeArt && "lg:aspect-[16/11]",
+        )}
       />
       <div className="flex min-w-0 flex-col gap-6">
         <div className="flex flex-col gap-4">

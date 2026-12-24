@@ -92,9 +92,9 @@ export function CommanderMatchItem({
           <span className="font-mono text-2xl whitespace-nowrap">
             {count(averageDeck.owned)}
             {/* In the body face: mono spaces would push the two counts apart. */}
-            <span className="font-sans text-base"> of </span>
+            <span className="mx-1 font-sans text-base"> of </span>
             {count(averageDeck.cards)}
-          </span>
+          </span>{" "}
           {voice.averageDeck}
         </p>
         <p className="text-sm text-muted-foreground">Estimated from {formatDeckCount(match.deckCount)}.</p>

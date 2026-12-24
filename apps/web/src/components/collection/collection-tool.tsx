@@ -70,8 +70,7 @@ const UNMATCHED_SHOWN = 50;
 /** The success check lands in this long: seen, and over before the line beside it is read. */
 const CHECK_LAND_S = 0.3;
 
-const PLACEHOLDER = `Or paste a list, like this:
-4 Sol Ring (C21) 263
+const PLACEHOLDER = `4 Sol Ring (C21) 263
 1 Swords to Plowshares (STA) 10 *F*
 2 Arcane Signet
 …`;
@@ -479,6 +478,7 @@ export function CollectionTool({ topdeck }: { topdeck: boolean }) {
       {...(success ? {} : { aside: "Bring the binder. We'll sort it." })}
       vista={COLLECTION_VISTA}
       slimArt
+      landscapeArt={success !== null}
       intro={
         <>
           {/* Where the cards are kept, until there is a collection: its summary says it from then on. */}
@@ -585,6 +585,11 @@ export function CollectionTool({ topdeck }: { topdeck: boolean }) {
               />
             )}
             {!textHidden && (
+              <p id="collection-text-hint" className="text-sm">
+                {fileName === null ? "Or paste a list, or a link to a public Archidekt collection." : "The file's text."}
+              </p>
+            )}
+            {!textHidden && (
               <Textarea
                 id="collection-text"
                 rows={8}
@@ -601,7 +606,7 @@ export function CollectionTool({ topdeck }: { topdeck: boolean }) {
                 }}
                 maxLength={MAX_COLLECTION_PASTE_CHARS}
                 placeholder={PLACEHOLDER}
-                aria-describedby={fileName === null ? "collection-text-hint" : undefined}
+                aria-describedby="collection-text-hint"
                 spellCheck={false}
                 autoCapitalize="off"
                 autoCorrect="off"
@@ -612,11 +617,6 @@ export function CollectionTool({ topdeck }: { topdeck: boolean }) {
             {!textHidden && <TextLimitCount length={text.length} max={MAX_COLLECTION_PASTE_CHARS} />}
             {!textHidden && pasteLimit.error && <ErrorText>{pasteLimit.error}</ErrorText>}
           </ImportGuide>
-          {fileName === null && (
-            <p id="collection-text-hint" className="text-sm text-muted-foreground">
-              Or paste a link to a public Archidekt collection, like https://archidekt.com/collection/v2/123456.
-            </p>
-          )}
           {progress && (
             <div className="flex flex-col gap-1.5" aria-live="polite">
               <p className="text-sm tabular-nums">

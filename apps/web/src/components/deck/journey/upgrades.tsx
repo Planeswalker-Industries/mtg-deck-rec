@@ -12,7 +12,13 @@ import { PriceTag } from "@/components/cards/buy-price";
 import { getApis } from "@/lib/api/client";
 import { TopDeckCredit } from "../topdeck-credit";
 import { asOfSuffix, formatUsd } from "@/lib/format";
-import { SECTION_TITLE } from "@/lib/constants";
+import { Tip } from "@/components/ui/tip";
+import { affiliateOn } from "@/lib/affiliate";
+import { AFFILIATE_DISCLOSURE, PHONE_HIT_AREA, SECTION_TITLE, TIP_TEXT } from "@/lib/constants";
+
+/** What the total and Buy leave out, behind the one line under Buy. */
+const totalNote = (capped: boolean) =>
+  `Shipping and tax aren't included. Card prices are ${capped ? "TCGplayer " : ""}estimates, and a store's total can differ.`;
 
 /**
  * The total of a list of upgrades and one Buy for all of them, as Finish and the built page lead theirs. With
@@ -68,8 +74,16 @@ export function UpgradeCart({
         onBuy={onBuy}
         saved={saved}
         seal
+        // Said in the line under it, which also opens what the total leaves out.
+        disclose={false}
         className="items-stretch [&>div>*]:flex-1 [&_a]:flex-1"
       />
+      <p className="-mt-2 text-xs text-muted-foreground">
+        {/* Under its line, clear of Buy; in the docked bar there is no room below, and it opens over it. */}
+        <Tip content={totalNote(capped)} side="bottom" className={cn(TIP_TEXT, PHONE_HIT_AREA, "rounded-sm text-left")}>
+          {affiliateOn() ? AFFILIATE_DISCLOSURE : "Before shipping and tax."}
+        </Tip>
+      </p>
     </>
   );
 }

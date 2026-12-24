@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { cn } from "cn";
 import { connection } from "next/server";
+import { TriangleAlert } from "lucide-react";
 import { Suspense, type ReactNode } from "react";
 import { DeckSources } from "@/components/cards/deck-sources";
 import { CommanderPlate } from "@/components/cards/commander-plate";
@@ -84,16 +85,24 @@ function Brackets({ build }: { build: DiscoverExample["build"] }) {
   if (!shortfall || estimatedBracket >= bracket) return null;
   const { unrestricted } = shortfall;
   const readings = [
-    { label: "Target bracket", value: bracket },
-    { label: "This build, estimated", value: estimatedBracket },
-    ...(unrestricted === null ? [] : [{ label: "A build from any card", value: unrestricted }]),
+    { label: "Target", value: bracket, below: false },
+    { label: "Estimated result", value: estimatedBracket, below: true },
+    ...(unrestricted === null ? [] : [{ label: "Built from any card", value: unrestricted, below: false }]),
   ];
   return (
     <dl className="grid grid-cols-3 gap-3 border-t border-seam pt-4">
-      {readings.map(({ label, value }) => (
-        <div key={label} className="flex flex-col-reverse justify-end gap-0.5">
+      {readings.map(({ label, value, below }) => (
+        <div key={label} className="flex flex-col gap-0.5">
           <dt className="text-sm leading-tight text-muted-foreground">{label}</dt>
-          <dd className="font-mono text-lg">{value}</dd>
+          <dd className="font-semibold">
+            Bracket {value}
+            {below && (
+              <span className="flex items-center gap-1 text-xs font-normal text-warning">
+                <TriangleAlert aria-hidden className="size-3.5 shrink-0" />
+                Below target
+              </span>
+            )}
+          </dd>
         </div>
       ))}
     </dl>
@@ -132,7 +141,7 @@ function BestFit({ cardCount, build, short, deckCount }: Pick<DiscoverExample, "
             </div>
           </CommanderPlate>
           <p className="text-sm text-muted-foreground">
-            Built from {cardCount.toLocaleString("en-US")} different cards. Compared with {formatDeckCount(deckCount)}.
+            Picked from {cardCount.toLocaleString("en-US")} different cards. Compared with {formatDeckCount(deckCount)}.
           </p>
         </div>
         <div className="flex flex-col gap-4">
@@ -142,7 +151,7 @@ function BestFit({ cardCount, build, short, deckCount }: Pick<DiscoverExample, "
                 <>
                   {filled}
                   {/* The word and its spaces in the body face: mono spaces would crowd the next fact on a phone. */}
-                  <span className="font-sans text-base"> of </span>
+                  <span className="mx-1 font-sans text-base"> of </span>
                   {slots}
                 </>
               }

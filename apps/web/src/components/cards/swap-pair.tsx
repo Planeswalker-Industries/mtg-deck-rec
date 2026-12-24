@@ -49,11 +49,11 @@ function PairSide({ side, card, evidence }: PairedCard & { side: Side }) {
           COLUMN[side],
           "row-start-1 block transition-[opacity,translate] duration-200 ease-table",
           out
-            ? "group-has-checked/swap:opacity-60 motion-safe:group-has-checked/swap:translate-y-1"
+            ? "group-has-checked/swap:opacity-75 motion-safe:group-has-checked/swap:translate-y-1"
             : "motion-safe:group-has-checked/swap:-translate-y-2",
         )}
       >
-        <ZoomableCard card={card} trigger="icon">
+        <ZoomableCard card={card} trigger="icon" overArt>
           <span className={cn("block shadow-card-rest", CARD_CORNERS, !out && "group-has-checked/swap:shadow-lift")}>
             <DealtCard card={card} variant="normal" alt="" sizes={PAIR_CARD_SIZES} />
           </span>
@@ -61,7 +61,8 @@ function PairSide({ side, card, evidence }: PairedCard & { side: Side }) {
       </span>
       <span className={cn(COLUMN[side], "row-start-2 mt-1 flex min-w-0 flex-col items-center gap-0.5 text-center")}>
         <span className={cn("text-xs font-semibold", out ? "text-cut" : "text-add")}>{out ? "Out" : "In"}</span>
-        <span className="max-w-full text-base leading-tight font-semibold text-balance wrap-break-word">{displayName(card)}</span>
+        {/* Room for two lines whatever the name, so the counts line up from one pair to the next. */}
+        <span className="min-h-10 max-w-full text-base leading-tight font-semibold text-balance wrap-break-word">{displayName(card)}</span>
       </span>
       <span className={cn(COLUMN[side], "row-start-3 text-center text-sm text-muted-foreground")}>
         <DeckCount evidence={evidence} />
@@ -96,7 +97,7 @@ export function SwapPairLoading() {
       {(["out", "in"] as const).map((side) => (
         <span key={side} className={cn(COLUMN[side], "row-span-3 row-start-1 grid grid-rows-subgrid justify-items-center gap-y-1")}>
           <CardBack sizes={PAIR_CARD_SIZES} eager />
-          <Skeleton className="mt-6 h-5 w-4/5" />
+          <Skeleton className="mt-6 mb-5 h-5 w-4/5" />
           <Skeleton className="my-1.5 h-4 w-3/5" />
         </span>
       ))}

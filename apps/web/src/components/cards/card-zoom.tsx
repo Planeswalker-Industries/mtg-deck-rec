@@ -98,6 +98,7 @@ export function ZoomableCard({
   printings,
   href,
   magnifier = false,
+  overArt = false,
 }: {
   card: CardSummary;
   children: ReactNode;
@@ -109,6 +110,11 @@ export function ZoomableCard({
    * else on it. For a pocket among pockets with their own press, which show the magnifier as a button.
    */
   magnifier?: boolean;
+  /**
+   * An `"icon"` card's magnifier in the art's lower right corner, not over the card's name: for a card with little else
+   * around it, whose printed name and cost are worth reading (`SwapPair`). It clears the type line under the art.
+   */
+  overArt?: boolean;
   /** The card's `data-tour` id, for the tours (tap trigger only). */
   tourTarget?: string | undefined;
   trigger?: "tap" | "icon";
@@ -240,6 +246,7 @@ export function ZoomableCard({
             }}
             className={cn(
               MAGNIFIER,
+              overArt && "top-auto right-[8%] bottom-[47%] left-auto",
               // A 44 px touch target around the 32 px dot, so the dot stays small over the card name.
               "after:absolute after:-inset-1.5 after:content-['']",
               FOCUS_RING_ON_DARK,

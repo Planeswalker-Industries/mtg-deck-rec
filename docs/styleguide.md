@@ -202,7 +202,7 @@ layer such as the tour's bubble or the phone filter panel, sets its own edges.
 | One of a few options side by side (Images/List, swipe/list, the cart's views) | [`SegmentedControl`](../apps/web/src/components/ui/segmented-control.tsx) | `aria-pressed` buttons in a `div` |
 | A toggle pill / a toggle segment | `PILL_OFF` / `PILL_ON`; `TOGGLE_OFF` / `TOGGLE_ON` | a fill for the selected state |
 | A text link / an artist credit | `TEXT_LINK` / `CREDIT_LINK` | `underline text-primary` by hand |
-| Picking some of a list (the built page's upgrades) | a native `input type="checkbox"` (`size-5 accent-(--primary)`, `FOCUS_RING`) inside a `label` that is the whole row. Only a ticked swap looks swapped: the card out fades and is struck through, the card in lifts | a `Switch`, a row that ticks only at its box |
+| Picking some of a list (the built page's upgrades) | a native `input type="checkbox"` (`size-5 accent-(--primary)`) inside a `label` that is the whole choice, a bordered box with no fill. Picked, it takes the espresso edge (a 2 px inset ring). A label that holds another control (a card's magnifier) names its box with `htmlFor` | a `Switch`, a choice that ticks only at its box, a strike-through as the sign |
 | A text field, a select, a switch | [`Input`](../apps/web/src/components/ui/input.tsx), [`Textarea`](../apps/web/src/components/ui/textarea.tsx), [`Select`](../apps/web/src/components/ui/select.tsx), [`Switch`](../apps/web/src/components/ui/switch.tsx) | a native control, except the admin's `NATIVE_SELECT` |
 | The focus mark on something pressable that isn't a `Button` | `FOCUS_RING`; on a dark ground outside the `wood` scope (the card zoom, the phone filters dot) `FOCUS_RING_ON_DARK` | `focus-visible:outline-2 …` by hand |
 
@@ -253,7 +253,8 @@ layer such as the tour's bubble or the phone filter panel, sets its own edges.
 | A guided first visit | [`TourProvider`](../apps/web/src/components/tour/tour-provider.tsx) | a one-off overlay |
 
 When a form's job is done, its page's heading says so ("Imported your collection", a check landing beside it), the way on
-is the seal and takes focus, and the news scrolls into view if it is off screen.
+is the seal and takes focus, and the news scrolls into view if it is off screen. The form folds behind one outlined
+button ("Add another export"); what didn't match, and any choice still open, stay on screen.
 
 Explanations open on tap, click and keyboard; hover is a desktop convenience, never the only way in. An empty state says
 what the result means and offers the next action when there is one.
@@ -306,6 +307,7 @@ around it uses the shared language.
 | [`DeckStatsFooter`](../apps/web/src/components/deck/deck-stats/deck-stats-footer.tsx) | The docked bar on phones and tablets, and the full stats sheet. Not docked over Review's overview; on Swap and a correction, while a pair is on screen, the bar is Deck impact's one line |
 | [`RangeBar`](../apps/web/src/components/deck/review/range-bar.tsx) | Review's count against its target range: a hollow track, the range laid in it as a solid sage band, the deck's marker standing proud: a brass diamond in an ink edge when in range (the edge carries its contrast), the status's own colour when off or ignored. `caption` off where the words beside it give the range |
 | [`PairView`, `Comparison`](../apps/web/src/components/deck/swap/pair-view.tsx) | A compared pair, on Swap and on a correction: "In your deck" and "Suggested" on a hollow strip over large cards, each name with its cost and price (on one line where they fit, on two on phones), the "What changes" box, and the two buttons after it |
+| [`SwapPair`](../apps/web/src/components/cards/swap-pair.tsx) | One swap among several, on the built page's upgrades and the new-card check: the two cards side by side at every width, the swap mark between them, then each one's name and "170 of 232 decks" with the count leading. Whose decks they are is said once, over the list. Its magnifier sits on the art, so the printed names stay readable (`ZoomableCard` with `overArt`). Inside a picked choice the card out dims and settles, the card in lifts and the mark turns over |
 | [`DeckImpact`, `DeckImpactLine`](../apps/web/src/components/deck/swap/deck-impact.tsx) | The preview of the deck with the suggested card in (Swap, a correction): the panel, and its one line for the docked bar |
 
 - **Card images** are hotlinked from Scryfall `unoptimized`. Pick a `variant` at least twice the rendered width: `small`
@@ -487,6 +489,10 @@ around it uses the shared language.
 - US spelling on screen ("Color sources"); code and comments may differ.
 - **What a part measures is not said under its heading.** Where it is worth knowing, it opens from the heading or the value
   (`Tip` with `TIP_TEXT`): Mana sources, Hard to cast, the curve's status, what being short or over can cost.
+- **One line under a control, the rest behind it.** Where several small lines would follow a control (a Buy's disclosure,
+  shipping and tax, whose estimates), the one that must be seen stays, with a dotted underline (`Tip`, `TIP_TEXT`), and
+  opens the others. What a player needs before acting is never behind it: an error, why nothing is recommended, what Buy
+  costs. A data credit stays in sight with its link; it can share a row (`DeckSources` with `short`).
 - Keep copy short: a meaningful heading, an action label a player recognises, plain feedback, the credits required.
   - Headings and buttons are a few words: "CUT Lands?", not "Make room with lands?".
   - A warning is a short title with its icon, then one line and the choices: "Insufficient budget".
@@ -512,7 +518,8 @@ around it uses the shared language.
   list's date in the row's note; TCGplayer's date is the cart's, beside Buy. A card's price is the visitor's store's
   (`PriceTag` with `cardId`), and its tip names the store when it isn't TCGplayer. Anything weighed against a budget
   (Deck stats' money slot, the Budget dialog and its lines, a build's offer) stays in TCGplayer's estimates
-  (`budgetTotalUsd`; `PriceTag` without `cardId`). No "~" before a price (it reads as a minus in DM
+  (`budgetTotalUsd`; `PriceTag` without `cardId`). Where such a total stands over a Buy, it says what it is ("$2.25 of
+  $10, TCGplayer estimate for 2 cards"), since Buy carries the store's own total. No "~" before a price (it reads as a minus in DM
   Mono). Never "cheap" (lint): "lower cost" or "better price".
 - A low play rate reads "rarely played with this commander", never as wrong.
 - Never show the estimated bracket as "plays like N" (lint): say where the deck stands against the bracket asked.
