@@ -398,3 +398,74 @@ test("Use my collection off builds from every card, and the paste screen shares 
   await page.goto("/upgrade");
   await expect(page.getByRole("switch", { name: "Use my collection" })).not.toBeChecked({ timeout: COLLECTION_WAIT_MS });
 });
+
+/**
+ * A collection the build is supplied from in full: in the mocks a basic land lets the basics fill every slot. Its spells
+ * are ones for upgrades to replace.
+ */
+const FULL_COLLECTION = [
+  "1 Chulane, Teller of Tales",
+  "1 Sol Ring",
+  "1 Arcane Signet",
+  "1 Command Tower",
+  "1 Llanowar Elves",
+  "1 Elvish Mystic",
+  "1 Cultivate",
+  "1 Swords to Plowshares",
+  "30 Forest",
+].join("\n");
+
+test("a deck the collection fully supplies offers optional upgrades, read only when opened and held to the total", async ({
+  page,
+}) => {
+  await page.goto("/collection/import");
+  await page.getByLabel("Collection import", { exact: true }).fill(FULL_COLLECTION);
+  await page.getByRole("button", { name: "Import collection", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Saved collection" })).toBeVisible({ timeout: COLLECTION_WAIT_MS });
+
+  await page.goto("/build");
+  await page.getByRole("combobox", { name: "Commander", exact: true }).fill("Chulane");
+  await page
+    .getByRole("option", { name: /Chulane/ })
+    .first()
+    .click({ timeout: COLLECTION_WAIT_MS });
+  await page.getByRole("button", { name: "Build deck" }).click();
+  const built = page.getByRole("region", { name: "Your built deck" });
+  await expect(built).toBeVisible({ timeout: RECS_WAIT_MS });
+
+  // Closed until asked: no budget, no cards and no request.
+  const totals = built.getByRole("group", { name: "Total for all upgrades" });
+  await expect(built.getByRole("heading", { name: "Optional upgrades" })).toBeVisible();
+  await expect(totals).toBeHidden();
+  // The mocks answer in the browser, so that nothing is read before opening is checked by nothing being there.
+  await expect(built.getByRole("region", { name: "Upgrades worth buying" })).toHaveCount(0);
+  await built.getByText("Your deck is ready to play. See what decks like it run that you don't own.").click();
+  await expect(totals.getByRole("button", { name: "$10" })).toHaveAttribute("aria-pressed", "true");
+
+  const upgrades = built.getByRole("region", { name: "Upgrades worth buying" });
+  const buy = upgrades.getByRole("link", { name: /^Buy/ });
+  for (const cap of [5, 10, 25]) {
+    await totals.getByRole("button", { name: `$${cap}`, exact: true }).click();
+    const none = built.getByText("No purchases recommended.");
+    await expect(upgrades.or(none)).toBeVisible({ timeout: RECS_WAIT_MS });
+    if (await none.isVisible()) continue;
+    // Nothing is ticked: no total and no Buy.
+    await expect(upgrades.getByRole("checkbox", { checked: true })).toHaveCount(0);
+    await expect(upgrades.getByText("Tick the cards you want to buy.")).toBeVisible();
+    await expect(buy).toHaveCount(0);
+    for (const box of await upgrades.getByRole("checkbox").all()) await box.check();
+    const line = await upgrades.getByText(/^\d+ cards?, /).textContent();
+    expect(Number(line!.match(/\$([\d,.]+)/)![1]!.replace(/,/g, ""))).toBeLessThanOrEqual(cap);
+    await expect(buy.first()).toBeVisible();
+  }
+  await totals.getByRole("button", { name: "Any" }).click();
+  await expect(upgrades).toBeVisible({ timeout: RECS_WAIT_MS });
+  await expect(upgrades.getByText(/^In [\d,]+ of [\d,]+ decks with this commander$/).first()).toBeVisible();
+  await expect(upgrades.getByText(/Shipping and tax aren't included/)).toBeVisible();
+  await expect(upgrades.getByRole("link", { name: "Archidekt" })).toBeVisible();
+  // The row itself ticks its card, and Buy follows.
+  await upgrades.getByRole("listitem").first().locator("label").click();
+  await expect(upgrades.getByRole("checkbox").first()).toBeChecked();
+  await expect(upgrades.getByText(/^1 card, /)).toBeVisible();
+  await expect(buy.first()).toBeVisible();
+});

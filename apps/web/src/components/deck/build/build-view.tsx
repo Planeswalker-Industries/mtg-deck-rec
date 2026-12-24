@@ -65,6 +65,7 @@ import {
   type BuildState,
 } from "./use-deck-build";
 import { useBuildStats } from "./use-build-stats";
+import { OptionalUpgrades } from "./optional-upgrades";
 import { Sheet } from "@/components/ui/sheet";
 import { Tip } from "@/components/ui/tip";
 
@@ -800,6 +801,7 @@ function FitChanges({ request, result, view, sort }: { request: BuildRequest; re
  */
 export function BuildView({
   state,
+  topdeck,
   collectionImportHref,
   collectionSetAside,
   onBracket,
@@ -816,6 +818,8 @@ export function BuildView({
   buySaved,
 }: {
   state: Exclude<BuildState, { status: "idle" }>;
+  /** TopDeck.gg's decks count in the play rates. */
+  topdeck: boolean;
   collectionImportHref: Route;
   /** The player has a collection and built with "Use my collection" off: nothing to import. */
   collectionSetAside: boolean;
@@ -852,7 +856,7 @@ export function BuildView({
   // The built deck graded by Deck stats, the report Add reads after Next Steps; shown once the analysis is in.
   const ready = state.status === "ready" ? state : null;
   const builtList = useMemo(() => (ready ? buildDecklist(ready.result) : null), [ready]);
-  const { stats, liftIds, bracketLimits } = useBuildStats(
+  const { stats, liftIds, bracketLimits, analysis } = useBuildStats(
     ready?.result ?? null,
     builtList,
     state.request.bracket,
@@ -1111,6 +1115,21 @@ export function BuildView({
             </p>
           ))}
       </Sheet>
+
+      {/* Only under a deck that is complete from the player's own cards: an offer, after the summary says it's ready. */}
+      {ownsEvery && open === 0 && cart.removed.length === 0 && (
+        <OptionalUpgrades
+          // Another deck (Fix Now's cards, a changed answer) starts closed, with nothing read.
+          key={decklist}
+          context={state.context}
+          result={result}
+          topdeck={topdeck}
+          analysis={analysis}
+          stats={stats}
+          onBuy={() => onBuy(choices)}
+          saved={buySaved}
+        />
+      )}
 
       <Dialog open={budgetShort && budgetSeen !== result} onOpenChange={(isOpen) => !isOpen && setBudgetSeen(result)}>
         <DialogContent>
