@@ -91,7 +91,7 @@ ranks in TypeScript with `@mtg/core/scoring`.
 | `fix` | as `add` | `rankCuts`, `rankAdds`, `fixPool` | `scoring` alone; with `ease.enabled`, `learned_ranker_deck` + EASE |
 | `build` | `serving_build_pool`, `serving_cards` | `buildDeck` (`scoring/build.ts`) | `scoring.build.scorer` per mode (collection, all cards); `learned_ranker` |
 | `discover` | `serving_collection_commanders` (in parts at once), `serving_commander_matches`, the cards' rows | `rankCommanderFits` (`scoring/discover.ts`) | `scoring.discover` |
-| `upgrades` | the `cut` step, then each weak card's cached `swap` (two rounds) | `pickUpgrades` (`@mtg/core/shop`) | as `cut` and `swap` |
+| `upgrades` | the `cut` step, then each weak card's cached `swap` (two rounds) | `pickUpgrades` (`@mtg/core/shop`); under a total budget on the built page, `upgradesWithin` then picks the set in the browser | as `cut` and `swap` |
 
 `discover` takes a collection and no deck, so it runs under `handleOwnedRequest`, the flow `handleRecsRequest` is built on,
 and it reads in three rounds, not one: which commanders to show is known only once every owned one is ranked. Its page
