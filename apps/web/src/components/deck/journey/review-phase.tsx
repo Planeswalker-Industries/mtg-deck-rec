@@ -387,7 +387,14 @@ export function ReviewPhase({
           <Upgrades context={journey.workingContext} onBuy={onBuy} saved={buySaved} className="border-t border-seam pt-3" />
         )}
         {toBuy && (
-          <BuyButtons lines={cart.buyLines} onBuy={onBuy} saved={buySaved} seal className="max-sm:items-stretch max-sm:[&_a]:flex-1" />
+          <BuyButtons
+            placement="finish"
+            lines={cart.buyLines}
+            onBuy={onBuy}
+            saved={buySaved}
+            seal
+            className="max-sm:items-stretch max-sm:[&_a]:flex-1"
+          />
         )}
         {stale && (
           <p role="status" className="text-sm text-muted-foreground">

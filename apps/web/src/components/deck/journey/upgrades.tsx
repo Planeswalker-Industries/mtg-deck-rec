@@ -77,7 +77,14 @@ export function Upgrades({
         <span className="text-xs text-muted-foreground">{asOfSuffix(list.asOf)}</span>
         {list.unpriced > 0 && <span className="text-muted-foreground"> · {list.unpriced} unpriced</span>}
       </p>
-      <BuyButtons lines={buyLines} onBuy={onBuy} saved={saved} seal className="max-sm:items-stretch max-sm:[&_a]:flex-1" />
+      <BuyButtons
+        placement="finishUpgrades"
+        lines={buyLines}
+        onBuy={onBuy}
+        saved={saved}
+        seal
+        className="max-sm:items-stretch max-sm:[&_a]:flex-1"
+      />
       {/*
         Out beside In, as Changes lays a swap out: the deck card on the left, the card to buy for it on the right. The
         plates are one height, so each pair sits on one row.

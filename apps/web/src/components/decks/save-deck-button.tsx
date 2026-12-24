@@ -261,6 +261,7 @@ export function SaveDeckButton({
                 the deck saves here as Save does, collection untouched. */}
             {confirm && (
               <BuyButtons
+                placement="saveDialog"
                 lines={confirm.lines}
                 onBuy={() => void finish(confirm.name, confirm.deck, [], confirm.names)}
                 seal

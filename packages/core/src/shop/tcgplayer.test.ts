@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { massEntryUrl, productUrl, searchUrl, splitIntoCarts, tcgplayerLink, trackingBase, type CartLine } from './tcgplayer';
+import {
+  BUY_PLACEMENTS,
+  massEntryUrl,
+  productUrl,
+  searchUrl,
+  splitIntoCarts,
+  tcgplayerLink,
+  trackingBase,
+  type CartLine,
+} from './tcgplayer';
 
 const BASE = 'https://partner.tcgplayer.com/mtg-deck-app';
 
@@ -41,12 +50,20 @@ describe('trackingBase', () => {
 });
 
 describe('tcgplayerLink', () => {
-  it('wraps the target in the tracking link', () => {
-    expect(tcgplayerLink('https://www.tcgplayer.com/product/42', BASE)).toBe(`${BASE}?u=https%3A%2F%2Fwww.tcgplayer.com%2Fproduct%2F42`);
+  it('wraps the target in the tracking link and tags the placement', () => {
+    expect(tcgplayerLink('https://www.tcgplayer.com/product/42', BASE, 'cardPage')).toBe(
+      `${BASE}?u=https%3A%2F%2Fwww.tcgplayer.com%2Fproduct%2F42&subId1=cardPage`,
+    );
   });
 
-  it('passes the target through without a base', () => {
-    expect(tcgplayerLink('https://www.tcgplayer.com/product/42', null)).toBe('https://www.tcgplayer.com/product/42');
+  it('passes the target through untagged without a base', () => {
+    expect(tcgplayerLink('https://www.tcgplayer.com/product/42', null, 'cardPage')).toBe('https://www.tcgplayer.com/product/42');
+  });
+});
+
+describe('BUY_PLACEMENTS', () => {
+  it.each(BUY_PLACEMENTS)('%s is letters and digits only', (placement) => {
+    expect(placement).toMatch(/^[A-Za-z0-9]+$/);
   });
 });
 
@@ -79,7 +96,7 @@ describe('massEntryUrl', () => {
 
   it('survives the double encoding of the tracking link', () => {
     const target = massEntryUrl(lines);
-    const wrapped = new URL(tcgplayerLink(target, BASE));
+    const wrapped = new URL(tcgplayerLink(target, BASE, 'finish'));
     expect(wrapped.searchParams.get('u')).toBe(target);
   });
 });
@@ -92,13 +109,23 @@ describe('splitIntoCarts', () => {
   };
 
   it('returns one cart when everything fits', () => {
-    const carts = splitIntoCarts(hundred, BASE, 100_000);
-    expect(carts).toEqual([tcgplayerLink(massEntryUrl(hundred), BASE)]);
+    const carts = splitIntoCarts(hundred, BASE, 'finish', 100_000);
+    expect(carts).toEqual([tcgplayerLink(massEntryUrl(hundred), BASE, 'finish')]);
+  });
+
+  it('counts the placement toward the limit', () => {
+    const whole = tcgplayerLink(massEntryUrl(hundred), BASE, 'finishUpgrades');
+    expect(splitIntoCarts(hundred, BASE, 'finishUpgrades', whole.length)).toEqual([whole]);
+    // One character short: the cart would fit without its `subId1`, and splits because of it.
+    const carts = splitIntoCarts(hundred, BASE, 'finishUpgrades', whole.length - 1);
+    expect(carts).toHaveLength(2);
+    for (const cart of carts) expect(new URL(cart).searchParams.get('subId1')).toBe('finishUpgrades');
+    expect(carts.flatMap(linesOf)).toEqual(hundred.map((l) => `1 ${l.name}`));
   });
 
   it('splitIntoCarts keeps each URL under the limit', () => {
     const maxChars = 1500;
-    const carts = splitIntoCarts(hundred, BASE, maxChars);
+    const carts = splitIntoCarts(hundred, BASE, 'finish', maxChars);
     expect(carts.length).toBeGreaterThanOrEqual(2);
     for (const cart of carts) expect(cart.length).toBeLessThanOrEqual(maxChars);
     expect(carts.flatMap(linesOf)).toEqual(hundred.map((l) => `1 ${l.name}`));
@@ -106,11 +133,11 @@ describe('splitIntoCarts', () => {
 
   it('gives a line too long for the limit a cart of its own', () => {
     const long: CartLine = { name: 'X'.repeat(500), quantity: 1 };
-    const carts = splitIntoCarts([hundred[0]!, long, hundred[1]!], BASE, 300);
+    const carts = splitIntoCarts([hundred[0]!, long, hundred[1]!], BASE, 'finish', 300);
     expect(carts.map(linesOf)).toEqual([['1 Card Number 0'], [`1 ${long.name}`], ['1 Card Number 1']]);
   });
 
   it('returns no carts for no lines', () => {
-    expect(splitIntoCarts([], BASE, 8000)).toEqual([]);
+    expect(splitIntoCarts([], BASE, 'finish', 8000)).toEqual([]);
   });
 });

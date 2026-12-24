@@ -1066,6 +1066,7 @@ export function BuildView({
           className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-start"
         >
           <BuyButtons
+            placement="builtPage"
             lines={cart.buyLines}
             onBuy={() => onBuy(choices)}
             saved={buySaved}
