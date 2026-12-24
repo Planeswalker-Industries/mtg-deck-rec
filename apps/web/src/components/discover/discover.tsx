@@ -14,7 +14,17 @@ import { PageHero } from "@/components/ui/page-hero";
 import { Sheet, SHEET_STACK } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { BROWSER_COLLECTION_DAYS } from "@/lib/collection-store";
-import { BUILD_DECK_HREF, DISCOVER_EXAMPLE_HREF, DISCOVER_HREF, DISCOVER_IMPORT_HREF, PAGE_TITLE, SEAL_BUTTON, PHONE_HIT_AREA, SECTION_TITLE, TEXT_LINK } from "@/lib/constants";
+import {
+  BUILD_DECK_HREF,
+  DISCOVER_EXAMPLE_HREF,
+  DISCOVER_HREF,
+  DISCOVER_IMPORT_HREF,
+  PAGE_TITLE,
+  SEAL_BUTTON,
+  PHONE_HIT_AREA,
+  SECTION_TITLE,
+  TEXT_LINK,
+} from "@/lib/constants";
 import { COLLECTION_VISTA } from "@/lib/landing-art";
 import { countStep } from "@/lib/steps";
 import { useIsClient } from "@/lib/use-is-client";
@@ -86,7 +96,7 @@ function Opening({ state, retry }: { state: DiscoverState; retry: () => void }) 
               Import your collection
             </Link>
             <Link href={DISCOVER_EXAMPLE_HREF} className={cn(TEXT_LINK, PHONE_HIT_AREA)}>
-              Explore an example collection
+              Try it without importing
             </Link>
           </div>
           {!state.signedIn && (

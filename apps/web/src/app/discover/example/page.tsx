@@ -21,6 +21,7 @@ import {
   TEXT_LINK,
 } from "@/lib/constants";
 import { EXAMPLE_SETS, exampleContext } from "@/lib/discover-example";
+import { formatDeckCount } from "@/lib/labels";
 import { logError } from "@/lib/server/error-log";
 import { NotFoundError } from "@/lib/server/recs";
 import { getDiscoverExample } from "@/lib/server/recs-cache";
@@ -98,7 +99,7 @@ function Fact({ value, label }: { value: ReactNode; label: string }) {
 }
 
 /** The result first: the best-fit commander, what its build came to, and where it falls short. */
-function BestFit({ cardCount, build, short }: Pick<DiscoverExample, "cardCount" | "build" | "short">) {
+function BestFit({ cardCount, build, short, deckCount }: Pick<DiscoverExample, "cardCount" | "build" | "short"> & { deckCount: number }) {
   const { commanders } = build.commanderKey;
   const { slots, filled, filledByValue, open } = build.feasibility;
   const nothingToBuy = open === 0 && filledByValue === 0;
@@ -107,6 +108,10 @@ function BestFit({ cardCount, build, short }: Pick<DiscoverExample, "cardCount" 
       <h2 id="best-heading" className={SECTION_TITLE}>
         The best fit
       </h2>
+      <p className="text-sm text-muted-foreground">
+        Ranked by how many of the cards its decks favor are in the example, measured against chance. Compared with{" "}
+        {formatDeckCount(deckCount)}.
+      </p>
       <div className="max-w-xl">
         <CommanderPlate as="div" commanders={commanders}>
           <div className="flex min-h-28 flex-col justify-between gap-3 p-4">
@@ -182,7 +187,7 @@ async function Results() {
   const others = matches.slice(1);
   return (
     <>
-      <BestFit cardCount={cardCount} build={build} short={short} />
+      <BestFit cardCount={cardCount} build={build} short={short} deckCount={matches[0]?.deckCount ?? 0} />
       <ExampleDeck build={build} />
       {others.length > 0 && (
         <Sheet padding="wide" aria-labelledby="others-heading" className="flex flex-col gap-3">
