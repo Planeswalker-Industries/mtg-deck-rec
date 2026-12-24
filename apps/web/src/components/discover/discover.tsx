@@ -13,6 +13,7 @@ import { ErrorText } from "@/components/ui/error-text";
 import { PageHero } from "@/components/ui/page-hero";
 import { Sheet, SHEET_STACK } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Tip } from "@/components/ui/tip";
 import { BROWSER_COLLECTION_DAYS } from "@/lib/collection-store";
 import {
   BUILD_DECK_HREF,
@@ -24,6 +25,7 @@ import {
   PHONE_HIT_AREA,
   SECTION_TITLE,
   TEXT_LINK,
+  TIP_TEXT,
 } from "@/lib/constants";
 import { COLLECTION_VISTA } from "@/lib/landing-art";
 import { countStep } from "@/lib/steps";
@@ -38,8 +40,9 @@ const HEADING = "What can you build?";
 const ASIDE = "Let's see what's in the binder.";
 const SIGN_IN_HREF = `/sign-in?next=${encodeURIComponent(DISCOVER_HREF)}` as Route;
 
-const LEAD = "See which Commander decks your own cards are closest to, among the commanders you own.";
-const ESTIMATES = "These are estimates from deck statistics. Build makes the actual deck.";
+/** Why the order isn't the count of cards owned: opened from the count of commanders compared. */
+const HOW_RANKED = "Ranked by how many of the cards their decks favor you own, measured against chance.";
+const LEAD = "See which of your commanders your cards already suit.";
 
 /**
  * Discover: the commanders the visitor's collection suits. Until there are results, the page's opening sheet says what
@@ -64,19 +67,7 @@ function Opening({ state, retry }: { state: DiscoverState; retry: () => void }) 
   const client = useIsClient();
   const waiting = state.status === "loading" || state.status === "moving";
   return (
-    <PageHero
-      id="discover-heading"
-      heading={HEADING}
-      aside={ASIDE}
-      vista={COLLECTION_VISTA}
-      slimArt
-      intro={
-        <>
-          <p>{LEAD}</p>
-          <p className="text-sm">{ESTIMATES}</p>
-        </>
-      }
-    >
+    <PageHero id="discover-heading" heading={HEADING} aside={ASIDE} vista={COLLECTION_VISTA} slimArt intro={<p>{LEAD}</p>}>
       {waiting && (
         <>
           <Skeleton className="h-11 w-full sm:w-56" />
@@ -96,7 +87,7 @@ function Opening({ state, retry }: { state: DiscoverState; retry: () => void }) 
               Import your collection
             </Link>
             <Link href={DISCOVER_EXAMPLE_HREF} className={cn(TEXT_LINK, PHONE_HIT_AREA)}>
-              Try it without importing
+              See an example
             </Link>
           </div>
           {!state.signedIn && (
@@ -128,9 +119,7 @@ function NothingToShow() {
   return (
     <div className="flex flex-col gap-3">
       <h2 className={SECTION_TITLE}>No commanders to compare yet</h2>
-      <p className="text-muted-foreground">
-        None of the commanders in your collection has enough decks to compare. Import more of your cards, or build around any commander.
-      </p>
+      <p className="text-muted-foreground">None of the commanders in your collection has enough decks to compare.</p>
       <div className="flex flex-wrap items-center gap-2">
         <Link href={DISCOVER_IMPORT_HREF} className={`${SEAL_BUTTON} max-sm:w-full`}>
           Import more cards
@@ -208,8 +197,14 @@ function Results({ result, source, topdeck }: { result: DiscoverResult; source: 
         <h1 id="discover-heading" className={PAGE_TITLE}>
           {HEADING}
         </h1>
-        <p className="text-muted-foreground">The commanders you own, best match for your cards first.</p>
-        <p className="text-sm text-muted-foreground">{considered.toLocaleString("en-US")} of your commanders compared with real decks.</p>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-muted-foreground max-sm:justify-between">
+          <Tip content={HOW_RANKED} className={cn(TIP_TEXT, PHONE_HIT_AREA, "rounded-sm text-left")}>
+            {considered.toLocaleString("en-US")} of your commanders compared
+          </Tip>
+          <Link href={DISCOVER_IMPORT_HREF} className={cn(TEXT_LINK, PHONE_HIT_AREA)}>
+            Add cards
+          </Link>
+        </div>
         <CollectionNote source={source} />
       </Sheet>
       {standouts.length > 0 && (
@@ -226,9 +221,7 @@ function Results({ result, source, topdeck }: { result: DiscoverResult; source: 
           </Group>
         ) : (
           <Group heading="No distinctive matches yet">
-            <p className="text-muted-foreground">
-              Your cards don&apos;t point clearly to one commander. These are the closest, and you can build any of them.
-            </p>
+            <p className="text-muted-foreground">These come closest.</p>
             <Matches label="Closest matches" matches={closest} focusAt={focusAt} />
             {more}
           </Group>

@@ -1,8 +1,9 @@
 "use client";
 
-import { useId, useState, type Ref } from "react";
+import { useRef, useState, type Ref } from "react";
 import Link from "next/link";
 import type { Route } from "next";
+import { useInView } from "motion/react";
 import { ChevronDown } from "lucide-react";
 import type { CommanderMatch, PlayedCard } from "@mtg/core/contract";
 import { cn } from "cn";
@@ -10,33 +11,42 @@ import { PriceTag } from "@/components/cards/buy-price";
 import { CardImage } from "@/components/cards/card-image";
 import { ZoomableCard } from "@/components/cards/card-zoom";
 import { CommanderPlate } from "@/components/cards/commander-plate";
+import { DealtCard } from "@/components/cards/dealt-card";
 import { ColorIdentity } from "@/components/deck/color-identity";
-import { commandersIdentity, displayName } from "@/lib/cards";
-import { buildFromCollectionHref, FOCUS_RING, LABEL_TITLE, SEAL_BUTTON, SUBSECTION_TITLE, TEXT_LINK } from "@/lib/constants";
+import { buildCommanderLinkText, commandersIdentity, displayName } from "@/lib/cards";
+import {
+  buildFromCollectionHref,
+  FOCUS_RING,
+  LABEL_TITLE,
+  PHONE_HIT_AREA,
+  SEAL_BUTTON,
+  SUBSECTION_TITLE,
+  TEXT_LINK,
+} from "@/lib/constants";
 import { asOfSuffix, formatUsd } from "@/lib/format";
 import { formatDeckCount } from "@/lib/labels";
 import { useShownPrices } from "@/lib/shown-prices";
 import { countCommanderPick } from "@/lib/steps";
 
 const CENTS_PER_USD = 100;
+/** Each signature card turns over this long after the one on its left: five in a quarter second, a quick deal. */
+const DEAL_STAGGER_MS = 60;
 
 /** How a match speaks of the cards: the visitor's own, or the example page's. */
 const VOICE = {
   yours: {
     averageDeck: "typical nonland cards owned",
-    estimateNote: " Build prioritizes your collection.",
     signature: "Your cards these decks favor",
     holder: "You own",
     missing: "Popular cards you don't own",
-    missingNote: "Build prioritizes your collection. These are optional cards to consider.",
+    missingNote: "Optional. Build uses your own cards first.",
   },
   example: {
     averageDeck: "typical nonland cards in the example",
-    estimateNote: "",
-    signature: "Example cards these decks favor",
+    signature: "Cards these decks favor",
     holder: "The example has",
-    missing: "Popular cards not in the example",
-    missingNote: "These decks often play them. None are in the example collection.",
+    missing: "Popular cards the example lacks",
+    missingNote: null,
   },
 } as const;
 type Voice = (typeof VOICE)[keyof typeof VOICE];
@@ -58,7 +68,6 @@ export function CommanderMatchItem({
   ref?: Ref<HTMLLIElement>;
   example?: boolean;
 }) {
-  const nameId = useId();
   const voice = example ? VOICE.example : VOICE.yours;
   const { commanders, averageDeck, signature, shortRoles, popularMissing } = match;
   return (
@@ -69,8 +78,8 @@ export function CommanderMatchItem({
     >
       <CommanderPlate as="div" commanders={commanders}>
         <div className="flex min-h-28 flex-col justify-between gap-3 p-4">
-          <h3 id={nameId} className={cn(SUBSECTION_TITLE, "max-w-[75%] text-(--wood-ink) text-on-art")}>
-            <Link href={`/commander/${match.slug}` as Route} className={cn(FOCUS_RING, "hover:underline")}>
+          <h3 className={cn(SUBSECTION_TITLE, "max-w-[75%] text-(--wood-ink) text-on-art")}>
+            <Link href={`/commander/${match.slug}` as Route} className={cn(FOCUS_RING, PHONE_HIT_AREA, "hover:underline")}>
               {commanders.map(displayName).join(" and ")}
             </Link>
           </h3>
@@ -84,17 +93,15 @@ export function CommanderMatchItem({
           </strong>{" "}
           {voice.averageDeck}
         </p>
-        <p className="text-sm text-muted-foreground">
-          Estimated from {formatDeckCount(match.deckCount)}.{voice.estimateNote}
-        </p>
+        <p className="text-sm text-muted-foreground">Estimated from {formatDeckCount(match.deckCount)}.</p>
       </div>
       {signature.length > 0 && <SignatureCards cards={signature} heading={voice.signature} />}
       {shortRoles.length > 0 && (
         <ul className="flex flex-col gap-1 text-sm text-muted-foreground">
           {shortRoles.map((role) => (
             <li key={role.roleId}>
-              {voice.holder} {role.owned === 0 ? "no" : count(role.owned)} {role.label.toLowerCase()} {role.owned === 1 ? "card" : "cards"}. Decks
-              average {count(role.average)}.
+              {voice.holder} {role.owned === 0 ? "no" : count(role.owned)} {role.label.toLowerCase()} {role.owned === 1 ? "card" : "cards"}.
+              Decks average {count(role.average)}.
             </li>
           ))}
         </ul>
@@ -109,10 +116,9 @@ export function CommanderMatchItem({
                 { fromDiscovery: true },
               )
             }
-            aria-describedby={nameId}
             className={cn(SEAL_BUTTON, "sm:self-start")}
           >
-            Build this deck
+            {buildCommanderLinkText(commanders)}
           </Link>
         )}
         {popularMissing.length > 0 && <PopularMissing cards={popularMissing} voice={voice} />}
@@ -121,17 +127,28 @@ export function CommanderMatchItem({
   );
 }
 
-/** Owned cards this commander's decks play more than other decks do: thumbnails, each enlarging to the whole card. */
+/**
+ * Owned cards this commander's decks play more than other decks do: thumbnails, each enlarging to the whole card. The
+ * row lies face down until it is on screen, then is dealt left to right: the wait's shuffle, carried on.
+ */
 function SignatureCards({ cards, heading }: { cards: readonly PlayedCard[]; heading: string }) {
+  const row = useRef<HTMLUListElement>(null);
+  const onScreen = useInView(row, { once: true, amount: "some" });
   return (
     <div className="flex flex-col gap-2">
       <h4 className={LABEL_TITLE}>{heading}</h4>
       {/* Capped so a thumbnail stays within 73 px, where Scryfall's small image is still sharp. */}
-      <ul className="grid max-w-sm grid-cols-5 gap-1.5">
-        {cards.map(({ card }) => (
+      <ul ref={row} className="grid max-w-sm grid-cols-5 gap-1.5">
+        {cards.map(({ card }, i) => (
           <li key={card.id}>
             <ZoomableCard card={card} href={cardHref(card.slug)} className="rounded-md">
-              <CardImage card={card} variant="small" sizes="72px" alt={displayName(card)} />
+              <DealtCard
+                card={card}
+                variant="small"
+                sizes="72px"
+                alt={displayName(card)}
+                turnAfterMs={onScreen ? i * DEAL_STAGGER_MS : null}
+              />
             </ZoomableCard>
           </li>
         ))}
@@ -160,7 +177,7 @@ function PopularMissing({ cards, voice }: { cards: readonly PlayedCard[]; voice:
   );
 }
 
-function MissingList({ cards, note }: { cards: readonly PlayedCard[]; note: string }) {
+function MissingList({ cards, note }: { cards: readonly PlayedCard[]; note: string | null }) {
   const priceOf = useShownPrices(cards.map((c) => c.card));
   const prices = cards.map((c) => priceOf(c.card));
   // A total with a card missing from it would read as the price of all of them, so there is none then.
@@ -168,8 +185,8 @@ function MissingList({ cards, note }: { cards: readonly PlayedCard[]; note: stri
   const totalUsd = priced ? prices.reduce((sum, p) => sum + Math.round((p?.usd ?? 0) * CENTS_PER_USD), 0) / CENTS_PER_USD : 0;
   const asOf = prices.reduce<string | null>((latest, p) => (p && (latest === null || p.asOf > latest) ? p.asOf : latest), null);
   return (
-    <div className="flex flex-col gap-2 pb-1">
-      <p className="text-muted-foreground">{note}</p>
+    <div className="flex flex-col gap-2 pb-1 motion-safe:animate-in motion-safe:duration-200 motion-safe:fade-in-0">
+      {note && <p className="text-muted-foreground">{note}</p>}
       <ul className="flex flex-col divide-y divide-seam">
         {cards.map(({ card }) => (
           <li key={card.id} className="flex items-center gap-2 py-1.5">
