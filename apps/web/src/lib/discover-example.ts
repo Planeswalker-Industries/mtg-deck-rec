@@ -19,6 +19,22 @@ export const EXAMPLE_SETS: readonly { code: string; name: string }[] = [{ code: 
 /** The matches shown: enough to see that commanders differ, few enough to reach the built deck on a phone. */
 export const EXAMPLE_MATCHES_SHOWN = 4;
 
+/** The deck's cards shown before the rest are unfolded: four rows on a phone, two on a desktop. */
+export const EXAMPLE_DECK_PREVIEW_CARDS = 12;
+
+/** `count` cards taken from the groups in turn, each group's best first, so a short preview shows every kind. */
+export function previewCards<T>(groups: readonly (readonly T[])[], count: number): T[] {
+  const picked: T[] = [];
+  const longest = Math.max(0, ...groups.map((group) => group.length));
+  for (let at = 0; at < longest && picked.length < count; at++) {
+    for (const group of groups) {
+      const card = group[at];
+      if (card !== undefined && picked.length < count) picked.push(card);
+    }
+  }
+  return picked;
+}
+
 /** The request the Build page sends for a collection build left at its defaults, for the example's cards. */
 export function exampleContext(commanders: CardId[], ownedCardIds: CardId[]): RecContext {
   const budget = requestBudget(COLLECTION_DEFAULT_BUDGET);

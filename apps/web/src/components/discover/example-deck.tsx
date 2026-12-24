@@ -2,9 +2,12 @@
 
 import { useState } from "react";
 import type { Route } from "next";
-import type { BuildResult, CardCategory } from "@mtg/core/contract";
-import { CollapsibleGroup } from "@/components/cards/collapsible-group";
+import type { BuildResult, CardCategory, CardSummary } from "@mtg/core/contract";
 import { PocketGrid, type PocketItem } from "@/components/cards/pocket-grid";
+import { Button } from "@/components/ui/button";
+import { Sheet } from "@/components/ui/sheet";
+import { SECTION_TITLE, SUBSECTION_TITLE } from "@/lib/constants";
+import { EXAMPLE_DECK_PREVIEW_CARDS, previewCards } from "@/lib/discover-example";
 import { cardCategoryLabel } from "@/lib/labels";
 
 interface Group {
@@ -13,7 +16,7 @@ interface Group {
   items: PocketItem[];
 }
 
-const pocket = (card: BuildResult["groups"][number]["cards"][number]["card"], copies = 1): PocketItem => ({
+const pocket = (card: CardSummary, copies = 1): PocketItem => ({
   card,
   href: `/card/${card.slug}` as Route,
   ...(copies > 1 ? { caption: <span className="font-mono">{copies}×</span> } : {}),
@@ -37,33 +40,44 @@ function groupsOf(build: BuildResult): Group[] {
 }
 
 /**
- * The example page's built deck, to look at only: a sheet per card type, the first one open. A closed group mounts
- * nothing, so a phone asks for one type's images at a time.
+ * The example page's built deck, to look at only: a few cards of each kind, and the whole list by type once asked for.
+ * The folded cards aren't mounted, so their images aren't asked for.
  */
 export function ExampleDeck({ build }: { build: BuildResult }) {
+  const [all, setAll] = useState(false);
   const groups = groupsOf(build);
-  const [open, setOpen] = useState<ReadonlySet<CardCategory>>(new Set(groups.slice(0, 1).map((g) => g.category)));
-  const toggle = (category: CardCategory) =>
-    setOpen((was) => {
-      const next = new Set(was);
-      if (!next.delete(category)) next.add(category);
-      return next;
-    });
+  const preview = previewCards(
+    groups.filter((group) => group.category !== "land").map((group) => group.items),
+    EXAMPLE_DECK_PREVIEW_CARDS,
+  );
   return (
-    <>
-      {groups.map((group) => (
-        <CollapsibleGroup
-          key={group.category}
-          id={`example-${group.category}`}
-          label={cardCategoryLabel[group.category]}
-          count={group.count}
-          open={open.has(group.category)}
-          onToggle={() => toggle(group.category)}
-          padding="wide"
-        >
-          <PocketGrid items={group.items} label={cardCategoryLabel[group.category]} zoomable />
-        </CollapsibleGroup>
-      ))}
-    </>
+    <Sheet padding="wide" aria-labelledby="deck-heading" className="flex flex-col gap-4">
+      <h2 id="deck-heading" className={SECTION_TITLE}>
+        The decklist
+      </h2>
+      {all ? (
+        groups.map((group) => (
+          <div key={group.category} className="flex flex-col gap-2">
+            <h3 className={SUBSECTION_TITLE}>
+              {cardCategoryLabel[group.category]}{" "}
+              <span className="font-mono text-base font-normal text-muted-foreground">{group.count}</span>
+            </h3>
+            <PocketGrid items={group.items} label={cardCategoryLabel[group.category]} zoomable />
+          </div>
+        ))
+      ) : (
+        <PocketGrid items={preview} label="Some of the deck's cards" zoomable />
+      )}
+      <Button
+        type="button"
+        size="lg"
+        variant="outline"
+        aria-expanded={all}
+        className="self-center max-sm:self-stretch"
+        onClick={() => setAll(!all)}
+      >
+        {all ? "Show fewer" : "Show the whole deck"}
+      </Button>
+    </Sheet>
   );
 }

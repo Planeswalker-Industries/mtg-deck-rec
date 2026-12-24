@@ -1,7 +1,7 @@
 import type { CardId } from "@mtg/core/contract";
 import type { StatLine } from "@mtg/core/journey";
 import { describe, expect, it } from "vitest";
-import { exampleContext, exampleShortLines } from "./discover-example";
+import { exampleContext, exampleShortLines, previewCards } from "./discover-example";
 
 const line = (key: string, group: StatLine["group"], value: number, target: number): StatLine => ({
   key,
@@ -38,5 +38,15 @@ describe("exampleShortLines", () => {
 
   it("is empty for a build short of nothing", () => {
     expect(exampleShortLines([], [line("ramp", "roles", 10, 10)], null)).toEqual([]);
+  });
+});
+
+describe("previewCards", () => {
+  it("takes from each group in turn until it has enough", () => {
+    expect(previewCards([["a", "b", "c"], ["d"], ["e", "f"]], 5)).toEqual(["a", "d", "e", "b", "f"]);
+  });
+
+  it("gives all there is when that is fewer", () => {
+    expect(previewCards([["a"], []], 5)).toEqual(["a"]);
   });
 });

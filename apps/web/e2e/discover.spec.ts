@@ -103,9 +103,21 @@ test("a visitor with no collection can look at an example, which stores nothing 
   await expect(page.getByRole("heading", { level: 1, name: "An example collection" })).toBeVisible();
   // CI's mock build fills it from the sample cards; a local build needs the catalog and the deck data.
   if (!process.env.E2E_LOCAL_DATA && !process.env.CI) return;
-  const matches = page.getByRole("list", { name: "Commanders these cards suit" });
-  await expect(matches.getByRole("listitem").first()).toBeVisible({ timeout: BUILD_WAIT_MS });
-  await expect(page.getByRole("heading", { name: "A deck built from these cards" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: "The best fit" })).toBeVisible({ timeout: BUILD_WAIT_MS });
+  // The result first, then its cards, then the other commanders.
+  const sections = await page.getByRole("heading", { level: 2 }).allInnerTexts();
+  expect(sections.slice(0, 3)).toEqual(["The best fit", "The decklist", "Other commanders these cards suit"]);
+  // The best fit isn't listed again among the others.
+  const best = await page.getByRole("region", { name: "The best fit" }).getByRole("heading", { level: 3 }).innerText();
+  const others = page.getByRole("list", { name: "Other commanders these cards suit" });
+  await expect(others.getByRole("listitem").first()).toBeVisible();
+  await expect(others.getByRole("link", { name: best, exact: true })).toHaveCount(0);
+
+  const deck = page.getByRole("region", { name: "The decklist" });
+  await expect(deck.getByRole("list", { name: "Some of the deck's cards" })).toBeVisible();
+  await deck.getByRole("button", { name: "Show the whole deck" }).click();
+  await expect(deck.getByRole("heading", { level: 3 }).first()).toBeVisible();
+  await expect(deck.getByRole("button", { name: "Show fewer" })).toHaveAttribute("aria-expanded", "true");
   await expect(page.getByRole("link", { name: "Build this deck" })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Import your collection" }).first()).toHaveAttribute(
     "href",
