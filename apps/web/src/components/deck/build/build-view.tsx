@@ -481,7 +481,8 @@ function BracketWarning({
   const frame = cn("overflow-hidden rounded-lg border-2", good ? "border-success" : "border-primary");
   const width = fullPx ?? ALERT_PILL_PX;
   return (
-    <div ref={track} className="w-full">
+    // No wider from `lg` than its words and Fix Now need, so the two read as one.
+    <div ref={track} className="w-full lg:max-w-lg">
       {approved ? (
         // Held long enough to read, then narrowed to the check and faded: the arrival backwards.
         <motion.div
@@ -911,7 +912,7 @@ export function BuildView({
   const header = (
     <CommanderPlate commanders={request.commanders}>
       <div className="flex min-h-32 flex-col justify-between gap-4 p-4 sm:min-h-40 sm:p-6">
-        <h1 className={`${PAGE_TITLE} max-w-xl text-(--wood-ink) text-on-art`}>{commanderName}</h1>
+        <h1 className={`${PAGE_TITLE} max-w-xl text-(--wood-ink) shade-on-art`}>{commanderName}</h1>
         <div className="flex flex-wrap items-center gap-2">
           <Select
             value={String(request.bracket)}
@@ -986,110 +987,112 @@ export function BuildView({
       {header}
       {opening !== null && <ShuffleDeck {...OPENING_COPY[opening]} loader />}
 
-      <Sheet as="div" className="flex flex-col gap-4">
-        {/* Under the bracket, or just approved: the alert then turns green and leaves by itself. */}
-        {(under || state.upgrade) && (
-          <BracketWarning
-            state={state}
-            analysisIds={liftIds}
-            limits={bracketLimits}
-            onInclude={onInclude}
-            onGone={() => nextSteps.current?.focus()}
-            disabled={opening !== null}
-          />
-        )}
-        {request.list && fit && <p>{fitSummary(copies(request.list.entries), copies(fit.removed), copies(fit.added))}</p>}
-        <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-          <p className={cn("flex items-center gap-2", request.list && "text-sm text-muted-foreground")}>
-            {fromCollection && !collectionShort && <CircleCheck aria-hidden className="size-5 shrink-0 text-success" />}
-            {(budgetShort || collectionShort) && <TriangleAlert aria-hidden className="size-5 shrink-0 text-warning" />}
-            {ownsEvery ? (
-              // "You own every card" sits behind the count rather than on its own line (owner, 2026-12-14).
-              <Tip
-                content={OWNS_EVERY_CARD}
-                aria-label={`${summary(result, fromCollection, budgetShort)}. ${OWNS_EVERY_CARD}`}
-                className={cn(TIP_TEXT, "rounded-sm")}
-              >
-                {summary(result, fromCollection, budgetShort)}
-              </Tip>
-            ) : (
-              summary(result, fromCollection, budgetShort)
-            )}
-          </p>
-          {!under && (
-            <BracketEstimate
-              asked={request.bracket}
-              estimated={result.estimatedBracket}
-              broken={(stats?.bracket.limits ?? []).filter(limitOver).map(limitUseText)}
+      {/* From `lg` two parts side by side: how the deck stands, and what to do with it. */}
+      <Sheet as="div" className="flex flex-col gap-4 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)] lg:items-center lg:gap-8">
+        <div className="flex min-w-0 flex-col gap-4">
+          {/* Under the bracket, or just approved: the alert then turns green and leaves by itself. */}
+          {(under || state.upgrade) && (
+            <BracketWarning
+              state={state}
+              analysisIds={liftIds}
+              limits={bracketLimits}
+              onInclude={onInclude}
+              onGone={() => nextSteps.current?.focus()}
+              disabled={opening !== null}
             />
           )}
-          {/* The alert's power reading and tournament play's cards come from TopDeck.gg's tournament decks: its credit. */}
-          {(under || isTournament(request.bracket, request.competitive)) && <TopDeckLink />}
-        </div>
-        {shortRoles.length > 0 && <RoleShortfalls lines={shortRoles} />}
-        {collectionGaps.length > 0 && <CollectionGaps gaps={collectionGaps} onChoice={onChoice} disabled={opening !== null} />}
-        {onRetryOwnedCopies && ownedCopies === undefined ? (
-          <div className="flex flex-wrap items-center gap-3">
-            <ErrorText>Couldn&apos;t check your collection.</ErrorText>
-            <Button type="button" variant="outline" onClick={onRetryOwnedCopies}>
-              Try again
-            </Button>
+          {request.list && fit && <p>{fitSummary(copies(request.list.entries), copies(fit.removed), copies(fit.added))}</p>}
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+            <p className={cn("flex items-center gap-2", request.list && "text-sm text-muted-foreground")}>
+              {fromCollection && !collectionShort && <CircleCheck aria-hidden className="size-5 shrink-0 text-success" />}
+              {(budgetShort || collectionShort) && <TriangleAlert aria-hidden className="size-5 shrink-0 text-warning" />}
+              {ownsEvery ? (
+                // "You own every card" sits behind the count rather than on its own line (owner, 2026-12-14).
+                <Tip
+                  content={OWNS_EVERY_CARD}
+                  aria-label={`${summary(result, fromCollection, budgetShort)}. ${OWNS_EVERY_CARD}`}
+                  className={cn(TIP_TEXT, "rounded-sm")}
+                >
+                  {summary(result, fromCollection, budgetShort)}
+                </Tip>
+              ) : (
+                summary(result, fromCollection, budgetShort)
+              )}
+            </p>
+            {!under && (
+              <BracketEstimate
+                asked={request.bracket}
+                estimated={result.estimatedBracket}
+                broken={(stats?.bracket.limits ?? []).filter(limitOver).map(limitUseText)}
+              />
+            )}
+            {/* The alert's power reading and tournament play's cards come from TopDeck.gg's tournament decks: its credit. */}
+            {(under || isTournament(request.bracket, request.competitive)) && <TopDeckLink />}
           </div>
-        ) : (
-          <CartTotal cart={cart} />
-        )}
-        {unanswered && (
-          <p role="status" className="text-sm text-muted-foreground">
-            Choose Ignore or Allow buying for each to go on.
-          </p>
-        )}
-        {/*
+          {shortRoles.length > 0 && <RoleShortfalls lines={shortRoles} />}
+          {collectionGaps.length > 0 && <CollectionGaps gaps={collectionGaps} onChoice={onChoice} disabled={opening !== null} />}
+          {onRetryOwnedCopies && ownedCopies === undefined ? (
+            <div className="flex flex-wrap items-center gap-3">
+              <ErrorText>Couldn&apos;t check your collection.</ErrorText>
+              <Button type="button" variant="outline" onClick={onRetryOwnedCopies}>
+                Try again
+              </Button>
+            </div>
+          ) : (
+            <CartTotal cart={cart} />
+          )}
+          {unanswered && (
+            <p role="status" className="text-sm text-muted-foreground">
+              Choose Ignore or Allow buying for each to go on.
+            </p>
+          )}
+        </div>
+        <div className="flex min-w-0 flex-col gap-4">
+          {/*
           Buy is the page's seal when there is anything to buy, full width on phones; Next Steps is its partner then, and
-          the seal itself when the collection supplies every card. Next Steps takes two parts of its row to Save for
-          Later's one.
+          the seal itself when the collection supplies every card. Save for Later is the partner of both.
         */}
-        <PageTour id="build-result" />
-        <div
-          data-tour={buying ? "build-result.actions" : "build-result.actions-owned"}
-          className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-start"
-        >
-          <BuyButtons
-            placement="builtPage"
-            lines={cart.buyLines}
-            onBuy={() => onBuy(choices)}
-            saved={buySaved}
-            seal
-            className="max-sm:items-stretch max-sm:[&_a]:flex-1"
-          />
-          <div className="grid grid-cols-[2fr_1fr] gap-2 sm:w-md">
-            <button
-              ref={nextSteps}
-              type="button"
-              className={cn(buying ? SEAL_OUTLINE_BUTTON : SEAL_BUTTON, "disabled:pointer-events-none disabled:opacity-50")}
-              disabled={opening !== null || unanswered}
-              aria-busy={opening === "upgrade"}
-              onClick={() => void openDeck("upgrade", onUpgrade, decklist)}
-            >
-              Next Steps
-            </button>
-            <Button
-              type="button"
-              size="lg"
-              variant="outline"
-              className="h-auto px-2"
-              disabled={opening !== null}
-              aria-busy={opening === "save"}
-              onClick={() => void openDeck("save", onSave, decklist)}
-            >
-              Save for Later
-            </Button>
+          <PageTour id="build-result" />
+          <div
+            data-tour={buying ? "build-result.actions" : "build-result.actions-owned"}
+            className="flex flex-col gap-3 sm:max-lg:flex-row sm:max-lg:flex-wrap sm:max-lg:items-start"
+          >
+            <BuyButtons
+              placement="builtPage"
+              lines={cart.buyLines}
+              onBuy={() => onBuy(choices)}
+              saved={buySaved}
+              seal
+              className="max-sm:items-stretch lg:items-stretch lg:[&>div>*]:flex-1 max-sm:[&_a]:flex-1 lg:[&_a]:flex-1"
+            />
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-[3fr_2fr] sm:max-lg:w-md">
+              <button
+                ref={nextSteps}
+                type="button"
+                className={cn(buying ? SEAL_OUTLINE_BUTTON : SEAL_BUTTON, "disabled:pointer-events-none disabled:opacity-50")}
+                disabled={opening !== null || unanswered}
+                aria-busy={opening === "upgrade"}
+                onClick={() => void openDeck("upgrade", onUpgrade, decklist)}
+              >
+                Next Steps
+              </button>
+              <button
+                type="button"
+                className={cn(SEAL_OUTLINE_BUTTON, "px-2 disabled:pointer-events-none disabled:opacity-50")}
+                disabled={opening !== null}
+                aria-busy={opening === "save"}
+                onClick={() => void openDeck("save", onSave, decklist)}
+              >
+                Save for Later
+              </button>
+            </div>
           </div>
+          {!fromCollection && !collectionSetAside && (
+            <Link href={collectionImportHref} className={cn(TEXT_LINK, PHONE_HIT_AREA, "self-start text-sm font-semibold")}>
+              Import your collection
+            </Link>
+          )}
         </div>
-        {!fromCollection && !collectionSetAside && (
-          <Link href={collectionImportHref} className={cn(TEXT_LINK, PHONE_HIT_AREA, "self-start text-sm font-semibold")}>
-            Import your collection
-          </Link>
-        )}
       </Sheet>
 
       {/* Only under a deck that is complete from the player's own cards: an offer, after the summary says it's ready. */}

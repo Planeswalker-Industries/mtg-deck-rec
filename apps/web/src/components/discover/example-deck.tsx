@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import type { Route } from "next";
+import { cn } from "cn";
 import type { BuildResult, CardCategory, CardSummary } from "@mtg/core/contract";
 import { PocketGrid, type PocketItem } from "@/components/cards/pocket-grid";
 import { Button } from "@/components/ui/button";
@@ -61,19 +62,22 @@ export function ExampleDeck({ build }: { build: BuildResult }) {
           {all ? "Show fewer" : "Show the whole deck"}
         </Button>
       </div>
-      {all ? (
-        groups.map((group) => (
-          <div key={group.category} className="flex flex-col gap-2">
-            <h3 className={SUBSECTION_TITLE}>
-              {cardCategoryLabel[group.category]}{" "}
-              <span className="font-mono text-base font-normal text-muted-foreground">{group.count}</span>
-            </h3>
-            <PocketGrid items={group.items} label={cardCategoryLabel[group.category]} zoomable />
-          </div>
-        ))
-      ) : (
-        <PocketGrid items={preview} label="Some of the deck's cards" zoomable />
-      )}
+      {/* A pocket's own 4 px edge hangs outside the sheet's margin, so the cards line up with the heading. */}
+      <div className="-mx-1 flex flex-col gap-4">
+        {all ? (
+          groups.map((group) => (
+            <div key={group.category} className="flex flex-col gap-2">
+              <h3 className={cn(SUBSECTION_TITLE, "px-1")}>
+                {cardCategoryLabel[group.category]}{" "}
+                <span className="font-mono text-base font-normal text-muted-foreground">{group.count}</span>
+              </h3>
+              <PocketGrid items={group.items} label={cardCategoryLabel[group.category]} zoomable />
+            </div>
+          ))
+        ) : (
+          <PocketGrid items={preview} label="Some of the deck's cards" zoomable />
+        )}
+      </div>
     </Sheet>
   );
 }

@@ -10,7 +10,7 @@ export const metadata: Metadata = {
 
 export default function SignInPage() {
   return (
-    <PageHero id="sign-in-heading" heading="Sign in" intro={<p>Your collection and decks stay with your account.</p>}>
+    <PageHero landscapeArt id="sign-in-heading" heading="Sign in" intro={<p>Your collection and decks stay with your account.</p>}>
       <Suspense fallback={null}>
         <SignInForm googleEnabled={process.env.NEXT_PUBLIC_AUTH_GOOGLE === "1"} />
       </Suspense>

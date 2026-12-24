@@ -129,7 +129,7 @@ export function OptionalUpgrades({
   }
 
   return (
-    <Sheet as="div">
+    <Sheet as="div" padding="bar">
       <details className="group/upgrades" onToggle={(e) => e.currentTarget.open && setOpened(true)}>
         <summary
           className={`${FOCUS_RING} flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 marker:content-none [&::-webkit-details-marker]:hidden`}
@@ -138,37 +138,37 @@ export function OptionalUpgrades({
           <ChevronDown aria-hidden className="size-5 shrink-0 text-primary transition-transform group-open/upgrades:rotate-180" />
         </summary>
         {opened && (
-          <div className={cn("mt-4", TABLE)}>
-            <div className={BUDGET}>
-              <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+          <div className="flex flex-col gap-3 pb-2 sm:pb-4">
+            <p className="text-sm text-muted-foreground">
+              Decks: <SourceLinks topdeck={topdeck} />
+            </p>
+            <div className={TABLE}>
+              <div className={BUDGET}>
                 <p className="text-sm font-semibold">
                   <Tip content={budgetNote(capUsd !== undefined, cardCapUsd)} className={cn(TIP_TEXT, PHONE_HIT_AREA, "rounded-sm")}>
                     Total budget
                   </Tip>
                 </p>
-                <p className="text-xs text-muted-foreground">
-                  Decks: <SourceLinks topdeck={topdeck} />
-                </p>
+                <SegmentedControl
+                  label="Total budget"
+                  options={UPGRADE_BUDGETS.map((value) => ({ value, label: value === "any" ? "Any" : `$${value}` }))}
+                  value={budget}
+                  onChange={setBudget}
+                  // As wide as the swaps under it on a phone, and as the purchase under it from `lg`.
+                  className="w-full [&>button]:flex-1 sm:max-lg:w-fit"
+                />
               </div>
-              <SegmentedControl
-                label="Total budget"
-                options={UPGRADE_BUDGETS.map((value) => ({ value, label: value === "any" ? "Any" : `$${value}` }))}
-                value={budget}
-                onChange={setBudget}
-                // As wide as the swaps under it on a phone, and as the purchase under it from `lg`.
-                className="w-full [&>button]:flex-1 sm:max-lg:w-fit"
+              <PlayedUpgrades
+                key={`${budget}-${attempt}`}
+                load={load}
+                problemOf={problemOf}
+                onRetry={() => setAttempt((n) => n + 1)}
+                deck={analysis && stats ? { analysis, stats } : analysis === null ? null : undefined}
+                totalCapUsd={capUsd}
+                onBuy={onBuy}
+                saved={saved}
               />
             </div>
-            <PlayedUpgrades
-              key={`${budget}-${attempt}`}
-              load={load}
-              problemOf={problemOf}
-              onRetry={() => setAttempt((n) => n + 1)}
-              deck={analysis && stats ? { analysis, stats } : analysis === null ? null : undefined}
-              totalCapUsd={capUsd}
-              onBuy={onBuy}
-              saved={saved}
-            />
           </div>
         )}
       </details>
@@ -195,12 +195,20 @@ const TILES = "grid gap-3 sm:grid-cols-2 sm:gap-4 lg:contents max-lg:[&_:is(inpu
 /** The foot of a tile: the pick on the left, what the card costs on the right. */
 const TILE_FOOT = "mt-auto flex min-h-10 items-center justify-between gap-3 border-t border-seam pt-3";
 /**
- * From `lg` the swaps lie three across, and the third place of the first row holds the budget and, under it, the
- * purchase (`RECEIPT` leaves the budget its room): with five swaps the table is full. A single swap has them beside it.
+ * From `lg` the swaps lie three across, and the third place of the first row is the till: the budget in a box, which
+ * takes in the purchase right under it once something is picked. The two are one box to the eye: `BUDGET` drops its foot,
+ * its height is `RECEIPT`'s own margin, and `RECEIPT` draws the rest. With five swaps the table is full. A single swap
+ * has the till beside it.
  */
-const TABLE = "flex flex-col gap-4 [--till:3] has-[li:only-child]:[--till:2] lg:grid lg:grid-cols-3";
-const BUDGET = "flex flex-col gap-1 lg:col-start-(--till) lg:row-start-1 lg:self-start lg:pl-4";
-const RECEIPT = "max-lg:contents lg:col-start-(--till) lg:row-start-1 lg:mt-24 lg:flex lg:flex-col lg:gap-3 lg:pl-4";
+const TABLE = "group/till flex flex-col gap-4 [--till:3] has-[li:only-child]:[--till:2] lg:grid lg:grid-cols-3";
+const BUDGET = cn(
+  "flex flex-col gap-1 lg:col-start-(--till) lg:row-start-1 lg:self-start lg:rounded-lg lg:border lg:border-seam lg:p-4",
+  "lg:group-has-[[data-receipt]>*]/till:h-24 lg:group-has-[[data-receipt]>*]/till:rounded-b-none lg:group-has-[[data-receipt]>*]/till:border-b-0 lg:group-has-[[data-receipt]>*]/till:pb-0",
+);
+const RECEIPT = cn(
+  "max-lg:contents lg:col-start-(--till) lg:row-start-1 lg:mt-24 lg:flex lg:flex-col lg:gap-3 lg:self-start",
+  "lg:has-[>*]:rounded-b-lg lg:has-[>*]:border lg:has-[>*]:border-t-0 lg:has-[>*]:border-seam lg:has-[>*]:p-4",
+);
 /**
  * Below `lg` what is picked, its total and Buy stay at the foot of the window while the swaps scroll by, so a pick is
  * seen to count. Its height holds through each check.
@@ -393,7 +401,7 @@ function PlayedUpgrades({
           );
         })}
       </ul>
-      <div className={RECEIPT}>
+      <div data-receipt className={RECEIPT}>
         {cards.length > 0 && (
           <div className={PICKED_BAR}>
             {!pickedRead ? (

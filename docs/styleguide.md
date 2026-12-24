@@ -174,7 +174,7 @@ Space siblings with `gap` on a flex or grid parent. Margins are for optical nudg
 | A page section | [`Sheet`](../apps/web/src/components/ui/sheet.tsx), its `padding` named for the job (the steps are listed in the file) | the raw `sheet` class, a bordered `div` |
 | A sheet inside a column that keeps the wood beside it | `Sheet` with `inset` | negative margins |
 | The page column | the `page-column` utility | a hand-built `max-w-…` wrapper |
-| A page's opening screen | [`PageHero`](../apps/web/src/components/ui/page-hero.tsx) | art behind body copy |
+| A page's opening screen | [`PageHero`](../apps/web/src/components/ui/page-hero.tsx); `landscapeArt` when its copy is shorter than a square plate, so the art is as tall as the copy | art behind body copy, a square that leaves half the sheet blank |
 | Framed art beside or above copy | [`ArtPlate`](../apps/web/src/components/ui/art-plate.tsx) | |
 | Art across a card or commander page's first sheet | [`ArtHeader`](../apps/web/src/components/ui/art-header.tsx) | |
 | A framed plate beside a saved deck's copy | [`ArtPortraitHeader`](../apps/web/src/components/ui/art-portrait-header.tsx) | |
@@ -192,7 +192,7 @@ layer such as the tour's bubble or the phone filter panel, sets its own edges.
 
 | Need | Use | Not |
 | --- | --- | --- |
-| A page's main action | `SEAL_BUTTON`; the actions beside it `SEAL_OUTLINE_BUTTON`, same height and shape | a filled `Button` |
+| A page's main action | `SEAL_BUTTON`, a form's submit included (faded and flat, `disabled:opacity-50 disabled:shadow-none`, until there is something to send); the actions beside it `SEAL_OUTLINE_BUTTON`, same height and shape. Stacked on a phone, `gap-3`: the seal's lip takes 3 px of it | a filled `Button`, a `Button` beside a seal |
 | Any other button | [`Button`](../apps/web/src/components/ui/button.tsx); `buttonVariants({ variant, size })` on a link or a Radix trigger | a `button` with its own classes |
 | Buying a cart or a card (every Buy: decks, a card page's [`CardBuy`](../apps/web/src/components/cards/card-buy.tsx), a grid's [`PriceLink`](../apps/web/src/components/cards/price-link.tsx), `compact`) | [`BuyButtons`](../apps/web/src/components/decks/buy-buttons.tsx): with more than one store on, one seal (or solid button) split by a brass seam, the label on the left and a square chevron on the right; the chevron opens the store list, laid out as the commander picker's list (seamed rows, the store's logo in a 64×44 box, a bold name, the total in `font-mono`, "—" when unknown). Its label is "Buy on <store> · <total>", or "Buy <store> · <total>" when that doesn't fit on one line | a second row of store links, a `Select` |
 | An icon action with its word under it (Undo, Start over, Copy, Export, Filter) | a ghost `Button` with `LABELLED_ICON` | an icon alone |
@@ -332,9 +332,10 @@ around it uses the shared language.
 - **Art never sits behind body copy at full strength**: use the art primitives (Layout, above).
 - **Never stretch art.** A Scryfall art crop is about 626 px wide, so a framed plate is never wider than 24rem. Only
   `ArtHeader`, laid thin and faded, runs art across a whole sheet.
-- Light text over art: `text-(--wood-ink) text-on-art` on `bg-(--wood-bar)`; a red or green chip there gets `paper`.
+- Light text over art: `text-(--wood-ink) shade-on-art` on `bg-(--wood-bar)`; a red or green chip there gets `paper`.
 - Artist credits are muted (`CREDIT_LINK` on paper, [`ArtCredit`](../apps/web/src/components/ui/art-credit.tsx) over
-  art), never espresso, in the bottom right corner of the art they credit.
+  art, on its own onyx label so it passes AA over a bright sky), never espresso, in the bottom right corner of the art
+  they credit.
 - Recommendations wear their job's colour: Cut red, Add green, Replace slate.
 - Progress bars are ink. A stat takes a colour only as section 2's change table says.
 - **Range bar.** The axis starts at 0. The shaded part is exactly the pass band (`ringRange`: within 20% of the target or

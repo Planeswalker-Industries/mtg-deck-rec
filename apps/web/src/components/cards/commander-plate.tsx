@@ -23,7 +23,7 @@ export function CompanionName({ companion, className }: { companion: CardSummary
  * A dark plate on the sheet holding the commanders' art, with copy and controls over it: BuildView, the build start
  * (`SelectedCommander`) and the edit page open on it. Framed in brass like `ArtPlate`, but onyx underneath where the art
  * fades out, and in the `wood` scope, so text and controls on it read light like the header's. Copy over it uses fixed
- * light ink (`--wood-ink`) with `text-on-art`. No hooks, so a server component can render it. Keep the copy on the left.
+ * light ink (`--wood-ink`) with `shade-on-art`. No hooks, so a server component can render it. Keep the copy on the left.
  */
 export function CommanderPlate({
   commanders,

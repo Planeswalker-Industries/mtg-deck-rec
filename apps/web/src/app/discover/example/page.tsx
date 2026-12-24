@@ -22,7 +22,6 @@ import {
   SEAL_BUTTON,
   SEAL_OUTLINE_BUTTON,
   SECTION_TITLE,
-  SUBSECTION_TITLE,
   TEXT_LINK,
   TIP_TEXT,
 } from "@/lib/constants";
@@ -53,7 +52,7 @@ const FAILED = "The example can't be shown right now. Try again later, or import
 /** The seal once the example has been seen, at its foot; its quiet partner over it (`quiet`). */
 function ImportButton({ quiet = false }: { quiet?: boolean }) {
   return (
-    <Link href={DISCOVER_IMPORT_HREF} className={cn(quiet ? SEAL_OUTLINE_BUTTON : SEAL_BUTTON, "max-sm:self-stretch sm:self-start")}>
+    <Link href={DISCOVER_IMPORT_HREF} className={cn(quiet ? SEAL_OUTLINE_BUTTON : SEAL_BUTTON, "max-sm:w-full sm:min-w-56")}>
       Import your collection
     </Link>
   );
@@ -130,13 +129,11 @@ function BestFit({ build, short, topdeck, deckCount }: Pick<DiscoverExample, "bu
         The best fit
       </h2>
       {/* The facts beside the plate from `lg`, where the sheet has the width; under it before. */}
-      <div className="grid gap-4 lg:grid-cols-2 lg:items-center lg:gap-8">
+      <div className="grid gap-4 lg:grid-cols-2 lg:gap-8">
         <div className="flex flex-col gap-2">
           <CommanderPlate as="div" commanders={commanders}>
-            <div className="flex min-h-28 flex-col justify-between gap-3 p-4">
-              <h3 className={`${SUBSECTION_TITLE} max-w-[75%] text-(--wood-ink) text-on-art`}>
-                {commanders.map(displayName).join(" and ")}
-              </h3>
+            <div className="flex min-h-28 flex-col justify-between gap-3 p-4 lg:min-h-36">
+              <h3 className={`${SECTION_TITLE} max-w-[75%] text-(--wood-ink) shade-on-art`}>{commanders.map(displayName).join(" and ")}</h3>
               <ColorIdentity identity={commandersIdentity(commanders)} />
             </div>
           </CommanderPlate>
@@ -225,16 +222,16 @@ async function Results() {
               Other matches
             </Tip>
           </h2>
-          <ul aria-label="Other matches" className="grid items-start gap-x-8 gap-y-3 lg:grid-cols-3">
+          <ul aria-label="Other matches" className="grid items-start gap-x-8 gap-y-3 md:grid-cols-2 lg:grid-cols-3">
             {others.map((match) => (
               <CommanderMatchItem key={match.slug} match={match} example />
             ))}
           </ul>
+          <div className="flex justify-center border-t border-seam pt-6">
+            <ImportButton />
+          </div>
         </Sheet>
       )}
-      <Sheet padding="wide" className="flex flex-col gap-3">
-        <ImportButton />
-      </Sheet>
     </>
   );
 }
@@ -242,11 +239,13 @@ async function Results() {
 export default function DiscoverExamplePage() {
   return (
     <div className={SHEET_STACK}>
-      <Sheet padding="wide" aria-labelledby="example-heading" className="flex flex-col gap-3">
-        <h1 id="example-heading" className={PAGE_TITLE}>
-          An example collection
-        </h1>
-        <ExampleCards />
+      <Sheet padding="wide" aria-labelledby="example-heading" className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+        <div className="flex flex-col gap-2">
+          <h1 id="example-heading" className={PAGE_TITLE}>
+            An example collection
+          </h1>
+          <ExampleCards />
+        </div>
         <ImportButton quiet />
       </Sheet>
       <Suspense

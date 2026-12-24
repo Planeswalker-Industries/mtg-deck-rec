@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { Metadata, Route } from "next";
-import { Fragment, Suspense } from "react";
+import { Suspense } from "react";
 import { ArrowRight, Compass, Library, ScrollText } from "lucide-react";
 import { cn } from "cn";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -16,6 +16,7 @@ import {
   DISPLAY_TITLE,
   FOCUS_RING,
   HOME_SHOWCASE_SIZE,
+  PHONE_HIT_AREA,
   SEAL_LABEL,
   SECTION_TITLE,
   TEXT_LINK,
@@ -65,28 +66,25 @@ function StartButtons({ compact = false, className }: { compact?: boolean; class
   return (
     <ul className={cn("grid gap-3", compact ? "xl:grid-cols-2" : "md:grid-cols-2", className)}>
       {STARTS.map((start) => (
-        <Fragment key={start.label}>
-          <li className={cn("flex flex-col", start.seal && (compact ? "xl:col-span-2" : "md:col-span-2"))}>
-            <Link
-              href={start.href}
-              className={cn(
-                `${FOCUS_RING} group flex min-h-14 flex-1 items-center gap-3 rounded-md px-4 py-2.5 transition-colors`,
-                start.seal ? "seal" : "seal-outline",
-              )}
-            >
-              <start.icon aria-hidden className="size-6 shrink-0" strokeWidth={1.5} />
-              <span className={cn(SEAL_LABEL, "min-w-0 flex-1 leading-tight")}>{start.label}</span>
-              <ArrowRight aria-hidden className="size-4 shrink-0 transition-transform group-hover:translate-x-0.5" />
-            </Link>
-          </li>
+        <li key={start.label} className={cn("flex flex-col", start.seal && (compact ? "xl:col-span-2" : "md:col-span-2"))}>
+          <Link
+            href={start.href}
+            className={cn(
+              `${FOCUS_RING} group flex min-h-14 flex-1 items-center gap-3 rounded-lg px-4 py-2.5 transition-colors`,
+              start.seal ? "seal" : "seal-outline",
+            )}
+          >
+            <start.icon aria-hidden className="size-6 shrink-0" strokeWidth={1.5} />
+            <span className={cn(SEAL_LABEL, "min-w-0 flex-1 leading-tight")}>{start.label}</span>
+            <ArrowRight aria-hidden className="size-4 shrink-0 transition-transform group-hover:translate-x-0.5" />
+          </Link>
+          {/* Close under the seal it belongs to, and clear of the other two ways in. */}
           {compact && start.seal && (
-            <li className="text-sm xl:col-span-2">
-              <Link href={DISCOVER_EXAMPLE_HREF} className={cn(TEXT_LINK, "inline-flex items-center max-sm:min-h-11")}>
-                See an example
-              </Link>
-            </li>
+            <Link href={DISCOVER_EXAMPLE_HREF} className={cn(TEXT_LINK, PHONE_HIT_AREA, "mt-3 mb-2 self-start text-sm")}>
+              See an example
+            </Link>
           )}
-        </Fragment>
+        </li>
       ))}
     </ul>
   );
@@ -111,7 +109,7 @@ function Hero() {
 
         <div
           aria-hidden
-          className="pointer-events-none absolute inset-0 z-10 bg-[linear-gradient(to_top,var(--paper)_52%,color-mix(in_srgb,var(--paper)_80%,transparent)_68%,transparent_88%)] md:hidden"
+          className="pointer-events-none absolute inset-0 z-10 bg-[linear-gradient(to_top,var(--paper)_60%,color-mix(in_srgb,var(--paper)_88%,transparent)_70%,transparent_88%)] md:hidden"
         />
 
         <div className="relative z-20">

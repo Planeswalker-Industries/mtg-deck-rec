@@ -315,11 +315,11 @@ function ConfirmDeck({
         <div className="flex flex-col gap-4">
           <CommanderPlate as="div" commanders={commanders} companion={companion} priority>
             <div className="flex min-h-28 flex-col justify-between gap-3 p-4 sm:min-h-32 sm:p-6">
-              <p className={cn(SECTION_TITLE, "text-(--wood-ink) text-on-art")}>
+              <p className={cn(SECTION_TITLE, "text-(--wood-ink) shade-on-art")}>
                 {commanders.map(displayName).join(" and ")}
                 {companion && <CompanionName companion={companion} className="block text-lg" />}
               </p>
-              <div className="flex items-center gap-3 text-(--wood-ink) text-on-art">
+              <div className="flex items-center gap-3 text-(--wood-ink) shade-on-art">
                 <ColorIdentity identity={analysis.colorIdentity} />
                 <span>
                   <span className="font-mono">{cards}</span> {cards === 1 ? "card" : "cards"}

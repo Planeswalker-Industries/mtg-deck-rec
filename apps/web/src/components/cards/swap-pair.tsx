@@ -61,8 +61,10 @@ function PairSide({ side, card, evidence }: PairedCard & { side: Side }) {
       </span>
       <span className={cn(COLUMN[side], "row-start-2 mt-1 flex min-w-0 flex-col items-center gap-0.5 text-center")}>
         <span className={cn("text-xs font-semibold", out ? "text-cut" : "text-add")}>{out ? "Out" : "In"}</span>
-        {/* Room for two lines whatever the name, so the counts line up from one pair to the next. */}
-        <span className="min-h-10 max-w-full text-base leading-tight font-semibold text-balance wrap-break-word">{displayName(card)}</span>
+        {/* Room for two lines whatever the name where pairs lie side by side, so the counts line up between them. */}
+        <span className="sm:min-h-10 max-w-full text-base leading-tight font-semibold text-balance wrap-break-word">
+          {displayName(card)}
+        </span>
       </span>
       <span className={cn(COLUMN[side], "row-start-3 text-center text-sm text-muted-foreground")}>
         <DeckCount evidence={evidence} />

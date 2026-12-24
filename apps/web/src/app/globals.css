@@ -535,8 +535,9 @@ html[data-shuffling] [data-under-shroud] * {
     inset 0 -1px 0 color-mix(in oklch, var(--paper-raised) 70%, transparent);
 }
 
-@utility text-on-art {
-  /* Keeps text legible over commander art (plates, the deck bar, card plates): one shadow to tune for all of them. */
+@utility shade-on-art {
+  /* Keeps text legible over commander art (plates, the deck bar, card plates): one shadow to tune for all of them. Never
+     named `text-…`: `cn` would take it for a text colour and drop it beside one. */
   text-shadow: 0 1px 2px rgb(0 0 0 / 0.9);
 }
 

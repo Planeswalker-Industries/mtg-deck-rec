@@ -2,6 +2,7 @@
 
 import { useDeferredValue, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
+import { cn } from "cn";
 import type { CardSet, CollectionArt, CollectionTokenEntry, Finish, PrintingChoice } from "@mtg/core/contract";
 import {
   cardSearchText,
@@ -26,7 +27,7 @@ import { CollapsibleGroup } from "@/components/cards/collapsible-group";
 import { replayFoilSweeps } from "@/components/cards/foil-card";
 import { PocketGrid } from "@/components/cards/pocket-grid";
 import { useCardSort, useDeckView } from "@/components/decks/deck-view";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { PageHero } from "@/components/ui/page-hero";
 import { PageLoading } from "@/components/ui/page-loading";
 import { COLLECTION_VISTA } from "@/lib/landing-art";
@@ -46,7 +47,15 @@ import { useTokenEditor, type TokenEditor } from "./use-token-editor";
 import { useCollectionView, useSharedCollectionView } from "./use-collection-view";
 import { ErrorText } from "@/components/ui/error-text";
 import { Sheet, SHEET_STACK } from "@/components/ui/sheet";
-import { BROWSER_COLLECTION_DAYS, PAGE_TITLE, PLATE_COLUMNS, SECTION_TITLE, TEXT_LINK } from "@/lib/constants";
+import {
+  BROWSER_COLLECTION_DAYS,
+  PAGE_TITLE,
+  PLATE_COLUMNS,
+  SEAL_BUTTON,
+  SEAL_OUTLINE_BUTTON,
+  SECTION_TITLE,
+  TEXT_LINK,
+} from "@/lib/constants";
 
 const ALL_SETS = "all";
 const OTHER_SETS = "other";
@@ -108,9 +117,11 @@ function EmptyView({ signedIn }: { signedIn: boolean }) {
         id="collection-heading"
         heading="My collection"
         vista={COLLECTION_VISTA}
+        slimArt
+        landscapeArt
         intro={
           !signedIn && (
-            <p>
+            <p className="text-sm">
               Your cards stay in this browser for {BROWSER_COLLECTION_DAYS} days.{" "}
               <Link href="/sign-in?next=/collection" className={TEXT_LINK}>
                 Sign in
@@ -122,13 +133,18 @@ function EmptyView({ signedIn }: { signedIn: boolean }) {
       >
         <div className="flex flex-col items-start gap-3">
           <h2 className={SECTION_TITLE}>No collection yet</h2>
-          <div className="flex flex-wrap gap-2">
-            <Link href="/collection/import" className={buttonVariants({ size: "lg", className: "lit" })}>
+          <div className="flex flex-wrap gap-3 max-sm:self-stretch">
+            <Link href="/collection/import" className={cn(SEAL_BUTTON, "max-sm:w-full")}>
               Import your collection
             </Link>
-            <Button type="button" size="lg" variant="outline" aria-expanded={adding} onClick={() => setAdding(true)}>
+            <button
+              type="button"
+              className={cn(SEAL_OUTLINE_BUTTON, "max-sm:w-full")}
+              aria-expanded={adding}
+              onClick={() => setAdding(true)}
+            >
               Add cards by name
-            </Button>
+            </button>
           </div>
         </div>
       </PageHero>

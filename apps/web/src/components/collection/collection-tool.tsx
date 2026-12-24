@@ -129,7 +129,6 @@ const joinUnmatched = (first: Unmatched, second: Unmatched): Unmatched => ({
 const unmatchedLabel = (line: UnmatchedLine) =>
   `Line ${line.rowNo}: ${line.reason === "INVALID" ? "unreadable" : (line.name ?? "no card name")}`;
 
-const LINK = cn(TEXT_LINK, "font-semibold");
 const SIGN_IN_HREF = "/sign-in?next=/collection/import" as Route;
 
 /** `topdeck`: TopDeck.gg's decks count in the play rates the new-card check shows, so it is credited. */
@@ -489,7 +488,7 @@ export function CollectionTool({ topdeck }: { topdeck: boolean }) {
               ) : (
                 <>
                   Your cards stay in this browser for {BROWSER_COLLECTION_DAYS} days.{" "}
-                  <Link href={SIGN_IN_HREF} className={LINK}>
+                  <Link href={SIGN_IN_HREF} className={TEXT_LINK}>
                     Sign in
                   </Link>{" "}
                   to keep them.
@@ -504,7 +503,7 @@ export function CollectionTool({ topdeck }: { topdeck: boolean }) {
                 !source.signedIn ? (
                   <>
                     Saved in this browser until {day(source.collection.expiresAt)}.{" "}
-                    <Link href={SIGN_IN_HREF} className={LINK}>
+                    <Link href={SIGN_IN_HREF} className={TEXT_LINK}>
                       Sign in
                     </Link>{" "}
                     to keep it.
@@ -670,11 +669,9 @@ export function CollectionTool({ topdeck }: { topdeck: boolean }) {
             </fieldset>
           )}
           <div>
-            {/* Solid once a file is loaded: importing it is the one thing left to do. */}
-            <Button
+            <button
               type="submit"
-              size="lg"
-              variant={fileName !== null ? "default" : "outline"}
+              className={cn(SEAL_BUTTON, "disabled:pointer-events-none disabled:opacity-50 disabled:shadow-none max-sm:w-full sm:min-w-56")}
               disabled={!text.trim() || refusedLink || importing || source.kind === "loading"}
             >
               {importing
@@ -686,7 +683,7 @@ export function CollectionTool({ topdeck }: { topdeck: boolean }) {
                   : isLink
                     ? "Import from link"
                     : "Import collection"}
-            </Button>
+            </button>
           </div>
         </form>
       )}
@@ -817,7 +814,7 @@ function CollectionSummary({
       {/* Browse is the page's seal. After an import, Discover takes it, unless the player came from a deck: going back
           stays first then, with Discover after it. Clearing lives in the collection page's settings, behind a
           confirmation. */}
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-3">
         {deckHref && (
           <Link ref={wayOn} href={deckHref} className={`${SEAL_BUTTON} max-sm:w-full`}>
             Back to your deck
