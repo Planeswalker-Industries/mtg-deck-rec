@@ -26,9 +26,25 @@ export function DeckSources({ topdeck }: { topdeck: boolean }) {
 }
 
 /**
- * TopDeck.gg's credit as a bare link, for a line that is already there: its terms ask for one wherever its decks count.
- * Every other source is credited on /privacy, which the footer opens ("Credits and legal").
+ * The same sources as bare links, for a line that is already there and says it is about decks ("From 83 decks ·",
+ * "Decks:"): on its own a site's name reads as a way to go there. /privacy says the rest ("Credits and legal").
  */
+export function SourceLinks({ topdeck }: { topdeck: boolean }) {
+  return (
+    <>
+      <a href="https://archidekt.com" className={TEXT_LINK}>
+        Archidekt
+      </a>
+      {topdeck && (
+        <>
+          , <TopDeckLink />
+        </>
+      )}
+    </>
+  );
+}
+
+/** TopDeck.gg alone, where only its tournament decks are behind what is shown. */
 export function TopDeckLink() {
   return (
     <a href="https://topdeck.gg" className={cn(TEXT_LINK, "text-xs text-muted-foreground")}>

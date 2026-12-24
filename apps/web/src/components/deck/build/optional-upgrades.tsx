@@ -18,7 +18,7 @@ import {
 } from "@mtg/core/shop";
 import { PriceTag } from "@/components/cards/buy-price";
 import { SwapPair, SwapPairLoading } from "@/components/cards/swap-pair";
-import { TopDeckLink } from "@/components/cards/deck-sources";
+import { SourceLinks } from "@/components/cards/deck-sources";
 import type { BuySaveState } from "@/components/decks/buy-buttons";
 import { Button } from "@/components/ui/button";
 import { ErrorText } from "@/components/ui/error-text";
@@ -146,11 +146,9 @@ export function OptionalUpgrades({
                     Total budget
                   </Tip>
                 </p>
-                {topdeck && (
-                  <p className="text-sm text-muted-foreground">
-                    <TopDeckLink />
-                  </p>
-                )}
+                <p className="text-xs text-muted-foreground">
+                  Decks: <SourceLinks topdeck={topdeck} />
+                </p>
               </div>
               <SegmentedControl
                 label="Total budget"

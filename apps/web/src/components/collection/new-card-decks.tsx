@@ -8,7 +8,7 @@ import type { SavedDeckSummary } from "@mtg/core/contract";
 import { keptCards, playedUpgrades, roleSurplus } from "@mtg/core/shop";
 import { listMyDecksAction } from "@/app/decks/actions";
 import { SwapPair } from "@/components/cards/swap-pair";
-import { TopDeckLink } from "@/components/cards/deck-sources";
+import { SourceLinks } from "@/components/cards/deck-sources";
 import { useDeckStats } from "@/components/deck/deck-stats/use-deck-stats";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { ErrorText } from "@/components/ui/error-text";
@@ -181,9 +181,8 @@ function Swaps({
         </p>
       ) : (
         <>
-          <p className="flex items-baseline gap-x-3 text-sm text-muted-foreground">
-            {commanderName ? `${commanderName} decks` : "This commander's decks"}
-            {topdeck && <TopDeckLink />}
+          <p className="text-sm text-muted-foreground">
+            {commanderName ? `${commanderName} decks` : "This commander's decks"} · <SourceLinks topdeck={topdeck} />
           </p>
           <ul aria-label="Swaps" className="flex flex-col gap-6">
             {upgrades.map((u) => (

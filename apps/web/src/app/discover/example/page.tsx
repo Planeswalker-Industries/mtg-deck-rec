@@ -4,7 +4,7 @@ import { cn } from "cn";
 import { connection } from "next/server";
 import { TriangleAlert } from "lucide-react";
 import { Suspense, type ReactNode } from "react";
-import { TopDeckLink } from "@/components/cards/deck-sources";
+import { SourceLinks } from "@/components/cards/deck-sources";
 import { CommanderPlate } from "@/components/cards/commander-plate";
 import { ColorIdentity } from "@/components/deck/color-identity";
 import { CommanderMatchItem } from "@/components/discover/commander-match";
@@ -140,9 +140,14 @@ function BestFit({ build, short, topdeck, deckCount }: Pick<DiscoverExample, "bu
               <ColorIdentity identity={commandersIdentity(commanders)} />
             </div>
           </CommanderPlate>
-          <p className="flex items-baseline gap-x-3 text-sm text-muted-foreground">
+          <p className="text-sm text-muted-foreground">
             From {formatDeckCount(deckCount)}
-            {topdeck && <TopDeckLink />}
+            {!MOCKS && (
+              <>
+                {" · "}
+                <SourceLinks topdeck={topdeck} />
+              </>
+            )}
           </p>
         </div>
         <div className="flex flex-col gap-4">

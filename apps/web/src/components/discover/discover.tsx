@@ -5,7 +5,7 @@ import Link from "next/link";
 import type { Route } from "next";
 import { cn } from "cn";
 import type { CommanderMatch, DiscoverResult } from "@mtg/core/contract";
-import { TopDeckLink } from "@/components/cards/deck-sources";
+import { SourceLinks } from "@/components/cards/deck-sources";
 import type { CollectionSource } from "@/components/collection/use-collection-source";
 import { ShuffleDeck } from "@/components/deck/shuffle-deck";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -205,11 +205,13 @@ function Results({ result, source, topdeck }: { result: DiscoverResult; source: 
           {HEADING}
         </h1>
         <CollectionNote source={source} />
-        <div className="flex flex-wrap items-center gap-x-4">
+        <div className="flex flex-wrap items-center justify-between gap-x-4">
           <Link href={DISCOVER_IMPORT_HREF} className={cn(TEXT_LINK, PHONE_HIT_AREA)}>
             Add cards
           </Link>
-          {topdeck && <TopDeckLink />}
+          <p className="text-xs text-muted-foreground">
+            Decks: <SourceLinks topdeck={topdeck} />
+          </p>
         </div>
       </Sheet>
       {standouts.length > 0 && (
