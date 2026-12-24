@@ -187,6 +187,13 @@ const deckRead = (analysis: DeckAnalysis, stats: DeckStatsReport): UpgradeDeck =
   roles: stats.stats.filter((line) => line.group === "roles"),
 });
 
+/** What a ticked mix would do to the deck, when it can't be bought as it is. */
+const MIX_PROBLEM: Record<UpgradeSetProblem, string> = {
+  bracket: "These swaps on their own would take the deck above its bracket.",
+  combo: "These swaps on their own would complete a combo above the deck's bracket.",
+  role: "These swaps on their own would leave the deck short on a role.",
+};
+
 /** Why nothing is recommended, in one plain line. */
 function noneReason(tooFewDecks: boolean, qualified: number, totalCapUsd: number | undefined): string {
   if (tooFewDecks) return "Not enough decks with this commander to suggest upgrades yet.";
@@ -277,7 +284,25 @@ function PlayedUpgrades({
   const upgrades = useMemo(() => held ?? [], [held]);
   /** The incoming cards the player has ticked to buy: none until they do. */
   const [ticked, setTicked] = useState<ReadonlySet<number>>(new Set());
-  const cards = useMemo(() => upgrades.filter((u) => ticked.has(u.card.id)).map((u) => u.card), [upgrades, ticked]);
+  const picked = useMemo(() => upgrades.filter((u) => ticked.has(u.card.id)), [upgrades, ticked]);
+  const cards = useMemo(() => picked.map((u) => u.card), [picked]);
+  // The whole set holding doesn't say that a part of it does, so what is ticked is checked too before it can be bought.
+  // The deck for a mix already checked (the whole set among them) is kept, so ticking back and forth reads nothing twice.
+  const pickedKey = picked.map((u) => `${u.target.id}>${u.card.id}`).join();
+  const [pickedCheck, setPickedCheck] = useState<{ key: string; problem: UpgradeSetProblem | null | undefined } | null>(null);
+  useEffect(() => {
+    if (picked.length === 0) return;
+    let live = true;
+    void problemOf(picked).then((problem) => {
+      if (live) setPickedCheck({ key: pickedKey, problem });
+    });
+    return () => {
+      live = false;
+    };
+    // By the pairs ticked.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pickedKey]);
+  const pickedRead = pickedCheck !== null && pickedCheck.key === pickedKey;
   const tick = (cardId: number, on: boolean) =>
     setTicked((before) => {
       const next = new Set(before);
@@ -341,10 +366,20 @@ function PlayedUpgrades({
           </li>
         ))}
       </ul>
-      {cards.length > 0 ? (
-        <UpgradeCart cards={cards} placement="builtPageUpgrades" onBuy={onBuy} saved={saved} capped={capped} />
-      ) : (
+      {cards.length === 0 ? (
         <p className="text-sm">Tick the cards you want to buy.</p>
+      ) : !pickedRead ? (
+        <p role="status" className="text-sm text-muted-foreground">
+          Checking the deck with these cards…
+        </p>
+      ) : pickedCheck.problem === undefined ? (
+        <ErrorText>{DECK_UNREAD}</ErrorText>
+      ) : pickedCheck.problem !== null ? (
+        <p role="status" className="text-sm">
+          {MIX_PROBLEM[pickedCheck.problem]} Tick a different mix.
+        </p>
+      ) : (
+        <UpgradeCart cards={cards} placement="builtPageUpgrades" onBuy={onBuy} saved={saved} capped={capped} />
       )}
       <p className="text-xs text-muted-foreground">
         {capped ? "TCGplayer estimates. " : "Estimated prices. "}Shipping and tax aren&apos;t included, and a store&apos;s own total can
