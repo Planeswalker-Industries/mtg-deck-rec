@@ -1,6 +1,6 @@
 # Open tasks
 
-Open work, most important first: the order is the priority. Importance is what a ticket does for players' experience and for affiliate conversions. A ticket holds only what is left to do. No checked boxes, state snapshots or history: git has those. A closed ticket becomes one sentence in [`tasks_closed.md`](tasks_closed.md). Ids are never reused; the next new id is T163. The admin panel's Tickets screen (`/admin/tickets`) reads both files, so keep the shapes below.
+Open work, most important first: the order is the priority. Importance is what a ticket does for players' experience and for affiliate conversions. A ticket holds only what is left to do. No checked boxes, state snapshots or history: git has those. A closed ticket becomes one sentence in [`tasks_closed.md`](tasks_closed.md). Ids are never reused; the next new id is T165. The admin panel's Tickets screen (`/admin/tickets`) reads both files, so keep the shapes below.
 
 - **Now**: in progress or next up.
 - **Next**: ready, after Now.
@@ -124,6 +124,14 @@ Deck journey · Review and Swap count only mass removal and targeted removal ins
 - [ ] **Split `sentences.ts`** into detection, evidence and wording before it grows
 
 ## Waiting
+
+### T164: Support link on Ko-fi
+
+Site / Money · Waiting for Ko-fi to verify the payment account, about a day from 2026-12-24. The footer link and its line on `/privacy` are ready in PR #418
+
+- [ ] Open https://ko-fi.com/spellchasm in a private window: an amount can be picked and the payment step opens. Before the account was connected, Follow was the only button
+- [ ] Turn off Ko-fi's 5% contribution on tips in its payment settings, if it is on
+- [ ] Merge #418, and once it is released follow the footer link from the live site
 
 ## Later
 
