@@ -93,6 +93,12 @@ ranks in TypeScript with `@mtg/core/scoring`.
 | `discover` | `serving_collection_commanders` (in parts at once), `serving_commander_matches`, the cards' rows | `rankCommanderFits` (`scoring/discover.ts`) | `scoring.discover` |
 | `upgrades` | the `cut` step, then each weak card's cached `swap` (two rounds) | `pickUpgrades` (`@mtg/core/shop`) | as `cut` and `swap` |
 
+After cards are added to an account collection, the import page (`components/collection/new-card-decks.tsx`,
+`lib/new-card-check.ts`) checks one saved deck at a time, when asked: `cut` without a collection for its weakest cards,
+then `swap` for each with a session collection holding only the added cards, then deck coverage with the account's
+collection, which drops a suggestion whose copies other built decks hold (`pickNewCardSwaps`,
+`@mtg/core/collection`).
+
 `discover` takes a collection and no deck, so it runs under `handleOwnedRequest`, the flow `handleRecsRequest` is built on,
 and it reads in three rounds, not one: which commanders to show is known only once every owned one is ranked. Its page
 (`components/discover/`) links each match to Build with `collection=on`. `cli eval:discover` measures the ranking and

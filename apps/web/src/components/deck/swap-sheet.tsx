@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { ChevronRight } from "lucide-react";
-import type { CardSummary, SwapSuggestion, TagMatch } from "@mtg/core/contract";
+import type { CardSummary, SwapSuggestion } from "@mtg/core/contract";
 import { swapMatchLabel } from "@mtg/core/scoring";
 import { cn } from "cn";
 import { Button } from "@/components/ui/button";
@@ -13,18 +13,13 @@ import { Drawer, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle } f
 import { Skeleton } from "@/components/ui/skeleton";
 import { displayName } from "@/lib/cards";
 import { asOfSuffix, describeCostDelta, formatPercent } from "@/lib/format";
-import { emptySwapMessage } from "@/lib/labels";
+import { emptySwapMessage, jobLabels } from "@/lib/labels";
 import { OwnedCorner } from "@/components/cards/owned-corner";
 import { GameChangerBadge } from "./card-label";
 import { PanelError } from "./panel-state";
 import { ScoreExplainer } from "./score-explainer";
 import type { SwapState } from "./use-deck-tool";
 import { LABEL_TITLE, SECTION_TITLE, FOCUS_RING, CARD_SHAPE } from "@/lib/constants";
-
-function jobLabels(matches: TagMatch[]): string[] {
-  const labels = matches.map((m) => (m.distance === 0 || !m.via ? m.candidateTag.label : `${m.via.label} (${m.candidateTag.label})`));
-  return [...new Set(labels)];
-}
 
 export function SwapSheet({
   swap,

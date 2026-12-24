@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { cn } from "cn";
 import Link from "next/link";
 import type { Route } from "next";
@@ -23,6 +23,8 @@ import {
   shareLink,
   splitCollectionRows,
 } from "@mtg/core/parse";
+import { withNewCards, type NewCards } from "@mtg/core/collection";
+import { NewCardDecks } from "./new-card-decks";
 import { importCollectionFromLinkAction } from "@/app/collection/actions";
 import { FileDrop, IMPORT_TEXT_BOX, LoadedFile, lineCount } from "./file-drop";
 import { ImportGuide } from "./import-guide";
@@ -155,6 +157,11 @@ export function CollectionTool() {
   const [mode, setMode] = useState<ImportMode>("merge");
   const [leftOut, setLeftOut] = useState<LeftOut | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+  /**
+   * The cards the last import added to a collection already in the account, for the check of the player's decks. Null
+   * after a replace or a first import, where nothing says which cards are new. `id` restarts the checks.
+   */
+  const [added, setAdded] = useState<{ id: number; cards: NewCards } | null>(null);
   const importRun = useRef(0);
   /** The import run whose collection is saved: a throw after that point must not say the import failed. */
   const savedRun = useRef<number | null>(null);
@@ -330,6 +337,12 @@ export function CollectionTool() {
         )
       : await saveToBrowser(matched, unmatched, saveMode, current);
     if (!current() || !saved) return false;
+    const id = importRun.current;
+    setAdded((before) => {
+      // "Include them" joins the batch it continues, if that one was an addition.
+      if (continues) return before && { id, cards: withNewCards(before.cards, resolved, catalogEpoch) };
+      return signedIn && saveMode === "merge" ? { id, cards: withNewCards(null, resolved, catalogEpoch) } : null;
+    });
     setSuccess(hasCollection ? (saveMode === "merge" ? addedText(matched) : "Replaced your collection") : "Imported your collection");
     return true;
   }
@@ -490,7 +503,9 @@ export function CollectionTool() {
               unmatched={accountUnmatched}
               success={success}
               next={next}
-            />
+            >
+              {added && added.cards.copies.size > 0 && <NewCardDecks key={added.id} newCards={added.cards} />}
+            </CollectionSummary>
           )}
         </>
       }
@@ -680,12 +695,15 @@ function CollectionSummary({
   unmatched,
   success,
   next,
+  children,
 }: {
   totals: Pick<CollectionTotals, "uniqueCards" | "totalQuantity">;
   note: string;
   unmatched: Unmatched | null;
   success: string | null;
   next: string | null;
+  /** More about the last import, under the ways on. */
+  children?: ReactNode;
 }) {
   // Where an import goes on to: back to the deck the player came from, else on to what the cards can build.
   const nextPath = next === null ? null : safeNextPath(next, "/upgrade");
@@ -747,6 +765,7 @@ function CollectionSummary({
           Use in the deck tool
         </Link>
       </div>
+      {children}
     </section>
   );
 }

@@ -1,4 +1,4 @@
-import type { Bracket, CardCategory, CommanderKeyRef, CorpusConfidence, CutReason, PartnerKind, SwapResult } from "@mtg/core/contract";
+import type { Bracket, CardCategory, CommanderKeyRef, CorpusConfidence, CutReason, PartnerKind, SwapResult, TagMatch } from "@mtg/core/contract";
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
@@ -144,4 +144,10 @@ export function confidenceMessage(confidence: CorpusConfidence, key: DeckCounts)
     case "none":
       return `Based on what each card does. ${fewDecksPhrase(key)}.`;
   }
+}
+
+/** The jobs a replacement shares with its target, each once; a match through a broader tag names both. */
+export function jobLabels(matches: readonly TagMatch[]): string[] {
+  const labels = matches.map((m) => (m.distance === 0 || !m.via ? m.candidateTag.label : `${m.via.label} (${m.candidateTag.label})`));
+  return [...new Set(labels)];
 }
