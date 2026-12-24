@@ -55,6 +55,8 @@ export function UpgradeCart({
       <p className="text-sm">
         {list.count.toLocaleString("en-US")} {list.count === 1 ? "card" : "cards"},{" "}
         <span className="font-mono">{formatUsd(list.totalUsd)}</span>
+        {/* Beside a Buy that may name another store's total. */}
+        {capped && " at TCGplayer"}
         <span className="text-xs text-muted-foreground">{asOfSuffix(list.asOf)}</span>
         {list.unpriced > 0 && <span className="text-muted-foreground"> · {list.unpriced} unpriced</span>}
       </p>

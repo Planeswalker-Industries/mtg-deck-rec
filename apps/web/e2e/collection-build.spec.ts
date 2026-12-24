@@ -415,9 +415,7 @@ const FULL_COLLECTION = [
   "30 Forest",
 ].join("\n");
 
-test("a deck the collection fully supplies offers optional upgrades, read only when opened and held to the total", async ({
-  page,
-}) => {
+test("a deck the collection fully supplies offers optional upgrades, read only when opened and held to the total", async ({ page }) => {
   await page.goto("/collection/import");
   await page.getByLabel("Collection import", { exact: true }).fill(FULL_COLLECTION);
   await page.getByRole("button", { name: "Import collection", exact: true }).click();
@@ -434,12 +432,12 @@ test("a deck the collection fully supplies offers optional upgrades, read only w
   await expect(built).toBeVisible({ timeout: RECS_WAIT_MS });
 
   // Closed until asked: no budget, no cards and no request.
-  const totals = built.getByRole("group", { name: "Total for all upgrades" });
+  const totals = built.getByRole("group", { name: "Total upgrade budget" });
   await expect(built.getByRole("heading", { name: "Optional upgrades" })).toBeVisible();
   await expect(totals).toBeHidden();
   // The mocks answer in the browser, so that nothing is read before opening is checked by nothing being there.
   await expect(built.getByRole("region", { name: "Upgrades worth buying" })).toHaveCount(0);
-  await built.getByText("Your deck is ready to play. See what decks like it run that you don't own.").click();
+  await built.getByText("Cards Chulane decks play that you don't own.").click();
   await expect(totals.getByRole("button", { name: "$10" })).toHaveAttribute("aria-pressed", "true");
 
   const upgrades = built.getByRole("region", { name: "Upgrades worth buying" });
@@ -460,7 +458,7 @@ test("a deck the collection fully supplies offers optional upgrades, read only w
   }
   await totals.getByRole("button", { name: "Any" }).click();
   await expect(upgrades).toBeVisible({ timeout: RECS_WAIT_MS });
-  await expect(upgrades.getByText(/^In [\d,]+ of [\d,]+ decks with this commander$/).first()).toBeVisible();
+  await expect(upgrades.getByText(/^In [\d,]+ of [\d,]+ Chulane decks$/).first()).toBeVisible();
   await expect(upgrades.getByText(/Shipping and tax aren't included/)).toBeVisible();
   await expect(upgrades.getByRole("link", { name: "Archidekt" })).toBeVisible();
   // The row itself ticks its card, and Buy follows.
