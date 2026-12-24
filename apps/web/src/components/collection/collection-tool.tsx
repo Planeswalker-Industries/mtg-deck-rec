@@ -5,6 +5,8 @@ import { cn } from "cn";
 import Link from "next/link";
 import type { Route } from "next";
 import { useRouter, useSearchParams } from "next/navigation";
+import { motion, useReducedMotion } from "motion/react";
+import { CircleCheck } from "lucide-react";
 import type {
   CollectionRowInput,
   CollectionTotals,
@@ -42,6 +44,7 @@ import {
   COLLECTION_MAX_IMPORT_ROWS,
   DISCOVER_HREF,
   MAX_COLLECTION_PASTE_CHARS,
+  RING_CHECK_GROW,
   SEAL_BUTTON,
   SEAL_OUTLINE_BUTTON,
   TEXT_LINK,
@@ -60,10 +63,12 @@ import { notifyCollectionChanged, useCollectionSource, type PendingMove } from "
 import { useCollectionParser } from "./use-collection-parser";
 import { reportClientError } from "@/lib/client-error-report";
 import { countStep } from "@/lib/steps";
-import { EXPORT_SITES_TEXT, linkAdvice } from "@/lib/import-guides";
+import { linkAdvice } from "@/lib/import-guides";
 import { MAX_COLLECTION_ROWS_PER_CALL } from "@mtg/core/schemas";
 
 const UNMATCHED_SHOWN = 50;
+/** The success check lands in this long: seen, and over before the line beside it is read. */
+const CHECK_LAND_S = 0.3;
 
 const PLACEHOLDER = `4 Sol Ring (C21) 263
 1 Swords to Plowshares (STA) 10 *F*
@@ -125,6 +130,7 @@ const unmatchedLabel = (line: UnmatchedLine) =>
   `Line ${line.rowNo}: ${line.reason === "INVALID" ? "unreadable" : (line.name ?? "no card name")}`;
 
 const LINK = cn(TEXT_LINK, "font-semibold");
+const SIGN_IN_HREF = "/sign-in?next=/collection/import" as Route;
 
 /** `topdeck`: TopDeck.gg's decks count in the play rates the new-card check shows, so it is credited. */
 export function CollectionTool({ topdeck }: { topdeck: boolean }) {
@@ -460,37 +466,46 @@ export function CollectionTool({ topdeck }: { topdeck: boolean }) {
   return (
     <PageHero
       id="collection-import-heading"
-      heading="Import your collection"
-      aside="Bring the binder. We'll sort it."
+      heading={success ? <Landed text={success} /> : "Import your collection"}
+      {...(success ? {} : { aside: "Bring the binder. We'll sort it." })}
       vista={COLLECTION_VISTA}
+      slimArt
       intro={
         <>
-          <p>
-            Upload or paste a collection export from {EXPORT_SITES_TEXT}, or paste a link to a public Archidekt collection, and the deck
-            tool can suggest only cards you own.
-            {source.kind !== "loading" &&
-              (signedIn ? (
-                " It's saved to your account."
+          {/* Where the cards are kept, until there is a collection: its summary says it from then on. */}
+          {!hasCollection && (
+            // It holds its place until this browser and the account have been read, so nothing moves when they have.
+            <p className={cn("text-sm", source.kind === "loading" && "invisible")}>
+              {signedIn ? (
+                "Your cards are saved to your account."
               ) : (
                 <>
-                  {" "}
-                  It stays in this browser for {BROWSER_COLLECTION_DAYS} days.{" "}
-                  <Link href="/sign-in?next=/collection/import" className={LINK}>
+                  Your cards stay in this browser for {BROWSER_COLLECTION_DAYS} days.{" "}
+                  <Link href={SIGN_IN_HREF} className={LINK}>
                     Sign in
                   </Link>{" "}
-                  to save it to your account instead.
+                  to keep them.
                 </>
-              ))}
-          </p>
+              )}
+            </p>
+          )}
           {source.kind === "browser" && (
             <CollectionSummary
               totals={collectionTotals(source.collection)}
               note={
-                !source.signedIn
-                  ? `Imported ${day(source.collection.importedAt)}. Saved in this browser until ${day(source.collection.expiresAt)}.`
-                  : source.moveFailed
-                    ? "Couldn't move it to your account yet. It stays in this browser, and the next visit tries again."
-                    : "Moving it to your account…"
+                !source.signedIn ? (
+                  <>
+                    Saved in this browser until {day(source.collection.expiresAt)}.{" "}
+                    <Link href={SIGN_IN_HREF} className={LINK}>
+                      Sign in
+                    </Link>{" "}
+                    to keep it.
+                  </>
+                ) : source.moveFailed ? (
+                  "Couldn't move it to your account yet. It stays in this browser, and the next visit tries again."
+                ) : (
+                  "Moving it to your account…"
+                )
               }
               unmatched={{ lines: source.collection.unmatched, count: source.collection.unmatchedCount }}
               success={success}
@@ -690,6 +705,35 @@ function pendingNote({ totals, failed }: PendingMove): string {
     : `${cards} ${totals.totalQuantity === 1 ? "is" : "are"} still moving into it and aren't counted here yet.`;
 }
 
+/**
+ * What an import did, as the page's heading, with its check landing: past its size, then settled, as Deck stats' checks
+ * do. The form is at the foot of the page, so the news scrolls into view when it is off screen.
+ */
+function Landed({ text }: { text: string }) {
+  const line = useRef<HTMLSpanElement>(null);
+  const reduceMotion = useReducedMotion() ?? false;
+  useEffect(() => {
+    line.current?.scrollIntoView({ block: "nearest", behavior: reduceMotion ? "auto" : "smooth" });
+    // Once per import, whatever the motion setting does later.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return (
+    // The margins keep it clear of the window's top and the ways on under it in view.
+    <span ref={line} className="flex scroll-mt-24 scroll-mb-72 items-center gap-2">
+      <motion.span
+        aria-hidden
+        className="shrink-0"
+        initial={reduceMotion ? false : { opacity: 0, scale: RING_CHECK_GROW[0] }}
+        animate={{ opacity: 1, scale: reduceMotion ? 1 : RING_CHECK_GROW }}
+        transition={{ duration: reduceMotion ? 0 : CHECK_LAND_S, ease: "easeOut" }}
+      >
+        <CircleCheck className="size-8 text-success" />
+      </motion.span>
+      {text}
+    </span>
+  );
+}
+
 function CollectionSummary({
   totals,
   note,
@@ -699,7 +743,7 @@ function CollectionSummary({
   children,
 }: {
   totals: Pick<CollectionTotals, "uniqueCards" | "totalQuantity">;
-  note: string;
+  note: ReactNode;
   unmatched: Unmatched | null;
   success: string | null;
   next: string | null;
@@ -709,13 +753,19 @@ function CollectionSummary({
   // Where an import goes on to: back to the deck the player came from, else on to what the cards can build.
   const nextPath = next === null ? null : safeNextPath(next, "/upgrade");
   const deckHref = success && nextPath !== null && nextPath !== DISCOVER_HREF ? (nextPath as Route) : null;
+  // The way on takes focus, so Enter carries on from an import that `success` announces. Each import clears it first.
+  const wayOn = useRef<HTMLAnchorElement>(null);
+  useEffect(() => {
+    if (success) wayOn.current?.focus({ preventScroll: true });
+  }, [success]);
   return (
     <section aria-labelledby="collection-summary" className="flex flex-col gap-4 border-t border-seam pt-4">
       <h2 id="collection-summary" className="sr-only">
         Saved collection
       </h2>
+      {/* On screen it is the page's heading (`Landed`). */}
       {success && (
-        <p role="status" className="font-semibold">
+        <p role="status" className="sr-only">
           {success}
         </p>
       )}
@@ -750,21 +800,28 @@ function CollectionSummary({
           confirmation. */}
       <div className="flex flex-wrap items-center gap-2">
         {deckHref && (
-          <Link href={deckHref} className={SEAL_BUTTON}>
+          <Link ref={wayOn} href={deckHref} className={`${SEAL_BUTTON} max-sm:w-full`}>
             Back to your deck
           </Link>
         )}
         {success && (
-          <Link href={DISCOVER_HREF as Route} className={deckHref ? SEAL_OUTLINE_BUTTON : SEAL_BUTTON}>
+          <Link
+            {...(deckHref ? {} : { ref: wayOn })}
+            href={DISCOVER_HREF as Route}
+            className={`${deckHref ? SEAL_OUTLINE_BUTTON : SEAL_BUTTON} max-sm:w-full`}
+          >
             See what you can build
           </Link>
         )}
-        <Link href="/collection" className={success ? SEAL_OUTLINE_BUTTON : SEAL_BUTTON}>
+        <Link href="/collection" className={`${success ? SEAL_OUTLINE_BUTTON : SEAL_BUTTON} max-sm:flex-1`}>
           Browse your collection
         </Link>
-        <Link href="/upgrade" className={buttonVariants({ size: "lg", variant: "outline" })}>
-          Use in the deck tool
-        </Link>
+        {/* A player on the way to Discover came for that, not for a deck they already have. */}
+        {!(success && nextPath === DISCOVER_HREF) && (
+          <Link href="/upgrade" className={buttonVariants({ size: "lg", variant: "outline" })}>
+            Use in the deck tool
+          </Link>
+        )}
       </div>
       {children}
     </section>

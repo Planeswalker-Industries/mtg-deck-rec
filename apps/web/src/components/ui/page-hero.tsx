@@ -23,7 +23,8 @@ export function PageHero({
 }: {
   /** The heading's id, for the section's accessible name. */
   id: string;
-  heading: string;
+  /** The title, or what became of it (an import that is done). */
+  heading: ReactNode;
   /** The buddy's voice, one short line in `font-drama` under the heading. Omitted, the heading stands alone. */
   aside?: string;
   /** What the screen does, and any notes (a restored deck, the collection). */

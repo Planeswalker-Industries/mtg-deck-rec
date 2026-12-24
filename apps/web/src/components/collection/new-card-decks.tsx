@@ -44,7 +44,7 @@ export function NewCardDecks({ newCards, topdeck }: { newCards: NewCards; topdec
   return (
     <section aria-labelledby="new-card-decks" className="flex flex-col gap-3 border-t border-seam pt-4 text-foreground">
       <h2 id="new-card-decks" className={SUBSECTION_TITLE}>
-        Could your new cards improve your decks?
+        New cards for your decks
       </h2>
       {decks === "failed" ? (
         <div className="flex flex-wrap items-center gap-2">
@@ -55,7 +55,7 @@ export function NewCardDecks({ newCards, topdeck }: { newCards: NewCards; topdec
         </div>
       ) : (
         <>
-          <p className="text-sm text-muted-foreground">Compares the cards you just added with this deck&apos;s weakest cards.</p>
+          <p className="text-sm text-muted-foreground">Checks the cards you just added against a deck&apos;s least played ones.</p>
           <ul className="flex flex-col">
             {decks.map((deck) => (
               <DeckCheck key={deck.id} deck={deck} newCards={newCards} topdeck={topdeck} />
