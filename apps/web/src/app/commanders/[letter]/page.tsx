@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { cn } from "cn";
-import { DeckSources } from "@/components/cards/deck-sources";
+import { SourceLinks } from "@/components/cards/deck-sources";
 import { commandersLetterHref, indexLetterLabel, LetterIndex } from "@/components/commanders/letter-index";
 import { ColorIdentity } from "@/components/deck/color-identity";
 import { Sheet, SHEET_STACK } from "@/components/ui/sheet";
@@ -99,7 +99,7 @@ async function LetterDetails({ params }: Pick<PageProps<"/commanders/[letter]">,
       </Sheet>
       <Sheet as="footer" padding="note" className="text-xs text-muted-foreground">
         <p>
-          <DeckSources topdeck={credits.topdeck} />
+          Decks: <SourceLinks topdeck={credits.topdeck} />
         </p>
       </Sheet>
     </div>

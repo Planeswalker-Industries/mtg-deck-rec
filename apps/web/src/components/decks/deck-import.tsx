@@ -187,8 +187,11 @@ function DeckImportSession({ signedIn, resumeSave }: { signedIn: boolean; resume
           id="deck-import-heading"
           heading="Import a deck"
           slimArt
-          aside="Bring a deck you already play."
-          intro={<p className="max-sm:hidden">Paste a list, upload a file, or paste a link to a public deck on {LINK_SITES_TEXT}.</p>}
+          intro={
+            <p data-wide-only className="max-sm:hidden">
+              Links to public decks on {LINK_SITES_TEXT} work too.
+            </p>
+          }
         >
           <form
             className="flex flex-col gap-3"

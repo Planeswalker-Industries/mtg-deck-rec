@@ -389,13 +389,14 @@ function ArtPicker({
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
       {/* No card takes the focus on opening: its ring would read as the one picked. */}
-      <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-2xl" onOpenAutoFocus={(e) => e.preventDefault()}>
+      <DialogContent
+        className="max-h-[85dvh] overflow-y-auto sm:max-w-2xl"
+        onOpenAutoFocus={(e) => e.preventDefault()}
+        {...(fallback ? {} : { "aria-describedby": undefined })}
+      >
         <DialogHeader>
           <DialogTitle>Header art</DialogTitle>
-          <DialogDescription>
-            Pick a commander from your collection; its art heads the page.
-            {fallback && ` Until you pick, it's your most valuable commander, ${displayName(fallback.catalogCard)}.`}
-          </DialogDescription>
+          {fallback && <DialogDescription>Default: {displayName(fallback.catalogCard)}, your most valuable commander.</DialogDescription>}
         </DialogHeader>
         {commanders.length === 0 ? (
           <p className="text-muted-foreground">Your collection has no commanders yet.</p>

@@ -72,12 +72,7 @@ async function SavedDecks() {
       <div className="flex flex-col items-center gap-4 text-center sm:flex-row sm:text-left">
         {/* An empty stack, the card back where a commander would lean: what a saved deck will look like here. */}
         <DeckStack cardSrc={CARD_BACK_SRC} className="w-40 shrink-0 opacity-70 grayscale" />
-        <div>
-          <h2 className={SECTION_TITLE}>No decks saved yet.</h2>
-          <p className="mt-2 max-w-prose text-muted-foreground">
-            Import a deck you already play, or build one from a commander. Save it and it shows up here.
-          </p>
-        </div>
+        <h2 className={SECTION_TITLE}>No decks saved yet.</h2>
       </div>
     );
   }

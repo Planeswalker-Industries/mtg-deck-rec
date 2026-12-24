@@ -380,7 +380,7 @@ test("puts the last decklist back in the box without analyzing it, and remembers
   await expect(resume).toBeHidden();
   const box = page.getByRole("textbox", { name: "Decklist" });
   await expect(box).not.toHaveValue("", { timeout: 30_000 });
-  const note = page.getByText("Your last decklist is back in the box.");
+  const note = page.getByText("Your last decklist is still here.");
   await expect(note).toBeVisible();
   await expect(recs).toBeHidden();
 
@@ -409,7 +409,7 @@ test("puts the last decklist back in the box without analyzing it, and remembers
   await page.getByRole("button", { name: "Edit decklist" }).click();
   await page.getByRole("button", { name: "Clear" }).click();
   await expect(box).toHaveValue("");
-  await expect(page.getByText("Your last decklist is back in the box.")).toBeHidden();
+  await expect(page.getByText("Your last decklist is still here.")).toBeHidden();
 });
 
 test("asks whether to carry on with the last deck: yes analyzes it, no starts a new one", async ({ page }) => {

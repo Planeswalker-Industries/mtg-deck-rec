@@ -1,12 +1,10 @@
-import { TEXT_LINK } from "@/lib/constants";
+import { TopDeckLink } from "@/components/cards/deck-sources";
 
+/** The credit TopDeck.gg's terms ask for, where its tournament decks set the numbers shown. */
 export function TopDeckCredit() {
   return (
     <p className="text-xs text-muted-foreground">
-      Tournament data from{" "}
-      <a href="https://topdeck.gg/" target="_blank" rel="noreferrer" className={TEXT_LINK}>
-        TopDeck.gg
-      </a>
+      Decks: <TopDeckLink />
     </p>
   );
 }

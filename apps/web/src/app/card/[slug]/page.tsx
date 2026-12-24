@@ -26,7 +26,7 @@ import { AFFILIATE_DISCLOSURE, TEXT_LINK, LABEL_TITLE, PAGE_TITLE, SECTION_TITLE
 import { affiliateOn, tcgplayerCardPage } from "@/lib/affiliate";
 import { CardBuy } from "@/components/cards/card-buy";
 import { PriceLink } from "@/components/cards/price-link";
-import { DeckSources } from "@/components/cards/deck-sources";
+import { SourceLinks } from "@/components/cards/deck-sources";
 import { Sheet, SHEET_STACK } from "@/components/ui/sheet";
 import { PageLoading } from "@/components/ui/page-loading";
 
@@ -231,7 +231,7 @@ async function CardDetails({ params }: Pick<PageProps<"/card/[slug]">, "params">
       <Sheet as="footer" padding="note" className="flex flex-col gap-1 text-xs text-muted-foreground">
         {affiliateOn() && <p>{AFFILIATE_DISCLOSURE}</p>}
         <p>
-          <DeckSources topdeck={credits.topdeck} />
+          Decks: <SourceLinks topdeck={credits.topdeck} />
         </p>
       </Sheet>
     </article>

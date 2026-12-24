@@ -63,7 +63,10 @@ export function PageHero({
               </span>
             )}
           </h1>
-          {intro && <div className="flex flex-col gap-3 text-muted-foreground">{intro}</div>}
+          {/* A line kept off phones (`data-wide-only`) leaves no gap there when it is the only one. */}
+          {intro && (
+            <div className="flex flex-col gap-3 text-muted-foreground max-sm:has-[>[data-wide-only]:only-child]:hidden">{intro}</div>
+          )}
         </div>
         <div className="border-t border-seam pt-6">{children}</div>
       </div>
