@@ -384,7 +384,13 @@ export function ReviewPhase({
           with its own Buy in the seal's place.
         */}
         {offerUpgrades && journey.workingContext && (
-          <Upgrades context={journey.workingContext} onBuy={onBuy} saved={buySaved} className="border-t border-seam pt-3" />
+          <Upgrades
+            placement="finishUpgrades"
+            context={journey.workingContext}
+            onBuy={onBuy}
+            saved={buySaved}
+            className="border-t border-seam pt-3"
+          />
         )}
         {toBuy && (
           <BuyButtons

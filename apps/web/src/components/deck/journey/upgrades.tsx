@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { RecContext, UpgradeSuggestion } from "@mtg/core/contract";
 import { isTournament } from "@mtg/core/commander";
-import { cartLines, shoppingList } from "@mtg/core/shop";
+import { cartLines, shoppingList, type BuyPlacement } from "@mtg/core/shop";
 import { useShownPrices } from "@/lib/shown-prices";
 import { cn } from "cn";
 import { BuyButtons, type BuySaveState } from "@/components/decks/buy-buttons";
@@ -22,12 +22,15 @@ import { SECTION_TITLE } from "@/lib/constants";
  */
 export function Upgrades({
   context,
+  placement,
   onBuy,
   saved,
   className,
 }: {
   /** The round's context, the deck as it stands: collection, bracket, budget left and stat choices. */
   context: RecContext;
+  /** The page these upgrades sit on, for their TCGplayer links. */
+  placement: BuyPlacement;
   /** Called as the cart opens: saves the deck as it stands (without the upgrades) for a signed-in player. */
   onBuy: () => void;
   saved: BuySaveState;
@@ -78,7 +81,7 @@ export function Upgrades({
         {list.unpriced > 0 && <span className="text-muted-foreground"> · {list.unpriced} unpriced</span>}
       </p>
       <BuyButtons
-        placement="finishUpgrades"
+        placement={placement}
         lines={buyLines}
         onBuy={onBuy}
         saved={saved}
