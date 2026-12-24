@@ -1,6 +1,15 @@
-import type { AddSuggestion, CardSummary, CorpusEvidence, CutSuggestion, DeckCombo, SwapResult, UpgradeSuggestion } from '../contract';
+import type {
+  AddSuggestion,
+  Bracket,
+  CardSummary,
+  CorpusEvidence,
+  CutSuggestion,
+  DeckCombo,
+  SwapResult,
+  UpgradeSuggestion,
+} from '../contract';
 import { PLAY_MARK_MIN_SHARE } from '../journey/compare';
-import { isSweeper, type TagsOf } from '../journey/coverage';
+import { isSweeper, REMOVAL_ROLE_ID, type TagsOf } from '../journey/coverage';
 import type { StatLine } from '../journey/deck-tally';
 import { comparablePlayRates } from '../journey/impact';
 import { cardCategory, isFrontLand } from '../scoring/add';
@@ -99,21 +108,67 @@ export interface PlayedUpgradesResult {
 
 /**
  * The deck cards no upgrade takes out: the pieces of its combos, and every card among the cut suggestions that is mass
- * removal, told as Review's removal coverage tells it (the `sweeper` tag). Null while a cut card's tags aren't loaded,
- * since none could then be called safe to take out.
+ * removal, told as Review's removal coverage tells it (the `sweeper` tag), or fills the Removal role. One removal card
+ * doesn't answer what another does, so none stands in for one. Null while a cut card's tags aren't loaded, since none
+ * could then be called safe to take out.
  */
 export function keptCards(
   combos: readonly Pick<DeckCombo, 'pieceIds'>[],
   cuts: readonly CutSuggestion[],
   tagsOf: TagsOf,
+  deckRoles: Readonly<Record<number, readonly string[]>>,
 ): Set<number> | null {
   const kept = new Set<number>(combos.flatMap((combo) => combo.pieceIds));
   for (const { card } of cuts) {
     const tags = tagsOf(card.id);
     if (tags === undefined) return null;
-    if (isSweeper(tags)) kept.add(card.id);
+    if (isSweeper(tags) || deckRoles[card.id]?.includes(REMOVAL_ROLE_ID)) kept.add(card.id);
   }
   return kept;
+}
+
+/** Why a set of upgrades doesn't hold together. */
+export type UpgradeSetProblem = 'bracket' | 'combo' | 'role';
+
+/** What the check reads of a deck: its analysis and its Deck stats lines for the tracked roles. */
+export interface UpgradeDeck {
+  estimatedBracket: Bracket;
+  combos: readonly Pick<DeckCombo, 'id' | 'minBracket' | 'alsoNeeded'>[];
+  roles: readonly Pick<StatLine, 'key' | 'value' | 'target'>[];
+}
+
+/**
+ * What the deck with every upgrade of a set applied gets wrong that the set must answer for: it is above the asked
+ * bracket, it completes a combo that bracket forbids (one with template pieces can't be told complete), or a tracked
+ * role is under its target, as shown, that wasn't before. Null when the set holds.
+ */
+export function upgradeSetProblem(bracket: Bracket, before: UpgradeDeck, after: UpgradeDeck): UpgradeSetProblem | null {
+  if (after.estimatedBracket > bracket) return 'bracket';
+  const had = new Set(before.combos.map((c) => c.id));
+  if (after.combos.some((c) => c.minBracket > bracket && c.alsoNeeded.length === 0 && !had.has(c.id))) return 'combo';
+  const under = (line: { value: number; target: number }) => line.value < Math.round(line.target);
+  const wasUnder = new Set(before.roles.filter(under).map((line) => line.key));
+  return after.roles.some((line) => under(line) && !wasUnder.has(line.key)) ? 'role' : null;
+}
+
+/**
+ * The largest part of `upgrades` that holds together: the set is checked whole, and while it fails the pair with the
+ * lowest score (the later of equals) is dropped and the rest checked again. `problemOf` answers undefined when the deck
+ * couldn't be read, and then nothing is known to hold: null.
+ */
+export async function upgradesThatHold(
+  upgrades: readonly PlayedUpgrade[],
+  problemOf: (set: readonly PlayedUpgrade[]) => Promise<UpgradeSetProblem | null | undefined>,
+): Promise<PlayedUpgrade[] | null> {
+  const left = [...upgrades];
+  while (left.length > 0) {
+    const problem = await problemOf(left);
+    if (problem === undefined) return null;
+    if (problem === null) return left;
+    const lowest = left.reduce((low, u, i) => (u.score <= left[low]!.score ? i : low), 0);
+    left.splice(lowest, 1);
+  }
+  return left;
 }
 
 /** A play rate counted over the commander's own decks, with enough of them to say. */
@@ -153,7 +208,7 @@ function playedMore(incoming: CorpusEvidence, outgoing: CorpusEvidence): boolean
  * total, with the commander's own play rate. Out: a cut suggestion that isn't a land (no land comes in to take its
  * place) or a kept card, with its own rate, never used twice; the same card category first, then the weakest. A pair
  * stands only when the decks play the incoming card more often (`playedMore`) and, where the outgoing card fills tracked
- * roles the deck isn't over its target for, the incoming card fills one of them.
+ * roles the deck isn't over its target for, the incoming card fills every one of them.
  */
 function upgradePairs(input: PlayedUpgradesInput, gates: UpgradeGates): PlayedUpgrade[] {
   const open = input.cuts.filter((c) => {
@@ -167,7 +222,7 @@ function upgradePairs(input: PlayedUpgradesInput, gates: UpgradeGates): PlayedUp
   const rolesOut = (c: CutSuggestion) => input.deckRoles[c.card.id] ?? [];
   const keepsRole = (incoming: CardSummary, c: CutSuggestion) => {
     const needed = rolesOut(c).filter((role) => (surplus.get(role) ?? 0) <= 0);
-    return needed.length === 0 || needed.some((role) => incoming.roles?.includes(role));
+    return needed.every((role) => incoming.roles?.includes(role));
   };
   const pairs: PlayedUpgrade[] = [];
   let gameChangerIn = false;

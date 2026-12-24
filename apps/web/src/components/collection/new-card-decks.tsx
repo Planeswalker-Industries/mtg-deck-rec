@@ -135,7 +135,7 @@ function Swaps({ read, code, topdeck, onRetry }: { read: NewCardRead; code: stri
   const cutIds = useMemo(() => cuts.map((s) => s.card.id), [cuts]);
   const { tagsOf, error: tagsError } = useCardTagsRequest(cutIds);
   const upgrades = useMemo(() => {
-    const keep = keptCards(analysis.combos, cuts, tagsOf);
+    const keep = keptCards(analysis.combos, cuts, tagsOf, analysis.cardRoles);
     if (!keep) return null;
     const limits = analysis.statTargets?.bracketLimits;
     return playedUpgrades({
