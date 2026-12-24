@@ -57,7 +57,6 @@ export function UpgradeCart({
         <span className="font-mono">{formatUsd(list.totalUsd)}</span>
         <span className="text-xs text-muted-foreground">{asOfSuffix(list.asOf)}</span>
         {list.unpriced > 0 && <span className="text-muted-foreground"> · {list.unpriced} unpriced</span>}
-        {capped && <span className="block text-xs text-muted-foreground">TCGplayer estimates; a store&apos;s own total can differ.</span>}
       </p>
       <BuyButtons
         placement={placement}

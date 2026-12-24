@@ -10,8 +10,17 @@ import type {
   OracleId,
   SwapResult,
 } from '../contract';
-import { SWEEPER_TAG_ID } from '../journey/coverage';
-import { keptCards, pickUpgrades, playedUpgrades, type PlayedUpgradesInput } from './upgrades';
+import { REMOVAL_ROLE_ID, SWEEPER_TAG_ID } from '../journey/coverage';
+import {
+  keptCards,
+  pickUpgrades,
+  playedUpgrades,
+  upgradeSetProblem,
+  upgradesThatHold,
+  type PlayedUpgrade,
+  type PlayedUpgradesInput,
+  type UpgradeDeck,
+} from './upgrades';
 
 const AS_OF = '2026-11-15T00:00:00Z' as IsoDateTime;
 
@@ -143,6 +152,12 @@ describe('playedUpgrades', () => {
     expect(pairs([add(1, 0.9)], [cut(10)], undefined, 5, { ...roles, surplus: { ramp: 1 } })).toEqual(['Out10>In1']);
   });
 
+  it('needs every role the outgoing card fills that the deck has none to spare of', () => {
+    const both = { deckRoles: { 10: ['ramp', 'draw'] } };
+    expect(pairs([ramp(1)], [cut(10)], undefined, 5, both)).toEqual([]);
+    expect(pairs([ramp(1)], [cut(10)], undefined, 5, { ...both, surplus: { draw: 1 } })).toEqual(['Out10>In1']);
+  });
+
   it('spends a spare card of a role once', () => {
     const extra = { deckRoles: { 10: ['ramp'], 11: ['ramp'] }, surplus: { ramp: 1 } };
     expect(pairs([add(1, 0.9), add(2, 0.8)], [cut(10), cut(11)], undefined, 5, extra)).toEqual(['Out10>In1']);
@@ -191,7 +206,7 @@ describe('playedUpgrades', () => {
   it('keeps a sweeper even when the deck has removal to spare', () => {
     const tags = (id: number) => (id === 10 ? [{ id: SWEEPER_TAG_ID, slug: 'sweeper', label: 'sweeper' }] : null);
     const cuts = [cut(10, 1), cut(11, 2)];
-    const keep = keptCards([], cuts, tags)!;
+    const keep = keptCards([], cuts, tags, {})!;
     const spare = { deckRoles: { 10: ['removal'] }, surplus: { removal: 3 } };
     expect(pairs([add(1, 0.9)], cuts, undefined, 5, spare)).toEqual(['Out10>In1']);
     expect(pairs([add(1, 0.9)], cuts, undefined, 5, { ...spare, keep })).toEqual(['Out11>In1']);
@@ -200,11 +215,54 @@ describe('playedUpgrades', () => {
 
   it("keeps combo pieces, and calls nothing safe until every cut card's tags are in", () => {
     const cuts = [cut(10), cut(11)];
-    expect([...keptCards([{ pieceIds: [11 as CardId] }], cuts, () => null)!]).toEqual([11]);
-    expect(keptCards([], cuts, (id) => (id === 10 ? null : undefined))).toBeNull();
+    expect([...keptCards([{ pieceIds: [11 as CardId] }], cuts, () => null, {})!]).toEqual([11]);
+    expect(keptCards([], cuts, (id) => (id === 10 ? null : undefined), {})).toBeNull();
+  });
+
+  it('never takes out a card that fills the removal role', () => {
+    expect([...keptCards([], [cut(10), cut(11)], () => null, { 10: [REMOVAL_ROLE_ID], 11: ['ramp'] })!]).toEqual([10]);
   });
 
   it('holds to the limit', () => {
     expect(pairs([add(1, 0.9), add(2, 0.7), add(3, 0.8)], cuts(), undefined, 2)).toEqual(['Out10>In1', 'Out11>In3']);
+  });
+});
+
+describe('upgradeSetProblem', () => {
+  const line = (value: number) => ({ key: 'ramp', value, target: 10 });
+  const deck = (over: Partial<UpgradeDeck> = {}): UpgradeDeck => ({ estimatedBracket: 3, combos: [], roles: [line(10)], ...over });
+  const combo = (minBracket: 2 | 4, alsoNeeded: string[] = []) => ({ id: 'c', minBracket, alsoNeeded });
+
+  it('passes a deck that stays in bounds', () => {
+    expect(upgradeSetProblem(3, deck(), deck({ combos: [combo(2)], roles: [line(11)] }))).toBeNull();
+  });
+
+  it('fails a deck above the asked bracket, or with a combo it forbids', () => {
+    expect(upgradeSetProblem(3, deck(), deck({ estimatedBracket: 4 }))).toBe('bracket');
+    expect(upgradeSetProblem(3, deck(), deck({ combos: [combo(4)] }))).toBe('combo');
+    expect(upgradeSetProblem(3, deck(), deck({ combos: [combo(4, ['A creature'])] }))).toBeNull();
+    expect(upgradeSetProblem(3, deck({ combos: [combo(4)] }), deck({ combos: [combo(4)] }))).toBeNull();
+  });
+
+  it('fails a role newly under its target, not one that already was', () => {
+    expect(upgradeSetProblem(3, deck(), deck({ roles: [line(9)] }))).toBe('role');
+    expect(upgradeSetProblem(3, deck({ roles: [line(8)] }), deck({ roles: [line(7)] }))).toBeNull();
+  });
+});
+
+describe('upgradesThatHold', () => {
+  const set = [0.9, 0.5, 0.7].map((score, i) => ({ score, card: card(i + 1, `C${i + 1}`) }) as PlayedUpgrade);
+  const names = (list: readonly PlayedUpgrade[] | null) => list?.map((u) => u.card.name) ?? null;
+
+  it('drops the lowest score until the set holds, one check at a time', async () => {
+    let checks = 0;
+    const held = await upgradesThatHold(set, async (left) => (++checks, left.length > 1 ? 'role' : null));
+    expect(names(held)).toEqual(['C1']);
+    expect(checks).toBe(3);
+  });
+
+  it('returns nothing when no part holds, and null when the deck cannot be read', async () => {
+    expect(await upgradesThatHold(set, async () => 'bracket')).toEqual([]);
+    expect(await upgradesThatHold(set, async () => undefined)).toBeNull();
   });
 });
