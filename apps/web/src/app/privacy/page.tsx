@@ -12,7 +12,7 @@ export const metadata: Metadata = {
   alternates: { canonical: "/privacy" },
 };
 
-const UPDATED = "23 December 2026";
+const UPDATED = "24 December 2026";
 
 // Boilerplate drafted 2026-09-21 from how the app actually stores data; the owner's decisions are the retention of a
 // deleted account's email (abuse prevention) and the use of submitted data (recommendations only, never sold). The
@@ -145,8 +145,9 @@ export default function PrivacyPage() {
           third-party script runs on our pages. Our TCGplayer links pass through the tracking link of Impact, the affiliate network
           TCGplayer uses, which credits the purchase to us. Our Mana Pool and Card Kingdom links go straight to those stores with our
           referral code in the link. Once you follow one, the store (and Impact, for TCGplayer) handles that visit under its own privacy
-          policy. A Buy link carries the cards you chose to buy, so the store can fill its cart, and nothing else: not your saved decks,
-          your collection or your account details.
+          policy. A Buy link carries the cards you chose to buy, so the store can fill its cart, and our referral details. A TCGplayer link
+          also carries a fixed label for the part of the site it sits on, such as a card page, so we can see which pages lead to purchases.
+          No link names your account, your visit, your collection or a saved deck.
         </p>
       </Section>
 

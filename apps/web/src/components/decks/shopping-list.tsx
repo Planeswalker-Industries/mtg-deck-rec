@@ -13,6 +13,7 @@ import { displayName } from "@/lib/cards";
 import { REMOVE_ARM_MS, SHOPPING_UNDO_MS, SECTION_TITLE, FOCUS_RING } from "@/lib/constants";
 import { asOfSuffix, formatAsOf, formatUsd } from "@/lib/format";
 import { cardCategoryLabel } from "@/lib/labels";
+import type { BuyPlacement } from "@mtg/core/shop";
 import { BuyButtons, type BuyLabel, type BuySaveState } from "./buy-buttons";
 import type { CartScope, ShoppingCart } from "./use-shopping-cart";
 
@@ -104,7 +105,7 @@ export function ShoppingList({
   partnerAction,
   onBuy,
   saved,
-  buy = true,
+  buy,
   foldAt,
 }: {
   title?: string;
@@ -129,8 +130,8 @@ export function ShoppingList({
   onBuy?: () => void;
   /** What became of that save. */
   saved?: BuySaveState;
-  /** Show Buy here; false where the page already leads with its own Buy and total (Finish). */
-  buy?: boolean;
+  /** Where this list's Buy sits; false where the page already leads with its own Buy and total (Finish). */
+  buy: BuyPlacement | false;
   /** From this many cards, open on the first group with "Show all" (Finish, where the Decklist repeats a long list). */
   foldAt?: number;
 }) {
@@ -259,7 +260,7 @@ export function ShoppingList({
   );
 
   const partner = folded ? partnerAction : undefined;
-  const showBuy = partner || (buy && buyLines.length > 0 && list.count > 0);
+  const showBuy = partner || (Boolean(buy) && buyLines.length > 0 && list.count > 0);
   // With no Buy and no note (Finish, everything priced) there is nothing to keep in view: no empty sticky band.
   const actions = (showBuy || list.unpriced > 0 || (folded && buyLabel && list.asOf)) && (
     // In Finish's aside (a scroll box from xl) Buy stays in view at its top while the lines scroll under it.
@@ -270,7 +271,9 @@ export function ShoppingList({
       */}
       {showBuy ? (
         <div className="flex flex-wrap items-start gap-2">
-          {buy && list.count > 0 && <BuyButtons lines={buyLines} onBuy={onBuy} saved={saved} seal={folded} label={buyLabel} />}
+          {buy && list.count > 0 && (
+            <BuyButtons placement={buy} lines={buyLines} onBuy={onBuy} saved={saved} seal={folded} label={buyLabel} />
+          )}
           {partner?.(false)}
         </div>
       ) : null}

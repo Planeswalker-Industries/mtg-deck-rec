@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { RecContext, UpgradeSuggestion } from "@mtg/core/contract";
 import { isTournament } from "@mtg/core/commander";
-import { cartLines, shoppingList } from "@mtg/core/shop";
+import { cartLines, shoppingList, type BuyPlacement } from "@mtg/core/shop";
 import { useShownPrices } from "@/lib/shown-prices";
 import { cn } from "cn";
 import { BuyButtons, type BuySaveState } from "@/components/decks/buy-buttons";
@@ -22,12 +22,15 @@ import { SECTION_TITLE } from "@/lib/constants";
  */
 export function Upgrades({
   context,
+  placement,
   onBuy,
   saved,
   className,
 }: {
   /** The round's context, the deck as it stands: collection, bracket, budget left and stat choices. */
   context: RecContext;
+  /** The page these upgrades sit on, for their TCGplayer links. */
+  placement: BuyPlacement;
   /** Called as the cart opens: saves the deck as it stands (without the upgrades) for a signed-in player. */
   onBuy: () => void;
   saved: BuySaveState;
@@ -77,7 +80,14 @@ export function Upgrades({
         <span className="text-xs text-muted-foreground">{asOfSuffix(list.asOf)}</span>
         {list.unpriced > 0 && <span className="text-muted-foreground"> · {list.unpriced} unpriced</span>}
       </p>
-      <BuyButtons lines={buyLines} onBuy={onBuy} saved={saved} seal className="max-sm:items-stretch max-sm:[&_a]:flex-1" />
+      <BuyButtons
+        placement={placement}
+        lines={buyLines}
+        onBuy={onBuy}
+        saved={saved}
+        seal
+        className="max-sm:items-stretch max-sm:[&_a]:flex-1"
+      />
       {/*
         Out beside In, as Changes lays a swap out: the deck card on the left, the card to buy for it on the right. The
         plates are one height, so each pair sits on one row.

@@ -377,7 +377,14 @@ export function ReviewPhase({
         */}
         {(toBuy || cart.fromCollection) && <CartTotal cart={cart} emptyText={nothingToBuy} />}
         {toBuy && (
-          <BuyButtons lines={cart.buyLines} onBuy={onBuy} saved={buySaved} seal className="max-sm:items-stretch max-sm:[&_a]:flex-1" />
+          <BuyButtons
+            placement="finish"
+            lines={cart.buyLines}
+            onBuy={onBuy}
+            saved={buySaved}
+            seal
+            className="max-sm:items-stretch max-sm:[&_a]:flex-1"
+          />
         )}
         {stale && (
           <p role="status" className="text-sm text-muted-foreground">

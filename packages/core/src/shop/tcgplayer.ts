@@ -1,5 +1,5 @@
 // TCGplayer links: product pages, search and Mass Entry carts, optionally wrapped in the owner's Impact tracking link
-// (`<base>?u=<encoded target>`). Pure: the web app passes in the tracking base it read from its environment.
+// (`<base>?u=<encoded target>&subId1=<placement>`). Pure: the web app passes in the tracking base it read from its environment.
 
 export const TCGPLAYER_ORIGIN = 'https://www.tcgplayer.com';
 /** Hosts Impact serves TCGplayer tracking links from: the vanity host and Impact's own. */
@@ -16,6 +16,24 @@ const MASS_ENTRY_SEPARATOR = '||';
 const VANITY_PATH = /^\/[A-Za-z0-9-]+\/?$/;
 /** A full Impact tracking link: account, ad and campaign ids. */
 const IMPACT_PATH = /^\/c\/\d+\/\d+\/\d+\/?$/;
+
+/**
+ * Where on the site a TCGplayer link sits, sent as Impact's `subId1` so the partner report shows which page a purchase
+ * came from. A fixed word per place in the code, letters and digits only (Impact's rule): never a player, session, deck,
+ * commander, card or anything typed.
+ */
+export const BUY_PLACEMENTS = [
+  'builtPage',
+  'finish',
+  'finishUpgrades',
+  'deckStats',
+  'saveDialog',
+  'savedDeck',
+  'cardPage',
+  'cardPageGrid',
+  'commanderPage',
+] as const;
+export type BuyPlacement = (typeof BUY_PLACEMENTS)[number];
 
 export interface CartLine {
   name: string;
@@ -44,9 +62,9 @@ export function trackingBase(raw: string | undefined | null): string | null {
   return `${url.origin}${path}`;
 }
 
-/** `target` wrapped in the tracking link, or `target` itself without one. */
-export function tcgplayerLink(target: string, base: string | null): string {
-  return base ? `${base}?u=${encodeURIComponent(target)}` : target;
+/** `target` wrapped in the tracking link and tagged with its placement, or `target` itself without a tracking link. */
+export function tcgplayerLink(target: string, base: string | null, placement: BuyPlacement): string {
+  return base ? `${base}?u=${encodeURIComponent(target)}&subId1=${placement}` : target;
 }
 
 export function productUrl(tcgplayerId: number): string {
@@ -89,6 +107,6 @@ export function splitByLength(lines: readonly CartLine[], toUrl: (lines: readonl
 }
 
 /** The lines as one or more outbound Mass Entry carts, each at most `maxChars` long (see `splitByLength`). */
-export function splitIntoCarts(lines: readonly CartLine[], base: string | null, maxChars: number): string[] {
-  return splitByLength(lines, (part) => tcgplayerLink(massEntryUrl(part), base), maxChars);
+export function splitIntoCarts(lines: readonly CartLine[], base: string | null, placement: BuyPlacement, maxChars: number): string[] {
+  return splitByLength(lines, (part) => tcgplayerLink(massEntryUrl(part), base, placement), maxChars);
 }

@@ -23,7 +23,7 @@ import { cardDescription, cardTitle } from "@/lib/seo-text";
 import { shareMetadata } from "@/lib/share-metadata";
 import { NOT_INDEXED } from "@/lib/server/indexing";
 import { AFFILIATE_DISCLOSURE, TEXT_LINK, LABEL_TITLE, PAGE_TITLE, SECTION_TITLE, UPGRADE_DECK_HREF } from "@/lib/constants";
-import { affiliateOn, cardBuyLink } from "@/lib/affiliate";
+import { affiliateOn, tcgplayerCardPage } from "@/lib/affiliate";
 import { CardBuy } from "@/components/cards/card-buy";
 import { PriceLink } from "@/components/cards/price-link";
 import { DeckSources } from "@/components/cards/deck-sources";
@@ -170,7 +170,7 @@ async function CardDetails({ params }: Pick<PageProps<"/card/[slug]">, "params">
                   cardId={card.id}
                   name={card.name}
                   price={card.price ?? null}
-                  tcgplayerHref={cardBuyLink(card.name, tcgplayerProductIds[card.id])}
+                  tcgplayerPage={tcgplayerCardPage(card.name, tcgplayerProductIds[card.id])}
                 />
               </li>
             </ul>
@@ -275,7 +275,15 @@ async function SimilarCards({ card, identityMask, name }: { card: CardSummary; i
                 ),
               }
             : {}),
-          footer: <PriceLink cardId={s.card.id} name={s.card.name} price={s.card.price} productId={tcgplayerProductIds[s.card.id]} />,
+          footer: (
+            <PriceLink
+              cardId={s.card.id}
+              name={s.card.name}
+              price={s.card.price}
+              productId={tcgplayerProductIds[s.card.id]}
+              placement="cardPageGrid"
+            />
+          ),
         };
       })}
     />
