@@ -464,8 +464,7 @@ test("a deck the collection fully supplies offers optional upgrades, read only w
   await totals.getByRole("button", { name: "Any" }).click();
   await expect(upgrades).toBeVisible({ timeout: RECS_WAIT_MS });
   await expect(upgrades.getByText(/^[\d,]+ of [\d,]+ decks$/).first()).toBeVisible();
-  // Whose decks were counted is said once, and what the prices leave out opens from the budget's label.
-  await expect(built.getByText(/^[\d,]+ Chulane decks/)).toBeVisible();
+  // What the prices leave out opens from the budget's label.
   await built.getByRole("button", { name: "Total budget" }).click();
   await expect(page.getByText(/before shipping and tax/)).toBeVisible();
   await page.keyboard.press("Escape");

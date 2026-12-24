@@ -26,7 +26,7 @@ export interface PairedCard {
   evidence: CorpusEvidence;
 }
 
-/** "170 of 232 decks", the count leading. Whose decks they are is said once, over the pairs. */
+/** "170 of 232 decks", the count leading. Whose decks they are is said over the list where the page does not already (the new-card check). */
 function DeckCount({ evidence }: { evidence: CorpusEvidence }) {
   // A pooled or thin count has no deck numbers to show.
   if (evidence.scope !== "commander" || evidence.pooled || evidence.limited || evidence.commanderDeckCount <= 0) {

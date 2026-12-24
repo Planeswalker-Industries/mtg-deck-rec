@@ -28,10 +28,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Tip } from "@/components/ui/tip";
 import { getApis } from "@/lib/api/client";
 import { useCardTagsRequest } from "@/lib/card-tags";
-import { commanderShortName, displayName } from "@/lib/cards";
+import { displayName } from "@/lib/cards";
 import { ADDS_PER_TYPE, FOCUS_RING, PHONE_HIT_AREA, SECTION_TITLE, TIP_TEXT } from "@/lib/constants";
 import { formatUsd } from "@/lib/format";
-import { formatDeckCount } from "@/lib/labels";
 import { deckStatsReport } from "../deck-stats/use-deck-stats";
 import { UpgradeCart } from "../journey/upgrades";
 import { upgradeContext } from "./upgrade-context";
@@ -75,8 +74,6 @@ export function OptionalUpgrades({
   const [opened, setOpened] = useState(false);
   const [budget, setBudget] = useState<UpgradeBudget>(DEFAULT_UPGRADE_BUDGET_USD);
   const [attempt, setAttempt] = useState(0);
-  /** How many of the commander's decks the swaps' counts are out of, at most: 0 until there are swaps. */
-  const [deckCount, setDeckCount] = useState(0);
   /** Answers by budget, so switching back reads nothing twice. A failure isn't kept. */
   const answers = useRef(new Map<UpgradeBudget, Promise<Answer>>());
   /** The deck with a set's swaps made, by the swaps, so a set is analyzed once. A failure isn't kept. */
@@ -84,7 +81,6 @@ export function OptionalUpgrades({
   const capUsd = budget === "any" ? undefined : budget;
   const asked = upgradeContext(context, result, capUsd);
   const cardCapUsd = context.budget?.cardCapUsd;
-  const commanderName = commanderShortName(result.commanderKey.commanders) || null;
 
   /** What is wrong with the deck once all of `set` is swapped in; undefined when it couldn't be read. */
   async function problemOf(set: readonly PlayedUpgrade[]): Promise<UpgradeSetProblem | null | undefined> {
@@ -144,18 +140,17 @@ export function OptionalUpgrades({
         {opened && (
           <div className={cn("mt-4", TABLE)}>
             <div className={BUDGET}>
-              {/* Whose decks the counts are of, once, on a row that is there anyway. */}
               <div className="flex flex-wrap items-baseline justify-between gap-x-3">
                 <p className="text-sm font-semibold">
                   <Tip content={budgetNote(capUsd !== undefined, cardCapUsd)} className={cn(TIP_TEXT, PHONE_HIT_AREA, "rounded-sm")}>
                     Total budget
                   </Tip>
                 </p>
-                <p className="flex items-baseline gap-x-3 text-sm text-muted-foreground">
-                  {deckCount > 0 &&
-                    (commanderName ? `${deckCount.toLocaleString("en-US")} ${commanderName} decks` : formatDeckCount(deckCount))}
-                  {topdeck && <TopDeckLink />}
-                </p>
+                {topdeck && (
+                  <p className="text-sm text-muted-foreground">
+                    <TopDeckLink />
+                  </p>
+                )}
               </div>
               <SegmentedControl
                 label="Total budget"
@@ -171,7 +166,6 @@ export function OptionalUpgrades({
               load={load}
               problemOf={problemOf}
               onRetry={() => setAttempt((n) => n + 1)}
-              onDeckCount={setDeckCount}
               deck={analysis && stats ? { analysis, stats } : analysis === null ? null : undefined}
               totalCapUsd={capUsd}
               onBuy={onBuy}
@@ -255,7 +249,6 @@ function PlayedUpgrades({
   load,
   problemOf,
   onRetry,
-  onDeckCount,
   deck,
   totalCapUsd,
   onBuy,
@@ -265,8 +258,6 @@ function PlayedUpgrades({
   problemOf: (set: readonly PlayedUpgrade[]) => Promise<UpgradeSetProblem | null | undefined>;
   /** Remounts the panel, which reads again whatever failed. */
   onRetry: () => void;
-  /** Told how many of the commander's decks were counted, once there are swaps to show. */
-  onDeckCount: (decks: number) => void;
   deck: ReadDeck;
   totalCapUsd: number | undefined;
   onBuy: () => void;
@@ -322,10 +313,6 @@ function PlayedUpgrades({
   }, [chosenKey]);
   const held = checked && checked.key === chosenKey ? checked.upgrades : undefined;
   const upgrades = useMemo(() => held ?? [], [held]);
-  useEffect(() => {
-    if (upgrades.length > 0)
-      onDeckCount(Math.max(...upgrades.flatMap((u) => [u.evidence.commanderDeckCount, u.targetEvidence.commanderDeckCount])));
-  }, [upgrades, onDeckCount]);
   /** The incoming cards the player has ticked to buy: none until they do. */
   const [ticked, setTicked] = useState<ReadonlySet<number>>(new Set());
   const picked = useMemo(() => upgrades.filter((u) => ticked.has(u.card.id)), [upgrades, ticked]);
