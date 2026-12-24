@@ -29,7 +29,7 @@ import { useShoppingCart } from "@/components/decks/use-shopping-cart";
 import { useShownPrices } from "@/lib/shown-prices";
 import { preparePowerOffer, type PowerOffer } from "./power-offer";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { TopDeckCredit } from "../topdeck-credit";
+import { TopDeckLink } from "@/components/cards/deck-sources";
 import { TournamentSwitch } from "../start-settings";
 import { Button } from "@/components/ui/button";
 import { ErrorText } from "@/components/ui/error-text";
@@ -69,7 +69,7 @@ import { OptionalUpgrades } from "./optional-upgrades";
 import { Sheet } from "@/components/ui/sheet";
 import { Tip } from "@/components/ui/tip";
 
-/** What the open slots panel says, inline from sm up and behind its (?) on phones. */
+/** What the open slots panel says, behind its (?). */
 const OPEN_SLOTS_HELP = "Your collection ran out of auto-includes. Hit Next Steps and we'll fill the missing pieces together.";
 
 /** What a budget build without a collection says when the budget couldn't fill the deck: the popup and the open slots' (?). */
@@ -90,13 +90,10 @@ const COLLECTION_SHORT_TITLE = "Insufficient Budget";
 const COLLECTION_SHORT_HELP = "Your current collection doesn't support this commander well. Increase your budget and try again.";
 
 /** What the overlay says while Next Steps or Save for Later opens the deck. */
-export const OPENING_COPY: Record<"upgrade" | "save", { label: string; detail: string }> = {
-  upgrade: { label: "Opening your deck", detail: "Reading the 100 cards and lining up upgrades. A few seconds." },
-  save: { label: "Opening the Deckbuilder", detail: "You'll name the deck next." },
+export const OPENING_COPY: Record<"upgrade" | "save", { label: string }> = {
+  upgrade: { label: "Opening your deck" },
+  save: { label: "Opening the Deckbuilder" },
 };
-
-/** Why Next Steps is worth a tap, in one line under the buttons (owner, 2026-12-14). */
-const NEXT_STEPS_LINE = "Some card scores are incredibly close — help us improve by making the final choices together!";
 
 /**
  * What a tournament Build (bracket 5 with the Tournament switch on) says when it reads under it, in place of the Sub Bracket warning (owner, 2026-12-14):
@@ -911,23 +908,10 @@ export function BuildView({
   const { request } = state;
   const fitting = request.list !== undefined;
   const commanderName = request.commanders.map((c) => c.name).join(" and ");
-  // A build from the collection needs no line: the summary below says how much of it is the player's.
-  const tagline = fitting
-    ? "Here's that list, made from your cards."
-    : state.status === "ready" && !state.fromCollection
-      ? "Here's a deck to start from."
-      : null;
   const header = (
     <CommanderPlate commanders={request.commanders}>
       <div className="flex min-h-32 flex-col justify-between gap-4 p-4 sm:min-h-40 sm:p-6">
-        <h1 className={`${PAGE_TITLE} max-w-xl text-(--wood-ink) text-on-art`}>
-          {commanderName}
-          {tagline && (
-            <span className="mt-1 block font-drama text-xl font-normal tracking-normal italic text-(--wood-ink)/85 sm:text-2xl">
-              {tagline}
-            </span>
-          )}
-        </h1>
+        <h1 className={`${PAGE_TITLE} max-w-xl text-(--wood-ink) text-on-art`}>{commanderName}</h1>
         <div className="flex flex-wrap items-center gap-2">
           <Select
             value={String(request.bracket)}
@@ -1014,8 +998,6 @@ export function BuildView({
             disabled={opening !== null}
           />
         )}
-        {/* The alert's power reading and tournament play's cards come from TopDeck.gg's tournament decks: its credit and link. */}
-        {(under || isTournament(request.bracket, request.competitive)) && <TopDeckCredit />}
         {request.list && fit && <p>{fitSummary(copies(request.list.entries), copies(fit.removed), copies(fit.added))}</p>}
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
           <p className={cn("flex items-center gap-2", request.list && "text-sm text-muted-foreground")}>
@@ -1041,6 +1023,8 @@ export function BuildView({
               broken={(stats?.bracket.limits ?? []).filter(limitOver).map(limitUseText)}
             />
           )}
+          {/* The alert's power reading and tournament play's cards come from TopDeck.gg's tournament decks: its credit. */}
+          {(under || isTournament(request.bracket, request.competitive)) && <TopDeckLink />}
         </div>
         {shortRoles.length > 0 && <RoleShortfalls lines={shortRoles} />}
         {collectionGaps.length > 0 && <CollectionGaps gaps={collectionGaps} onChoice={onChoice} disabled={opening !== null} />}
@@ -1101,19 +1085,11 @@ export function BuildView({
             </Button>
           </div>
         </div>
-        <p className="text-sm text-muted-foreground">{NEXT_STEPS_LINE}</p>
-        {!fromCollection &&
-          (collectionSetAside ? (
-            <p className="text-sm text-muted-foreground">This deck draws on every card, your collection set aside.</p>
-          ) : (
-            <p className="text-sm text-muted-foreground">
-              This deck draws on every card.{" "}
-              <Link href={collectionImportHref} className={cn(TEXT_LINK, "font-semibold")}>
-                Import your collection
-              </Link>{" "}
-              to build from the cards you own instead.
-            </p>
-          ))}
+        {!fromCollection && !collectionSetAside && (
+          <Link href={collectionImportHref} className={cn(TEXT_LINK, PHONE_HIT_AREA, "self-start text-sm font-semibold")}>
+            Import your collection
+          </Link>
+        )}
       </Sheet>
 
       {/* Only under a deck that is complete from the player's own cards: an offer, after the summary says it's ready. */}
@@ -1174,21 +1150,14 @@ export function BuildView({
       {(fromCollection || budgetShort) && open > 0 && (
         // The buy side is shelved. The slot it will fill stays visible, honestly empty.
         <Sheet as="aside" aria-labelledby="build-open-slots" padding="phoneBar">
-          {/* Phones keep the panel to its heading; what the slots mean waits behind the (?). */}
+          {/* What the slots mean waits behind the (?). */}
           <div className="flex items-center justify-between gap-2">
             <h2 id="build-open-slots" className="font-semibold max-sm:text-sm">
               {count(open, "open slot")}
             </h2>
             <Dialog>
               <DialogTrigger asChild>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  // A short budget's line is long for the panel, so it waits behind the (?) at every width.
-                  className={cn(PHONE_HIT_AREA, !budgetShort && "sm:hidden")}
-                  aria-label="What open slots mean"
-                >
+                <Button type="button" variant="ghost" size="icon" className={PHONE_HIT_AREA} aria-label="What open slots mean">
                   <CircleHelp aria-hidden />
                 </Button>
               </DialogTrigger>
@@ -1200,7 +1169,6 @@ export function BuildView({
               </DialogContent>
             </Dialog>
           </div>
-          {!budgetShort && <p className="mt-1 text-sm text-muted-foreground max-sm:hidden">{OPEN_SLOTS_HELP}</p>}
         </Sheet>
       )}
       <Sheet as="div" className="flex flex-col gap-3">

@@ -492,7 +492,12 @@ around it uses the shared language.
 - **One line under a control, the rest behind it.** Where several small lines would follow a control (a Buy's disclosure,
   shipping and tax, whose estimates), the one that must be seen stays, with a dotted underline (`Tip`, `TIP_TEXT`), and
   opens the others. What a player needs before acting is never behind it: an error, why nothing is recommended, what Buy
-  costs. A data credit stays in sight with its link; it can share a row (`DeckSources` with `short`).
+  costs.
+- **No sublines.** A line stays only if a player who has never seen the site would do something differently without it.
+  Nothing under a heading, a button or a count says again what it, or the layout, already shows, and it doesn't move into
+  a tip either. Bad: "Optional upgrades" over "Cards Gonti decks play that you don't own, with how many play each". Good:
+  "Upgrades" over the cards. What /privacy explains (sources, permissions) isn't repeated; TopDeck.gg, whose terms ask
+  for it, is a bare link (`TopDeckLink`) on a line that is already there.
 - Keep copy short: a meaningful heading, an action label a player recognises, plain feedback, the credits required.
   - Headings and buttons are a few words: "CUT Lands?", not "Make room with lands?".
   - A warning is a short title with its icon, then one line and the choices: "Insufficient budget".

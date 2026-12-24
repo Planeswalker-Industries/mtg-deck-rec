@@ -18,7 +18,7 @@ import {
 } from "@mtg/core/shop";
 import { PriceTag } from "@/components/cards/buy-price";
 import { SwapPair, SwapPairLoading } from "@/components/cards/swap-pair";
-import { DeckSources } from "@/components/cards/deck-sources";
+import { TopDeckLink } from "@/components/cards/deck-sources";
 import type { BuySaveState } from "@/components/decks/buy-buttons";
 import { Button } from "@/components/ui/button";
 import { ErrorText } from "@/components/ui/error-text";
@@ -31,6 +31,7 @@ import { useCardTagsRequest } from "@/lib/card-tags";
 import { commanderShortName, displayName } from "@/lib/cards";
 import { ADDS_PER_TYPE, FOCUS_RING, PHONE_HIT_AREA, SECTION_TITLE, TIP_TEXT } from "@/lib/constants";
 import { formatUsd } from "@/lib/format";
+import { formatDeckCount } from "@/lib/labels";
 import { deckStatsReport } from "../deck-stats/use-deck-stats";
 import { UpgradeCart } from "../journey/upgrades";
 import { upgradeContext } from "./upgrade-context";
@@ -74,6 +75,8 @@ export function OptionalUpgrades({
   const [opened, setOpened] = useState(false);
   const [budget, setBudget] = useState<UpgradeBudget>(DEFAULT_UPGRADE_BUDGET_USD);
   const [attempt, setAttempt] = useState(0);
+  /** How many of the commander's decks the swaps' counts are out of, at most: 0 until there are swaps. */
+  const [deckCount, setDeckCount] = useState(0);
   /** Answers by budget, so switching back reads nothing twice. A failure isn't kept. */
   const answers = useRef(new Map<UpgradeBudget, Promise<Answer>>());
   /** The deck with a set's swaps made, by the swaps, so a set is analyzed once. A failure isn't kept. */
@@ -135,44 +138,40 @@ export function OptionalUpgrades({
         <summary
           className={`${FOCUS_RING} flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 marker:content-none [&::-webkit-details-marker]:hidden`}
         >
-          <span className="flex flex-col gap-0.5">
-            <h2 className={SECTION_TITLE}>Optional upgrades</h2>
-            <span className="text-sm text-muted-foreground">
-              Cards {commanderName ? `${commanderName} decks` : "these decks"} play that you don&apos;t own, with how many play each.
-            </span>
-          </span>
+          <h2 className={SECTION_TITLE}>Upgrades</h2>
           <ChevronDown aria-hidden className="size-5 shrink-0 text-primary transition-transform group-open/upgrades:rotate-180" />
         </summary>
         {opened && (
           <div className={cn("mt-4", TABLE)}>
             <div className={BUDGET}>
-              {/* The credit shares the row: it stays in sight without a line of its own. */}
+              {/* Whose decks the counts are of, once, on a row that is there anyway. */}
               <div className="flex flex-wrap items-baseline justify-between gap-x-3">
                 <p className="text-sm font-semibold">
                   <Tip content={budgetNote(capUsd !== undefined, cardCapUsd)} className={cn(TIP_TEXT, PHONE_HIT_AREA, "rounded-sm")}>
-                    Total upgrade budget
+                    Total budget
                   </Tip>
                 </p>
-                <p className="text-xs text-muted-foreground">
-                  <DeckSources topdeck={topdeck} short />
+                <p className="flex items-baseline gap-x-3 text-sm text-muted-foreground">
+                  {deckCount > 0 &&
+                    (commanderName ? `${deckCount.toLocaleString("en-US")} ${commanderName} decks` : formatDeckCount(deckCount))}
+                  {topdeck && <TopDeckLink />}
                 </p>
               </div>
               <SegmentedControl
-                label="Total upgrade budget"
+                label="Total budget"
                 options={UPGRADE_BUDGETS.map((value) => ({ value, label: value === "any" ? "Any" : `$${value}` }))}
                 value={budget}
                 onChange={setBudget}
                 // As wide as the swaps under it on a phone, and as the purchase under it from `lg`.
                 className="w-full [&>button]:flex-1 sm:max-lg:w-fit"
               />
-              {/* Said where there is room to spare; on a phone each swap's own "Pick this swap" is enough. */}
-              <p className="mt-1 text-sm max-lg:hidden not-group-has-[li]/table:hidden">Pick the swaps to buy.</p>
             </div>
             <PlayedUpgrades
               key={`${budget}-${attempt}`}
               load={load}
               problemOf={problemOf}
               onRetry={() => setAttempt((n) => n + 1)}
+              onDeckCount={setDeckCount}
               deck={analysis && stats ? { analysis, stats } : analysis === null ? null : undefined}
               totalCapUsd={capUsd}
               onBuy={onBuy}
@@ -207,9 +206,9 @@ const TILE_FOOT = "mt-auto flex min-h-10 items-center justify-between gap-3 bord
  * From `lg` the swaps lie three across, and the third place of the first row holds the budget and, under it, the
  * purchase (`RECEIPT` leaves the budget its room): with five swaps the table is full. A single swap has them beside it.
  */
-const TABLE = "group/table flex flex-col gap-4 [--till:3] has-[li:only-child]:[--till:2] lg:grid lg:grid-cols-3";
+const TABLE = "flex flex-col gap-4 [--till:3] has-[li:only-child]:[--till:2] lg:grid lg:grid-cols-3";
 const BUDGET = "flex flex-col gap-1 lg:col-start-(--till) lg:row-start-1 lg:self-start lg:pl-4";
-const RECEIPT = "max-lg:contents lg:col-start-(--till) lg:row-start-1 lg:mt-34 lg:flex lg:flex-col lg:gap-3 lg:pl-4";
+const RECEIPT = "max-lg:contents lg:col-start-(--till) lg:row-start-1 lg:mt-24 lg:flex lg:flex-col lg:gap-3 lg:pl-4";
 /**
  * Below `lg` what is picked, its total and Buy stay at the foot of the window while the swaps scroll by, so a pick is
  * seen to count. Its height holds through each check.
@@ -221,7 +220,7 @@ const PICKED_BAR = cn(
 
 /** What the budget counts, behind its heading. */
 const budgetNote = (capped: boolean, cardCapUsd: number | undefined) =>
-  `For all the swaps together, ${capped ? "by TCGplayer's estimates " : ""}before shipping and tax.${cardCapUsd ? ` Up to ${formatUsd(cardCapUsd)} a card.` : ""} Your deck stays as it is.`;
+  `For all the swaps together, ${capped ? "by TCGplayer's estimates " : ""}before shipping and tax.${cardCapUsd ? ` Up to ${formatUsd(cardCapUsd)} a card.` : ""}`;
 
 /** Said when the deck couldn't be read, so nothing can be checked against its roles and combos. */
 const DECK_UNREAD = "Couldn't check the deck for upgrades. Try again in a moment.";
@@ -256,6 +255,7 @@ function PlayedUpgrades({
   load,
   problemOf,
   onRetry,
+  onDeckCount,
   deck,
   totalCapUsd,
   onBuy,
@@ -265,6 +265,8 @@ function PlayedUpgrades({
   problemOf: (set: readonly PlayedUpgrade[]) => Promise<UpgradeSetProblem | null | undefined>;
   /** Remounts the panel, which reads again whatever failed. */
   onRetry: () => void;
+  /** Told how many of the commander's decks were counted, once there are swaps to show. */
+  onDeckCount: (decks: number) => void;
   deck: ReadDeck;
   totalCapUsd: number | undefined;
   onBuy: () => void;
@@ -320,6 +322,10 @@ function PlayedUpgrades({
   }, [chosenKey]);
   const held = checked && checked.key === chosenKey ? checked.upgrades : undefined;
   const upgrades = useMemo(() => held ?? [], [held]);
+  useEffect(() => {
+    if (upgrades.length > 0)
+      onDeckCount(Math.max(...upgrades.flatMap((u) => [u.evidence.commanderDeckCount, u.targetEvidence.commanderDeckCount])));
+  }, [upgrades, onDeckCount]);
   /** The incoming cards the player has ticked to buy: none until they do. */
   const [ticked, setTicked] = useState<ReadonlySet<number>>(new Set());
   const picked = useMemo(() => upgrades.filter((u) => ticked.has(u.card.id)), [upgrades, ticked]);
@@ -373,7 +379,7 @@ function PlayedUpgrades({
     );
   }
   return (
-    <section aria-label="Upgrades worth buying" className="contents">
+    <section aria-label="Swaps" className="contents">
       <ul aria-label="Upgrades" className={TILES}>
         {upgrades.map((u) => {
           const picked = ticked.has(u.card.id);

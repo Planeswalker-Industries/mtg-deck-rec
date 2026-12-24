@@ -34,24 +34,21 @@ export const metadata: Metadata = {
 };
 
 /** The three ways in. The collection path is the wax seal; the commander and decklist paths its brass-edged partners. */
-const STARTS: { label: string; sub: string; href: Route; icon: typeof Compass; seal: boolean }[] = [
+const STARTS: { label: string; href: Route; icon: typeof Compass; seal: boolean }[] = [
   {
     label: "Find My Decks",
-    sub: "From your collection!",
     href: DISCOVER_HREF as Route,
     icon: Library,
     seal: true,
   },
   {
     label: "Choose Commander",
-    sub: "Build by bracket or budget!",
     href: BUILD_DECK_HREF as Route,
     icon: Compass,
     seal: false,
   },
   {
     label: "Improve Decklist",
-    sub: "Paste a list for instant upgrades!",
     href: "/upgrade",
     icon: ScrollText,
     seal: false,
@@ -78,10 +75,7 @@ function StartButtons({ compact = false, className }: { compact?: boolean; class
               )}
             >
               <start.icon aria-hidden className="size-6 shrink-0" strokeWidth={1.5} />
-              <span className="flex min-w-0 flex-1 flex-col leading-tight">
-                <span className={SEAL_LABEL}>{start.label}</span>
-                <span className={cn("text-xs", start.seal ? "text-(--paper-recessed)" : "text-muted-foreground")}>{start.sub}</span>
-              </span>
+              <span className={cn(SEAL_LABEL, "min-w-0 flex-1 leading-tight")}>{start.label}</span>
               <ArrowRight aria-hidden className="size-4 shrink-0 transition-transform group-hover:translate-x-0.5" />
             </Link>
           </li>
@@ -124,9 +118,7 @@ function Hero() {
           <h1 id="hero" className={DISPLAY_TITLE}>
             What can you build <span className="block text-balance text-primary">with the cards you own?</span>
           </h1>
-          <p className="mt-3 max-w-md text-base text-muted-foreground md:text-lg">
-            Commander (EDH) decks from your Magic: The Gathering collection. No account needed.
-          </p>
+          <p className="mt-3 max-w-md text-base text-muted-foreground md:text-lg">Commander (EDH) decks. No account needed.</p>
 
           <StartButtons compact className="mt-6" />
         </div>
@@ -172,7 +164,6 @@ function Closing() {
   return (
     <Sheet padding="feature" className="max-w-2xl text-center sm:mx-auto sm:w-full">
       <h2 className={SECTION_TITLE}>You already bought the cards.</h2>
-      <p className="mt-1 font-drama text-xl text-muted-foreground italic">Let&apos;s build something awesome.</p>
       <StartButtons className="mt-6 text-left" />
     </Sheet>
   );

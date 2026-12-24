@@ -5,7 +5,7 @@ import Link from "next/link";
 import type { Route } from "next";
 import { cn } from "cn";
 import type { CommanderMatch, DiscoverResult } from "@mtg/core/contract";
-import { DeckSources } from "@/components/cards/deck-sources";
+import { TopDeckLink } from "@/components/cards/deck-sources";
 import type { CollectionSource } from "@/components/collection/use-collection-source";
 import { ShuffleDeck } from "@/components/deck/shuffle-deck";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -37,16 +37,14 @@ import { useDiscover, type DiscoverState } from "./use-discover";
 const FIRST_MATCHES = 6;
 
 const HEADING = "What can you build?";
-const ASIDE = "Let's see what's in the binder.";
 const SIGN_IN_HREF = `/sign-in?next=${encodeURIComponent(DISCOVER_HREF)}` as Route;
 
-/** Why the order isn't the count of cards owned: opened from the count of commanders compared. */
+/** Why the order isn't the count of cards owned: opened from the heading over the matches. */
 const HOW_RANKED = "Ranked by how many of the cards their decks favor you own, measured against chance.";
-const LEAD = "See which of your commanders your cards already suit.";
 
 /**
  * Discover: the commanders the visitor's collection suits. Until there are results, the page's opening sheet says what
- * it does (it is in the server's HTML) with the next step under it; with them, a short heading gives way to the list.
+ * so (it is in the server's HTML) with the next step under it; with them, a short heading gives way to the list.
  * `topdeck`: TopDeck.gg's tournament decks are counted, so it is credited.
  */
 export function Discover({ topdeck }: { topdeck: boolean }) {
@@ -67,7 +65,7 @@ function Opening({ state, retry }: { state: DiscoverState; retry: () => void }) 
   const client = useIsClient();
   const waiting = state.status === "loading" || state.status === "moving";
   return (
-    <PageHero id="discover-heading" heading={HEADING} aside={ASIDE} vista={COLLECTION_VISTA} slimArt intro={<p>{LEAD}</p>}>
+    <PageHero id="discover-heading" heading={HEADING} vista={COLLECTION_VISTA} slimArt>
       {waiting && (
         <>
           <Skeleton className="h-11 w-full sm:w-56" />
@@ -169,10 +167,19 @@ function Matches({ label, matches, focusAt }: { label: string; matches: readonly
   );
 }
 
-function Group({ heading, children }: { heading: string; children: ReactNode }) {
+/** `ranked`: how the order is made opens from the heading. */
+function Group({ heading, ranked = false, children }: { heading: string; ranked?: boolean; children: ReactNode }) {
   return (
     <Sheet padding="wide" className="flex flex-col gap-3">
-      <h2 className={SECTION_TITLE}>{heading}</h2>
+      <h2 className={SECTION_TITLE}>
+        {ranked ? (
+          <Tip content={HOW_RANKED} className={cn(TIP_TEXT, PHONE_HIT_AREA, "rounded-sm text-left")}>
+            {heading}
+          </Tip>
+        ) : (
+          heading
+        )}
+      </h2>
       {children}
     </Sheet>
   );
@@ -180,7 +187,7 @@ function Group({ heading, children }: { heading: string; children: ReactNode }) 
 
 function Results({ result, source, topdeck }: { result: DiscoverResult; source: CollectionSource; topdeck: boolean }) {
   const [all, setAll] = useState(false);
-  const { matches, built, considered } = result;
+  const { matches, built } = result;
   const shown = all ? matches : matches.slice(0, FIRST_MATCHES);
   // The server sends those that stand out first, so splitting keeps its order.
   const focusAt = all ? matches[FIRST_MATCHES]?.slug : undefined;
@@ -197,18 +204,16 @@ function Results({ result, source, topdeck }: { result: DiscoverResult; source: 
         <h1 id="discover-heading" className={PAGE_TITLE}>
           {HEADING}
         </h1>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-muted-foreground max-sm:justify-between">
-          <Tip content={HOW_RANKED} className={cn(TIP_TEXT, PHONE_HIT_AREA, "rounded-sm text-left")}>
-            {considered.toLocaleString("en-US")} of your commanders compared
-          </Tip>
+        <CollectionNote source={source} />
+        <div className="flex flex-wrap items-center gap-x-4">
           <Link href={DISCOVER_IMPORT_HREF} className={cn(TEXT_LINK, PHONE_HIT_AREA)}>
             Add cards
           </Link>
+          {topdeck && <TopDeckLink />}
         </div>
-        <CollectionNote source={source} />
       </Sheet>
       {standouts.length > 0 && (
-        <Group heading="Best matches">
+        <Group heading="Best matches" ranked>
           <Matches label="Best matches" matches={standouts} focusAt={focusAt} />
           {closest.length === 0 && more}
         </Group>
@@ -220,8 +225,7 @@ function Results({ result, source, topdeck }: { result: DiscoverResult; source: 
             {more}
           </Group>
         ) : (
-          <Group heading="No distinctive matches yet">
-            <p className="text-muted-foreground">These come closest.</p>
+          <Group heading="Closest matches" ranked>
             <Matches label="Closest matches" matches={closest} focusAt={focusAt} />
             {more}
           </Group>
@@ -231,12 +235,6 @@ function Results({ result, source, topdeck }: { result: DiscoverResult; source: 
           <Matches label="Commanders you've built" matches={built} />
         </Group>
       )}
-      {/* The deck counts are corpus data: its sources are credited wherever it shows. */}
-      <Sheet as="footer" padding="note" className="text-xs text-muted-foreground">
-        <p>
-          <DeckSources topdeck={topdeck} />
-        </p>
-      </Sheet>
     </div>
   );
 }

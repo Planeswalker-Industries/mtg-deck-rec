@@ -62,8 +62,7 @@ export function UpgradeCart({
       <p className="flex flex-wrap items-baseline gap-x-2 text-sm text-muted-foreground">
         <span className="font-mono text-xl text-foreground">{formatUsd(list.totalUsd)}</span>
         <span>
-          {capped ? `of $${budgetUsd}, TCGplayer estimate for ` : "estimated for "}
-          {list.count.toLocaleString("en-US")} {list.count === 1 ? "card" : "cards"}
+          {capped ? `of $${budgetUsd}, TCGplayer estimate` : "estimated"}
           {asOfSuffix(list.asOf)}
           {list.unpriced > 0 && ` · ${list.unpriced} unpriced`}
         </span>

@@ -475,7 +475,6 @@ export function CollectionTool({ topdeck }: { topdeck: boolean }) {
     <PageHero
       id="collection-import-heading"
       heading={success ? <Landed text={success} /> : "Import your collection"}
-      {...(success ? {} : { aside: "Bring the binder. We'll sort it." })}
       vista={COLLECTION_VISTA}
       slimArt
       landscapeArt={success !== null}
@@ -645,7 +644,7 @@ export function CollectionTool({ topdeck }: { topdeck: boolean }) {
           {leftOut && !importing && <ListsLeftOut leftOut={leftOut} onInclude={() => void includeLists(leftOut)} />}
           {hasCollection && (
             <fieldset disabled={importing} className="flex flex-col gap-2">
-              <legend className="mb-2 text-sm font-semibold">How to import</legend>
+              <legend className="sr-only">How to import</legend>
               <label className="flex min-h-11 items-center gap-2">
                 <input
                   type="radio"

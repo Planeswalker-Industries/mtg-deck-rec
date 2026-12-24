@@ -4,7 +4,7 @@ import { cn } from "cn";
 import { connection } from "next/server";
 import { TriangleAlert } from "lucide-react";
 import { Suspense, type ReactNode } from "react";
-import { DeckSources } from "@/components/cards/deck-sources";
+import { TopDeckLink } from "@/components/cards/deck-sources";
 import { CommanderPlate } from "@/components/cards/commander-plate";
 import { ColorIdentity } from "@/components/deck/color-identity";
 import { CommanderMatchItem } from "@/components/discover/commander-match";
@@ -46,7 +46,7 @@ export const metadata: Metadata = {
 };
 
 const MOCKS = process.env.NEXT_PUBLIC_USE_MOCKS === "1";
-/** Why the order isn't the count of cards in the example: opened from the count of commanders compared. */
+/** Why the order isn't the count of cards in the example: opened from the heading over the other matches. */
 const HOW_RANKED = "Ranked by how many of the cards their decks favor are in the example, measured against chance.";
 const FAILED = "The example can't be shown right now. Try again later, or import your own collection.";
 
@@ -61,10 +61,10 @@ function ImportButton({ quiet = false }: { quiet?: boolean }) {
 
 /** What the visitor is looking at, and which cards it used: the sets, each with its list on Scryfall. */
 function ExampleCards() {
-  if (MOCKS) return <p>What Discover finds with a handful of sample cards.</p>;
+  if (MOCKS) return <p>A handful of sample cards.</p>;
   return (
     <p>
-      What Discover finds with one copy of every card in{" "}
+      One copy of every card in{" "}
       {EXAMPLE_SETS.map((set, i) => (
         <span key={set.code}>
           {i > 0 && " and "}
@@ -72,8 +72,8 @@ function ExampleCards() {
             {set.name} ({set.code})
           </a>
         </span>
-      ))}{" "}
-      and nothing else.
+      ))}
+      .
     </p>
   );
 }
@@ -120,7 +120,7 @@ function Fact({ value, label }: { value: ReactNode; label: string }) {
 }
 
 /** The result first: the best-fit commander, what its build came to, and where it falls short. */
-function BestFit({ cardCount, build, short, deckCount }: Pick<DiscoverExample, "cardCount" | "build" | "short"> & { deckCount: number }) {
+function BestFit({ build, short, topdeck, deckCount }: Pick<DiscoverExample, "build" | "short" | "topdeck"> & { deckCount: number }) {
   const { commanders } = build.commanderKey;
   const { slots, filled, filledByValue, open } = build.feasibility;
   const nothingToBuy = open === 0 && filledByValue === 0;
@@ -140,8 +140,9 @@ function BestFit({ cardCount, build, short, deckCount }: Pick<DiscoverExample, "
               <ColorIdentity identity={commandersIdentity(commanders)} />
             </div>
           </CommanderPlate>
-          <p className="text-sm text-muted-foreground">
-            Picked from {cardCount.toLocaleString("en-US")} different cards. Compared with {formatDeckCount(deckCount)}.
+          <p className="flex items-baseline gap-x-3 text-sm text-muted-foreground">
+            From {formatDeckCount(deckCount)}
+            {topdeck && <TopDeckLink />}
           </p>
         </div>
         <div className="flex flex-col gap-4">
@@ -205,23 +206,20 @@ async function Results() {
       </Sheet>
     );
   }
-  const { cardCount, considered, matches, build, short, topdeck } = example;
+  const { matches, build, short, topdeck } = example;
   // The first match is the one built (`loadDiscoverExample`).
   const others = matches.slice(1);
   return (
     <>
-      <BestFit cardCount={cardCount} build={build} short={short} deckCount={matches[0]?.deckCount ?? 0} />
+      <BestFit build={build} short={short} topdeck={topdeck} deckCount={matches[0]?.deckCount ?? 0} />
       <ExampleDeck build={build} />
       {others.length > 0 && (
         <Sheet padding="wide" aria-labelledby="others-heading" className="flex flex-col gap-3">
           <h2 id="others-heading" className={SECTION_TITLE}>
-            Other matches
-          </h2>
-          <p className="text-sm text-muted-foreground">
             <Tip content={HOW_RANKED} className={cn(TIP_TEXT, PHONE_HIT_AREA, "rounded-sm text-left")}>
-              {considered.toLocaleString("en-US")} commanders compared
+              Other matches
             </Tip>
-          </p>
+          </h2>
           <ul aria-label="Other matches" className="grid items-start gap-x-8 gap-y-3 lg:grid-cols-3">
             {others.map((match) => (
               <CommanderMatchItem key={match.slug} match={match} example />
@@ -230,16 +228,8 @@ async function Results() {
         </Sheet>
       )}
       <Sheet padding="wide" className="flex flex-col gap-3">
-        <h2 className={SECTION_TITLE}>Now try it with yours</h2>
         <ImportButton />
       </Sheet>
-      {!MOCKS && (
-        <Sheet as="footer" padding="note" className="text-xs text-muted-foreground">
-          <p>
-            <DeckSources topdeck={topdeck} />
-          </p>
-        </Sheet>
-      )}
     </>
   );
 }

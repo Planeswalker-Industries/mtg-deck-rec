@@ -39,14 +39,12 @@ const VOICE = {
     signature: "Your cards these decks favor",
     holder: "You own",
     missing: (n: string) => `${n} popular cards you don't own`,
-    missingNote: "Optional. Build uses your own cards first.",
   },
   example: {
     averageDeck: "typical nonland cards in the example",
     signature: "Cards these decks favor",
     holder: "The example has",
     missing: (n: string) => `${n} popular cards outside the example`,
-    missingNote: null,
   },
 } as const;
 type Voice = (typeof VOICE)[keyof typeof VOICE];
@@ -97,7 +95,7 @@ export function CommanderMatchItem({
           </span>{" "}
           {voice.averageDeck}
         </p>
-        <p className="text-sm text-muted-foreground">Estimated from {formatDeckCount(match.deckCount)}.</p>
+        <p className="text-sm text-muted-foreground">From {formatDeckCount(match.deckCount)}</p>
       </div>
       {signature.length > 0 && <SignatureCards cards={signature} heading={voice.signature} />}
       {shortRoles.length > 0 && (
@@ -177,12 +175,12 @@ function PopularMissing({ cards, voice }: { cards: readonly PlayedCard[]; voice:
         <ChevronDown aria-hidden className="size-4 transition-transform group-open:rotate-180" />
       </summary>
       {/* Mounted only once opened: a dozen results would otherwise ask for every one's images. */}
-      {open && <MissingList cards={cards} note={voice.missingNote} />}
+      {open && <MissingList cards={cards} />}
     </details>
   );
 }
 
-function MissingList({ cards, note }: { cards: readonly PlayedCard[]; note: string | null }) {
+function MissingList({ cards }: { cards: readonly PlayedCard[] }) {
   const priceOf = useShownPrices(cards.map((c) => c.card));
   const prices = cards.map((c) => priceOf(c.card));
   // A total with a card missing from it would read as the price of all of them, so there is none then.
@@ -191,7 +189,6 @@ function MissingList({ cards, note }: { cards: readonly PlayedCard[]; note: stri
   const asOf = prices.reduce<string | null>((latest, p) => (p && (latest === null || p.asOf > latest) ? p.asOf : latest), null);
   return (
     <div className="flex flex-col gap-2 pb-1 motion-safe:animate-in motion-safe:duration-200 motion-safe:fade-in-0">
-      {note && <p className="text-muted-foreground">{note}</p>}
       <ul className="flex flex-col divide-y divide-seam">
         {cards.map(({ card }) => (
           <li key={card.id} className="flex items-center gap-2 py-1.5">
