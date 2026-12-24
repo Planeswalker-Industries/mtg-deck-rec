@@ -52,9 +52,15 @@ export function ExampleDeck({ build }: { build: BuildResult }) {
   );
   return (
     <Sheet padding="wide" aria-labelledby="deck-heading" className="flex flex-col gap-4">
-      <h2 id="deck-heading" className={SECTION_TITLE}>
-        The decklist
-      </h2>
+      {/* The toggle leads the cards, so opening the list never carries it away. */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 id="deck-heading" className={SECTION_TITLE}>
+          The decklist
+        </h2>
+        <Button type="button" size="lg" variant="outline" aria-expanded={all} onClick={() => setAll(!all)}>
+          {all ? "Show fewer" : "Show the whole deck"}
+        </Button>
+      </div>
       {all ? (
         groups.map((group) => (
           <div key={group.category} className="flex flex-col gap-2">
@@ -68,16 +74,6 @@ export function ExampleDeck({ build }: { build: BuildResult }) {
       ) : (
         <PocketGrid items={preview} label="Some of the deck's cards" zoomable />
       )}
-      <Button
-        type="button"
-        size="lg"
-        variant="outline"
-        aria-expanded={all}
-        className="self-center max-sm:self-stretch"
-        onClick={() => setAll(!all)}
-      >
-        {all ? "Show fewer" : "Show the whole deck"}
-      </Button>
     </Sheet>
   );
 }

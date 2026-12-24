@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { cn } from "cn";
 import { connection } from "next/server";
 import { Suspense, type ReactNode } from "react";
 import { DeckSources } from "@/components/cards/deck-sources";
@@ -10,15 +11,18 @@ import { ExampleDeck } from "@/components/discover/example-deck";
 import { ErrorText } from "@/components/ui/error-text";
 import { PageLoading } from "@/components/ui/page-loading";
 import { Sheet, SHEET_STACK } from "@/components/ui/sheet";
+import { Tip } from "@/components/ui/tip";
 import { commandersIdentity, displayName } from "@/lib/cards";
 import {
   DISCOVER_EXAMPLE_HREF,
   DISCOVER_IMPORT_HREF,
   PAGE_TITLE,
+  PHONE_HIT_AREA,
   SEAL_BUTTON,
   SECTION_TITLE,
   SUBSECTION_TITLE,
   TEXT_LINK,
+  TIP_TEXT,
 } from "@/lib/constants";
 import { EXAMPLE_SETS, exampleContext } from "@/lib/discover-example";
 import { formatDeckCount } from "@/lib/labels";
@@ -40,6 +44,8 @@ export const metadata: Metadata = {
 };
 
 const MOCKS = process.env.NEXT_PUBLIC_USE_MOCKS === "1";
+/** Why the order isn't the count of cards in the example: opened from the count of commanders compared. */
+const HOW_RANKED = "Ranked by how many of the cards their decks favor are in the example, measured against chance.";
 const FAILED = "The example can't be shown right now. Try again later, or import your own collection.";
 
 function ImportButton() {
@@ -52,26 +58,20 @@ function ImportButton() {
 
 /** What the visitor is looking at, and which cards it used: the sets, each with its list on Scryfall. */
 function ExampleCards() {
+  if (MOCKS) return <p>What Discover finds with a handful of sample cards.</p>;
   return (
-    <>
-      <p>This is the real tool, run on an example instead of your cards.</p>
-      {MOCKS ? (
-        <p>The example holds a handful of sample cards.</p>
-      ) : (
-        <p>
-          The example holds one copy of every card printed in{" "}
-          {EXAMPLE_SETS.map((set, i) => (
-            <span key={set.code}>
-              {i > 0 && " and "}
-              <a href={`https://scryfall.com/sets/${set.code.toLowerCase()}`} className={TEXT_LINK}>
-                {set.name} ({set.code})
-              </a>
-            </span>
-          ))}
-          , and nothing else.
-        </p>
-      )}
-    </>
+    <p>
+      What Discover finds with one copy of every card in{" "}
+      {EXAMPLE_SETS.map((set, i) => (
+        <span key={set.code}>
+          {i > 0 && " and "}
+          <a href={`https://scryfall.com/sets/${set.code.toLowerCase()}`} className={TEXT_LINK}>
+            {set.name} ({set.code})
+          </a>
+        </span>
+      ))}{" "}
+      and nothing else.
+    </p>
   );
 }
 
@@ -80,10 +80,15 @@ function BracketLine({ build }: { build: DiscoverExample["build"] }) {
   const { bracket } = exampleContext([], []);
   const { shortfall, estimatedBracket } = build;
   if (!shortfall || estimatedBracket >= bracket) return null;
+  const { unrestricted } = shortfall;
   return (
     <p>
-      Below bracket {bracket}: this build reached bracket {estimatedBracket}.
-      {shortfall.unrestricted !== null && ` A build from any card reached bracket ${shortfall.unrestricted}.`}
+      Reached bracket {estimatedBracket} against a target of {bracket}
+      {unrestricted === null
+        ? "."
+        : unrestricted === estimatedBracket
+          ? ", even when built from any card."
+          : `. Built from any card, it reached bracket ${unrestricted}.`}
     </p>
   );
 }
@@ -108,36 +113,35 @@ function BestFit({ cardCount, build, short, deckCount }: Pick<DiscoverExample, "
       <h2 id="best-heading" className={SECTION_TITLE}>
         The best fit
       </h2>
-      <p className="text-sm text-muted-foreground">
-        Ranked by how many of the cards its decks favor are in the example, measured against chance. Compared with{" "}
-        {formatDeckCount(deckCount)}.
-      </p>
-      <div className="max-w-xl">
-        <CommanderPlate as="div" commanders={commanders}>
-          <div className="flex min-h-28 flex-col justify-between gap-3 p-4">
-            <h3 className={`${SUBSECTION_TITLE} max-w-[75%] text-(--wood-ink) text-on-art`}>{commanders.map(displayName).join(" and ")}</h3>
-            <ColorIdentity identity={commandersIdentity(commanders)} />
-          </div>
-        </CommanderPlate>
+      {/* The facts beside the plate from `lg`, where the sheet has the width; under it before. */}
+      <div className="grid gap-4 lg:grid-cols-2 lg:items-center lg:gap-8">
+        <div className="flex flex-col gap-2">
+          <CommanderPlate as="div" commanders={commanders}>
+            <div className="flex min-h-28 flex-col justify-between gap-3 p-4">
+              <h3 className={`${SUBSECTION_TITLE} max-w-[75%] text-(--wood-ink) text-on-art`}>
+                {commanders.map(displayName).join(" and ")}
+              </h3>
+              <ColorIdentity identity={commandersIdentity(commanders)} />
+            </div>
+          </CommanderPlate>
+          <p className="text-sm text-muted-foreground">Compared with {formatDeckCount(deckCount)}.</p>
+        </div>
+        <dl className="grid grid-cols-3 gap-3">
+          <Fact value={cardCount.toLocaleString("en-US")} label="different cards to build from" />
+          <Fact
+            value={
+              <>
+                {filled}
+                {/* The word and its spaces in the body face: mono spaces would crowd the next fact on a phone. */}
+                <span className="font-sans text-base"> of </span>
+                {slots}
+              </>
+            }
+            label="slots filled"
+          />
+          {nothingToBuy && <Fact value="$0" label="to buy, basic lands assumed" />}
+        </dl>
       </div>
-      <dl className="grid max-w-xl grid-cols-3 gap-3">
-        <Fact value={cardCount.toLocaleString("en-US")} label="different cards in the example" />
-        <Fact
-          value={
-            <>
-              {filled}
-              {/* The word and its spaces in the body face: mono spaces would crowd the next fact on a phone. */}
-              <span className="font-sans text-base"> of </span>
-              {slots}
-            </>
-          }
-          label="slots filled beside the commander"
-        />
-        {nothingToBuy && <Fact value="$0" label="to buy" />}
-      </dl>
-      {nothingToBuy && (
-        <p className="text-sm text-muted-foreground">Basic lands are assumed to be at hand, since Build treats them as free.</p>
-      )}
       {open > 0 && (
         <p>
           {open} {open === 1 ? "slot stays" : "slots stay"} open.
@@ -192,12 +196,14 @@ async function Results() {
       {others.length > 0 && (
         <Sheet padding="wide" aria-labelledby="others-heading" className="flex flex-col gap-3">
           <h2 id="others-heading" className={SECTION_TITLE}>
-            Other commanders these cards suit
+            Other matches
           </h2>
           <p className="text-sm text-muted-foreground">
-            {considered.toLocaleString("en-US")} commanders among these cards were compared with real decks.
+            <Tip content={HOW_RANKED} className={cn(TIP_TEXT, PHONE_HIT_AREA, "rounded-sm text-left")}>
+              {considered.toLocaleString("en-US")} commanders compared
+            </Tip>
           </p>
-          <ul aria-label="Other commanders these cards suit" className="grid items-start gap-x-8 gap-y-6 lg:grid-cols-3">
+          <ul aria-label="Other matches" className="grid items-start gap-x-8 gap-y-6 lg:grid-cols-3">
             {others.map((match) => (
               <CommanderMatchItem key={match.slug} match={match} example />
             ))}
