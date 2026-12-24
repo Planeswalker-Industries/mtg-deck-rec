@@ -126,7 +126,8 @@ const unmatchedLabel = (line: UnmatchedLine) =>
 
 const LINK = cn(TEXT_LINK, "font-semibold");
 
-export function CollectionTool() {
+/** `topdeck`: TopDeck.gg's decks count in the play rates the new-card check shows, so it is credited. */
+export function CollectionTool({ topdeck }: { topdeck: boolean }) {
   const params = useSearchParams();
   const next = params.get("next");
   const fromDiscovery = next !== null && safeNextPath(next, "/upgrade") === DISCOVER_HREF;
@@ -504,7 +505,7 @@ export function CollectionTool() {
               success={success}
               next={next}
             >
-              {added && added.cards.copies.size > 0 && <NewCardDecks key={added.id} newCards={added.cards} />}
+              {added && added.cards.copies.size > 0 && <NewCardDecks key={added.id} newCards={added.cards} topdeck={topdeck} />}
             </CollectionSummary>
           )}
         </>

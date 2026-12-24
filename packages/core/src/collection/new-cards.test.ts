@@ -1,36 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import type { CardId, CardSummary, CorpusEvidence, CutSuggestion, SavedDeckSummary, SwapResult, SwapSuggestion } from '../contract';
+import type { AddResult, AddSuggestion, CardId, CardSummary, CorpusEvidence, SavedDeckSummary } from '../contract';
 import {
+  coverageDeck,
   decksToOffer,
   freeCardIds,
-  suggestedNewCards,
+  gameChangerRoom,
   NEW_CARD_DECKS_SHOWN,
-  NEW_CARD_SWAPS_SHOWN,
+  newCardAdds,
   newCardOwnership,
-  pickNewCardSwaps,
+  unjudgedCount,
   withNewCards,
 } from './new-cards';
-
-const card = (id: number, over: Partial<CardSummary> = {}) =>
-  ({ id: id as CardId, name: `Card ${id}`, typeLine: 'Artifact', gameChanger: false, ...over }) as CardSummary;
-
-const rate = (inclusionRate: number, over: Partial<CorpusEvidence> = {}): CorpusEvidence => ({
-  scope: 'commander',
-  decksWith: 1,
-  commanderDeckCount: 100,
-  inclusionRate,
-  synergy: 0,
-  limited: false,
-  ...over,
-});
-
-const cut = (id: number, over: Partial<CutSuggestion> = {}) =>
-  ({ card: card(id), reasons: ['LOW_SYNERGY'], severity: 'suggested', corpus: null, ...over }) as CutSuggestion;
-
-const suggest = (id: number, over: Partial<SwapSuggestion> = {}) =>
-  ({ card: card(id), match: 'tags', functionalTwin: false, corpus: null, ...over }) as SwapSuggestion;
-
-const result = (...suggestions: SwapSuggestion[]) => ({ suggestions }) as SwapResult;
 
 const batch = (...ids: number[]) =>
   withNewCards(
@@ -39,8 +19,18 @@ const batch = (...ids: number[]) =>
     'e1',
   );
 
-const picked = (checked: Parameters<typeof pickNewCardSwaps>[0], newIds: number[], deck: number[] = [], free = newIds) =>
-  pickNewCardSwaps(checked, batch(...newIds), deck as CardId[], new Set(free as CardId[])).map((p) => [p.out.id, p.in.card.id]);
+const rate = (over: Partial<CorpusEvidence> = {}): CorpusEvidence => ({
+  scope: 'commander',
+  decksWith: 1,
+  commanderDeckCount: 100,
+  inclusionRate: 0.01,
+  synergy: 0,
+  limited: false,
+  ...over,
+});
+
+const add = (id: number, over: Partial<AddSuggestion> = {}, typeLine = 'Artifact') =>
+  ({ card: { id: id as CardId, typeLine } as CardSummary, owned: { quantity: 1 }, corpus: rate(), ...over }) as AddSuggestion;
 
 describe('decksToOffer', () => {
   const deck = (name: string, isBuilt: boolean, updatedAt: string) => ({ name, isBuilt, updatedAt }) as SavedDeckSummary;
@@ -66,101 +56,55 @@ describe('the new cards', () => {
   });
 });
 
-describe('pickNewCardSwaps', () => {
-  it('suggests only new cards the deck lacks, each for one target', () => {
-    const checked = [
-      { cut: cut(1), result: result(suggest(99), suggest(10), suggest(11)) },
-      { cut: cut(2), result: result(suggest(11), suggest(12)) },
-    ];
-    expect(picked(checked, [10, 11, 12], [10])).toEqual([
-      [1, 11],
-      [2, 12],
+describe('newCardAdds', () => {
+  const answer = (...suggestions: AddSuggestion[]) => ({ groups: [{ category: 'artifact', suggestions }] }) as unknown as AddResult;
+
+  it('keeps the new cards the deck lacks, under their own names', () => {
+    const twin = { quantity: 1, standsInFor: { id: 9 as CardId, name: 'Twin' } };
+    const adds = newCardAdds(answer(add(10), add(11), add(12, { owned: null }), add(13, { owned: twin }), add(99)), batch(10, 11, 12, 13), [
+      11 as CardId,
     ]);
+    expect(adds.map((s) => s.card.id)).toEqual([10]);
+    expect(coverageDeck(adds)).toEqual({ commanders: [], cards: [{ cardId: 10, quantity: 1, section: 'main' }] });
   });
 
-  it('leaves out a new card with no free copy and takes the next', () => {
-    const checked = [{ cut: cut(1), result: result(suggest(10), suggest(11)) }];
-    expect(picked(checked, [10, 11], [], [11])).toEqual([[1, 11]]);
+  it('counts the cards with too little play data, lands aside', () => {
+    const adds = [
+      add(1),
+      add(2, { corpus: null }),
+      add(3, { corpus: rate({ limited: true }) }),
+      add(4, { corpus: rate({ scope: 'colors' }) }),
+      add(5, { corpus: null }, 'Land'),
+    ];
+    expect(unjudgedCount(adds)).toBe(3);
   });
+});
 
-  it('asks about each suggested new card once, and counts only its own free copy', () => {
-    const deck = suggestedNewCards([result(suggest(10), suggest(99)), result(suggest(10), suggest(11))], batch(10, 11));
-    expect(deck.cards.map((c) => c.cardId)).toEqual([10, 11]);
-    const covered = (cardId: number, status: 'owned' | 'conflict' | 'stand-in') => ({
-      cardId: cardId as CardId,
-      quantity: 1,
-      allocations: [{ status, quantity: 1, sourceCardId: cardId as CardId, decks: [] }],
-    });
+describe('freeCardIds', () => {
+  it('counts only a card with a free copy of its own', () => {
+    const covered = (cardId: number, status: string) => ({ cardId, quantity: 1, allocations: [{ status, quantity: 1 }] });
     const coverage = { cards: [covered(10, 'owned'), covered(11, 'conflict'), covered(12, 'stand-in')] };
     expect([...freeCardIds(coverage as unknown as Parameters<typeof freeCardIds>[0])]).toEqual([10]);
   });
+});
 
-  it('leaves out looser matches with nothing to show for them, twins and basic lands', () => {
-    const options = result(
-      suggest(10, { match: 'role' }),
-      suggest(11, { match: 'slot' }),
-      suggest(12, { functionalTwin: true }),
-      suggest(13, { card: card(13, { typeLine: 'Basic Land — Forest' }) }),
-    );
-    expect(picked([{ cut: cut(1), result: options }], [10, 11, 12, 13])).toEqual([]);
+describe('gameChangerRoom', () => {
+  const limits = {
+    gameChangerLimits: { '2': 0, '3': 3 },
+    categoryLimits: { tutor: { '3': 1 } },
+    gameChangerCategories: [{ key: 'tutor', name: 'Tutors', cardIds: [1 as CardId] }],
+  };
+  const deck = (count: number, tutors: number[] = []) => ({
+    gameChangerCount: count,
+    gameChangerCategoryIds: { tutor: tutors as CardId[] },
   });
 
-  it('leaves out a card played less than the one it replaces, unless that one has to go', () => {
-    const options = result(suggest(10, { corpus: rate(0.1) }));
-    expect(picked([{ cut: cut(1, { corpus: rate(0.4) }), result: options }], [10])).toEqual([]);
-    expect(picked([{ cut: cut(1, { corpus: rate(0.4), severity: 'mandatory' }), result: options }], [10])).toEqual([[1, 10]]);
-  });
-
-  it('takes a looser match that is played more, ahead of a tag match the rates say nothing about', () => {
-    const played = { corpus: rate(0.1) };
-    const checked = [
-      { cut: cut(1, played), result: result(suggest(10)) },
-      { cut: cut(2, played), result: result(suggest(11)) },
-      { cut: cut(3, played), result: result(suggest(12)) },
-      { cut: cut(4, played), result: result(suggest(13, { match: 'slot', corpus: rate(0.8) })) },
-    ];
-    expect(picked(checked, [10, 11, 12, 13])).toEqual([
-      [1, 10],
-      [2, 11],
-      [4, 13],
-    ]);
-  });
-
-  it('makes no judgement on rates it cannot compare', () => {
-    const options = result(suggest(10, { corpus: rate(0.1, { limited: true }) }));
-    const [swap] = pickNewCardSwaps([{ cut: cut(1, { corpus: rate(0.4) }), result: options }], batch(10), [], new Set([10 as CardId]));
-    expect(swap?.in.card.id).toBe(10);
-    expect(swap?.playedMore).toBe(false);
-  });
-
-  it('says a card is played more only when the rates compare and the gap is worth a mark', () => {
-    const played = (incoming: number) =>
-      pickNewCardSwaps(
-        [{ cut: cut(1, { corpus: rate(0.1) }), result: result(suggest(10, { corpus: rate(incoming) })) }],
-        batch(10),
-        [],
-        new Set([10 as CardId]),
-      )[0]?.playedMore;
-    expect(played(0.4)).toBe(true);
-    expect(played(0.12)).toBe(false);
-  });
-
-  it('adds at most one Game Changer that takes no Game Changer out', () => {
-    const changer = (id: number) => suggest(id, { card: card(id, { gameChanger: true }) });
-    const checked = [
-      { cut: cut(1), result: result(changer(10)) },
-      { cut: cut(2), result: result(changer(11), suggest(12)) },
-      { cut: cut(3, { card: card(3, { gameChanger: true }) }), result: result(changer(13)) },
-    ];
-    expect(picked(checked, [10, 11, 12, 13])).toEqual([
-      [1, 10],
-      [2, 12],
-      [3, 13],
-    ]);
-  });
-
-  it('shows no more than the limit', () => {
-    const checked = [1, 2, 3, 4, 5].map((id) => ({ cut: cut(id), result: result(suggest(id + 10)) }));
-    expect(picked(checked, [11, 12, 13, 14, 15])).toHaveLength(NEW_CARD_SWAPS_SHOWN);
+  it('says no at the count limit or the category limit', () => {
+    expect(gameChangerRoom(3, deck(2), limits)(1)).toBe(true);
+    expect(gameChangerRoom(3, deck(3), limits)(2)).toBe(false);
+    expect(gameChangerRoom(3, deck(1, [7]), limits)(1)).toBe(false);
+    expect(gameChangerRoom(3, deck(1, [7]), limits)(2)).toBe(true);
+    expect(gameChangerRoom(2, deck(0), limits)(2)).toBe(false);
+    expect(gameChangerRoom(4, deck(9), limits)(1)).toBe(true);
   });
 });

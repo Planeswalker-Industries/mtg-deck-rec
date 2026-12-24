@@ -20,7 +20,7 @@ const cardLabel: BuyLabel = (store, totalUsd) =>
 /**
  * A card page's own Buy (owner, 2026-12-20): one copy, the seal, with the store list on its chevron like every Buy. It
  * opens on the store the card's price comes from everywhere (the visitor's, TCGplayer by default, the next that lists
- * the card), and that price's date sits beside it; with no price at any store, "No price". TCGplayer opens the card's product page (`tcgplayerHref`, from the
+ * the card), and that price's date sits beside it; with no price at any store, "No price". TCGplayer opens the card's product page (`tcgplayerPage`, from the
  * server). A client component, since a server page can't hand Buy its label. The page's footer carries the affiliate
  * disclosure.
  */
@@ -28,20 +28,20 @@ export function CardBuy({
   cardId,
   name,
   price,
-  tcgplayerHref,
+  tcgplayerPage,
 }: {
   cardId: CardId;
   name: string;
   /** TCGplayer's (Scryfall's) estimate for the card; null when it has none (a store may still list it). */
   price: PriceEstimate | null;
-  tcgplayerHref: string;
+  tcgplayerPage: string;
 }) {
   const lines = useMemo((): BuyLine[] => [{ cardId, name, quantity: 1, usd: price?.usd ?? null }], [cardId, name, price]);
   const shown = useShownPrice({ id: cardId, price });
   if (!shown) return <span className="font-mono">{fromPrice(price)}</span>;
   return (
     <>
-      <BuyButtons seal single lines={lines} tcgplayerHref={tcgplayerHref} label={cardLabel} disclose={false} />
+      <BuyButtons seal single placement="cardPage" lines={lines} tcgplayerPage={tcgplayerPage} label={cardLabel} disclose={false} />
       <span className="font-mono text-muted-foreground">{asOfSuffix(shown.asOf)}</span>
     </>
   );

@@ -58,7 +58,7 @@ export function SavedDeckShopping({ deckId, assembleHref }: { deckId: DeckId; /*
 
   return (
     <Sheet as="div">
-      <ShoppingList {...copy} buyLabel={buyLabel} partnerAction={assemble} cart={cart} headingLevel={2} folded />
+      <ShoppingList {...copy} buy="savedDeck" buyLabel={buyLabel} partnerAction={assemble} cart={cart} headingLevel={2} folded />
     </Sheet>
   );
 }

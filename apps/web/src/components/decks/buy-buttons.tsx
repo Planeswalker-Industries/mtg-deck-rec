@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
 import type { AffiliateStore } from "@mtg/core/contract";
-import { pickStore, priceOrder, storeTotals, type BuyLine, type StoreTotal } from "@mtg/core/shop";
+import { pickStore, priceOrder, storeTotals, type BuyLine, type BuyPlacement, type StoreTotal } from "@mtg/core/shop";
 import { cn } from "cn";
 import { buttonVariants } from "@/components/ui/button";
 import {
@@ -17,7 +17,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { ErrorText } from "@/components/ui/error-text";
-import { affiliateOn, OUTBOUND, STORE_LOGOS, STORE_NAMES, storeCarts, storeProductLink, storesOn } from "@/lib/affiliate";
+import { affiliateOn, cardLink, OUTBOUND, STORE_LOGOS, STORE_NAMES, storeCarts, storeProductLink, storesOn } from "@/lib/affiliate";
 import { AFFILIATE_DISCLOSURE, FOCUS_RING, PHONE_HIT_AREA, SEAL_BUTTON, TEXT_LINK } from "@/lib/constants";
 import { asOfSuffix, formatAsOf, formatUsd } from "@/lib/format";
 import { setAffiliatePreferred, useAffiliatePreferred } from "@/lib/store-preference";
@@ -197,11 +197,12 @@ function storeNote(total: StoreTotal, loading: boolean): string | null {
  * affiliate disclosure, so every Buy carries it (a page that says it once in its footer turns it off). Every button
  * is at least 44 px tall on phones. `seal` makes it the page's main action; `compact` is a card's price under it in a
  * grid (an outline button reading the total); otherwise it is the solid primary button. A single card goes to its
- * product page instead of a cart: TCGplayer's when the page passes `tcgplayerHref`, and Mana Pool's or Card Kingdom's
+ * product page instead of a cart: TCGplayer's when the page passes `tcgplayerPage`, and Mana Pool's or Card Kingdom's
  * when the store's price list gave one (T156), else that store's deck importer with the one card.
  */
 export function BuyButtons({
   lines,
+  placement,
   onBuy,
   saved = { status: "idle" },
   seal = false,
@@ -209,12 +210,14 @@ export function BuyButtons({
   single = false,
   label,
   linkName,
-  tcgplayerHref,
+  tcgplayerPage,
   disclose = true,
   align = "start",
   className,
 }: {
   lines: readonly BuyLine[];
+  /** Where on the site this Buy sits; its TCGplayer links carry it. A fixed word at each place, never built from data. */
+  placement: BuyPlacement;
   /** Called as a cart opens; absent where Buy saves nothing (the saved deck page). */
   onBuy?: () => void;
   saved?: BuySaveState;
@@ -234,7 +237,7 @@ export function BuyButtons({
   /** The link's accessible name, where its words alone don't say what it buys ("$0.99 for Fellwar Stone on TCGplayer"). */
   linkName?: (store: string, totalUsd: number | null) => string;
   /** TCGplayer's page for a single card (its product page, or a search), sent instead of a Mass Entry cart. */
-  tcgplayerHref?: string;
+  tcgplayerPage?: string;
   /** False where the page carries the affiliate disclosure once for all its links (the card and commander pages). */
   disclose?: boolean;
   /** Which side the buttons and the save line sit on. */
@@ -251,11 +254,11 @@ export function BuyButtons({
   const totals = useMemo(() => storeTotals(lines, stores, prices), [lines, stores, prices]);
   const store = single ? singleCardStore(totals, priceOrder(stores, preferred)) : pickStore(totals, preferred);
   const carts = useMemo(() => {
-    if (store === "tcgplayer") return tcgplayerHref ? [tcgplayerHref] : storeCarts(store, lines);
+    if (store === "tcgplayer") return tcgplayerPage ? [cardLink(tcgplayerPage, placement)] : storeCarts(store, lines, placement);
     const page = single ? prices?.find((p) => p.store === store)?.prices.find((p) => p.cardId === lines[0]?.cardId)?.url : null;
     const product = storeProductLink(store, page);
-    return product ? [product] : storeCarts(store, lines);
-  }, [store, lines, tcgplayerHref, single, prices]);
+    return product ? [product] : storeCarts(store, lines, placement);
+  }, [store, lines, placement, tcgplayerPage, single, prices]);
   if (lines.length === 0 || carts.length === 0) return null;
 
   const name = STORE_NAMES[store];

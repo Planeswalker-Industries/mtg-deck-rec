@@ -1,22 +1,38 @@
-import {
-  freeCardIds,
-  NEW_CARD_SWAP_TARGETS,
-  newCardOwnership,
-  pickNewCardSwaps,
-  suggestedNewCards,
-  type NewCards,
-  type NewCardSwap,
-} from "@mtg/core/collection";
+import { coverageDeck, freeCardIds, newCardAdds, newCardOwnership, unjudgedCount, type NewCards } from "@mtg/core/collection";
 import { defaultIncludeGameChangers, isTournament, needsCommanderPick } from "@mtg/core/commander";
-import type { ApiError, CardId, RecContext, SavedDeckSummary } from "@mtg/core/contract";
+import type {
+  AddSuggestion,
+  ApiError,
+  Bracket,
+  CardId,
+  CutSuggestion,
+  DeckAnalysis,
+  RecContext,
+  SavedDeckSummary,
+} from "@mtg/core/contract";
+import type { DeckEntry } from "@mtg/core/scoring";
 import { getApis } from "@/lib/api/client";
+import { ADDS_PER_TYPE } from "@/lib/constants";
 import { readDecklist } from "@/lib/read-decklist";
 
+/** What a check read of one deck. The swaps are paired from it on screen, once Deck stats and the cuts' tags are in. */
+export interface NewCardRead {
+  analysis: DeckAnalysis;
+  /** The main deck and its commanders, for Deck stats. */
+  entries: DeckEntry[];
+  bracket: Bracket;
+  competitive: boolean;
+  cuts: CutSuggestion[];
+  /** The new cards with a copy no other built deck holds, as adds to this deck. */
+  incoming: AddSuggestion[];
+  /** New cards the commander's decks have too little play data on to judge. */
+  unjudged: number;
+  /** The commander has too few decks for any play rate, so nothing could be compared. */
+  noDecks: boolean;
+}
+
 export type NewCardCheck =
-  /** `compared`: how many of the deck's weak cards had their replacements read. */
-  | { status: "done"; swaps: NewCardSwap[]; compared: number; tournament: boolean }
-  | { status: "failed"; message: string }
-  | { status: "limited"; message: string };
+  { status: "read"; read: NewCardRead } | { status: "failed"; message: string } | { status: "limited"; message: string };
 
 const failed = (error: Pick<ApiError, "code" | "message">): NewCardCheck => ({
   status: error.code === "RATE_LIMITED" ? "limited" : "failed",
@@ -24,56 +40,71 @@ const failed = (error: Pick<ApiError, "code" | "message">): NewCardCheck => ({
 });
 
 /**
- * Checks one saved deck against the cards just added: its weakest cards (Cut, asked without a collection), then each
- * one's replacements (Swap, sent together) from a collection holding the new cards alone. That collection only
- * narrows which cards are suggested: a coverage read of the account's own says which of them have a copy no other
- * built deck holds, and the rest are dropped. Reads only; nothing is
- * saved and no rec event is logged.
+ * Reads one saved deck against the cards just added: the deck as it is now, then, together, Add from a collection
+ * holding the new cards alone and Cut without a collection. That collection only narrows which cards are suggested: a
+ * coverage read of the account's own says which of them have a copy no other built deck holds, and the rest are
+ * dropped. Reads only; nothing is saved and no rec event is logged.
  */
 export async function checkDeckForNewCards(deck: Pick<SavedDeckSummary, "code">, newCards: NewCards): Promise<NewCardCheck> {
   const { actions, recs } = getApis();
   const saved = await actions.openSavedDeck({ code: deck.code });
   if (!saved.ok) return failed(saved.error);
-  const read = await readDecklist(saved.data.text);
-  if (!read.ok) return failed(read.error);
-  const analysis = read.data.analysis;
+  const list = await readDecklist(saved.data.text);
+  if (!list.ok) return failed(list.error);
+  const { analysis, lines } = list.data;
   if (!analysis || needsCommanderPick(analysis.issues)) {
     return { status: "failed", message: "Couldn't read this deck's list. Open it to check its cards." };
   }
 
   const bracket = saved.data.bracket ?? analysis.estimatedBracket;
-  const tournament = isTournament(bracket, saved.data.competitive ?? false);
+  const competitive = isTournament(bracket, saved.data.competitive ?? false);
   const context: RecContext = {
     deck: analysis.deck,
     bracket,
     bracketSource: saved.data.bracket ? "user" : "inferred",
-    ...(tournament ? { competitive: true } : {}),
+    ...(competitive ? { competitive: true } : {}),
     includeGameChangers: defaultIncludeGameChangers(bracket),
     ownership: null,
   };
-  const cuts = await recs.cut({ context, limit: NEW_CARD_SWAP_TARGETS });
-  if (!cuts.ok) return failed(cuts.error);
+  const [add, cut] = await Promise.all([
+    recs.add({ context: { ...context, ownership: newCardOwnership(newCards), ownershipMode: "only" }, limitPerCategory: ADDS_PER_TYPE }),
+    recs.cut({ context }),
+  ]);
+  if (!add.ok) return failed(add.error);
+  if (!cut.ok) return failed(cut.error);
 
-  const only: RecContext = { ...context, ownership: newCardOwnership(newCards), ownershipMode: "only" };
-  const swaps = await Promise.all(
-    cuts.data.suggestions.map(async (cut) => ({ cut, answer: await recs.swap({ context: only, targetCardId: cut.card.id }) })),
-  );
-  const checked = [];
-  for (const { cut, answer } of swaps) {
-    if (answer.ok) checked.push({ cut, result: answer.data });
-    // A card that has left the catalog has no replacements; anything else fails the check.
-    else if (answer.error.code !== "NOT_FOUND") return failed(answer.error);
-  }
-  const suggested = suggestedNewCards(
-    checked.map((c) => c.result),
-    newCards,
-  );
-  let free = new Set<CardId>();
-  if (suggested.cards.length > 0) {
-    const covered = await actions.getDeckCoverage({ deck: suggested, ownership: { kind: "account", deckId: saved.data.deckId } });
-    if (!covered.ok) return failed(covered.error);
-    free = freeCardIds(covered.data.coverage);
-  }
   const deckCardIds: CardId[] = [...analysis.deck.commanders, ...analysis.deck.cards.map((c) => c.cardId)];
-  return { status: "done", swaps: pickNewCardSwaps(checked, newCards, deckCardIds, free), compared: checked.length, tournament };
+  const candidates = newCardAdds(add.data, newCards, deckCardIds);
+  let incoming: AddSuggestion[] = [];
+  if (candidates.length > 0) {
+    const covered = await actions.getDeckCoverage({
+      deck: coverageDeck(candidates),
+      ownership: { kind: "account", deckId: saved.data.deckId },
+    });
+    if (!covered.ok) return failed(covered.error);
+    const free = freeCardIds(covered.data.coverage);
+    incoming = candidates.filter((s) => free.has(s.card.id));
+  }
+
+  const cards = new Map(lines.flatMap((l) => (l.resolution.status === "resolved" ? [[l.resolution.card.id, l.resolution.card]] : [])));
+  const inMain = [
+    ...analysis.deck.commanders.map((cardId) => ({ cardId, quantity: 1 })),
+    ...analysis.deck.cards.filter((c) => c.section === "main"),
+  ];
+  return {
+    status: "read",
+    read: {
+      analysis,
+      entries: inMain.flatMap((c) => {
+        const card = cards.get(c.cardId);
+        return card ? [{ card, quantity: c.quantity }] : [];
+      }),
+      bracket,
+      competitive,
+      cuts: cut.data.suggestions,
+      incoming,
+      unjudged: unjudgedCount(candidates),
+      noDecks: add.data.confidence === "none",
+    },
+  };
 }
