@@ -89,7 +89,7 @@ function StartButtons({ compact = false, className }: { compact?: boolean; class
           {compact && start.seal && (
             <li className="text-sm xl:col-span-2">
               <Link href={DISCOVER_EXAMPLE_HREF} className={cn(TEXT_LINK, PHONE_HIT_AREA)}>
-                Try it without importing
+                See an example
               </Link>
             </li>
           )}
@@ -126,7 +126,7 @@ function Hero() {
             What can you build <span className="block text-balance text-primary">with the cards you own?</span>
           </h1>
           <p className="mt-3 max-w-md text-base text-muted-foreground md:text-lg">
-            Find the commanders your Magic: The Gathering collection suits and build Commander (EDH) decks from it. No account needed.
+            Commander (EDH) decks from your Magic: The Gathering collection. No account needed.
           </p>
 
           <StartButtons compact className="mt-6" />
