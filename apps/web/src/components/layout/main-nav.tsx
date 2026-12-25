@@ -19,8 +19,8 @@ interface NavItem {
   label: string;
   /** A shorter label for the header's inline row on wide screens, where the links sit side by side. */
   short?: string;
-  /** One line under the label in the phone menu, where there is room to say what the page is for. */
-  hint: string;
+  /** A count under the label in the phone menu (the admin inbox). Never what the label already says. */
+  hint?: string;
   group: NavGroup;
   accountOnly: boolean;
   /** Phone menu only: the wide header has its own count links for these. */
@@ -37,7 +37,6 @@ const NAV_ITEMS: readonly NavItem[] = [
     href: BUILD_DECK_HREF,
     label: "Build a Commander",
     short: "Build Commander",
-    hint: "Pick a commander, get a deck",
     group: "start",
     accountOnly: false,
   },
@@ -45,7 +44,6 @@ const NAV_ITEMS: readonly NavItem[] = [
     href: UPGRADE_DECK_HREF,
     label: "Upgrade a Deck",
     short: "Upgrade Deck",
-    hint: "Cards to add, cut and swap",
     group: "start",
     accountOnly: false,
   },
@@ -53,12 +51,11 @@ const NAV_ITEMS: readonly NavItem[] = [
     href: DISCOVER_HREF,
     label: "Discover Decks",
     short: "Discover",
-    hint: "What your cards can build",
     group: "start",
     accountOnly: false,
   },
-  { href: "/collection", label: "My Collection", hint: "The cards you own", group: "mine", accountOnly: false },
-  { href: "/decks", label: "My Decks", hint: "The decks you have saved", group: "mine", accountOnly: true },
+  { href: "/collection", label: "My Collection", group: "mine", accountOnly: false },
+  { href: "/decks", label: "My Decks", group: "mine", accountOnly: true },
 ];
 
 // Brass, like everything pressable on the wood. The page you are on reads in the bar's light ink with a brass edge along
@@ -149,7 +146,7 @@ export function MainNav({
 }) {
   const adminItems: NavItem[] = isAdmin
     ? [
-        { href: "/admin", label: "Admin", hint: "The admin panel", group: "admin", accountOnly: true },
+        { href: "/admin", label: "Admin", group: "admin", accountOnly: true },
         {
           href: "/admin/errors" as Route,
           label: "Errors",
@@ -248,7 +245,7 @@ function MenuLinks({ items }: { items: readonly NavItem[] }) {
                 <span aria-hidden className={cn("size-2 shrink-0 rounded-full", isCurrent ? "bg-primary" : "bg-seam")} />
                 <span className="flex min-w-0 flex-col">
                   <span className={cn(SECTION_TITLE, isCurrent ? "text-foreground" : "text-primary")}>{item.label}</span>
-                  <span className="text-sm text-muted-foreground">{item.hint}</span>
+                  {item.hint && <span className="text-sm text-muted-foreground">{item.hint}</span>}
                 </span>
               </Link>
             </DrawerClose>

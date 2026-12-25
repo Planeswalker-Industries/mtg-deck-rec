@@ -89,12 +89,7 @@ export function ReplacePhase({
     if (reopened) sitting.current?.scrollIntoView({ block: "start", behavior: "smooth" });
   }, [reopened]);
 
-  const intro = (
-    <PhaseIntro title="Swap" brief={view === "swipe" ? "Swap or keep each card. ‹ › shows other options." : undefined}>
-      Cards that do their job less well than something else could. Swap one for the replacement shown, or keep it; ‹ › shows the other
-      replacements.
-    </PhaseIntro>
-  );
+  const intro = <PhaseIntro title="Swap" brief={view === "swipe" ? "Swap or keep each card. ‹ › shows other options." : undefined} />;
 
   if (replaceState.status === "loading" || replaceState.status === "idle" || !context) {
     return (

@@ -1315,18 +1315,14 @@ function DeckToolSession({ prefill, popular, topdeck }: DeckToolProps) {
             id="deck-build-heading"
             heading="Choose commander"
             slimArt
-            aside="Pick any commander. Get a 100-card deck at your bracket and budget."
             intro={
-              <>
-                {source.kind === "none" && (
-                  <p className="text-sm text-muted-foreground">
-                    <Link href={buildImportHref} className={cn(TEXT_LINK, "font-semibold")}>
-                      Import your collection
-                    </Link>{" "}
-                    to pick from commanders you own and build from your cards.
-                  </p>
-                )}
-              </>
+              source.kind === "none" && (
+                <p className="text-sm text-muted-foreground">
+                  <Link href={buildImportHref} className={cn(TEXT_LINK, "font-semibold")}>
+                    Import your collection
+                  </Link>
+                </p>
+              )
             }
           >
             {startTourReady && <PageTour id="build-start" />}
@@ -1407,18 +1403,13 @@ function DeckToolSession({ prefill, popular, topdeck }: DeckToolProps) {
           <PageHero
             id="deck-input-heading"
             heading="Upgrade a deck"
-            aside="Paste a Commander decklist. Get cards to add, cut and swap."
             intro={
               <>
                 {/* Phones go straight to the choice and the box: the heading says enough there. */}
-                <p className="max-sm:hidden">
-                  A link to a public deck on {LINK_SITES_TEXT} works too. We&apos;ll go through the deck a card at a time.
+                <p data-wide-only className="max-sm:hidden">
+                  Links to public decks on {LINK_SITES_TEXT} work too.
                 </p>
-                {tool.showsRestoredDeck && (
-                  <p className="text-sm text-muted-foreground">
-                    Your last decklist is back in the box. Analyze it to pick up where you left off, or clear it to start a new one.
-                  </p>
-                )}
+                {tool.showsRestoredDeck && <p className="text-sm text-muted-foreground">Your last decklist is still here.</p>}
               </>
             }
           >
@@ -1428,8 +1419,7 @@ function DeckToolSession({ prefill, popular, topdeck }: DeckToolProps) {
                 <p className="text-sm text-muted-foreground">
                   <Link href={collectionImportHref} className={cn(TEXT_LINK, "font-semibold")}>
                     Import your collection
-                  </Link>{" "}
-                  to upgrade with cards you own.
+                  </Link>
                 </p>
               )}
               <form

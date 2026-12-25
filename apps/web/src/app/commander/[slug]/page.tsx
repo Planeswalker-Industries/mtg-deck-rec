@@ -22,7 +22,7 @@ import { NOT_INDEXED } from "@/lib/server/indexing";
 import { AFFILIATE_DISCLOSURE, SEAL_BUTTON, buildCommanderHref, PAGE_TITLE, SECTION_TITLE } from "@/lib/constants";
 import { affiliateOn } from "@/lib/affiliate";
 import { PriceLink } from "@/components/cards/price-link";
-import { DeckSources } from "@/components/cards/deck-sources";
+import { SourceLinks } from "@/components/cards/deck-sources";
 import { Sheet, SHEET_STACK } from "@/components/ui/sheet";
 import { PageLoading } from "@/components/ui/page-loading";
 
@@ -166,7 +166,7 @@ async function CommanderDetails({ params }: Pick<PageProps<"/commander/[slug]">,
       <Sheet as="footer" padding="note" className="flex flex-col gap-1 text-xs text-muted-foreground">
         {affiliateOn() && <p>{AFFILIATE_DISCLOSURE}</p>}
         <p>
-          <DeckSources topdeck={credits.topdeck} /> Updated {formatAsOf(computedAt)}
+          Decks: <SourceLinks topdeck={credits.topdeck} />. Updated {formatAsOf(computedAt)}
           {priceAsOf && `, prices ${formatAsOf(priceAsOf)}`}.
         </p>
       </Sheet>

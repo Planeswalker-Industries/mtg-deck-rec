@@ -963,7 +963,6 @@ export function useDeckJourney({
       shown: filtered(addQueue, addFilter),
       filter: addFilter,
       setFilter: setAddFilter,
-      landsShort,
       accept: acceptAdd,
       pass: passAdd,
       /** "Complete a combo": cards that finish a combo one card short, Add's second part. */

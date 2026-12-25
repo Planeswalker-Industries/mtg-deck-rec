@@ -218,7 +218,7 @@ export function AddPhase({
   /** Where Combos' "Upload a collection" goes: sign-in first when signed out, then the import. */
   uploadHref: Route;
 }) {
-  const { state: addState, queue, shown, filter, setFilter, landsShort, accept, pass, undo } = journey.add;
+  const { state: addState, queue, shown, filter, setFilter, accept, pass, undo } = journey.add;
   /**
    * The swipe view's place in the cards it deals, moved by browsing; clamped below when the list shortens. Null until
    * the player browses: the view then opens on `start`.
@@ -264,9 +264,7 @@ export function AddPhase({
 
   const intro = (
     <PhaseIntro title="Add" brief={view === "swipe" && room > 0 ? "Tap ✓ to add, ✕ to skip. Swipe to browse." : undefined}>
-      Cards decks like yours run and this one doesn&apos;t, best first{landsShort ? ", lands first while the mana base is short" : ""}. Each
-      card you add changes what&apos;s suggested next.
-      {view === "list" && room > 0 && asOf && ` Prices from ${formatAsOf(asOf)}.`}
+      {view === "list" && room > 0 && asOf && `Prices from ${formatAsOf(asOf)}.`}
     </PhaseIntro>
   );
 

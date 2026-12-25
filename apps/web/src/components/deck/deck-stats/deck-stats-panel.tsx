@@ -84,30 +84,15 @@ function Tally({ lines }: { lines: readonly StatLine[] }) {
  * A part of Deck stats (owner, 2026-12-16): its heading, how many of its stats are on target, and one plain line on what
  * it measures, ruled off from the part above. `stat` is the key a summary chip finds it by (the curve, the bracket).
  */
-function Section({
-  title,
-  aside,
-  blurb,
-  stat,
-  children,
-}: {
-  title: string;
-  aside?: ReactNode;
-  blurb: ReactNode;
-  stat?: string;
-  children: ReactNode;
-}) {
+function Section({ title, aside, stat, children }: { title: string; aside?: ReactNode; stat?: string; children: ReactNode }) {
   const heading = useId();
   return (
     <section data-stat={stat} aria-labelledby={heading} className="flex flex-col gap-3 border-t border-seam pt-4">
-      <div className="flex flex-col gap-1">
-        <div className="flex items-center gap-2">
-          <h3 id={heading} className={cn(SUBSECTION_TITLE, "flex-1")}>
-            {title}
-          </h3>
-          {aside}
-        </div>
-        <p className="text-sm text-muted-foreground">{blurb}</p>
+      <div className="flex items-center gap-2">
+        <h3 id={heading} className={cn(SUBSECTION_TITLE, "flex-1")}>
+          {title}
+        </h3>
+        {aside}
       </div>
       {children}
     </section>
@@ -413,11 +398,7 @@ export function DeckStatsPanel({
       <StatsSummary report={report} after={after} corner={money ? <BudgetButton money={money} /> : undefined} onPick={pick} />
       {/* The tournament group's targets come from TopDeck.gg's decks (T143): credited beside them. */}
       {report.tournamentTargets && <TopDeckCredit />}
-      <Section
-        title="Mana and roles"
-        aside={<Tally lines={[...mana, ...roles]} />}
-        blurb={<>The lands and the jobs every deck needs, against {report.label}.</>}
-      >
+      <Section title="Mana and roles" aside={<Tally lines={[...mana, ...roles]} />}>
         <StatRings
           label="Mana and roles"
           lines={[...mana, ...roles]}
@@ -431,17 +412,17 @@ export function DeckStatsPanel({
           title="Colors"
           aside={
             <span className="flex items-center gap-1">
+              <span className="mr-1 text-xs text-muted-foreground">Estimated</span>
               <Tally lines={colours} />
               <ColoursHelp size="icon" className={PHONE_HIT_AREA} />
             </span>
           }
-          blurb="Sources of each color, to cast your spells on curve. An estimate."
         >
           <StatRings label="Color sources" lines={colours} size="mana" {...rings} />
           <HardToCast report={report} cards={cards} />
         </Section>
       )}
-      <Section title="Mana curve" stat={CURVE_LINE} blurb="Cards at each mana value, against the usual spread.">
+      <Section title="Mana curve" stat={CURVE_LINE}>
         <div className={cn(flashes(CURVE_LINE))}>
           <CurveRows
             report={report}
@@ -453,16 +434,11 @@ export function DeckStatsPanel({
         </div>
       </Section>
       {types.length > 0 && (
-        <Section title="Card types" aside={<Tally lines={types} />} blurb="The mix of creatures, spells and permanents.">
+        <Section title="Card types" aside={<Tally lines={types} />}>
           <StatRings label="Types" lines={types} size="sm" {...rings} />
         </Section>
       )}
-      <Section
-        title="Bracket"
-        stat={BRACKET_LINE}
-        aside={<span className="text-xs text-muted-foreground">Estimated</span>}
-        blurb="Where the deck stands against the bracket you picked."
-      >
+      <Section title="Bracket" stat={BRACKET_LINE} aside={<span className="text-xs text-muted-foreground">Estimated</span>}>
         <div className={cn("flex flex-col gap-3", FADES, fadeBracket && DIMMED, flashes(BRACKET_LINE))}>
           <div className="flex items-center gap-2">
             {under ? (

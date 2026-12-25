@@ -46,8 +46,7 @@ import { useTokenEditor, type TokenEditor } from "./use-token-editor";
 import { useCollectionView, useSharedCollectionView } from "./use-collection-view";
 import { ErrorText } from "@/components/ui/error-text";
 import { Sheet, SHEET_STACK } from "@/components/ui/sheet";
-import { PAGE_TITLE, PLATE_COLUMNS, SECTION_TITLE } from "@/lib/constants";
-import { EXPORT_SITES_TEXT } from "@/lib/import-guides";
+import { BROWSER_COLLECTION_DAYS, PAGE_TITLE, PLATE_COLUMNS, SECTION_TITLE, TEXT_LINK } from "@/lib/constants";
 
 const ALL_SETS = "all";
 const OTHER_SETS = "other";
@@ -108,18 +107,21 @@ function EmptyView({ signedIn }: { signedIn: boolean }) {
       <PageHero
         id="collection-heading"
         heading="My collection"
-        aside="Start with what's on the table."
         vista={COLLECTION_VISTA}
         intro={
-          <p>
-            With your cards here, the deck tool builds decks from them, fits lists you find online to them, and puts the cards you own
-            first. It stays in this browser until you sign in.
-          </p>
+          !signedIn && (
+            <p>
+              Your cards stay in this browser for {BROWSER_COLLECTION_DAYS} days.{" "}
+              <Link href="/sign-in?next=/collection" className={TEXT_LINK}>
+                Sign in
+              </Link>{" "}
+              to keep them.
+            </p>
+          )
         }
       >
         <div className="flex flex-col items-start gap-3">
           <h2 className={SECTION_TITLE}>No collection yet</h2>
-          <p className="text-muted-foreground">Start with a few cards by name, or import an export from {EXPORT_SITES_TEXT}.</p>
           <div className="flex flex-wrap gap-2">
             <Link href="/collection/import" className={buttonVariants({ size: "lg", className: "lit" })}>
               Import your collection
@@ -132,7 +134,6 @@ function EmptyView({ signedIn }: { signedIn: boolean }) {
       </PageHero>
       {adding && (
         <Sheet as="div" className="flex flex-col gap-4">
-          <p className="text-sm text-muted-foreground">Your collection starts when you add your first card.</p>
           <AddToCollection editor={editor} />
         </Sheet>
       )}
